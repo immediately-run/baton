@@ -2,7 +2,7 @@
 import { expect, it } from 'vitest';
 import roadmap from '../fixtures/courses/roadmap-pr/course.json';
 import { adminSession, beat, claimItem, course, cutover, endClaim, Git, grantRunnerConcurrency, keyCall, observe, placed, register,
-  rows, seedTicketOverride, sessionCall, setAdminKeys, setClock, syncCall, syncToken, tick, withCore } from '../helpers';
+  rows, seedPosition, seedTicketOverride, sessionCall, setAdminKeys, setClock, syncCall, syncToken, tick, withCore } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
 
 const start = Date.parse('2026-11-25T12:00:00Z');
@@ -105,6 +105,7 @@ it('counts exclusions outside the matcher on a successful claim, using the facts
   git.registry = [course(3, 3, { course: { ...roadmap, legs: { ...roadmap.legs,
     review: { ...roadmap.legs.review, isolation: 'session' } } } })];
   await setup(git);
+  await seedPosition('docs:LATE-ISOLATION', placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
   await seedTicketOverride({ ticket_id: 'docs:LATE-HOLD', hold: 1, set_by: 'test', set_at: start });
   const a = await register('vm-a', { capabilities: [], tags: ['test:barred'] });
   expect(await claimItem('vm-a', a.secret)).toMatchObject({ status: 200, json: { ticket_id: 'docs:FITS' } });
@@ -142,7 +143,10 @@ function preferredQueue() {
 }
 
 it('counts canonical preferred refusals only for the matching queued leg', async () => {
-  await setup(preferredQueue());
+  const git = preferredQueue();
+  await setup(git);
+  await seedPosition('docs:BARRED', placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
+  expect(await git.refresh()).toMatchObject({ status: 200 });
   await setClock(start + 15 * minute);
   const a = await register('vm-a', { tags: ['worker:test'] });
   expect(await claimItem('vm-a', a.secret, { prefer: [
@@ -158,7 +162,10 @@ it('counts canonical preferred refusals only for the matching queued leg', async
 });
 
 it('counts earlier preferred refusals on success without counting the untried suffix or a replay', async () => {
-  await setup(preferredQueue());
+  const git = preferredQueue();
+  await setup(git);
+  await seedPosition('docs:BARRED', placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
+  expect(await git.refresh()).toMatchObject({ status: 200 });
   await setClock(start + 15 * minute);
   const a = await register('vm-a', { tags: ['worker:test'] });
   const request = { request_id: 'preferred-queue-health', prefer: [
@@ -175,7 +182,10 @@ it('counts earlier preferred refusals on success without counting the untried su
 });
 
 it('counts request-wide refusals once per requested queued leg', async () => {
-  await setup(preferredQueue());
+  const git = preferredQueue();
+  await setup(git);
+  await seedPosition('docs:BARRED', placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
+  expect(await git.refresh()).toMatchObject({ status: 200 });
   await setClock(start + 15 * minute);
   const a = await register('vm-a', { concurrency: 1 });
   expect((await claimItem('vm-a', a.secret, { ticket_id: 'docs:FITS' })).status).toBe(200);

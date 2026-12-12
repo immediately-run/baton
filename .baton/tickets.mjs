@@ -99,15 +99,34 @@ var HOLDING_TYPE = "[a-z][a-z0-9-]{0,31}";
 var HOLDING_VALUE = "[A-Za-z0-9:._/@-]{1,128}";
 var HOLDING = new RegExp(`^${HOLDING_TYPE}:${HOLDING_VALUE}$`);
 var OUTSIDE_NEEDS_MAX = 32;
-function npmRelease(text) {
-  return /^((?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*)@((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?(?:\+[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?)$/.exec(text);
+var NPM_NAME = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
+var RELEASE_VERSION = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?(?:\+[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?$/;
+var GO_DOMAIN = /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/;
+var GO_SEGMENT = /^[A-Za-z0-9_~-][A-Za-z0-9._~-]*$/;
+var RELEASE_TAG = /^[A-Za-z0-9_+.-]+(?:\/[A-Za-z0-9_+.-]+)*$/;
+function releaseSpec(text) {
+  if (!isFreeText(text, 128)) return null;
+  const colon = text.indexOf(":");
+  const source = colon < 0 ? "npm" : text.slice(0, colon);
+  const value = text.slice(colon + 1);
+  const at = value.lastIndexOf("@");
+  if (at <= 0) return null;
+  const name = value.slice(0, at);
+  const version = value.slice(at + 1);
+  if (source === "npm" && NPM_NAME.test(name) && RELEASE_VERSION.test(version)) return { source, name, version };
+  if (source === "go") {
+    const [domain, ...path] = name.split("/");
+    if (GO_DOMAIN.test(domain) && path.every((s) => GO_SEGMENT.test(s) && !s.endsWith(".")) && version.startsWith("v") && RELEASE_VERSION.test(version.slice(1))) return { source, name, version };
+  }
+  if (source === "repo" && REPOSITORY_ID.test(name) && RELEASE_TAG.test(version) && !version.includes("..") && version.split("/").every((s) => !s.startsWith(".") && !s.endsWith(".lock")) && !version.endsWith(".")) return { source, name, version };
+  return null;
 }
 function checkOutsideNeed(v) {
   if (!v || typeof v !== "object" || Array.isArray(v)) return false;
   const n = v;
   if (!isFreeText(n.text, 128) || !n.text.trim()) return false;
   if (n.kind === "person") return Object.keys(n).every((k) => k === "kind" || k === "text");
-  return n.kind === "release" && typeof n.met === "boolean" && npmRelease(n.text) !== null && Object.keys(n).every((k) => k === "kind" || k === "text" || k === "met");
+  return n.kind === "release" && typeof n.met === "boolean" && releaseSpec(n.text) !== null && Object.keys(n).every((k) => k === "kind" || k === "text" || k === "met");
 }
 var REPORT_HORIZON_MS = 6 * 36e5;
 var NUM = "number";
@@ -236,9 +255,12 @@ function ticketsMarkdown(files, settings = {}) {
   const byId = /* @__PURE__ */ new Map();
   const openChildren = /* @__PURE__ */ new Map();
   for (const { f, fm, id, order, as } of markdownEntries(files)) {
-    if (byId.has(id)) throw new Error(`${f.path}: id ${id} already appears in ${byId.get(id)}`);
+    const previous = byId.get(id);
+    if (previous !== void 0) throw new Error(`${f.path}: id ${id} already appears in ${previous}`, {
+      cause: { code: "markdown-duplicate-id", id, files: [previous, f.path] }
+    });
     byId.set(id, f.path);
-    if (as) {
+    if (as && !(settings.batonClosure && as === "done" && !f.path.startsWith("archive/"))) {
       closed.push({ id, as });
       continue;
     }
@@ -260,7 +282,7 @@ function ticketsMarkdown(files, settings = {}) {
       const kind = colon < 0 ? "" : raw.slice(0, colon);
       const text = raw.slice(colon + 1).trim();
       const need = kind === "release" ? { kind, text, met: false } : { kind, text };
-      if (!checkOutsideNeed(need)) throw new Error(`${f.path}: needs entry ${i + 1} must be release:package@version or person:text (at most 128 characters of plain text)`);
+      if (!checkOutsideNeed(need)) throw new Error(`${f.path}: needs entry ${i + 1} must be release:[npm:|go:|repo:]name@version or person:text (at most 128 characters of plain text)`);
       return need;
     });
     const parent = fm.parent != null ? String(fm.parent) : null;
@@ -300,20 +322,19 @@ async function observeMarkdownNeeds(result) {
   return result;
 }
 async function available(text, read) {
-  const spec = npmRelease(text);
-  if (!spec) return false;
-  const [, name, version] = spec;
+  const spec = releaseSpec(text);
+  if (!spec || spec.source === "repo") return false;
+  const { source, name, version } = spec;
+  const url = source === "npm" ? `https://registry.npmjs.org/${encodeURIComponent(name)}/${encodeURIComponent(version)}` : `https://proxy.golang.org/${name.replace(/[A-Z]/g, (c) => `!${c.toLowerCase()}`)}/@v/${encodeURIComponent(version)}.info`;
   try {
-    const response = await read(`https://registry.npmjs.org/${encodeURIComponent(name)}/${encodeURIComponent(version)}`, {
-      redirect: "error",
-      signal: AbortSignal.timeout(5e3)
-    });
+    const options = { credentials: "omit", redirect: "error", signal: AbortSignal.timeout(5e3) };
+    const response = await read(url, options);
     if (!response.ok) {
       await response.body?.cancel();
       return false;
     }
     const metadata = await response.json();
-    return metadata?.name === name && metadata.version === version;
+    return source === "go" ? metadata?.Version === version : metadata?.name === name && metadata.version === version;
   } catch {
     return false;
   }
@@ -440,6 +461,7 @@ var entry_default = {
   versions: "pinned",
   reportUnranked: true,
   markdownWaits: true,
+  dibberStore: true,
   async tickets(ctx) {
     const files = readItems(ctx.root, ctx.settings.items).filter((f) => /^(\w[\w-]*\.mdx|archive\/\w[\w-]*\.mdx)$/.test(f.path));
     const result = stampMarkdownVersions(ctx.root, ticketsMarkdown(files, ctx.settings), ctx.settings.items);

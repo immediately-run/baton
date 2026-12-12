@@ -17,13 +17,15 @@ import { BatonApi, envAuth } from './api';
 import { HARNESS_ADAPTERS, harnessActivityPaths, selectHarness, type HarnessAdapter } from './harness';
 import { advanceHome, courseOf, courseSourceAt, ensureSha, holdHome, inferenceNeeds, legNeeds, readAt, readHead } from './home';
 import { parseSource } from '../defaults/course-source';
-import { cliSelf } from '../defaults/repo-source';
 import { remoteSlug } from '../defaults/remote-slug';
 import { cliBehind, cliPinLines, cliProfile, readCliPin } from './cliPin';
 import { Runner, stampLine, withTimestamps, type RunnerOptions } from './runner';
 import { LEG_PROCESS as LEG_WRAPPER, loadExecutor } from './executor';
 import { HARD_STOP_MS } from './lifecycle';
 import { readMaskEnv, runnerConfigPath, underBatonDirectory } from './mask';
+import { coursePath } from '../defaults/course-tree';
+import { resolveSource } from '../defaults/sync';
+import { cliSelf, rejectRetiredCourseFields } from '../defaults/repo-source';
 import { runnerHome } from '../defaults/homes';
 import { RUN_TESTS_TIMEOUT_ENV, RUN_TESTS_TIMEOUT_MS, runTestsBound } from '../defaults/ticket-state';
 import { LocalQueue, queueMain, queuePath } from './queue';
@@ -223,15 +225,17 @@ const settingsVersion = (batonJson: Record<string, unknown> | null, readInterim:
   return typeof data?.skills_version === 'number' ? data.skills_version : null;
 };
 
-function explicitCourses(batonJson: Record<string, unknown> | null, versionOf: () => number | null): RunnerOptions['courses'] | null {
+function explicitCourses(batonJson: Record<string, unknown> | null, versionOf: () => number | null, courseVersion?: (id: string, source: unknown) => unknown): RunnerOptions['courses'] | null {
   if (batonJson?.courses !== undefined) {
     if (!Array.isArray(batonJson.courses)) throw new Error('.baton/baton.json courses must be an array');
     const named: { course: string; version: number | null }[] = [];
     let fallback: number | null | undefined;
     for (const c of batonJson.courses as Record<string, unknown>[]) {
       if (!c || typeof c.id !== 'string' || (c.version !== undefined && typeof c.version !== 'number')) throw new Error('.baton/baton.json courses[] entries must be {id, version?, ...}');
-      if (c.version === undefined && fallback === undefined) fallback = versionOf();
-      named.push({ course: c.id, version: typeof c.version === 'number' ? c.version : fallback ?? null });
+      const version = c.version ?? courseVersion?.(c.id, c.source);
+      if (version === undefined && fallback === undefined) fallback = versionOf();
+      if (version !== undefined && typeof version !== 'number') throw new Error(`course ${c.id}: version must be a number`);
+      named.push({ course: c.id, version: version ?? fallback ?? null });
     }
     const missing = named.filter((c) => c.version == null).map((c) => c.course);
     if (missing.length) throw new Error(`the home checkout names no course version for ${missing.join(', ')} (.baton/baton.json courses[] or skills_version, or scripts/data/baton.json)`);
@@ -252,20 +256,25 @@ function explicitCourses(batonJson: Record<string, unknown> | null, versionOf: (
  * B-103: an entry that names no version (`{"courses": [{"id": "create-spec"}]}`) is served at
  * the version the home names — skills_version is every course's version — never at a guess. */
 export function declareCourses(home: string, batonJson = settingsOf(home, COURSE_SETTINGS), inferLegacy = true, sha?: string): RunnerOptions['courses'] {
-  const versionOf = () => settingsVersion(batonJson, () => sha ? settingsAt(home, sha, INTERIM_SETTINGS) : settingsOf(home, INTERIM_SETTINGS));
-  const explicit = explicitCourses(batonJson, versionOf);
+  const read = (path: string) => sha ? settingsAt(home, sha, path) : settingsOf(home, path);
+  const versionOf = () => settingsVersion(batonJson, () => read(INTERIM_SETTINGS));
+  const versionAt = (id: string) => read(`${coursePath(id)}/course.json`)?.version;
+  const explicit = explicitCourses(batonJson, versionOf, versionAt);
   if (explicit !== null) return explicit;
   if (!inferLegacy) return [];
   if (sha) {
-    const version = versionOf();
+    const course = courseOf(home, sha);
+    const declared = versionAt(course);
+    const version = typeof declared === 'number' ? declared : versionOf();
     if (version == null) throw new Error(`the home checkout names no course version at ${sha}`);
-    return [{ course: courseOf(home, sha), version }];
+    return [{ course, version }];
   }
   const coursesDir = join(home, '.baton', 'courses');
   if (!existsSync(coursesDir)) throw new Error(`${home} has no .baton/courses`);
   const listed = readdirSync(coursesDir).filter((d) => existsSync(join(coursesDir, d, 'course.json')));
   if (listed.length !== 1) throw new Error(`the home checkout runs ${listed.length} courses and .baton/baton.json names none: ${listed.join(', ')}`);
-  const version = versionOf();
+  const declared = versionAt(listed[0]);
+  const version = typeof declared === 'number' ? declared : versionOf();
   if (version == null) throw new Error('the home checkout names no course version (.baton/baton.json courses[] or skills_version, or scripts/data/baton.json)');
   return [{ course: listed[0], version }];
 }
@@ -275,13 +284,14 @@ function settingsAt(home: string, sha: string, path: string): Record<string, unk
   return text === null ? null : parseSettings(text);
 }
 
-function pinnedCourses(home: string, a: RunArgs, cli: ReturnType<typeof readCliPin>, fetch: () => void) {
+async function pinnedCourses(home: string, a: RunArgs, cli: ReturnType<typeof readCliPin>, fetch: () => void, log: (line: string) => void) {
   const self = cliSelf();
   const sameHome = self && remoteSlug(home)?.toLowerCase() === `${self.namespace}/${self.repository}`.toLowerCase();
   const commit = a.courseCommit ?? (sameHome || cli.commit && ensureSha(home, cli.commit, () => {}) ? cli.commit : null);
   const sha = commit ?? readHead(home);
   if (!sha || !ensureSha(home, sha, fetch)) throw new Error(`course commit ${sha || '(unknown)'} is not in the home repository; set --course-commit`);
-  const courses = selectCourses(declareCourses(home, settingsAt(home, sha, COURSE_SETTINGS), true, sha), a.course, false);
+  const config = await withCourseDefaults(home, settingsAt(home, sha, COURSE_SETTINGS), a.course, false, log);
+  const courses = selectCourses(declareCourses(home, config, true, sha), a.course, false);
   const pins = courses.map(({ course }) => {
     const source = courseSourceAt(home, sha, course);
     if (!source) {
@@ -455,36 +465,62 @@ function hadExplicitCourses(home: string, repository: string): boolean {
     }
   }
   const needsInterim = Symbol('needs interim settings');
-  const validExplicit = (config: Record<string, unknown>, fallback: () => Record<string, unknown> | null) => {
-    let declared: RunnerOptions['courses'] | null;
-    try { declared = explicitCourses(config, () => settingsVersion(config, fallback)); }
-    catch (e) {
-      if (e === needsInterim) return needsInterim;
-      return false;
+  const historicalVersion = (tip: string, id: string, source: unknown) => {
+    const path = `${coursePath(id)}/course.json`;
+    if (source !== undefined) {
+      if (typeof source !== 'string') throw new Error('invalid historical course source');
+      parseSource(source);
+      // The declaration, not the remote's current availability/version, is the evidence.
+      return 1;
     }
-    if (declared === null) return false;
-    if (declared.length === 0) return true;
-    // The old CLI validated the heartbeat after --course selected the first matching entry.
-    // Any such valid selection is evidence, even if other entries would fail validation.
+    try {
+      const [blob] = resolveBlobs([tip], path);
+      return blob ? configAt(blob.oid)?.version : undefined;
+    } catch (error) {
+      firstBlobError ??= { error };
+      return undefined;
+    }
+  };
+  const validExplicit = (tip: string, config: Record<string, unknown>, fallback: () => Record<string, unknown> | null) => {
+    let pending = false;
+    const validSelection = (selection: Record<string, unknown>): boolean => {
+      try {
+        const declared = explicitCourses(selection, () => settingsVersion(config, fallback), (id, source) => historicalVersion(tip, id, source));
+        if (declared === null) return false;
+        checkDeclaredCourses(declared.map((course) => ({ ...course, repository })));
+        return true;
+      } catch (e) {
+        if (e === needsInterim) pending = true;
+        return false;
+      }
+    };
+    if (!Array.isArray(config.courses) || !config.courses.length) {
+      return validSelection(config) || (pending ? needsInterim : false);
+    }
+    // Like --course, parse only the first matching entry. A bad or unresolved sibling
+    // cannot invalidate that selection or prevent checking the remaining selections.
     const names = new Set<string>();
-    for (const course of declared) {
-      if (names.has(course.course)) continue;
-      names.add(course.course);
-      try { checkDeclaredCourses([{ ...course, repository }]); return true; }
-      catch { /* try the next selectable course */ }
+    for (const entry of config.courses) {
+      if (typeof entry?.id !== 'string' || names.has(entry.id)) continue;
+      names.add(entry.id);
+      if (validSelection({ ...config, courses: [entry] })) return true;
     }
-    return false;
+    return pending ? needsInterim : false;
   };
   const results = new Map<string, boolean | typeof needsInterim>();
   const checkedPairs = new Set<string>();
   for (const batch of settingsBatches(resolveBlobs(revisions, COURSE_SETTINGS))) {
-    const pending: { tip: string; oid: string; config: Record<string, unknown> }[] = [];
+    const pending: { tip: string; key: string; config: Record<string, unknown> }[] = [];
     for (const { blob, index, config } of batch) {
       if (blob === null || config === null) continue;
-      const result = results.get(blob.oid) ?? validExplicit(config, () => { throw needsInterim; });
+      const tip = revisions[index];
+      const ownsDefaults = Array.isArray(config.courses) && config.courses.some((c) => typeof c?.id === 'string' && c.version === undefined && c.source === undefined);
+      // The same arena config blob can have different course defaults at different tips.
+      const key = ownsDefaults ? `${blob.oid}:${tip}` : blob.oid;
+      const result = results.get(key) ?? validExplicit(tip, config, () => { throw needsInterim; });
       if (result === true) return true;
-      results.set(blob.oid, result);
-      if (result === needsInterim) pending.push({ tip: revisions[index], oid: blob.oid, config });
+      results.set(key, result);
+      if (result === needsInterim) pending.push({ tip, key, config });
     }
     // Finish these declarations before reading the next batch of older primary
     // blobs. Only resolve interim paths that the live parser actually needs.
@@ -492,9 +528,9 @@ function hadExplicitCourses(home: string, repository: string): boolean {
       for (const { blob, index, config } of fallbacks) {
         if (blob === null || config === null) continue;
         const entry = pending[index];
-        const pair = `${entry.oid}:${blob.oid}`;
+        const pair = `${entry.key}:${blob.oid}`;
         if (checkedPairs.has(pair)) continue;
-        if (validExplicit(entry.config, () => config) === true) return true;
+        if (validExplicit(entry.tip, entry.config, () => config) === true) return true;
         checkedPairs.add(pair);
       }
     }
@@ -504,15 +540,34 @@ function hadExplicitCourses(home: string, repository: string): boolean {
   return false;
 }
 
+async function withCourseDefaults(home: string, config: Record<string, unknown> | null, chosen: string | undefined, refreshing: boolean, log?: (line: string) => void) {
+  if (!Array.isArray(config?.courses)) return config;
+  const entries = config.courses;
+  const selected = chosen === undefined ? entries : entries.filter((entry) => entry?.id === chosen).slice(0, 1);
+  if (chosen !== undefined && !selected.length && !refreshing) {
+    throw new Error(`--course ${chosen}: the home checkout declares ${entries.map((entry) => entry?.id).filter((id) => typeof id === 'string').join(', ')}`);
+  }
+  const courses = [];
+  for (const entry of selected) {
+    if (entry && typeof entry === 'object') rejectRetiredCourseFields(entry, `.baton/baton.json courses[${entry.id}]`);
+    if (typeof entry?.id === 'string' && typeof entry.source === 'string' && entry.version === undefined) {
+      const cache = join(gitText(home, 'rev-parse', '--absolute-git-dir'), 'baton-sources');
+      const { entry: defaults } = await resolveSource(entry.id, entry.source, cache, undefined, log);
+      courses.push({ ...entry, version: defaults.version ?? 1 });
+    } else courses.push(entry);
+  }
+  return { ...config, courses };
+}
+
 /** Once the home uses explicit declarations, removing them must not revive leftover directories. */
-export function courseReader(home: string, repository: string, chosen?: string): () => RunnerOptions['courses'] {
+export function courseReader(home: string, repository: string, chosen?: string, log?: (line: string) => void): () => Promise<RunnerOptions['courses']> {
   // Like the runner lock, keep this per checkout and outside the working tree. Record it
   // before a fast-forward can trigger exit 75, even if no empty heartbeat has been sent.
   const marker = join(gitText(home, 'rev-parse', '--absolute-git-dir'), 'baton-explicit-courses');
   let sawExplicit = existsSync(marker);
   let refreshing = false;
-  return () => {
-    const config = settingsOf(home, COURSE_SETTINGS);
+  return async () => {
+    const config = await withCourseDefaults(home, settingsOf(home, COURSE_SETTINGS), chosen, refreshing, log);
     const explicit = config?.courses !== undefined || typeof config?.course === 'string';
     const fromHistory = !explicit && !sawExplicit && !refreshing && hadExplicitCourses(home, repository);
     const declared = declareCourses(home, config, !sawExplicit && !fromHistory);
@@ -711,9 +766,9 @@ export async function runMain(argv: string[], io: { log?: (l: string) => void; f
   });
   // Every course the home declares, or the one `--course` narrows to (B-103): refused at startup,
   // loudly, when the flag names one the home does not declare — not per claim.
-  const pin = a.followCourseBranch ? null : pinnedCourses(home, a, cli, () => (io.fetch ?? ((home) => fetchMain(home, say)))(home));
-  const readCourses = pin ? undefined : courseReader(home, a.repository, a.course);
-  const courses = pin?.courses ?? readCourses!();
+  const pin = a.followCourseBranch ? null : await pinnedCourses(home, a, cli, () => (io.fetch ?? ((home) => fetchMain(home, say)))(home), say);
+  const readCourses = pin ? undefined : courseReader(home, a.repository, a.course, say);
+  const courses = pin?.courses ?? await readCourses!();
   checkDeclaredCourses(courses.map((course) => ({ ...course, repository: a.repository })));
   say(`baton: course ${pin ? `pin: ${pin.pins.join(', ') || '(none)'}` : 'follows the home branch (development only)'}; CLI ${cli.commit ?? '(unknown)'}`);
   // R-BTN-144 class 7 (B-170): the names this host's `runner.json` `mask_env` lists are masked

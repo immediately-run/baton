@@ -8,6 +8,8 @@ export interface LegState {
   waiting: number;
   backing_off: number;
   blocked: { kind: string; found: 'before' | 'during' | string; count: number; tickets?: string[] }[];
+  // Older instances omit the breakdown; stations without counts have no entry.
+  at?: Partial<Record<string, { ready: number; waiting: number; backing_off: number; blocked: number }>>;
 }
 
 export interface LegRun {
@@ -70,7 +72,7 @@ export interface CourseTicket {
 export interface Durations { count: number; median_s: number | null; max_s: number | null }
 
 export interface CourseAnswer {
-  course: { id: string; version: number | null; file: unknown; skill: string | null; min_runner_version: number | null };
+  course: { id: string; version: number | null; file: unknown; min_runner_version: number | null };
   refused: { version: number; reason: string; refused_at?: number } | null;
   runners: { declaring: number; alive: number };
   intake: string | null;
