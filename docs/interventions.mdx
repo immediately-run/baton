@@ -6280,3 +6280,15 @@ session's commands since 00:00 with this log and with GitHub.
   - **B-595:** its PR is docs#242, ready with green CI. Run-tests returned `next: null` after its draft gate, and the ticket rests at `baton.missing-next` (1798), which takes no restart. Two syncs since have not queued review. Cause not settled; the old sync pin is a candidate.
 - **Resolution:** none yet. The pin is a `.github/` change, so it is the owner's; put to the owner with closing the already-merged tickets by PR.
 - **Autonomous handling:** no ticket yet: a release that moves closure into Baton should refuse to drop the archive leg while the sync's pinned CLI cannot declare it, and should close tickets already at an end.
+
+## 2026-12-12 16:53 — B-597 filed; B-566, B-580 and B-588 wait on their prerequisites
+
+- **Host:** bering
+- **Tickets:** B-597, B-293, B-566, B-580, B-588
+- **Why it was needed:** B-566 needs code that B-293 closed without (#337 changed only the spec). B-580 and B-588 had each stopped on a dependency question. The owner answered all three: file a ticket for the code and make B-566 wait on it; B-580 waits on B-76; B-588 waits on B-587.
+- **Resolution:**
+  - **#862** files B-597, and declares B-566's and B-580's dependencies. **#835** declares B-588's. #861 is closed, replaced by #862.
+  - **#858** (the owner's cutover record) conflicted with #859 in this file; both entries were kept (9c70d3485).
+  - `merge3.sh` merged #835 (b1d50d8d6), #858 (755ed5f01) and #862 (880c9c71a) at 16:51, after green CI and the guard.
+  - After the sync: answered `depend` on B-580 (1774) and B-588 (1777), and retried B-566 (1797). All three are suspended on dependencies; B-597 is ready.
+- **Autonomous handling:** a ticket whose only PR changed the spec should not close while its code steps are open; no ticket yet.
