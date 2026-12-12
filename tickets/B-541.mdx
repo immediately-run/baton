@@ -1,6 +1,6 @@
 ---
 id: B-541
-status: available
+status: superseded
 topics: [baton]
 owns: {}
 prs: []
@@ -11,7 +11,7 @@ tags: [roadmap-item]
 project: baton
 repos: [baton]
 description: "On 2026-12-07 B-521's fix pushed at 12:20 and its end stayed unconfirmed for 2.5 hours, so no runner could claim its next leg, until the supervisor dispatched a sync by hand. Baton should have dispatched one within ten minutes (R-BTN-94's backstop), and GitHub's own 15-minute schedule fired only every five to nine hours. Find which of Baton's dispatch paths is missing for this repository, make it work or say what the owner must configure, and show a ticket held up by an unconfirmed end on the board."
-updated: 2026-12-08
+updated: 2026-12-11
 ---
 
 **Brief:** the owner, 2026-12-07, in the bering supervising session, said yes to filing this, on why the reboot drain was slow ("What is the systematic fix for preventing this in the future?"). This line was written by that session's agent, so it is the owner's word only where Baton's record says a human landed it (R-BTN-194).
@@ -60,3 +60,5 @@ _filed 2026-12-07 by the bering supervising session, on the owner's yes._
 _(2026-12-08: the owner's ruling 4 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), E7, "Pull only"; B-559): the sync want is the one trigger; a webhook records it and a runner, a cron job or a CI schedule answers it; workflow dispatch, its App key and trigger tokens go once runners poll (R-BTN-94). Item 2 is rewritten so the fix is the want, which B-559's poll answers; item 1's diagnosis of the dispatch stays, since dispatch runs until B-559 lands.)_
 
 _(2026-12-08: rules re-read: R-BTN-94, R-BTN-73)_
+
+_(2026-12-11: superseded by [B-559](B-559.mdx), the owner's "yes" in the bering supervisor's session: pull-only sync removes the dispatch this ticket would diagnose. B-559 carries the 24 hours of automatic confirmations.)_

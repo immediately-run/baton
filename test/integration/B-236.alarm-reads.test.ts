@@ -153,7 +153,7 @@ describe('B-236 the alarm reads through indexes', () => {
   it.runIf(HOST === 'cloudflare')("a tick's rows_read is at most 101 on a production-sized state", async () => {
     await setClock(T0 + 180_000);
     const log = await capture(() => tick());
-    const queue = (sql: string) => /queue_claim_observations|queue_refusals|runner_starvation|baton\.no-runner|baton\.unclaimable/.test(sql);
+    const queue = (sql: string) => /queue_claim_observations|queue_refusals|queue_health_episodes|baton\.queue-health/.test(sql);
     const lapse = (sql: string) => /FROM attestations WHERE lapses_at/.test(sql);
     const read = log.filter((l) => !queue(l.sql) && !lapse(l.sql)).reduce((n, l) => n + (l.cursor.rowsRead ?? 0), 0);
     const lapseReads = log.filter((l) => lapse(l.sql)).reduce((n, l) => n + (l.cursor.rowsRead ?? 0), 0);

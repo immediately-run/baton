@@ -2,7 +2,7 @@ import type { BatonCore } from '../baton';
 import { BatonError, json, readJson } from '../http';
 import type { SyncCredential } from '../auth';
 import { head, outsideWorkRecord, ticketVersions } from '../sync';
-import { checkPayload, retiredBoardFields, stripBoardTier, type BoardPayload } from '../board';
+import { checkAttestations, checkPayload, checkWorkHeads, retiredBoardFields, stripBoardTier, type BoardPayload } from '../board';
 import { checkDependenciesRead, DECISION_TYPE_NAME } from '../validate';
 import { resolveDependencies } from '../dependencies';
 import { codeReposOf, pushersOf } from '../codeRepos';
@@ -10,11 +10,12 @@ import type { Delivery } from '../webhook';
 import { type ForgeNotification } from '../forgeNotify';
 import { forgeCoordinates, type Repository } from '../registry';
 import { verifySigned } from './principal';
+import { cursorOf, nextCursorOf, type CursorPrincipal } from '../reads/kit';
 import { liveRepoParam, requireGrant } from './kit';
 import { isOutsideWork } from '../outsideWork';
 import { SYNC_EVIDENCE } from '../../shared/syncProtocol';
 
-type SyncCore = Parameters<typeof verifySigned>[0] & Pick<BatonCore, 'registry' | 'store' | 'webhooks' | 'syncNow' | 'armBy' | 'observations' | 'claims' | 'admin' | 'sql' | 'deprecated' | 'board' | 'mirror' | 'policies' | 'syncWants' | 'requestSync'>;
+type SyncCore = Parameters<typeof verifySigned>[0] & Pick<BatonCore, 'registry' | 'store' | 'webhooks' | 'syncNow' | 'armBy' | 'observations' | 'claims' | 'admin' | 'sql' | 'deprecated' | 'board' | 'mirror' | 'policies' | 'syncWants' | 'requestSync' | 'random'>;
 
 export function syncPrincipal(core: SyncCore, req: Request) {
   return (role?: 'sync' | 'mirror') => verifySync(core, req, role);
@@ -90,10 +91,30 @@ export async function syncRoute(core: SyncCore, req: Request, url: URL, principa
       const retired = retiredBoardFields(body);
       let p: BoardPayload;
       try {
+        const parts = body as { observation?: number; attestation_part?: number; attestation_parts?: number; attestations?: unknown } | null;
+        if (parts?.attestation_part !== undefined) {
+          const { observation, attestation_part: part } = parts;
+          if (!Number.isSafeInteger(observation) || !Number.isSafeInteger(part) || part < 1 ||
+            Object.keys(parts).some((k) => !['observation', 'attestation_part', 'attestations'].includes(k))) {
+            throw new BatonError('invalid-params', 'expected an observation, positive attestation part and attestations');
+          }
+          const attestations = checkAttestations(parts.attestations);
+          if (!attestations.length) throw new BatonError('invalid-params', 'attestation part must not be empty');
+          core.observations.stageAttestations(repo.id, observation!, issuer, part, attestations);
+          return json({ ok: true, staged: part });
+        }
         // The posting repository's id reads a self-qualified `depends_on` entry as the local
         // id alone in the one-board cycle graph (§3.1, B-113 round 1).
         if (stripBoardTier(body)) core.deprecated.tierFields(core.now(), actor, ['ticket.tier'], 'board', repo.id);
         p = checkPayload(body, repo.id);
+        const count = parts?.attestation_parts === undefined ? 0 : parts.attestation_parts;
+        if (!Number.isSafeInteger(count) || count < 0) throw new BatonError('invalid-params', 'attestation_parts must be a nonnegative integer');
+        const staged = core.observations.stagedAttestations(repo.id, p.observation, issuer, count);
+        delete (p as BoardPayload & { attestation_parts?: number }).attestation_parts;
+        if (staged.length) {
+          p.attestations = [...staged, ...(p.attestations ?? [])];
+          checkWorkHeads(p);
+        }
       } catch (e) {
         // A refused post uses its number too (R-BTN-62), malformed or not, so the sync's
         // next run is not held off as busy for ten minutes.
@@ -121,13 +142,23 @@ export async function syncRoute(core: SyncCore, req: Request, url: URL, principa
       return json({ dependencies: resolveDependencies(sql, repo.id, ids) });
     }
     if (req.method === 'GET' && url.pathname === '/v1/sync/events') {
-      const { repo } = await principal('mirror');
-      const after = Number(url.searchParams.get('after') ?? 0);
+      const { repo, issuer } = await principal('mirror');
+      const call = {
+        action: { id: 'sync.events' }, url,
+        principal: { kind: 'sync', role: 'mirror', cred: issuer, repository: repo.id } satisfies CursorPrincipal,
+      };
+      const cx = { core, store: core.store, sql: core.sql.bind(core) };
+      const legacy = url.searchParams.get('after');
+      if (legacy !== null && url.searchParams.has('cursor')) throw new BatonError('invalid-params', 'send cursor or after, not both');
+      const after = legacy === null ? cursorOf<number>(cx, call) ?? 0 : Number(legacy);
       const limit = Number(url.searchParams.get('limit') ?? 200);
-      if (!Number.isInteger(after) || after < 0 || !Number.isInteger(limit)) throw new BatonError('invalid-params', 'after and limit must be integers');
-      // B-238: the read acknowledges the cursor it starts from (§12), for R-BTN-149's prune.
+      if (!Number.isSafeInteger(after) || after < 0 || !Number.isInteger(limit)) throw new BatonError('invalid-params', 'after and limit must be integers');
+      // B-238: the starting position acknowledges the previous page for R-BTN-149's prune.
       core.store.transaction(() => core.mirror.acknowledge(repo.id, after));
-      return json(core.mirror.events(repo.id, after, limit));
+      const { more, ...result } = core.mirror.events(repo.id, after, limit);
+      if (legacy !== null) return json(result);
+      const checkpoint = nextCursorOf(cx, call, result.next);
+      return json({ ...result, checkpoint, ...(more ? { next_cursor: checkpoint } : {}) });
     }
     if (req.method === 'POST' && url.pathname === '/v1/sync/foreign-claim') {
       const { repo, req: signed } = await principal('mirror');

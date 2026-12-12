@@ -8,13 +8,14 @@
 import { hasGrant } from './grants';
 import { UNSUPPORTED } from './conditions';
 import type { BeatAnswer } from '../shared/runner-wire';
+import { isRefusalReason, refusalEnvelope } from '../shared/refusals';
 import { isLive, liveRunnerSql, type Lease } from './runnerLiveness';
 import { runnerLatest } from './runnerLatest';
 import { BatonError } from './http';
 import { groupBy, logEvent } from './db';
 import { requireRunnerKeyPolicy, runnerKeyAllowed, RUNNER_KEY_IDLE_MS } from './runnerKeyPolicy';
 import type { Deprecated } from './deprecated';
-import { NONCE_TTL_MS, parseSshKey } from './auth';
+import { NONCE_TTL_MS, SIGNATURE_WINDOW_MS, parseSshKey } from './auth';
 import { isPullRequestUrl, sessionLinkWhy, transcriptUrl } from './links';
 import { ticketRepositories } from './codeRepos';
 import { DEFAULT_TRANSCRIPT_REPOS, homeForgePath, repositoryOf, transcriptReposOf } from './registry';
@@ -24,7 +25,7 @@ export { DEFAULT_TRANSCRIPT_REPOS };
 import { capabilitiesOf } from '../shared/vocabulary.mjs';
 import { compareVersions } from '../shared/versions.mjs';
 import {
-  REPORT_HORIZON_MS, REPORT_KEYS_MAX, checkAck, checkActivity, checkHeartbeat, checkMessage, checkShadowReport, bad, HOSTNAME, isGrantedKey,
+  REPORT_HORIZON_MS, REPORT_KEYS_MAX, checkAck, checkActivity, checkHeartbeat, checkHeartbeatActivity, checkMessage, checkShadowReport, bad, HOSTNAME, isGrantedKey,
   type ActivityReport, type Heartbeat, HOLDING } from './validate';
 import type { Policies } from './policy';
 
@@ -371,8 +372,10 @@ export class RunnerApi {
     if (hb.test_harness && cred.id !== 'test') throw new BatonError('forbidden', 'test_harness is refused from any credential but the test one');
 
     const now = this.c.now();
-    let w = this.rows<{ id: number; secret_hash: string; credential_id: string; reaped_at: number | null; incarnation: number; settings_hash: string; secret_seen: number }>(
-      'SELECT id, secret_hash, credential_id, reaped_at, incarnation, settings_hash, secret_seen FROM runners WHERE hostname = ? AND session_name = ?', hb.hostname, hb.session_name)[0];
+    let w = this.rows<{ id: number; secret_hash: string; credential_id: string; reaped_at: number | null; incarnation: number; settings_hash: string; secret_seen: number; first_seen_at: number }>(
+      'SELECT id, secret_hash, credential_id, reaped_at, incarnation, settings_hash, secret_seen, first_seen_at FROM runners WHERE hostname = ? AND session_name = ?', hb.hostname, hb.session_name)[0];
+    // R-BTN-72: advice from a different clock must not stop a valid beat renewing the lease.
+    const activityAt = checkHeartbeatActivity(hb.last_activity_at, w?.first_seen_at ?? now, now + SIGNATURE_WINDOW_MS);
 
     let rekeyed = false;
     // R-BTN-75: a runner that was not live before this heartbeat joins the fleet's counts.
@@ -383,7 +386,7 @@ export class RunnerApi {
                    lease_timeout_ms, profile_json, settings_hash, client_version, first_seen_at, last_seen_at, last_activity_at)
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?)`,
         hb.hostname, hb.session_name, hb.secret_hash, cred.id, hb.harness, hb.kind, hb.model_id ?? null,
-        hb.lease_timeout_s * 1000, profileJson, clientVersion, now, now, hb.last_activity_at ?? null);
+        hb.lease_timeout_s * 1000, profileJson, clientVersion, now, now, activityAt ?? null);
       w = this.rows<typeof w>('SELECT id, secret_hash, credential_id, reaped_at, incarnation, settings_hash, secret_seen FROM runners WHERE hostname = ? AND session_name = ?', hb.hostname, hb.session_name)[0];
     } else {
       // R3-1239's handover: a session registered under a bearer token, or under a key since
@@ -439,7 +442,7 @@ export class RunnerApi {
     const beat = () => this.exec(`UPDATE runners SET last_seen_at = ?, secret_seen = CASE WHEN secret_seen > ? THEN secret_seen ELSE ? END, last_activity_at = COALESCE(?, last_activity_at), harness = ?, kind = ?,
                  model_id = ?, lease_timeout_ms = ?, isolation = ?, profile_json = ?, concurrency = ?, client_version = ?,
                  legacy_names_at = CASE WHEN ? THEN ? ELSE legacy_names_at END WHERE id = ?`,
-      now, secretSeen, secretSeen, hb.last_activity_at ?? null, hb.harness, hb.kind, hb.model_id ?? null,
+      now, secretSeen, secretSeen, activityAt ?? null, hb.harness, hb.kind, hb.model_id ?? null,
       hb.lease_timeout_s * 1000, hb.isolation, profileJson, hb.concurrency, clientVersion, legacyName ? 1 : 0, now, w.id);
     if (beatOnly) liveness(this.c.store, beat);
     else beat();
@@ -545,7 +548,7 @@ export class RunnerApi {
     );
     return {
       runner_id: w.id,
-      ...(refusedReports.length ? { reports_refused: refusedReports } : {}),
+      ...(refusedReports.length ? { reports_refused: refusedReports.map(({ index }) => index), report_refusals: refusedReports } : {}),
       // B-68's dual-read window: old runners can finish upgrading from the same answer. B-69
       // removes this alias once `legacy_names_at` shows none remain.
       worker_id: w.id,
@@ -564,15 +567,19 @@ export class RunnerApi {
       // R-BTN-67: the owner bars in force on its repositories, so harness hooks can act on them offline.
       bars: this.c.bars(now, credentialId),
       // R-BTN-22: the declared courses below their min_runner_version — no new claim on them.
-      stale_courses: this.staleCourses(w.id),
+      stale_courses: this.staleCourses(w.id).map((stale) => ({ ...stale, ...refusalEnvelope('stale-skills') })),
       // §11: each repository's mode (R-BTN-28, per repository).
       mode: Object.fromEntries(repositories.map((r) => [r.id, r.cutover_at == null ? 'shadow' : 'cut-over'])),
       server_time: now,
-      ...(protectionRefused.length ? { protection_refused: protectionRefused } : {}),
-      ...(sessionUrlDropped != null ? { session_url_dropped: sessionUrlDropped } : {}),
-      ...(sessionJoinDropped != null ? { session_join_dropped: sessionJoinDropped } : {}),
-      ...(refused.length ? { transcripts_refused: refused } : {}),
-      ...(refusedCouriers.length ? { refused_couriers: refusedCouriers } : {}),
+      ...(protectionRefused.length ? { protection_refused: protectionRefused.map((r) => ({ ...r,
+        ...refusalEnvelope(r.code === 'not-granted' ? 'arena-not-granted' : 'not-checker'),
+      })) } : {}),
+      ...(sessionUrlDropped != null ? { session_url_dropped: sessionUrlDropped, session_url_refusal: refusalEnvelope('invalid-params') } : {}),
+      ...(sessionJoinDropped != null ? { session_join_dropped: sessionJoinDropped, session_join_refusal: refusalEnvelope('invalid-params') } : {}),
+      ...(refused.length ? { transcripts_refused: refused.map((r) => ({ ...r, ...refusalEnvelope(isRefusalReason(r.code) ? r.code : 'invalid-params') })) } : {}),
+      ...(refusedCouriers.length ? { refused_couriers: refusedCouriers.map((r) => ({ ...r,
+        ...refusalEnvelope(r.code === 'forbidden' ? 'arena-not-granted' : 'invalid-params'),
+      })) } : {}),
       ...(unlinked.length ? { transcripts_unlinked: unlinked } : {}),
     };
   }
@@ -620,14 +627,14 @@ export class RunnerApi {
     return row ? [...(JSON.parse(row.allowed_capabilities) as string[])] : [];
   }
 
-  private recordReports(runner: number, grants: string[] | null, reports: Heartbeat['reports'], now: number): number[] {
-    const refused: number[] = [];
+  private recordReports(runner: number, grants: string[] | null, reports: Heartbeat['reports'], now: number) {
+    const refused = [];
     for (const [i, report] of reports.entries()) {
       const claim = 'claim_id' in report ? report.claim_id : 0;
       const held = claim ? this.rows<{ ticket_id: string }>("SELECT ticket_id FROM claims WHERE id = ? AND runner_id = ? AND status = 'active'", claim, runner)[0] : null;
       const repo = held ? repositoryOf(held.ticket_id) : 'repository' in report ? report.repository : null;
       if (!repo || (grants && !grants.includes(repo)) || !this.rows('SELECT 1 FROM repositories WHERE id = ? AND retired_at IS NULL', repo).length) {
-        refused.push(i);
+        refused.push({ index: i, ...refusalEnvelope(!repo ? 'not-holder' : grants && !grants.includes(repo) ? 'arena-not-granted' : 'not-found') });
         continue;
       }
       const scope = [runner, repo, claim] as const;
@@ -757,14 +764,18 @@ export class RunnerApi {
   /** `POST /v1/ui/messages`: a release (`requested`, `owner-cancel`, `provider-suspended`), a
    *  status request, or a wind-down (B-109: the runner drains — its current leg completes, then
    *  it exits without claiming again), from the owner to one runner. */
-  sendMessage(owner: string, body: unknown, scope?: { repository: string; owns: (id: string) => boolean }) {
+  sendMessage(owner: string, body: unknown, scope?: { repository?: string; owns: (id: string) => boolean; live: (id: string) => boolean }, runner?: number) {
     const m = checkMessage(body);
+    if (runner !== undefined && runner !== m.to_runner_id) bad('to_runner_id', 'must match the runner in the route');
     if (!this.rows('SELECT 1 FROM runners WHERE id = ?', m.to_runner_id).length) throw new BatonError('not-found', 'no such runner');
     if (m.kind === 'release') {
       const held = this.rows<{ repository_id: string }>(
         `SELECT t.repository_id FROM claims c JOIN tickets t ON t.id = c.ticket_id
          WHERE c.runner_id = ? AND c.ticket_id = ? AND c.status = 'active'`, m.to_runner_id, m.payload?.ticket_id as string)[0];
-      if (!held || (scope && held.repository_id !== scope.repository)) throw new BatonError('forbidden', 'the runner does not hold this ticket in scope');
+      if (!held || (scope && (scope.repository !== undefined ? held.repository_id !== scope.repository
+        : !scope.live(held.repository_id) || !scope.owns(held.repository_id)))) {
+        throw new BatonError('forbidden', 'the runner does not hold this ticket in scope');
+      }
     } else if (scope) {
       // These messages affect the whole runner, not just work on the repository in the URL.
       const repos = this.rows<{ repository_id: string }>(
@@ -772,7 +783,8 @@ export class RunnerApi {
          WHERE w.id = ? AND g.revoked_at IS NULL
          UNION SELECT t.repository_id FROM claims c JOIN tickets t ON t.id = c.ticket_id
          WHERE c.runner_id = ? AND c.status = 'active'`, m.to_runner_id, m.to_runner_id);
-      if (!repos.some((r) => r.repository_id === scope.repository) || repos.some((r) => !scope.owns(r.repository_id))) {
+      if (!repos.some((r) => scope.repository !== undefined ? r.repository_id === scope.repository : scope.live(r.repository_id))
+        || repos.some((r) => !scope.owns(r.repository_id))) {
         throw new BatonError('forbidden', 'the runner is outside this owner’s scope');
       }
     }

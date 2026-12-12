@@ -5227,6 +5227,14 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   (#297), merged the same day, made the runner's claim one unnamed request with no
   recommendations read, so the queue holds only orders and an offline order names its leg.
 
+- **2026-12-10 — §11.4 R-BTN-155: a dashboard session lives 12 hours, by the owner's ruling
+  (B-296).** Rules changed: none in substance; R-BTN-155 already says 12 hours, and R-BTN-16's
+  cookie sentence cites it. The spec said 4 hours before the 2026-11-19 simplification, which wrote
+  down what the code did; B-296 asked the owner to choose. The owner, 2026-12-10, in the
+  supervisor's session: "B-296, the session lifetime: 12 hours is good". Two test comments that
+  still said 4 hours now say 12; `SESSION_MS` is unchanged. PR #785, which would have made new
+  sessions 4 hours, is closed unmerged.
+
 ## Retired requirements
 
 | Id | Title | Retired by | What replaced it |
@@ -5266,13 +5274,16 @@ defined in docs' `BATON_ROADMAP_PR_COURSE` (check-spec's `COURSE_IDS`).
 | S-BTN-35 | a claim during a hook call | R-BTN-98 (2026-10-16) | the one-transaction claim stays (G-BTN-1, G-BTN-2) |
 | S-BTN-46 | a decision reaches its owner through personal couriers | R-BTN-164 (2026-10-20) | `test/integration/S-BTN-46.decision-reaches-owner.test.ts` tests retired behaviour; S-BTN-131 replaces it |
 | S-BTN-60 | worker couriers and the pool | R-BTN-164 (2026-10-20) | `test/integration/S-BTN-60.worker-couriers.test.ts` tests retired behaviour |
+| S-BTN-68 | the merge check posted from confirmed ends and the owners' conclusions map | B-502, B-503 | Check courses and conclusion publishing retired; S-BTN-393 covers the retired settings. |
 | S-BTN-70 | watching a leg over Baton's relay | R-BTN-128 (2026-10-21) | S-BTN-99 covers following a running leg from the log location |
 | S-BTN-90 | decision severities routed to couriers, reminders | R-BTN-164 (2026-10-20) | ordering by severity survives in S-BTN-131 |
 | S-BTN-135 | the window | this rewrite | migration (R-BTN-170) |
 | G-BTN-54 | hook sandboxing | R-BTN-98 (2026-10-16) | G-BTN-84 |
 | G-BTN-60 | gates re-checked after a hook call | R-BTN-98 (2026-10-16) | one transaction per claim |
 | G-BTN-72 | one notice per courier per open decision, reminders, pool copies | R-BTN-164 (2026-10-20) | G-BTN-154 |
+| G-BTN-93 | only a confirmed end queues a successful required check, using the owners' conclusions map | B-502, B-503 | No check is queued. |
 | G-BTN-95 | leg output relayed only from the holder to authorized same-origin viewers | R-BTN-128 (2026-10-21) | G-BTN-118, G-BTN-119 |
+| G-BTN-103 | only check-runner keys claim check tickets | B-502, B-503 | Check-runner is not a live principal. |
 | G-BTN-110 | notices carry severity; per-severity routing | R-BTN-164 (2026-10-20) | — |
 | G-BTN-28–30, -34, -45, -46, -48, -52, -65 | the `roadmap-pr` course's own logic | moved 2026-10-14 | docs' `BATON_ROADMAP_PR_COURSE` §7 |
 | S-BTN-25 | two runners on one ticket: markers under a foreign nonce, `foreign-write`, `baton.station-jump` | B-166 part 1 (2026-11-01, B-158) | Baton reads markers only for outputs (R-BTN-82); the fence layers cover cooperating runners (S-BTN-2, -4) |

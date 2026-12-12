@@ -1,4 +1,4 @@
-import { syncAttestationBatch } from '../../src/defaults/output-evidence';
+import { syncAttestations } from '../../src/defaults/output-evidence';
 // defaults-cli.test.ts — `baton repo sync`'s argument parser, `baton repo init`'s scaffolding
 // and `close` (BATON_SPEC §2f R-BTN-74, R-BTN-83; R3-1249): the flags; the scaffold's every
 // file, run through the BUILT CLI (the esbuild bundle production runs, not the source); the leg
@@ -1443,6 +1443,10 @@ exit 0
       const review = await load(join(root, '.baton', 'courses', 'create-pr', 'legs', 'review.mjs'));
       await expect(review.close({ ...ctx, leg: 'review' }, { verdict: 'approve', pr: page })).resolves.toBe(`${page}#issuecomment-12`);
       await expect(review.close({ ...ctx, leg: 'review' }, { verdict: 'approve', pr: page.replace('tea.example', 'other.example') })).rejects.toThrow(/registered forge repository/);
+      // B-469, B-568: a review that left the checkout detached names its PR in reviewedHeads; close writes there.
+      await expect(prClose({ ...ctx, leg: 'review' }, { verdict: 'approve', reviewedHeads: [{ pr: page, head: 'a'.repeat(40) }] }, (cmd) => {
+        throw new Error(`unexpected command ${cmd}`);
+      })).resolves.toBe(`${page}#issuecomment-12`);
       expect(await place(`${page}#issuecomment-12`)).toMatchObject({ station: 'reviewed', next_leg: 'merge' });
       permission = 403;
       expect(await place(`${page}#issuecomment-12`)).toMatchObject({ next_leg: 'review' });
@@ -3014,7 +3018,12 @@ writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
     let unsetRemote: (() => void) | null = null;
     let fakeGh: string | null = null;
     const path = process.env.PATH;
+    // A forge token sends the forge client to the REST API instead of the fake gh: a runner's
+    // leg sandbox has one, so the test unsets it and restores it after.
+    const tokens = { GH_TOKEN: process.env.GH_TOKEN, GITHUB_TOKEN: process.env.GITHUB_TOKEN };
     try {
+      delete process.env.GH_TOKEN;
+      delete process.env.GITHUB_TOKEN;
       delete process.env.BATON_AGENT_WRAPPER;
       // B-81: the stub verifies its PR on the forge before returning, so the review needs a gh
       // answering an open PR on a branch the pattern maps to A-1.
@@ -3027,27 +3036,29 @@ writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
       process.env.PATH = `${fakeBin}:${path}`;
       unsetRemote = () => execFileSync('git', ['-C', root, 'remote', 'remove', 'origin'], { stdio: 'ignore' });
       // Unset, today's argv: the agent alone, its own words, the ticket, the leg and the checkout.
+      // B-434: the review names the open PR head it reviewed (the fake gh's PR #5).
+      const reviewedHeads = [{ pr: 'https://github.com/o/r/pull/5', head: '0123456789abcdef0123456789abcdef01234567' }];
       writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(before), agent_command: "/bin/sh -c 'echo approve'" }));
       let snapshot = { sha: commitAll(root) };
-      expect(await (await load(review)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).toEqual({ reached: 'reviewed', next: 'merge', verdict: 'approve' });
+      expect(await (await load(review)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).toEqual({ reached: 'reviewed', next: 'merge', verdict: 'approve', reviewedHeads });
       expect(existsSync(join(root, 'wrapper.ran'))).toBe(false);
       // With the setting: the wrapper's words go in front, split as sh would — quotes carry, so a
       // word holding a space arrives whole.
       writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(before), agent_command: "/bin/sh -c 'echo approve'", agent_wrapper: `'${wrapper}'` }));
       snapshot = { sha: commitAll(root) };
-      expect(await (await load(review)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).toEqual({ reached: 'reviewed', next: 'merge', verdict: 'approve' });
+      expect(await (await load(review)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).toEqual({ reached: 'reviewed', next: 'merge', verdict: 'approve', reviewedHeads });
       expect(readFileSync(join(root, 'wrapper.args'), 'utf8')).toBe(`arg1=/bin/sh\narg2=-c\narg3=echo approve\narg4=A-1\narg5=review\narg6=${root}\n`);
       // A wrapper's own arguments, quoted as sh would carry them, come before the agent's words.
       writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(before), agent_command: "/bin/sh -c 'echo approve'", agent_wrapper: `${wrapper} --its-flag 'its arg'` }));
       snapshot = { sha: commitAll(root) };
-      expect(await (await load(review)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).toEqual({ reached: 'reviewed', next: 'merge', verdict: 'approve' });
+      expect(await (await load(review)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).toEqual({ reached: 'reviewed', next: 'merge', verdict: 'approve', reviewedHeads });
       expect(readFileSync(join(root, 'wrapper.args'), 'utf8')).toBe(`arg1=--its-flag\narg2=its arg\narg3=/bin/sh\narg4=-c\narg5=echo approve\narg6=A-1\narg7=review\narg8=${root}\n`);
       // The host's environment wins over the file, and is read from the host, not the snapshot.
       const hostWrapper = join(root, 'host-wrapper.sh');
       writeFileSync(hostWrapper, '#!/bin/sh\necho "from the host wrapper" >> "$(dirname "$0")/host.ran"\nexec "$@"\n');
       chmodSync(hostWrapper, 0o755);
       process.env.BATON_AGENT_WRAPPER = hostWrapper;
-      expect(await (await load(review)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).toEqual({ reached: 'reviewed', next: 'merge', verdict: 'approve' });
+      expect(await (await load(review)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).toEqual({ reached: 'reviewed', next: 'merge', verdict: 'approve', reviewedHeads });
       expect(readFileSync(join(root, 'host.ran'), 'utf8')).toBe('from the host wrapper\n');
       // The example init ships: named as the wrapper, it logs the agent's stdout byte for byte —
       // the answer line last, intact — and hands the same stdout on.
@@ -3070,6 +3081,7 @@ writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
     } finally {
       if (path == null) delete process.env.PATH;
       else process.env.PATH = path;
+      for (const [k, v] of Object.entries(tokens)) if (v == null) delete process.env[k]; else process.env[k] = v;
       unsetRemote?.();
       if (fakeGh) rmSync(fakeGh, { recursive: true, force: true });
       // A host's wrapper is the host's: this process's environment is never left saying so.
@@ -3527,8 +3539,8 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
   it('S-BTN-48: successive observations post beyond a full historical output prefix', () => {
     const confirmation = [{ type: 'std:git.evidence@1', ticket: 'A-1', value: {} }];
     const outputs = Array.from({ length: 101 }, (_, i) => ({ type: 'std:git.output@1', ticket: 'A-1', ref: `ref-${i}`, value: {} }));
-    const first = syncAttestationBatch(confirmation, outputs, 1);
-    const second = syncAttestationBatch(confirmation, outputs, 2);
+    const first = syncAttestations([], confirmation, outputs, 1);
+    const second = syncAttestations([], confirmation, outputs, 2);
     expect(first).toHaveLength(100);
     expect(first).not.toContain(outputs.at(-1));
     expect(second).toEqual([...confirmation, ...outputs.slice(99)]);

@@ -4,7 +4,8 @@
 // forwards the API to the core — through the Durable Object on Cloudflare, through the request
 // queue locally (R-BTN-55). Every response leaves with the security headers.
 import { API_KEY, readCapped, verifyAccess, verifyOwner, verifyRequest, verifySyncCredential, verifyRunner, checkStateChanging, withBody } from './auth';
-import { BatonError, CLIENT_HEADER, NO_STORE, SESSION_COOKIE, VERSIONS_HEADER, clientTooOld, errorResponse, json, noStore, servedClientVersions, withClientVersions, withSecurityHeaders } from './http';
+import { BatonError, CLIENT_HEADER, NO_STORE, SESSION_COOKIE, VERSIONS_HEADER, clientTooOld, json, noStore, servedClientVersions, withClientVersions, withSecurityHeaders } from './http';
+import { runnerErrorResponse } from './runnerRefusal';
 import { publicJoinKeys } from './legJoin';
 import { pickDelivery, verifyDelivery } from './webhook';
 import { FORGE_NOTIFY_ROUTE, pickForgeNotification, verifyForgeNotification } from './forgeNotify';
@@ -13,7 +14,7 @@ import { clientVersionOf, compareVersions, maxVersion, parseClientVersions } fro
 import { batonNow } from '../shared/baton.mjs';
 import type { Config } from './ports';
 import { ID_SEGMENT, isScreenPath } from './screens';
-import { keyReadable, sessionReadable } from './actions';
+import { keyReadable, sessionReadable, sharedOperatorRoute } from './actions';
 import { routedPath } from './arenaRoutes';
 import { checkLogin, REPOSITORY_ID } from './validate';
 import page from '../dashboard/dist/index.html';
@@ -206,13 +207,6 @@ async function route(req: Request, env: Config, to: Forward, hasAdmin: () => Pro
       return forwardSigned(req, env, to);
     });
   }
-  if (pathname.startsWith('/v1/forge-scope/')) {
-    return under('private', async () => {
-      if (req.method !== 'GET') throw new BatonError('not-found', 'no such route');
-      if (!isSigned(req)) throw new BatonError('unauthenticated', 'a forge-scope read must be signed');
-      return forwardSigned(req, env, to);
-    });
-  }
   if (pathname === '/v1/probe/readings') {
     // R-BTN-53, R-BTN-101: a probe key signs; the core checks it is one.
     return under('private', async () => {
@@ -267,6 +261,20 @@ async function route(req: Request, env: Config, to: Forward, hasAdmin: () => Pro
     return under('private', async () => {
       checkSessionRequest(req, env);
       return forward(req, to, { 'X-Baton-Session': cookie(req, SESSION_COOKIE)! });
+    });
+  }
+  if (sharedOperatorRoute(req.method, pathname)) {
+    return under('private', async () => {
+      if (isSigned(req)) return forwardSigned(req, env, to);
+      if (req.headers.has('Authorization')) {
+        const apiKey = apiKeyOf(req);
+        if (!apiKey) throw new BatonError('unauthenticated', 'an administrator or owner credential is required');
+        return forward(req, to, { 'X-Baton-Api-Key': apiKey });
+      }
+      const principal = await dashboardPrincipal(req, env, hasAdmin);
+      checkSessionRequest(req, env);
+      checkStateChanging(req, env);
+      return forward(req, to, principal);
     });
   }
   // …and a GET whose entry lists a key outside `/v1/admin/*` and `/v1/owner/*` is read as the
@@ -415,7 +423,7 @@ export async function front(req: Request, env: Config, to: Forward, hasAdmin: ()
     if (compareVersions(client, served.min) < 0) {
       if (req.body && !req.bodyUsed) req.body.cancel().catch(() => {});
       const e = clientTooOld(client, served.min, served.recommended);
-      return frontResponse(pathname, env, noStore(errorResponse(e.code, e.message, e.extra)));
+      return frontResponse(pathname, env, noStore(runnerErrorResponse(pathname, e.code, e.message, e.extra)));
     }
   }
   try {
@@ -424,7 +432,7 @@ export async function front(req: Request, env: Config, to: Forward, hasAdmin: ()
     // A refused request's body is never read; release it so the runtime does not.
     if (req.body && !req.bodyUsed) req.body.cancel().catch(() => {});
     cache = classOf(e) ?? 'public';
-    res = e instanceof BatonError ? errorResponse(e.code, e.message, e.extra) : errorResponse('internal', 'internal error');
+    res = e instanceof BatonError ? runnerErrorResponse(pathname, e.code, e.message, e.extra) : runnerErrorResponse(pathname, 'internal', 'internal error');
   }
   // R-BTN-197: every response under /v1 carries the versions Baton serves, a refusal included.
   // A forwarded answer carries the core's own — which read the instance's raised `recommended`

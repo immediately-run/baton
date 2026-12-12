@@ -82,7 +82,8 @@ it('S-BTN-336 restores ten tickets, lifts only burst holds, and recovers on a le
   expect(await rows(`SELECT 1 FROM conditions WHERE outcome = 'open' AND type = 'baton.retries'`)).toEqual([]);
   expect(await rows(`SELECT claim_id FROM events WHERE json_extract(detail_json, '$.hold_lifted') = 1 ORDER BY claim_id`))
     .toEqual(ids.slice(0, 2).map((claim_id) => ({ claim_id })));
-  expect(await a.claim()).toMatchObject({ status: 409, json: { code: 'runner-backing-off', until: start + 5 * minute } });
+  expect(await a.claim()).toMatchObject({ status: 409, json: { code: 'runner-backing-off', until: start + 5 * minute,
+    class: 'waiting', reason: 'runner-backing-off', retry_at: start + 5 * minute } });
   const [notice] = await notices();
   expect(await notices()).toHaveLength(1);
   expect(notice.type).toBe('baton.runner-faulting');

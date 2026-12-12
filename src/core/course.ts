@@ -25,7 +25,8 @@ export interface CourseViolation {
 
 import { isFreeText } from './text';
 import { OUTPUTS_MAX } from './contractPointers';
-import { compilePattern, parseSchemaId } from '../shared/schema.mjs';
+import { parseCapabilityTypes, type ParsedCapabilityTypes } from './capabilityTypes';
+import { parseSchemaId } from '../shared/schema.mjs';
 import { requirementKeys, requirementOf } from './ticketRequirement';
 import { ROLES } from '../shared/vocabulary.mjs';
 import { CONDITION_TYPE, CONDITION_TYPE_MAX, RESTART_ID, RESTARTS_MAX, barredFromAutonomous, declaredConditions, dispositionOf, type ConditionDeclaration, type Disposition } from './conditionTypes';
@@ -52,7 +53,6 @@ const COURSE_STATIONS_MAX = 100;
 const COURSE_LEGS_MAX = 200;
 /** A type's `values` pattern (R-BTN-121): printable ASCII, bounded — the full engine check is
  * B-10's acceptance of a leg's names; this one only bounds what is stored and printed. */
-const VALUES_PATTERN = /^[\x20-\x7e]{1,256}$/;
 const COURSE_LIST_MAX = 64;
 
 /** The most violations a result holds: enough to fix a file from, small enough for a Needs
@@ -122,7 +122,7 @@ const own = (o: Record<string, unknown>, k: string) => Object.prototype.hasOwnPr
  * every cycle contains a leg with `max_runs`, `start_leg` leaves `start`, and every
  * `inputs.from` names a leg and one of its outputs.
  */
-export function validateCourse(json: unknown): CourseViolation[] {
+export function validateCourse(json: unknown, arena?: ParsedCapabilityTypes): CourseViolation[] {
   const out: CourseViolation[] = [];
   const add = (rule: CourseRule, path: string, message: string) => {
     out.push({ rule, path, message });
@@ -136,31 +136,16 @@ export function validateCourse(json: unknown): CourseViolation[] {
     return out;
   }
   for (const k of Object.keys(json)) if (!TOP_KEYS.has(k)) add('unknown-key', k, `unknown key "${k}"`);
-  // R-BTN-121 (B-106's slice): a course's `capability_types` — the types its capabilities are of,
-  // each with a one-line description and the pattern a value matches (R-BTN-108's engine). Stored
-  // verbatim in the registry for what names a thing shared across repositories (R-BTN-178's
-  // confirm print); checking a leg's names against them is B-10's acceptance, not this one.
-  const valueMatches = new Map<string, ReturnType<typeof compilePattern>>();
-  if ('capability_types' in json) {
-    const types = json.capability_types;
-    if (!isObject(types)) add('shape', 'capability_types', 'capability_types is an object of type declarations');
-    else if (Object.keys(types).length > COURSE_LIST_MAX) add('shape', 'capability_types', `at most ${COURSE_LIST_MAX} capability types`);
-    else for (const [type, def] of Object.entries(types)) {
-      if (!/^[a-z][a-z0-9-]{0,31}$/.test(type) || type === 'runner' || type === 'human-operator') {
-        add('shape', `capability_types.${type}`, 'a type id matches ^[a-z][a-z0-9-]{0,31}$ and is neither "runner" nor "human-operator" (R-BTN-121)');
-        continue;
-      }
-      if (!isObject(def) || typeof def.description !== 'string' || def.description.length < 1 || def.description.length > 200
-        || typeof def.values !== 'string' || def.values.length > 256 || !VALUES_PATTERN.test(def.values)) {
-        add('shape', `capability_types.${type}`, 'a type is {description: 1-200 chars, values: a pattern of at most 256 chars} (R-BTN-121)');
-      } else if (own(def, 'from') && def.from !== 'executor') {
-        add('shape', `capability_types.${type}.from`, 'from, when given, is "executor" (R-BTN-121)');
-      } else {
-        try { valueMatches.set(type, compilePattern(def.values)); }
-        catch { add('shape', `capability_types.${type}.values`, 'must be a valid capability value pattern'); }
+  const local = 'capability_types' in json ? parseCapabilityTypes(json.capability_types) : undefined;
+  if (local) {
+    out.push(...local.violations);
+    if (arena) for (const [type, def] of Object.entries(local.definitions)) {
+      if (JSON.stringify(def) !== JSON.stringify(arena.definitions[type])) {
+        add('shape', `capability_types.${type}`, `"${type}" differs from the arena declaration (R-BTN-121)`);
       }
     }
   }
+  const typePatterns = (arena ?? local)?.valueMatches;
   // R-BTN-120, R-BTN-121: a course's capability roles — named capability lists a leg's
   // `requires.capabilities` may name; `graphOf` expands them (`legCapabilities`), so rule 4, the
   // candidate query and the runner's never-eligible line all compare capabilities.
@@ -539,13 +524,13 @@ export function validateCourse(json: unknown): CourseViolation[] {
     // and a list that is fine element by element reports nothing.
     for (const [i, x] of v.entries()) {
       if (typeof x !== 'string' || !CAPABILITY.test(x)) add('shape', `${path}.${i}`, `${what}: "${String(x)}" is not a capability name (${CAPABILITY.source})`);
-      else if ('capability_types' in (json as object)) {
+      else if (typePatterns) {
         const roles = (json as Record<string, unknown>).capability_roles;
         if (what === 'a leg' && isObject(roles) && own(roles, x)) continue;
         const colon = x.indexOf(':');
         const type = x.slice(0, colon);
         const value = x.slice(colon + 1);
-        if (x !== 'human-operator' && !(colon > 0 && (type === 'runner' || (valueMatches.get(type)?.(value) ?? type === 'credential')))) {
+        if (x !== 'human-operator' && !(arena && colon < 0) && !(colon > 0 && (type === 'runner' || (typePatterns.get(type)?.(value) ?? (type === 'credential' && !arena))))) {
           add('shape', `${path}.${i}`, `"${x}" is not a capability of a declared or built-in type (R-BTN-121)`);
         }
       }

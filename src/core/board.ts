@@ -12,6 +12,7 @@ import { capabilitiesOf } from '../shared/vocabulary.mjs';
 import { parseTranscriptRepo } from './links';
 import { BatonError } from './http';
 import { sha256HexSync } from './policy';
+import { parseCapabilityTypes, type CapabilityTypes } from './capabilityTypes';
 import { checkRegistry, COURSE_ID, type RegistryEntry } from './courses';
 import { requirementKeys, requirementOf, type PostedDependency } from './ticketRequirement';
 import { ASKS, COURSE_ID as LEG_ID, DECISION_GRANT_MAX, DECISION_ID, DECISION_OPTION, DECISION_OPTION_LABEL, DECISION_OPTIONS_MAX, DECISION_QUESTION, DECISIONS_MAX, DEPENDENCY_ID, isHttpsPointer, LOCAL_ID, SESSION_NAME, TAG, HOLDING_TYPE, HOLDING_VALUE, repositoryOf } from './validate';
@@ -174,6 +175,7 @@ export interface BoardPayload {
   course_data?: Record<string, unknown>;
   /** The course registry (R-BTN-48, §7.1); absent, the courses in force stay. */
   registry?: RegistryEntry[];
+  capability_types?: CapabilityTypes;
   /** R-BTN-131: branch-backed courses and the exact source commits used by this reading. */
   course_sources?: Record<string, { branch: string; sha: string }>;
   /** §6.8: the transcript repositories from `baton.json`; absent, the defaults stand. */
@@ -332,6 +334,60 @@ export function stripBoardTier(body: unknown): boolean {
   return found;
 }
 
+export const SYNC_ATTESTATION_BYTES = 1 << 20;
+
+export function checkAttestations(value: unknown): PostedAttestation[] {
+  if (!Array.isArray(value)) throw new BatonError('invalid-params', 'attestations must be a list');
+  if (new TextEncoder().encode(JSON.stringify(value)).length > SYNC_ATTESTATION_BYTES) throw new BatonError('invalid-params', 'attestations exceed 1 MiB');
+  let other = 0;
+  for (const [i, a] of value.entries()) {
+    const at = `attestations[${i}]`;
+    if (!isObj(a) || typeof a.type !== 'string' || !/^[a-z][a-z0-9.-]*(:[a-z][a-z0-9.-]*)?@\d+$/.test(a.type)) {
+      throw new BatonError('invalid-params', `${at}.type must be a schema id <id>@<version>`);
+    }
+    if (typeof a.ticket !== 'string' || !LOCAL_ID.test(a.ticket)) throw new BatonError('invalid-params', `${at}.ticket must be a local ticket id`);
+    const ref = a.ref;
+    if (ref !== undefined && ref !== null && (typeof ref !== 'string' || ref.length > 200)) {
+      throw new BatonError('invalid-params', `${at}.ref must be a short string or null`);
+    }
+    if (!isObj(a.value)) throw new BatonError('invalid-params', `${at}.value must be an object`);
+    if (a.type === 'std:work-head@1') {
+      const v = a.value;
+      if (Object.keys(a).some((k) => !['type', 'ticket', 'value'].includes(k)) ||
+          typeof v.head !== 'string' || !SHA.test(v.head) || Object.keys(v).some((k) => !['head', 'base', 'closes'].includes(k)) ||
+          (v.closes !== undefined && (!Array.isArray(v.closes) || v.closes.length > WORK_CLOSES_MAX ||
+            v.closes.some((sha) => typeof sha !== 'string' || !SHA.test(sha)))) ||
+          (v.base !== undefined && v.base !== true)) throw new BatonError('invalid-params', `${at}: expected a work head or starting base`);
+      continue;
+    }
+    if (a.type !== 'std:arrival@1' && a.type !== 'std:evidence@1' && a.type !== GIT_EVIDENCE_TYPE && ++other > 100) throw new BatonError('invalid-params', 'at most 100 other attestations are allowed');
+    // R-BTN-10: the sync's word on the evidence an unconfirmed end named — `{claim, evidence,
+    // found}`, the evidence exactly as the observation listed it.
+    if (a.type === GIT_EVIDENCE_TYPE) {
+      const v = a.value;
+      if (!Number.isSafeInteger(v.claim) || (v.claim as number) <= 0) throw new BatonError('invalid-params', `${at}.value.claim must be a claim id`);
+      if (typeof v.evidence !== 'string' || v.evidence === '' || v.evidence.length > 1000) throw new BatonError('invalid-params', `${at}.value.evidence must be the commit sha or URL the end named`);
+      if (typeof v.found !== 'boolean') throw new BatonError('invalid-params', `${at}.value.found must be true or false`);
+    }
+  }
+  return value;
+}
+
+/** Work-head limits apply to the observation, not to each transport part. */
+export function checkWorkHeads(p: BoardPayload): void {
+  const heads = new Set<string>();
+  const closed = new Set(p.closed?.map((row) => row.id));
+  let liveHeads = 0;
+  for (const a of p.attestations ?? []) {
+    if (a.type !== 'std:work-head@1') continue;
+    if (heads.has(a.ticket) || (!closed.has(a.ticket) && ++liveHeads > TICKETS_MAX) ||
+        (closed.has(a.ticket) && (!isObj(a.value) || a.value.base !== true || !Array.isArray(a.value.closes) || !a.value.closes.length))) {
+      throw new BatonError('invalid-params', 'expected one work head or starting base per ticket, and only a close for a closed ticket');
+    }
+    heads.add(a.ticket);
+  }
+}
+
 /** Validate the snapshot's shape before anything is written; refuses rather than guesses. A post
  *  is the normative shape (`tickets`, `closed`, `stations`, §7.1) or the interim one docs posts
  *  until R3-1233 (`state.items`, `ready`), never both. `repo`, the posting repository's id,
@@ -397,49 +453,8 @@ export function checkPayload(body: unknown, repo?: string): BoardPayload {
   // R-BTN-191's envelope (§4.4): a typed fact about one ticket of the post. The shape here; each
   // type's own validation — and whether Baton applies the fact — is where the type is read
   // (R-BTN-116 reads `std:decision@1`; the other types arrive with B-146 and B-120).
-  if (p.attestations !== undefined) {
-    if (!Array.isArray(p.attestations)) throw new BatonError('invalid-params', 'attestations must be a list');
-    // Outside work can report many refs in one observation. Keep the complete window atomic,
-    // bounded by bytes rather than by the old person-answer count.
-    const otherFacts = p.attestations.filter((a) => a?.type !== 'std:work-head@1');
-    if (new TextEncoder().encode(JSON.stringify(otherFacts)).length > (1 << 20)) throw new BatonError('invalid-params', 'non-head attestations exceed 1 MiB');
-    const heads = new Set<string>();
-    const closed = new Set(p.closed?.map((row) => row.id));
-    let liveHeads = 0;
-    let other = 0;
-    for (const [i, a] of p.attestations.entries()) {
-      const at = `attestations[${i}]`;
-      if (!isObj(a) || typeof (a as PostedAttestation).type !== 'string' || !/^[a-z][a-z0-9.-]*(:[a-z][a-z0-9.-]*)?@\d+$/.test((a as PostedAttestation).type)) {
-        throw new BatonError('invalid-params', `${at}.type must be a schema id <id>@<version>`);
-      }
-      if (typeof (a as PostedAttestation).ticket !== 'string' || !LOCAL_ID.test((a as PostedAttestation).ticket)) throw new BatonError('invalid-params', `${at}.ticket must be a local ticket id`);
-      const ref = (a as PostedAttestation).ref;
-      if (ref !== undefined && ref !== null && (typeof ref !== 'string' || ref.length > 200)) {
-        throw new BatonError('invalid-params', `${at}.ref must be a short string or null`);
-      }
-      if (!isObj((a as PostedAttestation).value)) throw new BatonError('invalid-params', `${at}.value must be an object`);
-      if (a.type === 'std:work-head@1') {
-        const v = a.value as Record<string, unknown>;
-        if ((!closed.has(a.ticket) && ++liveHeads > TICKETS_MAX) || heads.has(a.ticket) || Object.keys(a).some((k) => !['type', 'ticket', 'value'].includes(k)) ||
-            typeof v.head !== 'string' || !SHA.test(v.head) || Object.keys(v).some((k) => !['head', 'base', 'closes'].includes(k)) ||
-            (v.closes !== undefined && (!Array.isArray(v.closes) || v.closes.length > WORK_CLOSES_MAX ||
-              v.closes.some((sha) => typeof sha !== 'string' || !SHA.test(sha)))) ||
-            (closed.has(a.ticket) && (v.base !== true || !Array.isArray(v.closes) || !v.closes.length)) ||
-            (v.base !== undefined && v.base !== true)) throw new BatonError('invalid-params', `${at}: expected one work head or starting base per ticket`);
-        heads.add(a.ticket);
-        continue;
-      }
-      if (a.type !== 'std:arrival@1' && a.type !== 'std:evidence@1' && a.type !== GIT_EVIDENCE_TYPE && ++other > 100) throw new BatonError('invalid-params', 'at most 100 other attestations are allowed');
-      // R-BTN-10: the sync's word on the evidence an unconfirmed end named — `{claim, evidence,
-      // found}`, the evidence exactly as the observation listed it.
-      if ((a as PostedAttestation).type === GIT_EVIDENCE_TYPE) {
-        const v = (a as PostedAttestation).value as Record<string, unknown>;
-        if (!Number.isSafeInteger(v.claim) || (v.claim as number) <= 0) throw new BatonError('invalid-params', `${at}.value.claim must be a claim id`);
-        if (typeof v.evidence !== 'string' || v.evidence === '' || v.evidence.length > 1000) throw new BatonError('invalid-params', `${at}.value.evidence must be the commit sha or URL the end named`);
-        if (typeof v.found !== 'boolean') throw new BatonError('invalid-params', `${at}.value.found must be true or false`);
-      }
-    }
-  }
+  if (p.attestations !== undefined) checkAttestations(p.attestations);
+  checkWorkHeads(p);
   // B-127 (R-BTN-66 as amended): the post's signed-control record. The shape and bounds here;
   //  whose keys may sign is Baton's own fact (the repository's human-only owner keys), which the
   //  sync reads from Baton and every runner re-checks against the commit objects themselves.
@@ -477,6 +492,12 @@ export function checkPayload(body: unknown, repo?: string): BoardPayload {
   const registry = p.registry === undefined ? undefined : checkRegistry(p.registry);
   if (Object.keys(p.course_sources ?? {}).some((id) => !registry?.some((e) => e.id === id))) {
     throw new BatonError('invalid-params', 'every course_sources entry needs a matching registry entry');
+  }
+  if (p.capability_types !== undefined) {
+    if (!registry) throw new BatonError('invalid-params', 'capability_types needs a registry');
+    const { definitions, violations } = parseCapabilityTypes(p.capability_types);
+    if (violations.length) throw new BatonError('invalid-params', `${violations[0].path}: ${violations[0].message}`);
+    p.capability_types = definitions;
   }
   return registry === undefined ? p : { ...p, registry };
 }

@@ -1,6 +1,6 @@
 {
   "name": "@immediately-run/baton",
-  "version": "0.1.8",
+  "version": "0.1.10",
   "license": "Apache-2.0",
   "immediately.run": {
     "content": [
@@ -30,8 +30,9 @@
     "baton": "dist/baton.mjs"
   },
   "scripts": {
-    "test": "baton_test() { npm run lint && BATON_SKIP_QUINT=1 vitest run \"$@\" && npm run model:links && npm run check:api && npm run check:spec && npm run check:wiki && node scripts/link-spec-refs.mjs --check; }; baton_test",
+    "test": "baton_test() { BATON_SKIP_QUINT=1 vitest run \"$@\" && npm run check:static; }; baton_test",
     "pretest": "npm run build:ui",
+    "check:static": "npm run lint && npm run model:links && npm run check:api && npm run check:spec && npm run check:wiki && node scripts/link-spec-refs.mjs --check",
     "test:full": "rm -rf test/.traces && vitest run && npm run model:links && npm run traces && npm run model:quick",
     "test:baton": "vitest run",
     "pretest:baton": "npm run build:ui",

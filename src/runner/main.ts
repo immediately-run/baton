@@ -19,6 +19,7 @@ import { advanceHome, holdHome, inferenceNeeds, legNeeds, readHead } from './hom
 import { cliBehind, cliPinLines, cliProfile, readCliPin } from './cliPin';
 import { Runner, stampLine, withTimestamps, type RunnerOptions } from './runner';
 import { LEG_PROCESS as LEG_WRAPPER, loadExecutor } from './executor';
+import { HARD_STOP_MS } from './lifecycle';
 import { readMaskEnv, runnerConfigPath, underBatonDirectory } from './mask';
 import { runnerHome } from '../defaults/homes';
 import { RUN_TESTS_TIMEOUT_ENV, RUN_TESTS_TIMEOUT_MS, runTestsBound } from '../defaults/ticket-state';
@@ -567,7 +568,7 @@ function namedAgentCommand(home: string): string {
  * line. Exported so the shutdown hook is tested without a process signal. */
 /** B-109: how long the immediate stop waits for a leg child to take its release before its
  * whole group is killed — enough for a stub's graceful wind-down, short of a lease window. */
-export const HARD_STOP_MS = 10_000;
+export { HARD_STOP_MS };
 
 export function stopLine(runner: Pick<Runner, 'lastLine'> | null, signal: string): string {
   return runner ? runner.lastLine(`stopping on ${signal}`) : `the runner stopped on ${signal} before its first claim`;
