@@ -15,7 +15,7 @@ import { callChannel } from '../../src/runner/channel';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
 import { claimItem, course as courseEntry, cutover, Git, keyCall, placed, register, rows, seedPosition, setAdminKeys, setClock, syncCall, tick, ticket } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
@@ -702,6 +702,34 @@ esac
       expect(await ask(question, createPr, 'implement')).toMatchObject({ ok: true, condition_id: 1 });
       expect(reported).toBe(2);
     } finally {
+      cleanup(home);
+    }
+  });
+
+  it('S-BTN-391: a typed owner question travels as the error message and a bounded end detail', async () => {
+    const message = ('Which outcome should we use? ' + 'Context for the owner. '.repeat(12)).trimEnd();
+    const { home, sha } = writeHome({ 'auto-review': `
+import { LegError } from ${JSON.stringify(pathToFileURL(join(ROOT, 'src/runner/legClient.mjs')).href)};
+export async function run() {
+  throw new LegError('error.needs-person', ${JSON.stringify(message)});
+}
+export async function handoff() { return null; }
+export async function close() { return null; }
+` });
+    boardSha = sha;
+    const prior = placed('pr-open', [['implement', 'pr-open']], [['auto-review', 'ready']]);
+    await postBoard([{ id: 'B' }], { B: prior });
+    await seedPosition('docs:B', prior);
+    await register('vm-a');
+    const r = newRunner(home, () => {});
+    try {
+      expect(await r.runOnce()).toMatchObject({ end_reason: 'released:cannot-finish:spec' });
+      expect(await rows(`SELECT json_extract(detail_json, '$.error.message') AS message,
+                                json_extract(detail_json, '$.detail') AS detail
+                         FROM events WHERE kind = 'released' AND ticket_id = ?`, 'docs:B'))
+        .toEqual([{ message, detail: message.slice(0, 200) }]);
+    } finally {
+      r.stop();
       cleanup(home);
     }
   });

@@ -55,7 +55,7 @@ export interface Ctx {
 /** A stored question row, as `ticket_questions` holds it. */
 interface QuestionRow {
   question_id: string | null;
-  source: 'posted' | 'output';
+  source: 'posted' | 'output' | 'needs-person';
   run_id: string | null;
   leg: string;
   url: string | null;
@@ -143,17 +143,36 @@ export class Questions {
     const question = this.outputQuestion(ticket, def, runId);
     this.exec('DELETE FROM ticket_questions WHERE ticket_id = ?', ticket);
     if (!def.questionFrom?.length) return;
+    this.recordVisit(ticket, leg, 'output', runId, question?.options);
+  }
+
+  /** Queue the person without appending an arrival; the abandoned run's end holds the text. */
+  fromEnd(ticket: string, leg: string, def: Leg, runId: string) {
+    const now = this.c.now();
+    this.exec(`UPDATE ticket_stations SET next_leg = ?, next_source = 'baton', handoff_url = NULL,
+      person_expires_at = ?, changed_at = ? WHERE ticket_id = ?`, leg,
+    def.expires ? now + def.expires.afterS * 1000 : null, now, ticket);
+    this.exec('DELETE FROM ticket_next_legs WHERE ticket_id = ?', ticket);
+    this.exec("INSERT INTO ticket_next_legs (ticket_id, leg, state, ready_since) VALUES (?, ?, 'ready', ?)", ticket, leg, now);
+    this.exec('DELETE FROM ticket_questions WHERE ticket_id = ?', ticket);
+    this.recordVisit(ticket, leg, 'needs-person', runId, legOptions(def));
+    this.c.closeMissingNext(ticket, now);
+    this.c.queued(ticket);
+    this.c.reevaluate(ticket);
+  }
+
+  private recordVisit(ticket: string, leg: string, source: 'output' | 'needs-person', runId: string | null, options?: PersonOption[]) {
     // History is subject to retention, but question ids must not be reused.
     const [{ visits }] = this.rows<{ visits: number }>(`INSERT INTO person_queue_visits (ticket_id, leg, visits) VALUES (?, ?, 1)
       ON CONFLICT (ticket_id, leg) DO UPDATE SET visits = visits + 1 RETURNING visits`, ticket, leg);
-    if (!question) return;
+    if (!options) return;
     const now = this.c.now();
     const id = `${leg}-${visits}`;
     this.exec(`INSERT INTO ticket_questions (ticket_id, question_id, leg, source, run_id, options_json, posted_at)
-      VALUES (?, ?, ?, 'output', ?, ?, ?)`, ticket, id, leg, runId,
-      JSON.stringify(question.options.map(({ id, reached, grants }) => ({ id, reached, ...(grants ? { grants } : {}) }))), now);
-    logEvent(this.c.store, now, 'question-posted', 'baton', { ticket, question: id, leg, source: 'output' }, ticket);
-    this.c.history.record(ticket, { kind: 'question-posted', leg, run_id: runId, detail: { question: id, source: 'output' } });
+      VALUES (?, ?, ?, ?, ?, ?, ?)`, ticket, id, leg, source, runId,
+      JSON.stringify(options.map(({ id, reached, grants }) => ({ id, reached, ...(grants ? { grants } : {}) }))), now);
+    logEvent(this.c.store, now, 'question-posted', 'baton', { ticket, question: id, leg, source }, ticket);
+    this.c.history.record(ticket, { kind: 'question-posted', leg, run_id: runId, detail: { question: id, source } });
   }
 
   // ── the question a snapshot posts (§4.4, R-BTN-116) ──────────────────────────────────────
@@ -187,7 +206,7 @@ export class Questions {
       const options = q.options ?? [];
       const url = q.url != null && this.c.linkBases(id).some((base) => q.url!.startsWith(base)) ? q.url : null;
       const have = this.rows<QuestionRow>('SELECT * FROM ticket_questions WHERE ticket_id = ?', id)[0] ?? null;
-      if (have?.source === 'output' && have.answered_at == null && have.leg === leg) {
+      if (have && have.source !== 'posted' && have.answered_at == null && have.leg === leg) {
         this.dropped(id, q.id, leg, 'Baton has already built a question for this visit');
         continue;
       }
@@ -332,7 +351,7 @@ export class Questions {
     }
     if (who.by === 'sync' && def.answerSource === 'person') return aside('this leg requires an answer directly from a person');
     const stored = this.rows<QuestionRow>('SELECT * FROM ticket_questions WHERE ticket_id = ?', id)[0] ?? null;
-    if (stored?.source === 'output' && stored.answered_at == null && where.station.next_leg === stored.leg && stored.leg !== leg) {
+    if (stored && stored.source !== 'posted' && stored.answered_at == null && where.station.next_leg === stored.leg && stored.leg !== leg) {
       return aside('a different person leg has a question in force');
     }
     // The row holds one ask at a time; its answer closes the ask it names. A row closed over a
@@ -601,14 +620,16 @@ export class Questions {
    *  leave it, person or runner, from the course graph — beside the packet's words. */
   needsYou(repository?: string) {
     const waiting = this.rows<{ ticket_id: string; leg: string; person_expires_at: number | null; course_id: string; repository_id: string; title: string;
-      question_id: string | null; url: string | null; severity: string | null; options_json: string | null; source: QuestionRow['source'] | null; run_id: string | null }>(
+      question_id: string | null; url: string | null; severity: string | null; options_json: string | null; source: QuestionRow['source'] | null; run_id: string | null; end_detail: string | null }>(
       `SELECT s.ticket_id, s.next_leg AS leg, s.person_expires_at, t.course_id, t.repository_id, t.title,
               CASE WHEN q.leg = s.next_leg THEN q.question_id END AS question_id,
               CASE WHEN q.leg = s.next_leg THEN q.url END AS url,
               CASE WHEN q.leg = s.next_leg THEN q.severity END AS severity,
               CASE WHEN q.leg = s.next_leg THEN q.options_json END AS options_json,
               CASE WHEN q.leg = s.next_leg THEN q.source END AS source,
-              CASE WHEN q.leg = s.next_leg THEN q.run_id END AS run_id
+              CASE WHEN q.leg = s.next_leg THEN q.run_id END AS run_id,
+              (SELECT c.end_detail FROM claim_legs l JOIN claims c ON c.id = l.claim_id
+                WHERE l.run_id = q.run_id AND q.leg = s.next_leg AND q.source = 'needs-person') AS end_detail
        FROM ticket_stations s JOIN tickets t ON t.id = s.ticket_id LEFT JOIN ticket_questions q ON q.ticket_id = s.ticket_id
        WHERE s.next_leg IS NOT NULL AND (q.ticket_id IS NULL OR q.answered_at IS NULL OR q.leg != s.next_leg)
        ${repository === undefined ? '' : 'AND t.repository_id = ?'}
@@ -625,9 +646,10 @@ export class Questions {
         return { id, reached, action: optionAction(g!, reached),
           ...(shown?.label != null ? { label: shown.label, recommended: shown.recommended } : {}) };
       });
+      const text = built?.text ?? (w.end_detail != null ? { question: w.end_detail } : undefined);
       out.push({
         ticket_id: w.ticket_id, leg: w.leg, asks: def.asks, title: w.title, question_id: w.question_id, url: w.url, severity: w.severity,
-        options, source: w.source, ...(built ? { text: built.text } : {}),
+        options, source: w.source, ...(text ? { text } : {}),
         ...(w.person_expires_at != null ? { expires_at: w.person_expires_at } : {}),
       });
     }

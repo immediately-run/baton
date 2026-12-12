@@ -790,6 +790,9 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       throw await preserve(e);
     }
     const { text: out, stderr, conclusion } = received;
+    // This is an interrupted fix, not a result subject to the no-push or closing-marker checks.
+    const questionForOwner = fix ? /^needs-person\s+(.+)$/.exec(lastLine(out))?.[1] : undefined;
+    if (questionForOwner) throw new LegError('error.needs-person', questionForOwner);
     const said = lastOutput(out, stderr);
     const failed = (e: unknown) => {
       // The runner records the last line. For an unread check, that should be its cause,

@@ -67,7 +67,7 @@ const STARTS_FROM = new Set(['request']);
 const STATION_KEYS = new Set(['label', 'renamed_from', 'entry']);
 const ENTRY_KEYS = new Set(['output', 'schema']);
 const LEG_KEYS = new Set(['from', 'to', 'label', 'max_runs', 'max_duration', 'max_queue', 'version', 'inputs', 'outputs', 'replay_safe', 'renamed_from',
-  'no_chain_from', 'isolation', 'requires', 'kind', 'asks', 'answer_source', 'expires', 'conditions', 'autonomous', 'spawns', 'reads_only', 'trusted', 'arrives', 'reconciles', 'passes', 'suspend_output', 'options', 'question_from']);
+  'no_chain_from', 'isolation', 'requires', 'kind', 'asks', 'answer_source', 'expires', 'conditions', 'autonomous', 'spawns', 'reads_only', 'trusted', 'arrives', 'reconciles', 'passes', 'suspend_output', 'options', 'question_from', 'needs_person']);
 export const FACT_KINDS = ['pr-opened', 'pr-verdict', 'pr-pushed', 'pr-merged'] as const;
 export type Verdict = 'approve' | 'changes';
 export interface FactArrival {
@@ -401,6 +401,12 @@ export function validateCourse(json: unknown, arena?: ParsedCapabilityTypes): Co
     // `expires`. `asks` and `expires` sit only on a person's leg; a person's leg names who
     // answers. A `call` leg is not built, so any other kind is refused.
     const person = l.kind === 'person';
+    if ('needs_person' in l) {
+      const target = typeof l.needs_person === 'string' && isLeg.has(l.needs_person) ? legs![l.needs_person] : null;
+      if (person || 'arrives' in l || !isObject(target) || target.kind !== 'person') {
+        add('shape', `${at}.needs_person`, 'needs_person on a runner leg names a person leg of the same course (R-BTN-195)');
+      }
+    }
     if ('suspend_output' in l) {
       const output = l.suspend_output;
       if (person || 'arrives' in l || 'reconciles' in l || l.autonomous === true || !isObject(output)

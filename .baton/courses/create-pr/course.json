@@ -131,6 +131,7 @@
       "max_runs": 30,
       "max_duration": 10800,
       "label": "Fix or answer the findings",
+      "needs_person": "decide",
       "inputs": {
         "answer": {
           "from": "decide.answer",

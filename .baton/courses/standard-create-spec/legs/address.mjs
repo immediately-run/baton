@@ -2748,6 +2748,7 @@ function gitPointer(uri) {
 
 // src/core/text.ts
 var FREE_TEXT_MAX = 500;
+var END_DETAIL_MAX = 200;
 function isFreeText(v, max = FREE_TEXT_MAX) {
   return typeof v === "string" && v.length > 0 && v.length <= max && !/[\u0000-\u001f\u007f-\u009f<>{}]/.test(v);
 }
@@ -3549,7 +3550,7 @@ function maskLegOutput(text, secrets) {
   return maskLiteralsAndBearers(maskKeys(text), secrets);
 }
 var maskLiteralsAndBearers = (text, secrets) => maskLiterals(text, secrets).replace(new RegExp(BEARER_TOKEN.source, "g"), "***");
-var FAILURE_DETAIL_MAX = 200;
+var FAILURE_DETAIL_MAX = END_DETAIL_MAX;
 
 // src/defaults/verification-cause.ts
 function verificationCause(error, extraSecrets = []) {
@@ -6662,6 +6663,8 @@ ${reviewedHeads.map(({ pr, head }) => `${pr} ${head}`).join("\n")}
       throw await preserve(e);
     }
     const { text: out, stderr, conclusion } = received;
+    const questionForOwner = fix ? /^needs-person\s+(.+)$/.exec(lastLine(out))?.[1] : void 0;
+    if (questionForOwner) throw new LegError("error.needs-person", questionForOwner);
     const said = lastOutput(out, stderr);
     const failed = (e) => {
       if (e instanceof LegError && e.type === "error.transient") return e;
