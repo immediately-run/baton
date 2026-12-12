@@ -5,6 +5,7 @@
 // refuses (`advice-overridden`). No rule reads what a leg, a station or a tag means.
 import { capabilitiesOf } from '../shared/vocabulary.mjs';
 import { refusalEnvelope, type RefusalEnvelope, type RefusalReason } from '../shared/refusals';
+import { LEGACY_RUNNER_PROTOCOL, RUNNER_LEG_KIND, type RunnerProtocol } from '../shared/runnerProtocol';
 
 /** Who asks: the runner as its heartbeat declared it (§5, R-BTN-60). */
 export interface GateRunner {
@@ -19,6 +20,7 @@ export interface GateRunner {
   grants: Record<string, { capabilities: string[] }> | null;
   /** R-BTN-107: the isolation its heartbeat declared; `process` when none. */
   isolation?: 'attached' | 'process' | 'session';
+  protocol?: RunnerProtocol;
 }
 
 /** What is asked for: the ticket's filter fields (R-BTN-33). */
@@ -54,6 +56,7 @@ export interface GateLeg {
   /** R-BTN-116: a person's leg, which no runner may take (rule `person`), at a claim or an
    *  advance. */
   person?: boolean;
+  standardOutputs?: string[];
 }
 
 export interface GateContext {
@@ -85,10 +88,10 @@ export interface GateContext {
 export type Phase = 'claim' | 'advance';
 
 /** A numbered rule of §7.2, or one §2m names: `chain` (R-BTN-106), `isolation` (R-BTN-107). */
-export type GateRule = keyof typeof GATE_CODES | 'chain' | 'isolation' | 'person';
+export type GateRule = keyof typeof GATE_CODES | 'chain' | 'isolation' | 'person' | 'runner-protocol';
 
 export type GateCode = (typeof GATE_CODES)[keyof typeof GATE_CODES] | (typeof EXTRA_GATE_CODES)[number];
-export type GateVerdict = { ok: true } | ({ ok: false; rule: GateRule; code: GateCode; capability?: string } & RefusalEnvelope);
+export type GateVerdict = { ok: true } | ({ ok: false; rule: GateRule; code: GateCode; capability?: string; missingProtocol?: string[] } & RefusalEnvelope);
 
 /** The refusal code of each rule (§7.2, §11). Rule 6 is retired (R-BTN-121 as amended, B-104)
  * and never refuses; its number stays unused, like 12's. */
@@ -103,11 +106,11 @@ export const GATE_CODES = {
   11: 'capacity-full',
 } as const;
 
-export const EXTRA_GATE_CODES = ['blocked', 'held', 'chain', 'isolation', 'person', 'awaiting-sync'] as const;
+export const EXTRA_GATE_CODES = ['blocked', 'held', 'chain', 'isolation', 'person', 'runner-protocol', 'awaiting-sync'] as const;
 
 // The furthest gate reached wins. The snapshot clause is checked last by gatesFor.
 export const GATE_ORDER: readonly GateCode[] = [GATE_CODES[1], 'blocked', GATE_CODES[3], 'held', GATE_CODES[7],
-  GATE_CODES[4], GATE_CODES[8], 'chain', 'isolation', 'person', GATE_CODES[9], GATE_CODES[10], GATE_CODES[11], 'awaiting-sync'];
+  GATE_CODES[4], GATE_CODES[8], 'chain', 'isolation', 'person', GATE_CODES[9], 'runner-protocol', GATE_CODES[10], GATE_CODES[11], 'awaiting-sync'];
 
 function refuse(rule: GateRule, code: GateCode = typeof rule === 'number' ? GATE_CODES[rule] : rule,
   reason: RefusalReason = code === 'not-granted' ? 'arena-not-granted' : code, retryAt?: number): Exclude<GateVerdict, { ok: true }> {
@@ -131,7 +134,7 @@ export function meetsCourseFloor(version?: number | null, floor?: number | null)
  * (rule 1), the lease (3), the grant (7), capabilities (4), the
  * barred labels — posted and owner bars — (8), `chain` and `isolation` (§2m), the course version
  * (9) and the backoff (10). At an advance only the rules that bind a holder (§7.2): the hold
- * (3), 4–7, 8 with the holder's own bars and the owner bars that apply at advances joined,
+ * (3), 4–7, 8 with posted barred labels and the owner bars that apply at advances,
  * `chain`, `isolation` and 10 — rule 1 is the
  * edge and run limit the caller checks against the course file, the lease is the holder's own,
  * and rule 9 is not re-checked, so a course change never strands a claim halfway (R-BTN-22).
@@ -199,6 +202,12 @@ export function gatesFor(runner: GateRunner | null, ticket: GateTicket, leg: Gat
   if (phase === 'claim' && runner) {
     const declared = runner.courses.find((c) => c.repository === ticket.repository && c.course === ticket.course);
     if (!meetsCourseFloor(declared?.version, facts.minRunnerVersion)) return refuse(9);
+    const protocol = runner.protocol ?? LEGACY_RUNNER_PROTOCOL;
+    const missingProtocol = leg.standardOutputs?.filter((id) => !protocol.output_schemas.includes(id));
+    if (!protocol.leg_kinds.includes(RUNNER_LEG_KIND)) {
+      return { ...refuse('runner-protocol'), missingProtocol: [`leg kind ${RUNNER_LEG_KIND}`, ...(missingProtocol ?? [])] };
+    }
+    if (missingProtocol?.length) return { ...refuse('runner-protocol'), missingProtocol };
   }
 
   if (facts.override?.retry_after != null && facts.override.retry_after > facts.now) return refuse(10, GATE_CODES[10], GATE_CODES[10], facts.override.retry_after);

@@ -14,7 +14,7 @@ it('backfills runner labels after hardware enrollment without reclassifying lega
       .toEqual(['family:a', 'kind:vm', 'model:provider/example:free'].map((tag) => ({ tag })));
     expect(sql.exec('SELECT tag FROM runner_labels WHERE runner_id = 8').toArray()).toEqual([]);
     expect(sql.exec('SELECT kind FROM runners WHERE id = 8').one()).toEqual({ kind: 'legacy' });
-    expect(sql.exec("SELECT name FROM pragma_table_info('claim_legs') WHERE name IN ('bars', 'bars_judged', 'started_observation')").toArray()).toEqual([]);
+    expect(sql.exec("SELECT name FROM pragma_table_info('claim_legs') WHERE name IN ('bars', 'bars_judged')").toArray()).toEqual([]);
     expect(sql.exec("SELECT name FROM pragma_table_info('repositories') WHERE name = 'required_bars'").toArray()).toEqual([]);
   });
 });

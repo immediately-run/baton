@@ -4,6 +4,7 @@
 // forge reports can push to the PR's base, read on that repository's own forge with that host's
 // token. Must hold: a verdict by an author who can neither push nor is listed is not read; one
 // by a listed pusher is. Node only: it writes a real repository and runs git.
+import { boardCapture } from '../lib/boardCapture';
 import { keepLegacyPrPlacement } from '../lib/legacy-pr-course';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
@@ -11,6 +12,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { call as hostCall } from '#host';
+
+const proposed = boardCapture(hostCall);
 import { initMain, parseSyncArgs, syncMain } from '../../src/defaults/cli';
 import { keyCall, ORIGIN, rows, seedRecordedReview, setAdminKeys, setClock } from '../helpers';
 import { makeKey, type TestKey } from '../lib/sshKeys';
@@ -54,7 +57,7 @@ let syncFile: string;
 async function sync(): Promise<number> {
   await later();
   const args = parseSyncArgs(['--root', dir, '--url', ORIGIN, '--sync-key', syncFile], {});
-  return syncMain({ ...args, transport: (req) => hostCall(req), log: () => {} });
+  return syncMain({ ...args, transport: proposed.transport, log: () => {} });
 }
 
 const stationOf = async () => (await rows<{ station: string; next_leg: string | null }>('SELECT station, next_leg FROM ticket_stations WHERE ticket_id = ?', 'home:LIN-1'))[0];
@@ -111,12 +114,13 @@ describe('S-BTN-217 pushers across hosts', () => {
     // count, and the change is not reviewed.
     github = { ...github, ...detail([comment]), ...permission('dan', 'read', 999) };
     expect(await sync()).toBe(0);
-    expect(await stationOf()).toMatchObject({ station: 'pr-open' });
+    expect(proposed.station('LIN-1')).toMatchObject({ station: 'pr-open' });
     // pat's permission is read too, but the owners listed pat's immutable id for this host:
     // pat's word counts (R-BTN-139 — the owners' list is the other way to be a pusher).
     github = { ...github, ...detail([verdict('pat')]), ...permission('pat', 'read', 77) };
     expect(await sync()).toBe(0);
-    expect(await stationOf()).toMatchObject({ station: 'reviewed', next_leg: 'merge' });
+    expect(proposed.station('LIN-1')).toMatchObject({ station: 'reviewed', next_leg: 'merge' });
+    expect(await stationOf()).toMatchObject({ station: 'filed', next_leg: 'implement' });
   });
 
   it('a listed pusher counts by id alone — no collaborator read, whatever the association', async () => {
@@ -134,13 +138,14 @@ describe('S-BTN-217 pushers across hosts', () => {
     github = { ...github, ...detail([driveBy]), '/users/quinn': { id: 999 } };
     asked.length = 0;
     expect(await sync()).toBe(0);
-    expect(await stationOf()).toMatchObject({ station: 'pr-open' });
+    expect(proposed.station('LIN-1')).toMatchObject({ station: 'pr-open' });
     expect(asked).toContain('/users/quinn');
     expect(asked).not.toContain('/repos/acme/monorepo/collaborators/quinn/permission');
     // With the listed id (78), the verdict counts on the id alone.
     github = { ...github, '/users/quinn': { id: 78 } };
     expect(await sync()).toBe(0);
-    expect(await stationOf()).toMatchObject({ station: 'reviewed', next_leg: 'merge' });
+    expect(proposed.station('LIN-1')).toMatchObject({ station: 'reviewed', next_leg: 'merge' });
+    expect(await stationOf()).toMatchObject({ station: 'filed', next_leg: 'implement' });
     expect(asked).not.toContain('/repos/acme/monorepo/collaborators/quinn/permission');
   });
 });

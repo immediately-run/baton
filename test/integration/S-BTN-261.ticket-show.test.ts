@@ -61,7 +61,7 @@ describe('S-BTN-261 the ticket’s read (B-218)', () => {
     for (const k of LEGACY) expect([k, json[k]]).toEqual([k, (before as Row)[k]]);
     expect(json.children).toEqual([{ ticket_id: 'docs:T-2', station: 'filed' }]);
     expect([json.state, json.reasons, json.detail]).toEqual(['ready', [], {}]);
-    expect(json.position).toEqual({ station: 'filed', path_len: 0, next_leg: 'implement', next_source: 'course' });
+    expect(json.position).toEqual({ station: 'filed', path_len: 0, next_leg: 'implement', next_source: 'baton' });
     expect([json.course, json.tags, json.claim, json.attempts, json.conditions, json.scope, json.fence, json.resume, json.allowed]).toEqual(['roadmap-pr', [], null, [], [], [], null, null, []]);
     expect(json.overrides).toEqual({ expedite: false, hold: null });
     // R-BTN-92: the ticket's file under the repository's `web_base`.
@@ -85,7 +85,7 @@ describe('S-BTN-261 the ticket’s read (B-218)', () => {
     expect((await show('T-1')).json.claim).toMatchObject({ leg: 'implement', run_id: null, session_url: null, log_dir: null });
     await seedClaimLeg({
       claim_id: claim, seq: 1, run_id: 'r_01TESTRUN', leg: 'implement', from_station: 'filed',
-      started_at: T0, session_url: 'https://claude.ai/code/session_1',
+      started_at: T0, started_observation: 1, session_url: 'https://claude.ai/code/session_1',
       leg_log_dir: '/var/log/baton/T-1/implement',
     });
     await seedCondition({

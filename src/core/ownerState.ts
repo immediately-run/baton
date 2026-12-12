@@ -15,7 +15,7 @@ import { canonicalJson, checkFloorGuarantees, checkFloorName, PRESETS, projectSt
 import { parseSshKey } from './auth';
 import { checkInstanceSettings } from './instanceSettings';
 import { logEvent } from './db';
-import { checkCapacity, checkOutsideNeed, checkOwnerStateStation, OUTSIDE_NEEDS_MAX, REPOSITORY_ID, TICKET_ID, checkUnblockedTrigger } from './validate';
+import { checkCapacity, checkOutsideNeed, checkOwnerStateStation, COURSE_ID, OUTSIDE_NEEDS_MAX, REPOSITORY_ID, TICKET_ID, checkUnblockedTrigger } from './validate';
 import { checkRegisteredDispatch } from './registry';
 import type { Forge } from './links';
 import type { Store } from './ports';
@@ -58,6 +58,7 @@ export const SECTIONS: readonly Section[] = [
   { table: 'instance_settings', order: 'id' },
   { table: 'ticket_stations', order: 'ticket_id', ticketScoped: { kind: 'station' } },
   { table: 'person_needs_met', order: 'ticket_id, idx', ticketScoped: { kind: 'need' } },
+  { table: 'run_restarts', order: 'ticket_id, leg' },
 ];
 
 /** The tables `--with-history` adds (§4.8): the history and the outputs and inputs replay reads.
@@ -249,7 +250,7 @@ export class OwnerState {
     const cols = this.columns(table).filter((c) => table !== 'repositories' || !SYNC_WANT_COLUMNS.has(c));
     if (!cols.length) throw new BatonError('internal', `the export finds no table ${table}`);
     const where = table === 'ticket_stations' ? `WHERE next_source = 'baton' AND substr(ticket_id, 1, instr(ticket_id, ':') - 1) IN (SELECT id FROM repositories WHERE retired_at IS NULL)`
-      : table === 'person_needs_met' ? `WHERE substr(ticket_id, 1, instr(ticket_id, ':') - 1) IN (SELECT id FROM repositories WHERE retired_at IS NULL)`
+      : table === 'person_needs_met' || table === 'run_restarts' ? `WHERE substr(ticket_id, 1, instr(ticket_id, ':') - 1) IN (SELECT id FROM repositories WHERE retired_at IS NULL)`
       : table === 'repository_policies' || table === 'policy_floors' ? 'WHERE repository_id IN (SELECT id FROM repositories WHERE retired_at IS NULL)' : '';
     return this.rows<Record<string, unknown>>(`SELECT ${cols.map((c) => `"${c}"`).join(', ')} FROM ${table} ${where} ORDER BY ${order}`);
   }
@@ -393,6 +394,16 @@ export class OwnerState {
       }
     }
     const liveRepos = new Set((sections.repositories ?? []).filter((r) => r.retired_at == null).map((r) => r.id));
+    const restarts = new Set<string>();
+    for (const { ticket_id, leg, history_id, cause, at, path_len } of sections.run_restarts ?? []) {
+      const key = `${ticket_id}/${leg}`;
+      if (!str(ticket_id) || !TICKET_ID.test(ticket_id) || !liveRepos.has(ticket_id.split(':', 1)[0])
+        || !str(leg) || !COURSE_ID.test(leg) || !instant(history_id) || !instant(at) || !instant(path_len)
+        || !['route', 'adopt', 'grant'].some((c) => c === cause) || restarts.has(key)) {
+        bad('run_restarts row', 'must name a unique restart and valid history and path boundaries for a ticket in a live repository');
+      }
+      restarts.add(key);
+    }
     const needs = new Set<string>();
     for (const { ticket_id, idx, text } of sections.person_needs_met ?? []) {
       const key = `${ticket_id}/${idx}`;
@@ -530,15 +541,14 @@ export class OwnerState {
     return Number.isSafeInteger(n) && n > 0 ? n : null;
   }
 
-  /** §4.8: apply imported overrides to live tickets, but keep positions pending until a post
-   *  places them (S-BTN-50). Only a post that materializes the ticket set can drop absent rows. */
-  applyPending(repository: string, live: ReadonlySet<string>, placements: ReadonlyMap<string, unknown>, at: number, dropAbsent: boolean): void {
+  /** §4.8: restore the owner's imported record before placing newly live tickets at start.
+   *  Only a post that materializes the ticket set can drop absent rows. */
+  applyPending(repository: string, live: ReadonlySet<string>, at: number, dropAbsent: boolean): void {
     const pending = this.rows<{ ticket_id: string; kind: string; key: string; row_json: string }>(
       'SELECT ticket_id, kind, key, row_json FROM pending_owner_state WHERE repository_id = ?', repository);
     for (const row of pending) {
       const local = row.ticket_id.slice(repository.length + 1);
       if (live.has(local)) {
-        if (row.kind === 'station' && !placements.has(local)) continue;
         // The override's columns, as the export held them; the table's own keys decide the row.
         const value = JSON.parse(row.row_json) as Record<string, unknown>;
         if (row.kind === 'override') {

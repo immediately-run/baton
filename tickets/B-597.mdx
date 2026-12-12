@@ -1,0 +1,97 @@
+---
+id: B-597
+status: available
+topics: [baton, security, policy]
+owns: {}
+prs: []
+title: "B-597 — The policy's floors knob, and the leftover knobs B-293's spec PR ruled on but never built"
+depends_on: []
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: "B-293 closed on #337, which changed the spec only. On main the policy document refuses a floors knob, and enforcement still reads named rows from policy_floors. Build the floors knob, project the stored rows into it, and bring the knobs no other open ticket owns (authorship, leg_state, inputs.answers, merge.reviews.distinct, outbox.source, the preset names and preset apply) to section 12.8's table."
+updated: 2026-12-12
+---
+
+**Brief:** the owner, 2026-12-12, in the bering supervisor's session: "agreed" to a new ticket for the code B-293 left
+unbuilt, with B-566 depending on it.
+
+**Spec:** [R-BTN-188](../spec/BATON_SPEC/12-security.md#sec-12-8) (the knob table, presets, refusals and approvers),
+[R-BTN-189](../spec/BATON_SPEC/12-security.md#sec-12-8) (guarantees, *Floors*, *Legacy floors*, *Comparing legacy guarantees*),
+[R-BTN-171](../spec/BATON_SPEC/07-conditions.md#sec-7-8) (`outbox.source`),
+[R-BTN-191](../spec/BATON_SPEC/12-security.md#sec-12-8) (answers read from git). The plan and its rulings are
+[B-293](B-293.mdx)'s steps 3 to 5; where that text and the current spec differ, the spec wins.
+
+**Depends on:** none. **Blocks:** B-566. **Related:** B-189, B-560, B-297.
+
+### What happens now
+
+B-293 is closed in Baton at `merged`, but its only PR, [#337](https://github.com/immediately-run/baton/pull/337),
+changed no file under `src/`, `cli/` or `test/`. B-566's implement leg found this on 2026-12-12
+([#861](https://github.com/immediately-run/baton/pull/861)). On `main`, in `src/core/policy.ts`:
+
+- `validatePolicyDocument` refuses a `floors` knob as unknown, while `Policies.floors` and the checks that use it read
+  the `policy_floors` table. Floors are still written by `POST /v1/owner/{repository}/policy/floors`, each with a name
+  and a `remove_by`.
+- `authorship`, `leg_state`, `inputs.answers` and `merge.reviews.distinct` are still knobs, and `signed-authorship` is
+  still a guarantee. §12.8 has none of them.
+- `outbox.source` is absent. The preset is still `protected-signed`, where §12.8 says `protected-hardware`.
+- Applying a preset stores the preset's whole document, where R-BTN-188 preserves `floors` and other knobs.
+
+So B-566 cannot delete the named floors, their route and their table: that would drop enforcement.
+
+### What to build
+
+1. **The `floors` knob.** The document takes `floors`, a list of R-BTN-189's guarantee names; any other name is
+   `invalid-params`. A change is refused where the new document does not meet a guarantee it lists, and `floor-violated`
+   where it breaks one the version in force lists. Claims, releases and the policy read use the knob.
+2. **Legacy floors.** A new migration (number from `node cli/baton.mjs tickets next migration --for B-597`) projects
+   each arena's `policy_floors` rows as R-BTN-189's *Legacy floors* says. It edits no stored version. A floor that
+   cannot be preserved stops that arena's migration and is reported by name; its rows stay enforced. Keep the table,
+   its route and their export and import until then: B-566 removes them.
+3. **The leftover knobs.** Retire `authorship`, `leg_state`, `inputs.answers`, `merge.reviews.distinct` and the guarantee
+   `signed-authorship`. `inputs.answers` hands its refusal to the `attestations` entry for `std:decision@1`
+   (R-BTN-191), so no arena starts to accept an answer it refused before. Add `outbox.source`, stored and validated
+   only: B-64 builds its delivery. A `PUT …/policy` naming a retired knob is `invalid-params` naming it.
+4. **Presets.** Rename `protected-signed` to `protected-hardware`; applying the old name is refused with a line naming
+   the new one. Applying a preset preserves what R-BTN-188 says it preserves.
+5. **The CLI.** `cli/baton.mjs`'s copy of the knobs and its floor commands follow.
+
+**Not this ticket's:** `refs.*`, `grants.*`, `approvers.trust`, `outbox.git`, `inputs.board` and `no-runner-lands` are
+B-189's; one `approvers` list, the owner settings moved into the policy and the two-preset set are B-560's. Whichever
+lands second rebases on the other.
+
+**Not needed:** B-189 — it retires other knobs and guarantees; this ticket's do not rest on them.
+
+**Not needed:** B-328 — it adds the `session` writer to `attestations`, which this ticket does not touch.
+
+**Not needed:** B-580 — it sets a key's claim ceiling through `approvers`, and reads no knob built here.
+
+**Not needed:** B-65 — it builds compensation and supersession; `outbox.source` is only stored and validated here.
+
+**Not needed:** B-116 — it is the skill that works a person leg; which answers count is decided by `attestations`.
+
+### Exit criteria
+
+- [ ] S-BTN-190 covers the knob: setting, shortening, `floor-violated`, an unknown guarantee name, and a broken floor
+      blocking claims and releasing running ones, on both hosts.
+- [ ] Table-driven migration tests: each old preset, each retired knob and each legacy floor shape is either preserved
+      or refused with the expected reason, and every stored version's hash and chain link is unchanged.
+- [ ] S-BTN-197 uses the new preset name and refuses each retired knob by name.
+- [ ] `npm test`, `npm run typecheck`, `npm run check:spec` and `npm run check:api` green; merged under the review gate.
+
+### Trust
+
+The policy is the input every authority rule reads. Its writers do not change: a `PUT …/policy` by an approver of the
+version in force, validated before any SQL. The projection runs on documents their approvers wrote; it may drop or
+rename, and must never admit a writer, deliverer or approver the stored document did not.
+
+### Invariants
+
+- R-BTN-189: a floored guarantee is never broken by a change, the migration's included.
+- R-BTN-188: every policy change needs an approver of the version in force; `repository_policies` stays append-only.
+- No arena is without its floors at any point: the old rows are enforced until the knob holds them.
+
+## Status
+
+_filed 2026-12-12 by the bering supervisor on the owner's "agreed"; the id is Baton's sequence._

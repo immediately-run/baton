@@ -19,6 +19,7 @@ import { signatureConditions } from '../core/conditionTypes';
 import { checkPayload, DEFAULT_COURSE } from '../core/board';
 import { baseChain, checkSchemaSet, parseSchemaId, POST_STATES_MAX, refinementGaps, type Schema } from '../shared/schema.mjs';
 import { stdSchema } from '../shared/std.mjs';
+import { effectiveCourseSettings, rejectRetiredCourseFields, splitCourseFile } from '../defaults/repo-source';
 import { builtIn } from '../defaults/courses';
 import { instructionsOf, resolveSource, runnerLegs, schemasIn, writeStub } from '../defaults/cli';
 import { coursePath, isOverride, writeCourseTree } from '../defaults/course-tree';
@@ -434,8 +435,8 @@ export async function coreViolations(k: KitInput): Promise<KitViolation[]> {
   const version = k.proposedVersions ?? { version: 1, min_runner_version: 1 };
   // B-52: each post's registry entry, the shape the sync's own post gives a course — its
   // schemas included, read by the same `courseSchemas` (R-BTN-108, R-BTN-134).
-  const entry = (id: string, course: unknown, v: Versions, schemas: KitSchema[]) => ({ id, version: v.version, min_runner_version: v.min_runner_version, skill: id,
-    course, step_kinds: ['other'], branch_pattern: 'claude/{ticket}-*', ...(schemas.length ? { schemas } : {}) });
+  const entry = (id: string, course: unknown, v: Versions, schemas: KitSchema[]) => ({ id, version: v.version, min_runner_version: v.min_runner_version,
+    course, branch_pattern: 'claude/{ticket}-*', ...(schemas.length ? { schemas } : {}) });
   const ticket = (id: string) => ({ id, course_id: k.course, path: `tickets/${id}.md`, title: id, requires: [], operator_only: false,
     expedite: false, depends_on: [], blocked_by: [], repos: [], rank: 1 });
   let n = 0;
@@ -684,13 +685,14 @@ export async function checkCheckout(root: string, course: string, opts: { base?:
 
 async function readFrom(root: string, course: string, opts: { base?: string | null; board?: string | null }, scratch?: string): Promise<KitInput> {
   const dir = join(root, coursePath(course));
-  const versionsOf = (json: unknown, id: string): Versions | null => {
-    const c = (asRecord(json).courses as unknown[] | undefined)?.map(asRecord).find((x) => x.id === id);
-    return c && Number.isInteger(c.version) && Number.isInteger(c.min_runner_version) ? { version: c.version, min_runner_version: c.min_runner_version } : null;
+  const versionsOf = (defaults: object, entry: object) => {
+    const c = effectiveCourseSettings(defaults, entry);
+    return Number.isInteger(c.version) ? { version: c.version!, min_runner_version: c.min_runner_version! } : null;
   };
   const batonJson = join(root, '.baton', 'baton.json');
   const settings = existsSync(batonJson) ? asRecord(JSON.parse(readFileSync(batonJson, 'utf8'))) : {};
   const entries = (settings.courses as unknown[] | undefined)?.map(asRecord) ?? [];
+  for (const e of entries) rejectRetiredCourseFields(e, `.baton/baton.json courses[${e.id}]`);
   const entry = entries.find((x) => x.id === course);
   const courseSource = typeof entry?.source === 'string' ? entry.source : null;
   const source = courseSource && scratch ? await resolveSource(course, courseSource, scratch) : null;
@@ -716,8 +718,8 @@ async function readFrom(root: string, course: string, opts: { base?: string | nu
   }
   const file = join(dir, 'course.json');
   if (!source && !existsSync(file)) throw new Error(`${file}: no such course file`);
-  const proposed = JSON.parse(source?.graph ?? readFileSync(file, 'utf8'));
-  const proposedVersions = versionsOf({ courses: [{ ...source?.entry, ...entry }] }, course);
+  const { graph: proposed, settings: proposedDefaults } = splitCourseFile(JSON.parse(source?.graph ?? readFileSync(file, 'utf8')));
+  const proposedVersions = versionsOf(source?.entry ?? proposedDefaults, entry ?? {});
   // B-52 (R-BTN-134, R-BTN-108): the course's schemas, from `schemas/` of its course directory
   // through the same `courseSchemas` the sync's post spreads in — one reader, one path — and
   // the repository's other listed courses beside it, whose files, schemas and versions the
@@ -733,8 +735,10 @@ async function readFrom(root: string, course: string, opts: { base?: string | nu
     const src = typeof other.source === 'string' && scratch ? await resolveSource(id, other.source, scratch) : null;
     const schemaDir = src ? mkdtempSync(join(scratch!, 'schemas-')) : otherDir;
     if (src?.files) writeCourseTree(schemaDir, src.files.filter((f) => f.path.startsWith('schemas/')), false);
-    others.push({ id, file: src ? JSON.parse(src.graph) : existsSync(otherFile) ? JSON.parse(readFileSync(otherFile, 'utf8')) : null,
-      schemas: schemasIn(schemaDir, id).schemas ?? [], versions: versionsOf({ courses: [{ ...src?.entry, ...other }] }, id) });
+    const otherCourse = src ? JSON.parse(src.graph) : existsSync(otherFile) ? JSON.parse(readFileSync(otherFile, 'utf8')) : null;
+    const otherParts = otherCourse === null ? null : splitCourseFile(otherCourse);
+    others.push({ id, file: otherParts?.graph ?? null, schemas: schemasIn(schemaDir, id).schemas ?? [],
+      versions: versionsOf(src?.entry ?? otherParts?.settings ?? {}, other) });
   }
   const gitAtRoot = (...args: string[]) => runGit(root, args);
   let base: unknown = null;
@@ -758,8 +762,10 @@ async function readFrom(root: string, course: string, opts: { base?: string | nu
     const baseSettings = asRecord(show('.baton/baton.json'));
     const baseEntry = (baseSettings.courses as unknown[] | undefined)?.map(asRecord).find((x) => x.id === course);
     const src = typeof baseEntry?.source === 'string' && scratch ? await resolveSource(course, baseEntry.source, scratch) : null;
-    base = src ? JSON.parse(src.graph) : show(`${coursePath(course)}/course.json`);
-    baseVersions = versionsOf({ courses: [{ ...src?.entry, ...baseEntry }] }, course);
+    const raw = src ? JSON.parse(src.graph) : show(`${coursePath(course)}/course.json`);
+    const parts = raw === null ? null : splitCourseFile(raw);
+    base = parts?.graph ?? null;
+    baseVersions = versionsOf(src?.entry ?? parts?.settings ?? {}, baseEntry ?? {});
   }
   const legsDir = join(sourceDir ?? dir, 'legs');
   const homeLegs = join(dir, 'legs');

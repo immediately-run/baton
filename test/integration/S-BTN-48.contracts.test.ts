@@ -20,7 +20,7 @@ beforeEach(async () => {
   git.registry = [course(3, 3, { course: definition })];
   git.add('T-1', {}, placed('filed', [], [['plan', 'ready']]));
   git.add('T-2', {}, placed('planned', [['plan', 'planned']], [['apply', 'ready']]));
-  expect((await git.post()).status).toBe(200);
+  expect((await git.postWithHistory(['T-2'])).status).toBe(200);
   await cutover();
 });
 
@@ -35,7 +35,7 @@ describe('S-BTN-48 core contracts', () => {
     expect(await rows("SELECT type, disposition, outcome FROM conditions WHERE ticket_id = 'docs:T-2'"))
       .toEqual([{ type: 'baton.input-missing', disposition: 'notify', outcome: 'open' }]);
     git.add('T-2', {}, placed('filed', [], [['plan', 'ready']]));
-    expect((await git.post()).status).toBe(200);
+    expect((await git.postWithHistory(['T-2'])).status).toBe(200);
     expect(await rows("SELECT outcome, closed_how FROM conditions WHERE ticket_id = 'docs:T-2'"))
       .toEqual([{ outcome: 'closed', closed_how: 'cause-ended' }]);
   });
@@ -79,7 +79,7 @@ describe('S-BTN-48 core contracts', () => {
     newer.legs.plan.version = 3;
     git.registry = [course(4, 3, { course: newer })];
     git.add('T-1', {}, placed('planned', [['plan', 'planned']], [['apply', 'ready']]));
-    expect((await git.post()).status).toBe(200);
+    expect((await git.postWithHistory(['T-1'])).status).toBe(200);
     expect(await rows("SELECT waiting_on FROM ticket_next_legs WHERE ticket_id = 'docs:T-1' AND leg = 'apply'"))
       .toEqual([{ waiting_on: 'input-version' }]);
   });

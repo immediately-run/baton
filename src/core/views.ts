@@ -41,7 +41,7 @@ export function unsignedControlView(core: Pick<BatonCore, 'sql'>, now: number) {
 function uiRepo(core: Pick<BatonCore, 'sql' | 'courses' | 'queues' | 'runners'>, repo: Repository) {
   const sha = headOf(core, repo.id);
   const head = sha ? core.sql('SELECT sha, parent_sha, received_at, ticket_count FROM board_snapshots WHERE repository_id = ? AND sha = ?', repo.id, sha)[0] ?? null : null;
-  const courses = core.courses.all().filter((c) => c.repository_id === repo.id).map(({ id, version, min_runner_version, skill }) => ({ id, version, min_runner_version, skill,
+  const courses = core.courses.all().filter((c) => c.repository_id === repo.id).map(({ id, version, min_runner_version }) => ({ id, version, min_runner_version,
       // R-BTN-79: the course's intake and each of its queues, for the Courses view.
       intake: core.queues.intake(repo.id, id), queues: core.queues.legs(repo.id, id).map(({ leg, depth, max_queue }) => ({ leg, depth, max_queue })) }));
   return { id: repo.id, github: repo.github, forge: repo.forge, web_base: repo.web_base, default_branch: repo.default_branch, weight: repo.weight, head, mode: core.runners.mode(repo.id), courses };

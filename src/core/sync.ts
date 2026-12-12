@@ -13,13 +13,16 @@ import { canonicalJson, sha256HexSync } from './policy';
 import { logEvent } from './db';
 import { DispatchTransportError } from './dispatch';
 import { adjustCounts } from './capacity';
-import type { ClosingPosition, Seen } from './stations';
+import type { ClosingPosition } from './stations';
 import { isOutsideWork } from './outsideWork';
+import { resolveLeg, type Step } from './graph';
+import { countedRuns } from './runRestarts';
 import { SYNC_EVIDENCE, SYNC_UNRANKED } from '../shared/syncProtocol';
+import { observeRepoReleases, releaseTarget } from './repoReleaseNeeds';
 
 const HELD_AUTO_ACCEPT_MS = 24 * 3_600_000; // R-BTN-11: measured from the first post of the held history.
 
-type BoardPostCore = Pick<BatonCore, 'store' | 'sql' | 'now' | 'observations' | 'claims' | 'ownerState' | 'stations' | 'blocks' | 'courses' | 'policies' | 'questions' | 'history' | 'provenance' | 'queues' | 'admin' | 'registry' | 'conditions' | 'outsideWork' | 'syncWants' | 'noProgress'>;
+type BoardPostCore = Pick<BatonCore, 'store' | 'sql' | 'now' | 'observations' | 'claims' | 'ownerState' | 'stations' | 'blocks' | 'courses' | 'policies' | 'questions' | 'history' | 'provenance' | 'queues' | 'admin' | 'registry' | 'conditions' | 'outsideWork' | 'syncWants' | 'noProgress' | 'outside' | 'readRelease'>;
 
 /** A repository's head snapshot (R-BTN-11, per repository), or null before its first. */
 export function headOf(core: Pick<BatonCore, 'sql'>, repo: string): string | null {
@@ -112,6 +115,11 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
     core.store.exec('UPDATE board_snapshots SET posted_by = ? WHERE repository_id = ? AND sha = ? AND posted_by IS NOT ?', issuer, r, p.sha, issuer);
     event(core, r, 'snapshot-accepted', { sha: p.sha, posted_by: issuer, refresh: true }, at);
   };
+  if (p.tickets?.some((t) => t.outside_needs?.some((need) => need.kind === 'release' && need.text.startsWith('repo:')))) {
+    await observeRepoReleases(p.tickets, new Set(p.closed?.map((t) => t.id)),
+      (target) => releaseTarget((q, ...args) => core.sql(q, ...args), r, target), core.readRelease, core.outside);
+    if (!core.observations.newest(r, n)) throw new BatonError('stale-observation', `a newer reading than ${n} was accepted while observing releases; take a new number and retry (R-BTN-62)`);
+  }
   // B-287: hash the validated reading, not its observation number. A tracker can change at
   // the same Git head. The scheduling version also invalidates this shortcut after any
   // server-side matching/position change. No incoming digest is trusted.
@@ -170,6 +178,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
       acceptObservation();
       core.syncWants.posted(r, n, p.sha);
       if (readAtHead) {
+        rememberClosureMode(core, r, p);
         rememberSource(core, r, p, at);
         if (p.course_sources) core.store.exec(`UPDATE board_snapshots SET course_sources_json = ?
           WHERE repository_id = ? AND sha = ? AND course_sources_json IS NOT ?`,
@@ -230,6 +239,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
       throw new BatonError('conflict', 'a branch course registry was refused; the snapshot must use one exact source');
     }
     checkPrerequisiteLegs(core, r, p);
+    rememberClosureMode(core, r, p);
     if (refused.length) changed.courses_refused = refused;
     const legsBefore = queuedLegs(core, r);
     // The repository's own tickets, keyed by their local ids (R-BTN-47) — upserts by
@@ -244,16 +254,14 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
     const stations = normative
       ? new Map(Object.entries(p.stations ?? {}).map(([id, st]) => [id, stationOf(st)] as [string, PostedStation]))
       : core.stations.interim(r, p.state!.items.map((it) => ({ id: it.id, course: it.course ?? DEFAULT_COURSE, node: it.node })));
-    // Omission drops a legacy snapshot placement, not a position written by Baton.
-    for (const { row } of rows) if (!stations.has(row.id)) core.stations.clearMissing(qualify(r, row.id));
     core.stations.reopened(r, rows.map(({ row }) => row.id));
     // R-BTN-86 (§4.6): the children a `spawned` end reported, judged by this reading — each
     // one it does not post is dropped with discrepancy `spawned-unposted` (R-BTN-85); and the
     // import's pending ticket-scoped rows, applied to the tickets this post creates.
     settleSpawned(core, r, p, n, at);
-    core.ownerState.applyPending(r, new Set(rows.map(({ row }) => row.id)), stations, at, true);
+    core.ownerState.applyPending(r, new Set(rows.map(({ row }) => row.id)), at, true);
     core.claims.confirmOutputs(r, p.attestations ?? []);
-    const seen = core.stations.apply(r, p.sha, n, stations, p.closed ?? [], at, wrote.closingPositions);
+    core.stations.apply(r, p.sha, n, stations, p.closed ?? [], at, wrote.closingPositions);
     // R-BTN-116: the questions the post carries for its queued person legs (§4.4), then the
     // sync's attestations (R-BTN-191) — a person leg's answer, read from the ticket's
     // `answer:` — applied as the leg's arrival (R-BTN-39), which may move the ticket before
@@ -262,11 +270,6 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
     const terminalArrivals = new Map<string, string>();
     applyBoardAttestations(core, r, p.attestations ?? [], terminalArrivals);
     core.conditions.contractWaits(r, at);
-    // B-129 (R-BTN-85, both values): a post whose ticket frontmatter says `available` while
-    // the ticket is past its course's start — the snapshot implying a position Baton has
-    // moved past, the false `available`/`prs: []` of the 2026-10-27 release — is a
-    // discrepancy. Under B-120 it moves nothing; until then it is at least named.
-    notePositionDisagreements(core, r, p, seen, n);
     // R-BTN-75–78: the snapshot's causes — `blocked_by`, `requires`, `needs`, `decisions` and
     // where each ticket is queued — rewrite the changed tickets' blocks in this transaction.
     const dropped = applyBlocks(core, r, stations, upserted, legsBefore, changed.deleted > 0, !!p.registry);
@@ -352,32 +355,6 @@ function applyControl(core: Pick<BatonCore, 'store' | 'sql'>, r: string, p: Boar
   logEvent(core.store, at, 'unsigned-control', 'sync', { sha: p.sha, parent_sha: from, keys: p.control.keys, changes, ...(fresh.length > changes.length ? { omitted: fresh.length - changes.length } : {}) }, null, null, r);
 }
 
-/** B-129 (R-BTN-85, "every disagreement with git is logged", both values): the accepted post's
- *  tickets whose frontmatter says `available` while the post itself places them past their
- *  course's start — the false `status: available` a hurried release wrote over an open PR
- *  (B-91, 2026-10-27). Core reads no course field (R-BTN-50) and stores no PR list (R-BTN-33),
- *  so it cannot tell that release from one that kept its PRs: both fire. Logged once per
- *  station (the sync posts every 15 minutes), judged against the ticket's last
- *  `position-disagrees` row, moving nothing (B-120's rule; until it lands, named). The path's
- *  length is the witness: a ticket past its start has one. */
-function notePositionDisagreements(core: Pick<BatonCore, 'sql' | 'history'>, r: string, p: BoardPayload, seen: Map<string, Seen>, n: number): void {
-  if (!p.tickets) return;
-  const statusOf = new Map(p.tickets.map((t) => [qualify(r, t.id), t.display?.status ?? null]));
-  for (const [id, s] of seen) {
-    if (s.path.length === 0 || statusOf.get(id) !== 'available') continue;
-    const last = core.sql<{ detail_json: string }>(
-      `SELECT detail_json FROM events WHERE ticket_id = ? AND kind = 'discrepancy' AND json_extract(detail_json, '$.sub') = 'position-disagrees' ORDER BY seq DESC LIMIT 1`, id)[0];
-    let before: { baton?: { station?: unknown } } = {};
-    try {
-      before = last ? JSON.parse(last.detail_json) : {};
-    } catch {
-      before = {};
-    }
-    if (before.baton?.station === s.station) continue;
-    core.history.discrepancy(id, 'position-disagrees', { station: s.station, path: s.path }, { status: 'available' }, n);
-  }
-}
-
 /** A post's tickets as hashed rows (§4, R-BTN-33): hashed before any transaction, the digest
  *  being async. `version` and `key` are inputs of the hash, so a ticket whose version changed
  *  rewrites its row (B-183). The interim post's items (docs until R3-1233) become rows the
@@ -404,8 +381,9 @@ function materialize(core: Pick<BatonCore, 'store' | 'sql' | 'claims' | 'history
   const upserted: string[] = [];
   const renumbered: { from: string; to: string; key: string }[] = [];
   const closingPositions = new Map<string, ClosingPosition>();
-  const have = new Map(core.sql<{ local_id: string; row_hash: string; key: string | null; path: string; parent: string | null }>(
-    'SELECT local_id, row_hash, key, path, parent FROM tickets WHERE repository_id = ?', r).map((x) => [x.local_id, x]));
+  const have = new Map(core.sql<{ local_id: string; row_hash: string; key: string | null; path: string; parent: string | null; course_id: string; baton_owned: number | null }>(
+    `SELECT t.local_id, t.row_hash, t.key, t.path, t.parent, t.course_id, c.baton_owned FROM tickets t
+     LEFT JOIN closed_tickets c ON c.ticket_id = t.id WHERE t.repository_id = ?`, r).map((x) => [x.local_id, x]));
   // R-BTN-86 (§4.6): each posted parent becomes a stored qualified id — or none, logged
   // `parent-invalid` — judged here, inside the transaction, against the board it holds: this
   // post's parents beside the stored ones (the closed tickets count as known, leaves of the
@@ -494,7 +472,7 @@ function materialize(core: Pick<BatonCore, 'store' | 'sql' | 'claims' | 'history
     // and the move is logged as an event `renumbered`.
     const key = had.key ?? had.path;
     const to = key != null ? byKey.get(key) : undefined;
-    if (key != null && to != null && to !== gone) {
+    if (!had.baton_owned && key != null && to != null && to !== gone) {
       core.store.exec(
         `INSERT INTO ticket_overrides (ticket_id, expedite, hold, hold_reason, retry_after, set_by, set_at, runs_json, exhausted_retry_position)
          SELECT ?, expedite, hold, hold_reason, retry_after, set_by, set_at, runs_json, exhausted_retry_position FROM ticket_overrides WHERE ticket_id = ?
@@ -506,9 +484,10 @@ function materialize(core: Pick<BatonCore, 'store' | 'sql' | 'claims' | 'history
       event(core, r, 'renumbered', { from: gone, to, key }, at);
       renumbered.push({ from: gone, to, key });
     }
-    core.stations.clear(id);
     core.blocks.forget(id);
     core.store.exec('DELETE FROM ticket_requires WHERE ticket_id = ?', id);
+    // Keep the course identity for graph renames while the ticket is off the board.
+    core.store.exec('UPDATE ticket_stations SET detached_course_id = ? WHERE ticket_id = ? AND detached_course_id IS NOT ?', had.course_id, id, had.course_id);
     core.store.exec('DELETE FROM tickets WHERE id = ?', id);
     core.queues.touch(id);
     deleted++;
@@ -538,11 +517,11 @@ function requireBranchRegistryInForce(core: BoardPostCore, r: string, p: BoardPa
   }
   for (const id of Object.keys(p.course_sources ?? {})) {
     const entry = p.registry?.find((e) => e.id === id);
-    const current = core.sql<{ course_json: string; facts: string; version: number; skill: string; step_kinds: string; min_runner_version: number; branch_pattern: string | null; previous_branch_pattern: string | null }>(
-      `SELECT course_json, facts, version, skill, step_kinds, min_runner_version, branch_pattern, previous_branch_pattern FROM courses WHERE repository_id = ? AND id = ?`, r, id)[0];
-    if (!entry || !current || current.version !== entry.version || current.skill !== entry.skill ||
+    const current = core.sql<{ course_json: string; facts: string; version: number; min_runner_version: number; branch_pattern: string | null; previous_branch_pattern: string | null }>(
+      `SELECT course_json, facts, version, min_runner_version, branch_pattern, previous_branch_pattern FROM courses WHERE repository_id = ? AND id = ?`, r, id)[0];
+    if (!entry || !current || current.version !== entry.version ||
         current.min_runner_version !== entry.min_runner_version || current.branch_pattern !== entry.branch_pattern ||
-        current.previous_branch_pattern !== entry.previous_branch_pattern || current.step_kinds !== JSON.stringify(entry.step_kinds) ||
+        current.previous_branch_pattern !== entry.previous_branch_pattern ||
         canonicalJson(JSON.parse(current.course_json)) !== canonicalJson(entry.course) || current.facts !== JSON.stringify(entry.facts)) {
       throw new BatonError('conflict', `course ${id}'s branch registry differs from the one in force — advance the home commit before syncing`);
     }
@@ -562,6 +541,13 @@ function rememberSource(core: Pick<BatonCore, 'store' | 'conditions'>, r: string
   if (p.course_data !== undefined) core.store.exec('UPDATE board_head SET course_data = ? WHERE repository_id = ?', JSON.stringify(p.course_data), r);
   if (!p.source) return;
   core.store.exec('UPDATE board_head SET source_kind = ?, source_versions = ? WHERE repository_id = ?', p.source.kind, p.source.versions ?? null, r);
+}
+
+function rememberClosureMode(core: Pick<BatonCore, 'store'>, repo: string, p: BoardPayload) {
+  // Older sync clients omit the field; only an explicit declaration changes the mode.
+  if (p.source?.baton_closure === undefined) return;
+  const mode = +p.source.baton_closure;
+  core.store.exec('UPDATE board_head SET baton_closure = ? WHERE repository_id = ? AND baton_closure <> ?', mode, repo, mode);
 }
 
 /** B-183 (§4.3): each live ticket's last accepted version, keyed by local id, for the
@@ -612,11 +598,24 @@ function applyBoardAttestations(core: Pick<BatonCore, 'questions' | 'outsideWork
 
 /** B-311: Baton's own record the outside-work reading judges git against — positions, and
  *  the refs its claims reported, grouped by kind. */
-export function outsideWorkRecord(core: Pick<BatonCore, 'sql' | 'now'>, repo: string, sha: string | null) {
+export function outsideWorkRecord(core: Pick<BatonCore, 'sql' | 'now' | 'store' | 'stations'>, repo: string, sha: string | null) {
   const positions = core.sql<{ ticket: string; station: string; path: string; path_len: number; next_leg: string | null; changed_at: number }>(`
     SELECT t.local_id AS ticket, s.station, s.path, s.path_len, s.next_leg, s.changed_at
       FROM ticket_stations s JOIN tickets t ON t.id = s.ticket_id
       WHERE t.repository_id = ? AND NOT EXISTS (SELECT 1 FROM closed_tickets x WHERE x.ticket_id = t.id)`, repo);
+  const parsed = new Map(positions.map(({ ticket, path, ...p }) => [ticket, { ...p, path: JSON.parse(path) as Step[], run_counts: undefined as Record<string, number> | undefined }]));
+  // S-BTN-389: expose the same restarted count as the advance gate, independent of the
+  // truncated evidence journal. Older placements still use the journal for legacy rounds.
+  for (const r of core.sql<{ id: string; local_id: string; course_id: string; leg: string }>(`
+    SELECT t.id, t.local_id, t.course_id, r.leg FROM tickets t JOIN run_restarts r ON r.ticket_id = t.id
+      WHERE t.repository_id = ?`, repo)) {
+    const position = parsed.get(r.local_id);
+    if (!position) continue;
+    const graph = core.stations.graph(repo, r.course_id);
+    const leg = graph && resolveLeg(graph, r.leg);
+    if (!graph || !leg || Object.hasOwn(position.run_counts ?? {}, leg)) continue;
+    position.run_counts = { ...position.run_counts, [leg]: countedRuns(core.store, graph, r.id, leg, position.path) };
+  }
   const refs = core.sql<{ ticket: string; leg: string; ref: string }>(`
     SELECT t.local_id AS ticket, l.leg, l.evidence AS ref FROM claim_legs l JOIN claims c ON c.id = l.claim_id JOIN tickets t ON t.id = c.ticket_id
       WHERE t.repository_id = ? AND l.evidence IS NOT NULL
@@ -641,7 +640,7 @@ export function outsideWorkRecord(core: Pick<BatonCore, 'sql' | 'now'>, repo: st
     observed_at: core.now(),
     head_accepted_at: sha == null ? null : core.sql<{ received_at: number }>('SELECT received_at FROM board_snapshots WHERE repository_id = ? AND sha = ?', repo, sha)[0]?.received_at ?? null,
     runner_pushers: JSON.parse(core.sql<{ runner_pushers: string | null }>('SELECT runner_pushers FROM repositories WHERE id = ?', repo)[0]?.runner_pushers ?? 'null'),
-    positions: Object.fromEntries(positions.map(({ ticket, path, ...p }) => [ticket, { ...p, path: JSON.parse(path) }])),
+    positions: Object.fromEntries(parsed),
     verdict_refs: group((r) => /#(?:issuecomment|pullrequestreview)-\d+$/.test(r.ref)),
     claim_prs: group((r) => /\/pull\/\d+$/.test(r.ref) && r.leg !== 'merge'),
     claim_shas: group((r) => /^[a-f0-9]{40}$/i.test(r.ref)),
@@ -652,22 +651,20 @@ export function outsideWorkRecord(core: Pick<BatonCore, 'sql' | 'now'>, repo: st
 /** A refresh's stations (§4.3, R-BTN-62): the head's tickets as the refresh materialized them,
  *  where each is replaced. `wrote` is the refresh's own materialization (B-183) — null on a
  *  held history's refresh, which changes no ticket. */
-function refreshStations(core: BoardPostCore, r: string, p: BoardPayload, n: number, at: number, wrote: { upserted: string[]; deleted: number; closingPositions: Map<string, ClosingPosition> } | null, held = false, terminalArrivals?: Map<string, string>): Map<string, Seen> {
+function refreshStations(core: BoardPostCore, r: string, p: BoardPayload, n: number, at: number, wrote: { upserted: string[]; deleted: number; closingPositions: Map<string, ClosingPosition> } | null, held = false, terminalArrivals?: Map<string, string>) {
   const live = new Set(core.sql<{ local_id: string }>('SELECT local_id FROM tickets WHERE repository_id = ?', r).map((t) => t.local_id));
   const stations = new Map(Object.entries(p.stations ?? {}).filter(([id]) => live.has(id)).map(([id, st]) => [id, stationOf(st)] as [string, PostedStation]));
-  // As on a new head: never offer an omitted ticket on a stale snapshot placement.
   const legsBefore = queuedLegs(core, r);
-  for (const id of live) if (!stations.has(id)) core.stations.clearMissing(qualify(r, id));
   // R-BTN-88: a refresh can supply the first placement, but only a materializing read
   // decides which tickets are absent. A held history cannot consume a pending position.
-  if (!held) core.ownerState.applyPending(r, live, stations, at, wrote != null);
+  if (!held) core.ownerState.applyPending(r, live, at, wrote != null);
   // A held history's closures stand even for tickets the current head still has: the holder's
   // archive may be in the rewritten history alone, and its done end must not wait the hold's
   // 24 hours (R-BTN-62; round 2, 2-A-0). A plain refresh's own closures are applied as they
   // arrive (B-183): validation already refuses a post closing a ticket it also posts, and its
   // materialization dropped what it no longer names.
   core.claims.confirmOutputs(r, p.attestations ?? []);
-  const seen = core.stations.apply(r, p.sha, n, stations, (p.closed ?? []).filter((c) => held || !live.has(c.id)), at, wrote?.closingPositions);
+  core.stations.apply(r, p.sha, n, stations, (p.closed ?? []).filter((c) => held || !live.has(c.id)), at, wrote?.closingPositions);
   // R-BTN-86: a refresh judges a `spawned` end's children as a new head does — it is a
   // reading too, numbered above the end's.
   settleSpawned(core, r, p, n, at);
@@ -680,7 +677,6 @@ function refreshStations(core: BoardPostCore, r: string, p: BoardPayload, n: num
   // materialized (B-183) recounts for what its rows moved, as a new head does.
   applyBlocks(core, r, stations, wrote?.upserted ?? [], legsBefore, !!wrote && wrote.deleted > 0);
   core.conditions.missingNext(r, core.stations.missingNext(r), at);
-  return seen;
 }
 
 /** Each of the repository's tickets' queued leg (R-BTN-83), by qualified id. */

@@ -22,7 +22,7 @@ import type { RunnerState } from '../../src/runner/state';
 import { call as hostCall } from '#host';
 import {
   course, cutover, ORIGIN, ownerCall, placed, rows, setClock, syncCall, ticket, TOKENS, claimRows,
-  grantRunnerConcurrency, runnerId, seedClaim, seedClaimLeg,
+  grantRunnerConcurrency, runnerId, seedClaim, seedClaimLeg, seedPosition,
 } from '../helpers';
 import relay from '../fixtures/courses/relay/course.json';
 
@@ -77,12 +77,14 @@ function writeHome(): string {
 
 async function post(ids: string[]): Promise<void> {
   const sha = execFileSync('git', ['-C', homeDir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  const atCheck = placed('built', [['build', 'built']], [['check', 'ready']]);
   const res = await syncCall('/v1/sync/board', {
     registry: [course(3, 3, { id: 'relay', course: relay as unknown as Record<string, unknown> })],
     sha, parent_sha: head, tickets: ids.map((id) => ticket(id, { course_id: 'relay' })), closed: [],
-    stations: Object.fromEntries(ids.map((id) => [id, placed('built', [['build', 'built']], [['check', 'ready']])])),
+    stations: Object.fromEntries(ids.map((id) => [id, atCheck])),
   });
   if (res.status !== 200) throw new Error(`board post: ${res.status} ${await res.text()}`);
+  for (const id of ids) await seedPosition(`docs:${id}`, atCheck);
   head = sha;
 }
 
@@ -268,7 +270,7 @@ describe('S-BTN-229 (the runner half): a runner holds several claims (R-BTN-4, R
         ticket_id: id, runner_id: runner, request_id: request, nonce: `n-${request}`, snapshot_sha: head!,
         claimed_at: clock.now(), status: 'active', station: 'built', start_path: '[]', course_id: 'relay', leg: 'check',
       });
-      await seedClaimLeg({ claim_id: claimId, seq: 1, leg: 'check', from_station: 'built', started_at: clock.now(), });
+      await seedClaimLeg({ claim_id: claimId, seq: 1, leg: 'check', from_station: 'built', started_at: clock.now(), started_observation: 0 });
       return claimId;
     };
     const one = await seed('docs:T-1', 'run-one-0001');
@@ -371,6 +373,7 @@ export const handoff = () => null;`);
       stations: { 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) },
     });
     expect(posted.status, await posted.text()).toBe(200);
+    await seedPosition('docs:T-1', placed('built', [['build', 'built']], [['check', 'ready']]));
 
     const stateFile = join(dir, 'state', 'restart.json');
     const session = 'read-only-restart';
@@ -460,7 +463,7 @@ export const handoff = () => null;`);
       ticket_id: 'docs:T-1', runner_id: runner, request_id: 'run-one-0001', nonce: 'n-run-one-0001', snapshot_sha: head!,
       claimed_at: clock.now(), status: 'active', station: 'built', start_path: '[]', course_id: 'relay', leg: 'check',
     });
-    await seedClaimLeg({ claim_id: id, seq: 1, leg: 'check', from_station: 'built', started_at: clock.now(), });
+    await seedClaimLeg({ claim_id: id, seq: 1, leg: 'check', from_station: 'built', started_at: clock.now(), started_observation: 0 });
     const state = JSON.parse(readFileSync(stateFile, 'utf8')) as Record<string, unknown>;
     writeFileSync(stateFile, JSON.stringify({ ...state, claims: [{
       id, ticket_id: 'docs:T-1', nonce: 'n-run-one-0001', request_id: 'run-one-0001', checkout: homeDir,

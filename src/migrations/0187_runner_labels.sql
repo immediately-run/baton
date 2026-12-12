@@ -3,7 +3,7 @@ ALTER TABLE repositories DROP COLUMN required_bars;
 DROP INDEX claim_legs_unjudged;
 ALTER TABLE claim_legs DROP COLUMN bars;
 ALTER TABLE claim_legs DROP COLUMN bars_judged;
-ALTER TABLE claim_legs DROP COLUMN started_observation;
+-- Keep started_observation: migration 0194 uses it to backfill Baton positions.
 
 ALTER TABLE runner_tags RENAME TO runner_labels;
 -- `kind = 'legacy'` still distinguishes imported leases from heartbeat-managed leases.
