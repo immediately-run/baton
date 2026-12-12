@@ -23,6 +23,7 @@ import {
   upsertWebhookDispatch, seedWebhookSync,
 } from '../helpers';
 import { makeKey, signedRequest, sshsig, type TestKey } from '../lib/sshKeys';
+import { seedUnblockedMessage } from '../lib/retirementFixtures';
 import { call as hostCall } from '#host';
 
 const T0 = Date.parse('2026-11-13T12:00:00Z');
@@ -248,9 +249,7 @@ describe('S-BTN-198 retirement', () => {
     expect(await (await purge()).json()).toMatchObject({ code: 'conflict', message: expect.stringContaining(`claim ${claimId} is fence-pending`) });
     expect(await claimRow(claimId)).toMatchObject({ fence_pending: 1 });
     expect((await beat({ fenced: { claim_id: claimId, terminated: true } })).status).toBe(200);
-    await rows(`INSERT INTO messages (kind, payload_json, from_principal, to_runner_id, sent_at, status)
-      SELECT 'unblocked', ?, 'baton', runner_id, ?, 'pending' FROM claims WHERE id = ?`,
-    JSON.stringify({ tickets: [{ ticket_id: 'ops:T-1' }, { ticket_id: 'docs:T-1' }] }), T0, claimId);
+    await seedUnblockedMessage(claimId, ['ops:T-1', 'docs:T-1'], T0);
 
     // Enumerate the actual schema on both hosts, including child rows of the claim and
     // rows belonging to closed/deleted tickets (which still have a qualified id).

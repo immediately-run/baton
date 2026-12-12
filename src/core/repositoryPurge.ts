@@ -1,23 +1,6 @@
 import { BatonError } from './http';
 import type { Store } from './ports';
 
-// Non-cascading arena stores. Ticket/claim children run first; courses, grants, board
-// heads and tickets take their ON DELETE CASCADE children with them.
-const ARENA_ROWS = [
-  'events', 'activities', 'adoptions', 'claim_legs', 'claim_seats', 'leg_run_inputs', 'transcripts',
-  'conditions', 'scope_findings', 'leg_joins', 'leg_outputs', 'runner_reports', 'spawned_children',
-  'ticket_history', 'notices', 'closed_tickets', 'ticket_overrides', 'ticket_dependents',
-  'run_restarts', 'pending_owner_state', 'queue_refusals', 'refresh_queue_observation',
-  'claims', 'tickets', 'queue_observation_facts', 'queue_observation_pages',
-  'board_head', 'board_snapshots', 'code_repos', 'couriers', 'course_refusals', 'course_schemas',
-  'courses', 'fleet_capabilities', 'held_snapshots', 'leg_queue_members', 'leg_queues', 'owner_bars',
-  'policy_conditions', 'policy_floors', 'protection_reports', 'repository_owners', 'repository_policies',
-  'runner_couriers', 'runner_courses', 'runner_effective_caps', 'runner_fault_episodes', 'runner_fault_samples',
-  'runner_grants', 'signed_control', 'soak_capacity', 'soak_positions', 'sync_control_changes',
-  'sync_fingerprints', 'sync_keys', 'sync_lapses', 'sync_results', 'sequences', 'unblocked_dispatch',
-  'usable_instances', 'webhook_dispatch', 'webhook_syncs',
-] as const;
-
 /** R-BTN-47 (S-BTN-431). No audit row for the purge: an admin read must see no arena. */
 export function purgeRetiredRepository(store: Store, id: string, now: number): void {
   const exec = store.exec.bind(store);
@@ -72,26 +55,72 @@ export function purgeRetiredRepository(store: Store, id: string, now: number): v
     exec(`DELETE FROM pending_transcripts WHERE EXISTS (SELECT 1 FROM activities a
       WHERE a.runner_id = pending_transcripts.runner_id AND a.id = pending_transcripts.activity_id AND a.claim_id IN (${claims}))`, ticket);
 
-    for (const table of ARENA_ROWS) {
-      switch (table) {
-        case 'activities': case 'claim_legs': case 'claim_seats': case 'leg_run_inputs': case 'transcripts':
-          exec(`DELETE FROM ${table} WHERE claim_id IN (${claims})`, ticket);
-          break;
-        case 'events':
-          exec(`DELETE FROM events WHERE repository_id = ? OR
-            (repository_id IS NULL AND (ticket_id GLOB ? OR claim_id IN (${claims})))`, id, ticket, ticket);
-          break;
-        case 'adoptions': case 'leg_outputs':
-          exec(`DELETE FROM ${table} WHERE ticket_id GLOB ? OR claim_id IN (${claims})`, ticket, ticket);
-          break;
-        case 'closed_tickets': case 'ticket_overrides': case 'ticket_dependents': case 'run_restarts':
-        case 'refresh_queue_observation': case 'claims':
-          exec(`DELETE FROM ${table} WHERE ticket_id GLOB ?`, ticket);
-          break;
-        default:
-          exec(`DELETE FROM ${table} WHERE repository_id = ?`, id);
-      }
-    }
+    // Delete non-cascading ticket and claim children before their parents.
+    exec(`DELETE FROM events WHERE repository_id = ? OR
+      (repository_id IS NULL AND (ticket_id GLOB ? OR claim_id IN (${claims})))`, id, ticket, ticket);
+    exec(`DELETE FROM activities WHERE claim_id IN (${claims})`, ticket);
+    exec(`DELETE FROM adoptions WHERE ticket_id GLOB ? OR claim_id IN (${claims})`, ticket, ticket);
+    exec(`DELETE FROM claim_legs WHERE claim_id IN (${claims})`, ticket);
+    exec(`DELETE FROM claim_seats WHERE claim_id IN (${claims})`, ticket);
+    exec(`DELETE FROM leg_run_inputs WHERE claim_id IN (${claims})`, ticket);
+    exec(`DELETE FROM transcripts WHERE claim_id IN (${claims})`, ticket);
+    exec('DELETE FROM conditions WHERE repository_id = ?', id);
+    exec('DELETE FROM scope_findings WHERE repository_id = ?', id);
+    exec('DELETE FROM leg_joins WHERE repository_id = ?', id);
+    exec(`DELETE FROM leg_outputs WHERE ticket_id GLOB ? OR claim_id IN (${claims})`, ticket, ticket);
+    exec('DELETE FROM runner_reports WHERE repository_id = ?', id);
+    exec('DELETE FROM spawned_children WHERE repository_id = ?', id);
+    exec('DELETE FROM ticket_history WHERE repository_id = ?', id);
+    exec('DELETE FROM notices WHERE repository_id = ?', id);
+    exec('DELETE FROM closed_tickets WHERE ticket_id GLOB ?', ticket);
+    exec('DELETE FROM ticket_overrides WHERE ticket_id GLOB ?', ticket);
+    exec('DELETE FROM ticket_dependents WHERE ticket_id GLOB ?', ticket);
+    exec('DELETE FROM run_restarts WHERE ticket_id GLOB ?', ticket);
+    exec('DELETE FROM pending_owner_state WHERE repository_id = ?', id);
+    exec('DELETE FROM queue_refusals WHERE repository_id = ?', id);
+    exec('DELETE FROM refresh_queue_observation WHERE ticket_id GLOB ?', ticket);
+    exec('DELETE FROM claims WHERE ticket_id GLOB ?', ticket);
+    exec('DELETE FROM tickets WHERE repository_id = ?', id);
+
+    // Courses, grants and board heads take their ON DELETE CASCADE children with them.
+    exec('DELETE FROM queue_observation_facts WHERE repository_id = ?', id);
+    exec('DELETE FROM queue_observation_pages WHERE repository_id = ?', id);
+    exec('DELETE FROM board_head WHERE repository_id = ?', id);
+    exec('DELETE FROM board_snapshots WHERE repository_id = ?', id);
+    exec('DELETE FROM code_repos WHERE repository_id = ?', id);
+    exec('DELETE FROM couriers WHERE repository_id = ?', id);
+    exec('DELETE FROM course_refusals WHERE repository_id = ?', id);
+    exec('DELETE FROM course_schemas WHERE repository_id = ?', id);
+    exec('DELETE FROM courses WHERE repository_id = ?', id);
+    exec('DELETE FROM fleet_capabilities WHERE repository_id = ?', id);
+    exec('DELETE FROM held_snapshots WHERE repository_id = ?', id);
+    exec('DELETE FROM leg_queue_members WHERE repository_id = ?', id);
+    exec('DELETE FROM leg_queues WHERE repository_id = ?', id);
+    exec('DELETE FROM owner_bars WHERE repository_id = ?', id);
+    exec('DELETE FROM policy_conditions WHERE repository_id = ?', id);
+    exec('DELETE FROM policy_floors WHERE repository_id = ?', id);
+    exec('DELETE FROM protection_reports WHERE repository_id = ?', id);
+    exec('DELETE FROM repository_owners WHERE repository_id = ?', id);
+    exec('DELETE FROM repository_policies WHERE repository_id = ?', id);
+    exec('DELETE FROM runner_couriers WHERE repository_id = ?', id);
+    exec('DELETE FROM runner_courses WHERE repository_id = ?', id);
+    exec('DELETE FROM runner_effective_caps WHERE repository_id = ?', id);
+    exec('DELETE FROM runner_fault_episodes WHERE repository_id = ?', id);
+    exec('DELETE FROM runner_fault_samples WHERE repository_id = ?', id);
+    exec('DELETE FROM runner_grants WHERE repository_id = ?', id);
+    exec('DELETE FROM signed_control WHERE repository_id = ?', id);
+    exec('DELETE FROM soak_capacity WHERE repository_id = ?', id);
+    exec('DELETE FROM soak_positions WHERE repository_id = ?', id);
+    exec('DELETE FROM sync_control_changes WHERE repository_id = ?', id);
+    exec('DELETE FROM sync_fingerprints WHERE repository_id = ?', id);
+    exec('DELETE FROM sync_keys WHERE repository_id = ?', id);
+    exec('DELETE FROM sync_lapses WHERE repository_id = ?', id);
+    exec('DELETE FROM sync_results WHERE repository_id = ?', id);
+    exec('DELETE FROM sequences WHERE repository_id = ?', id);
+    exec('DELETE FROM unblocked_dispatch WHERE repository_id = ?', id);
+    exec('DELETE FROM usable_instances WHERE repository_id = ?', id);
+    exec('DELETE FROM webhook_dispatch WHERE repository_id = ?', id);
+    exec('DELETE FROM webhook_syncs WHERE repository_id = ?', id);
     exec('DELETE FROM repositories WHERE id = ?', id);
   });
 }
