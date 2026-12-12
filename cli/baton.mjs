@@ -177,6 +177,7 @@
 // The URL is `--url`, else BATON_URL, else the home in force's origin (B-121), else
 // https://baton.immediately.run.
 import { git } from '../src/defaults/git.mjs';
+import { provenanceLabel, PROVENANCE_LIMIT } from '../src/shared/provenanceLabel.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { closeSync, existsSync, fsyncSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -1697,8 +1698,10 @@ Example: baton report soak docs --max-idle-share 10 --json
   else if (role === 'ticket' && args[0] === 'show' && json && status >= 200 && status < 300) {
     // R-BTN-194: the landing provenance and the advisory brief mark, not proof of authorship.
     const lw = json.last_written_by ?? null;
+    const label = provenanceLabel(lw);
     const brief = json.brief ?? null;
     process.stdout.write(`last written by ${lw ? `${lw.pusher}${lw.commit ? ` at ${String(lw.commit).slice(0, 8)}` : ''}${lw.at ? ` (${new Date(lw.at).toISOString()})` : ''}` : 'no one Baton could name'}`
+      + `${label ? ` — ${label}. ${PROVENANCE_LIMIT}` : ''}`
       + `${brief ? ` — advisory brief mark: ${brief.signed ? `signed${brief.signer ? ` by ${brief.signer}` : ''}` : 'unsigned'} (not independently verified)` : ''}\n`);
     if (Array.isArray(json.waits_for) && json.waits_for.length) process.stdout.write(`waits for ${json.waits_for.join(', ')} to be done before any leg can start\n`);
     process.stdout.write(`${JSON.stringify(json)}\n`);

@@ -4,6 +4,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { writeSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { batonNow } from '../shared/baton.mjs';
+import { provenanceLabel, PROVENANCE_LIMIT } from '../shared/provenanceLabel.mjs';
 import type { LocalQueue } from './queue';
 import type { RefState } from './audit';
 import { BatonApi, BatonRefusal, batonUnreachable } from './api';
@@ -626,12 +627,15 @@ export class Runner {
         this.log(`baton: claimed ${ticket} under ${order.by}'s order (R-BTN-202)`);
       }
     }
-    // R-BTN-194: report the sync's advisory mark, not a verification of the signed text.
+    // R-BTN-194: report the sync's advisory mark, not a verification of the signed text; beside
+    // it, who pushed the ticket's last change and the landing account's label (B-126, B-417).
     const brief = claim.brief as { signed?: boolean; commit?: string } | undefined;
-    const wrote = claim.last_written_by as { pusher?: string; commit?: string } | undefined;
+    const wrote = claim.last_written_by;
+    const label = provenanceLabel(wrote);
     this.log(`baton: claimed ${ticket} at ${claim.station}, queued leg ${claim.legs?.[0]}${this.verbose ? ` (claim ${claimId}, nonce ${claim.nonce})` : ''}`
       + (brief ? ` — advisory brief mark: ${brief.signed ? 'signed' : 'unsigned'} at ${String(brief.commit).slice(0, 8)} (not independently verified)` : '')
-      + (wrote?.pusher ? ` — ticket last written by ${wrote.pusher}${wrote.commit ? ` at ${String(wrote.commit).slice(0, 8)}` : ''}` : ''));
+      + (wrote?.pusher ? ` — ticket last written by ${wrote.pusher}${wrote.commit ? ` at ${String(wrote.commit).slice(0, 8)}` : ''}` : '')
+      + (label ? ` — ${label}. ${PROVENANCE_LIMIT}` : ''));
     return { claim, slot };
   }
 

@@ -126,6 +126,8 @@ export interface Config {
   BATON_GITHUB_APP_KEY?: string;
   /** R-BTN-94: per repository, `{forge, gitlab_issuer?, webhook?, trigger_token?}` as JSON. */
   BATON_FORGE_SECRETS?: string;
+  /** R-BTN-194: deployment-only GitHub pusher labels, keyed by lowercase forge path. */
+  BATON_PROVENANCE_IDENTITIES?: string;
   /** R-BTN-73: the GitHub App's webhook secret. Absent, every delivery is refused. */
   BATON_GITHUB_WEBHOOK_SECRET?: string;
   /** R-BTN-185: the host's break-glass keys, one OpenSSH public key per line, set outside Baton. */
