@@ -6224,3 +6224,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the pin move, approved by the owner in vltava2's session.
 - **Resolution:** drained (idle, exit 0) at 13:45Z. Restarted 13:47Z on CLI 198d271fd (fresh checkout, `npm ci`; only PIN and CLI changed; executor unchanged at sha256:04caa88b). Session `run-20261212-134725-r1`, declaring create-pr@4, so the no-course-version warning is gone. It claimed B-120.
 - **Autonomous handling:** -
+
+## 2026-12-12 15:25 — CI re-run on #856 and #831 (the owner's yes)
+
+- **Host:** -
+- **Tickets:** B-593, B-581
+- **Why it was needed:** each approved head failed CI once on a timing test that passes locally (S-BTN-198; S-BTN-242), so the merge legs declined.
+- **Resolution:** `gh run rerun --failed` on runs 48958127975 (#856) and 48924993649 (#831), on the owner's "yes, rerun them". `rerun856831.sh` retries B-593 and B-581 once each re-run passes, so their merge legs run again.
+- **Autonomous handling:** -
