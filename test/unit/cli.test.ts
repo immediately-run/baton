@@ -361,6 +361,25 @@ describe('plan: one request per command', () => {
     expect(() => plan('admin', ['repo', 'add', 'x/y'], key)).toThrow('--owner-key is required');
   });
 
+  it('S-BTN-255: confirms sync-key removal without changing the admin repo set flags', async () => {
+    const args = ['repo', 'set', 'ops', '--remove-sync-key', 'SHA256:fixture'];
+    const request = plan('admin', args, key);
+    expect(request).toMatchObject({
+      body: { id: 'ops', sync_keys_remove: ['SHA256:fixture'], confirm: true },
+      confirm: { question: 'revoke sync keys SHA256:fixture on ops?', yes: false, terminalOnly: true },
+    });
+    expect(() => plan('admin', [...args, '--yes'], key)).toThrow('not a flag');
+    expect(plan('admin', ['repo', 'set', 'ops', '--weight', '2'], key)).toEqual({
+      method: 'POST', path: '/v1/admin/repositories', body: { id: 'ops', weight: 2 },
+    });
+    const lines: string[] = [];
+    const confirmation = request.confirm!;
+    expect(await confirmAsk(confirmation.question, confirmation.yes, { write: (line) => lines.push(line) }, {
+      isTTY: false, once: () => { throw new Error('must not prompt on a pipe'); },
+    }, true)).toBe(false);
+    expect(lines).toEqual(['baton: not confirmed — answer the prompt on a terminal\n']);
+  });
+
   it('capacity set\'s confirm (R-BTN-178): the courses print, and the prompt decides', async () => {
     const lines: string[] = [];
     const out = { write: (s: string) => lines.push(s) };

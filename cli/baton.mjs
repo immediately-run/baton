@@ -529,7 +529,7 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
         } };
       }
       if (sub === 'set') {
-        const { flags } = parseArgs(more, ['yes'], ['weight', 'remote', 'web-base', 'sync-workflow', 'mirror-workflow', 'ci-identity',
+        const { flags } = parseArgs(more, [], ['weight', 'remote', 'web-base', 'sync-workflow', 'mirror-workflow', 'ci-identity',
           'add-owner-key', 'add-sync-key', 'add-mirror-key', 'remove-sync-key'], 0);
         const add = [...(list(flags['add-sync-key']) ?? []).map((k) => ({ public_key: readKey(k), role: 'sync' })), ...(list(flags['add-mirror-key']) ?? []).map((k) => ({ public_key: readKey(k), role: 'mirror' }))];
         const workflow = (v) => (v === 'none' ? null : v);
@@ -544,7 +544,7 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
         if (Object.keys(body).length === 1) throw new Error('baton admin repo set ID names at least one change');
         const remove = body.sync_keys_remove;
         return { method: 'POST', path: '/v1/admin/repositories', body: remove?.length ? { ...body, confirm: true } : body,
-          ...(remove?.length ? { confirm: { question: `revoke sync keys ${remove.join(', ')} on ${body.id}?`, yes: flags.yes === true } } : {}) };
+          ...(remove?.length ? { confirm: { question: `revoke sync keys ${remove.join(', ')} on ${body.id}?`, yes: false, terminalOnly: true } } : {}) };
       }
       if (sub === 'retire') {
         const { flags } = parseArgs(more, ['yes'], [], 0);
@@ -858,11 +858,11 @@ const GRANT_FLAGS = ['key', 'hostname', 'label', 'capabilities', 'add-capabiliti
  *  TTY the command refuses rather than prompt a pipe. `out` and `in` are injected for the test. */
 /** @typedef {{write(text: string): unknown}} PromptOutput */
 /** @typedef {{isTTY?: boolean, once(event: 'data', listener: (data: unknown) => void): unknown}} PromptInput */
-/** @param {string} question @param {boolean} yes @param {PromptOutput} out @param {PromptInput} input */
-export async function confirmAsk(question, yes, out, input) {
+/** @param {string} question @param {boolean} yes @param {PromptOutput} out @param {PromptInput} input @param {boolean} [terminalOnly] */
+export async function confirmAsk(question, yes, out, input, terminalOnly = false) {
   if (yes) return true;
   if (!input.isTTY) {
-    out.write('baton: not confirmed — answer the prompt on a terminal, or pass --yes\n');
+    out.write(`baton: not confirmed — answer the prompt on a terminal${terminalOnly ? '' : ', or pass --yes'}\n`);
     return false;
   }
   out.write(`${question} [y/N] `);
@@ -1818,7 +1818,7 @@ Example: baton report soak docs --max-idle-share 10 --json
   }
   // §12.2: a destructive action with no preflight read — retiring a repository — asks the same
   // way: --yes answers beforehand, a terminal decides, a pipe refuses.
-  if (p.confirm && !(await confirmAsk(p.confirm.question, p.confirm.yes, args.includes('--json') ? process.stderr : process.stdout, process.stdin))) return 1;
+  if (p.confirm && !(await confirmAsk(p.confirm.question, p.confirm.yes, args.includes('--json') ? process.stderr : process.stdout, process.stdin, p.confirm.terminalOnly))) return 1;
   if (p.stopLookup) {
     const read = await send(url, { method: 'GET', path: p.stopLookup }, keyFile);
     if (!(read.status >= 200 && read.status < 300)) {
