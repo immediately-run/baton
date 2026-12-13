@@ -72,17 +72,19 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     const { digest: _digest, ...backup } = (await keyCall(admin, '/v1/admin/export')).json;
     const repo = backup.sections.repositories.find((r: { id: string }) => r.id === 'docs');
     expect(repo).not.toHaveProperty('mirror_workflow');
+    expect(repo).not.toHaveProperty('mirror_pusher');
     expect(repo).not.toHaveProperty('mirror_acked_seq');
     expect(backup.sections.sync_keys).not.toContainEqual(legacyKey);
     expect(backup.sections.repository_policies).toContainEqual(expect.objectContaining({ repository_id: 'docs', hash, policy_json: policyJson }));
 
     // Include the retired fields as an export of the same schema from an older Baton would.
-    Object.assign(repo, { mirror_workflow: '.github/workflows/old.yml', mirror_acked_seq: 42 });
+    Object.assign(repo, { mirror_workflow: '.github/workflows/old.yml', mirror_pusher: 'mirror-bot', mirror_acked_seq: 42 });
     backup.sections.sync_keys.push(legacyKey);
     await wipe();
     await setClock(T0 + 60_000);
     expect(await adminPost('/v1/admin/import', withDigest(backup))).toMatchObject({ status: 200 });
-    expect(await rows("SELECT mirror_workflow, mirror_acked_seq FROM repositories WHERE id = 'docs'")).toEqual([{ mirror_workflow: null, mirror_acked_seq: 0 }]);
+    expect(await rows("SELECT mirror_workflow, mirror_pusher, mirror_acked_seq FROM repositories WHERE id = 'docs'"))
+      .toEqual([{ mirror_workflow: null, mirror_pusher: null, mirror_acked_seq: 0 }]);
     expect(await rows('SELECT role FROM sync_keys WHERE fingerprint = ?', retired.fingerprint)).toEqual([]);
     expect(await rows("SELECT policy_json, hash FROM repository_policies WHERE repository_id = 'docs'")).toEqual([{ policy_json: policyJson, hash }]);
     expect((await keyCall(owner, '/v1/repositories/docs/policy')).json).toMatchObject({ hash, policy: { refs: { baton: [], tags: Array(5).fill('human') } } });
