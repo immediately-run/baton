@@ -435,7 +435,7 @@ and Baton does not do access control the forge already does (the owner, 2026-11-
   path*: the forge OAuth sign-in), R-BTN-57 (each forge host's OAuth client secret), R-BTN-181 (an
   attestation records its credential's driver beside its writer; a session claim's arrival is the
   holder's), R-BTN-116 ("never by a delegated key": a person's MCP credential is not one),
-  R-BTN-12, R-BTN-114, G-BTN-144 and S-BTN-124 (what a person's MCP credential may do), R-BTN-204
+  R-BTN-12, G-BTN-144 and S-BTN-124 (what a person's MCP credential may do), R-BTN-204
   (members beside the roster); R-BTN-155 (sessions for people signed in with the forge; a person's
   MCP credential's authority-changing acts wait for its key's confirmation); R-BTN-66
   (`roster.source`); R-BTN-181 and R-BTN-110 (`std:roster@1`); R-BTN-160's table
