@@ -11,16 +11,18 @@
 //       says the opposite. check-spec fails on any not in its shrinking allowlist.
 //
 // The same file lives in immediately-run/baton and immediately-run/fieldhouse (one copy each,
-// since neither imports the other's scripts). Three differences: CONFIG below; baton's spec is
-// a directory (B-179), which `readSpecAt` reads through baton's own spec-files.mjs; and baton's
+// since neither imports the other's scripts). Four differences: CONFIG below; baton's spec is
+// a directory (B-179), which `readSpecAt` reads through baton's own spec-files.mjs; baton's
 // spec files are Grove pages (B-180), whose frontmatter `readSpecAt` skips through
-// scripts/lib/stripFrontmatter.mjs — re-syncing from fieldhouse's single-file copy keeps all three.
+// scripts/lib/stripFrontmatter.mjs; and baton's scenarios are a file each (B-608), whose rows
+// `readSpecAt` adds after the parts — re-syncing from fieldhouse's single-file copy keeps all four.
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { joinParts, locate, specParts } from './spec-files.mjs';
 import { frontmatterBlock } from './lib/stripFrontmatter.mjs';
 import { fileURLToPath } from 'node:url';
 import { readSpecCode } from './lib/spec-code.mjs';
+import { readScenarioFiles, scenarioRows, sortScenarios } from './lib/scenarioFiles.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -121,7 +123,15 @@ export function readSpecAt(root, path) {
     return { text: raw.slice(fm.length), where: (n) => `l. ${n + offset}` };
   }
   const parts = specParts(root, path);
-  return { text: joinParts(parts), where: (n) => locate(parts, n, path) };
+  const text = joinParts(parts);
+  // B-608: each scenario is a file; its row follows the parts, placed as its own file.
+  const scenarios = sortScenarios(path === CONFIG.spec ? readScenarioFiles(root).scenarios : []);
+  const rows = scenarios.map((s) => scenarioRows([s])[1]);
+  const end = text.split('\n').length - (text.endsWith('\n') ? 1 : 0);
+  return {
+    text: rows.length ? `${text}${rows.join('\n')}\n` : text,
+    where: (n) => (n > end && scenarios[n - end - 1] ? scenarios[n - end - 1].path : locate(parts, n, path)),
+  };
 }
 
 /** The checklist an amendment's PR body carries. `where` turns a line of the spec into its place. */
