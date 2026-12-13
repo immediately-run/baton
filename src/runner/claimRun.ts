@@ -18,7 +18,7 @@ import { HOST_CHECK_END, HOST_PLACEMENT_END, isPlacementFailure, type HostCheck 
 import { LegChannel, channelPath, type ChannelAnswer, type ChannelRequest } from './channel';
 import { LEG_MASK_ENV, MIN_SECRET_BYTES, createLegMasker, failureDetail, maskLegOutput, maskStderrLine, maskedOutputsJson, namesASecret, refusalDetail, secretValues } from './mask';
 import { END_DETAIL_MAX, isFreeText } from '../core/text';
-import { checkEnd, type Output } from '../core/validate';
+import { checkEnd, type Output, type ScopeReport } from '../core/validate';
 import { checkedOutputs, checkMoveOutputs, decide, refusalKind, runNumber, settleRefusedEnd, shortWaitSpent, waitState } from './protocol';
 import { leaves, passesOf } from '../core/graph';
 import { leaseLostFrom, type PersistedClaim, type StateFile } from './state';
@@ -2183,6 +2183,18 @@ export class ClaimRun {
     };
   }
 
+  private auditEnd(body: Record<string, unknown>): Record<string, unknown> {
+    this.auditLeg();
+    if (this.pendingScope == null) return body;
+    // A refused end's audit was not recorded. Keep it alongside any pushes the hand-off made.
+    const prior = body.scope_exceeded as ScopeReport | undefined;
+    const actions = [...(prior?.actions ?? []), ...this.pendingScope];
+    const dropped = (prior?.dropped ?? 0) + this.scopeOverflow + Math.max(0, actions.length - 16);
+    this.pendingScope = null;
+    this.scopeOverflow = 0;
+    return { ...body, scope_exceeded: { actions: actions.slice(-16), dropped } };
+  }
+
   private async finish(claimId: number, body: Record<string, unknown>, handoff: string | null,
     timeoutHandoff?: () => Promise<string | null>): Promise<ClaimOutcome> {
     // A fence may land while a hook is already in flight. Do not report its result.
@@ -2190,17 +2202,9 @@ export class ClaimRun {
       body = { end_reason: 'released:lease-lost', ...(this.inflight?.leg ? { next: this.inflight.leg } : {}) };
       handoff = null;
     }
-    // B-134: the end is the audit's last read — after the caller's close and hand-off have run
-    // (both always precede this call), so a push either of them made is the leg's, inside the
-    // window, not after it.
-    this.auditLeg();
+    // B-134: audit after close and hand-off, so both hooks' pushes count toward the leg.
+    body = this.auditEnd(body);
     const ticket = this.ticket || (this.inflight?.ticket ?? this.state.get().claim?.ticket_id ?? '');
-    // B-134: the end carries the leg's scope audit the same way — the advance that finished the
-    // leg clears it once it has delivered it — with the count of the actions beyond its
-    // sixteen, parked beside them.
-    if (this.pendingScope != null && body.scope_exceeded === undefined) body = { ...body, scope_exceeded: { actions: this.pendingScope, dropped: this.scopeOverflow } };
-    this.pendingScope = null;
-    this.scopeOverflow = 0;
     // R-BTN-113 (B-4): the end carries the finished leg's session link when this run holds one
     // and the body names none — the belt-and-braces beside the beats, so a run whose landing
     // beat never reached Baton still reports its link on the call that finishes it.
@@ -2221,9 +2225,13 @@ export class ClaimRun {
     const park = async () => {
       delivered = false;
       // Keep the terminal session alive until the sidecar has used or discarded its hook.
-      const resumed = this.sidecar.parkEnd(claimId, body, settle, timeoutHandoff && (async () => {
+      const resumed = this.sidecar.parkEnd(claimId, body, settle, timeoutHandoff && (async (replacement) => {
+        if (this.claimLost() || leaseLostFrom(this.state.get(), this.o.now())) return replacement;
         this.signalLeg('release', 'released:leg-timeout');
-        if (!leaseLostFrom(this.state.get(), this.o.now())) handoff = await timeoutHandoff();
+        const url = await timeoutHandoff();
+        if (this.claimLost()) return replacement;
+        handoff = url;
+        return this.auditEnd(replacement);
       }));
       if (resumed) body = await resumed;
     };

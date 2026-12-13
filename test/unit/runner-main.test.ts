@@ -2173,9 +2173,11 @@ describe('S-BTN-378 unsupported protocol entries', () => {
       expect(host.retire).toHaveBeenCalledOnce();
       run.legSecrets = [];
       run.place.run_id = null;
-      await real['retryEnd']();
+      real['retryEnds']();
+      await real.waitForEndRetries();
       expect(real.hasPendingEnds).toBe(true);
-      await real['retryEnd']();
+      real['retryEnds']();
+      await real.waitForEndRetries();
       expect(real.hasPendingEnds).toBe(false);
       expect(bodies[2]).toEqual({ end_reason: 'released:unsupported', unsupported: schema, detail: `${client}: Baton does not know ${schema}: ***` });
       expect(bodies[3]).toEqual(bodies[2]);

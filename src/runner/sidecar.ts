@@ -17,8 +17,9 @@ export type EndSettlement = (body: Record<string, unknown>, refusal: BatonRefusa
 type PendingEnd = {
   body: Record<string, unknown>;
   settle?: EndSettlement;
-  handoff?: () => Promise<void>;
+  handoff?: (replacement: Record<string, unknown>) => Promise<Record<string, unknown>>;
   resume?: (body: Record<string, unknown>) => void;
+  retry?: Promise<void>;
 };
 
 /** §6.3: the sidecar's cadence — every beat 2 minutes. */
@@ -242,7 +243,7 @@ export class Sidecar {
     return this.answerClaims?.has(id) ?? null;
   }
 
-  parkEnd(id: number, body: Record<string, unknown>, settle?: EndSettlement, handoff?: () => Promise<void>): Promise<Record<string, unknown>> | undefined {
+  parkEnd(id: number, body: Record<string, unknown>, settle?: EndSettlement, handoff?: PendingEnd['handoff']): Promise<Record<string, unknown>> | undefined {
     const pending: PendingEnd = { body, settle };
     this.pendingEnds.set(id, pending);
     if (handoff && !this.stopped) {
@@ -257,7 +258,13 @@ export class Sidecar {
   }
 
   private detachPendingHandoffs(): void {
-    for (const pending of this.pendingEnds.values()) this.resumeEnd(pending);
+    for (const pending of this.pendingEnds.values()) {
+      if (!pending.retry) this.resumeEnd(pending);
+    }
+  }
+
+  async waitForEndRetries(): Promise<void> {
+    await Promise.all([...this.pendingEnds.values()].map((pending) => pending.retry));
   }
 
   async ackEnd(ids: number[]): Promise<void> {
@@ -425,7 +432,7 @@ export class Sidecar {
     let leftover: unknown[] = [...spool.overflowActivities];
     try {
       if (spool.activities.length) leftover = [...leftover, ...await this.postActivities(spool.activities)];
-      if (this.pendingEnds.size) await this.retryEnd();
+      this.retryEnds();
     } catch (e) {
       appendFileSync(this.state.spool, `${[...spool.transcripts, ...leftover].map((t) => JSON.stringify(t)).join('\n')}\n`);
       for (const path of spool.taken) rmSync(path, { force: true }); // back in the spool
@@ -728,8 +735,8 @@ export class Sidecar {
       let replacement: Record<string, unknown> | null | undefined;
       if (timedOut) {
         // A live terminal end still owes a hand-off; a restarted runner has no live hook.
-        await pending.handoff?.();
         replacement = timeoutEnd(pending.body);
+        if (pending.handoff && !this.stopped) replacement = await pending.handoff(replacement);
       } else {
         replacement = pending.settle?.(pending.body, e);
       }
@@ -845,20 +852,31 @@ export class Sidecar {
   /** The end a dropped request never landed: retried on every beat until Baton answers (§6.5's
    * own resumable state — the claim is `in-review`'s sibling, ended in spirit, pending on the
    * wire). */
-  private async retryEnd(): Promise<void> {
+  private retryEnds(): void {
+    if (this.stopped) return;
+    // A timeout hand-off can take two minutes. Keep one retry per claim without making
+    // that hook (or its end request) part of the runner-wide heartbeat.
     for (const [claimId, pending] of this.pendingEnds) {
-      try {
-        await this.sendEnd(claimId, pending);
-      } catch (e) {
-        if (!(e instanceof BatonRefusal && e.code === 'claim-ended')) {
-          this.o.log(`baton: retrying the end Baton never answered (${msg(e)})`);
-          continue;
-        }
-      }
-      this.state.forgetKeptEnd(claimId);
-      this.pendingEnds.delete(claimId);
-      this.resumeEnd(pending);
+      if (pending.retry) continue;
+      pending.retry = this.retryEnd(claimId, pending).finally(() => {
+        pending.retry = undefined;
+        if (this.stopped || leaseLostFrom(this.state.get(), this.o.now())) this.resumeEnd(pending);
+      }).catch((e) => this.o.log(`baton: the end retry failed (${msg(e)})`));
     }
+  }
+
+  private async retryEnd(claimId: number, pending: PendingEnd): Promise<void> {
+    try {
+      await this.sendEnd(claimId, pending);
+    } catch (e) {
+      if (!(e instanceof BatonRefusal && e.code === 'claim-ended')) {
+        this.o.log(`baton: retrying the end Baton never answered (${msg(e)})`);
+        return;
+      }
+    }
+    this.state.forgetKeptEnd(claimId);
+    this.pendingEnds.delete(claimId);
+    this.resumeEnd(pending);
   }
   async settleDeclaration(): Promise<boolean> {
     let beat = false;
