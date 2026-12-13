@@ -6520,3 +6520,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** review round 9 used the granted round and left one blocker: the consent flow hides and rejects the roster claim scope that the spec means to grant.
 - **Resolution:** answered `review-rounds-9` with `round` on the owner's "yes", and commented the scope on #653: that blocker only.
 - **Autonomous handling:** none; a round past the cap is the owner's to give.
+
+## 2026-12-13 19:03 — B-462 held until B-427 and B-603 are done
+
+- **Host:** none (an owner action on Baton)
+- **Tickets:** B-462 (#564)
+- **Why it was needed:** the owner deferred B-462, but `depends_on` gates only a course's first leg and B-462 rests at `fixed`. Only a reopened question kept Baton from running it.
+- **Resolution:** on the owner's "Yes", `ticket hold baton:B-462` with the owner key. Lift it with `ticket unhold` when both prerequisites are done.
+- **Autonomous handling:** no ticket yet for deferring a ticket past its first leg on named prerequisites.
