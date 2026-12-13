@@ -8,7 +8,8 @@ const title = 'Refresh generated standard course bundles';
 
 function github(root) {
   const gh = (...args) => execFileSync('gh', args, { cwd: root, encoding: 'utf8', timeout: 60_000 }).trim();
-  const { url, nameWithOwner } = JSON.parse(gh('repo', 'view', '--json', 'url,nameWithOwner'));
+  const origin = gitText(root, 'config', '--get', 'remote.origin.url');
+  const { url, nameWithOwner } = JSON.parse(gh('repo', 'view', origin, '--json', 'url,nameWithOwner'));
   const host = new URL(url).host;
   const owner = nameWithOwner.split('/')[0];
   return {
