@@ -6381,3 +6381,11 @@ session's commands since 00:00 with this log and with GitHub.
   - **B-523** (#872): approved and green at f31e1a47f; the merge leg declined it because it changes `.baton/courses/`. No retry. It adds the course key `needs_person`, which the sync's pinned CLI does not know. Run against that CLI's parser: the course still loads, but fails validation, and the sync then skips its outside-work records. So #872 needs a new sync pin right after it. Put to the owner.
   - **B-452** (#662): its granted review found one blocker, confirmed in `advanceToPerson`. The ticket waits on the decision `review-rounds-10`. Not answered.
 - **Autonomous handling:** a new course key should be refused at review while the pinned sync does not know it; no ticket yet.
+
+## 2026-12-13 06:37 — B-529 held until the runner cutover
+
+- **Host:** vltava2, bering
+- **Tickets:** B-529
+- **Why it was needed:** #871 declares the output schema `std:head-question@1` on `run-tests`. The server refuses a claim to a runner whose heartbeat lacks a schema the leg declares (`src/core/gates.ts:207`), and CLI 198d271f, on both hosts, lacks it. Once that course is in force, neither host could claim a `run-tests` leg. Read from the code and the schema lists, not run.
+- **Resolution:** on the owner's "yes", held B-529 in Baton at 06:37. Its merge leg was already running on vltava2 (since about 06:00), and a hold does not stop a running leg. #871 was still open then.
+- **Autonomous handling:** refuse at review, or at the post, a course whose runner legs declare a schema that no active runner has; no ticket yet.
