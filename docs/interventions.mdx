@@ -6429,3 +6429,16 @@ session's commands since 00:00 with this log and with GitHub.
   - **B-552 (#801):** the server now reads an empty `bars` on an advance until the labels floor, and refuses a tag. CLI 198d271f and f7a69036 run S-BTN-41 against that server with no failure caused by it. Merged main in and pushed cf7b3decc. The full suite was not run on it. Still a draft, still held; the extra review round cannot be granted while the hold stops every leg.
   - **#832, #864, #872** are queued behind #840 and #830, each with a full suite.
 - **Autonomous handling:** the `depend` check should read the waits the sync posts; no ticket yet.
+
+## 2026-12-13 10:05 — three more owner answers; B-543's leg stopped without redoing its branch
+
+- **Host:** bering, vltava2
+- **Tickets:** B-189, B-25, B-178, B-543, B-186
+- **Why it was needed:** B-189 and B-25 waited on decisions only the owner can make, and B-178's dependency was not declared on main. Two earlier findings were not in this log.
+- **Resolution:**
+  - **B-189 (#873):** the owner approved the spec merged as 3b567dea6 in #410, "yes" in this session, including its looser policies. Recorded as `decide-1` → `fix-1` ("Confirm approval of the merged revision"). The ticket read `closed` until the next sync, then went to `fix`.
+  - **B-25 (#382):** answered `review-rounds-9` with `round`, on the owner's "yes", for the one blocker in `scripts/check-api.mjs:117`. Ready for `fix`.
+  - **B-178:** merged #878, which declares B-328, on the owner's "yes". Not answered `depend`: that answer is refused since the sync pin moved (see the 10:00 entry). It stays blocked on condition 1848 until B-328 ends.
+  - **B-543:** bering's implement leg ended `contract-output` and the ticket is held. The agent wrote no code: it named B-564 as a dependency, and the leg refused that verdict because the ticket already has a merged PR (#769). It did not mention the three commits on `claude/great-pasteur-h41pfd`. Not retried; put to the owner.
+  - **B-186:** its agent opened #879 to declare B-299, B-46 and B-504. Left open: B-299 is closed with its code phase unbuilt, so that wait would never end. A new ticket for that phase is put to the owner.
+- **Autonomous handling:** a leg should accept a dependency verdict when the ticket's only PR is its merged spec PR; no ticket yet.
