@@ -24,21 +24,23 @@ beforeEach(async () => {
 
 describe('R-BTN-83: the queued leg across course changes', () => {
   it('carries the kind and pair of a held position through a station and leg rename', async () => {
-    await withCore((core) => core.store.transaction(() => {
-      holdPosition(core.store, 'docs:F', { station: 'reviewed', leg: 'fix', kind: 'baton' }, T0);
-      const { reviewed, ...stations } = roadmapPr.stations;
-      const { fix, review, adjudicate, merge, ...legs } = roadmapPr.legs;
-      const renamed = {
-        ...roadmapPr,
-        stations: { ...stations, checked: { ...reviewed, renamed_from: 'reviewed' } },
-        legs: { ...legs, review: { ...review, to: 'checked' }, adjudicate: { ...adjudicate, from: ['checked'] },
-          merge: { ...merge, from: ['checked', 'adjudicated'] }, address: { ...fix, from: ['checked'], renamed_from: 'fix' } },
-      };
-      // Recheck the accepted aliases, not a traversal to a new station.
-      core.store.exec("UPDATE courses SET course_json = ?, version = 4 WHERE repository_id = 'docs' AND id = 'roadmap-pr'", JSON.stringify(renamed));
-      core.stations.reset();
-      core.stations.recheckCourse('docs', 'roadmap-pr');
-    }));
+    await withCore((core) => core.store.transaction(() =>
+      holdPosition(core.store, 'docs:F', { station: 'reviewed', leg: 'fix', kind: 'baton' }, T0)));
+    const { reviewed, ...stations } = roadmapPr.stations;
+    const { fix, ...legs } = roadmapPr.legs;
+    const rename = (station: string) => station === 'reviewed' ? 'checked' : station;
+    git.registry = [course(4, 3, { course: {
+      ...roadmapPr,
+      stations: { ...stations, checked: { ...reviewed, renamed_from: 'reviewed' } },
+      legs: {
+        ...Object.fromEntries(Object.entries(legs).map(([id, leg]) => [id, {
+          ...leg, from: leg.from.map(rename), to: rename(leg.to),
+        }])),
+        address: { ...fix, from: fix.from.map(rename), renamed_from: 'fix' },
+      },
+    } })];
+    // Let registry acceptance, not a posted position, apply the aliases.
+    expect(await git.post({ stations: {} })).toMatchObject({ status: 200 });
     expect(await queued('F')).toEqual([{ next_leg: 'address' }]);
     expect(await rows('SELECT route_station, route_leg, override_kind FROM ticket_overrides WHERE ticket_id = ?', 'docs:F'))
       .toEqual([{ route_station: 'checked', route_leg: 'address', override_kind: 'baton' }]);
