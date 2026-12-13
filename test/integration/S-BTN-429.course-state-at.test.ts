@@ -11,7 +11,7 @@ it('splits a three-source leg by station in full and summary reads, omitting the
   git.registry = [course(5, 3, { course: { ...FILE, legs: { ...FILE.legs, review: { ...FILE.legs.review, from } } } })];
   git.place('C1', placed('reviewed', [['implement', 'pr-open'], ['review', 'reviewed']], [['review', 'waiting', 'ci']]));
   git.add('C2', {}, placed('reviewed', [['implement', 'pr-open'], ['review', 'reviewed']], [['review', 'ready']]));
-  expect((await git.post()).status).toBe(200);
+  expect((await git.postWithHistory(['C1', 'C2'])).status).toBe(200);
   await seedTicketOverride({ ticket_id: 'docs:C2', retry_after: now + H, set_by: 'test', set_at: now });
   // Two refs in one group count once; a different kind for the same ticket counts again.
   const block = { repository_id: 'docs', ticket_id: 'docs:B1', since: now };

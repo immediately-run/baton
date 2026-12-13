@@ -97,6 +97,8 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
     `start`, unless an import holds its position (R-BTN-88), placed in the transaction that
     accepts the post, before that post's attestations are judged; a selection want is made for it
     (R-BTN-205), where the default selector takes `start_leg`.
+  - **Removal from the board** drops the live cache, not the position. A later post for the same
+    ticket resumes from that record, not from `start` or the posted hint.
   - **Who moves a ticket.** Only these, each along an edge of the course file from Baton's current
     station: the holder's arrival, carried by its finishing `advance` or an `end: done` at an end
     station (R-BTN-63, R-BTN-71,

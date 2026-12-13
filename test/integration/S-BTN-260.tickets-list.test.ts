@@ -77,7 +77,7 @@ async function fixture() {
   git.add('S', { rank: 9 }, placed('pr-open', [['implement', 'pr-open']], [['review', 'waiting', 'ci']]));
   git.add('P', { rank: 10, question: { id: 'q-1', severity: 'high', options: [{ id: 'ship', reached: 'adjudicated' }] } }, placed('reviewed', REVIEWED, [['decide', 'ready']]));
   git.add('C', { rank: 11 });
-  expect((await git.post()).status).toBe(200);
+  expect((await git.postWithHistory(['S', 'P'])).status).toBe(200);
   git.close('C', 'done');
   expect((await git.post()).status).toBe(200);
 

@@ -274,14 +274,12 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
     const stations = normative
       ? new Map(Object.entries(p.stations ?? {}).map(([id, st]) => [id, stationOf(st)] as [string, PostedStation]))
       : core.stations.interim(r, p.state!.items.map((it) => ({ id: it.id, course: it.course ?? DEFAULT_COURSE, node: it.node })));
-    // Omission drops a legacy snapshot placement, not a position written by Baton.
-    for (const { row } of rows) if (!stations.has(row.id)) core.stations.clearMissing(qualify(r, row.id));
     core.stations.reopened(r, rows.map(({ row }) => row.id));
     // R-BTN-86 (§4.6): the children a `spawned` end reported, judged by this reading — each
     // one it does not post is dropped with discrepancy `spawned-unposted` (R-BTN-85); and the
     // import's pending ticket-scoped rows, applied to the tickets this post creates.
     settleSpawned(core, r, p, n, at);
-    core.ownerState.applyPending(r, new Set(rows.map(({ row }) => row.id)), stations, at, true);
+    core.ownerState.applyPending(r, new Set(rows.map(({ row }) => row.id)), at, true);
     core.claims.confirmOutputs(r, p.attestations ?? []);
     const seen = core.stations.apply(r, p.sha, n, stations, p.closed ?? [], at, wrote.closingPositions);
     // R-BTN-116: the questions the post carries for its queued person legs (§4.4), then the
@@ -404,8 +402,8 @@ function materialize(core: Pick<BatonCore, 'store' | 'sql' | 'claims' | 'history
   const upserted: string[] = [];
   const renumbered: { from: string; to: string; key: string }[] = [];
   const closingPositions = new Map<string, ClosingPosition>();
-  const have = new Map(core.sql<{ local_id: string; row_hash: string; key: string | null; path: string; parent: string | null; baton_owned: number | null }>(
-    `SELECT t.local_id, t.row_hash, t.key, t.path, t.parent, c.baton_owned FROM tickets t
+  const have = new Map(core.sql<{ local_id: string; row_hash: string; key: string | null; path: string; parent: string | null; course_id: string; baton_owned: number | null }>(
+    `SELECT t.local_id, t.row_hash, t.key, t.path, t.parent, t.course_id, c.baton_owned FROM tickets t
      LEFT JOIN closed_tickets c ON c.ticket_id = t.id WHERE t.repository_id = ?`, r).map((x) => [x.local_id, x]));
   // R-BTN-86 (§4.6): each posted parent becomes a stored qualified id — or none, logged
   // `parent-invalid` — judged here, inside the transaction, against the board it holds: this
@@ -507,9 +505,10 @@ function materialize(core: Pick<BatonCore, 'store' | 'sql' | 'claims' | 'history
       event(core, r, 'renumbered', { from: gone, to, key }, at);
       renumbered.push({ from: gone, to, key });
     }
-    core.stations.clear(id);
     core.blocks.forget(id);
     core.store.exec('DELETE FROM ticket_requires WHERE ticket_id = ?', id);
+    // Keep the course identity for graph renames while the ticket is off the board.
+    core.store.exec('UPDATE ticket_stations SET detached_course_id = ? WHERE ticket_id = ? AND detached_course_id IS NOT ?', had.course_id, id, had.course_id);
     core.store.exec('DELETE FROM tickets WHERE id = ?', id);
     core.queues.touch(id);
     deleted++;
@@ -721,12 +720,10 @@ export function outsideWorkRecord(core: Pick<BatonCore, 'sql' | 'now' | 'store' 
 function refreshStations(core: BoardPostCore, r: string, p: BoardPayload, n: number, at: number, wrote: { upserted: string[]; deleted: number; closingPositions: Map<string, ClosingPosition> } | null, held = false, terminalArrivals?: Map<string, string>): Map<string, Seen> {
   const live = new Set(core.sql<{ local_id: string }>('SELECT local_id FROM tickets WHERE repository_id = ?', r).map((t) => t.local_id));
   const stations = new Map(Object.entries(p.stations ?? {}).filter(([id]) => live.has(id)).map(([id, st]) => [id, stationOf(st)] as [string, PostedStation]));
-  // As on a new head: never offer an omitted ticket on a stale snapshot placement.
   const legsBefore = queuedLegs(core, r);
-  for (const id of live) if (!stations.has(id)) core.stations.clearMissing(qualify(r, id));
   // R-BTN-88: a refresh can supply the first placement, but only a materializing read
   // decides which tickets are absent. A held history cannot consume a pending position.
-  if (!held) core.ownerState.applyPending(r, live, stations, at, wrote != null);
+  if (!held) core.ownerState.applyPending(r, live, at, wrote != null);
   // A held history's closures stand even for tickets the current head still has: the holder's
   // archive may be in the rewritten history alone, and its done end must not wait the hold's
   // 24 hours (R-BTN-62; round 2, 2-A-0). A plain refresh's own closures are applied as they

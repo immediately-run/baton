@@ -6,7 +6,7 @@ import { outsideWorkRecord } from '../../src/core/sync';
 import { RUNNER_LEG_KIND } from '../../src/shared/runnerProtocol';
 import { STD } from '../../src/shared/std.mjs';
 import { answerPlan } from '../../cli/baton.mjs';
-import { advance, claimItem, course, cutover, endClaim, evidenceFound, Git, INFERS, keyCall, placed, recommended, register, rows, setAdminKeys, setClock, SYNC_REPO_PATH, tick, ticket, withCore } from '../helpers';
+import { advance, claimItem, course, cutover, endClaim, evidenceFound, Git, INFERS, keyCall, placed, recommended, register, rows, seedPosition, setAdminKeys, setClock, SYNC_REPO_PATH, tick, ticket, withCore } from '../helpers';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 
 const ordinaryLegs = Object.fromEntries(Object.entries(CREATE_PR_COURSE.legs).filter(([, leg]) => !('arrives' in leg) && !('reconciles' in leg)));
@@ -47,8 +47,11 @@ beforeEach(async () => {
 const position = async () => (await rows('SELECT station, next_leg, next_source FROM ticket_stations WHERE ticket_id = ?', 'docs:P'))[0];
 const question = async () => (await withCore((core) => core.questions.needsYou('docs')))[0];
 async function start(leg: string, station = 'pr-open', path = PATH) {
-  git.add('P', { course_id: 'create-pr' }, placed(station, path, [[leg, 'ready']]));
+  const prior = placed(station, path, [[leg, 'ready']]);
+  git.add('P', { course_id: 'create-pr' }, prior);
   expect(await git.post()).toMatchObject({ status: 200 });
+  // The earlier legs are fixture history, not an arrival supplied by the snapshot.
+  if (path.length) await seedPosition('docs:P', prior);
   const claim = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:P' });
   expect(claim, JSON.stringify(claim.json)).toMatchObject({ status: 200 });
   const began = await move(claim.json.claim_id, { leg });

@@ -6,7 +6,7 @@
 // its `retry` setting and the boundary test — is R3-1240's and R3-1237's.) Runs on both hosts.
 import { describe, it, expect, beforeEach } from 'vitest';
 import chore from '../fixtures/courses/chore/course.json';
-import { advance, claimItem, claimRow, course, cutover, endClaim, Git, placed, recommended, register, rows, setClock } from '../helpers';
+import { advance, claimItem, claimRow, course, cutover, endClaim, Git, placed, recommended, register, rows, setClock, seedPosition } from '../helpers';
 
 const T0 = Date.parse('2026-10-16T12:00:00Z');
 const CHORE = [{ repository: 'docs', course: 'roadmap-pr', version: 3 }, { repository: 'docs', course: 'chore', version: 1 }];
@@ -21,6 +21,7 @@ beforeEach(async () => {
   git.add('C-2', { course_id: 'chore', rank: 2 }, placed('done-once', DONE_ONCE, [['verify', 'ready'], ['redo', 'ready']], { bars: { verify: ['family:glm'] } }));
   await git.post();
   await cutover();
+  await seedPosition('docs:C-2', placed('done-once', DONE_ONCE, [['verify', 'ready']]));
 });
 
 describe('S-BTN-28 the chore course (stations and legs)', () => {
@@ -51,6 +52,7 @@ describe('S-BTN-28 the chore course (stations and legs)', () => {
   it('a self-loop given up: the holder suspends at done-once and git’s unchanged path confirms it (3-A-1)', async () => {
     const w = await register('vm-a', { courses: CHORE });
     git.place('C-2', placed('done-once', DONE_ONCE, [['redo', 'ready'], ['verify', 'waiting', 'ci']], { next_leg: 'redo' }));
+    await seedPosition('docs:C-2', placed('done-once', DONE_ONCE, [['redo', 'ready']]));
     await git.refresh();
     const { json: c } = await claimItem('vm-a', w.secret, { ticket_id: 'docs:C-2' });
     expect(c).toMatchObject({ station: 'done-once', legs: ['redo'] });
@@ -65,6 +67,7 @@ describe('S-BTN-28 the chore course (stations and legs)', () => {
     // At done-once, redo queued: redo given up (nothing pushed), verify started, then suspended.
     const w2 = await register('vm-b', { courses: CHORE, tags: ['family:qwen'] });
     git.place('C-2', placed('done-once', DONE_ONCE, [['redo', 'ready'], ['verify', 'ready']], { next_leg: 'redo' }));
+    await seedPosition('docs:C-2', placed('done-once', DONE_ONCE, [['redo', 'ready']]));
     await git.refresh();
     const { json: d } = await claimItem('vm-b', w2.secret, { ticket_id: 'docs:C-2' });
     await advance('vm-b', w2.secret, d.claim_id, { leg: 'redo' });
