@@ -125,7 +125,7 @@ function Owners({ owners, seeded, role }: { owners: OwnerRow[]; seeded: boolean;
 function SyncKeys({ keys }: { keys: SyncKeyRow[] }) {
   return (
     <>
-      <HowToChange ids={['syncKeyAdd', 'mirrorKeyAdd', 'syncKeyRemove']} />
+      <HowToChange ids={['syncKeyAdd', 'syncKeyRemove']} />
       <Section title="Sync keys" count={keys.length}>
         <Table<SyncKeyRow>
           label="Sync keys"
