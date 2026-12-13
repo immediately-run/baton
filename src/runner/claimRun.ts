@@ -20,7 +20,7 @@ import { LEG_MASK_ENV, MIN_SECRET_BYTES, createLegMasker, failureDetail, maskLeg
 import { END_DETAIL_MAX, isFreeText } from '../core/text';
 import { checkEnd, type Output } from '../core/validate';
 import { checkedOutputs, checkMoveOutputs, decide, refusalKind, runNumber, settleRefusedEnd, shortWaitSpent, waitState } from './protocol';
-import { passesOf } from '../core/graph';
+import { leaves, passesOf } from '../core/graph';
 import { leaseLostFrom, type PersistedClaim, type StateFile } from './state';
 import { bareTicketId } from '../defaults/ticket-state';
 import { digestOfRead, MARKDOWN_SOURCE } from '../defaults/ticket-versions';
@@ -1329,7 +1329,10 @@ export class ClaimRun {
       // output — masked the same way and bounded to §9.4's detail, so Baton's record of a leg
       // that exited 0 with nothing done says what the agent said, after the sandbox is gone.
       const detail = failureDetail(outcome.error, this.legSecrets);
-      const message = outcome.errorType === 'error.needs-person' && isFreeText(outcome.error) ? outcome.error : detail;
+      // R-BTN-195: only a needs-person end with a route from this run's departure is a question.
+      const personLeg = course.graph.legs.get(legName)?.needsPerson;
+      const routesToPerson = outcome.errorType === 'error.needs-person' && personLeg != null && leaves(course.graph, personLeg, at);
+      const message = routesToPerson && isFreeText(outcome.error) ? outcome.error : detail;
       await this.reportLegError(outcome.errorType, message, course, legName, ctx);
       const release = this.abortSignal();
       if (release) return await this.finish(claimId, { end_reason: release.reason ?? `suspended:${at}`, reached: at, next: legName, ...(release.error ? { error: release.error, detail: release.error.message.slice(0, END_DETAIL_MAX) } : {}) }, await this.callHandoff(script, ctx));
