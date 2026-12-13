@@ -185,7 +185,7 @@ export async function writeWrapper(kind: 'tickets' | 'stations', course: string,
 export function courseAssets(b: BuiltIn): Map<string, Buffer> {
   if (b.id !== 'build-app') return new Map();
   return new Map(['legs/approve-document.md', 'schemas/document-answer@1.json'].map((path) => [path,
-    readFileSync(fromSource() ? join(packageRoot(), 'src', 'defaults', 'courses', b.id, path) : prebuilt('courses', b.id, path)),
+    readFileSync(fromSource() ? join(packageRoot(), 'src', 'defaults', 'courses', b.id, path) : prebuilt('sources', `standard-${b.id}`, path)),
   ]));
 }
 
@@ -248,12 +248,6 @@ export async function prebuildDefaults(dist: string, build: { repository: string
         copyFileSync(md, join(out, 'courses', b.id, `${leg}.md`));
         files++;
       }
-    }
-    for (const [path, bytes] of courseAssets(b)) {
-      const target = join(out, 'courses', b.id, path);
-      mkdirSync(dirname(target), { recursive: true });
-      writeFileSync(target, bytes);
-      files++;
     }
     cpSync(join(packageRoot(), coursePath(`standard-${b.id}`)), join(out, 'sources', `standard-${b.id}`), { recursive: true });
     mkdirSync(join(out, 'stations'), { recursive: true });
