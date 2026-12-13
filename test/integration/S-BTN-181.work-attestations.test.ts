@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { call as hostCall, HOST } from '#host';
 import graph from '../fixtures/courses/roadmap-pr/course.json';
 import draft from '../../.baton/courses/standard-draft-ticket/course.json';
-import { advance, claimItem, course, cutover, endClaim, Git, keyCall, mirrorCall, ORIGIN, placed, putRunnerGrant, recommended, register, rows, setAdminKeys, setClock, setHumanKeys, SSH_KEYS, tick, withCore } from '../helpers';
+import { advance, claimItem, course, cutover, endClaim, Git, keyCall, ORIGIN, placed, putRunnerGrant, recommended, register, rows, setAdminKeys, setClock, setHumanKeys, SSH_KEYS, tick, withCore } from '../helpers';
 import { makeKey, signedRequest, type TestKey } from '../lib/sshKeys';
 import { sha256HexSync } from '../../src/core/policy';
 import { WorkAttestations } from '../../src/core/attestations';
@@ -291,7 +291,6 @@ it.runIf(HOST === 'local').each(['live', 'done', 'archived'])('observes a real p
     if (done) {
       expect(await rows('SELECT 1 FROM tickets WHERE id = ?', 'docs:W')).toEqual([]);
       expect((await keyCall(admin, '/v1/admin/freeze', {})).status).toBe(200);
-      await mirrorCall('/v1/sync/events?after=1000000');
       expect((await keyCall(admin, '/v1/admin/seal', {})).status).toBe(200);
       expect((await keyCall(admin, '/v1/admin/export')).json.sections.attestations).toEqual(expect.arrayContaining([
         expect.objectContaining({ type: 'std:wrote@1', ticket_id: 'docs:W', value_json: JSON.stringify({ start, head: close, runner_key: 'vm-a' }) }),

@@ -13,7 +13,7 @@
 // Owner sessions do not exist yet (B-76): the entries' callers refuse them by construction.
 // Runs on both hosts.
 import { describe, it, expect, beforeEach } from 'vitest';
-import { adminSession, keyCall, makeApiKey, mirrorCall, ORIGIN, sessionCall, setAdminKeys, setClock, withCore } from '../helpers';
+import { adminSession, keyCall, makeApiKey, ORIGIN, sessionCall, setAdminKeys, setClock, withCore } from '../helpers';
 import { makeKey, signedRequest, type TestKey } from '../lib/sshKeys';
 import { ACTIONS, sessionCaller } from '../../src/core/actions';
 import { call as hostCall } from '#host';
@@ -86,8 +86,6 @@ describe('S-BTN-301 the tenant reads’ callers (B-202)', () => {
 
   it('a sealed Baton still serves them to an administrator', async () => {
     expect((await keyCall(admin, '/v1/admin/freeze', {})).status).toBe(200);
-    // The mirror has read every event: nothing holds the seal.
-    await mirrorCall('/v1/sync/events?after=1000000');
     expect((await keyCall(admin, '/v1/admin/seal', {})).status).toBe(200);
     for (const path of READS) expect([path, (await read(admin, path)).status]).toEqual([path, 200]);
     expect((await read(admin, '/v1/admin/tenant')).json.sealed_at).toBe(T0);
