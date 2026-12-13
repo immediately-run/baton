@@ -1369,20 +1369,24 @@ export class ClaimRun {
       const done = { end_reason: 'done', reached: verdict.reached, ...(verdict.next !== undefined ? { next: verdict.next } : {}), ...(verdict.detail ? { detail: verdict.detail } : {}), ...(verdict.outputs ? { outputs: verdict.outputs } : {}), ...(closed ? { ended_at_sha: closed } : {}) };
       return await this.finish(claimId, done, null, () => this.callHandoff(script, ctx));
     }
-    const person = verdict.kind === 'advance' ? verdict.leg : verdict.kind === 'suspend' ? verdict.next : null;
-    if (person && course.graph.legs.get(person)?.person && (verdict.kind === 'advance' || verdict.kind === 'suspend')) {
+    const next = verdict.kind === 'advance' ? verdict.leg : verdict.kind === 'suspend' ? verdict.next : null;
+    const person = next != null && course.graph.legs.get(next)?.person ? next : null;
+    // R-BTN-83 (S-BTN-390): the end can settle an unqueued arrival only after it is recorded.
+    const unqueuedArrival = verdict.kind === 'suspend' && next == null && verdict.reached !== at
+      && !course.graph.ends.has(verdict.reached) && !course.graph.legs.get(legName)?.reconciles;
+    if ((verdict.kind === 'advance' || verdict.kind === 'suspend') && (person != null || unqueuedArrival)) {
       this.auditLeg();
-      const arrival = await this.advance(claimId, { reached: verdict.reached, next: person, outputs: verdict.outputs,
+      const arrival = await this.advance(claimId, { reached: verdict.reached, ...(person != null ? { next: person } : {}), outputs: verdict.outputs,
         ...(closed ? { evidence: closed } : {}), ...(this.legSessionUrl ? { session_url: this.legSessionUrl } : {}),
         ...(this.pendingScope ? { scope_exceeded: { actions: this.pendingScope, dropped: this.scopeOverflow } } : {}) }, at);
       if (!('settle' in arrival)) {
         this.pendingScope = null;
         this.scopeOverflow = 0;
         return await this.finish(claimId, { end_reason: `suspended:${verdict.reached}`, reached: verdict.reached, next: person,
-          ...(closed && /^[a-f0-9]{40}$/.test(closed) ? { ended_at_sha: closed } : {}),
+          ...(closed && (unqueuedArrival || /^[a-f0-9]{40}$/.test(closed)) ? { ended_at_sha: closed } : {}),
           ...(verdict.kind === 'suspend' && verdict.detail ? { detail: verdict.detail } : {}) }, await this.callHandoff(script, ctx));
       }
-      // An older/refusing Baton did not record the arrival; do not pretend it queued the person.
+      // An older/refusing Baton did not record the arrival; do not report it again as an end.
       return await this.finish(claimId, { ...arrival.settle, ...(!String(arrival.settle.end_reason).startsWith('released:')
         ? { end_reason: `suspended:${at}`, reached: at, next: legName, outputs: undefined, ended_at_sha: undefined } : {}) }, await this.callHandoff(script, ctx));
     }

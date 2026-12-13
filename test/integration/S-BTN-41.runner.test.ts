@@ -32,7 +32,7 @@ import { capabilitiesOf } from '../../src/shared/vocabulary.mjs';
 import { call as hostCall } from '#host';
 import {
   course, cutover, evidenceFound, observe, ORIGIN, ownerCall, placed, rows, setClock, syncCall, tick, ticket, TOKENS, clearRunnerCapabilities,
-  setAllRunnersReaped, seedClaim, seedMessage, seedRunnerCapability, seedPosition,
+  setAllRunnersReaped, seedClaim, seedMessage, seedRunnerCapability, seedPosition, withCore,
 } from '../helpers';
 import relay from '../fixtures/courses/relay/course.json';
 
@@ -180,6 +180,27 @@ afterEach(async () => {
 });
 
 describe('S-BTN-41 the runner', () => {
+  it('S-BTN-390 settles a runner suspension without next before another sync', async () => {
+    const graph = { ...relay, legs: { ...relay.legs,
+      decide: { kind: 'person', from: ['checked'], to: ['adjudicated'], asks: 'owner' },
+    } };
+    home.write('.baton/courses/relay/course.json', JSON.stringify(graph));
+    home.leg('check', `return { reached: 'checked', next: null, suspend: true };`);
+    home.commit();
+    await home.postWithHistory({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) }, undefined, { course: graph });
+
+    expect(await makeRunner().runOnce()).toMatchObject({ ticket: 'docs:T-1', end_reason: 'suspended:checked' });
+    expect(await rows('SELECT station, path_len, next_leg, next_source FROM ticket_stations WHERE ticket_id = ?', 'docs:T-1')).toEqual([
+      { station: 'checked', path_len: 2, next_leg: 'decide', next_source: 'baton' },
+    ]);
+    expect(await withCore((core) => core.questions.needsYou('docs'))).toEqual([
+      expect.objectContaining({ ticket_id: 'docs:T-1', leg: 'decide', text: { question: 'what next?' } }),
+    ]);
+    expect(await rows('SELECT leg, to_station, evidence FROM claim_legs')).toEqual([
+      { leg: 'check', to_station: 'checked', evidence: home.sha() },
+    ]);
+  });
+
   it.each([
     ['builtin', 'declarative'],
     ['pinned', 'declarative'],

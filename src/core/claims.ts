@@ -2430,19 +2430,22 @@ export class Claims {
     const arrival = this.rows<{ run_id: string | null; to_station: string | null }>(
       'SELECT run_id, to_station FROM claim_legs WHERE claim_id = ? ORDER BY seq DESC LIMIT 1', c.id)[0];
     if (!arrival || resolveStation(g, arrival.to_station ?? '') !== station) return;
+    const provenance = { claimId: c.id, runId: arrival.run_id };
     const hasRuns = (leg: string) => !atRunLimit(g, leg, this.countedRuns(g, leg, c), this.grantedRuns(c.ticket_id, leg));
     if (end.next && end.status === 'completed' && !end.selection_attention) {
       const next = resolveLeg(g, end.next);
       const def = next != null ? g.legs.get(next) : undefined;
       if (next != null && def?.from.includes(station) && !def.person && !def.arrives && !def.reconciles && hasRuns(next)) {
-        this.c.outsideWork?.queueAtArrival(c.ticket_id, g, station, next, 'holder');
+        this.c.outsideWork?.queueAtArrival(c.ticket_id, g, station, next, { ...provenance, source: 'holder', reason: 'end-next' });
         return;
       }
       this.event('discrepancy', 'baton', { sub: 'end-next', next: end.next, station }, c.ticket_id, c.id);
     }
     for (const [leg, def] of g.legs) {
       if (!def.person || !def.from.includes(station) || !hasRuns(leg)) continue;
-      if (this.c.outsideWork?.queueAtArrival(c.ticket_id, g, station, leg, 'baton')) {
+      if (this.c.outsideWork?.queueAtArrival(c.ticket_id, g, station, leg, {
+        ...provenance, source: 'baton', reason: end.selection_attention ? 'selection-attention' : 'arrival-without-next',
+      })) {
         this.c.questions?.fromRun(c.ticket_id, leg, def, arrival.run_id, true);
       }
       return;

@@ -40,7 +40,22 @@ const questions = () => withCore((core) => core.questions.needsYou('docs'));
 const notices = () => rows(`SELECT type, raised_at FROM conditions WHERE ticket_id = ? AND outcome = 'open'
   AND (type = 'baton.missing-next' OR type LIKE 'baton.selection-%')`, 'docs:P');
 
-it.each([{}, { verdict: { invalid: true } }, { verdict: { attention: 'The runner legs are exhausted' } }])('S-BTN-390 asks at end and takes the first eligible person leg: %j', async (body) => {
+async function expectContinuation(next: string, next_source: string, reason: string) {
+  const history = await rows<{ kind: string; claim_id: number; run_id: string; detail_json: string | null }>(
+    'SELECT kind, leg, reached, next_leg, claim_id, run_id, detail_json FROM ticket_history WHERE ticket_id = ?', 'docs:P');
+  const arrivals = history.filter((row) => row.kind === 'leg-finished');
+  expect(arrivals).toEqual([expect.objectContaining({ leg: 'fix', reached: 'fixed' })]);
+  expect(history.filter((row) => row.kind === 're-routed')).toEqual([expect.objectContaining({
+    kind: 're-routed', reached: 'fixed', next_leg: next, claim_id: arrivals[0].claim_id, run_id: arrivals[0].run_id,
+    detail_json: JSON.stringify({ next_source, reason }),
+  })]);
+}
+
+it.each([
+  [{}, 'arrival-without-next'],
+  [{ verdict: { invalid: true } }, 'arrival-without-next'],
+  [{ verdict: { attention: 'The runner legs are exhausted' } }, 'selection-attention'],
+])('S-BTN-390 asks at end and takes the first eligible person leg: %j', async (body, reason) => {
   const { end, git, path } = await setup({ second: true });
   expect(await position()).toMatchObject({ station: 'fixed', next_leg: null });
   expect(await questions()).toEqual([]);
@@ -54,6 +69,7 @@ it.each([{}, { verdict: { invalid: true } }, { verdict: { attention: 'The runner
   expect(await questions()).toEqual(expected);
   expect(await notices()).toEqual([]);
   expect(await end(body)).toMatchObject({ status: 200 });
+  await expectContinuation('decide', 'baton', reason);
   git.add('P', { course_id: 'create-pr', question: { id: 'from-git' } }, placed('fixed', [...path, ['fix', 'fixed']], [['decide', 'ready']]));
   await setClock(END + 20_000);
   expect(await git.post()).toMatchObject({ status: 200 });
@@ -87,6 +103,7 @@ it('S-BTN-390 preserves an explicit runner continuation', async () => {
   expect(await end({ next: 'run-tests' })).toMatchObject({ status: 200 });
   expect(await position()).toMatchObject({ next_leg: 'run-tests', next_source: 'holder' });
   expect(await questions()).toEqual([]);
+  await expectContinuation('run-tests', 'holder', 'end-next');
 });
 
 it('S-BTN-390 does not ask on a lease lapse', async () => {
