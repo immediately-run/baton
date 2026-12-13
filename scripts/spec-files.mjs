@@ -18,7 +18,8 @@
 //
 // `spec/BATON_SPEC.md` is the index, every line of it generated (`indexText`): each section's
 // file, its subsections and the rule ids each defines, then every rule, scenario and gate id with
-// its title and file. It restates no rule (R-BTN-1, docs/context/spec-writing.mdx) and is not
+// its title and file, and the scenario table, generated from spec/scenarios/ (B-608), grouped by
+// section as §15 had it. It restates no rule (R-BTN-1, docs/context/spec-writing.mdx) and is not
 // tracked (B-413).
 //
 // `spec/` is a Grove bundle (B-180), so every part opens with frontmatter: `title` (the part's
@@ -35,6 +36,7 @@ import { fileURLToPath } from 'node:url';
 import { frontmatterBlock } from './lib/stripFrontmatter.mjs';
 import { entries, joinParts, part, PART, SPEC_DIR, specParts as readParts } from './lib/specParts.mjs';
 import { codeTexts, ruleDefinitions, ruleLedger, verificationRow } from './spec-ledger.mjs';
+import { readScenarioFiles, scenarioTable, withScenarioTable } from './lib/scenarioFiles.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -168,8 +170,8 @@ export function moveProof(before, parts) {
   return { ok: joined === body, before: sha256(body), after: sha256(joined), parts: parts.length };
 }
 
-/** The index's text, generated from the parts. */
-export function indexText(parts, ledger = ruleLedger(joinParts(parts), [])) {
+/** The index's text, generated from the parts and the scenario files (B-608). */
+export function indexText(parts, ledger = ruleLedger(joinParts(parts), []), scenarios = []) {
   const out = [
     '---',
     'title: "BATON_SPEC — the index"',
@@ -227,6 +229,7 @@ export function indexText(parts, ledger = ruleLedger(joinParts(parts), [])) {
     out.push(`| [\`${p.name}\`](BATON_SPEC/${p.name}) | **${name.replace(/\|/g, '\\|')}** | ${sectionRules.join(', ') || '—'} |`);
     out.push(...rows);
   }
+  for (const s of scenarios) ids.push({ id: s.id, title: s.title.slice(s.id.length).trim().replace(/\*\*/g, ''), path: s.path });
   const n = (id) => Number(/(\d+)$/.exec(id)[1]);
   const kind = (id) => id.split('-')[0];
   const seen = new Set();
@@ -236,7 +239,7 @@ export function indexText(parts, ledger = ruleLedger(joinParts(parts), [])) {
     const columns = ['Id', ...(titled ? ['Title'] : []), 'File', ...(k === 'R' ? ['Status', 'Tickets', 'Source citations', 'Scenario tests'] : [])];
     out.push('', `## ${heading}`, '', `| ${columns.join(' | ')} |`, `|${columns.map(() => '---').join('|')}|`);
     for (const x of uniq.filter((u) => kind(u.id) === k).sort((a, b) => n(a.id) - n(b.id))) {
-      const file = `[\`${x.path.split('/').pop()}\`](BATON_SPEC/${x.path.split('/').pop()})`;
+      const file = `[\`${x.path.split('/').pop()}\`](${x.path.replace(/^spec\//, '')})`;
       const cells = [x.id, ...(titled ? [x.title || '—'] : []), file];
       if (k === 'R') {
         const rule = ledger.rules.get(x.id);
@@ -246,13 +249,20 @@ export function indexText(parts, ledger = ruleLedger(joinParts(parts), [])) {
       out.push(`| ${cells.join(' | ')} |`);
     }
   }
+  if (scenarios.length) {
+    out.push('', '## The scenario table', '',
+      'Every scenario of §15, a file each under [`spec/scenarios/`](scenarios/), grouped by section',
+      'and ordered by each file\'s `order` (B-608). Generated; edit the files, never this table.', '',
+      scenarioTable(scenarios, 'spec'));
+  }
   out.push('');
   return out.join('\n');
 }
 
 export function writeIndex(root = REPO) {
   const parts = specParts(root);
-  writeFileSync(join(root, SPEC_INDEX), indexText(parts, ruleLedger(joinParts(parts), codeTexts(root))));
+  const { scenarios } = readScenarioFiles(root);
+  writeFileSync(join(root, SPEC_INDEX), indexText(parts, ruleLedger(withScenarioTable(joinParts(parts), scenarios), codeTexts(root)), scenarios));
   return parts.length;
 }
 
