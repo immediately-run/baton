@@ -24,9 +24,9 @@ depends_on: []
 **Depends on:** none.
 
 **Related:**
-- [B-419](B-419.mdx): counts rounds and grants a fix before a granted round.
+- [B-419](archive/B-419.mdx): counts rounds and grants a fix before a granted round.
 - [B-420](B-420.mdx): an unmeetable finding goes to the owner with a drafted split.
-- [B-364](B-364.mdx): fix merges the default branch. 12 blocking findings in the sample were conflicts with `main` or a migration number already taken.
+- [B-364](archive/B-364.mdx): fix merges the default branch. 12 blocking findings in the sample were conflicts with `main` or a migration number already taken.
 - [B-427](B-427.mdx): the test gate moves to before the first review and before merge.
 
 ### What is wrong today
@@ -47,7 +47,7 @@ Of the 182 blocking findings posted after round one, only 51 say an earlier find
 
 ### What to build
 
-0. **Already done, in this ticket's own PR:** this home's `.baton/courses/create-pr/legs/review.md` no longer tells a later round to read the whole change. Round one reads the whole change. A later round reads the open findings and `git diff <last reviewed head>..HEAD`, taking the last reviewed head from the previous review's commit on the forge, and item 2's blocking rule applies. The items below make Baton supply that scope itself, and carry the fix to every home.
+0. **Already done, in this ticket's own PR:** this arena's `.baton/courses/create-pr/legs/review.md` no longer tells a later round to read the whole change. Round one reads the whole change. A later round reads the open findings and `git diff <last reviewed head>..HEAD`, taking the last reviewed head from the previous review's commit on the forge, and item 2's blocking rule applies. The items below make Baton supply that scope itself, and carry the fix to every arena.
 1. **A later round is given its scope.** For run 2 and later, the review stub hands the reviewer three things, so it does not have to reconstruct them:
    - the head it last reviewed (`BATON_REVIEW_SINCE`, from Baton's record of the previous review run's head on the ticket);
    - the delta since that head, for every PR of the ticket (`git diff <since>..<head>`), as a file;
@@ -94,3 +94,5 @@ The last reviewed head comes from Baton's record, and the delta is computed by t
 _filed 2026-11-30. The id is the next free number by the scan: this session has no key for `tickets next`._
 
 _(2026-11-30: claimed in a Claude Code session at the owner's word, the ticket held on Baton meanwhile. Built: items 0 and 2 in the shipped `create-pr` and `create-spec` review instructions, standard sources regenerated; item 3 as the `merge` leg's instructions (shipped and this home's), with no merge-leg test, because the filing is the agent's; item 4, `scripts/review-stats.mjs` and its test; item 6's docs. Split out with the owner's approval (2026-11-30, "B-432 split approved"): item 1, the stub supplying a later round's scope, is [B-434](B-434.mdx) (the forge facts carry each review's head, `PrFact.reviews[].headSha`, but the review stub does not use them yet); item 5, round one's two blind reviewers, is [B-433](B-433.mdx): one leg run in one sandbox making two passes in parallel and merging them (the owner's design, 2026-11-30). With them filed, this ticket is done when its PR lands.)_
+
+_(2026-12-06: rules re-read: R-BTN-131)_

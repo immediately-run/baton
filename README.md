@@ -88,7 +88,8 @@ Baton is young, and its specification runs ahead of its code. This is where thin
 | Joining any running agent from a phone or desktop, each prompt attributed to its sender | Designed, not built |
 
 The design is the specification, [`spec/BATON_SPEC/`](spec/BATON_SPEC/), indexed by
-[`spec/BATON_SPEC.md`](spec/BATON_SPEC.md). Proposals not yet scheduled are in
+[the spec front](spec/BATON_SPEC/00-front.md). To generate the local index, run `npm run spec:index`.
+Proposals not yet scheduled are in
 [`spec/proposals/`](spec/proposals/).
 
 ## The words
@@ -143,6 +144,9 @@ They are described in [`docs/standard-courses.mdx`](docs/standard-courses.mdx).
    This writes the `.baton/` folder with the standard courses and the sync workflow. Registering
    the repository with your Baton and granting runner keys is in
    [the registration runbook](docs/runbooks/register-baton.mdx).
+
+   GitHub dispatch is optional: configure the GitHub App ID and private key on the Baton host
+   to send hints. Without them, scheduled syncs and pulls still work.
 
 3. **Start a runner** on any machine, with its SSH key:
 

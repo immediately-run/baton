@@ -3,7 +3,7 @@ title: "B-10 — Baton leg prerequisites and capability types: one requires per 
 id: B-10
 project: baton
 status: available
-updated: 2026-11-02
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -56,8 +56,8 @@ ticket builds both.
    tickets (through today's listing if B-57 has not landed).
 5. **Why not.** `GET /v1/repositories/{repository}/tickets/{ticket}/prerequisites[?leg=][&runner=me]`
    and `baton leg why` from the blocks index alone, every prerequisite met or not, with R-BTN-120's
-   `why` table. The `condition` and `call` rows are B-59's and B-62's, and show here when they
-   land. So do two rows the 2026-10-22 spec adds: a derived capability's `not-derived` (with
+   `why` table. ~~The `condition` and `call` rows are B-59's and B-62's, and show here when they land.~~ The `call` row is B-62's, and shows here when it
+   lands. So do two rows the 2026-10-22 spec adds: a derived capability's `not-derived` (with
    `needs`, `missing` under `runner=me`, and `chain`, R-BTN-174 — B-104's evaluation answers it)
    and a resource's `busy` with the holder where the asker may see it (R-BTN-178 — B-106's rule 11
    writes it); whichever of those tickets lands second adds its row here.
@@ -97,3 +97,7 @@ derivedness (ontology); both named inline above, each arriving with the ticket t
 - 2026-11-02: the spec restructure's part 4 (B-166): the `why` table's `not-derived` row is gone with the ontology (R-BTN-174; B-167), and `busy` is now the capability row's `full`, a capability's capacity being R-BTN-178's (B-106); R-BTN-121 no longer speaks of derived types.
 
 _(2026-11-20: the spec simplification of 2026-11-19 (baton#299; `spec/BATON_SPEC_HISTORY.md`, that date) moved the unbuilt parts of the design this ticket builds out of the section files, with their rule ids, to proposal pages: runner capability checks are part 7 of [the courses proposal](../spec/proposals/courses.md), and the prerequisite and block kinds are part 11 of [the conditions proposal](../spec/proposals/conditions.md). S-BTN-72, S-BTN-74, S-BTN-82, G-BTN-97 and G-BTN-104 are no longer rows of the verification section: they are in [the proposals' scenarios](../spec/proposals/scenarios.md), under "Leg prerequisites on tickets, and the bound on blocked ends". Each rule keeps its id and a line in its section, which links the page. The pull request that builds this ticket moves the rules it builds back into the section files, and the scenarios and gates it makes pass back into [the verification section](../spec/BATON_SPEC/15-verification.md#sec-15), in the same change. The plan above is unchanged.)_
+
+_(2026-12-08: the owner's ruling 1 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), A3): the suspend wait (R-BTN-162) and the handler courses retire, and B-58, B-59 and B-66 are superseded by B-564, so item 5 keeps only the `call` row; a core condition's `condition` block (R-BTN-120) is unchanged.)_
+
+_(2026-12-08: rules re-read: R-BTN-120, R-BTN-162)_

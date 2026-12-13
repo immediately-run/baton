@@ -1,0 +1,12 @@
+---
+title: B-385 review round 3
+description: Changes requested for route guard fallthrough from a positive block.
+---
+
+[Review of Baton #623](https://github.com/immediately-run/baton/pull/623#pullrequestreview-6177787591)
+at `209975e4b80ff2141a0c87ef45ca32ab542f18e0`. Verdict: changes requested.
+
+- [Blocking: a guard inside a positive block can suppress a later route](https://github.com/immediately-run/baton/pull/623#discussion_r4790916871).
+  Fixed: reject a later route that may enter an earlier branch with a nested null guard.
+  Fixtures cover overlap by method and path prefix and preserve routes that cannot enter
+  the guarded branch.

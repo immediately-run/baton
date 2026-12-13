@@ -1,0 +1,12 @@
+---
+title: R3-1264 review round 2
+description: Finding and disposition for the second review of repository forge notifications.
+---
+
+Reviewed [Baton #692](https://github.com/immediately-run/baton/pull/692) at `4d406fc6`
+([review](https://github.com/immediately-run/baton/pull/692#pullrequestreview-6207808507)). The
+verdict was changes, with one blocker.
+
+| Finding | Disposition |
+|---|---|
+| [An explicit HTTPS default port drops a listed code repository's delivery](https://github.com/immediately-run/baton/pull/692#discussion_r4814678147) | Fixed. The notification route compares canonical HTTPS authorities without rewriting stored entries. S-BTN-56 tests `:443` in both the stored entry and the credential configuration, and checks that the home credential does not match a code repository on `:8443`. |

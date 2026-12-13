@@ -16,7 +16,7 @@ export async function idleFixture() {
   expect((await git.post()).status).toBe(200);
   await cutover(start);
   expect((await keyCall(owner, '/v1/owner/docs/settings', {
-    retry: { backoff_ms: [60000], max_failed: 1 },
+    retry: { backoff: { first_s: 60, factor: 1, cap_s: 60 }, max_failed: 1 },
     unblocked_trigger: { kind: 'github-app', workflow: '.github/workflows/owner.yml' },
   }, 'PUT')).status).toBe(200);
   const w = await grantedRunner(owner, 'docs', 'idle', ['agent-venue']);
@@ -33,6 +33,6 @@ export async function idleFixture() {
 
   const sent: Workflow[] = [];
   await withCore((c) => { c.dispatcher = async (wf) => { if (wf.kind === 'unblocked') sent.push(wf); return true; }; });
-  const retry = () => keyCall(owner, '/v1/owner/docs/tickets/RETRY/resolve', { decision: 'baton:retries', answer: 'retry' });
+  const retry = () => keyCall(owner, '/v1/owner/docs/tickets/RETRY/resolve', { restart: 'retry' });
   return { start, w, take, sent, retry };
 }

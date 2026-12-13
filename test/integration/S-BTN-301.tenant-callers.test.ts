@@ -91,5 +91,13 @@ describe('S-BTN-301 the tenant reads’ callers (B-202)', () => {
     expect((await keyCall(admin, '/v1/admin/seal', {})).status).toBe(200);
     for (const path of READS) expect([path, (await read(admin, path)).status]).toEqual([path, 200]);
     expect((await read(admin, '/v1/admin/tenant')).json.sealed_at).toBe(T0);
+    const path = '/v1/admin/tenant';
+    const get = await sessionCall(cookie, path);
+    const head = await sessionCall(cookie, path, { method: 'HEAD' });
+    expect(head.status).toBe(get.status);
+    expect(head.headers.get('content-type')).toBe(get.headers.get('content-type'));
+    expect(await head.text()).toBe('');
+    expect((await hostCall(new Request(ORIGIN + path, { method: 'HEAD' }))).status).toBe(401);
+    expect((await sessionCall(cookie, '/v1/repositories', { method: 'HEAD' })).status).toBe(503);
   });
 });

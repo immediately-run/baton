@@ -1,0 +1,13 @@
+---
+title: B-392 review round 4
+description: Disposition of the replay transport and spec history findings.
+---
+
+Reviewed [Baton #628](https://github.com/immediately-run/baton/pull/628) at `2d5b3aeb`
+([review](https://github.com/immediately-run/baton/pull/628#pullrequestreview-6187296118),
+[changes verdict](https://github.com/immediately-run/baton/pull/628#issuecomment-7408675588)).
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: replay sends a bearer without the transport guard](https://github.com/immediately-run/baton/pull/628#discussion_r4798524050) | Fixed in this round: replay checks the run-history request's destination and disallows redirects with a bearer. S-BTN-125 covers refusal before dispatch and permits HTTPS and loopback HTTP. |
+| [Blocking: B-300 history omits R-BTN-138](https://github.com/immediately-run/baton/pull/628#discussion_r4798524034) | Still open for the owner, as in [round 1](https://github.com/immediately-run/baton/pull/628#discussion_r4795560329). Insert the ID after R-BTN-16 on the B-300 `Rules changed:` line. The fix leg cannot edit the hand-maintained shared history file. |

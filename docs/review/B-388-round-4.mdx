@@ -1,0 +1,9 @@
+---
+title: B-388 review round 4
+description: Generated standard legs use the installed batch SSH fallback through the runner's wrapper.
+---
+
+**Reviewed head:** `b8cee38b150b7ece90d9a47148f7c77b9ef28d84`.
+**Verdict:** [changes](https://github.com/immediately-run/baton/pull/633#pullrequestreview-6182939744).
+
+- [Blocking: generated legs still depend on executable scratch](https://github.com/immediately-run/baton/pull/633#discussion_r4795042462). The runner wrapper now makes the installed helper available to the generated leg in the same process, including when the leg itself is extracted to a `noexec` volume. The S-BTN-41 regression runs the generated test-gate close through the wrapper, denying execution from all scratch helper locations. It verifies both batch SSH and the precedence of a configured transport. Executors that move only the wrapper to another host without installing the helper still use the standalone fallback there.

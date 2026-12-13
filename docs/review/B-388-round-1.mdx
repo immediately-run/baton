@@ -1,0 +1,13 @@
+---
+title: B-388 review round 1
+description: Three clone transport findings fixed by letting Git choose the SSH transport.
+---
+
+**Reviewed head:** `475fab56bd0f4c0d2c6b7d6f6780a2866244a304`.
+**Verdict:** [changes](https://github.com/immediately-run/baton/pull/633#issuecomment-7395127703) in [round 1](https://github.com/immediately-run/baton/pull/633#pullrequestreview-6180240678).
+
+- [Blocking: global option before clone](https://github.com/immediately-run/baton/pull/633#discussion_r4792841764). Fixed: Git selects the transport without a separate probe. The fake-SSH fixture requires `BatchMode=yes` and `ConnectTimeout=20` for `--no-optional-locks clone` inside a checkout with a local transport.
+- [Blocking: destination-conditioned global config](https://github.com/immediately-run/baton/pull/633#discussion_r4792841770). Fixed: the batch helper is a `GIT_SSH` fallback, so the `core.sshCommand` Git resolves against the clone destination takes precedence. The fixture checks a matching `includeIf gitdir` in the async clone path.
+- [Blocking: clone-local config](https://github.com/immediately-run/baton/pull/633#discussion_r4792841777). Fixed: Git also resolves `core.sshCommand` written by `clone -c` ahead of the fallback. The fixture rejects use of the fallback for that invocation.
+
+All three cases failed against the reviewed implementation and pass with the shared S-BTN-41 fix. The heartbeat behavior is unchanged by this round.

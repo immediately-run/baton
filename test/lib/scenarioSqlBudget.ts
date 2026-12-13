@@ -24,7 +24,7 @@ export function baseWriteBudget(cwd: string): WriteBudget {
     if (spawnSync('git', ['cat-file', '-e', `${ref}^{commit}`], { cwd }).status === 0) return;
     // Actions runs the suite in a depth-one checkout. Fetch only the immutable commit needed.
     if (/^[0-9a-f]{40}$/.test(ref)) git('fetch', '--quiet', '--no-tags', '--depth=1', 'origin', ref);
-    else throw new Error(`Missing ${ref}; run git fetch origin main before checking the SQL budget`);
+    else throw new Error(`Missing ${ref}; run git fetch origin main:${ref} before checking the SQL budget`);
   }
 
   ensureCommit(base);

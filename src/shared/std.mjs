@@ -82,6 +82,15 @@ export const STD = Object.freeze({
     }, ['id', 'leg', 'option', 'reached']),
     'x-baton-view': { title: '{/option}', summary: 'decision {/id}', fields: [{ label: 'answered by', pointer: '/answered_by', as: 'text' }, { label: 'reached', pointer: '/reached', as: 'text' }, { label: 'leg', pointer: '/leg', as: 'text' }] },
   },
+  'std:owner-question@1': {
+    ...closed({ question: str({ minLength: 1, maxLength: 300 }), finding: str({ minLength: 1, maxLength: 300 }) }, ['question']),
+    'x-baton-view': { title: '{/question}', fields: [{ label: 'finding', pointer: '/finding', as: 'text' }] },
+  },
+  'std:head-question@1': {
+    ...closed({ question: str(), heads: { type: 'array', minItems: 2, maxItems: 24,
+      items: str({ maxLength: 96, pattern: '^[A-Za-z0-9._:#/-]+@[0-9a-f]{40}([0-9a-f]{24})?$' }) } }, ['question', 'heads']),
+    'x-baton-view': { title: '{/question}' },
+  },
   'std:review-question@1': {
     ...closed({
       finding: str({ maxLength: 300 }), question: str({ maxLength: 300 }),
@@ -90,9 +99,14 @@ export const STD = Object.freeze({
     }, ['finding', 'question', 'options', 'recommended']),
     'x-baton-view': { title: '{/question}', fields: [{ label: 'finding', pointer: '/finding', as: 'text' }] },
   },
-  'std:merge-owner@1': {
-    ...closed({ pr: str({ maxLength: 1000 }), head: sha, reason: str({ maxLength: 300 }), delegable: { type: 'boolean' } }, ['pr', 'head', 'reason']),
-    'x-baton-view': { title: '{/reason}', fields: [{ label: 'PR', pointer: '/pr', as: 'link' }, { label: 'head', pointer: '/head', as: 'text' }] },
+  'std:ticket-dependency@1': {
+    ...closed({ ticket: str({ maxLength: 64 }), evidence: str({ maxLength: 200 }) }, ['ticket', 'evidence']),
+    'x-baton-view': { title: 'Missing prerequisite {/ticket}', fields: [{ label: 'evidence', pointer: '/evidence', as: 'text' }] },
+  },
+  'std:host-flaky@1': {
+    ...closed({ host: str(), files: { type: 'array', minItems: 1, maxItems: 5,
+      items: closed({ file: str(), seconds: { type: 'number', minimum: 0, maximum: 18_000 } }, ['file', 'seconds']) } }, ['host', 'files']),
+    'x-baton-view': { title: 'Passed on isolated reruns', summary: 'on {/host}', fields: [{ label: 'first file', pointer: '/files/0/file', as: 'text' }] },
   },
   // B-105: the base an API-capacity resource's schema refines. Not an output schema: a DETAIL
   // schema in R-BTN-76's subset, which an external resource's readings carry — so it uses only

@@ -1,0 +1,9 @@
+---
+title: B-388 review round 2
+description: The batch SSH fallback no longer requires a writable, executable TMPDIR.
+---
+
+**Reviewed head:** `59cafa8e6bfc2d4bf8e22dce73dd6f87c6de5246`.
+**Verdict:** [changes](https://github.com/immediately-run/baton/pull/633#issuecomment-7396699367) in [round 2](https://github.com/immediately-run/baton/pull/633#pullrequestreview-6181068816).
+
+- [Blocking: the SSH fallback requires a writable, executable temporary mount](https://github.com/immediately-run/baton/pull/633#discussion_r4793506566). Fixed (S-BTN-41): if the temporary location cannot host an executable, try a private directory in the host home. If neither works, only the default SSH transport fails; local Git and configured transports still run. Git still decides which transport takes precedence. The sync and async regressions cover missing temporary storage.

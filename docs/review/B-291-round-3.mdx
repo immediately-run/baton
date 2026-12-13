@@ -1,0 +1,18 @@
+---
+title: B-291 review round 3
+description: Final approval of the removal of resource prerequisites and blocks.
+---
+
+- Reviewed head: `c2de0a6aa366e5f7383f5f3b8324750d9c0da3fc`.
+- Forge review: [PR #650, round 3](https://github.com/immediately-run/baton/pull/650#pullrequestreview-6203757054).
+- Verdict: [approved](https://github.com/immediately-run/baton/pull/650#issuecomment-7440004935).
+
+No new or open findings. The course validator rejects `requires.resources` with
+`unknown-key`, closing the [round 2 blocker](B-291-round-2.mdx). Both
+[round 1 blockers](B-291-round-1.mdx) remained closed: the spec no longer describes the
+retired inputs, and migration 0170 does not replay retired queue-health evidence. Readings
+remain available as advice without blocking offers.
+
+The reviewer reported 40 passing targeted tests. The GitHub CI `test` job was pending
+at review time and [passed on the reviewed head](https://github.com/immediately-run/baton/actions/runs/47533265978/job/145714976617)
+before merge.

@@ -1,0 +1,14 @@
+---
+title: B-369 review round 3
+description: Final approval of the webhook cutover and host credential inventory changes.
+---
+
+[PR #684 review](https://github.com/immediately-run/baton/pull/684#pullrequestreview-6208831942)
+on `aa0d324aa4d3e159a7dc1e27530ec9b75cc2bbff`; verdict: [approve](https://github.com/immediately-run/baton/pull/684#issuecomment-7452682627).
+
+No new or open findings. The review confirmed both round 2 fixes in `f7e8d3a1`:
+
+- The webhook rotation refuses a second cutover during overlap and resumes an interrupted cutover only with the original ordered pair. S-BTN-339 covers both cases, including a lost GitHub response.
+- Host inventory reports the selected environment-backed runner credential without exposing its value and gives a configured key file precedence.
+
+The reviewer reported passing local rotation and Cloudflare webhook and owner-seed tests. The tests used local Baton and a fake GitHub transport; they made no live rotation, Wrangler write, or GitHub App settings change. The forge's `test` check passed on the reviewed head before merge.

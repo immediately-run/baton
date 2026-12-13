@@ -99,7 +99,7 @@ describe('S-BTN-157 a busy sync is not a success', () => {
     // The failed run's number, and a run that starts while it is outstanding.
     await heldNumber();
     let postsDuringWait = 0;
-    const { code, lines, sleeps } = await sync(['--busy-retry', '90'], {
+    const { code, lines, sleeps } = await sync(['--busy-retry-s', '90'], {
       busy: true,
       // The retry waits ten minutes (past R-BTN-62's ten, as the run that started long enough ago
       // would have): the failed run's number is voided, and the retry's own observation takes the
@@ -110,9 +110,11 @@ describe('S-BTN-157 a busy sync is not a success', () => {
       },
     });
     expect(postsDuringWait).toBe(0);
-    // One wait, of the flag's length, and never a loop.
-    expect(sleeps).toEqual([90_000]);
-    expect(lines[0]).toBe('baton: busy — another run\'s reading is in flight (R-BTN-62); retrying once in 90s, with a fresh number');
+    // One jittered wait and never a loop.
+    expect(sleeps).toHaveLength(1);
+    expect(sleeps[0]).toBeGreaterThanOrEqual(81_000);
+    expect(sleeps[0]).toBeLessThanOrEqual(99_000);
+    expect(lines[0]).toContain(`retrying once in ${sleeps[0] / 1000}s, with a fresh number`);
     // The retry voided the stale number, took its own and posted.
     expect(code).toBe(0);
     expect(lines.at(-1)).toMatch(/^baton: advanced at /);
@@ -150,7 +152,9 @@ describe('S-BTN-157 a busy sync is not a success', () => {
 
   it('the default retry is the workflow’s minute', () => {
     expect(BUSY_RETRY_S).toBe(60);
+    expect(parseSyncArgs(['--busy-retry-s', '30'], {}).busyRetryS).toBe(30);
     expect(parseSyncArgs(['--busy-retry', '30'], {}).busyRetryS).toBe(30);
+    expect(() => parseSyncArgs(['--busy-retry', '30', '--busy-retry-s', '40'], {})).toThrow('only once');
     for (const bad of ['0.5', '-1', 'soon', '601', '']) {
       expect(() => parseSyncArgs(['--busy-retry', bad], {})).toThrow(/--busy-retry .*: a whole number of seconds, at most 600/);
     }
@@ -164,7 +168,9 @@ describe('S-BTN-157 a busy sync is not a success', () => {
     // minutes): a `busy` retry is still `busy`, and the run says so — nothing posted never reads
     // as a green check.
     const { code, lines, sleeps } = await sync(['--busy-retry', '60'], { busy: true });
-    expect(sleeps).toEqual([60_000]);
+    expect(sleeps).toHaveLength(1);
+    expect(sleeps[0]).toBeGreaterThanOrEqual(54_000);
+    expect(sleeps[0]).toBeLessThanOrEqual(66_000);
     expect(code).toBe(1);
     expect(lines.at(-1)).toMatch(/^baton: busy:again at /);
     expect(await boardOf()).toEqual([]);

@@ -37,7 +37,7 @@ export async function adminRoute(core: AdminCore, req: Request, url: URL, princi
   // it asks to confirm is `admin.capacity.list` (src/core/reads/tenant.ts).
   if (m === 'PUT' && p === '/v1/admin/capacities') return json(core.resources.setCapacity(actor, await body()));
   // B-4 (R-BTN-113, §13.1): the instance settings — `link_hosts`, `session_hosts` and
-  // `check_app_id`, each given replacing its own whole.
+  // `recommended_client`, each given replacing its own whole.
   if (m === 'PUT' && p === '/v1/admin/settings') return json(core.instance.set(actor, await body()));
   // R-BTN-88 (§4.8, R3-1258): the move — freeze, unfreeze, seal, export, import. An
   // administrator's alone, and the writes a freeze refuses do not touch them: the

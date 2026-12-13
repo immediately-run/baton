@@ -75,7 +75,7 @@ describe('S-BTN-17 one session, whole ticket', () => {
     expect((await advance('vm-a', w.secret, c.claim_id, { reached: 'pr-open', leg: 'fix' })).json).toMatchObject({ code: 'not-eligible', rule_code: 'off-graph' });
     expect(await rows('SELECT station, leg FROM claims WHERE id = ?', c.claim_id)).toEqual([{ station: 'filed', leg: 'implement' }]);
     // fix runs twice at most (max_runs: 2): the third is refused, the loop spent.
-    await advance('vm-a', w.secret, c.claim_id, { reached: 'pr-open', leg: 'review' });
+    expect((await advance('vm-a', w.secret, c.claim_id, { reached: 'pr-open', leg: 'review', exit_status: 'ignored' })).status).toBe(200);
     for (let i = 0; i < 2; i++) {
       expect((await advance('vm-a', w.secret, c.claim_id, { reached: 'reviewed', leg: 'fix' })).status).toBe(200);
       expect((await advance('vm-a', w.secret, c.claim_id, { reached: 'fixed', leg: 'review' })).status).toBe(200);
@@ -99,6 +99,6 @@ describe('S-BTN-17 one session, whole ticket', () => {
     // The sync still shows filed: the holder's position is ahead of git, and that is lag (§2e).
     git.place('T-1', placed('filed', [], [['implement', 'ready']]));
     expect(await git.refresh()).toMatchObject({ status: 200, stale_released: 0 });
-    expect(await rows('SELECT status, regressed_since FROM claims WHERE id = ?', c.claim_id)).toEqual([{ status: 'active', regressed_since: null }]);
+    expect(await rows('SELECT status FROM claims WHERE id = ?', c.claim_id)).toEqual([{ status: 'active' }]);
   });
 });

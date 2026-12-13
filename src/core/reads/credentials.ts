@@ -41,7 +41,6 @@ export type DependencyConsentRow = { repository: string; granted_by: string; gra
 export const CREDENTIALS_NOT_BUILT = {
   tokens: 'R-BTN-117',
   mcp_keys: 'B-124',
-  check_runners: 'B-290',
   grant_acceptance: 'R-BTN-146',
   code_repo_consents: 'R-BTN-140',
 } as const;

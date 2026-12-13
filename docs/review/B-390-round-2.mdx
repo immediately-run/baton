@@ -1,0 +1,14 @@
+---
+title: B-390 review round 2
+description: Approval of executor-local watchdog paths and preserved builtin callback support.
+---
+
+**Reviewed head:** `383b05c6e5f684fd05e7a1ff16bc753d050a00a3`.
+**Verdict:** [approved](https://github.com/immediately-run/baton/pull/632#issuecomment-7396333086) in [round 2](https://github.com/immediately-run/baton/pull/632#pullrequestreview-6180873584).
+**Findings:** None open; no follow-up needed.
+
+The reviewer verified the [round 1 fix](https://github.com/immediately-run/baton/pull/632#discussion_r4793102954): builtin callbacks still reach the watchdog, non-builtin executors reject callbacks with migration guidance, and declarative paths resolve in the leg environment. S-BTN-41 verified completion on store activity alone, including differently quoted commands and a pinned executor with a different store location.
+
+The reviewer reported 117 focused tests passing, plus typecheck, wiki, generated-course and diff checks. The forge `test` check passed on the reviewed head. The reviewer could not confirm model independence.
+
+[PR #632](https://github.com/immediately-run/baton/pull/632) landed on `main` as `c1311a710ca1bcd5213b8c9180046556c9b49ccb`.

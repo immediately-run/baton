@@ -9,7 +9,8 @@ import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { claimItem, cutover, hbBody, payload, register, rows, setClock, sha256, syncCall } from '../helpers';
-import { current } from '../hosts/local';
+import { current, reset } from '../hosts/local';
+import { LocalHost } from '../../src/local/host';
 import { RequestQueue } from '../../src/local/queue';
 import { MAX_BODY, serve } from '../../src/local/server';
 import { openStore } from '../../src/local/store';
@@ -19,6 +20,23 @@ import { clientVersionsValue } from '../../src/shared/versions.mjs';
 
 const board = inject('board');
 const later = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+it('S-BTN-31: the local fixture starts only on use, shares concurrent startup, and resets between tests', async () => {
+  const start = vi.spyOn(LocalHost.prototype, 'start');
+  try {
+    await reset();
+    expect(start).not.toHaveBeenCalled();
+    const [first, second] = await Promise.all([current(), current()]);
+    expect(first).toBe(second);
+    expect(start).toHaveBeenCalledTimes(1);
+    await reset();
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(await current()).not.toBe(first);
+    expect(start).toHaveBeenCalledTimes(2);
+  } finally {
+    start.mockRestore();
+  }
+});
 
 describe('the request queue', () => {
   it('runs one at a time, in arrival order', async () => {
@@ -118,7 +136,7 @@ describe('the local host', () => {
   });
 
   it('an alarm tick waits for the request in progress', async () => {
-    const host = current();
+    const host = await current();
     const log: string[] = [];
     const held = host.queue.run(async () => {
       log.push('request+');
@@ -131,7 +149,7 @@ describe('the local host', () => {
   });
 
   it('serves the same routes over HTTP, with the security headers', async () => {
-    const host = current();
+    const host = await current();
     const origin = 'http://127.0.0.1';
     const server = serve(host, 'https://baton.immediately.run');
     // B-254 (R-BTN-197): this run's test bindings serve min 0.1.4, so an HTTP client names its
@@ -194,7 +212,9 @@ describe('the local host', () => {
       expect(big).not.toBeNull();
       if (big) {
         expect(big.status).toBe(400);
-        expect(await big.json()).toMatchObject({ ok: false, code: 'invalid-params' });
+        expect(await big.json()).toEqual({ ok: false, code: 'invalid-params', message: `the body is larger than ${MAX_BODY} bytes`,
+          class: 'invalid', reason: 'invalid-params' });
+        expect(big.headers.get(VERSIONS_HEADER)).toBe(clientVersionsValue(servedClientVersions(inject('localConfig'))));
         for (const [k, v] of Object.entries(SECURITY_HEADERS)) expect(big.headers.get(k)).toBe(v);
       }
       expect(await ok.json()).toMatchObject({ runner_id: 1, mode: { docs: 'cut-over' } });
@@ -244,11 +264,29 @@ describe('the local store', () => {
 describe('a local start', () => {
   it('needs --origin where the address clients use cannot be derived', async () => {
     await expect(main(['--db', ':memory:', '--port', '0'])).rejects.toThrow(/--origin is required/);
-    for (const host of ['0.0.0.0', '0', '::', '::0', '0:0::0', '[::1]', 'example.test']) {
-      await expect(main(['--db', ':memory:', '--port', '8787', '--host', host])).rejects.toThrow(/--origin is required/);
-    }
     expect(['127.0.0.1', '::1', 'localhost', '10.0.0.2'].map(concreteHost)).toEqual([true, true, true, true]);
     expect(concreteHost('fe80::1%eth0')).toBe(false);
+  });
+
+  it('S-BTN-125: a non-loopback bind requires an explicit HTTPS origin before opening the database', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-bind-'));
+    const db = join(dir, 'database');
+    try {
+      for (const host of ['0.0.0.0', '0', '::', '::0', '0:0::0', '[::1]', 'example.test', '127.1', '10.0.0.2', '2001:db8::1']) {
+        const args = ['--db', db, '--host', host];
+        await expect(main(args)).rejects.toThrow(/HTTPS --origin is required/);
+        await expect(main([...args, '--origin', 'http://localhost:8787'])).rejects.toThrow(/HTTPS --origin is required/);
+      }
+      // Stop after argument validation, without opening a socket or database.
+      const args = ['--db', db, '--config', join(dir, 'missing')];
+      await expect(main([...args, '--host', '0.0.0.0', '--origin', 'https://baton.example.test'])).rejects.toThrow('ENOENT');
+      for (const host of ['localhost', '127.0.0.2', '0:0:0:0:0:0:0:1', '::ffff:127.0.0.1']) {
+        await expect(main([...args, '--host', host])).rejects.toThrow('ENOENT');
+      }
+      expect(existsSync(db)).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('refuses an --origin that is not an origin', async () => {

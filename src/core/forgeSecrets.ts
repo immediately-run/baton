@@ -1,7 +1,9 @@
 import { BatonError } from './http';
 import type { Config, ForgeDispatch } from './ports';
 
-export function forgeSecrets(config: Config): Record<string, { forge?: unknown; gitlab_issuer?: unknown; webhook?: unknown; trigger_token?: unknown }> {
+export interface ForgeSecretEntry { forge?: unknown; gitlab_issuer?: unknown; webhook?: unknown; webhook_sources?: unknown; trigger_token?: unknown }
+
+export function forgeSecrets(config: Config): Record<string, ForgeSecretEntry> {
   try {
     return JSON.parse(config.BATON_FORGE_SECRETS ?? '{}') ?? {};
   } catch {

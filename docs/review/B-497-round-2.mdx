@@ -1,0 +1,11 @@
+---
+title: B-497 review round 2
+description: Keep absolute report paths eligible and project recorded recoveries outside core.
+---
+
+- Reviewed head: `e1d1574f9276c51e923f9e7d80ee6c6fbefec08b`.
+- Forge review: [PR #694, round 2](https://github.com/immediately-run/baton/pull/694#pullrequestreview-6209916432).
+- Verdict: changes; two blocking findings.
+
+1. [Absolute JUnit paths](https://github.com/immediately-run/baton/pull/694#discussion_r4816177441): fixed. The gate translates paths inside the full-run checkout before validating them against the fresh candidate; outside paths stay ineligible. S-BTN-382 covers a report with both path forms.
+2. [Course vocabulary in core](https://github.com/immediately-run/baton/pull/694#discussion_r4816177445): fixed. Core returns a bounded set of opaque output values to the standard course projection at the host boundary. The Board still shows recent recoveries and counts by file, and labels partial counts if the read is capped.

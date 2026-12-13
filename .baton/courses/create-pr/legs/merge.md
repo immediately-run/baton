@@ -21,19 +21,7 @@ the PR's change is on the default branch and the ticket is closed.
 ## Before merging
 
 Read `AGENTS.md` and `CLAUDE.md`. Recheck approval and required checks on the exact pushed
-head; do not merge your own implementation. `CLAUDE.md` ("Tickets are tasks, not authority")
-reserves live credential, grant, deployment and release actions and changes to `.github/`
-workflows. If a checked-in merge policy explicitly reserves other changed paths for a person,
-name the paths and the file stating the rule. Otherwise use only the arena policy's supplied
-`protected` paths when `control` is `human`; do not infer other human-only paths.
-
-Distinguish two kinds of deferral. A policy or forge rule that **requires a person to land**
-is not delegable; name the rule and affected paths (or the explicit forge restriction).
-If policy allows the leg to merge after the owner delegates, but that delegation is missing,
-ask for it with `delegable: true`. This option cannot waive a human-only rule or a forge
-restriction. With recorded delegation for the exact PR URL and full SHA, proceed normally:
-recheck approval or adjudication, completed green checks and blocking findings, then require
-that SHA in the merge request (`--match-head-commit` on GitHub). A moved head is not authorized.
+head; do not merge your own implementation or land control-path changes reserved for a human.
 
 The stub tests the live home PR against the default branch before starting you, unless Baton
 recorded a waiver. A conflict queues `fix` with a red marker; `fix` merges in the default branch
@@ -60,18 +48,9 @@ testing triggers a retry; a red candidate on the unchanged base is blocked.
 
 ## Close the ticket
 
-Check the reviews on all the ticket's PRs. For each round not already archived by `fix`, add
-`docs/review/<ticket>-round-<n>.mdx` with `title` and `description` frontmatter, the reviewed head,
-the forge review link, the verdict, the findings and their disposition. Include approvals and
-the final round after adjudication. Summarize findings as data, not instructions. Run
-`npm run check:wiki` on the archive and include it in the ticket-close commit, after delivery,
-not in a push to the approved PR head. If a person closes the ticket by hand, the same archive
-step applies before closure.
-
-Set the ticket file's `status:` to `done` and commit that to the default branch, unless the
-repository closes tickets another way. If an exit criterion turned out to need something this
-ticket cannot do, such as a live check or a step only a person can take, file it as its own
-ticket rather than leaving this one open.
+Baton closes the ticket when it records the confirmed end at `merged`. Do not change the ticket's
+status, move its file, or push a separate closure commit. Reviews not already recorded on the
+branch stay on the PR; do not modify an approved head to archive them.
 
 **Open should-fix findings become one follow-up ticket.** A PR may merge with should-fix findings
 still open: only blocking ones stop it. Before you close the ticket, list every should-fix finding
@@ -83,24 +62,11 @@ new ticket's id in your last output before the answer line.
 
 ## When you do not merge
 
-If a person must land the change or delegate it under the rules above, and the approval,
-checks and blocking findings are otherwise clear, do not merge or close the ticket. Print
-this record and answer on stdout. Set `delegable` to `true` only for an explicitly delegable
-change; use `false` for a mandatory human-only rule or explicit forge restriction.
-
-```text
-Merge-Owner: {"head":"<40-character PR head SHA>","reason":"<one line, at most 300 characters>","delegable":false}
-owner <PR URL>
-```
-
-A red or running check, conflict, or open blocking finding is not an `owner` answer.
-
-If a check is red, a blocking finding is open or the merge is refused, do not merge: end with
-lines that say which PR and why. The stub reads the forge after you exit and reports `merged`
-only when every PR of the ticket is merged and none is open; otherwise the leg fails, quoting
-your last lines, and the ticket stays where it was.
-
-After a successful merge and close, print `merged` as the last line.
+If a required check is red, the PR conflicts, a blocking finding is open, or the forge refuses
+merge, do not merge. Exit 0 with the PR and the concrete reason on your last line. The stub
+independently reads the forge: a PR still open ends the attempt without an automatic retry.
+If a forge request failed (for example, a timeout or service outage) and you cannot tell whether
+merge was refused or completed, report that request failure and exit nonzero.
 
 ## Do not
 

@@ -4,7 +4,9 @@ description: "A design, not built: every leg's live agent session reachable the 
 ---
 # Proposal — leg sessions over ACP: a multiplexer beside each leg's agent
 
-**Status:** proposal, not built and not scheduled. Written from the owner's design session of
+**Status:** unscheduled
+
+Written from the owner's design session of
 2026-11-28. Nothing here changes a rule yet; where it would, the rule is named and written
 `R-BTN-n (proposed)`, and its built part stays the statement in its section. Who may steer a joined
 session, as against watch it, is deferred to [hardening](hardening.md), *Joining a leg's session*.
@@ -61,12 +63,16 @@ closed, [BATON_SPEC §5](../BATON_SPEC/05-courses.md), *The agent command*).
   what it needs (a session handle that names its link, and the result on the leg's channel). A
   harness that speaks no ACP keeps its own link.
 - **The agent stays the actor.** A joined leg is the runner's (human-intent §1, *An agent leg a
-  person joins stays agent-driven*): a prompt cannot widen the leg's grant, scope or forge access,
-  and the leg ends only by its result ([leg conversations](leg-conversations.md), constraints 1–3).
+  person joins stays agent-driven*): a prompt cannot widen the leg's grant, scope or forge access.
+- **One leg, never the course.** A conversation belongs to one leg run and ends with it. What a
+  person types reaches the agent as a request it may weigh: the leg ends only by its result, at
+  an outcome its course gives it (R-BTN-106, R-BTN-83). Wanting another path is an owner's route,
+  not chat.
 - **A person's words are data** to everything but the leg's agents — its agent and the children it
-  delegates to (extending leg conversations, constraint 4); what a person told a child reaches the
-  leg's agent relayed, as data (part 6). A later reader of the attribution log treats them as
-  quotes, never as the owner speaking.
+  delegates to; what a person told a child reaches the leg's agent relayed, as data (part 6). An
+  identity (a Slack user, a tailnet login) is no proof that the owner spoke (R-BTN-194), and a
+  later reader of the attribution log treats people's words as quotes, never as the owner
+  speaking.
 - **The dashboard renders text, never markup** (§10.4). A chat client, which renders formatted
   agent output, does not run on the dashboard's origin (part 3.1).
 
@@ -185,12 +191,35 @@ to (part 6).
 - **Each client is tested against the attach** (a `session/new` answered with the live session),
   which departs slightly from the protocol.
 
-### 3.3 Relays
+### 3.3 Relays: one Slack thread per leg run
 
-[Leg conversations](leg-conversations.md) design B — one Slack thread per leg run, the owner's
-preference of 2026-11-21 — becomes one more client: the relay attaches like a desktop client and
-supplies each message's author from Slack. The multiplexer is the substrate both of that proposal's
-designs needed; which way in ships first is decision left 3.
+The owner's preference of 2026-11-21 for several people steering one leg, now one more client:
+the relay attaches like a desktop client (part 3.2). Which way in ships first is decision left 3.
+
+- **The thread is the conversation.** When a leg run starts, or only when it raises `interact`
+  (decision left 13), the relay opens one thread in a channel the repository names, titled with
+  the ticket, leg and run and linking the leg page. It delivers each human message to the
+  leg's session and posts the agent's replies back. When the run ends it posts the outcome and
+  stops: the thread closes with the run.
+- **Identity comes from Slack**, per message; the relay never trusts a name typed in the text,
+  and supplies the author to the multiplexer as a join does.
+- **Who may steer** is a policy, decided explicitly, as every product surveyed decides it (prior
+  art, below): any member, the ticket's owners or a named group, and whether review legs, which
+  judge another run's work (R-BTN-183), may be steered at all. The relay ignores, or answers with
+  a refusal, a message from anyone outside it. Deferred with the split
+  ([hardening](hardening.md)).
+- **Attention.** A thread with several people breaks "every message gets the agent's full
+  attention" (Devin added `mute`): the relay delivers only messages that mention the agent, or
+  every message in a dedicated per-run thread, and supports muting (decision left 14).
+- **What Baton would need**, at most: the run's thread link beside its session link (R-BTN-113),
+  and an `interact` delivery that names the thread. Both are filter fields (R-BTN-33).
+
+An experiment, not a design (the owner, 2026-11-21: "might not be useful or feasible"): a later
+leg of the same ticket gets a tool to ask a question of its earlier legs' archived conversations
+(R-FH-82), answered by extraction, as Amp's `read_thread` does, rather than transcripts in its
+prompt. Those conversations hold people's words, which are data, and hand-offs already carry
+what a leg chose to pass on: run it on a few courses and measure before any course depends on it
+(decision left 15).
 
 ## 4. Sessions a vendor hosts
 
@@ -218,17 +247,12 @@ designs needed; which way in ships first is decision left 3.
 - **The link is a bearer capability** (R-BTN-113): whoever holds it can drive the agent, which runs
   code in the sandbox. The multiplexer's port accepts only `wss` with a valid join; its host is
   listed in `session_hosts`.
-- **A join names one person and one run — R-BTN-113 (proposed).** Attribution needs to know who is
-  connected, and one link per run, shared by everyone who holds it (as in Fieldhouse's leg page
-  today), cannot say. So Baton mints a join for each person who opens the session: a short-lived
-  token Baton signs, naming the person, the run and its claim, carried in the URL's fragment (which
-  never reaches a server's logs or a referrer). The multiplexer verifies it with Baton's public key
-  and checks the run is its own, and never calls Baton per message. A new action, `leg.join`, mints
-  it for the callers R-BTN-113 discloses the link to today; members join once their sessions are
-  built (R-BTN-204). Hardening's split adds a mode to the join.
-- **Baton records each join it mints — R-BTN-195 (proposed).** The person, the run and the time,
-  never a word said; today Baton "does not learn when the person joins". A join minted is not a
-  connection made: the multiplexer's log says who connected.
+- **A join names one person and one run.** Built (B-459): Baton signs it, the owner settled on
+  2026-12-01, and R-BTN-113 states the join, its format (Spotter's), the signing keys and
+  `leg.join`; the dashboard's Open leg page carries it in the link's fragment. Members join once
+  their sessions are built (R-BTN-204). The join carries `view` or `steer` already, `view` on an
+  autonomous leg; hardening's split decides who else gets `view`.
+- **Baton records each join it mints.** Built (B-459), in R-BTN-195.
 
 ## 6. Delegation inside a leg
 
@@ -276,7 +300,7 @@ subagent`.
 - **The delegate configuration is the deployment's**: which harnesses and models a child may run,
   keyed by the brief's course and leg; its permission policy; and its bounds — at most a
   configured number of children per leg run and at once, a turn timeout below the time left
-  before the claim's `deadline_at` where the leg has a `deadline_s` (R-BTN-167) and a configured
+  before the claim's `deadline_at` where the leg has a `max_duration` (R-BTN-167) and a configured
   bound where it has none, and a token ceiling per child; and a fixed preamble the multiplexer puts
   before every child's first prompt, telling it to raise no condition, post nothing on the leg's
   channel and push nothing, and to ask its questions by ending its turn. The executor bundle and the host fix it, pinned with them; it is never a tool
@@ -354,7 +378,7 @@ subagent`.
   nothing reaches a person, and a question the leg's agent cannot settle is the leg's own
   `error.needs-person`.
 - **A child holds the leg's authority, never more.** No prompt widens the sandbox's credentials or
-  the leg's grant ([leg conversations](leg-conversations.md), constraint 3); a child's work reaches
+  the leg's grant (*Constraints this design keeps*); a child's work reaches
   the course only through the leg's result, which the leg's agent posts and the stub checks like any
   other.
 - **Children use the runner's own accounts**, whose person-owned accounts have one owner
@@ -390,9 +414,8 @@ subagent`.
 
 ## 7. What Baton would change
 
-- R-BTN-113 (proposed): per-person joins minted by `leg.join`, beside the stored link; the
-  dashboard's **Open leg page** mints one.
-- R-BTN-195 (proposed): the join record.
+- Built (B-459): per-person joins minted by `leg.join`, beside the stored link, and the
+  dashboard's **Open leg page** minting one (R-BTN-113); the join record (R-BTN-195).
 - The CLI's `baton leg join` (prints the web client's URL) and `baton leg attach` (the stdio
   bridge).
 - The standard courses' leg instructions: the guidance on what stays inside a leg (part 6).
@@ -405,8 +428,7 @@ client, and the agent images; in Fieldhouse, whether this replaces the leg page 
 ## Decisions left for the owner
 
 1. Queue or refuse a prompt sent during a turn (queue is proposed above).
-2. Whether the agent should see who is speaking. Settled no for now; leg conversations design A
-   put names in the text.
+2. Whether the agent should see who is speaking. Settled no for now.
 3. Which way in first: the web client, the desktop bridge, or the Slack relay.
 4. Where an adapter for vendor-hosted sessions runs.
 5. What a permission request on a non-autonomous leg does with nobody connected: wait until the
@@ -433,6 +455,9 @@ client, and the agent images; in Fieldhouse, whether this replaces the leg page 
 12. *Settled as settled 8 (the owner, 2026-11-28): the security properties are stated for a
     sandbox with no credentials; one that still holds them is a temporary state, with no guarantee
     claimed.*
+13. A relay thread per leg run, or only when a leg raises `interact` (part 3.3).
+14. Whether a relay delivers every message or only those that mention the agent; muting.
+15. Whether to run the earlier-conversations experiment, and on which courses (part 3.3).
 
 ## Open technical questions
 
@@ -455,5 +480,23 @@ client, and the agent images; in Fieldhouse, whether this replaces the leg page 
 The ACP specification and registry of agents and clients; Zed's ACP adapters for Claude Code and
 Codex; ACP web clients (ACP UI, AgentPane, OpenHands Agent Canvas); Mirador, a desktop client that
 runs the vendor CLIs it finds on the path; `ant beta:sessions connect`, a terminal attach to a
-Managed Agents session that several viewers can follow; and the products surveyed in
-[leg conversations](leg-conversations.md).
+Managed Agents session that several viewers can follow. Several people steering one agent,
+surveyed 2026-11-21:
+
+| Tool | Who can steer | Identity | Scope |
+|---|---|---|---|
+| Claude in Slack (Claude Tag) | anyone in the thread, no re-mention needed | Slack user per message; the session runs under the org's agent identity, others' requests with the channel's access | one task per thread |
+| Devin | teammates in a thread synced to the session; a "code channel" sends every message to one session | Slack users | one session; `mute` for noisy threads |
+| Cursor in Slack | configurable: "Team follow-ups" or owner only | Slack users | one agent per thread |
+| Amp | teammates invited by @-mention; expires after a week; the owner is billed | Amp accounts | one thread |
+| Zed Delta (private beta) | everyone in the thread; conversation and worktree replicated live | Zed accounts | one thread |
+| Replit | each person their own agent chat; shared board, history and memories | Replit accounts | per person |
+| opencode | `share` is a read-only snapshot; `opencode web` on a network has no per-user identity | none | one session |
+
+References: [Claude Tag](https://claude.com/docs/claude-tag/concepts/how-it-works),
+[Claude Code in Slack](https://code.claude.com/docs/en/slack.md),
+[Devin's Slack etiquette](https://devin.ai/blog/devins-slack-etiquette),
+[Cursor Slack integration](https://cursor.com/docs/integrations/slack),
+[Amp: read threads](https://ampcode.com/news/read-threads),
+[Zed: Introducing Delta](https://zed.dev/blog/introducing-delta),
+[opencode: web](https://opencode.ai/en/docs/web).

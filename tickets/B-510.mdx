@@ -1,0 +1,54 @@
+---
+id: B-510
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: "B-510 — Receivers: jobs from broker messages, then HTTP requests (the Baton-born tickets proposal, step 4)"
+depends_on: [B-508, B-509, B-472]
+tags: [roadmap-item]
+project: baton
+description: "Step 4 of the Baton-born tickets proposal: baton receive, a process holding the broker's or webhook's credentials that runs no leg and queues nothing, acknowledging a trigger only on a final outcome; message receivers first, then HTTP; receiver-down; origin: external."
+repos: [baton]
+---
+
+**Brief:** the owner, 2026-12-03: "this same pattern could work for instances where the ticket isn't triggered every hour, but upon a different recurring action. For example, an incoming HTTP request or a message broker message."; on 2026-12-04, decision 5 (receivers hold all outside credentials, run no leg, and queue nothing) accepted.
+
+**Spec:** [the Baton-born tickets proposal](../spec/proposals/baton-born-tickets.md), `spec/proposals/baton-born-tickets.md` §6 and §9's rows 3, 4 and 5; step 4 of its §13, message receivers first, then HTTP. The rules it amends, per its §11: [BATON_SPEC §11.3](../spec/BATON_SPEC/11-people.md#sec-11-3) [R-BTN-127](../spec/BATON_SPEC/11-people.md#sec-11-3) and [R-BTN-129](../spec/BATON_SPEC/11-people.md#sec-11-3) (`baton receive`), and [BATON_SPEC §12.8](../spec/BATON_SPEC/12-security.md#sec-12-8) [R-BTN-188](../spec/BATON_SPEC/12-security.md#sec-12-8) (the policy may restrict the courses and runner classes that serve `origin: external` jobs).
+
+**Depends on:** [B-508](B-508.mdx), [B-509](B-509.mdx), [B-472](B-472.mdx).
+
+B-508 gives the trigger request; B-509 the store payloads go to; B-472 the records a receiver writes and reports as a runner does, with source `receiver` (the issues proposal §4.1).
+
+### Why
+
+A webhook or a broker message should start a job without Baton holding the sender's secret or the broker's credentials, and without a receiver's disk ever being the only copy of a trigger.
+
+### What to build
+
+1. **`baton receive <parent>…`** (§6.1): a process with a runner key granted `receiver:<parent>` for each parent; it declares no course, runs no leg, heartbeats like a runner, and writes and reports its own failures (source `receiver`).
+2. **Message receivers** first: subscribe with the host's broker credentials; validate each payload against the jobs' course start `entry`, write it to the store, send the trigger request, and acknowledge only on a final outcome (§6.2's table); refuse to start when the broker's maximum retention exceeds the parent's `key_window`.
+3. **HTTP receivers**: in §6.1's order, refuse a body over `max_payload` by Content-Length, check the signature (a timestamp within 5 minutes and the body; the trigger key the digest of the signed material; `"signature": "none"` only when declared, and shown), apply the parent's front rate, validate, store, send, and answer per §6.2's table.
+4. **`receiver-down`** (§6.3): every receiver for a parent unseen for 5 minutes, or none registered 5 minutes after it goes live.
+5. **`origin: external`** (§6.4): jobs of `http` and `message` parents are marked; they file no children and send no trigger requests unless their course declares `"external_may_spawn": true`; the policy may restrict who serves them.
+6. **The spec**: the rules above amended in place, with their scenarios.
+
+### Trust
+
+Whoever can send a webhook can start a job, so the payload is data and never authority: it names no leg, course, grant, credential or capability, and an agent leg reads it as untrusted text. Broker, webhook and store credentials stay on the receiver's host; Baton holds none. A receiver runs on a host that runs no agent leg. This ticket builds the code; it reads, copies or adds no real credential, and grants no key on a live Baton.
+
+### Invariants
+
+- A receiver acknowledges, or answers 2xx, only after Baton has recorded a final outcome or `queued`.
+- A receiver crash at any step yields one job or a recorded refusal, never two jobs and never silence.
+- A held parent with `on_hold: defer` loses no message.
+
+### Exit criteria
+
+- [ ] §9 rows 3, 4 and 5 have their fault-injection tests, on both hosts, with receivers that crash between storing, sending and acknowledging, and a fake broker that redelivers, including past `key_window`.
+- [ ] End to end: a webhook receiver against a local HTTP sender as the first `http` parent (the proposal §10).
+- [ ] The amended rules and their named scenarios are in BATON_SPEC; `npm run check:spec`, `npm run typecheck` and `npm test` are green.
+
+## Status
+
+_filed 2026-12-05 from the proposal's §13, step 4. The id is the next free number by the scan: this session had no Baton key for the coordinator._

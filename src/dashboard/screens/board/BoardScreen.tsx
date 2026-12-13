@@ -1,7 +1,7 @@
 // BoardScreen.tsx — `/repositories/{r}/board` (B-209 item 1): the repository as it stands. Two
 // sections, each one filtered `repo.tickets` read followed to its end by cursor: Ready — in
 // Baton's matching order (R-BTN-61), each row its requirements, the eligible live runners by
-// name, and for a ticket none can take the failed rule as text — and Running — the live claims
+// name, and for a ticket none can take why it waits — and Running — the live claims
 // as holders: runner, leg, running for, the lease as a bar with now marked, `stalled` and the
 // condition a leg waits on, as the read says them. Above Ready, `GET …/board`'s
 // The capabilities the read names as granted. No control
@@ -15,7 +15,7 @@ import { useRead } from '../../lib/reads';
 import { Text } from '../../lib/Text';
 import { Empty, ErrorNote, Loading, PageHeader, Section, StatusMark, useClock } from '../../lib/ui';
 import type { ScreenProps } from '../contract';
-import { Chips, LeaseBar, OfferRunnerPicker, RunnerLink, TicketLink, offerViewLabel, useTicketPages, type Pages } from '../tickets/parts';
+import { Chips, LeaseBar, OfferRunnerPicker, RunnerLink, TicketLink, offerViewLabel, readyRefusal, useTicketPages, type Pages } from '../tickets/parts';
 import type { BoardAnswer, TicketRow, TicketsAnswer } from '../tickets/types';
 import { SoakPanel } from './SoakReport';
 import '../tickets/tickets.css';
@@ -33,6 +33,7 @@ function TicketCell({ row, repository }: { row: TicketRow; repository: string })
 
 function ReadyRow({ row, repository, runner }: { row: TicketRow; repository: string; runner: string }) {
   const runners = Array.isArray(row.eligible_runners) ? row.eligible_runners : null;
+  const refusal = runners?.length === 0 ? readyRefusal(row.failed_rule, repository) : null;
   return (
     <tr className="tk-row">
       <th scope="row" className="tk-id"><TicketCell row={row} repository={repository} />{row.expedite ? <span className="chip tk-flag">expedite</span> : null}</th>
@@ -40,8 +41,11 @@ function ReadyRow({ row, repository, runner }: { row: TicketRow; repository: str
       <td data-label="Requires"><Chips names={row.requires ?? []} unmet={row.requires_unmet} empty="none" /></td>
       <td data-label="Who can take it">
         {runners === null ? <span className="mut">—</span>
-          : runners.length === 0 ? <StatusMark tone="warn" label={<>nobody can take it — <Text mono value={row.failed_rule ?? 'no rule named'} /></>} />
+          : refusal ? <StatusMark {...refusal} />
             : runners.map((w, i) => <span key={w.runner_id}>{i ? ', ' : ''}<RunnerLink runner={w} repository={repository} /></span>)}
+        {row.protocol_refusals?.map((w) => <div key={w.runner_id}>
+          <RunnerLink runner={w} repository={repository} />: CLI does not declare support for <Text mono value={w.missing_protocol.join(', ')} />
+        </div>)}
       </td>
     </tr>
   );
@@ -60,7 +64,7 @@ function RunningRow({ row, repository }: { row: TicketRow; repository: string })
       <td data-label="Runner"><RunnerLink runner={{ runner_id: d.runner_id as number, hostname: d.hostname as string, session_name: d.session_name as string }} repository={repository} /></td>
       <td data-label="Leg">{d.leg != null ? <Text mono value={d.leg} /> : <span className="mut">—</span>}</td>
       <td data-label="Leg page">{d.session_url
-        ? <ExtLink kind="session" href={d.session_url} showHost />
+        ? <ExtLink kind="session" href={d.session_url} showHost join={d.session_join === true ? num(d.claim_id) : null} />
         : <span className="mut">{d.session_link === true ? 'Link unavailable' : 'No leg page reported'}</span>}</td>
       <td data-label="Running for">{since !== null ? span(Math.max(0, now - since)) : <span className="mut">—</span>}</td>
       <td data-label="Lease"><LeaseBar from={d.since} to={d.lease_ends_at} /></td>
@@ -76,6 +80,19 @@ function RunningRow({ row, repository }: { row: TicketRow; repository: string })
 
 function Gate({ pages, children }: { pages: Pages; children: (first: TicketsAnswer) => ReactNode }) {
   return <ReadGate<TicketsAnswer> read={pages.first} entity="ticket list">{children}</ReadGate>;
+}
+
+function HostFlaky({ report, repository }: { report: NonNullable<BoardAnswer['host_flaky']>; repository: string }) {
+  return <Section title="Tests that passed on rerun" hint="The full suite timed out, but each affected file passed alone. Merge still requires a clean full run.">
+    <h3>Recovered runs by file (last 7 days)</h3>
+    {report.truncated ? <p>Counts include only the latest 1,000 recoveries in this window.</p> : null}
+    <ul>{report.counts.map(({ file, runs }) => <li key={file}><Text mono value={file} />: {runs} {runs === 1 ? 'run' : 'runs'}</li>)}</ul>
+    <h3>Latest recovered runs (up to 20)</h3>
+    <ul>{report.recent.map(({ ticket_id, run, value }) => <li key={`${ticket_id}:${run}`}>
+      <TicketLink id={ticket_id} repository={repository} />: run {run} on <Text value={value.host} />
+      <ul>{value.files.map(({ file, seconds }, i) => <li key={i}><Text mono value={file} />: {seconds} s</li>)}</ul>
+    </li>)}</ul>
+  </Section>;
 }
 
 export function BoardScreen({ params }: ScreenProps) {
@@ -119,6 +136,7 @@ export function BoardScreen({ params }: ScreenProps) {
         </Gate>
         {running.loading ? <Loading what="more claims" /> : null}
       </Section>
+      {board.data?.host_flaky ? <HostFlaky report={board.data.host_flaky} repository={repo} /> : null}
       <Section title="Granted capabilities" hint="As the board read names them for its caller">
         {Array.isArray(granted)
           ? <Chips names={granted} empty="none" />

@@ -141,6 +141,23 @@ describe('the seed’s owner keys (R-BTN-47, R-BTN-58)', () => {
     });
   });
 
+  it('S-BTN-339: a stale rotation overlay does not restore a signed owner removal', async () => {
+    const second = await makeKey('ssh-ed25519', 'overlay-second');
+    await withCore(async (c) => {
+      const config = {
+        ...seeded([OPS]),
+        BATON_OWNER_SEED: JSON.stringify({ ops: [owner.publicKey, second.publicKey] }),
+      };
+      c.registry.seed(config);
+      await seedOwners(c, config);
+      expect((await live())).toHaveLength(2);
+      await c.admin.owners(`owner:${second.fingerprint}`, 'ops', { fingerprint: owner.fingerprint, remove: true, confirm: true });
+      await c.admin.revokeKey('admin:test', second.fingerprint, { confirm: true });
+      await seedOwners(c, config);
+      expect(await live()).toEqual([]);
+    });
+  });
+
   it('a repository that already has owners keeps them; one whose owners all left is seeded again from the entry', async () => {
     const another = await makeKey('ssh-ed25519', 'already-owned');
     const syncKey = await makeKey('ssh-ed25519', 'seed-as-sync');

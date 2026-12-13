@@ -22,7 +22,7 @@ import { transcriptUrl, type SessionLinkView } from '../links';
 import { graphOf, type Graph } from '../graph';
 import { grantedKeySql } from '../validate';
 import { queryOf, type ReadCall, type ReadCtx, type ReadRoute } from './kit';
-import { sinceOf, WINDOW_MAX_MS } from './window';
+import { legacySpan, WINDOW_MAX_MS, windowOf } from './window';
 
 /** What the answers name as not built, each with the ticket that builds it. */
 export const RUNNERS_NOT_BUILT = { executor: 'B-184' } as const;
@@ -54,6 +54,8 @@ export type RunnerClaim = {
   next_backoff_until: number | null;
   session_url: string | null;
   session_link: boolean;
+  /** B-459: a dashboard session may mint a join to the running leg (`leg.join`). */
+  session_join?: boolean;
   log_dir: string | null;
   activity: { kind: string; label: string | null; started_at: number } | null;
 };
@@ -176,6 +178,11 @@ export function runnerRows(cx: ReadCtx, repo: string, sessionLink: SessionLinkVi
        AND l.seq = (SELECT MAX(m.seq) FROM claim_legs m WHERE m.claim_id = c.id AND m.finished_at IS NULL AND m.abandoned_at IS NULL)
      LEFT JOIN ticket_overrides o ON o.ticket_id = c.ticket_id
      WHERE c.status = 'active' AND c.runner_id IN (SELECT value FROM json_each(?)) ORDER BY c.claimed_at, c.id`, ids));
+  // B-459 (R-BTN-113): the claims whose running leg reported a Spotter target — one statement.
+  const joins = new Set(of<{ claim_id: number }>(
+    `SELECT l.claim_id FROM claim_legs l JOIN claims c ON c.id = l.claim_id
+     WHERE c.status = 'active' AND l.session_mux IS NOT NULL AND l.finished_at IS NULL AND l.abandoned_at IS NULL
+       AND c.runner_id IN (SELECT value FROM json_each(?))`, ids).map((r) => r.claim_id));
   // §9.9: the newest open activity of each claim — `received_at` breaks a tie.
   const activity = new Map<number, { kind: string; label: string | null; started_at: number; received_at: number }>();
   for (const a of of<{ claim_id: number | null; kind: string; label: string | null; started_at: number; received_at: number }>(
@@ -222,7 +229,7 @@ export function runnerRows(cx: ReadCtx, repo: string, sessionLink: SessionLinkVi
         attempt: c.leg == null ? null : c.attempt,
         max_runs: c.leg != null && c.course_id != null ? graphs.get(c.course_id)?.legs.get(c.leg)?.maxRuns ?? null : null,
         next_backoff_until: c.retry_after != null && c.retry_after > now ? c.retry_after : null,
-        ...sessionLink(c.session_url, c.runner_id, c.session_incarnation), log_dir: c.leg_log_dir,
+        ...sessionLink(c.session_url, c.runner_id, c.session_incarnation, joins.has(c.id)), log_dir: c.leg_log_dir,
         activity: a ? { kind: a.kind, label: a.label, started_at: a.started_at } : null,
       };
     });
@@ -263,7 +270,8 @@ function showRunner(cx: ReadCtx, call: ReadCall) {
   const repo = call.repository!;
   const q = queryOf(call);
   const now = cx.now();
-  const since = sinceOf(q.since, now);
+  const { since, until } = windowOf(q.since, q.until, now, { maxAge: WINDOW_MAX_MS, legacySince: legacySpan });
+  const upper = q.until === undefined ? Number.MAX_SAFE_INTEGER : until;
   const id = runnerId(call);
   const { rows, profiles } = runnerRows(cx, repo, call.sessionLink, id);
   const row = rows[0];
@@ -288,21 +296,21 @@ function showRunner(cx: ReadCtx, call: ReadCall) {
   // `since` — three statements whatever their number (the claims, their runs, their activities).
   const claims = cx.sql<{ id: number; ticket_id: string; claimed_at: number; ended_at: number | null; status: string; end_reason: string | null; end_detail: string | null }>(
     `SELECT id, ticket_id, claimed_at, ended_at, status, end_reason, end_detail FROM claims
-     WHERE runner_id = ? AND substr(ticket_id, 1, length(?)) = ? AND (ended_at IS NULL OR ended_at >= ?)
-     ORDER BY claimed_at, id`, id, prefix, prefix, since);
+     WHERE runner_id = ? AND substr(ticket_id, 1, length(?)) = ? AND (ended_at IS NULL OR ended_at >= ?) AND claimed_at <= ?
+     ORDER BY claimed_at, id`, id, prefix, prefix, since, upper);
   const claimIds = JSON.stringify(claims.map((c) => c.id));
   const runs = new Map<number, { leg: string; run_id: string | null; started_at: number; ended_at: number | null; reached: string | null; session_url: string | null; session_link: boolean; log_dir: string | null }[]>();
   const activities = new Map<number, Record<string, unknown>[]>();
   if (claims.length) {
     for (const r of cx.sql<{ claim_id: number; leg: string; run_id: string | null; started_at: number; finished_at: number | null; abandoned_at: number | null; to_station: string | null; session_url: string | null; session_incarnation: number | null; leg_log_dir: string | null }>(
       `SELECT claim_id, leg, run_id, started_at, finished_at, abandoned_at, to_station, session_url, session_incarnation, leg_log_dir FROM claim_legs
-       WHERE claim_id IN (SELECT value FROM json_each(?)) ORDER BY claim_id, seq`, claimIds)) {
+       WHERE claim_id IN (SELECT value FROM json_each(?)) AND started_at <= ? ORDER BY claim_id, seq`, claimIds, upper)) {
       runs.set(r.claim_id, [...(runs.get(r.claim_id) ?? []), { leg: r.leg, run_id: r.run_id, started_at: r.started_at, ended_at: r.finished_at ?? r.abandoned_at ?? null,
         reached: r.to_station, ...call.sessionLink(r.session_url, id, r.session_incarnation), log_dir: r.leg_log_dir }]);
     }
     for (const a of cx.sql<{ claim_id: number; id: string; parent_id: string | null; kind: string; label: string | null; source: string; started_at: number; ended_at: number | null; outcome: string | null; detail_json: string | null }>(
       `SELECT claim_id, id, parent_id, kind, label, source, started_at, ended_at, outcome, detail_json FROM activities
-       WHERE claim_id IN (SELECT value FROM json_each(?)) ORDER BY claim_id, started_at, insertion_order`, claimIds)) {
+       WHERE claim_id IN (SELECT value FROM json_each(?)) AND started_at <= ? ORDER BY claim_id, started_at, insertion_order`, claimIds, upper)) {
       activities.set(a.claim_id, [...(activities.get(a.claim_id) ?? []), { id: a.id, parent_id: a.parent_id, kind: a.kind, label: a.label, source: a.source,
         started_at: a.started_at, ended_at: a.ended_at, outcome: a.outcome, detail: parsed<unknown>(a.detail_json, null) }]);
     }
@@ -311,7 +319,7 @@ function showRunner(cx: ReadCtx, call: ReadCall) {
     runner: { ...row, profile: profiles.get(id) ?? null },
     attempts,
     window: {
-      since, until: now,
+      since, until,
       claims: claims.map((c) => {
         const legs = runs.get(c.id) ?? [];
         const last = legs[legs.length - 1] ?? null;
@@ -337,6 +345,20 @@ export const RUNNER_READS: ReadRoute[] = [
     run(cx, call) {
       queryOf(call);
       return { runners: runnerRows(cx, call.repository!, call.sessionLink).rows, not_built: RUNNERS_NOT_BUILT, server_time: cx.now() };
+    },
+  },
+  {
+    action: 'repo.queue-health',
+    // Refusal counters do not move the board version, and age is in milliseconds.
+    etag: false,
+    run(cx, call) {
+      queryOf(call);
+      const repo = call.repository!;
+      const now = cx.now();
+      const runners = rawRows(cx, repo, null).filter((r) => r.kind !== 'legacy').map((r) => ({
+        runner_id: r.id, hostname: r.hostname, session_name: r.session_name, alive: isLive(r, now),
+      }));
+      return cx.core.queueHealth.report(repo, now, runners);
     },
   },
   { action: 'runner.show', clock: true, run: showRunner },

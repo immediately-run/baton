@@ -14,13 +14,22 @@ it('checks plain and linked section/rule pairs against their owning section', ()
   const sibling = { file: 'first' };
   const rule = 'R-BTN-1';
   const targets = new Map([['1', parent], ['1.1', child], ['1.2', sibling], [rule, child]]);
-  const valid = `See §1 ${rule}, [§1.1](first) ([${rule}](first)).`;
+  const valid = `See §1 ${rule}, [§1.1](first) ([${rule}](first)), and §1.1, ${rule}.`;
   expect([...sectionPairDifferences([['README.md', valid]], targets)]).toEqual([]);
-  for (const pair of [`§1.2 ${rule}`, `§1.2 (${rule})`, `[§1.2](first) ([${rule}](first))`, `§1.2\n(${rule})`, `§1.2 (\n${rule})`]) {
+  for (const pair of [`§1.2 ${rule}`, `§1.2 (${rule})`, `[§1.2](first) ([${rule}](first))`, `§1.2\n(${rule})`, `§1.2 (\n${rule})`, `§1.2, ${rule}`]) {
     expect([...sectionPairDifferences([['README.md', pair]], targets)]).toEqual([`README.md §1.2 ${rule}`]);
   }
   expect([...sectionPairDifferences([['scripts/example.mjs', `// §1.2\n// (${rule})`]], targets)])
     .toEqual([`scripts/example.mjs §1.2 ${rule}`]);
+});
+
+it('checks explicitly linked filenames whatever their suffix, not dotted identifiers', () => {
+  const body = '`ui.view` [`manifest.txt`](./manifest.txt) [`anything.data-7`](another/anything.data-7) [`README.md`](./README.md)';
+  expect(referenceProblems(root, 'docs/example.md', body, {})).toEqual([
+    { line: 1, path: './manifest.txt', message: 'repository path ./manifest.txt does not exist' },
+    { line: 1, path: 'another/anything.data-7', message: 'repository path another/anything.data-7 does not exist' },
+    { line: 1, path: './README.md', message: 'repository path ./README.md does not exist' },
+  ]);
 });
 
 it('checks repository paths and npm scripts without treating routes or snippets as paths', () => {

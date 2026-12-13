@@ -8,6 +8,7 @@ import { cleanUrl } from '../../shared/links.mjs';
 import { viewLink } from '../../shared/view.mjs';
 import { sessionLinkWhy } from '../../core/links';
 import { textOf } from './Text';
+import { openLegPage } from './legJoin';
 
 /** What links a screen may draw: the caller's repositories' `web_base`s and the instance's two
  *  host lists, all from `GET /v1/repositories`. */
@@ -56,14 +57,22 @@ export function hostOf(href: string): string {
 }
 
 /** A link to another origin, drawn only when it passes the rule; otherwise its text alone.
- *  `children` default to the URL as text, or a neutral label for session links. Always a new tab, never an opener. */
-export function ExtLink({ href, kind, children, showHost }: { href: unknown; kind?: LinkKind; children?: ReactNode; showHost?: boolean }) {
+ *  `children` default to the URL as text, or a neutral label for session links. Always a new tab, never an opener.
+ *  `join` (B-459, R-BTN-113): on a session link, the claim whose running leg reported a Spotter
+ *  target (`session_join`) — the click then mints a join and opens the page with it. */
+export function ExtLink({ href, kind, children, showHost, join }: { href: unknown; kind?: LinkKind; children?: ReactNode; showHost?: boolean; join?: number | null }) {
   const ctx = useLinkContext();
   const safe = safeHref(href, ctx, kind);
   const label = children ?? (kind === 'session' ? 'Open leg page' : textOf(href));
   if (safe === null) return <span className="unlinked">{label}</span>;
+  const joins = kind === 'session' && typeof join === 'number';
   return (
-    <a className="ext" href={safe} target="_blank" rel="noopener noreferrer">
+    <a className="ext" href={safe} target="_blank" rel="noopener noreferrer"
+      onClick={joins ? (e) => {
+        if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; // a new tab or window of the person's own: the plain link
+        e.preventDefault();
+        openLegPage(join, safe, ctx);
+      } : undefined}>
       {label}
       {showHost ? <span className="ext-host"> ({hostOf(safe)})</span> : null}
     </a>

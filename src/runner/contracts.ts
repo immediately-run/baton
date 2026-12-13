@@ -11,6 +11,7 @@ import { baseChain, PATTERN_STEPS_MAX, unboundedAt, validate, type Resolve } fro
 import { underWebBase } from '../shared/links.mjs';
 import { stdSchema } from '../shared/std.mjs';
 import { type CourseLoad } from './home';
+import { checkKnownStd } from './protocol';
 import { git, gitBuffer } from '../defaults/git.mjs';
 
 const MAX_BYTES = 16 << 20;
@@ -130,6 +131,7 @@ export async function readLegInputs(home: string, course: CourseLoad, inputs: Re
 export async function checkLegOutputs(home: string, course: CourseLoad, leg: string, reached: string, raw: unknown, reach: PointerReach, completed = true) {
   const outputs = checkOutputs(raw);
   const resolve = course.schema ?? stdSchema;
+  for (const o of outputs) checkKnownStd(o.schema, resolve);
   const fault = declaredOutputFault(completed ? course.graph.legs.get(leg) : undefined, outputs);
   if (fault) throw new Error(fault);
   for (const entry of (completed ? course.graph.entry.get(reached) : undefined) ?? []) {
