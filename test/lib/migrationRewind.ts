@@ -126,15 +126,24 @@ export function rewindRunnerFaultMigration(store: Store, migration: number) {
   store.exec('DELETE FROM _baton_migrations WHERE id = ?', migration);
 }
 
-/** S-BTN-305: restore standing listing causes on a board before migration 0195. */
+/** S-BTN-305: restore standing listing causes on a board before migration 0198. */
 export function seedLegacyListingConditions(store: Store): void {
   store.transaction(() => {
     store.exec('DROP VIEW course_changed_waits');
-    store.exec('DELETE FROM _baton_migrations WHERE id = 195');
+    store.exec('DELETE FROM _baton_migrations WHERE id = 198');
     store.exec(`INSERT INTO course_refusals (repository_id, course_id, version, snapshot_sha, refused_at, violations)
       VALUES ('docs', 'roadmap-pr', 9, 'refused', 10, '[]')`);
     store.exec("UPDATE leg_queues SET depth = 2, max_queue = 1 WHERE repository_id = 'docs' AND leg = 'implement'");
     store.exec("UPDATE ticket_next_legs SET state = 'waiting', waiting_on = 'course-changed', waiting_since = 20 WHERE ticket_id = 'docs:A'");
+  });
+}
+
+/** Restore a pre-B-568 board with an arena's legacy retry list, before listing conditions. */
+export function seedLegacyArenaRetry(store: Store, repository: string, policy: { backoff_ms: number[]; max_failed: number }): void {
+  store.transaction(() => {
+    store.exec('DROP VIEW course_changed_waits');
+    store.exec('DELETE FROM _baton_migrations WHERE id IN (195, 198)');
+    store.exec('UPDATE repositories SET retry = ? WHERE id = ?', JSON.stringify(policy), repository);
   });
 }
 

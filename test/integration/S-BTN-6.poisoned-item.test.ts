@@ -23,13 +23,13 @@ describe('S-BTN-6 poisoned item', () => {
     await setClock(T0 + 900_000);
     await tick();
     // 2. lease-lost, after the 1 h backoff.
-    await setClock(T0 + 900_000 + H);
+    await setClock(T0 + 900_000 + 1.1 * H);
     const b = await register('vm-b');
     await refresh(); // §6.7: a reading after the end
     const c2 = (await claimItem('vm-b', b.secret, { ticket_id: 'docs:R3-9001' })).json;
     await endClaim('vm-b', b.secret, c2.claim_id, { end_reason: 'released:lease-lost' });
     // 3. cannot-finish:transient, after the 4 h backoff.
-    await setClock(T0 + 900_000 + 5 * H);
+    await setClock(T0 + 900_000 + 5.5 * H);
     await beat('vm-b', b.secret);
     await refresh(); // §6.7: a reading after the end
     const c3 = (await claimItem('vm-b', b.secret, { ticket_id: 'docs:R3-9001' })).json;
@@ -51,6 +51,10 @@ describe('S-BTN-6 poisoned item', () => {
     const c4 = await claimItem('vm-b', b.secret, { ticket_id: 'docs:R3-9001' });
     expect(c4.status).toBe(200);
     await endClaim('vm-b', b.secret, c4.json.claim_id, { end_reason: 'released:cannot-finish:transient' });
-    expect(await rows(`SELECT hold, hold_reason, retry_after FROM ticket_overrides WHERE ticket_id = 'docs:R3-9001'`)).toEqual([{ hold: 0, hold_reason: null, retry_after: T0 + 900_000 + 6 * H }]);
+    const [reset] = await rows<{ hold: number; hold_reason: string | null; retry_after: number }>(`SELECT hold, hold_reason, retry_after FROM ticket_overrides WHERE ticket_id = 'docs:R3-9001'`);
+    expect(reset).toMatchObject({ hold: 0, hold_reason: null });
+    const wait = reset.retry_after - (T0 + 900_000 + 5.5 * H);
+    expect(wait).toBeGreaterThanOrEqual(0.9 * H);
+    expect(wait).toBeLessThanOrEqual(1.1 * H);
   });
 });

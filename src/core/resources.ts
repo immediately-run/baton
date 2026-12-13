@@ -1,3 +1,4 @@
+import { backoffMs, fixedBackoff } from './backoff';
 // resources.ts — external resources, their instances and the instruments' readings (BATON_SPEC §6.3
 // R-BTN-76, R-BTN-101; R3-1251; B-168). Per Baton, not per repository: an administrator registers a
 // resource (its scope — `account` or `service` — and its readings' `detail` schema) and each
@@ -241,9 +242,9 @@ export class Resources {
           refused.push({ instance: r.instance, code: 'rate-limited' });
           continue;
         }
-        const end = now + r.valid_for_s * 1000;
+        const end = now + backoffMs(fixedBackoff(r.valid_for_s), 1, 0.5);
         if (r.until != null && r.until > end) {
-          refused.push({ instance: r.instance, code: 'invalid-params', message: 'until: is later than the reading’s end (valid_for)' });
+          refused.push({ instance: r.instance, code: 'invalid-params', message: 'until: is later than the reading’s end (valid_for_s)' });
           continue;
         }
         const lapses = r.kind === 'state' && !r.available && r.until != null ? Math.min(r.until, end) : end;
