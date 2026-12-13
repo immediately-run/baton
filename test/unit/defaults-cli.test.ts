@@ -18,6 +18,8 @@ import type { Transport } from '../../src/runner/api';
 import { treeCpuMs } from '../../src/runner/log';
 import { builtinAgentActivityPaths, readOnlyHarness, readOnlyVersionSupported, selectHarness } from '../../src/runner/harness';
 import { validateCourse } from '../../src/core/course';
+import { validate } from '../../src/shared/schema.mjs';
+import { stdSchema } from '../../src/shared/std.mjs';
 import { createHash } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { githubFake } from '../githubFake';
@@ -1814,27 +1816,72 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       const deferred = await stub.run({ ...ctx('fixed'), ticket: { id: 'A-2', file: ticketFile } });
       expect(deferred).toEqual({ reached: 'fixed', next: 'review', suspend: true, tests: 'ci', repositories: ['acme/monorepo'] });
       expect(await stub.close(ctx('fixed'), deferred)).toBeNull();
-      // S-BTN-389: two mapped home PRs, and only the answer to that gate can waive it.
+      // S-BTN-389: only the explicit waiver for this exact set of live heads can pass.
       const pulls = [1, 2].map((number) => ({ number, state: 'open', head: { ref: `claude/A-1-${number}`, sha: tested, repo: { id: 1 } }, base: { repo: { id: 1 } } }));
       vi.stubGlobal('fetch', vi.fn(async () => Response.json(pulls)));
-      // The forge client reads through the stubbed fetch only with a token; without one it runs the
-      // real `gh` (as on a developer's machine or in CI), which would reach github.com.
       vi.stubEnv('GH_TOKEN', 'test-token');
       const home = { forge: 'github', path: 'example/home', webBase: 'https://github.com/example/home' };
       const gateCtx = { ...ctx('pr-open'), forge_home: home, has_decide: true };
       const ask = await stub.run(gateCtx);
-      expect(ask).toMatchObject({ reached: 'pr-open', next: 'decide', suspend: true, outputs: [{ name: 'gate-question', value: { question: expect.stringContaining('#1, #2') } }] });
+      const heads = pulls.map(({ number }) => `example/home#${number}@${tested}`);
+      expect(ask).toMatchObject({ reached: 'pr-open', next: 'decide', suspend: true, outputs: [{ name: 'gate-question', value: { heads } }] });
       expect(await stub.close(gateCtx, ask)).toBeNull();
-      const after = (station: string, option: string, output: string) => ({ ...gateCtx, claim: { station },
+      const digest = createHash('sha256').update(JSON.stringify(heads)).digest('hex');
+      const after = (station: string, option: string, ref = `question:gate-question:1:${digest}`) => ({ ...gateCtx, claim: { station },
         snapshot: { sha: main, path: [{ leg: 'decide', reached: station }] },
-        inputs: [{ name: 'answer', from_leg: 'decide', schema: 'std:decision@1', value: { option, ref: `question:${output}:1` } }] });
-      expect(await stub.run(after('fixed', 'retest', 'gate-question'))).toEqual({ reached: 'fixed', next: 'review', tests: 'waived' });
-      expect(await stub.run(after('fixed', 'retest', 'review-question'))).toMatchObject({ reached: 'fixed', next: 'decide' });
+        inputs: [{ name: 'answer', from_leg: 'decide', schema: 'std:decision@1', value: { option, ref } }] });
+      expect(await stub.run(after('fixed', 'waive-tests'))).toEqual({ reached: 'fixed', next: 'review', tests: 'waived' });
+      expect(await stub.run(after('fixed', 'retest', 'question:gate-question:1'))).toMatchObject({ reached: 'fixed', next: 'decide' });
       const merge = await load(join(root, '.baton', 'courses', 'create-pr', 'legs', 'merge.mjs'));
-      const mergeCtx = after('adjudicated', 'accept', 'gate-question');
+      const mergeCtx = after('adjudicated', 'waive-tests');
+
+      // The whole inline value must fit, including the repository name on each head.
+      const longRepo = 'example-org/long-but-valid-repository-name-for-a-config-repository';
+      const unavailable = await stub.run({ ...gateCtx, forge_home: { ...home, path: longRepo, webBase: `https://github.com/${longRepo}` } });
+      expect(unavailable).toMatchObject({ next: 'decide', suspend: true, outputs: [{ name: 'gate-unavailable', schema: 'std:owner-question@1' }] });
+      expect(validate(unavailable.outputs[0].value, unavailable.outputs[0].schema, stdSchema)).toEqual([]);
+
+      // S-BTN-230: a home waiver never substitutes for the live checks on a non-draft sibling.
+      writeFileSync(ticketFile, '---\nid: A-1\nrepos: [example/code]\n---\n');
+      const withSibling = <T extends ReturnType<typeof after>>(context: T) => ({ ...context, ticket: { id: 'A-1', file: ticketFile } });
+      const sibling = { ...pulls[0], number: 7, head: { ...pulls[0].head, sha: fixed } };
+      let conclusions: (string | null)[] = ['failure', null];
+      const checks = vi.fn(async (url: string) => {
+        const { pathname } = new URL(url);
+        if (pathname === '/repos/example/home/pulls') return Response.json(pulls);
+        if (pathname === '/repos/example/code/pulls') return Response.json([sibling]);
+        if (pathname === `/repos/example/code/commits/${fixed}/check-runs`) {
+          return Response.json({ check_runs: conclusions.map((conclusion) => ({ conclusion })) });
+        }
+        throw new Error(`unexpected forge request: ${url}`);
+      });
+      vi.stubGlobal('fetch', checks);
+      const waived = withSibling(after('fixed', 'waive-tests'));
+      const waivedMerge = { ...withSibling(mergeCtx), leg: 'merge' };
+      expect(await stub.run(waived)).toMatchObject({ next: 'fix', tests: 'waived' });
+      const redPreflight = await merge.run(waivedMerge);
+      expect(redPreflight).toMatchObject({ next: 'fix', suspend: true });
+      expect(await merge.close(waivedMerge, redPreflight)).toBeNull();
+      for (const pending of [['success', null], []]) {
+        conclusions = pending;
+        expect(await stub.run(waived)).toMatchObject({ next: null, suspend: true, tests: 'waived' });
+        const pendingPreflight = await merge.run(waivedMerge);
+        expect(pendingPreflight).toMatchObject({ next: null, suspend: true });
+        expect(await merge.close(waivedMerge, pendingPreflight)).toBeNull();
+      }
+      conclusions = ['success', 'neutral', 'skipped'];
+      expect(await stub.run(waived)).toMatchObject({ next: 'review', tests: 'waived' });
+      expect(await stub.run(withSibling(mergeCtx))).toMatchObject({ next: 'merge', tests: 'waived' });
+      vi.stubGlobal('fetch', vi.fn(async () => Response.json(pulls)));
+
+      pulls[1].head.sha = main;
+      expect(await stub.run(after('fixed', 'waive-tests'))).toMatchObject({ next: 'decide', outputs: [{ name: 'gate-question', value: { heads: [heads[0], `example/home#2@${main}`] } }] });
       const askedAgain = await merge.run(mergeCtx);
-      expect(askedAgain).toMatchObject({ reached: 'adjudicated', next: 'decide', outputs: [{ name: 'gate-question', value: { question: expect.stringContaining('tested no head') } }] });
+      expect(askedAgain).toMatchObject({ reached: 'adjudicated', next: 'decide', outputs: [{ name: 'merge-question' }] });
       expect(await merge.close(mergeCtx, askedAgain)).toBeNull();
+      pulls.splice(0, 1);
+      // A single PR goes down the normal candidate path, not through the waiver.
+      await expect(stub.run(after('fixed', 'waive-tests'))).rejects.toThrow(/claude\/A-1-2/);
       // No worktree is left behind.
       expect(g('worktree', 'list').split('\n')).toHaveLength(1);
     } finally {

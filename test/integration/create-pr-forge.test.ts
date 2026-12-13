@@ -1175,14 +1175,15 @@ git('--git-dir', ${JSON.stringify(remote)}, 'update-ref', 'refs/heads/main',
     expect(readFileSync(logFile, 'utf8').trim().split('\n')).toEqual([old, advanced]);
   });
 
-  it('a recorded skip lets the merge agent run with two mapped home PRs', async () => {
+  it('an old skip cannot bypass merge preflight for several home PRs', async () => {
+    cpSync(join(source, '.baton/courses/standard-create-pr/legs/merge.mjs'), join(home, coursePath, 'legs/merge.mjs'));
     const f = forge!;
     f.prs.push({ ...f.pr, number: 8, html_url: PR_URL.replace(/7$/, '8'), head: { ...f.pr.head, ref: 'claude/T-1-second' } });
     f.merge.refusal = 'fixture refusal';
-    await expect(stub('merge', 'reviewed', true)).rejects.toThrow('several mapped open PRs');
+    const oldSkip = [{ decision: 'run-tests-unreachable', answer: 'skip' }];
+    const result = await stub('merge', 'reviewed', true, oldSkip);
+    expect(result).toMatchObject({ next: 'decide', outputs: [{ name: 'merge-question' }] });
     expect(f.merge.attempts).toBe(0);
-    await expect(stub('merge', 'reviewed', true, [{ decision: 'run-tests-unreachable', answer: 'skip' }])).rejects.toThrow('is still open');
-    expect(f.merge.attempts).toBe(1); // Waiving the test gate does not waive merge verification.
   });
 
   it.each(['still open', 'conflicting', 'red', 'pending'])('does not land when the PR is %s', async (state) => {

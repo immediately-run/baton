@@ -108,6 +108,7 @@ import { createHash } from "node:crypto";
 // src/core/decisionTypes.ts
 var TICKET_DEPENDENCY_SCHEMA = "std:ticket-dependency@1";
 var OWNER_QUESTION_SCHEMA = "std:owner-question@1";
+var HEAD_QUESTION_SCHEMA = "std:head-question@1";
 var REVIEW_QUESTION_SCHEMA = "std:review-question@1";
 var DEPENDENCY_OUTPUT = ["implement", "dependency"].join("-");
 
@@ -282,14 +283,25 @@ var DEFAULT_CREATE_PR_REVIEW_ROUNDS = 3;
 var CREATE_PR_ASK_DEADLINE_S = 3 * 60 * 60;
 var DECIDE_INPUT = { answer: { from: "decide.answer", required: false } };
 var DECIDE_REVIEW_INPUT = { ...DECIDE_INPUT, "review-question": { from: "review.review-question", required: false } };
+var WAIVE_TESTS = "waive-tests";
 var DECIDE_LEG = {
   kind: "person",
   asks: "owner",
   answer_source: "person",
   from: ["pr-open", "reviewed", "fixed", "adjudicated"],
   to: ["reviewed", "fixed", "adjudicated"],
-  options: [{ id: "fix", reached: "reviewed", grants: ["review"] }, { id: "retest", reached: "fixed", grants: ["review"] }, { id: "accept", reached: "adjudicated" }],
-  question_from: [{ output: "review-question", option: "fix" }, { output: "merge-question" }, { output: "gate-question" }],
+  options: [
+    { id: "fix", reached: "reviewed", grants: ["review"] },
+    { id: "retest", reached: "fixed", grants: ["review"] },
+    { id: "accept", reached: "adjudicated" },
+    { id: WAIVE_TESTS, reached: "fixed", grants: ["review"] }
+  ],
+  question_from: [
+    { leg: "review", output: "review-question", option: "fix" },
+    { leg: "merge", output: "merge-question" },
+    { leg: "run-tests", output: "gate-question", scoped_option: WAIVE_TESTS },
+    { leg: "run-tests", output: "gate-unavailable" }
+  ],
   label: "The owner decides"
 };
 var CREATE_PR_COURSE = {
@@ -315,8 +327,9 @@ var CREATE_PR_COURSE = {
   },
   legs: {
     implement: { from: ["filed"], to: ["pr-open", "delivered"], max_duration: CREATE_PR_ASK_DEADLINE_S, requires: { capabilities: ["inference:codegen-implement"] }, label: "Implement it and open the PR, or find it delivered", suspend_output: { name: DEPENDENCY_OUTPUT, schema: TICKET_DEPENDENCY_SCHEMA } },
-    "run-tests": { from: ["pr-open", "fixed", "reviewed", "adjudicated"], to: ["pr-open", "fixed", "reviewed", "adjudicated", "merged"], max_runs: 30, inputs: DECIDE_INPUT, outputs: {
-      "gate-question": { schema: OWNER_QUESTION_SCHEMA, required: false },
+    "run-tests": { version: 1, from: ["pr-open", "fixed", "reviewed", "adjudicated"], to: ["pr-open", "fixed", "reviewed", "adjudicated", "merged"], max_runs: 30, inputs: DECIDE_INPUT, outputs: {
+      "gate-question": { schema: HEAD_QUESTION_SCHEMA, required: false },
+      "gate-unavailable": { schema: OWNER_QUESTION_SCHEMA, required: false },
       "host-flaky": { schema: HOST_FLAKY_SCHEMA, required: false }
     }, autonomous: true, label: "Run the deterministic tests" },
     // B-419: review can leave `reviewed` when no fix is needed. A granted round with open
@@ -328,7 +341,7 @@ var CREATE_PR_COURSE = {
     "review-resolution": { from: ["fixed"], to: "reviewed", max_runs: 30, autonomous: true, requires: { capabilities: ["inference:review"] }, label: "Review the merge conflict resolution" },
     fix: { from: ["reviewed", "pr-open", "fixed", "adjudicated"], to: ["fixed", "merged"], max_runs: 30, max_duration: CREATE_PR_ASK_DEADLINE_S, needs_person: "decide", inputs: DECIDE_REVIEW_INPUT, requires: { capabilities: ["inference:codegen-implement"] }, label: "Fix or answer the findings" },
     adjudicate: { from: ["reviewed", "fixed"], to: "adjudicated", autonomous: true, label: "The owner answers the last round" },
-    merge: { from: ["reviewed", "adjudicated"], to: ["reviewed", "adjudicated", "merged"], max_runs: 30, inputs: DECIDE_INPUT, outputs: { "merge-question": { schema: OWNER_QUESTION_SCHEMA, required: false }, "gate-question": { schema: OWNER_QUESTION_SCHEMA, required: false } }, autonomous: true, requires: { capabilities: ["inference:codegen-implement"] }, label: "Merge and close the ticket" },
+    merge: { version: 1, from: ["reviewed", "adjudicated"], to: ["reviewed", "adjudicated", "merged"], max_runs: 30, inputs: DECIDE_INPUT, outputs: { "merge-question": { schema: OWNER_QUESTION_SCHEMA, required: false } }, autonomous: true, requires: { capabilities: ["inference:codegen-implement"] }, label: "Merge and close the ticket" },
     decide: DECIDE_LEG,
     // B-257: the person's confirmation — no runner is offered it (R-BTN-116); its options are
     // its outcomes, `confirmed` and `filed`.
@@ -544,7 +557,7 @@ function adjudicationOf(fact) {
   const m = marks.length ? markerOf2(marks.at(-1), ADJUDICATED) : null;
   return m ? m[1] === "merge" ? "merge" : "owner" : null;
 }
-var NO_GATE = { gate: "green", commits: [], answers: /* @__PURE__ */ new Map(), roundAnswers: [], reviewFixes: [], questionFixes: [], reviews: { historical: [], current: [], legs: /* @__PURE__ */ new Map(), questions: /* @__PURE__ */ new Map() }, url: null, unreachable: [] };
+var NO_GATE = { gate: "green", commits: [], answers: /* @__PURE__ */ new Map(), roundAnswers: [], reviewFixes: [], questionFixes: [], reviews: { historical: [], current: [], legs: /* @__PURE__ */ new Map(), questions: /* @__PURE__ */ new Map() }, url: null };
 var fixStart = (fix) => {
   const value = fix.outputs?.find((o) => o.name === FIX_START && o.schema === FIX_START_SCHEMA)?.value;
   return value?.sha;
@@ -618,15 +631,6 @@ var roundsDecision = (rounds, url) => ({
   question: `${rounds} failed reviews \u2014 manual review or start a ${ordinal(rounds + 1)} round?`,
   options: [{ id: "merge" }, { id: "owner" }, { id: "round", grants: { leg: "review", runs: 1 } }]
 });
-var UNREACHABLE = "run-tests-unreachable";
-var unreachableDecision = (prs, url) => ({
-  id: UNREACHABLE,
-  leg: "run-tests",
-  asks: "owner",
-  ...url ? { url } : {},
-  question: `The test gate cannot run on ${prs.slice(0, 3).join(", ")}${prs.length > 3 ? ", \u2026" : ""} \u2014 skip it for this ticket?`.slice(0, 200),
-  options: [{ id: "skip" }]
-});
 function placeOf(fact, graph, bounds = boundsOf(graph), pending = false, input = NO_GATE) {
   const { position } = input;
   const walked = timelineOf(fact, bounds.legs, bounds.gate ? input : void 0);
@@ -668,17 +672,11 @@ function placeOf(fact, graph, bounds = boundsOf(graph), pending = false, input =
     if (input.gate === "open") return at(rest, path, [{ leg: "run-tests", state: "ready", waiting_on: null }]);
     if (input.gate === "red") return at(rest, path, [{ leg: bounds.back, state: "ready", waiting_on: null }]);
     if (input.gate === "ci") return at(rest, path, [{ leg: "merge", state: "waiting", waiting_on: "ci" }]);
-    if (input.gate === "unreachable") {
-      return { ...at(rest, path, [{ leg: "run-tests", state: "waiting", waiting_on: "owner" }]), decisions: [unreachableDecision(input.unreachable, input.url ?? fact.url ?? null)] };
-    }
   }
   if (adjudication) return at("adjudicated", path, [{ leg: "merge", state: adjudication === "merge" ? "ready" : "waiting", waiting_on: adjudication === "merge" ? null : "owner" }]);
   const wait = checksDone(fact) ? null : "ci";
   if (last === bounds.legs.opened || last === bounds.legs.backTo || replacementAtReviewed) {
     if (bounds.gate) {
-      if (input.gate === "unreachable") {
-        return { ...at(last, path, [{ leg: "run-tests", state: "waiting", waiting_on: "owner" }]), decisions: [unreachableDecision(input.unreachable, input.url ?? fact.url ?? null)] };
-      }
       if (input.gate === "open") return at(last, path, [{ leg: "run-tests", state: "ready", waiting_on: null }]);
       if (input.gate === "red") return at(last, path, [{ leg: bounds.back, state: "ready", waiting_on: null }]);
       if (input.gate === "ci") return at(last, path, [{ leg: "review", state: "waiting", waiting_on: "ci" }]);
@@ -790,12 +788,23 @@ function stationsPr(ctx) {
   for (const t of ctx.tickets) {
     if (ctx.closed.has(t.id)) continue;
     const mine = ctx.facts.filter((f) => f.state !== "closed" && ticketOwns(t, f, patterns, ctx.repository));
+    const open = mine.filter((f) => f.state === "open");
+    const isHome = (f) => f.repository == null || ctx.repository == null || sameRepo(f.repository, ctx.repository);
+    const home = open.filter(isHome);
+    const ci = siblingCiOf(open.filter((f) => !isHome(f)));
     const recorded = ctx.baton?.outside?.positions[t.id];
     const last = recorded?.path?.at(-1);
     if (bounds.gate && graph.legs?.decide && recorded?.path && last?.leg === "decide" && last.reached === recorded.station) {
       const next = { reviewed: "fix", fixed: "run-tests", adjudicated: "merge" }[last.reached];
       if (next && graph.legs[next]) {
-        stations[t.id] = at(recorded.station, recorded.path, [{ leg: next, state: "ready", waiting_on: null }]);
+        const leg = next === "merge" && ci === "red" && graph.legs.fix ? "fix" : next;
+        const waiting = ci === "running" && (next === "merge" || next === "run-tests" && home.length > 1);
+        const placed2 = at(recorded.station, recorded.path, [{ leg, state: waiting ? "waiting" : "ready", waiting_on: waiting ? "ci" : null }]);
+        const queued2 = recorded.next_leg;
+        if (next === "merge" && (queued2 === "merge" || queued2 === "fix") && queued2 !== leg) {
+          placed2.next.push({ leg: queued2, state: "waiting", waiting_on: "exhausted" });
+        }
+        stations[t.id] = placed2;
         continue;
       }
     }
@@ -871,13 +880,9 @@ function stationsPr(ctx) {
     for (const ev of commits) {
       if (ev.kind === "tests" && retestFix?.finished_at != null && postFixGates?.has(ev.m.sha)) ev.t = Math.max(ev.t, retestFix.finished_at);
     }
-    const open = mine.filter((f) => f.state === "open");
-    const isHome = (f) => f.repository == null || ctx.repository == null || sameRepo(f.repository, ctx.repository);
-    const home = open.filter(isHome);
     const conflicts = new Set(home.flatMap((f) => counted.get(f).filter((m) => m.mergeConflict).map((m) => m.sha)));
     const lastReviewOrConflict = record.find((r) => r.ticket === t.id && (reviews.legs.has(r.evidence) || conflicts.has(r.evidence)));
     const pendingConflictReview = lastReviewOrConflict != null && conflicts.has(lastReviewOrConflict.evidence);
-    const unreachable = home.length <= 1 ? [] : open.map((f) => `${f.repository ?? ctx.repository ?? "the home repository"}#${f.number}`);
     const homeGate = home.length === 0 ? "green" : home[0].commits ? gateOfBranch(
       home[0].commits,
       counted.get(home[0]),
@@ -885,10 +890,8 @@ function stationsPr(ctx) {
       preparations.get(home[0]),
       (m) => !postFixGates || m.tests === "red" || postFixGates.has(m.sha)
     ) : "open";
-    const siblings = open.filter((f) => !isHome(f));
-    const ci = siblingCiOf(siblings);
     const hasDraft = open.some((f) => f.draft);
-    const gate = answers.get(UNREACHABLE) === "skip" ? "green" : unreachable.length ? "unreachable" : homeGate === "red" || ci === "red" ? "red" : homeGate === "open" ? "open" : ci === "running" ? "ci" : hasDraft ? "open" : "green";
+    const gate = homeGate === "red" && home.length === 1 || ci === "red" ? "red" : home.length > 1 ? ci === "running" ? "ci" : "open" : homeGate === "open" ? "open" : ci === "running" ? "ci" : hasDraft ? "open" : "green";
     const withChanges = open.filter((f) => f.reviews.some((r) => verdictOf(r) === "changes"));
     const url = (withChanges.at(-1) ?? open[0] ?? mine[0]).url ?? null;
     const journal = record.filter((r) => r.ticket === t.id);
@@ -899,7 +902,6 @@ function stationsPr(ctx) {
       answers,
       roundAnswers,
       url,
-      unreachable,
       reviewFixes,
       reviews,
       position,
@@ -911,7 +913,7 @@ function stationsPr(ctx) {
     const fixedPlacement = position?.station !== "fixed" || fact.state !== "open" || pendingConflictReview ? void 0 : open.length === 1 && home.length === 1 && home[0].sameRepository !== false ? noPushPlacement(position.path, home[0], counted.get(home[0]), journal, input, bounds) : gate !== "red" && home.length === 1 && position.path.at(-1)?.leg === "fix" && journal[0]?.leg === "fix" && fixStart(journal[0]) ? at("fixed", position.path, [{ leg: "run-tests", state: "ready", waiting_on: null }]) : void 0;
     const placed = (fact.state === "open" ? questionPlacement : void 0) ?? fixedPlacement ?? placeOf(fact, graph, bounds, false, input);
     const queued = position && recorded?.next_leg;
-    if (!questionPlacement && queued && placed.station === position.station && placed.next_leg && placed.next_leg !== queued && (position.station === "fixed" || isReplacementAtReviewed(position.station, reviews) || position.station === "pr-open" && hasDraft && (gate === "open" || gate === "red") || queued === "merge" && (placed.next_leg === "run-tests" || placed.next_leg === bounds.back) || queued === "adjudicate" || placed.next_leg === "adjudicate")) {
+    if (!questionPlacement && queued && placed.station === position.station && placed.next_leg && placed.next_leg !== queued && (position.station === "fixed" || isReplacementAtReviewed(position.station, reviews) || position.station === "pr-open" && (hasDraft || home.length > 1) && (gate === "open" || gate === "red") || queued === "merge" && (placed.next_leg === "run-tests" || placed.next_leg === bounds.back) || queued === "adjudicate" || placed.next_leg === "adjudicate")) {
       placed.next.push({ leg: queued, state: "waiting", waiting_on: "exhausted" });
     }
     stations[t.id] = placed;
@@ -1286,6 +1288,15 @@ var STD = Object.freeze({
     ...closed({ question: str({ minLength: 1, maxLength: 300 }), finding: str({ minLength: 1, maxLength: 300 }) }, ["question"]),
     "x-baton-view": { title: "{/question}", fields: [{ label: "finding", pointer: "/finding", as: "text" }] }
   },
+  "std:head-question@1": {
+    ...closed({ question: str(), heads: {
+      type: "array",
+      minItems: 2,
+      maxItems: 24,
+      items: str({ maxLength: 96, pattern: "^[A-Za-z0-9._:#/-]+@[0-9a-f]{40}([0-9a-f]{24})?$" })
+    } }, ["question", "heads"]),
+    "x-baton-view": { title: "{/question}" }
+  },
   "std:review-question@1": {
     ...closed({
       finding: str({ maxLength: 300 }),
@@ -1542,7 +1553,7 @@ var CREATE_PR = {
   id: "create-pr",
   // 6: B-429's inference needs. A runner without `executor.provides` is refused rule 4 by them, so
   // min_runner_version stays 3 (B-311's reconcile leg).
-  version: 6,
+  version: 7,
   summary: "implement a ticket in a PR, gate every review round behind its tests, review it in up to three blind rounds, fix, hand the third round's blockers to the owner, merge",
   course: CREATE_PR_COURSE,
   reads: "prs",

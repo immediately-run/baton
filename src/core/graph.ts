@@ -21,7 +21,7 @@ interface ContractFields {
 }
 
 export interface PersonOption { id: string; reached: string; grants?: string[] }
-interface QuestionFrom { output: string; option?: string }
+interface QuestionFrom { leg?: string; output: string; option?: string; scoped_option?: string }
 
 export interface Leg {
   version: number;

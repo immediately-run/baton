@@ -17,7 +17,7 @@ import { validateCourse } from '../../src/core/course';
 import { graphOf, onGraph, type Step } from '../../src/core/graph';
 import { checkCourse, shortestRoute, type KitInput } from '../../src/local/testCourse';
 import { APPROVAL_STAGES, BUILT_INS, DEFAULT_COURSE, SPEC_TO_TICKETS_COURSE, buildAppWaits, builtIn, scaffoldable } from '../../src/defaults/courses';
-import { CREATE_SPEC_COURSE, stationsSpec, type PrFact, type PrGraph } from '../../src/defaults/course-pr';
+import { CREATE_PR_COURSE, CREATE_SPEC_COURSE, stationsSpec, type PrFact, type PrGraph } from '../../src/defaults/course-pr';
 import { positionOf } from '../../src/defaults/stub-config';
 import { OWN_CREATE_PR_INSTRUCTIONS, stubBytes, writeStandardSources } from '../../src/defaults/stubs';
 import { ticketsMarkdown, type SourceTicket } from '../../src/defaults/tickets-markdown';
@@ -241,6 +241,26 @@ describe('the standard courses (R-BTN-131)', () => {
     const own = join(courses, 'create-pr');
     const standard = join(courses, 'standard-create-pr');
     expect(createPrLegDifferences(own, standard), 'Run node scripts/write-standard-sources.mjs to refresh copied leg files').toEqual([]);
+  });
+
+  it("Baton's create-pr graph matches the copied stubs' question contracts (S-BTN-389)", () => {
+    const graph = (course: string) => JSON.parse(readFileSync(join(__dirname, '..', '..', '.baton', 'courses', course, 'course.json'), 'utf8'));
+    const own = graph('create-pr');
+    const standard = graph('standard-create-pr');
+    for (const leg of ['run-tests', 'review', 'merge']) {
+      expect(own.legs[leg].outputs, leg).toEqual(standard.legs[leg].outputs);
+    }
+    for (const course of [own, standard, CREATE_PR_COURSE]) {
+      const { legs } = graphOf(course);
+      expect(legs.get('run-tests')).toMatchObject({ version: 1, outputs: {
+        'gate-question': { schema: 'std:head-question@1', required: false },
+        'gate-unavailable': { schema: 'std:owner-question@1', required: false },
+      } });
+      expect(legs.get('merge')).toMatchObject({ version: 1, outputs: { 'merge-question': { schema: 'std:owner-question@1', required: false } } });
+      expect(legs.get('merge')?.outputs).not.toHaveProperty('gate-question');
+    }
+    expect(own.legs.decide.question_from).toEqual(standard.legs.decide.question_from);
+    expect(own.legs.decide.options).toEqual(standard.legs.decide.options);
   });
 
   it("regeneration refreshes stale and missing create-pr legs without replacing Baton's graph or instructions (S-BTN-105, B-526)", async () => {
