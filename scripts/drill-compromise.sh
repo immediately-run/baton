@@ -159,7 +159,7 @@ async function call(method, path, body) {
   const full = new URL(path, url).toString();
   const text = body === undefined ? '' : JSON.stringify(body);
   const headers = { ...signHeaders({ method, url: full, body: text, key }), 'Content-Type': 'application/json' };
-  if (secret) headers['X-Worker-Secret'] = secret;
+  if (secret) headers['X-Runner-Secret'] = secret;
   const res = await fetch(full, { method, headers, body: text === '' && method === 'GET' ? undefined : text });
   console.log(JSON.stringify({ status: res.status, json: await res.json().catch(() => ({})) }));
   if (res.status >= 400) process.exitCode = 1;
