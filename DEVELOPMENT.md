@@ -108,7 +108,7 @@ remains the development path — the repository commands (`tickets`, `repo`, `te
 | `scripts/check-traces.mjs`, `scripts/check-model-links.mjs` | R3-1244: replay each scenario's trace through `model/baton.qnt` (`npm run traces`); check that every model action and its implementation name each other, with current hashes (`npm run model:links`) |
 | `test/hosts/` | The two hosts the harness drives, behind one interface (`#host`) |
 | `test/lib/fixtureRepo.mjs` | The harness's stand-in for `docs/main`: a real bare git repo |
-| `tickets/` | The tickets wiki: Baton's tickets (`tickets/*.mdx`, finished ones in `tickets/archive/`) and their board, opened on immediately.run by Grove (below) |
+| `tickets/` | The tickets wiki: Baton's tickets (`tickets/*.mdx`, closed in place; `tickets/archive/` holds only those closed before B-557) and their board, opened on immediately.run by Grove (below) |
 | `docs/` | The documentation wiki: how Baton works and how to run it (below) |
 
 ## Commands
@@ -217,8 +217,10 @@ lists them, and each folder's `immediately.run.json` opens it with the viewer it
 - **`tickets/`**, the tickets:
   <https://immediately.run/present/github/immediately-run/baton/main/bundle/tickets/home.mdx>.
   A ticket is `tickets/<id>.mdx`. New tickets are `B-n`; tickets that moved here from the
-  immediately.run docs roadmap keep their `R3-NNNN` ids. A finished one moves to
-  `tickets/archive/` with `status: done`. A ticket on a course whose file says
+  immediately.run docs roadmap keep their `R3-NNNN` ids. A finished ticket stays where it
+  is: Baton records completion (B-557), and nothing renames, deletes or moves a ticket file into
+  `tickets/archive/`, which holds only the tickets closed before then
+  (`scripts/check-ticket-moves.mjs`, in `npm run check:tickets`, fails a change that does). A ticket on a course whose file says
   `starts_from: request` — `create-spec`, `build-app` — is usually filed by `baton request`
   (above), never written by hand. Its frontmatter follows `tickets/item.schema.json`;
   the body is prose for people and agents. The wiki is a plain `render: safe` corpus: its board

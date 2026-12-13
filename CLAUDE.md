@@ -79,6 +79,10 @@ decision there is a change to Baton, not a change in Baton.
 - **Validate before you write.** Every worker- or owner-supplied field goes through
   `src/core/validate.ts` before any SQL; a heartbeat's writes run in one `store.transaction`.
 - **Every behaviour change names its `S-BTN-n` scenario** (R-BTN-31) and keeps `npm test` green.
+- **Ticket files never move (B-557).** A closed ticket keeps its path; Baton records its
+  completion. Never `git mv`, rename or delete a ticket file, and never add one to
+  `tickets/archive/`, which holds only the tickets closed before Baton stopped moving them.
+  `npm run check:tickets` fails a change that does (`scripts/check-ticket-moves.mjs`).
 - **Log what a run taught.** When operating Baton (an instance, a runner, a sync) surprises
   you, append one dated entry to `docs/lessons.mdx` — evidence links, one bold lesson,
   what changed — and read that page before the next operational work.
