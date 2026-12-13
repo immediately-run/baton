@@ -6488,3 +6488,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the merge leg ended `released:cannot-finish:blocked` at 14:36. #587 changes `.baton/courses/create-pr/course.json`, which only a person may merge. Review round 3 approved e4a5c5805 with no open findings, and CI is green.
 - **Resolution:** not retried, because a retry would decline again. Checked the PR's declared schemas against CLI 168bb8007 and put the merge to the owner.
 - **Autonomous handling:** B-456 (#574) makes this decline an owner question without spending an attempt.
+
+## 2026-12-13 17:05 — B-452's merge needs the owner; #714 and #564 made drafts
+
+- **Host:** bering, vltava2
+- **Tickets:** B-452 (#662), B-513 (#714), B-462 (#564)
+- **Why it was needed:** B-452's merge leg ended `released:cannot-finish:blocked` at about 17:00, because #662 changes `.baton/courses/`. #714 was green and mergeable, but the standard course it adopts requires inference capabilities that neither host's executor provides. #564's body says it is not ready to merge.
+- **Resolution:** B-452 not retried (condition 1863 stays open); its merge is put to the owner. vltava2's supervisor made #714 and #564 drafts, reporting the owner's words "Make them drafts"; checked from bering at 17:03, both are drafts. No retry of B-513 or B-462 meanwhile, since a green run-tests can mark a draft ready.
+- **Autonomous handling:** B-456 (#574) for the declined merge. No ticket yet for checking a course's required capabilities against the runners before it lands.
