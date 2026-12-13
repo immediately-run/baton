@@ -244,6 +244,15 @@ On branches opened before B-413, merge main and take its deletion of the old
 `spec/scenarios-pending/` (delete retired files; add a file for each new entry with its ticket).
 Do not restore either aggregate. Regenerate the local index if you need it.
 
+Each built scenario is its own page, `spec/scenarios/S-BTN-<n>.md` (B-608): `title` is its id and
+name, `description` a sentence of it, `section` the `§n` it is grouped under and `order` its place
+there; the body says what it establishes, then `**Rules:** <ids>`. A new scenario is a new file whose
+number comes from `baton tickets next scenario`. `check:spec` refuses a row in §15's *Scenarios*, a
+file whose title names another id, and an id in two files; `spec:index` writes the table into the
+local index. On a branch opened before B-608 that added or edited a row of that table, merge main,
+take main's `spec/BATON_SPEC/15-verification.md`, and write each of your rows as its file
+(`scripts/lib/scenarioFiles.mjs`'s `scenarioFileText` writes one from a row's cells).
+
 Older test plans that still name the aggregate mean the files for the scenario IDs in that plan.
 For example, B-352 uses S-BTN-327 through S-BTN-330, S-BTN-332 and S-BTN-333, and B-353 uses
 S-BTN-331. Retire only the files for the scenarios your tests cover.

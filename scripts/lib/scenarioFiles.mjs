@@ -97,7 +97,7 @@ export function parseScenarioFile(path, raw) {
     problems.push(`${path}: the body is one paragraph, what the scenario establishes, then optionally \`**Rules:** <ids>\``);
   }
   for (const text of [title ?? '', ...paragraphs]) if (/(?<!\\)\|/.test(text)) problems.push(`${path}: a pipe in a scenario is written \`\\|\`, as a table cell needs it`);
-  if (problems.length) return { problems };
+  if (problems.length) return { path, title, problems };
   return { id, path, title, section: meta.section, order: meta.order, establishes: paragraphs[0], rules: rulesAt ? rulesAt[1] : null, problems };
 }
 
@@ -109,24 +109,27 @@ export function readScenarioFiles(root, dir = SCENARIOS_DIR) {
   if (!entry) return { scenarios: [], problems: [] };
   if (!entry.isDirectory()) return { scenarios: [], problems: [`${dir}: expected a directory`] };
   const scenarios = [];
+  const titled = [];
   const problems = [];
-  for (const f of readdirSync(at, { withFileTypes: true })) {
+  for (const f of readdirSync(at, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
     const path = `${dir}/${f.name}`;
     if (!f.isFile()) { problems.push(`${path}: expected a regular S-BTN-<n>.md file`); continue; }
     const s = parseScenarioFile(path, readFileSync(posix.join(at, f.name), 'utf8'));
     problems.push(...s.problems);
+    if (s.title) titled.push(s);
     if (!s.problems.length) scenarios.push(s);
   }
-  problems.push(...duplicateProblems(scenarios));
+  problems.push(...duplicateProblems(titled));
   return { scenarios: sortScenarios(scenarios), problems };
 }
 
-/** Two files that name one id (by title; a file name is unique by itself). */
+/** Two files that name one id by their titles (a file name is unique by itself). */
 export function duplicateProblems(scenarios) {
   const seen = new Map();
   const out = [];
   for (const s of scenarios) {
-    const id = /^(S-BTN-\d+)\b/.exec(s.title)?.[1] ?? s.id;
+    const id = /^(S-BTN-\d+)\b/.exec(s.title)?.[1];
+    if (!id) continue;
     if (seen.has(id)) out.push(`${id} is defined twice: ${seen.get(id)} and ${s.path}`);
     else seen.set(id, s.path);
   }
