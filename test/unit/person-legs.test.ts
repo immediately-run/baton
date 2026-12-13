@@ -367,7 +367,7 @@ describe('R-BTN-39: an answer that arrives while a claim holds the ticket', () =
   });
 });
 
-describe('S-BTN-396, R-BTN-191: who may answer through the route', () => {
+describe('S-BTN-438, R-BTN-191: who may answer through the route', () => {
   it('attestation-only answers require a human-only owner or break-glass line', async () => {
     // §12.8: `protected`'s `board-from-trusted` promise is that a person's answer counts from a
     // human key alone there — the knob is `inputs.answers: attestation`.

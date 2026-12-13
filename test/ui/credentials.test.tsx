@@ -37,7 +37,7 @@ afterEach(() => {
   resetShell();
 });
 
-describe('Access (B-199, S-BTN-426)', () => {
+describe('Access (B-199, S-BTN-437)', () => {
   it('/grants lists each grant from the read, a hostile label as text, and names its commands', async () => {
     mockFetch({ [GRANTS]: answer });
     const { container } = renderWithShell(<AccessScreen {...at()} />, { repos });
