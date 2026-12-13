@@ -1,0 +1,15 @@
+---
+title: B-589 review round 1
+description: Filing-advice parser fixes and the open decision about the scope of the Dibber skill change.
+---
+
+The [round 1 review](https://github.com/immediately-run/baton/pull/836#pullrequestreview-6309506841)
+of `c91ad03933a2c68729ee62143f2cc40fa1303b7c` returned
+[changes](https://github.com/immediately-run/baton/pull/836#issuecomment-7641626380).
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: exit-criteria prose is skipped](https://github.com/immediately-run/baton/pull/836#discussion_r4896112942) | Fixed: scan paragraphs for advice without counting them toward the list-item limit. S-BTN-172 covers both named and store-wide checks. |
+| [Blocking: one plan answer suppresses all uses of the same cue](https://github.com/immediately-run/baton/pull/836#discussion_r4896112950) | Fixed: key answers by normalized plan text. The regression test confirms an answer survives rewrapping and reordering without suppressing a different step. |
+| [Blocking, owner decision: scope of the filing skill change](https://github.com/immediately-run/baton/pull/836#discussion_r4896112953) | Open for the owner: accept the Baton-local filing guide or track the packaged skill separately in Dibber. No Dibber changes in this PR. |
+| [Should-fix: qualified plan headings are skipped](https://github.com/immediately-run/baton/pull/836#discussion_r4896112956) | Fixed: recognize parenthetical and comma qualifiers after known headings. S-BTN-172 checks that unrelated headings still do not start a plan. |
