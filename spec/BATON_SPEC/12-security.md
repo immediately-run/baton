@@ -36,7 +36,7 @@ stated once, in the rule it cites.
 | Human-only key | `POST /v1/human-keys`; `POST`, `DELETE …/attestations` as writer `human` on an arena it is an owner of, or as a break-glass line (R-BTN-181); as an owner, the owner's routes; as a break-glass line, the routes R-BTN-188 admits | an SSH key registered `human_only` (R-BTN-185), on an owner key or a key of no other role | open human gates (R-BTN-185), `human-key.add` and `human-key.revoke` among them; as an owner, R-BTN-58; its session is a human, as one a `human_only` key opens always is (R-BTN-185) |
 | MCP credential (proposed, [people and dashboard, §2](../proposals/people-and-dashboard.md#2-mcp)) | `POST /v1/mcp` only | a `bmcp_…` token | within the ids listed when it is made (R-BTN-130): a delegated key (driver `agent`) as `owner` on one arena, R-BTN-186; a person's, as the session that approved it |
 | Person SSH key | own person, channel and secret routes | SSH-signed (R-BTN-13) | R-BTN-206, R-BTN-207, R-BTN-208 |
-| Forge sign-in session | roster-scoped reads, start and session claims | dashboard cookie and tab session (R-BTN-155) | R-BTN-66, R-BTN-155 |
+| Forge sign-in session (not built) | roster-scoped reads, `course.start` and `mcp.approve` | dashboard cookie and tab session (R-BTN-155) | R-BTN-66 and R-BTN-155; no key role or direct claim (R-BTN-372) |
 | Public | `POST /v1/login`, the dashboard shell's three assets — its page, its one script, its one stylesheet | none, or on `POST /v1/login` a verified Cloudflare Access assertion (R-BTN-155) | start a sign-in |
 
 The arena reads (`GET /v1/repositories/{repository}/…`) are open to any key granted on the

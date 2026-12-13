@@ -260,7 +260,7 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
     finds the id among the session's arenas; otherwise it serves the shell, which shows
     sign-in to the signed-out and `not-found` for no such id and for another arena's alike.
     Nothing in git is read for a `baton.*` condition, and Baton files no ticket for it.
-  - **Delivery runners.** How a person learns of an entry is a delivery runner's: any runner, or
+  - **Legacy delivery runners (until R-BTN-58's notifier cutover).** How a person learns of an entry is a delivery runner's: any runner, or
     a process with a key granted on the arena, that polls the list and sends each entry it
     has not yet sent by whatever channel it has, outside Baton. An `interact` entry is sent as its
     ticket, leg and `url`, and nothing the leg wrote. Core records delivery only from a notifier
@@ -338,8 +338,9 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
     a leg's label does not select a shared channel. Baton never fans an entry out by team
     membership. This rule specifies no escalation.
   - **Notifier.** An external process signs with an SSH runner key whose grant carries the
-    notifier duty for the arena (R-BTN-58, R-BTN-188). This duty replaces `deliver_interactions`
-    when the notifier is built; it does not authorize leg claims. The notifier runs no legs,
+    notifier duty explicitly authorized by the arena's approvers (R-BTN-58, R-BTN-188).
+    R-BTN-58 retires `deliver_interactions` without promoting any legacy grant to the duty.
+    The duty does not authorize leg claims. The notifier runs no legs,
     sends no runner heartbeat, and keeps its key and provider credentials on a host that runs no
     legs. General runner grants and declared capabilities grant no notifier access.
     A delivery never answers a leg or closes the entry it notified (R-BTN-116).

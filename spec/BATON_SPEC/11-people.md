@@ -129,7 +129,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
       the installation link. An organisation
       owner installs the App; no Baton key can.
 
-- **R-BTN-58 (arena owners).** `status: partly B-580`
+- **R-BTN-58 (arena owners).** `status: partly B-580 B-486 B-487`
   - **Owners act for one arena.** Each arena has owner keys
     (`repository_owners`), SSH or API (R-BTN-159). An owner calls `/v1/owner/{repository}/*`
     and acts for that arena only; owning one arena confers nothing on another. Its
@@ -167,6 +167,15 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     prints the before and after values from the same write;
     a new or revoked grant has no live before value. Omitted capabilities on a new or revoked
     grant start empty, and its interaction delivery starts off (R-BTN-163).
+  - **Notifier duty and cutover (not built: B-486, B-487).** Adding or removing the notifier
+    duty on an SSH runner key's grant requires explicit authorization under that arena's
+    `approvers` list (R-BTN-188). A new grant starts without the duty unless explicitly
+    authorized; a replacement key also needs explicit authorization of its own. Until cutover,
+    `deliver_interactions` authorizes only R-BTN-163's legacy interaction-link poll. At cutover,
+    Baton discards the old flag values without migrating any into a duty, retires the CLI flags
+    and rejects grant writes specifying `deliver_interactions`. The legacy poll no longer
+    confers link access; notification delivery follows R-BTN-209. A grant that only had legacy
+    delivery has no notifier access and its key is not a sealing recipient (R-BTN-208).
   - **A key's hostname** binds as R-BTN-146 says and is unique in the tenant. A later grant
     naming another hostname for the key is refused `conflict`; only an administrator changes
     it.
@@ -474,15 +483,15 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     Text output ends with `PASS` or `FAIL` with the failing measures; baton.soak/v1 JSON
     carries `verdict`, `failing` and `max_stale_s`, retaining `max_stale_hours` for existing readers.
 
-- **R-BTN-155 (dashboard sign-in and sessions).** `status: partly B-46 B-204 B-252 B-310 B-76 B-338 B-333`
-  - **Every person signs in, and a session is one key's.** An administrator (R-BTN-57), an owner
+- **R-BTN-155 (dashboard sign-in and sessions).** `status: partly B-46 B-204 B-252 B-310 B-76 B-338 B-333 B-483 B-484 B-485 B-73`
+  - **A key-opened session carries one key's role.** An administrator (R-BTN-57), an owner
     (R-BTN-58) and a member (R-BTN-204) each sign in to the dashboard. A session is one key's and
     carries that key's role: it may call every action the key may call through the CLI, on the
     same scope, but R-BTN-186's key-only acts, and no other (R-BTN-129). An owner's or member's
     session reaches only
     the arenas its key still owns or is a member of. A session is also a human
     where it acts as `human` (R-BTN-185).
-  - **Authentication first, then one role.** A sign-in authenticates the person, then opens a
+  - **For key sign-in, authentication first, then one role.** A key sign-in authenticates the person, then opens a
     session for one key the person holds. Where the person holds keys of more than one role, or
     of one role more than once, the page asks which after authenticating and before any session
     opens; one key opens its session without asking.
@@ -569,13 +578,6 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     assertion alone (verified as above, for an email in `OWNER_EMAILS`; `ACCESS_IDENTITIES` plays
     no part). Once an administrator key is configured, only a session authenticates `/v1/ui/*`
     (R-BTN-16).
-  - **Not built:** owners' and members' sessions, the role chosen after authentication, one
-    session per tab and signing out of the browser (B-76, B-338); sign-in by a code the key
-    holder confirms (`baton admin open`, `owner open` or `member open` binding it with that key,
-    the session that key's), session revocation and confirmation codes
-    ([the proposal, §3](../proposals/people-and-dashboard.md#3-sign-in-sessions-and-confirmed-actions);
-    B-76, B-206).
-
   - **Signing in with the forge.** On an arena whose config repository is on a forge, a person
     signs in through that forge host's OAuth (GitHub's, say), with an OAuth app the deployment
     registers for each forge host it serves (R-BTN-57). Baton links the forge account
@@ -584,8 +586,8 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     belongs to at most one person, and an account Baton knows as a runner's or the sync's
     identity (`forge_identities` class `runner`, R-BTN-188, or the sync's) is refused.
   - **A forge sign-in's session carries no key's role.** It is human-driven and acts only as the
-    roster allows: `course.start` and approval of MCP credentials for session claims on the
-    arenas whose roster holds the person (R-BTN-372),
+    roster allows: `course.start` and `mcp.approve` for roster-scoped MCP credentials on
+    arenas whose current roster admits the person (R-BTN-66),
     and the reads those acts need — the arena's board, its tickets, and the Needs-you entries for the
     tickets the person started or is the assignee of. It never acts as an owner, an administrator
     or a member, even for a person who also holds such a key: those acts take a session that key
@@ -593,7 +595,17 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     hold. (A keyless person's forge session may attach their first key (R-BTN-206); that attach is
     announced like every other.) It proves no human for a human-only list (R-BTN-185): agents use forge credentials too, so a forge
     sign-in shows whose account it is, never that a person rather than an agent signed in. It approves
-    no OAuth grant tick that needs a key-minted session (BATON_MCP_OAUTH_SPEC §5).
+    no OAuth grant tick that needs a key-opened session (BATON_MCP_OAUTH_SPEC §5). The browser
+    session cannot claim a leg; over MCP the approved credential holds the claim (R-BTN-372).
+
+  - **Not built:** owners' and members' sessions, the role chosen after authentication, one
+    session per tab and signing out of the browser (B-76, B-338); sign-in by a code the key
+    holder confirms (`baton admin open`, `owner open` or `member open` binding it with that key,
+    the session that key's), session revocation and confirmation codes
+    ([the proposal, §3](../proposals/people-and-dashboard.md#3-sign-in-sessions-and-confirmed-actions);
+    B-76, B-206). Forge OAuth sign-in and the keyless session are not built (B-483),
+    nor are roster-based admission (B-484) and the MCP flow for that session (B-485, B-73).
+
 - **A ticket's state.** Every live ticket is drawn under one state word. A ticket a snapshot
   reported closed is `closed`. Any other takes the first of these that applies, and lists every
   later one that applies as its `reasons`:
