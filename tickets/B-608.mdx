@@ -1,0 +1,69 @@
+---
+id: B-608
+status: available
+topics: [baton, spec]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-608 — Each scenario is its own file; no ticket PR edits a shared scenario table
+depends_on: []
+order: 0.6
+project: baton
+description: Every built scenario is a row of one table in spec/BATON_SPEC/15-verification.md, so two ticket PRs that share no subject conflict there. On 2026-12-13, 21 of 38 open PRs changed it. Each scenario becomes a file under spec/scenarios/, the table is generated with the index and never committed, and check:spec refuses a row in the section file.
+repos: [baton]
+---
+
+**Brief:** the owner, 2026-12-13, in a Claude Code cloud session, on completed PRs that come back conflicting with `main`: "Since this affects the core of the factory, it's a release 1 issue." The session proposed taking the files every ticket PR writes out of ticket PRs; B-598 does that for the generated course bundles, and this ticket does it for the scenario table. The form below is the session's proposal and the owner's to confirm.
+
+**Spec:** [BATON_SPEC §15](../spec/BATON_SPEC/15-verification.md#sec-15) ([R-BTN-30](../spec/BATON_SPEC/15-verification.md#sec-15), a scenario's evidence; [R-BTN-31](../spec/BATON_SPEC/15-verification.md#sec-15), a behaviour change names its scenario), and [the architectural decisions](../docs/context/architecture.mdx), *separate tickets never share a write target*.
+
+**Depends on:** none.
+
+**Related:** B-276 (pending scenarios got a file each for the same reason), B-598 (the generated bundles), B-607 (the landing itself), B-298 (proposal pages move their scenarios back in the PR that builds them: after this ticket, as files).
+
+### What happens now
+
+- `spec/BATON_SPEC/15-verification.md` holds every built scenario as a row of one table, 266 rows on 2026-12-13, grouped by spec section.
+- A ticket that builds or changes behaviour adds or edits a row there (R-BTN-31). Two such PRs share no subject and still conflict, because their rows are neighbours in one file.
+- On 2026-12-13, 21 of the 38 open PRs changed that file and 32 of the 38 conflicted with `main` (the vltava2 session's count). Each conflict costs a `fix` leg and another gate run.
+- Pending scenarios already have a file each under `spec/scenarios-pending/`, and the spec's history has a fragment per ticket under `spec/history/`. The built table is the last ledger a typical ticket PR shares.
+
+### What to build
+
+1. **One file per scenario.** `spec/scenarios/S-BTN-<n>.md` holds one scenario: its name, the section it is grouped under, the rules it tests and what it establishes. It is a page of the spec bundle, with `title` and `description` frontmatter, so a ticket or a test can link to it. If a page per scenario breaks a bundle check, a JSON file beside `spec/scenarios-pending/` is the fallback; the PR says which was built and why.
+2. **The table is generated, never committed.** `npm run spec:index` writes the table, grouped and ordered as today, into the ignored index. §15's *Scenarios* keeps its prose and links to the folder. `scripts/spec-ledger.mjs` reads the files where it read the table, and `check:spec` holds what it holds today: every scenario has a test or a pending file, and every rule a scenario names exists.
+3. **One conversion.** A script writes the files from the table. The conversion changes no scenario's id, name, rules or text.
+4. **The shared table cannot come back.** `check:spec` fails a scenario row in `15-verification.md`, a scenario file whose id differs from its file name, and two files with one id.
+5. **The instructions say where a scenario goes.** `CLAUDE.md`, `DEVELOPMENT.md`, `docs/context/spec-writing.mdx` and the `create-pr` implement and fix instructions: a new scenario is a new file whose id comes from Baton's sequence (`baton tickets next scenario`); a PR that conflicts in the old table takes `main`'s `15-verification.md` and adds its rows as files.
+
+### What not to do
+
+- Do not move the *Gates* or *Pending retirement* tables, or change `spec/scenarios-pending/`. If either table proves to be the next shared target, file it with the count that shows it.
+- Do not reword a scenario in the conversion.
+
+### Landing it
+
+The conversion conflicts once with every open PR that changed the table. Item 5's rule resolves each without judgment. Land it straight after B-598, while those PRs are being brought up to `main` anyway.
+
+### Exit criteria
+
+- [ ] A round-trip test at the conversion: the table `spec:index` generates from the files equals the table the commit removed, row for row.
+- [ ] `npm run check:spec` passes with the table gone, and a unit test shows it failing on a scenario row in `15-verification.md`, on a file whose id differs from its name, and on a duplicated id.
+- [ ] A test: `spec-ledger`'s scenario evidence for the converted tree equals its evidence for the tree before the conversion.
+- [ ] The implement and fix instructions name the file per scenario, and B-526's `create-pr` instruction checks still pass.
+- [ ] `npm test`, `npm run typecheck`, `npm run spec:index` and `npm run check:wiki` green.
+
+### Trust
+
+No new input. A scenario file is spec text reviewed in its PR, as its row was. The generated table is derived from committed files and is not evidence: the ledger reads the files.
+
+### Invariants
+
+- R-BTN-30: every scenario has a test or a pending file. The set of scenario ids is the same before and after the conversion.
+- No committed file lists every scenario.
+
+## Status
+
+_filed 2026-12-13 by a Claude Code cloud session at the owner's request; the id is Baton's
+sequence (`POST /v1/repositories/baton/sequences/ticket-b/next`, 608). Ranked `order: 0.6`, behind
+B-598, at the owner's word that the merge race is a release 1 issue._

@@ -8,6 +8,7 @@ title: "B-598 — A ticket PR leaves the generated course bundles alone; one own
 depends_on: []
 tags: [roadmap-item]
 project: baton
+order: 0.5
 repos: [baton]
 description: "A ticket PR that changes the leg stub's inputs regenerates every bundle under .baton/courses/ (45 to 59 files). .baton/ is a control path a human lands, so the merge leg declines the approved PR, and every such PR conflicts with each landing. Ticket PRs stop regenerating the bundles; drift between the bundles and their sources is reported, not a gate failure; one refresh PR regenerates them from main, and the owner lands it."
 updated: 2026-12-13
@@ -24,7 +25,11 @@ one), [R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8) (the standard course
 modules vendored by hash).
 
 **Depends on:** none. **Related:** B-456 and B-474 (a declined control-path merge becomes an owner
-question), B-526 (the create-pr parity test), B-140 (the protected-path floor).
+question), B-526 (the create-pr parity test), B-140 (the protected-path floor), B-513 (this
+arena's `create-pr` sourced from a pinned Baton commit: once it lands, that course's legs are no
+committed bundle, and its refresh is the pin's one line. The `standard-*` bundles stay this
+ticket's), B-607 and B-608 (the other two shared write targets of a ticket PR: the landing itself
+and the scenario table).
 
 **Not needed:** B-140 — it builds the merge runner and the protected-path floor; this ticket keeps `.baton/` a control path as it is today and changes only which PRs write it.
 
@@ -121,3 +126,8 @@ prefers it, it needs a spec change to R-BTN-184 first.
 
 _filed 2026-12-13 by a Claude Code cloud session at the owner's request; the id is Baton's
 sequence (`POST /v1/repositories/baton/sequences/ticket-b/next`, 598)._
+
+_(2026-12-13: ranked first, `order: 0.5`, in a Claude Code cloud session at the owner's word that
+the merge race is "a release 1 issue". Of the 15 merge legs the vltava2 session counted that day,
+6 were declined for a `.baton/` change and none merged. B-513, B-607 and B-608 added to
+**Related**. Nothing in **What to build** changed.)_

@@ -24,7 +24,7 @@ stated once, in the rule it cites.
 | Runner (machine key) | `/v1/runner/*`, `/v1/sync/*` (R-BTN-102) | SSH-signed (R-BTN-13) or API key (R-BTN-159), plus the runner secret (R-BTN-14); see R-BTN-102 for secret-free SSH sync | heartbeat as its name; claim and act where it holds an active grant, up to its key's ceiling (R-BTN-4, R-BTN-58, R-BTN-146); post readings (R-BTN-101); ask blocks (R-BTN-75); accept or decline its grants, key alone (R-BTN-146); as a signed key, sync a granted arena (R-BTN-102) and deliver outbox entries (R-BTN-171; source entries where the policy's `outbox.source` admits `runner`) |
 | Trusted runner | `/v1/runner/*` | a runner's SSH key, on a grant that names the capability a trusted leg requires exactly (rule `trusted`, R-BTN-182) | a runner's powers; claim, advance and end the trusted legs it is routed (R-BTN-182) |
 | Owner's agent | the owner's routes | an owner key not registered `human_only`, without a session | an owner's actions, as `owner`; never a `human` attestation or a human gate (R-BTN-185) |
-| Board sync, mirror | `/v1/sync/*` | the arena's sync or mirror key, or a CI identity token (R-BTN-93, R-BTN-156) | sync: observation numbers and board posts; mirror: read events; both: sync wants (R-BTN-94) |
+| Board sync | `/v1/sync/*` | the arena's sync key, or a CI identity token (R-BTN-93, R-BTN-156) | observation numbers, board posts and sync wants (R-BTN-94) |
 | Forge notification | `POST /v1/forges/{repository}/notify` | the forge's verifier under `BATON_FORGE_SECRETS` (R-BTN-95) | record a sync want for its own arena (R-BTN-156) |
 | GitHub App webhook | `POST /v1/github/webhook` | `X-Hub-Signature-256` by the App's webhook secret (R-BTN-73) | record a sync want (R-BTN-94; its dispatch retires, B-559); Baton reads only R-BTN-73's fields |
 | Probe key | `/v1/probe/*` | SSH-signed | post readings of any registered instance (R-BTN-101) |
@@ -59,7 +59,7 @@ arena, its owners, its members and administrators, except where a route's rule n
   and is null for a key no grant binds there, an owner's or an administrator's included.
 
 - **One role per key.** In a tenant every key holds exactly one role: administrator, owner,
-  member, runner, probe, sync or mirror; personal key attachment is not a role (R-BTN-206);
+  member, runner, probe or sync; personal key attachment is not a role (R-BTN-206);
   `human_only` is not a role but a property
   of an owner key or of a key of no other role (R-BTN-185). Registering a key that holds
   another role is refused `conflict`, whatever its kind (SSH or API); the refusal does not name
@@ -163,10 +163,6 @@ Every value below is validated on write; a value over its cap is refused `invali
 - **Models.** Profiles, reports, readings' `detail`, course fields, resume records, hand-off
   documents and an earlier claimant's text reach a model only as quoted data, in their own file,
   never in instructions (R-BTN-144, R-BTN-152).
-- **The mirror** (§16; legacy, removed with its code, R-BTN-193) runs `check-note-mdx` on every
-  note it writes, with free text in code spans; a failing note is written without its free text
-  and flagged.
-
 ### 12.4 Same-site with the product
 
 - **R-BTN-16 (same-site with the product).** `status: built` A Baton may share its registrable domain with
@@ -257,7 +253,7 @@ Every value below is validated on write; a value over its cap is refused `invali
   - **No acting credential.** Baton holds no App private key and mints no installation token
     (not built, B-559). Built today, Baton holds the private key as the Worker secret
     `BATON_GITHUB_APP_KEY` and dispatches an arena's `sync_workflow`,
-    `mirror_workflow` (legacy, R-BTN-193) and its owners' unblocked trigger (R-BTN-94); B-559
+    and its owners' unblocked trigger (R-BTN-94); B-559
     builds the runner's poll of the want, then deletes dispatch and the key.
 
 ### 12.8 The arena policy and its guarantees
@@ -413,7 +409,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
 
     | Knob | `cooperative` | `protected` | `protected-hardware` | Enforced by | Rule |
     |---|---|---|---|---|---|
-    | `approvers` — every change to this policy, this list and `floors` included; adding or removing owners; adding, changing the `answers` of, or removing members (R-BTN-204); granting or revoking runner keys, setting a grant's capabilities and setting a runner key's ceiling, in the arenas R-BTN-58 names; adding or revoking sync and mirror keys; consenting to another arena's `code_repos` entry; minting registration tokens and delegated keys; every loosening of an R-BTN-66 setting and lifting a hold or a bar another credential set (R-BTN-186); every `baton ticket adopt` | `[owner]` | `[human]` | | Baton | R-BTN-58, R-BTN-93, R-BTN-117, R-BTN-130, R-BTN-140, R-BTN-186, R-BTN-189, R-BTN-39 |
+    | `approvers` — every change to this policy, this list and `floors` included; adding or removing owners; adding, changing the `answers` of, or removing members (R-BTN-204); granting or revoking runner keys, setting a grant's capabilities and setting a runner key's ceiling, in the arenas R-BTN-58 names; adding or revoking sync keys; consenting to another arena's `code_repos` entry; minting registration tokens and delegated keys; every loosening of an R-BTN-66 setting and lifting a hold or a bar another credential set (R-BTN-186); every `baton ticket adopt` | `[owner]` | `[human]` | | Baton | R-BTN-58, R-BTN-93, R-BTN-117, R-BTN-130, R-BTN-140, R-BTN-186, R-BTN-189, R-BTN-39 |
     | `human_key` — the minimum for a human-only key acting on this arena, `any` or `hardware`; the instance's is a floor under it | `any` | `any` | `hardware` | Baton | R-BTN-185 |
     | `forge_identities` — `[{host?, id, class}]`: forge identities by immutable forge user id (R-BTN-138's kind; on `git`, the pusher identity the `pre-receive` hook logs), `host` defaulting to the arena's and required on a `git` arena; `class` is `pusher` (its words count as a pusher's, R-BTN-139), `runner` (its pushes are checked against the open claims, §12.9) or `human` (the **human identity**, at most one); a `(host, id)` pair appears in at most one entry, else `invalid-params` | `[]` | no value | no value | Baton, the sync, trusted runners | R-BTN-139, R-BTN-184, R-BTN-192, §12.9 |
     | `code_repos` — the code repositories the arena's tickets reach | `[]` | no value | no value | Baton, the sync | R-BTN-140 |

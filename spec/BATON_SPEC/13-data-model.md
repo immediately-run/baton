@@ -270,11 +270,9 @@ The outbox is not built: its table is in
 **The alarm's instants** are §2's clock table and the rules it cites; each is read from the
 column above that holds it.
 
-**Legacy, removed with its code (R-BTN-193).** The mirror and the cutover (§16) add: to
-`repositories`, `mirror_workflow`, `mirror_acked_seq` and `cutover_at`; the
-`credentials` row and kind `legacy` (its `public_key` NULL); the `sync_keys.role` `mirror`; the
+**Legacy, removed with its code (R-BTN-193).** The cutover (§16) adds: to
+`repositories`, `cutover_at`; the
+`credentials` row and kind `legacy` (its `public_key` NULL); the
 `runners.kind` `legacy`, whose rows are outside the `(hostname, session_name)` uniqueness;
 `claims.reap_after`, the only instant a legacy runner's claim ends at; the `adoptions` table
-listed under [Claims and leg runs](#sec-13-5);
-`events.seq` as the mirror's cursor; and the event kinds `adopted`, `cutover`, `shadow-conflict`
-and `foreign-claim`.
+listed under [Claims and leg runs](#sec-13-5); and the event kinds `adopted`, `cutover` and `shadow-conflict`.

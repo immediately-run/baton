@@ -1,0 +1,12 @@
+---
+title: B-492 review round 3
+description: Merge conflict resolution and correction of the passive plain-server scenario for PR 677.
+---
+
+[Round 3](https://github.com/immediately-run/baton/pull/677#pullrequestreview-6320911825)
+reviewed `52860806d0d38b70db56e051366040fb18d83890`. Verdict: changes.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: conflicts with main](https://github.com/immediately-run/baton/pull/677#discussion_r4905058279) | The merge with `509e40f2` keeps claim-time attestation advice logging and the attestation API row alongside sync-only dispatch and the mirror-free sync API row. S-BTN-181 still checks seal and export, without a call to the retired mirror feed. |
+| [Should-fix: stale S-BTN-59 wording](https://github.com/immediately-run/baton/pull/677#discussion_r4905058284) | Removed the retired-route clause and kept the refusal for ungranted arenas. |

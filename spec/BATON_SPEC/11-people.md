@@ -48,7 +48,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   either an SSH key, whose every request is signed (R-BTN-13), or an API key, sent as a bearer.
   Role, grants, revocation and the one-role rule (§12.1) are the same for both kinds. The kinds
   differ only as this rule says.
-  - **Where only an SSH key serves.** Sync, mirror, probe and `human_only`
+  - **Where only an SSH key serves.** Sync, probe and `human_only`
     (R-BTN-185) keys are SSH keys, and so is a runner's that takes a trusted leg (rule
     `trusted`, R-BTN-182); a sync may use a CI identity instead (R-BTN-93). An API-key
     runner never syncs or delivers (R-BTN-171): `/v1/sync/*`, `/v1/probe/*` and
@@ -222,7 +222,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   - **Principals.** `administrator`, `owner`, `member` (a member key, R-BTN-204), `session` (a
     dashboard session carrying its opening key's role or the roster scope of its forge sign-in,
     R-BTN-155),
-    `runner`, `probe` (a probe key), `sync`, `mirror`, `token` (a
+    `runner`, `probe` (a probe key), `sync`, `token` (a
     registration token), `webhook` (the GitHub App's signature), `forge` (the forge verifier,
     not a person's forge sign-in),
     `human` (a `human_only` key, R-BTN-185) and `public` (no credential). §12.1 says how each
@@ -339,7 +339,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `repo protect --print <forge> \| --check <forge>`; `repo protect <arena> --print-gate` (proposed, B-571) | `repo.policy`, then local (proposed: [security](../proposals/security.md)) | R-BTN-180 |
   | `repo init` | local: writes the config repository's files | R-BTN-134 |
   | `repo migrate-markers` | local: migrates legacy protocol markers | R-BTN-100 |
-  | `repo sync [--if-wanted] [--defaults-only]`, `repo mirror [--if-wanted]` | runs a sync, or the mirror | R-BTN-93, R-BTN-102 |
+  | `repo sync [--if-wanted] [--defaults-only]` | runs a sync | R-BTN-93, R-BTN-102 |
   | `repo spool <repository>` | local | R-BTN-105 |
   | `course test <root> <course> [--base <ref>] [--board <file>]` (also `test-course`), `course show` | local: tests or shows a course | R-BTN-69 |
   | `runner start [--delivers git,source]` (also `run`) | runs a runner | R-BTN-72, R-BTN-171 |
@@ -367,7 +367,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `owner policy show <repository>`, `owner policy diff <repository> [<version>]`, `owner policy log <repository>`, `owner policy set <repository> <file>`, `owner policy apply <repository> <preset>` | reads (`repo.policy`, `owner.policy.log`) or sets the policy | R-BTN-188 |
   | `owner policy floor add <repository> <name> --guarantees <list> [--remove-by <class>]`, `owner policy floor remove <repository> <name>` | adds or removes a policy floor | R-BTN-189 |
   | `owner consent add <repository> <arena>`, `owner consent withdraw <repository> <arena>` | a `code_repos` consent (proposed: [data model and API](../proposals/data-model-and-api.md)) | R-BTN-140 |
-  | `owner sync-key add <repository> <pub> --role sync\|mirror`, `owner sync-key revoke <repository> <fingerprint> [--yes]` | signed sync and mirror key changes | R-BTN-93 |
+  | `owner sync-key add <repository> <pub> --role sync`, `owner sync-key revoke <repository> <fingerprint> [--yes]` | signed sync key changes | R-BTN-93 |
   | `owner sync want <repository>` | records a sync want | R-BTN-105 |
   | `owner token create --repo <repository> --role runner [--capabilities …] [--ttl-s <seconds>] [--grant-ttl-s <seconds>] [--uses <n>] [--max-claims <n>]`, `owner token revoke <repository> <id> --confirm` | registration tokens; `--max-claims` is the ceiling of the keys it registers (proposed: B-580) | R-BTN-117, R-BTN-4 |
   | `admin repos` | the registry | R-BTN-179 |
