@@ -41,7 +41,7 @@ describe('the dashboard shell (B-193)', () => {
     expect(await css.text()).toContain('color-scheme');
   });
 
-  it('S-BTN-426: redirects old credential and rules URLs without a session or arena lookup', async () => {
+  it('S-BTN-437: redirects old credential and rules URLs without a session or arena lookup', async () => {
     const root = '/repositories/unregistered';
     for (const [target, segments] of [
       ['access', ['owners', 'members', 'grants', 'tokens', 'mcp-keys', 'sync-keys']],
