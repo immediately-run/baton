@@ -63,8 +63,8 @@ type Facts = {
  *  the tickets and the runs out (the list screen's poll). */
 export function courseView(c: ViewCtx, repo: string, course: string, opts: { since: number; until: number; summary: boolean; after: CoursePosition | null; sessionLink: SessionLinkView }) {
   const now = c.now();
-  const row = c.sql<{ id: string; version: number; min_runner_version: number; skill: string; course_json: string }>(
-    'SELECT id, version, min_runner_version, skill, course_json FROM courses WHERE repository_id = ? AND id = ?', repo, course)[0];
+  const row = c.sql<{ id: string; version: number; min_runner_version: number; course_json: string }>(
+    'SELECT id, version, min_runner_version, course_json FROM courses WHERE repository_id = ? AND id = ?', repo, course)[0];
   const refusal = c.sql<{ version: number; snapshot_sha: string; refused_at: number; violations: string }>(
     'SELECT version, snapshot_sha, refused_at, violations FROM course_refusals WHERE repository_id = ? AND course_id = ?', repo, course)[0];
   if (!row && !refusal) return null;
@@ -240,7 +240,7 @@ export function courseView(c: ViewCtx, repo: string, course: string, opts: { sin
   });
 
   const head = {
-    course: { id: course, version: row?.version ?? null, file, skill: row?.skill ?? null, min_runner_version: row?.min_runner_version ?? null },
+    course: { id: course, version: row?.version ?? null, file, min_runner_version: row?.min_runner_version ?? null },
     refused,
     runners: { declaring: fleet?.declaring ?? 0, alive: fleet?.alive ?? 0 },
     intake,

@@ -470,7 +470,7 @@ history row. R-BTN-122 governs a repeated host-side end.
   the dashboard's timeline: `POST /v1/runner/activities` with `{id, claim_id, parent_id?, kind,
   seq?, label?, source, call_id?, started_at, ended_at?, outcome?, detail?}` (detail and label
   under §12's rules).
-  - **Kinds** are the claim's course's `step_kinds` (R-BTN-50), `other`, or one of core's:
+  - **Kinds** are the claim's course's leg names (R-BTN-134), `other`, or one of core's:
 
     | Kind | Recorded by | When |
     |---|---|---|

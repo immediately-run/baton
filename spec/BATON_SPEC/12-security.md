@@ -92,7 +92,7 @@ Not built: `ticket.cancel` (R-BTN-12), `owner.member.remove`
 
 Proposed, each with the design that brings its action: a `code_repos` consent (R-BTN-140;
 [data model and API](../proposals/data-model-and-api.md)), `owner.token.revoke`
-([checks and executors](../proposals/checks-and-executors.md)),
+([executors and runner designs](../proposals/checks-and-executors.md)),
 `attestation.revoke` ([security](../proposals/security.md)), `admin.repo.resync`
 ([tickets and sources](../proposals/tickets-and-sources.md)), `owner.mcp-key.revoke` and
 `confirm` over MCP as a schema check only ([people and dashboard, §2](../proposals/people-and-dashboard.md#2-mcp)),
@@ -410,7 +410,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
 
     | Knob | `cooperative` | `protected` | `protected-hardware` | Enforced by | Rule |
     |---|---|---|---|---|---|
-    | `approvers` — every change to this policy, this list and `floors` included; adding or removing owners; adding, changing the `answers` of, or removing members (R-BTN-204); granting or revoking runner keys, setting a grant's capabilities and setting a runner key's ceiling, in the arenas R-BTN-58 names; registering check-runners; adding or revoking sync and mirror keys; consenting to another arena's `code_repos` entry; minting registration tokens and delegated keys; every loosening of an R-BTN-66 setting and lifting a hold or a bar another credential set (R-BTN-186); every `baton ticket adopt` | `[owner]` | `[human]` | | Baton | R-BTN-58, R-BTN-93, R-BTN-114, R-BTN-117, R-BTN-130, R-BTN-140, R-BTN-186, R-BTN-189, R-BTN-39 |
+    | `approvers` — every change to this policy, this list and `floors` included; adding or removing owners; adding, changing the `answers` of, or removing members (R-BTN-204); granting or revoking runner keys, setting a grant's capabilities and setting a runner key's ceiling, in the arenas R-BTN-58 names; adding or revoking sync and mirror keys; consenting to another arena's `code_repos` entry; minting registration tokens and delegated keys; every loosening of an R-BTN-66 setting and lifting a hold or a bar another credential set (R-BTN-186); every `baton ticket adopt` | `[owner]` | `[human]` | | Baton | R-BTN-58, R-BTN-93, R-BTN-117, R-BTN-130, R-BTN-140, R-BTN-186, R-BTN-189, R-BTN-39 |
     | `human_key` — the minimum for a human-only key acting on this arena, `any` or `hardware`; the instance's is a floor under it | `any` | `any` | `hardware` | Baton | R-BTN-185 |
     | `forge_identities` — `[{host?, id, class}]`: forge identities by immutable forge user id (R-BTN-138's kind; on `git`, the pusher identity the `pre-receive` hook logs), `host` defaulting to the arena's and required on a `git` arena; `class` is `pusher` (its words count as a pusher's, R-BTN-139), `runner` (its pushes are checked against the open claims, §12.9) or `human` (the **human identity**, at most one); a `(host, id)` pair appears in at most one entry, else `invalid-params` | `[]` | no value | no value | Baton, the sync, trusted runners | R-BTN-139, R-BTN-184, R-BTN-192, §12.9 |
     | `code_repos` — the code repositories the arena's tickets reach | `[]` | no value | no value | Baton, the sync | R-BTN-140 |
@@ -657,8 +657,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     and its merge, a foreign-commit reset and a branch deletion. The CLI performs the same checks
     before pushing and uses the same ref updates, including the base-pinned compare-and-swap in
     R-BTN-183. A remote refusal fails the leg with the remote's message. The CLI neither retries
-    with a different push shape nor falls back to another remote. The built CLI also pushes a done
-    ticket's archive change this way and retries a refused one; B-557 deletes that push.
+    with a different push shape nor falls back to another remote. Closure requires no Git write (R-BTN-74).
 - **R-BTN-183 (review input and what the merge runner merges).** `status: partly B-140 B-189` A domain that runs the
   branch's code is one of its writers. Baton records what the deployment declares; the
   deployment makes it true. The writer attestations and what the merge runner requires at a
@@ -710,6 +709,15 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
   dashboard session that acts as `human` (below): a person using the dashboard is a human, and
   under `any` the sign-in that opened the session says whether it proves one. A human's merge is the forge's,
   recognised by the policy's human identity (R-BTN-188).
+  - **Provenance is not a human gate.** For R-BTN-194, the deployment may set
+    `BATON_PROVENANCE_IDENTITIES` in the Worker bindings or the local host's configuration.
+    It is a JSON object keyed by lowercase full repository name on GitHub, for example
+    `{"example-org/example-repo":{"human":123,"owner_agent":456}}`. Each pair must have two
+    distinct positive safe integer GitHub user IDs; an invalid pair or missing entry confers
+    neither label, and unreadable configuration leaves all actors unclassified. Only the
+    deployment may set it; a repository push, board post, owner policy (including
+    `human_identity`) or delegated key cannot set the labels. The deployment keeps the
+    human-only account's credential out of agent sessions; Baton cannot observe that custody.
   - **The human-only key** is an SSH key registered `human_only` and used for nothing else. A
     tenant's first is a line of the host's `BATON_HUMAN_KEYS` configuration, as administrators
     are (R-BTN-57), never registered over the API; each later one is registered with a signature
@@ -797,7 +805,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     another credential set; never routes, adopts or expedites; never resolves a
     condition, whose restart may end what another set or (`park` on `baton.stalled`) set a hold
     it could not lift (R-BTN-163); never writes an attestation or answers a person's leg; never
-    holds credential management (`api_keys`, and `check_runners` until B-290); never sets
+    holds credential management (`api_keys`); never sets
     or changes `unblocked_trigger` (until B-559), in either direction; and never performs an action
     `approvers` governs. This is the one rule of what a delegated key may do; each
     registry entry's `delegated` value derives from it, and R-BTN-130 exposes over MCP exactly

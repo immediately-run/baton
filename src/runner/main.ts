@@ -21,6 +21,10 @@ import { Runner, stampLine, withTimestamps, type RunnerOptions } from './runner'
 import { LEG_PROCESS as LEG_WRAPPER, loadExecutor } from './executor';
 import { HARD_STOP_MS } from './lifecycle';
 import { readMaskEnv, runnerConfigPath, underBatonDirectory } from './mask';
+import { coursePath } from '../defaults/course-tree';
+import { parseSource } from '../defaults/course-source';
+import { resolveSource } from '../defaults/sync';
+import { rejectRetiredCourseFields } from '../defaults/repo-source';
 import { runnerHome } from '../defaults/homes';
 import { RUN_TESTS_TIMEOUT_ENV, RUN_TESTS_TIMEOUT_MS, runTestsBound } from '../defaults/ticket-state';
 import { LocalQueue, queueMain, queuePath } from './queue';
@@ -210,15 +214,17 @@ const settingsVersion = (batonJson: Record<string, unknown> | null, readInterim:
   return typeof data?.skills_version === 'number' ? data.skills_version : null;
 };
 
-function explicitCourses(batonJson: Record<string, unknown> | null, versionOf: () => number | null): RunnerOptions['courses'] | null {
+function explicitCourses(batonJson: Record<string, unknown> | null, versionOf: () => number | null, courseVersion?: (id: string, source: unknown) => unknown): RunnerOptions['courses'] | null {
   if (batonJson?.courses !== undefined) {
     if (!Array.isArray(batonJson.courses)) throw new Error('.baton/baton.json courses must be an array');
     const named: { course: string; version: number | null }[] = [];
     let fallback: number | null | undefined;
     for (const c of batonJson.courses as Record<string, unknown>[]) {
       if (!c || typeof c.id !== 'string' || (c.version !== undefined && typeof c.version !== 'number')) throw new Error('.baton/baton.json courses[] entries must be {id, version?, ...}');
-      if (c.version === undefined && fallback === undefined) fallback = versionOf();
-      named.push({ course: c.id, version: typeof c.version === 'number' ? c.version : fallback ?? null });
+      const version = c.version ?? courseVersion?.(c.id, c.source);
+      if (version === undefined && fallback === undefined) fallback = versionOf();
+      if (version !== undefined && typeof version !== 'number') throw new Error(`course ${c.id}: version must be a number`);
+      named.push({ course: c.id, version: version ?? fallback ?? null });
     }
     const missing = named.filter((c) => c.version == null).map((c) => c.course);
     if (missing.length) throw new Error(`the home checkout names no course version for ${missing.join(', ')} (.baton/baton.json courses[] or skills_version, or scripts/data/baton.json)`);
@@ -240,14 +246,15 @@ function explicitCourses(batonJson: Record<string, unknown> | null, versionOf: (
  * the version the home names — skills_version is every course's version — never at a guess. */
 export function declareCourses(home: string, batonJson = settingsOf(home, COURSE_SETTINGS), inferLegacy = true): RunnerOptions['courses'] {
   const versionOf = () => settingsVersion(batonJson, () => settingsOf(home, INTERIM_SETTINGS));
-  const explicit = explicitCourses(batonJson, versionOf);
+  const explicit = explicitCourses(batonJson, versionOf, (id) => settingsOf(home, `${coursePath(id)}/course.json`)?.version);
   if (explicit !== null) return explicit;
   if (!inferLegacy) return [];
   const coursesDir = join(home, '.baton', 'courses');
   if (!existsSync(coursesDir)) throw new Error(`${home} has no .baton/courses`);
   const listed = readdirSync(coursesDir).filter((d) => existsSync(join(coursesDir, d, 'course.json')));
   if (listed.length !== 1) throw new Error(`the home checkout runs ${listed.length} courses and .baton/baton.json names none: ${listed.join(', ')}`);
-  const version = versionOf();
+  const declared = settingsOf(home, `${coursePath(listed[0])}/course.json`)?.version;
+  const version = typeof declared === 'number' ? declared : versionOf();
   if (version == null) throw new Error('the home checkout names no course version (.baton/baton.json courses[] or skills_version, or scripts/data/baton.json)');
   return [{ course: listed[0], version }];
 }
@@ -413,36 +420,62 @@ function hadExplicitCourses(home: string, repository: string): boolean {
     }
   }
   const needsInterim = Symbol('needs interim settings');
-  const validExplicit = (config: Record<string, unknown>, fallback: () => Record<string, unknown> | null) => {
-    let declared: RunnerOptions['courses'] | null;
-    try { declared = explicitCourses(config, () => settingsVersion(config, fallback)); }
-    catch (e) {
-      if (e === needsInterim) return needsInterim;
-      return false;
+  const historicalVersion = (tip: string, id: string, source: unknown) => {
+    const path = `${coursePath(id)}/course.json`;
+    if (source !== undefined) {
+      if (typeof source !== 'string') throw new Error('invalid historical course source');
+      parseSource(source);
+      // The declaration, not the remote's current availability/version, is the evidence.
+      return 1;
     }
-    if (declared === null) return false;
-    if (declared.length === 0) return true;
-    // The old CLI validated the heartbeat after --course selected the first matching entry.
-    // Any such valid selection is evidence, even if other entries would fail validation.
+    try {
+      const [blob] = resolveBlobs([tip], path);
+      return blob ? configAt(blob.oid)?.version : undefined;
+    } catch (error) {
+      firstBlobError ??= { error };
+      return undefined;
+    }
+  };
+  const validExplicit = (tip: string, config: Record<string, unknown>, fallback: () => Record<string, unknown> | null) => {
+    let pending = false;
+    const validSelection = (selection: Record<string, unknown>): boolean => {
+      try {
+        const declared = explicitCourses(selection, () => settingsVersion(config, fallback), (id, source) => historicalVersion(tip, id, source));
+        if (declared === null) return false;
+        checkDeclaredCourses(declared.map((course) => ({ ...course, repository })));
+        return true;
+      } catch (e) {
+        if (e === needsInterim) pending = true;
+        return false;
+      }
+    };
+    if (!Array.isArray(config.courses) || !config.courses.length) {
+      return validSelection(config) || (pending ? needsInterim : false);
+    }
+    // Like --course, parse only the first matching entry. A bad or unresolved sibling
+    // cannot invalidate that selection or prevent checking the remaining selections.
     const names = new Set<string>();
-    for (const course of declared) {
-      if (names.has(course.course)) continue;
-      names.add(course.course);
-      try { checkDeclaredCourses([{ ...course, repository }]); return true; }
-      catch { /* try the next selectable course */ }
+    for (const entry of config.courses) {
+      if (typeof entry?.id !== 'string' || names.has(entry.id)) continue;
+      names.add(entry.id);
+      if (validSelection({ ...config, courses: [entry] })) return true;
     }
-    return false;
+    return pending ? needsInterim : false;
   };
   const results = new Map<string, boolean | typeof needsInterim>();
   const checkedPairs = new Set<string>();
   for (const batch of settingsBatches(resolveBlobs(revisions, COURSE_SETTINGS))) {
-    const pending: { tip: string; oid: string; config: Record<string, unknown> }[] = [];
+    const pending: { tip: string; key: string; config: Record<string, unknown> }[] = [];
     for (const { blob, index, config } of batch) {
       if (blob === null || config === null) continue;
-      const result = results.get(blob.oid) ?? validExplicit(config, () => { throw needsInterim; });
+      const tip = revisions[index];
+      const ownsDefaults = Array.isArray(config.courses) && config.courses.some((c) => typeof c?.id === 'string' && c.version === undefined && c.source === undefined);
+      // The same arena config blob can have different course defaults at different tips.
+      const key = ownsDefaults ? `${blob.oid}:${tip}` : blob.oid;
+      const result = results.get(key) ?? validExplicit(tip, config, () => { throw needsInterim; });
       if (result === true) return true;
-      results.set(blob.oid, result);
-      if (result === needsInterim) pending.push({ tip: revisions[index], oid: blob.oid, config });
+      results.set(key, result);
+      if (result === needsInterim) pending.push({ tip, key, config });
     }
     // Finish these declarations before reading the next batch of older primary
     // blobs. Only resolve interim paths that the live parser actually needs.
@@ -450,9 +483,9 @@ function hadExplicitCourses(home: string, repository: string): boolean {
       for (const { blob, index, config } of fallbacks) {
         if (blob === null || config === null) continue;
         const entry = pending[index];
-        const pair = `${entry.oid}:${blob.oid}`;
+        const pair = `${entry.key}:${blob.oid}`;
         if (checkedPairs.has(pair)) continue;
-        if (validExplicit(entry.config, () => config) === true) return true;
+        if (validExplicit(entry.tip, entry.config, () => config) === true) return true;
         checkedPairs.add(pair);
       }
     }
@@ -463,14 +496,30 @@ function hadExplicitCourses(home: string, repository: string): boolean {
 }
 
 /** Once the home uses explicit declarations, removing them must not revive leftover directories. */
-export function courseReader(home: string, repository: string, chosen?: string): () => RunnerOptions['courses'] {
+export function courseReader(home: string, repository: string, chosen?: string, log?: (line: string) => void): () => Promise<RunnerOptions['courses']> {
   // Like the runner lock, keep this per checkout and outside the working tree. Record it
   // before a fast-forward can trigger exit 75, even if no empty heartbeat has been sent.
   const marker = join(gitText(home, 'rev-parse', '--absolute-git-dir'), 'baton-explicit-courses');
   let sawExplicit = existsSync(marker);
   let refreshing = false;
-  return () => {
-    const config = settingsOf(home, COURSE_SETTINGS);
+  return async () => {
+    let config = settingsOf(home, COURSE_SETTINGS);
+    if (Array.isArray(config?.courses)) {
+      const entries = config.courses;
+      const selected = chosen === undefined ? entries : entries.filter((entry) => entry?.id === chosen).slice(0, 1);
+      if (chosen !== undefined && !selected.length && !refreshing) {
+        throw new Error(`--course ${chosen}: the home checkout declares ${entries.map((entry) => entry?.id).filter((id) => typeof id === 'string').join(', ')}`);
+      }
+      const courses = [];
+      for (const entry of selected) {
+        if (entry && typeof entry === 'object') rejectRetiredCourseFields(entry, `.baton/baton.json courses[${entry.id}]`);
+        if (typeof entry?.id === 'string' && typeof entry.source === 'string' && entry.version === undefined) {
+          const { entry: defaults } = await resolveSource(entry.id, entry.source, join(dirname(marker), 'baton-sources'), undefined, log);
+          courses.push({ ...entry, version: defaults.version ?? 1 });
+        } else courses.push(entry);
+      }
+      config = { ...config, courses };
+    }
     const explicit = config?.courses !== undefined || typeof config?.course === 'string';
     const fromHistory = !explicit && !sawExplicit && !refreshing && hadExplicitCourses(home, repository);
     const declared = declareCourses(home, config, !sawExplicit && !fromHistory);
@@ -669,8 +718,8 @@ export async function runMain(argv: string[], io: { log?: (l: string) => void; f
   });
   // Every course the home declares, or the one `--course` narrows to (B-103): refused at startup,
   // loudly, when the flag names one the home does not declare — not per claim.
-  const readCourses = courseReader(home, a.repository, a.course);
-  const courses = readCourses();
+  const readCourses = courseReader(home, a.repository, a.course, log);
+  const courses = await readCourses();
   // R-BTN-144 class 7 (B-170): the names this host's `runner.json` `mask_env` lists are masked
   // with the ones that say a secret by their ending. A repository's own settings file is never
   // read for it: only the runner host's configuration names what its legs must not print. The

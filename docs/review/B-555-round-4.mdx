@@ -1,0 +1,12 @@
+---
+title: B-555 review round 4
+description: Findings and disposition for the course settings cutover.
+---
+
+Reviewed head: `9765a8ed3c1e0cfe25a74c996609a71f5914d8fc`.
+[Forge review](https://github.com/immediately-run/baton/pull/804#pullrequestreview-6283151617).
+Verdict: changes (three blockers).
+
+- [Station tree listing](https://github.com/immediately-run/baton/pull/804#discussion_r4874988982): fixed by reading the NUL-delimited listing in chunks from a scratch file. S-BTN-426 reproduces the previous `ENOBUFS` failure and checks that paths survive materialization across a listing larger than the old limit.
+- [Migration conflict](https://github.com/immediately-run/baton/pull/804#discussion_r4874989004): resolved by merging main and keeping both migration registrations, 187 and 188.
+- [Owner decision: workflow pin](https://github.com/immediately-run/baton/pull/804#discussion_r4874989023): still open. The owner must coordinate the workflow pin update with the config cutover before merge, or defer the cutover. No workflow was changed.

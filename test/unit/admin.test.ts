@@ -182,7 +182,7 @@ describe('R-BTN-58: owners', () => {
 describe('R-BTN-67: owner bars per course', () => {
   const COURSES = [{ repository: 'docs', course: 'roadmap-pr', version: 3 }, { repository: 'docs', course: 'chore', version: 1 }];
   beforeEach(async () => {
-    git.registry = [course(), course(1, 1, { id: 'chore', skill: 'chore', course: chore, step_kinds: ['other'] })];
+    git.registry = [course(), course(1, 1, { id: 'chore', course: chore })];
     await git.add('C-1', { course_id: 'chore', rank: 1 }, placed('open', [], [['do', 'ready']])).post();
   });
 

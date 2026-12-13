@@ -5,7 +5,7 @@ description: "Legs that need the owner's choice strand tickets: a fix runs befor
 
 # Proposal — a question for the owner is a person leg
 
-**Status:** scheduled — [B-521](../../tickets/B-521.mdx), [B-522](../../tickets/B-522.mdx), [B-523](../../tickets/B-523.mdx), [B-524](../../tickets/B-524.mdx)
+**Status:** scheduled — [B-521](../../tickets/archive/B-521.mdx), [B-522](../../tickets/B-522.mdx), [B-523](../../tickets/B-523.mdx), [B-524](../../tickets/B-524.mdx)
 
 The owner decided D1 to D7 on 2026-12-06 (the decisions are at the end). Written on
 2026-12-06 by the bering supervising session at the owner's request, for a dedicated session to

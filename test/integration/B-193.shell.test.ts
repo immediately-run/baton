@@ -41,6 +41,22 @@ describe('the dashboard shell (B-193)', () => {
     expect(await css.text()).toContain('color-scheme');
   });
 
+  it('S-BTN-426: redirects old credential and rules URLs without a session or arena lookup', async () => {
+    const root = '/repositories/unregistered';
+    for (const [target, segments] of [
+      ['access', ['owners', 'members', 'grants', 'tokens', 'mcp-keys', 'sync-keys']],
+      ['rules', ['settings', 'bars', 'consents']],
+    ] as const) {
+      for (const segment of segments) {
+        const res = await call(`${root}/${segment}?from=bookmark`, { redirect: 'manual' });
+        expect([res.status, res.headers.get('Location')]).toEqual([308, `${root}/${target}?from=bookmark`]);
+      }
+    }
+    for (const path of [`${root}/goals`, `${root}/operator-work`, '/repositories/.hidden/grants']) {
+      expect((await call(path)).status).toBe(404);
+    }
+  });
+
   it('answers the tab icon, Baton’s mark, which the page links', async () => {
     const icon = await call('/dashboard/favicon.svg');
     expect([icon.status, icon.headers.get('Content-Type')]).toEqual([200, 'image/svg+xml; charset=utf-8']);

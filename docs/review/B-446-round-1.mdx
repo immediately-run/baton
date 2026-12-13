@@ -1,0 +1,14 @@
+---
+title: B-446 review round 1
+description: Prevent stalled release reads from starving queued lookups and accept exact GitHub tags with punctuation.
+---
+
+Reviewed [Baton #843](https://github.com/immediately-run/baton/pull/843) at
+`522e0b1f0fb7d60e0107e97285d238d98b411f76`
+([review](https://github.com/immediately-run/baton/pull/843#pullrequestreview-6309795169),
+[changes verdict](https://github.com/immediately-run/baton/pull/843#issuecomment-7642373868)).
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: a slow batch starves later release lookups](https://github.com/immediately-run/baton/pull/843#discussion_r4896300482) | Start each timeout when the lookup gets a worker slot. The S-BTN-72 regression confirms a published ninth tag is found after the first eight reads time out. |
+| [Blocking: valid exact GitHub tags are rejected](https://github.com/immediately-run/baton/pull/843#discussion_r4896300484) | Split `repo:` at the first `@` and validate the remainder as a Git tag under the existing plain-text bound. Parser and GitHub lookup tests cover `release@candidate` and `release,candidate` without normalizing either. |

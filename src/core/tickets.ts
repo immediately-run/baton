@@ -18,7 +18,7 @@ export const TICKET_STATES = ['unconfirmed', 'running', 'waiting-person', 'held'
 export type TicketState = (typeof TICKET_STATES)[number];
 
 /** The Tickets screen's tabs that are not a state word of their own: `blocked` as a tab groups
- *  five words (a held ticket counts under Blocked), `closed-today` is `closed`. */
+ *  five words (a held ticket counts under Blocked); the list also limits `closed-today` by time. */
 export const TICKET_TABS: Record<string, readonly TicketState[]> = {
   blocked: ['held', 'blocked', 'waiting-person', 'backing-off', 'awaiting-sync', 'suspended'],
   'closed-today': ['closed'],
@@ -102,11 +102,14 @@ export interface TicketRow {
   /** R-BTN-83: where the head snapshot places it; null where it places it nowhere. */
   position: { station: string; path_len: number; next_leg: string | null } | null;
   state: TicketState;
+  /** Source closure or a confirmed Baton end, never inferred from the display state. */
+  closed: boolean;
   reasons: TicketState[];
   /** The state's own detail (see §14's row). */
   detail: Record<string, unknown>;
   /** A `ready` ticket on the page: the live runners that pass the gates for its queued leg. */
   eligible_runners?: RunnerName[];
+  protocol_refusals?: (RunnerName & { missing_protocol: string[] })[];
   /** With an empty `eligible_runners`: the gate's rule word (§6.6); null otherwise. */
   failed_rule?: string | null;
 }
@@ -130,7 +133,7 @@ type Held = {
 
 /** Every row of the repository, in the list's order: the ready ones in Baton's matching order
  *  (R-BTN-61 — the board read's own `ORDER BY`), then the others by state precedence and id,
- *  the tickets closed in the last 24 hours last. No `eligible_runners` yet: `withEligible` adds
+ *  then closures without a live source row (all Baton ends, recent source closures). `withEligible` adds
  *  them to the rows a page serves. */
 export function ticketRows(cx: TicketsCtx, repo: string, sessionLink?: SessionLinkView): TicketRow[] {
   const now = cx.now();
@@ -212,15 +215,22 @@ export function ticketRows(cx: TicketsCtx, repo: string, sessionLink?: SessionLi
 
   const rows: TicketRow[] = [];
   const seen = new Set<string>();
+  const closures = cx.sql<{ ticket_id: string; closed_as: string; closed_at: number; parent: string | null;
+    baton_owned: number; final_station: string | null; course_id: string | null; path_len: number | null }>(
+    `SELECT ticket_id, closed_as, closed_at, parent, baton_owned, final_station, course_id, json_array_length(final_path) AS path_len
+     FROM closed_tickets WHERE ticket_id >= ? AND ticket_id < ? AND (closed_at > ? OR baton_owned = 1)
+     ORDER BY closed_at DESC, ticket_id`, lo, hi, now - CLOSED_LISTED_MS);
+  const batonEnds = new Map(closures.filter((c) => c.baton_owned).map((c) => [c.ticket_id, c]));
   for (const t of tickets) {
     seen.add(t.id);
     const c = claims.get(t.id) ?? {};
+    const end = batonEnds.get(t.id);
     const facts: StateFacts = {
       unconfirmed: !!c.unconfirmed, running: !!c.active, person: isPerson(t.course_id, t.next_leg), held: !!t.hold, blocked: t.blocked_since != null,
       backingOff: t.retry_after != null && t.retry_after > now,
       awaitingSync: !!t.awaiting_sync,
       queued: t.station == null ? 'unplaced' : t.next_leg == null ? 'none' : t.leg_state === 'ready' ? 'ready' : 'waiting',
-      closed: false,
+      closed: end != null,
     };
     const { state, reasons } = ticketState(facts);
     const block = blocks.get(t.id);
@@ -233,35 +243,35 @@ export function ticketRows(cx: TicketsCtx, repo: string, sessionLink?: SessionLi
       : state === 'blocked' ? { kind: block?.kind ?? null, ref: block?.ref ?? null, since: block?.since ?? t.blocked_since }
       : state === 'backing-off' ? { attempt: cx.core.claims.failedAttempts(t.id).length, max_runs: retryMax, until: t.retry_after }
       : state === 'suspended' ? { station: t.station, waits_for: t.waiting_on }
-      : state === 'closed' ? { at: null, end: t.station }
+      : state === 'closed' ? { at: end?.closed_at ?? null, end: end ? end.final_station ?? end.closed_as : t.station }
       : {};
     const req = requires.get(t.id) ?? [];
     rows.push({
-      ticket_id: t.id, title: t.title, course: t.course_id, requires: req, requires_unmet: req.filter((r) => !held.has(r)),
+      ticket_id: t.id, title: t.title, course: end?.course_id ?? t.course_id, requires: req, requires_unmet: req.filter((r) => !held.has(r)),
       tags: list(t.tags), order: t.ord, rank: t.rank, to_end: t.to_end, ready_since: t.ready_since, parent: t.parent, expedite: !!t.expedite || !!t.o_expedite,
-      position: t.station == null ? null : { station: t.station, path_len: t.path_len ?? 0, next_leg: t.next_leg },
-      state, reasons, detail,
+      position: end?.final_station != null ? { station: end.final_station, path_len: end.path_len ?? 0, next_leg: null }
+        : t.station == null ? null : { station: t.station, path_len: t.path_len ?? 0, next_leg: t.next_leg },
+      state, reasons, detail, closed: facts.closed,
     });
   }
   // A claim on a ticket git has dropped stays (R-BTN-35): its row is the claim alone.
   for (const [id, c] of claims) {
-    if (seen.has(id)) continue;
+    if (seen.has(id) || batonEnds.has(id)) continue;
     seen.add(id);
     const state: TicketState = c.unconfirmed ? 'unconfirmed' : 'running';
     rows.push({
       ticket_id: id, title: null, course: null, requires: [], requires_unmet: [], tags: [], order: null, rank: null, parent: null, expedite: false, position: null,
-      state, reasons: c.unconfirmed && c.active ? ['running'] : [], detail: c.unconfirmed ? unconfirmed(c.unconfirmed) : running(c.active!),
+      state, closed: false, reasons: c.unconfirmed && c.active ? ['running'] : [], detail: c.unconfirmed ? unconfirmed(c.unconfirmed) : running(c.active!),
     });
   }
   const rank = (s: TicketState) => TICKET_STATES.indexOf(s);
   const ready = rows.filter((r) => r.state === 'ready').map((r, i) => ({ ...r, ready_position: i + 1 }));
   const rest = rows.filter((r) => r.state !== 'ready').sort((a, b) => rank(a.state) - rank(b.state) || (a.ticket_id < b.ticket_id ? -1 : a.ticket_id > b.ticket_id ? 1 : 0));
-  const closed: TicketRow[] = cx.sql<{ ticket_id: string; closed_as: string; closed_at: number; parent: string | null }>(
-    'SELECT ticket_id, closed_as, closed_at, parent FROM closed_tickets WHERE ticket_id >= ? AND ticket_id < ? AND closed_at > ? ORDER BY closed_at DESC, ticket_id', lo, hi, now - CLOSED_LISTED_MS)
+  const closed: TicketRow[] = closures
     .filter((c) => !seen.has(c.ticket_id))
     .map((c) => ({
       ticket_id: c.ticket_id, title: null, course: null, requires: [], requires_unmet: [], tags: [], order: null, rank: null, parent: c.parent, expedite: false, position: null,
-      state: 'closed' as const, reasons: [], detail: { at: c.closed_at, end: c.closed_as },
+      state: 'closed' as const, closed: true, reasons: [], detail: { at: c.closed_at, end: c.baton_owned ? c.final_station ?? c.closed_as : c.closed_as },
     }));
   return [...ready, ...rest, ...closed];
 }
@@ -299,7 +309,12 @@ export function withEligible(cx: TicketsCtx, rows: readonly TicketRow[]): Ticket
   const verdicts = cx.core.claims.eligibility(ready, runners.map((w) => w.runner_id));
   return rows.map((r) => {
     const v = verdicts.get(r.ticket_id);
-    return v ? { ...r, eligible_runners: v.eligible.map((id) => byId.get(id)!), failed_rule: v.failed_rule } : r;
+    return v ? {
+      ...r, eligible_runners: v.eligible.map((id) => byId.get(id)!), failed_rule: v.failed_rule,
+      ...(v.protocolRefusals ? { protocol_refusals: v.protocolRefusals.map(({ runnerId, missing }) => ({
+        ...byId.get(runnerId)!, missing_protocol: missing,
+      })) } : {}),
+    } : r;
   });
 }
 
