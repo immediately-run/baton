@@ -7,7 +7,7 @@ description: "Replace legacy bearer and seeded SSH runner credentials without wi
 
 **Status:** for owner ruling. This design changes no running instance. Implementation follows
 only after the owner merges it. It supersedes the proposed sequence in
-[Bearer-key migration](../BATON_SPEC_HISTORY.md#migrations), not the ordinary SSH and API-key
+[Bearer-key migration](../BATON_SPEC_HISTORY.md#migrations-the-implementation-still-carries), not the ordinary SSH and API-key
 rules in [R-BTN-159](../BATON_SPEC/11-people.md#sec-11-1).
 
 ## How the runner gets its key
