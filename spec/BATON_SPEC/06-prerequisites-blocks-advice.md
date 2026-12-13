@@ -241,12 +241,14 @@ Not built, each a design its rule below still states:
     administrator, `baton admin reading set <instance> …` (R-BTN-127), `POST /v1/admin/readings`:
     any registered instance, as one more source, writer class `admin`.
   - **Readings** name their `detail`'s schema (≤ 4 KB, R-BTN-108's validator). A `state`
-    reading `{instance, available, until?, valid_for, detail?}` has `valid_for` ≤ 24 hours
+    reading `{instance, available, until?, valid_for_s, detail?}` has `valid_for_s` ≤ 24 hours
     (default 1 hour), ≤ 1 hour from a runner credential, and `until` no later than its end; an
     unavailable reading with `until` lapses at the earlier of the two. A runner posts one on
     meeting a limit (the reset as `until`) and on succeeding after one (R-BTN-121). A `measure`
-    reading carries `detail` only, `valid_for` ≤ 31 days, and never affects state. A runner
-    session posts at most one reading per instance a minute.
+    reading carries `detail` only, `valid_for_s` ≤ 31 days, and never affects state. A runner
+    session posts at most one reading per instance a minute. During the R-BTN-197 client
+    transition, every reading route also reads the legacy `valid_for` in seconds;
+    `valid_for_s` wins if both are supplied.
   - **Kept per source.** Per instance: the latest reading of each source — an
     administrator, a runner session by its `runners` row, or a probe key — each lapsing on
     its own; at most 8 sources per credential, a ninth replacing that credential's oldest.
@@ -289,16 +291,20 @@ Not built, each a design its rule below still states:
     leg, its previous answer stays in history and does not close the new question. The entry
     also offers `park`, which holds the ticket (R-BTN-12; not built, B-544).
   - **A question from a leg's output.** A person's leg may declare `"question_from"`, a list of
-    `{"output": <name>, "option"?: <id>}`, each `option` one of its own `options`. When the leg
-    becomes the queued leg, Baton builds its question from the first entry whose output the run
-    whose arrival placed the ticket at its station returned inline (R-BTN-108), of schema
+    `{"leg": <producing runner leg>, "output": <name>, "option"?: <id>, "scoped_option"?: <id>}`.
+    An older entry without a `leg` is inert. When the person leg becomes queued, Baton builds
+    its question from the first entry matching the arrival run's recorded leg and an output it
+    returned inline (R-BTN-108), of schema
     `std:review-question@1` for an entry with an `option` and `std:owner-question@1` for one
     without. The output's `finding` and `question` are the question's text. An entry with an
     `option` replaces that option with one option per entry of the output's `options`,
     `<option>-<i>` (from 1), each reaching the named option's outcome, granting what it `grants`
     (R-BTN-63), and shown with the entry's
-    text, the output's `recommended` entry marked; one without leaves the leg's own options. The
-    leg's text never adds an option or chooses an outcome: the course does. When that run
+    text, the output's `recommended` entry marked. A `scoped_option` entry instead uses
+    `std:head-question@1` and requires `answer_source: person`. It names a declared option shown
+    and accepted only for that inline question. The applied answer's `ref` names the output and
+    run and includes the SHA-256 digest of the sorted head list serialized as JSON. The leg's
+    text never adds an option or chooses an outcome: the course does. When that run
     returned none of the named outputs inline in its schema, Baton builds no question from it.
   - **Which question.** A queued person's leg has at most one question, the first that applies:
     the `detail` of the end whose `error.needs-person` queued the leg (R-BTN-195); the one Baton
@@ -598,8 +604,8 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
 - **`release`.** The runner stops the leg as R-BTN-119 describes, leaves its work in git with
   the hand-off (R-BTN-44),
   ends the claim `released:<reason>` (§9) and acknowledges. A delivered `release` unacknowledged
-  for 2 hours is reaped by the alarm with a fence (R-BTN-19); a `leg-timeout` release is reaped
-  as R-BTN-90 says.
+  for the §9.5 acknowledgment window is reaped by the alarm with a fence (R-BTN-19);
+  R-BTN-90 gives the attempt accounting for `leg-timeout`.
 - **Expiry.** A reaped runner's `pending` and `delivered` messages become `expired`.
 
 ### 6.10 How a leg runs: the course's choice

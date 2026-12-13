@@ -1,3 +1,5 @@
+import type { Backoff } from './backoff';
+import type { RetryPolicy } from './attempts';
 import { DECISION_ID, DECISION_TYPE_NAME, OWNER_QUESTION_SCHEMA, REVIEW_QUESTION_SCHEMA } from './decisionTypes';
 export { DECISION_TYPE_NAME, OWNER_QUESTION_SCHEMA, REVIEW_QUESTION_SCHEMA } from './decisionTypes';
 // validate.ts — every rule for untrusted runner and owner input (BATON_SPEC §10.4, §6.8, §6.9,
@@ -5,13 +7,13 @@ export { DECISION_TYPE_NAME, OWNER_QUESTION_SCHEMA, REVIEW_QUESTION_SCHEMA } fro
 // refused with `invalid-params` naming the field, never trimmed into shape.
 import { BatonError, RECOMMENDED_CLIENT } from './http';
 import { gitPointer, S3_POINTER } from './contractPointers';
-import { FREE_TEXT_MAX, isFreeText } from './text';
+import { END_DETAIL_MAX, FREE_TEXT_MAX, isFreeText } from './text';
 import { COURSE_ID, RESOURCE_NAME } from './course';
 import { CONDITION_TYPE, CONDITION_TYPE_MAX, RESTART_ID, SEVERITIES, isCoreOnly, restartFault } from './conditionTypes';
 import type { WorkAttestation } from './attestations';
 import { parseSchemaId, VALUE_MAX_BYTES } from '../shared/schema.mjs';
 import { CLIENT_VERSION_MAX, compareVersions, parseVersion } from '../shared/versions.mjs';
-import { ROLES } from '../shared/vocabulary.mjs';
+import { MAX_CLAIMS_CAP, ROLES } from '../shared/vocabulary.mjs';
 import type { RunnerProtocol } from '../shared/runnerProtocol';
 import type { ForgeDispatch } from './ports';
 import { isDependencyAnswerId } from './decisionTypes';
@@ -358,8 +360,6 @@ export interface TranscriptReport { index?: number; repo: string; path: string; 
 /** §6.6 R-BTN-9: the runner declares its lease timeout, clamped to [900, 86400] s, default 900. */
 export const clampLease = (s: unknown) => (typeof s === 'number' && Number.isFinite(s) ? Math.min(86400, Math.max(900, Math.round(s))) : 900);
 
-/** R-BTN-4 (B-188): the most claims a runner may declare it runs at once, and a grant allow. */
-export const MAX_CLAIMS_CAP = 32;
 /** R-BTN-4: the runner's declared `concurrency`, clamped to [0, 32], default 1 — clamped, never
  *  refused, since a refused heartbeat would stop `last_seen_at` and get a live runner reaped. */
 export const clampConcurrency = (n: unknown) => (isInt(n) ? Math.min(MAX_CLAIMS_CAP, Math.max(0, n as number)) : 1);
@@ -1011,7 +1011,7 @@ export function checkEnd(body: unknown): End {
   const reached = optional(b.reached, matches(COURSE_ID, 'reached')) ?? null;
   if (suspended_at && reached && reached !== suspended_at) bad('reached', `a suspended:${suspended_at} end rests at ${suspended_at}`);
   const next = optional(b.next, matches(COURSE_ID, 'next')) ?? null;
-  const detail = b.detail === undefined || b.detail === null ? null : isFreeText(b.detail, 200) ? (b.detail as string) : bad('detail', 'must be §10.4 free text of at most 200 characters');
+  const detail = b.detail === undefined || b.detail === null ? null : isFreeText(b.detail, END_DETAIL_MAX) ? b.detail : bad('detail', `must be §10.4 free text of at most ${END_DETAIL_MAX} characters`);
   const unsupported = reason === 'released:unsupported'
     ? isProtocolEntry(b.unsupported) ? b.unsupported : bad('unsupported', 'must be a name@version of at most 112 characters')
     : b.unsupported === undefined ? null : bad('unsupported', 'only a released:unsupported end carries an entry');
@@ -1597,7 +1597,7 @@ export const isInstanceName = (v: unknown): v is string => typeof v === 'string'
 const RETIRED_READING = ['nonce', 'signature'] as const;
 
 /** One reading's envelope (R-BTN-76, R-BTN-101), checked before any write; `detail` against its
- *  resources' schema is the caller's, which knows them. `valid_for` is seconds. `retired` names
+ *  resources' schema is the caller's, which knows them. `valid_for_s` is seconds. `retired` names
  *  the fields the post carried that the window still reads (never a refusal of the reading). */
 export interface Reading {
   instance: string;
@@ -1611,17 +1611,18 @@ export interface Reading {
 export function checkReading(v: unknown, field: string, maxStateS: number): Reading {
   if (!isObj(v)) bad(field, 'must be an object');
   const r = v as Record<string, unknown>;
-  for (const k of Object.keys(r)) if (!['instance', 'kind', 'available', 'until', 'valid_for', 'detail', ...RETIRED_READING].includes(k)) bad(`${field}.${k}`, 'is not a reading field');
+  for (const k of Object.keys(r)) if (!['instance', 'kind', 'available', 'until', 'valid_for_s', 'valid_for', 'detail', ...RETIRED_READING].includes(k)) bad(`${field}.${k}`, 'is not a reading field');
   if (!isInstanceName(r.instance)) bad(`${field}.instance`, 'must be an instance name');
-  const retired = RETIRED_READING.filter((k) => r[k] !== undefined);
+  const retired = [...RETIRED_READING, 'valid_for'].filter((k) => r[k] !== undefined);
   const raw = r.kind ?? 'state';
   if (raw !== 'state' && raw !== 'measure') bad(`${field}.kind`, "must be 'state' or 'measure'");
   const kind = raw as Reading['kind'];
   const max = kind === 'measure' ? VALID_FOR.measure_s : maxStateS;
-  const valid = r.valid_for ?? VALID_FOR.default_s;
-  if (!Number.isSafeInteger(valid) || (valid as number) < 1 || (valid as number) > max) bad(`${field}.valid_for`, `must be 1 to ${max} seconds`);
+  // Keep the old spelling until the client floor excludes clients that send it.
+  const valid = r.valid_for_s !== undefined ? r.valid_for_s : r.valid_for ?? VALID_FOR.default_s;
+  if (!Number.isSafeInteger(valid) || (valid as number) < 1 || (valid as number) > max) bad(`${field}.valid_for_s`, `must be 1 to ${max} seconds`);
   if (kind === 'measure') {
-    if (r.available !== undefined || r.until !== undefined) bad(field, 'a measure carries only detail and valid_for');
+    if (r.available !== undefined || r.until !== undefined) bad(field, 'a measure carries only detail and valid_for_s');
     if (r.detail === undefined) bad(`${field}.detail`, 'a measure carries a detail');
     return { instance: r.instance as string, kind, available: null, until: null, valid_for_s: valid as number, detail: r.detail, retired };
   }
@@ -1784,4 +1785,22 @@ export function checkNoticeClaim(v: unknown): number {
   if (b.limit === undefined) return CLAIM_MAX;
   if (!Number.isInteger(b.limit) || (b.limit as number) < 1 || (b.limit as number) > CLAIM_MAX) bad('limit', `must be an integer from 1 to ${CLAIM_MAX}`);
   return b.limit as number;
+}
+
+/** The arena retry setting (R-BTN-23). Stored historical decisions are not revalidated. */
+export function checkRetry(value: unknown): RetryPolicy {
+  if (!isObj(value) || Object.keys(value).some((k) => k !== 'backoff' && k !== 'max_failed')) return bad('retry', 'must be {backoff, max_failed}');
+  const max = value.max_failed;
+  if (typeof max !== 'number' || !Number.isInteger(max) || max < 1 || max > 10) return bad('retry.max_failed', 'must be an integer from 1 to 10');
+  return { backoff: checkBackoff(value.backoff, 'retry.backoff'), max_failed: max };
+}
+
+export function checkBackoff(value: unknown, field: string): Backoff {
+  if (!isObj(value) || Object.keys(value).some((k) => !['first_s', 'factor', 'cap_s'].includes(k))) return bad(field, 'must be {first_s, factor, cap_s}');
+  const { first_s, factor, cap_s } = value;
+  if (typeof first_s !== 'number' || !Number.isFinite(first_s) || first_s < 60 || first_s > 30 * 86400) return bad(`${field}.first_s`, 'must be seconds from 60 to 2592000');
+  if (typeof cap_s !== 'number' || !Number.isFinite(cap_s) || cap_s < first_s || cap_s > 30 * 86400) return bad(`${field}.cap_s`, 'must be seconds from first_s to 2592000');
+  // Legacy lists need not ascend; their second/first ratio may be less than one.
+  if (typeof factor !== 'number' || !Number.isFinite(factor) || factor <= 0) return bad(`${field}.factor`, 'must be a finite positive number');
+  return { first_s, factor, cap_s };
 }

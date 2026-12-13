@@ -137,6 +137,11 @@ export const STD = Object.freeze({
     ...closed({ question: str({ minLength: 1, maxLength: 300 }), finding: str({ minLength: 1, maxLength: 300 }) }, ['question']),
     'x-baton-view': { title: '{/question}', fields: [{ label: 'finding', pointer: '/finding', as: 'text' }] },
   },
+  'std:head-question@1': {
+    ...closed({ question: str(), heads: { type: 'array', minItems: 2, maxItems: 24,
+      items: str({ maxLength: 96, pattern: '^[A-Za-z0-9._:#/-]+@[0-9a-f]{40}([0-9a-f]{24})?$' }) } }, ['question', 'heads']),
+    'x-baton-view': { title: '{/question}' },
+  },
   'std:review-question@1': {
     ...closed({
       finding: str({ maxLength: 300 }), question: str({ maxLength: 300 }),
