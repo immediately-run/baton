@@ -5,13 +5,13 @@ description: "A runner older than the legs it ran lost three owner questions as 
 
 # Proposal — version skew between legs, runners and Baton
 
-**Status:** proposed, not built; decisions D1 to D4 taken on 2026-12-03 (the owner accepted every
-recommendation). Drafted on 2026-12-03 from the protocol-skew handoff
+**Status:** scheduled — [B-477](../../tickets/B-477.mdx), [B-478](../../tickets/B-478.mdx), [B-479](../../tickets/B-479.mdx)
+
+[B-476](../../tickets/archive/B-476.mdx) is built. Decisions D1 to D4 taken on 2026-12-03 (the
+owner accepted every recommendation). Drafted on 2026-12-03 from the protocol-skew handoff
 ([#612](https://github.com/immediately-run/baton/pull/612),
 `docs/plans/handoff-2026-12-03-protocol-skew.mdx`) and revised after three adversarial reviews.
-The four tickets are [B-476](../../tickets/archive/B-476.mdx), [B-477](../../tickets/B-477.mdx),
-[B-478](../../tickets/B-478.mdx) and [B-479](../../tickets/B-479.mdx). Nothing here amends
-BATON_SPEC until a ticket lands it.
+Nothing here amends BATON_SPEC until a ticket lands it.
 
 ## What happened
 
@@ -53,27 +53,34 @@ detection."
 
 ## What the gates in place measure
 
-Three mechanisms exist. None caught this, and two could not have.
+Three checks exist, each comparing a different thing, and each is named here for what it
+compares (B-553 renames the built names). None caught this, and two could not have.
 
-- **Course versions (rule 9,
-  [R-BTN-22](../BATON_SPEC/05-courses.md#sec-5-7)).** The runner declares the `version` its
-  **home checkout** names (`src/runner/main.ts`, `explicitCourses`), not anything about its own
-  code. Bering refreshes its home at every claim, so it would have declared create-pr's newest
+- **`course-too-old`: the course version the runner's checkout names against the course's floor**
+  (rule 9, [R-BTN-22](../BATON_SPEC/05-courses.md#sec-5-7); built as `min_runner_version` and the
+  refusal `stale-skills`). The runner declares the `version` its
+  **arena's checkout** names (`src/runner/main.ts`, `explicitCourses`), not anything about its own
+  code. Bering refreshes its checkout of the arena at every claim, so it would have declared create-pr's newest
   version even if B-437 had raised `min_runner_version`. The rule says so itself: "It gates a
   course's protocol, never runner features, which are `runner:` capabilities (R-BTN-133)."
-- **Client versions ([R-BTN-197](../BATON_SPEC/11-people.md#sec-11-3)).** `Baton-Client`
-  carries the package version, and a working-tree build adds `+dev` with no commit.
+- **`client-too-old`: the client's package version against Baton's `min`**
+  ([R-BTN-197](../BATON_SPEC/11-people.md#sec-11-3)). `Baton-Client` carries the package version, and a working-tree build adds `+dev` with no commit.
   `8cfa45d9` and every later commit up to the next bump report `0.1.5+dev`, and `min` is
   `0.0.0` (`MIN_CLIENT`, `src/core/http.ts`).
-- **`runner:` capabilities ([R-BTN-133](../BATON_SPEC/08-runners.md#sec-8-4)).** This is
-  the right mechanism. A runner declares `runner:<feature>` from its own code, rule 4 refuses a
+- **`missing-capability`: what a leg requires against what the runner declares** (rule 4;
+  `runner:` capabilities, [R-BTN-133](../BATON_SPEC/08-runners.md#sec-8-4)). This is the right
+  mechanism. A runner declares `runner:<feature>` from its own code, rule 4 refuses a
   claim or an `advance` that lacks a required one (`src/core/gates.ts`), and Baton leaves such
   legs out of its recommendations. `runner:claim-evidence` works this way today
   (`src/runner/sidecar.ts`, create-pr's `archive` leg). B-437 needed a `runner:` requirement on
   `review` and `fix`, and nobody typed one.
 
 **So the gap is not a missing gate. Both sides of the declaration were maintained by hand, and
-the hand forgot.** This proposal keeps the gate Baton has and computes both sides of it.
+the hand forgot.** This proposal keeps the gate Baton has and computes both sides of it. When it
+lands, `course-too-old` retires: a course's protocol is its legs' computed needs, so rule 9,
+`min_runner_version` and `stale-skills` go (B-553). It adds no fourth check a person sees:
+whatever a runner, a course file or Baton lacks is shown as `missing-capability`, naming the
+entry and the side that lacks it.
 
 ## The design
 
@@ -103,8 +110,9 @@ runner's channel refuses unknown result fields (`unexpected field in channel res
 field one side starts sending is useless to a reader that ignores it.
 
 The runner–Baton HTTP API keeps R-BTN-197's semver plus fixtures (part 6), with one change:
-Baton's refusals add fields rather than codes (part 4), because a runner meeting a `rule_code`
-it does not know rethrows and is reaped (`finish`, `claimRun.ts`). The handoff's "Baton states
+Baton's refusals carry B-548's one envelope (a class, one `reason` word from one list, one
+`retry_at`), added beside today's `code` and `rule_code` before any code changes, because a
+runner meeting a `rule_code` it does not know rethrows and is reaped (`finish`, `claimRun.ts`). The handoff's "Baton states
 its API features and a runner refuses to start against one that lacks them" is not taken: one
 Baton deploys from `main` for the whole fleet, so it is the side that moves first (part 6's
 rollout order), and the one case where it lags, a runner ending with a reason Baton does not
@@ -118,10 +126,10 @@ know yet, falls back in place (part 4).
   course pattern (`src/core/course.ts`) refuses `@` and `_`; a test checks every entry's name
   against it and the heartbeat's (`src/core/validate.ts`).
 - **A runner declares every non-baseline entry its code speaks** (decision D4). The list comes
-  from the manifest the runner was built with and from nothing else: no course file, no home
-  refresh, no pinned source. Reading the home's course files instead would fail for an arena
+  from the manifest the runner was built with and from nothing else: no course file, no refresh of
+  the arena's checkout, no pinned source. Reading the arena's course files instead would fail for an arena
   whose course is a pinned `source:`, since the runner resolves those only when the pin is its
-  own commit (`builtInSource`, `src/defaults/sync.ts`), and a busy runner refreshes its home
+  own commit (`builtInSource`, `src/defaults/sync.ts`), and a busy runner refreshes its checkout
   only when idle. The list grows by one capability per protocol change; a test fails once the
   manifest holds more than 32 non-baseline entries, and folding them into a new baseline is then
   an owner decision with its own ticket. Baton's API does not change.
@@ -147,13 +155,13 @@ know yet, falls back in place (part 4).
   (`src/defaults/stubs.ts`) stamps each bundle's first line with its leg's entries
   (`// baton-protocol: …`). The capabilities go into the TypeScript built-in course graphs
   (`src/defaults/course-pr.ts` and its siblings, where `runner:claim-evidence` is typed today),
-  from which the `standard-*` trees are rendered, and into the home's hand-kept
+  from which the `standard-*` trees are rendered, and into the arena's hand-kept
   `.baton/courses/create-pr`. The rebuild of that copy overlaps B-473 (#613), which proposes the
   same command; whichever lands second uses the other's.
 - **Any course is checked.** `baton course test` reads each leg script's stamp, adds the `std:`
   schemas the course file declares together with their bases (`x-baton-base`, followed through
   `baseChain`), and fails when the course file lacks a capability for a non-baseline entry. A
-  script with no stamp, and a home override that the runtime hands `ctx` whole
+  script with no stamp, and an arena override that the runtime hands `ctx` whole
   (`<leg>.run.mjs`), is reported as unchecked, by name; that is a warning, since an arena's own
   scripts may never use the standard runtime.
 - **The CLI says which build it is.** A working-tree build sends
@@ -183,6 +191,10 @@ not:
 
 ### 4. Unknown is not the agent's fault
 
+B-476 built this part. A person sees it as `missing-capability` (part 1's family, not a fourth);
+B-553 folds the built names `released:unsupported`, its `unsupported` field and
+`baton.unsupported` into that family.
+
 - **The runner checks before it runs.** Before the claim's first `advance` into the leg, a
   runner whose code lacks an entry the bundle's stamp names, or whose start path does not build
   a `ctx` entry it names, does not run the leg. It ends the claim `released:unsupported`, with
@@ -195,9 +207,9 @@ not:
   stamp can still name an entry nobody knows, and turn an immediate hold into retries that end
   in a hold: the stamp is repository code, reviewed like the rest.
 - **Baton names what it lacks.** When Baton refuses an output whose `std:` id its library lacks,
-  the refusal keeps `rule_code: output-invalid` and adds `unsupported: "<id>"`. A runner with
-  this change reads the field and ends `released:unsupported`. An older runner sees the code it
-  knows.
+  the refusal keeps `rule_code: output-invalid` and names the id (built as the field
+  `unsupported`; in B-548's envelope, the reason `missing-capability` with the id). A runner with
+  this change reads it and ends `released:unsupported`. An older runner sees the code it knows.
 - **The work is kept.** On that refused path the leg has run, and a released end carries no
   outputs. The runner appends the refused outputs to the run's spool before it ends, so the
   transcript archiver writes them (R-BTN-20), and `baton.unsupported` points at that archive
@@ -221,8 +233,7 @@ not:
 
 - **The block says what to upgrade.** When no live runner declares a protocol capability that a
   ready leg needs, the ticket already gets a capability block
-  ([§6.2](../BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2)), with `baton.unclaimable`
-  after 15 minutes and `baton.capability-missing` after 24 hours. The block's text names the
+  ([§6.2](../BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2)). The block's text names the
   message (`std:review-question@1`), says a runner build lacks it, and lists the live runners
   granted on the repository with their client builds. No new condition is needed: the handoff's
   `baton.unservable` is this block.
@@ -230,7 +241,7 @@ not:
   runner's client build and the protocol capabilities it declares, and mark a runner that lacks
   one a ready ticket needs. Today a runner's `client_version` shows only on Needs you, and only
   below `recommended`.
-- **No folding step yet.** A runner declares every non-baseline entry it speaks, so a home
+- **No folding step yet.** A runner declares every non-baseline entry it speaks, so an arena
   pinned to an older Baton commit keeps working, and nothing needs folding until the list nears
   part 2's bound. A requirement that lands while a claim is held is met at the next `advance`:
   rule 4 refuses it, and the claim suspends rather than fails.
@@ -250,7 +261,7 @@ All of these run offline, with no production access and no credential in CI (dec
   test nothing: the runner imports `src/shared`, where B-437's schema lived. It bundles that old
   tree as its own bundle against the current `node_modules`, as S-BTN-41 bundles the runner
   today, and runs it against this commit's Baton and this commit's `create-pr` bundles, with the
-  home's course over plain git. It is never offered, and never advances into, a leg that needs
+  arena's course over plain git. It is never offered, and never advances into, a leg that needs
   an entry it does not declare, and none of its claims ends `contract-output` for a message it
   does not know. On a PR that adds an entry, this is the test
   that same-commit tests cannot be; where nothing is added, it still guards the runtime against
@@ -264,12 +275,12 @@ All of these run offline, with no production access and no credential in CI (dec
 
 ### 7. Later: a protocol canary
 
-A runner proves the protocol paths at start and daily with a Baton-born ticket
+A runner proves the protocol paths at start and daily with a Baton-created ticket
 ([#610](https://github.com/immediately-run/baton/pull/610)) before it takes real work. Nothing
 else here sees a **change of meaning** that keeps a message's shape. Until the canary exists,
-such a change needs a hand-declared `runner:` feature, as `runner:claim-evidence` is.
-`min_runner_version` cannot carry it, because rule 9 reads the home, not the runner's code.
-The canary is not ticketed here: it waits for Baton-born tickets.
+such a change needs a hand-declared `runner:` feature, as `runner:claim-evidence` is. Rule 9
+could not carry it: it reads the arena's checkout, not the runner's code.
+The canary is not ticketed here: it waits for Baton-created tickets.
 
 ## What changes in the spec
 
@@ -277,11 +288,12 @@ The canary is not ticketed here: it waits for Baton-born tickets.
 |---|---|---|
 | [§9.4](../BATON_SPEC/09-claims.md#sec-9-4) end reasons | add `released:unsupported` with its bounded `unsupported` field: the runner's code lacks an entry the leg's stamp names, or Baton's refusal names an id it lacks; the claim rests where the leg started; a failed attempt of the retried class | B-476 (the end, Baton's refusal), B-477 (the stamp) |
 | [R-BTN-163](../BATON_SPEC/07-conditions.md#sec-7-3) | add `baton.unsupported` to core's conditions | B-476 |
-| [§14](../BATON_SPEC/14-api.md) refusal body | `unsupported: "<id>"` beside `rule_code: output-invalid` | B-476 |
+| [§14](../BATON_SPEC/14-api.md) refusal body | the id Baton lacks beside `rule_code: output-invalid` (built as `unsupported`), and B-548's envelope | B-476, B-548 |
 | [R-BTN-197](../BATON_SPEC/11-people.md#sec-11-3) | a working-tree build appends its commit as build metadata | B-476 |
 | [R-BTN-133](../BATON_SPEC/08-runners.md#sec-8-4) | protocol capabilities, the one home of the name form: the runner declares every non-baseline entry its manifest has, and checks stamps before a leg, on offline orders and on scripts that are not legs | B-477 |
 | [R-BTN-82](../BATON_SPEC/05-courses.md#sec-5-5) | a leg's protocol needs, from its script's stamp and its declared schemas, are R-BTN-133's; the kit checks them | B-477 |
-| [R-BTN-22](../BATON_SPEC/05-courses.md#sec-5-7) | rule 9 reads the home's course version and sees no runner code; runner needs are R-BTN-133's | B-477 |
+| [R-BTN-22](../BATON_SPEC/05-courses.md#sec-5-7), [§6.6](../BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6) rule 9 | retire rule 9, `min_runner_version` and `stale-skills`: a course's protocol is its legs' computed needs (R-BTN-133) | B-477, B-553 |
+| §6.6, §9.4, [R-BTN-197](../BATON_SPEC/11-people.md#sec-11-3) | the version checks named for what they compare: `client-too-old` and `missing-capability`, the `unsupported` end, field and condition shown in the latter | B-553 |
 | [§6.2](../BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2) capability rows | a protocol capability's block names the message and the runners lacking it | B-478 |
 | [§11.4](../BATON_SPEC/11-people.md#sec-11-4) runner cards | client build and protocol capabilities | B-478 |
 | §15 scenarios | contract fixtures; the previous-runner skew scenario | B-479 |
@@ -321,7 +333,7 @@ only the ticket named.
 - **D4 — what a runner declares** (B-477). **(a, decided)** Every non-baseline entry its
   code speaks, bounded by a test at 32 and folded by an owner decision when it nears that: no
   API change, no course reading, and it works for pinned sources and busy runners. (b) Only the
-  entries its home's course files require, as the first draft had it: a shorter list, but a
+  entries its arena's course files require, as the first draft had it: a shorter list, but a
   runner resolves a pinned `source:` course only at its own commit, so arenas on pinned sources
   would never be offered the legs. (c) The heartbeat answer lists what the arena's courses
   require: correct, but an API change. Reversible.
@@ -353,7 +365,7 @@ only the ticket named.
    `offered_leg` through `protocolCtx('fix', …)`. Each throws in every test that
    reaches it until the table lists the entry. The generator then stamps the bundles and writes
    `runner:std:review-question.1` into `review`'s requirements and
-   `runner:ctx:claim-offered-leg.1` into `fix`'s, in the built-in graph and the home's
+   `runner:ctx:claim-offered-leg.1` into `fix`'s, in the built-in graph and the arena's
    `create-pr`. Had the generator not run, B-477's test that the course files match the computed
    needs would have failed the PR's `npm test`.
 3. The previous-runner scenario runs the runner from the commit before B-437's, which does not declare the
@@ -363,7 +375,7 @@ only the ticket named.
    capability. So does every runner older than the manifest, so `review` and `fix` wait for
    upgraded runners: that is the cost of the rollout, stated in `DEVELOPMENT.md`. It keeps running every other leg, and `review` and `fix` go to an upgraded
    runner. If none is live, each ticket shows a capability block naming `std:review-question@1`
-   and bering's build, and `baton.unclaimable` follows at 15 minutes.
+   and bering's build.
 5. No `review` runs on a runner that cannot carry its question, so none is lost, and no agent
    is blamed. The supervising session restarts bering on a
    newer commit, as it did on 2026-12-03.

@@ -1,27 +1,25 @@
 ---
 title: "4. Tickets, syncs and the board"
-description: "A repository describes itself in its .baton/ folder."
+description: "An arena describes itself in its .baton/ folder."
 ---
 ## 4. Tickets, syncs and the board
 
-A repository describes itself in its `.baton/` folder. Its **sync** — `baton repo sync`, however
-it is triggered (R-BTN-94, R-BTN-105) — reads the tickets from the ticket source and their
+An arena describes itself in its `.baton/` folder. Its **sync** — `baton repo sync`, whoever
+runs it (R-BTN-94, R-BTN-105) — reads the tickets from the ticket source and their
 courses' evidence from git, and posts a **board** to Baton. Baton keeps the board as a cache of
 both at the posted commit (R-BTN-35) and orders boards by compare-and-set and observation
 numbers.
 
 ### 4.1 The `.baton/` folder and the registry
 
-- **R-BTN-51 (the `.baton/` folder).** `status: partly B-353` A registered repository describes itself in one folder
-  at its root:
+- **R-BTN-51 (the `.baton/` folder).** `status: partly B-353` An arena describes itself in one folder
+  at its config repository's root:
 
   ```
   .baton/
-    baton.json          # baton_url; courses: [{id, version, min_runner_version, skill?, step_kinds,
-                        #   branch_pattern, previous_branch_pattern?,
-                        #   protocol_files, source?, facts?}];
-                        #   and the CLI's settings (R-BTN-74): items, default_course, repos,
-                        #   agent_command, agent_wrapper, check, ticket_prefix, legacy_ids,
+    baton.json          # baton_url; courses: [{id, source?, ...explicit overrides}] (R-BTN-134);
+                        #   and the CLI's settings (R-BTN-74): default_course, repos,
+                        #   agent_command, agent_wrapper, check, legacy_ids,
                         #   prefixes, project, tags, projects
     tickets.mjs         # optional ticket source; absent, the CLI's markdown source (R-BTN-74)
     courses/<course>/   # an own course; a sourced course's course.json is its source's (R-BTN-134)
@@ -36,20 +34,19 @@ numbers.
   ```
 
   - `course.json` is the course's whole state machine; `baton.json` names courses and
-    settings, never a leg's stations, edges or contract. Per-leg settings, `imports`,
-    `executor_schema` and condition bindings in `baton.json` are proposed
-    ([courses](../proposals/courses.md), [checks and executors](../proposals/checks-and-executors.md),
-    [conditions](../proposals/conditions.md)).
+    settings, never a leg's stations, edges or contract. Per-leg settings, `imports` and
+    `executor_schema` in `baton.json` are proposed ([courses](../proposals/courses.md),
+    [executors and runner designs](../proposals/checks-and-executors.md)).
   - `branch_pattern` (default `claude/{ticket}-*`; grammar in R-BTN-141) maps a pushed branch
     to the course's tickets for the branch-holder query (§9) and finds an earlier attempt's
-    branch (R-BTN-25). Without `{repository}`, a branch may map to tickets of two repositories,
+    branch (R-BTN-25). Without `{repository}`, a branch may map to tickets of two arenas,
     and the query fails safe (a push is refused while either is held by another).
     `previous_branch_pattern` stays matched by the query and the local branch check until the
     course's author drops it.
   - `protocol_files`: the paths whose change bumps `version` (R-BTN-22).
 
 - **R-BTN-48 (a ticket names its course; Baton does not know what the course does).** `status: built` Each
-  repository's sync posts a **registry** from `.baton/baton.json`: per course, the fields of
+  arena's sync posts a **registry** from `.baton/baton.json`: per course, the fields of
   R-BTN-51 and its course file (§4.4). Each ticket names its course. Course logic runs outside
   Baton, in the sync's station function (R-BTN-39, R-BTN-74); Baton validates every station and
   leg name it receives against the course file (R-BTN-69) and never reads a marker, review or
@@ -59,7 +56,7 @@ numbers.
 ### 4.2 What a sync runs
 
 - **R-BTN-74 (the ticket source and the station function, with defaults).** `status: partly B-112 B-356` `baton repo sync`
-  builds the board post from two pieces of repository code. `course.json` is always the
+  builds the board post from two pieces of arena code. `course.json` is always the
   commit's own (or its source's): the sync posts and `baton runner start` loads the same file.
   - **The ticket source**, `.baton/tickets.mjs`, reads one ticket store — a git folder, an
     issue tracker, a table — and decides what a ticket is and how tickets rank. Its default
@@ -100,12 +97,20 @@ numbers.
     and `course_data` keyed by course id. It posts no readiness and no
     time to wait: which leg runs next, and when, is the course's selector's (R-BTN-205), over
     what the sync attested.
-  - **CLI default ticket sources** (`src/defaults/`), used when the repository has no
-    `tickets.mjs`: **markdown** (below) and **`changes`**, one check ticket per open change
-    (R-BTN-114). `baton repo init --eject tickets` copies the markdown source into `.baton/`.
+  - **CLI default ticket source** (`src/defaults/`), used when the config repository has no
+    `tickets.mjs`: **markdown** (below). `baton repo init --eject tickets` copies it into
+    `.baton/`.
     Defaults are CLI code run in the sync, never core: `src/core/` may not import
     `src/defaults/`.
-  - **The markdown source.** Every `*.md` or `*.mdx` under `items` (default `tickets/`) whose
+  - **The markdown source.** The sync reads `.dibber/config.json` at the commit it posts;
+    `store` sets the folder (default `tickets/`) and `prefix` sets the allocating prefix (default
+    `B` for Baton's coordinator). Baton does not run code named by that file. Without the file,
+    the CLI still reads the legacy `items` and `ticket_prefix` settings; the refusal of these
+    keys waits for all registered arenas to migrate (B-558). A custom source still receives
+    `items` from Baton settings unless its default export declares `dibberStore: true`, as the
+    ejected Markdown reader does. That declaration means it reads its tickets from the Dibber
+    store and uses the same folder selection as the default reader.
+    Every `*.md` or `*.mdx` under the store whose
     frontmatter has an `id`, no `page` (Dibber's page marker), and either omits `kind` or sets it
     to `ticket` is a ticket. It is
     **pinned**: a live ticket's `version` is its
@@ -115,39 +120,66 @@ numbers.
     | field | posted as |
     |---|---|
     | `id`, `title`, `parent` (R-BTN-86), `not_before` (R-BTN-89) | the same |
-    | `status` | `done` → `closed` as done; `withdrawn`, `superseded`, `deferred` → `closed` as withdrawn; any other → live, in `display.status` |
+    | `status` | `done` → `closed` as done only in an uncoordinated store or a legacy archive; `withdrawn`, `superseded`, `deferred` → `closed` as withdrawn; `orchestrator` ([R-DIB-6](https://github.com/immediately-run/dibber/blob/main/SPEC.md#3-frontmatter)) → live, with `orchestrator` in `display.status` and Baton providing the displayed workflow status; any other → live, in `display.status` |
     | `course` | `course_id` (default `default_course`, else `create-pr`) |
     | `requires` | capability names, expanded |
-    | `tags` | `EXPEDITE` → `expedite`; `OP` → `human-operator` in `requires` |
-    | `depends_on` | `depends_at: {ticket, done: true, leg: <the course's start_leg>}` per id (R-BTN-120); a qualified id (§3.1) is posted as written |
-    | `needs` | `outside_needs` (R-BTN-120); one entry per `release:package@version` or `person:text` in the frontmatter list |
+    | `tags` | `EXPEDITE` → `expedite`; `OP` → `human-operator` in `requires`, counted where R-BTN-121 counts it |
+    | `depends_on` | `depends_at` entries for the start leg (R-BTN-120) |
+    | `waits_for` | `depends_at` entries for every leg (R-BTN-120) |
+    | `needs` | `outside_needs` (R-BTN-120); frontmatter entries are `release:<release spec>` or `person:text` |
     | `repos` | forge paths, short names resolved through the `repos` setting (`owner/name` stands) |
     | `order` | `rank` (by `order`, then id) |
     | `prs`, `answer` | never posted: the ticket's sync-local `fields` (R-BTN-33); its `course` is `{}` |
 
-    The sync reads exact release versions from the public npm registry, anonymously and without
-    following redirects. A lookup that cannot confirm the exact version posts it unmet. The sync
-    checks again even at the same git revision; a registry observation does not change the ticket
-    version. The sync does not read or post whether a person need was met.
+    In a Dibber store whose `.dibber/config.json` names Baton as coordinator, live tickets say
+    `status: orchestrator`; `dibber migrate --to-orchestrator` moves the store to that convention.
+
+    **Closure in a store Baton coordinates.** In a Dibber store that names Baton as its
+    coordinator (`coordinator.status` in `.dibber/config.json` names Baton's CLI), Baton's
+    end station closes the ticket: a ticket that reaches an end station of its
+    course is closed as done in Baton's record, and nothing is written to the store. The file
+    stays where it is and keeps its `status`; no `status: done` and no move are pushed after a
+    merge. The store writes only a withdrawal, posted as `closed`, and a live post of a ticket
+    Baton closed does not reopen it. Any other store closes a ticket by what its source posts: the
+    markdown source by `status`, as the table says.
+
+    The sync observes `npm` at `https://registry.npmjs.org`, requiring the exact package and
+    version, and `go` at `https://proxy.golang.org/<case-escaped module>/@v/<version>.info`,
+    requiring the exact `Version`. Both reads are anonymous, with a timeout and no redirects,
+    and read no registry configuration from the checkout. For `repo`, Baton observes the
+    release while accepting the board post and does not trust a posted `met`. The target must
+    be live-registered and visible or consented under §3.1. The reader supports GitHub.com
+    registrations with an immutable repository id (R-BTN-138): it reads the exact published
+    release tag, not a git tag or draft, at `https://api.github.com` with the server's GitHub
+    App token narrowed to that repository and `contents: read`. No forge credential reaches
+    the sync. No lookup follows redirects or reads a host from the ticket.
+
+    A lookup that cannot confirm the exact version leaves the need unmet, including an
+    unsupported forge, missing App access or a target without visibility or consent. A
+    registered release's observation only counts while that target is live and accessible
+    to the dependent under §3.1. Every sync checks again, even at the same git revision;
+    release observations do not change the ticket version. The sync does not read or post
+    whether a person need was met.
 
     Other fields are ignored. Two files with one `id`, a `repos` name with no mapping, or an
     `order` that is not a number fail the sync: nothing is posted and the run names the file.
     The default markdown sync names each live ticket with no order in its output. A custom
     Markdown reader can opt into the same reporting with `reportUnranked: true` on its default
     export (posted as the `report-unranked` sync feature), without changing its source identity.
-    An accepted reading that reports missing ranks raises one repository `baton.unranked` notice
+    An accepted reading that reports missing ranks raises one arena `baton.unranked` notice
     (R-BTN-163), with their count and up to 50 local ids; it closes when none remain. This never
     changes eligibility or order.
-  - **`baton ticket check [--repo DIR] [--quiet]`** (R-BTN-127) reads the source as a sync does
+  - **`baton tickets check [--repo DIR] [--quiet]`** (R-BTN-127) reads the source as a sync does
     and checks what it would post. It never posts or writes. Exit 1 with one `path: message`
     line per finding, 0 with none, 2 for an unreadable root or a malformed `baton.json`. The
     `check` settings are in `.baton/baton.json`, each off by default. Findings:
     - the source's own refusals and the board post's validation (§4.4);
-    - a `depends_on` entry that names no live or closed ticket of this repository (another
-      repository's qualified id is the sync's to resolve, §4.4);
-    - with `check.depends_line`, a markdown ticket whose `**Depends on:**` body line — it runs
-      to the next blank line or `**Label:**` line — differs from its `depends_on`; a ticket
-      with no such line is not compared;
+    - a `depends_on` or `waits_for` entry that names no live or closed ticket of this arena
+      (another arena's qualified id is the sync's to resolve, §4.4), or a cycle across the two lists,
+      except the file-only checks delegated to Dibber below;
+    - for a store without Dibber configuration, with `check.depends_line`, a markdown ticket whose
+      `**Depends on:**` body line — it runs to the next blank line or `**Label:**` line — differs
+      from its `depends_on`; a ticket with no such line is not compared;
     - with `check.sections_since: "<YYYY-MM-DD>"`, a live ticket filed on or after that day
       whose `### Trust` or `### Invariants` section is absent, empty or a `_(…)_` placeholder.
       Not judged: a page (any `page`, or the older `kind: project`), a request ticket
@@ -155,6 +187,15 @@ numbers.
     - with `check.sections_from_id: "<prefix>-<n>"` beside it, a live ticket under that prefix
       numbered `n` or above that has no `_filed` line;
     - a `HOW-TICKETS-WORK.md` that differs from the release's text.
+
+    For the default reader or a custom reader declaring `dibberStore: true`, when Dibber is
+    configured, `dibber check` checks the store schema, duplicate file ids, the dependency line,
+    and missing unqualified `depends_on` targets and cycles in the store's files. If duplicate
+    Dibber ticket files stop the reader, Baton's check reports that no projection was checked
+    and defers the file finding to Dibber; the sync still refuses the projection.
+    Baton's check still validates the source and its board projection, including projected
+    dependencies whose target exists in the store but is absent from the projection, leg waits,
+    self-qualified targets, and cycles not wholly declared by the store's unqualified dependencies.
 
     A ticket's filing day is its `## Status` `_filed YYYY-MM-DD` line, else the author day of
     its file's first commit, else today; the sections check takes the later of the line and
@@ -174,28 +215,37 @@ numbers.
     `dibber set <id> --note "rules re-read: <ids>"` writes, `_YYYY-MM-DD: rules re-read: <ids>._`.
     The `_filed` line, `tags: [request]` and the `rules re-read` notes are claims anyone who
     can push can write; the check verifies their form alone.
-  - **`baton ticket check <id> --claimable [-i KEY] [--url URL] [--offline]`** reads what a
+  - **`baton tickets check <id> --claimable [-i KEY] [--url URL] [--offline]`** reads what a
     claim must know before Dibber writes it, and writes nothing. It reads the ticket at the
     fetched default head and Baton's position of it (the board's station, ready leg and holders,
     the history's `resume`, the branch-holder query). It is not claimable, exit 1 naming why,
     when: another live claim holds it or its branch; it is not `available` in git, Baton's
     position past its course's start overriding only a false `available`, never `in-progress`,
     `in-review`, a parked or a closed status; a `depends_on` entry is not done (archived, or
-    `done` or `superseded`; a qualified one read at the target repository's default branch,
-    found through the `repos` setting); or its body cites a rule amended since it answered for
+    `done` or `superseded`; a qualified one read at the target arena's config repository's
+    default branch, found through the `repos` setting); or its body cites a rule amended since it answered for
     it (the check's reading), naming each id until a `rules re-read` note names it. Claimable,
     exit 0, it prints the claim to make (`dibber claim <id>`) and, for a ticket Baton holds past
     its start, the takeover: the station, the ready leg, every PR Baton's record holds (each one
     the file lacks with its `dibber set <id> --pr <url>`), and each branch to continue on. A read
     Baton does not answer exits 2, unless `--offline`, which judges git's word alone and says so.
+    In a store Baton coordinates, the check ignores live status and git's dependency state.
+    It requires Baton's ready leg, reports a withdrawal, and tells the caller to take the leg
+    through a Baton runner. `--offline` cannot judge readiness.
+  - **`baton tickets status --coordinator [<id>…] [-i KEY] [--url URL]`** reads the arena in force
+    with the caller's own key and prints one JSON object with `tickets` keyed by requested local
+    id. Each known entry has `state` (Baton's ticket state), `closed` (a boolean) and `reason`
+    (the recorded closing outcome where known). It omits unknown ids and refuses an unanswered
+    read. `baton repo init` names this command alongside `coordinator.next` (R-BTN-199).
   - **Ticket files are Dibber's to write.** Baton's CLI files no ticket and writes no status:
-    `baton ticket new | claim | set | done` are refused, each naming its `dibber` command. A
+    `baton tickets new | claim | set | done` are refused, each naming its `dibber` command. A
     ticket is filed with `dibber new`, under the whole id Dibber's coordinator gives
     (R-BTN-199), which Dibber takes as it is, and its status written with `dibber claim | set | done`.
-    - `baton repo init` writes `.dibber/config.json` beside `.baton/baton.json`: `store` from
-      `items`, `prefix` from `ticket_prefix`, and `coordinator.next`,
+    - `baton repo init` writes `.dibber/config.json` beside `.baton/baton.json`: `store`,
+      `prefix`, and `coordinator.next`,
       `baton tickets next ticket-<prefix> --coordinator` run from the release's package. Over an existing file it adds what is
-      missing, never overwrites a value, and says what it changed.
+      missing, never overwrites a value, and says what it changed. It copies legacy
+      `items` and `ticket_prefix` into missing store settings when migrating an existing arena.
     - A course leg that files or changes a ticket runs the `dibber` its stub pins, handed to its
       agent as `BATON_DIBBER`: the host's `BATON_DIBBER`, else the release version
       `.baton/baton.json`'s `dibber` names, else the release's own; never a command a ticket or a
@@ -203,22 +253,22 @@ numbers.
       later); `baton repo init` says so when `dibber` names an older one. The leg commits and pushes what Dibber wrote by its course's route: a
       `bug-report` filing alone, on `baton-ticket/<id>` — a reserved namespace no `branch_pattern`
       may match (R-BTN-190). A leg's close still writes its marker keys itself (R-BTN-83).
-  - A post whose ticket is `available` in git while placed past its course's start is logged
-      `position-disagrees` (R-BTN-85).
   - **The "How tickets work" page.** `baton repo init` writes `HOW-TICKETS-WORK.md` into the
-    items folder, the same text in every repository but for the id prefix, legacy patterns and
-    default project read from its `.baton/baton.json`, and writes it again when it differs.
+    store, the same text in every config repository but for the store settings, legacy patterns
+    and default project, and writes it again when it differs.
   - **The run's outcome is its line and its exit code.** `baton repo sync` ends with
     `baton: <outcome> at <sha> — <steps>`. `advanced` and `confirmed` posted, and exit 0.
     `held` — a force post refused into holding — posted nothing and exits 0. Every other
     outcome posted nothing and exits 1, `busy` (another run's number outstanding, R-BTN-62) and
     `busy:again` included.
-  - **A `busy` run retries once.** `--busy-retry <s>` (default 60, `0` for none, at most 600)
-    is the wait before a `busy` run takes a fresh number and syncs again; a second `busy` is
+  - **A `busy` run retries once.** `--busy-retry-s <seconds>` (default 60, `0` for none, at most 600;
+    the old `--busy-retry` spelling is still read) is the nominal wait before a `busy` run takes
+    a fresh number and syncs again. The wait uses R-BTN-122's jitter, bounded by 600 seconds.
+    A second `busy` is
     `busy:again`. The wait comes before the retry's observation, never between a number and its
     post.
   - **The sync workflow** pins the CLI's version and passes only flags that version knows; a
-    CLI release changes no repository until `baton repo init` moves the pin. The default
+    CLI release changes no config repository until `baton repo init` moves the pin. The default
     workflow annotates each run from its last `baton: <outcome> at <sha>` line: `advanced` or
     `confirmed` a notice; `held`, `busy` or `busy:again` a warning that nothing was posted;
     anything else, or no line, an error.
@@ -230,9 +280,10 @@ numbers.
   strictly gates the outside events at the forge or disables them. The sync
   (the CLI, for every ticket whatever its course's station function, never the server) finds that
   work and attests it; Baton applies it by its own rules (R-BTN-39). Only a board posted with a
-  sync key or the registered CI identity (R-BTN-93) carries these attestations. On a post with a
-  runner's machine key the CLI omits them, and Baton drops any it finds there without refusing the
-  board; a repository synced only by machine key detects no outside work.
+  sync key or the registered CI identity (R-BTN-93) carries these attestations or a person's
+  `std:decision@1` read from git (R-BTN-191). On a post with a runner's machine key the CLI omits
+  them, and Baton drops any it finds there without refusing the board; an arena synced
+  only by machine key detects no outside work and counts no answers from git.
   - **A leg done by hand is a fact leg.** A course names, as legs of their own, the hand acts it
     accepts: each a leg with `arrives` (R-BTN-69), one outcome, and its own `from`, so the course
     file says exactly where a hand act may move a ticket. The kinds, each read for the ticket's
@@ -240,14 +291,14 @@ numbers.
 
     | Kind | The fact | `ref` |
     |---|---|---|
-    | `pr-opened` | a PR of the ticket's, open, that no claim of the ticket opened (no PR its implement or create legs reported, served as `claim_prs`, §4.3) and no `runner_pushers` login authored | the PR's URL |
-    | `pr-verdict` | the latest verdict on a PR's head — of the kind `arrives.verdict` names, if it names one — when it is a hand verdict: by a pusher (R-BTN-139) who is none of the repository's `runner_pushers`, not the PR's author and not a pusher of its head, on no comment or review a claim of the ticket posted (`verdict_refs`, §4.3), and newer than Baton's last change of the ticket's position. A runner's verdict counts as the latest when it is newer. On a ticket with several PRs, every PR's latest verdict, one per head | the review's or comment's URL |
-    | `pr-pushed` | a push to the PR after its latest changes verdict, by no `runner_pushers` login and of no commit a claim of the ticket reported (`claim_shas`, §4.3), that changes more than the base merged in; none while the PR has no changes verdict | the head sha |
+    | `pr-opened` | a PR of the ticket's, open, that no claim of the ticket opened (no PR its implement or create legs reported, served as `claim_prs`, §4.3) and no runner forge identity (R-BTN-188) authored | the PR's URL |
+    | `pr-verdict` | the latest verdict on a PR's head — of the kind `arrives.verdict` names, if it names one — when it is a hand verdict: by a pusher (R-BTN-139) who is no runner forge identity, not the PR's author and not a pusher of its head, on no comment or review a claim of the ticket posted (`verdict_refs`, §4.3), and newer than Baton's last change of the ticket's position. A runner's verdict counts as the latest when it is newer. On a ticket with several PRs, every PR's latest verdict, one per head | the review's or comment's URL |
+    | `pr-pushed` | a push to the PR after its latest changes verdict, by no runner forge identity and of no commit a claim of the ticket reported (`claim_shas`, §4.3), that changes more than the base merged in; none while the PR has no changes verdict | the head sha |
     | `pr-merged` | in each repository the ticket's PRs map (its `prs:` and `repos:`), at least one PR merged and none open, PRs closed unmerged ignored, none merged by a `merge` leg; a merge in some but not all of them is `merged-early` evidence | the last merge commit |
 
-    While `runner_pushers` is NULL or `[]`, no `pr-opened`, `pr-verdict` or `pr-pushed` is found:
-    a runner's act cannot be told from a person's (Baton serves the logins with `positions`,
-    §4.3). The sync posts one
+    While the policy names no runner forge identity, no `pr-opened`, `pr-verdict` or `pr-pushed`
+    is found: a runner's act cannot be told from a person's (Baton serves the identities with
+    `positions`, §4.3). The sync posts one
     `std:arrival@1` as writer `sync` per fact that a fact leg leaving Baton's station takes, with
     that `ref`; it names no next leg, which is the course file's `arrives.next` as the default
     selector reads it (R-BTN-205). A `pr-merged` no fact leg leaving the station takes is
@@ -257,7 +308,7 @@ numbers.
     Baton in a way no fact leg takes:
     - `merged-early`: as above;
     - `mention`: the ticket's id as a whole word in the title or body of a pusher's PR merged — in
-      the home or a `repos:` repository — between the times Baton accepted the last head and handed
+      the arena's config repository or a `repos:` repository — between the times Baton accepted the last head and handed
       out this observation, or in the message of a first-parent commit reaching the default branch
       between the last accepted head and the observation's head (§4.3). Not counted: a commit that changes only the ticket
       paths or `.baton/`; a commit a claim of the ticket reported (`claim_shas`) or a PR on a
@@ -268,14 +319,14 @@ numbers.
     piece and hands it to the course's reconcile leg (R-BTN-39). A course models the ways its
     tickets move outside Baton as edges of its own graph: fact legs for the hand acts it
     recognises, a reconcile leg for the rest.
-  - **What the sync reads.** The adapter's PR facts (R-BTN-96) and the home's first-parent
+  - **What the sync reads.** The adapter's PR facts (R-BTN-96) and the config repository's first-parent
     commits in the window above. A first snapshot has no window and reads no `mention`; outside
     work merged before it is found only by `baton repo sync --backfill-mentions <since>`, which
     widens one run's window to that date.
-  - **Closure is unchanged.** An archived file or `status: done` closes a ticket as the table
-    above says, claimed or not. A hand merge closes one through a fact leg or a reconcile leg the
-    course lets reach an end, whatever station it is merged from and whatever the verdict on the
-    merged head: Baton records what happened, and preventing it is the forge's job.
+  - **Closure.** A hand merge closes a ticket (R-BTN-74) through a fact leg or a reconcile leg
+    the course lets reach an end, claimed or not, whatever station it is merged from and whatever
+    the verdict on the merged head: Baton records what happened, and preventing it is the forge's
+    job.
 
 ### 4.3 The sync run and the head
 
@@ -284,7 +335,8 @@ numbers.
      provisional, positions, versions, legs, unconfirmed}`, before it reads
      anything else: Baton's head (null before the first post); a fresh observation number
      (R-BTN-62); the owner bars in force or scheduled (R-BTN-67); the trust inputs (R-BTN-139,
-     R-BTN-140), and R-BTN-203's `runner_pushers`, `verdict_refs` (each live ticket's verdict
+     R-BTN-140; the forge identities, served as `pushers` and `runner_pushers` until B-560),
+     and R-BTN-203's `verdict_refs` (each live ticket's verdict
      URLs its claims posted, from their evidence, R-BTN-8), `claim_prs` and `claim_shas` (the PRs
      and commits its claims reported) among them; `positions` also carry each ticket's
      `changed_at`, when Baton last changed its position; the commits provisional block rows wait for (R-BTN-126); `positions`, every
@@ -317,13 +369,14 @@ numbers.
   into `tickets`, upserting rows whose `row_hash` changed — `version` and `key` are among its
   inputs — and deleting rows of tickets that left the board; stations likewise write only the
   rows that changed (R-BTN-70), so a post costs rows in proportion to what moved (R-BTN-2). The
-  protocol is the CLI's; the repository supplies only its ticket source and station functions.
+  protocol is the CLI's; the arena supplies only its ticket source and station functions.
 
 - **R-BTN-62 / R-BTN-150 (observations are ordered by Baton).** `status: built` `status: built`
-  - Each `POST /v1/sync/observation` hands out the next number of a per-repository counter;
+  - Each `POST /v1/sync/observation` hands out the next number of a per-arena counter;
     the post carries it back. A post is accepted or refused **whole**, and refused
     `stale-observation` unless its number is the outstanding one and greater than the last
     accepted one's. A number is used once, by the post that carries it, accepted or refused.
+    Staging a fragment of that post (§4.4) does not use or extend its number.
   - A snapshot confirms an end (R-BTN-10) or makes a claim stale (R-BTN-35) only when its number
     is **strictly greater** than the counter's last handed-out value recorded at that end,
     claim or `advance`.
@@ -346,7 +399,7 @@ from the fingerprint; mutable ticket versions and submitted placements are inclu
 number validation, relevant claim reconciliation and spawned-child settlement still run.
 The fingerprint stores no ticket content and is an optimization, never authority to accept a post.
 
-- **R-BTN-11 (snapshots advance by compare-and-set on ancestry).** `status: built` Per repository, Baton accepts
+- **R-BTN-11 (snapshots advance by compare-and-set on ancestry).** `status: built` Per arena, Baton accepts
   a snapshot only when `parent_sha` equals its head (a refresh: both equal the head) and its
   observation is newer, then moves the head. A first snapshot is accepted with `parent_sha:
   null` only while no head exists. A lost race is `head-moved`; the sync re-reads and retries.
@@ -354,11 +407,11 @@ The fingerprint stores no ticket content and is an optimization, never authority
   `snapshot-rejected` and held once per sha against the current head. An administrator can
   accept it on the dashboard (`POST /v1/ui/board/accept`); otherwise the alarm accepts it
   when 24 hours have elapsed since its first post against that head. Acceptance admits the
-  rewritten line for that repository and previous head; it does not move the head. The next
+  rewritten line for that arena and previous head; it does not move the head. The next
   otherwise eligible `force` post against that head moves it, even if the posted sha differs
   from the held sha. A held post refreshes stations but does not settle completed ends
   (R-BTN-10). Which of two posts is newer never depends on a clock.
-  An administrator's adoption of a rewritten default branch
+  An administrator's acceptance of a rewritten default branch
   (a forced Resync) is proposed in [tickets and sources](../proposals/tickets-and-sources.md).
 
 - **R-BTN-147 (a renumbered ticket keeps its hold and backoff).** `status: built` Each ticket is posted with a
@@ -370,10 +423,10 @@ The fingerprint stores no ticket content and is an optimization, never authority
 
 - **R-BTN-199 (Baton hands out every identifier that concurrent branches write to git).** `status: built B-176` A
   number that must be unique across concurrent branches is one Baton hands out (R-BTN-193),
-  from a per-repository, per-kind sequence.
+  from a per-arena, per-kind sequence.
   - **The route.** `POST /v1/repositories/{repository}/sequences/{kind}/next` → `{kind,
-    number}`, for the principals that file tickets: a key granted on the repository, an owner
-    of it, an administrator, the repository's sync key, and a delegated key. `kind` is
+    number}`, for the principals that file tickets: a key granted on the arena, an owner
+    of it, an administrator, the arena's sync key, and a delegated key. `kind` is
     `^[a-z][a-z0-9-]{0,31}$`, opaque to core. `for` names the ticket a number is for, recorded
     and never trusted.
   - **The number** is `max(stored, floor) + 1`. The caller's `floor` is the highest number it
@@ -383,11 +436,11 @@ The fingerprint stores no ticket content and is an optimization, never authority
     `sequence` event naming the caller, the kind, the number and the floor; a refused floor is
     one too, with no number (§13.4 `sequences`).
   - **The CLI** names the kinds — `ticket-<prefix>` (one per allocating prefix), `rule`,
-    `scenario`, `gate`, `migration` — and `baton ticket next <kind> [--for <ticket>]` prints the
+    `scenario`, `gate`, `migration` — and `baton tickets next <kind> [--for <ticket>]` prints the
     next of one. With `--coordinator` it prints Baton's id alone — for a ticket kind the whole id,
     `<prefix>-<number>` with the prefix as the kind word spells it; for another kind the number —
     or refuses — no key, no
-    repository, an unanswered Baton — and never scans: Dibber's coordinator command (R-BTN-74),
+    arena, an unanswered Baton — and never scans: Dibber's coordinator command (R-BTN-74),
     so only Dibber's own `new --offline` files from a scan. A remote the floor cannot read is an error, never a floor of 0: no number is
     printed or filed.
   - **Git stays the record** (R-BTN-1): the CLI writes the number into git and never reads it
@@ -407,19 +460,18 @@ The fingerprint stores no ticket content and is an optimization, never authority
 ```
 { sha, parent_sha, observation, force?,                                   -- R-BTN-11, R-BTN-62
   read_sha?,                                                      -- the commit the tickets were read at (§4.3)
-  source: { kind: 'markdown' | 'custom', versions?, cli },         -- R-BTN-74
+  source: { kind: 'markdown' | 'custom', versions?, cli, baton_closure?: boolean }, -- R-BTN-74
   course_sources?: { <course>: { branch, sha } },                  -- R-BTN-134
   contains?: [<sha>],                                            -- the provisional commits (R-BTN-126) this post contains
-  registry: [{ id, version, min_runner_version, skill?,
-               course: <course.json with its schemas>,           -- R-BTN-69, R-BTN-108
-               step_kinds, branch_pattern, previous_branch_pattern? }],
+  registry: [{ id, version, min_runner_version,
+               course: <graph and its schemas>,           -- R-BTN-69, R-BTN-108
+               branch_pattern, previous_branch_pattern?, facts? }],
   tickets:  [{ id,                                               -- local id
                course_id, version?, key?, path?, title,          -- version: R-BTN-74; key: R-BTN-147
                requires[], expedite, repos[], rank?,             -- requires expanded; repos are forge paths
                parent?, not_before?,                             -- R-BTN-86, R-BTN-89
                depends_at?: [{ ticket, at | reached | done, leg? }],   -- R-BTN-120
                outside_needs?: [{ kind: person, text } | { kind: release, text, met }], -- R-BTN-120
-               check?: { sha, head_repo_id, head_ref },          -- check tickets (proposed)
                display: { status?, group?, project? },           -- shown; core reads project and status only (R-BTN-33)
                handoff_url?,                                     -- R-BTN-24
                question?: { id, url?, severity?, options?: [{ id, reached }] },  -- the queued person leg's, R-BTN-116
@@ -440,36 +492,51 @@ The fingerprint stores no ticket content and is an optimization, never authority
   named must be in the course file. Each attestation is validated by its type's schema and
   accepted with the post (R-BTN-191), and an arrival Baton does not apply is recorded unapplied (R-BTN-39). Confirmations are not
   posted; Baton derives them from the run's attestations (R-BTN-10).
+- **Board transport compatibility.** The server ignores the historical registry keys `skill`
+  and `step_kinds`. During the cutover sync still emits their legacy representation for older
+  servers, deriving it from the id and graph, not from either configuration file (R-BTN-134).
+- **Attestation transport.** The UTF-8 JSON encoding of the `attestations` list is at most
+  1 MiB per request. A larger reading sends its earlier parts to the board endpoint as
+  `{observation, attestation_part, attestations}`, numbered consecutively from one, in order,
+  by that observation's issuer. An identical retry is allowed. The final board names the count
+  of staged parts with `attestation_parts` and carries the last part in `attestations`. Baton
+  joins those lists in order and judges them with the board, never moving the head or applying
+  evidence for a fragment alone. Consuming, releasing or voiding the observation discards its
+  staged parts (R-BTN-62); a failed upload leaves the window available to read again.
 - **The source declaration.** `source` names the ticket source — `markdown`, the CLI's
-  default, or `custom`, the repository's own — and its `versions`, when it declares one
+  default, or `custom`, the arena's own — and its `versions`, when it declares one
   (R-BTN-74). Baton keeps the last accepted declaration and hands it to the claim answer
-  (§4.5). A post from a `custom` source with `versions: "current"` to a repository whose
+  (§4.5). A post from a `custom` source with `versions: "current"` to an arena whose
   policy's `floors` include `tickets-approved` is refused `invalid-params`, naming the
   guarantee, which is defined over a ticket file's approval (R-BTN-184).
 - **Each ticket's `version`** is validated on write (§12.3) and stored on its row. `key`
   defaults to the ticket's `path`; a ticket with neither is refused. `path` is required of
   every source but a `custom` one with `versions: "current"`.
 - `requires` arrives expanded to capabilities (`none` or no clause is `[]`). `repos` are forge
-  paths naming the home or an entry with reach (R-BTN-92, R-BTN-140) — unique across the
-  reach, whatever the host — resolved by the sync from short names under the home's owner.
+  paths naming the arena's config repository or an entry with reach (R-BTN-92, R-BTN-140) —
+  unique across the reach, whatever the host — resolved by the sync from short names under the
+  config repository's owner.
 - Every ticket with a ready leg is ranked, a suspended one included.
 - A `question` is stored only where R-BTN-116 admits one; any other is dropped and logged
-  `question-dropped`. A sync's post names no condition and queues no person's leg (R-BTN-163): a post whose `stations` entry
-  carries `decisions` is refused `invalid-params`.
+  `question-dropped`. A sync's post names no condition and queues no person's leg (R-BTN-163).
+  **Not built (B-524):** Baton refuses a post carrying `stations[].decisions` with `invalid-params`
+  only after every posting sync's pin has moved to a CLI that no longer sends the field.
 - A closing is recorded only from a post with a newer observation; a ticket that returns to the
-  board clears it and gets its kept owner state back (R-BTN-12).
-- A proposed check ticket whose `check.head_repo_id` is not the repository's `forge_repo_id`
-  is dropped (see the [check ticket design](../proposals/checks-and-executors.md)).
-- **Dependencies.** A `depends_on` entry is a local id or another repository's qualified id
-  (§3.1); this repository's own id spelled qualified is read as the local id. `blocked_by`
+  board clears it and gets its kept owner state back (R-BTN-12). In a store that names Baton as
+  its coordinator (`source.baton_closure`), a closing as done is recorded when Baton confirms a
+  runner's terminal arrival or applies a terminal fact or person arrival. Releasing a completion
+  does not confirm it. The recorded ending course, station and path stand even if a later post
+  omits or withdraws the ticket, or posts it live under a different course (R-BTN-74).
+- **Dependencies.** A `depends_on` entry is a local id or another arena's qualified id
+  (§3.1); this arena's own id spelled qualified is read as the local id. `blocked_by`
   and `parent` stay local. Judged in the transaction that accepts the post, before anything is
   written, each refusal `invalid-params` naming the id or the cycle:
-  - a qualified entry's repository must be live-registered (R-BTN-47) and its ticket live or
-    closed on that repository's board;
-  - the target must be at least as visible as the posting repository, or its owners' consent
+  - a qualified entry's arena must be live-registered (R-BTN-47) and its ticket live or
+    closed on that arena's board;
+  - the target must be at least as visible as the posting arena, or its owners' consent
     recorded (§3.1); the refusal names the consent route;
   - the live tickets' edges must form no cycle, within the board or through the stored boards
-    of the repositories they name. A cycle is named once, as its path
+    of the arenas they name. A cycle is named once, as its path
     (`a:T-1 → b:T-2 → a:T-1`). An edge to a closed ticket, or to an id no
     board names, is no cycle. A graph over more boards than the walk's bound is refused,
     naming the board that crossed it.
@@ -478,29 +545,47 @@ The fingerprint stores no ticket content and is an optimization, never authority
   tickets name. The answer per id is `{ticket, repository, local, done, withdrawn, closed,
   station, url}`: the doneness station functions gate a leg on (R-BTN-120), and `url`, the
   target file's link built from its registration, null for a closed target or a `git`
-  repository. The read makes the post's own refusals (an unconsented target is `forbidden`), so
+  config repository. The read makes the post's own refusals (an unconsented target is `forbidden`), so
   the sync fails whole before it posts.
 - Free text and identifiers are validated on write (§12.3).
-- **R-BTN-194 (every ticket carries who last wrote it).** `status: built` Provenance is information, never a
+- **R-BTN-194 (every ticket carries who last wrote it).** `status: partly B-264` Provenance is information, never a
   gate: nothing is refused, held or raised for it. In the transaction that accepts a post
   moving the head, Baton reads its own record of the forge's push deliveries for the range
   (R-BTN-73), never the post's account, and records on each ticket whose file changed
-  `last_written_by: {pusher, pusher_id?, commit, at, human}`: the pusher of the newest recorded
+  `last_written_by: {pusher, pusher_id?, commit, at, landing_role?}`: the pusher of the newest recorded
   commit that changed the file. `pusher_id` is the delivery's immutable `sender.id`, `pusher`
   its login — never the commit author — and `at` the delivery's arrival.
+  The GitHub App webhook secret authenticates those deliveries, and thus the pusher evidence for
+  the account labels (R-BTN-73, R-BTN-136).
   - **Unknown, never assumed.** A ticket whose row the post changed with no recorded commit
     accounting for it, or whose newest recorded change is followed by a push past the recording
     bounds, is `pusher-unknown` at the accepted head. A first snapshot has no range and records
     nothing.
-  - **`human`** is decided once, in the recording transaction, against the policy then in
-    force: `true` only when `pusher_id` is recorded and equals the `human_identity` that policy
-    names (R-BTN-188). It says a human landed the file's last change, by a push or by merging a
-    pull request that carried it. A reader that would act on an owner's quote in a ticket for
-    a privileged action takes the quote as the owner's only where `human` is `true`.
+  - **Account labels** are decided once in the recording transaction, using the deployment's
+    mapping (R-BTN-185). `landing_role` is `human_owner` or `owner_agent` when the recorded
+    `pusher_id` matches that account for the arena's config repository. Baton does not set the
+    legacy `human` authority flag. An unmatched or missing ID, or an earlier record without
+    `landing_role`, is unclassified. Changing the mapping does not relabel old records.
+    A session may report which account landed the file's last change. The label does not prove
+    who wrote or approved any line (including an owner's quote), who drove a session, or that a
+    privileged action is authorized. The claim log and `baton ticket show` print this limit
+    beside the label; the dashboard renders it as visible text beside the label too.
   - `last_written_by` is Baton's own record, no input of `row_hash`, and is served wherever
     the ticket is: the board read (§11), the dashboard's ready rows, recommendations, the claim
     answer, each heartbeat's claims and the ticket read
     (`GET /v1/repositories/{repository}/tickets/{ticket}`, `baton ticket show`).
+  - **Owner briefs.** The sync posts B-127's advisory `brief: {signed, signer?, commit}` mark
+    beside the provenance. Baton checks its shape, not the signature. A reader takes a
+    `**Brief:** the owner …` quote as the owner's only after independently verifying that the
+    commit that last changed that paragraph in the first-parent history of the ticket version
+    being read is signed by a human-only SSH key eligible to sign for the arena (R-BTN-185),
+    and that the exact paragraph at that ticket path matches the paragraph in the signed tree.
+    The reader uses the arena's signing-key register in Baton, not keys supplied by the post or
+    the ticket. If the history, text, signature or key eligibility cannot be verified or does
+    not match, the quote is a claim, not authority, even with `signed: true`. Neither a human
+    merge nor a later edit elsewhere in the ticket grants authority to an unsigned brief.
+    This proof is independent of the signed-control setting and is not a work attestation
+    (R-BTN-181).
 
 ### 4.5 Reading the ticket
 
@@ -543,7 +628,7 @@ The fingerprint stores no ticket content and is an optimization, never authority
   has one holder and one position at a time; no two legs of one ticket run at once. Parallel
   work is **child tickets**.
   - **Spawning.** A leg writes child tickets to the ticket source first, each naming
-    `parent: <local id>` of the same repository and each taking its id from R-BTN-199; Baton
+    `parent: <local id>` of the same arena and each taking its id from R-BTN-199; Baton
     stores the qualified id. A child is an ordinary ticket on any
     course; parent and children may be held at once. A spawning leg does not wait for its
     children; its `spawns` declaration is R-BTN-111's.
@@ -586,15 +671,14 @@ The fingerprint stores no ticket content and is an optimization, never authority
 - **R-BTN-85 (every disagreement with git is logged).** `status: built` When an accepted snapshot disagrees
   with something Baton holds, Baton logs, in the same transaction, an event and a history row of
   kind `discrepancy`: `{sub, baton: <value and its source>, git: <the snapshot's value>,
-  observation}`, and, where git states a value, adopts it at once (R-BTN-35). The subs:
+  observation}`, and, where git states a value, takes it at once (R-BTN-35). The subs:
 
   | sub | when |
   |---|---|
-  | `position-disagrees` | Legacy, removed with its code (R-BTN-193). A posted ticket whose `status` is `available` while Baton holds a non-empty path for it (R-BTN-74); once per station; both values are positions (R-BTN-33); listed on the dashboard's Sync screen (§11.4), nothing adopted, never on Needs you |
   | `bars-mismatch` | posted bars lack a tag the holder declared (R-BTN-63) |
   | `closed-under-claim` | a ticket closed while a claim is active on it |
   | `spawned-unposted` | a reported child the first snapshot after the end does not post (R-BTN-86) |
-  | `output-invalid` | a posted output pointer failed its schema or digest (R-BTN-109): logged and raised, nothing adopted |
+  | `output-invalid` | a posted output pointer failed its schema or digest (R-BTN-109): logged and raised, nothing taken |
 
   Git never writes a position (R-BTN-39), so an arrival Baton does not apply is an
   `arrival-unapplied` row on the ticket, not a discrepancy. A discrepancy accompanies the events
@@ -617,15 +701,15 @@ The fingerprint stores no ticket content and is an optimization, never authority
     `repositories`, `repository_owners`, `registration_tokens`, `token_registrations`,
     `credentials`, `sync_keys`, `runner_grants`,
     `runners`, `owner_bars`, `ticket_overrides`, `closed_tickets`, `external_resources`,
-    `resource_instances`, `instance_serves`, `couriers`, `instance_readings`,
+    `resource_instances`, `instance_serves`, `couriers` (until B-563), `instance_readings`,
     `repository_policies`, `policy_floors`, `human_keys`, `capability_capacity`,
-    `instance_settings`, `ticket_stations`, `person_needs_met`.
-    Policy versions and floors are for live repositories (R-BTN-188, R-BTN-189); the human key
+    `instance_settings`, `ticket_stations`, `person_needs_met`, `run_restarts`.
+    Policy versions and floors are for live arenas (R-BTN-188, R-BTN-189); the human key
     register is tenant-wide (R-BTN-185), and host-configured keys do not travel with it.
     `policy_floors` also holds the backing rows for live legacy floor projections (R-BTN-189); a
     schema storing legacy floor rows always includes the section in the digest, as an empty
     array when there are no such rows.
-    Only Baton-owned positions on live repositories are exported; the board rebuilds the rest.
+    Only Baton-owned positions on live arenas are exported; the board rebuilds the rest.
     Import zeros runners' liveness and activity timestamps.
   - **History sections** (only with `--with-history`): `ticket_history`, `leg_outputs`,
     `leg_run_inputs`. An import without them loses them. A populated `leg_run_inputs` section
@@ -634,14 +718,14 @@ The fingerprint stores no ticket content and is an optimization, never authority
   - **Not exported**: claims, their seats and leg rows, events, reading history, sync wants,
     and the board cache apart from the Baton-owned positions above.
   - **Import** (`POST /v1/admin/import`): one transaction, into an **empty** Baton only (no
-    repository, owner or credential but the seeded `legacy` row), else `conflict`; digest
+    arena, owner or credential but the seeded `legacy` row), else `conflict`; digest
     checked (`invalid-params`); the same `schema_version` and all default sections required —
     a missing `policy_floors` section is refused even with a valid digest and policy hash chain.
     Rows pass import validation and invariants (one role per key, unique names, id grammars,
     tombstones only on retired rows); the first failing row refuses the whole import. Every live
-    repository needs its original policy versions, validated as documents and by their hashes
+    arena needs its original policy versions, validated as documents and by their hashes
     and contiguous `previous_hash` chain starting at version 1. Import writes them unchanged
-    and seeds none; a retired repository's tombstone needs none. Import refuses floors whose
+    and seeds none; a retired arena's tombstone needs none. Import refuses floors whose
     guarantees do not hold on the imported policy and authority facts (R-BTN-189); it does not
     check a live protection report. It validates legacy rows using the stored format, and on a
     schema that uses projection it checks the current projection after restoring its backing
@@ -669,7 +753,8 @@ The fingerprint stores no ticket content and is an optimization, never authority
     3. **export** (`GET /v1/admin/export[?with_history=1]`), sealed only, deterministic
        (`exported_at` is `sealed_at`), logging nothing;
     4. **import** into the target;
-    5. keep the origin (move DNS), or give each repository the new `baton_url` and repoint every
+    5. keep the origin (move DNS), or give each arena the new `baton_url`
+ and repoint every
        sidecar (signatures are bound to the origin, §2);
     6. the sealed source never serves again; an abandoned move is finished by importing into a
        fresh Baton at the source's origin.

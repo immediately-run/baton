@@ -2,6 +2,7 @@
 // spec-files.mjs — BATON_SPEC as one file per top-level section (B-179).
 //
 //   npm run spec:index    write spec/BATON_SPEC.md, the generated index of spec/BATON_SPEC/
+//   npm run spec:frontmatter  refresh each section's title and description
 //   node scripts/spec-files.mjs --prove <before> <after>
 //                         the move's one-time proof: the parts at <after>, joined, are
 //                         <before>:spec/BATON_SPEC.md byte for byte (B-179, recorded in its PR)
@@ -13,65 +14,42 @@
 // (`specParts`, `joinParts` — check-spec and spec-tools both), so rule, scenario and gate ids,
 // `§n.m` numbers and the checks are what they were. `locate` turns a line of the join back into
 // `file:line`. `layoutProblems` is check:spec's check of the directory: every entry a part, the
-// numbered parts in order under their own numbers, each part one heading and whole lines, and
-// the index fresh.
+// numbered parts in order under their own numbers, each part one heading and whole lines.
 //
 // `spec/BATON_SPEC.md` is the index, every line of it generated (`indexText`): each section's
 // file, its subsections and the rule ids each defines, then every rule, scenario and gate id with
-// its title and file. It restates no rule (R-BTN-1, docs/context/spec-writing.mdx); `check:spec`
-// fails when it is stale.
+// its title and file. It restates no rule (R-BTN-1, docs/context/spec-writing.mdx) and is not
+// tracked (B-413).
 //
 // `spec/` is a Grove bundle (B-180), so every part opens with frontmatter: `title` (the part's
-// heading) and `description` (its first sentence), which `npm run spec:index` writes
+// heading) and `description` (its first sentence), which `npm run spec:frontmatter` writes
 // (`partFrontmatter`) beside any other keys a part keeps (the front's `status`, `updated`). A
 // part's `text` is its body, the frontmatter stripped (scripts/lib/stripFrontmatter.mjs), so the
 // join, the ids and the checks read only the spec's text; `offset` keeps `locate` on the file's
 // own line numbers, and a part whose frontmatter is not the generated one is stale.
-import { readFileSync, readdirSync, existsSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { frontmatterBlock } from './lib/stripFrontmatter.mjs';
+import { entries, joinParts, part, PART, SPEC_DIR, specParts as readParts } from './lib/specParts.mjs';
 import { codeTexts, ruleDefinitions, ruleLedger, verificationRow } from './spec-ledger.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 /** The spec's directory and its index, relative to the repository. */
-export const SPEC_DIR = 'spec/BATON_SPEC';
+export { joinParts, part, SPEC_DIR };
 export const SPEC_INDEX = 'spec/BATON_SPEC.md';
-
-/** A part file's name: two digits, a dash, a slug, `.md`. */
-const PART = /^\d{2}-[a-z0-9-]+\.md$/;
+export const SPEC_FRONT = `${SPEC_DIR}/00-front.md`;
 
 /** The unnumbered parts after the sections, by prefix, and the heading each opens with. */
 const APPENDICES = { 90: 'Load-bearing assumptions', 91: 'Decisions', 92: 'Open questions' };
 
-/** The entries of `dir` (under `root`), sorted: the part files' names and every other name. */
-function entries(root, dir) {
-  const at = join(root, dir);
-  if (!existsSync(at)) throw new Error(`${dir}: no such directory — the spec lives there, one file per section (B-179)`);
-  const names = readdirSync(at).sort();
-  return { at, parts: names.filter((n) => PART.test(n)), others: names.filter((n) => !PART.test(n)) };
-}
+// B-290 retired Checks; its section number must not be reused.
+const RETIRED_SECTIONS = new Set([10]);
 
-/** A part read from its file's `raw` text: `text` is the body with the frontmatter stripped,
- *  `frontmatter` the block itself and `offset` its line count (B-180). */
-export function part(name, path, raw) {
-  const frontmatter = frontmatterBlock(raw);
-  return { name, path, text: raw.slice(frontmatter.length), frontmatter, offset: frontmatter.split('\n').length - 1 };
-}
-
-/** The parts of the spec at `dir` (under `root`), in name order: [{name, path, text, frontmatter,
- *  offset}]. A name outside the grammar is no part; `layoutProblems` reports it rather than
- *  reading it. */
-export function specParts(root = REPO, dir = SPEC_DIR) {
-  const { at, parts } = entries(root, dir);
-  return parts.map((name) => part(name, `${dir}/${name}`, readFileSync(join(at, name), 'utf8')));
-}
-
-/** The spec as one text: its parts joined in order. */
-export const joinParts = (parts) => parts.map((p) => p.text).join('');
+export const specParts = (root = REPO, dir = SPEC_DIR) => readParts(root, dir);
 
 /** `file:line` for line `n` (1-based) of the join — the file's own line, past its frontmatter;
  *  past the end, `<dir>:n`. */
@@ -89,7 +67,7 @@ export function locate(parts, n, dir = SPEC_DIR) {
  *  the join never runs one part's last line into the next's heading) with no carriage return.
  *  The first is the front, `00-…`. Every other opens with its one `## ` heading: `01-…` to `89-…`
  *  are the numbered sections, each headed with its own number (`02-…` opens `## 2. `), numbered
- *  1, 2, 3 … with none missing or repeated, so the name order is the spec's order; `90-…` on are
+ *  1, 2, 3 … with none missing (except retired sections) or repeated; `90-…` on are
  *  the unnumbered appendices, each prefix with its own heading (`APPENDICES`). The front holds
  *  no numbered section. */
 export function partProblems(parts) {
@@ -110,7 +88,12 @@ export function partProblems(parts) {
     const numbered = /^## (\d+)\. /.exec(p.text);
     if (prefix === 0) out.push(`${p.path}: only the front is named 00-…`);
     else if (prefix < 90) {
-      if (prefix !== next) out.push(`${p.path}: the numbered parts run 01, 02, 03 … with none missing or repeated; this one should be ${String(next).padStart(2, '0')}-…`);
+      if (RETIRED_SECTIONS.has(prefix)) {
+        out.push(`${p.path}: section ${prefix} is retired and must not be reused`);
+        continue;
+      }
+      while (RETIRED_SECTIONS.has(next)) next++;
+      if (prefix !== next) out.push(`${p.path}: the numbered parts run 01, 02, 03 … with none missing (except retired sections) or repeated; this one should be ${String(next).padStart(2, '0')}-…`);
       if (!numbered || Number(numbered[1]) !== prefix) out.push(`${p.path}: a numbered part opens with its own number, \`## ${prefix}. \``);
       next = prefix + 1;
     } else if (numbered) out.push(`${p.path}: a part named 90-… or later is an appendix, with no section number`);
@@ -164,17 +147,14 @@ export function partFrontmatter(p) {
 }
 
 /** check:spec's check of the spec's directory under `root`: every entry a part, the parts well
- *  formed (`partProblems`), each part's frontmatter the generated one (B-180), and the index the
- *  one `indexText` generates. */
-export function layoutProblems(root = REPO, dir = SPEC_DIR, index = SPEC_INDEX, ledger) {
+ *  formed (`partProblems`), each part's frontmatter the generated one (B-180). */
+export function layoutProblems(root = REPO, dir = SPEC_DIR) {
   const out = entries(root, dir).others.map((n) => `${dir}/${n}: not a part — a part is named NN-slug.md, and nothing else lives in ${dir}/ (B-179)`);
   const parts = specParts(root, dir);
   out.push(...partProblems(parts));
   for (const p of parts) {
-    if (p.frontmatter !== partFrontmatter(p)) out.push(`${p.path}: its frontmatter is ${p.frontmatter ? 'stale' : 'missing'} — \`npm run spec:index\` writes its title and description (B-180)`);
+    if (p.frontmatter !== partFrontmatter(p)) out.push(`${p.path}: its frontmatter is ${p.frontmatter ? 'stale' : 'missing'} — \`npm run spec:frontmatter\` writes its title and description (B-180)`);
   }
-  const committed = existsSync(join(root, index)) ? readFileSync(join(root, index), 'utf8') : null;
-  if (committed !== indexText(parts, ledger ?? ruleLedger(joinParts(parts), codeTexts(root)))) out.push(`${index} is ${committed == null ? 'missing' : 'stale'} — \`npm run spec:index\` writes it from ${dir}/ (B-179)`);
   return out;
 }
 
@@ -205,8 +185,8 @@ export function indexText(parts, ledger = ruleLedger(joinParts(parts), [])) {
     '([how to read and write the spec](../docs/context/spec-writing.mdx)). History, retired ids and',
     'the map from old section numbers: [`spec/BATON_SPEC_HISTORY.md`](BATON_SPEC_HISTORY.md).',
     '',
-    `Generated by \`npm run spec:index\` from \`${SPEC_DIR}/\` and repository code; \`npm run check:spec\` fails when it`,
-    'is stale. Never edit it by hand.',
+    `Generated by \`npm run spec:index\` from \`${SPEC_DIR}/\` and repository code.`,
+    'Not tracked; regenerate after switching branches or changing the spec. Never edit it by hand.',
     '',
     '## Sections and their topics',
     '',
@@ -270,6 +250,12 @@ export function indexText(parts, ledger = ruleLedger(joinParts(parts), [])) {
   return out.join('\n');
 }
 
+export function writeIndex(root = REPO) {
+  const parts = specParts(root);
+  writeFileSync(join(root, SPEC_INDEX), indexText(parts, ruleLedger(joinParts(parts), codeTexts(root))));
+  return parts.length;
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === '--prove') {
   const [before, after] = process.argv.slice(3);
   if (!before || !after) {
@@ -284,16 +270,16 @@ if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === '-
   console.log(`${after}:${SPEC_DIR}/ (${proof.parts} parts, joined)  sha-256 ${proof.after}`);
   console.log(proof.ok ? 'spec-files --prove: identical, byte for byte' : 'spec-files --prove: DIFFERENT');
   process.exit(proof.ok ? 0 : 1);
-} else if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv.length > 2) {
-  console.error('usage: spec-files.mjs                 write the index\n       spec-files.mjs --prove <before> <after>');
-  process.exit(2);
-} else if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const parts = specParts();
+} else if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === '--write-frontmatter') {
   let written = 0;
-  for (const p of parts) {
+  for (const p of specParts()) {
     const fm = partFrontmatter(p);
     if (fm !== p.frontmatter) { writeFileSync(join(REPO, p.path), fm + p.text); written++; }
   }
-  writeFileSync(join(REPO, SPEC_INDEX), indexText(parts, ruleLedger(joinParts(parts), codeTexts(REPO))));
-  console.log(`spec:index — wrote ${SPEC_INDEX} from ${parts.length} part(s) of ${SPEC_DIR}/, and the frontmatter of ${written} part(s)`);
+  console.log(`spec:frontmatter — refreshed ${written} part(s)`);
+} else if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv.length > 2) {
+  console.error('usage: spec-files.mjs [--write-frontmatter | --prove <before> <after>]');
+  process.exit(2);
+} else if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  console.log(`spec:index — wrote ${SPEC_INDEX} from ${writeIndex()} part(s) of ${SPEC_DIR}/`);
 }

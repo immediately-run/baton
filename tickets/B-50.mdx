@@ -3,7 +3,7 @@ title: "B-50 — Weekly model check: a recurring series that runs npm run model:
 id: B-50
 project: baton
 status: available
-updated: 2026-10-20
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -55,14 +55,13 @@ is a Baton series, and any runner granted on baton takes it.
    - **Any runner.** The course requires no capability, so every runner granted on baton is
      eligible (rule 7). `model:verify` needs Java: when `java` is not on the PATH, the leg
      downloads a pinned Temurin JRE tarball into the runner's cache, outside the checkout, and
-     puts it on the PATH for the step. A runner that cannot fetch it throws
+     puts it on the PATH for the step. A runner that cannot fetch it ~~throws
      `LegError('error.capability', …)` naming the missing JRE, ending
      `cannot-finish:capability` (a floor type, never retried, R-BTN-122). Before B-55 types
-     `LegError`, the leg ends `cannot-finish:capability` directly.
-   - **Time.** `"timers": [{"after_s": 18000, "from": "start", "interrupting": true}]` (five
-     hours, R-BTN-167, built by B-60) for a run of about three hours on 4 CPUs. The course file
-     carries no `max_duration` (retired: read as such a timer during the window, refused after B-67). The leg reports progress on each
-     step, so the lease holds.
+     `LegError`, the leg ends `cannot-finish:capability` directly.~~ fails the leg naming the
+     missing JRE; which end it takes is settled at claim (Status, 2026-12-08).
+   - **Time.** `"max_duration": 18000` (five hours, R-BTN-167) for a run of about three hours on
+     4 CPUs. The leg reports progress on each step, so the lease holds.
    - **The report.** Before its closing commit, the leg appends the report under `### Report` to
      the run's own ticket file, so every week's report stays in git, archived with the run. When
      the report does not pass, the leg also files a B-ticket with `npm run ticket -- new`, titled
@@ -88,7 +87,7 @@ is a Baton series, and any runner granted on baton takes it.
   - a failing report files one B-ticket and the run still closes `done`;
   - the successor is `model-check-<n+1>` with the next Monday's `not_before`, and a retried leg
     writes no second one;
-  - no `java` and no network fails the leg `cannot-finish:capability`, naming the JRE.
+  - ~~no `java` and no network fails the leg `cannot-finish:capability`, naming the JRE.~~
 - S-BTN-51 (R3-1259) already covers the series mechanics.
 
 ### Exit criteria
@@ -106,3 +105,7 @@ _(2026-12-05: the series it names is replaced. Under the [Baton-born tickets pro
 _(2026-12-06: rules re-read: R-BTN-160)_
 
 _(2026-12-06: rules re-read: R-BTN-122)_
+
+_(2026-12-08: the owner's ruling 5 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), C1; B-549) retires `error.capability` and `released:cannot-finish:capability`, so the missing-JRE end is struck in item 1 and the tests. Still open, for the claim to settle against R-BTN-126 and §9.4: either the course requires a capability for Java, so a runner without it is never offered the leg, or the leg ends with a surviving end. A leg's deadline is `max_duration` (R-BTN-167; `timers` are not in the spec), so item 1's Time bullet is rewritten to it.)_
+
+_(2026-12-08: rules re-read: R-BTN-122, R-BTN-160, R-BTN-167)_

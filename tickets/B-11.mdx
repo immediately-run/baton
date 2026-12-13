@@ -3,7 +3,7 @@ title: "B-11 — Baton retries per leg: the default handler of error conditions,
 id: B-11
 project: baton
 status: available
-updated: 2026-11-01
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -78,9 +78,9 @@ R-BTN-122 makes the retry policy per leg, the handler every `interrupt` conditio
    Baton queues that person's leg instead. `lease-lost` counts once per distinct runner.
 6. **Owners' bounds.** The owners' `retry` setting (`PUT /v1/owner/{repository}/settings`)
    holds R-BTN-122's table: the default policy; ceilings on `max_attempts`, `max_interval_s`,
-   `in_claim`, an interrupting `start` or `first_attempt` timer and `max_refreshes`; the owners'
-   own `max_blocked` and `max_wait_s`; floors on `initial_s`, `coefficient` (below 1 refused by
-   core and the kit) and the never-retried types `capability`, `spec`, `contract-input`. Baton
+   `in_claim`, an interrupting `start` or `first_attempt` timer and `max_refreshes`; floors on
+   `initial_s`, `coefficient` (below 1 refused by core and the kit) and the never-retried types
+   `spec`, `contract-input`. Baton
    applies field by field the stricter of course and owners, and the course view shows the
    policy in force.
 7. **The kit.** `baton course test` warns where the bounds cut a policy back and when a floor
@@ -88,7 +88,7 @@ R-BTN-122 makes the retry policy per leg, the handler every `interrupt` conditio
 
 ### Do not
 
-- Let a course policy exceed the owners' bounds, or a course set `max_blocked`.
+- Let a course policy exceed the owners' bounds.
 - Build `max_attempts_s` or `max_ready_s`: they are B-61's timers, and the validator refuses them.
 - Retry an error naming a prerequisite: that is a blocked end (B-21).
 
@@ -125,4 +125,8 @@ _(2026-12-06: rules re-read: R-BTN-160)_
 
 _(2026-12-06: rules re-read: R-BTN-205, R-BTN-122)_
 
-_(2026-12-07: rules re-read: R-BTN-122, R-BTN-126 — the [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx) PR: a provider at capacity ends the leg `released:provider-exhausted` (§9.4), no failed attempt and never a retry; where this ticket says `released:blocked` on the provider key or a blocked end, read `released:provider-exhausted`.)_
+_(2026-12-07: rules re-read: R-BTN-122, R-BTN-126 — the [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx) PR: ~~a provider at capacity ends the leg `released:provider-exhausted` (§9.4), no failed attempt and never a retry; where this ticket says `released:blocked` on the provider key or a blocked end, read `released:provider-exhausted`.~~)_
+
+_(2026-12-08: the owner's ruling 5 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), C1, "Withdraw need"; B-549): an account that cannot serve is never a retry: its runner stops declaring the need, and a leg in flight ends `released:blocked` on it, no attempt spent. `released:provider-exhausted` retires, so the struck clause of the note of 2026-12-07 no longer holds, and item 4's "a blocked end" stands. `error.capability` retires too, so `capability` leaves item 6's floor types (R-BTN-122's table: `spec`, `contract-input`), and `max_blocked`, dropped before it was built, leaves items 6 and Do not.)_
+
+_(2026-12-08: rules re-read: R-BTN-122, R-BTN-120, R-BTN-160)_

@@ -18,12 +18,8 @@
 //     own (and then no components map of its own);
 //   - has no `import`/`export` and no `{expression}` other than a `{/* comment */}`;
 //   - links ([text](path), [[path]] and [[label|path]]) only to files that exist, relative to the page.
-// In a bundle with an item.schema.json (tickets/), every ticket — a file named like an id, in
-// the bundle's root or its archive/:
-//   - matches item.schema.json: its required keys, no other keys, the id pattern and the
-//     status enum;
-//   - is named after its id; is `done` in archive/ and never `done` outside it;
-//   - depends only on tickets that exist, live or archived.
+// Dibber validates ticket frontmatter and relationships. This check also enforces Baton's
+// archive layout until the ticket store stops moving done tickets (R-BTN-74).
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { join, relative, dirname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -32,6 +28,7 @@ import { compile, createProcessor } from '@mdx-js/mdx';
 import { referenceProblems } from './lib/wiki-references.mjs';
 import { frontmatterBlock } from './lib/stripFrontmatter.mjs';
 import { exceptionProblems } from './lib/check-exceptions.mjs';
+import { SPEC_INDEX, writeIndex } from './spec-files.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -93,11 +90,9 @@ async function checkBundle(root) {
   if (viewerApp && marker.components && Object.keys(marker.components).length) {
     fail(markerPath, 'names a viewer app (opensWith.app) and a components map — a component belongs to the viewer, never to the corpus (B-114)');
   }
-  const schemaPath = join(root, 'item.schema.json');
-  const schema = existsSync(schemaPath) ? JSON.parse(readFileSync(schemaPath, 'utf8')) : null;
-  const idPattern = schema && new RegExp(schema.definitions.itemId.pattern);
-  const tickets = new Map(); // id → { file, meta }
-  const files = pages(root, schema != null);
+  const ticketsBundle = existsSync(join(root, 'item.schema.json'));
+  const files = pages(root, ticketsBundle);
+  let tickets = 0;
 
   for (const file of files) {
     const { meta, body } = split(file, readFileSync(file, 'utf8'));
@@ -108,16 +103,10 @@ async function checkBundle(root) {
     const rel = relative(root, file).split(sep);
     const live = rel.length === 1;
     const archived = rel.length === 2 && rel[0] === 'archive';
-    const stem = name.replace(/\.mdx?$/, '');
-    if (schema && (live || archived) && idPattern.test(stem)) {
-      for (const key of schema.required) if (!(key in meta)) fail(file, `ticket has no ${key}`);
-      for (const key of Object.keys(meta)) if (!schema.propertyNames.enum.includes(key)) fail(file, `ticket has an unknown key ${key}`);
-      if (meta.id !== stem) fail(file, `id ${meta.id} does not match the file name`);
-      if (!schema.properties.status.enum.includes(meta.status)) fail(file, `status ${meta.status} is not one of ${schema.properties.status.enum.join(', ')}`);
+    if (ticketsBundle && (live || archived) && typeof meta.id === 'string' && !meta.page && typeof meta.status === 'string') {
       if (archived && meta.status !== 'done') fail(file, `an archived ticket is done, not ${meta.status}`);
       if (live && meta.status === 'done') fail(file, 'a done ticket belongs in archive/');
-      if (tickets.has(stem)) fail(file, `${stem} is also ${relative(REPO, tickets.get(stem).file)}`);
-      tickets.set(stem, { file, meta });
+      tickets++;
     }
 
     try {
@@ -151,30 +140,16 @@ async function checkBundle(root) {
     });
   }
 
-  for (const [id, { file, meta }] of tickets) {
-    const deps = meta.depends_on ?? [];
-    if (!Array.isArray(deps)) { fail(file, 'depends_on is not a list'); continue; }
-    for (const dep of deps) {
-      // B-113: a qualified id (`baton:B-111`) names another repository's ticket — resolved by
-      // Baton against that repository's board, never looked for in this bundle (an unknown
-      // repository is the board's to refuse). Its shape is still this check's (round 1): `:B-1`,
-      // `a:b:c` and `NotARepo:x` fail here as the board post's own DEPENDENCY_ID would.
-      if (String(dep).includes(':')) {
-        if (!/^[a-z][a-z0-9-]{0,39}:[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(String(dep))) fail(file, `depends_on ${dep} is not a qualified id <repository>:<ticket>`);
-        continue;
-      }
-      if (!idPattern.test(String(dep))) fail(file, `depends_on ${dep} is not a ticket id`);
-      else if (!tickets.has(dep)) fail(file, `depends_on ${dep}, which is not a ticket here`);
-      else if (dep === id) fail(file, 'depends on itself');
-    }
-  }
-  return { pages: files.length, tickets: tickets.size };
+  return { pages: files.length, tickets };
 }
 
 const pkg = JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8'));
 const declared = pkg['immediately.run']?.content;
 const roots = process.argv.length > 2 ? process.argv.slice(2) : [declared ?? []].flat().map((d) => join(REPO, d));
 if (!roots.length) { console.error('check-wiki: package.json declares no "immediately.run".content bundles'); process.exit(1); }
+
+// Materialize the index before traversing pages or checking cross-bundle links.
+if (process.argv.length === 2 || roots.some((root) => resolve(root) === join(REPO, 'spec'))) writeIndex(REPO);
 
 const summary = [];
 for (const root of roots) {
@@ -185,7 +160,7 @@ if (process.argv.length === 2) {
   // These are paths in example checkouts, the runtime, or other repositories, not this tree.
   const nonRepo = JSON.parse(readFileSync(join(REPO, 'scripts/wiki-non-repo-paths.json'), 'utf8'));
   const seen = new Set();
-  for (const file of [join(REPO, 'README.md'), join(REPO, 'AGENTS.md'), ...pages(join(REPO, 'docs/context')), ...pages(join(REPO, 'spec/BATON_SPEC')), join(REPO, 'spec/BATON_SPEC.md')]) {
+  for (const file of [join(REPO, 'README.md'), join(REPO, 'AGENTS.md'), ...pages(join(REPO, 'docs/context')), ...pages(join(REPO, 'spec/BATON_SPEC')), join(REPO, SPEC_INDEX)]) {
     const text = readFileSync(file, 'utf8');
     const fm = frontmatterBlock(text);
     const body = '\n'.repeat(fm.split('\n').length - 1) + text.slice(fm.length);

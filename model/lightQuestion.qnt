@@ -1,3 +1,6 @@
+// Models a retired design: the in-claim suspend wait and the handler chain
+// went with the owner's ruling of 2026-12-08; B-564 deletes this model.
+//
 // A light question (R-BTN-173): a `suspend` condition marked `light` whose handler lives in
 // Baton's database alone, answered from a channel while the parent waits in its claim, or
 // promoted to an ask file in git through the outbox (R-BTN-171) once the parent stops waiting.
@@ -15,7 +18,7 @@
 //   Baton    durable; each request one transaction (a Durable Object). R1 off splits the
 //            channel report into a read and a later write.
 //   parent   claims, asks, waits in its claim, consumes a settled answer, ends blocked when its
-//            wait runs out (R-BTN-162), finishes; may die at any step, is then reaped (§9.5;
+//            wait runs out (retired, B-564), finishes; may die at any step, is then reaped (§9.5;
 //            a live-but-hung holder is fenced first, R-BTN-19, so it writes nothing more).
 //   delivery one claim per (condition, channel): sends, reads the reply, reports it; may die
 //            holding a read reply, or lose the report's response and report again.
@@ -38,7 +41,7 @@
 //   R1 settle-or-promote in one transaction: a report settles only an `open` condition, in the
 //      transaction that reads it; a report on anything else is never applied in the claim.
 //   R2 any end or reap of a claim waiting on an open condition blocks the leg on it in that
-//      transaction (R-BTN-162: every `suspend` condition, light or not); for a light one the
+//      transaction (retired, B-564: every `suspend` condition, light or not); for a light one the
 //      same transaction promotes it. Every condition here is light; noR2 drops both halves.
 //   R3 a reply reported after promotion is queued as an outbox `answer` entry into the ask
 //      file (the first one only; later ones are recorded ignored).
@@ -185,7 +188,7 @@ module lightQuestion {
     known.keys().filter(q => known.get(q) == "").fold(1000, (a, q) => if (q < a) q else a)
 
   // ---- the parent ----
-  // the claim's `resume`: R4 carries every settled, unused condition; without it, R-BTN-162's
+  // the claim's `resume`: R4 carries every settled, unused condition; without it, the retired suspend wait's
   // resume alone — the claim that clears a `condition` block, or the claim after a blocked end
   // whose condition had already settled (no row written)
   def resumeSet: Set[int] =
@@ -219,7 +222,7 @@ module lightQuestion {
             nextCond: c + 1, phase: "wait", pCond: c },
   }
 
-  // the heartbeat's `handled` reaches the waiting runner (R-BTN-162)
+  // the heartbeat's `handled` reaches the waiting runner (retired, B-564)
   def canConsume = all { st.claimActive, st.alive, st.phase == "wait", cond(st.pCond).status == "settled" }
   action consume = all {
     canConsume,

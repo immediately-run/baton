@@ -18,12 +18,15 @@ const MAX_REQUESTS = 200;
  *  a larger REST scan. Do not spend more on Actions tokens or on an unknown quota. */
 const MAX_HIGH_QUOTA_REQUESTS = 500;
 class BudgetError extends Error {}
+class GraphqlRefused extends Error {}
 /** R-BTN-139's pre-filter: the `author_association` values that cannot push, dropped without a
  * read. Every other author is asked of the forge — a private org member reads as `CONTRIBUTOR` to
  * a token outside the org, so the association alone never makes an author trusted (B-119). */
 const CANNOT_PUSH = new Set(['NONE', 'FIRST_TIMER', 'FIRST_TIME_CONTRIBUTOR', 'MANNEQUIN']);
 /** R-BTN-139: the collaborator permissions that can push to the base. */
 const PUSHERS = new Set(['admin', 'write']);
+export const githubCanHavePushPermission = (association: unknown) => !CANNOT_PUSH.has(String(association));
+export const githubPushPermission = (permission: unknown) => PUSHERS.has(String(permission));
 type Connection = { host: string; rest: string; graphql: string; token: string };
 type GithubActor = { login: string; id?: number };
 type GithubCheck = { status: string; conclusion?: string | null };
@@ -66,10 +69,10 @@ const loginOf = (a: GraphActor | null | undefined): string | undefined =>
 export const graphqlEndpoint = (rest: string): string => (/\/api\/v3\/?$/.test(rest) ? rest.replace(/\/api\/v3\/?$/, '/api/graphql') : `${rest.replace(/\/$/, '')}/graphql`);
 
 /** Whether a PR's head and base are the same repository, by GitHub's immutable ids. */
-const identity = (pr: GithubPr): boolean => sameRepository(pr.head?.repo?.id, pr.base?.repo?.id) ||
+export const githubHeadInBase = (pr: { head?: { repo?: { id?: unknown; node_id?: unknown } | null }; base?: { repo?: { id?: unknown; node_id?: unknown } | null } }): boolean => sameRepository(pr.head?.repo?.id, pr.base?.repo?.id) ||
   (typeof pr.head?.repo?.node_id === 'string' && pr.head.repo.node_id !== '' && pr.head.repo.node_id === pr.base?.repo?.node_id);
 
-/** The GitHub REST reader, with one budget and permission cache per sync. */
+/** The GitHub fact reader, with one budget and permission cache per sync. */
 export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: FactContext) {
   // B-182: the request budget is per host (R-BTN-96) — a second forge's reading never spends the
   // first's token down, and one host's overflow refuses before its budget is spent.
@@ -98,8 +101,7 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
     }
     return checked(res, url);
   };
-  /** B-517: hosts whose \`/graphql\` refused the sync (a forge gate that admits none yet, 403 or
-   *  404 with requests left): their detail is read over REST, said once a host. */
+  /** Hosts whose /graphql refused the sync (S-BTN-396): use REST for the rest of the run. */
   const restOnly = new Set<string>();
   /** One request of the shared documents (B-517), one of the host's budget. Only a document
    *  from src/shared/githubSyncQueries.mjs is sent, with its variables checked against their
@@ -109,8 +111,17 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
   const graphql = async <T>(conn: Connection, query: GithubSyncQuery, variables: Record<string, unknown>): Promise<{ data?: T | null; checksRefused: boolean }> => {
     const body = JSON.stringify({ query: query.document, variables: checkVariables(query, variables) });
     spend(conn.host);
-    const res = checked(await fetch(conn.graphql, { method: 'POST', headers: { Authorization: `Bearer ${conn.token}`, 'Content-Type': 'application/json', 'User-Agent': 'baton-sync' }, body, redirect: 'error', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) }),
-      `${conn.graphql} ${query.name} (${String(variables.owner)}/${String(variables.name)})`);
+    const res = await fetch(conn.graphql, { method: 'POST', headers: { Authorization: `Bearer ${conn.token}`, 'Content-Type': 'application/json', 'User-Agent': 'baton-sync' }, body, redirect: 'error', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    try {
+      checked(res, `${conn.graphql} ${query.name} (${String(variables.owner)}/${String(variables.name)})`);
+    } catch (e) {
+      const { status, limited } = e as { status: number; limited: boolean };
+      const refused = (status >= 400 && status < 500 && status !== 429) || status === 501;
+      if (!refused || limited) throw e;
+      restOnly.add(conn.host);
+      log(`baton: ${conn.host}: its /graphql refused the sync (${status}) — PR detail is read over REST (R-BTN-96)`);
+      throw new GraphqlRefused((e as Error).message);
+    }
     const answer = (await res.json()) as { data?: T | null; errors?: { message?: string; type?: string; path?: (string | number)[] }[] };
     const errors = answer.errors ?? [];
     const checksRefused = errors.length > 0 && answer.data != null && errors.every((e) => e.type === 'FORBIDDEN' && (e.path ?? []).includes('checkSuites'));
@@ -201,7 +212,7 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
         .then(async (res) => {
           const body = (await res.json()) as { permission?: unknown; user?: { id?: unknown } };
           const listed = body.user?.id != null && (pusherIds.get(conn.host) ?? new Set()).has(String(body.user.id));
-          return listed || PUSHERS.has(String(body.permission));
+          return listed || githubPushPermission(body.permission);
         })
         .catch((e) => {
           const { status, limited } = e as { status?: number; limited?: boolean };
@@ -226,7 +237,7 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
       if (f.login == null) continue;
       const id = await idOf(conn, f.login, f.userId);
       if (id != null && (pusherIds.get(conn.host) ?? new Set()).has(id)) out.push(f);
-      else if (!CANNOT_PUSH.has(String(f.association)) && (await canPush(conn, repo, f.login))) out.push(f);
+      else if (githubCanHavePushPermission(f.association) && (await canPush(conn, repo, f.login))) out.push(f);
     }
     return out;
   };
@@ -258,23 +269,33 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
     // recorded from the list alone, so the requests a run makes grow with the live tickets, not
     // with the repository's history. A closed PR can still hold a recorded review round or
     // the conclusion of a `review-pr` ticket.
-    const owned = listed.filter((pr) => owns({ number: pr.number, head: pr.head.ref, repository: repo, sameRepository: identity(pr), url: pr.html_url }));
+    const owned = listed.filter((pr) => owns({ number: pr.number, head: pr.head.ref, repository: repo, sameRepository: githubHeadInBase(pr), url: pr.html_url }));
     const detail = new Map<number, Omit<PrFact, 'number' | 'head' | 'state' | 'repository'>>();
     // B-517: the owned PRs' detail, GITHUB_SYNC_BATCH to a request of the shared document, where
     // REST takes five or six requests a PR. A host whose /graphql refuses is read over REST.
     for (let i = 0; i < owned.length; i += GITHUB_SYNC_BATCH) {
       const batch = owned.slice(i, i + GITHUB_SYNC_BATCH);
       const nodes = await detailNodes(conn, repo, batch);
-      for (const [k, pr] of batch.entries()) detail.set(pr.number, nodes ? await graphDetailOf(conn, repo, pr, nodes[k]) : await detailOf(conn, repo, pr));
+      for (const [k, pr] of batch.entries()) {
+        if (nodes && !restOnly.has(conn.host)) {
+          try {
+            detail.set(pr.number, await graphDetailOf(conn, repo, pr, nodes[k]));
+            continue;
+          } catch (e) {
+            if (!(e instanceof GraphqlRefused)) throw e;
+          }
+        }
+        detail.set(pr.number, await detailOf(conn, repo, pr));
+      }
     }
     return Promise.all(listed.map(async (pr) => {
       const state: PrFact['state'] = pr.merged_at ? 'merged' : pr.state === 'closed' ? 'closed' : 'open';
-      const fact: PrFact = { number: pr.number, head: pr.head.ref, state, ...(detail.get(pr.number) ?? { pushedAt: 0, checks: [], reviews: [] }), sameRepository: identity(pr), repository: repo, ...(typeof pr.html_url === 'string' ? { url: pr.html_url } : {}) };
+      const fact: PrFact = { number: pr.number, head: pr.head.ref, state, ...(detail.get(pr.number) ?? { pushedAt: 0, checks: [], reviews: [] }), sameRepository: githubHeadInBase(pr), repository: repo, ...(typeof pr.html_url === 'string' ? { url: pr.html_url } : {}) };
       if (isDraft('github', pr)) fact.draft = true;
       if (obs.outside) {
         const mergedAt = Date.parse(pr.merged_at ?? '');
         const mention = obs.mentionSince != null && mergedAt > obs.mentionSince && mergedAt <= obs.outside.observed_at;
-        const same = pr.head.repo != null && identity(pr);
+        const same = pr.head.repo != null && githubHeadInBase(pr);
         const trusted = same && pr.base?.ref != null && pr.base.ref === defaultBranch && (detail.has(pr.number) || mention)
           && (await trustedOnly(conn, repo, [{ login: pr.user?.login, userId: pr.user?.id, association: pr.author_association }])).length > 0;
         Object.assign(fact, { pusher: trusted, author: pr.user?.login, headSha: pr.head.sha, base: pr.base?.ref, defaultBranch, mergeSha: trusted ? pr.merge_commit_sha : undefined,
@@ -288,9 +309,8 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
           if (event?.ref === ref && event.after === fact.headSha && ['push', 'force_push', 'branch_creation', 'pr_merge', 'merge_queue_merge'].includes(event.activity_type)
             && typeof actor === 'string' && /^[\w-]+(?:\[bot\])?$/.test(actor) && at <= obs.outside.observed_at) {
             const changes = fact.reviews.some((v) => verdictOf(v) === 'changes' && v.submittedAt < at);
-            const latest = fact.reviews.some((v) => verdictOf(v) && v.submittedAt >= at && (!v.headSha || v.headSha === fact.headSha));
             const hand = !obs.outside.runner_pushers.some((r) => r.toLowerCase() === actor.toLowerCase());
-            fact.headPush = { actor, at, changesWork: changes && !latest && hand
+            fact.headPush = { actor, at, changesWork: changes && hand
               && pushChangesWork(conn, repo, defaultBranch!, event.before, event.after) };
           }
         }
@@ -308,10 +328,7 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
     try {
       answer = await graphql(conn, PR_DETAIL, detailVariables(owner, name, batch.map((pr) => pr.number)));
     } catch (e) {
-      const { status, limited } = e as { status?: number; limited?: boolean };
-      if (limited || (status !== 403 && status !== 404)) throw e;
-      restOnly.add(conn.host);
-      log(`baton: ${conn.host}: its /graphql refused the sync (${status}) — PR detail is read over REST (B-517)`);
+      if (!(e instanceof GraphqlRefused)) throw e;
       return null;
     }
     const key = `${conn.host}/${repo.toLowerCase()}`;
@@ -346,6 +363,10 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
    *  overflows, or a head the list and the node disagree on, is read over REST. */
   async function graphDetailOf(conn: Connection, repo: string, pr: GithubPr, node: GraphPr | null): Promise<Omit<PrFact, 'number' | 'head' | 'state' | 'repository'>> {
     if (node == null) throw new Error(`GitHub GraphQL (${repo}): no pull request #${pr.number}`);
+    // Page first: a refusal restarts this PR over REST without repeating any detail reads.
+    const [owner, name] = repo.split('/');
+    const commentNodes = await pages<GraphComment>(node.comments ?? { nodes: [] }, `${repo}#${pr.number} comments`, async (after) =>
+      (await graphql<{ repository?: { pullRequest?: { comments?: GraphComments | null } | null } | null }>(conn, PR_COMMENTS, { owner, name, number: pr.number, after })).data?.repository?.pullRequest?.comments);
     const head = node.head?.nodes?.[0]?.commit;
     const suites = head?.checkSuites;
     const overflow = !!suites?.pageInfo?.hasNextPage || (suites?.nodes ?? []).some((cs) => cs?.checkRuns?.pageInfo?.hasNextPage);
@@ -370,9 +391,6 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
     const reviewFacts = node.reviews == null || node.reviews.pageInfo?.hasNextPage
       ? await restReviews(conn, repo, pr)
       : (node.reviews.nodes ?? []).flatMap((r) => (r ? [{ login: loginOf(r.author), userId: r.author?.databaseId ?? undefined, association: r.authorAssociation, state: r.state, at: r.submittedAt, url: r.url, headSha: r.commit?.oid }] : []));
-    const [owner, name] = repo.split('/');
-    const commentNodes = await pages<GraphComment>(node.comments ?? { nodes: [] }, `${repo}#${pr.number} comments`, async (after) =>
-      (await graphql<{ repository?: { pullRequest?: { comments?: GraphComments | null } | null } | null }>(conn, PR_COMMENTS, { owner, name, number: pr.number, after })).data?.repository?.pullRequest?.comments);
     const commentFacts = commentNodes.flatMap((c) => {
       const text = { body: c.body, created_at: c.createdAt, updated_at: c.updatedAt };
       return uneditedGithubComment(text) ? [{ login: loginOf(c.author), userId: c.author?.databaseId ?? undefined, association: c.authorAssociation, at: text.created_at, body: text.body, url: c.url }] : [];

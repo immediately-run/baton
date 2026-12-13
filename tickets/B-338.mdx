@@ -3,7 +3,7 @@ title: "B-338 — Repository members: keys an owner adds that read one repositor
 id: B-338
 project: baton
 status: available
-updated: 2026-11-23
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -29,7 +29,7 @@ asked who a regular user is, chose a repository member: "a person an owner adds 
 [§11.4](../spec/BATON_SPEC/11-people.md#sec-11-4) ([R-BTN-155](../spec/BATON_SPEC/11-people.md#sec-11-4): a member's session),
 [§12.1](../spec/BATON_SPEC/12-security.md#sec-12-1) (the principal row; one role per key),
 [§12.8](../spec/BATON_SPEC/12-security.md#sec-12-8) ([R-BTN-181](../spec/BATON_SPEC/12-security.md#sec-12-8): writer `member`;
-[R-BTN-188](../spec/BATON_SPEC/12-security.md#sec-12-8): `approvers.members` and the `attestations` default;
+[R-BTN-188](../spec/BATON_SPEC/12-security.md#sec-12-8): `approvers` and the `attestations` default;
 [R-BTN-186](../spec/BATON_SPEC/12-security.md#sec-12-8)),
 [§6.4](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4) ([R-BTN-116](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4)),
 [§13](../spec/BATON_SPEC/13-data-model.md#sec-13) (`repository_members`), [§14](../spec/BATON_SPEC/14-api.md#sec-14).
@@ -47,7 +47,7 @@ rule wins.
    `sync_keys` and the administrator set (§12.1), refused `conflict` without naming the role.
 2. **Owner routes and commands.** `POST /v1/owner/{repository}/members` — add `{public_key,
    answers[]}`, change `{fingerprint, answers[]}`, remove `{fingerprint, remove: true, confirm:
-   true}` — each an `approvers.members` action (R-BTN-188); `answers` labels validated against
+   true}` — each an `approvers` action (R-BTN-188); `answers` labels validated against
    R-BTN-116's `asks` pattern. `baton owner member add|answers|remove` (R-BTN-127).
    `GET /v1/owner/{repository}/grants` lists `members`.
 3. **Reads.** A member key is a *reader* of its repositories (§14), and reads the board and a
@@ -69,7 +69,7 @@ rule wins.
 
 ### Trust
 
-- **A member's key and `answers`** — written only by an owner's `approvers.members` action
+- **A member's key and `answers`** — written only by an owner's `approvers` action
   (R-BTN-188), validated in `src/core/validate.ts` before any SQL: the public key by R-BTN-13 or
   R-BTN-159, each label by R-BTN-116's `asks` pattern.
 - **A member's answer** — authenticated by the request (its signature, bearer or session,
@@ -110,3 +110,7 @@ filing session held no Baton key.)_
 _(2026-11-26: rules re-read: R-BTN-185, R-BTN-188. Under `human_key: any` a session acts as `human` only when Cloudflare Access or a `human_only` key's code opened it (the owner, 2026-11-26; `spec/BATON_SPEC_HISTORY.md`); the clauses that said every session are rewritten or struck in place.)_
 
 _(2026-12-06: rules re-read: R-BTN-116)_
+
+_(2026-12-08: the owner's ruling 6 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), F1 and F3, "Both"; B-560): one `approvers` list replaces `approvers.members` and `approvers.policy` (R-BTN-188, which names the built two lists until B-560), and `pushers`, `runner_pushers`, `human_identity`, `code_repos` and `scope_policy` become policy knobs, the identities as one `forge_identities` list with a class. So the Spec line, item 2 and Trust name `approvers`; the description's `approvers.members` reads the same. If B-560 has not landed when this is built, the action is on the built `approvers.members`.)_
+
+_(2026-12-08: rules re-read: R-BTN-188)_

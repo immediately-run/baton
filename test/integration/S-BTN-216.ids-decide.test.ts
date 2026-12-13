@@ -108,7 +108,7 @@ describe('S-BTN-216 the ids decide for a code repository', () => {
     // The same forge with the ids the entry stores reads on and posts.
     github = { ...github, '/repos/acme/monorepo': ids(7001, 31) };
     expect(await sync()).toBe(0);
-    expect(await rows<{ station: string }>('SELECT station FROM ticket_stations WHERE ticket_id = ?', 'home:LIN-1')).toEqual([{ station: 'pr-open' }]);
+    expect(await rows<{ station: string }>('SELECT implied_station AS station FROM ticket_stations WHERE ticket_id = ?', 'home:LIN-1')).toEqual([{ station: 'pr-open' }]);
   });
 
   it('a repos: repository the home\'s list does not name is not read', async () => {
@@ -117,7 +117,7 @@ describe('S-BTN-216 the ids decide for a code repository', () => {
     // Only the listed repository was asked of the forge — the unlisted one has no reach
     // (R-BTN-140), its PRs place nothing, and the sync does not fail on it.
     expect([...new Set(asked.map((k) => (k.startsWith('graphql ') ? k.split(' ')[1] : k.split('/').slice(2, 4).join('/'))))].sort()).toEqual(['acme/monorepo']);
-    expect(await rows<{ station: string }>('SELECT station FROM ticket_stations WHERE ticket_id = ?', 'home:LIN-1')).toEqual([{ station: 'pr-open' }]);
+    expect(await rows<{ station: string }>('SELECT implied_station AS station FROM ticket_stations WHERE ticket_id = ?', 'home:LIN-1')).toEqual([{ station: 'pr-open' }]);
   });
 
   it('a GitHub host other than github.com is read at its own endpoints', async () => {
@@ -138,6 +138,6 @@ describe('S-BTN-216 the ids decide for a code repository', () => {
     // the REST requests proves the endpoint, and the station that both halves were answered.
     expect(asked).toContain('graphql acme/monorepo 7');
     expect(asked).not.toContain('/repos/acme/monorepo/pulls/7/reviews');
-    expect(await rows<{ station: string }>('SELECT station FROM ticket_stations WHERE ticket_id = ?', 'home:LIN-1')).toEqual([{ station: 'pr-open' }]);
+    expect(await rows<{ station: string }>('SELECT implied_station AS station FROM ticket_stations WHERE ticket_id = ?', 'home:LIN-1')).toEqual([{ station: 'pr-open' }]);
   });
 });

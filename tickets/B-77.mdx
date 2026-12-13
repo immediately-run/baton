@@ -3,7 +3,7 @@ title: "B-77 — Heads, held posts and dropped tickets after the adversarial rev
 id: B-77
 project: baton
 status: available
-updated: 2026-11-23
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -101,9 +101,9 @@ deletes a returning ticket's `closed_tickets` row with nothing kept.
    - Its positions (station, path, next leg) and markers are taken as a refresh against the
      current head when its observation is newer.
    - Its gates are applied to current rows only where they tighten: from `tickets[]` a raised
-     ~~tier,~~ added `requires` or `depends_at`; from `stations` tags added to `bars`, added
+     ~~tier,~~ added `requires` or `depends_at`; from `stations` ~~tags added to `bars`,~~ added
      `decisions` and a next leg turned from `ready` to `waiting`; from `registry` a raised
-     `min_runner_version`, an added `stream: false`, a lengthened `no_chain_from` or `requires`.
+     `min_runner_version`, an added `stream: false`, a lengthened ~~`no_chain_from` or~~ `requires`.
      Nothing is removed or loosened.
    - Its `closed` list is ignored and a ticket it omits is not dropped.
 6. **Arrivals no claim ran** (R-BTN-10, R-BTN-71, R-BTN-147; `src/core/claims.ts`,
@@ -117,8 +117,9 @@ deletes a returning ticket's `closed_tickets` row with nothing kept.
      hours).
 7. **Drops and returns** (R-BTN-12, R-BTN-147, `src/core/stations.ts`, `src/core/claims.ts`):
    - An accepted post that drops, without listing it in `closed`, a ticket Baton holds state for
-     raises `baton.ticket-dropped`, ends an active claim on it `released:stale-board` (G-BTN-59)
-     and writes its `closed_tickets` row with `closed_as: dropped`.
+     ~~raises `baton.ticket-dropped`,~~ ends an active claim on it `released:stale-board` (G-BTN-59)
+     ~~and writes its `closed_tickets` row with `closed_as: dropped`~~; what it raises is B-557's
+     `baton.ticket-missing` (R-BTN-35).
    - On every closing or drop, the ticket's `ticket_overrides` row and its `leg_attempts` move
      into `closed_tickets.kept_json`. When a later post returns the same id, they are restored
      before the row is deleted: the hold stands, no attempt is refunded, and a backoff not yet over
@@ -192,3 +193,7 @@ _2026-11-23 — tiers retired (spec/retire-tiers: [BATON_SPEC §6.6](../spec/BAT
 _(2026-12-06: rules re-read: R-BTN-116)_
 
 _(2026-12-06: rules re-read: R-BTN-71)_
+
+_(2026-12-08: the [complexity review](../docs/review/2026-12-08-complexity-review.mdx): a ticket gone from its source without `closed` raises `baton.ticket-missing`, which holds it until the store shows it again, and its claims, events and course history stay (R-BTN-35, ruling 2, B-557); `baton.ticket-dropped` goes (finding E5). Item 7's first bullet is struck to that, and its drop half ("On every closing or drop … restored") is read against B-557 before claiming. Ruling 7 (B-552): holder `bars` and `no_chain_from` go, so they leave item 5's list of tightenings.)_
+
+_(2026-12-08: rules re-read: R-BTN-35, R-BTN-12, R-BTN-67, R-BTN-63)_

@@ -22,7 +22,7 @@ The bering supervising session (`45577a3d`) wrote this on 2026-12-03.
 
   It then closes the ticket by PR, as #596, #598, #600 and #608 did.
 - **Where the rule breaks.** It fails when someone must push a fix after the review:
-  - B-377's home bundles diverged, so the supervisor rebuilt them in `12dc9380`;
+  - B-377's arena bundles diverged, so the supervisor rebuilt them in `12dc9380`;
   - the approval then covered `e2be808b`, not `12dc9380`;
   - no Baton command routes a ticket back to `fix`, or through tests and review: owner adopt and
     route are not built (B-447, B-120), and a snapshot never moves a position (R-BTN-39).
@@ -35,7 +35,7 @@ The bering supervising session (`45577a3d`) wrote this on 2026-12-03.
 
 - **A. A bundle gate.** A test in `npm test` that:
   - rebuilds the standard bundles from `src/` and requires them to be byte-identical;
-  - requires the home's legs to equal the standard ones except for declared overrides.
+  - requires the arena's legs to equal the standard ones except for declared overrides.
 
   Divergence then fails CI on the PR that causes it, instead of being found at hand merge.
 - **B. Fact legs and routing.**

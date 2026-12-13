@@ -3,7 +3,7 @@ title: "B-219 — Conditions screens: /conditions is what waits on a person, wit
 id: B-219
 project: baton-ui-v2
 status: available
-updated: 2026-11-23
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -42,9 +42,9 @@ dialogs).
 ### What to build
 
 1. **`/repositories/{r}/conditions`** (`src/dashboard/screens/conditions/`): R-BTN-163's
-   **Needs you** — every open condition with no handler ticket, every queued person's leg, and
-   the floor — in severity then age order. `?open=1&person=1` alone is not that list: it serves
-   the floor (`hitl`, `hitl.*`, `baton.retries`, `baton.contract`, `baton.stalled`) and the person
+   **Needs you** — every open condition, every queued person's leg ~~, and
+   the floor~~ — in severity then age order. `?open=1&person=1` alone is not that list: it serves
+   the floor (~~`hitl`, `hitl.*`,~~ `baton.retries`, `baton.contract`, `baton.stalled`) and the person
    legs, and leaves out unhandled `notify` conditions and interaction requests. Draw from the
    read B-195 serves for the screen (item 2 there), which returns the whole of R-BTN-163's list
    in one ordered answer. Each row: the kind mark and a plain name for core's types (each name
@@ -129,3 +129,7 @@ line, because no session is answerable until B-76 and B-195's item 4 land.)_
 _(2026-11-23: rules re-read: R-BTN-116, R-BTN-155, R-BTN-186)_
 
 _(2026-12-06: rules re-read: R-BTN-116, R-BTN-195, R-BTN-163)_
+
+_(2026-12-08: B-544 (the [complexity review](../docs/review/2026-12-08-complexity-review.mdx), findings A1, A2, B3, D3 and A6, under the owner's "Spec + tickets") makes every Needs-you item one entry answered by `resolve <entry> <option>`: `decision answer` and `decision list` go with no alias, `baton.missing-next`, `baton.selection-attention` and `baton.selection-failed` fold into one "what next?" entry, Baton's suspending conditions become one stop offering `go-on` and `park`, `park` is Hold (B-545), and the unbuilt `ticket route` is not built. The screen's `baton decision answer` line and its restarts are read against B-544 (one entry, `resolve`) before this ticket is claimed. Ruling 1 retires `hitl` (B-564), so the floor's `hitl` and `hitl.*` are struck.)_
+
+_(2026-12-08: rules re-read: R-BTN-163, R-BTN-127, R-BTN-160)_

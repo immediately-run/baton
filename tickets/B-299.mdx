@@ -3,7 +3,7 @@ title: "B-299 — The runner rules §8.4 and §9 state and the reference runner 
 id: B-299
 project: baton
 status: available
-updated: 2026-11-23
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -40,7 +40,7 @@ neither.
 
 | # | Rule | The spec says | The code does | Builder today |
 |---|---|---|---|---|
-| 1 | R-BTN-143 | before reading any file at a claim's `snapshot_sha` the runner checks it is an ancestor of `refs/baton/<repository>/default`, fetches once on failure, then ends `released:off-branch`; the rule "binds `baton runner start`" | only `baton leg replay` checks (`src/runner/replay.ts:304-307`). `baton runner` has no such check: `refs/baton/…/default` is named nowhere else in `src/runner/`, and the two other `--is-ancestor` calls test something else (`home.ts:119`, a fast-forward of the home; `runner.ts:2046`, a signed-control commit against the snapshot, which B-263 removes). `off-branch` is not in `RELEASE_END_REASONS` (`src/core/validate.ts:476-477`) | B-46 item 2 |
+| 1 | R-BTN-143 | before reading any file at a claim's `snapshot_sha` the runner checks it is an ancestor of `refs/baton/<repository>/default`, fetches once on failure, then ends `released:off-branch`; the rule "binds `baton runner start`" | only `baton leg replay` checks (`src/runner/replay.ts:304-307`). `baton runner` has no such check: `refs/baton/…/default` is named nowhere else in `src/runner/`, and the two other `--is-ancestor` calls test something else (`home.ts:119`, a fast-forward of the arena's checkout; `runner.ts:2046`, a signed-control commit against the snapshot, which B-263 removes). `off-branch` is not in `RELEASE_END_REASONS` (`src/core/validate.ts:476-477`) | B-46 item 2 |
 | 2 | R-BTN-144, *The runner's own credentials* | the runner deletes `BATON_KEY`, `BATON_KEY_FILE`, `BATON_TOKEN` and any API key from its environment before loading repository code; no session inherits them | nothing is deleted (`delete process.env` occurs once in `src/runner/`, for another variable, `legProcess.mjs:27`); the leg's environment is `{...process.env, BATON_PARENT, BATON_STATE, …}` (`src/runner/runner.ts:2587-2605`) | B-46 item 2; B-189 item 10 keeps it "as cheap defence in depth" |
 | 3 | R-BTN-144, the `credential:<NAME>` row | a declared `credential:` variable is present only when the leg's `requires` names it; every other is removed | no code removes a variable by a course's declaration (same lines) | B-46 item 2 |
 | 4 | R-BTN-144, the table's "these `BATON_*` names are the only ones" | seven names, `BATON_ACTIVITY` and `BATON_RESUME` among them | `BATON_ACTIVITY` and `BATON_RESUME` are set nowhere in `src/` or `cli/`; the runner also sets `BATON_AGENT_COMMAND`, `BATON_VERBOSE` and `BATON_DEFAULT_BRANCH` (`runner.ts:2594-2602`) | none |
@@ -59,16 +59,16 @@ neither.
 
    | # | Recommendation | Why, and what stays open |
    |---|---|---|
-   | 1 | **Build**, in this ticket | Board posts are reach 7 of `docs/security-model.mdx`, and R-BTN-143 is what stops a post naming a commit off the default branch from becoming reach 1, code on every runner that serves the home. Today whoever holds a sync key (R-BTN-93: "whoever holds it is the sync") can do that, and R3-1270 would extend it to every machine key. One `git merge-base` and one bounded fetch per claim. Amending the spec instead accepts: a sync credential is a code-execution credential on every runner. |
+   | 1 | **Build**, in this ticket | Board posts are reach 7 of `docs/security-model.mdx`, and R-BTN-143 is what stops a post naming a commit off the default branch from becoming reach 1, code on every runner that serves the arena. Today whoever holds a sync key (R-BTN-93: "whoever holds it is the sync") can do that, and R3-1270 would extend it to every machine key. One `git merge-base` and one bounded fetch per claim. Amending the spec instead accepts: a sync credential is a code-execution credential on every runner. |
    | 2 | **Build**, in this ticket | A leg is where reach 3 lands: an injected agent session. With `BATON_KEY` or the path in `BATON_KEY_FILE` in its environment it can sign as the runner: claim, end, report. Deleting four variables after the runner has read them is a few lines, and B-189 keeps this defence under trusted runners. |
    | 3 | Mark not built; leave to B-46 | scoping by `requires` needs the course's declarations at the runner, which B-46 item 2 plans |
    | 4 | **Amend the spec to the code** | list the three names the runner sets, and mark `BATON_ACTIVITY` (R3-1214) and `BATON_RESUME` (B-46 item 2) not built |
-   | 5 | Build classes 1 and 2 here with row 2; mark 3 and 4 not built | the runner knows its own secret and credentials at start; B-189 item 10 keeps exactly these two classes. Classes 3 and 4 wait on row 3 and on B-131 |
+   | 5 | Build classes 1 and 2 here with row 2; mark 3 and 4 not built | the runner knows its own secret and credentials at start; B-189 item 10 keeps exactly these two classes. Classes 3 and 4 wait on row 3 and on the forge gate's per-session token (FIELDHOUSE_SPEC R-FH-91; B-131 is superseded) |
    | 6 | **Amend the spec to the code** | R-BTN-145 already bounds the outcome, every process gone within 30 s; the ladder's steps are each executor's own (R-BTN-107). State the 30-second grace, and say `builtin` kills at once. No security difference: nothing here trusts a leg to stop itself |
    | 7 | Mark not built; B-9 gains the command | — |
    | 8 | Mark not built; B-79 builds it | availability, not authority: B-79's own *Why* gives the failure (a re-keyed runner keeps a fence pending for ever). The interim text says what the alarm does today |
    | 9 | **Amend the spec to the code** | name the reasons the wire carries; a lost lease is a stopped session, not a reason |
-   | 10 | **Amend both** | add `provider-suspended` and `provider-exhausted` to §9.4 if the owner keeps them, else remove them from the validator; add `floor` to `RELEASE_END_REASONS` so it no longer rides the owner-bar branch (`off-branch` arrives with row 1) |
+   | 10 | **Amend both** | `provider-suspended` and `provider-exhausted` leave the validator: the owner retired them on 2026-12-08 (ruling 5) and B-549 removes them; add `floor` to `RELEASE_END_REASONS` so it no longer rides the owner-bar branch (`off-branch` arrives with row 1) |
 
    The owner confirms the table in the PR; a row the owner turns the other way is rewritten
    there, not built.
@@ -104,7 +104,7 @@ neither.
 New inputs: none. The ticket narrows what existing inputs can do. `snapshot_sha` and
 `default_branch` come from the claim response, which is Baton's record of a board post; the
 post's writer is a sync key, a CI identity token or (unbuilt) a machine key, reach 7. The
-runner verifies the sha against a ref it fetches itself from the home's remote, never against
+runner verifies the sha against a ref it fetches itself from the arena's remote, never against
 anything the post or the checkout's configuration says. The leg's environment is written by the
 runner's host (its operator) and read by repository code and an agent session (reaches 1 and
 3); after step 3 it no longer holds a Baton credential. The recommendations table is a
@@ -141,3 +141,7 @@ _filed 2026-11-20._ From the adversarial review of PR #299 (the spec simplificat
 signed-control check), R3-1270, B-131.
 
 _(2026-12-06: rules re-read: R-BTN-72)_
+
+_(2026-12-08: the owner's ruling 5 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), C1, "Withdraw need") answers row 10's open choice: `released:provider-exhausted` and `provider-suspended` retire, an exhausted account withdrawing the need instead, and B-549 removes them from the validator, so row 10's recommendation is rewritten to that. Ruling 8 supersedes B-131 (B-562); row 5's class 4 waits on the forge gate's token instead.)_
+
+_(2026-12-08: rules re-read: R-BTN-122, R-BTN-126, R-BTN-144)_

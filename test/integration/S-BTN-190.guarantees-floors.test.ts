@@ -288,7 +288,7 @@ describe('S-BTN-190 guarantees and floors', () => {
     expect(read.status).toBe(200);
     expect(await as(runnerKey, path)).toEqual(read);
     expect(Object.keys(read.json).sort()).toEqual([
-      'at', 'floors', 'guarantees', 'hash', 'policy', 'repository', 'valid_until', 'version',
+      'arena', 'at', 'floors', 'guarantees', 'hash', 'policy', 'repository', 'valid_until', 'version',
     ]);
     // Published CLI 0.1.3/0.1.4 call this unconditionally after printing the JSON.
     expect(new Date(read.json.valid_until).toISOString()).toBe(new Date(T0).toISOString());

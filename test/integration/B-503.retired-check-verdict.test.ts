@@ -23,8 +23,8 @@ const CONTINUES = {
 };
 
 const registry = (version: number, course: typeof TERMINAL) => [{
-  id: 'check', version, course, min_runner_version: 1, skill: 'next-roadmap-item',
-  step_kinds: ['implement'], branch_pattern: 'claude/{ticket}-*',
+  id: 'check', version, course, min_runner_version: 1,
+  branch_pattern: 'claude/{ticket}-*',
 }];
 
 let git: Git;

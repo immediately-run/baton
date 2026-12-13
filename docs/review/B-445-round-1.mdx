@@ -1,0 +1,16 @@
+---
+title: B-445 review round 1
+description: Reattached session observation and recovery of interrupted cleanup.
+---
+
+[Round 1](https://github.com/immediately-run/baton/pull/809#pullrequestreview-6281037271)
+reviewed `222710ab8233708fbac81196b00a80ab680124c1`. Verdict: changes.
+
+- [Blocking: a running reattachment could not report later loss](https://github.com/immediately-run/baton/pull/809#discussion_r4873291877).
+  Fixed: every API 2 reattachment observes loss on the same allocation through the run and
+  its wait. S-BTN-210 restarts before the leg finishes, then loses the session during the wait
+  and checks the transient end, the session log, and that no hand-off or session remains.
+- [Blocking: interrupted settlement could orphan a sandbox](https://github.com/immediately-run/baton/pull/809#discussion_r4873291898).
+  Fixed: the runner retains a private cleanup handle across claim retirement until the
+  executor acknowledges stop. S-BTN-210 interrupts cleanup after Baton accepts the end and
+  checks that the restart stops the sandbox without running another hand-off or changing the end.

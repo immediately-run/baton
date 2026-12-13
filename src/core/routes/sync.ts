@@ -2,18 +2,19 @@ import type { BatonCore } from '../baton';
 import { BatonError, json, readJson } from '../http';
 import type { SyncCredential } from '../auth';
 import { head, outsideWorkRecord, ticketVersions } from '../sync';
-import { checkPayload, retiredBoardFields, stripBoardTier, type BoardPayload } from '../board';
-import { checkDependenciesRead } from '../validate';
+import { checkAttestations, checkPayload, retiredBoardFields, stripBoardTier, type BoardPayload } from '../board';
+import { checkDependenciesRead, DECISION_TYPE_NAME } from '../validate';
 import { resolveDependencies } from '../dependencies';
 import { codeReposOf, pushersOf } from '../codeRepos';
 import type { Delivery } from '../webhook';
+import { type ForgeNotification } from '../forgeNotify';
 import { forgeCoordinates, type Repository } from '../registry';
 import { verifySigned } from './principal';
 import { liveRepoParam, requireGrant } from './kit';
 import { isOutsideWork } from '../outsideWork';
 import { SYNC_EVIDENCE } from '../../shared/syncProtocol';
 
-type SyncCore = Parameters<typeof verifySigned>[0] & Pick<BatonCore, 'registry' | 'store' | 'webhooks' | 'syncNow' | 'armBy' | 'observations' | 'claims' | 'admin' | 'sql' | 'deprecated' | 'board' | 'policies' | 'syncWants' | 'requestSync'>;
+type SyncCore = Parameters<typeof verifySigned>[0] & Pick<BatonCore, 'registry' | 'store' | 'stations' | 'webhooks' | 'syncNow' | 'armBy' | 'observations' | 'claims' | 'admin' | 'sql' | 'deprecated' | 'board' | 'policies' | 'syncWants' | 'requestSync' | 'random'>;
 
 export async function syncRoute(core: SyncCore, req: Request, url: URL): Promise<Response | null> {
   if (url.pathname.startsWith('/v1/sync/')) {
@@ -86,10 +87,27 @@ export async function syncRoute(core: SyncCore, req: Request, url: URL): Promise
       const retired = retiredBoardFields(body);
       let p: BoardPayload;
       try {
+        const parts = body as { observation?: number; attestation_part?: number; attestation_parts?: number; attestations?: unknown } | null;
+        if (parts?.attestation_part !== undefined) {
+          const { observation, attestation_part: part } = parts;
+          if (!Number.isSafeInteger(observation) || !Number.isSafeInteger(part) || part < 1 ||
+            Object.keys(parts).some((k) => !['observation', 'attestation_part', 'attestations'].includes(k))) {
+            throw new BatonError('invalid-params', 'expected an observation, positive attestation part and attestations');
+          }
+          const attestations = checkAttestations(parts.attestations);
+          if (!attestations.length) throw new BatonError('invalid-params', 'attestation part must not be empty');
+          core.observations.stageAttestations(repo.id, observation!, issuer, part, attestations);
+          return json({ ok: true, staged: part });
+        }
         // The posting repository's id reads a self-qualified `depends_on` entry as the local
         // id alone in the one-board cycle graph (§3.1, B-113 round 1).
         if (stripBoardTier(body)) core.deprecated.tierFields(core.now(), actor, ['ticket.tier'], 'board', repo.id);
         p = checkPayload(body, repo.id);
+        const count = parts?.attestation_parts === undefined ? 0 : parts.attestation_parts;
+        if (!Number.isSafeInteger(count) || count < 0) throw new BatonError('invalid-params', 'attestation_parts must be a nonnegative integer');
+        const staged = core.observations.stagedAttestations(repo.id, p.observation, issuer, count);
+        delete (p as BoardPayload & { attestation_parts?: number }).attestation_parts;
+        if (staged.length) p.attestations = [...staged, ...(p.attestations ?? [])];
       } catch (e) {
         // A refused post uses its number too (R-BTN-62), malformed or not, so the sync's
         // next run is not held off as busy for ten minutes.
@@ -99,8 +117,10 @@ export async function syncRoute(core: SyncCore, req: Request, url: URL): Promise
       // …read as absent, and logged once per repository's sync credential, field and day
       // (the history's Migrations entry).
       if (retired.length) core.store.transaction(() => { for (const f of retired) core.deprecated.note(core.now(), `sync:${repo.id}`, f, 'board', repo.id); });
-      // R-BTN-203: only dedicated sync keys and CI identities attest outside work.
-      if (kind === 'runner' && p.attestations) p.attestations = p.attestations.filter((a) => !isOutsideWork(a));
+      // R-BTN-203: only dedicated sync keys and CI identities attest outside work or person answers.
+      if (kind === 'runner' && p.attestations) {
+        p.attestations = p.attestations.filter((a) => !isOutsideWork(a) && a.type !== DECISION_TYPE_NAME);
+      }
       return json(await core.board(repo, p, issuer));
     }
     // B-113 (§4.3): the sync's dependencies read — each qualified `depends_on` entry of
@@ -118,6 +138,14 @@ export async function syncRoute(core: SyncCore, req: Request, url: URL): Promise
   if (req.method === 'POST' && url.pathname === '/v1/github/webhook') {
     // §11: 204, and nothing of Baton's in the App's delivery log (round 1, 1-A-0).
     await delivery(core, req);
+    return new Response(null, { status: 204 });
+  }
+  const notify = /^\/v1\/forges\/([^/]+)\/notify$/.exec(url.pathname);
+  if (req.method === 'POST' && notify) {
+    const raw = req.headers.get('X-Baton-Webhook');
+    if (!raw) throw new BatonError('unauthenticated', 'no webhook principal');
+    const parsed = JSON.parse(raw) as ForgeNotification;
+    core.store.transaction(() => core.webhooks.receiveNotification(notify[1], parsed));
     return new Response(null, { status: 204 });
   }
   return null;
