@@ -10,7 +10,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { adminSession, clearRepositoryDispatch, claimItem, course, cutover, endClaim, Git, keyCall, makeApiKey, mirrorCall, placed, register, rows, seedInstanceSettings, setAdminKeys, setClock, setHumanKeys, sessionCall, tick, withCore } from '../helpers';
 import { makeKey, sshsig, type TestKey } from '../lib/sshKeys';
-import { seedLegacyArenaRetry } from '../lib/migrationRewind';
+import { rewindToLegacyArenaRetry } from '../lib/migrationRewind';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
 import { SECTIONS } from '../../src/core/ownerState';
 import { canonicalJson, sha256HexSync } from '../../src/core/policy';
@@ -61,12 +61,7 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
     await mirrorCall('/v1/sync/events?after=1000000');
     expect((await adminPost('/v1/admin/seal')).status).toBe(200);
-    await withCore((c) => c.store.transaction(() => {
-      // Rewind the additive B-116 migration as well: MAX(id) must describe the old schema.
-      c.store.exec('ALTER TABLE ticket_questions DROP COLUMN pending_value_ref');
-      c.store.exec('DELETE FROM _baton_migrations WHERE id = 198');
-      seedLegacyArenaRetry(c.store, 'docs', legacy);
-    }));
+    await withCore((c) => rewindToLegacyArenaRetry(c.store, 'docs', legacy));
 
     const older = await keyCall(admin, '/v1/admin/export');
     expect(older.status).toBe(200);
