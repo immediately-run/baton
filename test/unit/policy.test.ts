@@ -4,8 +4,8 @@
 // the git-repository folds of `plain-git`. Runs on both hosts' shared unit set (cloudflare).
 import { describe, it, expect } from 'vitest';
 import {
-  canonicalJson, sha256HexSync, validatePolicyDocument, diffPolicies, guaranteesOf, policyForPreset,
-  legStateOf, humanOnlyList, COOPERATIVE, PROTECTED, PROTECTED_SIGNED, PLAIN_GIT, PRESETS, GUARANTEE_NAMES, KNOBS,
+  canonicalJson, sha256HexSync, validatePolicyDocument, diffPolicies, guaranteesOf,
+  legStateOf, humanOnlyList, COOPERATIVE, PROTECTED, PROTECTED_HARDWARE, PLAIN_GIT, PRESETS, GUARANTEE_NAMES, KNOBS,
 } from '../../src/core/policy';
 import { BatonError } from '../../src/core/http';
 
@@ -58,45 +58,10 @@ describe('the repository policy (R-BTN-188, R-BTN-189)', () => {
     expect(diffPolicies({ ...COOPERATIVE, readings: { '*': { writers: ['admin', 'instrument', 'runner'], signed: false } } } as never, COOPERATIVE)).toEqual([]);
   });
 
-  it("R-BTN-180: a policy whose writes could never land is refused — the three cases", () => {
-    const refuse = (doc: unknown) => {
-      try {
-        validatePolicyDocument(doc, { forge: 'github' });
-        return null;
-      } catch (e) {
-        return (e as BatonError).message;
-      }
-    };
-    // outbox.git admits a class that refs.default_branch excludes under tickets.created: filed.
-    expect(refuse({ ...COOPERATIVE, refs: { ...COOPERATIVE.refs, default_branch: ['human'] }, outbox: { ...COOPERATIVE.outbox, git: { deliverers: ['trusted-runner'], trust: 'any' } } })).toContain('could never land');
-    // … the courier deliverer too, not only the trusted-runner (R-BTN-180: "a class").
-    expect(refuse({ ...COOPERATIVE, refs: { ...COOPERATIVE.refs, default_branch: ['runner', 'human'] }, outbox: { ...COOPERATIVE.outbox, git: { deliverers: ['courier'], trust: 'any' } } })).toContain('could never land');
-    // outbox.git admits a class that refs.other excludes under tickets.created: proposed.
-    expect(refuse({ ...COOPERATIVE, tickets: { created: 'proposed' }, refs: { ...COOPERATIVE.refs, other: ['runner', 'human'] }, outbox: { ...COOPERATIVE.outbox, git: { deliverers: ['trusted-runner'], trust: 'any' } } })).toContain('could never land');
-    // refs.default_branch excludes runner while tickets.created is filed (its outbox kept
-    // admissible, so the refusal is the runner's, not the deliverer's).
-    expect(refuse({ ...COOPERATIVE, refs: { ...COOPERATIVE.refs, default_branch: ['trusted-runner', 'human'] }, outbox: { ...COOPERATIVE.outbox, git: { deliverers: ['trusted-runner'], trust: 'any' } } })).toContain('file tickets nowhere');
-  });
-
-  it('a git repository refuses leg_state: forge and ci-identity; plain-git folds in the board restriction', () => {
-    const refuse = (doc: unknown) => {
-      try {
-        validatePolicyDocument(doc, { forge: 'git' });
-        return null;
-      } catch (e) {
-        return (e as BatonError).message;
-      }
-    };
-    expect(refuse(PLAIN_GIT)).toBeNull();
-    expect(refuse({ ...PLAIN_GIT, leg_state: 'forge' })).toContain('git repository has no forge conversation');
-    expect(refuse({ ...PLAIN_GIT, inputs: { ...PLAIN_GIT.inputs, board: ['sync-key', 'ci-identity'] } })).toContain('ci-identity');
-    // `protected` applied to a git repository uses plain-git's board restriction — its leg
-    // state is the side branch by R-BTN-190's rule, not by a knob (B-182).
-    const folded = policyForPreset('protected', 'git');
-    expect(() => validatePolicyDocument(folded, { forge: 'git' })).not.toThrow();
-    expect(folded.leg_state).toBeUndefined();
-    expect(legStateOf('git')).toBe('branch');
-    expect(folded.inputs.board).toEqual(['sync-key']);
+  it('plain-git is cooperative and cannot set forge conversation', () => {
+    expect(PLAIN_GIT).toEqual(COOPERATIVE);
+    expect(validatePolicyDocument(PLAIN_GIT, { forge: 'git' })).toEqual(PLAIN_GIT);
+    expect(() => validatePolicyDocument({ ...PLAIN_GIT, leg_state: 'forge' }, { forge: 'git' })).toThrow(/leg_state/);
   });
 
   it('S-BTN-214: claim conversation follows the forge', () => {
@@ -120,37 +85,24 @@ describe('the repository policy (R-BTN-188, R-BTN-189)', () => {
     expect([...changed].sort((a, b) => KNOBS.indexOf(a) - KNOBS.indexOf(b))).toEqual(changed);
     expect(diffPolicies(PROTECTED, COOPERATIVE).slice().sort()).toEqual([...changed].sort());
     expect(changed).toContain('approvers.policy');
-    expect(changed).toContain('refs.default_branch');
+    expect(changed).toContain('outbox.source');
     expect(changed).not.toContain('paths.protected'); // both []
     expect(changed).not.toContain('leg_state'); // both unset
     expect(diffPolicies(PROTECTED, { ...PROTECTED })).toEqual([]);
     expect(diffPolicies(COOPERATIVE, { ...COOPERATIVE, human_key: 'hardware' })).toEqual(['human_key']);
   });
 
-  it('each guarantee holds or breaks as its row says, against the presets', () => {
-    const of = guaranteesOf;
-    // cooperative: every guarantee but trusted-domain-separate is broken (no-runner-lands first).
-    const coop = of(COOPERATIVE);
-    expect(coop['no-runner-lands']).toBe(false);
-    expect(coop['trusted-domain-separate']).toBe(false);
-    expect(coop['human-gates']).toBe(false);
-    // protected: custody intent alone establishes neither human-gates guarantee.
-    const prot = of(PROTECTED);
-    for (const g of GUARANTEE_NAMES) {
-      const expectHeld = g !== 'signed-authorship' && g !== 'human-gates' && g !== 'human-gates-hardware';
-      expect(prot[g], g).toBe(expectHeld);
+  it('S-BTN-190: each preset yields the specified guarantees on a markdown board', () => {
+    for (const [name, doc] of Object.entries(PRESETS)) {
+      for (const g of GUARANTEE_NAMES) {
+        expect(guaranteesOf(doc, { markdown: true })[g], `${name}: ${g}`).toBe(name.startsWith('protected') && g !== 'human-gates-hardware');
+      }
     }
-    // The preset cannot establish a hardware gate before attestation verification exists.
-    const signed = of(PROTECTED_SIGNED);
-    for (const g of GUARANTEE_NAMES) expect(signed[g], g).toBe(g !== 'human-gates' && g !== 'human-gates-hardware');
-    // no-runner-lands needs the protection report when one is applied (R-BTN-189).
-    expect(of(PROTECTED, { protection: false })['no-runner-lands']).toBe(false);
-    expect(of(PROTECTED, { protection: true })['no-runner-lands']).toBe(true);
-    // A single loosened knob breaks what rests on it.
-    expect(of({ ...PROTECTED, tickets: { created: 'filed' } })['tickets-approved']).toBe(false);
-    expect(of({ ...PROTECTED, merge: { ...PROTECTED.merge, reviews: { count: 1, distinct: ['trust_domain', 'model_family'] } } })['independent-review']).toBe(false);
-    expect(of({ ...PROTECTED, inputs: { ...PROTECTED.inputs, board: ['sync-key', 'ci-identity', 'machine'] } })['board-from-trusted']).toBe(false);
-    expect(of({ ...PROTECTED, attestations: { ...PROTECTED.attestations, 'std:approval@1': ['baton'] } })['tickets-approved']).toBe(false);
+    expect(guaranteesOf(PROTECTED)['tickets-approved']).toBe(false);
+    expect(guaranteesOf({ ...PROTECTED, tickets: { created: 'filed' } })['independent-review']).toBe(false);
+    expect(guaranteesOf({ ...PROTECTED, attestations: { ...PROTECTED.attestations, 'std:review@1': ['human'] } })['independent-review']).toBe(false);
+    expect(guaranteesOf({ ...PROTECTED, attestations: { ...PROTECTED.attestations, 'std:arrival@1': ['sync'] } })['board-from-trusted']).toBe(false);
+    expect(PROTECTED_HARDWARE.human_key).toBe('hardware');
   });
 
   it('a human-only list is every entry human or naming a human_only key', () => {

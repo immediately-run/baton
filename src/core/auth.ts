@@ -54,7 +54,7 @@ const bearer = (req: Request) => {
 };
 
 /**
- * The sync principal (R-BTN-15): a GitHub Actions OIDC token for this Baton — issuer and
+ * The CI sync principal (R-BTN-15, R-BTN-156): a GitHub Actions OIDC token for this Baton — issuer and
  * audience (its own origin, R-BTN-56) checked here, before the core. Which repository it acts
  * for, and whether its workflow and branch are that repository's sync or mirror, the core
  * decides from its registry (`Registry.forSync`), so a token reaches only its own board.

@@ -1,3 +1,5 @@
+import retireRunnerDistrustSql from './0197_retire_runner_distrust.sql';
+import { retireRunnerDistrust } from '../core/policy';
 import questionSources from './0176_question_sources.sql';
 import ownerConditions from './0178_owner_conditions.sql';
 import runRestarts from './0179_run_restarts.sql';
@@ -376,4 +378,5 @@ export const MIGRATIONS: Migration[] = [
       }
     }
   } },
+  { id: 197, sql: retireRunnerDistrustSql, backfill: (store, _random, now) => retireRunnerDistrust(store, now()) },
 ];

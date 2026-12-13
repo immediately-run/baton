@@ -21,6 +21,7 @@ import { checkEnd, type Output } from '../core/validate';
 import { checkedOutputs, checkMoveOutputs, decide, refusalKind, runNumber, settleRefusedEnd, shortWaitSpent, waitState } from './protocol';
 import { passesOf } from '../core/graph';
 import { leaseLostFrom, type PersistedClaim, type StateFile } from './state';
+import { DEFAULT_BRANCH_PATTERN } from '../defaults/course-pr';
 import { bareTicketId } from '../defaults/ticket-state';
 import { digestOfRead, MARKDOWN_SOURCE } from '../defaults/ticket-versions';
 import type { LocalOrder, LocalQueue, WorkedLeg } from './queue';
@@ -351,7 +352,7 @@ export class ClaimRun {
   preworked: WorkedLeg | null = null;
   /** R-BTN-202: the provenance the call that finishes the preworked leg carries, once. */
   localOrder: { by: string; ran_at: string } | null = null;
-  private claimBrief: Pick<Brief, 'course' | 'scope' | 'check'> | null = null;
+  private claimBrief: Pick<Brief, 'course' | 'scope' | 'check' | 'branches'> | null = null;
   private advanceSentAt?: number;
 
   constructor(
@@ -502,7 +503,7 @@ export class ClaimRun {
         brief: {
           kind, ...session, checkout: this.checkout, wrapper: LEG_PROCESS,
           ...(scope === undefined ? {} : { scope: [...scope] }),
-          ...(claim ? { course: claim.course } : {}),
+          ...(claim ? { course: claim.course, branches: [...(claim.branches ?? [])] } : {}),
           ...(claim && leg ? { trusted: leg.trusted, reads_only: leg.readsOnly, ...(claim.check === undefined ? {} : { check: claim.check }) } : {}),
         },
         executor: null, inputs: [], channel: channel ?? null,
@@ -995,7 +996,11 @@ export class ClaimRun {
       if (this.o.verbose) this.o.log(`baton: ${ticket} works in its own clone ${this.checkout} (R-BTN-72)`);
     }
     const scratch = claimScratch();
-    this.claimBrief = { course: course.course, scope: claim.scope, check: claim.check };
+    const localId = bareTicketId({ id: ticket });
+    this.claimBrief = { course: course.course, scope: claim.scope, check: claim.check, branches: [
+      (course.branchPattern ?? DEFAULT_BRANCH_PATTERN).replaceAll('{ticket}', () => localId),
+      `baton-legs/${localId}`,
+    ] };
     // B-183 (§4.5, R-BTN-5/R-BTN-34): re-verify the ticket by its version before any leg runs.
     // The claim names the ticket's `version` as the board holds it and how its source reads; the
     // source at the claim's snapshot (else the CLI's markdown default) is the reader. A ticket

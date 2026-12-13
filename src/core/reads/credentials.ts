@@ -61,16 +61,10 @@ export function withCredentials<V extends View>(cx: ReadCtx, repository: string,
   const owners = cx.sql<{ repository_id: string; fingerprint: string; added_by: string; added_at: number; human_only: number }>(
     'SELECT repository_id, fingerprint, added_by, added_at, human_only FROM repository_owners WHERE repository_id = ? AND removed_at IS NULL ORDER BY added_at', repository)
     .map((o) => ({ repository_id: o.repository_id, fingerprint: o.fingerprint, added_by: o.added_by, added_at: o.added_at, kind: o.fingerprint.startsWith('bak_') ? 'api' as const : 'ssh' as const, human_only: !!o.human_only }));
-  const trust = new Map(cx.sql<{ credential_id: string; role: string | null; trust_domain: string | null; trust_set_by: string | null }>(
-    'SELECT credential_id, role, trust_domain, trust_set_by FROM runner_grants WHERE repository_id = ? AND revoked_at IS NULL', repository).map((g) => [g.credential_id, g]));
   const setBy = new Map(cx.sql<{ id: number; set_by: string }>('SELECT id, set_by FROM owner_bars WHERE repository_id = ?', repository).map((b) => [b.id, b.set_by]));
   return {
     ...view,
     owners,
-    grants: view.grants.map((g) => {
-      const t = trust.get(String(g.credential_id));
-      return { ...g, role: t?.role ?? null, domain: t?.trust_domain ?? null, set_by: t?.trust_set_by ?? null };
-    }),
     bars: view.bars.map((b) => ({ ...(b as Record<string, unknown>), set_by: setBy.get((b as { id: number }).id) ?? null })),
     sync_keys: cx.sql<SyncKeyRow>(
       'SELECT fingerprint, role, added_by, added_at FROM sync_keys WHERE repository_id = ? AND revoked_at IS NULL ORDER BY role, added_at, fingerprint', repository),

@@ -55,6 +55,26 @@ async function wipe() {
 }
 
 describe('S-BTN-50 owner state exported (R3-1258)', () => {
+  it('imports a pre-0197 grant without restoring its trust metadata', async () => {
+    const runner = await makeKey('ssh-ed25519', 'legacy-grant');
+    expect((await keyCall(owner, '/v1/owner/docs/grants', { public_key: runner.publicKey, hostname: 'legacy', capabilities: ['agent-venue'] })).status).toBe(200);
+    expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
+    await mirrorCall('/v1/sync/events?after=1000000');
+    expect((await adminPost('/v1/admin/seal')).status).toBe(200);
+    const exported = await keyCall(admin, '/v1/admin/export');
+    expect(exported.status).toBe(200);
+    const { digest: _digest, ...older } = exported.json;
+    const grant = older.sections.runner_grants.find((row: { credential_id: string }) => row.credential_id === runner.fingerprint);
+    expect(grant).not.toHaveProperty('role');
+    older.schema_version = 196;
+    Object.assign(grant, { role: 'protection-checker', trust_domain: 'legacy', trust_set_by: 'server', trust_level: 'trusted', model_family: 'legacy' });
+    await wipe();
+    await setClock(T0 + 60_000);
+    expect((await adminPost('/v1/admin/import', withDigest(older))).status).toBe(200);
+    expect(await rows('SELECT role, trust_domain, trust_set_by, model_family FROM runner_grants WHERE credential_id = ?', runner.fingerprint))
+      .toEqual([{ role: null, trust_domain: null, trust_set_by: null, model_family: null }]);
+  });
+
   it('S-BTN-56: round-trips after disabling dispatch and refuses an older mismatched bundle', async () => {
     const trigger = { kind: 'github-app', workflow: '.github/workflows/unblocked.yml' };
     const triggerRows = () => rows("SELECT unblocked_trigger FROM repositories WHERE id = 'docs'");
@@ -129,7 +149,7 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     expect((await keyCall(owner, '/v1/owner/docs/owners', { public_key: human.publicKey })).status).toBe(200);
     const path = '/v1/repositories/docs/policy';
     expect((await keyCall(owner, '/v1/owner/docs/policy', { base_version: 1, preset: 'protected' }, 'PUT')).status).toBe(200);
-    expect((await keyCall(human, '/v1/owner/docs/policy/floors', { name: 'protected', guarantees: ['no-runner-lands'] })).status).toBe(200);
+    expect((await keyCall(human, '/v1/owner/docs/policy/floors', { name: 'protected', guarantees: ['independent-review'] })).status).toBe(200);
     const before = (await keyCall(owner, path)).json;
     const versions = await rows('SELECT * FROM repository_policies ORDER BY repository_id, version');
     const keys = await rows('SELECT * FROM human_keys ORDER BY fingerprint');

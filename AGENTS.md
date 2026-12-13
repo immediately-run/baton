@@ -37,6 +37,9 @@ On a host already configured for the repository, start
 spelling ships. For a local drill, use an isolated Baton and scratch repository/remote with a disposable ticket;
 for a production drill, have the operator designate the ticket and grant the runner first.
 Use the configured Baton URL and runner credential, not an owner or administrator key.
+The executor receives the claim's scope and branches. The deployment is responsible for
+confining leg credentials to that reach; the builtin executor makes no security promise
+([BATON_SPEC §12.8](spec/BATON_SPEC/12-security.md#sec-12-8)).
 
 The runner takes the lease and drives each leg. Keep the pinned source's `course.json` and the
 generated launchers in `.baton/courses/create-pr/`: the current CLI syncs only when the local

@@ -86,7 +86,6 @@ checked in the transaction that adds or first accepts a key (§12.1).
 | `repository_policies` | `(repository_id, version)` | `policy_json` (its `floors` list a field), `hash`, `previous_hash`, `changed_by`, `approver`, `preset`, `at` | Each policy version, append-only (R-BTN-188, R-BTN-189) |
 | `policy_floors` | `(repository_id, name)` | `guarantees` JSON, `remove_by` (`human`\|`owner`), `added_by`, `added_at` | Legacy backing rows for policy floors (R-BTN-189) |
 | `policy_conditions` | `(repository_id, type, ref, raised_at)` | `closed_at`, `outcome`, `detail_json` (identifiers only) | Legacy policy protection findings used by the built policy (R-BTN-189) |
-| `protection_reports` | `repository_id` | `matched`, `reading_hash`, `matched_hash` (last matching hash), `by`, `at` | The latest protection report used by the built policy (R-BTN-189) |
 | `human_keys` | `fingerprint` | `public_key`, `added_by`, `added_at`, `revoked_at`, `hardware_attestation` | Tenant-wide human-only key register (R-BTN-185) |
 | `couriers` | `(credential_id, repository_id, asks)` | — | Personal couriers' arena and `asks` assignments; retiring, removed by B-563 |
 | `dashboard_cookies` | `value_hash` (SHA-256 of a cookie value) | `browser_id`, `replaced_at` (NULL for the browser's current value), `expires_at` | A browser's cookie values, kept while any of its sessions lives, so a replaced one in use ends them (R-BTN-155); not built (B-76) |

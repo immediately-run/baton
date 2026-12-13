@@ -78,7 +78,7 @@ export type RunnerRow = {
   tags: string[];
   courses: { course: string; version: number; min_runner_version: number | null }[];
   lease_timeout_s: number;
-  credential: { kind: string; granted: boolean; role: string | null; domain: string | null };
+  credential: { kind: string; granted: boolean };
   last_report: { payload: unknown; sent_at: number } | null;
   transcript_url: string | null;
   claim: RunnerClaim | null;
@@ -93,7 +93,7 @@ export type RunnerRow = {
 type Raw = {
   id: number; hostname: string; session_name: string; harness: string; kind: string; isolation: string; lease_timeout_ms: number;
   last_seen_at: number; last_activity_at: number | null; reaped_at: number | null; profile_json: string | null;
-  credential_kind: string; created_by: string | null; granted: string | null; role: string | null; trust_domain: string | null;
+  credential_kind: string; created_by: string | null; granted: string | null;
 };
 
 const parsed = <T>(text: string | null | undefined, otherwise: T): T => {
@@ -117,7 +117,7 @@ function rawRows(cx: ReadCtx, repo: string, only: number | null): Raw[] {
   return cx.sql<Raw>(
     `SELECT w.id, w.hostname, w.session_name, w.harness, w.kind, w.isolation, w.lease_timeout_ms,
             w.last_seen_at, w.last_activity_at, w.reaped_at, w.profile_json,
-            k.kind AS credential_kind, k.created_by, g.capabilities AS granted, g.role, g.trust_domain
+            k.kind AS credential_kind, k.created_by, g.capabilities AS granted
      FROM runners w JOIN credentials k ON k.id = w.credential_id
      LEFT JOIN runner_grants g ON g.credential_id = w.credential_id AND g.repository_id = ? AND g.revoked_at IS NULL
      WHERE k.revoked_at IS NULL AND (? IS NULL OR w.id = ?)
@@ -246,7 +246,7 @@ export function runnerRows(cx: ReadCtx, repo: string, sessionLink: SessionLinkVi
       tags: (tags.get(w.id) ?? []).map((x) => x.tag),
       courses: (courses.get(w.id) ?? []).map(({ course, version, min_runner_version }) => ({ course, version, min_runner_version })),
       lease_timeout_s: Math.round(w.lease_timeout_ms / 1000),
-      credential: { kind: w.credential_kind, granted: w.granted != null, role: w.role, domain: w.trust_domain },
+      credential: { kind: w.credential_kind, granted: w.granted != null },
       last_report: report ? { payload: parsed<unknown>(report.payload_json, null), sent_at: report.sent_at } : null,
       // §6.8: built only from validated parts, never a reported URL.
       transcript_url: t ? transcriptUrl(t.repo, t.path) : null,

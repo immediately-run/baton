@@ -11,7 +11,8 @@ import { isForge } from './forges';
 // B-64, check runners B-5, MCP keys B-25, registration tokens and instance settings B-8/B-46).
 import { BatonError } from './http';
 import { HAS_MIRROR } from './syncWants';
-import { canonicalJson, checkFloorGuarantees, checkFloorName, PRESETS, projectStoredPolicy, sha256HexSync, validatePolicyDocument, type Policies } from './policy';
+import { canonicalJson, checkFloorGuarantees, checkFloorName, isRetiredFloorGuarantee, PRESETS, projectStoredPolicy, retireRunnerDistrust, sha256HexSync, validatePolicyDocument, type Policies } from './policy';
+import { DROP_PROTECTION_MIGRATION } from './deprecated';
 import { parseSshKey } from './auth';
 import { checkInstanceSettings } from './instanceSettings';
 import { logEvent } from './db';
@@ -97,6 +98,7 @@ function canonical(v: unknown): string {
   return JSON.stringify(v);
 }
 
+const RETIRED_GRANT_COLUMNS = new Set(['role', 'trust_level', 'trust_domain', 'trust_set_by', 'model_family']);
 const SYNC_WANT_COLUMNS = new Set(['sync_wanted_at', 'sync_wanted_after']);
 
 const bad = (at: string, why: string): never => {
@@ -110,18 +112,18 @@ function storedJson(value: unknown, at: string): unknown {
   try { return JSON.parse(value); } catch { return bad(at, 'must be valid JSON'); }
 }
 
-async function validatePolicySections(sections: OwnerStateExport['sections'], admins: ReadonlySet<string>, pins: ReadonlySet<string>) {
+async function validatePolicySections(sections: OwnerStateExport['sections'], admins: ReadonlySet<string>, pins: ReadonlySet<string>, legacy: boolean) {
   const repos = new Map((sections.repositories ?? []).map((r) => [r.id, r]));
   const versions = [...(sections.repository_policies ?? [])];
   for (const row of versions) {
     const repo = repos.get(row.repository_id);
     if (!repo || repo.retired_at != null) bad('repository_policies row', 'must name an imported live repository');
     if (!instant(row.version) || row.version === 0 || !instant(row.at) || !str(row.changed_by) || !row.changed_by
-      || (row.approver !== null && !str(row.approver)) || (row.preset !== null && (!str(row.preset) || !Object.hasOwn(PRESETS, row.preset)))) {
+      || (row.approver !== null && !str(row.approver)) || (row.preset !== null && (!str(row.preset) || (!Object.hasOwn(PRESETS, row.preset) && row.preset !== 'protected-signed')))) {
       bad('repository_policies row', 'invalid version or audit fields');
     }
     const doc = storedJson(row.policy_json, 'repository_policies.policy_json');
-    validatePolicyDocument(projectStoredPolicy(doc), { forge: repo!.forge as Forge });
+    validatePolicyDocument(projectStoredPolicy(doc), { forge: repo!.forge as Forge, stored: true });
     // Hash the stored document, not the validator's normalized result: old versions are immutable.
     if (row.hash !== sha256HexSync(canonicalJson(doc))) bad('repository_policies.hash', 'does not match its policy document');
   }
@@ -140,7 +142,11 @@ async function validatePolicySections(sections: OwnerStateExport['sections'], ad
   for (const row of sections.policy_floors ?? []) {
     if (!chains.has(row.repository_id)) bad('policy_floors row', 'must name an imported live repository');
     const key = `${row.repository_id}/${checkFloorName(row.name)}`;
-    checkFloorGuarantees(storedJson(row.guarantees, 'policy_floors.guarantees'));
+    const names = storedJson(row.guarantees, 'policy_floors.guarantees');
+    if (legacy && Array.isArray(names) && names.some(isRetiredFloorGuarantee)) {
+      const keep = names.filter((name) => !isRetiredFloorGuarantee(name));
+      if (keep.length) checkFloorGuarantees(keep);
+    } else checkFloorGuarantees(names);
     if (floors.has(key) || !instant(row.added_at) || !str(row.added_by) || !row.added_by || (row.remove_by !== 'human' && row.remove_by !== 'owner')) {
       bad('policy_floors row', 'duplicate floor or invalid removal authority or audit fields');
     }
@@ -243,7 +249,8 @@ export class OwnerState {
   // ── export (§4.8's step 3) ─────────────────────────────────────────────────────────────
 
   private columns(table: string): string[] {
-    return this.rows<{ name: string }>(`PRAGMA table_info(${table})`).map((r) => r.name);
+    return this.rows<{ name: string }>(`PRAGMA table_info(${table})`).map((r) => r.name)
+      .filter((name) => table !== 'runner_grants' || !RETIRED_GRANT_COLUMNS.has(name));
   }
 
   private sectionRows(table: string, order: string): Record<string, unknown>[] {
@@ -377,7 +384,6 @@ export class OwnerState {
     for (const r of sections.runner_grants ?? []) {
       if (!str(r.credential_id) || !creds.has(r.credential_id)) bad('runner_grants row', `${JSON.stringify(r.credential_id)} is not an imported credential`);
       if (!str(r.repository_id) || !repoIds.has(r.repository_id)) bad('runner_grants row', `${JSON.stringify(r.repository_id)} is not an imported repository`);
-      if (r.role != null && !['runner', 'trusted-runner'].includes(String(r.role))) bad('runner_grants row', `${r.credential_id}: role is unknown`);
       if ('deliver_interactions' in r && r.deliver_interactions !== 0 && r.deliver_interactions !== 1) bad('runner_grants row', 'deliver_interactions must be 0 or 1');
     }
     for (const r of sections.couriers ?? []) {
@@ -451,7 +457,10 @@ export class OwnerState {
     if (!b || typeof b !== 'object') throw new BatonError('invalid-params', 'the body is not an owner-state export');
     if (b.format !== OWNER_STATE_FORMAT) throw new BatonError('invalid-params', `the export's format is not ${OWNER_STATE_FORMAT}`);
     const mine = this.rows<{ n: number }>('SELECT COALESCE(MAX(id), 0) AS n FROM _baton_migrations')[0].n;
-    if (b.schema_version !== mine) throw new BatonError('invalid-params', `the export's schema_version ${b.schema_version} is not this Baton's ${mine}`);
+    // 0197 removed no exported table; its grant fields are filtered on import.
+    if (b.schema_version !== mine && !(mine === DROP_PROTECTION_MIGRATION && b.schema_version === mine - 1)) {
+      throw new BatonError('invalid-params', `the export's schema_version ${b.schema_version} is not this Baton's ${mine}`);
+    }
     const { digest: _d, ...rest } = b;
     if (typeof b.digest !== 'string' || b.digest !== sha256HexSync(canonical(rest))) {
       throw new BatonError('invalid-params', 'the export fails its digest (R-BTN-88)');
@@ -463,15 +472,16 @@ export class OwnerState {
     if (!this.isEmpty()) throw new BatonError('conflict', 'the import is into an empty Baton alone (R-BTN-88)');
     for (const { table } of SECTIONS) if (!Object.hasOwn(sections, table)) bad('sections', `missing ${table}; export again from an updated source`);
     this.validate(sections);
-    await validatePolicySections(sections, admins, this.c.policies.attestationPins);
+    const legacy = b.schema_version === DROP_PROTECTION_MIGRATION - 1;
+    await validatePolicySections(sections, admins, this.c.policies.attestationPins, legacy);
     // Recheck under the transaction after asynchronous SSH key validation.
     return this.c.store.transaction(() => {
       if (!this.isEmpty() || this.sealedAt() != null) throw new BatonError('conflict', 'the import is into an empty, unsealed Baton alone (R-BTN-88)');
-      return this.restore(actor, b);
+      return this.restore(actor, b, legacy);
     });
   }
 
-  private restore(actor: string, b: OwnerStateExport): { ok: true } {
+  private restore(actor: string, b: OwnerStateExport, legacy: boolean): { ok: true } {
     const importOne = (table: string, rows: Record<string, unknown>[]) => {
       if (!rows.length) return;
       const cols = this.columns(table);
@@ -505,10 +515,11 @@ export class OwnerState {
       }
       importOne(s.table, rows);
     }
-    // Use the write path's authority facts, without a live protection report. A failing
-    // floor rolls back the entire import, including the policy and the pending rows.
+    if (legacy) retireRunnerDistrust(this.c.store, this.c.now());
+    // Board head is not exported. Check the policy and key facts here; claims stay blocked
+    // until the target accepts a markdown board if the floor requires one.
     for (const repository of new Set((b.sections.policy_floors ?? []).map((row) => String(row.repository_id)))) {
-      const holds = this.c.policies.guaranteesFor(repository, false);
+      const holds = this.c.policies.guaranteesFor(repository, { restoring: true });
       for (const floor of this.c.policies.floors(repository)) {
         for (const guarantee of floor.guarantees) {
           if (!holds[guarantee as keyof typeof holds]) {

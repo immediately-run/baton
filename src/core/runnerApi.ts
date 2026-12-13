@@ -5,7 +5,6 @@
 // whose rows the unique indexes guard. The model tables are gone (B-142): a heartbeat may still
 // carry `model_provider_id`, `billing`, `usage` and `rate_limits`, all accepted and ignored,
 // and an unavailable provider is a reading (§6.3, R-BTN-76), never a table core keeps.
-import { hasGrant } from './grants';
 import { UNSUPPORTED } from './conditions';
 import type { BeatAnswer } from '../shared/runner-wire';
 import { isRefusalReason, refusalEnvelope } from '../shared/refusals';
@@ -27,7 +26,6 @@ import { compareVersions } from '../shared/versions.mjs';
 import {
   REPORT_HORIZON_MS, REPORT_KEYS_MAX, checkAck, checkActivity, checkHeartbeat, checkHeartbeatActivity, checkMessage, checkShadowReport, bad, HOSTNAME, isGrantedKey,
   type ActivityReport, type Heartbeat, HOLDING } from './validate';
-import type { Policies } from './policy';
 
 import type { Config, Row, SqlValue, Store } from './ports';
 import { liveness, nonScheduling } from './stateVersion';
@@ -66,9 +64,6 @@ export interface Ctx {
   /** R-BTN-103: store the repositories and `asks` a heartbeat delivers notices for (`granted`: the
    *  repositories a machine key works on, null for any other key), returning what was refused. */
   couriers: (runnerId: number, granted: string[] | null, entries: { repository: string; asks: string[] }[]) => { repository: string; code: string }[];
-  /** §12.8 (B-145): the policy store — the protection reports and pins a heartbeat carries
-   *  (R-BTN-180, R-BTN-189) and the hashes the answer carries for its repositories. */
-  policies: Pick<Policies, 'recordProtection'>;
   /** R-BTN-75: a runner became live or changed what it declares. */
   fleetChanged: () => void;
   /** R-BTN-75: a shadow report's claim holds its ticket, or no longer does — the claim's start
@@ -76,7 +71,7 @@ export interface Ctx {
    *  B-26). */
   held: (ticketId: string, silent: boolean) => void;
   /** The retired-fields window's one writer (B-168): a heartbeat's `uses`. */
-  deprecated: Pick<Deprecated, 'note' | 'tierFields'>;
+  deprecated: Pick<Deprecated, 'note' | 'tierFields' | 'protection'>;
   /** B-4 (R-BTN-113): the instance's session-host allowlist, `instance_settings` first, else the
    *  deploy's BATON_SESSION_HOSTS. */
   sessionHosts: () => string[];
@@ -355,6 +350,7 @@ export class RunnerApi {
     // B-253: the profile, serialized once — the same bytes compared, stored and hashed.
     const profileJson = hb.profile ? JSON.stringify(hb.profile) : null;
     const cred = this.credential(credentialId);
+    if (hb.legacy_protection) this.c.deprecated.protection(this.c.now(), `credential:${credentialId}`);
     if (hb.hostname !== cred.hostname) throw new BatonError('forbidden', `this credential may register only ${cred.hostname}`);
     // B-104 (R-BTN-174, §11.1's refusal deleted): a heartbeat's declaration is recorded as
     // declared — every holding rests on the runner's own statement, and what it is granted
@@ -454,19 +450,6 @@ export class RunnerApi {
     // is granted on; a refused entry never refuses the heartbeat either.
     const refusedReports = this.recordReports(w.id, granted, hb.reports, now);
     const refusedCouriers = [...hb.couriers.refused, ...this.c.couriers(w.id, cred.kind === 'runner' ? granted : null, hb.couriers.entries)];
-    // §12.8 (B-145, R-BTN-180): only the protection checker's reports feed `no-runner-lands` —
-    // a report from anyone else is refused per entry; the sync's and other trusted runners'
-    // readings only log a discrepancy, so a granted key's report is logged as one.
-    const protectionRefused: { repository: string; code: string }[] = [];
-    for (const report of hb.protection) {
-      if (this.c.policies.recordProtection(report.repository, report, cred.id)) continue;
-      if (hasGrant(this.c.store, cred.id, report.repository)) {
-        this.event('discrepancy', `runner:${w.id}`, { kind: 'protection-report', repository: report.repository, matched: report.matched, by: cred.id }, null, null);
-        protectionRefused.push({ repository: report.repository, code: 'not-checker' });
-      } else {
-        protectionRefused.push({ repository: report.repository, code: 'not-granted' });
-      }
-    }
     if (!was?.live || rewrote) this.c.fleetChanged();
     const refused = hb.transcript_refusals;
     const unlinked = this.recordTranscripts(w.id, hb, now, cred.id);
@@ -572,9 +555,6 @@ export class RunnerApi {
       // §11: each repository's mode (R-BTN-28, per repository).
       mode: Object.fromEntries(repositories.map((r) => [r.id, r.cutover_at == null ? 'shadow' : 'cut-over'])),
       server_time: now,
-      ...(protectionRefused.length ? { protection_refused: protectionRefused.map((r) => ({ ...r,
-        ...refusalEnvelope(r.code === 'not-granted' ? 'arena-not-granted' : 'not-checker'),
-      })) } : {}),
       ...(sessionUrlDropped != null ? { session_url_dropped: sessionUrlDropped, session_url_refusal: refusalEnvelope('invalid-params') } : {}),
       ...(sessionJoinDropped != null ? { session_join_dropped: sessionJoinDropped, session_join_refusal: refusalEnvelope('invalid-params') } : {}),
       ...(refused.length ? { transcripts_refused: refused.map((r) => ({ ...r, ...refusalEnvelope(isRefusalReason(r.code) ? r.code : 'invalid-params') })) } : {}),

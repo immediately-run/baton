@@ -287,7 +287,7 @@ describe('S-BTN-198 retirement', () => {
     await aLiveRepository();
     const breakGlass = await makeKey('ssh-ed25519', 'retire-break-glass');
     await setHumanKeys(breakGlass);
-    // A human-only key H, an owner of ops, its approvers.trust naming it alone; opsOwner's
+    // A human-only key H, an owner of ops, its approvers.members naming it alone; opsOwner's
     // approvers.policy naming opsOwner alone (S-BTN-192's shape).
     const h = await makeKey('ssh-ed25519', 'ops-human');
     const blob = await sshsig(breakGlass, new TextEncoder().encode(h.publicKey.trim()), 'baton-human-keys@1');
@@ -297,7 +297,7 @@ describe('S-BTN-198 retirement', () => {
     const doc = JSON.parse(cur.policy_json) as Record<string, unknown> & { approvers: Record<string, string[]> };
     const put = await keyCall(opsOwner, '/v1/owner/ops/policy', {
       base_version: cur.version,
-      policy: { ...doc, approvers: { ...doc.approvers, policy: [`key:${opsOwner.fingerprint}`], trust: [`key:${h.fingerprint}`] } },
+      policy: { ...doc, approvers: { ...doc.approvers, policy: [`key:${opsOwner.fingerprint}`], members: [`key:${h.fingerprint}`] } },
     }, 'PUT');
     expect(put.status, JSON.stringify(await put.clone().json())).toBe(200);
     // While ops is live, each list blocks the revocation of the key that alone satisfies it —

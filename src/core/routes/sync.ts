@@ -15,7 +15,7 @@ import { liveRepoParam, requireGrant } from './kit';
 import { isOutsideWork } from '../outsideWork';
 import { SYNC_EVIDENCE } from '../../shared/syncProtocol';
 
-type SyncCore = Parameters<typeof verifySigned>[0] & Pick<BatonCore, 'registry' | 'store' | 'stations' | 'webhooks' | 'syncNow' | 'armBy' | 'observations' | 'claims' | 'admin' | 'sql' | 'deprecated' | 'board' | 'mirror' | 'policies' | 'syncWants' | 'requestSync' | 'random'>;
+type SyncCore = Parameters<typeof verifySigned>[0] & Pick<BatonCore, 'registry' | 'store' | 'stations' | 'webhooks' | 'syncNow' | 'armBy' | 'observations' | 'claims' | 'admin' | 'sql' | 'deprecated' | 'board' | 'mirror' | 'syncWants' | 'requestSync' | 'random'>;
 
 export function syncPrincipal(core: SyncCore, req: Request) {
   return (role?: 'sync' | 'mirror') => verifySync(core, req, role);
@@ -202,7 +202,6 @@ async function verifySync(core: SyncCore, req: Request, role?: 'sync' | 'mirror'
     }
     if (role && key.role !== role) throw new BatonError('forbidden', `this sync key serves its repository's ${key.role}, not its ${role}`);
     const repo = liveRepoParam(core.registry, key.repository);
-    if (key.role === 'sync') requireBoardInput(core, repo.id, 'sync-key');
     return { repo, req: signed, role: key.role, issuer: cred, actor: `sync:${cred}`, kind: 'sync-key' };
   }
   const raw = req.headers.get('X-Baton-Sync');
@@ -214,14 +213,7 @@ async function verifySync(core: SyncCore, req: Request, role?: 'sync' | 'mirror'
     bound = { repo: core.registry.forGitlab(claims, selected), role: selected };
   } else if (role) bound = { repo: core.registry.forSync(claims, role), role };
   else bound = core.registry.bindGithubSync(claims);
-  if (bound.role === 'sync') requireBoardInput(core, bound.repo.id, 'ci-identity');
   return { ...bound, req, issuer: `ci:${bound.repo.id}`, actor: `sync:${bound.repo.id}`, kind: 'ci-identity' };
-}
-
-function requireBoardInput(core: SyncCore, repo: string, input: 'sync-key' | 'ci-identity') {
-  if (core.policies.current(repo)?.policy.inputs.board.includes(input) === false) {
-    throw new BatonError('forbidden', `${repo}'s policy excludes ${input} from inputs.board (R-BTN-187)`);
-  }
 }
 
 /** R-BTN-73: a verified delivery's fields, from the front. Its syncs go after the response;

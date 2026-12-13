@@ -386,10 +386,9 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     Baton's migration act.
   - **Previewing a policy change.** `dry_run: true` (`--dry-run` on `policy apply` or `policy set`)
     uses the same current version, approver and change validation as apply, but changes no
-    policy or trust settings and adds no policy audit event. `changed` lists the changed knobs;
-    `guarantees` gives their projected result using Baton's current protection report.
-    `trust_cleared` lists the trust settings apply would clear (`grant:<fingerprint>` or
-    `courier:<fingerprint>`), not grants it would revoke. On a change from `inputs.answers: git`
+    policy and adds no policy audit event. `changed` lists the changed knobs; `guarantees`
+    gives their projected result against the current arena facts. `trust_cleared` is kept as
+    an empty compatibility field. On a change from `inputs.answers: git`
     to `attestation` with no human-only key admitted by the decision route (R-BTN-116),
     `stops.legs` lists the person legs that could take an answer from each live ticket's current
     station, including when another leg is queued, as `{ticket_id, leg}`. `stops.tickets` lists

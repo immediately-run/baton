@@ -96,8 +96,6 @@ describe('S-BTN-166 the CLI’s reads (B-90)', () => {
       max_claims: 1, deliver_interactions: false, granted_by: `owner:${docsOwner.fingerprint}`, granted_at: T0,
       // R-BTN-58: the other repositories this key is granted on — none yet.
       other_repositories: [],
-      // B-199 (S-BTN-295): the grant's role, domain and who set them — none set.
-      role: null, domain: null, set_by: null,
     }]);
     expect((res.json.settings as Record<string, unknown>).repository_id).toBe('docs');
     expect(res.json.bars).toEqual([]);

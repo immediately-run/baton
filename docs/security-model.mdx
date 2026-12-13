@@ -191,10 +191,12 @@ for the operator's recovery steps.
 A runner is now trusted and runs repository code only through its executor ([R-BTN-107](../spec/BATON_SPEC/08-runners.md#sec-8-3)); where the
 deployment keeps that code out of the runner's trust boundary and gives each leg only credentials
 confined to its claim, one push runs code in the next legs' own environments, which hold no runner
-key, no merge credential and no forge reach past the claim. What follows is reach 1 as it stands
-under the `builtin` executor, where Baton makes no security promise, and on an owner's machine.
+key, no merge credential and no forge reach past the claim. The runner passes the claim's scope
+and branches to the executor; Baton cannot verify how the deployment confines credentials.
+The host-code path described below remains under `builtin`, where Baton makes no security
+promise. The owner's own sessions remain a separate exposure even when the duty is kept.
 
-A runner executes what the arena's config repository names:
+Through its executor, a runner invokes what the arena's config repository names:
 
 - `.baton/baton.json`'s `agent_command` and `agent_wrapper`, run for every leg;
 - a sourced course's `source` pin, which chooses code and can roll a course back to an older
@@ -206,7 +208,7 @@ config repository and the runner takes the graph and leg code from the pin, not 
 directory. The config repository may still carry `legs/<leg>.md` instruction overrides: those
 are prompts (reach 3), not leg scripts.
 
-So one push runs code on every runner granted on that arena, at the next leg. Bounded by the
+Under `builtin`, one push can run code on every runner granted on that arena, at the next leg. Bounded by the
 runner's level, that is the VM: its keys and the output repositories. **Unless a runner runs
 above the VM level.** A runner on an owner's machine (`scripts/start-runner.sh` on a laptop)
 runs that code with the owner's credentials. A VM-level push then executes at the human level,

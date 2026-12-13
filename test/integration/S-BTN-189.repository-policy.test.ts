@@ -1,21 +1,9 @@
-// S-BTN-189 the repository policy (BATON_SPEC §12.8 R-BTN-188/R-BTN-189, §15; B-145): a new
-// repository's version 1 is the cooperative column; a new git repository's is plain-git, and
-// `protected` applied to one folds in plain-git's board restriction; the protected preset
-// applied by an owner key holding no human_only key is refused (its human-only approver lists
-// would have no live credential), by one with a human_only key stored — without the preset's
-// name in the document; the protection checker must report a match for no-runner-lands;
-// custody-only keys establish neither human-gates guarantee; the owner
-// key's policy changes are forbidden both ways under approvers.policy: [human], the human
-// key's accepted and logged with `changed`; two owners setting from one base_version: the
-// second conflict; setting approvers.trust: [human] clears every owner-set trust level to
-// untrusted, drops roles and nulls domains. The scenario's MCP-key steps (a delegated key
-// changes no policy) wait for B-124's MCP keys, and its export-and-import step for R-BTN-88's
-// export — nothing of either is in the code yet; the PR body says so. Runs on both hosts.
+// S-BTN-197 repository policy and S-BTN-185 human gates (R-BTN-188, R-BTN-189).
 import { describe, it, expect, beforeEach, inject } from 'vitest';
 import { call as hostCall } from '#host';
 import {
   cutover, course, keyCall, ORIGIN, payload, rows, setAdminKeys, setClock, setHumanKeys, syncCall, withCore,
-  revokeRunnerGrants, setGrantRole, setGrantTrust, seedRepositoryPolicyIn, SSH_KEYS,
+  seedRepositoryPolicyIn, SSH_KEYS,
 } from '../helpers';
 import { makeKey, sshsig, signedRequest, type TestKey } from '../lib/sshKeys';
 import { canonicalJson, COOPERATIVE, PLAIN_GIT, PRESETS, legStateOf, sha256HexSync } from '../../src/core/policy';
@@ -62,21 +50,19 @@ beforeEach(async () => {
 
 describe('S-BTN-189 the repository policy', () => {
   // S-BTN-197 (policy dry run, B-155).
-  it('previews protected with the same preconditions and trust clearing as apply, but writes nothing', async () => {
+  it('previews protected with the same preconditions as apply, but writes nothing', async () => {
     const path = '/v1/owner/ops/policy';
     const proposed = { base_version: 1, preset: 'protected' };
     const preview = { ...proposed, dry_run: true };
     expect((await as(owner, path, preview, 'PUT')).json.code).toBe('unsatisfiable-approvers');
     await addHumanOwner('ops');
-    const grant = await as(owner, '/v1/owner/ops/couriers', { public_key: checkerKey.publicKey, asks: ['owner', 'reviewer'], trust_level: 'trusted', trust_domain: 'host-a' });
-    expect(grant.status).toBe(200);
     const snapshot = () => Promise.all([rows('SELECT * FROM repository_policies'), rows('SELECT * FROM events'), rows('SELECT * FROM couriers')]);
     const before = await snapshot();
     expect((await as(owner, path, { ...preview, dry_run: 'true' }, 'PUT')).json.code).toBe('invalid-params');
     expect((await as(owner, path, { ...preview, base_version: 2 }, 'PUT')).json.code).toBe('conflict');
     const dry = await as(owner, path, preview, 'PUT');
     expect(dry.status).toBe(200);
-    expect(dry.json.trust_cleared).toEqual([`courier:${checkerKey.fingerprint}`]);
+    expect(dry.json.trust_cleared).toEqual([]);
     expect(dry.json.stops).toEqual({ legs: [], tickets: [] });
     expect(dry.json.not_evaluated).toContain('trusted-merge');
     expect(await snapshot()).toEqual(before);
@@ -84,7 +70,6 @@ describe('S-BTN-189 the repository policy', () => {
     const applied = await as(owner, path, proposed, 'PUT');
     expect(applied.status).toBe(200);
     expect(dry.json).toMatchObject({ changed: applied.json.changed, guarantees: applied.json.guarantees });
-    expect((await rows('SELECT DISTINCT trust_level, trust_domain FROM couriers WHERE repository_id = ?', 'ops'))).toEqual([{ trust_level: 'untrusted', trust_domain: null }]);
     expect((await as(owner, path, { ...preview, base_version: 2 }, 'PUT')).json.code).toBe('forbidden');
   });
 
@@ -112,11 +97,20 @@ describe('S-BTN-189 the repository policy', () => {
     expect((await policyRead('ops', owner)).json.policy).toMatchObject({ human_identity: '12345', merge: COOPERATIVE.merge });
   });
 
-  it('refuses a new policy naming outbox.forge-check', async () => {
-    const policy = { ...COOPERATIVE, outbox: { ...COOPERATIVE.outbox, 'forge-check': { deliverers: ['courier'], trust: 'any' } } };
-    const rejected = await as(owner, '/v1/owner/ops/policy', { base_version: 1, policy }, 'PUT');
+  it.each([
+    ['refs.default_branch', { refs: { default_branch: ['human'] } }],
+    ['grants.default_trust', { grants: { default_trust: 'trusted' } }],
+    ['approvers.roles', { approvers: { ...COOPERATIVE.approvers, roles: ['owner'] } }],
+    ['approvers.trust', { approvers: { ...COOPERATIVE.approvers, trust: ['owner'] } }],
+    ['inputs.board', { inputs: { ...COOPERATIVE.inputs, board: ['sync-key'] } }],
+    ['outbox.git', { outbox: { ...COOPERATIVE.outbox, git: {} } }],
+    ['outbox.forge-check', { outbox: { ...COOPERATIVE.outbox, 'forge-check': {} } }],
+    ['trusted-runner', { paths: { ...COOPERATIVE.paths, control: 'trusted-runner' } }],
+    ['tickets.created', { merge: { ...COOPERATIVE.merge, trusted: true } }],
+  ])('refuses a new policy naming %s', async (field, patch) => {
+    const rejected = await as(owner, '/v1/owner/ops/policy', { base_version: 1, policy: { ...COOPERATIVE, ...patch } }, 'PUT');
     expect(rejected.status).toBe(400);
-    expect(rejected.json).toMatchObject({ code: 'invalid-params', message: expect.stringContaining('policy.outbox.forge-check') });
+    expect(rejected.json).toMatchObject({ code: 'invalid-params', message: expect.stringContaining(field) });
     expect((await policyRow('ops')).version).toBe(1);
   });
 
@@ -171,7 +165,6 @@ describe('S-BTN-189 the repository policy', () => {
     expect(doc.leg_state).toBeUndefined();
     expect(legStateOf('git')).toBe('branch');
     expect(legStateOf('git', true)).toBe('forge');
-    expect(doc.inputs.board).toEqual(['sync-key']);
     expect(doc.approvers.policy).toEqual(['human']);
     // The stored document never names a preset: no `preset` field, no preset's name as a value
     // (the `paths.protected` knob's own name aside), and only the change log's column has one.
@@ -191,7 +184,7 @@ describe('S-BTN-189 the repository policy', () => {
     expect((await enroll(breakGlass, { proof: b64(await sshsig(hardware, msg, 'baton-hardware-enrollment@1')) })).status).toBe(401);
     expect((await enroll(breakGlass)).status).toBe(200);
     expect((await as(owner, '/v1/owner/ops/owners', { public_key: hardware.publicKey })).status).toBe(200);
-    const policy = { ...COOPERATIVE, human_key: 'hardware', approvers: { members: ['human'], trust: ['human'], policy: ['human'] } };
+    const policy = { ...COOPERATIVE, human_key: 'hardware', approvers: { members: ['human'], policy: ['human'] } };
     const strands = { ...policy, approvers: { ...policy.approvers, policy: [`key:${human.fingerprint}`] } };
     expect((await as(owner, path, { base_version: 1, policy: strands }, 'PUT')).json).toMatchObject({ code: 'unsatisfiable-approvers', list: 'approvers.policy' });
     expect((await as(owner, path, { base_version: 1, policy }, 'PUT')).status).toBe(200);
@@ -217,7 +210,7 @@ describe('S-BTN-189 the repository policy', () => {
   it('S-BTN-192: recovers a persisted hardware human gate without changing the minimum', async () => {
     await addHumanOwner('ops');
     const { hardware, enroll } = await hardwareEnrollment();
-    const policy = { ...COOPERATIVE, human_key: 'hardware', approvers: { members: ['human'], trust: ['human'], policy: ['human'] } };
+    const policy = { ...COOPERATIVE, human_key: 'hardware', approvers: { members: ['human'], policy: ['human'] } };
     const path = '/v1/owner/ops/policy';
     const owners = '/v1/owner/ops/owners';
     const replacement = { public_key: hardware.publicKey };
@@ -261,7 +254,7 @@ describe('S-BTN-189 the repository policy', () => {
     });
   });
 
-  it('protected applied without a human_only key is refused; with one, every guarantee but three holds once the checker reports', async () => {
+  it('protected applied without a human_only key is refused; with one, guarantees use policy and arena facts, not reports', async () => {
     // No human key yet: the preset's human-only approver lists would open a gate no live
     // credential can satisfy (R-BTN-188).
     const refused = await as(owner, '/v1/owner/ops/policy', { base_version: 1, preset: 'protected' }, 'PUT');
@@ -274,21 +267,16 @@ describe('S-BTN-189 the repository policy', () => {
     await setHumanKeys(breakGlass);
     expect((await as(owner, '/v1/owner/ops/policy', { base_version: 1, preset: 'protected' }, 'PUT')).json.code).toBe('unsatisfiable-approvers');
     await addHumanOwner('ops');
-    // `protected-signed` (human_key: hardware) is refused while no owner's key meets hardware —
+    // `protected-hardware` (human_key: hardware) is refused while no owner's key meets hardware —
     // no FIDO attestation exists before B-136 (finding 2's other half).
-    expect((await as(owner, '/v1/owner/ops/policy', { base_version: 1, preset: 'protected-signed' }, 'PUT')).json.code).toBe('unsatisfiable-approvers');
-    // The protection checker's grant, made while the policy still admits owners (a grant is an
-    // `approvers.members` action; under `protected` only a human key makes one).
-    await makeChecker('ops');
+    expect((await as(owner, '/v1/owner/ops/policy', { base_version: 1, preset: 'protected-hardware' }, 'PUT')).json.code).toBe('unsatisfiable-approvers');
     const applied = await as(human, '/v1/owner/ops/policy', { base_version: 1, preset: 'protected' }, 'PUT');
     expect(applied.status).toBe(200);
     expect(applied.json.changed).toContain('approvers.policy');
-    // Before any protection report, only trusted-domain-separate holds.
-    expect(applied.json.guarantees['no-runner-lands']).toBe(false);
-    for (const g of ['control-paths-human', 'tickets-approved', 'independent-review', 'signed-authorship', 'board-from-trusted', 'human-gates', 'human-gates-hardware']) {
-      expect(applied.json.guarantees[g], g).toBe(false);
-    }
-    expect(applied.json.guarantees['trusted-domain-separate']).toBe(true);
+    expect(applied.json.guarantees).toEqual({
+      'control-paths-human': true, 'tickets-approved': false, 'independent-review': true,
+      'board-from-trusted': true, 'human-gates': true, 'human-gates-hardware': false,
+    });
 
     const read = await policyRead('ops', owner);
     expect(read.status).toBe(200);
@@ -298,12 +286,6 @@ describe('S-BTN-189 the repository policy', () => {
       guarantees: applied.json.guarantees, floors: [], at: T0, valid_until: T0,
     });
 
-    // no-runner-lands holds only once the protection checker reports a match (R-BTN-180).
-    await checkerBeat('ops', true, 'r1');
-    const after = await policyRead('ops', owner);
-    expect(after.json.guarantees['no-runner-lands']).toBe(true);
-    expect(after.json.guarantees['control-paths-human']).toBe(true);
-    expect(after.json.guarantees['tickets-approved']).toBe(true);
   });
 
   it('policy changes under approvers.policy: [human]: the owner key forbidden both ways, the human key accepted and logged', async () => {
@@ -364,26 +346,6 @@ describe('S-BTN-189 the repository policy', () => {
     expect(second.json.code).toBe('conflict');
   });
 
-  it('setting approvers.trust: [human] clears every owner-set trust level, drops roles, nulls domains', async () => {
-    // A courier with owner-set trust on the repository (B-145 item 10: set by the
-    // approvers.trust approver).
-    expect((await as(owner, '/v1/owner/ops/couriers', { public_key: checkerKey.publicKey, asks: ['owner'], trust_level: 'trusted', trust_domain: 'host-a' })).status).toBe(200);
-    const before = (await rows<{ trust_level: string; trust_domain: string; trust_set_by: string }>('SELECT trust_level, trust_domain, trust_set_by FROM couriers WHERE repository_id = ? LIMIT 1', 'ops'))[0];
-    expect(before.trust_level).toBe('trusted');
-    expect(before.trust_domain).toBe('host-a');
-    expect(before.trust_set_by).toBe(`owner:${owner.fingerprint}`);
-    // From cooperative, an owner key sets approvers.trust: [human] — accepted, with every
-    // owner-set trust cleared to untrusted, roles dropped, domains and families null.
-    await addHumanOwner('ops');
-    const current = JSON.parse((await policyRow('ops')).policy_json);
-    const set = await as(owner, '/v1/owner/ops/policy', { base_version: (await policyRow('ops')).version, policy: { ...current, approvers: { ...current.approvers, trust: ['human'] } } }, 'PUT');
-    expect(set.status).toBe(200);
-    const after = (await rows<{ trust_level: string; trust_domain: string | null }>('SELECT trust_level, trust_domain FROM couriers WHERE repository_id = ? LIMIT 1', 'ops'))[0];
-    expect(after.trust_level).toBe('untrusted');
-    expect(after.trust_domain).toBeNull();
-    expect((await rows(`SELECT detail_json FROM events WHERE kind = 'admin' AND json_extract(detail_json, '$.act') = 'policy-trust-cleared'`)).length).toBe(1);
-  });
-
   it('claims keep leg_state but no longer carry policy hashes (S-BTN-190)', async () => {
     const current = await policyRow('docs');
     expect((await as(owner, '/v1/owner/docs/policy', { base_version: current.version, policy: { ...JSON.parse(current.policy_json), leg_state: 'branch' } }, 'PUT')).status).toBe(200);
@@ -406,36 +368,6 @@ describe('S-BTN-189 the repository policy', () => {
       expect(claimJson).not.toHaveProperty(field);
     }
     expect(claimJson.leg_state).toBe('forge');
-  });
-
-  it('a policy live grants already break is refused — one grant per domain, a trusted domain shared with none', async () => {
-    // Two runner grants in one trust domain, one marked trusted and one not (B-147's trust
-    // routes are not built: the rows are written as their approver would write them).
-    const r1 = await makeKey('ssh-ed25519', 'runner-1');
-    const r2 = await makeKey('ssh-ed25519', 'runner-2');
-    for (const [k, host] of [[r1, 'runner-1-host'], [r2, 'runner-2-host']] as const) {
-      expect((await keyCall(owner, `/v1/owner/ops/grants`, { public_key: k.publicKey, hostname: host, capabilities: ['agent-venue'] })).status).toBe(200);
-    }
-    await setGrantTrust(r1.fingerprint, 'trusted', 'host-a');
-    await setGrantTrust(r2.fingerprint, 'untrusted', 'host-a');
-    const { version, doc } = await policyRow('ops').then((r) => ({ version: r.version, doc: JSON.parse(r.policy_json) }));
-    // grants.trusted_domain: separate — the trusted grant's domain is shared with another grant,
-    // untrusted included (round 1, finding 6: the untrusted one was skipped before).
-    const separate = await as(owner, '/v1/owner/ops/policy', { base_version: version, policy: { ...doc, grants: { ...doc.grants, trusted_domain: 'separate' } } }, 'PUT');
-    expect(separate.status).toBe(400);
-    expect(separate.json.message).toContain('grant:');
-    // grants.one_per_domain with separate — at most one ACTIVE grant per domain, whatever the
-    // trust of either.
-    const both = await as(owner, '/v1/owner/ops/policy', { base_version: version, policy: { ...doc, grants: { ...doc.grants, one_per_domain: true, trusted_domain: 'separate' } } }, 'PUT');
-    expect(both.json.message).toContain('grant:');
-    // The second grant gone, a courier in a domain of its own — registered once per ask, two
-    // rows — does not refuse the change against itself: a courier is not a grant, and one
-    // courier is one courier.
-    await revokeRunnerGrants(r2.fingerprint, Date.now());
-    const courier = await makeKey('ssh-ed25519', 'courier');
-    expect((await as(owner, '/v1/owner/ops/couriers', { public_key: courier.publicKey, asks: ['owner', 'hi'], trust_level: 'untrusted', trust_domain: 'host-b' })).status).toBe(200);
-    const ok = await as(owner, '/v1/owner/ops/policy', { base_version: version, policy: { ...doc, grants: { ...doc.grants, one_per_domain: true, trusted_domain: 'separate' } } }, 'PUT');
-    expect(ok.status).toBe(200);
   });
 
   it('a service: writer that gained a role holds the course at its previous version — the check runs again at every snapshot', async () => {
@@ -520,17 +452,3 @@ async function addHumanOwner(repository: string) {
 
 /** Make `checkerKey` the repository's protection checker: a grant with the checker role
  *  (R-BTN-180 — the role's own routes are B-147's, so the scenario writes it as its grant). */
-async function makeChecker(repository: string) {
-  expect((await keyCall(owner, `/v1/owner/${repository}/grants`, { public_key: checkerKey.publicKey, hostname: 'checker-host', capabilities: ['agent-venue'] })).status).toBe(200);
-  await setGrantRole(repository, 'protection-checker', checkerKey.fingerprint);
-}
-
-/** The checker's heartbeat, carrying its protection report. */
-async function checkerBeat(repository: string, matched: boolean, readingHash: string) {
-  const created = Math.floor((await withCore((c) => c.now())) / 1000);
-  const res = await hostCall(await signedRequest(checkerKey, ORIGIN + '/v1/runner/heartbeat', {
-    created, body: JSON.stringify({ hostname: 'checker-host', session_name: 'checker', harness: 'opencode', kind: 'vm', billing: {}, capabilities: [], lease_timeout_s: 900, secret_hash: await sha256Of('checker-secret'), courses: [], protection: [{ repository, matched, reading_hash: readingHash }] }),
-  }));
-  expect(res.status).toBe(200);
-  return (await res.json()) as Record<string, any>;
-}

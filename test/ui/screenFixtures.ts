@@ -34,7 +34,7 @@ export function screenRoutes(text: string, url: string, actions: unknown[] = [],
   const runner = {
     runner_id: 3, hostname: 'host-a', session_name: 'sess-three', alive: true, last_seen_at: now - MIN, last_activity_at: now - 5 * MIN, reaped_at: null,
     harness: 'harness-a', kind: 'vm', isolation: 'process', capabilities: [{ capability: 'cap-a', declared: text }], granted: ['cap-a'], tags: [text],
-    courses: [{ course: 'course-a', version: 3, min_runner_version: 3 }], lease_timeout_s: 900, credential: { kind: 'runner', granted: true, role: null, domain: null },
+    courses: [{ course: 'course-a', version: 3, min_runner_version: 3 }], lease_timeout_s: 900, credential: { kind: 'runner', granted: true },
     last_report: { payload: { text }, sent_at: now - 2 * MIN }, transcript_url: url, claim, claims: [claim], busy_elsewhere: false, reaped_claim: null,
   };
   return {
