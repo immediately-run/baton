@@ -88,7 +88,7 @@ export interface Ctx {
   blocks: Pick<Blocks, 'held' | 'batch' | 'answerPosted' | 'postedDecision' | 'closeDecisions' | 'write' | 'positionChanged'>;
   noProgress?: Pick<NoProgress, 'ended' | 'settle' | 'settleRepository'>;
   /** R-BTN-81, R-BTN-85: the ticket's history and Baton's disagreements with git. */
-  history: Pick<History, 'record' | 'discrepancy'>;
+  history: Pick<History, 'record' | 'discrepancy' | 'recordEndDetail'>;
   /** R-BTN-79: a course's intake, `closed` while any of its legs is over its `max_queue`. */
   intake: (repo: string, course: string) => 'open' | 'closed';
   queueHealth: Pick<QueueHealth, 'queuedFor'>;
@@ -2714,6 +2714,8 @@ export class Claims {
       const shown = opts.detail && (opts.finished || reason === 'released:host-setup' || reason === 'released:host-placement')
         ? { end_detail: opts.detail, ...(opts.finished && opts.evidence ? { evidence: opts.evidence } : {}) } : {};
       this.c.history.record(f.ticket, { kind: opts.finished ? 'leg-finished' : 'leg-abandoned', ...f.row, reached, next_leg: opts.next ?? null, detail: { end_reason: reason, ...shown } });
+    } else if (status === 'completed' && opts.detail) {
+      this.c.history.recordEndDetail(ticketId, claimId, opts.detail);
     }
     // R-BTN-62: only a later reading can confirm this end. R-BTN-90: the deadline dies with it.
     this.exec(`UPDATE claims SET status = ?, ended_at = ?, end_reason = ?, end_detail = ?, ended_at_sha = ?, fence_pending = ?, fence_incarnation = ?, fence_deadline = ?, end_observation = ?,

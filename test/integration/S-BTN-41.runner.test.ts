@@ -185,7 +185,7 @@ describe('S-BTN-41 the runner', () => {
       decide: { kind: 'person', from: ['checked'], to: ['adjudicated'], asks: 'owner' },
     } };
     home.write('.baton/courses/relay/course.json', JSON.stringify(graph));
-    home.leg('check', `return { reached: 'checked', next: null, suspend: true };`);
+    home.leg('check', `return { reached: 'checked', next: null, suspend: true, detail: 'checks passed in the relay' };`);
     home.commit();
     await home.postWithHistory({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) }, undefined, { course: graph });
 
@@ -198,6 +198,12 @@ describe('S-BTN-41 the runner', () => {
     ]);
     expect(await rows('SELECT leg, to_station, evidence FROM claim_legs')).toEqual([
       { leg: 'check', to_station: 'checked', evidence: home.sha() },
+    ]);
+    const history = await withCore((core) => core.history.list('docs:T-1', null, 50).rows);
+    expect(history.filter((row) => 'kind' in row && row.kind === 'leg-finished')).toEqual([
+      expect.objectContaining({ leg: 'check', reached: 'checked', detail: {
+        evidence: home.sha(), end_detail: 'checks passed in the relay',
+      } }),
     ]);
   });
 
