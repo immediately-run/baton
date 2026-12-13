@@ -9,12 +9,11 @@ not" from that index, gates claims on the blocks safety needs, and advises on th
 
 Not built, each a design its rule below still states:
 
-- R-BTN-75: the `retry` kind and the `found`, `provisional` and `binds` columns of
+- R-BTN-75: the `retry` kind and the `found` and `provisional` columns of
   `ticket_blocks`. A backoff is a stored `retry_after`, which rule 10 reads.
 - R-BTN-126: the `ticket` blocked end, `LegError`'s prerequisite option and `baton leg release
   --blocked`. A `released:blocked` end names a `capability` and nothing else.
 - §6.6: rule 13, the `trusted` rule and the `wip-bound` flag.
-- `requires.attestations` ([security proposal](../proposals/security.md)).
 
 ### 6.1 Prerequisites
 
@@ -29,6 +28,7 @@ Not built, each a design its rule below still states:
   | `capability` | the leg's `requires.capabilities`; the ticket's posted `requires` clause (every leg); a `run` verdict's `requires` (that run, R-BTN-174) | the runner declares each and is granted it (rule 4, R-BTN-174) | the capability | `no-live-runner`; with `runner=me`, `not-declared` or `not-granted`; `full`, with the claims holding the seats where the asker may see them (R-BTN-178) |
   | `retry` | the leg's `retry` policy (R-BTN-122) | `retry_after` has passed | the leg; `until` = `retry_after` | `backing-off`, with `until` and `attempt: <n> of <max>` |
   | time | `not_before` (R-BTN-89) | Baton's clock passes it | no block: a stored `waiting` state | `time`, with `not_before`, under `other` |
+  | `attestation` | `requires.attestations` | R-BTN-181 | type and requirement ordinal | R-BTN-181 |
   | `condition` | core, raising `baton.no-progress` or `baton.dependency` on the whole ticket (R-BTN-163) | an owner resolved it, or its cause ended | the condition's id | the condition's type, with its restarts |
 
   ```json
