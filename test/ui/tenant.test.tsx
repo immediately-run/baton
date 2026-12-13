@@ -200,7 +200,7 @@ describe('the tenant screens, part two (B-215)', () => {
   });
 
   it('/state lists the instance-wide listings V1’s Needs you drew: a runner on an old client, a runner declaring no course (B-203)', async () => {
-    mockFetch({ '/v1/admin/tenant': { ...tenant, needs_you: {
+    mockFetch({ '/v1/admin/tenant': { ...tenant, diagnostics: {
       keys: null, capacity: [],
       stale_clients: [{ hostname: 'vm-a', session_name: HOSTILE, client_version: '0.9.0', recommended: '1.4.0' }],
       stale_skills_no_course: [{ id: 7, hostname: HOSTILE, session_name: 's-7' }],

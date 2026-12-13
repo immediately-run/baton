@@ -131,9 +131,9 @@ function Body({ data, repository, row, window, onWindow }: { data: SyncView; rep
         <ul>{Object.entries(data.diagnostics).filter(([, rows]) => rows.length).map(([kind, rows]) => <li key={kind}>
           <Text value={kind.replace(/_/g, ' ')} />: {rows.length}
           <ul>{rows.map((entry, i) => <li key={i}>
-            {['use', 'issuer', 'lapses', 'sha', 'head_sha', 'from', 'unrecorded'].map((field) => entry[field] == null ? null :
+            {['use', 'issuer', 'lapses', 'sha', 'head_sha', 'from', 'unrecorded', 'waiting_tickets', 'failure'].map((field) => entry[field] == null ? null :
               <span key={field}> <Text value={field.replace(/_/g, ' ')} />: <Text mono value={entry[field]} /></span>)}
-            {typeof (entry.at ?? entry.wanted_at) === 'number' ? <> · <RelTime at={entry.at ?? entry.wanted_at} /></> : null}
+            {typeof (entry.at ?? entry.wanted_at ?? entry.last_sync_at) === 'number' ? <> · <RelTime at={entry.at ?? entry.wanted_at ?? entry.last_sync_at} /></> : null}
           </li>)}</ul>
         </li>)}</ul>
       </Section> : null}

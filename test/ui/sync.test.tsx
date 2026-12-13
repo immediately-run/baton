@@ -49,6 +49,14 @@ afterEach(() => {
 });
 
 describe('the Sync screen (B-220)', () => {
+  it('S-BTN-338: explains why tickets are waiting for the sync', async () => {
+    const failure = 'The sync failed before it could post. Check its job log.';
+    draw(view({ diagnostics: { awaiting_sync: [{ waiting_tickets: 2, last_sync_at: NOW - 60_000, failure }] } }));
+    const diagnostics = await screen.findByRole('region', { name: 'Sync diagnostics' });
+    expect(diagnostics.textContent).toContain('waiting tickets: 2');
+    expect(within(diagnostics).getByText(failure)).toBeDefined();
+  });
+
   it('draws the mode, the head linking its forge commit, the observation counter and the last post', async () => {
     draw(view());
     const head = (await screen.findByRole('heading', { name: 'Head' })).closest('section') as HTMLElement;

@@ -126,6 +126,18 @@ export function rewindRunnerFaultMigration(store: Store, migration: number) {
   store.exec('DELETE FROM _baton_migrations WHERE id = ?', migration);
 }
 
+/** S-BTN-305: restore standing listing causes on a board before migration 0195. */
+export function seedLegacyListingConditions(store: Store): void {
+  store.transaction(() => {
+    store.exec('DROP VIEW course_changed_waits');
+    store.exec('DELETE FROM _baton_migrations WHERE id = 195');
+    store.exec(`INSERT INTO course_refusals (repository_id, course_id, version, snapshot_sha, refused_at, violations)
+      VALUES ('docs', 'roadmap-pr', 9, 'refused', 10, '[]')`);
+    store.exec("UPDATE leg_queues SET depth = 2, max_queue = 1 WHERE repository_id = 'docs' AND leg = 'implement'");
+    store.exec("UPDATE ticket_next_legs SET state = 'waiting', waiting_on = 'course-changed', waiting_since = 20 WHERE ticket_id = 'docs:A'");
+  });
+}
+
 /** Represent a pre-0167 board with a flagged live claim and each old source. */
 export function seedRegressionState(sql: Pick<Store, 'exec'>): void {
   sql.exec('ALTER TABLE ticket_stations DROP COLUMN implied_station');

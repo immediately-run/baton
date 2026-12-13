@@ -248,8 +248,10 @@ describe('B-240 Running and Timeline in joined queries', { timeout: 120_000 }, (
     // and S-BTN-56's two fixed Needs-you reads (the repositories' dispatch settings, the late wants).
     expect(large.length).toBeLessThanOrEqual(91);
     // The joined reads, explained: each searches an index and none scans its table.
-    const lookups = large.filter((l) => /FROM (claims|activities|transcripts|events|ticket_next_legs n|ticket_stations s JOIN ticket_next_legs n)\b/.test(l.sql) && /json_each|fence_pending|confirmed_at IS NULL AND ended_at <=|waiting_on = 'policy'|waiting_on = 'course-changed'/.test(l.sql));
-    expect(lookups.length).toBeGreaterThanOrEqual(9);
+    // The debugger reads persisted conditions, not the retired unconfirmed-claim listing.
+    expect(large.some((l) => /confirmed_at IS NULL AND ended_at <=/.test(l.sql))).toBe(false);
+    const lookups = large.filter((l) => /FROM (claims|activities|transcripts|events|ticket_next_legs n|ticket_stations s JOIN ticket_next_legs n)\b/.test(l.sql) && /json_each|fence_pending|waiting_on = 'policy'|waiting_on = 'course-changed'/.test(l.sql));
+    expect(lookups.length).toBeGreaterThanOrEqual(8);
     for (const l of lookups) {
       const plan = (await rows<{ detail: string }>(`EXPLAIN QUERY PLAN ${l.sql}`, ...l.params)).map((r) => r.detail);
       const scans = plan.filter((d) => /^SCAN (claims|activities|transcripts|events|n|s)\b/.test(d) && !/USING (COVERING )?INDEX/.test(d));

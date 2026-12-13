@@ -17,7 +17,6 @@
   "integration/S-BTN-286.runners-read-cost.test.ts": {"insert into runners":1},
   "integration/S-BTN-295.credentials-read.test.ts": {"update runner_grants":1},
   "integration/S-BTN-299.tenant-read.test.ts": {"insert into baton_settings":1},
-  "integration/S-BTN-305.needs-you-ledger.test.ts": {"insert into baton_settings":1},
   "integration/S-BTN-308.access-sign-in.test.ts": {"insert into dashboard_sessions":1},
   "integration/S-BTN-31.store.test.ts": {"insert into activities":1,"insert into board_head":1,"insert into credentials":1,"insert into instance_readings":1,"insert into repositories":1,"insert into runner_reports":1,"insert into runners":1,"insert into store_conformance":1,"update instance_readings":1,"update runner_reports":1,"update store_conformance":2},
   "integration/S-BTN-312.missing-next.test.ts": {"delete from _baton_migrations":1},

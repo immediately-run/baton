@@ -68,7 +68,7 @@ describe('the Conditions list (B-219 item 1)', () => {
     expect(first.getByRole('link', { name: 'docs:A' }).getAttribute('href')).toBe('/repositories/docs/tickets/A');
     expect(first.getByRole('link', { name: 'Resolve page' }).getAttribute('href')).toBe('/repositories/docs/conditions/3');
     expect(first.getByText('critical')).toBeDefined();
-    expect(screen.getByText(/whole instance/).textContent).toContain('keys, capacity');
+    expect(screen.queryByText(/whole instance/)).toBeNull();
   });
 
   it('S-BTN-338: opens the arena report from its advisory and shows age, counts and runners', async () => {
@@ -168,7 +168,7 @@ describe('the Conditions list (B-219 item 1)', () => {
   it('says so when nothing waits', async () => {
     renderList(needs());
     expect(await screen.findByText('Nothing needs you right now.')).toBeDefined();
-    expect(screen.getByText('Nothing else is waiting.')).toBeDefined();
+    expect(screen.queryByRole('heading', { name: 'Also waiting' })).toBeNull();
   });
 
   it('counts a retry condition once and leaves the batch controls outside the filtered list', async () => {

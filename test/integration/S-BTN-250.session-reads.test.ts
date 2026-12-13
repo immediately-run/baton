@@ -81,7 +81,9 @@ describe('S-BTN-250 sessions read the repository reads (B-192)', () => {
       // R-BTN-179: the same entry, query and JSON a key gets — the repository's owner signs it.
       const viaKey = await read(docsOwner, path);
       expect([path, viaKey.status]).toEqual([path, 200]);
-      expect(viaSession.json).toEqual(viaKey.json);
+      expect(viaSession.json).toEqual(path.endsWith('/board')
+        ? { ...viaKey.json, running_diagnostics: { adoptions: [], fence_pending: [], unacknowledged_releases: [] } }
+        : viaKey.json);
     }
     // An administrator's session reads every live repository — the owner routes of one it
     // does not own among them — where its key signs no `/v1/owner/*` route (R-BTN-57).
