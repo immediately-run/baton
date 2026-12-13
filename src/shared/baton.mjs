@@ -216,6 +216,9 @@ export function isEligible(runner, item, ctx) {
   const now = ctx.now ?? batonNow();
   const override = ctx.override ?? null;
 
+  const blocks = (ctx.blocks ?? []).filter((b) => b.kind === 'attestation' && b.binds === 'gate' && (!b.leg || b.leg === ctx.leg));
+  if (blocks.length) return { ok: false, rule: 1, code: 'blocked', blocks };
+
   if (item.expedite && (ctx.expediteActive ?? 0) >= (ctx.expediteBound ?? 2)) return refuse(2);
 
   if ((ctx.claims ?? []).some(claimBlocks) || override?.hold) return refuse(3);
