@@ -8,9 +8,9 @@ import { liveRepoParam, pathSegment, qualifiedTicket, ticketOf } from './kit';
 const RESYNC_WINDOW_MS = 30_000;
 
 /** S-BTN-323: both surfaces use the same validators and write transactions. */
-export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'runners' | 'claims' | 'cutover' | 'registry' | 'scope' | 'sql' | 'now' | 'queueSync'>, req: Request, url: URL, owner: string, role: 'administrator' | 'owner' | 'session'): Promise<Response | null> {
+export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'runners' | 'claims' | 'cutover' | 'registry' | 'scope' | 'sql' | 'now' | 'queueSync'>, req: Request, url: URL, owner: string, role: 'administrator' | 'owner' | 'session', shared = false): Promise<Response | null> {
   if (req.method !== 'POST') return null;
-  const hit = matchActions(req.method, url.pathname).find(({ action }) => action.ui?.route);
+  const hit = matchActions(req.method, url.pathname).find(({ action }) => action.ui);
   if (!hit) return null;
   const { action, params } = hit;
   if (action.id === 'ticket.resolve' && url.pathname.startsWith('/v1/ui/')) {
@@ -22,17 +22,17 @@ export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'r
   if (action.id === 'ticket.resolve') return null; // Signed owner route also supports legacy decisions.
   const scoped = params.repository !== undefined;
   const retryBatch = action.id === 'owner.resolve-all';
-  if (retryBatch && (url.pathname.startsWith('/v1/owner/') !== (role === 'owner'))) {
+  if (!shared && retryBatch && (url.pathname.startsWith('/v1/owner/') !== (role === 'owner'))) {
     throw new BatonError('forbidden', 'this credential cannot answer retry decisions on this route');
   }
-  if (role === 'session' ? !admitsSession(action, 'administrator') : !keyCaller(action, role) || (!retryBatch && scoped !== (role === 'owner'))) {
+  if (role === 'session' ? !admitsSession(action, 'administrator') : !keyCaller(action, role) || (!shared && !retryBatch && scoped !== (role === 'owner'))) {
     throw new BatonError('forbidden', 'this key cannot call this action on this route');
   }
   const tx = <T>(f: (repo?: string) => T): T => core.store.transaction(() => {
     if (!scoped) return f();
-    const { id } = liveRepoParam(core.registry, pathSegment(params.repository));
-    const adminBatch = role !== 'owner' && retryBatch;
-    if (!adminBatch && !core.admin.owns(owner, id)) throw new BatonError('forbidden', `this key does not own ${id}`);
+    const { id } = liveRepoParam(core.registry, pathSegment(params.repository), shared && action.id === 'repo.resync' && role !== 'owner'
+      ? () => ['forbidden', 'this repository is not yours or does not exist'] : undefined);
+    if (role === 'owner' && !core.admin.owns(owner, id)) throw new BatonError('forbidden', `this key does not own ${id}`);
     return f(id);
   });
   const number = (raw: string) => {
@@ -46,7 +46,10 @@ export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'r
   // Messages and overrides share a path and their existing validators read the whole body.
   if (['leg.stop', 'runner.status-request', 'runner.wind-down'].includes(action.id)) {
     const body = await readJson(req);
-    return json(tx((repo) => core.runners.sendMessage(owner, body, repo === undefined ? undefined : { repository: repo, owns: (id) => core.admin.owns(owner, id) })));
+    const runner = shared ? number(params.to_runner_id) : undefined;
+    return json(tx((repo) => core.runners.sendMessage(owner, body, role === 'owner' ? {
+      repository: repo, owns: (id) => core.admin.owns(owner, id), live: (id) => !!core.registry.live(id),
+    } : undefined, runner)));
   }
   if (action.id === 'claim.force-reap') {
     const body = await readJson(req);
@@ -94,7 +97,10 @@ export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'r
     const id = number(params.finding);
     await readJson(req);
     return json(tx((repo) => {
-      if (!core.scope.resolve(id, `owner:${owner}`, repo)) throw new BatonError('not-found', `no open scope finding ${id}`);
+      if (!core.scope.resolve(id, `owner:${owner}`, (target) => (repo === undefined || repo === target)
+        && (role !== 'owner' || (!!core.registry.live(target) && core.admin.owns(owner, target))))) {
+        throw new BatonError('not-found', `no open scope finding ${id}`);
+      }
       return { ok: true };
     }));
   }

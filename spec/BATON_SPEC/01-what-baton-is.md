@@ -24,12 +24,12 @@ claims and runs legs (§8). The **sync** reads git and posts the arena's **board
 resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" only a record of
 §9.
 
-- **R-BTN-1 (one home per fact).** `status: partly B-557` Each fact has one authoritative home; a copy elsewhere is
+- **R-BTN-1 (one home per fact).** `status: built` Each fact has one authoritative home; a copy elsewhere is
   derived and says so.
 
   | The ticket source (R-BTN-74) and git: the arena's config repository, and the repositories and PRs its course reads | Baton |
   |---|---|
-  | tickets: bodies, Status notes, ids, statuses, withdrawal, tags; closure, where the store names no coordinator | each live ticket's filter fields (R-BTN-33), as a cache; each ticket's course history and position (R-BTN-39); closure, in a Dibber store that names Baton as its coordinator (R-BTN-74, not built B-557) |
+  | tickets: bodies, Status notes, ids, statuses, withdrawal, tags; closure, where the store names no coordinator | each live ticket's filter fields (R-BTN-33), as a cache; each ticket's course history and position (R-BTN-39); closure, in a Dibber store that names Baton as its coordinator (R-BTN-74) |
   | leg evidence: commits, branches, PRs, checks, reviews, closing markers, hand-off documents, a person's answer in git | claims, leases, activities, history, events; attestations (R-BTN-181) |
   | `.baton/`: courses, ticket source, station functions, ranking code; course data | the course registry and each course's opaque data, as posted |
   | transcripts | pointers to them |
@@ -62,15 +62,19 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
     profiles, reports, `rationale`, a reading's `detail`. Core never reads them, so it cannot stop
     a course from putting prose in one; doing so breaks this rule, and the CLI's default sources
     and standard station functions post none.
-  - **The exceptions: short stated reasons.** Two kinds of text are stored, each bounded and
-    shown only as text (§10.4): an end's `detail`, at most 200 characters (§9.4); and a selection
-    verdict's `because` reasons and an `attention`'s reason (R-BTN-205), at most 128 characters
-    each, so that a person can see why a leg was chosen or why none can be. A selector or a
-    runner that puts ticket content there breaks this rule as an opaque blob's prose does.
-- **R-BTN-35 (Baton wins about what it owns; the ticket source and git about the rest).** `status: partly B-557` Baton
+  - **The exceptions: bounded display text.** Baton stores the following short texts and shows
+    them only as text (§12.3):
+    - An end's `detail`, at most 200 characters (§9.4).
+    - A selection verdict's `because` reasons and an `attention`'s reason, at most 128 characters
+      each (R-BTN-205).
+    - A person's leg's question text, at most 300 characters per text field (R-BTN-116).
+    - A person need's text, at most 128 characters (R-BTN-120).
+    A selector or runner that puts ticket content in a reason breaks this rule as an opaque
+    blob's prose does.
+- **R-BTN-35 (Baton wins about what it owns; the ticket source and git about the rest).** `status: built` Baton
   owns each ticket's course history and position (R-BTN-39), claims and leases, attestations
   (R-BTN-181), owner state (R-BTN-66), and a ticket's closure in a store that names Baton as its
-  coordinator (R-BTN-74, not built B-557). Every other ticket fact it holds (existence, filter
+  coordinator (R-BTN-74). Every other ticket fact it holds (existence, filter
   fields, version, a withdrawal) is a cache of what the source last posted, which Baton never edits:
   the next accepted snapshot overwrites it (a **Resync** that forces one is
   [proposed](../proposals/tickets-and-sources.md)). Where git states a value
@@ -93,6 +97,8 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
     `start`, unless an import holds its position (R-BTN-88), placed in the transaction that
     accepts the post, before that post's attestations are judged; a selection want is made for it
     (R-BTN-205), where the default selector takes `start_leg`.
+  - **Removal from the board** drops the live cache, not the position. A later post for the same
+    ticket resumes from that record, not from `start` or the posted hint.
   - **Who moves a ticket.** Only these, each along an edge of the course file from Baton's current
     station: the holder's arrival, carried by its finishing `advance` or an `end: done` at an end
     station (R-BTN-63, R-BTN-71,

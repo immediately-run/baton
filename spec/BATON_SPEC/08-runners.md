@@ -30,6 +30,8 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   the fence's.
 - **The heartbeat** (unnumbered). The sidecar (or CLI runner), never the agent, sends
   `POST /v1/runner/heartbeat` every **2 minutes**, each request with a **30-second** timeout.
+  A CLI runner (R-BTN-72) can override that cadence with `--beat-every-ms`, a whole number
+  of milliseconds, at least 50. This does not change the lease timeout or request timeout.
   This is the one statement of its body and its answer.
 
   | Body field | Value |
@@ -46,9 +48,10 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   | `lease_timeout_s` | R-BTN-9 |
   | `concurrency` | R-BTN-4, R-BTN-375 |
   | `courses` | `[{repository, course, version}]`, declared under [R-BTN-22, Rule 9](05-courses.md#sec-5-7) |
+  | `protocol` | the CLI's `{leg_kinds, output_schemas}` for the `runner-protocol` gate (§6.6); lists of at most 32 kind names and 128 standard schema ids |
   | `isolation` | optional: `attached`, `process` (the default) or `session`. Retiring with its rule (B-553), the one place Baton reads how a leg is kept apart (R-BTN-107): a claim or `advance` into a leg whose course file sets `"isolation": "session"` by a runner declaring anything else is refused `not-eligible`, rule `isolation` |
   | `profile` | optional: a JSON object of at most 4096 characters serialized, stored and never read (R-BTN-72) |
-  | `last_activity_at` | optional: the time of the runner's newest activity signal |
+  | `last_activity_at` | optional: the runner's newest activity (R-BTN-72), in integer epoch milliseconds. Baton drops a malformed sample, one that predates the named runner session's registration, or one ahead of Baton's clock by more than R-BTN-13's clock allowance. A dropped or omitted sample leaves the last report in place and does not refuse the beat. |
   | `session_urls` | `[{claim_id, url}]` (R-BTN-113) |
   | `session_joins` | `[{claim_id, mux, aud}]`, each running leg's Spotter target (R-BTN-113) |
   | `legs_ready` | `[{claim_id, seq, ready_at}]` (R-BTN-107) |
@@ -57,6 +60,11 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   | `transcripts` | at most 50 transcript paths (R-BTN-20) |
   | `couriers` | retiring with the courier (B-563): the arenas and `asks` it delivers notices for |
   | `test_harness` | R-BTN-32 |
+
+  The ordinary executable leg has kind `runner` for this declaration; person and fact legs
+  are not executable by runners. A heartbeat omitting `protocol` gets the fixed rollout baseline
+  (`runner` and the standard schema versions shipped when B-584 was implemented), never a
+  newly added standard schema. An explicit empty list declares no support in that list.
 
   - A runner holding one claim may send `session_url`, `session_join`, `leg_finished` and one
     `fenced` object in place of the four lists. Spooled activities go in their own call before the beat (§9.9).
@@ -152,14 +160,21 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
 
 ### 8.3 The runner
 
-- **R-BTN-72 (the runner).** `status: partly B-47 B-274 B-352 B-353 B-521 B-549 B-552 B-559 B-581 B-582` `baton runner start` is a generic runner loop. It hosts the
+- **R-BTN-72 (the runner).** `status: partly B-47 B-274 B-352 B-353 B-521 B-549 B-552 B-559 B-582` `baton runner start` is a generic runner loop. It hosts the
   sidecar, heartbeats, claims up to R-BTN-4's bound, and runs each
   claim's legs one at a time, claims side by side, each leg by **the script for that leg**; then
   it advances, suspends or ends as the script's result, the course file, R-BTN-40 and the end
   table (§9.4) say. It knows no course: it serves every course its config repository checkout
   declares. It alone starts its legs, through its executor (R-BTN-107), stops them and notices they
   are stuck; while a leg runs, each beat logs the leg's duration and the age of its newest activity
-  signal. When a refused advance is settled as a suspension, the suspension log line names the
+  signal. The beat uses the newest signal since that leg began: the executor's session activity
+  (R-BTN-107), the last drained stderr line, and, only under `builtin`, the local wrapper log
+  and harness stores. Without a signal it logs `newest activity not seen (<executor source>)`.
+  It sends the newest of those same signals across live legs as `last_activity_at`. The signal
+  is advisory: neither the log nor the reported activity affects the lease. A live claim reads
+  `stalled` when more than two hours have elapsed since the later of its start and the runner's
+  last reported activity, using the claim's start alone when no activity was reported.
+  When a refused advance is settled as a suspension, the suspension log line names the
   refusal's rule code (or the refusal code if absent) and message, masked under R-BTN-144.
   With room for another claim — fewer claims than R-BTN-4's bound, and the host's own judgement
   that it can start one — it attempts an unnamed claim when a heartbeat carries `unblocked`, else
@@ -170,14 +185,6 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   attempt, and when a heartbeat answer's `selection_wants` count is above zero, it asks `POST
   /v1/runner/selections` for a selection want (R-BTN-205) and answers one before it claims. A claim that waits (R-BTN-40, R-BTN-195) holds only
   its own place, never the runner's other claims.
-  - **Starved runner.** A live runner whose claims receive only refusals for 15 minutes while
-    granted arenas have queued legs raises `baton.runner-starved` (R-BTN-163), visible
-    in the affected arenas. Its `detail.codes` lists the refusal codes and counts; a `max-claims`
-    entry also counts its refusals by the ceiling each was past (§14's `limits`) and carries the
-    latest one's `concurrency` and `max_claims`, never a count of claims, which spans every arena
-    (not built, B-582).
-    A successful claim, loss of liveness or the end of the work in scope clears the streak and
-    closes the condition. This does not gate claims.
   - **Restart requested.** With `--restart-when-behind`, at a claim boundary with no claims
     held, the runner compares its loaded CLI checkout commit with its branch's local tracking ref.
     If strictly behind, it logs why and takes the graceful drain path, exiting `75` instead
@@ -328,7 +335,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     it, `not-eligible`, rule `chain`, by a **credential** that has run any named leg on this
     ticket, in this claim or another (`claim_legs` → claim → runner → credential; a run with no
     claim is skipped; runners sharing one credential count as one). The runner suspends instead.
-- **R-BTN-107 (the executor: how a leg runs is the runner host's choice).** `status: partly B-549 B-581` A CLI runner starts
+- **R-BTN-107 (the executor: how a leg runs is the runner host's choice).** `status: partly B-549` A CLI runner starts
   every leg, and runs every call into repository code, through its **executor**: a module with a
   versioned interface whose code the runner's host chooses. Baton is agnostic about isolation: it
   names no sandbox, VM, container or cgroup, defines no key an executor reads, keeps no ranking of
@@ -393,8 +400,13 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
       when its agent is done, one a person can join, ends at the result posted on its channel,
       after which the runner calls `stop` (R-BTN-195).
     - `salvage(handle)` returns null.
-    - `reattach(saved) → handle | null`, optional, reconnects to a session a runner started
-      before it restarted (R-BTN-72).
+    - `activity(handle) → {at, name} | null`, optional in APIs 1 and 2, reads the latest activity
+      the executor has observed in that session without waiting on the session. `at` is integer
+      epoch milliseconds, `name` a short source label; `null` means none observed. `builtin`
+      observes output from its own children. This is advice for R-BTN-72, not a health probe.
+    - `reattach(saved, onEvent?) → handle | null`, optional, reconnects to a session a runner started
+      before it restarted (R-BTN-72). API 2 receives `onEvent` to resume
+      reporting `lost` on that allocation; readiness is not reported again.
     - `placementHealth() → {ready, freeSlots?}`, optional, reports whether the host can place
       another session before the runner claims. A reported zero free slots also means no
       placement capacity. An API 1 `start` failure for host placement may carry `code: 'HOST_PLACEMENT'`.
@@ -410,6 +422,15 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
 
     A leg session's handle is keyed by its session id (R-BTN-123), and any other session's by one
     the runner mints, `<kind>-<random>`, recorded only in the runner's log.
+    If the successor waits, the runner keeps the finished leg's session for its own hand-off
+    and records its handle in the same private state as a running leg's (S-BTN-210). A restart
+    on the same live claim reattaches to the kept session without replaying the finished leg.
+    An observed loss or an unreachable kept session on restart ends the claim
+    `released:cannot-finish:transient`, logging the session id without running its hand-off.
+    A drain or release during the wait settles the claim at that boundary, using only the kept
+    session for its hand-off, and stops the session. Once the hand-off is over, the runner
+    retains a private cleanup handle until stop is confirmed or reattach reports the session
+    gone. On restart it uses that handle only for cleanup, even if the claim already ended.
   - **Placement and setup health (B-336, B-454, B-426).** A host-side lifecycle failure (§9.4), an API 1 placement failure (including a known sandbox placement or
     memory refusal from a legacy executor), or an unavailable placement check, stops new claims.
     Only for API 1 does the runner read the executor's start error, including a structured error's
@@ -601,7 +622,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
      leg runs that leg and reports nothing of the offline one; a refusal of the ticket drops
      the kept result. Whatever the offline leg pushed stays in git.
 
-- **R-BTN-375 (a running runner's concurrency changes live).** `status: specified B-581 B-582` A
+- **R-BTN-375 (a running runner's concurrency changes live).** `status: partly B-582` A
   CLI runner's host changes the runner's `concurrency` (R-BTN-4) while it runs, with no restart:
   `baton runner concurrency <n> [--session <name>]` sets it, within R-BTN-4's range, and
   without `<n>` prints it. An interactive runner's sidecar offers no such change.

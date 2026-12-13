@@ -84,11 +84,6 @@
       "count": 1
     }
   },
-  "test/integration/B-175.check-conclusions.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    }
-  },
   "test/integration/B-235.event-lookups.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 2
@@ -111,7 +106,7 @@
   },
   "test/integration/B-250.runners-view-reads.test.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 12
+      "count": 10
     }
   },
   "test/integration/S-BTN-126.people-api-keys.test.ts": {
@@ -141,7 +136,7 @@
   },
   "test/integration/S-BTN-199.ticket-pickup.test.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 4
+      "count": 3
     }
   },
   "test/integration/S-BTN-202.leg-scope.test.ts": {

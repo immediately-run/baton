@@ -15,9 +15,9 @@ import { callChannel } from '../../src/runner/channel';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
-import { claimItem, course as courseEntry, cutover, Git, keyCall, placed, register, rows, setAdminKeys, setClock, syncCall, tick, ticket } from '../helpers';
+import { claimItem, course as courseEntry, cutover, Git, keyCall, placed, register, rows, seedPosition, setAdminKeys, setClock, syncCall, tick, ticket } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
 import { runnerApi, testRunner, until } from '../lib/runnerRig';
 import type { BatonApi } from '../../src/runner/api';
@@ -189,7 +189,7 @@ beforeEach(async () => {
   git = new Git();
   git.registry = [
     courseEntry(3, 3, { course: COURSE }),
-    { ...courseEntry(1, 1, { course: TIMEOUT_COURSE }), id: 'timeout-pr', skill: 'timeout-pr' },
+    { ...courseEntry(1, 1, { course: TIMEOUT_COURSE }), id: 'timeout-pr' },
   ];
   boardSha = null;
   boardHead = null;
@@ -246,6 +246,7 @@ export async function handoff() { return 'https://example.test/handoff'; }`,
       A: placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]),
       B: placed('filed', [], [['implement', 'ready']]),
     });
+    await seedPosition('docs:A', placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
     await register('vm-a');
     const base = builtinExecutor();
     let started!: (o: Parameters<Executor['start']>[0]) => void;
@@ -494,6 +495,7 @@ describe('S-BTN-222 (the runner half): the channel checks a raise (R-BTN-160, R-
     const { home, sha } = writeHome(legScripts(rec));
     boardSha = sha;
     await postBoard([{ id: 'B' }], { B: placed('pr-open', [['implement', 'pr-open']], [['auto-review', 'ready']]) });
+    await seedPosition('docs:B', placed('pr-open', [['implement', 'pr-open']], [['auto-review', 'ready']]));
     await register('vm-a');
     try {
       const r = newRunner(home, () => {});
@@ -619,6 +621,7 @@ case "$*" in
 esac
 `, { mode: 0o755 });
     await postBoard([{ id: 'A-1' }], { 'A-1': placed('reviewed', [], [['merge', 'ready']]) });
+    await seedPosition('docs:A-1', placed('reviewed', [['implement', 'pr-open'], ['review', 'reviewed']], [['merge', 'ready']]));
     const r = newRunner(home, () => {});
     try {
       expect(await r.runOnce()).toMatchObject({ ticket: 'docs:A-1', end_reason: 'released:cannot-finish:blocked' });
@@ -699,6 +702,50 @@ esac
       expect(await ask(question, createPr, 'implement')).toMatchObject({ ok: true, condition_id: 1 });
       expect(reported).toBe(2);
     } finally {
+      cleanup(home);
+    }
+  });
+
+  it.each(['routed', 'undeclared', 'wrong departure'] as const)('S-BTN-391: a typed owner question (%s)', async (scenario) => {
+    const routed = scenario === 'routed';
+    const message = ('Which outcome should we use?  ' + 'Context for the owner. '.repeat(12)).trimEnd();
+    const diagnostic = `${message.replace('  ', ' ').slice(0, 199)}…`;
+    const legs = {
+      ...(COURSE.legs as Record<string, object>),
+      'auto-review': {
+        ...(COURSE.legs as Record<string, object>)['auto-review'],
+        ...(scenario === 'undeclared' ? {} : { needs_person: 'decide' }),
+      },
+      decide: { kind: 'person', from: [routed ? 'pr-open' : 'fixed'], to: 'reviewed', asks: 'owner', options: [{ id: 'accept', reached: 'reviewed' }] },
+    };
+    const graph = { ...COURSE, legs };
+    git.registry[0] = courseEntry(3, 3, { course: graph });
+    const { home, sha } = writeHome({ 'auto-review': `
+import { LegError } from ${JSON.stringify(pathToFileURL(join(ROOT, 'src/runner/legClient.mjs')).href)};
+export async function run() {
+  throw new LegError('error.needs-person', ${JSON.stringify(message)});
+}
+export async function handoff() { return null; }
+export async function close() { return null; }
+` }, graph);
+    boardSha = sha;
+    const prior = placed('pr-open', [['implement', 'pr-open']], [['auto-review', 'ready']]);
+    await postBoard([{ id: 'B' }], { B: prior });
+    await seedPosition('docs:B', prior);
+    await register('vm-a');
+    const r = newRunner(home, () => {});
+    try {
+      expect(await r.runOnce()).toMatchObject({ end_reason: 'released:cannot-finish:spec' });
+      expect(await rows(`SELECT json_extract(detail_json, '$.error.message') AS message,
+                                json_extract(detail_json, '$.detail') AS detail
+                         FROM events WHERE kind = 'released' AND ticket_id = ?`, 'docs:B'))
+        .toEqual([{ message: routed ? message : diagnostic, detail: routed ? message.slice(0, 200) : diagnostic }]);
+      expect(await rows('SELECT next_leg, next_source FROM ticket_stations WHERE ticket_id = ?', 'docs:B'))
+        .toEqual(routed ? [{ next_leg: 'decide', next_source: 'baton' }] : [expect.objectContaining({ next_leg: 'auto-review' })]);
+      expect(await rows('SELECT hold_reason FROM ticket_overrides WHERE ticket_id = ? AND hold = 1', 'docs:B'))
+        .toEqual(routed ? [] : [{ hold_reason: 'non-retryable:spec' }]);
+    } finally {
+      r.stop();
       cleanup(home);
     }
   });

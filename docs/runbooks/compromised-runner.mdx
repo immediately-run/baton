@@ -238,10 +238,10 @@ Reach 0: a push to `baton` deploys the server every tenant trusts, and the Cloud
 reaches every Worker on the account. Baton's server is recovered, not resisted (the owner,
 2026-11-01) — B-135 makes the deploy a human act, and this is the recovery:
 
-- **A human rotates**: the GitHub App's key (the App's settings), the webhook secret
-  (`BATON_GITHUB_WEBHOOK_SECRET`), the forge trigger secrets (`BATON_FORGE_SECRETS`,
-  `GITHUB_DISPATCH_TOKEN`), and the administrator keys — `npx wrangler secret put NAME`,
-  one call per secret, each value fresh (`openssl rand -hex 32`); the administrator keys are
+- **A human rotates**: the GitHub App's private key (generate a new PEM in the App's settings and
+  replace `BATON_GITHUB_APP_KEY`; keep `BATON_GITHUB_APP_ID` unless replacing the App), the webhook
+  secret (`BATON_GITHUB_WEBHOOK_SECRET`), the forge secrets (`BATON_FORGE_SECRETS`), and the
+  administrator keys — `npx wrangler secret put NAME`, one call per secret. The administrator keys are
   the root of trust, so rotate them from a machine you trust, with
   [the owner-key-loss runbook](./owner-key-loss.mdx) open beside you.
 - **Redeploy from a known commit**: `npx wrangler deployments list` names what ran;

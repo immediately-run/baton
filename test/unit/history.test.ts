@@ -35,12 +35,12 @@ beforeEach(async () => {
   await setAdminKeys(admin);
   await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] });
   git = new Git().add('A').add('B', {}, placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
-  expect((await git.post()).status).toBe(200);
+  expect((await git.postWithHistory(['B'])).status).toBe(200);
   await cutover(T0);
 });
 
 describe('R-BTN-81: the rows, the reader and the purge', () => {
-  it('a claim writes leg-started and leg-finished rows with run, snapshot and course version; git-moved only when no claim explains it', async () => {
+  it('a claim writes leg-started and leg-finished rows with run, snapshot and course version; a posted position writes neither', async () => {
     const w = await register('vm-a');
     const c = (await claimItem('vm-a', w.secret, { ticket_id: 'docs:A' })).json;
     expect((await advance('vm-a', w.secret, c.claim_id, { leg: 'implement' })).status).toBe(200);
@@ -51,17 +51,17 @@ describe('R-BTN-81: the rows, the reader and the purge', () => {
       expect.objectContaining({ kind: 'leg-finished', claim_id: c.claim_id, runner_id: w.id, leg: 'implement', run: 1, reached: 'pr-open', next_leg: 'review', snapshot_sha: snapshot, course_version: 3, at: T0 + MIN }),
       expect.objectContaining({ kind: 'leg-started', claim_id: c.claim_id, leg: 'implement', run: 1, snapshot_sha: snapshot, course_version: 3, detail: { from: 'filed' } }),
     ]);
-    // The snapshot showing the claim's end moves A: the claim said so, so no git-moved row.
+    // The snapshot echoes A's recorded arrival, without changing its history.
     git.place('A', placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
     expect((await git.post()).status).toBe(200);
     expect((await history('A')).rows.map((r: { kind: string }) => r.kind)).toEqual(['leg-finished', 'leg-started']);
-    // B moves with no claim: someone else's work.
+    // The snapshot's hint for B is not an arrival.
     git.place('B', placed('reviewed', REVIEWED, [['merge', 'ready']]));
     expect((await git.post()).status).toBe(200);
-    expect((await history('B')).rows.map((r: { kind: string }) => r.kind)).toEqual(['git-moved']);
+    expect((await history('B')).rows).toEqual([]);
   });
 
-  it('a person moving the ticket during a claim, to a station the claim never reported, is git-moved', async () => {
+  it('a station the claim never reported does not rewrite the history of the held ticket', async () => {
     const w = await register('vm-a');
     const c = (await claimItem('vm-a', w.secret, { ticket_id: 'docs:B' })).json;
     expect((await advance('vm-a', w.secret, c.claim_id, { leg: 'review' })).status).toBe(200);
@@ -72,7 +72,8 @@ describe('R-BTN-81: the rows, the reader and the purge', () => {
     // A person pushes the ticket to `merged` meanwhile: the claim never reported it.
     git.place('B', placed('merged', [['implement', 'pr-open'], ['review', 'reviewed'], ['merge', 'merged']], []));
     expect((await git.post()).status).toBe(200);
-    expect((await history('B')).rows.map((r: { kind: string }) => r.kind)).toEqual(['git-moved', 'leg-started']);
+    expect((await history('B')).rows.map((r: { kind: string }) => r.kind)).toEqual(['leg-started']);
+    expect(await rows(`SELECT station, implied_station FROM ticket_stations WHERE ticket_id = 'docs:B'`)).toEqual([{ station: 'pr-open', implied_station: 'merged' }]);
   });
 
   it('pages newest first by id, at most 200; refuses a bad cursor or limit; a runner key not granted is forbidden', async () => {
@@ -116,18 +117,17 @@ describe('R-BTN-81: the rows, the reader and the purge', () => {
   });
 });
 
-describe('R-BTN-85: a discrepancy before git wins', () => {
-  it('off-graph: a path that skips an edge, adopted all the same', async () => {
+describe('R-BTN-85: discrepancies', () => {
+  it('a snapshot path that skips an edge is not an off-graph arrival', async () => {
     git.place('B', placed('merged', [['implement', 'pr-open'], ['merge', 'merged']], []));
     expect((await git.post()).status).toBe(200);
-    expect(await discrepancies('B')).toEqual([{ sub: 'off-graph', baton: { path: null, source: 'snapshot' },
-      git: { why: 'the path does not follow the course file from its start', path: [{ leg: 'implement', reached: 'pr-open' }, { leg: 'merge', reached: 'merged' }] }, observation: expect.any(Number) }]);
-    expect(await rows(`SELECT station FROM ticket_stations WHERE ticket_id = 'docs:B'`)).toEqual([{ station: 'merged' }]);
+    expect(await discrepancies('B')).toEqual([]);
+    expect(await rows(`SELECT station FROM ticket_stations WHERE ticket_id = 'docs:B'`)).toEqual([{ station: 'pr-open' }]);
   });
 
   it('bars-mismatch: a holder-declared bar the posted bars lack', async () => {
     git.place('B', placed('reviewed', REVIEWED, [['merge', 'ready']]));
-    await git.post();
+    await git.postWithHistory(['B']);
     const w = await register('vm-a');
     const c = (await claimItem('vm-a', w.secret, { ticket_id: 'docs:B' })).json;
     expect((await advance('vm-a', w.secret, c.claim_id, { leg: 'merge', bars: ['family:glm'] })).status).toBe(200);
@@ -151,8 +151,7 @@ describe('R-BTN-85: a discrepancy before git wins', () => {
   });
 
   it('the dashboard lists the last 7 days by kind', async () => {
-    git.place('B', placed('merged', [['implement', 'pr-open'], ['merge', 'merged']], []));
-    await git.post();
+    await withCore((core) => core.store.transaction(() => core.history.discrepancy('docs:B', 'off-graph', {}, {}, 1)));
     const state = (await keyCall(admin, '/v1/admin/state')).json as { discrepancies: { by_kind: Record<string, number>; rows: { ticket_id: string; sub: string }[] } };
     expect(state.discrepancies.by_kind).toEqual({ 'off-graph': 1 });
     expect(state.discrepancies.rows.map((r) => [r.ticket_id, r.sub])).toEqual([['docs:B', 'off-graph']]);
@@ -185,7 +184,7 @@ describe('R-BTN-78: Baton’s own decisions', () => {
     git.place('B', placed('pr-open', [['implement', 'pr-open']], [['review', 'waiting', 'ci']]));
     git.add('P', {}, placed('pr-open', [['implement', 'pr-open']], [['review', 'waiting', 'policy']]));
     git.add('H', {}, placed('pr-open', [['implement', 'pr-open']], [['review', 'waiting', 'ci']]));
-    await git.post();
+    await git.postWithHistory(['P', 'H']);
     expect((await ui('/v1/ui/overrides/docs:H', { hold: true })).status).toBe(200);
     await setClock(T0 + STALLED_AFTER_MS);
     await tick();

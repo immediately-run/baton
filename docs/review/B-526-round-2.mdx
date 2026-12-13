@@ -1,0 +1,12 @@
+---
+title: B-526 review round 2
+description: Approval after verification of the regeneration test and missing-directory diagnostics.
+---
+
+[Round 2](https://github.com/immediately-run/baton/pull/787#pullrequestreview-6257679224)
+reviewed `89c0db925cf014d7b1f6c29453058abccadbe9ef`. Verdict: [approve](https://github.com/immediately-run/baton/pull/787#issuecomment-7546826254).
+
+Both round-one blockers were verified fixed. The regression test exercises the real writer,
+refreshes stale and missing shared legs, and preserves the course graph and custom instructions.
+The parity check names each missing non-exempt file when either leg directory is absent and
+still reports a non-directory as an error. No findings remained open.

@@ -6,12 +6,14 @@ owns: {}
 prs: []
 title: "B-553 — Version checks named for what they compare; runner fields that carry no decision go"
 depends_on: []
+needs:
+  - "person:confirm the compatible B-553 client cutoff and its 14-day R-BTN-197 notice"
 order: 1332
 tags: [roadmap-item]
 project: baton
 repos: [baton]
 description: "Name each version refusal for what it compares (course-too-old for the checkout's course, client-too-old for the client floor). Delete the runner fields no rule reads or that contradict Baton's agnosticism (isolation, profile), and remove executor API 1, the worker spellings and the singular heartbeat forms in one stated release."
-updated: 2026-12-08
+updated: 2026-12-09
 ---
 
 **Brief:** the owner, 2026-12-08, in a Claude Code session acting on the [complexity review](../docs/review/2026-12-08-complexity-review.mdx), chose "Spec + tickets": amend the spec where nothing built changes, and file a ticket for every change that needs code.

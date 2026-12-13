@@ -1,0 +1,14 @@
+---
+title: B-416 review round 2
+description: Approval after verification of the three hardware approval fixes.
+---
+
+[Round 2](https://github.com/immediately-run/baton/pull/764#pullrequestreview-6246182396)
+reviewed `6089659516ed245c60d9e90580430795cd8fee56`. Verdict:
+[approve](https://github.com/immediately-run/baton/pull/764#issuecomment-7525715249).
+
+No findings remained. The review confirmed that the OpenSSH-format fixture checks the signed
+`credProtect` extension and rejects malformed suffixes, ordinary registration leaves revoked
+hardware evidence inactive, and the CLI shows the signing fields and body for a non-FIDO
+ownership approval. Typecheck, spec validation, diff whitespace and 96 focused tests passed.
+GitHub CI was pending at review time; the reviewer did not use live hardware.

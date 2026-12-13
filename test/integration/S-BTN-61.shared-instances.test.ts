@@ -1,7 +1,7 @@
 // S-BTN-61 / G-BTN-88: shared readings and seats, with grant-scoped disclosure.
 import { beforeEach, expect, it } from 'vitest';
 import { call as hostCall } from '#host';
-import { cutover, Git, keyCall, ORIGIN, requestId, rows, setAdminKeys, setClock, syncToken, tick, withCore } from '../helpers';
+import { beat, cutover, Git, keyCall, ORIGIN, register, requestId, rows, setAdminKeys, setClock, syncToken, tick, withCore } from '../helpers';
 import { grantedRunner, SCHEMA } from '../lib/fleet';
 import { makeKey, signedRequest, type TestKey } from '../lib/sshKeys';
 
@@ -45,7 +45,19 @@ it('S-BTN-61: keeps both readings, scopes fleet claims and redacts foreign seat 
   const own = await docs.call('/v1/runner/claim', { request_id: requestId(), ticket_id: 'docs:OWN', rationale: 'do not serve this' });
   expect(own.status).toBe(200);
   expect((await baton.call('/v1/runner/claim', { request_id: requestId(), ticket_id: 'baton:FOREIGN' })).status).toBe(200);
-  expect((await docs.beat({ profile: { shape: 3 }, reports: [{ claim_id: own.json.claim_id, payload: { spent: 1 } }, { repository: 'docs', key: 'peer', payload: 2 }, { repository: 'baton', payload: 3 }] })).json.reports_refused).toEqual([2]);
+  const reported = await docs.beat({ profile: { shape: 3 }, reports: [
+    { claim_id: own.json.claim_id, payload: { spent: 1 } },
+    { repository: 'docs', key: 'peer', payload: 2 },
+    { repository: 'baton', payload: 3 },
+    { repository: 'absent', payload: 4 },
+  ] });
+  expect(reported.status).toBe(200);
+  expect(reported.json.reports_refused).toEqual([2, 3]);
+  // A grant-scoped runner cannot tell an absent arena from a foreign one.
+  expect(reported.json.report_refusals).toEqual([
+    { index: 2, class: 'policy', reason: 'arena-not-granted' },
+    { index: 3, class: 'policy', reason: 'arena-not-granted' },
+  ]);
   const fleet = await read(docs.key, FLEET);
   expect(fleet.status).toBe(200);
   const fleetBody = await fleet.text();
@@ -93,6 +105,16 @@ it('S-BTN-61: keeps both readings, scopes fleet claims and redacts foreign seat 
   const thawed = await read(docs.key, launchPath, frozenTag);
   expect(thawed.status).toBe(200);
   expect(await thawed.json()).toMatchObject({ repositories: [{ repository: 'docs', candidates: [{ ticket_id: 'docs:OTHER' }] }] });
+});
+
+it('S-BTN-61: a report in an absent arena is not-found for an unscoped runner', async () => {
+  const { secret } = await register();
+  const reported = await beat('vm-a', secret, { reports: [
+    { repository: 'docs', payload: 'present' }, { repository: 'absent', payload: 'absent' },
+  ] });
+  expect(reported.status).toBe(200);
+  expect(reported.json.reports_refused).toEqual([1]);
+  expect(reported.json.report_refusals).toEqual([{ index: 1, class: 'invalid', reason: 'not-found' }]);
 });
 
 it('S-BTN-57: keeps claim reports through a long claim and invalidates a pre-expiry poll after cleanup', async () => {

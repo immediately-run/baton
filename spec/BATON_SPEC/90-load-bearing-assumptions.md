@@ -19,7 +19,8 @@ tickets are all archived. It verifies scenario coverage and the pending list und
 
 `npm run check:api` compares §14's routes with the routes the core serves, and §13's tables with
 the tables the migrations produce. Each difference is listed in
-`scripts/check-api-exceptions.json` against the ticket that resolves it, and the lists are exact:
-an entry no longer needed fails until it is removed. Against the default branch the lists only
-shrink, except that a new entry may name an open ticket that builds it, by R-BTN-30's test of an
-open ticket; remove the entry when that ticket's code lands.
+`scripts/check-api-exceptions.json` against an open ticket that resolves it. An exception is
+refused if its ticket is missing, archived, `done`, `superseded`, `withdrawn` or `deferred`, even
+if the default branch already lists it. The lists are exact: remove an exception when its
+difference is gone. A new difference may name an open ticket under R-BTN-30; an existing exception
+can change owners only when its previous ticket is no longer open.

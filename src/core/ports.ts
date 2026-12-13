@@ -126,14 +126,16 @@ export interface Config {
   BATON_GITHUB_APP_KEY?: string;
   /** R-BTN-94: per repository, `{forge, gitlab_issuer?, webhook?, trigger_token?}` as JSON. */
   BATON_FORGE_SECRETS?: string;
+  /** R-BTN-194: deployment-only GitHub pusher labels, keyed by lowercase forge path. */
+  BATON_PROVENANCE_IDENTITIES?: string;
   /** R-BTN-73: the GitHub App's webhook secret. Absent, every delivery is refused. */
   BATON_GITHUB_WEBHOOK_SECRET?: string;
   /** R-BTN-185: the host's break-glass keys, one OpenSSH public key per line, set outside Baton. */
   BATON_HUMAN_KEYS?: string;
   /** R-BTN-185: deployment minimum for human-only keys, `any` or `hardware`. */
   BATON_HUMAN_KEY?: string;
-  /** B-131: host broker OpenSSH public keys, one per line; forge-scope reads only. */
-  BATON_FORGE_BROKER_KEYS?: string;
+  BATON_FIDO_ATTESTERS?: string;
+  TEST_FIDO_ATTESTERS?: string;
   /** R-BTN-113 (B-234): the hosts whose session links the instance accepts — `session_hosts`,
    *  a comma- or JSON-separated list. An administrator's setting, as the human keys are; the
    *  default is `claude.ai` alone. */

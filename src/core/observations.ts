@@ -6,6 +6,7 @@
 import { BatonError } from './http';
 import { nonScheduling } from './stateVersion';
 import type { Store } from './ports';
+import type { PostedAttestation } from './board';
 
 /** An outstanding number older than this is void (R-BTN-62). */
 export const OBSERVATION_TTL_MS = 10 * 60_000;
@@ -87,6 +88,37 @@ export class Observations {
   heldBy(repo: string, issuer: string): boolean {
     const h = this.row(repo);
     return h.handed_out_at !== null && h.observation_issuer === issuer;
+  }
+
+  /** S-BTN-309: bounded fragments belong to the outstanding observation, never to the board. */
+  stageAttestations(repo: string, n: number, issuer: string, part: number, attestations: PostedAttestation[]): void {
+    this.c.store.transaction(() => {
+      this.requireAttestationObservation(repo, n, issuer);
+      const body = JSON.stringify(attestations);
+      const prior = this.c.store.exec<{ attestations: string }>(
+        'SELECT attestations FROM sync_attestation_parts WHERE repository_id = ? AND part = ?', repo, part).toArray()[0];
+      if (prior?.attestations === body) return; // a retry after a lost acknowledgement
+      if (prior || (part > 1 && !this.c.store.exec(
+        'SELECT 1 FROM sync_attestation_parts WHERE repository_id = ? AND part = ?', repo, part - 1).toArray().length)) {
+        throw new BatonError('invalid-params', 'attestation parts must be posted in sequence and not changed');
+      }
+      nonScheduling(this.c.store, () => this.c.store.exec('INSERT INTO sync_attestation_parts VALUES (?, ?, ?)', repo, part, body));
+    });
+  }
+
+  stagedAttestations(repo: string, n: number, issuer: string, count: number): PostedAttestation[] {
+    this.requireAttestationObservation(repo, n, issuer);
+    const parts = this.c.store.exec<{ attestations: string }>(
+      'SELECT attestations FROM sync_attestation_parts WHERE repository_id = ? ORDER BY part', repo).toArray();
+    if (parts.length !== count) throw new BatonError('invalid-params', 'board does not name exactly the staged attestation parts');
+    return parts.flatMap((p) => JSON.parse(p.attestations) as PostedAttestation[]);
+  }
+
+  private requireAttestationObservation(repo: string, n: number, issuer: string) {
+    const h = this.row(repo);
+    if (h.handed_out_at === null || this.c.now() - h.handed_out_at >= OBSERVATION_TTL_MS || h.last_handed_out !== n || h.observation_issuer !== issuer || h.observation >= n) {
+      throw new BatonError('stale-observation', `observation ${n} is not outstanding for this credential`);
+    }
   }
 
   /** Debit a request before interpreting it, including posts that are ultimately refused. */

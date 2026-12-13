@@ -51,6 +51,12 @@ describe('ticketsMarkdown', () => {
     expect(tickets[0].display).toEqual({ status: 'in-progress' });
   });
 
+  it('S-BTN-43: orchestrator posts as live and retains its store display status', () => {
+    const { tickets, closed } = ticketsMarkdown([file('a.md', 'id: A\nstatus: orchestrator')]);
+    expect(tickets).toMatchObject([{ id: 'A', display: { status: 'orchestrator' } }]);
+    expect(closed).toEqual([]);
+  });
+
   it('every *.md or *.mdx file is read, whatever its name: spaces, non-ASCII letters, an upper-case extension', () => {
     const { tickets } = ticketsMarkdown([file('my ticket.md', 'id: S'), file('über.md', 'id: U'), file('C.MD', 'id: C'), file('archive/old.Mdx', 'id: O')]);
     expect(tickets.map((t) => t.id).sort()).toEqual(['C', 'O', 'S', 'U']);
