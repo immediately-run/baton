@@ -1,13 +1,13 @@
 // S-BTN-234 Baton hands out the identifiers (BATON_SPEC §15 S-BTN-234, §4.3 R-BTN-199; B-176):
 // every id a concurrent branch writes to git — a ticket id from any filer, a rule, scenario,
 // gate or migration number — is one Baton's per-repository, per-kind sequence hands out, and
-// `baton tickets next --coordinator` is the command Dibber's `new` takes a ticket's number from
-// (B-326). Must hold: two
+// `baton tickets next --coordinator` is the command Dibber's `new` takes a ticket's id from
+// (B-326; the whole id, B-512). Must hold: two
 // filers racing get distinct ids; a fresh Baton seeded by a floor never reissues a number git
 // holds; an inflated floor is refused; `next` issues increasing numbers per repository and
 // never across two; the principals that file tickets may take a number and a key granted
 // nowhere may not; the kind is opaque and validated; each take is an event naming the caller
-// and the ticket it is for; the coordinator prints Baton's number alone, and a filing landed alone
+// and the ticket it is for; the coordinator prints Baton's whole ticket id alone, and a filing landed alone
 // on `baton-ticket/<id>` is not on the board until it merges (the unit half, beside this one,
 // walks the CLI's floor, the fallback and the coordinator's refusals); no `branch_pattern` matches `baton-ticket/*`
 // (R-BTN-190, the unit half). The CLI's half runs on the local host alone: it writes a real
@@ -298,7 +298,7 @@ afterEach(() => {
 });
 
 describe('S-BTN-234 the CLI half: Baton is Dibber\'s coordinator (B-176, B-326)', () => {
-  it.runIf(HOST === 'local')('the coordinator prints the sequence\'s number alone; a filing landed alone on baton-ticket/<id> boards only when the branch merges', async () => {
+  it.runIf(HOST === 'local')('the coordinator prints the sequence\'s whole ticket id alone (B-512); a filing landed alone on baton-ticket/<id> boards only when the branch merges', async () => {
     if (repo === null) return;
     expect(await initMain(['--course', 'create-pr'], { root: repo.dir, log: () => {} })).toBe(0);
     const settings = JSON.parse(execFileSync('cat', [join(repo.dir, '.baton', 'baton.json')], { encoding: 'utf8' })) as Record<string, unknown>;
@@ -311,7 +311,7 @@ describe('S-BTN-234 the CLI half: Baton is Dibber\'s coordinator (B-176, B-326)'
     const coordinator = JSON.parse(execFileSync('cat', [join(repo.dir, '.dibber', 'config.json')], { encoding: 'utf8' })) as { coordinator: { next: string[] } };
     expect(coordinator.coordinator.next.slice(3)).toEqual(['tickets', 'next', 'ticket-<prefix>', '--coordinator']);
     const took = await repo.tickets('next', 'ticket-B', '--coordinator', '-i', keyFile, '--url', ORIGIN);
-    expect(took).toMatchObject({ code: 0, out: ['1'], err: [] });
+    expect(took).toMatchObject({ code: 0, out: ['B-1'], err: [] });
     expect(await rows('SELECT repository_id, kind, last_number FROM sequences')).toEqual([{ repository_id: 'ops', kind: 'ticket-b', last_number: 1 }]);
 
     // The filing, as a leg lands it: the file alone, on its own branch.
@@ -386,7 +386,7 @@ describe('S-BTN-234 the CLI half: Baton is Dibber\'s coordinator (B-176, B-326)'
       repo.tickets('next', 'ticket-B', '--coordinator', '-i', keyFile, '--url', ORIGIN),
     ]);
     expect(both.map((r) => r.code)).toEqual([0, 0]);
-    expect(both.flatMap((r) => r.out).sort()).toEqual(['1', '2']);
+    expect(both.flatMap((r) => r.out).sort()).toEqual(['B-1', 'B-2']);
     expect(await rows('SELECT repository_id, kind, last_number FROM sequences')).toEqual([{ repository_id: 'ops', kind: 'ticket-b', last_number: 2 }]);
   }, 120_000);
 });

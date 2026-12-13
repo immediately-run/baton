@@ -4,7 +4,7 @@
 // refused. The hooks clause — a repository's hooks give the same results in a local `workerd`
 // with no outbound network — arrives with the hook runners (R3-1236).
 import { describe, it, expect, inject, beforeEach } from 'vitest';
-import { call, claimItem, cutover, HOST, ORIGIN, ownerCall, payload, register, rows, setClock, syncCall, syncToken, TOKENS, stateView } from '../helpers';
+import { call, claimItem, cutover, HOST, ORIGIN, ownerCall, payload, register, rows, setClock, setRunnerLastActivity, syncCall, syncToken, TOKENS, stateView } from '../helpers';
 
 const board = inject('board');
 
@@ -31,11 +31,12 @@ describe(`S-BTN-31 both hosts (${HOST})`, () => {
     expect(state.ready.map((r) => r.id)).toEqual(board.states.A.ready.map((id: string) => `docs:${id}`));
   });
 
-  it('an integer past 2^53 that validation accepts reads back alike: a claim and the dashboard still answer', async () => {
+  it('an integer past 2^53 reads back alike from SQLite: a claim and the dashboard still answer', async () => {
     expect(await rows('SELECT ? AS v', 2 ** 60)).toEqual([{ v: 2 ** 60 }]);
     await syncCall('/v1/sync/board', payload(board.shas.A, null, board.states.A));
     await cutover();
-    const a = await register('vm-a', { last_activity_at: 2 ** 60 });
+    const a = await register('vm-a');
+    await setRunnerLastActivity(a.id, 2 ** 60);
     expect((await claimItem('vm-a', a.secret, { ticket_id: 'docs:R3-9002' })).status).toBe(200);
     expect((await stateView()).running).toHaveLength(1);
   });

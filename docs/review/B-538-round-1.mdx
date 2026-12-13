@@ -1,0 +1,18 @@
+---
+title: B-538 review round 1
+description: Findings and fixes for the grant API, station schema and command table.
+---
+
+[Round 1](https://github.com/immediately-run/baton/pull/749#pullrequestreview-6230938212)
+reviewed `235b8897f4a4c9d491645b8c8120ad88125b870e`. Verdict: changes.
+
+- [Blocking: replacement is owner-only](https://github.com/immediately-run/baton/pull/749#discussion_r4833155857).
+  Fixed: the administrator route borrows only the ordinary public-key grant form.
+- [Blocking: station columns](https://github.com/immediately-run/baton/pull/749#discussion_r4833155866).
+  Fixed: the `ticket_stations` row now lists `person_expires_at` and `changed_at`, and drops `runs_from`.
+- [Blocking: ready ticket order needs runner state](https://github.com/immediately-run/baton/pull/749#discussion_r4833155875).
+  Fixed: repository order and ready offers have separate entries; the latter requires `--runner-state`.
+- [Blocking: an administrator reading needs availability](https://github.com/immediately-run/baton/pull/749#discussion_r4833155884).
+  Fixed: `admin resource set` requires one of `--available` and `--unavailable`.
+- [Should-fix: generic help is not built](https://github.com/immediately-run/baton/pull/749#discussion_r4833155888).
+  Fixed: the table names soak report help, and R-BTN-127 marks generic help proposed.

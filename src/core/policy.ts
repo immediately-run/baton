@@ -1,3 +1,5 @@
+import { unsafeWriters } from './attestationRequirements';
+import { graphOf } from './graph';
 import { hasPrs } from './forges';
 // policy.ts — the repository policy (BATON_SPEC §12.8 R-BTN-188, R-BTN-189, B-145): the knobs,
 // their schemas, the presets, the guarantees computed over a version, the approver lists, the
@@ -100,11 +102,6 @@ export const BOARD_INPUTS = ['sync-key', 'ci-identity', 'machine'] as const;
 export type ApproverEntry = 'owner' | 'human' | `key:${string}`;
 export type HumanKeyMinimum = 'any' | 'hardware';
 
-/** R-BTN-185: no credential proves hardware custody until Baton verifies FIDO attestation.
- *  A configured key, an SK public-key prefix, or an opaque stored value is not that proof. */
-export function acceptsUnattestedHumanKey(minimum: HumanKeyMinimum): boolean {
-  return minimum === 'any';
-}
 /** An attestation's or reading's writer class (R-BTN-181). */
 export type WriterClass = 'human' | 'owner' | 'baton' | 'runner' | 'instrument' | 'admin' | 'sync' | `service:${string}`;
 
@@ -135,7 +132,7 @@ export interface PolicyDocument {
   tickets: { created: 'filed' | 'proposed' };
   leg_state?: 'forge' | 'branch';
   repos?: { unlisted: 'by-name' | 'none' };
-  outbox: { git: OutboxRoute; 'forge-check': OutboxRoute };
+  outbox: { git: OutboxRoute };
   inputs: { board: (typeof BOARD_INPUTS)[number][]; answers: 'git' | 'attestation' };
   attestations: Record<string, WriterClass[]>;
   /** R-BTN-188 (§12.8, B-168): whose readings count for this repository — `writers` alone. An
@@ -152,7 +149,7 @@ export const KNOBS = [
   'refs.default_branch', 'refs.tags', 'refs.other', 'refs.baton', 'refs.legs',
   'paths.protected', 'paths.control', 'paths.tickets',
   'merge.trusted', 'merge.reviews', 'merge.checks', 'authorship', 'tickets.created', 'leg_state',
-  'repos.unlisted', 'outbox.git', 'outbox.forge-check', 'inputs.board', 'inputs.answers', 'attestations', 'readings',
+  'repos.unlisted', 'outbox.git', 'inputs.board', 'inputs.answers', 'attestations', 'readings',
 ] as const;
 export type Knob = (typeof KNOBS)[number];
 
@@ -163,6 +160,15 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 const only = (b: Record<string, unknown>, keys: string[], at: string) => {
   for (const k of Object.keys(b)) if (!keys.includes(k)) bad(`${at}.${k}`, 'unknown field');
 };
+
+/** Project a stored version without rewriting the document or hash in the ledger (R-BTN-188).
+ *  New policy writes go straight to validation and cannot name retired knobs. */
+export function projectStoredPolicy(doc: unknown): unknown {
+  if (!isObj(doc) || !isObj(doc.outbox) || !Object.hasOwn(doc.outbox, 'forge-check')) return doc;
+  const outbox = { ...doc.outbox };
+  delete outbox['forge-check'];
+  return { ...doc, outbox };
+}
 
 const APPROVERS_MAX = 8;
 const PATHS_MAX = 64;
@@ -263,9 +269,8 @@ export function validatePolicyDocument(input: unknown, opts: { forge: Forge }): 
   if (tickets.created !== 'filed' && tickets.created !== 'proposed') bad('policy.tickets.created', "must be 'filed' or 'proposed'");
   if (v.leg_state !== undefined && v.leg_state !== 'forge' && v.leg_state !== 'branch') bad('policy.leg_state', "must be 'forge' or 'branch'");
   const outbox = isObj(v.outbox) ? v.outbox : bad('policy.outbox', 'must be an object');
-  only(outbox, ['git', 'forge-check'], 'policy.outbox');
+  only(outbox, ['git'], 'policy.outbox');
   const outboxGit = checkOutboxRoute(outbox.git, 'policy.outbox.git');
-  const outboxForgeCheck = checkOutboxRoute(outbox['forge-check'], 'policy.outbox.forge-check');
   const inputs = isObj(v.inputs) ? v.inputs : bad('policy.inputs', 'must be an object');
   only(inputs, ['board', 'answers'], 'policy.inputs');
   const board = Array.isArray(inputs.board) && inputs.board.length >= 1 && (inputs.board as unknown[]).every((b) => (BOARD_INPUTS as readonly string[]).includes(b as string))
@@ -287,20 +292,19 @@ export function validatePolicyDocument(input: unknown, opts: { forge: Forge }): 
     legs: checkRefWriters(refs.legs, 'policy.refs.legs'),
   };
 
-  // R-BTN-188 (a repository with no forge cannot use them, R-BTN-92): `leg_state: forge`, a
-  // `forge-check` deliverer (check runs are GitHub's, R-BTN-115) and `ci-identity` in
+  // R-BTN-188 (a repository with no forge cannot use them, R-BTN-92): `leg_state: forge` and
+  // `ci-identity` in
   // `inputs.board` (CI identity tokens are GitHub's and GitLab's, R-BTN-156).
   if (!hasPrs(opts.forge)) {
     if (v.leg_state === 'forge') bad('policy.leg_state', "a git repository has no forge conversation: 'branch' or unset");
     if (board.includes('ci-identity')) bad('policy.inputs.board', "a git repository has no CI identity: 'ci-identity' is a forge's");
-    if (outboxForgeCheck.deliverers.length) bad('policy.outbox.forge-check.deliverers', 'a git repository has no check runs to check: no forge-check deliverer');
   }
 
   // R-BTN-180: Baton refuses a policy whose writes could never land — one whose `outbox.git`
   // admits a class (courier or trusted-runner) that `refs.default_branch` (under
   // `tickets.created: filed`) or `refs.other` (under `proposed`) excludes, and one whose
   // `refs.default_branch` excludes `runner` while `tickets.created` is `filed`, since a runner
-  // then files tickets nowhere (R-BTN-161, R-BTN-165).
+  // then files tickets nowhere (R-BTN-165).
   const landingRef = tickets.created === 'filed' ? 'default_branch' : 'other';
   for (const d of outboxGit.deliverers) {
     if (!refsOf[landingRef].includes(d)) {
@@ -317,14 +321,12 @@ export function validatePolicyDocument(input: unknown, opts: { forge: Forge }): 
     if (!ATTESTATION_TYPE.test(type)) bad(`policy.attestations.${type}`, 'must be a schema id, <std:|course:>type@n');
     // R-BTN-181: for a type merge or a trusted leg acts on — the `std:` types — only `human`,
     // `baton` and `service:` keys are admitted (a `service:` key's roles are the store's check).
-    const list = type === 'std:arrival@1' || type === 'std:evidence@1'
-      ? (Array.isArray(writers) && writers.length && writers.length <= ENTRIES_MAX
-        ? writers.map((w, i) => w === 'sync' ? w as WriterClass : checkWriters([w], `policy.attestations.${type}[${i}]`)[0])
-        : checkWriters(writers, `policy.attestations.${type}`))
+    const list = Array.isArray(writers) && writers.length && writers.length <= ENTRIES_MAX
+      ? writers.map((w, i) => w === 'sync' ? w as WriterClass : checkWriters([w], `policy.attestations.${type}[${i}]`)[0])
       : checkWriters(writers, `policy.attestations.${type}`);
     if (type.startsWith('std:')) {
       for (const w of list) {
-        if ((type === 'std:arrival@1' && (w === 'runner' || w === 'sync')) || (type === 'std:evidence@1' && w === 'sync')) continue;
+        if ((type === 'std:arrival@1' && (w === 'runner' || w === 'sync')) || (w === 'sync' && (type === 'std:evidence@1' || type.startsWith('std:git.')))) continue;
         if (w !== 'human' && w !== 'baton' && !w.startsWith('service:')) {
           bad(`policy.attestations.${type}`, `admits ${w}: a std: type merge or a trusted leg acts on takes only human, baton and service: writers (R-BTN-181)`);
         }
@@ -368,7 +370,7 @@ export function validatePolicyDocument(input: unknown, opts: { forge: Forge }): 
     authorship: v.authorship as PolicyDocument['authorship'],
     tickets: { created: tickets.created as PolicyDocument['tickets']['created'] },
     ...(v.leg_state !== undefined ? { leg_state: v.leg_state as 'forge' | 'branch' } : {}),
-    outbox: { git: outboxGit, 'forge-check': outboxForgeCheck },
+    outbox: { git: outboxGit },
     inputs: { board, answers: inputs.answers as PolicyDocument['inputs']['answers'] },
     attestations,
     readings,
@@ -412,13 +414,14 @@ export const COOPERATIVE: PolicyDocument = {
   tickets: { created: 'filed' },
   outbox: {
     git: { deliverers: ['courier'], trust: 'any' },
-    'forge-check': { deliverers: ['courier'], trust: 'any' },
   },
   inputs: { board: ['sync-key', 'ci-identity', 'machine'], answers: 'git' },
   // R-BTN-181's standard writers, `std:checks@1` alone absent until the owner names the trusted
   // executor's `service:` key.
   attestations: { 'std:wrote@1': ['baton'], 'std:ran@1': ['baton'], 'std:review@1': ['baton'], 'std:approval@1': ['human'], 'std:branch-deletion@1': ['baton'],
-    'std:arrival@1': ['runner', 'sync'], 'std:evidence@1': ['sync'] },
+    'std:arrival@1': ['runner', 'sync'], 'std:evidence@1': ['sync'],
+    'std:git.evidence@1': ['sync'], 'std:git.output@1': ['sync'], 'std:git.commit@1': ['sync'],
+    'std:git.readiness@1': ['sync'], 'std:git.implied@1': ['sync'] },
   readings: { '*': { writers: ['admin', 'instrument', 'runner'] } },
 };
 
@@ -439,7 +442,6 @@ export const PROTECTED: PolicyDocument = {
   tickets: { created: 'proposed' },
   outbox: {
     git: { deliverers: ['trusted-runner'], trust: 'trusted' },
-    'forge-check': { deliverers: ['courier'], trust: 'trusted' },
   },
   inputs: { board: ['sync-key', 'ci-identity'], answers: 'attestation' },
   attestations: { ...COOPERATIVE.attestations, 'std:arrival@1': ['runner'] },
@@ -449,28 +451,26 @@ export const PROTECTED: PolicyDocument = {
 export const PROTECTED_SIGNED: PolicyDocument = { ...PROTECTED, human_key: 'hardware', authorship: 'signed' };
 
 /** The `plain-git` preset: `cooperative` with what a repository with no forge cannot use taken
- *  out — `inputs.board` without `ci-identity`, and no `forge-check` deliverer. Its leg state is
+ *  out — `inputs.board` without `ci-identity`. Its leg state is
  *  the side branch by R-BTN-190's rule, not by a knob: the preset writes no `leg_state`, so a
  *  PR course's rounds still live in its PR's conversation on whichever forge holds the PR
  *  (B-182). */
 export const PLAIN_GIT: PolicyDocument = {
   ...COOPERATIVE,
   inputs: { board: ['sync-key', 'machine'], answers: 'git' },
-  outbox: { ...COOPERATIVE.outbox, 'forge-check': { deliverers: [], trust: 'any' } },
 };
 
 export const PRESETS = { cooperative: COOPERATIVE, protected: PROTECTED, 'protected-signed': PROTECTED_SIGNED, 'plain-git': PLAIN_GIT } as const;
 export type PresetName = keyof typeof PRESETS;
 
 /** A preset applied to a repository on `forge` (R-BTN-188): it writes every knob it has a value
- *  for — and, where `forge` is `git`, the two values `plain-git` carries (no `ci-identity` in
- *  `inputs.board`, no `forge-check` deliverer). `leg_state` is never a preset's to write
+ *  for — and, where `forge` is `git`, the `plain-git` board restriction (no `ci-identity`). `leg_state` is never a preset's to write
  *  (R-BTN-190: where state lives follows where the PRs are read). */
 export function policyForPreset(name: PresetName, forge: Forge): PolicyDocument {
   const doc = structuredClone(PRESETS[name]);
   if (hasPrs(forge)) return doc;
   const board = doc.inputs.board.filter((b) => b !== 'ci-identity');
-  return { ...doc, inputs: { ...doc.inputs, board: board.length ? board : ['sync-key'] }, outbox: { ...doc.outbox, 'forge-check': { deliverers: [], trust: 'any' } } };
+  return { ...doc, inputs: { ...doc.inputs, board: board.length ? board : ['sync-key'] } };
 }
 
 /** Where state one leg hands the next lives (R-BTN-190 as amended by B-182): `forge` when the
@@ -502,7 +502,7 @@ export function humanOnlyList(list: ApproverEntry[], humanKeys: ReadonlySet<stri
  *  `protection` true, `no-runner-lands` needs the checker's latest report to have matched
  *  within 24 hours; with `protection` undefined the guarantee is judged on the policy alone —
  *  the mode a floor is judged in, the report never being a policy condition. */
-export function guaranteesOf(policy: PolicyDocument, opts: { protection?: boolean } = {}): Record<GuaranteeName, boolean> {
+export function guaranteesOf(policy: PolicyDocument, opts: { protection?: boolean; approvers?: ApproverFacts } = {}): Record<GuaranteeName, boolean> {
   const refsLand = admitsOnly(policy.refs.default_branch, ['trusted-runner', 'human'])
     && admitsOnly(policy.refs.tags, ['trusted-runner', 'human'])
     && admitsOnly(policy.refs.other, ['trusted-runner', 'human']);
@@ -523,10 +523,12 @@ export function guaranteesOf(policy: PolicyDocument, opts: { protection?: boolea
       && ['std:review@1', 'std:wrote@1', 'std:ran@1'].every((t) => attOnly(t, 'baton')),
     'signed-authorship': noRunnerLands && policy.authorship === 'signed',
     'trusted-domain-separate': policy.grants.trusted_domain === 'separate' && policy.grants.default_trust === 'untrusted',
-    // Neither custody intent nor an unverified hardware policy establishes R-BTN-189.
-    // Keep both names readable for previously registered floors.
+    // The custody-only guarantee remains pending B-189; the hardware one needs live evidence.
     'human-gates': false,
-    'human-gates-hardware': false,
+    'human-gates-hardware': policy.human_key === 'hardware' && !!opts.approvers
+      && humanOnlyList(policy.approvers.policy, opts.approvers.humans)
+      && humanOnlyList(policy.approvers.members, opts.approvers.humans)
+      && [...opts.approvers.humanOwners].some((fp) => opts.approvers!.hardware?.has(fp)),
     'board-from-trusted': noRunnerLands && !policy.inputs.board.includes('machine') && policy.inputs.answers === 'attestation',
   };
 }
@@ -572,6 +574,7 @@ export interface ApproverFacts {
   humans: Set<string>;
   breakGlass: Set<string>;
   humanOwners: Set<string>;
+  hardware?: ReadonlySet<string>;
 }
 
 const FLOOR_NAME = /^[a-z][a-z0-9-]{0,39}$/;
@@ -595,13 +598,27 @@ export class Policies {
     now: () => number;
     /** R-BTN-189: a broken floor releases the running claims on tickets that reach it. */
     releaseForFloor: (repository: string) => void;
-  }, humanKeyFloor = 'any') {
+  }, humanKeyFloor = 'any', readonly attestationPins: ReadonlySet<string> = new Set()) {
     if (humanKeyFloor !== 'any' && humanKeyFloor !== 'hardware') throw new Error("BATON_HUMAN_KEY: must be 'any' or 'hardware'");
     this.humanKeyFloor = humanKeyFloor;
   }
 
   effectiveHumanKey(minimum: HumanKeyMinimum = 'any'): HumanKeyMinimum {
     return this.humanKeyFloor === 'hardware' ? 'hardware' : minimum;
+  }
+
+  hasHardwareEnrollment(fp: string): boolean {
+    return this.rows('SELECT 1 FROM human_keys WHERE fingerprint = ? AND revoked_at IS NULL AND hardware_attestation IS NOT NULL', fp).length > 0;
+  }
+
+  meetsHardware(fp: string): boolean {
+    const row = this.rows<{ pin: string }>(`SELECT json_extract(hardware_attestation, '$.attester') AS pin FROM human_keys
+      WHERE fingerprint = ? AND revoked_at IS NULL AND json_valid(hardware_attestation)`, fp)[0];
+    return !!row && this.attestationPins.has(row.pin);
+  }
+
+  humanKeyAllowed(fp: string, minimum?: HumanKeyMinimum): boolean {
+    return this.effectiveHumanKey(minimum) === 'any' || this.meetsHardware(fp);
   }
 
   private rows<T = Record<string, unknown>>(q: string, ...p: unknown[]): T[] {
@@ -649,7 +666,7 @@ export class Policies {
   /** The current version: its number, its hash and its document. */
   current(repository: string): { version: number; hash: string; policy: PolicyDocument; at: number } | null {
     const r = this.rows<PolicyVersionRow>('SELECT * FROM repository_policies WHERE repository_id = ? ORDER BY version DESC LIMIT 1', repository)[0];
-    return r ? { version: r.version, hash: r.hash, policy: JSON.parse(r.policy_json) as PolicyDocument, at: r.at } : null;
+    return r ? { version: r.version, hash: r.hash, policy: projectStoredPolicy(JSON.parse(r.policy_json)) as PolicyDocument, at: r.at } : null;
   }
 
   /** The append-only log after `after` (R-BTN-188), each version with the knobs it changed. */
@@ -685,9 +702,9 @@ export class Policies {
   }
 
   /** The guarantees over the current version, the protection report applied. */
-  guaranteesFor(repository: string): Record<GuaranteeName, boolean> {
+  guaranteesFor(repository: string, report = true): Record<GuaranteeName, boolean> {
     const cur = this.current(repository);
-    return guaranteesOf(cur?.policy ?? COOPERATIVE, { protection: this.protectionOk(repository) });
+    return guaranteesOf(cur?.policy ?? COOPERATIVE, { protection: report ? this.protectionOk(repository) : undefined, approvers: this.facts(repository) });
   }
 
   // ── approvers (R-BTN-188) ──────────────────────────────────────────────────────────────
@@ -711,7 +728,7 @@ export class Policies {
         humanOwners.add(fp);
       }
     }
-    return { owners, humans, breakGlass: new Set(breakGlass), humanOwners };
+    return { owners, humans, breakGlass: new Set(breakGlass), humanOwners, hardware: new Set([...humans].filter((fp) => this.meetsHardware(fp))) };
   }
 
   /** Whether `credential` matches an approver entry of `list`, as it stands (R-BTN-188): an
@@ -724,7 +741,7 @@ export class Policies {
   }
 
   private matchesApprover(list: ApproverEntry[], credential: string, facts: ApproverFacts, humanKey: HumanKeyMinimum): boolean {
-    const humanAllowed = acceptsUnattestedHumanKey(humanKey);
+    const humanAllowed = humanKey === 'any' || facts.hardware?.has(credential);
     const owner = facts.owners.get(credential);
     return list.some((e) => {
       if (e === 'human') return humanAllowed && (facts.breakGlass.has(credential) || facts.humanOwners.has(credential));
@@ -781,8 +798,16 @@ export class Policies {
       if (typeof body.preset !== 'string' || !Object.hasOwn(PRESETS, body.preset)) bad('preset', `must be one of ${Object.keys(PRESETS).join(', ')}`);
       preset = body.preset as string;
       doc = policyForPreset(body.preset as PresetName, forge);
+      // R-BTN-188: repository identity belongs to the owner, not a preset. Floors live separately.
+      if (Object.hasOwn(cur.policy, 'human_identity')) doc.human_identity = cur.policy.human_identity;
+      else delete doc.human_identity;
     } else {
       doc = validatePolicyDocument(body.policy, { forge });
+    }
+
+    for (const course of this.rows<{ id: string; course_json: string }>('SELECT id, course_json FROM courses WHERE repository_id = ?', repository)) {
+      const unsafe = unsafeWriters(graphOf(JSON.parse(course.course_json)).legs.values(), doc.attestations);
+      if (unsafe.length) bad('policy.attestations', `${course.id} has a trusted leg requiring ${unsafe.join(', ')} (R-BTN-181)`);
     }
 
     // B-182 (R-BTN-188): `human_identity` names one identity, so while a code repository sits on
@@ -798,7 +823,11 @@ export class Policies {
 
     // No gate without a key to open it (R-BTN-188, R-BTN-185): the new lists must be
     // satisfiable, under the new `human_key` for their `human` entries.
-    for (const [name, list] of [['approvers.members', doc.approvers.members], ['approvers.trust', doc.approvers.trust], ['approvers.policy', doc.approvers.policy]] as const) {
+    const lists: [string, ApproverEntry[]][] = Object.entries(doc.approvers).map(([name, list]) => [`approvers.${name}`, list]);
+    if (this.effectiveHumanKey(cur.policy.human_key) !== this.effectiveHumanKey(doc.human_key)) {
+      lists.push(...this.floors(repository).map((floor): [string, ApproverEntry[]] => [`floor:${floor.name}`, [floor.remove_by]]));
+    }
+    for (const [name, list] of lists) {
       if (!this.listSatisfiable(list, factsNow, doc.human_key)) {
         throw new BatonError('unsatisfiable-approvers', `${name}: no live credential can satisfy it (R-BTN-188)`, { list: name });
       }
@@ -833,7 +862,7 @@ export class Policies {
 
     // The floors (R-BTN-189): judged on the policy alone — the protection report is not a
     // policy condition, so a lapsed or failed report never refuses a change.
-    const nextGuarantees = guaranteesOf(doc);
+    const nextGuarantees = guaranteesOf(doc, { approvers: factsNow });
     for (const floor of this.floors(repository)) {
       for (const g of floor.guarantees) {
         if ((GUARANTEE_NAMES as readonly string[]).includes(g) && !nextGuarantees[g as GuaranteeName]) {
@@ -849,7 +878,7 @@ export class Policies {
     const cleared = [...trust.grants.map((id) => `grant:${id}`), ...trust.couriers.map((id) => `courier:${id}`)];
     const hash = hashOfDocument(doc);
     const changed = diffPolicies(cur.policy, doc);
-    const guarantees = guaranteesOf(doc, { protection: this.protectionOk(repository) });
+    const guarantees = guaranteesOf(doc, { protection: this.protectionOk(repository), approvers: factsNow });
     if (body.dry_run === true) {
       const legs = cur.policy.inputs.answers === 'git' && doc.inputs.answers === 'attestation' ? personAnswerStops(this.effectiveHumanKey(doc.human_key)) : [];
       // Core cannot predict effects of gates it doesn't enforce. Name those gaps rather than
@@ -951,7 +980,7 @@ export class Policies {
     }
     // Refused when a named guarantee's policy conditions are not met now — judged on the policy
     // alone, the report never a policy condition.
-    const now = guaranteesOf(cur.policy);
+    const now = guaranteesOf(cur.policy, { approvers: facts });
     for (const g of guarantees) {
       if (!now[g as GuaranteeName]) throw new BatonError('floor-violated', `${g} does not hold now (R-BTN-189)`, { guarantee: g });
     }
@@ -968,7 +997,7 @@ export class Policies {
   brokenUnderFloors(repository: string): { floor: string; guarantee: string }[] {
     const cur = this.current(repository);
     if (!cur) return [];
-    const guarantees = guaranteesOf(cur.policy, { protection: this.protectionOk(repository) });
+    const guarantees = this.guaranteesFor(repository);
     const out: { floor: string; guarantee: string }[] = [];
     for (const floor of this.floors(repository)) {
       for (const g of floor.guarantees) {

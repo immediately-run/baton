@@ -15,9 +15,9 @@ import { callChannel } from '../../src/runner/channel';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
-import { claimItem, course as courseEntry, cutover, Git, keyCall, placed, register, rows, setAdminKeys, setClock, syncCall, tick, ticket } from '../helpers';
+import { claimItem, course as courseEntry, cutover, Git, keyCall, placed, register, rows, seedPosition, setAdminKeys, setClock, syncCall, tick, ticket } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
 import { runnerApi, testRunner, until } from '../lib/runnerRig';
 import type { BatonApi } from '../../src/runner/api';
@@ -30,6 +30,8 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const CLI = join(ROOT, 'cli', 'baton.mjs');
 const T0 = Date.parse('2026-11-14T11:00:00Z');
 const LINK = 'https://claude.ai/s/r_0000000000000000000000000';
+/** B-459 (R-BTN-113): the Spotter target the linking executor's sessions name beside their link. */
+const JOIN = { mux: 'r_0000000000000000000000000', aud: 'ad'.repeat(32) };
 
 /** The course under test: `implement` runs with a deadline, `review` without one (a script leg
  *  with no deadline), `merge` joinable (its agent posts its result and runs on), `auto-review`
@@ -52,13 +54,14 @@ const TIMEOUT_COURSE = {
   legs: { linger: { from: ['filed'], to: 'merged', max_duration: 60 } },
 } as Record<string, unknown>;
 
-/** An executor whose leg sessions name a session link (R-BTN-113: the handle's `link` is the
- *  session's own — what a cloud-session executor reports; `builtin` names none). */
+/** An executor whose leg sessions name a session link and a Spotter target (R-BTN-113: the
+ *  handle's `link` and `join` are the session's own — what a cloud-session executor reports;
+ *  `builtin` names neither). */
 function linkingExecutor(link: string): Executor {
   const base = builtinExecutor();
   return {
     api: base.api, source: base.source, digest: base.digest, provides: base.provides,
-    async start(o) { return { ...(await base.start(o)), ...(o.brief.kind === 'leg' ? { link } : {}) }; },
+    async start(o) { return { ...(await base.start(o)), ...(o.brief.kind === 'leg' ? { link, join: JOIN } : {}) }; },
     exec: (h: Handle, a: string[], o: Parameters<Executor['exec']>[2]) => base.exec(h, a, o),
     stop: base.stop.bind(base),
     end: base.end.bind(base),
@@ -186,7 +189,7 @@ beforeEach(async () => {
   git = new Git();
   git.registry = [
     courseEntry(3, 3, { course: COURSE }),
-    { ...courseEntry(1, 1, { course: TIMEOUT_COURSE }), id: 'timeout-pr', skill: 'timeout-pr' },
+    { ...courseEntry(1, 1, { course: TIMEOUT_COURSE }), id: 'timeout-pr' },
   ];
   boardSha = null;
   boardHead = null;
@@ -211,7 +214,7 @@ const newRunner = (home: string, log: (l: string) => void, over: Record<string, 
 
 const said = (record: string) => (existsSync(record) ? readFileSync(record, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l) as { type: string; code: number | null; err?: string; out?: string }) : []);
 const conditionRows = (ticket: string) => rows<{ type: string; disposition: string; outcome: string; url: string | null; closed_how: string | null }>(
-  'SELECT type, disposition, outcome, url, closed_how FROM conditions WHERE ticket_id = ? ORDER BY id', ticket);
+  'SELECT type, disposition, outcome, url, closed_how FROM conditions WHERE ticket_id = ? AND claim_id IS NOT NULL ORDER BY id', ticket);
 const cleanup = (home: string) => {
   rmSync(home, { recursive: true, force: true });
   rmSync(stateFile, { force: true });
@@ -243,6 +246,7 @@ export async function handoff() { return 'https://example.test/handoff'; }`,
       A: placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]),
       B: placed('filed', [], [['implement', 'ready']]),
     });
+    await seedPosition('docs:A', placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
     await register('vm-a');
     const base = builtinExecutor();
     let started!: (o: Parameters<Executor['start']>[0]) => void;
@@ -440,6 +444,12 @@ describe('S-BTN-222 (the runner half): the channel checks a raise (R-BTN-160, R-
       // returned) — each once, and never one for a leg that did not run.
       expect(beats.filter((b) => b.leg_finished !== undefined).map((b) => b.leg_finished)).toEqual([1, 2, 3]);
 
+      // B-459 (R-BTN-113, S-BTN-407's runner half): the beats carried each run's Spotter target
+      // beside its link, and Baton kept it on the run's row.
+      expect(beats.some((b) => b.session_url === LINK && JSON.stringify(b.session_join) === JSON.stringify(JOIN)
+        && b.session_joins?.length === 1 && JSON.stringify(b.session_joins[0]) === JSON.stringify({ claim_id: b.session_urls[0].claim_id, ...JOIN }))).toBe(true);
+      expect(await rows('SELECT DISTINCT session_mux, session_aud FROM claim_legs WHERE session_mux IS NOT NULL')).toEqual([{ session_mux: JOIN.mux, session_aud: JOIN.aud }]);
+
       // The channel's answers as the leg recorded them: two interacts and a hitl taken from the
       // deadlined leg; the undeadlined leg's interact refused naming the deadline, its hitl
       // taken (a script leg with no link included). The joinable merge leg's own note is racy
@@ -485,6 +495,7 @@ describe('S-BTN-222 (the runner half): the channel checks a raise (R-BTN-160, R-
     const { home, sha } = writeHome(legScripts(rec));
     boardSha = sha;
     await postBoard([{ id: 'B' }], { B: placed('pr-open', [['implement', 'pr-open']], [['auto-review', 'ready']]) });
+    await seedPosition('docs:B', placed('pr-open', [['implement', 'pr-open']], [['auto-review', 'ready']]));
     await register('vm-a');
     try {
       const r = newRunner(home, () => {});
@@ -610,19 +621,20 @@ case "$*" in
 esac
 `, { mode: 0o755 });
     await postBoard([{ id: 'A-1' }], { 'A-1': placed('reviewed', [], [['merge', 'ready']]) });
+    await seedPosition('docs:A-1', placed('reviewed', [['implement', 'pr-open'], ['review', 'reviewed']], [['merge', 'ready']]));
     const r = newRunner(home, () => {});
     try {
       expect(await r.runOnce()).toMatchObject({ ticket: 'docs:A-1', end_reason: 'released:cannot-finish:blocked' });
       expect(await rows("SELECT station, failed_attempt, end_detail FROM claims WHERE ticket_id = 'docs:A-1'"))
         .toEqual([{ station: 'reviewed', failed_attempt: 1, end_detail: reason }]);
-      expect(await rows("SELECT decision_id, question FROM ticket_decisions WHERE ticket_id = 'docs:A-1'"))
-        .toEqual([{ decision_id: 'baton:retries', question: reason }]);
+      expect(await rows("SELECT type, json_extract(detail_json, '$.reason') AS reason FROM conditions WHERE ticket_id = 'docs:A-1' AND type = 'baton.retries'"))
+        .toEqual([{ type: 'baton.retries', reason: 'non-retryable:blocked' }]);
       await setClock(T0 + 8 * 3_600_000);
       await postBoard([{ id: 'A-1' }], { 'A-1': placed('reviewed', [], [['merge', 'ready']]) });
       const b = await register('vm-b');
       const claim = () => claimItem('vm-b', b.secret, { ticket_id: 'docs:A-1' });
       expect((await claim()).json).toMatchObject({ code: 'not-eligible' });
-      expect((await keyCall(repoOwner, '/v1/owner/docs/tickets/docs%3AA-1/resolve', { decision: 'baton:retries', answer: 'retry' })).status).toBe(200);
+      expect((await keyCall(repoOwner, '/v1/owner/docs/tickets/docs%3AA-1/resolve', { restart: 'retry' })).status).toBe(200);
       expect((await claim()).json).toMatchObject({ ticket_id: 'docs:A-1', legs: ['merge'] });
     } finally {
       r.stop();
@@ -690,6 +702,50 @@ esac
       expect(await ask(question, createPr, 'implement')).toMatchObject({ ok: true, condition_id: 1 });
       expect(reported).toBe(2);
     } finally {
+      cleanup(home);
+    }
+  });
+
+  it.each(['routed', 'undeclared', 'wrong departure'] as const)('S-BTN-391: a typed owner question (%s)', async (scenario) => {
+    const routed = scenario === 'routed';
+    const message = ('Which outcome should we use?  ' + 'Context for the owner. '.repeat(12)).trimEnd();
+    const diagnostic = `${message.replace('  ', ' ').slice(0, 199)}…`;
+    const legs = {
+      ...(COURSE.legs as Record<string, object>),
+      'auto-review': {
+        ...(COURSE.legs as Record<string, object>)['auto-review'],
+        ...(scenario === 'undeclared' ? {} : { needs_person: 'decide' }),
+      },
+      decide: { kind: 'person', from: [routed ? 'pr-open' : 'fixed'], to: 'reviewed', asks: 'owner', options: [{ id: 'accept', reached: 'reviewed' }] },
+    };
+    const graph = { ...COURSE, legs };
+    git.registry[0] = courseEntry(3, 3, { course: graph });
+    const { home, sha } = writeHome({ 'auto-review': `
+import { LegError } from ${JSON.stringify(pathToFileURL(join(ROOT, 'src/runner/legClient.mjs')).href)};
+export async function run() {
+  throw new LegError('error.needs-person', ${JSON.stringify(message)});
+}
+export async function handoff() { return null; }
+export async function close() { return null; }
+` }, graph);
+    boardSha = sha;
+    const prior = placed('pr-open', [['implement', 'pr-open']], [['auto-review', 'ready']]);
+    await postBoard([{ id: 'B' }], { B: prior });
+    await seedPosition('docs:B', prior);
+    await register('vm-a');
+    const r = newRunner(home, () => {});
+    try {
+      expect(await r.runOnce()).toMatchObject({ end_reason: 'released:cannot-finish:spec' });
+      expect(await rows(`SELECT json_extract(detail_json, '$.error.message') AS message,
+                                json_extract(detail_json, '$.detail') AS detail
+                         FROM events WHERE kind = 'released' AND ticket_id = ?`, 'docs:B'))
+        .toEqual([{ message: routed ? message : diagnostic, detail: routed ? message.slice(0, 200) : diagnostic }]);
+      expect(await rows('SELECT next_leg, next_source FROM ticket_stations WHERE ticket_id = ?', 'docs:B'))
+        .toEqual(routed ? [{ next_leg: 'decide', next_source: 'baton' }] : [expect.objectContaining({ next_leg: 'auto-review' })]);
+      expect(await rows('SELECT hold_reason FROM ticket_overrides WHERE ticket_id = ? AND hold = 1', 'docs:B'))
+        .toEqual(routed ? [] : [{ hold_reason: 'non-retryable:spec' }]);
+    } finally {
+      r.stop();
       cleanup(home);
     }
   });

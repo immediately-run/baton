@@ -1,0 +1,51 @@
+---
+id: B-572
+status: available
+topics: [baton, tickets, sync]
+owns: {}
+prs: []
+title: "B-572 — One per-ticket differences list, settled by the owner command"
+depends_on: []
+order: 1351
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: "Disagreement between the store and Baton surfaces in seven places (the Sync screen's discrepancies, arrival-unapplied rows, implied_station, unweighed evidence, two ticket states, released:stale-board) with no built way to settle it. One per-ticket differences list, and the one owner command that settles an entry, before any new detector."
+updated: 2026-12-08
+---
+
+**Brief:** the owner, 2026-12-08, in a Claude Code session acting on the [complexity review](../docs/review/2026-12-08-complexity-review.mdx), chose "Spec + tickets": amend the spec where nothing built changes, and file a ticket for every change that needs code.
+
+**Spec:** [R-BTN-39](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) (arrivals, adopt), [R-BTN-35](../spec/BATON_SPEC/01-what-baton-is.md#sec-1), [R-BTN-85](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-7) (disagreements are logged), [R-BTN-203](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) (work done outside Baton), [§4.5](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-5), [§9.4](../spec/BATON_SPEC/09-claims.md#sec-9-4) (`released:stale-board`), [R-BTN-81](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-7) (the ticket's history).
+
+**Review:** E8.
+
+**Depends on:** none. **Related:** B-447 (`ticket adopt`, the owner command this list's entries are settled by; whichever lands second wires them), B-120 (Baton owns the history; its `arrival-unapplied` rows feed the list), B-557.
+
+### What happens now
+
+Disagreement between the store and Baton surfaces as discrepancies on the Sync screen, `arrival-unapplied` rows, `implied_station`, unweighed evidence, two ticket states and `released:stale-board`. The remedy (route, adopt) is not built.
+
+### Plan
+
+1. **One list per ticket.** `differences`: each entry `{kind, store_says, baton_says, since, evidence?}`, built from what Baton records today. The Sync screen's discrepancies, `arrival-unapplied` rows, `implied_station` and unweighed evidence are its entries; the ticket's read and its dashboard page show the list, and the separate displays go.
+2. **One way to settle.** An entry is settled by the owner's `ticket adopt` (B-447) taking the store's side, or by dismissing it, which records the owner's choice in the history (R-BTN-81). No other command settles a difference.
+3. **No new detector** is added until 1 and 2 are built.
+
+### Exit criteria
+
+- [ ] Scenarios (S-BTN-n): an unapplied arrival and a stale board each appear as one entry on the ticket; adopting the entry moves the ticket and clears it; dismissing it records the choice and clears it.
+- [ ] `npm test` and `npm run typecheck` green; merged under the review gate.
+
+### Trust
+
+No new input from the store: entries are built from observations Baton already records from verified posts (R-BTN-93). Settling one is an owner command (R-BTN-186), as adopt is.
+
+### Invariants
+
+- R-BTN-39: a ticket's position changes only by Baton's acts and the owner's adopt; the list moves nothing by itself.
+- R-BTN-85: every disagreement is still logged.
+
+## Status
+
+_filed 2026-12-08 by the complexity-review session._

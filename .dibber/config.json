@@ -3,12 +3,21 @@
   "prefix": "B",
   "coordinator": {
     "next": [
-      "node",
-      "cli/baton.mjs",
+      "npx",
+      "--yes",
+      "@immediately-run/baton@0.1.8",
       "tickets",
       "next",
       "ticket-<prefix>",
       "--coordinator"
+    ],
+    "status": [
+      "node",
+      "cli/baton.mjs",
+      "tickets",
+      "status",
+      "--coordinator",
+      "<ids>"
     ]
   }
 }

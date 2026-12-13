@@ -16,13 +16,14 @@ owns: {}
 prs: []
 depends_on:
   - B-363
+  - B-523
 ---
 
 **Brief:** the owner, 2026-11-29 (in a Claude Code session on bering), asked whether to split B-363 or keep it: "split". The proposal narrowed B-363 to what PR #482 does and filed its two open findings as follow-ups; this is the first. The second, Dibber's filing template, belongs in Dibber and was not filed there when this was written.
 
 **Spec:** [BATON_SPEC §6.1](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1) ([R-BTN-120](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1)), [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8)), [R-BTN-195](../spec/BATON_SPEC/07-conditions.md#sec-7-1).
 
-**Depends on:** B-363 (`needs:` and its prerequisites, which the hand-off proposes).
+**Depends on:** B-363 (`needs:` and its prerequisites, which the hand-off proposes), B-523 (`needs_person` routing to a person's leg without spending an attempt).
 
 ### What is wrong today
 
@@ -52,3 +53,5 @@ The proposed entry and reason are text an agent wrote: shown to the owner, never
 ## Status
 
 _filed 2026-11-29. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
+
+_(2026-12-06: rules re-read: R-BTN-195, R-BTN-131)_

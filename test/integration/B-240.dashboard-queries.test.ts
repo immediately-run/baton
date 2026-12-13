@@ -66,8 +66,10 @@ async function oldRunning(now: number) {
      FROM claims c JOIN runners w ON w.id = c.runner_id LEFT JOIN tickets wi ON wi.id = c.ticket_id
      WHERE c.status = 'active' ORDER BY c.claimed_at`)) {
     const alive = c.kind !== 'legacy' && now - c.last_seen_at < c.lease_timeout_ms;
+    const { lease_timeout_ms, ...publicClaim } = c;
     out.push({
-      ...c,
+      ...publicClaim,
+      lease_timeout_s: Math.round(lease_timeout_ms / 1000),
       session_url: null, session_link: c.session_url != null,
       alive,
       reap_at: c.kind === 'legacy' ? null : c.last_seen_at + c.lease_timeout_ms,
@@ -224,7 +226,7 @@ describe('B-240 Running and Timeline in joined queries', { timeout: 120_000 }, (
     // intervening service ticks without running the reaper over the test's fixture.
     await setLastServedAt(T0 + 21 * H - 60_000);
     await setRunnerLastSeen(a.id, T0 + 21 * H);
-    session = await adminSession(admin); // a session lives 4 hours (R-BTN-155)
+    session = await adminSession(admin); // a session lives 12 hours (R-BTN-155)
     await sameAsBefore(session, T0 + 21 * H);
   });
 

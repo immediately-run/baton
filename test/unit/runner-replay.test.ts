@@ -9,6 +9,9 @@ import { verifiedArtifactBase } from '../../src/runner/contracts';
 import { describe, it, expect, vi } from 'vitest';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { builtinExecutor } from '../../src/runner/executor';
 import { compareRead, parseReplayArgs, pickRun, replayEnvironment, replayMain, slugOf, type RecordedRun } from '../../src/runner/replay';
 import { checkAdvance, checkRunInputs } from '../../src/core/validate';
@@ -65,6 +68,34 @@ describe('parseReplayArgs: the flags, unknown ones refused', () => {
     expect(await replayMain(['--help'], { log: (l) => lines.push(l), env: ENV })).toBe(0);
     expect(lines[0]).toMatch(/^baton leg replay <repository>:<ticket> <leg>/);
   });
+});
+
+it('S-BTN-125: replay reads with a bearer only over HTTPS or loopback HTTP, without redirects', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'baton-replay-transport-'));
+  try {
+    const key = join(dir, 'fixture.key');
+    const fixture = `bak_${'a'.repeat(16)}_${'b'.repeat(64)}`;
+    writeFileSync(key, fixture);
+    const args = ['docs:T-1', 'implement', '-i', key, '--report', join(dir, 'report.json')];
+    const transport = vi.fn(async (_req: Request) => Response.json({ runs: [] }));
+    const log = vi.fn();
+
+    await expect(replayMain([...args, '--url', 'http://baton.test'], { transport, log, env: ENV }))
+      .rejects.toThrow('Baton bearer credentials require HTTPS or loopback HTTP');
+    expect(transport).not.toHaveBeenCalled();
+
+    for (const origin of ['https://baton.test', 'http://127.0.0.1']) {
+      expect(await replayMain([...args, '--url', origin], { transport, log, env: ENV })).toBe(1);
+      expect(log).toHaveBeenLastCalledWith(expect.stringContaining('no recorded runs'));
+      const req = transport.mock.lastCall?.[0];
+      expect(req?.url).toBe(`${origin}/v1/repositories/docs/tickets/T-1/legs/implement/runs`);
+      expect(req?.headers.get('Authorization')).toBe(`Bearer ${fixture}`);
+      expect(req?.redirect).toBe('error');
+    }
+    expect(transport).toHaveBeenCalledTimes(2);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 describe('pickRun: which run the flags name', () => {

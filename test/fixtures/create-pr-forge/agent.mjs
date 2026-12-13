@@ -17,6 +17,15 @@ if (leg === 'implement') {
     console.log(pr);
   }
 } else if (leg === 'review' || leg === 'review-resolution') {
+  if (process.env.TEST_REVIEW_SCOPE) {
+    const { BATON_REVIEW_DELTA: delta, BATON_REVIEW_OPEN: open } = process.env;
+    const since = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith('BATON_REVIEW_SINCE')));
+    const findings = open ? JSON.parse(readFileSync(open, 'utf8')) : null;
+    const patches = delta ? findings.filter((item) => !item.merged).length === 1 ? readFileSync(delta, 'utf8')
+      : JSON.parse(readFileSync(delta, 'utf8')).map((item) => ({ ...item, delta: item.delta && readFileSync(item.delta, 'utf8') })) : null;
+    writeFileSync(process.env.TEST_REVIEW_SCOPE, JSON.stringify({ since, findings, patches, files: [open, delta].filter(Boolean) }));
+  }
+  if (process.env.TEST_REVIEW_INSTRUCTIONS) writeFileSync(process.env.TEST_REVIEW_INSTRUCTIONS, readFileSync(process.env.BATON_INSTRUCTIONS));
   // B-433: record each start, then a blind pass writes its findings; the merge pass answers.
   const { BATON_PASS: pass, BATON_REVIEW_MODE: mode, BATON_PASS_OUTPUT: output, BATON_PASS_OUTPUTS: outputs } = process.env;
   if (process.env.TEST_PASS_LOG) appendFileSync(process.env.TEST_PASS_LOG, `${JSON.stringify({ pass: pass ?? null, mode: mode ?? null, outputs: outputs ? outputs.split(':').map((f) => JSON.parse(readFileSync(f, 'utf8'))) : null })}\n`);
@@ -27,6 +36,8 @@ if (leg === 'implement') {
   }
   console.log(`${verdict} ${pr}`);
 } else if (leg === 'fix') {
+  // B-495: a fix that should have retested without an agent fails if its agent starts.
+  if (process.env.TEST_FIX_NOT_RUN) { console.error('the fix agent ran'); process.exit(3); }
   if (process.env.TEST_FIX_NOOP) process.exit(0);
   const branch = process.env.TEST_FIX_BRANCH ?? 'claude/T-1-fixture';
   if (git('branch', '--show-current').trim() !== branch) throw new Error('fix did not start on the PR branch');
@@ -51,6 +62,8 @@ if (leg === 'implement') {
   git('commit', '--allow-empty', '-m', 'Address review');
   git('push', 'origin', 'HEAD');
   if (process.env.TEST_FIX_SWITCH_BACK) git('switch', 'main');
+} else if (leg === 'reconcile') {
+  console.log(`delivered ${process.env.TEST_DELIVERED_SHA} fixture change verified`);
 } else if (leg === 'merge') {
   const attempt = spawnSync('gh', ['pr', 'merge', pr], { encoding: 'utf8' });
   if (attempt.error) throw attempt.error;

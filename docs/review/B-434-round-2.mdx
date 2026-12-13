@@ -1,0 +1,9 @@
+---
+title: B-434 review round 2
+description: One blocking finding on the handoff for unavailable review conversations.
+---
+
+- Reviewed head: `2da3bd552c5a9b1a209b982a76e7621c200f916e`.
+- Forge review: [PR #756, round 2](https://github.com/immediately-run/baton/pull/756#pullrequestreview-6261790046).
+- Verdict: [changes](https://github.com/immediately-run/baton/pull/756#issuecomment-7553693341).
+- [Unavailable conversations were advertised as a review handoff](https://github.com/immediately-run/baton/pull/756#discussion_r4857765804) — fixed. The stub omits the handoff when no conversations were fetched. The instructions direct reviewers to recover missing threads on the forge, including from the PR holding the recorded verdict. S-BTN-370 covers total failure and a partial handoff with an unavailable merged PR conversation.

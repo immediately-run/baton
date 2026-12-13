@@ -52,12 +52,12 @@ const ticket = (id: string, station: number, over: Partial<CourseTicket> = {}): 
   backing_off_until: null, next_leg: LEGS[0], source: 'course', parent: null, children: [], ...over,
 });
 const course = (over: Partial<CourseAnswer> = {}): CourseAnswer => ({
-  course: { id: 'course-a', version: 7, file: FILE, skill: 'a-skill', min_runner_version: 7 },
+  course: { id: 'course-a', version: 7, file: FILE, min_runner_version: 7 },
   refused: null, runners: { declaring: 5, alive: 3 }, intake: 'closed',
   legs: [
     leg(0, 0, 1, { queue: { depth: 4, max_queue: 2, over: true, intake: 'closed' }, state: { ready: 3, running: 0, waiting: 0, backing_off: 0, blocked: [] },
       window: { started: 10, finished: 8, abandoned: 2, wait_p50_s: 5400, run_p50_s: 720, fail_rate: 0.2 } }),
-    leg(1, 1, 2, { state: { ready: 1, running: 1, waiting: 0, backing_off: 0, blocked: [{ kind: 'resource', found: 'during', count: 2, tickets: ['docs:T-7', 'docs:T-8'] }, { kind: 'ticket', found: 'before', count: 1, tickets: ['docs:T-9'] }] },
+    leg(1, 1, 2, { state: { ready: 1, running: 1, waiting: 0, backing_off: 0, blocked: [{ kind: 'capability', found: 'during', count: 2, tickets: ['docs:T-7', 'docs:T-8'] }, { kind: 'ticket', found: 'before', count: 1, tickets: ['docs:T-9'] }] },
       window: { started: 4, finished: 4, abandoned: 0, wait_p50_s: 30, run_p50_s: 90_000, fail_rate: 0 }, runs: [RUN] }),
     leg(2, 2, 1, { state: { ready: 0, running: 0, waiting: 0, backing_off: 1, blocked: [] } }),
     leg(3, 2, 3, { state: { ready: 0, running: 1, waiting: 0, backing_off: 0, blocked: [] } }),
@@ -140,7 +140,7 @@ describe('the Courses list (B-212 item 3)', () => {
     const { calls } = mockFetch({
       '/v1/repositories/docs/courses': { courses: [{ id: 'course-a', version: 7 }, { id: 'course-b', version: null }] },
       '/v1/repositories/docs/courses/course-a?summary=1&since=7d': course({ summary: true, refused: { version: 8, reason: `oneOf is ${HOSTILE}` } }),
-      '/v1/repositories/docs/courses/course-b?summary=1&since=7d': course({ summary: true, course: { id: 'course-b', version: null, file: null, skill: null, min_runner_version: null }, legs: [], stations: [], refused: { version: 1, reason: 'no start' } }),
+      '/v1/repositories/docs/courses/course-b?summary=1&since=7d': course({ summary: true, course: { id: 'course-b', version: null, file: null, min_runner_version: null }, legs: [], stations: [], refused: { version: 1, reason: 'no start' } }),
     });
     renderWithShell(<CoursesScreen {...props('repository/courses', { repository: 'docs' })} />, { repos, now: NOW });
     await screen.findByRole('heading', { name: 'Courses' });
@@ -200,7 +200,7 @@ describe('the course page (B-223)', () => {
     expect(edge.getAttribute('aria-pressed')).toBe('true');
     expect(panel.textContent).toContain('kindperson');
     const blocked = within(panel).getByRole('table', { name: 'Blocked tickets of the leg, by kind and when found' });
-    expect(within(blocked).getAllByRole('row').slice(1).map((r) => r.textContent)).toEqual(['▲ resourceduring a run2docs:T-7, docs:T-8', '▲ ticketbefore a start1docs:T-9']);
+    expect(within(blocked).getAllByRole('row').slice(1).map((r) => r.textContent)).toEqual(['▲ capabilityduring a run2docs:T-7, docs:T-8', '▲ ticketbefore a start1docs:T-9']);
     const runs = within(panel).getByRole('table', { name: 'The leg’s runs in the window' });
     const run = within(runs).getAllByRole('row')[1];
     expect(run.textContent).toContain('2 · r_0002');
