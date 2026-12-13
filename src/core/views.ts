@@ -8,9 +8,9 @@ import type { BoardOutputFilter, SqlValue } from './ports';
 
 type StateViewCore = Pick<BatonCore, 'sql' | 'now' | 'capacityFigures' | 'registry' | 'courses' | 'queues'
   | 'runners' | 'claims' | 'admin' | 'instance' | 'blocks' | 'notices' | 'stations' | 'cutover' | 'capacity'
-  | 'scope' | 'questions' | 'conditions' | 'history' | 'resources' | 'observations' | 'provenance' | 'syncNeedsYou'>;
+  | 'scope' | 'questions' | 'conditions' | 'history' | 'resources' | 'observations' | 'provenance' | 'syncDiagnostics'>;
 
-/** Needs you: a BATON_KEYS list that was refused, or that names a revoked key (R3-1239). */
+/** Runner diagnostics: a BATON_KEYS list that was refused, or that names a revoked key (R3-1239). */
 export function keysNotice(core: Pick<BatonCore, 'sql'>): { refused?: string; revoked_listed?: string[] } | null {
   const raw = core.sql<{ value: string }>(`SELECT value FROM baton_settings WHERE key = 'keys_notice'`)[0]?.value;
   return raw ? JSON.parse(raw) : null;
@@ -170,7 +170,7 @@ function readyRows(core: Pick<BatonCore, 'sql'>, repositories: ReturnType<typeof
 /** `GET /v1/admin/state` (R-BTN-57, R-BTN-179; B-118, B-216's Decision 4a): the state in one
  *  request for a terminal, an administrator's key's alone — built by the functions the entity
  *  reads use (`readyRows`, `claims.running`, `runners.runnersView`, `history.view`, the
- *  modules' `needsYou`), so the two cannot drift (S-BTN-170). The dashboard session's own
+ *  modules' debugger and diagnostics reads), so the two cannot drift (S-BTN-170). The dashboard session's own
  *  `GET` of this answer is retired (B-203): a session reads the entity reads. */
 export function stateView(core: StateViewCore) {
   const now = core.now();
@@ -198,26 +198,20 @@ export function stateView(core: StateViewCore) {
     // B-4 (§11.4's tenant settings, R-BTN-113): the instance settings — `session_hosts` the
     // client's link gate checks against (§12.3).
     instance: core.instance.view(),
-    // R-BTN-69: a refused course file, the previous one staying in force.
-    needs_you: { ...core.syncNeedsYou(now), ...core.claims.needsYou(now), ...core.notices.needsYou(now), ...core.stations.needsYou(), adoptions: core.cutover.adoptions(), courses_refused: core.courses.refusals(), keys: keysNotice(core),
-      // R-BTN-87 (R3-1258): the figures over 80% of the envelope — `baton.capacity` through
-      // today's path, until B-57 converts it to a condition.
-      ...core.capacity.needsYou(figures),
+    diagnostics: { ...core.syncDiagnostics(now), ...core.claims.claimDiagnostics(now), adoptions: core.cutover.adoptions(), keys: keysNotice(core),
+      // R-BTN-87 (R3-1258): the figures over 80% of the envelope.
+      ...core.capacity.envelopeWarnings(figures),
       // R-BTN-197 (B-254): each live runner whose own version statement is below the
       // recommended client, with its version — update it at your own pace; nothing self-updates.
       stale_clients: core.runners.staleClients(runners, core.instance.recommendedClient()),
       // B-134: the open scope findings — a leg reported outside its ticket's scope, a runner
       // push no open claim covers — until an owner resolves each.
-      scope: core.scope.needsYou(),
-      // B-133: the person legs' questions with each option's computed action (R-BTN-116).
-      questions: core.questions.needsYou(),
-      // B-234 (R-BTN-163, R-BTN-195): the open conditions, an `interact` with the session
-      // link Baton set — a person asked into the leg's session.
-      conditions: core.conditions.needsYou(),
-      sync_lapses: core.observations.needsYou(now),
-      sync_control_changes: core.provenance.needsYou(now),
+      scope: core.scope.openFindings(),
+      sync_lapses: core.observations.recentLapses(now),
+      sync_control_changes: core.provenance.recentControlChanges(now),
       // B-127: the unsigned control changes a post moved the head onto while signed control is required.
       unsigned_control: unsignedControlView(core, now) },
+    needs_you: { conditions: core.conditions.openEntries(), questions: core.questions.queuedQuestions() },
     // R-BTN-75, R-BTN-76: each blocked ticket with its blocks, and the instances' states.
     blocked: core.blocks.view(),
     // R-BTN-85: the disagreements with git of the last 7 days, by kind.

@@ -470,7 +470,7 @@ describe('R-BTN-48: the courses a heartbeat declares', () => {
     const { id, first } = await register('vm-a', { courses: [] });
     expect(first.stale_courses).toEqual([{ repository: 'docs', arena: 'docs', course: 'roadmap-pr', version: null, min_runner_version: 3,
       class: 'incompatible', reason: 'stale-skills' }]);
-    const state = (await stateView()) as { needs_you: { stale_skills: { id: number; course_id: string | null }[] } };
-    expect(state.needs_you.stale_skills).toEqual([expect.objectContaining({ id, course_id: null })]);
+    const state = (await stateView()) as { diagnostics: { stale_skills: { id: number; course_id: string | null }[] } };
+    expect(state.diagnostics.stale_skills).toEqual([expect.objectContaining({ id, course_id: null })]);
   });
 });

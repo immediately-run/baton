@@ -50,7 +50,7 @@ export class SyncWants {
         AND (${MIRRORED}) ORDER BY e.seq LIMIT 1`, id, mirror_acked_seq)).toArray().map((row) => ({ repository_id: id, ...row })));
   }
 
-  needsYou(now: number, repository?: string) {
+  lateWants(now: number, repository?: string) {
     const late = this.c.store.exec<{ repository_id: string; wanted_at: number }>(`SELECT id AS repository_id, sync_wanted_at AS wanted_at
       FROM repositories WHERE retired_at IS NULL AND sync_wanted_at < ? ${repository === undefined ? '' : 'AND id = ?'} ORDER BY id`,
       now - LATE_MS, ...(repository === undefined ? [] : [repository])).toArray();

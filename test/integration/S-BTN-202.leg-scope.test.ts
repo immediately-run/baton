@@ -51,8 +51,8 @@ const pushToDocs = (by: string, id: string) => push(SYNC_REPO_PATH, by, id);
 const findings = async () => {
   const res = await keyCall(admin, '/v1/admin/state');
   const body = res.json as Record<string, any>;
-  if (body.needs_you == null) throw new Error(`/v1/admin/state ${res.status}: ${JSON.stringify(body).slice(0, 300)}`);
-  return (body.needs_you as { scope: { id: number; repository_id: string; ticket_id: string | null; kind: string; target: string }[] }).scope;
+  if (body.diagnostics == null) throw new Error(`/v1/admin/state ${res.status}: ${JSON.stringify(body).slice(0, 300)}`);
+  return (body.diagnostics as { scope: { id: number; repository_id: string; ticket_id: string | null; kind: string; target: string }[] }).scope;
 };
 
 /** The ticket's override row, for the hold. */

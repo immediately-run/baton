@@ -32,8 +32,8 @@ describe('R-BTN-63: bars the holder declared and the sync does not post', () => 
     await git.refresh();
     expect(await rows(`SELECT claim_id, json_extract(detail_json, '$.declared_only') AS only FROM events WHERE kind = 'bars-mismatch'`)).toEqual([
       { claim_id: c.claim_id, only: '["family:qwen"]' }]);
-    const state = (await stateView()) as { needs_you: { bars_mismatch: { claim_id: number }[] } };
-    expect(state.needs_you.bars_mismatch.map((b) => b.claim_id)).toEqual([c.claim_id]);
+    const state = (await stateView()) as { diagnostics: { bars_mismatch: { claim_id: number }[] } };
+    expect(state.diagnostics.bars_mismatch.map((b) => b.claim_id)).toEqual([c.claim_id]);
     // A snapshot that posts no bars for the leg says nothing about them.
     git.place('T-1', placed('reviewed', REVIEWED, [['fix', 'ready']]));
     await git.refresh();

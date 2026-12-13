@@ -322,16 +322,6 @@ export class Stations {
     }
   }
 
-  /** §14 Needs you (R-BTN-83): tickets whose queued leg waits on `course-changed` — read from
-   *  the waiting legs (`next_legs_waiting`, B-240; the CROSS JOIN keeps that order), not by
-   *  probing every station. */
-  needsYou() {
-    return {
-      course_changed: this.rows(`SELECT n.ticket_id, n.leg, n.waiting_since FROM ticket_next_legs n CROSS JOIN ticket_stations s ON n.ticket_id = s.ticket_id AND n.leg = s.next_leg
-                                 WHERE n.state = 'waiting' AND n.waiting_on = 'course-changed' ORDER BY n.waiting_since, n.ticket_id`),
-    };
-  }
-
   /** Leg `leg` of ticket `id` waits on `course-changed` since `since`; a wait on it already stored
    *  keeps its own start. */
   private courseChanged(id: string, leg: string, since: number) {

@@ -14,16 +14,10 @@
 //     for the reader — a drawing hint, decided again on the write. A dashboard session answers
 //     nothing: an administrator's is no owner (R-BTN-57), and an owner's session and its write
 //     path are B-76's;
-//   - V1's other Needs-you listings (`stateView().needs_you`) are not conditions yet (B-57):
-//     `repo.needs-you` serves the repository-scoped ones under `listings`, each as the module
-//     that owns it answers it, narrowed to the one repository. The instance-wide ones are named
-//     under `elsewhere` and are `admin.tenant`'s (`needs_you`, ./tenant.ts), drawn on State.
 import { conditionDiagnosis, conditionLink } from '../conditions';
-import { awaitingSnapshotSql } from '../tickets';
 import { BatonError } from '../http';
 import { ACTIONS, admitsSession, keyCaller } from '../actions';
 import { canRead, cursorOf, nextCursorOf, queryOf, type ReadCall, type ReadCtx, type ReadPrincipal, type ReadRoute } from './kit';
-import type { Row } from '../ports';
 
 /** The tree path of a condition's Resolve page (B-191): what `resolve_url` carries. */
 export const resolvePath = (repository: string, id: number): string => `/repositories/${repository}/conditions/${id}`;
@@ -31,9 +25,6 @@ export const resolvePath = (repository: string, id: number): string => `/reposit
 /** What a condition row cannot carry yet, by the ticket or rule that builds it. */
 const CONDITION_NOT_BUILT = { detail: 'B-55', handler: 'R-BTN-161' } as const;
 const resolveAction = ACTIONS.find((a) => a.id === 'ticket.resolve')!;
-
-/** V1's Needs-you listings that are the instance's, not one repository's — the tenant screens'. */
-export const INSTANCE_LISTINGS = ['keys', 'capacity', 'stale_clients', 'stale_skills_no_course'] as const;
 
 const SEVERITY_ORDER = `CASE severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 ELSE 2 END`;
 const severityRank = (s: unknown): number => (s === 'critical' ? 0 : s === 'high' ? 1 : 2);
@@ -109,70 +100,9 @@ export async function answerWord(cx: ReadCtx, { principal, req }: ReadCall, repo
  *  each saying whether this caller may answer it. */
 async function questionsOf(cx: ReadCtx, call: ReadCall, repository: string) {
   const word = await answerWord(cx, call, repository);
-  return cx.core.questions.needsYou(repository)
+  return cx.core.questions.queuedQuestions(repository)
     .sort((a, b) => severityRank(a.severity) - severityRank(b.severity) || (a.ticket_id < b.ticket_id ? -1 : a.ticket_id > b.ticket_id ? 1 : 0))
     .map((q) => ({ ...q, answerable: word.answerable, why: word.why, human_only: word.human_only }));
-}
-
-const inRepository = (repository: string) => (id: unknown): boolean => typeof id === 'string' && id.startsWith(`${repository}:`);
-
-function parsed(text: unknown): Record<string, unknown> {
-  try {
-    const v = JSON.parse(String(text)) as unknown;
-    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
-  } catch {
-    return {};
-  }
-}
-
-/** V1's repository-scoped Needs-you listings, narrowed to `repository`: each list as its own
- *  module answers it for `stateView()` (`GET /v1/admin/state`), filtered by the row's ticket
- *  or repository. A stored JSON column is served parsed. */
-function listingsOf(cx: ReadCtx, repository: string, now: number, administrator: boolean) {
-  const mine = inRepository(repository);
-  const here = (r: Row) => r.repository_id === repository;
-  const byTicket = (r: Row) => mine(r.ticket_id);
-  const claims = cx.core.claims.needsYou(now);
-  const notices = cx.core.notices.needsYou(now);
-  const stations = cx.core.stations.needsYou();
-  const syncWait = cx.sql<{ waiting_tickets: number }>(`SELECT COUNT(*) AS waiting_tickets FROM observed_queue q
-    WHERE q.repository_id = ? AND ${awaitingSnapshotSql('q.ticket_id', 'q.repository_id')}
-    AND NOT EXISTS (SELECT 1 FROM claims c WHERE c.ticket_id = q.ticket_id AND c.status = 'completed' AND c.confirmed_at IS NULL)`, repository)[0].waiting_tickets;
-  const lastSync = syncWait ? cx.sql<{ at: number; failure: string | null }>(
-    'SELECT at, failure FROM sync_results WHERE repository_id = ?', repository)[0] ??
-    cx.sql<{ at: number; failure: string | null }>(`SELECT at, NULLIF(kind, 'snapshot-accepted') AS failure FROM events
-      WHERE repository_id = ? AND actor = 'sync' AND kind IN ('snapshot-accepted', 'snapshot-rejected')
-      ORDER BY at DESC, seq DESC LIMIT 1`, repository)[0] : null;
-  return {
-    ...cx.core.syncNeedsYou(now, repository),
-    awaiting_sync: syncWait ? [{ waiting_tickets: syncWait, last_sync_at: lastSync?.at ?? null,
-      failure: lastSync?.failure === 'read-failed' ? 'The sync failed before it could post. Check its job log.'
-        : lastSync?.failure === 'snapshot-rejected' ? 'Baton held a rewritten history for the owner.' : null }] : [],
-    unconfirmed: (claims.unconfirmed as Row[]).filter(byTicket),
-    unacknowledged_releases: (claims.unacknowledged_releases as Row[])
-      .map(({ payload_json, ...m }) => ({ ...m, payload: parsed(payload_json) }))
-      .filter((m) => mine(m.payload.ticket_id)),
-    fence_pending: (claims.fence_pending as Row[]).filter(byTicket),
-    stale_skills: (claims.stale_skills as Row[]).filter(here),
-    policy: (claims.policy as Row[]).filter(byTicket),
-    bars_mismatch: (claims.bars_mismatch as Row[]).filter(byTicket).map(({ detail_json, ...e }) => ({ ...e, detail: parsed(detail_json) })),
-    held_items: claims.held_items.filter((h) => mine(h.ticket_id)),
-    prerequisite_issues: cx.sql(`SELECT ticket_id, leg, ref, why,
-      CASE WHEN cycle = 1 THEN 'baton.prerequisite-cycle' ELSE 'baton.prerequisite-unmet' END AS type
-      FROM ticket_dependents WHERE ticket_id >= ? || ':' AND ticket_id < ? || ';'
-        AND (cycle = 1 OR why IN ('no-parent', 'unknown-ticket', 'withdrawn', 'empty-selection'))
-      ORDER BY ticket_id, leg, ref LIMIT 100`, repository, repository),
-    pool_unclaimed: (notices.pool_unclaimed as Row[]).filter(here),
-    no_owner_channel: (notices.no_owner_channel as Row[]).filter(here),
-    course_changed: (stations.course_changed as Row[]).filter(byTicket),
-    courses_refused: cx.core.courses.refusals().filter((r) => r.repository_id === repository),
-    scope: cx.core.scope.needsYou().filter((f) => f.repository_id === repository),
-    unsigned_control: cx.core.unsignedControlView(now).filter((u) => u.repository_id === repository),
-    sync_lapses: cx.core.observations.needsYou(now, repository),
-    sync_control_changes: cx.core.provenance.needsYou(now, repository),
-    // R-BTN-28: an adoption is an administrator's to confirm, on the Sync screen.
-    ...(administrator ? { adoptions: (cx.core.cutover.adoptions() as Row[]).filter(byTicket) } : {}),
-  };
 }
 
 export const isAdministrator = (p: ReadPrincipal): boolean => (p.kind === 'session' ? p.role === 'administrator' : p.role === 'admin');
@@ -251,8 +181,7 @@ export const CONDITION_READS: ReadRoute[] = [
   {
     // B-195 item 2 / B-219 (R-BTN-163): what waits on a person in one repository, in one
     // answer — the open conditions (severity, then age), the queued person legs with whether
-    // this caller may answer, and V1's listings that are not conditions yet. A person leg's
-    // expiry and the listings' windows are the clock's.
+    // this caller may answer. A person leg's expiry is the clock's.
     action: 'repo.needs-you',
     clock: true,
     async run(cx, call) {
@@ -277,10 +206,8 @@ export const CONDITION_READS: ReadRoute[] = [
         conditions,
         questions: await questionsOf(cx, call, repository),
         retry_decisions: cx.core.claims.retryDecisions(repository),
-        listings: listingsOf(cx, repository, now, isAdministrator(call.principal)),
         held_posts: cx.sql<{ n: number }>('SELECT COUNT(*) AS n FROM held_snapshots WHERE repository_id = ? AND accepted_at IS NULL', repository)[0].n,
-        elsewhere: INSTANCE_LISTINGS,
-        not_built: { ...CONDITION_NOT_BUILT, listings_as_conditions: 'B-57', session_answer: 'B-76' },
+        not_built: { ...CONDITION_NOT_BUILT, session_answer: 'B-76' },
         server_time: now,
       };
     },

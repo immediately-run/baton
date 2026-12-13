@@ -32,7 +32,7 @@ const copies = (ref: string) => rows<{ credential_id: string; state: string; cla
 const poolClaim = (w: FleetRunner) => signed(w.key, '/v1/courier/notices/claim?repository=docs', { body: {} });
 const needsYou = async () => {
   const res = await keyCall(admin, '/v1/admin/state');
-  return (res.json as { needs_you: { pool_unclaimed: unknown[]; no_owner_channel: unknown[] } }).needs_you;
+  return (res.json as { needs_you: Record<string, unknown> }).needs_you;
 };
 
 beforeEach(async () => {
@@ -76,18 +76,18 @@ describe('S-BTN-60 runner couriers', () => {
     expect((await copies('D-1')).find((n) => n.credential_id === cli.fingerprint)).toEqual({ credential_id: cli.fingerprint, state: 'queued', claimed_by: null });
   });
 
-  it('with both runners gone for a day a new decision gets no pool copy; Needs you names the gaps', async () => {
-    // A pool copy unclaimed for an hour is listed.
+  it('with both runners gone for a day a new decision gets no pool copy; pool gaps are not Needs-you entries', async () => {
+    // A pool copy unclaimed for an hour does not become an entry.
     await setClock(T0 + H);
     await tick();
-    expect((await needsYou()).pool_unclaimed).toEqual([{ repository_id: 'docs', ticket_id: 'docs:D', decision: 'D-1', since: T0 }]);
+    expect(await needsYou()).not.toHaveProperty('pool_unclaimed');
 
     // `ops` posts an owner decision, with no courier of either kind.
     const ops = new Git(await syncToken({ repository: 'immediately-run/ops', job_workflow_ref: 'immediately-run/ops/.github/workflows/baton-sync.yml@refs/heads/main' }));
     ops.add('O', {}, decision('O-1'));
     expect((await ops.post()).status).toBe(200);
     expect(await copies('O-1')).toEqual([]);
-    expect((await needsYou()).no_owner_channel).toEqual([{ repository_id: 'ops', decisions: 1 }]);
+    expect(await needsYou()).not.toHaveProperty('no_owner_channel');
 
     // Both runners go silent; a day after their last heartbeat, a new decision gets no pool copy.
     await setClock(T0 + 24 * H + MIN);

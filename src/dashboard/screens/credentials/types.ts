@@ -154,7 +154,7 @@ export interface TenantAnswer {
   live_claims?: number;
   frozen_at?: number | null;
   sealed_at?: number | null;
-  needs_you?: {
+  diagnostics?: {
     keys?: { refused?: string; revoked_listed?: string[] } | null;
     capacity?: { figure: string; value?: number; envelope?: number }[];
     /** An instance `unknown` a day while a posted leg needs what it serves. */

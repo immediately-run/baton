@@ -416,7 +416,7 @@ export const ACTIONS: Action[] = [
     effect: 'destructive', http: { method: 'POST', path: '/v1/admin/adoptions/{ticket}/confirm' },
     callers: [ADMIN, SESSION_ADMIN],
     input: { type: 'object', required: ['confirm'], properties: { confirm: CONFIRM } },
-    ui: { route: { method: 'POST', path: '/v1/ui/adoptions/{ticket}/confirm' }, view: ['repository/sync'] },
+    ui: { route: { method: 'POST', path: '/v1/ui/adoptions/{ticket}/confirm' }, view: ['repository/board'] },
   },
   {
     // B-201 (Decision 5a): the held post's Accept is the Sync screen's, one click (R-BTN-11).

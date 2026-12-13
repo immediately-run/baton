@@ -332,7 +332,9 @@ describe('S-BTN-47 positions, course changes and the dead-ticket queue', () => {
     expect(await queued('J')).toEqual([{ next_leg: 'adjudicate', next_source: 'baton' }]);
     expect(await nextLegs('J')).toEqual([{ leg: 'adjudicate', state: 'waiting', waiting_on: 'course-changed' }]);
     expect(await rows(`SELECT kind FROM events WHERE ticket_id = 'docs:J' AND kind = 'off-graph'`)).toEqual([]);
-    expect((await needsYou()).course_changed).toEqual([{ ticket_id: 'docs:J', leg: 'adjudicate', waiting_since: T0 + 2 * MIN }]);
+    const changed = async () => (await needsYou()).conditions.filter((c) => (c as { type: string }).type === 'baton.course-changed');
+    expect(await changed()).toEqual([expect.objectContaining({ ticket_id: null, disposition: 'notify',
+      detail: { course: 'roadmap-pr', leg: 'adjudicate' }, raised_at: T0 + 2 * MIN })]);
     // A runner is never offered it.
     const w = await grantedRunner(owner, 'docs', 'w1', ['agent-venue']);
     expect((await w.call('/v1/runner/claim', { request_id: 'req-claim-j', ticket_id: 'docs:J' })).status).toBe(409);
@@ -341,6 +343,11 @@ describe('S-BTN-47 positions, course changes and the dead-ticket queue', () => {
     expect((await git.post()).status).toBe(200);
     expect(await queued('J')).toEqual([{ next_leg: 'adjudicate', next_source: 'baton' }]);
     expect(await nextLegs('J')).toContainEqual({ leg: 'adjudicate', state: 'waiting', waiting_on: 'course-changed' });
+    expect(await changed()).toHaveLength(1);
+    git.registry = [course(6, 6, { course: ADDED })];
+    git.place('J', placed('reviewed', REVIEWED, [['adjudicate', 'ready']]));
+    expect((await git.post()).status).toBe(200);
+    expect(await changed()).toEqual([]);
   });
 
   it('holds a non-retryable ticket, raises a condition without a block, and resolves it with retry', async () => {

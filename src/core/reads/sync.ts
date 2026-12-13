@@ -132,6 +132,10 @@ export const SYNC_READS: ReadRoute[] = [
         head,
         observation: { last: h?.observation ?? 0, last_handed_out: h?.last_handed_out ?? 0, outstanding },
         last_post,
+        diagnostics: { ...cx.core.syncDiagnostics(now, repository),
+          sync_lapses: cx.core.observations.recentLapses(now, repository),
+          sync_control_changes: cx.core.provenance.recentControlChanges(now, repository),
+          unsigned_control: cx.core.unsignedControlView(now).filter((u) => u.repository_id === repository) },
         dispatch: {
           sync_workflow: repo.sync_workflow || null,
           mirror_workflow: repo.mirror_workflow ?? null,

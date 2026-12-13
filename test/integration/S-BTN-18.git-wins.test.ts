@@ -134,8 +134,8 @@ describe('S-BTN-18 Baton owns the position', () => {
     await tick();
     expect(await conditions()).toEqual([{ ticket_id: 'docs:T-1', disposition: 'notify', outcome: 'open', raised_at: T0 + 6 * H, closed_at: null }]);
     expect((await claimRow(c.claim_id)).confirmed_at).toBeNull();
-    const state = (await stateView()) as { needs_you: { unconfirmed: { id: number }[] } };
-    expect(state.needs_you.unconfirmed.map((u) => u.id)).toEqual([c.claim_id]);
+    const state = await stateView();
+    expect(state.needs_you.conditions).toContainEqual(expect.objectContaining({ type: 'baton.unconfirmed', detail: { claim: c.claim_id } }));
     // The sync attests the very evidence found: confirmed, no longer listed, and offered again.
     expect((await postWith(evidence(c.claim_id, url, true))).post).toMatchObject({ status: 200, confirmed: 1 });
     expect((await claimRow(c.claim_id)).confirmed_at).toBe(T0 + 6 * H);

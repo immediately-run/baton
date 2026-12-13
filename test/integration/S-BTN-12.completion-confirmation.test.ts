@@ -69,11 +69,12 @@ describe('S-BTN-12 completion confirmation', () => {
     // The sync refreshes A without finding C. Nothing is confirmed.
     expect(await sync('A')).toMatchObject({ outcome: 'confirmed' });
     expect((await claimRow(c.claim_id)).confirmed_at).toBeNull();
-    const needs = async () => ((await stateView()) as { needs_you: { unconfirmed: { id: number }[] } }).needs_you.unconfirmed;
+    const needs = async () => (await stateView()).needs_you.conditions.filter((c: { type: string }) => c.type === 'baton.unconfirmed');
     await setClock(T0 + 6 * 3_600_000 - 1);
     expect(await needs()).toEqual([]);
     await setClock(T0 + 6 * 3_600_000);
-    expect(await needs()).toEqual([expect.objectContaining({ id: c.claim_id, ticket_id: 'docs:R3-9001', ended_at_sha: sha.C })]);
+    await tick();
+    expect(await needs()).toEqual([expect.objectContaining({ ticket_id: 'docs:R3-9001', detail: { claim: c.claim_id } })]);
     // Days later, the alarm has run and nothing confirmed or re-issued it.
     await setClock(T0 + 3 * 86_400_000);
     await tick();

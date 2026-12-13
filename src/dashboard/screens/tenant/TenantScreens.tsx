@@ -386,10 +386,10 @@ export function StateScreen(_props: ScreenProps) {
       <TenantGate read={read}>
         {(data) => {
           const figures = listOf<NonNullable<TenantAnswer['figures']>[number]>(data.figures);
-          const keys = data.needs_you?.keys ?? null;
-          const over = listOf<{ figure: string; value?: number; envelope?: number }>(data.needs_you?.capacity);
-          const oldClients = listOf<NonNullable<NonNullable<TenantAnswer['needs_you']>['stale_clients']>[number]>(data.needs_you?.stale_clients);
-          const noCourse = listOf<NonNullable<NonNullable<TenantAnswer['needs_you']>['stale_skills_no_course']>[number]>(data.needs_you?.stale_skills_no_course);
+          const keys = data.diagnostics?.keys ?? null;
+          const over = listOf<{ figure: string; value?: number; envelope?: number }>(data.diagnostics?.capacity);
+          const oldClients = listOf<NonNullable<NonNullable<TenantAnswer['diagnostics']>['stale_clients']>[number]>(data.diagnostics?.stale_clients);
+          const noCourse = listOf<NonNullable<NonNullable<TenantAnswer['diagnostics']>['stale_skills_no_course']>[number]>(data.diagnostics?.stale_skills_no_course);
           const needs = (keys ? 1 : 0) + over.length + oldClients.length + noCourse.length;
           const day = data.day;
           return (

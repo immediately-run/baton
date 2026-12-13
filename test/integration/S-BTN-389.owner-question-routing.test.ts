@@ -45,7 +45,7 @@ beforeEach(async () => {
 });
 
 const position = async () => (await rows('SELECT station, next_leg, next_source FROM ticket_stations WHERE ticket_id = ?', 'docs:P'))[0];
-const question = async () => (await withCore((core) => core.questions.needsYou('docs')))[0];
+const question = async () => (await withCore((core) => core.questions.queuedQuestions('docs')))[0];
 async function start(leg: string, station = 'pr-open', path = PATH) {
   const prior = placed(station, path, [[leg, 'ready']]);
   git.add('P', { course_id: 'create-pr' }, prior);

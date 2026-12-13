@@ -28,6 +28,9 @@ const events = async (kind: string) => (await rows<{ detail_json: string }>('SEL
 const notices = () => rows<{ credential_id: string; kind: string; ref: string; state: string; ticket_id: string | null }>(
   `SELECT credential_id, kind, ref, state, ticket_id FROM notices WHERE kind = 'queue-over' ORDER BY credential_id`);
 
+const conditions = () => rows<{ id: number; ticket_id: string | null; outcome: string; detail_json: string }>(
+  "SELECT id, ticket_id, outcome, detail_json FROM conditions WHERE type = 'baton.queue-over' ORDER BY id");
+
 beforeEach(async () => {
   await setClock(T0);
   const admin = await makeKey('ssh-ed25519', 'admin');
@@ -55,6 +58,8 @@ describe('S-BTN-45 a queue over its bound', () => {
     expect(await queue('fix')).toEqual({ depth: 3, max_queue: 2 });
     expect(await rows(`SELECT id FROM tickets WHERE blocked_since IS NOT NULL`)).toEqual([]);
     expect(await events('queue-over')).toEqual([{ course: 'roadmap-pr', leg: 'fix', depth: 3, max_queue: 2 }]);
+    const [over] = await conditions();
+    expect(await conditions()).toEqual([{ id: over.id, ticket_id: null, outcome: 'open', detail_json: JSON.stringify({ course: 'roadmap-pr', leg: 'fix', depth: 3, max_queue: 2 }) }]);
     expect(await events('course-closed')).toEqual([{ course: 'roadmap-pr' }]);
     // One notice per owner courier, on no ticket.
     expect(await notices()).toEqual([cli.fingerprint, push.fingerprint].sort().map((credential_id) =>
@@ -77,6 +82,7 @@ describe('S-BTN-45 a queue over its bound', () => {
     expect((await claimItem('vm-b', w2.secret, { ticket_id: 'docs:A' })).status).toBe(200);
     expect(await queue('fix')).toEqual({ depth: 2, max_queue: 2 });
     expect((await notices()).map((x) => x.state)).toEqual(['closed', 'closed']);
+    expect(await conditions()).toEqual([{ ...over, outcome: 'closed' }]);
     expect(await events('course-opened')).toEqual([{ course: 'roadmap-pr' }]);
     expect(await events('queue-over')).toHaveLength(1);
   });

@@ -49,7 +49,10 @@ describe('S-BTN-79 schemas refused', () => {
     const [r] = await refusal();
     expect(r.course).toBe('roadmap-pr');
     expect(r.messages.some((m) => m.startsWith('schema: ') && why.test(m))).toBe(true);
-    // Nothing of the refused post is stored.
+    expect(await rows(`SELECT ref, ticket_id, disposition, detail_json FROM conditions WHERE repository_id = 'docs' AND type = 'baton.course-refused' AND outcome = 'open'`)).toEqual([
+      { ref: 'roadmap-pr', ticket_id: null, disposition: 'notify', detail_json: JSON.stringify({ course: 'roadmap-pr', version: 4 }) },
+    ]);
+    // No refused schema is stored.
     expect(await held()).toEqual([{ id: 'roadmap-pr:findings@2', digest: digest('a') }]);
   });
 

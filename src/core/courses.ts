@@ -1,3 +1,4 @@
+import type { Conditions } from './conditions';
 // courses.ts — the course registry each repository's sync posts with its board (BATON_SPEC §2a
 // R-BTN-48, §2e R-BTN-69, §7.1, R-BTN-22, R-BTN-65). Baton keeps one row per (repository,
 // course): its version, the version a runner must declare (rule 9), and its course
@@ -246,7 +247,7 @@ export interface CourseRow {
 }
 
 export class Courses {
-  constructor(private readonly c: { store: Store; requiredBars: (repo: string) => { course: string; leg: string }[]; /** §12.8 (B-145, R-BTN-181): the repository policies — the `service:` writer check runs again at every snapshot, against the roles as they stand now. */ policies: Pick<Policies, 'serviceWriterDrift'> }) {}
+  constructor(private readonly c: { store: Store; requiredBars: (repo: string) => { course: string; leg: string }[]; /** §12.8 (B-145, R-BTN-181): the repository policies — the `service:` writer check runs again at every snapshot, against the roles as they stand now. */ policies: Pick<Policies, 'serviceWriterDrift'>; notifications: Pick<Conditions, 'notifyCore' | 'closeCore'> }) {}
 
   private rows<T>(q: string, ...p: unknown[]): T[] {
     return this.c.store.exec<T>(q, ...p).toArray();
@@ -262,7 +263,9 @@ export class Courses {
     const arena = types === undefined ? undefined : parseCapabilityTypes(types);
     const listed = JSON.stringify(registry.map((e) => e.id));
     this.c.store.exec('DELETE FROM courses WHERE repository_id = ? AND id NOT IN (SELECT value FROM json_each(?))', repo, listed);
-    this.c.store.exec('DELETE FROM course_refusals WHERE repository_id = ? AND course_id NOT IN (SELECT value FROM json_each(?))', repo, listed);
+    for (const { course_id } of this.rows<{ course_id: string }>('DELETE FROM course_refusals WHERE repository_id = ? AND course_id NOT IN (SELECT value FROM json_each(?)) RETURNING course_id', repo, listed)) {
+      this.c.notifications.closeCore(repo, 'baton.course-refused', course_id);
+    }
     const refused: string[] = [];
     // Each course's own faults first: its file, the owners' required bars, its schemas' prefix,
     // size and immutability.
@@ -326,6 +329,7 @@ export class Courses {
            ON CONFLICT (repository_id, course_id) DO UPDATE SET version = excluded.version, snapshot_sha = excluded.snapshot_sha,
              refused_at = excluded.refused_at, violations = excluded.violations`,
           repo, e.id, e.version, sha, now, JSON.stringify(storedViolations(violations)));
+        this.c.notifications.notifyCore(repo, 'baton.course-refused', e.id, { course: e.id, version: e.version });
         refused.push(e.id);
         continue;
       }
@@ -349,7 +353,9 @@ export class Courses {
         // the person legs the candidate query's SQL leaves out, as rule `person` refuses them.
         repo, e.id, e.version, JSON.stringify(e.course), JSON.stringify(legNeedsOf(e.course)), JSON.stringify(personLegsOf(e.course)), JSON.stringify(executorTypesOf(e.course)), e.min_runner_version,
         e.branch_pattern, e.previous_branch_pattern, JSON.stringify(e.facts));
-      this.c.store.exec('DELETE FROM course_refusals WHERE repository_id = ? AND course_id = ?', repo, e.id);
+      if (this.rows('DELETE FROM course_refusals WHERE repository_id = ? AND course_id = ? RETURNING course_id', repo, e.id).length) {
+        this.c.notifications.closeCore(repo, 'baton.course-refused', e.id);
+      }
       // Immutable: a schema already held has the same digest (schemaViolations), so it is kept.
       for (const x of e.schemas) {
         this.c.store.exec(`INSERT OR IGNORE INTO course_schemas (repository_id, id, course_id, digest, schema_json, posted_at, snapshot_sha) VALUES (?, ?, ?, ?, ?, ?, ?)`,

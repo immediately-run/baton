@@ -714,6 +714,7 @@ function applyBlocks(core: Pick<BatonCore, 'sql' | 'blocks' | 'noProgress' | 'co
   core.blocks.batch(() => {
     // A `baton:stalled` whose queued leg the snapshot posts other than waiting closes.
     core.conditions.settleStalled(r);
+    core.conditions.courseChanged(r);
     core.conditions.settleDependencies(r);
     core.noProgress.settleRepository(r, true);
     // The counts follow what is needed: a post that changed a ticket — its row (where `requires`

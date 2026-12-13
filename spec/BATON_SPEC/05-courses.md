@@ -154,7 +154,9 @@ Designs for this section that are not built are on the proposal page
 
     An unknown field is refused. A file that fails keeps the previous one in force, and the
     refusal is shown to the owner with its violations; with no earlier file in force the post
-    is refused.
+    is refused. A refused file or schema in an accepted post raises `baton.course-refused`
+    in the arena, with the course id and refused version, until a file is accepted or the
+    course leaves the registry.
   - **Edges carry no conditions.** Which outcome a leg reached is a git fact the station
     function evaluates (R-BTN-39), never part of the file. Parallel work inside a leg is the
     leg's own business; parallel tickets are children (R-BTN-86).
@@ -223,7 +225,9 @@ Designs for this section that are not built are on the proposal page
     (R-BTN-79), and matching rule 1 offers that leg alone. A queue is not a reservation: whoever
     claims passes every gate then. A person leg (R-BTN-116) may arrive while another leg is
     queued; it is never claimed.
-  - **Course changes** to a queued leg and an open want are R-BTN-64's.
+  - **Course changes** to a queued leg and an open want are R-BTN-64's. A queued leg stored
+    waiting on `course-changed` raises one arena `baton.course-changed` per course and leg,
+    closed when the last such wait clears.
 - **R-BTN-205 (the selector chooses the next leg).** `status: specified B-352 B-353 B-354 B-355 B-356 B-521 B-522`
   Which leg a ticket runs next, from the station Baton holds, is one function of the course's,
   judged over Baton's record, but for a person's leg (R-BTN-116) and a completed end's `next`
@@ -426,7 +430,8 @@ Designs for this section that are not built are on the proposal page
   transaction that changes it.
   - A leg's `max_queue` (1–10,000) is a **warning threshold**: a ticket always enters its
     queue. Depth above it raises `baton.queue-over`, closed when the depth is back within it.
-    Core never holds, refuses or reorders for it.
+    The arena condition carries `course`, `leg`, `depth` and `max_queue`; the courier notice
+    still issues on the crossing. Core never holds, refuses or reorders for it.
   - **Intake.** An arena's course is `closed` while any of its legs is over `max_queue`
     and `open` otherwise (logged `course-closed`, `course-opened`). While closed,
     recommendations leave out its new tickets (at `start` with an empty path). This is advice

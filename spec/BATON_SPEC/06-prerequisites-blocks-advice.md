@@ -136,7 +136,9 @@ Not built, each a design its rule below still states:
     join request may meet it (R-BTN-372, R-BTN-374), so no count of runners blocks it. Rows are rewritten only when a count
     crosses zero, for the tickets requiring the capability; a snapshot writing a ticket's
     `ticket_requires` writes its rows in the same transaction. One runner's answer is rule 4,
-    computed on the spot. Queue health reports aged work separately (R-BTN-79).
+    computed on the spot. After a capability block has stood for 24 hours, the alarm raises
+    one arena `baton.capability-missing` naming the capability. It closes when no aged block
+    for that capability remains. Queue health reports aged work separately (R-BTN-79).
   - **`found`.** A row a `blocked` end writes is `during-run`; every other row, including one
     present at the claim's start, is `before-start`.
   - Rows and the messages they cause count against the write budget (§2).

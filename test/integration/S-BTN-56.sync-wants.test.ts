@@ -293,7 +293,7 @@ describe(`S-BTN-56 sync wants (${HOST})`, () => {
     expect(await rows('SELECT mirror_acked_seq AS cursor FROM repositories WHERE id = ?', 'docs')).toEqual(before);
     expect(await usage()).toEqual(beforeUsage);
     await setClock(T0 + 30 * 60_000 + 1);
-    const listings = await withCore((c) => c.syncNeedsYou(c.now(), 'docs'));
+    const listings = await withCore((c) => c.syncDiagnostics(c.now(), 'docs'));
     expect(listings).toMatchObject({ sync_late: [{ kind: 'baton.sync-late' }], mirror_late: [{ kind: 'baton.mirror-late' }],
       forge_secret_missing: [{ kind: 'baton.forge-secret-missing', use: 'dispatch' }] });
     await mirrorCall('/v1/sync/events?after=10000');

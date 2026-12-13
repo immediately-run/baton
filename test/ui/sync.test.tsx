@@ -9,6 +9,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { ACTIONS, actionsFor } from '../../src/core/actions';
+import { BoardScreen } from '../../src/dashboard/screens/board/BoardScreen';
 import { SCREENS } from '../../src/core/screens';
 import { commitHref, sinceOf, SyncScreen, type SyncView } from '../../src/dashboard/screens/sync/SyncScreen';
 import type { Action } from '../../src/dashboard/lib/types';
@@ -103,10 +104,9 @@ describe('the Sync screen (B-220)', () => {
     expect(screen.getByText('refused and held')).toBeDefined();
   });
 
-  it('Cut over and Confirm adoption open the confirm dialog and send confirm: true; nothing forces a resync', async () => {
-    const adoptions = [{ ticket_id: 'docs:R3-9001', claim_id: 12, runner_id: 5, requested_at: NOW - 30_000, hostname: 'vm-a', session_name: 's-vm-a', legacy_session: 'item-R3-9001' }];
-    const { calls } = draw(view({ mode: { mode: 'shadow', cutover_at: null }, adoptions, allowed: ['repo.resync', 'repo.cutover', 'adoption.confirm'] }), {
-      'POST /v1/ui/cutover': { ok: true }, 'POST /v1/ui/adoptions/docs%3AR3-9001/confirm': { ok: true },
+  it('Cut over opens the confirm dialog and sends confirm: true; nothing forces a resync', async () => {
+    const { calls } = draw(view({ mode: { mode: 'shadow', cutover_at: null }, allowed: ['repo.resync', 'repo.cutover'] }), {
+      'POST /v1/ui/cutover': { ok: true },
     });
     expect(await screen.findByText('SHADOW')).toBeDefined();
     fireEvent.click(screen.getByRole('button', { name: 'Cut a repository over…' }));
@@ -116,18 +116,27 @@ describe('the Sync screen (B-220)', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cut a repository over' }));
     await waitFor(() => expect(posts(calls)).toEqual([['/v1/ui/cutover', { repository: 'docs', confirm: true }]]));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // No entry forces a resync, and the page says why.
+    expect(ACTIONS.filter((a) => a.ui?.view.includes('repository/sync')).map((a) => a.id).sort()).toEqual(['repo.accept-post', 'repo.cutover', 'repo.resync']);
+    expect(screen.queryByRole('button', { name: /[Ff]orc/ })).toBeNull();
+    expect(screen.getByText(/Forcing the head onto a rewritten history is not built/).textContent).toContain('R-BTN-11');
+  });
+
+  it('confirms a pending adoption from Running on the Board', async () => {
+    const adoptions = [{ ticket_id: 'docs:R3-9001', claim_id: 12, runner_id: 5, requested_at: NOW - 30_000, hostname: 'vm-a', session_name: 's-vm-a', legacy_session: 'item-R3-9001' }];
+    const { calls } = mockFetch({
+      '/v1/repositories/docs/board': { running_diagnostics: { adoptions, fence_pending: [], unacknowledged_releases: [] } },
+      'POST /v1/ui/adoptions/docs%3AR3-9001/confirm': { ok: true },
+    });
+    renderWithShell(<BoardScreen {...props} />, { actions, repos, now: NOW });
     // The adoption names the requesting runner as the read shows it, in the row and the dialog.
-    const section = screen.getByRole('heading', { name: 'Adoptions' }).closest('section') as HTMLElement;
+    const section = (await screen.findByRole('heading', { name: 'Adoptions' })).closest('section') as HTMLElement;
     expect(section.textContent).toContain('by s-vm-a on vm-a (runner 5)');
     fireEvent.click(within(section).getByRole('button', { name: 'Confirm an adoption…' }));
     const second = await screen.findByRole('dialog');
     expect(second.textContent).toContain('s-vm-a');
     fireEvent.click(within(second).getByRole('button', { name: 'Confirm an adoption' }));
     await waitFor(() => expect(posts(calls).at(-1)).toEqual(['/v1/ui/adoptions/docs%3AR3-9001/confirm', { confirm: true }]));
-    // No entry forces a resync, and the page says why.
-    expect(ACTIONS.filter((a) => a.ui?.view.includes('repository/sync')).map((a) => a.id).sort()).toEqual(['adoption.confirm', 'repo.accept-post', 'repo.cutover', 'repo.resync']);
-    expect(screen.queryByRole('button', { name: /[Ff]orc/ })).toBeNull();
-    expect(screen.getByText(/Forcing the head onto a rewritten history is not built/).textContent).toContain('R-BTN-11');
   });
 
   it('a read that allows none draws no control, whatever the registry lists; an owner’s read has no adoptions section', async () => {

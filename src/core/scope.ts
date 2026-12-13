@@ -175,7 +175,7 @@ export class Scope {
   }
 
   /** §14 Needs you: every open finding, oldest first. */
-  needsYou(): ScopeFindingView[] {
+  openFindings(): ScopeFindingView[] {
     return this.rows<{ id: number; repository_id: string; ticket_id: string | null; claim_id: number | null; kind: 'scope-exceeded' | 'unclaimed-write'; target: string; detail_json: string; raised_at: number; updated_at: number }>(
       `SELECT id, repository_id, ticket_id, claim_id, kind, target, detail_json, raised_at, updated_at FROM scope_findings
        WHERE resolved_at IS NULL ORDER BY updated_at, id`).map((r) => {

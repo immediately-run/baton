@@ -157,7 +157,7 @@ describe('the tenant screens, part two (B-215)', () => {
     ],
     day: { day: '2026-11-20', requests: 25000, rows_written: 1200, limits: { requests: 100000, rows_written: 100000 } },
     live_claims: 2, frozen_at: null, sealed_at: null,
-    needs_you: { keys: { refused: HOSTILE, revoked_listed: ['SHA256:gone'] }, capacity: [{ figure: 'burst_in_5s', value: 86, envelope: 100 }] },
+    diagnostics: { keys: { refused: HOSTILE, revoked_listed: ['SHA256:gone'] }, capacity: [{ figure: 'burst_in_5s', value: 86, envelope: 100 }] },
     not_built: { storage_bytes: 'B-202' }, server_time: T,
   };
 
@@ -217,7 +217,7 @@ describe('the tenant screens, part two (B-215)', () => {
   });
 
   it('/state says nothing needs an administrator when nothing does, and shows a freeze', async () => {
-    mockFetch({ '/v1/admin/tenant': { ...tenant, needs_you: { keys: null, capacity: [] }, frozen_at: T } });
+    mockFetch({ '/v1/admin/tenant': { ...tenant, diagnostics: { keys: null, capacity: [] }, frozen_at: T } });
     const { container } = renderWithShell(<StateScreen {...at('tenant/state')} />, { repos });
     expect(await screen.findByText(/Nothing: the runner key list seeded/)).toBeDefined();
     expect(container.querySelector('.band-warn')?.textContent).toContain('Frozen 2026-11-20 12:00 UTC');

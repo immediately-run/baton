@@ -1,7 +1,7 @@
 // root.test.tsx — B-208: the root screen and the overview strip, both from `GET
 // /v1/repositories` alone. The cards order by `needs_you` descending, then id; an
 // administrator's `seed_owners` notice; an owner's single repository goes to its board; the
-// strip's three links, the SHADOW mark, the "conditions" label and no link to removed Goals; a
+// strip's three links, the SHADOW mark, the "needs you" label and no link to removed Goals; a
 // hostile forge path is text; an empty list says which CLI line fills it.
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
@@ -36,8 +36,8 @@ describe('the root screen (B-208 item 1)', () => {
     const ops = within(cards[0]);
     expect(ops.getByRole('link', { name: 'ops' }).getAttribute('href')).toBe('/repositories/ops/board');
     expect(ops.getByText('SHADOW')).toBeDefined();
-    expect(cards[0].querySelector('.repo-counts')?.textContent).toBe('running now 1 · ready 9 · conditions 4');
-    expect(ops.getByRole('link', { name: /^conditions/ }).getAttribute('href')).toBe('/repositories/ops/conditions');
+    expect(cards[0].querySelector('.repo-counts')?.textContent).toBe('running now 1 · ready 9 · needs you 4');
+    expect(ops.getByRole('link', { name: /^needs you/ }).getAttribute('href')).toBe('/repositories/ops/conditions');
     expect(cards[0].textContent).toContain('cabec94c');
     expect(cards[0].textContent).toContain('2 alive of 5');
     expect(cards[0].textContent).toContain('course-a, course-b');
@@ -98,12 +98,10 @@ describe('the overview strip (B-208 item 2)', () => {
   it('draws the three counts as links, the head and the SHADOW mark, from the row alone', () => {
     const { container } = renderWithShell(<Strip row={repoRow('docs', { mode: 'shadow', running: 2, ready: 5, needs_you: 3 })} />);
     const strip = within(container.querySelector('nav.strip') as HTMLElement);
-    expect(container.querySelector('.strip-counts')?.textContent).toBe('running now 2·ready 5·conditions 3');
+    expect(container.querySelector('.strip-counts')?.textContent).toBe('running now 2·ready 5·needs you 3');
     expect(strip.getByRole('link', { name: 'running now 2' }).getAttribute('href')).toBe('/repositories/docs/board');
     expect(strip.getByRole('link', { name: 'ready 5' }).getAttribute('href')).toBe('/repositories/docs/tickets');
-    // Labelled "conditions" until B-57: the count is open conditions only (B-204).
-    expect(strip.getByRole('link', { name: 'conditions 3' }).getAttribute('href')).toBe('/repositories/docs/conditions');
-    expect(strip.queryByText(/needs you/)).toBeNull();
+    expect(strip.getByRole('link', { name: 'needs you 3' }).getAttribute('href')).toBe('/repositories/docs/conditions');
     expect(strip.getByText('SHADOW')).toBeDefined();
     expect(container.textContent).toContain('head cabec94c');
     expect(container.textContent).toMatch(/received 1 min ago/);
@@ -130,6 +128,6 @@ describe('the overview strip (B-208 item 2)', () => {
 
   it('draws a count the row does not carry as a dash, never a zero', () => {
     const { container } = renderWithShell(<Strip row={{ id: 'docs' }} />);
-    expect(container.querySelector('.strip-counts')?.textContent).toBe('running now —·ready —·conditions —');
+    expect(container.querySelector('.strip-counts')?.textContent).toBe('running now —·ready —·needs you —');
   });
 });
