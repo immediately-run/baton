@@ -3,17 +3,20 @@ import { randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseArgs as parseDoctorArgs } from 'node:util';
+import { parseArgs as parseDoctorArgs, stripVTControlCharacters } from 'node:util';
 import { DEFAULT_URL } from '../client/config.mjs';
 import { clientVersion, workingTreeOf } from '../client/version.mjs';
 import { signingKey } from '../client/sign.mjs';
 import { parseApiKeyLine } from '../core/auth';
+import { isCapabilityName } from '../core/validate';
 import { compareVersions, parseClientVersions, parseVersion } from '../shared/versions.mjs';
 import { runnerHome } from '../defaults/homes';
 import { splitWords } from '../defaults/agent-words';
+import { resolveSyncAuth } from '../defaults/sync';
 import { envAuth } from './api';
-import { LEG_PROCESS, loadExecutor } from './executor';
-import { hostCapabilityChecks, hostMaskEnv, namedAgentCommand, parseRunArgs } from './main';
+import { LEG_PROCESS, loadExecutor, type Handle } from './executor';
+import { startObserved } from './lifecycle';
+import { hostRunnerConfig, hostMaskEnv, namedAgentCommand, parseRunArgs, runnerExecutorSource } from './main';
 import { maskLegOutput, namesASecret, runnerConfigPath, secretValues } from './mask';
 
 const GUIDE = 'docs/runbooks/baton-doctor.mdx';
@@ -21,9 +24,10 @@ const USAGE = 'Usage: baton doctor [--role admin|owner|runner|sync] [--json] [-i
 type Row = { check: string; status: 'pass' | 'fail' | 'unchecked'; detail?: string; fix?: string };
 type Add = (check: string, ok: boolean | undefined, detail?: string, fix?: string) => void;
 
-function command(file: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, requireOutput = false) {
+function command(file: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, expected?: string) {
   return new Promise<boolean>((resolve) => {
-    execFile(file, args, { cwd, env, timeout: 60_000, killSignal: 'SIGKILL' }, (error, stdout) => resolve(!error && (!requireOutput || !!stdout.trim()))).stdin?.end();
+    execFile(file, args, { cwd, env, timeout: 60_000, killSignal: 'SIGKILL' },
+      (error, stdout) => resolve(!error && (expected === undefined || stripVTControlCharacters(stdout).trim() === expected))).stdin?.end();
   });
 }
 
@@ -39,19 +43,20 @@ async function probe<T>(run: (signal: AbortSignal) => Promise<T>): Promise<T> {
 
 function promptProbeArgs(configured: string) {
   const [file, ...args] = splitWords(configured);
-  const prompt = 'Answer with the single word: ready';
+  const expected = 'ready';
   // Never run an arbitrary checkout command with the operator's environment.
   if (file !== 'claude' && file !== 'opencode') return undefined;
   const modelFlag = args.findIndex((arg) => arg === '--model' || arg.startsWith('--model=') || (file === 'opencode' && arg === '-m'));
   const model = modelFlag < 0 ? undefined : args[modelFlag].startsWith('--model=') ? args[modelFlag].slice(8) : args[modelFlag + 1];
   if (modelFlag >= 0 && (!model || !/^[A-Za-z0-9][A-Za-z0-9._:/@-]*$/.test(model))) return undefined;
-  return { file, args: [...(file === 'claude' ? ['-p'] : ['run', '--standalone']), ...(model ? ['--model', model] : []), prompt] };
+  return { file, expected, args: [...(file === 'claude' ? ['-p'] : ['run', '--standalone']), ...(model ? ['--model', model] : []), `Answer with the single word: ${expected}`] };
 }
 
 async function runnerChecks(add: Add, options: ReturnType<typeof parseRunArgs>, home: string, scratch: string,
-  env: NodeJS.ProcessEnv, checks: ReturnType<typeof hostCapabilityChecks>, capabilities: string[]) {
+  env: NodeJS.ProcessEnv, hostConfig: ReturnType<typeof hostRunnerConfig>, capabilities: string[]) {
+  const { checks } = hostConfig;
   const failures: { file: string; status: number | null }[] = [];
-  const executor = await probe(() => loadExecutor(options.executor, {
+  const executor = await probe(() => loadExecutor(runnerExecutorSource(options, hostConfig), {
     log: () => {}, wrapper: LEG_PROCESS, node: process.execPath,
     authenticationFailure: (file, status) => { failures.push({ file, status }); },
   })).catch(() => undefined);
@@ -71,13 +76,21 @@ async function runnerChecks(add: Add, options: ReturnType<typeof parseRunArgs>, 
           ok = await probe((signal) => executor.authenticationHealth!([name], signal));
         }
         if (ok === undefined && /^sandbox(?::|$)/.test(name)) {
-          const cleanup = executor.start({ brief: { kind: 'leg', session_id: `leg-doctor-${randomUUID()}`, checkout: scratch,
-            paths: [], wrapper: LEG_PROCESS, env: {}, scope: [] } }).then((handle) => executor.stop(handle, 'doctor'));
+          let stopped = false;
+          const stop = async (handle: Handle, reason: string) => {
+            await executor.stop(handle, reason);
+            stopped = true;
+          };
+          const cleanup = startObserved(executor, { brief: { kind: 'leg', session_id: `leg-doctor-${randomUUID()}`, checkout: scratch,
+            paths: [], wrapper: LEG_PROCESS, env: {}, scope: [] } }, undefined, (handle) => stop(handle, 'not-ready'))
+            .then((handle) => stop(handle, 'doctor'));
           try { await probe(() => cleanup); ok = true; }
           catch {
             ok = false;
-            // Executor API 1 cannot cancel start/stop; wait once more for a late handle.
-            await probe(() => cleanup).catch(() => { detail = 'Sandbox cleanup not confirmed; inspect the executor'; });
+            // Start cannot be cancelled; allow a late handle to be stopped as well.
+            if (!stopped) await probe(() => cleanup).catch(() => {
+              if (!stopped) detail = 'Sandbox cleanup not confirmed; inspect the executor';
+            });
           }
         }
       } catch { ok = false; }
@@ -92,7 +105,7 @@ async function runnerChecks(add: Add, options: ReturnType<typeof parseRunArgs>, 
       if (name === 'llm-call') {
         let invocation;
         try { invocation = promptProbeArgs(namedAgentCommand(home) || options.harness.agentCommand); } catch { /* Custom command. */ }
-        if (invocation) ok = await command(invocation.file, invocation.args, scratch, env, true);
+        if (invocation) ok = await command(invocation.file, invocation.args, scratch, env, invocation.expected);
         else detail = 'Configure a runner.json check for this agent command';
         fix = `Check the harness login and model; see ${GUIDE}`;
       }
@@ -155,20 +168,20 @@ export async function doctorMain(argv: string[], fetchImpl = fetch, env = proces
       .flatMap((key) => { const value = flags[key]; return value === undefined ? [] : [`--${key}`, value]; }), env);
     const repository = options.repository;
     const config = options.config ?? runnerConfigPath(env);
-    let checks: ReturnType<typeof hostCapabilityChecks>;
+    let hostConfig: ReturnType<typeof hostRunnerConfig> = {};
     let home = options.home;
     if (role === 'runner') {
       try {
         home = runnerHome(home, env);
         maskEnv = hostMaskEnv(() => {}, env, config);
-        checks = hostCapabilityChecks(config, home, env, !!options.config);
+        hostConfig = hostRunnerConfig(config, home, env, !!options.config);
         add('runner config', true);
         const missing = Object.keys(env).filter((name) => env[name] && namesASecret(name) && !maskEnv.includes(name)).sort();
         add('mask_env', !missing.length, missing.join(', '), `List these names in runner.json mask_env; see ${GUIDE}`);
       } catch { add('runner config', false, undefined, `Check that runner.json is valid and outside the checkout; see ${GUIDE}`); }
     }
 
-    const origin = flags.url ?? env.BATON_URL ?? checks?.origin ?? DEFAULT_URL;
+    const origin = flags.url ?? env.BATON_URL ?? hostConfig.checks?.origin ?? DEFAULT_URL;
     const path = role === 'owner' ? `/v1/owner/${encodeURIComponent(repository)}/doctor` : `/v1/${role}/doctor`;
     let url: URL | undefined;
     try {
@@ -183,7 +196,10 @@ export async function doctorMain(argv: string[], fetchImpl = fetch, env = proces
     const client = clientVersion();
     let headers: Record<string, string> | undefined;
     try {
-      if (maySign && url) headers = envAuth(credentialEnv, (material) => {
+      if (url && role === 'sync') {
+        const auth = await resolveSyncAuth(url.origin, { syncKey: flags.identity }, env, fetchImpl);
+        headers = auth('GET', url.href, '', null);
+      } else if (maySign && url) headers = envAuth(credentialEnv, (material) => {
         const file = join(scratch, 'identity');
         writeFileSync(file, `${material.trim()}\n`, { mode: 0o600 });
         return file;
@@ -199,8 +215,11 @@ export async function doctorMain(argv: string[], fetchImpl = fetch, env = proces
     add('origin', reachable, response && `HTTP ${response.status}`, `Check BATON_URL and its network or proxy; see ${GUIDE}`);
     add('CLI version', !!versions && compareVersions(client.replace(/^baton\//, ''), versions.recommended) >= 0,
       versions ? `${client}; recommended ${versions.recommended}` : undefined, `Use the recommended @immediately-run/baton release; see ${GUIDE}`);
-    const target = keyFile ?? (env.BATON_KEY ? 'BATON_KEY' : env.BATON_TOKEN ? 'BATON_TOKEN' : 'BATON_KEY_FILE');
-    add('key readable', !!headers, target, maySign ? `Check -i KEY or BATON_KEY_FILE and its signer; see ${GUIDE}` : 'Run a released CLI (or pass --dev for development)');
+    const target = role === 'sync' ? flags.identity ?? (env.BATON_SYNC_KEY ? 'BATON_SYNC_KEY' : env.BATON_SYNC_TOKEN !== undefined ? 'BATON_SYNC_TOKEN' : 'Actions OIDC')
+      : keyFile ?? (env.BATON_KEY ? 'BATON_KEY' : env.BATON_TOKEN ? 'BATON_TOKEN' : 'BATON_KEY_FILE');
+    const keyFix = role === 'sync' ? 'Check -i KEY, BATON_SYNC_KEY, BATON_SYNC_TOKEN or the workflow\'s id-token: write permission'
+      : 'Check -i KEY or BATON_KEY_FILE and its signer';
+    add('key readable', !!headers, target, maySign ? `${keyFix}; see ${GUIDE}` : 'Run a released CLI (or pass --dev for development)');
     const data = await response?.json().catch(() => null);
     const known = !!headers && response?.status === 200 && !!data && (role === 'runner' ? typeof data.hostname === 'string' && Array.isArray(data.capabilities)
       : role === 'sync' ? data.repository === repository : role === 'owner' ? Array.isArray(data.broken_floors) : !!data.settings && Array.isArray(data.owners));
@@ -209,11 +228,11 @@ export async function doctorMain(argv: string[], fetchImpl = fetch, env = proces
     if (role === 'runner') {
       if (known) {
         add('runner hostname', options.hostname === data.hostname, undefined, `Set BATON_HOSTNAME to the grant's hostname; see ${GUIDE}`);
-        const ungranted = options.capabilities?.filter((name) => /^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,127}$/.test(name) && !data.capabilities.includes(name));
+        const ungranted = options.capabilities?.filter((name) => isCapabilityName(name) && !data.capabilities.includes(name));
         if (ungranted?.length) add('runner declaration', false, ungranted.join(', '), `Narrow --capabilities to the grant or ask the owner to update it; see ${GUIDE}`);
       }
       if (!rows.some((row) => row.check === 'runner config' && row.status === 'fail')) {
-        await runnerChecks(add, options, home, scratch, env, checks, known ? data.capabilities.filter((name: unknown) => typeof name === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,127}$/.test(name)) : []);
+        await runnerChecks(add, options, home, scratch, env, hostConfig, known ? data.capabilities.filter((name: unknown) => typeof name === 'string' && isCapabilityName(name)) : []);
       }
     } else if (known && role === 'owner') {
       const interval = Number(flags['sync-interval-s'] ?? env.BATON_SYNC_INTERVAL_S ?? 900);

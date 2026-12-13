@@ -812,8 +812,8 @@ async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promis
   const batonJsonPath = join(root, '.baton', 'baton.json');
   if (!existsSync(batonJsonPath)) throw new Error(`${root} has no .baton/baton.json — run \`baton repo init\` first`);
   const url = args.url ?? (JSON.parse(readFileSync(batonJsonPath, 'utf8')) as BatonJson).baton_url ?? DEFAULT_URL;
-  const syncKey = args.auth ? undefined : args.syncKey;
-  const auth = args.auth ?? (syncKey ? syncKeyAuth(syncKey) : bearerAuth(args.token ?? process.env.BATON_SYNC_TOKEN ?? (await actionsToken(url))));
+  const syncKey = args.auth ? undefined : args.syncKey ?? (process.env[SYNC_KEY_ENV] || undefined);
+  const auth = args.auth ?? await resolveSyncAuth(url, { syncKey, token: args.token });
   // R-BTN-197 (B-254): the sync is a client of the API in its own right (the rule lists a
   // person's command, a runner and a sync), so its calls say their version and its warning
   // names it a sync, never a runner.
@@ -942,13 +942,23 @@ async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promis
   return outcome === 'advanced' || outcome === 'confirmed' || outcome === 'held' ? 0 : 1;
 }
 
+/** Resolve the sync credential without requesting an observation or posting a snapshot. */
+export async function resolveSyncAuth(origin: string, { syncKey, token }: Pick<SyncArgs, 'syncKey' | 'token'> = {},
+  env = process.env, fetchImpl = fetch): Promise<Auth> {
+  const file = syncKey ?? (env[SYNC_KEY_ENV] || undefined);
+  if (file) return syncKeyAuth(file);
+  return bearerAuth(token ?? env.BATON_SYNC_TOKEN ?? await actionsToken(origin, env, fetchImpl));
+}
+
 /** This workflow run's GitHub Actions OIDC token for Baton (R-BTN-15), audience Baton's origin
  * (R-BTN-56); null outside Actions. The workflow grants `id-token: write`. */
-async function actionsToken(audience: string): Promise<string | null> {
-  const url = process.env.ACTIONS_ID_TOKEN_REQUEST_URL;
-  const bearer = process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
+async function actionsToken(audience: string, env: NodeJS.ProcessEnv, fetchImpl: typeof fetch): Promise<string | null> {
+  const url = env.ACTIONS_ID_TOKEN_REQUEST_URL;
+  const bearer = env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
   if (!url || !bearer) return null;
-  const res = await fetch(`${url}&audience=${encodeURIComponent(audience)}`, { headers: { Authorization: `Bearer ${bearer}` }, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+  const endpoint = new URL(url);
+  endpoint.searchParams.set('audience', audience);
+  const res = await fetchImpl(endpoint, { headers: { Authorization: `Bearer ${bearer}` }, redirect: 'manual', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
   if (!res.ok) throw new Error(`the Actions OIDC token request answered ${res.status}`);
   return ((await res.json()) as { value: string }).value;
 }

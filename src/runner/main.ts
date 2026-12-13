@@ -61,9 +61,9 @@ export interface RunArgs {
    * nonce beside the ticket, the leg's local command, and the leg child's stderr drained
    * into the log — where the stub reports the agent_command it resolved. */
   verbose: boolean;
-  /** R-BTN-107 (B-184): the executor source the runner's host chose — `--executor`, else the
-   *  host's `BATON_EXECUTOR`, else `builtin`. Never read from a checkout. */
+  /** R-BTN-107: `--executor` overrides `BATON_EXECUTOR`; the host file and builtin are fallbacks. */
   executor: string;
+  executorExplicit: boolean;
   /** R-BTN-4, R-BTN-72 (B-188): `--concurrency <k>` — how many claims the runner holds at once,
    *  1 to 32, default 1 (one claim in the home checkout, as before); each claim beside another
    *  works in a clone of its own. */
@@ -86,7 +86,8 @@ export function parseRunArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
     session: env.BATON_SESSION ?? `run-${Math.random().toString(16).slice(2, 10)}`,
     repository: env.BATON_REPOSITORY ?? 'docs', hostname: env.BATON_HOSTNAME ?? hostname(),
     capabilities: null, beatEvery: 2 * 60_000, testHarness: false, verbose: false, locks: {},
-    executor: env.BATON_EXECUTOR ?? 'builtin', concurrency: 1, restartWhenBehind: false,
+    executor: env.BATON_EXECUTOR ?? 'builtin', executorExplicit: env.BATON_EXECUTOR !== undefined,
+    concurrency: 1, restartWhenBehind: false,
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -106,7 +107,7 @@ export function parseRunArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
     else if (a === '--repository') out.repository = value();
     else if (a === '--hostname') out.hostname = value();
     else if (a === '--course') out.course = value();
-    else if (a === '--executor') out.executor = value();
+    else if (a === '--executor') { out.executor = value(); out.executorExplicit = true; }
     else if (a === '--legs') {
       const legs = [...new Set(value().split(',').map((leg) => leg.trim()))];
       if (legs.length > 50 || legs.some((leg) => !/^[a-z][a-z0-9-]{0,39}$/.test(leg))) throw new Error('--legs: 1 to 50 comma-separated leg names');
@@ -551,15 +552,24 @@ export function hostMaskEnv(log: (line: string) => void, env: NodeJS.ProcessEnv 
   return maskEnv;
 }
 
-export function hostCapabilityChecks(path: string, home: string, env: NodeJS.ProcessEnv, required = false) {
-  if (!required && !existsSync(path)) return undefined;
+export function hostRunnerConfig(path: string, home: string, env: NodeJS.ProcessEnv, required = false) {
+  if (!required && !existsSync(path)) return {};
   const file = realpathSync(path);
-  if (underBatonDirectory(file)) throw new Error('runner capability checks must be configured outside .baton');
+  if (underBatonDirectory(path) || underBatonDirectory(file)) throw new Error('runner host configuration must be outside .baton');
   const config: unknown = JSON.parse(readFileSync(file, 'utf8'));
-  if (!config || typeof config !== 'object' || !('capabilities' in config)) return undefined;
-  const fromCheckout = relative(realpathSync(home), file);
-  if (!isAbsolute(fromCheckout) && fromCheckout !== '..' && !fromCheckout.startsWith(`..${sep}`)) throw new Error('runner capability checks must be configured outside the checkout');
-  return capabilityChecks(config, dirname(file), env);
+  if (!config || typeof config !== 'object' || (!('capabilities' in config) && !('executor' in config))) return {};
+  const inside = (root: string, candidate: string) => {
+    const fromCheckout = relative(root, candidate);
+    return !isAbsolute(fromCheckout) && fromCheckout !== '..' && !fromCheckout.startsWith(`..${sep}`);
+  };
+  if (inside(home, path) || inside(realpathSync(home), file)) throw new Error('runner capability checks and executor must be configured outside the checkout');
+  const executor = 'executor' in config ? config.executor : undefined;
+  if (executor !== undefined && (typeof executor !== 'string' || !executor.trim())) throw new Error('runner.json executor must be a non-empty source');
+  return { executor, checks: 'capabilities' in config ? capabilityChecks(config, dirname(file), env) : undefined };
+}
+
+export function runnerExecutorSource(args: Pick<RunArgs, 'executor' | 'executorExplicit'>, config: ReturnType<typeof hostRunnerConfig>): string {
+  return args.executorExplicit ? args.executor : config.executor ?? args.executor;
 }
 
 /** The one place `~/.cache/immediately-run` is materialised for a cloud key (§6.4). */
@@ -680,7 +690,9 @@ export async function runMain(argv: string[], io: { log?: (l: string) => void; f
   // none. A path (a value with `/` or naming an existing directory) keeps R-BTN-131's meaning.
   const home = runnerHome(a.home);
   const configPath = a.config ?? runnerConfigPath();
-  const checks = hostCapabilityChecks(configPath, home, io.env ?? process.env, !!a.config);
+  const hostConfig = hostRunnerConfig(configPath, home, io.env ?? process.env, !!a.config);
+  const { checks } = hostConfig;
+  const executorSource = runnerExecutorSource(a, hostConfig);
   if (checks) {
     if (checks.origin && !process.env.BATON_URL && !argv.includes('--url')) a.url = checks.origin;
     a.capabilities = a.capabilities?.filter((name) => checks.names.includes(name)) ?? checks.names;
@@ -703,7 +715,7 @@ export async function runMain(argv: string[], io: { log?: (l: string) => void; f
   const adapter = a.harness;
   const runtimeAdapter = !HARNESS_ADAPTERS.includes(adapter);
   const paths = typeof adapter.activityPaths === 'function' ? undefined : adapter.activityPaths;
-  if (runtimeAdapter && paths === undefined && a.executor !== 'builtin') {
+  if (runtimeAdapter && paths === undefined && executorSource !== 'builtin') {
     throw new Error(`runtime harness ${adapter.name} uses an activityPaths callback, which requires the builtin executor; declare activityPaths as an array of paths or { env, path? } entries for other executors`);
   }
   if (agentCommand) say(`baton: .baton/baton.json names no agent_command — the legs will run the ${a.harness.name} command (--harness)`);
@@ -811,8 +823,8 @@ export async function runMain(argv: string[], io: { log?: (l: string) => void; f
   const transport = io.transport ?? ((req: Request) => fetch(req));
   // R-BTN-107 (B-184): the executor the host chose, loaded before any claim — a pinned bundle
   // whose digest does not match, or a source not built, refuses to start.
-  const executor = await loadExecutor(a.executor, { log: say, wrapper: LEG_WRAPPER, node: process.execPath });
-  if (a.executor !== 'builtin') say(`baton: executor ${executor.source}${executor.digest ? ` sha256:${executor.digest}` : ''}${executor.provides.length ? `, provides ${executor.provides.join(', ')}` : ''}`);
+  const executor = await loadExecutor(executorSource, { log: say, wrapper: LEG_WRAPPER, node: process.execPath });
+  if (executorSource !== 'builtin') say(`baton: executor ${executor.source}${executor.digest ? ` sha256:${executor.digest}` : ''}${executor.provides.length ? `, provides ${executor.provides.join(', ')}` : ''}`);
   runner = new Runner({
     executor,
     api: new BatonApi({ url: a.url, transport, auth }, say),
