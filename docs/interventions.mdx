@@ -6389,3 +6389,16 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** #871 declares the output schema `std:head-question@1` on `run-tests`. The server refuses a claim to a runner whose heartbeat lacks a schema the leg declares (`src/core/gates.ts:207`), and CLI 198d271f, on both hosts, lacks it. Once that course is in force, neither host could claim a `run-tests` leg. Read from the code and the schema lists, not run.
 - **Resolution:** on the owner's "yes", held B-529 in Baton at 06:37. Its merge leg was already running on vltava2 (since about 06:00), and a hold does not stop a running leg. #871 was still open then. The merge agent then declined it, because it changes `.baton/`; no retry until the cutover.
 - **Autonomous handling:** refuse at review, or at the post, a course whose runner legs declare a schema that no active runner has; no ticket yet.
+
+## 2026-12-13 06:50 — four implement legs stopped; B-116 retried
+
+- **Host:** bering
+- **Tickets:** B-116, B-117, B-410, B-420, B-589
+- **Why it was needed:** three implement legs ended `contract-output` without a ticket PR, and one named a dependency.
+- **Resolution:**
+  - **B-116:** the agent stopped with the work unpushed and asked whether to go on. Answered `retry` (condition 1840).
+  - **B-117:** not retried. It measures Claude Code cloud sessions, which its OpenCode leg cannot reach; it needs a person (condition 1837). Put to the owner.
+  - **B-410:** not retried. The agent opened a design as draft PR #877 for the owner's ruling; implementation follows its merge (condition 1843).
+  - **B-420:** not answered. It needs a verified human merge actor, which B-140 owns (condition 1841). Put to the owner.
+  - **#836 (B-589)** merged at 06:41 as 9adcce35 after a green full suite. The ticket closed at `fixed`, not `merged` (condition 1846, `missing-next`); nothing depends on it.
+- **Autonomous handling:** a leg that ends with a question and unpushed work should be continued, not held; a leg that opens a design PR needs an outcome of its own. No tickets yet.
