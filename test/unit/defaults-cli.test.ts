@@ -1871,7 +1871,16 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       }
       conclusions = ['success', 'neutral', 'skipped'];
       expect(await stub.run(waived)).toMatchObject({ next: 'review', tests: 'waived' });
-      expect(await stub.run(withSibling(mergeCtx))).toMatchObject({ next: 'merge', tests: 'waived' });
+      // S-BTN-434: the forge serves checks only for the sibling. An exact-head waiver
+      // skips local tests but cannot authorize a merge agent for the unverified home candidates.
+      const launched = join(bin, 'merge-agent-launched');
+      const wrapper = join(bin, 'merge-wrapper.mjs');
+      writeFileSync(wrapper, `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(launched)}, '');\n`);
+      vi.stubEnv('BATON_AGENT_WRAPPER', `node ${JSON.stringify(wrapper)}`);
+      await expect(merge.run(waivedMerge)).rejects.toMatchObject({
+        type: 'error.blocked', message: expect.stringContaining('no base-bound landing operation'),
+      });
+      expect(existsSync(launched)).toBe(false);
       vi.stubGlobal('fetch', vi.fn(async () => Response.json(pulls)));
 
       pulls[1].head.sha = main;

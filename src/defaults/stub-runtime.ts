@@ -537,7 +537,8 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         'Several mapped PRs are still open and their current heads have no test waiver. Choose retest to run the gate again, or fix.');
       const ci = await liveSiblingCi(gateAsk(ctx, entry, repositories, ticketText), legRun);
       if (ci !== 'green') return { reached: ctx.claim.station, next: ci === 'red' ? 'fix' : null, suspend: true, tests: 'waived' };
-      text = `${text ?? ''}\n\nThe owner waived the home test gate only for these PR heads: ${gateHeads(selected).join(', ')}. Do not merge any other home head. Use the forge expected-head check for each merge, and stop if any head changed or the open set changed outside your merges.\n`;
+      // The waiver skips local tests, not the requirement to land a tested base/head pair.
+      throw new LegError('error.blocked', `refusing to merge: the local test waiver for ${gateHeads(selected).join(', ')} does not provide base-bound check evidence, and this launcher has no base-bound landing operation`);
     } else if (selected) {
       // A claim can outlive a sync observation. Test the live pair rather than trusting a
       // trailer that this process cannot match to Baton's record of a completed gate run.
