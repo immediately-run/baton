@@ -1,0 +1,22 @@
+---
+title: B-462 review round 4
+description: Findings and disposition for the default-branch recovery change.
+---
+
+[Round 4](https://github.com/immediately-run/baton/pull/564#pullrequestreview-6146781873) reviewed
+`338d79ba89e449342352b9d7b8f000ab68f2487a` and asked for changes.
+
+- [Raw object capture can abort suspension](https://github.com/immediately-run/baton/pull/564#discussion_r4766406756):
+  The handoff fits larger objects within the forge comment limit and falls back to a SHA locator
+  if Git cannot supply the bytes. S-BTN-372 covers a large commit whose REST record disappears
+  and a non-fetchable Git object whose parents are still available through REST after the ref
+  disappears. If both raw capture and the first sync's REST lookup fail, a locator alone cannot
+  establish a wait; sync must still verify the parents and check conclusions independently.
+- [Head-attached Actions failure](https://github.com/immediately-run/baton/pull/564#discussion_r4766406741):
+  Still open, as in [round 3](./B-462-round-3.mdx). Run 46778512865 does not expose the tested
+  merge SHA through the available metadata. Supporting that run shape needs candidate-bound proof
+  from the forge or workflow. No workflow changed.
+- [Green candidate cannot land](https://github.com/immediately-run/baton/pull/564#discussion_r4766406752):
+  Still open, as in [round 3](./B-462-round-3.mdx). The expected-head merge operation cannot
+  enforce the tested base, so the launcher still refuses it. An atomic base-bound operation or
+  a configured queue that gates the actual landing candidate is needed. No repository settings changed.

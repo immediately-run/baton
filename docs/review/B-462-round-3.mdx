@@ -1,0 +1,20 @@
+---
+title: B-462 review round 3
+description: Findings and disposition for the default-branch recovery change.
+---
+
+[Round 3](https://github.com/immediately-run/baton/pull/564#pullrequestreview-6146021655) reviewed
+`8229b0bae73b89810e4ae54dafffc53ce47a791d` and asked for changes.
+
+- [Head-attached Actions failure](https://github.com/immediately-run/baton/pull/564#discussion_r4765797189):
+  Unresolved. Run 46778512865 identifies the PR head, not the tested merge SHA, and its
+  PR association has since moved again. This check needs candidate-bound evidence from
+  the forge or a change to how the workflow publishes its check. No workflow changed.
+- [Green candidate cannot land](https://github.com/immediately-run/baton/pull/564#discussion_r4765797200):
+  Unresolved. The expected-head merge API does not compare the base, and the effective rules
+  read for `main` contains no merge queue. A base-bound forge operation or configured queue
+  is needed. The launcher still refuses instead of making a head-only write.
+- [Commit loss before the first sync](https://github.com/immediately-run/baton/pull/564#discussion_r4765797205):
+  The handoff includes the exact Git commit object. Sync hashes it before using the parents
+  and independently reads both sets of check conclusions from the forge. S-BTN-372 covers a
+  missing commit endpoint, a tampered object, a pending check and the two tickets recovering.

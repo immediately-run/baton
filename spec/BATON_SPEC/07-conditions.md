@@ -245,6 +245,9 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
       - It closes when its cause ends, including the queue-health advisory (R-BTN-79). One raised within an hour of an earlier one of the same
         `(type, ticket, ref)` closing is the same entry, its `detail` counting the raises
         (`reraised`).
+      - `baton.default-branch-red` is one notice per repository whose accepted reading posts
+        a `default-branch-red` merge wait (R-BTN-120), closed when a later such reading has no
+        remaining merge waits of that kind.
       - `baton.runner-faulting` is one notice per runner key in each arena with an
         attributed end (R-BTN-122); a leg outcome on the key closes its notices. On attribution
         or recovery, Baton evaluates `baton.fleet-faulting` in those arenas: one notice

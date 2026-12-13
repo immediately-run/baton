@@ -1,6 +1,7 @@
 import type { Forge, PrForge } from '../../core/forges';
 import type { CodeRepoEntry, PrFact } from '../course-pr';
 import type { OutsideRecord } from '../outside-work';
+import type { BaseIncident, BaseProof } from './github-merge-checks';
 
 /** Coordinates come from a registered repository, not an agent's answer URL. */
 export interface ForgeRegistration {
@@ -49,6 +50,7 @@ export interface FactContext {
   /** B-311: the outside-work record the sync reads trusted merges and head pushes against. */
   outside?: OutsideRecord;
   mentionSince?: number | null;
+  baseWaits?: { previous: unknown; next: Record<string, BaseProof> };
 }
 export interface ForgeClient {
   openPr(pr: OpenPr): Promise<string>;
@@ -60,6 +62,7 @@ export interface ForgeClient {
   listPrsUpdatedSince(since: number): Promise<OpenPrRef[]>;
   readPr(number: number): Promise<OpenPrRef>;
   defaultBranch(): Promise<string>;
+  baseIncident?(pr: OpenPrRef, branch: string, current: string): Promise<(BaseIncident & { candidate: string }) | null>;
   comment(number: number, body: string): Promise<string>;
   reviewConversation?(number: number, pusherIds: string[]): Promise<ReviewConversation>;
   facts(read: FactRead): Promise<PrFact[]>;

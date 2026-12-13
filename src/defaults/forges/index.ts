@@ -2,6 +2,7 @@ import { DEFAULT_FORGE, FORGE_SHAPES, hasPrs, PR_FORGES, type Forge, type PrForg
 import { isForgePath, isWebBase } from '../../core/links';
 import { githubReviewConversation } from './github-review-conversation';
 import { githubFactReader } from './github-facts';
+import { githubBaseIncident } from './github-merge-checks';
 import { draftPrefix, field, immutableId, isDraft, openRef, opened, prNumber, prState, rest, sameRepository, sha } from './rest';
 import { readRestFacts, type RestFactShape } from './rest-facts';
 import type { FactContext, ForgeClient, ForgeOptions, ForgeRegistration, ForgeRepo, OpenPr, OpenPrRef } from './types';
@@ -186,7 +187,7 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
   const host = new URL(repo.webBase).host;
   const cliApi = cli ? (endpoint: string, payload?: object) => githubCliRequest(cli, endpoint, host, payload) : null;
   const openHead = (p: unknown): OpenPrRef => {
-    return { ...adapter.head(p), ...(isDraft(repo.forge, p) ? { draft: true } : {}) };
+    return { ...adapter.head(p), ...(repo.forge === 'github' ? mergeRefs(field(p, 'base', 'ref'), field(p, 'merge_commit_sha')) : {}), ...(isDraft(repo.forge, p) ? { draft: true } : {}) };
   };
   const listOpenPrs = async (head?: string) => {
     const filter = repo.forge === 'github' && head != null ? `&head=${encodeURIComponent(`${path.split('/')[0]}:${head}`)}` : '';
@@ -260,6 +261,18 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
         await api.request(endpoint, { title }, repo.forge === 'gitlab' ? 'PUT' : 'PATCH');
       }
     },
+    ...(repo.forge === 'github' ? { async baseIncident(pr, branch, current) {
+      if (pr.baseRefName !== branch || !pr.mergeSha) return null;
+      const request = async (endpoint: string) => cliApi ? cliApi(endpoint) : api.request(endpoint);
+      return githubBaseIncident((endpoint) => request(`/repos/${path}${endpoint}`), async (oid) => {
+        const endpoint = `/repos/${path}/commits/${oid}/check-runs?filter=latest`;
+        if (!cliApi) return api.list(endpoint, 'per_page', (b) => field(b, 'check_runs'));
+        const body = cliApi(`${endpoint}&per_page=100`);
+        const runs = field(body, 'check_runs');
+        if (!Array.isArray(runs) || runs.length !== field(body, 'total_count')) throw new Error('incomplete GitHub check runs');
+        return runs;
+      }, { head: pr.headRefOid, merge: pr.mergeSha, branch, current });
+    } } satisfies Pick<ForgeClient, 'baseIncident'> : {}),
     async listPrs(head) {
       const query = adapter.allQuery ?? (adapter.cli ? 'state=all' : '');
       const filter = repo.forge === 'github' && head != null ? `&head=${encodeURIComponent(`${path.split('/')[0]}:${head}`)}` : '';

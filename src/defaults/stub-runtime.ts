@@ -27,6 +27,7 @@ import { HOST_FLAKY_SCHEMA, type HostFlaky } from './host-flaky';
 import { effectiveCourseSettings, splitCourseFile, type BatonJson, type CourseSettings } from './repo-source';
 import { remoteSlug } from './remote-slug';
 import { fetchDefault, fetchPrHead, mergeDefault, prepareFix } from './pr-merge-candidate';
+import { baseCandidateComments, MAX_COMMIT_BYTES } from './forges/github-merge-checks';
 import { commitsOf, markerOf, unchangedPreparations, trailersOf } from './pr-markers';
 import { WAIVE_TESTS } from './course-pr';
 import { parseFrontmatter } from './tickets-markdown';
@@ -361,6 +362,7 @@ export function makeLeg({ course, leg, reads, spec, overridePath, shipped }: Stu
       if (course === 'create-pr' && leg === 'merge' && result.next === 'fix') {
         return testsClose({ ...ctx, default_branch: defaultBranch(ctx) }, result);
       }
+      if (course === 'create-pr' && leg === 'merge' && 'suspend' in result && result.suspend === true) return null;
       return closeLeg({ ...ctx, default_branch: defaultBranch(ctx) }, result);
     },
     async handoff() { return null; },
@@ -396,9 +398,9 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   const repositories = ticketRepositories(ticketText, settings.repos);
   const fix = course === 'create-pr' && leg === 'fix';
   const merge = course === 'create-pr' && leg === 'merge';
-  if (fix) {
+  if (fix || merge) {
     const merged = await alreadyMerged(ctx, entry, repositories, ticketText);
-    if (merged) return merged;
+    if (merged) return merge ? { reached: merged.reached, next: merged.next } : merged;
   }
   // B-83: the snapshot's settings stay authoritative; BATON_AGENT_COMMAND — the harness command
   // `baton run --harness` chose — fills their absence, never overrides their choice.
@@ -525,7 +527,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       }
     }
   }
-  if (merge && (ctx.claim?.station === 'reviewed' || ctx.claim?.station === 'adjudicated')) {
+  if (merge && ctx.forge_home?.forge !== 'git' && (ctx.claim?.station === 'reviewed' || ctx.claim?.station === 'adjudicated')) {
     const selected = await gateBranch(ctx, entry, repositories, ticketText).catch((error: unknown) => {
       if (ctx.has_decide !== false && error instanceof MultipleHomePrs) return error;
       throw error;
@@ -535,15 +537,38 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         'Several mapped PRs are still open and their current heads have no test waiver. Choose retest to run the gate again, or fix.');
       const ci = await liveSiblingCi(gateAsk(ctx, entry, repositories, ticketText), legRun);
       if (ci !== 'green') return { reached: ctx.claim.station, next: ci === 'red' ? 'fix' : null, suspend: true, tests: 'waived' };
-      text = `${text ?? ''}\n\nThe owner waived the home test gate only for these PR heads: ${gateHeads(selected).join(', ')}. Do not merge any other home head. Use the forge expected-head check for each merge, and stop if any head changed or the open set changed outside your merges.\n`;
+      // The waiver skips local tests, not the requirement to land a tested base/head pair.
+      throw new LegError('error.blocked', `refusing to merge: the local test waiver for ${gateHeads(selected).join(', ')} does not provide base-bound check evidence, and this launcher has no base-bound landing operation`);
     } else if (selected) {
       // A claim can outlive a sync observation. Test the live pair rather than trusting a
       // trailer that this process cannot match to Baton's record of a completed gate run.
       const script = gateScript(ctx, course, shipped, sha);
-      const candidate = await checkCandidate(ctx, selected, sha, script);
-      const { base, tested, verdict, candidateTree } = candidate;
+      const branch = ticketsBranch(ctx.checkout, defaultBranch(ctx));
+      const base = fetchDefault(ctx.checkout, branch);
+      const incident = 'baseIncident' in selected && selected.baseIncident
+        ? await selected.baseIncident(branch, base).catch(() => null) : null;
+      if (incident?.state === 'waiting') {
+        if ('recordBaseCandidate' in selected && selected.recordBaseCandidate && selected.oid) {
+          const oid = incident.candidate;
+          let raw: Buffer | undefined;
+          try {
+            // Check existence separately: fetching again cannot shrink an oversized local object.
+            try { gitAt(ctx.checkout, ['--no-replace-objects', 'cat-file', '-e', `${oid}^{commit}`]); }
+            catch { gitAt(ctx.checkout, ['fetch', '-q', '--no-tags', 'origin', oid]); }
+            raw = gitBuffer(ctx.checkout, ['--no-replace-objects', 'cat-file', 'commit', oid], { maxBuffer: MAX_COMMIT_BYTES });
+          } catch {
+            // Sync can still verify the locator through the forge even when Git cannot supply bytes.
+          }
+          for (const body of baseCandidateComments(branch, selected.oid, oid, raw)) await selected.recordBaseCandidate(body);
+        }
+        const detail = `default branch ${branch} is waiting for green checks after ${incident.testedBase}`;
+        process.stderr.write(heading + detail + '\n');
+        return { suspend: true, reached: ctx.claim.station, next: 'merge', detail };
+      }
+      const candidate = await checkCandidate(ctx, selected, sha, script, undefined, base);
+      const { tested, verdict, candidateTree } = candidate;
       fetchPrHead(ctx.checkout, selected.branch, tested);
-      if (fetchDefault(ctx.checkout, defaultBranch(ctx)) !== base) {
+      if (fetchDefault(ctx.checkout, branch) !== base) {
         throw new LegError('error.transient', 'refusing to merge: the default branch moved while testing; retest the current candidate');
       }
       if (verdict.tests === 'red') {
@@ -551,7 +576,9 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         return { suspend: true, finished_self_loop: true, reached: ctx.claim.station, next: 'fix', detail: `${PREFLIGHT_CONFLICT} ${verdict.tail}`,
           ...candidateMarker(ctx, selected.branch, candidate, script) };
       }
-      text = `${text ?? ''}\n\nThe stub tested PR head ${tested} with default branch ${base}. If either ref has moved before merging, stop; the new candidate has not passed. Use the forge's expected head check when merging.\n`;
+      // The agent's expected-head merge cannot compare-and-swap the base. Even another fetch
+      // immediately before calling that API cannot close the race. Do not delegate the write.
+      throw new LegError('error.blocked', `refusing to merge: head ${tested} passed on ${branch} at ${base}, but this launcher has no base-bound landing operation; use a forge merge queue that tests the current candidate`);
     }
   }
   // B-311: the reconcile agent reads the claim's context after its instructions, as references.
@@ -1080,8 +1107,7 @@ function candidateMarker(ctx: LegCtx, branch: string, { base, tested, verdict, c
 }
 
 async function checkCandidate(ctx: LegCtx, { branch, oid }: { branch: string; oid?: string }, sha: string, script: string,
-  rerun?: { timeout: string; ceiling: number }) {
-  const base = fetchDefault(ctx.checkout, defaultBranch(ctx));
+  rerun?: { timeout: string; ceiling: number }, base = fetchDefault(ctx.checkout, defaultBranch(ctx))) {
   const tested = fetchPrHead(ctx.checkout, branch, oid);
   const git = (...args: string[]) => gitAt(ctx.checkout, args);
   // Merge only in the scratch tree. The marker still belongs to the original PR head.

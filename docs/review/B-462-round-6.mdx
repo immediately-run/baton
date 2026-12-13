@@ -1,0 +1,20 @@
+---
+title: B-462 review round 6
+description: Findings and disposition for the default-branch recovery change.
+---
+
+[Round 6](https://github.com/immediately-run/baton/pull/564#pullrequestreview-6151356278) reviewed
+`036ae0d425f8d983117bf317e794b75f4f26a262` and asked for changes.
+
+- [Incomplete newer handoff](https://github.com/immediately-run/baton/pull/564#discussion_r4770007313):
+  Sync tries earlier locators when a newer locator does not prove a wait. S-BTN-372 covers a
+  missing newer part and missing forge commit records before the first sync accepts the older
+  intact object. Partial or altered objects still cannot supply parents.
+- [Head-attached Actions failures](https://github.com/immediately-run/baton/pull/564#discussion_r4770007278):
+  Still open. The failed jobs on #529 and #503 report the PR heads, not the tested merge SHA.
+  The owner needs to arrange immutable candidate-bound evidence from the forge or a workflow;
+  neither logs nor the mutable PR association establish which base was tested.
+- [Green candidate cannot land](https://github.com/immediately-run/baton/pull/564#discussion_r4770007301):
+  Still open. GitHub's expected-head merge call cannot compare the base. Automatic landing
+  needs a supported base-bound operation or an owner-configured merge queue that tests its
+  actual landing candidate. No workflow or repository settings changed.

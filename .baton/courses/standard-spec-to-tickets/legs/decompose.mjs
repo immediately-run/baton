@@ -1952,7 +1952,7 @@ var isDependencyAnswerId = (id) => id.startsWith(`${DEPENDENCY_OUTPUT}-`) && /^[
 var goOnLabel = (ticket) => `Go on without ${ticket}`;
 
 // src/defaults/stub-runtime.ts
-import { createHash as createHash3 } from "node:crypto";
+import { createHash as createHash4 } from "node:crypto";
 import { execFileSync as execFileSync3, spawn as spawn3 } from "node:child_process";
 import { existsSync, lstatSync as lstatSync2, mkdtempSync as mkdtempSync3, readFileSync as readFileSync3, realpathSync as canonicalPath, rmSync as rmSync4, symlinkSync, writeFileSync as writeFileSync4 } from "node:fs";
 import { hostname, tmpdir as tmpdir3 } from "node:os";
@@ -2115,12 +2115,12 @@ var HARNESS_ADAPTERS = [
   {
     name: "opencode",
     agentCommand: `opencode run --auto --model zai-coding-plan/glm-5.3 ${quotedBriefing}`,
-    activityPaths(checkout, { createHash: createHash4, readdirSync: readdirSync3, homedir: homedir2, join: join8, env }) {
+    activityPaths(checkout, { createHash: createHash5, readdirSync: readdirSync3, homedir: homedir2, join: join8, env }) {
       const root = join8(env.XDG_DATA_HOME || join8(homedir2(), ".local", "share"), "opencode");
       const dashed = checkout.split("/").join("-");
       const paths = [join8(root, "opencode.db"), join8(root, "opencode.db-wal"), join8(root, "opencode.db-shm"), join8(root, "project", dashed)];
       const snapshots = join8(root, "snapshot");
-      const key = createHash4("sha1").update(checkout).digest("hex");
+      const key = createHash5("sha1").update(checkout).digest("hex");
       try {
         for (const instance of readdirSync3(snapshots)) paths.push(join8(snapshots, instance, key));
       } catch {
@@ -2664,8 +2664,8 @@ function unchangedPreparations(commits, markers, fixed) {
   const preparations = /* @__PURE__ */ new Map();
   for (const commit of commits) {
     if (!commit.parent || bySha.has(commit.sha) || fixed?.has(commit.sha)) continue;
-    const failed = bySha.get(commit.parent) ?? preparations.get(commit.parent);
-    if (failed?.tests === "red" && failed.tree && commit.tree === failed.tree) preparations.set(commit.sha, failed);
+    const failed2 = bySha.get(commit.parent) ?? preparations.get(commit.parent);
+    if (failed2?.tests === "red" && failed2.tree && commit.tree === failed2.tree) preparations.set(commit.sha, failed2);
   }
   return preparations;
 }
@@ -3928,6 +3928,84 @@ fragment BatonComments on IssueCommentConnection { pageInfo { hasNextPage endCur
 });
 var GITHUB_SYNC_QUERIES = Object.freeze([PR_DETAIL, PR_COMMENTS]);
 
+// src/defaults/forges/github-merge-checks.ts
+import { createHash as createHash3 } from "node:crypto";
+function conclusions(runs, oid2) {
+  const result = /* @__PURE__ */ new Map();
+  for (const run2 of runs) {
+    const name = field(run2, "name");
+    const app = field(run2, "app", "id");
+    if (field(run2, "head_sha") !== oid2 || typeof name !== "string" || name === "" || !Number.isSafeInteger(app)) continue;
+    const key = JSON.stringify([app, name]);
+    const value = field(run2, "conclusion");
+    result.set(key, !result.has(key) && field(run2, "status") === "completed" && typeof value === "string" ? value : null);
+  }
+  return result;
+}
+var failed = (value) => value === "failure" || value === "timed_out";
+var CHUNK_CHARS = 61440;
+var MAX_COMMIT_BYTES = 1024 * 1024;
+var MAX_CHUNKS = Math.ceil(Math.ceil(MAX_COMMIT_BYTES * 4 / 3) / CHUNK_CHARS);
+function carriedBase(candidate, head) {
+  if (!candidate.object) return;
+  const raw = Buffer.from(candidate.object, "base64url");
+  if (raw.length > MAX_COMMIT_BYTES || createHash3("sha1").update(`commit ${raw.length}\0`).update(raw).digest("hex") !== candidate.oid) return;
+  const headers = /^tree [0-9a-f]{40}\nparent ([0-9a-f]{40})\nparent ([0-9a-f]{40})\nauthor /.exec(raw.toString("utf8"));
+  if (headers?.[2] === head) return headers[1];
+}
+function baseCandidateComments(branch, head, oid2, raw) {
+  const key = `${encodeURIComponent(branch)} ${head} ${oid2}`;
+  const locator = `<!-- baton:base-candidate ${key} -->`;
+  const object2 = raw?.toString("base64url");
+  if (!object2 || !carriedBase({ oid: oid2, object: object2 }, head)) return [locator];
+  if (locator.length + object2.length + 1 <= 65536) return [`<!-- baton:base-candidate ${key} ${object2} -->`];
+  const total = Math.ceil(object2.length / CHUNK_CHARS);
+  const parts = Array.from({ length: total }, (_, i) => `<!-- baton:base-candidate-part ${key} ${i + 1} ${object2.slice(i * CHUNK_CHARS, (i + 1) * CHUNK_CHARS)} -->`);
+  return parts.every((part) => part.length <= 65536) ? [...parts, `<!-- baton:base-candidate ${key} parts:${total} -->`] : [locator];
+}
+async function baseRecovery(read, checks, proof, current) {
+  const result = { ...proof, currentBase: current, state: "waiting" };
+  if (proof.testedBase === current) return result;
+  const comparison = await read(`/compare/${proof.testedBase}...${current}`);
+  if (field(comparison, "status") !== "ahead") return result;
+  const latest = conclusions(await checks(current), current);
+  return proof.checks.every((key) => latest.get(key) === "success") ? { ...result, state: "recovered" } : result;
+}
+async function candidateActions(read, checks, head, merge) {
+  const suites = /* @__PURE__ */ new Map();
+  const out = [];
+  for (const check of await checks(head)) {
+    const suite = field(check, "check_suite", "id");
+    if (field(check, "head_sha") !== head || field(check, "app", "slug") !== "github-actions" || !immutableId(suite) || field(check, "status") !== "completed" || !failed(field(check, "conclusion"))) continue;
+    if (!suites.has(suite)) {
+      const answer = await read(`/actions/runs?check_suite_id=${suite}&per_page=100`);
+      const runs = field(answer, "workflow_runs");
+      const run2 = Array.isArray(runs) && runs.length === 1 && field(answer, "total_count") === 1 ? runs[0] : null;
+      suites.set(suite, field(run2, "check_suite_id") === suite && field(run2, "event") === "pull_request" && field(run2, "head_sha") === merge);
+    }
+    if (suites.get(suite)) out.push({ ...check, head_sha: merge });
+  }
+  return out;
+}
+async function githubBaseIncident(read, checks, pr) {
+  if (!sha(pr.head) || !sha(pr.merge) || !sha(pr.current)) return null;
+  let base = carriedBase({ oid: pr.merge, object: pr.object }, pr.head);
+  if (!base) {
+    const commit = await read(`/git/commits/${pr.merge}`);
+    const parents = field(commit, "parents");
+    if (field(commit, "sha") !== pr.merge || !Array.isArray(parents) || parents.length !== 2 || field(parents[1], "sha") !== pr.head) return null;
+    base = field(parents[0], "sha");
+  }
+  if (!sha(base)) return null;
+  const direct = await checks(pr.merge);
+  const runs = conclusions(direct.length ? direct : await candidateActions(read, checks, pr.head, pr.merge), pr.merge);
+  const red = [...runs].filter(([, value]) => failed(value)).map(([key]) => key);
+  if (!red.length) return null;
+  const baseline = conclusions(await checks(base), base);
+  if (!red.every((key) => failed(baseline.get(key)))) return null;
+  return { ...await baseRecovery(read, checks, { branch: pr.branch, testedBase: base, checks: red }, pr.current), candidate: pr.merge };
+}
+
 // src/defaults/forges/github-facts.ts
 var CANNOT_PUSH = /* @__PURE__ */ new Set(["NONE", "FIRST_TIMER", "FIRST_TIME_CONTRIBUTOR", "MANNEQUIN"]);
 var PUSHERS = /* @__PURE__ */ new Set(["admin", "write"]);
@@ -4207,7 +4285,7 @@ function forgeClient(repo, opts = {}, reader) {
   const host = new URL(repo.webBase).host;
   const cliApi = cli ? (endpoint, payload) => githubCliRequest(cli, endpoint, host, payload) : null;
   const openHead = (p) => {
-    return { ...adapter.head(p), ...isDraft(repo.forge, p) ? { draft: true } : {} };
+    return { ...adapter.head(p), ...repo.forge === "github" ? mergeRefs(field(p, "base", "ref"), field(p, "merge_commit_sha")) : {}, ...isDraft(repo.forge, p) ? { draft: true } : {} };
   };
   const listOpenPrs = async (head) => {
     const filter = repo.forge === "github" && head != null ? `&head=${encodeURIComponent(`${path.split("/")[0]}:${head}`)}` : "";
@@ -4283,6 +4361,18 @@ function forgeClient(repo, opts = {}, reader) {
         await api.request(endpoint, { title }, repo.forge === "gitlab" ? "PUT" : "PATCH");
       }
     },
+    ...repo.forge === "github" ? { async baseIncident(pr, branch, current) {
+      if (pr.baseRefName !== branch || !pr.mergeSha) return null;
+      const request = async (endpoint) => cliApi ? cliApi(endpoint) : api.request(endpoint);
+      return githubBaseIncident((endpoint) => request(`/repos/${path}${endpoint}`), async (oid2) => {
+        const endpoint = `/repos/${path}/commits/${oid2}/check-runs?filter=latest`;
+        if (!cliApi) return api.list(endpoint, "per_page", (b) => field(b, "check_runs"));
+        const body = cliApi(`${endpoint}&per_page=100`);
+        const runs = field(body, "check_runs");
+        if (!Array.isArray(runs) || runs.length !== field(body, "total_count")) throw new Error("incomplete GitHub check runs");
+        return runs;
+      }, { head: pr.headRefOid, merge: pr.mergeSha, branch, current });
+    } } : {},
     async listPrs(head) {
       const query = adapter.allQuery ?? (adapter.cli ? "state=all" : "");
       const filter = repo.forge === "github" && head != null ? `&head=${encodeURIComponent(`${path.split("/")[0]}:${head}`)}` : "";
@@ -5557,7 +5647,10 @@ async function mappedHomePr(ask, run2) {
   if (!prs.length) return null;
   if (prs[0].sameRepository !== true) throw new LegError("error.blocked", `mapped PR #${prs[0].number} does not have its head in the home repository`);
   const [pr] = prs;
-  return { branch: pr.headRefName, oid: pr.headRefOid, ...pr.draft ? { ready: () => forge.ready(pr) } : {} };
+  return { branch: pr.headRefName, oid: pr.headRefOid, ...pr.draft ? { ready: () => forge.ready(pr) } : {}, ...forge.baseIncident && pr.mergeSha ? {
+    baseIncident: (branch, current) => forge.baseIncident(pr, branch, current),
+    recordBaseCandidate: (body) => forge.comment(pr.number, body)
+  } : {} };
 }
 async function mappedSiblingPrs(ask, run2) {
   const home = ask.forge_home?.path ?? originSlug(run2, ask.checkout);
@@ -6458,7 +6551,7 @@ function gateWaived(ctx, multiple) {
   const answer = decideAnswer(ctx);
   const recent = ctx.snapshot?.path?.findLast((step) => ["decide", "fix", "fixed-by-hand"].includes(step.leg) || step.leg === "run-tests" && step.evidence != null);
   if (recent?.leg !== "decide" || answer?.option !== WAIVE_TESTS || multiple.prs.some((pr) => pr.sameRepository !== true)) return false;
-  const digest = createHash3("sha256").update(questionHeadSet(gateHeads(multiple))).digest("hex");
+  const digest = createHash4("sha256").update(questionHeadSet(gateHeads(multiple))).digest("hex");
   return /^question:gate-question:\d+:[a-f0-9]{64}$/.test(answer.ref ?? "") && answer.ref.endsWith(`:${digest}`);
 }
 function ownerGateQuestion(reached, name, question) {
@@ -6526,6 +6619,7 @@ function makeLeg({ course, leg, reads, spec, overridePath, shipped }) {
       if (course === "create-pr" && leg === "merge" && result.next === "fix") {
         return testsClose({ ...ctx, default_branch: defaultBranch(ctx) }, result);
       }
+      if (course === "create-pr" && leg === "merge" && "suspend" in result && result.suspend === true) return null;
       return closeLeg({ ...ctx, default_branch: defaultBranch(ctx) }, result);
     },
     async handoff() {
@@ -6554,9 +6648,9 @@ async function runAgent(ctx, { course, leg, names, spec, readsOnly: readsOnly2, 
   const repositories = ticketRepositories2(ticketText, settings.repos);
   const fix = course === "create-pr" && leg === "fix";
   const merge = course === "create-pr" && leg === "merge";
-  if (fix) {
+  if (fix || merge) {
     const merged = await alreadyMerged(ctx, entry, repositories, ticketText);
-    if (merged) return merged;
+    if (merged) return merge ? { reached: merged.reached, next: merged.next } : merged;
   }
   const settingsCommand = typeof settings.agent_command === "string" && settings.agent_command !== "" ? settings.agent_command : process.env.BATON_AGENT_COMMAND ?? "";
   if (settingsCommand === "") throw new LegError("error.spec", ".baton/baton.json names no agent_command \u2014 run `baton repo init --agent opencode` (or --agent claude-code, or --agent-command <cmd>); baton run --harness <harness> runs its command when the settings name none");
@@ -6665,7 +6759,7 @@ The stub left an in-progress merge on ${branch}: resolve its conflicts first, re
       }
     }
   }
-  if (merge && (ctx.claim?.station === "reviewed" || ctx.claim?.station === "adjudicated")) {
+  if (merge && ctx.forge_home?.forge !== "git" && (ctx.claim?.station === "reviewed" || ctx.claim?.station === "adjudicated")) {
     const selected = await gateBranch(ctx, entry, repositories, ticketText).catch((error) => {
       if (ctx.has_decide !== false && error instanceof MultipleHomePrs) return error;
       throw error;
@@ -6678,16 +6772,35 @@ The stub left an in-progress merge on ${branch}: resolve its conflicts first, re
       );
       const ci = await liveSiblingCi(gateAsk(ctx, entry, repositories, ticketText), legRun);
       if (ci !== "green") return { reached: ctx.claim.station, next: ci === "red" ? "fix" : null, suspend: true, tests: "waived" };
-      text = `${text ?? ""}
-
-The owner waived the home test gate only for these PR heads: ${gateHeads(selected).join(", ")}. Do not merge any other home head. Use the forge expected-head check for each merge, and stop if any head changed or the open set changed outside your merges.
-`;
+      throw new LegError("error.blocked", `refusing to merge: the local test waiver for ${gateHeads(selected).join(", ")} does not provide base-bound check evidence, and this launcher has no base-bound landing operation`);
     } else if (selected) {
       const script = gateScript(ctx, course, shipped, sha3);
-      const candidate = await checkCandidate(ctx, selected, sha3, script);
-      const { base, tested, verdict, candidateTree } = candidate;
+      const branch = ticketsBranch(ctx.checkout, defaultBranch(ctx));
+      const base = fetchDefault(ctx.checkout, branch);
+      const incident = "baseIncident" in selected && selected.baseIncident ? await selected.baseIncident(branch, base).catch(() => null) : null;
+      if (incident?.state === "waiting") {
+        if ("recordBaseCandidate" in selected && selected.recordBaseCandidate && selected.oid) {
+          const oid2 = incident.candidate;
+          let raw;
+          try {
+            try {
+              gitAt(ctx.checkout, ["--no-replace-objects", "cat-file", "-e", `${oid2}^{commit}`]);
+            } catch {
+              gitAt(ctx.checkout, ["fetch", "-q", "--no-tags", "origin", oid2]);
+            }
+            raw = gitBuffer(ctx.checkout, ["--no-replace-objects", "cat-file", "commit", oid2], { maxBuffer: MAX_COMMIT_BYTES });
+          } catch {
+          }
+          for (const body of baseCandidateComments(branch, selected.oid, oid2, raw)) await selected.recordBaseCandidate(body);
+        }
+        const detail = `default branch ${branch} is waiting for green checks after ${incident.testedBase}`;
+        process.stderr.write(heading + detail + "\n");
+        return { suspend: true, reached: ctx.claim.station, next: "merge", detail };
+      }
+      const candidate = await checkCandidate(ctx, selected, sha3, script, void 0, base);
+      const { tested, verdict, candidateTree } = candidate;
       fetchPrHead(ctx.checkout, selected.branch, tested);
-      if (fetchDefault(ctx.checkout, defaultBranch(ctx)) !== base) {
+      if (fetchDefault(ctx.checkout, branch) !== base) {
         throw new LegError("error.transient", "refusing to merge: the default branch moved while testing; retest the current candidate");
       }
       if (verdict.tests === "red") {
@@ -6701,10 +6814,7 @@ The owner waived the home test gate only for these PR heads: ${gateHeads(selecte
           ...candidateMarker(ctx, selected.branch, candidate, script)
         };
       }
-      text = `${text ?? ""}
-
-The stub tested PR head ${tested} with default branch ${base}. If either ref has moved before merging, stop; the new candidate has not passed. Use the forge's expected head check when merging.
-`;
+      throw new LegError("error.blocked", `refusing to merge: head ${tested} passed on ${branch} at ${base}, but this launcher has no base-bound landing operation; use a forge merge queue that tests the current candidate`);
     }
   }
   if (reconcile) text = `${text ?? ""}
@@ -6952,7 +7062,7 @@ ${reviewedHeads.map(({ pr, head }) => `${pr} ${head}`).join("\n")}
     const questionForOwner = fix ? /^needs-person\s+(.+)$/.exec(lastLine(out))?.[1] : void 0;
     if (questionForOwner) throw new LegError("error.needs-person", questionForOwner);
     const said = lastOutput(out, stderr);
-    const failed = (e) => {
+    const failed2 = (e) => {
       if (e instanceof LegError && e.type === "error.transient") return e;
       const reason = e instanceof Error ? e.message : String(e);
       const message = reason + (said !== "" ? `; the agent's last output:
@@ -6974,7 +7084,7 @@ ${reviewedHeads.map(({ pr, head }) => `${pr} ${head}`).join("\n")}
           to: graph.legs.reconcile.reconciles.to
         }, legRun);
       } catch (e) {
-        throw failed(e);
+        throw failed2(e);
       }
     }
     try {
@@ -7067,7 +7177,7 @@ ${reviewedHeads.map(({ pr, head }) => `${pr} ${head}`).join("\n")}
         ...concluded
       };
     } catch (e) {
-      throw await preserve(failed(e));
+      throw await preserve(failed2(e));
     }
   } finally {
     workspace?.cleanup();
@@ -7232,8 +7342,7 @@ function candidateMarker(ctx, branch, { base, tested, verdict, candidateTree }, 
     ...flaky ? { outputs: [{ name: "host-flaky", schema: HOST_FLAKY_SCHEMA, value: flaky }] } : {}
   };
 }
-async function checkCandidate(ctx, { branch, oid: oid2 }, sha3, script, rerun) {
-  const base = fetchDefault(ctx.checkout, defaultBranch(ctx));
+async function checkCandidate(ctx, { branch, oid: oid2 }, sha3, script, rerun, base = fetchDefault(ctx.checkout, defaultBranch(ctx))) {
   const tested = fetchPrHead(ctx.checkout, branch, oid2);
   const git2 = (...args) => gitAt(ctx.checkout, args);
   const dir = mkdtempSync3(join7(canonicalPath(tmpdir3()), "baton-run-tests-"));

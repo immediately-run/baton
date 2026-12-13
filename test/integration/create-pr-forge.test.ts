@@ -56,6 +56,15 @@ function pushFiles(ref: string, files: Record<string, string>, message = 'Fixtur
   return sha;
 }
 
+function syntheticMerge(base: string, head: string, message = 'Fixture merge candidate') {
+  const tree = gitText(remote, 'merge-tree', '--write-tree', base, head);
+  gitText(remote, 'config', 'user.name', 'Fixture Forge');
+  gitText(remote, 'config', 'user.email', 'forge@example.test');
+  const oid = gitText(remote, 'commit-tree', tree, '-p', base, '-p', head, '-m', message);
+  gitText(remote, 'update-ref', 'refs/pull/7/merge', oid);
+  return oid;
+}
+
 // Use the shipped standard stub in a child so fake gh can talk to the forge in this process.
 async function stub(leg: 'implement' | 'run-tests' | 'fix' | 'merge' | 'review', station = 'pr-open', forgeAtHome = false, decision_answers?: { decision: string; answer: string }[], base = 'main', extra: Record<string, unknown> = {}) {
   const ctx = { ...extra, checkout: home, leg, ticket: { id: ticket, path: file }, claim: { station, nonce: 'fixture-claim' },
@@ -204,13 +213,13 @@ async function sync() {
   }
 }
 
-async function run(leg: string) {
+async function run(leg: string, expected = ticket) {
   const log: string[] = [];
   const runner = testRunner({ home, repository: 'home', session: 'create-pr-forge', courses: await courseReader(home, 'home')(),
     stateFile: join(dir, 'runner.json'), now: () => time, bounds: { legs: [leg], maxLegs: 1 }, log: (line) => log.push(line) });
   try {
     const outcome = await runner.runOnce();
-    expect(outcome, log.join('\n')).toMatchObject({ ticket });
+    expect(outcome, log.join('\n')).toMatchObject({ ticket: expected });
     return { outcome, log };
   } finally {
     runner.stop();
@@ -248,6 +257,11 @@ async function review(verdict: 'approve' | 'changes', prepare = openForReview) {
   expect(comment?.body).toContain(`<!-- baton:verdict ${verdict} -->`);
   await confirmEvidence(comment.html_url);
   expect(await station()).toEqual({ station: 'reviewed', next_leg: verdict === 'approve' ? 'merge' : 'fix' });
+}
+
+async function testHead() {
+  await run('run-tests');
+  readPrHead();
 }
 
 describe('S-BTN-309 outside work on the checked-in create-pr course', () => {
@@ -830,6 +844,166 @@ describe('shipped create-pr against a fake forge', () => {
     expect(await stub('run-tests', 'reviewed', true)).toMatchObject({ reached: 'reviewed', next: 'fix', tests: 'red' });
   });
 
+  it('S-BTN-434 suspends on the forge-proved base failure, then blocks a red current candidate', async () => {
+    const f = forge!;
+    const api = `/repos/${CODE_REPO}`;
+    const base = pushFiles('main', { 'base.txt': 'old base' });
+    const merge = syntheticMerge(base, f.pr.head.sha);
+    f.pr.merge_commit_sha = merge;
+    f.routes[`${api}/git/commits/${merge}`] = { sha: merge, parents: [{ sha: base }, { sha: f.pr.head.sha }] };
+    const check = (oid: string, conclusion: string) => {
+      f.routes[`${api}/commits/${oid}/check-runs?filter=latest`] = { total_count: 1,
+        check_runs: [{ name: 'CI', head_sha: oid, status: 'completed', app: { id: 1 }, conclusion }] };
+    };
+    f.routes[`${api}/commits/${merge}/check-runs?filter=latest`] = { total_count: 0, check_runs: [] };
+    f.routes[`${api}/commits/${f.pr.head.sha}/check-runs?filter=latest`] = { total_count: 1,
+      check_runs: [{ name: 'CI', head_sha: f.pr.head.sha, status: 'completed', app: { id: 1, slug: 'github-actions' },
+        check_suite: { id: 42 }, conclusion: 'failure' }] };
+    const actions = `${api}/actions/runs?check_suite_id=42`;
+    const run = { check_suite_id: 42, event: 'pull_request', head_sha: f.pr.head.sha,
+      pull_requests: [{ number: 7, base: { sha: base }, head: { sha: f.pr.head.sha } }] };
+    f.routes[actions] = { total_count: 1, workflow_runs: [run] };
+    check(base, 'failure');
+    // The association can be the live PR even on an older run. It doesn't prove the tested base.
+    await expect(stub('merge', 'reviewed', true)).rejects.toThrow('no base-bound landing operation');
+    run.head_sha = merge;
+    expect(await stub('merge', 'reviewed', true)).toMatchObject({ suspend: true, reached: 'reviewed', next: 'merge', evidence: null });
+    check(base, 'success');
+    const current = pushFiles('main', { 'package.json': '{"scripts":{"test":"exit 1"}}' });
+    await expect(stub('merge', 'reviewed', true)).rejects.toThrow('refusing to merge: npm run test exited 1');
+    check(base, 'failure');
+    check(current, 'success');
+    f.routes[`${api}/compare/${base}...${current}`] = { status: 'ahead' };
+    // Neither the old failed candidate nor a green check on the new base alone replaces testing
+    // the approved head and the new base together.
+    await expect(stub('merge', 'reviewed', true)).rejects.toThrow('refusing to merge: npm run test exited 1');
+    f.routes[actions] = { total_count: 0, workflow_runs: [] };
+    check(merge, 'success');
+    await expect(stub('merge', 'reviewed', true)).rejects.toThrow('refusing to merge: npm run test exited 1');
+    expect(f.merge.attempts).toBe(0);
+    expect(gitText(remote, 'rev-parse', branch)).toBe(f.pr.head.sha);
+  });
+
+  it('S-BTN-434 does not launch a head-only merge when the base moves after the candidate test', async () => {
+    const testedBase = gitText(remote, 'rev-parse', 'main');
+    const nextBase = pushFiles(branch, { 'next-base.txt': 'concurrent change' });
+    forge!.pr.head.sha = nextBase;
+    const bin = join(dir, 'npm');
+    // The fake check passes and moves the remote default branch before returning to the stub.
+    writeFileSync(bin, `#!/bin/sh\nexec git --git-dir='${remote}' update-ref refs/heads/main '${nextBase}' '${testedBase}'\n`, { mode: 0o755 });
+    await expect(stub('merge', 'reviewed', true)).rejects.toThrow('default branch moved while testing');
+    expect(gitText(remote, 'rev-parse', 'main')).toBe(nextBase);
+    expect(forge!.merge.attempts).toBe(0);
+  });
+
+  it('S-BTN-434 suspends and sync verifies the locator when Git cannot fetch the object', async () => {
+    await review('approve');
+    const f = forge!;
+    const api = `/repos/${CODE_REPO}`;
+    const base = gitText(remote, 'rev-parse', 'main');
+    const merge = 'e'.repeat(40); // Known to the forge API, not advertised or fetchable from origin.
+    f.pr.merge_commit_sha = merge;
+    f.routes[`${api}/git/commits/${merge}`] = { sha: merge, parents: [{ sha: base }, { sha: f.pr.head.sha }] };
+    f.routes[`${api}/git/ref/heads/main`] = { object: { sha: base } };
+    for (const oid of [base, merge]) {
+      f.routes[`${api}/commits/${oid}/check-runs?filter=latest`] = { total_count: 1,
+        check_runs: [{ name: 'CI', head_sha: oid, status: 'completed', app: { id: 1 }, conclusion: 'failure' }] };
+    }
+    expect(await stub('merge', 'reviewed', true)).toMatchObject({ suspend: true, reached: 'reviewed', next: 'merge' });
+    expect(f.comments.at(-1)?.body).toBe(`<!-- baton:base-candidate main ${f.pr.head.sha} ${merge} -->`);
+    f.pr.merge_commit_sha = null;
+    await sync();
+    expect(await rows(`SELECT state, waiting_on FROM ticket_next_legs WHERE ticket_id = ? AND leg = 'merge'`, ticket))
+      .toEqual([{ state: 'waiting', waiting_on: 'default-branch-red' }]);
+  });
+
+  it('S-BTN-434 queues both merge legs on recovery and raises one repository condition', async () => {
+    await review('approve');
+    const f = forge!;
+    const api = `/repos/${CODE_REPO}`;
+    const base = pushFiles('main', { 'base.txt': 'old base' });
+    const merge = syntheticMerge(base, f.pr.head.sha, 'Long merge message\n\n' + 'x'.repeat(48 * 1024));
+    f.pr.merge_commit_sha = merge;
+    f.routes[`${api}/git/commits/${merge}`] = { sha: merge, parents: [{ sha: base }, { sha: f.pr.head.sha }] };
+    const check = (oid: string, conclusion: string) => {
+      f.routes[`${api}/commits/${oid}/check-runs?filter=latest`] = { total_count: 1,
+        check_runs: [{ name: 'CI', head_sha: oid, status: 'completed', app: { id: 1 }, conclusion }] };
+    };
+    check(merge, 'failure');
+    check(base, 'failure');
+    f.routes[`${api}/git/ref/heads/main`] = { object: { sha: base } };
+    expect(await stub('merge', 'reviewed', true)).toMatchObject({ suspend: true, reached: 'reviewed', next: 'merge' });
+    const [part, lastPart, locator] = f.comments.slice(-3);
+    expect(locator.body).toBe(`<!-- baton:base-candidate main ${f.pr.head.sha} ${merge} parts:2 -->`);
+    expect(f.comments.slice(-3).every(({ body }) => body.length <= 65_536)).toBe(true);
+    // Both the live ref and the REST commit object disappear before the first sync.
+    f.pr.merge_commit_sha = null;
+    delete f.routes[`${api}/git/commits/${merge}`];
+    gitText(remote, 'update-ref', '-d', 'refs/pull/7/merge');
+    const second = 'c'.repeat(40);
+    const secondPr = { ...f.pr, number: 8, html_url: PR_URL.replace(/7$/, '8'), head: { ...f.pr.head, ref: 'claude/T-2-fixture' }, merge_commit_sha: second };
+    gitText(remote, 'branch', secondPr.head.ref, branch);
+    f.prs.push(secondPr);
+    readPrHead(secondPr);
+    f.routes[`${api}/issues/8/comments`] = [];
+    check(second, 'failure');
+    pushFiles('main', { 'tickets/T-2.md': '---\nid: T-2\ntitle: Second PR\nstatus: available\nrepos: [code]\n---\n\nSecond change.\n' });
+    const next = () => rows(`SELECT ticket_id, state, waiting_on FROM ticket_next_legs WHERE leg = 'merge' ORDER BY ticket_id`);
+    const notice = () => rows(`SELECT ticket_id, outcome FROM conditions WHERE type = 'baton.default-branch-red'`);
+    const finalChunk = lastPart.body;
+    lastPart.body = '';
+    await sync(); // An incomplete handoff cannot supply the missing parents.
+    expect(await next()).toContainEqual({ ticket_id: ticket, state: 'ready', waiting_on: null });
+    lastPart.body = finalChunk;
+    const firstChunk = part.body;
+    part.body = firstChunk.replace(/([A-Za-z0-9_-]) -->$/, (_, c) => `${c === 'A' ? 'B' : 'A'} -->`);
+    await sync(); // A complete handoff with the wrong hash cannot supply the missing parents.
+    expect(f.calls).toContain(`${api}/git/commits/${merge}`);
+    expect(await next()).toContainEqual({ ticket_id: ticket, state: 'ready', waiting_on: null });
+    part.body = firstChunk;
+    check(merge, 'queued'); // Even a valid Git object is not proof of a red check.
+    await sync();
+    expect(await next()).toContainEqual({ ticket_id: ticket, state: 'ready', waiting_on: null });
+    check(merge, 'failure');
+
+    // A newer handoff for the same head is incomplete, and its commit lookup also fails.
+    // Sync must still discover the older intact proof before any wait has been persisted.
+    const newer = 'd'.repeat(40);
+    const newerAt = new Date(Date.parse(locator.created_at) + 1_000).toISOString();
+    for (const comment of [part, locator]) {
+      f.comments.push({ ...comment, body: comment.body.replace(merge, newer), created_at: newerAt, updated_at: newerAt });
+    }
+    f.calls.length = 0;
+    await sync();
+    expect(f.calls).toContain(`${api}/git/commits/${newer}`);
+    expect(await next()).toContainEqual({ ticket_id: ticket, state: 'waiting', waiting_on: 'default-branch-red' });
+    vi.stubEnv('TEST_PR_URL', PR_URL.replace(/7$/, '8'));
+    expect((await run('implement', 'home:T-2')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
+    await sync();
+    expect((await run('run-tests', 'home:T-2')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
+    readPrHead(secondPr);
+    f.routes[`${api}/git/commits/${second}`] = { sha: second, parents: [{ sha: base }, { sha: secondPr.head.sha }] };
+    await sync();
+    const secondReview = await run('review', 'home:T-2');
+    expect(secondReview.outcome, secondReview.log.join('\n')).toMatchObject({ end_reason: 'suspended:reviewed' });
+    await sync();
+    expect(await next()).toEqual(['T-1', 'T-2'].map((id) => ({ ticket_id: `home:${id}`, state: 'waiting', waiting_on: 'default-branch-red' })));
+    expect(await notice()).toEqual([{ ticket_id: null, outcome: 'open' }]);
+    const current = pushFiles('main', { 'base.txt': 'fixed base' });
+    f.routes[`${api}/git/ref/heads/main`] = { object: { sha: current } };
+    f.routes[`${api}/compare/${base}...${current}`] = { status: 'ahead' };
+    f.pr.merge_commit_sha = newer; // refresh to a candidate that has no checks
+    f.prs[1].merge_commit_sha = null; // GitHub has not recomputed this ref yet
+    check(current, 'queued');
+    await sync();
+    expect(await next()).toEqual(['T-1', 'T-2'].map((id) => ({ ticket_id: `home:${id}`, state: 'waiting', waiting_on: 'default-branch-red' })));
+    expect(await notice()).toEqual([{ ticket_id: null, outcome: 'open' }]);
+    check(current, 'success');
+    await sync();
+    expect(await next()).toEqual(['T-1', 'T-2'].map((id) => ({ ticket_id: `home:${id}`, state: 'ready', waiting_on: null })));
+    expect(await notice()).toEqual([{ ticket_id: null, outcome: 'closed' }]);
+  });
+
 });
 
 function useShippedFix() {
@@ -838,18 +1012,18 @@ function useShippedFix() {
   gitText(home, 'push', '-q', 'origin', 'main');
 }
 
-function readPrHead() {
+function readPrHead(pr = forge!.pr) {
   const f = forge!;
-  f.pr.head.sha = gitText(remote, 'rev-parse', branch);
+  pr.head.sha = gitText(remote, 'rev-parse', pr.head.ref);
   const prefix = `/repos/${CODE_REPO}`;
-  f.routes[`${prefix}/commits/${f.pr.head.sha}/check-runs`] = { check_runs: f.checks };
-  const commits = commitsOf((args) => gitText(remote, ...args), ['--first-parent', branch, '--not', 'main']);
+  f.routes[`${prefix}/commits/${pr.head.sha}/check-runs`] = { check_runs: f.checks };
+  const commits = commitsOf((args) => gitText(remote, ...args), ['--first-parent', pr.head.ref, '--not', 'main']);
   const parents = [...new Set(commits.flatMap((c) => c.parent ? [c.parent] : []))];
   if (parents.length) {
     const trees = gitText(remote, 'rev-parse', ...parents.map((sha) => `${sha}^{tree}`)).split('\n');
     parents.forEach((sha, i) => { f.routes[`${prefix}/git/commits/${sha}`] = { tree: { sha: trees[i] } }; });
   }
-  f.routes[`${prefix}/pulls/7/commits`] = commits.map((c) => ({
+  f.routes[`${prefix}/pulls/${pr.number}/commits`] = commits.map((c) => ({
     sha: c.sha, parents: c.parent ? [{ sha: c.parent }] : [], commit: { tree: { sha: c.tree },
       message: c.message, committer: { date: new Date(c.at).toISOString() } },
   }));
@@ -1036,11 +1210,6 @@ describe('S-BTN-382: the host-flaky test gate', () => {
 describe('merge preflight against a fake home forge', () => {
   beforeEach(() => setup(true, 3));
 
-  async function testHead() {
-    await run('run-tests');
-    readPrHead();
-  }
-
   it('S-BTN-377 routes a failing draft to fix and clears draft after a green gate', async () => {
     forge!.pr.draft = true;
     pushFiles(branch, { 'package.json': '{"scripts":{"test":"exit 1"}}' });
@@ -1162,11 +1331,16 @@ describe('merge preflight against a fake home forge', () => {
       expect(forge!.merge.attempts).toBe(0);
       return;
     }
-    vi.stubEnv('TEST_MERGE_BASE', 'main');
-    const landed = await run('merge');
-    expect(landed.outcome, landed.log.join('\n')).toMatchObject({ end_reason: 'done' });
-    expect(gitText(remote, 'branch', '--contains', resolved)).toContain('main');
+    expect(await station()).toEqual({ station: 'reviewed', next_leg: 'merge' });
+    const approved = forge!.pr.head.sha;
+    const merge = await run('merge');
+    expect(merge.outcome, merge.log.join('\n')).toMatchObject({ end_reason: refused });
+    expect(merge.log.join('\n')).toContain(`head ${approved} passed on main at ${base}, but this launcher has no base-bound landing operation`);
+    expect(gitText(remote, 'rev-parse', `${approved}^`)).toBe(resolved);
+    expect(gitText(remote, 'rev-parse', branch, 'main').split('\n')).toEqual([approved, base]);
+    expect(forge!.merge.attempts).toBe(0);
   });
+
 });
 
 it.each([
@@ -1199,11 +1373,17 @@ it.each([
   expect(await station()).toEqual({ station: 'pr-open', next_leg: 'review' });
 });
 
-describe('merge retries and verification against a fake forge', () => {
-  beforeEach(() => setup());
+describe('merge retries against a fake home forge', () => {
+  beforeEach(() => setup(true, 3));
   it('S-BTN-5: retries and retests when main advances during merge testing', async () => {
-    await seedRetryPolicy({ backoff: { first_s: 1, factor: 1, cap_s: 1 }, max_failed: 3 }, 'home');
-    await review('approve');
+    await seedRetryPolicy({ backoff: { first_s: 60, factor: 1, cap_s: 60 }, max_failed: 3 }, 'home');
+    await review('approve', async () => {
+      await sync();
+      expect((await run('implement')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
+      await sync();
+      await testHead();
+      await sync();
+    });
     const logFile = join(dir, 'tested-bases');
     const old = pushFiles('main', { 'package.json': JSON.stringify({ scripts: { test: 'node test.mjs' } }),
       'test.mjs': `import { execFileSync } from 'node:child_process';
@@ -1220,14 +1400,22 @@ git('--git-dir', ${JSON.stringify(remote)}, 'update-ref', 'refs/heads/main',
     expect(first.log.join('\n')).toContain('the default branch moved while testing');
     expect(forge!.merge.attempts).toBe(0);
     expect(await station()).toEqual({ station: 'reviewed', next_leg: 'merge' });
+    // Refresh the gate reading with an empty marker. The merge leg still tests its own
+    // candidate rather than trusting that reading to authorize landing.
+    time += 70_000;
     await sync();
-    // Let the agent reach the forge after the retest without landing anything.
-    forge!.merge.refusal = 'fixture refusal';
+    await testHead();
+    await sync();
     const second = await run('merge');
     expect(second.outcome, second.log.join('\n')).toMatchObject({ end_reason: refused });
-    expect(forge!.merge.attempts).toBe(1);
-    expect(readFileSync(logFile, 'utf8').trim().split('\n')).toEqual([old, advanced]);
+    expect(second.log.join('\n')).toContain('no base-bound landing operation');
+    expect(forge!.merge.attempts).toBe(0);
+    expect(readFileSync(logFile, 'utf8').trim().split('\n')).toEqual([old, advanced, advanced]);
   });
+});
+
+describe('merge verification against a fake forge', () => {
+  beforeEach(() => setup());
 
   it('an old skip cannot bypass merge preflight for several home PRs', async () => {
     cpSync(join(source, '.baton/courses/standard-create-pr/legs/merge.mjs'), join(home, coursePath, 'legs/merge.mjs'));

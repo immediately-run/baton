@@ -1,0 +1,18 @@
+---
+title: B-462 review round 8
+description: Findings and disposition for the default-branch recovery change after merging main.
+---
+
+[Round 8](https://github.com/immediately-run/baton/pull/564#pullrequestreview-6319594831) reviewed
+`7afc1d6dedcae89afc56ecc0ffbc1f4fdeeef94a` and asked for changes.
+
+- [Multi-home test waiver](https://github.com/immediately-run/baton/pull/564#discussion_r4903861941):
+  fixed. An exact-head waiver still skips the local test gate, and red or pending sibling CI
+  still routes or suspends as before. Green sibling CI cannot authorize a merge agent for
+  the waived home PRs. The bundled launcher regression covers missing home candidate evidence
+  under S-BTN-434 and checks that no agent starts.
+- [Owner decision: attribution](https://github.com/immediately-run/baton/pull/564#discussion_r4903861943)
+  remains open. The motivating runs lack immutable evidence of the tested merge SHA.
+- [Owner decision: landing](https://github.com/immediately-run/baton/pull/564#discussion_r4903861945)
+  remains open. Unattended landing needs a base-bound operation or a forge queue that tests
+  the actual landing candidate.

@@ -9,6 +9,7 @@ import { repositoryOf } from './registry';
 import { BATON_WAITS } from './blocks';
 import { ticketInputs } from './contracts';
 import { legacyExhaustion } from './retryState';
+import { DEFAULT_BRANCH_RED } from '../shared/syncProtocol';
 import { logEvent } from './db';
 
 /** The placement and bars of a ticket after applying the snapshot. */
@@ -128,7 +129,7 @@ export class Stations {
       const resume = echoes && queued == null && !g.ends.has(station);
       const switchExhausted = replaceable && (!prev.migrated_queue || echoes)
         && posted.some((n) => n.leg === queued && n.state === 'waiting' && n.waiting_on === 'exhausted')
-        && posted.some((n) => n.leg === proposed && (n.state === 'ready' || (matches && (n.waiting_on === 'owner' || n.waiting_on === 'ci'))));
+        && posted.some((n) => n.leg === proposed && (n.state === 'ready' || (matches && (n.waiting_on === 'owner' || n.waiting_on === 'ci' || (n.leg === 'merge' && n.waiting_on === DEFAULT_BRANCH_RED)))));
       // An in-place suspension that left the next leg to sync can leave the old offer in
       // the row (no traversal was recorded). Accept a continuation only on an exact echo.
       const deferred = replaceable && !prev.migrated_queue && runnerLeg && echoes && queued !== proposed

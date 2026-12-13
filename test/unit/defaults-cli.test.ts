@@ -407,7 +407,7 @@ describe('syncMain’s sync key (B-88, R-BTN-93)', () => {
       vi.unstubAllEnvs();
     }
     expect(calls(seen)).toEqual(['POST /v1/sync/observation', 'GET /v1/sync/head', 'POST /v1/sync/board']);
-    expect(await seen[2].json()).toMatchObject({ sync_features: ['evidence'], source: { cli: expect.stringMatching(/^\d+\.\d+\.\d+/) } });
+    expect(await seen[2].json()).toMatchObject({ sync_features: ['evidence', 'default-branch-red'], source: { cli: expect.stringMatching(/^\d+\.\d+\.\d+/) } });
     for (const req of seen) {
       // Each call is signed in the baton-request namespace, and none carries a bearer.
       expect(req.headers.get('Signature-Input')).toMatch(/^sig1=\("@method" "@authority" "@path" "@query" "content-digest"\);created=\d+;nonce="[^"]+";keyid="SHA256:[A-Za-z0-9+/]{43}";tag="baton-request"$/);
@@ -1871,7 +1871,16 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       }
       conclusions = ['success', 'neutral', 'skipped'];
       expect(await stub.run(waived)).toMatchObject({ next: 'review', tests: 'waived' });
-      expect(await stub.run(withSibling(mergeCtx))).toMatchObject({ next: 'merge', tests: 'waived' });
+      // S-BTN-434: the forge serves checks only for the sibling. An exact-head waiver
+      // skips local tests but cannot authorize a merge agent for the unverified home candidates.
+      const launched = join(bin, 'merge-agent-launched');
+      const wrapper = join(bin, 'merge-wrapper.mjs');
+      writeFileSync(wrapper, `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(launched)}, '');\n`);
+      vi.stubEnv('BATON_AGENT_WRAPPER', `node ${JSON.stringify(wrapper)}`);
+      await expect(merge.run(waivedMerge)).rejects.toMatchObject({
+        type: 'error.blocked', message: expect.stringContaining('no base-bound landing operation'),
+      });
+      expect(existsSync(launched)).toBe(false);
       vi.stubGlobal('fetch', vi.fn(async () => Response.json(pulls)));
 
       pulls[1].head.sha = main;

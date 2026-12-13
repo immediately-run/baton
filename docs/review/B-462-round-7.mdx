@@ -1,0 +1,16 @@
+---
+title: B-462 review round 7
+description: Findings and disposition for the default-branch recovery change.
+---
+
+[Round 7](https://github.com/immediately-run/baton/pull/564#pullrequestreview-6153064457) reviewed
+`a89a4bde7c61a4e08cbf93650b1fabf1508636b2` and asked for changes. It closed the
+incomplete-locator finding and raised no new ordinary blockers. The recovery scenario
+is now S-BTN-434 because main already uses S-BTN-372 for the host's test bound.
+
+- [Owner decision: attribution](https://github.com/immediately-run/baton/pull/564#discussion_r4771334997)
+  remains open. The motivating GitHub runs do not provide immutable evidence of the tested
+  merge SHA; logs and the mutable PR association are not substitutes.
+- [Owner decision: landing](https://github.com/immediately-run/baton/pull/564#discussion_r4771335011)
+  remains open. A passing local test does not authorize an expected-head-only write. Landing
+  needs an operation or queue that can enforce that the actual landing candidate was tested.

@@ -1,3 +1,4 @@
+import type { BaseIncident } from './forges/github-merge-checks';
 // pr-verify.ts — the `create-pr` implement stub's verification (B-81, BATON_SPEC §5.8 R-BTN-131,
 // §2f R-BTN-74): the outcome the leg claims, read from the forge, not the agent's word for it.
 // The stub returned `pr-open` for any agent that exited 0; one that committed nothing and opened
@@ -356,7 +357,7 @@ export class MultipleHomePrs extends LegError {
   }
 }
 
-export async function mappedHomePr(ask: PrOpenAsk, run: PrExec): Promise<{ branch: string; oid?: string; ready?: () => Promise<void> } | null | undefined> {
+export async function mappedHomePr(ask: PrOpenAsk, run: PrExec): Promise<{ branch: string; oid?: string; ready?: () => Promise<void>; baseIncident?: (branch: string, current: string) => Promise<(BaseIncident & { candidate: string }) | null>; recordBaseCandidate?: (body: string) => Promise<unknown> } | null | undefined> {
   let target = targetOf(ask);
   if (!ask.forge_home) {
     let remote: string;
@@ -372,7 +373,10 @@ export async function mappedHomePr(ask: PrOpenAsk, run: PrExec): Promise<{ branc
   if (!prs.length) return null; // Forge answered: do not fall back to stale matching refs.
   if (prs[0].sameRepository !== true) throw new LegError('error.blocked', `mapped PR #${prs[0].number} does not have its head in the home repository`);
   const [pr] = prs;
-  return { branch: pr.headRefName, oid: pr.headRefOid, ...(pr.draft ? { ready: () => forge.ready(pr) } : {}) };
+  return { branch: pr.headRefName, oid: pr.headRefOid, ...(pr.draft ? { ready: () => forge.ready(pr) } : {}), ...(forge.baseIncident && pr.mergeSha ? {
+    baseIncident: (branch: string, current: string) => forge.baseIncident!(pr, branch, current),
+    recordBaseCandidate: (body: string) => forge.comment(pr.number, body),
+  } : {}) };
 }
 
 async function mappedSiblingPrs(ask: PrOpenAsk, run: PrExec) {

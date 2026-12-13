@@ -1,0 +1,21 @@
+---
+title: B-462 review round 1
+description: Findings and disposition for the default-branch recovery change.
+---
+
+[Round 1](https://github.com/immediately-run/baton/pull/564#pullrequestreview-6142725021) reviewed
+`39f1bb40579f4fb832cf61bc2ba1be12d222e0a8` and asked for changes.
+
+- [Wrong Actions SHA](https://github.com/immediately-run/baton/pull/564#discussion_r4763054854):
+  Check head-attached Actions jobs against the run's candidate SHA. Do not infer it from
+  `pull_requests`: the run on the reviewed head already showed the newer PR's head in that
+  list. A run reporting only the PR head is still unattributable without more forge evidence.
+- [Landing race](https://github.com/immediately-run/baton/pull/564#discussion_r4763054867):
+  Stop before launching a head-only merge agent for a tested home candidate. The launcher
+  has no operation to enforce the tested base at landing. Test a base change just as the
+  candidate check exits and a passing, unchanged candidate without a base-bound operation.
+- [Unused launcher](https://github.com/immediately-run/baton/pull/564#discussion_r4763054873):
+  Regenerate the repository's selected launcher. The fixture runs the tracked launcher as-is.
+- [Lost wait](https://github.com/immediately-run/baton/pull/564#discussion_r4763054881):
+  Carry accepted evidence across syncs, bound to the forge repository, PR, head and branch.
+  A refreshed or missing merge ref does not release either ticket without green base evidence.
