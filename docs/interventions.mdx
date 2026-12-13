@@ -6478,5 +6478,5 @@ session's commands since 00:00 with this log and with GitHub.
 - **Host:** bering
 - **Tickets:** B-522, B-529, B-404, B-116
 - **Why it was needed:** the second half of the runner update in the 11:45 entry.
-- **Resolution:** the old runner finished its legs and exited with code 0 at 12:04. Started `start-runner-168bb800-fha8a8876-c4.sh` at 12:05 with the same executor, capabilities and concurrency. It loaded create-pr version 5 and claimed B-522's queued `run-tests` leg at once, which the old CLI could not do. Draining released B-404, B-522 and B-116 at `fixed`; Baton offers them again. With #871 merged and both runners updated, lifted the hold on B-529 and answered `retry` (condition 1845).
+- **Resolution:** the old runner finished its legs and exited with code 0 at 12:04. Started `start-runner-168bb800-fha8a8876-c4.sh` at 12:05 with the same executor, capabilities and concurrency. It loaded create-pr version 5 and claimed B-522's queued `run-tests` leg at once, which the old CLI could not do. Draining released B-404, B-522 and B-116 at `fixed`; Baton offers them again. With #871 merged and both runners updated, lifted the hold on B-529; that also closed condition 1845, so no `retry` was needed. Its next leg is `reconcile`.
 - **Autonomous handling:** none needed beyond the 10:40 entry.
