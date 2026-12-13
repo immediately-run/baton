@@ -10,7 +10,7 @@ rule it would change is in [Amends](#amends). The session's plan, with the whole
 proposal is one piece of, is [the human-attention plan](../../docs/plans/human-attention.mdx).
 
 It would supersede Parts 2 and 4 of [owner-question routing](owner-question-routing.md) and its
-decisions D3 to D5, and reuse what [B-521](../../tickets/B-521.mdx) built for Part 3 (#731, re-landed
+decisions D3 to D5, and reuse what [B-521](../../tickets/archive/B-521.mdx) built for Part 3 (#731, re-landed
 as #817). B-522, B-523 and B-524 are unbuilt; the plan recommends holding them until the owner rules
 on this proposal.
 
