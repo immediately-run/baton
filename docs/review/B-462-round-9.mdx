@@ -1,0 +1,16 @@
+---
+title: B-462 review round 9
+description: Findings and disposition for the default-branch recovery change after the waiver fix.
+---
+
+[Round 9](https://github.com/immediately-run/baton/pull/564#pullrequestreview-6319964814) reviewed
+`1093ad9a0e5131e4ac7a20e1b6082d11fcda1fc7` and asked for changes. It found no ordinary blockers.
+
+- [Check attribution](https://github.com/immediately-run/baton/pull/564#discussion_r4904200438):
+  left open. The motivating runs do not prove which candidate they tested.
+- [Base-bound landing](https://github.com/immediately-run/baton/pull/564#discussion_r4904200446):
+  left open. A passing candidate does not authorize an expected-head-only merge.
+
+The [PR discussion](https://github.com/immediately-run/baton/pull/564#issuecomment-7675585019)
+reports a decision to defer B-462 pending B-427 and B-603. This fix leg received no recorded
+Baton answer, so it leaves the owner findings and ticket dependencies unchanged.

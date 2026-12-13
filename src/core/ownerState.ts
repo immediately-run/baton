@@ -296,6 +296,7 @@ export class OwnerState {
         return left === right ? Number(a.idx ?? 0) - Number(b.idx ?? 0) : left < right ? -1 : 1;
       });
     }
+    sections.attestations = this.sectionRows('attestations', 'id'); // Evidence is exported for audit, never restored.
     const out: OwnerStateExport = {
       format: OWNER_STATE_FORMAT,
       schema_version: this.rows<{ n: number }>('SELECT COALESCE(MAX(id), 0) AS n FROM _baton_migrations')[0].n,
@@ -541,14 +542,15 @@ export class OwnerState {
     return Number.isSafeInteger(n) && n > 0 ? n : null;
   }
 
-  /** §4.8: restore the owner's imported record before placing newly live tickets at start.
-   *  Only a post that materializes the ticket set can drop absent rows. */
-  applyPending(repository: string, live: ReadonlySet<string>, at: number, dropAbsent: boolean): void {
+  /** §4.8: apply imported overrides to live tickets, but keep positions pending until a post
+   *  places them (S-BTN-50). Only a post that materializes the ticket set can drop absent rows. */
+  applyPending(repository: string, live: ReadonlySet<string>, canRestore: (local: string) => boolean, at: number, dropAbsent: boolean): void {
     const pending = this.rows<{ ticket_id: string; kind: string; key: string; row_json: string }>(
       'SELECT ticket_id, kind, key, row_json FROM pending_owner_state WHERE repository_id = ?', repository);
     for (const row of pending) {
       const local = row.ticket_id.slice(repository.length + 1);
       if (live.has(local)) {
+        if (row.kind === 'station' && !canRestore(local)) continue;
         // The override's columns, as the export held them; the table's own keys decide the row.
         const value = JSON.parse(row.row_json) as Record<string, unknown>;
         if (row.kind === 'override') {

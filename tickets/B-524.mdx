@@ -5,7 +5,7 @@ topics: [baton]
 owns: {}
 prs: []
 title: B-524 — Retire posted owner decisions and migrate the open ones to decide
-depends_on: [B-521, B-522, B-523, B-456, B-465, B-56]
+depends_on: [B-521, B-522, B-523, B-456, B-599, B-56]
 tags: [roadmap-item, EXPEDITE]
 project: baton
 repos: [baton]
@@ -17,7 +17,7 @@ order: 4
 
 **Spec:** [§4.4](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-4) (no `stations[].decisions`), [R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3) (core asks an owner only through `baton.no-progress` and `baton.dependency`, B-527), `create-pr` in [the standard courses](../docs/standard-courses.mdx), and the migration under *Migrations the implementation still carries* in [the history](../spec/BATON_SPEC_HISTORY.md).
 
-**Depends on:** Baton's sync pin moving to a CLI that posts no `decisions` (the owner's change, item 2); B-521, B-522, B-523 and B-456 (each changes `src/defaults/course-pr.ts`), B-465 (which reads `review-rounds` answers until this cut-over), B-56 (it changes `cli/decisions.mjs` and `src/core/blocks.ts` too: land it first and build on it).
+**Depends on:** Baton's sync pin moving to a CLI that posts no `decisions` (the owner's change, item 2); B-521, B-522, B-523 and B-456 (each changes `src/defaults/course-pr.ts`), B-599 (which reads `review-rounds` answers until this cut-over), B-56 (it changes `cli/decisions.mjs` and `src/core/blocks.ts` too: land it first and build on it).
 
 ## Why
 
@@ -61,3 +61,5 @@ _(2026-12-08: B-544 (the [complexity review](../docs/review/2026-12-08-complexit
 _(2026-12-08: rules re-read: R-BTN-163, R-BTN-116)_
 
 _(2026-12-08: review round 2: "home PRs" are PRs in the config repository, not the arena.)_
+
+_(2026-12-13: depends on B-599 in place of B-465, which B-599 re-files at the owner's word (B-465 is superseded).)_

@@ -2756,6 +2756,66 @@ function isFreeText(v, max = FREE_TEXT_MAX) {
   return typeof v === "string" && v.length > 0 && v.length <= max && !/[\u0000-\u001f\u007f-\u009f<>{}]/.test(v);
 }
 
+// src/core/links.ts
+var SEGMENT = /^[A-Za-z0-9_.-]{1,100}$/;
+function isForgePath(forge, path) {
+  const segs = path.split("/");
+  const [min, max] = FORGE_SHAPES[forge].depth;
+  if (segs.length < min || segs.length > max) return false;
+  return segs.every((s) => SEGMENT.test(s) && s !== "." && s !== ".." && !s.toLowerCase().endsWith(".git"));
+}
+function isWebBase(forge, webBase, path) {
+  if (!hasPrs(forge)) return false;
+  const u = cleanUrl(webBase, false);
+  return u !== null && !webBase.endsWith("/") && u.pathname.slice(1).toLowerCase() === path.toLowerCase() && isForgePath(forge, u.pathname.slice(1));
+}
+function isPullRequestUrl(forge, url, webBase) {
+  if (!underWebBase(url, webBase)) return false;
+  const rest2 = new URL(url).pathname.slice(new URL(webBase).pathname.length);
+  return hasPrs(forge) && prSuffix(forge).test(rest2) && !url.includes("?");
+}
+
+// src/shared/vocabulary.mjs
+var CAPABILITIES = [
+  "authentication",
+  // a signed-in product session (the OAuth round-trip is done)
+  "llm-call",
+  // a working provider round (key + transport, relayed or browser-direct)
+  "create-pr",
+  // a GitHub write identity (fork/branch/PR)
+  "drivable-browser"
+  // an agent-driven Chromium with network/console observation
+];
+var ROLES = {
+  "agent-venue": ["authentication", "llm-call", "create-pr", "drivable-browser"]
+};
+var RESOURCES = [
+  "none",
+  "terraform",
+  "npm-publish",
+  // A NEW package's first publish: the trusted-publisher binding on npmjs.com is set by a
+  // scope admin by hand. A version bump of an existing package is `npm-publish`, which the
+  // agent line holds (bump + merge; CI publishes through OIDC after the release approval).
+  "npm-scope-admin",
+  "mcp-chrome",
+  "local-host",
+  "real-iphone",
+  "gcloud-admin",
+  "github-admin",
+  // BATON_SPEC (2026-10-13): authority on the Cloudflare account behind
+  // baton.immediately.run — Workers, Durable Objects, DNS routes, Access, the plan.
+  "cloudflare-admin",
+  // BATON_SPEC: a session registered with Baton — a runner token for its host and a
+  // running sidecar. Agent-held once the fleet is provisioned (AGENT_HOLDS).
+  "baton-worker",
+  "human-operator",
+  // R3-671/672: the standing venue — a ROLE per the 2026-09-22 model; clause-valid
+  // during the sweep (items still naming it translate to capabilities).
+  "agent-venue"
+];
+var CLAUSE_NAMES = [.../* @__PURE__ */ new Set([...CAPABILITIES, ...Object.keys(ROLES), ...RESOURCES])];
+var AGENT_HOLDS = /* @__PURE__ */ new Set([...CAPABILITIES, "agent-venue", "mcp-chrome", "local-host", "npm-publish", "baton-worker", "none"]);
+
 // src/shared/schema.mjs
 var SCHEMA_ID = /^(std|[a-z][a-z0-9-]{0,39}):([A-Za-z][A-Za-z0-9._-]{0,63})@(0|[1-9][0-9]{0,5})$/;
 var SCHEMA_MAX_BYTES = 32 * 1024;
@@ -3249,47 +3309,6 @@ function validate(value, id, resolve4, meter = { steps: PATTERN_STEPS_MAX }) {
   return errors;
 }
 
-// src/shared/vocabulary.mjs
-var CAPABILITIES = [
-  "authentication",
-  // a signed-in product session (the OAuth round-trip is done)
-  "llm-call",
-  // a working provider round (key + transport, relayed or browser-direct)
-  "create-pr",
-  // a GitHub write identity (fork/branch/PR)
-  "drivable-browser"
-  // an agent-driven Chromium with network/console observation
-];
-var ROLES = {
-  "agent-venue": ["authentication", "llm-call", "create-pr", "drivable-browser"]
-};
-var RESOURCES = [
-  "none",
-  "terraform",
-  "npm-publish",
-  // A NEW package's first publish: the trusted-publisher binding on npmjs.com is set by a
-  // scope admin by hand. A version bump of an existing package is `npm-publish`, which the
-  // agent line holds (bump + merge; CI publishes through OIDC after the release approval).
-  "npm-scope-admin",
-  "mcp-chrome",
-  "local-host",
-  "real-iphone",
-  "gcloud-admin",
-  "github-admin",
-  // BATON_SPEC (2026-10-13): authority on the Cloudflare account behind
-  // baton.immediately.run — Workers, Durable Objects, DNS routes, Access, the plan.
-  "cloudflare-admin",
-  // BATON_SPEC: a session registered with Baton — a runner token for its host and a
-  // running sidecar. Agent-held once the fleet is provisioned (AGENT_HOLDS).
-  "baton-worker",
-  "human-operator",
-  // R3-671/672: the standing venue — a ROLE per the 2026-09-22 model; clause-valid
-  // during the sweep (items still naming it translate to capabilities).
-  "agent-venue"
-];
-var CLAUSE_NAMES = [.../* @__PURE__ */ new Set([...CAPABILITIES, ...Object.keys(ROLES), ...RESOURCES])];
-var AGENT_HOLDS = /* @__PURE__ */ new Set([...CAPABILITIES, "agent-venue", "mcp-chrome", "local-host", "npm-publish", "baton-worker", "none"]);
-
 // src/core/course.ts
 var VOCABULARY = /* @__PURE__ */ new Set([...Object.keys(ROLES), ...Object.values(ROLES).flat(), "human-operator", "none"]);
 var EXPIRES_AFTER_MAX = 30 * 86400;
@@ -3586,25 +3605,6 @@ var readsRepo = (t, f, home) => {
 function ticketOwns(t, pr, patterns, repository2) {
   if (!readsRepo(t, pr, repository2)) return false;
   return prRefs(t.course?.prs ?? [], repository2).some((r) => refNames(r, pr, repository2)) || pr.sameRepository !== false && patterns.some((p) => branchMatches(p.replace(/\{ticket\}/g, t.id), pr.head));
-}
-
-// src/core/links.ts
-var SEGMENT = /^[A-Za-z0-9_.-]{1,100}$/;
-function isForgePath(forge, path) {
-  const segs = path.split("/");
-  const [min, max] = FORGE_SHAPES[forge].depth;
-  if (segs.length < min || segs.length > max) return false;
-  return segs.every((s) => SEGMENT.test(s) && s !== "." && s !== ".." && !s.toLowerCase().endsWith(".git"));
-}
-function isWebBase(forge, webBase, path) {
-  if (!hasPrs(forge)) return false;
-  const u = cleanUrl(webBase, false);
-  return u !== null && !webBase.endsWith("/") && u.pathname.slice(1).toLowerCase() === path.toLowerCase() && isForgePath(forge, u.pathname.slice(1));
-}
-function isPullRequestUrl(forge, url, webBase) {
-  if (!underWebBase(url, webBase)) return false;
-  const rest2 = new URL(url).pathname.slice(new URL(webBase).pathname.length);
-  return hasPrs(forge) && prSuffix(forge).test(rest2) && !url.includes("?");
 }
 
 // src/defaults/forges/github-comment.ts
@@ -4723,7 +4723,12 @@ var COOPERATIVE = {
     "std:approval@1": ["human"],
     "std:branch-deletion@1": ["baton"],
     "std:arrival@1": ["runner", "sync"],
-    "std:evidence@1": ["sync"]
+    "std:evidence@1": ["sync"],
+    "std:git.evidence@1": ["sync"],
+    "std:git.output@1": ["sync"],
+    "std:git.commit@1": ["sync"],
+    "std:git.readiness@1": ["sync"],
+    "std:git.implied@1": ["sync"]
   },
   readings: { "*": { writers: ["admin", "instrument", "runner"] } }
 };
@@ -4760,6 +4765,68 @@ var sha2 = str({ pattern: "^[0-9a-f]{40}([0-9a-f]{24})?$" });
 var repository = str({ description: "the repository as the course names it" });
 var closed = (properties, required) => ({ type: "object", additionalProperties: false, properties, required });
 var STD = Object.freeze({
+  "std:wrote@1": {
+    ...closed({ start: sha2, head: sha2, runner_key: str() }, ["start", "head", "runner_key"]),
+    "x-baton-view": { title: "work at {/head}", fields: [{ label: "start", pointer: "/start", as: "text" }] }
+  },
+  "std:review@1": {
+    ...closed({ run_id: str(), runner_key: str() }, ["run_id", "runner_key"]),
+    "x-baton-view": { title: "review {/run_id}", fields: [{ label: "runner", pointer: "/runner_key", as: "text" }] }
+  },
+  "std:approval@1": {
+    ...closed({ paths: { type: "array", maxItems: 32, items: str() }, blobs: { type: "array", maxItems: 32, items: sha2 }, view: str() }, ["paths", "blobs", "view"]),
+    "x-baton-view": { title: "approval", fields: [{ label: "view", pointer: "/view", as: "text" }] }
+  },
+  "std:arrival@1": {
+    ...closed({ ref: str(), leg: str(), reached: str(), next: str() }, ["ref", "leg", "reached"]),
+    "x-baton-view": { title: "arrival at {/reached}", fields: [{ label: "leg", pointer: "/leg", as: "text" }] }
+  },
+  "std:evidence@1": {
+    ...closed({ ref: str(), kind: { type: "string", enum: ["mention", "merged-early"] } }, ["ref", "kind"]),
+    "x-baton-view": { title: "{/kind}", fields: [{ label: "reference", pointer: "/ref", as: "text" }] }
+  },
+  "std:checks@1": {
+    ...closed({ commands: { type: "array", minItems: 1, maxItems: 32, items: str() } }, ["commands"]),
+    "x-baton-view": { title: "checks passed", fields: [{ label: "commands", pointer: "/commands", as: "text" }] }
+  },
+  "std:branch-deletion@1": {
+    ...closed({ paths: { type: "array", maxItems: 32, items: str() }, blobs: { type: "array", maxItems: 32, items: sha2 }, view: str() }, ["paths", "blobs", "view"]),
+    "x-baton-view": { title: "branch deletion", fields: [{ label: "view", pointer: "/view", as: "text" }] }
+  },
+  "std:work-head@1": {
+    ...closed({ head: sha2, base: { const: true }, closes: { type: "array", maxItems: 90, items: sha2 } }, ["head"]),
+    "x-baton-view": { title: "work head {/head}", fields: [{ label: "head", pointer: "/head", as: "text" }] }
+  },
+  "std:git.evidence@1": {
+    ...closed({ claim: { type: "integer", minimum: 1 }, evidence: str({ maxLength: 1e3 }), found: { type: "boolean" } }, ["claim", "evidence", "found"]),
+    "x-baton-view": { title: "evidence for claim {/claim}", fields: [{ label: "evidence", pointer: "/evidence", as: "text" }] }
+  },
+  "std:git.implied@1": {
+    ...closed({ station: str() }, ["station"]),
+    "x-baton-view": { title: "implied station {/station}", fields: [{ label: "station", pointer: "/station", as: "text" }] }
+  },
+  "std:git.readiness@1": {
+    ...closed({
+      at: closed({ station: str(), path_len: { type: "integer", minimum: 0 } }, ["station", "path_len"]),
+      next: { type: "array", maxItems: 64, items: closed({
+        leg: str(),
+        state: { enum: ["ready", "waiting"] },
+        waiting_on: str(),
+        needs: { type: "array", maxItems: 64, items: str() },
+        course: str()
+      }, ["leg", "state", "course"]) }
+    }, ["at", "next"]),
+    "x-baton-view": { title: "readiness at {/at/station}", fields: [{ label: "station", pointer: "/at/station", as: "text" }] }
+  },
+  "std:git.output@1": {
+    ...closed({ leg: str(), run_id: str(), claim_nonce: str(), outputs: {
+      type: "array",
+      minItems: 1,
+      maxItems: 32,
+      items: closed({ name: str(), schema: str(), uri: str({ maxLength: 1024 }), digest: str(), value: {} }, ["name", "schema"])
+    } }, ["leg", "claim_nonce", "outputs"]),
+    "x-baton-view": { title: "reported outputs of {/leg}", fields: [{ label: "run", pointer: "/run_id", as: "text" }] }
+  },
   "std:git.commit@1": {
     ...closed({ repository, sha: sha2 }, ["repository", "sha"]),
     "x-baton-view": { title: "a commit in {/repository}", summary: "{/sha}", fields: [{ label: "sha", pointer: "/sha", as: "text" }] }
@@ -5409,7 +5476,7 @@ function readGit(run2, checkout, args, what) {
     throw unread(what, e);
   }
 }
-function ticketRepositories(text, reposMap) {
+function ticketRepositories2(text, reposMap) {
   const fm = text == null ? null : parseFrontmatter(text);
   return strList(fm?.repos).map((r) => resolveTicketRepo(r, reposMap)).filter((r) => r !== null);
 }
@@ -6103,8 +6170,12 @@ function rerunFile(cwd, script, file, bound, signal) {
 
 // src/defaults/remote-slug.ts
 function remoteSlug(root, remote = "origin") {
+  const url = remoteUrl(root, remote);
+  return url === null ? null : slugOfUrl(url);
+}
+function remoteUrl(root, remote = "origin") {
   try {
-    return slugOfUrl(gitText(root, "remote", "get-url", remote));
+    return gitText(root, "remote", "get-url", remote);
   } catch (e) {
     const { status: status2, stderr } = e ?? {};
     const said = typeof stderr === "string" ? stderr : stderr ? new TextDecoder().decode(stderr) : e instanceof Error ? e.message : "";
@@ -6574,7 +6645,7 @@ async function runAgent(ctx, { course, leg, names, spec, readsOnly: readsOnly2, 
   const entry = courseSettings(ctx, settings, course, sha3);
   const review = course === "create-pr" && leg === "review";
   const ticketText = verify || pushes || reconcile || review ? ticketTextOf(ctx) : null;
-  const repositories = ticketRepositories(ticketText, settings.repos);
+  const repositories = ticketRepositories2(ticketText, settings.repos);
   const fix = course === "create-pr" && leg === "fix";
   const merge = course === "create-pr" && leg === "merge";
   if (fix || merge) {
@@ -7005,7 +7076,7 @@ ${reviewedHeads.map(({ pr, head }) => `${pr} ${head}`).join("\n")}
           checkout: ctx.checkout,
           ticket: ctx.ticket,
           ticketText,
-          repositories: ticketRepositories(ticketText, settings.repos),
+          repositories: ticketRepositories2(ticketText, settings.repos),
           branchPatterns: patterns,
           branch: ticketsBranch(ctx.checkout, ctx.default_branch ?? null),
           from: ctx.claim?.station ?? "",
@@ -7057,7 +7128,7 @@ ${reviewedHeads.map(({ pr, head }) => `${pr} ${head}`).join("\n")}
       const on = names ? answer?.pr ?? (PR_URL.test(last) ? last : null) : null;
       const concluded = conclusion ? { conclusion } : {};
       if (verify === "merged") {
-        const merged = await verifyPrsMerged({ checkout: ctx.checkout, ticket: ctx.ticket, forge_home: ctx.forge_home, forge_repositories: ctx.forge_repositories, branchPatterns: patterns, repositories: ticketRepositories(ticketText, settings.repos), prRefs: ticketPrRefs(ticketText) }, legRun);
+        const merged = await verifyPrsMerged({ checkout: ctx.checkout, ticket: ctx.ticket, forge_home: ctx.forge_home, forge_repositories: ctx.forge_repositories, branchPatterns: patterns, repositories: ticketRepositories2(ticketText, settings.repos), prRefs: ticketPrRefs(ticketText) }, legRun);
         if (process.env.BATON_VERBOSE) process.stderr.write(`${heading}the forge verified ${merged.join(", ")} merged, none open, on a branch matching ${patterns.join(" or ")}
 `);
       } else if (verify === "pr") {
@@ -7179,7 +7250,7 @@ async function runTests(ctx, course, leg, shipped) {
   const id = bareTicketId(ctx.ticket);
   const entry = courseSettings(ctx, settings, course, sha3);
   const ticketText = ticketTextOf(ctx);
-  const siblings = ticketRepositories(ticketText, settings.repos);
+  const siblings = ticketRepositories2(ticketText, settings.repos);
   const merged = await alreadyMerged(ctx, entry, siblings, ticketText);
   if (merged) return merged;
   const draftAsk = gateAsk(ctx, entry, siblings, ticketText);
