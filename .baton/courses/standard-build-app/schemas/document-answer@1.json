@@ -1,0 +1,16 @@
+{
+  "title": "Approval of a document",
+  "description": "The decision references the approved file and SHA-256 of its exact bytes.",
+  "x-baton-base": "std:decision@1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "leg", "option", "reached", "ref"],
+  "properties": {
+    "id": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "leg": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "option": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "reached": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "ref": { "type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[a-zA-Z0-9._/-]+#sha256:[a-f0-9]{64}$" },
+    "answered_by": { "type": "string", "minLength": 1, "maxLength": 256 }
+  }
+}

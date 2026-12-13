@@ -29,6 +29,7 @@ import { ruleStatuses } from '../../scripts/spec-ledger.mjs';
 import { filingWarnings, ticketProse } from './tickets-filing';
 import { atOrAbove, filedDate, filingDate, firstCommits, historyEntries, isShallow, missingSections, rulesConfig, sectionGaps, sectionHint, sectionsDate, sectionsExempt, sectionsFromId, sectionsSince, staleRules, staleSummary, type RulesConfig, type StaleRule } from './tickets-rules';
 import { parseFrontmatter, ticketsMarkdown, type MarkdownFile, type MarkdownSettings, type TicketsResult } from './tickets-markdown';
+import { parseGitAnswer } from './git-answer';
 
 /** The ids a `**Depends on:**` line may name, as prose writes them (B-111, round 1): an
  *  id-shaped token — a prefix and a number, `B-2`, `R3-1205`, `R-BTN-83` — which the board
@@ -319,6 +320,11 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
   // repository's own id spelled qualified is the local id's own (§3.1), checked as one.
   for (const t of live) {
     const at = typeof t.path === 'string' ? t.path : (used.items ?? 'tickets');
+    if (markdown) try {
+      parseGitAnswer(t.course?.answer);
+    } catch (error) {
+      add({ path: at, message: `answer: ${(error as Error).message}` });
+    }
     for (const [field, ids] of Object.entries(dependencyFields(t))) for (const dep of ids) {
       const local = selfAsLocal(dep);
       if (local.includes(':') || known.has(local)) continue;

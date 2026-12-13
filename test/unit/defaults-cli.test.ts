@@ -301,6 +301,35 @@ describe('syncMain’s sync key (B-88, R-BTN-93)', () => {
     expect(board.tickets).toEqual([expect.objectContaining({ id: 'DIB-1', path: 'roadmap/DIB-1.mdx' })]);
   });
 
+  it('S-BTN-1160: ticket check and sync read a committed Git answer, never a draft', async () => {
+    dir = await scaffold();
+    keyDir = mkdtempSync(join(tmpdir(), 'baton-git-answer-'));
+    const factsFile = join(keyDir, 'facts.json');
+    writeFileSync(factsFile, '[]');
+    const file = join(dir, 'tickets', 'T-411.md');
+    const document = '# Plan\n\nUse the fixture.\n';
+    const digest = createHash('sha256').update(document).digest('hex');
+    const value = { id: 'approve-plan', leg: 'decide', option: 'ship', reached: 'adjudicated', ref: `plan.md#sha256:${digest}` };
+    const ticket = `---\nid: T-411\ntitle: Plan\nanswer: 'git:${JSON.stringify(value)}'\n---\n`;
+    writeFileSync(join(dir, 'plan.md'), document);
+    writeFileSync(file, ticket);
+    expect(baton(dir, 'tickets', 'check', '--repo', dir)).toContain('no findings');
+    const snapshot = async () => {
+      const { transport, seen } = recording();
+      expect(await syncMain({ root: dir, url: 'https://baton.test', factsFile, token: 'test', transport, log: () => {} })).toBe(0);
+      return await seen.at(-1)!.json() as { attestations?: { type: string }[]; tickets: { id: string; course: unknown }[] };
+    };
+    expect((await snapshot()).attestations?.filter((a) => a.type === 'std:decision@1') ?? []).toEqual([]);
+    const ref = commitAll(dir);
+    writeFileSync(join(dir, 'plan.md'), 'Different bytes\n');
+    commitAll(dir);
+    const board = await snapshot();
+    expect(board.attestations).toContainEqual({ type: 'std:decision@1', ticket: 'T-411', ref, value });
+    expect(board.tickets.find((t) => t.id === 'T-411')?.course).not.toHaveProperty('answer');
+    writeFileSync(file, ticket.replace('"option":"ship"', '"option":"hold"'));
+    expect((await snapshot()).attestations?.filter((a) => a.type === 'std:decision@1') ?? []).toEqual([]);
+  });
+
   it('S-BTN-189: sync refuses a duplicate in the Dibber store without posting', async () => {
     dir = await scaffold();
     keyDir = mkdtempSync(join(tmpdir(), 'baton-dibber-facts-'));

@@ -15,7 +15,7 @@ import { readHomePrCommits } from './pr-markers';
 import { parseSource, unpinnedWarning } from './course-source';
 import { verificationCause } from './verification-cause';
 import type { BoardPayload } from '../core/board';
-import { stampMarkdownVersions } from './ticket-versions';
+import { readTicketBlob, stampMarkdownVersions } from './ticket-versions';
 import { closeTicket, closesByTicket, closesOfCommits, exec, machineOf, setMachineKeys, stationsTickets, ticketsBranch, CLOSE_TIMEOUT_MS } from './ticket-state';
 
 import { DEFAULT_COURSE, builtIn, type BuiltIn } from './courses';
@@ -45,6 +45,7 @@ import { OVERRIDE_SUFFIX } from './stub-config';
  *  migrate-markers` does, once, and deletes it. */
 import { hostOf } from './forges/remote';
 import { git, gitText } from './git.mjs';
+import { gitAnswer } from './git-answer';
 import { attestEvidence, type EvidenceAttestation, type EvidencePorts, type UnconfirmedEnd } from './evidence';
 import { outputAttestation, postAttestationParts, syncAttestations } from './output-evidence';
 import { MAX_SIGNED_BODY } from '../core/auth';
@@ -153,7 +154,7 @@ function stationsResult(value: unknown, from: string): StationsResult {
 /** What one reading of the repository posts (§7.1): every field but the protocol's own. */
 interface Board {
   payload: { capability_types?: BatonJson['capability_types']; registry: Record<string, unknown>[]; tickets: TicketsResult['tickets']; closed: TicketsResult['closed']; stations: StationsResult['stations']; markers: StationsResult['markers']; course_data: Record<string, unknown>;
-    attestations?: ReturnType<typeof outsideAttestations>;
+    attestations?: PostedAttestation[];
     /** B-183 (§4.4): the ticket source's declaration. */
     source: { kind: 'markdown' | 'custom'; versions?: 'pinned' | 'current'; cli: string; baton_closure: boolean }; }
   outputEvidence: PostedAttestation[];
@@ -399,7 +400,22 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   const arena = batonJson.capability_types === undefined ? undefined : parseCapabilityTypes(batonJson.capability_types);
   if (arena?.violations.length) throw new Error(`.baton/baton.json: ${arena.violations[0].path}: ${arena.violations[0].message}`);
   const scopedDependencies = new Set<string>();
-  const attestations: ReturnType<typeof outsideAttestations> = [];
+  const attestations: PostedAttestation[] = [];
+  if (sourceKind === 'markdown') for (const t of result.tickets) {
+    if (typeof t.course?.answer !== 'string' || !t.course.answer.startsWith('git:')) continue;
+    const { answer, ...course } = t.course;
+    t.course = course;
+    if (!t.path || !t.version || closedIds.has(t.id)) continue;
+    try {
+      const blob = readTicketBlob(root, t.version);
+      const fm = blob == null ? null : parseFrontmatter(blob);
+      if (blob == null || fm?.answer !== answer || fm.id !== t.id) continue;
+      const attestation = gitAnswer(root, at, t.id, t.path, blob, answer);
+      if (attestation) attestations.push(attestation);
+    } catch (error) {
+      log(`${t.path}: ${(error as Error).message}`);
+    }
+  }
   for (const c of courses) {
     const src = sources.get(c.id);
     const course = graphs.get(c.id)!;
