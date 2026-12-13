@@ -24,14 +24,6 @@ export const MAX_FAULT_WINDOW_S = 86_400;
 
 export const MAX_WEBHOOK_PUSHER = 100;
 
-export function checkMirrorPusher(value: unknown, field: string): string | null {
-  if (value == null) return null;
-  if (typeof value !== 'string' || value.length > MAX_WEBHOOK_PUSHER || !/^[A-Za-z0-9_.\-[\]]+$/.test(value)) {
-    return bad(field, 'must be a forge login or null');
-  }
-  return value;
-}
-
 export function checkRunnerFaults(value: unknown) {
   const field = 'runner_faults';
   if (!isObj(value) || Object.keys(value).some((k) => k !== 'tickets' && k !== 'window_s')) bad(field, 'must be {tickets, window_s}');
@@ -1341,10 +1333,10 @@ export function checkConfirm(body: unknown): void {
   if (!isObj(body) || body.confirm !== true) throw new BatonError('confirm-required', 'this action takes confirm: true');
 }
 
-export function checkSyncKeyAdd(body: unknown): { public_key: string; role: 'sync' | 'mirror' } {
+export function checkSyncKeyAdd(body: unknown): { public_key: string; role: 'sync' } {
   if (!isObj(body) || Object.keys(body).some((k) => k !== 'public_key' && k !== 'role')) return bad('body', 'must be {public_key, role}');
   if (typeof body.public_key !== 'string') return bad('public_key', 'must be a public SSH key');
-  if (body.role !== 'sync' && body.role !== 'mirror') return bad('role', 'must be sync or mirror');
+  if (body.role !== 'sync') return bad('role', 'must be sync');
   return { public_key: body.public_key, role: body.role };
 }
 
