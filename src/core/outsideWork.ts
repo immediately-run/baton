@@ -134,6 +134,18 @@ export class OutsideWork {
     this.c.changed(id);
   }
 
+  /** Queue a continuation without recording the same arrival twice (R-BTN-83). */
+  queueAtArrival(id: string, g: Graph, station: string, next: string, source: 'baton' | 'holder'): boolean {
+    const now = this.c.now();
+    const expires = g.legs.get(next)?.expires;
+    const queued = this.rows(`UPDATE ticket_stations SET next_leg = ?, next_source = ?, changed_at = ?, person_expires_at = ?
+      WHERE ticket_id = ? AND station = ? AND next_leg IS NULL RETURNING ticket_id`,
+    next, source, now, expires ? now + expires.afterS * 1000 : null, id, station);
+    if (!queued.length) return false;
+    this.setNext(id, next);
+    return true;
+  }
+
   private move(pos: MovePosition, g: Graph, step: Step, next: string | null) {
     const id = pos.ticket_id;
     const path = [...JSON.parse(pos.path) as Step[], step];

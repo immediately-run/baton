@@ -878,6 +878,7 @@ export interface End {
   error: { type: string; message: string } | null;
   ended_at_sha: string | null;
   verdict_ref: string | null;
+  selection_attention: boolean;
   /** A suspension reporting a completed self-loop, not an abandoned run at the same station. */
   finished_self_loop: boolean;
   /** `released:<reason>` naming no §6.5 reason: an owner bar's (R-BTN-67), checked by the claims. */
@@ -1064,7 +1065,12 @@ export function checkEnd(body: unknown): End {
   const outputs = checkOutputs(b.outputs);
   if (unsupported && outputs.length) bad('outputs', 'an unsupported end carries no outputs');
   if (unsupported && verdict != null) bad('verdict_ref', 'an unsupported end carries no verdict evidence');
-  return { end_reason: reason, status: status!, suspended_at, reached: reached ?? suspended_at, next, detail, unsupported, error, ended_at_sha: sha, verdict_ref: typeof verdict === 'string' ? verdict : null, finished_self_loop: b.finished_self_loop === true, owner_bar: ownerBar, prerequisite, outputs, scope_exceeded: checkScopeReport(b.scope_exceeded), session_url: carriedSessionUrl(b.session_url), spawned, local_order: checkLocalOrder(b.local_order) };
+  // B-522 uses only the attention variant. B-352 owns verdict binding and run/wait;
+  // an unrecognized or failed selection here does not prevent the holder from ending.
+  const selection = b.verdict;
+  const selection_attention = isObj(selection) && isFreeText(selection.attention, 128)
+    && !Object.hasOwn(selection, 'run') && !Object.hasOwn(selection, 'wait');
+  return { end_reason: reason, status: status!, suspended_at, reached: reached ?? suspended_at, next, detail, unsupported, error, ended_at_sha: sha, verdict_ref: typeof verdict === 'string' ? verdict : null, selection_attention, finished_self_loop: b.finished_self_loop === true, owner_bar: ownerBar, prerequisite, outputs, scope_exceeded: checkScopeReport(b.scope_exceeded), session_url: carriedSessionUrl(b.session_url), spawned, local_order: checkLocalOrder(b.local_order) };
 }
 
 /** B-248 (R-BTN-202): a local order's provenance, as the advance or end that reports the leg
@@ -1255,8 +1261,9 @@ export function checkAdvance(body: unknown): Advance {
   // R-BTN-86 (§4.6): `spawned` rides an END alone — an advance starts a leg, it files nothing.
   if (b.spawned !== undefined) bad('spawned', 'rides an end with suspended:<station> or released:, never an advance (R-BTN-86)');
   const next = optional(b.next, matches(COURSE_ID, 'next')) ?? null;
-  const leg = next != null ? optional(b.leg, matches(COURSE_ID, 'leg')) ?? null : matches(COURSE_ID, 'leg')(b.leg);
+  const leg = optional(b.leg, matches(COURSE_ID, 'leg')) ?? null;
   const reached = optional(b.reached, matches(COURSE_ID, 'reached')) ?? null;
+  if (leg == null && reached == null) bad('leg', 'required unless finishing at reached');
   const evidence = b.evidence === undefined || b.evidence === null ? null : isPointer(b.evidence) ? (b.evidence as string) : bad('evidence', 'must be a commit sha or an https URL of at most 1000 characters');
   const raw = b.bars ?? [];
   if (!Array.isArray(raw) || raw.length > TAGS_MAX || !raw.every((t) => typeof t === 'string' && TAG.test(t))) bad('bars', `must be a list of at most ${TAGS_MAX} tags`);

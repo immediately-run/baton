@@ -55,7 +55,7 @@ export interface Ctx {
 /** A stored question row, as `ticket_questions` holds it. */
 interface QuestionRow {
   question_id: string | null;
-  source: 'posted' | 'output';
+  source: 'posted' | 'output' | 'what-next';
   run_id: string | null;
   leg: string;
   url: string | null;
@@ -139,21 +139,22 @@ export class Questions {
   }
 
   /** Called in the same transaction that queues the person leg on a runner arrival. */
-  fromRun(ticket: string, leg: string, def: Leg, runId: string | null) {
+  fromRun(ticket: string, leg: string, def: Leg, runId: string | null, fallback = false) {
     const question = this.outputQuestion(ticket, def, runId);
     this.exec('DELETE FROM ticket_questions WHERE ticket_id = ?', ticket);
-    if (!def.questionFrom?.length) return;
     // History is subject to retention, but question ids must not be reused.
     const [{ visits }] = this.rows<{ visits: number }>(`INSERT INTO person_queue_visits (ticket_id, leg, visits) VALUES (?, ?, 1)
       ON CONFLICT (ticket_id, leg) DO UPDATE SET visits = visits + 1 RETURNING visits`, ticket, leg);
-    if (!question) return;
+    if (!question && !fallback) return;
     const now = this.c.now();
     const id = `${leg}-${visits}`;
+    const source = question ? 'output' : 'what-next';
+    const outputRun = question ? runId : null;
     this.exec(`INSERT INTO ticket_questions (ticket_id, question_id, leg, source, run_id, options_json, posted_at)
-      VALUES (?, ?, ?, 'output', ?, ?, ?)`, ticket, id, leg, runId,
-      JSON.stringify(question.options.map(({ id, reached, grants }) => ({ id, reached, ...(grants ? { grants } : {}) }))), now);
-    logEvent(this.c.store, now, 'question-posted', 'baton', { ticket, question: id, leg, source: 'output' }, ticket);
-    this.c.history.record(ticket, { kind: 'question-posted', leg, run_id: runId, detail: { question: id, source: 'output' } });
+      VALUES (?, ?, ?, ?, ?, ?, ?)`, ticket, id, leg, source, outputRun,
+      JSON.stringify(question?.options.map(({ id, reached, grants }) => ({ id, reached, ...(grants ? { grants } : {}) })) ?? []), now);
+    logEvent(this.c.store, now, 'question-posted', 'baton', { ticket, question: id, leg, source }, ticket);
+    this.c.history.record(ticket, { kind: 'question-posted', leg, run_id: outputRun, detail: { question: id, source } });
   }
 
   // ── the question a snapshot posts (§4.4, R-BTN-116) ──────────────────────────────────────
@@ -187,7 +188,7 @@ export class Questions {
       const options = q.options ?? [];
       const url = q.url != null && this.c.linkBases(id).some((base) => q.url!.startsWith(base)) ? q.url : null;
       const have = this.rows<QuestionRow>('SELECT * FROM ticket_questions WHERE ticket_id = ?', id)[0] ?? null;
-      if (have?.source === 'output' && have.answered_at == null && have.leg === leg) {
+      if (have && have.source !== 'posted' && have.answered_at == null && have.leg === leg) {
         this.dropped(id, q.id, leg, 'Baton has already built a question for this visit');
         continue;
       }
@@ -332,7 +333,7 @@ export class Questions {
     }
     if (who.by === 'sync' && def.answerSource === 'person') return aside('this leg requires an answer directly from a person');
     const stored = this.rows<QuestionRow>('SELECT * FROM ticket_questions WHERE ticket_id = ?', id)[0] ?? null;
-    if (stored?.source === 'output' && stored.answered_at == null && where.station.next_leg === stored.leg && stored.leg !== leg) {
+    if (stored && stored.source !== 'posted' && stored.answered_at == null && where.station.next_leg === stored.leg && stored.leg !== leg) {
       return aside('a different person leg has a question in force');
     }
     // The row holds one ask at a time; its answer closes the ask it names. A row closed over a
@@ -627,7 +628,7 @@ export class Questions {
       });
       out.push({
         ticket_id: w.ticket_id, leg: w.leg, asks: def.asks, title: w.title, question_id: w.question_id, url: w.url, severity: w.severity,
-        options, source: w.source, ...(built ? { text: built.text } : {}),
+        options, source: w.source, ...(built ? { text: built.text } : w.source === 'what-next' ? { text: { question: 'what next?' } } : {}),
         ...(w.person_expires_at != null ? { expires_at: w.person_expires_at } : {}),
       });
     }
