@@ -6416,3 +6416,16 @@ session's commands since 00:00 with this log and with GitHub.
   - **B-25 (#382):** the ninth review found one blocker, in `scripts/check-api.mjs:117`. It waits on `review-rounds-9`.
   - **B-543:** ready for `implement`, but three unmerged commits on `claude/great-pasteur-h41pfd` already hold its implementation.
 - **Autonomous handling:** a ticket that closes after its spec PR alone should stay open for its code phase; no ticket yet.
+
+## 2026-12-13 10:00 — dependencies declared, #801 made to work with the running runners
+
+- **Host:** bering, vltava2
+- **Tickets:** B-522, B-352, B-528, B-425, B-447, B-552, B-583, B-597, B-523
+- **Why it was needed:** the owner approved seven items at about 08:55: merges, waits, and step 1 of the runner switch.
+- **Resolution:**
+  - **B-522:** answered `go-on` (condition 1823); ready for `implement`.
+  - **B-425, B-447:** merged #868 and #869. **B-352, B-528:** wrote and merged #882, which declares B-522 and B-544.
+  - **The `depend` answer is refused for all four** (conditions 1825, 1826, 1827, 1824: "land and sync … in depends_on"), although the files are merged and synced. The sync of CLI 2e19f5b3 posts `depends_on: []` and sends the waits as `depends_at` (`src/defaults/sync.ts:506`), but the server checks `tickets.depends_on` (`src/core/conditions.ts:467`). Left as they are: the tickets stay blocked, and the server closes such a condition when the other ticket ends (`settleDependencies`).
+  - **B-552 (#801):** the server now reads an empty `bars` on an advance until the labels floor, and refuses a tag. CLI 198d271f and f7a69036 run S-BTN-41 against that server with no failure caused by it. Merged main in and pushed cf7b3decc. The full suite was not run on it. Still a draft, still held; the extra review round cannot be granted while the hold stops every leg.
+  - **#832, #864, #872** are queued behind #840 and #830, each with a full suite.
+- **Autonomous handling:** the `depend` check should read the waits the sync posts; no ticket yet.
