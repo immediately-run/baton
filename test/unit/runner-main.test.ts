@@ -1957,7 +1957,7 @@ describe('S-BTN-41 runner reply boundary', () => {
 
 describe('S-BTN-435 role preflight', () => {
   const versions = { 'Baton-Client-Versions': 'min=0.0.0, recommended=0.1.5' };
-  it('fails a rejected gateway key by file, reports unchecked names, and reuses host checks', async () => {
+  it.each([1, 2])('checks API %i executors, reports a rejected gateway key by file, and leaves unprobed names unchecked', async (api) => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-doctor-test-'));
     try {
       const checkout = join(dir, 'checkout');
@@ -1968,7 +1968,7 @@ describe('S-BTN-435 role preflight', () => {
       const wrongKey = 'wrong-gateway-test-key';
       writeFileSync(keyFile, wrongKey);
       writeFileSync(join(bundle, 'executor.mjs'), `export function createExecutor(host) {
-        return { api: 1, provides: ['gateway:models', 'agent-venue', 'sandbox', 'executor-ok'],
+        return { api: ${api}, provides: ['gateway:models', 'agent-venue', 'sandbox', 'executor-ok'],
           async start({brief}) { return { session_id: brief.session_id }; },
           async stop(handle, reason) { if (!handle.session_id.startsWith('leg-doctor-') || reason !== 'doctor') throw Error('bad cleanup'); },
           exec() {}, end() {},
