@@ -6536,3 +6536,15 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-456 passed run-tests five times today and got no review. A green counts only for the `main` it tested. Its marker commit starts CI again (31 to 33 min), the review waits for that CI, and a merge to `main` before the next sync queues run-tests again. So `main` must stay still for up to 80 minutes; it moved every time. 17 of 30 runs are used. B-371's and B-505's reviews reached their caps with one blocker each.
 - **Resolution:** on the owner's "yes" to all four: `ticket hold baton:B-456`, to be lifted when the owner has finished merging; `ticket expedite baton:B-427`, whose fix goes straight to review; `round` on `review-rounds-10` (B-371) and `review-rounds-8` (B-505), each limited to its one blocker by a comment on the PR. The run-tests leg of B-456 already running on vltava2 was left to finish.
 - **Autonomous handling:** B-427, then B-607 (one landing at a time).
+
+## 2026-12-14 00:45 — B-189's question answered again with the owner's recorded approval
+
+- **Host:** bering
+- **Tickets:** B-189 (#873), B-513 (#714), B-427 (#699), B-608 (#899)
+- **Why it was needed:** B-189 was blocked on `review-question-2`: whether the owner approves the spec merged as 3b567dea6 in #410. The owner approved exactly that on 2026-12-13, recorded then as `decide-1` → `fix-1`; the sync posted the same question again at 22:12.
+- **Resolution:** answered `review-question-2` with its first option, "Confirm approval of the merged revision", on that approval. The option's id carries a hash of the question, so it matches this question only. B-189 is ready.
+- **Seen, not acted on:**
+  - **B-513** is held by Baton since its run-tests ended at 23:22 because main had moved (condition 1874, retries used up). Not retried.
+  - **B-427's** fix raised `interact` on bering: it waits for a person on its leg page. The question's text is not visible from the runner's log or the ticket.
+  - **B-608** merged as fc77fc738 (#899) by the owner's account, and gave the duplicate scenarios their own ids. Its owner-key hold and condition 1870 are still open.
+- **Autonomous handling:** an answer to a person leg should also count for the same question when the sync posts it; no ticket yet.
