@@ -16,6 +16,7 @@ import { DRAFT_TICKET_COURSE } from '../../src/defaults/courses';
 import { syncMain, workHeadAttestations } from '../../src/defaults/sync';
 import { closeTicket } from '../../src/defaults/ticket-state';
 import { isEligible } from '../../src/shared/baton.mjs';
+import { runnerProtocolCapabilities } from '../../src/shared/protocol.mjs';
 
 const NOW = Date.parse('2026-12-01T10:00:00Z');
 const HEAD = 'a'.repeat(40);
@@ -258,7 +259,10 @@ it.runIf(HOST === 'local').each(['live', 'done', 'archived'])('observes a real p
       expect(result, log.join('\n')).toBe(0);
     };
     await sync();
-    const runner = await register('vm-a', { courses: [{ repository: 'docs', course: 'draft-ticket', version: 1 }] });
+    const runner = await register('vm-a', {
+      capabilities: ['agent-venue', ...runnerProtocolCapabilities()],
+      courses: [{ repository: 'docs', course: 'draft-ticket', version: 1 }],
+    });
     const claim = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:W' });
     expect(claim).toMatchObject({ status: 200 });
     expect(await advance('vm-a', runner.secret, claim.json.claim_id, { leg: 'research', head_sha: start })).toMatchObject({ status: 200 });
