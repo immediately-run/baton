@@ -5,7 +5,7 @@ topics: [baton]
 owns: {}
 prs: []
 title: "B-475 — An approval carries over a push that only rebuilds generated bundles byte-identically from the approved source"
-depends_on: [B-526]
+depends_on: [B-526, B-465]
 updated: 2026-12-07
 tags: [roadmap-item]
 project: baton
@@ -18,7 +18,7 @@ repos: [baton]
 
 **Spec:** [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8): the review gate and the test marker), [§1](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) ([R-BTN-39](../spec/BATON_SPEC/01-what-baton-is.md#sec-1)).
 
-**Depends on:** B-526 (the legs check, which replaced B-473; its byte comparison is what this reuses). **Related:** B-465, B-474, B-377 (#594).
+**Depends on:** B-526 (the legs check, which replaced B-473; its byte comparison is what this reuses), B-465 (the recorded review verdict bound to the exact head it approved). **Related:** B-465, B-474, B-377 (#594).
 
 ### Does it hold up?
 
