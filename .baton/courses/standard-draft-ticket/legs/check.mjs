@@ -4440,24 +4440,14 @@ var SSHSIG_MAGIC = new TextEncoder().encode("SSHSIG");
 
 // src/core/policy.ts
 var COOPERATIVE = {
-  approvers: { members: ["owner"], trust: ["owner"], policy: ["owner"] },
+  approvers: { members: ["owner"], policy: ["owner"] },
   human_key: "any",
-  grants: { default_trust: "trusted", one_per_domain: false, trusted_domain: "shared" },
-  refs: {
-    default_branch: ["runner", "trusted-runner", "courier", "mirror", "human"],
-    tags: ["runner", "trusted-runner", "courier", "mirror", "human"],
-    other: ["runner", "trusted-runner", "courier", "mirror", "human"],
-    baton: ["runner", "trusted-runner", "courier", "mirror", "human"],
-    legs: ["runner", "trusted-runner", "human"]
-  },
   paths: { protected: [], control: "any", tickets: "any" },
   merge: { trusted: false, reviews: { count: 0, distinct: [] }, checks: "optional" },
   authorship: "any",
   tickets: { created: "filed" },
-  outbox: {
-    git: { deliverers: ["courier"], trust: "any" }
-  },
-  inputs: { board: ["sync-key", "ci-identity", "machine"], answers: "git" },
+  outbox: { source: { deliverers: ["runner"] } },
+  inputs: { answers: "git" },
   // R-BTN-181's standard writers, `std:checks@1` alone absent until the owner names the trusted
   // executor's `service:` key.
   attestations: {
@@ -4467,36 +4457,23 @@ var COOPERATIVE = {
     "std:approval@1": ["human"],
     "std:branch-deletion@1": ["baton"],
     "std:arrival@1": ["runner", "sync"],
-    "std:evidence@1": ["sync"]
+    "std:evidence@1": ["sync"],
+    "std:decision@1": ["sync"]
   },
   readings: { "*": { writers: ["admin", "instrument", "runner"] } }
 };
 var PROTECTED = {
   ...COOPERATIVE,
   repos: { unlisted: "none" },
-  approvers: { members: ["human"], trust: ["human"], policy: ["human"] },
-  grants: { default_trust: "untrusted", one_per_domain: true, trusted_domain: "separate" },
-  refs: {
-    ...COOPERATIVE.refs,
-    default_branch: ["trusted-runner", "human"],
-    tags: ["trusted-runner", "human"],
-    other: ["trusted-runner", "human"]
-  },
+  approvers: { members: ["human"], policy: ["human"] },
   paths: { protected: [], control: "human", tickets: "approval" },
   merge: { trusted: true, reviews: { count: 2, distinct: ["trust_domain", "model_family"] }, checks: "required" },
   tickets: { created: "proposed" },
-  outbox: {
-    git: { deliverers: ["trusted-runner"], trust: "trusted" }
-  },
-  inputs: { board: ["sync-key", "ci-identity"], answers: "attestation" },
-  attestations: { ...COOPERATIVE.attestations, "std:arrival@1": ["runner"] }
+  outbox: { source: { deliverers: [] } },
+  inputs: { answers: "attestation" },
+  attestations: { ...COOPERATIVE.attestations, "std:arrival@1": ["runner"], "std:decision@1": ["human"] }
 };
-var PROTECTED_SIGNED = { ...PROTECTED, human_key: "hardware", authorship: "signed" };
-var PLAIN_GIT = {
-  ...COOPERATIVE,
-  inputs: { board: ["sync-key", "machine"], answers: "git" }
-};
-var PROTECTION_WINDOW_MS = 24 * 36e5;
+var PROTECTED_HARDWARE = { ...PROTECTED, human_key: "hardware" };
 
 // src/shared/std.mjs
 var str = (extra = {}) => ({ type: "string", minLength: 1, maxLength: 256, ...extra });

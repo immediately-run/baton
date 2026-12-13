@@ -7,6 +7,7 @@ import {
   withCore, seedPolicyFloor, seedRepositoryPolicyIn,
 } from '../helpers';
 import { makeKey, sshsig, signedRequest, type TestKey } from '../lib/sshKeys';
+import { seedBoardSource, seedLegacyProtectionCondition } from '../lib/runnerDistrustFixture';
 
 const board = inject('board');
 const T0 = Date.parse('2026-10-30T12:00:00Z');
@@ -164,11 +165,11 @@ describe('S-BTN-190 guarantees and floors', () => {
 
   it('releases a claim when the board source no longer satisfies a floor', async () => {
     await protect();
-    await rows("UPDATE board_head SET source_kind = 'markdown' WHERE repository_id = 'ops'");
+    await withCore((core) => seedBoardSource(core.store, 'ops', 'markdown'));
     expect((await as(breakGlass, '/v1/owner/ops/policy/floors', { name: 'approval', guarantees: ['tickets-approved'] })).status).toBe(200);
     const held = await claimAsRunner();
     expect(held.json.ticket_id).toBe('ops:R3-9001');
-    await rows("UPDATE board_head SET source_kind = 'external' WHERE repository_id = 'ops'");
+    await withCore((core) => seedBoardSource(core.store, 'ops', 'external'));
     await tick();
     expect(await claimRow(held.json.claim_id)).toMatchObject({ status: 'released', end_reason: 'released:floor' });
     expect((await claimAsRunner()).json.rule_code).toBe('floor-broken');
@@ -183,7 +184,7 @@ describe('S-BTN-190 guarantees and floors', () => {
     await withCore((core) => seedRepositoryPolicyIn(core.store, historical));
     await seedPolicyFloor({ repository_id: 'ops', name: 'legacy', guarantees: '["no-runner-lands","trusted-domain-separate","human-gates"]', remove_by: 'human', added_by: human.fingerprint, added_at: T0 });
     await withCore((core) => core.store.transaction(() => {
-      core.store.exec("INSERT INTO policy_conditions (repository_id, type, ref, raised_at, detail_json) VALUES ('ops', 'baton.unprotected', '', ?, '{}')", T0 - 1);
+      seedLegacyProtectionCondition(core.store, 'ops', T0 - 1);
       retireRunnerDistrust(core.store, core.now());
     }));
     expect((await rows('SELECT * FROM repository_policies WHERE repository_id = ? AND version = ?', 'ops', version + 1))[0]).toMatchObject(historical);

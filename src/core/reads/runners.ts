@@ -20,7 +20,6 @@ import { BatonError } from '../http';
 import { CLAIM_LEASE_END_SQL } from '../claims';
 import { transcriptUrl, type SessionLinkView } from '../links';
 import { graphOf, type Graph } from '../graph';
-import { grantedKeySql } from '../validate';
 import { queryOf, type ReadCall, type ReadCtx, type ReadRoute } from './kit';
 import { legacySpan, WINDOW_MAX_MS, windowOf } from './window';
 
@@ -122,7 +121,7 @@ function rawRows(cx: ReadCtx, repo: string, only: number | null): Raw[] {
      LEFT JOIN runner_grants g ON g.credential_id = w.credential_id AND g.repository_id = ? AND g.revoked_at IS NULL
      WHERE k.revoked_at IS NULL AND (? IS NULL OR w.id = ?)
        AND (g.credential_id IS NOT NULL
-         OR ((k.created_by IS NULL OR NOT ${grantedKeySql('k.created_by')})
+         OR ((k.created_by IS NULL OR (k.created_by NOT LIKE 'owner:%' AND k.created_by NOT LIKE 'admin:%'))
            AND EXISTS (SELECT 1 FROM runner_courses f WHERE f.runner_id = w.id AND f.repository_id = ?)))
      ORDER BY w.hostname, w.session_name, w.id`, repo, only, only, repo);
 }
