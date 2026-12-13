@@ -67,7 +67,7 @@ const STARTS_FROM = new Set(['request']);
 const STATION_KEYS = new Set(['label', 'renamed_from', 'entry']);
 const ENTRY_KEYS = new Set(['output', 'schema']);
 const LEG_KEYS = new Set(['from', 'to', 'label', 'max_runs', 'max_duration', 'max_queue', 'version', 'inputs', 'outputs', 'replay_safe', 'renamed_from',
-  'no_chain_from', 'isolation', 'requires', 'kind', 'asks', 'answer_source', 'expires', 'conditions', 'autonomous', 'spawns', 'reads_only', 'trusted', 'arrives', 'reconciles', 'passes', 'suspend_output', 'options', 'question_from']);
+  'no_chain_from', 'isolation', 'requires', 'kind', 'asks', 'answer_source', 'expires', 'conditions', 'autonomous', 'spawns', 'reads_only', 'trusted', 'arrives', 'reconciles', 'passes', 'suspend_output', 'options', 'question_from', 'needs_person']);
 export const FACT_KINDS = ['pr-opened', 'pr-verdict', 'pr-pushed', 'pr-merged'] as const;
 export type Verdict = 'approve' | 'changes';
 export interface FactArrival {
@@ -401,6 +401,12 @@ export function validateCourse(json: unknown, arena?: ParsedCapabilityTypes): Co
     // `expires`. `asks` and `expires` sit only on a person's leg; a person's leg names who
     // answers. A `call` leg is not built, so any other kind is refused.
     const person = l.kind === 'person';
+    if ('needs_person' in l) {
+      const target = typeof l.needs_person === 'string' && isLeg.has(l.needs_person) ? legs![l.needs_person] : null;
+      if (person || 'arrives' in l || !isObject(target) || target.kind !== 'person') {
+        add('shape', `${at}.needs_person`, 'needs_person on a runner leg names a person leg of the same course (R-BTN-195)');
+      }
+    }
     if ('suspend_output' in l) {
       const output = l.suspend_output;
       if (person || 'arrives' in l || 'reconciles' in l || l.autonomous === true || !isObject(output)
@@ -438,11 +444,15 @@ export function validateCourse(json: unknown, arena?: ParsedCapabilityTypes): Co
       if (!person || !Array.isArray(l.question_from) || l.question_from.length > COURSE_LIST_MAX) {
         add('shape', `${at}.question_from`, 'question_from is a bounded list on a person leg');
       } else for (const [i, source] of l.question_from.entries()) {
-        if (!isObject(source) || Object.keys(source).some((k) => k !== 'output' && k !== 'option')
+        const producer = isObject(source) && typeof source.leg === 'string' && legs && own(legs, source.leg) ? legs[source.leg] : null;
+        if (!isObject(source) || Object.keys(source).some((k) => !['leg', 'output', 'option', 'scoped_option'].includes(k))
+          || ('leg' in source && (!isObject(producer) || producer.kind === 'person' || 'arrives' in producer))
           || typeof source.output !== 'string' || !NAME.test(source.output)
+          || ('scoped_option' in source && (!producer || l.answer_source !== 'person' || 'option' in source
+            || typeof source.scoped_option !== 'string' || !options.has(source.scoped_option)))
           || ('option' in source && (typeof source.option !== 'string' || source.option.length > 62 || !options.has(source.option)
             || [1, 2, 3, 4].some((i) => options.has(`${source.option}-${i}`))))) {
-          add('shape', `${at}.question_from.${i}`, 'name an output and optionally a declared option with room for distinct numbered replacements');
+          add('shape', `${at}.question_from.${i}`, 'name a producing runner leg and output, with a declared replacement or direct-answer scoped option if needed');
         }
       }
     }
