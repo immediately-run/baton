@@ -241,7 +241,7 @@ const CREATE_PR: BuiltIn = {
   },
 };
 
-export const BUILT_INS: BuiltIn[] = ([
+const STANDARD_COURSES: BuiltIn[] = [
   CREATE_PR,
   {
     id: 'review-pr',
@@ -363,7 +363,11 @@ export const BUILT_INS: BuiltIn[] = ([
       file: { position: { reached: 'filed', next: null } },
     },
   },
-] satisfies BuiltIn[]).map((b) => ({ ...b, course: withProtocolNeeds(b.id, b.course) }));
+];
+
+export const BUILT_INS: BuiltIn[] = STANDARD_COURSES.map((b) => ({
+  ...b, course: withProtocolNeeds(b.id, b.course as { legs: Record<string, unknown> }),
+}));
 
 /** The course a built-in replaced, still placed for a repository scaffolded before: `pr`, whose
  * own course file (review 4, fix 3, no adjudicate) the `create-pr` station function reads. It is

@@ -1910,7 +1910,7 @@ var CREATE_PR = {
     reconcile: { reconcile: true }
   }
 };
-var BUILT_INS = [
+var STANDARD_COURSES = [
   CREATE_PR,
   {
     id: "review-pr",
@@ -2032,7 +2032,11 @@ var BUILT_INS = [
       file: { position: { reached: "filed", next: null } }
     }
   }
-].map((b) => ({ ...b, course: withProtocolNeeds(b.id, b.course) }));
+];
+var BUILT_INS = STANDARD_COURSES.map((b) => ({
+  ...b,
+  course: withProtocolNeeds(b.id, b.course)
+}));
 var REPLACED = { pr: "create-pr" };
 function builtIn(id) {
   const name = REPLACED[id] ?? id;
