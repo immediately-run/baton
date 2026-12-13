@@ -17,11 +17,15 @@ export interface Step {
 interface ContractFields {
   version?: number;
   inputs?: Record<string, { from: string; accepts?: number[]; required?: boolean }>;
-  outputs?: Record<string, { schema: string }>;
+  outputs?: Record<string, { schema: string; required?: boolean }>;
 }
+
+export interface PersonOption { id: string; reached: string; grants?: string[] }
+interface QuestionFrom { leg?: string; output: string; option?: string; scoped_option?: string }
 
 export interface Leg {
   version: number;
+  suspendOutput?: { name: string; schema: string };
   inputs: ContractFields['inputs'];
   outputs: ContractFields['outputs'];
   from: string[];
@@ -47,6 +51,9 @@ export interface Leg {
   /** R-BTN-116: who answers a person's leg; null on any other. */
   asks: string | null;
   answerSource?: 'person';
+  options?: PersonOption[];
+  questionFrom?: QuestionFrom[];
+  needsPerson?: string;
   /** R-BTN-116: a person leg's expiry — unanswered this long, it reaches `reached`; null with none. */
   expires: { afterS: number; reached: string } | null;
   /** R-BTN-82/R-BTN-84: false when the leg has side effects outside git and its forge, so
@@ -93,7 +100,6 @@ export interface Graph {
   toEnd: Map<string, number>;
 }
 
-export const modelsOutsideWork = (g: Graph): boolean => [...g.legs.values()].some((l) => l.arrives || l.reconciles);
 
 const names = (v: unknown): string[] => (typeof v === 'string' ? [v] : Array.isArray(v) ? (v as string[]) : []);
 
@@ -134,8 +140,8 @@ export function graphOf(json: unknown): Graph {
     capability_roles?: Record<string, string[]>;
     stations: Record<string, { renamed_from?: string | string[]; entry?: { output: string; schema: string }[] }>;
     legs: Record<string, { from: string[]; to: string | string[]; max_runs?: number; max_queue?: number; renamed_from?: string | string[]; no_chain_from?: string[]; isolation?: 'session'; requires?: { capabilities?: string[] };
-      kind?: 'person'; asks?: string; answer_source?: 'person'; expires?: { after_s: number; reached: string }; replay_safe?: boolean; max_duration?: number; conditions?: string[]; autonomous?: boolean; reads_only?: boolean; passes?: { count: number; on: 'first-run' | 'every-run' };
-      trusted?: boolean; arrives?: FactArrival; reconciles?: { to: Record<string, string | null> } } & ContractFields>;
+      kind?: 'person'; options?: PersonOption[]; question_from?: QuestionFrom[]; asks?: string; answer_source?: 'person'; expires?: { after_s: number; reached: string }; replay_safe?: boolean; max_duration?: number; conditions?: string[]; autonomous?: boolean; reads_only?: boolean; passes?: { count: number; on: 'first-run' | 'every-run' };
+      trusted?: boolean; arrives?: FactArrival; reconciles?: { to: Record<string, string | null> }; suspend_output?: Leg['suspendOutput']; needs_person?: string } & ContractFields>;
   };
   const legs = new Map<string, Leg>();
   const legRenames = new Map<string, string>();
@@ -143,9 +149,13 @@ export function graphOf(json: unknown): Graph {
   for (const [id, l] of Object.entries(f.legs)) {
     legs.set(id, { from: [...new Set(l.from)], to: [...new Set(l.reconciles ? [...l.from, ...Object.keys(l.reconciles.to)] : names(l.to))], maxRuns: l.max_runs ?? null, maxQueue: l.max_queue ?? null,
       version: l.version ?? 0, inputs: l.inputs, outputs: l.outputs,
+      ...(l.suspend_output ? { suspendOutput: l.suspend_output } : {}),
       ...(l.arrives ? { arrives: l.arrives } : {}), ...(l.reconciles ? { reconciles: l.reconciles.to } : {}),
       noChainFrom: [...new Set(l.no_chain_from ?? [])], isolation: l.isolation ?? null, requires: legCapabilities(l.requires, f.capability_roles),
       person: l.kind === 'person', asks: l.kind === 'person' ? l.asks ?? null : null, expires: l.kind === 'person' && l.expires ? { afterS: l.expires.after_s, reached: l.expires.reached } : null,
+      ...(l.options ? { options: l.options } : {}),
+      ...(l.question_from ? { questionFrom: l.question_from } : {}),
+      ...(l.needs_person ? { needsPerson: l.needs_person } : {}),
       ...(l.answer_source === 'person' ? { answerSource: 'person' as const } : {}),
       replaySafe: l.replay_safe !== false, maxDuration: l.max_duration ?? null,
       conditionTypes: Array.isArray(l.conditions) ? [...new Set(l.conditions)] : null, autonomous: l.autonomous === true, readsOnly: l.reads_only === true, trusted: l.trusted === true,

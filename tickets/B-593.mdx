@@ -1,0 +1,54 @@
+---
+id: B-593
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: "B-593 — Purging a retired arena: its rows deleted and its id freed, as if never registered"
+depends_on: []
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: "An administrator's admin.repo.purge for an arena already retired: deletes every row the arena left (tickets, claims, conditions, history, keys, grants) and frees its id, so the registry reads as if it had never been added. First use: docs."
+updated: 2026-12-11
+---
+
+**Brief:** the owner, 2026-12-11, in the supervisor's session, on docs leaving Baton: "Docs should be removed
+entirely, as if it were never added to the baton server in the first place." Retirement (R-BTN-47) is final but
+keeps the arena's rows, read-only, and keeps its id reserved; Baton has no way to remove them.
+
+**Spec:** [R-BTN-47](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-2) (arenas, retirement); [§12.2](../spec/BATON_SPEC/12-security.md#sec-12-2) (destructive calls).
+
+**Depends on:** none.
+
+### What changes
+
+1. **The spec.** R-BTN-47 gains purge: an administrator's destructive call, only on an arena retired and with no
+   fence-pending claim, that deletes the arena's rows in every store and its id from the registry, in one
+   transaction. Afterwards a lookup of the id answers as for one never registered, and the id can be registered
+   again. The spec states what an administrator's read shows of it afterwards (nothing).
+2. **The call and the CLI:** `admin.repo.purge`, and `baton admin -i KEY repo purge ID`, which asks or takes `--yes`
+   as `retire` does.
+3. **Docs:** once it is built, docs (retired by the owner) is purged.
+
+### Trust
+
+One new request, `admin.repo.purge`: an administrator's, destructive (§12.2), judged by the caller's key alone; it
+carries only the arena id. No new field, file or trailer. A runner, owner or member key is refused `forbidden`.
+
+### Invariants
+
+- R-BTN-47: retirement stays final; purge acts only on a retired arena and never on a live one.
+- R-BTN-19: a fence-pending claim is never deleted under its runner; purge waits for the fence to clear, as the retirement seal does (R-BTN-88).
+- No other arena's rows change: every delete names the arena.
+
+### Exit criteria
+
+- [ ] A scenario (S-BTN-n), on both hosts: an arena with tickets, claims, conditions and history is retired, then
+      purged; no row naming it remains in any table, and registering the same id succeeds.
+- [ ] Purging an arena that is not retired, or has a fence-pending claim, is refused, naming why.
+- [ ] A non-administrator's purge is refused `forbidden`.
+
+## Status
+
+_filed 2026-12-11 with the owner's ruling on docs; the id is Baton's sequence._

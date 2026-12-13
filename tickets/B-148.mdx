@@ -24,8 +24,8 @@ depends_on:
 **Brief:** the owner, 2026-10-31: leg-to-leg state must never reach the default branch, with a
 convention a check can verify; after two adversarial reviews of an in-branch design, "per-ticket
 side branch is fine". Recorded in `spec/BATON_SPEC_HISTORY.md` (baton#148).
-**Spec:** R-BTN-190 (leg state on a per-ticket side branch), R-BTN-131 (the standard courses),
-R-BTN-163 (core `notify` conditions), §12.3 (untrusted text); S-BTN-193, G-BTN-166.
+**Spec:** [R-BTN-190](../spec/BATON_SPEC/05-courses.md#sec-5-8) (leg state on a per-ticket side branch), [R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8) (the standard courses),
+[R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3) (core `notify` conditions), [§12.3](../spec/BATON_SPEC/12-security.md#sec-12-3) (untrusted text); S-BTN-193, G-BTN-166.
 **Depends on:** B-145 (the `leg_state` knob and `refs.legs`, carried on the claim response),
 B-140 (the merge runner's refusal and the `pre-receive` rule ~~, and the protection checker's reading~~).
 B-101 writes the review rounds through what this builds.
@@ -95,3 +95,5 @@ _(2026-11-20: the spec simplification of 2026-11-19 (baton#299; `spec/BATON_SPEC
 _(2026-11-24: the protection checker's reading is struck: B-189's spec PR (`spec/BATON_SPEC_HISTORY.md`, the entry of 2026-11-24), on the owner's rulings of 2026-11-09 and 2026-11-24 (runners trusted, legs not) retires the protection checker and the heartbeat's `protection`; the sync's `legs_landed` reading alone raises and closes `baton.leg-state-landed`, advisory ([the courses proposal](../spec/proposals/courses.md)). `baton-legs/*` is open to every runner and the human (R-BTN-180), no longer by role.)_
 
 _(2026-11-24: rules re-read: R-BTN-180, R-BTN-190)_
+
+_(2026-12-06: rules re-read: R-BTN-163, R-BTN-131)_

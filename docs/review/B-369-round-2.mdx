@@ -1,0 +1,12 @@
+---
+title: B-369 review round 2
+description: Webhook rotation and host inventory review findings and their dispositions.
+---
+
+[PR #684 review](https://github.com/immediately-run/baton/pull/684#pullrequestreview-6208476256)
+on `6225aff72566bdea32c9e3bee5b35be9e5b06a86`; verdict: changes.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: a stale input can drop the active GitHub verifier](https://github.com/immediately-run/baton/pull/684#discussion_r4815147714) | Fixed: signed probes distinguish a fresh cutover, a completed overlap and the two roles in a staged cutover. A second rotation waits for overlap to expire. An uncertain cutover can only retry the same ordered pair, without restaging. S-BTN-339 checks live verification against local Baton and a fake GitHub. |
+| [Should-fix: environment-backed runner credentials are missing from host inventory](https://github.com/immediately-run/baton/pull/684#discussion_r4815147716) | Fixed: report metadata for the active `BATON_KEY` or `BATON_TOKEN` when no runner file takes precedence. S-BTN-339 checks both variables and their precedence without printing values. |

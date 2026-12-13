@@ -1,0 +1,14 @@
+---
+title: B-476 review round 1
+description: Three blockers in archive delivery, run grants, and retrying an end.
+---
+
+- Reviewed head: `1a98301483c9210195e7d3e4ce9ad7fdd22efbf9` against `origin/main`.
+- Forge review: [PR #657, round 1](https://github.com/immediately-run/baton/pull/657#pullrequestreview-6201041144).
+- Verdict: changes requested.
+
+| Finding | Disposition |
+|---|---|
+| [Refused-output spool had no publisher and could lose an early pointer](https://github.com/immediately-run/baton/pull/657#discussion_r4809503510) | Fixed: the host archiver can publish the masked spool to Git and queue its actual pointer. The sidecar keeps a pointer deferred for a still-running claim. The test exercises both against a disposable Git remote and Baton. |
+| [`max_runs` admission and grant recovery counted different runs](https://github.com/immediately-run/baton/pull/657#discussion_r4809503513) | Fixed: both use the same count. The regression test spends an owner grant after one unsupported run on an empty completed path. |
+| [A parked finishing end could replay refused outputs forever](https://github.com/immediately-run/baton/pull/657#discussion_r4809503516) | Fixed: parked delivery uses the same settlement and captures the original run and masking context. The regression test also drops the replacement end and checks that retries keep the replacement body. |

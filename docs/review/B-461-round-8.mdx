@@ -1,0 +1,10 @@
+---
+title: B-461 review round 8
+description: The scenario-id collision fixed; approved; merged by hand.
+---
+
+**Round 8:** [review of `69ba15cc`](https://github.com/immediately-run/baton/pull/571#pullrequestreview-6171834681) approved.
+
+- No open findings. Rounds 6 and 7's blocker, B-461's push scenario sharing `S-BTN-372` with main's host test bound, is resolved.
+
+**Final disposition:** merged by hand as [#571](https://github.com/immediately-run/baton/pull/571) on 2026-12-03, at `69ba15cc`. The merge leg declined it because it changes `.baton/`. Before merging: the full `npm test` on `main` (`fc337537`) plus #571 passed except S-BTN-12's three 30 s timeouts under load, and that file alone then passed 27/27; the `create-pr` legs equal the standard ones but for `adjudicate.md`, `merge.md` and `review.md`.

@@ -1,9 +1,16 @@
 {
+  "version": 7,
+  "min_runner_version": 3,
+  "branch_pattern": "claude/{ticket}-*",
+  "protocol_files": [],
+  "facts": [
+    "prs"
+  ],
   "start": "filed",
   "start_leg": "implement",
   "end": [
     "merged",
-    "archived"
+    "confirmed"
   ],
   "short_waits": [
     "ci"
@@ -40,9 +47,6 @@
     },
     "confirmed": {
       "label": "Already delivered, confirmed by a person"
-    },
-    "archived": {
-      "label": "Confirmed ticket archived"
     }
   },
   "legs": {
@@ -60,9 +64,14 @@
           "inference:codegen-implement"
         ]
       },
-      "label": "Implement it and open the PR, or find it delivered"
+      "label": "Implement it and open the PR, or find it delivered",
+      "suspend_output": {
+        "name": "implement-dependency",
+        "schema": "std:ticket-dependency@1"
+      }
     },
     "run-tests": {
+      "version": 1,
       "from": [
         "pr-open",
         "fixed",
@@ -77,6 +86,26 @@
         "merged"
       ],
       "max_runs": 30,
+      "inputs": {
+        "answer": {
+          "from": "decide.answer",
+          "required": false
+        }
+      },
+      "outputs": {
+        "gate-question": {
+          "schema": "std:head-question@1",
+          "required": false
+        },
+        "gate-unavailable": {
+          "schema": "std:owner-question@1",
+          "required": false
+        },
+        "host-flaky": {
+          "schema": "std:host-flaky@1",
+          "required": false
+        }
+      },
       "autonomous": true,
       "label": "Run the deterministic tests"
     },
@@ -88,6 +117,12 @@
       ],
       "to": "reviewed",
       "max_runs": 3,
+      "outputs": {
+        "review-question": {
+          "schema": "std:review-question@1",
+          "required": false
+        }
+      },
       "autonomous": true,
       "requires": {
         "capabilities": [
@@ -127,6 +162,17 @@
       ],
       "max_runs": 30,
       "max_duration": 10800,
+      "needs_person": "decide",
+      "inputs": {
+        "answer": {
+          "from": "decide.answer",
+          "required": false
+        },
+        "review-question": {
+          "from": "review.review-question",
+          "required": false
+        }
+      },
       "requires": {
         "capabilities": [
           "inference:codegen-implement"
@@ -144,6 +190,7 @@
       "label": "The owner answers the last round"
     },
     "merge": {
+      "version": 1,
       "from": [
         "reviewed",
         "adjudicated"
@@ -154,6 +201,18 @@
         "merged"
       ],
       "max_runs": 30,
+      "inputs": {
+        "answer": {
+          "from": "decide.answer",
+          "required": false
+        }
+      },
+      "outputs": {
+        "merge-question": {
+          "schema": "std:owner-question@1",
+          "required": false
+        }
+      },
       "autonomous": true,
       "requires": {
         "capabilities": [
@@ -161,6 +220,70 @@
         ]
       },
       "label": "Merge and close the ticket"
+    },
+    "decide": {
+      "kind": "person",
+      "asks": "owner",
+      "answer_source": "person",
+      "from": [
+        "pr-open",
+        "reviewed",
+        "fixed",
+        "adjudicated"
+      ],
+      "to": [
+        "reviewed",
+        "fixed",
+        "adjudicated"
+      ],
+      "options": [
+        {
+          "id": "fix",
+          "reached": "reviewed",
+          "grants": [
+            "review"
+          ]
+        },
+        {
+          "id": "retest",
+          "reached": "fixed",
+          "grants": [
+            "review"
+          ]
+        },
+        {
+          "id": "accept",
+          "reached": "adjudicated"
+        },
+        {
+          "id": "waive-tests",
+          "reached": "fixed",
+          "grants": [
+            "review"
+          ]
+        }
+      ],
+      "question_from": [
+        {
+          "leg": "review",
+          "output": "review-question",
+          "option": "fix"
+        },
+        {
+          "leg": "merge",
+          "output": "merge-question"
+        },
+        {
+          "leg": "run-tests",
+          "output": "gate-question",
+          "scoped_option": "waive-tests"
+        },
+        {
+          "leg": "run-tests",
+          "output": "gate-unavailable"
+        }
+      ],
+      "label": "The owner decides"
     },
     "confirm": {
       "from": [
@@ -175,18 +298,6 @@
       "answer_source": "person",
       "max_runs": 3,
       "label": "A person confirms it was already delivered"
-    },
-    "archive": {
-      "from": [
-        "confirmed"
-      ],
-      "to": "archived",
-      "requires": {
-        "capabilities": [
-          "runner:claim-evidence"
-        ]
-      },
-      "label": "Archive the confirmed ticket"
     },
     "opened-by-hand": {
       "from": [

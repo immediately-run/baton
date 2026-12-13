@@ -1,0 +1,13 @@
+---
+title: B-523 review round 1
+description: Preserve failure diagnostics for needs-person errors that cannot route.
+---
+
+[Forge review](https://github.com/immediately-run/baton/pull/872#pullrequestreview-6316624946) of
+`2690bf26f17324ace5d315ca3e9c5de3ae6cf2ca`: **changes**.
+
+- [Blocking: non-routed needs-person errors lost their existing diagnostic](https://github.com/immediately-run/baton/pull/872#discussion_r4901538536).
+  Fixed: the runner preserves the full question only when the declared person leg can leave the
+  run's departure station. S-BTN-391 checks the full message and exact 200-character cut on a run
+  that queues a person, and the previous normalized, ellipsized diagnostic and hold for both
+  an undeclared route and a route from the wrong station.

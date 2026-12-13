@@ -1,0 +1,11 @@
+---
+title: B-379 review round 1
+description: Disposition of the saturated expedite lane continuation read-budget finding.
+---
+
+[Baton #609, round 1](https://github.com/immediately-run/baton/pull/609#pullrequestreview-6169314574)
+reviewed head `82ceb251a7270caed83b4549193f02dde00c397f`. Verdict: changes.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: a cold claim read 395 rows when the 50th expedited ticket failed resource advice](https://github.com/immediately-run/baton/pull/609#discussion_r4784314328) | Fixed. The first index read carries a bounded lookahead into page two. The automatic claim uses it only if the reference would continue, the remaining rows are ordinary, and a passing row settles the group's first place. Otherwise it keeps paging. S-BTN-243 checks the 300-row budget with and without a blocked expedited ticket and checks reference parity on both hosts. |

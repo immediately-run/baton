@@ -5,7 +5,7 @@ topics: [baton]
 owns: {}
 prs: []
 title: "B-403 — Baton reads what merged: a cursor walk over each default branch, verified with the forge, attests pr-merged"
-depends_on: [B-401]
+depends_on: [B-401, B-471]
 order: 81
 tags: [roadmap-item]
 project: baton
@@ -17,13 +17,15 @@ repos: [baton]
 
 **Spec:** [R-BTN-192](../spec/BATON_SPEC/12-security.md#sec-12-8) (the fact reader, as B-401 rewrites it), [R-BTN-203](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) (`std:arrival@1` and `std:evidence@1`), [R-BTN-39](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) (fact arrivals), [R-BTN-191](../spec/BATON_SPEC/12-security.md#sec-12-8) (which writers count).
 
-**Depends on:** B-401 (which settles what replaces B-402's record of relayed branches, and where the reader runs). B-402 is not filed.
+**Depends on:** B-471 (a service key posts `std:arrival@1`; filed 2026-12-03 when this ticket's implement found the route missing) and B-401 (which settles what replaces B-402's record of relayed branches, and where the reader runs). B-402 is not filed.
 
 ### What to build
 
 1. **The cursor walk.** For each registered repository, the reader stores the last default-branch commit it processed. About once a minute it reads the default branch's head; when it moved, it walks the new commits in order and advances the cursor only past commits it has finished with.
 2. **Finding a commit's PR**, in order: (a) the commit's ancestry contains a branch head a claim reported, as B-401 says; (b) the message's PR reference (`Merge pull request #N`, or a squash title's `(#N)`); (c) the forge's commit-to-PR lookup (GitHub: `GET /repos/{owner}/{repo}/commits/{sha}/pulls`; the GitLab and Gitea equivalents in the forge table). On plain git, (a) alone.
-3. **Verifying it with the forge.** The PR merged; its merge commit is this commit (or, for a rebase merge, this commit is among the PR's landed commits); its base is the default branch; its head is a branch a claim pushed for a live ticket. Any check failing: attest nothing, and log the commit and why.
+3. **Verifying it with the forge.** The PR merged; its merge commit is this commit (or, for a rebase merge, this commit is among the PR's landed commits); its base is the default branch; its head branch names a live ticket (the course's `branch_pattern`, e.g. `claude/{ticket}-*`, or the ticket's own PR list). Any check failing: attest nothing, and log the commit and why.
+
+   **Who pushed the head is not verified yet.** Baton has no record of which claim pushed a branch (B-401's finding), and the owner ruled that the reader goes ahead without it (see the Status note of 2026-12-02). A PR a person opened by hand on a matching branch counts like a claim's: it merged to the default branch, which the forge confirms. When legs push only through the forge gate (Fieldhouse FLDH-60, FLDH-61), the gate's record of a claim's push becomes a fourth check, in its own ticket.
 4. **Attesting.** One `std:arrival@1` of kind `pr-merged` for the ticket, `ref` the PR, written as the reader's `service:` key (R-BTN-181), which the policy's `attestations` entry names. R-BTN-39 applies it along the course's fact leg, or keeps it as evidence for the reconcile leg.
 5. **Restart and outage.** A reader that was down resumes from its cursor; a cursor that is no longer an ancestor of the default branch's head (a rewritten history, which the deployment's duty forbids) raises a repository condition and attests nothing until an owner resets it.
 
@@ -47,3 +49,5 @@ Git and the commit message are hints of where to look; only the forge's answer, 
 _filed 2026-11-28._
 
 _2026-12-01: the reader no longer sits in a Baton proxy (the owner, 2026-12-01, in a Claude Code session on bering: "Your recommendations for all 3", to the questions on [#470](https://github.com/immediately-run/baton/pull/470))._
+
+_2026-12-02: the implement leg stopped for an owner decision: "Baton cannot verify that a claim pushed its head" (B-401's finding). The owner, 2026-12-02, in a Claude Code session on bering: "once legs communicate with the forge via the proxy, we will know when they push. Let's build that soon - until that piece is complete, I think it's OK if we can't verify … We can also see what commits merged by pulling the main branch - commit messages will refer to the PR#." Step 3 now checks the head branch's name, not who pushed it._

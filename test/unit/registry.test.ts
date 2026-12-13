@@ -17,7 +17,7 @@ const claimsOf = (repository: string, workflow: string, branch = 'trunk') =>
 describe('checkRegistration', () => {
   it('fills the defaults and keeps what it was given', () => {
     expect(checkRegistration(OPS)).toEqual({
-      ...OPS, mirror_workflow: null, weight: 100, transcript_repos: [], cut_over: false,
+      ...OPS, mirror_workflow: null, mirror_pusher: null, forge_repo_id: null, weight: 100, transcript_repos: [], cut_over: false,
       // R-BTN-92/93 (R3-1262): a GitHub repository's forge fields and CI identity default from its path.
       forge: 'github', remote: 'https://github.com/immediately-run/ops.git', web_base: 'https://github.com/immediately-run/ops',
       ci_identity: { kind: 'github-actions' }, sync_keys: [], dispatch: { kind: 'github-app' },
@@ -148,7 +148,10 @@ describe('the registry', () => {
   it.each([
     ['plain text', () => new Response('<p>Workflow\r\n not found</p>', { status: 404 }), 'HTTP 404: Workflow not found'],
     ['bracket-prefixed plain text', () => new Response('[deploy] Invalid ref', { status: 422 }), 'HTTP 422: [deploy] Invalid ref'],
+    ['plain text with a quoted parameter', () => new Response('Invalid ref', { status: 422, headers: { 'Content-Type': 'Text/Plain; note="a,b"; charset=UTF-8' } }), 'HTTP 422: Invalid ref'],
+    ['declared vendor JSON with parameters', () => new Response('{"message":"Invalid ref","metadata":"forge details"}', { status: 422, headers: { 'Content-Type': 'application/vnd.github+json; charset=UTF-8' } }), 'HTTP 422: Invalid ref'],
     ['JSON without a declared type', () => new Response(new TextEncoder().encode('{"message":"Invalid ref"}'), { status: 422 }), 'HTTP 422: Invalid ref'],
+    ['non-JSON without a declared type', () => new Response(new TextEncoder().encode('Invalid ref'), { status: 422 }), 'HTTP 422'],
     ['oversized body', () => new Response('x'.repeat(8193), { status: 404 }), 'HTTP 404'],
     ['malformed JSON', () => new Response('{', { status: 404, headers: { 'Content-Type': 'application/json' } }), 'HTTP 404'],
     ['no body', () => new Response(null, { status: 404 }), 'HTTP 404'],
@@ -208,13 +211,13 @@ describe('a branch pattern cannot stall the object (round 1, 1-B-0)', () => {
   });
 
   it('the registry refuses a pattern with more than four stars', () => {
-    expect(() => checkRegistry([{ id: 'c', version: 1, min_runner_version: 1, skill: 's', course: {}, step_kinds: [], branch_pattern: 'claude/{ticket}*-*-*-*-*' }]))
+    expect(() => checkRegistry([{ id: 'c', version: 1, min_runner_version: 1, course: {}, branch_pattern: 'claude/{ticket}*-*-*-*-*' }]))
       .toThrow(/at most 4 \*/);
   });
 });
 
 describe('the reserved branch namespaces (R-BTN-190, B-174)', () => {
-  const entry = (branch_pattern: string) => ({ id: 'c', version: 1, min_runner_version: 1, skill: 's', course: {}, step_kinds: [], branch_pattern });
+  const entry = (branch_pattern: string) => ({ id: 'c', version: 1, min_runner_version: 1, course: {}, branch_pattern });
 
   it.each([
     ['baton-request/{ticket}', 'the namespace itself'],
@@ -241,4 +244,13 @@ describe('the reserved branch namespaces (R-BTN-190, B-174)', () => {
   ])('the registry keeps %s (%s)', (branch_pattern) => {
     expect(checkRegistry([entry(branch_pattern as string)])[0].branch_pattern).toBe(branch_pattern);
   });
+});
+
+
+it('S-BTN-426 accepts a legacy registry post without trusting its retired metadata', () => {
+  const current = { id: 'course', version: 1, min_runner_version: 1, branch_pattern: 'claude/{ticket}-*', course: { legs: { implement: {} } } };
+  const legacy = { ...current, skill: 'baton-course', step_kinds: ['not-the-graph'] };
+  expect(checkRegistry([legacy])).toStrictEqual(checkRegistry([current]));
+  expect(checkRegistry([legacy])[0]).not.toHaveProperty('skill');
+  expect(checkRegistry([legacy])[0]).not.toHaveProperty('step_kinds');
 });

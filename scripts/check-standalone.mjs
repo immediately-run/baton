@@ -8,7 +8,7 @@ import { createProcessor } from '@mdx-js/mdx';
 
 // Scan tracked text by default. These are ledgers, captured artifacts or immutable SQL,
 // not setup or agent instructions. Ticket bodies describe work across repositories.
-const records = /^(?:tickets\/|(?:docs|spec)\/review\/|src\/migrations\/|docs\/(?:lessons\.mdx|interventions\.mdx|design\/baton-dashboard-v2\.html)$|spec\/BATON_SPEC_HISTORY\.md$)/;
+const records = /^(?:tickets\/|(?:docs|spec)\/review\/|src\/migrations\/|docs\/(?:lessons\.mdx|interventions\.mdx|design\/baton-dashboard-v(?:2\.html|3\.dc\.html))$|spec\/BATON_SPEC_HISTORY\.md$)/;
 // Pin individual legacy fixture lines, not entire test files. New or changed code is scanned.
 const fixtureLines = JSON.parse(readFileSync(new URL('./standalone-fixture-lines.json', import.meta.url), 'utf8'));
 
@@ -62,6 +62,10 @@ function withoutHistoricalReferences(file, line) {
   if (file === '.baton/baton.json' && line.trim() === '"docs": "immediately-run/docs",') return '';
   if (file === 'wrangler.toml' && line.startsWith("BATON_REPOSITORIES = '[")) {
     return line.replaceAll(/"(?:github|remote)":"(?:https:\/\/github\.com\/)?immediately-run\/docs(?:\.git)?"/g, '');
+  }
+  // The tests' own seed names the retired docs repository on purpose (vitest.config.ts, TEST_SEED).
+  if (file === 'vitest.config.ts' && line.trim().startsWith("{ id: 'docs', github: 'immediately-run/docs',")) {
+    return line.replace("'immediately-run/docs'", "''");
   }
   // The existing CI annotation is historical; its workflow is operator-owned.
   if (file === '.github/workflows/ci.yml' && line.trim() === '- run: npm run check:wiki   # content/, the tickets\' wiki') return '';

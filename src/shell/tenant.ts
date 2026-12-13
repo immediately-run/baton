@@ -1,6 +1,7 @@
 // R-BTN-135: object naming and the internal handshake live outside the core.
 import { frontResponse } from '../core/front';
 import { errorResponse } from '../core/http';
+import { runnerErrorResponse } from '../core/runnerRefusal';
 import type { Config, Store } from '../core/ports';
 
 export const TENANT_ID = 'baton';
@@ -12,7 +13,7 @@ export function objectId<T>(namespace: { idFromName(name: string): T }, tenant: 
 }
 
 export function foreignHost(pathname: string, config: Config): Response {
-  return frontResponse(pathname, config, errorResponse('not-found', 'no such host'));
+  return frontResponse(pathname, config, runnerErrorResponse(pathname, 'not-found', 'no such host'));
 }
 
 export function servesHost(req: Request, origin: string): boolean {

@@ -3,7 +3,7 @@
 // exactly as `baton repo sync` reads it, and checks what it would post, without posting: the
 // source's own refusals, the board post's validation (the core's `checkPayload`, so a pull
 // request fails on what the sync would refuse), every `depends_on` naming a live or closed
-// ticket, and the dependencies forming no cycle. For the markdown source, behind
+// ticket, and the dependencies forming no cycle (including Markdown waits_for). For the built-in source, behind
 // `.baton/baton.json`'s `check.depends_line`, each body's `**Depends on:**` line against its
 // `depends_on` — a dependency written only in prose hides a loop the cycle check cannot see.
 // Two process guards over the live tickets' files (tickets-rules.ts, 2026-11-03): behind
@@ -14,13 +14,19 @@
 // never a finding, so a ruling cannot turn every older ticket's pull request red.
 // Course code in the CLI, never core (§2b): defaults import core, never the reverse.
 import { git } from './git.mjs';
+import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { bodyDependencies, checkPayload, dependsCycle, dependsCycles } from '../core/board';
 import { LOCAL_ID } from '../core/validate'; // the board's own grammar, cited below (§4.4)
+import { splitFrontmatter } from '../shared/ticketPr.mjs';
 import { readItems } from './read-items';
+import { DIBBER_PACKAGE, DIBBER_VERSION, readDibberConfig, storeSettings } from './dibber';
 import { ownRepositoryId } from './remote-slug';
+import { joinParts, SPEC_DIR, specParts } from '../../scripts/lib/specParts.mjs';
+import { ruleStatuses } from '../../scripts/spec-ledger.mjs';
+import { filingWarnings, ticketProse } from './tickets-filing';
 import { atOrAbove, filedDate, filingDate, firstCommits, historyEntries, isShallow, missingSections, rulesConfig, sectionGaps, sectionHint, sectionsDate, sectionsExempt, sectionsFromId, sectionsSince, staleRules, staleSummary, type RulesConfig, type StaleRule } from './tickets-rules';
 import { parseFrontmatter, ticketsMarkdown, type MarkdownFile, type MarkdownSettings, type TicketsResult } from './tickets-markdown';
 
@@ -47,12 +53,44 @@ const ID_TOKEN = /(?<![A-Za-z0-9._-])((?:[a-z][a-z0-9-]{0,39}:)?[A-Za-z](?:[A-Za
  *  board's own reading cannot disagree (rounds 1-2). `none` is the empty list, as `depends_on:
  *  []` is (§4.4's own spelling). */
 export function dependsLine(text: string, idPattern: RegExp = ID_TOKEN): string[] | null {
-  // The body, its frontmatter blanked.
-  const fence = /^---\r?\n[\s\S]*?\r?\n---/.exec(text);
-  const body = fence ? '\n'.repeat(fence[0].split('\n').length - 1) + text.slice(fence[0].length) : text;
+  const { body } = splitFrontmatter(text);
   // A pattern without the token boundary would read prose words; the boundary is this module's.
   const cited = bodyDependencies(body, new RegExp(idPattern.source, idPattern.flags.includes('g') ? idPattern.flags : `${idPattern.flags}g`));
   return cited == null ? null : cited.filter((id) => id.toLowerCase() !== 'none');
+}
+
+/** S-BTN-172 (B-421): a cue directly introducing an id or a list of ids, not a prose parser.
+ *  Markdown link labels count as mentions; link destinations and fenced examples do not. */
+function prosePrerequisites(text: string): Set<string> {
+  const ids = new Set<string>();
+  const paragraph: string[] = [];
+  const scan = () => {
+    const prose = paragraph.join(' ').replace(/\[\[([^\]]+?)\.mdx?\]\]/g, '$1').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
+    paragraph.length = 0;
+    let listEnd: number | undefined;
+    for (const match of prose.matchAll(ID_TOKEN)) {
+      const before = prose.slice(0, match.index);
+      const cue = /\b(?:needs|requires|after)\s+[`*_]*$/i.test(before);
+      const next = listEnd !== undefined && /^[`*_]*(?:,\s*(?:and\s+)?|\s+and\s+)[`*_]*$/i.test(before.slice(listEnd));
+      if (cue || next) {
+        ids.add(match[1]);
+        listEnd = match.index + match[0].length;
+      } else listEnd = undefined;
+    }
+  };
+  for (const line of ticketProse(text)) {
+    if (!line.trim()) {
+      scan();
+      continue;
+    }
+    // Keep soft wraps, but do not carry a cue into a new list item, heading or quote.
+    const heading = /^\s*#{1,6}\s/.test(line);
+    if (heading || /^\s*(?:>|(?:[-+*]|\d+[.)])\s)/.test(line)) scan();
+    paragraph.push(line.trim());
+    if (heading || /(?: {2,}|\\)$/.test(line)) scan();
+  }
+  scan();
+  return ids;
 }
 
 /** One finding, as `baton tickets check` prints it: `path: message`. */
@@ -68,12 +106,11 @@ export interface TicketsCheckResult {
   /** The live tickets citing a rule amended since they answered for it — reported, never a
    *  finding; present only when there is one. */
   stale?: { path: string; since: string; rules: StaleRule[] }[];
-  /** What the check could not judge, said rather than passed silently — never a finding: the
-   *  stale-rule report skipped in a shallow clone, and the tickets whose filing day it cannot see. */
+  /** Advice about ticket prose and what the check could not judge — never findings. */
   notes?: string[];
 }
 
-/** `.baton/baton.json`'s `check` settings (B-111): the ticket check's, all off by default. */
+/** `.baton/baton.json`'s `check` settings (B-111). */
 export interface CheckSettings {
   /** Compare each markdown ticket's `**Depends on:**` body line with its `depends_on`
    *  (`check: {depends_line: true}`). Off, no line is read. */
@@ -90,6 +127,42 @@ export interface CheckSettings {
   /** Where the amendments are and the rule ids they name, for the stale-rule report:
    *  `{history: "spec/BATON_SPEC_HISTORY.md", prefix: "R-BTN"}` unless set. No file, no report. */
   rules?: Partial<RulesConfig>;
+  /** Replace the default owner-only phrases used in outside-need advice (B-589). */
+  owner_only_phrases?: string[];
+}
+
+interface DibberFinding { rule: string; file: string; message: string }
+
+/** S-BTN-189: let the pinned checker decide what it owns. `check` never calls the
+ * coordinator. If its result is unavailable or unrecognised, keep Baton's finding. */
+function dibberFindings(root: string): DibberFinding[] {
+  const run = spawnSync('npx', ['--yes', '--ignore-scripts', `${DIBBER_PACKAGE}@${DIBBER_VERSION}`, 'check', '--json'], {
+    cwd: root, encoding: 'utf8', timeout: 30_000, killSignal: 'SIGKILL', maxBuffer: 8 << 20,
+  });
+  if (run.error || run.status !== 1) return [];
+  try {
+    const report = JSON.parse(run.stdout);
+    if (report?.ok !== false || !Array.isArray(report.errors)) return [];
+    return report.errors.filter((entry: Partial<DibberFinding> | null) =>
+      typeof entry?.rule === 'string' && typeof entry.file === 'string' && typeof entry.message === 'string');
+  } catch {
+    return [];
+  }
+}
+
+/** Dibber reports every repeated id against its first file, which may not be ours. */
+function dibberDuplicateFiles(errors: DibberFinding[], id: string): Set<string> {
+  const prefix = `the id \`${id}\` is already taken by `;
+  const suffix = '; an id is never reused';
+  const files = new Set<string>();
+  for (const { rule, file, message } of errors) {
+    if (rule !== 'R-DIB-4' || !message.startsWith(prefix) || !message.endsWith(suffix)) continue;
+    const first = message.slice(prefix.length, -suffix.length);
+    if (!first || first === file) continue;
+    files.add(first);
+    files.add(file);
+  }
+  return files;
 }
 
 /** Check a repository's ticket source without posting it, as `baton tickets check` does (B-111):
@@ -99,14 +172,14 @@ export interface CheckSettings {
  *    not a number), which the sync throws and a pull request must fail on instead;
  *  - the board post's validation, run locally (`checkPayload`, §4.4): ids, courses, paths, lists,
  *    and the dependency cycle the board refuses — once, against the first ticket's file;
- *  - a `depends_on` naming no live or closed ticket of this repository;
+ *  - a `depends_on` or Markdown `waits_for` naming no live or closed ticket of this repository;
  *  - with `check.depends_line` (the markdown source only), each body's `**Depends on:**` line
  *    against its `depends_on`, both ways.
  *  The `parent` edge is not read as a dependency: the markdown source turns a parent into its
  *  children's `blocked_by`, never into a `depends_on` a rule order could wait on, so a parent
  *  cycle is not one the board holds. A cycle finding names the first ticket's file. The check
  *  reads; it never writes. `settings` overrides the file's, as `readBoard`'s caller does. */
-export async function checkTickets(root: string, settings: MarkdownSettings = {}, check: CheckSettings = {}, opts: { today?: string; boardDone?: () => Promise<ReadonlySet<string>> } = {}): Promise<TicketsCheckResult> {
+export async function checkTickets(root: string, settings: MarkdownSettings = {}, check: CheckSettings = {}, opts: { today?: string; boardDone?: () => Promise<ReadonlySet<string>>; filingId?: string } = {}): Promise<TicketsCheckResult> {
   const findings: TicketFinding[] = [];
   const settingsPath = join(root, '.baton', 'baton.json');
   if (!existsSync(settingsPath)) throw new Error(`${root} has no .baton/baton.json — run \`baton repo init\` first`);
@@ -116,7 +189,7 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
   } catch (e) {
     throw new Error(`.baton/baton.json is not JSON: ${(e as Error).message.split('\n')[0]}`);
   }
-  // The settings as the sync reads them (cli.ts readBoard): the caller's, else the file's.
+  // Custom sources get the old context unless they declare that they read the Dibber store.
   const used: MarkdownSettings = {
     items: settings.items ?? batonJson.items ?? 'tickets',
     default_course: settings.default_course ?? batonJson.default_course,
@@ -131,24 +204,52 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
   // so no optimisation of this module can turn the path into `false` (it did once, in esbuild).
   const ownSource = existsSync(own);
   const markdown = !ownSource;
+  let markdownWaits = markdown;
+  let dibberManaged = false;
+  const useDibberStore = () => {
+    const config = readDibberConfig(root);
+    const items = storeSettings(config, batonJson).items ?? 'tickets';
+    used.items = settings.items ?? items;
+    dibberManaged = config !== null && used.items === items;
+  };
   let result: TicketsResult;
   let files: MarkdownFile[] = [];
+  let dibberErrors: DibberFinding[] | undefined;
+  const dibberReport = () => dibberManaged ? (dibberErrors ??= dibberFindings(root)) : [];
+  const dibberReports = (match: (entry: DibberFinding) => boolean) => dibberReport().some(match);
+  const repoPath = (...path: string[]) => relative(root, join(root, ...path)).split(sep).join('/');
   try {
     if (ownSource) {
-      const mod = (await import(`${pathToFileURL(own).href}?at=${headOf(root)}`)) as { default?: { tickets?: (ctx: unknown) => Promise<TicketsResult> } };
+      const mod = (await import(`${pathToFileURL(own).href}?at=${headOf(root)}`)) as { default?: { tickets?: (ctx: unknown) => Promise<TicketsResult>; markdownWaits?: unknown; dibberStore?: unknown } };
       if (typeof mod.default?.tickets !== 'function') throw new Error('.baton/tickets.mjs default-exports no tickets(ctx)');
+      markdownWaits = mod.default.markdownWaits === true;
+      if (mod.default.dibberStore === true) useDibberStore();
       result = await mod.default.tickets(ctx);
     } else {
+      useDibberStore();
       files = readItems(root, used.items);
       result = ticketsMarkdown(files, used);
     }
   } catch (e) {
+    // The marker survives bundling an ejected reader (unlike instanceof). Do not delegate a
+    // duplicate involving files Dibber does not consider tickets, or one in a custom store.
+    const cause = (e as Error)?.cause as { code?: string; id?: string; files?: string[] } | undefined;
+    if (cause?.code === 'markdown-duplicate-id' && typeof cause.id === 'string'
+      && Array.isArray(cause.files) && cause.files.length === 2 && cause.files[0] !== cause.files[1]
+      && cause.files.every((file) => typeof file === 'string')) {
+      const [a, b] = cause.files.map((file) => repoPath(used.items ?? 'tickets', file));
+      const duplicates = dibberDuplicateFiles(dibberReport(), cause.id);
+      if (a !== b && duplicates.has(a) && duplicates.has(b)) {
+        return { findings: [], counts: { tickets: 0, closed: 0 }, notes: ['baton tickets check: projection unavailable; run dibber check for the duplicate ticket id'] };
+      }
+    }
     // The source's own message, passed through as it came — the markdown source names the file
     // to fix (`tickets/B-4.mdx: id B-4 already appears in …`), so the finding's path is the
     // folder it was read from; a source that fails without naming one is `.baton/tickets.mjs`'s
     // (`default-exports no tickets(ctx)`), and its own path is the finding's.
     const message = (e as Error)?.message ?? String(e);
-    const path = message.startsWith('.baton/tickets.mjs') ? '.baton/tickets.mjs' : (used.items ?? 'tickets');
+    const path = message.startsWith('.baton/tickets.mjs') ? '.baton/tickets.mjs'
+      : message.startsWith('.dibber/config.json:') ? '.dibber/config.json' : (used.items ?? 'tickets');
     return { findings: [{ path, message }], counts: { tickets: 0, closed: 0 } };
   }
   if (!result || !Array.isArray(result.tickets) || !Array.isArray(result.closed)) {
@@ -168,13 +269,27 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
   for (const c of result.closed) liveIds.delete(c.id);
   const live = result.tickets.filter((t) => liveIds.has(t.id));
   const fileOf = new Map(result.tickets.map((t) => [t.id, t.path]));
-  const loops = dependsCycles(live.map((t) => ({ id: t.id, depends_on: (t.depends_on ?? []).map(selfAsLocal) })));
+  const dependencyFields = (t: (typeof live)[number]) => ({
+    depends_on: t.depends_on ?? [],
+    waits_for: markdownWaits ? (t.depends_at ?? []).map((d) => d.ticket) : [],
+  });
+  const declaredIds = (t: (typeof live)[number]) => Object.values(dependencyFields(t)).flat().map(selfAsLocal);
+  const loops = dependsCycles(live.map((t) => ({ id: t.id, depends_on: declaredIds(t) })));
   const cycles = loops.map((loop) => `a dependency cycle: ${loop.join(' → ')}`);
+  const byId = new Map(live.map((t) => [t.id, t]));
   // Each cycle is checked first so that its finding takes a file, and the board's own answer for
   // it — the same sentence, after `tickets.depends_on:` — is then not printed a second time (the
   // board names the first, so a second loop is the check's alone: round 1, 1-A-2). A cycle does
   // not stop the rest: the validator is one throw, and the findings after it are the same post's.
-  for (const [i, message] of cycles.entries()) findings.push({ path: fileOf.get(loops[i][0]) ?? 'board', message });
+  for (const [i, message] of cycles.entries()) {
+    const loop = loops[i];
+    // The same directed cycle may start at a different vertex in Dibber's report.
+    const ring = loop.slice(0, -1);
+    if (ring.every((id, j) => byId.get(id)?.depends_on?.includes(loop[j + 1])) &&
+      dibberReports(({ rule, message }) => rule === 'R-DIB-8' && ring.some((id, j) =>
+        message === `dependencies form a cycle: ${[...ring.slice(j), ...ring.slice(0, j), id].join(' → ')}`))) continue;
+    findings.push({ path: fileOf.get(loop[0]) ?? 'board', message });
+  }
   try {
     checkPayload({ sha: '0'.repeat(40), parent_sha: null, observation: 1, tickets: result.tickets, closed: result.closed }, ownId ?? undefined);
   } catch (e) {
@@ -184,12 +299,14 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
 
   // 1-A-6: a repository with its own source has no markdown body to compare — the setting does
   // nothing there, and saying so once beats a silent no-op for the operator who set it.
-  if (check?.depends_line && ownSource) findings.push({ path: '.baton/tickets.mjs', message: 'check.depends_line is on, but this repository\'s tickets come from its own source — there is no markdown **Depends on:** line to compare' });
+  if (!dibberManaged && check?.depends_line && ownSource) findings.push({ path: '.baton/tickets.mjs', message: 'check.depends_line is on, but this repository\'s tickets come from its own source — there is no markdown **Depends on:** line to compare' });
 
   // Every dependency names a live or a closed ticket of this repository (all of these are). A
   // source may post an id twice (the board says so), so the same sentence on the same file is
   // printed once, never once per posting.
   const known = new Set([...liveIds, ...result.closed.map((c) => c.id)]);
+  const filingId = opts.filingId == null ? undefined : selfAsLocal(opts.filingId);
+  if (filingId != null && !known.has(filingId)) throw new Error(`${opts.filingId}: no such ticket in this store`);
   const said = new Set(findings.map((f) => `${f.path}\u0000${f.message}`));
   const add = (f: TicketFinding): void => {
     const key = `${f.path}\u0000${f.message}`;
@@ -201,15 +318,21 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
   // against its board, and the post's judgment refuses what neither resolves. This
   // repository's own id spelled qualified is the local id's own (§3.1), checked as one.
   for (const t of live) {
-    const at = t.path ?? (used.items ?? 'tickets');
-    for (const dep of t.depends_on ?? []) {
-      const local = dep.includes(':') ? (ownId != null && dep.startsWith(`${ownId}:`) ? dep.slice(ownId.length + 1) : null) : dep;
-      if (local != null && !known.has(local)) add({ path: at, message: `depends_on names ${dep}, which is neither live nor closed` });
+    const at = typeof t.path === 'string' ? t.path : (used.items ?? 'tickets');
+    for (const [field, ids] of Object.entries(dependencyFields(t))) for (const dep of ids) {
+      const local = selfAsLocal(dep);
+      if (local.includes(':') || known.has(local)) continue;
+      if (dibberManaged && field === 'depends_on' && typeof t.path === 'string' && t.path && !dep.includes(':')) {
+        const filePath = repoPath(t.path);
+        if (dibberReports(({ rule, file, message }) => rule === 'R-DIB-8' && file === filePath &&
+          message === `\`depends_on\` names \`${dep}\`, which is not a ticket in this store`)) continue;
+      }
+      add({ path: at, message: `${field} names ${dep}, which is neither live nor closed` });
     }
   }
 
   // The markdown source's body line (B-111): `**Depends on:**` names exactly `depends_on`.
-  if (markdown && check.depends_line === true) {
+  if (!dibberManaged && markdown && check.depends_line === true) {
     // 4-r2-1: only this repository's own ticket ids count. A line cites requirement and scenario
     // ids too (`R-FH-40/41/42`, `S-BTN-62`) — fieldhouse's check reads ids of its own prefix
     // (`^FLDH-\d+$`, `.baton/baton.json`'s ticket_prefix), so those are prose there and here.
@@ -251,11 +374,26 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
   const today = opts.today ?? new Date().toISOString().slice(0, 10);
   const stale: NonNullable<TicketsCheckResult['stale']> = [];
   const undetermined: string[] = [];
+  const notes: string[] = [];
+  let filing: { ticket: typeof live[number]; path: string; text: string } | undefined;
   for (const t of live) {
     // A pathless ticket (a tracker source's) has no file to read: the sections and stale-rule
     // checks are over files, so it is not judged by them.
-    if (t.path == null || !/\.mdx?$/.test(t.path) || !existsSync(join(root, t.path))) continue;
+    if (typeof t.path !== 'string' || !/\.mdx?$/i.test(t.path) || !existsSync(join(root, t.path))) continue;
     const text = readFileSync(join(root, t.path), 'utf8');
+    if (t.id === filingId) filing = { ticket: t, path: t.path, text };
+    if (filingId == null) {
+      for (const warning of filingWarnings(text, Boolean(t.outside_needs?.length), { ownerOnlyPhrases: check.owner_only_phrases })) {
+        notes.push(`${t.path}: ${warning}`);
+      }
+      const declared = new Set(declaredIds(t));
+      const cited = new Set([...prosePrerequisites(text)].map(selfAsLocal));
+      for (const id of cited) {
+        if (id !== t.id && liveIds.has(id) && !declared.has(id)) {
+          notes.push(`${t.path}: possible prerequisite ${id} is not in depends_on (advice, not a finding)`);
+        }
+      }
+    }
     const first = firsts.get(t.path);
     const filed = filingDate(text, first, today);
     // Trust and Invariants, for a ticket filed on or after the cutover — not a project page, which
@@ -278,21 +416,37 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
       }
     }
     // Rules amended since the ticket answered for them: reported, never a finding.
-    if (reportStale && 'date' in filed) {
+    if ((filingId == null || t.id === filingId) && reportStale && 'date' in filed) {
       const amended = staleRules(text, filed.date, entries, rules.prefix);
       if (amended.length) stale.push({ path: t.path ?? (used.items ?? 'tickets'), since: filed.date, rules: amended });
     }
   }
-  const notes: string[] = [];
+  let boardDone: ReadonlySet<string> | undefined;
   if (opts.boardDone) {
     try {
       const done = await opts.boardDone();
+      boardDone = done;
       for (const t of live) {
-        if (done.has(t.id) && t.path && existsSync(join(root, t.path))) notes.push(`${t.path}: ${t.id} is done on Baton's board but its file is still live (reported, not a finding)`);
+        if ((filingId == null || t.id === filingId) && done.has(t.id) && typeof t.path === 'string' && t.path && existsSync(join(root, t.path))) notes.push(`${t.path}: ${t.id} is done on Baton's board but its file is still live (reported, not a finding)`);
       }
     } catch (e) {
       notes.push(`baton tickets check: board-done report unavailable (${(e as Error).message}; not a finding)`);
     }
+  }
+  if (filing) {
+    const { ticket, path, text } = filing;
+    let statuses: ReturnType<typeof ruleStatuses>['rules'] = new Map();
+    try {
+      if (existsSync(join(root, SPEC_DIR))) statuses = ruleStatuses(joinParts(specParts(root))).rules;
+    } catch (e) {
+      notes.push(`${path}: filing rule-status advice unavailable (${(e as Error).message}; not a finding)`);
+    }
+    const open = boardDone ? new Set([...liveIds].filter((id) => !boardDone.has(id))) : liveIds;
+    const declared = new Set((ticket.depends_on ?? []).map(selfAsLocal));
+    for (const warning of filingWarnings(text, Boolean(ticket.outside_needs?.length), {
+      ownerOnlyPhrases: check.owner_only_phrases,
+      filing: { id: ticket.id, declared, live: open, rules: statuses },
+    })) notes.push(`${path}: ${warning}`);
   }
   if (entries.length && shallow) notes.push('baton tickets check: a shallow clone — the stale-rule report is skipped, since its dates need the whole history (`git fetch --unshallow` to read it; never a finding)');
   if (undetermined.length) notes.push(`baton tickets check: ${undetermined.length} ticket(s) lacking ### Trust or ### Invariants, with no _filed line and a first commit this shallow clone does not show, not judged against check.sections_since (${since})${fromId ? ` — each below check.sections_from_id (${check.sections_from_id})` : ''}: ${undetermined.join(', ')}`);
@@ -323,7 +477,7 @@ function headOf(root: string): string {
  *  stdout, then a count, so a CI log holds both; exit 1 with findings, 0 without. `--quiet` keeps
  *  stdout for the exit code alone. An unreadable root or a `.baton/baton.json` that is not JSON
  *  throws, which the CLI prints as `baton: …` and exits 2 on. */
-export async function checkTicketsMain(argv: string[], io: { log?: (l: string) => void; boardDone?: () => Promise<ReadonlySet<string>> } = {}): Promise<number> {
+export async function checkTicketsMain(argv: string[], io: { log?: (l: string) => void; boardDone?: () => Promise<ReadonlySet<string>>; filingId?: string } = {}): Promise<number> {
   const log = io.log ?? ((l: string) => process.stdout.write(`${l}\n`));
   let root = process.env.BATON_HOME ?? process.cwd();
   let quiet = false;
@@ -348,7 +502,7 @@ export async function checkTicketsMain(argv: string[], io: { log?: (l: string) =
       throw new Error(`.baton/baton.json is not JSON: ${(e as Error).message.split('\n')[0]}`);
     }
   }
-  const { findings, counts, stale, notes } = await checkTickets(root, {}, check, { boardDone: quiet ? undefined : io.boardDone });
+  const { findings, counts, stale, notes } = await checkTickets(root, {}, check, { boardDone: quiet ? undefined : io.boardDone, filingId: io.filingId });
   if (!quiet) for (const f of findings) log(`${f.path}: ${f.message}`);
   if (!quiet) for (const l of [...staleLines(stale ?? []), ...(notes ?? [])]) log(l);
   if (findings.length) {

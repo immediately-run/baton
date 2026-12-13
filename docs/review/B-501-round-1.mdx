@@ -1,0 +1,13 @@
+---
+title: B-501 review round 1
+description: The review found no blockers and put one question to the owner; the owner chose to wait for B-140, which the head already implements.
+---
+
+- Reviewed head: `8a37f3560f06e4a936d9d5b7b288784a553d506d`.
+- Forge review: [PR #679, round 1](https://github.com/immediately-run/baton/pull/679).
+- Verdict: owner. No ordinary blockers.
+
+The question: should required merge checks wait for B-140 to read protected workflow results, or should the trusted
+merge leg run the checks and write an exact-head attestation? Recommended: wait for B-140. The owner, 2026-12-05, in
+the bering supervising session: "Wait for B-140", then "land it by hand". The head already implemented that option. The
+landing commit adds the spec history entry the leg could not write (a shared aggregate) and archives the ticket.

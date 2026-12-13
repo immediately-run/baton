@@ -1,0 +1,111 @@
+---
+title: "B-329 — Operator legs: OP binds only at a course's operator_legs, which admit session claims, and human-operator is met by a person"
+id: B-329
+project: operator-work
+status: available
+updated: 2026-12-08
+repos:
+  - baton
+tags:
+  - roadmap-item
+description: "The course file gains operator_legs and sessions; the validator refuses an operator leg that is autonomous, trusted, a person's leg, lacks a run deadline (max_duration) or does not allow sessions; the default is the start leg when it qualifies. Rule 4 leaves a ticket's human-operator out at every other leg, so an OP ticket's review and merge legs run on any runner. A session claim meets human-operator and every from-executor capability, and a runner's claim made for a join request meets human-operator, in both mirrors of rule 4. create-pr names implement and fix. Requires: none."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on:
+  - B-327
+  - B-328
+---
+
+**Brief:** the owner, 2026-11-24 (the `operator-work` project's brief): a person works the operator
+leg of an operator ticket. Today `OP` also keeps the ticket's review and merge legs waiting for a
+runner that declares `human-operator`, though no person need be in them.
+
+**Spec:** [the operator-work proposal §3 and §4](../spec/proposals/operator-work.md#3-operator-legs-op-applies-to-the-legs-a-person-works),
+as B-327 places them in [R-BTN-69](../spec/BATON_SPEC/05-courses.md#sec-5-2),
+[R-BTN-121](../spec/BATON_SPEC/05-courses.md#sec-5-6),
+[R-BTN-174](../spec/BATON_SPEC/05-courses.md#sec-5-9), [R-BTN-75](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2) (no `human-operator` capability row), the standard courses
+([§5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8)) and rule 4 of
+[§6.6](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6).
+
+**Depends on:** B-327 (the rules, and the owner's answers to open decisions 1 and 2), B-328 (the
+session claim rule 4 is amended for).
+
+**Related:** B-330, B-332.
+
+_Rewritten 2026-12-08: OP's scope now comes from the course at rule 4, not from leg-scoped rows
+the sync posts, and the ticket adds the two ways a person meets `human-operator`._
+
+### Requires
+
+None.
+
+### What to build
+
+1. **The course file** (`src/core/course.ts`, R-BTN-69):
+   - `"operator_legs": [<leg>, …]`, each a runner leg of the course; and a leg's
+     `"sessions": "allow"`.
+   - The validator refuses an operator leg that is unknown, a person's leg, `autonomous`,
+     `trusted`, or lacks a run deadline (`max_duration`, R-BTN-167), one without
+     `"sessions": "allow"`, and one whose narrowed `conditions` (R-BTN-160) do not admit
+     `interact`; and `sessions` on a `trusted` leg or one with `"isolation": "session"`.
+   - With no `operator_legs`, the course's operator leg is its start leg when that leg qualifies,
+     else none (the owner's ruling of 2026-12-08); `"operator_legs": []` names none.
+2. **Rule 4, scoped.** At a leg that is not one of its course's operator legs, rule 4 leaves the
+   ticket's `human-operator` out of the set it matches, whether it came from `OP` or from
+   `requires`; where the course has no operator legs at all, it binds at every leg as today. Both
+   mirrors: `isEligible` in `src/shared/baton.mjs` and the claim and recommendation SQL in
+   `src/core/claims.ts` and `src/core/runnerViews.ts` (`ready_tickets` filters candidates only;
+   G-BTN-40). `ready_tickets.required_caps` leaves `human-operator` out where R-BTN-121 does not
+   count it at the queued leg (§13). On a course with operator legs, `human-operator` writes no
+   capability row and no `baton.capability-missing` (R-BTN-75); on a course with none it blocks
+   as any capability. The ready list's reasons name it only where it binds.
+3. **`human-operator` met by a person** (the owner's ruling of 2026-12-08 on open decision 1):
+   - a session claim (B-328) meets `human-operator` and every capability whose type is declared
+     `"from": "executor"`; every other capability still refuses it `missing-capability`;
+   - a runner's claim that names an open join request (B-332) meets `human-operator` for that
+     claim's run of the requested leg alone, and not at an advance into another leg. Until B-332 lands no claim names one; build the parameter in the gate here, with
+     its tests.
+4. **The standard courses:** create-pr's `operator_legs` are `["implement", "fix"]`, each with
+   `"sessions": "allow"` (`src/defaults/course-pr.ts`). Regenerate `.baton/courses/*` and the
+   standard-course copies.
+5. **The words.** `baton tickets --help`'s tag table and the `OP` line `baton repo init` writes
+   (`src/defaults/tickets-config.ts`) say "the course's operator legs".
+6. **Scenarios** from B-327: an OP ticket's review leg is offered to a runner without
+   `human-operator`, its `implement` leg is not; the validator refuses an autonomous operator leg;
+   a session claim on an OP `implement` leg passes rule 4, and is refused on a leg requiring a host
+   capability.
+
+### Do not
+
+- Change what the sync posts: `OP` stays `human-operator` in the ticket's `requires`.
+- Store the scope with the ticket. It is the course's.
+- Let any other capability be met by a person.
+
+### Trust
+
+- **The ticket's `human-operator`** is written by the ticket source, which any pusher writes, as
+  today.
+- **The legs it binds at** come from the course file, which owners change (R-BTN-69). A course
+  change that drops an operator leg loosens every OP ticket on that course; the course's change
+  record (§5.7) shows it.
+- **No new authority.** A runner still states its capabilities; a person's claim is the person's
+  own statement; Baton checks neither (values 12).
+
+### Invariants
+
+- **G-BTN-40:** the SQL and the decision library agree, scoped and unscoped.
+- **R-BTN-121:** capabilities are compared as strings.
+- **Ticket ownership, decision 4:** `requires` stays the store's.
+
+### Exit criteria
+
+- [ ] `npm test` green with the scenarios above, each named; the G-BTN-40 parity test covers a
+      scoped and an unscoped ticket.
+- [ ] `npm run typecheck` and `npm run check:wiki` green.
+- [ ] Merged under the review gate.
+
+## Status
+
+_filed 2026-11-24; rewritten 2026-12-08._

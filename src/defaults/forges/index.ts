@@ -1,10 +1,11 @@
 import { DEFAULT_FORGE, FORGE_SHAPES, hasPrs, PR_FORGES, type Forge, type PrForge } from '../../core/forges';
 import { isForgePath, isWebBase } from '../../core/links';
+import { githubReviewConversation } from './github-review-conversation';
 import { githubFactReader } from './github-facts';
 import { githubBaseIncident } from './github-merge-checks';
-import { field, immutableId, openRef, opened, prNumber, prState, rest, sameRepository, sha } from './rest';
+import { draftPrefix, field, immutableId, isDraft, openRef, opened, prNumber, prState, rest, sameRepository, sha } from './rest';
 import { readRestFacts, type RestFactShape } from './rest-facts';
-import type { FactContext, ForgeClient, ForgeOptions, ForgeRegistration, ForgeRepo, OpenPr } from './types';
+import type { FactContext, ForgeClient, ForgeOptions, ForgeRegistration, ForgeRepo, OpenPr, OpenPrRef } from './types';
 
 interface Adapter {
   publicHost: string;
@@ -21,9 +22,7 @@ interface Adapter {
   cli?: boolean;
   auth?: string;
   pageSizeKey?: string;
-  /** The sync's attestations' reads (R-BTN-10, R-BTN-82), on the forges whose adapter reads them:
-   *  whether a commit or a web URL's object exists, and where a ticket close's output witness is
-   *  posted on its commit. A forge with none answers no evidence and posts no witness. */
+  /** The sync's evidence reads (R-BTN-10): whether a commit or a web URL's object exists. */
   attest?: Attest;
 }
 interface Attest {
@@ -32,8 +31,6 @@ interface Attest {
   /** A web URL's repository path and the REST path answering whether its object exists, or
    *  null for a URL form this adapter does not read. */
   evidence: (url: URL) => { repo: string; api: string } | null;
-  /** The REST path a commit comment is posted to. */
-  witness: (path: string, sha: string) => string;
 }
 /** GitHub's evidence forms (R-BTN-10): an issue or PR comment, a review, a review comment, a PR,
  *  an issue or a commit, each the REST object that answers 200 when it exists. */
@@ -60,13 +57,17 @@ const project = (path: string) => `/projects/${encodeURIComponent(path)}`;
 const mergeRequests = (path: string) => `${project(path)}/merge_requests`;
 const publicOrigin = FORGE_SHAPES[DEFAULT_FORGE].defaultOrigin;
 const publicApi = FORGE_SHAPES[DEFAULT_FORGE].dispatchOrigin;
+const readyTitle = (p: unknown): string => {
+  const title = field(p, 'title');
+  return typeof title === 'string' ? title.replace(draftPrefix, '') : '';
+};
 
 /** Runner-owned credentials and wire formats. Core never imports these clients. */
 const ADAPTERS: Record<PrForge, Adapter> = {
   github: {
     publicHost: new URL(publicOrigin).host, api: (origin) => origin === publicOrigin ? publicApi : `${origin}/api/v3`,
     prs: pulls, comments: issues, openBody: pullBody, url: 'html_url', head: (p) => pullHead(p), openQuery: 'state=open', cli: true,
-    attest: { commit: (path, sha) => `/repos/${path}/commits/${sha}`, evidence: githubEvidence, witness: (path, sha) => `/repos/${path}/commits/${sha}/comments` },
+    attest: { commit: (path, sha) => `/repos/${path}/commits/${sha}`, evidence: githubEvidence },
     protectedRefusal: (s) => /GH006/i.test(s) || (/GH013/i.test(s) && !/secret|push protection/i.test(s) && /pull request|update rule|required status check/i.test(s)),
   },
   gitlab: {
@@ -129,9 +130,6 @@ export const publicHost = (forge: PrForge): string => ADAPTERS[forge].publicHost
 export const protectedRefusal = (forge: PrForge, detail: string): boolean => ADAPTERS[forge].protectedRefusal(detail);
 export const legacyProtectedRefusal = (detail: string): boolean => PR_FORGES.some((f) => protectedRefusal(f, detail));
 export const inferForge = (host: string | null): PrForge | null => PR_FORGES.find((f) => publicHost(f) === host) ?? null;
-/** R-BTN-82: whether a repository's forge adapter posts and reads back a ticket close's output
- *  witness (a comment on the close commit, by a pusher). */
-export const witnessed = (repo: ForgeRepo | null): boolean => repo != null && ADAPTERS[repo.forge].attest != null;
 /** The REST object a forge's adapter reads for an evidence URL, or null for a form it does not read. */
 export const evidenceApiPath = (forge: PrForge, url: URL): { repo: string; api: string } | null => ADAPTERS[forge].attest?.evidence(url) ?? null;
 
@@ -188,18 +186,80 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
     ? (args: string[]) => opts.run!('gh', args, opts.checkout!).trim() : null;
   const host = new URL(repo.webBase).host;
   const cliApi = cli ? (endpoint: string, payload?: object) => githubCliRequest(cli, endpoint, host, payload) : null;
+  const openHead = (p: unknown): OpenPrRef => {
+    return { ...adapter.head(p), ...(repo.forge === 'github' ? mergeRefs(field(p, 'base', 'ref'), field(p, 'merge_commit_sha')) : {}), ...(isDraft(repo.forge, p) ? { draft: true } : {}) };
+  };
+  const listOpenPrs = async (head?: string) => {
+    const filter = repo.forge === 'github' && head != null ? `&head=${encodeURIComponent(`${path.split('/')[0]}:${head}`)}` : '';
+    const prs = cliApi ? githubCliList(cliApi, `${pulls}?${adapter.openQuery}${filter}`)
+      : await all(`${pulls}?${adapter.openQuery}${filter}`);
+    return prs.map(openHead).filter((pr) => head == null || pr.headRefName === head);
+  };
+  const recentQuery = {
+    github: 'state=all&sort=updated&direction=desc',
+    gitlab: 'scope=all&order_by=updated_at&sort=desc', // Omitting state includes all states.
+    gitea: 'state=all&sort=recentupdate',
+  }[repo.forge];
   return {
+    ...(repo.forge === 'github' ? { reviewConversation: (number: number, pusherIds: string[]) => {
+      if (!prNumber(number)) throw new Error('invalid PR number');
+      return githubReviewConversation(path, number, pusherIds, (endpoint) => cliApi ? githubCliList(cliApi, endpoint) : all(endpoint),
+        async (endpoint) => cliApi ? cliApi(endpoint) : api.request(endpoint));
+    } } : {}),
     async openPr(pr) {
       const payload = adapter.openBody(pr);
       const url = field(cliApi ? cliApi(pulls, payload) : await api.request(pulls, payload), adapter.url);
       return opened(repo, url);
     },
-    async listOpenPrs(head) {
-      const filter = repo.forge === 'github' && head != null ? `&head=${encodeURIComponent(`${path.split('/')[0]}:${head}`)}` : '';
-      const prs = cliApi ? githubCliList(cliApi, `${pulls}?${adapter.openQuery}${filter}`)
-        : await all(`${pulls}?${adapter.openQuery}${filter}`);
-      return prs.map((p) => ({ ...adapter.head(p), ...(repo.forge === 'github' ? mergeRefs(field(p, 'base', 'ref'), field(p, 'merge_commit_sha')) : {}) }))
-        .filter((pr) => head == null || pr.headRefName === head);
+    listOpenPrs,
+    async verifyRepository(entry) {
+      const endpoint = adapter.restFacts?.identity(path) ?? `/repos/${path}`;
+      const raw = cliApi ? cliApi(endpoint) : await api.request(endpoint);
+      const owner = adapter.restFacts ? adapter.restFacts.ownerId(raw) : field(raw, 'owner', 'id');
+      if (String(field(raw, 'id')) !== entry.repo_id || String(owner) !== entry.owner_id) {
+        throw new Error(`${path}: forge ids differ from code_repos (R-BTN-138)`);
+      }
+    },
+    async headChecks(oid) {
+      if (!sha(oid)) throw new Error('invalid check head');
+      const shape = adapter.restFacts;
+      if (shape) return (await api.list(shape.checks(path, oid), adapter.pageSizeKey, shape.checkItems)).map(shape.conclusion);
+      const list = (endpoint: string, key: string) => {
+        const unpack = (body: unknown) => field(body, key);
+        return cliApi ? githubCliList((url) => unpack(cliApi(url)), endpoint) : api.list(endpoint, undefined, unpack);
+      };
+      try {
+        return (await list(`/repos/${path}/commits/${oid}/check-runs`, 'check_runs')).map(checkConclusion);
+      } catch (e) {
+        // As in the sync, fine-grained GitHub tokens may read Actions but not Checks.
+        const message = (e as Error).message;
+        const denied = cliApi ? /HTTP 403\b/.test(message) && !/rate limit|retry-after/i.test(message)
+          : (e as { status?: number; limited?: boolean }).status === 403 && !(e as { limited?: boolean }).limited;
+        if (!denied) throw e;
+        return (await list(`/repos/${path}/actions/runs?head_sha=${oid}`, 'workflow_runs'))
+          .map((run) => field(run, 'status') === 'completed' ? checkConclusion(run) : null);
+      }
+    },
+    async ready(pr) {
+      if (!prNumber(pr.number)) throw new Error('invalid PR number');
+      const endpoint = `${pulls}/${pr.number}`;
+      const current = (await listOpenPrs(pr.sameRepository ? pr.headRefName : undefined)).find((p) => p.number === pr.number && p.headRefName === pr.headRefName);
+      if (!current || current.sameRepository !== pr.sameRepository || current.headRefOid !== pr.headRefOid) throw new Error('the tested PR is no longer current');
+      if (!current.draft) return;
+      if (repo.forge === 'github') {
+        if (!opts.run || !opts.checkout) throw new Error('no GitHub CLI to mark the draft ready');
+        opts.run('gh', ['pr', 'ready', `${repo.webBase}/pull/${pr.number}`], opts.checkout);
+      } else {
+        const raw = await api.request(endpoint);
+        const head = openHead(raw);
+        if (head.headRefOid !== pr.headRefOid || head.headRefName !== pr.headRefName || head.sameRepository !== pr.sameRepository || adapter.restFacts?.state(raw) !== 'open') {
+          throw new Error('the tested PR is no longer current');
+        }
+        if (!head.draft) return;
+        const title = readyTitle(raw);
+        if (!title) throw new Error('the forge answered no ready title');
+        await api.request(endpoint, { title }, repo.forge === 'gitlab' ? 'PUT' : 'PATCH');
+      }
     },
     ...(repo.forge === 'github' ? { async baseIncident(pr, branch, current) {
       if (pr.baseRefName !== branch || !pr.mergeSha) return null;
@@ -222,6 +282,37 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
         state: adapter.restFacts?.state(p) ?? githubPrState(p),
         ...mergeRefs(repo.forge === 'gitlab' ? field(p, 'target_branch') : field(p, 'base', 'ref'),
           field(p, 'merge_commit_sha') ?? field(p, 'squash_commit_sha')) })).filter((pr) => head == null || pr.headRefName === head);
+    },
+    async listPrsUpdatedSince(since) {
+      // These list endpoints order newest first. Stop at the first page that crosses the
+      // cutoff; an exhausted page budget before that is still an incomplete reading. The order
+      // is the forge's, not strictly `updated_at`'s: GitHub's sort and the field it answers
+      // disagree by minutes (#830 at 03:13:56 listed after #829 at 03:11:25), so an inversion is
+      // read, not refused; the caller's minute of slack covers the cutoff.
+      const recent: OpenPrRef[] = [];
+      let previous = Infinity;
+      const stopAfter = (page: unknown[]): boolean => {
+        for (const raw of page) {
+          const value = field(raw, 'updated_at');
+          const updated = typeof value === 'string' ? Date.parse(value) : NaN;
+          if (!Number.isFinite(updated)) throw new Error('forge answered an invalid PR update time');
+          previous = updated;
+          if (updated >= since) recent.push(adapter.head(raw));
+        }
+        return previous < since;
+      };
+      const endpoint = `${pulls}?${recentQuery}`;
+      if (cliApi) githubCliList(cliApi, endpoint, stopAfter);
+      else await api.list(endpoint, adapter.pageSizeKey, undefined, stopAfter);
+      return recent;
+    },
+    async readPr(number) {
+      if (!prNumber(number)) throw new Error('invalid PR number');
+      const endpoint = `${pulls}/${number}`;
+      const raw = cliApi ? cliApi(endpoint) : await api.request(endpoint);
+      const pr = adapter.head(raw);
+      if (pr.number !== number) throw new Error('forge answered for a different PR');
+      return { ...pr, state: adapter.restFacts?.state(raw) ?? githubPrState(raw) };
     },
     async defaultBranch() {
       if (cli) return cliDefaultBranch(cli, path, host);
@@ -265,14 +356,6 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
       };
       return readRestFacts(repo, read, reader.facts, adapter, api, adapter.pageSizeKey, canPush);
     },
-    async witness(sha, body) {
-      const attest = adapter.attest;
-      if (!attest || !SHA.test(sha)) return false;
-      // The forge authenticates the commenter: the comment vouches for this commit alone.
-      if (cli) cli(['api', '--hostname', new URL(repo.webBase).host, '-X', 'POST', attest.witness(path, sha).slice(1), '-f', `body=${body}`]);
-      else await api.request(attest.witness(path, sha), { body });
-      return true;
-    },
     evidence(ref) {
       const attest = adapter.attest;
       if (!attest || !given) return null;
@@ -295,6 +378,11 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
     },
     protectedRefusal: adapter.protectedRefusal,
   };
+}
+
+function checkConclusion(check: unknown): string | null {
+  const value = field(check, 'conclusion');
+  return typeof value === 'string' ? value : null;
 }
 
 const SHA = /^[0-9a-f]{40}$/;
@@ -332,13 +420,13 @@ export function githubCliRequest(run: (args: string[]) => string, endpoint: stri
   return JSON.parse(run(args));
 }
 
-function githubCliList(request: (endpoint: string) => unknown, endpoint: string): unknown[] {
+function githubCliList(request: (endpoint: string) => unknown, endpoint: string, stopAfter?: (page: unknown[]) => boolean): unknown[] {
   const out: unknown[] = [];
   for (let page = 1; page <= 50; page++) {
-    const got = request(`${endpoint}&per_page=100&page=${page}`);
+    const got = request(`${endpoint}${endpoint.includes('?') ? '&' : '?'}per_page=100&page=${page}`);
     if (!Array.isArray(got) || got.length > 100) throw new Error('GitHub answered a malformed PR page');
     out.push(...got);
-    if (got.length < 100) return out;
+    if (stopAfter?.(got) || got.length < 100) return out;
   }
   throw new Error('GitHub exceeded the bounded PR list; refusing a partial reading');
 }

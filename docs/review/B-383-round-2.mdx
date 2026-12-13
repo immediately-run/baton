@@ -1,0 +1,14 @@
+---
+title: B-383 review round 2
+description: Final approval and disposition for the dispatch refusal media-type fix.
+---
+
+The [round 2 review](https://github.com/immediately-run/baton/pull/620#pullrequestreview-6168421969)
+of [Baton #620](https://github.com/immediately-run/baton/pull/620) at `7f60a02b5223dae5bb6c7a12a3452059dd82431f`
+returned [**approve**](https://github.com/immediately-run/baton/pull/620#issuecomment-7376057779)
+with no new findings.
+
+The round 1 blocker was fixed in `81ec94b2c7`. The reviewer confirmed that combined
+Content-Type values, XML, and HTML record only `HTTP 422`, while valid quoted
+parameters and vendor JSON retain their short reasons. No blocking or should-fix
+findings remained. The forge `test` check passed on the reviewed head before merge.

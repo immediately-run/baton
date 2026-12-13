@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MIGRATIONS } from '../../src/migrations';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
-import { Git, course, cutover, keyCall, placed, rows, setAdminKeys, setClock, withCore } from '../helpers';
+import { Git, course, cutover, keyCall, placed, rows, seedPosition, setAdminKeys, setClock, withCore } from '../helpers';
 import { grantedRunner, signed } from '../lib/fleet';
 import { makeKey } from '../lib/sshKeys';
 
@@ -44,6 +44,9 @@ describe('S-BTN-312 a board post missing a queued leg', () => {
 
     expect(await git.post()).toMatchObject({ status: 200, ok: true });
     await cutover(NOW);
+    await seedPosition('docs:STUCK', missing);
+    await seedPosition('docs:END', end);
+    expect(await git.refresh()).toMatchObject({ status: 200 });
     const first = await needsYou();
     expect(first).toEqual([expect.objectContaining({
       ticket_id: 'docs:STUCK', type: TYPE, disposition: 'notify', leg: null, run_id: null,
@@ -62,6 +65,7 @@ describe('S-BTN-312 a board post missing a queued leg', () => {
     expect(await needsYou()).toEqual([]);
     expect(await rows('SELECT outcome, closed_at FROM conditions WHERE id = ?', id)).toEqual([{ outcome: 'closed', closed_at: NOW + 60_000 }]);
 
+    await seedPosition('docs:STUCK', missing);
     git.place('STUCK', missing);
     expect((await git.post()).status).toBe(200);
     expect(await needsYou()).toEqual([expect.objectContaining({ condition_id: id, detail: { reraised: 1 } })]);
@@ -72,11 +76,14 @@ describe('S-BTN-312 a board post missing a queued leg', () => {
 
     await setClock(NOW + 3_660_001);
     git.add('LATE', {}, placed('pr-open', path, [])).add('STUCK', {}, missing);
+    expect((await git.post()).status).toBe(200);
+    await seedPosition('docs:LATE', placed('pr-open', path, []));
     expect((await git.refresh()).status).toBe(200);
     const open = await needsYou();
-    expect(open.map((c: { ticket_id: string }) => c.ticket_id)).toEqual(['docs:LATE', 'docs:STUCK']);
-    expect(open[1].condition_id).not.toBe(id);
+    expect(open.map((c: { ticket_id: string }) => c.ticket_id).sort()).toEqual(['docs:LATE', 'docs:STUCK']);
+    expect(open.find((c: { ticket_id: string }) => c.ticket_id === 'docs:STUCK').condition_id).not.toBe(id);
 
+    await seedPosition('docs:LATE', end);
     git.place('STUCK', fixed).place('LATE', end);
     expect((await git.post()).status).toBe(200);
     expect(await needsYou()).toEqual([]);
@@ -88,6 +95,8 @@ describe('S-BTN-312 a board post missing a queued leg', () => {
     await setClock(NOW);
     const git = decisionBoard();
     expect((await git.post()).status).toBe(200);
+    await seedPosition('docs:DECIDED', placed('reviewed', [...path, ['review', 'reviewed']], [], { next_leg: null }));
+    expect(await git.refresh()).toMatchObject({ status: 200 });
     const conditions = () => rows('SELECT outcome FROM conditions WHERE type = ? AND ticket_id = ?', TYPE, 'docs:DECIDED');
     expect(await conditions()).toEqual([{ outcome: 'open' }]);
 
@@ -112,6 +121,9 @@ describe('S-BTN-312 a board post missing a queued leg', () => {
     const git = decisionBoard().add('STUCK', {}, placed('pr-open', path, [['review', 'ready']], { next_leg: null }));
     expect((await git.post()).status).toBe(200);
     await cutover(NOW);
+    await seedPosition('docs:DECIDED', placed('reviewed', [...path, ['review', 'reviewed']], [], { next_leg: null }));
+    await seedPosition('docs:STUCK', placed('pr-open', path, [], { next_leg: null }));
+    expect(await git.refresh()).toMatchObject({ status: 200 });
 
     const needsYou = async () => {
       const read = await signed(owner, '/v1/repositories/docs/needs-you', { method: 'GET' });
@@ -138,6 +150,9 @@ describe('S-BTN-312 a board post missing a queued leg', () => {
     expect((await git.post()).status).toBe(200);
     expect((await git.refresh()).status).toBe(200);
 
+    await seedPosition('docs:STUCK', placed('pr-open', path, [], { next_leg: null }));
+    expect(await git.refresh()).toMatchObject({ status: 200 });
+
     // Keep the actual refresh fingerprint and station rows, but restore the pre-0075 conditions
     // schema, which could not hold the notice. Then run the production migrator on that state.
     await withCore((core) => {
@@ -151,6 +166,10 @@ describe('S-BTN-312 a board post missing a queued leg', () => {
       });
       expect(store.exec('SELECT digest FROM sync_fingerprints WHERE repository_id = ?', 'docs').toArray()).toHaveLength(1);
       core.migrate();
+      // Migration 0085 is already marked applied in this partial rewind. Restore the
+      // columns read by the current refresh path without replaying its other table changes.
+      store.exec('ALTER TABLE conditions ADD COLUMN ref TEXT');
+      store.exec('ALTER TABLE conditions ADD COLUMN detail_json TEXT');
     });
     expect(await rows('SELECT digest FROM sync_fingerprints WHERE repository_id = ?', 'docs')).toEqual([]);
     const plan = await rows<{ detail: string }>('EXPLAIN QUERY PLAN SELECT 1 FROM conditions WHERE claim_id = ?', 1);

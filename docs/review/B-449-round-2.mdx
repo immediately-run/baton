@@ -1,0 +1,9 @@
+---
+title: B-449 review round 2
+description: The journal turnover fixture now orders seeded answers after the recorded owner answer.
+---
+
+**Reviewed head:** `67ca02c95ee8a63de477145f4412a8edc1b765ce`.
+**Verdict:** changes requested in [review round 2](https://github.com/immediately-run/baton/pull/570#pullrequestreview-6145348546).
+
+- **Blocking: journal turnover relied on a one-second timing margin.** [Finding](https://github.com/immediately-run/baton/pull/570#discussion_r4765235868). The scenario now seeds unrelated answers strictly after the recorded owner answer and verifies that unrelated records fill both rolling windows. It still checks that each owner answer routes correctly.

@@ -1,0 +1,17 @@
+---
+title: B-442 review round 1
+description: Findings and fixes for the checked dependency stop in the create-pr course.
+---
+
+[Review of `92a19b2e`](https://github.com/immediately-run/baton/pull/577#pullrequestreview-6148965824)
+asked for changes.
+
+- [Blocking: branch and PR absence was unchecked](https://github.com/immediately-run/baton/pull/577#discussion_r4768095574).
+  The stub now checks local Git state and reads mapped repositories before accepting the verdict.
+  A regression test creates a branch and expects the verdict to be refused.
+- [Blocking: core assumed the standard course's position](https://github.com/immediately-run/baton/pull/577#discussion_r4768095590).
+  The leg now declares a typed suspension in the course graph. Tests cover a renamed station, leg
+  and output, and a leg using the original names without the declaration. Baton still validates
+  the target and records the owner's answer.
+- [Should-fix: contradictory instructions](https://github.com/immediately-run/baton/pull/577#discussion_r4768095603).
+  The implement prompt now expressly permits the checked verdict in place of a PR.

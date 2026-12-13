@@ -7,9 +7,10 @@ import { BatonError } from './http';
 import { parseSshKey } from './auth';
 import { logEvent } from './db';
 import type { Config, ForgeDispatch, Store } from './ports';
-import { checkForgeDispatch, REPOSITORY_ID } from './validate';
+import { checkForgeDispatch, checkForgeRepositoryId, checkMirrorPusher, REPOSITORY_ID } from './validate';
 import { isForgePath, isWebBase, parseTranscriptRepo, type Forge } from './links';
 import { DEFAULT_FORGE, FORGES, FORGE_SHAPES, forgeForCi, WORKFLOW_PATH, hasPrs, isForge } from './forges';
+import type { ForgeSecretEntry } from './forgeSecrets';
 
 export { REPOSITORY_ID, TICKET_ID, qualify, repositoryOf, localOf } from './validate';
 
@@ -41,6 +42,8 @@ export interface Repository {
   default_branch: string;
   sync_workflow: string;
   mirror_workflow: string | null;
+  mirror_pusher: string | null;
+  forge_repo_id: string | null;
   weight: number;
   transcript_repos: string[];
   cutover_at: number | null;
@@ -69,6 +72,8 @@ export interface Registration {
   /** '' for none (R-BTN-93: only with a github-actions identity). */
   sync_workflow: string;
   mirror_workflow: string | null;
+  mirror_pusher: string | null;
+  forge_repo_id: string | null;
   weight: number;
   transcript_repos: string[];
   cut_over: boolean;
@@ -76,13 +81,13 @@ export interface Registration {
 
 /** A registered repository's fields — every field a registration has but the owner keys, which
  *  live in `repository_owners` (R-BTN-58), above a registration's own (B-91). */
-const REGISTRATION_FIELDS = ['github', 'forge', 'remote', 'web_base', 'ci_identity', 'dispatch', 'sync_keys', 'default_branch', 'sync_workflow', 'mirror_workflow', 'weight', 'transcript_repos', 'cut_over'] as const;
+const REGISTRATION_FIELDS = ['github', 'forge', 'remote', 'web_base', 'ci_identity', 'dispatch', 'sync_keys', 'default_branch', 'sync_workflow', 'mirror_workflow', 'mirror_pusher', 'forge_repo_id', 'weight', 'transcript_repos', 'cut_over'] as const;
 
 /** BATON_REPOSITORIES' entries, each with its checked registration and its place (`at`), for the
  *  start's three passes over the seed — the registration, its sync keys and its owner keys
  *  (`Admin.readSeedOwners`, B-91). A value that is not a JSON array, or any malformed entry,
  *  throws before anything is written, so a broken deploy is seen at once. */
-export function seedEntries(config: Config): { entry: unknown; r: Registration; at: string }[] {
+export function seedEntries(config: Pick<Config, 'BATON_REPOSITORIES'>): { entry: unknown; r: Registration; at: string }[] {
   const raw = config.BATON_REPOSITORIES;
   if (!raw) return [];
   let list: unknown;
@@ -96,7 +101,7 @@ export function seedEntries(config: Config): { entry: unknown; r: Registration; 
     const at = `BATON_REPOSITORIES[${i}]`;
     // Old environment seeds are not requests and may stay configured across restarts.
     const entry = rawEntry && typeof rawEntry === 'object' && !Array.isArray(rawEntry)
-      ? Object.fromEntries(Object.entries(rawEntry).filter(([k]) => k !== 'tiers')) : rawEntry;
+      ? { cut_over: true, ...Object.fromEntries(Object.entries(rawEntry).filter(([k]) => k !== 'tiers')) } : rawEntry;
     return { entry, r: checkRegistration(entry, at), at };
   });
 }
@@ -150,7 +155,8 @@ export function checkRegistration(v: unknown, at = 'repository'): Registration {
   const keys = r.sync_keys === undefined ? []
     : Array.isArray(r.sync_keys) && r.sync_keys.length <= 4 && r.sync_keys.every((k) => k && typeof k === 'object' && typeof (k as Record<string, unknown>).public_key === 'string' && ['sync', 'mirror'].includes((k as Record<string, unknown>).role as string))
       ? (r.sync_keys as Registration['sync_keys']) : bad(`${at}.sync_keys`, 'must be at most 4 {public_key, role: sync|mirror}');
-  if (!ci && !keys.some((k) => k.role === 'sync')) bad(at, 'a repository needs a CI identity or a sync key for its sync (R-BTN-93)');
+  // A passive git server can rely entirely on a runner grant made after registration (R-BTN-102).
+  if (forge !== 'git' && !ci && !keys.some((k) => k.role === 'sync')) bad(at, 'a repository needs a CI identity or a sync key for its sync (R-BTN-93)');
   const branch = str('default_branch', BRANCH);
   const dispatch = r.dispatch === undefined ? (onGithubCom ? { kind: 'github-app' } as const : null)
     : r.dispatch === null ? null : checkRegisteredDispatch(r.dispatch, `${at}.dispatch`, forge, github, webBase, branch);
@@ -166,6 +172,8 @@ export function checkRegistration(v: unknown, at = 'repository'): Registration {
     default_branch: branch,
     sync_workflow: syncWorkflow,
     mirror_workflow: r.mirror_workflow == null ? null : str('mirror_workflow', WORKFLOW_PATH),
+    mirror_pusher: checkMirrorPusher(r.mirror_pusher, `${at}.mirror_pusher`),
+    forge_repo_id: r.forge_repo_id === undefined ? null : checkForgeRepositoryId(r.forge_repo_id, `${at}.forge_repo_id`),
     weight,
     transcript_repos: transcript,
     cut_over: r.cut_over === true,
@@ -234,11 +242,12 @@ export interface SyncClaims {
 
 type RepoRow = Omit<Repository, 'transcript_repos' | 'ci_identity' | 'former_paths'> & { transcript_repos: string; ci_identity: string | null; former_paths: string | null };
 const parse = (r: RepoRow): Repository => ({ ...r, transcript_repos: JSON.parse(r.transcript_repos), ci_identity: r.ci_identity ? JSON.parse(r.ci_identity) : null, former_paths: r.former_paths ? JSON.parse(r.former_paths) : [] });
-const REPO_COLUMNS = 'id, github, forge, remote, web_base, ci_identity, default_branch, sync_workflow, mirror_workflow, weight, transcript_repos, cutover_at, retired_at, former_paths';
+const REPO_COLUMNS = 'id, github, forge, remote, web_base, ci_identity, default_branch, sync_workflow, mirror_workflow, mirror_pusher, forge_repo_id, weight, transcript_repos, cutover_at, retired_at, former_paths';
 
 export class Registry {
   constructor(private readonly c: { store: Store; now: () => number; ensurePolicy: (repository: string, forge: Forge) => void;
-    secretForge: (repository: string) => unknown }) {}
+    forgeSecretEntry: (repository: string) => ForgeSecretEntry | undefined;
+    humanBreakGlass: () => Promise<ReadonlyMap<string, string>> }) {}
 
   private rows<T>(q: string, ...p: unknown[]): T[] {
     return this.c.store.exec<T>(q, ...p).toArray();
@@ -248,8 +257,11 @@ export class Registry {
    *  `invalid-params` (retiring and changing one are the administrator's, R3-1240). */
   register(input: unknown, opts: { keysAddedLater?: boolean } = {}): Repository {
     const r = checkRegistration(input);
-    const secretForge = this.c.secretForge(r.id);
-    if (secretForge !== undefined && secretForge !== r.forge) bad('forge', 'does not match the configured forge secret');
+    const secret = this.c.forgeSecretEntry(r.id);
+    if (secret?.forge !== undefined && secret.forge !== r.forge) bad('forge', 'does not match the configured forge secret');
+    if (hasPrs(r.forge) && r.forge_repo_id === null && (secret?.webhook !== undefined || secret?.webhook_sources !== undefined)) {
+      bad('forge_repo_id', 'is required when registering a repository with webhooks');
+    }
     // Keys are added by registerWithKeys or the seed's seedSyncKeys (their fingerprints need
     // WebCrypto, an await); never dropped in silence (round 1, 1-A-7).
     if (r.sync_keys.length && !opts.keysAddedLater) bad('sync_keys', 'are added with registerWithKeys');
@@ -257,11 +269,11 @@ export class Registry {
       bad('repository', `${r.id} (${r.github}) is already registered`);
     }
     this.c.store.exec(
-      `INSERT INTO repositories (id, github, forge, remote, web_base, ci_identity, dispatch, default_branch, sync_workflow, mirror_workflow, weight, transcript_repos, cutover_at, insertion_order)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(insertion_order), 0) + 1 FROM repositories))`,
+      `INSERT INTO repositories (id, github, forge, remote, web_base, ci_identity, dispatch, default_branch, sync_workflow, mirror_workflow, mirror_pusher, forge_repo_id, weight, transcript_repos, cutover_at, insertion_order)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(insertion_order), 0) + 1 FROM repositories))`,
       r.id, r.github, r.forge, r.remote, r.web_base, r.ci_identity ? JSON.stringify(r.ci_identity) : null,
       r.dispatch ? JSON.stringify(r.dispatch) : null,
-      r.default_branch, r.sync_workflow, r.mirror_workflow, r.weight, JSON.stringify(r.transcript_repos),
+      r.default_branch, r.sync_workflow, r.mirror_workflow, r.mirror_pusher, r.forge_repo_id, r.weight, JSON.stringify(r.transcript_repos),
       r.cut_over ? this.c.now() : null);
     this.c.store.exec('INSERT INTO board_head (repository_id, sha) VALUES (?, NULL) ON CONFLICT (repository_id) DO NOTHING', r.id);
     // §12.8 (B-145): version 1 with the repository — the `cooperative` preset on a forge,
@@ -275,7 +287,7 @@ export class Registry {
    *  `owner_keys` (R-BTN-58) are its repository's first owners — read before this runs and
    *  written after it by `Admin.readSeedOwners` / `Admin.seedOwners`. R-BTN-47 (B-173): an
    *  entry naming a retired id is skipped and logged, never a stop, as a revoked owner key is. */
-  seed(config: Config): string[] {
+  seed(config: Pick<Config, 'BATON_REPOSITORIES'>): string[] {
     const added: string[] = [];
     for (const { entry, r } of seedEntries(config)) {
       const known = this.rows<{ retired_at: number | null }>('SELECT retired_at FROM repositories WHERE id = ?', r.id)[0];
@@ -292,20 +304,30 @@ export class Registry {
   }
 
   /** R-BTN-93: a sync key for `repository` in `role`. A key serves one repository and holds one
-   *  role (R-BTN-57): one that is already a sync key, a runner, probe or courier credential, or an
-   *  administrator's key is refused `conflict`. `adminKeys` are BATON_ADMIN_KEYS' lines. */
-  async addSyncKey(repository: string, publicKey: string, role: 'sync' | 'mirror', addedBy: string, adminKeys: string[]): Promise<string> {
+   *  role (R-BTN-57); a human-only key cannot serve as a sync or mirror credential (R-BTN-185).
+   *  `adminKeys` are BATON_ADMIN_KEYS' lines. */
+  async addSyncKey(repository: string, publicKey: string, role: 'sync' | 'mirror', addedBy: string, adminKeys: string[], beforeInsert?: (fingerprint: string) => void): Promise<string> {
     const key = await this.prepareSyncKey(publicKey, adminKeys);
-    this.c.store.transaction(() => this.insertSyncKey(repository, key, role, addedBy));
+    this.c.store.transaction(() => {
+      beforeInsert?.(key.fingerprint);
+      this.insertSyncKey(repository, key, role, addedBy);
+    });
     return key.fingerprint;
   }
 
-  /** The awaited half of adding a sync key: its fingerprint, its stored line, and the
-   *  administrators' check (WebCrypto). */
+  revokeSyncKey(repository: string, fingerprint: string): boolean {
+    return this.rows('UPDATE sync_keys SET revoked_at = ? WHERE fingerprint = ? AND repository_id = ? AND revoked_at IS NULL RETURNING fingerprint',
+      this.c.now(), fingerprint, repository).length > 0;
+  }
+
+  /** The awaited half of adding a sync key: its fingerprint, its stored line and the host key checks. */
   private async prepareSyncKey(publicKey: string, adminKeys: string[]): Promise<{ fingerprint: string; line: string }> {
     const key = await parseSshKey(publicKey);
     const admins = await Promise.all(adminKeys.map((k) => parseSshKey(k).then((p) => p.fingerprint, () => null)));
     if (admins.includes(key.fingerprint)) throw new BatonError('conflict', 'an administrator key holds no other role (R-BTN-57)');
+    if ((await this.c.humanBreakGlass()).has(key.fingerprint)) {
+      throw new BatonError('conflict', 'this key is already in use');
+    }
     return { fingerprint: key.fingerprint, line: `${key.type} ${publicKey.trim().split(/\s+/)[1]}` };
   }
 
@@ -318,6 +340,9 @@ export class Registry {
       }
       if (this.rows('SELECT 1 FROM repository_owners WHERE fingerprint = ? AND removed_at IS NULL', key.fingerprint).length) {
         throw new BatonError('conflict', 'this key is an owner key (R-BTN-57: one role per key)');
+      }
+      if (this.rows('SELECT 1 FROM human_keys WHERE fingerprint = ? AND revoked_at IS NULL', key.fingerprint).length) {
+        throw new BatonError('conflict', 'this key is already in use');
       }
       if (this.rows('SELECT 1 FROM sync_keys WHERE fingerprint = ?', key.fingerprint).length) {
         throw new BatonError('conflict', 'this key is already a sync key: a sync key serves one repository in one role (R-BTN-93)');

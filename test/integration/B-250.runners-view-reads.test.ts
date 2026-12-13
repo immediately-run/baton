@@ -25,6 +25,7 @@ import {
 import { readSession } from '../lib/needsYouFixture';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 import { transcriptUrl } from '../../src/core/links';
+import { withArena } from '../../src/core/arenaRoutes';
 
 const T0 = Date.parse('2026-11-15T12:00:00Z');
 const H = 3_600_000;
@@ -99,6 +100,7 @@ async function oldRunnersView(now: number) {
     const claims = await rows(`SELECT id, ticket_id, nonce, claimed_at FROM claims WHERE runner_id = ? AND status = 'active' ORDER BY claimed_at, id`, id);
     out.push({
       ...w,
+      lease_timeout_ms: w.lease_timeout_ms as number,
       profile: w.profile_json == null ? null : JSON.parse(w.profile_json),
       alive,
       capabilities: await rows('SELECT capability, declared FROM runner_capabilities WHERE runner_id = ? ORDER BY capability', id),
@@ -116,12 +118,17 @@ async function oldRunnersView(now: number) {
   return out;
 }
 
-const served = (x: unknown) => JSON.parse(JSON.stringify(x));
+/** Apply the current wire projections to the reference query's rows. */
+async function expectedRoster(now: number) {
+  const expected = (await oldRunnersView(now)).map(({ lease_timeout_ms, ...w }) => ({
+    ...w, lease_timeout_s: Math.round(lease_timeout_ms / 1000), ...(w.alive ? {} : { transcript_url: null, last_report: null }),
+  }));
+  return JSON.parse(JSON.stringify(expected, withArena));
+}
 
 async function sameAsBefore(session: string, now: number) {
   const { state: s } = await state(session);
-  const expected = (await oldRunnersView(now)).map((w) => w.alive ? w : { ...w, transcript_url: null, last_report: null });
-  expect(s.runners).toEqual(served(expected));
+  expect(s.runners).toEqual(await expectedRoster(now));
   return s;
 }
 
@@ -254,8 +261,8 @@ describe('B-250 the Runners view in one read per list', { timeout: 180_000 }, ()
       { capability: 'llm-call', declared: 'agent-venue' },
     ]);
     expect(s.runners[1].courses).toEqual([
-      { repository: 'docs', course: 'roadmap-pr', version: 3, min_runner_version: 3 },
-      { repository: 'docs', course: 'unregistered', version: 9, min_runner_version: null },
+      { repository: 'docs', arena: 'docs', course: 'roadmap-pr', version: 3, min_runner_version: 3 },
+      { repository: 'docs', arena: 'docs', course: 'unregistered', version: 9, min_runner_version: null },
     ]);
     expect(s.runners[1].claims.map((c: any) => c.ticket_id)).toEqual([tickets[1], tickets[2]]);
     expect(s.runners[1].activity.id).toBe('newer');
@@ -293,7 +300,7 @@ describe('B-250 the Runners view in one read per list', { timeout: 180_000 }, ()
     // Later: the lease lapses on the held claims too — the alarm has not run (B-229's window).
     await setClock(T0 + 21 * H);
     await setRunnerLastSeen(a.id, T0 + 21 * H);
-    session = await adminSession(admin); // a session lives 4 hours (R-BTN-155)
+    session = await adminSession(admin); // a session lives 12 hours (R-BTN-155)
     await sameAsBefore(session, T0 + 21 * H);
     // However many runners were ever registered: the rows R-BTN-3 keeps are served the same.
     await seedRunners(300);
@@ -350,7 +357,7 @@ describe('B-250 the Runners view in one read per list', { timeout: 180_000 }, ()
       await report(runner.id, T0 - 100 * 24 * H, 'latest');
     }
     const large = await state(session);
-    expect(large.state.runners).toEqual(served(await oldRunnersView(T0)).map((w: any) => w.alive ? w : { ...w, transcript_url: null, last_report: null }));
+    expect(large.state.runners).toEqual(await expectedRoster(T0));
     expect(large.state.runners).toEqual(small.state.runners.map((w: any) => w.alive ? {
       ...w, last_report: { payload_json: '{"text":"latest"}', sent_at: T0 - 100 * 24 * H },
     } : w));
@@ -387,7 +394,7 @@ describe('B-250 the Runners view in one read per list', { timeout: 180_000 }, ()
     const alive = fleet.state.runners.filter((w: any) => w.alive);
     expect(alive).toHaveLength(51);
     expect(fleet.state.runners).toHaveLength(52);
-    expect(fleet.state.runners).toEqual(served(await oldRunnersView(T0)).map((w: any) => w.alive ? w : { ...w, transcript_url: null, last_report: null }));
+    expect(fleet.state.runners).toEqual(await expectedRoster(T0));
     const fleetHistory = historyStatements(fleet.log);
     expect(fleetHistory).toHaveLength(3);
     for (const l of fleetHistory) expect(l.params).toEqual([JSON.stringify(alive.map((w: any) => w.id))]);

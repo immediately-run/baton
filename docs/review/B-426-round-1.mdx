@@ -1,0 +1,13 @@
+---
+title: B-426 review round 1
+description: Three executor lifecycle blockers and how the fix leg addressed them.
+---
+
+[PR #695 review](https://github.com/immediately-run/baton/pull/695#pullrequestreview-6209519161)
+on `c15960fa3d5a24bbfaea07d176a5985adf520955`; verdict: changes.
+
+| Blocking finding | Disposition |
+|---|---|
+| [Loss while waiting for `executor.end`](https://github.com/immediately-run/baton/pull/695#discussion_r4815901637) | Fixed: keep watching for loss, lease termination and release while waiting after a posted result. S-BTN-384 covers `lost` while `end` remains unresolved. |
+| [Unobserved replacement session during `close`](https://github.com/immediately-run/baton/pull/695#discussion_r4815901641) | Fixed: observe the replacement session and classify its start failure or loss before retrying `close`. S-BTN-384 covers both failures and preserves the run's first readiness time. |
+| [Unnecessary full probe for placement](https://github.com/immediately-run/baton/pull/695#discussion_r4815901643) | Fixed: API 2 uses the placement hook for pre-placement failures when available, and a code-free session for other failures. S-BTN-384 covers both recovery paths; API 1 retains its existing recovery rule. |

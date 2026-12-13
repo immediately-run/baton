@@ -11,7 +11,7 @@
 // by name or on the default export (a `run` may also be the default export itself, §6.13).
 // stdin's first line is the call's arguments as a JSON array (`run`: [ctx]; `close`: [ctx,
 // result]; `handoff`: [ctx]; `read`: [id, options]); under `run` the lines after it are abort
-// reasons — `release` or `regressed`, §6.13's closed set — fired on the AbortSignal `ctx.signal`
+// reasons — `release` or a course change — fired on the AbortSignal `ctx.signal`
 // carries. The outcome is stdout's LAST line: `{"ok": true, "result": …}` or `{"ok": false,
 // "error": …, "aborted": …}`, written synchronously before the process exits.
 import { execFileSync } from 'node:child_process';
@@ -106,6 +106,9 @@ const finish = (out, code) => {
   writeSync(1, `\n${JSON.stringify(out)}\n`);
   process.exit(code);
 };
+
+// Host probe: prove the wrapper and its imports load, without loading a repository script.
+if (call === 'health') finish({ ok: true, result: 'wrapper-ready' }, 0);
 
 /** The arguments: stdin's first line. Later lines are abort reasons (`run` only). */
 const args = await new Promise((resolveArgs, rejectArgs) => {

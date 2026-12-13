@@ -107,7 +107,7 @@ describe('controls from the registry (B-207 items 1, 3)', () => {
     let n = 0;
     const { calls } = mockFetch({
       '/v1/repositories/docs/tickets/R3-1': () => ({ body: { held: ++n > 1 } }),
-      'POST /v1/ui/overrides/docs%3AR3-1': { ok: true },
+      'POST /v1/repositories/docs/tickets/docs%3AR3-1/overrides': { ok: true },
     });
     function Stub() {
       const read = useRead<{ held: boolean }>('/v1/repositories/docs/tickets/R3-1');
@@ -118,7 +118,7 @@ describe('controls from the registry (B-207 items 1, 3)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Hold a ticket' }));
     await screen.findByText('held: true');
     const post = calls.find((c) => c.method === 'POST')!;
-    expect([post.path, post.body, post.headers['content-type']]).toEqual(['/v1/ui/overrides/docs%3AR3-1', { hold: true }, 'application/json']);
+    expect([post.path, post.body, post.headers['content-type']]).toEqual(['/v1/repositories/docs/tickets/docs%3AR3-1/overrides', { hold: true }, 'application/json']);
   });
 
   it('validates a required field before it sends, and sends the form’s values with the context', async () => {
@@ -197,7 +197,7 @@ describe('the confirm dialog (B-207 item 4)', () => {
   });
 
   it('Stop sends nothing before confirmation', async () => {
-    const { calls } = mockFetch({ 'POST /v1/ui/messages': { id: 1 } });
+    const { calls } = mockFetch({ 'POST /v1/runners/4/messages': { id: 1 } });
     renderWithShell(<Controls view={TICKET} target={TARGET} />, { actions: ACTIONS.filter((a) => a.id === 'leg.stop') });
     fireEvent.click(screen.getByRole('button', { name: 'Stop…' }));
     expect(calls.some((c) => c.method === 'POST')).toBe(false);
@@ -294,7 +294,7 @@ describe('B-191’s scenario, the DOM half (B-207 item 6)', () => {
   });
 
   it('draws nothing where the session has no entry for the screen', () => {
-    const { container } = renderWithShell(<Controls view="repository/goals" target={TARGET} />, { actions: actionsFor('administrator', { ownsRepository: true }) as Action[] });
+    const { container } = renderWithShell(<Controls view="repository/access" target={TARGET} />, { actions: actionsFor('administrator', { ownsRepository: true }) as Action[] });
     expect(container.textContent).toBe('');
   });
 

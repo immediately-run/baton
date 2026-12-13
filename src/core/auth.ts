@@ -4,6 +4,7 @@ import { forgeForCi } from './forges';
 // SSH-signed requests (R-BTN-13 as amended, below). Nothing but a verified JWT or signature is
 // trusted: no header, cookie or query parameter stands in for one.
 import { createLocalJWKSet, createRemoteJWKSet, decodeJwt, errors, jwtVerify, type JWTVerifyGetKey } from 'jose';
+import { b64decode, KEY_TYPES, parseApiKeyLine, parseSshPublicKey, Wire } from './publicKeys.mjs';
 import { forgeSecrets } from './forgeSecrets';
 import { BatonError } from './http';
 import type { Config } from './ports';
@@ -229,7 +230,7 @@ export async function adminFingerprints(lines: string[]): Promise<Map<string, st
 // clock (shape, `@authority`, digest) and the core runs it whole, then checks the nonce.
 
 /** The four key types (R-BTN-13): Ed25519, P-256 (the Secure Enclave's), and their FIDO forms. */
-export const KEY_TYPES = ['ssh-ed25519', 'ecdsa-sha2-nistp256', 'sk-ssh-ed25519@openssh.com', 'sk-ecdsa-sha2-nistp256@openssh.com'] as const;
+export { KEY_TYPES, parseApiKeyLine };
 export type KeyType = (typeof KEY_TYPES)[number];
 export const REQUEST_NAMESPACE = 'baton-request';
 /** `created` may be this far either side of Baton's clock. */
@@ -252,14 +253,6 @@ const NONCE = /^[A-Za-z0-9+/_=-]{22,64}$/;
  *  `bak_<id> sha256:<SHA-256 of the whole key>`, with an optional comment; its fingerprint is
  *  `bak_<id>`. A sync, probe or courier key stays an SSH key: no API key is accepted there. */
 export const API_KEY = /^bak_[0-9a-f]{16}_[0-9a-f]{64}$/;
-const API_KEY_LINE = /^(bak_[0-9a-f]{16}) sha256:([0-9a-f]{64})(?: [\x20-\x7e]{0,200})?$/;
-
-/** An API key's public line, or null when `line` is not one. */
-export function parseApiKeyLine(line: string): { fingerprint: string; hash: string; line: string } | null {
-  const m = API_KEY_LINE.exec(line.trim());
-  return m ? { fingerprint: m[1], hash: m[2], line: `${m[1]} sha256:${m[2]}` } : null;
-}
-
 /** R-BTN-159: a bearer API key, checked against the public line
  *  `lookup` holds for its fingerprint. Returns the fingerprint. */
 export async function verifyApiKey(token: string, lookup: (fingerprint: string) => string | null): Promise<string> {
@@ -276,17 +269,10 @@ export async function verifyApiKey(token: string, lookup: (fingerprint: string) 
   if (diff !== 0) throw unauthenticated('the API key is not registered or is revoked');
   return fingerprint;
 }
-const B64 = /^[A-Za-z0-9+/]+={0,2}$/;
 const SSHSIG_MAGIC = new TextEncoder().encode('SSHSIG');
 
 const unauthenticated = (why: string) => new BatonError('unauthenticated', why);
 
-/** Standard base64, padded; anything else (a length that is no multiple of 4 included) throws
- *  a plain Error for the caller to name. */
-function b64decode(s: string): Uint8Array {
-  if (s.length % 4 !== 0 || !B64.test(s)) throw new Error('not base64');
-  return Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
-}
 function b64encode(b: Uint8Array): string {
   let s = '';
   for (const x of b) s += String.fromCharCode(x);
@@ -312,29 +298,6 @@ async function sha(alg: 'SHA-256' | 'SHA-512', data: Uint8Array): Promise<Uint8A
   return new Uint8Array(await crypto.subtle.digest(alg, view(data)));
 }
 
-/** A reader of SSH wire encoding; any overrun is a malformed blob. */
-class Wire {
-  private at = 0;
-  constructor(private readonly b: Uint8Array) {}
-  bytes(n: number): Uint8Array {
-    if (n < 0 || this.at + n > this.b.length) throw new Error('truncated');
-    return this.b.subarray(this.at, (this.at += n));
-  }
-  u32(): number {
-    const v = this.bytes(4);
-    return ((v[0] << 24) | (v[1] << 16) | (v[2] << 8) | v[3]) >>> 0;
-  }
-  string(): Uint8Array {
-    return this.bytes(this.u32());
-  }
-  text(): string {
-    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(this.string());
-  }
-  end(): void {
-    if (this.at !== this.b.length) throw new Error('trailing bytes');
-  }
-}
-
 /** A parsed OpenSSH public key. */
 export interface SshKey {
   type: KeyType;
@@ -348,32 +311,13 @@ export interface SshKey {
   fingerprint: string;
 }
 
-/** An OpenSSH public key line (`type base64 [comment]`) of one of the four types, or throws
- *  `invalid-params`. */
+/** An OpenSSH public key line of one of the four R-BTN-13 types, or `invalid-params`. */
 export async function parseSshKey(text: string): Promise<SshKey> {
-  const bad = (why: string) => new BatonError('invalid-params', `not an OpenSSH public key of an R-BTN-13 type: ${why}`);
-  const m = /^(\S+) (\S+)(?: [^\r\n]*)?$/.exec(text.trim());
-  if (!m || !(KEY_TYPES as readonly string[]).includes(m[1])) throw bad('the type is not one of ' + KEY_TYPES.join(', '));
-  if (!B64.test(m[2]) || m[2].length > 1024) throw bad('the key is not base64');
-  const type = m[1] as KeyType;
   try {
-    const blob = b64decode(m[2]);
-    const w = new Wire(blob);
-    if (w.text() !== type) throw new Error('the blob names another type');
-    let point: Uint8Array;
-    if (type.includes('ed25519')) {
-      point = w.string();
-      if (point.length !== 32) throw new Error('an Ed25519 key is 32 bytes');
-    } else {
-      if (w.text() !== 'nistp256') throw new Error('the curve is not nistp256');
-      point = w.string();
-      if (point.length !== 65 || point[0] !== 4) throw new Error('not an uncompressed P-256 point');
-    }
-    const application = type.startsWith('sk-') ? w.text() : null;
-    w.end();
-    return { type, blob, point, application, fingerprint: await fingerprintOf(blob) };
+    const parsed = parseSshPublicKey(text);
+    return { ...parsed, fingerprint: await fingerprintOf(parsed.blob) };
   } catch (e) {
-    throw bad(e instanceof Error ? e.message : 'malformed');
+    throw new BatonError('invalid-params', `not an OpenSSH public key of an R-BTN-13 type: ${e instanceof Error ? e.message : 'malformed'}`);
   }
 }
 
@@ -403,16 +347,18 @@ function ecdsaRaw(sig: Uint8Array): Uint8Array {
 /** An SSH signature (`string type, string blob` and, for a FIDO key, its flags and counter) by
  *  `key` over `data`. A FIDO signature covers sha256(application)‖flags‖counter‖sha256(data)
  *  (PROTOCOL.u2f), and must assert the user's presence, as OpenSSH requires by default. */
-async function verifySshSignature(key: SshKey, sig: Uint8Array, data: Uint8Array): Promise<boolean> {
+async function verifySshSignature(key: SshKey, sig: Uint8Array, data: Uint8Array, requireUv: boolean): Promise<boolean> {
   try {
     const w = new Wire(sig);
     if (w.text() !== key.type) return false;
     const raw = w.string();
     let message = data;
+    if (requireUv && key.application === null) return false;
     if (key.application !== null) {
       const flags = w.bytes(1);
       const counter = w.bytes(4);
-      if (!(flags[0] & 0x01)) return false;
+      const required = requireUv ? 0x05 : 0x01;
+      if ((flags[0] & required) !== required) return false;
       message = concat(await sha('SHA-256', new TextEncoder().encode(key.application)), flags, counter, await sha('SHA-256', data));
     }
     w.end();
@@ -436,7 +382,7 @@ export async function sshsigSignedData(namespace: string, hashAlg: 'sha256' | 's
 }
 
 /** An SSHSIG blob by `key` over `message` in the `baton-request` namespace. */
-async function verifySshsig(key: SshKey, blob: Uint8Array, message: Uint8Array, namespace: string = REQUEST_NAMESPACE): Promise<void> {
+async function verifySshsig(key: SshKey, blob: Uint8Array, message: Uint8Array, namespace: string = REQUEST_NAMESPACE, requireUv = false): Promise<void> {
   let ns: string, reserved: Uint8Array, hashAlg: string, signature: Uint8Array;
   try {
     const w = new Wire(blob);
@@ -458,14 +404,14 @@ async function verifySshsig(key: SshKey, blob: Uint8Array, message: Uint8Array, 
   if (ns !== namespace) throw unauthenticated(`the signature is in the namespace ${JSON.stringify(ns.slice(0, 64))}, not ${namespace}`);
   if (hashAlg !== 'sha256' && hashAlg !== 'sha512') throw unauthenticated('the SSHSIG hash is neither sha256 nor sha512');
   const data = await sshsigSignedData(ns, hashAlg, message, reserved);
-  if (!(await verifySshSignature(key, signature, data))) throw unauthenticated('the signature does not verify');
+  if (!(await verifySshSignature(key, signature, data, requireUv))) throw unauthenticated('the signature does not verify');
 }
 
 /** An SSHSIG by the key `publicKeyLine` over `message` in `namespace` (R-BTN-185, B-145: a
  *  human-only key registers each later one with a signature over the new key's public line in
  *  `baton-human-keys@1`). The line is an OpenSSH public key as stored. */
-export async function verifyNamespacedSignature(publicKeyLine: string, blob: Uint8Array, message: Uint8Array, namespace: string): Promise<void> {
-  await verifySshsig(await parseSshKey(publicKeyLine), blob, message, namespace);
+export async function verifyNamespacedSignature(publicKeyLine: string, blob: Uint8Array, message: Uint8Array, namespace: string, requireUv = false): Promise<void> {
+  await verifySshsig(await parseSshKey(publicKeyLine), blob, message, namespace, requireUv);
 }
 
 /** An origin's RFC 9421 `@authority`: its host, lower-case, and its port only when not the
@@ -514,7 +460,7 @@ export async function contentDigest(body: Uint8Array): Promise<string> {
 export async function verifyRequest(
   req: Request,
   lookupKey: ((fingerprint: string) => string | null) | null,
-  opts: { origin: string; now?: number },
+  opts: { origin: string; now?: number; requireUv?: (fp: string) => boolean },
 ): Promise<SignedRequest> {
   const input = req.headers.get('Signature-Input');
   const sigHeader = req.headers.get('Signature');
@@ -565,7 +511,7 @@ export async function verifyRequest(
   } catch {
     throw unauthenticated('the Signature is not base64');
   }
-  await verifySshsig(key, blob, new TextEncoder().encode(base));
+  await verifySshsig(key, blob, new TextEncoder().encode(base), REQUEST_NAMESPACE, opts.requireUv?.(p.keyid));
   return signed;
 }
 

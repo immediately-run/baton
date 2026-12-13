@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { copyFileSync, cpSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { BUILT_INS, DEFAULT_COURSE, type BuiltIn } from './courses';
-import { cliPin, courseEntry, courseFileText, fromSource, LEGACY_CREATE_PR, packageRoot, prebuilt, sourceFileOfLegacyStation } from './repo-source';
+import { cliPin, courseFileText, fromSource, LEGACY_CREATE_PR, packageRoot, prebuilt, sourceFileOfLegacyStation } from './repo-source';
 import { coursePath } from './course-tree';
 import { git, gitText } from './git.mjs';
 import { OVERRIDE_SUFFIX, type StubConfig } from './stub-config';
@@ -49,6 +49,9 @@ async function bundleSource(contents: string): Promise<Buffer> {
   const { build } = await import('esbuild');
   const result = await build({
     absWorkingDir: packageRoot(), stdin: { contents, sourcefile: 'baton-default-entry.ts', resolveDir: packageRoot() },
+    // Keep dependency paths relative to this checkout even when the test gate links node_modules.
+    preserveSymlinks: true,
+    define: { __BATON_SSH_ASSET__: 'false' },
     write: false, bundle: true, platform: 'node', format: 'esm', target: 'node22', logLevel: 'warning',
   });
   return Buffer.from(result.outputFiles[0].contents);
@@ -84,6 +87,8 @@ export default {
   // with no version.
   versions: 'pinned',
   reportUnranked: true,
+  markdownWaits: true,
+  dibberStore: true,
   async tickets(ctx) {
     const files = readItems(ctx.root, ctx.settings.items);
     return observeMarkdownNeeds(stampMarkdownVersions(ctx.root, ticketsMarkdown(files, ctx.settings), ctx.settings.items));
@@ -182,7 +187,6 @@ export async function writeWrapper(kind: 'tickets' | 'stations', course: string,
 export async function standardSourceFiles(b: BuiltIn): Promise<Map<string, Buffer>> {
   const files = new Map<string, Buffer>([
     ['course.json', Buffer.from(courseFileText(b))],
-    ['entry.json', Buffer.from(`${JSON.stringify({ ...courseEntry(b), facts: b.reads === 'prs' ? ['prs'] : [] }, null, 2)}\n`)],
     ['sync.mjs', fromSource() ? await bundleSource(WRAPPERS.stations(b.id)) : readFileSync(prebuilt('stations', `${b.id}.mjs`))],
   ]);
   for (const leg of runnerLegs(b)) {
@@ -192,12 +196,26 @@ export async function standardSourceFiles(b: BuiltIn): Promise<Map<string, Buffe
   return files;
 }
 
-/** Regenerate the committed source trees. No consumer needs esbuild to read a pin. */
-export async function writeStandardSources(): Promise<void> {
+/** Baton's own create-pr instructions, relative to its course directory. */
+export const OWN_CREATE_PR_INSTRUCTIONS: ReadonlySet<string> = new Set([
+  'legs/adjudicate.md', 'legs/merge.md', 'legs/review.md',
+]);
+
+/** Regenerate the committed source trees and Baton's copies of the create-pr legs.
+ * No consumer needs esbuild to read a pin. */
+export async function writeStandardSources(destination = packageRoot()): Promise<void> {
   for (const b of BUILT_INS) {
-    const dir = join(packageRoot(), coursePath(`standard-${b.id}`));
+    const dir = join(destination, coursePath(`standard-${b.id}`));
+    const own = b.id === 'create-pr' ? join(destination, coursePath(b.id)) : null;
     mkdirSync(join(dir, 'legs'), { recursive: true });
-    for (const [path, bytes] of await standardSourceFiles(b)) writeFileSync(join(dir, path), bytes);
+    rmSync(join(dir, 'entry.json'), { force: true });
+    if (own) mkdirSync(join(own, 'legs'), { recursive: true });
+    for (const [path, bytes] of await standardSourceFiles(b)) {
+      writeFileSync(join(dir, path), bytes);
+      if (own && path.startsWith('legs/') && !OWN_CREATE_PR_INSTRUCTIONS.has(path)) {
+        writeFileSync(join(own, path), bytes);
+      }
+    }
   }
 }
 

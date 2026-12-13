@@ -1,0 +1,12 @@
+---
+title: B-377 review round 4 and its landing
+description: The legacy pathless-resume blocker fixed with no open findings; rebuilt bundles landed on the owner's byte comparison.
+---
+
+**Round 4:** [review of `e2be808b`](https://github.com/immediately-run/baton/pull/594#pullrequestreview-6164856213) approved.
+
+- No open findings. The legacy pathless resume blocker is fixed: after reattaching a pre-B-377 read-only leg, an ordinary successor still gets the saved ticket file, but a read-only successor does not get it as verified input. New S-BTN-229 cases cover both successors.
+
+**After the review:** the home's create-pr leg bundles were rebuilt onto the branch (`12dc9380`) so that they equal the standard ones. The owner accepted the byte comparison in place of a review of that head (2026-12-03).
+
+**Final disposition:** merged by hand as [#594](https://github.com/immediately-run/baton/pull/594) on 2026-12-03, at `12dc9380`.

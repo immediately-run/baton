@@ -1,0 +1,13 @@
+---
+title: B-291 review round 2
+description: Rejection of the retired course resource prerequisite.
+---
+
+- Reviewed head: `9107200841a9a30046069e146af603056040a264`.
+- Forge review: [PR #650, round 2](https://github.com/immediately-run/baton/pull/650#pullrequestreview-6202334267).
+- Verdict: changes requested.
+
+1. [The course validator still accepted the retired prerequisite](https://github.com/immediately-run/baton/pull/650#discussion_r4810486662).
+   Fixed by removing `resources` from the leg's `requires` keys and deleting its list validation.
+   The S-BTN-91 regression expects `unknown-key` for `requires.resources: ["llm:x"]`, which
+   previously passed validation. Resource registry names and readings are unchanged.

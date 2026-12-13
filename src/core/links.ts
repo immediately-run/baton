@@ -67,9 +67,12 @@ export function sessionLinkWhy(url: string, hosts: readonly string[]): string | 
   return null;
 }
 
-/** Project a stored R-BTN-113 capability for the authorized reader. */
-export type SessionLinkView = (url: string | null, runnerId: number, incarnation: number | null) => { session_url: string | null; session_link: boolean };
-export const hiddenSessionLink: SessionLinkView = (url) => ({ session_url: null, session_link: url !== null });
+/** Project a stored R-BTN-113 capability for the authorized reader. `join`, where a read passes
+ *  it, is whether the running leg reported a Spotter target (B-459): the answer then carries
+ *  `session_join`, true only for a dashboard session, the one caller `leg.join` serves. */
+export type SessionLinkView = (url: string | null, runnerId: number, incarnation: number | null, join?: boolean) => { session_url: string | null; session_link: boolean; session_join?: boolean };
+export const hiddenSessionLink: SessionLinkView = (url, _runner, _incarnation, join) =>
+  ({ session_url: null, session_link: url !== null, ...(join === undefined ? {} : { session_join: false }) });
 
 /** R-BTN-113's `session_hosts`: the hosts whose sessions an instance's people may be linked to,
  *  `BATON_SESSION_HOSTS` as a comma- or JSON-separated list (an administrator's setting; the

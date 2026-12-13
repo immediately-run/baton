@@ -16,7 +16,7 @@ let git: Git;
 beforeEach(async () => {
   await setClock(T0);
   git = new Git().add('T-1', {}, placed('reviewed', REVIEWED, [['fix', 'ready']], { bars: { fix: ['family:deepseek'] } }));
-  await git.post();
+  await git.postWithHistory(['T-1']);
   await cutover();
 });
 
@@ -53,7 +53,7 @@ describe('§6.7, G-BTN-40: claimable again only after a sync since the last end'
       const w = k.runner(b.id);
       return { query: k.candidates(w, 0).map((r) => r.id), gate: k.gate(w, k.item('docs:T-1'), 'fix', 'claim') };
     });
-    expect(await agree()).toEqual({ query: [], gate: { ok: false, rule: 1, code: 'awaiting-sync' } });
+    expect(await agree()).toEqual({ query: [], gate: { ok: false, rule: 1, code: 'awaiting-sync', class: 'race', reason: 'awaiting-sync' } });
     expect((await claimItem('vm-b', b.secret, { ticket_id: 'docs:T-1' })).json).toMatchObject({ code: 'not-eligible', rule: 1, rule_code: 'awaiting-sync' });
     await git.refresh();
     expect(await agree()).toEqual({ query: ['docs:T-1'], gate: { ok: true } });
@@ -85,7 +85,7 @@ describe('the holder’s view and an ended claim', () => {
 });
 
 describe('round 1 fixes', () => {
-  it('a refresh that no longer places a live ticket places it nowhere, so it is not offered on its old station (1-A-0, 1-B-0)', async () => {
+  it('a refresh that omits its station hint keeps a live ticket offered at its recorded station', async () => {
     const a = await register('vm-a');
     const b = await register('vm-b');
     const { json: c } = await claimItem('vm-a', a.secret);
@@ -93,8 +93,8 @@ describe('round 1 fixes', () => {
     await endClaim('vm-a', a.secret, c.claim_id, { end_reason: 'released:requested' });
     delete git.stations['T-1'];
     await git.refresh();
-    expect(await rows(`SELECT 1 FROM ticket_stations WHERE ticket_id = 'docs:T-1'`)).toEqual([]);
-    expect(await recommended(b.id)).toEqual([]);
+    expect(await rows(`SELECT station, next_leg FROM ticket_stations WHERE ticket_id = 'docs:T-1'`)).toEqual([{ station: 'reviewed', next_leg: 'fix' }]);
+    expect(await recommended(b.id)).toEqual(['docs:T-1']);
   });
 
   it('bars-mismatch is judged for an ended claim too: at the snapshot that confirms its suspension (1-A-1)', async () => {
@@ -122,7 +122,7 @@ describe('round 1 fixes', () => {
 });
 
 describe('round 2 fixes', () => {
-  it('a held force post’s closure confirms a done end during the hold, though the head still has the ticket (2-A-0)', async () => {
+  it('a held force post’s closure does not confirm a done end (R-BTN-10)', async () => {
     const w = await register('vm-a');
     const { json: c } = await claimItem('vm-a', w.secret);
     await endClaim('vm-a', w.secret, c.claim_id, { end_reason: 'done' });
@@ -130,7 +130,7 @@ describe('round 2 fixes', () => {
     const held = await syncCall('/v1/sync/board', git.body('d'.repeat(40), 'e'.repeat(40), { force: true }));
     expect(held.status).toBe(409);
     expect(await rows(`SELECT closed_as FROM closed_tickets WHERE ticket_id = 'docs:T-1'`)).toEqual([{ closed_as: 'done' }]);
-    expect((await rows<{ confirmed_at: number | null }>('SELECT confirmed_at FROM claims WHERE id = ?', c.claim_id))[0].confirmed_at).toBe(T0);
+    expect((await rows<{ confirmed_at: number | null }>('SELECT confirmed_at FROM claims WHERE id = ?', c.claim_id))[0].confirmed_at).toBeNull();
   });
 
   it('each leg run’s bars are judged once: a later change of the leg’s bars logs nothing (2-A-2); an old leg name reads the new name’s bars (2-A-3)', async () => {

@@ -1,0 +1,14 @@
+---
+title: B-454 review round 1
+description: Findings and disposition for the first review of executor placement recovery.
+---
+
+Reviewed [Baton #557](https://github.com/immediately-run/baton/pull/557) at `0d6770c0`
+([verdict: changes](https://github.com/immediately-run/baton/pull/557#issuecomment-7320241079)).
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: CLI shutdown strands late probes](https://github.com/immediately-run/baton/pull/557#discussion_r4758581736) | Fixed for normal shutdown: the claim loop stops immediately, then the CLI gives cleanup up to ten seconds before forced exit. S-BTN-335 sends SIGTERM to the CLI and checks that it stops the late handle before exiting. Executor API 1 cannot cancel a hung operation; after the deadline, or a forced process exit, the executor owns remaining cleanup. |
+| [Blocking: timed-out stops let probes accumulate](https://github.com/immediately-run/baton/pull/557#discussion_r4758581747) | Fixed. Start through stop is tracked as one allocation. Backoff attempts cannot allocate again while it is outstanding; a rejected stop retains the handle for cleanup before another allocation. S-BTN-335 checks repeated backoffs. |
+| [Blocking: ordinary source start failures are reported as board changes](https://github.com/immediately-run/baton/pull/557#discussion_r4758581758) | Fixed. S-BTN-335 verifies `released:cannot-finish:transient` and one failed attempt, without a placement pause. |
+| [Should-fix: incidental numbers override structured status](https://github.com/immediately-run/baton/pull/557#discussion_r4758581767) | Fixed. An explicit numeric status takes precedence for status-dependent placement phrases; S-BTN-335 covers a 429 with 503 in the message. |
