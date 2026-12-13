@@ -2474,8 +2474,10 @@ export class Claims {
     }
     this.checkPosition(c.ticket_id, g, running, station, reached, next);
     this.checkEntry(repositoryOf(c.ticket_id), g, reached, b.outputs);
-    this.recordOutputs(c.ticket_id, c.id, run, this.contract(c.id, g).graph, b.outputs);
+    const contract = this.contract(c.id, g);
+    this.recordOutputs(c.ticket_id, c.id, run, contract.graph, b.outputs);
     const runner = this.runner(c.runner_id);
+    this.recordWork(c.ticket_id, run, contract.graph, reached, runner.credential_id, b.evidence);
     const dropped = b.session_url != null ? sessionLinkWhy(b.session_url, this.sessionHosts()) : null;
     if (dropped) this.event('discrepancy', `runner:${c.runner_id}`, { sub: 'session-url', why: dropped }, c.ticket_id, c.id);
     this.exec('UPDATE claim_legs SET to_station = ?, finished_at = ?, evidence = ? WHERE claim_id = ? AND seq = ?', reached, this.c.now(), b.evidence, c.id, run.seq);

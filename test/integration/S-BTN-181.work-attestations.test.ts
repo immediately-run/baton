@@ -129,11 +129,12 @@ it('refuses unsafe policy and course changes in either order; an absent policy t
   expect(await git.post()).toMatchObject({ status: 200, courses_refused: ['roadmap-pr'] });
 });
 
-it('blocks advance until distinct matching approvals exist and records the completed write and approving review', async () => {
+it.each(['merge', 'decide'])('gates on distinct approvals and records the write and approving review before %s', async (next) => {
   git.registry = [course(1, 1, { course: { ...graph, legs: { ...graph.legs,
     review: { ...graph.legs.review, reads_only: true, approves: 'reviewed', requires: { attestations: [
       { type: TYPE, subject: 'work', head: true, count: 2, distinct: 'view' },
     ] } },
+    ...(next === 'decide' ? { decide: { kind: 'person', from: ['reviewed'], to: 'adjudicated', asks: 'owner' } } : {}),
   } } })];
   git.add('W');
   expect(await git.post(observed(HEAD))).toMatchObject({ status: 200 });
@@ -155,12 +156,21 @@ it('blocks advance until distinct matching approvals exist and records the compl
   expect(await keyCall(other, PATH, { ...different, value: { ...different.value, view: 'patch' } })).toMatchObject({ status: 200 });
   const started = await review();
   expect(started).toMatchObject({ status: 200 });
-  expect(await step({ leg: 'merge', reached: 'reviewed' })).toMatchObject({ status: 200 });
-  expect(await rows(`SELECT type, writer_class, attested_key, json_extract(subject_json, '$.head') AS head,
-    json_extract(value_json, '$.start') AS start FROM attestations WHERE writer_class = 'baton' ORDER BY id`)).toEqual([
+  expect(await step({ reached: 'reviewed', ...(next === 'decide' ? { next } : { leg: next }) })).toMatchObject({ status: 200 });
+  const records = () => rows(`SELECT type, writer_class, attested_key, json_extract(subject_json, '$.head') AS head,
+    json_extract(value_json, '$.start') AS start FROM attestations WHERE writer_class = 'baton' ORDER BY id`);
+  const before = await records();
+  expect(before).toEqual([
     { type: 'std:wrote@1', writer_class: 'baton', attested_key: expect.any(String), head: NEW, start: HEAD },
     { type: 'std:review@1', writer_class: 'baton', attested_key: started.json.run_id, head: NEW, start: null },
   ]);
+  if (next === 'decide') {
+    expect(await rows('SELECT station, next_leg FROM ticket_stations WHERE ticket_id = ?', 'docs:W'))
+      .toEqual([{ station: 'reviewed', next_leg: 'decide' }]);
+    expect(await endClaim('vm-a', runner.secret, claimed.json.claim_id, { end_reason: 'suspended:reviewed', reached: 'reviewed', next }))
+      .toMatchObject({ status: 200 });
+    expect(await records()).toEqual(before);
+  }
 });
 
 it('supersedes by attested key (and across sync credentials) without consuming other subjects', async () => {
