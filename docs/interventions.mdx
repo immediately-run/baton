@@ -6480,3 +6480,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the second half of the runner update in the 11:45 entry.
 - **Resolution:** the old runner finished its legs and exited with code 0 at 12:04. Started `start-runner-168bb800-fha8a8876-c4.sh` at 12:05 with the same executor, capabilities and concurrency. It loaded create-pr version 5 and claimed B-522's queued `run-tests` leg at once, which the old CLI could not do. Draining released B-404, B-522 and B-116 at `fixed`; Baton offers them again. With #871 merged and both runners updated, lifted the hold on B-529; that also closed condition 1845, so no `retry` was needed. Its next leg is `reconcile`.
 - **Autonomous handling:** none needed beyond the 10:40 entry.
+
+## 2026-12-13 14:45 — B-404's merge leg declines a course change
+
+- **Host:** bering
+- **Tickets:** B-404 (#587)
+- **Why it was needed:** the merge leg ended `released:cannot-finish:blocked` at 14:36. #587 changes `.baton/courses/create-pr/course.json`, which only a person may merge. Review round 3 approved e4a5c5805 with no open findings, and CI is green.
+- **Resolution:** not retried, because a retry would decline again. Checked the PR's declared schemas against CLI 168bb8007 and put the merge to the owner.
+- **Autonomous handling:** B-456 (#574) makes this decline an owner question without spending an attempt.
