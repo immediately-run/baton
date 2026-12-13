@@ -10,6 +10,7 @@ depends_on: [B-505]
 description: Under host routing the CLI reaches GitHub through REST, which cannot take a PR out of draft, so B-505 leaves promotion to a person. Admit one fixed markPullRequestReadyForReview document through the routed forge and let ready() use it after the head check.
 project: baton
 repos: [baton]
+order: 42
 ---
 
 **Brief:** the owner, 2026-12-13, in a Claude Code cloud session, answering B-505's
