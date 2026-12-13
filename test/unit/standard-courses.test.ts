@@ -10,6 +10,7 @@ import { splitCourseFile } from '../../src/defaults/repo-source';
 // `address` rounds does (B-96 review round 1, 1-A-1: `review` at 3 refused that fourth
 // `max-runs` and left `adjudicate` unreachable).
 import { describe, it, expect } from 'vitest';
+import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
@@ -243,6 +244,22 @@ describe('the standard courses (R-BTN-131)', () => {
     expect(createPrLegDifferences(own, standard), 'Run node scripts/write-standard-sources.mjs to refresh copied leg files').toEqual([]);
   });
 
+  it('S-BTN-105: committed course bundles may be stale but not hand-edited', () => {
+    const root = join(__dirname, '../..');
+    const report = execFileSync(process.execPath, ['scripts/write-standard-sources.mjs', '--check'], { cwd: root, encoding: 'utf8' });
+    if (report) console.log(report.trimEnd());
+  }, 180_000);
+
+  it('S-BTN-105: ticket instructions leave regeneration and rollout to the refresh PR', () => {
+    for (const leg of ['implement', 'fix']) {
+      const text = readFileSync(join(instructionsDir('create-pr'), `${leg}.md`), 'utf8');
+      expect(text).toContain('do not run `node scripts/write-standard-sources.mjs` to regenerate bundles');
+      expect(text).toContain('or commit regenerated `.baton/courses/**` files');
+      expect(text).toMatch(/taking\s+the default branch's bytes/);
+      expect(text).toContain('runner behavior carried by the bundles changes when that refresh lands');
+    }
+  });
+
   it("Baton's create-pr graph matches the copied stubs' question contracts (S-BTN-389)", () => {
     const graph = (course: string) => JSON.parse(readFileSync(join(__dirname, '..', '..', '.baton', 'courses', course, 'course.json'), 'utf8'));
     const own = graph('create-pr');
@@ -339,8 +356,8 @@ describe('the standard courses (R-BTN-131)', () => {
     const home = join(__dirname, '..', '..', '.baton', 'courses', 'create-pr', 'legs');
     const implement = readFileSync(join(instructionsDir('create-pr'), 'implement.md'), 'utf8');
     const fix = readFileSync(join(instructionsDir('create-pr'), 'fix.md'), 'utf8');
-    expect(readFileSync(join(home, 'implement.md'), 'utf8')).toBe(implement);
-    expect(readFileSync(join(home, 'fix.md'), 'utf8')).toBe(fix);
+    expect(readFileSync(join(home, 'implement.md'), 'utf8')).toContain('Never fix an unrelated failure');
+    expect(readFileSync(join(home, 'fix.md'), 'utf8')).toContain('Fix a failure that also fails on the base inside this PR');
     expect(implement).toMatch(/clean checkout of the base[\s\S]*push and open the PR anyway/);
     expect(implement).toMatch(/\*\*Pre-existing failures\*\*:[\s\S]*first failing line[\s\S]*base commit/);
     expect(implement).toMatch(/base commit you reproduced it on\. When you confirm such a failure, say in your last lines that\s+the default branch is red/);
@@ -364,16 +381,12 @@ describe('the standard courses (R-BTN-131)', () => {
     expect(text).toContain('Under **Known failures**, name the failing tests');
   });
 
-  it('B-421 tells implement to check implicit prerequisites before branching and keeps all copies equal', async () => {
+  it('B-421 tells implement to check implicit prerequisites before branching and embeds its instructions in the stub', async () => {
     const text = readFileSync(join(instructionsDir('create-pr'), 'implement.md'), 'utf8');
-    const legs = (id: string, file: string) => readFileSync(join(__dirname, '..', '..', '.baton', 'courses', id, 'legs', file), 'utf8');
-    expect(legs('create-pr', 'implement.md')).toBe(text);
-    expect(legs('standard-create-pr', 'implement.md')).toBe(text);
     const course = builtIn('create-pr');
     if (!course) throw new Error('create-pr is not registered');
     const bundle = (await stubBytes(course, 'implement')).toString('utf8');
-    expect(legs('create-pr', 'implement.mjs')).toBe(bundle);
-    expect(legs('standard-create-pr', 'implement.mjs')).toBe(bundle);
+    expect(bundle).toContain(JSON.stringify(text));
     const preflight = text.slice(text.indexOf('### Check that the exit criteria can be built'), text.indexOf('### Declare an outside prerequisite'));
     expect(preflight).toContain('List the tickets the plan needs before making any change');
     expect(preflight).toContain('`specified`\n  or `partly` rule');
