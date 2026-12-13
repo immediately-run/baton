@@ -47,7 +47,10 @@ it.each([{}, { verdict: { invalid: true } }, { verdict: { attention: 'The runner
   expect(await end(body)).toMatchObject({ status: 200 });
   expect(await position()).toMatchObject({ path_len: path.length + 1, next_leg: 'decide', next_source: 'baton', person_expires_at: END + 60_000 });
   const expected = [expect.objectContaining({ leg: 'decide', question_id: 'decide-1', text: { question: 'what next?' },
-    options: decide.options.map(({ id, reached }) => expect.objectContaining({ id, reached })) })];
+    // R-BTN-116: waive-tests is available only with its head-scoped question.
+    options: [expect.objectContaining({ id: 'fix', reached: 'reviewed' }),
+      expect.objectContaining({ id: 'retest', reached: 'fixed' }),
+      expect.objectContaining({ id: 'accept', reached: 'adjudicated' })] })];
   expect(await questions()).toEqual(expected);
   expect(await notices()).toEqual([]);
   expect(await end(body)).toMatchObject({ status: 200 });

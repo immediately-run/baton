@@ -21,6 +21,8 @@ import { GIT_EVIDENCE_TYPE, type PostedAttestation, type PostedQuestion, type Po
 import type { History } from './history';
 import type { Store } from './ports';
 import { recordTicketClosure } from './ticketClosure';
+import { HEAD_QUESTION_SCHEMA, questionHeadSet } from './decisionTypes';
+import { sha256HexSync } from './policy';
 
 /** The one attestation type this reads (R-BTN-116, R-BTN-191); the rest arrive with B-146/B-120
  *  and are recorded unapplied. */
@@ -55,7 +57,7 @@ export interface Ctx {
 /** A stored question row, as `ticket_questions` holds it. */
 interface QuestionRow {
   question_id: string | null;
-  source: 'posted' | 'output' | 'what-next';
+  source: 'posted' | 'output' | 'needs-person' | 'what-next';
   run_id: string | null;
   leg: string;
   url: string | null;
@@ -82,7 +84,9 @@ export interface QuestionOption {
   recommended?: boolean;
 }
 
-const legOptions = (leg: Leg | undefined): PersonOption[] => leg?.options ?? (leg?.to ?? []).map((reached) => ({ id: reached, reached }));
+const scopedOption = (leg: Leg | undefined, id: string) => leg?.questionFrom?.some((entry) => entry.scoped_option === id);
+const legOptions = (leg: Leg | undefined, offered?: string): PersonOption[] =>
+  (leg?.options ?? (leg?.to ?? []).map((reached) => ({ id: reached, reached }))).filter((o) => !scopedOption(leg, o.id) || o.id === offered);
 
 /** B-133: the computed action of choosing the option that reaches `station`, from the course
  *  graph — where the ticket lands and what leaves there, each leg named as a person's or a
@@ -123,18 +127,22 @@ export class Questions {
   /** The question's text stays in the output record. Use only inline values of the entry's schema. */
   private outputQuestion(ticket: string, def: Leg, runId: string | null) {
     if (!runId || !def.questionFrom?.length) return;
-    const outputs = this.rows<{ name: string; schema: string; value_json: string; run: number }>(
-      'SELECT name, schema, value_json, run FROM leg_outputs WHERE ticket_id = ? AND run_id = ? AND value_json IS NOT NULL', ticket, runId);
+    const outputs = this.rows<{ leg: string; name: string; schema: string; value_json: string; run: number }>(
+      `SELECT leg, name, schema, value_json, run FROM leg_outputs
+        WHERE ticket_id = ? AND run_id = ? AND source = 'holder' AND value_json IS NOT NULL`, ticket, runId);
     for (const entry of def.questionFrom) {
-      const output = outputs.find((o) => o.name === entry.output && o.schema === (entry.option ? REVIEW_QUESTION_SCHEMA : OWNER_QUESTION_SCHEMA));
+      const schema = entry.scoped_option ? HEAD_QUESTION_SCHEMA : entry.option ? REVIEW_QUESTION_SCHEMA : OWNER_QUESTION_SCHEMA;
+      // The record's leg comes from the claim. Legacy bindings with no leg match nothing.
+      const output = outputs.find((o) => o.leg === entry.leg && o.name === entry.output && o.schema === schema);
       if (!output) continue;
-      const value = JSON.parse(output.value_json) as OwnerQuestion | ReviewQuestion;
+      const value = JSON.parse(output.value_json) as (OwnerQuestion | ReviewQuestion) & { heads?: string[] };
       const text: OwnerQuestion = { question: value.question, ...(value.finding != null ? { finding: value.finding } : {}) };
-      const options = legOptions(def).flatMap((base): (PersonOption & QuestionOption)[] =>
+      const options = legOptions(def, entry.scoped_option).flatMap((base): (PersonOption & QuestionOption)[] =>
         base.id === entry.option && 'options' in value
           ? value.options.map((label, index) => ({ ...base, id: `${base.id}-${index + 1}`, label, recommended: value.recommended === index }))
           : [base]);
-      return { text, options, output: output.name, run: output.run };
+      return { text, options, output: output.name, run: output.run,
+        scope: entry.scoped_option && value.heads ? { option: entry.scoped_option, digest: sha256HexSync(questionHeadSet(value.heads)) } : undefined };
     }
   }
 
@@ -142,19 +150,37 @@ export class Questions {
   fromRun(ticket: string, leg: string, def: Leg, runId: string | null, fallback = false) {
     const question = this.outputQuestion(ticket, def, runId);
     this.exec('DELETE FROM ticket_questions WHERE ticket_id = ?', ticket);
+    if (question) this.recordVisit(ticket, leg, 'output', runId, question.options);
+    else this.recordVisit(ticket, leg, 'what-next', null, fallback ? legOptions(def) : undefined);
+  }
+
+  /** Queue the person without appending an arrival; the abandoned run's end holds the text. */
+  fromEnd(ticket: string, leg: string, def: Leg, runId: string) {
+    const now = this.c.now();
+    this.exec(`UPDATE ticket_stations SET next_leg = ?, next_source = 'baton', handoff_url = NULL,
+      person_expires_at = ?, changed_at = ? WHERE ticket_id = ?`, leg,
+    def.expires ? now + def.expires.afterS * 1000 : null, now, ticket);
+    this.exec('DELETE FROM ticket_next_legs WHERE ticket_id = ?', ticket);
+    this.exec("INSERT INTO ticket_next_legs (ticket_id, leg, state, ready_since) VALUES (?, ?, 'ready', ?)", ticket, leg, now);
+    this.exec('DELETE FROM ticket_questions WHERE ticket_id = ?', ticket);
+    this.recordVisit(ticket, leg, 'needs-person', runId, legOptions(def));
+    this.c.closeMissingNext(ticket, now);
+    this.c.queued(ticket);
+    this.c.reevaluate(ticket);
+  }
+
+  private recordVisit(ticket: string, leg: string, source: Exclude<QuestionRow['source'], 'posted'>, runId: string | null, options?: PersonOption[]) {
     // History is subject to retention, but question ids must not be reused.
     const [{ visits }] = this.rows<{ visits: number }>(`INSERT INTO person_queue_visits (ticket_id, leg, visits) VALUES (?, ?, 1)
       ON CONFLICT (ticket_id, leg) DO UPDATE SET visits = visits + 1 RETURNING visits`, ticket, leg);
-    if (!question && !fallback) return;
+    if (!options) return;
     const now = this.c.now();
     const id = `${leg}-${visits}`;
-    const source = question ? 'output' : 'what-next';
-    const outputRun = question ? runId : null;
     this.exec(`INSERT INTO ticket_questions (ticket_id, question_id, leg, source, run_id, options_json, posted_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)`, ticket, id, leg, source, outputRun,
-      JSON.stringify(question?.options.map(({ id, reached, grants }) => ({ id, reached, ...(grants ? { grants } : {}) })) ?? []), now);
+      VALUES (?, ?, ?, ?, ?, ?, ?)`, ticket, id, leg, source, runId,
+      JSON.stringify(options.map(({ id, reached, grants }) => ({ id, reached, ...(grants ? { grants } : {}) }))), now);
     logEvent(this.c.store, now, 'question-posted', 'baton', { ticket, question: id, leg, source }, ticket);
-    this.c.history.record(ticket, { kind: 'question-posted', leg, run_id: outputRun, detail: { question: id, source } });
+    this.c.history.record(ticket, { kind: 'question-posted', leg, run_id: runId, detail: { question: id, source } });
   }
 
   // ── the question a snapshot posts (§4.4, R-BTN-116) ──────────────────────────────────────
@@ -349,6 +375,8 @@ export class Questions {
     const options = this.optionsOf(g, leg, stored);
     const option = options.find((o) => o.id === value.option);
     if (!option) return bad(`the answer names ${value.option}, which is not one of ${leg}'s options (${options.map((o) => o.id).join(', ')})`);
+    if (scopedOption(def, option.id) && (stored?.leg !== leg || stored.source !== 'output' || where.station.next_leg !== leg
+      || this.outputQuestion(id, def, stored.run_id)?.scope?.option !== option.id)) return bad('the scoped option requires its live question');
     if (value.reached !== '' && value.reached !== option.reached) return bad(`the answer reaches ${value.reached}; ${value.option} chooses ${option.reached}`);
     // §6.4: the answer's id is the question's when one is posted — a person's own answer, which
     // names the option alone, takes it from the stored question rather than repeating it. A
@@ -491,7 +519,8 @@ export class Questions {
       const built = stored?.leg === leg && stored.source === 'output' ? this.outputQuestion(id, g.legs.get(leg)!, stored.run_id) : undefined;
       // For a direct-answer-only leg this ref links the answer to its recorded question, not
       // to any ref the caller supplied. A later leg cannot mistake another run for the ask.
-      const ref = g.legs.get(leg)?.answerSource === 'person' && built ? `question:${built.output}:${built.run}` : undefined;
+      const scope = built?.scope?.option === option.id ? `:${built.scope.digest}` : '';
+      const ref = g.legs.get(leg)?.answerSource === 'person' && built ? `question:${built.output}:${built.run}${scope}` : undefined;
       const answer: DecisionValue = { id: meta.question ?? '', leg, option: option.id, reached: option.reached, answered_by: meta.by, ...(ref ? { ref } : {}) };
       this.exec(`INSERT INTO leg_outputs (ticket_id, leg, run, name, schema, value_json, course_version, leg_version, source, confirmed, recorded_at)
         VALUES (?, ?, ?, 'answer', ?, ?, ?, ?, 'sync', 1, ?)`, id, leg, run, DECISION_TYPE, JSON.stringify(answer), version, g.legs.get(leg)!.version, now);
@@ -614,6 +643,11 @@ export class Questions {
        WHERE s.next_leg IS NOT NULL AND (q.ticket_id IS NULL OR q.answered_at IS NULL OR q.leg != s.next_leg)
        ${repository === undefined ? '' : 'AND t.repository_id = ?'}
        ORDER BY t.repository_id, s.ticket_id`, ...(repository === undefined ? [] : [repository]));
+    const endRuns = waiting.filter((w) => w.source === 'needs-person' && w.run_id != null).map((w) => w.run_id);
+    const ends = endRuns.length ? new Map(this.rows<{ run_id: string; end_detail: string | null }>(
+      `SELECT l.run_id, c.end_detail FROM json_each(?) r
+       JOIN claim_legs l ON l.run_id = r.value JOIN claims c ON c.id = l.claim_id`, JSON.stringify(endRuns))
+      .map((r) => [r.run_id, r.end_detail])) : null;
     const out: { ticket_id: string; leg: string; asks: string | null; title: string; question_id: string | null; url: string | null; severity: string | null; options: (QuestionOption & { action: string })[]; source: QuestionRow['source'] | null; text?: OwnerQuestion; expires_at?: number }[] = [];
     for (const w of waiting) {
       const g = this.c.graph(w.repository_id, w.course_id);
@@ -626,9 +660,12 @@ export class Questions {
         return { id, reached, action: optionAction(g!, reached),
           ...(shown?.label != null ? { label: shown.label, recommended: shown.recommended } : {}) };
       });
+      const endDetail = w.source === 'needs-person' && w.run_id != null ? ends?.get(w.run_id) : null;
+      const text = built?.text ?? (endDetail != null ? { question: endDetail }
+        : w.source === 'what-next' ? { question: 'what next?' } : undefined);
       out.push({
         ticket_id: w.ticket_id, leg: w.leg, asks: def.asks, title: w.title, question_id: w.question_id, url: w.url, severity: w.severity,
-        options, source: w.source, ...(built ? { text: built.text } : w.source === 'what-next' ? { text: { question: 'what next?' } } : {}),
+        options, source: w.source, ...(text ? { text } : {}),
         ...(w.person_expires_at != null ? { expires_at: w.person_expires_at } : {}),
       });
     }

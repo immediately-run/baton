@@ -21,7 +21,7 @@ interface ContractFields {
 }
 
 export interface PersonOption { id: string; reached: string; grants?: string[] }
-interface QuestionFrom { output: string; option?: string }
+interface QuestionFrom { leg?: string; output: string; option?: string; scoped_option?: string }
 
 export interface Leg {
   version: number;
@@ -53,6 +53,7 @@ export interface Leg {
   answerSource?: 'person';
   options?: PersonOption[];
   questionFrom?: QuestionFrom[];
+  needsPerson?: string;
   /** R-BTN-116: a person leg's expiry — unanswered this long, it reaches `reached`; null with none. */
   expires: { afterS: number; reached: string } | null;
   /** R-BTN-82/R-BTN-84: false when the leg has side effects outside git and its forge, so
@@ -140,7 +141,7 @@ export function graphOf(json: unknown): Graph {
     stations: Record<string, { renamed_from?: string | string[]; entry?: { output: string; schema: string }[] }>;
     legs: Record<string, { from: string[]; to: string | string[]; max_runs?: number; max_queue?: number; renamed_from?: string | string[]; no_chain_from?: string[]; isolation?: 'session'; requires?: { capabilities?: string[] };
       kind?: 'person'; options?: PersonOption[]; question_from?: QuestionFrom[]; asks?: string; answer_source?: 'person'; expires?: { after_s: number; reached: string }; replay_safe?: boolean; max_duration?: number; conditions?: string[]; autonomous?: boolean; reads_only?: boolean; passes?: { count: number; on: 'first-run' | 'every-run' };
-      trusted?: boolean; arrives?: FactArrival; reconciles?: { to: Record<string, string | null> }; suspend_output?: Leg['suspendOutput'] } & ContractFields>;
+      trusted?: boolean; arrives?: FactArrival; reconciles?: { to: Record<string, string | null> }; suspend_output?: Leg['suspendOutput']; needs_person?: string } & ContractFields>;
   };
   const legs = new Map<string, Leg>();
   const legRenames = new Map<string, string>();
@@ -154,6 +155,7 @@ export function graphOf(json: unknown): Graph {
       person: l.kind === 'person', asks: l.kind === 'person' ? l.asks ?? null : null, expires: l.kind === 'person' && l.expires ? { afterS: l.expires.after_s, reached: l.expires.reached } : null,
       ...(l.options ? { options: l.options } : {}),
       ...(l.question_from ? { questionFrom: l.question_from } : {}),
+      ...(l.needs_person ? { needsPerson: l.needs_person } : {}),
       ...(l.answer_source === 'person' ? { answerSource: 'person' as const } : {}),
       replaySafe: l.replay_safe !== false, maxDuration: l.max_duration ?? null,
       conditionTypes: Array.isArray(l.conditions) ? [...new Set(l.conditions)] : null, autonomous: l.autonomous === true, readsOnly: l.reads_only === true, trusted: l.trusted === true,

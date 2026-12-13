@@ -1,0 +1,13 @@
+---
+title: B-568 review round 5
+description: Version the arena retry format after the latest base migration.
+---
+
+Reviewed [Baton #840](https://github.com/immediately-run/baton/pull/840) at
+`4ea2c9301713d427ec1b83b47e9780484a9717e2`
+([review](https://github.com/immediately-run/baton/pull/840#pullrequestreview-6308046007),
+[changes verdict](https://github.com/immediately-run/baton/pull/840#issuecomment-7638062573)).
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: migration 190 masks the retry-format change](https://github.com/immediately-run/baton/pull/840#discussion_r4895062216) | Renumber the unmerged retry migration to 0192, above the base's 0190. S-BTN-50 exports the old retry list at schema 190, verifies that import refuses it without writing any arena rows, and verifies that the migrated export restores the triple. |

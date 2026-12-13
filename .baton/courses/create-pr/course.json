@@ -1,6 +1,6 @@
 {
-  "version": 4,
-  "min_runner_version": 2,
+  "version": 5,
+  "min_runner_version": 3,
   "branch_pattern": "claude/{ticket}-*",
   "protocol_files": [],
   "facts": ["prs"],
@@ -58,6 +58,7 @@
       }
     },
     "run-tests": {
+      "version": 1,
       "from": [
         "pr-open",
         "fixed",
@@ -74,6 +75,7 @@
       "max_runs": 30,
       "autonomous": true,
       "label": "Run the deterministic tests",
+      "max_queue": 15,
       "inputs": {
         "answer": {
           "from": "decide.answer",
@@ -82,6 +84,10 @@
       },
       "outputs": {
         "gate-question": {
+          "schema": "std:head-question@1",
+          "required": false
+        },
+        "gate-unavailable": {
           "schema": "std:owner-question@1",
           "required": false
         },
@@ -131,6 +137,7 @@
       "max_runs": 30,
       "max_duration": 10800,
       "label": "Fix or answer the findings",
+      "needs_person": "decide",
       "inputs": {
         "answer": {
           "from": "decide.answer",
@@ -149,9 +156,11 @@
       ],
       "to": "adjudicated",
       "autonomous": true,
-      "label": "The owner answers the last round"
+      "label": "The owner answers the last round",
+      "max_queue": 8
     },
     "merge": {
+      "version": 1,
       "from": [
         "reviewed",
         "adjudicated"
@@ -164,6 +173,7 @@
       "max_runs": 30,
       "autonomous": true,
       "label": "Merge and close the ticket",
+      "max_queue": 6,
       "inputs": {
         "answer": {
           "from": "decide.answer",
@@ -172,10 +182,6 @@
       },
       "outputs": {
         "merge-question": {
-          "schema": "std:owner-question@1",
-          "required": false
-        },
-        "gate-question": {
           "schema": "std:owner-question@1",
           "required": false
         }
@@ -233,21 +239,37 @@
         {
           "id": "accept",
           "reached": "adjudicated"
+        },
+        {
+          "id": "waive-tests",
+          "reached": "fixed",
+          "grants": [
+            "review"
+          ]
         }
       ],
       "question_from": [
         {
+          "leg": "review",
           "output": "review-question",
           "option": "fix"
         },
         {
+          "leg": "merge",
           "output": "merge-question"
         },
         {
-          "output": "gate-question"
+          "leg": "run-tests",
+          "output": "gate-question",
+          "scoped_option": "waive-tests"
+        },
+        {
+          "leg": "run-tests",
+          "output": "gate-unavailable"
         }
       ],
-      "label": "The owner decides"
+      "label": "The owner decides",
+      "max_queue": 6
     },
     "confirm": {
       "from": [
