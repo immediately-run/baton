@@ -6528,3 +6528,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the owner deferred B-462, but `depends_on` gates only a course's first leg and B-462 rests at `fixed`. Only a reopened question kept Baton from running it.
 - **Resolution:** on the owner's "Yes", `ticket hold baton:B-462` with the owner key. Lift it with `ticket unhold` when both prerequisites are done.
 - **Autonomous handling:** no ticket yet for deferring a ticket past its first leg on named prerequisites.
+
+## 2026-12-13 21:20 — B-456 held until merges stop; B-427 expedited; a round each for B-371 and B-505
+
+- **Host:** bering, vltava2
+- **Tickets:** B-456 (#574), B-427 (#699), B-371 (#653), B-505 (#715), B-492 (#677)
+- **Why it was needed:** B-456 passed run-tests five times today and got no review. A green counts only for the `main` it tested. Its marker commit starts CI again (31 to 33 min), the review waits for that CI, and a merge to `main` before the next sync queues run-tests again. So `main` must stay still for up to 80 minutes; it moved every time. 17 of 30 runs are used. B-371's and B-505's reviews reached their caps with one blocker each.
+- **Resolution:** on the owner's "yes" to all four: `ticket hold baton:B-456`, to be lifted when the owner has finished merging; `ticket expedite baton:B-427`, whose fix goes straight to review; `round` on `review-rounds-10` (B-371) and `review-rounds-8` (B-505), each limited to its one blocker by a comment on the PR. The run-tests leg of B-456 already running on vltava2 was left to finish.
+- **Autonomous handling:** B-427, then B-607 (one landing at a time).
