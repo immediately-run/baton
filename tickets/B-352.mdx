@@ -5,7 +5,7 @@ topics: [courses, scheduling]
 owns: {}
 prs: []
 title: "B-352 — Leg selection in core: verdicts, selection wants, binding and the selection conditions"
-depends_on: [B-120]
+depends_on: [B-120, B-522]
 parent: B-351
 tags: [roadmap-item]
 project: baton
@@ -18,7 +18,7 @@ order: 100
 
 **Spec:** [R-BTN-205](../spec/BATON_SPEC/05-courses.md#sec-5-3) (*Its input*, *The verdict*, *Bound to its input*, *Core acts on it*, *Who runs it*), [R-BTN-70](../spec/BATON_SPEC/05-courses.md#sec-5-3), [R-BTN-83](../spec/BATON_SPEC/05-courses.md#sec-5-3), [R-BTN-71](../spec/BATON_SPEC/05-courses.md#sec-5-3), [R-BTN-39](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) (a new ticket, a fact arrival, a reconcile conclusion), [R-BTN-33](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) (the verdict-reason exception), [R-BTN-89](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-5), [R-BTN-167](../spec/BATON_SPEC/07-conditions.md#sec-7-5), [R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3), rule 1 of [§6.6](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6), [R-BTN-4](../spec/BATON_SPEC/09-claims.md#sec-9-1) (the claim response), [§13](../spec/BATON_SPEC/13-data-model.md#sec-13) (`selection_verdicts`, `selection_wants`) and [§14](../spec/BATON_SPEC/14-api.md#sec-14) (the `select` and `selections` routes).
 
-**Depends on:** B-120 (the sync stops posting positions).
+**Depends on:** B-120 (the sync stops posting positions); B-522 (the person-leg fallback when a holder ends without a verdict, S-BTN-390).
 
 ### Why
 

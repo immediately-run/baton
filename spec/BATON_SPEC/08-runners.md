@@ -30,6 +30,8 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   the fence's.
 - **The heartbeat** (unnumbered). The sidecar (or CLI runner), never the agent, sends
   `POST /v1/runner/heartbeat` every **2 minutes**, each request with a **30-second** timeout.
+  A CLI runner (R-BTN-72) can override that cadence with `--beat-every-ms`, a whole number
+  of milliseconds, at least 50. This does not change the lease timeout or request timeout.
   This is the one statement of its body and its answer.
 
   | Body field | Value |

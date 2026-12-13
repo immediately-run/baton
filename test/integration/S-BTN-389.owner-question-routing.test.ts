@@ -142,7 +142,7 @@ it.each([1, 2])('retest schedules a fresh review after the gate (limit %i)', asy
     expect(await move(review.json.claim_id, { reached: 'reviewed', leg: 'review' })).toMatchObject({ status: 200, json: { run } });
   }
   expect(await move(review.json.claim_id, { reached: 'reviewed', leg: 'review' })).toMatchObject({ status: 409, json: { rule_code: 'max-runs' } });
-  const soak = await withCore((core) => core.soak.of('docs', { from: T0, to: T0 + 60_000, max_idle_share: 1, max_stale_hours: 1 }));
+  const soak = await withCore((core) => core.soak.of('docs', { from: T0, to: T0 + 60_000, max_idle_share: 1, max_stale_s: 3600 }));
   expect(soak.total.course.deviations).not.toContainEqual(expect.objectContaining({ code: 'max-runs' }));
 });
 
