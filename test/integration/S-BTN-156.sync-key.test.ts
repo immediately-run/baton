@@ -162,6 +162,7 @@ describe('S-BTN-156 a board posted by a sync key', () => {
     expect((await keyCall(other, path, body)).json.code).toBe('forbidden');
     expect((await keyCall(root, path, body)).json.code).toBe('unauthenticated');
     expect((await keyCall(owner, path, { ...body, role: 'runner' })).json.code).toBe('invalid-params');
+    expect((await keyCall(owner, path, { ...body, role: 'mirror' })).json.code).toBe('invalid-params');
     for (const held of [owner, admin]) {
       expect((await keyCall(owner, path, { ...body, public_key: held.publicKey })).json.code).toBe('conflict');
     }
@@ -173,7 +174,7 @@ describe('S-BTN-156 a board posted by a sync key', () => {
     expect((await firstSignedCall(key.file)).status).toBe(200);
   });
 
-  it('keeps standalone human-only and host break-glass keys out of both sync roles', async () => {
+  it('keeps standalone human-only and host break-glass keys out of the sync role', async () => {
     const [admin, owner, root, human] = await Promise.all(['admin', 'owner', 'break-glass', 'human'].map((name) => makeKey('ssh-ed25519', name)));
     await setAdminKeys(admin);
     await setHumanKeys(root);
@@ -182,11 +183,9 @@ describe('S-BTN-156 a board posted by a sync key', () => {
     expect((await keyCall(root, '/v1/human-keys', { public_key: human.publicKey, signature: btoa(String.fromCharCode(...signature)) })).status).toBe(200);
 
     for (const key of [root, human]) {
-      for (const role of ['sync', 'mirror']) {
-        const credential = { public_key: key.publicKey, role };
-        expect((await keyCall(owner, '/v1/owner/docs/sync-keys', credential)).json.code).toBe('conflict');
-        expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', sync_keys_add: [credential] })).json.code).toBe('conflict');
-      }
+      const credential = { public_key: key.publicKey, role: 'sync' };
+      expect((await keyCall(owner, '/v1/owner/docs/sync-keys', credential)).json.code).toBe('conflict');
+      expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', sync_keys_add: [credential] })).json.code).toBe('conflict');
       expect(await withCore((c) => c.registry.syncKey(key.fingerprint))).toBeNull();
     }
   });
