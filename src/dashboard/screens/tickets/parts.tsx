@@ -1,8 +1,8 @@
 // parts.tsx — what the Board, the Tickets table and the ticket's page draw alike: a ticket's
 // state as a shape and its word, the reason band under a row, requirement chips, the lease bar,
 // links to a ticket and a runner, and the list read followed by its cursor. Every word that
-// names a state, a station, a leg or a capability is the read's own, drawn as text (§12.3); the
-// only words of the dashboard's own here are the sentences around them. No state and no order
+// names a state, a station, a leg or a capability is the read's own, drawn as text (§12.3);
+// the dashboard supplies explanations for the read's codes. No state and no order
 // is computed here: both are the read's.
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, pathOrNull } from '../../app/router';
@@ -92,6 +92,40 @@ export function Chips({ names, unmet, empty }: { names: readonly unknown[]; unme
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
 
+// The ready list's gate and offer-filter codes (§6.6), in dashboard words.
+export const READY_RULE_TEXT: Record<string, string> = {
+  frozen: 'Baton has paused new claims',
+  'not-cut-over': 'The arena has not switched to Baton for claims',
+  'unsigned-control': 'The owner has not signed the control files',
+  'no-runner': 'No live runner is available',
+  'not-ready': 'The queued leg is not ready',
+  blocked: 'A block must clear before the leg can start',
+  claimed: 'Another claim still holds the ticket',
+  held: 'An operator has put the ticket on hold',
+  'not-granted': 'Runners lack a grant for this arena',
+  'missing-capability': 'Runners lack a required capability',
+  'runner-protocol': 'Runner CLI does not declare support for the queued leg kind or one of its output schemas',
+  'barred-tag': 'Runner tags are barred from this leg',
+  chain: 'The same runner key cannot take both legs',
+  isolation: 'Runners do not meet the leg’s isolation requirement',
+  person: 'This leg needs an answer from a person',
+  'stale-skills': 'Runners do not have a recent enough course version',
+  'backing-off': 'The retry delay has not elapsed',
+  'capacity-full': 'All seats for a required capability are occupied',
+  'max-claims': 'Waiting for a free slot',
+  'awaiting-sync': 'Baton has not synced since the last claim ended',
+  intake: 'The course has paused new offers',
+  'floor-broken': 'A required policy guarantee is not met',
+};
+
+/** A ready row with no eligible runner: reaching the claim ceiling is a wait, not a warning (R-BTN-4). */
+export function readyRefusal(rule: TicketRow['failed_rule'], repository?: string): { label: ReactNode; tone: 'warn' | 'mut' } {
+  if (rule === 'max-claims') return { label: READY_RULE_TEXT[rule], tone: 'mut' };
+  const explanation = rule && Object.hasOwn(READY_RULE_TEXT, rule) ? READY_RULE_TEXT[rule] : 'Baton did not explain why';
+  const report = repository && pathOrNull('repository/queue-health', { repository });
+  return { label: <>{report ? <Link to={report}>Nobody can take it</Link> : 'Nobody can take it'} — {explanation}{rule ? <> (<Text mono value={rule} />)</> : null}</>, tone: 'warn' };
+}
+
 /** A lease drawn as the mockup's runner cards draw it: a bar from `from` to `to`, now marked,
  *  and the time left in words. The clock is the browser's (display only). */
 export function LeaseBar({ from, to, label = 'lease' }: { from: unknown; to: unknown; label?: string }) {
@@ -118,7 +152,10 @@ export function reasonOf(row: Pick<TicketRow, 'state' | 'detail' | 'eligible_run
       return <>Held by <Text value={d.set_by ?? 'an operator'} />{str(d.reason) ? <>: <Text value={d.reason} /></> : null}{num(d.since) !== null ? <> · <RelTime at={d.since} /></> : null}</>;
     case 'blocked': {
       const ref = str(d.ref);
-      if (d.kind === 'capability') return <>No capable runner — needs <Text mono value={ref ?? '—'} /></>;
+      if (d.kind === 'capability') {
+        const report = pathOrNull('repository/queue-health', { repository });
+        return <>{report ? <Link to={report}>No capable runner</Link> : 'No capable runner'} — needs <Text mono value={ref ?? '—'} /></>;
+      }
       if (d.kind === 'ticket') return <>Waiting on <TicketLink id={ref} repository={repository} /></>;
       if (d.kind === 'decision') return <>Decision open: <Text mono value={ref ?? '—'} /></>;
       return <>Blocked on <Text value={d.kind ?? 'a block'} /> <Text mono value={ref ?? ''} /></>;
@@ -149,7 +186,7 @@ export function reasonOf(row: Pick<TicketRow, 'state' | 'detail' | 'eligible_run
       );
     }
     case 'ready':
-      if (Array.isArray(row.eligible_runners) && row.eligible_runners.length === 0) return <>Nobody can take it — <Text mono value={row.failed_rule ?? 'no rule named'} /></>;
+      if (Array.isArray(row.eligible_runners) && row.eligible_runners.length === 0) return readyRefusal(row.failed_rule, repository).label;
       return null;
     default:
       return null;
@@ -157,8 +194,9 @@ export function reasonOf(row: Pick<TicketRow, 'state' | 'detail' | 'eligible_run
 }
 
 /** Does the reason need a person's eye? The band's tone. */
-export const reasonTone = (row: Pick<TicketRow, 'state' | 'detail'>): 'warn' | 'mut' =>
-  (['unconfirmed', 'waiting-person', 'blocked'].includes(row.state) || (row.state === 'running' && row.detail?.stalled === true) || row.state === 'ready' ? 'warn' : 'mut');
+export const reasonTone = (row: Pick<TicketRow, 'state' | 'detail' | 'failed_rule'>): 'warn' | 'mut' =>
+  row.state === 'ready' ? readyRefusal(row.failed_rule).tone
+    : ['unconfirmed', 'waiting-person', 'blocked'].includes(row.state) || (row.state === 'running' && row.detail?.stalled === true) ? 'warn' : 'mut';
 
 // ── a list read followed by its cursor ───────────────────────────────────────────────────
 

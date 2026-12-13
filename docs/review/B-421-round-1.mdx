@@ -1,0 +1,11 @@
+---
+title: B-421 review round 1
+description: Dependency-only proposals, soft-wrapped prerequisite advice, and launcher freshness.
+---
+
+**Reviewed head:** `2da359946188d1edebf21134cbfec9561064e7f6`.
+**Verdict:** changes requested in [review round 1](https://github.com/immediately-run/baton/pull/697#pullrequestreview-6209760374).
+
+- **Blocking: no dependency-only PR for a fully blocked plan.** [Finding](https://github.com/immediately-run/baton/pull/697#discussion_r4816099143). Fixed: propose both declarations on a reserved ticket branch and link the proposal in the checked suspension. Tests cover why the proposal does not count as work or as outside implementation.
+- **Blocking: a soft wrap drops a cue.** [Finding](https://github.com/immediately-run/baton/pull/697#discussion_r4816099148). Fixed: scan soft wraps within the paragraph; the CLI fixture tests wrapped cues and lists, and verifies that blank lines and fences break context.
+- **Should-fix: equal launchers can both be stale.** [Finding](https://github.com/immediately-run/baton/pull/697#discussion_r4816099153). Fixed: compare each launcher with a fresh bundle built from the source instructions.

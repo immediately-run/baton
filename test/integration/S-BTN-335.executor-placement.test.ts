@@ -10,7 +10,7 @@ import { isPlacementFailure, Placement } from '../../src/runner/placement';
 import type { Runner } from '../../src/runner/runner';
 import { GitRepo } from '../lib/gitRepo';
 import { runnerClock, testRunner, until } from '../lib/runnerRig';
-import { call, course, cutover, grantRunnerConcurrency, HOST, placed, rows, runnerId, syncCall, ticket, TOKENS } from '../helpers';
+import { call, course, cutover, grantRunnerConcurrency, HOST, placed, rows, runnerId, seedPosition, syncCall, ticket, TOKENS } from '../helpers';
 import relay from '../fixtures/courses/relay/course.json';
 
 const T0 = Date.parse('2026-11-25T12:00:00Z');
@@ -48,13 +48,15 @@ async function seedHome(source: boolean | string): Promise<void> {
 
 async function postBoard(sha: string, parent_sha: string | null, source: boolean): Promise<void> {
   const ids = ['T-1', 'T-2', 'T-3'];
+  const atCheck = placed('built', [['build', 'built']], [['check', 'ready']]);
   const res = await syncCall('/v1/sync/board', {
     registry: [course(3, 3, { id: 'relay', course: relay as unknown as Record<string, unknown> })],
     sha, parent_sha, tickets: ids.map((id) => ticket(id, { course_id: 'relay', ...(source ? { version: sha } : {}) })), closed: [],
     ...(source ? { source: { kind: 'custom', versions: 'pinned', cli: '0.0.0-test' } } : {}),
-    stations: Object.fromEntries(ids.map((id) => [id, placed('built', [['build', 'built']], [['check', 'ready']])])),
+    stations: Object.fromEntries(ids.map((id) => [id, atCheck])),
   });
   expect(res.status, await res.text()).toBe(200);
+  if (parent_sha == null) for (const id of ids) await seedPosition(`docs:${id}`, atCheck);
 }
 
 async function setup(executor: Executor, log: (line: string) => void, source: boolean | string = false): Promise<Runner> {
@@ -245,7 +247,7 @@ describe('S-BTN-335 executor placement', () => {
     if (address == null || typeof address === 'string') throw new Error('expected a loopback port');
     const child = spawn(process.execPath, ['cli/baton.mjs', 'run', '--home', join(dir, 'home'),
       '--url', `http://127.0.0.1:${address.port}`, '--repository', 'docs', '--hostname', 'vm-a', '--session', 'placement-cli',
-      '--executor', `pinned:${bundle}@sha256:${bundleDigest(bundle)}`, '--beat-every', '100',
+      '--executor', `pinned:${bundle}@sha256:${bundleDigest(bundle)}`, '--beat-every-ms', '100',
     ], { env: { PATH: process.env.PATH, HOME: dir, BATON_TOKEN: TOKENS['vm-a'] } });
     const closed = once(child, 'close');
     let output = '';
@@ -369,14 +371,19 @@ describe('S-BTN-373 repeated host checks', () => {
     expect(existsSync(starts[2].brief.paths[0])).toBe(false);
   });
 
-  it('recovers a broken source only after the fixed snapshot is posted', async () => {
+  it('executes a source probe in the claim-time source environment only after the fixed snapshot is posted', async () => {
     const r = await setup(builtinExecutor(), () => {}, "throw new Error('broken source');\n");
     expect(await r.runOnce()).toMatchObject({ end_reason: 'released:host-check' });
     expect(await r.runOnce()).toMatchObject({ end_reason: 'released:host-check' });
     expect(await r.runOnce()).toBeNull();
     const home = new GitRepo('unused', { dir: join(dir, 'home') });
     const parent = home.sha();
-    home.write('.baton/tickets.mjs', WORKING_SOURCE);
+    home.write('.baton/tickets.mjs', `
+      if (!process.env.BATON_PARENT || !process.env.BATON_STATE || process.env.BATON_SOCKET) {
+        throw new Error('source session needs the leg environment, without a claim channel');
+      }
+      ${WORKING_SOURCE}
+    `);
     const fixed = home.commit('fix source');
     await clock.set(T0 + 5_000);
     expect(await r.runOnce()).toBeNull();

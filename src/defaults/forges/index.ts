@@ -1,5 +1,6 @@
 import { DEFAULT_FORGE, FORGE_SHAPES, hasPrs, PR_FORGES, type Forge, type PrForge } from '../../core/forges';
 import { isForgePath, isWebBase } from '../../core/links';
+import { githubReviewConversation } from './github-review-conversation';
 import { githubFactReader } from './github-facts';
 import { draftPrefix, field, immutableId, isDraft, openRef, opened, prNumber, prState, rest, sameRepository, sha } from './rest';
 import { readRestFacts, type RestFactShape } from './rest-facts';
@@ -20,9 +21,7 @@ interface Adapter {
   cli?: boolean;
   auth?: string;
   pageSizeKey?: string;
-  /** The sync's attestations' reads (R-BTN-10, R-BTN-82), on the forges whose adapter reads them:
-   *  whether a commit or a web URL's object exists, and where a ticket close's output witness is
-   *  posted on its commit. A forge with none answers no evidence and posts no witness. */
+  /** The sync's evidence reads (R-BTN-10): whether a commit or a web URL's object exists. */
   attest?: Attest;
 }
 interface Attest {
@@ -31,8 +30,6 @@ interface Attest {
   /** A web URL's repository path and the REST path answering whether its object exists, or
    *  null for a URL form this adapter does not read. */
   evidence: (url: URL) => { repo: string; api: string } | null;
-  /** The REST path a commit comment is posted to. */
-  witness: (path: string, sha: string) => string;
 }
 /** GitHub's evidence forms (R-BTN-10): an issue or PR comment, a review, a review comment, a PR,
  *  an issue or a commit, each the REST object that answers 200 when it exists. */
@@ -69,7 +66,7 @@ const ADAPTERS: Record<PrForge, Adapter> = {
   github: {
     publicHost: new URL(publicOrigin).host, api: (origin) => origin === publicOrigin ? publicApi : `${origin}/api/v3`,
     prs: pulls, comments: issues, openBody: pullBody, url: 'html_url', head: (p) => pullHead(p), openQuery: 'state=open', cli: true,
-    attest: { commit: (path, sha) => `/repos/${path}/commits/${sha}`, evidence: githubEvidence, witness: (path, sha) => `/repos/${path}/commits/${sha}/comments` },
+    attest: { commit: (path, sha) => `/repos/${path}/commits/${sha}`, evidence: githubEvidence },
     protectedRefusal: (s) => /GH006/i.test(s) || (/GH013/i.test(s) && !/secret|push protection/i.test(s) && /pull request|update rule|required status check/i.test(s)),
   },
   gitlab: {
@@ -132,9 +129,6 @@ export const publicHost = (forge: PrForge): string => ADAPTERS[forge].publicHost
 export const protectedRefusal = (forge: PrForge, detail: string): boolean => ADAPTERS[forge].protectedRefusal(detail);
 export const legacyProtectedRefusal = (detail: string): boolean => PR_FORGES.some((f) => protectedRefusal(f, detail));
 export const inferForge = (host: string | null): PrForge | null => PR_FORGES.find((f) => publicHost(f) === host) ?? null;
-/** R-BTN-82: whether a repository's forge adapter posts and reads back a ticket close's output
- *  witness (a comment on the close commit, by a pusher). */
-export const witnessed = (repo: ForgeRepo | null): boolean => repo != null && ADAPTERS[repo.forge].attest != null;
 /** The REST object a forge's adapter reads for an evidence URL, or null for a form it does not read. */
 export const evidenceApiPath = (forge: PrForge, url: URL): { repo: string; api: string } | null => ADAPTERS[forge].attest?.evidence(url) ?? null;
 
@@ -206,6 +200,11 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
     gitea: 'state=all&sort=recentupdate',
   }[repo.forge];
   return {
+    ...(repo.forge === 'github' ? { reviewConversation: (number: number, pusherIds: string[]) => {
+      if (!prNumber(number)) throw new Error('invalid PR number');
+      return githubReviewConversation(path, number, pusherIds, (endpoint) => cliApi ? githubCliList(cliApi, endpoint) : all(endpoint),
+        async (endpoint) => cliApi ? cliApi(endpoint) : api.request(endpoint));
+    } } : {}),
     async openPr(pr) {
       const payload = adapter.openBody(pr);
       const url = field(cliApi ? cliApi(pulls, payload) : await api.request(pulls, payload), adapter.url);
@@ -273,14 +272,17 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
     },
     async listPrsUpdatedSince(since) {
       // These list endpoints order newest first. Stop at the first page that crosses the
-      // cutoff; an exhausted page budget before that is still an incomplete reading.
+      // cutoff; an exhausted page budget before that is still an incomplete reading. The order
+      // is the forge's, not strictly `updated_at`'s: GitHub's sort and the field it answers
+      // disagree by minutes (#830 at 03:13:56 listed after #829 at 03:11:25), so an inversion is
+      // read, not refused; the caller's minute of slack covers the cutoff.
       const recent: OpenPrRef[] = [];
       let previous = Infinity;
       const stopAfter = (page: unknown[]): boolean => {
         for (const raw of page) {
           const value = field(raw, 'updated_at');
           const updated = typeof value === 'string' ? Date.parse(value) : NaN;
-          if (!Number.isFinite(updated) || updated > previous) throw new Error('forge answered an invalid PR update order');
+          if (!Number.isFinite(updated)) throw new Error('forge answered an invalid PR update time');
           previous = updated;
           if (updated >= since) recent.push(adapter.head(raw));
         }
@@ -294,9 +296,10 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
     async readPr(number) {
       if (!prNumber(number)) throw new Error('invalid PR number');
       const endpoint = `${pulls}/${number}`;
-      const pr = adapter.head(cliApi ? cliApi(endpoint) : await api.request(endpoint));
+      const raw = cliApi ? cliApi(endpoint) : await api.request(endpoint);
+      const pr = adapter.head(raw);
       if (pr.number !== number) throw new Error('forge answered for a different PR');
-      return pr;
+      return { ...pr, state: adapter.restFacts?.state(raw) ?? githubPrState(raw) };
     },
     async defaultBranch() {
       if (cli) return cliDefaultBranch(cli, path, host);
@@ -339,14 +342,6 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
         return reader.permissions.get(key)!;
       };
       return readRestFacts(repo, read, reader.facts, adapter, api, adapter.pageSizeKey, canPush);
-    },
-    async witness(sha, body) {
-      const attest = adapter.attest;
-      if (!attest || !SHA.test(sha)) return false;
-      // The forge authenticates the commenter: the comment vouches for this commit alone.
-      if (cli) cli(['api', '--hostname', new URL(repo.webBase).host, '-X', 'POST', attest.witness(path, sha).slice(1), '-f', `body=${body}`]);
-      else await api.request(attest.witness(path, sha), { body });
-      return true;
     },
     evidence(ref) {
       const attest = adapter.attest;

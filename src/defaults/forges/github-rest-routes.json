@@ -17,7 +17,6 @@
   "GET /repos/{owner}/{repo}/pulls/{number}/reviews/{id}",
   "GET /search/issues",
   "GET /users/{login}",
-  "POST /repos/{owner}/{repo}/commits/{sha}/comments",
   "POST /repos/{owner}/{repo}/issues/{number}/comments",
   "POST /repos/{owner}/{repo}/pulls"
 ]

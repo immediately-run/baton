@@ -1,5 +1,5 @@
 import { logEvent } from './db';
-import { atLeastAsVisible, hasConsent, type Sql } from './dependencies';
+import { atLeastAsVisible, hasConsent, prerequisitePosition, type Sql } from './dependencies';
 import type { Store } from './ports';
 import type { PostedDependency, TicketRequirement, TicketSelector } from './ticketRequirement';
 import { qualify, repositoryOf, TICKET_ID } from './validate';
@@ -87,7 +87,7 @@ export class TicketPrerequisites {
   }
 
   /** Refresh the indexed edges from accepted ticket and course fields. */
-  // @model syncPost sha256:75c17e0e35d9
+  // @model syncPost sha256:52603d19a386
   posted(repo: string): string[] {
     const files = new Map(this.rows<{ id: string; course_json: string }>('SELECT id, course_json FROM courses WHERE repository_id = ?', repo)
       .map((c) => [c.id, (JSON.parse(c.course_json) as { legs: Record<string, { requires?: { tickets?: TicketSelector[] } }> }).legs]));
@@ -141,9 +141,7 @@ export class TicketPrerequisites {
     if (!edges.length) return owners;
     const targets = new Map<string, Target | undefined>();
     const read = (id: string): Target | undefined => {
-      if (!targets.has(id)) targets.set(id, this.rows<Target>(
-        `SELECT final_station AS station, final_path AS path, course_id, closed_as FROM closed_tickets WHERE ticket_id = ?
-         UNION ALL SELECT s.station, s.path, t.course_id, NULL FROM tickets t LEFT JOIN ticket_stations s ON s.ticket_id = t.id WHERE t.id = ? LIMIT 1`, id, id)[0]);
+      if (!targets.has(id)) targets.set(id, prerequisitePosition(this.rows, id));
       return targets.get(id);
     };
     const permissions = new Map<string, boolean>();

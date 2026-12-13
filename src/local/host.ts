@@ -2,9 +2,10 @@
 // every request and alarm tick through one queue, a timer as the alarm, and the same front as
 // the Worker. For development and CI, using the same core as the Worker.
 import { BatonCore } from '../core/baton';
-import { front } from '../core/front';
+import { front, frontResponse } from '../core/front';
 import { sendForgeDispatch } from '../core/dispatch';
 import type { AccessIdentities, AdminKeys, Config, EventArchive, Scheduler, Store } from '../core/ports';
+import { standardBoardProjection } from '../defaults/board-projection';
 import { RequestQueue } from './queue';
 import { acceptTenant, admitTenantAlarm, foreignHost, forTenant, prepareTenantStore, servesHost, TENANT_ID } from '../shell/tenant';
 
@@ -61,6 +62,7 @@ export class LocalHost {
       store: opts.store,
       scheduler: this.scheduler,
       config: opts.config,
+      webhookSecret: opts.webhookSecret,
       archiveEvents: opts.archiveEvents,
       dispatch: {
         send: (target) => sendForgeDispatch(opts.config, target, this.core.now()),
@@ -71,6 +73,7 @@ export class LocalHost {
       },
       adminKeys: opts.adminKeys ?? { list: () => [] },
       accessIdentities: opts.accessIdentities,
+      boardProjection: standardBoardProjection,
       gate: { outside: (work) => this.queue.outside(work) },
     });
   }
@@ -85,6 +88,10 @@ export class LocalHost {
 
   refuseHost(pathname: string): Response {
     return foreignHost(pathname, this.opts.config);
+  }
+
+  preFrontResponse(pathname: string, response: Response): Response {
+    return frontResponse(pathname, this.opts.config, response);
   }
 
   /** A request from outside, answered as the Worker answers it. */

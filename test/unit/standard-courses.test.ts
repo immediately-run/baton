@@ -1,3 +1,4 @@
+import { splitCourseFile } from '../../src/defaults/repo-source';
 // standard-courses.test.ts — B-28 (BATON_SPEC R-BTN-131): the registry of standard courses. Every
 // course file passes R-BTN-69's acceptance; every leg has a stub and shipped instructions; every
 // stub's position is an edge of its course for every answer its agent may give; the instructions
@@ -9,15 +10,32 @@
 // `address` rounds does (B-96 review round 1, 1-A-1: `review` at 3 refused that fourth
 // `max-runs` and left `adjudicate` unreachable).
 import { describe, it, expect } from 'vitest';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { validateCourse } from '../../src/core/course';
 import { graphOf, onGraph, type Step } from '../../src/core/graph';
 import { checkCourse, shortestRoute, type KitInput } from '../../src/local/testCourse';
 import { APPROVAL_STAGES, BUILT_INS, DEFAULT_COURSE, SPEC_TO_TICKETS_COURSE, buildAppWaits, builtIn, scaffoldable } from '../../src/defaults/courses';
-import { CREATE_SPEC_COURSE, stationsSpec, type PrFact, type PrGraph } from '../../src/defaults/course-pr';
+import { CREATE_PR_COURSE, CREATE_SPEC_COURSE, stationsSpec, type PrFact, type PrGraph } from '../../src/defaults/course-pr';
 import { positionOf } from '../../src/defaults/stub-config';
+import { stubBytes, writeStandardSources } from '../../src/defaults/stubs';
 import { ticketsMarkdown, type SourceTicket } from '../../src/defaults/tickets-markdown';
+import { GitRepo } from '../lib/gitRepo';
+import { REFUSAL_CLASSES } from '../../src/shared/refusals';
+
+it('S-BTN-44: the wire catalog matches the refusal table in BATON_SPEC section 6.6', () => {
+  const spec = readFileSync(new URL('../../spec/BATON_SPEC/06-prerequisites-blocks-advice.md', import.meta.url), 'utf8');
+  const [, table] = spec.split('| Class | Reasons |');
+  const rows = table.split('\n\n')[0].split('\n').slice(2).filter(Boolean);
+  const classes = Object.fromEntries(rows.map((row) => {
+    const [kind, ...reasons] = [...row.matchAll(/`([^`]+)`/g)].map((match) => match[1]);
+    return [kind, reasons];
+  }));
+  expect(REFUSAL_CLASSES).toEqual(classes);
+  const reasons = Object.values(REFUSAL_CLASSES).flat();
+  expect(new Set(reasons).size).toBe(reasons.length);
+});
 
 const instructionsDir = (id: string) => join(__dirname, '..', '..', 'src', 'defaults', 'courses', id);
 const publishedCreatePr = join(__dirname, '..', '..', '.baton', 'courses', 'standard-create-pr');
@@ -80,7 +98,8 @@ describe('the standard courses (R-BTN-131)', () => {
         }
       });
 
-      it('every leg that can reach an end tells its agent to close the ticket: the sync reads only status: done (R-BTN-74)', () => {
+      it('merge courses do not instruct agents to write done (R-BTN-74)', () => {
+        if (b.id !== 'create-pr' && b.id !== 'create-spec') return;
         for (const [leg, stub] of Object.entries(b.legs)) {
           if (leg === 'reconcile') continue; // S-BTN-309 exercises its evidence-dependent results.
           if (stub.tests) continue; // B-110: no agent runs the gate, and it reaches no end
@@ -88,7 +107,7 @@ describe('the standard courses (R-BTN-131)', () => {
             const pos = positionOf(stub, answer, 1);
             return b.course.end.includes(pos.reached);
           });
-          if (ends) expect(readFileSync(join(instructionsDir(b.id), `${leg}.md`), 'utf8'), `${b.id}/${leg}`).toMatch(/`?status:`? to `?done`?/);
+          if (ends) expect(readFileSync(join(instructionsDir(b.id), `${leg}.md`), 'utf8'), `${b.id}/${leg}`).not.toMatch(/`?status:`? to `?done`?/);
         }
       });
 
@@ -128,16 +147,17 @@ describe('the standard courses (R-BTN-131)', () => {
     }
   });
 
-  it("create-pr's implement may answer delivered: confirm queues archive or sends it back (B-257, B-258, S-BTN-232)", () => {
+  it("create-pr's implement may answer delivered: confirm closes it or sends it back (S-BTN-232)", () => {
     const b = builtIn('create-pr')!;
     const g = graphOf(b.course);
     expect(b.legs.implement.delivered).toBe(true);
     expect(g.legs.get('implement')!.to).toEqual(['pr-open', 'delivered']);
     // The stub's delivered position, as cli.ts writes it: `delivered` reached, `confirm` queued.
     expect(g.legs.get('confirm')).toMatchObject({ person: true, from: ['delivered'], to: ['confirmed', 'filed'] });
-    expect(g.legs.get('archive')).toMatchObject({ from: ['confirmed'], to: ['archived'] });
-    expect([...g.ends]).toEqual(['merged', 'archived']);
-    expect(onGraph(g, [{ leg: 'implement', reached: 'delivered' }, { leg: 'confirm', reached: 'filed' }, { leg: 'implement', reached: 'delivered' }, { leg: 'confirm', reached: 'confirmed' }, { leg: 'archive', reached: 'archived' }])).toBe(true);
+    expect(g.ends.has('confirmed')).toBe(true);
+    expect(g.legs.has('archive')).toBe(false);
+    expect([...g.ends]).toEqual(['merged', 'confirmed']);
+    expect(onGraph(g, [{ leg: 'implement', reached: 'delivered' }, { leg: 'confirm', reached: 'filed' }, { leg: 'implement', reached: 'delivered' }, { leg: 'confirm', reached: 'confirmed' }])).toBe(true);
     const text = readFileSync(join(instructionsDir('create-pr'), 'implement.md'), 'utf8');
     expect(text).toContain('delivered <sha> <what you ran and what it showed>');
     expect(text).toContain('Your word alone never closes the ticket');
@@ -159,7 +179,7 @@ describe('the standard courses (R-BTN-131)', () => {
 
   it('only implement and fix may ask in-session in the bundled and published create-pr graphs (B-325, S-BTN-222)', () => {
     for (const course of [builtIn('create-pr')!.course, JSON.parse(readFileSync(join(publishedCreatePr, 'course.json'), 'utf8'))]) {
-      expect(validateCourse(course)).toEqual([]);
+      expect(validateCourse(splitCourseFile(course).graph)).toEqual([]);
       for (const leg of ['implement', 'fix']) {
         expect(course.legs[leg].max_duration).toBe(10_800);
         expect(course.legs[leg].autonomous).not.toBe(true);
@@ -172,16 +192,58 @@ describe('the standard courses (R-BTN-131)', () => {
   });
 
   it('implement and fix explain how to ask the owner, and distinguish dismissal from no answer (B-325, S-BTN-222)', () => {
-    for (const leg of ['implement', 'fix']) {
-      const text = readFileSync(join(instructionsDir('create-pr'), `${leg}.md`), 'utf8');
+    for (const [leg, path] of [
+      ['implement', join(instructionsDir('create-pr'), 'implement.md')],
+      ['fix', join(instructionsDir('create-pr'), 'fix.md')],
+      ['fix', join(publishedCreatePr, 'legs/fix.md')],
+    ]) {
+      const text = readFileSync(path, 'utf8');
       expect(text).toContain('Ask the owner only when blocked');
       expect(text).toMatch(/decision only the owner can make,[\s\S]*the spec, `docs\/context\/` and the PR thread/);
       expect(text).toMatch(/question tool\. Ask one question at a time,[\s\S]*recommend one\. Wait for the answer in the foreground/);
       expect(text).toContain('do not raise it yourself');
       expect(text).toContain('**Owner answers**');
-      expect(text).toMatch(/cancelled or dismissed[\s\S]*reading the spec supports best/);
+      if (leg === 'fix') {
+        expect(text).toMatch(/unavailable or denied, or the question is cancelled or dismissed[\s\S]*or proceed on a guess\. Push any finished work, then exit 0 with\s+`needs-person <question>` as the last line/);
+        expect(text).not.toContain('reading the spec supports best');
+      } else expect(text).toMatch(/cancelled or dismissed[\s\S]*reading the spec supports best/);
       expect(text).toMatch(/nobody answers[\s\S]*`deadline_s`[\s\S]*offers the ticket again if retries remain/);
     }
+  });
+
+  it("Baton's sourced create-pr keeps only instruction overrides after regeneration (S-BTN-105, B-526)", async () => {
+    const root = mkdtempSync(join(tmpdir(), 'baton-standard-sources-'));
+    try {
+      const own = join(root, '.baton/courses/create-pr');
+      const home = join(__dirname, '../../.baton/courses/create-pr');
+      cpSync(home, own, { recursive: true });
+      await writeStandardSources(root);
+      const overrides = ['adjudicate.md', 'merge.md', 'review.md'];
+      for (const dir of [home, own]) {
+        expect(readdirSync(dir)).toEqual(['legs']);
+        expect(readdirSync(join(dir, 'legs')).sort()).toEqual(overrides);
+      }
+      for (const file of overrides) {
+        expect(readFileSync(join(own, 'legs', file))).toEqual(readFileSync(join(home, 'legs', file)));
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it("Baton's create-pr graph matches the shipped stubs' question contracts (S-BTN-389)", () => {
+    const standard = JSON.parse(readFileSync(join(publishedCreatePr, 'course.json'), 'utf8'));
+    for (const course of [standard, CREATE_PR_COURSE]) {
+      const { legs } = graphOf(course);
+      expect(legs.get('run-tests')).toMatchObject({ version: 1, outputs: {
+        'gate-question': { schema: 'std:head-question@1', required: false },
+        'gate-unavailable': { schema: 'std:owner-question@1', required: false },
+      } });
+      expect(legs.get('merge')).toMatchObject({ version: 1, outputs: { 'merge-question': { schema: 'std:owner-question@1', required: false } } });
+      expect(legs.get('merge')?.outputs).not.toHaveProperty('gate-question');
+    }
+    expect(standard.legs.decide.question_from).toEqual(CREATE_PR_COURSE.legs.decide.question_from);
+    expect(standard.legs.decide.options).toEqual(CREATE_PR_COURSE.legs.decide.options);
   });
 
   it("create-pr's bundled and published implement and fix instructions carry the shared-file rule (B-102)", () => {
@@ -244,6 +306,60 @@ describe('the standard courses (R-BTN-131)', () => {
     expect(text).toMatch(/Run the tests and checks your change touches\. Run the full suite only if the repository asks\s+for it/);
     expect(text).toMatch(/If your change still fails, commit and push it and open a \*\*draft\*\* PR/);
     expect(text).toContain('Under **Known failures**, name the failing tests');
+  });
+
+  it('B-421 tells implement to check implicit prerequisites before branching and keeps all copies equal', async () => {
+    const text = readFileSync(join(instructionsDir('create-pr'), 'implement.md'), 'utf8');
+    const legs = (id: string, file: string) => readFileSync(join(__dirname, '..', '..', '.baton', 'courses', id, 'legs', file), 'utf8');
+    expect(legs('create-pr', 'implement.md')).toBe(text);
+    expect(legs('standard-create-pr', 'implement.md')).toBe(text);
+    const course = builtIn('create-pr');
+    if (!course) throw new Error('create-pr is not registered');
+    const bundle = (await stubBytes(course, 'implement')).toString('utf8');
+    expect(legs('create-pr', 'implement.mjs')).toBe(bundle);
+    expect(legs('standard-create-pr', 'implement.mjs')).toBe(bundle);
+    const preflight = text.slice(text.indexOf('### Check that the exit criteria can be built'), text.indexOf('### Declare an outside prerequisite'));
+    expect(preflight).toContain('List the tickets the plan needs before making any change');
+    expect(preflight).toContain('`specified`\n  or `partly` rule');
+    expect(preflight).toContain('say whether the plan can be\n  met without it');
+    expect(preflight).toContain('dependency <local-ticket-id> <one line of evidence>');
+    expect(preflight).toContain("change only this ticket's `depends_on:` and matching **Depends on:** entry");
+    expect(preflight).toMatch(/Do not merge it, add it to\s+`prs:`/);
+    expect(preflight).toContain('instead of proposing a whole-ticket edge');
+  });
+
+  it('S-BTN-309 / B-421: a second dependency proposal pushes after a squash merge retains the first ref', () => {
+    const text = readFileSync(join(instructionsDir('create-pr'), 'implement.md'), 'utf8');
+    const template = text.match(/`(HEAD:refs\/heads\/baton-ticket\/depends-[^`]+)` without force/)?.[1];
+    if (!template) throw new Error('implement must specify a non-forced proposal refspec');
+    const refspec = (uuid: string) => template.replace('<ticket-id>', 'B-166').replace('<uuid>', uuid);
+    const repo = new GitRepo('baton-dependency-proposal-', { origin: true });
+    try {
+      const ticket = 'tickets/B-166.mdx';
+      const declare = (ids: string[]) => repo.write(ticket, `---\ndepends_on: [${ids.join(', ')}]\n---\n\n**Depends on:** ${ids.join(', ')}\n`);
+      declare([]);
+      const base = repo.commit('File ticket');
+      const first = refspec('10000000-0000-4000-8000-000000000001');
+      const second = refspec('10000000-0000-4000-8000-000000000002');
+      repo.git('switch', '--detach', base);
+      declare(['B-167']);
+      const proposed = repo.commit('Declare first prerequisite');
+      repo.git('push', 'origin', first);
+
+      repo.git('switch', 'main');
+      repo.git('merge', '--squash', proposed);
+      const landed = repo.commit('Squash merge first proposal');
+      repo.git('push', 'origin', 'main');
+
+      repo.git('switch', '--detach', landed);
+      declare(['B-167', 'B-168']);
+      const next = repo.commit('Declare second prerequisite');
+      repo.git('push', 'origin', second);
+      expect(repo.git('ls-remote', '--heads', 'origin', first.slice(5))).toBe(`${proposed}\t${first.slice(5)}`);
+      expect(repo.git('ls-remote', '--heads', 'origin', second.slice(5))).toBe(`${next}\t${second.slice(5)}`);
+    } finally {
+      repo.dispose();
+    }
   });
 
   it("the review legs' instructions name every added or upgraded dependency with its publisher and age (B-132)", () => {

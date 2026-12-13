@@ -1,0 +1,17 @@
+---
+title: B-533 review round 2
+description: Approval of the verifier-clock cutoff and interrupted-staging fixes.
+---
+
+[Round 2](https://github.com/immediately-run/baton/pull/740#pullrequestreview-6223165534)
+reviewed `f485c4aa90d75b6a484eed28113109f3c3e1a28b`. Verdict:
+[approve](https://github.com/immediately-run/baton/pull/740#issuecomment-7485356027).
+
+No new or open findings. The round 1 blocker was closed: Baton sets the cutoff on the
+verifier's clock, and the skewed-clock test confirms that a retry preserves it. The round 1
+should-fix was closed: the CLI and runbook explain that an interrupted attempt can leave the
+binding staged without changing GitHub, and the test retries with the same pair.
+
+The reviewer reported 39 focused tests passing, including S-BTN-197 and S-BTN-339, along with
+typecheck, spec validation, and the whitespace check. The forge's `test` check passed on the
+reviewed head before merge.

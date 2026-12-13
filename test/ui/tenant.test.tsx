@@ -134,12 +134,12 @@ describe('the tenant screens, part one (B-214)', () => {
 
 describe('the tenant screens, part two (B-215)', () => {
   it('/settings lists each instance setting with its meaning', async () => {
-    mockFetch({ '/v1/admin/settings': { link_hosts: ['ci.example.org', HOSTILE], session_hosts: [], check_app_id: null, recommended_client: '1.4.0' } });
+    mockFetch({ '/v1/admin/settings': { link_hosts: ['ci.example.org', HOSTILE], session_hosts: [], recommended_client: '1.4.0' } });
     const { container } = renderWithShell(<InstanceSettingsScreen {...at('tenant/settings')} />, { repos });
     await screen.findByRole('table', { name: 'Instance settings' });
     const rows = tableText(container, 'Instance settings');
     expect(rows.map((r) => [r[0], r[1]])).toEqual([
-      ['link_hosts', `ci.example.org${HOSTILE}`], ['session_hosts', 'none — no session link is accepted'], ['check_app_id', 'not set'], ['recommended_client', '1.4.0']]);
+      ['link_hosts', `ci.example.org${HOSTILE}`], ['session_hosts', 'none — no session link is accepted'], ['recommended_client', '1.4.0']]);
     for (const r of rows) expect(r[2].length).toBeGreaterThan(20);
     expect(cliLines(container)).toEqual([COMMANDS.instanceSettingsSet.line]);
     expectNoControl(container);

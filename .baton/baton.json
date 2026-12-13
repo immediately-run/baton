@@ -1,13 +1,11 @@
 {
   "baton_url": "https://baton.immediately.run",
-  "items": "tickets",
-  "ticket_prefix": "B",
   "legacy_ids": [
     "R3-\\d+[a-z]?\\d*"
   ],
   "project": "baton",
   "default_course": "create-pr",
-  "dibber": "0.6.0",
+  "dibber": "0.7.1",
   "check": {
     "sections_since": "2026-11-03",
     "sections_from_id": "B-176"
@@ -23,8 +21,11 @@
   "courses": [
     {
       "id": "create-pr",
-      "version": 6,
-      "source": "github/immediately-run/baton/0a247ecb200240222f3b236b56dc83a02d3d5baf/standard-create-pr"
+      "version": 7,
+      "source": "github/immediately-run/baton/3accd89015822eb2cc315c442153141d6fe9125d/standard-create-pr",
+      "test_rerun": {
+        "timeout": "Test timed out in \\d+ms"
+      }
     }
   ]
 }

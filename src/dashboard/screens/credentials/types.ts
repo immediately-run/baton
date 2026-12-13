@@ -143,7 +143,6 @@ export interface CapacitiesAnswer {
 export interface InstanceSettingsAnswer {
   link_hosts?: string[];
   session_hosts?: string[];
-  check_app_id?: string | null;
   recommended_client?: string;
 }
 

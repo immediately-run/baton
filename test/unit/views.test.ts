@@ -38,7 +38,7 @@ it('changes tags for a grant, a reading and the UTC hour, but not an unchanged p
   expect(granted.status).toBe(200);
   expect((await keyCall(admin, '/v1/admin/resources', { name: 'service:uptime', scope: 'service', detail_schema: SCHEMA })).status).toBe(200);
   const registered = (await read(runner.key, INSTANCES)).headers.get('ETag')!;
-  expect((await keyCall(admin, '/v1/admin/readings', { readings: [{ instance: 'service:uptime', available: true, valid_for: 4000 }] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/readings', { readings: [{ instance: 'service:uptime', available: true, valid_for_s: 4000 }] })).status).toBe(200);
   const measured = await read(runner.key, INSTANCES, registered);
   expect(measured.status).toBe(200);
   const tag = measured.headers.get('ETag')!;

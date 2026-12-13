@@ -35,13 +35,26 @@ export function rewindResourceRetirement(sql: SqlStorage): void {
   sql.exec('PRAGMA foreign_keys = ON');
 }
 
-export function seedLegacyQueueHealthRunners(sql: SqlStorage, now: number): void {
+/** S-BTN-338: old queue notices and refusal counts in a cut-over arena. */
+export function seedLegacyQueueHealth(sql: SqlStorage, now: number): void {
   sql.exec("UPDATE repositories SET cutover_at = 1 WHERE id = 'docs'");
   sql.exec("INSERT INTO credentials (id, hostname, allowed_capabilities, kind) VALUES ('fixture', 'host', '[]', 'runner')");
   sql.exec(`INSERT INTO runners (id, hostname, session_name, secret_hash, credential_id, harness, kind, lease_timeout_ms,
     settings_hash, first_seen_at, last_seen_at) VALUES
     (7, 'host', 'pure', 'pure', 'fixture', 'test', 'vm', 900000, '', 1, ?),
     (8, 'host', 'mixed', 'mixed', 'fixture', 'test', 'vm', 900000, '', 1, ?)`, now, now);
+  sql.exec(`INSERT INTO queue_refusals VALUES
+    ('docs', 'docs:A', 'implement', 1, 7, 'resource', 1),
+    ('docs', 'docs:B', 'implement', 1, 8, 'resource', 1),
+    ('docs', 'docs:B', 'implement', 1, 8, 'blocked', 2)`);
+  sql.exec(`INSERT INTO runner_starvation VALUES (7, 'docs', 1, 'resource', 1)`);
+  sql.exec(`INSERT INTO conditions (repository_id, type, ticket_id, leg, disposition, raised_at, detail_json) VALUES
+    ('docs', 'baton.unclaimable', 'docs:A', 'implement', 'notify', 1, '{"codes":[{"code":"resource","count":1}]}'),
+    ('docs', 'baton.unclaimable', 'docs:B', 'implement', 'notify', 1, '{"codes":[{"code":"resource","count":1},{"code":"blocked","count":2}]}'),
+    ('docs', 'baton.no-runner', NULL, NULL, 'notify', 1, NULL),
+    ('docs', 'baton.runner-starved', NULL, NULL, 'notify', 1, NULL),
+    ('docs', 'baton.capability-missing', 'docs:C', 'implement', 'notify', 1, NULL),
+    ('docs', 'baton.other', NULL, NULL, 'notify', 1, NULL)`);
 }
 
 /** S-BTN-91: legacy resource blocks alone, with a matching ticket block, and with an off-leg block. */
@@ -113,6 +126,12 @@ export function rewindRunnerFaultMigration(store: Store, migration: number) {
   store.exec('DELETE FROM _baton_migrations WHERE id = ?', migration);
 }
 
+/** Restore an arena's pre-B-568 retry list; the migration changes only the stored JSON. */
+export function seedLegacyArenaRetry(store: Store, repository: string, policy: { backoff_ms: number[]; max_failed: number }): void {
+  store.exec('DELETE FROM _baton_migrations WHERE id = 195');
+  store.exec('UPDATE repositories SET retry = ? WHERE id = ?', JSON.stringify(policy), repository);
+}
+
 /** Represent a pre-0167 board with a flagged live claim and each old source. */
 export function seedRegressionState(sql: Pick<Store, 'exec'>): void {
   sql.exec('ALTER TABLE ticket_stations DROP COLUMN implied_station');
@@ -120,4 +139,35 @@ export function seedRegressionState(sql: Pick<Store, 'exec'>): void {
   for (const [id, source] of [['A', 'marker'], ['B', 'inferred'], ['C', 'baton']]) {
     sql.exec('UPDATE ticket_stations SET next_source = ? WHERE ticket_id = ?', source, `docs:${id}`);
   }
+}
+
+export function seedRetryDecisionMigration(sql: Pick<Store, 'exec'>): void {
+  sql.exec(`INSERT INTO ticket_decisions (ticket_id, decision_id, asks, source) VALUES
+    ('docs:A', 'baton:retries', 'owner', 'baton'), ('docs:A', 'legacy', 'owner', 'sync')`);
+}
+
+/** Restore the legacy position rows that migration 0194 compares with claim history. */
+export function seedLegacyPositionComparison(sql: Pick<Store, 'exec'>, prefix: string, arrived: string): void {
+  sql.exec(`UPDATE ticket_stations SET station = 'pr-open', path = ?, path_len = 1,
+    next_leg = 'review', next_source = 'course', changed_at = CASE WHEN ticket_id = 'docs:Run' THEN 25 ELSE 35 END
+    WHERE ticket_id IN ('docs:Row', 'docs:Run', 'docs:End')`, prefix);
+  sql.exec(`UPDATE ticket_stations SET station = 'reviewed', path = ?, path_len = 2, next_leg = 'fix' WHERE ticket_id = 'docs:Queue'`, arrived);
+  sql.exec("DELETE FROM ticket_stations WHERE ticket_id = 'docs:Missing'");
+  sql.exec("DELETE FROM ticket_next_legs WHERE ticket_id = 'docs:Missing'");
+  sql.exec('UPDATE claims SET regressed_since = 20');
+}
+
+/** Seed the pre-0178 owner decisions on an already materialized board. */
+export function seedLegacyOwnerConditions(sql: Pick<import('../../src/core/ports').Store, 'exec' | 'script'>): void {
+  sql.script('CREATE INDEX no_progress_decisions ON ticket_decisions(decision_id)');
+  const seed = (ticket: string, id: string, options: object[]) => sql.exec(`INSERT INTO ticket_decisions
+    (ticket_id, decision_id, leg, asks, source, options_json) VALUES (?, ?, '', 'owner', 'baton', ?)`, ticket, id, JSON.stringify(options));
+  seed('docs:A', 'baton:no-progress', [{ id: 'grant', grants: { leg: 'implement', runs: 1 } }, { id: 'park' }]);
+  seed('docs:B', 'implement-dependency-1', [{ id: 'depend', label: 'Add C to depends_on' }, { id: 'go-on', label: 'Go on without C' }, { id: 'park' }]);
+  seed('docs:D', 'baton:no-progress', [{ id: 'retry' }, { id: 'park' }]);
+  const facts = ['roadmap-pr', 'filed', '[]', 'implement', null, [],
+    sql.exec("SELECT required_bars FROM repositories WHERE id = 'docs'").toArray(),
+    [{ leg: 'implement', state: 'ready', waiting_on: null }], [], [], [], []];
+  sql.exec("INSERT INTO suspension_samples (ticket_id, claim_id, state) VALUES ('docs:D', 2, ?)",
+    JSON.stringify({ at: 1, facts: JSON.stringify(facts) }));
 }

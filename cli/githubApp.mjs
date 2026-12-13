@@ -92,36 +92,53 @@ async function appHeaders(id, pem) {
   } catch { throw new Error('GitHub App key could not sign'); }
 }
 
-export async function rotateWebhook({ origin, id, pem, current, next }, write, request = fetch, now = batonNow) {
+export async function rotateWebhook({ origin, id, pem, current, next }, write, request = fetch) {
   const auth = await appHeaders(id, pem);
   const hook = await github('/app/hook/config', { headers: auth }, request, 'GitHub App hook lookup').then((r) => r.json().catch(() => null));
   const url = `${origin}/v1/github/webhook`;
   if (hook?.url !== url) throw new Error('GitHub App webhook URL does not match this Baton');
   if (!current || !next || current === next || [current, next].some((s) => s.startsWith('baton-rotation-v1:'))) throw new Error('provide distinct, non-empty webhook secrets');
   const probe = async (secret) => {
-    const body = `baton-rotate-v1:${randomBytes(16).toString('hex')}`;
+    // Older servers do not provide the verifier's time in response to this probe.
+    const body = `baton-rotate-v3:${randomBytes(16).toString('hex')}`;
     const signature = `sha256=${createHmac('sha256', secret).update(body).digest('hex')}`;
     const response = await request(url, { method: 'POST', headers: { 'X-GitHub-Event': 'ping', 'X-Hub-Signature-256': signature },
       body, redirect: 'error', signal: AbortSignal.timeout(30_000) }).catch(() => null);
-    if (response?.status !== 204) throw new Error('Baton did not verify the webhook key; no GitHub change was attempted');
-    return response.headers.get('X-Baton-Webhook-Rotation');
+    if (response?.status !== 204) throw new Error('Baton did not verify the webhook key');
+    const time = Number(response.headers.get('X-Baton-Webhook-Time'));
+    if (!Number.isSafeInteger(time) || time <= 0) throw new Error('Baton did not report the verifier time; check the server version');
+    return { time, state: response.headers.get('X-Baton-Webhook-Rotation'),
+      pendingUntil: Number(response.headers.get('X-Baton-Webhook-Pending-Until')) };
   };
-  const setting = (current, alternate, until) => ({ BATON_GITHUB_WEBHOOK_SECRET: `baton-rotation-v1:${JSON.stringify({ current, alternate, until })}` });
-  const state = await probe(current);
-  if (state === 'overlap') throw new Error('webhook overlap is still active; wait for it to expire before rotating again');
-  if (state === 'ready') {
-    write(setting(current, next, null));
-    if (await probe(current) !== 'pending-current') throw new Error('Baton did not confirm the staged current verifier; no GitHub change was attempted');
-  } else if (state !== 'pending-current') {
-    throw new Error('Baton did not confirm the current webhook verifier; check the inputs and server version');
+  const setting = (fields) => ({ BATON_GITHUB_WEBHOOK_SECRET: `baton-rotation-v1:${JSON.stringify(fields)}` });
+  let staged = await probe(current);
+  if (staged.state === 'overlap') throw new Error('webhook overlap is still active; wait for it to expire before rotating again');
+  try {
+    const { pendingUntil } = staged;
+    if (staged.state === 'ready' && Number.isSafeInteger(pendingUntil) && pendingUntil > staged.time) {
+      try { write(setting({ current, alternate: next, until: null, pendingUntil })); }
+      catch { throw new Error('Baton webhook staging write not confirmed'); }
+      staged = await probe(current);
+      if (staged.pendingUntil !== pendingUntil) throw new Error('Baton did not confirm the staged expiry');
+    }
+    if (staged.state !== 'pending-current' || !Number.isSafeInteger(pendingUntil) || pendingUntil <= staged.time) {
+      throw new Error('Baton did not confirm the current webhook verifier; check the inputs and server version');
+    }
+    // An interrupted PATCH may already have switched GitHub. Retry the same pair without
+    // rewriting the staged verifiers or dropping either one before PATCH succeeds.
+    const replacement = await probe(next);
+    if (replacement.state !== 'pending-alternate' || replacement.pendingUntil !== pendingUntil || pendingUntil <= replacement.time) {
+      throw new Error('Baton did not confirm the staged replacement; check the original input pair and expiry');
+    }
+  } catch (error) {
+    throw new Error(`${error.message}; this attempt did not change GitHub, but staging may remain. Keep both inputs and follow the runbook.`);
   }
-  // An interrupted PATCH may already have switched GitHub. Only retry the same pair,
-  // without rewriting the staged verifiers or dropping either one before PATCH succeeds.
-  if (await probe(next) !== 'pending-alternate') throw new Error('Baton did not confirm the staged replacement; retry with the original input pair');
   try {
     const result = await github('/app/hook/config', { method: 'PATCH', headers: auth, body: JSON.stringify({ secret: next }) }, request, 'GitHub App hook update');
     await result.body?.cancel();
-    write(setting(next, current, now() + 5 * 60_000));
+    const confirmed = await probe(next);
+    if (confirmed.state !== 'pending-alternate' || confirmed.pendingUntil !== staged.pendingUntil) throw new Error('staged rotation changed');
+    write(setting({ current: next, alternate: current, until: Math.min(confirmed.time + 5 * 60_000, staged.pendingUntil) }));
   } catch {
     throw new Error('webhook cutover not confirmed; keep both inputs and follow the runbook to retry or finalize');
   }

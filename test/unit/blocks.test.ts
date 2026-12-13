@@ -5,7 +5,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
   Git, armedAt, cutover, keyCall, placed, register, beat, claimItem, endClaim, rows, seedClaim, setAdminKeys,
-  setClock, tick, withCore, runnerCall, adminSession, sessionCall, clearInstanceReadings, seedTicketOverride,
+  setClock, tick, withCore, runnerCall, adminSession, sessionCall, clearInstanceReadings, seedPosition, seedTicketOverride,
   seedUnblockedDispatchIn,
 } from '../helpers';
 import { makeKey, type TestKey } from '../lib/sshKeys';
@@ -69,15 +69,18 @@ describe('R-BTN-75: each cause written with its diff', () => {
   it('a decision on a leg that is not queued keeps the ticket unblocked; queued, it blocks', async () => {
     git.add('G', {}, placed('reviewed', [['implement', 'pr-open'], ['review', 'reviewed']], [['fix', 'ready'], ['merge', 'waiting']], { decisions: [{ id: 'd1', leg: 'merge', asks: 'owner' }] }));
     await git.post();
+    await seedPosition('docs:G', git.stations.G as ReturnType<typeof placed>);
     expect(await blockRows('G')).toEqual([{ kind: 'decision', ref: 'd1', leg: 'merge', since: T0 }]);
     expect(await since('G')).toBeNull();
-    // The sync now queues merge: the same row blocks.
+    // Baton queues merge: the same row blocks.
     git.place('G', placed('reviewed', [['implement', 'pr-open'], ['review', 'reviewed']], [['merge', 'ready']], { decisions: [{ id: 'd1', leg: 'merge', asks: 'owner' }] }));
+    await seedPosition('docs:G', git.stations.G as ReturnType<typeof placed>);
     await git.post();
     expect(await since('G')).toBe(T0);
     // An end station has no queued leg: nothing waits, so even a whole-ticket decision leaves it
     // unblocked (R-BTN-75 — blocked means a queued leg cannot be claimed); the row is still kept.
     git.place('G', placed('merged', [['implement', 'pr-open'], ['review', 'reviewed'], ['merge', 'merged']], [], { decisions: [{ id: 'd2', asks: 'owner' }] }));
+    await seedPosition('docs:G', git.stations.G as ReturnType<typeof placed>);
     await git.post();
     expect(await blockRows('G')).toEqual([{ kind: 'decision', ref: 'd2', leg: '', since: T0 }]);
     expect(await since('G')).toBeNull();
@@ -229,21 +232,27 @@ describe('R-BTN-75: the counts crossing zero', () => {
 });
 
 describe('R-BTN-75: a batch settles once', () => {
-  it('a sync post evaluates once: closing baton:stalled and adding a dependency logs nothing for a ticket blocked throughout (B-49)', async () => {
-    git.add('B', {}).add('S', {}, placed('pr-open', [['implement', 'pr-open']], [['review', 'waiting', 'ci']]));
+  it('a sync post swaps block causes without an event and settles the separate stalled condition (B-49, S-BTN-10)', async () => {
+    git.add('B', {}).add('S', {}, placed('pr-open', [['implement', 'pr-open']], [['review', 'waiting', 'ci']], {
+      decisions: [{ id: 'd1', asks: 'owner' }],
+    }));
     await git.post();
+    await seedPosition('docs:S', git.stations.S as ReturnType<typeof placed>);
+    await git.refresh();
     await cutover(T0);
     await setClock(T0 + STALLED_AFTER_MS);
     await tick();
-    expect(await blockRows('S')).toEqual([{ kind: 'decision', ref: 'baton:stalled', leg: '', since: T0 + STALLED_AFTER_MS }]);
+    expect(await blockRows('S')).toEqual([{ kind: 'decision', ref: 'd1', leg: '', since: T0 }]);
+    const stalled = () => rows(`SELECT outcome FROM conditions WHERE ticket_id = 'docs:S' AND type = 'baton.stalled'`);
+    expect(await stalled()).toEqual([{ outcome: 'open' }]);
     const [blocked, unblocked] = [await kinds('blocked'), await kinds('unblocked')];
-    // One post: S's review is ready (baton:stalled closes, its row goes) and S is blocked by B (its
-    // row comes in the post's own write).
+    // One post closes the decision, adds the dependency block and ends the stalled wait.
     await setClock(T0 + STALLED_AFTER_MS + MIN);
     git.add('S', { blocked_by: ['B'] }, placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
     await git.post();
     expect(await blockRows('S')).toEqual([{ kind: 'ticket', ref: 'docs:B', leg: '', since: T0 + STALLED_AFTER_MS + MIN }]);
-    expect(await since('S')).toBe(T0 + STALLED_AFTER_MS);
+    expect(await since('S')).toBe(T0);
+    expect(await stalled()).toEqual([{ outcome: 'closed' }]);
     expect(await kinds('blocked')).toEqual(blocked);
     expect(await kinds('unblocked')).toEqual(unblocked);
   });
@@ -343,6 +352,8 @@ describe('R-BTN-75: asking', () => {
     git.add('O', {}, { ...placed('reviewed', [['implement', 'pr-open'], ['review', 'reviewed']], [['fix', 'ready'], ['merge', 'waiting', 'ci']]),
       next: [{ leg: 'fix', state: 'ready' }, { leg: 'merge', state: 'waiting', waiting_on: 'ci' }] });
     await git.post();
+    await seedPosition('docs:O', git.stations.O as ReturnType<typeof placed>);
+    await git.refresh();
     await cutover(T0);
     const other = async () => (await withCore((c) => c.blocks.blocksOf('docs:O', null))).other;
     // No live runner: no bar is reported (nobody to bar).
@@ -388,15 +399,7 @@ describe('B-133: a decision shows its options’ computed actions', () => {
   it('Baton’s own decisions spell what retry and park each do; a posted one spells its options, grants included', () => {
     // The actions are what `resolveDecision` does — computed, so the dashboard, `baton decision
     // list` and this test cannot disagree with the answer’s effect.
-    expect(decisionOptionActions('baton:retries', null)).toEqual([
-      { id: 'retry', action: 'lifts the hold and clears its backoff — the failed-attempt count starts again and the ticket becomes claimable' },
-      { id: 'park', action: 'keeps the hold — the ticket stays parked until an owner lifts the hold' },
-    ]);
-    expect(decisionOptionActions('baton:stalled', null)).toEqual([
-      { id: 'retry', action: 'closes this decision and restarts the queued leg’s 72-hour stall clock from now' },
-      { id: 'park', action: 'holds the ticket (parked) until an owner lifts the hold' },
-    ]);
-    expect(decisionOptionActions('review-rounds-3', [
+    expect(decisionOptionActions([
       { id: 'merge' },
       { id: 'owner' },
       { id: 'round', grants: { leg: 'review', runs: 1 } },
@@ -416,6 +419,8 @@ describe('B-133: a decision shows its options’ computed actions', () => {
       }],
     }));
     await git.post();
+    await seedPosition('docs:G', git.stations.G as ReturnType<typeof placed>);
+    await git.refresh();
     const view = await withCore((core) => core.blocks.view());
     const g = view.find((t) => t.ticket_id === 'docs:G')!;
     expect(g.blocks).toEqual([expect.objectContaining({
@@ -423,18 +428,7 @@ describe('B-133: a decision shows its options’ computed actions', () => {
       question: 'Merge after three failed rounds?',
       options: [{ id: 'round', action: 'records this answer, closes the decision and its notices, and unblocks the ticket, granting the leg ‘review’ 1 more run beyond the course’s max_runs' }],
     })]);
-    // A decision block with no stored options (Baton’s own carry none) still shows the actions
-    // its fixed answers take: `raise` is what the alarm calls.
-    await withCore((core) => {
-      core.store.transaction(() => core.blocks.raise('docs:G', 'baton:stalled'));
-    });
-    const after = (await withCore((core) => core.blocks.view())).find((t) => t.ticket_id === 'docs:G')!;
-    expect(after.blocks.find((b) => b.kind === 'decision' && b.ref === 'baton:stalled')).toEqual(expect.objectContaining({
-      asks: 'owner',
-      options: [
-        { id: 'retry', action: 'closes this decision and restarts the queued leg’s 72-hour stall clock from now' },
-        { id: 'park', action: 'holds the ticket (parked) until an owner lifts the hold' },
-      ],
-    }));
+    await withCore((core) => core.store.transaction(() => core.conditions.raiseCore('baton.stalled', { ticket: 'docs:G' })));
+    expect(await blockRows('G')).toEqual([expect.objectContaining({ kind: 'decision', ref: 'review-rounds-3' })]);
   });
 });

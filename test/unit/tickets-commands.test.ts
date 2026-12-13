@@ -158,7 +158,7 @@ describe('the retired verbs (B-326, S-BTN-189)', () => {
     expect(f.head().sha).toBe(before);
     expect(fmOf(f, 'tickets/B-1.mdx').status).toBe('available');
     // A verb the CLI never had names the supported commands.
-    expect(run(f.dir, 'grab', 'B-1').err).toBe('baton: grab: baton tickets next|check|order|filing-order (baton tickets --help)\n');
+    expect(run(f.dir, 'grab', 'B-1').err).toBe('baton: grab: baton tickets next|status|check|order|filing-order (baton tickets --help)\n');
     expect(run(f.dir, '--help').out).toContain('baton tickets check <id> --claimable');
   }, 30_000);
 });
@@ -384,7 +384,10 @@ describe('baton repo init writes .dibber/config.json: Baton is Dibber\'s coordin
     expect(config(dir)).toEqual({
       store: 'roadmap',
       prefix: 'FLDH',
-      coordinator: { next: ['npx', '--yes', `@immediately-run/baton@${version}`, 'tickets', 'next', 'ticket-<prefix>', '--coordinator'] },
+      coordinator: {
+        next: ['npx', '--yes', `@immediately-run/baton@${version}`, 'tickets', 'next', 'ticket-<prefix>', '--coordinator'],
+        status: ['npx', '--yes', `@immediately-run/baton@${version}`, 'tickets', 'status', '--coordinator', '<ids>'],
+      },
     });
     expect(said).toContain('baton: .dibber/config.json — written: Dibber writes the ticket files, Baton gives their ids (coordinator)');
     // A second init changes nothing and says nothing of it.
@@ -399,7 +402,7 @@ describe('baton repo init writes .dibber/config.json: Baton is Dibber\'s coordin
     const { initMain } = await CLI_MODULE();
     const said: string[] = [];
     await initMain(['--course', 'create-pr'], { root: dir, log: (l) => said.push(l) });
-    expect(said).toContain("baton: .baton/baton.json pins dibber 0.5.0, which refuses the whole id Baton's coordinator prints — pin 0.6.0 or later (or drop the setting for this release's 0.6.0), or dibber new fails");
+    expect(said).toContain("baton: .baton/baton.json pins dibber 0.5.0, which refuses the whole id Baton's coordinator prints — pin 0.6.0 or later (or drop the setting for this release's 0.7.1), or dibber new fails");
   }, 60_000);
 
   it('over an existing file it adds what is missing, keeps every value and names a disagreement', async () => {
@@ -418,7 +421,7 @@ describe('baton repo init writes .dibber/config.json: Baton is Dibber\'s coordin
     expect((config(dir).coordinator as { next: string[] }).next[0]).toBe('node');
     // A file that is not a settings object is refused, never overwritten.
     writeFileSync(join(dir, '.dibber', 'config.json'), '[1]');
-    await expect(initMain(['--course', 'create-pr'], { root: dir, log: () => {} })).rejects.toThrow('.dibber/config.json is not a settings object (not a JSON object)');
+    await expect(initMain(['--course', 'create-pr'], { root: dir, log: () => {} })).rejects.toThrow('.dibber/config.json: not a JSON object');
     expect(readFileSync(join(dir, '.dibber', 'config.json'), 'utf8')).toBe('[1]');
   }, 60_000);
 });
@@ -426,8 +429,8 @@ describe('baton repo init writes .dibber/config.json: Baton is Dibber\'s coordin
 describe('the dibber a leg runs: pinned, never a command a ticket names (B-326)', () => {
   it('the setting pins a release version; the host\'s BATON_DIBBER wins; anything else is refused', async () => {
     const { DIBBER_VERSION, dibberVersion, dibberWords } = await import('../../src/defaults/dibber');
-    expect(DIBBER_VERSION).toBe('0.6.0');
-    expect(dibberWords({}, {})).toEqual(['npx', '--yes', '@immediately-run/dibber@0.6.0']);
+    expect(DIBBER_VERSION).toBe('0.7.1');
+    expect(dibberWords({}, {})).toEqual(['npx', '--yes', '@immediately-run/dibber@0.7.1']);
     expect(dibberWords({ dibber: '0.5.1-rc.0' }, {})).toEqual(['npx', '--yes', '@immediately-run/dibber@0.5.1-rc.0']);
     expect(dibberWords({ dibber: '0.4.0' }, { BATON_DIBBER: "node '/opt/dibber/bin/dibber.mjs'" })).toEqual(['node', '/opt/dibber/bin/dibber.mjs']);
     for (const bad of ['latest', '0.4.0; rm -rf /', '../dibber', 4, '0.4']) {
@@ -774,6 +777,7 @@ async function fakeBaton(state: {
   branchHolder?: Record<string, unknown>;
   boardStatus?: number;
   serverTime?: number;
+  tickets?: Record<string, unknown>[];
 }): Promise<{ url: string; asked: string[]; close: () => void }> {
   const asked: string[] = [];
   const server = createServer((req, res) => {
@@ -784,6 +788,7 @@ async function fakeBaton(state: {
       res.end(JSON.stringify(body));
     };
     if (req.method !== 'GET') return reply(405, { ok: false, code: 'not-found', message: 'the reads are GETs' });
+    if (url.pathname === '/v1/repositories/baton/tickets' && state.tickets) return reply(200, { tickets: state.tickets });
     if (url.pathname === '/v1/repositories/baton/board') {
       if (state.boardStatus != null) return reply(state.boardStatus, { ok: false, code: state.boardStatus === 403 ? 'forbidden' : 'unauthenticated', message: 'not this key' });
       return reply(200, { repository: { id: 'baton' }, ready: state.ready ?? [], holders: state.holders ?? [], granted_capabilities: null, server_time: state.serverTime ?? 0 });
@@ -836,6 +841,25 @@ describe('baton tickets check --claimable asks Baton first (B-129, B-326, S-BTN-
     ticket('B-91').replace('status: available', `status: ${status}`).replace('prs: []', prs.length ? `prs:\n${prs.map((p) => `  - ${p}`).join('\n')}` : 'prs: []');
   let key: string;
   let keyFile: string;
+
+  it('S-BTN-426: coordinator.status reports terminal and withdrawn ids, omitting unknown ids', async () => {
+    const f = namedRepo();
+    const baton = await fakeBaton({ tickets: [
+      { ticket_id: 'baton:B-91', state: 'closed', closed: true, detail: { at: 1, end: 'merged' } },
+      { ticket_id: 'baton:B-92', state: 'closed', closed: true, detail: { at: 1, end: 'withdrawn' } },
+      { ticket_id: 'baton:B-93', state: 'closed', closed: false, detail: { at: null, end: 'nonterminal' } },
+    ] });
+    try {
+      const r = await runAsync(f.dir, 'status', '--coordinator', 'B-91', 'B-92', 'B-93', 'B-94', '-i', keyFile, '--url', baton.url);
+      expect(r.code, r.err).toBe(0);
+      expect(JSON.parse(r.out)).toEqual({ tickets: {
+        'B-91': { state: 'closed', closed: true, reason: 'merged' },
+        'B-92': { state: 'closed', closed: true, reason: 'withdrawn' },
+        'B-93': { state: 'closed', closed: false, reason: '' },
+      } });
+      expect(baton.asked).toEqual(['GET /v1/repositories/baton/tickets']);
+    } finally { baton.close(); }
+  });
 
   beforeEach(() => {
     keyFile = join(tmp('baton-b129-key-'), 'runner.key');

@@ -1,3 +1,4 @@
+import { backoffMs, fixedBackoff } from './backoff';
 // resources.ts — external resources, their instances and the instruments' readings (BATON_SPEC §6.3
 // R-BTN-76, R-BTN-101; R3-1251; B-168). Per Baton, not per repository: an administrator registers a
 // resource (its scope — `account` or `service` — and its readings' `detail` schema) and each
@@ -208,7 +209,7 @@ export class Resources {
    * writer class `admin` — no precedence. A reading's `nonce` and `signature` are its retired
    * signature (R-BTN-181), read and ignored while the history's Migrations entry lasts.
    */
-  // @model reading sha256:a5c5d6ee344c
+  // @model reading sha256:437c957b8e46
   post(who: Instrument, body: unknown, repos: string[] | null) {
     const readings = checkReadings(body, VALID_FOR.state_s);
     return this.c.store.transaction(() => {
@@ -241,9 +242,9 @@ export class Resources {
           refused.push({ instance: r.instance, code: 'rate-limited' });
           continue;
         }
-        const end = now + r.valid_for_s * 1000;
+        const end = now + backoffMs(fixedBackoff(r.valid_for_s), 1, 0.5);
         if (r.until != null && r.until > end) {
-          refused.push({ instance: r.instance, code: 'invalid-params', message: 'until: is later than the reading’s end (valid_for)' });
+          refused.push({ instance: r.instance, code: 'invalid-params', message: 'until: is later than the reading’s end (valid_for_s)' });
           continue;
         }
         const lapses = r.kind === 'state' && !r.available && r.until != null ? Math.min(r.until, end) : end;
@@ -317,7 +318,7 @@ export class Resources {
 
   /** The alarm's share: lapsed readings are dropped (every reading in force is kept, R-BTN-101),
    *  and the states they held change. Returns when the next one lapses. */
-  // @model readingLapses sha256:92121c3a3576
+  // @model readingLapses sha256:790509ceb610
   alarm(): number | null {
     const now = this.c.now();
     const lapsed = this.rows<{ instance: string }>('SELECT DISTINCT instance FROM instance_readings WHERE lapses_at <= ?', now).map((r) => r.instance);

@@ -1,0 +1,96 @@
+---
+id: B-576
+status: available
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: "B-576 — Course map layout: ranks top to bottom, forward legs as nodes, checks and rework as station tags"
+depends_on: [B-574]
+project: baton-ui-v2
+repos: [baton]
+description: "Replace courseLayout.ts's left-to-right columns with the redesign's model: stations ranked top to bottom, each forward leg one chip with arrows in from its from stations and out to its to stations, checks (drawn_as or no forward pair) as ↻ tags and back pairs as ↩ tags, long edges down the side; pure and unit-tested. Requires: B-212's layout, drawn_as."
+---
+
+**Brief:** the owner, 2026-12-08, in a Claude Code session: the course graph was redesigned in Claude Design
+(`Baton Dashboard UI Design-project.zip`), and the owner asked for tickets to bring the dashboard's course graph in
+line with it. The design is the v3 page,
+[`docs/design/baton-dashboard-v3.dc.html`](../docs/design/baton-dashboard-v3.dc.html): its markup under
+`===== COURSE detail =====` and `===== COURSES list =====`, and its script from `// ---------- course map model`
+(`GRAPHS`, `linearGraph`, and the `rt.s === 'courses'` branches). Its `create-pr` positions are hand-placed from an
+older course file. The rules below are what to build, not those coordinates.
+
+
+Today `src/dashboard/lib/courseLayout.ts` puts stations in columns from left to right by longest path, and makes
+every `(from, to)` pair of every leg an edge: straight edges, arcs over the row for skips, arcs under it for going
+back. The redesign draws a course **top to bottom in ranks**. Each **station** is a pill. Each **forward leg** is one
+node (a "chip") between ranks, with arrows from its `from` stations into the chip and from the chip to its `to`
+stations. **Checks** (↻) and **rework** (↩) are not arrows: they are tags beside the station they start from. This
+ticket replaces the layout. Drawing it is B-577.
+
+**Spec:** [BATON_SPEC §5.2](../spec/BATON_SPEC/05-courses.md#sec-5-2) (`start`, `end`, `from`, `to`, `drawn_as`
+from B-574), [§6.2](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2)
+([R-BTN-126](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2): a leg is never drawn as a station).
+Context: the design brief's *Course-agnostic* constraint (`docs/context/design-brief.mdx`).
+
+**Depends on:** B-574 (`drawn_as`).
+
+**Used by:** B-577.
+
+### Trust
+
+No new input. The layout reads `course.show`'s `file`, an opaque blob, as it does today: every field is read
+defensively, and an unknown `drawn_as` or a malformed `from` or `to` falls back without throwing. Names are only
+ever keys and text.
+
+### Invariants
+
+- **Course-agnostic.** No station or leg name appears in the source. The test fixture uses names no source would
+  hold, as `test/ui/courses.test.tsx` does today, and the existing "names appear nowhere in the source" check
+  covers the new files.
+- **Pure.** The layout is a function of the file: no clock, no DOM, no read. It is deterministic for a given file
+  (stable order: the file's order breaks every tie).
+- **[R-BTN-126](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2).** A leg becomes a chip, a tag or
+  both, and its state stays the leg's own. No leg is ever placed as a station.
+
+### Plan
+
+1. **Each leg's pairs by role.** Rank the stations first (step 2). Then, for each leg:
+   - a pair whose `to` is its `from` is a **stay**;
+   - a pair whose `to` ranks below its `from` is **forward**;
+   - any other pair (same rank or above, different station) is **back**.
+
+   A leg with `drawn_as: check`, or with no `drawn_as` and no forward pair, is a **check**. It becomes a ↻ tag on
+   each `from` station and no chip. Any other leg is **forward**: one chip, an arrow from each `from` that has a
+   forward pair into the chip, an arrow from the chip to each forward `to`, and a ↩ tag "→ `<to>`" on each `from`
+   that has a back pair. A forward leg's stay pairs are not drawn. A leg with no `to` (a reconcile leg) gets
+   neither; the layout returns it in an `unplaced` list for the side panel.
+2. **Ranks.** A station's rank is its longest path from `start` over the forward pairs of forward legs. Back-edges
+   are found by a depth-first walk from `start`, as today, and pairs of check legs are not counted. Stations
+   unreachable from `start` follow in the file's order. `end` stations are marked terminal.
+3. **Within a rank:** order stations to reduce crossings (barycentre of their parents' positions, two sweeps). The
+   file's order breaks ties. A chip sits on the half-rank below its lowest `from` station, at the mean x of its
+   `from` and `to` stations, nudged apart from other chips on that half-rank.
+4. **Long edges:** an arrow that crosses more than one rank, or would pass through another station's box, routes
+   down the nearer side margin (the design's `merge` edge from `confirmed`). Edges use the design's `v`, `h`,
+   `hv`, `vh` curve shapes between anchor points (a station's top, bottom, left or right; a chip's the same).
+5. **Output:** coordinates in pixels for the design's sizes (station 168 × 48, chip 116 × 38, rank pitch 136,
+   tags in a column left of their station, as wide as the space allows, up to 190). Output covers stations (id,
+   rank, x, y, terminal, start), chips (leg, x, y), edges (leg, path, `intoStation`), tags (station, leg, `check` or
+   `rework`, target) and the box's width and height. A one-column course looks as `linearGraph` draws it.
+6. Remove the old column layout once B-577 no longer imports it, in the same PR as B-577 or this one, whichever lands
+   second.
+
+### Exit criteria
+
+- [ ] Unit tests, in their own file under `test/`, on fixtures with made-up names: a linear course; a fork and a
+      join; a check leg by `drawn_as` and by the pure rule; a forward leg that is also rework from two later
+      stations; a self-loop dropped from a forward leg; a reconcile leg in `unplaced`; a cycle; a station unreachable
+      from `start`; a long edge routed down the side; a malformed file that draws what it can and does not throw
+- [ ] A fixture shaped like `create-pr`'s current course file (renamed) lays out with no two boxes overlapping, and
+      every edge ends on an anchor
+- [ ] `npm test` and `npm run typecheck` green
+
+## Status
+
+_filed 2026-12-08._

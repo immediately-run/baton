@@ -1,0 +1,15 @@
+---
+title: B-515 review round 1
+description: Approval of the shared npm test static checks and review of the proposed CI wiring.
+---
+
+- Reviewed head: `2f3532254b5f9395421d50938d3cf1c89fbed6ea`.
+- Forge review: [PR #708, round 1](https://github.com/immediately-run/baton/pull/708#pullrequestreview-6259505534).
+- Verdict: [approve](https://github.com/immediately-run/baton/pull/708#issuecomment-7549909516).
+- Findings: none; no fixes or adjudication required.
+
+The reviewer reported 25 targeted tests passing, followed by all six static checks. The proposed
+CI commands passed 23 targeted suite tests and five tickets-only renderer tests. The workflow
+patch passed `git apply --check` but was not run on GitHub Actions. CI parity remains contingent
+on the owner landing that patch. Reviewer model independence could not be verified because the
+authoring model was not recorded in the review material.

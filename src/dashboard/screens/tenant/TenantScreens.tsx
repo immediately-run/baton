@@ -330,7 +330,6 @@ export function InstanceSettingsScreen(_props: ScreenProps) {
                 rows={[
                   ['link_hosts', <Chips values={data.link_hosts} none="none — no link to another origin is drawn" />, 'The hosts a link in a ticket’s or a reading’s view may point to. A link to any other host is drawn as text.'],
                   ['session_hosts', <Chips values={data.session_hosts} none="none — no session link is accepted" />, 'The hosts a runner’s session link may point to. A link to any other host is dropped and logged.'],
-                  ['check_app_id', data.check_app_id == null ? <span className="mut">not set</span> : <Text mono value={data.check_app_id} />, 'The id of the forge app that posts checks. An id, never a key.'],
                   ['recommended_client', <Text mono value={data.recommended_client} />, 'The client version this Baton recommends; a runner below it is listed as a stale client.'],
                 ]}
                 rowKey={(r) => r[0]}
