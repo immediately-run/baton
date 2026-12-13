@@ -10,33 +10,29 @@ import type { Delivery } from '../webhook';
 import { type ForgeNotification } from '../forgeNotify';
 import { forgeCoordinates, type Repository } from '../registry';
 import { verifySigned } from './principal';
-import { cursorOf, nextCursorOf, type CursorPrincipal } from '../reads/kit';
 import { liveRepoParam, requireGrant } from './kit';
 import { isOutsideWork } from '../outsideWork';
 import { SYNC_EVIDENCE } from '../../shared/syncProtocol';
 
-type SyncCore = Parameters<typeof verifySigned>[0] & Pick<BatonCore, 'registry' | 'store' | 'stations' | 'webhooks' | 'syncNow' | 'armBy' | 'observations' | 'claims' | 'admin' | 'sql' | 'deprecated' | 'board' | 'mirror' | 'syncWants' | 'requestSync' | 'random'>;
+type SyncCore = Parameters<typeof verifySigned>[0] & Pick<BatonCore, 'registry' | 'store' | 'stations' | 'webhooks' | 'syncNow' | 'armBy' | 'observations' | 'claims' | 'admin' | 'sql' | 'deprecated' | 'board' | 'syncWants' | 'requestSync' | 'random'>;
 
-export function syncPrincipal(core: SyncCore, req: Request) {
-  return (role?: 'sync' | 'mirror') => verifySync(core, req, role);
-}
-
-export async function syncRoute(core: SyncCore, req: Request, url: URL, principal: ReturnType<typeof syncPrincipal>): Promise<Response | null> {
+export async function syncRoute(core: SyncCore, req: Request, url: URL): Promise<Response | null> {
   if (url.pathname.startsWith('/v1/sync/')) {
-    // R-BTN-93: each route uses the verifier's repository and role, never the body or query alone.
+    // R-BTN-93: use the verifier’s repository, never a body or query selector alone.
+    const principal = () => verifySync(core, req);
     if (req.method === 'GET' && url.pathname === '/v1/sync/wanted') {
-      const { repo, role } = await principal();
-      return json(core.syncWants.wanted(repo.id, role));
+      const { repo } = await principal();
+      return json(core.syncWants.wanted(repo.id));
     }
     if (req.method === 'POST' && url.pathname === '/v1/sync/want') {
-      const { repo } = await principal('sync');
+      const { repo } = await principal();
       core.requestSync(repo.id);
       return json({ ok: true });
     }
-    if (req.method === 'GET' && url.pathname === '/v1/sync/head') return json(head(core, (await principal('sync')).repo.id));
+    if (req.method === 'GET' && url.pathname === '/v1/sync/head') return json(head(core, (await principal()).repo.id));
     // R-BTN-62: the next number of the repository's counter, before the sync reads anything.
     if (req.method === 'POST' && url.pathname === '/v1/sync/observation') {
-      const { repo: { id: repo }, req: signed, issuer } = await principal('sync');
+      const { repo: { id: repo }, req: signed, issuer } = await principal();
       // R-BTN-62 (Release): a run that will not post gives its number back; only the
       // outstanding number is voided, so a stale release voids nothing.
       const request = (await readJson(signed).catch(() => null)) as { release?: unknown; outside_work?: unknown; failure?: unknown } | null;
@@ -70,7 +66,7 @@ export async function syncRoute(core: SyncCore, req: Request, url: URL, principa
       return json({ ...observation, home: forgeCoordinates(home), ...(request?.outside_work === true ? outsideWorkRecord(core, repo, observation.sha) : {}), bars: core.admin.bars([repo], core.now(), true).map(({ repository_id: _r, ...b }) => b), code_repos: codeReposOf(core.store, repo), pushers: pushersOf(core.store, repo), ...record, ...(expectsEvidence ? { required_features: [SYNC_EVIDENCE] } : {}), versions: ticketVersions(core, repo), signing_keys: await core.admin.signingKeys(repo), require_signed_control: !!core.sql<{ flag: number }>('SELECT require_signed_control AS flag FROM repositories WHERE id = ?', repo)[0]?.flag });
     }
     if (req.method === 'POST' && url.pathname === '/v1/sync/board') {
-      const { repo, req: signed, issuer, actor, kind } = await principal('sync');
+      const { repo, req: signed, issuer, actor, kind } = await principal();
       const release = (body: unknown) => {
         const n = (body as { observation?: unknown } | null)?.observation;
         if (Number.isSafeInteger(n)) core.observations.release(repo.id, n as number, issuer);
@@ -136,34 +132,10 @@ export async function syncRoute(core: SyncCore, req: Request, url: URL, principa
     // refusals the post would make come here first, so a sync that could not post fails
     // before it reads the forge; read after the number, as everything this run posts is.
     if (req.method === 'POST' && url.pathname === '/v1/sync/dependencies') {
-      const { repo, req: signed } = await principal('sync');
+      const { repo, req: signed } = await principal();
       const ids = checkDependenciesRead(await readJson(signed));
       const sql = <T>(q: string, ...a: unknown[]): T[] => core.sql<T>(q, ...a);
       return json({ dependencies: resolveDependencies(sql, repo.id, ids) });
-    }
-    if (req.method === 'GET' && url.pathname === '/v1/sync/events') {
-      const { repo, issuer } = await principal('mirror');
-      const call = {
-        action: { id: 'sync.events' }, url,
-        principal: { kind: 'sync', role: 'mirror', cred: issuer, repository: repo.id } satisfies CursorPrincipal,
-      };
-      const cx = { core, store: core.store, sql: core.sql.bind(core) };
-      const legacy = url.searchParams.get('after');
-      if (legacy !== null && url.searchParams.has('cursor')) throw new BatonError('invalid-params', 'send cursor or after, not both');
-      const after = legacy === null ? cursorOf<number>(cx, call) ?? 0 : Number(legacy);
-      const limit = Number(url.searchParams.get('limit') ?? 200);
-      if (!Number.isSafeInteger(after) || after < 0 || !Number.isInteger(limit)) throw new BatonError('invalid-params', 'after and limit must be integers');
-      // B-238: the starting position acknowledges the previous page for R-BTN-149's prune.
-      core.store.transaction(() => core.mirror.acknowledge(repo.id, after));
-      const { more, ...result } = core.mirror.events(repo.id, after, limit);
-      if (legacy !== null) return json(result);
-      const checkpoint = nextCursorOf(cx, call, result.next);
-      return json({ ...result, checkpoint, ...(more ? { next_cursor: checkpoint } : {}) });
-    }
-    if (req.method === 'POST' && url.pathname === '/v1/sync/foreign-claim') {
-      const { repo, req: signed } = await principal('mirror');
-      const body = await readJson(signed);
-      return json(core.store.transaction(() => core.mirror.foreignClaim(repo.id, body)));
     }
   }
   if (req.method === 'POST' && url.pathname === '/v1/github/webhook') {
@@ -183,8 +155,8 @@ export async function syncRoute(core: SyncCore, req: Request, url: URL, principa
 }
 
 /** R-BTN-93's one verifier: bind a sync key, a granted SSH runner key, or a verified CI
- *  identity to its repository and role. Returns the request with a signed body put back. */
-async function verifySync(core: SyncCore, req: Request, role?: 'sync' | 'mirror'): Promise<{ repo: Repository; req: Request; role: 'sync' | 'mirror'; issuer: string; actor: string; kind: 'runner' | 'sync-key' | 'ci-identity' }> {
+ *  identity to its repository. Returns the request with a signed body put back. */
+async function verifySync(core: SyncCore, req: Request): Promise<{ repo: Repository; req: Request; issuer: string; actor: string; kind: 'runner' | 'sync-key' | 'ci-identity' }> {
   if (req.headers.has('X-Baton-Signed')) {
     const admins = await core.admin.adminFingerprints();
     const { req: signed, cred } = await verifySigned(core, req, (fp) =>
@@ -193,7 +165,7 @@ async function verifySync(core: SyncCore, req: Request, role?: 'sync' | 'mirror'
     if (core.admin.ownerKey(cred)) throw new BatonError('forbidden', 'an owner key cannot sync (R-BTN-57)');
     const key = core.registry.syncKey(cred);
     if (!key) {
-      if (role === 'mirror' || core.runners.credential(cred).kind !== 'runner') {
+      if (core.runners.credential(cred).kind !== 'runner') {
         throw new BatonError('forbidden', 'only a sync credential of this role may use this route (R-BTN-93)');
       }
       // verifySigned covers @query; neither a header nor the body may select the repository.
@@ -201,22 +173,16 @@ async function verifySync(core: SyncCore, req: Request, role?: 'sync' | 'mirror'
       if (ids.length !== 1 || !ids[0]) throw new BatonError('forbidden', 'a machine key must sign exactly one repository query parameter (R-BTN-102)');
       const repo = liveRepoParam(core.registry, ids[0], (id) => ['forbidden', `no live repository ${id}`]);
       requireGrant(core.store, cred, repo.id);
-      return { repo, req: signed, role: 'sync', issuer: cred, actor: `runner:${cred}`, kind: 'runner' };
+      return { repo, req: signed, issuer: cred, actor: `runner:${cred}`, kind: 'runner' };
     }
-    if (role && key.role !== role) throw new BatonError('forbidden', `this sync key serves its repository's ${key.role}, not its ${role}`);
     const repo = liveRepoParam(core.registry, key.repository);
-    return { repo, req: signed, role: key.role, issuer: cred, actor: `sync:${cred}`, kind: 'sync-key' };
+    return { repo, req: signed, issuer: cred, actor: `sync:${cred}`, kind: 'sync-key' };
   }
   const raw = req.headers.get('X-Baton-Sync');
   if (!raw) throw new BatonError('unauthenticated', 'no sync principal');
   const claims = JSON.parse(raw) as SyncCredential;
-  let bound: { repo: Repository; role: 'sync' | 'mirror' };
-  if (claims.kind === 'gitlab-ci') {
-    const selected = role ?? claims.role;
-    bound = { repo: core.registry.forGitlab(claims, selected), role: selected };
-  } else if (role) bound = { repo: core.registry.forSync(claims, role), role };
-  else bound = core.registry.bindGithubSync(claims);
-  return { ...bound, req, issuer: `ci:${bound.repo.id}`, actor: `sync:${bound.repo.id}`, kind: 'ci-identity' };
+  const repo = claims.kind === 'gitlab-ci' ? core.registry.forGitlab(claims) : core.registry.forSync(claims);
+  return { repo, req, issuer: `ci:${repo.id}`, actor: `sync:${repo.id}`, kind: 'ci-identity' };
 }
 
 /** R-BTN-73: a verified delivery's fields, from the front. Its syncs go after the response;

@@ -4,7 +4,7 @@
 // the git-repository folds of `plain-git`. Runs on both hosts' shared unit set (cloudflare).
 import { describe, it, expect } from 'vitest';
 import {
-  canonicalJson, sha256HexSync, validatePolicyDocument, diffPolicies, guaranteesOf,
+  canonicalJson, sha256HexSync, validatePolicyDocument, projectStoredPolicy, diffPolicies, guaranteesOf,
   legStateOf, humanOnlyList, COOPERATIVE, PROTECTED, PROTECTED_HARDWARE, PLAIN_GIT, PRESETS, GUARANTEE_NAMES, KNOBS,
 } from '../../src/core/policy';
 import { BatonError } from '../../src/core/http';
@@ -15,6 +15,23 @@ const sha256Async = async (text: string) => {
 };
 
 describe('the repository policy (R-BTN-188, R-BTN-189)', () => {
+  it('projects retired ref knobs out of historical versions without adding a replacement (S-BTN-50)', () => {
+    const old = { ...COOPERATIVE, refs: { tags: Array(5).fill('human'), baton: ['mirror'] } };
+    expect(() => validatePolicyDocument(old, { forge: 'github' })).toThrow(/policy.refs.tags/);
+    const projected = validatePolicyDocument(projectStoredPolicy(old), { forge: 'github', stored: true });
+    expect(projected).toEqual(COOPERATIVE);
+    expect(old.refs.baton).toEqual(['mirror']);
+
+    const oldWithCheck = { ...old, outbox: { ...old.outbox, 'forge-check': { deliverers: [], trust: 'any' } } };
+    expect(validatePolicyDocument(projectStoredPolicy(oldWithCheck), { forge: 'github', stored: true })).toEqual(projected);
+    expect(oldWithCheck.outbox).toHaveProperty(['forge-check']);
+  });
+
+  it('S-BTN-50: historical projection still validates retained policy fields', () => {
+    const old = { ...COOPERATIVE, refs: { tags: ['mirror'] }, paths: { ...COOPERATIVE.paths, control: 'unknown' } };
+    expect(() => validatePolicyDocument(projectStoredPolicy(old), { forge: 'github', stored: true })).toThrow(/policy.paths.control/);
+  });
+
   it('canonicalJson sorts keys and drops whitespace, recursively', () => {
     expect(canonicalJson({ b: 1, a: [true, null, 'x'] })).toBe('{"a":[true,null,"x"],"b":1}');
     expect(canonicalJson({ z: { d: 2, c: 1 }, a: {} })).toBe('{"a":{},"z":{"c":1,"d":2}}');

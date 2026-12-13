@@ -566,7 +566,7 @@ export class Policies {
   log(repository: string, after: number): { version: number; hash: string; previous_hash: string | null; changed_by: string; approver: string | null; preset: string | null; at: number; changed: Knob[] }[] {
     const from = Number.isSafeInteger(after) ? after : 0;
     const docs = new Map<number, PolicyDocument>(this.rows<{ version: number; policy_json: string }>('SELECT version, policy_json FROM repository_policies WHERE repository_id = ? AND version >= ? ORDER BY version', repository, Math.max(1, from))
-      .map((r) => [r.version, JSON.parse(r.policy_json) as PolicyDocument]));
+      .map((r) => [r.version, projectStoredPolicy(JSON.parse(r.policy_json)) as PolicyDocument]));
     return this.rows<{ version: number; hash: string; previous_hash: string | null; changed_by: string; approver: string | null; preset: string | null; at: number }>(
       'SELECT version, hash, previous_hash, changed_by, approver, preset, at FROM repository_policies WHERE repository_id = ? AND version > ? ORDER BY version', repository, from)
       .map((r) => {

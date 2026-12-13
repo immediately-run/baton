@@ -1,0 +1,12 @@
+---
+title: B-492 review round 2
+description: Spec history restoration and CLI version resolution for PR 677.
+---
+
+[Round 2](https://github.com/immediately-run/baton/pull/677#pullrequestreview-6208857229)
+reviewed `93132339859efb51f17ee0b3510c1de07494e0bb`. Verdict: changes.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: missing spec history](https://github.com/immediately-run/baton/pull/677#discussion_r4815419877) | `6f538018` restored the B-492 history entry and retirement rows for R-BTN-17, G-BTN-9 and G-BTN-41. The merge with `591965fe` keeps them alongside the newer history and regenerates the spec index. |
+| [Should-fix: operator CLI release check](https://github.com/immediately-run/baton/pull/677#discussion_r4815419879) | `6f538018` bumped the CLI version to `0.1.9`. The merge preserves that bump over main's `0.1.8` with the base's dependency changes. No workflow changed and no release was attempted. |

@@ -3967,3 +3967,16 @@ session's commands since 00:00 with this log and with GitHub.
     - #877: a draft.
   - The other open PRs conflicted with `main` or were still under test.
 - **Autonomous handling:** the owner's ticket PRs have no course to land them; no ticket yet. The rest is the 18:10 entry's.
+
+## 2026-12-13 20:10 — #677 (B-492) landed by hand: approved, green, and its merge leg could not finish
+
+- **Host:** none (a Claude Code cloud session, under the owner's standing approval as confirmed in the 19:05 entry)
+- **Tickets:** B-492 (#677)
+- **Why it was needed:** #677's review approved its head `910a02f3e`, and its `test` run there was green. The merge leg then ended `released:cannot-finish:transient` with an `error.transient` condition (1868), and Baton queued run-tests again. The PR changes 53 files under `.baton/courses/`, the control-path cause of the 08:25 entry.
+- **Resolution:**
+  - Checked #677 merged onto `main` at `f987ae7a` in a scratch worktree: `check:wiki`, `check:spec`, `check:api`, `check:tickets`, `typecheck`, `model:links` and `link-spec-refs --check` passed, and `write-standard-sources.mjs` changed nothing.
+  - Merged with the forge's expected-head check at `910a02f3e` (`856b347e5`).
+  - The PR raises the package version to 0.1.13, so the `release` job runs on `main` behind its `npm` environment.
+  - B-492's next run-tests leg and its open condition stay as they are: nothing closes a ticket a person merged until B-404's `merged-by-hand` runs.
+  - Not merged: no other open PR was clean, green and approved at its head. #832, #830, #797 and #703 are approved, but they conflict with `main`.
+- **Autonomous handling:** B-474 and B-598, as in the 18:10 entry.

@@ -2,7 +2,6 @@
 import { describe, expect, it } from 'vitest';
 import { createFixture, seedGitHubCodeRepoIn, signedNotification } from '../lib/forgeNotifications';
 import { pickForgeNotification, verifyForgeNotification } from '../../src/core/forgeNotify';
-import { MIRROR_EMAIL } from '../../src/core/webhook';
 import { seedTicketRow, withCore } from '../helpers';
 
 const forges = ['gitlab', 'gitea', 'github'] as const;
@@ -42,7 +41,7 @@ describe.each(forges)('%s notification (S-BTN-56)', (forge) => {
     const reads = new Set<string>();
     const payload = recording(f.payload, reads);
     expect(pickForgeNotification(forge, f.headers, payload)).toEqual({ forge, host: null, delivery: {
-      event: 'push', id: 'delivery-1', repository: 'org/home', repository_id: '1', pusher: 'mirror-bot', author_email: MIRROR_EMAIL,
+      event: 'push', id: 'delivery-1', repository: 'org/home', repository_id: '1', pusher: 'mirror-bot', author_email: 'baton-mirror@immediately.run',
     } });
     expect(reads).toEqual(new Set(fields[forge]));
     reads.clear();
@@ -56,7 +55,7 @@ it('does not path-match a home seeded after migration without webhook IDs', asyn
   await withCore((c) => {
     const f = createFixture('github', c.registry.get('docs')!.github, 1, 'dev');
     c.store.transaction(() => c.webhooks.receiveNotification('docs', pickForgeNotification('github', f.headers, f.payload)!));
-    expect(c.syncWants.wanted('docs', 'sync').wanted).toBe(false);
+    expect(c.syncWants.wanted('docs').wanted).toBe(false);
   });
 });
 
@@ -89,9 +88,9 @@ it('matches code repositories by forge and id after rename; a same-path mismatch
     receive('org/other-host', 43, 'wrong-host');
     receive('org/ticket-only', 44, 'ticket-only');
     receive('immediately-run/baton', 2, 'other-home');
-    expect(c.syncWants.wanted('docs', 'sync').wanted).toBe(false);
+    expect(c.syncWants.wanted('docs').wanted).toBe(false);
     receive('org/renamed-code', 42, 'same-id');
-    expect(c.syncWants.wanted('docs', 'sync').wanted).toBe(true);
-    expect(c.syncWants.wanted('baton', 'sync').wanted).toBe(false);
+    expect(c.syncWants.wanted('docs').wanted).toBe(true);
+    expect(c.syncWants.wanted('baton').wanted).toBe(false);
   });
 });
