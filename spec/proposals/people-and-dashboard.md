@@ -2,7 +2,7 @@
 title: "Proposal: the action registry, MCP and the dashboard"
 description: "The unbuilt parts of BATON_SPEC §11: one registry of actions behind every surface, the MCP endpoint and its one credential record, sign-in by a confirmed code with owners' sessions and confirmation codes, and the dashboard's screens."
 ---
-**Status:** scheduled — [B-25](../../tickets/B-25.mdx), [B-124](../../tickets/B-124.mdx), [B-192](../../tickets/B-192.mdx), [B-204](../../tickets/B-204.mdx), [B-206](../../tickets/B-206.mdx), [B-207](../../tickets/B-207.mdx), [B-208](../../tickets/B-208.mdx), [B-221](../../tickets/B-221.mdx), [B-423](../../tickets/B-423.mdx), [B-569](../../tickets/B-569.mdx), [B-73](../../tickets/B-73.mdx)
+**Status:** scheduled — [B-25](../../tickets/B-25.mdx), [B-124](../../tickets/B-124.mdx), [B-192](../../tickets/B-192.mdx), [B-204](../../tickets/B-204.mdx), [B-206](../../tickets/B-206.mdx), [B-207](../../tickets/B-207.mdx), [B-208](../../tickets/B-208.mdx), [B-221](../../tickets/B-221.mdx), [B-423](../../tickets/B-423.mdx), [B-569](../../tickets/archive/B-569.mdx), [B-73](../../tickets/B-73.mdx)
 
 Its parts move into BATON_SPEC §11 when built; OAuth for MCP clients (B-73) is [BATON_MCP_OAUTH_SPEC](../BATON_MCP_OAUTH_SPEC.md).
 
@@ -435,7 +435,7 @@ and Baton does not do access control the forge already does (the owner, 2026-11-
   path*: the forge OAuth sign-in), R-BTN-57 (each forge host's OAuth client secret), R-BTN-181 (an
   attestation records its credential's driver beside its writer; a session claim's arrival is the
   holder's), R-BTN-116 ("never by a delegated key": a person's MCP credential is not one),
-  R-BTN-12, R-BTN-114, G-BTN-144 and S-BTN-124 (what a person's MCP credential may do), R-BTN-204
+  R-BTN-12, G-BTN-144 and S-BTN-124 (what a person's MCP credential may do), R-BTN-204
   (members beside the roster); R-BTN-155 (sessions for people signed in with the forge; a person's
   MCP credential's authority-changing acts wait for its key's confirmation); R-BTN-66
   (`roster.source`); R-BTN-181 and R-BTN-110 (`std:roster@1`); R-BTN-160's table

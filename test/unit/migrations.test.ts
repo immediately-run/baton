@@ -86,15 +86,24 @@ describe('migration 0194: S-BTN-18 preserves the newest recorded position', () =
     }));
     git.place('End', { station: 'pr-open', path: JSON.parse(prefix), next_leg: 'merge', next_source: 'course',
       next: [{ leg: 'review', state: 'waiting', waiting_on: 'exhausted' }, { leg: 'merge', state: 'ready' }], bars: {} });
-    for (const id of ['Queue', 'Missing']) {
-      git.place(id, { station: 'reviewed', path: JSON.parse(arrived), next_leg: 'merge', next_source: 'course',
-        next: [{ leg: 'fix', state: 'waiting', waiting_on: 'exhausted' }, { leg: 'merge', state: 'ready' }], bars: {} });
-    }
+    // Stale readiness: the recorded station, but an earlier visit's path.
+    const merges = (path: string) => {
+      for (const id of ['Queue', 'Missing']) {
+        git.place(id, { station: 'reviewed', path: JSON.parse(path), next_leg: 'merge', next_source: 'course',
+          next: [{ leg: 'fix', state: 'waiting', waiting_on: 'exhausted' }, { leg: 'merge', state: 'ready' }], bars: {} });
+      }
+    };
+    merges('[{"leg":"review","reached":"reviewed"}]');
     expect(await git.refresh()).toMatchObject({ status: 200 });
     await withCore((core) => expect(core.sql(`SELECT station, next_leg, next_source FROM ticket_stations WHERE ticket_id = 'docs:End'`))
       .toEqual([{ station: 'reviewed', next_leg: 'review', next_source: 'baton' }]));
     await withCore((core) => expect(core.sql(`SELECT station, next_leg, next_source, migrated_queue FROM ticket_stations WHERE ticket_id IN ('docs:Missing', 'docs:Queue') ORDER BY ticket_id`))
       .toEqual(Array(2).fill({ station: 'reviewed', next_leg: 'fix', next_source: 'baton', migrated_queue: 1 })));
+    // A post at the exact recorded position retires the exhausted leg and releases the lock.
+    merges(arrived);
+    expect(await git.refresh()).toMatchObject({ status: 200 });
+    await withCore((core) => expect(core.sql(`SELECT station, path, next_leg, next_source, migrated_queue FROM ticket_stations WHERE ticket_id IN ('docs:Missing', 'docs:Queue') ORDER BY ticket_id`))
+      .toEqual(Array(2).fill({ station: 'reviewed', path: arrived, next_leg: 'merge', next_source: 'baton', migrated_queue: 0 })));
   });
 });
 
