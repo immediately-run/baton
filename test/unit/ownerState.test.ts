@@ -131,8 +131,8 @@ describe('R-BTN-88: the export', () => {
     expect(second).toEqual(first);
     expect(first.format).toBe(OWNER_STATE_FORMAT);
     expect(first.exported_at).toBe(Number((await rows<{ value: string }>(`SELECT value FROM baton_settings WHERE key = 'sealed_at'`))[0].value));
-    // G-BTN-78: exactly R-BTN-88's sections — the one list beside the exporter.
-    expect(Object.keys(first.sections).sort()).toEqual([...SECTIONS.map((s) => s.table)].sort());
+    // G-BTN-78: restorable sections and the audit-only evidence.
+    expect(Object.keys(first.sections).sort()).toEqual([...SECTIONS.map((s) => s.table), 'attestations'].sort());
     // The digest is over the RFC 8785 canonical JSON of the rest: sorted keys, whatever order
     // the exporter's own objects arrived in.
     const { digest, ...rest } = first;
@@ -193,7 +193,9 @@ describe('R-BTN-88: the import', () => {
     expect((await rows<{ id: string }>('SELECT id FROM repositories')).map((r) => r.id)).toEqual(['baton', 'docs']);
     // The override waits: its ticket is not on the board until a snapshot posts it.
     expect((await rows('SELECT 1 FROM ticket_overrides')).length).toBe(0);
-    expect((await rows<{ ticket_id: string }>('SELECT ticket_id FROM pending_owner_state')).map((r) => r.ticket_id)).toEqual(['docs:A']);
+    expect(await rows('SELECT ticket_id, kind FROM pending_owner_state ORDER BY kind')).toEqual([
+      { ticket_id: 'docs:A', kind: 'override' }, { ticket_id: 'docs:A', kind: 'station' },
+    ]);
     // The event sequence continues from the export's events_seq.
     const seq = (await rows<{ n: number }>('SELECT MAX(seq) AS n FROM events'))[0].n;
     expect(seq).toBeGreaterThanOrEqual(ex.events_seq);
@@ -222,6 +224,6 @@ describe('R-BTN-88: the import', () => {
     expect((await git.post()).status).toBe(200);
     expect((await rows('SELECT 1 FROM pending_owner_state')).length).toBe(0);
     const dropped = await rows<{ detail_json: string }>(`SELECT detail_json FROM events WHERE kind = 'imported' AND json_extract(detail_json, '$.act') = 'pending-dropped'`);
-    expect(dropped.map((d) => (JSON.parse(d.detail_json) as { ticket: string }).ticket)).toEqual(['docs:A']);
+    expect(dropped.map((d) => (JSON.parse(d.detail_json) as { ticket: string }).ticket)).toEqual(['docs:A', 'docs:A']);
   });
 });

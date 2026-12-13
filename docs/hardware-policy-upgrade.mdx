@@ -1,9 +1,11 @@
 ---
 title: Check hardware policy before upgrading
-description: Operator preflight for B-136's fail-closed handling of unverified hardware keys.
+description: Preserve unrelated policy floors during the B-136 upgrade and restore a hardware approver without lowering the minimum.
 ---
 
-Baton cannot yet verify hardware custody. An arena minimum of `any` allows the existing
+## Preflight for the B-136 release
+
+That release cannot verify hardware custody. An arena minimum of `any` allows the existing
 custody-based approvals; this release (B-136) reports `human-gates` broken there, which the spec
 amendment of 2026-11-26 changes: `human-gates` rests on custody and holds on human-only lists, as
 B-189 builds. A minimum of `hardware` does not accept an unverified key, including a
@@ -18,15 +20,65 @@ current server cannot verify.
 
 If the deployment accepts custody-only approval, make the transition on the **previous** release
 in an owner-controlled maintenance window with runners paused. Use the currently authorized
-human credential, outside any agent session. Explicitly remove the affected floors through
-`baton owner -i KEY policy floor remove REPO NAME`; it still checks the current policy and `remove_by`.
-Preserve other guarantees from a mixed floor in a replacement floor with the same removal
-authority. Then use `baton owner -i KEY policy set REPO FILE --base N` with a fresh policy version to set
-`human_key` to `any`, leaving the approver lists and other knobs unchanged. Do not turn a human
+human credential, outside any agent session. For each affected floor that also contains
+unrelated guarantees:
+
+1. While the original floor is still registered, add a differently named replacement with
+   every unrelated guarantee and the original `remove_by`:
+   `baton owner -i KEY policy floor add REPO NEW_NAME --guarantees A,B --remove-by ROLE`.
+2. Read back the floors with `baton owner -i KEY policy show REPO`. Verify that the
+   replacement is present, has the same `remove_by`, and covers every unrelated guarantee
+   on the original. If the add is refused or the read-back cannot verify the replacement,
+   stop without removing the original.
+
+Only then remove the affected floor with `baton owner -i KEY policy floor remove REPO NAME`.
+A floor with no unrelated guarantees needs no replacement. Removal still checks the current
+policy and `remove_by`. Then use `baton owner -i KEY policy set REPO FILE --base N` with a
+fresh policy version to set `human_key` to `any`, leaving the approver lists and other knobs
+unchanged. Do not turn a human
 list into an owner list to make the upgrade pass. If any step is refused, stop the upgrade.
 Read back the policy and floors before upgrading and again before resuming runners.
 
-After an upgrade, a legacy floor on an `any` policy can still be removed by its authorized
-approver. An arena already upgraded with an unsatisfiable hardware policy has no in-place
-API bypass. Keep runners stopped and arrange operator recovery before resuming service; adding
-an unverified break-glass key or editing Baton state is not a supported recovery.
+## Recover a persisted hardware policy
+
+Use a server and CLI that support [hardware enrollment (R-BTN-185)](../spec/BATON_SPEC/12-security.md#sec-12-8).
+Keep runners paused during recovery. The host already controls `BATON_HUMAN_KEYS` and
+`BATON_FIDO_ATTESTERS`. A configured host key can approve enrollment, but an unattested
+break-glass key still cannot approve ownership, policy or floor changes in a hardware arena.
+
+1. With an approved authenticator and its attester pinned by the host, generate the replacement
+   in a private directory on the operator's machine. Use OpenSSH `ssh-keygen` with FIDO support:
+
+   ```sh
+   openssl rand -out CHALLENGE 32
+   ssh-keygen -t ecdsa-sk -O verify-required -O challenge=CHALLENGE -O write-attestation=ATTESTATION -f RECOVERY
+   ```
+
+   Keep the exact 32-byte `CHALLENGE` file used at generation. `ATTESTATION` is the OpenSSH
+   `ssh-sk-attest-v01` blob emitted by `write-attestation`, not `RECOVERY.pub` or a standalone
+   attester certificate. Enroll the replacement with those files:
+   `baton human-key add RECOVERY.pub --attestation ATTESTATION --challenge CHALLENGE --new-key RECOVERY -i HOST_KEY`.
+   Baton verifies the attestation and the replacement key's proof of possession with touch
+   and user verification. Enrollment alone does not grant arena ownership.
+2. If `approvers.members` admits `human`, record the previous `BATON_HUMAN_KEYS` list before
+   temporarily adding `RECOVERY.pub`. This gives the key instance-wide break-glass authority
+   wherever it meets the effective minimum, not a grant scoped to `REPO`. Use the enrolled key
+   with touch and user verification to grant itself arena ownership:
+   `baton owner -i RECOVERY owners REPO --add RECOVERY.pub`.
+
+   Restore the previous list immediately after the ownership attempt, whether it succeeds, is
+   refused, or has an unknown outcome. Restore it also if recovery is interrupted or abandoned
+   before the write. Verify that every serving instance is back on the previous list. If cleanup
+   cannot be verified, stop and keep runners paused. Only after verified cleanup, confirm that
+   the key is an arena owner and can satisfy `human` without the host line.
+3. Use `baton owner -i RECOVERY policy show REPO` to verify that `human_key` is still
+   `hardware` and the floors are unchanged. Confirm that the key can approve under the
+   policy in force and that the required guarantees hold before resuming runners. To preview
+   an intended policy change that retains `hardware`, use
+   `baton owner -i RECOVERY policy set REPO FILE --base N --dry-run`.
+
+A list that admits only named keys does not admit a substitute. When the named owner key
+is still available, restore its qualifying enrollment rather than substituting a new
+fingerprint. If the lists still cannot be satisfied or any verification fails, stop and
+keep the arena out of service. Do not lower the minimum, remove floors to force recovery,
+or edit Baton's stored state.

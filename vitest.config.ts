@@ -136,6 +136,7 @@ const keys = await testKeys();
 const legJoinKey = { ...generateKeyPairSync('ed25519').privateKey.export({ format: 'jwk' }), kid: 'baton-test-join' };
 const bindings = {
   BATON_TEST_BINDINGS: 'true',
+  TEST_FIDO_ATTESTERS: Buffer.concat([Buffer.of(4), Buffer.from(sshKeys[1].privateJwk.x!, 'base64url'), Buffer.from(sshKeys[1].privateJwk.y!, 'base64url')]).toString('base64'),
   // B-254 (R-BTN-197, S-BTN-227): under the test bindings this run's Baton plays one whose code
   // serves `min` 0.1.4 — a Baton that has dropped what 0.1.3 sends — so the scenario's old
   // clients are refused and the suite's own requests (the hosts' `call` names baton/0.1.5) are
@@ -165,6 +166,7 @@ const bindings = {
     ] },
   }),
   TEST_GITLAB_JWKS: keys.jwks,
+  BATON_PROVENANCE_IDENTITIES: JSON.stringify({ [['immediately-run', 'docs'].join('/')]: { human: 1001, owner_agent: 1002 } }),
   BATON_GITHUB_WEBHOOK_SECRET: `test-webhook-${createHash('sha256').update(String(Math.random())).digest('hex').slice(0, 16)}`,
 };
 

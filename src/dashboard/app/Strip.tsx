@@ -1,7 +1,7 @@
 // Strip.tsx — the overview strip (B-208 item 2), drawn by the shell on every repository screen
 // from the screen's `repo.list` row and from nothing else: "running now n · ready n · needs you
 // n", each a link to Board, Tickets and Conditions; the head's short sha and its age; a SHADOW
-// mark where the repository is not cut over; the exclusive goal where one is set. No control,
+// mark where the repository is not cut over. No control,
 // no second read. The third count is labelled "conditions" until B-57 lands: it counts open
 // conditions only (B-204), and the label says what the number is.
 import { shortSha } from '../lib/format';
@@ -39,7 +39,6 @@ export function Strip({ row }: { row: RepoRow }) {
       <span className="strip-meta">
         <span className="strip-head">head <Text mono value={row.head ? shortSha(row.head.sha) : '—'} />{row.head?.received_at != null ? <> · received <RelTime at={row.head.received_at} /></> : null}</span>
         {isShadow(row) ? <Badge title="Git holds this repository’s claims; Baton records them.">SHADOW</Badge> : null}
-        {row.exclusive_goal ? <Link to={to('repository/goals')} className="strip-goal">exclusive goal: <Text value={row.exclusive_goal.title} /></Link> : null}
       </span>
     </nav>
   );

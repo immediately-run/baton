@@ -10,7 +10,7 @@
 // served under `dispatch`), and a post refused before it was judged (`head-moved`,
 // `stale-observation`, an invalid body) — only an accepted post and a held one leave an event.
 // `not_built` names both.
-import { BatonError } from '../http';
+import { windowOf } from './window';
 import { OBSERVATION_TTL_MS } from '../observations';
 import { DISCREPANCY_WINDOW_MS } from '../history';
 import { isAdministrator } from './conditions';
@@ -23,14 +23,6 @@ import { compareVersions } from '../../shared/versions.mjs';
 export const SYNC_SINCE_MAX_MS = 30 * 86_400_000;
 /** The discrepancies a page of the read carries, newest first. */
 const DISCREPANCY_ROWS_MAX = 200;
-
-function sinceOf(raw: string | undefined, now: number): number {
-  if (raw === undefined) return now - DISCREPANCY_WINDOW_MS;
-  const at = /^\d{4}-\d{2}-\d{2}T/.test(raw) ? Date.parse(raw) : NaN;
-  if (!Number.isFinite(at) || at > now) throw new BatonError('invalid-params', 'since: must be an ISO time not in the future');
-  if (at < now - SYNC_SINCE_MAX_MS) throw new BatonError('invalid-params', 'since: at most 30 days back');
-  return at;
-}
 
 function detailOf(text: string | null): Record<string, unknown> {
   try {
@@ -65,7 +57,11 @@ export const SYNC_READS: ReadRoute[] = [
       const q = queryOf(call);
       const repository = call.repository!;
       const now = cx.now();
-      const since = sinceOf(q.since, now);
+      const { since, until } = windowOf(q.since, q.until, now, {
+        lookback: DISCREPANCY_WINDOW_MS, maxAge: SYNC_SINCE_MAX_MS,
+        legacySince: (raw) => /^\d{4}-\d{2}-\d{2}T/.test(raw) ? Date.parse(raw) : NaN,
+      });
+      const upper = q.until === undefined ? Number.MAX_SAFE_INTEGER : until;
       const repo = cx.core.registry.live(repository)!;
       const administrator = isAdministrator(call.principal);
 
@@ -104,8 +100,8 @@ export const SYNC_READS: ReadRoute[] = [
       const window = cx.sql<{ last_dispatch_at: number; trailing_at: number | null }>('SELECT last_dispatch_at, trailing_at FROM webhook_dispatch WHERE repository_id = ?', repository)[0] ?? null;
       // A session's resync is an `admin` event (`act: resync`, B-201); the last one inside the window read.
       const asked = cx.sql<{ at: number }>(
-        `SELECT at FROM events WHERE kind = 'admin' AND at > ? AND repository_id = ? AND json_extract(detail_json, '$.act') = 'resync' ORDER BY at DESC, seq DESC LIMIT 1`,
-        since, repository)[0] ?? null;
+        `SELECT at FROM events WHERE kind = 'admin' AND at > ? AND at <= ? AND repository_id = ? AND json_extract(detail_json, '$.act') = 'resync' ORDER BY at DESC, seq DESC LIMIT 1`,
+        since, upper, repository)[0] ?? null;
 
       const held = cx.sql<Row>(
         `SELECT sha, parent_sha, head_sha, ticket_count, received_at, auto_accept_at, accepted_at, posted_by FROM held_snapshots
@@ -119,12 +115,12 @@ export const SYNC_READS: ReadRoute[] = [
       // stored `{sub, baton, git, observation}`; a refused dispatch is logged beside them with
       // its own fields (`kind`, `workflow`, `reason`).
       const events = cx.sql<{ seq: number; ticket_id: string | null; claim_id: number | null; at: number; detail_json: string | null }>(
-        `SELECT seq, ticket_id, claim_id, at, detail_json FROM events WHERE kind = 'discrepancy' AND at > ? AND repository_id = ?
-         ORDER BY at DESC, seq DESC LIMIT ?`, since, repository, DISCREPANCY_ROWS_MAX + 1);
+        `SELECT seq, ticket_id, claim_id, at, detail_json FROM events WHERE kind = 'discrepancy' AND at > ? AND at <= ? AND repository_id = ?
+         ORDER BY at DESC, seq DESC LIMIT ?`, since, upper, repository, DISCREPANCY_ROWS_MAX + 1);
       const rows = events.slice(0, DISCREPANCY_ROWS_MAX).map((e) => ({ id: e.seq, ticket_id: e.ticket_id, claim_id: e.claim_id, at: e.at, ...detailOf(e.detail_json) }));
       const by_kind = Object.fromEntries(cx.sql<{ sub: string | null; n: number }>(
         `SELECT COALESCE(json_extract(detail_json, '$.sub'), json_extract(detail_json, '$.kind')) AS sub, COUNT(*) AS n FROM events
-         WHERE kind = 'discrepancy' AND at > ? AND repository_id = ? GROUP BY sub ORDER BY sub`, since, repository)
+         WHERE kind = 'discrepancy' AND at > ? AND at <= ? AND repository_id = ? GROUP BY sub ORDER BY sub`, since, upper, repository)
         .map((r) => [r.sub ?? 'unknown', r.n]));
       const refused = rows.find((r) => (r as Record<string, unknown>).kind === 'dispatch-refused') as (Record<string, unknown> & { at: number }) | undefined;
 
@@ -147,7 +143,7 @@ export const SYNC_READS: ReadRoute[] = [
         held,
         mode: { mode: mode.mode, cutover_at: 'cutover_at' in mode ? mode.cutover_at : null },
         ...(adoptions ? { adoptions } : {}),
-        discrepancies: { since, by_kind, rows, truncated: events.length > DISCREPANCY_ROWS_MAX },
+        discrepancies: { since, until, by_kind, rows, truncated: events.length > DISCREPANCY_ROWS_MAX },
         allowed: allowedOf(call, { syncWorkflow: !!repo.sync_workflow, shadow: mode.mode === 'shadow', held: waiting, adoptions: adoptions?.length ?? 0 }),
         not_built: { wants: 'R-BTN-94', refused_posts: 'B-201', force_resync: 'R-BTN-11', owner_session: 'B-76' },
         server_time: now,

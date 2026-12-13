@@ -200,7 +200,8 @@ export function codeTexts(root) {
     .map((path) => [path, readFileSync(join(root, path), 'utf8')]);
 }
 
-export function ruleLedger(spec, code) {
+/** Status tokens alone, shared with the filing check (no code or scenario scan). */
+export function ruleStatuses(spec) {
   const rules = new Map();
   const problems = [];
   for (const { ids, rest } of ruleDefinitions(spec).values()) {
@@ -211,9 +212,15 @@ export function ruleLedger(spec, code) {
     ids.forEach((id, i) => {
       if (rules.has(id)) problems.push(`${id} is defined more than once`);
       const [, status, tickets = ''] = tokens[i] ?? [];
-      rules.set(id, { status, tickets: tickets.trim().split(/ +/).filter(Boolean), sources: [], tests: [] });
+      rules.set(id, { status, tickets: tickets.trim().split(/ +/).filter(Boolean) });
     });
   }
+  return { rules, problems };
+}
+
+export function ruleLedger(spec, code) {
+  const { rules: statuses, problems } = ruleStatuses(spec);
+  const rules = new Map([...statuses].map(([id, status]) => [id, { ...status, sources: [], tests: [] }]));
   const scenarios = scenarioRules(spec);
   const covered = new Set();
   for (const [path, text] of code) {
@@ -293,10 +300,14 @@ export function basePending(root, base, verificationPath) {
   return scenarios;
 }
 
+export function isMainPush(env = process.env) {
+  return env.GITHUB_ACTIONS === 'true' && env.GITHUB_EVENT_NAME === 'push' && env.GITHUB_REF === 'refs/heads/main';
+}
+
 /** On Actions pushes to main, origin/main already points at the new tree. Fetch only the
  * previous tip if the depth-one checkout lacks it. PRs use the workflow's fetched base. */
 export function pendingBaseRef(root, env = process.env) {
-  if (env.GITHUB_ACTIONS !== 'true' || env.GITHUB_EVENT_NAME !== 'push' || env.GITHUB_REF !== 'refs/heads/main') return 'origin/main';
+  if (!isMainPush(env)) return 'origin/main';
   const { before } = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, 'utf8'));
   if (typeof before !== 'string' || !/^[a-f0-9]{40}$/.test(before) || /^0+$/.test(before)) {
     throw new Error('main push event has no valid previous commit');

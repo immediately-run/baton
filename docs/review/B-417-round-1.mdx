@@ -1,0 +1,11 @@
+---
+title: B-417 review round 1
+description: Separate ticket landing attribution from authority and verify the caveat on every surface.
+---
+
+- Reviewed head: `38be1f5979db9b24c7555ca038f0dad9167889ce`.
+- Forge review: [PR #763, round 1](https://github.com/immediately-run/baton/pull/763#pullrequestreview-6260836539).
+- Verdict: changes requested (two blockers, one should-fix).
+- [Blocking: legacy authority flag](https://github.com/immediately-run/baton/pull/763#discussion_r4857000996). Fixed: record `landing_role`, not `human`. S-BTN-220 checks that ticket reads and claims do not set `human` even when the configured human owner account lands the change.
+- [Blocking: session-facing coverage](https://github.com/immediately-run/baton/pull/763#discussion_r4857001031). Fixed: claim-log and `baton ticket show` tests exercise both configured roles, an unclassified account, and a legacy flag without a landing role.
+- [Should-fix: dashboard caveat](https://github.com/immediately-run/baton/pull/763#discussion_r4857001039). Fixed: the caveat is readable beside the chip without hover; the ticket-page test checks the displayed text.

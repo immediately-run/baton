@@ -48,11 +48,14 @@ Designs for this section that are not built are on the proposal page
     named branch's ancestry, or fail without falling back to another commit. The Sync read
     shows each course's `{branch, sha}` with the same warning. A pin keeps every rule of the
     bullet above.
-  - **A sourced course keeps its graph.** The sync reads the source's files, with the arena's
-    entry fields taking precedence over defaults in `.baton/courses/<course>/entry.json` in the
-    source repository (B-555 moves these into `course.json`). The arena changes a sourced course only through its leg instructions and
-    leg overrides (R-BTN-131). Any
-    other file in the config repository's sourced course directory fails the sync, naming the path.
+  - **One settings override point.** An arena lists a course by `id` and optional `source`,
+    adding only the settings it explicitly overrides. The defaults come from `course.json`:
+    `version`, `min_runner_version`, `branch_pattern`, `previous_branch_pattern`, `protocol_files`,
+    `facts` and `test_rerun`. Arena fields replace defaults of the same name; they cannot change
+    the source's graph. `entry.json` is ignored, and the sync names it as unused if present.
+    `step_kinds` is the graph's leg names, never a setting. A course entry declaring it or `skill`
+    is refused by name. The arena can still supply leg instructions and run overrides (R-BTN-131);
+    any other file in its sourced course directory fails the sync, naming the path.
   - **Every reader goes through the snapshot.** The sync reads `.baton/` at the commit it posts
     (R-BTN-105), the runner at the claim's `snapshot_sha` (see R-BTN-143), and
     re-verification at the commit it verifies (R-BTN-5), so all three use the same bytes.
@@ -77,8 +80,9 @@ Designs for this section that are not built are on the proposal page
 ### 5.2 The course file
 
 - **R-BTN-69 (the course file).** `status: partly B-353 B-354 B-329` `course.json` in the course directory is the course's whole
-  state machine, in a schema core owns. The sync posts it with every board (§4); the runner
-  loads the same file at each claim's snapshot.
+  state machine, in a schema core owns, and its settings (R-BTN-134). The sync posts the graph
+  and the effective registry settings with every board (§4); the runner reads the course at the
+  claim's snapshot.
 
   ```json
   { "start": "filed", "start_leg": "implement", "end": ["merged"], "short_waits": ["ci"],
@@ -116,7 +120,7 @@ Designs for this section that are not built are on the proposal page
   | `asks`, `expires` | leg | for `kind: person`: who answers, and when and where the leg arrives unanswered | R-BTN-116 |
   | `answer_source` | leg | for `kind: person`: require a direct answer | R-BTN-116 |
   | `options` | leg | for `kind: person`: `[{id, reached, grants?}]`, its options when the ticket source posts none; `grants` lists runner legs of the course; each `id` unique (§12.3's decision-id rule) and each `reached` in its `to` | R-BTN-116 |
-  | `question_from` | leg | for `kind: person`: a list of `{output, option?}`, the outputs its question may be built from, in order, and for each the one of its `options` the output's entries replace, if any | R-BTN-116 |
+  | `question_from` | leg | for `kind: person`: an ordered list of `{leg, output, option?, scoped_option?}`, the producing legs and outputs its question may be built from | R-BTN-116 |
   | `max_runs` | leg | how often one ticket may run it without a person | R-BTN-63 |
   | `max_queue` | leg | queue depth that raises a warning | R-BTN-79 |
   | `version`, `inputs`, `outputs` | leg | its contract | R-BTN-82 |
@@ -431,12 +435,21 @@ Designs for this section that are not built are on the proposal page
     recommended.
   - Every leg's depth, bound and the intake state are in the fleet view (R-BTN-99), the
     dashboard's **Courses** view (§11) and the arena's stats (§5.7).
+  - **Queue health.** A ready, unclaimed leg with a recorded queue age of at least 15 minutes
+    appears in its arena's queue-health report. The report shows its age and the refusal codes
+    with counts for this queue episode, also grouped by runner. Baton counts exclusions at the
+    offer, not inferred from later runner declarations. If no runner has asked, counts are empty.
+    A claim or departure from the queue ends the episode. The report includes the arena's live
+    runners; it identifies a runner only where the arena's runner read shows it (R-BTN-3).
+    At each alarm, Baton raises one `baton.queue-health` advisory for each arena with any such
+    leg and closes it when none remains (R-BTN-163). Nothing gates or reorders on this report.
 
 ### 5.5 Contracts, schemas and views
 
 - **R-BTN-82 (leg contracts: declared inputs and outputs, as pointers, checked by the runner).** `status: built`
   - **A contract** is optional, per leg: `version` (an integer, raised whenever its inputs or
-    outputs change meaning); named `outputs`, each with a `schema` (`<id>@<version>`, R-BTN-108);
+    outputs change meaning); named `outputs`, each with a `schema` (`<id>@<version>`, R-BTN-108)
+    and `required` (default true; false allows omission, not a different schema);
     named `inputs`, each reading one leg's output (`from: "<leg>.<output>"`) with the producer
     versions it `accepts` (default: the producer's current) and `required` (default true).
   - **Outputs** are envelopes (R-BTN-108). A pointer `uri` is `git:<owner>/<name>@<commit>:<path>`,
@@ -473,8 +486,8 @@ Designs for this section that are not built are on the proposal page
     `detail` is proposed ([security](../proposals/security.md)).
   - **An inline value is bounded.** Baton stores a `value` only when its schema chain sets
     `additionalProperties: false` on every object and a `maxLength` ≤ 256 on every string
-    (≤ 300 for the `question` and `finding` fields of `std:review-question@1` and
-    `std:owner-question@1`);
+    (the R-BTN-33 question text bound for the `question` and `finding` fields of
+    `std:review-question@1` and `std:owner-question@1`);
     anything else goes by pointer. Stored values are course data, in the owner-state export
     (R-BTN-88).
   - **Names.** `std:<name>@<n>` is the standard library's (R-BTN-110); a course's are
@@ -536,6 +549,7 @@ Designs for this section that are not built are on the proposal page
   | `std:roster@1` | `{host, source, members: [<forge user id>]}`, the repository's roster (R-BTN-66; not built, B-484) |
   | `std:notified@1` | `{entry, told: [<person>], unreachable: [<person>]}`, delivery results with no channel or address (R-BTN-209; not built, B-487) |
   | `std:decision@1` | `{id, leg, option, reached, ref?, answered_by?, commit?}`, a person's answer (R-BTN-116) |
+  | `std:head-question@1` | `{question, heads}`: a person's question with a bounded list of named commit heads for a scoped option (R-BTN-116) |
   | `std:review-question@1` | `{finding, question, options, recommended}`: bounded display text and the zero-based index of the recommended option; see [the standard courses](../../docs/standard-courses.mdx) |
   | `std:owner-question@1` | `{question, finding?}`: bounded display text, a leg's question for a person's leg whose options are the course's (R-BTN-116) |
   | `std:ticket-dependency@1` | `{ticket, evidence}`: a local ticket id and bounded one-line evidence of a missing prerequisite; retiring with `suspend_output` (B-564) |

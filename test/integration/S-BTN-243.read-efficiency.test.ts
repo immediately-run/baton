@@ -11,6 +11,11 @@ import {
 } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
 
+// The rows one poll, claim or recommendation may read. The owner raised it from 300 to 320 on
+// 2026-12-11: main read 284-298 for a cold 50-expedited claim, so any change adding a read failed
+// (#801 at 301, #696 at 305). R-BTN-87's budgets are unchanged; this is the test's own bound.
+const ROWS_READ_BOUND = 320;
+
 const T0 = Date.parse('2026-11-19T12:00:00Z');
 beforeEach(() => setClock(T0));
 type Entry = { sql: string; params: unknown[]; cursor: { rowsRead?: number; rowsWritten?: number } };
@@ -184,8 +189,8 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
       }
     }
     if (HOST === 'cloudflare') {
-      expect(rec.read, 'recommendations rows_read').toBeLessThanOrEqual(300);
-      expect(claim.read, 'claim rows_read').toBeLessThanOrEqual(300);
+      expect(rec.read, 'recommendations rows_read').toBeLessThanOrEqual(ROWS_READ_BOUND);
+      expect(claim.read, 'claim rows_read').toBeLessThanOrEqual(ROWS_READ_BOUND);
       expect(webhook.read, 'push rows_read').toBeLessThan(50);
     }
   });
@@ -230,15 +235,15 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
     await seedHistoricalChainRuns(past.id, 'docs:T-180', 'old-179');
     const claim = await measure(() => claimItem('vm-a', idle.secret));
     expect(claim.value).toMatchObject({ status: 200, json: { ticket_id: 'docs:T-1' } });
-    if (HOST === 'cloudflare') expect(claim.read, 'history-populated claim rows_read').toBeLessThanOrEqual(300);
+    if (HOST === 'cloudflare') expect(claim.read, 'history-populated claim rows_read').toBeLessThanOrEqual(ROWS_READ_BOUND);
 
     await setClock(now + 14 * 60_000);
     expect((await beat('vm-a', idle.secret)).status).toBe(200);
     await setClock(now + 15 * 60_000);
     await tick();
-    const reports = await withCore((c) => c.conditions.list('docs', { open: true, type: 'baton' }).conditions);
-    expect(reports.filter((n) => n.type === 'baton.unclaimable')).toMatchObject([
-      { ticket_id: 'docs:T-180', detail: { codes: [{ code: 'chain', count: 1 }] } },
+    const report = await withCore((c) => c.queueHealth.report('docs', c.now(), []));
+    expect(report.legs.filter((leg) => leg.codes.length)).toMatchObject([
+      { ticket_id: 'docs:T-180', codes: [{ code: 'chain', count: 1 }] },
     ]);
   });
 
@@ -256,13 +261,33 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
 
     const claim = await measure(() => claimItem('vm-a', idle.secret));
     expect(claim.value).toMatchObject({ status: 200, json: { ticket_id: 'docs:T-1' } });
-    if (HOST === 'cloudflare') expect(claim.read, 'seat-limited claim rows_read').toBeLessThanOrEqual(300);
+    if (HOST === 'cloudflare') expect(claim.read, 'seat-limited claim rows_read').toBeLessThanOrEqual(ROWS_READ_BOUND);
 
     // The later leg passed at claim time, before T-1 took the last free seat.
     expect(await observedCode('docs:T-180')).toEqual([{ code: null }]);
     const other = await register('test');
     expect(await claimItem('test', other.secret, { ticket_id: 'docs:T-180' }))
       .toMatchObject({ json: { code: 'capacity-full', capability: 'authentication' } });
+  });
+
+  it('reads only refused ticket IDs for queue evidence on a successful preferred claim', async () => {
+    await setClock(Date.now() + 3_600_000);
+    const { git, idle } = await busyBoard();
+    git.add('FITS').place('FITS', placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
+    expect((await git.post()).status).toBe(200);
+    const claim = await measure(() => claimItem('vm-a', idle.secret, { prefer: [
+      { ticket_id: 'docs:T-180' }, { ticket_id: 'docs:FITS' }, { ticket_id: 'docs:T-179' },
+    ] }));
+    expect(claim.value).toMatchObject({ status: 200, json: { ticket_id: 'docs:FITS' } });
+    const reads = claim.log.filter((q) => q.sql.includes('FROM observed_queue'));
+    expect(reads).toHaveLength(1);
+    const [read] = reads;
+    expect(read.params.at(-1)).toBe(JSON.stringify(['docs:T-180']));
+    const plan = await rows<{ detail: string }>(`EXPLAIN QUERY PLAN ${read.sql}`, ...read.params);
+    expect(plan.map((p) => p.detail)).toEqual(expect.arrayContaining([expect.stringMatching(/SEARCH t USING .*\(id=\?\)/)]));
+    if (HOST === 'cloudflare') expect(read.cursor.rowsRead).toBeLessThan(30);
+    expect(await observedCode('docs:T-180')).toEqual([{ code: 'missing-capability' }]);
+    expect(await observedCode('docs:T-179')).toEqual([]);
   });
 
   it.each([false, true])('samples a floored tenant within budget (ticket reaches the floor: %s)', async (reachesFloor) => {
@@ -280,7 +305,7 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
     await seedPolicyFloor({ repository_id: 'baton', name: 'floor', guarantees: '["human-gates-hardware"]', remove_by: 'human', added_by: 'test', added_at: now });
     const claim = await measure(() => claimItem('vm-a', idle.secret));
     expect(claim.value).toMatchObject({ status: 200, json: { ticket_id: 'docs:T-1' } });
-    if (HOST === 'cloudflare') expect(claim.read, 'floored tenant claim rows_read').toBeLessThanOrEqual(300);
+    if (HOST === 'cloudflare') expect(claim.read, 'floored tenant claim rows_read').toBeLessThanOrEqual(ROWS_READ_BOUND);
     expect(await observedCode('docs:T-180')).toEqual([{ code: reachesFloor ? 'floor-broken' : null }]);
   });
 
@@ -307,8 +332,8 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
     const claim = await measure(() => claimItem('vm-a', idle.secret));
     expect(claim.value).toMatchObject({ status: 200, json: { ticket_id: 'docs:T-1' } });
     if (HOST === 'cloudflare') {
-      expect(read.read, 'full lane recommendation rows_read').toBeLessThanOrEqual(300);
-      expect(claim.read, 'full lane claim rows_read').toBeLessThanOrEqual(300);
+      expect(read.read, 'full lane recommendation rows_read').toBeLessThanOrEqual(ROWS_READ_BOUND);
+      expect(claim.read, 'full lane claim rows_read').toBeLessThanOrEqual(ROWS_READ_BOUND);
     }
   });
 
@@ -379,7 +404,7 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
     if (expires) expect(advanceCount).toBe(1);
     expect(claim.value).toMatchObject({ status: 200, json: { ticket_id: expected } });
     if (HOST === 'cloudflare' && (expedited === 50 || expires)) {
-      expect(claim.read, '50-expedited cold claim rows_read').toBeLessThanOrEqual(300);
+      expect(claim.read, '50-expedited cold claim rows_read').toBeLessThanOrEqual(ROWS_READ_BOUND);
     }
   });
 
@@ -435,7 +460,7 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
     expect(plan.some((p) => p.detail.includes('TEMP B-TREE'))).toBe(false);
     if (HOST === 'cloudflare') {
       // Includes the observation response's mandatory 181 ticket versions, not just board POST.
-      expect(rec.read, 'no-match recommendation rows_read').toBeLessThanOrEqual(300);
+      expect(rec.read, 'no-match recommendation rows_read').toBeLessThanOrEqual(ROWS_READ_BOUND);
       // Cold refusals now explain the whole visible ready set (181 legs), not just the indexed
       // candidates. The warm budget still guards against re-reading any of that set per beat.
       expect(cold.read).toBeLessThan(2900);
