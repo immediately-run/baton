@@ -3980,3 +3980,16 @@ session's commands since 00:00 with this log and with GitHub.
   - B-492's next run-tests leg and its open condition stay as they are: nothing closes a ticket a person merged until B-404's `merged-by-hand` runs.
   - Not merged: no other open PR was clean, green and approved at its head. #832, #830, #797 and #703 are approved, but they conflict with `main`.
 - **Autonomous handling:** B-474 and B-598, as in the 18:10 entry.
+
+## 2026-12-13 20:45 — B-598 and B-608 expedited at the owner's word
+
+- **Host:** none (a Claude Code cloud session, `session_01DYatRj1wrGggu81FfDKmhj`, through the proxy's owner credential)
+- **Tickets:** B-598, B-608
+- **Why it was needed:** #894 ranked both first (`order` 0.5 and 0.6) and the sync posted them at 19:08. At 19:20 both were `ready` with no leg run and no holder. bering held four tickets, three of them ranked 91, 146 and 200, and vltava2 held one. Rank decides what a runner asks for next and takes back no claim already held. Both tickets read `failed_rule: max-claims` under the session's credential, which the session took to mean the claimants were at their limit; it did not confirm that. The Baton Runner cloud session asked the owner for the two expedites, and the owner passed the request to this session.
+- **Resolution:**
+  - `POST /v1/repositories/baton/tickets/B-598/overrides` and the same for B-608, each with `{"expedite": true}`. Both answered `ok`, and both then led the ready list.
+  - No other ticket was expedited, so the two are inside the expedite lane's bound of two active claims.
+  - vltava2 started B-598's `reconcile` leg at 20:49. B-608 was `ready` and unclaimed at 20:50.
+  - The time above is within a few minutes: no read this credential has shows when an override was set.
+  - To undo: the same call with `{"expedite": false}`, or `baton ticket expedite <id> --clear`.
+- **Autonomous handling:** no ticket yet. Whether either ticket would have been claimed at the next free claim on its rank alone was not tested, so this entry does not show that rank failed.
