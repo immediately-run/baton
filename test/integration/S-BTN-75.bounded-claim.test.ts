@@ -6,7 +6,7 @@ it('S-BTN-75 filters by queued leg without poisoning the ordinary claim memo', a
   const git = new Git();
   git.add('A', {}, placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
   git.add('B', {}, placed('filed', [], [['implement', 'ready']]));
-  expect((await git.post()).status).toBe(200);
+  expect((await git.postWithHistory(['A'])).status).toBe(200);
   await cutover();
   const worker = await register('vm-a');
   const claim = (legs?: string[]) => claimItem('vm-a', worker.secret, legs ? { legs } : {});

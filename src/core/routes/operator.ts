@@ -1,46 +1,58 @@
 import type { BatonCore } from '../baton';
-import { bodyMatches, matchActions } from '../actions';
+import { admitsSession, bodyMatches, matchActions } from '../actions';
 import { logEvent } from '../db';
 import { BatonError, json, readJson } from '../http';
 import { authorize } from '../reads/kit';
-import { checkAccept, checkConfirm, checkResync } from '../validate';
+import { checkAccept, checkConditionResolve, checkConfirm, checkResync } from '../validate';
 import { liveRepoParam, pathSegment, qualifiedTicket, ticketOf } from './kit';
 
 const RESYNC_WINDOW_MS = 30_000;
 
 /** S-BTN-323: both surfaces use the same validators and write transactions. */
-export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'runners' | 'claims' | 'cutover' | 'registry' | 'scope' | 'sql' | 'now' | 'queueSync'>, req: Request, url: URL, owner: string, role: 'administrator' | 'owner' | 'session'): Promise<Response | null> {
+export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'runners' | 'claims' | 'cutover' | 'registry' | 'scope' | 'sql' | 'now' | 'queueSync'>, req: Request, url: URL, owner: string, role: 'administrator' | 'owner' | 'session', shared = false): Promise<Response | null> {
   if (req.method !== 'POST') return null;
-  const candidates = matchActions(req.method, url.pathname).filter(({ action }) => action.ui?.route);
+  const candidates = matchActions(req.method, url.pathname).filter(({ action }) => action.ui);
   if (!candidates.length) return null;
+  // The signed resolve route also supports legacy decisions; leave its request intact.
+  const resolve = candidates[0].action.id === 'ticket.resolve';
+  const dashboardPath = url.pathname.startsWith('/v1/ui/');
+  if (resolve && !dashboardPath) {
+    if (role === 'session') throw new BatonError('forbidden', 'use the dashboard resolve route');
+    return null;
+  }
   const body = await readJson(req);
   const matched = candidates.filter(({ action }) => bodyMatches(action.http.match, body));
-  if (matched.length !== 1) throw new BatonError('invalid-params', 'the body must select exactly one action');
+  // The overrides routes also accept applying both registered writes atomically.
+  const overrideIds = new Set(matched.map(({ action }) => action.id));
+  const combinedOverride = matched.length === 2 && overrideIds.has('ticket.expedite')
+    && (overrideIds.has('ticket.hold') || overrideIds.has('ticket.unhold'));
+  if (matched.length !== 1 && !combinedOverride) throw new BatonError('invalid-params', 'the body must select exactly one action');
   const hit = matched[0];
   const { action, params } = hit;
+  if (action.id === 'ticket.resolve') {
+    if (role !== 'session' || !admitsSession(action, 'administrator')) throw new BatonError('forbidden', 'a dashboard session is required');
+    const input = checkConditionResolve(body, Number(params.condition));
+    return json(core.store.transaction(() => core.claims.resolveCondition(`admin:${owner}`, null, input)));
+  }
   const scoped = params.repository !== undefined;
   const retryBatch = action.id === 'owner.resolve-all';
-  if (retryBatch && (url.pathname.startsWith('/v1/owner/') !== (role === 'owner'))) {
+  if (!shared && retryBatch && (url.pathname.startsWith('/v1/owner/') !== (role === 'owner'))) {
     throw new BatonError('forbidden', 'this credential cannot answer retry decisions on this route');
   }
-  if (role !== 'session' && !retryBatch && scoped !== (role === 'owner')) {
+  if (role !== 'session' && !shared && !retryBatch && scoped !== (role === 'owner')) {
     throw new BatonError('forbidden', 'this key cannot call this action on this route');
   }
   const tx = <T>(f: (repo?: string) => T): T => core.store.transaction(() => {
-    let id: string | undefined;
-    let accessible = true;
-    if (scoped) {
-      ({ id } = liveRepoParam(core.registry, pathSegment(params.repository)));
-      accessible = (role !== 'owner' && retryBatch) || core.admin.owns(owner, id);
-    }
+    const repo = scoped ? liveRepoParam(core.registry, pathSegment(params.repository), shared && action.id === 'repo.resync' && role !== 'owner'
+      ? () => ['forbidden', 'this repository is not yours or does not exist'] : undefined).id : undefined;
+    if (repo !== undefined && role === 'owner' && !core.admin.owns(owner, repo)) throw new BatonError('forbidden', `this key does not own ${repo}`);
     const principal = role === 'session' ? { kind: 'session', role: 'administrator' } as const
       : { kind: 'key', role: role === 'administrator' ? 'admin' : 'owner' } as const;
-    // Today's administrator sessions reach all live repositories. The handlers still
-    // resolve and validate targets that come from the body or a qualified ticket id.
-    const target = !accessible ? 'inaccessible' : scoped || role === 'session' ? 'repository' : 'instance';
-    authorize(principal, action, target);
-    if (action.effect === 'destructive') checkConfirm(body);
-    return f(id);
+    // Unscoped shared routes validate targets in their handlers (runner messages and scope findings).
+    const target = scoped || role === 'session' || (shared && role === 'owner') ? 'repository' : 'instance';
+    for (const { action } of matched) authorize(principal, action, target);
+    if (matched.some(({ action }) => action.effect === 'destructive')) checkConfirm(body);
+    return f(repo);
   });
   const number = (raw: string) => {
     if (!/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw))) throw new BatonError('not-found', 'no such id');
@@ -51,7 +63,10 @@ export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'r
   }
   // Messages and overrides share a path and their existing validators read the whole body.
   if (['leg.stop', 'runner.status-request', 'runner.wind-down'].includes(action.id)) {
-    return json(tx((repo) => core.runners.sendMessage(owner, body, repo === undefined ? undefined : { repository: repo, owns: (id) => core.admin.owns(owner, id) })));
+    const runner = shared ? number(params.to_runner_id) : undefined;
+    return json(tx((repo) => core.runners.sendMessage(owner, body, role === 'owner' ? {
+      repository: repo, owns: (id) => core.admin.owns(owner, id), live: (id) => !!core.registry.live(id),
+    } : undefined, runner)));
   }
   if (action.id === 'claim.force-reap') {
     return json(tx(() => core.claims.forceReap(owner, number(params.claim), body)));
@@ -90,7 +105,10 @@ export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'r
   if (action.id === 'scope.resolve') {
     const id = number(params.finding);
     return json(tx((repo) => {
-      if (!core.scope.resolve(id, `owner:${owner}`, repo)) throw new BatonError('not-found', `no open scope finding ${id}`);
+      if (!core.scope.resolve(id, `owner:${owner}`, (target) => (repo === undefined || repo === target)
+        && (role !== 'owner' || (!!core.registry.live(target) && core.admin.owns(owner, target))))) {
+        throw new BatonError('not-found', `no open scope finding ${id}`);
+      }
       return { ok: true };
     }));
   }

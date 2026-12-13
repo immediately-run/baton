@@ -15,7 +15,7 @@ import { builtinExecutor, type ExecOptions } from '../../src/runner/executor';
 import { KEY_HOLD } from '../../src/shared/mask.mjs';
 import {
   FAILURE_DETAIL_MAX, MIN_SECRET_BYTES, SECRET_NAME_EXACT, SECRET_NAME_SUFFIXES, createLegMasker, failureDetail, holdLiteralTail,
-  maskLegOutput, namesASecret, readMaskEnv, runnerConfigPath, secretValues, underBatonDirectory,
+  maskLegOutput, maskStderrLine, maskedOutputsJson, namesASecret, readMaskEnv, runnerConfigPath, secretValues, underBatonDirectory,
 } from '../../src/runner/mask';
 
 const KEY = 'sk-ant-api03-AbCdEfGhIjKlMn';
@@ -27,6 +27,44 @@ function maskLines(literals: string[], lines: string[]): string {
   const sink = createLegMasker(literals);
   return [...lines.map((line) => sink.push(line)), sink.flush()].filter(Boolean).join('\n');
 }
+
+describe('S-BTN-378 refused-output JSON masking', () => {
+  it('redacts a composite literal spanning object fields and preserves its siblings', () => {
+    const value = { accepted: true, rejected: false };
+    const literal = 'true,"rejected":false';
+    const result = maskedOutputsJson([{ value, other: 42 }, { value: 'next' }], [literal]);
+    expect(result).not.toContain(literal);
+    expect(JSON.parse(result)).toEqual([{ value: '***', other: 42 }, { value: 'next' }]);
+  });
+
+  it('checks escaped literals and preserves the array shape when the root matches', () => {
+    const value = '\\archive';
+    expect(JSON.parse(maskedOutputsJson([{ value, other: 42 }], ['\\\\archive']))).toEqual([{ value: '***', other: 42 }]);
+    const outputs = [{ value: 111 }, { value: 222 }];
+    expect(JSON.parse(maskedOutputsJson(outputs, [JSON.stringify(outputs)]))).toEqual([]);
+  });
+
+  it('preserves independent envelopes around overlapping cross-entry matches', () => {
+    const first = { value: 'keep before' };
+    const last = { value: 'keep after' };
+    const affected = [{ value: 111 }, { value: 222 }, { value: 333 }];
+    const literals = [affected.slice(0, 2), affected.slice(1)].map((pair) => JSON.stringify(pair).slice(1, -1));
+    const result = maskedOutputsJson([first, ...affected, last], literals);
+    for (const literal of literals) expect(result).not.toContain(literal);
+    expect(JSON.parse(result)).toEqual([first, last]);
+  });
+
+  it('rechecks literals made adjacent by an envelope removal', () => {
+    const before = { value: 'before' };
+    const after = { value: 'after' };
+    const removed = [{ value: 314159 }, { value: 265358 }];
+    const independent = { value: 'keep' };
+    const literals = [removed, [before, after]].map((pair) => JSON.stringify(pair).slice(1, -1));
+    const result = maskedOutputsJson([before, ...removed, after, independent], literals);
+    for (const literal of literals) expect(result).not.toContain(literal);
+    expect(JSON.parse(result)).toEqual([independent]);
+  });
+});
 
 describe('class 7 by name (R-BTN-144; S-BTN-98, redaction slice)', () => {
   it('the five endings and PGPASSWORD, exactly as the environment spells them — case-sensitive', () => {
@@ -54,6 +92,12 @@ describe('class 7 by name (R-BTN-144; S-BTN-98, redaction slice)', () => {
     expect(maskLegOutput(`key is ${KEY}, twice ${KEY}`, secrets)).toBe('key is ***, twice ***');
     expect(maskLegOutput('Authorization: Bearer bmr_abc123DEF and bps_xyz-1', secrets)).toBe('Authorization: Bearer *** and ***');
     expect(maskLegOutput('-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY-----', secrets)).toBe('***\n***\n***');
+  });
+
+  it.each(['\n', '\r\n'] as const)('S-BTN-119: a key banner with frame %j displays as one redaction', (frame) => {
+    const label = 'key source: ';
+    const line = `${label}-----BEGIN OPENSSH PRIVATE KEY-----`;
+    expect(maskStderrLine(line, frame, [])).toBe(`${label}***`);
   });
 
   it('a secret holding a replacement pattern\'s own characters (`$&`) is masked as it stands', () => {

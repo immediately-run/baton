@@ -1,0 +1,45 @@
+---
+title: "B-455 — An idle runner names a failed capability check, where it knows one failed"
+id: B-455
+project: baton
+status: available
+updated: 2026-12-01
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 1161
+description: "B-244's last part: rule 4's refusal attributes a missing capability to a failed check, which needs B-245's checks."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on:
+  - B-245
+---
+
+**Brief:** the owner, 2026-12-01 (in a Claude Code session on bering), asked "B-146, B-336 and B-244: may I file new tickets for what's left of each, so 0.1 isn't deadlocked?": "Yes". B-244 itself says "Failed-check attribution depends on B-245", which waits on B-21.
+
+**Spec:** [BATON_SPEC §5.6](../spec/BATON_SPEC/05-courses.md#sec-5-6) ([R-BTN-121](../spec/BATON_SPEC/05-courses.md#sec-5-6)), [BATON_SPEC §6.7](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-7) ([R-BTN-99](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-7)).
+
+**Depends on:** B-245.
+
+### What to build
+
+The idle refusal's rule 4 gate names, for this runner, each required capability it stopped declaring after a failing check. A capability never declared or not granted is named as missing and not as failed.
+
+### Exit criteria
+
+- [ ] A scenario: a runner whose capability check failed reads so on its idle line; one that never declared the capability does not. `npm test` and `npm run typecheck` green.
+
+### Trust
+
+What the runner declares about itself, shown to it alone and to its owner (R-BTN-99).
+
+### Invariants
+
+- The reason is advice; the gates are unchanged.
+
+## Status
+
+_filed 2026-12-01. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._

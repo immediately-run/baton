@@ -1,29 +1,36 @@
+import { attestationPins } from './fido';
 // baton.ts — the host-neutral composition root (R-BTN-55): wire the core modules to the
 // host's ports and sequence startup, requests and the alarm. The front verifies what it can;
 // signed requests finish verification in the core before their route acts.
 import { MIGRATIONS } from '../migrations';
 import { versionedStore, type VersionedStore } from './stateVersion';
 import { servedClientVersions, withClientVersions } from './http';
+import { routedPath, usesRepositoryPrefix } from './arenaRoutes';
+import { REPOSITORY_ID } from './validate';
 import type { BoardPayload } from './board';
 import { Stations } from './stations';
 import { Questions } from './questions';
 import { OutsideWork, EVIDENCE_TYPE } from './outsideWork';
 import { Conditions } from './conditions';
+import { RunnerFaults } from './runnerFaults';
+import { QueueHealth } from './queueHealth';
 import { Admin } from './admin';
 import { batonNow } from '../shared/baton.mjs';
 import { RunnerApi } from './runnerApi';
 import { Claims } from './claims';
-import { forgeScope } from './forgeScope';
+import { NoProgress } from './noProgress';
 import { Cutover } from './cutover';
 import { Mirror } from './mirror';
 import { hiddenSessionLink } from './links';
 import { Courses } from './courses';
 import { Observations } from './observations';
 import { Sequences } from './sequences';
-import { Webhooks } from './webhook';
+import { Webhooks, webhookRotation } from './webhook';
 import { dispatchToken, forgeSecrets } from './forgeSecrets';
 import { SyncWants } from './syncWants';
 import { Stats } from './stats';
+import { Soak } from './soak';
+import { liveClaimRunners, type LiveClaimRunner } from './runnerLiveness';
 import { Blocks } from './blocks';
 import { Resources } from './resources';
 import { Notices } from './notices';
@@ -44,9 +51,12 @@ import type { ForgeDispatch, Ports, Row, Workflow } from './ports';
 import { board, rowsFor, sendDispatch } from './sync';
 import { adminView, boardView, grantsView, keysNotice, stateView, unsignedControlView } from './views';
 import { dispatchRoute } from './routes';
+import { readGitHubRelease } from './githubRelease';
+import type { ReadRelease } from './repoReleaseNeeds';
 import { humanBreakGlass } from './routes/principal';
 
 const ALARM_EVERY_MS = 60_000; // §3: one alarm, every 60 seconds
+type ServiceSample = { at: number; exact: boolean };
 
 export class BatonCore {
   /** The clock (R-BTN-32). Tests replace it; nothing else here reads the time. */
@@ -56,6 +66,7 @@ export class BatonCore {
 
   readonly runners: RunnerApi;
   readonly claims: Claims;
+  readonly noProgress: NoProgress;
   readonly cutover: Cutover;
   readonly mirror: Mirror;
   readonly registry: Registry;
@@ -68,6 +79,7 @@ export class BatonCore {
   readonly stations: Stations;
   readonly admin: Admin;
   readonly stats: Stats;
+  readonly soak: Soak;
   readonly blocks: Blocks;
   readonly resources: Resources;
   readonly notices: Notices;
@@ -76,7 +88,7 @@ export class BatonCore {
   /** R-BTN-149 (B-238): the alarm's prunes. */
   readonly retention: Retention;
   /** §13.1 (B-4, R-BTN-113): the administrators' instance settings — `link_hosts`,
-   *  `session_hosts` and `check_app_id` — behind `PUT /v1/admin/settings`. */
+   *  `session_hosts` and `recommended_client` — behind `PUT /v1/admin/settings`. */
   readonly instance: InstanceSettings;
   /** §4.4 (B-126, R-BTN-194): each ticket's provenance — who last pushed its body. */
   readonly provenance: Provenance;
@@ -86,6 +98,7 @@ export class BatonCore {
   /** §7.1 (R-BTN-160, R-BTN-195; B-234): the raised conditions — the report route, the
    *  Needs-you list, and the run's end closing its open `interact`. */
   readonly conditions: Conditions;
+  readonly queueHealth: QueueHealth;
   /** §12.8 (B-145): the repository policies, their floors, their guarantees. */
   readonly policies: Policies;
   /** §2.3 (R-BTN-87; R3-1258): the envelope's figures, its crossings and the day's usage
@@ -122,10 +135,11 @@ export class BatonCore {
     this.deprecated = new Deprecated(this.store);
     this.outside = ports.gate ? (work) => ports.gate!.outside(work) : (work) => work();
     const store = this.store;
-    this.registry = new Registry({ store, now: () => this.now(), secretForge: (repository) => forgeSecrets(ports.config)[repository]?.forge, ensurePolicy: (repository, forge) => this.policies.ensure(repository, forge) });
+    this.registry = new Registry({ store, now: () => this.now(), forgeSecretEntry: (repository) => forgeSecrets(ports.config)[repository],
+      ensurePolicy: (repository, forge) => this.policies.ensure(repository, forge), humanBreakGlass: () => this.humanBreakGlass() });
     // §12.8 (B-145): the policy store, before everything that reads a knob — the claims' floor
     // rule, the heartbeat's reports and pins, the owner routes' approver checks.
-    this.policies = new Policies({ store, now: () => this.now(), releaseForFloor: (repository) => this.claims.releaseForFloor(repository) }, ports.config.BATON_HUMAN_KEY);
+    this.policies = new Policies({ store, now: () => this.now(), releaseForFloor: (repository) => this.claims.releaseForFloor(repository) }, ports.config.BATON_HUMAN_KEY, attestationPins(ports.config));
     // R3-1258: the capacity envelope (R-BTN-87) and owner state (R-BTN-88).
     this.capacity = new Capacity({ store, now: () => this.now(), config: ports.config });
     this.syncWants = new SyncWants({ store, now: () => this.now() });
@@ -155,11 +169,11 @@ export class BatonCore {
     this.notices = new Notices({ store, now: () => this.now() });
     this.history = new History({ store, now: () => this.now() });
     this.retention = new Retention({ store, now: () => this.now(), sealed: () => this.ownerState.sealedAt() != null, outside: this.outside });
-    // B-4 (§13.1, R-BTN-113): the instance settings, before the runner calls and the claims that
-    // read the session-host allowlist.
+    // B-4: initialize the instance settings before the runner calls and claims that read the
+    // session-host allowlist (R-BTN-113).
     this.instance = new InstanceSettings({ store, now: () => this.now(), config: ports.config });
     // B-126 (R-BTN-194): ticket provenance, read from the push deliveries the webhooks record.
-    this.provenance = new Provenance({ store });
+    this.provenance = new Provenance({ store }, ports.config.BATON_PROVENANCE_IDENTITIES);
     const decisionRows = (ticket: string, ids: string[], kind: 'decision-opened' | 'decision-answered', at?: number) => {
       for (const id of ids) this.history.record(ticket, { kind, detail: { decision: id } }, at);
     };
@@ -172,39 +186,50 @@ export class BatonCore {
     // R-BTN-79: each leg's queue, counted where membership changes; a leg over its bound warns.
     this.queues = new Queues({ store, now: () => this.now(), held: (ticket) => this.blocks.isHeld(ticket),
       graph: (repo, course) => this.stations.graph(repo, course), notices: this.notices });
-    this.resources = new Resources({ store, now: () => this.now(), blocks: this.blocks, deprecated: this.deprecated });
+    this.resources = new Resources({ store, now: () => this.now(), deprecated: this.deprecated });
     this.admin = new Admin({ store, deprecated: this.deprecated, now: () => this.now(), registry: this.registry, adminKeys: () => ports.adminKeys.list(),
       accessIdentities: () => ports.accessIdentities?.read() ?? '', origin: ports.config.BATON_ORIGIN,
       dispatchSync: (repository) => want({ repository, kind: 'sync' }), fleetChanged: () => this.blocks.recount(), notices: this.notices,
-      dependencyVisibilityChanged: () => this.blocks.refreshPrerequisiteVisibility(),
+      dependencyVisibilityChanged: () => this.blocks.refreshPrerequisiteVisibility(), barsChanged: (repo) => this.noProgress.settleRepository(repo),
       policies: this.policies, humanBreakGlass: () => this.humanBreakGlass(), reapForRetire: (repository, actor) => this.claims.retireReaps(repository, actor),
       conditionsForRetire: (repository) => this.conditions.retired(repository) });
-    this.stations = new Stations({ store, now: () => this.now(), requiredBars: (repo) => this.admin.requiredBars(repo), history: this.history });
+    this.stations = new Stations({ store, now: () => this.now(), requiredBars: (repo) => this.admin.requiredBars(repo) });
     // R-BTN-116: a person leg's question and answer. Its arrival moves the ticket as a claim's
     // does — the queues' membership follows (R-BTN-79), the blocks are re-evaluated (R-BTN-75),
     // a sync is asked (R-BTN-73) — and what it may not apply it records, never refusing (R-BTN-39).
-    this.questions = new Questions({ store, now: () => this.now(), graph: (repo, course) => this.stations.graph(repo, course), history: this.history,
-      queued: (ticket) => this.queues.touch(ticket), reevaluate: (ticket) => this.blocks.positionChanged(ticket), isHeld: (ticket) => this.blocks.isHeld(ticket),
+    this.questions = new Questions({ store, restartRuns: (ticket, leg) => this.claims.restartRuns(ticket, leg), now: () => this.now(), graph: (repo, course) => this.stations.graph(repo, course), history: this.history,
+      queued: (ticket) => this.queues.touch(ticket), reevaluate: (ticket) => {
+        if (this.conditions.dependencyEnded(ticket)) this.conditions.settleDependencies(repositoryOf(ticket), ticket);
+        this.noProgress.settle(ticket);
+        this.blocks.positionChanged(ticket);
+      }, isHeld: (ticket) => this.blocks.isHeld(ticket),
       closeMissingNext: (ticket, at) => this.conditions.closeMissingNext(ticket, at),
       contractWaits: (repo, at, ticket) => this.conditions.contractWaits(repo, at, ticket),
       linkBases: (ticket) => this.blocks.linkBases(ticket), answersFrom: (repo) => this.policies.current(repo)?.policy.inputs.answers ?? 'git',
       dispatch: (kind, ticketId) => want({ repository: repositoryOf(ticketId), kind }) });
     this.outsideWork = new OutsideWork({ store, now: () => this.now(), graph: (repo, course) => this.stations.graph(repo, course),
-      record: (id, row) => this.history.record(id, row), held: (id) => this.blocks.isHeld(id), changed: (id) => this.blocks.write([id]),
+      record: (id, row) => this.history.record(id, row), held: (id) => this.blocks.isHeld(id), changed: (id) => {
+        this.noProgress.settle(id);
+        this.blocks.positionChanged(id);
+      },
       settleDeferredTerminal: (id) => this.claims.clearAutomaticRetry(id),
       admits: (repo, type) => this.policies.current(repo)?.policy.attestations[type]?.includes('sync') ?? (type === EVIDENCE_TYPE) });
     // B-234 (R-BTN-160, R-BTN-195): the raised conditions — a course's own vocabulary decides a
     // disposition (never the runner's word), a `suspend` url keeps only under R-BTN-92's link
     // bases (as a question's), and the Needs-you and list reads a delivery runner polls.
     this.conditions = new Conditions({ store, now: () => this.now(), graph: (repo, course) => this.stations.graph(repo, course), history: this.history,
-      linkBases: (ticket) => this.blocks.linkBases(ticket) });
-    this.claims = new Claims({ store, now: () => this.now(), random: (n) => this.random(n), stations: this.stations, admin: this.admin, blocks: this.blocks, history: this.history, resourceReadings: this.resources,
-      schema: (repo, id) => this.courses.schema(repo, id), intake: (repo, course) => this.queues.intake(repo, course),
+      linkBases: (ticket) => this.blocks.linkBases(ticket), conditionBlocks: (ticket) => this.blocks.write([ticket], ['condition']) });
+    this.noProgress = new NoProgress(store, this.conditions, (repo, course) => this.stations.graph(repo, course), () => this.now());
+    this.queueHealth = new QueueHealth(store);
+    this.claims = new Claims({ store, questions: this.questions, now: () => this.now(), random: (n) => this.random(n), stations: this.stations, admin: this.admin, blocks: this.blocks, history: this.history,
+      schema: (repo, id) => this.courses.schema(repo, id), intake: (repo, course) => this.queues.intake(repo, course), queueHealth: this.queueHealth,
       dispatch: (kind, ticketId) => want({ repository: repositoryOf(ticketId), kind }) ,
       policies: this.policies, forgeOf: (repo) => this.registry.get(repo)?.forge ?? DEFAULT_FORGE, scope: this.scope, deprecated: this.deprecated,
-      conditions: this.conditions, sessionHosts: () => this.instance.sessionHosts(), outsideWork: this.outsideWork });
+      conditions: this.conditions, runnerFaults: new RunnerFaults(store, () => this.now(), this.conditions),
+      sessionHosts: () => this.instance.sessionHosts(), outsideWork: this.outsideWork, noProgress: this.noProgress });
     this.cutover = new Cutover({ store, now: () => this.now(), held: (ticket) => this.blocks.held(ticket, true) });
     this.stats = new Stats(store, this.queues);
+    this.soak = new Soak(store, this.stations);
     this.mirror = new Mirror({ store, now: () => this.now(), held: (ticket) => this.blocks.held(ticket, true) });
     this.runners = new RunnerApi({ store, config: ports.config, now: () => this.now(), fenced: (w, inc, id) => this.claims.fenced(w, inc, id),
       legFinished: (w, id, seq) => this.claims.legFinished(w, id, seq),
@@ -247,7 +272,8 @@ export class BatonCore {
     // A trailing webhook dispatch owed from before a restart keeps its time (round 1, 1-A-4);
     // so do a trailing unblocked dispatch and the next reading to lapse (R-BTN-76, R-BTN-77).
     await this.armBy(this.webhooks.nextTrailing());
-    await this.armBy(this.webhooks.nextDue());
+    const syncDue = this.webhooks.nextDue();
+    if (syncDue !== null) await this.armBy(Math.max(syncDue, this.now()));
     await this.armBy(this.blocks.nextDue());
     await this.armBy(this.resources.nextLapse());
     // R-BTN-90 (B-234): a claim deadline armed before a restart still wakes the alarm.
@@ -302,6 +328,24 @@ export class BatonCore {
     this.store.transaction(() => this.queueSync({ repository, kind: 'sync', own: true }));
   }
 
+  /** R-BTN-136: report a staged rotation that expired without confirmation (S-BTN-339). */
+  private checkWebhookRotation(now: number): number | null {
+    const secret = this.ports.webhookSecret ? this.ports.webhookSecret() : this.ports.config.BATON_GITHUB_WEBHOOK_SECRET;
+    const stage = webhookRotation(secret);
+    const deadline = stage && stage !== 'invalid' && stage.until === null ? stage.pendingUntil : null;
+    const type = 'baton.webhook-rotation-expired';
+    if (deadline !== null && deadline <= now) {
+      for (const { id } of this.sql<{ id: string }>("SELECT id FROM repositories WHERE retired_at IS NULL AND forge = 'github'")) {
+        this.conditions.notifyCore(id, type, null, { expired_at: deadline || null });
+      }
+    } else {
+      for (const { repository_id } of this.sql<{ repository_id: string }>("SELECT repository_id FROM conditions WHERE type = ? AND outcome = 'open'", type)) {
+        this.conditions.closeCore(repository_id, type, null);
+      }
+    }
+    return deadline !== null && deadline > now ? deadline : null;
+  }
+
   /** Needs you (S-BTN-56): late syncs and mirrors, and dispatch or webhook secrets missing. */
   syncNeedsYou(now: number, repository?: string) {
     const config = this.ports.config;
@@ -324,24 +368,21 @@ export class BatonCore {
     return { ...this.syncWants.needsYou(now, repository), forge_secret_missing: missing };
   }
 
-  /** Dispatch these repositories' syncs after the response; a failure waits for the webhook
-   *  path's own backstop or the schedule (R-BTN-73: never retried more than once). B-89: a
-   *  dispatch from this path — a merge, the alarm after one, another repository's delivery — is
-   *  sent whatever the repository's mode (`own`). A failure is not silently dropped: the stamp
-   *  `receive`/`dueSync` wrote stands, and the alarm's `nextDue()` sends it again at
-   *  `last_dispatch_at + SYNC_STALE_MS` (§7.1, round 4 finding 3). */
+  /** R-BTN-94: send webhook and alarm hints after commit, in every repository mode (`own`).
+   *  A failed dispatch keeps its stamp and does not reset the window. */
   syncNow(repositories: string[]) {
     if (repositories.length) this.ports.dispatch.defer(Promise.all(repositories.map((repository) => this.dispatcher({ repository, kind: 'sync', own: true }).catch(() => false))));
   }
 
-  /** B-229 (§2.1): the one alarm is kept by every request and every start, not only a start
+  /** B-229 (§2.1): the one alarm is kept by non-poll requests and every start, not only a start
    *  that finds none. An alarm that is missing, or overdue by more than two periods (a platform
    *  that gave up retrying a failing handler, or never fired it), is set again for the next
    *  period — found live: no tick ran for days while requests kept arriving, so nothing reaped.
    *  A request checks at most once a period (the read is the object's cached storage, but most
    *  requests need not make it at all); a start always checks. */
   private alarmCheckedAt = -Infinity;
-  private async keepAlarm(fromRequest = false) {
+  private soakSampledAt = -Infinity;
+  async keepAlarm(fromRequest = false) {
     const now = this.now();
     if (fromRequest && now - this.alarmCheckedAt < ALARM_EVERY_MS) return;
     this.alarmCheckedAt = now;
@@ -356,27 +397,52 @@ export class BatonCore {
     if (current == null || at < current) await this.ports.scheduler.set(at);
   }
 
-  /** B-249 (S-BTN-2): a healthy request or reaper turn establishes that Baton could serve.
-   *  Stamp at most once a period. Record any recovery and its stamp in the same transaction;
-   *  only cache the stamp after commit so ordinary conditional polls need no extra read. */
-  private serviceStamp = -Infinity;
-  private recordServing(): number {
-    const now = this.now();
-    if (now - this.serviceStamp < ALARM_EVERY_MS) return this.serviceStamp;
+  /** B-249 / B-380 (S-BTN-2): one timestamp sample and at most one invalidation per period.
+   *  Commit recovery with its sample; update the in-memory clock only after commit. */
+  private lastServedAt = -Infinity;
+  private serviceSample: ServiceSample | null = null;
+  private needsServiceWrite(now: number, sample: ServiceSample | null): boolean {
+    return !sample || now - sample.at >= ALARM_EVERY_MS || (sample.exact && now > sample.at);
+  }
+
+  private sampleServing(now: number): ServiceSample | null {
+    if (!this.needsServiceWrite(now, this.serviceSample)) return this.serviceSample;
     const last = this.sql<{ value: string }>(`SELECT value FROM baton_settings WHERE key = 'last_served_at'`)[0];
-    if (last && now - Number(last.value) < ALARM_EVERY_MS) return Number(last.value);
-    // A successful request inside the sampling period may not have moved the stamp.
-    if (last) this.claims.recoverLeases(now, now - Number(last.value) - ALARM_EVERY_MS);
+    // A leading '+' certifies no newer service. Older versions can still read the timestamp
+    // as a number; their unmarked samples are treated as uncertain.
+    const previous = last ? { at: Number(last.value), exact: last.value.startsWith('+') } : null;
+    if (!this.needsServiceWrite(now, previous)) return previous;
+
+    const rollsOver = !previous || now - previous.at >= ALARM_EVERY_MS;
+    if (previous && rollsOver) {
+      // B-380 (§9.5): the exact last service is known in memory, or from an exact sample. After
+      // a restart an uncertain sample could hide service anywhere in its window: a gap certainly
+      // over a runner's lease gets the full grace; one that may or may not be (the owner,
+      // 2026-12-04, #617: b) gets a grace capped at one sampling period from recovery.
+      const known = previous.at === this.serviceSample?.at ? this.lastServedAt : previous.exact ? previous.at : null;
+      if (known != null) this.claims.recoverLeases(now, now - known);
+      else this.claims.recoverLeases(now, now - previous.at - ALARM_EVERY_MS, now - previous.at, ALARM_EVERY_MS);
+    }
+    const sample = rollsOver ? { at: now, exact: true } : { at: previous.at, exact: false };
     this.store.liveness(() => {
       this.store.exec(`INSERT INTO baton_settings (key, value) VALUES ('last_served_at', ?)
-                       ON CONFLICT (key) DO UPDATE SET value = excluded.value`, String(now));
+                       ON CONFLICT (key) DO UPDATE SET value = excluded.value`, `${sample.exact ? '+' : ''}${sample.at}`);
     });
-    return now;
+    return sample;
+  }
+
+  /** Apply recovery before dispatch so even the first read and its ETag see the new leases. */
+  recordRequestServing(): void {
+    const now = this.now();
+    if (this.needsServiceWrite(now, this.serviceSample)) {
+      this.serviceSample = this.store.transaction(() => this.sampleServing(now));
+    }
+    this.lastServedAt = now;
   }
 
   /** §3: the one alarm, every 60 seconds — earlier when a webhook's trailing dispatch or the
    *  webhook path's own backstop is due. */
-  // @model alarmLive sha256:16f0682d650b
+  // @model alarmLive sha256:b45937d1a6ca
   async alarm(): Promise<void> {
     // R-BTN-88 (§4.8, R3-1258): a sealed Baton's alarm idles — it logs nothing and touches
     // nothing; the next period is kept armed (B-229), so the instance that imports this state
@@ -387,38 +453,42 @@ export class BatonCore {
     }
     this.syncTrailingQueued = false;
     // Re-armed first, so one failing tick never ends the cycle.
-    await this.ports.scheduler.set(this.now() + ALARM_EVERY_MS);
-    // B-89: the webhook path's own backstop, beside R-BTN-73's trailing dispatches — the App's
-    // delivery reached Baton, and a merge's sync never went. Armed at the instant the earliest
-    // stamp goes stale, so a tick that lands late does not make the send up to a minute later.
-    const stale = this.store.transaction(() => this.webhooks.dueSync());
-    this.syncNow(stale);
-    this.syncNow(this.store.transaction(() => this.webhooks.dueTrailing())
-      .filter((repository) => this.syncWants.wanted(repository, 'sync').wanted));
+    const now = this.now();
+    const sampleDue = this.soakSampledAt + ALARM_EVERY_MS;
+    // An early wakeup does not sample. Preserve the deadline so delivery jitter has its full allowance.
+    await this.ports.scheduler.set(sampleDue > now ? sampleDue : now + ALARM_EVERY_MS);
+    // R-BTN-94: the sync backstop, independent of forge deliveries and scheduled workflows.
+    const { dispatches, next } = this.store.transaction(() => this.webhooks.dueSync(sampleDue > now ? sampleDue : now + ALARM_EVERY_MS));
+    this.syncNow(this.store.transaction(() => this.webhooks.dueTrailing()));
     // B-229 (R-BTN-9): the reaper's share commits on its own, before the rest of the tick — a
     // later step that throws rolls back only itself, never the reaps (found live: twelve claims
     // held for days past their leases). A reap that could not be written is reported after
     // everything else has run, so the tick's own work is never lost to it.
     let unreaped: string[] = [];
+    let webhookExpiry: number | null = null;
     try {
+      const servingAt = this.now();
       const reaper = this.store.transaction(() => {
-        const stamp = this.recordServing();
-        return { stamp, unreaped: this.claims.alarm() };
+        const sample = this.sampleServing(servingAt);
+        return { sample, unreaped: this.claims.alarm() };
       });
-      this.serviceStamp = reaper.stamp;
+      this.serviceSample = reaper.sample;
+      this.lastServedAt = servingAt;
       unreaped = reaper.unreaped;
     } catch (e) {
+      this.syncNow(dispatches);
       this.pendingDispatch.clear();
       throw new Error(`the alarm's reaper failed: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
     }
     this.flushDispatch();
+    this.syncNow(dispatches);
     // Arm the next webhook checks after reaping. In the idle case there is no work to arm.
     const nextTrailing = this.webhooks.nextTrailing();
-    const nextBackstop = this.webhooks.nextDue();
     if (nextTrailing !== null) await this.armBy(nextTrailing);
-    if (nextBackstop !== null) await this.armBy(nextBackstop);
+    await this.armBy(next);
     this.flushPollUsage();
     let lapse: number | null = null;
+    let live: LiveClaimRunner[] = [];
     let stage = 'runners';
     try {
       this.store.transaction(() => {
@@ -433,9 +503,10 @@ export class BatonCore {
         stage = 'resources and blocks';
         lapse = this.blocks.batch(() => {
           const next = this.resources.alarm();
-          if (this.blocks.liveChanged()) this.blocks.recount();
+          live = liveClaimRunners(this.store, this.now());
+          if (this.blocks.liveChanged(live.map((r) => r.id))) this.blocks.recount();
           if (this.ownerState.frozenAt() == null) this.claims.retryExhausted(this.now());
-          this.blocks.raiseStalled(this.now());
+          this.conditions.raiseStalled(this.now());
           return next;
         });
         stage = 'blocks.expireMessages';
@@ -452,8 +523,13 @@ export class BatonCore {
         this.takeUnblocked();
         // R-BTN-80: lapsed leases and due reminders queue again; old closed notices go.
         stage = 'notices';
+        this.claims.flagUnconfirmed(this.now());
         this.notices.alarm();
         this.observations.alarm();
+        stage = 'webhook rotation';
+        webhookExpiry = this.checkWebhookRotation(now);
+        stage = 'queue health';
+        this.queueHealth.alarm(this.now(), this.conditions);
         this.provenance.prune(this.now());
         // R-BTN-81: the history of tickets closed 90 days ago goes.
         stage = 'history.purge';
@@ -475,6 +551,15 @@ export class BatonCore {
       throw new Error(`the alarm's tick failed at ${stage} (its reaps committed): ${e instanceof Error ? e.message : String(e)}`, { cause: e });
     }
     this.flushDispatch();
+    await this.armBy(webhookExpiry);
+    // Sampling uses the committed scheduling version, so an unchanged board can reuse its gates.
+    const at = this.now();
+    if (at < this.soakSampledAt || at - this.soakSampledAt >= ALARM_EVERY_MS) {
+      const version = this.store.schedulingVersion();
+      const samples = this.claims.soakCapacity(at, live, version);
+      this.store.transaction(() => this.soak.record(at, ALARM_EVERY_MS, samples, version));
+      this.soakSampledAt = at;
+    }
     await this.armBy(lapse);
     const trailing = this.syncTrailingQueued ? this.webhooks.nextTrailing() : null;
     if (trailing !== null) await this.armBy(trailing);
@@ -524,23 +609,24 @@ export class BatonCore {
 
   async fetch(req: Request): Promise<Response> {
     const url = new URL(req.url);
+    // §14 *Arena routes* (B-358): routed by `/v1/repositories/…`, whichever name it came by; the
+    // old name's use is logged once the request is served.
+    const oldPrefix = usesRepositoryPrefix(url.pathname);
+    url.pathname = routedPath(url.pathname);
     this.pendingDispatch.clear();
     this.syncTrailingQueued = false;
     const polling = req.method === 'GET' && url.pathname === '/v1/sync/wanted';
     // R-BTN-87 (R3-1258): every request the object handles counts, for the envelope's rates and
     // the day's usage (R-BTN-2).
     this.requests.count(this.now());
-    await this.keepAlarm(true);
+    if (!polling) await this.keepAlarm(true);
     try {
-      const res = await dispatchRoute(this, req, url);
+      const res = await dispatchRoute(this, req, url, polling);
       // An error answer means its transaction rolled back: nothing changed to mirror.
       if (res.ok && !polling) {
+        if (oldPrefix) this.noteRepositoryPrefix(url.pathname);
         // R-BTN-77: the unblocked dispatches this request made due, coalesced per window.
-        this.serviceStamp = this.store.transaction(() => {
-          const stamp = this.recordServing();
-          this.takeUnblocked();
-          return stamp;
-        });
+        this.store.transaction(() => this.takeUnblocked());
         this.flushDispatch();
         const trailing = this.syncTrailingQueued ? this.webhooks.nextTrailing() : null;
         await this.armBy(this.blocks.nextDue());
@@ -548,9 +634,6 @@ export class BatonCore {
         await this.armBy(this.resources.nextLapse());
       } else {
         this.pendingDispatch.clear();
-        if (res.status === 304 && this.now() - this.serviceStamp >= ALARM_EVERY_MS) {
-          this.serviceStamp = this.store.transaction(() => this.recordServing());
-        }
       }
       // R-BTN-2 (R3-1258): the rows this request's transactions wrote, counted into the day's
       // usage — after the response is built, in a quiet write that never counts itself.
@@ -580,6 +663,15 @@ export class BatonCore {
     this.pollUsage = { requests: 0, rows: 0 };
   }
 
+  /** R-BTN-371 (B-358): a served request by the old `/v1/repositories` prefix records a
+   *  `deprecated_fields` sighting once a day per arena (`api:<arena>`) — bookkeeping that moves
+   *  no version. Only a request that was served — so authorized, its arena readable — writes. */
+  private noteRepositoryPrefix(pathname: string): void {
+    const arena = /^\/v1\/repositories\/([^/]+)/.exec(pathname)?.[1];
+    const id = arena !== undefined && REPOSITORY_ID.test(arena) ? arena : null;
+    this.deprecated.sighting(this.now(), `api:${id ?? 'registry'}`, 'route.repositories');
+  }
+
   private recordUsage(polling: boolean): void {
     const rows = this.store.takeWritten();
     // A poll persists only its nonce. Roll the accounting into the next request or alarm.
@@ -596,12 +688,13 @@ export class BatonCore {
   }
 
   get config() { return this.ports.config; }
+  readRelease: ReadRelease = (target, tag, signal) => readGitHubRelease(this.config, target, tag, this.now(), signal);
   adminKeys() { return this.ports.adminKeys.list(); }
   humanBreakGlass() { return humanBreakGlass(this.ports); }
 
   private rowsFor = rowsFor;
 
-  // @model syncPost sha256:de22f143bc15
+  // @model syncPost sha256:52603d19a386
   async board(repo: Repository, p: BoardPayload, issuer: string | null = null) {
     return board(this, repo, p, this.rowsFor, issuer);
   }
@@ -611,5 +704,6 @@ export class BatonCore {
   adminView() { return adminView(this); }
   grantsView(repo: string) { return grantsView(this, repo); }
   boardView(repo: string, granted: string[] | null = null, sessionLink = hiddenSessionLink) { return boardView(this, repo, granted, sessionLink); }
+  get boardProjection() { return this.ports.boardProjection; }
   stateView() { return stateView(this); }
 }

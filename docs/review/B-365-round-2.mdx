@@ -1,0 +1,10 @@
+---
+title: B-365 review round 2
+description: Disposition of the start-time authentication and deployed key rotation findings.
+---
+
+**Reviewed head:** `f1e2ef6d9827ff882689f80661b0e965dd57541d`.
+**Verdict:** changes requested in [review round 2](https://github.com/immediately-run/baton/pull/599#pullrequestreview-6164250342).
+
+- [False recovery after a start refusal](https://github.com/immediately-run/baton/pull/599#discussion_r4780375424): structured start-time 401 and 403 refusals require the executor's authentication probe, not an idle start. S-BTN-373 verifies that the pause persists while the probe fails or is absent, and clears when the probe succeeds.
+- [Deployed key rotation](https://github.com/immediately-run/baton/pull/599#discussion_r4780375430): still an unmet exit criterion. The loopback test covers a pinned fixture that calls the request helper. The deployed Fieldhouse executor's request path is outside this ticket's `repos: [baton]`; its adoption and a disposable-credential acceptance test remain prerequisites. The exit criterion was not revised.

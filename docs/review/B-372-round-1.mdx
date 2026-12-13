@@ -1,0 +1,13 @@
+---
+title: B-372 review round 1
+description: Findings and fixes for the first review of runner course refresh across default branch changes and restarts.
+---
+
+Reviewed [Baton #492](https://github.com/immediately-run/baton/pull/492) at `fc8c0c1e`
+([review](https://github.com/immediately-run/baton/pull/492#pullrequestreview-6107111624)).
+Verdict: changes, with two blocking findings.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: the first restart from an older CLI can re-advertise a removed course](https://github.com/immediately-run/baton/pull/492#discussion_r4735163098) | Fixed. On an unmarked startup without a current declaration, the reader checks the checkout's first-parent settings history before allowing directory discovery. S-BTN-313 covers unmarked checkouts after removal of either form of explicit declaration, and a genuinely legacy checkout. |
+| [Blocking: an empty declaration bypasses startup validation for any `--course`](https://github.com/immediately-run/baton/pull/492#discussion_r4735163103) | Fixed. A fresh runner refuses both a removed selection and a typo under R-BTN-131. A runner already in flight can still omit the removed selection at its next heartbeat. |

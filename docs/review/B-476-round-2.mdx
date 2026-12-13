@@ -1,0 +1,13 @@
+---
+title: B-476 review round 2
+description: Two blockers in archive masking and grants after a reduced run limit.
+---
+
+- Reviewed head: `a5488bc761f14ff68608afd9751739547b4af67e`.
+- Forge review: [PR #657, round 2](https://github.com/immediately-run/baton/pull/657#pullrequestreview-6201231953).
+- Verdict: changes requested.
+
+| Finding | Disposition |
+|---|---|
+| [Publication omitted archive-side masking](https://github.com/immediately-run/baton/pull/657#discussion_r4809660336) | Fixed: the publisher applies the shared masker using its own environment before hashing the payload. The archive test checks the committed JSONL for both a publisher-only token and a publisher-only value named in `mask_env`. |
+| [An owner grant could leave a leg exhausted after its run limit dropped](https://github.com/immediately-run/baton/pull/657#discussion_r4809660341) | Fixed: grant arithmetic counts unsupported runs the same way as admission and exhaustion. The regression records two unsupported runs, lowers the limit to one, and verifies that one grant buys exactly one more run. |

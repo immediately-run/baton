@@ -9,6 +9,9 @@ export function withCore<T>(fn: (core: BatonCore) => T | Promise<T>): Promise<T>
 export function withStore<T>(fn: (store: Store) => T): Promise<T>;
 export function reset(): Promise<void>;
 export function tick(): Promise<void>;
+export function tickHost(): Promise<void>;
+export function withTenantReceiver<T>(fn: (core: BatonCore, receive: (req: Request) => Promise<Response>) => Promise<T>): Promise<T>;
+export function restartForTenantAlarm<T>(at: number, inspect: (store: Store) => T): Promise<{ pending: number | null; before: T; after: T }>;
 export function writeTrace(testPath: string, test: string): Promise<void>;
 
 export type AssertHost<T extends typeof import('./contract')> = T;

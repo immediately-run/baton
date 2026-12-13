@@ -1,0 +1,57 @@
+---
+id: B-528
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: B-528 — Every person's-leg arrival has a question, and the owner sees what each option admits
+depends_on: [B-521]
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: decide reached with no output gets Baton's own question; accept admits only a reviewed head, recorded at the run's end and shown; option labels drawn beside their course ids; decision answer takes the question id.
+order: 10
+---
+
+**Spec:** [BATON_SPEC §6.4](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4) [R-BTN-116](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4) (*Which question*, the options), [§5.3](../spec/BATON_SPEC/05-courses.md#sec-5-3) [R-BTN-83](../spec/BATON_SPEC/05-courses.md#sec-5-3), [§11.3](../spec/BATON_SPEC/11-people.md#sec-11-3) [R-BTN-127](../spec/BATON_SPEC/11-people.md#sec-11-3) (`decision answer`), [§14](../spec/BATON_SPEC/14-api.md#sec-14)'s Needs-you entry; `docs/standard-courses.mdx`'s `decide`.
+
+**Depends on:** B-521.
+
+## Why
+
+The [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx)'s rows 5, 14 and 15 (all 0.1 risks under stage 2):
+
+- **Row 5.** A round-limit `review`, a green `run-tests` with no round left and a no-push `fix` all name `decide` with no output and with something queued. None of R-BTN-116's question sources applies, so the question has no id and no text, and `ticket_questions.source` has no value for it. These are the commonest routes to `decide`.
+- **Row 14.** `accept` admits "the head of the last run Baton recorded". At `fixed` with no round left that is the fix's push, which no review read, and Needs-you does not say so. The head is taken at the run's start, before `run-tests` and `fix` push, so `accept` often admits a stale head and the course asks again.
+- **Row 15.** An agent can label `fix-1` "Accept as is (recommended)", and `decision answer <ticket> <option>` takes no question id, so an answer can land on a re-queued question with other texts, defeating R-BTN-116's id check.
+
+## What to build
+
+1. **A question for every arrival.** Amend R-BTN-116: a person's leg a result names with no output it may build from asks Baton's own question, "what next?" with the leg's `label`, with a `ticket_questions.source` value for it; or the three legs return a `std:owner-question@1` listed in `decide`'s `question_from`. Choose one in the spec PR and build it.
+2. **`accept` admits a reviewed head.** Amend `decide`'s `accept` (standard courses) and R-BTN-116: it admits only a head a recorded `review` read; any other head asks again. Record the run's head at its end, not its start. Needs-you serves the admitted head and whether a review read it.
+3. **Labels cannot pose as options.** The CLI, MCP and dashboard draw each option's course id and outcome beside any agent-written label (§12.3, text only).
+4. **Answers name their question.** The answer names its Needs-you entry (B-544's `resolve <entry> <option>`, which replaces `decision answer`), whose id is the question's, and the API body carries it; a stale id is refused `conflict` (R-BTN-116).
+
+### Exit criteria
+
+- [ ] A scenario: a round-limit `review` naming `decide` with no output queues a question with an id and text.
+- [ ] A scenario: `accept` at `fixed` after an unreviewed push asks again instead of admitting it.
+- [ ] A scenario: an answer with a stale question id is refused `conflict`.
+- [ ] `npm test`, `npm run typecheck` and `npm run check:spec` green.
+
+### Trust
+
+Question text, option labels and outputs are a leg's text (R-BTN-33's bound, §12.3): drawn as text, beside Baton's own option ids and outcomes, never instead of them. The question id and option come from an owner's or person's authenticated answer and are validated before any write.
+
+### Invariants
+
+- R-BTN-116: an answer applies only to the question it names.
+- Nothing an agent writes can change which head `accept` admits.
+
+## Status
+
+_filed 2026-12-07 from the 2026-12-07 spec review. The id is the next free number by the scan (no Baton key in the session)._
+
+_(2026-12-08: B-544 (the [complexity review](../docs/review/2026-12-08-complexity-review.mdx), findings A1, A2, B3, D3 and A6, under the owner's "Spec + tickets") makes every Needs-you item one entry answered by `resolve <entry> <option>`: `decision answer` and `decision list` go with no alias, `baton.missing-next`, `baton.selection-attention` and `baton.selection-failed` fold into one "what next?" entry, Baton's suspending conditions become one stop offering `go-on` and `park`, `park` is Hold (B-545), and the unbuilt `ticket route` is not built. Item 4 is rewritten onto that verb; the description's "decision answer takes the question id" reads the same way.)_
+
+_(2026-12-08: rules re-read: R-BTN-116, R-BTN-127, R-BTN-163)_

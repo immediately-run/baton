@@ -2,7 +2,9 @@
 title: "Proposal: the merge runner, the fact reader, general attestations and the rest of the repository policy's enforcement"
 description: "Unbuilt designs moved out of BATON_SPEC §12.8 and §12.9: the policy's dry run, the protection check per forge, proposed tickets, attestations beyond a person's answer, the fact reader, trusted runners and what the merge runner merges, protected paths, hardware human-only keys, trusted consumption of the board, and the out-of-course finding."
 ---
-**Status:** proposal — not built; moves into BATON_SPEC §12 when built (tickets B-136, B-137, B-140, B-146, B-263, B-264, B-268)
+**Status:** scheduled — [B-137](../../tickets/B-137.mdx), [B-140](../../tickets/B-140.mdx), [B-263](../../tickets/B-263.mdx), [B-264](../../tickets/B-264.mdx)
+
+Its parts move into BATON_SPEC §12 when built.
 
 Each part names the rule of [BATON_SPEC §12](../BATON_SPEC/12-security.md) it would extend. The
 rule ids stay defined there and are written here as `R-BTN-n (proposed)`. What is built is the
@@ -26,9 +28,11 @@ A tool a person runs, with their own credential, when they choose: the forge's s
 deployment owner's (§12.8), Baton stores no result, and no rule reads one.
 `baton repo protect --print <forge>` prints the forge setting §12.8's duty and the policy's
 `paths.control` need — the default branch and the tags admitting only the merge credential and
-the human identity, and, where the owners' `checks` names a course, the required status check by
-name and by the instance's `check_app_id` (R-BTN-115) — and `--check` reads it back and says
-where it differs, or that the required check names another App.
+the human identity — and `--check` reads it back and says where it differs.
+`baton repo protect <arena> --print-gate` prints, from the policy and the registry alone, the forge
+gate's fragment for the arena (FIELDHOUSE_SPEC R-FH-93): the served repositories by forge path and
+immutable id, the branch patterns, the ticket paths and the protected paths, in the gate's
+configuration shape, sorted so that a diff means a change (B-571).
 
 | Forge | What `--check` reads |
 |---|---|
@@ -38,13 +42,14 @@ where it differs, or that the required check names another App.
 | plain `git` | the server's `pre-receive` hook, which keeps a pusher log; never a client-side hook |
 
 On GitHub the read needs a credential that could also rewrite a ruleset: the person's own,
-never a runner's.
+never a runner's. No narrower permission is sought before B-140 (the owner, 2026-12-07); finding
+one is a later improvement.
 
 ## 3. Proposed tickets and the proposal merge (R-BTN-180, proposed)
 
 Under `tickets.created: proposed`:
 
-- nothing writes a ticket file on the default branch directly. A ticket a runner's action would create (a condition's handler ticket, R-BTN-161; a
+- nothing writes a ticket file on the default branch directly. A ticket a runner's action would create (a
   call leg's child, R-BTN-165; a supersession's replacement;
   not a ticket file a leg writes on its own ticket's branch, which the human's merge of that
   PR files, R-BTN-131),
@@ -99,21 +104,17 @@ Under `tickets.created: proposed`:
   where?, count?, distinct?, binds?, missing?}]`.
   - `subject` is `work` (the leg's ticket, optionally at its `head`, and `run: this` for a type
     bound to the run) or `instance: <resource>` (the repository's usable instances of it, R-BTN-76).
-  - `writers`, optional, narrows the writer classes and `service:<fingerprint>` keys whose
+  - `writers`, optional, narrows the writer classes and duty classes (part 6) whose
     attestations count. It never widens them: what counts is the policy's `attestations` or
     `readings` entry for the type (R-BTN-188), intersected with `writers` when given.
   - `where` is a list of tests `{path, op, value | leg_input}` over the value, `op` one of `eq`,
     `in`, `glob`, `superset-of`, `gte`, `lte`; `count` (default 1) attestations must hold, with
     `distinct` naming a field they must differ on.
   - `binds` is `gate` (the default) or `advice`. `missing` is `block` (the default for `gate`)
-    or `allow` (the default for `advice`): whether no attestation in force, lapsed, revoked or,
-    for `requires.resources`, `unknown` (R-BTN-76), blocks.
+    or `allow` (the default for `advice`): whether an absent, lapsed or revoked attestation blocks.
   - Unmet, it is an `attestation` block, `why` one of `missing`, `other-subject`,
     `writer-not-allowed`, `lapsed`, `revoked`, `failed-where`. A gate's block refuses
-    a claim and an advance (rule 1); an advice block is advice, as a `resource` one is (R-BTN-75).
-  - `requires.resources` (R-BTN-76) is the short form of an `instance` requirement on
-    availability, and takes `binds`, `missing` and `writers` with the defaults `advice` and
-    `allow`.
+    a claim and an advance (rule 1); an advice block does not refuse either.
   - The validator refuses a `trusted: true` leg with a requirement that binds as `advice` or
     takes `missing: allow`.
 - **Standard types:**
@@ -125,17 +126,12 @@ Under `tickets.created: proposed`:
     `approves: true` means the first station `to` lists. `reads_only` and `approves` are leg
     fields of the course file, validated at the snapshot (R-BTN-69: an `approves` naming no
     station of `to` holds the course), built with the merge runner (B-140);
-  - `std:checks@1` (writer `service:<a check-runner's key>`, R-BTN-114): the course's check
-    commands, from protected course data, passed at `head` in a check leg's session holding no
-    credential (R-BTN-114);
-    optional, since the forge's own check runs from the protected default branch suffice for
-    `merge.checks` (R-BTN-183);
   - `std:approval@1` (writer `human`): the owner approved `head` with `value {paths, blobs,
     view}`: the protected paths changed, their blob ids, and the digest of the computed view;
   - `std:branch-deletion@1`, and others: the same shape, for other trusted legs.
 - **Read from git by the sync, or by a trusted runner.** An attestation that reports what git or
   the forge shows is the sync's (R-BTN-191), counting only where the policy admits `sync` for its
-  type, or the fact reader's (R-BTN-192), a trusted runner's `service:` key the policy names. A
+  type, or the fact reader's (R-BTN-192), counting where the policy admits its duty. A
   person leg (R-BTN-116) a trusted leg acts on is answered by a `human` attestation.
 
 ## 5. The sync's and the holder's attestations (R-BTN-191, proposed)
@@ -176,11 +172,16 @@ Under `tickets.created: proposed`:
 
 R-BTN-192 (proposed) — the fact reader: forge facts a trusted runner attests, with no course code.
 Where the policy admits no `sync` writer for `std:arrival@1` (R-BTN-191), a fact leg's arrival
-comes from the **fact reader**: a mode of the home's merge runner (R-BTN-182) that reads
-the forge through the CLI's own fact adapters (R-BTN-96) and runs no repository code.
+comes from the **fact reader**: a duty on the grant of the arena's merge runner (R-BTN-182), which
+reads the forge through the CLI's own fact adapters (R-BTN-96) and runs no repository code.
+- **A duty, not a key.** A runner helper is a runner key with duties on its grant (R-BTN-58), as
+  the delivery runner's `deliver_interactions` is one. The policy admits a duty class as a writer,
+  `duty:fact-reader` in its `attestations` entry for `std:arrival@1` (R-BTN-188), never a key's
+  fingerprint: a merge runner given a new key is granted the duty again and the policy does not
+  change. The duty class replaces the built `service:<fingerprint>` writer (R-BTN-181).
 - **The kinds** are R-BTN-203's, read the same way, except `pr-verdict`: under a policy that
   admits no `sync` writer for `std:arrival@1`, only the human-only identity's verdict counts, the
-  forge user the policy's `human_identity` names (R-BTN-188, R-BTN-185), since runners push their
+  forge user the policy's `forge_identities` entry of class `human` names (R-BTN-188, R-BTN-185), since runners push their
   own branches.
 
 - **What it reads.** Baton tells it which tickets wait: `GET /v1/repositories/{repository}/
@@ -190,28 +191,26 @@ the forge through the CLI's own fact adapters (R-BTN-96) and runs no repository 
 - **When.** Each minute while that list is not empty, and at once on a doorbell ring `facts`
   (R-BTN-91) that Baton sends when a ticket joins the list or a forge notification arrives for
   a repository with one (R-BTN-73).
-- **What it writes.** An `std:arrival@1` per fact found, its `ref` as the table says, as its
-  `service:` key, through `POST /v1/repositories/{repository}/attestations` (R-BTN-181); R-BTN-39
-  applies it. The key counts only once the owner names it in the policy's `attestations` entry
-  for `std:arrival@1`, as a check-runner's key is named for `std:checks@1` (R-BTN-188).
-- **None named.** A repository whose policy admits no `sync` and no named fact reader for
-  `std:arrival@1`, while its registry lists a course with a fact leg, raises
-  `baton.fact-reader-missing`, a `notify` condition closed when a key is named; its fact legs
-  then arrive only by adopt (R-BTN-39).
+- **What it writes.** An `std:arrival@1` per fact found, its `ref` as the table says, through
+  `POST /v1/repositories/{repository}/attestations` (R-BTN-181); R-BTN-39 applies it. It counts
+  only where the policy admits `duty:fact-reader` for `std:arrival@1`.
+- **None admitted.** A repository whose policy admits neither `sync` nor `duty:fact-reader` for
+  `std:arrival@1`, or whose grants give no key that duty, while its registry lists a course with
+  a fact leg, raises `baton.fact-reader-missing`, a `notify` condition open until the policy
+  admits the duty and a grant carries it; meanwhile its fact legs arrive only by adopt (R-BTN-39).
 - Under `cooperative` the sync's station function may attest the same kinds, and any fact a
   course reads, as `sync`; the fact reader is optional there.
 
 ## 7. Trusted runners (R-BTN-182, proposed)
 
-R-BTN-182 (proposed) — trusted runners. A runner whose host holds the only non-human credential
-able to perform the action of a leg its course marks `trusted: true` (`merge`, branch deletion,
-sensitive API calls, each idempotent on its attestation's subject, R-BTN-181), which no leg's
-environment holds (§12.8).
+R-BTN-182 (proposed) — trusted runners. See R-BTN-182 for credential custody and gate-backed Git
+writes. Trusted actions include merges, branch deletion and sensitive API calls, each idempotent
+on its attestation's subject (R-BTN-181).
 - **Rule `trusted`.** A trusted leg is offered to, and claimed, advanced and ended by, only a
   runner whose grant names each capability the leg requires exactly — never through a
   `<type>:*` pattern or as a `runner:` capability (R-BTN-174), never on a grant a registration
   token made (R-BTN-117), and only on an SSH key, never an API key (R-BTN-159) — refused `not-eligible`, rule `trusted`, otherwise. The owner names that capability only on the
-  grants of runners whose host holds the credential (R-BTN-180), which Baton cannot check. A
+  grants of runners that can perform the action (R-BTN-180, R-BTN-182), which Baton cannot check. A
   course whose `trusted: true` leg requires no capability, a `runner:` one (which no grant
   names), or a `credential:` one (whose value R-BTN-144 would hand the override), is held
   (R-BTN-69).
@@ -249,13 +248,12 @@ R-BTN-183 (proposed) — what the merge runner merges. At the PR's exact head `H
   be gathered by running a review again over an unchanged head. Every leg starts afresh (§12.8):
   a review run starts from the checkout at `H` and its inputs, never from a writer's session or
   environment, so Baton compares no runner, key or
-  domain between a change's writers and its reviewers. A course that wants another credential to
-  review as well names the writing legs in the review leg's `no_chain_from` (R-BTN-106), which no
-  guarantee requires.
-- **Checks**, under `merge.checks: required`. Check runs whose workflow file is on the protected
-  default branch with the same blob as at merge time, concluded `success` at `H` (never `neutral` or `skipped`); or a `std:checks@1` at `H` where the owner named its writer
-  (R-BTN-181, R-BTN-114). Commit statuses are never read. Checks show that the change's own tests
-  pass; they are not a security gate.
+  domain between a change's writers and its reviewers.
+- **Checks**, under `merge.checks: required` (R-BTN-188). The merge runner counts check runs
+  whose workflow file is on the protected default branch with the same blob as at merge time,
+  concluded `success` at `H` (never `neutral` or `skipped`). No `std:checks@1` writer is specified
+  and neither that attestation nor a commit status satisfies the requirement. Checks show that
+  the change's own tests pass; they are not a security gate.
 - **Paths.** The changed paths are `git diff-tree -r -z --no-renames --name-only` from the default
   branch's tip to the merge result, plus each `merge-base --all` diff. A symlink or submodule entry
   (modes 120000, 160000) or a `.gitmodules` change anywhere is refused. Paths are matched as `p`
@@ -266,12 +264,16 @@ R-BTN-183 (proposed) — what the merge runner merges. At the PR's exact head `H
   `H` whose `paths` and `blobs` cover every protected path changed,
   and whose blobs equal those paths' blobs in the merge result; the own-progress exception aside.
   Main moving does not void an approval unless it changes an approved path.
-- **How.** Squash or merge at exactly `H`, with the base pinned too (a compare-and-swap push of
-  the merge result onto the main tip it was computed from), and a commit message the merge runner
-  writes itself, carrying no trailer from the branch. A branch that moved since an attestation was
-  made is refused, and the ticket returns to the leg the course names. The leg's end names
-  the merge result as its `ended_at_sha` (R-BTN-8), a commit sha always: §12.9 accounts for
-  the push by it.
+- **How.** At exactly `H` and the checked default branch tip, compute the clean three-way merge
+  tree without any other changes. Refuse on conflict. With the method selected by R-BTN-183,
+  `merge` creates a commit with the tip first and `H` second, even when a fast-forward is possible;
+  `squash` creates a commit with the tip as its only parent. Use the same tree and a commit
+  message the merge runner writes itself, carrying no trailer from the branch. Pin the base by
+  a compare-and-swap push of the result onto the tip it was computed from. A branch that moved
+  since an attestation was made is refused, and the ticket returns to the leg the course names.
+  The leg's end names the resulting commit as its `ended_at_sha` (R-BTN-8); where a `pr-merged`
+  arrival is read (R-BTN-192), its `ref` names that same result, not `H`. §12.9 accounts for the
+  push by the resulting commit.
 - **Leg state** (R-BTN-190). A work branch whose merge result, or any commit in the ticket's
   ranges, holds an entry folding to `.baton-legs` is refused.
 - **Foreign commits.** A commit on a ticket's branch that no claim of that ticket reported is found
@@ -280,6 +282,31 @@ R-BTN-183 (proposed) — what the merge runner merges. At the PR's exact head `H
   human gate, so a cheap push cannot cost a hardware-key ceremony.
 - **Source pins** (R-BTN-134) are accepted only at a commit on the source's first-parent history or
   a release tag.
+
+### S-BTN-183 variant: gate-backed push
+
+Use separate bare repositories for reads and for the gate endpoint. Seed both at the checked
+base and configure the gate URL only on the host. The trusted runner has no forge credential.
+Run the trusted merge at the attested head `H`: it updates only the gate's default branch with
+the result computed from `H` and the checked base. The read repository is unchanged.
+
+Repeat with the gate's default branch moved after the runner checks the base, and separately
+with the gate's receive hook refusing the push. In both cases the leg fails with the remote
+diagnostic. Neither push changes a ref; the runner does not retry with a different ref update or
+fall back to the read repository. An ordinary leg does not use the gate URL even on a host where
+it is configured (R-BTN-182).
+
+### S-BTN-183 variant: merge method
+
+Create divergent base and PR branches with non-conflicting edits on both. Starting from the
+same pinned base and reviewed `H`, run the trusted merge with each policy value. Inspect the
+result's ordered parents and tree:
+`merge` has `[base, H]`, `squash` has `[base]`, and both trees equal the expected merged tree,
+including the edits from both sides and no extra changes. The message is the runner's under
+both methods, and `ended_at_sha` and the `pr-merged` arrival's `ref` name the new commit. Repeat
+with the knob absent and a contributing guide recommending squash: the CLI still uses
+R-BTN-183's built-in default. Repeat with a fast-forwardable head to verify that `merge` still
+has two parents, and with conflicting edits to verify that neither method updates the default ref.
 
 ## 9. Protected paths (R-BTN-184, proposed)
 
@@ -303,10 +330,15 @@ Two classes:
 - **Control paths** (all but tickets and goals): landed as `paths.control` says. Under `human`
   they are never merged by a trusted runner: the leg ends at `human-merge`, showing the human the computed view of `H`: the chain, the reviews, the
   checks and the diff. A human lands it; the fact reader recognises the human's merge by reading
-  the forge (the merge's actor equal to the policy's `human_identity`, R-BTN-188, or the pusher
+  the forge (the merge's actor equal to the policy's `forge_identities` human identity, R-BTN-188, or the pusher
   log) and attests it as the `pr-merged` arrival of `merged-by-hand`, which leaves `human-merge`
-  (R-BTN-131, R-BTN-192); Baton records a `pr-merged` whose merge commit is not the presented
-  `H` as a discrepancy (R-BTN-85), the arrival applied all the same. Under `approval`, the
+  (R-BTN-131, R-BTN-192). The leg shows the human a merge pinned to `H`: the forge's merge call
+  with its expected-head parameter (on GitHub, `PUT …/pulls/{n}/merge` with `sha` set to `H`),
+  which the human runs with their own credential and which the forge refuses once the head has
+  moved. A `pr-merged` whose merged head is not `H` is still applied as the arrival, and is
+  recorded as a discrepancy (R-BTN-85). It also raises `baton.unreviewed-merge`, a `notify` on the
+  ticket naming `H` and the merged head, which the owner closes. Nothing reverts a human's merge.
+  (The owner, 2026-12-07.) Under `approval`, the
   merge runner merges them with a `std:approval@1`; under `any`, they merge as any path does.
 - **Tickets and goals:** under `paths.tickets: approval`, merged by the merge runner with a
   `std:approval@1` (R-BTN-183), or by the human's own merge of a ticket's PR or a request PR
@@ -318,21 +350,11 @@ Two classes:
   one takes no progress. Each entry is one line, `- <UTC time> <leg> <claim nonce>: <text>`, the leg
   and nonce equal to the claim's and the time within its span; the text at most 300 bytes of
   letters, digits, spaces and `.,;:-'()?!`, no URL; at most 20 entries per claim. Readers show these
-  lines as the leg's data. Anything else in a ticket file is a ticket change. A done ticket's move
-  to the archive, setting `status: done`, is a templated change the merge runner makes; a record
-  course's ticket makes it on its own branch (R-BTN-131).
+  lines as the leg's data. Anything else in a ticket file is a ticket change.
 
-## 10. Hardware human-only keys (R-BTN-185, proposed)
+## 10. Hardware human-only keys
 
-Under `human_key: hardware` Baton accepts only a hardware-backed key requiring PIN and touch
-(`verify-required`) whose FIDO attestation matches an allowlist of authenticators.
-
-- **What is signed is shown first.** The CLI prints the canonical fields and the computed view
-  before signing. Under `human_key: hardware`, it also requires a short code derived from them,
-  typed on the machine the key is plugged into. Under `hardware` a dashboard session is a human, and
-  its human act carries a WebAuthn assertion as R-BTN-185 says: an authenticator
-  registered for the session's key by a `human_only` signature, attested and allowlisted, answering
-  a one-time challenge Baton issued for the act.
+Hardware SSH enrollment, suspension, and CLI confirmation are in [R-BTN-185 and R-BTN-188](../BATON_SPEC/12-security.md#sec-12-8). Browser registration and assertions remain B-340's work.
 
 ## 11. Trusted consumption of the board (R-BTN-187, proposed)
 
@@ -365,8 +387,9 @@ credential is one the forge cannot tell from the human: Baton shows its control-
     head commit, made before the delivery comes in or at any time after, for a ticket whose
     scope covers the repository: the commit a claim on a `trusted: true` leg reported at its
     end (`claims.ended_at_sha`, R-BTN-183), from a runner whose grant on the pushed repository
-    admits the capability that leg requires (R-BTN-182); or the `ref` of a `pr-merged` arrival (R-BTN-192) written by the fact
-    reader's `service:` key the pushed repository's policy names, never by `sync`. Nothing
+    admits the capability that leg requires (R-BTN-182); or the `ref` of a `pr-merged` arrival (R-BTN-192) written by a key
+    whose grant on the pushed repository carries the fact-reader duty, which that repository's
+    policy admits, never by `sync`. Nothing
     else accounts: not an open claim, not an arrival naming another of the delivery's commits,
     not a record from a runner or a fact reader another repository's policy admits.
   - **The finding.** A delivery that changes such a path and is not accounted when it comes in
@@ -404,6 +427,5 @@ each arrives with its source and the scope for it.
 Moved from BATON_SPEC §6.3; it joins §4's prerequisite kind. For a requirement on an instance,
 each admitted writer's latest observed reading in force on each usable instance, of either kind,
 is one attestation, whatever the instance's state, and `count` counts distinct writers' keys
-unless `distinct` names another field. A `resource` row gates only where its requirement binds
-`gate`, and R-BTN-181's supersession, binding and `missing` apply to a reading as to any
-attestation.
+unless `distinct` names another field. An unmet instance requirement produces an `attestation`
+block as in §4; it gates only where the requirement binds `gate`.

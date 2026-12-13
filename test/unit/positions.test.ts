@@ -19,7 +19,7 @@ const nextLegs = (local: string) => rows<{ leg: string; state: string; waiting_o
 beforeEach(async () => {
   await setClock(T0);
   git = new Git().add('F', {}, placed('reviewed', REVIEWED, [['fix', 'ready']])).add('J', {}, placed('reviewed', REVIEWED, [['adjudicate', 'ready']]));
-  expect((await git.post()).status).toBe(200);
+  expect((await git.postWithHistory(['F', 'J'])).status).toBe(200);
 });
 
 describe('R-BTN-83: the queued leg across course changes', () => {
@@ -81,6 +81,6 @@ describe('R-BTN-83: the queued leg across course changes', () => {
     git.place('J', placed('reviewed', REVIEWED, [['adjudicate', 'waiting', 'ci']]));
     expect((await git.post()).status).toBe(200);
     expect(await rows(`SELECT waiting_on, waiting_since FROM ticket_next_legs WHERE ticket_id = 'docs:J'`)).toEqual([{ waiting_on: 'ci', waiting_since: later }]);
-    expect(await withCore((core) => core.blocks.raiseStalled(later))).toBe(0);
+    expect(await withCore((core) => { core.conditions.raiseStalled(later); return core.sql("SELECT id FROM conditions WHERE type = 'baton.stalled'"); })).toEqual([]);
   });
 });

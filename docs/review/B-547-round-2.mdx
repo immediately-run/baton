@@ -1,0 +1,14 @@
+---
+title: B-547 review round 2
+description: Findings and fixes for arena-specific queue refusals and bounded preference reads.
+---
+
+[Round 2](https://github.com/immediately-run/baton/pull/790#pullrequestreview-6258471111)
+reviewed `e9dd45e8a160fec7543b9eea918a4971751f28d5`. Verdict: changes.
+
+- [Blocking: distinguish runner concurrency from arena grant ceilings](https://github.com/immediately-run/baton/pull/790#discussion_r4855094441).
+  Fixed: diagnose each leg separately after an unnamed grant-ceiling refusal. S-BTN-338 checks
+  that a second arena with free slots records stale skills instead.
+- [Should-fix: bound the preference evidence read](https://github.com/immediately-run/baton/pull/790#discussion_r4855094464).
+  Fixed: look up only attempted ticket IDs in SQL. S-BTN-243 checks the indexed lookup and its
+  read budget on a history-populated queue.

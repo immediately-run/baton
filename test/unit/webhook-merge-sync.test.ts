@@ -57,6 +57,33 @@ describe('S-BTN-167 a merge dispatches the sync', () => {
     }
   });
 
+  it.each([
+    ['application/xml', '<error>Invalid ref</error><metadata>forge details</metadata>'],
+    ['text/html', '<h1>Invalid ref</h1><p>forge details</p>'],
+    ['text/plain; charset=UTF-8, text/html', '<h1>Invalid ref</h1><p>forge details</p>'],
+    ['text/html, application/json', '{"message":"Invalid ref","metadata":"forge details"}'],
+  ])('logs only HTTP status for a dispatch refusal with %s (R-BTN-94)', async (mediaType, body) => {
+    vi.stubGlobal('fetch', async () => new Response(body, { status: 422, headers: { 'Content-Type': mediaType } }));
+    try {
+      await withCore(async (c) => {
+        const { ports } = c as unknown as { ports: Pick<Ports, 'dispatch'> };
+        const deferred: Promise<unknown>[] = [];
+        ports.dispatch = {
+          send: (target) => dispatchWorkflow('test-dispatch-credential', target),
+          defer: (work) => { deferred.push(work); },
+        };
+        expect((await c.fetch(header(d({ id: 'unsupported-refusal-type' })))).status).toBe(204);
+        await Promise.all(deferred);
+        const events = c.store.exec<{ detail_json: string }>(`SELECT detail_json FROM events WHERE kind = 'discrepancy' AND repository_id = 'baton'`).toArray();
+        expect(events.map((event) => JSON.parse(event.detail_json))).toEqual([
+          { kind: 'dispatch-refused', repository: 'baton', workflow: 'sync', reason: 'HTTP 422' },
+        ]);
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('does not log a transport failure as a forge refusal (R-BTN-94)', async () => {
     vi.stubGlobal('fetch', async () => { throw new Error('Could not connect'); });
     try {
@@ -133,19 +160,19 @@ describe('S-BTN-167 a merge dispatches the sync', () => {
       // and docs' is one millisecond past at the alarm's armed instant. (Read as the row's own
       // stamp, which both hosts compare — round 4's host note at the top of this file.)
       const docs = (c.store.exec(`SELECT last_dispatch_at AS at FROM webhook_syncs WHERE repository_id = 'docs'`).toArray() as { at: number }[])[0].at;
-      expect(new Webhooks({ store: c.store, scope: c.scope, want: () => {}, now: () => docs + SYNC_STALE_MS }).dueSync()).toEqual([]);
-      expect(new Webhooks({ store: c.store, scope: c.scope, want: () => {}, now: () => docs + SYNC_STALE_MS + 1 }).dueSync()).toEqual(['docs']);
+      expect(new Webhooks({ store: c.store, scope: c.scope, want: () => {}, now: () => docs + SYNC_STALE_MS }).dueSync(docs + SYNC_STALE_MS).dispatches).toEqual([]);
+      expect(new Webhooks({ store: c.store, scope: c.scope, want: () => {}, now: () => docs + SYNC_STALE_MS + 1 }).dueSync(docs + SYNC_STALE_MS + 1).dispatches).toEqual(['docs']);
     });
   });
 
   it('a second merge inside R-BTN-73’s 30 seconds is the window’s trailing dispatch', async () => {
     await withCore(async (c) => {
-      const at = (now: number) => new Webhooks({ store: c.store, scope: c.scope, want: () => {}, now: () => now });
+      const at = (now: number) => new Webhooks({ store: c.store, scope: c.scope, want: (id) => c.syncWants.request(id), now: () => now });
       expect(at(0).receive(d())).toEqual({ outcome: 'dispatched', now: ['baton'], trailing: [] });
       expect(at(10_000).receive(d())).toEqual({ outcome: 'dispatched', now: [], trailing: ['baton'] });
       expect(at(30_000).dueTrailing()).toEqual(['baton']);
       // The trailing dispatch just opened a window: the path's backstop is not due.
-      expect(at(9 * 60_000).dueSync()).toEqual([]);
+      expect(at(9 * 60_000).dueSync(9 * 60_000).dispatches).toEqual([]);
     });
   });
 
@@ -184,16 +211,16 @@ describe('S-BTN-167 a merge dispatches the sync', () => {
       c.store.exec(`INSERT INTO webhook_syncs (repository_id, last_dispatch_at) VALUES ('baton', ${B - SYNC_STALE_MS})`);
       const at = (now: number) => new Webhooks({ store: c.store, scope: c.scope, want: () => {}, now: () => now });
       // A row exactly ten minutes old does not send: `now - SYNC_STALE_MS` is its own stamp.
-      expect(at(B - 1).dueSync()).toEqual([]);
-      expect(at(B).dueSync()).toEqual([]);
+      expect(at(B - 1).dueSync(B - 1).dispatches).toEqual([]);
+      expect(at(B).dueSync(B).dispatches).toEqual([]);
       // One millisecond past: the first `now` the strict comparison holds, and the instant the
       // alarm is armed for.
       expect(at(B + 1).nextDue()).toBe(B + 1);
-      expect(at(B + 1).dueSync()).toEqual(['baton']);
+      expect(at(B + 1).dueSync(B + 1).dispatches).toEqual(['baton']);
       // The tick that sent stamped `now`: the same comparison again, and the next tick's, do
       // not send a second time (a stamp is never due on the tick that wrote it).
-      expect(at(B + 1).dueSync()).toEqual([]);
-      expect(at(B + 60_001).dueSync()).toEqual([]);
+      expect(at(B + 1).dueSync(B + 1).dispatches).toEqual([]);
+      expect(at(B + 60_001).dueSync(B + 60_001).dispatches).toEqual([]);
     });
     await withCore(async (c) => {
       // Reset the preceding assertions' dispatch window as well as the webhook stamp.
@@ -207,25 +234,24 @@ describe('S-BTN-167 a merge dispatches the sync', () => {
       await c.alarm();
       expect(sent).toEqual([]);
       expect(await armedAt()).toBe(B + 1);
-      // The alarm at that instant sends it, and its stamp is one millisecond old at the next
-      // tick — a late tick does not make every following tick a send. The tick's own minute is
-      // the re-arm while `now + ALARM_EVERY_MS` is yet before the stale instant.
+      // The alarm at that instant sends it without moving the pending minute tick. Following
+      // ticks do not send again until the new stamp goes stale.
       c.now = () => B + 1;
       await c.alarm();
       expect(sent).toEqual(['baton:sync']);
-      expect(await armedAt()).toBe(B + 60_001);
+      expect(await armedAt()).toBe(B + 60_000);
       sent.length = 0;
-      c.now = () => B + 60_001;
+      c.now = () => B + 60_000;
       await c.alarm();
       expect(sent).toEqual([]);
-      expect(await armedAt()).toBe(B + 120_001);
+      expect(await armedAt()).toBe(B + 120_000);
       sent.length = 0;
-      c.now = () => B + 120_001;
+      c.now = () => B + 120_000;
       await c.alarm();
       expect(sent).toEqual([]);
       // The row is stale at 10 minutes + 1 ms, where the second alarm sent it; its own `now + 60 s`
       // re-arm then stands until this tick, one minute short of ten from the send's stamp.
-      expect(await armedAt()).toBe(B + 180_001);
+      expect(await armedAt()).toBe(B + 180_000);
       // At ten from the send's stamp minus a minute, the re-arm still stands; the tick at ten
       // exactly stands a minute too — the row was stamped at ten + 1 ms — and the next tick, past
       // it, is armed for the exact instant.

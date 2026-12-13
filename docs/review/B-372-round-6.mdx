@@ -1,0 +1,12 @@
+---
+title: B-372 review round 6
+description: Finding and fix for unnecessary historical interim settings reads.
+---
+
+Reviewed [Baton #492](https://github.com/immediately-run/baton/pull/492) at `2b911e25`
+([review](https://github.com/immediately-run/baton/pull/492#pullrequestreview-6109388645)).
+Verdict: changes, with one blocker.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: interim settings can abort recovery after inline validation succeeds](https://github.com/immediately-run/baton/pull/492#discussion_r4736950546) | Fixed. Recovery returns as soon as an inline declaration proves explicit mode, before reading queued fallbacks. S-BTN-313 covers a checkout that saw both an inline declaration and a newer declaration that used oversized interim settings, then restarted after removal. |

@@ -169,9 +169,9 @@ describe('S-BTN-253 the list reads’ cursor (B-205)', () => {
     }
   });
 
-  it('revalidates unsigned condition pages independently of CursorKey', async () => {
+  it('revalidates the unsigned blocked-on read independently of CursorKey', async () => {
     const { cookie } = await fleet(T0);
-    const path = '/v1/repositories/docs/conditions?cursor=0';
+    const path = '/v1/repositories/docs/blocked?on=ticket%3Adocs%3AT-1';
     const setKey = (key: string | undefined) => withCore((core) => { core.config.BATON_CURSOR_KEY = key; });
     await setKey('ab'.repeat(32));
     try {

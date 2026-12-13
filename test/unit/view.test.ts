@@ -12,6 +12,7 @@ import { describe, it, expect } from 'vitest';
 import { renderEvent, renderHtml, renderPlain, renderUi, viewLink, viewOf, VIEW_TABLE_ROWS, VIEW_TEXT_MAX, type Resolve, type UiNode } from '../../src/shared/view.mjs';
 import { checkSchema } from '../../src/shared/schema.mjs';
 import { STD, stdSchema } from '../../src/shared/std.mjs';
+import { storedViolations } from '../../src/core/courses';
 
 const resolveWith = (extra: Record<string, Record<string, unknown>>): Resolve => (id: string) => extra[id] ?? stdSchema(id);
 const DOCS = 'https://github.com/immediately-run/docs';
@@ -58,6 +59,32 @@ describe('S-BTN-76 hostile values rendered, through all three renderers', () => 
     expect(text).not.toContain('\u202e');
     expect(text).not.toMatch(/^conclusion: success/m);
     expect(text).toContain('conclusion: success?]8;;https://evil.example.com?go?]8;;??');
+  });
+
+  it('draws the Arabic Letter Mark and Unicode line separators inert in plain text and course refusals', () => {
+    const marked = 'x\u061cy\u2028z\u2029w';
+    expect(renderPlain(marked, 'c:missing@1', resolve, ctx)).toBe('value: x?y?z?w');
+    expect(storedViolations([{ rule: 'unknown-key', path: marked, message: marked }])).toEqual([
+      { rule: 'unknown-key', path: 'x?y?z?w', message: 'x?y?z?w' },
+    ]);
+  });
+
+  it('draws unchecked times as text and renders explicit offsets in UTC', () => {
+    const id = 'c:time@1';
+    const r = resolveWith({ [id]: schema({ fields: [{ label: 'when', pointer: '/when', as: 'time' }] }) });
+    for (const when of ['2026-11-04T11:57:00', '12', '2026-11-04T11:57Z', '2026-02-30T11:57:00Z', '2026-11-04T24:00:00Z']) {
+      expect(renderPlain({ when }, id, r, ctx)).toBe(`when: ${when}`);
+      expect(renderHtml({ when }, id, r, ctx)).toContain(`when:</span> ${when}</div>`);
+      expect(flatten(renderUi({ when }, id, r, ctx)).at(-1)?.text).toBe(when);
+    }
+    for (const when of ['2026-11-04t11:57:00.000z', '2026-11-04T17:27:00+05:30']) {
+      expect(renderPlain({ when }, id, r, ctx)).toBe('when: 3 min ago (2026-11-04 11:57 UTC)');
+    }
+  });
+
+  it('clips a raw event slot and draws its controls inert on one line', () => {
+    expect(renderEvent('outputs', {}, 'x\u061cy\n\u001b[0m')).toBe('outputs recorded — x?y??[0m');
+    expect(renderEvent('outputs', {}, 'x'.repeat(VIEW_TEXT_MAX + 10))).toBe(`outputs recorded — ${'x'.repeat(VIEW_TEXT_MAX)}…`);
   });
 
   it('html: every value escaped, no script, no image, no remote resource, the link no <a>', () => {
@@ -285,7 +312,6 @@ describe('core\'s own event templates (R-BTN-112)', () => {
     expect(renderEvent('leg-finished', { leg: 'review', reached: 'reviewed' })).toBe('leg review finished at reviewed');
     expect(renderEvent('leg-abandoned', { leg: 'fix', detail: { end_reason: 'released:provider-suspended' } })).toBe('leg fix abandoned (released:provider-suspended)');
     expect(renderEvent('git-moved', { reached: 'pr-open', detail: { from: 'filed', to: 'pr-open' } })).toBe('git moved the ticket to pr-open');
-    expect(renderEvent('regressed', { reached: 'reviewed' })).toBe('git has the ticket back at reviewed');
     expect(renderEvent('decision-opened', { detail: { decision: 'd-1' } })).toBe('decision d-1 opened');
     expect(renderEvent('blocked', { detail: { blocks: [{}, {}] } })).toBe('blocked (2 blocks)');
     expect(renderEvent('discrepancy', { detail: { sub: 'foreign-write' } })).toBe('discrepancy (foreign-write)');
@@ -294,7 +320,7 @@ describe('core\'s own event templates (R-BTN-112)', () => {
 
   it('each with one slot for the course\'s view of the relevant value', () => {
     const view = renderPlain({ url: 'https://evil.example.com/x' }, 'std:url@1', stdSchema, ctx);
-    expect(renderEvent('outputs', {}, view)).toBe(`outputs recorded — ${view}`);
+    expect(renderEvent('outputs', {}, view)).toBe('outputs recorded — a url?url: https://evil.example.com/x');
     expect(renderEvent('leg-finished', { leg: 'implement', reached: 'pr-open' }, 'pr #7')).toBe('leg implement finished at pr-open — pr #7');
     expect(renderEvent('outputs', {}, '')).toBe('outputs recorded');
   });

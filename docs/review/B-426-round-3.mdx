@@ -1,0 +1,14 @@
+---
+title: B-426 review round 3
+description: Final approval of the executor lifecycle changes after the replacement-session fix.
+---
+
+[PR #695 review](https://github.com/immediately-run/baton/pull/695#pullrequestreview-6210521827)
+on `fee663dcb3bb1cdd488dfabe4457fb6d658b5849`; verdict: approve.
+
+No new findings. The [round 2 blocker](https://github.com/immediately-run/baton/pull/695#discussion_r4816134454)
+was verified fixed in `7a9ebe48`: S-BTN-384 confirms that loss during replacement session startup
+releases the claim as `released:host-setup` without spending a retry, and that a late session
+handle is stopped without running `close`. API 1 still awaits `start` directly.
+
+All 39 focused tests passed, as did typecheck, spec and wiki checks, and the forge `test` check.

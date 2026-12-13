@@ -3,7 +3,7 @@ title: "B-199 — Credentials: /grants, /owners, /tokens, /mcp-keys, /sync-keys 
 id: B-199
 project: baton-ui-v2
 status: available
-updated: 2026-11-23
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -17,6 +17,7 @@ owns: {}
 prs: []
 depends_on:
   - B-208
+  - B-423
 ---
 
 **Brief:** the owner, 2026-11-09 (B-191): "**Credentials** — `/grants`, `/owners`, `/tokens`,
@@ -37,12 +38,12 @@ flag; [R-BTN-117](../spec/BATON_SPEC/08-runners.md#sec-8-2): registration tokens
 MCP keys listed with the credentials; [R-BTN-127](../spec/BATON_SPEC/11-people.md#sec-11-3): the
 command tree), [§3.2](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-2) ([R-BTN-93](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-2):
 sync keys), [§3.4](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4) ([R-BTN-140](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4):
-code-repository consents), [§10](../spec/BATON_SPEC/10-checks.md#sec-10) ([R-BTN-114](../spec/BATON_SPEC/10-checks.md#sec-10):
+code-repository consents), ([R-BTN-114 (retired)](../spec/history/B-290.md#retired-requirements):
 check-runners), [§12.8](../spec/BATON_SPEC/12-security.md#sec-12-8) ([R-BTN-180](../spec/BATON_SPEC/12-security.md#sec-12-8):
 ~~role, domain, checker~~ ; [R-BTN-185](../spec/BATON_SPEC/12-security.md#sec-12-8): human-only),
 [§14](../spec/BATON_SPEC/14-api.md#sec-14) (`GET /v1/owner/{repository}/grants`).
 
-**Depends on:** B-208 (the shell; a session reads the grants read since B-192; no control from
+**Depends on:** B-423 (the MCP keys it lists) and B-208 (the shell; a session reads the grants read since B-192; no control from
 B-207 is needed).
 
 **Used by:** B-200 (the `consents` field), B-203.
@@ -54,12 +55,12 @@ The §14 row first, then the code (`admin.ts`'s `grantsView`).
 1. **Extend `GET /v1/owner/{repository}/grants`** (`owner.grant.list`): beside `owners`,
    `grants`, `settings` and `bars` (what `grantsView` answers today), answer `mcp_keys: [{id,
    name, minter, actions, expires_at, last_used_at, client_host, client_addr}]` (§14 names the
-   field and the code lacks it; the keys exist from B-25, in this ticket's closure), `tokens:
+   field and the code lacks it; the keys exist from B-423), `tokens:
    [{id, role, capabilities,
    ~~max_tier,~~ expires_at, uses_left, registered: [credential_id]}]` (R-BTN-117), `sync_keys:
    [{fingerprint, role: sync | mirror, added_by, added_at}]` (R-BTN-93), ~~`check_runners:
    [{fingerprint, name, capabilities, max_tier}]` (R-BTN-114),~~ `consents: [{home, consented,
-   by, at, withdrawn_at}]` (R-BTN-140: each home that lists this repository in `code_repos`),
+   by, at, withdrawn_at}]` (R-BTN-140: each arena that lists this repository in `code_repos`),
    and on each owner `kind` (ssh or api), `human_only`, `added_at`; on each grant `pending`
    (R-BTN-146), `sync`, `checker`. One read for the credential screens and B-200's `/consents`.
 2. **The six screens** (`src/dashboard/screens/credentials/`), each a `<table>` from one field,
@@ -137,3 +138,9 @@ _2026-11-23 — tiers retired (spec/retire-tiers: [BATON_SPEC §6.6](../spec/BAT
 _(2026-11-24: grant role, domain, checker mark and `sync` flag are struck: B-189's spec PR (`spec/BATON_SPEC_HISTORY.md`, the entry of 2026-11-24) retires them; the grants read no longer answers them.)_
 
 _(2026-11-24: rules re-read: R-BTN-180, R-BTN-146)_
+
+_(2026-11-29: B-25 is split at the owner's word; the MCP keys this ticket lists are B-423's, which its closure no longer held, so it is named.)_
+
+_(2026-12-08: the owner's ruling 7 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), C5, "Drop bars"; B-552): required bars and holder `bars` go; `barred_tags` and `no_chain_from` stay (R-BTN-63, R-BTN-67); the owner bar stays, matching runners' labels, which fold in `kind` and `model_id` (R-BTN-67). The grants read's `bars` is the owner bars only. Ruling 6 (B-560): the owner settings this ticket shows for pushers move into the policy, and one `approvers` list replaces `approvers.members` and `approvers.policy`.)_
+
+_(2026-12-08: rules re-read: R-BTN-67, R-BTN-58, R-BTN-188)_

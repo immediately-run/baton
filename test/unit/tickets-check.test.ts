@@ -6,13 +6,17 @@
 // behind `check.depends_line`, each body's `**Depends on:**` line against its `depends_on`. Node
 // only, with real fixture repositories: an ejected `.baton/tickets.mjs` is imported by path.
 import { describe, it, expect, afterEach } from 'vitest';
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { bodyDependencies, checkPayload, dependsCycle } from '../../src/core/board';
 
 import { checkTickets, checkTicketsMain, dependsLine } from '../../src/defaults/tickets-check';
+import { sectionsExempt } from '../../src/defaults/tickets-rules';
+import { filingWarnings } from '../../src/defaults/tickets-filing';
+import { ruleStatuses } from '../../scripts/spec-ledger.mjs';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -48,6 +52,18 @@ function repo(files: Record<string, string>, settings: Record<string, unknown> =
 const lines = (r: { findings: { path: string; message: string }[] }) => r.findings.map((f) => `${f.path}: ${f.message}`);
 
 describe('checkTickets: a clean repository', () => {
+  it('S-BTN-189: uses the Dibber store and leaves its Depends on line to Dibber', async () => {
+    const dir = repo({
+      'roadmap/A-1.md': ticket('id: A-1', '**Depends on:** A-2\n'),
+      'roadmap/A-2.md': ticket('id: A-2'),
+    });
+    mkdirSync(join(dir, '.dibber'));
+    writeFileSync(join(dir, '.dibber/config.json'), JSON.stringify({ store: 'roadmap', prefix: 'A' }));
+    expect(await checkTickets(dir, {}, { depends_line: true })).toMatchObject({
+      counts: { tickets: 2, closed: 0 }, findings: [],
+    });
+  });
+
   it('a set of tickets that depend on one another sanely has no findings', async () => {
     const dir = repo({
       'tickets/A-1.md': ticket('id: A-1'),
@@ -63,6 +79,149 @@ describe('checkTickets: a clean repository', () => {
 });
 
 describe('checkTickets: dependencies', () => {
+  it('S-BTN-189: finds a dependency present in Dibber but excluded by Baton’s reader', async () => {
+    const dir = repo({
+      '.dibber/config.json': JSON.stringify({ store: 'tickets', prefix: 'A' }),
+      'tickets/A-1.mdx': ticket('id: A-1\nstatus: available\ndepends_on: [A-2]'),
+      'tickets/nested/A-2.mdx': ticket('id: A-2\nstatus: available'),
+    });
+    copyFileSync(new URL('../../.baton/tickets.mjs', import.meta.url), join(dir, '.baton/tickets.mjs'));
+    copyFileSync(new URL('../../package.json', import.meta.url), join(dir, 'package.json'));
+    const dibber = spawnSync('npm', ['run', 'check:dibber'], { cwd: dir, encoding: 'utf8', timeout: 30_000 });
+    expect(dibber.status, dibber.stdout + dibber.stderr).toBe(0);
+    expect(dibber.stdout).toContain('2 tickets, no problems');
+    expect(lines(await checkTickets(dir))).toEqual([
+      'tickets/A-1.mdx: depends_on names A-2, which is neither live nor closed',
+    ]);
+  }, 35_000);
+
+  it('S-BTN-189: finds a dependency on a ticket with a quoted YAML id omitted from the projection', async () => {
+    const dir = repo({
+      '.dibber/config.json': JSON.stringify({ store: 'tickets', prefix: 'A' }),
+      'tickets/A-1.mdx': ticket('id: A-1\nstatus: available\ndepends_on: [A-2]'),
+      'tickets/A-2.mdx': ticket('"id": A-2\nstatus: available'),
+    });
+    copyFileSync(new URL('../../package.json', import.meta.url), join(dir, 'package.json'));
+    const dibber = spawnSync('npm', ['run', 'check:dibber'], { cwd: dir, encoding: 'utf8', timeout: 30_000 });
+    expect(dibber.status, dibber.stdout + dibber.stderr).toBe(0);
+    expect(dibber.stdout).toContain('2 tickets, no problems');
+    expect(lines(await checkTickets(dir))).toEqual([
+      'tickets/A-1.mdx: depends_on names A-2, which is neither live nor closed',
+    ]);
+  }, 65_000);
+
+  it('S-BTN-189: leaves duplicate file IDs to Dibber without returning an ambiguous projection', async () => {
+    const dir = repo({
+      '.dibber/config.json': JSON.stringify({ store: 'tickets', prefix: 'A' }),
+      'tickets/A-1.mdx': ticket('id: A-1\nstatus: available'),
+      'tickets/archive/A-1.mdx': ticket('id: A-1\nstatus: done'),
+    });
+    copyFileSync(new URL('../../package.json', import.meta.url), join(dir, 'package.json'));
+    const dibber = spawnSync('npm', ['run', 'check:dibber'], { cwd: dir, encoding: 'utf8', timeout: 30_000 });
+    const output = dibber.stdout + dibber.stderr;
+    expect(dibber.status, output).toBe(1);
+    expect(output).toMatch(/R-DIB-4.*A-1.*already taken/);
+    for (const own of [false, true]) {
+      const source = join(dir, '.baton/tickets.mjs');
+      if (own) copyFileSync(new URL('../../.baton/tickets.mjs', import.meta.url), source);
+      const checked = await checkTickets(dir);
+      expect(checked).toMatchObject({ findings: [], counts: { tickets: 0, closed: 0 } });
+      expect(checked.notes).toEqual([expect.stringContaining('projection unavailable; run dibber check')]);
+      if (own) {
+        const { default: reader } = await import(source);
+        await expect(reader.tickets({ root: dir, settings: { items: 'tickets' } })).rejects.toThrow(/id A-1 already appears/);
+      }
+    }
+  }, 35_000);
+
+  it('S-BTN-189: leaves duplicates to Dibber even when the readers see a different first file', async () => {
+    const dir = repo({
+      '.dibber/config.json': JSON.stringify({ store: 'tickets', prefix: 'A' }),
+      'tickets/arc/A-1.md': ticket('id: A-1\nstatus: done'),
+      'tickets/arc-2/A-1.md': ticket('id: A-1\nstatus: done'),
+      'tickets/arc-3/A-1.md': ticket('id: A-1\nstatus: done'),
+    });
+    copyFileSync(new URL('../../package.json', import.meta.url), join(dir, 'package.json'));
+    const dibber = spawnSync('npm', ['run', 'check:dibber'], { cwd: dir, encoding: 'utf8', timeout: 30_000 });
+    const output = dibber.stdout + dibber.stderr;
+    expect(dibber.status, output).toBe(1);
+    expect(output).toMatch(/tickets\/arc-2\/A-1\.md.*R-DIB-4.*already taken by tickets\/arc\/A-1\.md/);
+    expect(output).toMatch(/tickets\/arc-3\/A-1\.md.*R-DIB-4.*already taken by tickets\/arc\/A-1\.md/);
+    const checked = await checkTickets(dir);
+    expect(checked).toMatchObject({ findings: [], counts: { tickets: 0, closed: 0 } });
+    expect(checked.notes).toEqual([expect.stringContaining('projection unavailable; run dibber check')]);
+  }, 65_000);
+
+  it('S-BTN-189: keeps a duplicate projection finding when Dibber treats one file as a page', async () => {
+    const dir = repo({
+      '.dibber/config.json': JSON.stringify({ store: 'tickets', prefix: 'A' }),
+      'tickets/A-1.md': ticket('id: A-1\nstatus: available'),
+      'tickets/archive/A-1.md': ticket('id: A-1\nstatus: done\n"page": doc'),
+    });
+    copyFileSync(new URL('../../package.json', import.meta.url), join(dir, 'package.json'));
+    const dibber = spawnSync('npm', ['run', 'check:dibber'], { cwd: dir, encoding: 'utf8', timeout: 30_000 });
+    expect(dibber.status, dibber.stdout + dibber.stderr).toBe(0);
+    expect(dibber.stdout).toContain('1 ticket, no problems');
+    expect(lines(await checkTickets(dir))).toEqual([
+      'tickets: archive/A-1.md: id A-1 already appears in A-1.md',
+    ]);
+  }, 65_000);
+
+  it('S-BTN-189: Dibber checks the store graph; Baton checks qualified ids and leg waits', async () => {
+    const dir = repo({
+      'roadmap/A-1.md': ticket('id: A-1\nstatus: available\ndepends_on: [A-99, local:A-98]\nwaits_for: [A-97]'),
+      'roadmap/A-2.md': ticket('id: A-2\nstatus: available\ndepends_on: [A-3]'),
+      'roadmap/A-3.md': ticket('id: A-3\nstatus: available\ndepends_on: [A-2]'),
+      'roadmap/A-4.md': ticket('id: A-4\nstatus: available\ndepends_on: [local:A-5]'),
+      'roadmap/A-5.md': ticket('id: A-5\nstatus: available\ndepends_on: [A-4]'),
+    }, { repos: { local: 'owner/home' } });
+    execFileSync('git', ['-C', dir, 'remote', 'add', 'origin', 'https://github.com/owner/home.git']);
+    mkdirSync(join(dir, '.dibber'));
+    writeFileSync(join(dir, '.dibber/config.json'), JSON.stringify({ store: 'roadmap', prefix: 'A' }));
+    copyFileSync(new URL('../../package.json', import.meta.url), join(dir, 'package.json'));
+    const dibber = spawnSync('npm', ['run', 'check:dibber'], { cwd: dir, encoding: 'utf8', timeout: 30_000 });
+    const output = dibber.stdout + dibber.stderr;
+    expect(dibber.status, output).toBe(1);
+    expect(output).toMatch(/R-DIB-8.*depends_on.*A-99/);
+    expect(output).toMatch(/R-DIB-8.*dependencies form a cycle: A-2/);
+    expect(output).not.toMatch(/R-DIB-8.*(?:A-98|A-97|cycle: A-4)/);
+    expect(lines(await checkTickets(dir))).toEqual([
+      'roadmap/A-4.md: a dependency cycle: A-4 → A-5 → A-4',
+      'roadmap/A-1.md: depends_on names local:A-98, which is neither live nor closed',
+      'roadmap/A-1.md: waits_for names A-97, which is neither live nor closed',
+    ]);
+  }, 35_000);
+
+  it('S-BTN-189: the required npm ticket check rejects a ticket that only Dibber finds invalid', async () => {
+    const dir = repo({
+      'tickets/A-1.md': ticket('id: A-1\nstatus: available\nunrecognised: true'),
+      'tickets/item.schema.json': JSON.stringify({ type: 'object', properties: { id: {}, title: {}, status: {} }, additionalProperties: false }),
+    });
+    mkdirSync(join(dir, '.dibber'));
+    writeFileSync(join(dir, '.dibber/config.json'), JSON.stringify({ store: 'tickets', prefix: 'A' }));
+    copyFileSync(new URL('../../package.json', import.meta.url), join(dir, 'package.json'));
+    symlinkSync(fileURLToPath(new URL('../../cli', import.meta.url)), join(dir, 'cli'), 'dir');
+    expect(lines(await checkTickets(dir))).toEqual([]);
+    const check = () => spawnSync('npm', ['run', 'check:tickets'], { cwd: dir, encoding: 'utf8', timeout: 30_000 });
+    const invalid = check();
+    expect(invalid.status, invalid.stdout + invalid.stderr).toBe(1);
+    expect(invalid.stdout + invalid.stderr).toMatch(/R-DIB-3.*unrecognised/);
+    writeFileSync(join(dir, 'tickets/A-1.md'), ticket('id: A-1\nstatus: available'));
+    const valid = check();
+    expect(valid.status, valid.stdout + valid.stderr).toBe(0);
+  }, 65_000);
+
+  it('S-BTN-189: checks a custom projection using its own store even if Dibber is configured', async () => {
+    const dir = repo({
+      '.dibber/config.json': JSON.stringify({ store: 'dibber-tickets', prefix: 'A' }),
+      '.baton/tickets.mjs': `export default { tickets({settings}) {
+        if (settings.items !== 'roadmap') throw new Error('unexpected store: ' + settings.items);
+        return { tickets: [{id: 'A-1', title: 'Custom ticket', course_id: 'create-pr', requires: [], operator_only: false, expedite: false, repos: [], depends_on: ['A-99'], blocked_by: [], path: 'roadmap/A-1.md'}], closed: [] };
+      } };`,
+    }, { items: 'roadmap' });
+    expect(lines(await checkTickets(dir))).toEqual(['roadmap/A-1.md: depends_on names A-99, which is neither live nor closed']);
+  });
+
   it('a cycle is reported once, as its path', async () => {
     const dir = repo({
       'tickets/A-1.md': ticket('id: A-1\ndepends_on: [A-2]'),
@@ -156,6 +315,17 @@ describe('checkTickets: the source’s own refusals', () => {
 });
 
 describe('checkTickets: the board post’s validation, run locally', () => {
+  it('S-BTN-189: reports a non-string custom source path as a board finding', async () => {
+    const dir = repo({
+      '.baton/tickets.mjs': `export default { tickets() {
+        return { tickets: [{id: 'A-1', title: 'Custom ticket', course_id: 'create-pr', requires: [], operator_only: false, expedite: false, repos: [], depends_on: [], blocked_by: [], path: 123}], closed: [] };
+      } };`,
+    });
+    expect(lines(await checkTickets(dir))).toEqual([
+      'board: A-1.path: must be a relative path, no segment empty, . or ..',
+    ]);
+  });
+
   it('what the board refuses is a finding, at `board`, the validator naming its field', async () => {
     // An id the board's grammar refuses (a space) is the source's ticket, not the source's throw.
     const dir = repo({ 'tickets/A-1.md': ticket('id: A 1') });
@@ -671,5 +841,103 @@ describe('checkTickets: Trust and Invariants after check.sections_since (2026-11
   it('a sections_since that is not a day is the operator’s error', async () => {
     const dir = repo({ 'tickets/A-1.md': ticket('id: A-1') }, { check: { sections_since: 'yesterday' } });
     await expect(checkTicketsMain(['--repo', dir], { log: () => {} })).rejects.toThrow('check.sections_since is a day, YYYY-MM-DD, not "yesterday"');
+  });
+});
+
+describe('sectionsExempt: a page is not judged (B-482, S-BTN-43)', () => {
+  it('exempts page: project as the older kind: project, and any other page', () => {
+    expect(sectionsExempt({ id: 'baton', status: 'active', page: 'project' })).toBe('project');
+    expect(sectionsExempt({ id: 'baton', status: 'active', kind: 'project' })).toBe('project');
+    expect(sectionsExempt({ id: 'guide', status: 'active', page: 'doc' })).toBe('page');
+    expect(sectionsExempt({ id: 'B-1', status: 'available' })).toBeNull();
+  });
+});
+
+const { rules } = ruleStatuses([
+  '- **R-BTN-183 (review input and what the merge runner merges).** `status: partly B-140 B-189`',
+  '- **R-BTN-188 (the repository policy).** `status: partly B-189`',
+  '- **R-BTN-184 (protected paths).** `status: specified B-141`',
+].join('\n'));
+const open = new Set(['B-140', 'B-141', 'B-267', 'B-45']);
+const check = (text: string, facts: { id?: string; deps?: string[]; hasNeeds?: boolean } = {}) =>
+  filingWarnings(text, { id: facts.id ?? 'B-45', declared: new Set(facts.deps), hasNeeds: facts.hasNeeds ?? false }, open, rules);
+
+// Relevant excerpts of B-267 as filed (cf9b85d6) and B-45 as first numbered (9469d4d3).
+const merge = [
+  '**Spec:** [BATON_SPEC §12.8](../spec/BATON_SPEC/12-security.md#sec-12-8) ([R-BTN-183](../spec/BATON_SPEC/12-security.md#sec-12-8) *How*: "Squash or merge at exactly `H`, with the base pinned too"; [R-BTN-188](../spec/BATON_SPEC/12-security.md#sec-12-8), the policy\'s `merge` knobs).',
+  '**Depends on:** none.',
+].join('\n');
+const tenancy = [
+  '### What to build',
+  '1. **Served only at its origin** (R-BTN-135).',
+  '2. **Object names and the handshake** (R-BTN-135).',
+  '3. **Rate limits** (§3 as amended).',
+  '4. **Refusals every client handles** (R-BTN-135).',
+  '5. **A runner\'s origin** (R-BTN-137).',
+  '6. **The secret sink** (R-BTN-136).',
+  '7. **Forge ids** (R-BTN-138).',
+  '8. **Round 5\'s additions** *(§3b fifth look)*:',
+  '',
+  '### Exit criteria',
+  '',
+  '- `npm test` and `npm run typecheck` green, with S-BTN-111 to S-BTN-114 and G-BTN-130 to',
+  '  G-BTN-134 passing.',
+  '- One real GitHub Actions OIDC token, from a workflow in a scratch repository, verified by id',
+  '  against a local Baton.',
+  '- `wrangler.toml` serves no `workers.dev` or preview URL.',
+].join('\n');
+
+describe('S-BTN-172 filing warnings', () => {
+  it('finds B-267’s undeclared open B-140 from the status token, not closed or unknown tickets', () => {
+    expect(check(merge, { id: 'B-267' })).toEqual([expect.stringContaining('B-140: the status of R-BTN-183')]);
+    expect(check(merge, { id: 'B-267', deps: ['B-140'] })).toEqual([]);
+    expect(check(merge, { id: 'B-140' })).toEqual([]);
+    expect(check('An ordinary mention of B-140.')).toEqual([]);
+  });
+
+  it('finds B-45’s eight numbered items and its real credential criterion', () => {
+    expect(check(tenancy)).toEqual([
+      expect.stringContaining('What to build: 8 numbered items'),
+      expect.stringContaining('against a local Baton.": “real GitHub Actions OIDC token”'),
+    ]);
+    const narrow = tenancy.replace(/^7\..*\n8\..*\n/m, '');
+    expect(check(narrow, { hasNeeds: true })).toEqual([]);
+    expect(check(narrow.replace('real GitHub Actions OIDC token', 'fixture token'))).toEqual([]);
+  });
+
+  it('counts top-level exit items and follows wrapped criteria but not fenced examples', () => {
+    const six = '### Exit criteria\n1. First\n   - detail\n2. Second\n3. Third\n4. Fourth\n5. Fifth\n6. Sixth';
+    expect(check(`${six}\n\n~~~md\n7. The owner must sign\n~~~`)).toEqual([]);
+    expect(check(`${six}\n7. The\n   owner must verify the live result`)).toEqual([
+      expect.stringContaining('Exit criteria: 7 criteria'),
+      expect.stringContaining('exit criterion "The owner must verify the live result": “The owner must”'),
+    ]);
+  });
+
+  it('answers only the exact subject in this ticket and requires an unfenced reason', () => {
+    const text = `${merge}\n${tenancy}`;
+    expect(check(`${text}\n\n**Not needed:** B-140 — Only the spec changes.`)).toEqual(check(tenancy));
+    expect(check(`${text}\n\n**Not needed:** What to build — One inseparable change.`)).toEqual([
+      expect.stringContaining('B-140:'), expect.stringContaining('exit criterion "One real GitHub Actions OIDC token'),
+    ]);
+    expect(check(`${text}\n\n**Not needed:** exit criterion "One real GitHub Actions OIDC token, from a workflow in a scratch repository, verified by id against a local Baton." — The test uses a stub.`)).toEqual([
+      expect.stringContaining('B-140:'), expect.stringContaining('What to build:'),
+    ]);
+    expect(check(`${text}\n\n**Not needed:** B-140 — \n~~~md\n**Not needed:** What to build — Example.\n~~~`)).toEqual(check(text));
+    expect(check('**Not needed:** B-140 — R-BTN-184 is not a citation here.')).toEqual([]);
+  });
+
+  it('keeps an answer with its criterion when items are inserted, removed or reordered', () => {
+    const first = '- [ ] Verify with a live token — in the test arena.';
+    const second = '- Requires a person to sign off.';
+    const answer = '**Not needed:** exit criterion "Verify with a live token \\u2014 in the test arena." — The test uses a fixture — not a live token.';
+    const ticketWith = (...criteria: string[]) => ['### Exit criteria', ...criteria, '', answer].join('\n');
+    const warning = expect.stringContaining('exit criterion "Requires a person to sign off.":');
+    expect(check(ticketWith(first, second))).toEqual([warning]);
+    expect(check(ticketWith(second))).toEqual([warning]);
+    expect(check(ticketWith('- Run unit tests.', second, '- [x] Verify with a live\n  token — in the test arena.'))).toEqual([warning]);
+    expect(check(ticketWith(first.replace('test arena', 'production arena')))).toEqual([
+      expect.stringContaining('exit criterion "Verify with a live token \\u2014 in the production arena.":'),
+    ]);
   });
 });

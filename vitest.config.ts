@@ -5,9 +5,10 @@
 // wrangler.toml has no BATON_TEST_BINDINGS, so the deployed Worker never trusts them, and a
 // local start refuses them (src/local/main.ts).
 import { configDefaults, defineConfig, type Plugin } from 'vitest/config';
+import { JUnitReporter, type Reporter } from 'vitest/node';
 import { cloudflareTest } from '@cloudflare/vitest-plugin';
 import { exportJWK, generateKeyPair } from 'jose';
-import { createHash } from 'node:crypto';
+import { createHash, generateKeyPairSync } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { makeKey } from './test/lib/sshKeys.ts';
@@ -21,7 +22,8 @@ export const TEST_TOKENS = { 'vm-a': 'tok-vm-a', mac: 'tok-mac', test: 'tok-test
 // B-104: the holdings the runner tests declare too — a seed credential's allow-list is its
 // grant, so rule 4's H = declared ∩ allow-list needs them listed here.
 const VENUE = ['agent-venue', 'authentication', 'llm-call', 'create-pr', 'drivable-browser', 'mcp-chrome', 'none',
-  'key:anthropic', 'key:zai', 'key:opencode-go', 'key:deepinfra', 'dependency:claude-code', 'dependency:opencode-v2', 'capability:code-generation-llm', 'capability:review-llm'];
+  'key:anthropic', 'key:zai', 'key:opencode-go', 'key:deepinfra', 'dependency:claude-code', 'dependency:opencode-v2', 'capability:code-generation-llm', 'capability:review-llm',
+  'inference:codegen-implement', 'inference:review'];
 const CREDENTIALS = {
   'vm-a': { hostname: 'vm-a', allowed_capabilities: VENUE },
   'vm-b': { hostname: 'vm-b', allowed_capabilities: VENUE },
@@ -49,18 +51,27 @@ function wranglerVars(): Record<string, string> {
   return Object.fromEntries([...block.matchAll(/^([A-Z_]+) = (?:"([^"]*)"|'([^']*)')$/gm)].map((m) => [m[1], m[2] ?? m[3]]));
 }
 
+/** The tests' own repositories: the seed production ran until 2026-12-02 (`docs`, then
+ *  `baton`), without `owner_keys`. The tests are written against these two, not against whatever
+ *  arenas the deployed instance serves; `test/unit/seed-owners.test.ts` checks `wrangler.toml`'s
+ *  own seed. */
+const TEST_SEED = [
+  { id: 'docs', github: 'immediately-run/docs', default_branch: 'main',
+    sync_workflow: '.github/workflows/baton-sync.yml', mirror_workflow: '.github/workflows/baton-mirror.yml', cut_over: false,
+    transcript_repos: ['immediately-run/claude-sessions', 'immediately-run-worker/session-transcripts'] },
+  { id: 'baton', github: 'immediately-run/baton', default_branch: 'main', sync_workflow: '.github/workflows/baton-sync.yml', cut_over: true },
+];
+
 /** §13a: tests run on an instance whose repositories have no owners — a test's own owner key is
  *  the one it registers (B-91's seed makes an installed deployment's repository owned from its
- *  first start; B-91's own test runs `wrangler.toml`'s entry). Two groups of vars go: the seed's
- *  `owner_keys`, and the Access audience and owner a test signs as (`owner@example.com`;
+ *  first start; B-91's own test runs `wrangler.toml`'s entry). Two groups of vars are the tests' own: the seed (with no
+ *  `owner_keys`, `TEST_SEED`), and the Access audience and owner a test signs as (`owner@example.com`;
  *  R-BTN-16) — `wrangler.toml` carries no Access setting (R3-1208's restatement sets none), so
  *  these and the team beside them come from `bindings` too. Every other var `wrangler.toml`
  *  sets is the instance's own. */
 function testVars(vars: Record<string, string>): Record<string, string> {
   const out = { ...vars };
-  if (out.BATON_REPOSITORIES) {
-    out.BATON_REPOSITORIES = JSON.stringify((JSON.parse(out.BATON_REPOSITORIES) as Record<string, unknown>[]).map(({ owner_keys: _o, ...entry }) => entry));
-  }
+  out.BATON_REPOSITORIES = JSON.stringify(TEST_SEED);
   out.ACCESS_AUD = 'baton-test-aud';
   out.OWNER_EMAILS = 'owner@example.com';
   return out;
@@ -119,8 +130,13 @@ const sshKeys = await Promise.all([
 ]);
 
 const keys = await testKeys();
+/** R-BTN-113 (B-459): a leg-join signing key made per run, in BATON_LEG_JOIN_KEYS's shape — the
+ *  binding a deployment's owner sets as a Worker secret. It exists only in these bindings;
+ *  wrangler.toml names no such key. */
+const legJoinKey = { ...generateKeyPairSync('ed25519').privateKey.export({ format: 'jwk' }), kid: 'baton-test-join' };
 const bindings = {
   BATON_TEST_BINDINGS: 'true',
+  TEST_FIDO_ATTESTERS: Buffer.concat([Buffer.of(4), Buffer.from(sshKeys[1].privateJwk.x!, 'base64url'), Buffer.from(sshKeys[1].privateJwk.y!, 'base64url')]).toString('base64'),
   // B-254 (R-BTN-197, S-BTN-227): under the test bindings this run's Baton plays one whose code
   // serves `min` 0.1.4 — a Baton that has dropped what 0.1.3 sends — so the scenario's old
   // clients are refused and the suite's own requests (the hosts' `call` names baton/0.1.5) are
@@ -130,6 +146,7 @@ const bindings = {
   TEST_OIDC_JWKS: keys.jwks,
   TEST_ACCESS_JWKS: keys.jwks,
   TEST_SIGNING_JWK: keys.priv,
+  BATON_LEG_JOIN_KEYS: JSON.stringify([legJoinKey]),
   ACCESS_TEAM_DOMAIN: 'baton-test.cloudflareaccess.com',
   ACCESS_AUD: 'baton-test-aud',
   OWNER_EMAILS: 'owner@example.com',
@@ -139,13 +156,44 @@ const bindings = {
   TEST_SSH_KEYS: JSON.stringify(sshKeys),
   // R-BTN-73: the GitHub App's webhook secret, the run's own.
   // R-BTN-93/94 (R3-1262): the GitLab issuer the deployment trusts, and its key set under the test bindings.
-  BATON_FORGE_SECRETS: JSON.stringify({ lab: { forge: 'gitlab', gitlab_issuer: 'https://gitlab.test' } }),
+  BATON_FORGE_SECRETS: JSON.stringify({
+    lab: { forge: 'gitlab', gitlab_issuer: 'https://gitlab.test' },
+    'hook-lab': { forge: 'gitlab', webhook: 'hook-lab-test-secret' },
+    'hook-tea': { forge: 'gitea', webhook: 'hook-tea-test-secret' },
+    'hook-gh': { forge: 'github', webhook: 'hook-gh-test-secret', webhook_sources: [
+      { forge: 'github', host: 'code.test:443', webhook: 'code-test-secret' },
+      { forge: 'gitea', host: 'tea.test', webhook: 'other-forge-test-secret' },
+    ] },
+  }),
   TEST_GITLAB_JWKS: keys.jwks,
+  BATON_PROVENANCE_IDENTITIES: JSON.stringify({ [['immediately-run', 'docs'].join('/')]: { human: 1001, owner_agent: 1002 } }),
   BATON_GITHUB_WEBHOOK_SECRET: `test-webhook-${createHash('sha256').update(String(Math.random())).digest('hex').slice(0, 16)}`,
 };
 
+/** A run-tests gate shares its host with other sandboxes, where a test that takes 1 s alone can pass
+ *  vitest's default 5 s. A red gate for that sends a ticket to `fix` with nothing to fix. No
+ *  assertion reads this: a hung test fails later, not never. */
+const testTimeout = 30_000;
+
+const reportFile = process.env.BATON_TEST_REPORT;
+// Vitest's JUnit report only enumerates test cases. Do not offer a partial verdict on a
+// run with an unhandled error as well as a reported timeout.
+function gateReport(outputFile: string): Reporter {
+  const junit = new JUnitReporter({ outputFile, addFileAttribute: true, includeConsoleOutput: false });
+  let context: Parameters<JUnitReporter['onInit']>[0];
+  return {
+    async onTestRunEnd(modules, errors, reason) {
+      if (errors.length || reason === 'interrupted') return;
+      await junit.onInit(context);
+      await junit.onTestRunEnd(modules);
+    },
+    onInit(ctx) { context = ctx; },
+  };
+}
+
 export default defineConfig({
   test: {
+    ...(reportFile ? { reporters: ['default', gateReport(reportFile)] } : {}),
     projects: [
       {
         // B-91: `testVars` — the same vars, no seeded owner keys, and the test Access audience
@@ -158,6 +206,7 @@ export default defineConfig({
         resolve: { alias: host('cloudflare') },
         test: {
           name: 'cloudflare',
+          testTimeout,
           globalSetup: ['./test/global-setup.ts'],
           setupFiles: ['./test/setup.ts'],
           include: ['test/**/*.test.ts'],
@@ -169,6 +218,7 @@ export default defineConfig({
         resolve: { alias: host('local') },
         test: {
           name: 'local',
+          testTimeout,
           environment: 'node',
           globalSetup: ['./test/global-setup.ts'],
           setupFiles: ['./test/setup.ts'],
@@ -185,6 +235,7 @@ export default defineConfig({
         oxc: { jsx: { runtime: 'automatic' } },
         test: {
           name: 'ui',
+          testTimeout,
           environment: 'jsdom',
           include: ['test/ui/**/*.test.{ts,tsx}'],
         },

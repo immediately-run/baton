@@ -4,6 +4,7 @@
 // scripts/baton-cli.mjs, scripts/bundle.mjs), which needs esbuild, a devDependency. Here each of
 // those three is swapped for its TypeScript source, so dist/baton.mjs runs with dependencies only.
 import { build } from 'esbuild';
+import { buildLegProcess } from './build-leg-process.mjs';
 import { gitText } from '../src/defaults/git.mjs';
 import { CLI_ENTRIES, entryExports } from './cli-entries.mjs';
 import { copyFileSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
@@ -21,7 +22,10 @@ const PREBUILT = {
   ...Object.fromEntries(Object.keys(CLI_ENTRIES).map((name) => [name,
     `export * as default from ${JSON.stringify(`${name}:namespace`)};`,
   ])),
-  'bundle.mjs': `const ENTRIES = { 'src/local/testCourse.ts': () => import(${src('src/local/testCourse.ts')}) };
+  'bundle.mjs': `const ENTRIES = {
+  'src/local/testCourse.ts': () => import(${src('src/local/testCourse.ts')}),
+  'src/runner/archiveRefused.ts': () => import(${src('src/runner/archiveRefused.ts')}),
+};
 export async function bundleLocal(entry) {
   const load = ENTRIES[entry];
   if (!load) throw new Error(\`build-cli: \${entry} is not prebuilt — add it to scripts/build-cli.mjs\`);
@@ -58,7 +62,10 @@ await build({
   logLevel: 'warning',
 });
 // The runner spawns its leg process by path (src/runner/claimRun.ts LEG_PROCESS), beside the bundle.
-copyFileSync(join(ROOT, 'src/runner/legProcess.mjs'), join(OUT, 'legProcess.mjs'));
+await buildLegProcess(OUT);
+mkdirSync(join(OUT, 'baton-transport'));
+copyFileSync(join(ROOT, 'src', 'defaults', 'baton-transport', 'ssh'), join(OUT, 'baton-transport', 'ssh'));
+// The package's `./leg` export (package.json), for scripts that resolve Baton themselves.
 copyFileSync(join(ROOT, 'src/runner/legClient.mjs'), join(OUT, 'legClient.mjs'));
 copyFileSync(join(ROOT, 'src/runner/legClient.d.mts'), join(OUT, 'legClient.d.mts'));
 

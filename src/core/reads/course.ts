@@ -6,7 +6,7 @@ import { BatonError } from '../http';
 import { COURSE_ID } from '../courses';
 import { courseView, isCoursePosition, type CoursePosition } from '../courseView';
 import { cursorOf, pageOf, queryOf, type ReadRoute } from './kit';
-import { sinceOf } from './window';
+import { legacySpan, WINDOW_MAX_MS, windowOf } from './window';
 
 export const COURSE_SHOW_READS: ReadRoute[] = [
   {
@@ -16,7 +16,7 @@ export const COURSE_SHOW_READS: ReadRoute[] = [
     signedCursor: (call) => call.url.searchParams.get('summary') !== '1',
     run(cx, call) {
       const q = queryOf(call);
-      const since = sinceOf(q.since, cx.now());
+      const { since, until } = windowOf(q.since, q.until, cx.now(), { maxAge: WINDOW_MAX_MS, legacySince: legacySpan });
       if (q.summary !== undefined && q.summary !== '1') throw new BatonError('invalid-params', 'summary: 1, or nothing');
       const summary = q.summary === '1';
       if (summary && q.cursor !== undefined) throw new BatonError('invalid-params', 'cursor: a summary has no page');
@@ -24,7 +24,7 @@ export const COURSE_SHOW_READS: ReadRoute[] = [
       if (!COURSE_ID.test(id)) throw new BatonError('not-found', 'no such course');
       const after = summary ? null : cursorOf<CoursePosition>(cx, call);
       if (after !== null && !isCoursePosition(after)) throw new BatonError('invalid-params', 'cursor: not a page of this read');
-      const view = courseView(cx, call.repository!, id, { since, summary, after, sessionLink: call.sessionLink });
+      const view = courseView(cx, call.repository!, id, { since, until, summary, after, sessionLink: call.sessionLink });
       // A course the repository's registry does not hold is `not-found` (B-197).
       if (!view) throw new BatonError('not-found', 'no such course');
       if (!('next' in view)) return view;

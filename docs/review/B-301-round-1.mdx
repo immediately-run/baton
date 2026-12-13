@@ -1,0 +1,13 @@
+---
+title: B-301 review round 1
+description: Disposition of the release, human-only key, repository reach and sync backstop findings.
+---
+
+- Reviewed head: `933a273ae70a42ff6fe43417f818aedfbf6a8691`.
+- Forge review: [PR #786, round 1](https://github.com/immediately-run/baton/pull/786#pullrequestreview-6267825046).
+- Verdict: [changes](https://github.com/immediately-run/baton/pull/786#issuecomment-7563451920).
+
+1. [Blocking: release check](https://github.com/immediately-run/baton/pull/786#discussion_r4862491456). Bumped the package and lockfile to `0.1.9`; no package was published.
+2. [Blocking: key roles](https://github.com/immediately-run/baton/pull/786#discussion_r4862491476). Shared registration refuses live human-only keys and host break-glass lines in either sync role; S-BTN-156 checks both owner and administrator routes.
+3. [Blocking: repository reach](https://github.com/immediately-run/baton/pull/786#discussion_r4862491488). R-BTN-140 distinguishes core reach enforcement from the unbuilt sync-side field and condition.
+4. [Should-fix: alarm backstop](https://github.com/immediately-run/baton/pull/786#discussion_r4862491498). R-BTN-94 names the ten-minute backstop, including CI and post-end snapshot waits. Dispatch code is unchanged.

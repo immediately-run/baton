@@ -109,15 +109,35 @@ B-311 (#348) in phase B is closed the same way, its open findings filed as B-394
 
 After phase A has merged and deployed, B-366's **rehearsal**: 72 hours on bering, with every
 intervention logged and `baton report soak` read at the end. It releases nothing. Whatever it finds
-becomes a ticket ranked before phase B's remaining work.
+becomes a ticket ranked before phase A2's and B's remaining work.
+
+### Phase A2 — one record of where a ticket is
+
+The owner, 2026-11-28: "The plan is to drop git forge sync which become unnecessary once we have the
+git proxy in place. This should be included in 0.1." [#470](https://github.com/immediately-run/baton/pull/470)
+made that a Baton-shipped proxy. The owner, 2026-12-01, took the recommendations that replace it (D10):
+the relay is Fieldhouse's forge gate, the position work stays in 0.1, and the walk stands on its own.
+
+R-BTN-39 already says "No ticket file, marker, PR or snapshot places a ticket", but the code lets the
+sync's station function place one. That is how 33 tickets that were never delivered sit at `merged`, and
+criterion 2 cannot hold while Baton's position is only as good as a reading of PR markers.
+
+| Rank | Ticket | What it does |
+|---|---|---|
+| 76 | B-401 | Specify how Baton reads what merged; first, whether its own record replaces the relay's |
+| 77 | B-406 | Tickets under Baton say `status: orchestrator`; its code waits on Dibber's DIB-35 |
+| 78 | B-120 | No snapshot places a ticket; owner adopt sets a position |
+| 81 | B-403 | The cursor walk: each new default-branch commit's PR found, verified with the forge, attested `pr-merged` |
+| 82 | B-404 | `create-pr` gains a `merged-by-hand` fact leg and a reconcile leg |
+| 83 | B-405 | The sync reads the ticket store only, after the walk works. It may slip past 0.1 and is not in B-366 |
 
 ### Phase B — the course says one thing
 
 The selector design (R-BTN-205, B-351) landed in the spec on 2026-11-27. It replaces the
 mechanisms that disagreed with each other in phase A's evidence (the station function's readiness,
 the holder's `next`, posted next legs), with one function per course whose verdict says why. The
-owner ruled the same day that it is needed for Baton to be generally usable. Whether it belongs to
-0.1 is decision D2.
+owner ruled the same day that it is needed for Baton to be generally usable. It belongs to 0.1: the
+owner answered decision D2 with (a) on 2026-12-11.
 
 | Rank | Ticket | What it does |
 |---|---|---|
@@ -132,6 +152,13 @@ owner ruled the same day that it is needed for Baton to be generally usable. Whe
 
 | Rank | Ticket | What it does |
 |---|---|---|
+| 138 | B-146 | Work attestations, which the merge runner acts on (D10) |
+| 139 | B-140 | The merge runner, which B-266 to B-268 wait on (D10) |
+| 140 | B-269 | The fact adapter and the standard stubs move to REST; B-517 restores fixed GraphQL reads for the sync's GitHub PR detail only (D9) |
+| 141 | B-265 | The executor brief carries the session's course, the claim's scope and the leg's trusted and check declarations, which a gate grant needs (D9) |
+| 142 | B-266 | The trusted runner pushes to a host-configured remote, the landing gate, and may hold no forge credential (D9) |
+| 143 | B-267 | A selector for the merge method: merge commit or squash (D9) |
+| 144 | B-268 | The done ticket's archive change as a commit of its own after the merge (D9) |
 | 145 | B-409 | A re-grant keeps what it does not name, and the owner and administrator CLI is checked against the release, so the grants the soak holds still can be set safely and with every flag, `--max-claims` among them (ranked by the owner, 2026-11-28) |
 | 150 | B-366 | [OP] The release soak: a fresh 72-hour window, `PASS`, then the 0.1 tag as B-135 says |
 
@@ -145,11 +172,13 @@ Each has a default that this plan assumes until answered.
 - **D2 — Is the selector (phase B) in 0.1?**
   - (a) Yes. The release soak runs on the mechanism 0.1 ships, and phase A's rehearsal is the cheap early signal. **Default.**
   - (b) No. Release on phase A alone, and the selector is 0.2's.
+  **Answered**, the owner, 2026-12-11 (in a Claude Code session): "D2: a - selector is part of
+  0.1". Phase B stays in the release, and B-366 keeps B-352 to B-357 among its dependencies.
 - **D3 — The pass thresholds for `baton report soak`.**
   - (a) Zero interventions, zero inversions, zero course deviations, idle capacity at most 5% of each runner's live time, no ticket stale for more than 24 hours. **Default.**
   - (b) Other numbers.
 - **D4 — `run-tests` installs a PR's own lockfile.** Asked in the 2026-11-22 13:20 entry and not answered.
-  - (a) Yes, when the PR's lockfile differs from the home's (B-364, item 2). **Default.**
+  - (a) Yes, when the PR's lockfile differs from the arena's (B-364, item 2). **Default.**
   - (b) No: B-364 leaves it out.
 - **D5 — B-240 and B-250** (dashboard query counts) are at `order` 2 and 3, ahead of all of phase A.
   - (a) Move them after phase A (ranks 85 and 86). **Default.** This plan's PR does not move them until answered.
@@ -175,9 +204,19 @@ Each has a default that this plan assumes until answered.
   change as a commit of its own (B-268); the fact adapter and standard stubs on REST, never GraphQL
   (B-269), which also covers what the forge CLI did over GraphQL, the owner judging a few REST
   calls enough (2026-11-28). None is ranked yet.
-  - (a) Rank them after phase A and before the release soak, B-269 first (ranks 140 to 144), and
-    run the soak on stage-2 hosts once FLDH-61 has deployed the gate. **Default.**
-  - (b) Another order.
+  **Answered**, the owner, 2026-11-29: "rank B-265 to B-269 as D9's default says". Ranked 140 to
+  144 in phase C, B-269 first. B-517 narrows the original REST-only decision for the sync's
+  GitHub PR detail (R-BTN-96). The 0.1 soak on stage-2 hosts requires FLDH-61 to deploy the gate
+  and [FLDH-122](https://github.com/immediately-run/fieldhouse/blob/main/tickets/FLDH-122.mdx)
+  to admit the sync's fixed documents; the REST fallback is bounded and may not fit the full board.
+
+- **D10 — #470: is Baton's own git proxy in 0.1?** **Answered**, the owner, 2026-12-01 (in a Claude Code
+  session on bering): "Your recommendations for all 3". (1) The relay that holds the forge credential is
+  Fieldhouse's forge gate (FLDH-60, FLDH-61); Baton ships no proxy in 0.1, B-402 is not filed, and a
+  deployment without Fieldhouse gets no relay, which steps back from the 2026-11-28 "Baton ships it".
+  (2) The position work is 0.1's, as phase A2; B-404 does not wait on B-401, and B-405 starts only after
+  the walk works. (3) B-140 and B-146 move up (B-145 is done), and B-366 depends on them, on B-265 to
+  B-269 and on phase A2 without B-405.
 
 ## Housekeeping found on the way
 

@@ -1,0 +1,12 @@
+---
+title: B-375 review round 1
+description: Claude Code's store was missed for symlinked checkouts and explicit project keys.
+---
+
+**Reviewed head:** `49b6f15dbbc340a49685a39f9bc273b309bf5635`.
+**Verdict:** Changes requested in [review round 1](https://github.com/immediately-run/baton/pull/588#pullrequestreview-6161849137).
+
+| Finding | Disposition |
+| --- | --- |
+| [Blocking: a symlinked checkout reads as idle](https://github.com/immediately-run/baton/pull/588#discussion_r4778386150) | Fixed: derive the key from the canonical checkout when it resolves and fall back to the supplied path otherwise. The stub test launches through a symlink and the fixture writes under its real cwd. |
+| [Should-fix: an explicit Claude project key is ignored](https://github.com/immediately-run/baton/pull/588#discussion_r4778386158) | Fixed: use `CLAUDE_CODE_PROJECT_DIR_NAME` literally when it names a single project directory. The stub test verifies that writes under the override keep a quiet agent alive. |

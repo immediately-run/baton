@@ -2,20 +2,25 @@
 // B-277: compare method/path shapes and table names (not contracts or columns).
 // scripts/check-api-exceptions.json lists each discrepancy against the ticket that resolves it
 // (`"POST /v1/widgets": "B-338"`). The lists are exact, and only shrink against the default
-// branch, except that a new entry may name an open ticket that builds it — a file in tickets/,
-// not tickets/archive/, whose status is not done, superseded or withdrawn (owner ruling
-// 2026-11-26, BATON_SPEC §90). Remove the entry when that ticket's code lands.
+// branch, except that a new entry may name an open ticket that builds it (BATON_SPEC §90).
+// Every exception needs an open owner, including entries inherited from the default branch.
 import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import { LOCAL_LOADERS } from './bundle.mjs';
-import { exceptionProblems, openTickets, priorExceptions } from './lib/check-exceptions.mjs';
+import { exceptionProblems, growthProblem, openTickets, priorExceptions, TICKET_ID } from './lib/check-exceptions.mjs';
 import { legacyRoutes, readMethods, routeKey, writeActionIds } from './lib/core-routes.mjs';
+import { parseMarkdown } from './lib/markdown.mjs';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const read = (path) => readFileSync(resolve(ROOT, path), 'utf8');
+
+/** §90 excludes deferred tickets from the API inventory, but not from R-BTN-30's pending scenarios. */
+export function openApiTickets(root) {
+  return openTickets(root, ['deferred']);
+}
 
 async function load(entry) {
   const out = await build({ entryPoints: [resolve(ROOT, entry)], bundle: true, format: 'esm', platform: 'node', loader: LOCAL_LOADERS, write: false });
@@ -23,9 +28,11 @@ async function load(entry) {
 }
 
 export function specifiedRoutes(text) {
-  return new Set(firstCells(text).flatMap((cell) => {
-    if (!cell || !/^`[^`]+`(?:\s*,\s*`[^`]+`)*$/.test(cell)) return [];
-    const [first, ...aliases] = [...cell.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+  return new Set(firstCells(text, 'Route').flatMap((cell) => {
+    const parts = cell.children;
+    if (!parts.length || parts.length % 2 === 0 || !parts.every((part, i) =>
+      i % 2 === 0 ? part.type === 'inlineCode' : part.type === 'text' && /^\s*,\s*$/.test(part.value))) return [];
+    const [first, ...aliases] = parts.filter((part) => part.type === 'inlineCode').map((part) => part.value);
     const route = /^(\w+(?:\/\w+)*)\s+(\/v1\/\S+)$/.exec(first);
     if (!route) return [];
     const [, methods, path] = route;
@@ -37,18 +44,29 @@ export function specifiedRoutes(text) {
   }));
 }
 
-function firstCells(text) {
-  return text.split(/\r?\n/).map((line) => /^ {0,3}\|([^|]*)\|/.exec(line)?.[1].trim() ?? null);
+function cellText(node) {
+  if (node.type === 'text' || node.type === 'inlineCode') return node.value;
+  return (node.children ?? []).map(cellText).join('');
+}
+
+function firstCells(text, column) {
+  const cells = [];
+  function visit(node) {
+    if (node.type === 'table') {
+      const [header, ...rows] = node.children;
+      if (cellText(header.children[0]) === column) {
+        for (const row of rows) if (row.children[0]) cells.push(row.children[0]);
+      }
+    } else for (const child of node.children ?? []) visit(child);
+  }
+  visit(parseMarkdown(text));
+  return cells;
 }
 
 export function specifiedTables(text) {
   const tables = new Set();
-  let inTable = false;
-  for (const cell of firstCells(text)) {
-    if (cell === null) inTable = false;
-    if (cell === 'Table') inTable = true;
-    const row = /^`(\w+)`$/.exec(cell ?? '');
-    if (inTable && row) tables.add(row[1]);
+  for (const { children: [name, ...rest] } of firstCells(text, 'Table')) {
+    if (!rest.length && name?.type === 'inlineCode' && /^\w+$/.test(name.value)) tables.add(name.value);
   }
   return tables;
 }
@@ -64,11 +82,24 @@ export function migratedTables(migrations) {
   }
 }
 
-export function comparisonProblems(label, specified, built, exceptions, prior, open) {
+function inventoryProblems(label, differences, exceptions, prior, open) {
+  const problems = exceptionProblems(label, differences, exceptions);
+  for (const [entry, ticket] of Object.entries(exceptions)) {
+    if (typeof ticket !== 'string' || !TICKET_ID.test(ticket)) continue; // Already reported.
+    const why = growthProblem(ticket, open);
+    if (why) problems.push(`${label}: exception ${entry}; ${why}`);
+    else if (prior && Object.hasOwn(prior, entry) && prior[entry] !== ticket && open.has(prior[entry])) {
+      problems.push(`${label}: changed ticket for exception ${entry}`);
+    }
+  }
+  return problems;
+}
+
+export function comparisonProblems(label, specified, built, exceptions, prior, open = new Set()) {
   const only = (left, right) => [...left].filter((entry) => !right.has(entry));
   return [
-    ...exceptionProblems(`${label} specified but not built`, only(specified, built), exceptions.specifiedOnly, prior?.specifiedOnly, open),
-    ...exceptionProblems(`${label} built but not specified`, only(built, specified), exceptions.builtOnly, prior?.builtOnly, open),
+    ...inventoryProblems(`${label} specified but not built`, only(specified, built), exceptions.specifiedOnly, prior?.specifiedOnly, open),
+    ...inventoryProblems(`${label} built but not specified`, only(built, specified), exceptions.builtOnly, prior?.builtOnly, open),
   ];
 }
 
@@ -83,9 +114,11 @@ export function registeredWriteRoutes(actions, ids) {
   return [...ids].flatMap((id) => {
     const action = byId.get(id);
     if (action?.http.method !== 'POST') throw new Error(`no registered POST route for write handler ${id}`);
-    return [action.http, action.ui?.route, action.ownerHttp].filter(Boolean).map((route) => routeKey(route.method, route.path));
+    return [action.http, action.ui?.route, ...(action.legacyHttp ?? [])].filter(Boolean).map((route) => routeKey(route.method, route.path));
   });
 }
+/** Routes src/core/front.ts serves without the core (R-BTN-113, B-459). */
+const FRONT_ROUTES = [{ path: '/v1/leg-join/keys', methods: ['GET', 'HEAD'] }];
 
 async function run() {
   const [{ ACTIONS }, { READS }, { MIGRATIONS }] = await Promise.all([
@@ -95,6 +128,13 @@ async function run() {
   const routeFiles = ['src/core/baton.ts', ...readdirSync(resolve(ROOT, 'src/core/routes')).filter((f) => f.endsWith('.ts')).sort().map((f) => `src/core/routes/${f}`)];
   const routes = new Set(routeFiles.flatMap((path) => [...legacyRoutes(read(path))]));
   for (const route of registeredReadRoutes(ACTIONS, READS, readMethods(read('src/core/reads/index.ts')))) routes.add(route);
+  // Routes the worker front answers itself, never forwarding to the core (B-459's public
+  // leg-join keys): listed here, and each must still be served by src/core/front.ts.
+  const front = read('src/core/front.ts');
+  for (const { path, methods } of FRONT_ROUTES) {
+    if (!front.includes(`pathname === '${path}'`)) throw new Error(`check:api: src/core/front.ts no longer serves ${path}; update FRONT_ROUTES`);
+    for (const method of methods) routes.add(routeKey(method, path));
+  }
   for (const route of registeredWriteRoutes(ACTIONS, routeFiles.flatMap((path) => [...writeActionIds(read(path))]))) routes.add(route);
   const tables = migratedTables(MIGRATIONS);
   const specRoutes = specifiedRoutes(read('spec/BATON_SPEC/14-api.md'));
@@ -102,7 +142,7 @@ async function run() {
   const file = 'scripts/check-api-exceptions.json';
   const exceptions = JSON.parse(read(file));
   const prior = priorExceptions(ROOT, file);
-  const open = openTickets(ROOT);
+  const open = openApiTickets(ROOT);
   const problems = [
     ...comparisonProblems('route', specRoutes, routes, exceptions.routes, prior.routes, open),
     ...comparisonProblems('table', specTables, tables, exceptions.tables, prior.tables, open),

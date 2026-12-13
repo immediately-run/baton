@@ -24,12 +24,14 @@ export type Home = {
 const listing = (key: string): Home => ({ action: 'repo.needs-you', field: `listings.${key}`, screen: 'repository/conditions', holds: 'repository' });
 const tenant = (key: string): Home => ({ action: 'admin.tenant', field: `needs_you.${key}`, screen: 'tenant/state', holds: 'instance' });
 
+/** New listings, not part of the V1 state whose rows the served ledger compares. */
+export const V2_LISTINGS = { awaiting_sync: [listing('awaiting_sync')] };
+
 export const LEDGER: Record<string, Home[]> = {
   // The claims' (src/core/claims.ts `needsYou`).
   unconfirmed: [listing('unconfirmed')],
   unacknowledged_releases: [listing('unacknowledged_releases')],
   fence_pending: [listing('fence_pending')],
-  regressed: [listing('regressed')],
   policy: [listing('policy')],
   bars_mismatch: [listing('bars_mismatch')],
   held_items: [listing('held_items')],
@@ -39,9 +41,6 @@ export const LEDGER: Record<string, Home[]> = {
     { ...listing('stale_skills'), holds: 'declaring-a-course' },
     { action: 'admin.tenant', field: 'needs_you.stale_skills_no_course', screen: 'tenant/state', holds: 'declaring-no-course' },
   ],
-  // The blocks' (src/core/blocks.ts).
-  blocked_capability: [listing('blocked_capability')],
-  instances_unknown: [tenant('instances_unknown')],
   // The notices' (src/core/notices.ts).
   pool_unclaimed: [listing('pool_unclaimed')],
   no_owner_channel: [listing('no_owner_channel')],

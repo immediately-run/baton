@@ -1,0 +1,15 @@
+---
+title: B-363 review round 10
+description: Owner-state schema compatibility fix and disposition of the two outstanding scope findings.
+---
+
+[Round 10](https://github.com/immediately-run/baton/pull/482#pullrequestreview-6105774882)
+reviewed `2413833f` against `7607062c`. Verdict: changes.
+
+| Finding | Disposition |
+|---|---|
+| [Owner-state schema compatibility](https://github.com/immediately-run/baton/pull/482#discussion_r4734041420) | Renumbered the unshipped migration to 156, after 155. The S-BTN-50 regression exports a person-need acknowledgement and checks that the import guard rejects it against the pre-feature schema. The S-BTN-72 regression still checks the upgrade from 155 and preservation of the existing soak row. |
+| [Noninteractive handoff](https://github.com/immediately-run/baton/pull/482#discussion_r4734041426) | [Unchanged](https://github.com/immediately-run/baton/pull/482#discussion_r4733964055). The pinned course has no person handoff from `filed`; a need report cannot serve as delivery evidence. |
+| [Dibber filing template](https://github.com/immediately-run/baton/pull/482#discussion_r4734041436) | [Unchanged](https://github.com/immediately-run/baton/pull/482#discussion_r4733964196). Dibber is outside the repositories named by B-363. |
+
+The [proposed scope split](https://github.com/immediately-run/baton/pull/490) has not landed.

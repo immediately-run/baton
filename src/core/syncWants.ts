@@ -24,7 +24,7 @@ export class SyncWants {
   /** A posted reading (including a legacy held post), in the transaction accepting its number. */
   posted(repository: string, observation: number, sha: string) {
     nonScheduling(this.c.store, () => {
-      this.c.store.exec(`UPDATE board_head SET posted_sha = ? WHERE repository_id = ? AND posted_sha IS NOT ?`, sha, repository, sha);
+      this.c.store.exec(`UPDATE board_head SET posted_sha = ?, last_posted_at = ? WHERE repository_id = ?`, sha, this.c.now(), repository);
       this.c.store.exec(`UPDATE repositories SET sync_wanted_at = NULL, sync_wanted_after = NULL
       WHERE id = ? AND sync_wanted_after < ?`, repository, observation);
     });

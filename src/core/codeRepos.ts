@@ -212,17 +212,30 @@ export interface RepoBase {
   webBase: string;
 }
 
+const unlistedMode = (store: Store, id: string) => store.exec<{ mode: string | null }>(
+  `SELECT json_extract(policy_json, '$.repos.unlisted') AS mode FROM repository_policies
+   WHERE repository_id = ? ORDER BY version DESC LIMIT 1`, id).toArray()[0]?.mode ?? 'by-name';
+
+function allowsByName(store: Store, forge: Forge, host: string, path: string): boolean {
+  const registered = store.exec<{ id: string; web_base: string }>(
+    'SELECT id, web_base FROM repositories WHERE forge = ? AND lower(github) = ? AND web_base IS NOT NULL',
+    forge, path.toLowerCase()).toArray();
+  // Registration accepts equivalent URL spellings, including an explicit HTTPS default port.
+  return registered.every((r) => new URL(r.web_base).host !== host || unlistedMode(store, r.id) === 'by-name');
+}
+
 /** The repositories a ticket's links pass by (R-BTN-92's amended link rule): its home, when the
  *  home has a `web_base`, and each `repos:` name that resolves — full path, or a short name
  *  under the home's owner — to a `code_repos` entry, by that entry's own `web_base`. While the
  *  home lists no code repository, every forge-valid `repos:` name keeps today's reading: a base
- *  under the home's own host (a list that was never written narrows nothing). A `git` home
- *  contributes no base of its own. */
-export function ticketRepositories(store: Store, repository: string, repos: string[]): RepoBase[] {
+ *  under the home's own host. For claim and pointer reach, also enforce R-BTN-140's owner and
+ *  by-name policy checks on the resolved path. A `git` home contributes no base of its own. */
+export function ticketRepositories(store: Store, repository: string, repos: string[], { enforceReach = false } = {}): RepoBase[] {
   const home = homeForgeOf(store, repository);
   if (!home) return [];
   const entries = codeReposOf(store, repository);
-  const owner = home.github.slice(0, home.github.indexOf('/'));
+  const namespace = (path: string) => path.slice(0, path.lastIndexOf('/'));
+  const owner = namespace(home.github);
   const full = (r: string) => (r.includes('/') ? r : `${owner}/${r}`);
   const out: RepoBase[] = [];
   const add = (base: RepoBase) => {
@@ -234,11 +247,12 @@ export function ticketRepositories(store: Store, repository: string, repos: stri
       const entry = entries.find((e) => e.path.toLowerCase() === full(r).toLowerCase());
       if (entry) add({ forge: entry.forge, webBase: entry.web_base });
     }
-  } else {
-    // Today's reading (R-BTN-92 as before B-182): every `repos:` name under the home's host.
+  } else if (hasPrs(home.forge) && home.host != null && (!enforceReach || unlistedMode(store, repository) === 'by-name')) {
     for (const r of repos) {
       const path = full(r);
-      if (hasPrs(home.forge) && home.host != null && isForgePath(home.forge, path)) add({ forge: home.forge, webBase: `https://${home.host}/${path}` });
+      if (!isForgePath(home.forge, path)) continue;
+      if (enforceReach && (namespace(path).toLowerCase() !== owner.toLowerCase() || !allowsByName(store, home.forge, home.host, path))) continue;
+      add({ forge: home.forge, webBase: `https://${home.host}/${path}` });
     }
   }
   return out;

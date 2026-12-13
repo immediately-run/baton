@@ -18,6 +18,8 @@ export interface StationCtx {
   facts: PrFact[];
   branchPatterns: string[];
   repository: string | null;
+  /** The default-branch commit read by this sync. */
+  defaultHead?: string;
   /** The course file as the checkout has it: the bounds the function reads. */
   graph: Record<string, unknown>;
   /** B-110: Baton's own record, read with the sync's observation — the owner's answers to posted
@@ -37,8 +39,6 @@ export interface BuiltIn {
   reads: 'prs' | 'markers';
   stations: (ctx: StationCtx) => StationsResult;
   legs: Record<string, LegStub>;
-  /** The skill a `courses` entry names (R-BTN-51). */
-  skill: string;
 }
 
 /** The `bug-report` course (R-BTN-131), from the docs `bug-report` skill: trace a reported
@@ -184,12 +184,13 @@ const ADJUDICATE: AgentLeg = { ask: { name: 'adjudication', values: ['merge', 'o
 
 const CREATE_PR: BuiltIn = {
   id: 'create-pr',
-  // 5: B-311's reconcile leg (min_runner_version 3).
-  version: 5,
+  // 6: B-429's inference needs. A runner without `executor.provides` is refused rule 4 by them, so
+  // min_runner_version stays 3 (B-311's reconcile leg).
+  version: 6,
   summary: 'implement a ticket in a PR, gate every review round behind its tests, review it in up to three blind rounds, fix, hand the third round\'s blockers to the owner, merge',
   course: CREATE_PR_COURSE,
   reads: 'prs',
-  stations: (ctx) => stationsPr({ tickets: ctx.tickets, facts: ctx.facts, closed: ctx.closed, done: ctx.done, branchPatterns: ctx.branchPatterns, repository: ctx.repository, graph: ctx.graph as PrGraph, ...(ctx.baton ? { baton: ctx.baton } : {}) }),
+  stations: (ctx) => stationsPr({ tickets: ctx.tickets, facts: ctx.facts, closed: ctx.closed, done: ctx.done, branchPatterns: ctx.branchPatterns, repository: ctx.repository, graph: ctx.graph as PrGraph, baton: ctx.baton, defaultHead: ctx.defaultHead }),
   legs: {
     // B-81: the stub verifies its PR on the forge (open, on a branch the patterns map to this
     // ticket, its head pushed) before returning pr-open — never the agent's exit code alone.
@@ -209,12 +210,17 @@ const CREATE_PR: BuiltIn = {
     // rounds run out (B-110: the run that reaches the file's `max_runs`, or one the owner granted
     // past it): then changes queue `adjudicate`, waiting on the owner, so the claim suspends
     // there rather than spend a fix the owner has not asked for (round 1, finding 6).
-    review: { ask: VERDICT, positions: {
+    review: { ask: { ...VERDICT, values: [...VERDICT.values, 'owner'] }, positions: {
       approve: { reached: 'reviewed', next: 'merge' },
+      owner: { reached: 'reviewed', next: 'decide', suspend: true },
       changes: { reached: 'reviewed', next: 'fix', atRun: {
         min: 'review-limit',
         position: { reached: 'reviewed', next: 'adjudicate', suspend: true },
       } },
+    } },
+    'review-resolution': { ask: VERDICT, positions: {
+      approve: { reached: 'reviewed', next: 'merge' },
+      changes: { reached: 'reviewed', next: 'adjudicate', suspend: true },
     } },
     // B-110: a fix's push re-opens the gate, so what follows fix is run-tests again — the next
     // round waits on a green head, never on the fix's own word for it.
@@ -230,10 +236,8 @@ const CREATE_PR: BuiltIn = {
     // merged, none open. On 2026-11-23 B-259's merge agent rightly refused PR #357 over red CI and
     // exited 0; the leg said `merged` and Baton ended the claim done with the PR open.
     merge: { position: { reached: 'merged', next: null }, verify: 'merged' },
-    archive: { position: { reached: 'archived', next: null }, archive: true },
     reconcile: { reconcile: true },
   },
-  skill: 'baton-create-pr',
 };
 
 export const BUILT_INS: BuiltIn[] = [
@@ -254,7 +258,6 @@ export const BUILT_INS: BuiltIn[] = [
       reconcile: { reconcile: true },
       conclude: { position: { reached: 'concluded', next: null } },
     },
-    skill: 'baton-review-pr',
   },
   {
     id: 'bug-report',
@@ -273,7 +276,6 @@ export const BUILT_INS: BuiltIn[] = [
       fold: { position: { reached: 'folded', next: 'prevent' } },
       prevent: { position: { reached: 'closed', next: null } },
     },
-    skill: 'baton-bug-report',
   },
   {
     id: 'draft-ticket',
@@ -286,7 +288,6 @@ export const BUILT_INS: BuiltIn[] = [
       draft: { position: { reached: 'drafted', next: 'check' } },
       check: { position: { reached: 'filed', next: null } },
     },
-    skill: 'baton-draft-ticket',
   },
   {
     id: 'decision',
@@ -300,7 +301,6 @@ export const BUILT_INS: BuiltIn[] = [
       prepare: { position: { suspend: true, reached: 'asked', next: 'carry-out' } },
       'carry-out': { position: { reached: 'decided', next: null } },
     },
-    skill: 'baton-decision',
   },
   {
     id: 'build-app',
@@ -322,7 +322,6 @@ export const BUILT_INS: BuiltIn[] = [
         building: { reached: 'building', next: 'verify', suspend: true },
       } },
     },
-    skill: 'baton-build-app',
   },
   {
     id: 'create-spec',
@@ -350,7 +349,6 @@ export const BUILT_INS: BuiltIn[] = [
       merge: { position: { reached: 'merged', next: null } },
       reconcile: { reconcile: true },
     },
-    skill: 'baton-create-spec',
   },
   {
     id: 'spec-to-tickets',
@@ -363,7 +361,6 @@ export const BUILT_INS: BuiltIn[] = [
       check: { position: { reached: 'checked', next: 'file' } },
       file: { position: { reached: 'filed', next: null } },
     },
-    skill: 'baton-spec-to-tickets',
   },
 ];
 

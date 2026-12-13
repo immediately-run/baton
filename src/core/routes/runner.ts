@@ -2,19 +2,17 @@ import type { ClaimAnswer } from '../../shared/runner-wire';
 import type { BatonCore } from '../baton';
 import { BatonError, CLIENT_HEADER, json, readJson } from '../http';
 import { clientVersionOf } from '../../shared/versions.mjs';
-import { CAPABILITY_NAME, checkNoticeClaim, checkRepositoryId, GIT_BRANCH, GIT_REPO } from '../validate';
+import { CAPABILITY_NAME, checkClaim, checkNoticeClaim, checkRepositoryId, GIT_BRANCH, GIT_REPO } from '../validate';
 import { repositoryOf } from '../registry';
 import { requireFleetScope, runnerViewResponse } from '../runnerViews';
 import type { Courier } from '../notices';
 import { authenticated, verifySigned } from './principal';
 import { holderTicket, liveRepoParam, requireGrant, runnerSecret } from './kit';
 import { noteIdle, type IdleDetail } from '../idleReasons';
-import { parseAdminKeys, parseSshKey } from '../auth';
-import { forgeScope } from '../forgeScope';
-import { sha256Hex } from '../runnerApi';
+import { requireRunnerKeyPolicy, runnerKeyAllowed } from '../runnerKeyPolicy';
 
 type RunnerAuthCore = Parameters<typeof authenticated>[0] & Pick<BatonCore, 'admin'>;
-type RunnerCore = Pick<BatonCore, 'store' | 'registry' | 'runners' | 'claims' | 'sql' | 'admin' | 'now' | 'queues' | 'resources' | 'cutover' | 'conditions' | 'blocks' | 'config'>;
+type RunnerCore = Pick<BatonCore, 'store' | 'registry' | 'runners' | 'claims' | 'sql' | 'admin' | 'now' | 'queues' | 'resources' | 'cutover' | 'conditions' | 'blocks' | 'config' | 'queueHealth'>;
 
 export async function runnerPrincipal(core: RunnerAuthCore, req: Request) {
   let cred = req.headers.get('X-Baton-Credential');
@@ -52,7 +50,7 @@ export async function runnerRoute(core: RunnerCore, req: Request, url: URL, prin
     const view = p.slice('/v1/runner/'.length);
     if (m === 'GET' && (view === 'fleet' || view === 'instances' || view === 'launch-candidates')) {
       const credential = core.runners.credential(cred);
-      if (credential.kind !== 'runner' || !req.headers.has('X-Baton-Signed')) throw new BatonError('forbidden', 'the view requires a machine key');
+      if (credential.kind !== 'runner' || !(req.headers.has('X-Baton-Signed') || req.headers.has('X-Baton-Api-Key'))) throw new BatonError('forbidden', 'the view requires a machine key');
       const scope = core.claims.viewScope(cred);
       const repository = view === 'fleet' ? checkRepositoryId(url.searchParams.get('repository')) : null;
       if (repository) requireFleetScope(repository, scope);
@@ -65,6 +63,7 @@ export async function runnerRoute(core: RunnerCore, req: Request, url: URL, prin
       // §11: `?repository=` — each repository cuts over on its own (R-BTN-28). R-BTN-47
       // (B-173): a retired one is as one never registered.
       const { id: repo } = liveRepoParam(core.registry, url.searchParams.get('repository'), () => ['invalid-params', 'repository: must be a registered repository id']);
+      requireRegistrationScope(core, cred, [repo]);
       return json(core.runners.mode(repo));
     }
     if (m === 'GET' && p === '/v1/runner/branch-holder') {
@@ -76,13 +75,16 @@ export async function runnerRoute(core: RunnerCore, req: Request, url: URL, prin
       if (!GIT_REPO.test(gitRepo)) throw new BatonError('invalid-params', 'repo: must be owner/name');
       if (!GIT_BRANCH.test(branch)) throw new BatonError('invalid-params', 'branch: must be a branch name');
       const caller = secret ? await core.runners.authRunner(cred, secret, client, legacyName) : null;
-      return json(core.claims.branchHolder(caller, gitRepo, branch));
+      const result = core.claims.branchHolder(caller, gitRepo, branch);
+      requireRegistrationScope(core, cred, result.tickets.map(repositoryOf));
+      return json(result);
     }
     const holder = /^\/v1\/runner\/tickets\/([^/]+)\/holder$/.exec(p);
     if (m === 'GET' && holder) {
       // R-BTN-7: callable with the token alone (the witness has no sidecar); with a secret, the
       // caller's own claim is not "another".
       const item = holderTicket(core.registry, holder[1]);
+      requireRegistrationScope(core, cred, [repositoryOf(item)]);
       const caller = secret ? await core.runners.authRunner(cred, secret, client, legacyName) : null;
       return json(core.claims.holder(caller, item));
     }
@@ -99,10 +101,11 @@ export async function runnerRoute(core: RunnerCore, req: Request, url: URL, prin
       // snapshot itself; a signed read must be its ancestor) burned the honest claim as
       // `cannot-finish:spec`, a counted, non-retryable attempt, where the stale board's
       // release is unpenalised.
-      const answer = claimWithIdle(core, runnerId, () => {
-        const a = core.claims.claim(runnerId, body);
+      const answer = claimWithIdle(core, runnerId, body, () => {
+        const a = core.claims.claim(runnerId, body, (ticket, evidence) => core.queueHealth.claimed(runnerId, ticket, evidence));
         const ticket = String(a.ticket_id ?? '');
         if (ticket.includes(':')) {
+          requireClaimKeyPolicy(core, cred, runnerId, Number(a.claim_id));
           const standing = core.sql<{ control_json: string }>('SELECT control_json FROM signed_control WHERE repository_id = ?', repositoryOf(ticket))[0];
           // Set once: a replay keeps the pairing the claim was made with, never the moved
           // board's (an empty string is the no-record shape, never NULL). Round 4: stored on
@@ -127,15 +130,19 @@ export async function runnerRoute(core: RunnerCore, req: Request, url: URL, prin
     const advance = /^\/v1\/runner\/claims\/(\d+)\/advance$/.exec(p);
     if (m === 'POST' && advance) {
       const body = await readJson(req);
-      return json(tx(() => core.claims.advance(runnerId, Number(advance[1]), body)));
+      return json(tx(() => {
+        requireClaimKeyPolicy(core, cred, runnerId, Number(advance[1]));
+        return core.claims.advance(runnerId, Number(advance[1]), body);
+      }));
     }
     if (m === 'POST' && p === '/v1/runner/adopt') {
       const body = await readJson(req);
-      return json(tx(() => core.cutover.adopt(runnerId, body)));
+      return json(tx(() => core.cutover.adopt(runnerId, body, (repo) => requireRegistrationScope(core, cred, [repo]))));
     }
     const end = /^\/v1\/runner\/claims\/(\d+)\/end$/.exec(p);
     if (m === 'POST' && end) {
       const body = await readJson(req);
+      requireClaimKeyPolicy(core, cred, runnerId, Number(end[1]));
       // R-BTN-126 (round 1 B9, round 2 r2-5): a blocked end's ref must be a well-formed
       // capability the runner declares — judged before the request's transaction, so the
       // invalid end's recording (a failed attempt, ended transient) commits whether or not
@@ -158,7 +165,10 @@ export async function runnerRoute(core: RunnerCore, req: Request, url: URL, prin
     const conditions = /^\/v1\/runner\/claims\/(\d+)\/conditions$/.exec(p);
     if (m === 'POST' && conditions) {
       const body = await readJson(req);
-      return json(tx(() => core.conditions.report(runnerId, Number(conditions[1]), body)));
+      return json(tx(() => {
+        requireClaimKeyPolicy(core, cred, runnerId, Number(conditions[1]));
+        return core.conditions.report(runnerId, Number(conditions[1]), body);
+      }));
     }
     if (m === 'POST' && p === '/v1/runner/readings') {
       // R-BTN-76, R-BTN-101: what a leg met — on its own runner instances and on any account
@@ -180,7 +190,6 @@ export async function runnerRoute(core: RunnerCore, req: Request, url: URL, prin
       const body = await readJson(req);
       return json(tx(() => core.runners.shadowReport(runnerId, body)));
     }
-    return null;
   }
   return null;
 }
@@ -191,7 +200,7 @@ export async function runnerRoute(core: RunnerCore, req: Request, url: URL, prin
  * the day — acting as a runner courier on that repository's pool, with no runner secret. A key in
  * any other role is `forbidden`.
  */
-export async function courierRoute(core: Pick<BatonCore, 'admin' | 'config' | 'notices' | 'now' | 'outside' | 'ownerState' | 'runners' | 'sql' | 'store'>, req: Request, url: URL): Promise<Response> {
+export async function courierRoute(core: Pick<BatonCore, 'admin' | 'config' | 'notices' | 'now' | 'outside' | 'ownerState' | 'policies' | 'runners' | 'sql' | 'store'>, req: Request, url: URL): Promise<Response> {
   if (!req.headers.has('X-Baton-Signed')) throw new BatonError('unauthenticated', 'sign with a courier key or a machine key (R-BTN-13)');
   const signed = await verifySigned(core, req);
   const fp = signed.cred;
@@ -229,11 +238,28 @@ export async function courierRoute(core: Pick<BatonCore, 'admin' | 'config' | 'n
 
 /** The repositories a runner key works on (R-BTN-58), or null for a key no owner or
  *  administrator granted — a bearer token or a seed key, which reaches every one. */
-function grantedRepos(core: Pick<BatonCore, 'runners' | 'sql'>, cred: string): string[] | null {
+function grantedRepos(core: Pick<BatonCore, 'runners' | 'sql' | 'store'>, cred: string): string[] | null {
   if (!core.runners.credential(cred).granted) return null;
-  return core.sql<{ repository_id: string }>('SELECT repository_id FROM runner_grants WHERE credential_id = ? AND revoked_at IS NULL', cred).map((r) => r.repository_id);
+  return core.sql<{ repository_id: string }>('SELECT repository_id FROM runner_grants WHERE credential_id = ? AND revoked_at IS NULL', cred).map((r) => r.repository_id).filter((repo) => runnerKeyAllowed(core.store, cred, repo));
 }
 
+
+function requireRegistrationScope(core: RunnerCore, cred: string, repositories: string[]): void {
+  for (const repo of repositories) requireRunnerKeyPolicy(core.store, cred, repo);
+  if (!core.sql('SELECT 1 FROM credentials WHERE id = ? AND registration_token_id IS NOT NULL', cred).length) return;
+  const grants = grantedRepos(core, cred) ?? [];
+  if (repositories.some((repo) => !grants.includes(repo))) throw new BatonError('forbidden', 'outside this registration grant');
+}
+
+function requireClaimKeyPolicy(core: RunnerCore, cred: string, runner: number, claim: number): void {
+  const row = core.sql<{ ticket_id: string; api_lease_cap_at: number | null }>(
+    'SELECT ticket_id, api_lease_cap_at FROM claims WHERE id = ? AND runner_id = ?', claim, runner)[0];
+  if (!row) return;
+  requireRunnerKeyPolicy(core.store, cred, repositoryOf(row.ticket_id));
+  if (row.api_lease_cap_at !== null && row.api_lease_cap_at <= core.now()) {
+    throw new BatonError('claim-ended', 'the claim lease expired');
+  }
+}
 
 /** B-127: the signed-control record a claim answer carries while its repository requires
  *  signed control — the setting and the owner keys from Baton itself, the groups from the
@@ -285,7 +311,7 @@ export async function probeRoute(core: Parameters<typeof verifySigned>[0] & Pick
 
 /** B-244: an idle refusal may queue a notification, but never commits the refused claim's
  *  transaction. The existing unblocked alarm sends the committed queue. */
-function claimWithIdle<T>(core: Pick<BatonCore, 'store' | 'config' | 'now' | 'blocks'>, runnerId: number, claim: () => T): T {
+function claimWithIdle<T>(core: Pick<BatonCore, 'store' | 'config' | 'now' | 'blocks' | 'claims' | 'queueHealth'>, runnerId: number, body: unknown, claim: () => T): T {
   try {
     return core.store.transaction(() => {
       const answer = claim();
@@ -293,6 +319,9 @@ function claimWithIdle<T>(core: Pick<BatonCore, 'store' | 'config' | 'now' | 'bl
       return answer;
     });
   } catch (e) {
+    if (e instanceof BatonError) {
+      core.store.transaction(() => core.claims.observeQueue(core.queueHealth, runnerId, body, e));
+    }
     if (e instanceof BatonError && (e.code === 'no-eligible-ticket' || e.code === 'not-eligible' || e.code === 'stale-skills')) {
       const seconds = Number(core.config.BATON_IDLE_NOTIFY_AFTER_S);
       const threshold = (Number.isSafeInteger(seconds) && seconds > 0 ? seconds : 1800) * 1000;
@@ -301,29 +330,4 @@ function claimWithIdle<T>(core: Pick<BatonCore, 'store' | 'config' | 'now' | 'bl
     }
     throw e;
   }
-}
-
-/** B-131: `GET /v1/forge-scope/{broker|runner}/{run}` — a forge broker's signed read of a live
- *  run's scope, or a runner's proof that the run is its own live session. Proof is a read, not a
- *  heartbeat: it never revives or extends the session it proves. */
-export async function forgeScopeRoute(core: Parameters<typeof verifySigned>[0] & Pick<BatonCore, 'store' | 'admin'>, req: Request, path: string): Promise<Response> {
-  const match = /^\/v1\/forge-scope\/(broker|runner)\/([^/]+)$/.exec(path);
-  if (!match) throw new BatonError('not-found', 'no such route');
-  if (!req.headers.has('X-Baton-Signed')) throw new BatonError('unauthenticated', 'a forge-scope read must be signed');
-  if (match[1] === 'broker') {
-    const keys = new Map<string, string>();
-    for (const line of parseAdminKeys(core.config.BATON_FORGE_BROKER_KEYS ?? '')) {
-      const key = await parseSshKey(line);
-      keys.set(key.fingerprint, line);
-    }
-    await verifySigned(core, req, (fp) => keys.get(fp) ?? null);
-    return json(forgeScope(core.store, core.now(), match[2]));
-  }
-  const { cred } = await verifySigned(core, req);
-  if ((await core.admin.adminFingerprints()).has(cred)) throw new BatonError('forbidden', 'an administrator key is never a runner key');
-  const secret = req.headers.get('X-Runner-Secret');
-  if (!secret) throw new BatonError('unauthenticated', 'X-Runner-Secret is required after the first heartbeat');
-  const secretHash = await core.outside(() => sha256Hex(secret));
-  forgeScope(core.store, core.now(), match[2], { credential: cred, secretHash });
-  return new Response(null, { status: 204 });
 }

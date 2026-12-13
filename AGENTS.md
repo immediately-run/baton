@@ -2,24 +2,33 @@
 
 Read the repository rules in [CLAUDE.md](CLAUDE.md) first. Baton tickets and their spec are
 in this checkout; no entry-point skill or second checkout is needed.
+To browse the spec index in a fresh checkout, use `npm ci --ignore-scripts && npm run spec:index`
+and open `spec/BATON_SPEC.md`. The index is local, not committed; citations open the tracked
+section files directly without generation.
+
+## File a ticket
+
+After `dibber new`, run `baton tickets check <id>` before opening the filing PR. Address every
+filing warning: declare the missing prerequisite, split or narrow the work, or write
+`**Not needed:** <subject> — <why>` in that ticket using the exact subject the warning prints.
+See [How tickets work](tickets/HOW-TICKETS-WORK.md) for what the check looks for.
 
 ## Work a ticket by hand
 
 1. Read `baton board baton` or `baton ticket history baton:<ID>` before claiming. Continue the
    recorded station and existing PR or branch; a stale `status:` field does not restart a ticket.
    Do not work a ticket another runner holds.
-2. Where git still owns the lock, use `node cli/baton.mjs tickets claim <ID>` (the legacy
-   ticket helper; run `node cli/baton.mjs tickets --help` for its options). It accepts both
-   `B-n` and imported `R3-NNNN` ids and takes the claim on the default branch. Do not edit the
-   lock by hand or use `--offline` to bypass a live Baton.
+2. Ask Baton first: `node cli/baton.mjs tickets check <ID> --claimable`, then take the ready
+   leg through a Baton runner. Do not edit a ticket's status by hand or use `--offline` to
+   bypass a live Baton.
 3. Read the ticket and cited spec sections. Fetch, continue `claude/<ID>-*` if it exists, or
    create that branch from the default branch's tip. Implement and test the ticket, push, and
    open the PR with the id at the start of its title. Add its URL to `prs:`. Follow the local
    [implement instructions](.baton/courses/create-pr/legs/implement.md) for checks and PR format.
 4. Another person or session reviews the pushed head; fix findings on the same branch. After
-   the PR lands, the legacy `tickets done <ID>` records completion. To release work instead,
-   use `tickets set <ID> available --note "<handoff>"`; keep the PRs so the next person continues.
-   These git-lock writes are only for the legacy workflow, not for a runner's active claim.
+   the PR lands, Baton records completion at its confirmed end station. Leave the ticket in
+   place without writing `done`. Release unfinished work through Baton and keep the PRs so the
+   next person can continue.
 
 ## Run the course with Baton
 
@@ -41,7 +50,7 @@ the merged PR; a PR on its own does not show that the course completed.
 Post each review round on the PR. When fixing a round, archive its findings and their disposition
 in `docs/review/<ticket>-round-<n>.mdx`, with `title` and `description` frontmatter, the reviewed
 head, forge review link and verdict. Run `npm run check:wiki`. If no fix push is needed, leave
-the record on the PR for the ticket closer to archive without changing the approved head.
+the record on the PR without changing the approved head.
 
 ## The supervising agent
 

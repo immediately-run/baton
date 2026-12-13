@@ -1,0 +1,14 @@
+---
+title: B-361 review round 4
+description: Disposition of the successful-claim accounting blocker.
+---
+
+Reviewed `361987996987b0db63594d7665bca77d0cbf4eda`. Verdict: **changes required**.
+See the [forge review](https://github.com/immediately-run/baton/pull/479#pullrequestreview-6101569008).
+
+**Fixed:** A successful untargeted claim records exclusions for all in-scope queued legs before
+it inserts the holder. It reads compact pages of scheduling facts updated in the same transaction
+as their source rows, independent of the matcher's bounded prefix. The alarm aggregates the
+recorded verdicts, not the later state of the gates. S-BTN-338 covers SQL-prefiltered legs, an
+isolation refusal past the matcher's prefix, and a heartbeat that changes the verdict before the
+alarm. The S-BTN-243 read limits are unchanged.

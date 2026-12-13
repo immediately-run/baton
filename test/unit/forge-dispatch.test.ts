@@ -15,8 +15,21 @@ it('uses a GitLab trigger token and maps the tickets input to a pipeline variabl
   const config = { ...base, BATON_FORGE_SECRETS: JSON.stringify({ sample: { forge: 'gitlab', trigger_token: 'fake-trigger' } }) };
   expect(await sendForgeDispatch(config, gitlab, 0)).toBe(true);
   expect(fetch).toHaveBeenCalledExactlyOnceWith('https://gitlab.example/api/v4/projects/42/trigger/pipeline', expect.objectContaining({
-    method: 'POST', redirect: 'error', body: JSON.stringify({ token: 'fake-trigger', ref: 'main', variables: { tickets: '[]' } }),
+    method: 'POST', redirect: 'manual', body: JSON.stringify({ token: 'fake-trigger', ref: 'main', variables: { tickets: '[]' } }),
   }));
+});
+
+it('sends with options its own runtime accepts, and refuses a redirect rather than following it', async () => {
+  const sent: string[] = [];
+  // `new Request` is the runtime's own check of the options: Workers throws on redirect 'error'.
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    sent.push(new Request(url, init).url);
+    return new Response(null, { status: 302, headers: { Location: 'https://elsewhere.example/' } });
+  });
+  const gitea: DispatchTarget = { ...target, origin: 'https://gitea.example', adapter: { kind: 'gitea', workflow: '.gitea/workflows/sync.yml', ref: 'main' } };
+  const config = { ...base, BATON_FORGE_SECRETS: JSON.stringify({ sample: { forge: 'gitea', trigger_token: 'fake-bot' } }) };
+  await expect(sendForgeDispatch(config, gitea, 0)).rejects.toThrow('HTTP 302');
+  expect(sent).toEqual(['https://gitea.example/api/v1/repos/owner/sample/actions/workflows/sync.yml/dispatches']);
 });
 
 it('uses Gitea workflow dispatch and never borrows another forge’s token', async () => {
@@ -27,7 +40,7 @@ it('uses Gitea workflow dispatch and never borrows another forge’s token', asy
   expect(await sendForgeDispatch(config('gitlab'), gitea, 0)).toBeNull();
   expect(await sendForgeDispatch(config('gitea'), gitea, 0)).toBe(true);
   expect(fetch).toHaveBeenCalledExactlyOnceWith('https://gitea.example/api/v1/repos/owner/sample/actions/workflows/sync.yml/dispatches', expect.objectContaining({
-    method: 'POST', redirect: 'error', headers: expect.objectContaining({ Authorization: 'token fake-bot' }),
+    method: 'POST', redirect: 'manual', headers: expect.objectContaining({ Authorization: 'token fake-bot' }),
     body: JSON.stringify({ ref: 'main', inputs: { tickets: '[]' } }),
   }));
 });

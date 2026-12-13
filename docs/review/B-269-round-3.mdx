@@ -1,0 +1,13 @@
+---
+title: B-269 review round 3
+description: Disposition of the remaining GitHub REST migration findings.
+---
+
+The [round-three review of Baton #503](https://github.com/immediately-run/baton/pull/503#pullrequestreview-6120301120)
+at `c940c38a6dfbcb6d6389706d4eaa3c5ca45e15e5` requested changes.
+
+| Finding | Disposition |
+|---|---|
+| [Comment-backed outputs](https://github.com/immediately-run/baton/pull/503#discussion_r4745293695) | Still blocking. REST comment responses do not establish the absence of edits or identify every editor. Keep both witness paths fail-closed under R-BTN-139. The owner question from round two was cancelled; there is no approved change to the same-facts contract. |
+| [Low-quota request budget](https://github.com/immediately-run/baton/pull/503#discussion_r4745293710) | Still blocking. For the current REST strategy the four independent detail reads for 49 owned PRs consume 196 requests before discovery. Even one list request per repository would bring the total to 231. The measured fixture takes 257; raising the low-quota cap or omitting reads is not a parity fix. The adapter still refuses to post a partial snapshot. |
+| [Merged reconciliation route](https://github.com/immediately-run/baton/pull/503#discussion_r4745293719) | Fixed. The route test runs the shipped create-pr reconciliation launcher through `merged`, with the mapped merge on the second pull-list page. It verifies the paginated request and includes the launcher's requests in the manifest comparison. |

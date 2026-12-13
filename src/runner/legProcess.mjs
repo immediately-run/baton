@@ -11,7 +11,7 @@
 // by name or on the default export (a `run` may also be the default export itself, §6.13).
 // stdin's first line is the call's arguments as a JSON array (`run`: [ctx]; `close`: [ctx,
 // result]; `handoff`: [ctx]; `read`: [id, options]); under `run` the lines after it are abort
-// reasons — `release` or `regressed`, §6.13's closed set — fired on the AbortSignal `ctx.signal`
+// reasons — `release` or a course change — fired on the AbortSignal `ctx.signal`
 // carries. The outcome is stdout's LAST line: `{"ok": true, "result": …}` or `{"ok": false,
 // "error": …, "aborted": …}`, written synchronously before the process exits.
 import { execFileSync } from 'node:child_process';
@@ -107,6 +107,9 @@ const finish = (out, code) => {
   process.exit(code);
 };
 
+// Host probe: prove the wrapper and its imports load, without loading a repository script.
+if (call === 'health') finish({ ok: true, result: 'wrapper-ready' }, 0);
+
 /** The arguments: stdin's first line. Later lines are abort reasons (`run` only). */
 const args = await new Promise((resolveArgs, rejectArgs) => {
   let buffer = '';
@@ -150,7 +153,11 @@ try {
   if (call === 'run' || call === 'close' || call === 'handoff') {
     // Extracted scripts have no node_modules. Bind only Baton's public leg API to this wrapper's
     // client, without changing how any other import resolves. `register` also works on Node 22.13.
-    const client = new URL('./legClient.mjs', import.meta.url).href;
+    // Built (scripts/build-leg-process.mjs), the wrapper is one file and carries the client's text;
+    // run from source, the client is the module beside it.
+    const client = typeof __LEG_CLIENT__ === 'string'
+      ? `data:text/javascript,${encodeURIComponent(__LEG_CLIENT__)}`
+      : new URL('./legClient.mjs', import.meta.url).href;
     const hook = `export function resolve(name, context, next) {
       if (name === '@immediately-run/baton/leg') return { url: ${JSON.stringify(client)}, shortCircuit: true };
       return next(name, context);

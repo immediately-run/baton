@@ -1,6 +1,6 @@
 import type { PrFact } from '../course-pr';
 import { markerOf, type BranchCommit } from '../pr-markers';
-import { field, immutableId, opened, sha, type rest } from './rest';
+import { field, immutableId, isDraft, opened, sha, type rest } from './rest';
 import type { FactContext, FactRead, ForgeRepo, OpenPrRef } from './types';
 
 /** How a REST forge's answers read as PR facts. Each reader takes the forge's untrusted JSON. */
@@ -57,13 +57,14 @@ export async function readRestFacts(repo: ForgeRepo, read: FactRead, ctx: FactCo
     const state = shape.state(p);
     if (!state) throw new Error(`${path} #${number}: invalid PR state`);
     const fact: PrFact = { number, head, state, repository: path, sameRepository, headOid: oid, url: opened(repo, field(p, adapter.url)), pushedAt: 0, reviews: [], checks: [] };
+    if (isDraft(repo.forge, p)) fact.draft = true;
     if (ctx.owns(fact)) {
       const raw = (await list(shape.commits(path, number))).map(shape.commit);
       const trees = new Map(raw.map((c) => [c.oid, c.tree]));
       const commits = raw.map((c): BranchCommit => {
         const at = time(c.date);
         if (!sha(c.oid) || !Number.isFinite(at)) throw new Error(`${path} #${number}: invalid commit facts`);
-        return { sha: c.oid, at, parent: sha(c.parent) ? c.parent : null, empty: sha(c.tree) && c.tree === trees.get(c.parent), message: typeof c.message === 'string' ? c.message.slice(0, 16_384) : '' };
+        return { sha: c.oid, at, parent: sha(c.parent) ? c.parent : null, tree: sha(c.tree) ? c.tree : undefined, empty: sha(c.tree) && c.tree === trees.get(c.parent), message: typeof c.message === 'string' ? c.message.slice(0, 16_384) : '' };
       });
       // The branch gate reads Git history order, not committer timestamps.
       if (shape.newestCommitFirst) commits.reverse();
@@ -79,7 +80,7 @@ export async function readRestFacts(repo: ForgeRepo, read: FactRead, ctx: FactCo
         }
         fact.commits = commits;
       }
-      const add = async (c: unknown, user: unknown, state: PrFact['reviews'][number]['state']) => {
+      const add = async (c: unknown, user: unknown, state: PrFact['reviews'][number]['state'], comment: boolean) => {
         const author = shape.author(user ?? {});
         const submittedAt = time(shape.reviewDate(c));
         if (typeof author !== 'string' || !author || author.length > 128 || !Number.isFinite(submittedAt)) return;
@@ -90,16 +91,20 @@ export async function readRestFacts(repo: ForgeRepo, read: FactRead, ctx: FactCo
             && (!immutableId(userId) || field(c, 'updated_by', 'id') !== userId)) return;
         if (!pushers.has(String(userId)) && !await canPush(userId, author)) return;
         const body = field(c, 'body');
-        fact.reviews.push({ author, state, submittedAt, body: typeof body === 'string' ? body.slice(0, 16_384) : '' });
+        const id = field(c, 'id');
+        const url = field(c, 'html_url');
+        const ref = typeof url === 'string' && url.startsWith(`${fact.url}#`) ? url
+          : comment && immutableId(id) ? `${fact.url}#${shape.reviews ? 'issuecomment-' : 'note_'}${id}` : undefined;
+        fact.reviews.push({ author, state, submittedAt, ...(ref ? { url: ref } : {}), body: typeof body === 'string' ? body.slice(0, 16_384) : '' });
       };
       const comments = adapter.comments(path, number);
-      for (const c of await (shape.unpagedComments ? api.unpaged(comments) : list(comments))) await add(c, shape.user(c), 'COMMENTED');
+      for (const c of await (shape.unpagedComments ? api.unpaged(comments) : list(comments))) await add(c, shape.user(c), 'COMMENTED', true);
       if (shape.reviews) {
         for (const c of await list(shape.reviews(path, number))) {
           if (field(c, 'dismissed') || field(c, 'stale')) continue;
           const verdict = field(c, 'state');
           if (verdict === 'APPROVED' || verdict === 'REQUEST_CHANGES' || verdict === 'COMMENT') {
-            await add(c, shape.user(c), verdict === 'REQUEST_CHANGES' ? 'CHANGES_REQUESTED' : verdict === 'COMMENT' ? 'COMMENTED' : 'APPROVED');
+            await add(c, shape.user(c), verdict === 'REQUEST_CHANGES' ? 'CHANGES_REQUESTED' : verdict === 'COMMENT' ? 'COMMENTED' : 'APPROVED', false);
           }
         }
       }

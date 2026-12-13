@@ -7,14 +7,16 @@
 //   node scripts/check-package.mjs        (CI runs it before the release job may publish)
 import { git } from '../src/defaults/git.mjs';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { assertOperatorSurface } from './check-operator-surface.mjs';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+const SSH_ASSET = 'dist/baton-transport/ssh';
 const ALLOWED = [/^package\.json$/, /^README\.md$/, /^LICENSE$/, /^NOTICE$/, /^dist\/baton\.mjs$/, /^dist\/legProcess\.mjs$/, /^dist\/legClient\.(mjs|d\.mts)$/, /^dist\/build\.json$/, /^dist\/defaults\/[\w./-]+\.(mjs|md)$/, /^dist\/defaults\/sources\/standard-[\w-]+\/(entry|course)\.json$/, /^dist\/defaults\/leg-wrapper\.example$/, /^scripts\/cloud-runner\.sh$/, /^skills\/baton-cloud-runner\/SKILL\.md$/];
-const REQUIRED = ['package.json', 'LICENSE', 'NOTICE', 'dist/baton.mjs', 'dist/legProcess.mjs', 'dist/legClient.mjs', 'dist/legClient.d.mts', 'dist/build.json', 'dist/defaults/tickets.mjs', 'dist/defaults/stubs/create-pr/implement.mjs', 'dist/defaults/courses/create-pr/implement.md', 'dist/defaults/leg-wrapper.example', 'scripts/cloud-runner.sh', 'skills/baton-cloud-runner/SKILL.md'];
+const REQUIRED = ['package.json', 'LICENSE', 'NOTICE', 'dist/baton.mjs', SSH_ASSET, 'dist/legProcess.mjs', 'dist/legClient.mjs', 'dist/legClient.d.mts', 'dist/build.json', 'dist/defaults/tickets.mjs', 'dist/defaults/stubs/create-pr/implement.mjs', 'dist/defaults/courses/create-pr/implement.md', 'dist/defaults/leg-wrapper.example', 'scripts/cloud-runner.sh', 'skills/baton-cloud-runner/SKILL.md'];
 
 const fail = (msg) => {
   process.stderr.write(`check-package: ${msg}\n`);
@@ -28,15 +30,18 @@ try {
   const report = JSON.parse(execFileSync('npm', ['pack', '--json', '--pack-destination', dir], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }));
   const packed = Array.isArray(report) ? report[0] : Object.values(report)[0];
   const files = packed.files.map((f) => f.path);
-  const stray = files.filter((f) => !ALLOWED.some((re) => re.test(f)));
+  const stray = files.filter((f) => f !== SSH_ASSET && !ALLOWED.some((re) => re.test(f)));
   if (stray.length) fail(`the tarball carries files outside its allowlist: ${stray.join(', ')}`);
   const missing = REQUIRED.filter((f) => !files.includes(f));
   if (missing.length) fail(`the tarball misses ${missing.join(', ')}`);
+  const operatorSource = (path) => ({ version: pkg.version, source: readFileSync(join(ROOT, path), 'utf8'), label: path });
+  assertOperatorSurface(operatorSource('dist/baton.mjs'), operatorSource('cli/baton.mjs'));
 
   const app = join(dir, 'app');
   execFileSync('mkdir', [app]);
   writeFileSync(join(app, 'package.json'), JSON.stringify({ name: 'consumer', private: true }));
   execFileSync('npm', ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--silent', join(dir, packed.filename)], { cwd: app, stdio: ['ignore', 'ignore', 'inherit'] });
+  accessSync(join(app, 'node_modules', pkg.name, SSH_ASSET), constants.X_OK);
 
   // The runner bundle and its leg wrapper load: `run` reaches its credential check (§6.4) and
   // stops there, so nothing contacts a Baton. The environment is cleared of any real credential.
@@ -72,6 +77,28 @@ export function handoff(ctx) { return ctx.ticket; }
   if (home.status !== 0 || !/no homes configured/.test(home.stdout)) fail(`the installed \`baton home list\` did not run:\n${home.stdout}${home.stderr}`);
   const homed = spawnSync(join(app, 'node_modules', '.bin', 'baton'), ['board', 'none'], { cwd: app, env: { ...env, BATON_HOME: 'none' }, encoding: 'utf8', maxBuffer: 64 << 20 });
   if (/is not a function/.test(homed.stderr)) fail(`the installed \`baton\` misses a prebuilt export:\n${homed.stdout}${homed.stderr}`);
+
+  // S-BTN-172: the filing check must read the consumer's spec parts, without running a
+  // bundled script entry point before the CLI dispatches (B-444).
+  const filingRepo = join(dir, 'filing');
+  git(null, ['init', '-q', '-b', 'main', filingRepo]);
+  for (const [file, text] of Object.entries({
+    '.baton/baton.json': JSON.stringify({ items: 'tickets', default_course: 'create-pr', repos: {} }),
+    'spec/BATON_SPEC/01-rules.md': '- **R-BTN-183 (review input).** `status: partly B-2`\n',
+    'tickets/B-1.md': '---\ntitle: Filing check\nid: B-1\n---\n\n**Spec:** R-BTN-183\n',
+    'tickets/B-2.md': '---\ntitle: Prerequisite\nid: B-2\n---\n',
+  })) {
+    const at = join(filingRepo, file);
+    mkdirSync(dirname(at), { recursive: true });
+    writeFileSync(at, text);
+  }
+  git(filingRepo, ['add', '.baton', 'spec', 'tickets']);
+  git(filingRepo, ['-c', 'user.name=Package check', '-c', 'user.email=package@example.test', 'commit', '-qm', 'filing fixture']);
+  const filing = spawnSync(join(app, 'node_modules', '.bin', 'baton'), ['tickets', 'check', 'B-1', '--offline'], { cwd: filingRepo, env, encoding: 'utf8', maxBuffer: 64 << 20 });
+  if (filing.status !== 0 || !filing.stdout.includes('tickets/B-1.md: filing warning: B-2: the status of R-BTN-183')) {
+    fail(`the installed CLI did not report the named ticket's filing warning:\n${filing.stdout}${filing.stderr}`);
+  }
+
   // `baton repo init` (G1 of the 2026-10-19 gap run): the installed package scaffolds create-pr
   // with no checkout and no esbuild, naming the commit it was built from as the course's source.
   const buildFile = join(app, 'node_modules', '@immediately-run', 'baton', 'dist', 'build.json');
@@ -131,9 +158,10 @@ export function handoff(ctx) { return ctx.ticket; }
     writeFileSync(buildFile, JSON.stringify(build));
     const fetched = baton(['course', 'show', 'review-pr'], { GIT_CONFIG_COUNT: '1',
       GIT_CONFIG_KEY_0: `url.${upstream}.insteadOf`, GIT_CONFIG_VALUE_0: `https://github.com/${build.repository.toLowerCase()}.git` });
-    if (fetched !== bundled || !['entry.json', 'course.json', 'sync.mjs', 'legs/review.mjs', 'legs/review.md'].every((name) => fetched.includes(`--- ${name} ---`))) {
+    if (fetched !== bundled || !['course.json', 'sync.mjs', 'legs/review.mjs', 'legs/review.md'].every((name) => fetched.includes(`--- ${name} ---`))) {
       fail('the installed CLI did not read the same review-pr course from a different build pin');
     }
+    if (fetched.includes('--- entry.json ---')) fail('the installed CLI still shows the retired entry.json');
   }
 
   process.stdout.write(`check-package OK — ${pkg.name}@${pkg.version}: ${files.length} files, ${Math.round(packed.size / 1024)} KB packed; the installed bin runs${build.dirty ? '; init refuses a modified-tree build' : `; init scaffolds create-pr at ${build.commit.slice(0, 10)}`}\n`);

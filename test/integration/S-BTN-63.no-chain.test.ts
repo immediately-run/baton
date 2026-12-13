@@ -9,7 +9,7 @@ import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
 import { CREATE_PR_COURSE, stationsPr } from '../../src/defaults/course-pr';
 import type { BranchCommit, RecordedLeg } from '../../src/defaults/pr-markers';
 import type { SourceTicket } from '../../src/defaults/tickets-markdown';
-import { advance, claimItem, course, cutover, endClaim, evidenceFound, Git, keyCall, observe, placed, recommended, register, setAdminKeys, setClock } from '../helpers';
+import { INFERS, advance, claimItem, course, cutover, endClaim, evidenceFound, Git, keyCall, observe, placed, recommended, register, setAdminKeys, setClock } from '../helpers';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 
 const T0 = Date.parse('2026-10-19T12:00:00Z');
@@ -35,7 +35,7 @@ beforeEach(async () => {
 /** vm-a implements T-1 and is refused the advance into `review`; it suspends at `pr-open`, which
  *  the next snapshot confirms. Returns vm-a's session. */
 async function implementAndSuspend() {
-  const a = await register('vm-a');
+  const a = await register('vm-a', INFERS);
   const { json: c } = await claimItem('vm-a', a.secret, { ticket_id: 'docs:T-1' });
   expect((await advance('vm-a', a.secret, c.claim_id, { leg: 'implement' })).status).toBe(200);
   expect(await advance('vm-a', a.secret, c.claim_id, { reached: 'pr-open', leg: 'review' }))
@@ -51,7 +51,7 @@ describe('S-BTN-63 no review by its author’s key', () => {
     git.registry = [course(1, 1, { id: 'create-pr', course: CREATE_PR_COURSE })];
     git.add('T-1', { rank: 1, course_id: 'create-pr' });
     expect((await git.post()).status).toBe(200);
-    const a = await register('vm-a', { courses: [{ repository: 'docs', course: 'create-pr', version: 1 }] });
+    const a = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'create-pr', version: 1 }] });
     const { json: c } = await claimItem('vm-a', a.secret, { ticket_id: 'docs:T-1' });
     expect((await advance('vm-a', a.secret, c.claim_id, { leg: 'implement' })).status).toBe(200);
     expect((await advance('vm-a', a.secret, c.claim_id, { reached: 'pr-open', leg: 'run-tests' })).status).toBe(200);
@@ -88,7 +88,7 @@ describe('S-BTN-63 no review by its author’s key', () => {
       const attestations = unconfirmed.flatMap((u) => evidenceFound(u.claim, u.evidence, u.ticket).attestations);
       expect(await git.post({ observation: json.observation, markers, attestations })).toMatchObject({ status: 200, confirmed: 1 });
     };
-    const a = await register('vm-a', runner);
+    const a = await register('vm-a', { ...INFERS, ...runner });
     const { json: impl } = await claimItem('vm-a', a.secret, ticket);
     expect((await advance('vm-a', a.secret, impl.claim_id, { leg: 'implement' })).status).toBe(200);
     const loopEnd = { finished_self_loop: true, end_reason: 'suspended:filed' };
@@ -103,7 +103,7 @@ describe('S-BTN-63 no review by its author’s key', () => {
     expect((await endClaim('vm-a', a.secret, impl.claim_id, { end_reason: 'suspended:pr-open', reached: 'pr-open', next: 'fix', finished_self_loop: true, ended_at_sha: sha(2) })).status).toBe(200);
     await sync('fix');
 
-    const b = await register('vm-b', runner);
+    const b = await register('vm-b', { ...INFERS, ...runner });
     const { json: fix } = await claimItem('vm-b', b.secret, ticket);
     expect((await advance('vm-b', b.secret, fix.claim_id, { leg: 'fix' })).status).toBe(200);
     push(3);
@@ -115,7 +115,7 @@ describe('S-BTN-63 no review by its author’s key', () => {
 
     expect(await claimItem('vm-a', a.secret, ticket)).toMatchObject(refused);
     expect(await claimItem('vm-b', b.secret, ticket)).toMatchObject(refused);
-    const c = await register('mac', runner);
+    const c = await register('mac', { ...INFERS, ...runner });
     const review = await claimItem('mac', c.secret, ticket);
     expect(review).toMatchObject({ status: 200, json: { station: 'fixed', legs: ['review'] } });
     expect((await advance('mac', c.secret, review.json.claim_id, { leg: 'review' })).status).toBe(200);
@@ -128,10 +128,10 @@ describe('S-BTN-63 no review by its author’s key', () => {
     // The same key, in the same session or another, is neither offered nor given review.
     expect(await recommended(a.id)).toEqual([]);
     expect(await claimItem('vm-a', a.secret, { ticket_id: 'docs:T-1' })).toMatchObject({ status: 409, json: { code: 'not-eligible', rule: 'chain' } });
-    const a2 = await register('vm-a', { session_name: 's-other' });
+    const a2 = await register('vm-a', { ...INFERS, session_name: 's-other' });
     expect(await claimItem('vm-a', a2.secret, { ticket_id: 'docs:T-1' })).toMatchObject({ status: 409, json: { code: 'not-eligible', rule: 'chain' } });
     // A runner under another key takes it.
-    const b = await register('vm-b');
+    const b = await register('vm-b', INFERS);
     expect(await recommended(b.id)).toEqual(['docs:T-1']);
     const { json: c } = await claimItem('vm-b', b.secret, { ticket_id: 'docs:T-1' });
     expect(c).toMatchObject({ ticket_id: 'docs:T-1', station: 'pr-open', legs: ['review'] });
@@ -146,7 +146,7 @@ describe('S-BTN-63 no review by its author’s key', () => {
     expect(state.limits.settings.find((s) => s.repository_id === 'docs')).not.toHaveProperty('required_independence');
     // With no list in the course file in force, the same key that implemented takes review: the
     // file is the one statement of it, and it says nothing here.
-    const a = await register('vm-a');
+    const a = await register('vm-a', INFERS);
     const { json: c } = await claimItem('vm-a', a.secret, { ticket_id: 'docs:T-1' });
     expect((await advance('vm-a', a.secret, c.claim_id, { leg: 'implement' })).status).toBe(200);
     expect((await endClaim('vm-a', a.secret, c.claim_id, { end_reason: 'suspended:pr-open', reached: 'pr-open', next: 'review' })).status).toBe(200);
@@ -164,7 +164,7 @@ describe('S-BTN-63 no review by its author’s key', () => {
     const { review, ...legs } = roadmapPr.legs;
     git.registry = [course(4, 3, { course: { ...roadmapPr, legs: { ...legs, 'peer-review': { ...review, no_chain_from: ['implement'], renamed_from: ['review'] } } } })];
     await git.post();
-    const a = await register('vm-a');
+    const a = await register('vm-a', INFERS);
     const { json: c } = await claimItem('vm-a', a.secret, { ticket_id: 'docs:T-1' });
     expect((await advance('vm-a', a.secret, c.claim_id, { leg: 'implement' })).status).toBe(200);
     // The same key ends suspended at pr-open with the renamed leg queued; a later snapshot posts

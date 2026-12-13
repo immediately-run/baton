@@ -1,0 +1,9 @@
+---
+title: B-443 review round 3
+description: Blocking finding on stale verdicts after admitting a late sibling PR and how it was addressed.
+---
+
+**Reviewed head:** `981fef5814931ea81af3b2d0d352ffb96e0cf477`.
+**Verdict:** changes requested in [review round 3](https://github.com/immediately-run/baton/pull/552#pullrequestreview-6138319883).
+
+- **Blocking: an old verdict can replace the test queue after admission.** [Finding](https://github.com/immediately-run/baton/pull/552#discussion_r4759598657). At `pr-open`, admission leaves the station unchanged, so checking the station alone still allows a home-only approval to queue merge. The proposal processes admissions first within the observation and checks the expected pass and work-set revision when applying each work-set-dependent transition. The build scenario covers both posting orders and replay of the obsolete verdict, including after a hold.

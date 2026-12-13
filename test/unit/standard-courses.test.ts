@@ -1,3 +1,4 @@
+import { splitCourseFile } from '../../src/defaults/repo-source';
 // standard-courses.test.ts — B-28 (BATON_SPEC R-BTN-131): the registry of standard courses. Every
 // course file passes R-BTN-69's acceptance; every leg has a stub and shipped instructions; every
 // stub's position is an edge of its course for every answer its agent may give; the instructions
@@ -9,18 +10,61 @@
 // `address` rounds does (B-96 review round 1, 1-A-1: `review` at 3 refused that fourth
 // `max-runs` and left `adjudicate` unreachable).
 import { describe, it, expect } from 'vitest';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, relative, sep } from 'node:path';
 import { validateCourse } from '../../src/core/course';
 import { graphOf, onGraph, type Step } from '../../src/core/graph';
 import { checkCourse, shortestRoute, type KitInput } from '../../src/local/testCourse';
 import { APPROVAL_STAGES, BUILT_INS, DEFAULT_COURSE, SPEC_TO_TICKETS_COURSE, buildAppWaits, builtIn, scaffoldable } from '../../src/defaults/courses';
 import { CREATE_SPEC_COURSE, stationsSpec, type PrFact, type PrGraph } from '../../src/defaults/course-pr';
 import { positionOf } from '../../src/defaults/stub-config';
+import { OWN_CREATE_PR_INSTRUCTIONS, stubBytes, writeStandardSources } from '../../src/defaults/stubs';
 import { ticketsMarkdown, type SourceTicket } from '../../src/defaults/tickets-markdown';
+import { GitRepo } from '../lib/gitRepo';
+import { REFUSAL_CLASSES } from '../../src/shared/refusals';
+
+it('S-BTN-44: the wire catalog matches the refusal table in BATON_SPEC section 6.6', () => {
+  const spec = readFileSync(new URL('../../spec/BATON_SPEC/06-prerequisites-blocks-advice.md', import.meta.url), 'utf8');
+  const [, table] = spec.split('| Class | Reasons |');
+  const rows = table.split('\n\n')[0].split('\n').slice(2).filter(Boolean);
+  const classes = Object.fromEntries(rows.map((row) => {
+    const [kind, ...reasons] = [...row.matchAll(/`([^`]+)`/g)].map((match) => match[1]);
+    return [kind, reasons];
+  }));
+  expect(REFUSAL_CLASSES).toEqual(classes);
+  const reasons = Object.values(REFUSAL_CLASSES).flat();
+  expect(new Set(reasons).size).toBe(reasons.length);
+});
 
 const instructionsDir = (id: string) => join(__dirname, '..', '..', 'src', 'defaults', 'courses', id);
 const tosOf = (to: string | string[]): string[] => (Array.isArray(to) ? to : [to]);
+
+function legPaths(dir: string): string[] {
+  const legs = join(dir, 'legs');
+  try {
+    return readdirSync(legs, { recursive: true, withFileTypes: true })
+      .filter((entry) => !entry.isDirectory())
+      .map((entry) => relative(dir, join(entry.parentPath, entry.name)).split(sep).join('/'));
+  } catch (error) {
+    const { code, path } = error as NodeJS.ErrnoException;
+    if (code === 'ENOENT' && path === legs) return [];
+    throw error;
+  }
+}
+
+function createPrLegDifferences(own: string, standard: string): string[] {
+  const differences: string[] = [];
+  for (const path of [...new Set([...legPaths(own), ...legPaths(standard)])].sort()) {
+    if (OWN_CREATE_PR_INSTRUCTIONS.has(path)) continue;
+    const local = join(own, path);
+    const source = join(standard, path);
+    if (!lstatSync(local, { throwIfNoEntry: false })?.isFile()) differences.push(`${path}: missing or not a regular file in create-pr`);
+    else if (!lstatSync(source, { throwIfNoEntry: false })?.isFile()) differences.push(`${path}: missing or not a regular file in standard-create-pr`);
+    else if (!readFileSync(local).equals(readFileSync(source))) differences.push(`${path}: differs from standard-create-pr`);
+  }
+  return differences;
+}
 
 describe('the standard courses (R-BTN-131)', () => {
   it('are create-pr, review-pr, bug-report, draft-ticket, decision, build-app, create-spec and spec-to-tickets; create-pr is the default', () => {
@@ -39,7 +83,7 @@ describe('the standard courses (R-BTN-131)', () => {
         // stub, no instructions.
         const legs = Object.entries(b.course.legs as Record<string, { kind?: string; arrives?: object }>).filter(([, l]) => l.kind !== 'person' && !l.arrives).map(([l]) => l).sort();
         expect(Object.keys(b.legs).sort()).toEqual(legs);
-        expect(readdirSync(instructionsDir(b.id)).sort()).toEqual(legs.map((l) => `${l}.md`));
+        expect(readdirSync(instructionsDir(b.id)).sort()).toEqual(legs.map((l) => `${l}.md`).sort());
         for (const l of legs) expect(readFileSync(join(instructionsDir(b.id), `${l}.md`), 'utf8')).toMatch(new RegExp(`^# ${b.id} · ${l} — `));
       });
 
@@ -48,11 +92,12 @@ describe('the standard courses (R-BTN-131)', () => {
           if (leg === 'reconcile') continue; // S-BTN-309 exercises its evidence-dependent results.
           // B-110's test gate is not a static expression over an answer: the stub reads the
           // claim's station and the script's exit at run time (no agent), so the kit checks its
-          // two outcomes at both stations it may run from — each an edge of the course.
+          // two outcomes at every station it may run from — each an edge of the course.
           if (stub.tests) {
             for (const station of tosOf(b.course.legs[leg].from.flat())) {
               for (const answer of ['green', 'red'] as const) {
-                const pos = { reached: station, next: answer === 'green' ? 'review' : 'fix', tests: answer };
+                const afterReview = station === 'reviewed' || station === 'adjudicated';
+                const pos = { reached: station, next: answer === 'red' ? 'fix' : afterReview ? 'merge' : 'review', tests: answer };
                 expect(tosOf(b.course.legs[leg].to), `${leg} → ${pos.reached}`).toContain(pos.reached);
                 expect(b.course.legs[pos.next].from, `${leg} queues ${pos.next}`).toContain(pos.reached);
               }
@@ -77,7 +122,8 @@ describe('the standard courses (R-BTN-131)', () => {
         }
       });
 
-      it('every leg that can reach an end tells its agent to close the ticket: the sync reads only status: done (R-BTN-74)', () => {
+      it('merge courses do not instruct agents to write done (R-BTN-74)', () => {
+        if (b.id !== 'create-pr' && b.id !== 'create-spec') return;
         for (const [leg, stub] of Object.entries(b.legs)) {
           if (leg === 'reconcile') continue; // S-BTN-309 exercises its evidence-dependent results.
           if (stub.tests) continue; // B-110: no agent runs the gate, and it reaches no end
@@ -85,7 +131,7 @@ describe('the standard courses (R-BTN-131)', () => {
             const pos = positionOf(stub, answer, 1);
             return b.course.end.includes(pos.reached);
           });
-          if (ends) expect(readFileSync(join(instructionsDir(b.id), `${leg}.md`), 'utf8'), `${b.id}/${leg}`).toMatch(/`?status:`? to `?done`?/);
+          if (ends) expect(readFileSync(join(instructionsDir(b.id), `${leg}.md`), 'utf8'), `${b.id}/${leg}`).not.toMatch(/`?status:`? to `?done`?/);
         }
       });
 
@@ -102,6 +148,8 @@ describe('the standard courses (R-BTN-131)', () => {
 
   it('a leg whose next waits on someone outside the claim suspends it; every other leg goes on', () => {
     const waits = new Set([
+      'create-pr review owner', // B-437, S-BTN-309: fix waits for the owner's answer.
+      'create-pr review-resolution changes', // B-463: the ordinary review budget is already spent.
       'create-pr adjudicate owner', 'review-pr review changes', 'decision prepare',
       'build-app define', 'build-app design', 'build-app architect', 'build-app plan', 'build-app file', 'build-app verify building',
       // create-spec's two interactive legs: the owner's session is run by the owner, so the claim
@@ -113,8 +161,8 @@ describe('the standard courses (R-BTN-131)', () => {
           if (leg === 'reconcile') continue; // S-BTN-309 exercises its evidence-dependent results.
         if (stub.tests) continue; // B-110: the gate suspends nothing — it advances green or red
         for (const answer of stub.ask?.values ?? [undefined]) {
-          // A first run's position (B-110: create-pr's review suspends only on its last round,
-          // queuing the owner's adjudicate — defaults-cli.test.ts drives that).
+          // A first run's position. For `changes`, create-pr's review suspends only on the
+          // last round, queuing the owner's adjudicate (covered in defaults-cli.test.ts).
           const pos = positionOf(stub, answer, 1);
           const key = [b.id, leg, answer].filter(Boolean).join(' ');
           expect(pos.suspend === true, key).toBe(waits.has(key));
@@ -123,16 +171,17 @@ describe('the standard courses (R-BTN-131)', () => {
     }
   });
 
-  it("create-pr's implement may answer delivered: confirm queues archive or sends it back (B-257, B-258, S-BTN-232)", () => {
+  it("create-pr's implement may answer delivered: confirm closes it or sends it back (S-BTN-232)", () => {
     const b = builtIn('create-pr')!;
     const g = graphOf(b.course);
     expect(b.legs.implement.delivered).toBe(true);
     expect(g.legs.get('implement')!.to).toEqual(['pr-open', 'delivered']);
     // The stub's delivered position, as cli.ts writes it: `delivered` reached, `confirm` queued.
     expect(g.legs.get('confirm')).toMatchObject({ person: true, from: ['delivered'], to: ['confirmed', 'filed'] });
-    expect(g.legs.get('archive')).toMatchObject({ from: ['confirmed'], to: ['archived'] });
-    expect([...g.ends]).toEqual(['merged', 'archived']);
-    expect(onGraph(g, [{ leg: 'implement', reached: 'delivered' }, { leg: 'confirm', reached: 'filed' }, { leg: 'implement', reached: 'delivered' }, { leg: 'confirm', reached: 'confirmed' }, { leg: 'archive', reached: 'archived' }])).toBe(true);
+    expect(g.ends.has('confirmed')).toBe(true);
+    expect(g.legs.has('archive')).toBe(false);
+    expect([...g.ends]).toEqual(['merged', 'confirmed']);
+    expect(onGraph(g, [{ leg: 'implement', reached: 'delivered' }, { leg: 'confirm', reached: 'filed' }, { leg: 'implement', reached: 'delivered' }, { leg: 'confirm', reached: 'confirmed' }])).toBe(true);
     const text = readFileSync(join(instructionsDir('create-pr'), 'implement.md'), 'utf8');
     expect(text).toContain('delivered <sha> <what you ran and what it showed>');
     expect(text).toContain('Your word alone never closes the ticket');
@@ -155,7 +204,7 @@ describe('the standard courses (R-BTN-131)', () => {
   it('only implement and fix may ask in-session in either create-pr course (B-325, S-BTN-222)', () => {
     const home = join(__dirname, '..', '..', '.baton', 'courses', 'create-pr');
     for (const course of [builtIn('create-pr')!.course, JSON.parse(readFileSync(join(home, 'course.json'), 'utf8'))]) {
-      expect(validateCourse(course)).toEqual([]);
+      expect(validateCourse(splitCourseFile(course).graph)).toEqual([]);
       for (const leg of ['implement', 'fix']) {
         expect(course.legs[leg].max_duration).toBe(10_800);
         expect(course.legs[leg].autonomous).not.toBe(true);
@@ -180,11 +229,69 @@ describe('the standard courses (R-BTN-131)', () => {
     }
   });
 
+  it("Baton's create-pr legs match the standard source except for its own instructions (S-BTN-105, B-526)", () => {
+    const courses = join(__dirname, '..', '..', '.baton', 'courses');
+    const own = join(courses, 'create-pr');
+    const standard = join(courses, 'standard-create-pr');
+    expect(createPrLegDifferences(own, standard), 'Run node scripts/write-standard-sources.mjs to refresh copied leg files').toEqual([]);
+  });
+
+  it("regeneration refreshes stale and missing create-pr legs without replacing Baton's graph or instructions (S-BTN-105, B-526)", async () => {
+    const root = mkdtempSync(join(tmpdir(), 'baton-standard-sources-'));
+    try {
+      const courses = join(root, '.baton', 'courses');
+      const own = join(courses, 'create-pr');
+      const standard = join(courses, 'standard-create-pr');
+      mkdirSync(join(own, 'legs'), { recursive: true });
+      const preserved = new Map([...OWN_CREATE_PR_INSTRUCTIONS, 'course.json'].map((path) => [path, `Own ${path}\n`]));
+      for (const [path, text] of preserved) writeFileSync(join(own, path), text);
+      writeFileSync(join(own, 'legs/fix.mjs'), 'stale');
+
+      await writeStandardSources(root);
+
+      expect(readFileSync(join(own, 'legs/fix.mjs'))).toEqual(readFileSync(join(standard, 'legs/fix.mjs')));
+      expect(createPrLegDifferences(own, standard)).toEqual([]);
+      for (const [path, text] of preserved) expect(readFileSync(join(own, path), 'utf8'), path).toBe(text);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it('names each non-exempt file when either create-pr leg directory is missing (S-BTN-105, B-526)', () => {
+    const root = mkdtempSync(join(tmpdir(), 'baton-create-pr-parity-'));
+    try {
+      const present = join(root, 'present');
+      const missing = join(root, 'missing');
+      mkdirSync(join(present, 'legs'), { recursive: true });
+      const files = ['legs/fix.md', 'legs/fix.mjs'];
+      for (const path of [...files, ...OWN_CREATE_PR_INSTRUCTIONS]) writeFileSync(join(present, path), path);
+      expect(createPrLegDifferences(missing, present)).toEqual(files.map((path) => `${path}: missing or not a regular file in create-pr`));
+      expect(createPrLegDifferences(present, missing)).toEqual(files.map((path) => `${path}: missing or not a regular file in standard-create-pr`));
+
+      mkdirSync(missing);
+      writeFileSync(join(missing, 'legs'), 'not a directory');
+      expect(() => createPrLegDifferences(missing, present)).toThrow(/ENOTDIR/);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("create-pr's implement and fix instructions carry the shared-file rule, and this repository's own .baton copies with them (B-102)", () => {
     const rule = "never edits a file another ticket's leg may edit";
     for (const leg of ['implement', 'fix']) {
       expect(readFileSync(join(instructionsDir('create-pr'), `${leg}.md`), 'utf8'), `${leg}.md`).toContain(rule);
       expect(readFileSync(join(__dirname, '..', '..', '.baton', 'courses', 'create-pr', 'legs', `${leg}.md`), 'utf8'), `.baton ${leg}.md`).toContain(rule);
+    }
+  });
+
+  it("create-pr's implement and fix instructions allow the shared-file edits the repository's checks require, in both copies (B-411)", () => {
+    for (const leg of ['implement', 'fix']) {
+      for (const dir of [instructionsDir('create-pr'), join(__dirname, '..', '..', '.baton', 'courses', 'create-pr', 'legs')]) {
+        const text = readFileSync(join(dir, `${leg}.md`), 'utf8').replace(/\s+/g, ' ');
+        expect(text, `${dir}/${leg}.md`).toContain('regenerate a generated file by running the repository\'s command for it');
+        expect(text, `${dir}/${leg}.md`).toContain('remove from a list the entries this PR\'s own tests or code retire, changing nothing else in it');
+        expect(text, `${dir}/${leg}.md`).toContain('Do not stop or hand off because the file is shared.');
+      }
     }
   });
 
@@ -210,7 +317,7 @@ describe('the standard courses (R-BTN-131)', () => {
     expect(implement).toMatch(/clean checkout of the base[\s\S]*push and open the PR anyway/);
     expect(implement).toMatch(/\*\*Pre-existing failures\*\*:[\s\S]*first failing line[\s\S]*base commit/);
     expect(implement).toMatch(/base commit you reproduced it on\. When you confirm such a failure, say in your last lines that\s+the default branch is red/);
-    expect(implement).toMatch(/Fix failures your change causes before you push, even if the same check also reports a\s+pre-existing failure/);
+    expect(implement).toMatch(/Try to fix failures your change causes, even if the same check reports a pre-existing\s+failure/);
     expect(implement).toContain('Never fix an unrelated failure');
     expect(implement).toContain('the run-tests leg is the gate');
     expect(implement).not.toContain('Push only once they pass');
@@ -221,6 +328,67 @@ describe('the standard courses (R-BTN-131)', () => {
     expect(fix).toMatch(/base has moved and already fixes a failure[^]*?merge the default branch into the PR branch and push the merge\s+with any other fixes for that repository\. Add commits; never rebase\./);
     expect(fix).toContain('same rule applies to a red CI check in another repository');
     expect(fix).toContain('Fix a failure that also fails on the base inside this PR');
+  });
+
+  it('S-BTN-377 tells implement to push and open a draft if its focused checks stay red', () => {
+    const text = readFileSync(join(instructionsDir('create-pr'), 'implement.md'), 'utf8');
+    expect(text).toMatch(/Run the tests and checks your change touches\. Run the full suite only if the repository asks\s+for it/);
+    expect(text).toMatch(/If your change still fails, commit and push it and open a \*\*draft\*\* PR/);
+    expect(text).toContain('Under **Known failures**, name the failing tests');
+  });
+
+  it('B-421 tells implement to check implicit prerequisites before branching and keeps all copies equal', async () => {
+    const text = readFileSync(join(instructionsDir('create-pr'), 'implement.md'), 'utf8');
+    const legs = (id: string, file: string) => readFileSync(join(__dirname, '..', '..', '.baton', 'courses', id, 'legs', file), 'utf8');
+    expect(legs('create-pr', 'implement.md')).toBe(text);
+    expect(legs('standard-create-pr', 'implement.md')).toBe(text);
+    const course = builtIn('create-pr');
+    if (!course) throw new Error('create-pr is not registered');
+    const bundle = (await stubBytes(course, 'implement')).toString('utf8');
+    expect(legs('create-pr', 'implement.mjs')).toBe(bundle);
+    expect(legs('standard-create-pr', 'implement.mjs')).toBe(bundle);
+    const preflight = text.slice(text.indexOf('### Check that the exit criteria can be built'), text.indexOf('### Declare an outside prerequisite'));
+    expect(preflight).toContain('List the tickets the plan needs before making any change');
+    expect(preflight).toContain('`specified`\n  or `partly` rule');
+    expect(preflight).toContain('say whether the plan can be\n  met without it');
+    expect(preflight).toContain('dependency <local-ticket-id> <one line of evidence>');
+    expect(preflight).toContain("change only this ticket's `depends_on:` and matching **Depends on:** entry");
+    expect(preflight).toMatch(/Do not merge it, add it to\s+`prs:`/);
+    expect(preflight).toContain('instead of proposing a whole-ticket edge');
+  });
+
+  it('S-BTN-309 / B-421: a second dependency proposal pushes after a squash merge retains the first ref', () => {
+    const text = readFileSync(join(instructionsDir('create-pr'), 'implement.md'), 'utf8');
+    const template = text.match(/`(HEAD:refs\/heads\/baton-ticket\/depends-[^`]+)` without force/)?.[1];
+    if (!template) throw new Error('implement must specify a non-forced proposal refspec');
+    const refspec = (uuid: string) => template.replace('<ticket-id>', 'B-166').replace('<uuid>', uuid);
+    const repo = new GitRepo('baton-dependency-proposal-', { origin: true });
+    try {
+      const ticket = 'tickets/B-166.mdx';
+      const declare = (ids: string[]) => repo.write(ticket, `---\ndepends_on: [${ids.join(', ')}]\n---\n\n**Depends on:** ${ids.join(', ')}\n`);
+      declare([]);
+      const base = repo.commit('File ticket');
+      const first = refspec('10000000-0000-4000-8000-000000000001');
+      const second = refspec('10000000-0000-4000-8000-000000000002');
+      repo.git('switch', '--detach', base);
+      declare(['B-167']);
+      const proposed = repo.commit('Declare first prerequisite');
+      repo.git('push', 'origin', first);
+
+      repo.git('switch', 'main');
+      repo.git('merge', '--squash', proposed);
+      const landed = repo.commit('Squash merge first proposal');
+      repo.git('push', 'origin', 'main');
+
+      repo.git('switch', '--detach', landed);
+      declare(['B-167', 'B-168']);
+      const next = repo.commit('Declare second prerequisite');
+      repo.git('push', 'origin', second);
+      expect(repo.git('ls-remote', '--heads', 'origin', first.slice(5))).toBe(`${proposed}\t${first.slice(5)}`);
+      expect(repo.git('ls-remote', '--heads', 'origin', second.slice(5))).toBe(`${next}\t${second.slice(5)}`);
+    } finally {
+      repo.dispose();
+    }
   });
 
   it("the review legs' instructions name every added or upgraded dependency with its publisher and age (B-132)", () => {

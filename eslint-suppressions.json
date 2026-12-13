@@ -74,22 +74,12 @@
       "count": 1
     }
   },
-  "test/githubFake.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 7
-    }
-  },
   "test/helpers.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 11
     }
   },
   "test/integration/B-169.security-corrections.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "test/integration/B-175.check-conclusions.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 1
     }
@@ -146,7 +136,7 @@
   },
   "test/integration/S-BTN-199.ticket-pickup.test.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 4
+      "count": 3
     }
   },
   "test/integration/S-BTN-202.leg-scope.test.ts": {
@@ -336,7 +326,7 @@
   },
   "test/model/replay.test.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 12
+      "count": 11
     }
   },
   "test/unit/admin.test.ts": {

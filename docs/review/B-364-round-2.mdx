@@ -1,0 +1,15 @@
+---
+title: B-364 review round 2
+description: Three blocking findings on preparation-only pushes, approval routing, and merge ancestry.
+---
+
+Reviewed [Baton #486](https://github.com/immediately-run/baton/pull/486) at
+`fbaa915f48d24b95fa8d7f110772ac60be13177f`
+([review](https://github.com/immediately-run/baton/pull/486#pullrequestreview-6105949777)).
+The verdict was changes.
+
+| Finding | Disposition |
+|---|---|
+| [Sync credited an unchanged preparatory merge as a fix](https://github.com/immediately-run/baton/pull/486#discussion_r4734191512) | Sync compares the child's Git tree with the candidate from its counted red parent marker. The no-op regression checks both the stub and the station function. |
+| [Approval bypassed an invalidated test result](https://github.com/immediately-run/baton/pull/486#discussion_r4734191514) | Approved and merge-adjudicated PRs must pass the gate for the current base. The merge stub checks the live home candidate again before starting its agent. |
+| [A main-targeted merge counted without ancestry evidence](https://github.com/immediately-run/baton/pull/486#discussion_r4734191516) | Verification fetches each repository's default tip and checks the reported merge commit is its ancestor. The fake forge exercises a main-targeted merge whose SHA never reached main. |

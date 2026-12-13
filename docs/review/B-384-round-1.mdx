@@ -1,0 +1,14 @@
+---
+title: B-384 review round 1
+description: Findings and fixes for the first review of scenario evidence in the spec ledger.
+---
+
+Reviewed [Baton #621](https://github.com/immediately-run/baton/pull/621) at `e43562d3`
+([review](https://github.com/immediately-run/baton/pull/621#pullrequestreview-6183248753),
+[verdict](https://github.com/immediately-run/baton/pull/621#issuecomment-7401246380)). The verdict
+was changes, with two blockers.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: a Scenarios table outside §15 overrides rule evidence](https://github.com/immediately-run/baton/pull/621#discussion_r4795283487) | Scoped scenario tables to §15. A joined-spec regression checks that neighboring sections cannot replace or add scenarios. |
+| [Blocking: literal member access, grouped factories, and `describe.shuffle` lose titles](https://github.com/immediately-run/baton/pull/621#discussion_r4795283491) | Recognized these forms without relaxing lexical binding checks. Added positive cases and negative cases for shadowed bindings and `it.shuffle`. |

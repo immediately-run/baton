@@ -1,0 +1,11 @@
+---
+title: B-437 review round 2
+description: Finding and disposition for the second review of owner-only review questions.
+---
+
+[Round 2 review](https://github.com/immediately-run/baton/pull/529#pullrequestreview-6131806040) on
+`883ff7a3dc9e40599574bedb5572be39c920ede9`: changes requested.
+
+| Finding | Disposition |
+| --- | --- |
+| [Answering with the last PR closed queues a fix that cannot pass the next gate](https://github.com/immediately-run/baton/pull/529#discussion_r4754511888) | Fixed. The answer closes the question, but `fix` waits for an open mapped PR. S-BTN-309 verifies that `fix` stays off the ready board while the PR remains closed, then receives the recorded answer after reopening and proceeds to the test gate without a push. |

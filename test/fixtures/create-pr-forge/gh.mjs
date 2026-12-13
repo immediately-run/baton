@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { request as httpRequest } from 'node:http';
+
 // Only the commands this course and its scripted agent use. Never falls through to real gh.
 const [group, command, target, ...flags] = process.argv.slice(2);
 const option = (flag) => {
@@ -6,29 +8,41 @@ const option = (flag) => {
   const index = args.indexOf(flag);
   return index < 0 ? undefined : args[index + 1];
 };
-const { TEST_FORGE_URL: origin, TEST_FORGE_REPO: repo } = process.env;
+const sibling = process.env.TEST_SIBLING_REPO;
+const useSibling = sibling && process.argv.slice(2).some((arg) => arg.startsWith(`repos/${sibling}/`) || arg === `repos/${sibling}` || arg.startsWith(`https://github.com/${sibling}/`));
+const origin = useSibling ? process.env.TEST_SIBLING_URL : process.env.TEST_FORGE_URL;
+const repo = useSibling ? sibling : process.env.TEST_FORGE_REPO;
 const pr = new RegExp(`^https://github\\.com/${repo}/pull/(\\d+)$`).exec(target)?.[1];
 const root = `/repos/${repo}`;
 async function request(path, method = 'GET', body) {
-  const res = await fetch(`${origin}${root}${path}`, { method, body: JSON.stringify(body) });
-  const json = await res.json();
-  if (!res.ok) throw new Error(json.message ?? `forge answered ${res.status} for ${path}`);
+  // Each fake gh invocation makes one loopback request. Don't initialize Fetch/Undici in every child.
+  const { status, text } = await new Promise((resolve, reject) => {
+    const req = httpRequest(`${origin}${root}${path}`, { method, agent: false }, (res) => {
+      res.setEncoding('utf8');
+      let text = '';
+      res.on('data', (chunk) => { text += chunk; });
+      res.on('error', reject);
+      res.on('end', () => resolve({ status: res.statusCode, text }));
+    });
+    req.on('error', reject);
+    req.end(JSON.stringify(body));
+  });
+  const json = JSON.parse(text);
+  if (status < 200 || status >= 300) throw new Error(json.message ?? `forge answered ${status} for ${path}`);
   return json;
 }
 try {
-  if (group === 'pr' && command === 'list' && option('--repo') === repo) {
-    const fields = option('--json').split(',');
-    const prs = await request('/pulls?state=all');
-    const rows = prs.map((p) => ({
-      number: p.number, headRefName: p.head.ref, headRefOid: p.head.sha, baseRefName: p.base.ref,
-      isCrossRepository: p.head.repo.id !== p.base.repo.id, state: p.merged_at ? 'MERGED' : p.state.toUpperCase(),
-    }));
-    console.log(JSON.stringify(rows.filter((p) => option('--state') === 'all' || p.state.toLowerCase() === option('--state'))
-      .map((p) => Object.fromEntries(fields.map((key) => [key, p[key]])))));
-  } else if (group === 'pr' && command === 'comment' && pr && flags[0] === '--body') {
-    console.log((await request(`/issues/${pr}/comments`, 'POST', { body: flags[1] })).html_url);
+  if (process.env.TEST_FORGE_UNREADABLE) throw new Error('fixture forge unavailable');
+  if (group === 'api') {
+    const args = process.argv.slice(2);
+    const endpoint = args.find((arg) => arg.startsWith(`repos/${repo}`));
+    if (!endpoint) throw new Error('wrong fixture repository');
+    const body = option('-f')?.slice('body='.length);
+    console.log(JSON.stringify(await request(endpoint.slice(root.length - 1), option('-X'), body == null ? undefined : { body })));
   } else if (group === 'pr' && command === 'merge' && pr) {
     await request(`/pulls/${pr}/merge`, 'PUT');
+  } else if (group === 'pr' && command === 'ready' && pr) {
+    await request(`/pulls/${pr}/ready`, 'POST');
   } else {
     throw new Error(`unsupported fake gh: ${process.argv.slice(2).join(' ')}`);
   }

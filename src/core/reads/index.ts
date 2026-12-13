@@ -35,10 +35,10 @@ import { checkRepositoryId } from '../validate';
 import { authorize, canRead, callerKey, type ReadCall, type ReadCtx, type ReadRoute } from './kit';
 import { REPOSITORY_READS } from './repository';
 import { SHELL_READS } from './repositories';
-import { TENANT_READS } from './tenant';
+import { INSTANCE_READS } from './tenant';
 import { COURSE_READS } from './courses';
 import { TICKET_READS } from './tickets';
-import { RUNNER_READS } from './runners';
+import { RUNNER_READS, selectOfferRunner } from './runners';
 import { COURSE_SHOW_READS } from './course';
 import { CONDITION_READS } from './conditions';
 import { SYNC_READS } from './sync';
@@ -47,7 +47,7 @@ import { ATTESTATION_READS } from './attestations';
 /** Every read served through here. A later domain appends its list — one line. */
 export const READS: ReadRoute[] = [
   ...SHELL_READS,
-  ...TENANT_READS,
+  ...INSTANCE_READS,
   ...REPOSITORY_READS,
   ...COURSE_READS,
   ...TICKET_READS,
@@ -74,7 +74,9 @@ export function etagOf(cx: ReadCtx, call: ReadCall, route: ReadRoute, runner: Re
   // Sort by name only: readers using get() care about the order of repeated values.
   query.sort();
   const caller = callerKey(call.principal) + (runner === null ? '' : `:runner:${runner.id}:${runner.incarnation}`);
-  const projection = call.showInteractionLinks ? 'interaction-links' : 'redacted';
+  // Lease expiry is unversioned and can fall inside a clock bucket. Bind the tag to the
+  // current selection state as well as the store version so an expired runner cannot get 304.
+  const projection = (call.showInteractionLinks ? 'interaction-links' : 'redacted') + (call.offerView ? `:${call.offerView}` : '');
   const signedCursor = typeof route.signedCursor === 'function' ? route.signedCursor(call) : route.signedCursor;
   const generation = signedCursor
     ? `\n${cursorKeyGeneration(cx.config.BATON_CURSOR_KEY)}` : '';
@@ -115,9 +117,10 @@ export async function dispatchRead(cx: ReadCtx, req: Request, url: URL): Promise
   // A grant or repository can change while the runner proof is being hashed.
   const target = repository === null ? 'instance' : canRead(cx, principal, repository) ? 'repository' : 'inaccessible';
   const caller = authorize(principal, hit.action, target);
-  const sessionLink: SessionLinkView = (link, holder, incarnation) =>
+  const sessionLink: SessionLinkView = (link, holder, incarnation, join) =>
     link !== null && (principal.kind === 'session' || (runner?.id === holder && runner.incarnation === incarnation))
-      ? { session_url: link, session_link: true } : hiddenSessionLink(link, holder, incarnation);
+      ? { session_url: link, session_link: true, ...(join === undefined ? {} : { session_join: principal.kind === 'session' && join }) }
+      : hiddenSessionLink(link, holder, incarnation, join);
   // Check before the conditional response and strip before both ETag and cursor scoping.
   if (hit.action.id === 'repo.tickets' && url.searchParams.has('tier')) {
     const p = principal;
@@ -130,7 +133,8 @@ export async function dispatchRead(cx: ReadCtx, req: Request, url: URL): Promise
     && repository !== null && (open === '1' || open === 'true') && url.searchParams.get('type') === 'interact'
     && cx.sql(`SELECT 1 FROM runner_grants WHERE credential_id = ? AND repository_id = ?
                AND revoked_at IS NULL AND deliver_interactions = 1`, principal.cred, repository).length > 0;
-  const call: ReadCall = { action: hit.action, principal, caller, repository, params, url, req: who.req, sessionLink, showInteractionLinks: principal.kind === 'session' || deliverInteractions };
+  const call: ReadCall = { action: hit.action, principal, caller, repository, params, url, req: who.req, sessionLink, runnerId: runner?.id, showInteractionLinks: principal.kind === 'session' || deliverInteractions };
+  if (route.offers) selectOfferRunner(cx, call);
   const conditional = route.etag === undefined ? true : route.etag === false ? false : route.etag(call);
   const etag = conditional ? etagOf(cx, call, route, runner) : null;
   if (etag && ifNoneMatch(req, etag)) return noStore(new Response(null, { status: 304, headers: { ETag: etag } }));

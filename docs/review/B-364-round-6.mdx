@@ -1,0 +1,13 @@
+---
+title: B-364 review round 6
+description: Blocking finding on recording the remote PR head after a same-tree conflict resolution.
+---
+
+Reviewed [Baton #486](https://github.com/immediately-run/baton/pull/486) at
+`77450fb04198104ca1bafcafa793920e800e6459`
+([review](https://github.com/immediately-run/baton/pull/486#pullrequestreview-6107124982)).
+The verdict was changes.
+
+| Finding | Disposition |
+|---|---|
+| [Fix records the checkout instead of the pushed PR head](https://github.com/immediately-run/baton/pull/486#discussion_r4735174207) | The home fix stub carries the observed remote PR head into close. The fake-forge regression leaves `main` checked out after pushing a same-tree conflict resolution and verifies that sync appends `fix` and queues `run-tests`. |

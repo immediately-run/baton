@@ -1,6 +1,7 @@
 // http.ts — responses, errors and the R-BTN-16 headers (BATON_SPEC §10.5, §11), and the client
 // versions Baton states on every /v1 response (R-BTN-197, B-254).
 import { clientVersionsValue, maxVersion, parseVersion } from '../shared/versions.mjs';
+import { withArena } from './arenaRoutes';
 
 /** Every response carries these (R-BTN-16): no framing, nothing loaded from elsewhere. */
 export const SECURITY_HEADERS: Record<string, string> = {
@@ -51,7 +52,7 @@ export type ErrorCode =
   | 'unauthenticated' | 'forbidden' | 'invalid-params' | 'not-found' | 'too-large'
   | 'head-moved' | 'snapshot-rejected' | 'stale-observation' | 'sync-busy' | 'rate-limited' | 'unavailable' | 'internal'
   | 'session-taken' | 'runner-reaped' | 'claim-ended' | 'not-holder'
-  | 'not-eligible' | 'no-eligible-ticket' | 'provider-suspended' | 'stale-skills' | 'backing-off' | 'not-cut-over' | 'conflict' | 'barred-tag' | 'blocked' | 'closed' | 'invalid-prerequisite'
+  | 'not-eligible' | 'no-eligible-ticket' | 'provider-suspended' | 'stale-skills' | 'backing-off' | 'runner-backing-off' | 'not-cut-over' | 'conflict' | 'barred-tag' | 'blocked' | 'closed' | 'invalid-prerequisite'
   | 'client-too-old' // §11 (R-BTN-197): a Baton-Client below the served min
   | 'floor-violated' | 'unsatisfiable-approvers' | 'confirm-required' // §12.8 (B-145): the policy's refusals
   | 'capacity-full'
@@ -63,7 +64,7 @@ const STATUS: Record<ErrorCode, number> = {
   'too-large': 413, // §11: a body over a route's cap (R-BTN-73's delivery routes), refused before it is read past it
   'head-moved': 409, 'snapshot-rejected': 409, 'stale-observation': 409, 'sync-busy': 409, 'rate-limited': 429, unavailable: 503, internal: 500,
   'session-taken': 409, 'runner-reaped': 409, 'claim-ended': 409, 'not-holder': 409,
-  'not-eligible': 409, 'no-eligible-ticket': 404, 'provider-suspended': 409, 'stale-skills': 409, 'backing-off': 409, 'barred-tag': 409,
+  'not-eligible': 409, 'no-eligible-ticket': 404, 'provider-suspended': 409, 'stale-skills': 409, 'backing-off': 409, 'runner-backing-off': 409, 'barred-tag': 409,
   'not-cut-over': 409, conflict: 409, 'invalid-prerequisite': 409, // §11: a key in another role (R-BTN-57, R-BTN-93); R-BTN-126's invalid end
   'client-too-old': 426, // §11 (R-BTN-197): an old client's one refusal, before its signature is checked
   'capacity-full': 409, // §6.6 rule 11 (R-BTN-178): every seat of a capability is held
@@ -106,7 +107,8 @@ export function withClientVersions(res: Response, versions: { min: string; recom
 }
 
 export function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+  // §14 *Arena routes* (B-358): every `repository` field is also named `arena`.
+  return new Response(JSON.stringify(body, withArena), { status, headers: { 'Content-Type': 'application/json' } });
 }
 
 export function errorResponse(code: ErrorCode, message: string, extra: Record<string, unknown> = {}): Response {

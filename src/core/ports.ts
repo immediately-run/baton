@@ -6,8 +6,8 @@
 export type SqlValue = ArrayBuffer | string | number | null;
 export type Row = Record<string, SqlValue>;
 
-/** One statement's result: every row, or exactly one (`one` throws on any other count). */
-export interface Cursor<T> {
+/** One statement's result: iterate rows, collect them all, or require exactly one. */
+export interface Cursor<T> extends Iterable<T> {
   toArray(): T[];
   one(): T;
   /** Host write count once the cursor is drained. Durable Object SQLite counts index writes;
@@ -110,6 +110,7 @@ export interface Config {
    *  array of `POST /v1/admin/repositories` bodies less their owner keys. Each binds its own
    *  sync and mirror workflow to its board (R-BTN-15). */
   BATON_REPOSITORIES?: string;
+  BATON_OWNER_SEED?: string;
   /** R-BTN-155: verify Access assertions at sign-in. OWNER_EMAILS applies only to the
    *  legacy Access-only dashboard path when there are no administrator keys. */
   ACCESS_TEAM_DOMAIN?: string;
@@ -127,14 +128,16 @@ export interface Config {
   BATON_GITHUB_APP_KEY?: string;
   /** R-BTN-94: per repository, `{forge, gitlab_issuer?, webhook?, trigger_token?}` as JSON. */
   BATON_FORGE_SECRETS?: string;
+  /** R-BTN-194: deployment-only GitHub pusher labels, keyed by lowercase forge path. */
+  BATON_PROVENANCE_IDENTITIES?: string;
   /** R-BTN-73: the GitHub App's webhook secret. Absent, every delivery is refused. */
   BATON_GITHUB_WEBHOOK_SECRET?: string;
   /** R-BTN-185: the host's break-glass keys, one OpenSSH public key per line, set outside Baton. */
   BATON_HUMAN_KEYS?: string;
   /** R-BTN-185: deployment minimum for human-only keys, `any` or `hardware`. */
   BATON_HUMAN_KEY?: string;
-  /** B-131: host broker OpenSSH public keys, one per line; forge-scope reads only. */
-  BATON_FORGE_BROKER_KEYS?: string;
+  BATON_FIDO_ATTESTERS?: string;
+  TEST_FIDO_ATTESTERS?: string;
   /** R-BTN-113 (B-234): the hosts whose session links the instance accepts — `session_hosts`,
    *  a comma- or JSON-separated list. An administrator's setting, as the human keys are; the
    *  default is `claude.ai` alone. */
@@ -144,6 +147,10 @@ export interface Config {
    *  100,000 each. The dashboard draws the day's usage against them; nothing is refused at a
    *  limit. */
   BATON_PLAN_LIMITS?: string;
+  /** R-BTN-113 (B-459): the leg-join signing keys — a Worker secret the owner provisions, never
+   *  in `wrangler.toml` or the repository: a JSON array of one or two Ed25519 private JWKs
+   *  `{kty: "OKP", crv: "Ed25519", kid, d, x}`, the first signing (src/core/legJoin.ts). */
+  BATON_LEG_JOIN_KEYS?: string;
   /** Test bindings only (vitest.config.ts, §13a): never set by a deploy or a local start. */
   BATON_TEST_BINDINGS?: string;
   TEST_OIDC_JWKS?: string;
@@ -165,6 +172,14 @@ export interface Gate {
   outside<T>(work: () => Promise<T>): Promise<T>;
 }
 
+export type BoardOutputFilter = {
+  leg: string; name: string; schema: string; since: number;
+};
+export type BoardProjection = (now: number, outputs: (filter: BoardOutputFilter) => {
+  rows: { ticket_id: string; run: number; recorded_at: number; value: unknown }[];
+  truncated: boolean;
+}) => Record<string, unknown>;
+
 /** What a host hands core (R-BTN-55). */
 export interface Ports {
   store: Store;
@@ -172,6 +187,8 @@ export interface Ports {
   /** Without a host-configured archive, event retention never deletes. */
   archiveEvents?: EventArchive;
   config: Config;
+  /** Locally the managed webhook binding can change without restarting the host. */
+  webhookSecret?: () => string | undefined;
   dispatch: Dispatch;
   adminKeys: AdminKeys;
   accessIdentities?: AccessIdentities;
@@ -180,6 +197,8 @@ export interface Ports {
   /** Absent on Cloudflare, where the input gate needs nothing. */
   gate?: Gate;
   clock?: Clock;
+  /** Optional display fields derived outside core from recorded inline outputs. */
+  boardProjection?: BoardProjection;
   /** The core's random source (B-185: a run id's random half); tests replace it as they
    *  replace the clock. Absent, the system's. */
   random?: (n: number) => Uint8Array;

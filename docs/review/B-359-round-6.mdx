@@ -1,0 +1,11 @@
+---
+title: B-359 review round 6
+description: Finding and disposition for the sixth review of runner fault attribution.
+---
+
+Reviewed [Baton #471](https://github.com/immediately-run/baton/pull/471) at `bd059f236b2701538688f75b140a273125ea778b`
+([review](https://github.com/immediately-run/baton/pull/471#pullrequestreview-6100740303)). Verdict: changes.
+
+| Finding | Disposition |
+|---|---|
+| [A finishing advance can start the displaced leg before its retry deadline](https://github.com/immediately-run/baton/pull/471#discussion_r4729425252) | Fixed: rule 10 previews the same destination deadline the arrival will write, without changing the claim on refusal. S-BTN-336 reproduces the early start on both hosts and checks refusal before and acceptance at the original deadline. |

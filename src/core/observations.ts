@@ -6,6 +6,7 @@
 import { BatonError } from './http';
 import { nonScheduling } from './stateVersion';
 import type { Store } from './ports';
+import type { PostedAttestation } from './board';
 
 /** An outstanding number older than this is void (R-BTN-62). */
 export const OBSERVATION_TTL_MS = 10 * 60_000;
@@ -27,8 +28,8 @@ export class Observations {
   /** `POST /v1/sync/observation`: the head and the next number — refused `sync-busy` while the
    *  last one is outstanding and under 10 minutes old; an older one is voided by handing out the
    *  next. `bars` are the owner bars in force (R-BTN-67): none until Baton keeps owner bars. */
-  // @model syncNumber sha256:f51b8ac1c269
-  // @model syncVoid sha256:1d9a44f9c30e
+  // @model syncNumber sha256:a9e29cc595d1
+  // @model syncVoid sha256:bbefd8bd6337
   observe(repo: string, issuer: string | null = null): { sha: string | null; observation: number; bars: unknown[] } {
     return this.c.store.transaction(() => {
       const now = this.c.now();
@@ -53,8 +54,8 @@ export class Observations {
    *  outstanding one, under 10 minutes old, and above the last accepted reading's — else the
    *  post is refused `stale-observation`. Committed before the post is judged, so a number is
    *  used once even when the post is then refused (head-moved, held, invalid). */
-  // @model syncPost sha256:de22f143bc15
-  // @model syncVoid sha256:1d9a44f9c30e
+  // @model syncPost sha256:52603d19a386
+  // @model syncVoid sha256:bbefd8bd6337
   use(repo: string, n: number, issuer: string | null = null): { expectsEvidence: boolean } {
     const verdict = this.c.store.transaction(() => {
       const now = this.c.now();
@@ -71,11 +72,15 @@ export class Observations {
   }
 
   /** A refused post's number, used without judging it: it is no longer outstanding. */
-  release(repo: string, n: number, issuer: string | null = null): void {
+  release(repo: string, n: number, issuer: string | null = null, failed = false): void {
     this.c.store.transaction(() => {
       const h = this.row(repo);
       if (h.last_handed_out !== n || h.observation_issuer !== issuer || h.handed_out_at === null) return;
-      if (!this.expire(repo, h, this.c.now())) this.clear(repo);
+      const now = this.c.now();
+      if (!this.expire(repo, h, now)) {
+        this.clear(repo);
+        if (failed) this.result(repo, n, 'read-failed');
+      }
     });
   }
 
@@ -83,6 +88,37 @@ export class Observations {
   heldBy(repo: string, issuer: string): boolean {
     const h = this.row(repo);
     return h.handed_out_at !== null && h.observation_issuer === issuer;
+  }
+
+  /** S-BTN-309: bounded fragments belong to the outstanding observation, never to the board. */
+  stageAttestations(repo: string, n: number, issuer: string, part: number, attestations: PostedAttestation[]): void {
+    this.c.store.transaction(() => {
+      this.requireAttestationObservation(repo, n, issuer);
+      const body = JSON.stringify(attestations);
+      const prior = this.c.store.exec<{ attestations: string }>(
+        'SELECT attestations FROM sync_attestation_parts WHERE repository_id = ? AND part = ?', repo, part).toArray()[0];
+      if (prior?.attestations === body) return; // a retry after a lost acknowledgement
+      if (prior || (part > 1 && !this.c.store.exec(
+        'SELECT 1 FROM sync_attestation_parts WHERE repository_id = ? AND part = ?', repo, part - 1).toArray().length)) {
+        throw new BatonError('invalid-params', 'attestation parts must be posted in sequence and not changed');
+      }
+      nonScheduling(this.c.store, () => this.c.store.exec('INSERT INTO sync_attestation_parts VALUES (?, ?, ?)', repo, part, body));
+    });
+  }
+
+  stagedAttestations(repo: string, n: number, issuer: string, count: number): PostedAttestation[] {
+    this.requireAttestationObservation(repo, n, issuer);
+    const parts = this.c.store.exec<{ attestations: string }>(
+      'SELECT attestations FROM sync_attestation_parts WHERE repository_id = ? ORDER BY part', repo).toArray();
+    if (parts.length !== count) throw new BatonError('invalid-params', 'board does not name exactly the staged attestation parts');
+    return parts.flatMap((p) => JSON.parse(p.attestations) as PostedAttestation[]);
+  }
+
+  private requireAttestationObservation(repo: string, n: number, issuer: string) {
+    const h = this.row(repo);
+    if (h.handed_out_at === null || this.c.now() - h.handed_out_at >= OBSERVATION_TTL_MS || h.last_handed_out !== n || h.observation_issuer !== issuer || h.observation >= n) {
+      throw new BatonError('stale-observation', `observation ${n} is not outstanding for this credential`);
+    }
   }
 
   /** Debit a request before interpreting it, including posts that are ultimately refused. */
@@ -133,7 +169,7 @@ export class Observations {
   }
 
   /** Record an accepted reading's number (the post's own transaction). */
-  accept(repo: string, n: number, sync: { version: string | null; missingEvidence: boolean }): void {
+  accept(repo: string, n: number, sync: { version: string | null; missingEvidence: boolean }, failure: 'snapshot-rejected' | null = null): void {
     const prior = this.row(repo).observation;
     // Only a crossing of an ended claim's observation can change the freshness gate. Check
     // all ends, including tickets currently held/blocked: those may be reoffered in this sync.
@@ -142,5 +178,13 @@ export class Observations {
     const write = () => this.c.store.exec('UPDATE board_head SET observation = ?, sync_cli_version = ?, sync_missing_evidence = ? WHERE repository_id = ? AND observation < ?',
       n, sync.version, Number(sync.missingEvidence), repo, n);
     if (changed) write(); else nonScheduling(this.c.store, write);
+    this.result(repo, n, failure);
+  }
+
+  /** One outcome per repository, ordered by the observation rather than wall clock ties. */
+  private result(repo: string, n: number, failure: 'snapshot-rejected' | 'read-failed' | null) {
+    nonScheduling(this.c.store, () => this.c.store.exec(`INSERT INTO sync_results (repository_id, observation, at, failure) VALUES (?, ?, ?, ?)
+      ON CONFLICT (repository_id) DO UPDATE SET observation = excluded.observation, at = excluded.at, failure = excluded.failure
+      WHERE excluded.observation > sync_results.observation`, repo, n, this.c.now(), failure));
   }
 }

@@ -6,7 +6,7 @@
 // (scripts/build-cli.mjs). Node only: it bundles and spawns.
 import { describe, it, expect } from 'vitest';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { checkCliDispatch } from '../../scripts/check-cli-dispatch.mjs';
@@ -14,10 +14,23 @@ import { CLI_ENTRIES } from '../../scripts/cli-entries.mjs';
 
 const ROOT = resolve(import.meta.dirname, '../..');
 
-/** Run one trivial leg through the leg process `bundle` names, as the runner does. */
-function runLegVia(wrapper: string): unknown {
+/** Run one trivial leg through a copy of the wrapper alone in a directory, as an executor hands it
+ *  to a session: nothing beside it. The script uses the public leg API, as an extracted one does. */
+function runLegVia(built: string): unknown {
   const dir = mkdtempSync(join(tmpdir(), 'baton-bundle-leg-'));
   try {
+    const wrapper = join(dir, 'alone', 'legProcess.mjs');
+    mkdirSync(join(dir, 'alone'));
+    copyFileSync(built, wrapper);
+    const describe = join(dir, 'source.mjs');
+    writeFileSync(describe, "export const versions = 'blob'; export const read = () => null;\n");
+    const source = spawnSync(process.execPath, [wrapper, 'describe', describe], { input: '[]\n', encoding: 'utf8' });
+    expect(source.stderr).toBe('');
+    expect(JSON.parse(source.stdout.trim().split('\n').at(-1)!)).toEqual({ ok: true, result: { versions: 'blob', read: true } });
+    const raising = join(dir, 'raising.mjs');
+    writeFileSync(raising, "import { LegError } from '@immediately-run/baton/leg';\nexport async function run() { throw new LegError('error.blocked', 'typed'); }\n");
+    const raised = spawnSync(process.execPath, [wrapper, 'run', raising], { input: '[{}]\n', encoding: 'utf8' });
+    expect(JSON.parse(raised.stdout.trim().split('\n').at(-1)!)).toMatchObject({ ok: false, error: 'typed', errorType: 'error.blocked' });
     const script = join(dir, 'leg.mjs');
     writeFileSync(script, 'export async function run(ctx) { return { echoed: ctx.leg }; }\n');
     // R-BTN-133 (B-184): `node legProcess.mjs <call> <script>`, the arguments on stdin's first

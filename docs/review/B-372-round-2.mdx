@@ -1,0 +1,14 @@
+---
+title: B-372 review round 2
+description: Findings and fixes for recovery of retired course declarations from Git history.
+---
+
+Reviewed [Baton #492](https://github.com/immediately-run/baton/pull/492) at `44c4603c`
+([review](https://github.com/immediately-run/baton/pull/492#pullrequestreview-6107504564)).
+Verdict: changes, with one blocking finding and one should-fix. The round-one startup
+`--course` validation fix was accepted.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: first-parent history misses an old default tip accepted by fast-forward](https://github.com/immediately-run/baton/pull/492#discussion_r4735474508) | Fixed. The history scan visits all parents reachable from the checkout's `HEAD`. S-BTN-313 covers an unmarked checkout fast-forwarding from the merge's second parent. |
+| [Should-fix: invalid historical declarations disable legacy discovery](https://github.com/immediately-run/baton/pull/492#discussion_r4735474516) | Fixed. Historical settings use the live explicit declaration parser and heartbeat validator, with any interim version read from the same revision. S-BTN-313 covers correction back to legacy settings and a valid historical declaration versioned by interim settings. |

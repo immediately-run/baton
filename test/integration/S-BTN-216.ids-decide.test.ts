@@ -108,7 +108,7 @@ describe('S-BTN-216 the ids decide for a code repository', () => {
     // The same forge with the ids the entry stores reads on and posts.
     github = { ...github, '/repos/acme/monorepo': ids(7001, 31) };
     expect(await sync()).toBe(0);
-    expect(await rows<{ station: string }>('SELECT station FROM ticket_stations WHERE ticket_id = ?', 'home:LIN-1')).toEqual([{ station: 'pr-open' }]);
+    expect(await rows<{ station: string }>('SELECT implied_station AS station FROM ticket_stations WHERE ticket_id = ?', 'home:LIN-1')).toEqual([{ station: 'pr-open' }]);
   });
 
   it('a repos: repository the home\'s list does not name is not read', async () => {
@@ -116,13 +116,13 @@ describe('S-BTN-216 the ids decide for a code repository', () => {
     expect(await sync()).toBe(0);
     // Only the listed repository was asked of the forge — the unlisted one has no reach
     // (R-BTN-140), its PRs place nothing, and the sync does not fail on it.
-    expect([...new Set(asked.map((k) => (k.startsWith('graphql ') ? k : k.split('/').slice(2, 4).join('/'))))].sort()).toEqual(['acme/monorepo', 'graphql acme/monorepo 7']);
-    expect(await rows<{ station: string }>('SELECT station FROM ticket_stations WHERE ticket_id = ?', 'home:LIN-1')).toEqual([{ station: 'pr-open' }]);
+    expect([...new Set(asked.map((k) => (k.startsWith('graphql ') ? k.split(' ')[1] : k.split('/').slice(2, 4).join('/'))))].sort()).toEqual(['acme/monorepo']);
+    expect(await rows<{ station: string }>('SELECT implied_station AS station FROM ticket_stations WHERE ticket_id = ?', 'home:LIN-1')).toEqual([{ station: 'pr-open' }]);
   });
 
   it('a GitHub host other than github.com is read at its own endpoints', async () => {
     // R-BTN-96/B-182: the entry names an Enterprise host — `host` is any lowercased DNS name
-    // (R-BTN-140) — which serves REST under `/api/v3` and GraphQL at `/api/graphql`, not
+    // (R-BTN-140) — which serves REST under `/api/v3`, not
     // github.com's paths. A kept path keeps its whole row (R-BTN-140), so moving the entry to
     // the other host takes the list without it, then with it again.
     expect((await keyCall(owner, '/v1/owner/home/settings', { code_repos: [] }, 'PUT')).status).toBe(200);
@@ -132,10 +132,12 @@ describe('S-BTN-216 the ids decide for a code repository', () => {
     github = { ...github, '/repos/acme/monorepo/pulls?state=all': [pull(7)], ...detail(7) };
     asked.length = 0;
     expect(await sync()).toBe(0);
-    // The ids decided on that host too, the PR list came over its REST and the owned PR's
-    // detail over its GraphQL — a doubled or missing endpoint prefix fails the read, so the
-    // station proves both halves were asked and answered.
-    expect(asked.filter((k) => k.startsWith('graphql '))).toEqual(['graphql acme/monorepo 7']);
-    expect(await rows<{ station: string }>('SELECT station FROM ticket_stations WHERE ticket_id = ?', 'home:LIN-1')).toEqual([{ station: 'pr-open' }]);
+    // The ids decided on that host too, the PR list came over its REST (`/api/v3`) and the owned
+    // PR's detail over its GraphQL (`/api/graphql`, B-517) — a GraphQL request at any other path
+    // is answered as REST, refused, and read over REST instead, so the detail's absence from
+    // the REST requests proves the endpoint, and the station that both halves were answered.
+    expect(asked).toContain('graphql acme/monorepo 7');
+    expect(asked).not.toContain('/repos/acme/monorepo/pulls/7/reviews');
+    expect(await rows<{ station: string }>('SELECT implied_station AS station FROM ticket_stations WHERE ticket_id = ?', 'home:LIN-1')).toEqual([{ station: 'pr-open' }]);
   });
 });

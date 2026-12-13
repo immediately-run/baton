@@ -1,0 +1,12 @@
+---
+title: B-476 review round 5
+description: One blocker in preserving independent refused output envelopes.
+---
+
+- Reviewed head: `a1184bb0307169af8f8e0e83ab71f11ce67ef5ec`.
+- Forge review: [PR #657, round 5](https://github.com/immediately-run/baton/pull/657#pullrequestreview-6202138843).
+- Verdict: changes requested.
+
+| Finding | Disposition |
+|---|---|
+| [A cross-entry literal erased the whole archive](https://github.com/immediately-run/baton/pull/657#discussion_r4810349176) | Fixed: the shared masker drops only envelopes touched by a remaining literal match, then checks the result again. S-BTN-378 checks that the committed Git blob has no matching literal and still contains the independent envelope. |

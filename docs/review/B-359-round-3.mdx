@@ -1,0 +1,14 @@
+---
+title: B-359 review round 3
+description: Findings and disposition for the third review of runner fault attribution.
+---
+
+Reviewed [Baton #471](https://github.com/immediately-run/baton/pull/471) at `6e789305429c9bb86b9a43622b2e7781d002feeb`
+([review](https://github.com/immediately-run/baton/pull/471#pullrequestreview-6099152431)). Verdict: changes.
+
+| Finding | Disposition |
+|---|---|
+| [Reoffered reconcile bypasses its surviving attempt's backoff](https://github.com/immediately-run/baton/pull/471#discussion_r4728001150) | Fixed: replay the original exhaustion as a backoff when reconcile is requeued, anchored to the surviving end and the policy in force then. |
+| [Equal-time retained evidence can replace the active burst with a closed one](https://github.com/immediately-run/baton/pull/471#discussion_r4728001152) | Fixed: select the active episode by end-event order, separately from the rolling samples that qualify the failure. |
+
+S-BTN-336 covers both cases on Local and Cloudflare.

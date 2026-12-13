@@ -3,7 +3,6 @@
 // or the local one (Node), per vitest project.
 import { importJWK, SignJWT } from 'jose';
 import roadmapPr from './fixtures/courses/roadmap-pr/course.json';
-import { ACTIVITY_KINDS } from '../src/core/validate';
 import type { Store } from '../src/core/ports';
 import { call as hostCall, config as env, raw as hostRaw, tick as hostTick, withCore } from '#host';
 import { signedRequest, type SignOptions, type TestKey } from './lib/sshKeys';
@@ -134,8 +133,8 @@ export function payload(
 /** A registry entry (R-BTN-48) as the sync posts it: docs' `roadmap-pr`, its course file the
  *  vendored fixture, at `version` with runners needed at `min` (rule 9). */
 export function course(version = 3, min = version, over: Record<string, unknown> = {}) {
-  return { id: 'roadmap-pr', version, min_runner_version: min, skill: 'next-roadmap-item', course: roadmapPr,
-    step_kinds: [...ACTIVITY_KINDS], branch_pattern: 'claude/{ticket}-*', ...over };
+  return { id: 'roadmap-pr', version, min_runner_version: min, course: roadmapPr,
+    branch_pattern: 'claude/{ticket}-*', ...over };
 }
 
 // ── runners (R3-1211) ─────────────────────────────────────────────────────────────────────
@@ -173,6 +172,10 @@ export async function signedCall(name: string, path: string, o: Omit<SignOptions
   return { res, replay };
 }
 
+/** What the shipped create-pr's agent legs need (B-429): a test that runs one registers with `INFERS`. */
+export const INFERENCE = ['inference:codegen-implement', 'inference:review'];
+export const INFERS = { executor: { provides: INFERENCE } };
+
 /** A heartbeat body with sensible defaults for `cred`'s host. B-142: the model tables' fields
  *  (`model_provider_id`, `billing`) are gone from the shape; the window test posts them. */
 export function hbBody(cred: keyof typeof TOKENS, over: Record<string, unknown> = {}) {
@@ -209,6 +212,28 @@ let requests = 0;
 /** A fresh client-generated `request_id`. */
 export const requestId = () => `req-${++requests}-${Math.random().toString(16).slice(2, 10)}`;
 
+/** Seed a retry setting for scenarios testing failure handling, not settings authorization. */
+export function seedRetryPolicy(policy: { backoff_ms: number[]; max_failed: number }, repository = 'docs') {
+  return rows('UPDATE repositories SET retry = ? WHERE id = ?', JSON.stringify(policy), repository);
+}
+
+export function seedExhaustedRetryDelay(seconds: number, repository = 'docs') {
+  return rows('UPDATE repositories SET exhausted_retry_s = ? WHERE id = ?', seconds, repository);
+}
+
+/** A runner key already backing off in `repository`, its notice open. */
+export function seedRunnerFault(credential: string, repository: string, at: number, until: number) {
+  return withCore((c) => {
+    c.store.exec('INSERT INTO runner_fault_backoff VALUES (?, ?, ?)', credential, until, until - at);
+    c.store.exec('INSERT INTO runner_fault_episodes VALUES (?, ?, 1, ?)', repository, credential, at);
+    c.conditions.notifyCore(repository, 'baton.runner-faulting', credential, { runner: credential, burst: 1, until, reasons: [] });
+  });
+}
+
+export function seedRunnerFaultPolicy(policy: { tickets: number; window_s: number }, repository = 'docs') {
+  return rows('UPDATE repositories SET runner_faults = ? WHERE id = ?', JSON.stringify(policy), repository);
+}
+
 /** `POST /v1/runner/claim`; returns the status and the body. */
 export async function claimItem(cred: keyof typeof TOKENS, secret: string, body: Record<string, unknown> = {}, client?: string) {
   const res = await runnerCall('/v1/runner/claim', { cred, secret, body: { request_id: requestId(), ...body }, ...(client ? { client } : {}) });
@@ -230,6 +255,13 @@ export async function claimRow(id: number) {
 /** One alarm tick, run directly (each host says how). */
 export function tick() {
   return hostTick();
+}
+
+/** Isolate ticket-driven backstop demand from a want recorded by the claim end. */
+export function clearSyncWant(repository: string) {
+  return withCore((c) => {
+    c.store.exec('UPDATE repositories SET sync_wanted_at = NULL, sync_wanted_after = NULL WHERE id = ?', repository);
+  });
 }
 
 // ── the mirror (R3-1218) ──────────────────────────────────────────────────────────────────
@@ -287,9 +319,24 @@ type NextLeg = [string, 'ready' | 'waiting'] | [string, 'waiting', string];
 export function placed(station: string, path: [string, string][], next: NextLeg[], over: Record<string, unknown> = {}) {
   return {
     station, path: path.map(([leg, reached]) => ({ leg, reached })),
-    next_leg: next.find((n) => n[1] === 'ready')?.[0] ?? next[0]?.[0] ?? null, next_source: 'marker',
+    next_leg: next.find((n) => n[1] === 'ready')?.[0] ?? next[0]?.[0] ?? null, next_source: 'course',
     next: next.map(([leg, state, waiting_on]) => ({ leg, state, ...(waiting_on ? { waiting_on } : {}) })), bars: {}, ...over,
   };
+}
+
+/** Prepare a test that starts with existing Baton history, independently of its sync payload. */
+export function seedPosition(id: string, position: ReturnType<typeof placed>) {
+  return withCore((core) => core.store.transaction(() => {
+    const ticket = core.sql<{ repository_id: string; course_id: string }>('SELECT repository_id, course_id FROM tickets WHERE id = ?', id)[0];
+    const g = core.stations.graph(ticket.repository_id, ticket.course_id)!;
+    core.store.exec(`UPDATE ticket_stations SET person_expires_at = CASE WHEN station = ? AND next_leg IS ? THEN person_expires_at END,
+      station = ?, path = ?, path_len = ?, to_end = ?, next_leg = ?, next_source = 'baton', changed_at = ? WHERE ticket_id = ?`,
+      position.station, position.next_leg, position.station, JSON.stringify(position.path), position.path.length,
+      g.toEnd.get(position.station) ?? 0, position.next_leg, core.now(), id);
+    core.store.exec('DELETE FROM ticket_next_legs WHERE ticket_id = ?', id);
+    core.stations.restoreNext(ticket.repository_id, id, position.station, position.next_leg, core.now());
+    core.blocks.write([id]);
+  }));
 }
 
 /** A repository's git as its sync reports it, in the normative shape (§7.1): each `post` is a new
@@ -320,6 +367,27 @@ export class Git {
   }
   body(sha: string, parent: string | null, extra: Record<string, unknown> = {}) {
     return { registry: this.registry, sha, parent_sha: parent, tickets: [...this.tickets.values()], closed: this.closed, stations: this.stations, ...extra };
+  }
+  /** Fixture setup for scenarios that need prior Baton history. The seed is a database
+   *  fixture, not something the sync endpoint is allowed to do. Subsequent posts are ordinary. */
+  async postWithHistory(ids: string[], extra: Record<string, unknown> = {}, repo = 'docs') {
+    const live = await rows<{ id: string }>('SELECT id FROM tickets WHERE repository_id = ?', repo);
+    const missing = ids.filter((id) => !live.some((row) => row.id === `${repo}:${id}`));
+    if (missing.length) {
+      const bootstrap = await this.post({
+        tickets: [...this.tickets.entries()].filter(([id]) => missing.includes(id) || live.some((row) => row.id === `${repo}:${id}`))
+          .map(([id, t]) => {
+            if (!missing.includes(id)) return t;
+            const fields = { ...t };
+            delete fields.question;
+            return fields;
+          }),
+        stations: {}, closed: [],
+      });
+      if (bootstrap.status !== 200) return bootstrap;
+    }
+    for (const id of ids) await seedPosition(`${repo}:${id}`, this.stations[id] as ReturnType<typeof placed>);
+    return this.post(extra);
   }
   /** A new head; the response's JSON (with its status). */
   async post(extra: Record<string, unknown> = {}) {
@@ -429,6 +497,47 @@ export function seedClaimLeg(fields: ClaimLegSeed): Promise<void> {
   return withCore((core) => insertFixture(core.store, 'claim_legs', fields));
 }
 
+/** Fill the sync journal cheaply without running thousands of unrelated legs or decisions. */
+export function seedSyncJournal(kind: 'legs' | 'answers', claim: number, ticket: string, at: number, count: number): Promise<void> {
+  return withCore(({ store }) => {
+    const seq = 'WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < ?)';
+    if (kind === 'legs') {
+      store.exec(`${seq} INSERT INTO claim_legs (claim_id, seq, leg, from_station, to_station, started_at, started_observation, finished_at, evidence)
+        SELECT ?, n, 'run-tests', 'fixed', 'fixed', ?, 0, ?, 'unrelated-' || n FROM seq`, count, claim, at, at).toArray();
+    } else {
+      store.exec(`${seq} INSERT INTO decision_answers (ticket_id, decision_id, answer, answered_by, answered_at)
+        SELECT ?, 'unrelated-' || n, 'option', 'owner', ? FROM seq`, count, ticket, at).toArray();
+    }
+  });
+}
+
+/** Record the finished review behind a fake forge verdict in a sync scenario. */
+export async function seedRecordedReview(ticket: string, url: string, at: number): Promise<void> {
+  const runner = await register('vm-a');
+  const request = `review:${url}`;
+  const claimId = await seedClaim({ ticket_id: ticket, runner_id: runner.id, request_id: request, nonce: request,
+    snapshot_sha: '', claimed_at: at - 1, status: 'released', ended_at: at, end_reason: 'released:requested' });
+  await seedClaimLeg({ claim_id: claimId, seq: 1, leg: 'review', from_station: 'pr-open', to_station: 'reviewed',
+    started_at: at - 1, started_observation: 0, finished_at: at, evidence: url });
+}
+
+/** S-BTN-243: give the bulk-seeded historical claims recorded runs, then reassign one holder. */
+export async function seedHistoricalChainRuns(runner: number, ticketId: string, requestId: string): Promise<void> {
+  await rows(`INSERT INTO claim_legs (claim_id, seq, leg, from_station, started_at, started_observation)
+    SELECT id, 1, 'old-fix', 'reviewed', claimed_at, 0 FROM claims WHERE request_id LIKE 'old-%'`);
+  await rows('UPDATE claims SET runner_id = ? WHERE ticket_id = ? AND request_id = ?', runner, ticketId, requestId);
+}
+
+/** S-BTN-243: give the runner one recorded fix per excluded ticket using the bulk history. */
+export async function seedHistoricalFixRuns(runner: number, tickets: string[]): Promise<void> {
+  const ids = await rows<{ id: number }>(`SELECT MIN(id) AS id FROM claims WHERE request_id LIKE 'old-%'
+    AND ticket_id IN (SELECT value FROM json_each(?)) GROUP BY ticket_id`, JSON.stringify(tickets));
+  const claims = JSON.stringify(ids.map(({ id }) => id));
+  await rows(`UPDATE claims SET runner_id = ? WHERE id IN (SELECT value FROM json_each(?))`, runner, claims);
+  await rows(`INSERT INTO claim_legs (claim_id, seq, leg, from_station, started_at, started_observation)
+    SELECT id, 1, 'fix', 'reviewed', claimed_at, 0 FROM claims WHERE id IN (SELECT value FROM json_each(?))`, claims);
+}
+
 type ClaimSeatSeed = {
   claim_id: number; capability: string;
 };
@@ -436,11 +545,17 @@ export function seedClaimSeat(fields: ClaimSeatSeed): Promise<void> {
   return withCore((core) => insertFixture(core.store, 'claim_seats', fields));
 }
 
+export function seedCapabilityCapacity(capability: string, capacity: number): Promise<void> {
+  return withCore((core) => insertFixture(core.store, 'capability_capacity', {
+    capability, capacity, set_by: 'test', set_at: core.now(),
+  }));
+}
+
 type ClaimSeed = {
   ticket_id: string; runner_id: number; request_id: string; nonce: string; snapshot_sha: string | null;
   claimed_at: number; status: string; ended_at?: number | null; end_reason?: string | null; station?: string;
   start_path?: string; course_id?: string; confirmed_at?: number; ended_at_sha?: string | null;
-  end_observation?: number; leg?: string; fence_pending?: number; reap_after?: number;
+  end_observation?: number; leg?: string; fence_pending?: number; reap_after?: number; resume_json?: string;
 };
 /** Seed an already-held claim (or a historical claim) when allocation itself is not under test. */
 export function seedClaim(runnerId: number, ticket: string, at?: number): Promise<number>;
@@ -523,10 +638,13 @@ export function seedInstanceState(fields: InstanceStateSeed): Promise<void> {
   return withCore((core) => insertFixture(core.store, 'instance_states', fields));
 }
 
-/** The instance's one settings row (id 1), as a fresh Baton holds it before an import (§4.8). */
+/** Seed the instance's settings row after a wipe, or its stored link_hosts after an upgrade. */
 type InstanceSettingsSeed = { id: 1; link_hosts: string };
 export function seedInstanceSettings(fields: InstanceSettingsSeed): Promise<void> {
-  return withCore((core) => insertFixture(core.store, 'instance_settings', fields));
+  return withCore((core) => {
+    core.store.exec(`INSERT INTO instance_settings (id, link_hosts) VALUES (?, ?)
+      ON CONFLICT (id) DO UPDATE SET link_hosts = excluded.link_hosts`, fields.id, fields.link_hosts);
+  });
 }
 
 type LegQueueSeed = {
@@ -581,6 +699,10 @@ type ResourceInstanceSeed = {
 };
 export function seedResourceInstance(fields: ResourceInstanceSeed): Promise<void> {
   return withCore((core) => insertFixture(core.store, 'resource_instances', fields));
+}
+/** The listing changed with no recount, as the route would run. */
+export async function setResourceInstanceRepositories(name: string, repositories: string[]): Promise<void> {
+  await withCore((core) => { core.store.exec('UPDATE resource_instances SET repositories = ? WHERE name = ?', JSON.stringify(repositories), name); });
 }
 
 type RunnerCapabilitySeed = {
@@ -638,6 +760,12 @@ export function seedTicketOverrideIn(store: Pick<Store, 'exec'>, fields: TicketO
 }
 export function seedTicketOverride(fields: TicketOverrideSeed): Promise<void> {
   return withCore((core) => seedTicketOverrideIn(core.store, fields));
+}
+
+/** Stand in for a definition shipped by a newer server, not one a sync may post. */
+export async function seedStandardSchema(id: string, schema: Record<string, unknown>, at: number): Promise<void> {
+  await rows(`INSERT INTO course_schemas (repository_id, id, course_id, digest, schema_json, posted_at, snapshot_sha)
+    VALUES ('docs', ?, 'roadmap-pr', ?, ?, ?, ?)`, id, 'a'.repeat(64), JSON.stringify(schema), at, 'b'.repeat(40));
 }
 
 /** Reproduce a hold carried forward by migration 0146, optionally after event retention. */
@@ -911,6 +1039,21 @@ export function restorePrePostedHeadBackfillIn(store: Pick<Store, 'exec'>, repos
   store.exec('UPDATE board_head SET posted_sha = NULL WHERE repository_id = ?', repository).toArray();
   store.exec('DELETE FROM _baton_migrations WHERE id = 84').toArray();
 }
+
+/** Restore the schema from before the sync backstop migration, keeping legacy sync results. */
+export function restorePreSyncBackstopIn(store: Pick<Store, 'exec'>): void {
+  store.exec('DROP INDEX next_legs_sync_wait');
+  store.exec('DROP INDEX repositories_sync_targets');
+  store.exec('ALTER TABLE board_head DROP COLUMN last_posted_at');
+  store.exec('DELETE FROM _baton_migrations WHERE id = 166');
+}
+
+/** Restore the schema and absence of notices from before the unranked migration, keeping the fingerprint. */
+export function restorePreUnrankedIn(store: Pick<Store, 'exec'>): void {
+  store.exec("DELETE FROM conditions WHERE type = 'baton.unranked'");
+  store.exec('ALTER TABLE conditions DROP COLUMN unranked_json');
+  store.exec('DELETE FROM _baton_migrations WHERE id = 147');
+}
 export function setWebhookTrailingTimeIn(store: Pick<Store, 'exec'>, repository: string, at: number): void {
   store.exec("UPDATE webhook_dispatch SET trailing_at = ? WHERE repository_id = ?", at, repository).toArray();
 }
@@ -929,17 +1072,23 @@ export async function runnerId(session?: string): Promise<number> {
 }
 
 /** Replace the implicit bootstrap grant with an owner grant covering the runner's declaration. */
-export function grantRunnerConcurrency(runner: number, maxClaims: number) {
+export function grantRunnerConcurrency(runner: number, maxClaims: number, repository = 'docs') {
   return withCore(({ store }) => store.transaction(() => {
     const { credential_id } = store.exec<{ credential_id: string }>('SELECT credential_id FROM runners WHERE id = ?', runner).one();
     const caps = store.exec<{ capability: string }>('SELECT capability FROM runner_capabilities WHERE runner_id = ?', runner).toArray();
     const owner = 'owner:owner@example.com';
     store.exec('UPDATE credentials SET created_by = ? WHERE id = ?', owner, credential_id).toArray();
     store.exec(`INSERT INTO runner_grants (credential_id, repository_id, capabilities, max_claims, granted_by, granted_at)
-                VALUES (?, 'docs', ?, ?, ?, 0)
+                VALUES (?, ?, ?, ?, ?, 0)
                 ON CONFLICT (credential_id, repository_id) DO UPDATE SET max_claims = excluded.max_claims`,
-      credential_id, JSON.stringify(caps.map((c) => c.capability)), maxClaims, owner).toArray();
+      credential_id, repository, JSON.stringify(caps.map((c) => c.capability)), maxClaims, owner).toArray();
   }));
+}
+
+/** Prepare a stored enrolment grant whose fields differ from the issuing token's defaults. */
+export function seedNarrowedEnrollmentGrant(credential: string, repository: string, capabilities: string[]) {
+  return rows(`UPDATE runner_grants SET capabilities = ?, max_claims = 2, deliver_interactions = 1
+    WHERE credential_id = ? AND repository_id = ?`, JSON.stringify(capabilities), credential, repository);
 }
 
 /** R-BTN-10: the post fields of a sync that found the evidence an unconfirmed end named — its

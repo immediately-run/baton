@@ -9,12 +9,103 @@ import type { Store } from '../../src/core/ports';
 import { RECOMMENDED_CLIENT } from '../../src/core/http';
 import { front } from '../../src/core/front';
 import { clockBucket, stateEtag } from '../../src/core/stateVersion';
+import { forTenant, TENANT_ID } from '../../src/shell/tenant';
 import type { Baton } from '../../src/cloudflare/baton';
-import { Git, hbBody, ORIGIN, sha256, syncToken } from '../helpers';
+import { claimItem, cutover, Git, hbBody, ORIGIN, register, seedClaim, seedClaimLeg, sha256, syncToken, withCore } from '../helpers';
 import { makeKey, signedRequest } from '../lib/sshKeys';
 
-import { dropDerivedSchema, seedPreTierDropBoard, setTierDropReady, setTierDropRank, TIER_DROP_FORGE_REPO } from '../lib/migrationRewind';
+import { clearImportTarget, dropDerivedSchema, rewindOutsideNeeds, seedLegacyPositionComparison, seedPendingPersonNeed, seedSoakPosition, seedPreTierDropBoard, seedRegressionState, seedRetryDecisionMigration, setTierDropReady, setTierDropRank, TIER_DROP_FORGE_REPO } from '../lib/migrationRewind';
 import { seedAdminRunnerSql, seedLegacyReviewerSql, seedSettingsSql } from '../helpers';
+
+describe('migration 0175: S-BTN-131 core suspends', () => {
+  it('converts an open retry decision and drops only its block', async () => {
+    expect((await new Git().add('A').post()).status).toBe(200);
+    await withCore((core) => {
+      const sql = core.store;
+      seedRetryDecisionMigration(sql);
+      core.blocks.write(['docs:A'], ['decision']);
+      sql.exec(MIGRATIONS.find((m) => m.id === 175)!.sql);
+      expect(sql.exec(`SELECT type, disposition, outcome, default_restart FROM conditions WHERE ticket_id = 'docs:A' AND type = 'baton.retries'`).toArray())
+        .toEqual([{ type: 'baton.retries', disposition: 'suspend', outcome: 'open', default_restart: null }]);
+      expect(sql.exec(`SELECT decision_id FROM ticket_decisions WHERE ticket_id = 'docs:A'`).toArray()).toEqual([{ decision_id: 'legacy' }]);
+      expect(sql.exec(`SELECT ref FROM ticket_blocks WHERE ticket_id = 'docs:A' AND kind = 'decision'`).toArray()).toEqual([{ ref: 'legacy' }]);
+    });
+  });
+});
+
+// B-466 / S-BTN-34: an upgrade clears old flags without moving claims or tickets.
+describe('migration 0167: retire regression detection', () => {
+  it('clears live flags and normalizes old sources without changing placement', async () => {
+    const git = new Git().add('A').add('B').add('C');
+    expect((await git.post()).status).toBe(200);
+    await cutover();
+    const runner = await register('vm-a');
+    expect((await claimItem('vm-a', runner.secret, { ticket_id: 'docs:A' })).status).toBe(200);
+    await withCore((core) => {
+      const sql = core.store;
+      seedRegressionState(sql);
+      sql.exec(MIGRATIONS.find((m) => m.id === 167)!.sql);
+      expect(sql.exec('SELECT status, regressed_since FROM claims').toArray()).toEqual([{ status: 'active', regressed_since: null }]);
+      expect(sql.exec('SELECT station, path, next_leg, next_source FROM ticket_stations ORDER BY ticket_id').toArray()).toEqual(
+        ['course', 'course', 'baton'].map((next_source) => ({ station: 'filed', path: '[]', next_leg: 'implement', next_source })));
+    });
+  });
+});
+
+describe('migration 0194: S-BTN-18 preserves the newest recorded position', () => {
+  it('compares the legacy row, latest arrival, and unconfirmed end without changing their queues', async () => {
+    const git = new Git().add('Row').add('Run').add('End').add('Queue').add('Missing');
+    expect((await git.post()).status).toBe(200);
+    const runner = await register('vm-a');
+    const prefix = '[{"leg":"implement","reached":"pr-open"}]';
+    const arrived = '[{"leg":"implement","reached":"pr-open"},{"leg":"review","reached":"reviewed"}]';
+    for (const id of ['Row', 'Run', 'End', 'Missing']) {
+      const completed = id === 'End' || id === 'Missing';
+      const claim = await seedClaim({ ticket_id: `docs:${id}`, runner_id: runner.id, request_id: `legacy:${id}`, nonce: 'legacy', snapshot_sha: '',
+        course_id: 'roadmap-pr', start_path: prefix, station: 'reviewed', claimed_at: 20,
+        status: completed ? 'completed' : 'active', ...(completed ? { ended_at: 40, ended_at_sha: 'legacy-evidence', end_reason: 'suspended:reviewed' } : {}),
+        ...(id === 'Missing' ? { resume_json: JSON.stringify({ reached: 'reviewed', next: 'fix' }) } : {}) });
+      await seedClaimLeg({ claim_id: claim, seq: 1, leg: 'review', from_station: 'pr-open', to_station: 'reviewed', started_at: 20,
+        started_observation: 1, finished_at: 30 });
+    }
+    await withCore((core) => core.store.transaction(() => {
+      const sql = core.store;
+      seedLegacyPositionComparison(sql, prefix, arrived);
+      const migration = MIGRATIONS.find((m) => m.id === 194)!;
+      sql.script(migration.sql);
+      migration.backfill?.(sql, (length) => new Uint8Array(length), core.now);
+      expect(sql.exec('SELECT ticket_id, station, path, next_leg, next_source FROM ticket_stations ORDER BY ticket_id').toArray()).toEqual([
+        { ticket_id: 'docs:End', station: 'reviewed', path: arrived, next_leg: 'review', next_source: 'baton' },
+        { ticket_id: 'docs:Missing', station: 'reviewed', path: arrived, next_leg: 'fix', next_source: 'baton' },
+        { ticket_id: 'docs:Queue', station: 'reviewed', path: arrived, next_leg: 'fix', next_source: 'baton' },
+        { ticket_id: 'docs:Row', station: 'pr-open', path: prefix, next_leg: 'review', next_source: 'baton' },
+        { ticket_id: 'docs:Run', station: 'reviewed', path: arrived, next_leg: 'review', next_source: 'baton' },
+      ]);
+      expect(sql.exec('SELECT id FROM claims WHERE regressed_since IS NOT NULL').toArray()).toEqual([]);
+      expect(sql.exec('PRAGMA foreign_key_check').toArray()).toEqual([]);
+    }));
+    git.place('End', { station: 'pr-open', path: JSON.parse(prefix), next_leg: 'merge', next_source: 'course',
+      next: [{ leg: 'review', state: 'waiting', waiting_on: 'exhausted' }, { leg: 'merge', state: 'ready' }], bars: {} });
+    // Stale readiness: the recorded station, but an earlier visit's path.
+    const merges = (path: string) => {
+      for (const id of ['Queue', 'Missing']) {
+        git.place(id, { station: 'reviewed', path: JSON.parse(path), next_leg: 'merge', next_source: 'course',
+          next: [{ leg: 'fix', state: 'waiting', waiting_on: 'exhausted' }, { leg: 'merge', state: 'ready' }], bars: {} });
+      }
+    };
+    merges('[{"leg":"review","reached":"reviewed"}]');
+    expect(await git.refresh()).toMatchObject({ status: 200 });
+    await withCore((core) => expect(core.sql(`SELECT station, next_leg, next_source FROM ticket_stations WHERE ticket_id = 'docs:End'`))
+      .toEqual([{ station: 'reviewed', next_leg: 'review', next_source: 'baton' }]));
+    await withCore((core) => expect(core.sql(`SELECT station, next_leg, next_source, migrated_queue FROM ticket_stations WHERE ticket_id IN ('docs:Missing', 'docs:Queue') ORDER BY ticket_id`))
+      .toEqual(Array(2).fill({ station: 'reviewed', next_leg: 'fix', next_source: 'baton', migrated_queue: 1 })));
+    // A post at the exact recorded position retires the exhausted leg and releases the lock.
+    merges(arrived);
+    expect(await git.refresh()).toMatchObject({ status: 200 });
+    await withCore((core) => expect(core.sql(`SELECT station, path, next_leg, next_source, migrated_queue FROM ticket_stations WHERE ticket_id IN ('docs:Missing', 'docs:Queue') ORDER BY ticket_id`))
+      .toEqual(Array(2).fill({ station: 'reviewed', path: arrived, next_leg: 'merge', next_source: 'baton', migrated_queue: 0 })));
+  });
+});
 
 describe('migration 0142: retire tiers (B-322)', () => {
   it('preserves provenance (S-BTN-220) and lets the same capped key claim after upgrade (S-BTN-39)', async () => {
@@ -80,7 +171,7 @@ describe('migration 0142: retire tiers (B-322)', () => {
       job_workflow_ref: `${TIER_DROP_FORGE_REPO}/.github/workflows/baton-sync.yml@refs/heads/main`,
     });
     const client = { 'Baton-Client': `baton/${RECOMMENDED_CLIENT}` };
-    const send = (req: Request) => front(req, env, (forwarded) => stub.fetch(forwarded));
+    const send = (req: Request) => front(req, env, (forwarded) => stub.fetch(forTenant(forwarded, TENANT_ID)));
     const sync = (path: string, body: unknown) => send(new Request(ORIGIN + path, {
       method: 'POST', headers: { ...client, Authorization: `Bearer ${syncAuth}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     }));
@@ -117,6 +208,55 @@ describe('migration 0142: retire tiers (B-322)', () => {
   });
 });
 
+it('S-BTN-72: outside needs upgrades main with migrations 147, 148 and 155 already applied', async () => {
+  const stub = env.BATON.get(env.BATON.idFromName('migrations-0156'));
+  const baseLedger = [147, 148, 155].map((id) => ({ id, applied_at: 1 }));
+  await runInDurableObject(stub, (_o: unknown, state: DurableObjectState) => {
+    rewindOutsideNeeds(state.storage.sql);
+  });
+  await runInDurableObject(stub, (o: Baton, state: DurableObjectState) => {
+    const sql = state.storage.sql;
+    sql.exec('PRAGMA foreign_keys = ON');
+    const ledger = () => sql.exec('SELECT id, applied_at FROM _baton_migrations WHERE id BETWEEN 147 AND 163 ORDER BY id').toArray();
+    expect(ledger()).toEqual(baseLedger);
+    seedSoakPosition(sql);
+    o.core.migrate();
+    expect(ledger()).toEqual([147, 148, 155, 156, 157, 158, 159, 160, 161, 162, 163].map((id) => ({
+      id, applied_at: id <= 155 ? 1 : expect.any(Number),
+    })));
+    expect(sql.exec('SELECT repository_id, at FROM soak_positions').toArray()).toEqual([{ repository_id: 'docs', at: 10 }]);
+    expect(sql.exec("SELECT name FROM pragma_table_info('conditions') WHERE name = 'unranked_json'").toArray()).toEqual([{ name: 'unranked_json' }]);
+    expect(sql.exec("SELECT name FROM pragma_table_info('tickets') WHERE name = 'outside_needs'").toArray()).toEqual([{ name: 'outside_needs' }]);
+    expect(sql.exec('SELECT * FROM ready_ticket_source').toArray()).toEqual([]);
+  });
+});
+
+it('S-BTN-50: a pre-outside-needs schema refuses an export containing a person-need acknowledgement', async () => {
+  const source = env.BATON.get(env.BATON.idFromName('outside-needs-export'));
+  const target = env.BATON.get(env.BATON.idFromName('outside-needs-pre-upgrade-import'));
+  const bundle = await runInDurableObject(source, (o: Baton, state: DurableObjectState) => {
+    const sql = state.storage.sql;
+    const acknowledgement = seedPendingPersonNeed(sql, 'Sign the form');
+    seedSettingsSql(sql, [['sealed_at', '100']]);
+    const exported = o.core.ownerState.export(false);
+    expect(exported.sections.person_needs_met).toEqual([acknowledgement]);
+    return exported;
+  });
+  await runInDurableObject(target, (_o: Baton, state: DurableObjectState) => {
+    const sql = state.storage.sql;
+    rewindOutsideNeeds(sql);
+    clearImportTarget(sql);
+  });
+  await runInDurableObject(target, async (o: Baton, state: DurableObjectState) => {
+    // R-BTN-88: the importer's version guard must refuse this before inspecting sections.
+    const sql = state.storage.sql;
+    expect(sql.exec('SELECT MAX(id) AS version FROM _baton_migrations').toArray()).toEqual([{ version: 155 }]);
+    expect(o.core.ownerState.isEmpty()).toBe(true);
+    await expect(o.core.ownerState.import('admin:test', bundle, new Set())).rejects.toThrow(/schema_version \d+ is not this Baton's 155/);
+    expect(o.core.ownerState.isEmpty()).toBe(true);
+  });
+});
+
 describe('migration 0076: retire reviewer settings (B-285, S-BTN-26)', () => {
   it('drops the old reviewer data without changing other instance settings', async () => {
     const stub = env.BATON.get(env.BATON.idFromName('migrations-0076'));
@@ -138,7 +278,7 @@ describe('migration 0076: retire reviewer settings (B-285, S-BTN-26)', () => {
 });
 
 describe('migration 0070: retire policy pins (B-160, S-BTN-190)', () => {
-  it('removes retired conditions and keeps the preceding server’s pin query working on rollback', async () => {
+  it('keeps rollback pins in 0070 and drops only the unused pin table in 0188', async () => {
     const stub = env.BATON.get(env.BATON.idFromName('migrations-0070'));
     await runInDurableObject(stub, (_o: unknown, state: DurableObjectState) => {
       const sql = state.storage.sql;
@@ -163,6 +303,10 @@ describe('migration 0070: retire policy pins (B-160, S-BTN-190)', () => {
       const pin = 'SELECT hash, floors_hash FROM policy_pins WHERE runner_id = ? AND repository_id = ?';
       expect(sql.exec(pin, 7, 'docs').toArray()).toEqual([{ hash: 'old', floors_hash: null }]);
       expect(sql.exec(pin, 8, 'docs').toArray()).toEqual([]);
+      expect(sql.exec('SELECT type, closed_at FROM policy_conditions').toArray()).toEqual([{ type: 'baton.unprotected', closed_at: null }]);
+
+      sql.exec(MIGRATIONS.find((m) => m.id === 188)!.sql);
+      expect(sql.exec("SELECT name FROM sqlite_schema WHERE name = 'policy_pins'").toArray()).toEqual([]);
       expect(sql.exec('SELECT type, closed_at FROM policy_conditions').toArray()).toEqual([{ type: 'baton.unprotected', closed_at: null }]);
       expect(sql.exec('PRAGMA foreign_key_check').toArray()).toEqual([]);
     });

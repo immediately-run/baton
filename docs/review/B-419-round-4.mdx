@@ -1,0 +1,11 @@
+---
+title: B-419 review round 4
+description: Finding and disposition for the fourth review of create-pr review round counting.
+---
+
+[Round 4 review](https://github.com/immediately-run/baton/pull/515#pullrequestreview-6124117477) on
+`80492b0e5bd320f8fad27ae3ba1bf410240984a3`: changes requested.
+
+| Finding | Disposition |
+| --- | --- |
+| [Late completion can put a retired verdict after the replacement push](https://github.com/immediately-run/baton/pull/515#discussion_r4748428925) | Fixed. Retired reviews still spend rounds but do not enter the active PR's timestamp order. S-BTN-43 covers the same-second and cross-second replacement with and without the old forge fact: red queues fix, green asks at fixed, and a grant cannot bypass a non-green gate. |

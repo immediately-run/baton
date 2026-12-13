@@ -3,7 +3,7 @@
 // unknown field ignored, a duplicate id and an unmapped repos name refused loudly. Pure and
 // host-neutral.
 import { describe, it, expect } from 'vitest';
-import { parseFrontmatter, ticketsMarkdown, type MarkdownFile } from '../../src/defaults/tickets-markdown';
+import { filingOrder, parseFrontmatter, ticketsMarkdown, type MarkdownFile } from '../../src/defaults/tickets-markdown';
 
 const file = (path: string, fm: string, body = 'prose\n'): MarkdownFile => ({ path, text: `---\n${fm}\n---\n\n${body}` });
 
@@ -16,6 +16,17 @@ describe('parseFrontmatter', () => {
 });
 
 describe('ticketsMarkdown', () => {
+  // Parser coverage for the declarations exercised end to end in S-BTN-72.
+  it('preserves unindented block needs and commas in quoted inline needs', () => {
+    const { tickets } = ticketsMarkdown([
+      file('a.md', 'id: A\nneeds:\n- person:Sign the form\n- release:pkg@1.2.3'),
+      file('b.md', 'id: B\nneeds: ["person:Review, then sign", person:Check the signer\'s name]'),
+    ]);
+    expect(tickets.map((t) => t.outside_needs)).toEqual([
+      [{ kind: 'person', text: 'Sign the form' }, { kind: 'release', text: 'pkg@1.2.3', met: false }],
+      [{ kind: 'person', text: 'Review, then sign' }, { kind: 'person', text: "Check the signer's name" }],
+    ]);
+  });
   it('reads every field: course default and override, requires, tags, order, prs, parent, not_before', () => {
     const { tickets, closed } = ticketsMarkdown([
       file('one.md', 'id: T-1\ntitle: One\nrequires: [agent-venue]\norder: 2\ntags: [EXPEDITE]\nprs: [7]\nparent: T-0\nnot_before: 1792152000000\nmystery: ignored'),
@@ -40,9 +51,26 @@ describe('ticketsMarkdown', () => {
     expect(tickets[0].display).toEqual({ status: 'in-progress' });
   });
 
+  it('S-BTN-43: orchestrator posts as live and retains its store display status', () => {
+    const { tickets, closed } = ticketsMarkdown([file('a.md', 'id: A\nstatus: orchestrator')]);
+    expect(tickets).toMatchObject([{ id: 'A', display: { status: 'orchestrator' } }]);
+    expect(closed).toEqual([]);
+  });
+
   it('every *.md or *.mdx file is read, whatever its name: spaces, non-ASCII letters, an upper-case extension', () => {
     const { tickets } = ticketsMarkdown([file('my ticket.md', 'id: S'), file('über.md', 'id: U'), file('C.MD', 'id: C'), file('archive/old.Mdx', 'id: O')]);
     expect(tickets.map((t) => t.id).sort()).toEqual(['C', 'O', 'S', 'U']);
+  });
+
+  it('S-BTN-43: a page is not a ticket: page: project with a status, and the older kind: project (B-482)', () => {
+    const { tickets, closed } = ticketsMarkdown([
+      file('projects/new.md', 'id: new\nstatus: active\npage: project'),
+      file('projects/both.md', 'id: both\nstatus: active\npage: project\nkind: project'),
+      file('projects/old.md', 'id: old\nstatus: active\nkind: project'),
+      file('T-1.md', 'id: T-1\nkind: ticket\nproject: new'),
+    ]);
+    expect(tickets.map((t) => t.id)).toEqual(['T-1']);
+    expect(closed).toEqual([]);
   });
 
   it('a file without an id, or not markdown, is not a ticket', () => {
@@ -98,4 +126,14 @@ describe('ticketsMarkdown', () => {
     const { tickets } = ticketsMarkdown([file('c.md', 'id: C'), file('a.md', 'id: A\norder: 2'), file('b.md', 'id: B\norder: 1'), file('d.md', 'id: D')]);
     expect(tickets.map((t) => t.id)).toEqual(['B', 'A', 'C', 'D']);
   });
+});
+
+// S-BTN-43: the number passed to Dibber is an order from the source, not a queue position.
+it('inherits the parent order or uses the median of ranked open tickets for a filing', () => {
+  const files = [file('a.md', 'id: A\norder: 4.5'), file('b.mdx', 'id: B\norder: 10.5'),
+    file('closed.md', 'id: C\norder: 99\nstatus: done'), file('unranked.md', 'id: D')];
+  expect(filingOrder(files, 'A')).toBe(4.5);
+  expect(filingOrder(files)).toBe(7.5);
+  expect(filingOrder(files, 'D')).toBe(7.5);
+  expect(filingOrder([files[2], files[3]])).toBe(0);
 });

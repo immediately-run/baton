@@ -1,0 +1,13 @@
+---
+title: B-439 review round 3
+description: Finding and disposition for the third review of verified pull request suite reuse.
+---
+
+Reviewed [Baton #760](https://github.com/immediately-run/baton/pull/760) at
+`653bc931ffba1407393b2be79cede09c8709559c`
+([review](https://github.com/immediately-run/baton/pull/760#pullrequestreview-6263091348)).
+Verdict: changes. One blocking finding.
+
+| Finding | Disposition |
+| --- | --- |
+| [Native merge does not bind the admitted destination](https://github.com/immediately-run/baton/pull/760#discussion_r4858728443) | Recast as feasibility only. Documented why expected head, serialized ref writes and branch rules cannot establish the destination at publication, even for targets with the same base SHA. Keep CI and landing unchanged; require a concrete forge mechanism and separate approval before proposing enablement. |

@@ -1,0 +1,11 @@
+---
+title: B-419 review round 6
+description: Finding and disposition for the sixth review of create-pr review round counting.
+---
+
+[Round 6 review](https://github.com/immediately-run/baton/pull/515#pullrequestreview-6124902519) on
+`0ba46cd473893c4f5c7d913c7470d7b5a6accf44`: changes requested.
+
+| Finding | Disposition |
+| --- | --- |
+| [Red replacement CI leaves an already queued review offerable](https://github.com/immediately-run/baton/pull/515#discussion_r4749087474) | Fixed. The replacement's gate now displaces a queued leg at recorded `reviewed` just as it does at `fixed`. S-BTN-309 applies successive snapshots after the owner's grant: green offers `review`, red offers only `fix`, and pending CI offers neither until green returns. |

@@ -1,0 +1,19 @@
+---
+title: "B-463 review round 1"
+description: "Findings and fixes for create-pr merge preflight conflicts."
+---
+
+Reviewed head: `e3710465d7e3ae9bf4fc3f129d5960865b2949a8`.
+[Forge review](https://github.com/immediately-run/baton/pull/565#pullrequestreview-6143158547).
+Verdict: [changes](https://github.com/immediately-run/baton/pull/565#issuecomment-7331565423).
+
+- [Blocking: last-round approval could leave the resolution waiting on an owner](https://github.com/immediately-run/baton/pull/565#discussion_r4763414914).
+  Fixed with a bounded `review-resolution` edge after a verified conflict and a green retest
+  when the ordinary review rounds are spent. Fake-forge tests cover approval and new findings
+  after a third-round conflict without resetting the round count.
+- [Blocking: the fix did not say the merge was the change](https://github.com/immediately-run/baton/pull/565#discussion_r4763414927).
+  Fixed: the fix's claim records the prior review head and pushed resolution commit, and
+  distinguishes a merge-only fix from a merge followed by changes.
+- [Should fix: the tests cited sibling CI coverage](https://github.com/immediately-run/baton/pull/565#discussion_r4763414934).
+  Fixed: the home tests name the completion, non-retryable refusal, and retry scenarios that
+  they actually exercise.

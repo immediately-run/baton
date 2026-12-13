@@ -1,0 +1,13 @@
+---
+title: B-362 review round 4
+description: Findings and dispositions for live offer reordering and the Dibber dependency.
+---
+
+Reviewed [Baton #474](https://github.com/immediately-run/baton/pull/474) at
+`7150984cb7c88503821e004b75f5cd4f3400095e` ([review](https://github.com/immediately-run/baton/pull/474#pullrequestreview-6102812981)).
+The [verdict was changes](https://github.com/immediately-run/baton/pull/474#issuecomment-7255638160).
+
+| Finding | Disposition |
+|---|---|
+| [Live reorder can leave the pager following a stale boundary](https://github.com/immediately-run/baton/pull/474#discussion_r4731324088) | Fixed: discard the cursor suffix at the first changed boundary. S-BTN-22 covers reorders across the first and second boundaries on Board and Tickets. |
+| [Upstream Dibber ticket link missing](https://github.com/immediately-run/baton/pull/474#discussion_r4731038711) | The owner's [Dibber PR #40](https://github.com/immediately-run/dibber/pull/40) files [DIB-34](https://github.com/immediately-run/dibber/blob/36458640404c2bea37e746678de9acdf1ab280ec/tickets/DIB-34.md), which explicitly asks for `dibber edit --order`. Linked in the Baton PR. The pin waits for the release; no upstream write was made in this leg. |

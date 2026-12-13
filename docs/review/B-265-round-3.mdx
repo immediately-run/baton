@@ -1,0 +1,10 @@
+---
+title: "B-265 review round 3"
+description: "Unclaimed executor home scope after an offline restart."
+---
+
+Reviewed head: `38ac759a5d04f965aacdb704f5c66fd4b7af13ab`.
+[Forge review](https://github.com/immediately-run/baton/pull/505#pullrequestreview-6119538439).
+Verdict: **changes**.
+
+- [Offline restart loses the registered home](https://github.com/immediately-run/baton/pull/505#discussion_r4744708319): fixed by caching the heartbeat's home identity in the checkout's local queue, keyed to the Baton instance and repository. S-BTN-242 checks what a pinned executor receives before a fresh runner gets a successful heartbeat, including an explicit plain-git home and mismatched instance or repository.

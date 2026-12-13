@@ -1,0 +1,15 @@
+---
+title: B-363 review round 8
+description: Disposition of the unattended handoff and Dibber template findings.
+---
+
+[Round 8](https://github.com/immediately-run/baton/pull/482#pullrequestreview-6104509841)
+reviewed `84e64a4f` against `83c873b2`. Verdict: changes.
+
+| Finding | Disposition |
+|---|---|
+| [Noninteractive handoff](https://github.com/immediately-run/baton/pull/482#discussion_r4732901096) | Open pending [the scope split in #490](https://github.com/immediately-run/baton/pull/490), which proposes moving the work to B-425. The existing `confirm` leg requires verified delivery and is not a handoff from `filed`. |
+| [Dibber filing template](https://github.com/immediately-run/baton/pull/482#discussion_r4732901101) | Open pending the same scope split. Dibber is outside this ticket's repository scope; the split proposes deferring the template to separate Dibber work. |
+
+The harness cancelled the owner question in this noninteractive leg. The proposed split was
+not treated as a landed scope amendment.

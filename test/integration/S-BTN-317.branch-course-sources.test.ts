@@ -12,7 +12,7 @@ import { initMain, syncMain } from '../../src/defaults/cli';
 import { resolveSource } from '../../src/defaults/cli';
 import { builtIn } from '../../src/defaults/courses';
 import { dropCourse, loadCourse } from '../../src/runner/home';
-import { claimItem, claimRow, cutover, observe, ORIGIN, placed, register, rows, setClock, syncCall, syncToken } from '../helpers';
+import { INFERS, claimItem, claimRow, cutover, observe, ORIGIN, placed, register, rows, setClock, syncCall, syncToken } from '../helpers';
 
 const git = (dir: string, ...args: string[]) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim();
 const setup = (dir: string) => {
@@ -63,8 +63,7 @@ it('S-BTN-317 uses and records the current branch commit, warns on each sync, an
     mkdirSync(join(remote, '.baton/courses/create-pr/legs'), { recursive: true });
     const standard = (revision: string, course = graph, readsPrs = true) => {
       const path = join(remote, '.baton/courses/create-pr');
-      writeFileSync(join(remote, graphFile), JSON.stringify(course));
-      writeFileSync(join(path, 'entry.json'), JSON.stringify({ facts: readsPrs ? ['prs'] : [] }));
+      writeFileSync(join(remote, graphFile), JSON.stringify({ ...course, version: 6, facts: readsPrs ? ['prs'] : [] }));
       writeFileSync(join(path, 'sync.mjs'), `export default { stations: () => ({ stations: ${JSON.stringify(stations)}, markers: [], course_data: ${JSON.stringify(revision)} }) };\n`);
       writeFileSync(join(path, 'legs/implement.mjs'), `// ${revision}\n`);
       return commit(remote, revision, '.baton');
@@ -120,8 +119,8 @@ it('S-BTN-317 uses and records the current branch commit, warns on each sync, an
     await synced('first', first);
     writeFileSync(settings, branchConfig);
     // Advertise the scaffolded course version, as a runner loading this home would.
-    const { version } = JSON.parse(branchConfig).courses[0] as { version: number };
-    const runner = await register('vm-a', { courses: [{ repository: 'docs', course: 'create-pr', version }] });
+    const version = 6;
+    const runner = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'create-pr', version }] });
     const claim = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:T-1' });
     expect(claim.json).toMatchObject({ snapshot_sha: homeSha, legs: ['implement'], course_source: { branch: 'main', sha: first } });
     expect(claim.status).toBe(200);

@@ -44,7 +44,7 @@ describe('S-BTN-255 the session’s actions (B-204)', () => {
     expect(body.actions).toEqual(JSON.parse(JSON.stringify(actionsFor('administrator'))));
     const by = new Map(body.actions.map((a) => [a.id, a]));
     expect(by.get('ticket.hold')).toMatchObject({
-      effect: 'write', http: { method: 'POST', path: '/v1/admin/overrides/{ticket}', match: { hold: true } },
+      effect: 'write', http: { method: 'POST', path: '/v1/repositories/{repository}/tickets/{ticket}/overrides', match: { hold: true } },
       callers: [{ principal: 'session', scope: 'instance' }], ui: { view: ['repository/tickets/{ticket}'] },
     });
     expect(by.get('claim.force-reap')).toMatchObject({ effect: 'destructive', ui: { view: ['repository/tickets/{ticket}'] } });
@@ -54,7 +54,7 @@ describe('S-BTN-255 the session’s actions (B-204)', () => {
     expect(by.get('repo.list')).toMatchObject({ effect: 'read', http: { method: 'GET', path: '/v1/repositories' } });
     const screens = new Set(SCREENS.map((s) => s.id));
     for (const a of body.actions) {
-      expect([a.id, 'delegated' in a]).toEqual([a.id, false]);
+      expect([a.id, 'delegated' in a || 'legacyHttp' in a]).toEqual([a.id, false]);
       expect([a.id, a.callers.length, a.callers[0].principal]).toEqual([a.id, 1, 'session']);
       expect([a.id, a.callers[0].roles]).toEqual([a.id, expect.arrayContaining(['administrator'])]);
       for (const v of a.ui?.view ?? []) expect([a.id, v, screens.has(v)]).toEqual([a.id, v, true]);
@@ -135,13 +135,13 @@ describe('S-BTN-255 the session’s actions (B-204)', () => {
     expect((await hostCall(new Request(`${ORIGIN}/v1/actions`))).status).toBe(401);
   });
 
-  it('S-BTN-100: the dashboard dispatches one registered action and enforces its confirmation', async () => {
+  it('S-BTN-100: the dashboard dispatches registered actions and enforces confirmation', async () => {
     const post = async (path: string, body: unknown) => {
       const res = await sessionCall(cookie, path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       return [res.status, (await res.json() as { code: string }).code];
     };
     expect(await post('/v1/ui/unregistered-action', {})).toEqual([404, 'not-found']);
-    expect(await post('/v1/ui/overrides/docs:T-1', { hold: true, expedite: true })).toEqual([400, 'invalid-params']);
+    expect(await post('/v1/ui/overrides/docs:T-1', { hold: true, expedite: true })).toEqual([200, undefined]);
     expect(await post('/v1/ui/overrides/docs:T-1', { hold: true, cancel: true })).toEqual([400, 'invalid-params']);
     const stop = { to_runner_id: 1, kind: 'release', payload: { ticket_id: 'docs:T-1', reason: 'requested' } };
     expect(await post('/v1/ui/messages', stop)).toEqual([428, 'confirm-required']);

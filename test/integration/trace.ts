@@ -40,13 +40,13 @@ export interface ClaimView {
   startPath: string[];
   claimObs: number;
   endObs: number;
-  regressed: boolean;
-  endedRegressed: boolean;
   confirmed: boolean;
   fencePending: boolean;
   runningSeq?: number;
   deadlineAt?: number;
   fenceDeadline?: number;
+  apiLeaseCapAt?: number;
+  leaseRecoveredAt?: number;
   timeoutRelease?: { deliveredAt: number | null };
 }
 export interface Projection {
@@ -92,10 +92,11 @@ export function projectState(store: Store, now: number): Projection {
   }
   const claims: Record<string, ClaimView> = {};
   for (const c of rows<{ id: number; ticket_id: string; runner_id: number; status: string; end_reason: string | null; station: string | null; leg: string | null;
-    start_path: string; claim_observation: number; end_observation: number | null; regressed_since: number | null; ended_regressed: number;
-    confirmed_at: number | null; fence_pending: number; deadline_at: number | null; fence_deadline: number | null; course_id: string | null }>(
-    `SELECT id, ticket_id, runner_id, status, end_reason, station, leg, start_path, claim_observation, end_observation, regressed_since, ended_regressed,
-            confirmed_at, fence_pending, deadline_at, fence_deadline, course_id FROM claims ORDER BY id`)) {
+    start_path: string; claim_observation: number; end_observation: number | null;
+    confirmed_at: number | null; fence_pending: number; deadline_at: number | null; fence_deadline: number | null; course_id: string | null;
+    api_lease_cap_at: number | null; lease_recovered_at: number | null }>(
+    `SELECT id, ticket_id, runner_id, status, end_reason, station, leg, start_path, claim_observation, end_observation,
+            confirmed_at, fence_pending, deadline_at, fence_deadline, course_id, api_lease_cap_at, lease_recovered_at FROM claims ORDER BY id`)) {
     if (!inScope(c.ticket_id) || (c.course_id ?? MODEL_COURSE) !== MODEL_COURSE) continue;
     const legs = rows<{ seq: number; leg: string; to_station: string | null; bars: string; finished_at: number | null; abandoned_at: number | null }>(
       'SELECT seq, leg, to_station, bars, finished_at, abandoned_at FROM claim_legs WHERE claim_id = ? ORDER BY seq', c.id);
@@ -104,10 +105,12 @@ export function projectState(store: Store, now: number): Projection {
       ticket: c.ticket_id, runner: c.runner_id, status: c.status, endReason: c.end_reason, station: c.station ?? '', leg: c.leg ?? '',
       finished: legs.filter((l) => l.to_station != null).map((l) => l.leg), legBars: running ? (JSON.parse(running.bars) as string[]) : [],
       startPath: legsOf(c.start_path), claimObs: c.claim_observation, endObs: c.end_observation ?? -1,
-      regressed: c.regressed_since != null, endedRegressed: c.ended_regressed === 1, confirmed: c.confirmed_at != null, fencePending: c.fence_pending === 1,
+      confirmed: c.confirmed_at != null, fencePending: c.fence_pending === 1,
       ...(running == null ? {} : { runningSeq: running.seq }),
       ...(c.deadline_at == null ? {} : { deadlineAt: c.deadline_at }),
       ...(c.fence_deadline == null ? {} : { fenceDeadline: c.fence_deadline }),
+      ...(c.api_lease_cap_at == null ? {} : { apiLeaseCapAt: c.api_lease_cap_at }),
+      ...(c.lease_recovered_at == null ? {} : { leaseRecoveredAt: c.lease_recovered_at }),
     };
   }
   const active = Object.values(claims).filter((c) => c.status === 'active' && c.leg);

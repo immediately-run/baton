@@ -1,7 +1,7 @@
 import { BatonApi } from '../../src/runner/api';
 import { Runner, type RunnerOptions } from '../../src/runner/runner';
 import { call as hostCall } from '#host';
-import { ORIGIN, TOKENS, setClock } from '../helpers';
+import { INFERENCE, ORIGIN, TOKENS, setClock } from '../helpers';
 
 /** The integration runner speaks to the test host, never to a live instance. */
 export function runnerApi({ url = ORIGIN, credential = 'vm-a', transport = hostCall }: {
@@ -13,7 +13,7 @@ export function runnerApi({ url = ORIGIN, credential = 'vm-a', transport = hostC
 }
 
 export function testRunner(options: Pick<RunnerOptions, 'home' | 'session' | 'courses' | 'stateFile'> & Partial<RunnerOptions>): Runner {
-  return new Runner({ api: runnerApi(), repository: 'docs', hostname: 'vm-a', harness: 'opencode', log: () => {}, ...options });
+  return new Runner({ api: runnerApi(), repository: 'docs', hostname: 'vm-a', harness: 'opencode', log: () => {}, inferenceNeeds: () => INFERENCE, ...options });
 }
 
 /** Time in the runner and the core advances only when the scenario says it does. */

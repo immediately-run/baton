@@ -84,7 +84,7 @@ class LockCourse extends GitRepo {
   async post(stations: Record<string, unknown>, tickets: unknown[], extra: Record<string, unknown> = {}): Promise<void> {
     const sha = this.sha();
     const res = await syncCall('/v1/sync/board', {
-      registry: [course(1, 1, { id: 'lockcourse', course: this.course, step_kinds: ['orient'] })],
+      registry: [course(1, 1, { id: 'lockcourse', course: this.course })],
       sha, parent_sha: this.head, tickets, closed: [], stations, ...extra,
     });
     if (res.status !== 200) throw new Error(`board post: ${res.status} ${await res.text()}`);
@@ -106,7 +106,7 @@ const logs: string[][] = [];
 /** A runner against this test's Baton, on credential `cred`, configured for the machine lock. */
 function makeRunner(cred: keyof typeof TOKENS, over: Partial<RunnerOptions> = {}): Runner {
   const stateFile = join(tmpdir(), `baton-s21l-${process.pid}-${++n}.json`);
-  const api = runnerApi({ url: 'https://baton.test', credential: cred });
+  const api = runnerApi({ credential: cred });
   const log: string[] = [];
   logs.push(log);
   const runner = testRunner({

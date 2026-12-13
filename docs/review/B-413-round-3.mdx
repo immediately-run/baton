@@ -1,0 +1,10 @@
+---
+title: B-413 review round 3
+description: Resolve the generated index conflict with current main.
+---
+
+- Reviewed head: `9329aab62f2a12e841aeb0fc153e413a1313ed39`.
+- Forge review: [PR #693, round 3](https://github.com/immediately-run/baton/pull/693#pullrequestreview-6216084759).
+- Verdict: changes (one blocker).
+
+- [Blocker](https://github.com/immediately-run/baton/pull/693#discussion_r4821257333): Fixed in the merge with `main` at `96f01a05`. The generated index stays untracked, the tracked section updates are retained, and all 44 pending records still match main's legacy list, including their ticket IDs.

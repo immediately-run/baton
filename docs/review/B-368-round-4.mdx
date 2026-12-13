@@ -1,0 +1,10 @@
+---
+title: B-368 review round 4
+description: Finding and fix for the release soak report's fourth review.
+---
+
+Reviewed head: `7a06a192082a56c68e18fb8efe0e91e62665bf88`. [Forge review](https://github.com/immediately-run/baton/pull/487#pullrequestreview-6105205113). Verdict: **changes**.
+
+| Finding | Severity | Disposition |
+|---|---|---|
+| [An arrival into a person leg did not end the previous position](https://github.com/immediately-run/baton/pull/487#discussion_r4733546020) | Blocking | Fixed: retain arrival timestamps independently of staleness eligibility. S-BTN-368 verifies that the arrival bounds the old position before the cutoff and that the new position stays exempt while waiting on the person. |

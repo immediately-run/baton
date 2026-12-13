@@ -1,0 +1,14 @@
+---
+title: "B-453 review round 1"
+description: "Approval of the change to send pending unblocks before idle alerts."
+---
+
+Reviewed head: `ca93777395cd677324c2767b1adfb9803c0be57d`.
+[Forge review](https://github.com/immediately-run/baton/pull/548#pullrequestreview-6138608251).
+Verdict: [approve](https://github.com/immediately-run/baton/pull/548#issuecomment-7323093048).
+
+No findings or changes requested. Targeted tests covered both the reverse-order and
+full-batch S-BTN-47 cases on Node and Cloudflare. The review noted inherited wiki link
+failures on the standalone PR branch; the merge checkout included the existing fix from
+`main`, and [CI passed](https://github.com/immediately-run/baton/actions/runs/46683784911/job/142772015917).
+The review could not verify model independence because the authoring model was unknown.

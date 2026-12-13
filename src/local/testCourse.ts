@@ -13,15 +13,18 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { validateCourse } from '../core/course';
 import { graphOf, onGraph, resolvePath, signatureOf, type Graph, type Step } from '../core/graph';
+import { executorTypesOf, uncounted } from '../core/executorCaps';
 import { BatonError } from '../core/http';
 import { signatureConditions } from '../core/conditionTypes';
 import { checkPayload, DEFAULT_COURSE } from '../core/board';
 import { baseChain, checkSchemaSet, parseSchemaId, POST_STATES_MAX, refinementGaps, type Schema } from '../shared/schema.mjs';
 import { stdSchema } from '../shared/std.mjs';
+import { effectiveCourseSettings, rejectRetiredCourseFields, splitCourseFile } from '../defaults/repo-source';
 import { builtIn } from '../defaults/courses';
 import { instructionsOf, resolveSource, runnerLegs, schemasIn, writeStub } from '../defaults/cli';
 import { coursePath, isOverride, writeCourseTree } from '../defaults/course-tree';
 import { parseSource } from '../defaults/course-source';
+import { GIT_EVIDENCE_TYPE, type EvidenceAttestation } from '../defaults/evidence';
 import { LocalHost } from './host';
 import { openStore } from './store';
 
@@ -410,6 +413,8 @@ const SHA = (n: number) => n.toString(16).padStart(40, '0');
 export async function coreViolations(k: KitInput): Promise<KitViolation[]> {
   const proposed = graphOf(k.proposed);
   const route = shortestRoute(proposed) ?? [];
+  // The synthetic runner's executor provides what the course leaves to one (R-BTN-121).
+  const provides = [...uncounted([...proposed.legs.values()].flatMap((l) => l.requires), new Set(), new Set(executorTypesOf(k.proposed)))];
   // Each step can need at most one fresh synthetic credential.
   const credentials = Array.from({ length: Math.max(1, route.length) }, (_, i) => `test-course-${i + 1}`);
   let clock = Date.parse('2026-01-01T00:00:00Z');
@@ -418,7 +423,7 @@ export async function coreViolations(k: KitInput): Promise<KitViolation[]> {
     store, alarm: 'manual',
     config: {
       BATON_ORIGIN: 'http://127.0.0.1', OIDC_ISSUER: '', OIDC_JWKS_URL: '', ACCESS_TEAM_DOMAIN: '', ACCESS_AUD: '', OWNER_EMAILS: '',
-      CREDENTIALS: JSON.stringify(Object.fromEntries(credentials.map((cred) => [cred, { hostname: cred, allowed_capabilities: ['agent-venue'] }]))),
+      CREDENTIALS: JSON.stringify(Object.fromEntries(credentials.map((cred) => [cred, { hostname: cred, allowed_capabilities: ['agent-venue', ...provides] }]))),
       TOKEN_HASHES: JSON.stringify(Object.fromEntries(credentials.map((cred) => [cred, 'unused']))),
       BATON_REPOSITORIES: JSON.stringify([{ id: REPO, github: 'local/kit', default_branch: 'main', sync_workflow: '.github/workflows/baton-sync.yml' }]),
     },
@@ -430,24 +435,24 @@ export async function coreViolations(k: KitInput): Promise<KitViolation[]> {
   const version = k.proposedVersions ?? { version: 1, min_runner_version: 1 };
   // B-52: each post's registry entry, the shape the sync's own post gives a course — its
   // schemas included, read by the same `courseSchemas` (R-BTN-108, R-BTN-134).
-  const entry = (id: string, course: unknown, v: Versions, schemas: KitSchema[]) => ({ id, version: v.version, min_runner_version: v.min_runner_version, skill: id,
-    course, step_kinds: ['other'], branch_pattern: 'claude/{ticket}-*', ...(schemas.length ? { schemas } : {}) });
+  const entry = (id: string, course: unknown, v: Versions, schemas: KitSchema[]) => ({ id, version: v.version, min_runner_version: v.min_runner_version,
+    course, branch_pattern: 'claude/{ticket}-*', ...(schemas.length ? { schemas } : {}) });
   const ticket = (id: string) => ({ id, course_id: k.course, path: `tickets/${id}.md`, title: id, requires: [], operator_only: false,
     expedite: false, depends_on: [], blocked_by: [], repos: [], rank: 1 });
   let n = 0;
-  const post = async (registry: unknown[], stations: Record<string, unknown>, closed: { id: string; as: 'done' }[] = []) => {
+  const post = async (registry: unknown[], stations: Record<string, unknown>, attestations: EvidenceAttestation[] = []) => {
     const repo = core.registry.get(REPO)!;
     // R-BTN-62: a number first, as the sync takes it; any refusal is the kit's failure (round 1, 1-A-8).
     const observation = core.observations.observe(REPO).observation;
     const tickets = Object.keys(stations).map(ticket);
     // checked as the sync route checks a post, then judged by the core's own board()
-    const p = checkPayload({ registry, sha: SHA(++n), parent_sha: n === 1 ? null : SHA(n - 1), tickets, closed, stations, observation });
+    const p = checkPayload({ registry, sha: SHA(++n), parent_sha: n === 1 ? null : SHA(n - 1), tickets, stations, observation, attestations });
     return (await core.board(repo, p)) as Record<string, unknown>;
   };
   const placedAt = (g: Graph, path: Step[], queued?: string) => {
     const at = path.length ? path[path.length - 1].reached : g.start;
     const next = [...g.legs].filter(([, l]) => l.from.includes(at)).map(([leg]) => ({ leg, state: 'ready' }));
-    return { station: at, path, next_leg: queued ?? next[0]?.leg ?? null, next_source: 'marker', next, bars: {} };
+    return { station: at, path, next_leg: queued ?? next[0]?.leg ?? null, next_source: 'course', next, bars: {} };
   };
   try {
     // The registry of each post: the other listed courses beside the one under test — their
@@ -471,7 +476,7 @@ export async function coreViolations(k: KitInput): Promise<KitViolation[]> {
     const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret)))].map((b) => b.toString(16).padStart(2, '0')).join('');
     const tx = <T>(f: () => T) => core.store.transaction(f);
     const take = async (cred: string) => {
-      const { runner_id } = await core.runners.heartbeat(cred, null, { hostname: cred, session_name: 'test-course', harness: 'claude-code', kind: 'vm', capabilities: ['agent-venue'],
+      const { runner_id } = await core.runners.heartbeat(cred, null, { hostname: cred, session_name: 'test-course', harness: 'claude-code', kind: 'vm', capabilities: ['agent-venue'], executor: { provides },
         model_id: 'anthropic/kit', lease_timeout_s: 3600, secret_hash: hash, courses: [{ repository: REPO, course: k.course, version: version.version }] }) as { runner_id: number };
       const { claim_id } = tx(() => core.claims.claim(runner_id, { request_id: cred, ticket_id: `${REPO}:KIT-1` })) as { claim_id: number };
       return { runner_id, claim_id };
@@ -507,8 +512,11 @@ export async function coreViolations(k: KitInput): Promise<KitViolation[]> {
     clock += 60_000;
     const end = tx(() => core.claims.end(holder.runner_id, holder.claim_id, { end_reason: 'done', reached: at, ended_at_sha: SHA(999), outputs: outputsAt(route[route.length - 1]) })) as { ok?: boolean; code?: string };
     if (!end.ok) return [{ rule: 'generic-run', message: `the done end at ${at} was refused: ${end.code ?? ''}` }];
-    const posted = await post(proposedRegistry, { 'KIT-1': placedAt(proposed, route) });
-    if (!posted.confirmed) out.push({ rule: 'generic-run', message: `the done end at ${at} was not confirmed by a snapshot placing the ticket there` });
+    const posted = await post(proposedRegistry, { 'KIT-1': placedAt(proposed, route) }, [
+      { type: GIT_EVIDENCE_TYPE, ticket: 'KIT-1', ref: String(holder.claim_id),
+        value: { claim: holder.claim_id, evidence: SHA(999), found: true } },
+    ]);
+    if (!posted.confirmed) out.push({ rule: 'generic-run', message: `the done end at ${at} was not confirmed by the evidence attestation` });
   } catch (e) {
     out.push({ rule: 'generic-run', message: `the local host failed: ${(e as Error).message}` });
   } finally {
@@ -677,13 +685,14 @@ export async function checkCheckout(root: string, course: string, opts: { base?:
 
 async function readFrom(root: string, course: string, opts: { base?: string | null; board?: string | null }, scratch?: string): Promise<KitInput> {
   const dir = join(root, coursePath(course));
-  const versionsOf = (json: unknown, id: string): Versions | null => {
-    const c = (asRecord(json).courses as unknown[] | undefined)?.map(asRecord).find((x) => x.id === id);
-    return c && Number.isInteger(c.version) && Number.isInteger(c.min_runner_version) ? { version: c.version, min_runner_version: c.min_runner_version } : null;
+  const versionsOf = (defaults: object, entry: object) => {
+    const c = effectiveCourseSettings(defaults, entry);
+    return Number.isInteger(c.version) ? { version: c.version!, min_runner_version: c.min_runner_version! } : null;
   };
   const batonJson = join(root, '.baton', 'baton.json');
   const settings = existsSync(batonJson) ? asRecord(JSON.parse(readFileSync(batonJson, 'utf8'))) : {};
   const entries = (settings.courses as unknown[] | undefined)?.map(asRecord) ?? [];
+  for (const e of entries) rejectRetiredCourseFields(e, `.baton/baton.json courses[${e.id}]`);
   const entry = entries.find((x) => x.id === course);
   const courseSource = typeof entry?.source === 'string' ? entry.source : null;
   const source = courseSource && scratch ? await resolveSource(course, courseSource, scratch) : null;
@@ -709,8 +718,8 @@ async function readFrom(root: string, course: string, opts: { base?: string | nu
   }
   const file = join(dir, 'course.json');
   if (!source && !existsSync(file)) throw new Error(`${file}: no such course file`);
-  const proposed = JSON.parse(source?.graph ?? readFileSync(file, 'utf8'));
-  const proposedVersions = versionsOf({ courses: [{ ...source?.entry, ...entry }] }, course);
+  const { graph: proposed, settings: proposedDefaults } = splitCourseFile(JSON.parse(source?.graph ?? readFileSync(file, 'utf8')));
+  const proposedVersions = versionsOf(source?.entry ?? proposedDefaults, entry ?? {});
   // B-52 (R-BTN-134, R-BTN-108): the course's schemas, from `schemas/` of its course directory
   // through the same `courseSchemas` the sync's post spreads in — one reader, one path — and
   // the repository's other listed courses beside it, whose files, schemas and versions the
@@ -726,8 +735,10 @@ async function readFrom(root: string, course: string, opts: { base?: string | nu
     const src = typeof other.source === 'string' && scratch ? await resolveSource(id, other.source, scratch) : null;
     const schemaDir = src ? mkdtempSync(join(scratch!, 'schemas-')) : otherDir;
     if (src?.files) writeCourseTree(schemaDir, src.files.filter((f) => f.path.startsWith('schemas/')), false);
-    others.push({ id, file: src ? JSON.parse(src.graph) : existsSync(otherFile) ? JSON.parse(readFileSync(otherFile, 'utf8')) : null,
-      schemas: schemasIn(schemaDir, id).schemas ?? [], versions: versionsOf({ courses: [{ ...src?.entry, ...other }] }, id) });
+    const otherCourse = src ? JSON.parse(src.graph) : existsSync(otherFile) ? JSON.parse(readFileSync(otherFile, 'utf8')) : null;
+    const otherParts = otherCourse === null ? null : splitCourseFile(otherCourse);
+    others.push({ id, file: otherParts?.graph ?? null, schemas: schemasIn(schemaDir, id).schemas ?? [],
+      versions: versionsOf(src?.entry ?? otherParts?.settings ?? {}, other) });
   }
   const gitAtRoot = (...args: string[]) => runGit(root, args);
   let base: unknown = null;
@@ -751,8 +762,10 @@ async function readFrom(root: string, course: string, opts: { base?: string | nu
     const baseSettings = asRecord(show('.baton/baton.json'));
     const baseEntry = (baseSettings.courses as unknown[] | undefined)?.map(asRecord).find((x) => x.id === course);
     const src = typeof baseEntry?.source === 'string' && scratch ? await resolveSource(course, baseEntry.source, scratch) : null;
-    base = src ? JSON.parse(src.graph) : show(`${coursePath(course)}/course.json`);
-    baseVersions = versionsOf({ courses: [{ ...src?.entry, ...baseEntry }] }, course);
+    const raw = src ? JSON.parse(src.graph) : show(`${coursePath(course)}/course.json`);
+    const parts = raw === null ? null : splitCourseFile(raw);
+    base = parts?.graph ?? null;
+    baseVersions = versionsOf(src?.entry ?? parts?.settings ?? {}, baseEntry ?? {});
   }
   const legsDir = join(sourceDir ?? dir, 'legs');
   const homeLegs = join(dir, 'legs');

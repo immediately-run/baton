@@ -74,7 +74,7 @@ describe('G-BTN-5: identity — the secret, the hostname and the capability allo
     // within (R-BTN-58), `none` left out.
     const { first } = await register('vm-a');
     const held = (first as { grant: { capabilities: string[] } }).grant.capabilities;
-    expect(held).toEqual(['agent-venue', 'authentication', 'capability:code-generation-llm', 'capability:review-llm', 'create-pr', 'dependency:claude-code', 'dependency:opencode-v2', 'drivable-browser', 'key:anthropic', 'key:deepinfra', 'key:opencode-go', 'key:zai', 'llm-call', 'mcp-chrome']);
+    expect(held).toEqual(['agent-venue', 'authentication', 'capability:code-generation-llm', 'capability:review-llm', 'create-pr', 'dependency:claude-code', 'dependency:opencode-v2', 'drivable-browser', 'inference:codegen-implement', 'inference:review', 'key:anthropic', 'key:deepinfra', 'key:opencode-go', 'key:zai', 'llm-call', 'mcp-chrome']);
     expect(held).not.toContain('none');
   });
 
@@ -468,7 +468,8 @@ describe('R-BTN-48: the courses a heartbeat declares', () => {
 
   it('a runner that declares no course is stale on every registered course, and Needs you lists it', async () => {
     const { id, first } = await register('vm-a', { courses: [] });
-    expect(first.stale_courses).toEqual([{ repository: 'docs', course: 'roadmap-pr', version: null, min_runner_version: 3 }]);
+    expect(first.stale_courses).toEqual([{ repository: 'docs', arena: 'docs', course: 'roadmap-pr', version: null, min_runner_version: 3,
+      class: 'incompatible', reason: 'stale-skills' }]);
     const state = (await stateView()) as { needs_you: { stale_skills: { id: number; course_id: string | null }[] } };
     expect(state.needs_you.stale_skills).toEqual([expect.objectContaining({ id, course_id: null })]);
   });

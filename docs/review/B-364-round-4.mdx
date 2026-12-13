@@ -1,0 +1,14 @@
+---
+title: B-364 review round 4
+description: Blocking findings on repeated preparation merges and replay order after adjudication.
+---
+
+Reviewed [Baton #486](https://github.com/immediately-run/baton/pull/486) at
+`149b5b0568aea60f271f48ad26fb8c248979eaf5`
+([review](https://github.com/immediately-run/baton/pull/486#pullrequestreview-6106566006)).
+The verdict was changes.
+
+| Finding | Disposition |
+|---|---|
+| [Repeated preparation merges counted as fixes](https://github.com/immediately-run/baton/pull/486#discussion_r4734711649) | Sync and the fix stub follow the first-parent chain while its tree matches the failed candidate. The fake forge checks that a second preparation after a base-only advance does not advance the observed path, and that another no-op fix is still rejected. |
+| [A same-second green retest replayed before its fix](https://github.com/immediately-run/baton/pull/486#discussion_r4734711656) | Replay orders commit events after their first parents, including when adjudication adjusts a marker's time. The regression checks that the green retest appends `run-tests` at `fixed`. |

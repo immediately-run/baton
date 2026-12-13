@@ -1,0 +1,13 @@
+---
+title: B-463 review round 4
+description: Final approval of sending a PR that conflicts at reviewed to fix.
+---
+
+**Reviewed head:** `6ac3d29a421eb17307bd1f692454e9cb5feb51bc`, against round 3's `a9248b7978acb8b3e38f497b7deb8457eddfcc57`.
+**Verdict:** approved in [forge review](https://github.com/immediately-run/baton/pull/565#pullrequestreview-6146354762), with no open findings.
+
+- The fake-forge regression verifies that a green retest after approval does not replace the approved head in the
+  merge-only fix record: the conflict marker records the tested head, and the fix records the reviewed head and the
+  resolution commit. The recovered head goes through a fresh review.
+- The merge leg left the merge to a human: the PR changes the `create-pr` course under `.baton/`. The owner merged it as
+  `a59cf0f0` on 2026-12-02.

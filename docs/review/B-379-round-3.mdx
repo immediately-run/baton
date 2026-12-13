@@ -1,0 +1,13 @@
+---
+title: B-379 review round 3
+description: Disposition of the remaining saturated-lane continuation read-budget finding.
+---
+
+[Baton #609, round 3](https://github.com/immediately-run/baton/pull/609#pullrequestreview-6181156177)
+and its [follow-up](https://github.com/immediately-run/baton/pull/609#pullrequestreview-6181879600)
+reviewed head `1a277e4d13e7e473513478b8b3ea8402138241fe`. Verdict: changes.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: the continuation still reads a row for each resource-advice rejection](https://github.com/immediately-run/baton/pull/609#discussion_r4793582190) | Fixed. The continuation reconstructs the indexed candidate pages from packed queue facts, then applies offer checks without moving rejected candidates out of their page slots. The selected ticket still goes through the authoritative checks. S-BTN-243 verifies parity on both hosts and the workerd 300-row ceiling with 20, 49, 50 and 130 ordinary rejections. |
+| [Duplicate follow-up finding](https://github.com/immediately-run/baton/pull/609#discussion_r4794185587) | Same fix and regression coverage. |

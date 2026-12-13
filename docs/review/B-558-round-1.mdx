@@ -1,0 +1,12 @@
+---
+title: B-558 review round 1
+description: Findings and fix dispositions for the Dibber store settings change.
+---
+
+[Round 1](https://github.com/immediately-run/baton/pull/807#pullrequestreview-6280637929)
+reviewed `1f57a7161d97b0b18ff931a03b5aad3d3f2cbda9`. Verdict: changes (four blockers).
+
+- [Dibber missing from forge CI](https://github.com/immediately-run/baton/pull/807#discussion_r4872966962): fixed by adding Dibber to the existing `npm run check:tickets` step, shared by ticket-only and code PRs. A schema-invalid fixture fails that command while Baton's projection check passes it.
+- [Custom source redirected to a different store](https://github.com/immediately-run/baton/pull/807#discussion_r4872966977): fixed in sync, check and marker migration. Custom readers retain the legacy context unless they opt into reading the Dibber store; the ejected Markdown reader and Baton's own reader opt in. Tests use two different folders.
+- [Duplicate missing dependency findings](https://github.com/immediately-run/baton/pull/807#discussion_r4872966987): fixed for the shared Markdown store. Dibber owns unqualified `depends_on` existence and cycles; Baton still checks `waits_for`, self-qualified dependencies, and the board projection. The negative fixture exercises both checkers.
+- [Global refusal and migration prerequisite](https://github.com/immediately-run/baton/pull/807#discussion_r4872966997): owner decision, still open. No global refusal or refusal scenario was added before confirmation that all registered arenas have migrated.

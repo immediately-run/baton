@@ -1,0 +1,14 @@
+---
+title: B-491 review round 3
+description: Final approval and confirmation that the operator release gate passed for PR 673.
+---
+
+[Round 3](https://github.com/immediately-run/baton/pull/673#pullrequestreview-6203642545)
+reviewed `c05e093341e8a5082dd88d312e42fdedf7c500d2`. Verdict: approve; no open findings.
+
+The [operator CLI release gate blocker](https://github.com/immediately-run/baton/pull/673#discussion_r4811118020)
+was closed by `2094e86d`: the package and lockfile now declare `0.1.6`, with no dependency changes.
+The operator release check and the forge's test job passed on the reviewed head.
+
+The [registration seed finding](https://github.com/immediately-run/baton/pull/673#discussion_r4811013297)
+remained closed after `aef4ff00` clarified the difference between the API default and deployment seed.

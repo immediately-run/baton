@@ -8,9 +8,9 @@ export const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
  * an ISO 8601 instant, one timezone-free spelling on every machine. */
 export const stampLine = (line: string): string => `${new Date().toISOString()} ${line}`;
 
-/** B-108: a path's newest write — itself, or the newest file under it, the walk bounded (a
- *  store a live session grows without end is walked no further). A path that does not exist
- *  answers 0: a signal that was never live. */
+/** B-108: a path's newest write — itself or the newest entry within five levels. Bound the
+ *  depth, not the breadth: an active session can be anywhere in a project's listing (B-375).
+ *  A path that does not exist answers 0: a signal that was never live. */
 export function newestWrite(path: string, depth = 0): number {
   let st: { mtimeMs: number; isDirectory(): boolean } | null = null;
   try {
@@ -26,7 +26,7 @@ export function newestWrite(path: string, depth = 0): number {
   } catch {
     return best;
   }
-  for (let i = 0; i < names.length && i < 512; i++) best = Math.max(best, newestWrite(join(path, names[i]), depth + 1));
+  for (const name of names) best = Math.max(best, newestWrite(join(path, name), depth + 1));
   return best;
 }
 
@@ -84,8 +84,8 @@ export function treeCpuMs(root: number | undefined, proc = '/proc', ticksPerSeco
  *  ever the safe direction for the line that reads them. */
 export function legActivity(home: string, ticket: string, leg: string, activityPaths: (checkout: string) => string[] = harnessActivityPaths): { name: string; at: number }[] {
   return [
-    { name: 'wrapper-log', at: newestWrite(join(home, '.baton', 'logs', `${ticket}-${leg}.log`)) },
-    { name: 'harness-store', at: activityPaths(home).reduce((best, p) => Math.max(best, newestWrite(p)), 0) },
+    { name: 'wrapper-log', at: Math.trunc(newestWrite(join(home, '.baton', 'logs', `${ticket}-${leg}.log`))) },
+    { name: 'harness-store', at: Math.trunc(activityPaths(home).reduce((best, p) => Math.max(best, newestWrite(p)), 0)) },
   ];
 }
 

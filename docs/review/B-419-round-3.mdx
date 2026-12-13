@@ -1,0 +1,11 @@
+---
+title: B-419 review round 3
+description: Finding and disposition for the third review of create-pr review round counting.
+---
+
+[Round 3 review](https://github.com/immediately-run/baton/pull/515#pullrequestreview-6123488136) on
+`4a2b5642b347d6a6087dfd68c7b1ddd95b7dee05`: changes requested.
+
+| Finding | Disposition |
+| --- | --- |
+| [An unread verdict can reorder same-second events](https://github.com/immediately-run/baton/pull/515#discussion_r4747909659) | Fixed. A recorded review of a retired sibling uses its completion time at git's second precision, whether or not its forge fact is available. S-BTN-43 covers the red and green replacement gate and a later recorded approval on the active PR. |

@@ -1,3 +1,5 @@
+import { MIGRATIONS } from '../../src/migrations';
+
 // Rewinding a migrated database must remove views and cross-table triggers before their
 // source tables. SQLite otherwise keeps an invalid view while older ALTER TABLEs run.
 export function dropDerivedSchema(sql: SqlStorage): void {
@@ -6,6 +8,84 @@ export function dropDerivedSchema(sql: SqlStorage): void {
 }
 
 export const TIER_DROP_FORGE_REPO = 'fixture/tier-drop';
+
+/** Rebuild the pre-outside-needs schema, including the soak migrations already on main. */
+export function rewindOutsideNeeds(sql: SqlStorage): void {
+  sql.exec('PRAGMA foreign_keys = OFF');
+  dropDerivedSchema(sql);
+  for (const o of sql.exec("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'").toArray()) sql.exec(`DROP TABLE "${o.name}"`);
+  sql.exec('CREATE TABLE _baton_migrations (id INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL)');
+  // Replay the base schema in registry order, not numerical order.
+  for (const m of MIGRATIONS.filter(({ id }) => id <= 155)) {
+    sql.exec(m.sql);
+    sql.exec('INSERT INTO _baton_migrations VALUES (?, 1)', m.id);
+  }
+}
+
+export function seedSoakPosition(sql: SqlStorage): void {
+  sql.exec('INSERT INTO soak_positions (repository_id, at) VALUES (?, ?)', 'docs', 10);
+}
+
+export function rewindResourceRetirement(sql: SqlStorage): void {
+  rewindOutsideNeeds(sql);
+  for (const m of MIGRATIONS.filter(({ id }) => id > 155 && id < 170)) {
+    sql.exec(m.sql);
+    sql.exec('INSERT INTO _baton_migrations VALUES (?, 1)', m.id);
+  }
+  sql.exec('PRAGMA foreign_keys = ON');
+}
+
+/** S-BTN-338: old queue notices and refusal counts in a cut-over arena. */
+export function seedLegacyQueueHealth(sql: SqlStorage, now: number): void {
+  sql.exec("UPDATE repositories SET cutover_at = 1 WHERE id = 'docs'");
+  sql.exec("INSERT INTO credentials (id, hostname, allowed_capabilities, kind) VALUES ('fixture', 'host', '[]', 'runner')");
+  sql.exec(`INSERT INTO runners (id, hostname, session_name, secret_hash, credential_id, harness, kind, lease_timeout_ms,
+    settings_hash, first_seen_at, last_seen_at) VALUES
+    (7, 'host', 'pure', 'pure', 'fixture', 'test', 'vm', 900000, '', 1, ?),
+    (8, 'host', 'mixed', 'mixed', 'fixture', 'test', 'vm', 900000, '', 1, ?)`, now, now);
+  sql.exec(`INSERT INTO queue_refusals VALUES
+    ('docs', 'docs:A', 'implement', 1, 7, 'resource', 1),
+    ('docs', 'docs:B', 'implement', 1, 8, 'resource', 1),
+    ('docs', 'docs:B', 'implement', 1, 8, 'blocked', 2)`);
+  sql.exec(`INSERT INTO runner_starvation VALUES (7, 'docs', 1, 'resource', 1)`);
+  sql.exec(`INSERT INTO conditions (repository_id, type, ticket_id, leg, disposition, raised_at, detail_json) VALUES
+    ('docs', 'baton.unclaimable', 'docs:A', 'implement', 'notify', 1, '{"codes":[{"code":"resource","count":1}]}'),
+    ('docs', 'baton.unclaimable', 'docs:B', 'implement', 'notify', 1, '{"codes":[{"code":"resource","count":1},{"code":"blocked","count":2}]}'),
+    ('docs', 'baton.no-runner', NULL, NULL, 'notify', 1, NULL),
+    ('docs', 'baton.runner-starved', NULL, NULL, 'notify', 1, NULL),
+    ('docs', 'baton.capability-missing', 'docs:C', 'implement', 'notify', 1, NULL),
+    ('docs', 'baton.other', NULL, NULL, 'notify', 1, NULL)`);
+}
+
+/** S-BTN-91: legacy resource blocks alone, with a matching ticket block, and with an off-leg block. */
+export function seedLegacyResourceBlocks(sql: SqlStorage): void {
+  sql.exec(`INSERT OR IGNORE INTO repositories (id, github, default_branch, sync_workflow) VALUES ('docs', 'fixture/migration', 'main', 'sync.yml')`);
+  for (const id of ['A', 'B', 'C']) {
+    const ticket = `docs:${id}`;
+    sql.exec(`INSERT INTO tickets (id, repository_id, local_id, path, title, status, node, queue, tags, requires_clause, depends_on, blocked_by, repos, snapshot_sha, row_hash, course_id, blocked_since)
+      VALUES (?, 'docs', ?, ?, ?, '', '', '', '[]', 'none', '[]', '[]', '[]', '', '', 'roadmap-pr', 10)`, ticket, id, `tickets/${id}.md`, id);
+    sql.exec(`INSERT INTO ticket_stations (ticket_id, station, path, path_len, to_end, next_leg, next_source, snapshot_sha, observation)
+      VALUES (?, 'filed', '[]', 0, 1, 'implement', 'course', '', 1)`, ticket);
+    sql.exec(`INSERT INTO ticket_next_legs (ticket_id, leg, state, ready_since) VALUES (?, 'implement', 'ready', 1)`, ticket);
+    sql.exec(`INSERT INTO ticket_blocks (repository_id, ticket_id, leg, kind, ref, since)
+      VALUES ('docs', ?, 'implement', 'resource', 'quota:model', 10)`, ticket);
+  }
+  sql.exec(`INSERT INTO ticket_blocks (repository_id, ticket_id, leg, kind, ref, since) VALUES
+    ('docs', 'docs:B', '', 'ticket', 'docs:A', 20), ('docs', 'docs:C', 'review', 'ticket', 'docs:A', 30)`);
+}
+
+/** Clear the repository and credentials seeded by historical migrations. */
+export function clearImportTarget(sql: SqlStorage): void {
+  sql.exec("DELETE FROM repository_owners; DELETE FROM repositories; DELETE FROM credentials WHERE kind != 'legacy'");
+}
+
+/** An imported acknowledgement still waiting for the first ticket sync. */
+export function seedPendingPersonNeed(sql: SqlStorage, text: string) {
+  const row = { ticket_id: 'needs:A', idx: 1, text };
+  sql.exec(`INSERT INTO repositories (id, github, default_branch, sync_workflow) VALUES ('needs', 'o/needs', 'main', 'sync.yml')`);
+  sql.exec(`INSERT INTO pending_owner_state (repository_id, ticket_id, kind, key, row_json) VALUES ('needs', ?, 'need', '1', ?)`, row.ticket_id, JSON.stringify(row));
+  return row;
+}
 
 /** A deployed, capped runner and a board whose raw parents form a cycle, before 0142. */
 export function seedPreTierDropBoard(sql: SqlStorage, { fingerprint, publicKey, secretHash, at, oldHead, aHash, bHash, author }: {
@@ -34,4 +114,54 @@ export function setTierDropRank(sql: SqlStorage, rank: number): void {
 
 export function setTierDropReady(sql: SqlStorage, state: 'ready' | 'waiting'): void {
   sql.exec("UPDATE ticket_next_legs SET state = ? WHERE ticket_id = 'docs:A'", state);
+}
+import type { Store } from '../../src/core/ports';
+
+export const RUNNER_FAULT_TABLES = ['runner_fault_backoff', 'runner_fault_episodes', 'runner_fault_samples'] as const;
+
+/** Rewind only the additive runner-fault migration, retaining the installed main schema. */
+export function rewindRunnerFaultMigration(store: Store, migration: number) {
+  for (const table of RUNNER_FAULT_TABLES) store.exec(`DROP TABLE ${table}`);
+  store.exec('ALTER TABLE repositories DROP COLUMN runner_faults');
+  store.exec('DELETE FROM _baton_migrations WHERE id = ?', migration);
+}
+
+/** Represent a pre-0167 board with a flagged live claim and each old source. */
+export function seedRegressionState(sql: Pick<Store, 'exec'>): void {
+  sql.exec('ALTER TABLE ticket_stations DROP COLUMN implied_station');
+  sql.exec("UPDATE claims SET regressed_since = 2 WHERE ticket_id = 'docs:A'");
+  for (const [id, source] of [['A', 'marker'], ['B', 'inferred'], ['C', 'baton']]) {
+    sql.exec('UPDATE ticket_stations SET next_source = ? WHERE ticket_id = ?', source, `docs:${id}`);
+  }
+}
+
+export function seedRetryDecisionMigration(sql: Pick<Store, 'exec'>): void {
+  sql.exec(`INSERT INTO ticket_decisions (ticket_id, decision_id, asks, source) VALUES
+    ('docs:A', 'baton:retries', 'owner', 'baton'), ('docs:A', 'legacy', 'owner', 'sync')`);
+}
+
+/** Restore the legacy position rows that migration 0194 compares with claim history. */
+export function seedLegacyPositionComparison(sql: Pick<Store, 'exec'>, prefix: string, arrived: string): void {
+  sql.exec(`UPDATE ticket_stations SET station = 'pr-open', path = ?, path_len = 1,
+    next_leg = 'review', next_source = 'course', changed_at = CASE WHEN ticket_id = 'docs:Run' THEN 25 ELSE 35 END
+    WHERE ticket_id IN ('docs:Row', 'docs:Run', 'docs:End')`, prefix);
+  sql.exec(`UPDATE ticket_stations SET station = 'reviewed', path = ?, path_len = 2, next_leg = 'fix' WHERE ticket_id = 'docs:Queue'`, arrived);
+  sql.exec("DELETE FROM ticket_stations WHERE ticket_id = 'docs:Missing'");
+  sql.exec("DELETE FROM ticket_next_legs WHERE ticket_id = 'docs:Missing'");
+  sql.exec('UPDATE claims SET regressed_since = 20');
+}
+
+/** Seed the pre-0178 owner decisions on an already materialized board. */
+export function seedLegacyOwnerConditions(sql: Pick<import('../../src/core/ports').Store, 'exec' | 'script'>): void {
+  sql.script('CREATE INDEX no_progress_decisions ON ticket_decisions(decision_id)');
+  const seed = (ticket: string, id: string, options: object[]) => sql.exec(`INSERT INTO ticket_decisions
+    (ticket_id, decision_id, leg, asks, source, options_json) VALUES (?, ?, '', 'owner', 'baton', ?)`, ticket, id, JSON.stringify(options));
+  seed('docs:A', 'baton:no-progress', [{ id: 'grant', grants: { leg: 'implement', runs: 1 } }, { id: 'park' }]);
+  seed('docs:B', 'implement-dependency-1', [{ id: 'depend', label: 'Add C to depends_on' }, { id: 'go-on', label: 'Go on without C' }, { id: 'park' }]);
+  seed('docs:D', 'baton:no-progress', [{ id: 'retry' }, { id: 'park' }]);
+  const facts = ['roadmap-pr', 'filed', '[]', 'implement', null, [],
+    sql.exec("SELECT required_bars FROM repositories WHERE id = 'docs'").toArray(),
+    [{ leg: 'implement', state: 'ready', waiting_on: null }], [], [], [], []];
+  sql.exec("INSERT INTO suspension_samples (ticket_id, claim_id, state) VALUES ('docs:D', 2, ?)",
+    JSON.stringify({ at: 1, facts: JSON.stringify(facts) }));
 }

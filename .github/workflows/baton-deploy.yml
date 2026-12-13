@@ -38,7 +38,7 @@ jobs:
     runs-on: ubuntu-latest
     # The suite as in ci.yml, without quint (R-BTN-68 as amended 2026-10-20): the model's checks
     # ran on the author's machine for every PR that could change their outcome.
-    timeout-minutes: 25
+    timeout-minutes: 40
     outputs:
       code: ${{ steps.scope.outputs.code }}
     steps:
@@ -70,8 +70,12 @@ jobs:
         if: steps.scope.outputs.code != 'false'
       - run: npm run typecheck
         if: steps.scope.outputs.code != 'false'
+      # Run the suite as Baton's run-tests gate runs it, with a report path set (#733: #694's tests
+      # passed here and failed under every gate, because the child suites inherited the gate's path).
       - run: npm run test:no-quint
         if: steps.scope.outputs.code != 'false'
+        env:
+          BATON_TEST_REPORT: ${{ runner.temp }}/baton-test-report.xml
 
   deploy:
     needs: test

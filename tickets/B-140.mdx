@@ -9,7 +9,7 @@ repos:
   - fieldhouse
 tags:
   - roadmap-item
-order: 1163
+order: 139
 tier: critical
 description: "The owner, 2026-10-28, as specified in BATON_SPEC §12.8 since 2026-10-31: a merge runner, a runner whose SSH key's grant names the capability its `trusted: true` legs require exactly (a role retired 2026-11-24, B-189; rule `trusted` re-defined over exact capabilities and built here), runs a pinned CLI and no repository code, and merges an exact head when the repository policy allows it, checked from git and from Baton's attestations (R-BTN-182, R-BTN-183, R-BTN-184); it also performs the proposal merge (R-BTN-180), and `baton repo protect` prints and checks the forge protection, a tool a person runs (§12.8; the `refs.*` knobs and the protection checker retired 2026-11-24, B-189). S-BTN-180, S-BTN-182, S-BTN-183, S-BTN-184, S-BTN-191. Requires: a GitHub organisation with a dedicated App, a Gitea instance and a plain git server for the drills."
 topics:
@@ -18,7 +18,7 @@ owns: {}
 prs: []
 depends_on:
   - B-145
-  - B-146
+  - B-452
 ---
 
 > **The specification is [BATON_SPEC §12.8](../spec/BATON_SPEC/12-security.md#sec-12-8) ([R-BTN-180](../spec/BATON_SPEC/12-security.md#sec-12-8) to [R-BTN-189](../spec/BATON_SPEC/12-security.md#sec-12-8), baton#134, baton#145).** Where
@@ -39,14 +39,14 @@ policy's knobs (R-BTN-188) rather than a mode: runners propose and the merge run
 branch and tags, §12.8); what Baton's state depends on lands as `paths.control`
 and `paths.tickets` say; status, claims and course history live in Baton.
 
-**Spec:** R-BTN-180 (what lands on the default branch, proposals and the proposal merge), §12.8
-(the deployment's duty; `baton repo protect` as a person's tool), R-BTN-182 (trusted runners:
+**Spec:** [R-BTN-180](../spec/BATON_SPEC/12-security.md#sec-12-8) (what lands on the default branch, proposals and the proposal merge), [§12.8](../spec/BATON_SPEC/12-security.md#sec-12-8)
+(the deployment's duty; `baton repo protect` as a person's tool), [R-BTN-182](../spec/BATON_SPEC/12-security.md#sec-12-8) (trusted runners:
 routing by capability, no repository code, the refusal-only
-override), R-BTN-183 (what the merge runner merges), R-BTN-184 (protected paths), R-BTN-187 (what a
-trusted leg reads), R-BTN-188 (`merge.*`, `paths.*`),
-R-BTN-189 (the policy read and floors); R-BTN-131 (the standard courses' `merge` leg), R-BTN-134 (sources); B-136, B-138,
+override), [R-BTN-183](../spec/BATON_SPEC/12-security.md#sec-12-8) (what the merge runner merges), [R-BTN-184](../spec/BATON_SPEC/12-security.md#sec-12-8) (protected paths), [R-BTN-187](../spec/BATON_SPEC/12-security.md#sec-12-8) (what a
+trusted leg reads), [R-BTN-188](../spec/BATON_SPEC/12-security.md#sec-12-8) (`merge.*`, `paths.*`),
+[R-BTN-189](../spec/BATON_SPEC/12-security.md#sec-12-8) (the policy read and floors); [R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8) (the standard courses' `merge` leg), [R-BTN-134](../spec/BATON_SPEC/05-courses.md#sec-5-1) (sources); B-136, B-138,
 B-139, B-141; FLDH-37, FLDH-43.
-**Depends on:** B-145 (the policy the merge runner reads), B-146 (attestations it acts on). ~~B-147
+**Depends on:** B-145 (the policy the merge runner reads), B-452 (attestations it acts on; B-146 until 2026-12-01). ~~B-147
 (the trusted-runner role and trust domains).~~
 **Waits on:** R3-1266 (Baton holds claims and status, so no runner needs to push the default
 branch).
@@ -71,7 +71,7 @@ branch).
      `H` that finished at another of its outcomes (a run abandoned, released or reaped voids
      nothing); `std:review@1` supersedes per run id (B-146); no runner, key or domain is
      compared between writers and reviewers;
-   - `merge.checks: required`: a `std:checks@1` at `H`, or check runs whose workflow file is on the
+   - `merge.checks: required`: check runs whose workflow file is on the
      protected default branch with the same blob as at merge time, concluded `success` at `H`
      (never `neutral` or `skipped`, R-BTN-183);
    - ~~`authorship: signed`: every commit in every attested range signed by its leg's key;~~
@@ -81,8 +81,10 @@ branch).
      merge result plus each `merge-base --all` diff; a symlink, submodule or `.gitmodules` change
      refused; matched case-folded and NFC-normalised against `paths.protected` plus the computed
      floor (R-BTN-184);
-   - control paths as `paths.control` says: `human` ends the leg at `human-merge` and recognises
-     the human's merge from the forge; `approval` merges with a `std:approval@1`; `any` merges
+   - control paths as `paths.control` says: `human` ends the leg at `human-merge`, shows the human
+     a merge pinned to `H` (the forge's expected-head parameter), recognises the human's merge from
+     the forge, and raises `baton.unreviewed-merge` when the merged head is not `H`, reverting
+     nothing (the owner, 2026-12-07); `approval` merges with a `std:approval@1`; `any` merges
      as any path does;
    - tickets and goals, under `paths.tickets: approval`, only with a `std:approval@1` at `H` whose
      `paths` and `blobs` cover every protected path changed; a leg's own progress after `## Status`,
@@ -123,8 +125,8 @@ branch).
      (B-148).~~
 
    `--check <forge>` reads it back and says where it differs. On GitHub it needs the credential that
-   reads `bypass_actors`, which can also write rulesets: the person's own, never a runner's. Verify
-   whether a narrower GitHub App permission suffices.
+   reads `bypass_actors`, which can also write rulesets: the person's own, never a runner's. The
+   owner, 2026-12-07: no narrower permission is sought before this ticket.
 7. **Where it runs**: a GitHub Actions workflow on the default branch (its credential in an
    environment limited to the default branch, without reviewers), or a process on a host that holds
    the merge credential, which no leg's environment holds (§12.8, R-BTN-182). Where no agent session runs is the deployment's duty (FLDH-43).
@@ -189,3 +191,9 @@ _(2026-11-20: the spec simplification of 2026-11-19 (baton#299; `spec/BATON_SPEC
 _(2026-11-24: rewritten in place for B-189's spec PR (`spec/BATON_SPEC_HISTORY.md`, the entry of 2026-11-24), on the owner's rulings of 2026-11-09 and 2026-11-24 that runners are trusted and legs are not. The merge runner is routed by a capability its grant admits, not a trusted-runner role, with rule `trusted` re-defined over exact capabilities and built here (item 1; B-147, superseded, is no longer a dependency); `merge.reviews` counts reviews of the exact head, each its own `reads_only` run, comparing no domain, key or model family (item 2, the struck `authorship: signed` retired earlier); `paths.control`'s `trusted-runner` value is `approval`; the `refs.*` knobs, the protection checker mode, its heartbeat `protection` and `baton.unprotected` are retired — `baton repo protect` is a tool a person runs and Baton reads nothing from it (items 6, 8, the tests and the exit criteria); "a trust domain of its own" is a host holding the merge credential (item 7). Leg state's landed check is the sync's reading alone (B-148).)_
 
 _(2026-11-24: rules re-read: R-BTN-180, R-BTN-182, R-BTN-183, R-BTN-188, R-BTN-189)_
+
+_2026-12-01: `order` 1163 to 139: B-266 to B-268 wait on it for stage 2 (the owner, 2026-12-01, in a Claude Code session on bering: "Your recommendations for all 3", to the questions on [#470](https://github.com/immediately-run/baton/pull/470)). Re-read its **Waits on** line before building: R3-1266 is still `available` in its file._
+
+_(2026-12-06: rules re-read: R-BTN-131)_
+
+_(2026-12-07: rules re-read: R-BTN-183, R-BTN-182 — the [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx) PR: a `std:checks@1` never satisfies `merge.checks` (no writer is specified, as the security proposal says), and the trusted runner's REST reads carry R-BTN-369's token file to the gate while its writes use the push URL.)_

@@ -1,0 +1,14 @@
+---
+title: B-409 review round 1
+description: Findings and disposition for the first review of re-grants and the operator CLI release check.
+---
+
+Reviewed [Baton #518](https://github.com/immediately-run/baton/pull/518) at `89a44ee9`
+([review](https://github.com/immediately-run/baton/pull/518#pullrequestreview-6126554208)).
+Verdict: changes. The fix leg addressed both blockers and the should-fix.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: an unpublished version can pick up more CLI changes on main](https://github.com/immediately-run/baton/pull/518#discussion_r4750429436) | Fixed. CI uses the push event's `before` SHA for the unpublished fallback, fetching that commit if needed. S-BTN-97 tests a multi-commit push from a depth-one checkout, at the same and a bumped version. |
+| [Blocking: the surface extractor can miss local `owner sign` flags](https://github.com/immediately-run/baton/pull/518#discussion_r4750429444) | Fixed. The check reads every selector in the argument loop, including literal membership checks, and fails closed if it cannot read one. S-BTN-97 covers both cases. |
+| [Should-fix: an empty `--label` is dropped as though omitted](https://github.com/immediately-run/baton/pull/518#discussion_r4750429449) | Fixed. Both grant commands forward an explicit empty label to the existing server validator; omitting the flag sends no label. |

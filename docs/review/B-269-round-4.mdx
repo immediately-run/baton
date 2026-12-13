@@ -1,0 +1,13 @@
+---
+title: B-269 review round 4
+description: Disposition of the remaining REST parity findings after merging main.
+---
+
+The [round-four review of Baton #503](https://github.com/immediately-run/baton/pull/503#pullrequestreview-6126907639)
+at `a5a80372e0e7908634ef1424fa9aec69d26dfb42` requested changes. It verified that the
+merged reconciliation launcher is now covered by the route manifest test.
+
+| Finding | Disposition |
+|---|---|
+| [Comment-backed outputs](https://github.com/immediately-run/baton/pull/503#discussion_r4750716848) | Still blocking. B-419's recorded review comment URL is review evidence, not proof of the comment's edit history or the integrity of a legacy output payload. The two output witness paths remain fail-closed under R-BTN-139; no parity exception has been approved. |
+| [Low-quota request budget](https://github.com/immediately-run/baton/pull/503#discussion_r4750716852) | Still blocking. The B-35 board requires 257 requests. Even with one discovery page per repository, its 49 PRs across 35 repositories take 231 requests with the current detail reads. The 200-request path still refuses to post a partial snapshot. |

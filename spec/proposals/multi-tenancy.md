@@ -4,7 +4,9 @@ description: "A deployment that serves several tenants as a router in front of s
 ---
 # Proposal — multi-tenant deployment and admission limits
 
-**Status:** proposal — not built; moves into BATON_SPEC §2 when built (tickets B-45, B-46)
+**Status:** scheduled — [B-45](../../tickets/B-45.mdx), [B-46](../../tickets/B-46.mdx)
+
+Its parts move into BATON_SPEC §2 when built.
 
 BATON_SPEC [§2.2](../BATON_SPEC/02-deployments.md#sec-2-2) states what a tenant is and that
 nothing crosses one. This page holds what a deployment serving several tenants would add, and the
@@ -15,15 +17,9 @@ are labels here; each stays defined in §2.
 
 R-BTN-135 (proposed):
 
-- **Object names.** The tenant's object is `idFromName(<tenant id>)`; every other object it uses
-  is `idFromName('<tenant id>/<kind>/<key>')`. A tenant id matches `^[a-z][a-z0-9-]{0,31}$`, is
-  never reused, and retiring a tenant deletes its objects' storage. Each Cloudflare deployment's
-  first tenant, and every local host, is `baton`.
-- **Handshake.** The shell (shared code in `src/shell/`) strips any client-supplied
-  `x-baton-tenant` header and sends the tenant id in it. The object records the id in
-  `baton_settings.tenant_id` at its first request and refuses a request whose id differs or is
-  absent with `forbidden`, logged for the operator as `tenant-mismatch`, not as a tenant event.
-  The alarm does nothing until an id is recorded.
+- **Tenant ids.** [R-BTN-135](../BATON_SPEC/02-deployments.md#sec-2-2) defines the object names
+  and handshake. A tenant id matches `^[a-z][a-z0-9-]{0,31}$`, is never reused, and retiring
+  a tenant deletes its objects' storage.
 - **The router.** A deployment serving several tenants maps each host, one to one, to a tenant
   record (id, origin, secrets) the operator holds, and adds per-tenant caps: requests
   (`rate-limited` with `retry_after_s`), row writes and storage (`quota` until the day turns or
@@ -58,9 +54,9 @@ Not built (B-46): the Worker forwards every request that passes its route's firs
 - **Authenticated calls** are limited to 600 a minute per credential, keyed by origin and
   credential, counting only requests the object verified.
 - **Failed verifications** count in two buckets: (origin, credential id, client IP) and (origin,
-  client IP). A credential id is an SSH keyid or the `<id>` of a `bak_` or `brt_` bearer, a
-  session cookie `bds_<id>_<secret>` or a pending sign-in `bps_<id>_<secret>`; an MCP key
-  (`bmcp_`), which has no id part, counts only in (origin, client IP); CI tokens, App deliveries
+  client IP). A credential id is an SSH keyid or the `<id>` of a `bak_` or `brt_` bearer, an MCP
+  token `bmcp_<id>_<secret>`, a session cookie `bds_<id>_<secret>` or a pending sign-in
+  `bps_<id>_<secret>`; CI tokens, App deliveries
   and forge notifications count in none. Beyond 60 failures a minute in a bucket, the Worker
   checks that bucket's requests for the rest of the minute against a snapshot of the tenant's
   whole active credential set, fetched at most once a minute and again at most once every 5 s on

@@ -25,7 +25,7 @@ If the request's `status:` is `withdrawn`, the owner decided against filing: fil
 write nothing, and stop.
 
 For each draft, file a ticket with `$BATON_DIBBER` (the `dibber` your stub pins: run it exactly as that variable says, never another):
-`$BATON_DIBBER new --title "…" --body-file <the draft's body, in a file outside the checkout>`,
+`$BATON_DIBBER new --title "…" --body-file <the draft's body, in a file outside the checkout> --order N`,
 with the options below. Never write a ticket file by hand.
 
 - **id** Dibber's: it takes the next number from Baton's sequence through `.dibber/config.json`'s

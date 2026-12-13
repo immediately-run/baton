@@ -4,7 +4,7 @@ import { headOf } from './sync';
 import { fileUrl, hiddenSessionLink } from './links';
 import { briefMark, writtenBy } from './provenance';
 import type { Repository } from './registry';
-import type { SqlValue } from './ports';
+import type { BoardOutputFilter, SqlValue } from './ports';
 
 type StateViewCore = Pick<BatonCore, 'sql' | 'now' | 'capacityFigures' | 'registry' | 'courses' | 'queues'
   | 'runners' | 'claims' | 'admin' | 'instance' | 'blocks' | 'notices' | 'stations' | 'cutover' | 'capacity'
@@ -41,7 +41,7 @@ export function unsignedControlView(core: Pick<BatonCore, 'sql'>, now: number) {
 function uiRepo(core: Pick<BatonCore, 'sql' | 'courses' | 'queues' | 'runners'>, repo: Repository) {
   const sha = headOf(core, repo.id);
   const head = sha ? core.sql('SELECT sha, parent_sha, received_at, ticket_count FROM board_snapshots WHERE repository_id = ? AND sha = ?', repo.id, sha)[0] ?? null : null;
-  const courses = core.courses.all().filter((c) => c.repository_id === repo.id).map(({ id, version, min_runner_version, skill }) => ({ id, version, min_runner_version, skill,
+  const courses = core.courses.all().filter((c) => c.repository_id === repo.id).map(({ id, version, min_runner_version }) => ({ id, version, min_runner_version,
       // R-BTN-79: the course's intake and each of its queues, for the Courses view.
       intake: core.queues.intake(repo.id, id), queues: core.queues.legs(repo.id, id).map(({ leg, depth, max_queue }) => ({ leg, depth, max_queue })) }));
   return { id: repo.id, github: repo.github, forge: repo.forge, web_base: repo.web_base, default_branch: repo.default_branch, weight: repo.weight, head, mode: core.runners.mode(repo.id), courses };
@@ -86,17 +86,32 @@ export function grantsView(core: Pick<BatonCore, 'admin' | 'now'>, repo: string)
  *  for a key no grant binds and for an owner's or an administrator's key. `holders` (B-129) is
  *  the repository's live claims with each holder and its lease's end — the lock a session
  *  claiming through git reads with the same request (R-BTN-179's one-answer rule). */
-export function boardView(core: Pick<BatonCore, 'now' | 'registry' | 'sql' | 'courses' | 'queues' | 'runners' | 'claims'>, repo: string, granted: string[] | null = null, sessionLink = hiddenSessionLink) {
+export function boardView(core: BatonCore, repo: string, granted: string[] | null = null, sessionLink = hiddenSessionLink, runnerId?: number, scoped = false) {
   const now = core.now();
   const repository = uiRepo(core, core.registry.get(repo)!);
-  const ready = readyRows(core, [repository], repo);
+  const posted = readyRows(core, [repository], repo);
+  const offers = runnerId == null ? null : core.claims.offerOrder(runnerId, scoped ? repo : undefined);
+  const ready = offers ? posted.map((row) => ({ ...row, ready_position: offers.get(String(row.id))?.position ?? null }))
+    .sort((a, b) => (a.ready_position ?? Infinity) - (b.ready_position ?? Infinity)) : posted;
   return {
+    ...core.boardProjection?.(now, (filter) => boardOutputs(core, repo, filter)),
     repository,
     ready,
     holders: core.claims.holdersOf(repo, sessionLink),
     granted_capabilities: granted,
     server_time: now,
   };
+}
+
+/** Read a bounded set of holder output envelopes for this repository without interpreting values. */
+function boardOutputs(core: Pick<BatonCore, 'sql'>, repo: string, { leg, name, schema, since }: BoardOutputFilter) {
+  const max = 1000;
+  const rows = core.sql<{ ticket_id: string; run: number; recorded_at: number; value_json: string }>(
+    `SELECT ticket_id, run, recorded_at, value_json FROM leg_outputs
+     WHERE ticket_id >= ? || ':' AND ticket_id < ? || ';' AND recorded_at >= ?
+       AND leg = ? AND name = ? AND schema = ? AND source = 'holder' AND value_json IS NOT NULL
+     ORDER BY recorded_at DESC, ticket_id, run DESC LIMIT ?`, repo, repo, since, leg, name, schema, max + 1);
+  return { truncated: rows.length > max, rows: rows.slice(0, max).map(({ value_json, ...row }) => ({ ...row, value: JSON.parse(value_json) as unknown })) };
 }
 
 /** Ready: a ticket whose queued leg its sync posts ready (R-BTN-70), the interim post's
@@ -110,12 +125,19 @@ function readyRows(core: Pick<BatonCore, 'sql'>, repositories: ReturnType<typeof
      FROM tickets t JOIN repositories p ON p.id = t.repository_id
      JOIN ticket_stations s ON s.ticket_id = t.id
      JOIN ticket_next_legs a ON a.ticket_id = t.id AND a.leg = s.next_leg AND a.state = 'ready'
-     WHERE p.retired_at IS NULL${repository_id ? ' AND t.repository_id = ?' : ''} ORDER BY p.weight DESC, t.expedite DESC, s.to_end, t.rank IS NULL, t.rank, t.repository_id, t.id`,
+     LEFT JOIN ticket_overrides o ON o.ticket_id = t.id
+     WHERE p.retired_at IS NULL${repository_id ? ' AND t.repository_id = ?' : ''} ORDER BY p.weight DESC, (t.expedite OR COALESCE(o.expedite, 0)) DESC, s.to_end, t.rank IS NULL, t.rank, a.ready_since, t.repository_id, t.id`,
     ...(repository_id ? [repository_id] : []));
   const requires = new Map<string, string[]>();
   for (const r of core.sql<{ ticket_id: string; name: string }>('SELECT ticket_id, name FROM ticket_requires WHERE ticket_id IN (SELECT value FROM json_each(?)) ORDER BY name', JSON.stringify(items.map((t) => t.id)))) {
     requires.set(r.ticket_id, [...(requires.get(r.ticket_id) ?? []), r.name]);
   }
+  const positions = new Map<SqlValue, number>();
+  const repositoryPosition = (id: SqlValue): number | null => {
+    const position = (positions.get(id) ?? 0) + 1;
+    positions.set(id, position);
+    return position;
+  };
   return items.map((r) => ({
     id: r.id,
     repository_id: r.repository_id,
@@ -133,6 +155,8 @@ function readyRows(core: Pick<BatonCore, 'sql'>, repositories: ReturnType<typeof
     queue: r.queue,
     node: r.node,
     rank: r.rank,
+    // This section is the posted-ready set, not the Tickets state projection.
+    posted_position: repositoryPosition(r.repository_id),
     station: r.station,
     leg: r.next_leg,
     rank_reason: r.node ? (r.node === 'ready-expedite' ? 'expedite lane' : `${r.queue} queue · order ${r.ord ?? '—'}`)
@@ -161,7 +185,7 @@ export function stateView(core: StateViewCore) {
   const runners = core.runners.runnersView(now);
 
   const held = core.sql(
-    `SELECT repository_id, sha, parent_sha, head_sha, ticket_count, received_at, auto_accept_at FROM held_snapshots
+    `SELECT repository_id, sha, parent_sha, head_sha, ticket_count, received_at, auto_accept_at, posted_by FROM held_snapshots
      WHERE accepted_at IS NULL ORDER BY received_at`);
   // B-142: `providers` and `suspensions` served here no more — the model tables they read are
   // gone; an unavailable provider is a reading (§6.3, R-BTN-76) and a peak preference a rule
@@ -175,7 +199,7 @@ export function stateView(core: StateViewCore) {
     // client's link gate checks against (§12.3).
     instance: core.instance.view(),
     // R-BTN-69: a refused course file, the previous one staying in force.
-    needs_you: { ...core.syncNeedsYou(now), ...core.claims.needsYou(now), ...core.blocks.needsYou(now), ...core.notices.needsYou(now), ...core.stations.needsYou(), adoptions: core.cutover.adoptions(), courses_refused: core.courses.refusals(), keys: keysNotice(core),
+    needs_you: { ...core.syncNeedsYou(now), ...core.claims.needsYou(now), ...core.notices.needsYou(now), ...core.stations.needsYou(), adoptions: core.cutover.adoptions(), courses_refused: core.courses.refusals(), keys: keysNotice(core),
       // R-BTN-87 (R3-1258): the figures over 80% of the envelope — `baton.capacity` through
       // today's path, until B-57 converts it to a condition.
       ...core.capacity.needsYou(figures),

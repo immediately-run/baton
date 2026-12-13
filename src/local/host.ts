@@ -2,10 +2,12 @@
 // every request and alarm tick through one queue, a timer as the alarm, and the same front as
 // the Worker. For development and CI, using the same core as the Worker.
 import { BatonCore } from '../core/baton';
-import { front } from '../core/front';
+import { front, frontResponse } from '../core/front';
 import { sendForgeDispatch } from '../core/dispatch';
 import type { AccessIdentities, AdminKeys, Config, EventArchive, Scheduler, Store } from '../core/ports';
+import { standardBoardProjection } from '../defaults/board-projection';
 import { RequestQueue } from './queue';
+import { acceptTenant, admitTenantAlarm, foreignHost, forTenant, prepareTenantStore, servesHost, TENANT_ID } from '../shell/tenant';
 
 export interface LocalOptions {
   store: Store;
@@ -13,6 +15,7 @@ export interface LocalOptions {
   archiveEvents?: EventArchive;
   adminKeys?: AdminKeys;
   accessIdentities?: AccessIdentities;
+  webhookSecret?: () => string | undefined;
   /** R3-1236's local `workerd` runner; until it lands, tests inject a fake. */
   /** `timer` fires the alarm by the clock; `manual` only records it (a test ticks it). */
   alarm?: 'timer' | 'manual';
@@ -52,13 +55,14 @@ export class LocalHost {
 
   constructor(private readonly opts: LocalOptions) {
     const fire = opts.alarm === 'manual' ? null : () => {
-      this.queue.run(() => this.core.alarm()).catch((e) => console.error('baton: alarm failed', e));
+      this.tick().catch((e) => console.error('baton: alarm failed', e));
     };
     this.scheduler = new TimerScheduler(() => this.core.now(), fire);
     this.core = new BatonCore({
       store: opts.store,
       scheduler: this.scheduler,
       config: opts.config,
+      webhookSecret: opts.webhookSecret,
       archiveEvents: opts.archiveEvents,
       dispatch: {
         send: (target) => sendForgeDispatch(opts.config, target, this.core.now()),
@@ -69,24 +73,54 @@ export class LocalHost {
       },
       adminKeys: opts.adminKeys ?? { list: () => [] },
       accessIdentities: opts.accessIdentities,
+      boardProjection: standardBoardProjection,
       gate: { outside: (work) => this.queue.outside(work) },
     });
   }
 
   /** Migrations and the first alarm, before any request (§3). */
   start(): Promise<void> {
-    return this.queue.run(() => this.core.start());
+    return this.queue.run(async () => {
+      prepareTenantStore(this.opts.store, () => this.core.migrate());
+      await this.core.start();
+    });
+  }
+
+  refuseHost(pathname: string): Response {
+    return foreignHost(pathname, this.opts.config);
+  }
+
+  preFrontResponse(pathname: string, response: Response): Response {
+    return frontResponse(pathname, this.opts.config, response);
   }
 
   /** A request from outside, answered as the Worker answers it. */
-  handle(req: Request): Promise<Response> {
-    return front(req, this.opts.config, (r) => this.queue.run(() => this.core.fetch(r)),
+  async handle(req: Request): Promise<Response> {
+    if (!servesHost(req, this.opts.config.BATON_ORIGIN)) {
+      if (req.body && !req.bodyUsed) req.body.cancel().catch(() => {});
+      return this.refuseHost(new URL(req.url).pathname);
+    }
+    const config = this.opts.webhookSecret && new URL(req.url).pathname === '/v1/github/webhook'
+      ? { ...this.opts.config, BATON_GITHUB_WEBHOOK_SECRET: this.opts.webhookSecret() } : this.opts.config;
+    return front(req, config, (r) => this.receive(forTenant(r, TENANT_ID)),
       async () => (await this.core.admin.adminFingerprints()).size > 0);
+  }
+
+  /** Receive the shell's internal request in its turn, before dispatch to core. */
+  private receive(req: Request): Promise<Response> {
+    return this.queue.run(async () => {
+      const admission = acceptTenant(this.opts.store, req, TENANT_ID);
+      if (admission instanceof Response) return admission;
+      if (admission === 'new') await this.core.keepAlarm();
+      return this.core.fetch(req);
+    });
   }
 
   /** One alarm tick now, in its turn. */
   tick(): Promise<void> {
-    return this.queue.run(() => this.core.alarm());
+    return this.queue.run(async () => {
+      if (admitTenantAlarm(this.opts.store)) await this.core.alarm();
+    });
   }
 
   /** Stop the alarm and let started dispatches finish. */

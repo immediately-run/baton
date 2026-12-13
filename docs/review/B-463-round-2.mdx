@@ -1,0 +1,14 @@
+---
+title: "B-463 review round 2"
+description: "The last-round conflict recovery when sync sees the new base first."
+---
+
+Reviewed head: `416a9c7a3ba6c28d99562475ade26e427ddcb040`.
+[Forge review](https://github.com/immediately-run/baton/pull/565#pullrequestreview-6144011797).
+Verdict: [changes](https://github.com/immediately-run/baton/pull/565#issuecomment-7333360109).
+
+- [Blocking: a reviewed retest conflict still asked the owner for another round](https://github.com/immediately-run/baton/pull/565#discussion_r4764111688).
+  Fixed: a verified conflict from either `run-tests` at the merge-bound station or merge preflight
+  records the same merge-only fix and qualifies for a fresh review after a green retest, without
+  resetting prior rounds. A fake-forge regression syncs before merge and exercises the path through
+  the fresh approval and merge; unit coverage distinguishes ordinary red and unverified markers.

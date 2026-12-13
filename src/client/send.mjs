@@ -1,4 +1,6 @@
-import { requestCredential, signHeaders } from './sign.mjs';
+import { requestCredential, prepareSignature } from './sign.mjs';
+import { confirmSigning } from './confirmSigning.mjs';
+import { checkBearerTransport } from './transport.mjs';
 import { clientVersion } from './version.mjs';
 import { compareVersions, parseClientVersions } from '../shared/versions.mjs';
 
@@ -20,24 +22,32 @@ const redirectAnswered = (target, status, to) => new Error(
 let saidClientVersions = false;
 /** @typedef {(url: string, init: RequestInit) => Promise<Response>} BatonFetch */
 /** @param {string} url
- * @param {{path: string, method: string, body?: unknown}} p
+ * @param {{path: string, method: string, body?: unknown, headers?: Record<string, string>, runnerSecret?: string}} p
  * @param {string} keyFile
  * @param {BatonFetch} [fetchImpl]
  * @returns {Promise<{status: number, json: unknown, text: string}>}
  */
 export async function send(url, p, keyFile, fetchImpl = fetch, client = clientVersion()) {
-  const cred = requestCredential(keyFile);
+  const token = new Headers(p.headers).has('Authorization');
   const destination = new URL(p.path, url);
-  const loopback = destination.hostname === 'localhost' || destination.hostname === '[::1]' ||
-    /^127(?:\.\d{1,3}){3}$/.test(destination.hostname);
-  if (cred.bearer && destination.protocol !== 'https:' && !(destination.protocol === 'http:' && loopback)) {
-    throw new Error('API keys require HTTPS or a loopback HTTP origin');
-  }
-  const target = destination.toString();
+  const target = destination.href;
   // A GET carries no body; its digest is of the empty one.
   const body = p.method === 'GET' ? undefined : JSON.stringify(p.body ?? {});
-  const auth = cred.bearer !== undefined ? { Authorization: `Bearer ${cred.bearer}` } : signHeaders({ method: p.method, url: target, body, key: cred.key });
-  const headers = { 'Baton-Client': client, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...auth };
+  const cred = token ? null : requestCredential(keyFile);
+  let auth = cred?.bearer !== undefined ? { Authorization: `Bearer ${cred.bearer}` } : {};
+  if (cred?.key) {
+    const request = prepareSignature({ method: p.method, url: target, body, key: cred.key });
+    const write = p.method !== 'GET' && p.method !== 'HEAD';
+    // The client cannot tell which approver entry the server will match. Show the view for
+    // owner commands, human-key changes, decisions and administrator membership changes.
+    const approval = /^\/v1\/(?:owner\/|human-keys$|repositories\/[^/]+\/attestations$|admin\/(?:grants|repositories)$)/.test(destination.pathname);
+    if (write && (cred.key.securityKey || approval)) {
+      await confirmSigning(request.base, body, cred.key.securityKey);
+    }
+    auth = request.sign();
+  }
+  const headers = { 'Baton-Client': client, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...auth, ...(p.runnerSecret ? { 'X-Runner-Secret': p.runnerSecret } : {}), ...p.headers };
+  checkBearerTransport(destination, new Headers(headers));
   // A Baton that does not answer in 30 seconds is reported, never waited on for ever (round 3, 3-A-5).
   let res;
   try {

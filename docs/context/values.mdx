@@ -13,8 +13,8 @@ by a review.</Lede>
    holds what no write may decide.** Every ticket lives in its ticket source — files in git by
    default, or a tracker the arena names (R-BTN-74) — and the code, the courses and the
    evidence live in git. Baton owns the live leases, each ticket's course history, attestations,
-   and the limits agents must not be able to change (owner bars, required bars, grants,
-   settings), some duplicated in git for reading and some nowhere else. When Baton and the ticket
+   and the limits agents must not be able to change (owner bars, grants, settings), some
+   duplicated in git for reading and some nowhere else. When Baton and the ticket
    source or git disagree about what Baton owns, Baton wins and says so; about anything else, the
    ticket source wins about tickets and git about the rest. Lost Baton state fails closed (the
    owner, 2026-10-28; reworded for ticket sources, the owner, 2026-11-09).
@@ -22,7 +22,7 @@ by a review.</Lede>
    are advice a worker may override, and overriding is logged, never blocked.
 3. **The core is small and knows no course.** Core code names only its own vocabulary
    (tickets, stations, legs, leases, gates). Anything that needs to know what a leg *means*
-   is course code, in the repository.
+   is course code, in the config repository.
 4. **Baton runs no repository code.** It accepts state and serves state. Every judgement
    that needs a model, a service or a course's meaning runs on the worker.
 5. **One Baton per team.** One instance serves every arena a team registers. Shared
@@ -48,7 +48,8 @@ by a review.</Lede>
     and decides who may take it; it records what runners say they can do, what instruments read
     and what people and agents tell each other; it advises on the rest. It never does, verifies
     or confines the work, and it never grants or checks a capability — `human-operator`
-    included, each is a runner's own statement. Its permissions cover only its own state, and
+    included, each is its claimant's own statement: a runner's, a person's in their own
+    claim, or, for the claim that serves it, the requester's in a join request. Its permissions cover only its own state, and
     its gates protect the lock. Its advice is never older than the last write it accepted for
     the runner reading it; fleet-wide views catch up within one alarm cycle. A design that needs
     Baton to stop a runner doing something is outside Baton, with one exception an arena opts

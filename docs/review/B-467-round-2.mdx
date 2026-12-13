@@ -1,0 +1,12 @@
+---
+title: B-467 review round 2
+description: Disposition of the second review of end confirmation by evidence.
+---
+
+[Round 2](https://github.com/immediately-run/baton/pull/602#pullrequestreview-6166822312)
+reviewed `6bdd2644` and requested changes.
+
+- [Blocking: a confirming post could overwrite an ordinary-course suspension](https://github.com/immediately-run/baton/pull/602#discussion_r4782435142).
+  Fixed: keep the recorded arrival through the post that settles the unconfirmed end, using the
+  posted readiness for the queued leg at that station. S-BTN-40 checks the stored station, path,
+  and queue before and after a post confirms the evidence but claims a later position.

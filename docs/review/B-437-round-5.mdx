@@ -1,0 +1,9 @@
+---
+title: B-437 review round 5
+description: Round 5 of the review of owner-only review questions, approved.
+---
+
+**Reviewed head:** `2b169149001ed56ae3582e1e28cf257493f765ca`, against round 4's `e1aa8b27355c25cceb37ef4d844e65567724c7d1`.
+**Verdict:** no open findings, in [forge review](https://github.com/immediately-run/baton/pull/529#pullrequestreview-6142998405).
+
+Reviews the second merge of `main`: both migrations are registered, 0165 here and the sync backstop's 0166; the migrator tracks applied ids one by one, so a database already on 0166 still applies 0165. Approved with a Baton approval marker; no open findings. The merge leg left it to a human (control paths under `.baton/courses/`), and the supervisor merged it as `b3b9123b` under the owner's 2026-11-30 approval.

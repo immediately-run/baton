@@ -17,7 +17,7 @@ owns: {}
 prs: []
 depends_on:
   - B-191
-  - B-25
+  - B-422
   - B-10
   - B-23
   - B-55
@@ -34,11 +34,11 @@ the state readable with a key), [§12.4](../spec/BATON_SPEC/12-security.md#sec-1
 same-origin JSON, the `Origin` and `Sec-Fetch-Site` checks), [§14](../spec/BATON_SPEC/14-api.md#sec-14)
 (the repository reads).
 
-**Depends on:** B-191 (the screens and the session paths are specified), B-25 (the registry,
+**Depends on:** B-191 (the screens and the session paths are specified), B-422 (the registry,
 `src/shared/actions.mjs`, and `authorize` — the callers this ticket adds are entries there),
 B-10 (`prerequisites`), B-23 (`legs/{leg}/runs`), B-55 (`GET …/conditions`). The reads that
 exist today (`board`, `blocks`, `blocked`, `history`, `stats`, `policy`, `grants`,
-`policy/log`) need only B-25.
+`policy/log`) need only B-422.
 
 **Used by:** B-194, B-196, B-197, B-202, B-205, B-213, B-217, B-221; B-195, B-201, B-206 (the session reads and the registry they rest on).
 
@@ -51,7 +51,7 @@ The §12.1 and §14 rows first, then the code.
    session's, with R-BTN-16's `Origin`/`Sec-Fetch-Site` checks as on `/v1/ui/*` today; this
    covers `/v1/repositories/*` and the `/v1/owner/{repository}/grants` and `…/policy/log` reads,
    which today demand a signature. A request that carries a signature or a bearer is that key's
-   and its cookie is ignored. The list of admitted routes is the registry's (B-25), read by the
+   and its cookie is ignored. The list of admitted routes is the registry's (B-422), read by the
    front; no second list.
 2. **Session callers** — `{principal: "session", roles: ["administrator", "owner"], scope:
    "repository"}` — on `GET /v1/repositories/{repository}/board`, `…/tickets/{ticket}/blocks`,
@@ -129,3 +129,5 @@ principal; `prerequisites` noted as already a session's in §14._
 _(2026-11-20: the spec simplification of 2026-11-19 (baton#299; `spec/BATON_SPEC_HISTORY.md`, that date) moved the unbuilt parts of the design this ticket builds out of the section files, with their rule ids, to proposal pages: the registry and what is generated from it, sign-in with owners' sessions, and the screens are parts 1, 3 and 4 of [the people-and-dashboard proposal](../spec/proposals/people-and-dashboard.md), which names this ticket. Each rule keeps its id and a line in its section, which links the page. The pull request that builds this ticket moves the rules it builds back into the section files, and the scenarios and gates it makes pass back into [the verification section](../spec/BATON_SPEC/15-verification.md#sec-15), in the same change. The plan above is unchanged.)_
 
 _(2026-11-20: rules re-read: R-BTN-129, R-BTN-155)_
+
+_(2026-11-29: B-25 is split at the owner's word; this ticket depends on B-422 now, which holds the part it needs.)_

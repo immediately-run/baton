@@ -1,0 +1,14 @@
+---
+title: B-385 review round 2
+description: Changes requested for nested null returns and chained route guards.
+---
+
+[Review of Baton #623](https://github.com/immediately-run/baton/pull/623#pullrequestreview-6175294748)
+at `4bf13cf5494aae6c1a43bc347c4aa24ac22f6192`. Verdict: changes requested.
+
+- [Blocking: a null return nested under `try` bypasses guard validation](https://github.com/immediately-run/baton/pull/623#discussion_r4788954399).
+  Fixed: inspect descendants of the guard body, stopping at function boundaries. Fixtures
+  reject the `try`/`finally` guard and accept a callback with its own null return.
+- [Blocking: a chained guard loses the surviving prefix](https://github.com/immediately-run/baton/pull/623#discussion_r4788954413).
+  Fixed: reject a null-return guard with another null exit in its `else` arm and direct authors
+  to use sequential guards. Fixtures cover both `else if` and `else` with a block.

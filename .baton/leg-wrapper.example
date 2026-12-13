@@ -19,8 +19,15 @@
 # What the log is for is the repository's to decide: keep it, upload it, expire it. Baton only
 # runs this command.
 set -eu
-ticket="$2"   # after the agent's words: the ticket id, the leg, the checkout
-leg="$3"
+# Count down without shifting: the same argv still has to reach the agent.
+remaining=$#
+for arg do
+  case "$remaining" in
+    3) ticket="$arg" ;;
+    2) leg="$arg"; break ;;
+  esac
+  remaining=$((remaining - 1))
+done
 mkdir -p .baton/logs
 # The agent's stdout goes to the answer and the log byte for byte, and the exit status must stay
 # the agent's — which a plain pipe hands to `tee`. `set -o pipefail` is not the answer: dash

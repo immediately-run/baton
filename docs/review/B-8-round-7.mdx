@@ -1,0 +1,13 @@
+---
+title: B-8 review round 7
+description: Findings and disposition for the seventh review of runner registration tokens.
+---
+
+[Round 7 review](https://github.com/immediately-run/baton/pull/321#pullrequestreview-6101711205) on
+`aa09448a94ebb8144234d8ad5bdace5298586f40`: changes requested.
+
+| Finding | Disposition |
+| --- | --- |
+| [Legacy credential cutover](https://github.com/immediately-run/baton/pull/321#discussion_r4653661083) | Still blocks delivery. The stored SSH public line cannot supply a bearer secret to its holder. Keep the draft and existing authentication until a holder handoff is available; the activity-derived grants, confirmation, span and sync changes, migration fixture, and release note are not delivered. |
+| [Leg-timeout fence shortened by the frozen heartbeat](https://github.com/immediately-run/baton/pull/321#discussion_r4730296219) | A leg-timeout reap uses its own fixed deadline. Heartbeat-based reaps still use the frozen cutoff. The combined S-BTN-69/S-BTN-52 regression checks the old cutoff and the fixed deadline on both hosts. |
+| [Policy and force-reap traces did not replay](https://github.com/immediately-run/baton/pull/321#discussion_r4730296221) | Drive force-reap through the admin HTTP action and obtain recovery through alarm ticks. Replay checks the claim-local lease and fence deadlines before translating the transitions into abstract Quint ticks. All 20 recorded S-BTN-69 and S-BTN-52 traces replay in full. |

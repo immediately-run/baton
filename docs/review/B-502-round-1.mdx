@@ -1,0 +1,11 @@
+---
+title: B-502 review round 1
+description: Separate settings-retirement evidence from the merge-check design and update the dashboard inventory.
+---
+
+- Reviewed head: `f87594937e00a382093200bf1ab3877c587e779c`.
+- Forge review: [PR #726, round 1](https://github.com/immediately-run/baton/pull/726#pullrequestreview-6214607842).
+- Verdict: changes (one blocker, one should-fix).
+
+- [Blocker](https://github.com/immediately-run/baton/pull/726#discussion_r4820039705): The settings-retirement tests reused S-BTN-68, which existing gates cite for merge-check behavior. Fixed: S-BTN-393 names the settings and claim tests; S-BTN-68 retains its original meaning and is listed as pending retirement under B-290, outside the active evidence table.
+- [Should-fix](https://github.com/immediately-run/baton/pull/726#discussion_r4820039707): The dashboard proposal still listed `/check-runners`. Removed that path from the inventory; broader proposal retirement remains with B-290.

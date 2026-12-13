@@ -1,0 +1,13 @@
+---
+title: B-373 review round 1
+description: Findings and disposition for stderr framing, replay error masking and the short-hold decision.
+---
+
+The [review of Baton #494](https://github.com/immediately-run/baton/pull/494#pullrequestreview-6108442473)
+at `58918fca679bd2c11adec3caad993d5486acf6fd` returned changes.
+
+| Finding | Disposition |
+|---|---|
+| [Both stderr drains drop LF before masking](https://github.com/immediately-run/baton/pull/494#discussion_r4736213383) | Fixed: match against the full LF or CRLF frame, then remove surviving framing for display. Both consumers cover CR, LF and CRLF literal endings. |
+| [Replay drops masking on the assembled no-result error](https://github.com/immediately-run/baton/pull/494#discussion_r4736213388) | Fixed: keep masking raw stderr before trimming, then mask the assembled error before JSON serialization. The regression checks the decoded error. |
+| [Owner decision on short holds is not recorded](https://github.com/immediately-run/baton/pull/494#discussion_r4736213391) | Open: the harness cancelled the owner question because the run was non-interactive. No owner answer was received; the existing conservative behavior remains. |

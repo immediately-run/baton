@@ -4,12 +4,14 @@ import { createHash, randomBytes } from 'node:crypto';
 import { writeSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { batonNow } from '../shared/baton.mjs';
+import { provenanceLabel, PROVENANCE_LIMIT } from '../shared/provenanceLabel.mjs';
 import type { LocalQueue } from './queue';
 import type { RefState } from './audit';
 import { BatonApi, BatonRefusal, batonUnreachable } from './api';
-import { courseOf, dropCourse, freshSecret, loadCourse, readHead, type CourseLoad } from './home';
+import { courseOf, dropCourse, freshSecret, homeScope, loadCourse, readHead, type CourseLoad } from './home';
 import { builtinExecutor, type Executor, type Handle } from './executor';
 import { StateFile, leaseLostFrom, type PersistedClaim } from './state';
+import { awaitKeptStop, SessionLifecycle } from './lifecycle';
 import { ClaimRun, type ClaimOutcome, type Resume } from './claimRun';
 import { Sidecar, BEAT_MS } from './sidecar';
 import { MachineLocks } from './machineLocks';
@@ -17,6 +19,7 @@ import { ageWords, msg, sleep, stampLine, withTimestamps } from './log';
 import { maskLegOutput } from './mask';
 import { idleReason } from './idle';
 import { Placement } from './placement';
+import type { AgentActivity } from './harness';
 
 export { BEAT_MS, declarationFrom } from './sidecar';
 export { SIGNAL_GRACE_MS, type ClaimOutcome } from './claimRun';
@@ -42,9 +45,8 @@ export interface RunnerOptions {
   harness: string;
   /** Host adapters' activity paths; defaults to the built-in adapters. */
   activityPaths?: (checkout: string) => string[];
-  /** S-BTN-41: when the selected adapter isn't bundled in stubs, pass its resolved paths
-   * with the command they belong to, for the claim's actual checkout. */
-  agentActivity?: (checkout: string) => { command: string; paths: string[] };
+  /** S-BTN-41: pass path declarations to the leg, or evaluate a legacy callback for a builtin checkout. */
+  agentActivity?: (checkout: string) => AgentActivity;
   session: string;
   /** B-86: what the heartbeat declares — `--capabilities`, which narrows. Absent, the runner asks
    *  once (a beat declaring nothing) and declares the grant the answer carries. */
@@ -54,13 +56,16 @@ export interface RunnerOptions {
    *  each time it is asked, so a runner whose declaration lacks one says so at startup. Injected by
    *  `baton run`; absent, no such line. B-103: every served course's legs, not one course's. */
   legNeeds?: (courses: RunnerOptions['courses']) => Promise<string[]> | string[];
+  /** R-BTN-107 (B-429): the `inference:*` needs those legs require, of a type their course leaves to
+   *  the executor — what `builtin`, which runs `agent_command` as written, provides. */
+  inferenceNeeds?: (courses: RunnerOptions['courses']) => string[];
   /** The courses this runner serves and declares (B-103, rule 9): every course its home checkout
    *  declares, or the one `--course` narrowed it to. The claim it takes names the ticket's course
    *  (`course_id`), which `runClaim` loads from the claim's snapshot — so one runner, one checkout,
    *  serves several courses, one leg at a time (rule 3). */
   courses: { course: string; version: number }[];
   /** Re-read the home declaration after a successful advance. */
-  readCourses?: () => RunnerOptions['courses'];
+  readCourses?: () => RunnerOptions['courses'] | Promise<RunnerOptions['courses']>;
   /** Bring an idle home to its default branch's fetched snapshot. True when safe to re-read. */
   refreshHome?: () => boolean;
   /** Return the reason to restart, or null. Called only with no claim or leg in flight. */
@@ -135,9 +140,11 @@ export class Runner {
   private saidEmpty = false;
   private readonly locks: MachineLocks | null;
   private readonly sidecar: Sidecar;
+  private inferredHomeScope?: string[];
   private readonly slots = new Set<ClaimRun>();
   private readonly concurrency: number;
   private readonly placement: Placement;
+  private readonly stopClaiming = new AbortController();
   /** Claim requests out, unanswered: a beat built or answered meanwhile cannot tell a claim
    *  Baton just granted from one this runner does not hold. */
   private claimsOut = 0;
@@ -169,9 +176,9 @@ export class Runner {
   constructor(options: RunnerOptions) {
     this.o = { beatEvery: BEAT_MS, ...options };
     this.verbose = options.verbose ?? false;
-    this.executor = options.executor ?? builtinExecutor();
     this.log = this.verbose ? withTimestamps(options.log ?? (() => {})) : (options.log ?? (() => {}));
     this.now = options.now ?? batonNow;
+    this.executor = options.executor ?? builtinExecutor(this.now);
     this.placement = new Placement(this.executor, this.now, this.log);
     this.state = new StateFile(options.stateFile);
     if (!this.state.get().secret) this.state.set({ secret: freshSecret() });
@@ -192,7 +199,10 @@ export class Runner {
       this.legacy.add(was.claim.id);
     }
     this.startedInLease = was.last_ok != null && !leaseLostFrom(was, this.now());
-    this.sidecar = new Sidecar({ ...this.o, readCourses: () => this.o.courses, concurrency: k, now: this.now, log: this.log }, this.state, this.locks,
+    this.sidecar = new Sidecar({ ...this.o, readCourses: () => this.o.courses, concurrency: k, now: this.now, log: this.log, executor: this.executor,
+      // R-BTN-107 (B-429): `builtin` resolves no need — the agent command is the host's whole answer —
+      // so it provides each one asked of it; any other executor provides what it says it resolves.
+      provides: (courses) => this.executor.source === 'builtin' ? this.o.inferenceNeeds?.(courses) ?? [] : this.executor.provides }, this.state, this.locks,
       () => ({ live: [...this.slots], persisted: this.persisted, epoch: this.epoch, pendingRequests: this.claimsOut, placementPaused: this.placement.paused }),
       (why) => this.drain(why));
   }
@@ -200,8 +210,14 @@ export class Runner {
   start(): void { this.sidecar.start(); }
   tick(): Promise<void> { return this.sidecar.tick(); }
 
+  private homeScope(): string[] {
+    const path = this.sidecar.homePath;
+    return path === undefined ? (this.inferredHomeScope ??= homeScope(this.o.home)) : homeScope(this.o.home, path);
+  }
+
   stop(): void {
     this.stopped = true;
+    this.stopClaiming.abort();
     this.sidecar.stop();
     // B-106 (R-BTN-178): the locks die with the process, but released here they free at once.
     this.locks?.releaseAll();
@@ -234,6 +250,7 @@ export class Runner {
       ...[...this.slots].filter((x) => x.claimId != null && !x.ended).map((x) => ({
         id: x.claimId!, ticket_id: x.ticket, nonce: x.nonce,
         ...(x.requestId ? { request_id: x.requestId } : {}), checkout: x.checkout, ...x.place,
+        ...(x.verifiedTicketText === undefined ? {} : { verified_ticket_text: x.verifiedTicketText }),
       })),
     ];
     this.state.set({ claims: held, claim: held[0] ? { id: held[0].id, ticket_id: held[0].ticket_id, nonce: held[0].nonce } : null });
@@ -245,12 +262,17 @@ export class Runner {
   drain(why: string): void {
     if (this.draining) return;
     this.draining = true;
+    this.stopClaiming.abort();
     this.log(`baton: draining (${why}) — the current leg completes, the claim ends at its boundary, then this runner exits without claiming again`);
   }
 
   /** Whether a drain has been asked (a signal's or a wind-down message's) — B-109's test seam. */
   isDraining(): boolean {
     return this.draining;
+  }
+
+  finishProbeCleanup(timeout: number): Promise<boolean> {
+    return this.placement.finishProbeCleanup(timeout);
   }
 
   /** B-109: kill the leg in flight's whole process group — the lease-loss mechanism
@@ -280,6 +302,7 @@ export class Runner {
    *  group with no hand-off — the very abandonment this path exists to prevent (SIGINT, SIGHUP,
    *  a second SIGTERM). */
   stopNow(): void {
+    this.stopClaiming.abort();
     if (!this.draining) {
       this.draining = true;
       this.log('baton: stopping at once (the immediate stop) — the leg in flight is released at its next safe point with its hand-off, the claim ends released, and this runner exits without claiming again');
@@ -342,10 +365,10 @@ export class Runner {
     return this.restartRequested ? 75 : 0;
   }
 
-  private refreshCourses(): void {
+  private async refreshCourses(): Promise<void> {
     if (!this.o.readCourses) return;
     try {
-      const next = this.o.readCourses();
+      const next = await this.o.readCourses();
       const previous = new Map(this.o.courses.map(({ course, version }) => [course, version]));
       let changed = false;
       for (const { course, version } of next) {
@@ -454,7 +477,7 @@ export class Runner {
     await this.sidecar.endEarlierSessions();
     if (this.stopped || this.draining) return null;
     if (this.slots.size === 0 && this.claimsOut === 0 && !this.offlineSlot) {
-      if (this.o.refreshHome?.()) this.refreshCourses();
+      if (this.o.refreshHome?.()) await this.refreshCourses();
       // The home fetch may also move the CLI's upstream when they share a checkout.
       const reason = !this.sidecar.hasPendingEnds && this.o.restartReason?.();
       if (reason) {
@@ -468,8 +491,10 @@ export class Runner {
     const sandboxed = this.executor.source !== 'builtin' || this.executor.placementHealth != null;
     const placing = sandboxed && [...this.slots].some((slot) => !slot.ended && !slot.placedLeg);
     if (placing && !this.placement.paused) return null;
-    if (sandboxed) {
-      if (!await this.placement.canClaim(this.o.home)) {
+    if (sandboxed || this.placement.paused || !this.sidecar.placementSettled) {
+      const ready = await this.placement.canClaim(this.o.home, this.homeScope(), this.stopClaiming.signal);
+      if (this.stopClaiming.signal.aborted) return null;
+      if (!ready) {
         if (!this.sidecar.placementSettled) await this.tick();
         return null;
       }
@@ -530,7 +555,7 @@ export class Runner {
       // R-BTN-202 (B-248): Baton refused the order's ticket (or the offline result's) — a gate,
       // another holder, a ticket no longer on the board. The order goes; an offline result is
       // not reported, and what its leg pushed stays in git. An unreachable Baton keeps both.
-      if (q && (order || preworked) && e instanceof BatonRefusal && !batonUnreachable(e)) {
+      if (q && (order || preworked) && e instanceof BatonRefusal && e.code !== 'runner-backing-off' && !batonUnreachable(e)) {
         if (preworked) {
           q.takeWorked(preworked.ticket_id);
           this.log(`baton: Baton refused the claim on ${preworked.ticket_id} (${e.message}) — the ${preworked.leg} run offline under ${preworked.by}'s order is not reported; what it pushed stays in git (R-BTN-202)`);
@@ -561,7 +586,7 @@ export class Runner {
       }
       // R-BTN-4 (B-188): `max-claims` among them — the runner is at its bound for now.
       // B-244: the idle reason, said once on entry and again only when it changes.
-      if (e instanceof BatonRefusal && (e.code === 'not-eligible' || e.code === 'no-eligible-ticket' || (e.code === 'stale-skills' && e.detail != null))) {
+      if (e instanceof BatonRefusal && (e.code === 'not-eligible' || e.code === 'no-eligible-ticket' || e.code === 'runner-backing-off' || (e.code === 'stale-skills' && e.detail != null))) {
         if (!this.slots.size) {
           const line = maskLegOutput(`baton: idle — ${e.code}: ${idleReason(e)}`, []);
           if (line !== this.idle?.line) {
@@ -602,16 +627,15 @@ export class Runner {
         this.log(`baton: claimed ${ticket} under ${order.by}'s order (R-BTN-202)`);
       }
     }
-    // B-127 item 7: the brief's mark, posted whether or not signed control is required — an
-    // unsigned `**Brief:** the owner …` line is a claim, not the owner (the standing CLAUDE.md
-    // rule), and the log says so before any agent is told to read the ticket. B-126
-    // (R-BTN-194): beside it, who pushed the ticket's last change — the session's first sight of
-    // whose words steer it.
-    const brief = claim.brief as { signed?: boolean; signer?: string; commit?: string } | undefined;
-    const wrote = claim.last_written_by as { pusher?: string; commit?: string } | undefined;
+    // R-BTN-194: report the sync's advisory mark, not a verification of the signed text; beside
+    // it, who pushed the ticket's last change and the landing account's label (B-126, B-417).
+    const brief = claim.brief as { signed?: boolean; commit?: string } | undefined;
+    const wrote = claim.last_written_by;
+    const label = provenanceLabel(wrote);
     this.log(`baton: claimed ${ticket} at ${claim.station}, queued leg ${claim.legs?.[0]}${this.verbose ? ` (claim ${claimId}, nonce ${claim.nonce})` : ''}`
-      + (brief ? ` — brief ${brief.signed ? 'owner-signed' : `unsigned (changed at ${String(brief.commit).slice(0, 8)}): a claim, not the owner`}` : '')
-      + (wrote?.pusher ? ` — ticket last written by ${wrote.pusher}${wrote.commit ? ` at ${String(wrote.commit).slice(0, 8)}` : ''}` : ''));
+      + (brief ? ` — advisory brief mark: ${brief.signed ? 'signed' : 'unsigned'} at ${String(brief.commit).slice(0, 8)} (not independently verified)` : '')
+      + (wrote?.pusher ? ` — ticket last written by ${wrote.pusher}${wrote.commit ? ` at ${String(wrote.commit).slice(0, 8)}` : ''}` : '')
+      + (label ? ` — ${label}. ${PROVENANCE_LIMIT}` : ''));
     return { claim, slot };
   }
 
@@ -711,7 +735,9 @@ export class Runner {
   private async runInSlot(claim: ClaimAnswer, slot: ClaimRun, resume?: Resume): Promise<ClaimOutcome> {
     if (resume) slot.placedLeg = true;
     try {
-      return await slot.runClaim(claim, resume);
+      const outcome = await slot.runClaim(claim, resume);
+      this.placement.claimEnded(slot.hostCheck);
+      return outcome;
     } finally {
       slot.ended = true;
       this.slots.delete(slot);
@@ -737,72 +763,135 @@ export class Runner {
    *  lapsed, is an orphan, ended `released:lease-lost` as before. Within the lease, a claim Baton
    *  still lists is reattached when the executor can reach its leg's session — the persisted
    *  secret was resumed, never re-keyed — and its leg carries on; one it cannot reach is ended
-   *  `released:cannot-finish:transient`. One Baton no longer lists is let go. */
+   *  `released:cannot-finish:transient`. A kept session whose claim ended is only cleaned up. */
   private settledPersisted = false;
   private async settlePersisted(): Promise<void> {
     if (this.settledPersisted) return;
     this.settledPersisted = true;
+    const saved = this.state.get();
+    const stops = saved.kept_sessions_to_stop ?? [];
+    // Drop a matching claim record before forgetting the cleanup marker, so a crash
+    // cannot turn the marker back into a resumable session.
+    const stopped = new Set<unknown>();
+    for (const { handle } of stops) {
+      if (await this.stopPersistedSession(handle)) stopped.add(handle.session_id);
+    }
     for (const p of [...this.persisted]) {
       const drop = () => {
         this.persisted = this.persisted.filter((x) => x.id !== p.id);
         this.writeClaims();
       };
+      const cleanupOnly = stops.some((s) => s.claim_id === p.id && (!p.handle || s.handle.session_id === p.handle.session_id));
+      const listed = this.sidecar.claimListed(p.id);
+      if (p.kept && p.handle && !cleanupOnly && (!this.startedInLease || listed === false)) {
+        this.state.rememberKeptStop(p.id, p.handle);
+        if (await this.stopPersistedSession(p.handle)) stopped.add(p.handle.session_id);
+      }
       if (this.legacy.has(p.id) || !this.startedInLease) {
         this.log(`baton: ending the orphaned claim ${p.id} on ${p.ticket_id} before claiming`);
         drop();
         await this.sidecar.endQuietly(p.id, { end_reason: 'released:lease-lost', next: null });
         continue;
       }
-      if (this.sidecar.claimListed(p.id) === false) {
+      if (listed === false) {
         this.log(`baton: claim ${p.id} on ${p.ticket_id}, held before this restart, is no longer Baton's to give back — let go`);
         drop();
         continue;
       }
-      const reattached = await this.reattach(p);
+      if (saved.kept_claim_ends?.[p.id]) {
+        // The private end record survives dropping the claim and any further restart.
+        drop();
+        continue;
+      }
+      const reattached = cleanupOnly ? { why: 'the session was already being retired' } : await this.reattach(p);
       if ('handle' in reattached) {
         const slot = this.newSlot(p.checkout ?? this.o.home);
         slot.claimId = p.id;
         slot.ticket = p.ticket_id;
         slot.nonce = p.nonce;
         slot.requestId = p.request_id;
+        slot.verifiedTicketText = p.verified_ticket_text;
+        slot.place = { run_id: p.run_id, seq: p.seq, leg: p.leg, at: p.at, handle: p.handle,
+          ctx: p.ctx, review_ticket_dir: p.review_ticket_dir, kept: p.kept };
         this.epoch++;
         this.slots.add(slot);
         this.persisted = this.persisted.filter((x) => x.id !== p.id);
         this.writeClaims();
         this.log(`baton: reattached to claim ${p.id} on ${p.ticket_id}'s ${p.leg} (session ${String(p.handle?.session_id ?? '?')}) after the restart — it carries on (R-BTN-72)`);
         const task = this.track(this.runInSlot(reattached.claim, slot, {
-          leg: p.leg!, at: p.at!, runId: p.run_id ?? null, seq: p.seq ?? null, ctx: p.ctx!, handle: reattached.handle,
+          leg: p.leg!, at: p.at!, runId: p.run_id ?? null, seq: p.seq ?? null, ctx: p.ctx!, handle: reattached.handle, startedAt: p.leg_started_at,
+          reviewTicketDir: p.review_ticket_dir,
+          kept: p.kept, lifecycle: reattached.lifecycle,
         }));
         if (this.concurrency === 1) this.resumed.push(task);
         continue;
       }
-      this.log(`baton: claim ${p.id} on ${p.ticket_id} was held before this restart and its leg cannot be reattached (${reattached.why}) — ending it released:cannot-finish:transient (R-BTN-72)`);
+      this.log(`baton: claim ${p.id} on ${p.ticket_id} was held before this restart and its leg session ${String(p.handle?.session_id ?? '?')} cannot be reattached (${reattached.why}) — ending it released:cannot-finish:transient (R-BTN-72)`);
       drop();
-      await this.sidecar.endQuietly(p.id, { end_reason: 'released:cannot-finish:transient', next: null });
+      if ('cleaned' in reattached) stopped.add(reattached.cleaned);
+      await this.sidecar.endQuietly(p.id, { end_reason: 'released:cannot-finish:transient', ...(p.kept ? { reached: p.kept.at, next: p.kept.leg } : { next: null }) });
+    }
+    for (const session of stopped) this.state.forgetKeptStop(session);
+    // An end can outlive both the local claim record and the sandbox if the wire was down.
+    for (const [id, body] of Object.entries(saved.kept_claim_ends ?? {})) {
+      const claimId = Number(id);
+      if (!this.startedInLease || this.legacy.has(claimId) || this.sidecar.claimListed(claimId) === false) {
+        this.state.forgetKeptEnd(claimId);
+      } else {
+        this.log(`baton: resending the saved end of claim ${claimId} (${String(body.end_reason)}) after restart (S-BTN-210)`);
+        await this.sidecar.endQuietly(claimId, body);
+      }
+    }
+  }
+
+  private async stopPersistedSession(saved: Record<string, unknown>, attached?: Handle): Promise<boolean> {
+    try {
+      const reattach = this.executor.reattach;
+      if (!attached && !reattach) {
+        // Builtin sessions do not survive the runner process.
+        if (this.executor.source === 'builtin') return true;
+        throw new Error('the executor offers no reattach');
+      }
+      const handle = attached ?? await reattach?.call(this.executor, saved);
+      if (handle) await awaitKeptStop(async () => this.executor.stop(handle, 'restart-cleanup'));
+      return true;
+    } catch (e) {
+      this.log(`baton: cleanup of kept session ${String(saved.session_id ?? '?')} failed (${msg(e)}) — saved for the next restart`);
+      return false;
     }
   }
 
   /** R-BTN-72 (B-188): reconnect to a persisted claim's running leg — the executor's `reattach`
    *  over the handle its state kept, and the claim's answer again by its `request_id` (the same
    *  claim, G-BTN-2) — or why not. */
-  private async reattach(p: PersistedClaim): Promise<{ handle: Handle; claim: ClaimAnswer } | { why: string }> {
+  private async reattach(p: PersistedClaim): Promise<{ handle: Handle; claim: ClaimAnswer; lifecycle?: SessionLifecycle } | { why: string; cleaned?: unknown }> {
     const reattach = this.executor.reattach;
     if (typeof reattach !== 'function') return { why: `the ${this.executor.source} executor offers no reattach` };
     if (!p.handle || !p.leg || !p.at || !p.ctx || !p.request_id) return { why: 'no leg session was running' };
     let handle: Handle | null;
+    // This allocation was already ready; reattach only resumes observing it.
+    const lifecycle = this.executor.api === 2 ? new SessionLifecycle() : undefined;
+    lifecycle?.observe({ kind: 'ready', at: this.now() });
     try {
-      handle = await reattach.call(this.executor, p.handle);
+      handle = await reattach.call(this.executor, p.handle, lifecycle?.observe);
     } catch (e) {
+      if (p.kept) this.state.rememberKeptStop(p.id, p.handle);
       return { why: `the executor's reattach failed (${msg(e)})` };
     }
     if (handle == null) return { why: 'the executor cannot reach its session' };
     try {
       const claim = await this.o.api.claim({ request_id: p.request_id });
       if (claim?.claim_id !== p.id) throw new Error(`the request answered claim ${String(claim?.claim_id)}`);
-      return { handle, claim };
+      return { handle, claim, lifecycle };
     } catch (e) {
-      await this.executor.stop(handle, 'cannot-resume').catch(() => {});
-      return { why: `the claim's answer could not be read again (${msg(e)})` };
+      const why = `the claim's answer could not be read again (${msg(e)})`;
+      if (p.kept) {
+        this.state.rememberKeptStop(p.id, p.handle);
+        return await this.stopPersistedSession(p.handle, handle) ? { why, cleaned: p.handle.session_id } : { why };
+      } else {
+        await this.executor.stop(handle, 'cannot-resume').catch(() => {});
+      }
+      return { why };
     }
   }
   /** B-106 (R-BTN-178): take every lock the leg requires before the claim's work or the advance
@@ -851,13 +940,20 @@ export class Runner {
   }
 
   private makeRun(checkout: string): ClaimRun {
-    return new ClaimRun(checkout, { ...this.o, now: this.now, verbose: this.verbose, log: this.log },
+    return new ClaimRun(checkout, { ...this.o, homeScope: this.homeScope(), now: this.now, verbose: this.verbose, log: this.log },
       this.state, this.executor, this.sidecar, {
         homeAdvanced: () => this.refreshCourses(),
-        placementFailed: () => {
-          this.placement.unavailable('the executor could not place a sandbox on its host');
+        placementFailed: (kind) => {
+          this.placement.unavailable('the executor could not place a sandbox on its host', kind);
           this.roomMade = true;
         },
+        sessionReady: (ticket) => this.placement.sessionReady(ticket),
+        lifecycleFailed: (key, ticket, cause, check) => {
+          const charged = this.placement.lifecycleFailed(key, ticket, cause, check);
+          if (!charged) this.roomMade = true;
+          return charged;
+        },
+        legSucceeded: (key) => this.placement.legSucceeded(key),
         legPlaced: () => { if (this.concurrency > 1 && this.executor.source !== 'builtin') this.roomMade = true; },
         ensureLegLocks: (run, leg, course) => this.ensureLegLocks(run, leg, course),
         savePlace: (run) => { if (this.slots.has(run)) this.writeClaims(); },
@@ -868,6 +964,7 @@ export class Runner {
         },
         isStopping: () => this.stopped,
         isDraining: () => this.draining,
+        stopWaiting: this.stopClaiming.signal,
       });
   }
 

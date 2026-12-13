@@ -43,11 +43,17 @@ export interface ScriptBug {
   next: string;
 }
 
+/** S-BTN-378: without a stamp, an unknown schema is still a script contract fault. */
+export function checkKnownStd(schema: string, resolve: Resolve): void {
+  if (schema.startsWith('std:') && !resolve(schema)) throw new Error(`the runner does not know schema ${schema}`);
+}
+
 /** R-BTN-108: check the envelope and inline value locally; a pointer's contents belong to sync. */
 export function checkedOutputs(raw: unknown, schema: Resolve, expected: (name: string) => string | undefined) {
   const outputs = checkOutputs(raw);
   const meter = { steps: PATTERN_STEPS_MAX };
   for (const o of outputs) {
+    checkKnownStd(o.schema, schema);
     const declared = expected(o.name);
     if (declared != null && declared !== o.schema) throw new Error(`${o.name} must use ${declared}`);
     if (!schema(o.schema)) throw new Error(`${o.name}: unknown schema ${o.schema}`);
@@ -183,4 +189,11 @@ export const shortWaitSpent = (waitedSince: number, now: number): boolean => now
 export function runNumber(g: Graph, path: { leg: string; reached?: string }[], leg: string, ownRuns: string[]): number {
   return path.filter((s) => (resolveLeg(g, s.leg) ?? s.leg) === leg).length
     + ownRuns.filter((l) => (resolveLeg(g, l) ?? l) === leg).length + 1;
+}
+/** S-BTN-378: the replacement end keeps provenance, not the refused completion. */
+export function settleRefusedEnd(body: Record<string, unknown>, ruleCode: string | undefined,
+  settle: (outputs: unknown) => Record<string, unknown>): Record<string, unknown> | null {
+  if (refusalKind(ruleCode) !== 'contract-output' || String(body.end_reason).startsWith('released:')) return null;
+  const { scope_exceeded, local_order, session_url } = body;
+  return { ...settle(body.outputs), scope_exceeded, local_order, session_url };
 }

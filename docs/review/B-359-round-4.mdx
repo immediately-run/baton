@@ -1,0 +1,11 @@
+---
+title: B-359 review round 4
+description: Finding and disposition for the fourth review of runner fault attribution.
+---
+
+Reviewed [Baton #471](https://github.com/immediately-run/baton/pull/471) at `d7b780f1a8df30b5417adb5eba20acdae5093b93`
+([review](https://github.com/immediately-run/baton/pull/471#pullrequestreview-6100488608)). Verdict: changes.
+
+| Finding | Disposition |
+|---|---|
+| [Reconcile loses its surviving backoff when an active claim defers requeue](https://github.com/immediately-run/baton/pull/471#discussion_r4729187563) | Fixed: replay the original retry decision when reconcile is actually queued, without applying it to the displaced leg. S-BTN-336 verifies refusal before the original deadline and acceptance at it for both immediate and deferred requeue. |

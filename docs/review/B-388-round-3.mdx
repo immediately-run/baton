@@ -1,0 +1,9 @@
+---
+title: B-388 review round 3
+description: The CLI and runner use a shipped batch SSH executable instead of writing one into temporary storage.
+---
+
+**Reviewed head:** `ed7902af5c945bbd0b0ded6a80f0a728c31420b7`.
+**Verdict:** [changes](https://github.com/immediately-run/baton/pull/633#pullrequestreview-6182388010).
+
+- [Blocking: neither TMPDIR nor HOME can host an executable](https://github.com/immediately-run/baton/pull/633#discussion_r4794595718). Fixed for the CLI and runner (S-BTN-41): Git selects the shipped batch SSH executable only if no transport is configured. Both clone wrappers are tested with neither location usable. Standalone course bundles have no accompanying executable, so their self-contained fallback can also try `/tmp` on Unix independently of `TMPDIR` and `HOME`.

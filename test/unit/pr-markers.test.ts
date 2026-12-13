@@ -48,12 +48,54 @@ describe('markerOf, verifiedMarkers and gateOfBranch', () => {
     expect(verifiedMarkers([head, green], 'B-1', [{ ...record[0], leg: 'review' }])).toEqual([]);
   });
 
+  it('distinguishes a verified conflict on the path to merge from an ordinary red gate (S-BTN-12)', () => {
+    const red = { ...green, message: `${msg('red', head.sha)}\nBaton-Tested-Tree: ${sha('c')}` };
+    const conflict = { ...red, message: `${msg('red', head.sha)}\nBaton-Tested-Tree: conflict` };
+    const run = { ticket: 'B-1', leg: 'run-tests', claim_nonce: 'n1', evidence: red.sha, reached: 'reviewed' };
+    const verify = (commit: BranchCommit, record = run) => verifiedMarkers([head, commit], 'B-1', [record]);
+    expect(verify(conflict, { ...run, claim_nonce: 'other' })).toEqual([]);
+    expect(verify(conflict, { ...run, reached: 'pr-open' })[0]).not.toHaveProperty('mergeConflict');
+    expect(verify(red)[0]).not.toHaveProperty('mergeConflict');
+    expect(verify(conflict)[0]).toHaveProperty('mergeConflict', true);
+    expect(verify(conflict, { ...run, leg: 'merge' })[0]).toMatchObject({ mergeConflict: true, leg: 'merge' });
+  });
+
   it('the gate is the newest counted marker that tested the content head, by order', () => {
     const counted = verifiedMarkers([head, green], 'B-1', [{ ticket: 'B-1', leg: 'run-tests', claim_nonce: 'n1', evidence: sha('b') }]);
     expect(gateOfBranch([head, green], counted)).toBe('green');
     // A later content commit — whatever its date — re-opens it.
     expect(gateOfBranch([head, green, { sha: sha('d'), at: 0, parent: sha('b'), empty: false, message: 'late' }], counted)).toBe('open');
     expect(gateOfBranch([head], [])).toBe('open');
+  });
+
+  it('reopens the gate on a base-only advance and counts a fresh marker atop the old one', () => {
+    const first = { ...green, message: `${green.message}\nBaton-Tested-Base: ${sha('e')}` };
+    const red = { ...green, sha: sha('c'), parent: first.sha, at: 3, message: `${msg('red', first.sha, 'n2')}\nBaton-Tested-Base: ${sha('f')}` };
+    const ticket = { id: 'B-1', depends_on: [], blocked_by: [] } as unknown as PostedTicket;
+    const baton = { legs: [first, red].map((m, i) => ({ ticket: ticket.id, leg: 'run-tests', claim_nonce: `n${i + 1}`, evidence: m.sha })) };
+    const route = (commits: BranchCommit[], defaultHead: string) => stationsPr({ tickets: [ticket],
+      facts: [{ number: 1, state: 'open', head: 'claude/B-1-work', pushedAt: 1, checks: [], reviews: [], commits }],
+      closed: new Set(), baton, graph: CREATE_PR_COURSE, defaultHead }).stations[ticket.id].next_leg;
+    expect(route([head, first], sha('e'))).toBe('review');
+    expect(route([head, first], sha('f'))).toBe('run-tests');
+    expect(route([head, first, red], sha('f'))).toBe('fix');
+  });
+
+  it('requires a current gate result even after approval (S-BTN-230)', () => {
+    const first = { ...green, message: `${green.message}\nBaton-Tested-Base: ${sha('e')}` };
+    const fresh = { ...green, sha: sha('d'), at: 4, parent: first.sha, message: `${msg('green', first.sha, 'n2')}\nBaton-Tested-Base: ${sha('f')}` };
+    const ticket = { id: 'B-1', depends_on: [], blocked_by: [] } as unknown as PostedTicket;
+    const url = 'https://github.com/o/r/pull/1#issuecomment-1';
+    const baton = { legs: [...[first, fresh].map((m, i) => ({ ticket: ticket.id, leg: 'run-tests', claim_nonce: `n${i + 1}`, evidence: m.sha })),
+      { ticket: ticket.id, leg: 'review', claim_nonce: 'r', evidence: url }] };
+    const place = (defaultHead: string, commits: BranchCommit[]) => stationsPr({ tickets: [ticket],
+      facts: [{ number: 1, state: 'open', head: 'claude/B-1-work', pushedAt: 1, checks: [], commits,
+        reviews: [{ author: 'reviewer', state: 'APPROVED', submittedAt: 3, url }] }],
+      closed: new Set(), baton, graph: CREATE_PR_COURSE, defaultHead }).stations[ticket.id];
+    expect(place(sha('e'), [head, first])).toMatchObject({ station: 'reviewed', next_leg: 'merge' });
+    expect(place(sha('f'), [head, first])).toMatchObject({ station: 'reviewed', next_leg: 'run-tests' });
+    expect(place(sha('f'), [head, first, fresh])).toMatchObject({ station: 'reviewed', next_leg: 'merge' });
+    expect(place(sha('e'), [head, first, fresh])).toMatchObject({ station: 'reviewed', next_leg: 'merge' });
   });
 });
 
@@ -83,7 +125,7 @@ class MarkerHistory extends GitRepo {
 describe('the plain-git variant (B-110)', () => {
   const ticket: PostedTicket = { id: 'B-1', course_id: 'create-pr', path: 'tickets/B-1.mdx', title: 'B-1', requires: [], operator_only: false, expedite: false, depends_on: [], blocked_by: [], repos: [] };
 
-  it('the close pushes the marker the run made to the branch it tested; a moved branch refuses it', () => {
+  it('the close pushes the marker the run made to the branch it tested; a moved branch refuses it', async () => {
     const repo = new MarkerHistory();
     try {
       repo.datedCommit(new Date(1_000_000), 'base');
@@ -92,17 +134,17 @@ describe('the plain-git variant (B-110)', () => {
       repo.git('push', '-q', 'origin', 'HEAD:refs/heads/claude/B-1-x');
       const marker = repo.marker(tested, 'red', 'n1');
       const ctx = { checkout: repo.dir, ticket: { id: 'docs:B-1', home: 'docs' }, leg: 'run-tests', claim: { nonce: 'n1' } };
-      expect(testsClose(ctx, { reached: 'pr-open', next: 'fix', tests: 'red', branch: 'claude/B-1-x', tested, marker })).toBe(marker);
+      await expect(testsClose(ctx, { reached: 'pr-open', next: 'fix', tests: 'red', branch: 'claude/B-1-x', tested, marker })).resolves.toBe(marker);
       expect(execFileSync('git', ['-C', repo.origin, 'rev-parse', 'refs/heads/claude/B-1-x'], { encoding: 'utf8' }).trim()).toBe(marker);
       // The home checkout's own branch never moved: the marker was made with commit-tree.
       expect(repo.git('rev-parse', 'HEAD')).toBe(tested);
       // A branch that moved since the fetch refuses the push: the leg fails rather than mark a head it did not test.
       const stale = repo.marker(tested, 'green', 'n2');
-      expect(() => testsClose(ctx, { reached: 'pr-open', next: 'review', tests: 'green', branch: 'claude/B-1-x', tested, marker: stale })).toThrow();
+      await expect(testsClose(ctx, { reached: 'pr-open', next: 'review', tests: 'green', branch: 'claude/B-1-x', tested, marker: stale })).rejects.toThrow();
       // A result missing its verdict, branch, head or marker fails the close naming it.
-      expect(() => testsClose(ctx, { reached: 'pr-open', next: 'fix' })).toThrow('neither green nor red');
-      expect(() => testsClose(ctx, { reached: 'pr-open', next: 'fix', tests: 'red', tested, marker })).toThrow('no PR branch');
-      expect(() => testsClose(ctx, { reached: 'pr-open', next: 'fix', tests: 'red', branch: 'claude/B-1-x', marker })).toThrow('no tested head');
+      await expect(testsClose(ctx, { reached: 'pr-open', next: 'fix' })).rejects.toThrow('neither green nor red');
+      await expect(testsClose(ctx, { reached: 'pr-open', next: 'fix', tests: 'red', tested, marker })).rejects.toThrow('no PR branch');
+      await expect(testsClose(ctx, { reached: 'pr-open', next: 'fix', tests: 'red', branch: 'claude/B-1-x', marker })).rejects.toThrow('no tested head');
     } finally {
       repo.dispose();
     }

@@ -168,7 +168,7 @@ describe('S-BTN-226 a pathless ticket\'s file for its legs', () => {
     const told = join(bin, 'told.txt');
     writeFileSync(join(bin, 'agent.sh'), `#!/bin/sh\nprintf '%s' "$BATON_TICKET_FILE" > ${JSON.stringify(told)}\n`);
     const sibling = join(bin, 'sibling.json');
-    writeFileSync(join(bin, 'gh'), `#!/bin/sh\ncase "$*" in *"--repo immediately-run/sibling"*) cat ${JSON.stringify(sibling)} ;; *) echo '[]' ;; esac\n`);
+    writeFileSync(join(bin, 'gh'), `#!/bin/sh\ncase "$*" in *"repos/immediately-run/sibling/pulls"*) cat ${JSON.stringify(sibling)} ;; *) echo '[]' ;; esac\n`);
     chmodSync(join(bin, 'gh'), 0o755);
     const settingsFile = join(repo.dir, '.baton', 'baton.json');
     writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(readFileSync(settingsFile, 'utf8')), agent_command: `sh ${join(bin, 'agent.sh')}` }));
@@ -183,7 +183,7 @@ describe('S-BTN-226 a pathless ticket\'s file for its legs', () => {
     process.env.PATH = `${bin}:${path}`;
     try {
       // The PR is in the sibling the file's repos: names, not in the home: the leg passes.
-      writeFileSync(sibling, JSON.stringify([{ number: 4, headRefName: 'claude/T-300-tracker', headRefOid: '0123456789abcdef0123456789abcdef01234567', isCrossRepository: false }]));
+      writeFileSync(sibling, JSON.stringify([{ number: 4, head: { ref: 'claude/T-300-tracker', sha: '0123456789abcdef0123456789abcdef01234567', repo: { id: 1 } }, base: { repo: { id: 1 } } }]));
       expect(await stub.run(ctx)).toEqual({ reached: 'pr-open', next: 'run-tests' });
       expect(readFileSync(told, 'utf8')).toBe(file);
       // No PR in the sibling either: the failure names the sibling it looked in.

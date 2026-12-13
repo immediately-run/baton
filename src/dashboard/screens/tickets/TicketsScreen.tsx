@@ -13,7 +13,7 @@ import { span } from '../../lib/format';
 import { Text } from '../../lib/Text';
 import { Band, Empty, FilterInput, PageHeader, Tabs, useClock, type Tab } from '../../lib/ui';
 import type { ScreenProps } from '../contract';
-import { Chips, RunnerLink, StateMark, TicketLink, reasonOf, reasonTone, useTicketPages } from './parts';
+import { Chips, OfferRunnerPicker, RunnerLink, StateMark, TicketLink, offerViewLabel, reasonOf, reasonTone, useTicketPages } from './parts';
 import { CompletionControls } from './TicketControls';
 import type { TicketRow, TicketsAnswer } from './types';
 import './tickets.css';
@@ -24,7 +24,7 @@ export const TICKET_TABS: readonly { id: string; label: string; states: readonly
   { id: '', label: 'All', states: null },
   { id: 'ready', label: 'Ready', states: ['ready'] },
   { id: 'running', label: 'Running', states: ['running'] },
-  { id: 'blocked', label: 'Blocked', states: ['held', 'blocked', 'waiting-person', 'backing-off', 'suspended'] },
+  { id: 'blocked', label: 'Blocked', states: ['held', 'blocked', 'waiting-person', 'backing-off', 'awaiting-sync', 'suspended'] },
   { id: 'unconfirmed', label: 'Unconfirmed', states: ['unconfirmed'] },
   { id: 'closed-today', label: 'Closed today', states: ['closed'] },
 ];
@@ -79,7 +79,7 @@ function Position({ row, repository }: { row: TicketRow; repository: string }) {
   );
 }
 
-function Row({ row, repository }: { row: TicketRow; repository: string }) {
+function Row({ row, repository, runner }: { row: TicketRow; repository: string; runner: string }) {
   const reason = reasonOf(row, repository);
   const missing = row.state === 'unconfirmed' && row.title == null && row.position == null && row.course == null;
   const claim = missing ? n(row.detail?.claim_id) : null;
@@ -97,12 +97,13 @@ function Row({ row, repository }: { row: TicketRow; repository: string }) {
           <StateMark state={row.state} />
           {row.reasons?.length ? <span className="tk-also mut"> also {row.reasons.map((r, i) => <span key={r}>{i ? ', ' : ''}<Text value={r} /></span>)}</span> : null}
         </td>
+        <td data-label="Rank"><Text value={row.rank ?? 'Unranked'} />{row.ready_position != null ? <> · {runner ? 'offer' : 'queue'} #{row.ready_position}</> : runner && row.state === 'ready' ? ' · no offer position' : null}</td>
         <td data-label="Position"><Position row={row} repository={repository} /></td>
         <td data-label="Requires"><Chips names={row.requires ?? []} unmet={row.requires_unmet} empty="none" /></td>
       </tr>
       {reason || missing ? (
         <tr className={`tk-band tk-band-${reasonTone(row)}`}>
-          <td colSpan={4}>
+          <td colSpan={5}>
             {missing ? <div>Ticket is no longer on the board. An administrator can resolve its unconfirmed completion.</div> : reason}
             {claim !== null ? <CompletionControls claim={claim} repository={repository} ticket={row.ticket_id} view="repository/tickets" /> : null}
           </td>
@@ -114,6 +115,8 @@ function Row({ row, repository }: { row: TicketRow; repository: string }) {
 
 export function TicketsScreen({ params }: ScreenProps) {
   const repo = params.repository;
+  const [selection, select] = useState({ repo, runner: '' });
+  const runner = selection.repo === repo ? selection.runner : '';
   const query = useQuery();
   // The text box holds what is typed; the URL (and so the read) follows it.
   const [typed, setTyped] = useState(query.q);
@@ -121,8 +124,11 @@ export function TicketsScreen({ params }: ScreenProps) {
   const qs = new URLSearchParams();
   if (query.state) qs.set('state', query.state);
   if (query.q) qs.set('q', query.q);
-  const base = `/v1/repositories/${encodeURIComponent(repo)}/tickets${qs.toString() ? `?${qs.toString()}` : ''}`;
+  if (runner) qs.set('offer_runner', runner);
+  const repositoryBase = `/v1/repositories/${encodeURIComponent(repo)}`;
+  const base = `${repositoryBase}/tickets${qs.toString() ? `?${qs.toString()}` : ''}`;
   const pages = useTicketPages(base);
+  const offerLabel = offerViewLabel(pages.first.data?.offer_view);
   // The tabs' counts are the whole repository's, whatever the filter: the last answer's stand
   // while the next view loads, so the bar — and the box being typed in — never unmounts.
   const counts = useRef<Record<string, number> | undefined>(undefined);
@@ -130,13 +136,15 @@ export function TicketsScreen({ params }: ScreenProps) {
   const tabs: Tab[] = TICKET_TABS.map((t) => ({ id: t.id, label: t.label, count: tabCount(counts.current, t.states) ?? undefined }));
   return (
     <>
-      <PageHeader title="Tickets" sub="Every ticket under its one state, in Baton’s order." />
+      <PageHeader title="Tickets" sub="The default order is expedite, then fewer legs to an end (to_end) before rank, then oldest ready time, then ticket id." />
       <div className="tk-bar">
         <Tabs label="Ticket states" tabs={tabs} value={TICKET_TABS.some((t) => t.id === query.state) ? query.state : ''} onChange={(id) => query.set({ state: id })} />
         <div className="tk-filters">
+          <OfferRunnerPicker base={repositoryBase} value={runner} onChange={(runner) => select({ repo, runner })} />
           <FilterInput label="Filter by id or title" placeholder="Filter by id or title" value={typed} onChange={(v) => { setTyped(v); query.set({ q: v }); }} />
         </div>
       </div>
+      {offerLabel ? <Band>{offerLabel}</Band> : null}
       {query.state && !TICKET_TABS.some((t) => t.id === query.state) ? <Band>Showing the state <Text mono value={query.state} />.</Band> : null}
       <ReadGate<TicketsAnswer> read={pages.first} entity="ticket list">
         {(first) => {
@@ -152,12 +160,13 @@ export function TicketsScreen({ params }: ScreenProps) {
                       <tr>
                         <th scope="col">Ticket</th>
                         <th scope="col">State</th>
+                        <th scope="col">Rank</th>
                         <th scope="col">Position</th>
 
                         <th scope="col">Requires</th>
                       </tr>
                     </thead>
-                    <tbody>{pages.rows.map((row) => <Row key={row.ticket_id} row={row} repository={repo} />)}</tbody>
+                    <tbody>{pages.rows.map((row) => <Row key={row.ticket_id} row={row} repository={repo} runner={first.offer_view === 'unavailable' ? '' : runner} />)}</tbody>
                   </table>
                 </div>
               )}

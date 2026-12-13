@@ -4,23 +4,54 @@
 // sha is missing; then `git show` reads blobs straight from the object store. Leg scripts are
 // extracted per claim into a scratch directory, so a course change between two claims needs no
 // restart and the fresh `import()` the wrapper does is of the snapshot's bytes.
+import type { CourseSettings } from '../defaults/repo-source';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { executorTypesOf } from '../core/executorCaps';
+import { PR_FORGES } from '../core/forges';
 import { graphOf, legCapabilities, type Graph } from '../core/graph';
+import { isForgePath } from '../core/links';
 import { builtInSource, CourseSourceUnavailable, resolveSource, runnerLegs, writeStub } from '../defaults/cli';
 import { parseSource } from '../defaults/course-source';
 import { dropCourseTree, writeCourseTree } from '../defaults/course-tree';
+import { inferForge } from '../defaults/forges';
+import { hostOf, slugOfUrl } from '../defaults/forges/remote';
 
 import { git, gitAsync } from '../defaults/git.mjs';
 import { parseSchemaId, type Resolve } from '../shared/schema.mjs';
 import { stdSchema } from '../shared/std.mjs';
 
+/** The forge path a session without a claim can name, never a URL or local path. */
+export function homeScope(home: string, registeredPath?: unknown): string[] {
+  if (registeredPath !== undefined) {
+    return typeof registeredPath === 'string' && PR_FORGES.some((f) => isForgePath(f, registeredPath))
+      ? [registeredPath.toLowerCase()] : [];
+  }
+  try {
+    const remote = git(home, ['remote', 'get-url', 'origin']).trim();
+    const host = hostOf(remote);
+    if (!host) return [];
+    const forge = inferForge(host);
+    // Without a registration, an ssh:// URL to an unknown host is plain git, as in sync.
+    if (/^ssh:\/\//i.test(remote) && !forge) return [];
+    const raw = /^(?:https?|ssh):\/\/[^/]+\/(.+)$/i.exec(remote)?.[1]
+      ?? (!remote.includes('://') ? /^[^/:]+:\/*(.+)$/.exec(remote)?.[1] : undefined);
+    if (!raw) return [];
+    const normalized = raw.replace(/\/+$/, '').toLowerCase();
+    const path = forge ? normalized.replace(/\.git$/, '') : slugOfUrl(normalized);
+    return (forge ? isForgePath(forge, path) : PR_FORGES.some((f) => isForgePath(f, path))) ? [path] : [];
+  } catch {
+    return [];
+  }
+}
+
 export interface CourseLoad {
   course: string;
   sourced?: true;
+  sourceSettings?: CourseSettings;
   fetched?: Record<string, string>;
   graph: Graph;
   /** The extracted `legs/<leg>.mjs` of the snapshot, by leg name — file paths on disk. */
@@ -219,7 +250,7 @@ export async function loadCourse(home: string, sha: string, course: string, sett
       };
       // B-47: a leg's declared output schema, from the source's graph as from a home's.
       const legs = (JSON.parse(resolved.graph) as { legs?: Record<string, { outputs?: Record<string, { schema: string }> }> }).legs ?? {};
-      return { course, sourced: true, fetched, graph, scripts, scratch, schema, ...(warning ? { warning } : {}),
+      return { course, sourced: true, sourceSettings: resolved.entry, fetched, graph, scripts, scratch, schema, ...(warning ? { warning } : {}),
         outputSchema(leg, name) {
           const outputs = legs[leg]?.outputs;
           return outputs && Object.hasOwn(outputs, name) ? outputs[name].schema : undefined;
@@ -310,13 +341,27 @@ export function readHead(home: string): string {
  *  finding 1). One file that will not parse, or one the file does not describe, adds nothing: this
  *  is only the never-eligible runner's why, never a gate. An empty `sha` reads the working tree. */
 export function legNeeds(home: string, sha: string, course: string): string[] {
+  return needsOf(courseFileAt(home, sha, course));
+}
+
+/** R-BTN-107 (B-429): the `inference:*` needs a course's legs require, where the course leaves the
+ *  type to the executor (R-BTN-121). */
+export function inferenceNeeds(home: string, sha: string, course: string): string[] {
+  const file = courseFileAt(home, sha, course);
+  return executorTypesOf(file).includes('inference') ? needsOf(file).filter(isInferenceNeed) : [];
+}
+
+/** A need the brief carries to the executor (R-BTN-107): a class of model, never a model. */
+export const isInferenceNeed = (capability: string) => capability.startsWith('inference:');
+
+function courseFileAt(home: string, sha: string, course: string): unknown {
   try {
     const source = courseSettings(home, sha)?.courses?.find((c) => c.id === course)?.source;
     if (source !== undefined) {
       const b = builtInSource(course, source);
-      return b ? needsOf(b.course) : [];
+      return b ? b.course : null;
     }
-  } catch { return []; }
+  } catch { return null; }
   const path = `.baton/courses/${course}/course.json`;
   const file = sha ? readAt(home, sha, path) : (() => {
     try {
@@ -325,15 +370,16 @@ export function legNeeds(home: string, sha: string, course: string): string[] {
       return null;
     }
   })();
-  if (file == null) return [];
+  if (file == null) return null;
   try {
-    return needsOf(JSON.parse(file));
+    return JSON.parse(file);
   } catch {
-    return [];
+    return null;
   }
 }
 
-function needsOf(parsed: { capability_roles?: unknown; legs?: Record<string, { requires?: unknown } | null | undefined> }): string[] {
+function needsOf(file: unknown): string[] {
+  const parsed = (file ?? {}) as { capability_roles?: unknown; legs?: Record<string, { requires?: unknown } | null | undefined> };
   const out: string[] = [];
   for (const leg of Object.values(parsed.legs ?? {})) out.push(...legCapabilities(leg?.requires, parsed.capability_roles));
   return out;
@@ -346,7 +392,7 @@ export function dropCourse(scratch: string): void {
 }
 
 export function sourceContext(course: CourseLoad) {
-  return { ...(course.sourced ? { sourced_course: true as const, sourced_course_id: course.course } : {}), ...(course.fetched ? { fetched_course: { id: course.course, blobs: course.fetched } } : {}) };
+  return { ...(course.sourced ? { sourced_course: true as const, sourced_course_id: course.course, source_course_settings: course.sourceSettings } : {}), ...(course.fetched ? { fetched_course: { id: course.course, blobs: course.fetched } } : {}) };
 }
 
 /** The scratch directory the runner itself uses for a claim's ctx and result files. */

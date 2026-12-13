@@ -7,6 +7,7 @@ import { BatonError } from '../http';
 import { callerFor, type Action, type ActionPrincipal, type Caller, type SessionRole } from '../actions';
 import { checkCursor, configuredCursorKey, mintCursor, page, PAGE_DEFAULT, type CursorBinding } from '../cursor';
 import { liveness } from '../stateVersion';
+import { runnerKeyAllowed } from '../runnerKeyPolicy';
 import type { BatonCore } from '../baton';
 import type { Config, Row, Store } from '../ports';
 
@@ -33,6 +34,8 @@ export type ReadCtx = {
 export type ReadCall = {
   action: Action;
   sessionLink: SessionLinkView;
+  runnerId?: number;
+  offerView?: 'fleet' | 'repository' | 'unavailable';
   /** A dashboard session or the authorized R-BTN-195 delivery poll. */
   showInteractionLinks: boolean;
   principal: ReadPrincipal;
@@ -58,6 +61,8 @@ export type ReadRoute = {
    *  events, ticket history) that could change without another table changing with it: its
    *  ETag then stands through runners' reports (B-287, S-BTN-243). */
   quiet?: boolean;
+  /** Resolve the selected dashboard runner before deciding a conditional read. */
+  offers?: boolean;
   /** False — or a predicate answering false for this call — where the answer must not be
    *  conditional (a read that does a check of its own after authorization). */
   etag?: false | ((call: ReadCall) => boolean);
@@ -96,7 +101,7 @@ export function canRead(cx: ReadCtx, principal: ReadPrincipal, repository: strin
   }
   if (principal.role === 'admin') return true;
   if (principal.role === 'owner') return cx.core.admin.owns(principal.cred, repository);
-  return hasGrant(cx.store, principal.cred, repository);
+  return runnerKeyAllowed(cx.store, principal.cred, repository) && hasGrant(cx.store, principal.cred, repository);
 }
 
 /** The live repositories `principal` reads, by id — what an instance-scoped list answers. */
@@ -108,7 +113,7 @@ export function readableRepositories(cx: ReadCtx, principal: ReadPrincipal): str
  *  (and `cursor`), each given once — an unknown one is `invalid-params` (§14's convention). */
 export function queryOf(call: ReadCall): Record<string, string> {
   const allowed = new Set([...Object.keys(call.action.input.properties), 'cursor']);
-  const out: Record<string, string> = {};
+  const out: Record<string, string> = Object.create(null);
   for (const [k, v] of call.url.searchParams) {
     if (!allowed.has(k)) throw new BatonError('invalid-params', `${k}: not a parameter of ${call.action.id}`);
     if (k in out) throw new BatonError('invalid-params', `${k}: given more than once`);
@@ -119,7 +124,7 @@ export function queryOf(call: ReadCall): Record<string, string> {
 
 /** CursorKey (R-BTN-55, R-BTN-130): prefer the deployment key; otherwise keep the existing
  *  per-instance key for REST cursors. */
-export function cursorKey(cx: ReadCtx): string {
+export function cursorKey(cx: Pick<ReadCtx, 'sql' | 'store' | 'config'> & { core: Pick<BatonCore, 'random'> }): string {
   const configured = configuredCursorKey(cx.config.BATON_CURSOR_KEY);
   if (configured !== undefined) return configured;
   const held = cx.sql<{ value: string }>(`SELECT value FROM baton_settings WHERE key = 'cursor_key'`)[0]?.value;
@@ -129,25 +134,37 @@ export function cursorKey(cx: ReadCtx): string {
   return cx.sql<{ value: string }>(`SELECT value FROM baton_settings WHERE key = 'cursor_key'`)[0].value;
 }
 
+export type CursorPrincipal = ReadPrincipal | { kind: 'sync'; role: 'mirror'; cred: string; repository: string };
+type CursorCall = Pick<ReadCall, 'url'> & { action: { id: string }; principal: CursorPrincipal };
+type CursorCtx = Parameters<typeof cursorKey>[0];
+
 /** What a cursor of this call is bound to: the caller, the action, the path and the query. */
-function bindingOf(call: ReadCall): CursorBinding {
-  const query: Record<string, string> = { '': call.url.pathname };
-  for (const [k, v] of call.url.searchParams) if (k !== 'cursor') query[k] = v;
-  return { caller: callerKey(call.principal), action: call.action.id, query };
+function bindingOf(call: CursorCall): CursorBinding {
+  const query: Record<string, string> = Object.create(null);
+  for (const [k, v] of call.url.searchParams) if (k !== 'cursor' && !Object.hasOwn(query, k)) query[k] = v;
+  query[''] = call.url.pathname;
+  const p = call.principal;
+  const caller = p.kind === 'sync' ? JSON.stringify([p.kind, p.role, p.cred, p.repository]) : callerKey(p);
+  return { caller, action: call.action.id, query };
 }
 
-/** The position the call's `?cursor=` carries, or null on a first page; `invalid-params` for a
- *  cursor another caller, action, path or filter was given, and for a tampered one. */
-export function cursorOf<T = unknown>(cx: ReadCtx, call: ReadCall): T | null {
-  const cursor = call.url.searchParams.get('cursor');
-  return cursor == null ? null : checkCursor<T>(cursorKey(cx), bindingOf(call), cursor);
+/** The position the call's `?cursor=` carries, or null on a first page. */
+export function cursorOf<T = unknown>(cx: CursorCtx, call: CursorCall): T | null {
+  const cursors = call.url.searchParams.getAll('cursor');
+  if (cursors.length > 1) throw new BatonError('invalid-params', 'cursor: given more than once');
+  return cursors[0] == null ? null : checkCursor<T>(cursorKey(cx), bindingOf(call), cursors[0]);
+}
+
+/** Sign the next position of an existing pager without changing what that pager selects. */
+export function nextCursorOf(cx: CursorCtx, call: CursorCall, position: unknown): string {
+  return mintCursor(cursorKey(cx), bindingOf(call), position);
 }
 
 /** A list read's page in §14's convention: hand it `limit + 1` rows and how a row names its
  *  position; it answers `{items, next_cursor?}` with the cursor bound to this call. Spread it
  *  under the read's own word: `const p = pageOf(…); return { tickets: p.items, next_cursor: p.next_cursor }`. */
 export function pageOf<T>(cx: ReadCtx, call: ReadCall, rows: T[], position: (last: T) => unknown, limit = PAGE_DEFAULT): { items: T[]; next_cursor?: string } {
-  return page(rows, limit, (last) => mintCursor(cursorKey(cx), bindingOf(call), position(last)));
+  return page(rows, limit, (last) => nextCursorOf(cx, call, position(last)));
 }
 
 export { PAGE_DEFAULT };

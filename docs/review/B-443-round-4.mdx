@@ -1,0 +1,10 @@
+---
+title: B-443 review round 4
+description: Final approval of the partial PR proposal after the stale-verdict blocker was resolved.
+---
+
+**Reviewed head:** `8110530f36daa416937adc968b11f75a095e9d5b`.
+**Verdict:** approved in [review round 4](https://github.com/immediately-run/baton/pull/552#pullrequestreview-6140479548), with a [Baton approval marker](https://github.com/immediately-run/baton/pull/552#issuecomment-7326316004).
+
+- **Round 3 blocker resolved.** Admitting a sibling records it, increments the work-set revision, and queues `run-tests` atomically. Admissions apply first in the observation, so an approval for the previous revision cannot skip testing. Build scenario 7 covers both posting orders and replay after a hold.
+- No new or open findings. The forge `test` check passed on the reviewed head before merge.

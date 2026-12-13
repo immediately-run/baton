@@ -1,0 +1,12 @@
+---
+title: B-419 review round 2
+description: Findings and disposition for the second review of create-pr review round counting.
+---
+
+[Round 2 review](https://github.com/immediately-run/baton/pull/515#pullrequestreview-6122863556) on
+`2cb5fb743ef1b9e22071ed3d096885ba644f850a`: changes requested.
+
+| Finding | Disposition |
+| --- | --- |
+| [Same-time verdicts select the older run](https://github.com/immediately-run/baton/pull/515#discussion_r4747382265) | Fixed. Ties follow Baton's recorded completion order, so an older approval cannot override newer changes. S-BTN-43 tests both verdict orders. |
+| [Replacing a PR across repositories can reset the round count](https://github.com/immediately-run/baton/pull/515#discussion_r4747382272) | Fixed. A completed standard review with recorded verdict-comment evidence spends its round even without a forge fact for the old PR. No unread verdict can authorize merging. S-BTN-43 and S-BTN-309 cover a replacement with the old repository absent. |

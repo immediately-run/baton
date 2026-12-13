@@ -3,7 +3,7 @@ title: "R3-1237 — Baton boundary: move roadmap-pr knowledge out of Baton, boun
 id: R3-1237
 project: baton
 status: available
-updated: 2026-10-20
+updated: 2026-12-08
 repos:
   - baton
   - docs
@@ -79,3 +79,7 @@ ties a course change to a Baton deploy. Tier: judgement — removals behind a te
 _(filed 2026-10-14)_
 
 _2026-10-14 — rewritten for the stations revision of BATON_SPEC (docs#212 head 0d4ef0e4): stations and legs in a course file, owner bars and settings in SQLite, observations, the runner and webhooks._
+
+_(2026-12-08: the owner's ruling 7 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), C5, "Drop bars"; B-552): required bars and holder `bars` go; `barred_tags` and `no_chain_from` stay (R-BTN-63, R-BTN-67); the owner bar stays, matching runners' labels, which fold in `kind` and `model_id` (R-BTN-67). Where this ticket's rule 8 reads owner and required bars, read the owner bar alone over labels; required bars are not built.)_
+
+_(2026-12-08: rules re-read: R-BTN-67, R-BTN-63)_

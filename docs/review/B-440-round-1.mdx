@@ -1,0 +1,21 @@
+---
+title: "B-440 review round 1"
+description: "Disposition of the tenancy shell's first review findings."
+---
+
+Reviewed head: `099aa40973294f3016aab4f930cc11db3dca0ec9`.
+[Forge review](https://github.com/immediately-run/baton/pull/522#pullrequestreview-6129795778).
+Verdict: changes requested.
+
+- **Blocking: [Authority refusal before dispatch](https://github.com/immediately-run/baton/pull/522#discussion_r4752976887).**
+  The Worker test observes namespace and stub calls. The real Node listener test observes local dispatch
+  and storage calls. Both send forwarding headers naming the configured authority and assert no calls.
+- **Blocking: [Handshake refusal at both receivers](https://github.com/immediately-run/baton/pull/522#discussion_r4752976901).**
+  Both adapters now have coverage for missing and foreign internal ids before and after a successful
+  bind. Each refusal returns `403 forbidden`, leaves the binding alone, and does not dispatch to core.
+- **Blocking: [Upgrade with a pending alarm](https://github.com/immediately-run/baton/pull/522#discussion_r4752976912).**
+  Both hosts restart over an old-format fixture with a live claim and a pending alarm or persisted
+  deadline. The tests inspect the claim and scheduled time after startup, then drive the actual
+  scheduler and verify binding and reaping before any client request to the restarted host.
+- **Should fix: [Public and internal headers](https://github.com/immediately-run/baton/pull/522#discussion_r4752976923).**
+  R-BTN-135 now scopes the no-tenant-id statement to the public wire contract.
