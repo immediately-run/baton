@@ -6496,3 +6496,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-452's merge leg ended `released:cannot-finish:blocked` at about 17:00, because #662 changes `.baton/courses/`. #714 was green and mergeable, but the standard course it adopts requires inference capabilities that neither host's executor provides. #564's body says it is not ready to merge.
 - **Resolution:** B-452 not retried (condition 1863 stays open); its merge is put to the owner. vltava2's supervisor made #714 and #564 drafts, reporting the owner's words "Make them drafts"; checked from bering at 17:03, both are drafts. No retry of B-513 or B-462 meanwhile, since a green run-tests can mark a draft ready.
 - **Autonomous handling:** B-456 (#574) for the declined merge. No ticket yet for checking a course's required capabilities against the runners before it lands.
+
+## 2026-12-13 17:50 — B-299's unbuilt part filed as B-606; two more tickets unblocked or tied to a real prerequisite
+
+- **Host:** bering
+- **Tickets:** B-606, B-186, B-472, B-23, B-420, B-543, B-404, B-452, B-513
+- **Why it was needed:** B-299 closed when its spec PR merged, so tickets waiting on it waited for code nobody would build. B-420's leg needs B-140. B-543's build sat on a branch with no PR, and its implement leg did not find it.
+- **Resolution:** on the owner's "yes for 1 - 5", merged #891 (87d8d5064, ticket files only, CI green): files B-606, moves B-186, B-472 and B-23 to it, makes B-420 wait for B-140, and names `claude/great-pasteur-h41pfd` in B-543. Answered `retry` on B-543 (condition 1854), and on B-404 (1861) and B-452 (1863), whose PRs #587 and #662 the owner's account merged at 17:15. Asked the owner about a hold on B-513: "No, let it run". None placed.
+- **Autonomous handling:** B-451 covers tickets wrongly at `merged`. No ticket yet for an implement leg to find an existing branch that has no PR.
