@@ -4614,8 +4614,8 @@ var COOPERATIVE = {
   tickets: { created: "filed" },
   outbox: { source: { deliverers: ["runner"] } },
   inputs: { answers: "git" },
-  // R-BTN-181's standard writers, `std:checks@1` alone absent until the owner names the trusted
-  // executor's `service:` key.
+  // R-BTN-181's standard writers. Cooperative decisions still use the legacy inputs.answers
+  // path; admitting them here too would also record each sync answer in the work store.
   attestations: {
     "std:wrote@1": ["baton"],
     "std:ran@1": ["baton"],
@@ -4624,7 +4624,6 @@ var COOPERATIVE = {
     "std:branch-deletion@1": ["baton"],
     "std:arrival@1": ["runner", "sync"],
     "std:evidence@1": ["sync"],
-    "std:decision@1": ["sync"],
     "std:git.evidence@1": ["sync"],
     "std:git.output@1": ["sync"],
     "std:git.commit@1": ["sync"],
