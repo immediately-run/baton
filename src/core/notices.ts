@@ -11,8 +11,9 @@ import { randomHex } from './db';
 import { checkMark, qualify } from './validate';
 import type { PostedDecisionOption } from './board';
 import { decisionOptionActions } from './blocks';
-import type { Store } from './ports';
 import { OVER_SQL, type QueueOver } from './queues';
+import type { Store } from './ports';
+import { OLD_FORM, type Conditions } from './conditions';
 
 /** R-BTN-103: the reserved credential pool copies are queued to (migration 0017). */
 export const POOL = 'pool';
@@ -338,6 +339,41 @@ export class Notices {
   }
 
   // ── time and the dashboard ────────────────────────────────────────────────────────────────
+
+  /** B-563: project the remaining courier forms once per alarm, in its transaction. */
+  warnOldForms(conditions: Pick<Conditions, 'notifyCore' | 'closeCore'>) {
+    const open = new Map(this.rows<{ repository_id: string; detail_json: string | null }>(`SELECT repository_id, detail_json
+      FROM conditions WHERE type = ? AND outcome = 'open'`, OLD_FORM).map((r) => [r.repository_id, r.detail_json]));
+    const byArena = new Map<string, { code: string; count: number }[]>();
+    // A declaration cannot be newer than its runner's last contact. Drive the join from
+    // the recent runners so the alarm does not walk old declarations that never refreshed.
+    const counts = this.rows<{ repository_id: string; code: string; count: number }>(`
+      WITH forms AS (
+        SELECT c.repository_id, 'personal-courier' AS code, COUNT(DISTINCT c.credential_id) AS count
+        FROM couriers c JOIN credentials k ON k.id = c.credential_id
+        WHERE k.revoked_at IS NULL GROUP BY c.repository_id
+        UNION ALL
+        SELECT c.repository_id, 'runner-heartbeat' AS code, COUNT(DISTINCT c.runner_id) AS count
+        FROM runners w INDEXED BY runners_last_seen
+        CROSS JOIN runner_couriers c ON c.runner_id = w.id JOIN credentials k ON k.id = w.credential_id
+        WHERE w.last_seen_at > ?1 AND c.seen_at > ?1 AND k.revoked_at IS NULL AND EXISTS (
+          SELECT 1 FROM runner_grants g WHERE g.credential_id = k.id AND g.repository_id = c.repository_id AND g.revoked_at IS NULL)
+        GROUP BY c.repository_id
+      )
+      SELECT f.* FROM forms f JOIN repositories r ON r.id = f.repository_id
+      WHERE r.retired_at IS NULL ORDER BY f.repository_id, f.code`, this.c.now() - POOL_WINDOW_MS);
+    for (const { repository_id, code, count } of counts) {
+      const codes = byArena.get(repository_id) ?? [];
+      codes.push({ code, count });
+      byArena.set(repository_id, codes);
+    }
+    for (const [repo, codes] of byArena) {
+      const detail = { codes };
+      if (open.get(repo) !== JSON.stringify(detail)) conditions.notifyCore(repo, OLD_FORM, null, detail);
+      open.delete(repo);
+    }
+    for (const repo of open.keys()) conditions.closeCore(repo, OLD_FORM, null);
+  }
 
   /** The alarm (R-BTN-80): a lapsed lease is queued again; a sent notice still open after
    *  `remind_after` is queued again for its courier; a notice closed 7 days ago is deleted. */

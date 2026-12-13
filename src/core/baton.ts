@@ -525,6 +525,7 @@ export class BatonCore {
         stage = 'notices';
         this.claims.flagUnconfirmed(this.now());
         this.notices.alarm();
+        this.notices.warnOldForms(this.conditions);
         this.observations.alarm();
         stage = 'webhook rotation';
         webhookExpiry = this.checkWebhookRotation(now);

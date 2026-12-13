@@ -53,6 +53,16 @@ afterEach(() => {
 });
 
 describe('the Conditions list (B-219 item 1)', () => {
+  it('S-BTN-131: explains the courier warning and shows its counts without a resolve action', async () => {
+    renderList(needs({ conditions: [condition(9, { type: 'baton.old-form', disposition: 'notify', ticket_id: undefined, leg: undefined,
+      restarts: null, detail: { codes: [{ code: 'personal-courier', count: 2 }, { code: 'runner-heartbeat', count: 3 }] } })] }));
+    await screen.findByText('Legacy courier forms still in use');
+    expect(screen.getByText('Personal courier keys: 2')).toBeDefined();
+    expect(screen.getByText('Runner sessions declaring couriers: 3')).toBeDefined();
+    expect(screen.getByText(/This warning clears automatically/)).toBeDefined();
+    expect(screen.queryByRole('link', { name: 'Resolve page' })).toBeNull();
+  });
+
   it('draws the read’s order, the questions among the conditions of their severity, each kind under its name', async () => {
     renderList(needs({
       conditions: [condition(3, { severity: 'critical', type: 'baton.retries', restarts: null }), condition(1, { type: 'ask.owner' }), condition(2, { type: 'interact', disposition: 'notify', restarts: null, url: 'https://claude.ai/s/r_1' })],

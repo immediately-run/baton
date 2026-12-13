@@ -154,13 +154,16 @@ describe('B-236 the alarm reads through indexes', () => {
     await setClock(T0 + 180_000);
     const log = await capture(() => tick());
     const queue = (sql: string) => /queue_claim_observations|queue_refusals|queue_health_episodes|baton\.queue-health/.test(sql);
-    const read = log.filter((l) => !queue(l.sql)).reduce((n, l) => n + (l.cursor.rowsRead ?? 0), 0);
+    const oldForm = (l: Captured) => l.sql.includes("'runner-heartbeat' AS code") || l.params.includes('baton.old-form');
+    const read = log.filter((l) => !queue(l.sql) && !oldForm(l)).reduce((n, l) => n + (l.cursor.rowsRead ?? 0), 0);
     const queueReads = log.filter((l) => queue(l.sql)).reduce((n, l) => n + (l.cursor.rowsRead ?? 0), 0);
     const top = log.filter((l) => (l.cursor.rowsRead ?? 0) > 0).map((l) => `${l.cursor.rowsRead} ${l.sql.replace(/\s+/g, ' ').slice(0, 220)}`);
     // The R-BTN-10 overdue-end range adds one index probe when nothing is due.
     expect(read, top.join('\n')).toBeLessThanOrEqual(101);
     // Queue-health reconciliation has a separate steady-state budget: no evidence and a live fleet.
     expect(queueReads, top.join('\n')).toBeLessThanOrEqual(15);
+    // The temporary advisory reads recent runners, not months of expired sessions.
+    expect(log.filter(oldForm).reduce((n, l) => n + (l.cursor.rowsRead ?? 0), 0), top.join('\n')).toBeLessThanOrEqual(6);
   });
 
   it('the live set is the lease to the millisecond (R-BTN-9): live while last_seen_at + lease > now', async () => {
