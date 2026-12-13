@@ -3993,3 +3993,18 @@ session's commands since 00:00 with this log and with GitHub.
   - The time above is within a few minutes: no read this credential has shows when an override was set.
   - To undo: the same call with `{"expedite": false}`, or `baton ticket expedite <id> --clear`.
 - **Autonomous handling:** no ticket yet. Whether either ticket would have been claimed at the next free claim on its rank alone was not tested, so this entry does not show that rank failed.
+
+## 2026-12-13 21:20 — B-587's merge-decline hold retried; 0.1.13's release waits on its environment
+
+- **Host:** none (a Claude Code cloud session, working down the open PRs under the owner's standing approval)
+- **Tickets:** B-587 (#834); B-492 (#677's release)
+- **Why it was needed:**
+  - #834 is approved at its head, but it has conflicted with `main` since the day's merges.
+  - Its ticket was still under the `baton.retries` hold (condition 1822) its merge leg left on 2026-12-12 when it declined the `.baton/` change. That is the cause in the 08:25 entry.
+  - The hold kept B-587 from reaching the run-tests preflight that would find the conflict and queue a fix.
+  - B-597, B-583 and B-574, the other approved PRs that conflict, had legs queued already.
+- **Resolution:**
+  - Retried condition 1822 (`ok`). B-587 now waits on run-tests.
+  - The `ci` run on #677's merge (`856b347e5`) passed `test`. Its `release` job (0.1.13) waits on the `npm` environment. The session left it for the owner.
+  - The Pages deploy of `856b347e5` (`cache.yml`) failed: it stayed `deployment_queued` until the action timed out. The next push, `33d765d07`, deployed. The session re-ran nothing.
+- **Autonomous handling:** a hold that lifts by itself once its cause is gone, no ticket yet (the handover's gap list); B-474 and B-598 stop the declines.
