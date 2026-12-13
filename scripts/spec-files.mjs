@@ -46,6 +46,9 @@ export const SPEC_FRONT = `${SPEC_DIR}/00-front.md`;
 /** The unnumbered parts after the sections, by prefix, and the heading each opens with. */
 const APPENDICES = { 90: 'Load-bearing assumptions', 91: 'Decisions', 92: 'Open questions' };
 
+// B-290 retired Checks; its section number must not be reused.
+const RETIRED_SECTIONS = new Set([10]);
+
 export const specParts = (root = REPO, dir = SPEC_DIR) => readParts(root, dir);
 
 /** `file:line` for line `n` (1-based) of the join — the file's own line, past its frontmatter;
@@ -64,7 +67,7 @@ export function locate(parts, n, dir = SPEC_DIR) {
  *  the join never runs one part's last line into the next's heading) with no carriage return.
  *  The first is the front, `00-…`. Every other opens with its one `## ` heading: `01-…` to `89-…`
  *  are the numbered sections, each headed with its own number (`02-…` opens `## 2. `), numbered
- *  1, 2, 3 … with none missing or repeated, so the name order is the spec's order; `90-…` on are
+ *  1, 2, 3 … with none missing (except retired sections) or repeated; `90-…` on are
  *  the unnumbered appendices, each prefix with its own heading (`APPENDICES`). The front holds
  *  no numbered section. */
 export function partProblems(parts) {
@@ -85,7 +88,12 @@ export function partProblems(parts) {
     const numbered = /^## (\d+)\. /.exec(p.text);
     if (prefix === 0) out.push(`${p.path}: only the front is named 00-…`);
     else if (prefix < 90) {
-      if (prefix !== next) out.push(`${p.path}: the numbered parts run 01, 02, 03 … with none missing or repeated; this one should be ${String(next).padStart(2, '0')}-…`);
+      if (RETIRED_SECTIONS.has(prefix)) {
+        out.push(`${p.path}: section ${prefix} is retired and must not be reused`);
+        continue;
+      }
+      while (RETIRED_SECTIONS.has(next)) next++;
+      if (prefix !== next) out.push(`${p.path}: the numbered parts run 01, 02, 03 … with none missing (except retired sections) or repeated; this one should be ${String(next).padStart(2, '0')}-…`);
       if (!numbered || Number(numbered[1]) !== prefix) out.push(`${p.path}: a numbered part opens with its own number, \`## ${prefix}. \``);
       next = prefix + 1;
     } else if (numbered) out.push(`${p.path}: a part named 90-… or later is an appendix, with no section number`);

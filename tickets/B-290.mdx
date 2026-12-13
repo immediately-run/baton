@@ -15,7 +15,7 @@ topics:
   - baton
   - simplification
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/870]
 depends_on:
   - B-501
   - B-502
@@ -35,7 +35,7 @@ ticket or deliverer is built. Tests: `B-175.check-conclusions`, `B-169.security-
 `S-BTN-189.repository-policy`, `S-BTN-198.retirement`, `S-BTN-77.host-allowlists`,
 `policy.test.ts` and `cli.test.ts`.
 
-**Spec:** [BATON_SPEC §10](../spec/BATON_SPEC/10-checks.md#sec-10) ([R-BTN-114](../spec/BATON_SPEC/10-checks.md#sec-10), [R-BTN-153](../spec/BATON_SPEC/10-checks.md#sec-10), [R-BTN-115](../spec/BATON_SPEC/10-checks.md#sec-10)), [§1](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) ([R-BTN-66](../spec/BATON_SPEC/01-what-baton-is.md#sec-1), the `checks` setting),
+**Spec:** [R-BTN-114 (retired)](../spec/history/B-290.md#retired-requirements), [R-BTN-153 (retired)](../spec/history/B-290.md#retired-requirements), [R-BTN-115 (retired)](../spec/history/B-290.md#retired-requirements), [§1](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) ([R-BTN-66](../spec/BATON_SPEC/01-what-baton-is.md#sec-1), the `checks` setting),
 [§12.7](../spec/BATON_SPEC/12-security.md#sec-12-7) (`check_app_id`), [§12.8](../spec/BATON_SPEC/12-security.md#sec-12-8) ([R-BTN-188](../spec/BATON_SPEC/12-security.md#sec-12-8), the `outbox.forge-check` knob and the `attestations`
 row's `std:checks@1`), [§13](../spec/BATON_SPEC/13-data-model.md#sec-13), [§14](../spec/BATON_SPEC/14-api.md#sec-14), [§15](../spec/BATON_SPEC/15-verification.md#sec-15) ([S-BTN-68](../spec/BATON_SPEC/15-verification.md#scenarios), [G-BTN-93](../spec/BATON_SPEC/15-verification.md#gates)).
 
@@ -116,3 +116,5 @@ entry. It depends on all three, so it is not claimable until they are done.)_
 _(2026-12-08: the owner's ruling 6 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), F1 and F3, "Both"; B-560): one `approvers` list replaces `approvers.members` and `approvers.policy` (R-BTN-188, which names the built two lists until B-560), and `pushers`, `runner_pushers`, `human_identity`, `code_repos` and `scope_policy` become policy knobs, the identities as one `forge_identities` list with a class. So the plan, Trust and Invariants name `approvers`.)_
 
 _(2026-12-08: rules re-read: R-BTN-188)_
+
+_2026-12-12: available, https://github.com/immediately-run/baton/pull/870._
