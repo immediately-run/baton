@@ -26,7 +26,8 @@ import { pointerAllowed } from './contractPointers';
 import { GIT_EVIDENCE_TYPE, type BoardPayload, type PostedAttestation } from './board';
 import { forgeCoordinates, homeForgePath, repositoryOf, transcriptReposOf } from './registry';
 import { GATE_CODES, GATE_ORDER, gatesFor, type GateContext, type GateLeg, type GateTicket, type GateVerdict, type Phase } from './gates';
-import { extendsPath, graphOf, leaves, resolveLeg, resolveStation, type Graph, type Step } from './graph';
+import { END_DETAIL_MAX } from './text';
+import { extendsPath, graphOf, leaves, resolveLeg, resolveStation, type Graph, type Leg, type Step } from './graph';
 import type { OutsideWork } from './outsideWork';
 import { baseChain, PATTERN_STEPS_MAX, schemaRefs, unboundedAt, validate, type Schema } from '../shared/schema.mjs';
 import type { Seen, Stations } from './stations';
@@ -76,7 +77,7 @@ export interface Ctx {
   random: Random;
   /** Where each ticket is, and its course's graph (R-BTN-70). */
   stations: Stations;
-  questions?: Pick<import('./questions').Questions, 'fromRun'>;
+  questions?: Pick<import('./questions').Questions, 'fromRun' | 'fromEnd'>;
   outsideWork?: Pick<OutsideWork, 'displaced' | 'capture' | 'evidence' | 'finish' | 'queue' | 'pending' | 'restore' | 'refreshRetry' | 'retryAfterArrival'>;
   /** The owners' bars and settings (R-BTN-66, R-BTN-67). */
   admin: Admin;
@@ -2305,10 +2306,19 @@ export class Claims {
       throw new BatonError('claim-ended', `the claim already ended (${c.status}: ${c.end_reason})`);
     }
     if (e.end_reason !== 'released:leg-timeout') this.refuseDeliveredTimeout(runnerId, c.ticket_id);
-    const { reached, finished: traversed } = this.restingAt(c, e);
     const g = c.course_id ? this.stations.graph(repositoryOf(c.ticket_id), c.course_id) : null;
     const endingRun = this.runningLeg(c.id);
     const leg = g && endingRun ? resolveLeg(g, endingRun.leg) : null;
+    const departure = g && endingRun ? resolveStation(g, endingRun.from_station) : null;
+    const personLeg = leg ? g?.legs.get(leg)?.needsPerson : undefined;
+    const person = personLeg ? g?.legs.get(personLeg) : undefined;
+    // R-BTN-195: the graph, not the runner's `next`, chooses who is asked.
+    const position = person && departure ? this.item(c.ticket_id)?.station : null;
+    const ask = e.end_reason === 'released:cannot-finish:spec' && e.error?.type === 'error.needs-person'
+      && this.c.questions && personLeg && person?.person && departure && person.from.includes(departure)
+      && endingRun?.run_id && position?.station === departure
+      ? { leg: personLeg, def: person, runId: endingRun.run_id, detail: e.error.message.slice(0, END_DETAIL_MAX) } : null;
+    const { reached, finished: traversed } = ask && departure ? { reached: departure, finished: false } : this.restingAt(c, e);
     const dependency = e.outputs.find((o) => o.schema === TICKET_DEPENDENCY_SCHEMA);
     if (dependency) {
       const contract = g ? this.contract(c.id, g).graph : null;
@@ -2376,7 +2386,7 @@ export class Claims {
     // R-BTN-202 (B-248): an end finishing a leg run under a local order records its provenance
     // on the end's event, as an advance does.
     const localOrder = e.local_order && (finished || e.unsupported) ? { leg: this.runningLeg(c.id)?.leg ?? null, ...e.local_order } : null;
-    this.finish(c.id, c.ticket_id, e.status, e.end_reason, `runner:${runnerId}`, { ended_at_sha: e.ended_at_sha, detail: e.detail, error: e.error, reached, finished, closesTicket: e.status === 'completed' && finished && !!leg && !!g?.ends.has(reached), evidence: e.ended_at_sha ?? (endingRun?.leg === 'review' ? e.verdict_ref : null), next: e.next, localOrder });
+    this.finish(c.id, c.ticket_id, e.status, e.end_reason, `runner:${runnerId}`, { ended_at_sha: e.ended_at_sha, detail: ask?.detail ?? e.detail, error: e.error, reached, finished, closesTicket: e.status === 'completed' && finished && !!leg && !!g?.ends.has(reached), evidence: e.ended_at_sha ?? (endingRun?.leg === 'review' ? e.verdict_ref : null), next: ask?.leg ?? e.next, localOrder, ask });
     if (e.status === 'completed' && finished && e.end_reason === 'done') this.c.blocks.positionChanged(c.ticket_id);
     if (e.unsupported) this.c.conditions.unsupported(c.ticket_id, c.id, endingRun, e.unsupported);
     return { ok: true, ...(sessionUrlDropped != null ? { session_url_dropped: sessionUrlDropped } : {}) };
@@ -2645,7 +2655,7 @@ export class Claims {
    *  `from` (R-BTN-71), open activities close `abandoned` (§6.9), the resume record is written
    *  for every end (R-BTN-24), and the end is logged. */
   private finish(claimId: number, ticketId: string, status: 'completed' | 'released' | 'reaped', reason: string, actor: string,
-    opts: { ended_at_sha?: string | null; fence?: { incarnation: number; deadline?: number } | null; detail?: string | null; error?: End['error']; reached?: string | null; finished?: boolean; closesTicket?: boolean; evidence?: string | null; next?: string | null; localOrder?: { leg: string | null; by: string; ran_at: string } | null } = {}) {
+    opts: { ended_at_sha?: string | null; fence?: { incarnation: number; deadline?: number } | null; detail?: string | null; error?: End['error']; reached?: string | null; finished?: boolean; closesTicket?: boolean; evidence?: string | null; next?: string | null; localOrder?: { leg: string | null; by: string; ran_at: string } | null; ask?: { leg: string; def: Leg; runId: string } | null } = {}) {
     const now = this.c.now();
     const c = this.rows<{ station: string; runner_id: number; credential_id: string; course_id: string | null; fence_deadline: number | null }>(
       `SELECT c.station, c.runner_id, c.course_id, c.fence_deadline, r.credential_id FROM claims c JOIN runners r ON r.id = c.runner_id WHERE c.id = ?`, claimId)[0];
@@ -2693,12 +2703,13 @@ export class Claims {
     // §13 step 3: a legacy claim that ends takes its adoption request with it.
     this.exec('DELETE FROM adoptions WHERE claim_id = ?', claimId);
     this.writeResume(claimId, reason, now, opts.next ?? null);
+    if (opts.ask) this.c.questions?.fromEnd(ticketId, opts.ask.leg, opts.ask.def, opts.ask.runId);
     // R-BTN-75 as amended by R3-1254 (B-26): an end is never an unblocking — the claim held the
     // ticket, so nothing clears here — but one that leaves the ticket blocked (a backoff
     // started, a decision posted while held) logs `blocked`, which wakes no one.
     this.c.blocks.held(ticketId, false);
-    if (status === 'completed' || this.override(ticketId)?.hold_reason === 'parked') {
-      // A completion needs no retry, and an end cannot reopen an owner's parked retry.
+    if (opts.ask || status === 'completed' || this.override(ticketId)?.hold_reason === 'parked') {
+      // A routed question and a completion need no retry; an end cannot reopen a parked retry.
     } else if (reason === 'released:cannot-finish:contract-input') {
       this.hold(ticketId, 'non-retryable:contract-input', 'baton', { claim_id: claimId, detail: opts.detail ?? null });
       this.c.conditions.raiseCore('baton.contract', { ticket: ticketId, reason: 'non-retryable:contract-input' });

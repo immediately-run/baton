@@ -7,7 +7,7 @@ export { DECISION_TYPE_NAME, OWNER_QUESTION_SCHEMA, REVIEW_QUESTION_SCHEMA } fro
 // refused with `invalid-params` naming the field, never trimmed into shape.
 import { BatonError, RECOMMENDED_CLIENT } from './http';
 import { gitPointer, S3_POINTER } from './contractPointers';
-import { FREE_TEXT_MAX, isFreeText } from './text';
+import { END_DETAIL_MAX, FREE_TEXT_MAX, isFreeText } from './text';
 import { COURSE_ID, RESOURCE_NAME } from './course';
 import { CONDITION_TYPE, CONDITION_TYPE_MAX, RESTART_ID, SEVERITIES, isCoreOnly, restartFault } from './conditionTypes';
 import { parseSchemaId, VALUE_MAX_BYTES } from '../shared/schema.mjs';
@@ -1012,7 +1012,7 @@ export function checkEnd(body: unknown): End {
   const reached = optional(b.reached, matches(COURSE_ID, 'reached')) ?? null;
   if (suspended_at && reached && reached !== suspended_at) bad('reached', `a suspended:${suspended_at} end rests at ${suspended_at}`);
   const next = optional(b.next, matches(COURSE_ID, 'next')) ?? null;
-  const detail = b.detail === undefined || b.detail === null ? null : isFreeText(b.detail, 200) ? (b.detail as string) : bad('detail', 'must be §10.4 free text of at most 200 characters');
+  const detail = b.detail === undefined || b.detail === null ? null : isFreeText(b.detail, END_DETAIL_MAX) ? b.detail : bad('detail', `must be §10.4 free text of at most ${END_DETAIL_MAX} characters`);
   const unsupported = reason === 'released:unsupported'
     ? isProtocolEntry(b.unsupported) ? b.unsupported : bad('unsupported', 'must be a name@version of at most 112 characters')
     : b.unsupported === undefined ? null : bad('unsupported', 'only a released:unsupported end carries an entry');

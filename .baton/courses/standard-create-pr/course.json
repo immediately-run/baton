@@ -157,6 +157,7 @@
       ],
       "max_runs": 30,
       "max_duration": 10800,
+      "needs_person": "decide",
       "inputs": {
         "answer": {
           "from": "decide.answer",

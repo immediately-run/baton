@@ -217,14 +217,21 @@ describe('the standard courses (R-BTN-131)', () => {
   });
 
   it('implement and fix explain how to ask the owner, and distinguish dismissal from no answer (B-325, S-BTN-222)', () => {
-    for (const leg of ['implement', 'fix']) {
-      const text = readFileSync(join(instructionsDir('create-pr'), `${leg}.md`), 'utf8');
+    for (const [leg, path] of [
+      ['implement', join(instructionsDir('create-pr'), 'implement.md')],
+      ['fix', join(instructionsDir('create-pr'), 'fix.md')],
+      ['fix', join(__dirname, '../../.baton/courses/create-pr/legs/fix.md')],
+    ]) {
+      const text = readFileSync(path, 'utf8');
       expect(text).toContain('Ask the owner only when blocked');
       expect(text).toMatch(/decision only the owner can make,[\s\S]*the spec, `docs\/context\/` and the PR thread/);
       expect(text).toMatch(/question tool\. Ask one question at a time,[\s\S]*recommend one\. Wait for the answer in the foreground/);
       expect(text).toContain('do not raise it yourself');
       expect(text).toContain('**Owner answers**');
-      expect(text).toMatch(/cancelled or dismissed[\s\S]*reading the spec supports best/);
+      if (leg === 'fix') {
+        expect(text).toMatch(/unavailable or denied, or the question is cancelled or dismissed[\s\S]*or proceed on a guess\. Push any finished work, then exit 0 with\s+`needs-person <question>` as the last line/);
+        expect(text).not.toContain('reading the spec supports best');
+      } else expect(text).toMatch(/cancelled or dismissed[\s\S]*reading the spec supports best/);
       expect(text).toMatch(/nobody answers[\s\S]*`deadline_s`[\s\S]*offers the ticket again if retries remain/);
     }
   });
