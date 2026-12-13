@@ -236,6 +236,17 @@ describe('the standard courses (R-BTN-131)', () => {
     expect(createPrLegDifferences(own, standard), 'Run node scripts/write-standard-sources.mjs to refresh copied leg files').toEqual([]);
   });
 
+  it("Baton's create-pr graph matches the copied stubs' question contracts (S-BTN-389)", () => {
+    const graph = (course: string) => JSON.parse(readFileSync(join(__dirname, '..', '..', '.baton', 'courses', course, 'course.json'), 'utf8'));
+    const own = graph('create-pr');
+    const standard = graph('standard-create-pr');
+    for (const leg of ['run-tests', 'review', 'merge']) {
+      expect(own.legs[leg].outputs, leg).toEqual(standard.legs[leg].outputs);
+    }
+    expect(own.legs.decide.question_from).toEqual(standard.legs.decide.question_from);
+    expect(own.legs.decide.options).toEqual(standard.legs.decide.options);
+  });
+
   it("regeneration refreshes stale and missing create-pr legs without replacing Baton's graph or instructions (S-BTN-105, B-526)", async () => {
     const root = mkdtempSync(join(tmpdir(), 'baton-standard-sources-'));
     try {
