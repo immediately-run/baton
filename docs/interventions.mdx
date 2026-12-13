@@ -3908,3 +3908,47 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the owner asked why ticket files still move when Baton uses Dibber, which closes them in place. B-557 (#805, landed 2026-12-12 13:11) removed the `archive` leg that `git mv`ed a merged ticket into `tickets/archive/`. At 18:24 the same day a supervising session's commit `5450eb354` ("Close 52 merged tickets: archive their files") set `status: done` and renamed 52 files, B-557's own included, one minute before `15247e761` moved the sync onto a Baton with B-557. Nothing told an agent that tickets no longer move: `DEVELOPMENT.md` still said "A finished one moves to `tickets/archive/`", and no check refused a rename. The renames broke links that a later merge carried onto `main` (#863, the 10:40 entry)
 - **Resolution:** a PR that corrects `DEVELOPMENT.md` and the self-hosting plan, adds the rule to `CLAUDE.md` and to *The supervising agent* in `AGENTS.md`, and adds `scripts/check-ticket-moves.mjs` to `npm run check:tickets` (which CI runs) and `check:static`: it fails a change that renames or deletes a ticket file or adds one under `tickets/archive/`. The 52 moved files stay where they are: moving them back would break the links written since
 - **Autonomous handling:** the check refuses the move at the PR; Baton recording completion is B-557. No ticket yet for links into `tickets/archive/` that a check could resolve
+
+## 2026-12-13 17:00 — The owner's decision packet answered; six tickets filed, two re-filed fresh
+
+- **Host:** none (a Claude Code cloud session, with the owner answering each question in it)
+- **Tickets:**
+  - Answered: B-427, B-428, B-406, B-513, B-465 (fix-questions); B-271, B-549, B-298, B-505 (review-questions); B-545, B-477, B-371 (review-round caps); B-462 (`decide-1`).
+  - Confirmed: B-159, B-162, B-164, B-243, B-517.
+  - Filed: B-599 to B-604.
+- **Why it was needed:** the 08:56 entry's stranded owner decisions. A sync posted them at the 2026-12-12 13:13 decide cutover, and the Needs-you read does not list them (B-524). Three were already answered when the session reached them: B-25, B-189 and B-452.
+- **Resolution:** each answer went through Baton:
+  - Fix and review questions and the round caps through `POST /v1/owner/baton/tickets/<id>/resolve`.
+  - The confirms and B-462 as `std:decision@1` attestations.
+  - Each ruling also went in plain words on the ticket's PR, for the leg that reads it.
+  - B-477's and B-371's `baton.stalled` holds were retried so the granted round runs.
+
+  Decided:
+  - B-427: the merge leg fast-forwards `main` to the tested candidate.
+  - B-428 and B-545: their criteria that wait on B-524 and B-544 move to those tickets.
+  - B-513: goes ahead now that the sync pin reads a sourced course.
+  - B-298: drops its per-ticket notes.
+  - B-477 and B-371: one more round each, scope fixed to the open findings.
+  - B-462: deferred until B-427 and B-603.
+
+  Closed: #578 (B-406, overtaken by B-557). Re-filed fresh: B-465 as B-599 and B-406's remainder as B-604, since Baton cannot restart a ticket from its course's start once its PR is closed. New tickets: B-600, history fragments in the stale-rule report; B-601, B-549's cutover; B-602, routed draft promotion; B-603, check evidence bound to the candidate.
+- **A limit met:** a sync-posted `review-question` takes `option-<k>-<key>` ids, and no owner read shows their labels. The session matched each answer to the order the reviewer wrote the options in, and wrote the ruling on the PR in case the order differs.
+- **Autonomous handling:**
+  - B-524: posted decisions become `decide` legs, whose options carry labels.
+  - No ticket yet for restarting a ticket from its course's start once its PR is closed. Re-filing loses the ticket's history.
+
+## 2026-12-13 18:10 — #587, #662 and #890 merged by hand under the owner's standing approval
+
+- **Host:** none (a Claude Code cloud session)
+- **Tickets:** B-404 (#587), B-452 (#662); none for #890 (the 17:00 entry's tickets)
+- **Why it was needed:** the owner asked in the session to "merge the clean, green PRs that are open now". #587 and #662 were approved at their current heads, but their merge legs were held, because both change `.baton/`. #890 was this session's tickets PR.
+- **Resolution:**
+  - Checked each PR merged with the current `main`, in a scratch worktree, before merging it. `check:wiki`, `check:spec`, `check:api`, `check:tickets`, `model:links`, `typecheck` and `link-spec-refs --check` all passed, and `write-standard-sources.mjs` changed nothing.
+  - Merged with the forge's expected-head check: #587 at `ee7b5fcab`, #662 at `a6f501616`, then #890 at `509e40f2f`, after rechecking it on the new `main`.
+  - Merged by hand later the same session, at the owner's word: #645 (B-399) at `839b8361a`, after `accept` and the same checks on `main`.
+  - Not merged:
+    - #885 (B-522): its merge leg was running, then the PR went conflicting.
+    - #677 (B-492): green and clean, but its last review asked for changes and the fix is not yet re-reviewed. Merging would skip the review gate.
+    - #574: conflicting.
+    - #696 and #881: red.
+- **Autonomous handling:** B-474 and B-598 (the merge leg lands a control-path PR, or asks the owner); B-599 (the merge decided in code from Baton's record).
