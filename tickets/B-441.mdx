@@ -2,8 +2,8 @@
 title: "B-441 — B-131's remaining work under the stage-2 forge gate: what is left, and retire Baton's broker reads"
 id: B-441
 project: baton
-status: available
-updated: 2026-12-01
+status: superseded
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -56,3 +56,13 @@ No credential is added. The gate's is Fieldhouse's, and a human runs anything wi
 _filed 2026-12-01. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
 
 _2026-12-01: corrected (an adversarial read of the filed text, 2026-12-01, checked against `main`; the owner's word to correct the four tickets: "Yes"). `repos:` is baton alone, since a ticket's merge waits for a merged PR in every repository it names (`mappedMerges`). Item 4 is B-445's. Retiring was the supervisor's reading of the owner's choice of the gate; asked the same day, the owner: "ok to both" (this and B-443 as a spec ticket)._
+
+_(2026-12-08: superseded by B-562. The owner, 2026-12-08, in a Claude Code session acting on the [complexity review](../docs/review/2026-12-08-complexity-review.mdx) (finding G2), chose "Retire read" (ruling 8): the host forge broker read and its key retire, B-131 closes as superseded, and Fieldhouse's forge gate keeps reading its own file. Where each item went:_
+
+- _Item 1, B-131's items 1 to 3 and 5 against the gate: done in B-131's supersession note of 2026-12-08, each item to its FIELDHOUSE_SPEC rule (R-FH-90, R-FH-91, R-FH-11, R-FH-95) or retired by ruling 8._
+- _Item 2, retiring Baton's broker reads, `BATON_FORGE_BROKER_KEYS`, the calls and `forgeProof`, and their §12.9 text: B-562 item 1 (code); the spec text is retired by the amendment of 2026-12-08 (§12.9; the box is the forge gate on both sides, B-562 item 2)._
+- _Item 3, the forge-proof guard (#523) and its tests: B-562 item 1._
+- _Exit criterion "the PR says, for each of B-131 items 1 to 3 and 5, what the gate covers": B-131's note of 2026-12-08._
+- _Exit criterion "the broker reads and their keys, calls and spec text are gone; either route answered as unknown": B-562's first exit criterion._
+- _Exit criterion "`npm test` and `npm run typecheck` green": B-562's second._
+- _Invariants: the hand-off one is B-562's; "no long-lived forge credential reaches a VM" is R-FH-11's, unchanged._)_

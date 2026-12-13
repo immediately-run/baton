@@ -1,0 +1,9 @@
+---
+title: B-392 review round 6
+description: Disposition of the last history blocker and the intervening test timeouts.
+---
+
+Reviewed `ab40aa27cdcfdde68f69cf25579f18be85aa789b` ([forge review](https://github.com/immediately-run/baton/pull/628#pullrequestreview-6189640969)). Verdict: [changes requested](https://github.com/immediately-run/baton/pull/628#issuecomment-7412612835).
+
+- [Blocking: B-300 history still omitted R-BTN-138](https://github.com/immediately-run/baton/pull/628#discussion_r4800284533). The owner-supplied correction landed in `3604d402`; the [thread reply](https://github.com/immediately-run/baton/pull/628#discussion_r4802472745) confirms the stale-rule guard now finds the B-300 amendment.
+- The replay finding stayed closed, and option **a** remained the recorded scope decision. Two S-BTN-12 gate timeouts did not recur on the [base and candidate reruns](https://github.com/immediately-run/baton/pull/628#issuecomment-7415352158); the merge leg rechecked the green forge check on the approved head.

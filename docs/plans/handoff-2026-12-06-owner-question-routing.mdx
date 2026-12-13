@@ -1,0 +1,79 @@
+---
+title: "Handoff — a question for the owner is a person leg, 2026-12-06"
+description: "Legs that need the owner's choice strand tickets: six were closed at fixed or held on retries in two days. The spec's one primitive for asking a person (R-BTN-116) is unused by create-pr, and the built questions sit on retired posted decisions. The proposal is written; this session turns it into a spec amendment and tickets."
+tags: [plans]
+order: 64
+---
+
+# Handoff — a question for the owner is a person leg
+
+The bering supervising session (`45577a3d`) wrote this on 2026-12-06 at the owner's request: "let
+me tackle this spec amendment in a dedicated session". The proposal is written:
+[`spec/proposals/owner-question-routing.md`](../../spec/proposals/owner-question-routing.md). It
+replaces the routing half of
+[the 2026-12-03 owner-questions handoff](handoff-2026-12-03-owner-questions.mdx), which no session
+took up; that handoff's delivery half (decision packets, urgent pushes) stays a separate topic.
+
+## In one paragraph
+
+The spec chose one way to ask a person: a person leg (R-BTN-116), answered by a
+`std:decision@1`. It retired posted decisions (R-BTN-78) on 2026-11-01. create-pr has no person
+leg; B-437 and B-449 later built the review and fix questions as posted decisions, which the sync
+must place in time. It often does not: a fix runs before the question exists (B-400, B-371,
+B-501), or a fix ends with no next leg and Baton closes the ticket at `fixed` (B-394, B-56,
+B-492, and B-380 earlier). The proposal puts a person leg `decide` in create-pr, routes to it in
+the arrival's transaction, takes its question from the asking leg's output, and retires the
+posted questions.
+
+## What this session does
+
+1. **Read.** `CLAUDE.md`, `docs/context/` (including
+   [spec-writing](../context/spec-writing.mdx)), `spec/BATON_SPEC.md`'s index, then:
+   - §6.4 R-BTN-116, §5.3 R-BTN-205 and R-BTN-83, §1 R-BTN-39, §5.8 R-BTN-131, §7.1 R-BTN-160 and R-BTN-195,
+     §7.3 R-BTN-163, §4.4's board post, R-BTN-181, R-BTN-191 and R-BTN-194;
+   - [`91-decisions.md`](../../spec/BATON_SPEC/91-decisions.md) and R-BTN-78's retirement in
+     `spec/BATON_SPEC_HISTORY.md` (search "R-BTN-78");
+   - the archived tickets B-437, B-449 and B-166, and the open B-351, B-352 and
+     [B-447](../../tickets/B-447.mdx);
+   - `src/defaults/review-question.ts`, `src/defaults/course-pr.ts` (the review and fix
+     question placement, `fallback()`), `src/defaults/stub-runtime.ts` (`positionOf`, `mayWait`,
+     `mustPush`), `src/core/blocks.ts` (`ticket_decisions`), `src/core/course.ts` (person legs);
+   - `docs/standard-courses.mdx` on `review-question-<n>` and `fix-question-<n>`, and create-pr's
+     `review.md` and `fix.md`.
+2. **Verify the two open facts** in the proposal's *To verify*: why no `review-question-<n>` opened
+   on B-400, B-371 and B-501, and which `fallback()` condition failed on B-394. Read-only:
+   Baton's ticket history (`baton ticket history`, with the key this session is given) and the
+   code. Correct the proposal where the facts differ.
+3. **Put the decisions to the owner** (D1–D6), one at a time, with the recommendation. Record
+   each answer in the proposal's *Decisions* with the date and the owner's words.
+4. **Write the spec amendment** in the section files that own each rule, one home per statement:
+   R-BTN-116 (person leg queued by a leg's result before the selector; `question_from`),
+   R-BTN-131 and `docs/standard-courses.mdx` (create-pr's `decide`), §4.4 (drop
+   `stations[].decisions`), R-BTN-163 (core's own decisions in one place), R-BTN-195 or R-BTN-160
+   (`needs_person`, if D5 says so), a `BATON_SPEC_HISTORY.md` entry with the owner's rulings, then
+   `npm run spec:index`.
+5. **Draft the tickets** (ids from `node cli/baton.mjs tickets next ticket`, each citing the spec
+   by relative links as `CLAUDE.md` says, each naming its `S-BTN-n` scenarios): at least the
+   person leg and routing (Parts 1–3), the no-next and `needs_person` routes (Part 4), the
+   retirement and migration (Part 5), and the reopening of the stranded tickets.
+6. **One PR** with the amended proposal, the spec change and the tickets. Run every check after
+   vitest (`check:spec`, `check:wiki`, `link-spec-refs --check`, `tickets check`, `model:links`,
+   `check:api`, `lint`) and `npm test` if code changed. **Do not merge it:** the owner decides.
+
+## Hands off
+
+- Never act on a live Baton, keys, runners or `.github/` beyond what the owner grants this
+  session. Reading ticket history is fine; answering, retrying or reopening is not.
+- The stranded tickets B-394, B-400, B-56, B-371 and B-492 stay as they are; reopening them is
+  the owner's (the bering session asks for it in every report). B-501 is merged.
+- The bering supervising session keeps the runner, hand merges and records. Tell it, through the
+  owner, when the PR is ready.
+
+## Where things stand (2026-12-06)
+
+| Ticket | Ended | Why |
+|---|---|---|
+| B-394, B-56, B-492 | `suspended:fixed`, no next leg; `baton.missing-next` | fix found only the owner's findings, pushed nothing |
+| B-400, B-371 | the same | review answered `owner`; fix ran before any question opened |
+| B-501 | `error.blocked`, `baton:retries`; landed by hand (#679) | the same race; the owner answered in a supervising session |
+| B-380 | the same as B-394, on 2026-12-03 | see the 2026-12-03 handoff |

@@ -22,7 +22,10 @@ const PREBUILT = {
   ...Object.fromEntries(Object.keys(CLI_ENTRIES).map((name) => [name,
     `export * as default from ${JSON.stringify(`${name}:namespace`)};`,
   ])),
-  'bundle.mjs': `const ENTRIES = { 'src/local/testCourse.ts': () => import(${src('src/local/testCourse.ts')}) };
+  'bundle.mjs': `const ENTRIES = {
+  'src/local/testCourse.ts': () => import(${src('src/local/testCourse.ts')}),
+  'src/runner/archiveRefused.ts': () => import(${src('src/runner/archiveRefused.ts')}),
+};
 export async function bundleLocal(entry) {
   const load = ENTRIES[entry];
   if (!load) throw new Error(\`build-cli: \${entry} is not prebuilt — add it to scripts/build-cli.mjs\`);

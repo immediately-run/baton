@@ -1,0 +1,18 @@
+---
+title: B-415 review round 1
+description: Temporary break-glass cleanup, OpenSSH enrollment inputs, and recovery test order.
+---
+
+[Round 1](https://github.com/immediately-run/baton/pull/803#pullrequestreview-6269479718)
+reviewed `aa1839b15aecd5763e32301d83347bc528e004d3`. Verdict:
+[changes](https://github.com/immediately-run/baton/pull/803#issuecomment-7566249830).
+
+- [Blocking: Remove the temporary host key on abort](https://github.com/immediately-run/baton/pull/803#discussion_r4863834762).
+  Fixed: restore and verify the previous instance-wide key list on every exit from the temporary step,
+  including refusal, unknown outcome, or abandonment. Keep runners paused if cleanup cannot be verified.
+- [Should-fix: Document the enrollment inputs](https://github.com/immediately-run/baton/pull/803#discussion_r4863834776).
+  Fixed: show the OpenSSH generation command and distinguish its attestation blob and exact challenge
+  from the public key and attester certificate.
+- [Should-fix: Follow the published recovery order in the test](https://github.com/immediately-run/baton/pull/803#discussion_r4863834814).
+  Fixed: S-BTN-192 enrolls with the original host list and shows that enrollment alone does not grant
+  ownership authority, while retaining the unattested host-line refusal.

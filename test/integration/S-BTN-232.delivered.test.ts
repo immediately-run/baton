@@ -5,7 +5,7 @@
 // hold: the end is no failed attempt and holds nothing; Baton's record hands the sync the run's
 // `reached`, from which the station function places the ticket at `delivered` with the person leg
 // `confirm` queued, confirming the end; the evidence is on the ticket's history where the person
-// decides; the owner's `confirmed` queues archive, which closes at the end station;
+// decides; the owner's `confirmed` closes at the end station;
 // `filed` sends it back to implement, and a second delivered pass is placed after the loop.
 // Runs on both hosts.
 import { describe, it, expect, beforeEach } from 'vitest';
@@ -18,7 +18,6 @@ import { makeKey, type TestKey } from '../lib/sshKeys';
 const T0 = Date.parse('2026-11-17T09:00:00Z');
 const SHA = '8565aa7'.padEnd(40, 'c');
 const DETAIL = 'delivered at 8565aa7ccc: runner-main.test.ts 47 passed, typecheck clean';
-const CAP = 'runner:claim-evidence';
 let git: Git;
 let owner: TestKey;
 
@@ -39,7 +38,6 @@ async function synced(id: string) {
 const station = (local: string) => rows<{ station: string; next_leg: string | null }>('SELECT station, next_leg FROM ticket_stations WHERE ticket_id = ?', `docs:${local}`);
 const answer = (local: string, option: string) =>
   keyCall(owner, '/v1/repositories/docs/attestations', { type: 'std:decision@1', subject: { ticket: local }, value: { option } });
-const archiveRunner = () => register('vm-b', { ...INFERS, capabilities: [CAP], session_name: 's-archive' });
 
 /** A runner claims `local`'s implement and ends it as the stub's delivered answer does. */
 async function delivered(local: string, cred: 'vm-a' | 'vm-b' = 'vm-a', sha = SHA, detail = DETAIL) {
@@ -66,15 +64,11 @@ beforeEach(async () => {
 });
 
 describe('S-BTN-232 a ticket already delivered', () => {
-  it('rejects a git answer without settling the question, then queues archive for a compatible runner', async () => {
+  it('rejects a git answer without settling the question, then closes on the owner answer', async () => {
     const claim = await delivered('D-1');
     // An outcome, not a failure (R-BTN-122): no failed attempt, no backoff, no hold.
     expect(await rows('SELECT status, failed_attempt, ended_at_sha, end_detail FROM claims WHERE id = ?', claim))
       .toEqual([{ status: 'completed', failed_attempt: 0, ended_at_sha: SHA, end_detail: DETAIL }]);
-    // A later leg can carry a requirement without blocking this delivery or the owner question.
-    expect(await rows('SELECT leg, kind, ref FROM ticket_blocks WHERE ticket_id = ?', 'docs:D-1')).toEqual([
-      { leg: 'archive', kind: 'capability', ref: CAP },
-    ]);
     // Baton's record carries the station the run reached; the station function places the ticket.
     const { legs, st, posted } = await synced('D-1');
     expect(legs).toContainEqual(expect.objectContaining({ ticket: 'D-1', leg: 'implement', evidence: SHA, reached: 'delivered' }));
@@ -94,20 +88,15 @@ describe('S-BTN-232 a ticket already delivered', () => {
       value: { id: 'confirm-1', leg: 'confirm', option: 'confirmed', reached: 'confirmed' } }] })).status).toBe(200);
     expect(await station('D-1')).toEqual([{ station: 'delivered', next_leg: 'confirm' }]);
     expect(await rows(`SELECT 1 FROM ticket_history WHERE ticket_id = 'docs:D-1' AND kind = 'arrival-unapplied' AND json_extract(detail_json, '$.why') LIKE '%directly from a person%'`)).toHaveLength(1);
-    // The person confirms: archive, not another person leg, is now queued.
+    // The person confirms: no runner or git write follows.
     const res = await answer('D-1', 'confirmed');
     expect(res.status).toBe(200);
     expect(res.json).toMatchObject({ ok: true, reached: 'confirmed' });
-    expect(await station('D-1')).toEqual([{ station: 'confirmed', next_leg: 'archive' }]);
+    expect(await station('D-1')).toEqual([{ station: 'confirmed', next_leg: null }]);
     // The sync's next post, still reading the delivered run, does not undo the person's answer.
     expect((await synced('D-1')).posted.status).toBe(200);
-    expect(await station('D-1')).toEqual([{ station: 'confirmed', next_leg: 'archive' }]);
-    expect((await claimItem('vm-b', w.secret, { ticket_id: 'docs:D-1' })).json).toMatchObject({ code: 'not-eligible', rule: 4 });
-    const capable = await archiveRunner();
-    const { json: archive } = await claimItem('vm-b', capable.secret, { ticket_id: 'docs:D-1' });
-    expect(archive).toMatchObject({ station: 'confirmed', legs: ['archive'],
-      person_answer: { leg: 'confirm', option: 'confirmed', answered_by: expect.stringMatching(/^owner:/) },
-      previous_attempts: [{ ended_at_sha: SHA, detail: DETAIL }] });
+    expect(await station('D-1')).toEqual([{ station: 'confirmed', next_leg: null }]);
+    expect((await claimItem('vm-b', w.secret, { ticket_id: 'docs:D-1' })).json).toMatchObject({ code: 'not-eligible' });
   });
 
   it('the person sends it back: implement is queued again, and a second delivered answer is placed after the loop', async () => {
@@ -130,40 +119,23 @@ describe('S-BTN-232 a ticket already delivered', () => {
     expect(await station('D-1')).toEqual([{ station: 'delivered', next_leg: 'confirm' }]);
     expect(await withCore((core) => core.questions.needsYou())).toContainEqual(expect.objectContaining({ ticket_id: 'docs:D-1', leg: 'confirm' }));
     expect((await answer('D-1', 'confirmed')).status).toBe(200);
-    const w = await archiveRunner();
-    expect((await claimItem('vm-b', w.secret, { ticket_id: 'docs:D-1' })).json).toMatchObject({
-      legs: ['archive'], previous_attempts: [{ ended_at_sha: secondSha, detail: secondDetail }, { ended_at_sha: SHA }],
-    });
+    expect(await station('D-1')).toEqual([{ station: 'confirmed', next_leg: null }]);
   });
 
-  it.each(['owner', 'git'])('queues archive on upgrade only with an owner answer (legacy answer from %s)', async (source) => {
-    const { archive: _archive, confirm, ...legs } = CREATE_PR_COURSE.legs;
-    const { answer_source: _source, ...oldConfirm } = confirm;
-    const { archived: _archived, ...stations } = CREATE_PR_COURSE.stations;
-    git.registry = [course(4, 3, { course: { ...CREATE_PR_COURSE, end: ['merged', 'confirmed'], stations, legs: { ...legs, confirm: oldConfirm } } })];
-    expect((await git.post()).status).toBe(200);
+  it('retires the archive queue on upgrade without rewriting the owner answer', async () => {
+    const old = { ...CREATE_PR_COURSE, end: ['merged', 'archived'], stations: {
+      ...CREATE_PR_COURSE.stations, archived: { label: 'Archived' },
+    }, legs: {
+      ...CREATE_PR_COURSE.legs, archive: { from: ['confirmed'], to: 'archived' },
+    } };
+    git.registry = [course(4, 3, { course: old })];
+    expect(await git.post()).toMatchObject({ status: 200 });
     await delivered('D-1');
     expect((await synced('D-1')).posted.status).toBe(200);
-    if (source === 'owner') {
-      expect((await answer('D-1', 'confirmed')).status).toBe(200);
-    } else {
-      expect((await git.post({ attestations: [{ ticket: 'D-1', type: 'std:decision@1', ref: SHA,
-        value: { id: 'legacy-confirm', leg: 'confirm', option: 'confirmed', reached: 'confirmed' } }] })).status).toBe(200);
-    }
-    expect(await station('D-1')).toEqual([{ station: 'confirmed', next_leg: null }]);
+    expect((await answer('D-1', 'confirmed')).status).toBe(200);
+    expect(await station('D-1')).toEqual([{ station: 'confirmed', next_leg: 'archive' }]);
     git.registry = [course(5, 3, { course: CREATE_PR_COURSE })];
     expect((await synced('D-1')).posted.status).toBe(200);
-    if (source === 'git') {
-      expect(await station('D-1')).toEqual([{ station: 'delivered', next_leg: 'confirm' }]);
-      expect(await withCore((core) => core.questions.needsYou())).toContainEqual(expect.objectContaining({ ticket_id: 'docs:D-1', leg: 'confirm', asks: 'owner' }));
-      expect(await rows(`SELECT 1 FROM ticket_history WHERE ticket_id = 'docs:D-1' AND kind = 'question-answered'
-        AND json_extract(detail_json, '$.answered_by') = 'sync'`)).toHaveLength(1);
-      expect((await answer('D-1', 'confirmed')).status).toBe(200);
-    }
-    expect(await station('D-1')).toEqual([{ station: 'confirmed', next_leg: 'archive' }]);
-    const w = await archiveRunner();
-    expect((await claimItem('vm-b', w.secret, { ticket_id: 'docs:D-1' })).json).toMatchObject({
-      legs: ['archive'], person_answer: { option: 'confirmed' }, previous_attempts: [{ ended_at_sha: SHA }],
-    });
+    expect(await station('D-1')).toEqual([{ station: 'confirmed', next_leg: null }]);
   });
 });

@@ -1,6 +1,8 @@
+import { backoffMs } from '../core/backoff';
 import { randomBytes } from 'node:crypto';
 import { LEG_PROCESS, type Executor, type Handle, type SessionKind, type Brief } from './executor';
 import { msg } from './log';
+import { SessionLifecycle, startObserved } from './lifecycle';
 
 export const HOST_PLACEMENT_END = 'released:host-placement';
 export const HOST_CHECK_END = 'released:host-check';
@@ -26,8 +28,7 @@ export function isPlacementFailure(error: unknown): boolean {
       && /\b(?:placement (?:error|failed|failure|refused|unavailable)|no available nodes for placement)\b/i.test(message));
 }
 
-const FIRST_PROBE_MS = 5_000;
-const MAX_PROBE_MS = 120_000;
+const PROBE_BACKOFF = { first_s: 5, factor: 2, cap_s: 120 };
 const CHECK_TIMEOUT_MS = 30_000;
 
 /** Bound the wait, not the executor call. */
@@ -55,20 +56,41 @@ async function bounded<T>(signal: AbortSignal, call: () => Promise<T>, timeout =
 }
 
 export class Placement {
-  private outage: { next: number; delay: number; kinds: Set<SessionKind>; checks: Map<string, HostCheck> } | null = null;
+  private outage: { next: number; step: number; kinds: Set<SessionKind>; checks: Map<string, HostCheck> } | null = null;
   private previous: string | undefined;
   private generation = 0;
+  private readySessions = 0;
+  // Only the two latest distinct origins are needed to find readiness outside a ticket.
+  private readyOrigins: { ticket: string | null; generation: number }[] = [];
+  private readonly hostEnds = new Map<string, number>();
   private probeHandle: { handle: Handle; dispose?: () => void } | null = null;
   private probeCleanup: Promise<void> | null = null;
 
   constructor(
-    private readonly executor: Pick<Executor, 'placementHealth' | 'start' | 'stop'>,
+    private readonly executor: Pick<Executor, 'placementHealth' | 'start' | 'stop'> & Partial<Pick<Executor, 'api'>>,
     private readonly now: () => number,
     private readonly log: (line: string) => void,
   ) {}
 
   get paused(): boolean { return this.outage !== null; }
   get nextProbe(): number { return this.outage?.next ?? Infinity; }
+
+  sessionReady(ticket: string | null = null): void {
+    this.readyOrigins = [{ ticket, generation: ++this.readySessions }, ...this.readyOrigins.filter((r) => r.ticket !== ticket)].slice(0, 2);
+  }
+
+  lifecycleFailed(key: string, ticket: string, cause: string, check?: HostCheck): boolean {
+    const previous = this.hostEnds.get(key);
+    if (previous !== undefined && (this.readyOrigins.find((r) => r.ticket !== ticket)?.generation ?? 0) > previous) {
+      this.hostEnds.delete(key);
+      return true;
+    }
+    this.hostEnds.set(key, this.readySessions);
+    this.unavailable(cause, undefined, check);
+    return false;
+  }
+
+  legSucceeded(key: string): void { this.hostEnds.delete(key); }
 
   claimEnded(check?: HostCheck): void {
     const repeated = check != null && check.key === this.previous;
@@ -83,7 +105,7 @@ export class Placement {
       if (check) this.outage.checks.set(check.key, check);
       return;
     }
-    this.outage = { next: this.now() + FIRST_PROBE_MS, delay: FIRST_PROBE_MS, kinds: new Set(kind ? [kind] : []), checks: new Map(check ? [[check.key, check]] : []) };
+    this.outage = { next: this.now() + backoffMs(PROBE_BACKOFF, 1, 0.5), step: 1, kinds: new Set(kind ? [kind] : []), checks: new Map(check ? [[check.key, check]] : []) };
     this.log(`baton: ${reason}; not taking claims until ${check ? 'the host check passes' : 'executor placement recovers'}`);
   }
 
@@ -96,21 +118,30 @@ export class Placement {
   private probeSession(signal: AbortSignal): ProbeSession {
     return async (brief, run, dispose) => {
       let handle: Handle;
+      const lifecycle = new SessionLifecycle();
       try {
         signal.throwIfAborted();
-        handle = await this.executor.start({ brief });
+        handle = await this.startProbe(brief, lifecycle, dispose);
       } catch (e) {
-        dispose?.();
+        if (!this.probeHandle) dispose?.();
         throw e;
       }
       const probe = this.probeHandle = { handle, dispose };
+      let result: Awaited<ReturnType<typeof run>>;
       try {
         signal.throwIfAborted();
-        return await run(handle);
+        result = await run(handle);
       } finally {
         await this.stopProbe(probe);
       }
+      if (lifecycle.loss) throw new Error('the probe lost its session');
+      if (lifecycle.readyAt !== undefined) this.sessionReady();
+      return result;
     };
+  }
+
+  private startProbe(brief: Brief, lifecycle: SessionLifecycle, dispose?: () => void): Promise<Handle> {
+    return startObserved(this.executor, { brief }, lifecycle, (handle) => this.stopProbe(this.probeHandle = { handle, dispose }));
   }
 
   private trackCleanup<T>(cleanup: Promise<T>): Promise<T> {
@@ -123,13 +154,15 @@ export class Placement {
 
   private async probe(kind: SessionKind, checkout: string, homeScope: readonly string[], signal: AbortSignal): Promise<void> {
     signal.throwIfAborted();
-    const start = (async () => this.executor.start({ brief: {
+    const lifecycle = new SessionLifecycle();
+    const start = this.startProbe({
       kind, session_id: `${kind}-probe-${randomBytes(6).toString('hex')}`,
       checkout, paths: [], wrapper: LEG_PROCESS, env: {}, scope: [...homeScope],
-    } }))();
+    }, lifecycle);
     const cleanup = this.trackCleanup(start.then((handle) => this.stopProbe(this.probeHandle = { handle })));
     await bounded(signal, () => start);
     await bounded(signal, () => cleanup);
+    if (lifecycle.readyAt !== undefined && !lifecycle.loss) this.sessionReady();
   }
 
   /** After the claim loop stops, give an in-flight allocation one bounded chance to clean up
@@ -192,8 +225,7 @@ export class Placement {
       return false;
     } finally {
       if (outage && this.outage === outage) {
-        outage.delay = Math.min(outage.delay * 2, MAX_PROBE_MS);
-        outage.next = this.now() + outage.delay;
+        outage.next = this.now() + backoffMs(PROBE_BACKOFF, ++outage.step, 0.5);
       }
     }
   }

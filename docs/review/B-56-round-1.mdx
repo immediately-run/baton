@@ -1,0 +1,14 @@
+---
+title: B-56 review round 1
+description: Findings and disposition for the first review of the Conditions debugger.
+---
+
+[Baton #655](https://github.com/immediately-run/baton/pull/655) was reviewed at `c424de280a4dd76f644c64cb2fe3b4a4a3a800da`.
+The [review](https://github.com/immediately-run/baton/pull/655#pullrequestreview-6207122298) and
+[verdict](https://github.com/immediately-run/baton/pull/655#issuecomment-7448328103) asked for changes.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: Needs you drops typed prerequisites](https://github.com/immediately-run/baton/pull/655#discussion_r4814170196) | Fixed. The read uses the indexed ticket target and deduplicates dependents. S-BTN-131 covers legacy, unmet typed and satisfied typed prerequisites. |
+| [Blocking: no complete head-specific Quint report](https://github.com/immediately-run/baton/pull/655#discussion_r4814170201) | Answered on the thread. The ticket predates the decision to retire Quint as a check ([B-271](../../tickets/B-271.mdx), [#443](https://github.com/immediately-run/baton/pull/443)). The partial implementation run is not a complete report; the existing model changes and current CI checks are retained. |
+| [Should-fix: retry conditions count twice](https://github.com/immediately-run/baton/pull/655#discussion_r4814170204) | Fixed. The badge counts the visible list, while the unfiltered screen keeps the batch controls. The dashboard test covers both views. |

@@ -1,0 +1,13 @@
+---
+title: B-503 review round 2
+description: Approval after regression coverage was added for arrivals with an owners' conclusions map.
+---
+
+- Reviewed head: `fcf54696d9b458830b5571ab12e89a2905a29918`.
+- Forge review: [PR #685, round 2](https://github.com/immediately-run/baton/pull/685#pullrequestreview-6206688194).
+- Verdict: [approve](https://github.com/immediately-run/baton/pull/685#issuecomment-7447199622).
+
+No open findings. The regression added in `f5b2caf14fb494bd4a202a920024c5090a7e6dd0`
+installs an owners' conclusions map and verifies arrival at its success station without
+`exit_status` on advance, ordinary end, and stale-board recovery. Both end paths still
+require a later sync for confirmation. This closed the round-one blocker.

@@ -234,12 +234,12 @@ function ControlItem({ control, target, onDone }: { control: Control; target: Re
  *  `target` the ids the screen knows — they fill the routes' parameters and the inputs' fields of
  *  the same name — and `allowed` the read's own word where it carries one. Draws nothing when
  *  the session has no entry for the screen. */
-export function Controls({ view, target, allowed, label = 'Actions', onDone }: { view: string; target: Record<string, unknown>; allowed?: readonly string[] | null; label?: string; onDone?: (data: unknown) => void }) {
+export function Controls({ view, target, allowed, label = 'Actions', buttonLabel, onDone }: { view: string; target: Record<string, unknown>; allowed?: readonly string[] | null; label?: string; buttonLabel?: string; onDone?: (data: unknown) => void }) {
   const controls = useControls(view, target, allowed);
   if (controls.length === 0) return null;
   return (
     <div className="controls" role="group" aria-label={label}>
-      {controls.map((c) => <ControlItem key={`${c.entry.id} ${c.path}`} control={c} target={target} onDone={onDone} />)}
+      {controls.map((c) => <ControlItem key={`${c.entry.id} ${c.path}`} control={buttonLabel ? { ...c, label: buttonLabel } : c} target={target} onDone={onDone} />)}
     </div>
   );
 }

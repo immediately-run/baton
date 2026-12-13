@@ -1,0 +1,56 @@
+---
+id: B-542
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: "B-542 — An owner can wind a runner down after named tickets, which expedites them"
+depends_on: []
+order: 1321
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: "On 2026-12-07 the owner asked for bering's runner to be drained once six tickets were done, for a reboot. The supervisor expedited four of them and missed two, which then waited hours behind newer work. A wind-down that names tickets expedites them, sends the wind-down when they are done, and shows its progress."
+updated: 2026-12-07
+---
+
+**Brief:** the owner, 2026-12-07, in the bering supervising session, said yes to filing this, on why the reboot drain was slow ("What is the systematic fix for preventing this in the future?"). This line was written by that session's agent, so it is the owner's word only where Baton's record says a human landed it (R-BTN-194).
+
+**Spec:** [BATON_SPEC §6.9](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-9) (the `wind-down` message), [§6.8](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-8) (owner overrides: expedite).
+
+**Depends on:** none.
+
+**Related:** B-445 (a session kept through a wait survives a drain), the lesson in `docs/lessons.mdx` (2026-12-07, "A drain condition is a priority").
+
+### What happened
+
+- The owner, 2026-12-07: drain the runner once B-400, B-371 and B-521 to B-524 are done, so a reboot can apply a `/tmp` change.
+- B-521 to B-524 were expedited (#728); B-400 and B-371 were not until #741, and waited from about 11:00 to 15:00 behind tickets filed that morning.
+- The condition lived in a supervisor's memory note and its half-hourly checks, which did not read the tickets' states; nothing in Baton knew of it.
+
+### Plan
+
+1. **An owner's wind-down after tickets.** An owner names a runner (or a host) and a list of tickets. Baton expedites every listed ticket that is not already, in that order, and records the wind-down as pending.
+2. **Sent when they are done.** When every listed ticket is closed, or held by the owner and named as dropped from the list, Baton sends that runner the `wind-down` message (§6.9). Until then the runner claims as usual.
+3. **Shown.** The dashboard and the CLI show the pending wind-down, each ticket's position, and which are done.
+4. **Cancelled.** An owner can cancel it; expedites it set are left as they are.
+
+### Exit criteria
+
+- [ ] The spec names the wind-down after tickets in §6.9, with a scenario.
+- [ ] A CLI command and the dashboard set, show and cancel it.
+- [ ] `npm test` and `npm run typecheck` green.
+
+### Trust
+
+One new owner request: a wind-down naming a runner or host and tickets. Only an owner key may set or cancel it, signed like other owner overrides (§6.8); a runner cannot. Ticket ids are validated against the repository's live tickets before any write.
+
+### Invariants
+
+- §6.9: the `wind-down` message is unchanged; a runner drains exactly as on `SIGTERM`.
+- §6.8: the expedites it sets are ordinary owner expedites, visible and removable as any other.
+- R-BTN-39: a wind-down never moves a ticket's position.
+
+## Status
+
+_filed 2026-12-07 by the bering supervising session, on the owner's yes._

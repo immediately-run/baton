@@ -1,15 +1,18 @@
 // B-276 / R-BTN-30: rule metadata and scenario evidence. Both spec:index and check:spec
 // consume this ledger; neither reads the generated index as evidence.
 import { execFileSync } from 'node:child_process';
-import { lstatSync, readFileSync } from 'node:fs';
+import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 
-export const PENDING = 'spec/scenarios-pending.json';
+export const PENDING = 'spec/scenarios-pending';
+const LEGACY_PENDING = `${PENDING}.json`;
 const RULE = /^- \*\*(R-BTN-\d+(?: \/ R-BTN-\d+)*)\b(.*)$/;
 const LABEL = /^- \*\*([^*\n]+)\*\* \((R-BTN-\d+)\)(.*)$/;
 const TOKEN = /^`status: (built|partly|specified|retiring)((?: (?:R3|B)-\d+)*)`$/;
 const SCENARIO_ID = /^S-BTN-\d+$/;
+const PENDING_FILE = /^(S-BTN-\d+)\.json$/;
+const PENDING_TICKET_ID = /^B-\d+$/;
 const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
 const isScenarioTest = (path) => path.startsWith('test/') && TEST_FILE.test(path);
 const SOURCE = /^(src|cli|scripts)\/.*\.(?:[cm]?[jt]sx?|sql)$/;
@@ -197,7 +200,8 @@ export function codeTexts(root) {
     .map((path) => [path, readFileSync(join(root, path), 'utf8')]);
 }
 
-export function ruleLedger(spec, code) {
+/** Status tokens alone, shared with the filing check (no code or scenario scan). */
+export function ruleStatuses(spec) {
   const rules = new Map();
   const problems = [];
   for (const { ids, rest } of ruleDefinitions(spec).values()) {
@@ -208,9 +212,15 @@ export function ruleLedger(spec, code) {
     ids.forEach((id, i) => {
       if (rules.has(id)) problems.push(`${id} is defined more than once`);
       const [, status, tickets = ''] = tokens[i] ?? [];
-      rules.set(id, { status, tickets: tickets.trim().split(/ +/).filter(Boolean), sources: [], tests: [] });
+      rules.set(id, { status, tickets: tickets.trim().split(/ +/).filter(Boolean) });
     });
   }
+  return { rules, problems };
+}
+
+export function ruleLedger(spec, code) {
+  const { rules: statuses, problems } = ruleStatuses(spec);
+  const rules = new Map([...statuses].map(([id, status]) => [id, { ...status, sources: [], tests: [] }]));
   const scenarios = scenarioRules(spec);
   const covered = new Set();
   for (const [path, text] of code) {
@@ -231,12 +241,10 @@ export function ruleLedger(spec, code) {
   return { rules, scenarios, covered, problems };
 }
 
-/** The pending list: an array whose entries are a scenario id (`"S-BTN-3"`) or, for an entry
- * added since the owner's 2026-11-26 ruling, `{ "id": "S-BTN-321", "ticket": "B-338" }` naming
- * the open ticket that builds it. Returns id → ticket (null for a bare id). */
-export function pendingIds(raw) {
+/** Read the old format only from the base during the B-413 cutover. */
+function legacyPendingIds(raw) {
   const entries = JSON.parse(raw);
-  const bad = () => new Error(`${PENDING}: expected a JSON array of unique scenario ids, each a string or { "id", "ticket" }`);
+  const bad = () => new Error(`${LEGACY_PENDING}: expected a JSON array of unique scenario ids, each a string or { "id", "ticket" }`);
   if (!Array.isArray(entries)) throw bad();
   const pending = new Map();
   for (const entry of entries) {
@@ -249,23 +257,57 @@ export function pendingIds(raw) {
   return pending;
 }
 
-/** Read the default branch's list, not the branch being checked. At first landing the
- * default branch has no list yet: derive its exact gaps from its committed tests. */
+/** One regular file per pending scenario: the id is its name, the value its ticket or null. */
+export function readPending(root) {
+  if (lstatSync(join(root, LEGACY_PENDING), { throwIfNoEntry: false })) {
+    throw new Error(`${LEGACY_PENDING} was replaced by ${PENDING}/; move any changes there`);
+  }
+  const dir = join(root, PENDING);
+  const entry = lstatSync(dir, { throwIfNoEntry: false });
+  if (!entry) return new Map(); // Git does not keep an empty directory.
+  if (!entry.isDirectory()) throw new Error(`${PENDING}: expected a directory`);
+  const pending = new Map();
+  for (const file of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    const match = PENDING_FILE.exec(file.name);
+    const path = `${PENDING}/${file.name}`;
+    if (!match || !file.isFile()) throw new Error(`${path}: expected a regular S-BTN-<n>.json file`);
+    let ticket;
+    try { ticket = JSON.parse(readFileSync(join(root, path), 'utf8')); }
+    catch (e) { throw new Error(`${path}: ${e.message}`); }
+    if (ticket !== null && (typeof ticket !== 'string' || !PENDING_TICKET_ID.test(ticket))) {
+      throw new Error(`${path}: expected null or a JSON ticket id string (B-<n>)`);
+    }
+    pending.set(match[1], ticket);
+  }
+  return pending;
+}
+
+/** Read the base's committed entries, not the working tree. With neither format at the
+ * base (before first landing or after the last removal), derive gaps from committed tests. */
 export function basePending(root, base, verificationPath) {
   const git = (...args) => gitAt(root, args);
-  const tree = git('ls-tree', '-r', '--name-only', base, '--', PENDING, 'test').trim().split('\n');
-  if (tree.includes(PENDING)) return new Set(pendingIds(git('show', `${base}:${PENDING}`)).keys());
+  const tree = git('ls-tree', '-r', '--name-only', '-z', base, '--', PENDING, LEGACY_PENDING).split('\0').filter(Boolean);
+  if (tree.includes(LEGACY_PENDING)) return new Set(legacyPendingIds(git('show', `${base}:${LEGACY_PENDING}`)).keys());
+  if (tree.length) return new Set(tree.map((path) => {
+    const match = PENDING_FILE.exec(path.slice(PENDING.length + 1));
+    if (!path.startsWith(`${PENDING}/`) || !match) throw new Error(`${base}:${path}: invalid pending scenario path`);
+    return match[1];
+  }));
   const scenarios = scenarioIds(git('show', `${base}:${verificationPath}`));
-  for (const path of tree.filter(isScenarioTest)) {
+  for (const path of git('ls-tree', '-r', '--name-only', '-z', base, '--', 'test').split('\0').filter(isScenarioTest)) {
     for (const id of testScenarios(path, git('show', `${base}:${path}`))) scenarios.delete(id);
   }
   return scenarios;
 }
 
+export function isMainPush(env = process.env) {
+  return env.GITHUB_ACTIONS === 'true' && env.GITHUB_EVENT_NAME === 'push' && env.GITHUB_REF === 'refs/heads/main';
+}
+
 /** On Actions pushes to main, origin/main already points at the new tree. Fetch only the
  * previous tip if the depth-one checkout lacks it. PRs use the workflow's fetched base. */
 export function pendingBaseRef(root, env = process.env) {
-  if (env.GITHUB_ACTIONS !== 'true' || env.GITHUB_EVENT_NAME !== 'push' || env.GITHUB_REF !== 'refs/heads/main') return 'origin/main';
+  if (!isMainPush(env)) return 'origin/main';
   const { before } = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, 'utf8'));
   if (typeof before !== 'string' || !/^[a-f0-9]{40}$/.test(before) || /^0+$/.test(before)) {
     throw new Error('main push event has no valid previous commit');
@@ -278,7 +320,7 @@ export function pendingBaseRef(root, env = process.env) {
   return before;
 }
 
-/** `pending` is pendingIds' map (a Set of bare ids also works); `baseline` the default
+/** `pending` is readPending's map (a Set of bare ids also works); `baseline` the default
  * branch's ids. An entry not in the baseline must name a ticket in `open` (openTickets). */
 export function ledgerProblems(ledger, archived, pending, baseline, open = new Set()) {
   const { rules, scenarios, covered, problems } = ledger;
@@ -295,7 +337,7 @@ export function ledgerProblems(ledger, archived, pending, baseline, open = new S
   const tickets = pending instanceof Map ? pending : new Map([...pending].map((id) => [id, null]));
   for (const [id, ticket] of tickets) {
     if (!baseline.has(id)) {
-      if (ticket === null) out.push(`${id} adds to the pending list without a ticket; a new entry is { "id", "ticket" } naming the open ticket that builds it`);
+      if (ticket === null) out.push(`${id} adds to the pending list without a ticket; its file must name the open ticket that builds it`);
       else if (!open.has(ticket)) out.push(`${id} adds to the pending list naming ${ticket}, which is not an open ticket in tickets/`);
     }
     if (!scenarios.has(id) || covered.has(id)) out.push(`${id} no longer needs a pending entry; remove it`);

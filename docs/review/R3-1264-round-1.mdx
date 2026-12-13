@@ -1,0 +1,14 @@
+---
+title: R3-1264 review round 1
+description: Findings and disposition for the first review of repository forge notifications.
+---
+
+Reviewed [Baton #692](https://github.com/immediately-run/baton/pull/692) at `9a992e0a`
+([review](https://github.com/immediately-run/baton/pull/692#pullrequestreview-6207335512)). The
+verdict was changes, with three blockers.
+
+| Finding | Disposition |
+|---|---|
+| [Gitea review deliveries record no want](https://github.com/immediately-run/baton/pull/692#discussion_r4814349584) | Fixed. The parser and adapter table use Gitea's `X-Gitea-Event` wire names. S-BTN-56 checks a signed approval, rejection and review comment on each host. |
+| [A new webhook registration can fall back to path](https://github.com/immediately-run/baton/pull/692#discussion_r4814349590) | Fixed. New webhook registrations require an ID. The path fallback is limited to rows carried across the migration, even if a secret is configured later. The migration test preserves legacy behavior; S-BTN-56 checks registration and ID matching. |
+| [Listed cross-host code repositories record no want](https://github.com/immediately-run/baton/pull/692#discussion_r4814349593) | Fixed. The verifying credential binds the forge and host. S-BTN-56 checks delivery from a different host and a different forge, and rejects a matching numeric ID from the wrong host. |

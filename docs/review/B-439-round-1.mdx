@@ -1,0 +1,15 @@
+---
+title: B-439 review round 1
+description: Findings and disposition for the first review of verified pull request suite reuse.
+---
+
+Reviewed [Baton #760](https://github.com/immediately-run/baton/pull/760) at
+`7d1a0cefa5fd46dba713c806a2342e3317fa89d2`
+([review](https://github.com/immediately-run/baton/pull/760#pullrequestreview-6260639665)).
+Verdict: changes. All three findings were blocking; the fixes are design-only.
+
+| Finding | Disposition |
+| --- | --- |
+| [A green skip outlives its backing evidence](https://github.com/immediately-run/baton/pull/760#discussion_r4856842641) | The sole landing App must consume current evidence at final admission. Invalidation before admission requires a real Actions pass even if the old skip is still green. Added scenarios for invalidation and an uncertain ref update. |
+| [The queue checks a different commit](https://github.com/immediately-run/baton/pull/760#discussion_r4856842652) | Replaced the queue example with a protected App path that publishes the exact tested commit. Added a positive end-to-end reuse scenario and a rollout prerequisite to prove it on GitHub. |
+| [Ticket-only scope skips without verified evidence](https://github.com/immediately-run/baton/pull/760#discussion_r4856842661) | Made the full suite mandatory on a miss, including for ticket-only PRs, and added the matching scenario. |

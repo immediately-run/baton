@@ -12,9 +12,23 @@ import { authorityOf, contentDigest, KEY_TYPES, parseAdminKeys, parseSshKey, ver
 import { front } from '../../src/core/front';
 import { makeKey, signedRequest } from '../lib/sshKeys';
 import keygen from '../fixtures/sshsig/ssh-keygen.json';
-import { accessToken, call, ORIGIN, ownerCall, syncCall, syncToken } from '../helpers';
+import { accessToken, call, keyCall, ORIGIN, ownerCall, putRunnerGrant, SSH_KEYS, syncCall, syncToken, withCore } from '../helpers';
 
 const code = async (res: Response) => ((await res.json()) as { code: string }).code;
+
+it('S-BTN-59 binds a signed machine key to its granted repository in the sync role only', async () => {
+  const key = SSH_KEYS['vm-ed'];
+  await putRunnerGrant({ credential_id: key.fingerprint, repository_id: 'docs', capabilities: [], granted_by: 'admin:test', granted_at: 1 });
+  expect((await keyCall(key, '/v1/sync/head?repository=docs')).status).toBe(200);
+  for (const path of ['/v1/sync/head?repository=baton', '/v1/sync/events?repository=docs', '/v1/sync/foreign-claim?repository=docs', '/v1/sync/observation']) {
+    const body = path.includes('foreign-claim') ? {} : path.endsWith('observation') ? { repository: 'docs' } : undefined;
+    expect(await keyCall(key, path, body)).toMatchObject({ status: 403, json: { code: 'forbidden' } });
+  }
+  const created = await withCore((c) => Math.floor(c.now() / 1000));
+  const signed = await signedRequest(key, `${ORIGIN}/v1/sync/head`, { created });
+  const changed = await call('/v1/sync/head?repository=docs', { headers: signed.headers });
+  expect([changed.status, await code(changed)]).toEqual([401, 'unauthenticated']);
+});
 
 describe('the sync principal (R-BTN-15, G-BTN-11)', () => {
   it('accepts the board-sync workflow on docs main', async () => {

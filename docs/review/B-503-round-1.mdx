@@ -1,0 +1,13 @@
+---
+title: B-503 review round 1
+description: Regression coverage for the removal of the conclusions-map gate from advance and end.
+---
+
+- Reviewed head: `1e341fd07a1f726574dcd0c886592cc24399be6f`.
+- Forge review: [PR #685, round 1](https://github.com/immediately-run/baton/pull/685#pullrequestreview-6206499836).
+- Verdict: changes (one blocker).
+
+[Blocking finding](https://github.com/immediately-run/baton/pull/685#discussion_r4813685605):
+The unknown-field tests used no owners' conclusions map, so they could not catch a retained
+verdict gate. Fixed by testing a `success`-mapped arrival with no `exit_status` on advance,
+ordinary end and stale-board recovery. Both ends are recorded unconfirmed until a later sync.

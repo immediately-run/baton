@@ -61,6 +61,31 @@ function serve(routes: Record<string, Route> = {}) {
 const rowOf = (local: string) => [...document.querySelectorAll('tr.tk-row')].find((tr) => tr.querySelector('th .mono')?.textContent === `docs:${local}`) as HTMLElement;
 const bandOf = (local: string) => rowOf(local).nextElementSibling as HTMLElement;
 
+it.each(['board', 'tickets'])('S-BTN-260: %s distinguishes a full runner queue from a failed gate', async (page) => {
+  const ready = [
+    row('FULL', 'ready', { eligible_runners: [], failed_rule: 'max-claims' }),
+    row('GATE', 'ready', { eligible_runners: [], failed_rule: 'missing-capability' }),
+  ];
+  const isBoard = page === 'board';
+  serve({
+    '/v1/repositories/docs/board': { granted_capabilities: null },
+    [`${LIST}${isBoard ? '?state=ready' : ''}`]: { tickets: ready, counts: COUNTS, matched: ready.length },
+    [`${LIST}?state=running`]: { tickets: [], counts: COUNTS, matched: 0 },
+  });
+  renderApp(`/repositories/docs/${page}`);
+  await screen.findByRole('table', { name: isBoard ? 'Ready tickets' : 'Tickets' });
+  const messageOf = (id: string) => isBoard ? rowOf(id).querySelector('.status')! : bandOf(id);
+  const labelOf = (id: string) => isBoard ? messageOf(id).querySelector('.status-label')! : messageOf(id);
+
+  expect(labelOf('FULL').textContent).toBe('Waiting for a free slot');
+  expect(messageOf('FULL').classList.contains(isBoard ? 'tone-mut' : 'tk-band-mut')).toBe(true);
+  expect(labelOf('GATE').textContent).toBe('Nobody can take it — Runners lack a required capability (missing-capability)');
+  expect(within(labelOf('GATE') as HTMLElement).getByRole('link', { name: 'Nobody can take it' }).getAttribute('href'))
+    .toBe('/repositories/docs/queue-health');
+  expect(labelOf('GATE').querySelector('.mono')?.textContent).toBe('missing-capability');
+  expect(messageOf('GATE').classList.contains(isBoard ? 'tone-warn' : 'tk-band-warn')).toBe(true);
+});
+
 it.each(['board', 'tickets'])('S-BTN-22: %s shows a selected runner’s offers and falls back after it expires', async (page) => {
   const query = page === 'board' ? '?state=ready' : '';
   const answer = (ready_position: number) => ({ tickets: [{ ...ROWS[0], rank: 20, ready_position }], counts: COUNTS, matched: 1 });
@@ -109,7 +134,7 @@ describe('the Tickets table (B-209 item 2)', () => {
     }
     expect(rowOf('READY').querySelector('a')!.getAttribute('href')).toBe('/repositories/docs/tickets/READY');
     expect(rowOf('READY').classList.contains('tk-has-band')).toBe(false);
-    expect(bandOf('STUCK').textContent).toBe('Nobody can take it — missing-capability');
+    expect(bandOf('STUCK').textContent).toContain('Nobody can take it');
     expect(bandOf('UNCONF').textContent).toMatch(/^host-two reported it done 1 h ago; no snapshot has confirmed it yet$/);
     expect(bandOf('RUN').textContent).toMatch(/^Stalled — no activity since 3 h ago · Waits on condition 31$/);
     expect(within(bandOf('RUN')).getByRole('link', { name: 'condition 31' }).getAttribute('href')).toBe('/repositories/docs/conditions/31');
@@ -230,18 +255,34 @@ describe('the Board (B-209 item 1)', () => {
   });
 
   it('Ready keeps the read’s order, names the eligible runners, and draws the failed rule', async () => {
-    serveBoard();
+    serveBoard({ [`${LIST}?state=ready`]: { tickets: [{ ...ready[0], protocol_refusals: [
+      { runner_id: 8, hostname: 'host-old', session_name: 'host-old', missing_protocol: ['std:owner-question@1'] },
+    ] }, ready[1]], counts: COUNTS, matched: 2 } });
     renderApp('/repositories/docs/board');
     const table = await screen.findByRole('table', { name: 'Ready tickets' });
     expect([...table.querySelectorAll('tbody th')].map((th) => th.textContent!.split(' ')[0])).toEqual(['docs:READY', 'docs:STUCK']);
     const first = table.querySelectorAll('tbody tr')[0] as HTMLElement;
     expect(within(first).getByRole('link', { name: /host-four/ }).getAttribute('href')).toBe('/repositories/docs/runners/4');
+    expect(within(first).getByRole('link', { name: /host-old/ }).getAttribute('href')).toBe('/repositories/docs/runners/8');
+    expect(first.querySelector('[data-label="Who can take it"]')!.textContent).toContain('CLI does not declare support for std:owner-question@1');
     expect(first.querySelector('[data-label="Requires"]')!.textContent).toBe('cap-a');
     const stuck = table.querySelectorAll('tbody tr')[1] as HTMLElement;
-    expect(stuck.querySelector('[data-label="Who can take it"]')!.textContent).toBe('▲nobody can take it — missing-capability');
+    expect(stuck.querySelector('[data-label="Who can take it"]')!.textContent).toContain('Nobody can take it');
     // No control on the Board.
     expect(document.querySelector('.controls')).toBeNull();
     expect(screen.getByText(/names a grant’s capabilities to the granted runner’s own key/)).toBeDefined();
+  });
+
+  it('S-BTN-382 shows recovered runs, their hosts and durations, and per-file counts', async () => {
+    serveBoard({ '/v1/repositories/docs/board': board({ host_flaky: {
+      recent: [{ ticket_id: 'docs:READY', run: 2, value: { host: 'runner-a', files: [{ file: 'suite.test.ts', seconds: 1.25 }] } }],
+      counts: [{ file: 'suite.test.ts', runs: 3 }],
+    } }) });
+    renderApp('/repositories/docs/board');
+    expect(await screen.findByText('Recovered runs by file (last 7 days)')).toBeDefined();
+    expect(screen.getByText(': 3 runs')).toBeDefined();
+    expect(screen.getByText(': run 2 on runner-a')).toBeDefined();
+    expect(screen.getByText(': 1.25 s')).toBeDefined();
   });
 
   it('Running draws the holder, the leg, the lease bar with now marked, stalled and the condition it waits on', async () => {

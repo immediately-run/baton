@@ -1,0 +1,11 @@
+---
+title: B-426 review round 2
+description: Replacement session loss during executor start and its disposition.
+---
+
+[PR #695 review](https://github.com/immediately-run/baton/pull/695#pullrequestreview-6209826854)
+on `89d452107aff0d7061c93f7b246ae2e9321228ff`; verdict: changes.
+
+| Blocking finding | Disposition |
+|---|---|
+| [Loss while starting the replacement session](https://github.com/immediately-run/baton/pull/695#discussion_r4816134454) | Fixed: the claim stops waiting for an API 2 start on `lost`; any handle that arrives later is stopped without running `close`. S-BTN-384 verifies the host-setup end before the replacement start resolves, no retry spent, and cleanup of the late handle. |

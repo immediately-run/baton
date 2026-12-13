@@ -6,6 +6,32 @@ import { builtinExecutor } from '../../src/runner/executor';
 
 vi.mock('node:child_process', () => ({ spawn: vi.fn() }));
 
+it('S-BTN-427: builtin observes both output streams on the injected clock', async () => {
+  const child = Object.assign(new EventEmitter(), {
+    stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(),
+  });
+  vi.mocked(spawn).mockReturnValueOnce(child as unknown as ReturnType<typeof spawn>);
+  let now = 1_000;
+  const executor = builtinExecutor(() => now);
+  const handle = await executor.start({ brief: {
+    kind: 'leg', session_id: 'activity', checkout: '.', paths: [], wrapper: 'legProcess.mjs', env: {},
+  } });
+  const call = executor.exec(handle, ['node', 'legProcess.mjs'], { cwd: '.' });
+  try {
+    expect(executor.activity?.(handle)).toBeNull();
+    child.stdout.write('stdout');
+    expect(executor.activity?.(handle)).toEqual({ at: 1_000, name: 'child-output' });
+    now += 1_000;
+    child.stderr.write('partial stderr');
+    expect(executor.activity?.(handle)).toEqual({ at: 2_000, name: 'child-output' });
+  } finally {
+    child.emit('close', 0);
+    await call.result;
+    await executor.stop(handle, 'test-ended');
+  }
+  expect(executor.activity?.(handle)).toBeNull();
+});
+
 it('S-BTN-48: the builtin executor collects the wrapper result even when exit precedes pipe drain', async () => {
   const child = Object.assign(new EventEmitter(), {
     pid: 12345, stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(),

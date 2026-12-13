@@ -127,7 +127,7 @@ beforeEach(async () => {
 
 describe('B-236 the alarm reads through indexes', () => {
   it('no statement of a tick scans a growing table, and the named lookups search their index', async () => {
-    expect((await rows<{ n: number }>(`SELECT COUNT(*) AS n FROM ticket_decisions WHERE decision_id = 'baton:stalled'`))[0].n).toBe(5);
+    expect((await rows<{ n: number }>(`SELECT COUNT(*) AS n FROM conditions WHERE outcome = 'open' AND type = 'baton.stalled'`))[0].n).toBe(5);
     await setClock(T0 + 180_000);
     const log = await capture(() => tick());
     const partial = new Set((await rows<{ name: string }>(`SELECT name FROM sqlite_master WHERE type = 'index' AND sql LIKE '% WHERE %'`)).map((r) => r.name));
@@ -153,7 +153,7 @@ describe('B-236 the alarm reads through indexes', () => {
   it.runIf(HOST === 'cloudflare')("a tick's rows_read is at most 101 on a production-sized state", async () => {
     await setClock(T0 + 180_000);
     const log = await capture(() => tick());
-    const queue = (sql: string) => /queue_claim_observations|queue_refusals|runner_starvation|baton\.no-runner|baton\.unclaimable/.test(sql);
+    const queue = (sql: string) => /queue_claim_observations|queue_refusals|queue_health_episodes|baton\.queue-health/.test(sql);
     const read = log.filter((l) => !queue(l.sql)).reduce((n, l) => n + (l.cursor.rowsRead ?? 0), 0);
     const queueReads = log.filter((l) => queue(l.sql)).reduce((n, l) => n + (l.cursor.rowsRead ?? 0), 0);
     const top = log.filter((l) => (l.cursor.rowsRead ?? 0) > 0).map((l) => `${l.cursor.rowsRead} ${l.sql.replace(/\s+/g, ' ').slice(0, 220)}`);
