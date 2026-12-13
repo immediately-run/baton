@@ -3065,8 +3065,13 @@ writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
       expect(wrote.join('')).not.toContain('line one');
       // A failing agent's last stderr line names why it died.
       writeFileSync(agent, '#!/bin/sh\necho "boom: no quota left" >&2\nexit 3\n');
-      const fail = { sha: commitAll(root) };
-      await expect((await load(fix)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot: fail })).rejects.toThrow(/exited with code 3; its last output:[\s\S]*boom: no quota left/);
+      const failedCtx = { ticket: { id: 'A-1' }, checkout: root, snapshot: { sha: commitAll(root) } };
+      const diagnostic = execFileSync(process.execPath, ['--input-type=module', '-e', `
+        const { run } = await import(${JSON.stringify(pathToFileURL(fix).href)});
+        try { await run(${JSON.stringify(failedCtx)}); }
+        catch (error) { process.stdout.write(error.message); }
+      `], { encoding: 'utf8', env: { PATH: process.env.PATH } });
+      expect(diagnostic).toMatch(/exited with code 3; last stderr:\n {2}boom: no quota left$/);
     } finally {
       err.mockRestore();
       writeFileSync(settingsFile, before);
