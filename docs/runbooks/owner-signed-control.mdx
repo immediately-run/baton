@@ -11,10 +11,19 @@ tags: [security, runbook]
 signed, an unsigned change keeps the last signed version in force, and each runner verifies the
 signature itself before loading anything (B-127, security model mitigation C).</Lede>
 
-**Retired on 2026-11-19.** BATON_SPEC verifies no commit signature any more
-(`spec/BATON_SPEC_HISTORY.md`, that date); B-263 removes the setting, the tooling and this page.
-Do not turn `require_signed_control` on for a home that does not have it. This page describes
-the code as it still runs.
+**Control gating retired on 2026-11-19.** The control setting and its legacy gate are B-263's
+cleanup; preserve the owner-signed brief check and the signing and verification tools it needs.
+The legacy sections describe the control code as it still runs. Do not turn
+`require_signed_control` on for an arena that does not have it.
+
+## Verifying owner briefs
+
+[R-BTN-194](../../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-4) still applies, independent
+of `require_signed_control`. The ticket read and claim log report the sync's mark; neither
+validates a signature over the paragraph you are reading. Verify that paragraph from the
+ticket's git version and its first-parent history, using the arena's eligible human-only owner
+signing keys from Baton. If you cannot verify it, treat it as a claim. A signed mark or a human
+merge does not substitute for the check.
 
 ## What counts, and who may sign
 
@@ -22,9 +31,9 @@ The control inputs are `.baton/**` (the settings, `agent_command`, course source
 `rank.mjs`, `sync.mjs`), goal files, the `EXPEDITE` tag, and agent configuration (`.claude/**`,
 every `CLAUDE.md` and `AGENTS.md`, `.mcp.json`, plugin manifests).
 
-Only a key of the repository's owners that **no agent session holds** counts — the human-only
+Only a key of the arena's owners that **no agent session holds** counts — the human-only
 register (R-BTN-185): a key registered with the tenant (`BATON_HUMAN_KEYS` on the host, or
-`POST /v1/human-keys`), then made an owner of the repository (`baton owner owners REPO --add
+`POST /v1/human-keys`), then made an owner of the arena (`baton owner owners REPO --add
 PUB`). An ordinary owner key an agent session can reach does not count (an injected session
 could sign with it), and an API key cannot sign a commit at all. Until B-136's hardware
 attestation lands, the register is a custody promise; the strictest available rule is to keep
@@ -66,7 +75,7 @@ must touch every file of a group (`.baton/baton.json`; each course's every `legs
 `legs/*.md` — the leg instructions are group paths beside the scripts they order; the
 overrides of their own group; `rank.mjs` when a loader exists), or a later signed change to
 one file would otherwise be held back by an unsigned sibling. Until then no claim on the
-repository's tickets is handed out — not a `cannot-finish:spec` the ticket would pay an attempt
+arena's tickets is handed out — not a `cannot-finish:spec` the ticket would pay an attempt
 and a non-retryable hold for — and the `unsigned-control` notice under Needs you names what to
 sign. After the one-time signing, an unsigned change keeps the last signed version in force —
 the runners keep loading it, the notice names the paths and commits, and the owner signs or
@@ -82,25 +91,23 @@ signature on the commit that changed the path.
 
 An unsigned change to a control input raises one `unsigned-control` notice under Needs you,
 naming the paths and the commits — the push alone is never silent, and a standing unsigned
-change is named once, not on every later head move. A ticket's `**Brief:** the
-owner …` line is marked `signed` or `unsigned` with its provenance whether or not the setting is
-on: the mark is served with the ticket, printed at the claim, and the standing `CLAUDE.md` rule
-reads an unsigned owner quote as a claim, not the owner.
+change is named once, not on every later head move. The sync posts advisory brief marks whether
+or not the setting is on; see [Verifying owner briefs](#verifying-owner-briefs).
 
 ## The verifier privileged sessions run
 
 Baton cannot stop a harness loading an unsigned `.claude/settings.json` hook, and a check kept
-inside the repository is rewritten by the very push it guards. For those paths the deliverable
-is a verifier installed **outside** the repository:
+inside the config repository is rewritten by the very push it guards. For those paths the deliverable
+is a verifier installed **outside** the config repository:
 
 ```sh
 baton owner -i OWNER_KEY verify-config REPO --checkout ~/work/REPO
 ```
 
-It reads the repository's owner signing keys from Baton, walks the checkout's first-parent
+It reads the arena's owner signing keys from Baton, walks the checkout's first-parent
 history, and exits 1 naming every agent-configuration path whose last change no owner key
 signed. Install it where your privileged sessions start — user-level settings, never the
-repository's:
+config repository's:
 
 ```json
 {

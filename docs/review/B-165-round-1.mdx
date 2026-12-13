@@ -1,0 +1,12 @@
+---
+title: B-165 review round 1
+description: Approval of the marker discrepancy writer cleanup, with no findings.
+---
+
+- Reviewed head: `81c7dded6bb9a724dc4c8f9f8911c840caabebce` against `51dbcab795fc4c29858d23b61acf1f6ed3afc4af`.
+- Forge review: [PR #663, round 1](https://github.com/immediately-run/baton/pull/663#pullrequestreview-6200797785).
+- Verdict: approve. No findings; no fixes or follow-up needed.
+
+The reviewer confirmed that no production writer still uses `foreign-write` and that Sync still reads and counts stored events with that subtype. The regression test covers both behaviors. The four B-166 spec PRs had already landed with their review rounds recorded in the spec history.
+
+Type checking, the spec, wiki, and ticket checks, and S-BTN-280 on both hosts passed in review. The reviewer's local full suite timed out, and model independence could not be verified from the PR record. The [GitHub CI test job](https://github.com/immediately-run/baton/actions/runs/47482963698/job/145558033081) later passed on the reviewed head before merge.

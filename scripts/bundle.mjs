@@ -35,6 +35,7 @@ export async function bundleLocal(entry, name) {
     target: 'node22',
     packages: 'external',
     loader: LOCAL_LOADERS,
+    define: { __BATON_SSH_ASSET__: JSON.stringify('../src/defaults/baton-transport/ssh') },
     plugins: [dashboardScriptAsText],
     logLevel: 'warning',
   });

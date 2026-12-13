@@ -1,0 +1,80 @@
+---
+id: B-489
+status: done
+topics: [baton]
+owns: {}
+prs: [https://github.com/immediately-run/baton/pull/659]
+title: "B-489 — A forge request retries once on a connection the peer closed, so a green run-tests is not lost marking its draft ready"
+description: "After 20 to 60 minutes of tests, the run-tests gate's first GitHub request (readyDrafts → forge.ready → listOpenPrs) fails with 'fetch failed (UND_ERR_SOCKET: other side closed)' or 'EPIPE', on a pooled keep-alive connection GitHub had already closed. The leg ends transient and the green verdict is lost; on 2026-12-04 it cost B-291, B-371 and B-56 five full run-tests legs."
+depends_on: []
+order: 1111
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+---
+
+**Brief:** the owner, 2026-12-04, in the bering supervising session: "1: yes" (to filing this ticket).
+
+### What is wrong
+
+The run-tests gate marks a draft PR ready after a green run ([BATON_SPEC §5.8](../../spec/BATON_SPEC/05-courses.md#sec-5-8)
+([R-BTN-131](../../spec/BATON_SPEC/05-courses.md#sec-5-8)); the draft gate is B-468's, [S-BTN-377](../../spec/BATON_SPEC/15-verification.md#scenarios)). In
+`src/defaults/pr-verify.ts`, `readyDrafts` calls `forge.ready` (`src/defaults/forges/index.ts`),
+whose first step, `listOpenPrs`, is the leg's first GitHub request since the tests began. The REST
+client (`src/defaults/forges/rest.ts`, `send`) uses Node's `fetch`, which keeps idle connections in a
+pool; after a long test run GitHub has closed them, and the first request fails at once:
+
+- B-291 (#650), three times: `could not mark the draft on claude/B-291-remove-resource-blocks ready: github was not reached: fetch failed (UND_ERR_SOCKET: other side closed)`;
+- B-371 (#653), twice, the same;
+- B-56, once: `fetch failed (EPIPE: write EPIPE)`.
+
+GitHub answered from the same host at those times. Each failure ends the leg `error.transient`,
+discards a green verdict, and costs a full run-tests (up to the host's 3600 s bound); B-291 reached
+attempts-exhausted and needed an owner retry. A shorter run (R3-1270) got through.
+
+### What to build
+
+- In the forge REST client, retry a request once, at once, when the transport fails before any
+  response with a closed or reset connection (`UND_ERR_SOCKET`, `ECONNRESET`, `EPIPE`), on a fresh
+  connection. Retry only requests that are safe to repeat: every `GET`, and a write only where the
+  forge makes it idempotent (marking a draft ready is: a second call finds it ready).
+- Do not retry a timeout, a refused connection, a DNS failure or any HTTP status; those keep their
+  present errors and the leg's transient path.
+- Name the retry in the leg's verbose log, so a host that keeps meeting closed connections shows up.
+- Check the `gh` CLI path too (`opts.run('gh', ['pr', 'ready', …])`): it opens its own connection,
+  so only the REST requests before it need the retry; say so in the PR.
+
+### Exit criteria
+
+- [x] A scenario (a new `S-BTN-n`, R-BTN-31) drives `forge.ready` against a fake forge whose first
+  connection is closed after an idle pool: the draft is marked ready, and the gate's green verdict
+  stands. (S-BTN-379, `test/integration/S-BTN-379.forge-retry.test.ts`: for `UND_ERR_SOCKET`,
+  `EPIPE` and `ECONNRESET`, `forge.ready` repeats the `GET` once and runs `gh pr ready`; the
+  scenario stops at `forge.ready`, the leg around it is unchanged.)
+- [x] The same fake forge closing the connection twice fails the leg transient with today's message.
+  (`forge.ready` throws `github was not reached: fetch failed (UND_ERR_SOCKET: other side closed ***)`
+  after two requests; `readyDrafts` turns it into `error.transient` as before.)
+- [x] A timeout and an HTTP 5xx are not retried (tested; a refused connection, a DNS failure and a
+  write on a closed connection too).
+- [x] No secret reaches the retry's log line (`verificationCause` redaction kept). (The retry has no
+  log line: `rest.ts` has no verbose hook, so none was added; the error after a second closed
+  connection is tested to carry no credential.)
+
+### Trust
+
+Forge transport only; the request, its credential and its redaction are unchanged.
+
+### Invariants
+
+- A request that may have reached the forge is never repeated unless repeating it is harmless.
+- One retry, no backoff loop: R-BTN-122's attempts and backoff stay the leg-level bound.
+
+## Status
+
+_filed 2026-12-04. The id is the next free number by the scan (floor 488)._
+
+_2026-12-05: done by hand (the owner approved building it by hand, 2026-12-05). `rest.ts` repeats a
+`GET` once, at once, when the transport fails before any response with `UND_ERR_SOCKET`,
+`ECONNRESET` or `EPIPE`; writes, timeouts, refused connections, DNS failures and HTTP statuses are
+not retried. The retry counts once against the request budget. GitHub's `gh pr ready` opens its own
+connection; only the REST `GET`s before it (`listOpenPrs`) needed the retry. Scenario S-BTN-379. https://github.com/immediately-run/baton/pull/659._

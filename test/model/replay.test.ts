@@ -95,7 +95,7 @@ async function setup(): Promise<Run> {
   // The retry policy (§6.10, R-BTN-23) is not modelled: a reaped claim's ticket is claimable again
   // at once and never held for attempts. Written past checkRetry's floors on purpose — no owner
   // can set it, so a drawn re-claim after a reap meets the model's gates and nothing else.
-  await rows(`UPDATE repositories SET retry = ? WHERE id = 'docs'`, JSON.stringify({ backoff_ms: [0], max_failed: 1000 }));
+  await rows(`UPDATE repositories SET retry = ? WHERE id = 'docs'`, JSON.stringify({ backoff: { first_s: 0, factor: 1, cap_s: 0 }, max_failed: 1000 }));
   // The board the model starts from: both tickets filed, nothing posted against them. One post
   // puts them there, so Baton's observation numbers run one ahead of the model's.
   const res = await syncCall('/v1/sync/board', { registry: [course()], sha: '0'.repeat(40), parent_sha: null, tickets: [ticket('T-1', { rank: 1 }), ticket('T-2', { rank: 2 })],
@@ -277,8 +277,6 @@ function differences(m: any, core: Projection, r: Run): string[] {
     eq(`claim ${i} startPath`, c.startPath, k.startPath);
     eq(`claim ${i} claimObs`, obs(c.claimObs), k.claimObs);
     eq(`claim ${i} endObs`, obs(c.endObs), k.endObs);
-    eq(`claim ${i} regressed`, c.regressed, k.regressed);
-    eq(`claim ${i} endedRegressed`, c.endedRegressed, k.endedRegressed);
     eq(`claim ${i} confirmed`, c.confirmed, k.confirmed);
     eq(`claim ${i} fencePending`, c.fencePending, k.fencePending);
     if (d.some((x) => x.startsWith(`claim ${i} `))) d.push(`claim ${i}: model ${JSON.stringify({ ...c, startBars: undefined })} core ${JSON.stringify(k)}`);
@@ -289,7 +287,7 @@ function differences(m: any, core: Projection, r: Run): string[] {
 describe('the draw reaches what it is for (round 1, 1-A-5, 1-B-3)', () => {
   it('legs to fix and merge, multi-leg claims, a confirmed done, reaps and fence timeouts', () => {
     if (process.env.REPLAY_ONLY) return;
-    const count = { fix: 0, merge: 0, multi: 0, confirmedDone: 0, alarmReap: 0, fenceTimeout: 0, fenceCleared: 0, regressed: 0 };
+    const count = { fix: 0, merge: 0, multi: 0, confirmedDone: 0, alarmReap: 0, fenceTimeout: 0, fenceCleared: 0 };
     for (const t of traces) {
       for (const s of t.states) if (s.action in count) count[s.action as keyof typeof count]++;
       for (const c of Object.values(t.states.at(-1)!.st.claims) as any[]) {
@@ -299,7 +297,6 @@ describe('the draw reaches what it is for (round 1, 1-A-5, 1-B-3)', () => {
         if (legs.length >= 2) count.multi++;
         if (c.kind === 'done' && c.confirmed) count.confirmedDone++;
       }
-      if (t.states.some((s) => Object.values(s.st.claims as Record<string, any>).some((c) => c.regressed))) count.regressed++;
     }
     const floor = Math.max(1, Math.floor(COUNT / 200));
     expect(count).toMatchObject({ fix: expect.toSatisfy((n: number) => n >= floor), merge: expect.toSatisfy((n: number) => n >= floor),

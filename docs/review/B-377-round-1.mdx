@@ -1,0 +1,10 @@
+---
+title: "B-377 review round 1"
+description: "Review input isolation and pathless resume compatibility findings and their disposition."
+---
+
+- Reviewed head: `c51caf26f0feaf34952cb5a2216fc4b0d4ca54e8`
+- [Forge review](https://github.com/immediately-run/baton/pull/594#pullrequestreview-6160343544)
+- Review verdict: `changes`
+- [Blocking: verified text in shared scratch](https://github.com/immediately-run/baton/pull/594#discussion_r4777158825). Fixed: the runner writes the verified text from private state into a fresh directory granted only to the review session, after stopping the preceding session. S-BTN-229 checks that ordinary scratch writes do not affect the review input.
+- [Blocking: legacy pathless context lost on upgrade](https://github.com/immediately-run/baton/pull/594#discussion_r4777158843). Fixed: a legacy saved path is carried forward for ordinary legs only. S-BTN-229 checks that an ordinary successor can still read it and a read-only successor does not receive it as verified input.

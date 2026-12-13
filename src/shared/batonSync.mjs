@@ -1,7 +1,7 @@
-// batonSync.mjs — the board sync's decisions (BATON_SPEC §7.1, R3-1207), pure.
+// batonSync.mjs — the board sync's decisions (BATON_SPEC §7.1, R3-1207).
 //
 // Consumers vendor this source (R-BTN-37); S-BTN-13 drives it against the real host.
-// Every effect is an injected function, so the module imports nothing.
+import { backoffMs, fixedBackoff } from './backoff.mjs';
 
 /**
  * §7.1 step 3: what a run that found Baton at `head` does with `next` (the current
@@ -58,10 +58,11 @@ export async function confirmations(unconfirmed, next, { isAncestor, statusOf })
  * Returns `{outcome, steps, next}` (`next` the commit the run judged): `outcome` is `advanced`, `confirmed`, `held`, `busy` or `failed:<code>`,
  * and `steps` says what happened, for the run's log.
  */
-export async function syncOnce(next, deps, { backoffMs = 30_000 } = {}) {
+export async function syncOnce(next, deps, { backoff = fixedBackoff(30) } = {}) {
   const steps = [];
   const done = (r) => ({ ...r, next });
   let outages = 0;
+  const waitForOutage = () => deps.sleep(backoffMs(backoff, 1, Math.random()));
   // A head that could not be read is never "no head": that would post a parent-less snapshot
   // and drop the unconfirmed list. `unavailable` waits and reads once more; anything else fails.
   const readHead = async () => {
@@ -70,7 +71,7 @@ export async function syncOnce(next, deps, { backoffMs = 30_000 } = {}) {
       if (h.ok !== false) return h;
       steps.push(`head: ${h.code}`);
       if (h.code === 'unavailable' && outages++ === 0) {
-        await deps.sleep(backoffMs);
+        await waitForOutage();
         continue;
       }
       return h;
@@ -83,7 +84,7 @@ export async function syncOnce(next, deps, { backoffMs = 30_000 } = {}) {
       if (o.ok !== false) return o;
       steps.push(`observation: ${o.code}`);
       if (o.code === 'unavailable' && outages++ === 0) {
-        await deps.sleep(backoffMs);
+        await waitForOutage();
         continue;
       }
       return o;
@@ -132,7 +133,7 @@ export async function syncOnce(next, deps, { backoffMs = 30_000 } = {}) {
       continue;
     }
     if (res.code === 'unavailable' && outages++ === 0) {
-      await deps.sleep(backoffMs);
+      await waitForOutage();
       continue;
     }
     return done({ outcome: `failed:${res.code}`, steps });

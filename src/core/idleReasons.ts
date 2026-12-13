@@ -1,11 +1,16 @@
 import type { Store } from './ports';
+import type { RefusalEnvelope } from '../shared/refusals';
 
 /** B-244 refusal detail: one first exclusion per queued ready leg; samples are deterministic. */
-export interface IdleGate {
+export type IdleBreakdown = RefusalEnvelope & { count: number; latest_retry_at?: number };
+
+export interface IdleGate extends Partial<RefusalEnvelope> {
   gate: string;
   count: number;
   tickets: string[];
+  breakdown?: IdleBreakdown[];
   capabilities?: string[];
+  missing_protocol?: string[];
   readings?: { resource: string; instance: string; writer: string; until: number | null }[];
 }
 
@@ -14,7 +19,7 @@ export interface IdleDetail {
 }
 
 /** Only temporarily held work calls for an owner notification, not work outside a tier cap. */
-const heldGates = new Set(['attempts-exhausted', 'held', 'unconfirmed-end', 'blocked', 'backing-off', 'awaiting-sync', 'resource']);
+const heldGates = new Set(['attempts-exhausted', 'held', 'unconfirmed-end', 'blocked', 'backing-off', 'awaiting-sync']);
 
 export function noteIdle(store: Store, runner: number, now: number, threshold: number, detail: IdleDetail | undefined,
   notify: (repository: string) => boolean): void {

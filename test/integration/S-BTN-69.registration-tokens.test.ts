@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, inject, it } from 'vitest';
 import { call as hostCall } from '#host';
-import { apiKeyCall, claimRow, course, cutover, Git, hbBody, makeApiKey, ORIGIN, payload, seedRunnerFault, setAdminKeys, setClock, sha256, syncCall, tick, withCore } from '../helpers';
+import { apiKeyCall, claimRow, course, cutover, Git, hbBody, makeApiKey, ORIGIN, payload, seedNarrowedEnrollmentGrant, seedRunnerFault, setAdminKeys, setClock, sha256, syncCall, tick, withCore } from '../helpers';
 import type { BatonCore } from '../../src/core/baton';
 import { RunnerFaults } from '../../src/core/runnerFaults';
 import { makeKey, signedRequest } from '../lib/sshKeys';
@@ -84,6 +84,25 @@ describe('S-BTN-69 registration and API keys', () => {
     expect((await register(token, { name: 'another', api_key: true })).status).toBe(200);
     expect((await register(token, { name: 'api', api_key: true }, rotated.json.api_key)).status).toBe(200);
     expect((await register(token, { name: 'api', api_key: true }, initial.json.api_key)).status).toBe(401);
+  });
+
+  it('carries the current grant and original absolute expiry through a re-key', async () => {
+    const { json: { token } } = await mint({ capabilities: ['agent-venue'], grant_ttl_s: 3600 });
+    const initial = await register(token, { name: 'api', api_key: true });
+    expect(initial.status).toBe(200);
+    // The enrolment API does not edit existing grants. Start from the narrower stored grant.
+    await seedNarrowedEnrollmentGrant(initial.json.credential_id, 'ops', ['llm-call']);
+    await setClock(T0 + 1_800_000);
+    const rotated = await register(token, { name: 'api', api_key: true }, initial.json.api_key);
+    expect(rotated.status).toBe(200);
+    expect(rotated.json.grant).toEqual({ repository_id: 'ops', capabilities: ['llm-call'], accepted_at: T0, expires_at: T0 + 3_600_000 });
+    expect(await withCore((c) => c.store.exec(`SELECT capabilities, max_claims, deliver_interactions, revoked_at FROM runner_grants
+      WHERE credential_id = ? AND repository_id = 'ops'`, rotated.json.credential_id).toArray()))
+      .toEqual([{ capabilities: '["llm-call"]', max_claims: 2, deliver_interactions: 1, revoked_at: null }]);
+    const check = '/v1/runner/tickets/ops:B-1/holder';
+    expect((await apiKeyCall(rotated.json.api_key, check)).status).toBe(200);
+    await setClock(T0 + 3_600_000);
+    expect((await apiKeyCall(rotated.json.api_key, check)).status).toBe(401);
   });
 
   it('a token-registered API runner can heartbeat and claim a modeled ticket', async () => {
@@ -271,8 +290,8 @@ describe('S-BTN-69 registration and API keys', () => {
   it('a leg-timeout fence outlives the frozen API-key heartbeat', async () => {
     const minute = 60_000;
     const due = T0 + 30 * minute;
-    const reap = due + 15 * minute;
-    const fenceDeadline = reap + 60 * minute;
+    const reap = due + 120 * minute;
+    const fenceDeadline = reap + 180 * minute;
     expect((await apiKeyCall(admin.key, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.line] })).status).toBe(200);
     const git = new Git().add('A');
     git.registry = [course(3, 3, { course: {
@@ -286,7 +305,7 @@ describe('S-BTN-69 registration and API keys', () => {
       hostname, public_key: runner.line, capabilities: ['agent-venue'],
     })).status).toBe(200);
     const secret = 'deadline-secret';
-    const beat = hbBody('vm-a', { hostname, lease_timeout_s: 3600, secret_hash: await sha256(secret) });
+    const beat = hbBody('vm-a', { hostname, lease_timeout_s: 10_800, secret_hash: await sha256(secret) });
     const post = (path: string, body: unknown) => hostCall(new Request(ORIGIN + path, { method: 'POST',
       headers: { Authorization: `Bearer ${runner.key}`, 'X-Runner-Secret': secret, 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
@@ -304,7 +323,7 @@ describe('S-BTN-69 registration and API keys', () => {
     expect((await apiKeyCall(owner.key, '/v1/owner/docs/settings', { api_keys: false }, 'PUT')).status).toBe(200);
     await alarmAt(reap);
     expect(await claimRow(claim_id)).toMatchObject({ status: 'reaped', end_reason: 'reaped:leg-timeout', fence_pending: 1 });
-    await alarmAt(due + 60 * minute); // The last authorized heartbeat expires here.
+    await alarmAt(due + 180 * minute); // The last authorized heartbeat expires here.
     expect(await claimRow(claim_id)).toMatchObject({ fence_pending: 1 });
     await alarmAt(fenceDeadline - 1);
     expect(await claimRow(claim_id)).toMatchObject({ fence_pending: 1 });
@@ -316,6 +335,7 @@ describe('S-BTN-69 registration and API keys', () => {
     expect((await mint({ role: 'courier' })).status).toBe(400);
     expect((await mint({ capabilities: ['capability:human-operator'] })).status).toBe(400);
     expect((await mint({ uses: 101 })).status).toBe(400);
+    expect((await mint({ grant_ttl_s: 90 * DAY / 1000 + 1 })).status).toBe(400);
     const { json: { token } } = await mint({ ttl_s: 1, uses: 3, grant_ttl_s: 90 * DAY / 1000 });
     const { json: { api_key } } = await register(token, { name: 'api', api_key: true });
     const check = '/v1/runner/tickets/ops:B-1/holder';

@@ -1,0 +1,10 @@
+---
+title: B-385 review round 5
+description: Approved; merged by hand on the owner's word, since merging deploys production.
+---
+
+**Round 5:** [review of `7e08e74d`](https://github.com/immediately-run/baton/pull/623#pullrequestreview-6182917130) approved.
+
+- No open findings.
+
+**Final disposition:** merged by hand as [#623](https://github.com/immediately-run/baton/pull/623) on 2026-12-04, at `7e08e74d`. The merge leg left it to the owner because merging deploys production; the owner said "you merge please". Before merging: the full `npm test` on `main` (`fcb24091`) plus #623 passed except four timeouts in `create-pr-forge.test.ts` under load, and that file alone then passed 27/27.

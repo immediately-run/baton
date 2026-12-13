@@ -12,9 +12,10 @@ import { capabilitiesOf } from '../shared/vocabulary.mjs';
 import { parseTranscriptRepo } from './links';
 import { BatonError } from './http';
 import { sha256HexSync } from './policy';
+import { parseCapabilityTypes, type CapabilityTypes } from './capabilityTypes';
 import { checkRegistry, COURSE_ID, type RegistryEntry } from './courses';
 import { requirementKeys, requirementOf, type PostedDependency } from './ticketRequirement';
-import { ASKS, COURSE_ID as LEG_ID, DECISION_GRANT_MAX, DECISION_ID, DECISION_OPTION, DECISION_OPTION_LABEL, DECISION_OPTIONS_MAX, DECISION_QUESTION, DECISIONS_MAX, DEPENDENCY_ID, isHttpsPointer, LOCAL_ID, NEEDS_MAX, SESSION_NAME, TAG, HOLDING_TYPE, HOLDING_VALUE, repositoryOf } from './validate';
+import { ASKS, COURSE_ID as LEG_ID, DECISION_GRANT_MAX, DECISION_ID, DECISION_OPTION, DECISION_OPTION_LABEL, DECISION_OPTIONS_MAX, DECISION_QUESTION, DECISIONS_MAX, DEPENDENCY_ID, isHttpsPointer, LOCAL_ID, SESSION_NAME, TAG, HOLDING_TYPE, HOLDING_VALUE, repositoryOf } from './validate';
 import type { Step } from './graph';
 import { checkOutsideNeed, OUTSIDE_NEEDS_MAX, type OutsideNeed } from './validate';
 
@@ -112,9 +113,9 @@ export interface PostedStation {
   station: string;
   path: Step[];
   next_leg: string | null;
-  next_source: 'course' | 'marker' | 'inferred' | 'holder';
+  next_source: string;
   handoff_url: string | null;
-  next: { leg: string; state: 'ready' | 'waiting'; waiting_on: string | null; needs?: string[] }[];
+  next: { leg: string; state: 'ready' | 'waiting'; waiting_on: string | null }[];
   /** R-BTN-78: the ticket's open decisions as its sync posts them; checked for shape here, each
    *  one's `leg` and `url` judged against the ticket when stored (`Blocks.posted`). */
   decisions?: PostedDecision[];
@@ -159,7 +160,7 @@ export interface BoardPayload {
    *  default, or `custom`, the repository's own `.baton/tickets.mjs`), how it reads a ticket
    *  (`versions`: `pinned` at a version, `current` as it is now) and the CLI that posted. Absent:
    *  an older CLI's post, read as none of it. */
-  source?: { kind: 'markdown' | 'custom'; versions?: 'pinned' | 'current'; cli?: string } | null;
+  source?: { kind: 'markdown' | 'custom'; versions?: 'pinned' | 'current'; cli?: string; baton_closure?: boolean } | null;
   /** R-BTN-10: advisory protocol feature names, ignored by confirmation. */
   sync_features?: string[];
   /** The interim post (docs until R3-1233): factory-state's items and the `rankReady` order. */
@@ -174,6 +175,7 @@ export interface BoardPayload {
   course_data?: Record<string, unknown>;
   /** The course registry (R-BTN-48, §7.1); absent, the courses in force stay. */
   registry?: RegistryEntry[];
+  capability_types?: CapabilityTypes;
   /** R-BTN-131: branch-backed courses and the exact source commits used by this reading. */
   course_sources?: Record<string, { branch: string; sha: string }>;
   /** §6.8: the transcript repositories from `baton.json`; absent, the defaults stand. */
@@ -330,6 +332,36 @@ export function stripBoardTier(body: unknown): boolean {
   return found;
 }
 
+export const SYNC_ATTESTATION_BYTES = 1 << 20;
+
+export function checkAttestations(value: unknown): PostedAttestation[] {
+  if (!Array.isArray(value)) throw new BatonError('invalid-params', 'attestations must be a list');
+  if (new TextEncoder().encode(JSON.stringify(value)).length > SYNC_ATTESTATION_BYTES) throw new BatonError('invalid-params', 'attestations exceed 1 MiB');
+  let other = 0;
+  for (const [i, a] of value.entries()) {
+    const at = `attestations[${i}]`;
+    if (!isObj(a) || typeof a.type !== 'string' || !/^[a-z][a-z0-9.-]*(:[a-z][a-z0-9.-]*)?@\d+$/.test(a.type)) {
+      throw new BatonError('invalid-params', `${at}.type must be a schema id <id>@<version>`);
+    }
+    if (typeof a.ticket !== 'string' || !LOCAL_ID.test(a.ticket)) throw new BatonError('invalid-params', `${at}.ticket must be a local ticket id`);
+    const ref = a.ref;
+    if (ref !== undefined && ref !== null && (typeof ref !== 'string' || ref.length > 200)) {
+      throw new BatonError('invalid-params', `${at}.ref must be a short string or null`);
+    }
+    if (!isObj(a.value)) throw new BatonError('invalid-params', `${at}.value must be an object`);
+    if (a.type !== 'std:arrival@1' && a.type !== 'std:evidence@1' && a.type !== GIT_EVIDENCE_TYPE && ++other > 100) throw new BatonError('invalid-params', 'at most 100 other attestations are allowed');
+    // R-BTN-10: the sync's word on the evidence an unconfirmed end named — `{claim, evidence,
+    // found}`, the evidence exactly as the observation listed it.
+    if (a.type === GIT_EVIDENCE_TYPE) {
+      const v = a.value;
+      if (!Number.isSafeInteger(v.claim) || (v.claim as number) <= 0) throw new BatonError('invalid-params', `${at}.value.claim must be a claim id`);
+      if (typeof v.evidence !== 'string' || v.evidence === '' || v.evidence.length > 1000) throw new BatonError('invalid-params', `${at}.value.evidence must be the commit sha or URL the end named`);
+      if (typeof v.found !== 'boolean') throw new BatonError('invalid-params', `${at}.value.found must be true or false`);
+    }
+  }
+  return value;
+}
+
 /** Validate the snapshot's shape before anything is written; refuses rather than guesses. A post
  *  is the normative shape (`tickets`, `closed`, `stations`, §7.1) or the interim one docs posts
  *  until R3-1233 (`state.items`, `ready`), never both. `repo`, the posting repository's id,
@@ -356,7 +388,8 @@ export function checkPayload(body: unknown, repo?: string): BoardPayload {
       throw new BatonError('invalid-params', "source.versions must be 'pinned' or 'current' (R-BTN-74)");
     }
     if (s.cli !== undefined && s.cli !== null && (typeof s.cli !== 'string' || s.cli.length > 200)) throw new BatonError('invalid-params', 'source.cli must be a short string naming the posting CLI');
-    for (const k of Object.keys(s)) if (!['kind', 'versions', 'cli'].includes(k)) throw new BatonError('invalid-params', `source.${k} is not a source field`);
+    if (s.baton_closure !== undefined && typeof s.baton_closure !== 'boolean') throw new BatonError('invalid-params', 'source.baton_closure must be boolean');
+    for (const k of Object.keys(s)) if (!['kind', 'versions', 'cli', 'baton_closure'].includes(k)) throw new BatonError('invalid-params', `source.${k} is not a source field`);
   }
   if (p.course_data !== undefined) {
     if (!isObj(p.course_data)) throw new BatonError('invalid-params', 'course_data must be keyed by course');
@@ -395,34 +428,7 @@ export function checkPayload(body: unknown, repo?: string): BoardPayload {
   // R-BTN-191's envelope (§4.4): a typed fact about one ticket of the post. The shape here; each
   // type's own validation — and whether Baton applies the fact — is where the type is read
   // (R-BTN-116 reads `std:decision@1`; the other types arrive with B-146 and B-120).
-  if (p.attestations !== undefined) {
-    if (!Array.isArray(p.attestations)) throw new BatonError('invalid-params', 'attestations must be a list');
-    // Outside work can report many refs in one observation. Keep the complete window atomic,
-    // bounded by bytes rather than by the old person-answer count.
-    if (new TextEncoder().encode(JSON.stringify(p.attestations)).length > (1 << 20)) throw new BatonError('invalid-params', 'attestations exceed 1 MiB');
-    let other = 0;
-    for (const [i, a] of p.attestations.entries()) {
-      const at = `attestations[${i}]`;
-      if (!isObj(a) || typeof (a as PostedAttestation).type !== 'string' || !/^[a-z][a-z0-9.-]*(:[a-z][a-z0-9.-]*)?@\d+$/.test((a as PostedAttestation).type)) {
-        throw new BatonError('invalid-params', `${at}.type must be a schema id <id>@<version>`);
-      }
-      if (typeof (a as PostedAttestation).ticket !== 'string' || !LOCAL_ID.test((a as PostedAttestation).ticket)) throw new BatonError('invalid-params', `${at}.ticket must be a local ticket id`);
-      const ref = (a as PostedAttestation).ref;
-      if (ref !== undefined && ref !== null && (typeof ref !== 'string' || ref.length > 200)) {
-        throw new BatonError('invalid-params', `${at}.ref must be a short string or null`);
-      }
-      if (!isObj((a as PostedAttestation).value)) throw new BatonError('invalid-params', `${at}.value must be an object`);
-      if (a.type !== 'std:arrival@1' && a.type !== 'std:evidence@1' && a.type !== GIT_EVIDENCE_TYPE && ++other > 100) throw new BatonError('invalid-params', 'at most 100 other attestations are allowed');
-      // R-BTN-10: the sync's word on the evidence an unconfirmed end named — `{claim, evidence,
-      // found}`, the evidence exactly as the observation listed it.
-      if ((a as PostedAttestation).type === GIT_EVIDENCE_TYPE) {
-        const v = (a as PostedAttestation).value as Record<string, unknown>;
-        if (!Number.isSafeInteger(v.claim) || (v.claim as number) <= 0) throw new BatonError('invalid-params', `${at}.value.claim must be a claim id`);
-        if (typeof v.evidence !== 'string' || v.evidence === '' || v.evidence.length > 1000) throw new BatonError('invalid-params', `${at}.value.evidence must be the commit sha or URL the end named`);
-        if (typeof v.found !== 'boolean') throw new BatonError('invalid-params', `${at}.value.found must be true or false`);
-      }
-    }
-  }
+  if (p.attestations !== undefined) checkAttestations(p.attestations);
   // B-127 (R-BTN-66 as amended): the post's signed-control record. The shape and bounds here;
   //  whose keys may sign is Baton's own fact (the repository's human-only owner keys), which the
   //  sync reads from Baton and every runner re-checks against the commit objects themselves.
@@ -460,6 +466,12 @@ export function checkPayload(body: unknown, repo?: string): BoardPayload {
   const registry = p.registry === undefined ? undefined : checkRegistry(p.registry);
   if (Object.keys(p.course_sources ?? {}).some((id) => !registry?.some((e) => e.id === id))) {
     throw new BatonError('invalid-params', 'every course_sources entry needs a matching registry entry');
+  }
+  if (p.capability_types !== undefined) {
+    if (!registry) throw new BatonError('invalid-params', 'capability_types needs a registry');
+    const { definitions, violations } = parseCapabilityTypes(p.capability_types);
+    if (violations.length) throw new BatonError('invalid-params', `${violations[0].path}: ${violations[0].message}`);
+    p.capability_types = definitions;
   }
   return registry === undefined ? p : { ...p, registry };
 }
@@ -677,7 +689,8 @@ function checkNormative(p: BoardPayload, repo?: string) {
         if (!isObj(step) || typeof step.leg !== 'string' || !LEG_ID.test(step.leg) || typeof step.reached !== 'string' || !LEG_ID.test(step.reached)) fail(`${at}.path[${j}]`, 'must be {leg, reached}');
       }
       if (st.next_leg !== null && (typeof st.next_leg !== 'string' || !LEG_ID.test(st.next_leg))) fail(`${at}.next_leg`, 'must be a leg id or null');
-      if (!['course', 'marker', 'inferred', 'holder'].includes(st.next_source)) fail(`${at}.next_source`, 'must be course, marker, inferred or holder');
+      // Pinned syncs may still send the two legacy labels; stationOf normalizes them.
+      if (!['course', 'holder', 'marker', 'inferred'].includes(st.next_source)) fail(`${at}.next_source`, 'must be course, holder, marker or inferred');
       if (st.handoff_url != null && !isHttpsPointer(st.handoff_url)) fail(`${at}.handoff_url`, 'must be an https URL of at most 1000 characters');
       if (!isObjArr(st.next, NEXT_MAX)) fail(`${at}.next`, `must be a list of at most ${NEXT_MAX}`);
       const legs = new Set<string>();
@@ -686,9 +699,6 @@ function checkNormative(p: BoardPayload, repo?: string) {
         if (n.waiting_on != null && (typeof n.waiting_on !== 'string' || !WAITING_ON.test(n.waiting_on))) fail(`${at}.next[${j}].waiting_on`, 'must be a short label');
         if (legs.has(n.leg)) fail(`${at}.next[${j}]`, `${n.leg} appears twice`);
         legs.add(n.leg);
-        // R-BTN-76: a name that fails the resource rule is kept out when stored, blocking nothing;
-        // only the list's shape refuses.
-        if (n.needs !== undefined && !(isObjArr(n.needs, NEEDS_MAX) && n.needs.every((x) => typeof x === 'string' && /^[^\u0000-\u001f\u007f]{1,100}$/.test(x)))) fail(`${at}.next[${j}].needs`, `must be a list of at most ${NEEDS_MAX} resource names`);
       }
       if (st.decisions !== undefined) {
         if (!isObjArr(st.decisions, DECISIONS_MAX)) fail(`${at}.decisions`, `must be a list of at most ${DECISIONS_MAX}`);
@@ -818,9 +828,9 @@ export function stationOf(st: PostedStation): PostedStation {
     station: st.station,
     path: st.path.map((s) => ({ leg: s.leg, reached: s.reached })),
     next_leg: st.next_leg,
-    next_source: st.next_source,
+    next_source: st.next_source === 'holder' ? 'holder' : 'course',
     handoff_url: st.handoff_url ?? null,
-    next: st.next.map((n) => ({ leg: n.leg, state: n.state, waiting_on: n.waiting_on ?? null, needs: [...new Set(n.needs ?? [])] })),
+    next: st.next.map((n) => ({ leg: n.leg, state: n.state, waiting_on: n.waiting_on ?? null })),
     decisions: (st.decisions ?? []).map((d) => ({
       id: d.id, leg: d.leg ?? null, asks: d.asks, url: d.url ?? null,
       // B-110: the question and the options, when posted — the owner's answer is one of these.

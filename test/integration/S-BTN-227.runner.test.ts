@@ -6,6 +6,8 @@
 // the served values change, never per call; answered `client-too-old` it takes no claim, logs
 // the refusal with the versions, and exits non-zero — nothing installs or switches anything.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { execFileSync } from 'node:child_process';
+import { compareVersions } from '../../src/shared/versions.mjs';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -50,7 +52,7 @@ afterEach(async () => {
 
 describe('S-BTN-227 the runner half', () => {
   it('every call carries Baton-Client — the checkout\'s own version, +dev from a working tree', async () => {
-    // api() with no `client` is what a real `baton run` sends: baton/<package version>+dev.
+    // api() with no `client` is what a real `baton run` sends: baton/<package version>+dev.<commit>.
     const seen: string[] = [];
     const a = new BatonApi({
       url: ORIGIN,
@@ -58,7 +60,9 @@ describe('S-BTN-227 the runner half', () => {
       auth: (_m, _u, _b, secret) => ({ Authorization: `Bearer ${TOKENS['vm-a']}`, ...(secret ? { 'X-Runner-Secret': secret } : {}) }),
     });
     await a.heartbeat(hbBody('vm-a', { secret_hash: await sha256('s-own') }));
-    expect(seen).toEqual([`baton/${PACKAGE_VERSION}+dev`]);
+    const commit = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim().slice(0, 12);
+    expect(seen).toEqual([`baton/${PACKAGE_VERSION}+dev.${commit}`]);
+    expect(compareVersions(seen[0].slice('baton/'.length), PACKAGE_VERSION)).toBe(0);
   });
 
   it('a runner below recommended warns at start and again when the served versions change, never per call', async () => {

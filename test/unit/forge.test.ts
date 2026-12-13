@@ -162,19 +162,19 @@ describe('opening the request’s PR with the caller’s forge credential', () =
     };
     await expect(
       openRequestPr({ forge: 'github', host: 'github.com', repo: 'immediately-run/baton', head: 'baton-request/B-3', base: 'main', title: 'T' }, 'tok', unreachable),
-    ).rejects.toThrow('github (github.com) could not open the PR from baton-request/B-3: github was not reached — the request is pushed on baton-request/B-3; open the PR yourself');
+    ).rejects.toThrow('github (github.com) could not open the PR from baton-request/B-3: github was not reached: fetch failed — the request is pushed on baton-request/B-3; open the PR yourself');
   });
 
   it('a refusal is one line naming the forge, its answer, and the branch that is pushed', async () => {
     const { fetchImpl } = answer(403, { message: 'Resource not accessible by integration' });
     await expect(
       openRequestPr({ forge: 'github', host: 'github.com', repo: 'immediately-run/baton', head: 'baton-request/B-2', base: 'main', title: 'T' }, 'tok', fetchImpl),
-    ).rejects.toThrow('github (github.com) could not open the PR from baton-request/B-2: github answered 403 at /repos/immediately-run/baton/pulls — the request is pushed on baton-request/B-2; open the PR yourself');
+    ).rejects.toThrow('github (github.com) could not open the PR from baton-request/B-2: github answered 403 at /repos/immediately-run/baton/pulls: Resource not accessible by integration — the request is pushed on baton-request/B-2; open the PR yourself');
   });
 });
 
 // S-BTN-231, S-BTN-106: each wire format serves the same course contract.
-it.each(['github', 'gitlab', 'gitea'] as const)('%s client opens, lists, comments, reads facts, recognizes protection, and witnesses and reads evidence where its adapter does', async (forge) => {
+it.each(['github', 'gitlab', 'gitea'] as const)('%s client opens, lists, comments, reads facts, recognizes protection, and reads evidence where its adapter does', async (forge) => {
   const path = forge === 'gitlab' ? 'o/group/r' : 'o/r';
   const host = `${forge}.example`;
   const base = `https://${host}/${path}`;
@@ -208,13 +208,12 @@ it.each(['github', 'gitlab', 'gitea'] as const)('%s client opens, lists, comment
     expect(client.protectedRefusal('access denied')).toBe(false);
     // R-BTN-82 / R-BTN-10: the attestations' reads are the adapter's — GitHub's alone today.
     const attests = forge === 'github';
-    expect(await client.witness(sha, 'baton: ticket close outputs')).toBe(attests);
     const read = client.evidence(sha);
     expect(read != null).toBe(attests);
     if (read) expect(await read()).toBe(200);
     expect(client.evidence(`${page}#issuecomment-2`) != null).toBe(attests);
     expect(client.evidence(`https://elsewhere.example/${path}/pull/9`)).toBeNull();
-    expect(fetchImpl).toHaveBeenCalledTimes(attests ? 6 : 4);
+    expect(fetchImpl).toHaveBeenCalledTimes(attests ? 5 : 4);
   } finally {
     vi.unstubAllGlobals();
   }

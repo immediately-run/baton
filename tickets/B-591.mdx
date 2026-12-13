@@ -1,0 +1,49 @@
+---
+id: B-591
+status: available
+topics: [baton, courses]
+owns: {}
+prs: []
+title: "B-591 — Course-configured retries use B-568's one backoff shape"
+depends_on: [B-11, B-568]
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: "The course-configured half of B-568's one backoff shape: a leg's own retry policy (B-11) uses the {first_s, factor, cap_s} triple and the same retry calculator, so a course retry and an arena retry with the same triple wait the same."
+updated: 2026-12-11
+---
+
+**Brief:** the owner, 2026-12-10, in the supervisor's session: split B-568, whose implement leg found the
+course-configured half of its shared-backoff scenario untestable before B-11.
+
+**Spec:** [R-BTN-122](../spec/BATON_SPEC/07-conditions.md#sec-7-4) (backoff and its jitter).
+
+**Depends on:** B-11, B-568.
+
+### What happens now
+
+B-568 gives the arena's policy and every built-in retry one backoff triple and one calculator. A course cannot yet
+configure a retry policy per leg: `validateCourse` accepts none, and `afterFailure` reads only the arena policy.
+
+### Plan
+
+1. When B-11 lets a course declare a leg's retry policy, its backoff is B-568's `{first_s, factor, cap_s}`, validated
+   in `src/core/validate.ts`, and it is computed by B-568's calculator.
+2. A course policy narrows the arena's, as B-11 specifies; nothing here changes the count (R-BTN-122).
+
+### Exit criteria
+
+- [ ] Scenario (S-BTN-n): a course-configured retry and an arena retry with the same triple wait the same.
+- [ ] `npm test` and `npm run typecheck` green.
+
+### Trust
+
+No new input: the triple is course configuration, validated as B-11's policy is.
+
+### Invariants
+
+- R-BTN-122: only a failed attempt counts; backoff never changes the count.
+
+## Status
+
+_filed 2026-12-11 with the owner's split of B-568; the id is Baton's sequence._

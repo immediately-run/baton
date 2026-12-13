@@ -10,7 +10,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
 import chore from '../fixtures/courses/chore/course.json';
-import { adminSession, advance, beat, captureDispatches, claimItem, course, cutover, endClaim, Git, hbBody, keyCall, ORIGIN, placed, register, rows, sessionCall, setAdminKeys, setClock, setMigrationAppliedAt, sha256, tick, withCore } from '../helpers';
+import { adminSession, advance, beat, captureDispatches, claimItem, course, cutover, endClaim, Git, hbBody, keyCall, ORIGIN, placed, register, rows, sessionCall, setAdminKeys, setClock, setMigrationAppliedAt, sha256, tick, withCore, seedPosition } from '../helpers';
 import { makeKey, signedRequest, type TestKey } from '../lib/sshKeys';
 import { call as hostCall } from '#host';
 import { DAY_MS, DROP_TIERS_MIGRATION } from '../../src/core/deprecated';
@@ -43,7 +43,7 @@ beforeEach(async () => {
   owner = await makeKey('ssh-ed25519', 'docs-owner');
   await setAdminKeys(admin);
   git = new Git();
-  git.registry = [course(), course(1, 1, { id: 'chore', skill: 'chore', course: chore, step_kinds: ['other'] })];
+  git.registry = [course(), course(1, 1, { id: 'chore', course: chore })];
   git
     .add('T-1', { rank: 1 })
     .add('T-2', { rank: 2 })
@@ -51,6 +51,8 @@ beforeEach(async () => {
     .add('T-4', { rank: 4 });
   await git.post();
   await cutover();
+  await seedPosition('docs:T-3', AT_REVIEWED({}));
+  await git.refresh();
   expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
 });
 
@@ -163,20 +165,23 @@ describe('S-BTN-39 limits agents cannot change', () => {
   });
 
   it('the retry policy and transcript repositories are the owner’s, whatever baton.json says', async () => {
-    expect((await own('/settings', { retry: { backoff_ms: [2 * H], max_failed: 2 }, transcript_repos: ['immediately-run/transcripts'] }, 'PUT')).status).toBe(200);
+    expect((await own('/settings', { retry: { backoff: { first_s: 7200, factor: 1, cap_s: 7200 }, max_failed: 2 }, transcript_repos: ['immediately-run/transcripts'] }, 'PUT')).status).toBe(200);
     // The sync posts a baton.json with no backoff and other transcript repositories: ignored.
     git.add('T-5', { rank: 5 });
-    expect(await git.post({ retry: { backoff_ms: [], max_failed: 9 }, transcript_repos: ['someone/else'] })).toMatchObject({ status: 200 });
+    expect(await git.post({ retry: { backoff: {}, max_failed: 9 }, transcript_repos: ['someone/else'] })).toMatchObject({ status: 200 });
     expect(await rows(`SELECT retry, transcript_repos FROM repositories WHERE id = 'docs'`)).toEqual([
-      { retry: JSON.stringify({ backoff_ms: [2 * H], max_failed: 2 }), transcript_repos: JSON.stringify(['immediately-run/transcripts']) },
+      { retry: JSON.stringify({ backoff: { first_s: 7200, factor: 1, cap_s: 7200 }, max_failed: 2 }), transcript_repos: JSON.stringify(['immediately-run/transcripts']) },
     ]);
     const w = await register('vm-a');
     const first = await claimItem('vm-a', w.secret, { ticket_id: 'docs:T-1' });
     await endClaim('vm-a', w.secret, first.json.claim_id, { end_reason: 'released:cannot-finish:transient' });
-    expect(await rows(`SELECT retry_after, hold FROM ticket_overrides WHERE ticket_id = 'docs:T-1'`)).toEqual([{ retry_after: T0 + 2 * H, hold: 0 }]);
+    const [retry] = await rows<{ retry_after: number; hold: number }>(`SELECT retry_after, hold FROM ticket_overrides WHERE ticket_id = 'docs:T-1'`);
+    expect(retry.hold).toBe(0);
+    expect(retry.retry_after - T0).toBeGreaterThanOrEqual(1.8 * H);
+    expect(retry.retry_after - T0).toBeLessThanOrEqual(2.2 * H);
     // The second failed attempt is the owner's max_failed: held.
     await git.refresh();
-    await setClock(T0 + 2 * H);
+    await setClock(retry.retry_after);
     await beat('vm-a', w.secret);
     const second = await claimItem('vm-a', w.secret, { ticket_id: 'docs:T-1' });
     expect(second.status).toBe(200);
@@ -234,7 +239,7 @@ describe('S-BTN-39 limits agents cannot change', () => {
     const { fix: _f, ...legs } = roadmapPr.legs;
     const { fixed: _s, ...stations } = roadmapPr.stations;
     const withoutFix = { ...roadmapPr, stations, legs: { ...legs, review: { ...legs.review, from: ['pr-open'] } } };
-    git.registry = [course(4, 3, { course: withoutFix }), course(1, 1, { id: 'chore', skill: 'chore', course: chore, step_kinds: ['other'] })];
+    git.registry = [course(4, 3, { course: withoutFix }), course(1, 1, { id: 'chore', course: chore })];
     const posted = await git.post();
     expect(posted).toMatchObject({ status: 200 });
     expect(await rows(`SELECT version FROM courses WHERE repository_id = 'docs' AND id = 'roadmap-pr'`)).toEqual([{ version: 3 }]);

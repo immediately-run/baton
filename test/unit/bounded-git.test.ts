@@ -7,9 +7,10 @@
 // Node only: it spawns processes and drives the production seams with a real hanging git.
 import { afterAll, afterEach, describe, it, expect, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { accessSync, chmodSync, constants, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { buildLegProcess } from '../../scripts/build-leg-process.mjs';
 import { exec, execRaw, closeTicket, boundWords, runTestsBound, CLOSE_TIMEOUT_MS, RUN_TESTS_HOST_CEILING_MS, RUN_TESTS_TIMEOUT_ENV, RUN_TESTS_TIMEOUT_MS } from '../../src/defaults/ticket-state';
 import { testsClose } from '../../src/defaults/pr-close';
 import { stubBytes } from '../../src/defaults/stubs';
@@ -65,18 +66,17 @@ describe('the defaults’ close is bounded and non-interactive (B-94)', () => {
     expect(3 * CLOSE_TIMEOUT_MS).toBeLessThan(900_000 - 240_000);
   });
 
-  it('the run-tests gate’s close is one bounded push, under the close’s own arithmetic; its script run is the leg’s own process (B-110 round 1, finding 15)', async () => {
-    // The gate's script and the stub's own git reads run in the leg's process (legProcess.mjs),
-    // where the runner keeps beating; what blocks the runner's loop is the close alone — one
-    // git call per attempt, so its three attempts are 3 × CLOSE_TIMEOUT_MS, pinned above.
+  it('the run-tests gate retries the same marker after two server failures within its close timeout (S-BTN-376)', async () => {
     const calls: string[][] = [];
     const sha = 'a'.repeat(40);
-    testsClose({ checkout: '/co', ticket: { id: 'A-1' }, leg: 'run-tests' }, { reached: 'pr-open', next: 'review', tests: 'green', branch: 'claude/A-1-x', tested: sha, marker: 'b'.repeat(40) }, (_cmd, args) => {
+    const marker = 'b'.repeat(40);
+    await expect(testsClose({ checkout: '/co', ticket: { id: 'A-1' }, leg: 'run-tests' }, { reached: 'pr-open', next: 'review', tests: 'green', branch: 'claude/A-1-x', tested: sha, marker }, (_cmd, args, _cwd, opts) => {
+      expect(3 * opts!.timeoutMs! + 1_250).toBeLessThan(CLOSE_TIMEOUT_MS);
       calls.push(args);
+      if (calls.length < 3) throw Object.assign(new Error('push failed'), { stderr: '! [remote rejected] HEAD -> claude/A-1-x (fatal error in commit_refs_rules)' });
       return '';
-    });
-    expect(calls).toEqual([['push', 'origin', `${'b'.repeat(40)}:refs/heads/claude/A-1-x`]]);
-    expect(3 * calls.length * CLOSE_TIMEOUT_MS).toBeLessThan(900_000 - 240_000);
+    })).resolves.toBe(marker);
+    expect(calls).toEqual(Array.from({ length: 3 }, () => ['push', 'origin', `${marker}:refs/heads/claude/A-1-x`]));
     // The generated stub carries the gate's bound by name, and bounds its own git and npm the
     // way B-94 bounds every child: SIGKILL at the bound, stdin never an open pipe, no prompt.
     expect(RUN_TESTS_TIMEOUT_MS).toBeGreaterThan(0);
@@ -100,9 +100,16 @@ describe('the defaults’ close is bounded and non-interactive (B-94)', () => {
       expect(exec(probe, [], dir).trim()).toBe('0 ssh -o BatchMode=yes -o ConnectTimeout=20');
       execFileSync('git', ['-C', dir, 'init', '-q'], { stdio: 'ignore' });
       // The alias's shell inherits the environment the runner's git merged in.
-      expect(git(dir, ['-c', 'alias.envprobe=!echo $GIT_TERMINAL_PROMPT $GIT_SSH_COMMAND', 'envprobe']).trim())
-        .toBe('0 ssh -o BatchMode=yes -o ConnectTimeout=20');
+      vi.stubEnv('GIT_SSH_COMMAND', undefined);
+      vi.stubEnv('GIT_SSH', undefined);
+      const [prompt, override, fallback] = git(dir, ['-c',
+        'alias.envprobe=!printf "%s\\n" "$GIT_TERMINAL_PROMPT" "$GIT_SSH_COMMAND" "$GIT_SSH"', 'envprobe']).trimEnd().split('\n');
+      expect(prompt).toBe('0');
+      expect(override).toBe('');
+      expect(fallback).toMatch(/baton-transport\/ssh$/);
+      expect(() => accessSync(fallback, constants.X_OK)).not.toThrow();
     } finally {
+      vi.unstubAllEnvs();
       rmSync(dir, { recursive: true, force: true });
     }
   });
@@ -190,17 +197,20 @@ describe('the runner’s own git is bounded and non-interactive (B-94)', () => {
 
   it('preserves configured SSH transports and uses batch mode only for the default (S-BTN-41)', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-ssh-transport-'));
+    const tmpdirBefore = process.env.TMPDIR;
     const repo = join(dir, 'repo');
     const ssh = (file: string, expected: string) => writeFileSync(file,
       `#!/bin/sh\n${expected}\nexec git-upload-pack '${repo}'\n`, { mode: 0o755 });
     const transport = join(dir, 'configured-ssh');
     const remote = ['ls-remote', 'ssh://example.invalid/repo'];
     try {
+      vi.stubEnv('HOME', dir);
       vi.stubEnv('PATH', `${dir}:${process.env.PATH}`);
       vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
       vi.stubEnv('GIT_CONFIG_GLOBAL', '/dev/null');
       vi.stubEnv('GIT_SSH_COMMAND', undefined);
       vi.stubEnv('GIT_SSH', undefined);
+      vi.stubEnv('GIT_SSH_VARIANT', undefined);
       git(null, ['init', '--bare', '-q', repo]);
       ssh(join(dir, 'ssh'), '[ "$1 $2 $3 $4" = "-o BatchMode=yes -o ConnectTimeout=20" ] || exit 1');
       expect(git(repo, remote)).toBe('');
@@ -209,11 +219,137 @@ describe('the runner’s own git is bounded and non-interactive (B-94)', () => {
       git(repo, ['config', 'core.sshCommand', `${transport} configured`]);
       expect(git(repo, remote)).toBe('');
       await expect(gitAsync(repo, remote, 5_000)).resolves.toBe('');
+      ssh(join(dir, 'ssh'), '[ "$1 $2 $3 $4" = "-o BatchMode=yes -o ConnectTimeout=20" ] || exit 1');
+      const clone = ['clone', '-q', remote[1]];
+      expect(git(repo, [...clone, join(dir, 'sync-clone')])).toBe('');
+      await expect(gitAsync(repo, [...clone, join(dir, 'async-clone')], 5_000)).resolves.toBe('');
+      // Neither location can host a helper; the shipped executable still supplies BatchMode.
+      const noStorage = join(dir, 'not-a-directory');
+      writeFileSync(noStorage, '');
+      vi.stubEnv('TMPDIR', noStorage);
+      vi.stubEnv('HOME', noStorage);
+      expect.soft(() => git(repo, [...clone, join(dir, 'no-temp-sync')])).not.toThrow();
+      await expect.soft(gitAsync(repo, [...clone, join(dir, 'no-temp-async')], 5_000)).resolves.toBe('');
+      vi.stubEnv('HOME', dir);
+      vi.stubEnv('TMPDIR', tmpdirBefore);
+      expect.soft(() => git(repo, ['--no-optional-locks', ...clone, join(dir, 'no-locks-clone')])).not.toThrow();
+      writeFileSync(join(dir, 'ssh'), '#!/bin/sh\nexit 1\n');
+      expect(git(repo, ['-c', `core.sshCommand=${transport} configured`, ...clone, join(dir, 'override-clone')])).toBe('');
+      expect.soft(() => git(repo, ['clone', '-q', '-c', `core.sshCommand=${transport} configured`, remote[1], join(dir, 'clone-config')])).not.toThrow();
+
+      const global = join(dir, 'global-config');
+      const included = join(dir, 'included-config');
+      const conditional = join(dir, 'conditional-clone');
+      writeFileSync(included, `[core]\n\tsshCommand = ${transport} configured\n`);
+      writeFileSync(global, `[includeIf "gitdir:${conditional}/.git"]\n\tpath = ${included}\n`);
+      vi.stubEnv('GIT_CONFIG_GLOBAL', global);
+      await expect.soft(gitAsync(repo, [...clone, conditional], 5_000)).resolves.toBe('');
+      writeFileSync(global, readFileSync(included));
+      expect(git(repo, [...clone, join(dir, 'global-clone')])).toBe('');
+      expect(git(dir, remote)).toBe('');
       git(repo, ['config', 'core.sshCommand', 'false']);
       vi.stubEnv('GIT_SSH_COMMAND', `${transport} configured`);
       expect(git(repo, remote)).toBe('');
+      vi.stubEnv('GIT_SSH_COMMAND', undefined);
+      vi.stubEnv('GIT_CONFIG_GLOBAL', '/dev/null');
+      ssh(transport, '[ "$1" = example.invalid ] || exit 1');
+      vi.stubEnv('GIT_SSH', transport);
+      expect(git(dir, remote)).toBe('');
+      vi.stubEnv('GIT_SSH', undefined);
+      vi.stubEnv('HOME', join(dir, 'missing-home'));
+      vi.stubEnv('TMPDIR', join(dir, 'missing-temp'));
+      expect(git(repo, ['-c', `core.sshCommand=${transport}`, ...remote])).toBe('');
     } finally {
       vi.unstubAllEnvs();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('can run local Git when neither home nor temp storage is available (S-BTN-41)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-no-ssh-storage-'));
+    try {
+      vi.stubEnv('GIT_SSH_COMMAND', undefined);
+      vi.stubEnv('GIT_SSH', undefined);
+      vi.stubEnv('HOME', join(dir, 'missing-home'));
+      vi.stubEnv('TMPDIR', join(dir, 'missing-temp'));
+      expect(git(null, ['--version'])).toMatch(/^git version /);
+      await expect(gitAsync(null, ['--version'], 5_000)).resolves.toMatch(/^git version /);
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('the generated run-tests leg needs only the staged wrapper and no executable scratch (S-BTN-41)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-generated-ssh-'));
+    const repo = join(dir, 'repo');
+    const remote = join(dir, 'remote');
+    const script = join(dir, 'run-tests.mjs');
+    const deny = join(dir, 'deny-scratch-exec.mjs');
+    const runtime = join(dir, 'runtime');
+    const wrapper = join(runtime, 'legProcess.mjs');
+    try {
+      mkdirSync(runtime);
+      await buildLegProcess(runtime);
+      expect(readdirSync(runtime)).toEqual(['legProcess.mjs']);
+      writeFileSync(script, await stubBytes(builtIn('create-pr')!, 'run-tests'));
+      // Simulate noexec for executable helpers anywhere, including /tmp.
+      writeFileSync(deny, `import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+const access = fs.accessSync;
+fs.accessSync = (path, mode) => {
+  if ((mode & fs.constants.X_OK) && /\\/ssh$/.test(String(path))) {
+    throw Object.assign(new Error('scratch is noexec'), { code: 'EACCES' });
+  }
+  return access(path, mode);
+};
+syncBuiltinESMExports();
+`);
+      const env = { ...process.env, HOME: dir, TMPDIR: dir, PATH: `${dir}:${process.env.PATH}`,
+        GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null',
+        GIT_SSH: undefined, GIT_SSH_COMMAND: undefined, GIT_SSH_VARIANT: undefined };
+      const fixtureGit = (...args: string[]) => execFileSync('git', args, { env, encoding: 'utf8' });
+      fixtureGit('init', '-q', repo);
+      fixtureGit('init', '--bare', '-q', remote);
+      fixtureGit('-C', repo, '-c', 'commit.gpgSign=false', '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+        'commit', '-q', '--allow-empty', '-m', 'fixture marker');
+      const marker = fixtureGit('-C', repo, 'rev-parse', 'HEAD').trim();
+      fixtureGit('-C', repo, 'remote', 'add', 'origin', 'ssh://example.invalid/repo');
+      const fakeSsh = (name: string, check: string) => writeFileSync(join(dir, name),
+        `#!/bin/sh\n${check} || exit 1\nexec git-receive-pack "$BATON_FIXTURE_REMOTE"\n`, { mode: 0o755 });
+      fakeSsh('ssh', '[ "$1 $2 $3 $4" = "-o BatchMode=yes -o ConnectTimeout=20" ]');
+      const close = (branch: string, extraEnv: NodeJS.ProcessEnv = {}) => {
+        const out = execFileSync(process.execPath, ['--import', deny, wrapper, 'close', script], {
+          cwd: repo, env: { ...env, ...extraEnv, BATON_FIXTURE_REMOTE: remote }, encoding: 'utf8', timeout: 10_000,
+          input: `${JSON.stringify([{ checkout: repo, ticket: { id: 'B-388' }, leg: 'run-tests' },
+            { reached: 'pr-open', next: 'review', tests: 'green', branch, tested: marker, marker }])}\n`,
+        });
+        expect(JSON.parse(out.trim().split('\n').at(-1)!)).toMatchObject({ ok: true, result: marker });
+        expect(fixtureGit('-C', remote, 'rev-parse', `refs/heads/${branch}`).trim()).toBe(marker);
+      };
+      close('batch');
+      close('batch-without-tmpdir', { TMPDIR: join(dir, 'missing-temp') });
+      fakeSsh('ssh', 'false');
+      fakeSsh('system-ssh', '[ "$1" = system ]');
+      const system = join(dir, 'system config');
+      writeFileSync(system, '[include]\n\tpath = system-included\n');
+      writeFileSync(join(dir, 'system-included'), '[core]\n\tsshCommand = system-ssh system\n');
+      const systemEnv = { GIT_CONFIG_SYSTEM: system, GIT_CONFIG_NOSYSTEM: undefined };
+      close('system', systemEnv);
+      // The top-level file plus ten include edges is valid in Git. Its relative
+      // includes must retain both their base directory and their depth budget.
+      for (let i = 0; i < 10; i++) {
+        writeFileSync(i === 0 ? system : join(dir, `system-${i}`), `[include]\n\tpath = system-${i + 1}\n`);
+      }
+      writeFileSync(join(dir, 'system-10'), '[core]\n\tsshCommand = system-ssh system\n');
+      execFileSync('git', ['-C', repo, 'push', '-q', 'origin', `${marker}:refs/heads/direct-system-limit`], {
+        env: { ...env, ...systemEnv, BATON_FIXTURE_REMOTE: remote }, timeout: 10_000,
+      });
+      close('system-at-include-limit', systemEnv);
+      fakeSsh('configured-ssh', '[ "$1" = configured ]');
+      fixtureGit('-C', repo, 'config', 'core.sshCommand', 'configured-ssh configured');
+      close('configured', systemEnv);
+    } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });

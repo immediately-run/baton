@@ -3,6 +3,8 @@
 // every field is a read's value and still untrusted — drawn through `Text`, never trusted for
 // more than its type here.
 
+import type { LandingRole } from '../../../shared/provenanceLabel.mjs';
+
 export interface RunnerName {
   runner_id: number;
   hostname: string;
@@ -22,11 +24,13 @@ export interface TicketRow {
   ready_position?: number | null;
   parent?: string | null;
   expedite?: boolean;
+  implied_station?: string | null;
   position: { station: string; path_len?: number; next_leg: string | null; next_source?: string | null } | null;
   state: string;
   reasons: string[];
   detail: Record<string, unknown>;
   eligible_runners?: RunnerName[];
+  protocol_refusals?: (RunnerName & { missing_protocol: string[] })[];
   failed_rule?: string | null;
 }
 
@@ -53,6 +57,8 @@ export interface Claim {
   max_runs: number;
   next_backoff_until: number | null;
   session_url: string | null;
+  /** B-459 (R-BTN-113): the running leg reported a Spotter target, so Open leg page mints a join. */
+  session_join?: boolean;
   log_dir: string | null;
   last_activity_at?: number | null;
   alive?: boolean;
@@ -66,6 +72,7 @@ export interface Step {
 
 /** `GET …/tickets/{ticket}`: B-126's fields and B-218's. */
 export interface TicketShow extends TicketRow {
+  waits_for?: string[];
   repository: string;
   course_id?: string | null;
   path?: string | null;
@@ -74,7 +81,7 @@ export interface TicketShow extends TicketRow {
   snapshot_sha?: string | null;
   children?: { ticket_id: string; station?: string | null; closed?: string }[];
   station?: { station: string; path: Step[]; next_leg: string | null; to_end?: number; handoff_url?: string } | null;
-  last_written_by?: { pusher?: string; pusher_id?: unknown; commit?: string; at?: number; human?: boolean } | null;
+  last_written_by?: { pusher?: string; pusher_id?: unknown; commit?: string; at?: number; landing_role?: LandingRole } | null;
   claim: Claim | null;
   attempts: { run: number; claim_id: number; runner_id: number; hostname: string; started_at: number; ended_at: number | null; end_reason: string | null; detail: string | null }[];
   overrides: { expedite: boolean; hold: { set_by: string | null; reason: string | null; since: number | null } | null };
@@ -153,4 +160,10 @@ export interface RunsAnswer {
 
 export interface BoardAnswer {
   granted_capabilities?: string[] | null;
+  host_flaky?: {
+    since: number;
+    truncated?: boolean;
+    counts: { file: string; runs: number }[];
+    recent: { ticket_id: string; run: number; recorded_at: number; value: { host: string; files: { file: string; seconds: number }[] } }[];
+  };
 }

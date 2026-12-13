@@ -11,16 +11,17 @@
 // and each further `§n[.m]` of the same paragraph that follows such a citation into
 // `[§n.m](…)`, and each rule, scenario or gate id (`R-BTN-n`, `S-BTN-n`, `G-BTN-n`) into
 // `[R-BTN-n](…)`, a link to the section the index puts it in — up to another spec's name
-// (`BATON_MCP_OAUTH_SPEC`, `BATON_SPEC_HISTORY.md`, a code span naming one), which ends the run;
-// any other code span (`` `schemas/<name>.json` ``) leaves it going. A `§` or an id before any
-// BATON_SPEC citation is left alone: it may be another spec's. A `` `spec/BATON_SPEC.md` `` code
+// (`BATON_MCP_OAUTH_SPEC`, `BATON_SPEC_HISTORY.md`, a code span naming one), which ends the run.
+// A document path in code followed by `§` also ends it; other code spans leave it going.
+// A `**Spec:**` label starts a run even without the spec name. Outside a run, a `§` or an id is
+// left alone: it may be another spec's. A `` `spec/BATON_SPEC.md` `` code
 // span becomes the plain name `BATON_SPEC` when the citation right after it (nothing but spaces,
 // `:` or `(` between) is now a link. The span that opens a `**Spec:**` line names the spec its
 // citations are in, not the file: it becomes `BATON_SPEC` when anything after it in the paragraph
-// is now a link, and a link to the index (`[BATON_SPEC](…/spec/BATON_SPEC.md)`, no anchor) when
+// is now a link, and a link to the spec front when
 // nothing is (`the whole spec`). Any other span stays, since it may name the file itself.
 //
-// The file and the heading come from the generated index (spec/BATON_SPEC.md: each section's file,
+// The file and the heading come from the in-memory index (each section's file,
 // its subsections and the rules each defines, and the file of every scenario and gate); the anchor
 // is `headingId` of that heading as read from the section's file — the function Grove's heading
 // anchors use (@immediately-run/mdx-plugins). A scenario or gate links to its file's `Scenarios` or
@@ -34,7 +35,7 @@ import { fileURLToPath } from 'node:url';
 import { createProcessor } from '@mdx-js/mdx';
 import { headingId } from '@immediately-run/mdx-plugins';
 import { frontmatterBlock } from './lib/stripFrontmatter.mjs';
-import { SPEC_INDEX } from './spec-files.mjs';
+import { indexText, specParts, SPEC_FRONT, SPEC_INDEX } from './spec-files.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const processor = createProcessor();
@@ -58,12 +59,12 @@ const ID = /[RSG]-BTN-\d+/g;
  *  every rule, scenario and gate id (keyed `R-BTN-120`) → { file (repository-relative), id,
  *  heading }. The index names each section's file, its subsections and the rules defined in each,
  *  and each scenario's and gate's file; the heading and its anchor are read from that file. */
-export function specTargets(root = REPO, index = SPEC_INDEX) {
-  const text = readFileSync(join(root, index), 'utf8');
+export function specTargets(root = REPO) {
+  const text = indexText(specParts(root));
   const wanted = new Map(); // number → file
   const ruleAt = new Map(); // rule id → number
   const rowAt = new Map(); // scenario or gate id → file
-  const at = (link) => join(dirname(index), link).split(sep).join('/');
+  const at = (link) => join(dirname(SPEC_INDEX), link).split(sep).join('/');
   let file = null;
   let number = null;
   for (const line of text.split('\n')) {
@@ -118,8 +119,8 @@ const OTHER_CODE = /[A-Z0-9]_SPEC/;
 /** A link into the spec (a section's file, or the index) is a BATON_SPEC citation itself. */
 const SPEC_LINK = /(?:^|\/)spec\/BATON_SPEC(?:\/|\.md(?:$|#))/;
 // In text: the bare spec name, another spec's name, a `§` number, a rule, scenario or gate id, or
-// a table cell's edge.
-const TOKEN = /(?<![\w/.-])BATON_SPEC(?![\w/.-])|\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*_SPEC(?:_[A-Z0-9]+)*\b|§(\d+[a-z]?(?:\.\d+[a-z]?)*)(?![\w])|(?<![\w/.-])([RSG]-BTN-\d+)(?![\w-]|\.\w)|\|/g;
+// a table cell's edge. The scanner checks an id's slash boundary against the preceding id.
+const TOKEN = /(?<![\w/.-])BATON_SPEC(?![\w/.-])|\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*_SPEC(?:_[A-Z0-9]+)*\b|§(\d+[a-z]?(?:\.\d+[a-z]?)*)(?![\w])|(?<![\w.-])([RSG]-BTN-\d+)(?![\w-]|\.\w)|\|/g;
 
 /** Rewrite one page's text. `page` is its repository-relative path, for the links' relative
  *  paths. Answers the new text, the citations linked and the ones that could not be mapped. */
@@ -140,9 +141,13 @@ export function rewrite(text, page, targets) {
   /** The leaves of an inline run, in order: text slices, code spans and links. */
   function leaves(nodes, out = []) {
     for (const n of nodes) {
-      if (n.type === 'text') out.push({ kind: 'text', start: n.position.start.offset, end: n.position.end.offset });
+      if (n.type === 'text') out.push({ kind: 'text', value: n.value, start: n.position.start.offset, end: n.position.end.offset });
       else if (n.type === 'inlineCode') out.push({ kind: 'code', value: n.value, start: n.position.start.offset, end: n.position.end.offset });
-      else if (n.type === 'link' || n.type === 'linkReference') out.push({ kind: 'link', url: n.url ?? '' });
+      else if (n.type === 'break') out.push({ kind: 'break' });
+      else if (n.type === 'link' || n.type === 'linkReference') out.push({
+        kind: 'link', url: n.url ?? '', start: n.position.start.offset, end: n.position.end.offset,
+        label: n.children.length === 1 && n.children[0].type === 'text' ? n.children[0].value : '',
+      });
       else if (['strong', 'emphasis', 'delete'].includes(n.type)) leaves(n.children ?? [], out);
       else out.push({ kind: 'other' });
     }
@@ -151,6 +156,8 @@ export function rewrite(text, page, targets) {
 
   function run(nodes, specAt) {
     let active = false;
+    let pendingSpec = specAt;
+    let idEnd = -1;
     let skipTo = -1; // a code span's citation consumed the start of the next text
     const opened = []; // `spec/BATON_SPEC.md` spans that open a run: { start, end, edits, named }
     /** A citation at `at` was linked: the span it directly follows names it, so becomes the name. */
@@ -159,13 +166,54 @@ export function rewrite(text, page, targets) {
       if (o && !o.named && /^[\s:(]*$/.test(body.slice(o.end, at))) o.named = true;
     };
     const items = leaves(nodes);
+    const linkedIdEnds = new Map(items.filter((leaf) => leaf.kind === 'link' &&
+      SPEC_LINK.test(leaf.url) && leaf.label.match(ID)?.[0] === leaf.label)
+      .map((leaf) => [leaf.start, leaf.end]));
+    const slashId = /\/[RSG]-BTN-\d+(?![\w-]|\.\w)/y;
+    let checkedThrough = -1;
+    // Validate the entire slash run before touching its first id. A previously linked id
+    // counts too, so unmapped partners are still reported on the second run.
+    const endsAsCitation = (end) => {
+      if (end <= checkedThrough) return true;
+      while (body[end] === '/') {
+        const linkedEnd = linkedIdEnds.get(end + 1);
+        if (linkedEnd != null) { end = linkedEnd; continue; }
+        slashId.lastIndex = end;
+        if (!slashId.test(body)) return false;
+        end = slashId.lastIndex;
+      }
+      checkedThrough = end;
+      return true;
+    };
+    const sectionFollows = (i) => {
+      // Use rendered whitespace for lookahead only; edits still use raw source offsets.
+      for (let j = i + 1; j < items.length; j++) {
+        const next = items[j];
+        if (next.kind === 'break') continue;
+        if (next.kind !== 'text') return false;
+        const text = next.value.trimStart();
+        if (text) return text.startsWith('§');
+      }
+      return false;
+    };
     items.forEach((leaf, i) => {
-      if (leaf.kind === 'link') { if (SPEC_LINK.test(leaf.url)) active = true; return; }
+      // Start at the label, not at an earlier Brief line in the same paragraph.
+      if (pendingSpec != null && leaf.start >= pendingSpec) {
+        active = true;
+        pendingSpec = null;
+      }
+      if (leaf.kind === 'link') {
+        if (SPEC_LINK.test(leaf.url)) {
+          active = true;
+          if (linkedIdEnds.has(leaf.start)) idEnd = leaf.end;
+        }
+        return;
+      }
       if (leaf.kind === 'code') {
+        const next = items[i + 1];
         if (ANCHOR_CODE.has(leaf.value.trim())) {
           active = true;
           let consumed = false;
-          const next = items[i + 1];
           if (next?.kind === 'text' && next.start === leaf.end) {
             const m = /^[ \t]*\n?[ \t]*§(\d+(?:\.\d+)?)(?!\w|\.\d)/.exec(body.slice(next.start, next.end));
             const t = m && targets.get(m[1]);
@@ -177,7 +225,9 @@ export function rewrite(text, page, targets) {
             }
           }
           if (!consumed && leaf.value.trim() === 'spec/BATON_SPEC.md') opened.push({ start: leaf.start, end: leaf.end, edits: edits.length, named: false });
-        } else if (OTHER_CODE.test(leaf.value)) active = false;
+        } else if (OTHER_CODE.test(leaf.value) || (
+          /\.mdx?$/i.test(leaf.value.trim()) && sectionFollows(i)
+        )) active = false;
         return;
       }
       if (leaf.kind !== 'text') return;
@@ -200,10 +250,14 @@ export function rewrite(text, page, targets) {
         }
         if (m[2]) {
           if (at < skipTo || !active) continue;
+          if (body[at - 1] === '/' && idEnd !== at - 1) continue;
+          const end = at + m[2].length;
+          if (!endsAsCitation(end)) continue;
+          idEnd = end;
           const t = targets.get(m[2]);
           if (!t) { unmapped.push({ line: lineOf(at), ref: m[2] }); continue; }
           cited(at);
-          edits.push({ start: at, end: at + m[2].length, replacement: `[${m[2]}](${url(t)})` });
+          edits.push({ start: at, end, replacement: `[${m[2]}](${url(t)})` });
           linked.push({ line: lineOf(at), ref: m[2] });
           continue;
         }
@@ -224,7 +278,7 @@ export function rewrite(text, page, targets) {
     for (const o of opened) {
       const opensSpec = specAt != null && /^\s*$/.test(body.slice(specAt, o.start));
       if (o.named || (opensSpec && made > o.edits)) edits.push({ start: o.start, end: o.end, replacement: 'BATON_SPEC' });
-      else if (opensSpec) edits.push({ start: o.start, end: o.end, replacement: `[BATON_SPEC](${rel(SPEC_INDEX)})` });
+      else if (opensSpec) edits.push({ start: o.start, end: o.end, replacement: `[BATON_SPEC](${rel(SPEC_FRONT)})` });
     }
   }
 
@@ -235,7 +289,11 @@ export function rewrite(text, page, targets) {
     if (BLOCKS.has(node.type)) {
       // The `**Spec:**` label, wherever its line falls in the paragraph (a `**Brief:**` line may
       // come first).
-      const label = (node.children ?? []).find((c) => c.type === 'strong' && /^Spec:?$/.test(c.children?.[0]?.value ?? ''));
+      const label = (node.children ?? []).find((c) => {
+        if (c.type !== 'strong' || c.children?.[0]?.value !== 'Spec:') return false;
+        const at = c.position.start.offset;
+        return /^[ \t]*$/.test(body.slice(body.lastIndexOf('\n', at - 1) + 1, at));
+      });
       run(node.children ?? [], label ? label.position.end.offset : null);
       return;
     }

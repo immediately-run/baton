@@ -41,6 +41,29 @@ describe('the dashboard shell (B-193)', () => {
     expect(await css.text()).toContain('color-scheme');
   });
 
+  it('S-BTN-426: redirects old credential and rules URLs without a session or arena lookup', async () => {
+    const root = '/repositories/unregistered';
+    for (const [target, segments] of [
+      ['access', ['owners', 'members', 'grants', 'tokens', 'mcp-keys', 'sync-keys']],
+      ['rules', ['settings', 'bars', 'consents']],
+    ] as const) {
+      for (const segment of segments) {
+        const res = await call(`${root}/${segment}?from=bookmark`, { redirect: 'manual' });
+        expect([res.status, res.headers.get('Location')]).toEqual([308, `${root}/${target}?from=bookmark`]);
+      }
+    }
+    for (const path of [`${root}/goals`, `${root}/operator-work`, '/repositories/.hidden/grants']) {
+      expect((await call(path)).status).toBe(404);
+    }
+  });
+
+  it('answers the tab icon, Baton’s mark, which the page links', async () => {
+    const icon = await call('/dashboard/favicon.svg');
+    expect([icon.status, icon.headers.get('Content-Type')]).toEqual([200, 'image/svg+xml; charset=utf-8']);
+    expect(await icon.text()).toMatch(/^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
+    expect(await (await call('/')).text()).toContain('<link rel="icon" href="/dashboard/favicon.svg" type="image/svg+xml">');
+  });
+
   it('answers 404 outside the tree: an unknown path, V1’s /ui/* paths, a screen segment without its repository, and a parameter that is not id-shaped', async () => {
     for (const path of ['/nope', '/ui/app.js', '/ui/app.css', '/board', '/repositories/docs/tickets/.hidden', '/conditions/not%20an%20id']) {
       const res = await call(path);
@@ -49,7 +72,7 @@ describe('the dashboard shell (B-193)', () => {
   });
 
   it('carries the R-BTN-16 headers on every answer, the refusals included', async () => {
-    for (const path of ['/', '/login', '/instances', '/dashboard/app.js', '/dashboard/app.css', '/nope']) {
+    for (const path of ['/', '/login', '/instances', '/dashboard/app.js', '/dashboard/app.css', '/dashboard/favicon.svg', '/nope']) {
       const res = await call(path);
       expect(res.headers.get('Content-Security-Policy')).toBe("default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'");
       expect(res.headers.get('X-Frame-Options')).toBe('DENY');

@@ -112,9 +112,10 @@ export async function dispatchRead(cx: ReadCtx, req: Request, url: URL): Promise
   const runner = principal.kind === 'key' && principal.role === 'runner'
     ? await reportingRunner(cx, principal.cred, who.req) : null;
   if (repository !== null) authorizeRepository(cx, principal, repository);
-  const sessionLink: SessionLinkView = (link, holder, incarnation) =>
+  const sessionLink: SessionLinkView = (link, holder, incarnation, join) =>
     link !== null && (principal.kind === 'session' || (runner?.id === holder && runner.incarnation === incarnation))
-      ? { session_url: link, session_link: true } : hiddenSessionLink(link, holder, incarnation);
+      ? { session_url: link, session_link: true, ...(join === undefined ? {} : { session_join: principal.kind === 'session' && join }) }
+      : hiddenSessionLink(link, holder, incarnation, join);
   // Check before the conditional response and strip before both ETag and cursor scoping.
   if (hit.action.id === 'repo.tickets' && url.searchParams.has('tier')) {
     const p = principal;

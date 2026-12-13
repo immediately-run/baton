@@ -1,0 +1,16 @@
+---
+title: B-386 review round 1
+description: Findings and fixes for the first review of the SQL dialect lint changes.
+---
+
+Reviewed [Baton #624](https://github.com/immediately-run/baton/pull/624) at `19b9dc27`
+([review](https://github.com/immediately-run/baton/pull/624#pullrequestreview-6174481100),
+[verdict](https://github.com/immediately-run/baton/pull/624#issuecomment-7385816645)). The verdict
+was changes: three blockers and one should-fix.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: TypeScript assertions hide static string fragments](https://github.com/immediately-run/baton/pull/624#discussion_r4788296356) | Fixed: unwrap runtime-transparent TypeScript expressions and assert that the composed statement reports `INSERT OR`, not an unresolved interpolation. |
+| [Blocking: transaction statements drop unresolved interpolation](https://github.com/immediately-run/baton/pull/624#discussion_r4788296374) | Fixed: recognize transaction statements, with positive regressions and a non-SQL negative. |
+| [Blocking: a claims allowance is stale against current main](https://github.com/immediately-run/baton/pull/624#discussion_r4788296384) | Fixed: regenerate the one-time debt snapshot against the merged base, removing the stale statement and recording only findings present in that base. |
+| [Should-fix: named bind parameters look like rowid aliases](https://github.com/immediately-run/baton/pull/624#discussion_r4788296394) | Fixed: treat named parameters as tokens when matching and preserve existing debt fingerprints. |

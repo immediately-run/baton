@@ -1,0 +1,13 @@
+---
+title: B-392 review round 3
+description: Disposition of the transport and spec history findings for the incident CLI release.
+---
+
+Reviewed [Baton #628](https://github.com/immediately-run/baton/pull/628) at `165b6960`
+([review](https://github.com/immediately-run/baton/pull/628#pullrequestreview-6186214174),
+[changes verdict](https://github.com/immediately-run/baton/pull/628#issuecomment-7406765676)).
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: B-300 history omits R-BTN-138](https://github.com/immediately-run/baton/pull/628#discussion_r4797671439) | Owner handoff: insert the ID after R-BTN-16 on the B-300 `Rules changed:` line. The fix leg cannot edit the hand-maintained shared history. Passing spec checks do not mean the stale-rule guard sees this amendment. |
+| [Blocking: selected transport refusals missing](https://github.com/immediately-run/baton/pull/628#discussion_r4797671455) | Fixed in this round: CLI and runner refuse to send bearer credentials beyond loopback without HTTPS, and local startup requires an explicit HTTPS origin for a non-loopback bind. S-BTN-125 tests both refusals and the permitted cases. |

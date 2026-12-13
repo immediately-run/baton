@@ -1,0 +1,12 @@
+---
+title: B-390 review round 1
+description: The watchdog regression found in runtime harness callbacks and how it was fixed.
+---
+
+[Round 1](https://github.com/immediately-run/baton/pull/632#pullrequestreview-6179988046)
+reviewed `997f4e26e03b352e8f2dc3324b88c48e1b2e1210`.
+The [verdict](https://github.com/immediately-run/baton/pull/632#issuecomment-7394710326) was changes.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: runtime callbacks still report heartbeat activity but no longer feed the watchdog](https://github.com/immediately-run/baton/pull/632#discussion_r4792643583) | Fixed. The builtin executor passes legacy callback paths to the watchdog. Other executors refuse callback adapters at startup with a migration message; declarative paths resolve in the leg. S-BTN-41 covers the builtin callback and the builtin and pinned declarative forms. |

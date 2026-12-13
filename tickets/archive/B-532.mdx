@@ -1,0 +1,52 @@
+---
+id: B-532
+status: done
+topics: [baton]
+owns: {}
+prs: [https://github.com/immediately-run/baton/pull/739]
+title: B-532 — The GitHub adapter's GraphQL fallback is a rule in R-BTN-96, with its budget
+depends_on: []
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: Move B-517's fixed GraphQL documents into R-BTN-96 with a request budget, fall back on any refusal, list githubSyncQueries.mjs in R-BTN-37, and write the missing history entry and scenario.
+order: 14
+updated: 2026-12-07
+---
+
+**Spec:** [BATON_SPEC §3.4](../../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4) [R-BTN-96](../../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4), [R-BTN-369](../../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4), [§2](../../spec/BATON_SPEC/02-deployments.md#sec-2) [R-BTN-37](../../spec/BATON_SPEC/02-deployments.md#sec-2-1) (the shared modules), [§12.8](../../spec/BATON_SPEC/12-security.md#sec-12-8).
+
+**Depends on:** none.
+
+## Why
+
+The [2026-12-07 spec review](../../docs/review/2026-12-07-spec-review.mdx)'s row 21 (a 0.1 risk). §3.4 says "On GitHub the adapter reads over REST alone", against B-517's "the fixed GraphQL documents … over REST where that endpoint answers 403 or 404". R-BTN-37 lacks `githubSyncQueries.mjs`, and no history entry or scenario records the change. The 0.1 plan's B-269 says "REST, never GraphQL", which the forge gate refuses. A gate refusing with any status other than 403 or 404 fails the sync, and the REST fallback sits near the 500-request cap (491 measured).
+
+## What to build
+
+1. State the GraphQL documents and their REST fallback in R-BTN-96 (one home), with the request budget per sync; strike "REST alone".
+2. Fall back on any refusal status, not only 403 and 404.
+3. Add `githubSyncQueries.mjs` to R-BTN-37's list.
+4. Write the history entry for B-517 and a scenario; make FLDH-122 (the gate allowing the documents) a stated 0.1 dependency in `docs/plans/baton-0-1.mdx`.
+
+### Exit criteria
+
+- [ ] A scenario: the gate refusing GraphQL with a 405 leaves the sync on REST, under budget.
+- [ ] `grep -n "REST alone" spec/` finds nothing.
+- [ ] `npm test`, `npm run typecheck` and `npm run check:spec` green.
+
+### Trust
+
+No new input: the fallback reads the same forge through the same routing (R-BTN-369). The budget bounds requests a sync spends.
+
+### Invariants
+
+- R-BTN-96: a sync's forge reads are bounded and stated once.
+
+## Status
+
+_filed 2026-12-07 from the 2026-12-07 spec review. The id is the next free number by the scan (no Baton key in the session)._
+
+_2026-12-07: available, https://github.com/immediately-run/baton/pull/739._
+
+_2026-12-07: done, https://github.com/immediately-run/baton/pull/739._

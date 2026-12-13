@@ -1,0 +1,83 @@
+---
+id: B-578
+status: available
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: "B-578 — Course page: the map with a details aside, focus and fade, and stat tiles"
+depends_on: [B-577]
+project: baton-ui-v2
+repos: [baton]
+description: "The course page puts the map beside a details aside (legs grouped as forward, checks and other; the picked leg's or station's role, sentence and facts), fades whatever the pick does not touch, keeps the focus in ?focus=, and adds stat tiles; today's runs and blocked tables stay. Requires: the new CourseGraph."
+---
+
+**Brief:** the owner, 2026-12-08, in a Claude Code session: the course graph was redesigned in Claude Design
+(`Baton Dashboard UI Design-project.zip`), and the owner asked for tickets to bring the dashboard's course graph in
+line with it. The design is the v3 page,
+[`docs/design/baton-dashboard-v3.dc.html`](../docs/design/baton-dashboard-v3.dc.html): its markup under
+`===== COURSE detail =====` and `===== COURSES list =====`, and its script from `// ---------- course map model`
+(`GRAPHS`, `linearGraph`, and the `rt.s === 'courses'` branches). Its `create-pr` positions are hand-placed from an
+older course file. The rules below are what to build, not those coordinates.
+
+
+The redesign puts the course map in a panel with a **details aside** beside it (wrapping under it on a narrow
+screen), and four **stat tiles** above it. Picking a leg or a station **focuses** it: everything it does not touch
+fades. Picking it again, or "Show all", clears the focus. Today `CoursePage` (`src/dashboard/screens/courses/
+CoursePage.tsx`) puts the leg or station panel under the graph, and has no fading and no overview list.
+
+**Spec:** [BATON_SPEC §11.4](../spec/BATON_SPEC/11-people.md#sec-11-4) (the Courses screens),
+[§6.2](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2)
+([R-BTN-126](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2)),
+[§14](../spec/BATON_SPEC/14-api.md#sec-14) (`course.show`). Context: `docs/context/ux.mdx` rules 3 and 8.
+
+**Depends on:** B-577.
+
+### Trust
+
+No new input and no new action. The page stays read-only: the design's "Edit course…" button is out of scope, since
+a course changes by commit (§5.7). Every value is `course.show`'s text.
+
+### Invariants
+
+- **Text, never markup (§12.3).** Every new field goes through `Text`.
+- **Accessible.** Focus is shown by `aria-pressed` and by the aside's heading, not by fading alone. A faded element
+  stays focusable and named. "Show all" is a button.
+- **Course-agnostic.** No station or leg name in the source.
+
+### Plan
+
+1. **Stat tiles** above the map, from the read and with no new endpoint: "Runners" *n declaring · m alive*; "On the
+   course" *counts.tickets*; and for each end station (at most two, in the file's order), "*`<end>`*, 24 h"
+   *arrived_today*. Keep the window picker and the intake-closed note.
+2. **Focus.** Picking a leg keeps it and the stations it touches (`from`, `to`, rework and check stations) at full
+   opacity. Picking a station keeps it, every leg that touches it, and those legs' stations at full opacity.
+   Everything else fades (0.16 for legs, edges and tags; 0.3 for stations), with a 0.15 s opacity transition that is
+   off under `prefers-reduced-motion`. The focus lives in the URL's search (`?focus=leg:<id>` or
+   `?focus=station:<id>`), so a link can share it.
+3. **The aside**, with nothing picked: the hint "Pick a leg or a station, here or on the map, to follow it through the
+   course. Everything else fades.", then the legs as buttons grouped as "Forward legs" (glyph ↓, or ↓↩ for one that
+   also reworks), "Checks" (↻) and, if any, "Other legs" (B-576's `unplaced`). Each carries its counts.
+   **With a leg picked:** its role ("Forward leg", "Forward leg, also rework ↩", "Check leg ↻"), its name, a
+   sentence ("Takes tickets from a or b to c. Also sends tickets back from d to c." / "Runs at a, b; the ticket
+   stays where it is."), and facts: Queue, Queued at (per station, from `state.at`), Output, Requires, Timeout, Max
+   runs, p50 wait · run. **With a station picked:** "Station" or "Station · end of course", its name, "*n* tickets
+   resting here" ("finished here" for an end), and facts: Waiting for (each leg's counts there), Arrives by, Leaves
+   by, Checks here, Sent back by.
+4. **Keep the existing detail** under the map panel for the picked item: the leg's blocked-tickets and runs tables,
+   and the station's resting tickets. Nothing from today's panels is lost.
+5. **The legs table** (`LegTable.tsx`) takes the design's From → to wording: a check's "`a, b` → stays", a forward
+   leg's "`a` → `b, c`", and "(↩ from `d, e`)" when it reworks.
+
+### Exit criteria
+
+- [ ] Tests: picking a leg sets `aria-pressed`, fills the aside with its role, sentence and Queued-at lines, and
+      marks untouched stations faded; picking it again clears; "Show all" clears; `?focus=` round-trips; picking a
+      station lists arrivals, departures, checks and rework; the existing runs and blocked-tickets tables still
+      render
+- [ ] The page at 375 px wide: the aside wraps under the map and the map scrolls sideways (screenshot on the PR)
+- [ ] `npm test` and `npm run typecheck` green
+
+## Status
+
+_filed 2026-12-08._

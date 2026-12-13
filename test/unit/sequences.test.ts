@@ -182,15 +182,20 @@ describe('baton tickets next: Baton first, the scan the fallback that says itsel
 });
 
 describe('baton tickets next --coordinator: Dibber\'s coordinator command (B-326, R-BTN-199)', () => {
-  it('prints Baton\'s number alone, the last line Dibber reads', async () => {
+  it('prints the whole ticket id alone, the last line Dibber takes as it is (B-512)', async () => {
     const dir = repo({ 'tickets/B-3.mdx': ticket('B-3') });
     const baton = await standIn();
     try {
       const out: string[] = [];
       const err: string[] = [];
       expect(await nextMain(['ticket-B', '--coordinator', '-i', keyFile(), '--url', baton.url], { root: dir, log: (l) => out.push(l), warn: (l) => err.push(l) })).toBe(0);
-      expect(out).toEqual(['4']);
+      expect(out).toEqual(['B-4']);
       expect(err).toEqual([]);
+      // Another kind prints its number, as before.
+      const rule: string[] = [];
+      expect(await nextMain(['rule', '--coordinator', '-i', keyFile(), '--url', baton.url], { root: dir, log: (l) => rule.push(l), warn: () => {} })).toBe(0);
+      expect(rule).toHaveLength(1);
+      expect(rule[0]).toMatch(/^[0-9]+$/);
     } finally {
       baton.close();
     }
@@ -208,7 +213,7 @@ describe('baton tickets next --coordinator: Dibber\'s coordinator command (B-326
 
 describe('R-BTN-190: no branch_pattern matches the reserved namespaces (B-176)', () => {
   const entry = (branch_pattern: string): unknown => ({
-    id: 'c', version: 1, min_runner_version: 1, skill: 'next-ticket', step_kinds: ['implement'], course: {}, branch_pattern,
+    id: 'c', version: 1, min_runner_version: 1, course: {}, branch_pattern,
   });
   it('a pattern matching baton-ticket/*, baton-request/* or baton-legs/* is refused — the exact shape too', () => {
     expect(() => checkRegistry([entry('baton-ticket/{ticket}-*')])).toThrow(/branch_pattern: must not match baton-ticket\/\*/);

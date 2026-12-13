@@ -10,6 +10,7 @@ import { statementKind } from '../core/stateVersion';
 function cursor<T>(rows: T[], rowsWritten?: number): Cursor<T> & { rowsWritten?: number } {
   return {
     rowsWritten,
+    [Symbol.iterator]: () => rows[Symbol.iterator](),
     toArray: () => rows,
     one: () => {
       if (rows.length !== 1) throw new Error(`expected exactly one row, got ${rows.length}`);

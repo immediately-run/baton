@@ -3,7 +3,7 @@ title: "B-293 — The policy document in the code is §12.8's: bring src/core/po
 id: B-293
 project: baton
 status: available
-updated: 2026-11-20
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -44,7 +44,7 @@ the code disagree*).
 | absent | `outbox.source`, `repos.unlisted`, ~~`approvers.roles`,~~ the `floors` knob |
 | nine guarantee names (`GUARANTEE_NAMES`, `src/core/policy.ts:465-468`): the spec's six and `signed-authorship`, `trusted-domain-separate`, `human-gates-hardware` | ~~six~~ ~~five~~ six guarantees in R-BTN-189's table (`no-runner-lands` retired, B-189; `human-gates-hardware` back, 2026-11-26) |
 | the policy read is signed: Ed25519 over `baton-policy@1` and the canonical fields, with `kid`, `signature`, `guarantees_hash`, `floors_hash` and `valid_until` (`src/core/baton.ts:866-893`) | "Baton signs no outbox entry and no policy read and publishes no signing key" (§12.8's opening); §14's row lists none of those fields |
-| a preset apply stores the preset's whole document (`policy.ts:751-754`: the document is `policyForPreset`, a clone of `PRESETS[name]`) | *Applying a preset* writes only the knobs the preset has a value for, never `floors` or `human_identity`, and keeps the document's `service:` entries in `attestations` |
+| a preset apply stores the preset's whole document (`policy.ts:751-754`: the document is `policyForPreset`, a clone of `PRESETS[name]`) | *Applying a preset* writes only the knobs the preset has a value for, never `floors`, `forge_identities`, `code_repos` or `scope_policy` (once `human_identity`, B-560), and keeps the document's duty classes (built as `service:` entries, B-560) in `attestations` |
 | an owner key's answer to a person leg is refused where `inputs.answers` is `attestation` (`baton.ts:774-778`) | R-BTN-181 and R-BTN-191 put that refusal on the `attestations` entry for `std:decision@1`; there is no `inputs.answers` |
 | no route sets a grant's role, domain or checker mark; the columns are `trust_level`, `trust_domain`, `role`, `trust_set_by` | ~~R-BTN-180's role, domain and mark (marked proposed in the fix round; B-147 builds them)~~ none: B-189 drops the columns (B-147 superseded) |
 
@@ -110,7 +110,7 @@ code that day.
 ### Trust
 
 The policy is the input every authority rule reads, so the reader's mapping is the risk here.
-Its writers do not change: a `PUT …/policy` signed by a credential on `approvers.policy` as the
+Its writers do not change: a `PUT …/policy` signed by a credential on `approvers` as the
 list stood before the change (R-BTN-188), validated in `policy.ts` before any SQL. New input:
 the `outbox.source` knob, written the same way. The mapping of a stored version is Baton's own
 code, run on documents their approvers wrote; it may drop or rename, and must never widen: no
@@ -125,7 +125,7 @@ floor or approver list on any live repository.
 
 ### Invariants
 
-- BATON_SPEC [R-BTN-188](../spec/BATON_SPEC/12-security.md#sec-12-8): every policy change needs an approver on `approvers.policy` as it stood
+- BATON_SPEC [R-BTN-188](../spec/BATON_SPEC/12-security.md#sec-12-8): every policy change needs an approver on `approvers` as it stood
   before. The migration and the reader write no policy version; the first new-shape version of
   a repository is written by its approver.
 - BATON_SPEC [R-BTN-189](../spec/BATON_SPEC/12-security.md#sec-12-8): a floored guarantee is never broken by a change. The mapping is checked
@@ -155,3 +155,7 @@ _(2026-11-24: B-189's spec PR (`spec/BATON_SPEC_HISTORY.md`, the entry of 2026-1
 _(2026-11-24: rules re-read: R-BTN-180, R-BTN-188, R-BTN-189)_
 
 _(2026-11-26: rules re-read: R-BTN-189. The amendment of that date (`spec/BATON_SPEC_HISTORY.md`) is written into this plan: `human-gates-hardware` is in R-BTN-189's table again, and legacy guarantees compare by name.)_
+
+_(2026-12-08: the owner's ruling 6 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), F1 and F3, "Both"; B-560): one `approvers` list replaces `approvers.members` and `approvers.policy` (R-BTN-188, which names the built two lists until B-560), and `pushers`, `runner_pushers`, `human_identity`, `code_repos` and `scope_policy` become policy knobs, the identities as one `forge_identities` list with a class. So Trust and Invariants name `approvers`; the floors row describes the built `approvers.policy` and is read against B-560, which merges the lists. The preset row's spec column follows R-BTN-188 as amended: a preset preserves `forge_identities`, `code_repos` and `scope_policy`, and keeps duty classes.)_
+
+_(2026-12-08: rules re-read: R-BTN-188)_
