@@ -3945,9 +3945,10 @@ session's commands since 00:00 with this log and with GitHub.
 - **Resolution:**
   - Checked each PR merged with the current `main`, in a scratch worktree, before merging it. `check:wiki`, `check:spec`, `check:api`, `check:tickets`, `model:links`, `typecheck` and `link-spec-refs --check` all passed, and `write-standard-sources.mjs` changed nothing.
   - Merged with the forge's expected-head check: #587 at `ee7b5fcab`, #662 at `a6f501616`, then #890 at `509e40f2f`, after rechecking it on the new `main`.
+  - Merged by hand later the same session, at the owner's word: #645 (B-399) at `839b8361a`, after `accept` and the same checks on `main`.
   - Not merged:
     - #885 (B-522): its merge leg was running, then the PR went conflicting.
-    - #645 (B-399) and #677 (B-492): green and clean, but their last review asked for changes and the fixes are not yet re-reviewed. Merging would skip the review gate.
+    - #677 (B-492): green and clean, but its last review asked for changes and the fix is not yet re-reviewed. Merging would skip the review gate.
     - #574: conflicting.
     - #696 and #881: red.
 - **Autonomous handling:** B-474 and B-598 (the merge leg lands a control-path PR, or asks the owner); B-599 (the merge decided in code from Baton's record).
