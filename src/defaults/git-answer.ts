@@ -1,4 +1,4 @@
-// B-116 / S-BTN-1160: the Markdown source's explicit Git answer, not the legacy scalar verdict.
+// B-116 / S-BTN-433: the Markdown source's explicit Git answer, not the legacy scalar verdict.
 import { createHash } from 'node:crypto';
 import type { PostedAttestation } from '../core/board';
 import { validate, PATTERN_STEPS_MAX } from '../shared/schema.mjs';

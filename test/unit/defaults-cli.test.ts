@@ -303,7 +303,7 @@ describe('syncMain’s sync key (B-88, R-BTN-93)', () => {
     expect(board.tickets).toEqual([expect.objectContaining({ id: 'DIB-1', path: 'roadmap/DIB-1.mdx' })]);
   });
 
-  it('S-BTN-1160: ticket check and sync read a committed Git answer, never a draft', async () => {
+  it('S-BTN-433: ticket check and sync read a committed Git answer, never a draft', async () => {
     dir = await scaffold();
     keyDir = mkdtempSync(join(tmpdir(), 'baton-git-answer-'));
     const factsFile = join(keyDir, 'facts.json');

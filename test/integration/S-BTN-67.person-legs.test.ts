@@ -90,7 +90,7 @@ it('the owner answers in git: the sync attests the answer, the leg arrives from 
   expect((await kinds('G')).filter((k) => k === 'fact-arrival')).toHaveLength(1);
 });
 
-it('S-BTN-1160: a document answer must meet its refinement before the person leg arrives', async () => {
+it('S-BTN-433: a document answer must meet its refinement before the person leg arrives', async () => {
   const schema = 'roadmap-pr:document-answer@1';
   git.registry = [course(4, 3, { course: { ...PERSON, stations: { ...PERSON.stations,
     adjudicated: { label: 'Adjudicated', entry: [{ output: 'answer', schema }] },
