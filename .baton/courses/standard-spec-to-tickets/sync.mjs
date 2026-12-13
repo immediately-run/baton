@@ -327,7 +327,7 @@ var CREATE_PR_COURSE = {
   },
   legs: {
     implement: { from: ["filed"], to: ["pr-open", "delivered"], max_duration: CREATE_PR_ASK_DEADLINE_S, requires: { capabilities: ["inference:codegen-implement"] }, label: "Implement it and open the PR, or find it delivered", suspend_output: { name: DEPENDENCY_OUTPUT, schema: TICKET_DEPENDENCY_SCHEMA } },
-    "run-tests": { from: ["pr-open", "fixed", "reviewed", "adjudicated"], to: ["pr-open", "fixed", "reviewed", "adjudicated", "merged"], max_runs: 30, inputs: DECIDE_INPUT, outputs: {
+    "run-tests": { version: 1, from: ["pr-open", "fixed", "reviewed", "adjudicated"], to: ["pr-open", "fixed", "reviewed", "adjudicated", "merged"], max_runs: 30, inputs: DECIDE_INPUT, outputs: {
       "gate-question": { schema: HEAD_QUESTION_SCHEMA, required: false },
       "gate-unavailable": { schema: OWNER_QUESTION_SCHEMA, required: false },
       "host-flaky": { schema: HOST_FLAKY_SCHEMA, required: false }
@@ -341,7 +341,7 @@ var CREATE_PR_COURSE = {
     "review-resolution": { from: ["fixed"], to: "reviewed", max_runs: 30, autonomous: true, requires: { capabilities: ["inference:review"] }, label: "Review the merge conflict resolution" },
     fix: { from: ["reviewed", "pr-open", "fixed", "adjudicated"], to: ["fixed", "merged"], max_runs: 30, max_duration: CREATE_PR_ASK_DEADLINE_S, inputs: DECIDE_REVIEW_INPUT, requires: { capabilities: ["inference:codegen-implement"] }, label: "Fix or answer the findings" },
     adjudicate: { from: ["reviewed", "fixed"], to: "adjudicated", autonomous: true, label: "The owner answers the last round" },
-    merge: { from: ["reviewed", "adjudicated"], to: ["reviewed", "adjudicated", "merged"], max_runs: 30, inputs: DECIDE_INPUT, outputs: { "merge-question": { schema: OWNER_QUESTION_SCHEMA, required: false } }, autonomous: true, requires: { capabilities: ["inference:codegen-implement"] }, label: "Merge and close the ticket" },
+    merge: { version: 1, from: ["reviewed", "adjudicated"], to: ["reviewed", "adjudicated", "merged"], max_runs: 30, inputs: DECIDE_INPUT, outputs: { "merge-question": { schema: OWNER_QUESTION_SCHEMA, required: false } }, autonomous: true, requires: { capabilities: ["inference:codegen-implement"] }, label: "Merge and close the ticket" },
     decide: DECIDE_LEG,
     // B-257: the person's confirmation — no runner is offered it (R-BTN-116); its options are
     // its outcomes, `confirmed` and `filed`.
@@ -788,12 +788,17 @@ function stationsPr(ctx) {
   for (const t of ctx.tickets) {
     if (ctx.closed.has(t.id)) continue;
     const mine = ctx.facts.filter((f) => f.state !== "closed" && ticketOwns(t, f, patterns, ctx.repository));
+    const open = mine.filter((f) => f.state === "open");
+    const isHome = (f) => f.repository == null || ctx.repository == null || sameRepo(f.repository, ctx.repository);
+    const home = open.filter(isHome);
+    const ci = siblingCiOf(open.filter((f) => !isHome(f)));
     const recorded = ctx.baton?.outside?.positions[t.id];
     const last = recorded?.path?.at(-1);
     if (bounds.gate && graph.legs?.decide && recorded?.path && last?.leg === "decide" && last.reached === recorded.station) {
       const next = { reviewed: "fix", fixed: "run-tests", adjudicated: "merge" }[last.reached];
       if (next && graph.legs[next]) {
-        stations[t.id] = at(recorded.station, recorded.path, [{ leg: next, state: "ready", waiting_on: null }]);
+        const waiting = next === "run-tests" && home.length > 1 && ci === "running";
+        stations[t.id] = at(recorded.station, recorded.path, [{ leg: next, state: waiting ? "waiting" : "ready", waiting_on: waiting ? "ci" : null }]);
         continue;
       }
     }
@@ -869,9 +874,6 @@ function stationsPr(ctx) {
     for (const ev of commits) {
       if (ev.kind === "tests" && retestFix?.finished_at != null && postFixGates?.has(ev.m.sha)) ev.t = Math.max(ev.t, retestFix.finished_at);
     }
-    const open = mine.filter((f) => f.state === "open");
-    const isHome = (f) => f.repository == null || ctx.repository == null || sameRepo(f.repository, ctx.repository);
-    const home = open.filter(isHome);
     const conflicts = new Set(home.flatMap((f) => counted.get(f).filter((m) => m.mergeConflict).map((m) => m.sha)));
     const lastReviewOrConflict = record.find((r) => r.ticket === t.id && (reviews.legs.has(r.evidence) || conflicts.has(r.evidence)));
     const pendingConflictReview = lastReviewOrConflict != null && conflicts.has(lastReviewOrConflict.evidence);
@@ -882,10 +884,8 @@ function stationsPr(ctx) {
       preparations.get(home[0]),
       (m) => !postFixGates || m.tests === "red" || postFixGates.has(m.sha)
     ) : "open";
-    const siblings = open.filter((f) => !isHome(f));
-    const ci = siblingCiOf(siblings);
     const hasDraft = open.some((f) => f.draft);
-    const gate = homeGate === "red" && home.length === 1 || ci === "red" ? "red" : home.length > 1 || homeGate === "open" ? "open" : ci === "running" ? "ci" : hasDraft ? "open" : "green";
+    const gate = homeGate === "red" && home.length === 1 || ci === "red" ? "red" : home.length > 1 ? ci === "running" ? "ci" : "open" : homeGate === "open" ? "open" : ci === "running" ? "ci" : hasDraft ? "open" : "green";
     const withChanges = open.filter((f) => f.reviews.some((r) => verdictOf(r) === "changes"));
     const url = (withChanges.at(-1) ?? open[0] ?? mine[0]).url ?? null;
     const journal = record.filter((r) => r.ticket === t.id);
@@ -907,7 +907,7 @@ function stationsPr(ctx) {
     const fixedPlacement = position?.station !== "fixed" || fact.state !== "open" || pendingConflictReview ? void 0 : open.length === 1 && home.length === 1 && home[0].sameRepository !== false ? noPushPlacement(position.path, home[0], counted.get(home[0]), journal, input, bounds) : gate !== "red" && home.length === 1 && position.path.at(-1)?.leg === "fix" && journal[0]?.leg === "fix" && fixStart(journal[0]) ? at("fixed", position.path, [{ leg: "run-tests", state: "ready", waiting_on: null }]) : void 0;
     const placed = (fact.state === "open" ? questionPlacement : void 0) ?? fixedPlacement ?? placeOf(fact, graph, bounds, false, input);
     const queued = position && recorded?.next_leg;
-    if (!questionPlacement && queued && placed.station === position.station && placed.next_leg && placed.next_leg !== queued && (position.station === "fixed" || isReplacementAtReviewed(position.station, reviews) || position.station === "pr-open" && hasDraft && (gate === "open" || gate === "red") || queued === "merge" && (placed.next_leg === "run-tests" || placed.next_leg === bounds.back) || queued === "adjudicate" || placed.next_leg === "adjudicate")) {
+    if (!questionPlacement && queued && placed.station === position.station && placed.next_leg && placed.next_leg !== queued && (position.station === "fixed" || isReplacementAtReviewed(position.station, reviews) || position.station === "pr-open" && (hasDraft || home.length > 1) && (gate === "open" || gate === "red") || queued === "merge" && (placed.next_leg === "run-tests" || placed.next_leg === bounds.back) || queued === "adjudicate" || placed.next_leg === "adjudicate")) {
       placed.next.push({ leg: queued, state: "waiting", waiting_on: "exhausted" });
     }
     stations[t.id] = placed;

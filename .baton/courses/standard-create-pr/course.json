@@ -71,6 +71,7 @@
       }
     },
     "run-tests": {
+      "version": 1,
       "from": [
         "pr-open",
         "fixed",
@@ -188,6 +189,7 @@
       "label": "The owner answers the last round"
     },
     "merge": {
+      "version": 1,
       "from": [
         "reviewed",
         "adjudicated"

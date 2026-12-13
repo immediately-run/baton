@@ -375,11 +375,7 @@ export async function mappedHomePr(ask: PrOpenAsk, run: PrExec): Promise<{ branc
   return { branch: pr.headRefName, oid: pr.headRefOid, ...(pr.draft ? { ready: () => forge.ready(pr) } : {}) };
 }
 
-/** Promote drafts only after both parts of the gate pass. Return true for a draft handoff
- * involving sibling CI, so sync re-places the ticket from the marker and forge readings. */
-export async function readyDrafts(ask: PrOpenAsk, run: PrExec, homeGate?: {
-  verify: () => void; ready?: () => Promise<void>;
-}): Promise<boolean> {
+async function mappedSiblingPrs(ask: PrOpenAsk, run: PrExec) {
   const home = ask.forge_home?.path ?? originSlug(run, ask.checkout);
   const siblings = [...new Set((ask.repositories ?? []).map((repo) => repo.toLowerCase()))].filter((repo) => repo !== home?.toLowerCase());
   const mapped = [];
@@ -391,11 +387,37 @@ export async function readyDrafts(ask: PrOpenAsk, run: PrExec, homeGate?: {
       if (owns(ask, home, repo, pr)) mapped.push({ forge, pr, repo });
     }
   }
+  return mapped;
+
+  function legacySibling(repo: string) {
+    let remote: string;
+    try { remote = run('git', ['remote', 'get-url', 'origin'], ask.checkout); }
+    catch { return null; }
+    const target = fromRemote(remote, true);
+    return target ? fromRemote(`${new URL(target.webBase).origin}/${repo}`, true) : null;
+  }
+}
+
+type SiblingPrs = Awaited<ReturnType<typeof mappedSiblingPrs>>;
+
+async function mappedSiblingCi(mapped: SiblingPrs) {
+  return siblingCiOf(await Promise.all(mapped.map(async ({ forge, pr }) => ({ checks: await forge.headChecks(pr.headRefOid) }))));
+}
+
+export async function liveSiblingCi(ask: PrOpenAsk, run: PrExec) {
+  return mappedSiblingCi(await mappedSiblingPrs(ask, run));
+}
+
+/** Promote drafts only after both parts of the gate pass. Return true for a draft handoff
+ * involving sibling CI, so sync re-places the ticket from the marker and forge readings. */
+export async function readyDrafts(ask: PrOpenAsk, run: PrExec, homeGate?: {
+  verify: () => void; ready?: () => Promise<void>;
+}): Promise<boolean> {
+  const mapped = await mappedSiblingPrs(ask, run);
   const drafts = mapped.filter(({ pr }) => pr.draft);
   if (!drafts.length && !homeGate?.ready) return false;
   // A sibling that is already ready still gates promotion of the remaining drafts.
-  const checks = await Promise.all(mapped.map(async ({ forge, pr }) => ({ checks: await forge.headChecks(pr.headRefOid) })));
-  if (siblingCiOf(checks) !== 'green') return true;
+  if (await mappedSiblingCi(mapped) !== 'green') return true;
   homeGate?.verify();
   await homeGate?.ready?.();
   for (const { forge, pr, repo } of drafts) {
@@ -407,14 +429,6 @@ export async function readyDrafts(ask: PrOpenAsk, run: PrExec, homeGate?: {
     catch (e) { throw new LegError('error.transient', `could not mark ${repo}#${pr.number} ready: ${verificationCause(e)}`); }
   }
   return mapped.length > 0;
-
-  function legacySibling(repo: string) {
-    let remote: string;
-    try { remote = run('git', ['remote', 'get-url', 'origin'], ask.checkout); }
-    catch { return null; }
-    const target = fromRemote(remote, true);
-    return target ? fromRemote(`${new URL(target.webBase).origin}/${repo}`, true) : null;
-  }
 }
 
 /** Verify what the merge leg is about to claim (R-BTN-131: a stub whose leg claims a PR verifies

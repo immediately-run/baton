@@ -513,6 +513,23 @@ describe('create-pr: the run-tests gate (B-110)', () => {
     expect(both.decisions).toBeUndefined();
   });
 
+  it('S-BTN-230: after decide, multiple home PRs wait for pending sibling CI before offering the gate again', () => {
+    const outside: BatonRecord['outside'] = { sha: null, observed_at: T0, head_accepted_at: null, runner_pushers: null,
+      claim_prs: {}, claim_shas: {}, merge_refs: {}, verdict_refs: {}, positions: { A: {
+        station: 'fixed', changed_at: T0, path: [{ leg: 'implement', reached: 'pr-open' }, { leg: 'decide', reached: 'fixed' }],
+      } } };
+    const place = (checks: (string | null)[]) => stationsPr({
+      tickets: [ticket('A', { repos: ['o/code'] })], facts: [
+        pr({ number: 1 }), pr({ number: 2, head: 'claude/A-2' }),
+        pr({ number: 7, head: 'claude/A-7', repository: 'o/code', checks, url: 'https://github.com/o/code/pull/7' }),
+      ], closed: new Set(), graph, repository: 'o/home', baton: { legs: [], outside },
+    }).stations.A;
+    for (const checks of [[], [null]]) {
+      expect(place(checks).next).toEqual([{ leg: 'run-tests', state: 'waiting', waiting_on: 'ci' }]);
+    }
+    expect(place(['success']).next).toEqual([{ leg: 'run-tests', state: 'ready', waiting_on: null }]);
+  });
+
   it('a home PR alone reads exactly as before: its own checks never route to fix (B-255 leaves it be)', () => {
     const commits = [...head, marker(2, T0, 1, 'green')];
     expect(place(commits, [recorded(2)], { checks: ['failure'] }).next).toEqual([{ leg: 'review', state: 'ready', waiting_on: null }]);

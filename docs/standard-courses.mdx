@@ -281,7 +281,9 @@ between, waits on the owner. `run-tests` queues `decide` with a `gate-question`
 `waive-tests`. Baton records the owner's answer with a digest of those exact PRs and heads.
 The gate and merge preflight check the live set: a changed head or PR set, including when
 only one PR remains open, does not match the waiver. The waiver covers only the home gate;
-it does not approve any head or waive required forge checks.
+it does not approve any head or waive required forge checks. Even with a matching waiver,
+the test gate and merge preflight check sibling CI on the live heads. If the gate cannot fit all
+the home heads in its question, it offers `retest` or `fix` without a waiver.
 
 To test the PR, close the extra ones and answer `retest`. `retest` always runs the gate again;
 it never waives tests. `fix` reaches `reviewed` and runs a fix. `accept` cannot substitute for
