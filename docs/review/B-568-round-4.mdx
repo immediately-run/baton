@@ -1,0 +1,26 @@
+---
+title: B-568 review round 4
+description: Complete the duration inventory without renaming existing controls.
+---
+
+Reviewed [Baton #840](https://github.com/immediately-run/baton/pull/840) at
+`eeed2ef8da82de36bd5ea3b3110b43fa04f6df93`
+([review](https://github.com/immediately-run/baton/pull/840#pullrequestreview-6307064781),
+[changes verdict](https://github.com/immediately-run/baton/pull/840#issuecomment-7635826203)).
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: the duration inventory misses shipped controls](https://github.com/immediately-run/baton/pull/840#discussion_r4894294063) | Exercise the live replay help and parser for `--timeout-s` and the test gate bound using the literal `BATON_RUN_TESTS_TIMEOUT_S` environment key. Cross-check the inventory against the other shipped duration inputs below. No production names change. |
+
+| Surface | Canonical duration inputs and coverage |
+|---|---|
+| Arena settings and readings | `--retry-first-s` / `retry.backoff.first_s`, `--retry-cap-s` / `retry.backoff.cap_s`, `--runner-fault-window-s` / `runner_faults.window_s`, `--exhausted-retry-s` / `exhausted_retry_s`, `--remind-after-s` / `remind_after_s`, and `--valid-for-s` / `valid_for_s` (S-BTN-5 CLI plans and reading validation). |
+| Registration tokens | `--ttl-s` / `ttl_s` and `--grant-ttl-s` / `grant_ttl_s` (S-BTN-69 CLI plan and token API). |
+| Soak threshold | `--max-stale-s` and the `max-stale-s` query and form field (S-BTN-368 CLI plan and threshold scenario). |
+| Runner | `--beat-every-ms` (S-BTN-41), `lease_timeout_s` (S-BTN-4 heartbeat and runner projections), and host capability check `every_s` (S-BTN-73 cadence test). |
+| Sync, replay, and test gate | `--busy-retry-s` (S-BTN-157), `--timeout-s` (S-BTN-48), and `BATON_RUN_TESTS_TIMEOUT_S` (S-BTN-372). |
+| Course | `expires.after_s` (S-BTN-67 expiry scenario); `max_duration` is the specified legacy exception (R-BTN-167, S-BTN-52). |
+
+Instant fields and report window endpoints (such as `until` and `--from`), read-only
+capacity aggregates, internal deadlines, and compatibility aliases are not canonical
+duration controls. Course-configured retry policy work remains with B-591.

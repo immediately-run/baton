@@ -1,5 +1,6 @@
 // S-BTN-336: runner-key fault attribution, ticket retries, admission and fleet notices.
 import { it, expect } from 'vitest';
+import { backoffMs, backoffSample, fixedBackoff } from '../../src/core/backoff';
 import { advance, beat, claimItem, course, cutover, endClaim, Git, grantRunnerConcurrency, keyCall, ORIGIN, ownerCall, register, rows, seedExhaustedRetryDelay, seedRetryPolicy, seedRunnerFaultPolicy, setAdminKeys, setClock, syncToken, tick, withCore } from '../helpers';
 import { MIGRATIONS } from '../../src/migrations';
 import { rewindRunnerFaultMigration, RUNNER_FAULT_TABLES } from '../lib/migrationRewind';
@@ -10,6 +11,8 @@ const owner = (path: string, body: unknown) =>
   ownerCall(path, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: ORIGIN }, body: JSON.stringify(body) });
 const start = Date.parse('2026-11-27T12:00:00Z');
 const minute = 60_000;
+const faultWait = (id: number, step = 1) => backoffMs({ first_s: 300, factor: 2, cap_s: 3600 }, step, backoffSample(`fault:${id}`));
+const ticketWait = (id: number, seconds = 60) => backoffMs(fixedBackoff(seconds), 1, backoffSample(`claim:${id}`));
 const transient = 'released:cannot-finish:transient';
 type Key = 'vm-a' | 'vm-b' | 'mac';
 
@@ -66,7 +69,7 @@ it('S-BTN-336 installs the runner-fault schema on a database already migrated th
 it('S-BTN-336 restores ten tickets, lifts only burst holds, and recovers on a leg outcome', async () => {
   const git = await faultBoard(12);
   // A one-attempt repository exercises the retroactive hold/decision removal.
-  await seedRetryPolicy({ backoff_ms: [minute], max_failed: 1 });
+  await seedRetryPolicy({ backoff: { first_s: 60, factor: 1, cap_s: 60 }, max_failed: 1 });
   const a = await runner('vm-a');
   const b = await runner('vm-b');
   const ids = await take(a, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9);
@@ -82,8 +85,8 @@ it('S-BTN-336 restores ten tickets, lifts only burst holds, and recovers on a le
   expect(await rows(`SELECT 1 FROM conditions WHERE outcome = 'open' AND type = 'baton.retries'`)).toEqual([]);
   expect(await rows(`SELECT claim_id FROM events WHERE json_extract(detail_json, '$.hold_lifted') = 1 ORDER BY claim_id`))
     .toEqual(ids.slice(0, 2).map((claim_id) => ({ claim_id })));
-  expect(await a.claim()).toMatchObject({ status: 409, json: { code: 'runner-backing-off', until: start + 5 * minute,
-    class: 'waiting', reason: 'runner-backing-off', retry_at: start + 5 * minute } });
+  expect(await a.claim()).toMatchObject({ status: 409, json: { code: 'runner-backing-off', until: start + faultWait(ids[2]),
+    class: 'waiting', reason: 'runner-backing-off', retry_at: start + faultWait(ids[2]) } });
   const [notice] = await notices();
   expect(await notices()).toHaveLength(1);
   expect(notice.type).toBe('baton.runner-faulting');
@@ -109,16 +112,18 @@ it('S-BTN-336 deduplicates fleet and runner notices and doubles a repeated backo
   const open = await notices();
   expect(open.map((c) => c.type)).toEqual(['baton.runner-faulting', 'baton.runner-faulting', 'baton.fleet-faulting']);
   expect(JSON.parse(open[2].detail_json).reasons[0].count).toBe(7);
-  await setClock(start + 5 * minute);
+  const firstDue = start + faultWait(first[2]);
+  await setClock(firstDue);
   expect((await beat('vm-a', a.secret, { concurrency: 20 })).status).toBe(200);
-  for (const id of await take(a, 7, 8, 9)) await a.fail(id);
-  expect(await a.claim(10)).toMatchObject({ status: 409, json: { code: 'runner-backing-off', until: start + 15 * minute } });
+  const repeated = await take(a, 7, 8, 9);
+  for (const id of repeated) await a.fail(id);
+  expect(await a.claim(10)).toMatchObject({ status: 409, json: { code: 'runner-backing-off', until: firstDue + faultWait(repeated[2], 2) } });
   expect((await notices()).map((c) => c.id)).toEqual(open.map((c) => c.id));
 });
 
 it('S-BTN-336 refunds an attributed failure of the timed retry without granting a second one', async () => {
   const git = await faultBoard(3);
-  await seedRetryPolicy({ backoff_ms: [minute], max_failed: 1 });
+  await seedRetryPolicy({ backoff: { first_s: 60, factor: 1, cap_s: 60 }, max_failed: 1 });
   await seedExhaustedRetryDelay(120);
   const a = await runner('vm-a');
   const b = await runner('vm-b');
@@ -141,7 +146,7 @@ it('S-BTN-336 refunds an attributed failure of the timed retry without granting 
 
 it('S-BTN-336 keeps a solitary ticket exhausted and non-retryable ends out of a burst', async () => {
   const git = await faultBoard(4);
-  await seedRetryPolicy({ backoff_ms: [minute], max_failed: 3 });
+  await seedRetryPolicy({ backoff: { first_s: 60, factor: 1, cap_s: 60 }, max_failed: 3 });
   const a = await runner('vm-a');
   for (let i = 0; i < 3; i++) {
     await setClock(start + i * minute);
@@ -157,21 +162,22 @@ it('S-BTN-336 keeps a solitary ticket exhausted and non-retryable ends out of a 
 
 it.each([false, true])('recomputes a later exhaustion hold and never restores a refunded backoff (second burst: %s)', async (secondBurst) => {
   const git = await faultBoard(6);
-  await seedRetryPolicy({ backoff_ms: [minute], max_failed: 2 });
+  await seedRetryPolicy({ backoff: { first_s: 60, factor: 1, cap_s: 60 }, max_failed: 2 });
   const a = await runner('vm-a');
   const b = await runner('vm-b');
   const [x, a1, a2] = await take(a, 0, 1, 2);
   const [b1, b2] = await take(b, 3, 4);
   await a.fail(x);
-  await setClock(start + minute);
+  const firstDue = start + ticketWait(x);
+  await setClock(firstDue);
   expect((await git.refresh()).status).toBe(200);
   const [later] = await take(b, 0);
   await b.fail(later);
   const override = () => rows("SELECT hold, retry_after FROM ticket_overrides WHERE ticket_id = 'docs:FAULT-0'");
-  expect(await override()).toEqual([{ hold: 1, retry_after: start + minute }]);
+  expect(await override()).toEqual([{ hold: 1, retry_after: firstDue }]);
   await a.fail(a1);
   await a.fail(a2);
-  expect(await override()).toEqual([{ hold: 0, retry_after: start + 2 * minute }]);
+  expect(await override()).toEqual([{ hold: 0, retry_after: firstDue + ticketWait(later) }]);
   expect(await rows("SELECT 1 FROM conditions WHERE outcome = 'open' AND type = 'baton.retries'")).toEqual([]);
   if (secondBurst) {
     // An independent owner hold and expedite survive the second refund.
@@ -186,7 +192,7 @@ it.each([false, true])('recomputes a later exhaustion hold and never restores a 
 
 it.each(['ticket', 'batch'] as const)('keeps an explicitly parked exhaustion while refunding its attempt (%s answer)', async (endpoint) => {
   await faultBoard(4);
-  await seedRetryPolicy({ backoff_ms: [minute], max_failed: 1 });
+  await seedRetryPolicy({ backoff: { first_s: 60, factor: 1, cap_s: 60 }, max_failed: 1 });
   const a = await runner('vm-a');
   const [first, second, third] = await take(a, 0, 1, 2);
   await a.fail(first);
@@ -205,7 +211,7 @@ it.each(['ticket', 'batch'] as const)('keeps an explicitly parked exhaustion whi
 
 it.each([false, true])('refunds a renumbered ticket at its present id (owner parked it: %s)', async (parked) => {
   const git = await faultBoard(3);
-  await seedRetryPolicy({ backoff_ms: [minute], max_failed: 1 });
+  await seedRetryPolicy({ backoff: { first_s: 60, factor: 1, cap_s: 60 }, max_failed: 1 });
   const a = await runner('vm-a');
   const [first, second, third] = await take(a, 0, 1, 2);
   await a.fail(first);
@@ -234,7 +240,7 @@ it.each([false, true])('refunds a renumbered ticket at its present id (owner par
 
 it.each([false, true])('a refund that undoes the first exhaustion makes the timed retry an ordinary attempt (retry failed: %s)', async (retryFailed) => {
   const git = await faultBoard(3);
-  await seedRetryPolicy({ backoff_ms: [minute], max_failed: 2 });
+  await seedRetryPolicy({ backoff: { first_s: 60, factor: 1, cap_s: 60 }, max_failed: 2 });
   await seedExhaustedRetryDelay(60);
   const a = await runner('vm-a');
   const b = await runner('vm-b');
@@ -248,16 +254,19 @@ it.each([false, true])('a refund that undoes the first exhaustion makes the time
   await tick();
   expect(await state()).toEqual([{ hold: 0, retry_after: null, timed: 1 }]);
   expect((await git.refresh()).status).toBe(200);
+  let timedClaim: number | undefined;
   if (retryFailed) {
-    await b.fail((await take(b, 0))[0]);
+    [timedClaim] = await take(b, 0);
+    await b.fail(timedClaim);
     expect(await state()).toMatchObject([{ hold: 1, timed: 1 }]);
   }
   await a.fail(a1);
   await a.fail(a2);
   // No exhaustion stands: B's lone failure backs off as a first one, and nothing is left to ask.
-  expect(await state()).toEqual([{ hold: 0, retry_after: retryFailed ? start + 3 * minute : null, timed: 0 }]);
+  const retryDue = timedClaim === undefined ? null : start + 2 * minute + ticketWait(timedClaim);
+  expect(await state()).toEqual([{ hold: 0, retry_after: retryDue, timed: 0 }]);
   expect(await rows("SELECT 1 FROM conditions WHERE outcome = 'open' AND type = 'baton.retries'")).toEqual([]);
-  await setClock(start + 3 * minute);
+  await setClock(retryDue ?? start + 3 * minute);
   expect((await git.refresh()).status).toBe(200);
   await b.fail((await take(b, 0))[0]);
   expect(await state()).toMatchObject([{ hold: retryFailed ? 1 : 0 }]);
@@ -265,7 +274,7 @@ it.each([false, true])('a refund that undoes the first exhaustion makes the time
 
 it.each(['before', 'after'] as const)('counts a failure after a renumber and an undone exhaustion together (renumbered %s the timed retry)', async (when) => {
   const git = await faultBoard(3);
-  await seedRetryPolicy({ backoff_ms: [minute], max_failed: 3 });
+  await seedRetryPolicy({ backoff: { first_s: 60, factor: 1, cap_s: 60 }, max_failed: 3 });
   await seedExhaustedRetryDelay(60);
   const a = await runner('vm-a');
   const b = await runner('vm-b');
@@ -313,7 +322,7 @@ it('keeps a renumbered ticket backing off after reconcile is queued in front of 
   git.add('FAULT-0');
   expect((await git.post()).status).toBe(200);
   await cutover();
-  await seedRetryPolicy({ backoff_ms: [60 * minute], max_failed: 3 });
+  await seedRetryPolicy({ backoff: { first_s: 3600, factor: 1, cap_s: 3600 }, max_failed: 3 });
   const a = await runner('vm-a');
   const [first] = await take(a, 0);
   expect((await advance('vm-a', a.secret, first, { leg: 'implement' })).status).toBe(200);
@@ -330,14 +339,14 @@ it('keeps a renumbered ticket backing off after reconcile is queued in front of 
   const id = reconciled.json.claim_id;
   expect((await advance('vm-a', a.secret, id, { leg: 'reconcile' })).status).toBe(200);
   expect((await endClaim('vm-a', a.secret, id, { end_reason: 'done', reached: 'filed', next: 'implement' })).status).toBe(200);
-  expect(await rows("SELECT retry_after FROM ticket_overrides WHERE ticket_id = 'docs:FAULT-9'")).toEqual([{ retry_after: start + 60 * minute }]);
+  expect(await rows("SELECT retry_after FROM ticket_overrides WHERE ticket_id = 'docs:FAULT-9'")).toEqual([{ retry_after: start + ticketWait(first, 3600) }]);
   expect((await git.refresh()).status).toBe(200);
   expect(await a.claim(9)).toMatchObject({ status: 409, json: { code: 'backing-off' } });
 });
 
 it('does not count the failures of a renumbered ticket against another that takes its old id', async () => {
   const git = await faultBoard(1);
-  await seedRetryPolicy({ backoff_ms: [minute], max_failed: 2 });
+  await seedRetryPolicy({ backoff: { first_s: 60, factor: 1, cap_s: 60 }, max_failed: 2 });
   const a = await runner('vm-a');
   await a.fail((await take(a, 0))[0]);
   const path = git.tickets.get('FAULT-0')?.path;
@@ -357,7 +366,7 @@ it('does not count the failures of a renumbered ticket against another that take
 
 it('preserves an owner hold placed while the failing claim is active', async () => {
   await faultBoard(3);
-  await seedRetryPolicy({ backoff_ms: [minute], max_failed: 1 });
+  await seedRetryPolicy({ backoff: { first_s: 60, factor: 1, cap_s: 60 }, max_failed: 1 });
   const a = await runner('vm-a');
   const [first, second, third] = await take(a, 0, 1, 2);
   const hold = () => rows("SELECT hold, hold_reason FROM ticket_overrides WHERE ticket_id = 'docs:FAULT-0'");
@@ -382,7 +391,7 @@ it.each(['idle', 'requested', 'failed', 'failed-advance'] as const)('reoffers re
   for (let n = 0; n < 3; n++) git.add(`FAULT-${n}`);
   expect((await git.post()).status).toBe(200);
   await cutover();
-  await seedRetryPolicy({ backoff_ms: [minute], max_failed: 2 });
+  await seedRetryPolicy({ backoff: { first_s: 60, factor: 1, cap_s: 60 }, max_failed: 2 });
   expect((await git.post({ attestations: [{ type: 'std:evidence@1', ticket: 'FAULT-0',
     value: { ref: 'a'.repeat(40), kind: 'mention' } }] })).status).toBe(200);
   const a = await runner('vm-a');
@@ -407,7 +416,7 @@ it.each(['idle', 'requested', 'failed', 'failed-advance'] as const)('reoffers re
     displaced = id;
   }
   // Neither a later settings change nor the time of the refund starts a new retry delay.
-  await seedRetryPolicy({ backoff_ms: [4 * minute], max_failed: 2 });
+  await seedRetryPolicy({ backoff: { first_s: 240, factor: 1, cap_s: 240 }, max_failed: 2 });
   await setClock(start + minute + 10_000);
   await a.fail(second);
   await a.fail(third);
@@ -493,7 +502,7 @@ it('keeps attributed failures eligible after an unrelated leg outcome', async ()
   await a.fail(late, transient, 'error.first-late');
   await a.fail(secondLate, transient, 'error.second-late');
   expect(await rows('SELECT 1 FROM claims WHERE failed_attempt = 1')).toEqual([]);
-  expect(await a.claim()).toMatchObject({ status: 409, json: { code: 'runner-backing-off', until: start + 5 * minute } });
+  expect(await a.claim()).toMatchObject({ status: 409, json: { code: 'runner-backing-off', until: start + faultWait(late) } });
   const open = await notices();
   expect(open.map((n) => n.type)).toEqual(['baton.runner-faulting']);
   expect(JSON.parse(open[0].detail_json)).toMatchObject({ burst: late, reasons: [
