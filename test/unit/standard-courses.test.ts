@@ -308,16 +308,13 @@ describe('the standard courses (R-BTN-131)', () => {
     expect(text).toContain('Under **Known failures**, name the failing tests');
   });
 
-  it('B-421 tells implement to check implicit prerequisites before branching and keeps all copies equal', async () => {
+  it('B-421 ships the implicit-prerequisite instructions and stub in the standard source', async () => {
     const text = readFileSync(join(instructionsDir('create-pr'), 'implement.md'), 'utf8');
-    const legs = (id: string, file: string) => readFileSync(join(__dirname, '..', '..', '.baton', 'courses', id, 'legs', file), 'utf8');
-    expect(legs('create-pr', 'implement.md')).toBe(text);
-    expect(legs('standard-create-pr', 'implement.md')).toBe(text);
+    expect(readFileSync(join(publishedCreatePr, 'legs/implement.md'), 'utf8')).toBe(text);
     const course = builtIn('create-pr');
     if (!course) throw new Error('create-pr is not registered');
     const bundle = (await stubBytes(course, 'implement')).toString('utf8');
-    expect(legs('create-pr', 'implement.mjs')).toBe(bundle);
-    expect(legs('standard-create-pr', 'implement.mjs')).toBe(bundle);
+    expect(readFileSync(join(publishedCreatePr, 'legs/implement.mjs'), 'utf8')).toBe(bundle);
     const preflight = text.slice(text.indexOf('### Check that the exit criteria can be built'), text.indexOf('### Declare an outside prerequisite'));
     expect(preflight).toContain('List the tickets the plan needs before making any change');
     expect(preflight).toContain('`specified`\n  or `partly` rule');
