@@ -6458,3 +6458,16 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the owner's account merged #872 and #871 at 10:33. When 168bb8007 is deployed and synced, create-pr version 5 comes into force, and CLI 198d271f can then claim no `run-tests` leg (see the 06:37 entry). The Baton hold does not stop a merge by hand.
 - **Resolution:** nothing running was changed. Prepared a checkout of CLI 168bb8007 on bering and a start script for it, and opened #887 to move the sync pin after the deploy. The repin is put to the owner. Took #872 out of the landing queue.
 - **Autonomous handling:** the server should keep the old course in force while no live runner can claim a leg of the new one; no ticket yet.
+
+## 2026-12-13 11:45 — both runners move to CLI 168bb8007; the landing queue ends on conflicts
+
+- **Host:** bering, vltava2
+- **Tickets:** B-529, B-523, B-574, B-583, B-597, B-186
+- **Why it was needed:** create-pr version 5 went live at 11:04, and CLI 198d271f cannot claim its `run-tests` leg.
+- **Resolution:**
+  - **Runners:** vltava2 restarted on 168bb8007 at 11:28 (the owner's "Approved" in its supervisor's session) and was then given a `run-tests` leg (B-462), which the old CLI would have been refused. Bering got one SIGTERM at 11:05, on the owner's "Yes", and drains.
+  - **Sync pin:** #887 merged at 11:10 (653adfd70); its first sync was accepted. Answered `retry` on B-523 (condition 1834); it ended at `merged`.
+  - **#830 (B-574):** the suite failed in S-BTN-260 and S-BTN-313 only, and both files pass alone. It then conflicted with #871 and #872 in `src/core/course.ts`, `src/defaults/course-pr.ts` and the sync bundles. Answered `retry` (condition 1818), so that Baton's fix and review legs handle the conflict. Not resolved by hand.
+  - **#832 (B-583), #864 (B-597):** conflict with main too. Both tickets were already retried under the owner's credential. Not landed.
+  - **B-186:** the owner's account merged #879 at 11:24, so it now declares B-299, which is closed with its code phase unbuilt. It may never become ready.
+- **Autonomous handling:** B-598 removes the bundle conflicts between such PRs.
