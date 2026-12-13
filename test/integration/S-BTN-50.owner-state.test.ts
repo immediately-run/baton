@@ -61,7 +61,12 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
     await mirrorCall('/v1/sync/events?after=1000000');
     expect((await adminPost('/v1/admin/seal')).status).toBe(200);
-    await withCore((c) => seedLegacyArenaRetry(c.store, 'docs', legacy));
+    await withCore((c) => c.store.transaction(() => {
+      // Rewind the additive B-116 migration as well: MAX(id) must describe the old schema.
+      c.store.exec('ALTER TABLE ticket_questions DROP COLUMN pending_value_ref');
+      c.store.exec('DELETE FROM _baton_migrations WHERE id = 198');
+      seedLegacyArenaRetry(c.store, 'docs', legacy);
+    }));
 
     const older = await keyCall(admin, '/v1/admin/export');
     expect(older.status).toBe(200);

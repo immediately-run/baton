@@ -16,7 +16,7 @@ import { readHomePrCommits } from './pr-markers';
 import { parseSource, unpinnedWarning } from './course-source';
 import { verificationCause } from './verification-cause';
 import type { BoardPayload } from '../core/board';
-import { readTicketBlob, stampMarkdownVersions } from './ticket-versions';
+import { stampMarkdownVersions } from './ticket-versions';
 import { closeTicket, closesByTicket, closesOfCommits, exec, machineOf, setMachineKeys, stationsTickets, ticketsBranch, CLOSE_TIMEOUT_MS } from './ticket-state';
 
 import { DEFAULT_COURSE, builtIn, type BuiltIn } from './courses';
@@ -46,7 +46,7 @@ import { OVERRIDE_SUFFIX } from './stub-config';
  *  migrate-markers` does, once, and deletes it. */
 import { hostOf } from './forges/remote';
 import { git, gitText } from './git.mjs';
-import { gitAnswer, GIT_ANSWER_PREFIX } from './git-answer';
+import { gitAnswer, gitAnswerPaths, GIT_ANSWER_PREFIX } from './git-answer';
 import { attestEvidence, type EvidenceAttestation, type EvidencePorts, type UnconfirmedEnd } from './evidence';
 import { outputAttestation, postAttestationParts, syncAttestations } from './output-evidence';
 import { MAX_SIGNED_BODY } from '../core/auth';
@@ -188,15 +188,17 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   let result: TicketsResult;
   let sourceKind: 'markdown' | 'custom' = 'markdown';
   let markdownWaits = true;
+  let markdownAnswers = true;
   let reportUnranked = true;
   let sourceVersions: 'pinned' | 'current' | null = 'pinned';
   const own = join(root, '.baton', 'tickets.mjs');
   const ctx = { root, settings, ...(record?.versions != null ? { versions: record.versions } : {}) };
   if (existsSync(own)) {
-    const mod = (await import(`${pathToFileURL(own).href}?at=${gitText(root, 'rev-parse', 'HEAD')}`)) as { default?: { tickets?: (ctx: unknown) => Promise<TicketsResult>; versions?: unknown; read?: unknown; reportUnranked?: unknown; markdownWaits?: unknown; dibberStore?: unknown } };
+    const mod = (await import(`${pathToFileURL(own).href}?at=${at}`)) as { default?: { tickets?: (ctx: unknown) => Promise<TicketsResult>; versions?: unknown; read?: unknown; reportUnranked?: unknown; markdownWaits?: unknown; markdownAnswers?: unknown; dibberStore?: unknown } };
     if (typeof mod.default?.tickets !== 'function') throw new Error('.baton/tickets.mjs default-exports no tickets(ctx)');
     sourceKind = 'custom';
     markdownWaits = mod.default.markdownWaits === true;
+    markdownAnswers = mod.default.markdownAnswers === true && mod.default.versions === 'pinned';
     reportUnranked = mod.default.reportUnranked === true;
     const declared = mod.default.versions;
     if (declared !== undefined && declared !== null) {
@@ -214,7 +216,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     result = await mod.default.tickets(ctx);
   } else {
     settings.items = storeSettings(readDibberConfig(root, at), batonJson).items;
-    result = await observeMarkdownNeeds(stampMarkdownVersions(root, ticketsMarkdown(readItems(root, settings.items), settings), settings.items));
+    result = await observeMarkdownNeeds(stampMarkdownVersions(root, ticketsMarkdown(readItems(root, settings.items), settings), settings.items, at));
   }
   const closedIds = new Set(result.closed.map((c) => c.id));
   if (reportUnranked) for (const t of result.tickets) {
@@ -399,16 +401,17 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   if (arena?.violations.length) throw new Error(`.baton/baton.json: ${arena.violations[0].path}: ${arena.violations[0].message}`);
   const scopedDependencies = new Set<string>();
   const attestations: PostedAttestation[] = [];
-  if (sourceKind === 'markdown') for (const t of result.tickets) {
-    if (typeof t.course?.answer !== 'string' || !t.course.answer.startsWith(GIT_ANSWER_PREFIX)) continue;
-    const { answer, ...course } = t.course;
-    t.course = course;
-    if (!t.path || !t.version || closedIds.has(t.id)) continue;
+  const answerPaths = markdownAnswers ? gitAnswerPaths(root, at, settings.items ?? 'tickets') : null;
+  if (answerPaths) for (const t of result.tickets) {
+    // Explicit Git answers are evidence, not the legacy scalar course answer. Never use a
+    // worktree edit to introduce or suppress evidence at the posted snapshot.
+    if (typeof t.course?.answer === 'string' && t.course.answer.startsWith(GIT_ANSWER_PREFIX)) delete t.course.answer;
+    if (!t.path || !answerPaths.has(t.path) || closedIds.has(t.id)) continue;
     try {
-      const blob = readTicketBlob(root, t.version);
-      const fm = blob == null ? null : parseFrontmatter(blob);
-      if (blob == null || fm?.answer !== answer || fm.id !== t.id) continue;
-      const attestation = gitAnswer(root, at, t.id, t.path, blob, answer);
+      const blob = gitRaw(root, 'cat-file', 'blob', `${at}:${t.path}`);
+      const fm = parseFrontmatter(blob);
+      if (fm?.id !== t.id) continue;
+      const attestation = gitAnswer(root, at, t.id, t.path, blob, fm.answer);
       if (attestation) attestations.push(attestation);
     } catch (error) {
       log(`${t.path}: ${(error as Error).message}`);

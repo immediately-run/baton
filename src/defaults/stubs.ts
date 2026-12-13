@@ -88,6 +88,7 @@ export default {
   versions: 'pinned',
   reportUnranked: true,
   markdownWaits: true,
+  markdownAnswers: true,
   dibberStore: true,
   async tickets(ctx) {
     const files = readItems(ctx.root, ctx.settings.items);

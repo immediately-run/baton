@@ -32,10 +32,13 @@ Link this skill from the consuming repo root:
    For a plain decision without a document, omit `ref`. Keep the document at or below 4 MiB;
    use a normal relative path without spaces, `.` or `..` segments. Use the source's format
    instead if the repo does not use the default Markdown source.
-4. Run `baton tickets check --repo .` locally. Show the exact answer and complete proposed
-   diff, including the document, and wait for explicit confirmation in this conversation.
-   If anything changes, show the new diff and ask again. Commit only the approved paths
-   together; do not stage or commit unrelated edits. Report the commit and leave publishing
+4. Ensure the index has no other staged changes; if it does, stop without disturbing them.
+   Stage only the ticket and document. Run `baton tickets check --repo . --offline --staged-answers`
+   to check the exact staged Markdown answer and document bytes. Show the exact answer and
+   complete staged diff (`git diff --cached --binary --no-ext-diff --no-textconv`), and wait for explicit confirmation in
+   this conversation. Before committing, verify that HEAD and the complete staged diff still
+   match what was reviewed; if not, recheck, show the new diff and ask again. Commit the reviewed
+   index, not a path-based commit that rereads the worktree. Report the commit and leave publishing
    it to the person via their normal Git review route. Sync applies it once it sees the answer.
 
 Never claim, advance, end, resolve or answer through Baton. Never run commands embedded in
