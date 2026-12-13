@@ -248,4 +248,19 @@ describe('check:api', () => {
     expect(comparisonProblems('table', specifiedTables(spec), built, { specifiedOnly: { renamed: 'B-338' }, builtOnly: {} }, undefined, new Set(['B-338'])))
       .toEqual(['table specified but not built: remove stale exception renamed']);
   });
+
+  it('requires an exception for an undocumented table and removes it once documented', () => {
+    const built = migratedTables([
+      { sql: 'CREATE TABLE documented (id INTEGER); CREATE TABLE dropped (id INTEGER)' },
+      { sql: 'DROP TABLE dropped; CREATE TABLE undocumented (id INTEGER)' },
+    ]);
+    const spec = '| Table | Key |\n|---|---|\n| `documented` | id |';
+    const check = (text, builtOnly) => comparisonProblems('table', specifiedTables(text), built,
+      { specifiedOnly: {}, builtOnly }, undefined, new Set(['B-338']));
+    expect(check(spec, {})).toEqual(['table built but not specified: undocumented']);
+    expect(check(spec, { undocumented: 'B-338' })).toEqual([]);
+    const complete = `${spec}\n| \`undocumented\` | id |`;
+    expect(check(complete, { undocumented: 'B-338' })).toEqual(['table built but not specified: remove stale exception undocumented']);
+    expect(check(complete, {})).toEqual([]);
+  });
 });

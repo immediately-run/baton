@@ -35,6 +35,7 @@ import { basePending, citedIds, codeTexts, definedIds, fileScenario, isMainPush,
 export { citedIds, definedIds, fileScenario, scenarioIds };
 import { exceptionProblems, newExceptionProblems, openTickets, priorExceptions } from './lib/check-exceptions.mjs';
 import { readSpecCode } from './lib/spec-code.mjs';
+import { checkApiInventory } from './check-api.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -293,4 +294,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     process.exit(1);
   }
   console.log(`check-spec OK — ${ledger.rules.size} rules; ${ledger.covered.size} scenarios named by tests, ${ledger.scenarios.size - ledger.covered.size} pending`);
+  process.exitCode = await checkApiInventory();
 }
