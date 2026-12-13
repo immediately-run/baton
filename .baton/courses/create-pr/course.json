@@ -1,5 +1,5 @@
 {
-  "version": 5,
+  "version": 7,
   "min_runner_version": 3,
   "branch_pattern": "claude/{ticket}-*",
   "protocol_files": [],
@@ -284,6 +284,58 @@
       "answer_source": "person",
       "max_runs": 3,
       "label": "A person confirms it was already delivered"
+    },
+    "opened-by-hand": {
+      "from": [
+        "filed"
+      ],
+      "to": "pr-open",
+      "arrives": {
+        "fact": "pr-opened",
+        "next": "run-tests"
+      }
+    },
+    "reviewed-by-hand": {
+      "from": [
+        "pr-open",
+        "fixed",
+        "reviewed"
+      ],
+      "to": "reviewed",
+      "max_runs": 3,
+      "arrives": {
+        "fact": "pr-verdict",
+        "next": {
+          "approve": "merge",
+          "changes": "fix"
+        }
+      }
+    },
+    "fixed-by-hand": {
+      "from": [
+        "pr-open",
+        "reviewed",
+        "fixed"
+      ],
+      "to": "fixed",
+      "max_runs": 3,
+      "arrives": {
+        "fact": "pr-pushed",
+        "next": "run-tests"
+      }
+    },
+    "merged-by-hand": {
+      "from": [
+        "filed",
+        "pr-open",
+        "fixed",
+        "reviewed",
+        "adjudicated"
+      ],
+      "to": "merged",
+      "arrives": {
+        "fact": "pr-merged"
+      }
     }
   }
 }
