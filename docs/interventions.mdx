@@ -6359,3 +6359,14 @@ session's commands since 00:00 with this log and with GitHub.
   - **B-425** (1825) names B-523, which is running; #868 declares it. **B-447** (1826) names B-560, which is itself stopped (1623); #869 declares it.
   - **B-528** (1824) names B-544, which is itself stopped (1570) on B-524.
 - **Autonomous handling:** Baton should refuse or flag a proposed dependency that closes a circle; no ticket yet.
+
+## 2026-12-13 02:50 — #867 freed the migrated queues; #830's suite failed on load and is queued again
+
+- **Host:** bering, vltava2
+- **Tickets:** B-452, B-25, B-593, B-581, B-574, B-583, B-597
+- **Why it was needed:** #830 (B-574) failed its full suite before landing, and two merge legs declined PRs that change the leg launchers.
+- **Resolution:**
+  - **#867** merged at 00:47 (d17de6750). B-452, B-25, B-593 and B-581 became ready at the next syncs.
+  - **B-574:** three tests of 4873 failed in S-BTN-16 and S-BTN-217: two 10-second hook timeouts, and a key file the timed-out hook had already written. Both files pass alone. #870 then changed `15-verification.md`, which #830 touches too, so #830 gets a fresh full suite after #840.
+  - **B-583** (#832) and **B-597** (#864): approved and green, but both change `.baton/courses/`, which only the owner merges. Read against the running CLIs, not tested: neither breaks them. Both put to the owner; no retry given.
+- **Autonomous handling:** a merge leg that declines for a launcher change should ask the owner, instead of ending `blocked`; no ticket yet.
