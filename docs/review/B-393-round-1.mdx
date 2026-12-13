@@ -1,0 +1,12 @@
+---
+title: B-393 review round 1
+description: Recovery from a cached held placement beside a pending imported position.
+---
+
+Reviewed [Baton #635](https://github.com/immediately-run/baton/pull/635) at `54e3a99d`
+([review](https://github.com/immediately-run/baton/pull/635#pullrequestreview-6184580699)).
+Verdict: changes.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: a pre-upgrade held placement prevents a pending import from being restored](https://github.com/immediately-run/baton/pull/635#discussion_r4796385635) | Fixed. A valid placement clears the old station, queue and bars before restoring the pending position in the same board-post transaction. S-BTN-50 seeds the old cache and verifies that the accepted force post restores the imported station and rebuilds the queue on both hosts. |
