@@ -45,6 +45,7 @@ The authority split stays: answering a `baton.*` entry is an owner command (R-BT
 ### Exit criteria
 
 - [ ] Scenarios (S-BTN-n, numbered at build time): a person leg, a `baton.retries` stop, a scope finding and a "what next?" each appear once in the one read and are cleared by `resolve`; the strip's count equals the read's length; `park` on a person-leg entry holds the ticket; a member key without `asks` is refused on a person leg.
+- [ ] Hold from a Needs-you entry and the ticket's own Hold (B-545) write the same stored override, and the same Lift clears either one, on both hosts; the separate `park` restart that writes a `parked` hold is gone.
 - [ ] `rg -n "decision (answer|list)" src cli` finds nothing.
 - [ ] `npm test` and `npm run typecheck` green; merged under the review gate.
 
@@ -64,3 +65,5 @@ No new input carries authority. An entry's options come from Baton (for its own 
 _filed 2026-12-08 by the complexity-review session._
 
 _(2026-12-08: review round 2: `park` is decided here, on every entry; `answer_source` stays; removing the `condition` block kind moved to B-564.)_
+
+_(2026-12-13: the owner, in a Claude Code cloud session, answering B-545's `review-rounds-8`: B-545's criterion that entry Hold and ticket Hold are one override moves here, since item 5 owns `park` as Hold; the exit criterion above is it.)_

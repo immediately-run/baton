@@ -1,0 +1,11 @@
+---
+title: B-404 review round 1
+description: The checked-in course's fact legs and the owner-only sync rollout check.
+---
+
+The [round 1 review](https://github.com/immediately-run/baton/pull/587#pullrequestreview-6164454387)
+of `a805d45dbe532b75df9561fd6a399defc80c700e` returned `owner`.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking, owner decision: the pinned sync CLI predates outside-work attestations](https://github.com/immediately-run/baton/pull/587#discussion_r4780545283) | Left for the owner. The merged base already moved the sync pin from `d8f10fc0` to `2e19f5b305`, whose sync calls `outsideAttestations`. This leg did not change CI or verify a live board post. |
