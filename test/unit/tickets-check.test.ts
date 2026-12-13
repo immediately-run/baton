@@ -201,6 +201,7 @@ describe('checkTickets: dependencies', () => {
     writeFileSync(join(dir, '.dibber/config.json'), JSON.stringify({ store: 'tickets', prefix: 'A' }));
     copyFileSync(new URL('../../package.json', import.meta.url), join(dir, 'package.json'));
     symlinkSync(fileURLToPath(new URL('../../cli', import.meta.url)), join(dir, 'cli'), 'dir');
+    symlinkSync(fileURLToPath(new URL('../../scripts', import.meta.url)), join(dir, 'scripts'), 'dir');
     expect(lines(await checkTickets(dir))).toEqual([]);
     const check = () => spawnSync('npm', ['run', 'check:tickets'], { cwd: dir, encoding: 'utf8', timeout: 30_000 });
     const invalid = check();
