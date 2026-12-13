@@ -1,5 +1,5 @@
 {
-  "version": 6,
+  "version": 7,
   "min_runner_version": 3,
   "branch_pattern": "claude/{ticket}-*",
   "protocol_files": [],
