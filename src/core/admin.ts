@@ -11,7 +11,7 @@ import { BatonError, PENDING_COOKIE, SESSION_COOKIE } from './http';
 import { logEvent, randomHex } from './db';
 import { adminFingerprints, API_KEY_FINGERPRINT, KEY_FINGERPRINT, parseApiKeyLine, parseSshKey, sshPublicLine, verifyNamespacedSignature, type SshKey } from './auth';
 import { capabilitiesOf } from '../shared/vocabulary.mjs';
-import { COURSE_ID, DAY_MS, HOSTNAME, INSTANCE_NAME, SESSION_TOKEN, TAG, checkAsks, checkConfirm, checkDeliverInteractions, checkGrantCapabilities, checkGrantMaxClaims, checkLogin, checkUnblockedTrigger, checkRepositoryId, checkRunnerFaults, GRANT_CAPABILITIES_MAX, parseAccessIdentities } from './validate';
+import { COURSE_ID, DAY_MS, HOSTNAME, INSTANCE_NAME, SESSION_TOKEN, TAG, checkAsks, checkConfirm, checkDeliverInteractions, checkGrantCapabilities, checkGrantMaxClaims, checkLogin, checkUnblockedTrigger, checkRepositoryId, checkRunnerFaults, checkRetry, GRANT_CAPABILITIES_MAX, parseAccessIdentities } from './validate';
 import { checkForgeRepositoryId, checkMirrorPusher } from './validate';
 import { REMIND_AFTER_S, type Notices } from './notices';
 import { parseTranscriptRepo } from './links';
@@ -19,6 +19,7 @@ import { checkCodeRepos, checkPushers, codeReposOf, crossHostEntries, homeForgeO
 import { checkRegistration, retiredPath, seedEntries, type Registration, type Registry } from './registry';
 import { graphOf, resolveLeg, type Graph } from './graph';
 import { canonicalJson, humanOnlyList, type HumanKeyMinimum, type ApproverEntry, type ApproverFacts, type Policies } from './policy';
+import type { RetryPolicy } from './attempts';
 import type { Deprecated } from './deprecated';
 import type { Config, Row, Store } from './ports';
 import { sha256Hex } from './runnerApi';
@@ -30,12 +31,11 @@ export const SESSION_MS = 12 * 3_600_000;
 /** R-BTN-16: the two cookies Baton sets — a session, and R-BTN-155's pending sign-in. */
 export { SESSION_COOKIE, PENDING_COOKIE };
 /** Spec-silent bounds (recorded on R3-1240): owner bars in force per repository, required bars,
- *  legs per bar, owners per repository, capabilities per grant, backoffs per retry policy. */
+ *  legs per bar, owners per repository, capabilities per grant. */
 const BARS_MAX = 200;
 const REQUIRED_BARS_MAX = 32;
 const LEGS_MAX = 64;
 const OWNERS_MAX = 16;
-const BACKOFFS_MAX = 8;
 /** A registered repository's fields §11's change form may set besides weight and keys. */
 const LINK_FIELDS = ['remote', 'web_base', 'ci_identity', 'sync_workflow', 'mirror_workflow', 'dispatch'] as const;
 /** A capability or role name, as a heartbeat declares one. */
@@ -46,11 +46,6 @@ export interface RequiredBar {
   leg: string;
   except?: string[];
   tag_prefix: string;
-}
-
-export interface RetryPolicy {
-  backoff_ms: number[];
-  max_failed: number;
 }
 
 export interface OwnerBar {
@@ -137,6 +132,7 @@ export class Admin {
     /** R-BTN-80: a courier registered or revoked queues or closes its notices. */
     notices: Pick<Notices, 'registered' | 'revoked' | 'couriers'>;
     /** §12.8 (B-145): the repository policies — the approver lists the owner routes read. */
+    attestationsChanged?: (repo?: string) => void;
     policies: Pick<Policies, 'current' | 'facts' | 'entryMatches' | 'listSatisfiable' | 'floors' | 'humanKeyAllowed' | 'attestationPins' | 'meetsHardware' | 'effectiveHumanKey'>;
     /** R-BTN-185 (B-145): BATON_HUMAN_KEYS' fingerprints (break-glass), parsed per call. */
     humanBreakGlass: () => Promise<Map<string, string>>;
@@ -478,6 +474,7 @@ export class Admin {
       if (mirrorPusher !== undefined) this.exec('UPDATE repositories SET mirror_pusher = ? WHERE id = ?', mirrorPusher, id);
       if (forgeRepoId !== undefined) this.exec('UPDATE repositories SET forge_repo_id = ? WHERE id = ? AND forge_repo_id IS NULL', forgeRepoId, id);
       for (const fp of remove) this.c.registry.revokeSyncKey(id, fp);
+      if (remove.length) this.c.attestationsChanged?.(id);
       if (linked) {
         // The trigger belongs to this dispatch target, including the forge host in web_base.
         const dispatchChanged = canonicalJson(this.dispatchSetting(id)) !== canonicalJson(linked.dispatch ?? null)
@@ -665,6 +662,7 @@ export class Admin {
       if (!changed && !this.rows('SELECT 1 FROM credentials WHERE id = ? UNION SELECT 1 FROM sync_keys WHERE fingerprint = ? UNION SELECT 1 FROM repository_owners WHERE fingerprint = ?', fingerprint, fingerprint, fingerprint).length) {
         throw new BatonError('not-found', 'no key with that fingerprint');
       }
+      this.c.attestationsChanged?.();
       this.event(actor, { act: 'key-revoked', key: fingerprint, affected_repositories: affected }, null);
       this.c.dependencyVisibilityChanged();
       this.c.fleetChanged();
@@ -921,6 +919,7 @@ export class Admin {
         // R-BTN-188: no list, and no floor's remove_by, left without a live credential.
         this.refuseUnsatisfiableLists(repository, { owners: new Map([...facts.owners].filter(([fp2]) => fp2 !== fp)), humans: facts.humans, breakGlass: facts.breakGlass, hardware: facts.hardware, humanOwners: new Set([...facts.humanOwners].filter((fp2) => fp2 !== fp)) });
         this.exec('UPDATE repository_owners SET removed_at = ? WHERE repository_id = ? AND fingerprint = ? AND removed_at IS NULL', this.c.now(), repository, fp);
+        this.c.attestationsChanged?.(repository);
         this.event(actor, { act: 'owner-removed', key: fp, repository }, repository);
         this.c.dependencyVisibilityChanged?.();
         return result();
@@ -1032,6 +1031,7 @@ export class Admin {
         if (row) this.exec('UPDATE human_keys SET revoked_at = ? WHERE fingerprint = ?', this.c.now(), fp);
         // The key's ownership goes with it, on every repository (a revocation ends the key).
         this.exec('UPDATE repository_owners SET removed_at = coalesce(removed_at, ?), revoked_at = ? WHERE fingerprint = ? AND revoked_at IS NULL', this.c.now(), this.c.now(), fp);
+        this.c.attestationsChanged?.();
         this.event(`human:${fp}`, { act: 'human-key-revoked', key: fp, ...(isBreakGlass ? { note: 'a BATON_HUMAN_KEYS line: revoke it in the host configuration, not here' } : {}) }, null);
         return { ok: true };
       });
@@ -1138,7 +1138,7 @@ export class Admin {
   }
 
   /** `PUT /v1/owner/{repository}/settings`: `required_bars`, `retry`, `transcript_repos`,
-   *  `unblocked_trigger`, `remind_after` (seconds, R-BTN-80), `scope_policy` and
+   *  `unblocked_trigger`, `remind_after_s` (seconds, R-BTN-80), `scope_policy` and
    *  `runner_pushers` (B-134), `code_repos` (R-BTN-140, B-182), `pushers` (R-BTN-139, B-182) and
    *  `require_signed_control` (B-127) — each given replaces that setting whole.
    *  `required_independence` is gone (B-168): `no_chain_from` in the course file is the one
@@ -1151,7 +1151,7 @@ export class Admin {
   async setSettings(actor: string, repository: string, body: unknown) {
     if (!isObj(body)) bad('body', 'must be a JSON object');
     const b = body as Record<string, unknown>;
-    only(b, ['required_bars', 'retry', 'runner_faults', 'exhausted_retry_s', 'transcript_repos', 'artifact_buckets', 'unblocked_trigger', 'remind_after', 'scope_policy', 'runner_pushers', 'code_repos', 'pushers', 'require_signed_control', 'api_keys'], 'body');
+    only(b, ['required_bars', 'retry', 'runner_faults', 'exhausted_retry_s', 'transcript_repos', 'artifact_buckets', 'unblocked_trigger', 'remind_after_s', 'scope_policy', 'runner_pushers', 'code_repos', 'pushers', 'require_signed_control', 'api_keys'], 'body');
     if (!Object.keys(b).length) bad('body', 'names at least one setting');
     const delegated = this.delegated(actor);
     const sets: [string, string | null][] = [];
@@ -1222,9 +1222,9 @@ export class Admin {
       const trigger = b.unblocked_trigger === null ? null : checkUnblockedTrigger(b.unblocked_trigger, repo.forge, repo.default_branch, dispatch);
       sets.push(['unblocked_trigger', trigger === null ? null : JSON.stringify(trigger)]);
     }
-    if (b.remind_after !== undefined) {
-      const r = Number.isInteger(b.remind_after) && (b.remind_after as number) >= REMIND_AFTER_S.min && (b.remind_after as number) <= REMIND_AFTER_S.max
-        ? (b.remind_after as number) : bad('remind_after', `must be whole seconds from ${REMIND_AFTER_S.min} to ${REMIND_AFTER_S.max}`);
+    if (b.remind_after_s !== undefined) {
+      const r = Number.isInteger(b.remind_after_s) && (b.remind_after_s as number) >= REMIND_AFTER_S.min && (b.remind_after_s as number) <= REMIND_AFTER_S.max
+        ? (b.remind_after_s as number) : bad('remind_after_s', `must be whole seconds from ${REMIND_AFTER_S.min} to ${REMIND_AFTER_S.max}`);
       sets.push(['remind_after_s', JSON.stringify(r)]);
     }
     // B-134: what a scope-exceeded finding does (`report`, Needs you alone — the default — or
@@ -1266,7 +1266,7 @@ export class Admin {
       }
       for (const [k, v] of sets) this.exec(`UPDATE repositories SET ${k} = ? WHERE id = ?`, v, repository);
       if (codeRepos != null) writeCodeRepos(this.c.store, repository, codeRepos, actor, this.c.now());
-      this.event(actor, { act: 'settings', repository, ...Object.fromEntries(sets.map(([k, v]) => [k === 'remind_after_s' ? 'remind_after' : k, v == null ? null : settingValue(v)])), ...(codeRepos != null ? { code_repos: codeRepos } : {}) }, repository);
+      this.event(actor, { act: 'settings', repository, ...Object.fromEntries(sets.map(([k, v]) => [k, v == null ? null : settingValue(v)])), ...(codeRepos != null ? { code_repos: codeRepos } : {}) }, repository);
       // Required bars are applied as a snapshot's legs are stored: the next sync re-stores them
       // now rather than at the schedule (round 1, 1-A-8).
       if (b.required_bars !== undefined) {
@@ -1280,7 +1280,7 @@ export class Admin {
   /** Whether the settings this change writes loosen what stands: R-BTN-186 names `retry` and
    *  `transcript_repos` flatly — any change to one is governed — while a bar's removal or
    *  narrowing loosens and its addition tightens. R-BTN-94 governs the unblocked trigger: setting
-   *  or changing it widens what Baton starts, so any change is a loosening. `remind_after` tunes
+   *  or changing it widens what Baton starts, so any change is a loosening. `remind_after_s` tunes
    *  operation, not trust, and is never governed. B-134's two scope settings are governed one way
    *  each: a hold that stops holding, and a cross-check that names fewer pushers, loosen. */
   private loosensSettings(repository: string, sets: [string, string | null][], codeRepos: CodeRepo[] | null = null): boolean {
@@ -1422,7 +1422,7 @@ export class Admin {
       // §14: probes too, with the instances each may report on (round 3, 3-A-3).
       probes: this.rows(`SELECT id AS fingerprint, label, allowed_instances, created_by FROM credentials WHERE kind = 'probe' AND revoked_at IS NULL ORDER BY label`),
       bars: this.bars(null, now, true),
-      settings: this.rows<Record<string, unknown>>('SELECT id AS repository_id, forge, web_base, required_bars, retry, runner_faults, exhausted_retry_s, transcript_repos, unblocked_trigger, remind_after_s AS remind_after, scope_policy, runner_pushers, pushers, require_signed_control, api_keys FROM repositories WHERE retired_at IS NULL ORDER BY id').map((s) => ({
+      settings: this.rows<Record<string, unknown>>('SELECT id AS repository_id, forge, web_base, required_bars, retry, runner_faults, exhausted_retry_s, transcript_repos, unblocked_trigger, remind_after_s, scope_policy, runner_pushers, pushers, require_signed_control, api_keys FROM repositories WHERE retired_at IS NULL ORDER BY id').map((s) => ({
         ...s,
         api_keys: Boolean(s.api_keys),
         // B-182: the home's code repositories beside the column settings — its own table's rows,
@@ -1463,16 +1463,4 @@ export class Admin {
     if (new Set(keys.map((k) => k.fingerprint)).size !== keys.length) bad(field, 'names a key twice');
     return keys;
   }
-}
-
-/** R-BTN-23's policy as owners set it: 1–8 backoffs, each 1 minute to 30 days, and the failed
- *  attempt that holds the ticket, 1–10. */
-export function checkRetry(v: unknown): RetryPolicy {
-  if (!isObj(v)) bad('retry', 'must be {backoff_ms: [..], max_failed}');
-  const b = v as Record<string, unknown>;
-  only(b, ['backoff_ms', 'max_failed'], 'retry');
-  const backoff = Array.isArray(b.backoff_ms) && b.backoff_ms.length >= 1 && b.backoff_ms.length <= BACKOFFS_MAX && b.backoff_ms.every((n) => Number.isSafeInteger(n) && (n as number) >= 60_000 && (n as number) <= 30 * 86_400_000)
-    ? (b.backoff_ms as number[]) : bad('retry.backoff_ms', `must be 1 to ${BACKOFFS_MAX} backoffs of 1 minute to 30 days`);
-  const max = Number.isInteger(b.max_failed) && (b.max_failed as number) >= 1 && (b.max_failed as number) <= 10 ? (b.max_failed as number) : bad('retry.max_failed', 'must be an integer from 1 to 10');
-  return { backoff_ms: backoff, max_failed: max };
 }

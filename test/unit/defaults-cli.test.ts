@@ -18,6 +18,8 @@ import type { Transport } from '../../src/runner/api';
 import { treeCpuMs } from '../../src/runner/log';
 import { builtinAgentActivityPaths, readOnlyHarness, readOnlyVersionSupported, selectHarness } from '../../src/runner/harness';
 import { validateCourse } from '../../src/core/course';
+import { validate } from '../../src/shared/schema.mjs';
+import { stdSchema } from '../../src/shared/std.mjs';
 import { createHash } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { githubFake } from '../githubFake';
@@ -641,7 +643,7 @@ describe('syncMain’s busy retry (B-89, R-BTN-62)', () => {
   let dir: string;
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-  it('a busy run waits the flag’s seconds, then syncs again from a fresh number', async () => {
+  it('a busy run jitters the flag’s seconds, then syncs again from a fresh number', async () => {
     dir = await scaffold();
     const { transport, seen } = scripted({ busy: 'first' });
     const waits: number[] = [];
@@ -654,11 +656,13 @@ describe('syncMain’s busy retry (B-89, R-BTN-62)', () => {
       },
       log: (l) => logged.push(l),
     });
-    expect(waits).toEqual([5000]);
+    expect(waits).toHaveLength(1);
+    expect(waits[0]).toBeGreaterThanOrEqual(4500);
+    expect(waits[0]).toBeLessThanOrEqual(5500);
     // The retry is a whole second sync, from a fresh number: observation, head, board.
     expect(seen).toEqual(['POST /v1/sync/observation', 'POST /v1/sync/observation', 'GET /v1/sync/head', 'POST /v1/sync/board']);
     expect(code).toBe(0);
-    expect(logged[0]).toContain('retrying once in 5s, with a fresh number');
+    expect(logged[0]).toContain(`retrying once in ${waits[0] / 1000}s, with a fresh number`);
     expect(logged.at(-1)).toMatch(/^baton: advanced at /);
   });
 
@@ -758,8 +762,27 @@ describe('the sync reads a course floor spelled either way (B-68’s window)', (
   }, 120_000);
 });
 
+describe('S-BTN-157 sync outage retry', () => {
+  it.each(['observe', 'readHead', 'post'] as const)('uses the same single jittered wait for an outage at %s', async (stage) => {
+    const unavailable = { ok: false, code: 'unavailable' } as const;
+    const calls = {
+      observe: vi.fn(() => ({ observation: 7 })),
+      readHead: vi.fn(() => ({ sha: null })),
+      post: vi.fn(() => ({ ok: true } as const)),
+    };
+    const sleep = vi.fn(async (_ms: number) => {});
+    const deps = { ...calls, [stage]: () => unavailable,
+      isAncestor: () => false, statusOf: () => null, buildPayload: () => ({}), sleep };
+    await expect(syncOnce('a'.repeat(40), deps, { backoff: { first_s: 2, factor: 4, cap_s: 8 } }))
+      .resolves.toMatchObject({ outcome: 'failed:unavailable' });
+    expect(sleep).toHaveBeenCalledTimes(1);
+    expect(sleep.mock.calls[0][0]).toBeGreaterThanOrEqual(1800);
+    expect(sleep.mock.calls[0][0]).toBeLessThanOrEqual(2200);
+  });
+});
+
 describe('syncOnce’s confirm-only re-post (B-183, review round 1)', () => {
-  /** `syncOnce` with every effect injected (the module is pure): a head, a payload and an
+  /** `syncOnce` with its ports injected: a head, a payload and an
    * ancestry the test scripts, recording the one board post. */
   const run = async (over: { head: string; next: string; ancestor?: boolean; unconfirmed?: Unconfirmed[] }) => {
     const posts: Record<string, unknown>[] = [];
@@ -1793,27 +1816,72 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       const deferred = await stub.run({ ...ctx('fixed'), ticket: { id: 'A-2', file: ticketFile } });
       expect(deferred).toEqual({ reached: 'fixed', next: 'review', suspend: true, tests: 'ci', repositories: ['acme/monorepo'] });
       expect(await stub.close(ctx('fixed'), deferred)).toBeNull();
-      // S-BTN-389: two mapped home PRs, and only the answer to that gate can waive it.
+      // S-BTN-389: only the explicit waiver for this exact set of live heads can pass.
       const pulls = [1, 2].map((number) => ({ number, state: 'open', head: { ref: `claude/A-1-${number}`, sha: tested, repo: { id: 1 } }, base: { repo: { id: 1 } } }));
       vi.stubGlobal('fetch', vi.fn(async () => Response.json(pulls)));
-      // The forge client reads through the stubbed fetch only with a token; without one it runs the
-      // real `gh` (as on a developer's machine or in CI), which would reach github.com.
       vi.stubEnv('GH_TOKEN', 'test-token');
       const home = { forge: 'github', path: 'example/home', webBase: 'https://github.com/example/home' };
       const gateCtx = { ...ctx('pr-open'), forge_home: home, has_decide: true };
       const ask = await stub.run(gateCtx);
-      expect(ask).toMatchObject({ reached: 'pr-open', next: 'decide', suspend: true, outputs: [{ name: 'gate-question', value: { question: expect.stringContaining('#1, #2') } }] });
+      const heads = pulls.map(({ number }) => `example/home#${number}@${tested}`);
+      expect(ask).toMatchObject({ reached: 'pr-open', next: 'decide', suspend: true, outputs: [{ name: 'gate-question', value: { heads } }] });
       expect(await stub.close(gateCtx, ask)).toBeNull();
-      const after = (station: string, option: string, output: string) => ({ ...gateCtx, claim: { station },
+      const digest = createHash('sha256').update(JSON.stringify(heads)).digest('hex');
+      const after = (station: string, option: string, ref = `question:gate-question:1:${digest}`) => ({ ...gateCtx, claim: { station },
         snapshot: { sha: main, path: [{ leg: 'decide', reached: station }] },
-        inputs: [{ name: 'answer', from_leg: 'decide', schema: 'std:decision@1', value: { option, ref: `question:${output}:1` } }] });
-      expect(await stub.run(after('fixed', 'retest', 'gate-question'))).toEqual({ reached: 'fixed', next: 'review', tests: 'waived' });
-      expect(await stub.run(after('fixed', 'retest', 'review-question'))).toMatchObject({ reached: 'fixed', next: 'decide' });
+        inputs: [{ name: 'answer', from_leg: 'decide', schema: 'std:decision@1', value: { option, ref } }] });
+      expect(await stub.run(after('fixed', 'waive-tests'))).toEqual({ reached: 'fixed', next: 'review', tests: 'waived' });
+      expect(await stub.run(after('fixed', 'retest', 'question:gate-question:1'))).toMatchObject({ reached: 'fixed', next: 'decide' });
       const merge = await load(join(root, '.baton', 'courses', 'create-pr', 'legs', 'merge.mjs'));
-      const mergeCtx = after('adjudicated', 'accept', 'gate-question');
+      const mergeCtx = after('adjudicated', 'waive-tests');
+
+      // The whole inline value must fit, including the repository name on each head.
+      const longRepo = 'example-org/long-but-valid-repository-name-for-a-config-repository';
+      const unavailable = await stub.run({ ...gateCtx, forge_home: { ...home, path: longRepo, webBase: `https://github.com/${longRepo}` } });
+      expect(unavailable).toMatchObject({ next: 'decide', suspend: true, outputs: [{ name: 'gate-unavailable', schema: 'std:owner-question@1' }] });
+      expect(validate(unavailable.outputs[0].value, unavailable.outputs[0].schema, stdSchema)).toEqual([]);
+
+      // S-BTN-230: a home waiver never substitutes for the live checks on a non-draft sibling.
+      writeFileSync(ticketFile, '---\nid: A-1\nrepos: [example/code]\n---\n');
+      const withSibling = <T extends ReturnType<typeof after>>(context: T) => ({ ...context, ticket: { id: 'A-1', file: ticketFile } });
+      const sibling = { ...pulls[0], number: 7, head: { ...pulls[0].head, sha: fixed } };
+      let conclusions: (string | null)[] = ['failure', null];
+      const checks = vi.fn(async (url: string) => {
+        const { pathname } = new URL(url);
+        if (pathname === '/repos/example/home/pulls') return Response.json(pulls);
+        if (pathname === '/repos/example/code/pulls') return Response.json([sibling]);
+        if (pathname === `/repos/example/code/commits/${fixed}/check-runs`) {
+          return Response.json({ check_runs: conclusions.map((conclusion) => ({ conclusion })) });
+        }
+        throw new Error(`unexpected forge request: ${url}`);
+      });
+      vi.stubGlobal('fetch', checks);
+      const waived = withSibling(after('fixed', 'waive-tests'));
+      const waivedMerge = { ...withSibling(mergeCtx), leg: 'merge' };
+      expect(await stub.run(waived)).toMatchObject({ next: 'fix', tests: 'waived' });
+      const redPreflight = await merge.run(waivedMerge);
+      expect(redPreflight).toMatchObject({ next: 'fix', suspend: true });
+      expect(await merge.close(waivedMerge, redPreflight)).toBeNull();
+      for (const pending of [['success', null], []]) {
+        conclusions = pending;
+        expect(await stub.run(waived)).toMatchObject({ next: null, suspend: true, tests: 'waived' });
+        const pendingPreflight = await merge.run(waivedMerge);
+        expect(pendingPreflight).toMatchObject({ next: null, suspend: true });
+        expect(await merge.close(waivedMerge, pendingPreflight)).toBeNull();
+      }
+      conclusions = ['success', 'neutral', 'skipped'];
+      expect(await stub.run(waived)).toMatchObject({ next: 'review', tests: 'waived' });
+      expect(await stub.run(withSibling(mergeCtx))).toMatchObject({ next: 'merge', tests: 'waived' });
+      vi.stubGlobal('fetch', vi.fn(async () => Response.json(pulls)));
+
+      pulls[1].head.sha = main;
+      expect(await stub.run(after('fixed', 'waive-tests'))).toMatchObject({ next: 'decide', outputs: [{ name: 'gate-question', value: { heads: [heads[0], `example/home#2@${main}`] } }] });
       const askedAgain = await merge.run(mergeCtx);
-      expect(askedAgain).toMatchObject({ reached: 'adjudicated', next: 'decide', outputs: [{ name: 'gate-question', value: { question: expect.stringContaining('tested no head') } }] });
+      expect(askedAgain).toMatchObject({ reached: 'adjudicated', next: 'decide', outputs: [{ name: 'merge-question' }] });
       expect(await merge.close(mergeCtx, askedAgain)).toBeNull();
+      pulls.splice(0, 1);
+      // A single PR goes down the normal candidate path, not through the waiver.
+      await expect(stub.run(after('fixed', 'waive-tests'))).rejects.toThrow(/claude\/A-1-2/);
       // No worktree is left behind.
       expect(g('worktree', 'list').split('\n')).toHaveLength(1);
     } finally {
@@ -1845,6 +1913,9 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       chmodSync(join(root, 'push.sh'), 0o755);
       writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(scaffolded), agent_command: 'true' }));
       const quiet = { sha: commitAll(root) };
+      const question = 'Which of these fixes should we ship?';
+      writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(scaffolded), agent_command: `node -e 'console.log("needs-person ${question}")'` }));
+      const asking = { sha: commitAll(root) };
       writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(scaffolded), agent_command: join(root, 'push.sh') }));
       const pushing = { sha: commitAll(root) };
       g('push', '-q', 'origin', 'HEAD:refs/heads/main');
@@ -1857,6 +1928,11 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       // From the gate's red, at fixed or pr-open: the agent exited 0 and pushed nothing — no fix.
       await expect(stub.run(ctx('fixed', quiet))).rejects.toThrow(`the fix leg pushed nothing: claude/A-1-fix at ${head.slice(0, 10)} has no fix beyond preparation`);
       await expect(stub.run(ctx('pr-open', quiet))).rejects.toThrow('the fix leg pushed nothing');
+      // S-BTN-391: a final question interrupts even a red-head fix that could not push.
+      const asked = await stub.run(ctx('fixed', asking)).catch((error: unknown) => error);
+      expect((asked as Error).message).toBe(question);
+      expect(asked).toHaveProperty('type', 'error.needs-person');
+      expect(remoteHead()).toBe(head);
       // From a review's changes, a fix may answer the findings without a push: unchanged (B-110).
       expect(await stub.run(ctx('reviewed', quiet))).toEqual({ reached: 'fixed', next: 'run-tests', fixHead: head });
       // A fix that pushed reaches fixed.

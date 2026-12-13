@@ -180,14 +180,18 @@ or one of the event kinds §13.8 marks as history rows.
 
 | Table | Key | Columns | Purpose |
 |---|---|---|---|
-| `ticket_blocks` | `(ticket_id, kind, ref, leg)`; `leg` `''` for the whole ticket | `repository_id`, `kind`, `ref`, `since`, `until`, `provisional` (the commit a runner-written row waits for), `found` (`before-start`\|`during-run`), `binds` (`gate`\|`advice`) | Each unmet prerequisite, maintained, never recomputed on read (R-BTN-75, R-BTN-120, R-BTN-126) |
+| `ticket_blocks` | `(ticket_id, kind, ref, leg)`; `leg` `''` for the whole ticket | `repository_id`, `kind`, `ref`, `since`, `until`, `provisional` (the commit a runner-written row waits for), `found` (`before-start`\|`during-run`), `binds` (`gate`\|`advice`), `why` | Each unmet prerequisite, maintained, never recomputed on read (R-BTN-75, R-BTN-120, R-BTN-126) |
+| `attestations` | `id` | `repository_id`, `ticket_id`, `type`, `subject_json`, `value_json`, `writer_class`, `writer_key`, `attested_key`, `nonce`, `lapses_at`, `lapse_refreshed`, `at`, `revoked_at`, `superseded_by` | Work records (R-BTN-181); `lapse_refreshed` tracks whether the alarm updated the block projection, not whether the record was used |
+| `ticket_work_heads` | `ticket_id` | `head`, `observation`, `is_base` | Single work head or start-only base read by sync (R-BTN-191) |
+| `pending_work_writes` | `(ticket_id, head, run_id)` | `start`, `runner_key` | Completed writing runs awaiting an authenticated observation of their reported end (R-BTN-181) |
+| `work_run_reservations` | `(ticket_id, leg)` | `run_id` | Baton-held id of the next run of a run-bound leg (R-BTN-181) |
 | `person_needs_met` | `(ticket_id, idx)` | `text` | Owner acknowledgements of the current person needs (R-BTN-120); a changed post clears an acknowledgement when that index no longer names a person need with the same text |
 | `decision_answers` | `(ticket_id, decision_id)` | `answer`, `answered_by`, `answered_at`, `answer_label` | Legacy posted-decision answer record used by snapshots and claims during the move to person legs (R-BTN-116, B-524) |
 | `ticket_dependents` | `(ticket_id, leg, ref, selector)` | `on_ticket`, `predicate`, `target_course`, `skip_withdrawn`, `allow_empty`, `why` (null when met), `station`, `cycle` | Each indexed `ticket` prerequisite of a leg or the whole ticket (`leg` `''`), by the ticket it waits on, and its last verdict; what the prerequisites read reports (R-BTN-120, R-BTN-75) |
 | `leg_attempts` | `(ticket_id, leg)` | `repository_id`, `attempts`, `retry_after`, `last_error_type` | Retry state per ticket and leg (R-BTN-122) |
 | `runner_fault_samples` | `claim_id` | `repository_id`, `credential_id`, `ticket_id`, `ended_at`, `reason`, `error_type`, `burst` | Recent ends and their attribution (R-BTN-122) |
 | `runner_fault_episodes` | `(repository_id, credential_id)` | `burst`, `started_at` | Most recent unresolved burst per key in an arena (R-BTN-122, R-BTN-163) |
-| `runner_fault_backoff` | `credential_id` | `until_at`, `delay_ms` | Runner key admission deadline and repeated burst backoff (R-BTN-122) |
+| `runner_fault_backoff` | `credential_id` | `until_at`, `delay_ms` | Runner key admission deadline and nominal burst delay before jitter (R-BTN-122) |
 | `ticket_overrides` | `ticket_id` | `expedite`, `hold`, `hold_reason`, `route_leg`, `route_station`, `override_kind` (`owner`\|`baton`), `set_by`, `set_at` | Expedite and hold (§6), and the queued leg Baton or the owner chose, held until the station changes (R-BTN-12, R-BTN-83, R-BTN-116, R-BTN-122) |
 | `suspension_samples` | `ticket_id` | `claim_id`, `state` | Last comparable suspension and its accepted ticket state (R-BTN-163) |
 | `ticket_evidence` | `(ticket_id, ref)` | `kind` (`merged-early`, `mention`, `fact`), `leg` (for `fact`), `found_at`, `claim_id` (the reconcile leg's claim that carried it), `weighed_at` (NULL until that leg's finishing position) | Evidence of work done outside Baton (R-BTN-203, R-BTN-39) |

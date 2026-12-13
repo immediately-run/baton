@@ -9,7 +9,9 @@
 // pending rows) is test/unit/ownerState.test.ts.
 import { describe, it, expect, beforeEach } from 'vitest';
 import { adminSession, clearRepositoryDispatch, claimItem, course, cutover, endClaim, Git, keyCall, makeApiKey, mirrorCall, placed, register, rows, seedInstanceSettings, setAdminKeys, setClock, setHumanKeys, sessionCall, tick, withCore } from '../helpers';
+import { seedLegacyHeldPlacement } from '../lib/ownerStateFixture';
 import { makeKey, sshsig, type TestKey } from '../lib/sshKeys';
+import { seedLegacyArenaRetry } from '../lib/migrationRewind';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
 import { SECTIONS } from '../../src/core/ownerState';
 import { canonicalJson, sha256HexSync } from '../../src/core/policy';
@@ -66,13 +68,46 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     const { digest: _digest, ...older } = exported.json;
     const grant = older.sections.runner_grants.find((row: { credential_id: string }) => row.credential_id === runner.fingerprint);
     expect(grant).not.toHaveProperty('role');
-    older.schema_version = 196;
+    older.schema_version = 195;
     Object.assign(grant, { role: 'protection-checker', trust_domain: 'legacy', trust_set_by: 'server', trust_level: 'trusted', model_family: 'legacy' });
     await wipe();
     await setClock(T0 + 60_000);
     expect((await adminPost('/v1/admin/import', withDigest(older))).status).toBe(200);
     expect(await rows('SELECT role, trust_domain, trust_set_by, model_family FROM runner_grants WHERE credential_id = ?', runner.fingerprint))
       .toEqual([{ role: null, trust_domain: null, trust_set_by: null, model_family: null }]);
+  });
+
+  it('refuses an export with the pre-B-568 arena retry format', async () => {
+    const legacy = { backoff_ms: [60_000, 180_000, 240_000, 300_000], max_failed: 5 };
+    expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
+    await mirrorCall('/v1/sync/events?after=1000000');
+    expect((await adminPost('/v1/admin/seal')).status).toBe(200);
+    await withCore((c) => {
+      seedLegacyArenaRetry(c.store, 'docs', legacy);
+      c.store.exec('DELETE FROM _baton_migrations WHERE id = 197');
+      c.store.exec(`CREATE TABLE protection_reports (
+        repository_id TEXT NOT NULL PRIMARY KEY REFERENCES repositories(id),
+        matched INTEGER NOT NULL, reading_hash TEXT NOT NULL, matched_hash TEXT,
+        by TEXT NOT NULL, at INTEGER NOT NULL
+      )`);
+    });
+
+    const older = await keyCall(admin, '/v1/admin/export');
+    expect(older.status).toBe(200);
+    expect(older.json.schema_version).toBe(194);
+    expect(older.json.sections.repositories).toContainEqual(expect.objectContaining({ id: 'docs', retry: JSON.stringify(legacy) }));
+
+    await withCore((c) => c.migrate());
+    const current = await keyCall(admin, '/v1/admin/export');
+    expect(current.status).toBe(200);
+    await wipe();
+    await setClock(T0 + 60_000);
+
+    const refused = await adminPost('/v1/admin/import', older.json);
+    expect(refused.json).toMatchObject({ code: 'invalid-params', message: expect.stringContaining('schema_version 194') });
+    expect(await rows('SELECT id FROM repositories')).toEqual([]);
+    expect((await adminPost('/v1/admin/import', current.json)).status).toBe(200);
+    expect(await withCore((c) => c.admin.retry('docs'))).toEqual({ backoff: { first_s: 60, factor: 3, cap_s: 300 }, max_failed: 5 });
   });
 
   it('S-BTN-56: round-trips after disabling dispatch and refuses an older mismatched bundle', async () => {
@@ -216,7 +251,14 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     expect(await rows('SELECT * FROM repository_policies WHERE repository_id = ?', 'docs')).toEqual([row]);
   });
 
-  it.each(['first post', 'refresh', 'new head'])('restores a person-leg arrival across two moves on a stale placement at %s', async (when) => {
+  it.each([
+    'first post', 'refresh', 'new head', 'accepted force post after a hold',
+    'accepted force post over a pre-upgrade held placement', 'accepted force post after refreshing a pre-upgrade held placement',
+    'valid refresh after an unknown station',
+  ])('restores a person-leg arrival across two moves on a stale placement at %s', async (when) => {
+    const preUpgrade = when === 'accepted force post over a pre-upgrade held placement';
+    const refreshLegacy = when === 'accepted force post after refreshing a pre-upgrade held placement';
+    const force = preUpgrade || refreshLegacy || when === 'accepted force post after a hold';
     const person = {
       ...roadmapPr,
       legs: { ...roadmapPr.legs, decide: { from: ['reviewed'], to: ['adjudicated'], kind: 'person', asks: 'owner',
@@ -259,15 +301,40 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
       expect((await target.post({ stations: {} })).status).toBe(200);
     }
     const runner = await register('vm-a', { courses: [{ repository: 'docs', course: 'roadmap-pr', version: 4 }] });
+    if (force) {
+      expect(await target.post({ force: true })).toMatchObject({ status: 409, code: 'snapshot-rejected' });
+      if (refreshLegacy) {
+        const [held] = await rows<{ sha: string; observation: number }>(
+          'SELECT sha, observation FROM held_snapshots WHERE repository_id = ?', 'docs');
+        // Unlike the person leg, this stale runner leg would be offered if it survived.
+        await seedLegacyHeldPlacement('docs:A', held, stale, 'fix');
+        expect(await target.post({ force: true })).toMatchObject({ status: 409, code: 'snapshot-rejected' });
+      }
+    } else if (when === 'valid refresh after an unknown station') {
+      expect((await target.refresh({ stations: { A: { ...stale, station: 'unknown-station' } } })).status).toBe(200);
+      expect(await rows("SELECT json_extract(detail_json, '$.why') AS why FROM events WHERE ticket_id = ? AND kind = 'off-graph'", 'docs:A'))
+        .toContainEqual({ why: 'unknown station unknown-station' });
+    }
     if (when !== 'first post') {
-      // The import applies as soon as the ticket is live, even without a posted station.
-      expect(await rows('SELECT station FROM ticket_stations WHERE ticket_id = ?', 'docs:A')).toEqual([{ station: 'adjudicated' }]);
-      expect(await rows('SELECT kind FROM pending_owner_state WHERE ticket_id = ?', 'docs:A')).toEqual([]);
-      const placedPost = when === 'refresh' ? await target.refresh() : await target.post();
-      expect(placedPost.status).toBe(200);
+      const unplaced = await claimItem('vm-a', runner.secret);
+      expect(unplaced.json.code).toBe('no-eligible-ticket');
+      expect(await rows('SELECT * FROM ticket_stations WHERE ticket_id = ?', 'docs:A')).toEqual([]);
+      expect(await rows('SELECT leg FROM ticket_next_legs WHERE ticket_id = ?', 'docs:A')).toEqual([]);
+      expect(await rows('SELECT kind FROM pending_owner_state WHERE ticket_id = ?', 'docs:A')).toEqual([{ kind: 'station' }]);
+      if (force) {
+        const [held] = await rows<{ sha: string; observation: number }>(
+          'SELECT sha, observation FROM held_snapshots WHERE repository_id = ? ORDER BY observation DESC', 'docs');
+        if (preUpgrade) await seedLegacyHeldPlacement('docs:A', held, stale, 'decide');
+        expect((await adminPost('/v1/admin/board/accept', { repository: 'docs', sha: held.sha })).status).toBe(200);
+        expect(await target.post({ force: true })).toMatchObject({ status: 200 });
+      } else {
+        const placedPost = when === 'new head' ? await target.post() : await target.refresh();
+        expect(placedPost.status).toBe(200);
+      }
     }
     expect(await rows('SELECT station, next_source FROM ticket_stations WHERE ticket_id = ?', 'docs:A'))
       .toEqual([{ station: 'adjudicated', next_source: 'baton' }]);
+    expect(await rows('SELECT leg FROM ticket_next_legs WHERE ticket_id = ?', 'docs:A')).toEqual([{ leg: 'merge' }]);
     expect(await rows('SELECT * FROM pending_owner_state')).toEqual([]);
     const claim = await claimItem('vm-a', runner.secret);
     expect(claim.status, JSON.stringify(claim.json)).toBe(200);
@@ -343,8 +410,16 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     expect((await keyCall(admin, '/v1/admin/resources', { name: 'corp-vpn', scope: 'account', detail_schema: { type: 'object' } })).status).toBe(200);
     const inst = await keyCall(admin, '/v1/admin/instances', { name: 'vpn-1', serves: ['corp-vpn'], repositories: ['docs'] });
     expect(inst.status).toBe(200);
-    const reading = await keyCall(admin, '/v1/admin/readings', { readings: [{ instance: 'vpn-1', kind: 'state', available: true, valid_for: 3600 }] });
+    const reading = await keyCall(admin, '/v1/admin/readings', { readings: [{ instance: 'vpn-1', kind: 'state', available: true, valid_for_s: 3600 }] });
     expect(reading.status).toBe(200);
+    const human = await makeKey('ssh-ed25519', 'audit-writer');
+    await setHumanKeys(human);
+    const head = 'a'.repeat(40);
+    const work = await keyCall(human, '/v1/repositories/docs/attestations', {
+      type: 'std:approval@1', subject: { ticket: 'A', head }, nonce: 'audit',
+      value: { view: 'changes', paths: ['src/a.ts'], blobs: [head] },
+    });
+    expect(work.status).toBe(200);
     const w = await register('vm-a');
     await mirrorCall('/v1/sync/events?after=1000000');
     expect((await adminPost('/v1/admin/seal')).status).toBe(200);
@@ -356,7 +431,8 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     expect(second).not.toEqual(first); // --with-history adds the history sections
     const again = (await keyCall(admin, '/v1/admin/export')).json;
     expect(again).toEqual(first);
-    expect(Object.keys(first.sections).sort()).toEqual(SECTIONS.map((s) => s.table).sort());
+    expect(Object.keys(first.sections).sort()).toEqual([...SECTIONS.map((s) => s.table), 'attestations'].sort());
+    expect(first.sections.attestations).toMatchObject([{ id: work.json.id, type: 'std:approval@1' }]);
     // The sealed source: everything but an administrator's read is refused `sealed` — the sync's
     // board post and a runner's first heartbeat alike.
     const posted = await git.post();
@@ -384,6 +460,7 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
       expect(await rows('SELECT id FROM repositories')).toEqual([]);
     }
     expect((await adminPost('/v1/admin/import', first)).status).toBe(200);
+    expect(await rows('SELECT id FROM attestations')).toEqual([]);
     expect(await rows(`SELECT sync_wanted_at, sync_wanted_after FROM repositories WHERE id = 'docs'`)).toEqual([{ sync_wanted_at: null, sync_wanted_after: null }]);
     expect((await adminPost('/v1/admin/import', first)).json.code).toBe('conflict');
     // The state stands: the grant with its expanded capabilities, the bar, the reading, the repository.

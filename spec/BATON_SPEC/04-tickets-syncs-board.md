@@ -261,8 +261,10 @@ numbers.
     `held` — a force post refused into holding — posted nothing and exits 0. Every other
     outcome posted nothing and exits 1, `busy` (another run's number outstanding, R-BTN-62) and
     `busy:again` included.
-  - **A `busy` run retries once.** `--busy-retry <s>` (default 60, `0` for none, at most 600)
-    is the wait before a `busy` run takes a fresh number and syncs again; a second `busy` is
+  - **A `busy` run retries once.** `--busy-retry-s <seconds>` (default 60, `0` for none, at most 600;
+    the old `--busy-retry` spelling is still read) is the nominal wait before a `busy` run takes
+    a fresh number and syncs again. The wait uses R-BTN-122's jitter, bounded by 600 seconds.
+    A second `busy` is
     `busy:again`. The wait comes before the retry's observation, never between a number and its
     post.
   - **The sync workflow** pins the CLI's version and passes only flags that version knows; a
@@ -702,6 +704,7 @@ The fingerprint stores no ticket content and is an optimization, never authority
     `resource_instances`, `instance_serves`, `couriers` (until B-563), `instance_readings`,
     `repository_policies`, `policy_floors`, `human_keys`, `capability_capacity`,
     `instance_settings`, `ticket_stations`, `person_needs_met`, `run_restarts`.
+    The `attestations` section is audit-only and is discarded on import (R-BTN-181).
     Policy versions and floors are for live arenas (R-BTN-188, R-BTN-189); the human key
     register is tenant-wide (R-BTN-185), and host-configured keys do not travel with it.
     `policy_floors` also holds the backing rows for live legacy floor projections (R-BTN-189); a

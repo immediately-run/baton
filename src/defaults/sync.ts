@@ -8,13 +8,14 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { BatonApi, BatonRefusal, envAuth, type Auth, type Transport } from '../runner/api';
 import { syncOnce } from '../shared/batonSync.mjs';
+import { backoffMs, fixedBackoff } from '../shared/backoff.mjs';
 import { DEFAULT_URL } from '../client/config.mjs';
 import { API_KEY, signingKey } from '../client/sign.mjs';
 import { DEFAULT_BRANCH_PATTERN, REVIEW_DEFAULTS_PATH, readReviewDefault, isReviewRound, matchPatterns, sameRepo as sameRepoName, ticketOwns, type BatonRecord, type PrFact, type StationsResult } from './course-pr';
 import { readHomePrCommits } from './pr-markers';
 import { parseSource, unpinnedWarning } from './course-source';
 import { verificationCause } from './verification-cause';
-import type { BoardPayload } from '../core/board';
+import { WORK_CLOSES_MAX, type BoardPayload } from '../core/board';
 import { stampMarkdownVersions } from './ticket-versions';
 import { closeTicket, closesByTicket, closesOfCommits, exec, machineOf, setMachineKeys, stationsTickets, ticketsBranch, CLOSE_TIMEOUT_MS } from './ticket-state';
 
@@ -25,7 +26,7 @@ import { observeMarkdownNeeds } from './release-needs';
 import { clampUnsignedList, marksOf, signedControlOf, unsignedAgentConfig } from './signed-control';
 import { nodeKeygen } from '../shared/commitSign.mjs';
 import type { PostedControl, PostedAttestation } from '../core/board';
-import { ownRepositoryId, remoteSlug } from './remote-slug';
+import { ownRepositoryId, remoteSlug, remoteUrl } from './remote-slug';
 import { plainGitRemote, FETCH_TIMEOUT_MS } from './facts';
 import { readForgeFacts } from './forges/facts';
 import { FORGE_SHAPES } from '../core/forges';
@@ -73,7 +74,7 @@ export interface SyncArgs {
   /** A CI identity token's place. It serves only a sync with no `syncKey` (B-88): a registered
    * sync key signs, and a CI token beside it is never spent. */
   token?: string;
-  /** `--busy-retry <seconds>` (B-89): how long to wait before the one retry a `busy` run gets —
+  /** `--busy-retry-s <seconds>` (B-89): nominal wait before the one retry a `busy` run gets —
    * another reading was in flight (R-BTN-62), not this run's to post. `0` takes no retry.
    * Defaults to `BUSY_RETRY_S`. */
   busyRetryS?: number;
@@ -86,18 +87,14 @@ export interface SyncArgs {
   log?: (line: string) => void;
 }
 
-/** A `busy` run's wait before its one retry (B-89, `--busy-retry`): another run's number is
+/** A `busy` run's nominal wait before its one retry (B-89, `--busy-retry-s`): another run's number is
  * outstanding (R-BTN-62), and a minute is long enough for that run to post, while a reading that
  * lapses instead (ten idle minutes, `OBSERVATION_TTL_MS`) is still held `busy:again` — which the
  * run exits 1 on and the workflow annotates. The retry posts whenever the holder posted in the
  * meantime; it never waits out a lapse. */
 export const BUSY_RETRY_S = 60;
 
-/** The longest `--busy-retry` waits: a workflow step is minutes, not an hour. The sync step's
- * `timeout-minutes: 10` is this bound, not more than it: at `--busy-retry 600` the step is killed
- * exactly as the wait ends and the retry gets no time — so no workflow in this repository passes
- * the flag (round three, 4), and the 60-second default leaves nine minutes of the step for the
- * two runs. */
+/** Bound the actual wait as well as the knob: the sync step has only ten minutes. */
 const BUSY_RETRY_MAX_S = 600;
 /** `BATON_SYNC_KEY`'s environment form of `--sync-key` (B-88). */
 const SYNC_KEY_ENV = 'BATON_SYNC_KEY';
@@ -125,10 +122,11 @@ export function parseSyncArgs(argv: string[], env: NodeJS.ProcessEnv = process.e
       if (!Number.isFinite(out.backfillMentions)) throw new Error('--backfill-mentions needs a date or timestamp');
     }
     else if (a === '--token') out.token = value();
-    else if (a === '--busy-retry') {
+    else if (a === '--busy-retry-s' || a === '--busy-retry') {
+      if (out.busyRetryS !== undefined) throw new Error('name --busy-retry-s only once');
       const v = value();
       const s = Number(v);
-      if (!/^[0-9]+$/.test(v) || !Number.isSafeInteger(s) || s > BUSY_RETRY_MAX_S) throw new Error(`--busy-retry ${v}: a whole number of seconds, at most ${BUSY_RETRY_MAX_S} — the workflow step's own patience (B-89)`);
+      if (!/^[0-9]+$/.test(v) || !Number.isSafeInteger(s) || s > BUSY_RETRY_MAX_S) throw new Error(`${a} ${v}: a whole number of seconds, at most ${BUSY_RETRY_MAX_S} — the workflow step's own patience (B-89)`);
       out.busyRetryS = s;
     } else if (a === '--sync-key') out.syncKey = value();
     else throw new Error(`${a}: not a flag of baton repo sync`);
@@ -192,6 +190,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   let reportUnranked = true;
   let sourceVersions: 'pinned' | 'current' | null = 'pinned';
   const own = join(root, '.baton', 'tickets.mjs');
+  const closingPaths = new Map<string, string>();
   const ctx = { root, settings, ...(record?.versions != null ? { versions: record.versions } : {}) };
   if (existsSync(own)) {
     const mod = (await import(`${pathToFileURL(own).href}?at=${gitText(root, 'rev-parse', 'HEAD')}`)) as { default?: { tickets?: (ctx: unknown) => Promise<TicketsResult>; versions?: unknown; read?: unknown; reportUnranked?: unknown; markdownWaits?: unknown; dibberStore?: unknown } };
@@ -215,7 +214,10 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     result = await mod.default.tickets(ctx);
   } else {
     settings.items = storeSettings(readDibberConfig(root, at), batonJson).items;
-    result = await observeMarkdownNeeds(stampMarkdownVersions(root, ticketsMarkdown(readItems(root, settings.items), settings), settings.items));
+    const markdown = ticketsMarkdown(readItems(root, settings.items), settings, (id, path) => {
+      if (record?.versions && Object.hasOwn(record.versions, id)) closingPaths.set(id, path);
+    });
+    result = await observeMarkdownNeeds(stampMarkdownVersions(root, markdown, settings.items));
   }
   const closedIds = new Set(result.closed.map((c) => c.id));
   if (reportUnranked) for (const t of result.tickets) {
@@ -343,7 +345,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   // frontmatter's machine state beside them (a migration's record, or a hand-edited file: git's
   // history is the authority, never the working tree). No second input, no shared file: a
   // checkout git cannot answer for has no close history, and its frontmatter state stands.
-  const origin = originSlug != null ? gitText(root, 'remote', 'get-url', 'origin') : null;
+  const origin = remoteUrl(root);
   // A checkout whose origin is a local path (a `file://` URL or a directory) reads its history
   // from git alone, whatever forge the home is registered on: no forge is read for it, so a
   // repository on the marker courses alone syncs with no forge token, as before B-273.
@@ -351,6 +353,22 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   const forgeHome = localOrigin ? undefined : record?.home;
   const plain = localOrigin || (forgeHome ? FORGE_SHAPES[forgeHome.forge].pr === null : origin != null && plainGitRemote(origin));
   const closeCommits = closesByTicket((args) => gitText(root, ...args));
+  const readCloses = (ticket: string, path: string, commits: { sha: string; leg: string }[], historicalItems?: string) => {
+    const observed: string[] = [];
+    const closes = closesOfCommits((args) => gitRaw(root, ...args), path, ticket, commits, {
+      historicalItems,
+      observed: plain ? (sha, close) => {
+        if (close.claim && /^[0-9a-f]{40}$/.test(sha)) observed.push(sha);
+      } : undefined,
+    });
+    return { closes, observed: observed.slice(-WORK_CLOSES_MAX) };
+  };
+  const workCloses = new Map<string, string[]>();
+  const closingWork: PostedAttestation[] = [];
+  if (plain) for (const [ticket, path] of closingPaths) {
+    const { observed } = readCloses(ticket, path, closeCommits.get(ticket) ?? [], settings.items ?? 'tickets');
+    if (observed.length) closingWork.push({ type: 'std:work-head@1', ticket, value: { head: at, base: true, closes: observed } });
+  }
   for (const t of result.tickets) {
     if (closedIds.has(t.id) || t.path == null) continue; // a pathless ticket (a tracker's) has no file to close on
     const commits = closeCommits.get(t.id) ?? [];
@@ -360,7 +378,8 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
       const a = outputAttestation(gitText(root, 'show', '-s', '--format=%b', sha), sha);
       if (a?.ticket === t.id && (a.value as { leg: string }).leg === leg) outputEvidence.push(a);
     }
-    const closes = closesOfCommits((args) => gitText(root, ...args), t.path, t.id, commits);
+    const { closes, observed } = readCloses(t.id, t.path, commits);
+    if (observed.length) workCloses.set(t.id, observed);
     t.course = { ...(t.course ?? {}), closes, ...machineOf(fm) };
   }
 
@@ -399,7 +418,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   const arena = batonJson.capability_types === undefined ? undefined : parseCapabilityTypes(batonJson.capability_types);
   if (arena?.violations.length) throw new Error(`.baton/baton.json: ${arena.violations[0].path}: ${arena.violations[0].message}`);
   const scopedDependencies = new Set<string>();
-  const attestations: ReturnType<typeof outsideAttestations> = [];
+  const attestations: ReturnType<typeof outsideAttestations> = closingWork;
   for (const c of courses) {
     const src = sources.get(c.id);
     const course = graphs.get(c.id)!;
@@ -445,6 +464,9 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     const out = stationsResult(await fn(fnCtx), label);
     Object.assign(stations, out.stations);
     markers.push(...out.markers);
+    if (!validateCourse(course, arena).length && [...graphOf(course).legs.values()].some((leg) => !leg.readsOnly || leg.approves || leg.attestations?.some((r) => r.head))) {
+      attestations.push(...workHeadAttestations(fnCtx.tickets, facts, closedIds, branchPatterns, at, repository, workCloses));
+    }
     if (outside && !validateCourse(course, arena).length) attestations.push(...outsideAttestations({
       tickets: fnCtx.tickets.filter((t) => !closedIds.has(t.id)), facts, graph: graphOf(course), patterns: matchPatterns(branchPatterns), repository,
       record: outside, commits, mentionSince, ticketDir: settings.items ?? 'tickets', ownPr: owns,
@@ -512,6 +534,21 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     reportUnranked: sourceKind === 'custom' && reportUnranked,
     statusOf: (id) => (closedIds.has(id) ? null : status.get(id) ?? null),
   };
+}
+
+/** The observer's unique open PR head, or the default base before a ticket's first PR. */
+export function workHeadAttestations(tickets: TicketsResult['tickets'], facts: PrFact[], closed: Set<string>, branchPatterns: string[], at: string, repository: string | null, workCloses?: ReadonlyMap<string, string[]>): PostedAttestation[] {
+  const open = facts.filter((f) => f.state === 'open');
+  const patterns = matchPatterns(branchPatterns);
+  return tickets.flatMap<PostedAttestation>((ticket) => {
+    if (closed.has(ticket.id)) return [];
+    const matching = open.filter((f) => ticketOwns(ticket, f, patterns, repository));
+    const head = matching.length === 1 ? matching[0].headSha ?? matching[0].headOid : null;
+    const closes = workCloses?.get(ticket.id);
+    const evidence = closes?.length ? { closes } : {};
+    if (head && /^[0-9a-f]{40}$/.test(head)) return [{ type: 'std:work-head@1', ticket: ticket.id, value: { head, ...evidence } }];
+    return matching.length ? [] : [{ type: 'std:work-head@1', ticket: ticket.id, value: { head: at, base: true, ...evidence } }];
+  });
 }
 
 export class CourseSourceUnavailable extends Error {}
@@ -891,8 +928,9 @@ async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promis
   // tried); `busy:again` is the one retry holding too — both exit non-zero below. The wait is the
   // retry's alone: a run's own `unavailable` backoff inside `syncOnce` is unchanged.
   if (outcome === 'busy' && retryS > 0) {
-    log(`baton: busy — another run's reading is in flight (R-BTN-62); retrying once in ${retryS}s, with a fresh number`);
-    await sleep(retryS * 1000);
+    const waitMs = Math.min(BUSY_RETRY_MAX_S * 1000, backoffMs(fixedBackoff(retryS), 1, Math.random()));
+    log(`baton: busy — another run's reading is in flight (R-BTN-62); retrying once in ${waitMs / 1000}s, with a fresh number`);
+    await sleep(waitMs);
     const retried = await once();
     ({ steps, next } = retried);
     outcome = retried.outcome === 'busy' ? 'busy:again' : retried.outcome;
