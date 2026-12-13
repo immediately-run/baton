@@ -364,7 +364,8 @@ export class Questions {
     const entry = g.entry.get(option.reached) ?? [];
     const schema = entry.find((r) => r.output === 'answer')?.schema ?? DECISION_TYPE;
     const valueRef = who.by === 'sync' && schema !== DECISION_TYPE ? value.ref : undefined;
-    const answer: DecisionValue = { id: given, leg, option: option.id, reached: option.reached, answered_by: who.by, ...(valueRef ? { ref: valueRef } : {}) };
+    const answer: DecisionValue = { id: given, leg, option: option.id, reached: option.reached, answered_by: who.by,
+      ...(valueRef ? { ref: valueRef, commit: who.ref } : {}) };
     const outputInvalid = (why: string) => {
       if (who.refuse) throw new BatonError('not-eligible', why, { rule: 'entry', rule_code: 'output-invalid' });
       this.invalid(id, { why, rule_code: 'output-invalid' });

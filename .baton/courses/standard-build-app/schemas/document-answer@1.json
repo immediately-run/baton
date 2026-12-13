@@ -4,13 +4,14 @@
   "x-baton-base": "std:decision@1",
   "type": "object",
   "additionalProperties": false,
-  "required": ["id", "leg", "option", "reached", "ref"],
+  "required": ["id", "leg", "option", "reached", "ref", "commit"],
   "properties": {
     "id": { "type": "string", "minLength": 1, "maxLength": 256 },
     "leg": { "type": "string", "minLength": 1, "maxLength": 256 },
     "option": { "type": "string", "minLength": 1, "maxLength": 256 },
     "reached": { "type": "string", "minLength": 1, "maxLength": 256 },
     "ref": { "type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[a-zA-Z0-9._/-]+#sha256:[a-f0-9]{64}$" },
+    "commit": { "type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$" },
     "answered_by": { "type": "string", "minLength": 1, "maxLength": 256 }
   }
 }

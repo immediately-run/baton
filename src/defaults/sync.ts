@@ -45,7 +45,7 @@ import { OVERRIDE_SUFFIX } from './stub-config';
  *  migrate-markers` does, once, and deletes it. */
 import { hostOf } from './forges/remote';
 import { git, gitText } from './git.mjs';
-import { gitAnswer } from './git-answer';
+import { gitAnswer, GIT_ANSWER_PREFIX } from './git-answer';
 import { attestEvidence, type EvidenceAttestation, type EvidencePorts, type UnconfirmedEnd } from './evidence';
 import { outputAttestation, postAttestationParts, syncAttestations } from './output-evidence';
 import { MAX_SIGNED_BODY } from '../core/auth';
@@ -402,7 +402,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   const scopedDependencies = new Set<string>();
   const attestations: PostedAttestation[] = [];
   if (sourceKind === 'markdown') for (const t of result.tickets) {
-    if (typeof t.course?.answer !== 'string' || !t.course.answer.startsWith('git:')) continue;
+    if (typeof t.course?.answer !== 'string' || !t.course.answer.startsWith(GIT_ANSWER_PREFIX)) continue;
     const { answer, ...course } = t.course;
     t.course = course;
     if (!t.path || !t.version || closedIds.has(t.id)) continue;

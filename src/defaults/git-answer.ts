@@ -6,11 +6,12 @@ import { stdSchema } from '../shared/std.mjs';
 import { gitBuffer, gitText } from './git.mjs';
 
 const TYPE = 'std:decision@1';
-const prefix = 'git:';
+export const GIT_ANSWER_PREFIX = 'git:';
 
 export function parseGitAnswer(raw: unknown) {
-  if (typeof raw !== 'string' || !raw.startsWith(prefix)) return null;
-  const value: unknown = JSON.parse(raw.slice(prefix.length));
+  if (typeof raw !== 'string' || !raw.startsWith(GIT_ANSWER_PREFIX)) return null;
+  if (Buffer.byteLength(raw) > 4096) throw new Error('answer exceeds 4 KiB');
+  const value: unknown = JSON.parse(raw.slice(GIT_ANSWER_PREFIX.length));
   const [fault] = validate(value, TYPE, stdSchema, { steps: PATTERN_STEPS_MAX });
   if (fault) throw new Error(`answer ${fault.path || '/'}: ${fault.message}`);
   return value as { id: string; leg: string; option: string; reached: string; ref?: string };
@@ -25,7 +26,7 @@ export function gitAnswer(root: string, at: string, ticket: string, file: string
   if (index < 0 || lines.findLastIndex((line) => line.startsWith('answer:')) !== index) throw new Error('expected exactly one answer field');
   const line = index + 2;
   const ref = gitText(root, 'blame', '--porcelain', '-L', `${line},${line}`, at, '--', file).split(' ')[0];
-  if (!/^[0-9a-f]{40,64}$/.test(ref)) throw new Error('answer was not found in Git history');
+  if (!/^[0-9a-f]{40}$/.test(ref)) throw new Error('answer was not found in Git history');
   if (value.ref != null) {
     const match = /^([a-zA-Z0-9._/-]+)#sha256:([a-f0-9]{64})$/.exec(value.ref);
     if (!match || match[1].split('/').some((part) => !part || part === '.' || part === '..')) {

@@ -33,6 +33,8 @@ import { splitWords } from '../../src/defaults/agent-words';
 import { ticketsMarkdown } from '../../src/defaults/tickets-markdown';
 import { stampMarkdownVersions } from '../../src/defaults/ticket-versions';
 import { syncOnce, type Unconfirmed } from '../../src/shared/batonSync.mjs';
+import { cutover, Git, placed, rows, withCore } from '../helpers';
+import documentAnswer from '../../.baton/courses/standard-build-app/schemas/document-answer@1.json';
 
 const ROOT = resolve(import.meta.dirname, '../..');
 const CLI = join(ROOT, 'cli', 'baton.mjs');
@@ -311,6 +313,18 @@ describe('syncMain’s sync key (B-88, R-BTN-93)', () => {
     const digest = createHash('sha256').update(document).digest('hex');
     const value = { id: 'approve-plan', leg: 'decide', option: 'ship', reached: 'adjudicated', ref: `plan.md#sha256:${digest}` };
     const ticket = `---\nid: T-411\ntitle: Plan\nanswer: 'git:${JSON.stringify(value)}'\n---\n`;
+    const schema = 'roadmap-pr:document-answer@1';
+    const git = new Git();
+    git.registry = [{ id: 'roadmap-pr', version: 3, min_runner_version: 3, branch_pattern: 'claude/{ticket}-*', course: {
+      start: 'draft', start_leg: 'decide', end: ['adjudicated'],
+      stations: { draft: { label: 'Draft' }, adjudicated: { label: 'Approved', entry: [{ output: 'answer', schema }] } },
+      legs: { decide: { from: ['draft'], to: 'adjudicated', kind: 'person', asks: 'owner', options: [{ id: 'ship', reached: 'adjudicated' }] } },
+    }, schemas: [{ id: schema, schema: documentAnswer, digest: 'c'.repeat(64) }] }];
+    expect((await git.post()).status).toBe(200);
+    await cutover();
+    git.add('T-411', { question: { id: value.id } }, placed('draft', [], [['decide', 'ready']]));
+    expect((await git.postWithHistory(['T-411'])).status).toBe(200);
+    expect(await withCore((core) => core.questions.needsYou('docs'))).toMatchObject([{ ticket_id: 'docs:T-411', leg: 'decide', asks: 'owner' }]);
     writeFileSync(join(dir, 'plan.md'), document);
     writeFileSync(file, ticket);
     expect(baton(dir, 'tickets', 'check', '--repo', dir)).toContain('no findings');
@@ -326,6 +340,9 @@ describe('syncMain’s sync key (B-88, R-BTN-93)', () => {
     const board = await snapshot();
     expect(board.attestations).toContainEqual({ type: 'std:decision@1', ticket: 'T-411', ref, value });
     expect(board.tickets.find((t) => t.id === 'T-411')?.course).not.toHaveProperty('answer');
+    expect((await git.post({ attestations: board.attestations })).status).toBe(200);
+    expect(await rows(`SELECT schema, json_extract(value_json, '$.commit') AS sha FROM leg_outputs WHERE ticket_id = ? AND name = 'answer'`, 'docs:T-411')).toEqual([{ schema, sha: ref }]);
+    expect(await withCore((core) => core.questions.needsYou('docs'))).toEqual([]);
     writeFileSync(file, ticket.replace('"option":"ship"', '"option":"hold"'));
     expect((await snapshot()).attestations?.filter((a) => a.type === 'std:decision@1') ?? []).toEqual([]);
   });
