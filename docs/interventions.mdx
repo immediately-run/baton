@@ -6442,3 +6442,11 @@ session's commands since 00:00 with this log and with GitHub.
   - **B-543:** bering's implement leg ended `contract-output` and the ticket is held. The agent wrote no code: it named B-564 as a dependency, and the leg refused that verdict because the ticket already has a merged PR (#769). It did not mention the three commits on `claude/great-pasteur-h41pfd`. Not retried; put to the owner.
   - **B-186:** its agent opened #879 to declare B-299, B-46 and B-504. Left open: B-299 is closed with its code phase unbuilt, so that wait would never end. A new ticket for that phase is put to the owner.
 - **Autonomous handling:** a leg should accept a dependency verdict when the ticket's only PR is its merged spec PR; no ticket yet.
+
+## 2026-12-13 10:10 — #840 merged
+
+- **Host:** bering
+- **Tickets:** B-568
+- **Why it was needed:** the merge leg had declined #840, which changes the leg launchers; the owner approved the merge on 2026-12-12.
+- **Resolution:** the full suite passed on a7fa9524b. Main then moved by ticket files only, so it was merged in and the checks rerun without a second suite. Merged at 10:08 as 01dcc7e1. Answered `retry` on B-568 (condition 1820). #830 is next.
+- **Autonomous handling:** as in the 02:50 entry.
