@@ -2,14 +2,14 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { resolve, join, delimiter } from 'node:path';
 import { expect, it } from 'vitest';
-import { GitRepo } from '../lib/gitRepo';
+import { GitRepo } from '../test/lib/gitRepo';
 
-const root = resolve(import.meta.dirname, '../..');
+const root = resolve(import.meta.dirname, '..');
 const script = 'scripts/write-standard-sources.mjs';
 const bundle = '.baton/courses/standard-create-pr/legs/implement.mjs';
 const home = '.baton/courses/create-pr';
 const input = 'src/defaults/stub-runtime.ts';
-const run = (repo: GitRepo, args: string[], env = process.env) =>
+const run = (repo, args, env = process.env) =>
   spawnSync(process.execPath, [script, ...args], { cwd: repo.dir, env, encoding: 'utf8' });
 
 function fixture() {
@@ -99,13 +99,13 @@ it('S-BTN-105: refresh opens one PR, then updates its branch and body from a new
     execFileSync('chmod', ['+x', join(repo.dir, 'bin/gh')]);
     const env = { ...process.env, PATH: `${join(repo.dir, 'bin')}${delimiter}${process.env.PATH}`, FAKE_FORGE_LOG: log };
     const refresh = () => run(repo, ['--refresh-pr'], env);
-    const updateMain = (text: string, pr: number) => {
+    const updateMain = (text, pr) => {
       repo.write(input, text);
       const tip = repo.commit(`Change stub (#${pr})`, [input]);
       repo.git('push', '-q', 'origin', 'main');
       return tip;
     };
-    const checkBranch = (tip: string, text: string) => {
+    const checkBranch = (tip, text) => {
       repo.git('fetch', '-q', 'origin', 'bundles/refresh');
       expect(repo.git('rev-parse', 'FETCH_HEAD^')).toBe(tip);
       expect(repo.git('diff', '--name-only', tip, 'FETCH_HEAD')).toBe(bundle);
@@ -122,7 +122,7 @@ it('S-BTN-105: refresh opens one PR, then updates its branch and body from a new
     checkBranch(second, 'second');
     expect(repo.sha()).toBe(first);
     expect(readFileSync(join(repo.dir, input), 'utf8')).toBe('dirty');
-    const mutations = readFileSync(log, 'utf8').trim().split('\n').map((line): string[] => JSON.parse(line))
+    const mutations = readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
       .filter((args) => args[0] === 'pr' && ['create', 'edit'].includes(args[1]));
     expect(mutations.map((args) => args[1])).toEqual(['create', 'edit']);
     expect(mutations[0]).toContain('bundles/refresh');

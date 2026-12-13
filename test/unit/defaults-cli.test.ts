@@ -999,7 +999,7 @@ describe('baton repo init, through the built CLI', () => {
         expect(out).toContain("1 standard course source tree matches this checkout's build");
       } finally {
         rmSync(join(tree, 'node_modules'), { force: true });
-        execFileSync('git', ['-C', ROOT, 'worktree', 'remove', tree]);
+        execFileSync('git', ['-C', ROOT, 'worktree', 'remove', '--force', tree]);
       }
     } finally {
       rmSync(dir, { recursive: true, force: true });

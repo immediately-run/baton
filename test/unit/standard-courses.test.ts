@@ -20,7 +20,7 @@ import { checkCourse, shortestRoute, type KitInput } from '../../src/local/testC
 import { APPROVAL_STAGES, BUILT_INS, DEFAULT_COURSE, SPEC_TO_TICKETS_COURSE, buildAppWaits, builtIn, scaffoldable } from '../../src/defaults/courses';
 import { CREATE_PR_COURSE, CREATE_SPEC_COURSE, stationsSpec, type PrFact, type PrGraph } from '../../src/defaults/course-pr';
 import { positionOf } from '../../src/defaults/stub-config';
-import { OWN_CREATE_PR_INSTRUCTIONS, stubBytes, writeStandardSources } from '../../src/defaults/stubs';
+import { OWN_CREATE_PR_INSTRUCTIONS, stubSource, writeStandardSources } from '../../src/defaults/stubs';
 import { ticketsMarkdown, type SourceTicket } from '../../src/defaults/tickets-markdown';
 import { GitRepo } from '../lib/gitRepo';
 import { REFUSAL_CLASSES } from '../../src/shared/refusals';
@@ -381,12 +381,11 @@ describe('the standard courses (R-BTN-131)', () => {
     expect(text).toContain('Under **Known failures**, name the failing tests');
   });
 
-  it('B-421 tells implement to check implicit prerequisites before branching and embeds its instructions in the stub', async () => {
+  it('B-421 tells implement to check implicit prerequisites before branching and embeds its instructions in the stub', () => {
     const text = readFileSync(join(instructionsDir('create-pr'), 'implement.md'), 'utf8');
     const course = builtIn('create-pr');
     if (!course) throw new Error('create-pr is not registered');
-    const bundle = (await stubBytes(course, 'implement')).toString('utf8');
-    expect(bundle).toContain(JSON.stringify(text));
+    expect(stubSource(course, 'implement')).toContain(JSON.stringify(text));
     const preflight = text.slice(text.indexOf('### Check that the exit criteria can be built'), text.indexOf('### Declare an outside prerequisite'));
     expect(preflight).toContain('List the tickets the plan needs before making any change');
     expect(preflight).toContain('`specified`\n  or `partly` rule');
