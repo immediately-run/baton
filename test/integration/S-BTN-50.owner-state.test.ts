@@ -12,6 +12,7 @@ import { adminSession, clearRepositoryDispatch, claimItem, course, cutover, endC
 import { seedLegacyHeldPlacement } from '../lib/ownerStateFixture';
 import { makeKey, sshsig, type TestKey } from '../lib/sshKeys';
 import { seedLegacyArenaRetry } from '../lib/migrationRewind';
+import { rewindRunnerDistrust } from '../lib/runnerDistrustFixture';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
 import { SECTIONS } from '../../src/core/ownerState';
 import { canonicalJson, sha256HexSync } from '../../src/core/policy';
@@ -84,12 +85,7 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     expect((await adminPost('/v1/admin/seal')).status).toBe(200);
     await withCore((c) => {
       seedLegacyArenaRetry(c.store, 'docs', legacy);
-      c.store.exec('DELETE FROM _baton_migrations WHERE id = 197');
-      c.store.exec(`CREATE TABLE protection_reports (
-        repository_id TEXT NOT NULL PRIMARY KEY REFERENCES repositories(id),
-        matched INTEGER NOT NULL, reading_hash TEXT NOT NULL, matched_hash TEXT,
-        by TEXT NOT NULL, at INTEGER NOT NULL
-      )`);
+      rewindRunnerDistrust(c.store);
     });
 
     const older = await keyCall(admin, '/v1/admin/export');
