@@ -4023,3 +4023,18 @@ session's commands since 00:00 with this log and with GitHub.
     - Every other open PR conflicted with `main`.
   - The 0.1.13 `release` job of the 21:20 entry still waits on its environment.
 - **Autonomous handling:** the owner's ticket PRs have no course to land them; no ticket yet (the 19:05 entry).
+
+## 2026-12-13 23:35 — `main`'s package check broken by B-608, fixed in #902
+
+- **Host:** none (a Claude Code cloud session)
+- **Tickets:** B-608 (#899)
+- **Why it was needed:**
+  - #901, which changes only this page, failed `test` at `npm run check:package`. The installed `baton` could not start: `Cannot find package 'yaml' imported from …/dist/baton.mjs`.
+  - The same check fails on `main` at `92c5dbbc3`. B-608's `scripts/lib/scenarioFiles.mjs` imports `yaml`, and the CLI bundle reaches it through `src/defaults/tickets-check.ts` and `scripts/spec-ledger.mjs`. `build-cli` keeps packages external, and the package listed `yaml` only as a devDependency.
+  - On `main`, #899's merge ran the check and passed. #900, a ticket-only change, skipped it. No PR run caught the break before #901's.
+  - Every code-scoped PR would have failed the check until it was fixed.
+- **Resolution:**
+  - #902 moves `yaml` (2.9.1) to `dependencies`. `check:package` passed locally, and so did #902's `test`.
+  - Merged with the forge's expected-head check at `1d767a271` (`24889ad2f`). The version stays 0.1.13, still unpublished.
+  - Offered the owner the alternative: keep `yaml` off the path the CLI bundles, so the package keeps one runtime dependency.
+- **Autonomous handling:** no ticket yet. Nothing found why #899's own runs passed while the merged tree fails. A ticket could find that, or have `check:package` run on every merge to `main`.
