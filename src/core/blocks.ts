@@ -7,7 +7,8 @@ import { executorTypes, uncounted } from './executorCaps';
 import { claimFleetSql } from './runnerLiveness';
 import { BatonError } from './http';
 import { logEvent } from './db';
-import { grantedKeySql, isGrantedKey, qualify, repositoryOf, TICKET_ID, type OutsideNeed } from './validate';
+import { grantedKeySql, isGrantedKey, qualify, releaseSpec, repositoryOf, TICKET_ID, type OutsideNeed } from './validate';
+import { releaseTarget } from './repoReleaseNeeds';
 import { DISPATCH_WINDOW_MS } from './webhook';
 import { ticketRepositories } from './codeRepos';
 import type { Forge } from './links';
@@ -86,6 +87,14 @@ export const BATON_WAITS = ['policy', 'course-changed', 'input-missing', 'input-
  *  ticket; queries that must exclude held tickets inline it. */
 export const HELD_CLAIMS_SQL = `(status = 'active' OR (status = 'completed' AND confirmed_at IS NULL) OR (status = 'reaped' AND fence_pending = 1))`;
 
+export const NEXT_UNHELD_PERSON_EXPIRY_SQL = `SELECT MIN(s.person_expires_at) AS d FROM ticket_stations s
+  LEFT JOIN ticket_questions q ON q.ticket_id = s.ticket_id
+  WHERE s.person_expires_at IS NOT NULL AND s.next_leg IS NOT NULL
+    AND (q.answered_at IS NULL OR q.leg != s.next_leg)
+    AND EXISTS (SELECT 1 FROM tickets t WHERE t.id = s.ticket_id)
+    AND NOT EXISTS (SELECT 1 FROM closed_tickets c WHERE c.ticket_id = s.ticket_id)
+    AND NOT EXISTS (SELECT 1 FROM claims cl WHERE cl.ticket_id = s.ticket_id AND ${HELD_CLAIMS_SQL})`;
+
 /** A live runner as the counts see it: the repositories its key works on, the capabilities it may
  *  use in each (null: all it declares) and what it declares. */
 interface FleetRunner {
@@ -127,6 +136,9 @@ export class Blocks {
 
   refreshPrerequisiteVisibility() {
     this.write(this.ticketPrerequisites.refresh([]), ['ticket']);
+    this.write(this.rows<{ id: string }>(`SELECT id FROM tickets WHERE EXISTS (
+      SELECT 1 FROM json_each(tickets.outside_needs) n WHERE json_extract(n.value, '$.kind') = 'release'
+      AND substr(json_extract(n.value, '$.text'), 1, 5) = 'repo:')`).map((t) => t.id), ['need']);
   }
 
   courseCapabilitiesChanged(repo: string) {
@@ -280,7 +292,10 @@ export class Blocks {
       LEFT JOIN person_needs_met m ON m.ticket_id = t.id AND m.idx = CAST(n.key AS INTEGER) + 1
         AND m.text = json_extract(n.value, '$.text') WHERE t.id = ? ORDER BY idx`, id).map((row) => {
       const need = JSON.parse(row.need) as OutsideNeed;
-      return { ...need, index: row.idx, ref: `${row.idx}: ${need.kind}:${need.text}`, met: need.kind === 'release' ? need.met : !!row.acknowledged };
+      const spec = need.kind === 'release' && need.met ? releaseSpec(need.text) : null;
+      const met = need.kind === 'person' ? !!row.acknowledged : need.met && (spec?.source !== 'repo'
+        || releaseTarget((q, ...args) => this.rows(q, ...args), repositoryOf(id), spec.name) !== null);
+      return { ...need, index: row.idx, ref: `${row.idx}: ${need.kind}:${need.text}`, met };
     });
   }
 

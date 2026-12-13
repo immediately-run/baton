@@ -167,7 +167,7 @@ Fix whatever the answers expose before you push.
 ## 3. Build it on a branch
 
 - Fetch, then branch from the default branch's tip. Name the branch so this course finds it: the
-  `branch_pattern` of this course in `.baton/baton.json` (`claude/<ticket id>-<slug>` by default).
+  `branch_pattern` in `course.json` or its arena course override (`claude/<ticket id>-<slug>` by default).
   An earlier attempt's branch for this ticket is continued, not replaced.
 - Implement what the ticket says, with its tests. A behaviour change without a test that would
   fail without it is not finished.

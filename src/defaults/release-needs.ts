@@ -1,4 +1,4 @@
-import { npmRelease, type OutsideNeed } from '../core/validate';
+import { releaseSpec, type OutsideNeed } from '../core/validate';
 import type { TicketsResult } from './tickets-markdown';
 
 export async function observeMarkdownNeeds(result: TicketsResult): Promise<TicketsResult> {
@@ -7,22 +7,23 @@ export async function observeMarkdownNeeds(result: TicketsResult): Promise<Ticke
   return result;
 }
 
-/** Read the same exact-version metadata as npm view, without inheriting npmrc,
- * credentials or a registry host from the checkout. Errors leave the need unmet. */
+/** Registry reads use fixed anonymous hosts. Baton itself observes registered releases. */
 async function available(text: string, read: typeof fetch): Promise<boolean> {
-  const spec = npmRelease(text);
-  if (!spec) return false;
-  const [, name, version] = spec;
+  const spec = releaseSpec(text);
+  if (!spec || spec.source === 'repo') return false;
+  const { source, name, version } = spec;
+  const url = source === 'npm'
+    ? `https://registry.npmjs.org/${encodeURIComponent(name)}/${encodeURIComponent(version)}`
+    : `https://proxy.golang.org/${name.replace(/[A-Z]/g, (c) => `!${c.toLowerCase()}`)}/@v/${encodeURIComponent(version)}.info`;
   try {
-    const response = await read(`https://registry.npmjs.org/${encodeURIComponent(name)}/${encodeURIComponent(version)}`, {
-      redirect: 'error', signal: AbortSignal.timeout(5000),
-    });
+    const options = { credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(5000) } as const;
+    const response = await read(url, options);
     if (!response.ok) {
       await response.body?.cancel();
       return false;
     }
-    const metadata = await response.json() as { name?: string; version?: string } | null;
-    return metadata?.name === name && metadata.version === version;
+    const metadata = await response.json() as { name?: string; version?: string; Version?: string } | null;
+    return source === 'go' ? metadata?.Version === version : metadata?.name === name && metadata.version === version;
   } catch {
     return false;
   }

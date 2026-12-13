@@ -42,7 +42,6 @@
   "src/migrations/0021_leg_queues.sql R-BTN-80": "B-277",
   "src/migrations/0042_retire_ontology.sql R-BTN-52": "B-277",
   "test/integration/S-BTN-170.admin-state.test.ts R-BTN-80": "B-277",
-  "test/integration/S-BTN-47.positions-decisions.test.ts R-BTN-78": "B-277",
   "test/unit/cli.test.ts R-BTN-78": "B-277",
   "test/unit/cli.test.ts R-BTN-80": "B-277",
   "test/unit/history.test.ts R-BTN-78": "B-277",
