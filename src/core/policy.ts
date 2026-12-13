@@ -110,7 +110,7 @@ export interface PolicyDocument {
    *  one identity cannot be told from a pusher's across hosts. */
   human_identity?: string | null;
   paths: { protected: string[]; control: 'any' | 'approval' | 'human'; tickets: 'any' | 'approval' };
-  merge: { trusted: boolean; reviews: { count: number; distinct: ('trust_domain' | 'model_family')[] }; checks: 'optional' | 'required' };
+  merge: { trusted: boolean; reviews: { count: number }; checks: 'optional' | 'required' };
   authorship: 'any' | 'signed';
   tickets: { created: 'filed' | 'proposed' };
   leg_state?: 'forge' | 'branch';
@@ -152,6 +152,7 @@ export function projectStoredPolicy(doc: unknown): unknown {
     delete current.approvers.roles;
   }
   if (isObj(current.inputs)) delete current.inputs.board;
+  if (isObj(current.merge) && isObj(current.merge.reviews)) delete current.merge.reviews.distinct;
   if (isObj(current.paths) && current.paths.control === 'trusted-runner') current.paths.control = 'approval';
   if (isObj(current.outbox)) {
     delete current.outbox.git;
@@ -232,12 +233,9 @@ export function validatePolicyDocument(input: unknown, opts: { forge: Forge; sto
   const merge = isObj(v.merge) ? v.merge : bad('policy.merge', 'must be an object');
   only(merge, ['trusted', 'reviews', 'checks'], 'policy.merge');
   if (typeof merge.trusted !== 'boolean') bad('policy.merge.trusted', 'must be true or false');
-  const reviews = isObj(merge.reviews) ? merge.reviews : bad('policy.merge.reviews', 'must be {count, distinct}');
-  only(reviews, ['count', 'distinct'], 'policy.merge.reviews');
+  const reviews = isObj(merge.reviews) ? merge.reviews : bad('policy.merge.reviews', 'must be {count}');
+  only(reviews, ['count'], 'policy.merge.reviews');
   if (!Number.isInteger(reviews.count) || (reviews.count as number) < 0 || (reviews.count as number) > 10) bad('policy.merge.reviews.count', 'must be an integer from 0 to 10');
-  const distinct = Array.isArray(reviews.distinct) && (reviews.distinct as unknown[]).every((d) => d === 'trust_domain' || d === 'model_family')
-    ? (reviews.distinct as ('trust_domain' | 'model_family')[]) : bad('policy.merge.reviews.distinct', "must name 'trust_domain', 'model_family' or neither");
-  if (new Set(distinct).size !== distinct.length) bad('policy.merge.reviews.distinct', 'names a field twice');
   if (merge.checks !== 'optional' && merge.checks !== 'required') bad('policy.merge.checks', "must be 'optional' or 'required'");
   if (v.authorship !== 'any' && v.authorship !== 'signed') bad('policy.authorship', "must be 'any' or 'signed'");
   const tickets = isObj(v.tickets) ? v.tickets : bad('policy.tickets', 'must be an object');
@@ -317,7 +315,7 @@ export function validatePolicyDocument(input: unknown, opts: { forge: Forge; sto
     human_key: v.human_key as PolicyDocument['human_key'],
     ...(v.human_identity != null ? { human_identity: v.human_identity as string } : {}),
     paths: { protected: protectedPaths, control: paths.control as PolicyDocument['paths']['control'], tickets: paths.tickets as PolicyDocument['paths']['tickets'] },
-    merge: { trusted: merge.trusted as boolean, reviews: { count: reviews.count as number, distinct }, checks: merge.checks as PolicyDocument['merge']['checks'] },
+    merge: { trusted: merge.trusted as boolean, reviews: { count: reviews.count as number }, checks: merge.checks as PolicyDocument['merge']['checks'] },
     authorship: v.authorship as PolicyDocument['authorship'],
     tickets: { created: tickets.created as PolicyDocument['tickets']['created'] },
     ...(v.leg_state !== undefined ? { leg_state: v.leg_state as 'forge' | 'branch' } : {}),
@@ -352,7 +350,7 @@ export const COOPERATIVE: PolicyDocument = {
   approvers: { members: ['owner'], policy: ['owner'] },
   human_key: 'any',
   paths: { protected: [], control: 'any', tickets: 'any' },
-  merge: { trusted: false, reviews: { count: 0, distinct: [] }, checks: 'optional' },
+  merge: { trusted: false, reviews: { count: 0 }, checks: 'optional' },
   authorship: 'any',
   tickets: { created: 'filed' },
   outbox: { source: { deliverers: ['runner'] } },
@@ -370,7 +368,7 @@ export const PROTECTED: PolicyDocument = {
   repos: { unlisted: 'none' },
   approvers: { members: ['human'], policy: ['human'] },
   paths: { protected: [], control: 'human', tickets: 'approval' },
-  merge: { trusted: true, reviews: { count: 2, distinct: ['trust_domain', 'model_family'] }, checks: 'required' },
+  merge: { trusted: true, reviews: { count: 2 }, checks: 'required' },
   tickets: { created: 'proposed' },
   outbox: { source: { deliverers: [] } },
   inputs: { answers: 'attestation' },
@@ -678,6 +676,13 @@ export class Policies {
       // R-BTN-188: repository identity belongs to the owner, not a preset. Floors live separately.
       if (Object.hasOwn(cur.policy, 'human_identity')) doc.human_identity = cur.policy.human_identity;
       else delete doc.human_identity;
+      // Only the protected presets admit named fact-reader keys in their arrival writer list.
+      if (preset === 'protected' || preset === 'protected-hardware') {
+        const services = (cur.policy.attestations['std:arrival@1'] ?? []).filter((w) => w.startsWith('service:'));
+        const writers = [...doc.attestations['std:arrival@1'], ...services];
+        if (writers.length > ENTRIES_MAX) bad('policy.attestations.std:arrival@1', `must be a non-empty list of at most ${ENTRIES_MAX} writers`);
+        doc.attestations['std:arrival@1'] = writers;
+      }
     } else {
       doc = validatePolicyDocument(body.policy, { forge });
     }
@@ -867,6 +872,7 @@ export function retireRunnerDistrust(store: Store, now: number): void {
     for (const [group, field] of [['approvers', 'trust'], ['approvers', 'roles'], ['inputs', 'board'], ['outbox', 'git'], ['outbox', 'forge-check']]) {
       if (Object.hasOwn(before[group] ?? {}, field)) dropped.push(`${group}.${field}`);
     }
+    if (Object.hasOwn(before.merge?.reviews ?? {}, 'distinct')) dropped.push('merge.reviews.distinct');
     const removed = new Set<string>();
     const floors = store.exec<{ name: string; guarantees: string }>('SELECT name, guarantees FROM policy_floors WHERE repository_id = ?', repository).toArray();
     for (const floor of floors) {

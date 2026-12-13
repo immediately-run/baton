@@ -19,7 +19,10 @@ let checkerKey: TestKey;
 async function as(key: TestKey, path: string, body?: unknown, method?: string, fidoFlags?: number) {
   const created = Math.floor((await withCore((c) => c.now())) / 1000);
   const res = await hostCall(await signedRequest(key, ORIGIN + path, { created, method, fidoFlags, body: body === undefined ? undefined : JSON.stringify(body) }));
-  return { status: res.status, json: (await res.json()) as Record<string, any> };
+  return { status: res.status, json: (await res.json()) as Record<string, unknown> & {
+    guarantees: Record<string, boolean>;
+    versions: { version: number; changed: string[] }[];
+  } };
 }
 
 /** The repository's current policy row, as the store holds it. */
@@ -48,7 +51,7 @@ beforeEach(async () => {
   await cutover(1, 'ops');
 });
 
-describe('S-BTN-189 the repository policy', () => {
+describe('S-BTN-197 the repository policy', () => {
   // S-BTN-197 (policy dry run, B-155).
   it('previews protected with the same preconditions as apply, but writes nothing', async () => {
     const path = '/v1/owner/ops/policy';
@@ -97,6 +100,34 @@ describe('S-BTN-189 the repository policy', () => {
     expect((await policyRead('ops', owner)).json.policy).toMatchObject({ human_identity: '12345', merge: COOPERATIVE.merge });
   });
 
+  it.each(['protected', 'protected-hardware'] as const)('preserves named arrival service writers when applying %s', async (preset) => {
+    await addHumanOwner('ops');
+    if (preset === 'protected-hardware') {
+      const { hardware, enroll } = await hardwareEnrollment();
+      expect((await enroll(breakGlass)).status).toBe(200);
+      expect((await as(owner, '/v1/owner/ops/owners', { public_key: hardware.publicKey })).status).toBe(200);
+    }
+    const service = await makeKey('ssh-ed25519', 'fact-reader');
+    const writer = `service:${service.fingerprint}`;
+    const path = '/v1/owner/ops/policy';
+    const policy = { ...COOPERATIVE, human_identity: '12345', attestations: {
+      ...COOPERATIVE.attestations, 'std:arrival@1': ['runner', 'sync', writer], 'std:checks@1': [writer],
+    } };
+    expect((await as(owner, path, { base_version: 1, policy }, 'PUT')).status).toBe(200);
+    const before = await policyRow('ops');
+    const apply = { base_version: 2, preset };
+    const preview = await as(owner, path, { ...apply, dry_run: true }, 'PUT');
+    expect(preview.status).toBe(200);
+    expect(await policyRow('ops')).toEqual(before);
+    const applied = await as(owner, path, apply, 'PUT');
+    expect(applied.status).toBe(200);
+    expect(applied.json.changed).toEqual(preview.json.changed);
+    const stored = JSON.parse((await policyRow('ops')).policy_json);
+    expect(stored.attestations['std:arrival@1']).toEqual(['runner', writer]);
+    expect(stored.attestations['std:checks@1']).toBeUndefined();
+    expect(stored.merge.reviews).toEqual({ count: 2 });
+  });
+
   it.each([
     ['refs.default_branch', { refs: { default_branch: ['human'] } }],
     ['grants.default_trust', { grants: { default_trust: 'trusted' } }],
@@ -105,6 +136,7 @@ describe('S-BTN-189 the repository policy', () => {
     ['inputs.board', { inputs: { ...COOPERATIVE.inputs, board: ['sync-key'] } }],
     ['outbox.git', { outbox: { ...COOPERATIVE.outbox, git: {} } }],
     ['outbox.forge-check', { outbox: { ...COOPERATIVE.outbox, 'forge-check': {} } }],
+    ['merge.reviews.distinct', { merge: { ...COOPERATIVE.merge, reviews: { count: 2, distinct: ['trust_domain'] } } }],
     ['trusted-runner', { paths: { ...COOPERATIVE.paths, control: 'trusted-runner' } }],
     ['tickets.created', { merge: { ...COOPERATIVE.merge, trusted: true } }],
   ])('refuses a new policy naming %s', async (field, patch) => {
@@ -112,6 +144,29 @@ describe('S-BTN-189 the repository policy', () => {
     expect(rejected.status).toBe(400);
     expect(rejected.json).toMatchObject({ code: 'invalid-params', message: expect.stringContaining(field) });
     expect((await policyRow('ops')).version).toBe(1);
+  });
+
+  it('projects legacy review distinctness without changing the stored version or hash and accepts a count-only PUT', async () => {
+    const path = '/v1/owner/ops/policy';
+    const previous = await policyRow('ops');
+    const policy = { ...COOPERATIVE, merge: { ...COOPERATIVE.merge, reviews: { count: 2 } } };
+    const policy_json = canonicalJson({ ...policy, merge: { ...policy.merge, reviews: { count: 2, distinct: ['trust_domain', 'model_family'] } } });
+    await withCore((core) => seedRepositoryPolicyIn(core.store, {
+      repository_id: 'ops', version: 2, policy_json, hash: sha256HexSync(policy_json), previous_hash: previous.hash,
+      changed_by: 'server', approver: null, preset: null, at: T0,
+    }));
+    const legacy = await policyRow('ops');
+    const read = await policyRead('ops', owner);
+    expect(read.status).toBe(200);
+    expect(read.json).toMatchObject({ version: 2, hash: legacy.hash });
+    expect(read.json.policy).toEqual(policy);
+    expect(await policyRow('ops')).toEqual(legacy);
+    const applied = await as(owner, path, { base_version: 2, policy }, 'PUT');
+    expect(applied.status).toBe(200);
+    expect(applied.json.changed).toEqual([]);
+    expect(await policyRow('ops')).toMatchObject({ version: 3, previous_hash: legacy.hash, policy_json: canonicalJson(policy) });
+    expect(await rows('SELECT policy_json, hash FROM repository_policies WHERE repository_id = ? AND version = ?', 'ops', 2))
+      .toEqual([{ policy_json, hash: legacy.hash }]);
   });
 
   it.each(Object.entries(PRESETS))('reads a stored %s without outbox.forge-check, retaining its hash and guarantees', async (name, policy) => {
@@ -310,8 +365,8 @@ describe('S-BTN-189 the repository policy', () => {
     expect((await as(human, '/v1/human-keys', { fingerprint: human.fingerprint, revoke: true, confirm: true })).json.code).toBe('unsatisfiable-approvers');
     const base = (await policyRow('ops')).version;
     const current = JSON.parse((await policyRow('ops')).policy_json);
-    const raised = { ...current, merge: { ...current.merge, reviews: { count: 3, distinct: current.merge.reviews.distinct } } };
-    const lowered = { ...current, merge: { ...current.merge, reviews: { count: 1, distinct: current.merge.reviews.distinct } } };
+    const raised = { ...current, merge: { ...current.merge, reviews: { count: 3 } } };
+    const lowered = { ...current, merge: { ...current.merge, reviews: { count: 1 } } };
     expect((await as(owner, '/v1/owner/ops/policy', { base_version: base, policy: raised }, 'PUT')).json.code).toBe('forbidden');
     expect((await as(owner, '/v1/owner/ops/policy', { base_version: base, policy: lowered }, 'PUT')).json.code).toBe('forbidden');
     const set = await as(human, '/v1/owner/ops/policy', { base_version: base, policy: raised }, 'PUT');
@@ -326,7 +381,7 @@ describe('S-BTN-189 the repository policy', () => {
     // The log route lists the versions with their changes.
     const log = await as(owner, '/v1/owner/ops/policy/log');
     expect(log.status).toBe(200);
-    expect(log.json.versions.at(-1).changed).toEqual(['merge.reviews']);
+    expect(log.json.versions.at(-1)?.changed).toEqual(['merge.reviews']);
     const after = await as(owner, '/v1/owner/ops/policy/log?after=' + base);
     expect(after.json.versions.map((v: { version: number }) => v.version)).toEqual([base + 1]);
   });
@@ -357,12 +412,12 @@ describe('S-BTN-189 the repository policy', () => {
       created, body: JSON.stringify({ hostname: 'w-host', session_name: 'w', harness: 'opencode', kind: 'vm', billing: {}, capabilities: ['agent-venue'], lease_timeout_s: 900, secret_hash: await sha256Of(secret), courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] }),
     }));
     expect(hb.status).toBe(200);
-    const hbJson = (await hb.json()) as Record<string, any>;
+    const hbJson = (await hb.json()) as Record<string, unknown>;
     expect(hbJson).not.toHaveProperty('policies');
     const claim = await hostCall(await signedRequest(w, ORIGIN + '/v1/runner/claim', {
       created, method: 'POST', headers: { 'X-Runner-Secret': secret }, body: JSON.stringify({ request_id: 'req-s189-1' }),
     }));
-    const claimJson = (await claim.json()) as Record<string, any>;
+    const claimJson = (await claim.json()) as Record<string, unknown>;
     expect(claim.status).toBe(200);
     for (const field of ['policy_hash', 'guarantees_hash', 'floors_hash', 'check']) {
       expect(claimJson).not.toHaveProperty(field);
@@ -382,7 +437,7 @@ describe('S-BTN-189 the repository policy', () => {
     // course at its previous version, naming the drift (R-BTN-181, B-145 item 2).
     expect((await keyCall(owner, '/v1/owner/docs/grants', { public_key: service.publicKey, hostname: 'service-host', capabilities: ['agent-venue'] })).status).toBe(200);
     const posted = await syncCall('/v1/sync/board', payload('e'.repeat(40), board.shas.A, board.states.A, { registry: [course(4)] }));
-    const postedJson = (await (posted as Response).json()) as Record<string, any>;
+    const postedJson = (await (posted as Response).json()) as Record<string, unknown>;
     expect(postedJson.courses_refused).toEqual(['roadmap-pr']);
     expect((await rows<{ version: number }>('SELECT version FROM courses WHERE repository_id = ? AND id = ?', 'docs', 'roadmap-pr'))[0].version).toBe(3);
   });
