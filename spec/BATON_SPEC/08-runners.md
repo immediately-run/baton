@@ -79,7 +79,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     `key: {max_claims, held}` (its key's ceiling and the active claims all the key's runners hold in
     every arena, R-BTN-4; not built, B-582) and `server_time`.
     - The server still emits the legacy `mode` map (per arena `shadow` or `cut-over`);
-      the runner ignores it (R-BTN-28), and it goes with the mirror (B-566).
+      the runner ignores it (R-BTN-28), and it goes with cutover (B-493).
     - `claims` lists the runner's active claims, empty when it holds none — each with its id,
       ticket, station, leg, nonce, `deadline_at`, Baton's position (`station`, `path`,
       `next_leg`), the ticket as the latest accepted snapshot holds it (`version`,
