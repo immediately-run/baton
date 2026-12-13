@@ -14,7 +14,7 @@ description: "§12.8 assumed a runner may be compromised because it ran reposito
 topics:
   - baton
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/873]
 depends_on:
   - B-184
 ---
@@ -201,3 +201,5 @@ _(2026-12-08: rules re-read: R-BTN-106, R-BTN-188)_
 _(2026-12-08: the owner's ruling 6 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), F1 and F3, "Both"; B-560): one `approvers` list replaces `approvers.members` and `approvers.policy` (R-BTN-188, which names the built two lists until B-560), and `pushers`, `runner_pushers`, `human_identity`, `code_repos` and `scope_policy` become policy knobs, the identities as one `forge_identities` list with a class. So item 4's `human-gates` reads one list (R-BTN-188's guarantee table); the migration-loss sentence about `approvers.roles` and `approvers.members` describes the built lists and is read against B-560.)_
 
 _(2026-12-08: rules re-read: R-BTN-188)_
+
+_2026-12-13: available, https://github.com/immediately-run/baton/pull/873._
