@@ -6370,3 +6370,14 @@ session's commands since 00:00 with this log and with GitHub.
   - **B-574:** three tests of 4873 failed in S-BTN-16 and S-BTN-217: two 10-second hook timeouts, and a key file the timed-out hook had already written. Both files pass alone. #870 then changed `15-verification.md`, which #830 touches too, so #830 gets a fresh full suite after #840.
   - **B-583** (#832) and **B-597** (#864): approved and green, but both change `.baton/courses/`, which only the owner merges. Read against the running CLIs, not tested: neither breaks them. Both put to the owner; no retry given.
 - **Autonomous handling:** a merge leg that declines for a launcher change should ask the owner, instead of ending `blocked`; no ticket yet.
+
+## 2026-12-13 04:50 — the new sync pin landed; B-523's merge waits on the owner
+
+- **Host:** bering, vltava2
+- **Tickets:** B-523, B-452, B-120
+- **Why it was needed:** #866 moved the sync to CLI 2e19f5b3, and two tickets stopped.
+- **Resolution:**
+  - **#866** merged at 04:31 (06ce6a25), after two test files failed on load and passed alone. Its first sync succeeded. 142 tickets changed from `suspended` to `blocked`: those sampled now name the ticket they wait for. B-120 left the board.
+  - **B-523** (#872): approved and green at f31e1a47f; the merge leg declined it because it changes `.baton/courses/`. No retry. It adds the course key `needs_person`, which the sync's pinned CLI does not know. Run against that CLI's parser: the course still loads, but fails validation, and the sync then skips its outside-work records. So #872 needs a new sync pin right after it. Put to the owner.
+  - **B-452** (#662): its granted review found one blocker, confirmed in `advanceToPerson`. The ticket waits on the decision `review-rounds-10`. Not answered.
+- **Autonomous handling:** a new course key should be refused at review while the pinned sync does not know it; no ticket yet.
