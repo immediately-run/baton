@@ -32,7 +32,7 @@ S-BTN-124 and S-BTN-321 extensions: a keyless roster-scoped holder posts an arri
 
 ### Trust
 
-- The authenticated dashboard session approves the credential for its own person. Client-supplied scopes may narrow that session's permissions, not add a role or proof. Validate code and token bindings, expiry, refresh cap and inactivity before accepting a request, and obtain key confirmation where R-BTN-155 requires it.
+- The authenticated dashboard session approves the credential for its own person. Client-supplied scopes may narrow the session's MCP consent scope (OAuth companion §5), not add a role or proof. Validate code and token bindings, expiry, refresh cap and inactivity before accepting a request, and obtain key confirmation where R-BTN-155 requires it.
 - A caller proposing an attestation or claim action cannot set the actor, writer role or claim holder. Derive those from the validated credential and Baton's claim record, not from ticket or client text (security model reach 3).
 
 ### Invariants

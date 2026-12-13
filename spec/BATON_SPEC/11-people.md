@@ -437,7 +437,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   - **A person's MCP credential.** The person approves it for themselves under the OAuth
     companion. It is the same credential record as a delegated key, with driver `person` and
     transport `oauth`. Every call is bounded by the fixed consent, the approving session's live
-    authority (including roster scope for a forge sign-in), and the proof a token carries. It
+    MCP consent scope (OAuth companion §5), and the proof a token carries. It
     never takes a key-only act or acts as `human`; consent does not replace the opening key's
     confirmation where R-BTN-155 requires it at action time. Its attestations follow R-BTN-181.
   - **Continuation.** The session claim belongs to the person (R-BTN-372), not to one token or
@@ -594,9 +594,10 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     opened (R-BTN-155), so taking over a person's forge account never takes over the keys they
     hold. (A keyless person's forge session may attach their first key (R-BTN-206); that attach is
     announced like every other.) It proves no human for a human-only list (R-BTN-185): agents use forge credentials too, so a forge
-    sign-in shows whose account it is, never that a person rather than an agent signed in. It approves
-    no OAuth grant tick that needs a key-opened session (BATON_MCP_OAUTH_SPEC §5). The browser
-    session cannot claim a leg; over MCP the approved credential holds the claim (R-BTN-372).
+    sign-in shows whose account it is, never that a person rather than an agent signed in.
+    Its [MCP consent scope](../BATON_MCP_OAUTH_SPEC.md#5-consent) is distinct from the
+    actions it can call: the browser can approve the scope for a session claim but cannot claim
+    a leg. Over MCP the approved credential holds the claim (R-BTN-372).
 
   - **Not built:** owners' and members' sessions, the role chosen after authentication, one
     session per tab and signing out of the browser (B-76, B-338); sign-in by a code the key
@@ -666,7 +667,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | member key | the CLI; a session it opens | its repository's reads; the answer to a person leg whose `asks` label it holds; `course.start` and session claims | any other act | R-BTN-204 |
   | `human_only` key | the CLI; a session it opens | the human gates, beside any role the key holds | — | R-BTN-185 |
   | roster entry | a forge sign-in's session | on the arenas whose roster holds the person: `course.start`, MCP consent for session claims, the board and tickets they need, the Needs-you entries for the tickets the person started or is assigned | an owner's, member's or administrator's act; `human` (a forge cannot tell a person from their agent) | R-BTN-66, R-BTN-155 |
-  | the person's MCP credential | its OAuth tokens | what the session that approved it gives, within its ids | a key-only act or human proof (R-BTN-186, R-BTN-185) | R-BTN-130 |
+  | the person's MCP credential | its OAuth tokens | the approving session's live MCP consent scope, within the approved ids | a key-only act or human proof (R-BTN-186, R-BTN-185) | R-BTN-130 |
   | delegated key | its tokens | R-BTN-186's tightenings, as `owner`, within its ids | everything else | R-BTN-130, R-BTN-186 |
 
   - **Keys.** A person's SSH keys, attached by their holder: the person, with an SSH key they

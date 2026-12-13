@@ -16,8 +16,8 @@ R-BTN-172 into `BATON_SPEC` §11.3 and this page's §12, §13 and §14 rows into
 MCP clients that cannot be handed a bearer follow the MCP authorization flow. This page makes
 Baton the OAuth 2.1 authorization server for its own `POST /v1/mcp`. Every authorization it
 grants is an MCP credential (R-BTN-130) of transport `oauth`, driver `person`, approved by that
-person for their own agent from their own dashboard session: it reaches nothing that session
-cannot. An intervention's is driver `agent` ([intervention
+person for their own agent from their own dashboard session, within that session's MCP consent
+scope (§5). An intervention's is driver `agent` ([intervention
 sessions](proposals/intervention-sessions.md#the-mcp-form)).
 
 It defines one requirement, R-BTN-172, whose parts are §2–§10; one scenario, S-BTN-137; and one
@@ -161,11 +161,21 @@ exchanged for tokens (§8). The exchange creates the credential (§7).
     handle `bor_<id>_<secret>`, kept only in the page's memory. `repositories` are the session's
     repositories on which `api_keys` is not `false`. A check failing after §4's step 2 answers
     `{error, redirect}`, which the page follows.
+  - **MCP consent scope.** For the selected repository, compute what the session may approve:
+    - For an owner's or member's key-opened session, the MCP actions its live key role admits.
+    - For a forge sign-in session admitted by the current roster, `read` limited to its
+      roster-scoped reads (R-BTN-155), and the R-BTN-372 session-claim tools: take, move, renew
+      and release the person's claim. No key-role actions or human proof come from the roster,
+      even if the person has a linked key. Consent to a claim tool is not permission to call
+      it from the browser; it is for the resulting MCP credential alone.
+    - Neither set includes key-only acts (R-BTN-186). Use the intersection of this scope and
+      the client's requested scopes for both the picker and server-side approval validation.
   - **What the page shows** (§6): the client as §3 names it, its self-declared name, the full
     redirect URI, and for a loopback redirect "the code goes to whichever program on this
     computer listens on port `<n>`"; a repository picker, preselected when there is one; the
-    requested actions the session may take, `read` ticked and each write unticked, the
-    destructive ones (`BATON_SPEC` §12.2) under their own line "destructive"; the lifetime; and
+    requested actions in the selected repository's MCP consent scope, `read` ticked when
+    offered and each write unticked, the destructive ones (`BATON_SPEC` §12.2) under their own
+    line "destructive"; the lifetime; and
     "Approve only a connection you started yourself, in this browser, just now: approving lets
     that client act on this repository as you."
   - **Approve.** `POST /v1/ui/oauth/approve {request, repository, actions, name?}`
@@ -174,7 +184,7 @@ exchanged for tokens (§8). The exchange creates the credential (§7).
       its opening key still holds the owner or member role on `repository`, or it is a keyless
       forge sign-in session admitted by that arena's current roster (R-BTN-66, R-BTN-155);
     - is refused `invalid-params` unless the actions are within the request's scope and the
-      session's own actions, none of R-BTN-186's key-only acts among them; `forbidden` under
+      session's current MCP consent scope for that repository; `forbidden` under
       `api_keys: false`; `conflict` on a name in use; `quota` past §10's cap;
     - records the approval on the request row and issues the authorization code (§8). It makes
       no credential (§7), so an approval that is never redeemed leaves nothing behind;
@@ -225,14 +235,14 @@ exchanged for tokens (§8). The exchange creates the credential (§7).
 ## 7. What the credential is
 
 - **It is a person's MCP credential (R-BTN-130), and nothing more.** The first successful
-  redemption of an approved code writes one `mcp_keys` row, transport `oauth`, driver `person` (an intervention's,
-  `agent`).
+  redemption of an approved code writes one `mcp_keys` row, transport `oauth`, driver `person`
+  (an intervention's, `agent`).
   Everything R-BTN-130 says of such a credential holds for it: one repository, ids fixed when it
-  is made, the approving session's live authority within them (its opening key's role or its
-  roster scope), its lifetime and every way it ends. It
+  is made, the approving session's live MCP consent scope (§5) and token proof within those ids,
+  its lifetime and every way it ends. It
   records its `client_id`, `client_addr`, the approving session and the approval time.
-  - **Scopes are action ids spelled with spaces**: `read` (every read the session may call), or
-    any action id §5 lets the session approve. The token response's `scope` lists the approved
+  - **Scopes are space-separated tokens**: `read` (the reads §5 lets the session approve), or
+    any MCP action id §5 lets the session approve. The token response's `scope` lists the approved
     tokens; consent defaults to `read`.
   - **No step-up.** A tool the credential lacks is not listed, and calling it is `forbidden`
     (R-BTN-130), never a `403 insufficient_scope`. A client needing more re-authorizes into a
@@ -382,14 +392,14 @@ Rows for `BATON_SPEC` §15. S-BTN-137 is one scenario in four parts, one test fi
 
 | Scenario | Script | Expected |
 |---|---|---|
-| S-BTN-137 (1) connecting a client | a tokenless `POST /v1/mcp`; discovery; a document client with a loopback redirect, and a hosted one; the page opened by a cross-site navigation with an owner's session, a member's and a roster-only forge session; a narrowed approval confirmed by the session's key, and a roster-only approval for a session claim; exchange; `tools/list`; an owner hold; an MCP session claim from the roster approval; refresh; fetch the redirect again by `status` | §2's challenge and documents; `read` alone ticked initially; no key-role tick offered to the roster-only session and no confirmation code for its approval; no `mcp_keys` row until exchange (§7), then driver `person` with only live session authority within the approved tools; the roster token, not the browser, holds the claim (R-BTN-372); a rotated refresh token; the same redirect (§5) |
+| S-BTN-137 (1) connecting a client | a tokenless `POST /v1/mcp`; discovery; a document client with a loopback redirect, and a hosted one; the page opened by a cross-site navigation with an owner's session, a member's and a roster-only forge session; request `read`, a session claim and an owner action for the roster case; approve the claim tick; a narrowed approval confirmed by the session's key; exchange; `tools/list`; an owner hold; try to claim directly from the roster browser session, then claim over MCP with the roster token; refresh; fetch the redirect again by `status` | §2's challenge and documents; `read` alone ticked initially; the requested claim tick is offered unticked and accepted when selected, the owner tick is absent, and the roster approval needs no confirmation code; no `mcp_keys` row until exchange (§7), then driver `person` with only the approved tools still in live MCP scope; the browser is refused and only the MCP credential claims (R-BTN-372); a rotated refresh token; the same redirect (§5) |
 | (2) refused authorizations | every refusal of §4, §5 and §6; a wrong verifier three times, then the right one; a code redeemed and presented again with a wrong and then the right verifier; an approval before and after its confirmation code; a key-only act ticked; a forged owner-action tick submitted by a roster-only session | each as its section says; no row and no document fetch without a session; no redirect before the client and redirect validate; no code for the roster approval containing an owner action; the credential revoked only by the right verifier (§8) |
 | (3) a credential's life | sibling refreshes and reuse (§8); every end of §9 and R-BTN-130; a new credential taking an ended one's name; a token on a REST route, at another tenant, over non-loopback `http`; a refresh token on `POST /v1/mcp` | as §8 and §9; the old tokens stay dead; `unauthenticated`; revoked and `baton.bearer-over-http` |
 | (4) registration and abuse | every refusal of §3; every bound of §10 | as §3 and §10 |
 
 | Gate | Invariant | Proved by |
 |---|---|---|
-| G-BTN-157 | (1) An OAuth token reaches exactly what the approving session may do, within the approved ids and never a key-only act, and is accepted only on `POST /v1/mcp` at its origin (§7, §8). (2) A code issues only through an approval by the session that opened the request, same-origin, confirmed by that session's key where it has one, and goes only to a redirect URI that passes §4 (§5, §6). (3) Codes, handles and tokens are stored only as hashes; a refresh family has one live generation, bar §8's siblings; ending a credential ends every token (§8, §9). (4) Baton fetches only a client document as §3 allows and nothing it links, issues and accepts no client secret, and keeps registrations within §10's caps | S-BTN-137 |
+| G-BTN-157 | (1) The picker and approval enforce the same MCP consent scope (§5). An OAuth token reaches only approved ids within that live scope at token proof, never a key-only act, and is accepted only on `POST /v1/mcp` at its origin (§7, §8). Roster claim consent does not let the browser call claim tools (R-BTN-372). (2) A code issues only through an approval by the session that opened the request, same-origin, confirmed by that session's key where it has one, and goes only to a redirect URI that passes §4 (§5, §6). (3) Codes, handles and tokens are stored only as hashes; a refresh family has one live generation, bar §8's siblings; ending a credential ends every token (§8, §9). (4) Baton fetches only a client document as §3 allows and nothing it links, issues and accepts no client secret, and keeps registrations within §10's caps | S-BTN-137 |
 
 ## Decisions
 
