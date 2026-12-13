@@ -6504,3 +6504,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-299 closed when its spec PR merged, so tickets waiting on it waited for code nobody would build. B-420's leg needs B-140. B-543's build sat on a branch with no PR, and its implement leg did not find it.
 - **Resolution:** on the owner's "yes for 1 - 5", merged #891 (87d8d5064, ticket files only, CI green): files B-606, moves B-186, B-472 and B-23 to it, makes B-420 wait for B-140, and names `claude/great-pasteur-h41pfd` in B-543. Answered `retry` on B-543 (condition 1854), and on B-404 (1861) and B-452 (1863), whose PRs #587 and #662 the owner's account merged at 17:15. Asked the owner about a hold on B-513: "No, let it run". None placed.
 - **Autonomous handling:** B-451 covers tickets wrongly at `merged`. No ticket yet for an implement leg to find an existing branch that has no PR.
+
+## 2026-12-13 18:20 — B-462's deferral declared on main; B-509 waits for B-606
+
+- **Host:** bering, vltava2
+- **Tickets:** B-462 (#564), B-509, B-606
+- **Why it was needed:** the owner's answer to B-462's `decide-1` (defer) was recorded in Baton at 17:05 and on #564, but `fix-2` only moved the ticket on, and its fix leg ended without declaring the prerequisites. Baton went on to run-tests, which can mark the draft ready. B-509 waited on the closed B-299 for masking that was not built.
+- **Resolution:** on the owner's yes to each, merged #893 (5c32fc6a1, ticket files only, CI green): B-462 waits for B-427 and B-603, B-509 for B-606 in place of B-299. The run-tests leg already running on vltava2 was left to finish.
+- **Autonomous handling:** no ticket yet for a "defer" answer that declares the prerequisites itself.
