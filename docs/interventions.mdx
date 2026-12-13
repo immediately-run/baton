@@ -6402,3 +6402,17 @@ session's commands since 00:00 with this log and with GitHub.
   - **B-420:** not answered. It needs a verified human merge actor, which B-140 owns (condition 1841). Put to the owner.
   - **#836 (B-589)** merged at 06:41 as 9adcce35 after a green full suite. The ticket closed at `fixed`, not `merged` (condition 1846, `missing-next`); nothing depends on it.
 - **Autonomous handling:** a leg that ends with a question and unpushed work should be continued, not held; a leg that opens a design PR needs an outcome of its own. No tickets yet.
+
+## 2026-12-13 08:50 — the approved queue moves on; four tickets wait on an answer
+
+- **Host:** bering, vltava2
+- **Tickets:** B-500, B-178, B-186, B-189, B-25, B-543
+- **Why it was needed:** two implement legs named a dependency, and two tickets need a decision after a review.
+- **Resolution:** none answered; all put to the owner.
+  - **#827 (B-500)** merged at 08:22 as 8e9b7fa9 after a green full suite. #840's suite started at 08:23.
+  - **B-178:** needs B-328 (the CLI session lease), itself blocked; the agent opened #878 to declare it (condition 1848).
+  - **B-186:** needs B-299's masking classes 1 and 2, absent on main. B-299 is closed at `reviewed` after its spec PR alone, so waiting on it would never end (condition 1849).
+  - **B-189 (#873):** the code findings are resolved. The review asks the owner to confirm the spec merged with #410: the bot account merged it, with no approving review (decision `decide-1`).
+  - **B-25 (#382):** the ninth review found one blocker, in `scripts/check-api.mjs:117`. It waits on `review-rounds-9`.
+  - **B-543:** ready for `implement`, but three unmerged commits on `claude/great-pasteur-h41pfd` already hold its implementation.
+- **Autonomous handling:** a ticket that closes after its spec PR alone should stay open for its code phase; no ticket yet.
