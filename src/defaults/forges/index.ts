@@ -246,9 +246,10 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
       const endpoint = `${pulls}/${pr.number}`;
       const current = (await listOpenPrs(pr.sameRepository ? pr.headRefName : undefined)).find((p) => p.number === pr.number && p.headRefName === pr.headRefName);
       if (!current || current.sameRepository !== pr.sameRepository || current.headRefOid !== pr.headRefOid) throw new Error('the tested PR is no longer current');
-      if (!current.draft) return;
+      if (!current.draft) return { kind: 'ready' };
       if (repo.forge === 'github') {
-        if (routed) throw new Error('GitHub draft promotion is not available with a routed REST base');
+        // S-BTN-377: routed REST cannot promote a native draft. B-602 owns routed promotion.
+        if (routed) return { kind: 'manual', url: `${repo.webBase}/pull/${pr.number}` };
         if (!opts.run || !opts.checkout) throw new Error('no GitHub CLI to mark the draft ready');
         opts.run('gh', ['pr', 'ready', `${repo.webBase}/pull/${pr.number}`], opts.checkout);
       } else {
@@ -257,11 +258,12 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
         if (head.headRefOid !== pr.headRefOid || head.headRefName !== pr.headRefName || head.sameRepository !== pr.sameRepository || adapter.restFacts?.state(raw) !== 'open') {
           throw new Error('the tested PR is no longer current');
         }
-        if (!head.draft) return;
+        if (!head.draft) return { kind: 'ready' };
         const title = readyTitle(raw);
         if (!title) throw new Error('the forge answered no ready title');
         await api.request(endpoint, { title }, repo.forge === 'gitlab' ? 'PUT' : 'PATCH');
       }
+      return { kind: 'ready' };
     },
     async listPrs(head) {
       const query = adapter.allQuery ?? (adapter.cli ? 'state=all' : '');

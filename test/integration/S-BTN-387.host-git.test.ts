@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -13,6 +13,7 @@ import { fromRemote } from '../../src/defaults/forges/targets';
 import { homeOfCheckout } from '../../src/defaults/homes';
 import { prClose } from '../../src/defaults/pr-close';
 import { dependencyGitState, reconcileAnswer, verifyNoDependencyWork, type PrExec } from '../../src/defaults/pr-verify';
+import { makeLeg } from '../../src/defaults/stub-runtime';
 import { repoOfUrl } from '../../src/runner/audit';
 import { verifiedArtifactBase } from '../../src/runner/contracts';
 import { homeScope } from '../../src/runner/home';
@@ -87,6 +88,67 @@ describe.runIf(HOST === 'local')('host git routing', () => {
     vi.stubEnv('PATH', `${bin}:${process.env.PATH}`);
     await expect(fetchCourse({ provider: 'github', namespace: 'Acme', repository: 'App', course: 'sample', pinned: true, ref: 'a'.repeat(40) }, join(dir, 'cache')))
       .rejects.toThrow(`${gate}/acme/app.git`);
+  });
+
+  it.each(['draft', 'moved', 'ready'] as const)('S-BTN-377 hands off a routed draft after a green gate (%s)', async (state) => {
+    const remote = join(dir, 'origin.git');
+    const branch = 'claude/B-1-example';
+    git('init', '-q', '--bare', '-b', 'main', remote);
+    git('init', '-q', '-b', 'main');
+    git('config', 'user.name', 'Fixture');
+    git('config', 'user.email', 'fixture@example.test');
+    git('config', 'commit.gpgsign', 'false');
+    git('remote', 'add', 'origin', remote);
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ scripts: { test: 'exit 0' } }));
+    git('add', 'package.json');
+    git('commit', '-qm', 'Fixture');
+    const oid = git('rev-parse', 'HEAD');
+    git('push', '-q', 'origin', 'main', `HEAD:refs/heads/${branch}`);
+
+    const bin = join(dir, 'bin');
+    mkdirSync(bin);
+    const ghLog = join(dir, 'gh-called');
+    writeFileSync(join(bin, 'gh'), '#!/bin/sh\ntouch "$GH_LOG"\nexit 1\n', { mode: 0o755 });
+    vi.stubEnv('PATH', `${bin}:${process.env.PATH}`);
+    vi.stubEnv('GH_LOG', ghLog);
+    const details = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    let reread = false;
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, init) => {
+      const url = new URL(String(input));
+      expect(url.origin).toBe(gate);
+      expect(url.pathname).toBe('/api/v3/repos/acme/app/pulls');
+      expect(init?.method ?? 'GET').toBe('GET');
+      reread ||= url.searchParams.has('head');
+      return Response.json([{ number: 1, state: 'open', draft: !reread || state !== 'ready',
+        head: { ref: branch, sha: reread && state === 'moved' ? 'b'.repeat(40) : oid, repo: { id: 1 } }, base: { repo: { id: 1 } } }]);
+    }));
+    const ctx = { checkout: dir, leg: 'run-tests', ticket: { id: 'B-1' }, claim: { station: 'pr-open', nonce: 'fixture' },
+      snapshot: { sha: oid }, default_branch: 'main', forge_home: repository };
+    const { standard, close } = makeLeg({ course: 'create-pr', leg: 'run-tests', reads: 'prs', spec: { tests: true },
+      overridePath: '.baton/courses/create-pr/legs/run-tests.run.mjs', shipped: { instructions: null } });
+    try {
+      if (state === 'moved') {
+        await expect(standard(ctx)).rejects.toMatchObject({ message: expect.stringContaining('the tested PR is no longer current') });
+        expect(git('ls-remote', 'origin', `refs/heads/${branch}`).split('\t')[0]).toBe(oid);
+      } else {
+        const result = await standard(ctx);
+        expect(result).toMatchObject({ tests: 'green', tested: oid, next: state === 'draft' ? null : 'review' });
+        if (state === 'draft') {
+          expect(result).toMatchObject({ suspend: true, finished_self_loop: true,
+            detail: `The gate passed. A person must mark the routed GitHub draft PR(s) ready for review: ${webBase}/pull/1` });
+          expect(details).toHaveBeenCalledWith(expect.stringContaining(`${webBase}/pull/1`));
+        } else {
+          expect(result).not.toHaveProperty('detail');
+        }
+        const marker = await close(ctx, result);
+        expect(git('ls-remote', 'origin', `refs/heads/${branch}`).split('\t')[0]).toBe(marker);
+        expect(git('show', '-s', '--format=%B', marker!)).toContain(`Baton-Tests: green\nBaton-Tested: ${oid}`);
+      }
+      expect(reread).toBe(true);
+      expect(existsSync(ghLog)).toBe(false);
+    } finally {
+      details.mockRestore();
+    }
   });
 
   it('checks home and sibling branches at the git gate before accepting a dependency verdict', async () => {

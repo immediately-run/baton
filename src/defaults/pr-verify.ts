@@ -18,7 +18,7 @@ import { githubHeadInBase } from './forges/github-facts';
 import { fromRemote, targetOf, type RegisteredTargets } from './forges/targets';
 import { branchMatches, latestHeadVerdict, matchPatterns, prRefs, siblingCiOf, ticketOwns, verdictOf, type PrFact } from './course-pr';
 import { mappedMerges } from './outside-work';
-import type { OpenPrRef } from './forges/types';
+import type { OpenPrRef, PrReady } from './forges/types';
 import { parseFrontmatter, resolveTicketRepo, strList } from './tickets-markdown';
 import { hostOf } from './forges/remote';
 import { FORGE_HOSTS, forgeHostSettings, gitRepoUrl } from './forges/host-settings.mjs';
@@ -391,7 +391,7 @@ export class MultipleHomePrs extends LegError {
   }
 }
 
-export async function mappedHomePr(ask: PrOpenAsk, run: PrExec): Promise<{ branch: string; oid?: string; ready?: () => Promise<void> } | null | undefined> {
+export async function mappedHomePr(ask: PrOpenAsk, run: PrExec): Promise<{ branch: string; oid?: string; ready?: () => Promise<PrReady> } | null | undefined> {
   let target = targetOf(ask);
   if (!ask.forge_home) {
     let remote: string;
@@ -443,27 +443,30 @@ export async function liveSiblingCi(ask: PrOpenAsk, run: PrExec) {
   return mappedSiblingCi(await mappedSiblingPrs(ask, run));
 }
 
-/** Promote drafts only after both parts of the gate pass. Return true for a draft handoff
- * involving sibling CI, so sync re-places the ticket from the marker and forge readings. */
+/** Promote drafts only after both parts of the gate pass. Let sync re-place the ticket
+ * when sibling CI is involved or a person still needs to mark a draft ready. */
 export async function readyDrafts(ask: PrOpenAsk, run: PrExec, homeGate?: {
-  verify: () => void; ready?: () => Promise<void>;
-}): Promise<boolean> {
+  verify: () => void; ready?: () => Promise<PrReady>;
+}): Promise<{ deferToSync: boolean; manual: string[] }> {
   const mapped = await mappedSiblingPrs(ask, run);
   const drafts = mapped.filter(({ pr }) => pr.draft);
-  if (!drafts.length && !homeGate?.ready) return false;
+  const manual: string[] = [];
+  if (!drafts.length && !homeGate?.ready) return { deferToSync: false, manual };
   // A sibling that is already ready still gates promotion of the remaining drafts.
-  if (await mappedSiblingCi(mapped) !== 'green') return true;
+  if (await mappedSiblingCi(mapped) !== 'green') return { deferToSync: true, manual };
   homeGate?.verify();
-  await homeGate?.ready?.();
+  const home = await homeGate?.ready?.();
+  if (home?.kind === 'manual') manual.push(home.url);
   for (const { forge, pr, repo } of drafts) {
     try {
       const entry = ask.forge_repositories?.find((r) => r.path.toLowerCase() === repo);
       if (entry) await forge.verifyRepository(entry);
-      await forge.ready(pr);
+      const result = await forge.ready(pr);
+      if (result.kind === 'manual') manual.push(result.url);
     }
     catch (e) { throw new LegError('error.transient', `could not mark ${repo}#${pr.number} ready: ${verificationCause(e)}`); }
   }
-  return mapped.length > 0;
+  return { deferToSync: mapped.length > 0 || manual.length > 0, manual };
 }
 
 /** Verify what the merge leg is about to claim (R-BTN-131: a stub whose leg claims a PR verifies

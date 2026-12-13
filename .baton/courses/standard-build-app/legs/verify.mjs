@@ -4304,9 +4304,9 @@ function forgeClient(repo, opts = {}, reader) {
       const endpoint = `${pulls2}/${pr.number}`;
       const current = (await listOpenPrs(pr.sameRepository ? pr.headRefName : void 0)).find((p) => p.number === pr.number && p.headRefName === pr.headRefName);
       if (!current || current.sameRepository !== pr.sameRepository || current.headRefOid !== pr.headRefOid) throw new Error("the tested PR is no longer current");
-      if (!current.draft) return;
+      if (!current.draft) return { kind: "ready" };
       if (repo.forge === "github") {
-        if (routed) throw new Error("GitHub draft promotion is not available with a routed REST base");
+        if (routed) return { kind: "manual", url: `${repo.webBase}/pull/${pr.number}` };
         if (!opts.run || !opts.checkout) throw new Error("no GitHub CLI to mark the draft ready");
         opts.run("gh", ["pr", "ready", `${repo.webBase}/pull/${pr.number}`], opts.checkout);
       } else {
@@ -4315,11 +4315,12 @@ function forgeClient(repo, opts = {}, reader) {
         if (head.headRefOid !== pr.headRefOid || head.headRefName !== pr.headRefName || head.sameRepository !== pr.sameRepository || adapter.restFacts?.state(raw) !== "open") {
           throw new Error("the tested PR is no longer current");
         }
-        if (!head.draft) return;
+        if (!head.draft) return { kind: "ready" };
         const title = readyTitle(raw);
         if (!title) throw new Error("the forge answered no ready title");
         await api.request(endpoint, { title }, repo.forge === "gitlab" ? "PUT" : "PATCH");
       }
+      return { kind: "ready" };
     },
     async listPrs(head) {
       const query = adapter.allQuery ?? (adapter.cli ? "state=all" : "");
@@ -5684,20 +5685,23 @@ async function liveSiblingCi(ask, run2) {
 async function readyDrafts(ask, run2, homeGate) {
   const mapped = await mappedSiblingPrs(ask, run2);
   const drafts = mapped.filter(({ pr }) => pr.draft);
-  if (!drafts.length && !homeGate?.ready) return false;
-  if (await mappedSiblingCi(mapped) !== "green") return true;
+  const manual = [];
+  if (!drafts.length && !homeGate?.ready) return { deferToSync: false, manual };
+  if (await mappedSiblingCi(mapped) !== "green") return { deferToSync: true, manual };
   homeGate?.verify();
-  await homeGate?.ready?.();
+  const home = await homeGate?.ready?.();
+  if (home?.kind === "manual") manual.push(home.url);
   for (const { forge, pr, repo } of drafts) {
     try {
       const entry = ask.forge_repositories?.find((r) => r.path.toLowerCase() === repo);
       if (entry) await forge.verifyRepository(entry);
-      await forge.ready(pr);
+      const result = await forge.ready(pr);
+      if (result.kind === "manual") manual.push(result.url);
     } catch (e) {
       throw new LegError("error.transient", `could not mark ${repo}#${pr.number} ready: ${verificationCause(e)}`);
     }
   }
-  return mapped.length > 0;
+  return { deferToSync: mapped.length > 0 || manual.length > 0, manual };
 }
 async function verifyPrsMerged(ask, run2) {
   const id = bareId(ask.ticket);
@@ -7217,6 +7221,13 @@ function gateScript(ctx, course, shipped, sha3) {
   }
   return script;
 }
+function manualDraftHandoff(prs) {
+  if (prs.length === 0) return {};
+  const action = "The gate passed. A person must mark the routed GitHub draft PR(s) ready for review";
+  const detail = `${action}: ${prs.join(", ")}`;
+  process.stderr.write(detail + "\n");
+  return { detail: isFreeText(detail, END_DETAIL_MAX) ? detail : `${action}. See the leg log for PR links.` };
+}
 async function runTests(ctx, course, leg, shipped) {
   const ceiling = performance.now() + LEG_CEILING_MS;
   const station = ctx.claim?.station;
@@ -7264,9 +7275,16 @@ async function runTests(ctx, course, leg, shipped) {
     const home = (ctx.forge_home?.path ?? homeSlug(ctx.checkout))?.toLowerCase();
     const others = siblings.filter((repo) => repo.toLowerCase() !== home);
     if (others.length) {
-      const siblingDraftGate2 = await readyDrafts(draftAsk, legRun);
+      const drafts2 = await readyDrafts(draftAsk, legRun);
       if (process.env.BATON_VERBOSE) process.stderr.write(heading + "no PR branch at home; the gate is the CI of " + others.join(", ") + "\n");
-      return { reached: station, next: siblingDraftGate2 ? null : reviewed ? "merge" : "review", suspend: true, tests: "ci", repositories: others };
+      return {
+        reached: station,
+        next: drafts2.deferToSync ? null : reviewed ? "merge" : "review",
+        suspend: true,
+        tests: "ci",
+        repositories: others,
+        ...manualDraftHandoff(drafts2.manual)
+      };
     }
     throw new LegError("error.blocked", `no mapped PR branch in the home repository for ${id} \u2014 the gate tests the PR branch it can reach`);
   }
@@ -7281,25 +7299,26 @@ async function runTests(ctx, course, leg, shipped) {
     fetchPrHead(ctx.checkout, branch, tested);
   };
   const markHomeReady = selected.ready;
-  const siblingDraftGate = verdict.tests === "green" && await readyDrafts(draftAsk, legRun, {
+  const drafts = verdict.tests === "green" ? await readyDrafts(draftAsk, legRun, {
     verify: verifyHome,
     ready: markHomeReady && (async () => {
       try {
-        await markHomeReady();
+        return await markHomeReady();
       } catch (e) {
         throw new LegError("error.transient", `could not mark the draft on ${branch} ready: ${e.message}`);
       }
     })
-  });
+  }) : null;
   const conflict = reviewed && verdict.tests === "red" && candidateTree === "conflict";
   if (process.env.BATON_VERBOSE) process.stderr.write(heading + `${branch} at ${tested.slice(0, 10)} with default ${base.slice(0, 10)} (${station})
 `);
   return {
     reached: station,
-    next: siblingDraftGate ? null : verdict.tests === "red" ? "fix" : reviewed ? "merge" : "review",
+    next: drafts?.deferToSync ? null : verdict.tests === "red" ? "fix" : reviewed ? "merge" : "review",
     // Let sync choose the review edge from the verified markers and the spent round count.
-    ...conflict || siblingDraftGate || (reviewed || station === "fixed" && previousConflict(ctx)) && verdict.tests === "green" ? { suspend: true, finished_self_loop: true } : {},
+    ...conflict || drafts?.deferToSync || (reviewed || station === "fixed" && previousConflict(ctx)) && verdict.tests === "green" ? { suspend: true, finished_self_loop: true } : {},
     ...conflict ? { detail: `${PREFLIGHT_CONFLICT} ${verdict.tail}` } : {},
+    ...manualDraftHandoff(drafts?.manual ?? []),
     ...candidateMarker(ctx, branch, candidate, script)
   };
 }

@@ -31,6 +31,7 @@ import { commitsOf, markerOf, unchangedPreparations, trailersOf } from './pr-mar
 import { WAIVE_TESTS } from './course-pr';
 import { parseFrontmatter } from './tickets-markdown';
 import { checkOutsideNeed } from '../core/validate';
+import { END_DETAIL_MAX, isFreeText } from '../core/text';
 import { blockingCount, FIX_START, FIX_START_SCHEMA, noPushFixAnswer, reviewFixAnswer, reviewQuestionOutput } from './review-question';
 import { preserveImplementWork } from './implement-preserve';
 import { implementDependencyAnswers, implementDependencyOutput } from './dependency-verdict';
@@ -982,6 +983,14 @@ function gateScript(ctx: LegCtx, course: string, shipped: StubConfig['shipped'],
   return script;
 }
 
+function manualDraftHandoff(prs: string[]) {
+  if (prs.length === 0) return {};
+  const action = 'The gate passed. A person must mark the routed GitHub draft PR(s) ready for review';
+  const detail = `${action}: ${prs.join(', ')}`;
+  process.stderr.write(detail + '\n');
+  return { detail: isFreeText(detail, END_DETAIL_MAX) ? detail : `${action}. See the leg log for PR links.` };
+}
+
 async function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubConfig['shipped']) {
   const ceiling = performance.now() + LEG_CEILING_MS;
   const station = ctx.claim?.station;
@@ -1032,9 +1041,10 @@ async function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubC
     const home = (ctx.forge_home?.path ?? homeSlug(ctx.checkout))?.toLowerCase();
     const others = siblings.filter((repo) => repo.toLowerCase() !== home);
     if (others.length) {
-      const siblingDraftGate = await readyDrafts(draftAsk, legRun);
+      const drafts = await readyDrafts(draftAsk, legRun);
       if (process.env.BATON_VERBOSE) process.stderr.write(heading + 'no PR branch at home; the gate is the CI of ' + others.join(', ') + '\n');
-      return { reached: station, next: siblingDraftGate ? null : reviewed ? 'merge' : 'review', suspend: true, tests: 'ci', repositories: others };
+      return { reached: station, next: drafts.deferToSync ? null : reviewed ? 'merge' : 'review', suspend: true, tests: 'ci', repositories: others,
+        ...manualDraftHandoff(drafts.manual) };
     }
     throw new LegError('error.blocked', `no mapped PR branch in the home repository for ${id} — the gate tests the PR branch it can reach`);
   }
@@ -1049,20 +1059,21 @@ async function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubC
     fetchPrHead(ctx.checkout, branch, tested);
   };
   const markHomeReady = selected.ready;
-  const siblingDraftGate = verdict.tests === 'green' && await readyDrafts(draftAsk, legRun, {
+  const drafts = verdict.tests === 'green' ? await readyDrafts(draftAsk, legRun, {
     verify: verifyHome,
     ready: markHomeReady && (async () => {
-      try { await markHomeReady(); }
+      try { return await markHomeReady(); }
       catch (e) { throw new LegError('error.transient', `could not mark the draft on ${branch} ready: ${(e as Error).message}`); }
     }),
-  });
+  }) : null;
   const conflict = reviewed && verdict.tests === 'red' && candidateTree === 'conflict';
   if (process.env.BATON_VERBOSE) process.stderr.write(heading + `${branch} at ${tested.slice(0, 10)} with default ${base.slice(0, 10)} (${station})\n`);
-  return { reached: station, next: siblingDraftGate ? null : verdict.tests === 'red' ? 'fix' : reviewed ? 'merge' : 'review',
+  return { reached: station, next: drafts?.deferToSync ? null : verdict.tests === 'red' ? 'fix' : reviewed ? 'merge' : 'review',
     // Let sync choose the review edge from the verified markers and the spent round count.
-    ...(conflict || siblingDraftGate || ((reviewed || (station === 'fixed' && previousConflict(ctx))) && verdict.tests === 'green')
+    ...(conflict || drafts?.deferToSync || ((reviewed || (station === 'fixed' && previousConflict(ctx))) && verdict.tests === 'green')
       ? { suspend: true, finished_self_loop: true } : {}),
     ...(conflict ? { detail: `${PREFLIGHT_CONFLICT} ${verdict.tail}` } : {}),
+    ...manualDraftHandoff(drafts?.manual ?? []),
     ...candidateMarker(ctx, branch, candidate, script) };
 }
 
