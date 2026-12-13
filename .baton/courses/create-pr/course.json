@@ -74,6 +74,7 @@
       "max_runs": 30,
       "autonomous": true,
       "label": "Run the deterministic tests",
+      "max_queue": 15,
       "inputs": {
         "answer": {
           "from": "decide.answer",
@@ -149,7 +150,8 @@
       ],
       "to": "adjudicated",
       "autonomous": true,
-      "label": "The owner answers the last round"
+      "label": "The owner answers the last round",
+      "max_queue": 8
     },
     "merge": {
       "from": [
@@ -164,6 +166,7 @@
       "max_runs": 30,
       "autonomous": true,
       "label": "Merge and close the ticket",
+      "max_queue": 6,
       "inputs": {
         "answer": {
           "from": "decide.answer",
@@ -247,7 +250,8 @@
           "output": "gate-question"
         }
       ],
-      "label": "The owner decides"
+      "label": "The owner decides",
+      "max_queue": 6
     },
     "confirm": {
       "from": [
