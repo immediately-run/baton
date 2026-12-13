@@ -797,8 +797,14 @@ function stationsPr(ctx) {
     if (bounds.gate && graph.legs?.decide && recorded?.path && last?.leg === "decide" && last.reached === recorded.station) {
       const next = { reviewed: "fix", fixed: "run-tests", adjudicated: "merge" }[last.reached];
       if (next && graph.legs[next]) {
-        const waiting = next === "run-tests" && home.length > 1 && ci === "running";
-        stations[t.id] = at(recorded.station, recorded.path, [{ leg: next, state: waiting ? "waiting" : "ready", waiting_on: waiting ? "ci" : null }]);
+        const leg = next === "merge" && ci === "red" && graph.legs.fix ? "fix" : next;
+        const waiting = ci === "running" && (next === "merge" || next === "run-tests" && home.length > 1);
+        const placed2 = at(recorded.station, recorded.path, [{ leg, state: waiting ? "waiting" : "ready", waiting_on: waiting ? "ci" : null }]);
+        const queued2 = recorded.next_leg;
+        if (next === "merge" && (queued2 === "merge" || queued2 === "fix") && queued2 !== leg) {
+          placed2.next.push({ leg: queued2, state: "waiting", waiting_on: "exhausted" });
+        }
+        stations[t.id] = placed2;
         continue;
       }
     }

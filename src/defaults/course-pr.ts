@@ -932,9 +932,17 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
       // The standard options have distinct outcomes; all fix variants share the reviewed one.
       const next = { reviewed: 'fix', fixed: 'run-tests', adjudicated: 'merge' }[last.reached as 'reviewed' | 'fixed' | 'adjudicated'];
       if (next && graph.legs[next]) {
-        // A waived gate can suspend without evidence at fixed, leaving decide last in the path.
-        const waiting = next === 'run-tests' && home.length > 1 && ci === 'running';
-        stations[t.id] = at(recorded.station, recorded.path, [{ leg: next, state: waiting ? 'waiting' : 'ready', waiting_on: waiting ? 'ci' : null }]);
+        // S-BTN-230: a waived preflight can suspend without evidence, leaving decide last
+        // and the old merge offer in place. Replace it on red without inventing an arrival,
+        // and let a later CI retry replace that fix offer if it has not run.
+        const leg = next === 'merge' && ci === 'red' && graph.legs.fix ? 'fix' : next;
+        const waiting = ci === 'running' && (next === 'merge' || (next === 'run-tests' && home.length > 1));
+        const placed = at(recorded.station, recorded.path, [{ leg, state: waiting ? 'waiting' : 'ready', waiting_on: waiting ? 'ci' : null }]);
+        const queued = recorded.next_leg;
+        if (next === 'merge' && (queued === 'merge' || queued === 'fix') && queued !== leg) {
+          placed.next.push({ leg: queued, state: 'waiting', waiting_on: 'exhausted' });
+        }
+        stations[t.id] = placed;
         continue;
       }
     }
