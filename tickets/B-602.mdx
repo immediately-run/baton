@@ -1,0 +1,59 @@
+---
+id: B-602
+status: available
+topics: [baton, forge]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-602 — Under host routing, a green gate promotes a draft PR through one fixed GraphQL mutation
+depends_on: [B-505]
+description: Under host routing the CLI reaches GitHub through REST, which cannot take a PR out of draft, so B-505 leaves promotion to a person. Admit one fixed markPullRequestReadyForReview document through the routed forge and let ready() use it after the head check.
+project: baton
+repos: [baton]
+---
+
+**Brief:** the owner, 2026-12-13, in a Claude Code cloud session, answering B-505's
+`review-question-7`: under host routing, a draft PR a green gate cannot promote is a documented,
+tested exception in B-505, and routed promotion is a follow-up ticket.
+
+**Spec:** [BATON_SPEC §3.4](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4)
+([R-BTN-369](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4): a runner's host may route
+the CLI's forge requests), [S-BTN-377](../spec/BATON_SPEC/15-verification.md#scenarios)'s hand-off.
+
+**Depends on:** B-505.
+
+### What is wrong today
+
+With a host-set forge endpoint (R-BTN-369), the CLI reaches GitHub through REST only, and GitHub's
+REST API cannot take a pull request out of draft; only the GraphQL `markPullRequestReadyForReview`
+mutation can. So after a green `run-tests` gate, `ready()` cannot promote a native GitHub draft,
+and B-505 records that as an exception a person resolves by hand.
+
+### What to build
+
+1. **The mutation through the gate.** The routed forge accepts one fixed GraphQL document,
+   `markPullRequestReadyForReview` for one PR id, kept in `src/shared/` beside B-517's read
+   documents and admitted by id, never an arbitrary query.
+2. **`ready()` uses it** under host routing after confirming the tested head, and drops B-505's
+   exception.
+3. **The forge gate's half** (Fieldhouse's allowlist) is named in the PR for the owner; this
+   ticket changes no repository outside `repos:`.
+
+### Trust
+
+One new write through the gate: a fixed mutation on a PR the leg already owns, after the
+head check. No document text comes from a leg.
+
+### Invariants
+
+- The gate is never bypassed with `gh`.
+- A PR whose head moved after the test is not promoted.
+
+### Exit criteria
+
+- [ ] A test with the fake routed forge: a draft at the tested head is promoted; a moved head is not.
+- [ ] B-505's exception and its test removed; S-BTN-377 passes under routing; `npm test` green.
+
+## Status
+
+_filed 2026-12-13._
