@@ -99,18 +99,19 @@ export class Stations {
       const replacement = proposed == null ? undefined : g.legs.get(proposed);
       const runnerLeg = replacement?.from.includes(station) && !replacement.arrives && !replacement.reconciles && !replacement.person;
       const waiting = queued == null ? undefined : g.legs.get(queued);
-      const replaceable = prev && !prev.migrated_queue && !prev.handoff_url && waiting
+      const replaceable = prev && !prev.handoff_url && waiting
         && !waiting.arrives && !waiting.reconciles && !waiting.person
         && !t.next.some((n) => n.leg === queued && ['routed', 'expired', 'course-changed'].includes(n.waiting_on ?? ''));
       // Interim readiness can fill an empty queue on an exact echo, or replace an exhausted
-      // runner leg with an offered one at the recorded station. A migrated queue cannot switch.
+      // runner leg with an offered one at the recorded station. A migrated queue switches only
+      // on an exact echo: a stale post must not replace the leg the upgrade kept (B-120).
       const resume = echoes && queued == null && !g.ends.has(station);
-      const switchExhausted = replaceable
+      const switchExhausted = replaceable && (!prev.migrated_queue || echoes)
         && posted.some((n) => n.leg === queued && n.state === 'waiting' && n.waiting_on === 'exhausted')
         && posted.some((n) => n.leg === proposed && (n.state === 'ready' || (matches && (n.waiting_on === 'owner' || n.waiting_on === 'ci'))));
       // An in-place suspension that left the next leg to sync can leave the old offer in
       // the row (no traversal was recorded). Accept a continuation only on an exact echo.
-      const deferred = replaceable && runnerLeg && echoes && queued !== proposed
+      const deferred = replaceable && !prev.migrated_queue && runnerLeg && echoes && queued !== proposed
         && posted.some((n) => n.leg === proposed && n.state === 'ready')
         && this.rows(`SELECT 1 FROM claims WHERE id = (SELECT MAX(id) FROM claims WHERE ticket_id = ?)
           AND status = 'completed' AND end_reason = ? AND offered_leg = ? AND ended_at_sha = '' AND ended_at >= ?
@@ -357,8 +358,8 @@ export class Stations {
       this.exec(`INSERT INTO ticket_stations (ticket_id, station, path, path_len, to_end, next_leg, next_source, handoff_url, snapshot_sha, observation, changed_at)
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, ...row, sha, observation, at);
     } else if (stored.to_end !== row[3] || stored.next_leg !== st.next_leg || stored.handoff_url !== st.handoff_url) {
-      this.exec('UPDATE ticket_stations SET to_end = ?, next_leg = ?, handoff_url = ?, changed_at = ? WHERE ticket_id = ?',
-        row[3], st.next_leg, st.handoff_url, stored.next_leg === st.next_leg ? stored.changed_at : at, id);
+      this.exec('UPDATE ticket_stations SET to_end = ?, next_leg = ?, handoff_url = ?, changed_at = ?, migrated_queue = ? WHERE ticket_id = ?',
+        row[3], st.next_leg, st.handoff_url, stored.next_leg === st.next_leg ? stored.changed_at : at, stored.next_leg === st.next_leg ? stored.migrated_queue : 0, id);
     }
     // R-BTN-116, R-BTN-167: a person leg's expiry instant. Set when the person leg becomes the
     // queued leg — the row above just changed, or no instant is held yet — counting from this
