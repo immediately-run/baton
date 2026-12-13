@@ -6472,3 +6472,11 @@ session's commands since 00:00 with this log and with GitHub.
   - **B-452 (#662):** answered `review-rounds-10` with `round`, approved by the owner for when the queue was done.
   - **B-186:** the owner's account merged #879 at 11:24, so it now declares B-299, which is closed with its code phase unbuilt. It may never become ready.
 - **Autonomous handling:** B-598 removes the bundle conflicts between such PRs.
+
+## 2026-12-13 12:05 — bering runs CLI 168bb8007
+
+- **Host:** bering
+- **Tickets:** B-522, B-529, B-404, B-116
+- **Why it was needed:** the second half of the runner update in the 11:45 entry.
+- **Resolution:** the old runner finished its legs and exited with code 0 at 12:04. Started `start-runner-168bb800-fha8a8876-c4.sh` at 12:05 with the same executor, capabilities and concurrency. It loaded create-pr version 5 and claimed B-522's queued `run-tests` leg at once, which the old CLI could not do. Draining released B-404, B-522 and B-116 at `fixed`; Baton offers them again. With #871 merged and both runners updated, lifted the hold on B-529 and answered `retry` (condition 1845).
+- **Autonomous handling:** none needed beyond the 10:40 entry.
