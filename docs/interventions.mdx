@@ -6512,3 +6512,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the owner's answer to B-462's `decide-1` (defer) was recorded in Baton at 17:05 and on #564, but `fix-2` only moved the ticket on, and its fix leg ended without declaring the prerequisites. Baton went on to run-tests, which can mark the draft ready. B-509 waited on the closed B-299 for masking that was not built.
 - **Resolution:** on the owner's yes to each, merged #893 (5c32fc6a1, ticket files only, CI green): B-462 waits for B-427 and B-603, B-509 for B-606 in place of B-299. The run-tests leg already running on vltava2 was left to finish.
 - **Autonomous handling:** no ticket yet for a "defer" answer that declares the prerequisites itself.
+
+## 2026-12-13 18:47 — B-371 gets one more review round
+
+- **Host:** bering
+- **Tickets:** B-371 (#653)
+- **Why it was needed:** review round 9 used the granted round and left one blocker: the consent flow hides and rejects the roster claim scope that the spec means to grant.
+- **Resolution:** answered `review-rounds-9` with `round` on the owner's "yes", and commented the scope on #653: that blocker only.
+- **Autonomous handling:** none; a round past the cap is the owner's to give.
