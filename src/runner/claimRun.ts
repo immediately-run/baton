@@ -18,7 +18,7 @@ import { HOST_CHECK_END, HOST_PLACEMENT_END, isPlacementFailure, type HostCheck 
 import { LegChannel, channelPath, type ChannelAnswer, type ChannelRequest } from './channel';
 import { LEG_MASK_ENV, MIN_SECRET_BYTES, createLegMasker, failureDetail, maskLegOutput, maskStderrLine, maskedOutputsJson, namesASecret, refusalDetail, secretValues } from './mask';
 import { END_DETAIL_MAX, isFreeText } from '../core/text';
-import { checkEnd, type Output } from '../core/validate';
+import { checkEnd, type Output, type ScopeReport } from '../core/validate';
 import { checkedOutputs, checkMoveOutputs, decide, refusalKind, runNumber, settleRefusedEnd, shortWaitSpent, waitState } from './protocol';
 import { leaves, passesOf } from '../core/graph';
 import { leaseLostFrom, type PersistedClaim, type StateFile } from './state';
@@ -26,7 +26,7 @@ import { bareTicketId } from '../defaults/ticket-state';
 import { digestOfRead, MARKDOWN_SOURCE } from '../defaults/ticket-versions';
 import type { LocalOrder, LocalQueue, WorkedLeg } from './queue';
 import type { RunnerOptions } from './runner';
-import type { Sidecar } from './sidecar';
+import { timeoutEnd, type Sidecar } from './sidecar';
 import { msg } from './log';
 import type { AdvanceAnswer, ClaimAnswer, NextLegs } from '../shared/runner-wire';
 
@@ -471,7 +471,8 @@ export class ClaimRun {
   }
 
   receiveRelease(id: number, reason: string): void {
-    if (!this.toAck.includes(id)) this.toAck.push(id);
+    // The timeout end itself acknowledges delivery. A dropped end must leave it standing.
+    if (reason !== 'released:leg-timeout' && !this.toAck.includes(id)) this.toAck.push(id);
     this.signalLeg('release', reason);
   }
 
@@ -2186,6 +2187,18 @@ export class ClaimRun {
     };
   }
 
+  private auditEnd(body: Record<string, unknown>): Record<string, unknown> {
+    this.auditLeg();
+    if (this.pendingScope == null) return body;
+    // A refused end's audit was not recorded. Keep it alongside any pushes the hand-off made.
+    const prior = body.scope_exceeded as ScopeReport | undefined;
+    const actions = [...(prior?.actions ?? []), ...this.pendingScope];
+    const dropped = (prior?.dropped ?? 0) + this.scopeOverflow + Math.max(0, actions.length - 16);
+    this.pendingScope = null;
+    this.scopeOverflow = 0;
+    return { ...body, scope_exceeded: { actions: actions.slice(-16), dropped } };
+  }
+
   private async finish(claimId: number, body: Record<string, unknown>, handoff: string | null,
     timeoutHandoff?: () => Promise<string | null>): Promise<ClaimOutcome> {
     // A fence may land while a hook is already in flight. Do not report its result.
@@ -2193,17 +2206,9 @@ export class ClaimRun {
       body = { end_reason: 'released:lease-lost', ...(this.inflight?.leg ? { next: this.inflight.leg } : {}) };
       handoff = null;
     }
-    // B-134: the end is the audit's last read — after the caller's close and hand-off have run
-    // (both always precede this call), so a push either of them made is the leg's, inside the
-    // window, not after it.
-    this.auditLeg();
+    // B-134: audit after close and hand-off, so both hooks' pushes count toward the leg.
+    body = this.auditEnd(body);
     const ticket = this.ticket || (this.inflight?.ticket ?? this.state.get().claim?.ticket_id ?? '');
-    // B-134: the end carries the leg's scope audit the same way — the advance that finished the
-    // leg clears it once it has delivered it — with the count of the actions beyond its
-    // sixteen, parked beside them.
-    if (this.pendingScope != null && body.scope_exceeded === undefined) body = { ...body, scope_exceeded: { actions: this.pendingScope, dropped: this.scopeOverflow } };
-    this.pendingScope = null;
-    this.scopeOverflow = 0;
     // R-BTN-113 (B-4): the end carries the finished leg's session link when this run holds one
     // and the body names none — the belt-and-braces beside the beats, so a run whose landing
     // beat never reached Baton still reports its link on the call that finishes it.
@@ -2217,10 +2222,23 @@ export class ClaimRun {
       if (replacement) this.o.log(`baton: ${ticket}'s outputs were refused (${replacement.detail}) — the leg is given up`);
       return replacement;
     };
-    // The hand-off is over. Save the end and cleanup together before sending either:
-    // a restart can deliver the end and stop the session, but cannot run another hook.
+    // Save the end and cleanup together before sending either. A restart can deliver the
+    // saved end and stop the session, but only the live runner can run the timeout hook.
     this.rememberKeptStop(body);
     let delivered = true;
+    const park = async () => {
+      delivered = false;
+      // Keep the terminal session alive until the sidecar has used or discarded its hook.
+      const resumed = this.sidecar.parkEnd(claimId, body, settle, timeoutHandoff && (async (replacement) => {
+        if (this.claimLost() || leaseLostFrom(this.state.get(), this.o.now())) return replacement;
+        this.signalLeg('release', 'released:leg-timeout');
+        const url = await timeoutHandoff();
+        if (this.claimLost()) return replacement;
+        handoff = url;
+        return this.auditEnd(replacement);
+      }));
+      if (resumed) body = await resumed;
+    };
     try {
       const reply = await this.o.api.end(claimId, body);
       if (reply?.end_reason === 'released:course-changed' || reply?.end_reason === 'released:cannot-finish:transient') body = { ...body, end_reason: reply.end_reason };
@@ -2232,13 +2250,11 @@ export class ClaimRun {
         // A 5xx is a Baton that could not answer, not one that refused: park it like a
         // transport failure, or the orphan path would re-end the claim with another reason.
         this.o.log(`baton: the end of ${ticket} did not reach Baton (${e.message}) — retried on every beat`);
-        this.sidecar.parkEnd(claimId, body, settle);
-        delivered = false;
+        await park();
       } else if (e instanceof BatonRefusal && e.ruleCode === 'leg-timeout' && body.end_reason !== 'released:leg-timeout') {
         // Delivery may win even after close, without the heartbeat reply reaching us yet.
         // Keep the audit and provenance, but do not report the refused leg outcome.
-        const { scope_exceeded, local_order } = body;
-        return await this.finish(claimId, { end_reason: 'released:leg-timeout', scope_exceeded, local_order },
+        return await this.finish(claimId, timeoutEnd(body),
           timeoutHandoff ? await timeoutHandoff() : handoff);
       } else if (e instanceof BatonRefusal && refusalKind(e.ruleCode) === 'contract-output' && !String(body.end_reason).startsWith('released:')) {
         // R-BTN-109: a completed end whose outputs fail its station's entry gives the leg up, as
@@ -2248,8 +2264,7 @@ export class ClaimRun {
         throw e;
       } else {
         this.o.log(`baton: the end of ${ticket} did not reach Baton (${msg(e)}) — retried on every beat`);
-        this.sidecar.parkEnd(claimId, body, settle);
-        delivered = false;
+        await park();
       }
     }
     if (delivered) this.state.forgetKeptEnd(claimId);
