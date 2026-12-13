@@ -6510,7 +6510,7 @@ session's commands since 00:00 with this log and with GitHub.
 - **Host:** bering, vltava2
 - **Tickets:** B-462 (#564), B-509, B-606
 - **Why it was needed:** the owner's answer to B-462's `decide-1` (defer) was recorded in Baton at 17:05 and on #564, but `fix-2` only moved the ticket on, and its fix leg ended without declaring the prerequisites. Baton went on to run-tests, which can mark the draft ready. B-509 waited on the closed B-299 for masking that was not built.
-- **Resolution:** on the owner's yes to each, merged #893 (5c32fc6a1, ticket files only, CI green): B-462 waits for B-427 and B-603, B-509 for B-606 in place of B-299. The run-tests leg already running on vltava2 was left to finish.
+- **Resolution:** on the owner's yes to each, merged #893 (5c32fc6a1, ticket files only, CI green): B-462 waits for B-427 and B-603, B-509 for B-606 in place of B-299. The run-tests leg already running on vltava2 was left to finish. It ended `transient` at 18:54 because main had moved. Correction, 19:00: the sync posts `depends_on` for the course's start leg only, so #893 does not stop B-462's later legs; its reopened `review-question-8` is what blocks it.
 - **Autonomous handling:** no ticket yet for a "defer" answer that declares the prerequisites itself.
 
 ## 2026-12-13 18:47 — B-371 gets one more review round
