@@ -4,27 +4,35 @@
 // forwards the API to the core — through the Durable Object on Cloudflare, through the request
 // queue locally (R-BTN-55). Every response leaves with the security headers.
 import { API_KEY, readCapped, verifyAccess, verifyOwner, verifyRequest, verifySyncCredential, verifyRunner, checkStateChanging, withBody } from './auth';
-import { BatonError, CLIENT_HEADER, NO_STORE, SESSION_COOKIE, VERSIONS_HEADER, clientTooOld, errorResponse, noStore, servedClientVersions, withClientVersions, withSecurityHeaders } from './http';
-import { MAX_DELIVERY, pickDelivery, verifyDelivery } from './webhook';
+import { BatonError, CLIENT_HEADER, NO_STORE, SESSION_COOKIE, VERSIONS_HEADER, clientTooOld, json, noStore, servedClientVersions, withClientVersions, withSecurityHeaders } from './http';
+import { runnerErrorResponse } from './runnerRefusal';
+import { publicJoinKeys } from './legJoin';
+import { pickDelivery, verifyDelivery } from './webhook';
+import { FORGE_NOTIFY_ROUTE, pickForgeNotification, verifyForgeNotification } from './forgeNotify';
+import { forgeSecrets } from './forgeSecrets';
 import { clientVersionOf, compareVersions, maxVersion, parseClientVersions } from '../shared/versions.mjs';
 import { batonNow } from '../shared/baton.mjs';
 import type { Config } from './ports';
-import { ID_SEGMENT, isScreenPath } from './screens';
-import { keyReadable, sessionReadable } from './actions';
-import { checkLogin } from './validate';
+import { ID_SEGMENT, isScreenPath, legacyScreenTarget } from './screens';
+import { keyReadable, sessionReadable, sharedOperatorRoute } from './actions';
+import { routedPath } from './arenaRoutes';
+import { checkLogin, REPOSITORY_ID } from './validate';
 import page from '../dashboard/dist/index.html';
 import style from '../dashboard/dist/app.css';
 import script from '../dashboard/dist/app.js';
+import { FAVICON_SVG } from './brand';
 
 /** How the front reaches the one core (§3): the request carries only the principal headers
  *  the front set. */
 export type Forward = (req: Request) => Promise<Response>;
 
 /** The dashboard's two code assets (B-193): the one bundle `npm run build:ui` builds and this
- *  Worker and the local host embed as text (R-BTN-55) — never Workers assets. */
+ *  Worker and the local host embed as text (R-BTN-55) — never Workers assets — and the tab's
+ *  icon, Baton's mark (src/core/brand.ts). */
 const ASSETS: Record<string, [string, string]> = {
   '/dashboard/app.css': [style, 'text/css; charset=utf-8'],
   '/dashboard/app.js': [script, 'text/javascript; charset=utf-8'],
+  '/dashboard/favicon.svg': [FAVICON_SVG, 'image/svg+xml; charset=utf-8'],
 };
 const PAGE: [string, string] = [page, 'text/html; charset=utf-8'];
 
@@ -134,16 +142,19 @@ async function under(cache: Answer['cache'], run: () => Promise<Response> | Resp
   }
 }
 
-/** R-BTN-73 / R-BTN-95: a forge's notification is a trigger too, and its body is bounded as the
- *  App's is. The route's verification (a GitLab token, a Gitea or GitHub HMAC under the
- *  repository's own secret) is the core's, which B-169 does not build; until it does the route
- *  answers `not-found`, and a body over the cap is `too-large` before anything else is looked at. */
-function forgeNotify(req: Request): Promise<Answer> {
-  return under('private', async () => {
-    if (req.method !== 'POST') throw new BatonError('not-found', 'no such route');
-    await readCapped(req, MAX_DELIVERY, 'too-large');
-    throw new BatonError('not-found', 'no such route: a forge’s notification is not verified yet');
-  });
+function parseDeliveryBody(body: Uint8Array): unknown {
+  try {
+    return JSON.parse(new TextDecoder().decode(body));
+  } catch {
+    return null; // A form-encoded or broken body is not a delivery Baton reads.
+  }
+}
+
+function forwardDelivery(req: Request, to: Forward, parsed: object | null): Promise<Response> | Response {
+  if (!parsed) return new Response(null, { status: 204 });
+  // Escape non-ASCII characters in the header; the core's JSON.parse restores them.
+  const ascii = JSON.stringify(parsed).replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+  return forward(new Request(req.url, { method: 'POST' }), to, { 'X-Baton-Webhook': ascii });
 }
 
 /** R-BTN-73: the GitHub App's delivery — the one route whose credential is GitHub's signature.
@@ -161,23 +172,14 @@ function delivery(req: Request, env: Config, to: Forward): Promise<Answer> {
       if (cutoff !== undefined) headers.set('X-Baton-Webhook-Pending-Until', String(cutoff));
       return new Response(null, { status: 204, headers });
     }
-    let payload: unknown = null;
-    try {
-      payload = JSON.parse(new TextDecoder().decode(body));
-    } catch {
-      // A form-encoded or broken body is not a delivery Baton reads.
-    }
-    const d = pickDelivery(req.headers.get('X-GitHub-Event'), req.headers.get('X-GitHub-Delivery'), payload);
-    if (!d) return new Response(null, { status: 204 });
-    // A header carries bytes only: every character from U+007F up goes as a \u escape, which
-    // the core's JSON.parse turns back into the same value (round 3, 3-A-0).
-    const ascii = JSON.stringify(d).replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
-    return forward(new Request(req.url, { method: 'POST' }), to, { 'X-Baton-Webhook': ascii });
+    return forwardDelivery(req, to, pickDelivery(req.headers.get('X-GitHub-Event'), req.headers.get('X-GitHub-Delivery'), parseDeliveryBody(body)));
   });
 }
 
 async function route(req: Request, env: Config, to: Forward, hasAdmin: () => Promise<boolean>): Promise<Answer> {
-  const { pathname } = new URL(req.url);
+  // §14 *Arena routes* (B-358): `/v1/arenas/…` is routed as `/v1/repositories/…`; `req` goes on
+  // as it came, so the core checks the signature over the path the client signed.
+  const pathname = routedPath(new URL(req.url).pathname);
   if (pathname.startsWith('/v1/sync/')) {
     return under('private', async () => {
       // R-BTN-93: a sync key's signature is pre-checked here like every signed request, and its
@@ -191,7 +193,12 @@ async function route(req: Request, env: Config, to: Forward, hasAdmin: () => Pro
       return forward(req, to, { 'X-Baton-Sync': ascii });
     });
   }
-  if (/^\/v1\/forges\/[^/]+\/notify$/.test(pathname)) return forgeNotify(req);
+  const notify = FORGE_NOTIFY_ROUTE.exec(pathname);
+  if (notify) return under('private', async () => {
+    if (req.method !== 'POST' || !REPOSITORY_ID.test(notify[1])) throw new BatonError('not-found', 'no such route');
+    const { forge, host, body } = await verifyForgeNotification(req, forgeSecrets(env)[notify[1]]);
+    return forwardDelivery(req, to, pickForgeNotification(forge, req.headers, parseDeliveryBody(body), host));
+  });
   if (pathname === '/v1/github/webhook') return delivery(req, env, to);
   if (pathname.startsWith('/v1/courier/')) {
     // R-BTN-80, R-BTN-103: a courier key or a machine key signs; the core checks which.
@@ -200,18 +207,21 @@ async function route(req: Request, env: Config, to: Forward, hasAdmin: () => Pro
       return forwardSigned(req, env, to);
     });
   }
-  if (pathname.startsWith('/v1/forge-scope/')) {
-    return under('private', async () => {
-      if (req.method !== 'GET') throw new BatonError('not-found', 'no such route');
-      if (!isSigned(req)) throw new BatonError('unauthenticated', 'a forge-scope read must be signed');
-      return forwardSigned(req, env, to);
-    });
-  }
   if (pathname === '/v1/probe/readings') {
     // R-BTN-53, R-BTN-101: a probe key signs; the core checks it is one.
     return under('private', async () => {
       if (!isSigned(req)) throw new BatonError('unauthenticated', 'sign with a probe key (R-BTN-13)');
       return forwardSigned(req, env, to);
+    });
+  }
+  if (pathname === '/v1/leg-join/keys') {
+    // R-BTN-113 (B-459): the public halves of the leg-join keys, for a runner host to copy into
+    // Spotter's `join_keys`. No credential: a public key is no secret, and a host reads it
+    // before it holds anything. The private halves never leave the binding.
+    return under('private', async () => {
+      if (req.method !== 'GET' && req.method !== 'HEAD') throw new BatonError('not-found', 'no such route');
+      const res = json(await publicJoinKeys(env.BATON_LEG_JOIN_KEYS));
+      return req.method === 'HEAD' ? new Response(null, { status: res.status, headers: res.headers }) : res;
     });
   }
   if (pathname === '/v1/human-keys') {
@@ -253,10 +263,24 @@ async function route(req: Request, env: Config, to: Forward, hasAdmin: () => Pro
       return forward(req, to, { 'X-Baton-Session': cookie(req, SESSION_COOKIE)! });
     });
   }
+  if (sharedOperatorRoute(req.method, pathname)) {
+    return under('private', async () => {
+      if (isSigned(req)) return forwardSigned(req, env, to);
+      if (req.headers.has('Authorization')) {
+        const apiKey = apiKeyOf(req);
+        if (!apiKey) throw new BatonError('unauthenticated', 'an administrator or owner credential is required');
+        return forward(req, to, { 'X-Baton-Api-Key': apiKey });
+      }
+      const principal = await dashboardPrincipal(req, env, hasAdmin);
+      checkSessionRequest(req, env);
+      checkStateChanging(req, env);
+      return forward(req, to, principal);
+    });
+  }
   // …and a GET whose entry lists a key outside `/v1/admin/*` and `/v1/owner/*` is read as the
   // repository reads are, so a read added to the registry needs no path added here.
   const keyRead = read && !pathname.startsWith('/v1/admin/') && !pathname.startsWith('/v1/owner/') && (keyReadable(pathname) || sessionReadable(pathname));
-  if (keyRead || pathname.startsWith('/v1/runner/') || /^\/v1\/repositories\/[^/]+\/(stats|blocked|board|policy|attestations|conditions|sequences\/[^/]+\/next|tickets\/[^/]+(\/(blocks|history|children|legs\/[^/]+\/runs))?)$/.test(pathname)) {
+  if (keyRead || pathname.startsWith('/v1/runner/') || /^\/v1\/repositories\/[^/]+\/(stats|blocked|board|policy|attestations(?:\/[^/]+)?|conditions|sequences\/[^/]+\/next|tickets\/[^/]+(\/(blocks|history|children|legs\/[^/]+\/runs))?)$/.test(pathname)) {
     return under('private', async () => {
       if (isSigned(req)) return forwardSigned(req, env, to);
       // R-BTN-159: a runner's (or, on the reads, an owner's or administrator's) API key.
@@ -301,6 +325,10 @@ async function route(req: Request, env: Config, to: Forward, hasAdmin: () => Pro
   }
   const located = await conditionRedirect(req, env, to, pathname);
   if (located) return located;
+  const target = req.method === 'GET' || req.method === 'HEAD' ? legacyScreenTarget(pathname) : null;
+  if (target) {
+    return { res: new Response(null, { status: 308, headers: { Location: target + new URL(req.url).search } }), cache: 'public' };
+  }
   if (ASSETS[pathname] || isShell(pathname)) return { res: serve(pathname, req), cache: 'public' };
   // A session's own routes — `/v1/ui/*` — until B-203 retires them with V1's state read: the
   // principal decides whether even the not-found is named (the dashboard's own pages are in the
@@ -399,7 +427,7 @@ export async function front(req: Request, env: Config, to: Forward, hasAdmin: ()
     if (compareVersions(client, served.min) < 0) {
       if (req.body && !req.bodyUsed) req.body.cancel().catch(() => {});
       const e = clientTooOld(client, served.min, served.recommended);
-      return frontResponse(pathname, env, noStore(errorResponse(e.code, e.message, e.extra)));
+      return frontResponse(pathname, env, noStore(runnerErrorResponse(pathname, e.code, e.message, e.extra)));
     }
   }
   try {
@@ -408,7 +436,7 @@ export async function front(req: Request, env: Config, to: Forward, hasAdmin: ()
     // A refused request's body is never read; release it so the runtime does not.
     if (req.body && !req.bodyUsed) req.body.cancel().catch(() => {});
     cache = classOf(e) ?? 'public';
-    res = e instanceof BatonError ? errorResponse(e.code, e.message, e.extra) : errorResponse('internal', 'internal error');
+    res = e instanceof BatonError ? runnerErrorResponse(pathname, e.code, e.message, e.extra) : runnerErrorResponse(pathname, 'internal', 'internal error');
   }
   // R-BTN-197: every response under /v1 carries the versions Baton serves, a refusal included.
   // A forwarded answer carries the core's own — which read the instance's raised `recommended`

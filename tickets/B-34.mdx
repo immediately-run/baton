@@ -3,7 +3,7 @@ title: "B-34 — Interactive legs: a cloud session launched as the asked person,
 id: B-34
 project: baton
 status: available
-updated: 2026-10-20
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -17,13 +17,12 @@ depends_on:
   - B-2
   - B-7
   - B-36
-  - B-58
   - B-70
 ---
 
 **Brief:** the owner, 2026-10-18 (this session): a course's leg can be an interactive agent session, launched with a prompt, that delivers the leg's result (a product definition, a feature specification) and may plan as it goes. Steps toward the end-to-end application course: brief → specification → roadmap → build → test → deploy.
 **Spec:** [BATON_SPEC §8.3](../spec/BATON_SPEC/08-runners.md#sec-8-3) [R-BTN-107](../spec/BATON_SPEC/08-runners.md#sec-8-3) (session mode, `runner:session`), [R-BTN-113](../spec/BATON_SPEC/08-runners.md#sec-8-3) (session links), [R-BTN-123](../spec/BATON_SPEC/08-runners.md#sec-8-3) (fresh sessions); [§6.4](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4) [R-BTN-116](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4) (person legs); [§4.6](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-6) [R-BTN-86](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-6) (child tickets); [§7.1](../spec/BATON_SPEC/07-conditions.md#sec-7-1) [R-BTN-160](../spec/BATON_SPEC/07-conditions.md#sec-7-1) (raising a `notify` condition), [§7.2](../spec/BATON_SPEC/07-conditions.md#sec-7-2) [R-BTN-161](../spec/BATON_SPEC/07-conditions.md#sec-7-2) (bindings, handler tickets, delivery runners), [§7.6](../spec/BATON_SPEC/07-conditions.md#sec-7-6) [R-BTN-165](../spec/BATON_SPEC/07-conditions.md#sec-7-6) (call legs); [§9.3](../spec/BATON_SPEC/09-claims.md#sec-9-3) [R-BTN-44](../spec/BATON_SPEC/09-claims.md#sec-9-3) (hand-off); [§5.5](../spec/BATON_SPEC/05-courses.md#sec-5-5) [R-BTN-109](../spec/BATON_SPEC/05-courses.md#sec-5-5) (entry requirements); [§5.6](../spec/BATON_SPEC/05-courses.md#sec-5-6) [R-BTN-121](../spec/BATON_SPEC/05-courses.md#sec-5-6) (capability types); [§6.6](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6) rule 4. This ticket amends [§6.4](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4), [§8.3](../spec/BATON_SPEC/08-runners.md#sec-8-3) and [§8.4](../spec/BATON_SPEC/08-runners.md#sec-8-4); the amendment is its first deliverable.
-**Depends on:** B-2 (done: rule `chain`), B-7 (person legs and `asks`), B-36 (the assignee), B-58 (bindings and handler tickets, so the link's condition reaches a delivery course), B-70 (`runner:session`). B-47 builds the channel and `session` mode itself.
+**Depends on:** B-2 (done: rule `chain`), B-7 (person legs and `asks`), B-36 (the assignee), ~~B-58 (bindings and handler tickets, so the link's condition reaches a delivery course),~~ B-70 (`runner:session`). B-47 builds the channel and `session` mode itself.
 
 ### Requires
 
@@ -48,7 +47,7 @@ Today a leg is either an agent's, run headlessly to its last output line (the st
    - **A group's first taker holds the rest.** On a group-assigned ticket, the member whose session takes the first interactive leg holds the ticket's later interactive legs until it is reassigned. This is the one rule beyond the capability match.
 3. **Launch.** The runner starts the session with the leg's brief (R-BTN-107) and the course's instructions for the leg. Interactive instructions say: interview the person, write the output to git, have the person confirm it, then end with the `baton-leg-result` block. The heartbeat carries the session's link (R-BTN-113).
 4. ~~**The link reaches the person through a condition, never a notice or courier** (§7: Baton queues no notices for people). The course declares a `notify` type (for example `session-ready`) for the leg. Once the session exists, the runner raises it (R-BTN-160) with the link in the handler ticket's body; a binding (R-BTN-161) sends it to a delivery course such as `deliver` (B-66), whose input carries the ticket's assignee (B-36). Unbound, the raise is only recorded, and the link stays on **Running** (R-BTN-113). The leg waits on its result, never on a delivery.~~
-   **Replaced by an interaction request** ([R-BTN-195](../spec/BATON_SPEC/07-conditions.md#sec-7-1)): once the session's link is reported ([R-BTN-113](../spec/BATON_SPEC/08-runners.md#sec-8-3)), the runner raises `interact`; Baton sets the condition's `url` from the stored link, files no handler ticket, lists it on Needs you, and a delivery runner sends it from Baton's list. No course-declared `notify` type or binding is needed. The leg needs a `deadline_s`; the session ends when the result is posted on the channel, the runner then stopping it ([R-BTN-107](../spec/BATON_SPEC/08-runners.md#sec-8-3)).
+   **Replaced by an interaction request** ([R-BTN-195](../spec/BATON_SPEC/07-conditions.md#sec-7-1)): once the session's link is reported ([R-BTN-113](../spec/BATON_SPEC/08-runners.md#sec-8-3)), the runner raises `interact`; Baton sets the condition's `url` from the stored link, files no handler ticket, lists it on Needs you, and a delivery runner sends it from Baton's list. No course-declared `notify` type or binding is needed. The leg needs a `max_duration`; the session ends when the result is posted on the channel, the runner then stopping it ([R-BTN-107](../spec/BATON_SPEC/08-runners.md#sec-8-3)).
 5. **Absence.** A leg's `"idle": <seconds>`: the session adapter reports the person's last activity, and past the limit the runner suspends the leg with a hand-off document (R-BTN-44). Resuming launches a new session from the hand-off. R-BTN-123's context refresh is off for interactive legs unless the leg sets `max_context`.
 6. **The person's confirmation is the runner's word, not the agent's.** From the provider's session events, the runner records that a message from the person's account came after the output's last write. It reports this as `confirmed_by` on the leg's end. A result without it is a contract failure (`released:cannot-finish:contract-output`). A course that wants stronger proof follows the leg with a person leg answered in git.
 7. **Spawning during the conversation.** Children the session writes git-first, through the source's `file` export, become live at the next snapshot. They may be claimed while the session continues: R-BTN-86 allows a parent and its children to be held at once. An open child blocks its parent only through a call (R-BTN-165), so a course that must wait for them makes the interactive leg a call leg whose run ends `spawned` and settles by its completion table; any other interactive leg's children do not block. Open: should the session see its children's progress read-only? Today the session never talks to Baton. The amendment decides.
@@ -87,3 +86,7 @@ _(2026-11-14: rules re-read: R-BTN-107, R-BTN-113, R-BTN-160, R-BTN-161. R-BTN-1
 _(2026-12-06: rules re-read: R-BTN-116, R-BTN-195)_
 
 _(2026-12-06: rules re-read: R-BTN-160)_
+
+_(2026-12-08: a leg's deadline is `max_duration` (the [complexity review](../docs/review/2026-12-08-complexity-review.mdx), D4; R-BTN-167), so item 2 names it so. B-58 is superseded by the owner's ruling 1 (B-564: no handler course), and item 4 already reaches the person by an interaction request, so B-58 leaves `depends_on`.)_
+
+_(2026-12-08: rules re-read: R-BTN-167, R-BTN-161, R-BTN-195)_

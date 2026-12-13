@@ -3,7 +3,7 @@ title: B-266 — The trusted runner pushes to a host-configured remote and may h
 id: B-266
 project: baton
 status: available
-updated: 2026-11-30
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -28,7 +28,7 @@ order: 142
 ### What to build
 
 1. **Amend R-BTN-182 first, by PR** (done in the spec PR of 2026-11-30, which does not deliver this ticket): the credential that performs a trusted leg's action is held by the trusted runner *or by a gate of its deployment that answers it alone*; Baton's guarantee is unchanged (the trusted domain is still one domain that can land).
-2. **A host setting for where the trusted runner pushes**, read from the runner's environment or its start flags, never from the repository: a git remote URL per registered repository (a unix-socket or loopback URL included), used for every write the CLI makes as a trusted runner — the merge, a proposal's branch, a proposal merge, a foreign-commit reset, a branch deletion, the done ticket's archive change. Reads may use a second URL.
+2. **A host setting for where the trusted runner pushes**, read from the runner's environment or its start flags, never from the repository: a git remote URL per registered repository (a unix-socket or loopback URL included), used for every write the CLI makes as a trusted runner — the merge, a proposal's branch, a proposal merge, a foreign-commit reset, a branch deletion~~, the done ticket's archive change~~. Reads may use a second URL.
 3. **The CLI's behaviour is otherwise the same**: its own checks first, then the push; a refused push is the leg's failure with the remote's message, never retried as another shape.
 
 ### Do not
@@ -65,3 +65,7 @@ _(2026-11-29: ranked 142 in [Baton 0.1](../docs/plans/baton-0-1.mdx), phase C, b
 _(2026-11-30: the amendment (item 1) was split out of PR #504 into a spec PR of its own, at the owner's word, "Split out", in a Claude Code session on bering: merging #504 would have closed this ticket with items 2 and 3 unbuilt. They wait for B-140.)_
 
 _(2026-11-30: rules re-read: R-BTN-182)_
+
+_(2026-12-08: the owner's ruling 2 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), E1 and E2, "Baton closes"; B-557): in a Dibber store that names Baton as its coordinator, Baton's end station closes the ticket and its file stays where it is; no archive move and no `status: done` push follow a merge, and the archive push and its landing-gate shape are deleted, so the archive change leaves item 2's list of trusted-runner writes.)_
+
+_(2026-12-08: rules re-read: R-BTN-184, R-BTN-182)_

@@ -18,6 +18,8 @@ export interface RunnerClaim {
   max_runs: number | null;
   next_backoff_until: number | null;
   session_url: string | null;
+  /** B-459 (R-BTN-113): the running leg reported a Spotter target, so Open leg page mints a join. */
+  session_join?: boolean;
   log_dir: string | null;
   activity: { kind: string; label: string | null; started_at: number } | null;
 }

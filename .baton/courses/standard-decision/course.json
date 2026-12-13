@@ -1,4 +1,9 @@
 {
+  "version": 1,
+  "min_runner_version": 1,
+  "branch_pattern": "claude/{ticket}-*",
+  "protocol_files": [],
+  "facts": [],
   "start": "raised",
   "start_leg": "prepare",
   "end": [
@@ -21,14 +26,24 @@
         "raised"
       ],
       "to": "asked",
-      "label": "Write the decision packet"
+      "label": "Write the decision packet",
+      "requires": {
+        "capabilities": [
+          "runner:ctx:source-course-settings.1"
+        ]
+      }
     },
     "carry-out": {
       "from": [
         "asked"
       ],
       "to": "decided",
-      "label": "Carry the answer out"
+      "label": "Carry the answer out",
+      "requires": {
+        "capabilities": [
+          "runner:ctx:source-course-settings.1"
+        ]
+      }
     }
   }
 }

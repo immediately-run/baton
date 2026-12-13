@@ -1,4 +1,9 @@
 {
+  "version": 1,
+  "min_runner_version": 1,
+  "branch_pattern": "claude/{ticket}-*",
+  "protocol_files": [],
+  "facts": [],
   "start": "reading",
   "start_leg": "decompose",
   "end": [
@@ -25,21 +30,36 @@
         "reading"
       ],
       "to": "drafted",
-      "label": "Draft one child ticket per spec section"
+      "label": "Draft one child ticket per spec section",
+      "requires": {
+        "capabilities": [
+          "runner:ctx:source-course-settings.1"
+        ]
+      }
     },
     "check": {
       "from": [
         "drafted"
       ],
       "to": "checked",
-      "label": "Check the set against the spec"
+      "label": "Check the set against the spec",
+      "requires": {
+        "capabilities": [
+          "runner:ctx:source-course-settings.1"
+        ]
+      }
     },
     "file": {
       "from": [
         "checked"
       ],
       "to": "filed",
-      "label": "File the children, close the request"
+      "label": "File the children, close the request",
+      "requires": {
+        "capabilities": [
+          "runner:ctx:source-course-settings.1"
+        ]
+      }
     }
   }
 }

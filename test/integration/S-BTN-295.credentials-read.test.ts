@@ -81,7 +81,7 @@ describe('S-BTN-295 the grants read, extended (B-199)', () => {
     (before.grants as Row[]).forEach((g, i) => expect(json.grants[i]).toMatchObject(JSON.parse(JSON.stringify(g))));
     (before.owners as Row[]).forEach((o) => expect((json.owners as Row[]).find((x) => x.fingerprint === o.fingerprint)).toMatchObject(JSON.parse(JSON.stringify(o))));
     (before.bars as Row[]).forEach((b, i) => expect(json.bars[i]).toMatchObject(JSON.parse(JSON.stringify(b))));
-    expect(Object.keys(json).sort()).toEqual(['bars', 'dependency_consents', 'grants', 'not_built', 'owners', 'repository', 'server_time', 'settings', 'sync_keys']);
+    expect(Object.keys(json).sort()).toEqual(['arena', 'bars', 'dependency_consents', 'grants', 'not_built', 'owners', 'repository', 'server_time', 'settings', 'sync_keys']);
 
     // 2. The new fields.
     const owners = json.owners as Row[];
@@ -101,7 +101,7 @@ describe('S-BTN-295 the grants read, extended (B-199)', () => {
       { fingerprint: mirrorKey.fingerprint, role: 'mirror', added_by: `admin:${admin.fingerprint}`, added_at: T0 },
       { fingerprint: syncKey.fingerprint, role: 'sync', added_by: `admin:${admin.fingerprint}`, added_at: T0 },
     ]);
-    expect(json.dependency_consents).toEqual([{ repository: 'ops', granted_by: `owner:${docsOwner.fingerprint}`, granted_at: T0 }]);
+    expect(json.dependency_consents).toEqual([{ repository: 'ops', arena: 'ops', granted_by: `owner:${docsOwner.fingerprint}`, granted_at: T0 }]);
 
     // 3. What is not built is named, and no list stands in for it.
     expect(json.not_built).toEqual({ tokens: 'R-BTN-117', mcp_keys: 'B-124', grant_acceptance: 'R-BTN-146', code_repo_consents: 'R-BTN-140' });

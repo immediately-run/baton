@@ -3,7 +3,7 @@ title: "B-15 — The roadmap-pr course adopts the course schema: capability type
 id: B-15
 project: baton
 status: available
-updated: 2026-11-02
+updated: 2026-12-08
 repos:
   - docs
   - baton
@@ -48,14 +48,14 @@ counts retries per ticket, and leaves the independence of `review` to convention
    (`capability_types`, `capability_roles`), which takes it out of the `ROLES` window; once no
    registered course reads through `ROLES`, retire it from docs' `vocabulary.mjs` and run
    `npm run vendor` in baton.
-2. **Independence.** Give `review` a `no_chain_from: ["implement", "fix"]`, and set the docs
-   repository's `required_independence` owner setting to match.
+2. ~~**Independence.** Give `review` a `no_chain_from: ["implement", "fix"]`, and set the docs
+   repository's `required_independence` owner setting to match.~~
 3. **Conditions and retries.** Declare the course's `interrupt` condition types in its
    `conditions` with `retryable` (for example `merge-conflict` `false`, `flaky-test` `true`); a
    provider's capacity reached is a blocked end, not a condition type (R-BTN-126). Give the
    agent legs `retry` policies within the owners' bounds, and throw `LegError(type, message)`
-   from the leg scripts. Once B-66 ships, docs may bind `hitl` and `warning` in its
-   `.baton/baton.json` (R-BTN-161); that is optional here.
+   from the leg scripts. ~~Once B-66 ships, docs may bind `hitl` and `warning` in its
+   `.baton/baton.json` (R-BTN-161); that is optional here.~~
 4. **Fresh context.** Set `max_context` on `implement` and `fix`, and have their scripts report
    context use with `baton leg yield --context`.
 5. **Docs.** Amend `BATON_ROADMAP_PR_COURSE` and `BATON_DOCS_DEPLOYMENT` to match, each with a
@@ -90,3 +90,7 @@ _(2026-11-20: the note of 2026-11-08 is struck. The spec simplification of 2026-
 _(2026-12-06: rules re-read: R-BTN-160)_
 
 _(2026-12-06: rules re-read: R-BTN-122)_
+
+_(2026-12-08: the owner's ruling 7 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), C5, "Drop bars"; B-552): `no_chain_from` retires with required bars and holder `bars`, so item 2 and the description's "gives review no_chain_from" are struck. Ruling 1 (A3): Baton binds no condition (R-BTN-161), `hitl` retires (B-564) and B-66 is superseded, so item 3's binding sentence is struck.)_
+
+_(2026-12-08: rules re-read: R-BTN-106, R-BTN-161, R-BTN-122)_

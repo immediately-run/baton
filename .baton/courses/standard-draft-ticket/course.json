@@ -1,4 +1,9 @@
 {
+  "version": 1,
+  "min_runner_version": 1,
+  "branch_pattern": "claude/{ticket}-*",
+  "protocol_files": [],
+  "facts": [],
   "start": "requested",
   "start_leg": "research",
   "end": [
@@ -24,21 +29,36 @@
         "requested"
       ],
       "to": "researched",
-      "label": "Read the code and the sources"
+      "label": "Read the code and the sources",
+      "requires": {
+        "capabilities": [
+          "runner:ctx:source-course-settings.1"
+        ]
+      }
     },
     "draft": {
       "from": [
         "researched"
       ],
       "to": "drafted",
-      "label": "Write the ticket"
+      "label": "Write the ticket",
+      "requires": {
+        "capabilities": [
+          "runner:ctx:source-course-settings.1"
+        ]
+      }
     },
     "check": {
       "from": [
         "drafted"
       ],
       "to": "filed",
-      "label": "Check it, split it, file it"
+      "label": "Check it, split it, file it",
+      "requires": {
+        "capabilities": [
+          "runner:ctx:source-course-settings.1"
+        ]
+      }
     }
   }
 }

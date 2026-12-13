@@ -1,14 +1,19 @@
+export { FIX_START_SCHEMA } from '../shared/std.mjs';
 import { appendFileSync } from 'node:fs';
-import { REVIEW_QUESTION_SCHEMA, type Output } from '../core/validate';
-import { TICKET_DEPENDENCY_SCHEMA } from '../core/decisionTypes';
+import type { Output } from '../core/validate';
+import type { ResolvedInput } from '../core/contracts';
+import { DEPENDENCY_OUTPUT } from '../core/decisionTypes';
+import { DECISION_TYPE_NAME, FIX_START_SCHEMA, HEAD_QUESTION_SCHEMA, HOST_FLAKY_SCHEMA, OWNER_QUESTION_SCHEMA, REVIEW_QUESTION_SCHEMA, TICKET_DEPENDENCY_SCHEMA } from '../shared/std.mjs';
+import { stdSchema } from '../shared/std.mjs';
+import { validate } from '../shared/schema.mjs';
+import type { CourseSettings } from './repo-source';
 import { legProtocolIds } from './protocol-needs';
 import type { CloseCtx } from './pr-close';
 import type { ClaimAnswer, PostedDecisionAnswer } from '../shared/runner-wire';
-import { HOST_FLAKY_SCHEMA, type HostFlaky } from './host-flaky';
+import type { HostFlaky } from './host-flaky';
 
 
-export const FIX_START_SCHEMA = 'std:git.commit@1';
-type StdOutput = typeof REVIEW_QUESTION_SCHEMA | typeof TICKET_DEPENDENCY_SCHEMA | typeof FIX_START_SCHEMA | typeof HOST_FLAKY_SCHEMA;
+type StdOutput = typeof REVIEW_QUESTION_SCHEMA | typeof TICKET_DEPENDENCY_SCHEMA | typeof FIX_START_SCHEMA | typeof HOST_FLAKY_SCHEMA | typeof HEAD_QUESTION_SCHEMA | typeof OWNER_QUESTION_SCHEMA;
 export const matchesReviewQuestion = (output: Output): boolean => output.schema === REVIEW_QUESTION_SCHEMA;
 
 // The entry point receives the whole wire context (also handed off unchanged to overrides).
@@ -19,7 +24,11 @@ export interface LegWireCtx extends CloseCtx {
   decision_answers?: PostedDecisionAnswer[];
   person_answer?: ClaimAnswer['person_answer'];
   previous_attempts?: ClaimAnswer['previous_attempts'];
-  snapshot?: { sha?: string };
+  forge_pushers?: ClaimAnswer['forge_pushers'];
+  snapshot?: { sha?: string; path?: { leg: string; reached?: string; evidence?: string | null }[] };
+  inputs?: ResolvedInput[];
+  has_decide?: boolean;
+  source_course_settings?: CourseSettings;
   signed_control?: { overrides?: string; agent_command?: string; course?: string };
   signal?: AbortSignal;
   deadline_at?: number;
@@ -50,7 +59,7 @@ function used(leg: string, id: string): void {
 
 type ContextKey = 'checkout' | 'ticket' | 'leg' | 'run_id' | 'snapshot' | 'signed_control' | 'signal' | 'run' | 'passes'
   | 'can_interact' | 'reads_only' | 'review_head' | 'review_store' | 'agent_activity' | 'replay' | 'sourced_course' | 'instructions'
-  | 'deadline_at' | 'runner_host';
+  | 'deadline_at' | 'runner_host' | 'inputs' | 'has_decide' | 'source_course_settings';
 export function protocolCtx<K extends ContextKey>(leg: string, name: K, ctx: LegWireCtx, optional?: 'fallback'): LegWireCtx[K];
 export function protocolCtx(leg: string, name: 'claim.station' | 'claim.nonce' | 'claim.offered_leg', ctx: LegWireCtx): string | undefined;
 export function protocolCtx(leg: string, name: ContextKey | 'claim.station' | 'claim.nonce' | 'claim.offered_leg', ctx: LegWireCtx, optional?: 'fallback') {
@@ -67,9 +76,13 @@ export function protocolOutput(leg: string, id: StdOutput, name: string, value: 
 }
 
 export const questionOutput = (value: unknown) => protocolOutput('create-pr/review', REVIEW_QUESTION_SCHEMA, 'review-question', value);
-export const dependencyOutput = (value: unknown) => protocolOutput('create-pr/implement', TICKET_DEPENDENCY_SCHEMA, 'implement-dependency', value);
+export const dependencyOutput = (value: unknown) => protocolOutput('create-pr/implement', TICKET_DEPENDENCY_SCHEMA, DEPENDENCY_OUTPUT, value);
 export const fixStartOutput = (name: string, value: unknown) => protocolOutput('create-pr/fix', FIX_START_SCHEMA, name, value);
 export const hostFlakyOutput = (value: HostFlaky) => protocolOutput('create-pr/run-tests', HOST_FLAKY_SCHEMA, 'host-flaky', value);
+
+export const ownerQuestionOutput = (leg: string, name: string, question: string) => protocolOutput(leg, OWNER_QUESTION_SCHEMA, name, { question });
+export const gateQuestionOutput = (leg: string, value: unknown) => protocolOutput(leg, HEAD_QUESTION_SCHEMA, 'gate-question', value);
+export const validGateQuestion = (value: unknown) => validate(value, HEAD_QUESTION_SCHEMA, stdSchema).length === 0;
 
 export function standardCtx(leg: string, ctx: LegWireCtx) {
   // Lazy access records the paths the leg actually took, not every field it could read.
@@ -94,9 +107,21 @@ export function standardCtx(leg: string, ctx: LegWireCtx) {
     get reviewStore() { return protocolCtx(leg, 'review_store', ctx, 'fallback'); },
     get activity() { return protocolCtx(leg, 'agent_activity', ctx, 'fallback'); },
     get replayAgainst() { return protocolCtx(leg, 'replay', ctx, 'fallback')?.against; },
+    get isReplay() { return protocolCtx(leg, 'replay', ctx, 'fallback') != null; },
+    get hasDecisionLeg() { return protocolCtx(leg, 'has_decide', ctx, 'fallback'); },
+    get sourceCourseSettings() { return protocolCtx(leg, 'source_course_settings', ctx, 'fallback'); },
+    decisionInput() {
+      used(leg, DECISION_TYPE_NAME);
+      return protocolCtx(leg, 'inputs', ctx, 'fallback')?.find((i) => i.name === 'answer' && i.from_leg === 'decide' && i.schema === DECISION_TYPE_NAME);
+    },
+    reviewQuestionInput() {
+      used(leg, REVIEW_QUESTION_SCHEMA);
+      return protocolCtx(leg, 'inputs', ctx, 'fallback')?.find((i) => i.name === 'review-question' && i.schema === REVIEW_QUESTION_SCHEMA);
+    },
     get sourced() { return protocolCtx(leg, 'sourced_course', ctx); },
     get instructionFile() { return protocolCtx(leg, 'instructions', ctx); },
     decision_answers: ctx.decision_answers, previous_attempts: ctx.previous_attempts,
+    forge_pushers: ctx.forge_pushers,
     displaced: ctx.displaced, evidence: ctx.evidence, graph: ctx.graph,
     default_branch: ctx.default_branch, forge_home: ctx.forge_home, forge_repositories: ctx.forge_repositories,
   };

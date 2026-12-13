@@ -2,8 +2,7 @@ import type { BatonCore } from '../baton';
 import { BatonError, CLIENT_HEADER, json, readJson } from '../http';
 import { SESSION_COOKIE, SESSION_MS } from '../admin';
 import { clientVersionOf } from '../../shared/versions.mjs';
-import { checkBlockedOn, checkSequenceTake, COURSE_ID, SEQUENCE_KIND, TICKET_ID, repositoryOf } from '../validate';
-import { HISTORY_PAGE_MAX } from '../history';
+import { checkSequenceTake, COURSE_ID, SEQUENCE_KIND, repositoryOf } from '../validate';
 import { boardView } from '../views';
 import type { SessionLinkView } from '../links';
 import type { ReadCall, ReadPrincipal } from '../reads/kit';
@@ -92,15 +91,12 @@ export async function sequenceRoute(core: Parameters<typeof authenticated>[0] & 
  */
 export async function repositoryRead(core: BatonCore, req: Request, url: URL, repo: string, who: ReadPrincipal, sessionLink: SessionLinkView, runnerId?: number, offerView?: ReadCall['offerView']): Promise<Response | null> {
   const blocks = /^\/v1\/repositories\/([^/]+)\/tickets\/([^/]+)\/(blocks|prerequisites)$/.exec(url.pathname);
-  const blocked = /^\/v1\/repositories\/([^/]+)\/blocked$/.exec(url.pathname);
-  // R-BTN-81: a ticket's history, read by the principals that may read its blocks (§11).
-  const history = /^\/v1\/repositories\/([^/]+)\/tickets\/([^/]+)\/history$/.exec(url.pathname);
   // B-190 (R-BTN-84, §14): one leg's runs of a ticket, with the inputs replay reads — an
   // owner's or an administrator's read (§11's command tree), never a runner's.
   const runs = /^\/v1\/repositories\/([^/]+)\/tickets\/([^/]+)\/legs\/([^/]+)\/runs$/.exec(url.pathname);
   // R-BTN-194 (B-126): the ticket itself — its filter fields, where it is, who last pushed it
   // and its brief mark — for the same principals; `baton ticket show` prints the provenance first.
-  const show = !blocks && !history && !runs ? /^\/v1\/repositories\/([^/]+)\/tickets\/([^/]+)$/.exec(url.pathname) : null;
+  const show = !blocks && !runs ? /^\/v1\/repositories\/([^/]+)\/tickets\/([^/]+)$/.exec(url.pathname) : null;
   // R-BTN-86 (§4.6, R3-1258): a ticket's children, open and closed, with station and blocked
   // state — the same principals that read its blocks.
   const children = /^\/v1\/repositories\/([^/]+)\/tickets\/([^/]+)\/children$/.exec(url.pathname);
@@ -109,7 +105,7 @@ export async function repositoryRead(core: BatonCore, req: Request, url: URL, re
   const boardRead = /^\/v1\/repositories\/([^/]+)\/board$/.exec(url.pathname);
   // §12.8 (B-145, R-BTN-189): the policy read, for the same principals.
   const policy = /^\/v1\/repositories\/([^/]+)\/policy$/.exec(url.pathname);
-  if (!blocks && !blocked && !history && !show && !boardRead && !policy && !runs && !children) return null;
+  if (!blocks && !show && !boardRead && !policy && !runs && !children) return null;
   const seg = pathSegment;
   // B-192: the caller is resolved and authorized before this is reached (src/core/reads/) —
   // `repo` is live and the principal's to read; a session reads as its role's key does, with
@@ -156,18 +152,6 @@ export async function repositoryRead(core: BatonCore, req: Request, url: URL, re
       ],
     });
   }
-  if (history) {
-    const id = ticketOf(repo, history[2]);
-    const before = url.searchParams.get('before');
-    const limit = url.searchParams.get('limit');
-    const b = before == null ? null : Number(before);
-    const n = limit == null ? 50 : Number(limit);
-    if (b != null && !(Number.isInteger(b) && b > 0)) throw new BatonError('invalid-params', 'before: must be the next_before a page gave');
-    if (!(Number.isInteger(n) && n >= 1 && n <= HISTORY_PAGE_MAX)) throw new BatonError('invalid-params', `limit: must be an integer from 1 to ${HISTORY_PAGE_MAX}`);
-    // B-129: the ended claims' branches and PRs ride with the path (R-BTN-24's records,
-    // pruned) — the PR a ticket's frontmatter lost, so a claimant continues the change.
-    return json({ ...core.history.list(id, b, n), resume: core.claims.resumeOf(id) });
-  }
   if (runs) {
     const id = ticketOf(repo, runs[2]);
     const leg = seg(runs[3]);
@@ -193,15 +177,7 @@ export async function repositoryRead(core: BatonCore, req: Request, url: URL, re
     }
     return json(core.blocks.blocksOf(id, runner));
   }
-  const on = url.searchParams.get('on');
-  if (on == null) {
-    const cursor = url.searchParams.get('cursor');
-    if (cursor != null && !(TICKET_ID.test(cursor) && repositoryOf(cursor) === repo)) throw new BatonError('invalid-params', 'cursor: must be the next_cursor a page gave');
-    return json(core.blocks.blockedAll(repo, cursor));
-  }
-  const t = url.searchParams.get('transitive');
-  if (t != null && t !== '1' && t !== '0') throw new BatonError('invalid-params', 'transitive: must be 1 or 0');
-  return json(core.blocks.blockedOn(repo, checkBlockedOn(on), t === '1'));
+  return null;
 }
 
 /** The versioned policy and its current guarantees (R-BTN-189). */

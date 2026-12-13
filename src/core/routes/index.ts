@@ -1,15 +1,17 @@
 import type { BatonCore } from '../baton';
-import { BatonError, errorResponse, json, readJson } from '../http';
+import { BatonError, json, readJson } from '../http';
+import { runnerErrorResponse } from '../runnerRefusal';
 import { dispatchRead } from '../reads';
 import { adminRoute } from './admin';
 import { admitsBreakGlass, attestationRoute, dashboardSessionRoute, humanKeysRoute, ownerRoute } from './owner';
 import { operatorRoute } from './operator';
 import { authenticated, dashboardPrincipal, personPrincipal } from './principal';
 import { publicRoute, sequenceRoute } from './public';
-import { courierRoute, forgeScopeRoute, probeRoute, runnerPrincipal, runnerRoute } from './runner';
+import { courierRoute, probeRoute, runnerPrincipal, runnerRoute } from './runner';
 import { RegistrationTokens } from '../registrationTokens';
 import { requireOwnerWrite } from './kit';
 import { syncPrincipal, syncRoute } from './sync';
+import { sharedOperatorRoute } from '../actions';
 
 export async function dispatchRoute(core: BatonCore, req: Request, url: URL, polling: boolean): Promise<Response> {
   try {
@@ -25,7 +27,7 @@ export async function dispatchRoute(core: BatonCore, req: Request, url: URL, pol
     // mirrors catch up before the seal. A person's attestation is an owner's write.
     if (core.ownerState.frozenAt() != null) {
       const ownerWrite = (req.method === 'POST' || req.method === 'PUT')
-        && (url.pathname === '/v1/register' || url.pathname.startsWith('/v1/owner/') || /^\/v1\/repositories\/[^/]+\/attestations$/.test(url.pathname));
+        && (url.pathname === '/v1/register' || url.pathname === '/v1/human-keys' || url.pathname.startsWith('/v1/owner/') || /^\/v1\/repositories\/[^/]+\/attestations$/.test(url.pathname));
       if (ownerWrite) throw new BatonError('frozen', 'this Baton is frozen for a move: owner writes are refused until it is unfrozen or sealed (R-BTN-88)');
     }
 
@@ -35,6 +37,15 @@ export async function dispatchRoute(core: BatonCore, req: Request, url: URL, pol
     if (req.method === 'POST' && path === '/v1/human-keys') return await humanKeysRoute(core, req);
     const read = await dispatchRead({ core, store: core.store, sql: (q, ...p) => core.sql(q, ...p), now: () => core.now(), config: core.config }, req, url);
     if (read) return read;
+    if (sharedOperatorRoute(req.method, path)) {
+      if (req.headers.has('X-Baton-Signed') || req.headers.has('X-Baton-Api-Key')) {
+        const principal = await personPrincipal(core, req);
+        if (!principal.administrator) requireOwnerWrite(core.ownerState);
+        return (await operatorRoute(core, principal.req, url, principal.cred, principal.administrator ? 'administrator' : 'owner', true))!;
+      }
+      const owner = await dashboardPrincipal(core.admin, req);
+      return (await operatorRoute(core, req, url, owner, 'session', true))!;
+    }
     if (path.startsWith('/v1/admin/') || path.startsWith('/v1/owner/')) {
       const breakGlass = admitsBreakGlass(req.method, path) && req.headers.has('X-Baton-Signed') ? await core.humanBreakGlass() : undefined;
       const principal = await personPrincipal(core, req, breakGlass);
@@ -70,7 +81,6 @@ export async function dispatchRoute(core: BatonCore, req: Request, url: URL, pol
       const body = await readJson(caller.req);
       return json(await new RegistrationTokens(core.store, () => core.now()).register(token, body, caller.cred, await core.admin.registrationKeyInUse(), () => requireOwnerWrite(core.ownerState)));
     }
-    if (req.method === 'GET' && path.startsWith('/v1/forge-scope/')) return await forgeScopeRoute(core, req, path);
     const probe = await probeRoute(core, req, url);
     if (probe) return probe;
     const runner = await runnerPrincipal(core, req);
@@ -80,7 +90,7 @@ export async function dispatchRoute(core: BatonCore, req: Request, url: URL, pol
   } catch (e) {
     // Drain an unread body so the forwarded stream completes before the response does.
     if (req.body && !req.bodyUsed) await req.arrayBuffer().catch(() => {});
-    if (e instanceof BatonError) return errorResponse(e.code, e.message, e.extra);
+    if (e instanceof BatonError) return runnerErrorResponse(url.pathname, e.code, e.message, e.extra, core.now());
     throw e;
   }
 }

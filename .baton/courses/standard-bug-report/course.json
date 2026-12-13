@@ -1,4 +1,9 @@
 {
+  "version": 1,
+  "min_runner_version": 1,
+  "branch_pattern": "claude/{ticket}-*",
+  "protocol_files": [],
+  "facts": [],
   "start": "reported",
   "start_leg": "trace",
   "end": [
@@ -36,14 +41,24 @@
         "reported"
       ],
       "to": "traced",
-      "label": "Trace the symptom to a cause"
+      "label": "Trace the symptom to a cause",
+      "requires": {
+        "capabilities": [
+          "runner:ctx:source-course-settings.1"
+        ]
+      }
     },
     "origin": {
       "from": [
         "traced"
       ],
       "to": "explained",
-      "label": "Trace the cause to its origin"
+      "label": "Trace the cause to its origin",
+      "requires": {
+        "capabilities": [
+          "runner:ctx:source-course-settings.1"
+        ]
+      }
     },
     "dedupe": {
       "from": [
@@ -53,21 +68,36 @@
         "new-cause",
         "duplicate"
       ],
-      "label": "Dedupe by cause"
+      "label": "Dedupe by cause",
+      "requires": {
+        "capabilities": [
+          "runner:ctx:source-course-settings.1"
+        ]
+      }
     },
     "file": {
       "from": [
         "new-cause"
       ],
       "to": "ticketed",
-      "label": "File the fix ticket"
+      "label": "File the fix ticket",
+      "requires": {
+        "capabilities": [
+          "runner:ctx:source-course-settings.1"
+        ]
+      }
     },
     "fold": {
       "from": [
         "duplicate"
       ],
       "to": "folded",
-      "label": "Fold into the existing ticket"
+      "label": "Fold into the existing ticket",
+      "requires": {
+        "capabilities": [
+          "runner:ctx:source-course-settings.1"
+        ]
+      }
     },
     "prevent": {
       "from": [
@@ -75,7 +105,12 @@
         "folded"
       ],
       "to": "closed",
-      "label": "Weigh prevention"
+      "label": "Weigh prevention",
+      "requires": {
+        "capabilities": [
+          "runner:ctx:source-course-settings.1"
+        ]
+      }
     }
   }
 }

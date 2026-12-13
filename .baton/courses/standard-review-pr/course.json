@@ -1,4 +1,11 @@
 {
+  "version": 2,
+  "min_runner_version": 2,
+  "branch_pattern": "claude/{ticket}-*",
+  "protocol_files": [],
+  "facts": [
+    "prs"
+  ],
   "start": "requested",
   "start_leg": "review",
   "end": [
@@ -33,7 +40,12 @@
         "changes-requested"
       ],
       "max_runs": 3,
-      "label": "Review round"
+      "label": "Review round",
+      "requires": {
+        "capabilities": [
+          "runner:ctx:source-course-settings.1"
+        ]
+      }
     },
     "conclude": {
       "from": [
@@ -41,7 +53,12 @@
         "changes-requested"
       ],
       "to": "concluded",
-      "label": "Summarise and stop"
+      "label": "Summarise and stop",
+      "requires": {
+        "capabilities": [
+          "runner:ctx:source-course-settings.1"
+        ]
+      }
     },
     "approved-by-hand": {
       "from": [
@@ -66,6 +83,11 @@
           "approved": null,
           "concluded": null
         }
+      },
+      "requires": {
+        "capabilities": [
+          "runner:ctx:source-course-settings.1"
+        ]
       }
     }
   }

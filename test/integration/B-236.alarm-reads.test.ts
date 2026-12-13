@@ -153,12 +153,16 @@ describe('B-236 the alarm reads through indexes', () => {
   it.runIf(HOST === 'cloudflare')("a tick's rows_read is at most 101 on a production-sized state", async () => {
     await setClock(T0 + 180_000);
     const log = await capture(() => tick());
-    const queue = (sql: string) => /queue_claim_observations|queue_refusals|runner_starvation|baton\.no-runner|baton\.unclaimable/.test(sql);
-    const read = log.filter((l) => !queue(l.sql)).reduce((n, l) => n + (l.cursor.rowsRead ?? 0), 0);
+    const queue = (sql: string) => /queue_claim_observations|queue_refusals|queue_health_episodes|baton\.queue-health/.test(sql);
+    const lapse = (sql: string) => /FROM attestations WHERE lapses_at/.test(sql);
+    const read = log.filter((l) => !queue(l.sql) && !lapse(l.sql)).reduce((n, l) => n + (l.cursor.rowsRead ?? 0), 0);
+    const lapseReads = log.filter((l) => lapse(l.sql)).reduce((n, l) => n + (l.cursor.rowsRead ?? 0), 0);
     const queueReads = log.filter((l) => queue(l.sql)).reduce((n, l) => n + (l.cursor.rowsRead ?? 0), 0);
     const top = log.filter((l) => (l.cursor.rowsRead ?? 0) > 0).map((l) => `${l.cursor.rowsRead} ${l.sql.replace(/\s+/g, ' ').slice(0, 220)}`);
     // The R-BTN-10 overdue-end range adds one index probe when nothing is due.
     expect(read, top.join('\n')).toBeLessThanOrEqual(101);
+    // R-BTN-181 adds at most two index probes: due work evidence and the next deadline.
+    expect(lapseReads, top.join('\n')).toBeLessThanOrEqual(2);
     // Queue-health reconciliation has a separate steady-state budget: no evidence and a live fleet.
     expect(queueReads, top.join('\n')).toBeLessThanOrEqual(15);
   });

@@ -3,7 +3,7 @@ title: "B-75 — Agents rewriting git can neither clear a hold nor buy runs: cor
 id: B-75
 project: baton
 status: available
-updated: 2026-11-02
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -17,8 +17,6 @@ owns: {}
 prs: []
 depends_on:
   - B-56
-  - B-64
-  - B-66
   - B-76
 ---
 
@@ -36,8 +34,8 @@ through Baton's own authenticated surfaces, the handler delivering a deep link t
 [§9.3](../spec/BATON_SPEC/09-claims.md#sec-9-3) [R-BTN-63](../spec/BATON_SPEC/05-courses.md#sec-5-3) (Baton's traversal record counts), [R-BTN-85](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-7) ([§4.7](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-7), `path-rewritten`), [R-BTN-122](../spec/BATON_SPEC/07-conditions.md#sec-7-4)
 ([§7.4](../spec/BATON_SPEC/07-conditions.md#sec-7-4), attempts), [R-BTN-58](../spec/BATON_SPEC/11-people.md#sec-11-2) ([§11.2](../spec/BATON_SPEC/11-people.md#sec-11-2), owner keys), [R-BTN-13](../spec/BATON_SPEC/11-people.md#sec-11-1) ([§11.1](../spec/BATON_SPEC/11-people.md#sec-11-1), SSH key format); Decisions
 (2026-10-20).
-**Depends on:** B-56 (core conditions and `owner resolve`), B-64 (handler tickets of core conditions
-through the outbox), B-66 (the standard handler courses that deliver the link), B-76 (owners' dashboard sessions).
+**Depends on:** B-56 (core conditions and `owner resolve`), ~~B-64 (handler tickets of core conditions
+through the outbox), B-66 (the standard handler courses that deliver the link),~~ B-76 (owners' dashboard sessions).
 
 ### Requires
 
@@ -51,9 +49,10 @@ agent that rewrote a ticket's history could buy its legs more runs.
 
 ### What to build
 
-1. **Answers only in Baton.** Core never reads a core condition's handler output or file answer
+1. **Answers only in Baton.** ~~Core never reads a core condition's handler output or file answer
    for the condition. The outbox's `handler` entry for a `baton.*` condition carries the
-   condition id, and the handler's input and message carry `resolve_url`
+   condition id, and the handler's input and message carry `resolve_url`~~ Nothing in git is read
+   for a `baton.*` condition (R-BTN-163); its entry carries its resolve page
    (`https://<origin>/conditions/<condition_id>`). The dashboard's Resolve page shows the condition
    and its restarts; choosing one is `owner.resolve` for a signed-in owner of the repository or an
    administrator, through `authorize` (R-BTN-129); signed out, it asks for sign-in and returns.
@@ -72,8 +71,8 @@ agent that rewrote a ticket's history could buy its legs more runs.
 
 ### Tests
 
-- S-BTN-131 extended: a bound `baton.retries` answered `retry` in its handler's file (read for
-  nothing, the hold kept); the handler's message links `/conditions/<id>`; resolved there by a
+- S-BTN-131 extended: ~~a bound `baton.retries` answered `retry` in its handler's file (read for
+  nothing, the hold kept); the handler's message links `/conditions/<id>`;~~ a `baton.retries` resolved at `/conditions/<id>` by a
   signed-in owner; the page refused to a runner key and to another repository's owner.
 - Unit: the traversal counts across a course rename; a force-pushed history with fewer runs logs
   `path-rewritten` and the leg is still refused at `max_runs`.
@@ -94,3 +93,9 @@ _(2026-12-06: rules re-read: R-BTN-163)_
 _(2026-12-06: rules re-read: R-BTN-63)_
 
 _(2026-12-06: rules re-read: R-BTN-122)_
+
+_(2026-12-08: the owner's ruling 1 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), A3): no condition has a handler course or ticket (R-BTN-161), and Baton files none for a `baton.*` condition (R-BTN-163), so item 1's handler entry and message and the bound-handler test case are struck, and B-66 (superseded) and B-64's handler half leave the dependencies; B-64 stays in `depends_on` for the outbox. The `/conditions/<id>` resolve page is what remains of item 1 (R-BTN-163 already answers it with `302`). B-544 makes every Needs-you entry answered by `resolve`: read item 1 against it.)_
+
+_(2026-12-08: rules re-read: R-BTN-161, R-BTN-163)_
+
+_(2026-12-08: B-64 is superseded and nothing left here uses the outbox, so B-64 leaves `depends_on`.)_

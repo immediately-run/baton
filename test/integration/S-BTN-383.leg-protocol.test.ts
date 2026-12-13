@@ -10,7 +10,7 @@ it('S-BTN-383: rule 4 matches protocol needs at offer and advance', async () => 
   git.registry = [{ ...original, course: { ...file, legs: { ...file.legs,
     review: { ...file.legs.review, requires: { capabilities: [capability] } },
   } } }];
-  expect((await git.post()).status).toBe(200);
+  expect((await git.postWithHistory(['OPEN'])).status).toBe(200);
   await cutover();
   const old = await register('vm-a');
   const upgraded = await register('vm-b', { capabilities: ['agent-venue', capability] });

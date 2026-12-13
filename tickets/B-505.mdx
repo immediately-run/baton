@@ -18,7 +18,7 @@ prs: []
 depends_on: []
 ---
 
-**Brief:** the owner, 2026-12-05 (in a Claude Code session), choosing how git reaches Fieldhouse's forge gate after a review found that a `url.<gate>.insteadOf` rewrite makes `git remote get-url origin` print the gate's URL, so the CLI would misread every home it derives from a remote: "No rewrites, gate URLs" — checkouts name the gate, and the CLI maps it back.
+**Brief:** the owner, 2026-12-05 (in a Claude Code session), choosing how git reaches Fieldhouse's forge gate after a review found that a `url.<gate>.insteadOf` rewrite makes `git remote get-url origin` print the gate's URL, so the CLI would misread every arena it derives from a remote: "No rewrites, gate URLs" — checkouts name the gate, and the CLI maps it back.
 
 **Spec:** [BATON_SPEC §3.4](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4) ([R-BTN-369](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4), *Git*), [BATON_SPEC §8.4](../spec/BATON_SPEC/08-runners.md#sec-8-4) ([R-BTN-144](../spec/BATON_SPEC/08-runners.md#sec-8-4): the runner removes the third variable). Scenario [S-BTN-387](../spec/BATON_SPEC/15-verification.md#scenarios). FIELDHOUSE_SPEC R-FH-91 (a session's and a runner's checkouts name the gate).
 

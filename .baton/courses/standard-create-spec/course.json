@@ -1,4 +1,11 @@
 {
+  "version": 2,
+  "min_runner_version": 2,
+  "branch_pattern": "claude/{ticket}-*",
+  "protocol_files": [],
+  "facts": [
+    "prs"
+  ],
   "start": "requested",
   "start_leg": "converse",
   "end": [
@@ -31,7 +38,12 @@
         "requested"
       ],
       "to": "spec-open",
-      "label": "Design the specification with the owner"
+      "label": "Design the specification with the owner",
+      "requires": {
+        "capabilities": [
+          "runner:ctx:source-course-settings.1"
+        ]
+      }
     },
     "review": {
       "from": [
@@ -39,7 +51,12 @@
       ],
       "to": "reviewed",
       "max_runs": 4,
-      "label": "Adversarial review round"
+      "label": "Adversarial review round",
+      "requires": {
+        "capabilities": [
+          "runner:ctx:source-course-settings.1"
+        ]
+      }
     },
     "address": {
       "from": [
@@ -47,14 +64,24 @@
       ],
       "to": "spec-open",
       "max_runs": 3,
-      "label": "Address the blocking findings with the owner"
+      "label": "Address the blocking findings with the owner",
+      "requires": {
+        "capabilities": [
+          "runner:ctx:source-course-settings.1"
+        ]
+      }
     },
     "adjudicate": {
       "from": [
         "reviewed"
       ],
       "to": "adjudicated",
-      "label": "Reproduce the findings left open"
+      "label": "Reproduce the findings left open",
+      "requires": {
+        "capabilities": [
+          "runner:ctx:source-course-settings.1"
+        ]
+      }
     },
     "merge": {
       "from": [
@@ -62,7 +89,12 @@
         "adjudicated"
       ],
       "to": "merged",
-      "label": "Merge and close the ticket"
+      "label": "Merge and close the ticket",
+      "requires": {
+        "capabilities": [
+          "runner:ctx:source-course-settings.1"
+        ]
+      }
     },
     "opened-by-hand": {
       "from": [
@@ -111,6 +143,11 @@
           "reviewed": "merge",
           "merged": null
         }
+      },
+      "requires": {
+        "capabilities": [
+          "runner:ctx:source-course-settings.1"
+        ]
       }
     }
   }

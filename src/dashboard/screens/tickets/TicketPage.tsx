@@ -21,6 +21,7 @@ import type { ScreenProps } from '../contract';
 import { Chips, LeaseBar, RunnerLink, StateMark, TicketLink, localOf, reasonOf, reasonTone } from './parts';
 import { AcknowledgeFinding, TicketControls } from './TicketControls';
 import type { Block, BlocksAnswer, ChildrenAnswer, HistoryAnswer, HistoryRow, LegRun, RunsAnswer, TicketShow } from './types';
+import { provenanceLabel, PROVENANCE_LIMIT } from '../../../shared/provenanceLabel.mjs';
 import './tickets.css';
 
 const dash = <span className="mut">—</span>;
@@ -51,6 +52,7 @@ function Pointers({ list }: { list: unknown }) {
 
 function Head({ t, repository }: { t: TicketShow; repository: string }) {
   const lw = t.last_written_by;
+  const label = provenanceLabel(lw);
   const reason = reasonOf(t, repository);
   return (
     <>
@@ -59,6 +61,7 @@ function Head({ t, repository }: { t: TicketShow; repository: string }) {
         ['Course', <Text mono value={t.course ?? t.course_id ?? '—'} />],
         ['Tags', <Chips names={t.tags ?? []} empty="none" />],
         ['Requires', <Chips names={t.requires ?? []} unmet={t.requires_unmet} empty="none" />],
+        ...(t.waits_for?.length ? [['Waits for', <>{t.waits_for.map((id, i) => <span key={id}>{i ? ', ' : ''}<TicketLink id={id} repository={repository} /></span>)} to be done before any leg can start.</>] as const] : []),
         ['Parent', t.parent ? <TicketLink id={t.parent} repository={repository} /> : dash],
         ['On the forge', t.web_url ? <ExtLink href={t.web_url} showHost><Text mono value={t.path ?? t.web_url} /></ExtLink> : <span className="mut">{t.path ? <Text mono value={t.path} /> : 'no forge page'}</span>],
         ['Last written by', lw ? (
@@ -66,7 +69,7 @@ function Head({ t, repository }: { t: TicketShow; repository: string }) {
             <Text value={lw.pusher ?? '—'} />
             {lw.commit ? <span className="mut"> at <Text mono value={shortSha(lw.commit)} /></span> : null}
             {lw.at != null ? <span className="mut"> · <RelTime at={lw.at} /></span> : null}
-            {lw.human === true ? <span className="chip tk-flag">human</span> : null}
+            {label ? <><span className="chip tk-flag">{label}</span>{' '}<span className="mut">{PROVENANCE_LIMIT}</span></> : null}
           </>
         ) : <span className="mut">no one Baton could name</span>],
         ['Overrides', <>{t.overrides?.expedite ? <span className="chip">expedite</span> : null}{t.overrides?.hold ? <span className="chip">hold</span> : null}{!t.overrides?.expedite && !t.overrides?.hold ? <span className="mut">none</span> : null}</>],
@@ -118,7 +121,7 @@ function ClaimSection({ t, repository }: { t: TicketShow; repository: string }) 
             ['Lease', <LeaseBar from={c.claimed_at} to={c.lease_ends_at} />],
             ['Deadline', c.deadline_at != null ? <><UtcTime at={c.deadline_at} /> <span className="mut">(<RelTime at={c.deadline_at} />)</span></> : <span className="mut">none</span>],
             ['Attempt', <><Text value={c.attempt} /> of <Text value={c.max_runs} />{c.next_backoff_until != null ? <span className="mut"> · backing off until <UtcTime at={c.next_backoff_until} /></span> : null}</>],
-            ['Session', c.session_url ? <ExtLink href={c.session_url} kind="session" showHost /> : <span className="mut">none reported</span>],
+            ['Session', c.session_url ? <ExtLink href={c.session_url} kind="session" showHost join={c.session_join === true ? c.claim_id : null} /> : <span className="mut">none reported</span>],
             ['Log directory', c.log_dir ? <Text mono value={c.log_dir} /> : <span className="mut">none set</span>],
           ]} />
           {c.leg ? <p className="tp-cli"><CliLine>baton leg log {local} {c.leg}</CliLine></p> : null}

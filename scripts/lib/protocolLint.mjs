@@ -1,9 +1,11 @@
 import { PROTOCOL } from '../../src/shared/protocol.mjs';
 
+import * as standardSchemas from '../../src/shared/std.mjs';
+
 const entries = Object.values(PROTOCOL);
 const ctxKeys = new Set(entries.filter((e) => e.kind === 'ctx').map((e) => e.name.split('.')[0]));
 const stdIds = new Set(entries.filter((e) => e.kind === 'std').map((e) => e.id));
-const stdConstant = /^(?:REVIEW_QUESTION_SCHEMA|TICKET_DEPENDENCY_SCHEMA|FIX_START_SCHEMA)$/;
+const stdConstants = new Set(Object.entries(standardSchemas).filter(([, id]) => stdIds.has(id)).map(([name]) => name));
 const rawType = /^(?:LegWireCtx|CloseCtx)$/;
 const keyOf = (node, computed) => !computed && node.type === 'Identifier' ? node.name
   : node.type === 'Literal' ? node.value : node.type === 'TemplateLiteral' && !node.expressions.length ? node.quasis[0].value.cooked : null;
@@ -71,7 +73,7 @@ export const protocolLint = {
           if (p.type === 'RestElement') notePattern(p.argument, isRaw);
           else {
             const key = keyOf(p.key, p.computed);
-            if (stdConstant.test(key ?? '')) reads.push(() => report(p));
+            if (stdConstants.has(key ?? '')) reads.push(() => report(p));
             else if (ctxKeys.has(key)) reads.push(() => { if (isRaw()) report(p); });
           }
         }
@@ -91,11 +93,11 @@ export const protocolLint = {
       CallExpression(node) { calls.push(node); },
       MemberExpression(node) {
         const key = keyOf(node.property, node.computed);
-        if (stdConstant.test(key ?? '')) report(node);
+        if (stdConstants.has(key ?? '')) report(node);
         else if (ctxKeys.has(key)) reads.push(() => { if (raw(node.object)) report(node); });
       },
       Identifier(node) {
-        if (stdConstant.test(node.name) && node.parent.type === 'ImportSpecifier' && node === node.parent.imported) report(node);
+        if (stdConstants.has(node.name) && node.parent.type === 'ImportSpecifier' && node === node.parent.imported) report(node);
       },
       Literal(node) { if (stdIds.has(node.value)) report(node); },
       TemplateLiteral(node) { if (stdIds.has(keyOf(node, true))) report(node); },

@@ -1,9 +1,19 @@
 {
+  "version": 7,
+  "min_runner_version": 3,
+  "branch_pattern": "claude/{ticket}-*",
+  "protocol_files": [],
+  "facts": [
+    "prs"
+  ],
+  "test_rerun": {
+    "timeout": "Test timed out in \\d+ms"
+  },
   "start": "filed",
   "start_leg": "implement",
   "end": [
     "merged",
-    "archived"
+    "confirmed"
   ],
   "short_waits": [
     "ci"
@@ -33,9 +43,6 @@
     },
     "confirmed": {
       "label": "Already delivered, confirmed by a person"
-    },
-    "archived": {
-      "label": "Confirmed ticket archived"
     }
   },
   "legs": {
@@ -55,11 +62,13 @@
       },
       "requires": {
         "capabilities": [
+          "runner:ctx:source-course-settings.1",
           "runner:std:ticket-dependency.1"
         ]
       }
     },
     "run-tests": {
+      "version": 1,
       "from": [
         "pr-open",
         "fixed",
@@ -76,12 +85,37 @@
       "max_runs": 30,
       "autonomous": true,
       "label": "Run the deterministic tests",
+      "max_queue": 15,
+      "inputs": {
+        "answer": {
+          "from": "decide.answer",
+          "required": false
+        }
+      },
+      "outputs": {
+        "gate-question": {
+          "schema": "std:head-question@1",
+          "required": false
+        },
+        "gate-unavailable": {
+          "schema": "std:owner-question@1",
+          "required": false
+        },
+        "host-flaky": {
+          "schema": "std:host-flaky@1",
+          "required": false
+        }
+      },
       "requires": {
         "capabilities": [
+          "runner:ctx:source-course-settings.1",
           "runner:result:finished-self-loop.1",
           "runner:ctx:deadline-at.1",
           "runner:ctx:runner-host.1",
-          "runner:std:host-flaky.1"
+          "runner:std:host-flaky.1",
+          "runner:ctx:has-decide.1",
+          "runner:std:owner-question.1",
+          "runner:std:head-question.1"
         ]
       }
     },
@@ -95,8 +129,16 @@
       "max_runs": 8,
       "autonomous": true,
       "label": "Review round",
+      "outputs": {
+        "review-question": {
+          "schema": "std:review-question@1",
+          "required": false
+        }
+      },
       "requires": {
         "capabilities": [
+          "runner:ctx:source-course-settings.1",
+          "runner:ctx:has-decide.1",
           "runner:std:review-question.1"
         ]
       }
@@ -108,7 +150,12 @@
       "to": "reviewed",
       "max_runs": 30,
       "autonomous": true,
-      "label": "Review the merge conflict resolution"
+      "label": "Review the merge conflict resolution",
+      "requires": {
+        "capabilities": [
+          "runner:ctx:source-course-settings.1"
+        ]
+      }
     },
     "fix": {
       "from": [
@@ -124,9 +171,23 @@
       "max_runs": 30,
       "max_duration": 10800,
       "label": "Fix or answer the findings",
+      "needs_person": "decide",
+      "inputs": {
+        "answer": {
+          "from": "decide.answer",
+          "required": false
+        },
+        "review-question": {
+          "from": "review.review-question",
+          "required": false
+        }
+      },
       "requires": {
         "capabilities": [
-          "runner:ctx:claim-offered-leg.1"
+          "runner:ctx:source-course-settings.1",
+          "runner:ctx:claim-offered-leg.1",
+          "runner:std:review-question.1",
+          "runner:ctx:has-decide.1"
         ]
       }
     },
@@ -137,9 +198,16 @@
       ],
       "to": "adjudicated",
       "autonomous": true,
-      "label": "The owner answers the last round"
+      "label": "The owner answers the last round",
+      "max_queue": 8,
+      "requires": {
+        "capabilities": [
+          "runner:ctx:source-course-settings.1"
+        ]
+      }
     },
     "merge": {
+      "version": 1,
       "from": [
         "reviewed",
         "adjudicated"
@@ -152,37 +220,27 @@
       "max_runs": 30,
       "autonomous": true,
       "label": "Merge and close the ticket",
+      "max_queue": 6,
+      "inputs": {
+        "answer": {
+          "from": "decide.answer",
+          "required": false
+        }
+      },
+      "outputs": {
+        "merge-question": {
+          "schema": "std:owner-question@1",
+          "required": false
+        }
+      },
       "requires": {
         "capabilities": [
-          "runner:result:finished-self-loop.1"
+          "runner:ctx:source-course-settings.1",
+          "runner:result:finished-self-loop.1",
+          "runner:ctx:has-decide.1",
+          "runner:std:owner-question.1"
         ]
       }
-    },
-    "confirm": {
-      "from": [
-        "delivered"
-      ],
-      "to": [
-        "confirmed",
-        "filed"
-      ],
-      "kind": "person",
-      "asks": "owner",
-      "answer_source": "person",
-      "max_runs": 3,
-      "label": "A person confirms it was already delivered"
-    },
-    "archive": {
-      "from": [
-        "confirmed"
-      ],
-      "to": "archived",
-      "requires": {
-        "capabilities": [
-          "runner:claim-evidence"
-        ]
-      },
-      "label": "Archive the confirmed ticket"
     },
     "reconcile": {
       "from": [
@@ -201,6 +259,142 @@
           "merged": null,
           "delivered": "confirm"
         }
+      },
+      "requires": {
+        "capabilities": [
+          "runner:ctx:source-course-settings.1"
+        ]
+      }
+    },
+    "decide": {
+      "kind": "person",
+      "asks": "owner",
+      "answer_source": "person",
+      "from": [
+        "pr-open",
+        "reviewed",
+        "fixed",
+        "adjudicated"
+      ],
+      "to": [
+        "reviewed",
+        "fixed",
+        "adjudicated"
+      ],
+      "options": [
+        {
+          "id": "fix",
+          "reached": "reviewed",
+          "grants": [
+            "review"
+          ]
+        },
+        {
+          "id": "retest",
+          "reached": "fixed",
+          "grants": [
+            "review"
+          ]
+        },
+        {
+          "id": "accept",
+          "reached": "adjudicated"
+        },
+        {
+          "id": "waive-tests",
+          "reached": "fixed",
+          "grants": [
+            "review"
+          ]
+        }
+      ],
+      "question_from": [
+        {
+          "leg": "review",
+          "output": "review-question",
+          "option": "fix"
+        },
+        {
+          "leg": "merge",
+          "output": "merge-question"
+        },
+        {
+          "leg": "run-tests",
+          "output": "gate-question",
+          "scoped_option": "waive-tests"
+        },
+        {
+          "leg": "run-tests",
+          "output": "gate-unavailable"
+        }
+      ],
+      "label": "The owner decides",
+      "max_queue": 6
+    },
+    "confirm": {
+      "from": [
+        "delivered"
+      ],
+      "to": [
+        "confirmed",
+        "filed"
+      ],
+      "kind": "person",
+      "asks": "owner",
+      "answer_source": "person",
+      "max_runs": 3,
+      "label": "A person confirms it was already delivered"
+    },
+    "opened-by-hand": {
+      "from": [
+        "filed"
+      ],
+      "to": "pr-open",
+      "arrives": {
+        "fact": "pr-opened",
+        "next": "run-tests"
+      }
+    },
+    "reviewed-by-hand": {
+      "from": [
+        "pr-open",
+        "fixed",
+        "reviewed"
+      ],
+      "to": "reviewed",
+      "max_runs": 3,
+      "arrives": {
+        "fact": "pr-verdict",
+        "next": {
+          "approve": "merge",
+          "changes": "fix"
+        }
+      }
+    },
+    "fixed-by-hand": {
+      "from": [
+        "pr-open",
+        "reviewed",
+        "fixed"
+      ],
+      "to": "fixed",
+      "max_runs": 3,
+      "arrives": {
+        "fact": "pr-pushed",
+        "next": "run-tests"
+      }
+    },
+    "merged-by-hand": {
+      "from": [
+        "filed",
+        "pr-open",
+        "fixed",
+        "reviewed",
+        "adjudicated"
+      ],
+      "to": "merged",
+      "arrives": {
+        "fact": "pr-merged"
       }
     }
   }

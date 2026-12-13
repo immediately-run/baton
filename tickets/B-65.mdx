@@ -3,7 +3,7 @@ title: "B-65 — Compensation, supersession and the built-in leg baton.cancel (R
 id: B-65
 project: baton
 status: available
-updated: 2026-11-01
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -16,7 +16,6 @@ topics:
 owns: {}
 prs: []
 depends_on:
-  - B-64
   - B-62
   - R3-1258
   - B-9
@@ -37,11 +36,12 @@ superseding `lifetime: parent` children); [§5.2](../spec/BATON_SPEC/05-courses.
 review (2026-10-20)"): R-BTN-168's `superseded_at` and R-BTN-10's exception (adv-3 F6), R-BTN-168's
 recorded compensations (adv-2 m6), R-BTN-5/R-BTN-34's built-in legs (adv-2 M3); §13's
 `claims.superseded_at`.
-**Depends on:** B-64 (the outbox, `withdraw` entries and the couriers that deliver them),
-B-62 (call settlement, the first supersession trigger, and `spawns` on a call leg), R3-1258
+**Depends on:** B-62 (call settlement, the first supersession trigger, and `spawns` on a call leg), R3-1258
 (children: `tickets.parent` and the `spawned` record that `lifetime` reads), B-9 (R-BTN-119's
 stop, which a `superseded` release uses). The choice trigger needs B-63 and the `changes`
 trigger needs B-5: whichever of this ticket and each of those lands second wires that trigger.
+
+**Builds the outbox** it queues into, since B-64 is superseded: item 0 below.
 
 ### Requires
 
@@ -55,6 +55,15 @@ condition's handler run to completion and keep runners busy; without compensatio
 
 ### What to build
 
+0. **The outbox**, as [the conditions proposal](../spec/proposals/conditions.md) §5 designs it
+   (R-BTN-171, proposed), with its tables and routes from
+   [the tables-and-routes proposal](../spec/proposals/data-model-and-api.md): the `outbox` table
+   and its indexes (a new numbered migration), `src/core/outbox.ts`, the `withdraw` kind and its
+   confirmation by snapshot, the runner's claim and mark routes and its heartbeat `delivers`, a
+   runner as deliverer (`outbox.source` read through `src/core/policy.ts`), the markdown source's
+   `withdraw(ticket, reason)` export, and `baton.outbox-late`. Its scenarios are S-BTN-136,
+   G-BTN-156 and S-BTN-191's proposal delivery. This is the part of superseded B-64 that remains;
+   B-64's Status maps the rest.
 1. **Course file** (`src/core/course.ts`, `src/core/graph.ts`). Accept `kind: "compensation"`
    (no `from`, no `to`, outside the graph), a leg's `compensate: <leg>` naming one, and
    `spawns.lifetime` `parent|station`. Refuse a compensation leg as any leg's `from`, `to`,
@@ -63,8 +72,8 @@ condition's handler run to completion and keep runners busy; without compensatio
 2. **`supersede(ticket, by)` in a new `src/core/cancel.ts`**, called in the deciding transaction
    of each trigger:
    - a call settled without the ticket (B-62's `settleCall` path in `src/core/stations.ts`);
-   - a handler's condition closed by other means (an owner's resolve, its cause ending, the
-     raising ticket cancelled: B-56/B-58's close path);
+   - ~~a handler's condition closed by other means (an owner's resolve, its cause ending, the
+     raising ticket cancelled: B-56/B-58's close path);~~
    - a `lifetime: parent` child whose parent closed or was cancelled, a `lifetime: station`
      child whose parent left the station it was filed at (the snapshot transaction in
      `src/core/board.ts`);
@@ -74,7 +83,7 @@ condition's handler run to completion and keep runners busy; without compensatio
    It sends any running claim a `release` with reason `superseded` (the `release` message
    `src/core/claims.ts` already writes for a stale board), logs `superseded {by}`, and then: for a ticket with a file, holds `baton.cancel`
    (`next_source: cancel`) if any leg on its path named a compensation, and queues its `withdraw`
-   entry (B-64) when the cancel ends; else queues the `withdraw` entry at once, the ticket
+   entry (item 0) when the cancel ends; else queues the `withdraw` entry at once, the ticket
    waiting on it (`next_source: outbox`); for a ticket with no file, holds
    `baton.cancel` if its path has compensations, else closes it `withdrawn` at once. The ticket
    shows `cancelling` (dashboard, `GET …/tickets/{t}`) until it closes. A ticket withdrawn in git
@@ -112,7 +121,7 @@ condition's handler run to completion and keep runners busy; without compensatio
 ### Do not
 
 - Kill anything from core: a `superseded` release asks the runner (R-BTN-119).
-- Count `released:superseded` toward attempts or `max_blocked`.
+- Count `released:superseded` toward attempts ~~or `max_blocked`~~.
 - Queue a compensating ticket's `withdraw` entry before its own `baton.cancel` ends.
 - Supersede children with no `lifetime`: they live on (R-BTN-86).
 
@@ -120,8 +129,8 @@ condition's handler run to completion and keep runners busy; without compensatio
 
 - **S-BTN-132**'s supersession half on both hosts (the third `review-pr` child superseded and
   withdrawn through the outbox), its trace replayed through the model.
-- **S-BTN-129**'s compensation case with a fixture course whose leg names a compensation (the
-  whole scenario is B-66's, on `ask`/`deliver`).
+- ~~**S-BTN-129**'s compensation case with a fixture course whose leg names a compensation (the
+  whole scenario is B-66's, on `ask`/`deliver`).~~
 - **S-BTN-132**'s partial cancel on both hosts: a `baton.cancel` released after one of two
   compensations, and the next `baton.cancel` running only the second.
 - Unit: the validator's compensation rules; reverse path order; a fileless ticket with and
@@ -153,3 +162,9 @@ _(2026-11-27: R-BTN-205 ([B-351](B-351.mdx)) moves the choice of a ticket's next
 _(2026-12-06: rules re-read: R-BTN-69)_
 
 _(2026-12-06: rules re-read: R-BTN-205)_
+
+_(2026-12-08: the owner's ruling 1 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), A3) supersedes B-58, B-59 and B-66 (B-564): there is no handler ticket to withdraw and no `ask`/`deliver` course, so the handler trigger and S-BTN-129's case are struck. `max_blocked` was dropped before it was built. B-563 removes the courier and B-559 the dispatch: read the outbox delivery this ticket depends on (B-64) against them before claiming.)_
+
+_(2026-12-08: rules re-read: R-BTN-161, R-BTN-162, R-BTN-122)_
+
+_(2026-12-08: review round 3: B-64 is superseded (B-563 removes the courier), so this ticket, the first that queues an outbox entry, builds the outbox as the conditions proposal's §5 designs it (item 0); B-64 leaves `depends_on`.)_

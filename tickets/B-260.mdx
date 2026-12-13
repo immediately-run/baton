@@ -3,7 +3,7 @@ title: "B-260 — Build R-BTN-198: leg events, so a running leg learns that its 
 id: B-260
 project: baton
 status: available
-updated: 2026-11-17
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -27,8 +27,8 @@ depends_on:
 
 **Depends on:** B-227.
 
-**Spec:** [BATON_SPEC §7.10](../spec/BATON_SPEC/07-conditions.md#sec-7-10)
-([R-BTN-198](../spec/BATON_SPEC/07-conditions.md#sec-7-10)),
+**Spec:** [BATON_SPEC §7.9](../spec/BATON_SPEC/07-conditions.md#sec-7-9)
+([R-BTN-198](../spec/BATON_SPEC/07-conditions.md#sec-7-9)),
 [§1](../spec/BATON_SPEC/01-what-baton-is.md) ([R-BTN-35](../spec/BATON_SPEC/01-what-baton-is.md)),
 [§4.5](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-5) ([R-BTN-5](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-5)),
 [§5.2](../spec/BATON_SPEC/05-courses.md#sec-5-2) ([R-BTN-69](../spec/BATON_SPEC/05-courses.md#sec-5-2)),
@@ -127,11 +127,9 @@ green.
 - **R-BTN-119 and §6.9:** a stop's timing and escalation are unchanged. The event is handed
   before the stop, never in place of it.
 - **R-BTN-63:** readiness stays the holder's judgement; nothing here re-checks it.
-- **R-BTN-162:** a `restart` during a condition wait blocks on that condition, as any release
-  does.
 - **R-BTN-67:** `ticket-changed` joins the closed end reasons, so it can no longer be an owner
   bar's reason.
-- **R-BTN-160 to R-BTN-163:** conditions, bindings, handlers, Needs you and their quotas are
+- **R-BTN-160, R-BTN-161 and R-BTN-163:** conditions, Needs you and their quotas are
   untouched. A leg event is never a condition row.
 - **Values 4:** versions are compared for equality only.
 - **The architecture page, "Replies stay replies":** the ring carries no effect, and delivery
@@ -170,3 +168,7 @@ _(2026-12-06: rules re-read: R-BTN-72, R-BTN-69, R-BTN-163)_
 _(2026-12-06: rules re-read: R-BTN-63, R-BTN-160)_
 
 _(2026-12-06: rules re-read: R-BTN-205)_
+
+_(2026-12-08: §7.9 (handler courses) was deleted and leg events are now §7.9; the spec links follow. R-BTN-162 (the suspend wait) retired with the owner's ruling 1 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), A3), so its invariant is dropped and bindings and handlers leave the conditions invariant (R-BTN-161: no handler course).)_
+
+_(2026-12-08: rules re-read: R-BTN-160, R-BTN-161, R-BTN-162, R-BTN-163, R-BTN-198)_

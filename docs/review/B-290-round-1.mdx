@@ -1,0 +1,19 @@
+---
+title: "B-290 — Review round 1"
+description: "Findings and fixes for the retirement of Baton's checks section."
+---
+
+# B-290 — Review round 1
+
+[Forge review](https://github.com/immediately-run/baton/pull/870#pullrequestreview-6316126857)
+of `4158c05dffb2a2a065889a788e620bf9921c09b8` against
+`51fa749aef78192749b8eef66097e0fcfcaf42ea`. Verdict: changes requested.
+
+- [Blocking: the old page was still published](https://github.com/immediately-run/baton/pull/870#discussion_r4901165866).
+  Fixed: deleted the page, reserved section 10 in the layout check, and updated citations to
+  the retirement record or a pinned historical revision. Removed the ticket-citation bypass.
+- [Blocking: any migration could cite a retired rule](https://github.com/immediately-run/baton/pull/870#discussion_r4901165868).
+  Fixed: retained the existing B-277 exceptions and listed the two newly retired migration
+  citations by path and rule. New migrations and new IDs in an old path fail the citation check.
+- [Should-fix: the Gas Town comparison described the retired mechanism](https://github.com/immediately-run/baton/pull/870#discussion_r4901165872).
+  Fixed: distinguished the standard course's review and test legs from forge-enforced checks.

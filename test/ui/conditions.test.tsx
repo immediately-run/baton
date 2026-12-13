@@ -71,6 +71,24 @@ describe('the Conditions list (B-219 item 1)', () => {
     expect(screen.getByText(/whole instance/).textContent).toContain('keys, capacity');
   });
 
+  it('S-BTN-338: opens the arena report from its advisory and shows age, counts and runners', async () => {
+    mockFetch({ '/v1/repositories': repos, '/v1/actions': { actions },
+      '/v1/repositories/docs/needs-you': needs({ conditions: [condition(9, { type: 'baton.queue-health', disposition: 'notify', ticket_id: undefined, leg: undefined, restarts: null })] }),
+      '/v1/repositories/docs/queue-health': { repository: 'docs', live_runners: [{ runner_id: 3, hostname: HOSTILE, alive: true }],
+        legs: [{ ticket_id: 'docs:A', leg: 'review', queued_ms: 900_000, codes: [{ code: 'chain', count: 2 }, { code: 'max-claims', count: 1 }] }],
+        by_runner: [{ runner: { runner_id: 4, hostname: 'runner-four', alive: false }, refusals: [{ ticket_id: 'docs:A', leg: 'review', code: 'chain', count: 2 }] }],
+      },
+    });
+    renderApp('/repositories/docs/conditions');
+    fireEvent.click(await screen.findByRole('link', { name: 'Open queue health report' }));
+    expect(await screen.findByText(/waiting 15 min/)).toBeDefined();
+    expect(screen.getAllByText('chain')).toHaveLength(2);
+    expect(screen.getByText('max-claims').parentElement?.textContent).toContain('Waiting for a free slot');
+    expect(screen.getByText('runner-four')).toBeDefined();
+    expect(screen.getByRole('link', { name: HOSTILE })).toBeDefined();
+    expect(document.querySelector('img[src="x"]')).toBeNull();
+  });
+
   it('restarts are text where the read allows none, and a control only where it names one', async () => {
     const { calls } = renderList(needs({ conditions: [condition(1), condition(2, { allowed: ['ticket.resolve'], unblocks: ['docs:B'] })] }), { 'POST /v1/ui/conditions/2/resolve': { ok: true } });
     await screen.findByRole('heading', { name: 'Needs you' });
@@ -123,7 +141,6 @@ describe('the Conditions list (B-219 item 1)', () => {
         held_items: [{ ticket_id: 'docs:H', hold_reason: HOSTILE, set_at: NOW - 3_600_000, attempts: [] }],
         unconfirmed: [{ id: 7, ticket_id: 'docs:U', runner_id: 2, ended_at: NOW - 120_000, end_reason: 'done' }],
         adoptions: [{ ticket_id: 'docs:L', session_name: 's-1', requested_at: NOW - 1000 }],
-        blocked_capability: [],
         // S-BTN-56: sync wants and dispatch problems are visible on Conditions.
         sync_late: [{ repository_id: 'docs', kind: 'baton.sync-late', wanted_at: NOW - 3_600_000 }],
         mirror_late: [{ repository_id: 'docs', kind: 'baton.mirror-late', wanted_at: NOW - 3_600_000 }],
@@ -145,7 +162,7 @@ describe('the Conditions list (B-219 item 1)', () => {
     expect(also.textContent).toContain('something_new (1)');
     expect(screen.getByRole('link', { name: /2 held on Sync/ }).getAttribute('href')).toBe('/repositories/docs/sync');
     // Every listing the page names is one the read can serve.
-    expect(LISTINGS.map((l) => l.key).sort()).toEqual(['adoptions', 'awaiting_sync', 'bars_mismatch', 'blocked_capability', 'course_changed', 'courses_refused', 'fence_pending',
+    expect(LISTINGS.map((l) => l.key).sort()).toEqual(['adoptions', 'awaiting_sync', 'bars_mismatch', 'course_changed', 'courses_refused', 'fence_pending',
       'forge_secret_missing', 'held_items', 'mirror_late', 'no_owner_channel', 'policy', 'pool_unclaimed', 'scope', 'stale_skills', 'sync_control_changes', 'sync_lapses', 'sync_late',
       'unacknowledged_releases', 'unconfirmed', 'unsigned_control']);
   });
