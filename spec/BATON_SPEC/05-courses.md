@@ -215,6 +215,10 @@ Designs for this section that are not built are on the proposal page
     `owner` (a route, or an adopt, R-BTN-39). The
     reason is in the position's history row. An owner's route and Baton's own transitions stay
     queued until the ticket's station changes, whatever a later verdict says.
+    The interim finishing `advance` that queues a person's leg (R-BTN-116) records a `baton`
+    override alongside the position. A course rename carries the override forward. An arrival
+    or answer that leaves that station or consumes that queue clears it without clearing other
+    overrides. The finishing row names the kind, and the override is exported (R-BTN-88).
   - **Route** (not built: [the proposal](../proposals/data-model-and-api.md#other-reads-and-owner-routes)).
     `baton ticket route <ticket> <leg>` (R-BTN-127) queues any leg leaving Baton's
     station for the ticket, `next_source: owner`, restarting its run count (R-BTN-63);

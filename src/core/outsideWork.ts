@@ -258,11 +258,12 @@ export class OutsideWork {
     const pos = g.ends.has(step.reached) && next == null
       ? this.rows<MovePosition>('SELECT ticket_id, station, path, next_leg FROM ticket_stations WHERE ticket_id = ?', id)[0]
       : this.position(id);
-    if (!pos) return;
+    if (!pos) return false;
     this.move(pos, g, step, next);
     if (g.legs.get(step.leg)?.reconciles) {
       this.c.store.exec('UPDATE ticket_evidence SET weighed_at = ? WHERE ticket_id = ? AND claim_id = ?', this.c.now(), id, claim);
     }
+    return true;
   }
 
   pending(repo?: string, ticket?: string) {

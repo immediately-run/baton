@@ -91,6 +91,7 @@ import dropPolicyPins from './0188_drop_policy_pins.sql';
 import runnerProtocol from './0189_runner_protocol.sql';
 import arenaCapabilityTypes from './0190_arena_capability_types.sql';
 import batonPositions from './0194_baton_positions.sql';
+import heldPositions from './0195_held_positions.sql';
 import coordinatedClosure from './0192_coordinated_closure.sql';
 import { graphOf } from '../core/graph';
 import forgeNotifications from './0181_forge_notifications.sql';
@@ -376,4 +377,5 @@ export const MIGRATIONS: Migration[] = [
       }
     }
   } },
+  { id: 195, sql: heldPositions },
 ];
