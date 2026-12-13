@@ -432,7 +432,7 @@ export class Sidecar {
     let leftover: unknown[] = [...spool.overflowActivities];
     try {
       if (spool.activities.length) leftover = [...leftover, ...await this.postActivities(spool.activities)];
-      this.retryEnds();
+      await this.retryEnds();
     } catch (e) {
       appendFileSync(this.state.spool, `${[...spool.transcripts, ...leftover].map((t) => JSON.stringify(t)).join('\n')}\n`);
       for (const path of spool.taken) rmSync(path, { force: true }); // back in the spool
@@ -852,17 +852,21 @@ export class Sidecar {
   /** The end a dropped request never landed: retried on every beat until Baton answers (§6.5's
    * own resumable state — the claim is `in-review`'s sibling, ended in spirit, pending on the
    * wire). */
-  private retryEnds(): void {
+  private async retryEnds(): Promise<void> {
     if (this.stopped) return;
     // A timeout hand-off can take two minutes. Keep one retry per claim without making
-    // that hook (or its end request) part of the runner-wide heartbeat.
+    // a live hook (or its end request) part of the runner-wide heartbeat. An ordinary
+    // retry has no hook; preserve the beat's settlement order for restart recovery.
+    const ordinary: Promise<void>[] = [];
     for (const [claimId, pending] of this.pendingEnds) {
       if (pending.retry) continue;
       pending.retry = this.retryEnd(claimId, pending).finally(() => {
         pending.retry = undefined;
         if (this.stopped || leaseLostFrom(this.state.get(), this.o.now())) this.resumeEnd(pending);
       }).catch((e) => this.o.log(`baton: the end retry failed (${msg(e)})`));
+      if (!pending.handoff) ordinary.push(pending.retry);
     }
+    await Promise.all(ordinary);
   }
 
   private async retryEnd(claimId: number, pending: PendingEnd): Promise<void> {
