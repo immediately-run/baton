@@ -39,7 +39,7 @@ function identity(root: string) {
   gitText(root, 'config', 'commit.gpgsign', 'false');
 }
 
-function pushFiles(ref: string, files: Record<string, string>) {
+function pushFiles(ref: string, files: Record<string, string>, message = 'Fixture advance') {
   const tree = mkdtempSync(join(dir, 'edit-'));
   gitText(home, 'fetch', '-q', 'origin', ref);
   gitText(home, 'worktree', 'add', '-q', '--detach', tree, 'FETCH_HEAD');
@@ -48,7 +48,7 @@ function pushFiles(ref: string, files: Record<string, string>) {
     writeFileSync(join(tree, path), text);
   }
   gitText(tree, 'add', '--', ...Object.keys(files));
-  gitText(tree, 'commit', '--allow-empty', '-qm', 'Fixture advance');
+  gitText(tree, 'commit', '--allow-empty', '-qm', message);
   const sha = gitText(tree, 'rev-parse', 'HEAD');
   gitText(tree, 'push', '-q', 'origin', `HEAD:refs/heads/${ref}`);
   gitText(home, 'worktree', 'remove', tree);
@@ -72,7 +72,7 @@ async function stub(leg: 'implement' | 'run-tests' | 'fix' | 'merge' | 'review',
 }
 const gate = () => stub('run-tests');
 
-async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false, timeoutReruns?: boolean) {
+async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false, timeoutReruns?: boolean, outsideWork = false) {
   time = Date.now();
   await setClock(time);
   dir = mkdtempSync(join(tmpdir(), 'baton-create-pr-forge-'));
@@ -92,9 +92,10 @@ async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false, t
     sync_keys: [{ public_key: publicKey, role: 'sync' }], owner_keys: [owner.publicKey], cut_over: true,
   });
   expect(repo.status, JSON.stringify(repo.json)).toBe(200);
-  if (!forgeAtHome || mixed) {
+  if (!forgeAtHome || mixed || outsideWork) {
     const settings = await keyCall(owner, '/v1/owner/home/settings', {
-      code_repos: [{ path: mixed ? siblingRepo : CODE_REPO, forge: 'github', host: 'github.com', repo_id: '7001', owner_id: '31' }],
+      ...(!forgeAtHome || mixed ? { code_repos: [{ path: mixed ? siblingRepo : CODE_REPO, forge: 'github', host: 'github.com', repo_id: '7001', owner_id: '31' }] } : {}),
+      ...(outsideWork ? { runner_pushers: ['fixture-runner'] } : {}),
     }, 'PUT');
     expect(settings.status, JSON.stringify(settings.json)).toBe(200);
   }
@@ -109,18 +110,20 @@ async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false, t
     const builtIn = BUILT_INS.find(({ id }) => id === 'create-pr')!;
     for (const leg of ['run-tests', 'merge', 'review']) await writeStub(builtIn, leg, join(home, coursePath, `legs/${leg}.mjs`));
   }
-  const courseFile = join(home, coursePath, 'course.json');
-  const course = JSON.parse(readFileSync(courseFile, 'utf8'));
-  if (reviewLimit != null) course.legs.review.max_runs = reviewLimit;
-  // S-BTN-382's opt-out fixture must remove the course default, not just omit the arena override.
-  if (timeoutReruns === false) delete course.test_rerun;
-  writeFileSync(courseFile, `${JSON.stringify(course, null, 2)}\n`);
   writeFileSync(join(home, '.baton/baton.json'), JSON.stringify({
     items: 'tickets', ticket_prefix: 'T', default_course: 'create-pr', courses: [{
-      id: 'create-pr', facts: [], test_rerun: timeoutReruns ? { timeout: 'Test timed out in \\d+ms' } : undefined,
+      id: 'create-pr', facts: outsideWork ? undefined : [], test_rerun: timeoutReruns ? { timeout: 'Test timed out in \\d+ms' } : undefined,
     }],
     agent_command: `node '${join(fixture, 'agent.mjs')}'`, repos: { code: CODE_REPO },
   }));
+  if (reviewLimit != null || timeoutReruns === false) {
+    const courseFile = join(home, coursePath, 'course.json');
+    const course = JSON.parse(readFileSync(courseFile, 'utf8'));
+    if (reviewLimit != null) course.legs.review.max_runs = reviewLimit;
+    // S-BTN-382's opt-out fixture must remove the course default, not just omit the arena override.
+    if (timeoutReruns === false) delete course.test_rerun;
+    writeFileSync(courseFile, `${JSON.stringify(course, null, 2)}\n`);
+  }
   mkdirSync(join(home, 'tickets'));
   writeFileSync(join(home, file), `---\nid: T-1\ntitle: Fixture change\nstatus: available\nrepos: [code${mixed ? `, ${siblingRepo}` : ''}]\n---\n\nFixture work.\n`);
   writeFileSync(join(home, 'package.json'), '{"name":"fixture-home","scripts":{"test":"exit 0"}}');
@@ -243,6 +246,58 @@ async function review(verdict: 'approve' | 'changes', prepare = openForReview) {
   await confirmEvidence(comment.html_url);
   expect(await station()).toEqual({ station: 'reviewed', next_leg: verdict === 'approve' ? 'merge' : 'fix' });
 }
+
+describe('S-BTN-309 outside work on the checked-in create-pr course', () => {
+  beforeEach(() => setup(true, undefined, false, undefined, true));
+
+  it.each(['filed', 'reviewed'])('records a hand merge from %s without a claim', async (from) => {
+    const f = forge!;
+    if (from === 'filed') f.prs.length = 0;
+    await sync();
+    if (from === 'reviewed') {
+      expect(await station()).toEqual({ station: 'pr-open', next_leg: 'run-tests' });
+      const reviewer = { login: 'fixture-reviewer', id: 92 };
+      const ref = `refs/heads/${branch}`;
+      f.routes[`/repos/${CODE_REPO}/collaborators/${reviewer.login}/permission`] = { permission: 'write', user: reviewer };
+      f.routes[`/repos/${CODE_REPO}/activity?ref=${encodeURIComponent(ref)}&direction=desc`] = [{
+        ref, after: f.pr.head.sha, activity_type: 'push', actor: f.pr.user, timestamp: new Date(time - 1000).toISOString(),
+      }];
+      f.reviews.push({ user: reviewer, author_association: 'MEMBER', state: 'APPROVED', commit_id: f.pr.head.sha,
+        submitted_at: new Date(time + 500).toISOString(), html_url: `${PR_URL}#pullrequestreview-1` });
+      await sync();
+    } else {
+      f.prs.push(f.pr);
+    }
+    expect(await station()).toMatchObject({ station: from });
+    gitText(home, 'push', '-q', 'origin', `refs/remotes/origin/${branch}:main`);
+    Object.assign(f.pr, { state: 'closed', merged_at: new Date(time).toISOString(), merge_commit_sha: f.pr.head.sha });
+
+    await sync();
+    expect(board.attestations).toContainEqual({ type: 'std:arrival@1', ticket: 'T-1', ref: f.pr.head.sha,
+      value: { leg: 'merged-by-hand', reached: 'merged', ref: f.pr.head.sha } });
+    expect(await station()).toEqual({ station: 'merged', next_leg: null });
+    expect(await rows('SELECT claim_id FROM ticket_history WHERE ticket_id = ? AND kind = ? AND leg = ?',
+      ticket, 'fact-arrival', 'merged-by-hand')).toEqual([{ claim_id: null }]);
+    expect(await end()).toBeUndefined();
+  });
+
+  it('queues reconcile for a default-branch mention and records its verified conclusion', async () => {
+    forge!.prs.length = 0;
+    await sync();
+    expect(await station()).toEqual({ station: 'filed', next_leg: 'implement' });
+    const sha = pushFiles('main', { 'delivered.txt': 'Work done outside Baton\n' }, 'Deliver T-1 directly');
+    await sync();
+    expect(board.attestations).toContainEqual({ type: 'std:evidence@1', ticket: 'T-1', ref: sha, value: { ref: sha, kind: 'mention' } });
+    expect(await station()).toEqual({ station: 'filed', next_leg: 'reconcile' });
+
+    vi.stubEnv('TEST_DELIVERED_SHA', sha);
+    const { outcome, log } = await run('reconcile');
+    expect(outcome, log.join('\n')).toMatchObject({ end_reason: 'done' });
+    expect(await station()).toEqual({ station: 'delivered', next_leg: 'confirm' });
+    expect(await rows('SELECT weighed_at FROM ticket_evidence WHERE ticket_id = ? AND ref = ?', ticket, sha))
+      .toEqual([{ weighed_at: time }]);
+  });
+});
 
 describe('shipped create-pr against a fake forge', () => {
   beforeEach(() => setup());

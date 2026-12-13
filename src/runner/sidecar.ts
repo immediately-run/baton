@@ -14,7 +14,13 @@ import { StateFile, leaseLostFrom, type PersistedClaim, type RunnerState } from 
 import { freshSecret } from './home';
 
 export type EndSettlement = (body: Record<string, unknown>, refusal: BatonRefusal) => Record<string, unknown> | null;
-type PendingEnd = { body: Record<string, unknown>; settle?: EndSettlement };
+type PendingEnd = {
+  body: Record<string, unknown>;
+  settle?: EndSettlement;
+  handoff?: (replacement: Record<string, unknown>) => Promise<Record<string, unknown>>;
+  resume?: (body: Record<string, unknown>) => void;
+  retry?: Promise<void>;
+};
 
 /** §6.3: the sidecar's cadence — every beat 2 minutes. */
 export const BEAT_MS = 2 * 60_000;
@@ -78,6 +84,11 @@ interface ClaimRegistry {
   placementPaused?: boolean;
 }
 
+/** A timeout reports no outcome, but keeps the audit and provenance of the run. */
+export function timeoutEnd({ scope_exceeded, local_order, session_url }: Record<string, unknown>): Record<string, unknown> {
+  return { end_reason: 'released:leg-timeout', scope_exceeded, local_order, session_url };
+}
+
 export class Sidecar {
   private beat: ReturnType<typeof setInterval> | null = null;
   private lostLease = false;
@@ -103,6 +114,7 @@ export class Sidecar {
   /** The ends Baton never answered (the network went with the lease), by claim: retried on
    *  every beat. */
   private pendingEnds = new Map<number, PendingEnd>();
+  private stopped = false;
   /** B-86: the capabilities the beats declare — null until the grant is known; a restart reads
    *  what the last process settled (state.ts's `declared`) rather than asking again. */
   private declared: string[] | null;
@@ -163,6 +175,7 @@ export class Sidecar {
   }
   start(): void {
     if (this.beat) return;
+    this.stopped = false;
     this.beat = setInterval(() => void this.tick().catch((e) => this.o.log(`baton: heartbeat failed (${msg(e)})`)), this.o.beatEvery);
     this.beat.unref?.();
     // The boot beat, as a promise `runOnce` can wait on before it asks Baton anything (B-93).
@@ -171,10 +184,13 @@ export class Sidecar {
     void boot.finally(() => { if (this.booting === boot) this.booting = null; });
   }
   stop(): void {
+    this.stopped = true;
     if (this.beat) clearInterval(this.beat);
     this.beat = null;
     if (this.changeBeat) clearTimeout(this.changeBeat);
     this.changeBeat = null;
+    // Let an in-flight timeout hand-off finish before its slot can tear down the session.
+    if (!this.ticking) this.detachPendingHandoffs();
   }
 
   /** An extra beat, never a reset of the regular lease cadence. Later sets coalesce. */
@@ -227,8 +243,28 @@ export class Sidecar {
     return this.answerClaims?.has(id) ?? null;
   }
 
-  parkEnd(id: number, body: Record<string, unknown>, settle?: EndSettlement): void {
-    this.pendingEnds.set(id, { body, settle });
+  parkEnd(id: number, body: Record<string, unknown>, settle?: EndSettlement, handoff?: PendingEnd['handoff']): Promise<Record<string, unknown>> | undefined {
+    const pending: PendingEnd = { body, settle };
+    this.pendingEnds.set(id, pending);
+    if (handoff && !this.stopped) {
+      pending.handoff = handoff;
+      return new Promise((resume) => { pending.resume = resume; });
+    }
+  }
+
+  private resumeEnd(pending: PendingEnd): void {
+    pending.resume?.(pending.body);
+    pending.resume = pending.handoff = undefined;
+  }
+
+  private detachPendingHandoffs(): void {
+    for (const pending of this.pendingEnds.values()) {
+      if (!pending.retry) this.resumeEnd(pending);
+    }
+  }
+
+  async waitForEndRetries(): Promise<void> {
+    await Promise.all([...this.pendingEnds.values()].map((pending) => pending.retry));
   }
 
   async ackEnd(ids: number[]): Promise<void> {
@@ -244,7 +280,10 @@ export class Sidecar {
    * on the guard let the first claims go out on `null` and `[]`. */
   async tick(): Promise<void> {
     if (this.ticking) return this.ticking;
-    this.ticking = this.beatOnce().finally(() => { this.ticking = null; });
+    this.ticking = this.beatOnce().finally(() => {
+      this.ticking = null;
+      if (this.stopped || leaseLostFrom(this.state.get(), this.o.now())) this.detachPendingHandoffs();
+    });
     return this.ticking;
   }
   /** B-93: whatever beat was in flight has answered — so the calls after it are a registered
@@ -393,7 +432,7 @@ export class Sidecar {
     let leftover: unknown[] = [...spool.overflowActivities];
     try {
       if (spool.activities.length) leftover = [...leftover, ...await this.postActivities(spool.activities)];
-      if (this.pendingEnds.size) await this.retryEnd();
+      await this.retryEnds();
     } catch (e) {
       appendFileSync(this.state.spool, `${[...spool.transcripts, ...leftover].map((t) => JSON.stringify(t)).join('\n')}\n`);
       for (const path of spool.taken) rmSync(path, { force: true }); // back in the spool
@@ -510,7 +549,7 @@ export class Sidecar {
       const running = x.heartbeatLeg;
       if (running) x.applyGitView(byId.get(running.claimId)?.git ?? null);
     }
-    const recovering = new Set(answered.filter((c) => this.state.keptEnd(c.id)).map((c) => c.ticket_id));
+    const recovering = new Set(answered.filter((c) => this.pendingEnds.has(c.id) || this.state.keptEnd(c.id)).map((c) => c.ticket_id));
     this.deliverMessages(answer.messages ?? [], live, recovering);
     // R-BTN-6 (B-188): a claim Baton lists that this runner's state does not hold — a lost state
     // file, a claim granted on a request whose answer never came — is ended `released:lease-lost`,
@@ -558,7 +597,7 @@ export class Sidecar {
     return latest;
   }
 
-  private deliverMessages(messages: BeatAnswer['messages'], live: readonly HeartbeatClaim[], recovering: ReadonlySet<string>): void {
+  private deliverMessages(messages: BeatAnswer['messages'], live: readonly HeartbeatClaim[], recovering: ReadonlySet<string | undefined>): void {
     for (const m of messages) {
       // R-BTN-119 (B-188): a release names its ticket — it stops that claim alone.
       const target = m.kind === 'release' ? this.slotFor(live, m.payload?.ticket_id) : null;
@@ -571,7 +610,7 @@ export class Sidecar {
         this.o.log(`baton: message ${m.kind}${m.payload?.reason ? ` (${m.payload.reason})` : ''} received${about ? ` for ${about}` : ''}`);
       }
       if (m.kind === 'release') {
-        // A timeout end acknowledges its own release. An idle ack here would let the saved
+        // A timeout end acknowledges its own release. An idle ack here would let the parked
         // outcome bypass Baton's delivered-timeout guard before we replay it.
         if (m.payload?.reason === 'leg-timeout' && m.payload.ticket_id && recovering.has(m.payload.ticket_id)) continue;
         // A release message's payload reason is one of §6.5's own ('requested', 'owner-cancel',
@@ -681,23 +720,35 @@ export class Sidecar {
   }
 
   private async sendEnd(claimId: number, pending: PendingEnd): Promise<void> {
+    const send = async () => {
+      const reply = await this.o.api.end(claimId, pending.body);
+      if (reply?.end_reason === 'released:course-changed' || reply?.end_reason === 'released:cannot-finish:transient') {
+        pending.body = { ...pending.body, end_reason: reply.end_reason };
+      }
+    };
     try {
-      await this.o.api.end(claimId, pending.body);
+      await send();
     } catch (e) {
       if (!(e instanceof BatonRefusal)) throw e;
       const kept = this.state.keptEnd(claimId);
+      const timedOut = e.ruleCode === 'leg-timeout' && pending.body.end_reason !== 'released:leg-timeout';
       let replacement: Record<string, unknown> | null | undefined;
-      if (kept && e.ruleCode === 'leg-timeout' && pending.body.end_reason !== 'released:leg-timeout') {
-        // Match the live path: only keep audit and provenance. The hand-off already ran.
-        const { scope_exceeded, local_order } = pending.body;
-        replacement = { end_reason: 'released:leg-timeout', scope_exceeded, local_order };
+      if (timedOut) {
+        // A live terminal end still owes a hand-off; a restarted runner has no live hook.
+        replacement = timeoutEnd(pending.body);
+        if (pending.handoff && !this.stopped) replacement = await pending.handoff(replacement);
       } else {
         replacement = pending.settle?.(pending.body, e);
       }
       if (!replacement) throw e;
       if (kept) this.state.rememberKeptStop(claimId, null, replacement);
       pending.body = replacement;
-      await this.o.api.end(claimId, replacement);
+      try {
+        await send();
+      } finally {
+        // Even if delivery failed again, the timeout body now stands and the hook is over.
+        if (timedOut) this.resumeEnd(pending);
+      }
     }
   }
 
@@ -801,19 +852,35 @@ export class Sidecar {
   /** The end a dropped request never landed: retried on every beat until Baton answers (§6.5's
    * own resumable state — the claim is `in-review`'s sibling, ended in spirit, pending on the
    * wire). */
-  private async retryEnd(): Promise<void> {
+  private async retryEnds(): Promise<void> {
+    if (this.stopped) return;
+    // A timeout hand-off can take two minutes. Keep one retry per claim without making
+    // a live hook (or its end request) part of the runner-wide heartbeat. An ordinary
+    // retry has no hook; preserve the beat's settlement order for restart recovery.
+    const ordinary: Promise<void>[] = [];
     for (const [claimId, pending] of this.pendingEnds) {
-      try {
-        await this.sendEnd(claimId, pending);
-      } catch (e) {
-        if (!(e instanceof BatonRefusal && e.code === 'claim-ended')) {
-          this.o.log(`baton: retrying the end Baton never answered (${msg(e)})`);
-          continue;
-        }
-      }
-      this.state.forgetKeptEnd(claimId);
-      this.pendingEnds.delete(claimId);
+      if (pending.retry) continue;
+      pending.retry = this.retryEnd(claimId, pending).finally(() => {
+        pending.retry = undefined;
+        if (this.stopped || leaseLostFrom(this.state.get(), this.o.now())) this.resumeEnd(pending);
+      }).catch((e) => this.o.log(`baton: the end retry failed (${msg(e)})`));
+      if (!pending.handoff) ordinary.push(pending.retry);
     }
+    await Promise.all(ordinary);
+  }
+
+  private async retryEnd(claimId: number, pending: PendingEnd): Promise<void> {
+    try {
+      await this.sendEnd(claimId, pending);
+    } catch (e) {
+      if (!(e instanceof BatonRefusal && e.code === 'claim-ended')) {
+        this.o.log(`baton: retrying the end Baton never answered (${msg(e)})`);
+        return;
+      }
+    }
+    this.state.forgetKeptEnd(claimId);
+    this.pendingEnds.delete(claimId);
+    this.resumeEnd(pending);
   }
   async settleDeclaration(): Promise<boolean> {
     let beat = false;

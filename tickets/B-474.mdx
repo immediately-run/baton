@@ -5,7 +5,7 @@ topics: [baton]
 owns: {}
 prs: []
 title: "B-474 — The merge stub asks the owner to land a control-path PR, through create-pr's decide, instead of a declined merge"
-depends_on: [B-521, B-456, B-465, B-526, B-404]
+depends_on: [B-521, B-456, B-599, B-526, B-404]
 updated: 2026-12-07
 tags: [roadmap-item]
 project: baton
@@ -22,7 +22,7 @@ repos: [baton]
 
 - B-521: create-pr's person leg `decide`, its `question_from` list and `std:owner-question@1` (filed in immediately-run/baton#711).
 - B-456: a merge that a person must land reaches `adjudicated` naming `decide`, its question from a `merge-question` output, bound to the head the merge run tested, spending no attempt.
-- B-465: the merge stub decides in code whether a head may merge, and the agent only closes.
+- B-599 (re-files B-465): the merge stub decides in code whether a head may merge, and the agent only closes.
 - B-526: the check that makes "the home's legs equal the standard ones" part of the tests.
 - B-404 (#587): the fact legs, among them `merged-by-hand` (item 5) and `fixed-by-hand`.
 
@@ -124,3 +124,5 @@ _2026-12-07: immediately-run/baton#711 landed, so B-521 moves into `depends_on`.
 _2026-12-06, later: a review of the rework found that `reconcile` cannot close the ticket while `decide` is queued (R-BTN-39), so B-404 is now a dependency, and that the head an `accept` admits is the run's recorded `head_sha`, not the question's text._
 
 _2026-12-07: the owner said yes ("I'll go with your recommendations"): `available`; B-473's gate is B-526's check._
+
+_(2026-12-13: depends on B-599 in place of B-465, which B-599 re-files at the owner's word (B-465 is superseded).)_
