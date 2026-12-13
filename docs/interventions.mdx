@@ -6450,3 +6450,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the merge leg had declined #840, which changes the leg launchers; the owner approved the merge on 2026-12-12.
 - **Resolution:** the full suite passed on a7fa9524b. Main then moved by ticket files only, so it was merged in and the checks rerun without a second suite. Merged at 10:08 as 01dcc7e1. Answered `retry` on B-568 (condition 1820). #830 is next.
 - **Autonomous handling:** as in the 02:50 entry.
+
+## 2026-12-13 10:40 — #871 merged before the runner update
+
+- **Host:** bering, vltava2
+- **Tickets:** B-529, B-523
+- **Why it was needed:** the owner's account merged #872 and #871 at 10:33. When 168bb8007 is deployed and synced, create-pr version 5 comes into force, and CLI 198d271f can then claim no `run-tests` leg (see the 06:37 entry). The Baton hold does not stop a merge by hand.
+- **Resolution:** nothing running was changed. Prepared a checkout of CLI 168bb8007 on bering and a start script for it, and opened #887 to move the sync pin after the deploy. The repin is put to the owner. Took #872 out of the landing queue.
+- **Autonomous handling:** the server should keep the old course in force while no live runner can claim a leg of the new one; no ticket yet.
