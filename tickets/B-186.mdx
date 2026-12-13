@@ -17,6 +17,9 @@ owns: {}
 prs: []
 depends_on:
   - B-185
+  - B-299
+  - B-46
+  - B-504
 ---
 
 **Brief:** the owner, 2026-11-08: "I've noticed that failed leg runs often leave almost completed
@@ -34,7 +37,7 @@ it can continue from there."
 [§12.8](../spec/BATON_SPEC/12-security.md#sec-12-8) ([R-BTN-183](../spec/BATON_SPEC/12-security.md#sec-12-8);
 `refs/baton/*` outside every guarantee, Decisions 2026-10-30), [§12.9](../spec/BATON_SPEC/12-security.md#sec-12-9)
 (a leg's scope).
-**Depends on:** B-185 (the run id that names a draft).
+**Depends on:** B-185, B-299, B-46, B-504
 **Used by:** B-184 (its executor interface gains `salvage`), any executor that discards a leg's environment (Fieldhouse's sandbox executor).
 
 ### Why
