@@ -3936,3 +3936,18 @@ session's commands since 00:00 with this log and with GitHub.
 - **Autonomous handling:**
   - B-524: posted decisions become `decide` legs, whose options carry labels.
   - No ticket yet for restarting a ticket from its course's start once its PR is closed. Re-filing loses the ticket's history.
+
+## 2026-12-13 18:10 — #587, #662 and #890 merged by hand under the owner's standing approval
+
+- **Host:** none (a Claude Code cloud session)
+- **Tickets:** B-404 (#587), B-452 (#662); none for #890 (the 17:00 entry's tickets)
+- **Why it was needed:** the owner asked in the session to "merge the clean, green PRs that are open now". #587 and #662 were approved at their current heads, but their merge legs were held, because both change `.baton/`. #890 was this session's tickets PR.
+- **Resolution:**
+  - Checked each PR merged with the current `main`, in a scratch worktree, before merging it. `check:wiki`, `check:spec`, `check:api`, `check:tickets`, `model:links`, `typecheck` and `link-spec-refs --check` all passed, and `write-standard-sources.mjs` changed nothing.
+  - Merged with the forge's expected-head check: #587 at `ee7b5fcab`, #662 at `a6f501616`, then #890 at `509e40f2f`, after rechecking it on the new `main`.
+  - Not merged:
+    - #885 (B-522): its merge leg was running, then the PR went conflicting.
+    - #645 (B-399) and #677 (B-492): green and clean, but their last review asked for changes and the fixes are not yet re-reviewed. Merging would skip the review gate.
+    - #574: conflicting.
+    - #696 and #881: red.
+- **Autonomous handling:** B-474 and B-598 (the merge leg lands a control-path PR, or asks the owner); B-599 (the merge decided in code from Baton's record).
