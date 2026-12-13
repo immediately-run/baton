@@ -83,7 +83,6 @@ export interface BeatMessage {
 
 export interface BeatAnswer {
   runner_id: number;
-  worker_id?: number;
   incarnation: number;
   lease_timeout_s?: number;
   grant?: { capabilities: string[] };

@@ -171,13 +171,8 @@ export function checkRegistry(v: unknown): RegistryEntry[] {
     if (seen.has(id)) bad(`${at}.id`, `repeats ${id}`);
     seen.add(id);
     if (!int(r.version, 0, COURSE_VERSION_MAX)) bad(`${at}.version`, 'must be a non-negative integer');
-    // R-BTN-65 and B-68's dual-read window. A sync may send the historical spelling until B-69;
-    // sending both is harmless only when they agree.
-    const legacyMin = r.min_worker_version;
-    if (r.min_runner_version !== undefined && legacyMin !== undefined && r.min_runner_version !== legacyMin) {
-      bad(`${at}.min_runner_version`, 'differs from min_worker_version');
-    }
-    const minRunnerVersion = r.min_runner_version ?? legacyMin;
+    if (Object.hasOwn(r, 'min_worker_version')) bad(`${at}.min_worker_version`, 'no longer accepted; use min_runner_version');
+    const minRunnerVersion = r.min_runner_version;
     if (!int(minRunnerVersion, 0, r.version as number)) bad(`${at}.min_runner_version`, 'must be an integer from 0 to version');
     // Older sync clients still send skill and step_kinds. The projection below discards
     // them; only the validated graph supplies leg names.

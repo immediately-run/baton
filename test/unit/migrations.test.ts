@@ -949,6 +949,14 @@ describe('migration 0061: workers become runners (B-68, S-BTN-236)', () => {
       expect(all(`SELECT actor FROM events`)).toEqual([{ actor: 'runner:7' }]);
       expect(all(`SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'worker%'`)).toEqual([]);
       expect(all('PRAGMA foreign_key_check')).toEqual([]);
+
+      // B-69 / S-BTN-236: drop recorded legacy use, not the runner or its claim.
+      sql.exec('UPDATE runners SET legacy_names_at = 6 WHERE id = 7');
+      sql.exec(MIGRATIONS.find((x) => x.id === 195)!.sql);
+      expect(all(`SELECT name FROM pragma_table_info('runners') WHERE name = 'legacy_names_at'`)).toEqual([]);
+      expect(all('SELECT id, secret_hash, last_seen_at FROM runners')).toEqual([{ id: 7, secret_hash: 'hash', last_seen_at: 2 }]);
+      expect(all('SELECT runner_id, ticket_id FROM claims')).toEqual([{ runner_id: 7, ticket_id: 'docs:T-1' }]);
+      expect(all('PRAGMA foreign_key_check')).toEqual([]);
     });
   });
 });
