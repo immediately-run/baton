@@ -1,9 +1,9 @@
+import type { RetryPolicy } from '../src/core/attempts';
 // helpers.ts — tokens signed by the per-run test key (vitest.config.ts), requests to Baton, and
 // the fake clock (R-BTN-32). Host-neutral (S-BTN-31): `#host` is the Cloudflare host (workerd)
 // or the local one (Node), per vitest project.
 import { importJWK, SignJWT } from 'jose';
 import roadmapPr from './fixtures/courses/roadmap-pr/course.json';
-import { ACTIVITY_KINDS } from '../src/core/validate';
 import type { Store } from '../src/core/ports';
 import { call as hostCall, config as env, raw as hostRaw, tick as hostTick, withCore } from '#host';
 import { signedRequest, type SignOptions, type TestKey } from './lib/sshKeys';
@@ -134,8 +134,8 @@ export function payload(
 /** A registry entry (R-BTN-48) as the sync posts it: docs' `roadmap-pr`, its course file the
  *  vendored fixture, at `version` with runners needed at `min` (rule 9). */
 export function course(version = 3, min = version, over: Record<string, unknown> = {}) {
-  return { id: 'roadmap-pr', version, min_runner_version: min, skill: 'next-roadmap-item', course: roadmapPr,
-    step_kinds: [...ACTIVITY_KINDS], branch_pattern: 'claude/{ticket}-*', ...over };
+  return { id: 'roadmap-pr', version, min_runner_version: min, course: roadmapPr,
+    branch_pattern: 'claude/{ticket}-*', ...over };
 }
 
 // ── runners (R3-1211) ─────────────────────────────────────────────────────────────────────
@@ -214,7 +214,7 @@ let requests = 0;
 export const requestId = () => `req-${++requests}-${Math.random().toString(16).slice(2, 10)}`;
 
 /** Seed a retry setting for scenarios testing failure handling, not settings authorization. */
-export function seedRetryPolicy(policy: { backoff_ms: number[]; max_failed: number }, repository = 'docs') {
+export function seedRetryPolicy(policy: RetryPolicy, repository = 'docs') {
   return rows('UPDATE repositories SET retry = ? WHERE id = ?', JSON.stringify(policy), repository);
 }
 
@@ -325,6 +325,21 @@ export function placed(station: string, path: [string, string][], next: NextLeg[
   };
 }
 
+/** Prepare a test that starts with existing Baton history, independently of its sync payload. */
+export function seedPosition(id: string, position: ReturnType<typeof placed>) {
+  return withCore((core) => core.store.transaction(() => {
+    const ticket = core.sql<{ repository_id: string; course_id: string }>('SELECT repository_id, course_id FROM tickets WHERE id = ?', id)[0];
+    const g = core.stations.graph(ticket.repository_id, ticket.course_id)!;
+    core.store.exec(`UPDATE ticket_stations SET person_expires_at = CASE WHEN station = ? AND next_leg IS ? THEN person_expires_at END,
+      station = ?, path = ?, path_len = ?, to_end = ?, next_leg = ?, next_source = 'baton', changed_at = ? WHERE ticket_id = ?`,
+      position.station, position.next_leg, position.station, JSON.stringify(position.path), position.path.length,
+      g.toEnd.get(position.station) ?? 0, position.next_leg, core.now(), id);
+    core.store.exec('DELETE FROM ticket_next_legs WHERE ticket_id = ?', id);
+    core.stations.restoreNext(ticket.repository_id, id, position.station, position.next_leg, core.now());
+    core.blocks.write([id]);
+  }));
+}
+
 /** A repository's git as its sync reports it, in the normative shape (§7.1): each `post` is a new
  *  head over the last, each `refresh` the same head again, both with a fresh observation. */
 export class Git {
@@ -353,6 +368,27 @@ export class Git {
   }
   body(sha: string, parent: string | null, extra: Record<string, unknown> = {}) {
     return { registry: this.registry, sha, parent_sha: parent, tickets: [...this.tickets.values()], closed: this.closed, stations: this.stations, ...extra };
+  }
+  /** Fixture setup for scenarios that need prior Baton history. The seed is a database
+   *  fixture, not something the sync endpoint is allowed to do. Subsequent posts are ordinary. */
+  async postWithHistory(ids: string[], extra: Record<string, unknown> = {}, repo = 'docs') {
+    const live = await rows<{ id: string }>('SELECT id FROM tickets WHERE repository_id = ?', repo);
+    const missing = ids.filter((id) => !live.some((row) => row.id === `${repo}:${id}`));
+    if (missing.length) {
+      const bootstrap = await this.post({
+        tickets: [...this.tickets.entries()].filter(([id]) => missing.includes(id) || live.some((row) => row.id === `${repo}:${id}`))
+          .map(([id, t]) => {
+            if (!missing.includes(id)) return t;
+            const fields = { ...t };
+            delete fields.question;
+            return fields;
+          }),
+        stations: {}, closed: [],
+      });
+      if (bootstrap.status !== 200) return bootstrap;
+    }
+    for (const id of ids) await seedPosition(`${repo}:${id}`, this.stations[id] as ReturnType<typeof placed>);
+    return this.post(extra);
   }
   /** A new head; the response's JSON (with its status). */
   async post(extra: Record<string, unknown> = {}) {
@@ -493,6 +529,16 @@ export async function seedHistoricalChainRuns(runner: number, ticketId: string, 
   await rows('UPDATE claims SET runner_id = ? WHERE ticket_id = ? AND request_id = ?', runner, ticketId, requestId);
 }
 
+/** S-BTN-243: give the runner one recorded fix per excluded ticket using the bulk history. */
+export async function seedHistoricalFixRuns(runner: number, tickets: string[]): Promise<void> {
+  const ids = await rows<{ id: number }>(`SELECT MIN(id) AS id FROM claims WHERE request_id LIKE 'old-%'
+    AND ticket_id IN (SELECT value FROM json_each(?)) GROUP BY ticket_id`, JSON.stringify(tickets));
+  const claims = JSON.stringify(ids.map(({ id }) => id));
+  await rows(`UPDATE claims SET runner_id = ? WHERE id IN (SELECT value FROM json_each(?))`, runner, claims);
+  await rows(`INSERT INTO claim_legs (claim_id, seq, leg, from_station, started_at, started_observation)
+    SELECT id, 1, 'fix', 'reviewed', claimed_at, 0 FROM claims WHERE id IN (SELECT value FROM json_each(?))`, claims);
+}
+
 type ClaimSeatSeed = {
   claim_id: number; capability: string;
 };
@@ -510,7 +556,7 @@ type ClaimSeed = {
   ticket_id: string; runner_id: number; request_id: string; nonce: string; snapshot_sha: string | null;
   claimed_at: number; status: string; ended_at?: number | null; end_reason?: string | null; station?: string;
   start_path?: string; course_id?: string; confirmed_at?: number; ended_at_sha?: string | null;
-  end_observation?: number; leg?: string; fence_pending?: number; reap_after?: number;
+  end_observation?: number; leg?: string; fence_pending?: number; reap_after?: number; resume_json?: string;
 };
 /** Seed an already-held claim (or a historical claim) when allocation itself is not under test. */
 export function seedClaim(runnerId: number, ticket: string, at?: number): Promise<number>;
@@ -593,10 +639,13 @@ export function seedInstanceState(fields: InstanceStateSeed): Promise<void> {
   return withCore((core) => insertFixture(core.store, 'instance_states', fields));
 }
 
-/** The instance's one settings row (id 1), as a fresh Baton holds it before an import (§4.8). */
+/** Seed the instance's settings row after a wipe, or its stored link_hosts after an upgrade. */
 type InstanceSettingsSeed = { id: 1; link_hosts: string };
 export function seedInstanceSettings(fields: InstanceSettingsSeed): Promise<void> {
-  return withCore((core) => insertFixture(core.store, 'instance_settings', fields));
+  return withCore((core) => {
+    core.store.exec(`INSERT INTO instance_settings (id, link_hosts) VALUES (?, ?)
+      ON CONFLICT (id) DO UPDATE SET link_hosts = excluded.link_hosts`, fields.id, fields.link_hosts);
+  });
 }
 
 type LegQueueSeed = {
@@ -712,6 +761,12 @@ export function seedTicketOverrideIn(store: Pick<Store, 'exec'>, fields: TicketO
 }
 export function seedTicketOverride(fields: TicketOverrideSeed): Promise<void> {
   return withCore((core) => seedTicketOverrideIn(core.store, fields));
+}
+
+/** Stand in for a definition shipped by a newer server, not one a sync may post. */
+export async function seedStandardSchema(id: string, schema: Record<string, unknown>, at: number): Promise<void> {
+  await rows(`INSERT INTO course_schemas (repository_id, id, course_id, digest, schema_json, posted_at, snapshot_sha)
+    VALUES ('docs', ?, 'roadmap-pr', ?, ?, ?, ?)`, id, 'a'.repeat(64), JSON.stringify(schema), at, 'b'.repeat(40));
 }
 
 /** Reproduce a hold carried forward by migration 0146, optionally after event retention. */
@@ -857,7 +912,7 @@ export function removeRepositoryOwner(fingerprint: string, at: number) {
 export function setRepositoryWeight(id: string, weight: number) {
   return rows("UPDATE repositories SET weight = ? WHERE id = ?", weight, id);
 }
-export function setRepositoryRetry(id: string, retry: { backoff_ms: number[]; max_failed: number }) {
+export function setRepositoryRetry(id: string, retry: RetryPolicy) {
   return rows('UPDATE repositories SET retry = ? WHERE id = ?', JSON.stringify(retry), id);
 }
 export function confirmClaimForScenario(id: number, at: number) {
@@ -1029,6 +1084,12 @@ export function grantRunnerConcurrency(runner: number, maxClaims: number, reposi
                 ON CONFLICT (credential_id, repository_id) DO UPDATE SET max_claims = excluded.max_claims`,
       credential_id, repository, JSON.stringify(caps.map((c) => c.capability)), maxClaims, owner).toArray();
   }));
+}
+
+/** Prepare a stored enrolment grant whose fields differ from the issuing token's defaults. */
+export function seedNarrowedEnrollmentGrant(credential: string, repository: string, capabilities: string[]) {
+  return rows(`UPDATE runner_grants SET capabilities = ?, max_claims = 2, deliver_interactions = 1
+    WHERE credential_id = ? AND repository_id = ?`, JSON.stringify(capabilities), credential, repository);
 }
 
 /** R-BTN-10: the post fields of a sync that found the evidence an unconfirmed end named — its

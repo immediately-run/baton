@@ -1,0 +1,53 @@
+---
+id: B-583
+status: available
+topics: [baton, runners, courses]
+owns: {}
+prs: []
+title: B-583 — A runner runs a pinned course, as it runs a pinned CLI
+depends_on: []
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: "A runner's course comes from a commit it is pinned to, like its CLI, not from the default branch's tip: a course change reaches a runner only when its pin moves, so a course and the runner code that runs it change together. Following a branch stays a development option that warns."
+---
+
+**Brief:** the owner, 2026-12-09, after the postmortem of #731's landing: "yes" to filing this.
+
+## Why
+
+On 2026-12-09 #731 (B-521) added a `decide` leg and `std:owner-question@1` to the create-pr course. Both
+runners ran CLI `f7a69036`, pinned, but their course followed `main` ("course create-pr follows branch main …
+unpinned, no trust check — for development only; pin a commit for production", printed at every claim). From
+16:54 every leg bering claimed ended `released:cannot-finish:contract-output` ("fix cannot queue decide at
+fixed") and its ticket was held, until the revert (#795). The course and the code that runs it changed in one
+PR, but reached the runner apart.
+
+## What to build
+
+1. **The pin.** A runner takes its course from a commit: by default the commit its CLI was built from, or one
+   named beside the CLI pin. It never reads a newer course from the default branch's tip.
+2. **The development option.** Following a branch stays possible, with today's warning at every claim.
+3. **What a pin move shows.** The runner's start line names the course commit beside the CLI pin.
+
+### Exit criteria
+
+- [ ] A test: a runner pinned to commit A claims while the default branch's course adds a leg A's CLI does
+  not know; the leg it runs is A's course's, and nothing is held.
+- [ ] The start line names the course commit; `npm test` green.
+
+### Trust
+
+No new writer and no new reader: the course a runner runs comes from a commit the runner's operator already
+chose (the CLI pin, or a course pin beside it), instead of the default branch's tip, which any merger moves.
+That narrows who can change what a running runner does; it widens nothing.
+
+### Invariants
+
+- **R-BTN-22 (rule 9).** The course-version check still compares the checkout's course, now the pinned one.
+- **Following a branch** stays possible for development, with today's warning at every claim.
+
+## Status
+
+_filed 2026-12-09 from the postmortem of #731's landing, with the owner's "yes"; the id is Baton's sequence.
+Written by hand._

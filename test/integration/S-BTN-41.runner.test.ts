@@ -32,7 +32,7 @@ import { capabilitiesOf } from '../../src/shared/vocabulary.mjs';
 import { call as hostCall } from '#host';
 import {
   course, cutover, evidenceFound, observe, ORIGIN, ownerCall, placed, rows, setClock, syncCall, tick, ticket, TOKENS, clearRunnerCapabilities,
-  setAllRunnersReaped, seedClaim, seedMessage, seedRunnerCapability,
+  setAllRunnersReaped, seedClaim, seedMessage, seedRunnerCapability, seedPosition,
 } from '../helpers';
 import relay from '../fixtures/courses/relay/course.json';
 
@@ -96,6 +96,10 @@ class RelayCourse extends GitRepo {
     if (res.status !== 200) throw new Error(`board post: ${res.status} ${await res.text()}`);
     this.head = sha;
   }
+  async postWithHistory(stations: Record<string, ReturnType<typeof placed>>, tickets?: unknown[], registryOver?: Record<string, unknown>): Promise<void> {
+    await this.post(stations, tickets, registryOver);
+    for (const [id, position] of Object.entries(stations)) await seedPosition(`docs:${id}`, position);
+  }
   evidence(): string[] {
     const f = join(this.dir, '.baton', 'evidence.jsonl');
     return existsSync(f) ? readFileSync(f, 'utf8').split('\n').filter(Boolean) : [];
@@ -123,6 +127,18 @@ function makeRunner(over: Record<string, unknown> = {}, transport: (req: Request
   runners.push(runner);
   stateFiles.set(runner, stateFile);
   return runner;
+}
+
+/** Sync after Baton's advance to built, before delivering the runner's view of that arrival. */
+async function advanceIntoCi(req: Request): Promise<Response> {
+  const leg = new URL(req.url).pathname.endsWith('/advance') ? (await req.clone().json()).leg : null;
+  const reply = await hostCall(req);
+  if (leg !== 'check' || !reply.ok) return reply;
+  const advance = await reply.json();
+  expect(advance.station).toBe('built');
+  await home.post({ 'T-1': placed('built', [['build', 'built']], [['check', 'waiting', 'ci']]) });
+  const next = await rows("SELECT leg, state, waiting_on FROM ticket_next_legs WHERE ticket_id = 'docs:T-1'");
+  return Response.json({ ...advance, next });
 }
 
 /** Move the runner's clock to `t` and wait for a beat at `t` to land: its state file's `last_ok`,
@@ -241,13 +257,13 @@ describe('S-BTN-41 the runner', () => {
     let finished = false;
     const running = runMain([
       '--harness', third.name, '--home', home.dir, '--hostname', 'vm-a', '--session', 'third-harness',
-      '--url', ORIGIN, '--repository', 'docs', '--executor', executor, '--beat-every', '50',
+      '--url', ORIGIN, '--repository', 'docs', '--executor', executor, '--beat-every-ms', '50',
     ], { harnesses: [...HARNESS_ADAPTERS, third], transport: hostCall, fetch: () => {}, log: () => {} })
       .then((code) => ({ code }), (error: unknown) => ({ error }))
       .finally(() => { finished = true; });
-    const drain = process.listeners('SIGTERM').find((handler) => !handlers.has(handler)) as ((s: NodeJS.Signals) => void) | undefined;
+    const drain = () => process.listeners('SIGTERM').find((handler) => !handlers.has(handler));
     try {
-      expect(drain).toBeDefined();
+      await vi.waitFor(() => expect(drain()).toBeDefined());
       await until(async () => {
         if (finished) throw new Error('runner stopped before completing its leg');
         return rows('SELECT end_reason FROM claims WHERE end_reason IS NOT NULL');
@@ -257,12 +273,12 @@ describe('S-BTN-41 the runner', () => {
       expect(readFileSync(join(executorData, store), 'utf8')).toBe('active\n'.repeat(24));
       if (executorKind === 'pinned') expect(existsSync(join(runnerData, store))).toBe(false);
     } finally {
-      if (!finished) drain?.('SIGTERM');
+      if (!finished) drain()?.('SIGTERM');
       try { expect(await running).toEqual({ code: 0 }); } finally { vi.unstubAllEnvs(); }
     }
   }, 30_000);
 
-  it('claims a ticket and takes the leg each result names, never inferring one', async () => {
+  it('claims and finishes without adoption, taking only the legs each result names', async () => {
     home.leg('build', `out(ctx, { leg: 'build', parent: process.env.BATON_PARENT ?? null, hasState: !!process.env.BATON_STATE, hasOldMarkers: !!(process.env.IR_BATON_PARENT || process.env.IR_BATON_STATE), session: ctx.session ?? null, run: ctx.run });
   return { reached: 'built', next: 'check', session: 's-1' };`);
     home.leg('check', `out(ctx, { leg: 'check', session: ctx.session ?? null, run: ctx.run });
@@ -271,7 +287,19 @@ describe('S-BTN-41 the runner', () => {
   return { reached: 'merged' };`, true);
     home.commit();
     await home.post({ 'T-1': placed('filed', [], [['build', 'ready']]) });
-    const out = await makeRunner().runOnce();
+    const adoptionCalls: string[] = [];
+    const out = await makeRunner({}, async (req) => {
+      const { pathname } = new URL(req.url);
+      if (pathname === '/v1/runner/mode' || pathname === '/v1/runner/shadow-report') {
+        adoptionCalls.push(`${req.method} ${pathname}`);
+        return new Response(null, { status: 404 });
+      }
+      const res = await hostCall(req);
+      if (pathname !== '/v1/runner/heartbeat' || !res.ok) return res;
+      const { mode: _mode, ...answer } = await res.json() as Record<string, unknown>;
+      return Response.json(answer);
+    }).runOnce();
+    expect(adoptionCalls).toEqual([]);
     expect(out).toMatchObject({ ticket: 'docs:T-1', end_reason: 'done', reached: 'merged' });
     expect(await rows('SELECT status, end_reason FROM claims')).toEqual([{ status: 'completed', end_reason: 'done' }]);
     // The merge advance carried the check result's bars on the edge (R-BTN-63).
@@ -334,6 +362,26 @@ describe('S-BTN-41 the runner', () => {
     expect(await rows('SELECT status, end_reason FROM claims')).toEqual([{ status: 'completed', end_reason: 'suspended:built' }]);
   }, 30_000);
 
+  it('S-BTN-72: a whole-ticket wait posted during build refuses check and suspends at built', async () => {
+    home.leg('build', `return { reached: 'built', next: 'check' };`);
+    home.leg('check', `return { reached: 'checked', next: 'merge' };`);
+    home.commit();
+    const stations = { 'T-1': placed('filed', [], [['build', 'ready']]), 'T-2': placed('filed', [], [['build', 'ready']]) };
+    const target = ticket('T-2', { course_id: 'relay' });
+    await home.post(stations, [ticket('T-1', { course_id: 'relay' }), target]);
+    let refused: unknown;
+    const runner = makeRunner({}, async (req) => {
+      if (!new URL(req.url).pathname.endsWith('/advance') || (await req.clone().json()).leg !== 'check') return hostCall(req);
+      await home.post(stations, [ticket('T-1', { course_id: 'relay', depends_at: [{ ticket: 'T-2', done: true }] }), target]);
+      const response = await hostCall(req);
+      refused = await response.clone().json();
+      return response;
+    });
+    expect(await runner.runOnce()).toMatchObject({ ticket: 'docs:T-1', end_reason: 'suspended:built', reached: 'built' });
+    expect(refused).toMatchObject({ code: 'blocked' });
+    expect(await rows('SELECT leg, to_station FROM claim_legs ORDER BY seq')).toEqual([{ leg: 'build', to_station: 'built' }]);
+  }, 30_000);
+
   it('S-BTN-63: a refused advance preserves the evidence of a finished self-loop', async () => {
     const CHAINED = { ...relay, legs: {
       ...relay.legs,
@@ -359,10 +407,10 @@ describe('S-BTN-41 the runner', () => {
     } };
     home.write('.baton/courses/relay/course.json', `${JSON.stringify(loop, null, 2)}\n`);
     home.leg('check', `return { reached: 'built', next: 'merge' };`);
-    home.leg('build', `return { reached: 'built', next: 'check' };`);
+    home.leg('build', `return { reached: 'built', next: 'merge' };`);
     home.commit();
     const atCheck = placed('built', [['build', 'built']], [['check', 'ready']]);
-    await home.post({ 'T-1': atCheck }, undefined, { course: loop });
+    await home.postWithHistory({ 'T-1': atCheck }, undefined, { course: loop });
     const removed = from === 'removed';
     const runner = makeRunner({ bounds: { maxLegs: 1 }, courses: [{ course: 'relay', version: 4 }] }, async (req) => {
       if (new URL(req.url).pathname.endsWith('/end') && (await req.clone().json()).finished_self_loop) {
@@ -390,7 +438,7 @@ describe('S-BTN-41 the runner', () => {
     home.write('.baton/courses/relay/course.json', `${JSON.stringify(END, null, 2)}\n`);
     home.leg('merge', `return { reached: 'merged', outputs: [{ name: 'artifact', schema: 'std:url@1', value: { url: 'not a url' } }] };`);
     home.commit();
-    await home.post({ 'T-1': placed('checked', [['build', 'built'], ['check', 'checked']], [['merge', 'ready']]) }, undefined, { course: END });
+    await home.postWithHistory({ 'T-1': placed('checked', [['build', 'built'], ['check', 'checked']], [['merge', 'ready']]) }, undefined, { course: END });
     expect(await makeRunner().runOnce()).toMatchObject({ ticket: 'docs:T-1', end_reason: 'released:cannot-finish:contract-output' });
   }, 30_000);
 
@@ -421,7 +469,7 @@ describe('S-BTN-41 the runner', () => {
   return git(ctx, 'rev-parse', 'HEAD');`,
     ));
     home.commit();
-    await home.post({ 'T-1': placed('checked', [['build', 'built'], ['check', 'checked']], [['merge', 'ready']]) }, undefined, { course: timed });
+    await home.postWithHistory({ 'T-1': placed('checked', [['build', 'built'], ['check', 'checked']], [['merge', 'ready']]) }, undefined, { course: timed });
     let sendBeat: (() => Promise<Response>) | undefined;
     const runner = makeRunner({ beatEvery: 60_000 }, async (req) => {
       if (new URL(req.url).pathname === '/v1/runner/heartbeat') {
@@ -469,18 +517,17 @@ describe('S-BTN-41 the runner', () => {
     // The heartbeat is the only thing that moves a claim's sky while the runner waits. It starts
     // before the claim, as `work()` starts it (round 5, finding 2: `tick` awaits the beat in
     // flight, so the boot beat registers and settles before the claim goes out).
-    const runner = makeRunner();
+    const runner = makeRunner({}, advanceIntoCi);
     runner.start();
     const done = runner.runOnce();
     await until(() => rows(`SELECT 1 FROM claim_legs WHERE leg = 'build'`), (values) => values.length > 0);
-    // While build runs, the snapshot moves: the ticket is built and check waits on ci — the
-    // advance into check then reads the wait, deterministically.
-    await home.post({ 'T-1': placed('built', [['build', 'built']], [['check', 'waiting', 'ci']]) });
+    // The test transport posts CI readiness after the real advance to built.
     await until(() => rows(`SELECT 1 FROM claim_legs WHERE leg = 'check'`), (values) => values.length > 0);
     // The claim is held through the wait — check started only when the wait cleared? No: the
     // advance started check, the wait governs running it. The claim stays active meanwhile.
     expect(await rows('SELECT status FROM claims')).toEqual([{ status: 'active' }]);
     expect(await rows('SELECT leg, started_at FROM claim_legs')).toHaveLength(2);
+    await until(() => rows(`SELECT 1 FROM ticket_next_legs WHERE ticket_id = 'docs:T-1' AND waiting_on = 'ci'`), (values) => values.length > 0);
     // The wait clears (R-BTN-40's re-read at each heartbeat) and the leg runs to the end.
     await home.post({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
     expect(await done).toMatchObject({ end_reason: 'done', reached: 'merged' });
@@ -492,11 +539,10 @@ describe('S-BTN-41 the runner', () => {
     home.commit();
     await home.post({ 'T-1': placed('filed', [], [['build', 'ready']]) });
     // The heartbeat starts before the claim (see the short-wait test above).
-    const runner = makeRunner();
+    const runner = makeRunner({}, advanceIntoCi);
     runner.start();
     const done = runner.runOnce();
     await until(() => rows(`SELECT 1 FROM claim_legs WHERE leg = 'build'`), (values) => values.length > 0);
-    await home.post({ 'T-1': placed('built', [['build', 'built']], [['check', 'waiting', 'ci']]) });
     await until(() => rows(`SELECT 1 FROM claim_legs WHERE leg = 'check'`), (values) => values.length > 0);
     await new Promise((r) => setTimeout(r, 120));
     expect(await rows('SELECT status FROM claims')).toEqual([{ status: 'active' }]); // still waiting
@@ -520,11 +566,10 @@ describe('S-BTN-41 the runner', () => {
     home.leg('check', `return { reached: 'checked', next: 'merge' };`);
     home.commit();
     await home.post({ 'T-1': placed('filed', [], [['build', 'ready']]) });
-    const runner = makeRunner();
+    const runner = makeRunner({}, advanceIntoCi);
     runner.start();
     const done = runner.runOnce();
     await until(() => rows('SELECT 1 FROM claims'), (values) => values.length > 0);
-    await home.post({ 'T-1': placed('built', [['build', 'built']], [['check', 'waiting', 'ci']]) });
     await until(() => rows(`SELECT 1 FROM claim_legs WHERE leg = 'check'`), (values) => values.length > 0); // the wait holds
     const runnerId = (await rows<{ id: number }>('SELECT id FROM runners ORDER BY id DESC LIMIT 1'))[0].id;
     const send = await ownerCall('/v1/ui/messages', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: ORIGIN }, body: JSON.stringify({ kind: 'release', confirm: true, to_runner_id: runnerId, payload: { ticket_id: 'docs:T-1', reason: 'requested' } }) });
@@ -541,7 +586,7 @@ describe('S-BTN-41 the runner', () => {
     home.leg('check', `return { suspend: true, reached: 'checked' };`);
     rmSync(join(home.dir, '.baton', 'baton.json'));
     home.commit();
-    await home.post({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
+    await home.postWithHistory({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
     const out = await makeRunner().runOnce();
     expect(out).toMatchObject({ end_reason: 'suspended:checked' }); // ran, not stale-board
     expect(await rows('SELECT end_reason FROM claims')).toEqual([{ end_reason: 'suspended:checked' }]);
@@ -552,11 +597,10 @@ describe('S-BTN-41 the runner', () => {
     home.commit();
     await home.post({ 'T-1': placed('filed', [], [['build', 'ready']]) });
     // The heartbeat starts before the claim (see the short-wait test above).
-    const runner = makeRunner();
+    const runner = makeRunner({}, advanceIntoCi);
     runner.start();
     const done = runner.runOnce();
     await until(() => rows(`SELECT 1 FROM claim_legs WHERE leg = 'build'`), (values) => values.length > 0);
-    await home.post({ 'T-1': placed('built', [['build', 'built']], [['check', 'waiting', 'ci']]) });
     await until(() => rows(`SELECT 1 FROM claim_legs WHERE leg = 'check'`), (values) => values.length > 0);
     // The lease goes while the wait holds it: no waiting out the 30 minutes, no hand-off.
     const claim = (await rows<{ id: number }>('SELECT id FROM claims'))[0].id;
@@ -653,7 +697,7 @@ describe('S-BTN-41 the runner', () => {
     }
     return { reached: 'checked', next: 'merge' };`);
     home.commit();
-    await home.post({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
+    await home.postWithHistory({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
     const runner = makeRunner();
     runner.start();
     const done = runner.runOnce();
@@ -674,7 +718,7 @@ describe('S-BTN-41 the runner', () => {
     ev(ctx, 'check aborted:' + ctx.signal.reason);
     return { reached: 'checked', next: 'merge' }; // it finished its work as it stopped`);
     home.commit();
-    await home.post({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
+    await home.postWithHistory({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
     const runner = makeRunner();
     runner.start();
     const done = runner.runOnce();
@@ -700,7 +744,7 @@ describe('S-BTN-41 the runner', () => {
     ev(ctx, 'check done');
     return { reached: 'checked', next: 'merge' };`);
     home.commit();
-    await home.post({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
+    await home.postWithHistory({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
     const runner = makeRunner();
     runner.start();
     const done = runner.runOnce();
@@ -728,7 +772,7 @@ describe('S-BTN-41 the runner', () => {
     ev(ctx, 'check aborted:' + ctx.signal.reason);
     return { reached: 'checked', next: 'merge' };`);
     home.commit();
-    await home.post({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
+    await home.postWithHistory({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
     const runner = makeRunner();
     runner.start();
     const done = runner.runOnce();
@@ -750,7 +794,7 @@ describe('S-BTN-41 the runner', () => {
     // It never reads ctx.signal: the release goes nowhere, and only the kill reaches it.
     await new Promise(() => {});`);
     home.commit();
-    await home.post({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
+    await home.postWithHistory({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
     const runner = makeRunner();
     runner.start();
     const done = runner.runOnce();
@@ -778,7 +822,7 @@ describe('S-BTN-41 the runner', () => {
     ev(ctx, 'check aborted:' + ctx.signal.reason);
     throw new Error('aborted');`);
     home.commit();
-    await home.post({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
+    await home.postWithHistory({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
     const runner = makeRunner();
     runner.start();
     const done = runner.runOnce();
@@ -809,12 +853,12 @@ describe('S-BTN-41 the runner', () => {
 
   it('a course change between two claims runs the new scripts with no restart', async () => {
     home.leg('adjudicate', `out(ctx, { leg: 'adjudicate', flavour: 'v1', run: ctx.run });
-    return { suspend: true, reached: 'adjudicated' };`);
+    return { suspend: true, reached: 'adjudicated', next: 'rework' };`);
     home.leg('rework', `out(ctx, { leg: 'rework', run: ctx.run });
     return { reached: 'checked', next: 'adjudicate' };`);
     home.commit();
     const TO_CHECKED: [string, string][] = [['build', 'built'], ['check', 'checked']];
-    await home.post({ 'T-1': placed('checked', TO_CHECKED, [['adjudicate', 'ready']]) });
+    await home.postWithHistory({ 'T-1': placed('checked', TO_CHECKED, [['adjudicate', 'ready']]) });
     const runner = makeRunner();
     expect(await runner.runOnce()).toMatchObject({ end_reason: 'suspended:adjudicated' });
     expect((JSON.parse(home.evidence().find((l) => l.includes('flavour')) ?? '{}') as Record<string, unknown>).flavour).toBe('v1');
@@ -858,7 +902,7 @@ describe('S-BTN-41 the runner', () => {
     ev(ctx, 'check aborted:' + ctx.signal.reason);
     throw new Error('aborted');`);
     home.commit();
-    await home.post({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
+    await home.postWithHistory({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
     const runner = makeRunner();
     runner.start();
     const done = runner.runOnce();
@@ -881,7 +925,7 @@ describe('S-BTN-41 the runner', () => {
   it('a script’s own release ends the claim, no evidence pointer on a released end', async () => {
     home.leg('check', `return { release: 'cannot-finish:capability', reached: 'checked', next: 'merge' };`);
     home.commit();
-    await home.post({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
+    await home.postWithHistory({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
     const out = await makeRunner().runOnce();
     expect(out).toMatchObject({ end_reason: 'released:cannot-finish:capability', reached: 'checked' });
     expect(await rows('SELECT end_reason, status, ended_at_sha FROM claims')).toEqual([
@@ -895,7 +939,7 @@ describe('S-BTN-41 the runner', () => {
   it('the spool: transcript pointers ride the beat, activity rows post under their own call, and a dropped request loses nothing', async () => {
     home.leg('check', `return { suspend: true, reached: 'checked' };`);
     home.commit();
-    await home.post({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
+    await home.postWithHistory({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
     const runner = makeRunner();
     await runner.tick(); // registers the runner
     const stateFile = join(tmpdir(), `baton-runner-${process.pid}-spool.json`);
@@ -936,7 +980,7 @@ describe('S-BTN-41 the runner', () => {
   it('an orphaned claim is ended before the next claim, not held forever (rule 3)', async () => {
     home.leg('check', `return { suspend: true, reached: 'checked' };`);
     home.commit();
-    await home.post({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
+    await home.postWithHistory({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
     // A first runner registers the runner, then dies with a claim live — the state file and
     // the server each hold half of it, as a killed process leaves them.
     const stateFile = join(tmpdir(), `baton-runner-${process.pid}-orphan.json`);
@@ -960,7 +1004,7 @@ describe('S-BTN-41 the runner', () => {
     // The orphan's lease-lost counts as a failed attempt (§6.10): the backoff passes, then a
     // reading makes the ticket claimable again.
     await setClock(clock.now + 2 * 60 * 60_000);
-    await home.post({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
+    await home.postWithHistory({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
     const out = await runner.runOnce();
     expect(out).toMatchObject({ end_reason: 'suspended:checked' });
     expect(await rows<{ id: number; end_reason: string }>('SELECT id, end_reason FROM claims ORDER BY id')).toEqual([
@@ -972,7 +1016,7 @@ describe('S-BTN-41 the runner', () => {
   it('B-229: a start ends what its host\'s earlier sessions still hold, never a live sibling\'s', async () => {
     home.leg('check', `return { suspend: true, reached: 'checked' };`);
     home.commit();
-    await home.post({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]), 'T-2': placed('built', [['build', 'built']], [['check', 'ready']]) },
+    await home.postWithHistory({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]), 'T-2': placed('built', [['build', 'built']], [['check', 'ready']]) },
       [ticket('T-1', { course_id: 'relay' }), ticket('T-2', { course_id: 'relay' })]);
     // Two earlier sessions in one state directory, each registered and holding a claim: one went
     // silent past its lease (a restart's predecessor), one still beats (a live sibling runner).
@@ -1018,7 +1062,7 @@ describe('S-BTN-41 the runner', () => {
   it('a reaped runner re-keys on its next beat and carries on (R-BTN-14)', async () => {
     home.leg('check', `return { suspend: true, reached: 'checked' };`);
     home.commit();
-    await home.post({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
+    await home.postWithHistory({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
     const runner = makeRunner();
     await runner.tick();
     const stateFile = (runner as unknown as { o: { stateFile: string } }).o.stateFile;
@@ -1073,7 +1117,7 @@ describe('S-BTN-41 the runner', () => {
 
   it('nothing to claim: one idle attempt, no claim row', async () => {
     home.commit();
-    await home.post({});
+    await home.post({}, []);
     expect(await makeRunner().runOnce()).toBeNull();
     expect(await rows('SELECT * FROM claims')).toEqual([]);
   }, 30_000);
@@ -1501,7 +1545,7 @@ describe('S-BTN-41 the runner', () => {
   // so a wedge forms in the log instead of silence. The stub concludes the agent; this line
   // only makes the wait visible.
   it('while a leg runs each beat logs its duration and the age of its newest activity signal since the leg began (B-108, S-BTN-337)', async () => {
-    // A real clock (the ages are wall time) and a quiet XDG data home, so the harness-store
+    // A quiet XDG data home, so the harness-store
     // signal is exactly what the test writes there.
     const data = mkdtempSync(join(tmpdir(), 'baton-b108-xdg-'));
     const wasHome = process.env.XDG_DATA_HOME;
@@ -1515,7 +1559,7 @@ describe('S-BTN-41 the runner', () => {
   return { reached: 'checked', next: 'merge' };`);
       home.leg('merge', `out(ctx, 'merge ran');
   return { reached: 'merged' };`, true);
-      const runner = makeRunner({ log: (l: string) => lines.push(l), now: () => Date.now() });
+      const runner = makeRunner({ log: (l: string) => lines.push(l) });
       home.commit();
       await home.post({ 'T-1': placed('filed', [], [['build', 'ready']]) });
       // B-407 (S-BTN-337): a signal last written before the leg began is not its activity — a
@@ -1523,7 +1567,7 @@ describe('S-BTN-41 the runner', () => {
       const stale = join(home.dir, '.baton', 'logs', 'docs:T-1-build.log');
       mkdirSync(dirname(stale), { recursive: true });
       writeFileSync(stale, 'an earlier leg\n');
-      utimesSync(stale, new Date(Date.now() - 86_400_000), new Date(Date.now() - 86_400_000));
+      utimesSync(stale, new Date(T0 - 86_400_000), new Date(T0 - 86_400_000));
       // work() runs the heartbeat interval, so beats land while the leg runs — as `baton run`
       // does; runOnce alone beats only between claims. The runner is stopped only once the
       // claim has completed: a `stop()` while a leg still runs is a hard stop, which kills the
@@ -1542,7 +1586,7 @@ describe('S-BTN-41 the runner', () => {
       expect(outcome).toContain('docs:T-1 done at merged');
       const live = lines.filter((l) => l.includes("docs:T-1's build has run"));
       expect(live.length, 'a beat landed while the leg ran, and said how the leg was doing').toBeGreaterThan(0);
-      for (const l of live) expect(l).toMatch(/has run \d+s; newest activity (not seen since the leg began|\d+s ago \((wrapper-log|harness-store|drained-line)\))$/);
+      for (const l of live) expect(l).toMatch(/has run \d+s; newest activity (not seen \(builtin\)|\d+s ago \((wrapper-log|harness-store|drained-line|child-output)\))$/);
       rmSync(stale, { force: true });
     } finally {
       if (wasHome == null) delete process.env.XDG_DATA_HOME;

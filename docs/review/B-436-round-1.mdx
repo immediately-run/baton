@@ -1,0 +1,14 @@
+---
+title: B-436 review round 1
+description: Findings and fixes for Markdown prerequisites that gate every leg.
+---
+
+- Reviewed head: `29b1dafe8184472c4159234cf0d17d0c1c6cfaa5`.
+- Forge review: [PR #761, round 1](https://github.com/immediately-run/baton/pull/761#pullrequestreview-6260904789).
+- Verdict: [changes](https://github.com/immediately-run/baton/pull/761#issuecomment-7552280209).
+
+| Severity | Finding | Disposition |
+| --- | --- | --- |
+| Blocking | [Baton's ejected Markdown reader ignored `waits_for`](https://github.com/immediately-run/baton/pull/761#discussion_r4857055891) | Updated the reader and opted it into Markdown wait resolution and validation without rewriting its existing `depends_on`. S-BTN-43 and S-BTN-172 exercise the checked-in source. |
+| Blocking | [No regression test read or displayed the wait](https://github.com/immediately-run/baton/pull/761#discussion_r4857055907) | `baton ticket show` now has a test through the real ticket-read route for both dependency scopes; the dashboard test covers the linked wait and its wording. |
+| Should-fix | [Qualified wait IDs appeared to belong on the `Depends on` line](https://github.com/immediately-run/baton/pull/761#discussion_r4857055921) | The generated guide separates qualified-ID spelling from the instruction to copy only `depends_on` entries. |

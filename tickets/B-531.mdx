@@ -1,0 +1,56 @@
+---
+id: B-531
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: B-531 — At stage 2 no leg reaches the trusted runner's push URL, and every executor routes a leg's forge calls
+depends_on: [B-504]
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: Name the trusted runner's push-URL setting and strip it from leg environments; state what an executor sets in a session; bound archive-push retries to compare-and-swap failures.
+order: 13
+---
+
+**Spec:** [BATON_SPEC §12.8](../spec/BATON_SPEC/12-security.md#sec-12-8) [R-BTN-182](../spec/BATON_SPEC/12-security.md#sec-12-8) (the trusted runner, the duty), [§8.4](../spec/BATON_SPEC/08-runners.md#sec-8-4) [R-BTN-144](../spec/BATON_SPEC/08-runners.md#sec-8-4) (a leg's environment), [§8.3](../spec/BATON_SPEC/08-runners.md#sec-8-3) [R-BTN-107](../spec/BATON_SPEC/08-runners.md#sec-8-3) (executors), [§3.4](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4) [R-BTN-369](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4); the security proposal's archive push (B-268).
+
+**Depends on:** B-504 (the host routes the CLI's forge requests). The first implement leg found that main's forgeClient has no REST base URL or token-file resolver, so the routing test cannot exercise R-BTN-369; the owner accepted the dependency, 2026-12-08.
+
+## Why
+
+The [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx)'s rows 20, 22 and 25 (0.1 risks under stage 2):
+
+- **Row 20.** The trusted runner's push URL comes "from the runner's host environment or startup flags", unnamed. R-BTN-144 strips only R-BTN-369's three variables and "the runner inherits host variables", and the gate admits by reach alone, since the runner sends it no credential. §12.8's duty forbids legs a credential, not reach.
+- **Row 22.** Under any executor that sets nothing (`builtin` sets nothing), a leg's stub loses the host's forge routing and falls back to an inherited `GH_TOKEN` or to nothing. No rule says what a stage-2 executor must set.
+- ~~**Row 25.** A refused archive push is retried with no bound and no exception for a policy refusal; behind the landing gate (B-268), a permanent refusal burns the leg's deadline over and over after the code has merged.~~
+
+## What to build
+
+1. Name the push-URL setting (one variable and one flag), add it to R-BTN-144's removal list, and add "no leg can reach a trusted runner's push URL" to §12.8's duty.
+2. State in R-BTN-107 what every executor sets in a session for forge routing (R-BTN-369's three variables, nothing else), and have `builtin` pass them through.
+3. ~~R-BTN-182: retry an archive push only on a failed compare-and-swap, at most three times; a policy refusal ends the leg with its error and raises a condition.~~
+
+### Exit criteria
+
+- [ ] A test: a leg's environment never holds the push-URL variable, under every executor.
+- [ ] A test: a `builtin` leg's stub reaches the forge through R-BTN-369's base URL with no inherited `GH_TOKEN`.
+- [ ] ~~A test: a policy-refused archive push is tried once and raises a condition.~~
+- [ ] `npm test`, `npm run typecheck` and `npm run check:spec` green.
+
+### Trust
+
+This changes what reaches a leg's environment: the change only removes. No credential is read or added; the push URL is configuration, set by the host's operator.
+
+### Invariants
+
+- §12.8: a leg holds no forge credential and reaches no trusted write path.
+- R-BTN-144: a leg's environment is built, not inherited, for routing variables.
+
+## Status
+
+_filed 2026-12-07 from the 2026-12-07 spec review. The id is the next free number by the scan (no Baton key in the session)._
+
+_(2026-12-08: the owner's ruling 2 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), E1 and E2, "Baton closes"; B-557): in a Dibber store that names Baton as its coordinator, Baton's end station closes the ticket and its file stays where it is; no archive move and no `status: done` push follow a merge, and the archive push and its landing-gate shape are deleted, so row 25, item 3 and its test have nothing to retry and are struck (B-268 is superseded by B-557).)_
+
+_(2026-12-08: rules re-read: R-BTN-182, R-BTN-184)_

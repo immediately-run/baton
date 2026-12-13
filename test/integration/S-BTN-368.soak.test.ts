@@ -59,7 +59,7 @@ it('S-BTN-368 distinguishes an owner resolve, a course answer and an outside clo
   git.add('A', { question: { id: 'q-1', severity: 'high', options: [{ id: 'ship', reached: 'merged' }] } },
     placed('reviewed', [['implement', 'pr-open'], ['review', 'reviewed']], [['decide', 'ready']]));
   git.add('B', {}, placed('filed', [], [['implement', 'ready']], { decisions: [{ id: 'fix-it', asks: 'owner', options: [{ id: 'yes' }] }] }));
-  expect((await git.post()).status).toBe(200);
+  expect((await git.postWithHistory(['A'])).status).toBe(200);
   await setClock(T0 + MIN);
   expect((await keyCall(owner, '/v1/owner/docs/tickets/B/resolve', { decision: 'fix-it', answer: 'yes' })).status).toBe(200);
   const p = answerPlan('docs:A', 'ship');
@@ -227,7 +227,7 @@ it('S-BTN-368 reports repeated ends without a changed head and stale tickets, ex
   await setClock(T0 + 2 * MIN);
   await tick();
   await setClock(T0 + 3 * MIN);
-  const { json } = await keyCall(owner, `${endpoint}?from=${new Date(T0).toISOString()}&max-stale-hours=0`);
+  const { json } = await keyCall(owner, `${endpoint}?from=${new Date(T0).toISOString()}&max-stale-s=0`);
   expect(json.total.course.deviations).toContainEqual({ ticket_id: 'docs:A', at: T0 + MIN, leg: 'implement', code: 'loop' });
   expect(json.total.course.stale).toMatchObject([{ ticket_id: 'docs:A', code: 'stale' }]);
   expect(await rows('SELECT 1 FROM ticket_blocks WHERE ticket_id = ? AND kind = ?', 'docs:B', 'ticket')).toHaveLength(1);
@@ -236,7 +236,7 @@ it('S-BTN-368 reports repeated ends without a changed head and stale tickets, ex
 it('S-BTN-368 detects two same-head completions without end pointers', async () => {
   const path: [string, string][] = [['implement', 'pr-open']];
   git.add('A', {}, placed('pr-open', path, [['review', 'ready']]));
-  expect((await git.post()).status).toBe(200);
+  expect((await git.postWithHistory(['A'])).status).toBe(200);
   const w = await register();
   for (const [i, leg] of ['review', 'fix', 'review'].entries()) {
     await setClock(T0 + i * MIN);
@@ -264,8 +264,16 @@ it('S-BTN-368 reports staleness in its UTC bucket and a later closure cannot era
   await tick();
   const end = midnight + 2 * MIN;
   await setClock(end);
-  const path = `${endpoint}?${window(T0, end)}&max-stale-hours=1`;
+  const reportUrl = `${endpoint}?${window(T0, end)}`;
+  const path = `${reportUrl}&max-stale-s=3600`;
   const { json } = await keyCall(owner, path);
+  expect(json).toMatchObject({ max_stale_s: 3600, max_stale_hours: 1 });
+  expect((await keyCall(owner, `${reportUrl}&max-stale-hours=1`)).json).toEqual(json);
+  expect((await keyCall(owner, `${path}&max-stale-hours=24`)).json).toEqual(json);
+  expect((await keyCall(owner, reportUrl)).json).toMatchObject({ max_stale_s: 86_400, max_stale_hours: 24 });
+  const elapsedS = (midnight - MIN - T0) / 1000;
+  expect((await keyCall(owner, `${reportUrl}&max-stale-s=${elapsedS}`)).json.total.course.stale)
+    .toEqual([{ ticket_id: 'docs:A', at: midnight - MIN + 1, code: 'stale' }]);
   expect(json.days.map((d: { course: unknown }) => d.course)).toMatchObject([
     { stale_measured: true, stale: [{ ticket_id: 'docs:A', at: midnight - MIN, code: 'stale' }] },
     { stale_measured: false, stale: [{ ticket_id: 'docs:A', at: midnight, code: 'stale' }] },
@@ -319,7 +327,7 @@ it.each([
     expect(partial.json.verdict).toBe('PASS');
   }
   if (person) {
-    const waiting = await keyCall(owner, `${endpoint}?${window(start + MIN, start + 2 * MIN)}&max-stale-hours=0`);
+    const waiting = await keyCall(owner, `${endpoint}?${window(start + MIN, start + 2 * MIN)}&max-stale-s=0`);
     expect(waiting.json.total.course).toEqual({ stale: [], stale_measured: true, deviations: [] });
     expect(waiting.json.verdict).toBe('PASS');
   }

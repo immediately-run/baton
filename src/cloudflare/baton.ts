@@ -7,6 +7,7 @@ import { BatonCore } from '../core/baton';
 import { sendForgeDispatch } from '../core/dispatch';
 import { parseAdminKeys } from '../core/auth';
 import type { Cursor, EventArchive, Row, SqlValue, Store } from '../core/ports';
+import { standardBoardProjection } from '../defaults/board-projection';
 import { admitTenantAlarm, prepareTenantStore, tenantAdmission, TENANT_ID } from '../shell/tenant';
 
 /** `ctx.storage` as the core's Store: the same synchronous SQLite, unchanged. */
@@ -80,6 +81,7 @@ export class Baton extends DurableObject<Env> {
       dispatch: { send: (target) => sendForgeDispatch(env, target, this.core.now()), defer: (work) => ctx.waitUntil(work) },
       adminKeys: { list: () => parseAdminKeys(env.BATON_ADMIN_KEYS ?? '') },
       accessIdentities: { read: () => env.ACCESS_IDENTITIES ?? '' },
+      boardProjection: standardBoardProjection,
     });
     this.admit = tenantAdmission(this.core.store, TENANT_ID);
     // The object refuses to serve until every migration is applied (§3), and keeps one alarm.

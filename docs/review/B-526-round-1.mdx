@@ -1,0 +1,14 @@
+---
+title: B-526 review round 1
+description: Regeneration regression coverage and missing leg directory diagnostics.
+---
+
+[Round 1](https://github.com/immediately-run/baton/pull/787#pullrequestreview-6256203915)
+reviewed `f51c738343c1bf91844c2129f2d4bae9099c9a0d`. Verdict: changes.
+
+- [Blocking: the parity check passed without the copy operation](https://github.com/immediately-run/baton/pull/787#discussion_r4853301142).
+  Fixed: run the real writer in a temporary directory, verify it refreshes stale and missing legs,
+  and check that it preserves the own graph and custom instructions.
+- [Blocking: a missing leg directory threw before naming any files](https://github.com/immediately-run/baton/pull/787#discussion_r4853301152).
+  Fixed: enumerate a missing leg directory as empty, verifying that the surviving tree supplies
+  every non-exempt path and that a non-directory still raises an error.

@@ -1,0 +1,53 @@
+---
+title: "B-501 — Name what writes std:checks@1 once no check-runner exists (B-290's open question)"
+id: B-501
+project: baton
+status: done
+updated: 2026-12-05
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 204
+tier: judgement
+description: "B-290 step 2: merge.checks: required and the independent-review guarantee read std:checks@1, whose only planned writer was a check-runner. Name the writer that remains, or name the knob as waiting on B-140, in the spec, for the owner to confirm before B-502 and B-503 remove code."
+topics:
+  - baton
+  - simplification
+owns: {}
+prs: [https://github.com/immediately-run/baton/pull/679]
+depends_on: []
+---
+**Brief:** split from [B-290](../B-290.mdx) on the owner's word (2026-12-05), after three implement legs on bering each
+ran out the 3-hour bound with nothing pushed. B-290's *Brief* applies here; this ticket is the part named below and
+nothing else. Run only the tests your change touches, and leave the full suite to the gate.
+
+**Spec:** [§12.8](../../spec/BATON_SPEC/12-security.md#sec-12-8) ([R-BTN-188](../../spec/BATON_SPEC/12-security.md#sec-12-8), [R-BTN-189](../../spec/BATON_SPEC/12-security.md#sec-12-8), the `attestations` row's
+`std:checks@1`), [B-140](../B-140.mdx).
+
+## Plan
+
+1. Read §12.8, R-BTN-183's proposal and B-140, and list each guarantee in R-BTN-189's table that reads `std:checks@1` or
+   `merge.checks`.
+2. Amend §12.8 to name the writer that remains (the trusted runner's merge leg running the checks itself) or to say the
+   knob waits on B-140. Add the history entry (`Rules changed:`), run `npm run spec:index` and `npm run spec:impact`.
+3. This is the owner's decision: the PR states the choice and the alternative in its first lines, and the review puts it
+   to the owner. No code changes here.
+
+### Trust
+
+No new input: a spec amendment that names an existing writer or a wait. It must not leave a guarantee in R-BTN-189's
+table resting on a writer that does not exist.
+
+### Invariants
+
+- [R-BTN-189](../../spec/BATON_SPEC/12-security.md#sec-12-8): no guarantee holds by a knob or a writer that no longer exists.
+- [R-BTN-188](../../spec/BATON_SPEC/12-security.md#sec-12-8): every policy change is still authorised by `approvers.policy` as it stood.
+
+## Status
+
+_filed 2026-12-05, split from B-290._
+
+_2026-12-05: available, https://github.com/immediately-run/baton/pull/679._
+
+_2026-12-05: done. The owner answered the review question ("Wait for B-140"); landed by hand by the bering supervising session, with the history entry the leg could not write ([review round 1](../../docs/review/B-501-round-1.mdx))._

@@ -1,12 +1,12 @@
 ---
 id: B-460
-status: available
+status: superseded
 topics: [baton]
 owns: {}
 prs: [https://github.com/immediately-run/baton/pull/569]
 title: "B-460 — The archive close fixes the moved file’s relative links, or refuses"
 depends_on: []
-updated: 2026-12-01
+updated: 2026-12-08
 tags: [roadmap-item]
 project: baton
 order: 3
@@ -52,3 +52,9 @@ The close runs with the archive's own push access and writes only tickets. A tic
 _filed 2026-12-01. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
 
 _2026-12-02: available, https://github.com/immediately-run/baton/pull/569._
+
+_(2026-12-08: superseded by B-557. The owner's ruling 2 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), E1 and E2, "Baton closes"; B-557): in a Dibber store that names Baton as its coordinator, Baton's end station closes the ticket and its file stays where it is; no archive move and no `status: done` push follow a merge, and the archive push and its landing-gate shape are deleted. With no move, no relative link breaks. Where each item went:_
+
+- _Items 1 to 3, rewriting the moved file's links, other tickets' links to it, and refusing before the push: nowhere: retired by ruling 2; B-557 item 4 deletes the archive move (`archiveIn`'s `git mv` and `status: done`), and files already in `tickets/archive/` stay there, their links fixed by #547._
+- _Exit criteria (the archive-link tests, the refusal, S-BTN-232 naming the links): nowhere: retired by ruling 2; B-557's scenarios replace S-BTN-232's archive close. `npm test` is every PR's._
+- _PR #569, if still open, is the owner's to close._)_

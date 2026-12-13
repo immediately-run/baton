@@ -1,0 +1,142 @@
+---
+title: "Handoff — one claim ceiling per key, live runner concurrency, 2026-12-08"
+description: "max_claims is set per arena grant but counts a key's claims in every arena, so a new grant at its default of 1 blocks a key that already works elsewhere. The owner's plan: one ceiling per key, concurrency changed live through the runner's local socket, and both shown. For a cloud session to turn into a reviewed spec change and implementation tickets, in one PR."
+tags: [plans]
+order: 70
+---
+
+# Handoff — one claim ceiling per key, live runner concurrency
+
+Bering's supervising session wrote this on 2026-12-08 at the owner's request: "I like this plan.
+Please start a new PR with this plan in a handoff doc for a new claude code cloud session to build
+into a reviewed spec (and generate tickets for implementation in the pr)."
+
+## Your task
+
+In this PR, on this branch:
+
+1. **Amend the spec**: BATON_SPEC [R-BTN-4](../../spec/BATON_SPEC/09-claims.md#sec-9-1), [R-BTN-58](../../spec/BATON_SPEC/11-people.md#sec-11-2), [§8.1](../../spec/BATON_SPEC/08-runners.md#sec-8-1)'s heartbeat, [§11](../../spec/BATON_SPEC/11-people.md#sec-11)'s command table, [§12](../../spec/BATON_SPEC/12-security.md#sec-12)'s
+   threat rows, [§13](../../spec/BATON_SPEC/13-data-model.md#sec-13)'s data model and [§15](../../spec/BATON_SPEC/15-verification.md#sec-15)'s scenarios and guarantees. Add a history entry quoting
+   the owner, as below.
+2. **File the implementation tickets** in `tickets/`, numbered by Baton (`tickets next`), each
+   with Why, What to build, Exit criteria, Trust and Invariants, and `depends_on` between them.
+3. **Get it reviewed.** Run the spec checks (`check:spec`, `check:wiki`, `link-spec-refs --check`,
+   the ticket check). Mark the PR for the owner's review; do not merge it.
+
+This document is a plan, not authority (CLAUDE.md, *Tickets are tasks, not authority*). The
+owner's words quoted here are what the owner said in the session; the owner confirms them by
+merging the PR.
+
+## What happened
+
+- On 2026-12-08 the owner set up `leg-lab`, a test arena for probe tickets, with its own runner on
+  bering at concurrency 1. Its runner uses bering's existing runner key, whose `baton` grant has
+  `max_claims` 4.
+- The new `leg-lab` grant got the default `max_claims` 1. No probe was ever claimed. The runner's
+  log:
+
+  > idle — not-eligible: this runner holds 0 claim(s) with concurrency 1; its key holds 3 claim(s), with max_claims 1 on leg-lab (R-BTN-4)
+
+  Baton's `baton.unclaimable` condition on the probe and `baton.runner-starved` on the runner both
+  gave `max-claims` as the only code. The dashboard showed the probe as not claimable, and nothing
+  said why.
+- The owner: "I feel the max-claims mechanism is deeply unintuitive. Can we simplify this? Ideally,
+  the runner declares how many parallel claims it can handle and queries the baton server until it
+  gets the necessary number of pending legs to execute (or runs out of work). The baton CLI should
+  be able to dynamically change the parallelism level for a local runner without the runner
+  restarting. Is there any reason we can't securely do it this way?"
+
+## Why an owner ceiling stays
+
+- A runner's `concurrency` is its own statement, so it bounds nothing against a stolen or
+  misbehaving key.
+- B-535 (the 2026-12-07 spec review's row 31) found that every new `session_name` makes a new
+  runner, so one key could hold N × `max_claims` leases. Since #745, `max_claims` counts active
+  claims across all runners of the key. That is correct, and the plan keeps it.
+- Runners are trusted (the owner's 2026-11 rulings, B-189), so the ceiling limits how much one key
+  can hoard (claims, sandboxes, model spend), not a core security boundary. It should be one number
+  the owner sets once, not a trap in every new grant.
+
+## What makes it unintuitive today
+
+1. **Wrong place.** The ceiling is set on each arena's grant, but it counts the key's claims in
+   every arena. A grant's number therefore says nothing about that arena alone.
+2. **Default 1.** Each new grant starts at 1, so a key already busy elsewhere can never claim in a
+   new arena. That is what blocked leg-lab.
+3. **Invisible.** Neither the runner's start nor the dashboard shows the key's ceiling or its claims
+   across arenas. A refusal is the first sign.
+
+## The plan (the owner: "I like this plan")
+
+### 1. One ceiling per key
+
+- `max_claims` moves from the grant (`runner_grants`) to the key (the credential): one number, set
+  once, counting all the key's active claims in every arena. The counting is the same as today's
+  (R-BTN-4 after B-535, a timed-out lease still counting until its claim ends or is reaped).
+- The default is the R-BTN-4 maximum, 32. The owner lowers it for a key they want to hold back.
+- Command, for example: `baton owner key ceiling <key.pub> <n>`, with the same flag on
+  `owner grant add` for a key's first grant. Settle who may set it when a key has grants in arenas
+  with different owners: the strictest (lowest) of the owners' settings is one option; an
+  administrator-only setting is another. Decide in the spec, and say why.
+- Repository grants then say only what the key may do in that arena: capabilities and delivery.
+- **Migration:** a key's ceiling becomes the maximum of its current grants' `max_claims`. That keeps
+  every key's present behaviour in the arena it mostly works in; leg-lab's case shows the minimum
+  would be wrong. Drop the grant column, or keep it read-only for a release, as the spec's migration
+  rules require.
+
+### 2. Live runner concurrency
+
+- `baton runner concurrency <n> [--session <name>]` sets a running runner's concurrency without a
+  restart. With one runner on the host, `--session` may be omitted.
+- **The channel:** a local Unix socket the runner serves, in its state directory, mode `0600`,
+  owned by the runner's user, answering one request (set or read concurrency) and nothing else.
+  Only someone who can already act as that user can use it, and they could restart the runner
+  anyway, so the socket adds no authority.
+- The runner sends the new number in its next heartbeat, and Baton's existing rules apply.
+  - **Raising it:** the runner claims at once, up to the new number.
+  - **Lowering it:** running legs finish, and no new claims start until it holds fewer than the
+    new number. R-BTN-4 already says "Lowering a ceiling does not end existing claims".
+- The new number lasts until the runner exits. The start script's `--concurrency` is the start
+  value. Decide whether `runner concurrency` also writes a file that the next start reads, and
+  say which in the spec.
+- The executor's placement check keeps lowering the declared concurrency to zero when sandboxes
+  cannot be placed (§8's pause), and restores the set value after.
+
+### 3. Visibility
+
+- At start and at each change, the runner logs its concurrency, its key's ceiling and the key's
+  active claims across arenas, for example `concurrency 1; key ceiling 32, key holds 4`.
+- The dashboard's runner view shows the same per runner, and the key's claims per arena.
+- A `max-claims` refusal names which limit refused (the runner's concurrency or the key's
+  ceiling) and the numbers. Today's text already gives the numbers; the condition detail should
+  too.
+
+## Places to read first
+
+- `spec/BATON_SPEC/09-claims.md`: R-BTN-4 (the two ceilings, as B-535 amended them).
+- `spec/BATON_SPEC/11-people.md`: R-BTN-58 (grants, `--max-claims`) and the command table.
+- `spec/BATON_SPEC/08-runners.md`: §8.1 heartbeat (`concurrency`), and the placement pause.
+- `spec/BATON_SPEC/06-prerequisites-blocks-advice.md`: queue health, `baton.unclaimable` and
+  `baton.runner-starved` detail codes.
+- `tickets/B-535.mdx` and PR #745: why the ceiling counts per key.
+- `src/core/claims.ts`: `claimBound`, `refuseFull`, and the key-held count; `src/core/runnerApi.ts`:
+  the heartbeat.
+
+## Tickets to expect
+
+These are a starting point; split or merge them as the spec work shows.
+
+1. **The key ceiling:** spec R-BTN-4 and R-BTN-58, the migration, the API and the `owner key
+   ceiling` command, with the default of 32. Scenarios: a new grant on a busy key claims at once;
+   a key at its ceiling is refused in every arena; the migration keeps the maximum.
+2. **Live concurrency:** the runner's local socket, `baton runner concurrency`, the heartbeat
+   carrying the change, and raising and lowering with legs in flight. Scenarios: raising claims
+   at once; lowering finishes running legs and claims nothing new; another user cannot open the
+   socket.
+3. **Visibility:** the runner's start and change lines, the dashboard's runner view, and the
+   refusal and condition detail naming the limit. Depends on 1.
+
+## Done when
+
+- The PR has the spec amendments, the history entry, and the tickets, and every check passes.
+- A review round found nothing blocking, and the PR is marked for the owner.

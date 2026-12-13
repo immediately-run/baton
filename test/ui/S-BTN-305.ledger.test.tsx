@@ -44,7 +44,7 @@ describe('S-BTN-305 each home in the ledger is a screen that draws it (B-203)', 
       questions: [{ ticket_id: 'docs:QUESTION', leg: 'leg-p', asks: 'owner', title: 'a question', question_id: 'q-1', url: null, severity: 'high', options: [], answerable: false, why: 'not yours', human_only: false }],
       listings: { ...Object.fromEntries(LISTINGS.map((l) => [l.key, [row(l.key)]])),
         awaiting_sync: [{ repository_id: 'docs', waiting_tickets: 2, last_sync_at: now, failure: 'Repository read failed' }] },
-      held_posts: 0, elsewhere: ['instances_unknown', 'keys', 'capacity', 'stale_clients', 'stale_skills_no_course'], not_built: {}, server_time: now,
+      held_posts: 0, elsewhere: ['keys', 'capacity', 'stale_clients', 'stale_skills_no_course'], not_built: {}, server_time: now,
     } });
     renderApp('/repositories/docs/conditions');
     await screen.findByRole('heading', { name: 'Also waiting' });
@@ -61,21 +61,20 @@ describe('S-BTN-305 each home in the ledger is a screen that draws it (B-203)', 
 
   it('State draws every instance-wide listing the ledger homes there', async () => {
     const tenantHomes = homes.filter((h) => h.screen === 'tenant/state').map((h) => h.field.replace(/^needs_you\./, ''));
-    expect(tenantHomes.sort()).toEqual(['capacity', 'instances_unknown', 'keys', 'stale_clients', 'stale_skills_no_course']);
+    expect(tenantHomes.sort()).toEqual(['capacity', 'keys', 'stale_clients', 'stale_skills_no_course']);
     mockFetch({
       '/v1/repositories': repoList([repoRow('docs')]), '/v1/actions': { actions: [] },
       '/v1/admin/tenant': { envelope: {}, figures: [], day: {}, live_claims: 0, frozen_at: null, sealed_at: null, not_built: {}, server_time: Date.now(), needs_you: {
         keys: { refused: 'the-keys-notice' },
         capacity: [{ figure: 'the-capacity-figure', value: 9, envelope: 10 }],
-        instances_unknown: [{ instance: 'the-unknown-instance', since: Date.now() }],
         stale_clients: [{ hostname: 'the-old-client', session_name: 's', client_version: '0.1.0', recommended: '0.2.0' }],
         stale_skills_no_course: [{ id: 3, hostname: 'the-courseless-runner', session_name: 's' }],
       } },
     });
     renderApp('/state');
     const needs = (await screen.findByRole('heading', { name: 'Needs an administrator' })).closest('section') as HTMLElement;
-    for (const word of ['the-keys-notice', 'the-capacity-figure', 'the-unknown-instance', 'the-old-client', 'the-courseless-runner']) expect([word, needs.textContent!.includes(word)]).toEqual([word, true]);
-    expect(needs.querySelector('.count')?.textContent).toBe('5');
+    for (const word of ['the-keys-notice', 'the-capacity-figure', 'the-old-client', 'the-courseless-runner']) expect([word, needs.textContent!.includes(word)]).toEqual([word, true]);
+    expect(needs.querySelector('.count')?.textContent).toBe('4');
   });
 
   it('Sync draws an adoption, with its control for the administrator who confirms it', async () => {

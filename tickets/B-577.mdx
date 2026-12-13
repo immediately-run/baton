@@ -1,0 +1,96 @@
+---
+id: B-577
+status: available
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: "B-577 — CourseGraph: draw the redesigned course map (station pills, leg chips, ↻/↩ tags, toned edges, new glyphs)"
+depends_on: [B-575, B-576]
+project: baton-ui-v2
+repos: [baton]
+description: "Redraw CourseGraph from the new layout as the v3 design does: station pills with resting counts, leg chips with queue glyphs, ↻/↩ tags with per-station counts, edges toned and dashed by state, buttons with spoken names; backing off moves from ↻ to ◷ and waiting gains ◌. Requires: state.at, the new layout."
+---
+
+**Brief:** the owner, 2026-12-08, in a Claude Code session: the course graph was redesigned in Claude Design
+(`Baton Dashboard UI Design-project.zip`), and the owner asked for tickets to bring the dashboard's course graph in
+line with it. The design is the v3 page,
+[`docs/design/baton-dashboard-v3.dc.html`](../docs/design/baton-dashboard-v3.dc.html): its markup under
+`===== COURSE detail =====` and `===== COURSES list =====`, and its script from `// ---------- course map model`
+(`GRAPHS`, `linearGraph`, and the `rt.s === 'courses'` branches). Its `create-pr` positions are hand-placed from an
+older course file. The rules below are what to build, not those coordinates.
+
+
+This ticket redraws `CourseGraph` (`src/dashboard/screens/courses/CourseGraph.tsx`) from B-576's layout as the design
+draws its course map. Today: SVG circles with the resting count inside, edges labelled at their midpoints with
+glyph lines, and a legend. Redesigned, inside a positioned box with an SVG layer for edges only:
+
+- **Stations** are pill buttons: name on the left, resting count on the right (dim when 0). An end station has a
+  double border (`3px double`); a picked one has a 2px solid border.
+- **Forward legs** are chip buttons, 116 × 38: name above, the queue's glyphs and counts below, "idle" when empty.
+  The border takes the leg's tone: dashed when blocked, `--line2` when idle.
+- **Edges** are drawn in the leg's tone: `--warn` blocked, `--ok` running, `--fg` ready, `--mut` waiting, `--dim`
+  idle. They are 2px wide (3px when the leg is picked) and dashed `6 5` when blocked, with an arrowhead only where
+  the edge enters a station.
+- **Tags** are small pill buttons stacked right-aligned to the left of their station. "↻ `<leg>`" has a solid border
+  for a check; "↩ `<leg>` → `<to>`" has a dashed one for rework. Each carries the leg's counts *at that station*
+  (`state.at[station]` from B-575) and a title, such as "`<leg>` runs at `<station>`; the ticket stays at `<station>`".
+- **Glyphs:** ▲ blocked, ● running, ○ ready, ◌ waiting (new). The design gives backing-off no glyph and now uses ↻ to
+  mean a check, so **backing off moves from ↻ to ◷**. Change `LEG_GLYPH`, the legend, `LegTable` and every other
+  place that writes the glyph.
+- **The legend** under the map: "Arrows: forward legs, top to bottom · ↻ check: runs, ticket stays · ↩ rework: sends
+  the ticket back · ▲ blocked · ● running · ○ ready · ◌ waiting · ◷ backing off · Station number: tickets resting
+  there". Over `max_queue` stays as it is today: a marked chip with "intake closed" as text.
+
+The box scrolls sideways inside its panel when the course is wider than the screen.
+
+**Spec:** [BATON_SPEC §6.2](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2)
+([R-BTN-126](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2): each leg drawn in one state, in colour
+and a text label, never as a station), [§5.4](../spec/BATON_SPEC/05-courses.md#sec-5-4)
+([R-BTN-79](../spec/BATON_SPEC/05-courses.md#sec-5-4)), [§12.3](../spec/BATON_SPEC/12-security.md#sec-12-3) (text,
+never markup). Context: `docs/context/ux.mdx` rule 3 (a station's or leg's `label` from the file is its title text,
+on hover), the design brief (status by shape and label first, colour second; light and dark).
+
+**Depends on:** B-575 (`state.at`), B-576 (the layout).
+
+**Used by:** B-578, B-579.
+
+### Trust
+
+No new input. Every name and label is `course.show`'s text, drawn as text nodes (`textOf`/`Text`) and never as
+markup. `test/ui/source-gate.test.ts` keeps holding: no `innerHTML` and no `dangerouslySetInnerHTML`. The SVG layer
+holds only paths built from the layout's numbers.
+
+### Invariants
+
+- **Text, never markup (§12.3, G-BTN-100).** The hostile-string cases in `test/ui/courses.test.tsx` cover station,
+  leg and label names on stations, chips and tags.
+- **Accessible.** Stations, chips and tags are real `<button>`s with `aria-pressed` when the graph is interactive
+  and a name that carries the state in words: "Leg `<name>`: 2 blocked, 1 running; queue 3 of 10", "Station `<id>`:
+  4 tickets resting, end of course". The SVG layer is `aria-hidden`. No state is shown by colour alone.
+- **[R-BTN-126](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2).** A blocked leg's mark is on its
+  chip, edges and tags, never on a station.
+- **Course-agnostic.** No station or leg name in the source.
+
+### Plan
+
+1. Rebuild `CourseGraph` on B-576's output, keeping its props (`file`, `stations`, `legs`, `picked`, `onPick`,
+   `label`) and adding `faded?: (kind, id) => boolean` for B-578's focus. Drop the `size` prop: the list stops
+   drawing a graph (B-579).
+2. Style it in `src/dashboard/screens/courses/courses.css` with the dashboard's existing tokens, mapped to the
+   design's `--ok`, `--warn`, `--fg`, `--mut`, `--dim`, `--line2`, `--panel` and `--bg`; both themes.
+3. Update `legMark`, `legWords`, `legMarks`, `LEG_GLYPH` and `LEG_WORD` for ◌ waiting and ◷ backing off, and their
+   callers.
+4. Update `test/ui/courses.test.tsx` and the screens' fixtures for the new markup.
+
+### Exit criteria
+
+- [ ] Tests: a blocked leg's chip is dashed and named "blocked" in words, and no station carries it; a check leg
+      renders as a tag on each of its stations with that station's counts; a rework tag names its target; an end
+      station's name says so; every station, chip and tag is a button with a name; hostile names stay text
+- [ ] A screenshot of the course page in light and dark against the fixture, attached to the PR
+- [ ] `npm test` and `npm run typecheck` green
+
+## Status
+
+_filed 2026-12-08._

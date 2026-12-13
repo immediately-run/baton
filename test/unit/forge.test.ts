@@ -174,7 +174,7 @@ describe('opening the request’s PR with the caller’s forge credential', () =
 });
 
 // S-BTN-231, S-BTN-106: each wire format serves the same course contract.
-it.each(['github', 'gitlab', 'gitea'] as const)('%s client opens, lists, comments, reads facts, recognizes protection, and witnesses and reads evidence where its adapter does', async (forge) => {
+it.each(['github', 'gitlab', 'gitea'] as const)('%s client opens, lists, comments, reads facts, recognizes protection, and reads evidence where its adapter does', async (forge) => {
   const path = forge === 'gitlab' ? 'o/group/r' : 'o/r';
   const host = `${forge}.example`;
   const base = `https://${host}/${path}`;
@@ -208,13 +208,12 @@ it.each(['github', 'gitlab', 'gitea'] as const)('%s client opens, lists, comment
     expect(client.protectedRefusal('access denied')).toBe(false);
     // R-BTN-82 / R-BTN-10: the attestations' reads are the adapter's — GitHub's alone today.
     const attests = forge === 'github';
-    expect(await client.witness(sha, 'baton: ticket close outputs')).toBe(attests);
     const read = client.evidence(sha);
     expect(read != null).toBe(attests);
     if (read) expect(await read()).toBe(200);
     expect(client.evidence(`${page}#issuecomment-2`) != null).toBe(attests);
     expect(client.evidence(`https://elsewhere.example/${path}/pull/9`)).toBeNull();
-    expect(fetchImpl).toHaveBeenCalledTimes(attests ? 6 : 4);
+    expect(fetchImpl).toHaveBeenCalledTimes(attests ? 5 : 4);
   } finally {
     vi.unstubAllGlobals();
   }

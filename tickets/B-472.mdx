@@ -5,7 +5,7 @@ topics: [baton]
 owns: {}
 prs: []
 title: "B-472 — Failures are recorded on their host and counted by Baton as issues (the issues proposal, step 1)"
-depends_on: []
+depends_on: [B-299]
 updated: 2026-12-03
 tags: [roadmap-item]
 project: baton
@@ -18,7 +18,7 @@ repos: [baton]
 
 **Spec:** [the issues proposal](../spec/proposals/issues.md), `spec/proposals/issues.md` §4, §5 and §10.6's issue list, except the episodes and their open caps and reserve, which are step 4; [R-BTN-33](../spec/BATON_SPEC/01-what-baton-is.md#sec-1), [R-BTN-202](../spec/BATON_SPEC/08-runners.md#sec-8-3), [R-BTN-144](../spec/BATON_SPEC/08-runners.md#sec-8-4).
 
-**Depends on:** none. **Related:** B-470 (failed checks keep their cause); the proposal's steps 2 to 6, to be filed when this lands; and the [Baton-born tickets proposal](https://github.com/immediately-run/baton/pull/610)'s step 1, which builds the same ingest object.
+**Depends on:** [B-299](B-299.mdx) (the owner, 2026-12-04): B-472 writes failure records to disk, which needs R-BTN-144's masking of runner secrets and Baton credentials, and B-299 builds that. **Related:** B-470 (failed checks keep their cause); the proposal's steps 2 to 6, to be filed when this lands; and the [Baton-born tickets proposal](https://github.com/immediately-run/baton/pull/610)'s step 1, which builds the same ingest object.
 
 ### What to build
 

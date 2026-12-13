@@ -1,0 +1,53 @@
+---
+id: B-536
+status: done
+topics: [baton]
+owns: {}
+prs: [https://github.com/immediately-run/baton/pull/746]
+title: B-536 — Person needs and person legs answered only by the writers std:decision@1 admits
+depends_on: []
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: needs/met sends the need's text and is refused on a mismatch; it admits the writers std:decision@1 admits; machine-key boards drop std:decision@1 too.
+order: 31
+updated: 2026-12-08
+---
+
+**Spec:** [BATON_SPEC §6.1](../../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1) [R-BTN-120](../../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1) (person needs), [§14](../../spec/BATON_SPEC/14-api.md#sec-14)'s `needs/met`, [§4.2](../../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) [R-BTN-203](../../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2), [§12.8](../../spec/BATON_SPEC/12-security.md#sec-12-8) [R-BTN-188](../../spec/BATON_SPEC/12-security.md#sec-12-8)'s attestation writers.
+
+**Depends on:** none.
+
+## Why
+
+The [2026-12-07 spec review](../../docs/review/2026-12-07-spec-review.mdx)'s rows 32 and 33:
+
+- **Row 32.** Under `protected`, an owner's agent can tick a person need, and the index-only `{index}` body lets a reorder land the tick on another need.
+- **Row 33.** Under `cooperative`, a runner's machine-key board can answer person legs that lack `answer_source: person` (R-BTN-203 drops arrivals and evidence from machine-key boards, not `std:decision@1`).
+
+## What to build
+
+1. `needs/met` takes the need's text with its index and is refused `conflict` on a mismatch; it admits the writers `std:decision@1` admits under the repository's policy.
+2. R-BTN-203: a machine-key board's `std:decision@1` entries are dropped as its arrivals are.
+
+### Exit criteria
+
+- [ ] A scenario: a `needs/met` whose text no longer matches the index is refused.
+- [ ] A scenario: a machine-key board's decision entry answers nothing.
+- [ ] `npm test`, `npm run typecheck` and `npm run check:spec` green.
+
+### Trust
+
+Both narrow who may answer a person; no new writer is admitted.
+
+### Invariants
+
+- R-BTN-181: a person's answer comes from a writer the policy admits as a person.
+
+## Status
+
+_filed 2026-12-07 from the 2026-12-07 spec review. The id is the next free number by the scan (no Baton key in the session)._
+
+_2026-12-07: available, https://github.com/immediately-run/baton/pull/746._
+
+_2026-12-08: done, https://github.com/immediately-run/baton/pull/746._

@@ -50,7 +50,9 @@ describe('S-BTN-12 completion confirmation', () => {
     const b = await register('vm-b');
     const { json: c } = await claimItem('vm-a', a.secret, { ticket_id: 'docs:R3-9001' });
     // The runner pushed A's history (git first, R-BTN-8) and ends before any sync has run.
-    await endClaim('vm-a', a.secret, c.claim_id, { end_reason: 'done', ended_at_sha: sha.A });
+    // Older clients' retired field is ignored; the evidence still needs confirmation.
+    expect((await endClaim('vm-a', a.secret, c.claim_id, { end_reason: 'done', ended_at_sha: sha.A, exit_status: 'ignored' })).status).toBe(200);
+    expect((await claimRow(c.claim_id)).confirmed_at).toBeNull();
     expect((await claimItem('vm-b', b.secret, { ticket_id: 'docs:R3-9001' })).json.rule).toBe(3);
     // The sync for D finds A in its history and attests the named commit.
     expect(await sync('D')).toMatchObject({ outcome: 'advanced' });

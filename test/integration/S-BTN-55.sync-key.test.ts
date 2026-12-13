@@ -1,8 +1,8 @@
 // S-BTN-55 the sync key (BATON_SPEC §15, §3.2 R-BTN-93; G-BTN-82; R3-1262): a repository's sync
 // and mirror may sign with a sync key — one repository, one role — instead of a CI identity token.
 // Must hold: the sync key's post is accepted; registering a key that already serves a repository is
-// `conflict`; a machine key's — with `machine_sync` off, today the only kind (R3-1270 adds the
-// sync-on case) — and the mirror key's posts are `forbidden`; a revoked key's post and a replay are
+// `conflict`; a machine key without a repository selector and the mirror key cannot post;
+// a revoked key's post and a replay are
 // `unauthenticated`; a runner key cannot become a sync key. Runs on both hosts.
 import { runnerAuth } from '../lib/runnerAuth';
 import { describe, it, expect, beforeEach } from 'vitest';
@@ -45,6 +45,7 @@ describe(`S-BTN-55 the sync key (${HOST})`, () => {
     expect(res.status, JSON.stringify(await res.clone().json())).toBe(200);
     expect(await rows(`SELECT repository_id, sha FROM board_head WHERE repository_id IN ('plain', 'docs') ORDER BY repository_id`)).toEqual([
       { repository_id: 'docs', sha: null }, { repository_id: 'plain', sha: 'a'.repeat(40) }]);
+    expect(await rows('SELECT posted_by FROM board_snapshots WHERE repository_id = ?', 'plain')).toEqual([{ posted_by: sync.fingerprint }]);
   });
 
   it('a key that already serves a repository, a runner key and an administrator key cannot be added: conflict', async () => {
@@ -58,7 +59,7 @@ describe(`S-BTN-55 the sync key (${HOST})`, () => {
     });
   });
 
-  it('a runner key’s and the mirror key’s posts are forbidden; the mirror key reads the events', async () => {
+  it('a runner key without a repository selector and a mirror key cannot post; the mirror reads events', async () => {
     const runner = await hostCall(await signed(SSH_KEYS['vm-ed'], '/v1/sync/observation', {}));
     expect([runner.status, await code(runner)]).toEqual([403, 'forbidden']);
     const asMirror = await hostCall(await signed(mirror, '/v1/sync/observation', {}));

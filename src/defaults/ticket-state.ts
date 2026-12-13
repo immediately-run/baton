@@ -8,9 +8,8 @@
 // frontmatter against the repository's own item schema, the machine fields' types, and the
 // presence of this leg's heading: trust nothing the agent touched, check everything the
 // machine reads (the owner's decision, 2026-10-22). Course code in the CLI, never core (§2b).
-import { outputLine, TICKET_OUTPUT_WITNESS } from './output-evidence';
-import { forgeClient } from './forges';
-import { fromRemote, targetOf, type RegisteredTargets } from './forges/targets';
+import { outputLine } from './output-evidence';
+import type { RegisteredTargets } from './forges/targets';
 import { execFileSync } from 'node:child_process';
 import { GIT_NONINTERACTIVE_ENV } from '../client/git-env.mjs';
 import { git, GIT_TIMEOUT_MS } from './git.mjs';
@@ -357,9 +356,6 @@ export async function closeTicket(
   const state: MachineState = { station: result.reached, next_leg: result.next ?? null, claim: ctx.claim?.nonce ?? null };
   const branch = ticketsBranch(ctx.checkout, ctx.default_branch ?? null, run);
   const git = (args: string[], opts: Parameters<Exec>[3] = {}): string => run('git', args, ctx.checkout, opts);
-  // R-BTN-82: the repository whose forge adapter witnesses the outputs — the registered home the
-  // claim named, or (an older claim naming none) the origin's public forge; plain git, none.
-  const witnessTo = marker ? (ctx.forge_home ? targetOf(ctx) : fromRemote(git(['remote', 'get-url', 'origin']))) : null;
   const ref = `origin/${branch}`;
   const index = tmpIndex(ctx.checkout, run);
   const env = { GIT_INDEX_FILE: index };
@@ -415,10 +411,6 @@ export async function closeTicket(
       if (moved) {
         continue;
       }
-      // The forge authenticates the commenter. The comment only vouches for this SHA; outputs
-      // (possibly larger than a forge comment) stay in the unchanged commit message. A forge
-      // whose adapter reads no witness gets none.
-      if (witnessTo) await forgeClient(witnessTo, { run, checkout: ctx.checkout }).witness(commit, TICKET_OUTPUT_WITNESS);
       return commit;
     }
   } finally {

@@ -1,0 +1,55 @@
+---
+title: "B-507 — Work attestations written from an owner's session (split from B-452)"
+id: B-507
+project: baton
+status: available
+updated: 2026-12-05
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 138
+tier: critical
+description: "The owner-session caller of the work-attestation routes, split from B-452 item 1 on the owner's word: once B-76 gives Baton an authenticated repository-owner session, that session may write and revoke work records as policy allows, on both hosts."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on:
+  - B-452
+  - B-76
+---
+
+**Brief:** split from [B-452](B-452.mdx) on the owner's word, 2026-12-05 ("Split it"), after B-452's fix legs ran out
+the 3-hour bound three times. Review rounds 2 to 4 of [#662](https://github.com/immediately-run/baton/pull/662) held one
+blocker B-452 could not clear: the security proposal's routes take a repository owner's *session* as a caller, and
+there is no such session until [B-76](B-76.mdx) (R-BTN-155) lands. An administrator session is not an owner session.
+The reviewer asked for the owner-session caller to be built or for "an explicit owner-approved scope split"; this
+ticket is that split.
+
+**Spec:** [BATON_SPEC §12.8](../spec/BATON_SPEC/12-security.md#sec-12-8) ([R-BTN-181](../spec/BATON_SPEC/12-security.md#sec-12-8)),
+the work-attestation routes of [the security proposal](../spec/proposals/security.md) and
+[its tables and routes](../spec/proposals/data-model-and-api.md).
+
+## Plan
+
+1. With B-76's authenticated repository-owner principal, let an owner's session write and revoke work records through
+   the routes B-452 built, admitted by the same policy and writer classes as a key-signed owner request.
+2. Keep the existing person-answer path and the refusal of an administrator session.
+3. Test an owner-session work write and revocation on both hosts, and the refusal of a session that is not the
+   repository's owner.
+
+### Trust
+
+New input: a work record from an owner's session. Its writer is the session's authenticated principal (B-76), never
+text in the request; the policy decides whose records count, as for a key-signed request.
+
+### Invariants
+
+- [R-BTN-181](../spec/BATON_SPEC/12-security.md#sec-12-8): a record's writer is the credential that authenticated the
+  request; the subject is the one Baton holds.
+- [R-BTN-155](../spec/BATON_SPEC/11-people.md#sec-11-4): an administrator session never stands in for an owner's.
+
+## Status
+
+_filed 2026-12-05, split from B-452._
