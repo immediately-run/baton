@@ -181,11 +181,11 @@ export async function writeWrapper(kind: 'tickets' | 'stations', course: string,
   else copyFileSync(kind === 'tickets' ? prebuilt('tickets.mjs') : prebuilt('stations', `${course}.mjs`), abs);
 }
 
-/** Optional course assets that ship without a runner stub. */
+/** Optional course assets that ship without a runner stub, separate from runner instructions. */
 export function courseAssets(b: BuiltIn): Map<string, Buffer> {
   if (b.id !== 'build-app') return new Map();
   return new Map(['legs/approve-document.md', 'schemas/document-answer@1.json'].map((path) => [path,
-    readFileSync(fromSource() ? join(packageRoot(), 'src', 'defaults', 'courses', b.id, path) : prebuilt('sources', `standard-${b.id}`, path)),
+    readFileSync(fromSource() ? join(packageRoot(), 'src', 'defaults', 'course-assets', b.id, path) : prebuilt('sources', `standard-${b.id}`, path)),
   ]));
 }
 
