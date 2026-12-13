@@ -225,10 +225,12 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
 
   it.each([
     'first post', 'refresh', 'new head', 'accepted force post after a hold',
-    'accepted force post over a pre-upgrade held placement', 'valid refresh after an unknown station',
+    'accepted force post over a pre-upgrade held placement', 'accepted force post after refreshing a pre-upgrade held placement',
+    'valid refresh after an unknown station',
   ])('restores a person-leg arrival across two moves on a stale placement at %s', async (when) => {
     const preUpgrade = when === 'accepted force post over a pre-upgrade held placement';
-    const force = preUpgrade || when === 'accepted force post after a hold';
+    const refreshLegacy = when === 'accepted force post after refreshing a pre-upgrade held placement';
+    const force = preUpgrade || refreshLegacy || when === 'accepted force post after a hold';
     const person = {
       ...roadmapPr,
       legs: { ...roadmapPr.legs, decide: { from: ['reviewed'], to: ['adjudicated'], kind: 'person', asks: 'owner',
@@ -273,6 +275,13 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     const runner = await register('vm-a', { courses: [{ repository: 'docs', course: 'roadmap-pr', version: 4 }] });
     if (force) {
       expect(await target.post({ force: true })).toMatchObject({ status: 409, code: 'snapshot-rejected' });
+      if (refreshLegacy) {
+        const [held] = await rows<{ sha: string; observation: number }>(
+          'SELECT sha, observation FROM held_snapshots WHERE repository_id = ?', 'docs');
+        // Unlike the person leg, this stale runner leg would be offered if it survived.
+        await seedLegacyHeldPlacement('docs:A', held, stale, 'fix');
+        expect(await target.post({ force: true })).toMatchObject({ status: 409, code: 'snapshot-rejected' });
+      }
     } else if (when === 'valid refresh after an unknown station') {
       expect((await target.refresh({ stations: { A: { ...stale, station: 'unknown-station' } } })).status).toBe(200);
       expect(await rows("SELECT json_extract(detail_json, '$.why') AS why FROM events WHERE ticket_id = ? AND kind = 'off-graph'", 'docs:A'))
@@ -286,7 +295,7 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
       expect(await rows('SELECT kind FROM pending_owner_state WHERE ticket_id = ?', 'docs:A')).toEqual([{ kind: 'station' }]);
       if (force) {
         const [held] = await rows<{ sha: string; observation: number }>(
-          'SELECT sha, observation FROM held_snapshots WHERE repository_id = ?', 'docs');
+          'SELECT sha, observation FROM held_snapshots WHERE repository_id = ? ORDER BY observation DESC', 'docs');
         if (preUpgrade) await seedLegacyHeldPlacement('docs:A', held, stale, 'decide');
         expect((await adminPost('/v1/admin/board/accept', { repository: 'docs', sha: held.sha })).status).toBe(200);
         expect(await target.post({ force: true })).toMatchObject({ status: 200 });

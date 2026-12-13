@@ -96,6 +96,8 @@ export class Stations {
       // R-BTN-88: do not initialize at start while an imported position awaits placement.
       // Downstream question and block materialization must not see a placement either.
       if (t.pending_position) {
+        if (t.station || t.next.length || t.bars.length) this.clearLegacyPlacement(id);
+        t.station = null;
         stations.delete(id.slice(repo.length + 1));
         continue;
       }
@@ -236,7 +238,7 @@ export class Stations {
     return null;
   }
 
-  /** Remove a legacy held placement and its readiness before restoring the import. */
+  /** Remove a legacy held placement and its readiness, whether or not the import is restored. */
   clearLegacyPlacement(id: string): void {
     this.exec('DELETE FROM ticket_stations WHERE ticket_id = ?', id);
     this.exec('DELETE FROM ticket_next_legs WHERE ticket_id = ?', id);
