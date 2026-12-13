@@ -5,7 +5,7 @@ topics: [baton]
 owns: {}
 prs: []
 title: "B-462 — A hold caused by a red default branch lifts when the branch recovers"
-depends_on: []
+depends_on: [B-427, B-603]
 updated: 2026-12-01
 tags: [roadmap-item]
 project: baton
@@ -18,7 +18,7 @@ repos: [baton]
 
 **Spec:** [BATON_SPEC §6](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md) (blocks), [BATON_SPEC §7](../spec/BATON_SPEC/07-conditions.md) (the retry policy).
 
-**Depends on:** none. **Related:** B-460, whose fault made `main` red; B-269 and B-437, which were held by it.
+**Depends on:** [B-427](B-427.mdx) (a landing bound to the tested base), [B-603](B-603.mdx) (check evidence bound to the tested candidate). **Related:** B-460, whose fault made `main` red; B-269 and B-437, which were held by it.
 
 ### What is wrong today
 
@@ -55,3 +55,5 @@ The leg trusts no text in a check's log to say whose fault it is. It compares co
 ## Status
 
 _filed 2026-12-01. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
+
+_(2026-12-13: deferred until B-427 and B-603 land, the owner's answer to `decide-1`. [#564](https://github.com/immediately-run/baton/pull/564) stays open and unmerged until then: without both, it turns home merges that are automatic today into refusals.)_

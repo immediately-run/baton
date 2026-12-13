@@ -12,7 +12,7 @@ import { logEvent, randomHex } from './db';
 import { adminFingerprints, API_KEY_FINGERPRINT, KEY_FINGERPRINT, parseApiKeyLine, parseSshKey, sshPublicLine, verifyNamespacedSignature, type SshKey } from './auth';
 import { capabilitiesOf } from '../shared/vocabulary.mjs';
 import { COURSE_ID, DAY_MS, HOSTNAME, INSTANCE_NAME, SESSION_TOKEN, TAG, checkAsks, checkConfirm, checkDeliverInteractions, checkGrantCapabilities, checkGrantMaxClaims, checkLogin, checkUnblockedTrigger, checkRepositoryId, checkRunnerFaults, checkRetry, GRANT_CAPABILITIES_MAX, parseAccessIdentities } from './validate';
-import { checkForgeRepositoryId, checkMirrorPusher } from './validate';
+import { checkForgeRepositoryId } from './validate';
 import { REMIND_AFTER_S, type Notices } from './notices';
 import { parseTranscriptRepo } from './links';
 import { checkCodeRepos, checkPushers, codeReposOf, crossHostEntries, homeForgeOf, pushersOf, writeCodeRepos, type CodeRepo } from './codeRepos';
@@ -37,7 +37,7 @@ const REQUIRED_BARS_MAX = 32;
 const LEGS_MAX = 64;
 const OWNERS_MAX = 16;
 /** A registered repository's fields §11's change form may set besides weight and keys. */
-const LINK_FIELDS = ['remote', 'web_base', 'ci_identity', 'sync_workflow', 'mirror_workflow', 'dispatch'] as const;
+const LINK_FIELDS = ['remote', 'web_base', 'ci_identity', 'sync_workflow', 'dispatch'] as const;
 /** A capability or role name, as a heartbeat declares one. */
 const LABEL = /^[A-Za-z0-9][A-Za-z0-9 ._:@/-]{0,99}$/;
 
@@ -418,10 +418,9 @@ export class Admin {
    *  its sync keys, and — for a repository registered before owners existed (BATON_REPOSITORIES'
    *  seed; spec-silent, recorded on R3-1240) — owner keys. Everything else is its registration's. */
   private async changeRepository(actor: string, id: string, b: Record<string, unknown>) {
-    only(b, ['id', 'weight', 'sync_keys_add', 'sync_keys_remove', 'owner_keys_add', 'mirror_pusher', 'forge_repo_id', ...LINK_FIELDS], 'body');
+    only(b, ['id', 'weight', 'sync_keys_add', 'sync_keys_remove', 'owner_keys_add', 'forge_repo_id', ...LINK_FIELDS], 'body');
     // A change names something to change; an empty one is a caller's mistake (round 3, 3-A-1).
     if (Object.keys(b).length === 1) bad('body', 'a change names at least one field besides id');
-    const mirrorPusher = b.mirror_pusher === undefined ? undefined : checkMirrorPusher(b.mirror_pusher, 'mirror_pusher');
     const forgeRepoId = b.forge_repo_id === undefined ? undefined : checkForgeRepositoryId(b.forge_repo_id, 'forge_repo_id');
     const currentForgeId = forgeRepoId === undefined ? null : this.c.registry.get(id)?.forge_repo_id;
     if (currentForgeId != null && currentForgeId !== forgeRepoId) bad('forge_repo_id', 'cannot change the recorded forge repository id');
@@ -430,8 +429,8 @@ export class Admin {
     const marks = newOwners.length ? await this.humanMarks() : new Set<string>();
     const weight = b.weight === undefined ? undefined
       : Number.isInteger(b.weight) && (b.weight as number) >= 0 && (b.weight as number) <= 10_000 ? (b.weight as number) : bad('weight', 'must be an integer from 0 to 10000');
-    const add = b.sync_keys_add === undefined ? [] : Array.isArray(b.sync_keys_add) && b.sync_keys_add.length <= 4 && b.sync_keys_add.every((k) => isObj(k) && typeof k.public_key === 'string' && ['sync', 'mirror'].includes(k.role as string))
-      ? (b.sync_keys_add as { public_key: string; role: 'sync' | 'mirror' }[]) : bad('sync_keys_add', 'must be at most 4 {public_key, role: sync|mirror}');
+    const add = b.sync_keys_add === undefined ? [] : Array.isArray(b.sync_keys_add) && b.sync_keys_add.length <= 4 && b.sync_keys_add.every((k) => isObj(k) && typeof k.public_key === 'string' && k.role === 'sync')
+      ? (b.sync_keys_add as { public_key: string; role: 'sync' }[]) : bad('sync_keys_add', 'must be at most 4 {public_key, role: sync}');
     const remove = b.sync_keys_remove === undefined ? [] : Array.isArray(b.sync_keys_remove) && b.sync_keys_remove.length <= 4
       ? b.sync_keys_remove.map((f, i) => fingerprintOf(f, `sync_keys_remove[${i}]`)) : bad('sync_keys_remove', 'must be at most 4 fingerprints');
     // §11's remote, web_base, ci_identity and workflows: the whole registration they leave behind is
@@ -440,12 +439,12 @@ export class Admin {
     if (LINK_FIELDS.some((k) => b[k] !== undefined)) {
       const cur = this.c.registry.get(id)!;
       const keys = [
-        ...this.rows<{ fingerprint: string; public_key: string; role: 'sync' | 'mirror' }>('SELECT fingerprint, public_key, role FROM sync_keys WHERE repository_id = ? AND revoked_at IS NULL', id)
+        ...this.rows<{ fingerprint: string; public_key: string; role: 'sync' }>("SELECT fingerprint, public_key, role FROM sync_keys WHERE repository_id = ? AND role = 'sync' AND revoked_at IS NULL", id)
           .filter((k) => !remove.includes(k.fingerprint)).map(({ public_key, role }) => ({ public_key, role })),
         ...add,
       ];
       const current = { id, github: cur.github, forge: cur.forge, remote: cur.remote, ...(cur.web_base != null ? { web_base: cur.web_base } : {}), ci_identity: cur.ci_identity,
-        dispatch: this.dispatchSetting(id), default_branch: cur.default_branch, sync_workflow: cur.sync_workflow || null, mirror_workflow: cur.mirror_workflow, sync_keys: keys };
+        dispatch: this.dispatchSetting(id), default_branch: cur.default_branch, sync_workflow: cur.sync_workflow || null, sync_keys: keys };
       linked = checkRegistration({ ...current, ...Object.fromEntries(LINK_FIELDS.filter((k) => b[k] !== undefined).map((k) => [k, b[k]])) }, 'body');
     }
     // Every check before any write: the sync keys commit in transactions of their own, so a
@@ -471,7 +470,6 @@ export class Admin {
         this.insertOwner(id, o, actor, marks.has(o.fingerprint) ? 1 : 0);
       }
       if (weight !== undefined) this.exec('UPDATE repositories SET weight = ? WHERE id = ?', weight, id);
-      if (mirrorPusher !== undefined) this.exec('UPDATE repositories SET mirror_pusher = ? WHERE id = ?', mirrorPusher, id);
       if (forgeRepoId !== undefined) this.exec('UPDATE repositories SET forge_repo_id = ? WHERE id = ? AND forge_repo_id IS NULL', forgeRepoId, id);
       for (const fp of remove) this.c.registry.revokeSyncKey(id, fp);
       if (remove.length) this.c.attestationsChanged?.(id);
@@ -479,14 +477,14 @@ export class Admin {
         // The trigger belongs to this dispatch target, including the forge host in web_base.
         const dispatchChanged = canonicalJson(this.dispatchSetting(id)) !== canonicalJson(linked.dispatch ?? null)
           || this.c.registry.get(id)?.web_base !== linked.web_base;
-        this.exec(`UPDATE repositories SET remote = ?, web_base = ?, ci_identity = ?, sync_workflow = ?, mirror_workflow = ?, dispatch = ?,
+        this.exec(`UPDATE repositories SET remote = ?, web_base = ?, ci_identity = ?, sync_workflow = ?, dispatch = ?,
                    unblocked_trigger = CASE WHEN ? THEN NULL ELSE unblocked_trigger END WHERE id = ?`,
-          linked.remote, linked.web_base, linked.ci_identity ? JSON.stringify(linked.ci_identity) : null, linked.sync_workflow, linked.mirror_workflow,
+          linked.remote, linked.web_base, linked.ci_identity ? JSON.stringify(linked.ci_identity) : null, linked.sync_workflow,
           linked.dispatch ? JSON.stringify(linked.dispatch) : null, Number(dispatchChanged), id);
       }
       if (newOwners.length || linked || forgeRepoId !== undefined) this.c.dependencyVisibilityChanged?.();
       this.event(actor, { act: 'repository-changed', repository: id, ...(weight !== undefined ? { weight } : {}),
-        ...(mirrorPusher !== undefined ? { mirror_pusher: mirrorPusher } : {}), ...(forgeRepoId !== undefined ? { forge_repo_id: forgeRepoId } : {}),
+        ...(forgeRepoId !== undefined ? { forge_repo_id: forgeRepoId } : {}),
         ...(add.length ? { sync_keys_added: add.length } : {}), ...(remove.length ? { sync_keys_removed: remove } : {}),
         ...(newOwners.length ? { owners_added: newOwners.map((o) => o.fingerprint) } : {}),
         ...(linked ? Object.fromEntries(LINK_FIELDS.filter((k) => b[k] !== undefined).map((k) => [k, (linked as unknown as Record<string, unknown>)[k]])) : {}) }, id);
@@ -496,8 +494,8 @@ export class Admin {
 
   /** R-BTN-47's *Retirement* (B-173), in one transaction over today's stores — final, never
    *  undone: the row's tombstone (its path to `former_paths`, `~retired/<id>` in its place, so
-   *  the path is free among live rows and the id is never registered again), its sync and
-   *  mirror keys and runner grants revoked, each active claim on its tickets reaped as an
+   *  the path is free among live rows and the id is never registered again), its sync keys and
+   *  runner grants revoked, each active claim on its tickets reaped as an
    *  administrator's force-reap (fence-pending where its runner is alive, so the holder can
    *  still heartbeat and report the fence, R-BTN-19), its conditions still open after the
    *  reaps — a `suspend` above all, which no run's end closes (R-BTN-160, B-234's store) —
@@ -514,7 +512,7 @@ export class Admin {
       this.exec(`UPDATE repositories SET retired_at = ?, github = ?, former_paths = ?, web_base = NULL, dispatch = NULL,
                    unblocked_trigger = NULL, sync_wanted_at = NULL, sync_wanted_after = NULL
                  WHERE id = ? AND retired_at IS NULL`, now, retiredPath(id), JSON.stringify(former), id);
-      // R-BTN-93, R-BTN-58: its sync and mirror keys and its runner grants.
+      // R-BTN-93, R-BTN-58: its sync keys and its runner grants.
       this.exec('UPDATE sync_keys SET revoked_at = ? WHERE repository_id = ? AND revoked_at IS NULL', now, id);
       this.exec('UPDATE runner_grants SET revoked_at = ? WHERE repository_id = ? AND revoked_at IS NULL', now, id);
       this.exec('UPDATE registration_tokens SET uses_left = 0 WHERE repository_id = ?', id);

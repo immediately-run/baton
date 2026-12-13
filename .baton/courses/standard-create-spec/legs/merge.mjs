@@ -4667,10 +4667,10 @@ var COOPERATIVE = {
   human_key: "any",
   grants: { default_trust: "trusted", one_per_domain: false, trusted_domain: "shared" },
   refs: {
-    default_branch: ["runner", "trusted-runner", "courier", "mirror", "human"],
-    tags: ["runner", "trusted-runner", "courier", "mirror", "human"],
-    other: ["runner", "trusted-runner", "courier", "mirror", "human"],
-    baton: ["runner", "trusted-runner", "courier", "mirror", "human"],
+    default_branch: ["runner", "trusted-runner", "courier", "human"],
+    tags: ["runner", "trusted-runner", "courier", "human"],
+    other: ["runner", "trusted-runner", "courier", "human"],
+    baton: ["runner", "trusted-runner", "courier", "human"],
     legs: ["runner", "trusted-runner", "human"]
   },
   paths: { protected: [], control: "any", tickets: "any" },
