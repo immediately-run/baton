@@ -38,7 +38,7 @@ function SoakRead({ base }: { base: string }) {
       <label>From <input name="from" type="datetime-local" /></label>{' '}
       <label>To <input name="to" type="datetime-local" /></label>{' '}
       <label>Max idle (%) <input name="max-idle-share" type="number" min="0" max="100" step="any" defaultValue="5" /></label>{' '}
-      <label>Max stale (hours) <input name="max-stale-hours" type="number" min="0" step="any" defaultValue="24" /></label>{' '}
+      <label>Max stale (seconds) <input name="max-stale-s" type="number" min="0" step="any" defaultValue="86400" /></label>{' '}
       <button type="submit">Measure window</button>
     </form>
     <ReadGate<Report> read={read} entity="release soak report">

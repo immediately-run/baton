@@ -3,7 +3,7 @@ title: "B-42 — Legs run in a checkout of their commit: TypeScript or JavaScrip
 id: B-42
 project: baton
 status: available
-updated: 2026-11-01
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -81,7 +81,7 @@ written in TypeScript, or one that needs a library, cannot be expressed.
 7. **The leg module** `@immediately-run/baton/leg`: `LegError` (identified by brand), `writeMarker`,
    `commentOnPr`, `yieldContext`, `nextFire`, `writeSuccessor`, `NOT_BEFORE_HORIZON_DAYS` and
    `CLI_VERSION`. `build:cli` (PR 58) ships it in `dist/`. The leg's `ctx` later gains `raise`
-   (B-55, R-BTN-160) and `resume` (B-59, R-BTN-162); `LegError(type, …)` typing is B-55's.
+   (B-55, R-BTN-160) ~~and `resume` (B-59, R-BTN-162)~~; `LegError(type, …)` typing is B-55's.
 8. **The `runner:` capability:**
    - Built-in type `runner`, treated as granted in core's rule 4: the `isEligible` list, the
      claim SQL, `fleet_capabilities` and the prerequisites answer. This ticket adds the value
@@ -112,3 +112,7 @@ _(2026-11-01: the spec restructure's part 1 (B-166, the PR `baton-spec-restructu
 ## Status
 
 _(2026-12-06: rules re-read: R-BTN-160)_
+
+_(2026-12-08: the owner's ruling 1 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), A3, "Drop them"): no condition has a handler course or ticket (R-BTN-161), R-BTN-162's suspend wait retires, and `hitl` and a course's own `suspend` types retire with B-564 (B-58, B-59 and B-66 superseded), so `ctx.resume` is struck from item 7.)_
+
+_(2026-12-08: rules re-read: R-BTN-160, R-BTN-162)_

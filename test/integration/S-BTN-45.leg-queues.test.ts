@@ -40,7 +40,7 @@ beforeEach(async () => {
   git = new Git();
   git.registry = [course(3, 3, { course: BOUNDED })];
   git.add('A', {}, REVIEWED).add('B', {}, REVIEWED).add('N', {}, NEW).add('X', { expedite: true }, NEW);
-  expect((await git.post()).status).toBe(200);
+  expect((await git.postWithHistory(['A', 'B'])).status).toBe(200);
   await cutover();
 });
 
@@ -51,7 +51,7 @@ describe('S-BTN-45 a queue over its bound', () => {
 
     // The third reviewed ticket enters fix's queue: nothing holds, blocks or refuses it.
     git.add('C', {}, REVIEWED);
-    expect((await git.post()).status).toBe(200);
+    expect((await git.postWithHistory(['C'])).status).toBe(200);
     expect(await queue('fix')).toEqual({ depth: 3, max_queue: 2 });
     expect(await rows(`SELECT id FROM tickets WHERE blocked_since IS NOT NULL`)).toEqual([]);
     expect(await events('queue-over')).toEqual([{ course: 'roadmap-pr', leg: 'fix', depth: 3, max_queue: 2 }]);
@@ -60,7 +60,7 @@ describe('S-BTN-45 a queue over its bound', () => {
     expect(await notices()).toEqual([cli.fingerprint, push.fingerprint].sort().map((credential_id) =>
       ({ credential_id, kind: 'queue-over', ref: 'roadmap-pr:fix', state: 'queued', ticket_id: null })));
     expect((await signed(cli, '/v1/courier/notices/claim', { body: {} })).json.notices).toEqual([{ notice_id: expect.stringMatching(/^[0-9a-f]{32}$/),
-      kind: 'queue-over', repository: 'docs', course: 'roadmap-pr', leg: 'fix', depth: 3, max_queue: 2, intake: 'closed', created_at: T0 }]);
+      kind: 'queue-over', repository: 'docs', arena: 'docs', course: 'roadmap-pr', leg: 'fix', depth: 3, max_queue: 2, intake: 'closed', created_at: T0 }]);
 
     // Closed: the new ticket N is not recommended; the expedited X still is; the three in it go on.
     const w1 = await register('vm-a');

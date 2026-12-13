@@ -28,7 +28,6 @@ import type { Condition, ConditionsPage, ListingRow, NeedsYou, Question } from '
 export const LISTINGS: { key: string; label: string; hint: string; when?: string; tone?: Tone; glyph?: string }[] = [
   { key: 'unconfirmed', label: 'Unconfirmed', hint: 'A runner reported its work done and git has not shown it yet. Confirm or release it on the ticket’s page.', when: 'ended_at', glyph: '◆' },
   { key: 'held_items', label: 'Held', hint: 'A hold keeps the ticket from being offered. Lift it on the ticket’s page.', when: 'set_at', tone: 'mut', glyph: '‖' },
-  { key: 'blocked_capability', label: 'Nobody can take', hint: 'Blocked for a day on a capability no live runner declares.', when: 'since' },
   { key: 'fence_pending', label: 'Fence pending', hint: 'A reaped claim whose runner may still write: its fence is not confirmed.', when: 'ended_at', tone: 'bad', glyph: '■' },
   { key: 'unacknowledged_releases', label: 'Release not acknowledged', hint: 'A runner was asked to release and has not answered.', when: 'sent_at' },
   { key: 'policy', label: 'Waiting on a required bar', hint: 'The sync posts the leg without a bar the owners require.', when: 'waiting_since' },
@@ -116,7 +115,9 @@ function QuestionRow({ question, repository }: { question: Question; repository:
 
 function ConditionRow({ condition, repository }: { condition: Condition; repository: string }) {
   const kind = kindOf(condition);
-  const page = pathOrNull('repository/conditions/{condition}', { repository, condition: textOf(condition.condition_id) });
+  const queueHealth = condition.type === 'baton.queue-health';
+  const page = queueHealth ? pathOrNull('repository/queue-health', { repository })
+    : pathOrNull('repository/conditions/{condition}', { repository, condition: textOf(condition.condition_id) });
   const interact = textOf(condition.type) === 'interact' || textOf(condition.type).startsWith('interact.');
   return (
     <li className="needs-row">
@@ -153,7 +154,7 @@ function ConditionRow({ condition, repository }: { condition: Condition; reposit
         {/* R-BTN-195: the session link Baton holds for the run, a link only on an allowed host. */}
         {interact && condition.url ? <ExtLink href={condition.url} kind="session" showHost /> : null}
         <RestartControls condition={condition} repository={repository} />
-        {page ? <Link to={page}>Resolve page</Link> : null}
+        {page ? <Link to={page}>{queueHealth ? 'Open queue health report' : 'Resolve page'}</Link> : null}
       </div>
     </li>
   );

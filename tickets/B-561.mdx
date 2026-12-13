@@ -1,0 +1,52 @@
+---
+id: B-561
+status: available
+topics: [baton, security, cli]
+owns: {}
+prs: []
+title: "B-561 — One principal table; one credential command shape"
+depends_on: []
+order: 1340
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: "Four lists say who can act, with different members, and one key has three names. §12.1's table is the one list and the code's role, principal and writer names derive from it; every credential command takes one shape."
+updated: 2026-12-08
+---
+
+**Brief:** the owner, 2026-12-08, in a Claude Code session acting on the [complexity review](../docs/review/2026-12-08-complexity-review.mdx), chose "Spec + tickets": amend the spec where nothing built changes, and file a ticket for every change that needs code.
+
+**Spec:** [§12.1](../spec/BATON_SPEC/12-security.md#sec-12-1) (principals), [R-BTN-129](../spec/BATON_SPEC/11-people.md#sec-11-3), [R-BTN-159](../spec/BATON_SPEC/11-people.md#sec-11-1) (keys), [R-BTN-204](../spec/BATON_SPEC/11-people.md#sec-11-2), [R-BTN-181](../spec/BATON_SPEC/12-security.md#sec-12-8) (writers), [R-BTN-127](../spec/BATON_SPEC/11-people.md#sec-11-3) (the CLI).
+
+**Review:** F7.
+
+**Depends on:** none. **Related:** B-422 (the registry reads the one table).
+
+### What happens now
+
+Eight roles, fourteen principals, sixteen rows in §12.1 and eight writers, with different members. The same key is `instrument`, `probe` and "Instrument (probe)". Credential commands take five verb shapes.
+
+### Plan
+
+1. **One table in code.** `src/shared/` holds §12.1's principals once; the role list, the writer classes and the registry's callers derive from it, and a test compares it with §12.1.
+2. **One name per key kind** in code, CLI and dashboard, as §12.1 names it.
+3. **One command shape** for every credential: `baton <credential> create | list | revoke` with the same flags. Other shapes are removed in the release that is R-BTN-197's `min` for the new one, with no aliases (decision 91:143).
+
+### Exit criteria
+
+- [ ] A test fails when §12.1 and the code's table differ.
+- [ ] Every credential noun answers `create`, `list` and `revoke`; no other credential verb remains.
+- [ ] `npm test` and `npm run typecheck` green; merged under the review gate.
+
+### Trust
+
+No new input. Renaming a principal changes no caller's reach: a test over the registry shows every action admits the same callers before and after (R-BTN-129).
+
+### Invariants
+
+- R-BTN-129: principals, scopes and effects decide authority, not the channel.
+- R-BTN-186: a delegated key reaches what it reaches today.
+
+## Status
+
+_filed 2026-12-08 by the complexity-review session._

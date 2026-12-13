@@ -3,7 +3,7 @@ title: "B-149 — One ticket, one PR, one merge: the former marker courses becom
 id: B-149
 project: baton
 status: available
-updated: 2026-11-02
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -44,7 +44,7 @@ B-140.
 
 ### Why
 
-The five marker courses cannot run on a home whose default branch is protected.
+The five marker courses cannot run on an arena whose default branch is protected.
 
 - **The code.** Every marker leg's `close` commits the ticket on the default branch and pushes it
   (`src/defaults/ticket-state.ts`, `PUSH_TRIES`), retrying only a refusal because the branch moved.
@@ -65,7 +65,7 @@ The five marker courses cannot run on a home whose default branch is protected.
 ### What the owner has decided
 
 - **2026-10-31:** the standard courses must run under Baton's strongest preset; no hardened
-  copies in other homes.
+  copies in other arenas.
 - **2026-11-01,** after four drafts and five review rounds on routes that kept a "marker"
   course: "Would it be possible to simplify the spec by eliminating this type of course entirely
   and tying every course to a ticket file in Git?" The owner then agreed to one ticket, one PR,
@@ -80,7 +80,8 @@ The five marker courses cannot run on a home whose default branch is protected.
 ### What to build
 
 1. **The close commits on the ticket's branch.** The run whose position queues `merged-by-hand`
-   sets `status: done` and moves the file to `archive/` there; any other run leaves it live.
+   ~~sets `status: done` and moves the file to `archive/` there; any other run leaves it live.~~ writes
+   nothing to the ticket file: Baton's end station closes it (B-557).
    Every record writing leg declares the compensation `close-pr`. `fold` writes `duplicate_of:` in its own ticket only, and
    new ids skip the open ticket branches' heads. The close of each leg of `bug-report`,
    `draft-ticket`, `decision`, `spec-to-tickets` and `draft-doc`:
@@ -155,7 +156,7 @@ S-BTN-104, S-BTN-107 and S-BTN-194, every case in their rows, and each row of it
 
 - Write a record or an output to the default branch from any leg, under any policy.
 - Give one ticket a second approval: a course that needs several is several tickets.
-- Copy the standard courses into Fieldhouse or any other home as hardened variants.
+- Copy the standard courses into Fieldhouse or any other arena as hardened variants.
 
 ### Exit criteria
 
@@ -185,3 +186,7 @@ _(2026-11-24: the description named `no-runner-lands`, which B-189's spec PR (`s
 _(2026-11-24: rules re-read: R-BTN-180, R-BTN-189)_
 
 _(2026-12-06: rules re-read: R-BTN-116, R-BTN-131)_
+
+_(2026-12-08: the owner's ruling 2 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), E1 and E2, "Baton closes"; B-557): in a Dibber store that names Baton as its coordinator, Baton's end station closes the ticket and its file stays where it is; no archive move and no `status: done` push follow a merge, and the archive push and its landing-gate shape are deleted. Item 1's close is rewritten to that; the rest of the close is unchanged.)_
+
+_(2026-12-08: rules re-read: R-BTN-184, R-BTN-35, R-BTN-39)_

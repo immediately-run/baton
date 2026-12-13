@@ -49,6 +49,7 @@ The store's credentials and the payload key stay on the runner and receiver host
 ### Exit criteria
 
 - [ ] §9 rows 10 and 11 have their fault-injection tests, on both hosts, with a fake store that refuses, corrupts, expires and times out.
+- [ ] §9 row 13: a payload arriving again under a new key, past the window, starts flagged `same_payload_as`, from `(parent, digest)` kept for the retained jobs (`jobs-keys.test.ts`, both hosts). Moved here from B-508 on 2026-12-11 (the owner's "Yes"): B-508 holds no payloads.
 - [ ] A test shows a leg's environment and output masking hide the payload key.
 - [ ] The amended rules and their named scenarios are in BATON_SPEC; `npm run check:spec`, `npm run typecheck` and `npm test` are green.
 

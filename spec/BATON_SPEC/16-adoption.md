@@ -1,18 +1,18 @@
 ---
-title: "16. Adoption"
-description: "Legacy, removed with its code (R-BTN-193)."
+title: "16. Cutover and the git mirror"
+description: "Legacy (R-BTN-193)."
 ---
-## 16. Adoption
+## 16. Cutover and the git mirror
 
-Legacy, removed with its code (R-BTN-193). This section states what the built cutover and
-mirror code still does for a repository that coordinated its claims through git before Baton.
-A newly registered repository that starts cut over needs none of it. The section, and every passage
-elsewhere that serves only it, is deleted when the code is removed.
+Legacy (R-BTN-193). This section states what the built cutover and mirror code still does for
+an arena that coordinated its claims through git before Baton; one that starts cut over needs
+none of it. B-566 deletes the section, every passage elsewhere that serves only it, and the
+code, in one change once docs has cut over.
 
 ### 16.1 Cutover
 
 - **R-BTN-28 (cutover is one-way server state).** `status: retiring B-289` Legacy, removed with its code (R-BTN-193).
-  Cutover is per repository: `repositories.cutover_at`, set once; no call clears it.
+  Cutover is per arena: `repositories.cutover_at`, set once; no call clears it.
   New registrations, by `POST /v1/admin/repositories` or the deployment seed (R-BTN-47),
   start cut over by default. `cut_over: false` opts into legacy shadow mode; the CLI sends no
   `cut_over` field. The seed does not change an existing registration's mode.
@@ -30,7 +30,7 @@ elsewhere that serves only it, is deleted when the code is removed.
     unusable secret hash) at the posted station, with that path as `start_path`. Legacy runners
     are exempt from `(hostname, session_name)` uniqueness. A legacy claim is reaped at
     `reap_after`, the claim note's date plus 7 days, never by lease expiry.
-  - **Adoption.** A runner whose `session_name` equals a legacy runner's requests the claim
+  - **Takeover.** A runner whose `session_name` equals a legacy runner's requests the claim
     with `POST /v1/runner/adopt {ticket_id}`, answered `{pending: true}` until an administrator
     confirms that runner's request (`POST /v1/ui/adoptions/{claim}/confirm {runner_id}`, a
     confirm code); other requesters are then refused `forbidden`. The adopted claim keeps its
@@ -43,10 +43,10 @@ The rollout is complete; its plan is in `spec/BATON_SPEC_HISTORY.md`.
 
 ### 16.3 The git mirror
 
-A **mirror** is optional, per repository: a workflow (`mirror_workflow`, or a `mirror`-role
+A **mirror** is optional, per arena: a workflow (`mirror_workflow`, or a `mirror`-role
 sync key, R-BTN-93), kept outside Baton, that writes Baton's claim events into git.
 
-- It reads its own repository's events from `GET /v1/sync/events?after=`. Each read's `after`
+- It reads its own arena's events from `GET /v1/sync/events?after=`. Each read's `after`
   acknowledges everything up to it, never past the last event; the acknowledgement is
   `repositories.mirror_acked_seq`, which a seal waits for (R-BTN-88). The mirror is wanted
   while an event of a kind it writes has a seq above it (R-BTN-94). An ended claim's events

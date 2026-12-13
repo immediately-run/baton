@@ -44,7 +44,7 @@ describe('S-BTN-255 the session’s actions (B-204)', () => {
     expect(body.actions).toEqual(JSON.parse(JSON.stringify(actionsFor('administrator'))));
     const by = new Map(body.actions.map((a) => [a.id, a]));
     expect(by.get('ticket.hold')).toMatchObject({
-      effect: 'write', http: { method: 'POST', path: '/v1/admin/overrides/{ticket}', match: { hold: true } },
+      effect: 'write', http: { method: 'POST', path: '/v1/repositories/{repository}/tickets/{ticket}/overrides', match: { hold: true } },
       callers: [{ principal: 'session', scope: 'instance' }], ui: { view: ['repository/tickets/{ticket}'] },
     });
     expect(by.get('claim.force-reap')).toMatchObject({ effect: 'destructive', ui: { view: ['repository/tickets/{ticket}'] } });
@@ -54,7 +54,7 @@ describe('S-BTN-255 the session’s actions (B-204)', () => {
     expect(by.get('repo.list')).toMatchObject({ effect: 'read', http: { method: 'GET', path: '/v1/repositories' } });
     const screens = new Set(SCREENS.map((s) => s.id));
     for (const a of body.actions) {
-      expect([a.id, 'delegated' in a]).toEqual([a.id, false]);
+      expect([a.id, 'delegated' in a || 'legacyHttp' in a]).toEqual([a.id, false]);
       expect([a.id, a.callers.length, a.callers[0].principal]).toEqual([a.id, 1, 'session']);
       expect([a.id, a.callers[0].roles]).toEqual([a.id, expect.arrayContaining(['administrator'])]);
       for (const v of a.ui?.view ?? []) expect([a.id, v, screens.has(v)]).toEqual([a.id, v, true]);

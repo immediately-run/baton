@@ -64,7 +64,8 @@ it('S-BTN-339 rotates local administrator, runner, webhook and seeded owner keys
   try {
     for (const path of Object.values(paths)) execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', path]);
     const ownerLine = await pub('owner');
-    const configValue = { BATON_REPOSITORIES: JSON.stringify(['demo', 'other'].map((id) => ({ id, github: `example/${id}`, default_branch: 'main',
+    const configValue = { BATON_REPOSITORIES: JSON.stringify(['demo', 'other'].map((id, index) => ({ id, github: `example/${id}`, default_branch: 'main',
+      forge_repo_id: String(index + 1),
       sync_workflow: '.github/workflows/sync.yml', ci_identity: { kind: 'github-actions' }, owner_keys: [ownerLine] }))) };
     await writeFile(config, JSON.stringify(configValue), { mode: 0o600 });
     await writeFile(seed, '{}', { mode: 0o600 });

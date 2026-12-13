@@ -2,8 +2,8 @@
 title: "B-295 — One name for a leg's deadline: the course validator accepts deadline_s, as the spec says, and no longer max_duration"
 id: B-295
 project: baton
-status: available
-updated: 2026-11-20
+status: superseded
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -102,3 +102,12 @@ code disagree* (PR #299). Related: B-60 and B-67 (written when `max_duration` wa
 a timer and then refused), B-70 (the leg's `isolation` field).
 
 _(2026-12-06: rules re-read: R-BTN-116, R-BTN-69)_
+
+_(2026-12-08: superseded by the spec. The [complexity review](../docs/review/2026-12-08-complexity-review.mdx)'s finding D4, amended in the spec that day under the owner's "Spec + tickets" with nothing built changing: a leg's deadline is `max_duration`, as the validator and every course ship (R-BTN-69's table, R-BTN-167, R-BTN-90, S-BTN-52). The rename this ticket would build is the other way, so no code changes. Where each item went:_
+
+- _Item 1, finding the course files that use `max_duration`: nowhere: needed no longer; the code's name is the spec's._
+- _Item 2, the validator gaining `deadline_s`: nowhere: retired by D4; `max_duration` stays in `LEG_KEYS`._
+- _Item 3, the old name's refusal or deprecation: nowhere: retired by D4._
+- _Item 4, the spec in the same PR: done by the spec amendment of 2026-12-08 (`spec/BATON_SPEC_HISTORY.md`, that date). The comments in `src/core/` that say `deadline_s` for `max_duration` (`claims.ts`, `attempts.ts`, `conditionTypes.ts`) and the "Not built either" entry are left for whichever PR next touches them; `docs/compared-to-temporal.mdx` already says `max_duration`._
+- _Item 5, tests moving to `deadline_s`: nowhere: retired by D4._
+- _The `isolation: "session"` sentence: B-70's, unchanged._)_

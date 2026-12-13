@@ -129,7 +129,7 @@ describe.runIf(HOST === 'local')('host git routing', () => {
       const route = url.pathname.replace(/^\/api\/v3\/repos\/acme\/app/, '');
       seen.push(route);
       switch (route) {
-        case '/pulls/1': return Response.json({ number: 1, state: 'open', head: { ref: refName, sha: oid }, base: { ref: 'main' } });
+        case '/pulls/1': return Response.json({ number: 1, state: 'open', head: { ref: refName, sha: oid, repo: { id: 1 } }, base: { ref: 'main', repo: { id: 1 } } });
         case '': return Response.json({ default_branch: 'main' });
         case '/pulls/1/reviews': return Response.json([{ user: { login: 'reviewer' }, html_url: ref,
           state: 'APPROVED', commit_id: reviewedHead, submitted_at: '2026-12-05T00:00:00Z' }]);

@@ -3,7 +3,7 @@ title: "B-57 — Every Needs-you listing becomes a baton.<sub> condition (R-BTN-
 id: B-57
 project: baton
 status: available
-updated: 2026-11-01
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -41,7 +41,7 @@ None: a checkout and a terminal.
 `GET /v1/ui/state` builds Needs you from five `needsYou()` methods (`src/core/claims.ts`,
 `blocks.ts`, `notices.ts`, `stations.ts`, and `courses.refusals()` and `keysNotice()` in
 `src/core/baton.ts`). Each is computed on read and seen only on the dashboard. As conditions they
-are rows a repository can bind (B-58), the outbox can deliver (B-64), and
+are rows ~~a repository can bind (B-58),~~ the outbox can deliver (B-64), and
 `GET …/conditions` can list.
 
 ### What to build
@@ -53,10 +53,10 @@ are rows a repository can bind (B-58), the outbox can deliver (B-64), and
    | Built listing | Condition | Raised | Closed |
    |---|---|---|---|
    | `regressed` (claims) | `baton.regressed`, ref the claim | the alarm, at 30 minutes regressed | the claim stops regressing or ends |
-   | `bars_mismatch` (claims) | `baton.bars-mismatch`, ref the claim | the `bars-mismatch` event | the claim ends |
-   | `policy` (claims) | `baton.required-bar`, ref `<course>:<leg>` | a leg stored `waiting` on `policy`, or a snapshot lacking the prefix | the wait clears |
+   | ~~`bars_mismatch` (claims)~~ | ~~`baton.bars-mismatch`, ref the claim~~ | ~~the `bars-mismatch` event~~ | ~~the claim ends~~ |
+   | ~~`policy` (claims)~~ | ~~`baton.required-bar`, ref `<course>:<leg>`~~ | ~~a leg stored `waiting` on `policy`, or a snapshot lacking the prefix~~ | ~~the wait clears~~ |
    | `courses_refused` | `baton.course-refused`, ref the course | a refused course file or schema | a later file is accepted, or the course leaves |
-   | course held for bars, where built | `baton.course-held`, ref the course | a file held (R-BTN-142) | the hold ends |
+   | ~~course held for bars, where built~~ | ~~`baton.course-held`, ref the course~~ | ~~a file held (R-BTN-142)~~ | ~~the hold ends~~ |
    | `course_changed` (stations) | `baton.course-changed`, ref `<course>:<leg>` | a queued leg stored `waiting` on `course-changed` | the wait clears |
    | `blocked_capability` (blocks) | `baton.capability-missing`, ref the capability | the alarm, 24 hours blocked | the block clears |
    | `instances_unknown` (blocks) | `baton.resource-unknown`, ref the instance | the alarm, 24 hours `unknown` while a posted leg needs it | the reading returns, or no leg needs it |
@@ -96,13 +96,13 @@ are rows a repository can bind (B-58), the outbox can deliver (B-64), and
   - `S-BTN-34.progress-not-staleness.test.ts`: `baton.regressed` raised after 30 minutes and
     closed when the path recovers.
   - `S-BTN-37.course-renames.test.ts`: bad files refused, the previous kept, `baton.course-refused`.
-  - `S-BTN-39.limits.test.ts`: a leg missing a required bar waits on `policy`, and
-    `baton.required-bar` is raised.
+  - ~~`S-BTN-39.limits.test.ts`: a leg missing a required bar waits on `policy`, and
+    `baton.required-bar` is raised.~~
   - `S-BTN-44.blocks.test.ts`: `baton.capability-missing` after 24 hours.
   - `S-BTN-45.leg-queues.test.ts`: `baton.queue-over` raised and closed, the course `closed`
     meanwhile (G-BTN-71).
   - `S-BTN-79.schemas-refused.test.ts`: raised for a refused schema.
-  - S-BTN-117: bars-held files raise `baton.course-held` once that hold is built.
+  - ~~S-BTN-117: bars-held files raise `baton.course-held` once that hold is built.~~
 - Unit: each row of the table raises once and closes when its cause ends; the backfill.
 
 ### Exit criteria
@@ -125,3 +125,7 @@ _(2026-11-29: B-8's retirement of `BATON_KEYS` moved to [B-410](B-410.mdx); item
 _(2026-12-06: rules re-read: R-BTN-83, R-BTN-69, R-BTN-163)_
 
 _(2026-12-06: rules re-read: R-BTN-63)_
+
+_(2026-12-08: the owner's ruling 7 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), C5, "Drop bars"; B-552): required bars and holder `bars` go, and R-BTN-142 keeps only renames, so the `bars_mismatch`, `policy` (`baton.required-bar`) and bars-held (`baton.course-held`) rows and their tests are struck, and the description's `bars-mismatch`, `course-held` and `required-bar` with them; B-552 deletes the built `bars-mismatch` event. Ruling 1 (A3): Baton binds no condition (R-BTN-161; B-58 superseded), so the binding clause is struck. B-544 folds Needs you into one entry answered by `resolve`: read item 1's listing-to-condition table against it before claiming. B-563 removes the courier, so the outbox delivering is read against it too.)_
+
+_(2026-12-08: rules re-read: R-BTN-163, R-BTN-161, R-BTN-63, R-BTN-67, R-BTN-142)_

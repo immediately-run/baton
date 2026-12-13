@@ -4,7 +4,7 @@
 // path goes backwards. Must hold: W1's claim stays active (its path only lagged) and its next
 // advance succeeds; withdrawal releases W2; the backward move is not a fault for W3.
 import { describe, it, expect, beforeEach } from 'vitest';
-import { advance, beat, claimItem, claimRow, cutover, Git, placed, register, rows, setClock, stateView } from '../helpers';
+import { advance, beat, claimItem, claimRow, cutover, Git, placed, register, rows, seedPosition, setClock, stateView } from '../helpers';
 
 const T0 = Date.parse('2026-10-16T12:00:00Z');
 const REVIEWED: [string, string][] = [['implement', 'pr-open'], ['review', 'reviewed']];
@@ -17,6 +17,8 @@ beforeEach(async () => {
     .add('T-2', { rank: 2 })
     .add('T-3', { rank: 3 }, placed('reviewed', REVIEWED, [['fix', 'ready']]));
   await git.post();
+  for (const id of ['T-1', 'T-3']) await seedPosition(`docs:${id}`, placed('reviewed', REVIEWED, [['fix', 'ready']]));
+  await git.refresh();
   await cutover();
 });
 
@@ -53,7 +55,8 @@ describe('S-BTN-34 progress is not staleness', () => {
     expect(await claimRow(c3.claim_id)).toMatchObject({ status: 'active' });
     const reply = (await beat('mac', w3.secret, { lease_timeout_s: 86_400 })).json;
     expect(reply.claim.station).toBe('reviewed');
-    expect(reply.claim.git).toEqual({ station: 'filed', path: [], path_len: 0, next: [{ leg: 'implement', state: 'ready' }] });
+    expect(reply.claim.git).toEqual({ station: 'reviewed', path: REVIEWED.map(([leg, reached]) => ({ leg, reached })), path_len: 2, next: [{ leg: 'fix', state: 'ready' }] });
+    expect(await rows(`SELECT implied_station FROM ticket_stations WHERE ticket_id = 'docs:T-3'`)).toEqual([{ implied_station: 'filed' }]);
     expect(reply.messages).toEqual([]);
     expect((await stateView() as { needs_you: object }).needs_you).not.toHaveProperty('regressed');
     expect(await rows("SELECT kind FROM events WHERE ticket_id = 'docs:T-3' AND kind IN ('regressed', 'discrepancy')")).toEqual([]);

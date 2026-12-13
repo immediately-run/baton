@@ -5,7 +5,7 @@
 // spec:impact placing each unit at its file and line. B-180: each part is a Grove page whose
 // frontmatter spec:frontmatter writes; every reader takes the body, and line numbers stay the file's.
 import { describe, it, expect } from 'vitest';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -80,11 +80,11 @@ describe('spec-files (B-179)', () => {
     ]);
     const gap: Part[] = specParts(fixture({ '00-front.md': FRONT, '02-two.md': TWO, '90-decisions.md': '## 3. Decisions\n' }));
     expect(partProblems(gap)).toEqual([
-      `${SPEC_DIR}/02-two.md: the numbered parts run 01, 02, 03 … with none missing or repeated; this one should be 01-…`,
+      `${SPEC_DIR}/02-two.md: the numbered parts run 01, 02, 03 … with none missing (except retired sections) or repeated; this one should be 01-…`,
       `${SPEC_DIR}/90-decisions.md: a part named 90-… or later is an appendix, with no section number`,
     ]);
     const twice: Part[] = specParts(fixture({ '00-front.md': FRONT, '01-one.md': ONE, '01-uno.md': ONE, '00-again.md': FRONT }));
-    expect(partProblems(twice)).toContain(`${SPEC_DIR}/01-uno.md: the numbered parts run 01, 02, 03 … with none missing or repeated; this one should be 02-…`);
+    expect(partProblems(twice)).toContain(`${SPEC_DIR}/01-uno.md: the numbered parts run 01, 02, 03 … with none missing (except retired sections) or repeated; this one should be 02-…`);
     expect(partProblems(twice)).toContain(`${SPEC_DIR}/00-front.md: only the front is named 00-…`);
   });
 
@@ -131,6 +131,18 @@ describe('spec-files (B-179)', () => {
 
   it('this repository: the directory holds only well-formed parts', () => {
     expect(layoutProblems(ROOT)).toEqual([]);
+  });
+
+  it('B-290: section 10 is removed and its number cannot be reused', () => {
+    const parts = specParts(ROOT);
+    expect(parts.map(({ name }: Part) => name).filter((name: string) => /^(09|10|11)-/.test(name)))
+      .toEqual(['09-claims.md', '11-people.md']);
+    expect(indexText(parts)).not.toMatch(/10-checks\.md|R-BTN-(114|115|153)\b/);
+    expect(existsSync(join(ROOT, SPEC_DIR, '10-checks.md'))).toBe(false);
+    const root = fixture({ '00-front.md': FRONT, '10-reused.md': '## 10. Reused\n' });
+    expect(partProblems(specParts(root))).toEqual([
+      `${SPEC_DIR}/10-reused.md: section 10 is retired and must not be reused`,
+    ]);
   });
 
   it('renders per-rule status, tickets, citing modules and scenario tests in the index', () => {
