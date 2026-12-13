@@ -1256,7 +1256,7 @@ const carriedSessionUrl = (v: unknown): string | null =>
 
 /** `POST /v1/runner/claims/{id}/advance` (R-BTN-63, §11): the leg to start; `reached`, the
  *  outcome the running leg reached; a pointer to its evidence; `course` is opaque fleet data (R-BTN-99). */
-export function checkAdvance(body: unknown): Advance {
+export function checkAdvance(body: unknown, allowLegacyBars = true): Advance {
   if (!isObj(body)) bad('body', 'must be a JSON object');
   const b = body as Record<string, unknown>;
   // R-BTN-86 (§4.6): `spawned` rides an END alone — an advance starts a leg, it files nothing.
@@ -1265,7 +1265,9 @@ export function checkAdvance(body: unknown): Advance {
   const leg = next != null ? optional(b.leg, matches(COURSE_ID, 'leg')) ?? null : matches(COURSE_ID, 'leg')(b.leg);
   const reached = optional(b.reached, matches(COURSE_ID, 'reached')) ?? null;
   const evidence = b.evidence === undefined || b.evidence === null ? null : isPointer(b.evidence) ? (b.evidence as string) : bad('evidence', 'must be a commit sha or an https URL of at most 1000 characters');
-  if (Object.hasOwn(b, 'bars')) bad('bars', 'holder bars are no longer supported');
+  // Runners before the labels release send `bars: []` on every advance. The empty list asks for
+  // nothing, so it is read until the served floor refuses those runners; a tag is never dropped silently.
+  if (Object.hasOwn(b, 'bars') && !(allowLegacyBars && Array.isArray(b.bars) && b.bars.length === 0)) bad('bars', 'holder bars are no longer supported');
   const head_sha = optional(b.head_sha, matches(GIT_SHA, 'head_sha')) ?? null;
   const course = b.course === undefined ? null : boundedJson(b.course, 'course');
   const start_before = b.start_before ?? null;

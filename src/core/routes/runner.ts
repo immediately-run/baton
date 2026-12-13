@@ -1,6 +1,6 @@
 import type { ClaimAnswer } from '../../shared/runner-wire';
 import type { BatonCore } from '../baton';
-import { BatonError, CLIENT_HEADER, json, readJson } from '../http';
+import { BatonError, CLIENT_HEADER, json, readJson, servesLegacyRunners } from '../http';
 import { clientVersionOf } from '../../shared/versions.mjs';
 import { CAPABILITY_NAME, checkClaim, checkNoticeClaim, checkRepositoryId, GIT_BRANCH, GIT_REPO } from '../validate';
 import { repositoryOf } from '../registry';
@@ -132,7 +132,7 @@ export async function runnerRoute(core: RunnerCore, req: Request, url: URL, prin
       const body = await readJson(req);
       return json(tx(() => {
         requireClaimKeyPolicy(core, cred, runnerId, Number(advance[1]));
-        return core.claims.advance(runnerId, Number(advance[1]), body);
+        return core.claims.advance(runnerId, Number(advance[1]), body, servesLegacyRunners(core.config));
       }));
     }
     if (m === 'POST' && p === '/v1/runner/adopt') {

@@ -2083,8 +2083,8 @@ export class Claims {
    */
   // @model advance sha256:8b9fe895de29
   // @model advanceRun sha256:735fbab89e75
-  advance(runnerId: number, claimId: number, body: unknown): AdvanceAnswer {
-    const b = checkAdvance(body);
+  advance(runnerId: number, claimId: number, body: unknown, allowLegacyBars = true): AdvanceAnswer {
+    const b = checkAdvance(body, allowLegacyBars);
     const c = this.held(runnerId, claimId);
     if (c.status !== 'active') throw new BatonError('claim-ended', `the claim already ended (${c.status}: ${c.end_reason})`);
     this.refuseDeliveredTimeout(runnerId, c.ticket_id);

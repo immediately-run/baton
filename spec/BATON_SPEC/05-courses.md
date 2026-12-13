@@ -374,7 +374,8 @@ Designs for this section that are not built are on the proposal page
     `max_runs` (R-BTN-368) — counts from that restart. The
     traversal record itself is never erased.
   - The holder pushes a leg's evidence before the `advance` that finishes it. An `advance`
-    carrying `bars` is refused `invalid-params`.
+    carrying `bars` is refused `invalid-params`, except an empty list while the served `min`
+    (R-BTN-197) is below the labels release: older runners send one on every advance.
   - Baton does not check a leg's state: which leg comes next is the selector's verdict
     (R-BTN-205), and which station a run reached is the holder's word. An `advance` is checked
     against the newest snapshot's course file.

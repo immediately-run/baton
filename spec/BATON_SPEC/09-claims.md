@@ -67,7 +67,8 @@ is `active` until it ends `completed`, `released` or `reaped`.
     starting body carries `leg`, and after an arrival `verdict` (with its `answers` and
     `ctx_digest`, R-BTN-205), `head_sha` and `run_inputs` (R-BTN-84). Either may carry `course`, at most 4 KB, which Baton
     accepts and never reads. Advance and end ignore unknown body fields, regardless of the
-    client version once admitted by R-BTN-197, except that an advance carrying `bars` is refused.
+    client version once admitted by R-BTN-197, except that an advance carrying `bars` is refused (an empty list only once `min` reaches the
+    labels release, R-BTN-63).
   - A finishing reply carries the `ctx` for the arrival with its `answers` and `ctx_digest`
     (R-BTN-205). A starting reply carries the run's `run_id`, the leg's resolved inputs
     (R-BTN-82) and Baton's advice flags; the course's own advice is `rank.mjs`'s (R-BTN-98).

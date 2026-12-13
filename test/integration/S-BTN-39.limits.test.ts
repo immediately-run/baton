@@ -88,8 +88,22 @@ describe('S-BTN-39 limits agents cannot change', () => {
     const held = await claimItem('vm-a', glm.secret, { ticket_id: 'docs:T-4' });
     expect(held.status).toBe(200);
     const id = held.json.claim_id;
-    expect((await advance('vm-a', glm.secret, id, { leg: 'implement', bars: [] })).json).toMatchObject({ code: 'invalid-params' });
-    expect((await advance('vm-a', glm.secret, id, { leg: 'implement' })).status).toBe(200);
+    // Runners before the labels release send `bars: []`: read until the floor rises; a tag never is.
+    expect((await advance('vm-a', glm.secret, id, { leg: 'implement', bars: ['family:glm'] })).json).toMatchObject({ code: 'invalid-params' });
+    const floor = (min: string) => withCore((c) => {
+      const config = (c as unknown as { ports: { config: { TEST_MIN_CLIENT: string } } }).ports.config;
+      const previous = config.TEST_MIN_CLIENT;
+      config.TEST_MIN_CLIENT = min;
+      return previous;
+    });
+    const previous = await floor(RUNNER_LABELS_CLIENT);
+    try {
+      const refused = await runnerCall(`/v1/runner/claims/${id}/advance`, { body: { leg: 'implement', bars: [] }, secret: glm.secret, client: `baton/${RUNNER_LABELS_CLIENT}` });
+      expect(await refused.json()).toMatchObject({ code: 'invalid-params' });
+    } finally {
+      await floor(previous);
+    }
+    expect((await advance('vm-a', glm.secret, id, { leg: 'implement', bars: [] })).status).toBe(200);
     expect((await advance('vm-a', glm.secret, id, { reached: 'pr-open', leg: 'review' })).json).toMatchObject({ code: 'barred-tag', rule: 8 });
     const other = await register('vm-b', { labels: ['family:other'] });
     expect((await claimItem('vm-b', other.secret, { ticket_id: 'docs:T-3' })).status).toBe(200);

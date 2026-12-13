@@ -11,7 +11,7 @@ import type { BeatAnswer } from '../shared/runner-wire';
 import { isRefusalReason, refusalEnvelope } from '../shared/refusals';
 import { isLive, liveRunnerSql, type Lease } from './runnerLiveness';
 import { runnerLatest } from './runnerLatest';
-import { BatonError, RUNNER_LABELS_CLIENT, servedClientVersions } from './http';
+import { BatonError, servesLegacyRunners } from './http';
 import { groupBy, logEvent } from './db';
 import { requireRunnerKeyPolicy, runnerKeyAllowed, RUNNER_KEY_IDLE_MS } from './runnerKeyPolicy';
 import type { Deprecated } from './deprecated';
@@ -317,7 +317,7 @@ export class RunnerApi {
     }
     const fields = ['tier_ceiling', 'tier_ceilings'].filter((f) => body != null && Object.hasOwn(Object(body), f));
     this.c.deprecated.tierFields(this.c.now(), `credential:${credentialId}`, fields.map((f) => `heartbeat.${f}`), 'heartbeat');
-    const hb = checkHeartbeat(body, this.transcriptRepos(), compareVersions(servedClientVersions(this.c.config).min, RUNNER_LABELS_CLIENT) < 0);
+    const hb = checkHeartbeat(body, this.transcriptRepos(), servesLegacyRunners(this.c.config));
     // R-BTN-47 (B-173): a course the heartbeat declares of a retired repository is dropped,
     // never a refusal (R-BTN-3) — the old holder can still heartbeat and report its fence.
     // Dropped before the settings hash, so what is hashed is what is stored; a course of an
