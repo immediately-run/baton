@@ -11,7 +11,7 @@ import { DEFAULT_FORGE } from '../core/forges';
 import { DEFAULT_COURSE, builtIn, scaffoldable, type BuiltIn } from './courses';
 import { cliPin, cliSelf, cliVersion, courseFileText, parsePin, sameRepo, type BatonJson, type CourseEntry } from './repo-source';
 import { OVERRIDE_SUFFIX } from './stub-config';
-import { instructionsOf, overrideSource, requireCleanStubInputs, runnerLegs, standardSourceFiles, stubBytes, wrapperExample, WRAPPER_EXAMPLE, writeStub, writeWrapper } from './stubs';
+import { courseAssets, instructionsOf, overrideSource, requireCleanStubInputs, runnerLegs, standardSourceFiles, stubBytes, wrapperExample, WRAPPER_EXAMPLE, writeStub, writeWrapper } from './stubs';
 import { resolveSource } from './sync';
 import { courseFiles, coursePath, isOverride } from './course-tree';
 import { git, gitText } from './git.mjs';
@@ -254,6 +254,9 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
       await put(`.baton/courses/${bi.id}/legs/${leg}.mjs`, async (abs) => writeFileSync(abs, await stubBytes(bi, leg)), rewrite);
       // The leg's instructions: shipped with the CLI, the repository's to edit from here on.
       await put(`.baton/courses/${bi.id}/legs/${leg}.md`, (abs) => writeFileSync(abs, instructionsOf(bi.id, leg)));
+    }
+    for (const [path, bytes] of courseAssets(bi)) {
+      await put(`${coursePath(bi.id)}/${path}`, (abs) => writeFileSync(abs, bytes));
     }
   };
   // The courses whose source this CLI's commit moves: those naming this CLI's repository at
