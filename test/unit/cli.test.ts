@@ -50,9 +50,10 @@ it('S-BTN-220: ticket show prints the landing role with its limit and does not l
 });
 
 it('plans signed owner sync-key commands with explicit destructive confirmation', () => {
-  expect(plan('owner', ['sync-key', 'add', 'docs', PUB, '--role', 'mirror'], key)).toMatchObject({
-    method: 'POST', path: '/v1/owner/docs/sync-keys', body: { public_key: PUB, role: 'mirror' },
+  expect(plan('owner', ['sync-key', 'add', 'docs', PUB, '--role', 'sync'], key)).toMatchObject({
+    method: 'POST', path: '/v1/owner/docs/sync-keys', body: { public_key: PUB, role: 'sync' },
   });
+  expect(() => plan('owner', ['sync-key', 'add', 'docs', PUB, '--role', 'mirror'], key)).toThrow('--role must be sync');
   expect(plan('owner', ['sync-key', 'revoke', 'docs', 'SHA256:a/b+', '--yes'])).toMatchObject({
     method: 'POST', path: '/v1/owner/docs/sync-keys/SHA256%3Aa%2Fb%2B/revoke', body: { confirm: true }, confirm: { yes: true },
   });
