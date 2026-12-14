@@ -842,7 +842,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         if (fixHead === oid && !conclusion) {
           const output = notTheChangeOutput(lastLine(out), preparedFix.redTree
             ? { head: oid, base: preparedFix.base, tree: preparedFix.redTree } : undefined, ctx.previous_attempts);
-          if (output) return { ...positionOf(spec), suspend: true, fixHead, outputs: [output],
+          if (output) return { ...positionOf(spec), suspend: true, finished_self_loop: true, fixHead, outputs: [output],
             detail: `Retest requested (not-the-change): red tree ${output.value.red_tree}. See fix-not-the-change for the evidence.` };
         }
         if (mustPush && (!fixHead || fixHead === oid)) throw new LegError('error.blocked', `the ${leg} leg pushed nothing: ${branch} at ${oid.slice(0, 10)} has no fix beyond preparation — no position (B-231)`);

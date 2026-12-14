@@ -7026,6 +7026,7 @@ ${reviewedHeads.map(({ pr, head }) => `${pr} ${head}`).join("\n")}
           if (output) return {
             ...positionOf(spec),
             suspend: true,
+            finished_self_loop: true,
             fixHead,
             outputs: [output],
             detail: `Retest requested (not-the-change): red tree ${output.value.red_tree}. See fix-not-the-change for the evidence.`
