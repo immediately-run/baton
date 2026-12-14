@@ -806,12 +806,22 @@ export async function syncMain(args: SyncArgs): Promise<number> {
   }
 }
 
+/** S-BTN-435 / R-BTN-56: the endpoint and the OIDC audience use the same origin. */
+export function resolveSyncOrigin(root: string, override?: string): string {
+  const configured = override ?? (JSON.parse(readFileSync(join(root, '.baton', 'baton.json'), 'utf8')) as BatonJson).baton_url ?? DEFAULT_URL;
+  const url = new URL(configured);
+  if (!['http:', 'https:'].includes(url.protocol) || (configured !== url.origin && configured !== `${url.origin}/`)) {
+    throw new Error('Baton sync needs an HTTP(S) origin in --url, BATON_URL or .baton/baton.json baton_url');
+  }
+  return url.origin;
+}
+
 async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promise<number> {
   const log = args.log ?? ((l: string) => process.stdout.write(`${l}\n`));
   const root = args.root;
   const batonJsonPath = join(root, '.baton', 'baton.json');
   if (!existsSync(batonJsonPath)) throw new Error(`${root} has no .baton/baton.json — run \`baton repo init\` first`);
-  const url = args.url ?? (JSON.parse(readFileSync(batonJsonPath, 'utf8')) as BatonJson).baton_url ?? DEFAULT_URL;
+  const url = resolveSyncOrigin(root, args.url);
   const syncKey = args.auth ? undefined : args.syncKey ?? (process.env[SYNC_KEY_ENV] || undefined);
   const auth = args.auth ?? await resolveSyncAuth(url, { syncKey, token: args.token });
   // R-BTN-197 (B-254): the sync is a client of the API in its own right (the rule lists a

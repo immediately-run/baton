@@ -12,7 +12,7 @@ import { isCapabilityName } from '../core/validate';
 import { compareVersions, parseClientVersions, parseVersion } from '../shared/versions.mjs';
 import { runnerHome } from '../defaults/homes';
 import { splitWords } from '../defaults/agent-words';
-import { resolveSyncAuth } from '../defaults/sync';
+import { resolveSyncAuth, resolveSyncOrigin } from '../defaults/sync';
 import { envAuth } from './api';
 import { LEG_PROCESS, loadExecutor, type Handle } from './executor';
 import { startObserved } from './lifecycle';
@@ -185,8 +185,11 @@ export async function doctorMain(argv: string[], fetchImpl = fetch, env = proces
     const path = role === 'owner' ? `/v1/owner/${encodeURIComponent(repository)}/doctor` : `/v1/${role}/doctor`;
     let url: URL | undefined;
     try {
-      const u = new URL(origin);
-      if (['http:', 'https:'].includes(u.protocol) && (origin === u.origin || origin === `${u.origin}/`)) url = new URL(path, u);
+      if (role === 'sync') url = new URL(path, resolveSyncOrigin(home, flags.url ?? (env.BATON_URL || undefined)));
+      else {
+        const u = new URL(origin);
+        if (['http:', 'https:'].includes(u.protocol) && (origin === u.origin || origin === `${u.origin}/`)) url = new URL(path, u);
+      }
       if (role === 'runner') url?.searchParams.set('repository', repository);
     } catch { /* Named by the origin row. */ }
     const keyFile = flags.identity ?? env.BATON_KEY_FILE;

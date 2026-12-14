@@ -5,5 +5,6 @@ section: "§8"
 order: 430
 ---
 A wrong gateway key fails its granted capability check and names the file, never the key. A grant name with no check is unchecked. The runner read requires the arena grant and creates no session.
+Sync doctor uses the same checkout or override origin and OIDC audience as sync, including when a configured URL ends in a slash, without taking an observation or posting a snapshot.
 
-**Rules:** R-BTN-107, R-BTN-144, R-BTN-197
+**Rules:** R-BTN-56, R-BTN-107, R-BTN-144, R-BTN-197

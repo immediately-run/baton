@@ -19,6 +19,7 @@ import { drainLines, Runner, withTimestamps } from '../../src/runner/runner';
 import { BatonApi, BatonRefusal } from '../../src/runner/api';
 import { HARNESS_ADAPTERS, AGENT_PROMPT, runtimeAgentActivityPaths, selectHarness } from '../../src/runner/harness';
 import { splitWords } from '../../src/defaults/agent-words';
+import { parseSyncArgs, syncMain } from '../../src/defaults/sync';
 import { envAuth } from '../../src/runner/api';
 import { advanceHome, courseOf, dropCourse, freshSecret, holdHome, legNeeds, loadCourse, readHead } from '../../src/runner/home';
 import { ClaimRun } from '../../src/runner/claimRun';
@@ -2116,6 +2117,47 @@ describe('S-BTN-435 role preflight', () => {
     ]);
     expect(output.join('\n')).toContain(`${status} sync key known`);
     expect(output.join('\n')).not.toMatch(/synthetic-(actions|oidc)-token/);
+  });
+
+  it.each([
+    { source: 'checkout only', flag: undefined, envUrl: undefined, origin: 'https://private-baton.invalid' },
+    { source: 'environment with trailing slash', flag: undefined, envUrl: 'https://env-baton.invalid/', origin: 'https://env-baton.invalid' },
+    { source: 'flag with trailing slash', flag: 'https://flag-baton.invalid/', envUrl: 'https://env-baton.invalid', origin: 'https://flag-baton.invalid' },
+  ])('uses the same endpoint and OIDC audience as sync with $source', async ({ flag, envUrl, origin }) => {
+    const root = mkdtempSync(join(tmpdir(), 'baton-doctor-origin-'));
+    const oidc = 'https://actions.invalid/token';
+    const fakeToken = 'synthetic-oidc-token';
+    const env = { BATON_HOME: root, BATON_URL: envUrl, ACTIONS_ID_TOKEN_REQUEST_URL: oidc, ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'synthetic-actions-token' };
+    const urlArgs = flag ? ['--url', flag] : [];
+    const tokenRequest = new URL(oidc);
+    tokenRequest.searchParams.set('audience', origin);
+    const fake = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ value: fakeToken }))
+      .mockResolvedValueOnce(Response.json({ repository: 'arena' }, { headers: versions }))
+      .mockResolvedValueOnce(Response.json({ value: fakeToken }));
+    const observation = vi.fn(async (_req: Request) => Response.json({ code: 'forbidden' }, { status: 403 }));
+    try {
+      mkdirSync(join(root, '.baton'));
+      writeFileSync(join(root, '.baton', 'baton.json'), JSON.stringify({ baton_url: 'https://private-baton.invalid' }));
+      execFileSync('git', ['init', '-q', root]);
+      execFileSync('git', ['-C', root, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'Fixture', '--allow-empty', '--no-gpg-sign']);
+      expect(await doctorMain(['--role', 'sync', '--repository', 'arena', ...urlArgs], fake, env, vi.fn())).toBe(0);
+      vi.stubEnv('BATON_SYNC_KEY', undefined);
+      vi.stubEnv('BATON_SYNC_TOKEN', undefined);
+      vi.stubEnv('ACTIONS_ID_TOKEN_REQUEST_URL', env.ACTIONS_ID_TOKEN_REQUEST_URL);
+      vi.stubEnv('ACTIONS_ID_TOKEN_REQUEST_TOKEN', env.ACTIONS_ID_TOKEN_REQUEST_TOKEN);
+      vi.stubGlobal('fetch', fake);
+      expect(await syncMain({ ...parseSyncArgs(urlArgs, env), transport: observation, log: vi.fn() })).toBe(1);
+      expect(fake.mock.calls.map(([url]) => url)).toEqual([tokenRequest, new URL('/v1/sync/doctor', origin), tokenRequest]);
+      expect(fake.mock.calls[1][1]?.headers).toHaveProperty('Authorization', `Bearer ${fakeToken}`);
+      expect(observation).toHaveBeenCalledTimes(1);
+      const [[req]] = observation.mock.calls;
+      expect(req.url).toBe(`${origin}/v1/sync/observation`);
+      expect(req.headers.get('Authorization')).toBe(`Bearer ${fakeToken}`);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('reports stale sync and failed floors separately from a successful unsigned webhook probe', async () => {

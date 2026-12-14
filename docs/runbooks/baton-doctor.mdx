@@ -7,7 +7,7 @@ Run the preflight on the machine that will do the work, with that role's own cre
 
 ```sh
 baton doctor --role runner --repository my-arena --home /path/to/checkout
-baton doctor --role sync --repository my-arena -i /path/to/sync-key
+baton doctor --role sync --repository my-arena --home /path/to/checkout -i /path/to/sync-key
 baton doctor --role owner --repository my-arena -i /path/to/owner-key --sync-interval-s 900
 baton doctor --role admin -i /path/to/admin-key --seed-file /path/to/repositories.json
 ```
@@ -17,6 +17,10 @@ is no probe and is not a pass. Doctor does not claim work, change grants, or pos
 Use the released CLI with owner and administrator keys.
 For `--role sync`, doctor uses `-i` or `BATON_SYNC_KEY` first, then `BATON_SYNC_TOKEN`
 or the workflow's Actions OIDC credential. It checks the authenticated arena against `--repository`.
+Like `baton repo sync`, it takes the origin from `--url`, `BATON_URL`, or the checkout's
+`.baton/baton.json` (`baton_url`, or the hosted default if that field is absent). Use a trusted
+checkout or explicitly set a trusted origin. A trailing slash is removed before requesting the
+OIDC token, so the audience matches Baton's origin.
 
 Doctor checks the runner's arena grant, not the capabilities of an already running session.
 List the names of all secret-shaped environment variables in the host's `runner.json` `mask_env`
