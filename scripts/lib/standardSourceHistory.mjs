@@ -1,6 +1,6 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { git, gitText } from '../../src/defaults/git.mjs';
@@ -69,8 +69,10 @@ export async function withBundleBuilds(root, use) {
         if (cached) symlinkSync(cached, join(checkout, 'node_modules'), 'dir');
         else {
           execFileSync('npm', ['ci', '--ignore-scripts'], { cwd: checkout, timeout: 300_000 });
-          const installed = join(scratch, `deps-${dependencies.size}`);
-          // Keep the installed tree available for other commits with the same lock.
+          const cache = join(scratch, `deps-${dependencies.size}`);
+          mkdirSync(cache);
+          // Node follows the symlink, so the real install also needs a node_modules ancestor.
+          const installed = join(cache, 'node_modules');
           renameSync(join(checkout, 'node_modules'), installed);
           dependencies.set(key, installed);
           symlinkSync(installed, join(checkout, 'node_modules'), 'dir');
@@ -103,9 +105,15 @@ export async function withBundleBuilds(root, use) {
 export async function checkBundles(root, builds) {
   const head = gitText(root, 'rev-parse', 'HEAD');
   const expected = await builds.generate(head);
-  // Use the writer's exact paths; the home graph and its local overrides aren't generated.
-  const committed = tree(root, head, [...expected.keys()]);
-  const pending = new Map([...expected].filter(([path, file]) => committed.get(path) !== file?.entry));
+  // Standard trees are wholly generated; the home tree also has local overrides.
+  const committed = tree(root, head, ['.baton/courses']);
+  for (const path of committed.keys()) {
+    if (!path.startsWith('.baton/courses/standard-') && !expected.has(path)) committed.delete(path);
+  }
+  const pending = new Set([...expected.keys(), ...committed.keys()]);
+  for (const path of pending) {
+    if (committed.get(path) === expected.get(path)?.entry) pending.delete(path);
+  }
   if (!pending.size) return [];
 
   const findings = [];
@@ -120,16 +128,17 @@ export async function checkBundles(root, builds) {
   const history = (...paths) => gitText(root, 'log', '--first-parent', '--format=%H', base, '--', ...paths).split('\n').filter(Boolean);
   // Try landed bundle changes first (normally one build), then replay each first-parent
   // input change. The latter also covers outputs that were never checked in at that commit.
-  for (const commit of new Set([base, ...history(...pending.keys()), ...history(...bundleInputs)])) {
+  const driftPaths = [...pending].map((path) => `:(literal)${path}`);
+  for (const commit of new Set([base, ...history(...driftPaths), ...history(...bundleInputs)])) {
     if (!pending.size) break;
     if (commit !== head && !tree(root, commit, [entrypoint]).has(entrypoint)) continue;
     const snapshot = commit === head ? expected : await builds.generate(commit);
-    for (const path of pending.keys()) {
+    for (const path of pending) {
       if (committed.get(path) !== snapshot.get(path)?.entry) continue;
       findings.push({ path, kind: 'stale' });
       pending.delete(path);
     }
   }
-  for (const path of pending.keys()) findings.push({ path, kind: 'edited' });
+  for (const path of pending) findings.push({ path, kind: 'edited' });
   return findings.sort((a, b) => a.path.localeCompare(b.path));
 }

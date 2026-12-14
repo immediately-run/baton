@@ -25,9 +25,7 @@ function github(root) {
       }
       return gh('pr', 'create', '--repo', `${host}/${nameWithOwner}`, '--base', base, '--head', branch, '--title', title, '--body', body);
     },
-    commitLink(sha, subject, base) {
-      const number = subject.match(/^Merge pull request #(\d+) from /)?.[1] ?? subject.match(/\(#(\d+)\)$/)?.[1];
-      if (number) return `${url}/pull/${number}`;
+    commitLink(sha, base) {
       const pulls = JSON.parse(gh('api', '--hostname', host, `repos/${nameWithOwner}/commits/${sha}/pulls`));
       return pulls.find((pr) => pr.merged_at && pr.base?.ref === base && pr.base.repo?.full_name === nameWithOwner)?.html_url ?? `${url}/commit/${sha}`;
     },
@@ -57,13 +55,11 @@ export async function refreshBundles(root, builds) {
   }
 
   const lastRefresh = gitText(root, 'log', '--first-parent', '-1', '--format=%H', tip, '--', ...files.keys());
-  const commits = gitText(root, 'log', '--first-parent', '--reverse', '--format=%H%x09%s',
+  const commits = gitText(root, 'log', '--first-parent', '--reverse', '--format=%H',
     lastRefresh ? `${lastRefresh}..${tip}` : tip, '--', ...bundleInputs);
   const forge = github(root);
-  const links = commits ? commits.split('\n').map((line) => {
-    const [sha, subject] = line.split('\t', 2);
-    return `- [${sha.slice(0, 12)}](${forge.commitLink(sha, subject, base)})`;
-  }) : ['- None.'];
+  const links = commits ? commits.split('\n').map((sha) =>
+    `- [${sha.slice(0, 12)}](${forge.commitLink(sha, base)})`) : ['- None.'];
   const body = [
     `Regenerated from \`${tip}\`, the fetched tip of \`${base}\`. Only generated course files change.`,
     'These bundles are control paths. The owner reviews and lands this PR. Runner behavior changes when this refresh lands, not when the source PRs land.',
