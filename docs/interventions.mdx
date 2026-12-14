@@ -6587,7 +6587,7 @@ session's commands since 00:00 with this log and with GitHub.
 - **Host:** bering, vltava2
 - **Tickets:** B-583 (#832), B-514 (#703), B-587 (#834), B-598 (#903)
 - **Why it was needed:** #903 (B-598, merged 07:30) makes the tests refuse course bundles that match no build from main. Ticket branches made before it still carry their own regenerated bundles, so each is red on one test: `S-BTN-105: committed course bundles may be stale but not hand-edited`. #703's CI, B-587's run-tests and B-583's merge leg (held, condition 1886) all ended on it. vltava2's supervisor counts 18 open PRs with such bundles.
-- **Cause, reproduced on #832 merged with main:** the check builds older main commits to find a match. Before #903 the generator takes no output path and writes into its own checkout, so the check crashes with `ENOENT … /generated` (at e57bd39ba, the 18th commit tried) and hides the real message. With all of main's `.baton/courses` the check passes, unchanged.
+- **Cause, reproduced on #832 merged with main:** the check builds older main commits to find a match. Before #787 (2026-12-09 18:10) the generator takes no output path and writes into its own checkout, so the check crashes with `ENOENT … /generated` (at e57bd39ba, the 18th commit tried) and hides the real message. With all of main's `.baton/courses` the check passes, unchanged.
 - **Resolution:**
   - Opened the first refresh, **#907**, with `node scripts/write-standard-sources.mjs --refresh-pr`, as `docs/runbooks/refresh-course-bundles.mdx` tells the supervisor to. It changes 8 files and only instruction text: no schema and no capability. The owner lands it. Linked it on #903.
   - Posted the remedy on #832, #703 and #834, and answered `retry` on B-583.
@@ -6601,3 +6601,15 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-504's run-tests and B-514's went red on the bundle check alone (see 08:29). #715 and #873 carry regenerated bundles too, and their tickets are next in the queue.
 - **Resolution:** posted the same remedy on #716, #715 and #873. Nothing answered in Baton.
 - **Autonomous handling:** the refresh, #907, puts this instruction into the fix leg once the owner lands it.
+
+## 2026-12-14 09:05 — #696 held back, B-609 filed, B-427's stalled fix queued again
+
+- **Host:** bering
+- **Tickets:** B-496 (#696), B-609 (#908), B-427 (#699)
+- **Why it was needed:** the owner answered "Yes" at about 08:50 to three items: land the bundle refresh #907 on green CI, file a ticket for the bundle check, and make #696 a draft with B-496 held.
+- **Resolution:**
+  - **B-496:** held with the owner key at 08:53, until both hosts run a CLI that has `std:fix-not-the-change@1`. vltava2's supervisor had already made #696 a draft, on the owner's word there.
+  - **B-609:** filed in #908, for the check's crash and its unbounded walk. #908 and #907 merge together once both are green.
+  - **B-427:** its fix of 05:53 made its last step at 05:56 and then nothing until `leg-timeout` at 08:53. No question was raised. The ticket then blocked on `fix-question-8` ("The fix changed nothing"). Answered `fix`, because the fix was never made.
+- **Seen:** the agent's last turn ended normally with a finished shell command, and no next turn began. B-598's review on vltava2 stopped in a similar way (06:12 entry). The gateway's only errors near it are a refused `reasoning.effort` of `none` at 05:53, at the leg's start; the agent went on after them. Cause unknown.
+- **Autonomous handling:** bering waits the full three hours for a silent agent, where vltava2 stops it after 15 minutes. No ticket yet.
