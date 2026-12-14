@@ -126,6 +126,12 @@ export function rewindRunnerFaultMigration(store: Store, migration: number) {
   store.exec('DELETE FROM _baton_migrations WHERE id = ?', migration);
 }
 
+/** Restore an arena's pre-B-568 retry list; the migration changes only the stored JSON. */
+export function seedLegacyArenaRetry(store: Store, repository: string, policy: { backoff_ms: number[]; max_failed: number }): void {
+  store.exec('DELETE FROM _baton_migrations WHERE id = 195');
+  store.exec('UPDATE repositories SET retry = ? WHERE id = ?', JSON.stringify(policy), repository);
+}
+
 /** Represent a pre-0167 board with a flagged live claim and each old source. */
 export function seedRegressionState(sql: Pick<Store, 'exec'>): void {
   sql.exec('ALTER TABLE ticket_stations DROP COLUMN implied_station');
@@ -140,9 +146,20 @@ export function seedRetryDecisionMigration(sql: Pick<Store, 'exec'>): void {
     ('docs:A', 'baton:retries', 'owner', 'baton'), ('docs:A', 'legacy', 'owner', 'sync')`);
 }
 
+/** Restore the legacy position rows that migration 0194 compares with claim history. */
+export function seedLegacyPositionComparison(sql: Pick<Store, 'exec'>, prefix: string, arrived: string): void {
+  sql.exec(`UPDATE ticket_stations SET station = 'pr-open', path = ?, path_len = 1,
+    next_leg = 'review', next_source = 'course', changed_at = CASE WHEN ticket_id = 'docs:Run' THEN 25 ELSE 35 END
+    WHERE ticket_id IN ('docs:Row', 'docs:Run', 'docs:End')`, prefix);
+  sql.exec(`UPDATE ticket_stations SET station = 'reviewed', path = ?, path_len = 2, next_leg = 'fix' WHERE ticket_id = 'docs:Queue'`, arrived);
+  sql.exec("DELETE FROM ticket_stations WHERE ticket_id = 'docs:Missing'");
+  sql.exec("DELETE FROM ticket_next_legs WHERE ticket_id = 'docs:Missing'");
+  sql.exec('UPDATE claims SET regressed_since = 20');
+}
+
 /** Seed the pre-0178 owner decisions on an already materialized board. */
 export function seedLegacyOwnerConditions(sql: Pick<import('../../src/core/ports').Store, 'exec' | 'script'>): void {
-  sql.script('DROP TABLE run_restarts; CREATE INDEX no_progress_decisions ON ticket_decisions(decision_id)');
+  sql.script('CREATE INDEX no_progress_decisions ON ticket_decisions(decision_id)');
   const seed = (ticket: string, id: string, options: object[]) => sql.exec(`INSERT INTO ticket_decisions
     (ticket_id, decision_id, leg, asks, source, options_json) VALUES (?, ?, '', 'owner', 'baton', ?)`, ticket, id, JSON.stringify(options));
   seed('docs:A', 'baton:no-progress', [{ id: 'grant', grants: { leg: 'implement', runs: 1 } }, { id: 'park' }]);

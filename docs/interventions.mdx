@@ -3845,3 +3845,210 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the owner asked why B-403 has been held since 2026-12-03. Its two implement runs (2026-12-02 17:29 and 2026-12-03 04:05) each ended `contract-output` within a minute, the second because the fact reader cannot post `std:arrival@1` as a service key (the 2026-12-03 05:25 entry). B-471 was filed for that (#603) and B-403 depends on it; B-471 depends on B-452, which has not merged. B-452's PR #662 was approved (review round 8, 2026-12-09 11:53) with CI green on 876735f2, and its merge leg ended `cannot-finish:blocked` at 13:12. Its 110 files include 55 under `.baton/` (the regenerated course bundles), a control path this arena's policy has a human land (R-BTN-184, `paths.control: human`), as B-461's #571 was on 2026-12-02. The runner log was not read, so that reason is inferred. #662 has since gone `dirty` against `main`. B-403's hold is now redundant: with it lifted, B-403 would wait on its dependencies and start by itself when B-471 merges
 - **Resolution:** none to Baton; reported to the owner. The path is: lift B-452's hold so a fix leg merges `main` into #662 and the gate and review run again; the owner lands #662; B-471 then runs; B-403's hold lifted (now or then)
 - **Autonomous handling:** a merge leg that declines a control path could ask the owner to land it instead of holding the ticket, B-456 (#574, itself held and conflicting); a `baton:retries` hold on a ticket whose cause a later dependency names could become a dependency wait, no ticket yet
+
+## 2026-12-12 07:25 — B-452 retried so a fix leg can clear #662's conflicts
+
+- **Host:** none (a Claude Code cloud session)
+- **Tickets:** B-452 (#662); B-471, B-403 behind it
+- **Why it was needed:** the 2026-12-11 21:50 entry: B-452 has been held since 2026-12-09 after its merge leg declined #662 (55 `.baton/` files, a control path a human lands here), and #662 has gone conflicting with `main` since
+- **Resolution:** at the owner's word, the session posted `{restart: retry, condition_id: 1420}` to `POST /v1/owner/baton/tickets/baton:B-452/resolve` under the owner's credential: `ok`, and B-452 is `ready` at `reviewed`, `merge` next. The merge leg's preflight should find the conflict and queue `fix`; after the gate and review pass again, the owner lands #662 by hand
+- **Autonomous handling:** B-456 (#574): a merge leg that leaves a change to a person asks them, without spending an attempt or holding the ticket
+
+## 2026-12-12 13:11 — Seven PRs landed during the runner CLI cutover
+
+- **Host:** local OpenCode checkout for the merges; the owner confirmed both Baton runners had drained.
+- **Tickets:** B-521, B-557, B-555, B-573, B-446, B-596; B-580 and B-588 were affected by the forge-list failure.
+- **Why it was needed:** [#795](https://github.com/immediately-run/baton/pull/795) reverted the first B-521 landing because the old runner CLI did not understand the `decide` leg. The owner asked for an ordered landing while the runners were drained. The stack also needed its integration fixtures to declare the current runner protocol and its snapshot test to compare canonical paths on macOS.
+- **Resolution:** fixed the fixtures in isolated worktrees, recorded the reland on B-521, and merged the exact heads that passed GitHub's `test` job: [#817](https://github.com/immediately-run/baton/pull/817) `932da55cc`, [#805](https://github.com/immediately-run/baton/pull/805) `b53ee9295`, [#804](https://github.com/immediately-run/baton/pull/804) `c70e5ce7a`, [#839](https://github.com/immediately-run/baton/pull/839) `b008f1f99`, [#828](https://github.com/immediately-run/baton/pull/828) `ae0c65916`, [#843](https://github.com/immediately-run/baton/pull/843) `7e03f35a8`, and [#857](https://github.com/immediately-run/baton/pull/857) `198d271fd`. The resulting `main` is the restart target for the runners; the [server deployment](https://github.com/immediately-run/baton/actions/runs/48978283008) queued on that commit.
+- **Autonomous handling:** B-584 makes the claim gate refuse legs whose output schemas the runner does not declare. Coordinating the drain, ordered merges, and CLI restart is still operator work; no ticket yet.
+
+## 2026-12-13 08:25 — 58 open PRs: approved work waits on a person while intake stays open
+
+- **Host:** none (a Claude Code cloud session, reading Baton's board, the `create-pr` course read, 48 ticket histories and the forge)
+- **Tickets:** the 45 ticket PRs open at 08:25. Merge declined, then a `baton.retries` hold: B-523, B-529, B-597, B-568, B-587, B-583, B-574, B-504, B-514, B-496, B-456, B-551, B-581, B-552. Waiting on an owner decision: B-189, B-271, B-549, B-298, B-505, B-513, B-427, B-428, B-465, B-406 (questions), B-545, B-477, B-452, B-371, B-25 (review-round caps). Holds from 2026-12-02 and 12-03: B-492, B-370, B-399, B-393, B-404, B-462. No next leg and no hold: B-541, B-441, B-295, B-42, B-69, B-38. The other 13 open PRs are eight prerequisite filings (the oldest #737, 2026-12-07), two spec PRs (#607, #877), two of the owner's (#863, #788) and #816
+- **Why it was needed:** the owner asked why PRs pile up before the merge step. Over 14 days about 171 ticket PRs opened and 124 merged. The 7-day course read shows 133 merge legs started, 53 finished and 80 abandoned, beside 523 run-tests and 478 fix runs. Across the 45 open tickets in that window, 30 merge legs ended `cannot-finish:blocked` and none merged. The causes, largest first:
+  - 12 of the 14 declined PRs change 45 to 59 files under `.baton/courses/`: a change to the shared stub runtime regenerates every leg bundle of every standard course (+4/−1 each). `.baton/` is a control path a human lands here (R-BTN-184), so the merge leg declines an approved, green, clean PR (#872, #871 at 08:25). The worker's recent merges (#827, #836, #870, #855, #763) touch no `.baton/` file; #807, which did, was landed by hand. Baton keeps no reason for a decline and the merge agent posts none, so the cause is inferred, as for #662 in the 2026-12-11 21:50 entry
+  - The same regenerated files make every such PR conflict with each landing: 30 fix legs in the window merged `main` or resolved a conflict, and each resolution re-runs the gate and review before the merge leg declines again. B-581 and B-394 were retried and declined again
+  - A `baton.retries` hold never expires or resurfaces: six from 2026-12-02 and 12-03 still stand
+  - Of 15 open owner decisions the board queues a `decide` leg for one (B-189); most opened at 2026-12-12 13:13, at the decide cutover, and B-524 (migrate them to `decide`) has not run. Tickets left with `baton.missing-next` after a fix (B-541, idle 35 hours after its decision was answered) drop off the board
+  - Every leg's `max_queue` is `null`, so intake never closes (R-BTN-79): 179 implement legs are queued, implement's 7-day failure rate is 51%, and ready merge legs rank as low as 1346 behind them. Two of 52 declared runners are alive (bering, vltava2)
+  - The tickets that would relieve this sit in the same queue: B-456 (#574, held since 2026-12-02, touches `.baton/`), B-474 (not started), B-465 (#586) and B-404 (#587)
+- **Resolution:** diagnosis reported to the owner, nothing changed in Baton. The plan, in order: the owner lands the approved control-path PRs, B-456 first, then B-474 runs; a ticket stops generated bundles making a ticket PR a control-path change; `max_queue` is set on the finishing legs; the open decisions are answered, the old holds retried where their cause is gone and the stranded tickets restarted
+- **Autonomous handling:** B-456 and B-474 make a declined control-path merge an owner question instead of a hold; generated bundles out of ticket PRs, B-598; a hold whose cause is gone reopening by itself, no ticket yet (the 2026-12-11 entry for B-120)
+
+## 2026-12-13 08:56 — Twelve holds retried, four superseded PRs closed, and nine stranded tickets found
+
+- **Host:** none (a Claude Code cloud session, under the owner's credential, at the owner's request to work down the open PRs)
+- **Tickets:** retried: B-456, B-462, B-404, B-504, B-514, B-551, B-583, B-496, B-393, B-399, B-370, B-492, B-38. Closed unmerged: #586 (B-465's first form, rewritten in #590), #773 (B-295), #762 (B-441), #789 (B-541, folded into B-559); each ticket file is `superseded` or names the PR as closed. Stranded: B-271, B-298, B-406, B-427, B-428, B-465, B-505, B-513, B-549
+- **Why it was needed:** the 08:25 entry. The retried holds were PRs that conflict with `main` and need a fix leg (B-456 first, since it makes a declined merge an owner question), or holds from 2026-12-02 and 12-03 under the runner CLI that was replaced on 2026-12-12. A further finding: the nine stranded tickets rest at `fixed` with no queued leg, no condition and no person leg, so the ticket read calls them `closed` (`ticketState` in `src/core/tickets.ts` falls back to it). Each has an open sync-posted `fix-question-<n>` or `review-question-<n>` decision from 2026-12-12 13:13 that the Needs-you read does not list. B-427's was answered in its PR thread on 2026-12-09 and never reached Baton
+- **Resolution:** `POST /v1/owner/baton/tickets/<id>/resolve` with `{restart: retry, condition_id}` for each retried ticket: all `ok`. Holds left alone: the approved, clean PRs (#872, #871, #864, #840, #834, #830), which the owner lands; and the holds of tickets whose PRs already merged (B-394, B-434, B-436, B-439, B-444, B-534, B-537, B-548, B-567), which a retry would only re-test. #872, #871 and #864 merge onto `main` in that order with no conflict, and the merged bundles equal a fresh `write-standard-sources.mjs`. #840, #834 and #830 each conflict with one of them. The stranded tickets' decisions went to the owner as a packet
+- **Autonomous handling:** B-522 (an arrival with nothing queued queues the station's person leg); B-524 (posted decisions migrate to `decide`, so Needs-you shows them); a held ticket whose PR merged is closed by B-404's `merged-by-hand`; B-598 removes the conflicts between bundle-changing PRs
+
+## 2026-12-13 10:05 — #872 and #871 landed by hand at the owner's word; #864 sent to a fix leg
+
+- **Host:** none (a Claude Code cloud session, at the owner's request in that session)
+- **Tickets:** B-523 (#872), B-529 (#871), B-597 (#864)
+- **Why it was needed:** the 08:25 and 08:56 entries. All three were approved at their current heads, green and clean, and their merge legs declined them because each changes `.baton/` bundles. Before the owner's request, #840 (B-568) and #884 landed. #840 is the PR the earlier simulation found conflicting with #864
+- **Resolution:** re-simulated on `main` at `0ca851cfa`. #872 then #871 merge cleanly, `write-standard-sources.mjs` changes nothing on the result, and the unit suite shows only the 58 failures clean `main` shows in that container (no `ssh-keygen`). #864 conflicts in `src/core/admin.ts`, `src/dashboard/screens/credentials/commands.ts` and `src/migrations/index.ts`. Merged #872 at `f31e1a47` (`05fcfffea`) and #871 at `805d8920` (`168bb8007`), each with the forge's expected-head check; both are ancestors of `main`. Retried B-597's hold (condition 1829), so its next run-tests preflight finds the conflict and queues `fix`. B-523's and B-529's `baton.retries` holds stay open: nothing closes a ticket whose PR a person merged
+- **Autonomous handling:** B-474 (the merge stub asks the owner to land a control-path PR); B-404's `merged-by-hand` (Baton records the hand merge); B-598 (bundle-changing PRs stop conflicting)
+
+## 2026-12-13 10:40 — The owner's standing approval to merge clean, green PRs; nine merged
+
+- **Host:** none (a Claude Code cloud session)
+- **Tickets:** B-544 (#793), B-475 (#798), B-554 (#800), B-560 (#806), B-571 (#814), B-186 (#879), B-586 (#816), B-581 (#831); and the owner's #863
+- **Why it was needed:** the owner said in that session: "I give you approval to merge any open PR which has no conflicts and passes in CI. You do not need to prompt me for individual PR merges. This includes PRs which modify the contents of .baton." Of the 52 open PRs, nine were not drafts, had no conflict with `main` and had a green `test` run on their head. The approved PRs that changed `.baton/` (#830, #832, #834, #864 and others) had all gone conflicting when #872 and #871 landed
+- **Resolution:** merged each with the forge's expected-head check, one at a time, re-reading its state first. The seven ticket-file PRs declare prerequisites (`depends_on`) that legs proposed. Merging one records the dependency in the file; the `baton.dependency` condition on the ticket stays open for its answer. #831's head was one fixture commit past its approved head (a git identity in `test/integration/S-BTN-242.local-queue.test.ts`), read before merging. Not merged: drafts, conflicting PRs and #696, whose `test` run is red
+- **A mistake of the session's:** #863's `test` run predated the archiving of `tickets/B-521.mdx` on `main`, so merging it broke `npm run check:wiki` there (`spec/proposals/park-and-reply.md` linked the old path). The fix is in the same PR as this entry. A PR's green run says nothing about `main` once `main` has moved: re-run the static checks on the merge result before merging
+- **Autonomous handling:** the merge leg lands what this rule admits once B-474 and B-598 stop it declining `.baton/` changes; no ticket yet for a standing owner rule Baton itself reads
+
+## 2026-12-13 11:40 — Ticket files still moved after B-557; a check now fails a PR that moves one
+
+- **Host:** none (a Claude Code cloud session, at the owner's question in that session)
+- **Tickets:** B-557; the 52 tickets `5450eb354` moved into `tickets/archive/`
+- **Why it was needed:** the owner asked why ticket files still move when Baton uses Dibber, which closes them in place. B-557 (#805, landed 2026-12-12 13:11) removed the `archive` leg that `git mv`ed a merged ticket into `tickets/archive/`. At 18:24 the same day a supervising session's commit `5450eb354` ("Close 52 merged tickets: archive their files") set `status: done` and renamed 52 files, B-557's own included, one minute before `15247e761` moved the sync onto a Baton with B-557. Nothing told an agent that tickets no longer move: `DEVELOPMENT.md` still said "A finished one moves to `tickets/archive/`", and no check refused a rename. The renames broke links that a later merge carried onto `main` (#863, the 10:40 entry)
+- **Resolution:** a PR that corrects `DEVELOPMENT.md` and the self-hosting plan, adds the rule to `CLAUDE.md` and to *The supervising agent* in `AGENTS.md`, and adds `scripts/check-ticket-moves.mjs` to `npm run check:tickets` (which CI runs) and `check:static`: it fails a change that renames or deletes a ticket file or adds one under `tickets/archive/`. The 52 moved files stay where they are: moving them back would break the links written since
+- **Autonomous handling:** the check refuses the move at the PR; Baton recording completion is B-557. No ticket yet for links into `tickets/archive/` that a check could resolve
+
+## 2026-12-13 17:00 — The owner's decision packet answered; six tickets filed, two re-filed fresh
+
+- **Host:** none (a Claude Code cloud session, with the owner answering each question in it)
+- **Tickets:**
+  - Answered: B-427, B-428, B-406, B-513, B-465 (fix-questions); B-271, B-549, B-298, B-505 (review-questions); B-545, B-477, B-371 (review-round caps); B-462 (`decide-1`).
+  - Confirmed: B-159, B-162, B-164, B-243, B-517.
+  - Filed: B-599 to B-604.
+- **Why it was needed:** the 08:56 entry's stranded owner decisions. A sync posted them at the 2026-12-12 13:13 decide cutover, and the Needs-you read does not list them (B-524). Three were already answered when the session reached them: B-25, B-189 and B-452.
+- **Resolution:** each answer went through Baton:
+  - Fix and review questions and the round caps through `POST /v1/owner/baton/tickets/<id>/resolve`.
+  - The confirms and B-462 as `std:decision@1` attestations.
+  - Each ruling also went in plain words on the ticket's PR, for the leg that reads it.
+  - B-477's and B-371's `baton.stalled` holds were retried so the granted round runs.
+
+  Decided:
+  - B-427: the merge leg fast-forwards `main` to the tested candidate.
+  - B-428 and B-545: their criteria that wait on B-524 and B-544 move to those tickets.
+  - B-513: goes ahead now that the sync pin reads a sourced course.
+  - B-298: drops its per-ticket notes.
+  - B-477 and B-371: one more round each, scope fixed to the open findings.
+  - B-462: deferred until B-427 and B-603.
+
+  Closed: #578 (B-406, overtaken by B-557). Re-filed fresh: B-465 as B-599 and B-406's remainder as B-604, since Baton cannot restart a ticket from its course's start once its PR is closed. New tickets: B-600, history fragments in the stale-rule report; B-601, B-549's cutover; B-602, routed draft promotion; B-603, check evidence bound to the candidate.
+- **A limit met:** a sync-posted `review-question` takes `option-<k>-<key>` ids, and no owner read shows their labels. The session matched each answer to the order the reviewer wrote the options in, and wrote the ruling on the PR in case the order differs.
+- **Autonomous handling:**
+  - B-524: posted decisions become `decide` legs, whose options carry labels.
+  - No ticket yet for restarting a ticket from its course's start once its PR is closed. Re-filing loses the ticket's history.
+
+## 2026-12-13 18:10 — #587, #662 and #890 merged by hand under the owner's standing approval
+
+- **Host:** none (a Claude Code cloud session)
+- **Tickets:** B-404 (#587), B-452 (#662); none for #890 (the 17:00 entry's tickets)
+- **Why it was needed:** the owner asked in the session to "merge the clean, green PRs that are open now". #587 and #662 were approved at their current heads, but their merge legs were held, because both change `.baton/`. #890 was this session's tickets PR.
+- **Resolution:**
+  - Checked each PR merged with the current `main`, in a scratch worktree, before merging it. `check:wiki`, `check:spec`, `check:api`, `check:tickets`, `model:links`, `typecheck` and `link-spec-refs --check` all passed, and `write-standard-sources.mjs` changed nothing.
+  - Merged with the forge's expected-head check: #587 at `ee7b5fcab`, #662 at `a6f501616`, then #890 at `509e40f2f`, after rechecking it on the new `main`.
+  - Merged by hand later the same session, at the owner's word: #645 (B-399) at `839b8361a`, after `accept` and the same checks on `main`.
+  - Not merged:
+    - #885 (B-522): its merge leg was running, then the PR went conflicting.
+    - #677 (B-492): green and clean, but its last review asked for changes and the fix is not yet re-reviewed. Merging would skip the review gate.
+    - #574: conflicting.
+    - #696 and #881: red.
+- **Autonomous handling:** B-474 and B-598 (the merge leg lands a control-path PR, or asks the owner); B-599 (the merge decided in code from Baton's record).
+
+## 2026-12-13 19:05 — #894 merged by hand under the owner's standing approval, confirmed in a new session
+
+- **Host:** none (a Claude Code cloud session that took over from the handover on [the supervisor handover](plans/supervisor-handover-2026-12-13.mdx))
+- **Tickets:** B-598, B-607, B-608 (#894's ticket files)
+- **Why it was needed:** #894 holds only ticket files and the owner opened it, so no Baton course lands it. The owner confirmed the standing approval of the 10:40 entry again in this session, since a new session had only the handover's word for it.
+- **Resolution:**
+  - Checked #894 merged onto `main` at `59e9add2` in a scratch worktree: `check:wiki`, `check:spec`, `check:api`, `check:tickets`, `typecheck`, `model:links` and `link-spec-refs --check` passed, and `write-standard-sources.mjs` changed nothing.
+  - Merged with the forge's expected-head check at `b0b79d3db` (`dfc54ef51`).
+  - Not merged, though clean and green:
+    - #715 (B-505): its review at the current head asks for changes, and a `review-rounds-8` decision is open for the owner.
+    - #677 (B-492) and #653 (B-371): a leg was running on each.
+    - #877: a draft.
+  - The other open PRs conflicted with `main` or were still under test.
+- **Autonomous handling:** the owner's ticket PRs have no course to land them; no ticket yet. The rest is the 18:10 entry's.
+
+## 2026-12-13 20:10 — #677 (B-492) landed by hand: approved, green, and its merge leg could not finish
+
+- **Host:** none (a Claude Code cloud session, under the owner's standing approval as confirmed in the 19:05 entry)
+- **Tickets:** B-492 (#677)
+- **Why it was needed:** #677's review approved its head `910a02f3e`, and its `test` run there was green. The merge leg then ended `released:cannot-finish:transient` with an `error.transient` condition (1868), and Baton queued run-tests again. The PR changes 53 files under `.baton/courses/`, the control-path cause of the 08:25 entry.
+- **Resolution:**
+  - Checked #677 merged onto `main` at `f987ae7a` in a scratch worktree: `check:wiki`, `check:spec`, `check:api`, `check:tickets`, `typecheck`, `model:links` and `link-spec-refs --check` passed, and `write-standard-sources.mjs` changed nothing.
+  - Merged with the forge's expected-head check at `910a02f3e` (`856b347e5`).
+  - The PR raises the package version to 0.1.13, so the `release` job runs on `main` behind its `npm` environment.
+  - B-492's next run-tests leg and its open condition stay as they are: nothing closes a ticket a person merged until B-404's `merged-by-hand` runs.
+  - Not merged: no other open PR was clean, green and approved at its head. #832, #830, #797 and #703 are approved, but they conflict with `main`.
+- **Autonomous handling:** B-474 and B-598, as in the 18:10 entry.
+
+## 2026-12-13 20:45 — B-598 and B-608 expedited at the owner's word
+
+- **Host:** none (a Claude Code cloud session, `session_01DYatRj1wrGggu81FfDKmhj`, through the proxy's owner credential)
+- **Tickets:** B-598, B-608
+- **Why it was needed:** #894 ranked both first (`order` 0.5 and 0.6) and the sync posted them at 19:08. At 19:20 both were `ready` with no leg run and no holder. bering held four tickets, three of them ranked 91, 146 and 200, and vltava2 held one. Rank decides what a runner asks for next and takes back no claim already held. Both tickets read `failed_rule: max-claims` under the session's credential, which the session took to mean the claimants were at their limit; it did not confirm that. The Baton Runner cloud session asked the owner for the two expedites, and the owner passed the request to this session.
+- **Resolution:**
+  - `POST /v1/repositories/baton/tickets/B-598/overrides` and the same for B-608, each with `{"expedite": true}`. Both answered `ok`, and both then led the ready list.
+  - No other ticket was expedited, so the two are inside the expedite lane's bound of two active claims.
+  - vltava2 started B-598's `reconcile` leg at 20:49. B-608 was `ready` and unclaimed at 20:50.
+  - The time above is within a few minutes: no read this credential has shows when an override was set.
+  - To undo: the same call with `{"expedite": false}`, or `baton ticket expedite <id> --clear`.
+- **Autonomous handling:** no ticket yet. Whether either ticket would have been claimed at the next free claim on its rank alone was not tested, so this entry does not show that rank failed.
+
+## 2026-12-13 21:20 — B-587's merge-decline hold retried; 0.1.13's release waits on its environment
+
+- **Host:** none (a Claude Code cloud session, working down the open PRs under the owner's standing approval)
+- **Tickets:** B-587 (#834); B-492 (#677's release)
+- **Why it was needed:**
+  - #834 is approved at its head, but it has conflicted with `main` since the day's merges.
+  - Its ticket was still under the `baton.retries` hold (condition 1822) its merge leg left on 2026-12-12 when it declined the `.baton/` change. That is the cause in the 08:25 entry.
+  - The hold kept B-587 from reaching the run-tests preflight that would find the conflict and queue a fix.
+  - B-597, B-583 and B-574, the other approved PRs that conflict, had legs queued already.
+- **Resolution:**
+  - Retried condition 1822 (`ok`). B-587 now waits on run-tests.
+  - The `ci` run on #677's merge (`856b347e5`) passed `test`. Its `release` job (0.1.13) waits on the `npm` environment. The session left it for the owner.
+  - The Pages deploy of `856b347e5` (`cache.yml`) failed: it stayed `deployment_queued` until the action timed out. The next push, `33d765d07`, deployed. The session re-ran nothing.
+- **Autonomous handling:** a hold that lifts by itself once its cause is gone, no ticket yet (the handover's gap list); B-474 and B-598 stop the declines.
+
+## 2026-12-13 22:35 — #900 (the owner's Release 1 ranking) merged by hand
+
+- **Host:** none (a Claude Code cloud session, under the owner's standing approval as confirmed in the 19:05 entry)
+- **Tickets:** the 48 ticket files whose `order:` lines #900 changes
+- **Why it was needed:** the owner opened #900, which changes ticket files only, so no course lands it. It was clean, and its `test` run was green at its head.
+- **Resolution:**
+  - Checked #900 merged onto `main` at `fc77fc73` in a scratch worktree. The diff changes only `order:` lines. `check:wiki`, `check:spec`, `check:api`, `check:tickets`, `typecheck`, `model:links` and `link-spec-refs --check` passed, and `write-standard-sources.mjs` changed nothing.
+  - Merged with the forge's expected-head check at `47e4b891c` (`92c5dbbc3`).
+  - Not merged:
+    - #885 (B-522) and #716 (B-504): under test, and no review approves their current heads.
+    - #715 (B-505): a leg was running on it.
+    - Every other open PR conflicted with `main`.
+  - The 0.1.13 `release` job of the 21:20 entry still waits on its environment.
+- **Autonomous handling:** the owner's ticket PRs have no course to land them; no ticket yet (the 19:05 entry).
+
+## 2026-12-13 23:35 — `main`'s package check broken by B-608, fixed in #902
+
+- **Host:** none (a Claude Code cloud session)
+- **Tickets:** B-608 (#899)
+- **Why it was needed:**
+  - #901, which changes only this page, failed `test` at `npm run check:package`. The installed `baton` could not start: `Cannot find package 'yaml' imported from …/dist/baton.mjs`.
+  - The same check fails on `main` at `92c5dbbc3`. B-608's `scripts/lib/scenarioFiles.mjs` imports `yaml`, and the CLI bundle reaches it through `src/defaults/tickets-check.ts` and `scripts/spec-ledger.mjs`. `build-cli` keeps packages external, and the package listed `yaml` only as a devDependency.
+  - The `test` run of #899's merge on `main` reported success, and #900, a ticket-only change, skips the check. The session did not establish why #899's runs did not catch it: the merge run's log as fetched ends at the test suite.
+  - Every code-scoped PR would have failed the check until it was fixed.
+- **Resolution:**
+  - #902 moves `yaml` (2.9.1) to `dependencies`. `check:package` passed locally, and so did #902's `test`.
+  - Merged with the forge's expected-head check at `1d767a271` (`24889ad2f`). The version stays 0.1.13, still unpublished.
+  - Offered the owner the alternative: keep `yaml` off the path the CLI bundles, so the package keeps one runtime dependency.
+- **Autonomous handling:** no ticket yet. A ticket could find why #899's runs passed and make `check:package` hold on every merge to `main`.
+
+## 2026-12-14 04:42 — Owner answered review-rounds-9 for B-505: round
+
+- **Host:** none (a Claude Code cloud session, at the owner's word in that session)
+- **Tickets:** B-505 (#715)
+- **Why it was needed:**
+  - B-505 had been blocked on `review-rounds-9` since 00:33. Its ninth review, at `03d5f8f78`, asks for changes with one blocker and reports the earlier findings closed.
+  - The blocker is in the hand-off the last fix added: while the PR is a draft waiting for a person to mark it ready, each sync queues `run-tests` again on the same green head.
+  - The owner took the session's recommendation of one more round, because the blocker sits in new code and spends gate runs. The session did not reproduce the blocker; it relied on the review's account.
+- **Resolution:**
+  - `POST /v1/owner/baton/tickets/baton:B-505/resolve` with `{"decision": "review-rounds-9", "answer": "round"}`, by the owner-capable credential the session's proxy holds. Baton answered `ok`; the history shows `decision-answered` and `unblocked` at 04:42.
+  - Right after, the ticket read as suspended at `reviewed` with `adjudicate` still named as its next leg. The course queues `fix` at the next sync, which this entry does not show.
+  - If the tenth review asks for changes again, the session's advice to the owner is `owner`, not another round.
+- **Autonomous handling:** none: an owner decision; it waited about four hours for the owner.

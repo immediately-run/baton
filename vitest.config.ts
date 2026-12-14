@@ -57,7 +57,7 @@ function wranglerVars(): Record<string, string> {
  *  own seed. */
 const TEST_SEED = [
   { id: 'docs', github: 'immediately-run/docs', default_branch: 'main',
-    sync_workflow: '.github/workflows/baton-sync.yml', mirror_workflow: '.github/workflows/baton-mirror.yml', cut_over: false,
+    sync_workflow: '.github/workflows/baton-sync.yml', cut_over: false,
     transcript_repos: ['immediately-run/claude-sessions', 'immediately-run-worker/session-transcripts'] },
   { id: 'baton', github: 'immediately-run/baton', default_branch: 'main', sync_workflow: '.github/workflows/baton-sync.yml', cut_over: true },
 ];
@@ -102,8 +102,7 @@ const textModules: Plugin = {
 const SCRIPT_TESTS = ['scripts/**/*.test.mjs'];
 
 /** The tests only the local project runs: they need Node (the request queue, the file scan,
- *  the runner's leg child processes). It also runs every integration scenario
- *  and the mirror's unit tests (S-BTN-14's server half). */
+ *  the runner's leg child processes). It also runs every integration scenario */
 const NODE_ONLY = nodeTestProject.files;
 /** R3-1258 (§15): `npm run test:load` — the envelope mix on the local host alone (G-BTN-77);
  *  the Cloudflare budgets are read on production (B-224), never from a staging run. It runs
@@ -162,6 +161,7 @@ const bindings = {
     ] },
   }),
   TEST_GITLAB_JWKS: keys.jwks,
+  BATON_PROVENANCE_IDENTITIES: JSON.stringify({ [['immediately-run', 'docs'].join('/')]: { human: 1001, owner_agent: 1002 } }),
   BATON_GITHUB_WEBHOOK_SECRET: `test-webhook-${createHash('sha256').update(String(Math.random())).digest('hex').slice(0, 16)}`,
 };
 
@@ -217,7 +217,7 @@ export default defineConfig({
           environment: 'node',
           globalSetup: ['./test/global-setup.ts'],
           setupFiles: ['./test/setup.ts'],
-          include: ['test/integration/**/*.test.ts', 'test/unit/mirror.test.ts', 'test/unit/runner-protocol.test.ts', 'test/unit/local-event-archive.test.ts', ...(RUN_LOAD_TEST ? LOAD_TEST : []), ...NODE_ONLY, ...SCRIPT_TESTS],
+          include: ['test/integration/**/*.test.ts', 'test/unit/runner-protocol.test.ts', 'test/unit/local-event-archive.test.ts', ...(RUN_LOAD_TEST ? LOAD_TEST : []), ...NODE_ONLY, ...SCRIPT_TESTS],
           provide: { localConfig: { ...testVars(wranglerVars()), ...bindings } as Config },
         },
       },

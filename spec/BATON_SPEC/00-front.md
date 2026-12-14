@@ -44,13 +44,12 @@ in [`spec/BATON_SPEC_HISTORY.md`](../BATON_SPEC_HISTORY.md).
 | 7 | Conditions | conditions, handlers and restarts, retries, deadlines, the outbox |
 | 8 | Runners | identity, heartbeats, the runner and its legs, registration, streaming, the doorbell |
 | 9 | Claims | the fenced lease, advancing, ending, reaping, confirming, attempts, activities |
-| 10 | Checks | check courses and the merge check's delivery |
 | 11 | People: administrators, owners and their surfaces | administration, grants, the CLI, MCP, sign-in, the dashboard |
 | 12 | Security | principals, signatures, untrusted text, same-site, hardening, the core guarantee |
 | 13 | Data model | the current schema |
 | 14 | API | every route |
 | 15 | Verification: the harness, scenarios and gates | integration and load tests, every scenario and gate |
-| 16 | Cutover and the git mirror (an appendix) | legacy: deleted, spec and code together, once docs has cut over (B-566) |
+| 16 | Adoption (an appendix) | cutover: legacy, removed with its code |
 | — | Decisions | each decision still in force, one line |
 | — | Open questions | what is not yet settled |
 | — | Load-bearing assumptions | what `check:spec` checks |

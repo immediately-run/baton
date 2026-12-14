@@ -1,0 +1,135 @@
+---
+id: B-598
+status: available
+topics: [baton, courses, security]
+owns: {}
+prs: [https://github.com/immediately-run/baton/pull/903]
+title: "B-598 — A ticket PR leaves the generated course bundles alone; one owner-landed refresh PR regenerates them"
+depends_on: []
+tags: [roadmap-item]
+project: baton
+order: 0.5
+repos: [baton]
+description: "A ticket PR that changes the leg stub's inputs regenerates every bundle under .baton/courses/ (45 to 59 files). .baton/ is a control path a human lands, so the merge leg declines the approved PR, and every such PR conflicts with each landing. Ticket PRs stop regenerating the bundles; drift between the bundles and their sources is reported, not a gate failure; one refresh PR regenerates them from main, and the owner lands it."
+updated: 2026-12-13
+---
+
+**Brief:** the owner, 2026-12-13, in a Claude Code cloud session, after the diagnosis in
+[docs/interventions.mdx](../docs/interventions.mdx) (*58 open PRs*): "take the steps you proposed
+for working down the list of open PRs and preventing future pile-up". This ticket is the second
+step. The design choice below is the owner's to confirm.
+
+**Spec:** [R-BTN-184](../spec/BATON_SPEC/12-security.md#sec-12-8) (control paths: courses are
+one), [R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8) (the standard courses, committed under
+`.baton/courses/standard-*`), [R-BTN-37](../spec/BATON_SPEC/02-deployments.md#sec-2-1) (shared
+modules vendored by hash).
+
+**Depends on:** none. **Related:** B-456 and B-474 (a declined control-path merge becomes an owner
+question), B-526 (the create-pr parity test), B-140 (the protected-path floor), B-513 (this
+arena's `create-pr` sourced from a pinned Baton commit: once it lands, that course's legs are no
+committed bundle, and its refresh is the pin's one line. The `standard-*` bundles stay this
+ticket's), B-607 and B-608 (the other two shared write targets of a ticket PR: the landing itself
+and the scenario table).
+
+**Not needed:** B-140 — it builds the merge runner and the protected-path floor; this ticket keeps `.baton/` a control path as it is today and changes only which PRs write it.
+
+**Not needed:** B-189 — it retires runner-distrust knobs and the protection checker; neither decides which PR regenerates bundles.
+
+**Not needed:** B-356 — it adds the standard courses' selectors; the refresh regenerates whatever legs the courses have then.
+
+**Not needed:** B-464 — it raises a host's test-gate bound; the gate's bound is not touched here.
+
+### What happens now
+
+- `scripts/write-standard-sources.mjs` (`writeStandardSources` in `src/defaults/stubs.ts`)
+  bundles each standard course's leg stubs and `sync.mjs` from `src/`, writes them to
+  `.baton/courses/standard-*/`, and copies the create-pr legs into `.baton/courses/create-pr/`,
+  which Baton's own runners execute. `test/unit/standard-courses.test.ts` fails a PR whose
+  copies differ, so the implement and fix legs regenerate them.
+- Every bundle inlines the shared stub runtime. One change to it rewrites each `legs/*.mjs` of
+  every standard course (+4/−1 each): B-523's #872 changes 57 `.baton/` files, B-529's #871 55,
+  B-496's #696 59.
+- `.baton/` is a control path that a human lands here, so the merge leg declines the approved,
+  green PR and the ticket is held (`cannot-finish:blocked`, then `baton.retries`). On
+  2026-12-13, 12 of the 14 approved PRs the merge leg had declined changed `.baton/`; the
+  worker's recent merges changed none.
+- Each landing rewrites the same files, so every other open bundle-changing PR conflicts. The fix
+  leg merges `main` and regenerates, then the gate and a review run again, then the merge leg
+  declines again: 30 of the fix legs on the 45 tickets open on 2026-12-13 were conflict
+  resolutions in 7 days.
+
+### What to build
+
+1. **A ticket PR leaves generated bundles alone.** The implement and fix instructions
+   (`src/defaults/courses/create-pr/{implement,fix}.md` and this home's copies) say not to run
+   `write-standard-sources.mjs` and not to commit regenerated `.baton/courses/**` files. A
+   conflict in a generated file is resolved by taking `main`'s bytes.
+2. **Drift is reported, not a gate failure.** `node scripts/write-standard-sources.mjs --check`
+   lists each generated file whose committed bytes differ from a regeneration at `HEAD`, and exits 0
+   with the list, or exits nonzero with `--strict`. The parity test in
+   `test/unit/standard-courses.test.ts` becomes this check without `--strict`, so a ticket PR
+   that changes a stub input is green with stale bundles. A hand-edited bundle that matches no
+   regeneration stays a failure: the check tells "stale" (the bytes equal a regeneration at some
+   commit on `main`'s first-parent history) from "edited" (they equal none).
+3. **One refresh PR regenerates them.** `node scripts/write-standard-sources.mjs --refresh-pr`
+   regenerates on the default branch's tip and opens a PR from `bundles/refresh`, or
+   force-updates that branch and its open PR. Its body lists the commits since the last refresh
+   whose stub inputs changed, each linking to its PR. It changes only files
+   `writeStandardSources` writes. Who runs it (the supervisor, a sync step, a scheduled leg) is
+   the implementer's proposal. A `.github/` workflow is the owner's to add, not this ticket's.
+4. **The owner lands the refresh PR.** It is a control-path change and stays one. One landing
+   then covers a batch of tickets instead of one landing per ticket. Behaviour that the bundles
+   carry reaches the runners when the refresh lands, not when the ticket lands. The instructions
+   in item 1 and the PR template say so, so a reviewer does not expect it sooner.
+5. **The merge leg's rule is unchanged.** The merge leg still declines a PR that changes a
+   control path. After this ticket a ticket PR that changes stub inputs no longer does, so the
+   merge leg lands it.
+
+### Rejected alternative
+
+**Exempt a bundle from the control-path rule when it equals a regeneration from the PR's own
+sources.** The bytes the runners execute would then change with no human reading them, because
+an agent edit to `src/runner/` or the stub runtime would reach the runners by an agent-landed PR.
+That makes `src/` a control path in all but name, which R-BTN-184 does not allow. If the owner
+prefers it, it needs a spec change to R-BTN-184 first.
+
+### Exit criteria
+
+- [ ] `node scripts/write-standard-sources.mjs --check` on a checkout whose stub inputs changed
+      and whose bundles did not prints the stale files and exits 0; `--strict` exits 1; a
+      hand-edited bundle exits 1 with and without `--strict` (unit tests over temporary trees).
+- [ ] `test/unit/standard-courses.test.ts` passes on a branch that changes
+      `src/defaults/stub-runtime.ts` and no `.baton/` file.
+- [ ] `--refresh-pr` against a scratch repository opens one PR, updates it on a second run, and
+      touches no file `writeStandardSources` does not write (integration test with a fake forge).
+- [ ] The implement and fix instructions forbid regenerating bundles in a ticket PR, and B-526's
+      create-pr instruction checks still pass.
+- [ ] `npm test`, `npm run typecheck` and `npm run check:wiki` green.
+
+### Trust
+
+- **New input: the refresh PR.** It is written by the script from `main`'s tip and lands only by
+  a human, as any control-path change does. Its listed commits are read from git, not from PR
+  text.
+- **The drift check** reads only committed files and a local regeneration. It adds no writer.
+- Ticket PRs lose a write: they no longer change bytes the runners execute.
+
+### Invariants
+
+- R-BTN-184: no control path lands without a human. Bundles change only through the refresh PR.
+- S-BTN-105 (B-526): on every refresh commit, Baton's create-pr legs equal the standard ones
+  except its own instructions.
+- A runner executes only bundle bytes that a human landed. A stale bundle is older reviewed code,
+  never unreviewed code.
+
+## Status
+
+_filed 2026-12-13 by a Claude Code cloud session at the owner's request; the id is Baton's
+sequence (`POST /v1/repositories/baton/sequences/ticket-b/next`, 598)._
+
+_(2026-12-13: ranked first, `order: 0.5`, in a Claude Code cloud session at the owner's word that
+the merge race is "a release 1 issue". Of the 15 merge legs the vltava2 session counted that day,
+6 were declined for a `.baton/` change and none merged. B-513, B-607 and B-608 added to
+**Related**. Nothing in **What to build** changed.)_
+
+_2026-12-13: available, https://github.com/immediately-run/baton/pull/903._

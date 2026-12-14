@@ -23,6 +23,10 @@
 // - every scenario has a test or a file in spec/scenarios-pending/ (R-BTN-30, B-276); the list
 //   only shrinks against the default branch, except that a new entry may be
 //   `{ "id": "S-BTN-n", "ticket": "B-n" }` naming an open ticket in tickets/ that builds it.
+// - each scenario is its own file, spec/scenarios/S-BTN-n.md (B-608): no part holds a row of
+//   §15's Scenarios table, every file parses and its title names its file's id, and no id is
+//   in two files (scripts/lib/scenarioFiles.mjs). The scenarios are read with their generated
+//   table back under §15, as before.
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join, dirname, resolve } from 'node:path';
@@ -31,6 +35,7 @@ import { patchNotes } from './spec-tools.mjs';
 import { joinParts, layoutProblems, specParts, SPEC_DIR } from './spec-files.mjs';
 import { stripFrontmatter } from './lib/stripFrontmatter.mjs';
 import { basePending, citedIds, codeTexts, definedIds, fileScenario, isMainPush, ledgerProblems, pendingBaseRef, readPending, ruleLedger, scenarioIds } from './spec-ledger.mjs';
+import { readScenarioFiles, tableScenarios, withScenarioTable } from './lib/scenarioFiles.mjs';
 
 export { citedIds, definedIds, fileScenario, scenarioIds };
 import { exceptionProblems, newExceptionProblems, openTickets, priorExceptions } from './lib/check-exceptions.mjs';
@@ -50,11 +55,11 @@ export const EXAMPLE_TICKETS = ['R3-9'];
  *  spec, which stays in docs: the code that serves that course may cite them. */
 export const COURSE_IDS = ['R-BTN-21', 'R-BTN-27', 'R-BTN-42', 'R-BTN-43', 'R-BTN-49'];
 
-/** The retired requirement ids: the first cell of each row of the history file's
+/** The retired requirement ids: the first cell of each row of the history pages'
  *  `## Retired requirements` table. */
 export function retiredIds(history) {
-  const section = history.split(/^## /m).find((s) => s.startsWith('Retired requirements')) ?? '';
-  return new Set([...section.matchAll(/^\| *(R-BTN-\d+)\b/gm)].map((m) => m[1]));
+  const sections = history.split(/^## /m).filter((s) => /^Retired requirements[ \t]*\r?\n/.test(s));
+  return new Set(sections.flatMap((s) => [...s.matchAll(/^\| *(R-BTN-\d+)\b/gm)].map((m) => m[1])));
 }
 
 /** The retired scenario ids: the S-BTN ids of the history's `## Retired scenarios and gates`
@@ -144,11 +149,10 @@ export function lineage(spec) {
 /** The problems with a spec, given the code's texts by path, the ticket ids that exist, the
  *  history file and the names of test/integration/'s files. */
 /** @returns {string[] & {warnings: string[]}} */
-export function check(spec, code, tickets, history = '', testNames = [], allowed = [], retiredAllowed = {}) {
+export function check(spec, code, tickets, history = '', testNames = [], allowed = [], retiredAllowed = {}, retired = retiredIds(history)) {
   const problems = [];
   const retiredCitations = [];
   const defined = new Set([...definedIds(spec), ...COURSE_IDS]);
-  const retired = retiredIds(history);
   const scenarios = scenarioIds(spec);
   const retiredScenarios = retiredScenarioIds(history);
   for (const [path, text] of code) {
@@ -184,6 +188,12 @@ export function check(spec, code, tickets, history = '', testNames = [], allowed
     if (spec.toLowerCase().includes(term)) problems.push(`the spec contains the scrubbed term "${term}"`);
   }
   return problems;
+}
+
+/** B-608: a row of §15's Scenarios table in a part is a scenario out of its file. */
+export function scenarioRowProblems(parts) {
+  return parts.flatMap((p) => tableScenarios(p.text).map((r) =>
+    `${p.path}:${r.line + 1 + (p.offset ?? 0)}: ${r.id} is a row of §15's Scenarios table; a scenario is its own file, spec/scenarios/${r.id}.md (B-608)`));
 }
 
 function* sectionPairs(text) {
@@ -236,22 +246,37 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { defaultPages, specTargets } = await import('./link-spec-refs.mjs');
   // The spec is spec/BATON_SPEC/'s parts joined (B-179); spec/BATON_SPEC.md is their generated index.
   const parts = specParts(REPO);
-  const spec = joinParts(parts);
+  const { scenarios: scenarioFiles, problems: scenarioFileProblems } = readScenarioFiles(REPO);
+  const spec = withScenarioTable(joinParts(parts), scenarioFiles);
   const code = readSpecCode(REPO);
   const read = (p) => readFileSync(join(REPO, p), 'utf8');
   const ticketIds = (dir) => readdirSync(join(REPO, dir)).filter((n) => n.endsWith('.mdx')).map((n) => n.slice(0, -4));
   const archived = new Set(ticketIds('tickets/archive'));
   const tickets = new Set([...ticketIds('tickets'), ...archived]);
-  const historyPath = join(REPO, 'spec', 'BATON_SPEC_HISTORY.md');
-  // The history is a page of the spec bundle (B-180): its body, past the frontmatter.
-  const history = existsSync(historyPath) ? stripFrontmatter(readFileSync(historyPath, 'utf8')) : '';
+  const historyPath = 'spec/BATON_SPEC_HISTORY.md';
+  const history = existsSync(join(REPO, historyPath)) ? stripFrontmatter(read(historyPath)) : '';
+  const historyNotes = readdirSync(join(REPO, 'spec/history')).filter((name) => name.endsWith('.md'))
+    .map((name) => stripFrontmatter(read(`spec/history/${name}`)));
+  const retired = new Set([history, ...historyNotes].flatMap((page) => [...retiredIds(page)]));
   const integration = join(REPO, 'test', 'integration');
   const testNames = existsSync(integration) ? readdirSync(integration) : [];
   const file = 'scripts/retired-rule-exceptions.json';
   const exceptions = JSON.parse(read(file));
-  const problems = check(spec, code, tickets, history, testNames, PATCH_NOTES_ALLOWED, exceptions);
+  const migrationFile = 'scripts/B-290-migration-citation-exceptions.json';
+  const migrations = JSON.parse(read(migrationFile));
+  // At first landing only, grandfather citations already present in immutable SQL migrations.
+  const priorMigrations = priorExceptions(REPO, migrationFile, process.env, (readBase) => Object.fromEntries(
+    Object.keys(migrations).flatMap((key) => {
+      const [path, id] = key.split(' ');
+      return /^src\/migrations\/\d+_[^/]+\.sql$/.test(path) && [...citedIds(readBase(path))].includes(id)
+        ? [[key, 'B-290']] : [];
+    }),
+  ));
+  const problems = check(spec, code, tickets, history, testNames, PATCH_NOTES_ALLOWED, { ...exceptions, ...migrations }, retired);
+  problems.push(...scenarioFileProblems, ...scenarioRowProblems(parts));
   // check() owns citation matching; validate against the independently committed ceiling here.
   problems.push(...newExceptionProblems('retired rule citation', exceptions, priorExceptions(REPO, file)));
+  problems.push(...newExceptionProblems('retired migration citation', migrations, priorMigrations));
   // B-276: the rule ledger — each rule's status token and each scenario's evidence.
   const ledger = ruleLedger(spec, codeTexts(REPO));
   try {

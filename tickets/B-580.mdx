@@ -5,7 +5,7 @@ topics: [baton, runners]
 owns: {}
 prs: []
 title: B-580 — One claim ceiling per key, set once, default 32
-depends_on: []
+depends_on: [B-76]
 tags: [roadmap-item]
 project: baton
 repos: [baton]
@@ -23,7 +23,7 @@ unintuitive. Can we simplify this?", and on the plan this ticket carries out: "I
 `registration_tokens.max_claims`, the `runner_grants` migration), [BATON_SPEC §14](../spec/BATON_SPEC/14-api.md#sec-14) (the grant, token and ceiling
 routes), [BATON_SPEC §11.3](../spec/BATON_SPEC/11-people.md#sec-11-3) [R-BTN-127](../spec/BATON_SPEC/11-people.md#sec-11-3) (`owner key ceiling`, `admin key ceiling`, `--max-claims`).
 
-**Depends on:** none (B-409's re-grant that keeps what it does not name merged in #518; this ticket keeps that for the key's ceiling). **Blocks:** B-582.
+**Depends on:** B-76 (the session-key confirmation S-BTN-421 needs). B-409's re-grant that keeps what it does not name merged in #518; this ticket keeps that for the key's ceiling. **Blocks:** B-582.
 
 ## Why
 
@@ -110,3 +110,5 @@ per key that the owner sets once.
 
 _filed 2026-12-08 with the spec PR for the key's ceiling (the handoff's ticket 1); the id is Baton's sequence.
 Written by hand: `dibber` could not be installed in the filing session._
+
+_(2026-12-12: the owner answered yes to waiting on B-76: `main` has no confirmation of an owner's session request, which S-BTN-421 tests.)_

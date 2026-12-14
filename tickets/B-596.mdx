@@ -5,8 +5,9 @@ topics: [baton]
 owns: {}
 prs: []
 title: "B-596 — A review's owner question ends the ticket at missing-next instead of asking the owner"
-depends_on: []
+depends_on: [B-521]
 tags: [roadmap-item, bug]
+order: 25
 project: baton
 repos: [baton]
 description: "On 2026-12-11 B-569 (#813) and B-558 (#807) each ended a review with an Owner-Question and no ordinary blockers. Baton then queued a fix leg, not a decision waiting on the owner; the fix stub recorded fix-start, pushed nothing and suspended with next null, leaving the ticket closed with baton.missing-next and no queued leg, so `baton decision answer` refuses the owner's answer (\"has no queued leg to answer\")."
@@ -19,7 +20,7 @@ and B-558 meanwhile.
 **Spec:** [the B-437 ticket](archive/B-437.mdx)'s design: a review can say a finding is the owner's; the ticket asks,
 and spends no round meanwhile.
 
-**Depends on:** none.
+**Depends on:** B-521.
 
 ### What happened
 

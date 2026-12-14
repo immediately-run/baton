@@ -1,6 +1,6 @@
 {
   "name": "@immediately-run/baton",
-  "version": "0.1.10",
+  "version": "0.1.13",
   "license": "Apache-2.0",
   "immediately.run": {
     "content": [
@@ -32,7 +32,7 @@
   "scripts": {
     "test": "baton_test() { vitest run \"$@\" && npm run check:static; }; baton_test",
     "pretest": "npm run build:ui",
-    "check:static": "npm run lint && npm run check:api && npm run check:spec && npm run check:wiki && node scripts/link-spec-refs.mjs --check",
+    "check:static": "npm run lint && npm run check:api && npm run check:spec && npm run check:wiki && npm run check:dibber && node scripts/check-ticket-moves.mjs && node scripts/link-spec-refs.mjs --check",
     "test:baton": "vitest run",
     "pretest:baton": "npm run build:ui",
     "test:load": "npm run build:ui && BATON_LOAD_TEST=1 vitest run test/load/ --project local",
@@ -54,7 +54,8 @@
     "check:wiki": "node scripts/check-wiki.mjs",
     "check:api": "node scripts/check-api.mjs",
     "check:actions": "node scripts/check-actions.mjs",
-    "check:tickets": "node cli/baton.mjs tickets check --repo .",
+    "check:tickets": "npm run check:dibber && node cli/baton.mjs tickets check --repo . && node scripts/check-ticket-moves.mjs",
+    "check:dibber": "npx --yes --ignore-scripts @immediately-run/dibber@0.7.1 check",
     "spec:impact": "node scripts/spec-tools.mjs impact",
     "spec:index": "node scripts/spec-files.mjs",
     "spec:frontmatter": "node scripts/spec-files.mjs --write-frontmatter",
@@ -63,7 +64,8 @@
     "lint": "eslint ."
   },
   "dependencies": {
-    "jose": "^6.2.12"
+    "jose": "^6.2.12",
+    "yaml": "2.9.1"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.4.1",
@@ -87,8 +89,7 @@
     "typescript": "^5.9.3",
     "typescript-eslint": "8.73.0",
     "vitest": "4.1.11",
-    "wrangler": "^4.150.0",
-    "yaml": "2.9.1"
+    "wrangler": "^4.150.0"
   },
   "files": [
     "dist",

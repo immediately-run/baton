@@ -10,6 +10,7 @@ export interface IdleGate extends Partial<RefusalEnvelope> {
   tickets: string[];
   breakdown?: IdleBreakdown[];
   capabilities?: string[];
+  missing_protocol?: string[];
   readings?: { resource: string; instance: string; writer: string; until: number | null }[];
 }
 
