@@ -18,9 +18,12 @@ Use the released CLI with owner and administrator keys.
 For `--role sync`, doctor uses `-i` or `BATON_SYNC_KEY` first, then `BATON_SYNC_TOKEN`
 or the workflow's Actions OIDC credential. It checks the authenticated arena against `--repository`.
 Like `baton repo sync`, it takes the origin from `--url`, `BATON_URL`, or the checkout's
-`.baton/baton.json` (`baton_url`, or the hosted default if that field is absent). Use a trusted
-checkout or explicitly set a trusted origin. A trailing slash is removed before requesting the
-OIDC token, so the audience matches Baton's origin.
+`.baton/baton.json` (`baton_url`, or the hosted default if that field is absent). The checkout
+fallback works for SSH request signatures and newly requested Actions OIDC tokens. To use an
+existing bearer (`BATON_SYNC_TOKEN`, or `--token` for `repo sync`), set a trusted `--url` or
+`BATON_URL` explicitly; a checkout cannot select its destination. Use HTTPS or loopback HTTP
+for bearer credentials. The OIDC audience preserves the configured spelling, including any
+explicit port, and removes only a trailing slash so it matches `BATON_ORIGIN`.
 
 Doctor checks the runner's arena grant, not the capabilities of an already running session.
 List the names of all secret-shaped environment variables in the host's `runner.json` `mask_env`

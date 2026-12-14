@@ -2090,10 +2090,12 @@ describe('S-BTN-435 role preflight', () => {
     try {
       const key = join(dir, 'id_ed25519');
       execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', key], { stdio: 'ignore' });
+      mkdirSync(join(dir, '.baton'));
+      writeFileSync(join(dir, '.baton', 'baton.json'), JSON.stringify({ baton_url: 'https://baton.invalid' }));
       const baton = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ repository: 'arena' }, { headers: versions }));
       const output: string[] = [];
-      expect(await doctorMain(['--role', 'sync', '--repository', 'arena'], baton, {
-        BATON_URL: 'https://baton.invalid', BATON_SYNC_KEY: key, BATON_SYNC_TOKEN: 'unused-sync-token',
+      expect(await doctorMain(['--role', 'sync', '--repository', 'arena', '--home', dir], baton, {
+        BATON_SYNC_KEY: key, BATON_SYNC_TOKEN: 'unused-sync-token',
       }, (line) => output.push(line))).toBe(0);
       expect(baton.mock.calls).toEqual([[new URL('https://baton.invalid/v1/sync/doctor'), expect.objectContaining({
         headers: expect.objectContaining({ Signature: expect.stringMatching(/^sig1=:/) }), redirect: 'manual',
@@ -2119,10 +2121,45 @@ describe('S-BTN-435 role preflight', () => {
     expect(output.join('\n')).not.toMatch(/synthetic-(actions|oidc)-token/);
   });
 
+  it('requires an explicit origin for an existing sync bearer', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'baton-doctor-bearer-'));
+    const token = 'synthetic-sync-bearer';
+    const env = { BATON_HOME: root, BATON_SYNC_TOKEN: token };
+    const checkoutOrigin = 'https://checkout-baton.invalid';
+    const trustedOrigin = 'https://operator-baton.invalid';
+    const baton = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({ repository: 'arena' }, { headers: versions }));
+    const args = ['--role', 'sync', '--repository', 'arena'];
+    const output: string[] = [];
+    try {
+      mkdirSync(join(root, '.baton'));
+      writeFileSync(join(root, '.baton', 'baton.json'), JSON.stringify({ baton_url: checkoutOrigin }));
+      expect(await doctorMain(args, baton, env, (line) => output.push(line))).toBe(1);
+      expect(baton.mock.calls).toEqual([[new URL('/v1/sync/doctor', checkoutOrigin), expect.objectContaining({
+        headers: { 'Baton-Client': expect.any(String) }, redirect: 'manual',
+      })]]);
+      expect(output.join('\n')).toContain('set a trusted --url or BATON_URL');
+      expect(output.join('\n')).not.toContain(token);
+
+      expect(await doctorMain(args, baton, { ...env, BATON_URL: trustedOrigin }, vi.fn())).toBe(0);
+      expect(baton).toHaveBeenLastCalledWith(new URL('/v1/sync/doctor', trustedOrigin), expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: `Bearer ${token}` }), redirect: 'manual',
+      }));
+      const transport = vi.fn();
+      vi.stubEnv('BATON_SYNC_KEY', undefined);
+      vi.stubEnv('BATON_SYNC_TOKEN', token);
+      await expect(syncMain({ ...parseSyncArgs([], env), transport })).rejects.toThrow('requires a trusted origin in --url or BATON_URL');
+      expect(transport).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it.each([
     { source: 'checkout only', flag: undefined, envUrl: undefined, origin: 'https://private-baton.invalid' },
     { source: 'environment with trailing slash', flag: undefined, envUrl: 'https://env-baton.invalid/', origin: 'https://env-baton.invalid' },
     { source: 'flag with trailing slash', flag: 'https://flag-baton.invalid/', envUrl: 'https://env-baton.invalid', origin: 'https://flag-baton.invalid' },
+    { source: 'mixed-case host and explicit default port', flag: 'https://Baton.invalid:443/', envUrl: undefined, origin: 'https://Baton.invalid:443' },
   ])('uses the same endpoint and OIDC audience as sync with $source', async ({ flag, envUrl, origin }) => {
     const root = mkdtempSync(join(tmpdir(), 'baton-doctor-origin-'));
     const oidc = 'https://actions.invalid/token';
@@ -2151,7 +2188,7 @@ describe('S-BTN-435 role preflight', () => {
       expect(fake.mock.calls[1][1]?.headers).toHaveProperty('Authorization', `Bearer ${fakeToken}`);
       expect(observation).toHaveBeenCalledTimes(1);
       const [[req]] = observation.mock.calls;
-      expect(req.url).toBe(`${origin}/v1/sync/observation`);
+      expect(req.url).toBe(new URL('/v1/sync/observation', origin).href);
       expect(req.headers.get('Authorization')).toBe(`Bearer ${fakeToken}`);
     } finally {
       vi.unstubAllEnvs();

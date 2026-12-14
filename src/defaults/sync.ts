@@ -806,14 +806,14 @@ export async function syncMain(args: SyncArgs): Promise<number> {
   }
 }
 
-/** S-BTN-435 / R-BTN-56: the endpoint and the OIDC audience use the same origin. */
-export function resolveSyncOrigin(root: string, override?: string): string {
+/** S-BTN-435 / R-BTN-56: HTTP uses a parsed URL, but the verifier matches the audience verbatim. */
+export function resolveSyncOrigin(root: string, override?: string): { audience: string; explicit: boolean } {
   const configured = override ?? (JSON.parse(readFileSync(join(root, '.baton', 'baton.json'), 'utf8')) as BatonJson).baton_url ?? DEFAULT_URL;
-  const url = new URL(configured);
-  if (!['http:', 'https:'].includes(url.protocol) || (configured !== url.origin && configured !== `${url.origin}/`)) {
+  // Check the raw shape before parsing can erase credentials or normalize a path to '/'.
+  if (typeof configured !== 'string' || !/^https?:\/\/[^/\\@?#\s\x00-\x1f\x7f]+\/?$/i.test(configured) || !URL.canParse(configured)) {
     throw new Error('Baton sync needs an HTTP(S) origin in --url, BATON_URL or .baton/baton.json baton_url');
   }
-  return url.origin;
+  return { audience: configured.replace(/\/$/, ''), explicit: override !== undefined };
 }
 
 async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promise<number> {
@@ -821,13 +821,13 @@ async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promis
   const root = args.root;
   const batonJsonPath = join(root, '.baton', 'baton.json');
   if (!existsSync(batonJsonPath)) throw new Error(`${root} has no .baton/baton.json — run \`baton repo init\` first`);
-  const url = resolveSyncOrigin(root, args.url);
+  const origin = resolveSyncOrigin(root, args.url);
   const syncKey = args.auth ? undefined : args.syncKey ?? (process.env[SYNC_KEY_ENV] || undefined);
-  const auth = args.auth ?? await resolveSyncAuth(url, { syncKey, token: args.token });
+  const auth = args.auth ?? await resolveSyncAuth(origin, { syncKey, token: args.token });
   // R-BTN-197 (B-254): the sync is a client of the API in its own right (the rule lists a
   // person's command, a runner and a sync), so its calls say their version and its warning
   // names it a sync, never a runner.
-  const api = new BatonApi({ url, transport: args.transport ?? ((req) => fetch(req)), auth, kind: 'sync' }, log);
+  const api = new BatonApi({ url: origin.audience, transport: args.transport ?? ((req) => fetch(req)), auth, kind: 'sync' }, log);
   let board: Board | null = null;
   let record: BatonRecord | undefined;
   // R-BTN-10 (§4.3): the unconfirmed ends that named evidence, as the observation listed them, and
@@ -953,11 +953,13 @@ async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promis
 }
 
 /** Resolve the sync credential without requesting an observation or posting a snapshot. */
-export async function resolveSyncAuth(origin: string, { syncKey, token }: Pick<SyncArgs, 'syncKey' | 'token'> = {},
+export async function resolveSyncAuth(origin: ReturnType<typeof resolveSyncOrigin>, { syncKey, token }: Pick<SyncArgs, 'syncKey' | 'token'> = {},
   env = process.env, fetchImpl = fetch): Promise<Auth> {
   const file = syncKey ?? (env[SYNC_KEY_ENV] || undefined);
   if (file) return syncKeyAuth(file);
-  return bearerAuth(token ?? env.BATON_SYNC_TOKEN ?? await actionsToken(origin, env, fetchImpl));
+  const bearer = token ?? env.BATON_SYNC_TOKEN;
+  if (bearer && !origin.explicit) throw new Error('A sync bearer requires a trusted origin in --url or BATON_URL');
+  return bearerAuth(bearer ?? await actionsToken(origin.audience, env, fetchImpl));
 }
 
 /** This workflow run's GitHub Actions OIDC token for Baton (R-BTN-15), audience Baton's origin

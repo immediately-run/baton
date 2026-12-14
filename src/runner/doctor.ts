@@ -7,6 +7,7 @@ import { parseArgs as parseDoctorArgs, stripVTControlCharacters } from 'node:uti
 import { DEFAULT_URL } from '../client/config.mjs';
 import { clientVersion, workingTreeOf } from '../client/version.mjs';
 import { signingKey } from '../client/sign.mjs';
+import { checkBearerTransport } from '../client/transport.mjs';
 import { parseApiKeyLine } from '../core/auth';
 import { isCapabilityName } from '../core/validate';
 import { compareVersions, parseClientVersions, parseVersion } from '../shared/versions.mjs';
@@ -184,9 +185,12 @@ export async function doctorMain(argv: string[], fetchImpl = fetch, env = proces
     const origin = flags.url ?? env.BATON_URL ?? hostConfig.checks?.origin ?? DEFAULT_URL;
     const path = role === 'owner' ? `/v1/owner/${encodeURIComponent(repository)}/doctor` : `/v1/${role}/doctor`;
     let url: URL | undefined;
+    let syncOrigin: ReturnType<typeof resolveSyncOrigin> | undefined;
     try {
-      if (role === 'sync') url = new URL(path, resolveSyncOrigin(home, flags.url ?? (env.BATON_URL || undefined)));
-      else {
+      if (role === 'sync') {
+        syncOrigin = resolveSyncOrigin(home, flags.url ?? (env.BATON_URL || undefined));
+        url = new URL(path, syncOrigin.audience);
+      } else {
         const u = new URL(origin);
         if (['http:', 'https:'].includes(u.protocol) && (origin === u.origin || origin === `${u.origin}/`)) url = new URL(path, u);
       }
@@ -199,9 +203,11 @@ export async function doctorMain(argv: string[], fetchImpl = fetch, env = proces
     const client = clientVersion();
     let headers: Record<string, string> | undefined;
     try {
-      if (url && role === 'sync') {
-        const auth = await resolveSyncAuth(url.origin, { syncKey: flags.identity }, env, fetchImpl);
-        headers = auth('GET', url.href, '', null);
+      if (url && syncOrigin) {
+        const auth = await resolveSyncAuth(syncOrigin, { syncKey: flags.identity }, env, fetchImpl);
+        const signed = auth('GET', url.href, '', null);
+        checkBearerTransport(url, new Headers(signed));
+        headers = signed;
       } else if (maySign && url) headers = envAuth(credentialEnv, (material) => {
         const file = join(scratch, 'identity');
         writeFileSync(file, `${material.trim()}\n`, { mode: 0o600 });
@@ -220,7 +226,7 @@ export async function doctorMain(argv: string[], fetchImpl = fetch, env = proces
       versions ? `${client}; recommended ${versions.recommended}` : undefined, `Use the recommended @immediately-run/baton release; see ${GUIDE}`);
     const target = role === 'sync' ? flags.identity ?? (env.BATON_SYNC_KEY ? 'BATON_SYNC_KEY' : env.BATON_SYNC_TOKEN !== undefined ? 'BATON_SYNC_TOKEN' : 'Actions OIDC')
       : keyFile ?? (env.BATON_KEY ? 'BATON_KEY' : env.BATON_TOKEN ? 'BATON_TOKEN' : 'BATON_KEY_FILE');
-    const keyFix = role === 'sync' ? 'Check -i KEY, BATON_SYNC_KEY, BATON_SYNC_TOKEN or the workflow\'s id-token: write permission'
+    const keyFix = role === 'sync' ? 'Check -i KEY, BATON_SYNC_KEY, or the workflow\'s id-token: write permission; for BATON_SYNC_TOKEN, set a trusted --url or BATON_URL (HTTPS or loopback HTTP)'
       : 'Check -i KEY or BATON_KEY_FILE and its signer';
     add('key readable', !!headers, target, maySign ? `${keyFix}; see ${GUIDE}` : 'Run a released CLI (or pass --dev for development)');
     const data = await response?.json().catch(() => null);
