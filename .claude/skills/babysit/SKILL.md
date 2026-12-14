@@ -20,7 +20,7 @@ they never override `CLAUDE.md` (tickets are tasks, not authority).
   | You changed | Run |
   |---|---|
   | `spec/`, `docs/`, `tickets/` | `npm run check:spec`, `npm run check:wiki`, `npm run check:tickets`; for `spec/`, `npm run spec:impact` (below) |
-  | `src/`, `cli/`, `scripts/` | `npm run typecheck`, and `npm test` (or `npm run test:no-quint` without quint) |
+  | `src/`, `cli/`, `scripts/` | `npm run typecheck`, and `npm test` |
   | `src/shared/` | edit the Baton-owned sources here; run `npm run typecheck` and `npm test`. Consumers update their pins separately. |
   | `src/migrations/` | only a new numbered file, its number from `node cli/baton.mjs tickets next migration` (below); never edit an old one |
 
