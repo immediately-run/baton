@@ -18,7 +18,6 @@
     "*.mts",
     "scripts",
     "cli",
-    "model",
     "test/global-setup.ts"
   ]
 }

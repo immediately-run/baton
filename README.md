@@ -195,7 +195,7 @@ reviewed and merged, with a person where the course asks for one. The tickets ar
   moving and releasing Baton.
 
 ```sh
-npm test            # the suite, on both hosts
+npm test            # both hosts and static checks
 npm run typecheck
 ```
 
