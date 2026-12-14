@@ -6661,3 +6661,11 @@ session's commands since 00:00 with this log and with GitHub.
   - **B-505:** `review-rounds-10` answered `owner`. The owner takes #715 over; the open point is posted there.
   - **B-609:** expedited with the owner key.
 - **Autonomous handling:** none: owner decisions. B-427's waited six hours.
+
+## 2026-12-14 17:50 — B-563's merge declined: its PR is one step of three
+
+- **Host:** bering
+- **Ticket:** B-563 (#883)
+- **Why it was needed:** the merge leg left #883 open and Baton held the ticket as `non-retryable:blocked` at 17:44. The PR is reviewed, green and mergeable, but it is step 1 (warn) of the ticket's plan. Merging it through the leg would close B-563 before the docs PR and the removal.
+- **Resolution:** none yet. Not retried: the leg would decline again. The owner is asked whether to move steps 2 and 3 to their own ticket.
+- **Autonomous handling:** the ticket's plan asks for three PRs, one of them after a wait in production, and a `create-pr` ticket closes at its first merge. A check when the ticket is filed could catch that.
