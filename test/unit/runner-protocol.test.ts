@@ -109,7 +109,7 @@ describe('decide: the edge rule', () => {
   });
 
   it('a release reason the runner or the server owns is refused for a script', () => {
-    for (const own of ['lease-lost', 'course-changed', 'owner-cancel', 'provider-suspended', 'owner-bar-of-mine']) {
+    for (const own of ['lease-lost', 'course-changed', 'owner-stop', 'owner-cancel', 'provider-suspended', 'owner-bar-of-mine']) {
       expect(decide({ release: own, reached: 'pr-open' }, g, 'implement', 'filed')).toMatchObject({ bug: true, why: expect.stringContaining('not a reason a script may choose') });
     }
   });

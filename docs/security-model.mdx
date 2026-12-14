@@ -343,7 +343,7 @@ repository content itself, so what a board post says is what Baton believes. A c
 can post a board that marks its own verdicts and approvals trusted ([R-BTN-139](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4)'s marking runs in
 the CLI), reports no control change (so G and B-126 stay silent), and names an older commit as
 the one runners load (a rollback). B-127's signature check, as first specified, ran in that
-same sync. None of this needs a push. The board is a cache, not proof for a trusted leg
+same sync. None of this needs a push. A board post is the sync's account, not proof for a trusted leg
 (BATON_SPEC [R-BTN-187](../spec/BATON_SPEC/12-security.md#sec-12-8)). B-137 moves what Baton
 must trust to the server and the runners: for restricted control paths Baton derives its own
 notices from the recorded forge deliveries, not the snapshot's account. An incomplete delivery

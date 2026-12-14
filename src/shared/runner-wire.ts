@@ -77,6 +77,7 @@ export interface BeatMessage {
   payload?: {
     reason?: string;
     ticket_id?: string;
+    claim_id?: number;
     tickets?: { ticket_id: string; cleared: { kind: string; ref: string; leg?: string }[] }[];
   } | null;
   sent_at: number;

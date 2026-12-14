@@ -1,0 +1,16 @@
+---
+title: B-297 review round 1
+description: Findings and fixes for the advance contract and inventory gate.
+---
+
+[Round 1](https://github.com/immediately-run/baton/pull/880#pullrequestreview-6318962392)
+reviewed `082565139e0825aa1d6fd4dc9460d32f7c94cdc4`. Verdict:
+[changes](https://github.com/immediately-run/baton/pull/880#issuecomment-7669502478).
+
+- [Blocking: advance contract](https://github.com/immediately-run/baton/pull/880#discussion_r4903281976).
+  Fixed: §9.1 separates the live request from the planned selector exchange. §14 links to
+  the live request and names only live reply fields; R-BTN-63 marks the separate finishing
+  and starting calls as part of the unbuilt selector. No server behavior changed.
+- [Should-fix: duplicated inventory check](https://github.com/immediately-run/baton/pull/880#discussion_r4903281981).
+  Fixed: `check:static` reaches the inventory through `check:spec` only. The standalone
+  `check:api` command remains, and the command-list test reflects the single path.

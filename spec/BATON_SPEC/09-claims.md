@@ -56,22 +56,24 @@ is `active` until it ends `completed`, `released` or `reaped`.
     `brief?` (R-BTN-194), `scope` (§12.9), `leg_state?` (R-BTN-188), `handoff_url?`, `previous_attempts`
     (R-BTN-24), and on a reconcile leg `evidence: [{ref, kind}]` and `displaced` (R-BTN-39).
   - The runner then reads the ticket from git and re-verifies it (R-BTN-34, R-BTN-5).
-- **One claim runs a run of legs** (unnumbered). A claim runs as many legs as it can. Each leg
-  finishes with `POST /v1/runner/claims/{id}/advance` naming where it reached, and the next
-  starts with another naming it (R-BTN-63): Baton checks the edge and the gates in one
-  transaction and moves the claim on (event `advanced`, a new `claim_legs` row with its run
-  number, `run_id`, `started_at` and `head_sha`) or refuses.
-  - A finishing body carries `reached`, `evidence`, `outputs`, `next` (a person's leg, R-BTN-63),
-    `not_before` (R-BTN-89), `scope_exceeded` (§12.9), `session_url` (R-BTN-113) and
-    `local_order` (R-BTN-202). A
-    starting body carries `leg`, and after an arrival `verdict` (with its `answers` and
-    `ctx_digest`, R-BTN-205); for the run it starts, `bars` (the tags the holder bars from it,
-    R-BTN-63), `head_sha` and `run_inputs` (R-BTN-84). Either carries `course`, at most 4 KB, which Baton
-    accepts and never reads. Advance and end ignore unknown body fields, regardless of the
-    client version once admitted by R-BTN-197.
-  - A finishing reply carries the `ctx` for the arrival with its `answers` and `ctx_digest`
-    (R-BTN-205). A starting reply carries the run's `run_id`, the leg's resolved inputs
-    (R-BTN-82) and Baton's advice flags; the course's own advice is `rank.mjs`'s (R-BTN-98).
+- **One claim runs a run of legs** (unnumbered). A claim runs as many legs as it can.
+  - **Built advance request.** `POST /v1/runner/claims/{id}/advance` takes `leg` to start a
+    run. If a leg is already running, include `reached` to finish it in the same call. To
+    finish and queue a person's leg (R-BTN-116), send `reached` and `next` instead of `leg`;
+    this starts no run. Baton checks the edge and the gates before moving the claim.
+    A request finishing a run can carry `evidence`, `outputs`, `scope_exceeded` (§12.9),
+    `session_url` (R-BTN-113) and `local_order` (R-BTN-202). One starting a run can carry
+    `bars` (the tags the holder bars from it, R-BTN-63), `head_sha`, `run_inputs` (R-BTN-84)
+    and `start_before` (a start deadline in UTC epoch milliseconds, R-BTN-106).
+    Either can carry `course`, at most 4 KB, which Baton accepts and never reads.
+    Advance and end ignore unknown body fields, regardless of the client version once
+    admitted by R-BTN-197. See §14 for the built replies.
+  - **Planned selector contract (not built).** R-BTN-63 specifies separate finishing and
+    starting calls for R-BTN-205. A finishing reply hands out `ctx`, `answers` and
+    `ctx_digest`, and a start after an arrival carries the `verdict` bound to that handout.
+    The planned starting reply includes Baton's advice flags; the course's own advice is
+    `rank.mjs`'s (R-BTN-98). The live endpoint does not consume selector verdicts or return
+    selector handouts or advice flags.
 - **R-BTN-38 (legs are stateless at their boundaries).** `status: built` Each leg reads its input from, and
   leaves its output in, the ticket's repositories and their changes. Nothing a leg needs travels
   through a session's context, so any session can run any leg whose input is in place. What git
@@ -304,7 +306,7 @@ history row. R-BTN-122 governs a repeated host-side end.
 | `released:blocked` | `released` | a prerequisite failed during the leg, or the account behind a capability it uses cannot serve, the runner's or its executor's end (R-BTN-126, R-BTN-72, R-BTN-107) | no |
 | `released:leg-timeout` | `released` | the running leg's deadline passed (R-BTN-167, R-BTN-90) | yes |
 | `released:requested` | `released` | an owner's release message, Stop leg, the runner's own stop signal (R-BTN-119, R-BTN-72), a session claim's `session release` (R-BTN-372) | no |
-| `released:owner-cancel` | `released` | Cancel: hold plus release (§6) | no |
+| `released:owner-stop` | `released` | Hold and stop the holder (R-BTN-12) | no |
 | `released:floor` | `released` | a guarantee a floor names broke on an arena the ticket reaches, and Baton released the claim (R-BTN-189) | no |
 | `released:provider-suspended` | `released` | retiring (B-549): a release message reports that the leg's provider account was suspended | no |
 | `released:provider-exhausted` | `released` | retiring (B-549): the leg reports that its provider account was exhausted | no |
@@ -327,7 +329,10 @@ history row. R-BTN-122 governs a repeated host-side end.
   class triggers is R-BTN-122's.
 - **A release** pushes the work done so far, then `close`, then `handoff` (R-BTN-72), except as
   R-BTN-119 and R-BTN-44 say. A holder told to release (a `release` message, §6) stops as
-  R-BTN-119 describes, ends `released:<reason>` and acknowledges.
+  R-BTN-119 describes, ends `released:<reason>` and acknowledges. `owner-cancel` is read
+  as `owner-stop` on legacy release requests and ends until R-BTN-197's `min` reaches the
+  first client release supporting Hold-and-stop. The two spellings are equivalent for
+  retrying an already-recorded end; the recorded reason is not rewritten.
 - Every end records a sync want (R-BTN-94).
 
 ### 9.5 Reaping and the fence
