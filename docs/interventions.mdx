@@ -4126,7 +4126,7 @@ session's commands since 00:00 with this log and with GitHub.
 - **Tickets:** B-328 and B-329 (#788, merged `4ffdc2346`)
 - **Why it was needed:** #788 was green and clean (the 12:10 entry) and waited only for the owner's stored-policy ruling.
 - **What was done:**
-  - **Owner ruling (in this session, 12:3x UTC):** confirmed. A policy version stored before migration 0200 admits writer `session` for `std:arrival@1` wherever it admits `sync`; one stored after says so itself (R-BTN-372, R-BTN-188, as #788 writes them).
+  - **Owner ruling (in this session, just before the 12:43 UTC merge):** confirmed. A policy version stored before migration 0200 admits writer `session` for `std:arrival@1` wherever it admits `sync`; one stored after says so itself (R-BTN-372, R-BTN-188, as #788 writes them).
   - Re-ran the pre-merge checks on `main` at `2bcf917ac`, confirmed no leg held B-328 or B-329, merged with the head pinned, and lifted this session's holds. Both now wait for `reconcile` to record the merge.
   - **Deploy:** `4ffdc2346`'s deploy run was cancelled in the queue when #913 landed; `fda24e986`'s deploy, which carries #788, succeeded. After it, both runners hold leases (bering four legs, vltava2 one).
   - **A false red on `2bcf917ac`'s deploy:** `scripts/sql-dialect.test.mjs` failed "the allowlist may only shrink" on `src/migrations/0061_runners.sql | PRAGMA`. On a push run the test's baseline is `origin/main`, and `main` gained #788 (which drops that now-unused entry, as the scanner allows `defer_foreign_keys` in migrations) during the 35-minute job. The same test passes on `main` at `fda24e986` (15 of 15). `2bcf917ac` holds only #914's docs, and `fda24e986` deployed over it.
