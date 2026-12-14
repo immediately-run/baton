@@ -98,7 +98,7 @@ Not built, each a design its rule below still states:
 
 ### 6.2 Blocks
 
-- **R-BTN-75 (blocks are stored, not recomputed).** `status: partly B-352 B-329 B-582` A block is one unmet prerequisite, a row of
+- **R-BTN-75 (blocks are stored, not recomputed).** `status: partly B-352 B-582` A block is one unmet prerequisite, a row of
   `ticket_blocks` (arena, ticket, leg or `''` for the whole ticket, `kind`, `ref`, `since`,
   `until`, `found`, `provisional`, `binds`) written in the transaction that causes it, so asking
   reads one arena-scoped index. The kinds and their `ref` are R-BTN-120's table.
@@ -431,7 +431,7 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
   | `race` | `not-ready`, `claimed`, `awaiting-sync`, `not-queued`, `not-selected`, `gone`, `off-graph`, `claim-ended`, `not-holder`, `leg-timeout`, `no-eligible-ticket` |
   | `waiting` | `blocked`, `backing-off`, `runner-backing-off`, `transcript-pending`, `rate-limited` |
   | `capacity` | `capacity-full`, `max-claims`, `quota` |
-  | `policy` | `held`, `arena-not-granted`, `capability-not-granted`, `barred-tag`, `policy`, `chain`, `isolation`, `person`, `unsigned-control`, `floor-broken`, `not-cut-over`, `frozen`, `forbidden`, `unauthenticated`, `not-checker`, `intake` |
+  | `policy` | `held`, `arena-not-granted`, `capability-not-granted`, `barred-tag`, `policy`, `sessions`, `chain`, `isolation`, `person`, `unsigned-control`, `floor-broken`, `not-cut-over`, `frozen`, `forbidden`, `unauthenticated`, `not-checker`, `intake` |
   | `incompatible` | `missing-capability`, `runner-protocol`, `no-live-runner`, `stale-skills`, `client-too-old`, `max-runs`, `entry`, `output-invalid`, `input-missing`, `input-version` |
   | `invalid` | `invalid-params`, `not-found`, `too-large`, `session-taken`, `runner-reaped`, `run-deadline`, `conflict` |
   | `unavailable` | `unavailable`, `internal`, `sealed` |

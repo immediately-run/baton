@@ -4107,3 +4107,27 @@ session's commands since 00:00 with this log and with GitHub.
   - Baton has no way to restart a ticket from its course's start once it is closed (the 2026-12-13 handover's gap list). Whether to re-file or reopen B-513 is the owner's.
   - Lesson recorded in `docs/lessons.mdx`, 2026-12-14.
 - **Autonomous handling:** a sync or a course check that refuses a course whose legs no live runner can claim would have caught this before deploy. No ticket yet. The merge leg declines `.baton/` changes, so such PRs land by hand, and the hand check has to include it.
+
+## 2026-12-14 12:10 — #788 kept mergeable; B-69 and B-38 assessed for hand landing and left for the owner
+
+- **Host:** none (a Claude Code cloud session)
+- **Tickets:** B-328 and B-329 (#788), B-69 (#876), B-38 (#874); #911 merged (`9bbca96ed`)
+- **Why it was needed:** #881's merge (B-116's migration 0203 and its combined owner-state rewind) conflicted with #788. The owner asked for the older PRs no runner works on to be fixed and merged.
+- **What was done:**
+  - **#788:** merged `main` into its branch (`a2b59d32d`, no force). Migration 0203 follows 0200 and 0201. B-116's `rewindToLegacyArenaRetry` now also undoes 0200 and 0201, so the S-BTN-50 export check still reports the schema before 0195. Typecheck, the S-BTN-50 and session-claim tests (145) and the pre-merge checks on current `main` pass. Its course change adds `operator_legs` and `sessions: 'allow'` to the built-in create-pr; no leg's `requires` changes and the pinned `.baton/` bundle is untouched, so no runner loses a leg (the 11:30 lesson). It still waits for the owner to confirm the stored-policy amendment.
+  - **Queue check:** every other open ticket PR without a claim is in the ready queue at its owner rank, so the runners will reach it. B-38 (1091), B-57 (1106) and B-69 (1140) rank far back.
+  - **#876 (B-69):** held, read, released. It cannot land by hand. Its round-1 blocker needs an operator's dated evidence under the ticket's Status: no live runner used an old name in 14 days, and no arena posts `min_worker_version` (checked against posted payloads, not the normalized registry). A second blocker is the owner's: whether the `Min-Worker-Version:` trailer check is in scope.
+  - **#874 (B-38):** held, read, released. It is a slice: by its own body the owner half of the exit criterion waits on B-544, and the runner half on B-352/B-353's selector work. Its `0195_held_positions` migration collides with `main`'s 0195. Landing it would close B-38 with criteria unmet, so the owner chooses: split the ticket, or park the PR.
+- **Left for the owner:** #788's amendment; B-69's evidence and trailer ruling; B-38's split; #877 (a standalone design the owner merges by their own choice); the earlier list (11:00 entry).
+
+## 2026-12-14 13:55 — #788 (B-328, B-329) merged on the owner's ruling; a deploy's allowlist check raced `main`
+
+- **Host:** none (a Claude Code cloud session)
+- **Tickets:** B-328 and B-329 (#788, merged `4ffdc2346`)
+- **Why it was needed:** #788 was green and clean (the 12:10 entry) and waited only for the owner's stored-policy ruling.
+- **What was done:**
+  - **Owner ruling (in this session, just before the 12:43 UTC merge):** confirmed. A policy version stored before migration 0200 admits writer `session` for `std:arrival@1` wherever it admits `sync`; one stored after says so itself (R-BTN-372, R-BTN-188, as #788 writes them).
+  - Re-ran the pre-merge checks on `main` at `2bcf917ac`, confirmed no leg held B-328 or B-329, merged with the head pinned, and lifted this session's holds. Both now wait for `reconcile` to record the merge.
+  - **Deploy:** `4ffdc2346`'s deploy run was cancelled in the queue when #913 landed; `fda24e986`'s deploy, which carries #788, succeeded. After it, both runners hold leases (bering four legs, vltava2 one).
+  - **A false red on `2bcf917ac`'s deploy:** `scripts/sql-dialect.test.mjs` failed "the allowlist may only shrink" on `src/migrations/0061_runners.sql | PRAGMA`. On a push run the test's baseline is `origin/main`, and `main` gained #788 (which drops that now-unused entry, as the scanner allows `defer_foreign_keys` in migrations) during the 35-minute job. The same test passes on `main` at `fda24e986` (15 of 15). `2bcf917ac` holds only #914's docs, and `fda24e986` deployed over it.
+- **Autonomous handling:** a push run's allowlist baseline should be the pushed commit's parent, not the moving `origin/main` tip, as the pull-request branch already pins `base.sha`. No ticket yet.

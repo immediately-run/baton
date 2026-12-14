@@ -4,7 +4,7 @@ export const REFUSAL_CLASSES = {
     'claim-ended', 'not-holder', 'leg-timeout', 'no-eligible-ticket'],
   waiting: ['blocked', 'backing-off', 'runner-backing-off', 'transcript-pending', 'rate-limited'],
   capacity: ['capacity-full', 'max-claims', 'quota'],
-  policy: ['held', 'arena-not-granted', 'capability-not-granted', 'barred-tag', 'policy', 'chain', 'isolation',
+  policy: ['held', 'arena-not-granted', 'capability-not-granted', 'barred-tag', 'policy', 'sessions', 'chain', 'isolation',
     'person', 'unsigned-control', 'floor-broken', 'not-cut-over', 'frozen', 'forbidden', 'unauthenticated', 'not-checker', 'intake'],
   incompatible: ['missing-capability', 'runner-protocol', 'no-live-runner', 'stale-skills', 'client-too-old', 'max-runs', 'entry',
     'output-invalid', 'input-missing', 'input-version'],
