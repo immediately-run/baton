@@ -11,7 +11,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { adminSession, clearRepositoryDispatch, claimItem, course, cutover, endClaim, Git, keyCall, makeApiKey, placed, register, rows, seedInstanceSettings, seedRepositoryPolicyIn, setAdminKeys, setClock, setHumanKeys, sessionCall, tick, withCore } from '../helpers';
 import { seedLegacyHeldPlacement } from '../lib/ownerStateFixture';
 import { makeKey, sshsig, type TestKey } from '../lib/sshKeys';
-import { seedLegacyArenaRetry } from '../lib/migrationRewind';
+import { rewindPolicyProjectionMigration, seedLegacyArenaRetry } from '../lib/migrationRewind';
 import { seedRetiredMirrorBacklog, seedRetiredMirrorKey, seedRetiredMirrorPolicy } from '../lib/retiredMirrorFixture';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
 import { SECTIONS } from '../../src/core/ownerState';
@@ -94,7 +94,10 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     const legacy = { backoff_ms: [60_000, 180_000, 240_000, 300_000], max_failed: 5 };
     expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
     expect((await adminPost('/v1/admin/seal')).status).toBe(200);
-    await withCore((c) => seedLegacyArenaRetry(c.store, 'docs', legacy));
+    await withCore((c) => {
+      seedLegacyArenaRetry(c.store, 'docs', legacy);
+      rewindPolicyProjectionMigration(c.store);
+    });
 
     const older = await keyCall(admin, '/v1/admin/export');
     expect(older.status).toBe(200);

@@ -637,7 +637,8 @@ function keepWorkFacts(core: BoardPostCore, repo: string, facts: BoardPayload['a
   const records = new WorkAttestations(core.store, () => core.now());
   const writer = { kind: 'sync', key: issuer ?? `ci:${repo}` };
   for (const fact of facts ?? []) {
-    if (['std:wrote@1', 'std:review@1', 'std:approval@1'].includes(fact.type)) continue;
+    // A person answer is the questions' (R-BTN-191), even where its writers admit the sync.
+    if (['std:wrote@1', 'std:review@1', 'std:approval@1', 'std:decision@1'].includes(fact.type)) continue;
     const value = isOutsideWork(fact) && fact.ref && !Object.hasOwn(fact.value as object, 'ref')
       ? { ...(fact.value as object), ref: fact.ref } : fact.value;
     if (new TextEncoder().encode(JSON.stringify(value)).length > 4096) continue;
