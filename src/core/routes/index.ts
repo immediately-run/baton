@@ -2,7 +2,7 @@ import type { BatonCore } from '../baton';
 import { BatonError, json, readJson } from '../http';
 import { runnerErrorResponse } from '../runnerRefusal';
 import { dispatchRead } from '../reads';
-import { adminRoute } from './admin';
+import { adminRoute, purgeRoute } from './admin';
 import { admitsBreakGlass, attestationRoute, dashboardSessionRoute, humanKeysRoute, ownerRoute } from './owner';
 import { operatorRoute } from './operator';
 import { authenticated, dashboardPrincipal, personPrincipal } from './principal';
@@ -37,6 +37,7 @@ export async function dispatchRoute(core: BatonCore, req: Request, url: URL, pol
     if (req.method === 'POST' && path === '/v1/human-keys') return await humanKeysRoute(core, req);
     const read = await dispatchRead({ core, store: core.store, sql: (q, ...p) => core.sql(q, ...p), now: () => core.now(), config: core.config }, req, url);
     if (read) return read;
+    if (req.method === 'POST' && path === '/v1/admin/repositories/purge') return await purgeRoute(core, req);
     if (sharedOperatorRoute(req.method, path)) {
       if (req.headers.has('X-Baton-Signed') || req.headers.has('X-Baton-Api-Key')) {
         const principal = await personPrincipal(core, req);
