@@ -35,7 +35,7 @@ export interface OpenPrRef {
   baseRefName?: string;
   mergeSha?: string;
 }
-export type PrReady = { kind: 'ready' } | { kind: 'manual'; url: string };
+export type PrReady = { kind: 'ready' } | { kind: 'manual'; url: string; head: string };
 export interface FactRead { tickets: string[]; entry?: CodeRepoEntry }
 export interface ReviewConversation {
   verdicts: PrFact['reviews'];

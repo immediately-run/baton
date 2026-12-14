@@ -128,14 +128,19 @@ export function verifiedMarkers(commits: BranchCommit[], ticket: string, record:
  *  (no marker yet, or a push after the last one, a forged marker included). */
 export function gateOfBranch(commits: BranchCommit[], counted: GateMarker[], base?: string, preparations = unchangedPreparations(commits, counted),
   usable: (m: GateMarker) => boolean = () => true): 'open' | 'green' | 'red' {
+  return currentGateMarker(commits, counted, base, preparations, usable)?.tests ?? 'open';
+}
+
+export function currentGateMarker(commits: BranchCommit[], counted: GateMarker[], base?: string, preparations = unchangedPreparations(commits, counted),
+  usable: (m: GateMarker) => boolean = () => true): GateMarker | undefined {
   const markers = new Map(counted.map((m) => [m.sha, m.tested]));
   const content = [...commits].reverse().find((c) => !markers.has(c.sha));
-  if (!content) return 'open';
+  if (!content) return;
   // A base-only advance permits another marker on top of the old one, with no content push.
   const contentOf = contentHeads(commits, counted);
   const last = [...counted].reverse().find((m) => contentOf(m.tested) === content.sha && (base === undefined || m.base === base));
   const result = last ?? preparations.get(content.sha);
-  return result && usable(result) && (base === undefined || result.base === base) ? result.tests : 'open';
+  return result && usable(result) && (base === undefined || result.base === base) ? result : undefined;
 }
 
 /** B-364: materializing the same red candidate is not a fix, even across successive merges.

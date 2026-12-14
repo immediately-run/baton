@@ -290,7 +290,7 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
     }
     return Promise.all(listed.map(async (pr) => {
       const state: PrFact['state'] = pr.merged_at ? 'merged' : pr.state === 'closed' ? 'closed' : 'open';
-      const fact: PrFact = { number: pr.number, head: pr.head.ref, state, ...(detail.get(pr.number) ?? { pushedAt: 0, checks: [], reviews: [] }), sameRepository: githubHeadInBase(pr), repository: repo, ...(typeof pr.html_url === 'string' ? { url: pr.html_url } : {}) };
+      const fact: PrFact = { number: pr.number, head: pr.head.ref, headOid: pr.head.sha, state, ...(detail.get(pr.number) ?? { pushedAt: 0, checks: [], reviews: [] }), sameRepository: githubHeadInBase(pr), repository: repo, ...(typeof pr.html_url === 'string' ? { url: pr.html_url } : {}) };
       if (isDraft('github', pr)) fact.draft = true;
       if (obs.outside) {
         const mergedAt = Date.parse(pr.merged_at ?? '');
