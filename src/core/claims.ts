@@ -1029,28 +1029,39 @@ export class Claims {
       const prior = page > 0 ? pages?.get(key) : undefined;
       if (prior && prior.count < page * size) continue;
       const cursor = prior?.cursor;
-      // Only groups with inheritance need to sort joined keys; all others keep the index walk.
-      const expedite = g.inherits ? 'CASE WHEN q.expedite > 0 THEN 2 WHEN u.expedite_from IS NOT NULL THEN 1 ELSE 0 END' : 'q.expedite';
-      const rank = g.inherits ? 'COALESCE(u.rank, q.rank)' : 'q.rank';
-      const order = `-(${expedite}), q.to_end, ${rank} IS NULL, COALESCE(${rank}, 0), COALESCE(q.ready_since, -1), q.ticket_id`;
-      const after = cursor ? `AND (${order}) > (?, ?, ?, ?, ?, ?)` : '';
-      const tail = cursor && !g.inherits ? [cursor[0] / 2, ...cursor.slice(1)] : cursor;
-      const result = this.rows<Omit<Candidate, 'n' | 'r9' | 'weight'>>(
-        `SELECT q.ticket_id AS id, q.repository_id, q.course_id, ${g.inherits ? expedite : '2 * q.expedite'} AS expedite,
-                q.to_end, ${rank} AS rank, q.ready_since
-         FROM ready_tickets q INDEXED BY ready_tickets_order
-         ${g.inherits ? 'LEFT JOIN inherited_urgency u ON u.ticket_id = q.ticket_id' : ''}
+      const eligible = `
          WHERE q.repository_id = ? AND q.course_id = ?
            AND q.last_end_observation < ? AND (q.retry_after IS NULL OR q.retry_after <= ?)
            AND q.leg IN (SELECT value FROM json_each(?))
            AND NOT EXISTS (SELECT 1 FROM json_each(q.required_caps) r WHERE json_extract(?, '$.' || json_quote(r.value)) IS NULL)
            AND NOT EXISTS (SELECT 1 FROM ticket_bars b JOIN runner_tags t ON t.tag = b.tag
-             WHERE b.ticket_id = q.ticket_id AND b.leg = q.leg AND t.runner_id = ?)
-           ${skipExpedited?.has(key) ? `AND -(${expedite}) = 0` : ''} ${after}
-         ORDER BY ${order}
-         LIMIT ?${page > 0 && !prior ? ' OFFSET ?' : ''}`,
+             WHERE b.ticket_id = q.ticket_id AND b.leg = q.leg AND t.runner_id = ?)`;
+      const skip = skipExpedited?.has(key);
+      const offset = page > 0 && !prior;
+      const limit = offset ? 'LIMIT ? OFFSET ?' : 'LIMIT ?';
+      const ownOrder = '-q.expedite, q.to_end, q.rank IS NULL, COALESCE(q.rank, 0), COALESCE(q.ready_since, -1), q.ticket_id';
+      const expedite = 'CASE WHEN q.expedite > 0 THEN 2 WHEN u.expedite_from IS NOT NULL THEN 1 ELSE 0 END';
+      const rank = 'COALESCE(u.rank, q.rank)';
+      const inheritedOrder = `-(${expedite}), q.to_end, ${rank} IS NULL, COALESCE(${rank}, 0), COALESCE(q.ready_since, -1), q.ticket_id`;
+      // Only groups with inheritance sort joined keys; all others keep the index walk.
+      const sql = g.inherits
+        ? `SELECT q.ticket_id AS id, q.repository_id, q.course_id, ${expedite} AS expedite,
+                  q.to_end, ${rank} AS rank, q.ready_since
+           FROM ready_tickets q INDEXED BY ready_tickets_order
+           LEFT JOIN inherited_urgency u ON u.ticket_id = q.ticket_id
+           ${eligible} ${skip ? `AND -(${expedite}) = 0` : ''}
+           ${cursor ? `AND (${inheritedOrder}) > (?, ?, ?, ?, ?, ?)` : ''}
+           ORDER BY ${inheritedOrder} ${limit}`
+        : `SELECT q.ticket_id AS id, q.repository_id, q.course_id, 2 * q.expedite AS expedite,
+                  q.to_end, q.rank, q.ready_since
+           FROM ready_tickets q INDEXED BY ready_tickets_order
+           ${eligible} ${skip ? 'AND -q.expedite = 0' : ''}
+           ${cursor ? `AND (${ownOrder}) > (?, ?, ?, ?, ?, ?)` : ''}
+           ORDER BY ${ownOrder} ${limit}`;
+      const tail = cursor && !g.inherits ? [cursor[0] / 2, ...cursor.slice(1)] : cursor;
+      const result = this.rows<Omit<Candidate, 'n' | 'r9' | 'weight'>>(sql,
         g.repository_id, g.course_id, g.observation, this.c.now(),
-        JSON.stringify(filters.allowed), filters.caps, w.id, ...(tail ?? []), size, ...(page > 0 && !prior ? [page * size] : []));
+        JSON.stringify(filters.allowed), filters.caps, w.id, ...(tail ?? []), size, ...(offset ? [page * size] : []));
       const found = result.map((r, i) => ({ ...r, weight: g.weight, r9, n: page * size + i + 1 }));
       rememberCandidatePage(pages, key, found);
       out.push(...found);
