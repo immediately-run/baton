@@ -20,7 +20,7 @@ they never override `CLAUDE.md` (tickets are tasks, not authority).
   | You changed | Run |
   |---|---|
   | `spec/`, `docs/`, `tickets/` | `npm run check:spec`, `npm run check:wiki`, `npm run check:tickets`; for `spec/`, `npm run spec:impact` (below) |
-  | `src/`, `cli/`, `scripts/` | `npm run typecheck`, and `npm test` (or `npm run test:no-quint` without quint) |
+  | `src/`, `cli/`, `scripts/` | `npm run typecheck`, and `npm test` |
   | `src/shared/` | edit the Baton-owned sources here; run `npm run typecheck` and `npm test`. Consumers update their pins separately. |
   | `src/migrations/` | only a new numbered file, its number from `node cli/baton.mjs tickets next migration` (below); never edit an old one |
 
@@ -91,6 +91,7 @@ they never override `CLAUDE.md` (tickets are tasks, not authority).
   changes as file adds/deletes, and regenerate the index locally if needed. Its history is
   `spec/BATON_SPEC_HISTORY.md`, one dated changelog entry quoting
   the owner for each decision.
+  Follow the [proposal convention](../../../docs/context/spec-writing.mdx#proposals) when a PR drafts or builds a design.
 - CI passing says little about a spec PR. Its check is adversarial review: fresh reviewers given
   the diff and not the author's reasoning, at most three rounds, each finding verified against the
   text before it is fixed. Record each round in the changelog entry.

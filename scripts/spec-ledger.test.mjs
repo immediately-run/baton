@@ -26,8 +26,8 @@ describe('spec ledger (R-BTN-30)', () => {
     }
   });
 
-  it('requires a source citation for a built rule, not a citation in a test, model, or document', () => {
-    const evidence = ['test/unit/one.test.ts', 'model/baton.qnt', 'src/README.md'].map((path) => [path, 'R-BTN-1']);
+  it('requires a source citation for a built rule, not a citation in a test or document', () => {
+    const evidence = ['test/unit/one.test.ts', 'src/README.md'].map((path) => [path, 'R-BTN-1']);
     const pending = new Set(['S-BTN-907', 'S-BTN-908']);
     const check = () => ledgerProblems(ruleLedger(SPEC, evidence), new Set(), pending, pending);
     expect(check()).toEqual(['R-BTN-1 is built but no source file cites it']);
