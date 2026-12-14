@@ -6621,3 +6621,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the owner's "Yes" of about 08:50 covered landing the bundle refresh on green CI and filing the ticket.
 - **Resolution:** CI was green on both and no merge leg ran. Merged #908 as cfa955611 and #907 as d1769241d, four seconds apart, so that main moved once for the running tests. Claims made from now on give implement and fix legs the new bundle instructions.
 - **Autonomous handling:** none: the owner lands a refresh by design.
+
+## 2026-12-14 09:45 — B-427's next fix told to push before it asks
+
+- **Host:** vltava2
+- **Tickets:** B-427 (#699)
+- **Why it was needed:** the fix on vltava2 ended `cannot-finish:spec` at 09:43 with a question for the owner and nothing pushed, the fourth such fix in a row. The ticket waits on `decide-1`: whether B-529's exact-head test waiver applies only before the first review, or also before the merge.
+- **Resolution:** posted on #699 that the next fix resolves the conflicts and pushes before it asks, and that the write-contract question is answered. `decide-1` is put to the owner, not answered. This end did not use the last attempt: the ticket is waiting for a person, not held.
+- **Autonomous handling:** a fix leg should push finished, checked work before it ends on a question; no ticket yet.
