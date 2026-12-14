@@ -42,7 +42,7 @@ The sync (`src/defaults/sync.ts`) and the review stub (`src/defaults/stub-runtim
 
 ### Exit criteria
 
-- A test: a `create-pr` course file with `review.max_runs: 8` makes round 3's `changes` verdict queue `fix` and round 8's queue `decide`, with no `review-defaults.json` present.
+- A test: a `create-pr` course file with `review.max_runs: 8` makes round 3's `changes` verdict queue `fix` and round 8's queue the course's last-round leg (`adjudicate` today; `decide` once B-524 lands), with no `review-defaults.json` present.
 - A test: a course file with no `review.max_runs` fails the sync with the course file's path in the message.
 - A test: `init` writes no `review-defaults.json`; `--check` reports one left behind, in both cases above.
 - `grep -r review-defaults src .baton` finds nothing; `baton repo init --check` is clean here; `npm test`, `npm run typecheck` and `npm run check:wiki` green; each behaviour change names its scenario.
@@ -64,3 +64,5 @@ _2026-12-06: available, https://github.com/immediately-run/baton/pull/698._
 _(2026-12-06: rules re-read: R-BTN-131)_
 
 _(2026-12-06: rules re-read: R-BTN-63)_
+
+_(2026-12-14: the round-8 `decide` assertion moved to [B-524](B-524.mdx) at the owner's word (2026-12-13, answering `fix-question-10` with `fix`, on #698): B-524's item 1 owns the last-round `decide` routing, so B-428 asserts today's `adjudicate` from the stub and the sync and no longer waits for B-524.)_

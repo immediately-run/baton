@@ -946,7 +946,8 @@ describe('baton repo init, through the built CLI', () => {
       vi.stubEnv('GIT_CONFIG_VALUE_0', 'https://github.com/fixture/course.git');
       mkdirSync(join(upstream, course, 'legs'), { recursive: true });
       mkdirSync(join(home, course), { recursive: true });
-      copyFileSync(join(ROOT, '.baton/courses/standard-create-pr/legs/review.mjs'), join(upstream, course, 'legs/review.mjs'));
+      // B-598: the committed bundles may lag a ticket PR; build the stub from this checkout.
+      await writeStub(builtIn('create-pr')!, 'review', join(upstream, course, 'legs/review.mjs'));
       const graph = JSON.parse(readFileSync(join(ROOT, '.baton/courses/standard-create-pr/course.json'), 'utf8'));
       const agent = join(dir, 'agent.sh');
       writeFileSync(agent, '#!/bin/sh\necho changes\n', { mode: 0o755 });
@@ -2162,7 +2163,9 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
           expect(readFileSync(join(repo, courseDir, 'legs', leg), 'utf8'), `${name} ${leg}`).not.toMatch(/\b(?:max_runs\s*:|DEFAULT_CREATE_PR_REVIEW_ROUNDS\s*=)\s*\d/);
         }
         const file = join(scratch, `${name}.mjs`);
-        copyFileSync(join(repo, courseDir, 'legs', 'review.mjs'), file);
+        // B-598: the committed bundles may lag a ticket PR; run the stub this checkout builds.
+        if (name === 'checked-in') await writeStub(builtIn('create-pr')!, 'review', file);
+        else copyFileSync(join(repo, courseDir, 'legs', 'review.mjs'), file);
         const stub = await load(file);
         expect(await stub.run({ ...ctx, run: 3 }), name).toEqual(changes);
         expect(await stub.run({ ...ctx, run: bound - 1 }), name).toEqual(changes);
