@@ -1,0 +1,92 @@
+---
+title: "Draft — the hq thin slice: ten tickets through the factory in a week (2026-12-14)"
+description: A draft definition of Release 1's proof, written by a cloud session for the owner to amend. It proposes the ten tickets, what must be true before the first one starts, what is measured, and when the slice counts as passed or is stopped.
+tags: [plans]
+order: 66
+---
+
+This is a draft by a Claude Code cloud session, at the owner's request on 2026-12-14. Nothing
+here is decided. It follows [what Release 1 is](release-1-scope-2026-12-14.mdx).
+
+## What the slice proves
+
+That the factory can build immediately.run with little of the owner's attention: ten real
+tickets go from `filed` to `merged` through Baton's course on the runner hosts within one week,
+under stage 1 trust.
+
+## The finding that shapes it
+
+`hq` cannot supply ten suitable tickets by itself. Of its 136 tickets, 19 are reachable without
+an operator prerequisite and about nine fit. All belong to two projects the owner has not
+started (the docs decomposition and the Cloudflare migration), and none is small work in an app
+repository. That work is in the docs roadmap (`R3-n` items), which is not a Baton arena.
+
+## The ten tickets proposed
+
+Five from `hq`, five roadmap items filed into `hq` as new `IR-n` tickets.
+
+| # | Ticket | Repository | Kind | Why |
+|---|---|---|---|---|
+| 1 | IR-14 | site-main and backend | small feature | Ready now; a test per adapter |
+| 2 | IR-15 | site-main | bug fix | One repository, a named unit test |
+| 3 | IR-16 | backend | guard and fence | Tests plus a fence check |
+| 4 | IR-7 | docs | spec change | Ready now; exit is a `grep`; wide (about 50 files) |
+| 5 | IR-8 | docs | spec change | One file; follows IR-7 |
+| 6 | R3-1305 | site-main | test fix | Very small; a good first ticket |
+| 7 | R3-1405 | site-main | bug fix | A reproducing test that fails on `main` |
+| 8 | R3-1277 | grove | bug fix | Three named test files |
+| 9 | R3-1199 | grove | feature | A contract test from the export map |
+| 10 | R3-1409 | docs | check | A self-test and a `git grep` |
+
+- **Reserves:** IR-17, IR-9, R3-1380 (needs exit criteria written first), R3-1411 (tier `critical`).
+- **Left out on purpose:** anything that needs an npm publish (every SDK item), a live browser
+  drill, a deploy, a cloud console, or a change to repository protection (IR-1, IR-3).
+- **Order:** R3-1305 first, alone, as the smoke test. Then the two `hq` lanes and the roadmap
+  items in parallel.
+
+## What must be true before the first ticket starts
+
+1. **The owner starts the Cloudflare migration**, or rows 1–5 are replaced by the reserves and
+   more roadmap items. IR-7 and IR-14 are that project's first tickets.
+2. **A runner serves `hq`.** Today none does; the three live runners are in the `baton` arena.
+3. **`hq` runs a course the runners can run.** It pins `create-pr` version 1; the runners
+   advertise 5 and 7. B-610 should land first, so a course change no runner can run is refused.
+4. **`hq` names its code repositories** (docs, site-main, backend, grove) in its policy, and a
+   pull request in one of them is seen by the sync. This is unproven for `hq`.
+5. **The gate for a pull request outside `hq` is that repository's own CI.** `hq` has no
+   `package.json`, so the course's own test leg has nothing to run there.
+6. **The forge secret for dispatch is set and the sync is current** (`hq` shows
+   `forge_secret_missing`, and its sync client is behind the recommended one).
+7. **The five roadmap items are filed in `hq`** as new `IR-n` tickets with their exit criteria
+   copied in, and marked taken in the docs roadmap so no session works them there.
+8. **The owner is told of a decision when it opens.** Today Baton has no owner channel, and a
+   decision waited four hours on 2026-12-14 before it was found.
+
+## What is measured
+
+Per ticket, from Baton's record (the `factory-performance` skill reads it):
+
+- time from the first claim to the merge, and leg-minutes spent;
+- legs run, and review rounds;
+- owner touches: decisions answered, hand merges, holds;
+- interventions logged in `docs/interventions.mdx`.
+
+## Passed, failed, stopped
+
+These thresholds are the session's proposal.
+
+- **Passed:** at least 8 of the 10 merge within seven days of the first claim, each merged by a
+  leg, with no more than one owner decision per ticket on average and no ticket past four
+  review rounds.
+- **Failed, and worth a review:** fewer than 6 merge, or the owner's touches average more than
+  two per ticket.
+- **Stopped at once:** a leg changes something outside its ticket's repositories, a credential
+  reaches an agent's context, or a course or host change blocks every claim, as on 2026-12-14.
+
+## For the owner
+
+1. Start the Cloudflare migration for this, or keep the slice to roadmap items?
+2. File the five roadmap items as new `IR-n` tickets, or move them with their `R3-n` ids?
+   New ids avoid the open question of whether `hq`'s sync accepts a legacy id.
+3. Are the pass and fail thresholds the right ones?
+4. Which host serves `hq`: one of the two existing hosts, or a third?
