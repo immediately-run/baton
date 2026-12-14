@@ -2014,9 +2014,9 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       const after = (station: string, option: string, ref = `question:gate-question:1:${digest}`) => ({ ...gateCtx, claim: { station },
         snapshot: { sha: main, path: [{ leg: 'decide', reached: station }] },
         inputs: [{ name: 'answer', from_leg: 'decide', schema: 'std:decision@1', value: { option, ref } }] });
-      // B-427: no gate runs at fixed; the waiver is read at the pre-merge gate (B-529's decide-1 is open).
+      // B-427: no gate runs at fixed, and only the first-review gate can honor a waiver.
       await expect(stub.run(after('fixed', 'waive-tests'))).rejects.toThrow('the run-tests gate runs at pr-open, reviewed or adjudicated');
-      expect(await stub.run(after('reviewed', 'waive-tests'))).toEqual({ reached: 'reviewed', next: 'merge', tests: 'waived' });
+      expect(await stub.run(after('reviewed', 'waive-tests'))).toMatchObject({ reached: 'reviewed', next: 'decide', outputs: [{ name: 'gate-unavailable' }] });
       expect(await stub.run(after('reviewed', 'retest', 'question:gate-question:1'))).toMatchObject({ reached: 'reviewed', next: 'decide' });
       expect(await stub.run(after('adjudicated', 'accept', 'question:gate-question:1'))).toMatchObject({ reached: 'adjudicated', next: 'decide' });
       const merge = await load(join(root, '.baton', 'courses', 'create-pr', 'legs', 'merge.mjs'));
@@ -2043,26 +2043,26 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
         throw new Error(`unexpected forge request: ${url}`);
       });
       vi.stubGlobal('fetch', checks);
-      const waived = withSibling(after('reviewed', 'waive-tests'));
+      const waived = withSibling(after('pr-open', 'waive-tests'));
       const waivedMerge = { ...withSibling(mergeCtx), leg: 'merge' };
       expect(await stub.run(waived)).toMatchObject({ next: 'fix', tests: 'waived' });
       const redPreflight = await merge.run(waivedMerge);
-      expect(redPreflight).toMatchObject({ next: 'fix', suspend: true });
+      expect(redPreflight).toMatchObject({ next: 'decide', suspend: true, outputs: [{ name: 'merge-question' }] });
       expect(await merge.close(waivedMerge, redPreflight)).toBeNull();
       for (const pending of [['success', null], []]) {
         conclusions = pending;
         expect(await stub.run(waived)).toMatchObject({ next: null, suspend: true, tests: 'waived' });
         const pendingPreflight = await merge.run(waivedMerge);
-        expect(pendingPreflight).toMatchObject({ next: null, suspend: true });
+        expect(pendingPreflight).toMatchObject({ next: 'decide', suspend: true, outputs: [{ name: 'merge-question' }] });
         expect(await merge.close(waivedMerge, pendingPreflight)).toBeNull();
       }
       conclusions = ['success', 'neutral', 'skipped'];
-      expect(await stub.run(waived)).toMatchObject({ next: 'merge', tests: 'waived' });
-      expect(await stub.run(withSibling(mergeCtx))).toMatchObject({ next: 'merge', tests: 'waived' });
+      expect(await stub.run(waived)).toMatchObject({ next: 'review', tests: 'waived' });
+      expect(await stub.run(withSibling(mergeCtx))).toMatchObject({ next: 'decide', outputs: [{ name: 'gate-unavailable' }] });
       vi.stubGlobal('fetch', vi.fn(async () => Response.json(pulls)));
 
       pulls[1].head.sha = main;
-      expect(await stub.run(after('reviewed', 'waive-tests'))).toMatchObject({ next: 'decide', outputs: [{ name: 'gate-question', value: { heads: [heads[0], `example/home#2@${main}`] } }] });
+      expect(await stub.run(after('pr-open', 'waive-tests'))).toMatchObject({ next: 'decide', outputs: [{ name: 'gate-question', value: { heads: [heads[0], `example/home#2@${main}`] } }] });
       const askedAgain = await merge.run(mergeCtx);
       expect(askedAgain).toMatchObject({ reached: 'adjudicated', next: 'decide', outputs: [{ name: 'merge-question' }] });
       expect(await merge.close(mergeCtx, askedAgain)).toBeNull();
