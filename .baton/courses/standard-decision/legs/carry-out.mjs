@@ -3328,18 +3328,6 @@ var bad = (field2, why) => {
   throw new BatonError("invalid-params", `${field2}: ${why}`);
 };
 var isObj2 = (v) => !!v && typeof v === "object" && !Array.isArray(v);
-var OUTSIDE_NEEDS_MAX = 32;
-function checkLegNeeds(v) {
-  if (!Array.isArray(v) || !v.length || v.length > OUTSIDE_NEEDS_MAX) {
-    return bad("needs", `must contain 1 to ${OUTSIDE_NEEDS_MAX} outside needs`);
-  }
-  return Array.from(v, (n, i) => {
-    if (!isObj2(n) || Object.keys(n).some((key) => key !== "kind" && key !== "text") || !checkOutsideNeed(n.kind === "release" ? { ...n, met: false } : n)) {
-      return bad(`needs[${i}]`, "must be a person or exact release need with bounded plain text and no met field");
-    }
-    return n;
-  });
-}
 var NPM_NAME = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
 var RELEASE_VERSION = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?(?:\+[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?$/;
 var GO_DOMAIN = /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/;
@@ -7050,15 +7038,6 @@ ${reviewedHeads.map(({ pr, head }) => `${pr} ${head}`).join("\n")}
           }
         }
         const need = /^need-declared (.+)$/.exec(lastLine(out));
-        const posted = /^need (person|release):(.+)$/.exec(lastLine(out));
-        if (course === "create-pr" && leg === "implement" && ctx.claim?.station && !conclusion && posted) {
-          try {
-            const needs = checkLegNeeds([{ kind: posted[1], text: posted[2].trim() }]);
-            return { suspend: true, reached: ctx.claim.station, next: leg, needs };
-          } catch (e) {
-            throw new LegError("error.contract-output", e.message);
-          }
-        }
         if (canInteract && leg === "implement" && !conclusion && need) {
           verifyNeedDeclaration(ctx, ticketText, need[1], legRun);
           return { suspend: true, reached: "filed", next: "implement", detail: "Outside need declared on the default branch." };
