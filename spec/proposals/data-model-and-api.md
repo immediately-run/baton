@@ -250,7 +250,7 @@ Design: [the `out-of-course` finding](security.md#12-a-control-path-changed-outs
 ## Other reads and owner routes
 
 Routes §14 named that Baton does not serve. The owner's route and adopt are B-38's and
-[the owner's ticket adopt](ticket-adopt.md) (B-120); the others are the owner-key and reader
+[the owner's ticket adopt](ticket-adopt.md) (B-447); the others are the owner-key and reader
 surfaces of actions the dashboard or the heartbeat serves today.
 
 - `events.kind` also holds `history-adopted`, also a `ticket_history` row
