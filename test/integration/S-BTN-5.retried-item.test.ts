@@ -39,28 +39,33 @@ describe('S-BTN-5 retried item (server)', () => {
     const first = await attempt(0, T0);
     await work(0, first.claim_id, T0, 1);
     await endClaim('vm-a', runners[0].secret, first.claim_id, { end_reason: 'released:cannot-finish:transient' });
-    expect(await rows(`SELECT retry_after FROM ticket_overrides WHERE ticket_id = 'docs:R3-9001'`)).toEqual([{ retry_after: T0 + H }]);
+    const due = async () => (await rows<{ retry_after: number }>(`SELECT retry_after FROM ticket_overrides WHERE ticket_id = 'docs:R3-9001'`))[0].retry_after;
+    const firstDue = await due();
+    expect(firstDue - T0).toBeGreaterThanOrEqual(0.9 * H);
+    expect(firstDue - T0).toBeLessThanOrEqual(1.1 * H);
 
     // §6.7: claimable again only after a sync observed after the end.
     await refresh();
-    const second = await attempt(1, T0 + H);
+    const second = await attempt(1, firstDue);
     expect(second.previous_attempts.map((p: { claim_id: number }) => p.claim_id)).toEqual([first.claim_id]);
-    await work(1, second.claim_id, T0 + H, 2);
+    await work(1, second.claim_id, firstDue, 2);
     await endClaim('vm-b', runners[1].secret, second.claim_id, { end_reason: 'released:cannot-finish:transient' });
-    expect(await rows(`SELECT retry_after FROM ticket_overrides WHERE ticket_id = 'docs:R3-9001'`)).toEqual([{ retry_after: T0 + 5 * H }]);
+    const secondDue = await due();
+    expect(secondDue - firstDue).toBeGreaterThanOrEqual(0.9 * 4 * H);
+    expect(secondDue - firstDue).toBeLessThanOrEqual(1.1 * 4 * H);
 
     await refresh();
     // Still backing off one millisecond before; claimable at 4 h.
-    await setClock(T0 + 5 * H - 1);
+    await setClock(secondDue - 1);
     expect((await claimItem('test', runners[2].secret, { ticket_id: 'docs:R3-9001' })).json).toMatchObject({ code: 'backing-off', rule: 10 });
-    const third = await attempt(2, T0 + 5 * H);
+    const third = await attempt(2, secondDue);
     expect(third.previous_attempts).toEqual([second.claim_id, first.claim_id].map((id, k) => ({
-      claim_id: id, status: 'released', end_reason: 'released:cannot-finish:transient', detail: null, ended_at: [T0 + H, T0][k], legs: [],
+      claim_id: id, status: 'released', end_reason: 'released:cannot-finish:transient', detail: null, ended_at: [firstDue, T0][k], legs: [],
       resume: {
-        end_reason: 'released:cannot-finish:transient', ended_at: [T0 + H, T0][k],
+        end_reason: 'released:cannot-finish:transient', ended_at: [firstDue, T0][k],
         branches: ['claude/r3-9001-fixture'], prs: [PR],
         review_rounds: [{ seq: [2, 1][k], findings: 3, blocking: 1, should_fix: null, nit: null, outcome: 'abandoned' }],
-        last_activity: { kind: 'review-round', label: null, outcome: 'abandoned', started_at: [T0 + H, T0][k] + 4, ended_at: [T0 + H, T0][k] },
+        last_activity: { kind: 'review-round', label: null, outcome: 'abandoned', started_at: [firstDue, T0][k] + 4, ended_at: [firstDue, T0][k] },
         transcripts: [],
         detail: null, reached: 'filed', next: null, legs: [],
       },

@@ -120,7 +120,7 @@ Designs for this section that are not built are on the proposal page
   | `asks`, `expires` | leg | for `kind: person`: who answers, and when and where the leg arrives unanswered | R-BTN-116 |
   | `answer_source` | leg | for `kind: person`: require a direct answer | R-BTN-116 |
   | `options` | leg | for `kind: person`: `[{id, reached, grants?}]`, its options when the ticket source posts none; `grants` lists runner legs of the course; each `id` unique (§12.3's decision-id rule) and each `reached` in its `to` | R-BTN-116 |
-  | `question_from` | leg | for `kind: person`: a list of `{output, option?}`, the outputs its question may be built from, in order, and for each the one of its `options` the output's entries replace, if any | R-BTN-116 |
+  | `question_from` | leg | for `kind: person`: an ordered list of `{leg, output, option?, scoped_option?}`, the producing legs and outputs its question may be built from | R-BTN-116 |
   | `max_runs` | leg | how often one ticket may run it without a person | R-BTN-63 |
   | `max_queue` | leg | queue depth that raises a warning | R-BTN-79 |
   | `version`, `inputs`, `outputs` | leg | its contract | R-BTN-82 |
@@ -532,7 +532,7 @@ Designs for this section that are not built are on the proposal page
     R-BTN-116) — is checked the same way when its attestation is accepted.
   - A leg whose work is only a side effect arrives at a station with no `entry`, or with one
     `std:effect@1` requirement.
-- **R-BTN-110 (standard output formats are a shared library, not core).** `status: partly B-356 B-521` Baton ships beside its
+- **R-BTN-110 (standard output formats are a shared library, not core).** `status: partly B-356 B-484 B-487 B-521` Baton ships beside its
   CLI a library of `std:` schemas, each with a view (R-BTN-112); to core a `std:` id is a string
   with a digest.
 
@@ -546,7 +546,10 @@ Designs for this section that are not built are on the proposal page
   | `std:object@1` | `{uri, digest, media_type, size}` |
   | `std:url@1` | `{url}`, under R-BTN-92's link rule |
   | `std:effect@1` | `{kind, ref?, at}` |
+  | `std:roster@1` | `{host, source, members: [<forge user id>]}`, the repository's roster (R-BTN-66; not built, B-484) |
+  | `std:notified@1` | `{entry, told: [<person>], unreachable: [<person>]}`, delivery results with no channel or address (R-BTN-209; not built, B-487) |
   | `std:decision@1` | `{id, leg, option, reached, ref?, answered_by?, commit?}`, a person's answer (R-BTN-116) |
+  | `std:head-question@1` | `{question, heads}`: a person's question with a bounded list of named commit heads for a scoped option (R-BTN-116) |
   | `std:review-question@1` | `{finding, question, options, recommended}`: bounded display text and the zero-based index of the recommended option; see [the standard courses](../../docs/standard-courses.mdx) |
   | `std:owner-question@1` | `{question, finding?}`: bounded display text, a leg's question for a person's leg whose options are the course's (R-BTN-116) |
   | `std:ticket-dependency@1` | `{ticket, evidence}`: a local ticket id and bounded one-line evidence of a missing prerequisite; retiring with `suspend_output` (B-564) |

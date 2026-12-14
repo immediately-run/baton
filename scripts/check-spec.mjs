@@ -23,6 +23,10 @@
 // - every scenario has a test or a file in spec/scenarios-pending/ (R-BTN-30, B-276); the list
 //   only shrinks against the default branch, except that a new entry may be
 //   `{ "id": "S-BTN-n", "ticket": "B-n" }` naming an open ticket in tickets/ that builds it.
+// - each scenario is its own file, spec/scenarios/S-BTN-n.md (B-608): no part holds a row of
+//   §15's Scenarios table, every file parses and its title names its file's id, and no id is
+//   in two files (scripts/lib/scenarioFiles.mjs). The scenarios are read with their generated
+//   table back under §15, as before.
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join, dirname, resolve } from 'node:path';
@@ -31,6 +35,7 @@ import { patchNotes } from './spec-tools.mjs';
 import { joinParts, layoutProblems, specParts, SPEC_DIR } from './spec-files.mjs';
 import { stripFrontmatter } from './lib/stripFrontmatter.mjs';
 import { basePending, citedIds, codeTexts, definedIds, fileScenario, isMainPush, ledgerProblems, pendingBaseRef, readPending, ruleLedger, scenarioIds } from './spec-ledger.mjs';
+import { readScenarioFiles, tableScenarios, withScenarioTable } from './lib/scenarioFiles.mjs';
 
 export { citedIds, definedIds, fileScenario, scenarioIds };
 import { exceptionProblems, newExceptionProblems, openTickets, priorExceptions } from './lib/check-exceptions.mjs';
@@ -185,6 +190,12 @@ export function check(spec, code, tickets, history = '', testNames = [], allowed
   return problems;
 }
 
+/** B-608: a row of §15's Scenarios table in a part is a scenario out of its file. */
+export function scenarioRowProblems(parts) {
+  return parts.flatMap((p) => tableScenarios(p.text).map((r) =>
+    `${p.path}:${r.line + 1 + (p.offset ?? 0)}: ${r.id} is a row of §15's Scenarios table; a scenario is its own file, spec/scenarios/${r.id}.md (B-608)`));
+}
+
 function* sectionPairs(text) {
   const visible = text.replace(/\[([^\][\n]*)\]\([^\n)]*\)/g, '$1').replace(/[`*_]/g, '');
   // Strip source comment leaders so a wrapped pair in code is checked like one in prose.
@@ -235,7 +246,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { defaultPages, specTargets } = await import('./link-spec-refs.mjs');
   // The spec is spec/BATON_SPEC/'s parts joined (B-179); spec/BATON_SPEC.md is their generated index.
   const parts = specParts(REPO);
-  const spec = joinParts(parts);
+  const { scenarios: scenarioFiles, problems: scenarioFileProblems } = readScenarioFiles(REPO);
+  const spec = withScenarioTable(joinParts(parts), scenarioFiles);
   const code = readSpecCode(REPO);
   const read = (p) => readFileSync(join(REPO, p), 'utf8');
   const ticketIds = (dir) => readdirSync(join(REPO, dir)).filter((n) => n.endsWith('.mdx')).map((n) => n.slice(0, -4));
@@ -261,6 +273,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     }),
   ));
   const problems = check(spec, code, tickets, history, testNames, PATCH_NOTES_ALLOWED, { ...exceptions, ...migrations }, retired);
+  problems.push(...scenarioFileProblems, ...scenarioRowProblems(parts));
   // check() owns citation matching; validate against the independently committed ceiling here.
   problems.push(...newExceptionProblems('retired rule citation', exceptions, priorExceptions(REPO, file)));
   problems.push(...newExceptionProblems('retired migration citation', migrations, priorMigrations));

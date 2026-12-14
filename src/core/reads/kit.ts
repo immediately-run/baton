@@ -134,7 +134,7 @@ export function cursorKey(cx: Pick<ReadCtx, 'sql' | 'store' | 'config'> & { core
   return cx.sql<{ value: string }>(`SELECT value FROM baton_settings WHERE key = 'cursor_key'`)[0].value;
 }
 
-export type CursorPrincipal = ReadPrincipal | { kind: 'sync'; role: 'mirror'; cred: string; repository: string };
+export type CursorPrincipal = ReadPrincipal;
 type CursorCall = Pick<ReadCall, 'url'> & { action: { id: string }; principal: CursorPrincipal };
 type CursorCtx = Parameters<typeof cursorKey>[0];
 
@@ -143,8 +143,7 @@ function bindingOf(call: CursorCall): CursorBinding {
   const query: Record<string, string> = Object.create(null);
   for (const [k, v] of call.url.searchParams) if (k !== 'cursor' && !Object.hasOwn(query, k)) query[k] = v;
   query[''] = call.url.pathname;
-  const p = call.principal;
-  const caller = p.kind === 'sync' ? JSON.stringify([p.kind, p.role, p.cred, p.repository]) : callerKey(p);
+  const caller = callerKey(call.principal);
   return { caller, action: call.action.id, query };
 }
 

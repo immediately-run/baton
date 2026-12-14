@@ -25,7 +25,8 @@
 // its subsections and the rules each defines, and the file of every scenario and gate); the anchor
 // is `headingId` of that heading as read from the section's file — the function Grove's heading
 // anchors use (@immediately-run/mdx-plugins). A scenario or gate links to its file's `Scenarios` or
-// `Gates` heading. A `§` or an id the index does not list (an old number like `§2f`, a third level,
+// `Gates` heading; a scenario, a file of its own under spec/scenarios/ with no heading (B-608),
+// links §15's `Scenarios`. A `§` or an id the index does not list (an old number like `§2f`, a third level,
 // a retired rule) is reported and left as it is, never guessed. Text in code, in a link, in an expression or in the frontmatter is not touched.
 // A second run changes nothing. Archived tickets (`tickets/archive/`) and the dated reviews
 // (`docs/review/`) are history, cited in the numbering of their day, and are not rewritten.
@@ -36,6 +37,7 @@ import { createProcessor } from '@mdx-js/mdx';
 import { headingId } from '@immediately-run/mdx-plugins';
 import { frontmatterBlock } from './lib/stripFrontmatter.mjs';
 import { indexText, specParts, SPEC_FRONT, SPEC_INDEX } from './spec-files.mjs';
+import { SCENARIOS_DIR, VERIFICATION_PART, readScenarioFiles } from './lib/scenarioFiles.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const processor = createProcessor();
@@ -60,7 +62,7 @@ const ID = /[RSG]-BTN-\d+/g;
  *  heading }. The index names each section's file, its subsections and the rules defined in each,
  *  and each scenario's and gate's file; the heading and its anchor are read from that file. */
 export function specTargets(root = REPO) {
-  const text = indexText(specParts(root));
+  const text = indexText(specParts(root), undefined, readScenarioFiles(root).scenarios);
   const wanted = new Map(); // number → file
   const ruleAt = new Map(); // rule id → number
   const rowAt = new Map(); // scenario or gate id → file
@@ -105,8 +107,10 @@ export function specTargets(root = REPO) {
     if (h) out.set(n, { file: path, id: headingId(h.text), heading: h.text });
   }
   for (const [id, n] of ruleAt) if (out.has(n)) out.set(id, out.get(n));
-  for (const [id, path] of rowAt) {
+  for (const [id, listed] of rowAt) {
     const name = id.startsWith('S') ? 'Scenarios' : 'Gates';
+    // B-608: a scenario's file has no heading to link; its id links §15's Scenarios, as before.
+    const path = listed.startsWith(`${SCENARIOS_DIR}/`) ? VERIFICATION_PART : listed;
     const h = headingsOf(path).find((x) => x.text === name) ?? headingsOf(path).find((x) => x.number);
     if (h) out.set(id, { file: path, id: headingId(h.text), heading: h.text });
   }
