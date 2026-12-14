@@ -6,11 +6,11 @@ function files(root, dir) {
     if (entry.name === 'node_modules' || entry.name.startsWith('.')) return [];
     const path = `${dir}/${entry.name}`;
     if (path === 'src/dashboard/dist') return [];
-    return entry.isDirectory() ? files(root, path) : /\.(?:[cm]?[jt]sx?|qnt|sql|mdx?)$/.test(entry.name) ? [path] : [];
+    return entry.isDirectory() ? files(root, path) : /\.(?:[cm]?[jt]sx?|sql|mdx?)$/.test(entry.name) ? [path] : [];
   });
 }
 
 export function readSpecCode(root) {
-  return ['src', 'test', 'model', 'cli', 'scripts'].flatMap((dir) => files(root, dir))
+  return ['src', 'test', 'cli', 'scripts'].flatMap((dir) => files(root, dir))
     .map((path) => [path, readFileSync(join(root, path), 'utf8')]);
 }

@@ -11,7 +11,7 @@ import { syncOnce } from '../shared/batonSync.mjs';
 import { backoffMs, fixedBackoff } from '../shared/backoff.mjs';
 import { DEFAULT_URL } from '../client/config.mjs';
 import { API_KEY, signingKey } from '../client/sign.mjs';
-import { DEFAULT_BRANCH_PATTERN, REVIEW_DEFAULTS_PATH, readReviewDefault, isReviewRound, matchPatterns, sameRepo as sameRepoName, ticketOwns, type BatonRecord, type PrFact, type StationsResult } from './course-pr';
+import { DEFAULT_BRANCH_PATTERN, isReviewRound, matchPatterns, sameRepo as sameRepoName, ticketOwns, type BatonRecord, type PrFact, type StationsResult } from './course-pr';
 import { defaultRedWait, readHomePrCommits, verifiedMarkers, type RecordedLeg } from './pr-markers';
 import { parseSource, unpinnedWarning } from './course-source';
 import { verificationCause } from './verification-cause';
@@ -286,13 +286,6 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     const raw = JSON.parse(graphFile.read().toString('utf8'));
     rejectRetiredCourseFields(raw, courseFile);
     const { graph, settings } = splitCourseFile(raw as CourseGraph);
-    // B-395: local create-pr takes the review fallback from the same snapshot as its graph.
-    if (c.id === 'create-pr' && graph.legs?.review && graph.legs.review.max_runs == null) {
-      if (!gitText(root, 'ls-tree', '--name-only', at, '--', REVIEW_DEFAULTS_PATH)) {
-        throw new Error(`${courseFile} omits legs.review.max_runs and ${REVIEW_DEFAULTS_PATH} is missing at ${at} — commit an explicit review limit or the fallback file`);
-      }
-      graph.legs.review.max_runs = readReviewDefault(gitRaw(root, 'show', `${at}:${REVIEW_DEFAULTS_PATH}`));
-    }
     graphs.set(c.id, graph);
     courses.push({ ...c, ...effectiveCourseSettings(settings, c) });
   }
@@ -442,6 +435,11 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   for (const c of courses) {
     const src = sources.get(c.id);
     const course = graphs.get(c.id)!;
+    // A home can replace the graph entirely under the same id; with no review leg it has no cap.
+    if (c.id === 'create-pr' && course.legs?.review && course.legs.review.max_runs == null) {
+      const path = c.source ? `.baton/courses/${parseSource(c.source).course}/course.json from ${c.source}` : `${coursePath(c.id)}/course.json at ${at}`;
+      throw new Error(`${path} omits legs.review.max_runs — commit an explicit review limit`);
+    }
     const tickets = result.tickets.filter((t) => t.course_id === c.id);
     // Outside coordinated stores, a custom source can opt into Markdown waits without changing depends_on.
     const startLeg = sourceKind === 'markdown' || settings.batonClosure ? course.start_leg : undefined;

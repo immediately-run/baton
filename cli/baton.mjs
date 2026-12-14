@@ -22,6 +22,7 @@
 //                [--sync-workflow PATH|none] [--ci-identity …]
 //                [--add-owner-key PUB[,…]] [--add-sync-key PUB[,…]] [--remove-sync-key FP[,…]]
 //   baton admin -i KEY repo retire ID [--yes]
+//   baton admin -i KEY repo purge ID [--yes]
 //   baton admin -i KEY grant REPO --key PUB [--hostname H] [--label L] [grant options below]
 //   baton admin -i KEY probe add --key PUB --label L
 //   baton admin -i KEY resource add NAME --scope account|service --schema FILE|JSON    (R-BTN-76)
@@ -333,7 +334,7 @@ Or pass --dev to override, for this checkout's own development.`;
  *  `--yes --dev` still counts. An unknown boolean is read as value-taking, which refuses rather
  *  than bypasses — the safe direction. */
 const GRANT_SWITCHES = ['deliver-interactions', 'no-deliver-interactions'];
-const NO_VALUE_FLAGS = new Set(['transitive', 'available', 'unavailable', 'clear', 'yes', 'json', 'release-holders', 'no-required-bars', 'require-signed-control', 'no-require-signed-control', 'watch', 'all', 'confirm', 'api-keys', 'no-api-keys', 'dry-run', ...GRANT_SWITCHES]);
+const NO_VALUE_FLAGS = new Set(['transitive', 'available', 'unavailable', 'clear', 'yes', 'json', 'release-holders', 'stop-holder', 'no-required-bars', 'require-signed-control', 'no-require-signed-control', 'watch', 'all', 'confirm', 'api-keys', 'no-api-keys', 'dry-run', ...GRANT_SWITCHES]);
 function devFlagPositions(argv) {
   const at = [];
   for (let i = 1; i < argv.length; i++) {
@@ -380,7 +381,7 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
   }
   if ((role === 'ticket' && ['hold', 'unhold', 'expedite'].includes(cmd)) || (role === 'leg' && cmd === 'stop')) {
     const stop = role === 'leg';
-    const { flags, positional } = parseArgs(rest, ['json', ...(stop ? ['yes'] : cmd === 'expedite' ? ['clear'] : [])], [], 1);
+    const { flags, positional } = parseArgs(rest, ['json', ...(stop ? ['yes'] : cmd === 'hold' ? ['stop-holder', 'yes'] : cmd === 'expedite' ? ['clear'] : [])], [], 1);
     const { repository, local } = ticketArg(need(positional[0], 'the ticket'), home);
     const ticket = `${repository}:${local}`;
     const target = `/v1/repositories/${enc(repository)}/tickets/${enc(local)}`;
@@ -389,7 +390,9 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       stopLookup: target, confirm: ask(`stop the leg on ${ticket}?`, flags.yes),
     };
     return { method: 'POST', path: `${target}/overrides`,
-      body: cmd === 'expedite' ? { expedite: !flags.clear } : { hold: cmd === 'hold' } };
+      body: cmd === 'expedite' ? { expedite: !flags.clear } : { hold: cmd === 'hold', ...(flags['stop-holder'] ? { stop_holder: true, confirm: true } : {}) },
+      ...(flags['stop-holder'] ? { confirm: ask(`hold ${ticket} and stop its current holder?`, flags.yes) } : {}),
+    };
   }
   if (role === 'runner' && (cmd === 'status' || cmd === 'wind-down')) {
     const { positional } = parseArgs(rest, ['json'], [], 1);
@@ -541,17 +544,19 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
         if (Object.keys(body).length === 1) throw new Error('baton admin repo set ID names at least one change');
         return { method: 'POST', path: '/v1/admin/repositories', body };
       }
-      if (sub === 'retire') {
+      if (sub === 'retire' || sub === 'purge') {
         const { flags } = parseArgs(more, ['yes'], [], 0);
-        // §12.2: `admin.repo.retire` is destructive — the most final action on the list — so
-        // the CLI asks or takes --yes, and the body carries confirm: true.
+        // §12.2: the CLI asks or takes --yes, and the body carries confirm: true.
         const id = need(target, 'the repository id');
-        return {
+        return sub === 'purge' ? {
+          method: 'POST', path: '/v1/admin/repositories/purge', body: { id, confirm: true },
+          confirm: { question: `purge ${id}? this permanently deletes the retired arena's records and frees its id`, yes: !!flags.yes },
+        } : {
           method: 'POST', path: '/v1/admin/repositories', body: { id, retire: true, confirm: true },
-          confirm: { question: `retire ${id}? everything scoped to it ends — sessions, keys, grants, claims — and its id is never registered again`, yes: !!flags.yes },
+          confirm: { question: `retire ${id}? everything scoped to it ends — sessions, keys, grants, claims — and its id stays reserved until purged`, yes: !!flags.yes },
         };
       }
-      throw new Error('baton admin repos | baton admin repo add|set|retire');
+      throw new Error('baton admin repos | baton admin repo add|set|retire|purge');
     }
     if (cmd === 'grant') {
       const { flags, positional } = parseArgs(rest, GRANT_SWITCHES, GRANT_FLAGS, 1);
