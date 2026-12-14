@@ -1335,6 +1335,50 @@ describe('merge retries and verification against a fake forge', () => {
     expect(gitText(remote, 'rev-parse', branch)).toBe(head);
   });
 
+  it.each([
+    { reason: 'Internal Server Error', end: 'done', attempts: 2 },
+    { reason: 'protected branch hook declined', end: refused, attempts: 1 },
+  ])('S-BTN-439: handles a landing push rejected with $reason', async ({ reason, end, attempts }) => {
+    await approveAndGate();
+    const main = gitText(remote, 'rev-parse', 'main');
+    const head = forge!.pr.head.sha;
+    const bin = join(dir, 'reject-push');
+    const pushes = join(dir, 'pushes');
+    mkdirSync(bin);
+    writeFileSync(join(bin, 'git'), `#!/bin/sh
+if [ "$1" = 'push' ]; then
+  first=no
+  if [ ! -s "$TEST_PUSHES" ]; then first=yes; fi
+  printf '%s\\n' "$*" >> "$TEST_PUSHES"
+  if [ "$first" = yes ]; then
+    printf ' ! [remote rejected] candidate -> main (%s)\\n' "$TEST_PUSH_REFUSAL" >&2
+    exit 1
+  fi
+fi
+exec "$TEST_REAL_GIT" "$@"
+`, { mode: 0o755 });
+    vi.stubEnv('TEST_REAL_GIT', execFileSync('which', ['git'], { encoding: 'utf8' }).trim());
+    vi.stubEnv('TEST_PUSHES', pushes);
+    vi.stubEnv('TEST_PUSH_REFUSAL', reason);
+    vi.stubEnv('PATH', `${bin}:${process.env.PATH}`);
+
+    const { outcome, log } = await run('merge');
+    expect(outcome, log.join('\n')).toMatchObject({ end_reason: end });
+    const commands = readFileSync(pushes, 'utf8').trim().split('\n');
+    expect(commands).toHaveLength(attempts);
+    expect(commands[0].split(' ')).toContain(`--force-with-lease=refs/heads/main:${main}`);
+    expect(new Set(commands).size).toBe(1);
+    expect(forge!.merge.attempts).toBe(0);
+    if (end === 'done') {
+      expect(forge!.pr.state).toBe('closed');
+      expect(commands[0].split(' ').at(-1)).toBe(`${gitText(remote, 'rev-parse', 'main')}:refs/heads/main`);
+      expect(gitText(remote, 'rev-parse', 'main^1', 'main^2').split('\n')).toEqual([main, head]);
+    } else {
+      expect(forge!.pr.state).toBe('open');
+      expect(gitText(remote, 'rev-parse', 'main')).toBe(main);
+    }
+  });
+
   it('S-BTN-439: no write when only the base advances after the gate base read', async () => {
     await approveAndGate();
     const head = forge!.pr.head.sha;
@@ -1357,8 +1401,9 @@ exec "$TEST_REAL_GIT" "$@"
     vi.stubEnv('TEST_ADVANCED', advanced);
     vi.stubEnv('TEST_OLD_BASE', main);
     vi.stubEnv('PATH', `${bin}:${process.env.PATH}`);
-    const previous_attempts = [{ legs: [{ leg: 'run-tests', from: 'reviewed', reached: 'reviewed', evidence: head, outcome: 'finished' }] }];
-    await expect(stub('merge', 'reviewed', true, undefined, 'main', { previous_attempts })).rejects.toThrow('the tested candidate push was not confirmed');
+    const { outcome, log } = await run('merge');
+    expect(outcome, log.join('\n')).toMatchObject({ end_reason: refused });
+    expect(log.join('\n')).toMatch(/git push refused:.*\(stale info\)/);
     expect(forge!.merge.attempts).toBe(0);
     expect(forge!.pr.state).toBe('open');
     expect(forge!.pr.head.sha).toBe(head);

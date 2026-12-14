@@ -31,7 +31,7 @@ export function fetchPrHead(checkout: string, branch: string, oid?: string): str
 }
 
 /** S-BTN-439: land only the tree Baton tested, as a child of the tested default tip. */
-export function landTestedCandidate(checkout: string, branch: string, gate: { base: string; head: string; tested: string; tree: string }) {
+export async function landTestedCandidate(checkout: string, branch: string, gate: { base: string; head: string; tested: string; tree: string }, signal?: AbortSignal) {
   const { base, head, tested, tree } = gate;
   const git = (...args: string[]) => checkoutGit(checkout, ...args);
   const ref = `refs/heads/${branch}`;
@@ -43,8 +43,9 @@ export function landTestedCandidate(checkout: string, branch: string, gate: { ba
   try {
     // A plain push could accept a concurrently advanced base that is already an ancestor
     // through the other parent. Use an explicit lease for equality, not to permit a rewind.
-    git('push', '--no-follow-tags', '--recurse-submodules=no', `--force-with-lease=${ref}:${base}`, 'origin', `${candidate}:${ref}`);
+    await retryPush(() => git('push', '--no-follow-tags', '--recurse-submodules=no', `--force-with-lease=${ref}:${base}`, 'origin', `${candidate}:${ref}`), signal);
   } catch (e) {
+    if (e instanceof LegError || signal?.aborted) throw e;
     throw new LegError('error.transient', `the tested candidate push was not confirmed; verify delivery and retest if the base moved: ${String(e)}`);
   }
 }
