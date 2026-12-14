@@ -6701,3 +6701,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** CI on all four stops at `S-BTN-20 adds to the pending list without a ticket`. The check compares a branch with the current main, and #796 removed S-BTN-20 from the pending list at 19:20. Found by vltava2's supervisor; reproduced here on #916: red alone, green with main merged.
 - **Resolution:** the cause and the remedy posted on the four PRs, so that a fix leg merges main and does not edit the scenario by hand.
 - **Autonomous handling:** compare with the merge base, not with the tip of main. The deploy of 2bcf917ac failed on a similar race (the SQL allowlist).
+
+## 2026-12-14 19:52 — B-370 retried after its third merge attempt
+
+- **Host:** bering
+- **Ticket:** B-370 (#651)
+- **Why it was needed:** its merge leg refused at 19:50, "the default branch moved while testing": B-549 had landed at 19:20. That was the last of three attempts, all lost to a moving main, and Baton held it as `attempts-exhausted`.
+- **Resolution:** condition 1900 answered `retry`. #651 conflicts with main now, so a fix comes next, then a new review.
+- **Autonomous handling:** a refusal because main moved says nothing about the ticket, and could be left out of the count. Two merge legs on one host also ran at once (B-549's and B-370's), which makes one of them lose.
