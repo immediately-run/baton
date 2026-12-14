@@ -78,6 +78,95 @@ export function routeKey(method, path) {
   return `${method} ${path.replace(/\{[^}]*\}/g, '{}')}`;
 }
 
+/** The path prefixes each registry-driven write dispatcher is reached under (src/core/routes/
+ *  index.ts): its branches serve only the routes an action declares there. operatorRoute is
+ *  reached under every surface, so its branches are confined only by their own conditions. */
+const WRITE_ROUTERS = new Map([
+  ['adminRoute', ['/v1/admin/']], ['ownerRoute', ['/v1/owner/']],
+  ['dashboardSessionRoute', ['/v1/ui/']], ['dashboardWriteRoute', ['/v1/ui/']], ['operatorRoute', []],
+]);
+const WRITE_SUBJECTS = new Map([['operatorRoute', 'action.id']]);
+
+/** The routes an action declares: its own, its dashboard's and its legacy aliases. */
+export function declaredRoutes(action) {
+  return [action.http, action.ui?.route, ...(action.legacyHttp ?? [])].filter(Boolean);
+}
+
+/** The declared routes of `action` one dispatch branch serves: those under every path prefix
+ *  its router and its condition confine it to. Aliases one branch serves share its evidence;
+ *  a route handled by another branch must have that branch's own (B-25). */
+export function servedRoutes(action, { prefixes }) {
+  return [...new Set(declaredRoutes(action).filter(({ path }) => prefixes.every((prefix) => path.startsWith(prefix)))
+    .map(({ method, path }) => routeKey(method, path)))];
+}
+
+/** Collect registered writes from the branches that actually dispatch them, each with the path
+ *  prefixes it is confined to (`{ id, prefixes }`). A registry declaration alone is not
+ *  evidence of a handler, and one branch is not evidence for a route another branch handles. */
+export function writeDispatches(source) {
+  const file = ts.createSourceFile('baton.ts', source, ts.ScriptTarget.Latest, true);
+  const dispatches = [];
+  function visit(node, router) {
+    if (ts.isMethodDeclaration(node) || ts.isFunctionDeclaration(node)) router = node.name?.getText(file);
+    const scope = WRITE_ROUTERS.get(router);
+    if (router === 'dashboardWriteRoute' && ts.isSwitchStatement(node) && node.expression.getText(file) === 'hit.action.id') {
+      for (const clause of node.caseBlock.clauses) {
+        if (!ts.isCaseClause(clause)) continue;
+        if (!ts.isStringLiteral(clause.expression)) throw new Error('unsupported dashboard write action id');
+        dispatches.push({ id: clause.expression.text, prefixes: scope });
+      }
+    }
+    function ids(expr, subject) {
+      const test = unwrap(expr);
+      if (ts.isBinaryExpression(test) && test.operatorToken.kind === ts.SyntaxKind.BarBarToken) {
+        return [...ids(test.left, subject), ...ids(test.right, subject)];
+      }
+      if (ts.isBinaryExpression(test) && test.operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken
+        && test.left.getText(file) === subject) {
+        if (!ts.isStringLiteral(test.right)) throw new Error('unsupported write action id');
+        return [test.right.text];
+      }
+      if (ts.isCallExpression(test) && ts.isPropertyAccessExpression(test.expression)
+        && test.expression.name.text === 'includes' && test.arguments[0]?.getText(file) === subject
+        && ts.isArrayLiteralExpression(test.expression.expression)) {
+        return test.expression.expression.elements.map((item) => {
+          if (!ts.isStringLiteral(item)) throw new Error('unsupported write action id');
+          return item.text;
+        });
+      }
+      return [];
+    }
+    function conjuncts(expr) {
+      const test = unwrap(expr);
+      return ts.isBinaryExpression(test) && test.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken
+        ? [...conjuncts(test.left), ...conjuncts(test.right)] : [test];
+    }
+    // `id test && path.startsWith('…')`: the branch serves only the action's routes there.
+    function collect(expr, subject) {
+      const found = [];
+      const prefixes = [...scope];
+      let other = null;
+      for (const part of conjuncts(expr)) {
+        const named = ids(part, subject);
+        if (named.length) found.push(...named);
+        else if (ts.isCallExpression(part) && ts.isPropertyAccessExpression(part.expression) && part.expression.name.text === 'startsWith'
+          && ['url.pathname', 'path', 'p'].includes(part.expression.expression.getText(file))
+          && part.arguments.length === 1 && ts.isStringLiteral(part.arguments[0])) prefixes.push(part.arguments[0].text);
+        else other = part;
+      }
+      if (!found.length) return;
+      if (other) throw new Error(`unsupported write dispatch condition: ${expr.getText(file)}`);
+      for (const id of found) dispatches.push({ id, prefixes });
+    }
+    if (scope && router !== 'dashboardWriteRoute' && ts.isIfStatement(node)) {
+      collect(node.expression, WRITE_SUBJECTS.get(router) ?? 'action?.id');
+    }
+    ts.forEachChild(node, (child) => { visit(child, router); });
+  }
+  visit(file);
+  return dispatches;
+}
+
 /** Read dispatch guards, not comments, frontend forwarding prefixes or action declarations. */
 export function legacyRoutes(source) {
   const file = ts.createSourceFile('baton.ts', source, ts.ScriptTarget.Latest, true);

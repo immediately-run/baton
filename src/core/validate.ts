@@ -1496,6 +1496,7 @@ export function checkGrantMaxClaims(value: unknown): number | undefined {
 export function checkOverride(body: unknown): { expedite?: boolean; hold?: boolean; stop_holder?: boolean } {
   if (!isObj(body)) bad('body', 'must be a JSON object');
   const b = body as Record<string, unknown>;
+  for (const k of Object.keys(b)) if (!['expedite', 'hold', 'stop_holder', 'confirm'].includes(k)) bad(`body.${k}`, 'unknown field');
   for (const k of ['expedite', 'hold', 'stop_holder']) if (b[k] !== undefined && typeof b[k] !== 'boolean') bad(k, 'must be a boolean');
   if (b.expedite === undefined && b.hold === undefined) bad('body', 'names expedite or hold');
   if (b.stop_holder !== undefined && b.hold !== true) bad('stop_holder', 'requires hold: true');
