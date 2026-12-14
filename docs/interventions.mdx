@@ -6593,3 +6593,11 @@ session's commands since 00:00 with this log and with GitHub.
   - Posted the remedy on #832, #703 and #834, and answered `retry` on B-583.
 - **Seen:** with the crash patched out, the check had tried 67 commits without finishing in 400 s. It is too slow for the test gate, not only broken. The script's update of an open refresh PR uses `gh pr edit`, which failed here on GitHub's "Projects (classic)" error; the first opening does not use it.
 - **Autonomous handling:** the check should stop at the first main commit whose generator takes an output path, and name the edited files. No ticket yet; put to the owner.
+
+## 2026-12-14 08:45 — the bundle-check remedy posted on three more PRs
+
+- **Host:** bering
+- **Tickets:** B-504 (#716), B-505 (#715), B-189 (#873)
+- **Why it was needed:** B-504's run-tests and B-514's went red on the bundle check alone (see 08:29). #715 and #873 carry regenerated bundles too, and their tickets are next in the queue.
+- **Resolution:** posted the same remedy on #716, #715 and #873. Nothing answered in Baton.
+- **Autonomous handling:** the refresh, #907, puts this instruction into the fix leg once the owner lands it.
