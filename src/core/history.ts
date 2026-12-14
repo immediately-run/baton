@@ -1,7 +1,7 @@
 // history.ts — each ticket's history and Baton's disagreements with git (BATON_SPEC §2h R-BTN-81,
 // R-BTN-85; R3-1257). The one writer of `ticket_history`: every transaction that changes what it
 // records — a leg started, finished or given up, git moving a ticket no claim moved,
-// a block, a decision opened or answered, a discrepancy — calls `record` inside itself. It is a
+// a block, a decision opened or answered, a discrepancy — writes history inside itself. It is a
 // running record for people and for replay, never an event-sourced log: nothing is rebuilt from
 // it, and git stays the truth. Rows hold names, ids, versions and pointers, never content (R-BTN-33).
 import { logEvent } from './db';
@@ -79,6 +79,18 @@ export class History {
       repositoryOf(ticket), ticket, at, r.kind, r.claim_id ?? null, r.runner_id ?? null, r.leg ?? null, r.reached ?? null, r.next_leg ?? null,
       r.run ?? null, r.run_id ?? null, r.snapshot_sha ?? null, r.head_sha ?? null, r.course_version ?? null, r.leg_version ?? null, detailJson(r.detail), r.rationale_json ?? null);
     adjustCounts(this.c.store, { history: 1 });
+  }
+
+  /** §9.4: a completed end after a finishing advance adds detail to the last run's arrival. */
+  recordEndDetail(ticket: string, claimId: number, detail: string) {
+    const row = this.rows<{ id: number; detail_json: string | null }>(
+      `SELECT id, detail_json FROM ticket_history
+       WHERE ticket_id = ? AND claim_id = ? AND kind = 'leg-finished' AND run_id = (
+         SELECT run_id FROM claim_legs WHERE claim_id = ? ORDER BY seq DESC LIMIT 1
+       ) ORDER BY id DESC LIMIT 1`, ticket, claimId, claimId)[0];
+    if (!row) return;
+    this.c.store.exec('UPDATE ticket_history SET detail_json = ? WHERE id = ?',
+      detailJson({ ...JSON.parse(row.detail_json ?? '{}'), end_detail: detail }), row.id);
   }
 
   /**

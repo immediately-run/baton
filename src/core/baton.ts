@@ -228,6 +228,7 @@ export class BatonCore {
       dispatchSync: (ticketId) => want({ repository: repositoryOf(ticketId), kind: 'sync' }) });
     this.outsideWork = new OutsideWork({ store, now: () => this.now(), graph: (repo, course) => this.stations.graph(repo, course),
       record: (id, row) => this.history.record(id, row), held: (id) => this.blocks.isHeld(id), changed: (id) => {
+        this.conditions.closeMissingNext(id, this.now());
         this.noProgress.settle(id);
         this.blocks.positionChanged(id);
       },

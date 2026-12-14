@@ -25,6 +25,7 @@ export const DAILY_CONDITIONS_MAX = 200;
 /** R-BTN-163: the list route pages 100 at a time. */
 export const CONDITIONS_PAGE_MAX = 100;
 const MISSING_NEXT = 'baton.missing-next';
+const SELECTION_ATTENTION = 'baton.selection-attention';
 const UNRANKED = 'baton.unranked';
 export const UNSUPPORTED = 'baton.unsupported';
 const UNCONFIRMED = 'baton.unconfirmed';
@@ -150,23 +151,31 @@ export class Conditions {
   missingNext(repo: string, missing: ReadonlySet<string>, at: number): void {
     const open = new Set<string>();
     for (const row of this.rows<{ id: number; ticket_id: string }>(
-      `SELECT id, ticket_id FROM conditions WHERE repository_id = ? AND type = ? AND outcome = 'open'`, repo, MISSING_NEXT)) {
+      `SELECT id, ticket_id FROM conditions WHERE repository_id = ? AND type IN (?, ?) AND outcome = 'open'`, repo, MISSING_NEXT, SELECTION_ATTENTION)) {
       if (missing.has(row.ticket_id)) open.add(row.ticket_id);
       else this.exec(`UPDATE conditions SET outcome = 'closed', closed_at = ?, closed_how = 'cause-ended' WHERE id = ?`, at, row.id);
     }
     for (const ticket of missing) {
       if (open.has(ticket)) continue;
-      const recent = this.rows<{ id: number }>(
-        `SELECT id FROM conditions WHERE ticket_id = ? AND type = ? AND outcome = 'closed' AND closed_at >= ?
-         ORDER BY closed_at DESC, id DESC LIMIT 1`, ticket, MISSING_NEXT, at - HOUR)[0];
-      if (recent) {
-        this.exec(`UPDATE conditions SET outcome = 'open', raised_at = ?, closed_at = NULL, closed_how = NULL, reraised = reraised + 1 WHERE id = ?`, at, recent.id);
-      } else {
-        this.exec(`INSERT INTO conditions (repository_id, ticket_id, type, disposition, raised_at) VALUES (?, ?, ?, 'notify', ?)`, repo, ticket, MISSING_NEXT, at);
-      }
-      logEvent(this.c.store, at, 'condition', 'baton', { ticket, type: MISSING_NEXT, disposition: 'notify' }, ticket, null, repo);
-      this.c.history.record(ticket, { kind: 'condition', detail: { type: MISSING_NEXT, disposition: 'notify' } });
+      this.arrivalNeedsNext(ticket, at, false);
     }
+  }
+
+  /** R-BTN-83: a holder left an arrival without a usable continuation. */
+  arrivalNeedsNext(ticket: string, at: number, attention: boolean): void {
+    const repo = repositoryOf(ticket);
+    const type = attention ? SELECTION_ATTENTION : MISSING_NEXT;
+    if (this.rows(`SELECT 1 FROM conditions WHERE ticket_id = ? AND type = ? AND outcome = 'open'`, ticket, type).length) return;
+    const recent = this.rows<{ id: number }>(
+      `SELECT id FROM conditions WHERE ticket_id = ? AND type = ? AND outcome = 'closed' AND closed_at >= ?
+       ORDER BY closed_at DESC, id DESC LIMIT 1`, ticket, type, at - HOUR)[0];
+    if (recent) {
+      this.exec(`UPDATE conditions SET outcome = 'open', raised_at = ?, closed_at = NULL, closed_how = NULL, reraised = reraised + 1 WHERE id = ?`, at, recent.id);
+    } else {
+      this.exec(`INSERT INTO conditions (repository_id, ticket_id, type, disposition, raised_at) VALUES (?, ?, ?, 'notify', ?)`, repo, ticket, type, at);
+    }
+    logEvent(this.c.store, at, 'condition', 'baton', { ticket, type, disposition: 'notify' }, ticket, null, repo);
+    this.c.history.record(ticket, { kind: 'condition', detail: { type, disposition: 'notify' } });
   }
 
   /** R-BTN-82 (S-BTN-48): reconcile core notify conditions with the queued legs' waits. */
@@ -196,7 +205,7 @@ export class Conditions {
   /** R-BTN-163 (S-BTN-312): close only this ticket's missing-next notice when its cause ends. */
   closeMissingNext(ticket: string, at: number): void {
     this.exec(`UPDATE conditions SET outcome = 'closed', closed_at = ?, closed_how = 'cause-ended'
-               WHERE ticket_id = ? AND type = ? AND outcome = 'open'`, at, ticket, MISSING_NEXT);
+               WHERE ticket_id = ? AND type IN (?, ?) AND outcome = 'open'`, at, ticket, MISSING_NEXT, SELECTION_ATTENTION);
   }
 
   /**
