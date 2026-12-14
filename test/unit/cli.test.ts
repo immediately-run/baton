@@ -50,9 +50,10 @@ it('S-BTN-220: ticket show prints the landing role with its limit and does not l
 });
 
 it('plans signed owner sync-key commands with explicit destructive confirmation', () => {
-  expect(plan('owner', ['sync-key', 'add', 'docs', PUB, '--role', 'mirror'], key)).toMatchObject({
-    method: 'POST', path: '/v1/owner/docs/sync-keys', body: { public_key: PUB, role: 'mirror' },
+  expect(plan('owner', ['sync-key', 'add', 'docs', PUB, '--role', 'sync'], key)).toMatchObject({
+    method: 'POST', path: '/v1/owner/docs/sync-keys', body: { public_key: PUB, role: 'sync' },
   });
+  expect(() => plan('owner', ['sync-key', 'add', 'docs', PUB, '--role', 'mirror'], key)).toThrow('--role must be sync');
   expect(plan('owner', ['sync-key', 'revoke', 'docs', 'SHA256:a/b+', '--yes'])).toMatchObject({
     method: 'POST', path: '/v1/owner/docs/sync-keys/SHA256%3Aa%2Fb%2B/revoke', body: { confirm: true }, confirm: { yes: true },
   });
@@ -319,7 +320,7 @@ describe('plan: one request per command', () => {
     // §12.2: retire is destructive — the plan carries the ask, and --yes answers it beforehand.
     expect(plan('admin', ['repo', 'retire', 'ops'], key)).toEqual({
       method: 'POST', path: '/v1/admin/repositories', body: { id: 'ops', retire: true, confirm: true },
-      confirm: { question: 'retire ops? everything scoped to it ends — sessions, keys, grants, claims — and its id is never registered again', yes: false },
+      confirm: { question: 'retire ops? everything scoped to it ends — sessions, keys, grants, claims — and its id stays reserved until purged', yes: false },
     });
     expect(plan('admin', ['repo', 'retire', 'ops', '--yes'], key).confirm?.yes).toBe(true);
     expect(plan('admin', ['grant', 'docs', '--key', PUB, '--hostname', 'h', '--capabilities', 'human-operator'], key).body)
@@ -364,6 +365,15 @@ describe('plan: one request per command', () => {
     expect(() => plan('admin', ['state', 'docs'], key)).toThrow('takes no further argument');
     expect(() => plan('admin', ['state', '--repository', 'docs'], key)).toThrow('not a flag');
     expect(() => plan('admin', ['repo', 'add', 'x/y'], key)).toThrow('--owner-key is required');
+  });
+
+  it('S-BTN-431: purge sends only the id and confirmation, with a prompt unless --yes is passed', () => {
+    expect(plan('admin', ['repo', 'purge', 'ops'])).toEqual({
+      method: 'POST', path: '/v1/admin/repositories/purge', body: { id: 'ops', confirm: true },
+      confirm: { question: expect.stringContaining('permanently deletes'), yes: false },
+    });
+    expect(plan('admin', ['repo', 'purge', 'ops', '--yes']).confirm?.yes).toBe(true);
+    expect(() => plan('admin', ['repo', 'purge'])).toThrow('repository id');
   });
 
   it('capacity set\'s confirm (R-BTN-178): the courses print, and the prompt decides', async () => {
@@ -604,9 +614,9 @@ describe('plan: one request per command', () => {
   it('repo add and set take §11’s whole forms; an unknown or misspelled flag is refused (round 3)', () => {
     expect(plan('admin', ['repo', 'add', 'immediately-run/Docs', '--owner-key', `${PUB},${PUB}2`], key).body).toMatchObject({ id: 'docs', github: 'immediately-run/Docs', owner_keys: [PUB, `${PUB}2`] });
     expect(plan('admin', ['repo', 'add', 'group/sub/proj', '--forge', 'gitlab', '--web-base', 'https://gitlab.example.com/group/sub/proj', '--remote', 'https://gitlab.example.com/group/sub/proj.git',
-      '--ci-identity', 'gitlab:https://gitlab.example.com', '--mirror-key', PUB, '--owner-key', PUB], key).body).toEqual({
+      '--ci-identity', 'gitlab:https://gitlab.example.com', '--sync-key', PUB, '--owner-key', PUB], key).body).toEqual({
       id: 'proj', github: 'group/sub/proj', default_branch: 'main', forge: 'gitlab', remote: 'https://gitlab.example.com/group/sub/proj.git', web_base: 'https://gitlab.example.com/group/sub/proj',
-      ci_identity: { kind: 'gitlab-ci', issuer: 'https://gitlab.example.com', mirror: false }, sync_keys: [{ public_key: PUB, role: 'mirror' }], owner_keys: [PUB],
+      ci_identity: { kind: 'gitlab-ci', issuer: 'https://gitlab.example.com' }, sync_keys: [{ public_key: PUB, role: 'sync' }], owner_keys: [PUB],
     });
     expect(plan('admin', ['repo', 'add', 'o/r', '--sync-key', PUB, '--owner-key', PUB], key).body?.sync_keys).toEqual([{ public_key: PUB, role: 'sync' }]);
     expect(plan('admin', ['repo', 'set', 'docs', '--remote', 'git@github.com:o/r.git', '--sync-workflow', 'none', '--ci-identity', 'none', '--add-owner-key', PUB,
@@ -1250,13 +1260,13 @@ describe('baton owner policy: the CLI of §12.8 (B-145)', () => {
 
   const READ = {
     repository: 'ops', version: 4, hash: 'a'.repeat(64),
-    policy: { human_key: 'any', approvers: { members: ['owner'], trust: ['owner'], policy: ['owner'] } },
+    policy: { human_key: 'any', floors: ['independent-review'], approvers: { members: ['owner'], trust: ['owner'], policy: ['owner'] } },
     guarantees: {}, floors: [], at: 1,
   };
 
   it('policyDiff lists the knobs a file would change, key order aside', () => {
     expect(policyDiff(READ.policy, { ...READ.policy, human_key: 'hardware' })).toEqual(['human_key']);
-    expect(policyDiff(READ.policy, { human_key: 'any', approvers: { policy: ['owner'], members: ['owner'], trust: ['owner'] } })).toEqual([]);
+    expect(policyDiff(READ.policy, { human_key: 'any', floors: ['independent-review'], approvers: { policy: ['owner'], members: ['owner'], trust: ['owner'] } })).toEqual([]);
     expect(policyDiff({ ...READ.policy, outbox: { 'forge-check': { deliverers: ['courier'], trust: 'any' } } }, READ.policy)).toEqual([]);
   });
 
@@ -1287,8 +1297,8 @@ describe('baton owner policy: the CLI of §12.8 (B-145)', () => {
       await expect(run(['set', 'ops', policyFile, '--base', '4'])).resolves.toBe(0);
       await expect(run(['apply', 'ops', 'protected', '--base', '5'])).resolves.toBe(0);
       await expect(main(['owner', '-i', file, 'policy', 'apply', 'ops', 'protected', '--base', '5', '--dry-run', '--dev', '--url', ORIGIN])).resolves.toBe(0);
-      await expect(run(['floor', 'add', 'ops', 'fieldhouse', '--guarantees', 'no-runner-lands,human-gates', '--remove-by', 'owner'])).resolves.toBe(0);
-      await expect(run(['floor', 'remove', 'ops', 'fieldhouse', '--yes'])).resolves.toBe(0);
+      await expect(run(['floor', 'add', 'ops', 'control-paths-human', '--base', '4'])).resolves.toBe(0);
+      await expect(run(['floor', 'remove', 'ops', 'independent-review', '--base', '4', '--yes'])).resolves.toBe(0);
       // Round 1, findings 9 and 10: `set` without --base refuses rather than fetch-and-overwrite
       // (the compare-and-set builds on the version the operator read), and `baton owner -i KEY
       // policy show REPO` — the documented form — reaches the policy commands.
@@ -1308,16 +1318,18 @@ describe('baton owner policy: the CLI of §12.8 (B-145)', () => {
       'PUT /v1/owner/ops/policy',
       'PUT /v1/owner/ops/policy',
       'PUT /v1/owner/ops/policy',
-      'POST /v1/owner/ops/policy/floors',
-      'POST /v1/owner/ops/policy/floors',
+      'GET /v1/repositories/ops/policy',
+      'PUT /v1/owner/ops/policy',
+      'GET /v1/repositories/ops/policy',
+      'PUT /v1/owner/ops/policy',
       'GET /v1/repositories/ops/policy',
     ]);
     // The compare-and-set builds on the version the operator named, never one the CLI fetched.
     expect(requests[3].body).toEqual({ base_version: 4, policy: { ...READ.policy, human_key: 'hardware' } });
     expect(requests[4].body).toEqual({ base_version: 5, preset: 'protected' });
     expect(requests[5].body).toEqual({ base_version: 5, preset: 'protected', dry_run: true });
-    expect(requests[6].body).toEqual({ name: 'fieldhouse', guarantees: ['no-runner-lands', 'human-gates'], remove_by: 'owner' });
-    expect(requests[7].body).toEqual({ name: 'fieldhouse', remove: true, confirm: true });
+    expect(requests[7].body).toEqual({ base_version: 4, policy: { ...READ.policy, floors: ['independent-review', 'control-paths-human'] } });
+    expect(requests[9].body).toEqual({ base_version: 4, policy: { ...READ.policy, floors: [] } });
     // diff printed the one knob; show printed the read it verified the fields of.
     expect(outs.join('')).toContain('human_key');
   });
@@ -1357,8 +1369,8 @@ describe('baton owner policy: the CLI of §12.8 (B-145)', () => {
       await expect(run(['diff', policyFile])).resolves.toBe(0);
       await expect(run(['set', policyFile, '--base', '4'])).resolves.toBe(0);
       await expect(run(['apply', 'protected', '--base', '5'])).resolves.toBe(0);
-      await expect(run(['floor', 'add', 'fieldhouse', '--guarantees', 'no-runner-lands'])).resolves.toBe(0);
-      await expect(run(['floor', 'remove', 'fieldhouse', '--yes'])).resolves.toBe(0);
+      await expect(run(['floor', 'add', 'control-paths-human', '--base', '4'])).resolves.toBe(0);
+      await expect(run(['floor', 'remove', 'independent-review', '--base', '4', '--yes'])).resolves.toBe(0);
       // A named repository (two positionals) still wins over the home.
       await expect(run(['diff', 'docs', policyFile])).resolves.toBe(0);
     } finally {
@@ -1374,8 +1386,10 @@ describe('baton owner policy: the CLI of §12.8 (B-145)', () => {
       'GET /v1/repositories/ops/policy',
       'PUT /v1/owner/ops/policy',
       'PUT /v1/owner/ops/policy',
-      'POST /v1/owner/ops/policy/floors',
-      'POST /v1/owner/ops/policy/floors',
+      'GET /v1/repositories/ops/policy',
+      'PUT /v1/owner/ops/policy',
+      'GET /v1/repositories/ops/policy',
+      'PUT /v1/owner/ops/policy',
       'GET /v1/repositories/docs/policy',
     ]);
     // The one-positional `set` carried the file's policy, not a repository-shaped confusion.

@@ -386,10 +386,10 @@ export class Runner {
       await this.tick().catch((e) => this.log(`baton: the final heartbeat failed (${msg(e)})`));
       if (this.sidecar.hasPendingEnds) await sleep(Math.min(this.o.beatEvery, Math.max(0, retryUntil - performance.now())));
     }
-    const undelivered = this.pastRunDeadline() && this.sidecar.hasPendingEnds;
     this.stop();
     await this.sidecar.waitForBeat();
-    if (undelivered) throw new Error('Baton did not acknowledge the final claim ends');
+    await this.sidecar.waitForEndRetries();
+    if (this.pastRunDeadline() && this.sidecar.hasPendingEnds) throw new Error('Baton did not acknowledge the final claim ends');
     return this.restartRequested ? 75 : 0;
   }
 

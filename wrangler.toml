@@ -26,7 +26,7 @@ fallthrough = false
 [vars]
 BATON_ORIGIN = "https://baton.immediately.run"
 # R-BTN-15: the sync principal — GitHub Actions OIDC. Which repository a token acts for, and
-# that its workflow is that repository's sync or mirror on its default branch, Baton reads from
+# that its workflow is that repository's sync on its default branch, Baton reads from
 # its registry (R-BTN-47), seeded here at start, insert-only, until R3-1240's admin route.
 OIDC_ISSUER = "https://token.actions.githubusercontent.com"
 OIDC_JWKS_URL = "https://token.actions.githubusercontent.com/.well-known/jwks"

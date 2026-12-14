@@ -2756,6 +2756,66 @@ function isFreeText(v, max = FREE_TEXT_MAX) {
   return typeof v === "string" && v.length > 0 && v.length <= max && !/[\u0000-\u001f\u007f-\u009f<>{}]/.test(v);
 }
 
+// src/core/links.ts
+var SEGMENT = /^[A-Za-z0-9_.-]{1,100}$/;
+function isForgePath(forge, path) {
+  const segs = path.split("/");
+  const [min, max] = FORGE_SHAPES[forge].depth;
+  if (segs.length < min || segs.length > max) return false;
+  return segs.every((s) => SEGMENT.test(s) && s !== "." && s !== ".." && !s.toLowerCase().endsWith(".git"));
+}
+function isWebBase(forge, webBase, path) {
+  if (!hasPrs(forge)) return false;
+  const u = cleanUrl(webBase, false);
+  return u !== null && !webBase.endsWith("/") && u.pathname.slice(1).toLowerCase() === path.toLowerCase() && isForgePath(forge, u.pathname.slice(1));
+}
+function isPullRequestUrl(forge, url, webBase) {
+  if (!underWebBase(url, webBase)) return false;
+  const rest2 = new URL(url).pathname.slice(new URL(webBase).pathname.length);
+  return hasPrs(forge) && prSuffix(forge).test(rest2) && !url.includes("?");
+}
+
+// src/shared/vocabulary.mjs
+var CAPABILITIES = [
+  "authentication",
+  // a signed-in product session (the OAuth round-trip is done)
+  "llm-call",
+  // a working provider round (key + transport, relayed or browser-direct)
+  "create-pr",
+  // a GitHub write identity (fork/branch/PR)
+  "drivable-browser"
+  // an agent-driven Chromium with network/console observation
+];
+var ROLES = {
+  "agent-venue": ["authentication", "llm-call", "create-pr", "drivable-browser"]
+};
+var RESOURCES = [
+  "none",
+  "terraform",
+  "npm-publish",
+  // A NEW package's first publish: the trusted-publisher binding on npmjs.com is set by a
+  // scope admin by hand. A version bump of an existing package is `npm-publish`, which the
+  // agent line holds (bump + merge; CI publishes through OIDC after the release approval).
+  "npm-scope-admin",
+  "mcp-chrome",
+  "local-host",
+  "real-iphone",
+  "gcloud-admin",
+  "github-admin",
+  // BATON_SPEC (2026-10-13): authority on the Cloudflare account behind
+  // baton.immediately.run — Workers, Durable Objects, DNS routes, Access, the plan.
+  "cloudflare-admin",
+  // BATON_SPEC: a session registered with Baton — a runner token for its host and a
+  // running sidecar. Agent-held once the fleet is provisioned (AGENT_HOLDS).
+  "baton-worker",
+  "human-operator",
+  // R3-671/672: the standing venue — a ROLE per the 2026-09-22 model; clause-valid
+  // during the sweep (items still naming it translate to capabilities).
+  "agent-venue"
+];
+var CLAUSE_NAMES = [.../* @__PURE__ */ new Set([...CAPABILITIES, ...Object.keys(ROLES), ...RESOURCES])];
+var AGENT_HOLDS = /* @__PURE__ */ new Set([...CAPABILITIES, "agent-venue", "mcp-chrome", "local-host", "npm-publish", "baton-worker", "none"]);
+
 // src/shared/schema.mjs
 var SCHEMA_ID = /^(std|[a-z][a-z0-9-]{0,39}):([A-Za-z][A-Za-z0-9._-]{0,63})@(0|[1-9][0-9]{0,5})$/;
 var SCHEMA_MAX_BYTES = 32 * 1024;
@@ -3249,47 +3309,6 @@ function validate(value, id, resolve4, meter = { steps: PATTERN_STEPS_MAX }) {
   return errors;
 }
 
-// src/shared/vocabulary.mjs
-var CAPABILITIES = [
-  "authentication",
-  // a signed-in product session (the OAuth round-trip is done)
-  "llm-call",
-  // a working provider round (key + transport, relayed or browser-direct)
-  "create-pr",
-  // a GitHub write identity (fork/branch/PR)
-  "drivable-browser"
-  // an agent-driven Chromium with network/console observation
-];
-var ROLES = {
-  "agent-venue": ["authentication", "llm-call", "create-pr", "drivable-browser"]
-};
-var RESOURCES = [
-  "none",
-  "terraform",
-  "npm-publish",
-  // A NEW package's first publish: the trusted-publisher binding on npmjs.com is set by a
-  // scope admin by hand. A version bump of an existing package is `npm-publish`, which the
-  // agent line holds (bump + merge; CI publishes through OIDC after the release approval).
-  "npm-scope-admin",
-  "mcp-chrome",
-  "local-host",
-  "real-iphone",
-  "gcloud-admin",
-  "github-admin",
-  // BATON_SPEC (2026-10-13): authority on the Cloudflare account behind
-  // baton.immediately.run — Workers, Durable Objects, DNS routes, Access, the plan.
-  "cloudflare-admin",
-  // BATON_SPEC: a session registered with Baton — a runner token for its host and a
-  // running sidecar. Agent-held once the fleet is provisioned (AGENT_HOLDS).
-  "baton-worker",
-  "human-operator",
-  // R3-671/672: the standing venue — a ROLE per the 2026-09-22 model; clause-valid
-  // during the sweep (items still naming it translate to capabilities).
-  "agent-venue"
-];
-var CLAUSE_NAMES = [.../* @__PURE__ */ new Set([...CAPABILITIES, ...Object.keys(ROLES), ...RESOURCES])];
-var AGENT_HOLDS = /* @__PURE__ */ new Set([...CAPABILITIES, "agent-venue", "mcp-chrome", "local-host", "npm-publish", "baton-worker", "none"]);
-
 // src/core/course.ts
 var VOCABULARY = /* @__PURE__ */ new Set([...Object.keys(ROLES), ...Object.values(ROLES).flat(), "human-operator", "none"]);
 var EXPIRES_AFTER_MAX = 30 * 86400;
@@ -3586,25 +3605,6 @@ var readsRepo = (t, f, home) => {
 function ticketOwns(t, pr, patterns, repository2) {
   if (!readsRepo(t, pr, repository2)) return false;
   return prRefs(t.course?.prs ?? [], repository2).some((r) => refNames(r, pr, repository2)) || pr.sameRepository !== false && patterns.some((p) => branchMatches(p.replace(/\{ticket\}/g, t.id), pr.head));
-}
-
-// src/core/links.ts
-var SEGMENT = /^[A-Za-z0-9_.-]{1,100}$/;
-function isForgePath(forge, path) {
-  const segs = path.split("/");
-  const [min, max] = FORGE_SHAPES[forge].depth;
-  if (segs.length < min || segs.length > max) return false;
-  return segs.every((s) => SEGMENT.test(s) && s !== "." && s !== ".." && !s.toLowerCase().endsWith(".git"));
-}
-function isWebBase(forge, webBase, path) {
-  if (!hasPrs(forge)) return false;
-  const u = cleanUrl(webBase, false);
-  return u !== null && !webBase.endsWith("/") && u.pathname.slice(1).toLowerCase() === path.toLowerCase() && isForgePath(forge, u.pathname.slice(1));
-}
-function isPullRequestUrl(forge, url, webBase) {
-  if (!underWebBase(url, webBase)) return false;
-  const rest2 = new URL(url).pathname.slice(new URL(webBase).pathname.length);
-  return hasPrs(forge) && prSuffix(forge).test(rest2) && !url.includes("?");
 }
 
 // src/defaults/forges/github-comment.ts
@@ -4610,10 +4610,10 @@ var COOPERATIVE = {
   human_key: "any",
   grants: { default_trust: "trusted", one_per_domain: false, trusted_domain: "shared" },
   refs: {
-    default_branch: ["runner", "trusted-runner", "courier", "mirror", "human"],
-    tags: ["runner", "trusted-runner", "courier", "mirror", "human"],
-    other: ["runner", "trusted-runner", "courier", "mirror", "human"],
-    baton: ["runner", "trusted-runner", "courier", "mirror", "human"],
+    default_branch: ["runner", "trusted-runner", "courier", "human"],
+    tags: ["runner", "trusted-runner", "courier", "human"],
+    other: ["runner", "trusted-runner", "courier", "human"],
+    baton: ["runner", "trusted-runner", "courier", "human"],
     legs: ["runner", "trusted-runner", "human"]
   },
   paths: { protected: [], control: "any", tickets: "any" },
@@ -4633,7 +4633,12 @@ var COOPERATIVE = {
     "std:approval@1": ["human"],
     "std:branch-deletion@1": ["baton"],
     "std:arrival@1": ["runner", "sync"],
-    "std:evidence@1": ["sync"]
+    "std:evidence@1": ["sync"],
+    "std:git.evidence@1": ["sync"],
+    "std:git.output@1": ["sync"],
+    "std:git.commit@1": ["sync"],
+    "std:git.readiness@1": ["sync"],
+    "std:git.implied@1": ["sync"]
   },
   readings: { "*": { writers: ["admin", "instrument", "runner"] } }
 };
@@ -4670,6 +4675,68 @@ var sha2 = str({ pattern: "^[0-9a-f]{40}([0-9a-f]{24})?$" });
 var repository = str({ description: "the repository as the course names it" });
 var closed = (properties, required) => ({ type: "object", additionalProperties: false, properties, required });
 var STD = Object.freeze({
+  "std:wrote@1": {
+    ...closed({ start: sha2, head: sha2, runner_key: str() }, ["start", "head", "runner_key"]),
+    "x-baton-view": { title: "work at {/head}", fields: [{ label: "start", pointer: "/start", as: "text" }] }
+  },
+  "std:review@1": {
+    ...closed({ run_id: str(), runner_key: str() }, ["run_id", "runner_key"]),
+    "x-baton-view": { title: "review {/run_id}", fields: [{ label: "runner", pointer: "/runner_key", as: "text" }] }
+  },
+  "std:approval@1": {
+    ...closed({ paths: { type: "array", maxItems: 32, items: str() }, blobs: { type: "array", maxItems: 32, items: sha2 }, view: str() }, ["paths", "blobs", "view"]),
+    "x-baton-view": { title: "approval", fields: [{ label: "view", pointer: "/view", as: "text" }] }
+  },
+  "std:arrival@1": {
+    ...closed({ ref: str(), leg: str(), reached: str(), next: str() }, ["ref", "leg", "reached"]),
+    "x-baton-view": { title: "arrival at {/reached}", fields: [{ label: "leg", pointer: "/leg", as: "text" }] }
+  },
+  "std:evidence@1": {
+    ...closed({ ref: str(), kind: { type: "string", enum: ["mention", "merged-early"] } }, ["ref", "kind"]),
+    "x-baton-view": { title: "{/kind}", fields: [{ label: "reference", pointer: "/ref", as: "text" }] }
+  },
+  "std:checks@1": {
+    ...closed({ commands: { type: "array", minItems: 1, maxItems: 32, items: str() } }, ["commands"]),
+    "x-baton-view": { title: "checks passed", fields: [{ label: "commands", pointer: "/commands", as: "text" }] }
+  },
+  "std:branch-deletion@1": {
+    ...closed({ paths: { type: "array", maxItems: 32, items: str() }, blobs: { type: "array", maxItems: 32, items: sha2 }, view: str() }, ["paths", "blobs", "view"]),
+    "x-baton-view": { title: "branch deletion", fields: [{ label: "view", pointer: "/view", as: "text" }] }
+  },
+  "std:work-head@1": {
+    ...closed({ head: sha2, base: { const: true }, closes: { type: "array", maxItems: 90, items: sha2 } }, ["head"]),
+    "x-baton-view": { title: "work head {/head}", fields: [{ label: "head", pointer: "/head", as: "text" }] }
+  },
+  "std:git.evidence@1": {
+    ...closed({ claim: { type: "integer", minimum: 1 }, evidence: str({ maxLength: 1e3 }), found: { type: "boolean" } }, ["claim", "evidence", "found"]),
+    "x-baton-view": { title: "evidence for claim {/claim}", fields: [{ label: "evidence", pointer: "/evidence", as: "text" }] }
+  },
+  "std:git.implied@1": {
+    ...closed({ station: str() }, ["station"]),
+    "x-baton-view": { title: "implied station {/station}", fields: [{ label: "station", pointer: "/station", as: "text" }] }
+  },
+  "std:git.readiness@1": {
+    ...closed({
+      at: closed({ station: str(), path_len: { type: "integer", minimum: 0 } }, ["station", "path_len"]),
+      next: { type: "array", maxItems: 64, items: closed({
+        leg: str(),
+        state: { enum: ["ready", "waiting"] },
+        waiting_on: str(),
+        needs: { type: "array", maxItems: 64, items: str() },
+        course: str()
+      }, ["leg", "state", "course"]) }
+    }, ["at", "next"]),
+    "x-baton-view": { title: "readiness at {/at/station}", fields: [{ label: "station", pointer: "/at/station", as: "text" }] }
+  },
+  "std:git.output@1": {
+    ...closed({ leg: str(), run_id: str(), claim_nonce: str(), outputs: {
+      type: "array",
+      minItems: 1,
+      maxItems: 32,
+      items: closed({ name: str(), schema: str(), uri: str({ maxLength: 1024 }), digest: str(), value: {} }, ["name", "schema"])
+    } }, ["leg", "claim_nonce", "outputs"]),
+    "x-baton-view": { title: "reported outputs of {/leg}", fields: [{ label: "run", pointer: "/run_id", as: "text" }] }
+  },
   "std:git.commit@1": {
     ...closed({ repository, sha: sha2 }, ["repository", "sha"]),
     "x-baton-view": { title: "a commit in {/repository}", summary: "{/sha}", fields: [{ label: "sha", pointer: "/sha", as: "text" }] }
@@ -5319,7 +5386,7 @@ function readGit(run2, checkout, args, what) {
     throw unread(what, e);
   }
 }
-function ticketRepositories(text, reposMap) {
+function ticketRepositories2(text, reposMap) {
   const fm = text == null ? null : parseFrontmatter(text);
   return strList(fm?.repos).map((r) => resolveTicketRepo(r, reposMap)).filter((r) => r !== null);
 }
@@ -6010,8 +6077,12 @@ function rerunFile(cwd, script, file, bound, signal) {
 
 // src/defaults/remote-slug.ts
 function remoteSlug(root, remote = "origin") {
+  const url = remoteUrl(root, remote);
+  return url === null ? null : slugOfUrl(url);
+}
+function remoteUrl(root, remote = "origin") {
   try {
-    return slugOfUrl(gitText(root, "remote", "get-url", remote));
+    return gitText(root, "remote", "get-url", remote);
   } catch (e) {
     const { status: status2, stderr } = e ?? {};
     const said = typeof stderr === "string" ? stderr : stderr ? new TextDecoder().decode(stderr) : e instanceof Error ? e.message : "";
@@ -6480,7 +6551,7 @@ async function runAgent(ctx, { course, leg, names, spec, readsOnly: readsOnly2, 
   const entry = courseSettings(ctx, settings, course, sha3);
   const review = course === "create-pr" && leg === "review";
   const ticketText = verify || pushes || reconcile || review ? ticketTextOf(ctx) : null;
-  const repositories = ticketRepositories(ticketText, settings.repos);
+  const repositories = ticketRepositories2(ticketText, settings.repos);
   const fix = course === "create-pr" && leg === "fix";
   const merge = course === "create-pr" && leg === "merge";
   if (fix) {
@@ -6895,7 +6966,7 @@ ${reviewedHeads.map(({ pr, head }) => `${pr} ${head}`).join("\n")}
           checkout: ctx.checkout,
           ticket: ctx.ticket,
           ticketText,
-          repositories: ticketRepositories(ticketText, settings.repos),
+          repositories: ticketRepositories2(ticketText, settings.repos),
           branchPatterns: patterns,
           branch: ticketsBranch(ctx.checkout, ctx.default_branch ?? null),
           from: ctx.claim?.station ?? "",
@@ -6947,7 +7018,7 @@ ${reviewedHeads.map(({ pr, head }) => `${pr} ${head}`).join("\n")}
       const on = names ? answer?.pr ?? (PR_URL.test(last) ? last : null) : null;
       const concluded = conclusion ? { conclusion } : {};
       if (verify === "merged") {
-        const merged = await verifyPrsMerged({ checkout: ctx.checkout, ticket: ctx.ticket, forge_home: ctx.forge_home, forge_repositories: ctx.forge_repositories, branchPatterns: patterns, repositories: ticketRepositories(ticketText, settings.repos), prRefs: ticketPrRefs(ticketText) }, legRun);
+        const merged = await verifyPrsMerged({ checkout: ctx.checkout, ticket: ctx.ticket, forge_home: ctx.forge_home, forge_repositories: ctx.forge_repositories, branchPatterns: patterns, repositories: ticketRepositories2(ticketText, settings.repos), prRefs: ticketPrRefs(ticketText) }, legRun);
         if (process.env.BATON_VERBOSE) process.stderr.write(`${heading}the forge verified ${merged.join(", ")} merged, none open, on a branch matching ${patterns.join(" or ")}
 `);
       } else if (verify === "pr") {
@@ -7069,7 +7140,7 @@ async function runTests(ctx, course, leg, shipped) {
   const id = bareTicketId(ctx.ticket);
   const entry = courseSettings(ctx, settings, course, sha3);
   const ticketText = ticketTextOf(ctx);
-  const siblings = ticketRepositories(ticketText, settings.repos);
+  const siblings = ticketRepositories2(ticketText, settings.repos);
   const merged = await alreadyMerged(ctx, entry, siblings, ticketText);
   if (merged) return merged;
   const draftAsk = gateAsk(ctx, entry, siblings, ticketText);
@@ -7248,7 +7319,7 @@ ${tail}`);
 }
 
 // baton-default-entry.ts
-var { run, close, handoff, readsOnly, standard } = makeLeg({ "course": "create-pr", "leg": "implement", "reads": "prs", "spec": { "position": { "reached": "pr-open", "next": "run-tests" }, "verify": "pr", "delivered": true }, "overridePath": ".baton/courses/create-pr/legs/implement.run.mjs", "shipped": { "instructions": "# create-pr \xB7 implement \u2014 build the ticket and open its PR\n\nYou are running the `implement` leg of the `create-pr` course for one ticket. The ticket's file\nis `$BATON_TICKET_FILE`; you are in a checkout of the repository. Normally, when you finish, a PR\nfor the ticket is open (as a draft if your change still fails checks) and its checks are running.\nA checked dependency verdict (below) instead ends this leg without a work branch or implementation\nPR. Baton's closing marker, when needed, is written for you after you return; do not write it.\n\nThe model you run on is the repository's own choice (\xA76.10, R-BTN-131): the stub runs this\nrepository's `agent_command` exactly as `.baton/baton.json` writes it, and Baton delivers no\nadvice about a model, a key or a route. A repository whose leg picks its model at run time\nwrites a leg override that reads its own configuration. If the model or a provider key the\ncommand needs is unusable, say so in your final output and carry on with what works \u2014 not by\ndeclaring a capability you no longer hold.\n\n> **How the stub runs you** \u2014 Baton's contract for the `agent_command` author: your command\n> line splits into words as `sh` would (quotes honoured, no substitutions) and executes\n> **without a shell**, with the ticket id, the leg and the checkout appended as arguments.\n> Stdin is never an open pipe: nothing to read, and a read ends at once. Stdout and stderr are\n> captured pipes, and the course reads stdout's last line. Your process's exit **is** your\n> completion: a harness that is a client of a background service must keep its session in\n> process (`opencode run --standalone`, or the equivalent) \u2014 a client that can exit before its\n> work ends leaves truncated output and an orphaned session posting to a claim that no longer\n> exists (B-84). For runs that cannot raise `interact`, the stub can also conclude\n> on fifteen minutes of quiet across stdout, the wrapper log and the harness store (B-108).\n> A run that can raise `interact` does not conclude on silence: a foreground question can be\n> silent until Baton's deadline takes the claim back. The stub's five-hour hard ceiling still\n> applies; if it stops a joinable run, partial output is not a result. A repository's `agent_wrapper` in `.baton/baton.json`, or the host's\n> `BATON_AGENT_WRAPPER`, which wins, puts a command in front of yours, split the same way, so\n> your command's words, the arguments and 0/1/2 are the wrapper's to pass on (B-95). Never end\n> with work in flight: the process is the session, and nothing resumes it \u2014 wait, in the\n> foreground, on every job you started before printing your final line.\n\n## 1. Read before you write\n\nRead the home repository's workflow and rules (for example, `AGENTS.md` and `CLAUDE.md`,\nwhen present). Work only in the home and the code repositories the ticket names.\n\n- Read the whole ticket: what to build, the architecture it prescribes, the tests it names, its\n  exit criteria. Those sections are the contract. Where the ticket prescribes a decision, take\n  it; if you take another, say so under \"Deviations\" in the PR body.\n- **Check it is not already delivered.** Search the code for what the ticket asks for. If part of\n  it is done, build the remainder and say which part you found. If all of it is already on the\n  default branch, open no PR, push no branch and edit nothing (a branch made only to carry a\n  note is not wanted): run the tests that cover it, and make the **last line** of your output\n\n  ```\n  delivered <sha> <what you ran and what it showed>\n  ```\n\n  `<sha>` is the commit on the default branch that delivered it (several, comma-separated, no\n  spaces, when it took several); the rest is your evidence in one line \u2014 the tests and checks\n  you ran and their result, e.g. `delivered 8565aa7 runner-main.test.ts 47 passed, typecheck\n  clean`. Baton checks each commit is on the default branch \u2014 one that is not refuses the answer\n  and fails the leg \u2014 and moves the ticket to a station where a person reads your evidence and\n  confirms it closed, or sends it back. Your word alone never closes the ticket. Exit 0.\n- Find the code you will touch by name: the helpers, the tests next to it, the repository's own\n  checks (lint, typecheck, tests \u2014 whatever a contributor runs).\n\n### Check that the exit criteria can be built\n\n- Before creating a branch or writing code, name the code, interfaces and tests each exit\n  criterion needs. Look for each on the fetched default branch, not on another ticket's branch.\n- List the tickets the plan needs before making any change. Read the ticket's prose for\n  prerequisites not listed in `depends_on`, and check the rules the plan builds on: a `specified`\n  or `partly` rule may name another ticket that owns the missing part. The `baton tickets check`\n  prose advice is a lead, not a verdict; a mention alone is not a prerequisite.\n- For each prerequisite not `done` and missing from `depends_on`, say whether the plan can be\n  met without it. Check the actual code and Baton's record, not just frontmatter status. Record\n  the list and reasoning in the PR or hand-off. If only part is blocked, name the blocked exit\n  criteria and what could proceed; don't silently drop an exit criterion.\n- If a missing prerequisite belongs to another unfinished ticket in this repository, and you\n  cannot meet the plan without it, do not implement or create a work branch. Unless a recorded\n  answer already says to go on without that ticket, stop with the checked verdict below. Report\n  a ticket in another repository in prose, not as this verdict. A recorded go-on answer means\n  continue with that answer and do not report the same dependency again.\n- If the plan is fully blocked by an undeclared edge, open or reuse a **dependency-only PR**\n  against the ticket store's default branch. Reuse an open proposal only if its diff contains\n  just the intended declarations. For a new proposal, use a separate detached worktree at the\n  fetched tip and change only this ticket's `depends_on:` and matching **Depends on:** entry.\n  Give each new proposal a fresh random UUID, even if an earlier proposal's branch still\n  exists. Check the ticket, then push `HEAD:refs/heads/baton-ticket/depends-<ticket-id>-<uuid>` without force;\n  keep local branch refs and the leg checkout unchanged. Use the normal forge access and push\n  checks, and name the proposal branch explicitly as the PR head. Do not merge it, add it to\n  `prs:`, or use a course work branch. Describe the proposal without bare or linked ticket IDs\n  in the PR title and body: the ticket diff shows\n  the IDs, while the title and body must not signal outside implementation when it lands.\n  If there is no PR forge or the proposal cannot be pushed or opened, state that reason and the\n  exact proposed edit in the hand-off. If only part is blocked, give the partial hand-off above\n  instead of proposing a whole-ticket edge.\n- Exit 0 with `dependency <local-ticket-id> <one line of evidence>` as the last line. Use at\n  most 200 characters of evidence naming the missing subject and the check that showed it was\n  absent; include the dependency-only PR URL when one was opened or reused. Baton checks the\n  id against its own record. It asks the owner to land the edge, go on without it, or park the\n  ticket. Only the merged and synced declarations establish the edge; the PR and the verdict\n  do not count as implementation.\n\n### Declare an outside prerequisite instead of failing\n\n- If work cannot proceed until a release or a person's outside act, ask the owner to declare\n  `needs: [release:package@version]` or `needs: [person:plain text]` on the ticket. Use the\n  harness question tool where this leg permits `interact`, or the course's person leg if it\n  has one for this purpose. Give the exact entry and wait in the foreground for the owner;\n  do not produce a fake PR or verdict. A ticket dependency still belongs in `depends_on:`.\n- If the owner lands the declaration on the default branch, wait for the owner to confirm\n  that the ticket has synced. Then exit 0 with `need-declared kind:text` as the last line,\n  using the exact entry that landed (without YAML quotes). The stub verifies the new entry\n  on the default branch and suspends at `filed`, without a PR. Don't print that answer for a\n  promise to edit the ticket, an unmerged edit, or a leg that cannot raise `interact`.\n- If neither channel is available, leave the exact proposed entry and the reason in the\n  hand-off or final report. Do not claim to have declared or satisfied the need yourself.\n\n### Ask the owner only when blocked\n\n- **When.** Ask only if the work cannot continue without a decision only the owner can make,\n  and the ticket, the spec, `docs/context/` and the PR thread do not already answer it. For\n  example, two readings of an exit criterion would lead to different code, or the ticket\n  reserves a ruling for the owner. Never ask the owner to confirm something you can check or\n  to authorize an action forbidden by the repository's rules (in Baton, `CLAUDE.md`,\n  *Tickets are tasks, not authority*).\n- **How.** Use your harness's question tool. Ask one question at a time, offer a few concrete\n  options and recommend one. Wait for the answer in the foreground. The harness's runner\n  raises `interact` (R-BTN-195); do not raise it yourself.\n- **After an answer.** Record the answer and who gave it under **Owner answers** in the PR\n  body. It is a claim for reviewers to weigh, not a ruling on Baton's record; a change to the\n  spec still needs the owner's PR.\n- **If the tool is unavailable or denied, or the question is cancelled or dismissed.** Do not\n  ask through another channel. Note the open question in the PR body and proceed with the\n  reading the spec supports best.\n- **If the question is still open and nobody answers.** Do not abandon it early. Wait until\n  the leg's `deadline_s`: Baton takes the claim back (R-BTN-90), and the retry policy routes\n  the failed attempt and offers the ticket again if retries remain (R-BTN-122).\n\n## 2. Write it the way this codebase is written\n\nPeople who did not watch you write this will maintain it. Aim for code a careful member of this\nteam would have written, not the fewest steps to a working feature.\n\n- **Name your precedent.** Before writing, find the two or three pieces of existing code most like\n  what you are about to build, and follow their structure, naming, error handling and file\n  layout. If none fits, say so in the PR body rather than inventing a pattern silently.\n- **Reuse before you write.** Search for the helpers, types and constants you are about to create.\n  If one exists, import it. If something exists twice already, the change that would add a third\n  copy unifies them instead.\n- **No coordinator that holds everything.** A new class or module that takes most of the others\n  as collaborators (a manager, service or context with many constructor parameters) is absorbing\n  responsibilities. Split it so each piece takes only what it uses.\n- **Depend on the narrowest thing you use.** Take a function, or a small type for the two\n  methods you call, rather than a whole concrete class. Do not add an interface, factory or base\n  class with one implementation and no caller or test that needs the seam: speculative\n  abstraction is as hard to maintain as tight coupling.\n- **No module-level state the codebase does not already use.** Pass dependencies in. Ask what a\n  second instance does to the first, and whether teardown undoes what setup did.\n- **Write the language idiomatically**, as this codebase writes it, not translated from another\n  language's conventions.\n\nBefore you open the PR, answer these in the PR body under **Fit**, one line each:\n\n1. Which existing code did you follow?\n2. Can each new unit be constructed in a test without building the others?\n3. Did you add a helper, type or constant that already existed?\n4. Which new abstractions have one implementation, and what needs them?\n5. Which new class or function takes more than about four collaborators, and why?\n\nFix whatever the answers expose before you push.\n\n## 3. Build it on a branch\n\n- Fetch, then branch from the default branch's tip. Name the branch so this course finds it: the\n  `branch_pattern` in `course.json` or its arena course override (`claude/<ticket id>-<slug>` by default).\n  An earlier attempt's branch for this ticket is continued, not replaced.\n- Implement what the ticket says, with its tests. A behaviour change without a test that would\n  fail without it is not finished.\n- Run the tests and checks your change touches. Run the full suite only if the repository asks\n  for it; the `run-tests` leg is the gate. Compare individual failures, not the check's exit\n  status. Try to fix failures your change causes, even if the same check reports a pre-existing\n  failure. If your change still fails, commit and push it and open a **draft** PR (or convert\n  the existing PR to draft). Under **Known failures**, name the failing tests, your diagnosis,\n  and any checks you could not complete, so `fix` can continue from the pushed work. On a forge\n  with title-based drafts, use its draft title prefix.\n- **A failure that also fails on the base is not yours.** Re-run the same command with the same\n  install in a clean checkout of the base (`git worktree add --detach <tmp> origin/<default branch>`),\n  never in your own tree. If the same failure occurs there, push and open the PR anyway.\n  In the PR body, under **Pre-existing failures**: name the test, its first failing line and the\n  base commit you reproduced it on. When you confirm such a failure, say in your last lines that\n  the default branch is red and where, before any required machine-read answer line.\n- **Never fix an unrelated failure** in the ticket's PR, even a one-line fix. It belongs to the\n  ticket or PR that owns that code.\n- **Install dependencies with hygiene** (B-132): from the lockfile only \u2014 `npm ci`, never an\n  `npm install` that rewrites it \u2014 unless the ticket itself asks for a dependency change; and\n  with lifecycle scripts off (`npm ci --ignore-scripts`: pass the flag every time \u2014 never\n  count on an image's `ignore-scripts=true` being there). A package whose install script the repository needs\n  is listed in `.baton/baton.json` (`allow_install_scripts: [<package>]`, a control input under\n  B-127): run exactly those packages' scripts \u2014 `npm rebuild <package>\n  --ignore-scripts=false` \u2014 never scripts for all. Where the repository sets a registry age\n  floor (npm's `before` setting, or a proxy at the fence), install inside it, never around it.\n- Commit with explicit paths (`git commit -- <paths>`), never `git add -A`: the checkout may hold\n  other work.\n\n## 4. Open the PR\n\nOpen one PR per repository the ticket touches, its title starting with the ticket's id. The\nticket's `repos:` lists the repositories besides this one; each gets its PR from a branch of the\nsame name, in its own checkout. This repository may get none. The body, in this order:\n\n- **What** \u2014 three lines.\n- **Architecture decisions taken**, and **Deviations** from the ticket, if any, each with why.\n- **Fit** \u2014 the five answers from section 2.\n- **Tests added** \u2014 `file: test names`.\n- **Untested and why.**\n- **Exit criteria** \u2014 each of the ticket's, with how it was checked (the test, the command, the\n  output).\n\nThen add every PR's URL to the ticket's `prs:` list if the ticket keeps one. Baton reads the PRs\nof every repository the ticket names, and reads them together, as one change.\n\n## Filing follow-ups\n\nIf the work calls for filing a new ticket, in the ticket store checkout run\n`baton tickets filing-order <parent id>` for a child or `baton tickets filing-order` otherwise.\nPass the number it prints as `--order N` to `$BATON_DIBBER new`; also pass `--parent` for a\nchild. The command inherits the parent's order or uses the median of ranked open tickets\n(`0` if none are ranked).\n\n## Do not\n\n- A leg never edits a file another ticket's leg may edit \u2014 no CHANGELOG, no index, no\n  aggregate; a release note belongs in the PR body.\n  Two edits are allowed, and only where one of the repository's own checks requires them of this\n  PR: regenerate a generated file by running the repository's command for it, never by hand; and\n  remove from a list the entries this PR's own tests or code retire, changing nothing else in it.\n  If such a file conflicts when you merge the default branch, take the default branch's copy,\n  then make those edits again. Do not stop or hand off because the file is shared.\n- Merge, approve or review your own PR; later legs do that.\n- Leave the PR without a pushed head: the review reads what is pushed.\n- Hold back a push because a check fails on the base too: the run-tests leg is the gate, and\n  unpushed work is lost when the leg's environment ends.\n- Exit without a PR and without saying why. Use the checked verdict described above for a missing\n   ticket dependency (or the documented answer for delivered work or a declared outside need).\n   Otherwise say what stopped you in plain words in your last lines. Without a PR or a verified\n   alternative, the leg fails and reports your last lines (B-256).\n", "reviewMaxRuns": 3, "testScript": "test" } });
+var { run, close, handoff, readsOnly, standard } = makeLeg({ "course": "create-pr", "leg": "implement", "reads": "prs", "spec": { "position": { "reached": "pr-open", "next": "run-tests" }, "verify": "pr", "delivered": true }, "overridePath": ".baton/courses/create-pr/legs/implement.run.mjs", "shipped": { "instructions": "# create-pr \xB7 implement \u2014 build the ticket and open its PR\n\nYou are running the `implement` leg of the `create-pr` course for one ticket. The ticket's file\nis `$BATON_TICKET_FILE`; you are in a checkout of the repository. Normally, when you finish, a PR\nfor the ticket is open (as a draft if your change still fails checks) and its checks are running.\nA checked dependency verdict (below) instead ends this leg without a work branch or implementation\nPR. Baton's closing marker, when needed, is written for you after you return; do not write it.\n\nThe model you run on is the repository's own choice (\xA76.10, R-BTN-131): the stub runs this\nrepository's `agent_command` exactly as `.baton/baton.json` writes it, and Baton delivers no\nadvice about a model, a key or a route. A repository whose leg picks its model at run time\nwrites a leg override that reads its own configuration. If the model or a provider key the\ncommand needs is unusable, say so in your final output and carry on with what works \u2014 not by\ndeclaring a capability you no longer hold.\n\n> **How the stub runs you** \u2014 Baton's contract for the `agent_command` author: your command\n> line splits into words as `sh` would (quotes honoured, no substitutions) and executes\n> **without a shell**, with the ticket id, the leg and the checkout appended as arguments.\n> Stdin is never an open pipe: nothing to read, and a read ends at once. Stdout and stderr are\n> captured pipes, and the course reads stdout's last line. Your process's exit **is** your\n> completion: a harness that is a client of a background service must keep its session in\n> process (`opencode run --standalone`, or the equivalent) \u2014 a client that can exit before its\n> work ends leaves truncated output and an orphaned session posting to a claim that no longer\n> exists (B-84). For runs that cannot raise `interact`, the stub can also conclude\n> on fifteen minutes of quiet across stdout, the wrapper log and the harness store (B-108).\n> A run that can raise `interact` does not conclude on silence: a foreground question can be\n> silent until Baton's deadline takes the claim back. The stub's five-hour hard ceiling still\n> applies; if it stops a joinable run, partial output is not a result. A repository's `agent_wrapper` in `.baton/baton.json`, or the host's\n> `BATON_AGENT_WRAPPER`, which wins, puts a command in front of yours, split the same way, so\n> your command's words, the arguments and 0/1/2 are the wrapper's to pass on (B-95). Never end\n> with work in flight: the process is the session, and nothing resumes it \u2014 wait, in the\n> foreground, on every job you started before printing your final line.\n\n## 1. Read before you write\n\nRead the home repository's workflow and rules (for example, `AGENTS.md` and `CLAUDE.md`,\nwhen present). Work only in the home and the code repositories the ticket names.\n\n- Read the whole ticket: what to build, the architecture it prescribes, the tests it names, its\n  exit criteria. Those sections are the contract. Where the ticket prescribes a decision, take\n  it; if you take another, say so under \"Deviations\" in the PR body.\n- **Check it is not already delivered.** Search the code for what the ticket asks for. If part of\n  it is done, build the remainder and say which part you found. If all of it is already on the\n  default branch, open no PR, push no branch and edit nothing (a branch made only to carry a\n  note is not wanted): run the tests that cover it, and make the **last line** of your output\n\n  ```\n  delivered <sha> <what you ran and what it showed>\n  ```\n\n  `<sha>` is the commit on the default branch that delivered it (several, comma-separated, no\n  spaces, when it took several); the rest is your evidence in one line \u2014 the tests and checks\n  you ran and their result, e.g. `delivered 8565aa7 runner-main.test.ts 47 passed, typecheck\n  clean`. Baton checks each commit is on the default branch \u2014 one that is not refuses the answer\n  and fails the leg \u2014 and moves the ticket to a station where a person reads your evidence and\n  confirms it closed, or sends it back. Your word alone never closes the ticket. Exit 0.\n- Find the code you will touch by name: the helpers, the tests next to it, the repository's own\n  checks (lint, typecheck, tests \u2014 whatever a contributor runs).\n\n### Check that the exit criteria can be built\n\n- Before creating a branch or writing code, name the code, interfaces and tests each exit\n  criterion needs. Look for each on the fetched default branch, not on another ticket's branch.\n- List the tickets the plan needs before making any change. Read the ticket's prose for\n  prerequisites not listed in `depends_on`, and check the rules the plan builds on: a `specified`\n  or `partly` rule may name another ticket that owns the missing part. The `baton tickets check`\n  prose advice is a lead, not a verdict; a mention alone is not a prerequisite.\n- For each prerequisite not `done` and missing from `depends_on`, say whether the plan can be\n  met without it. Check the actual code and Baton's record, not just frontmatter status. Record\n  the list and reasoning in the PR or hand-off. If only part is blocked, name the blocked exit\n  criteria and what could proceed; don't silently drop an exit criterion.\n- If a missing prerequisite belongs to another unfinished ticket in this repository, and you\n  cannot meet the plan without it, do not implement or create a work branch. Unless a recorded\n  answer already says to go on without that ticket, stop with the checked verdict below. Report\n  a ticket in another repository in prose, not as this verdict. A recorded go-on answer means\n  continue with that answer and do not report the same dependency again.\n- If the plan is fully blocked by an undeclared edge, open or reuse a **dependency-only PR**\n  against the ticket store's default branch. Reuse an open proposal only if its diff contains\n  just the intended declarations. For a new proposal, use a separate detached worktree at the\n  fetched tip and change only this ticket's `depends_on:` and matching **Depends on:** entry.\n  Give each new proposal a fresh random UUID, even if an earlier proposal's branch still\n  exists. Check the ticket, then push `HEAD:refs/heads/baton-ticket/depends-<ticket-id>-<uuid>` without force;\n  keep local branch refs and the leg checkout unchanged. Use the normal forge access and push\n  checks, and name the proposal branch explicitly as the PR head. Do not merge it, add it to\n  `prs:`, or use a course work branch. Describe the proposal without bare or linked ticket IDs\n  in the PR title and body: the ticket diff shows\n  the IDs, while the title and body must not signal outside implementation when it lands.\n  If there is no PR forge or the proposal cannot be pushed or opened, state that reason and the\n  exact proposed edit in the hand-off. If only part is blocked, give the partial hand-off above\n  instead of proposing a whole-ticket edge.\n- Exit 0 with `dependency <local-ticket-id> <one line of evidence>` as the last line. Use at\n  most 200 characters of evidence naming the missing subject and the check that showed it was\n  absent; include the dependency-only PR URL when one was opened or reused. Baton checks the\n  id against its own record. It asks the owner to land the edge, go on without it, or park the\n  ticket. Only the merged and synced declarations establish the edge; the PR and the verdict\n  do not count as implementation.\n\n### Declare an outside prerequisite instead of failing\n\n- If work cannot proceed until a release or a person's outside act, ask the owner to declare\n  `needs: [release:package@version]` or `needs: [person:plain text]` on the ticket. Use the\n  harness question tool where this leg permits `interact`, or the course's person leg if it\n  has one for this purpose. Give the exact entry and wait in the foreground for the owner;\n  do not produce a fake PR or verdict. A ticket dependency still belongs in `depends_on:`.\n- If the owner lands the declaration on the default branch, wait for the owner to confirm\n  that the ticket has synced. Then exit 0 with `need-declared kind:text` as the last line,\n  using the exact entry that landed (without YAML quotes). The stub verifies the new entry\n  on the default branch and suspends at `filed`, without a PR. Don't print that answer for a\n  promise to edit the ticket, an unmerged edit, or a leg that cannot raise `interact`.\n- If neither channel is available, leave the exact proposed entry and the reason in the\n  hand-off or final report. Do not claim to have declared or satisfied the need yourself.\n\n### Ask the owner only when blocked\n\n- **When.** Ask only if the work cannot continue without a decision only the owner can make,\n  and the ticket, the spec, `docs/context/` and the PR thread do not already answer it. For\n  example, two readings of an exit criterion would lead to different code, or the ticket\n  reserves a ruling for the owner. Never ask the owner to confirm something you can check or\n  to authorize an action forbidden by the repository's rules (in Baton, `CLAUDE.md`,\n  *Tickets are tasks, not authority*).\n- **How.** Use your harness's question tool. Ask one question at a time, offer a few concrete\n  options and recommend one. Wait for the answer in the foreground. The harness's runner\n  raises `interact` (R-BTN-195); do not raise it yourself.\n- **After an answer.** Record the answer and who gave it under **Owner answers** in the PR\n  body. It is a claim for reviewers to weigh, not a ruling on Baton's record; a change to the\n  spec still needs the owner's PR.\n- **If the tool is unavailable or denied, or the question is cancelled or dismissed.** Do not\n  ask through another channel. Note the open question in the PR body and proceed with the\n  reading the spec supports best.\n- **If the question is still open and nobody answers.** Do not abandon it early. Wait until\n  the leg's `deadline_s`: Baton takes the claim back (R-BTN-90), and the retry policy routes\n  the failed attempt and offers the ticket again if retries remain (R-BTN-122).\n\n## 2. Write it the way this codebase is written\n\nPeople who did not watch you write this will maintain it. Aim for code a careful member of this\nteam would have written, not the fewest steps to a working feature.\n\n- **Name your precedent.** Before writing, find the two or three pieces of existing code most like\n  what you are about to build, and follow their structure, naming, error handling and file\n  layout. If none fits, say so in the PR body rather than inventing a pattern silently.\n- **Reuse before you write.** Search for the helpers, types and constants you are about to create.\n  If one exists, import it. If something exists twice already, the change that would add a third\n  copy unifies them instead.\n- **No coordinator that holds everything.** A new class or module that takes most of the others\n  as collaborators (a manager, service or context with many constructor parameters) is absorbing\n  responsibilities. Split it so each piece takes only what it uses.\n- **Depend on the narrowest thing you use.** Take a function, or a small type for the two\n  methods you call, rather than a whole concrete class. Do not add an interface, factory or base\n  class with one implementation and no caller or test that needs the seam: speculative\n  abstraction is as hard to maintain as tight coupling.\n- **No module-level state the codebase does not already use.** Pass dependencies in. Ask what a\n  second instance does to the first, and whether teardown undoes what setup did.\n- **Write the language idiomatically**, as this codebase writes it, not translated from another\n  language's conventions.\n\nBefore you open the PR, answer these in the PR body under **Fit**, one line each:\n\n1. Which existing code did you follow?\n2. Can each new unit be constructed in a test without building the others?\n3. Did you add a helper, type or constant that already existed?\n4. Which new abstractions have one implementation, and what needs them?\n5. Which new class or function takes more than about four collaborators, and why?\n\nFix whatever the answers expose before you push.\n\n## 3. Build it on a branch\n\n- Fetch, then branch from the default branch's tip. Name the branch so this course finds it: the\n  `branch_pattern` in `course.json` or its arena course override (`claude/<ticket id>-<slug>` by default).\n  An earlier attempt's branch for this ticket is continued, not replaced.\n- Implement what the ticket says, with its tests. A behaviour change without a test that would\n  fail without it is not finished.\n- Run the tests and checks your change touches. Run the full suite only if the repository asks\n  for it; the `run-tests` leg is the gate. Compare individual failures, not the check's exit\n  status. Try to fix failures your change causes, even if the same check reports a pre-existing\n  failure. If your change still fails, commit and push it and open a **draft** PR (or convert\n  the existing PR to draft). Under **Known failures**, name the failing tests, your diagnosis,\n  and any checks you could not complete, so `fix` can continue from the pushed work. On a forge\n  with title-based drafts, use its draft title prefix.\n- **A failure that also fails on the base is not yours.** Re-run the same command with the same\n  install in a clean checkout of the base (`git worktree add --detach <tmp> origin/<default branch>`),\n  never in your own tree. If the same failure occurs there, push and open the PR anyway.\n  In the PR body, under **Pre-existing failures**: name the test, its first failing line and the\n  base commit you reproduced it on. When you confirm such a failure, say in your last lines that\n  the default branch is red and where, before any required machine-read answer line.\n- **Never fix an unrelated failure** in the ticket's PR, even a one-line fix. It belongs to the\n  ticket or PR that owns that code.\n- **Install dependencies with hygiene** (B-132): from the lockfile only \u2014 `npm ci`, never an\n  `npm install` that rewrites it \u2014 unless the ticket itself asks for a dependency change; and\n  with lifecycle scripts off (`npm ci --ignore-scripts`: pass the flag every time \u2014 never\n  count on an image's `ignore-scripts=true` being there). A package whose install script the repository needs\n  is listed in `.baton/baton.json` (`allow_install_scripts: [<package>]`, a control input under\n  B-127): run exactly those packages' scripts \u2014 `npm rebuild <package>\n  --ignore-scripts=false` \u2014 never scripts for all. Where the repository sets a registry age\n  floor (npm's `before` setting, or a proxy at the fence), install inside it, never around it.\n- Commit with explicit paths (`git commit -- <paths>`), never `git add -A`: the checkout may hold\n  other work.\n\n## 4. Open the PR\n\nOpen one PR per repository the ticket touches, its title starting with the ticket's id. The\nticket's `repos:` lists the repositories besides this one; each gets its PR from a branch of the\nsame name, in its own checkout. This repository may get none. The body, in this order:\n\n- **What** \u2014 three lines.\n- **Architecture decisions taken**, and **Deviations** from the ticket, if any, each with why.\n- **Fit** \u2014 the five answers from section 2.\n- **Tests added** \u2014 `file: test names`.\n- **Untested and why.**\n- **Exit criteria** \u2014 each of the ticket's, with how it was checked (the test, the command, the\n  output).\n- **Runner rollout** (for generated course inputs) \u2014 name the behavior that reaches runners\n  only when the owner lands the separate bundle refresh PR, not when this PR lands.\n\nThen add every PR's URL to the ticket's `prs:` list if the ticket keeps one. Baton reads the PRs\nof every repository the ticket names, and reads them together, as one change.\n\n## Filing follow-ups\n\nIf the work calls for filing a new ticket, in the ticket store checkout run\n`baton tickets filing-order <parent id>` for a child or `baton tickets filing-order` otherwise.\nPass the number it prints as `--order N` to `$BATON_DIBBER new`; also pass `--parent` for a\nchild. The command inherits the parent's order or uses the median of ranked open tickets\n(`0` if none are ranked).\n\n## Do not\n\n- In Baton ticket PRs, do not run `node scripts/write-standard-sources.mjs` to regenerate bundles\n  or commit regenerated `.baton/courses/**` files. Resolve generated-file conflicts by taking\n  the default branch's bytes (or deletion). The owner lands the separate bundle refresh PR;\n  runner behavior carried by the bundles changes when that refresh lands, not when this PR lands.\n- A leg never edits a file another ticket's leg may edit \u2014 no CHANGELOG, no index, no\n  aggregate; a release note belongs in the PR body.\n  Two edits are allowed, and only where one of the repository's own checks requires them of this\n  PR: regenerate a generated file by running the repository's command for it, never by hand; and\n  remove from a list the entries this PR's own tests or code retire, changing nothing else in it.\n  If such a file conflicts when you merge the default branch, take the default branch's copy,\n  then make those edits again. Do not stop or hand off because the file is shared.\n- Merge, approve or review your own PR; later legs do that.\n- Leave the PR without a pushed head: the review reads what is pushed.\n- Hold back a push because a check fails on the base too: the run-tests leg is the gate, and\n  unpushed work is lost when the leg's environment ends.\n- Exit without a PR and without saying why. Use the checked verdict described above for a missing\n   ticket dependency (or the documented answer for delivered work or a declared outside need).\n   Otherwise say what stopped you in plain words in your last lines. Without a PR or a verified\n   alternative, the leg fails and reports your last lines (B-256).\n", "reviewMaxRuns": 3, "testScript": "test" } });
 export {
   close,
   handoff,

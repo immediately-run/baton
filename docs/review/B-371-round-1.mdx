@@ -1,0 +1,15 @@
+---
+title: B-371 review round 1
+description: Records the people and notification spec findings and their disposition.
+---
+
+**Reviewed head:** `82389516287c5a054db658c65af56ed4030db085`.
+**Verdict:** [changes](https://github.com/immediately-run/baton/pull/653#issuecomment-7447348786) in [round 1](https://github.com/immediately-run/baton/pull/653#pullrequestreview-6206736640).
+
+- [Pending contracts](https://github.com/immediately-run/baton/pull/653#discussion_r4813886962): moved to §§13–14 as explicitly pending contracts, separate from the migrated and served inventories.
+- [OAuth ticket conflict](https://github.com/immediately-run/baton/pull/653#discussion_r4813886965): B-73 builds issuance and action-time authorization; B-485 consumes the grants for claims and attestations. S-BTN-137 now checks that consent grants no action-time confirmation.
+- [Keyless attestation validity](https://github.com/immediately-run/baton/pull/653#discussion_r4813886969): bound the writer to the original verified identity and current roster eligibility, with acceptance cases in B-485.
+- [Destination verification](https://github.com/immediately-run/baton/pull/653#discussion_r4813886971): verification and queued sends bind to a channel revision; B-486 and B-487 cover a changed destination.
+- [Closure notification](https://github.com/immediately-run/baton/pull/653#discussion_r4813886972): the due read includes observed closure events, independent of Needs you, with stable event ids and per-recipient deduplication. B-487 covers closure without an open entry.
+- [Registry principals](https://github.com/immediately-run/baton/pull/653#discussion_r4813886978): distinguished a roster-scoped forge session from a forge verifier and listed interactive grants and notifiers.
+- [Owner decision](https://github.com/immediately-run/baton/pull/653#discussion_r4813886973): left open. No routing option was assumed.

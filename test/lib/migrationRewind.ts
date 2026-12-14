@@ -126,6 +126,13 @@ export function rewindRunnerFaultMigration(store: Store, migration: number) {
   store.exec('DELETE FROM _baton_migrations WHERE id = ?', migration);
 }
 
+/** Rewind B-597's derived policy projections (0199), which apply after 0195. */
+export function rewindPolicyProjectionMigration(store: Store): void {
+  store.exec('DROP INDEX repository_policies_with_floors');
+  store.exec('DROP TABLE policy_projections');
+  store.exec('DELETE FROM _baton_migrations WHERE id = 199');
+}
+
 /** Restore an arena's pre-B-568 retry list; the migration changes only the stored JSON. */
 export function seedLegacyArenaRetry(store: Store, repository: string, policy: { backoff_ms: number[]; max_failed: number }): void {
   store.exec('DELETE FROM _baton_migrations WHERE id = 195');
@@ -135,9 +142,10 @@ export function seedLegacyArenaRetry(store: Store, repository: string, policy: {
 /** Restore the actual pre-B-568 schema for the owner-state version check. */
 export function rewindToLegacyArenaRetry(store: Store, repository: string, policy: { backoff_ms: number[]; max_failed: number }): void {
   store.transaction(() => {
-    // MAX(id) must describe the old schema, so undo the later B-116 migration too.
+    // MAX(id) must describe the old schema, so undo the later migrations too (0199, B-116's 0203).
     store.exec('ALTER TABLE ticket_questions DROP COLUMN pending_value_ref');
-    store.exec('DELETE FROM _baton_migrations WHERE id = 198');
+    store.exec('DELETE FROM _baton_migrations WHERE id = 203');
+    rewindPolicyProjectionMigration(store);
     seedLegacyArenaRetry(store, repository, policy);
   });
 }

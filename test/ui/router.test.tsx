@@ -27,7 +27,7 @@ const shell = (role: 'administrator' | 'owner' = 'administrator') => mockFetch({
 });
 
 describe('the router (B-221 item 1)', () => {
-  it('S-BTN-426: serves exactly the canonical paths listed in R-BTN-155', () => {
+  it('S-BTN-437: serves exactly the canonical paths listed in R-BTN-155', () => {
     const peopleSpec = readFileSync('spec/BATON_SPEC/11-people.md', 'utf8');
     const table = peopleSpec.split('- **The screens.**')[1].split('  Access and Rules')[0];
     const paths = (list: string) => Array.from(list.matchAll(/`(\/[^`\n]*)`/g), (match) => match[1]);

@@ -23,7 +23,7 @@ const answer = {
   ],
   settings: { repository_id: 'docs' },
   bars: [],
-  sync_keys: [{ fingerprint: FP2, role: 'sync', added_by: `admin:${FP}`, added_at: T }, { fingerprint: FP, role: 'mirror', added_by: `admin:${FP}`, added_at: T }],
+  sync_keys: [{ fingerprint: FP2, role: 'sync', added_by: `admin:${FP}`, added_at: T }],
   dependency_consents: [],
   not_built: { tokens: 'R-BTN-117', mcp_keys: 'B-124', grant_acceptance: 'R-BTN-146', code_repo_consents: 'R-BTN-140' },
   server_time: T,
@@ -37,7 +37,7 @@ afterEach(() => {
   resetShell();
 });
 
-describe('Access (B-199, S-BTN-426)', () => {
+describe('Access (B-199, S-BTN-437)', () => {
   it('/grants lists each grant from the read, a hostile label as text, and names its commands', async () => {
     mockFetch({ [GRANTS]: answer });
     const { container } = renderWithShell(<AccessScreen {...at()} />, { repos });
@@ -55,7 +55,7 @@ describe('Access (B-199, S-BTN-426)', () => {
     expect(within(container).getByRole('link', { name: 'ops' }).getAttribute('href')).toBe('/repositories/ops/access');
     expect(cliLines(container)).toEqual([
       COMMANDS.grantAdd.line, COMMANDS.grantRevoke.line, COMMANDS.ownerAdd.line, COMMANDS.ownerRemove.line,
-      COMMANDS.syncKeyAdd.line, COMMANDS.mirrorKeyAdd.line, COMMANDS.syncKeyRemove.line,
+      COMMANDS.syncKeyAdd.line, COMMANDS.syncKeyRemove.line,
     ]);
     // No grant is drawn pending: acceptance is not built, and the screen says so.
     expect(screen.getByText(/none is pending/)).toBeDefined();
@@ -85,7 +85,7 @@ describe('Access (B-199, S-BTN-426)', () => {
     mockFetch({ [GRANTS]: answer });
     const { container } = renderWithShell(<AccessScreen {...at()} />, { repos });
     await screen.findByRole('table', { name: 'Sync keys' });
-    expect(tableText(container, 'Sync keys').map((r) => r[1])).toEqual(['sync', 'mirror']);
+    expect(tableText(container, 'Sync keys').map((r) => r[1])).toEqual(['sync']);
     expectNoControl(container);
   });
 
