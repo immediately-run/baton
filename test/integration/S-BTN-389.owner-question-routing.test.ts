@@ -162,9 +162,9 @@ it.each([
 });
 
 it.each([
-  { next: null, firstChecks: [null] },
-  { next: 'fix', firstChecks: ['failure'] },
-])('S-BTN-230: sync routes an adjudicated merge suspended in preflight (next: $next)', async ({ next, firstChecks }) => {
+  { firstChecks: [null] },
+  { firstChecks: ['failure'] },
+])('S-BTN-230: sync routes an accepted change by sibling CI before the pre-merge gate (first checks: $firstChecks) (B-427)', async ({ firstChecks }) => {
   const gate = await start('run-tests');
   expect(await move(gate, { reached: 'pr-open', next: 'decide', outputs: [gateQuestion] })).toMatchObject({ status: 200 });
   expect(await end(gate, 'pr-open')).toMatchObject({ status: 200 });
@@ -177,17 +177,13 @@ it.each([
   await sync(['success']);
   const savedPath = async () => (await rows<{ path: string }>('SELECT path FROM ticket_stations WHERE ticket_id = ?', 'docs:P'))[0].path;
   const path = await savedPath();
-  const merge = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:P' });
-  expect(merge).toMatchObject({ status: 200 });
-  expect(await move(merge.json.claim_id, { leg: 'merge' })).toMatchObject({ status: 200 });
-  // The check changed after the offer. Report the preflight's in-place suspension without evidence.
-  expect(await endClaim('vm-a', runner.secret, merge.json.claim_id, { end_reason: 'suspended:adjudicated', reached: 'adjudicated', next })).toMatchObject({ status: 200 });
-  expect(await position()).toMatchObject({ station: 'adjudicated', next_leg: 'merge' });
+  // `accept` never queues `merge` directly: the pre-merge gate runs first, once sibling CI allows.
+  expect(await position()).toMatchObject({ station: 'adjudicated', next_leg: 'run-tests' });
 
   for (const checks of [firstChecks, [], ['failure', null], [null], ['success']]) {
     const red = checks.includes('failure');
     const waiting = !red && (checks.length === 0 || checks.includes(null));
-    const leg = red ? 'fix' : 'merge';
+    const leg = red ? 'fix' : waiting ? 'merge' : 'run-tests';
     await sync(checks);
     expect(await position()).toMatchObject({ station: 'adjudicated', next_leg: leg });
     expect(await rows('SELECT state, waiting_on FROM ticket_next_legs WHERE ticket_id = ? AND leg = ?', 'docs:P', leg))

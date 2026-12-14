@@ -506,7 +506,7 @@ describe('create-pr: the run-tests gate (B-110)', () => {
     expect(both.decisions).toBeUndefined();
   });
 
-  it('S-BTN-230: after decide, multiple home PRs wait for pending sibling CI before offering the gate again', () => {
+  it('S-BTN-230: after decide, multiple home PRs wait for pending sibling CI before the next review (B-427)', () => {
     const outside: BatonRecord['outside'] = { sha: null, observed_at: T0, head_accepted_at: null, runner_pushers: null,
       claim_prs: {}, claim_shas: {}, merge_refs: {}, verdict_refs: {}, positions: { A: {
         station: 'fixed', changed_at: T0, path: [{ leg: 'implement', reached: 'pr-open' }, { leg: 'decide', reached: 'fixed' }],
@@ -518,9 +518,9 @@ describe('create-pr: the run-tests gate (B-110)', () => {
       ], closed: new Set(), graph, repository: 'o/home', baton: { legs: [], outside },
     }).stations.A;
     for (const checks of [[], [null]]) {
-      expect(place(checks).next).toEqual([{ leg: 'run-tests', state: 'waiting', waiting_on: 'ci' }]);
+      expect(place(checks).next).toEqual([{ leg: 'review', state: 'waiting', waiting_on: 'ci' }]);
     }
-    expect(place(['success']).next).toEqual([{ leg: 'run-tests', state: 'ready', waiting_on: null }]);
+    expect(place(['success']).next).toEqual([{ leg: 'review', state: 'ready', waiting_on: null }]);
   });
 
   it('a home PR alone reads exactly as before: its own checks never route to fix (B-255 leaves it be)', () => {

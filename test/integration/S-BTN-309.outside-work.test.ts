@@ -481,7 +481,7 @@ it('keeps a partial merge as evidence without suppressing the current-head verdi
 
 it.each(['verdict', 'continuation'])('applies a hand push even when the newer verdict has an exhausted %s', async (exhausted) => {
   const graph = structuredClone(CREATE_PR_COURSE);
-  if (exhausted === 'continuation') graph.legs.merge.max_runs = 1;
+  if (exhausted === 'continuation') graph.legs['run-tests'].max_runs = 1;
   const git = await setup(graph);
   const open = pr(1, { head: 'work/B-166', state: 'open', author: 'author' });
   expect(await git.post({ attestations: classify([open]) })).toMatchObject({ status: 200 });
@@ -489,14 +489,15 @@ it.each(['verdict', 'continuation'])('applies a hand push even when the newer ve
   for (let i = 1; i <= count; i++) {
     const ref = `${open.url}#pullrequestreview-${i}`;
     expect(await git.refresh({ attestations: [{ type: 'std:arrival@1', ticket: 'B-166', ref,
-      value: { leg: 'reviewed-by-hand', reached: 'reviewed', next: 'merge' } }] })).toMatchObject({ status: 200 });
+      value: { leg: 'reviewed-by-hand', reached: 'reviewed', next: 'run-tests' } }] })).toMatchObject({ status: 200 });
   }
   if (exhausted === 'continuation') {
     const runner = await register('vm-a', { ...INFERS, protocol: currentProtocol, courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
     const claim = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:B-166' });
     expect(claim, JSON.stringify(claim.json)).toMatchObject({ status: 200 });
     const id = claim.json.claim_id;
-    expect(await advance('vm-a', runner.secret, id, { leg: 'merge' })).toMatchObject({ status: 200 });
+    // B-427: approval's continuation is the pre-merge gate; a red one spends its only run.
+    expect(await advance('vm-a', runner.secret, id, { leg: 'run-tests' })).toMatchObject({ status: 200 });
     expect(await endClaim('vm-a', runner.secret, id, { reached: 'reviewed', end_reason: 'suspended:reviewed', next: 'fix',
       ended_at_sha: sha(2), finished_self_loop: true })).toMatchObject({ status: 200 });
     expect(await git.refresh(evidenceFound(id, sha(2), 'B-166'))).toMatchObject({ status: 200 });
@@ -513,10 +514,10 @@ it.each(['verdict', 'continuation'])('applies a hand push even when the newer ve
   expect(await git.refresh({ attestations })).toMatchObject({ status: 200 });
   if (exhausted === 'verdict') {
     expect(await placement()).toEqual([{ station: 'fixed', next_leg: 'reconcile' }]);
-    expect(await withCore((core) => core.outsideWork.displaced('docs:B-166'))).toEqual({ station: 'fixed', leg: 'run-tests' });
+    expect(await withCore((core) => core.outsideWork.displaced('docs:B-166'))).toEqual({ station: 'fixed', leg: 'review' });
     expect(await withCore((core) => core.outsideWork.evidence('docs:B-166'))).toContainEqual({ ref: approval, kind: 'fact' });
   } else {
-    expect(await placement()).toEqual([{ station: 'fixed', next_leg: 'run-tests' }]);
+    expect(await placement()).toEqual([{ station: 'fixed', next_leg: 'review' }]);
     expect(await rows("SELECT 1 FROM ticket_history WHERE ticket_id = ? AND kind = 'arrival-unapplied' AND json_extract(detail_json, '$.ref') = ?", 'docs:B-166', approval)).toHaveLength(1);
   }
 });

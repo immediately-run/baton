@@ -1055,6 +1055,10 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
         || (position.station === 'pr-open' && (hasDraft || home.length > 1) && (gate === 'open' || gate === 'red'))
         || (queued === 'merge' && (placed.next_leg === 'run-tests' || placed.next_leg === bounds.back))
         || (queued === 'run-tests' && placed.next_leg === 'merge')
+        // S-BTN-230: after the owner's accept, sibling CI moves the offer between the pre-merge
+        // gate, a CI-waited merge and fix; a later CI retry replaces a fix that has not run.
+        || (position.station === 'adjudicated' && position.path.at(-1)?.leg === 'decide'
+          && ['run-tests', 'merge', 'fix'].includes(queued) && ['run-tests', 'merge', 'fix'].includes(placed.next_leg))
         || queued === 'adjudicate' || placed.next_leg === 'adjudicate')) {
       placed.next.push({ leg: queued, state: 'waiting', waiting_on: 'exhausted' });
     }
