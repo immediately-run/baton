@@ -80,7 +80,7 @@ export interface Ctx {
   /** Where each ticket is, and its course's graph (R-BTN-70). */
   stations: Stations;
   questions?: Pick<import('./questions').Questions, 'fromRun' | 'fromEnd'>;
-  outsideWork?: Pick<OutsideWork, 'displaced' | 'capture' | 'evidence' | 'finish' | 'queue' | 'pending' | 'restore' | 'refreshRetry' | 'retryAfterArrival'>;
+  outsideWork?: Pick<OutsideWork, 'displaced' | 'capture' | 'evidence' | 'finish' | 'queueAtArrival' | 'queue' | 'pending' | 'restore' | 'refreshRetry' | 'retryAfterArrival'>;
   /** The owners' bars and settings (R-BTN-66, R-BTN-67). */
   admin: Admin;
   /** §12: ask for the ticket's repository's sync to be dispatched once this
@@ -90,7 +90,7 @@ export interface Ctx {
   blocks: Pick<Blocks, 'held' | 'batch' | 'answerPosted' | 'postedDecision' | 'closeDecisions' | 'write' | 'positionChanged'>;
   noProgress?: Pick<NoProgress, 'ended' | 'settle' | 'settleRepository'>;
   /** R-BTN-81, R-BTN-85: the ticket's history and Baton's disagreements with git. */
-  history: Pick<History, 'record' | 'discrepancy'>;
+  history: Pick<History, 'record' | 'discrepancy' | 'recordEndDetail'>;
   /** R-BTN-79: a course's intake, `closed` while any of its legs is over its `max_queue`. */
   intake: (repo: string, course: string) => 'open' | 'closed';
   queueHealth: Pick<QueueHealth, 'queuedFor'>;
@@ -105,7 +105,7 @@ export interface Ctx {
   scope: Pick<import('./scope').Scope, 'scopeOf' | 'exceeded'>;
   /** B-234 (R-BTN-160, R-BTN-195): the raised conditions — an open `interact` of a run closes
    *  in the transactions that end the run (the advance that finishes it, the claim's end). */
-  conditions: Pick<Conditions, 'runEnded' | 'unconfirmed' | 'closeUnconfirmed' | 'raiseCore' | 'closeCore' | 'resolve' | 'unsupported' | 'raiseBlocking' | 'settleDependencies' | 'dependencyEnded' | 'closeBlocking'>;
+  conditions: Pick<Conditions, 'runEnded' | 'unconfirmed' | 'closeUnconfirmed' | 'raiseCore' | 'closeCore' | 'resolve' | 'unsupported' | 'raiseBlocking' | 'settleDependencies' | 'dependencyEnded' | 'closeBlocking' | 'arrivalNeedsNext'>;
   runnerFaults: Pick<RunnerFaults, 'until' | 'record' | 'outcome'>;
   /** B-4 (R-BTN-113): the instance's session-host allowlist, `instance_settings` first, else the
    *  deploy's BATON_SESSION_HOSTS. */
@@ -2154,9 +2154,9 @@ export class Claims {
     if (b.next != null) {
       const next = resolveLeg(g, b.next);
       if (b.leg != null || !next || !g.legs.get(next)?.person) throw offGraph(`${b.next} is not a person continuation on a finishing advance`);
-      return this.advanceToPerson(c, g, station, next, b);
+      return this.finishAdvance(c, g, station, next, b);
     }
-    if (b.leg == null) throw offGraph('no starting leg');
+    if (b.leg == null) return this.finishAdvance(c, g, station, null, b);
     const leg = resolveLeg(g, b.leg);
     if (!leg) throw offGraph(`${b.leg} is not a leg of the course file`);
     const run = this.runningLeg(claimId);
@@ -2456,6 +2456,7 @@ export class Claims {
     // on the end's event, as an advance does.
     if (e.status === 'completed' && finished && reached && g && endingRun) this.recordWork(c.ticket_id, endingRun, this.contract(c.id, g).graph, reached, this.runner(runnerId).credential_id, e.ended_at_sha);
     const localOrder = e.local_order && (finished || e.unsupported) ? { leg: this.runningLeg(c.id)?.leg ?? null, ...e.local_order } : null;
+    if (!endingRun && g && !g.ends.has(reached)) this.settleArrivalEnd(c, g, reached, e);
     if (endingRun && e.status === 'completed' && finished) this.c.blocks.write([c.ticket_id], ['attestation']);
     this.finish(c.id, c.ticket_id, e.status, e.end_reason, `runner:${runnerId}`, { ended_at_sha: e.ended_at_sha, detail: ask?.detail ?? e.detail, error: e.error, reached, finished, closesTicket: e.status === 'completed' && finished && !!leg && !!g?.ends.has(reached), evidence: e.ended_at_sha ?? (endingRun?.leg === 'review' ? e.verdict_ref : null), next: ask?.leg ?? e.next, localOrder, ask });
     if (e.status === 'completed' && finished && e.end_reason === 'done') this.c.blocks.positionChanged(c.ticket_id);
@@ -2463,13 +2464,13 @@ export class Claims {
     return { ok: true, ...(sessionUrlDropped != null ? { session_url_dropped: sessionUrlDropped } : {}) };
   }
 
-  /** R-BTN-116: an arrival that queues a person has no corresponding starting run. */
-  private advanceToPerson(c: HeldClaim, g: Graph, station: string, next: string, b: ReturnType<typeof checkAdvance>): AdvanceAnswer {
+  /** R-BTN-83: a finishing advance can leave the queue empty or queue a person. */
+  private finishAdvance(c: HeldClaim, g: Graph, station: string, next: string | null, b: ReturnType<typeof checkAdvance>): AdvanceAnswer {
     const run = this.runningLeg(c.id);
     const running = run && resolveLeg(g, run.leg);
     const reached = b.reached && resolveStation(g, b.reached);
-    if (!run || !running || !reached || !g.legs.get(running)?.to.includes(reached) || !leaves(g, next, reached)) {
-      throw new BatonError('not-eligible', `off-graph: cannot finish at ${b.reached} and queue ${next}`, { rule: 1, rule_code: 'off-graph' });
+    if (!run || !running || !reached || !g.legs.get(running)?.to.includes(reached) || (next != null && !leaves(g, next, reached))) {
+      throw new BatonError('not-eligible', `off-graph: cannot finish at ${b.reached}${next == null ? '' : ` and queue ${next}`}`, { rule: 1, rule_code: 'off-graph' });
     }
     this.checkPosition(c.ticket_id, g, running, station, reached, next);
     this.checkEntry(repositoryOf(c.ticket_id), g, reached, b.outputs);
@@ -2489,10 +2490,40 @@ export class Claims {
     this.c.history.record(f.ticket, { kind: 'leg-finished', ...f.row, reached, next_leg: next,
       ...(b.evidence ? { detail: { evidence: b.evidence } } : {}) });
     this.c.outsideWork?.finish(c.ticket_id, c.id, g, { leg: running, reached }, next);
-    this.c.questions?.fromRun(c.ticket_id, next, g.legs.get(next)!, run.run_id);
+    if (next != null) this.c.questions?.fromRun(c.ticket_id, next, g.legs.get(next)!, run.run_id);
     this.c.scope.exceeded(c.id, b.scope_exceeded);
     if (b.scope_exceeded?.dropped) this.event('scope-invalid', `runner:${c.runner_id}`, { dropped: b.scope_exceeded.dropped, claim: c.id }, c.ticket_id, c.id);
     return { ok: true, station: reached, ...(dropped ? { session_url_dropped: dropped } : {}) };
+  }
+
+  /** R-BTN-83: settle only the arrival this holder just left, not a core-made end or a self-loop end. */
+  private settleArrivalEnd(c: HeldClaim, g: Graph, station: string, end: End) {
+    const item = this.item(c.ticket_id);
+    if (item?.course !== c.course_id || item.station?.station !== station || item.station.next_leg != null) return;
+    const arrival = this.rows<{ run_id: string | null; to_station: string | null }>(
+      'SELECT run_id, to_station FROM claim_legs WHERE claim_id = ? ORDER BY seq DESC LIMIT 1', c.id)[0];
+    if (!arrival || resolveStation(g, arrival.to_station ?? '') !== station) return;
+    const provenance = { claimId: c.id, runId: arrival.run_id };
+    const hasRuns = (leg: string) => !atRunLimit(g, leg, this.countedRuns(g, leg, c), this.grantedRuns(c.ticket_id, leg));
+    if (end.next && end.status === 'completed' && !end.selection_attention) {
+      const next = resolveLeg(g, end.next);
+      const def = next != null ? g.legs.get(next) : undefined;
+      if (next != null && def?.from.includes(station) && !def.person && !def.arrives && !def.reconciles && hasRuns(next)) {
+        this.c.outsideWork?.queueAtArrival(c.ticket_id, g, station, next, { ...provenance, source: 'holder', reason: 'end-next' });
+        return;
+      }
+      this.event('discrepancy', 'baton', { sub: 'end-next', next: end.next, station }, c.ticket_id, c.id);
+    }
+    for (const [leg, def] of g.legs) {
+      if (!def.person || !def.from.includes(station) || !hasRuns(leg)) continue;
+      if (this.c.outsideWork?.queueAtArrival(c.ticket_id, g, station, leg, {
+        ...provenance, source: 'baton', reason: end.selection_attention ? 'selection-attention' : 'arrival-without-next',
+      })) {
+        this.c.questions?.fromRun(c.ticket_id, leg, def, arrival.run_id, true);
+      }
+      return;
+    }
+    this.c.conditions.arrivalNeedsNext(c.ticket_id, this.c.now(), end.selection_attention);
   }
 
   private checkPosition(id: string, g: Graph, leg: string, from: string, reached: string, next: string | null) {
@@ -2757,6 +2788,8 @@ export class Claims {
       const shown = opts.detail && (opts.finished || reason === 'released:host-setup' || reason === 'released:host-placement')
         ? { end_detail: opts.detail, ...(opts.finished && opts.evidence ? { evidence: opts.evidence } : {}) } : {};
       this.c.history.record(f.ticket, { kind: opts.finished ? 'leg-finished' : 'leg-abandoned', ...f.row, reached, next_leg: opts.next ?? null, detail: { end_reason: reason, ...shown } });
+    } else if (status === 'completed' && opts.detail) {
+      this.c.history.recordEndDetail(ticketId, claimId, opts.detail);
     }
     // R-BTN-62: only a later reading can confirm this end. R-BTN-90: the deadline dies with it.
     this.exec(`UPDATE claims SET status = ?, ended_at = ?, end_reason = ?, end_detail = ?, ended_at_sha = ?, fence_pending = ?, fence_incarnation = ?, fence_deadline = ?, end_observation = ?,
