@@ -6573,3 +6573,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-427's fix asked on its leg page which write contract to build. The owner answered there at 05:26. The leg committed its work (68a470938) but ended at 05:52 with a closing question instead of a push, so the commit was lost with its sandbox and the answer was visible to no later leg. Run-tests then stopped on a conflict with main, and a new fix started at 05:53.
 - **Resolution:** posted the question and the owner's answer, word for word, on #699, with the note that a fix merges current main, verifies and pushes. Nothing was answered in Baton; the sync opened `fix-question-8` at 06:08, left alone while the fix runs.
 - **Autonomous handling:** an answer given on a leg page should reach the ticket's later legs, and a fix that ends with unpushed commits should be refused rather than counted as finished; no ticket yet.
+
+## 2026-12-14 07:18 — a merge warning posted on #696
+
+- **Host:** bering, vltava2
+- **Tickets:** B-496 (#696)
+- **Why it was needed:** #696 has no conflict, is not a draft and carries an old approval (2026-12-09), so a green CI run would make it look ready to merge. Both hosts' CLI lacks the schema its `fix` leg requires (see 04:46). vltava2's supervisor confirmed this separately.
+- **Resolution:** posted a comment on #696 asking that nobody merges it by hand before the runners are updated. Not made a draft and not held: both were put to the owner.
+- **Autonomous handling:** a PR whose course needs a schema that the live runners lack should be refused at the merge; no ticket yet.
