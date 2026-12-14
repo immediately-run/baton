@@ -6686,3 +6686,10 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the merge leg's test run was red on one test: the `beforeEach` of `create-pr-forge.test.ts`'s merge preflight passed its 10 s limit, with four legs running on the host. CI is green on the same head. Baton holds the ticket as `non-retryable:blocked`.
 - **Resolution:** to be retried after B-549's merge leg and B-583's, so that the merges do not race.
 - **Autonomous handling:** the hook builds git repositories on a loaded host in 10 s. A longer limit for that file, or the host-flaky rerun covering hooks, would have passed it.
+
+## 2026-12-14 19:35 — B-583 and B-587 retried after B-549 landed
+
+- **Host:** bering
+- **Tickets:** B-583 (#832), B-587 (#834)
+- **Why it was needed:** both were held after a merge leg that ended for a reason outside their code (entries of 18:50 and 19:05). B-549's merge at 19:20 moved main, so the next leg of both is run-tests.
+- **Resolution:** conditions 1896 and 1898 answered `retry`. A test run cannot race the merge leg that is running (B-370), so neither had to wait for it. B-587 conflicts with main in the peer's test merge, so it should go to a fix.
