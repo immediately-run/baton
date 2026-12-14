@@ -253,6 +253,11 @@ export async function claimRow(id: number) {
     'SELECT status, end_reason, fence_pending, confirmed_at, ticket_id FROM claims WHERE id = ?', id))[0];
 }
 
+/** Restore the spelling that a pre-B-545 server persisted for a stopped claim. */
+export function seedLegacyOwnerCancelEnd(claimId: number) {
+  return withCore((core) => { core.store.exec("UPDATE claims SET end_reason = 'released:owner-cancel' WHERE id = ?", claimId); });
+}
+
 /** One alarm tick, run directly (each host says how). */
 export function tick() {
   return hostTick();
