@@ -5,7 +5,7 @@ description: "A design, not built: who is in which group is the forge's — or a
 
 # Proposal — membership: groups the forge owns, posted as facts
 
-**Status:** unscheduled — a design for the owner's decision. Nothing here changes a rule yet;
+**Status:** unscheduled, tickets: none yet — a design for the owner's decision. Nothing here changes a rule yet;
 every rule it would change is in [Amends](#amends). It extends the roster of
 [people §5](people-and-dashboard.md#5-people-identities-and-the-roster) and serves
 [notification routing](notification-routing.md). The whole workflow is in

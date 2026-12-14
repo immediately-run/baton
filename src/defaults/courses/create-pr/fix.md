@@ -138,6 +138,10 @@ child. The command inherits the parent's order or uses the median of ranked open
 
 ## Do not
 
+- In Baton ticket PRs, do not run `node scripts/write-standard-sources.mjs` to regenerate bundles
+  or commit regenerated `.baton/courses/**` files. Resolve generated-file conflicts by taking
+  the default branch's bytes (or deletion). The owner lands the separate bundle refresh PR;
+  runner behavior carried by the bundles changes when that refresh lands, not when this PR lands.
 - A leg never edits a file another ticket's leg may edit — no CHANGELOG, no index, no
   aggregate; a release note belongs in the PR body.
   Two edits are allowed, and only where one of the repository's own checks requires them of this

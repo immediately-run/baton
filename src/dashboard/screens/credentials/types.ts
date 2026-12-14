@@ -90,7 +90,8 @@ export interface PolicyAnswer {
   hash?: string;
   policy?: unknown;
   guarantees?: Record<string, boolean>;
-  floors?: { name: string; guarantees?: string[]; remove_by?: string; added_by?: string; added_at?: number }[];
+  floors?: string[];
+  legacy_floors?: { name: string; guarantees: string[]; remove_by: 'owner' | 'human'; broken_guarantees: string[] }[];
   at?: number;
 }
 

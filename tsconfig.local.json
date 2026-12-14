@@ -20,6 +20,6 @@
   "include": [
     "src/local",
     "src/runner",
-    "src/defaults"
+    "src/defaults", "src/session"
   ]
 }

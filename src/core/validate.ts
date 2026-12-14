@@ -641,11 +641,30 @@ export function checkActivity(a: unknown, field: string): ActivityReport {
 
 // ── owner input (§9, §7.4) ───────────────────────────────────────────────────────────────
 
-export const RELEASE_REASONS = ['requested', 'owner-cancel', 'provider-suspended'] as const;
+export const RELEASE_REASONS = ['requested', 'provider-suspended'] as const;
+// B-545: remove the input alias at the R-BTN-197 floor for clients with Hold-and-stop.
+const LEGACY_OWNER_CANCEL = 'owner-cancel';
 
-export function checkMessage(body: unknown): { to_runner_id: number; kind: 'release' | 'status_request' | 'wind-down'; payload: Record<string, unknown> | null } {
+/** Use the same spelling for new ends and comparisons against pre-upgrade history. */
+export function normalizeEndReason(reason: string): string {
+  return reason === `released:${LEGACY_OWNER_CANCEL}` ? 'released:owner-stop' : reason;
+}
+
+export type CheckedMessage =
+  | { to_runner_id: number; to_claim_id?: undefined; kind: 'release' | 'status_request' | 'wind-down'; payload: Record<string, unknown> | null }
+  | { to_runner_id?: undefined; to_claim_id: number; kind: 'release'; payload: Record<string, unknown> };
+
+export function checkMessage(body: unknown): CheckedMessage {
   if (!isObj(body)) bad('body', 'must be a JSON object');
   const b = body as Record<string, unknown>;
+  // R-BTN-372: a release reaches a session claim addressed to the claim, never a runner.
+  if (b.to_claim_id !== undefined) {
+    if (b.to_runner_id !== undefined) bad('to_claim_id', 'name a runner or a claim, not both');
+    if (!isInt(b.to_claim_id) || (b.to_claim_id as number) <= 0) bad('to_claim_id', 'must be a claim id');
+    if (b.kind !== 'release') bad('kind', "a session claim takes 'release' alone");
+    const r = checkMessage({ ...b, to_claim_id: undefined, to_runner_id: 1 });
+    return { to_claim_id: b.to_claim_id as number, kind: 'release', payload: r.payload! };
+  }
   if (!isInt(b.to_runner_id) || (b.to_runner_id as number) <= 0) bad('to_runner_id', 'must be a runner id');
   if (b.kind === 'status_request') return { to_runner_id: b.to_runner_id as number, kind: 'status_request', payload: null };
   // B-109: an owner's wind-down — the graceful face of the reap, delivered by the heartbeat
@@ -656,9 +675,9 @@ export function checkMessage(body: unknown): { to_runner_id: number; kind: 'rele
   if (!isObj(p)) bad('payload', 'a release names {ticket_id, reason}');
   const x = p as Record<string, unknown>;
   const ticket_id = matches(TICKET_ID, 'payload.ticket_id')(x.ticket_id);
-  if (!RELEASE_REASONS.includes(x.reason as never)) bad('payload.reason', `must be one of ${RELEASE_REASONS.join(', ')}`);
+  if (!RELEASE_REASONS.includes(x.reason as never) && x.reason !== LEGACY_OWNER_CANCEL) bad('payload.reason', `must be one of ${RELEASE_REASONS.join(', ')}`);
   checkConfirm(b);
-  return { to_runner_id: b.to_runner_id as number, kind: 'release', payload: { ticket_id, reason: x.reason } };
+  return { to_runner_id: b.to_runner_id as number, kind: 'release', payload: { ticket_id, reason: x.reason === LEGACY_OWNER_CANCEL ? 'owner-stop' : x.reason } };
 }
 
 export function checkShadowReport(body: unknown) {
@@ -676,6 +695,20 @@ export function checkShadowReport(body: unknown) {
 }
 
 // ── claims (§6.2, §6.5, §6.7; R3-1212) ───────────────────────────────────────────────────
+
+/** R-BTN-372: `POST /v1/session/claims` — a named ticket, its queued leg if given, the retry key,
+ *  and the lease the claim names, clamped as R-BTN-9 clamps a runner's (900 s by default). */
+export function checkSessionClaim(body: unknown): { request_id: string; ticket_id: string; leg: string | null; lease_timeout_ms: number } {
+  if (!isObj(body)) bad('body', 'must be a JSON object');
+  const b = body as Record<string, unknown>;
+  if (b.lease_timeout_s !== undefined && (typeof b.lease_timeout_s !== 'number' || !Number.isFinite(b.lease_timeout_s))) bad('lease_timeout_s', 'must be a number of seconds');
+  return {
+    request_id: matches(REQUEST_ID, 'request_id')(b.request_id),
+    ticket_id: matches(TICKET_ID, 'ticket_id')(b.ticket_id),
+    leg: optional(b.leg, matches(COURSE_ID, 'leg')) ?? null,
+    lease_timeout_ms: clampLease(b.lease_timeout_s as number | undefined) * 1000,
+  };
+}
 
 const REQUEST_ID = /^[A-Za-z0-9._:-]{8,128}$/;
 export const GIT_SHA = /^[0-9a-f]{40}$/;
@@ -702,7 +735,7 @@ export function checkOwnerStateStation(row: Record<string, unknown>, path: unkno
 }
 /** §6.5: the `released:` reasons, exactly. */
 export const RELEASE_END_REASONS = ['blocked', 'stale-board', 'cannot-finish:transient', 'cannot-finish:capability', 'cannot-finish:spec', 'cannot-finish:blocked', 'cannot-finish:contract-output', 'cannot-finish:contract-input',
-  'lease-lost', 'requested', 'owner-cancel', 'provider-suspended', 'provider-exhausted', 'course-changed', 'leg-timeout', 'host-placement', 'host-setup', 'host-check', 'unsupported'] as const;
+  'lease-lost', 'requested', 'owner-stop', 'provider-suspended', 'provider-exhausted', 'course-changed', 'leg-timeout', 'host-placement', 'host-setup', 'host-check', 'unsupported'] as const;
 
 /** A claim's request (§6.2). `bills` is retired (B-168: a `prefer` entry bills no account once
  *  route choices are gone, R-BTN-100): a request carrying one is read as if it did not, the
@@ -869,6 +902,7 @@ export interface End {
   error: { type: string; message: string } | null;
   ended_at_sha: string | null;
   verdict_ref: string | null;
+  selection_attention: boolean;
   /** A suspension reporting a completed self-loop, not an abandoned run at the same station. */
   finished_self_loop: boolean;
   /** `released:<reason>` naming no §6.5 reason: an owner bar's (R-BTN-67), checked by the claims. */
@@ -981,7 +1015,7 @@ export function checkEnd(body: unknown): End {
   const b = body as Record<string, unknown>;
   const r = b.end_reason;
   if (typeof r !== 'string') bad('end_reason', 'must be a string');
-  const reason = r as string;
+  const reason = normalizeEndReason(r as string);
   let status: 'completed' | 'released';
   let suspended_at: string | null = null;
   let ownerBar = false;
@@ -1055,7 +1089,12 @@ export function checkEnd(body: unknown): End {
   const outputs = checkOutputs(b.outputs);
   if (unsupported && outputs.length) bad('outputs', 'an unsupported end carries no outputs');
   if (unsupported && verdict != null) bad('verdict_ref', 'an unsupported end carries no verdict evidence');
-  return { end_reason: reason, status: status!, suspended_at, reached: reached ?? suspended_at, next, detail, unsupported, error, ended_at_sha: sha, verdict_ref: typeof verdict === 'string' ? verdict : null, finished_self_loop: b.finished_self_loop === true, owner_bar: ownerBar, prerequisite, outputs, scope_exceeded: checkScopeReport(b.scope_exceeded), session_url: carriedSessionUrl(b.session_url), spawned, local_order: checkLocalOrder(b.local_order) };
+  // B-522 uses only the attention variant. B-352 owns verdict binding and run/wait;
+  // an unrecognized or failed selection here does not prevent the holder from ending.
+  const selection = b.verdict;
+  const selection_attention = isObj(selection) && isFreeText(selection.attention, 128)
+    && !Object.hasOwn(selection, 'run') && !Object.hasOwn(selection, 'wait');
+  return { end_reason: reason, status: status!, suspended_at, reached: reached ?? suspended_at, next, detail, unsupported, error, ended_at_sha: sha, verdict_ref: typeof verdict === 'string' ? verdict : null, selection_attention, finished_self_loop: b.finished_self_loop === true, owner_bar: ownerBar, prerequisite, outputs, scope_exceeded: checkScopeReport(b.scope_exceeded), session_url: carriedSessionUrl(b.session_url), spawned, local_order: checkLocalOrder(b.local_order) };
 }
 
 /** B-248 (R-BTN-202): a local order's provenance, as the advance or end that reports the leg
@@ -1246,8 +1285,9 @@ export function checkAdvance(body: unknown): Advance {
   // R-BTN-86 (§4.6): `spawned` rides an END alone — an advance starts a leg, it files nothing.
   if (b.spawned !== undefined) bad('spawned', 'rides an end with suspended:<station> or released:, never an advance (R-BTN-86)');
   const next = optional(b.next, matches(COURSE_ID, 'next')) ?? null;
-  const leg = next != null ? optional(b.leg, matches(COURSE_ID, 'leg')) ?? null : matches(COURSE_ID, 'leg')(b.leg);
+  const leg = optional(b.leg, matches(COURSE_ID, 'leg')) ?? null;
   const reached = optional(b.reached, matches(COURSE_ID, 'reached')) ?? null;
+  if (leg == null && reached == null) bad('leg', 'required unless finishing at reached');
   const evidence = b.evidence === undefined || b.evidence === null ? null : isPointer(b.evidence) ? (b.evidence as string) : bad('evidence', 'must be a commit sha or an https URL of at most 1000 characters');
   const raw = b.bars ?? [];
   if (!Array.isArray(raw) || raw.length > TAGS_MAX || !raw.every((t) => typeof t === 'string' && TAG.test(t))) bad('bars', `must be a list of at most ${TAGS_MAX} tags`);
@@ -1329,6 +1369,13 @@ export function checkFenced(v: unknown): { claim_id: number }[] {
 /** §12.2: only an explicit JSON boolean true confirms a destructive action. */
 export function checkConfirm(body: unknown): void {
   if (!isObj(body) || body.confirm !== true) throw new BatonError('confirm-required', 'this action takes confirm: true');
+}
+
+export function checkRepositoryPurge(body: unknown): string {
+  if (!isObj(body)) return bad('body', 'must be a JSON object');
+  for (const key of Object.keys(body)) if (key !== 'id' && key !== 'confirm') bad(`body.${key}`, 'unknown field');
+  checkConfirm(body);
+  return checkRepositoryId(body.id, 'id');
 }
 
 export function checkSyncKeyAdd(body: unknown): { public_key: string; role: 'sync' } {
@@ -1443,13 +1490,16 @@ export function checkGrantMaxClaims(value: unknown): number | undefined {
   return bad('max_claims', `must be an integer from 1 to ${MAX_CLAIMS_CAP}`);
 }
 
-/** §8, §11: `{expedite?, hold?}` — booleans, at least one. */
-export function checkOverride(body: unknown): { expedite?: boolean; hold?: boolean } {
+/** R-BTN-12: stop_holder is an option on setting a hold, never on lifting one. */
+export function checkOverride(body: unknown): { expedite?: boolean; hold?: boolean; stop_holder?: boolean } {
   if (!isObj(body)) bad('body', 'must be a JSON object');
   const b = body as Record<string, unknown>;
-  for (const k of ['expedite', 'hold']) if (b[k] !== undefined && typeof b[k] !== 'boolean') bad(k, 'must be a boolean');
+  for (const k of Object.keys(b)) if (!['expedite', 'hold', 'stop_holder', 'confirm'].includes(k)) bad(`body.${k}`, 'unknown field');
+  for (const k of ['expedite', 'hold', 'stop_holder']) if (b[k] !== undefined && typeof b[k] !== 'boolean') bad(k, 'must be a boolean');
   if (b.expedite === undefined && b.hold === undefined) bad('body', 'names expedite or hold');
-  return { expedite: b.expedite as boolean | undefined, hold: b.hold as boolean | undefined };
+  if (b.stop_holder !== undefined && b.hold !== true) bad('stop_holder', 'requires hold: true');
+  if (b.stop_holder === true) checkConfirm(b);
+  return { expedite: b.expedite as boolean | undefined, hold: b.hold as boolean | undefined, stop_holder: b.stop_holder as boolean | undefined };
 }
 
 export function checkWorkAttestation(body: unknown, repository: string): WorkAttestation {

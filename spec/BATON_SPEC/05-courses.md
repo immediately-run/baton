@@ -79,10 +79,11 @@ Designs for this section that are not built are on the proposal page
 
 ### 5.2 The course file
 
-- **R-BTN-69 (the course file).** `status: partly B-353 B-354 B-329` `course.json` in the course directory is the course's whole
+- **R-BTN-69 (the course file).** `status: partly B-353 B-354` `course.json` in the course directory is the course's whole
   state machine, in a schema core owns, and its settings (R-BTN-134). The sync posts the graph
   and the effective registry settings with every board (§4); the runner reads the course at the
   claim's snapshot.
+  `drawn_as` is display-only: no transition reads it.
 
   ```json
   { "start": "filed", "start_leg": "implement", "end": ["merged"], "short_waits": ["ci"],
@@ -114,6 +115,7 @@ Designs for this section that are not built are on the proposal page
   | `entry` | station | outputs any leg arriving here must have produced | R-BTN-109 |
   | `from` | leg | the stations it leaves | R-BTN-69 |
   | `to` | leg | its outcome station, or a list of them | R-BTN-83 |
+  | `drawn_as` | leg | `forward` (default): a node with arrows from its `from` stations and to its `to` stations; `check`: a ↻ tag on each `from` station, where the ticket can stay (R-BTN-126). When omitted, a view may infer a check if there is no forward pair | R-BTN-69 |
   | `kind` | leg | absent: run by a runner; `person`: a person answers | R-BTN-116 |
   | `reconciles` | leg | `{to: {<station>: <next leg> \| null}}`: a reconcile leg, run by a runner, which Baton queues when the ticket has evidence of work done outside Baton (R-BTN-39, R-BTN-203). It declares no `to`: its outcomes are each of its `from` (concluding `unchanged`, with the displaced leg next) and each station of `reconciles.to`, with that entry's next leg (`null` at an end). It needs `max_runs`; at most one reconcile leg leaves a station; it is never `start_leg` and never a selector's `run`; the leg an entry names is what the default selector takes after that conclusion (R-BTN-205). Not on a fact or `kind: person` leg | R-BTN-39, R-BTN-203 |
   | `arrives` | leg | `{fact: <kind>, verdict?, next?}`, a fact leg: no claim runs it; it arrives when the sync attests its fact (R-BTN-203); exactly one outcome; `verdict` (`approve` or `changes`) narrows a `pr-verdict`; `next` is a leg leaving its outcome (none at an end), or on a `pr-verdict` leg `{approve, changes}`, one per verdict, and is what the default selector takes after that arrival (R-BTN-205). Its arrival is a run of the fact leg itself (R-BTN-63). A fact leg is never `start_leg`, never another leg's `next`, and never a selector's `run` (R-BTN-39, R-BTN-205). Not on a `kind: person` leg | R-BTN-39, R-BTN-203 |
@@ -141,6 +143,8 @@ Designs for this section that are not built are on the proposal page
   - **Validation.** Baton accepts a file only if:
     - `start` names one station, `end` names at least one, and no leg leaves an end;
     - every `from` and `to` names a station;
+    - `drawn_as`, if present, is `forward` or `check`; `check` requires every `from` station
+      in `to` and is refused on a person, fact or reconcile leg;
     - every station is reachable from `start` through any outcome, and an end is reachable from
       every station;
     - every cycle contains a leg with `max_runs` or a `kind: person` leg that sets
@@ -333,7 +337,8 @@ Designs for this section that are not built are on the proposal page
   — the last one it reached — and may be **running** one leg.
   - When claimed, it is at the ticket's station as Baton holds it (recorded as `start_path`) and
     runs nothing.
-  - An `advance` either finishes or starts, never both:
+  - With the R-BTN-205 selector (not built; see §9.1 for the live request), an `advance` either
+    finishes or starts, never both:
     - `advance {reached, outputs?, next?}` finishes the running leg at `reached` — one of its
       outcomes, else refused `off-graph` — records the position, and answers with the `ctx` for
       that arrival (R-BTN-205). A `next` names a person's leg leaving `reached`, else the advance
@@ -532,7 +537,7 @@ Designs for this section that are not built are on the proposal page
     R-BTN-116) — is checked the same way when its attestation is accepted.
   - A leg whose work is only a side effect arrives at a station with no `entry`, or with one
     `std:effect@1` requirement.
-- **R-BTN-110 (standard output formats are a shared library, not core).** `status: partly B-356 B-521` Baton ships beside its
+- **R-BTN-110 (standard output formats are a shared library, not core).** `status: partly B-356 B-484 B-487 B-521` Baton ships beside its
   CLI a library of `std:` schemas, each with a view (R-BTN-112); to core a `std:` id is a string
   with a digest.
 
@@ -546,6 +551,8 @@ Designs for this section that are not built are on the proposal page
   | `std:object@1` | `{uri, digest, media_type, size}` |
   | `std:url@1` | `{url}`, under R-BTN-92's link rule |
   | `std:effect@1` | `{kind, ref?, at}` |
+  | `std:roster@1` | `{host, source, members: [<forge user id>]}`, the repository's roster (R-BTN-66; not built, B-484) |
+  | `std:notified@1` | `{entry, told: [<person>], unreachable: [<person>]}`, delivery results with no channel or address (R-BTN-209; not built, B-487) |
   | `std:decision@1` | `{id, leg, option, reached, ref?, answered_by?, commit?}`, a person's answer (R-BTN-116) |
   | `std:head-question@1` | `{question, heads}`: a person's question with a bounded list of named commit heads for a scoped option (R-BTN-116) |
   | `std:review-question@1` | `{finding, question, options, recommended}`: bounded display text and the zero-based index of the recommended option; see [the standard courses](../../docs/standard-courses.mdx) |
@@ -627,7 +634,7 @@ Designs for this section that are not built are on the proposal page
     `renamed_from` naming a name the file still uses; a leg's `renamed_from` naming a station or
     a station's naming a leg; and a file that has no leg an owner's required bar names, under
     that name or as a `renamed_from`, until an owner changes or drops the bar.
-- **R-BTN-121 (capability types are declared in the course file).** `status: partly B-354 B-329` A capability is
+- **R-BTN-121 (capability types are declared in the course file).** `status: partly B-354` A capability is
   `<type>:<value>`, compared as a string, or the built-in bare `human-operator`.
   - **The course declares its types and roles:**
 
@@ -852,14 +859,13 @@ Designs for this section that are not built are on the proposal page
 
 ### 5.9 Capabilities are the claimant's statement
 
-- **R-BTN-174 (capabilities are matched by name; what a runner has is its own statement).** `status: partly B-354 B-329` Core
+- **R-BTN-174 (capabilities are matched by name; what a runner has is its own statement).** `status: partly B-354` Core
   matches the capabilities a ticket and its leg require against what a runner declares, by name,
   or by value for an at-least type (R-BTN-121); a grant's `<type>:*` admits every value of the type. A runner's capabilities for
   an arena are its declared ones and its executor's `provides` (R-BTN-107) that its grant
   there admits (R-BTN-58), together with its declared `runner:` capabilities (R-BTN-133); a
   session claim's are R-BTN-372's. Rule
-  4 reads them (§6.6), `fleet_capabilities` counts them (R-BTN-75), and the model (R-BTN-68)
-  receives them. Baton checks no declaration: a runner that declares a capability it lacks is
+  4 reads them (§6.6), `fleet_capabilities` counts them (R-BTN-75). Baton checks no declaration: a runner that declares a capability it lacks is
   only offered legs it cannot finish (R-BTN-66).
   - **A run's own requirements.** A `run` verdict's `requires` (R-BTN-205) joins the leg's
     capabilities for that run: Baton stores them as the leg's `capability` rows while it is

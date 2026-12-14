@@ -52,6 +52,27 @@ beforeEach(async () => {
 });
 
 describe('S-BTN-197 the repository policy', () => {
+  it('S-BTN-197 refuses the retired policy knobs and names the new hardware preset', async () => {
+    const path = '/v1/owner/docs/policy';
+    const { policy_json, version } = await policyRow('docs');
+    const policy = JSON.parse(policy_json);
+    for (const [name, doc] of [
+      ['authorship', { ...policy, authorship: 'any' }],
+      ['leg_state', { ...policy, leg_state: 'branch' }],
+      ['inputs.answers', { ...policy, inputs: { ...policy.inputs, answers: 'git' } }],
+      ['merge.reviews.distinct', { ...policy, merge: { ...policy.merge, reviews: { count: 0, distinct: [] } } }],
+      ['outbox.source.deliverers', { ...policy, outbox: { ...policy.outbox, source: { deliverers: ['courier'] } } }],
+    ] as const) {
+      expect((await as(owner, path, { base_version: version, policy: doc }, 'PUT')).json).toMatchObject({
+        code: 'invalid-params', message: expect.stringContaining(name),
+      });
+    }
+    expect((await as(owner, path, { base_version: version, preset: 'protected-signed' }, 'PUT')).json).toMatchObject({
+      code: 'invalid-params', message: expect.stringContaining('protected-hardware'),
+    });
+    expect(await policyRow('docs')).toMatchObject({ version, policy_json });
+  });
+
   // S-BTN-197 (policy dry run, B-155).
   it('previews protected with the same preconditions as apply, but writes nothing', async () => {
     const path = '/v1/owner/ops/policy';
@@ -85,9 +106,12 @@ describe('S-BTN-197 the repository policy', () => {
     expect(row.previous_hash).toBeNull();
   });
 
-  it('S-BTN-197 preserves a set human identity when previewing and applying cooperative', async () => {
+  it('S-BTN-197 preserves a set human identity and named arrival service when applying cooperative', async () => {
     const path = '/v1/owner/ops/policy';
-    const policy = { ...COOPERATIVE, human_identity: '12345', merge: { ...COOPERATIVE.merge, checks: 'required' } };
+    const service = await makeKey('ssh-ed25519', 'arrival-service');
+    const arrivals = ['runner', 'sync', `service:${service.fingerprint}`];
+    const policy = { ...COOPERATIVE, human_identity: '12345', merge: { ...COOPERATIVE.merge, checks: 'required' },
+      attestations: { ...COOPERATIVE.attestations, 'std:arrival@1': arrivals } };
     expect((await as(owner, path, { base_version: 1, policy }, 'PUT')).status).toBe(200);
     const apply = { base_version: 2, preset: 'cooperative' };
     const preview = await as(owner, path, { ...apply, dry_run: true }, 'PUT');
@@ -97,7 +121,9 @@ describe('S-BTN-197 the repository policy', () => {
     const applied = await as(owner, path, apply, 'PUT');
     expect(applied.status).toBe(200);
     expect(applied.json.changed).toEqual(preview.json.changed);
-    expect((await policyRead('ops', owner)).json.policy).toMatchObject({ human_identity: '12345', merge: COOPERATIVE.merge });
+    // R-BTN-372 (B-328): the preset's writers, `session` among them, beside the named service.
+    expect((await policyRead('ops', owner)).json.policy).toMatchObject({ human_identity: '12345', merge: COOPERATIVE.merge,
+      attestations: { 'std:arrival@1': ['runner', 'sync', 'session', `service:${service.fingerprint}`] } });
   });
 
   it.each(['protected', 'protected-hardware'] as const)('preserves named arrival service writers when applying %s', async (preset) => {
@@ -133,7 +159,7 @@ describe('S-BTN-197 the repository policy', () => {
     ['grants.default_trust', { grants: { default_trust: 'trusted' } }],
     ['approvers.roles', { approvers: { ...COOPERATIVE.approvers, roles: ['owner'] } }],
     ['approvers.trust', { approvers: { ...COOPERATIVE.approvers, trust: ['owner'] } }],
-    ['inputs.board', { inputs: { ...COOPERATIVE.inputs, board: ['sync-key'] } }],
+    ['inputs.board', { inputs: { board: ['sync-key'] } }],
     ['outbox.git', { outbox: { ...COOPERATIVE.outbox, git: {} } }],
     ['outbox.forge-check', { outbox: { ...COOPERATIVE.outbox, 'forge-check': {} } }],
     ['merge.reviews.distinct', { merge: { ...COOPERATIVE.merge, reviews: { count: 2, distinct: ['trust_domain'] } } }],
@@ -338,7 +364,7 @@ describe('S-BTN-197 the repository policy', () => {
     expect(read.json).toEqual({
       repository: 'ops', arena: 'ops', version: 2, hash: applied.json.hash,
       policy: JSON.parse((await policyRow('ops')).policy_json),
-      guarantees: applied.json.guarantees, floors: [], at: T0, valid_until: T0,
+      guarantees: applied.json.guarantees, floors: [], legacy_floors: [], at: T0, valid_until: T0,
     });
 
   });
@@ -403,7 +429,7 @@ describe('S-BTN-197 the repository policy', () => {
 
   it('claims keep leg_state but no longer carry policy hashes (S-BTN-190)', async () => {
     const current = await policyRow('docs');
-    expect((await as(owner, '/v1/owner/docs/policy', { base_version: current.version, policy: { ...JSON.parse(current.policy_json), leg_state: 'branch' } }, 'PUT')).status).toBe(200);
+    expect((await as(owner, '/v1/owner/docs/policy', { base_version: current.version, policy: { ...JSON.parse(current.policy_json), leg_state: 'branch' } }, 'PUT')).status).toBe(400);
     const w = await makeKey('ssh-ed25519', 'w');
     expect((await keyCall(owner, '/v1/owner/docs/grants', { public_key: w.publicKey, hostname: 'w-host', capabilities: ['agent-venue'] })).status).toBe(200);
     const secret = 'secret-w';
@@ -504,6 +530,3 @@ async function addHumanOwner(repository: string) {
   expect((await as(owner, `/v1/owner/${repository}/owners`, { public_key: human.publicKey })).status).toBe(200);
   expect((await rows<{ human_only: number }>('SELECT human_only FROM repository_owners WHERE fingerprint = ?', human.fingerprint))[0].human_only).toBe(1);
 }
-
-/** Make `checkerKey` the repository's protection checker: a grant with the checker role
- *  (R-BTN-180 — the role's own routes are B-147's, so the scenario writes it as its grant). */

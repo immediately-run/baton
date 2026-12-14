@@ -31,6 +31,7 @@ export const REPOSITORY_READS: ReadRoute[] = [
   {
     action: 'repo.blocked',
     clock: true,
+    signedCursor: ({ url }) => !url.searchParams.has('on') || url.searchParams.has('cursor'),
     run(cx, call) {
       const q = queryOf(call);
       const repo = call.repository!;
@@ -58,6 +59,7 @@ export const REPOSITORY_READS: ReadRoute[] = [
   legacy('ticket.children', { clock: false }),
   {
     action: 'ticket.history',
+    signedCursor: true,
     run(cx, call) {
       const q = queryOf(call);
       if (q.cursor !== undefined && q.before !== undefined) throw new BatonError('invalid-params', 'send cursor or before, not both');
@@ -98,6 +100,7 @@ export const REPOSITORY_READS: ReadRoute[] = [
     // stays (B-205: existing reads keep their paging).
     action: 'condition.list',
     clock: true,
+    signedCursor: true,
     // B-195: each entry also carries its `outcome`, `closed_at` and `resolve_url` (./conditions.ts).
     run: (cx, call) => conditionsList(cx, call),
   },

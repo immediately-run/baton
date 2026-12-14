@@ -4,7 +4,7 @@ description: "A recommendation, not built: one owner per ticket field across eve
 ---
 # Proposal — who owns a ticket: Baton its course state, the store the work
 
-**Status:** unscheduled
+**Status:** tickets: none yet
 
 A recommendation. An **arena** is the unit Baton
 coordinates — one ticket source, its configuration and everything Baton owns about its tickets
@@ -102,9 +102,7 @@ Not reopened by a review.
 
 ## The two kinds of field
 
-**Baton-owned.** Baton decides the record. A store may display it (R-BTN-200's `show`,
-[proposed](tickets-and-sources.md)); a change made to the store's copy is never read back as the
-value.
+**Baton-owned.** Baton decides the record. A change made in the store does not change it.
 
 **Store-owned.** The store decides the record; Baton mirrors it, as R-BTN-33's filter fields are
 mirrored today. Baton may change one only by writing to the store, and its copy changes when the
@@ -196,7 +194,6 @@ none (the architecture's one outbound path) — and only for what must go out:
 |---|---|---|
 | a Baton-created ticket's file or issue, and on a tracker Baton's id on the issue | the source's `file(ticket)`, run by a runner ([Baton-created tickets](baton-born-tickets.md#4-baton-created-tickets) §4.2) | `course.start` on a course whose `record` asks for a file; import on a tracker |
 | edits to store-owned fields made through Baton | the source's writer | nothing yet: edit the file or the issue |
-| Baton's state shown in the store (R-BTN-200's `show`) | the source's writer | a tracker's display, optionally |
 
 So the first version, on Dibber, needs the markdown source's `file(ticket)`
 ([tickets and sources](tickets-and-sources.md) §1); tracker sources come with their writer.
@@ -366,7 +363,7 @@ issue kept (decision 3).
 ## Amends
 
 - [values](../../docs/context/values.mdx) #1, [architecture](../../docs/context/architecture.mdx)
-  (*The ledger and the cache*, *The server is the only allocator*, and *Verification at the
+  (*The source of truth*, formerly *The ledger and the cache*; *The server is the only allocator*, and *Verification at the
   boundary*, for session claims), [vocabulary](../../docs/context/vocabulary.mdx) (*Ticket*,
   *Ticket source*, *Claim*, *Runner*; *Session claim* and *Baton-created ticket* are added),
   [product](../../docs/context/product.mdx) (*What it is not*).

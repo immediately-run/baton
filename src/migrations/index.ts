@@ -1,4 +1,5 @@
-import retireRunnerDistrustSql from './0197_retire_runner_distrust.sql';
+import { DROP_PROTECTION_MIGRATION } from '../core/deprecated';
+import retireRunnerDistrustSql from './0204_retire_runner_distrust.sql';
 import { retireRunnerDistrust } from '../core/policy';
 import questionSources from './0176_question_sources.sql';
 import ownerConditions from './0178_owner_conditions.sql';
@@ -95,8 +96,13 @@ import dropPolicyPins from './0188_drop_policy_pins.sql';
 import runnerProtocol from './0189_runner_protocol.sql';
 import arenaCapabilityTypes from './0190_arena_capability_types.sql';
 import batonPositions from './0194_baton_positions.sql';
+import pendingAnswerRef from './0203_pending_answer_ref.sql';
 import coordinatedClosure from './0192_coordinated_closure.sql';
+import retiredPolicyPurge from './0193_retired_policy_purge.sql';
 import retryBackoff from './0195_retry_backoff.sql';
+import policyProjection from './0199_policy_projection.sql';
+import sessionClaims from './0200_session_claims.sql';
+import operatorLegs from './0201_operator_legs.sql';
 import { graphOf } from '../core/graph';
 import forgeNotifications from './0181_forge_notifications.sql';
 import eventLookups from './0049_event_lookups.sql';
@@ -373,6 +379,7 @@ export const MIGRATIONS: Migration[] = [
   { id: 190, sql: arenaCapabilityTypes },
   { id: 191, sql: dropCourseMetadata },
   { id: 192, sql: coordinatedClosure },
+  { id: 193, sql: retiredPolicyPurge },
   { id: 194, sql: batonPositions, backfill: (store) => {
     for (const { repository_id, id, course_json } of store.exec<{ repository_id: string; id: string; course_json: string }>(
       'SELECT repository_id, id, course_json FROM courses').toArray()) {
@@ -386,5 +393,14 @@ export const MIGRATIONS: Migration[] = [
   } },
   // Owner-state import compares MAX(id); the retry JSON format needs its own schema version.
   { id: 195, sql: retryBackoff },
-  { id: 197, sql: retireRunnerDistrustSql, backfill: (store, _random, now) => retireRunnerDistrust(store, now()) },
+  { id: 199, sql: policyProjection },
+  // R-BTN-372, R-BTN-188: the moment writer `session` began. A policy version stored before it
+  // admits `session` for `std:arrival@1` where it admits `sync` (as one stored before
+  // `std:evidence@1` admits `sync` for it); one stored after says so itself.
+  { id: 200, sql: sessionClaims, backfill: (store, _random, now) => {
+    store.exec(`INSERT INTO baton_settings (key, value) VALUES ('session_writer_at', ?) ON CONFLICT (key) DO NOTHING`, String(now()));
+  } },
+  { id: 201, sql: operatorLegs },
+  { id: 203, sql: pendingAnswerRef },
+  { id: DROP_PROTECTION_MIGRATION, sql: retireRunnerDistrustSql, backfill: (store, _random, now) => retireRunnerDistrust(store, now()) },
 ];

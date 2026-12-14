@@ -1,0 +1,11 @@
+---
+title: B-25 review round 8
+description: Disposition of the carried findings after the ticket split and merge from main.
+---
+
+[Forge review](https://github.com/immediately-run/baton/pull/382#pullrequestreview-6102982107) on `545f16bc2d34f951ad661313546eaff25e37cec7`. Verdict: **changes**. No new findings.
+
+- [Registry and surface parity](https://github.com/immediately-run/baton/pull/382#discussion_r4663310000): B-422 owns output schemas, target-aware authorization, generated dispatch and full parity. B-25's check covers the registered subset, including dispatch branches brought in from `main`.
+- [MCP](https://github.com/immediately-run/baton/pull/382#discussion_r4663310006): B-423 owns the transport, tool dispatch, delegated-key lifecycle and S-BTN-101 through S-BTN-103. CursorKey is wired on both hosts in B-25.
+- [Condition resolution](https://github.com/immediately-run/baton/pull/382#discussion_r4663310014): `main` now has `ticket.resolve` and the one-step dashboard route. The merge retains both and preserves the signed owner route's legacy decision form.
+- [Cancellation](https://github.com/immediately-run/baton/pull/382#discussion_r4663310021): B-424 owns confirmed cancellation, after B-64 and B-65. The overrides route does not advertise cancellation.

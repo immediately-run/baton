@@ -52,6 +52,7 @@ export function homeScope(home: string, registeredPath?: unknown): string[] {
 export interface CourseLoad {
   course: string;
   sourced?: true;
+  sourceGraph?: unknown;
   sourceSettings?: CourseSettings;
   branchPattern?: string;
   fetched?: Record<string, string>;
@@ -220,7 +221,8 @@ export async function loadCourse(home: string, sha: string, course: string, sett
     const cache = join(git(home, ['rev-parse', '--absolute-git-dir']).trim(), 'baton-sources');
     let warning: string | undefined;
     const resolved = await resolveSource(course, source, cache, resolution?.sha, (line) => { warning = line; });
-    const graph = graphOf(JSON.parse(resolved.graph));
+    const sourceGraph = JSON.parse(resolved.graph);
+    const graph = graphOf(sourceGraph);
     const scratch = mkdtempSync(join(tmpdir(), 'baton-legs-'));
     const scripts = new Map<string, string>();
     let fetched: CourseLoad['fetched'];
@@ -251,8 +253,8 @@ export async function loadCourse(home: string, sha: string, course: string, sett
         return file ? JSON.parse(file.read().toString('utf8')) : null;
       };
       // B-47: a leg's declared output schema, from the source's graph as from a home's.
-      const legs = (JSON.parse(resolved.graph) as { legs?: Record<string, { outputs?: Record<string, { schema: string }> }> }).legs ?? {};
-      return { course, sourced: true, sourceSettings: resolved.entry, branchPattern: resolved.entry?.branch_pattern ?? DEFAULT_BRANCH_PATTERN, fetched, graph, scripts, scratch, schema, ...(warning ? { warning } : {}),
+      const legs = (sourceGraph as { legs?: Record<string, { outputs?: Record<string, { schema: string }> }> }).legs ?? {};
+      return { course, sourced: true, sourceGraph, sourceSettings: resolved.entry, branchPattern: resolved.entry?.branch_pattern ?? DEFAULT_BRANCH_PATTERN, fetched, graph, scripts, scratch, schema, ...(warning ? { warning } : {}),
         outputSchema(leg, name) {
           const outputs = legs[leg]?.outputs;
           return outputs && Object.hasOwn(outputs, name) ? outputs[name].schema : undefined;
@@ -394,7 +396,9 @@ export function dropCourse(scratch: string): void {
 }
 
 export function sourceContext(course: CourseLoad) {
-  return { ...(course.sourced ? { sourced_course: true as const, sourced_course_id: course.course, source_course_settings: course.sourceSettings } : {}), ...(course.fetched ? { fetched_course: { id: course.course, blobs: course.fetched } } : {}) };
+  return { ...(course.sourced ? { sourced_course: true as const, sourced_course_id: course.course, source_course_settings: course.sourceSettings } : {}),
+    ...(course.fetched ? { fetched_course: { id: course.course, blobs: course.fetched } }
+      : course.sourced ? { graph: course.sourceGraph } : {}) };
 }
 
 /** The scratch directory the runner itself uses for a claim's ctx and result files. */

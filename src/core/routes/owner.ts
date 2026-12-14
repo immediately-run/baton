@@ -4,13 +4,15 @@ import { hasGrant } from '../grants';
 import type { BatonCore } from '../baton';
 import { BatonError, json, readJson } from '../http';
 import { SESSION_COOKIE } from '../admin';
+import { matchAction } from '../actions';
+import { authorize } from '../reads/kit';
 import { checkAttestation, checkConditionResolve, checkNeedMet, checkWorkAttestation, checkSyncKeyAdd, checkSyncKeyRevoke, DECISION_TYPE_NAME } from '../validate';
 import { consentRoute } from '../dependencies';
 import { logEvent } from '../db';
 import { type HumanKeyMinimum } from '../policy';
 import { RegistrationTokens } from '../registrationTokens';
 import { requireOwnerWrite, liveRepoParam, pathSegment, qualifiedTicket, ticketOf } from './kit';
-import { ACTIONS, admitsSession } from '../actions';
+import { admitsSession } from '../actions';
 import { mintLegJoin } from '../legJoin';
 import { authenticated, verifySigned, type PersonPrincipal } from './principal';
 
@@ -122,7 +124,7 @@ export async function ownerRoute(core: OwnerCore, req: Request, url: URL, princi
     const b = await body();
     const breakGlass = new Set((await core.humanBreakGlass()).keys());
     const admins = await core.admin.adminFingerprints();
-    const personAnswerStops = (minimum: HumanKeyMinimum) => core.admin.hasHumanDecisionWriter(repo, breakGlass, admins, minimum) ? []
+    const personAnswerStops = (minimum: HumanKeyMinimum | null) => minimum !== null && core.admin.hasHumanDecisionWriter(repo, breakGlass, admins, minimum) ? []
       : core.questions.answerableLegs(repo);
     return json(core.store.transaction(() => {
       const out = core.policies.put(repo, b, forge, { credential: fp, label: actor }, { breakGlass, personAnswerStops });
@@ -136,9 +138,10 @@ export async function ownerRoute(core: OwnerCore, req: Request, url: URL, princi
     return json(core.store.transaction(() => core.policies.floorsRoute(repo, b, { credential: fp, label: actor }, new Set(breakGlass.keys()))));
   }
   const resolve = /^tickets\/([^/]+)\/resolve$/.exec(rest);
-  const needMet = /^tickets\/([^/]+)\/needs\/met$/.exec(rest);
-  if (m === 'POST' && needMet) {
-    const ticket = ticketOf(repo, needMet[1]);
+  const hit = matchAction(m, p);
+  const action = hit?.action;
+  if (action?.id === 'owner.need-met') {
+    const ticket = ticketOf(repo, hit!.params.ticket);
     const { index, text } = checkNeedMet(await body());
     return json(core.store.transaction(() => {
       const { writer, why } = core.admin.decisionAuthority(repo, fp, principal);
@@ -161,12 +164,12 @@ export async function dashboardSessionRoute(core: Pick<BatonCore, 'admin' | 'sto
   // B-459 (`leg.join`, R-BTN-113, R-BTN-195): a join to a running leg's Spotter session, for the
   // session's own person. Only a dashboard session reaches here (the `/v1/ui/*` branch); today
   // every session is an administrator's (R-BTN-155), which reads every live repository.
-  const join = /^\/v1\/ui\/claims\/([^/]+)\/join$/.exec(url.pathname);
-  if (req.method === 'POST' && join) {
-    const action = ACTIONS.find((a) => a.id === 'leg.join')!;
+  const hit = matchAction(req.method, url.pathname);
+  const action = hit?.action;
+  if (action?.id === 'leg.join') {
     if (!admitsSession(action, 'administrator')) throw new BatonError('forbidden', 'leg.join is not this caller\'s to call');
     await readJson(req); // R-BTN-16's JSON body, read whole; it names nothing
-    const raw = pathSegment(join[1]);
+    const raw = pathSegment(hit!.params.claim);
     if (!/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw))) throw new BatonError('not-found', 'no such claim');
     return json(await mintLegJoin({
       rows: <T,>(q: string, ...p: unknown[]) => core.store.exec<T>(q, ...p).toArray(),
@@ -183,17 +186,16 @@ export async function dashboardSessionRoute(core: Pick<BatonCore, 'admin' | 'sto
       keys: core.config.BATON_LEG_JOIN_KEYS,
     }, Number(raw), `admin:${principal}`));
   }
-  // B-206 (R-BTN-155, `ui.logout`): a session's own end — its row is revoked and the
-  // cookie cleared, with the attributes it was set with (R-BTN-16). The caller is the
-  // principal just resolved; nothing but its own session is named or ended.
-  if (req.method === 'POST' && url.pathname === '/v1/ui/logout') {
-    await readJson(req); // R-BTN-16's JSON body, read whole; it names nothing
+  // R-BTN-155: revoke only the caller's session and clear its cookie with the original
+  // attributes (R-BTN-16). The body names no other session.
+  if (action?.id === 'ui.logout') {
+    authorize({ kind: 'session', role: 'administrator' }, action, 'instance');
+    await readJson(req);
     await core.admin.endSession(req.headers.get('X-Baton-Session'));
     const res = json({ ok: true });
     res.headers.set('Set-Cookie', `${SESSION_COOKIE}=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0`);
     return res;
   }
-
   return null;
 }
 

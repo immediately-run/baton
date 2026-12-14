@@ -66,7 +66,7 @@ describe('S-BTN-276 what waits on a person (B-195, B-219)', () => {
     }
     // The word is the write's own rule: the owner key's answer is accepted…
     // …and under `inputs.answers: attestation` an owner key's no longer counts, and the read says so.
-    const policy = { ...COOPERATIVE, inputs: { ...COOPERATIVE.inputs, answers: 'attestation' } };
+    const policy = { ...COOPERATIVE, attestations: { ...COOPERATIVE.attestations, 'std:decision@1': ['human'] } };
     const put = await keyCall(f.owner, '/v1/owner/docs/policy', { base_version: 1, policy }, 'PUT');
     expect([put.status, put.json.code]).toEqual([200, undefined]);
     const strict = await readAs(f.owner, '/v1/repositories/docs/needs-you');

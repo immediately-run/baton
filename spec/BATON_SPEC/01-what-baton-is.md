@@ -5,9 +5,11 @@ description: "Baton hands out tickets to runners under fenced leases and shows t
 ## 1. What Baton is
 
 Baton hands out **tickets** to **runners** under fenced leases and shows the work's live state.
-Git is the ledger for the work's evidence and the ticket source holds the tickets; Baton's board
-is a cache of both, rebuilt by each sync. Baton owns what no push may decide: claims and leases,
-each ticket's course history and position, attestations, owner settings and grants. A ticket
+Baton is the source of truth (R-BTN-35). The ticket source holds each ticket's file and git the
+work's evidence; a change made there after Baton last read it reaches Baton with the next sync,
+which updates Baton's record. What no push may decide (claims and leases, each ticket's course
+history and position, attestations, owner settings and grants) no snapshot overwrites; a sync
+reaches it only through Baton's own rules (R-BTN-35). A ticket
 follows a **course** whose logic is code in its arena's config repository; Baton knows only the course's
 contract (§5), runs no repository code (R-BTN-98) and writes no git itself (R-BTN-171). The
 **runner** launches its leg processes, stops them and notices when they are stuck; **Baton**
@@ -29,7 +31,7 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
 
   | The ticket source (R-BTN-74) and git: the arena's config repository, and the repositories and PRs its course reads | Baton |
   |---|---|
-  | tickets: bodies, Status notes, ids, statuses, withdrawal, tags; closure, where the store names no coordinator | each live ticket's filter fields (R-BTN-33), as a cache; each ticket's course history and position (R-BTN-39); closure, in a Dibber store that names Baton as its coordinator (R-BTN-74) |
+  | tickets: bodies, Status notes, ids, statuses, withdrawal, tags; closure, where the store names no coordinator | each live ticket's filter fields (R-BTN-33), copied from the ticket source at each sync (R-BTN-35); each ticket's course history and position (R-BTN-39); closure, in a Dibber store that names Baton as its coordinator (R-BTN-74) |
   | leg evidence: commits, branches, PRs, checks, reviews, closing markers, hand-off documents, a person's answer in git | claims, leases, activities, history, events; attestations (R-BTN-181) |
   | `.baton/`: courses, ticket source, station functions, ranking code; course data | the course registry and each course's opaque data, as posted |
   | transcripts | pointers to them |
@@ -48,7 +50,7 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
     serves only one of these. A collision one still produces is caught by the sync's duplicate-id
     refusal (R-BTN-74, R-BTN-147) or at merge.
 
-- **R-BTN-33 (Baton holds filter fields, never content).** `status: partly B-352` Per live ticket Baton stores what
+- **R-BTN-33 (Baton holds filter fields, never content).** `status: partly B-352 B-483 B-486` Per live ticket Baton stores what
   matching (§6) and the dashboard's lists read (the `tickets` columns, §13), the position it holds
   (R-BTN-39), and an opaque `display` object of which core reads only `project`, for the ticket's
   row, and `status`, by equality (R-BTN-85). It never stores a body, Status notes, exit
@@ -71,14 +73,26 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
     - A person need's text, at most 128 characters (R-BTN-120).
     A selector or runner that puts ticket content in a reason breaks this rule as an opaque
     blob's prose does.
-- **R-BTN-35 (Baton wins about what it owns; the ticket source and git about the rest).** `status: built` Baton
-  owns each ticket's course history and position (R-BTN-39), claims and leases, attestations
-  (R-BTN-181), owner state (R-BTN-66), and a ticket's closure in a store that names Baton as its
-  coordinator (R-BTN-74). Every other ticket fact it holds (existence, filter
-  fields, version, a withdrawal) is a cache of what the source last posted, which Baton never edits:
-  the next accepted snapshot overwrites it (a **Resync** that forces one is
-  [proposed](../proposals/tickets-and-sources.md)). Where git states a value
-  Baton also holds, Baton takes it and logs the discrepancy (R-BTN-85). A runner acts on the
+  Personal state is not ticket content: the people records, channels, preferences and sealed
+  ciphertext are stored separately (§13.2; R-BTN-206, R-BTN-207, R-BTN-208).
+- **R-BTN-35 (Baton is the source of truth; a newer change in the ticket source or git updates it at the next sync).** `status: built` Baton's
+  record is the truth about every ticket it holds. It owns each ticket's course history and
+  position (R-BTN-39), claims and leases, attestations (R-BTN-181), owner state (R-BTN-66), and a
+  ticket's closure in a store that names Baton as its coordinator (R-BTN-74), and no snapshot
+  overwrites them. A sync reaches them only through rules of Baton's own, each in its owning
+  section; among them: the staleness below; confirmation by observation (R-BTN-10); where a
+  ticket starts and an imported position is placed (R-BTN-39, R-BTN-88); fact arrivals and
+  evidence, which can queue the reconcile leg (R-BTN-39, R-BTN-203); a course change (R-BTN-64,
+  R-BTN-83); hold lifts and renumbering (R-BTN-12, R-BTN-147); the sync's own attestations and
+  the records Baton writes from the sync's facts (R-BTN-191, R-BTN-181, R-BTN-82); an unposted
+  child's drop (R-BTN-86); and, on the legacy interim path until B-352, a posted `next_leg`
+  that fills or replaces the queued leg. Every other ticket fact it holds
+  (existence, filter fields, version, a withdrawal) is changed in the ticket source, never by
+  Baton: a change made there after Baton last read it updates Baton's record when the next
+  snapshot carrying it is accepted, every accepted snapshot being newer than the last
+  (R-BTN-62); a **Resync** that forces one is [proposed](../proposals/tickets-and-sources.md).
+  Where a snapshot disagrees with Baton's record of one of these facts, Baton takes the
+  snapshot's value, and logs a discrepancy where R-BTN-85 names one. A runner acts on the
   ticket as its source has it (R-BTN-5, R-BTN-34).
   - **Staleness.** A snapshot observed after a claim's latest claim or `advance` (R-BTN-62) that
     shows the held ticket `closed` as `withdrawn` ends the claim `released:stale-board` with a
@@ -97,7 +111,7 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
     `start`, unless an import holds its position (R-BTN-88), placed in the transaction that
     accepts the post, before that post's attestations are judged; a selection want is made for it
     (R-BTN-205), where the default selector takes `start_leg`.
-  - **Removal from the board** drops the live cache, not the position. A later post for the same
+  - **Removal from the board** drops the ticket's board row (its filter fields, R-BTN-33), not its position. A later post for the same
     ticket resumes from that record, not from `start` or the posted hint.
   - **Who moves a ticket.** Only these, each along an edge of the course file from Baton's current
     station: the holder's arrival, carried by its finishing `advance` or an `end: done` at an end
@@ -179,10 +193,12 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
   `claim=<nonce>`, so a person reading a PR can tell which claim wrote what; Baton reads markers
   only for the outputs they list (R-BTN-82), keeps no record of who else pushed to a ticket's
   branch and raises nothing about it.
-- **R-BTN-53 (runners and probes hold the secrets; Baton stores what they report).** `status: built` What a course
+- **R-BTN-53 (runners and probes hold the secrets; Baton stores what they report).** `status: partly B-483 B-486` What a course
   needs and cannot learn from git — a provider's remaining quota, a service's health — is
   learned outside Baton by a runner or a probe key with its own secrets and posted as
-  readings (R-BTN-101). Secrets never enter Baton. A reading nobody renews lapses to `unknown`,
+  readings (R-BTN-101). The credentials used to take those readings never enter Baton. The deployment holds the
+  OAuth client secrets for identity verification (R-BTN-57). A personal secret for notification
+  enters Baton only as sealed ciphertext (R-BTN-208). A reading nobody renews lapses to `unknown`,
   which blocks only a requirement with `missing: block` (R-BTN-76, R-BTN-181).
 - **R-BTN-50 (core acts only on its own vocabulary).** `status: partly B-352` `src/core/` may name only:
 
@@ -202,7 +218,7 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
   enforces it: its list of course words may not appear in `src/core/` outside contract-test
   fixtures, beyond an exceptions list that only shrinks; `src/defaults/` is exempt and never
   imported by `src/core/`; the toy course `chore` runs the generic scenarios (S-BTN-28).
-- **R-BTN-66 (agents can change anything in git; what they must not change lives in Baton).** `status: built`
+- **R-BTN-66 (agents can change anything in git; what they must not change lives in Baton).** `status: partly B-484`
   An agent can change every byte of an arena's config repository — `.baton/`, the sync,
   requirements, computed bars and leg states, reviews. Baton does not
   replace or fortify git's security model: whoever can push, or is a pusher (R-BTN-139), is a
@@ -214,6 +230,28 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
     an arena (§13, each defined by the rule that reads it); and the arena's policy
     (R-BTN-188), which holds every rule about authority and trust. What a delegated key may
     change of them is R-BTN-186's.
+  - **The roster.** A repository's roster is the people who may start a course there (`course.start`)
+    and hold a session claim. Its membership comes from the source, not a list editable in Baton:
+    - **Its source** is the arena's setting `roster.source`: `repo-writers`, the default,
+      the forge accounts that can push to the config repository; or `org-members`, the members of the
+      forge organisation that owns it. Choosing `org-members` is the owners' statement that they trust
+      every member of the organisation as far as the roster reaches — creating and claiming at once,
+      non-proposal starts, setting `requires` and the assignee — whether or not that member can push
+      to the config repository; no act is narrowed for them.
+    - **The sync posts it.** Baton holds no forge credential for reading membership, so the arena's sync,
+      which does, reads the list and posts it as an attestation, `std:roster@1`
+      (R-BTN-110, R-BTN-181). Each roster change is an event in the arena's
+      history naming the credential that posted it and the accounts it added or dropped.
+    - **Fresh, or nothing.** The latest roster counts for 24 hours. Every `course.start`, session
+      claim and renewal is checked against it; an older roster raises `baton.roster-stale` on the
+      arena and those acts are refused `unavailable` until a newer one arrives. A person dropped from
+      the roster can renew no session claim from the next post on.
+    - **Only people.** The roster gates people acting without a key's role; runners are gated by
+      their grants, as today. A session or grant an owner's or member's key opened is not
+      roster-gated, so a stale roster refuses it nothing.
+    - The roster adds no key role and is separate from repository members (R-BTN-204).
+    - **Plain git**, with no forge to ask: the roster is the arena's owners' people, unless the git
+      host posts `std:roster@1` itself with a `service:` key the policy admits.
   - **What stays in git**, where agents may improve it: course files,
     `branch_pattern`, `min_runner_version`, station functions, ranking code. They are protected
     paths (R-BTN-184), landed as the policy's `paths.control` says.

@@ -75,7 +75,7 @@ describe('the repository policy (R-BTN-188, R-BTN-189)', () => {
     expect(diffPolicies({ ...COOPERATIVE, readings: { '*': { writers: ['admin', 'instrument', 'runner'], signed: false } } } as never, COOPERATIVE)).toEqual([]);
   });
 
-  it('plain-git is cooperative and cannot set forge conversation', () => {
+  it('plain-git is cooperative and refuses the retired conversation knob', () => {
     expect(PLAIN_GIT).toEqual(COOPERATIVE);
     expect(validatePolicyDocument(PLAIN_GIT, { forge: 'git' })).toEqual(PLAIN_GIT);
     expect(() => validatePolicyDocument({ ...PLAIN_GIT, leg_state: 'forge' }, { forge: 'git' })).toThrow(/leg_state/);
@@ -120,6 +120,9 @@ describe('the repository policy (R-BTN-188, R-BTN-189)', () => {
     expect(guaranteesOf({ ...PROTECTED, attestations: { ...PROTECTED.attestations, 'std:review@1': ['human'] } })['independent-review']).toBe(false);
     expect(guaranteesOf({ ...PROTECTED, attestations: { ...PROTECTED.attestations, 'std:arrival@1': ['sync'] } })['board-from-trusted']).toBe(false);
     expect(PROTECTED_HARDWARE.human_key).toBe('hardware');
+    expect(guaranteesOf({ ...PROTECTED, merge: { ...PROTECTED.merge, reviews: { count: 1 } } })['independent-review']).toBe(false);
+    expect(guaranteesOf({ ...PROTECTED, attestations: { ...PROTECTED.attestations, 'std:decision@1': ['sync', 'human'] } })['board-from-trusted']).toBe(false);
+    expect(guaranteesOf({ ...PROTECTED, attestations: { ...PROTECTED.attestations, 'std:approval@1': ['baton'] } }, { markdown: true })['tickets-approved']).toBe(false);
   });
 
   it('a human-only list is every entry human or naming a human_only key', () => {

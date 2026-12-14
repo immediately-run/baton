@@ -344,7 +344,7 @@ export function pageFinding(root: string, settings: TicketSettings): { path: str
 }
 
 /** `baton tickets check [--repo DIR] [--pr BASE [--claimed-status-only] [--forge FILE]]
- *  [--quiet]` (B-111, B-112, B-133): B-111's findings, then the generated page's when it has
+ *  [--quiet] [--staged-answers]` (B-111, B-112, B-133): B-111's findings, then the generated page's when it has
  *  drifted, then — with `--pr` — the machine-computed view of what this checkout changes in the
  *  tickets against `BASE` (the merge-base): which tickets change, which frontmatter fields
  *  (control fields named), whether a body or brief changed (with a bounded diff), each path's
@@ -361,6 +361,7 @@ export async function ticketsCheckMain(argv: string[], io: TicketsIo = {}): Prom
   const log = io.log ?? ((l: string) => process.stdout.write(`${l}\n`));
   let root = io.root ?? process.env.BATON_HOME ?? process.cwd();
   let quiet = false;
+  let stagedAnswers = false;
   let prBase: string | null = null;
   let claimedStatusOnly = false;
   let forgePath: string | null = null;
@@ -377,6 +378,7 @@ export async function ticketsCheckMain(argv: string[], io: TicketsIo = {}): Prom
     };
     if (a === '--repo') root = resolve(value());
     else if (a === '--quiet') quiet = true;
+    else if (a === '--staged-answers') stagedAnswers = true;
     else if (a === '--pr') prBase = value();
     else if (a === '--claimed-status-only') claimedStatusOnly = true;
     else if (a === '--forge') forgePath = value();
@@ -394,6 +396,7 @@ export async function ticketsCheckMain(argv: string[], io: TicketsIo = {}): Prom
   const code = await checkTicketsMain(['--repo', root], {
     log: (l) => lines.push(l),
     filingId,
+    stagedAnswers,
     ...(!batonCoordinates(root) && keyFile && repository && boardUrl ? { boardDone: () => readDoneTickets({ url: boardUrl, keyFile, repository, fetchImpl: io.fetchImpl }) } : {}),
   });
   const page = pageFinding(root, settings);

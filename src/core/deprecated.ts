@@ -11,7 +11,7 @@ import type { Store } from './ports';
 
 export const DAY_MS = 86_400_000;
 export const DROP_TIERS_MIGRATION = 142;
-export const DROP_PROTECTION_MIGRATION = 197;
+export const DROP_PROTECTION_MIGRATION = 204;
 const TIER_FIELDS = ['ticket.tier', 'heartbeat.tier_ceiling', 'heartbeat.tier_ceilings', 'grant.max_tier', 'repository.tiers', 'tickets.tier'];
 
 /** The one Deprecated: the store, and the days this process has logged (`field\0actor\0day`). */
@@ -61,6 +61,11 @@ export class Deprecated {
     this.logged.add(key);
     this.store.exec(`INSERT INTO deprecated_fields (field, actor, day, seen_at) VALUES (?, ?, ?, ?)
                     ON CONFLICT (field, actor, day) DO UPDATE SET seen_at = excluded.seen_at`, field, actor, day, now);
+  }
+
+  /** A purged arena can be registered and seen again on the same day. */
+  forgetSighting(now: number, actor: string, field: string) {
+    this.logged.delete(`${field}\u0000${actor}\u0000${Math.floor(now / DAY_MS)}`);
   }
 
   /** Log that `actor` posted `field` (its wire name, `<owner>.<field>` for a nested one) and that

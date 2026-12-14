@@ -1,7 +1,7 @@
 import { verifySshAttestation } from './fido';
 import { isForge } from './forges';
 // ownerState.ts — owner state exported and imported (BATON_SPEC §4.8 R-BTN-88; R3-1258): the
-// state git does not hold, moved between Batons. Baton rebuilds tickets and readiness from git;
+// state git does not hold, moved between Batons. The next sync restores tickets and readiness;
 // owner state lives only in SQLite, and the tenant's administrator moves it — freeze, seal,
 // export, import — through `/v1/admin/*` and `baton admin`. The export is deterministic
 // (`exported_at` is `sealed_at`), of format `baton.owner-state/v1`, its digest the SHA-256 over
@@ -10,11 +10,11 @@ import { isForge } from './forges';
 // own table to that list in its PR (conditions B-55, `ticket_timers` B-61/B-63, the outbox
 // B-64, check runners B-5, MCP keys B-25, registration tokens and instance settings B-8/B-46).
 import { BatonError } from './http';
-import { canonicalJson, checkFloorGuarantees, checkFloorName, isRetiredFloorGuarantee, PRESETS, projectStoredPolicy, retireRunnerDistrust, sha256HexSync, validatePolicyDocument, type Policies } from './policy';
+import { canonicalJson, checkFloorGuarantees, checkFloorName, isRetiredFloorGuarantee, retireRunnerDistrust, PRESETS, projectPolicyKnobs, sha256HexSync, validatePolicyDocument, type Policies } from './policy';
 import { DROP_PROTECTION_MIGRATION } from './deprecated';
 import { parseSshKey } from './auth';
 import { checkInstanceSettings } from './instanceSettings';
-import { logEvent } from './db';
+import { eventHead, logEvent } from './db';
 import { checkCapacity, checkOutsideNeed, checkOwnerStateStation, COURSE_ID, OUTSIDE_NEEDS_MAX, REPOSITORY_ID, TICKET_ID, checkUnblockedTrigger } from './validate';
 import { checkRegisteredDispatch } from './registry';
 import type { Forge } from './links';
@@ -114,15 +114,22 @@ function storedJson(value: unknown, at: string): unknown {
 async function validatePolicySections(sections: OwnerStateExport['sections'], admins: ReadonlySet<string>, pins: ReadonlySet<string>, legacy: boolean) {
   const repos = new Map((sections.repositories ?? []).map((r) => [r.id, r]));
   const versions = [...(sections.repository_policies ?? [])];
+  const latest = new Map<unknown, number>();
+  for (const row of versions) latest.set(row.repository_id, Math.max(latest.get(row.repository_id) ?? 0, Number(row.version)));
   for (const row of versions) {
     const repo = repos.get(row.repository_id);
     if (!repo || repo.retired_at != null) bad('repository_policies row', 'must name an imported live repository');
     if (!instant(row.version) || row.version === 0 || !instant(row.at) || !str(row.changed_by) || !row.changed_by
-      || (row.approver !== null && !str(row.approver)) || (row.preset !== null && (!str(row.preset) || (!Object.hasOwn(PRESETS, row.preset) && row.preset !== 'protected-signed')))) {
+      || (row.approver !== null && !str(row.approver)) || (row.preset !== null && (!str(row.preset) || (row.preset !== 'protected-signed' && !Object.hasOwn(PRESETS, row.preset))))) {
       bad('repository_policies row', 'invalid version or audit fields');
     }
     const doc = storedJson(row.policy_json, 'repository_policies.policy_json');
-    validatePolicyDocument(projectStoredPolicy(doc), { forge: repo!.forge as Forge, stored: true });
+    const projected = projectPolicyKnobs(doc);
+    // A successor removes retired floors, not the evidence that they once stood.
+    if ((legacy || row.version !== latest.get(row.repository_id)) && object(projected) && Array.isArray(projected.floors)) {
+      projected.floors = projected.floors.filter((name) => !isRetiredFloorGuarantee(name));
+    }
+    validatePolicyDocument(projected, { forge: repo!.forge as Forge, stored: true });
     // Hash the stored document, not the validator's normalized result: old versions are immutable.
     if (row.hash !== sha256HexSync(canonicalJson(doc))) bad('repository_policies.hash', 'does not match its policy document');
   }
@@ -223,7 +230,7 @@ export class OwnerState {
   seal(actor: string): { ok: true } {
     const claims = this.rows<{ id: number; ticket_id: string; status: string; fence_pending: number }>(
       `SELECT id, ticket_id, status, fence_pending FROM claims WHERE status = 'active' OR (fence_pending = 1 AND status = 'reaped') ORDER BY id`);
-    const last = this.rows<{ n: number }>('SELECT COALESCE(MAX(seq), 0) AS n FROM events')[0].n;
+    const last = eventHead(this.c.store);
     if (claims.length) {
       throw new BatonError('conflict', `the seal waits: claims ${claims.map((c) => `${c.id} (${c.ticket_id}${c.fence_pending ? ', fence pending' : ''})`).join(', ')}`, {
         claims: claims.map((c) => ({ id: c.id, ticket_id: c.ticket_id, status: c.status, fence_pending: c.fence_pending === 1 })),
@@ -299,7 +306,7 @@ export class OwnerState {
       schema_version: this.rows<{ n: number }>('SELECT COALESCE(MAX(id), 0) AS n FROM _baton_migrations')[0].n,
       exported_at: sealedAt,
       origin: this.c.origin,
-      events_seq: this.rows<{ n: number }>('SELECT COALESCE(MAX(seq), 0) AS n FROM events')[0].n,
+      events_seq: eventHead(this.c.store),
       sections,
     };
     out.digest = sha256HexSync(canonical(out));
@@ -449,8 +456,8 @@ export class OwnerState {
     if (!b || typeof b !== 'object') throw new BatonError('invalid-params', 'the body is not an owner-state export');
     if (b.format !== OWNER_STATE_FORMAT) throw new BatonError('invalid-params', `the export's format is not ${OWNER_STATE_FORMAT}`);
     const mine = this.rows<{ n: number }>('SELECT COALESCE(MAX(id), 0) AS n FROM _baton_migrations')[0].n;
-    // 0197 removed no exported table; 0195 is its predecessor and its grant fields are filtered on import.
-    const legacy = mine === DROP_PROTECTION_MIGRATION && b.schema_version === 195;
+    // 0204 removed no exported table; ignore retired grants and floors on older exports.
+    const legacy = mine === DROP_PROTECTION_MIGRATION && (b.schema_version === 195 || b.schema_version === 203);
     if (b.schema_version !== mine && !legacy) {
       throw new BatonError('invalid-params', `the export's schema_version ${b.schema_version} is not this Baton's ${mine}`);
     }
@@ -522,16 +529,18 @@ export class OwnerState {
     }
     for (const s of HISTORY_SECTIONS) importOne(s.table, b.sections?.[s.table] ?? []);
     // §4.8's step 6 — the repository's first post after the move: each imported repository
-    // needs its head row (the cache itself is git's to rebuild — the export holds no head), the
+    // needs its head row (the next sync writes the board again — the export holds no head), the
     // shape the registry's own seed writes, with no number ever handed out.
     for (const r of b.sections?.repositories ?? []) {
       this.c.store.exec('INSERT INTO board_head (repository_id, sha) VALUES (?, NULL) ON CONFLICT (repository_id) DO NOTHING', String(r.id));
     }
     // §4.8: the event sequence continues from the export's `events_seq` — the `imported` event
     // sits at the floor, so every event after it is above everything the source logged.
-    const floor = Math.max(Number(b.events_seq) || 0, this.rows<{ n: number }>('SELECT COALESCE(MAX(seq), 0) AS n FROM events')[0].n);
+    const floor = Math.max(Number(b.events_seq) || 0, eventHead(this.c.store));
     logEvent(this.c.store, this.c.now(), 'imported', actor, { events_seq: b.events_seq, origin: b.origin }, null, null, null);
     this.c.store.exec('UPDATE events SET seq = ? WHERE seq = (SELECT MAX(seq) FROM events)', Math.max(floor, 1));
+    // The first board post with a source declaration retries legacy policy conversion.
+    // The export intentionally does not carry the cached source kind.
     if (typeof b.exported_at === 'number' && b.exported_at > 0) this.setSetting('sign_created_floor', String(b.exported_at));
     return { ok: true };
   }
