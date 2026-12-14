@@ -4123,7 +4123,9 @@ describe('course sources and leg overrides (B-33)', () => {
       const parts = shown.split(/^--- (.+) ---\n/m);
       const blocks = new Map(parts.slice(1).flatMap((part, k, all) => (k % 2 ? [] : [[part, all[k + 1].trimEnd()] as const])));
       const block = (name: string) => blocks.get(name);
-      expect(splitCourseFile(JSON.parse(block('course.json')!)).graph).toEqual(CREATE_PR_COURSE);
+      // The pinned, committed source can lag the built-in graph until a bundle refresh.
+      const pinnedGraph = execFileSync('git', ['show', `${SELF.sha}:.baton/courses/standard-create-pr/course.json`], { cwd: ROOT, encoding: 'utf8' });
+      expect(splitCourseFile(JSON.parse(block('course.json')!)).graph).toEqual(splitCourseFile(JSON.parse(pinnedGraph)).graph);
       expect(block('legs/fix.mjs')).not.toContain('// an older release');
       expect(block('legs/fix.mjs')).toContain('.baton/courses/create-pr/legs/fix.run.mjs'); // the current leg script, bundled
       expect(block('legs/fix.md')).toContain('Ask the owner only when blocked');
