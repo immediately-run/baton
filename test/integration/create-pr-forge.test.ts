@@ -18,6 +18,7 @@ import { keyCall, ORIGIN, putRunnerGrant, register, rows, seedClaim, seedRetryPo
 import { CODE_REPO, createPrForge, PR_URL } from '../lib/createPrForge';
 import { testRunner } from '../lib/runnerRig';
 import { makeKey } from '../lib/sshKeys';
+import config from '../../.baton/baton.json';
 
 const coursePath = '.baton/courses/create-pr';
 const source = join(import.meta.dirname, '../..');
@@ -105,24 +106,23 @@ async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false, t
   gitText(dir, 'init', '-q', '--bare', '-b', 'main', remote);
   gitText(dir, 'clone', '-q', remote, home);
   identity(home);
-  // Use the current built-in station function, not the published bundle's sync.mjs.
-  cpSync(join(source, '.baton/courses/standard-create-pr'), join(home, coursePath), {
-    recursive: true, filter: (path) => !path.endsWith('/sync.mjs'),
-  });
+  cpSync(join(source, coursePath), join(home, coursePath), { recursive: true });
   const legs = new Set([...refreshedLegs, ...(timeoutReruns != null ? ['run-tests', 'merge', 'review'] : [])]);
   if (legs.size) {
     const builtIn = BUILT_INS.find(({ id }) => id === 'create-pr')!;
     for (const leg of legs) await writeStub(builtIn, leg, join(home, coursePath, `legs/${leg}.mjs`));
   }
   writeFileSync(join(home, '.baton/baton.json'), JSON.stringify({
-    items: 'tickets', ticket_prefix: 'T', default_course: 'create-pr', courses: [{
-      id: 'create-pr', facts: outsideWork ? undefined : [], test_rerun: timeoutReruns ? { timeout: 'Test timed out in \\d+ms' } : undefined,
-    }],
+    items: 'tickets', ticket_prefix: 'T', default_course: 'create-pr', courses: config.courses.map((entry) => ({
+      ...entry, test_rerun: timeoutReruns ? { timeout: 'Test timed out in \\d+ms' } : undefined,
+    })),
     agent_command: `node '${join(fixture, 'agent.mjs')}'`, repos: { code: CODE_REPO },
   }));
-  if (reviewLimit != null || timeoutReruns === false || refreshedLegs.length) {
+  if (!outsideWork) {
+    // Baton's own course makes one review pass; the shipped default makes two (S-BTN-370).
     const courseFile = join(home, coursePath, 'course.json');
     const course = JSON.parse(readFileSync(courseFile, 'utf8'));
+    course.legs.review.passes = { count: 2, on: 'first-run' };
     if (refreshedLegs.length) course.short_waits = CREATE_PR_COURSE.short_waits;
     if (reviewLimit != null) course.legs.review.max_runs = reviewLimit;
     // S-BTN-382's opt-out fixture must remove the course default, not just omit the arena override.

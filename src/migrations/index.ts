@@ -93,6 +93,7 @@ import dropPolicyPins from './0188_drop_policy_pins.sql';
 import runnerProtocol from './0189_runner_protocol.sql';
 import arenaCapabilityTypes from './0190_arena_capability_types.sql';
 import batonPositions from './0194_baton_positions.sql';
+import pendingAnswerRef from './0203_pending_answer_ref.sql';
 import coordinatedClosure from './0192_coordinated_closure.sql';
 import retiredPolicyPurge from './0193_retired_policy_purge.sql';
 import retryBackoff from './0195_retry_backoff.sql';
@@ -388,4 +389,5 @@ export const MIGRATIONS: Migration[] = [
   // Owner-state import compares MAX(id); the retry JSON format needs its own schema version.
   { id: 195, sql: retryBackoff },
   { id: 199, sql: policyProjection },
+  { id: 203, sql: pendingAnswerRef },
 ];
