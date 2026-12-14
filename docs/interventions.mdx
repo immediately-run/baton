@@ -4038,3 +4038,17 @@ session's commands since 00:00 with this log and with GitHub.
   - Merged with the forge's expected-head check at `1d767a271` (`24889ad2f`). The version stays 0.1.13, still unpublished.
   - Offered the owner the alternative: keep `yaml` off the path the CLI bundles, so the package keeps one runtime dependency.
 - **Autonomous handling:** no ticket yet. A ticket could find why #899's runs passed and make `check:package` hold on every merge to `main`.
+
+## 2026-12-14 04:42 — Owner answered review-rounds-9 for B-505: round
+
+- **Host:** none (a Claude Code cloud session, at the owner's word in that session)
+- **Tickets:** B-505 (#715)
+- **Why it was needed:**
+  - B-505 had been blocked on `review-rounds-9` since 00:33. Its ninth review, at `03d5f8f78`, asks for changes with one blocker and reports the earlier findings closed.
+  - The blocker is in the hand-off the last fix added: while the PR is a draft waiting for a person to mark it ready, each sync queues `run-tests` again on the same green head.
+  - The owner took the session's recommendation of one more round, because the blocker sits in new code and spends gate runs. The session did not reproduce the blocker; it relied on the review's account.
+- **Resolution:**
+  - `POST /v1/owner/baton/tickets/baton:B-505/resolve` with `{"decision": "review-rounds-9", "answer": "round"}`, by the owner-capable credential the session's proxy holds. Baton answered `ok`; the history shows `decision-answered` and `unblocked` at 04:42.
+  - Right after, the ticket read as suspended at `reviewed` with `adjudicate` still named as its next leg. The course queues `fix` at the next sync, which this entry does not show.
+  - If the tenth review asks for changes again, the session's advice to the owner is `owner`, not another round.
+- **Autonomous handling:** none: an owner decision; it waited about four hours for the owner.
