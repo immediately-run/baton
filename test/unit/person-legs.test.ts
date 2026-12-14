@@ -220,7 +220,7 @@ describe('R-BTN-116, R-BTN-39: the answer', () => {
         const strict = new Questions({ restartRuns: () => {}, store: core.store, now: core.now, graph: (repo, course_) => core.stations.graph(repo, course_),
           history: core.history, queued: (id) => core.queues.touch(id), reevaluate: (id) => core.blocks.write([id]),
           closeMissingNext: (id, at) => core.conditions.closeMissingNext(id, at), isHeld: (id) => core.blocks.isHeld(id),
-          linkBases: (id) => core.blocks.linkBases(id), answersFrom: () => 'attestation', dispatchSync: () => {} });
+          linkBases: (id) => core.blocks.linkBases(id), admitsGitAnswer: () => false, dispatchSync: () => {} });
         strict.attestations('docs', [DECISION('a')]);
       });
     });
@@ -374,7 +374,7 @@ describe('S-BTN-438, R-BTN-191: who may answer through the route', () => {
     await withCore((core) => {
       core.store.transaction(() => {
         const cur = core.policies.current('docs')!;
-        const doc = { ...cur.policy, inputs: { ...cur.policy.inputs, answers: 'attestation' as const } };
+        const doc = { ...cur.policy, attestations: { ...cur.policy.attestations, 'std:decision@1': ['human'] } };
         seedRepositoryPolicyIn(core.store, {
           repository_id: 'docs', version: cur.version + 1, policy_json: JSON.stringify(doc), hash: 'test'.repeat(16),
           previous_hash: cur.hash, changed_by: 'test', approver: null, preset: null, at: core.now(),
