@@ -363,7 +363,7 @@ issue kept (decision 3).
 ## Amends
 
 - [values](../../docs/context/values.mdx) #1, [architecture](../../docs/context/architecture.mdx)
-  (*The ledger and the cache*, *The server is the only allocator*, and *Verification at the
+  (*The source of truth*, formerly *The ledger and the cache*; *The server is the only allocator*, and *Verification at the
   boundary*, for session claims), [vocabulary](../../docs/context/vocabulary.mdx) (*Ticket*,
   *Ticket source*, *Claim*, *Runner*; *Session claim* and *Baton-created ticket* are added),
   [product](../../docs/context/product.mdx) (*What it is not*).

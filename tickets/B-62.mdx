@@ -10,7 +10,7 @@ tags:
   - roadmap-item
 order: 1118
 tier: critical
-description: "Build BATON_SPEC §7.6 R-BTN-165: a leg of `kind: call` whose `spawns` names the course, the courses or `*` it calls and whose `to` is a completion table (`of`, `at`/`done`/`withdrawn`/`closed`, `skip_withdrawn`, `next`, `null` outcomes); the script files children through `file(ticket)` with `called_by` and returns `spawned`; the runner ends `released:blocked` on `{kind: call}`, neither a failed attempt nor counted toward `max_blocked`; a `spawned` end naming none is refused; Baton settles the table in order in each transaction that moves a child, held provisionally (`next_source: call`) and logged `call-settled`; one `settleCall` shared by core and the sync's `locate`; the next leg's `called` input; the kit's checks of `spawns` and completion stations; the validator and the kit refusing a table whose last non-null entry is not `{\"of\": \"all\", \"closed\": true}`, so every call settles. S-BTN-132's settling and its table-without-a-closing-entry case, S-BTN-80's completion case, S-BTN-49's call case, G-BTN-150, G-BTN-76. Requires: none."
+description: "Build BATON_SPEC §7.6 R-BTN-165: a leg of `kind: call` whose `spawns` names the course, the courses or `*` it calls and whose `to` is a completion table (`of`, `at`/`done`/`withdrawn`/`closed`, `skip_withdrawn`, `next`, `null` outcomes); the script files children through `file(ticket)` with `called_by` and returns `spawned`; the runner ends `released:blocked` on `{kind: call}`, neither a failed attempt nor counted toward `max_blocked`; a `spawned` end naming none is refused; Baton settles the table in order in each transaction that moves a child, held ~~provisionally~~ (`next_source: call`) and logged `call-settled`; one `settleCall` shared by core and the sync's `locate`; the next leg's `called` input; the kit's checks of `spawns` and completion stations; the validator and the kit refusing a table whose last non-null entry is not `{\"of\": \"all\", \"closed\": true}`, so every call settles. S-BTN-132's settling and its table-without-a-closing-entry case, S-BTN-80's completion case, S-BTN-49's call case, G-BTN-150, G-BTN-76. Requires: none."
 topics:
   - baton
 owns: {}
@@ -28,7 +28,7 @@ there is no `call` field and no `select: "run"`, and `spawns.course` may be one 
 **Spec:** [BATON_SPEC §7.6](../spec/BATON_SPEC/07-conditions.md#sec-7-6) [R-BTN-165](../spec/BATON_SPEC/07-conditions.md#sec-7-6); [R-BTN-111](../spec/BATON_SPEC/05-courses.md#sec-5-5) ([§5.5](../spec/BATON_SPEC/05-courses.md#sec-5-5), `spawns` and the signature);
 [R-BTN-86](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-6) ([§4.6](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-6), children and `spawned`); [R-BTN-74](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) ([§4.2](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2), `file(ticket)`); [R-BTN-120](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1) ([§6.1](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1), no
 `requires.tickets` selects a call's children); [R-BTN-126](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2) ([§6.2](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2), the blocked end, `max_blocked`);
-[R-BTN-83](../spec/BATON_SPEC/05-courses.md#sec-5-3) ([§5.3](../spec/BATON_SPEC/05-courses.md#sec-5-3), provisional positions, git wins); [R-BTN-82](../spec/BATON_SPEC/05-courses.md#sec-5-5) ([§5.5](../spec/BATON_SPEC/05-courses.md#sec-5-5), the `called` input as pointers);
+[R-BTN-83](../spec/BATON_SPEC/05-courses.md#sec-5-3) ([§5.3](../spec/BATON_SPEC/05-courses.md#sec-5-3), ~~provisional positions, git wins~~); [R-BTN-82](../spec/BATON_SPEC/05-courses.md#sec-5-5) ([§5.5](../spec/BATON_SPEC/05-courses.md#sec-5-5), the `called` input as pointers);
 [R-BTN-69](../spec/BATON_SPEC/05-courses.md#sec-5-2) ([§5.2](../spec/BATON_SPEC/05-courses.md#sec-5-2)); [§13.6](../spec/BATON_SPEC/13-data-model.md#sec-13-6) `ticket_blocks.kind`, [§13.4](../spec/BATON_SPEC/13-data-model.md#sec-13-4) `ticket_stations.next_source`; [§15](../spec/BATON_SPEC/15-verification.md#sec-15) [S-BTN-49](../spec/BATON_SPEC/15-verification.md#scenarios),
 [S-BTN-80](../spec/BATON_SPEC/15-verification.md#scenarios), [S-BTN-132](../spec/BATON_SPEC/15-verification.md#scenarios), [G-BTN-76](../spec/BATON_SPEC/15-verification.md#gates), [G-BTN-150](../spec/BATON_SPEC/15-verification.md#gates). After the adversarial review (adv-2 M9,
 `spec/BATON_SPEC_HISTORY.md`): R-BTN-165's closing entry.
@@ -82,9 +82,9 @@ leg scopes the wait to one leg and one run's children.
      end), Baton evaluates the table in order over that run's children. The first entry that holds
      settles the call.
    - A completion never holds over no children.
-   - The settled `(station, next)` is stored provisionally with `next_source: call`, and the
+   - The settled `(station, next)` is stored ~~provisionally~~ with `next_source: call`, and the
      `call` block is cleared. `call-settled {station, children}` is logged.
-   - The sync's posted pair confirms or replaces the settled position (git wins, R-BTN-83).
+   - ~~The sync's posted pair confirms or replaces the settled position (git wins, R-BTN-83).~~
    - Children still open at settlement are B-65's to supersede. Until B-65 lands, they stay open
      and are listed in the `call-settled` detail.
 4. **The next leg's input.** `called` holds the settled children's end outputs, resolved as
@@ -157,3 +157,7 @@ _(2026-12-06: rules re-read: R-BTN-205)_
 _(2026-12-08: the owner's ruling 1 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), A3) supersedes B-58 and B-59 (B-564): no handler ticket and no `condition` block kind for a leg, so B-58 leaves `depends_on` and the `file(ticket)` export it would have built for handlers is this ticket's, for calls alone. `max_blocked` was dropped before it was built; repeated blocked ends raise `baton.no-progress` (R-BTN-126, R-BTN-163).)_
 
 _(2026-12-08: rules re-read: R-BTN-74, R-BTN-126, R-BTN-161, R-BTN-162, R-BTN-163, R-BTN-165)_
+
+_(2026-12-14: R-BTN-35 now says Baton is the source of truth (the owner, 2026-12-03, PR #607), and R-BTN-39 that no snapshot places a ticket. Item 3's "the sync's posted pair confirms or replaces the settled position (git wins, R-BTN-83)", the spec line's "provisional positions, git wins" and "provisionally" in item 3 and the description are struck: the settled position is Baton's record, and a sync neither confirms nor replaces it.)_
+
+_(2026-12-14: rules re-read: R-BTN-35, R-BTN-39)_

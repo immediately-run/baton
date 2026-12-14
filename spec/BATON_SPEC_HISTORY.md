@@ -18,6 +18,64 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-14 — R-BTN-35: Baton is the source of truth.**
+  Rules changed: R-BTN-35; wording only, no behaviour: R-BTN-1 (its table), R-BTN-39, R-BTN-85, R-BTN-88, §1's and
+  §4's openings, §4.3's refresh step and three Decisions lines. The rule had read "Baton wins about what it owns; the ticket source and git
+  about the rest", and the context and comparison pages "Baton's board is a cache of git … if Baton and git disagree,
+  git wins". Behaviour is unchanged: a ticket source's fields still change only in the source and reach Baton with
+  the next accepted snapshot, a closure in a store that names Baton as its coordinator stays Baton's (B-557), and no
+  snapshot overwrites what Baton owns: a sync reaches it only through rules of Baton's own, R-BTN-35 citing the
+  main ones. The owner, 2026-12-03 (in a Claude Code session on
+  bering): "Reverse \"if Baton and git disagree, git wins\". Baton is the source of truth. If git is newer, the next
+  sync updates baton". Written on 2026-12-03 (#607) and brought up to date with main on 2026-12-14, which also
+  reworded what still called Baton's record a cache: R-BTN-39's "drops the live cache", `DEVELOPMENT.md`'s stations,
+  the Temporal and Gas Town pages, and the proposals' references to architecture's renamed *The source of truth*.
+  Tickets B-62 and B-75 have their "git wins", "provisional" and "git still places it" clauses struck; the live
+  tickets that cite R-BTN-35 were re-read against it.
+  Adversarial review, round 1 (fresh reviewers): blocking — "no snapshot (no sync) changes" what Baton owns was false
+  against R-BTN-35's own staleness, R-BTN-39's and R-BTN-203's fact arrivals and R-BTN-85's discrepancies (now no
+  snapshot overwrites it and a sync reaches it only through Baton's own rules, in §1, R-BTN-35, the Decisions line and the
+  context pages, which cite R-BTN-35); R-BTN-88 still framed the board as a cache (reworded; what is exported is
+  unchanged); the LangGraph page said a ticket's place follows from git (now Baton's course history, R-BTN-39), and
+  named a "not a workflow engine" line product's page no longer has; B-500, merged as #827 before this PR, had its
+  *What to build* rewritten (restored, with a dated note on the renamed heading). Should-fix, all taken: this entry's
+  form; the security model's "the board is a cache"; `DEVELOPMENT.md`'s stations row, which now describes the
+  interim path B-352 removes; the Temporal page cites R-BTN-35, not R-BTN-85; the jobs proposal's "not yet merged";
+  the Decisions line's "git takes the ticket away"; B-62's "provisional". The round also found the product page's
+  lede, audience ("triage, research and operations", "research" among the agents) and "Not a durable-execution
+  engine. Baton orchestrates work" line, which this branch's commit 678023828 changed on an "Agreed" quoted only in
+  its message, without the owner's ruling on record. The supervising session asked the owner, who answered there on
+  2026-12-14 (as relayed by that session): "Yes, record the product.mdx wording as a ruling", confirming the
+  product.mdx wording of commit 678023828. That wording stands, and the LangGraph page now names the renamed line.
+  Round 2 (fresh reviewers; round 1's fixes held): blocking — the Decisions line "adopt git's value; what Baton owns
+  is never in a discrepancy" kept git winning, and R-BTN-35's "where git states a value Baton also holds" was
+  unscoped, while `closed-under-claim` goes with a claim's end and `spawned-unposted` trims the run's children (now
+  R-BTN-85 alone says which two subs go with a change to what Baton owns, R-BTN-35 takes the snapshot's value only for
+  source-owned facts, and the Decisions line says so); R-BTN-35's list of the ways a sync reaches what Baton owns
+  left out R-BTN-39's evidence and reconcile leg, the sync's attestations superseding its own (R-BTN-191) and the
+  interim path's posted `next_leg` (added, the interim path as legacy until B-352; round 3 found the list still
+  partial). Should-fix, all taken:
+  R-BTN-1's filter fields "copied from the ticket source"; §4.3's refresh says its attestations supersede the
+  previous run's (R-BTN-191); "logs the change" is "logs a discrepancy" in R-BTN-35 and the Gas Town page;
+  R-BTN-88 says the sync's facts are not restored, the `attestations` section being audit-only; `DEVELOPMENT.md`'s
+  stations row names the `deferred` continuation; the old framing reworded in `docs/DEPLOY.md`, `tickets/home.mdx`,
+  `tickets/projects/baton-ui-v2.mdx` and code comments in `claims.ts`, `ownerState.ts`, `sync.ts` and
+  `tickets-baton.ts` (comments only); the staleness Decisions line was reworded (round 3 aligned it with the rule).
+  Round 3, the last round allowed (fresh reviewers): blocking — R-BTN-35 still presented its list of the ways a sync
+  reaches what Baton owns as complete, though confirmation (R-BTN-10), a course change (R-BTN-64, R-BTN-83), hold lifts
+  and renumbering (R-BTN-12, R-BTN-147), where a ticket starts and an imported position (R-BTN-39, R-BTN-88) and the
+  records written from the sync's facts (R-BTN-181, R-BTN-82) also do, and its "discrepancies R-BTN-85 names as
+  changing what Baton owns" misread R-BTN-85, whose subs only go with a change made by their own rule (now the list is
+  openly partial, "among them", each item cited by id, with an unposted child's drop by R-BTN-86 in place of the
+  discrepancies). Nits, all taken: the staleness Decisions line says "when the ticket source withdraws the ticket", as
+  R-BTN-35's Staleness bullet does; R-BTN-88 says the sync's facts are not restored from the export; the remaining
+  old-framing comments in `claims.ts`, `sync.ts` and `test/unit/claims.test.ts` reworded (comments only); the
+  2026-12-14 `rules re-read` notes on the live tickets this PR touched now name the R-BTN-39, R-BTN-85 and R-BTN-88
+  each cites; the owner's 2026-12-14 words quoted above. Left for the owner as a follow-up: `claims.ts` (`GIT_ENDS`
+  and `staleBoard`) also ends a claim `released:stale-board` when its ticket is gone or archived without a `done`
+  closure, or posted at an interim status that ends it (`done`, `superseded`, `deferred`, `deprioritized`), which
+  R-BTN-35's Staleness bullet does not state; this PR, wording only, leaves both the rule and the code as they are.
+
 - **2026-12-08 — Operator legs, and `human-operator` met by a person (B-329).**
   Rules changed: none. B-327 wrote them. Built: R-BTN-69's `operator_legs` and the validator's
   refusals, R-BTN-121's scope (a ticket's `human-operator` counts at rule 4 only at its course's
