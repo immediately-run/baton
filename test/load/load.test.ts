@@ -236,9 +236,10 @@ describe('npm run test:load — a dense graph of waits (B-543)', () => {
     // Every target of the last layer inherits the lowest rank of what waits on it.
     const inherits = (await rows<{ n: number }>("SELECT COUNT(*) AS n FROM inherited_urgency WHERE ticket_id >= 'load-waits:' AND ticket_id < 'load-waits;'"))[0].n;
     expect(inherits).toBeGreaterThan(LAYERS * WIDTH / 2);
-    // One re-ranking post: every rank reversed, so every inheritance moves.
+    // Reverse the waiter ranks, keeping the final layer's own ranks below their priority.
     advanceClock(1_000);
-    const second = await board.run(async () => syncCall('/v1/sync/board', { registry: [course()], sha: 'b'.repeat(40), parent_sha: first, closed: [], ...layered(github, (i) => LAYERS * WIDTH - i) }, token));
+    const second = await board.run(async () => syncCall('/v1/sync/board', { registry: [course()], sha: 'b'.repeat(40), parent_sha: first, closed: [],
+      ...layered(github, (i) => i >= (LAYERS - 1) * WIDTH ? i : LAYERS * WIDTH - i) }, token));
     expect(second.status, await second.clone().text()).toBe(200);
     // Holds on ten tickets of the last layer: each a stuck end whose waiting chains run 16 deep.
     const session = await adminSession(admin);
@@ -255,7 +256,8 @@ describe('npm run test:load — a dense graph of waits (B-543)', () => {
     // The ticket read walks the same chains; its list-row half is the whole board's (§14), so it
     // answers here and is timed by the envelope's read lane, not this one.
     const target = await keyCall(owner, `/v1/repositories/load-waits/tickets/W${(LAYERS - 1) * WIDTH + 1}`, undefined, 'GET');
-    expect([target.status, target.json.waiting.count > 100, target.json.inherited?.rank != null]).toEqual([200, true, true]);
+    expect([target.status, target.json.waiting.count > 100]).toEqual([200, true]);
+    expect(target.json.inherited?.rank).toEqual({ rank: WIDTH + 1, from: `load-waits:W${(LAYERS - 1) * WIDTH - 1}` });
     process.stdout.write(['baton: dense waits within budget', board.check(), needs.check()].join('\n') + '\n');
   });
 });
