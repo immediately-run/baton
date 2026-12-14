@@ -91,8 +91,8 @@ rest of this page describes them as the spec does.
    signed HTTP (R-BTN-13, R-BTN-107). Gas Town's roles run as tmux sessions on one host.
 3. **One record, kept current by git.** Baton is the source of truth about each ticket
    (R-BTN-35); its file is in the ticket source and its work in git. A person or another tool
-   working outside Baton is seen by the next sync, which updates Baton and logs the change
-   (R-BTN-85).
+   working outside Baton is seen by the next sync, which updates Baton by its own rules and logs
+   each discrepancy (R-BTN-85).
 4. **Limits agents cannot change.** Keys, grants, owner bars, required bars, independence and retry
    bounds are Baton state that only owners set (R-BTN-66, R-BTN-122). An
    agent that edits the course file cannot loosen them.

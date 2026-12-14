@@ -39,9 +39,9 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose Baton as the source of truth, the ticket source as where a ticket's content and closure are changed and git as the home of the work's evidence, a newer change there updating Baton at the next sync, and no snapshot overwriting the lease, positions, attestations or owner state, which a sync reaches only through Baton's own rules; in a Dibber store that names Baton as its coordinator, Baton's end station closes the ticket and the file stays where it is, the store writing only a withdrawal (R-BTN-74, R-BTN-33, R-BTN-35, R-BTN-39).
 - Chose a ticket that is a course of legs and can suspend at a station over one lease for its whole life (R-BTN-39).
 - Chose legs stateless at their boundaries over a lease per leg with affinity (R-BTN-44).
-- Chose a claim that goes stale only on a withdrawal in the ticket source over "stale when the leg is no longer ready" (R-BTN-35).
+- Chose a claim that goes stale only when the ticket source withdraws or ends the ticket over "stale when the leg is no longer ready" (R-BTN-35).
 - Chose commit ancestry and Baton's own observation numbers over commit timestamps to order snapshots (R-BTN-10, R-BTN-62).
-- Chose to log every disagreement with git and adopt git's value; what Baton owns is never in a discrepancy (R-BTN-85, R-BTN-39).
+- Chose to log every disagreement with git, taking the snapshot's value only for a fact the ticket source or git owns, and changing what Baton owns only by Baton's own rules (R-BTN-85, R-BTN-35, R-BTN-39).
 
 **Baton and courses**
 

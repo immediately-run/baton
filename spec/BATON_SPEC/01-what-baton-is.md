@@ -31,7 +31,7 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
 
   | The ticket source (R-BTN-74) and git: the arena's config repository, and the repositories and PRs its course reads | Baton |
   |---|---|
-  | tickets: bodies, Status notes, ids, statuses, withdrawal, tags; closure, where the store names no coordinator | each live ticket's filter fields (R-BTN-33), updated at each sync (R-BTN-35); each ticket's course history and position (R-BTN-39); closure, in a Dibber store that names Baton as its coordinator (R-BTN-74) |
+  | tickets: bodies, Status notes, ids, statuses, withdrawal, tags; closure, where the store names no coordinator | each live ticket's filter fields (R-BTN-33), copied from the ticket source at each sync (R-BTN-35); each ticket's course history and position (R-BTN-39); closure, in a Dibber store that names Baton as its coordinator (R-BTN-74) |
   | leg evidence: commits, branches, PRs, checks, reviews, closing markers, hand-off documents, a person's answer in git | claims, leases, activities, history, events; attestations (R-BTN-181) |
   | `.baton/`: courses, ticket source, station functions, ranking code; course data | the course registry and each course's opaque data, as posted |
   | transcripts | pointers to them |
@@ -79,14 +79,19 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
   record is the truth about every ticket it holds. It owns each ticket's course history and
   position (R-BTN-39), claims and leases, attestations (R-BTN-181), owner state (R-BTN-66), and a
   ticket's closure in a store that names Baton as its coordinator (R-BTN-74), and no snapshot
-  overwrites them: a sync reaches them only through Baton's own rules, the staleness below, a
-  fact arrival on a leg the course declares (R-BTN-39, R-BTN-203) and a logged discrepancy
-  (R-BTN-85). Every other ticket fact it holds (existence, filter fields, version, a
-  withdrawal) is changed in the ticket source, never by Baton: a change made there after Baton
-  last read it updates Baton's record when the next snapshot carrying it is accepted, every
-  accepted snapshot being newer than the last (R-BTN-62); a **Resync** that forces one is
-  [proposed](../proposals/tickets-and-sources.md). Where git states a value Baton also holds,
-  the snapshot updates it and Baton logs the change (R-BTN-85). A runner acts on the
+  overwrites them. A sync reaches them only through these rules of Baton's own: the staleness
+  below; a fact arrival on a leg the course declares (R-BTN-39, R-BTN-203); a piece of evidence,
+  which queues the reconcile leg in place of the queued leg (R-BTN-39); a sync attestation, which
+  supersedes only the sync's own earlier one (R-BTN-191); the discrepancies R-BTN-85 names as
+  changing what Baton owns; and, on the legacy interim path until B-352, a posted `next_leg`
+  that fills an empty queue or continues a suspension on an exact echo of Baton's position, or
+  replaces an exhausted queued runner leg at Baton's station. Every other ticket fact it holds
+  (existence, filter fields, version, a withdrawal) is changed in the ticket source, never by
+  Baton: a change made there after Baton last read it updates Baton's record when the next
+  snapshot carrying it is accepted, every accepted snapshot being newer than the last
+  (R-BTN-62); a **Resync** that forces one is [proposed](../proposals/tickets-and-sources.md).
+  Where a snapshot disagrees with Baton's record of one of these facts, Baton takes the
+  snapshot's value, and logs a discrepancy where R-BTN-85 names one. A runner acts on the
   ticket as its source has it (R-BTN-5, R-BTN-34).
   - **Staleness.** A snapshot observed after a claim's latest claim or `advance` (R-BTN-62) that
     shows the held ticket `closed` as `withdrawn` ends the claim `released:stale-board` with a

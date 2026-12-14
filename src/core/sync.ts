@@ -480,7 +480,7 @@ function materialize(core: Pick<BatonCore, 'store' | 'sql' | 'claims' | 'history
     }
   }
   let deleted = 0;
-  // Tickets no longer live leave the cache (R-BTN-35); their claims and events stay.
+  // Tickets no longer live lose their board rows (R-BTN-35); their claims and events stay.
   for (const [gone, had] of have) {
     const id = qualify(r, gone);
     if (closing.has(gone)) {

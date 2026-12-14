@@ -354,7 +354,7 @@ numbers.
   4. posts the board (§4.4) with its number:
      - `sha: new, parent_sha: head` when the head is an ancestor of `new`;
      - a **refresh** (`sha` and `parent_sha` both the head) when `new` equals the head: the
-       run's attestations replace the previous run's, and so does any ticket whose `version`
+       run's attestations supersede the previous run's (R-BTN-191), and so does any ticket whose `version`
        differs from the row Baton holds — added, closed or changed — since a source's store
        can move with no commit;
      - when `new` is a strict ancestor of the head (a lagging fetch), no board of its own: at
@@ -673,7 +673,8 @@ The fingerprint stores no ticket content and is an optimization, never authority
 - **R-BTN-85 (every disagreement with git is logged).** `status: built` When an accepted snapshot disagrees
   with something Baton holds, Baton logs, in the same transaction, an event and a history row of
   kind `discrepancy`: `{sub, baton: <value and its source>, git: <the snapshot's value>,
-  observation}`, and, where git states a value, updates its record with it at once (R-BTN-35). The subs:
+  observation}`, and, where the value is one the ticket source or git owns, takes the snapshot's at
+  once (R-BTN-35). The subs:
 
   | sub | when |
   |---|---|
@@ -682,7 +683,10 @@ The fingerprint stores no ticket content and is an optimization, never authority
   | `spawned-unposted` | a reported child the first snapshot after the end does not post (R-BTN-86) |
   | `output-invalid` | a posted output pointer failed its schema or digest (R-BTN-109): logged and raised, nothing taken |
 
-  Git never writes a position (R-BTN-39), so an arrival Baton does not apply is an
+  Two subs go with a change to what Baton owns, each made by its own rule: `closed-under-claim`
+  with the claim's end (R-BTN-35's staleness) and `spawned-unposted` with the unposted child's
+  drop from the run's children (R-BTN-86). `bars-mismatch` and `output-invalid` change nothing
+  Baton owns. Git never writes a position (R-BTN-39), so an arrival Baton does not apply is an
   `arrival-unapplied` row on the ticket, not a discrepancy. A discrepancy accompanies the events
   those cases log; any condition a case raises is its owning rule's. The dashboard lists
   discrepancies by sub and age.
@@ -721,8 +725,9 @@ The fingerprint stores no ticket content and is an optimization, never authority
     cannot be restored into an empty target: its rows require originating claims, which do
     not travel in the export.
   - **Not exported**: claims, their seats and leg rows, events, reading history, sync wants,
-    and the rows the next accepted snapshot writes (the `tickets` rows, their filter fields and
-    the sync's facts), apart from the Baton-owned positions above.
+    and the rows the next accepted snapshot writes (the `tickets` rows and their filter fields),
+    apart from the Baton-owned positions above. The sync's facts are not restored: the
+    `attestations` section that carries them is audit-only.
   - **Import** (`POST /v1/admin/import`): one transaction, into an **empty** Baton only (no
     arena, owner or credential but the seeded `legacy` row), else `conflict`; digest
     checked (`invalid-params`); the same `schema_version` and all default sections required —

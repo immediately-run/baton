@@ -20,12 +20,11 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 - **2026-12-14 — R-BTN-35: Baton is the source of truth.**
   Rules changed: R-BTN-35; wording only, no behaviour: R-BTN-1 (its table), R-BTN-39, R-BTN-85, R-BTN-88, §1's and
-  §4's openings and two Decisions lines. The rule had read "Baton wins about what it owns; the ticket source and git
+  §4's openings, §4.3's refresh step and three Decisions lines. The rule had read "Baton wins about what it owns; the ticket source and git
   about the rest", and the context and comparison pages "Baton's board is a cache of git … if Baton and git disagree,
   git wins". Behaviour is unchanged: a ticket source's fields still change only in the source and reach Baton with
   the next accepted snapshot, a closure in a store that names Baton as its coordinator stays Baton's (B-557), and no
-  snapshot overwrites what Baton owns: a sync reaches it only through Baton's own rules (R-BTN-35's staleness, fact
-  arrivals by R-BTN-39 and R-BTN-203, discrepancies by R-BTN-85). The owner, 2026-12-03 (in a Claude Code session on
+  snapshot overwrites what Baton owns: a sync reaches it only through the rules of Baton's own that R-BTN-35 lists. The owner, 2026-12-03 (in a Claude Code session on
   bering): "Reverse \"if Baton and git disagree, git wins\". Baton is the source of truth. If git is newer, the next
   sync updates baton". Written on 2026-12-03 (#607) and brought up to date with main on 2026-12-14, which also
   reworded what still called Baton's record a cache: R-BTN-39's "drops the live cache", `DEVELOPMENT.md`'s stations,
@@ -47,6 +46,22 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   its message, without the owner's ruling on record. The supervising session asked the owner, and relayed: the owner,
   2026-12-14, confirming the product.mdx wording of commit 678023828 as a ruling. That wording stands, and the
   LangGraph page now names the renamed line.
+  Round 2 (fresh reviewers; round 1's fixes held): blocking — the Decisions line "adopt git's value; what Baton owns
+  is never in a discrepancy" kept git winning, and R-BTN-35's "where git states a value Baton also holds" was
+  unscoped, while `closed-under-claim` goes with a claim's end and `spawned-unposted` trims the run's children (now
+  R-BTN-85 alone says which two subs go with a change to what Baton owns, R-BTN-35 takes the snapshot's value only for
+  source-owned facts, and the Decisions line says so); R-BTN-35's list of the ways a sync reaches what Baton owns
+  left out R-BTN-39's evidence and reconcile leg, the sync's attestations superseding its own (R-BTN-191) and the
+  interim path's posted `next_leg` (now all listed, the interim path as legacy until B-352). Should-fix, all taken:
+  R-BTN-1's filter fields "copied from the ticket source"; §4.3's refresh says its attestations supersede the
+  previous run's (R-BTN-191); "logs the change" is "logs a discrepancy" in R-BTN-35 and the Gas Town page;
+  R-BTN-88 says the sync's facts are not restored, the `attestations` section being audit-only; `DEVELOPMENT.md`'s
+  stations row names the `deferred` continuation; the old framing reworded in `docs/DEPLOY.md`, `tickets/home.mdx`,
+  `tickets/projects/baton-ui-v2.mdx` and code comments in `claims.ts`, `ownerState.ts`, `sync.ts` and
+  `tickets-baton.ts` (comments only); the staleness Decisions line now reads "when the ticket source withdraws or
+  ends the ticket", since `claims.ts` also ends a claim `released:stale-board` when the ticket is gone or archived
+  without a `done` closure or posted at an interim status that ends it (`done`, `superseded`, `deferred`,
+  `deprioritized`), which R-BTN-35's Staleness bullet does not yet state.
 
 - **2026-12-08 — A dependency target takes its waiting tickets' urgency, and a wait reaches Needs you only through a stuck end (B-543).**
   Rules changed: R-BTN-61, R-BTN-79, R-BTN-163 (and its `baton.no-progress` `park`'s `hold_reason`), rule 2 of §6.6's

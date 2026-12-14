@@ -3,8 +3,8 @@ import { WorkAttestations } from './attestations';
 import { backoffMs, backoffSample, fixedBackoff } from './backoff';
 // claims.ts — the fenced lease (BATON_SPEC §6.1–6.7, §7.2 rules 1–10, §11 claim, end, holder and
 // reap rows; R3-1212), with attempts, retries, holds and resume records (§6.10–6.11; R3-1217): claiming by the matching rules, ending in §6.5's vocabulary, the alarm's
-// reaps, the fence before re-issue (R-BTN-19), confirmation by ancestry, and git winning over a
-// stale claim (R-BTN-35). The lock is the two partial unique indexes: a claim inserts and lets
+// reaps, the fence before re-issue (R-BTN-19), confirmation by ancestry, and ending a claim the
+// ticket source made stale (R-BTN-35). The lock is the two partial unique indexes: a claim inserts and lets
 // SQLite refuse a second holder, never check-then-insert without them (R-BTN-4).
 import { codeReposOf, pushersOf } from './codeRepos';
 import { recordTicketClosure, terminalPosition } from './ticketClosure';
@@ -3769,8 +3769,8 @@ export class Claims {
     }
   }
 
-  /** R-BTN-35 (git wins), on each accepted snapshot after cutover: an active claim whose ticket
-   *  git took away — withdrawn, gone with no `done` closure,
+  /** R-BTN-35's staleness, on each accepted snapshot after cutover: an active claim whose ticket
+   *  the ticket source took away — withdrawn, gone with no `done` closure,
    *  or at an interim status that ends the item — ends `released:stale-board`, and the holder is
    *  told. A station that lags the holder's advances is never staleness (§2e). Before cutover git
    *  decides alone and the shadow reports end claims. */
@@ -3790,7 +3790,7 @@ export class Claims {
       if (!why) continue;
       // R-BTN-85: a ticket closed, gone or at a status git ends it with, while a claim is active on
       // it — not the holder's own `done` (no disagreement) — is logged
-      // before git wins.
+      // before the claim ends stale.
       if (!it || GIT_ENDS.has(it.status)) {
         this.c.history.discrepancy(c.ticket_id, 'closed-under-claim', { claim_id: c.id, status: 'active', source: 'claim' },
           it ? { status: it.status } : { closed: closed ?? 'gone' }, observation, c.id);
