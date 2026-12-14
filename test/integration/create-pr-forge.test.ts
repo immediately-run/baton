@@ -9,7 +9,7 @@ import { call as hostCall } from '#host';
 import { gitText } from '../../src/defaults/git.mjs';
 import { CREATE_PR_COURSE, stationsPr } from '../../src/defaults/course-pr';
 import { BUILT_INS } from '../../src/defaults/courses';
-import { writeStub } from '../../src/defaults/stubs';
+import { OWN_CREATE_PR_INSTRUCTIONS, standardSourceFiles } from '../../src/defaults/stubs';
 import { commitsOf, type RecordedLeg } from '../../src/defaults/pr-markers';
 import type { SourceTicket } from '../../src/defaults/tickets-markdown';
 import { syncMain } from '../../src/defaults/sync';
@@ -73,6 +73,17 @@ async function stub(leg: 'implement' | 'run-tests' | 'fix' | 'merge' | 'review',
 }
 const gate = () => stub('run-tests');
 
+let built: Promise<Map<string, Buffer>> | undefined;
+let shippedFix: Buffer | undefined;
+/** The create-pr legs built from this checkout's source, once per file: Baton's own copies
+ *  (its own instructions kept) and the shipped standard fix stub. */
+async function sourceLegs(): Promise<[string, Buffer][]> {
+  built ??= standardSourceFiles(BUILT_INS.find(({ id }) => id === 'create-pr')!);
+  const files = await built;
+  shippedFix = files.get('legs/fix.mjs');
+  return [...files].filter(([path]) => path.startsWith('legs/') && !OWN_CREATE_PR_INSTRUCTIONS.has(path));
+}
+
 let homeHasForge = false;
 
 async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false, timeoutReruns?: boolean, outsideWork = false) {
@@ -110,10 +121,9 @@ async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false, t
   gitText(dir, 'clone', '-q', remote, home);
   identity(home);
   cpSync(join(source, coursePath), join(home, coursePath), { recursive: true });
-  if (timeoutReruns != null) {
-    const builtIn = BUILT_INS.find(({ id }) => id === 'create-pr')!;
-    for (const leg of ['run-tests', 'merge', 'review']) await writeStub(builtIn, leg, join(home, coursePath, `legs/${leg}.mjs`));
-  }
+  // B-598: the committed bundles are refreshed apart from ticket PRs, so test the legs this
+  // checkout builds from source, as writeStandardSources would write them.
+  for (const [path, bytes] of await sourceLegs()) writeFileSync(join(home, coursePath, path), bytes);
   writeFileSync(join(home, '.baton/baton.json'), JSON.stringify({
     items: 'tickets', ticket_prefix: 'T', default_course: 'create-pr', courses: config.courses.map((entry) => ({
       ...entry, test_rerun: timeoutReruns ? { timeout: 'Test timed out in \\d+ms' } : undefined,
@@ -839,7 +849,7 @@ describe('shipped create-pr against a fake forge', () => {
 });
 
 function useShippedFix() {
-  cpSync(join(source, '.baton/courses/standard-create-pr/legs/fix.mjs'), join(home, coursePath, 'legs/fix.mjs'));
+  writeFileSync(join(home, coursePath, 'legs/fix.mjs'), shippedFix!);
   gitText(home, 'commit', '-qam', 'The shipped fix leg', '--allow-empty'); // empty once the home copy is already resynced
   gitText(home, 'push', '-q', 'origin', 'main');
 }
