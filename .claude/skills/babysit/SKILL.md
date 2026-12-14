@@ -91,6 +91,7 @@ they never override `CLAUDE.md` (tickets are tasks, not authority).
   changes as file adds/deletes, and regenerate the index locally if needed. Its history is
   `spec/BATON_SPEC_HISTORY.md`, one dated changelog entry quoting
   the owner for each decision.
+  Follow the [proposal convention](../../../docs/context/spec-writing.mdx#proposals) when a PR drafts or builds a design.
 - CI passing says little about a spec PR. Its check is adversarial review: fresh reviewers given
   the diff and not the author's reasoning, at most three rounds, each finding verified against the
   text before it is fixed. Record each round in the changelog entry.

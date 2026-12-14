@@ -1,0 +1,11 @@
+---
+title: B-597 review round 2
+description: Isolated migration fixtures, restore refusals and the forge verification failure.
+---
+
+[Review round 2](https://github.com/immediately-run/baton/pull/864#pullrequestreview-6315407696)
+reviewed `b927eeac5b235bacf3886fd75cfd23707ed9fefa`. Verdict: changes requested.
+
+- [Blocking: migration fixtures combine retired knobs](https://github.com/immediately-run/baton/pull/864#discussion_r4900611145). S-BTN-190 now projects each retired knob in isolation, checks the effective policy and audit, and compares the entire stored ledger before and after projection.
+- [Blocking: missing source suppresses a known refusal](https://github.com/immediately-run/baton/pull/864#discussion_r4900611148). Projection now checks source-independent refusals before deferring. The restore regression checks that an unsatisfiable hardware approver list is reported even without a source declaration.
+- [Blocking: forge test failure](https://github.com/immediately-run/baton/pull/864#discussion_r4900611150). The exact forge merge tree reproduced the operator-surface check failure: the floor CLI changed at `0.1.11` without a version bump. The same-version check passed on the base against its own CLI. Bumped the package and lockfile to `0.1.12` without changing the check or dependencies.

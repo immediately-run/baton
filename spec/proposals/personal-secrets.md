@@ -8,7 +8,7 @@ The settled design moved to [BATON_SPEC §7.3](../BATON_SPEC/07-conditions.md#se
 and [§12.10](../BATON_SPEC/12-security.md#sec-12-10). Deferred safeguards remain in
 [hardening](hardening.md).
 
-**Status:** superseded by BATON_SPEC §7.3 and §12.10.
+**Status:** superseded by BATON_SPEC §7.3 and §12.10; tickets: none yet.
 
 ## The parts
 

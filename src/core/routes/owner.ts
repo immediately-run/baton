@@ -122,7 +122,7 @@ export async function ownerRoute(core: OwnerCore, req: Request, url: URL, princi
     const b = await body();
     const breakGlass = new Set((await core.humanBreakGlass()).keys());
     const admins = await core.admin.adminFingerprints();
-    const personAnswerStops = (minimum: HumanKeyMinimum) => core.admin.hasHumanDecisionWriter(repo, breakGlass, admins, minimum) ? []
+    const personAnswerStops = (minimum: HumanKeyMinimum | null) => minimum !== null && core.admin.hasHumanDecisionWriter(repo, breakGlass, admins, minimum) ? []
       : core.questions.answerableLegs(repo);
     return json(core.store.transaction(() => {
       const out = core.policies.put(repo, b, forge, { credential: fp, label: actor }, { breakGlass, personAnswerStops });
