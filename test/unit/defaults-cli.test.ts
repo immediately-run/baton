@@ -1,4 +1,5 @@
-import { syncAttestationBatch } from '../../src/defaults/output-evidence';
+import { splitCourseFile } from '../../src/defaults/repo-source';
+import { syncAttestations } from '../../src/defaults/output-evidence';
 // defaults-cli.test.ts — `baton repo sync`'s argument parser, `baton repo init`'s scaffolding
 // and `close` (BATON_SPEC §2f R-BTN-74, R-BTN-83; R3-1249): the flags; the scaffold's every
 // file, run through the BUILT CLI (the esbuild bundle production runs, not the source); the leg
@@ -15,12 +16,12 @@ import { pathToFileURL } from 'node:url';
 import { courseSchemas, githubFacts as readGithubFacts, initMain, parseSyncArgs, plainGitRemote, remoteSlug, syncMain, syncWorkflow } from '../../src/defaults/cli';
 import { BatonApi, type Transport } from '../../src/runner/api';
 import { Runner } from '../../src/runner/runner';
+import { dropCourse, loadCourse, sourceContext } from '../../src/runner/home';
 import { treeCpuMs } from '../../src/runner/log';
-import { call as hostCall } from '#host';
-import { advance, claimItem, claimRow, cutover, endClaim, keyCall, ORIGIN, register, rows, setAdminKeys, setClock, syncToken, TOKENS } from '../helpers';
-import { makeKey } from '../lib/sshKeys';
 import { builtinAgentActivityPaths, readOnlyHarness, readOnlyVersionSupported, selectHarness } from '../../src/runner/harness';
 import { validateCourse } from '../../src/core/course';
+import { validate } from '../../src/shared/schema.mjs';
+import { stdSchema } from '../../src/shared/std.mjs';
 import { createHash } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { githubFake } from '../githubFake';
@@ -36,6 +37,8 @@ import { splitWords } from '../../src/defaults/agent-words';
 import { ticketsMarkdown } from '../../src/defaults/tickets-markdown';
 import { stampMarkdownVersions } from '../../src/defaults/ticket-versions';
 import { syncOnce, type Unconfirmed } from '../../src/shared/batonSync.mjs';
+import { writeStandardSources, writeStub } from '../../src/defaults/stubs';
+import { builtIn } from '../../src/defaults/courses';
 
 const ROOT = resolve(import.meta.dirname, '../..');
 const CLI = join(ROOT, 'cli', 'baton.mjs');
@@ -71,94 +74,11 @@ const PIN = `${SELF.slug}@${SELF.sha}`;
 const OTHER_PIN = 'immediately-run/baton@abababababababababababababababababababab';
 const sourceOf = (course: string) => `github/${SELF.slug}/${SELF.sha}/standard-${course}`;
 const load = async (file: string) => import(`${pathToFileURL(file).href}?t=${Math.random()}`);
-/** A stand-in for the pinned dibber (B-326): the archive leg's BATON_DIBBER in these tests. */
-const DIBBER_STAND_IN = join(ROOT, 'test', 'lib', 'dibberStandIn.mjs');
 
 /** A scaffolded leg stub's text: which close it routes to is what the stub's source says. */
 const stubSourceOf = (root: string, course: string, leg: string): string =>
   readFileSync(join(root, '.baton', 'courses', course, 'legs', `${leg}.mjs`), 'utf8');
 
-it('S-BTN-232: an owner returns a delivery, then confirms the next one; the runner pushes and sync closes it', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'baton-s232-'));
-  const root = join(dir, 'home');
-  const remote = join(dir, 'origin');
-  const factsFile = join(dir, 'facts.json');
-  const g = (...args: string[]) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-  const logs: string[] = [];
-  // B-326: the archive's status write is the pinned dibber's — here a stand-in, as the host's BATON_DIBBER.
-  const env = { BATON_DIBBER: process.env.BATON_DIBBER, DIBBER_LOG: process.env.DIBBER_LOG };
-  process.env.BATON_DIBBER = `node ${JSON.stringify(DIBBER_STAND_IN)}`;
-  process.env.DIBBER_LOG = join(dir, 'dibber.log');
-  try {
-    gitInit(root);
-    execFileSync('git', ['init', '-q', '--bare', '-b', 'main', remote]);
-    g('remote', 'add', 'origin', remote);
-    for (const file of ['.baton/baton.json', '.baton/courses/create-pr/course.json', '.baton/courses/create-pr/legs/archive.mjs']) {
-      mkdirSync(dirname(join(root, file)), { recursive: true });
-      copyFileSync(join(ROOT, file), join(root, file));
-    }
-    mkdirSync(join(root, 'tickets/nested'), { recursive: true });
-    writeFileSync(join(root, 'tickets/nested/B-1.md'), '---\nid: B-1\ntitle: Delivery\nstatus: available\n---\nSee [work](../../evidence.txt).\n');
-    writeFileSync(factsFile, '[]');
-    const first = commitAll(root);
-    g('push', '-q', 'origin', 'HEAD:refs/heads/main');
-    const admin = await makeKey('ssh-ed25519', 'admin');
-    const owner = await makeKey('ssh-ed25519', 'owner');
-    await setClock(Date.now() - 1_000);
-    await setAdminKeys(admin);
-    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
-    const sync = async () => expect(await syncMain({ root, url: ORIGIN, token: await syncToken(), latest: 'main', factsFile,
-      transport: hostCall, log: (line) => logs.push(line),
-    }), logs.join('\n')).toBe(0);
-    await sync();
-    await cutover();
-    const w = await register('vm-a', { courses: [{ repository: 'docs', course: 'create-pr', version: 4 }] });
-    const delivered = async (sha: string) => {
-      const { json: c } = await claimItem('vm-a', w.secret, { ticket_id: 'docs:B-1' });
-      expect(c).toMatchObject({ station: 'filed', legs: ['implement'] });
-      expect((await advance('vm-a', w.secret, c.claim_id, { leg: 'implement' })).status).toBe(200);
-      expect((await endClaim('vm-a', w.secret, c.claim_id, { end_reason: 'suspended:delivered', reached: 'delivered', next: 'confirm', ended_at_sha: sha,
-        detail: `delivered at ${sha.slice(0, 10)}: verified work`,
-      })).status).toBe(200);
-      await sync();
-    };
-    const answer = (option: string) => keyCall(owner, '/v1/repositories/docs/attestations', { type: 'std:decision@1', subject: { ticket: 'B-1' }, value: { option } });
-    await delivered(first);
-    expect((await answer('filed')).status).toBe(200);
-    expect(g('ls-remote', 'origin', 'refs/heads/main')).toContain(first);
-    expect(await rows('SELECT closed_as FROM closed_tickets WHERE ticket_id = ?', 'docs:B-1')).toEqual([]);
-    writeFileSync(join(root, 'evidence.txt'), 'Second delivery\n');
-    const second = commitAll(root);
-    g('push', '-q', 'origin', 'HEAD:refs/heads/main');
-    await sync();
-    await delivered(second);
-    expect((await answer('confirmed')).status).toBe(200);
-    const api = new BatonApi({ url: ORIGIN, transport: hostCall, client: 'baton/0.1.5',
-      auth: (_method, _url, _body, secret) => ({ Authorization: `Bearer ${TOKENS['vm-b']}`, ...(secret ? { 'X-Runner-Secret': secret } : {}) }),
-    });
-    const runner = new Runner({ api, home: root, repository: 'docs', hostname: 'vm-b', harness: 'opencode', session: 's232-archive',
-      courses: [{ course: 'create-pr', version: 4 }], stateFile: join(dir, 'runner.json'), clonesDir: join(dir, 'clones'),
-      beatEvery: 60_000, log: (line) => logs.push(line),
-    });
-    const outcome = await runner.runOnce();
-    expect(outcome, logs.join('\n')).toMatchObject({ ticket: 'docs:B-1', end_reason: 'done' });
-    const archive = g('ls-remote', 'origin', 'refs/heads/main').split(/\s/)[0];
-    expect(g('rev-parse', `${archive}^`)).toBe(second);
-    expect(g('show', '-s', '--format=%B', archive)).toBe(`tickets: B-1 done (archived)\n\nDelivered by: ${second}`);
-    // Dibber wrote the status; the archive commit preserves the link to the delivery.
-    expect(g('show', `${archive}:tickets/archive/nested/B-1.md`)).toBe('---\nid: B-1\ntitle: Delivery\nstatus: done\n---\nSee [work](../../../evidence.txt).');
-    expect(readFileSync(join(dir, 'dibber.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as string[]).map((a) => a.slice(0, 2))).toEqual([['done', 'B-1']]);
-    const [claim] = await rows<{ id: number; ended_at_sha: string; confirmed_at: number | null }>(
-      `SELECT id, ended_at_sha, confirmed_at FROM claims WHERE ticket_id = ? AND end_reason = 'done'`, 'docs:B-1');
-    expect(claim).toMatchObject({ ended_at_sha: archive, confirmed_at: null });
-    await sync();
-    expect(await rows('SELECT closed_as FROM closed_tickets WHERE ticket_id = ?', 'docs:B-1')).toEqual([{ closed_as: 'done' }]);
-    expect((await claimRow(claim.id)).confirmed_at).not.toBeNull();
-  } finally {
-    for (const [k, v] of Object.entries(env)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
-    rmSync(dir, { recursive: true, force: true });
-  }
-}, 30_000);
 describe('S-BTN-320: reads_only agent runs', () => {
   const realHarness = process.env.BATON_TEST_OPENCODE;
   async function review(probe?: string) {
@@ -177,9 +97,9 @@ describe('S-BTN-320: reads_only agent runs', () => {
       const course = join(root, '.baton', 'courses', 'create-pr');
       const graph = JSON.parse(readFileSync(join(course, 'course.json'), 'utf8'));
       graph.legs.review.reads_only = true;
-      expect(validateCourse(graph)).toEqual([]);
+      expect(validateCourse(splitCourseFile(graph).graph)).toEqual([]);
       expect(graphOf(graph).legs.get('review')?.readsOnly).toBe(true);
-      expect(validateCourse({ ...graph, legs: { ...graph.legs, review: { ...graph.legs.review, reads_only: 'yes' } } }))
+      expect(validateCourse({ ...splitCourseFile(graph).graph, legs: { ...graph.legs, review: { ...graph.legs.review, reads_only: 'yes' } } }))
         .toEqual(expect.arrayContaining([expect.objectContaining({ path: 'legs.review.reads_only' })]));
       writeFileSync(join(course, 'course.json'), JSON.stringify(graph));
       const initial = JSON.parse(readFileSync(settings, 'utf8'));
@@ -367,6 +287,63 @@ describe('syncMain’s sync key (B-88, R-BTN-93)', () => {
   afterEach(() => {
     rmSync(dir, { recursive: true, force: true });
     rmSync(keyDir, { recursive: true, force: true });
+  });
+
+  it('S-BTN-189: sync reads the Dibber store at the posted commit, not the worktree', async () => {
+    dir = await scaffold();
+    keyDir = mkdtempSync(join(tmpdir(), 'baton-dibber-facts-'));
+    const factsFile = join(keyDir, 'facts.json');
+    writeFileSync(factsFile, '[]');
+    const config = join(dir, '.dibber/config.json');
+    mkdirSync(join(dir, 'roadmap'));
+    writeFileSync(join(dir, 'roadmap/DIB-1.mdx'), '---\nid: DIB-1\ntitle: Dibber ticket\n---\n');
+    writeFileSync(config, JSON.stringify({ store: 'roadmap', prefix: 'DIB' }));
+    const sha = commitAll(dir);
+    writeFileSync(config, JSON.stringify({ store: 'tickets', prefix: 'T' }));
+    const { transport, seen } = recording();
+    expect(await syncMain({ root: dir, url: 'https://baton.test', factsFile, token: 'test', transport, log: () => {} })).toBe(0);
+    const board = await seen.at(-1)!.json() as { sha: string; tickets: unknown[] };
+    expect(board.sha).toBe(sha);
+    expect(board.tickets).toEqual([expect.objectContaining({ id: 'DIB-1', path: 'roadmap/DIB-1.mdx' })]);
+  });
+
+  it('S-BTN-189: sync refuses a duplicate in the Dibber store without posting', async () => {
+    dir = await scaffold();
+    keyDir = mkdtempSync(join(tmpdir(), 'baton-dibber-facts-'));
+    const factsFile = join(keyDir, 'facts.json');
+    writeFileSync(factsFile, '[]');
+    for (const folder of ['arc', 'arc-2', 'arc-3']) {
+      const path = join(dir, 'tickets', folder);
+      mkdirSync(path);
+      writeFileSync(join(path, 'T-2.md'), '---\nid: T-2\ntitle: Duplicate\nstatus: done\n---\n');
+    }
+    commitAll(dir);
+    const { transport, seen } = recording();
+    await expect(syncMain({ root: dir, url: 'https://baton.test', factsFile, token: 'test', transport, log: () => {} }))
+      .rejects.toThrow('arc-3/T-2.md: id T-2 already appears in arc-2/T-2.md');
+    expect(seen.some((r) => new URL(r.url).pathname === '/v1/sync/board')).toBe(false);
+  });
+
+  it.each([false, true])('S-BTN-189: sync uses Dibber for a custom reader only when opted in (%s)', async (dibberStore) => {
+    dir = await scaffold();
+    keyDir = mkdtempSync(join(tmpdir(), 'baton-dibber-facts-'));
+    const factsFile = join(keyDir, 'facts.json');
+    writeFileSync(factsFile, '[]');
+    const settingsPath = join(dir, '.baton/baton.json');
+    const settings = JSON.parse(readFileSync(settingsPath, 'utf8'));
+    writeFileSync(settingsPath, JSON.stringify({ ...settings, items: 'roadmap' }));
+    writeFileSync(join(dir, '.dibber/config.json'), JSON.stringify({ store: 'dibber-tickets', prefix: 'T' }));
+    const want = dibberStore ? 'dibber-tickets' : 'roadmap';
+    writeFileSync(join(dir, '.baton/tickets.mjs'), `export default {
+      dibberStore: ${dibberStore},
+      tickets({settings}) {
+        if (settings.items !== ${JSON.stringify(want)}) throw new Error('unexpected store: ' + settings.items);
+        return { tickets: [], closed: [] };
+      }
+    };`);
+    commitAll(dir);
+    const { transport } = recording();
+    expect(await syncMain({ root: dir, url: 'https://baton.test', factsFile, token: 'test', transport, log: () => {} })).toBe(0);
   });
 
   it('S-BTN-72: repo sync posts a fresh release observation from the shipped source at the same git head', async () => {
@@ -670,7 +647,7 @@ describe('syncMain’s busy retry (B-89, R-BTN-62)', () => {
   let dir: string;
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-  it('a busy run waits the flag’s seconds, then syncs again from a fresh number', async () => {
+  it('a busy run jitters the flag’s seconds, then syncs again from a fresh number', async () => {
     dir = await scaffold();
     const { transport, seen } = scripted({ busy: 'first' });
     const waits: number[] = [];
@@ -683,11 +660,13 @@ describe('syncMain’s busy retry (B-89, R-BTN-62)', () => {
       },
       log: (l) => logged.push(l),
     });
-    expect(waits).toEqual([5000]);
+    expect(waits).toHaveLength(1);
+    expect(waits[0]).toBeGreaterThanOrEqual(4500);
+    expect(waits[0]).toBeLessThanOrEqual(5500);
     // The retry is a whole second sync, from a fresh number: observation, head, board.
     expect(seen).toEqual(['POST /v1/sync/observation', 'POST /v1/sync/observation', 'GET /v1/sync/head', 'POST /v1/sync/board']);
     expect(code).toBe(0);
-    expect(logged[0]).toContain('retrying once in 5s, with a fresh number');
+    expect(logged[0]).toContain(`retrying once in ${waits[0] / 1000}s, with a fresh number`);
     expect(logged.at(-1)).toMatch(/^baton: advanced at /);
   });
 
@@ -787,8 +766,27 @@ describe('the sync reads a course floor spelled either way (B-68’s window)', (
   }, 120_000);
 });
 
+describe('S-BTN-157 sync outage retry', () => {
+  it.each(['observe', 'readHead', 'post'] as const)('uses the same single jittered wait for an outage at %s', async (stage) => {
+    const unavailable = { ok: false, code: 'unavailable' } as const;
+    const calls = {
+      observe: vi.fn(() => ({ observation: 7 })),
+      readHead: vi.fn(() => ({ sha: null })),
+      post: vi.fn(() => ({ ok: true } as const)),
+    };
+    const sleep = vi.fn(async (_ms: number) => {});
+    const deps = { ...calls, [stage]: () => unavailable,
+      isAncestor: () => false, statusOf: () => null, buildPayload: () => ({}), sleep };
+    await expect(syncOnce('a'.repeat(40), deps, { backoff: { first_s: 2, factor: 4, cap_s: 8 } }))
+      .resolves.toMatchObject({ outcome: 'failed:unavailable' });
+    expect(sleep).toHaveBeenCalledTimes(1);
+    expect(sleep.mock.calls[0][0]).toBeGreaterThanOrEqual(1800);
+    expect(sleep.mock.calls[0][0]).toBeLessThanOrEqual(2200);
+  });
+});
+
 describe('syncOnce’s confirm-only re-post (B-183, review round 1)', () => {
-  /** `syncOnce` with every effect injected (the module is pure): a head, a payload and an
+  /** `syncOnce` with its ports injected: a head, a payload and an
    * ancestry the test scripts, recording the one board post. */
   const run = async (over: { head: string; next: string; ancestor?: boolean; unconfirmed?: Unconfirmed[] }) => {
     const posts: Record<string, unknown>[] = [];
@@ -903,6 +901,100 @@ describe('baton repo init, through the built CLI', () => {
   }, 120_000);
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
+  it.each([
+    ['explicit', 5], ['missing', undefined], ['malformed', undefined],
+    ['zero', 0], ['fractional', 1.5], ['string', '5'], ['null', null],
+  ] as const)('does not scaffold a second review cap and reports a leftover read-only (%s; S-BTN-43, B-428)', async (state, limit) => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-check-review-limit-'));
+    try {
+      await initMain(['--own', '--pin', PIN], { root: dir, log: () => {} });
+      const path = '.baton/courses/create-pr/course.json';
+      const retired = '.baton/courses/create-pr/review-defaults.json';
+      expect(existsSync(join(dir, retired))).toBe(false);
+      const graph = JSON.parse(readFileSync(join(dir, path), 'utf8'));
+      graph.legs.review.max_runs = limit;
+      const before = state === 'malformed' ? '{' : JSON.stringify(graph);
+      const legacy = '{"rounds":5}\n';
+      writeFileSync(join(dir, path), before);
+      writeFileSync(join(dir, retired), legacy);
+      const log: string[] = [];
+      expect(await initMain(['--check', '--course', 'create-pr'], { root: dir, log: (line) => log.push(line) })).toBe(1);
+      expect(log).toHaveLength(1);
+      const expected = state === 'explicit' ? 'it can be deleted'
+        : state === 'missing' ? `copy rounds into legs.review.max_runs in ${path} before deleting it`
+          : state === 'malformed' ? `cannot read ${path}`
+            : `repair legs.review.max_runs in ${path} to an integer of at least 1 before deleting it`;
+      expect(log[0]).toContain(`baton: ${retired} is obsolete — ${expected}`);
+      if (state === 'malformed') expect(log[0]).toContain('verify or move its review cap before deleting');
+      expect(readFileSync(join(dir, path), 'utf8')).toBe(before);
+      expect(readFileSync(join(dir, retired), 'utf8')).toBe(legacy);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('checks a fetched source for migration and runs its review with the older runner handoff (S-BTN-43, S-BTN-105, B-428)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-fetched-review-limit-'));
+    const upstream = join(dir, 'source');
+    const home = join(dir, 'home');
+    const course = '.baton/courses/create-pr';
+    try {
+      gitInit(upstream);
+      gitInit(home);
+      vi.stubEnv('GIT_CONFIG_COUNT', '1');
+      vi.stubEnv('GIT_CONFIG_KEY_0', `url.${upstream}.insteadOf`);
+      vi.stubEnv('GIT_CONFIG_VALUE_0', 'https://github.com/fixture/course.git');
+      mkdirSync(join(upstream, course, 'legs'), { recursive: true });
+      mkdirSync(join(home, course), { recursive: true });
+      // B-598: the committed bundles may lag a ticket PR; build the stub from this checkout.
+      await writeStub(builtIn('create-pr')!, 'review', join(upstream, course, 'legs/review.mjs'));
+      const graph = JSON.parse(readFileSync(join(ROOT, '.baton/courses/standard-create-pr/course.json'), 'utf8'));
+      const agent = join(dir, 'agent.sh');
+      writeFileSync(agent, '#!/bin/sh\necho changes\n', { mode: 0o755 });
+      const retired = `${course}/review-defaults.json`;
+      const legacy = '{"rounds":3}\n';
+      writeFileSync(join(home, retired), legacy);
+      for (const limit of [8, undefined, 0]) {
+        graph.legs.review.max_runs = limit;
+        writeFileSync(join(upstream, course, 'course.json'), JSON.stringify(graph));
+        const source = `github/fixture/course/${commitAll(upstream)}/create-pr`;
+        writeFileSync(join(home, '.baton/baton.json'), JSON.stringify({ agent_command: agent, courses: [{ id: 'create-pr', source }] }));
+        const log: string[] = [];
+        expect(await initMain(['--check', '--course', 'create-pr'], { root: home, log: (line) => log.push(line) })).toBe(1);
+        const expected = limit === 8 ? 'it can be deleted'
+          : limit === undefined ? `move rounds into legs.review.max_runs in course.json in ${source}`
+            : `repair legs.review.max_runs in course.json in ${source} to an integer of at least 1 and update the source if pinned before deleting it`;
+        expect(log[0]).toContain(`baton: ${retired} is obsolete — ${expected}`);
+        expect(existsSync(join(home, course, 'course.json'))).toBe(false);
+        expect(readFileSync(join(home, retired), 'utf8')).toBe(legacy);
+        if (limit !== 8) continue;
+
+        const sha = commitAll(home);
+        const loaded = await loadCourse(home, sha, 'create-pr');
+        try {
+          const context = sourceContext(loaded);
+          expect(context).not.toHaveProperty('graph');
+          expect(context).toMatchObject({ fetched_course: { blobs: { 'course.json': expect.any(String) } } });
+          for (const run of [3, 8]) {
+            const ctx = { ...context, ticket: { id: 'A-1' }, checkout: home, snapshot: { sha }, leg: 'review', run };
+            const result = spawnSync(process.execPath, [join(ROOT, 'src/runner/legProcess.mjs'), 'run', loaded.scripts.get('review')!], {
+              input: `${JSON.stringify([ctx])}\n`, encoding: 'utf8', timeout: 15_000,
+            });
+            expect(result.status, result.stdout || result.stderr).toBe(0);
+            expect(JSON.parse(result.stdout.trim().split('\n').at(-1)!).result).toMatchObject({
+              verdict: 'changes', next: run === 3 ? 'fix' : 'adjudicate',
+            });
+          }
+        } finally {
+          dropCourse(loaded.scratch);
+        }
+      }
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
   // B-281's `--check`, re-scoped to B-139 by the owner (2026-11-26): a sourced home holds only
   // overrides, so the check reports any other file there — against the source it names — and
   // compares the committed `standard-<id>` source trees with what this checkout builds.
@@ -916,7 +1008,7 @@ describe('baton repo init, through the built CLI', () => {
       expect(baton(dir, 'repo', 'init', '--check')).toContain('2 sourced courses hold no home copies (1 override, yours, not compared)');
       const changed = 'throw new Error("check must not load stubs");\n';
       writeFileSync(join(legs, 'implement.mjs'), changed);
-      copyFileSync(join(ROOT, '.baton/courses/standard-create-pr/legs/run-tests.mjs'), join(legs, 'run-tests.mjs'));
+      await writeStub(builtIn('create-pr')!, 'run-tests', join(legs, 'run-tests.mjs'));
 
       const log: string[] = [];
       const workflow = join(dir, '.github/workflows/baton-sync.yml');
@@ -938,12 +1030,11 @@ describe('baton repo init, through the built CLI', () => {
   }, 30_000);
 
   it('checks the committed standard-<id> source trees against what this checkout builds (S-BTN-105)', async () => {
-    expect(baton(ROOT, 'repo', 'init', '--check')).toContain(`${readdirSync(join(ROOT, '.baton/courses')).filter((d) => d.startsWith('standard-')).length} standard course source trees match this checkout's build`);
     const dir = mkdtempSync(join(tmpdir(), 'baton-check-trees-'));
     try {
       const tree = join(dir, '.baton/courses/standard-decision');
-      mkdirSync(dirname(tree), { recursive: true });
-      execFileSync('cp', ['-R', join(ROOT, '.baton/courses/standard-decision'), tree]);
+      await writeStandardSources(dir);
+      const count = readdirSync(join(dir, '.baton/courses')).filter((d) => d.startsWith('standard-')).length;
       mkdirSync(join(dir, '.baton/courses/standard-nonesuch'));
       const log: string[] = [];
       const check = () => initMain(['--check'], { root: dir, log: (line) => log.push(line) });
@@ -952,7 +1043,7 @@ describe('baton repo init, through the built CLI', () => {
       rmSync(join(dir, '.baton/courses/standard-nonesuch'), { recursive: true });
       log.length = 0;
       expect(await check()).toBe(0);
-      expect(log).toEqual(["baton: 1 standard course source tree matches this checkout's build"]);
+      expect(log).toEqual([`baton: ${count} standard course source trees match this checkout's build`]);
 
       writeFileSync(join(tree, 'course.json'), '{}\n');
       rmSync(join(tree, 'sync.mjs'));
@@ -974,8 +1065,7 @@ describe('baton repo init, through the built CLI', () => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-check-needs-'));
     try {
       const tree = join(dir, '.baton/courses/standard-create-pr');
-      mkdirSync(dirname(tree), { recursive: true });
-      execFileSync('cp', ['-R', join(ROOT, '.baton/courses/standard-create-pr'), tree]);
+      await writeStandardSources(dir);
       const log: string[] = [];
       const check = () => initMain(['--check'], { root: dir, log: (line) => log.push(line) });
       expect(await check()).toBe(0);
@@ -991,20 +1081,21 @@ describe('baton repo init, through the built CLI', () => {
     }
   }, 60_000);
 
-  it('checks the archive bundle in a gate worktree with linked dependencies (S-BTN-105, S-BTN-232)', () => {
+  it('checks the course bundle in a gate worktree with linked dependencies (S-BTN-105, S-BTN-232)', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-linked-stubs-'));
     const tree = join(dir, 'tree');
     try {
       execFileSync('git', ['-C', ROOT, 'worktree', 'add', '-q', '--detach', tree, 'HEAD']);
       try {
         symlinkSync(join(ROOT, 'node_modules'), join(tree, 'node_modules'), 'dir');
+        await writeStandardSources(tree);
         const out = execFileSync(process.execPath, [join(tree, 'cli', 'baton.mjs'), 'repo', 'init', '--check', '--course', 'create-pr'], {
           cwd: tree, encoding: 'utf8', env: { ...process.env, BATON_HOME: tree },
         });
         expect(out).toContain("1 standard course source tree matches this checkout's build");
       } finally {
         rmSync(join(tree, 'node_modules'), { force: true });
-        execFileSync('git', ['-C', ROOT, 'worktree', 'remove', tree]);
+        execFileSync('git', ['-C', ROOT, 'worktree', 'remove', '--force', tree]);
       }
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -1116,9 +1207,10 @@ describe('baton repo init, through the built CLI', () => {
     expect(settings.agent_command).toContain('BATON_INSTRUCTIONS');
     expect(settings.agent_command).not.toMatch(/[<>|]/);
     expect(splitWords(settings.agent_command).at(0)).toBe('opencode');
-    expect(settings).toMatchObject({ items: 'tickets', default_course: 'create-pr' });
-    expect(settings.courses).toEqual([{ id: 'create-pr', version: 6, min_runner_version: 3, skill: 'baton-create-pr', step_kinds: ['implement', 'run-tests', 'review', 'review-resolution', 'fix', 'adjudicate', 'merge', 'decide', 'confirm', 'archive', 'opened-by-hand', 'reviewed-by-hand', 'fixed-by-hand', 'merged-by-hand', 'reconcile'], branch_pattern: 'claude/{ticket}-*', protocol_files: [] }]);
-    expect(JSON.parse(readFileSync(join(root, '.baton', 'courses', 'create-pr', 'course.json'), 'utf8'))).toEqual(JSON.parse(JSON.stringify(CREATE_PR_COURSE)));
+    expect(settings).toMatchObject({ default_course: 'create-pr' });
+    expect(settings).not.toHaveProperty('items');
+    expect(settings.courses).toEqual([{ id: 'create-pr' }]);
+    expect(JSON.parse(readFileSync(join(root, '.baton', 'courses', 'create-pr', 'course.json'), 'utf8'))).toMatchObject(JSON.parse(JSON.stringify(CREATE_PR_COURSE)));
     const workflow = readFileSync(join(root, '.github', 'workflows', 'baton-sync.yml'), 'utf8');
     expect(workflow).toBe(syncWorkflow(PIN));
     // The pinned commit is checked out and run: the CLI is not published to a registry.
@@ -1230,7 +1322,7 @@ describe('baton repo init, through the built CLI', () => {
   it('each leg stub imports only Node built-ins, so a scratch copy runs as the runner loads it', async () => {
     // A stub and its instructions per leg (R-BTN-131); the runner and the kit read only the .mjs.
     const files = readdirSync(join(root, '.baton', 'courses', 'create-pr', 'legs')).sort();
-    const legNames = ['adjudicate', 'archive', 'fix', 'implement', 'merge', 'reconcile', 'review', 'review-resolution', 'run-tests'];
+    const legNames = ['adjudicate', 'fix', 'implement', 'merge', 'reconcile', 'review', 'review-resolution', 'run-tests'];
     expect(files).toEqual(legNames.flatMap((l) => [`${l}.md`, `${l}.mjs`]).sort());
     const legs = files.filter((f) => f.endsWith('.mjs'));
     for (const leg of legs) {
@@ -1443,6 +1535,10 @@ exit 0
       const review = await load(join(root, '.baton', 'courses', 'create-pr', 'legs', 'review.mjs'));
       await expect(review.close({ ...ctx, leg: 'review' }, { verdict: 'approve', pr: page })).resolves.toBe(`${page}#issuecomment-12`);
       await expect(review.close({ ...ctx, leg: 'review' }, { verdict: 'approve', pr: page.replace('tea.example', 'other.example') })).rejects.toThrow(/registered forge repository/);
+      // B-469, B-568: a review that left the checkout detached names its PR in reviewedHeads; close writes there.
+      await expect(prClose({ ...ctx, leg: 'review' }, { verdict: 'approve', reviewedHeads: [{ pr: page, head: 'a'.repeat(40) }] }, (cmd) => {
+        throw new Error(`unexpected command ${cmd}`);
+      })).resolves.toBe(`${page}#issuecomment-12`);
       expect(await place(`${page}#issuecomment-12`)).toMatchObject({ station: 'reviewed', next_leg: 'merge' });
       permission = 403;
       expect(await place(`${page}#issuecomment-12`)).toMatchObject({ next_leg: 'review' });
@@ -1464,157 +1560,6 @@ exit 0
       writeFileSync(settingsFile, scaffolded);
       commitAll(root);
       rmSync(bin, { recursive: true, force: true });
-    }
-  });
-
-  it.each([false, true])('archives only an owner-confirmed delivery, its status written by dibber (legacy truncation: %s, S-BTN-232, B-326)', async (legacy) => {
-    const dir = mkdtempSync(join(tmpdir(), 'baton-archive-fixture-'));
-    const env = { BATON_DIBBER: process.env.BATON_DIBBER, DIBBER_LOG: process.env.DIBBER_LOG };
-    const dibberLog = join(dir, 'dibber.log');
-    const dibberCalls = () => existsSync(dibberLog) ? readFileSync(dibberLog, 'utf8').trim().split('\n').map((l) => (JSON.parse(l) as string[]).slice(0, 2)) : [];
-    process.env.BATON_DIBBER = `node ${JSON.stringify(DIBBER_STAND_IN)}`;
-    process.env.DIBBER_LOG = dibberLog;
-    const origin = join(dir, 'origin');
-    const checkout = join(dir, 'checkout');
-    mkdirSync(checkout);
-    gitInit(checkout);
-    const g = (...a: string[]) => execFileSync('git', ['-C', checkout, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-    try {
-      execFileSync('git', ['init', '-q', '--bare', '-b', 'main', origin]);
-      g('remote', 'add', 'origin', origin);
-      mkdirSync(join(checkout, '.baton'));
-      writeFileSync(join(checkout, '.baton/baton.json'), JSON.stringify({ items: 'tickets', ticket_prefix: 'B' }));
-      const first = commitAll(checkout);
-      mkdirSync(join(checkout, 'tickets/nested'), { recursive: true });
-      const path = 'tickets/nested/B-1.mdx';
-      const archived = 'tickets/archive/nested/B-1.mdx';
-      mkdirSync(join(checkout, 'spec'));
-      writeFileSync(join(checkout, 'spec/evidence.md'), '# Work\n');
-      const untouched = '[section](#delivery) [external](https://example.test/) `[code](./B-2.mdx)`\n\n```md\n[fenced](./B-2.mdx)\n```\n';
-      const ticket = '---\nid: B-1\ntitle: Delivery\nstatus: available\n---\n';
-      const links = '[work](../../spec/evidence.md#work "Proof") [sibling](./B-2.mdx) [old directory](./)';
-      const anchors = `<a title="Proof" href = '../../spec/evidence.md?view=full#work'>Work</a>\n\nInline <a href="./B-2.mdx ">sibling</a> and <a href={destination}>dynamic</a>.`;
-      writeFileSync(join(checkout, path), `${ticket}${links}\n\n${anchors}\n\n${untouched}`);
-      const sibling = 'tickets/nested/B-2.mdx';
-      const siblingHeader = '---\nid: B-2\ntitle: Sibling\nstatus: available\n---\n';
-      writeFileSync(join(checkout, sibling), `${siblingHeader}[delivery][d] [[other|./B-1.mdx#delivery]]\n\n<a href=" ./B-1.mdx#delivery ">Delivery</a>\n\n[d]: ./B-1.mdx#delivery\n`);
-      const second = commitAll(checkout);
-      const commits = [first, second];
-      for (let i = 2; legacy && i < 16; i++) {
-        g('commit', '--allow-empty', '-qm', `Delivery ${i}`);
-        commits.push(g('rev-parse', 'HEAD'));
-      }
-      const head = commits.at(-1)!;
-      const commitList = `delivered at ${commits.map((x) => x.slice(0, 10)).join(', ')}`;
-      g('push', '-q', 'origin', 'HEAD:refs/heads/main');
-      const stub = await load(join(root, '.baton/courses/create-pr/legs/archive.mjs'));
-      const ctx = {
-        checkout, default_branch: 'main', snapshot: { sha: second }, ticket: { id: 'home:B-1', path },
-        leg: 'archive', claim: { station: 'confirmed' },
-        person_answer: { leg: 'confirm', option: 'confirmed', answered_by: 'owner:test', answered_at: 2 },
-        previous_attempts: [
-          { end_reason: 'released:cannot-finish:transient', legs: [] },
-          { end_reason: 'suspended:delivered', ended_at: 1, ended_at_sha: first,
-            detail: legacy ? `${commitList.slice(0, 199)}…` : `${commitList}: tests passed`,
-            legs: [{ leg: 'implement', reached: 'delivered', outcome: 'finished' }] },
-        ],
-      };
-      const result = await stub.run(ctx);
-      expect(decide(result, graphOf(CREATE_PR_COURSE), 'archive', 'confirmed')).toMatchObject({ kind: 'done', reached: 'archived' });
-      for (const answer of [undefined, { ...ctx.person_answer, option: 'filed' }, { ...ctx.person_answer, answered_by: 'sync' }]) {
-        await expect(Promise.resolve().then(() => stub.close({ ...ctx, person_answer: answer }, result))).rejects.toThrow('applied confirmed answer');
-        expect(g('ls-remote', 'origin', 'refs/heads/main')).toContain(head);
-      }
-      if (!legacy) {
-        // Dibber finds a ticket by its canonical name: a file named otherwise is refused, unwritten.
-        g('mv', path, 'tickets/nested/Delivery [1].MD');
-        const renamed = commitAll(checkout);
-        g('push', '-q', 'origin', 'HEAD:refs/heads/main');
-        await expect(Promise.resolve().then(() => stub.close({ ...ctx, ticket: { ...ctx.ticket, path: 'tickets/nested/Delivery [1].MD' } }, result))).rejects.toThrow('is not named B-1.md or B-1.mdx, so Dibber cannot write it');
-        expect(g('ls-remote', 'origin', 'refs/heads/main')).toContain(renamed);
-        g('revert', '--no-edit', renamed);
-        g('push', '-q', 'origin', 'HEAD:refs/heads/main');
-        writeFileSync(join(checkout, path), `---\nid: B-1\ntitle: Delivery\nstatus: available\nstatus: in-progress\n---\n`);
-        const duplicate = commitAll(checkout);
-        g('push', '-q', 'origin', 'HEAD:refs/heads/main');
-        await expect(Promise.resolve().then(() => stub.close(ctx, result))).rejects.toThrow('duplicate status fields');
-        expect(g('ls-remote', 'origin', 'refs/heads/main')).toContain(duplicate);
-        g('revert', '--no-edit', duplicate);
-        g('push', '-q', 'origin', 'HEAD:refs/heads/main');
-        // The parsed link resolves, but its source spelling cannot be located exactly.
-        for (const link of ['[delivery](./B&#45;1.mdx)', '<a href=" ./B&#45;1.mdx ">Delivery</a>']) {
-          writeFileSync(join(checkout, sibling), `${siblingHeader}${link}\n`);
-          const ambiguous = commitAll(checkout);
-          g('push', '-q', 'origin', 'HEAD:refs/heads/main');
-          await expect(Promise.resolve().then(() => stub.close(ctx, result))).rejects.toMatchObject({
-            type: 'error.spec', message: expect.stringContaining('destination spelling cannot be located exactly'),
-          });
-          expect(g('ls-remote', 'origin', 'refs/heads/main')).toContain(ambiguous);
-          g('revert', '--no-edit', ambiguous);
-        }
-        symlinkSync('spec', join(checkout, 'alias'));
-        writeFileSync(join(checkout, path), `${ticket}[work](../../alias/../spec/evidence.md)\n`);
-        const unsafe = commitAll(checkout);
-        g('push', '-q', 'origin', 'HEAD:refs/heads/main');
-        await expect(Promise.resolve().then(() => stub.close(ctx, result))).rejects.toThrow('target traverses a symlink');
-        expect(g('ls-remote', 'origin', 'refs/heads/main')).toContain(unsafe);
-        g('revert', '--no-edit', unsafe);
-        g('push', '-q', 'origin', 'HEAD:refs/heads/main');
-
-        // Simulate a target disappearing between the pre-move check and the push.
-        const removeTarget = join(dir, 'dibber-remove-target.mjs');
-        writeFileSync(removeTarget, `import { execFileSync } from 'node:child_process';
-import { unlinkSync } from 'node:fs';
-execFileSync(process.execPath, [${JSON.stringify(DIBBER_STAND_IN)}, ...process.argv.slice(2)], {
-  env: { ...process.env, DIBBER_LOG: '' }, stdio: 'inherit',
-});
-unlinkSync('spec/evidence.md');
-`);
-        const before = g('rev-parse', 'HEAD');
-        try {
-          process.env.BATON_DIBBER = `node ${JSON.stringify(removeTarget)}`;
-          await expect(Promise.resolve().then(() => stub.close(ctx, result))).rejects.toMatchObject({
-            type: 'error.spec', message: expect.stringContaining('previous target will not exist after the move'),
-          });
-          expect(g('ls-remote', 'origin', 'refs/heads/main')).toContain(before);
-          expect(readFileSync(join(checkout, 'spec/evidence.md'), 'utf8')).toBe('# Work\n');
-        } finally {
-          process.env.BATON_DIBBER = `node ${JSON.stringify(DIBBER_STAND_IN)}`;
-        }
-
-        // The last file moves out, leaving an empty worktree directory that Git won't commit.
-        g('rm', sibling);
-        const lastFile = commitAll(checkout);
-        g('push', '-q', 'origin', 'HEAD:refs/heads/main');
-        await expect(Promise.resolve().then(() => stub.close(ctx, result))).rejects.toMatchObject({
-          type: 'error.spec', message: expect.stringContaining('cannot rewrite archive link ./: previous target will not exist in the archive commit'),
-        });
-        expect(g('ls-remote', 'origin', 'refs/heads/main')).toBe(`${lastFile}\trefs/heads/main`);
-        g('revert', '--no-edit', lastFile);
-        g('push', '-q', 'origin', 'HEAD:refs/heads/main');
-      }
-      const beforeArchive = g('rev-parse', 'HEAD');
-      const sha = await stub.close(ctx, result);
-      expect(g('ls-remote', 'origin', 'refs/heads/main')).toContain(sha);
-      expect(g('rev-parse', `${sha}^`)).toBe(beforeArchive);
-      const note = legacy ? '\n\nDelivery evidence incomplete: the legacy end record was truncated; unrecorded commits are not listed.' : '';
-      expect(g('log', '-1', '--format=%B', sha)).toBe(`tickets: B-1 done (archived)\n\nDelivered by: ${commits.slice(0, 15).join(', ')}${note}`);
-      expect(g('show', `${sha}:${archived}`)).toBe(`${ticket.replace('available', 'done')}[work](../../../spec/evidence.md#work "Proof") [sibling](../../nested/B-2.mdx) [old directory](../../nested/)\n\n<a title="Proof" href = '../../../spec/evidence.md?view=full#work'>Work</a>\n\nInline <a href="../../nested/B-2.mdx ">sibling</a> and <a href={destination}>dynamic</a>.\n\n${untouched.trimEnd()}`);
-      expect(g('show', `${sha}:${sibling}`)).toBe(`${siblingHeader}[delivery][d] [[other|../archive/nested/B-1.mdx#delivery]]\n\n<a href=" ../archive/nested/B-1.mdx#delivery ">Delivery</a>\n\n[d]: ../archive/nested/B-1.mdx#delivery`);
-      expect(g('show', `${sha}:spec/evidence.md`)).toBe('# Work');
-      const expectedCalls = Array.from({ length: legacy ? 1 : 2 }, () => ['done', 'B-1']);
-      expect(dibberCalls()).toEqual(expectedCalls);
-      expect(g('--literal-pathspecs', 'ls-tree', sha, '--', path)).toBe('');
-      expect(g('rev-parse', 'HEAD')).toBe(beforeArchive);
-      g('switch', '--detach', sha);
-      writeFileSync(join(checkout, archived), `${g('show', `${sha}:${archived}`)}\nA later edit.\n`);
-      commitAll(checkout);
-      g('push', '-q', 'origin', 'HEAD:refs/heads/main');
-      expect(await stub.close(ctx, result)).toBe(sha);
-      expect(dibberCalls()).toEqual(expectedCalls);
-    } finally {
-      for (const [k, v] of Object.entries(env)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
-      rmSync(dir, { recursive: true, force: true });
     }
   });
 
@@ -1645,6 +1590,8 @@ esac
     try {
       // The B-259 shape (2026-11-23): the agent refuses to merge over red CI, says so, exits 0.
       writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(scaffolded), agent_command: 'sh -c "echo CI is red twice on S-BTN-41, not merging PR 9"' }));
+      const ticketText = '---\nid: A-1\nstatus: in-progress\n---\n';
+      writeFileSync(join(root, 'tickets', 'A-1.md'), ticketText);
       const snapshot = { sha: commitAll(root) };
       execFileSync('git', ['-C', root, 'push', '-q', 'origin', 'HEAD:refs/heads/main']);
       const stub = await load(join(root, '.baton', 'courses', 'create-pr', 'legs', 'merge.mjs'));
@@ -1666,7 +1613,12 @@ esac
         message: expect.stringMatching(/^could not read the default branch .* to verify the merge: exit 1: gh: default branch request timed out$/),
       });
       rmSync(down);
-      expect(await stub.run(ctx)).toEqual({ reached: 'merged', next: null });
+      const result = await stub.run(ctx);
+      expect(result).toEqual({ reached: 'merged', next: null });
+      await stub.close(ctx, result);
+      expect(execFileSync('git', ['-C', root, 'ls-remote', 'origin', 'refs/heads/main'], { encoding: 'utf8' }).trim()).toBe(`${snapshot.sha}\trefs/heads/main`);
+      expect(execFileSync('git', ['-C', root, 'ls-tree', '-r', 'HEAD', 'tickets'], { encoding: 'utf8' })).not.toContain('tickets/archive/');
+      expect(readFileSync(join(root, 'tickets', 'A-1.md'), 'utf8')).toBe(ticketText);
       // Nothing merged and nothing open: no merge to report.
       writeFileSync(join(fakeBin, 'merged'), '[]');
       await expect(stub.run(ctx)).rejects.toThrow(/no merged PR on a branch matching claude\/A-1-\* for ticket A-1/);
@@ -1675,6 +1627,7 @@ esac
       execFileSync('git', ['-C', root, 'remote', 'remove', 'origin']);
       rmSync(fakeBin, { recursive: true, force: true });
       writeFileSync(settingsFile, scaffolded);
+      rmSync(join(root, 'tickets', 'A-1.md'), { force: true });
       commitAll(root);
     }
   });
@@ -1960,23 +1913,75 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       const deferred = await stub.run({ ...ctx('pr-open'), ticket: { id: 'A-2', file: ticketFile } });
       expect(deferred).toEqual({ reached: 'pr-open', next: 'review', suspend: true, tests: 'ci', repositories: ['acme/monorepo'] });
       expect(await stub.close(ctx('pr-open'), deferred)).toBeNull();
-      // S-BTN-389: two mapped home PRs, and only the answer to that gate can waive it.
+      // S-BTN-389: only the explicit waiver for this exact set of live heads can pass.
       const pulls = [1, 2].map((number) => ({ number, state: 'open', head: { ref: `claude/A-1-${number}`, sha: tested, repo: { id: 1 } }, base: { repo: { id: 1 } } }));
       vi.stubGlobal('fetch', vi.fn(async () => Response.json(pulls)));
-      // The forge client reads through the stubbed fetch only with a token; without one it runs the
-      // real `gh` (as on a developer's machine or in CI), which would reach github.com.
       vi.stubEnv('GH_TOKEN', 'test-token');
       const home = { forge: 'github', path: 'example/home', webBase: 'https://github.com/example/home' };
       const gateCtx = { ...ctx('pr-open'), forge_home: home, has_decide: true };
       const ask = await stub.run(gateCtx);
-      expect(ask).toMatchObject({ reached: 'pr-open', next: 'decide', suspend: true, outputs: [{ name: 'gate-question', value: { question: expect.stringContaining('#1, #2') } }] });
+      const heads = pulls.map(({ number }) => `example/home#${number}@${tested}`);
+      expect(ask).toMatchObject({ reached: 'pr-open', next: 'decide', suspend: true, outputs: [{ name: 'gate-question', value: { heads } }] });
       expect(await stub.close(gateCtx, ask)).toBeNull();
-      const after = (station: string, option: string, output: string) => ({ ...gateCtx, claim: { station },
+      const digest = createHash('sha256').update(JSON.stringify(heads)).digest('hex');
+      const after = (station: string, option: string, ref = `question:gate-question:1:${digest}`) => ({ ...gateCtx, claim: { station },
         snapshot: { sha: main, path: [{ leg: 'decide', reached: station }] },
-        inputs: [{ name: 'answer', from_leg: 'decide', schema: 'std:decision@1', value: { option, ref: `question:${output}:1` } }] });
-      await expect(stub.run(after('fixed', 'retest', 'gate-question'))).rejects.toThrow('the run-tests gate runs at pr-open, reviewed or adjudicated');
-      expect(await stub.run(after('adjudicated', 'retest', 'gate-question'))).toMatchObject({ reached: 'adjudicated', next: 'decide' });
-      expect(await stub.run(after('adjudicated', 'accept', 'gate-question'))).toMatchObject({ reached: 'adjudicated', next: 'decide' });
+        inputs: [{ name: 'answer', from_leg: 'decide', schema: 'std:decision@1', value: { option, ref } }] });
+      // B-427: no gate runs at fixed; the waiver is read at the pre-merge gate (B-529's decide-1 is open).
+      await expect(stub.run(after('fixed', 'waive-tests'))).rejects.toThrow('the run-tests gate runs at pr-open, reviewed or adjudicated');
+      expect(await stub.run(after('reviewed', 'waive-tests'))).toEqual({ reached: 'reviewed', next: 'merge', tests: 'waived' });
+      expect(await stub.run(after('reviewed', 'retest', 'question:gate-question:1'))).toMatchObject({ reached: 'reviewed', next: 'decide' });
+      expect(await stub.run(after('adjudicated', 'accept', 'question:gate-question:1'))).toMatchObject({ reached: 'adjudicated', next: 'decide' });
+      const merge = await load(join(root, '.baton', 'courses', 'create-pr', 'legs', 'merge.mjs'));
+      const mergeCtx = after('adjudicated', 'waive-tests');
+
+      // The whole inline value must fit, including the repository name on each head.
+      const longRepo = 'example-org/long-but-valid-repository-name-for-a-config-repository';
+      const unavailable = await stub.run({ ...gateCtx, forge_home: { ...home, path: longRepo, webBase: `https://github.com/${longRepo}` } });
+      expect(unavailable).toMatchObject({ next: 'decide', suspend: true, outputs: [{ name: 'gate-unavailable', schema: 'std:owner-question@1' }] });
+      expect(validate(unavailable.outputs[0].value, unavailable.outputs[0].schema, stdSchema)).toEqual([]);
+
+      // S-BTN-230: a home waiver never substitutes for the live checks on a non-draft sibling.
+      writeFileSync(ticketFile, '---\nid: A-1\nrepos: [example/code]\n---\n');
+      const withSibling = <T extends ReturnType<typeof after>>(context: T) => ({ ...context, ticket: { id: 'A-1', file: ticketFile } });
+      const sibling = { ...pulls[0], number: 7, head: { ...pulls[0].head, sha: fixed } };
+      let conclusions: (string | null)[] = ['failure', null];
+      const checks = vi.fn(async (url: string) => {
+        const { pathname } = new URL(url);
+        if (pathname === '/repos/example/home/pulls') return Response.json(pulls);
+        if (pathname === '/repos/example/code/pulls') return Response.json([sibling]);
+        if (pathname === `/repos/example/code/commits/${fixed}/check-runs`) {
+          return Response.json({ check_runs: conclusions.map((conclusion) => ({ conclusion })) });
+        }
+        throw new Error(`unexpected forge request: ${url}`);
+      });
+      vi.stubGlobal('fetch', checks);
+      const waived = withSibling(after('reviewed', 'waive-tests'));
+      const waivedMerge = { ...withSibling(mergeCtx), leg: 'merge' };
+      expect(await stub.run(waived)).toMatchObject({ next: 'fix', tests: 'waived' });
+      const redPreflight = await merge.run(waivedMerge);
+      expect(redPreflight).toMatchObject({ next: 'fix', suspend: true });
+      expect(await merge.close(waivedMerge, redPreflight)).toBeNull();
+      for (const pending of [['success', null], []]) {
+        conclusions = pending;
+        expect(await stub.run(waived)).toMatchObject({ next: null, suspend: true, tests: 'waived' });
+        const pendingPreflight = await merge.run(waivedMerge);
+        expect(pendingPreflight).toMatchObject({ next: null, suspend: true });
+        expect(await merge.close(waivedMerge, pendingPreflight)).toBeNull();
+      }
+      conclusions = ['success', 'neutral', 'skipped'];
+      expect(await stub.run(waived)).toMatchObject({ next: 'merge', tests: 'waived' });
+      expect(await stub.run(withSibling(mergeCtx))).toMatchObject({ next: 'merge', tests: 'waived' });
+      vi.stubGlobal('fetch', vi.fn(async () => Response.json(pulls)));
+
+      pulls[1].head.sha = main;
+      expect(await stub.run(after('reviewed', 'waive-tests'))).toMatchObject({ next: 'decide', outputs: [{ name: 'gate-question', value: { heads: [heads[0], `example/home#2@${main}`] } }] });
+      const askedAgain = await merge.run(mergeCtx);
+      expect(askedAgain).toMatchObject({ reached: 'adjudicated', next: 'decide', outputs: [{ name: 'merge-question' }] });
+      expect(await merge.close(mergeCtx, askedAgain)).toBeNull();
+      pulls.splice(0, 1);
+      // A single PR goes down the normal candidate path, not through the waiver.
+      await expect(stub.run(after('reviewed', 'waive-tests'))).rejects.toThrow(/claude\/A-1-2/);
       // No worktree is left behind.
       expect(g('worktree', 'list').split('\n')).toHaveLength(1);
     } finally {
@@ -2008,6 +2013,9 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       chmodSync(join(root, 'push.sh'), 0o755);
       writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(scaffolded), agent_command: 'true' }));
       const quiet = { sha: commitAll(root) };
+      const question = 'Which of these fixes should we ship?';
+      writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(scaffolded), agent_command: `node -e 'console.log("needs-person ${question}")'` }));
+      const asking = { sha: commitAll(root) };
       writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(scaffolded), agent_command: join(root, 'push.sh') }));
       const pushing = { sha: commitAll(root) };
       g('push', '-q', 'origin', 'HEAD:refs/heads/main');
@@ -2020,6 +2028,11 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       // From the gate's red, at fixed or pr-open: the agent exited 0 and pushed nothing — no fix.
       await expect(stub.run(ctx('fixed', quiet))).rejects.toThrow(`the fix leg pushed nothing: claude/A-1-fix at ${head.slice(0, 10)} has no fix beyond preparation`);
       await expect(stub.run(ctx('pr-open', quiet))).rejects.toThrow('the fix leg pushed nothing');
+      // S-BTN-391: a final question interrupts even a red-head fix that could not push.
+      const asked = await stub.run(ctx('fixed', asking)).catch((error: unknown) => error);
+      expect((asked as Error).message).toBe(question);
+      expect(asked).toHaveProperty('type', 'error.needs-person');
+      expect(remoteHead()).toBe(head);
       // From a review's changes, a fix may answer the findings without a push: unchanged (B-110).
       expect(await stub.run(ctx('reviewed', quiet))).toEqual({ reached: 'fixed', next: 'review', suspend: true, fixHead: head });
       // A fix that pushed reaches fixed.
@@ -2129,10 +2142,11 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
     const defaultsFile = join(root, courseDir, 'review-defaults.json');
     const settingsFile = join(root, '.baton', 'baton.json');
     const before = readFileSync(courseFile, 'utf8');
-    const defaults = readFileSync(defaultsFile, 'utf8');
+    expect(existsSync(defaultsFile)).toBe(false);
     const settings = readFileSync(settingsFile, 'utf8');
     const shipped = JSON.parse(readFileSync(join(ROOT, courseDir, 'course.json'), 'utf8'));
-    const bound = shipped.legs.review.max_runs;
+    const bound = 8;
+    shipped.legs.review.max_runs = bound;
     const scratch = mkdtempSync(join(tmpdir(), 'baton-review-legs-'));
     try {
       const agent = join(scratch, 'agent.sh');
@@ -2144,8 +2158,6 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       delete omitted.legs.review.max_runs;
       writeFileSync(courseFile, JSON.stringify(omitted));
       const withoutLimit = { sha: commitAll(root) };
-      writeFileSync(defaultsFile, JSON.stringify({ rounds: 5 }));
-      const alternateDefault = { sha: commitAll(root) };
       const ctx = { ticket: { id: 'A-1' }, checkout: root, snapshot };
       const changes = { reached: 'reviewed', next: 'fix', verdict: 'changes' };
       const adjudicate = { ...changes, suspend: true, next: 'adjudicate' };
@@ -2154,21 +2166,21 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
           expect(readFileSync(join(repo, courseDir, 'legs', leg), 'utf8'), `${name} ${leg}`).not.toMatch(/\b(?:max_runs\s*:|DEFAULT_CREATE_PR_REVIEW_ROUNDS\s*=)\s*\d/);
         }
         const file = join(scratch, `${name}.mjs`);
-        copyFileSync(join(repo, courseDir, 'legs', 'review.mjs'), file);
+        // B-598: the committed bundles may lag a ticket PR; run the stub this checkout builds.
+        if (name === 'checked-in') await writeStub(builtIn('create-pr')!, 'review', file);
+        else copyFileSync(join(repo, courseDir, 'legs', 'review.mjs'), file);
         const stub = await load(file);
         expect(await stub.run({ ...ctx, run: 3 }), name).toEqual(changes);
         expect(await stub.run({ ...ctx, run: bound - 1 }), name).toEqual(changes);
         expect(await stub.run({ ...ctx, run: bound }), name).toEqual(adjudicate);
-        expect(await stub.run({ ...ctx, snapshot: withoutLimit, run: 3 }), name).toEqual(adjudicate);
-        expect(await stub.run({ ...ctx, snapshot: alternateDefault, run: 4 }), name).toEqual(changes);
-        expect(await stub.run({ ...ctx, snapshot: alternateDefault, run: 5 }), name).toEqual(adjudicate);
-        for (const graph of [CREATE_PR_COURSE, graphOf(CREATE_PR_COURSE)]) {
-          expect(await stub.run({ ...ctx, graph, run: 3 }), name).toEqual(adjudicate);
+        await expect(stub.run({ ...ctx, snapshot: withoutLimit, run: 3 }), name).rejects.toThrow(`${courseDir}/course.json omits legs.review.max_runs`);
+        for (const graph of [shipped, graphOf(shipped)]) {
+          expect(await stub.run({ ...ctx, sourced_course: true, snapshot: withoutLimit, graph, run: 3 }), name).toEqual(changes);
+          expect(await stub.run({ ...ctx, sourced_course: true, snapshot: withoutLimit, graph, run: 8 }), name).toEqual(adjudicate);
         }
       }
     } finally {
       writeFileSync(courseFile, before);
-      writeFileSync(defaultsFile, defaults);
       writeFileSync(settingsFile, settings);
       commitAll(root);
       rmSync(scratch, { recursive: true, force: true });
@@ -2176,12 +2188,10 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
   });
 
   it.each([
-    { name: 'dirty fallback', fallback: 3, dirtyFallback: 5, expected: 3, next: 'adjudicate' },
-    { name: 'dirty graph', fallback: 3, dirtyLimit: 5, expected: 3, next: 'adjudicate' },
-    { name: 'higher committed fallback', fallback: 5, dirtyFallback: 3, expected: 5, next: 'fix' },
-    { name: 'no committed fallback or limit', dirtyFallback: 5, expected: null, next: null },
-    { name: 'explicit limit without a fallback file', limit: 5, expected: 5, next: 'fix' },
-  ])('sync posts only bounds the stub can read: $name (S-BTN-43, B-395)', async ({ fallback, limit, dirtyFallback, dirtyLimit, expected, next }) => {
+    { round: 3, limit: 8, dirtyLimit: 3, next: 'fix' },
+    { round: 8, limit: 8, dirtyLimit: 9, next: 'adjudicate' },
+    { round: 3, limit: null, dirtyLimit: 8, next: null },
+  ])('sync reads the committed review limit ($limit, round $round) (S-BTN-43, B-395, B-428)', async ({ round, limit, dirtyLimit, next }) => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-review-snapshot-'));
     try {
       const checkout = join(dir, 'home');
@@ -2196,20 +2206,19 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       delete graph.legs.review.max_runs;
       if (limit != null) graph.legs.review.max_runs = limit;
       writeFileSync(courseFile, JSON.stringify(graph));
-      if (fallback == null) rmSync(defaultsFile);
-      else writeFileSync(defaultsFile, JSON.stringify({ rounds: fallback }));
+      expect(existsSync(defaultsFile)).toBe(false);
+      // Even a committed legacy limit must not rescue a course that omits its own.
+      if (limit == null) writeFileSync(defaultsFile, JSON.stringify({ rounds: 5 }));
       writeFileSync(join(checkout, 'tickets', 'A-1.md'), '---\nid: A-1\ntitle: Test review routing\nstatus: available\n---\n');
       const sha = commitAll(checkout);
-      if (dirtyFallback != null) writeFileSync(defaultsFile, JSON.stringify({ rounds: dirtyFallback }));
-      if (dirtyLimit != null) {
-        graph.legs.review.max_runs = dirtyLimit;
-        writeFileSync(courseFile, JSON.stringify(graph));
-      }
+      graph.legs.review.max_runs = dirtyLimit;
+      writeFileSync(courseFile, JSON.stringify(graph));
 
       const url = 'https://github.com/o/home/pull/1';
-      const reviews = [10, 30, 50].map((at, i) => ({ author: 'reviewer', state: 'CHANGES_REQUESTED', submittedAt: at, url: `${url}#issuecomment-${i + 1}` }));
+      const pushes = Array.from({ length: round }, (_, i) => 20 * i);
+      const reviews = pushes.map((at, i) => ({ author: 'reviewer', state: 'CHANGES_REQUESTED', submittedAt: at + 10, url: `${url}#issuecomment-${i + 1}` }));
       const facts = join(dir, 'facts.json');
-      writeFileSync(facts, JSON.stringify([{ number: 1, head: 'claude/A-1-test', state: 'open', pushedAt: 40, pushes: [0, 20, 40], checks: [], reviews, url }]));
+      writeFileSync(facts, JSON.stringify([{ number: 1, head: 'claude/A-1-test', state: 'open', pushedAt: pushes.at(-1), pushes, checks: [], reviews, url }]));
       const legs = reviews.toReversed().map((r) => ({ ticket: 'A-1', leg: 'review', reached: 'reviewed', evidence: r.url }));
       const posted: unknown[] = [];
       const transport: Transport = async (req) => {
@@ -2220,18 +2229,18 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
         return Response.json({ outcome: 'accepted' });
       };
       const sync = () => syncMain({ root: checkout, url: 'https://baton.test', factsFile: facts, token: 'test', transport, log: () => {} });
-      if (expected === null) {
-        await expect(sync()).rejects.toThrow(`omits legs.review.max_runs and .baton/courses/create-pr/review-defaults.json is missing at ${sha}`);
+      if (limit === null) {
+        await expect(sync()).rejects.toThrow(`.baton/courses/create-pr/course.json at ${sha} omits legs.review.max_runs`);
         expect(posted).toEqual([]);
         return;
       }
       expect(await sync()).toBe(0);
       const stub = await load(join(courseDir, 'legs', 'review.mjs'));
-      const routed = await stub.run({ ticket: { id: 'A-1' }, checkout, snapshot: { sha }, run: 3 });
+      const routed = await stub.run({ ticket: { id: 'A-1' }, checkout, snapshot: { sha }, run: round });
       expect(routed).toEqual({ ...(next === 'adjudicate' ? { suspend: true } : {}), reached: 'reviewed', next, verdict: 'changes' });
       expect(posted).toMatchObject([{
         sha,
-        registry: [{ course: { legs: { review: { max_runs: expected } } } }],
+        registry: [{ course: { legs: { review: { max_runs: limit } } } }],
         stations: { 'A-1': { station: routed.reached, next_leg: routed.next } },
       }]);
     } finally {
@@ -3033,7 +3042,12 @@ writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
     let unsetRemote: (() => void) | null = null;
     let fakeGh: string | null = null;
     const path = process.env.PATH;
+    // A forge token sends the forge client to the REST API instead of the fake gh: a runner's
+    // leg sandbox has one, so the test unsets it and restores it after.
+    const tokens = { GH_TOKEN: process.env.GH_TOKEN, GITHUB_TOKEN: process.env.GITHUB_TOKEN };
     try {
+      delete process.env.GH_TOKEN;
+      delete process.env.GITHUB_TOKEN;
       delete process.env.BATON_AGENT_WRAPPER;
       // B-81: the stub verifies its PR on the forge before returning, so the review needs a gh
       // answering an open PR on a branch the pattern maps to A-1.
@@ -3046,27 +3060,29 @@ writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
       process.env.PATH = `${fakeBin}:${path}`;
       unsetRemote = () => execFileSync('git', ['-C', root, 'remote', 'remove', 'origin'], { stdio: 'ignore' });
       // Unset, today's argv: the agent alone, its own words, the ticket, the leg and the checkout.
+      // B-434: the review names the open PR head it reviewed (the fake gh's PR #5).
+      const reviewedHeads = [{ pr: 'https://github.com/o/r/pull/5', head: '0123456789abcdef0123456789abcdef01234567' }];
       writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(before), agent_command: "/bin/sh -c 'echo approve'" }));
       let snapshot = { sha: commitAll(root) };
-      expect(await (await load(review)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).toEqual({ reached: 'reviewed', next: 'run-tests', verdict: 'approve' });
+      expect(await (await load(review)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).toEqual({ reached: 'reviewed', next: 'run-tests', verdict: 'approve', reviewedHeads });
       expect(existsSync(join(root, 'wrapper.ran'))).toBe(false);
       // With the setting: the wrapper's words go in front, split as sh would — quotes carry, so a
       // word holding a space arrives whole.
       writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(before), agent_command: "/bin/sh -c 'echo approve'", agent_wrapper: `'${wrapper}'` }));
       snapshot = { sha: commitAll(root) };
-      expect(await (await load(review)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).toEqual({ reached: 'reviewed', next: 'run-tests', verdict: 'approve' });
+      expect(await (await load(review)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).toEqual({ reached: 'reviewed', next: 'run-tests', verdict: 'approve', reviewedHeads });
       expect(readFileSync(join(root, 'wrapper.args'), 'utf8')).toBe(`arg1=/bin/sh\narg2=-c\narg3=echo approve\narg4=A-1\narg5=review\narg6=${root}\n`);
       // A wrapper's own arguments, quoted as sh would carry them, come before the agent's words.
       writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(before), agent_command: "/bin/sh -c 'echo approve'", agent_wrapper: `${wrapper} --its-flag 'its arg'` }));
       snapshot = { sha: commitAll(root) };
-      expect(await (await load(review)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).toEqual({ reached: 'reviewed', next: 'run-tests', verdict: 'approve' });
+      expect(await (await load(review)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).toEqual({ reached: 'reviewed', next: 'run-tests', verdict: 'approve', reviewedHeads });
       expect(readFileSync(join(root, 'wrapper.args'), 'utf8')).toBe(`arg1=--its-flag\narg2=its arg\narg3=/bin/sh\narg4=-c\narg5=echo approve\narg6=A-1\narg7=review\narg8=${root}\n`);
       // The host's environment wins over the file, and is read from the host, not the snapshot.
       const hostWrapper = join(root, 'host-wrapper.sh');
       writeFileSync(hostWrapper, '#!/bin/sh\necho "from the host wrapper" >> "$(dirname "$0")/host.ran"\nexec "$@"\n');
       chmodSync(hostWrapper, 0o755);
       process.env.BATON_AGENT_WRAPPER = hostWrapper;
-      expect(await (await load(review)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).toEqual({ reached: 'reviewed', next: 'run-tests', verdict: 'approve' });
+      expect(await (await load(review)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).toEqual({ reached: 'reviewed', next: 'run-tests', verdict: 'approve', reviewedHeads });
       expect(readFileSync(join(root, 'host.ran'), 'utf8')).toBe('from the host wrapper\n');
       // The example init ships: named as the wrapper, it logs the agent's stdout byte for byte —
       // the answer line last, intact — and hands the same stdout on.
@@ -3089,6 +3105,7 @@ writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
     } finally {
       if (path == null) delete process.env.PATH;
       else process.env.PATH = path;
+      for (const [k, v] of Object.entries(tokens)) if (v == null) delete process.env[k]; else process.env[k] = v;
       unsetRemote?.();
       if (fakeGh) rmSync(fakeGh, { recursive: true, force: true });
       // A host's wrapper is the host's: this process's environment is never left saying so.
@@ -3208,7 +3225,7 @@ writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
       baton(root, 'repo', 'init', '--own', '--pin', PIN, '--force');
       const forced = JSON.parse(readFileSync(settingsFile, 'utf8'));
       expect(forced).toMatchObject({ repos: { docs: 'o/docs' }, agent_command: 'my-agent', default_course: 'create-pr' });
-      expect(forced.courses.map((c: { id: string; version: number }) => [c.id, c.version])).toEqual([['create-pr', 6], ['bug-report', 1]]);
+      expect(forced.courses.map((c: { id: string; version: number }) => [c.id, c.version])).toEqual([['create-pr', undefined], ['bug-report', 1]]);
       expect(readFileSync(stub, 'utf8')).not.toContain('// edited by hand');
     } finally {
       writeFileSync(settingsFile, settings);
@@ -3546,8 +3563,8 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
   it('S-BTN-48: successive observations post beyond a full historical output prefix', () => {
     const confirmation = [{ type: 'std:git.evidence@1', ticket: 'A-1', value: {} }];
     const outputs = Array.from({ length: 101 }, (_, i) => ({ type: 'std:git.output@1', ticket: 'A-1', ref: `ref-${i}`, value: {} }));
-    const first = syncAttestationBatch(confirmation, outputs, 1);
-    const second = syncAttestationBatch(confirmation, outputs, 2);
+    const first = syncAttestations([], confirmation, outputs, 1);
+    const second = syncAttestations([], confirmation, outputs, 2);
     expect(first).toHaveLength(100);
     expect(first).not.toContain(outputs.at(-1));
     expect(second).toEqual([...confirmation, ...outputs.slice(99)]);
@@ -3998,8 +4015,8 @@ describe('baton repo init --course, the standard courses (R-BTN-131)', () => {
     const settings = JSON.parse(readFileSync(join(root, '.baton', 'baton.json'), 'utf8'));
     expect(settings.default_course).toBe('create-pr');
     expect(settings.courses.map((c: { id: string }) => c.id)).toEqual(['create-pr', 'bug-report', 'decision', 'review-pr', 'draft-ticket', 'spec-to-tickets', 'create-spec']);
-    expect(settings.courses[1]).toEqual({ id: 'bug-report', version: 1, min_runner_version: 1, skill: 'baton-bug-report', step_kinds: ['trace', 'origin', 'dedupe', 'file', 'fold', 'prevent'], branch_pattern: 'claude/{ticket}-*', protocol_files: [] });
-    expect(settings.courses[5]).toEqual({ id: 'spec-to-tickets', version: 1, min_runner_version: 1, skill: 'baton-spec-to-tickets', step_kinds: ['decompose', 'check', 'file'], branch_pattern: 'claude/{ticket}-*', protocol_files: [] });
+    expect(settings.courses[1]).toEqual({ id: 'bug-report' });
+    expect(settings.courses[5]).toEqual({ id: 'spec-to-tickets' });
     for (const [course, legs] of [['bug-report', 6], ['decision', 2], ['review-pr', 3], ['draft-ticket', 3], ['spec-to-tickets', 3]] as const) {
       expect(readdirSync(join(root, '.baton', 'courses', course, 'legs')).length, course).toBe(legs * 2);
     }
@@ -4191,7 +4208,7 @@ describe('course sources and leg overrides (B-33)', () => {
     try {
       expect(baton(root, 'repo', 'init', '--pin', PIN)).toContain(`create-pr now from ${SELF.sha.slice(0, 10)}`);
       const moved = JSON.parse(readFileSync(settingsFile, 'utf8'));
-      expect(moved).toMatchObject({ agent_command: 'mine', courses: [{ id: 'create-pr', version: 6, source: sourceOf('create-pr') }] });
+      expect(moved).toMatchObject({ agent_command: 'mine', courses: [{ id: 'create-pr', version: 1, source: sourceOf('create-pr') }] });
       expect(local()).toEqual(untouched);
 
       // Through the source: the course in force is the source's graph and leg script, with the
@@ -4201,7 +4218,11 @@ describe('course sources and leg overrides (B-33)', () => {
       const parts = shown.split(/^--- (.+) ---\n/m);
       const blocks = new Map(parts.slice(1).flatMap((part, k, all) => (k % 2 ? [] : [[part, all[k + 1].trimEnd()] as const])));
       const block = (name: string) => blocks.get(name);
-      expect(JSON.parse(block('course.json')!)).toEqual(CREATE_PR_COURSE);
+      // The source's graph is its committed bundle at SELF.sha. Since B-598 a ticket PR that
+      // changes CREATE_PR_COURSE leaves that bundle for the refresh PR, so compare with the
+      // committed bundle rather than the code's current constant.
+      const committed = JSON.parse(readFileSync(join(ROOT, '.baton', 'courses', 'standard-create-pr', 'course.json'), 'utf8'));
+      expect(splitCourseFile(JSON.parse(block('course.json')!)).graph).toEqual(splitCourseFile(committed).graph);
       expect(block('legs/fix.mjs')).not.toContain('// an older release');
       expect(block('legs/fix.mjs')).toContain('.baton/courses/create-pr/legs/fix.run.mjs'); // the current leg script, bundled
       expect(block('legs/fix.md')).toContain('Ask the owner only when blocked');
@@ -4216,7 +4237,7 @@ describe('course sources and leg overrides (B-33)', () => {
         gitInit(fresh);
         baton(fresh, 'repo', 'init', '--course', 'create-pr');
         const defaults = JSON.parse(readFileSync(join(fresh, '.baton', 'baton.json'), 'utf8'));
-        moved.courses[0].version = defaults.courses[0].version;
+        delete moved.courses[0].version;
         moved.agent_command += ` ${defaults.agent_command.slice(defaults.agent_command.indexOf(' "You are a Baton leg agent.'))}`;
         writeFileSync(settingsFile, JSON.stringify(moved));
         for (const file of instructions) {
@@ -4228,7 +4249,7 @@ describe('course sources and leg overrides (B-33)', () => {
         baton(root, 'repo', 'init', '--pin', PIN);
         expect(JSON.parse(readFileSync(settingsFile, 'utf8'))).toMatchObject({
           agent_command: expect.stringMatching(/^mine .*harness's question tool/),
-          courses: [{ version: defaults.courses[0].version, source: sourceOf('create-pr') }],
+          courses: [{ id: 'create-pr', source: sourceOf('create-pr') }],
         });
         expect(local()).toEqual(carried);
         for (const file of instructions) {

@@ -158,10 +158,9 @@ describe('sign-in (B-206 item 4)', () => {
 
 describe('the frame (B-206 item 1)', () => {
   it('draws the brand and origin, the repository’s screens with repo.list’s counts, and the freshness line', async () => {
-    baton(true);
-    // The Goals screen makes no read of its own (B-198: goals are B-122's), so the freshness
-    // line below is the shell's reads alone, whatever the entity screens fetch.
-    renderApp('/repositories/docs/goals');
+    const { routes } = baton(true);
+    routes['/v1/owner/docs/grants'] = {};
+    renderApp('/repositories/docs/access');
     const nav = await screen.findByRole('navigation', { name: 'Screens' });
     await within(nav).findByRole('link', { name: /^Board/ });
     expect(screen.getByText(window.location.host)).toBeDefined();
@@ -170,11 +169,13 @@ describe('the frame (B-206 item 1)', () => {
     expect(text(/^Runners/)).toBe('Runners3/4');
     expect(text(/^Conditions/)).toBe('Conditions2');
     expect(text(/^Sync ?6/)).toBe('Sync6');
-    for (const label of ['Goals', 'Courses', 'Grants', 'Owners', 'Tokens', 'MCP keys', 'Sync keys', 'Policy', 'Settings', 'Bars', 'Consents', 'Attestations']) {
+    for (const label of ['Courses', 'Access', 'Policy', 'Rules', 'Attestations']) {
       expect(within(nav).getByRole('link', { name: label })).toBeDefined();
     }
-    expect(within(nav).queryByRole('link', { name: 'Check-runners' })).toBeNull();
-    expect(within(nav).getByRole('link', { name: 'Goals' }).getAttribute('aria-current')).toBe('page');
+    for (const label of ['Goals', 'Grants', 'Owners', 'Members', 'Tokens', 'MCP keys', 'Sync keys', 'Settings', 'Bars', 'Consents', 'Check-runners']) {
+      expect(within(nav).queryByRole('link', { name: label })).toBeNull();
+    }
+    expect(within(nav).getByRole('link', { name: 'Access' }).getAttribute('aria-current')).toBe('page');
     expect(screen.getByText(/Live · updated/)).toBeDefined();
     expect(screen.getByText('Polls every 10 s')).toBeDefined();
     expect(screen.getAllByRole('main')).toHaveLength(1);

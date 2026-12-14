@@ -1,10 +1,13 @@
 // S-BTN-389 (R-BTN-116): the finishing advance queues a person and builds the question atomically.
+import { createHash } from 'node:crypto';
 import { beforeEach, expect, it } from 'vitest';
 import { CREATE_PR_COURSE, stationsPr, type PrFact } from '../../src/defaults/course-pr';
 import { validateCourse } from '../../src/core/course';
 import { outsideWorkRecord } from '../../src/core/sync';
+import { RUNNER_LEG_KIND } from '../../src/shared/runnerProtocol';
+import { STD } from '../../src/shared/std.mjs';
 import { answerPlan } from '../../cli/baton.mjs';
-import { advance, claimItem, course, cutover, endClaim, Git, INFERS, keyCall, placed, recommended, register, rows, setAdminKeys, setClock, SYNC_REPO_PATH, tick, ticket, withCore } from '../helpers';
+import { advance, claimItem, course, cutover, endClaim, Git, INFERS, keyCall, placed, recommended, register, rows, seedPosition, setAdminKeys, setClock, SYNC_REPO_PATH, tick, ticket, withCore } from '../helpers';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 
 const ordinaryLegs = Object.fromEntries(Object.entries(CREATE_PR_COURSE.legs).filter(([, leg]) => !('arrives' in leg) && !('reconciles' in leg)));
@@ -13,7 +16,9 @@ const T0 = Date.parse('2026-12-06T09:00:00Z');
 const reviewQuestion = { name: 'review-question', schema: 'std:review-question@1', value: {
   finding: 'Which public names should stay?', question: 'Choose a name', options: ['Keep both', 'Keep the old name'], recommended: 1,
 } };
-const gateQuestion = { name: 'gate-question', schema: 'std:owner-question@1', value: { question: 'Which PR should the tests use?' } };
+const gateQuestion = { name: 'gate-question', schema: 'std:head-question@1', value: {
+  question: 'Waive tests for these two PR heads?', heads: [`org/home#1@${'a'.repeat(40)}`, `org/home#2@${'b'.repeat(40)}`],
+} };
 const mergeQuestion = { name: 'merge-question', schema: 'std:owner-question@1', value: { question: 'The merge needs an owner' } };
 let git: Git;
 let owner: TestKey;
@@ -29,22 +34,30 @@ beforeEach(async () => {
     ...ordinaryLegs, review: { ...CREATE_PR_COURSE.legs.review, max_runs: 1,
       outputs: { ...CREATE_PR_COURSE.legs.review.outputs, 'merge-question': { schema: mergeQuestion.schema, required: false },
         'gate-question': { schema: reviewQuestion.schema, required: false } } },
+    fix: { ...CREATE_PR_COURSE.legs.fix, outputs: { 'gate-question': { schema: gateQuestion.schema, required: false } } },
     'run-tests': { ...CREATE_PR_COURSE.legs['run-tests'], outputs: { ...CREATE_PR_COURSE.legs['run-tests'].outputs,
-      other: { schema: 'std:owner-question@1', required: false } } },
+      other: { schema: gateQuestion.schema, required: false } } },
   } } })];
   expect(await git.post()).toMatchObject({ status: 200 });
   await cutover();
   expect(await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).toMatchObject({ status: 200 });
-  runner = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'create-pr', version: 3 }] });
+  runner = await register('vm-a', {
+    ...INFERS,
+    courses: [{ repository: 'docs', course: 'create-pr', version: 3 }],
+    protocol: { leg_kinds: [RUNNER_LEG_KIND], output_schemas: Object.keys(STD) },
+  });
 });
 
 const position = async () => (await rows('SELECT station, next_leg, next_source FROM ticket_stations WHERE ticket_id = ?', 'docs:P'))[0];
 const question = async () => (await withCore((core) => core.questions.needsYou('docs')))[0];
 async function start(leg: string, station = 'pr-open', path = PATH) {
-  git.add('P', { course_id: 'create-pr' }, placed(station, path, [[leg, 'ready']]));
+  const prior = placed(station, path, [[leg, 'ready']]);
+  git.add('P', { course_id: 'create-pr' }, prior);
   expect(await git.post()).toMatchObject({ status: 200 });
+  // The earlier legs are fixture history, not an arrival supplied by the snapshot.
+  if (path.length) await seedPosition('docs:P', prior);
   const claim = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:P' });
-  expect(claim).toMatchObject({ status: 200 });
+  expect(claim, JSON.stringify(claim.json)).toMatchObject({ status: 200 });
   const began = await move(claim.json.claim_id, { leg });
   expect(began, JSON.stringify(began.json)).toMatchObject({ status: 200 });
   return claim.json.claim_id as number;
@@ -128,7 +141,7 @@ it.each([1, 2])('retest schedules a fresh CI-waited review without another gate 
     expect(await move(review.json.claim_id, { reached: 'reviewed', leg: 'review' })).toMatchObject({ status: 200, json: { run } });
   }
   expect(await move(review.json.claim_id, { reached: 'reviewed', leg: 'review' })).toMatchObject({ status: 409, json: { rule_code: 'max-runs' } });
-  const soak = await withCore((core) => core.soak.of('docs', { from: T0, to: T0 + 60_000, max_idle_share: 1, max_stale_hours: 1 }));
+  const soak = await withCore((core) => core.soak.of('docs', { from: T0, to: T0 + 60_000, max_idle_share: 1, max_stale_s: 3600 }));
   expect(soak.total.course.deviations).not.toContainEqual(expect.objectContaining({ code: 'max-runs' }));
 });
 
@@ -138,7 +151,7 @@ it.each([
 ])('uses course options for a text-only $output.name', async ({ leg, station, path, output, choice, next }) => {
   const claim = await start(leg, station, path);
   expect(await move(claim, { reached: station, next: 'decide', outputs: [output] })).toMatchObject({ status: 200 });
-  expect(await question()).toMatchObject({ source: 'output', text: output.value, options: [{ id: 'fix' }, { id: 'retest' }, { id: 'accept' }] });
+  expect(await question()).toMatchObject({ source: 'output', text: { question: output.value.question }, options: [{ id: 'fix' }, { id: 'retest' }, { id: 'accept' }, ...(leg === 'run-tests' ? [{ id: 'waive-tests' }] : [])] });
   expect(await end(claim, station)).toMatchObject({ status: 200 });
   expect(await answer(choice)).toMatchObject({ status: 200, json: { deferred: true } });
   expect(await position()).toMatchObject({ next_leg: 'decide' });
@@ -146,6 +159,41 @@ it.each([
   await tick();
   await postStandardPlacement();
   expect(await position()).toMatchObject({ next_leg: next });
+});
+
+it.each([
+  { next: null, firstChecks: [null] },
+  { next: 'fix', firstChecks: ['failure'] },
+])('S-BTN-230: sync routes an adjudicated merge suspended in preflight (next: $next)', async ({ next, firstChecks }) => {
+  const gate = await start('run-tests');
+  expect(await move(gate, { reached: 'pr-open', next: 'decide', outputs: [gateQuestion] })).toMatchObject({ status: 200 });
+  expect(await end(gate, 'pr-open')).toMatchObject({ status: 200 });
+  expect(await git.refresh()).toMatchObject({ status: 200 });
+  expect(await answer('accept')).toMatchObject({ status: 200, json: { reached: 'adjudicated' } });
+
+  const sibling: PrFact = { number: 7, repository: 'org/code', head: 'claude/P-code', state: 'open', pushedAt: T0, checks: ['success'], reviews: [] };
+  const facts: PrFact[] = [1, 2].map((number) => ({ ...sibling, number, repository: 'org/home', head: `claude/P-${number}` }));
+  const sync = (checks: PrFact['checks']) => postStandardPlacement([...facts, { ...sibling, checks }]);
+  await sync(['success']);
+  const savedPath = async () => (await rows<{ path: string }>('SELECT path FROM ticket_stations WHERE ticket_id = ?', 'docs:P'))[0].path;
+  const path = await savedPath();
+  const merge = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:P' });
+  expect(merge).toMatchObject({ status: 200 });
+  expect(await move(merge.json.claim_id, { leg: 'merge' })).toMatchObject({ status: 200 });
+  // The check changed after the offer. Report the preflight's in-place suspension without evidence.
+  expect(await endClaim('vm-a', runner.secret, merge.json.claim_id, { end_reason: 'suspended:adjudicated', reached: 'adjudicated', next })).toMatchObject({ status: 200 });
+  expect(await position()).toMatchObject({ station: 'adjudicated', next_leg: 'merge' });
+
+  for (const checks of [firstChecks, [], ['failure', null], [null], ['success']]) {
+    const red = checks.includes('failure');
+    const waiting = !red && (checks.length === 0 || checks.includes(null));
+    const leg = red ? 'fix' : 'merge';
+    await sync(checks);
+    expect(await position()).toMatchObject({ station: 'adjudicated', next_leg: leg });
+    expect(await rows('SELECT state, waiting_on FROM ticket_next_legs WHERE ticket_id = ? AND leg = ?', 'docs:P', leg))
+      .toEqual([{ state: waiting ? 'waiting' : 'ready', waiting_on: waiting ? 'ci' : null }]);
+    expect(await savedPath()).toBe(path);
+  }
 });
 
 it.each([
@@ -157,10 +205,23 @@ it.each([
   expect(await question()).toMatchObject({ source: null, question_id: null, options: [{ id: 'fix' }, { id: 'retest' }, { id: 'accept' }] });
 });
 
-it('ignores a named output whose schema does not match the binding', async () => {
-  const claim = await start('review');
-  expect(await move(claim, { reached: 'reviewed', next: 'decide', outputs: [{ ...reviewQuestion, name: 'gate-question' }] })).toMatchObject({ status: 200 });
-  expect(await question()).toMatchObject({ source: null, options: [{ id: 'fix' }, { id: 'retest' }, { id: 'accept' }] });
+it('does not build a gate question from a fix arrival or offer its scoped option', async () => {
+  const claim = await start('fix', 'reviewed', [...PATH, ['review', 'reviewed']]);
+  expect(await move(claim, { reached: 'fixed', next: 'decide', outputs: [gateQuestion] })).toMatchObject({ status: 200 });
+  expect(await question()).toMatchObject({ source: null, question_id: null, options: [{ id: 'fix' }, { id: 'retest' }, { id: 'accept' }] });
+  expect(await end(claim, 'fixed')).toMatchObject({ status: 200 });
+  expect(await answer('waive-tests')).toMatchObject({ status: 400 });
+});
+
+it('records the scoped answer with a digest of the question’s heads', async () => {
+  const claim = await start('run-tests');
+  expect(await move(claim, { reached: 'pr-open', next: 'decide', outputs: [gateQuestion] })).toMatchObject({ status: 200 });
+  expect(await end(claim, 'pr-open')).toMatchObject({ status: 200 });
+  expect(await git.refresh()).toMatchObject({ status: 200, confirmed: 1 });
+  expect(await answer('waive-tests')).toMatchObject({ status: 200, json: { reached: 'fixed' } });
+  const stored = await rows("SELECT value_json FROM leg_outputs WHERE ticket_id = ? AND leg = 'decide'", 'docs:P');
+  const digest = createHash('sha256').update(JSON.stringify(gateQuestion.value.heads)).digest('hex');
+  expect(stored.map((row) => JSON.parse(row.value_json as string))).toMatchObject([{ option: 'waive-tests', ref: `question:gate-question:1:${digest}` }]);
 });
 
 it('keeps the shipped course arrival and its owner answer through a lagging snapshot', async () => {

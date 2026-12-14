@@ -18,7 +18,7 @@ rely on it.
 
 | course | what it does | legs | where it ends |
 |---|---|---|---|
-| `create-pr` | builds a ticket in a PR, runs a deterministic test gate before first review and before merge, reviews it in up to three rounds, fixes, hands the third round's blockers to the owner, merges | implement, run-tests, review, fix, adjudicate, merge, the person leg confirm, and archive | `merged`, `archived` |
+| `create-pr` | builds a ticket in a PR, runs a deterministic test gate before the first review and before merge, reviews and fixes it, hands the last round's blockers to the owner, merges | implement, run-tests, review, fix, adjudicate (until B-524), merge, the person legs confirm and decide, and archive | `merged`, `archived` |
 | `review-pr` | reviews a PR someone else opened, in rounds, and concludes with a summary | review, conclude | `approved` or `concluded` |
 | `bug-report` | traces a reported bug to its cause and the artifact that seeded it, dedupes it by cause, files the fix ticket or folds the report into the one that covers it, weighs prevention | trace, origin, dedupe, file or fold, prevent | `closed` |
 | `draft-ticket` | researches, drafts and files a ticket that prescribes its architecture, tests and requirements | research, draft, check | `filed` |
@@ -121,27 +121,24 @@ Two things in `create-pr` run without an agent (2026-10-24):
   does not restore spent rounds. Reviews of retired PRs count as history, not as verdicts on
   the replacement. Their completion time cannot move the replacement back to `reviewed` or
   let it bypass its gate. When current verdict timestamps tie, the later recorded run takes precedence.
-  At the course's limit (three by default), `adjudicate` waits at `reviewed` if changes remain, or at `fixed`
-  if a fix has already pushed. No runner is offered the ticket while it waits. The question is listed under Needs you
-  as `review-rounds-3`, asking
-  *"3 failed reviews — manual review or start a 4th round?"* and linking the PR — and no agent
-  reproduces anything. The owner answers through Baton, with their owner key:
-  `baton owner -i <key> resolve <repository> <ticket> review-rounds-3 merge` (it runs the pre-merge gate),
-  `owner` (they take it over by hand; the ticket parks), or `round` (exactly one more review
-  round — the answer itself grants its run). When findings are open at `reviewed`, that round
-  starts with `fix` and then one `review` after CI. At `fixed` the push already did the
-  fix, so the granted review reads that head directly. A fourth round still asking for changes
-  asks again, as `review-rounds-4`.
+  The review cap is set only by `legs.review.max_runs` in the course's `course.json`.
+  If a home still has `review-defaults.json`, `baton repo init --check --course create-pr`
+  reports whether it can be deleted or whether its value must first move to the course in
+  force. A sourced home updates the source graph, not a local copy.
+  At the course's limit, the leg that would start another round names
+  `decide` (below) instead: the review whose verdict spends the last round and asks for changes
+  reaches `reviewed` and names it. A fix at `fixed` with no round left waits on the owner rather
+  than queue `review`. `accept` reaches `adjudicated` itself, so `adjudicate` has no
+  question to wait on (B-524 takes it out of the course). No runner is offered the ticket while it
+  waits, and no agent reproduces anything. `accept` runs the pre-merge gate and then merges,
+  `retest` restarts `review`'s count, a fresh round limit (its option `grants`
+  `review`; the owner, 2026-12-07), and `fix`, which grants it too, runs a fix first, then
+  the restarted rounds of `review`. At `fixed`
+  the push already did the fix, so `retest`'s review reads that head directly. The last of the
+  restarted rounds still asking for changes asks again. To take the change over by hand, the owner holds the
+  ticket.
   A red pre-merge gate does not spend a review round. If the budget is already spent, its fix
   asks the owner for a new review round or to take over by hand.
-
-The home merge write belongs to the stub. An agent checks the PRs and selects a permitted
-merge method without writing. The stub then checks the target and freshly fetched default-branch
-tip and submits the home merge with the gated SHA as the forge's expected head. These forge
-APIs do not compare a base SHA atomically; the fresh read narrows that window but does not
-replace forge protections such as an up-to-date-branch requirement. After delivery, the agent
-handles any sibling PRs and closes the ticket. This is the standard course's write path, not a
-restriction on what someone with an independent forge credential can do.
 
 Before the `fix` agent starts, the stub merges the current default branch into the config
 repository's PR branch and pushes a clean merge. If the merge conflicts, the agent resolves it
@@ -203,18 +200,23 @@ options (B-456).
             "to": ["reviewed", "fixed", "adjudicated"],
             "options": [ { "id": "fix", "reached": "reviewed", "grants": ["review"] },
                          { "id": "retest", "reached": "fixed", "grants": ["review"] },
-                         { "id": "accept", "reached": "adjudicated" } ],
-            "question_from": [ { "output": "review-question", "option": "fix" },
-                               { "output": "merge-question" }, { "output": "gate-question" } ],
+                         { "id": "accept", "reached": "adjudicated" },
+                         { "id": "waive-tests", "reached": "fixed", "grants": ["review"] } ],
+            "question_from": [ { "leg": "review", "output": "review-question", "option": "fix" },
+                               { "leg": "merge", "output": "merge-question" },
+                               { "leg": "run-tests", "output": "gate-question", "scoped_option": "waive-tests" },
+                               { "leg": "run-tests", "output": "gate-unavailable" } ],
             "label": "The owner decides" }
 ```
 
 When the review that placed the ticket returned a `review-question` output, its two to four
 options replace `fix` in the question, as `fix-1` to `fix-4`. Each reaches `reviewed`, and `fix`
-runs next with the chosen option's text. `retest` reaches `fixed`, where `review` runs after CI without a fix. `accept` reaches
-`adjudicated`, where the pre-merge gate runs before `merge`. The answer applies to
-the head the question was asked about: the head of the last run
-Baton recorded before the answer (that run's `head_sha`), which a later push voids, asking again (B-456, B-465). With no such output, as after a fix that changed nothing, the question
+runs next with the chosen option's text. `retest` reaches `fixed`, where a `review` runs after
+CI without a fix. Both choices restart the review count. `accept` reaches `adjudicated`, where
+the pre-merge gate runs before `merge`. The standard course selects these continuations on the
+next placement; no runner is offered a different leg in the meantime. Binding other answers to
+the head they were asked about is follow-up work (B-456, B-465).
+With no such output, as after a fix that changed nothing, the question
 offers `fix`, `retest` and `accept` as they are. Only the owner answers, directly
 (`baton decision answer` or Needs you). An answer in git, or a comment on the PR, is not an
 answer. `decide` declares no expiry: an unanswered question waits under Needs you until the
@@ -229,6 +231,17 @@ one were new rather than carried over (`node scripts/review-stats.mjs --repo <ow
 <date> --to <date>` measures it). A PR merges with should-fix findings open; the `merge` leg files
 them as one follow-up ticket, nits excepted, so a reviewer can leave a real but minor finding open
 without it being lost.
+
+On GitHub the `create-pr` stub supplies this scope on runs after the first (B-434,
+S-BTN-370). Only the previous verdict recorded by Baton can supply a baseline. A qualifying
+native verdict supplies its reviewed commit for its own PR. When the course writes
+its verdict as a PR comment, the stub records the pushed heads it handed the agent on that
+comment; a later run can use those heads only from its recorded verdict and only while that
+verdict counts under R-BTN-139. `BATON_REVIEW_SINCE` (or `BATON_REVIEW_SINCE_<n>` for multiple
+PRs) carries commit ids. `BATON_REVIEW_DELTA` and `BATON_REVIEW_OPEN` carry scratch paths for
+the patches and the raw forge conversation, never the text itself. If the PR holding the prior
+verdict has merged, its conversation is included but it is not pinned or diffed. A missing or unreachable
+baseline leaves no patch for that PR and calls for the full diff, not an empty review.
 
 **Round one makes two blind passes (B-433).** `review` declares `passes: {count: 2, on: "first-run"}`.
 Its first run makes two passes in parallel, in one session and one sandbox. Each pass reads the
@@ -266,11 +279,23 @@ ticket with PRs both in the config repository and elsewhere passes only when the
 repository's marker and the other PRs' CI are both green. With no PR branch in the config
 repository and a `repos:` naming another repository, the stub
 runs nothing and leaves no marker: it suspends with `review` next, and the sync places the ticket
-from that CI. Only a ticket with several PRs at home, which the gate cannot choose between,
-waits on the owner as `run-tests-unreachable`, whose `skip` permits review only. Baton cannot merge multiple home PRs without a green gate.
-In the planned `decide` route, `run-tests` names `decide` with a `gate-question` output
-(`std:owner-question@1`) listing the PRs. `retest` reaches `fixed` and queues review after CI, without a test gate; `retest` to any other question waives nothing. `fix` reaches `reviewed` and runs
-a fix. `accept` admits no head when the gate tested none.
+from that CI. Only a ticket with several PRs in the config repository, which the gate cannot choose
+between, waits on the owner. `run-tests` queues `decide` with a `gate-question`
+(`std:head-question@1`) naming all the PR heads it could not test. Only that question offers
+`waive-tests`. Baton records the owner's answer with a digest of those exact PRs and heads.
+The gate and the merge stub check the live set: a changed head or PR set, including when
+only one PR remains open, does not match the waiver. The waiver covers only the home gate;
+it does not approve any head or waive required forge checks. Even with a matching waiver,
+the test gate and the merge stub check sibling CI on the live heads. If the gate cannot fit all
+the home heads in its question, it offers `retest` or `fix` without a waiver. Whether the
+waiver also stands in for the pre-merge gate (B-427) is the owner's open question; as built, a
+matching waiver admits the merge.
+
+To test the PR, close the extra ones and answer `retest`. `retest` never waives tests: it
+reaches `fixed`, the next review runs after CI, and approval runs the pre-merge gate on the
+one PR left. `fix` reaches `reviewed` and runs a fix. `accept` cannot substitute for
+a waiver: if merge still finds multiple home PRs without a matching waiver, it asks the owner
+again instead of starting the merge agent.
 
 **Review may run under the credential that wrote the change.** `review` names nothing in
 `no_chain_from` ([R-BTN-106](../spec/BATON_SPEC/08-runners.md#sec-8-3)): each leg runs in its own

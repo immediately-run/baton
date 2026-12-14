@@ -1,6 +1,6 @@
 {
   "name": "@immediately-run/baton",
-  "version": "0.1.8",
+  "version": "0.1.15",
   "license": "Apache-2.0",
   "immediately.run": {
     "content": [
@@ -30,14 +30,13 @@
     "baton": "dist/baton.mjs"
   },
   "scripts": {
-    "test": "baton_test() { BATON_SKIP_QUINT=1 vitest run \"$@\" && npm run check:static; }; baton_test",
+    "test": "baton_test() { vitest run \"$@\" && npm run check:static; }; baton_test",
     "pretest": "npm run build:ui",
-    "check:static": "npm run lint && npm run model:links && npm run check:api && npm run check:spec && npm run check:wiki && node scripts/link-spec-refs.mjs --check",
-    "test:full": "rm -rf test/.traces && vitest run && npm run model:links && npm run traces && npm run model:quick",
+    "check:static": "npm run lint && npm run check:api && npm run check:spec && npm run check:wiki && npm run check:dibber && node scripts/check-ticket-moves.mjs && node scripts/link-spec-refs.mjs --check",
     "test:baton": "vitest run",
     "pretest:baton": "npm run build:ui",
-    "test:load": "npm run build:ui && BATON_SKIP_QUINT=1 BATON_LOAD_TEST=1 vitest run test/load/ --project local",
-    "test:no-quint": "node scripts/check-operator-release.mjs --ci && npm run lint && BATON_SKIP_QUINT=1 vitest run && npm run model:links",
+    "test:load": "npm run build:ui && BATON_LOAD_TEST=1 vitest run test/load/ --project local",
+    "test:no-quint": "node scripts/check-operator-release.mjs --ci && npm run lint && vitest run",
     "check:operator-release": "node scripts/check-operator-release.mjs",
     "pretest:no-quint": "npm run build:ui",
     "typecheck": "node scripts/typecheck.mjs",
@@ -52,17 +51,11 @@
     "predev": "npm run build:ui",
     "start:local": "node scripts/start-local.mjs",
     "prestart:local": "npm run build:ui",
-    "model": "node model/check.mjs",
-    "model:quick": "node model/check.mjs --quick",
-    "model:full": "node model/full.mjs",
-    "model:pr": "node model/full.mjs --pr",
-    "model:links": "node scripts/check-model-links.mjs",
-    "traces": "node scripts/check-traces.mjs",
-    "model:verify": "node model/verify.mjs",
     "check:wiki": "node scripts/check-wiki.mjs",
     "check:api": "node scripts/check-api.mjs",
     "check:actions": "node scripts/check-actions.mjs",
-    "check:tickets": "node cli/baton.mjs tickets check --repo .",
+    "check:tickets": "npm run check:dibber && node cli/baton.mjs tickets check --repo . && node scripts/check-ticket-moves.mjs",
+    "check:dibber": "npx --yes --ignore-scripts @immediately-run/dibber@0.7.1 check",
     "spec:impact": "node scripts/spec-tools.mjs impact",
     "spec:index": "node scripts/spec-files.mjs",
     "spec:frontmatter": "node scripts/spec-files.mjs --write-frontmatter",
@@ -71,14 +64,14 @@
     "lint": "eslint ."
   },
   "dependencies": {
-    "jose": "^6.2.12"
+    "jose": "^6.2.12",
+    "yaml": "2.9.1"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.4.1",
     "@cloudflare/workers-types": "^5.20261013.1",
     "@immediately-run/mdx-plugins": "0.7.1",
     "@immediately-run/safe-content": "0.1.3",
-    "@informalsystems/quint": "0.33.0",
     "@mdx-js/mdx": "3.1.1",
     "@testing-library/react": "16.3.3",
     "@types/node": "^22.20.5",
@@ -96,8 +89,7 @@
     "typescript": "^5.9.3",
     "typescript-eslint": "8.73.0",
     "vitest": "4.1.11",
-    "wrangler": "^4.150.0",
-    "yaml": "2.9.1"
+    "wrangler": "^4.150.0"
   },
   "files": [
     "dist",

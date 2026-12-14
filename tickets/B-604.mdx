@@ -1,0 +1,68 @@
+---
+id: B-604
+status: available
+topics: [baton, tickets]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-604 — This repository's tickets say status orchestrator, and check:wiki stops requiring done tickets in archive/
+depends_on: []
+description: "What B-557 left of B-406: this repository migrates its live tickets to status orchestrator with the pinned Dibber, and npm run check:wiki retires its rule that a done ticket belongs in tickets/archive/."
+project: baton
+repos: [baton]
+---
+
+**Brief:** the owner, 2026-12-13, in a Claude Code cloud session, answering B-406's
+`fix-question-8`: close B-406's first PR (#578), which B-557 overtook, and re-scope B-406 to what
+is left. It is re-filed here because Baton has no restart from a course's start. B-406's own
+brief (the owner, 2026-11-28): "Dibber tickets should use "status: orchestrator" when used with
+baton"; once Baton closes a ticket its file stays `orchestrator`, and withdrawals stay the
+store's to write.
+
+**Spec:** [BATON_SPEC §4.2](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2)
+([R-BTN-74](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2): the ticket source),
+[R-BTN-199](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-3) (Dibber's coordinator).
+
+**Depends on:** none.
+
+**Related:** [B-406](B-406.mdx) (superseded by this ticket), B-557 (Baton closes coordinated
+tickets; landed), DIB-35.
+
+### What to build
+
+B-557 built B-406's first, second, third and fifth items. The markdown source takes no
+closure from a coordinated store's `done` outside `archive/`, `baton tickets status
+--coordinator` answers Dibber, `baton repo init` writes `coordinator.status`, and no standard
+leg writes a status. B-406's PR, #578, is closed unmerged. What is left:
+
+1. **This repository migrates.** With the Dibber version `package.json` pins, `dibber migrate
+   --to-orchestrator` over `tickets/`, committed in this ticket's PR. Tickets filed afterwards
+   are `orchestrator` (Dibber's default with a coordinator); `AGENTS.md` and `CLAUDE.md` stop
+   telling sessions to file with `--status available`, if they do.
+2. **`npm run check:wiki` retires its archive rule.** `scripts/check-wiki.mjs` fails a ticket
+   outside `tickets/archive/` whose status is `done` ("a done ticket belongs in archive/"), the layout the archive
+   leg kept before B-557. Nothing moves into `tickets/archive/` any more
+   (`scripts/check-ticket-moves.mjs`), so a ticket closed in place is valid where it is. Keep the
+   rule that an archived ticket is done.
+
+### Exit criteria
+
+- `tickets/` migrated: every open ticket says `orchestrator`; a withdrawn, superseded or deferred
+  one keeps its status; the board and `baton board` show the same tickets open as before.
+- `npm run check:wiki` passes a ticket marked `done` in place, outside `tickets/archive/`; a test covers it.
+- `npm run check:wiki`, `npm run check:tickets`, `dibber check`, `npm test` and
+  `npm run typecheck` green.
+
+### Trust
+
+No new input. The migration changes only `status:` lines, which Baton no longer reads as closure
+for this store (B-557).
+
+### Invariants
+
+- R-BTN-39: Baton's record is the position.
+- The store's own fields (body, title, relations, withdrawal) stay the store's.
+
+## Status
+
+_filed 2026-12-13, re-filing what B-557 left of B-406._

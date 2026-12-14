@@ -21,13 +21,14 @@ describe('S-BTN-15 stale skills', () => {
     // A protocol change older runners would misbehave under: roadmap-pr 4, runners needed at 4.
     expect((await syncCall('/v1/sync/board', payload(sha.B, sha.A, board.states.B, { registry: [course(4)] }))).status).toBe(200);
     const hb = await beat('vm-a', secret, at(3));
-    expect(hb.json.stale_courses).toEqual([{ repository: 'docs', arena: 'docs', course: 'roadmap-pr', version: 3, min_runner_version: 4 }]);
+    const refusal = { class: 'incompatible', reason: 'stale-skills' };
+    expect(hb.json.stale_courses).toEqual([{ repository: 'docs', arena: 'docs', course: 'roadmap-pr', version: 3, min_runner_version: 4, ...refusal }]);
     expect(hb.json.claim?.id).toBe(c.claim_id); // still held: rule 9 is checked at a claim only
     const state = (await stateView()) as { needs_you: { stale_skills: { id: number; course_id: string }[] } };
     expect(state.needs_you.stale_skills.map((w) => [w.id, w.course_id])).toEqual([[id, 'roadmap-pr']]);
     expect((await endClaim('vm-a', secret, c.claim_id, { end_reason: 'done', ended_at_sha: sha.B })).status).toBe(200);
     expect((await claimRow(c.claim_id)).status).toBe('completed');
-    expect(await claimItem('vm-a', secret)).toMatchObject({ status: 409, json: { code: 'stale-skills', rule: 9 } });
+    expect(await claimItem('vm-a', secret)).toMatchObject({ status: 409, json: { code: 'stale-skills', rule: 9, ...refusal } });
     // Reloaded from a pulled checkout: claims again.
     await beat('vm-a', secret, at(4));
     expect((await claimItem('vm-a', secret)).status).toBe(200);

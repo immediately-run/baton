@@ -4,8 +4,8 @@ import { ticketInputs } from './contracts';
 // refuses every claim and advance, and the ticket waits in its queue until a person answers. The
 // ticket source posts the leg's question with the ticket (§4.4); it is stored only while the
 // ticket's queued leg is a person's, listed under Needs you with the leg's options. The answer is
-// a `std:decision@1` — attested by the sync from the ticket's `answer:` where the policy's
-// `inputs.answers` admits git, or written by an owner through `baton decision answer` — and is
+// a `std:decision@1` — attested by the sync from the ticket's `answer:` where the policy
+// admits sync, or written by an owner through `baton decision answer` — and is
 // applied as the leg's arrival (R-BTN-39): the ticket moves to the outcome the option names, with
 // `next_source: baton`. A person leg may carry `expires`, which the alarm applies itself at its
 // instant (`question-expired`). Everything here runs inside the caller's transaction.
@@ -14,12 +14,15 @@ import { BatonError } from './http';
 import { DECISION_TYPE_NAME, OWNER_QUESTION_SCHEMA, REVIEW_QUESTION_SCHEMA, qualify, type OwnerQuestion, type ReviewQuestion } from './validate';
 import { repositoryOf } from './registry';
 import { resolveLeg, resolveStation, type Graph, type Leg, type PersonOption } from './graph';
-import { HELD_CLAIMS_SQL } from './blocks';
+import { NEXT_UNHELD_PERSON_EXPIRY_SQL } from './blocks';
 import { validate, PATTERN_STEPS_MAX } from '../shared/schema.mjs';
 import { stdSchema } from '../shared/std.mjs';
 import { GIT_EVIDENCE_TYPE, type PostedAttestation, type PostedQuestion, type PostedTicket } from './board';
 import type { History } from './history';
 import type { Store } from './ports';
+import { recordTicketClosure } from './ticketClosure';
+import { HEAD_QUESTION_SCHEMA, questionHeadSet } from './decisionTypes';
+import { sha256HexSync } from './policy';
 
 /** The one attestation type this reads (R-BTN-116, R-BTN-191); the rest arrive with B-146/B-120
  *  and are recorded unapplied. */
@@ -44,17 +47,16 @@ export interface Ctx {
   /** R-BTN-92's link bases for a ticket (Blocks.ticketRepos): a question's `url` is kept only
    *  under one of them, as a decision's is. */
   linkBases: (ticketId: string) => string[];
-  /** §12.8 (R-BTN-187): whether an answer read from git counts — the policy's `inputs.answers`
-   *  (R-BTN-116, R-BTN-191). */
-  answersFrom: (repo: string) => 'git' | 'attestation';
+  /** Whether the arena admits a sync writer for a person's answer (R-BTN-191). */
+  admitsGitAnswer: (repo: string) => boolean;
   /** R-BTN-73: a move asks its repository for a sync, as an advance does. */
-  dispatch: (kind: 'sync', ticketId: string) => void;
+  dispatchSync: (ticketId: string) => void;
 }
 
 /** A stored question row, as `ticket_questions` holds it. */
 interface QuestionRow {
   question_id: string | null;
-  source: 'posted' | 'output';
+  source: 'posted' | 'output' | 'needs-person' | 'what-next';
   run_id: string | null;
   leg: string;
   url: string | null;
@@ -81,7 +83,9 @@ export interface QuestionOption {
   recommended?: boolean;
 }
 
-const legOptions = (leg: Leg | undefined): PersonOption[] => leg?.options ?? (leg?.to ?? []).map((reached) => ({ id: reached, reached }));
+const scopedOption = (leg: Leg | undefined, id: string) => leg?.questionFrom?.some((entry) => entry.scoped_option === id);
+const legOptions = (leg: Leg | undefined, offered?: string): PersonOption[] =>
+  (leg?.options ?? (leg?.to ?? []).map((reached) => ({ id: reached, reached }))).filter((o) => !scopedOption(leg, o.id) || o.id === offered);
 
 /** B-133: the computed action of choosing the option that reaches `station`, from the course
  *  graph — where the ticket lands and what leaves there, each leg named as a person's or a
@@ -122,37 +126,60 @@ export class Questions {
   /** The question's text stays in the output record. Use only inline values of the entry's schema. */
   private outputQuestion(ticket: string, def: Leg, runId: string | null) {
     if (!runId || !def.questionFrom?.length) return;
-    const outputs = this.rows<{ name: string; schema: string; value_json: string; run: number }>(
-      'SELECT name, schema, value_json, run FROM leg_outputs WHERE ticket_id = ? AND run_id = ? AND value_json IS NOT NULL', ticket, runId);
+    const outputs = this.rows<{ leg: string; name: string; schema: string; value_json: string; run: number }>(
+      `SELECT leg, name, schema, value_json, run FROM leg_outputs
+        WHERE ticket_id = ? AND run_id = ? AND source = 'holder' AND value_json IS NOT NULL`, ticket, runId);
     for (const entry of def.questionFrom) {
-      const output = outputs.find((o) => o.name === entry.output && o.schema === (entry.option ? REVIEW_QUESTION_SCHEMA : OWNER_QUESTION_SCHEMA));
+      const schema = entry.scoped_option ? HEAD_QUESTION_SCHEMA : entry.option ? REVIEW_QUESTION_SCHEMA : OWNER_QUESTION_SCHEMA;
+      // The record's leg comes from the claim. Legacy bindings with no leg match nothing.
+      const output = outputs.find((o) => o.leg === entry.leg && o.name === entry.output && o.schema === schema);
       if (!output) continue;
-      const value = JSON.parse(output.value_json) as OwnerQuestion | ReviewQuestion;
+      const value = JSON.parse(output.value_json) as (OwnerQuestion | ReviewQuestion) & { heads?: string[] };
       const text: OwnerQuestion = { question: value.question, ...(value.finding != null ? { finding: value.finding } : {}) };
-      const options = legOptions(def).flatMap((base): (PersonOption & QuestionOption)[] =>
+      const options = legOptions(def, entry.scoped_option).flatMap((base): (PersonOption & QuestionOption)[] =>
         base.id === entry.option && 'options' in value
           ? value.options.map((label, index) => ({ ...base, id: `${base.id}-${index + 1}`, label, recommended: value.recommended === index }))
           : [base]);
-      return { text, options, output: output.name, run: output.run };
+      return { text, options, output: output.name, run: output.run,
+        scope: entry.scoped_option && value.heads ? { option: entry.scoped_option, digest: sha256HexSync(questionHeadSet(value.heads)) } : undefined };
     }
   }
 
   /** Called in the same transaction that queues the person leg on a runner arrival. */
-  fromRun(ticket: string, leg: string, def: Leg, runId: string | null) {
+  fromRun(ticket: string, leg: string, def: Leg, runId: string | null, fallback = false) {
     const question = this.outputQuestion(ticket, def, runId);
     this.exec('DELETE FROM ticket_questions WHERE ticket_id = ?', ticket);
-    if (!def.questionFrom?.length) return;
+    if (question) this.recordVisit(ticket, leg, 'output', runId, question.options);
+    else this.recordVisit(ticket, leg, 'what-next', null, fallback ? legOptions(def) : undefined);
+  }
+
+  /** Queue the person without appending an arrival; the abandoned run's end holds the text. */
+  fromEnd(ticket: string, leg: string, def: Leg, runId: string) {
+    const now = this.c.now();
+    this.exec(`UPDATE ticket_stations SET next_leg = ?, next_source = 'baton', handoff_url = NULL,
+      person_expires_at = ?, changed_at = ? WHERE ticket_id = ?`, leg,
+    def.expires ? now + def.expires.afterS * 1000 : null, now, ticket);
+    this.exec('DELETE FROM ticket_next_legs WHERE ticket_id = ?', ticket);
+    this.exec("INSERT INTO ticket_next_legs (ticket_id, leg, state, ready_since) VALUES (?, ?, 'ready', ?)", ticket, leg, now);
+    this.exec('DELETE FROM ticket_questions WHERE ticket_id = ?', ticket);
+    this.recordVisit(ticket, leg, 'needs-person', runId, legOptions(def));
+    this.c.closeMissingNext(ticket, now);
+    this.c.queued(ticket);
+    this.c.reevaluate(ticket);
+  }
+
+  private recordVisit(ticket: string, leg: string, source: Exclude<QuestionRow['source'], 'posted'>, runId: string | null, options?: PersonOption[]) {
     // History is subject to retention, but question ids must not be reused.
     const [{ visits }] = this.rows<{ visits: number }>(`INSERT INTO person_queue_visits (ticket_id, leg, visits) VALUES (?, ?, 1)
       ON CONFLICT (ticket_id, leg) DO UPDATE SET visits = visits + 1 RETURNING visits`, ticket, leg);
-    if (!question) return;
+    if (!options) return;
     const now = this.c.now();
     const id = `${leg}-${visits}`;
     this.exec(`INSERT INTO ticket_questions (ticket_id, question_id, leg, source, run_id, options_json, posted_at)
-      VALUES (?, ?, ?, 'output', ?, ?, ?)`, ticket, id, leg, runId,
-      JSON.stringify(question.options.map(({ id, reached, grants }) => ({ id, reached, ...(grants ? { grants } : {}) }))), now);
-    logEvent(this.c.store, now, 'question-posted', 'baton', { ticket, question: id, leg, source: 'output' }, ticket);
-    this.c.history.record(ticket, { kind: 'question-posted', leg, run_id: runId, detail: { question: id, source: 'output' } });
+      VALUES (?, ?, ?, ?, ?, ?, ?)`, ticket, id, leg, source, runId,
+      JSON.stringify(options.map(({ id, reached, grants }) => ({ id, reached, ...(grants ? { grants } : {}) }))), now);
+    logEvent(this.c.store, now, 'question-posted', 'baton', { ticket, question: id, leg, source }, ticket);
+    this.c.history.record(ticket, { kind: 'question-posted', leg, run_id: runId, detail: { question: id, source } });
   }
 
   // ── the question a snapshot posts (§4.4, R-BTN-116) ──────────────────────────────────────
@@ -186,7 +213,7 @@ export class Questions {
       const options = q.options ?? [];
       const url = q.url != null && this.c.linkBases(id).some((base) => q.url!.startsWith(base)) ? q.url : null;
       const have = this.rows<QuestionRow>('SELECT * FROM ticket_questions WHERE ticket_id = ?', id)[0] ?? null;
-      if (have?.source === 'output' && have.answered_at == null && have.leg === leg) {
+      if (have && have.source !== 'posted' && have.answered_at == null && have.leg === leg) {
         this.dropped(id, q.id, leg, 'Baton has already built a question for this visit');
         continue;
       }
@@ -331,7 +358,7 @@ export class Questions {
     }
     if (who.by === 'sync' && def.answerSource === 'person') return aside('this leg requires an answer directly from a person');
     const stored = this.rows<QuestionRow>('SELECT * FROM ticket_questions WHERE ticket_id = ?', id)[0] ?? null;
-    if (stored?.source === 'output' && stored.answered_at == null && where.station.next_leg === stored.leg && stored.leg !== leg) {
+    if (stored && stored.source !== 'posted' && stored.answered_at == null && where.station.next_leg === stored.leg && stored.leg !== leg) {
       return aside('a different person leg has a question in force');
     }
     // The row holds one ask at a time; its answer closes the ask it names. A row closed over a
@@ -347,6 +374,8 @@ export class Questions {
     const options = this.optionsOf(g, leg, stored);
     const option = options.find((o) => o.id === value.option);
     if (!option) return bad(`the answer names ${value.option}, which is not one of ${leg}'s options (${options.map((o) => o.id).join(', ')})`);
+    if (scopedOption(def, option.id) && (stored?.leg !== leg || stored.source !== 'output' || where.station.next_leg !== leg
+      || this.outputQuestion(id, def, stored.run_id)?.scope?.option !== option.id)) return bad('the scoped option requires its live question');
     if (value.reached !== '' && value.reached !== option.reached) return bad(`the answer reaches ${value.reached}; ${value.option} chooses ${option.reached}`);
     // §6.4: the answer's id is the question's when one is posted — a person's own answer, which
     // names the option alone, takes it from the stored question rather than repeating it. A
@@ -355,10 +384,8 @@ export class Questions {
     if (stored?.question_id != null && stored.leg === leg && given !== stored.question_id) {
       return bad(`the answer's id ${value.id || '(none)'} is not the posted question's ${stored.question_id}`);
     }
-    // §6.4: where the policy admits it — `inputs.answers: git` — an answer read from git binds;
-    // under `attestation` it does not count (R-BTN-191).
-    if (who.by === 'sync' && this.c.answersFrom(repo) === 'attestation') {
-      this.unapplied(id, leg, { why: 'the policy\'s inputs.answers is attestation: an answer in git does not count (R-BTN-191)' });
+    if (who.by === 'sync' && !this.c.admitsGitAnswer(repo)) {
+      this.unapplied(id, leg, { why: 'the policy admits no sync writer for std:decision@1: an answer in git does not count (R-BTN-191)' });
       return { reached: station };
     }
     // R-BTN-109: the station reached takes the answer as its entry, if it asks for anything.
@@ -437,6 +464,7 @@ export class Questions {
         LEFT JOIN ticket_questions q ON q.ticket_id = s.ticket_id
        WHERE s.person_expires_at IS NOT NULL AND s.person_expires_at <= ?
          AND (q.answered_at IS NULL OR q.leg != s.next_leg)
+         AND EXISTS (SELECT 1 FROM tickets t WHERE t.id = s.ticket_id)
          AND NOT EXISTS (SELECT 1 FROM closed_tickets c WHERE c.ticket_id = s.ticket_id)
        ORDER BY s.ticket_id`, now);
     let fired = 0;
@@ -470,13 +498,7 @@ export class Questions {
    *  would fire the alarm back to back for as long as the hold lasts; its release needs no wake
    *  of its own, only the tick. */
   nextDue(): number | null {
-    return this.rows<{ d: number | null }>(
-      `SELECT MIN(s.person_expires_at) AS d FROM ticket_stations s
-        LEFT JOIN ticket_questions q ON q.ticket_id = s.ticket_id
-       WHERE s.person_expires_at IS NOT NULL AND s.next_leg IS NOT NULL
-         AND (q.answered_at IS NULL OR q.leg != s.next_leg)
-         AND NOT EXISTS (SELECT 1 FROM closed_tickets c WHERE c.ticket_id = s.ticket_id)
-         AND NOT EXISTS (SELECT 1 FROM claims cl WHERE cl.ticket_id = s.ticket_id AND (${HELD_CLAIMS_SQL}))`)[0]?.d ?? null;
+    return this.rows<{ d: number | null }>(NEXT_UNHELD_PERSON_EXPIRY_SQL)[0]?.d ?? null;
   }
 
   // ── the arrival itself ───────────────────────────────────────────────────────────────────
@@ -494,7 +516,8 @@ export class Questions {
       const built = stored?.leg === leg && stored.source === 'output' ? this.outputQuestion(id, g.legs.get(leg)!, stored.run_id) : undefined;
       // For a direct-answer-only leg this ref links the answer to its recorded question, not
       // to any ref the caller supplied. A later leg cannot mistake another run for the ask.
-      const ref = g.legs.get(leg)?.answerSource === 'person' && built ? `question:${built.output}:${built.run}` : undefined;
+      const scope = built?.scope?.option === option.id ? `:${built.scope.digest}` : '';
+      const ref = g.legs.get(leg)?.answerSource === 'person' && built ? `question:${built.output}:${built.run}${scope}` : undefined;
       const answer: DecisionValue = { id: meta.question ?? '', leg, option: option.id, reached: option.reached, answered_by: meta.by, ...(ref ? { ref } : {}) };
       this.exec(`INSERT INTO leg_outputs (ticket_id, leg, run, name, schema, value_json, course_version, leg_version, source, confirmed, recorded_at)
         VALUES (?, ?, ?, 'answer', ?, ?, ?, ?, 'sync', 1, ?)`, id, leg, run, DECISION_TYPE, JSON.stringify(answer), version, g.legs.get(leg)!.version, now);
@@ -518,6 +541,7 @@ export class Questions {
     this.exec(`UPDATE ticket_stations SET station = ?, path = ?, path_len = ?, to_end = ?, next_leg = ?, next_source = 'baton', person_expires_at = ?, changed_at = ?
                WHERE ticket_id = ?`, option.reached, JSON.stringify(path), path.length, g.toEnd.get(option.reached) ?? 0, next[0] ?? null, expiresAt, now, id);
     this.exec('DELETE FROM ticket_next_legs WHERE ticket_id = ?', id);
+    if (g.ends.has(option.reached)) recordTicketClosure(this.c.store, id, option.reached, now);
     for (const name of next) {
       const wait = ticketInputs(this.c.store, id, g, name).wait;
       this.exec(`INSERT INTO ticket_next_legs (ticket_id, leg, state, waiting_on, waiting_since, ready_since) VALUES (?, ?, ?, ?, ?, ?)`,
@@ -546,7 +570,7 @@ export class Questions {
     if (next.length || g.ends.has(option.reached)) this.c.closeMissingNext(id, now);
     this.c.queued(id);
     this.c.reevaluate(id);
-    this.c.dispatch('sync', id);
+    this.c.dispatchSync(id);
   }
 
   // ── records that raise nothing (R-BTN-39) ───────────────────────────────────────────────
@@ -616,6 +640,11 @@ export class Questions {
        WHERE s.next_leg IS NOT NULL AND (q.ticket_id IS NULL OR q.answered_at IS NULL OR q.leg != s.next_leg)
        ${repository === undefined ? '' : 'AND t.repository_id = ?'}
        ORDER BY t.repository_id, s.ticket_id`, ...(repository === undefined ? [] : [repository]));
+    const endRuns = waiting.filter((w) => w.source === 'needs-person' && w.run_id != null).map((w) => w.run_id);
+    const ends = endRuns.length ? new Map(this.rows<{ run_id: string; end_detail: string | null }>(
+      `SELECT l.run_id, c.end_detail FROM json_each(?) r
+       JOIN claim_legs l ON l.run_id = r.value JOIN claims c ON c.id = l.claim_id`, JSON.stringify(endRuns))
+      .map((r) => [r.run_id, r.end_detail])) : null;
     const out: { ticket_id: string; leg: string; asks: string | null; title: string; question_id: string | null; url: string | null; severity: string | null; options: (QuestionOption & { action: string })[]; source: QuestionRow['source'] | null; text?: OwnerQuestion; expires_at?: number }[] = [];
     for (const w of waiting) {
       const g = this.c.graph(w.repository_id, w.course_id);
@@ -628,9 +657,12 @@ export class Questions {
         return { id, reached, action: optionAction(g!, reached),
           ...(shown?.label != null ? { label: shown.label, recommended: shown.recommended } : {}) };
       });
+      const endDetail = w.source === 'needs-person' && w.run_id != null ? ends?.get(w.run_id) : null;
+      const text = built?.text ?? (endDetail != null ? { question: endDetail }
+        : w.source === 'what-next' ? { question: 'what next?' } : undefined);
       out.push({
         ticket_id: w.ticket_id, leg: w.leg, asks: def.asks, title: w.title, question_id: w.question_id, url: w.url, severity: w.severity,
-        options, source: w.source, ...(built ? { text: built.text } : {}),
+        options, source: w.source, ...(text ? { text } : {}),
         ...(w.person_expires_at != null ? { expires_at: w.person_expires_at } : {}),
       });
     }

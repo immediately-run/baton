@@ -3,7 +3,7 @@
 // Must hold: with no CI token and no BATON_SYNC_TOKEN — the laptop's run — `syncMain` signs with
 // the flag's key, which is an ed25519 key ssh-keygen made on disk (not one of the harness's
 // WebCrypto keys), and the local host reads that key as its sync credential and the board lands;
-// an unregistered key is refused `unauthenticated` and a key in the mirror role `forbidden`, each
+// an unregistered key is refused `unauthenticated` and a retired key is also unauthenticated, each
 // before any board is posted; a key registered for another repository signs this checkout's sync
 // and the board lands under that repository, never this checkout's (its credential names the
 // repository it acts for, R-BTN-93), and the repository it serves lists the tickets. Node only: it
@@ -16,8 +16,11 @@ import { join } from 'node:path';
 import { call as hostCall } from '#host';
 import { initMain, parseSyncArgs, syncMain, type SyncArgs } from '../../src/defaults/cli';
 import { envAuth } from '../../src/runner/api';
-import { ORIGIN, rows, setClock, syncToken, withCore } from '../helpers';
+import { apiKeyCall, keyCall, makeApiKey, ORIGIN, rows, setAdminKeys, setClock, setHumanKeys, syncToken, withCore } from '../helpers';
+import { makeKey, sshsig } from '../lib/sshKeys';
+import { COOPERATIVE } from '../../src/core/policy';
 import { githubFake } from '../githubFake';
+import { seedRetiredMirrorKey } from '../lib/retiredMirrorFixture';
 
 // The harness's clock: the real one, less a minute. `syncMain` signs with the system clock (the
 // stub runs under the real one), so the two must agree within the signature window — 5 minutes —
@@ -41,7 +44,7 @@ function keyPair(dir: string, name: string): { file: string; publicKey: string; 
 
 /** Register a sync key for `repository` in `role`: the registry's own route, the fingerprint made
  *  as production makes it (`baton admin repo add --sync-key`, R-BTN-93). */
-async function addSyncKey(publicKey: string, repository: string, role: 'sync' | 'mirror' = 'sync'): Promise<string> {
+async function addSyncKey(publicKey: string, repository: string, role: 'sync' = 'sync'): Promise<string> {
   return withCore((c) => c.registry.addSyncKey(repository, publicKey, role, 'admin:test', []));
 }
 
@@ -127,6 +130,83 @@ function firstSignedCall(key: string): Promise<{ status: number; json: Record<st
 }
 
 describe('S-BTN-156 a board posted by a sync key', () => {
+  it('an owner adds a key that posts a board, then revokes it with confirmation', async () => {
+    const admin = await makeKey('ssh-ed25519', 'admin');
+    const owner = await makeKey('ssh-ed25519', 'owner');
+    await setAdminKeys(admin);
+    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+    const key = keyPair(scratch, 'owned-sync');
+    const path = '/v1/owner/docs/sync-keys';
+    expect(await keyCall(owner, path, { public_key: key.publicKey, role: 'sync' })).toMatchObject({ status: 200, json: { fingerprint: key.fingerprint } });
+    expect(await signedSync(key.file)).toBe(0);
+    expect(await boardOf()).toEqual([{ id: 'docs:T-1' }]);
+    const revoke = `${path}/${encodeURIComponent(key.fingerprint)}/revoke`;
+    expect((await keyCall(owner, revoke, {})).json.code).toBe('confirm-required');
+    expect((await firstSignedCall(key.file)).status).toBe(200);
+    expect((await keyCall(owner, revoke, { confirm: true })).status).toBe(200);
+    expect((await firstSignedCall(key.file)).json.code).toBe('unauthenticated');
+  });
+
+  it('refuses other arenas, conflicting roles, and non-signing or break-glass principals', async () => {
+    const [admin, owner, other, root] = await Promise.all(['admin', 'owner', 'other', 'break-glass'].map((name) => makeKey('ssh-ed25519', name)));
+    const api = await makeApiKey();
+    await setAdminKeys(admin);
+    await setHumanKeys(root);
+    for (const [id, keys] of [['docs', [owner.publicKey, api.line]], ['baton', [other.publicKey]]] as const) {
+      expect((await keyCall(admin, '/v1/admin/repositories', { id, owner_keys_add: keys })).status).toBe(200);
+    }
+    const key = keyPair(scratch, 'scoped-sync');
+    const body = { public_key: key.publicKey, role: 'sync' };
+    const path = '/v1/owner/docs/sync-keys';
+    const revoke = `${path}/${encodeURIComponent(key.fingerprint)}/revoke`;
+    expect((await keyCall(other, path, body)).json.code).toBe('forbidden');
+    expect((await keyCall(root, path, body)).json.code).toBe('unauthenticated');
+    expect((await keyCall(owner, path, { ...body, role: 'runner' })).json.code).toBe('invalid-params');
+    expect((await keyCall(owner, path, { ...body, role: 'mirror' })).json.code).toBe('invalid-params');
+    for (const held of [owner, admin]) {
+      expect((await keyCall(owner, path, { ...body, public_key: held.publicKey })).json.code).toBe('conflict');
+    }
+    expect((await keyCall(owner, path, body)).status).toBe(200);
+    expect((await keyCall(other, path, body)).json.code).toBe('forbidden');
+    expect((await keyCall(other, `/v1/owner/baton/sync-keys/${encodeURIComponent(key.fingerprint)}/revoke`, { confirm: true })).json.code).toBe('not-found');
+    expect((await apiKeyCall(api.key, revoke, { confirm: true })).json.code).toBe('forbidden');
+    expect((await apiKeyCall('bmcp_unregistered', revoke, { confirm: true })).json.code).toBe('unauthenticated');
+    expect((await firstSignedCall(key.file)).status).toBe(200);
+  });
+
+  it('keeps standalone human-only and host break-glass keys out of the sync role', async () => {
+    const [admin, owner, root, human] = await Promise.all(['admin', 'owner', 'break-glass', 'human'].map((name) => makeKey('ssh-ed25519', name)));
+    await setAdminKeys(admin);
+    await setHumanKeys(root);
+    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+    const signature = await sshsig(root, new TextEncoder().encode(human.publicKey.trim()), 'baton-human-keys@1');
+    expect((await keyCall(root, '/v1/human-keys', { public_key: human.publicKey, signature: btoa(String.fromCharCode(...signature)) })).status).toBe(200);
+
+    for (const key of [root, human]) {
+      const credential = { public_key: key.publicKey, role: 'sync' };
+      expect((await keyCall(owner, '/v1/owner/docs/sync-keys', credential)).json.code).toBe('conflict');
+      expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', sync_keys_add: [credential] })).json.code).toBe('conflict');
+      expect(await withCore((c) => c.registry.syncKey(key.fingerprint))).toBeNull();
+    }
+  });
+
+  it('uses the membership approver list for both add and revoke', async () => {
+    const [admin, owner, approver] = await Promise.all(['admin', 'owner', 'approver'].map((name) => makeKey('ssh-ed25519', name)));
+    await setAdminKeys(admin);
+    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey, approver.publicKey] })).status).toBe(200);
+    const version = await withCore((c) => c.policies.current('docs')?.version ?? 0);
+    const policy = { ...COOPERATIVE, approvers: { ...COOPERATIVE.approvers, members: [`key:${approver.fingerprint}`] } };
+    expect((await keyCall(owner, '/v1/owner/docs/policy', { base_version: version, policy }, 'PUT')).status).toBe(200);
+    const key = keyPair(scratch, 'approved-sync');
+    const path = '/v1/owner/docs/sync-keys';
+    const add = { public_key: key.publicKey, role: 'sync' };
+    const revoke = `${path}/${encodeURIComponent(key.fingerprint)}/revoke`;
+    expect((await keyCall(owner, path, add)).json.code).toBe('forbidden');
+    expect((await keyCall(approver, path, add)).status).toBe(200);
+    expect((await keyCall(owner, revoke, { confirm: true })).json.code).toBe('forbidden');
+    expect((await keyCall(approver, revoke, { confirm: true })).status).toBe(200);
+  });
+
   it('a registered sync key posts the board from a laptop, one flag, no CI and no bearer', async () => {
     const key = keyPair(scratch, 'sync');
     // The registration's own fingerprint is the one ssh-keygen gives the file the CLI signs with:
@@ -203,14 +283,13 @@ describe('S-BTN-156 a board posted by a sync key', () => {
     expect(await boardOf()).toEqual([]);
   });
 
-  it('a key in the mirror role is refused at the sync’s route', async () => {
+  it('a stored retired key cannot authenticate as a sync key', async () => {
     await later();
     const key = keyPair(scratch, 'mirror');
-    await addSyncKey(key.publicKey, 'docs', 'mirror');
+    await seedRetiredMirrorKey(key, 0);
     const refused = await firstSignedCall(key.file);
-    expect(refused.status).toBe(403);
-    expect(refused.json.code).toBe('forbidden');
-    expect(String(refused.json.message)).toContain('mirror');
+    expect(refused.status).toBe(401);
+    expect(refused.json.code).toBe('unauthenticated');
     expect(await signedSync(key.file)).toBe(1);
     expect(await boardOf()).toEqual([]);
   });

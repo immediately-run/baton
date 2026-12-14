@@ -1,0 +1,91 @@
+---
+id: B-606
+status: available
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: "B-606 — The runner checks a snapshot's ancestry and masks its own secrets: B-299's code phase"
+depends_on: []
+order: 1115
+project: baton
+description: Builds what B-299 ruled and did not build. baton runner start refuses a snapshot off the default branch, and the runner secret and its Baton credentials are masked in a leg and kept out of every child.
+---
+
+**Brief:** the owner, 2026-12-13, in a Claude Code session on bering, approved filing a ticket for
+the unbuilt part of B-299 and making B-186, B-472 and B-23 wait for it. Baton closed B-299 at
+`merged` when its spec PR ([#339](https://github.com/immediately-run/baton/pull/339)) landed on
+2026-11-25; its code phase was not built, so a ticket that waits on B-299 waits on nothing.
+
+**Spec:** [BATON_SPEC §8.4](../spec/BATON_SPEC/08-runners.md#sec-8-4)
+([R-BTN-143](../spec/BATON_SPEC/08-runners.md#sec-8-4): a runner runs only code the default branch
+holds; [R-BTN-144](../spec/BATON_SPEC/08-runners.md#sec-8-4): a leg's environment and what is
+masked), [§9.4](../spec/BATON_SPEC/09-claims.md#sec-9-4) (the end reasons),
+[§15](../spec/BATON_SPEC/15-verification.md#sec-15)
+([S-BTN-118](../spec/BATON_SPEC/15-verification.md#scenarios),
+[G-BTN-138](../spec/BATON_SPEC/15-verification.md#gates)).
+
+**Depends on:** none. **Related:** [B-299](B-299.mdx) (the owner's rulings of 2026-11-23, rows 1, 2
+and 5, and the plan this ticket carries out); B-46 (class 3, the off-branch condition, credential
+scoping); B-504 (class 4); B-451 (tickets wrongly at `merged`).
+
+**Not needed:** B-299 — this ticket is its code phase, and Baton has closed it.
+
+**Not needed:** B-46 — it keeps the off-branch condition and credential scoping, which this builds without.
+
+**Not needed:** B-57 — it keeps the off-branch sync want, which this builds without.
+
+### Why
+
+B-186 pushes a failed leg's checkout, B-472 writes failure records to disk and B-23 copies a leg's
+output to shared storage. Each needs the runner's own secrets masked first. A claim's snapshot is
+also run unchecked: only `baton leg replay` tests its ancestry.
+
+### What to build
+
+Read on `main` on 2026-12-13 (509e40f2f). B-299's line numbers are older; find each place again.
+
+1. **The ancestry check (B-299's row 1, plan item 2).** Before `baton runner start` reads any file at
+   a claim's `snapshot_sha`, it makes the check `src/runner/replay.ts` makes, against its own ref of
+   the registered default branch. It fetches once on failure, then ends `released:off-branch`, having
+   read nothing there. `off-branch` joins the release end reasons and is not a failed attempt.
+2. **The runner's Baton credentials stay out of steps (row 2, plan item 3).** Partly there:
+   `baseEnv()` in `src/runner/claimRun.ts` leaves `BATON_KEY`, `BATON_KEY_FILE` and `BATON_TOKEN`
+   out of a session's environment, though R-BTN-144 still calls this not built. Check every other
+   child the runner starts for the same leak, hand the credential explicitly to one that needs it,
+   and list each in the PR. Then correct R-BTN-144.
+3. **Masking classes 1 and 2 (row 5).** Add the runner secret and the runner's Baton credentials, the
+   content of the key file among them, to the leg's mask set through the existing inputs
+   (`secretValues`, `maskEnv`). Do not change the masker in `src/runner/mask.ts`: the owner's
+   condition on row 5.
+4. **The spec, in the same PR.** R-BTN-143 and R-BTN-144 name B-299 as the builder of these parts.
+   Mark them built as each lands, and leave what is B-46's, B-57's and B-504's.
+
+### Exit criteria
+
+- [ ] S-BTN-118 has a test: a claim whose snapshot is off the default branch ends
+      `released:off-branch`, reads nothing at that commit and is not a failed attempt; a commit that
+      arrives with the one fetch passes.
+- [ ] A test shows that a leg printing its environment sees none of the three variables, and that the
+      runner's later requests still authenticate.
+- [ ] A test shows the runner secret and the content of the key file masked in a leg's output.
+- [ ] R-BTN-143 and R-BTN-144 say what is built and name no closed ticket as a builder.
+
+### Trust
+
+New inputs: none. The ticket narrows what existing ones can do. `snapshot_sha` comes from a board
+post, and the runner checks it against a ref it fetched itself. Removing a variable or masking a
+value does not stop a leg from reading a key file or the runner's state file that its user can open;
+R-BTN-144 says so and keeps saying so.
+
+### Invariants
+
+- [R-BTN-143](../spec/BATON_SPEC/08-runners.md#sec-8-4) and
+  [G-BTN-138](../spec/BATON_SPEC/15-verification.md#gates): a runner reads nothing at a commit off the
+  default branch. Replay's check is unchanged.
+- [R-BTN-144](../spec/BATON_SPEC/08-runners.md#sec-8-4): no session inherits the runner's Baton
+  credentials. The runner's own later requests keep working.
+
+## Status
+
+_filed 2026-12-13._

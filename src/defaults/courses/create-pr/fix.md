@@ -61,8 +61,9 @@ pre-merge gate. The next review still waits for CI.
   body. It is a claim for reviewers to weigh, not a ruling on Baton's record; a change to the
   spec still needs the owner's PR.
 - **If the tool is unavailable or denied, or the question is cancelled or dismissed.** Do not
-  ask through another channel. Note the open question in the PR body and proceed with the
-  reading the spec supports best.
+  ask through another channel or proceed on a guess. Push any finished work, then exit 0 with
+  `needs-person <question>` as the last line. Give a self-contained question on one line;
+  Baton shows its first 200 characters with the course's options.
 - **If the question is still open and nobody answers.** Do not abandon it early. Wait until
   the leg's `deadline_s`: Baton takes the claim back (R-BTN-90), and the retry policy routes
   the failed attempt and offers the ticket again if retries remain (R-BTN-122).
@@ -136,6 +137,10 @@ child. The command inherits the parent's order or uses the median of ranked open
 
 ## Do not
 
+- In Baton ticket PRs, do not run `node scripts/write-standard-sources.mjs` to regenerate bundles
+  or commit regenerated `.baton/courses/**` files. Resolve generated-file conflicts by taking
+  the default branch's bytes (or deletion). The owner lands the separate bundle refresh PR;
+  runner behavior carried by the bundles changes when that refresh lands, not when this PR lands.
 - A leg never edits a file another ticket's leg may edit — no CHANGELOG, no index, no
   aggregate; a release note belongs in the PR body.
   Two edits are allowed, and only where one of the repository's own checks requires them of this

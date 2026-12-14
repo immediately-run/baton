@@ -27,10 +27,9 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose trusted runners that hold the only credential for a sensitive leg's action, re-check its attestations against Baton's record and trust Baton (R-BTN-182, R-BTN-189).
 - Chose capabilities (§6.6 rule 4, R-BTN-121, R-BTN-174) over an ordered tier ladder to send a ticket to particular runners.
 - Chose provenance alone, each ticket served with who last pushed its body, over a `control-changed` notice (R-BTN-194, R-BTN-66).
-- Chose to verify no commit signature anywhere: who may land a path is the policy's, and who wrote one is the forge's pusher record (R-BTN-66, R-BTN-133, R-BTN-194, R-BTN-107).
+- Chose forge and policy controls for who may land a path, and an owner-signed record for authority over a ticket's brief (R-BTN-66, R-BTN-133, R-BTN-194, R-BTN-107).
 - Chose to make a break-glass change visible as an `out-of-course` finding, refusing nothing, and only where the policy protects control paths (§12.9).
 - Chose the policy knob `repos.unlisted` over one rule for every arena: a `cooperative` arena resolves `repos:` by name, a `protected` one reaches only its list (R-BTN-140, R-BTN-188).
-- Chose to run checks only on the config repository's own branches over a sandbox for forks' code (R-BTN-114).
 - Chose to answer a `baton.*` condition only through Baton's own authenticated surfaces, never a delegated key, and to count from Baton's own traversal record (R-BTN-163, R-BTN-63).
 - Chose no core default timers: timers are the course's (R-BTN-167).
 - Chose to keep dependencies within one arena (R-BTN-120).
@@ -95,12 +94,12 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose a blocked edge (`released:blocked`, no attempt spent) over a `blocked` station or treating capacity as an error (R-BTN-126).
 - Chose a leg's capability block as a request the runner confirms with that capability's own check, run outside the leg, over trusting the leg's report (R-BTN-126, R-BTN-121, R-BTN-76).
 - Chose one `requires` per leg, stored as blocks and answered by `baton leg why`, with one primitive per kind of prerequisite (R-BTN-120, R-BTN-132).
-- Chose `not_before` written to git, schedules in leg scripts and recurring jobs as series of child tickets; a duration Baton measures is a timer (R-BTN-89, R-BTN-167).
+- Chose `not_before` written to git, schedules in leg scripts and recurring work as series of child tickets; a duration Baton measures is a timer (R-BTN-89, R-BTN-167). [Decision 2 of the Baton-born tickets proposal](../proposals/baton-born-tickets.md#12-decisions) replaces the series design when [step 2](../proposals/baton-born-tickets.md#13-order-of-building) lands.
 - Chose, under `cooperative`, to carry no mechanism whose only purpose is to catch a pusher going round Baton's record; under `protected` that record is a boundary (R-BTN-39, R-BTN-46, R-BTN-66).
 - Chose the course file to travel with every sync over a hash with the body only on change (R-BTN-69).
 - Chose owner state exported and imported, not mirrored to git, where agents could change it (R-BTN-88).
 - Chose one Baton per team at a stated, load-tested envelope over sharding (R-BTN-87).
-- Chose `position-disagrees` listed on the Sync screen only and fired, for a store with no coordinator, on every posted `available` past the start, read from `display.status` (R-BTN-85, R-BTN-33).
+- Chose for Baton to close tickets in stores that name it, without a write to Git (R-BTN-74).
 - Chose a resume record's `branches` and `prs` read by core for the history read, over serving the records whole for the CLI to prune (R-BTN-50, R-BTN-24).
 - Chose to prune a purged ticket's claims, legs and activities with the ticket's retention over keeping every claim forever (R-BTN-149).
 - Chose to test a live runner by one indexed range over its lease, never a read of every session (R-BTN-9, R-BTN-3).
@@ -113,7 +112,7 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose retries as the built-in default handler of `error` over a retry course (R-BTN-122).
 - Chose per-leg retry policies bounded by the owners' default, ceiling and floor, a backoff being a prerequisite, over per-arena policies (R-BTN-122).
 - Chose a deadline enforced by a release and then a fence, a timeout being a failed attempt, over stopping a runner from Baton (R-BTN-90, R-BTN-167).
-- Chose one outbox for git writes and ticket-store writes, delivered by runners, over a git credential in Baton or a courier key role (R-BTN-171, R-BTN-115).
+- Chose one outbox for git writes and ticket-store writes, delivered by runners, over a git credential in Baton or a courier key role (R-BTN-171).
 - Chose that Baton holds no acting credential: the sync want is the one trigger, and Baton's workflow dispatch, its App key and trigger tokens go once runners poll (R-BTN-94, §12.7).
 - Readings are authenticated attestations about resource instances, served to courses for advice (R-BTN-76, R-BTN-181).
 - Chose two resource scopes, `service` and `account`, over `runner` and `host` scopes and an administrator's overriding reading (R-BTN-76, R-BTN-40).
@@ -135,7 +134,6 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose a scheduling version that telemetry does not move, a per-runner in-memory memo of "nothing eligible" bounded by a clock deadline, indexed matching sets and one rebuildable candidate projection, over a runner-by-ticket eligibility matrix or stored dashboard copies (R-BTN-196, R-BTN-61).
 - Chose sessions that report moves to their runner over sessions holding a claim credential (R-BTN-106).
 - Chose one executor seam, a versioned module the runner's host picks, over a closed list of isolation modes or an arena-selected hook (R-BTN-107).
-- Chose a check leg's withheld credentials as the capability `checks:withheld-credentials`, which only an executor's `provides` can declare (R-BTN-114, R-BTN-121, R-BTN-107).
 - Chose a leg's agent command as the first present of the arena's per-leg setting, the course's per-leg `agent_command`, the arena's top-level `agent_command` and the `--harness` fill (R-BTN-131).
 - Chose a runner that refreshes a filling session under the same claim over losing the lease (R-BTN-123).
 - Chose stopping a leg through the authenticated release path over control from a viewer's stream (R-BTN-119).
@@ -158,7 +156,7 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose loopback binding by default for the local host, TLS being the operator's (R-BTN-158).
 - Chose GitLab Developer (30) as the role that can push (R-BTN-139).
 - Chose `pusher` as the one word for a forge author whose words count, `trusted` being the leg property's (R-BTN-139, R-BTN-182, R-BTN-192).
-- Chose a Quint model checked on the author's machine and against every scenario's trace over hosted CI or tests alone (R-BTN-68).
+- Chose scenarios, real-core property tests, fake-forge course tests and contract checks over a checked model. New concurrency protocols start with a design-time model that is never a gate (R-BTN-68).
 - Chose driven, fake-clock integration scenarios in every behaviour change over unit tests alone (R-BTN-29–R-BTN-31).
 - Chose capabilities matched by name, a leg requiring capability needs and a runner's host resolving its keys, tools, models and machine to the needs it declares, over a capability ontology and route choices evaluated in core (R-BTN-174, R-BTN-98).
 - Chose a capacity on a capability, its seats stored when a leg starts, over seats on resource instances and a `host` resource scope (R-BTN-178, R-BTN-121).
@@ -173,8 +171,7 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose, under a policy admitting no `sync` arrival, a fact reader, the merge runner reading a closed set of forge facts, over an owner's confirmation per human action (R-BTN-192).
 - Chose to mask every kept variable whose name looks like a credential's, besides those the runner knows and those `mask_env` lists, over a list alone (R-BTN-144).
 - Chose an administrator's confirmed fence clear over bounding `fence_deadline` (R-BTN-19).
-- Chose `baton request` to decide between a push and a PR by the forge's answer, on a side branch outside every `branch_pattern` (R-BTN-131, R-BTN-180).
-- Chose `timed_out`, and no `neutral` at all, for a check command's timeout or `exec` error (R-BTN-114).
+- Chose `baton ticket request` to decide between a push and a PR by the forge's answer, on a side branch outside every `branch_pattern` (R-BTN-131, R-BTN-180).
 - Chose a two-step sign-in bind, the code's row previewed before an explicit yes, over one call that binds at once (R-BTN-155).
 - Chose a final retirement that ends everything scoped to the arena and never re-registers its id, over a reversible flag (R-BTN-47).
 - Chose process guards in the ticket commands and checks over reviewers catching the same faults round by round (R-BTN-74, R-BTN-31).

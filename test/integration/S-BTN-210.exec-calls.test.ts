@@ -230,7 +230,6 @@ export async function handoff(ctx) { note(ctx, 'handoff'); return 'https://examp
         expect(brief).not.toHaveProperty('check');
         expect(brief).not.toHaveProperty('claim_id');
         expect(brief).not.toHaveProperty('nonce');
-        expect(brief).not.toHaveProperty('forgeProof');
       }
       // …and its run and close are wrapper calls in that session: `node <wrapper> <call> <script>`.
       for (const r of runIds) {

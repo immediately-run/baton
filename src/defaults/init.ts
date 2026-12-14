@@ -4,12 +4,12 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { DEFAULT_URL } from '../client/config.mjs';
 import { HARNESS_ADAPTERS, selectHarness } from '../runner/harness';
-import { DEFAULT_BRANCH_PATTERN, DEFAULT_CREATE_PR_REVIEW_ROUNDS, REVIEW_DEFAULTS_PATH } from './course-pr';
+import { DEFAULT_BRANCH_PATTERN } from './course-pr';
 import { parseSource, printSource, unpinnedWarning } from './course-source';
 import { isSourceBranch } from '../core/validate';
 import { DEFAULT_FORGE } from '../core/forges';
 import { DEFAULT_COURSE, builtIn, scaffoldable, type BuiltIn } from './courses';
-import { cliPin, cliSelf, cliVersion, courseEntry, courseFileText, parsePin, sameRepo, type BatonJson, type CourseEntry } from './repo-source';
+import { cliPin, cliSelf, cliVersion, courseFileText, parsePin, sameRepo, type BatonJson, type CourseEntry } from './repo-source';
 import { OVERRIDE_SUFFIX } from './stub-config';
 import { instructionsOf, overrideSource, requireCleanStubInputs, runnerLegs, standardSourceFiles, stubBytes, wrapperExample, WRAPPER_EXAMPLE, writeStub, writeWrapper } from './stubs';
 import { resolveSource } from './sync';
@@ -17,7 +17,7 @@ import { courseFiles, coursePath, isOverride } from './course-tree';
 import { git, gitText } from './git.mjs';
 
 const gitRaw = (root: string, ...args: string[]): string => git(root, args);
-import { dibberConfig, dibberPinNote } from './dibber';
+import { dibberConfig, dibberPinNote, readDibberConfig, storeSettings } from './dibber';
 import { readSettingsJson, readTicketSettings } from './tickets-config';
 import { PAGE_NAME, ticketsPage } from './tickets-page';
 
@@ -47,7 +47,7 @@ function treeFiles(dir: string, rel = ''): Map<string, Buffer | null> {
 }
 
 /** `baton repo init --check` (B-281, re-scoped to B-139 by the owner, 2026-11-26): read-only,
- * it loads, writes and runs nothing. (a) Each committed `.baton/courses/standard-<id>/` source
+ * it runs no repository code and writes nothing in the home. (a) Each committed `.baton/courses/standard-<id>/` source
  * tree must be what this checkout builds. (b) Each sourced standard course's home directory may
  * hold only overrides (R-BTN-134): any other file is a home copy the sync refuses, reported as
  * differing from its source or as an identical copy `--prune` removes. (b) compares only with the
@@ -57,13 +57,52 @@ async function checkStubs(root: string, settings: BatonJson | null, named: strin
   const trees = nonDirectory(root, '.baton/courses') || !existsSync(courses) ? []
     : readdirSync(courses, { withFileTypes: true }).filter((e) => e.name.startsWith('standard-') && (named == null || e.name === `standard-${named}`));
   const sourced = (settings?.courses ?? []).filter((c) => c.source != null && (named == null || c.id === named));
+  let failed = false;
+  const report = (line: string) => { failed = true; log(`baton: ${line}`); };
+
+  // B-428 (S-BTN-43): recognize the retired file only to tell the owner how to migrate.
+  const createPr = coursePath('create-pr');
+  const retired = ['review', 'defaults.json'].join('-');
+  if ((named == null || named === 'create-pr') && !nonDirectory(root, createPr) && lstatSync(join(root, createPr, retired), { throwIfNoEntry: false })) {
+    const source = sourced.find((c) => c.id === 'create-pr')?.source;
+    const path = source ? `course.json in ${source}` : `${createPr}/course.json`;
+    const notice = `${createPr}/${retired} is obsolete — `;
+    let scratch: string | undefined;
+    try {
+      let text: string | undefined;
+      if (source) {
+        scratch = mkdtempSync(join(tmpdir(), 'baton-check-source-'));
+        text = (await resolveSource('create-pr', source, scratch, undefined, log)).graph;
+      } else {
+        const stat = lstatSync(join(root, path), { throwIfNoEntry: false });
+        if (stat && !stat.isFile()) throw new Error('not a regular file');
+        if (stat) text = readFileSync(join(root, path), 'utf8');
+      }
+      const graph = text === undefined ? undefined : JSON.parse(text);
+      if (text !== undefined && (!graph || typeof graph !== 'object' || Array.isArray(graph))) throw new Error('not a JSON object');
+      const review = graph?.legs?.review;
+      const limit = review?.max_runs;
+      if (typeof limit === 'number' && Number.isInteger(limit) && limit >= 1) {
+        report(`${notice}it can be deleted`);
+      } else if (review != null && Object.hasOwn(review, 'max_runs')) {
+        report(`${notice}repair legs.review.max_runs in ${path} to an integer of at least 1${source ? ' and update the source if pinned' : ''} before deleting it`);
+      } else {
+        report(notice + (source
+          ? `move rounds into legs.review.max_runs in ${path} and update the source if pinned before deleting it; do not add a home copy`
+          : `copy rounds into legs.review.max_runs in ${path} before deleting it`));
+      }
+    } catch (e) {
+      report(`${notice}cannot read ${path} (${(e as Error).message}); repair or resolve that graph and verify or move its review cap before deleting the retired file`);
+    } finally {
+      if (scratch) rmSync(scratch, { recursive: true, force: true });
+    }
+  }
   if (!trees.length && !sourced.length) {
+    if (failed) return 1;
     log(`baton: nothing to check: no .baton/courses/standard-${named ?? '<id>'}/ source tree and no sourced course${named ? ` named ${named}` : ''} in .baton/baton.json`);
     return 1;
   }
   requireCleanStubInputs();
-  let failed = false;
-  const report = (line: string) => { failed = true; log(`baton: ${line}`); };
 
   // (a) The committed source trees, against this checkout's build.
   for (const t of trees) {
@@ -102,6 +141,7 @@ async function checkStubs(root: string, settings: BatonJson | null, named: strin
     if (!existsSync(join(root, rel))) continue;
     const source = await standardSourceFiles(b);
     for (const [path, bytes] of treeFiles(join(root, rel))) {
+      if (c.id === 'create-pr' && path === retired) continue; // Already reported with migration instructions.
       if (bytes !== null && isOverride(path)) { overrides++; continue; }
       const expected = source.get(path);
       if (bytes === null) report(`${rel}/${path} is not a regular file — not an override of ${c.source}`);
@@ -246,9 +286,6 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
   /** One standard course's files; `rewrite` rewrites Baton's (the course file, the leg scripts). */
   const scaffold = async (bi: BuiltIn, rewrite: boolean): Promise<void> => {
     await put(`.baton/courses/${bi.id}/course.json`, (abs) => writeFileSync(abs, courseFileText(bi)), rewrite);
-    if (bi.id === 'create-pr') {
-      await put(REVIEW_DEFAULTS_PATH, (abs) => writeFileSync(abs, `${JSON.stringify({ rounds: DEFAULT_CREATE_PR_REVIEW_ROUNDS }, null, 2)}\n`), rewrite);
-    }
     for (const leg of runnerLegs(bi)) {
       // Each stub is bundled with its `close`, so it imports nothing the runner's scratch copy lacks.
       await put(`.baton/courses/${bi.id}/legs/${leg}.mjs`, async (abs) => writeFileSync(abs, await stubBytes(bi, leg)), rewrite);
@@ -264,14 +301,7 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
     // An entry whose source names another course than its id is the sync's to refuse, not init's to move.
     return src.pinned && sameRepo(src, self) && src.ref !== self.sha && [c.id, `standard-${c.id}`].includes(src.course) && builtIn(c.id) != null;
   };
-  const moveSource = (c: CourseEntry): CourseEntry => {
-    const source = sourceOf(c.id)!;
-    if (c.id !== 'create-pr') return { ...c, source };
-    const { min_worker_version, ...rest } = c;
-    const min_runner_version = Math.max(2, c.min_runner_version ?? min_worker_version ?? c.version);
-    return { ...rest, source, version: Math.max(builtIn(c.id)?.version ?? 1, c.version), min_runner_version,
-      step_kinds: [...new Set([...(c.step_kinds ?? []), ...Object.keys(builtIn(c.id)!.course.legs)])] };
-  };
+  const moveSource = (c: CourseEntry): CourseEntry => ({ ...c, source: sourceOf(c.id)! });
   /** The sources name this CLI's repository at its commit, whose registry writes the files; a
    * workflow pinned to another repository or commit would run a CLI that refuses them
    * (checkSource). So a --pin that differs is refused — before any write — whenever the courses
@@ -304,7 +334,7 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
   }
   const pinSource = sourceOf(b.id);
   const selected = pinSource && sourceBranch !== null ? printSource({ ...parseSource(pinSource), ref: sourceBranch }) : pinSource;
-  const entry = { ...courseEntry(b), ...(!ownCourse && selected ? { source: selected } : {}) };
+  const entry = { id: b.id, ...(!ownCourse && selected ? { source: selected } : {}) };
   let settings: BatonJson;
   let changed: string | null = null;
   let commandMoved = false;
@@ -348,7 +378,7 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
     if (chosen === 'echo' && agentCommand !== 'echo') {
       throw new Error('baton repo init refuses to write the no-op agent_command "echo" — pass --agent opencode or --agent claude-code for a real command, or --agent-command echo to name the stub explicitly');
     }
-    settings = { baton_url: process.env.BATON_URL ?? DEFAULT_URL, items: 'tickets', default_course: b.id, repos: {}, agent_command: chosen, courses: [entry] };
+    settings = { baton_url: process.env.BATON_URL ?? DEFAULT_URL, default_course: b.id, repos: {}, agent_command: chosen, courses: [entry] };
   }
   refusePin(settings.courses ?? []);
   if (changed) log(changed);
@@ -375,34 +405,25 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
   }
   writeWorkflow();
   await put('tickets/README.md', (abs) => writeFileSync(abs, '# Tickets\n\nOne `*.md` file per ticket; `baton repo init` wrote this directory.\n'));
-  // B-112: the conventions page, the same text in every repository — written again whenever it
-  // has drifted, like the course files, since it is Baton's (its settings are read where it lands).
-  const pagePath = join(root, (settings.items ?? 'tickets').replace(/\/$/, ''), PAGE_NAME);
-  const page = ticketsPage(readTicketSettings(root, root));
-  if (!existsSync(pagePath) || readFileSync(pagePath, 'utf8') !== page) {
-    await put(relative(root, pagePath), (abs) => writeFileSync(abs, page), true);
-    log(`baton: ${relative(root, pagePath)} — how tickets work in this repository, generated`);
-  }
   // B-326: Dibber writes the ticket files, with Baton as its coordinator — `.dibber/config.json`
   // beside `.baton/baton.json`, what is missing added, no value it holds overwritten.
   const dibberPath = join(root, '.dibber', 'config.json');
-  let dibberExisting: Record<string, unknown> | null = null;
-  if (existsSync(dibberPath)) {
-    try {
-      const parsed: unknown = JSON.parse(readFileSync(dibberPath, 'utf8'));
-      if (parsed == null || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('not a JSON object');
-      dibberExisting = parsed as Record<string, unknown>;
-    } catch (e) {
-      throw new Error(`.dibber/config.json is not a settings object (${(e as Error).message}) — fix or remove it, then run baton repo init again`);
-    }
-  }
-  const dibber = dibberConfig(dibberExisting, readTicketSettings(root, root), cliVersion());
+  const dibberExisting = readDibberConfig(root);
+  const dibber = dibberConfig(dibberExisting, storeSettings(null, settings), cliVersion());
   if (dibber.changed.length) {
     mkdirSync(dirname(dibberPath), { recursive: true });
     writeFileSync(dibberPath, `${JSON.stringify(dibber.config, null, 2)}\n`);
     log(`baton: .dibber/config.json — ${dibberExisting ? `added ${dibber.changed.join(', ')}` : 'written'}: Dibber writes the ticket files, Baton gives their ids (coordinator)`);
   }
   for (const d of dibber.disagrees) log(`baton: .dibber/config.json kept — its ${d}`);
+  // B-112: generate the page from the same settings the CLI now reads.
+  const ticketSettings = readTicketSettings(root, root);
+  const pagePath = join(root, (ticketSettings.items ?? 'tickets').replace(/\/$/, ''), PAGE_NAME);
+  const page = ticketsPage(ticketSettings);
+  if (!existsSync(pagePath) || readFileSync(pagePath, 'utf8') !== page) {
+    await put(relative(root, pagePath), (abs) => writeFileSync(abs, page), true);
+    log(`baton: ${relative(root, pagePath)} — how tickets work in this repository, generated`);
+  }
   const dibberPin = dibberPinNote(readSettingsJson(root));
   if (dibberPin != null) log(`baton: ${dibberPin}`);
   // B-95: the worked example of a leg wrapper, there to be copied and named; a repository already
@@ -425,7 +446,7 @@ async function pruneCourses(root: string, courses: CourseEntry[], log: (line: st
         readdirSync(join(root, dirname(p)), { withFileTypes: true }).some((e) => e.name === p.split('/').at(-1) && e.isDirectory()))) continue;
       const expected = new Map((src.files ?? []).filter((f) => f.regular).map((f) => [f.path, f.read]));
       if (src.standard) {
-        expected.set('course.json', () => Buffer.from(src.graph));
+        expected.set('course.json', () => Buffer.from(src.file));
         for (const leg of runnerLegs(src.standard)) {
           const file = join(scratch, `${entry.id}-${leg}.mjs`);
           await writeStub(src.standard, leg, file);
@@ -466,7 +487,7 @@ export async function showCourseMain(argv: string[], root = process.env.BATON_HO
     const src = entry.source === undefined ? null : await resolveSource(id, entry.source, scratch, undefined, log);
     const show = (path: string, text: string) => log(`--- ${path} ---\n${text.trimEnd()}`);
     if (src?.standard) {
-      if (!leg) show('course.json', src.graph);
+      if (!leg) show('course.json', src.file);
       const legs = runnerLegs(src.standard);
       if (leg && !legs.includes(leg)) throw new Error(`${id}: no runnable leg ${leg}`);
       for (const name of legs.filter((name) => !leg || name === leg)) {

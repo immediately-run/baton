@@ -1,9 +1,15 @@
 {
+  "version": 7,
+  "min_runner_version": 3,
+  "branch_pattern": "claude/{ticket}-*",
+  "protocol_files": [],
+  "facts": ["prs"],
+  "test_rerun": { "timeout": "Test timed out in \\d+ms" },
   "start": "filed",
   "start_leg": "implement",
   "end": [
     "merged",
-    "archived"
+    "confirmed"
   ],
   "short_waits": [
     "ci"
@@ -33,9 +39,6 @@
     },
     "confirmed": {
       "label": "Already delivered, confirmed by a person"
-    },
-    "archived": {
-      "label": "Confirmed ticket archived"
     }
   },
   "legs": {
@@ -55,6 +58,7 @@
       }
     },
     "run-tests": {
+      "version": 1,
       "from": [
         "pr-open",
         "reviewed",
@@ -69,6 +73,7 @@
       "max_runs": 30,
       "autonomous": true,
       "label": "Run the deterministic tests",
+      "max_queue": 15,
       "inputs": {
         "answer": {
           "from": "decide.answer",
@@ -77,6 +82,10 @@
       },
       "outputs": {
         "gate-question": {
+          "schema": "std:head-question@1",
+          "required": false
+        },
+        "gate-unavailable": {
           "schema": "std:owner-question@1",
           "required": false
         },
@@ -126,6 +135,7 @@
       "max_runs": 30,
       "max_duration": 10800,
       "label": "Fix or answer the findings",
+      "needs_person": "decide",
       "inputs": {
         "answer": {
           "from": "decide.answer",
@@ -144,9 +154,11 @@
       ],
       "to": "adjudicated",
       "autonomous": true,
-      "label": "The owner answers the last round"
+      "label": "The owner answers the last round",
+      "max_queue": 8
     },
     "merge": {
+      "version": 1,
       "from": [
         "reviewed",
         "adjudicated"
@@ -159,6 +171,7 @@
       "max_runs": 30,
       "autonomous": true,
       "label": "Merge and close the ticket",
+      "max_queue": 6,
       "inputs": {
         "answer": {
           "from": "decide.answer",
@@ -169,24 +182,8 @@
         "merge-question": {
           "schema": "std:owner-question@1",
           "required": false
-        },
-        "gate-question": {
-          "schema": "std:owner-question@1",
-          "required": false
         }
       }
-    },
-    "archive": {
-      "from": [
-        "confirmed"
-      ],
-      "to": "archived",
-      "requires": {
-        "capabilities": [
-          "runner:claim-evidence"
-        ]
-      },
-      "label": "Archive the confirmed ticket"
     },
     "reconcile": {
       "from": [
@@ -240,21 +237,37 @@
         {
           "id": "accept",
           "reached": "adjudicated"
+        },
+        {
+          "id": "waive-tests",
+          "reached": "fixed",
+          "grants": [
+            "review"
+          ]
         }
       ],
       "question_from": [
         {
+          "leg": "review",
           "output": "review-question",
           "option": "fix"
         },
         {
+          "leg": "merge",
           "output": "merge-question"
         },
         {
-          "output": "gate-question"
+          "leg": "run-tests",
+          "output": "gate-question",
+          "scoped_option": "waive-tests"
+        },
+        {
+          "leg": "run-tests",
+          "output": "gate-unavailable"
         }
       ],
-      "label": "The owner decides"
+      "label": "The owner decides",
+      "max_queue": 6
     },
     "confirm": {
       "from": [
@@ -269,6 +282,16 @@
       "answer_source": "person",
       "max_runs": 3,
       "label": "A person confirms it was already delivered"
+    },
+    "opened-by-hand": {
+      "from": [
+        "filed"
+      ],
+      "to": "pr-open",
+      "arrives": {
+        "fact": "pr-opened",
+        "next": "run-tests"
+      }
     },
     "reviewed-by-hand": {
       "from": [
@@ -297,6 +320,19 @@
       "arrives": {
         "fact": "pr-pushed",
         "next": "review"
+      }
+    },
+    "merged-by-hand": {
+      "from": [
+        "filed",
+        "pr-open",
+        "fixed",
+        "reviewed",
+        "adjudicated"
+      ],
+      "to": "merged",
+      "arrives": {
+        "fact": "pr-merged"
       }
     }
   }

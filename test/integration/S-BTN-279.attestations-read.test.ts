@@ -27,7 +27,7 @@ beforeEach(async () => {
   f = await fixture();
   atDecide(f.git, 'G');
   atDecide(f.git, 'C');
-  expect((await f.git.post()).status).toBe(200);
+  expect((await f.git.postWithHistory(['G', 'C'])).status).toBe(200);
   // The sync attests the answer `G` shows in git; a minute later the owner answers `C`.
   const fromGit = { type: 'std:decision@1', ticket: 'G', ref: 'f'.padEnd(40, '1'), value: { id: 'q-1', leg: 'decide', option: 'hold', reached: 'parked' } };
   expect((await f.git.post({ attestations: [fromGit] })).status).toBe(200);
@@ -38,8 +38,8 @@ beforeEach(async () => {
 describe('S-BTN-279 the attestations read (B-213)', () => {
   it('S-BTN-185: a custody-only human key cannot answer under a hardware minimum', async () => {
     await atDecide(f.git, 'H');
-    expect((await f.git.post()).status).toBe(200);
-    const policy = { ...COOPERATIVE, human_key: 'hardware', inputs: { ...COOPERATIVE.inputs, answers: 'attestation' } };
+    expect((await f.git.postWithHistory(['H'])).status).toBe(200);
+    const policy = { ...COOPERATIVE, human_key: 'hardware', attestations: { ...COOPERATIVE.attestations, 'std:decision@1': ['human'] } };
     expect((await keyCall(f.owner, '/v1/owner/docs/policy', { base_version: 1, policy }, 'PUT')).status).toBe(200);
     await setHumanKeys(f.owner);
     const denied = await keyCall(f.owner, PATH, { type: 'std:decision@1', subject: { ticket: 'H' }, value: { option: 'ship' } });
@@ -52,12 +52,12 @@ describe('S-BTN-279 the attestations read (B-213)', () => {
     const res = await readSession(f.cookie, PATH);
     expect(res.status).toBe(200);
     expect(res.json.attestations).toEqual([
-      { id: expect.any(Number), type: 'std:decision@1', subject: { ticket: 'docs:C' }, value: { leg: 'decide', option: 'ship' },
+      { id: expect.stringMatching(/^legacy:/), type: 'std:decision@1', subject: { ticket: 'docs:C' }, value: { leg: 'decide', option: 'ship' },
         writer: { credential: f.owner.fingerprint, class: 'owner' }, domain: null, at: T0 + MIN, lapses_at: null, revoked_at: null },
-      { id: expect.any(Number), type: 'std:decision@1', subject: { ticket: 'docs:G' }, value: { leg: 'decide', option: 'hold' },
+      { id: expect.stringMatching(/^legacy:/), type: 'std:decision@1', subject: { ticket: 'docs:G' }, value: { leg: 'decide', option: 'hold' },
         writer: { credential: null, class: 'sync' }, domain: null, at: T0, lapses_at: null, revoked_at: null },
     ]);
-    expect(res.json).toMatchObject({ types: ['std:decision@1', 'std:arrival@1', 'std:evidence@1'], not_built: { store: 'B-146', session_write: 'B-76' } });
+    expect(res.json).toMatchObject({ types: ['std:decision@1', 'std:arrival@1', 'std:evidence@1'], not_built: { session_write: 'B-76' } });
     expect('next_cursor' in res.json).toBe(false);
     // Nothing of ops' is here, and ops holds none.
     expect((await readSession(f.cookie, '/v1/repositories/ops/attestations')).json.attestations).toEqual([]);
@@ -84,7 +84,7 @@ describe('S-BTN-279 the attestations read (B-213)', () => {
     expect(session.json.writable_why).toMatch(/administrator/);
     for (const key of [f.admin, f.reader]) expect((await readAs(key, PATH)).json.writable_types).toEqual([]);
     expect((await readAs(f.opsOwner, PATH)).json.code).toBe('forbidden');
-    const policy = { ...COOPERATIVE, inputs: { ...COOPERATIVE.inputs, answers: 'attestation' } };
+    const policy = { ...COOPERATIVE, attestations: { ...COOPERATIVE.attestations, 'std:decision@1': ['human'] } };
     expect((await keyCall(f.owner, '/v1/owner/docs/policy', { base_version: 1, policy }, 'PUT')).status).toBe(200);
     const strict = await readAs(f.owner, PATH);
     expect(strict.json.writable_types).toEqual([]);

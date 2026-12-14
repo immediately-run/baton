@@ -4,7 +4,7 @@ description: "A course that reads the arena's config repository's git alone: bra
 ---
 # Proposal — the branch course
 
-**Status:** unscheduled
+**Status:** scheduled — [R3-1265](../../tickets/R3-1265.mdx)
 
 It moves into BATON_SPEC §5 or `docs/standard-courses.mdx` when built.
 

@@ -1,0 +1,15 @@
+---
+title: B-301 review round 2
+description: Final approval of the owner sync-key changes and verification that all round-one findings were closed.
+---
+
+- Reviewed head: `0a748a86063c986f71eb277d9d19bafb77f579c8`.
+- Forge review: [PR #786, round 2](https://github.com/immediately-run/baton/pull/786#pullrequestreview-6269204564).
+- Verdict: [approve](https://github.com/immediately-run/baton/pull/786#issuecomment-7565769873).
+
+No new findings. The reviewer confirmed that the operator release check accepted the version
+bump; shared registration rejected registered human-only and host break-glass keys through
+both the owner and administrator paths; R-BTN-140 separated built repository reach checks from
+the remaining sync-side work; and R-BTN-94 documented the ten-minute backstop, including stale
+CI and post-end snapshot waits. All four [round-one findings](B-301-round-1.mdx) were closed.
+The forge's `test` check passed on the reviewed head.

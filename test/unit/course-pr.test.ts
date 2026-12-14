@@ -17,7 +17,7 @@ const pr = (over: Partial<PrFact> & { number: number }): PrFact => ({ head: `cla
 const verdictRef = (at: number) => `https://github.com/o/home/pull/1#issuecomment-${at}`;
 const reviewRun = (review: PrFact['reviews'][number]): RecordedLeg => ({ ticket: 'A', leg: 'review', claim_nonce: 'review-claim', evidence: verdictRef(review.submittedAt) });
 const run = (tickets: PostedTicket[], facts: PrFact[], closed = new Set<string>(), more: { done?: Set<string>; branchPatterns?: string[]; repository?: string } = {}) =>
-  stationsPr({ tickets, facts, closed, ...more }).stations;
+  stationsPr({ tickets, facts, closed, graph: { legs: { review: { max_runs: 4 } } }, ...more }).stations;
 
 it('S-BTN-309 / B-442: dependency waits require a complete ref and PR check of mapped repositories', async () => {
   const ask = { checkout: '/test', ticket: { id: 'B-166' }, repositories: ['org/sibling'],
@@ -92,6 +92,23 @@ it('S-BTN-309 / B-442: dependency waits ignore large unrelated history but need 
   await expect(check()).rejects.toMatchObject({ type: 'error.transient', message: expect.stringContaining('GitHub exceeded the bounded PR list') });
 });
 
+it('B-580: a dependency verdict reads a forge list whose update order is not strict', async () => {
+  // GitHub's sort=updated and the updated_at it answers disagree by minutes; such a list is read.
+  const ask = { checkout: '/test', ticket: { id: 'B-166' } };
+  const sha = 'a'.repeat(40);
+  const at = (ms: number) => new Date(ms).toISOString();
+  const read: PrExec = (cmd, args) => {
+    if (cmd === 'gh') return JSON.stringify([
+      { number: 829, state: 'closed', head: { ref: 'unrelated', sha, repo: { id: 1 } }, base: { repo: { id: 1 } }, updated_at: at(T0 - 30_000) },
+      { number: 830, state: 'closed', head: { ref: 'unrelated', sha, repo: { id: 1 } }, base: { repo: { id: 1 } }, updated_at: at(T0 + 120_000) },
+      { number: 813, state: 'closed', head: { ref: 'unrelated', sha, repo: { id: 1 } }, base: { repo: { id: 1 } }, updated_at: at(T0 - 600_000) },
+    ]);
+    if (args[0] === 'remote') return args.length === 1 ? 'origin' : 'https://github.com/org/home.git';
+    return args[0] === 'rev-parse' ? sha : '';
+  };
+  await expect(verifyNoDependencyWork(ask, dependencyGitState(ask.checkout, read), T0, read)).resolves.toBeUndefined();
+});
+
 it('S-BTN-309 / B-421: a reserved ticket-only proposal does not prevent dependency suspension', async () => {
   const ask = { checkout: '/test', ticket: { id: 'B-166' } };
   const head = 'baton-ticket/depends-B-166-10000000-0000-4000-8000-000000000001';
@@ -113,7 +130,7 @@ it('S-BTN-64: the shipped course leaves models to the executor, and its agent le
   const needs = legNeedsOf(CREATE_PR_COURSE);
   expect(Object.fromEntries(Object.entries(needs).filter(([, n]) => n.length))).toEqual({
     implement: ['inference:codegen-implement'], fix: ['inference:codegen-implement'], merge: ['inference:codegen-implement'],
-    review: ['inference:review'], 'review-resolution': ['inference:review'], archive: ['runner:claim-evidence'],
+    review: ['inference:review'], 'review-resolution': ['inference:review'],
   });
 });
 
@@ -313,7 +330,7 @@ describe('branchMatches', () => {
   });
 });
 
-// S-BTN-381: the two create-pr gate stations and their recorded evidence.
+// S-BTN-439: the two create-pr gate stations and their recorded evidence.
 describe('create-pr: the run-tests gate (B-110)', () => {
   const graph = CREATE_PR_COURSE;
   const sha = (n: number) => n.toString(16).padStart(40, '0');
@@ -348,7 +365,7 @@ describe('create-pr: the run-tests gate (B-110)', () => {
     expect(place(commits, [recorded(2)]).next).toEqual([{ leg: 'review', state: 'ready', waiting_on: null }]);
   });
 
-  it.each(['green', 'red'] as const)('S-BTN-381: owner merge runs a %s gate at adjudicated', (tests) => {
+  it.each(['green', 'red'] as const)('S-BTN-439: owner merge runs a %s gate at adjudicated', (tests) => {
     const commits = [...head, work(2, T0 + 2000, 1), work(3, T0 + 4000, 2)];
     const reviews = [1000, 3000, 4500].map((offset) => ({ author: 'r', state: 'CHANGES_REQUESTED' as const, submittedAt: T0 + offset }));
     const answers = [{ ticket: 'A', decision: 'review-rounds-3', answer: 'merge', answered_at: T0 + 5500 }];
@@ -369,7 +386,7 @@ describe('create-pr: the run-tests gate (B-110)', () => {
     }
   });
 
-  it('S-BTN-381: red at pr-open routes to fix; fixed queues CI-waited review', () => {
+  it('S-BTN-439: red at pr-open routes to fix; fixed queues CI-waited review', () => {
     const red = [...head, marker(2, T0, 1, 'red')];
     expect(place(red, [recorded(2)])).toMatchObject({ station: 'pr-open', next_leg: 'fix' });
     expect(place([...red, work(3, T0 + 10, 2)], [recorded(2)], { checks: [null] })).toMatchObject({
@@ -377,7 +394,7 @@ describe('create-pr: the run-tests gate (B-110)', () => {
     });
   });
 
-  it('S-BTN-381: a recorded decide accept requires a pre-merge gate', () => {
+  it('S-BTN-439: a recorded decide accept requires a pre-merge gate', () => {
     const accepted = [{ leg: 'implement', reached: 'pr-open' }, { leg: 'review', reached: 'reviewed' }, { leg: 'decide', reached: 'adjudicated' }];
     const placeAccepted = (commits: BranchCommit[], legs: RecordedLeg[], path = accepted) => stationsPr({
       tickets: [ticket('A')], facts: [pr({ number: 1, commits })], closed: new Set(), graph,
@@ -422,7 +439,7 @@ describe('create-pr: the run-tests gate (B-110)', () => {
     expect(place([...head, marker(2, T0, 1, 'green'), content], [recorded(2), recorded(3)]).next).toEqual([{ leg: 'run-tests', state: 'ready', waiting_on: null }]);
   });
 
-  it('S-BTN-381: gate and fix have thirty runs, without adding review rounds', () => {
+  it('S-BTN-439: gate and fix have thirty runs, without adding review rounds', () => {
     expect(graph.legs['run-tests'].from).toEqual(['pr-open', 'reviewed', 'adjudicated']);
     expect(graph.legs.review.from).toContain('fixed');
     expect(graph.legs['run-tests'].max_runs).toBe(30);
@@ -435,7 +452,7 @@ describe('create-pr: the run-tests gate (B-110)', () => {
     expect(out.markers).toEqual([{ ticket: 'A', leg: 'run-tests', ref: sha(2), claim_nonce: 'n2' }]);
   });
 
-  it('S-BTN-230: a PR outside the home is gated by its own CI, never the owner (B-255); skip still waives', () => {
+  it('S-BTN-230: a PR outside the home is gated by its own CI, never the owner (B-255); old skip does not waive', () => {
     // The ticket's PR is in a code repository (B-182's plain-git home): the stub tests the home
     // repository's branch, so the forge's checks on the PR's head are its gate.
     const elsewhere = { repository: 'o/code', url: 'https://github.com/o/code/pull/1' };
@@ -453,19 +470,16 @@ describe('create-pr: the run-tests gate (B-110)', () => {
     expect(onCode(['success', null])).toMatchObject({ next: [{ leg: 'review', state: 'waiting', waiting_on: 'ci' }] });
     expect(onCode([])).toMatchObject({ next: [{ leg: 'review', state: 'waiting', waiting_on: 'ci' }] });
     expect(onCode([]).decisions).toBeUndefined();
-    // The owner's skip, given before, still waives the gate: the round reads the checks as ever.
-    expect(onCode(['failure'], [{ ticket: 'A', decision: 'run-tests-unreachable', answer: 'skip' }]).next).toEqual([{ leg: 'review', state: 'ready', waiting_on: null }]);
+    // An old ticket-wide skip cannot waive a sibling repository’s CI.
+    expect(onCode(['failure'], [{ ticket: 'A', decision: 'run-tests-unreachable', answer: 'skip' }]).next).toEqual([{ leg: 'fix', state: 'ready', waiting_on: null }]);
     // After fix pushed and its CI went green, the round queues at fixed as at pr-open.
     const reviewed = { checks: ['success'], reviews: [{ author: 'r', state: 'CHANGES_REQUESTED' as const, submittedAt: T0, url: verdictRef(T0) }], pushes: [T0 - 1000, T0 + 10], pushedAt: T0 + 10 };
     expect(stationsPr({ tickets: [ticket('A', { repos: ['o/code'] })], facts: [pr({ number: 1, ...reviewed, ...elsewhere })], closed: new Set(), graph, repository: 'o/home', baton: { legs: reviewed.reviews.map(reviewRun) } }).stations.A)
       .toMatchObject({ station: 'fixed', next: [{ leg: 'review', state: 'ready', waiting_on: null }] });
     // Two PRs in the home repository: the stub tests one branch, so the owner is still asked.
-    const input = { tickets: [ticket('A')], facts: [pr({ number: 1, head: 'claude/A-1', commits: head }), pr({ number: 2, head: 'claude/A-2', commits: head })], closed: new Set<string>(), repository: 'o/home', baton: { legs: [] } };
-    expect(stationsPr({ ...input, graph }).stations.A.next).toEqual([{ leg: 'run-tests', state: 'ready', waiting_on: null }]);
-    const { decide: _decide, ...legacyLegs } = graph.legs;
-    const two = stationsPr({ ...input, graph: { ...graph, legs: legacyLegs } }).stations.A;
-    expect(two.next).toEqual([{ leg: 'run-tests', state: 'waiting', waiting_on: 'owner' }]);
-    expect(two.decisions?.[0]).toMatchObject({ id: 'run-tests-unreachable', question: 'The test gate cannot run on o/home#1, o/home#2 — skip it for this ticket?', options: [{ id: 'skip' }] });
+    const two = stationsPr({ tickets: [ticket('A')], facts: [pr({ number: 1, head: 'claude/A-1', commits: head }), pr({ number: 2, head: 'claude/A-2', commits: head })], closed: new Set(), graph, repository: 'o/home', baton: { legs: [] } }).stations.A;
+    expect(two.next).toEqual([{ leg: 'run-tests', state: 'ready', waiting_on: null }]);
+    expect(two.decisions).toBeUndefined();
   });
 
   it('S-BTN-230: a home PR beside a sibling PR passes only when the home marker and the sibling CI are both green (B-255)', () => {
@@ -490,6 +504,23 @@ describe('create-pr: the run-tests gate (B-110)', () => {
     const both = mixed(green, [recorded(2)], ['success']);
     expect(both.next).toEqual([{ leg: 'review', state: 'ready', waiting_on: null }]);
     expect(both.decisions).toBeUndefined();
+  });
+
+  it('S-BTN-230: after decide, multiple home PRs wait for pending sibling CI before offering the gate again', () => {
+    const outside: BatonRecord['outside'] = { sha: null, observed_at: T0, head_accepted_at: null, runner_pushers: null,
+      claim_prs: {}, claim_shas: {}, merge_refs: {}, verdict_refs: {}, positions: { A: {
+        station: 'fixed', changed_at: T0, path: [{ leg: 'implement', reached: 'pr-open' }, { leg: 'decide', reached: 'fixed' }],
+      } } };
+    const place = (checks: (string | null)[]) => stationsPr({
+      tickets: [ticket('A', { repos: ['o/code'] })], facts: [
+        pr({ number: 1 }), pr({ number: 2, head: 'claude/A-2' }),
+        pr({ number: 7, head: 'claude/A-7', repository: 'o/code', checks, url: 'https://github.com/o/code/pull/7' }),
+      ], closed: new Set(), graph, repository: 'o/home', baton: { legs: [], outside },
+    }).stations.A;
+    for (const checks of [[], [null]]) {
+      expect(place(checks).next).toEqual([{ leg: 'run-tests', state: 'waiting', waiting_on: 'ci' }]);
+    }
+    expect(place(['success']).next).toEqual([{ leg: 'run-tests', state: 'ready', waiting_on: null }]);
   });
 
   it('a home PR alone reads exactly as before: its own checks never route to fix (B-255 leaves it be)', () => {

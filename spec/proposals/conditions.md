@@ -10,8 +10,9 @@ This page holds designs. Nothing here binds Baton as built. What is built is in
 [BATON_SPEC §7](../BATON_SPEC/07-conditions.md) and
 [§6](../BATON_SPEC/06-prerequisites-blocks-advice.md). Rule ids are labels for the text that would
 join the rule when built. A call's children and every other ticket a runner writes are written
-through the ticket source (§12.8). Recurring jobs (R-BTN-89) are designed in
-[Baton-created tickets](baton-born-tickets.md).
+through the ticket source (§12.8). **Recurring work** (R-BTN-89) is designed in the
+[Baton-born tickets proposal](baton-born-tickets.md), which replaces the earlier series design
+with schedule parents and their jobs ([§11](baton-born-tickets.md#11-what-this-changes)).
 
 ## 1. Asking and telling a person
 
@@ -96,14 +97,13 @@ through the ticket source (§12.8). Recurring jobs (R-BTN-89) are designed in
   - **Cancelled.** A ticket is cancelled when its file says withdrawn (R-BTN-74) or when Baton
     **supersedes** it because:
     - a call settled without it (R-BTN-165);
-    - its `lifetime` ended;
-    - its source stopped posting a ticket that has no file (the `changes` source, R-BTN-114).
+    - its `lifetime` ended.
   - **Superseding.** In the transaction that decides it, Baton:
     - sends any running claim on the ticket a `release` with reason **`superseded`**. The runner
       stops as R-BTN-119 does, without a hand-off. The claim ends `released:superseded`, which is
       not a failed attempt.
     - marks a completed claim on the ticket still unconfirmed `superseded_at`: it is never
-      confirmed, concludes nothing (no `baton.check-unattested`), counts no attempt, and no
+      confirmed, counts no attempt, and no
       longer holds rule 3 or raises `baton.unconfirmed`;
     - logs `superseded {by}`;
     - marks the ticket **`cancelling`** (`ticket_overrides.cancelling_at`, §6.8), a flag beside any
@@ -117,9 +117,10 @@ through the ticket source (§12.8). Recurring jobs (R-BTN-89) are designed in
     holding its capabilities claims it like any leg. In the transaction that records the run's
     `done` end at the leg's end station (confirmed by acceptance alone, R-BTN-10), or at once for a
     course with no `cancel` leg leaving the station, Baton closes the ticket:
-    - a ticket still live in its source waits for its withdrawal: where the post's
-      `source.writes` names `withdraw`, Baton queues the `withdraw` outbox entry (R-BTN-171);
-      where it does not, the ticket waits for its store's own closure, shown on its view. It
+    - a ticket still live in its source waits for its withdrawal: Baton queues the `withdraw`
+      outbox entry (R-BTN-171) for the default markdown source or a custom source with a
+      withdrawal writer. A read-only source waits for its store's own closure, shown on the
+      ticket's view. The ticket
       closes `withdrawn` when a snapshot posts it withdrawn or closed;
     - a ticket withdrawn in its source already, or one its source no longer posts, closes
       `withdrawn` at once.
@@ -150,14 +151,11 @@ through the ticket source (§12.8). Recurring jobs (R-BTN-89) are designed in
     |---|---|---|---|---|
     | `withdraw` | the withdrawal of a cancelled ticket (R-BTN-168), through the source's `withdraw(ticket, reason)` export (the markdown source sets `status: withdrawn` and `withdrawn_reason`) | a log, per ticket | a snapshot shows the ticket withdrawn or closed | not confirmed 24 hours after it was queued |
     | `withdraw` on a custom source | as above, through the source's own `withdraw` export, to its store (git for an ejected markdown source) | a log, per ticket | as above | as above |
-    | `source-show` | a station's `display_status` to a ticket store (R-BTN-200), through the source's `show(ticket, value)` | the latest, per ticket | as R-BTN-200 says | not delivered 15 minutes after it was queued |
-    | `source-note` | a note for people on the ticket (R-BTN-200), through the source's `note(ticket, {entry, reason, station})` | a log, per ticket | at its delivery: no snapshot carries a note | not delivered 24 hours after it was queued |
 
     `withdraw` on the markdown source is the one **git kind**: Baton files no ticket of its own
-    (R-BTN-163). The **source kinds** — `withdraw` on a custom source (`source.kind: custom`,
-    §4.4) and the two `source-` kinds — are written through the source's own code to whatever
-    store it reads. The kinds make two **delivery classes**: `git` and `source`.
-    Queuing a `withdraw` drops the ticket's `queued` `source-show` and `source-note` entries.
+    (R-BTN-163). A `withdraw` on a custom source (`source.kind: custom`, §4.4) is a **source**
+    entry written through the source's own code to whatever store it reads. The two
+    **delivery classes** are `git` and `source`.
   - **Deliverers are runners.** No key role exists for outbox delivery: a runner that holds the credential declares the classes it delivers in its
     heartbeat (`delivers: [git | source]`, nothing by default; kept in `runners.delivers`,
     §13), and Baton offers it the entries of those classes on the repositories its grant covers.
@@ -171,9 +169,6 @@ through the ticket source (§12.8). Recurring jobs (R-BTN-89) are designed in
     - The credential the effect needs lives only on the deliverer's host, never in Baton: push
       access to the repository for `git`, and for `source` the credential the source's store needs — push access for an
       ejected markdown source, a tracker's write token for a tracker.
-    - Admitting `runner` for `source` lets a runner holding that credential withhold a show or a
-      note, or mark a note delivered unwritten. A show it fakes is caught as unconfirmed
-      (R-BTN-200).
     - **Woken, not polling.** A deliverer's doorbell socket (R-BTN-91) is rung `outbox` when an
       entry of a class it delivers is queued on a repository it serves; it then claims at once.
     - **A `git` deliverer runs no repository code.** It never loads the source's code:
@@ -190,9 +185,7 @@ through the ticket source (§12.8). Recurring jobs (R-BTN-89) are designed in
       tickets or classes are unordered.
     - `POST /v1/runner/outbox/{repository}/{id}` marks one: `delivered` with its `ref`, or
       `failed` with `transient` or `refused`. `failed` is a report, not a state: the entry returns to
-      `queued`, after a backoff for `transient` and, for a git entry, with its
-      ticket held for `refused`, as for a source `withdraw`; a `source-show` or `source-note` marked
-      `refused` is R-BTN-200's.
+      `queued`, after a backoff for `transient` and with its ticket held for `refused`.
     - A lapsed lease re-queues the entry. A report arriving after its lease lapsed is accepted. A report
       from any credential but the claimer is `forbidden`. An entry the claimer leaves unmarked goes
       back to `queued` when its lease lapses.
@@ -209,8 +202,6 @@ through the ticket source (§12.8). Recurring jobs (R-BTN-89) are designed in
       `withdraw` already says withdrawn or is absent, is not written again, and the deliverer reports
       the head's commit. On a rejected push it fetches, checks and writes again, at most 3 times,
       then marks the entry `failed` with `transient`.
-    - `source-show` sets a value, so a repeat writes the same status again; `source-note` hands
-      `note` its entry id, which `note` writes once (R-BTN-74).
   - **What Baton holds until a git entry is confirmed.**
     - **Withdraw entry.** The cancelled ticket stays `cancelling` (R-BTN-168) until a snapshot
       posts it withdrawn or closed, which closes it `withdrawn`.
@@ -227,7 +218,7 @@ through the ticket source (§12.8). Recurring jobs (R-BTN-89) are designed in
     - Queuing, delivering and confirming each log an `outbox {id, kind, state}` event in the
       ticket's history.
     - An entry late by its kind's column above raises `baton.outbox-late` (R-BTN-163) with its
-      `kind`, a late `source-show` or `source-note` being R-BTN-200's.
+      `kind`.
   - **Not in the outbox.** Positions that start in Baton are Baton's (R-BTN-39), held until the
     station changes: a call's settlement (R-BTN-165), a person leg's expiry (R-BTN-116), an
     `exhausted` leg (R-BTN-122) and the `cancel` leg (R-BTN-168). Messages to runners ride the
@@ -258,9 +249,8 @@ through the ticket source (§12.8). Recurring jobs (R-BTN-89) are designed in
     its versions and the verbs below, never ticket text.
   - **`ticket.changed {from_version, to_version, snapshot_sha}`: the ticket moved under the
     claim.**
-    - **Which claims.** Every claim with a ticket, except the two R-BTN-5 re-verifies against
-      Baton's record (a `changes` check ticket and a claim of the `cancel` leg): for those Baton
-      logs and rings nothing below, the runner hands no `ticket.changed`, and their legs'
+    - **Which claims.** Every claim with a ticket except a claim of the `cancel` leg: for those
+      claims Baton logs and rings nothing below, the runner hands no `ticket.changed`, and their legs'
       `on_ticket_changed` is ignored.
     - **Baton's half.** In the transaction that accepts a snapshot (R-BTN-62), whatever its
       observation, for each ticket an active claim holds whose posted `version` (§4.2) differs

@@ -1,0 +1,10 @@
+---
+title: B-557 review round 3
+description: Sync reads the coordinator declaration from the observed commit.
+---
+
+[Round 3](https://github.com/immediately-run/baton/pull/805#pullrequestreview-6282813763)
+reviewed `141f5eeededb96176860bc586b2e2245bf12fcf7`. Verdict:
+[changes](https://github.com/immediately-run/baton/pull/805#issuecomment-7590978549).
+
+- [Dirty checkout could disable closure](https://github.com/immediately-run/baton/pull/805#discussion_r4874716312): fixed. Sync reads `.dibber/config.json` at the posted snapshot SHA. S-BTN-426 checks a dirty deletion on a same-SHA refresh and a committed removal with a dirty restoration.

@@ -2,9 +2,12 @@
 import type { Store } from './ports';
 import { graphOf, resolveLeg, type Graph } from './graph';
 import { BatonError } from './http';
+import { windowOf } from './reads/window';
 import { schedulingVersion } from './stateVersion';
 
 const DAY = 86_400_000;
+const HOUR_S = 3600;
+const DEFAULT_MAX_STALE_S = DAY / 1000;
 const KEEP = 30 * DAY;
 export const SOAK_SAMPLE_JITTER_MS = 5_000;
 export const SOAK_CAPACITY_SOURCE = 'Alarm samples of claims and the ready queue; historical refusal counters are not available (B-361).';
@@ -23,7 +26,7 @@ interface Window {
   from: number;
   to: number;
   max_idle_share: number;
-  max_stale_hours: number;
+  max_stale_s: number;
 }
 
 export function soakWindow(query: URLSearchParams, now: number): Window {
@@ -33,10 +36,18 @@ export function soakWindow(query: URLSearchParams, now: number): Window {
     // A local date/time without an offset would depend on the host's timezone.
     return /^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d{1,3})?)?(?:Z|[+-]\d\d:\d\d)$/.test(raw) ? Date.parse(raw) : NaN;
   };
-  const to = time('to', now);
-  const from = time('from', to - 3 * DAY);
+  let to: number;
+  let from: number;
+  if (query.has('since') || query.has('until')) {
+    if (query.has('from') || query.has('to')) throw new BatonError('invalid-params', 'send since/until or from/to, not both');
+    const window = windowOf(query.get('since'), query.get('until'), now, { lookback: 3 * DAY, maxAge: KEEP });
+    ({ since: from, until: to } = window);
+  } else {
+    to = time('to', now);
+    from = time('from', to - 3 * DAY);
+  }
   if (!Number.isFinite(from) || !Number.isFinite(to) || from >= to || to > now || from < now - KEEP) {
-    throw new BatonError('invalid-params', 'from and to must delimit a non-empty window within the last 30 days');
+    throw new BatonError('invalid-params', 'since and until must delimit a non-empty window within the last 30 days');
   }
   const threshold = (name: string, fallback: number, max: number) => {
     const raw = query.get(name);
@@ -47,8 +58,11 @@ export function soakWindow(query: URLSearchParams, now: number): Window {
     }
     return n;
   };
-  return { from, to, max_idle_share: threshold('max-idle-share', 5, 100) / 100,
-    max_stale_hours: threshold('max-stale-hours', 24, Number.MAX_SAFE_INTEGER) };
+  // Keep old CLI requests effective while they are still admitted (R-BTN-197).
+  const max_stale_s = query.has('max-stale-s')
+    ? threshold('max-stale-s', DEFAULT_MAX_STALE_S, Number.MAX_SAFE_INTEGER)
+    : threshold('max-stale-hours', DEFAULT_MAX_STALE_S / HOUR_S, Number.MAX_SAFE_INTEGER) * HOUR_S;
+  return { from, to, max_idle_share: threshold('max-idle-share', 5, 100) / 100, max_stale_s };
 }
 
 type Intervention = { ticket_id: string | null; at: number; act: string; key: string | null };
@@ -153,7 +167,7 @@ export class Soak {
     return new Map([...arrivals].map(([repo, group]) => [repo, JSON.stringify(group)]));
   }
 
-  private staleness(repo: string, start: number, end: number, maxHours: number) {
+  private staleness(repo: string, start: number, end: number, maxStaleS: number) {
     const observations = this.rows<{ at: number; until: number; position_at: number | null }>(`
       SELECT o.at, o.until, (SELECT p.at FROM soak_positions p WHERE p.repository_id = ? AND p.at <= o.at
         ORDER BY p.at DESC LIMIT 1) AS position_at
@@ -193,7 +207,7 @@ export class Soak {
         // A later sample can confirm an arrival inside this interval, even after the report ends.
         const nextArrival = nextArrivals.get(r.ticket_id);
         const until = nextArrival != null && nextArrival > r.arrived ? Math.min(span.end, nextArrival) : span.end;
-        const at = Math.max(span.start, Math.floor(r.arrived + maxHours * 3_600_000) + 1);
+        const at = Math.max(span.start, Math.floor(r.arrived + maxStaleS * 1000) + 1);
         if (at < until && !stale.has(r.ticket_id)) stale.set(r.ticket_id, { ticket_id: r.ticket_id, at, code: 'stale' });
       }
     }
@@ -311,7 +325,7 @@ export class Soak {
       const end = Math.min(day + DAY, to);
       const b = bucket(start, end);
       days.push({ date: new Date(day).toISOString().slice(0, 10), ...b,
-        course: { ...b.course, ...this.staleness(repository, start, end, window.max_stale_hours) } });
+        course: { ...b.course, ...this.staleness(repository, start, end, window.max_stale_s) } });
     }
     // Total staleness lists each ticket once, at its first stale bucket in the window.
     const stale = new Map<string, CourseIssue>();
@@ -327,7 +341,9 @@ export class Soak {
       ...(total.capacity.some((r) => r.idle_share > max_idle_share) ? ['capacity'] : []),
       ...(!total.capacity.length || total.capacity.some((r) => r.unknown_minutes > 0) ? ['capacity-coverage'] : []),
     ];
-    return { schema: 'baton.soak/v1', repository, ...window, capacity_source: SOAK_CAPACITY_SOURCE, total: { ...total, course }, days,
+    // Keep the original field in the v1 JSON, but compute the verdict from seconds alone.
+    return { schema: 'baton.soak/v1', repository, ...window, max_stale_hours: window.max_stale_s / HOUR_S,
+      capacity_source: SOAK_CAPACITY_SOURCE, total: { ...total, course }, days,
       verdict: failing.length ? 'FAIL' as const : 'PASS' as const, failing };
   }
 }

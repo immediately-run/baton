@@ -525,6 +525,13 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   `outbox.forge-check` without rewriting stored versions or their hashes). The conclusions map no
   longer gates arrivals. R-BTN-10 confirmation and R-BTN-189 guarantees are unchanged. R-BTN-153
   remains a compatibility entry for live citations until B-290 retires the section.
+- **2026-12-05 — B-492: retire the git mirror.**
+  Rules changed: R-BTN-12, R-BTN-15, R-BTN-17, R-BTN-36, R-BTN-47, R-BTN-57, R-BTN-73, R-BTN-88, R-BTN-93, R-BTN-94, R-BTN-95, R-BTN-127, R-BTN-149, R-BTN-156, R-BTN-179, R-BTN-186, R-BTN-188, R-BTN-193.
+  The event feed, foreign-claim route, workflow dispatch, mirror credentials and seal cursor are gone.
+  Retention keeps the archive format and only prunes archived events, leaving the sequence watermark.
+  The policy reader drops the retired ref writer without rewriting historical versions or hashes.
+  Cutover, shadow mode and the database cleanup remain separate changes.
+
 - **2026-12-05 — R-BTN-369: a host-set git base; R-BTN-139: no witness comment (B-505, B-506).** Rule changed:
   R-BTN-369 (`BATON_<FORGE>_GIT_URL`, set with the other two: a remote under it names the forge's repository,
   and the CLI builds its git URLs under it; it said "Git's own transport is the host's git configuration's (a
@@ -937,6 +944,11 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   - **The vocabulary**, the owner's review, 2026-11-27: "vocab is mostly OK execpt home, which has
     been renamed to arena". The **Arena** entry names the arena a CLI command acts on the arena in
     force and keeps `--home` and `BATON_HOME` only as CLI names awaiting B-358's rename.
+- **2026-11-26 — B-271 retires the checked model (R-BTN-68).** Supersede the 2026-10-14 decision
+  to check a Quint model on the author's machine and against scenario traces. Use scenarios, real-core property tests,
+  fake-forge course tests and contract checks to verify the implementation. Keep the four
+  defects the model found as scenarios. New concurrency protocols begin with a design-time
+  model, archived after the design is settled and never run as a gate.
 - **2026-11-26 — Gating on a reading deferred (R-BTN-76, R-BTN-181).**
   Rules changed: none; the Decisions line on readings (§91) now says they are served as advice
   and that gating on one is deferred, where it said gate or advice was the requirement's choice.
@@ -5232,10 +5244,19 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   (#297), merged the same day, made the runner's claim one unnamed request with no
   recommendations read, so the queue holds only orders and an offline order names its leg.
 
+- **2026-12-10 — §11.4 R-BTN-155: a dashboard session lives 12 hours, by the owner's ruling
+  (B-296).** Rules changed: none in substance; R-BTN-155 already says 12 hours, and R-BTN-16's
+  cookie sentence cites it. The spec said 4 hours before the 2026-11-19 simplification, which wrote
+  down what the code did; B-296 asked the owner to choose. The owner, 2026-12-10, in the
+  supervisor's session: "B-296, the session lifetime: 12 hours is good". Two test comments that
+  still said 4 hours now say 12; `SESSION_MS` is unchanged. PR #785, which would have made new
+  sessions 4 hours, is closed unmerged.
+
 ## Retired requirements
 
 | Id | Title | Retired by | What replaced it |
 |---|---|---|---|
+| R-BTN-17 | mirror preconditions | B-492 | No mirror writes to git. |
 | R-BTN-41 | the review queue is bounded | this rewrite (2026-10-20) | `roadmap-pr`'s ranking code, in docs' `BATON_ROADMAP_PR_COURSE`; core counts `max_queue` (R-BTN-79) |
 | R-BTN-52 | hooks narrow and order; they never grant | R-BTN-98 (2026-10-16) | workers rank (`rank.mjs`); recommendations are gates plus the default order |
 | R-BTN-54 | the trust model, stated | R-BTN-98, R-BTN-102 (2026-10-16) | Baton runs no repository code; the machine key's trust (R-BTN-102); R-BTN-66 |
@@ -5267,17 +5288,22 @@ defined in docs' `BATON_ROADMAP_PR_COURSE` (check-spec's `COURSE_IDS`).
 
 | Id | What it tested | Retired by | Note |
 |---|---|---|---|
+| G-BTN-9 | mirror commits parse with the repository’s readers | B-492 | No mirror commits. |
+| G-BTN-41 | mirror notes do not identify holders | B-492 | No mirror notes. |
 | S-BTN-29 | hooks and probes | R-BTN-98 (2026-10-16) | G-BTN-84 covers no repository code in Baton |
 | S-BTN-35 | a claim during a hook call | R-BTN-98 (2026-10-16) | the one-transaction claim stays (G-BTN-1, G-BTN-2) |
 | S-BTN-46 | a decision reaches its owner through personal couriers | R-BTN-164 (2026-10-20) | `test/integration/S-BTN-46.decision-reaches-owner.test.ts` tests retired behaviour; S-BTN-131 replaces it |
 | S-BTN-60 | worker couriers and the pool | R-BTN-164 (2026-10-20) | `test/integration/S-BTN-60.worker-couriers.test.ts` tests retired behaviour |
+| S-BTN-68 | the merge check posted from confirmed ends and the owners' conclusions map | B-502, B-503 | Check courses and conclusion publishing retired; S-BTN-393 covers the retired settings. |
 | S-BTN-70 | watching a leg over Baton's relay | R-BTN-128 (2026-10-21) | S-BTN-99 covers following a running leg from the log location |
 | S-BTN-90 | decision severities routed to couriers, reminders | R-BTN-164 (2026-10-20) | ordering by severity survives in S-BTN-131 |
 | S-BTN-135 | the window | this rewrite | migration (R-BTN-170) |
 | G-BTN-54 | hook sandboxing | R-BTN-98 (2026-10-16) | G-BTN-84 |
 | G-BTN-60 | gates re-checked after a hook call | R-BTN-98 (2026-10-16) | one transaction per claim |
 | G-BTN-72 | one notice per courier per open decision, reminders, pool copies | R-BTN-164 (2026-10-20) | G-BTN-154 |
+| G-BTN-93 | only a confirmed end queues a successful required check, using the owners' conclusions map | B-502, B-503 | No check is queued. |
 | G-BTN-95 | leg output relayed only from the holder to authorized same-origin viewers | R-BTN-128 (2026-10-21) | G-BTN-118, G-BTN-119 |
+| G-BTN-103 | only check-runner keys claim check tickets | B-502, B-503 | Check-runner is not a live principal. |
 | G-BTN-110 | notices carry severity; per-severity routing | R-BTN-164 (2026-10-20) | — |
 | G-BTN-28–30, -34, -45, -46, -48, -52, -65 | the `roadmap-pr` course's own logic | moved 2026-10-14 | docs' `BATON_ROADMAP_PR_COURSE` §7 |
 | S-BTN-25 | two runners on one ticket: markers under a foreign nonce, `foreign-write`, `baton.station-jump` | B-166 part 1 (2026-11-01, B-158) | Baton reads markers only for outputs (R-BTN-82); the fence layers cover cooperating runners (S-BTN-2, -4) |

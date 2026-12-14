@@ -8,6 +8,7 @@ import type { BatonCore } from '../../src/core/baton';
 import type { Config, Scheduler, Store } from '../../src/core/ports';
 import type { AssertHost } from './contract';
 import { RECOMMENDED_CLIENT } from '../../src/core/http';
+import { assertRefusalResponse } from '../lib/refusalMatrix';
 
 type _Host = AssertHost<typeof import('./cloudflare')>;
 
@@ -30,13 +31,14 @@ export function withClient(req: Request): Request {
 
 /** A request to the Worker, as the harness's client. */
 export function call(req: Request): Promise<Response> {
-  return (exports as unknown as { default: { fetch: (r: Request) => Promise<Response> } }).default.fetch(withClient(req));
+  return raw(withClient(req));
 }
 
 /** A request to the Worker exactly as built — S-BTN-227's old and versionless clients, and a
  *  runner's own `Baton-Client`, reach Baton as they are. */
-export function raw(req: Request): Promise<Response> {
-  return (exports as unknown as { default: { fetch: (r: Request) => Promise<Response> } }).default.fetch(req);
+export async function raw(req: Request): Promise<Response> {
+  const response = await (exports as unknown as { default: { fetch: (r: Request) => Promise<Response> } }).default.fetch(req);
+  return assertRefusalResponse(req, response);
 }
 
 const held = new WeakSet<BatonCore>();
@@ -64,7 +66,7 @@ export function withCore<T>(fn: (core: BatonCore) => T | Promise<T>): Promise<T>
   });
 }
 
-/** The host adapter without core's versioning or the trace recorder. */
+/** The host adapter without core's versioning. */
 export function withStore<T>(fn: (store: Store) => T): Promise<T> {
   return runInDurableObject(stub(), async (_o: Baton, state) => {
     // The test owns this storage, not the core that just initialized it.
@@ -122,7 +124,3 @@ export async function restartForTenantAlarm<T>(at: number, inspect: (store: Stor
 export function reset(): Promise<void> {
   return resetStorage();
 }
-
-/** The local host records each scenario's trace (R3-1244); the two hosts run one core, so this one
- * records none. */
-export async function writeTrace(_testPath: string, _test: string): Promise<void> {}

@@ -33,7 +33,7 @@ The channel says nothing about it:
 
 | Channel | Who drives |
 |---|---|
-| The dashboard | always a person: someone signed in. For a human-only list, a session counts as `human` only as strongly as its sign-in proves a person (the owner, 2026-11-26; R-BTN-185 as [#451](https://github.com/immediately-run/baton/pull/451) amends it — today every session counts): under `human_key: any`, only one Cloudflare Access opened or a `human_only` key's code opened, never an ordinary key's link or code, nor a forge sign-in, since agents use forge credentials too; under `hardware`, every session, each act with its touch (§2). |
+| The dashboard | A session acts only as its key's role today. [R-BTN-185](../../spec/BATON_SPEC/12-security.md#sec-12-8) specifies when sign-in or a hardware touch can make a session act as `human`; that is not built. |
 | The CLI | the key's: a person's own SSH key is human-driven; a runner's key, in a sandbox or anywhere, is agent-driven. |
 | MCP | the credential's driver: a person's own **MCP credential** (driver `person`) is human-driven; a delegated key (driver `agent`), minted for an agent's purpose, is agent-driven, an intervention's too, even one a person connects over OAuth. |
 
@@ -81,7 +81,7 @@ key-only acts — minting a credential among them — are never its.)
 
 | Credential | The proof it carries |
 |---|---|
-| a dashboard session | the sign-in that opened it; under `hardware`, a touch for each act |
+| a dashboard session | its key's role today; proof for a session acting as `human` is specified by R-BTN-185, not built |
 | a request the CLI signs with an SSH key | that key; a hardware key, a touch for each signature |
 | an MCP bearer or OAuth token | the token alone: whose credential it is, never that the person was present |
 
@@ -150,9 +150,9 @@ and the policy's lists name roles, never people or groups. Access beyond Baton's
 policy is the forge's: an arena's **roster** — who may start a course or hold a session claim —
 is read from the forge by the arena's sync (the accounts that can push to its config repository,
 or the members of the forge organisation that owns it, as the arena chooses), never a list Baton
-keeps. A person signs in with the forge, which links and verifies their forge account in one step ([people](../../spec/proposals/people-and-dashboard.md#5-people-identities-and-the-roster)).
+keeps. A person signs in with the forge, which links and verifies their forge account in one step ([people](../../spec/BATON_SPEC/11-people.md#sec-11-5)).
 A person's secrets are sealed on their own machine, never readable by Baton
-([personal secrets](../../spec/proposals/personal-secrets.md)). Baton keeps no groups: notifying a
+([R-BTN-208](../../spec/BATON_SPEC/12-security.md#sec-12-10)). Baton keeps no groups: notifying a
 team is a pull from Needs you, or one push to a channel the team already shares.
 
 ## What is built and what is proposed
@@ -162,26 +162,19 @@ team is a pull from Needs you, or one push to a channel the team already shares.
   the policy's human identity (the knob `human_identity` until B-560 moves it into
   `forge_identities`). Session claims and join requests are specified, not built (R-BTN-372,
   R-BTN-374).
-- **Proposed:** MCP ([people and dashboard](../../spec/proposals/people-and-dashboard.md)), with one
+- **Specified, not built:** MCP ([people and dashboard](../../spec/proposals/people-and-dashboard.md)), with one
   MCP credential record whose driver is a person or an agent; people, their linked identities and the roster
-  ([§5](../../spec/proposals/people-and-dashboard.md#5-people-identities-and-the-roster)); creating
+  ([R-BTN-206](../../spec/BATON_SPEC/11-people.md#sec-11-5)); creating
   then claiming a ticket at once
   ([ticket ownership](../../spec/proposals/ticket-ownership.md)); interventions split by driver
   ([intervention sessions](../../spec/proposals/intervention-sessions.md)); sealed personal secrets
-  and notification ([personal secrets](../../spec/proposals/personal-secrets.md)).
-- **To amend when built:** R-BTN-181 (an attestation carries its credential's driver beside its
-  writer, for a person's MCP credential; a session claim's arrival already carries the writer
-  `session`, R-BTN-372); R-BTN-186 — its limits (tighten only,
+  and notification ([R-BTN-208](../../spec/BATON_SPEC/12-security.md#sec-12-10),
+  [R-BTN-209](../../spec/BATON_SPEC/07-conditions.md#sec-7-3)).
+- **To amend when built:** R-BTN-186 — its limits (tighten only,
   never as `human`, never resolving a condition, never writing an attestation or answering a
   person leg) bind delegated keys, while a person's MCP credential acts with its person's role at
   its proof; R-BTN-188 ("a
   delegated key matches no entry" binds agent-driven keys; `tickets.created` speaks of agent-driven
   filers); R-BTN-130 (one MCP credential record, with a driver); R-BTN-163 (resolving a condition); R-BTN-185
-  (the owner's agent: a person's key used by their agent is human-driven at owner-key proof, and
-  still never satisfies `[human]`; and which sessions act as `human` under `human_key: any`, unless
-  [#451](https://github.com/immediately-run/baton/pull/451) lands it first), with R-BTN-188's
-  `human` approver entry, which today admits any dashboard session; R-BTN-155 (a person's MCP
-  credential's authority-changing acts wait for its key's confirmation, as its session's do); R-BTN-189's guarantees that read "a human" (they mean the proof
-  they name); the Decisions entry on authority by credential; and the
-  [vocabulary](vocabulary.mdx)'s *Human-only key* and *Capability* entries, so each
-  names one axis.
+  (the owner's agent: a person's key used by their agent is human-driven at owner-key proof
+  and still never satisfies `[human]`); R-BTN-155 (a person's MCP

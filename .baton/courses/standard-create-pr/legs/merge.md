@@ -20,16 +20,17 @@ the PR's change is on the default branch and the ticket is closed.
 
 ## Before merging
 
-An open PR in the config repository needs a recorded green pre-merge gate at its live head and
-base. The stub refuses before starting an agent unless the forge can atomically enforce both at
-merge time. The built-in forge adapters cannot do this, so those PRs must land outside Baton.
-Never merge a config-repository PR from this agent. Other repositories still use their own CI.
+The stub tests the live home PR against the default branch before starting you, unless Baton
+recorded a waiver. A conflict queues `fix` with a red marker; `fix` merges in the default branch
+and records the prior review head and resolution commit. The resulting head goes through the gate
+and review again, even when the ordinary review budget is spent. A default branch that moved while
+testing triggers a retry; a red candidate on the unchanged base is blocked.
 
 - **Never merge red.** Every required check on the PR's current head has concluded and passed. A
   check still running is not a pass; wait for it, or stop and say so.
 - No blocking finding is open on the PR.
-- Recheck approval on the exact head that will merge. For sibling merges, use the forge's expected head check. If
-  either of the tested refs moved or a conflict appeared after the gate, stop; do not change the
+- Recheck approval on the exact head you will merge. Use the forge's expected head check. If
+  either of the tested refs moved or a conflict appeared after preflight, stop; do not change the
   PR branch in this leg.
 
 ## Merge
@@ -39,17 +40,15 @@ Never merge a config-repository PR from this agent. Other repositories still use
 - **Check the change was delivered:** the merge commit is an ancestor of the default branch
   (`git merge-base --is-ancestor <merge commit> origin/<default branch>`). A PR merged into
   another feature branch reports merged and is nowhere near the default branch.
-- A home PR that targets another branch must be retargeted and go through the gate again;
-  do not retarget it in this leg.
+- Stacked PRs: retarget each to the default branch and merge from the bottom up.
 - A ticket with PRs in several repositories (its `repos:`) merges every one, each delivered to
   its own default branch; the ticket is merged only when all are.
 
 ## Close the ticket
 
-Set the ticket file's `status:` to `done` and commit that to the default branch, unless the
-repository closes tickets another way. If an exit criterion turned out to need something this
-ticket cannot do, such as a live check or a step only a person can take, file it as its own
-ticket rather than leaving this one open.
+Baton closes the ticket when it records the confirmed end at `merged`. Do not change the ticket's
+status, move its file, or push a separate closure commit. Reviews not already recorded on the
+branch stay on the PR; do not modify an approved head to archive them.
 
 **Open should-fix findings become one follow-up ticket.** A PR may merge with should-fix findings
 still open: only blocking ones stop it. Before you close the ticket, list every should-fix finding
