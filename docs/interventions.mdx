@@ -6581,3 +6581,15 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** #696 has no conflict, is not a draft and carries an old approval (2026-12-09), so a green CI run would make it look ready to merge. Both hosts' CLI lacks the schema its `fix` leg requires (see 04:46). vltava2's supervisor confirmed this separately.
 - **Resolution:** posted a comment on #696 asking that nobody merges it by hand before the runners are updated. Not made a draft and not held: both were put to the owner.
 - **Autonomous handling:** a PR whose course needs a schema that the live runners lack should be refused at the merge; no ticket yet.
+
+## 2026-12-14 08:29 — the first bundle refresh opened; the bundle check that stopped three tickets explained
+
+- **Host:** bering, vltava2
+- **Tickets:** B-583 (#832), B-514 (#703), B-587 (#834), B-598 (#903)
+- **Why it was needed:** #903 (B-598, merged 07:30) makes the tests refuse course bundles that match no build from main. Ticket branches made before it still carry their own regenerated bundles, so each is red on one test: `S-BTN-105: committed course bundles may be stale but not hand-edited`. #703's CI, B-587's run-tests and B-583's merge leg (held, condition 1886) all ended on it. vltava2's supervisor counts 18 open PRs with such bundles.
+- **Cause, reproduced on #832 merged with main:** the check builds older main commits to find a match. Before #903 the generator takes no output path and writes into its own checkout, so the check crashes with `ENOENT … /generated` (at e57bd39ba, the 18th commit tried) and hides the real message. With all of main's `.baton/courses` the check passes, unchanged.
+- **Resolution:**
+  - Opened the first refresh, **#907**, with `node scripts/write-standard-sources.mjs --refresh-pr`, as `docs/runbooks/refresh-course-bundles.mdx` tells the supervisor to. It changes 8 files and only instruction text: no schema and no capability. The owner lands it. Linked it on #903.
+  - Posted the remedy on #832, #703 and #834, and answered `retry` on B-583.
+- **Seen:** with the crash patched out, the check had tried 67 commits without finishing in 400 s. It is too slow for the test gate, not only broken. The script's update of an open refresh PR uses `gh pr edit`, which failed here on GitHub's "Projects (classic)" error; the first opening does not use it.
+- **Autonomous handling:** the check should stop at the first main commit whose generator takes an output path, and name the edited files. No ticket yet; put to the owner.
