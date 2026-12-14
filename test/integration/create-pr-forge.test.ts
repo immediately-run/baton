@@ -105,7 +105,10 @@ async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false, t
   gitText(dir, 'init', '-q', '--bare', '-b', 'main', remote);
   gitText(dir, 'clone', '-q', remote, home);
   identity(home);
-  cpSync(join(source, '.baton/courses/standard-create-pr'), join(home, coursePath), { recursive: true });
+  // Use the current built-in station function, not the published bundle's sync.mjs.
+  cpSync(join(source, '.baton/courses/standard-create-pr'), join(home, coursePath), {
+    recursive: true, filter: (path) => !path.endsWith('/sync.mjs'),
+  });
   const legs = new Set([...refreshedLegs, ...(timeoutReruns != null ? ['run-tests', 'merge', 'review'] : [])]);
   if (legs.size) {
     const builtIn = BUILT_INS.find(({ id }) => id === 'create-pr')!;
