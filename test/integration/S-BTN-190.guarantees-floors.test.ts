@@ -338,6 +338,30 @@ describe('S-BTN-190 guarantees and floors', () => {
     expect(bad.json.code).toBe('invalid-params');
   });
 
+  it.each(['named', 'document'])('refuses retirement with a successorless %s floor', async (location) => {
+    const [{ version, hash }] = await rows<{ version: number; hash: string }>(
+      'SELECT version, hash FROM repository_policies WHERE repository_id = ? ORDER BY version DESC LIMIT 1', 'ops');
+    const names = ['no-runner-lands', 'signed-authorship'];
+    const doc = { ...COOPERATIVE, floors: location === 'document' ? names : [] };
+    const policy_json = canonicalJson(doc);
+    await withCore((core) => seedRepositoryPolicyIn(core.store, { repository_id: 'ops', version: version + 1,
+      policy_json, hash: sha256HexSync(policy_json), previous_hash: hash, changed_by: 'server',
+      approver: null, preset: null, at: T0 }));
+    await seedPolicyFloor({ repository_id: 'ops', name: 'legacy',
+      guarantees: JSON.stringify(location === 'named' ? names : ['trusted-domain-separate']),
+      remove_by: 'human', added_by: human.fingerprint, added_at: T0 });
+    const ledger = () => rows('SELECT * FROM repository_policies WHERE repository_id = ? ORDER BY version', 'ops');
+    const floors = () => rows('SELECT * FROM policy_floors WHERE repository_id = ? ORDER BY name', 'ops');
+    const before = { ledger: await ledger(), floors: await floors() };
+
+    const field = location === 'named' ? 'floor legacy' : 'policy.floors';
+    await expect(withCore((core) => core.store.transaction(() => retireRunnerDistrust(core.store, core.now()))))
+      .rejects.toThrow(`ops ${field}: signed-authorship has no successor`);
+
+    expect(await ledger()).toEqual(before.ledger);
+    expect(await floors()).toEqual(before.floors);
+  });
+
   it('ignores legacy protection payloads and refuses them after 30 days without a sighting', async () => {
     const old = { protection: [{ repository: 'ops', matched: false, reading_hash: 'test-reading' }] };
     const migration = (await rows<{ applied_at: number }>('SELECT applied_at FROM _baton_migrations WHERE id = 204'))[0];

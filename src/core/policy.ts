@@ -1080,13 +1080,19 @@ export function retireRunnerDistrust(store: Store, now: number): void {
     const before = JSON.parse(row.policy_json);
     const next = projectStoredPolicy(row.projected ? JSON.parse(row.projected) : before) as PolicyDocument;
     const removed = new Set<string>();
-    const stripFloors = (names: string[]) => names.filter((g) => {
-      if (!isRetiredFloorGuarantee(g)) return true;
-      removed.add(g);
-      return false;
-    });
-    stripFloors(before.floors ?? []);
-    next.floors = stripFloors(next.floors) as GuaranteeName[];
+    const stripFloors = (names: string[], field: string): GuaranteeName[] => {
+      const keep = names.filter((g) => {
+        if (!isRetiredFloorGuarantee(g)) return true;
+        removed.add(g);
+        return false;
+      });
+      for (const g of keep) {
+        if (!(GUARANTEE_NAMES as readonly string[]).includes(g)) bad(`${repository} ${field}`, `${g} has no successor`);
+      }
+      return keep as GuaranteeName[];
+    };
+    stripFloors(before.floors ?? [], 'policy.floors');
+    next.floors = stripFloors(next.floors, 'policy.floors');
     const dropped: string[] = [];
     for (const group of ['refs', 'grants']) {
       for (const key of Object.keys(before[group] ?? {})) dropped.push(`${group}.${key}`);
@@ -1096,12 +1102,14 @@ export function retireRunnerDistrust(store: Store, now: number): void {
     }
     if (Object.hasOwn(before.merge?.reviews ?? {}, 'distinct')) dropped.push('merge.reviews.distinct');
     const floors = store.exec<{ name: string; guarantees: string }>('SELECT name, guarantees FROM policy_floors WHERE repository_id = ?', repository).toArray();
-    for (const floor of floors) {
+    const floorChanges = floors.flatMap((floor) => {
       const names = JSON.parse(floor.guarantees) as string[];
-      const keep = stripFloors(names);
-      if (keep.length === names.length) continue;
-      if (keep.length) store.exec('UPDATE policy_floors SET guarantees = ? WHERE repository_id = ? AND name = ?', JSON.stringify(keep), repository, floor.name);
-      else store.exec('DELETE FROM policy_floors WHERE repository_id = ? AND name = ?', repository, floor.name);
+      const keep = stripFloors(names, `floor ${floor.name}`);
+      return keep.length === names.length ? [] : [{ name: floor.name, keep }];
+    });
+    for (const { name, keep } of floorChanges) {
+      if (keep.length) store.exec('UPDATE policy_floors SET guarantees = ? WHERE repository_id = ? AND name = ?', JSON.stringify(keep), repository, name);
+      else store.exec('DELETE FROM policy_floors WHERE repository_id = ? AND name = ?', repository, name);
     }
     const incompatible = next.merge.trusted && next.tickets.created === 'filed';
     const renamed = before.paths.control === 'trusted-runner';
