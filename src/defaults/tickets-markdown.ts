@@ -52,6 +52,8 @@ export interface TicketSource {
   reportUnranked?: boolean;
   /** The source's depends_at entries are Markdown waits_for, resolved and checked as such. */
   markdownWaits?: boolean;
+  /** Opt a pinned Markdown reader into the shared `git:` answer handling. */
+  markdownAnswers?: boolean;
   /** Reads the Dibber Markdown store: use its store folder and leave file-only dependencies to Dibber. */
   dibberStore?: boolean;
   /** One ticket as the leg reads it, at `version` for a pinned source. Required of a source

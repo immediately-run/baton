@@ -1,0 +1,5 @@
+{
+  "items": "tickets",
+  "default_course": "build-app",
+  "courses": [{ "id": "build-app", "version": 3, "min_runner_version": 3, "facts": [] }]
+}
