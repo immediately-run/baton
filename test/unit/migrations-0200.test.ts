@@ -17,13 +17,13 @@ import { dropDerivedSchema } from '../lib/migrationRewind';
 import { MIGRATIONS } from '../../src/migrations';
 
 type Rows = Record<string, unknown>[];
-type Shape = { objects: { type: string; name: string; sql: string }[]; columns: Record<string, string[]> };
+type Shape = { objects: { type: string; name: string; tbl_name: string; sql: string }[]; columns: Record<string, string[]> };
 
 const REBUILT = ['claims', 'messages'];
 
 function shape(sql: SqlStorage): Shape {
-  const objects = sql.exec(`SELECT type, name, sql FROM sqlite_master WHERE type IN ('index', 'trigger') AND sql IS NOT NULL
-    AND tbl_name IN ('claims', 'messages') ORDER BY type, name`).toArray() as Shape['objects'];
+  const objects = sql.exec(`SELECT type, name, tbl_name, sql FROM sqlite_master WHERE type IN ('index', 'trigger') AND sql IS NOT NULL
+    AND tbl_name IN ('claims', 'messages') ORDER BY rowid`).toArray() as Shape['objects'];
   const columns = Object.fromEntries(REBUILT.map((t) => [t, (sql.exec(`SELECT name FROM pragma_table_info('${t}')`).toArray() as { name: string }[]).map((c) => c.name)]));
   return { objects, columns };
 }
@@ -46,7 +46,7 @@ describe('migration 0200 (B-328): the session-claim rebuild on a database with c
       const sql = state.storage.sql;
       sql.exec('PRAGMA foreign_keys = ON');
       expect(sql.exec('PRAGMA foreign_keys').toArray()).toEqual([{ foreign_keys: 1 }]);
-      sql.exec(`INSERT INTO repositories (id, github, default_branch, sync_workflow) VALUES ('docs', 'immediately-run/docs', 'main', '.github/workflows/baton-sync.yml')`);
+      sql.exec(`INSERT INTO repositories (id, github, default_branch, sync_workflow) VALUES ('docs', 'fixture/docs', 'main', '.github/workflows/baton-sync.yml')`);
       sql.exec(`INSERT INTO credentials (id, hostname, allowed_capabilities, kind) VALUES ('vm-a', 'vm-a', '[]', 'runner')`);
       sql.exec(`INSERT INTO runners (id, hostname, session_name, secret_hash, credential_id, kind, lease_timeout_ms, settings_hash, first_seen_at, last_seen_at)
                 VALUES (7, 'vm-a', 's', 'h', 'vm-a', 'vm', 900000, '', 1, 1)`);
@@ -94,6 +94,11 @@ describe('migration 0200 (B-328): the session-claim rebuild on a database with c
       const after = shape(sql);
       const kept = new Map(after.objects.map((o) => [`${o.type} ${o.name}`, o.sql]));
       for (const o of before!.objects) expect(kept.get(`${o.type} ${o.name}`), `${o.type} ${o.name}`).toBe(o.sql);
+      // …in the order they were created, which breaks the planner's ties between indexes when it
+      // has no statistics (S-BTN-243's cold claim read the claims table without it).
+      const old = new Set(before!.objects.map((o) => o.name));
+      const order = (s: Shape, t: string) => s.objects.filter((o) => o.tbl_name === t && old.has(o.name)).map((o) => o.name);
+      for (const t of REBUILT) expect(order(after, t), t).toEqual(order(before!, t));
       for (const t of REBUILT) expect(after.columns[t]).toEqual(expect.arrayContaining(before!.columns[t]));
       expect(after.columns.claims).toEqual(expect.arrayContaining(['person', 'lease_timeout_ms', 'renewed_at']));
       expect(after.columns.messages).toContain('to_claim_id');

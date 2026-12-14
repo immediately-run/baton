@@ -57,7 +57,8 @@ beforeEach(async () => {
   git.add('OP-1', OP)
     .add('OP-2', OP, placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]))
     .add('N-1', {}, placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
-  expect((await git.post()).status).toBe(200);
+  // Positions past the start are Baton's own history, seeded as a fixture (main's postWithHistory).
+  expect((await git.postWithHistory(['OP-2', 'N-1'])).status).toBe(200);
 });
 
 describe('S-BTN-413 operator legs', () => {
@@ -94,7 +95,7 @@ describe('S-BTN-413 operator legs', () => {
     const { id } = await register('vm-a', { capabilities: ['agent-venue'] });
     expect(await recommended(id)).not.toContain('docs:OP-1');
     git.add('OP-1', OP, placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
-    expect((await git.post()).status).toBe(200);
+    expect((await git.postWithHistory(['OP-1'])).status).toBe(200);
     expect(await recommended(id)).toContain('docs:OP-1');
     expect(await faces(id, 'docs:OP-1')).toEqual({ fast: true, reference: true, gate: true });
   });

@@ -51,7 +51,8 @@ beforeEach(async () => {
   } })];
   git.add('T-1').add('T-2').add('T-3')
     .add('T-4', {}, placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
-  expect((await git.post()).status).toBe(200);
+  // T-4's position past the start is Baton's own history, seeded as a fixture (postWithHistory).
+  expect((await git.postWithHistory(['T-4'])).status).toBe(200);
 });
 
 describe('S-BTN-414 a session claim at the gates', () => {

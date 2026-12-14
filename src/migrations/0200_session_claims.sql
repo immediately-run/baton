@@ -82,47 +82,46 @@ DROP TABLE claims_0200;
 DROP TABLE runner_fault_samples_0200;
 DROP TABLE soak_claim_order_0200;
 
-CREATE INDEX claims_active_by_runner ON claims(runner_id) WHERE status = 'active';
-CREATE INDEX claims_by_ended ON claims(ended_at);
+-- In the order they were first created: with no statistics the planner breaks ties between
+-- usable indexes by it, so the gates' reads keep their plans (S-BTN-243's cold claim).
+CREATE INDEX claims_unconfirmed ON "claims"(ticket_id) WHERE status = 'completed' AND confirmed_at IS NULL;
+CREATE UNIQUE INDEX one_active_claim_per_ticket ON claims(ticket_id) WHERE status = 'active';
 CREATE INDEX claims_by_ticket ON claims(ticket_id, claimed_at, id);
 CREATE INDEX claims_deadline ON claims(deadline_at) WHERE status = 'active' AND deadline_at IS NOT NULL;
-CREATE INDEX claims_end_observation ON claims(end_observation) WHERE end_observation IS NOT NULL;
-CREATE INDEX claims_fence_pending ON claims(ended_at) WHERE status = 'reaped' AND fence_pending = 1;
+CREATE INDEX claims_last_end ON claims(ticket_id, end_observation);
 CREATE INDEX claims_holding ON claims(ticket_id)
   WHERE status = 'active' OR (status = 'completed' AND confirmed_at IS NULL) OR (status = 'reaped' AND fence_pending = 1);
-CREATE INDEX claims_last_end ON claims(ticket_id, end_observation);
+CREATE INDEX claims_by_ended ON claims(ended_at);
+CREATE INDEX claims_unconfirmed_by_end ON claims(ended_at) WHERE status = 'completed' AND confirmed_at IS NULL;
+CREATE INDEX claims_fence_pending ON claims(ended_at) WHERE status = 'reaped' AND fence_pending = 1;
+CREATE INDEX claims_active_by_runner ON claims(runner_id) WHERE status = 'active';
+CREATE INDEX claims_end_observation ON claims(end_observation) WHERE end_observation IS NOT NULL;
+CREATE TRIGGER runner_view_claims_insert AFTER INSERT ON claims BEGIN
+  UPDATE board_head SET fleet_version = fleet_version + 1 WHERE repository_id = substr(NEW.ticket_id, 1, instr(NEW.ticket_id, ':') - 1);
+END;
+CREATE TRIGGER runner_view_claims_update AFTER UPDATE OF status, station, leg, course_advance_json, ticket_id ON claims
+WHEN OLD.status IS NOT NEW.status OR OLD.station IS NOT NEW.station OR OLD.leg IS NOT NEW.leg
+  OR OLD.course_advance_json IS NOT NEW.course_advance_json OR OLD.ticket_id IS NOT NEW.ticket_id BEGIN
+  UPDATE board_head SET fleet_version = fleet_version + 1 WHERE repository_id = substr(NEW.ticket_id, 1, instr(NEW.ticket_id, ':') - 1);
+END;
+CREATE TRIGGER runner_view_seat_holder AFTER UPDATE OF status, leg, fence_pending, ticket_id ON claims
+WHEN (OLD.status IS NOT NEW.status OR OLD.leg IS NOT NEW.leg OR OLD.fence_pending IS NOT NEW.fence_pending OR OLD.ticket_id IS NOT NEW.ticket_id)
+ AND EXISTS (SELECT 1 FROM claim_seats WHERE claim_id = NEW.id) BEGIN
+  UPDATE baton_settings SET value = CAST(value AS INTEGER) + 1 WHERE key = 'instances_version';
+END;
 CREATE INDEX claims_pending_fence_deadline ON claims(fence_deadline)
   WHERE status = 'reaped' AND fence_pending = 1 AND fence_deadline IS NOT NULL;
-CREATE INDEX claims_queue_end ON claims(ticket_id, ended_at) WHERE ended_at IS NOT NULL;
-CREATE INDEX claims_unconfirmed ON "claims"(ticket_id) WHERE status = 'completed' AND confirmed_at IS NULL;
-CREATE INDEX claims_unconfirmed_by_end ON claims(ended_at) WHERE status = 'completed' AND confirmed_at IS NULL;
-CREATE UNIQUE INDEX one_active_claim_per_ticket ON claims(ticket_id) WHERE status = 'active';
-CREATE TRIGGER observe_chain_runner_update AFTER UPDATE OF runner_id ON claims
-WHEN OLD.runner_id IS NOT NEW.runner_id BEGIN
-  INSERT INTO refresh_queue_observation VALUES (NEW.ticket_id);
-END;
-CREATE TRIGGER observe_claims_delete AFTER DELETE ON claims BEGIN
-  INSERT INTO refresh_queue_observation VALUES (OLD.ticket_id);
-END;
-CREATE TRIGGER observe_claims_insert AFTER INSERT ON claims BEGIN
-  INSERT INTO refresh_queue_observation VALUES (NEW.ticket_id);
-END;
-CREATE TRIGGER observe_claims_update AFTER UPDATE OF ticket_id, status, ended_at, end_observation, confirmed_at, fence_pending ON claims
-WHEN OLD.ticket_id IS NOT NEW.ticket_id OR OLD.status IS NOT NEW.status OR OLD.ended_at IS NOT NEW.ended_at OR OLD.end_observation IS NOT NEW.end_observation OR OLD.confirmed_at IS NOT NEW.confirmed_at OR OLD.fence_pending IS NOT NEW.fence_pending BEGIN
-  INSERT INTO refresh_queue_observation VALUES (NEW.ticket_id);
-  INSERT INTO refresh_queue_observation SELECT OLD.ticket_id WHERE OLD.ticket_id IS NOT NEW.ticket_id;
+CREATE TRIGGER ready_claims_insert AFTER INSERT ON claims BEGIN
+  DELETE FROM ready_tickets WHERE ticket_id = NEW.ticket_id
+    AND NOT EXISTS (SELECT 1 FROM ready_ticket_source WHERE ticket_id = NEW.ticket_id);
+  INSERT INTO ready_tickets SELECT * FROM ready_ticket_source WHERE ticket_id = NEW.ticket_id
+    ON CONFLICT(ticket_id) DO UPDATE SET repository_id = excluded.repository_id, course_id = excluded.course_id, leg = excluded.leg, expedite = excluded.expedite, to_end = excluded.to_end, rank = excluded.rank, ready_since = excluded.ready_since, retry_after = excluded.retry_after, last_end_observation = excluded.last_end_observation
+    WHERE ready_tickets.repository_id IS NOT excluded.repository_id OR ready_tickets.course_id IS NOT excluded.course_id OR ready_tickets.leg IS NOT excluded.leg OR ready_tickets.expedite IS NOT excluded.expedite OR ready_tickets.to_end IS NOT excluded.to_end OR ready_tickets.rank IS NOT excluded.rank OR ready_tickets.ready_since IS NOT excluded.ready_since OR ready_tickets.retry_after IS NOT excluded.retry_after OR ready_tickets.last_end_observation IS NOT excluded.last_end_observation;
 END;
 CREATE TRIGGER ready_claims_delete AFTER DELETE ON claims BEGIN
   DELETE FROM ready_tickets WHERE ticket_id = OLD.ticket_id
     AND NOT EXISTS (SELECT 1 FROM ready_ticket_source WHERE ticket_id = OLD.ticket_id);
   INSERT INTO ready_tickets SELECT * FROM ready_ticket_source WHERE ticket_id = OLD.ticket_id
-    ON CONFLICT(ticket_id) DO UPDATE SET repository_id = excluded.repository_id, course_id = excluded.course_id, leg = excluded.leg, expedite = excluded.expedite, to_end = excluded.to_end, rank = excluded.rank, ready_since = excluded.ready_since, retry_after = excluded.retry_after, last_end_observation = excluded.last_end_observation
-    WHERE ready_tickets.repository_id IS NOT excluded.repository_id OR ready_tickets.course_id IS NOT excluded.course_id OR ready_tickets.leg IS NOT excluded.leg OR ready_tickets.expedite IS NOT excluded.expedite OR ready_tickets.to_end IS NOT excluded.to_end OR ready_tickets.rank IS NOT excluded.rank OR ready_tickets.ready_since IS NOT excluded.ready_since OR ready_tickets.retry_after IS NOT excluded.retry_after OR ready_tickets.last_end_observation IS NOT excluded.last_end_observation;
-END;
-CREATE TRIGGER ready_claims_insert AFTER INSERT ON claims BEGIN
-  DELETE FROM ready_tickets WHERE ticket_id = NEW.ticket_id
-    AND NOT EXISTS (SELECT 1 FROM ready_ticket_source WHERE ticket_id = NEW.ticket_id);
-  INSERT INTO ready_tickets SELECT * FROM ready_ticket_source WHERE ticket_id = NEW.ticket_id
     ON CONFLICT(ticket_id) DO UPDATE SET repository_id = excluded.repository_id, course_id = excluded.course_id, leg = excluded.leg, expedite = excluded.expedite, to_end = excluded.to_end, rank = excluded.rank, ready_since = excluded.ready_since, retry_after = excluded.retry_after, last_end_observation = excluded.last_end_observation
     WHERE ready_tickets.repository_id IS NOT excluded.repository_id OR ready_tickets.course_id IS NOT excluded.course_id OR ready_tickets.leg IS NOT excluded.leg OR ready_tickets.expedite IS NOT excluded.expedite OR ready_tickets.to_end IS NOT excluded.to_end OR ready_tickets.rank IS NOT excluded.rank OR ready_tickets.ready_since IS NOT excluded.ready_since OR ready_tickets.retry_after IS NOT excluded.retry_after OR ready_tickets.last_end_observation IS NOT excluded.last_end_observation;
 END;
@@ -139,18 +138,21 @@ WHEN OLD.ticket_id IS NOT NEW.ticket_id OR OLD.status IS NOT NEW.status OR OLD.c
     ON CONFLICT(ticket_id) DO UPDATE SET repository_id = excluded.repository_id, course_id = excluded.course_id, leg = excluded.leg, expedite = excluded.expedite, to_end = excluded.to_end, rank = excluded.rank, ready_since = excluded.ready_since, retry_after = excluded.retry_after, last_end_observation = excluded.last_end_observation
     WHERE ready_tickets.repository_id IS NOT excluded.repository_id OR ready_tickets.course_id IS NOT excluded.course_id OR ready_tickets.leg IS NOT excluded.leg OR ready_tickets.expedite IS NOT excluded.expedite OR ready_tickets.to_end IS NOT excluded.to_end OR ready_tickets.rank IS NOT excluded.rank OR ready_tickets.ready_since IS NOT excluded.ready_since OR ready_tickets.retry_after IS NOT excluded.retry_after OR ready_tickets.last_end_observation IS NOT excluded.last_end_observation;
 END;
-CREATE TRIGGER runner_view_claims_insert AFTER INSERT ON claims BEGIN
-  UPDATE board_head SET fleet_version = fleet_version + 1 WHERE repository_id = substr(NEW.ticket_id, 1, instr(NEW.ticket_id, ':') - 1);
+CREATE INDEX claims_queue_end ON claims(ticket_id, ended_at) WHERE ended_at IS NOT NULL;
+CREATE TRIGGER observe_claims_insert AFTER INSERT ON claims BEGIN
+  INSERT INTO refresh_queue_observation VALUES (NEW.ticket_id);
 END;
-CREATE TRIGGER runner_view_claims_update AFTER UPDATE OF status, station, leg, course_advance_json, ticket_id ON claims
-WHEN OLD.status IS NOT NEW.status OR OLD.station IS NOT NEW.station OR OLD.leg IS NOT NEW.leg
-  OR OLD.course_advance_json IS NOT NEW.course_advance_json OR OLD.ticket_id IS NOT NEW.ticket_id BEGIN
-  UPDATE board_head SET fleet_version = fleet_version + 1 WHERE repository_id = substr(NEW.ticket_id, 1, instr(NEW.ticket_id, ':') - 1);
+CREATE TRIGGER observe_claims_delete AFTER DELETE ON claims BEGIN
+  INSERT INTO refresh_queue_observation VALUES (OLD.ticket_id);
 END;
-CREATE TRIGGER runner_view_seat_holder AFTER UPDATE OF status, leg, fence_pending, ticket_id ON claims
-WHEN (OLD.status IS NOT NEW.status OR OLD.leg IS NOT NEW.leg OR OLD.fence_pending IS NOT NEW.fence_pending OR OLD.ticket_id IS NOT NEW.ticket_id)
- AND EXISTS (SELECT 1 FROM claim_seats WHERE claim_id = NEW.id) BEGIN
-  UPDATE baton_settings SET value = CAST(value AS INTEGER) + 1 WHERE key = 'instances_version';
+CREATE TRIGGER observe_claims_update AFTER UPDATE OF ticket_id, status, ended_at, end_observation, confirmed_at, fence_pending ON claims
+WHEN OLD.ticket_id IS NOT NEW.ticket_id OR OLD.status IS NOT NEW.status OR OLD.ended_at IS NOT NEW.ended_at OR OLD.end_observation IS NOT NEW.end_observation OR OLD.confirmed_at IS NOT NEW.confirmed_at OR OLD.fence_pending IS NOT NEW.fence_pending BEGIN
+  INSERT INTO refresh_queue_observation VALUES (NEW.ticket_id);
+  INSERT INTO refresh_queue_observation SELECT OLD.ticket_id WHERE OLD.ticket_id IS NOT NEW.ticket_id;
+END;
+CREATE TRIGGER observe_chain_runner_update AFTER UPDATE OF runner_id ON claims
+WHEN OLD.runner_id IS NOT NEW.runner_id BEGIN
+  INSERT INTO refresh_queue_observation VALUES (NEW.ticket_id);
 END;
 -- R-BTN-372: a person's live session claims, for its ceiling and the holder query.
 CREATE INDEX claims_active_by_person ON claims(person) WHERE status = 'active' AND person IS NOT NULL;
