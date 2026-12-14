@@ -52,7 +52,7 @@ describe('S-BTN-276 what waits on a person (B-195, B-219)', () => {
 
   it('a queued person leg says who may answer it: an owner key where the policy admits one, never a session or an administrator', async () => {
     atDecide(f.git, 'P');
-    expect((await f.git.post()).status).toBe(200);
+    expect((await f.git.postWithHistory(['P'])).status).toBe(200);
     const question = { ticket_id: 'docs:P', leg: 'decide', asks: 'owner', question_id: 'q-1', severity: 'high' };
     const session = await readSession(f.cookie, '/v1/repositories/docs/needs-you');
     expect(session.json.questions).toEqual([expect.objectContaining({ ...question, answerable: false, human_only: false })]);
@@ -82,7 +82,7 @@ describe('S-BTN-276 what waits on a person (B-195, B-219)', () => {
     const docs = await readSession(f.cookie, '/v1/repositories/docs/needs-you');
     expect(docs.json.listings.held_items).toEqual([expect.objectContaining({ ticket_id: 'docs:A' })]);
     expect(Object.keys(docs.json.listings).sort()).toEqual(['adoptions', 'awaiting_sync', 'bars_mismatch', 'course_changed', 'courses_refused', 'fence_pending', 'forge_secret_missing', 'held_items',
-      'mirror_late', 'no_owner_channel', 'policy', 'pool_unclaimed', 'prerequisite_issues', 'scope', 'stale_skills', 'sync_control_changes', 'sync_lapses', 'sync_late', 'unacknowledged_releases', 'unconfirmed', 'unsigned_control']);
+      'no_owner_channel', 'policy', 'pool_unclaimed', 'prerequisite_issues', 'scope', 'stale_skills', 'sync_control_changes', 'sync_lapses', 'sync_late', 'unacknowledged_releases', 'unconfirmed', 'unsigned_control']);
     expect(docs.json.elsewhere).toEqual(['keys', 'capacity', 'stale_clients', 'stale_skills_no_course']);
     const ops = await readSession(f.cookie, '/v1/repositories/ops/needs-you');
     expect(ops.json.listings.held_items).toEqual([]);

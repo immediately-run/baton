@@ -1,0 +1,16 @@
+---
+title: B-529 review round 1
+description: Sibling CI, bounded gate questions, and leg contract versions.
+---
+
+[Round 1](https://github.com/immediately-run/baton/pull/871#pullrequestreview-6316607784)
+reviewed `dee3bdeb4bd490e1bbd3d247195d784c423bc967`. Verdict: changes.
+
+- [Blocking: a home waiver bypassed sibling CI](https://github.com/immediately-run/baton/pull/871#discussion_r4901523109).
+  Fixed: apply the existing sibling CI policy to mapped PRs even when the home heads are waived,
+  and recheck those heads' CI in merge preflight.
+- [Blocking: a long repository name failed the gate contract](https://github.com/immediately-run/baton/pull/871#discussion_r4901523112).
+  Fixed: validate the entire inline payload and ask a non-waivable `gate-unavailable` question
+  when it does not fit.
+- [Blocking: changed contracts still advertised version zero](https://github.com/immediately-run/baton/pull/871#discussion_r4901523115).
+  Fixed: bump both leg contract versions to 1 and test the resolved contracts in all copies.

@@ -27,7 +27,7 @@
 export const STATUS_FIELDS = ["status", "prs", "updated"];
 /** The ticket frontmatter fields that steer work (B-126 item 1): a change to one is never
  *  status-only, whatever the PR's description says. */
-export const CONTROL_FIELDS = ["EXPEDITE", "tier", "requires", "depends_on"];
+export const CONTROL_FIELDS = ["EXPEDITE", "tier", "requires", "depends_on", "waits_for"];
 
 /** The frontmatter block and the body, split. A file with no leading `---` block is all body. */
 export function splitFrontmatter(text) {

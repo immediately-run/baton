@@ -21,7 +21,7 @@ depends_on:
 ---
 
 **Brief:** the owner, 2026-10-16 and 2026-10-17, as specified by B-1 (baton#43).
-**Spec:** [BATON_SPEC §10](../spec/BATON_SPEC/10-checks.md#sec-10) ([R-BTN-114](../spec/BATON_SPEC/10-checks.md#sec-10), [R-BTN-115](../spec/BATON_SPEC/10-checks.md#sec-10), [R-BTN-153](../spec/BATON_SPEC/10-checks.md#sec-10)), [§8.3](../spec/BATON_SPEC/08-runners.md#sec-8-3) [R-BTN-107](../spec/BATON_SPEC/08-runners.md#sec-8-3) (check legs
+**Spec:** [R-BTN-114 (retired)](../spec/history/B-290.md#retired-requirements), [R-BTN-115 (retired)](../spec/history/B-290.md#retired-requirements), [R-BTN-153 (retired)](../spec/history/B-290.md#retired-requirements), [§8.3](../spec/BATON_SPEC/08-runners.md#sec-8-3) [R-BTN-107](../spec/BATON_SPEC/08-runners.md#sec-8-3) (check legs
 require `runner:session`), [§1](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) [R-BTN-66](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) (the owners' `checks` setting), [§2.2](../spec/BATON_SPEC/02-deployments.md#sec-2-2) [R-BTN-136](../spec/BATON_SPEC/02-deployments.md#sec-2-2), [§13.2](../spec/BATON_SPEC/13-data-model.md#sec-13-2)'s
 `check_runners` and `couriers`, [§13.8](../spec/BATON_SPEC/13-data-model.md#sec-13-8)'s `outbox`, [§14](../spec/BATON_SPEC/14-api.md#sec-14)'s courier-entry and check-runner rows;
 [R-BTN-171](../spec/BATON_SPEC/07-conditions.md#sec-7-8) (the outbox the `forge-check` kind belongs to, since 2026-10-30) and [R-BTN-188](../spec/BATON_SPEC/12-security.md#sec-12-8)
@@ -70,7 +70,7 @@ settles what a merge's `std:checks@1` comes from once no check-runner exists.
    `origin` is not its configured origin or whose `forge_repo_id` is not the target repository's
    id.
 
-6. **Hardening** *(added 2026-10-18, §10 R-BTN-153)*: a check ticket's head is the core field
+6. **Hardening** *(added 2026-10-18, the then-current R-BTN-153)*: a check ticket's head is the core field
    `check: {sha, head_repo_id, head_ref}`, and the claim response carries `check_sha` and
    `check_head_ref`, a fork's dropped and every check dropped while the repository has no ids; a
    claim binds `check_sha` and refuses an `advance` without it (`head-moved`); a concluding

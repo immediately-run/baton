@@ -111,9 +111,8 @@ of truth, and a newer change in the ticket source or git updates it at the next 
 
 "Job" is the owner's word (§12, decision 9), chosen over "instance", which already names a
 resource's instance (R-BTN-76, `resource_instances`). Other senses stay their owners' words: a
-forge's CI job, a sync job (R-BTN-133), a cron job on another host. R-BTN-89's "recurring jobs",
-where a job was the series and its children "runs", is reworded (§11). `vocabulary.mdx` is to tell
-them apart.
+forge's CI job, a sync job (R-BTN-133), a cron job on another host. R-BTN-89 calls the broader
+topic "recurring work" (§11). `vocabulary.mdx` is to tell them apart.
 
 The issues proposal's episodes are **Baton-created tickets but not jobs**: Baton starts them
 from occurrences, with ids from the issue series, and no parent. A canary episode is the one
@@ -633,9 +632,8 @@ The parent's page always shows:
   are Baton-created. S-BTN-51 and G-BTN-79 ("`not_before` comes only from git") and the Decisions
   entry that chose `not_before` in git change with it; a fire time is not a `not_before`.
   `writeSuccessor` is not built; `nextFire` stays, in the selector. R3-1259 is re-scoped to this.
-  R-BTN-89's "**Recurring jobs.** … a ticket whose children are a job's runs", the conditions
-  proposal's matching text and the Decisions entry "recurring jobs as series of child tickets"
-  are reworded to "recurring work", so "job" keeps one meaning (§3).
+  R-BTN-89, the conditions proposal and the Decisions entry use "recurring work" for the
+  broader topic, so "job" keeps one meaning (§3).
 - **The ruling of 2026-10-15.**
   - Its first half stands in part: Baton computes no schedule, and only compares times with its
     clock; the cron and time zone are data in git (the parent course or ticket, §5.1), and fire

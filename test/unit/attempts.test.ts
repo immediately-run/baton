@@ -9,6 +9,19 @@ import {
   refresh,
 } from '../helpers';
 
+import { backoffMs } from '../../src/core/backoff';
+import { NOTICE_BACKOFF } from '../../src/core/notices';
+
+it('S-BTN-5 gives ticket and notice retries the same wait for the same triple, step and jitter sample', () => {
+  const policy = { backoff: NOTICE_BACKOFF, max_failed: 10 };
+  for (const sample of [0, 0.5, 1]) {
+    for (const step of [1, 2, 3, 4, 5]) {
+      expect(afterFailure(step, policy, sample)).toEqual({ retryAfterMs: backoffMs(NOTICE_BACKOFF, step, sample) });
+    }
+  }
+  expect([1, 2, 3, 4, 5].map((step) => backoffMs(NOTICE_BACKOFF, step, 0.5))).toEqual([60_000, 300_000, 1_500_000, H, H]);
+});
+
 const board = inject('board');
 const T0 = Date.parse('2026-10-13T12:00:00Z');
 const H = 3_600_000;
@@ -38,10 +51,10 @@ describe('the policy, pure', () => {
   });
 
   it('an owner’s policy: its backoffs in turn, the last repeating, held at its max_failed (R-BTN-23)', () => {
-    const policy = { backoff_ms: [10 * 60_000, 2 * H], max_failed: 4 };
+    const policy = { backoff: { first_s: 600, factor: 12, cap_s: 7200 }, max_failed: 4 };
     expect([0, 1, 2, 3, 4].map((n) => afterFailure(n, policy))).toEqual([
       null, { retryAfterMs: 10 * 60_000 }, { retryAfterMs: 2 * H }, { retryAfterMs: 2 * H }, { hold: 'attempts-exhausted' }]);
-    expect(afterFailure(1, { backoff_ms: [H], max_failed: 1 })).toEqual({ hold: 'attempts-exhausted' });
+    expect(afterFailure(1, { backoff: { first_s: 3600, factor: 1, cap_s: 3600 }, max_failed: 1 })).toEqual({ hold: 'attempts-exhausted' });
   });
 
   it('a resume record takes branches, PRs, rounds and the last activity from activities only', () => {
@@ -77,6 +90,9 @@ describe('G-BTN-31 through the server', () => {
     const two = await claimItem('vm-a', a.secret, { ticket_id: 'docs:R3-9001' });
     await owner('/v1/ui/messages', { to_runner_id: a.id, kind: 'release', confirm: true, payload: { ticket_id: 'docs:R3-9001', reason: 'requested' } });
     await beat('vm-a', a.secret, { lease_timeout_s: 43_200 });
+    await setClock(T0 + 2 * H - 1);
+    await tick();
+    expect((await claimRow(two.json.claim_id)).status).toBe('active');
     await setClock(T0 + 2 * H);
     await tick();
     expect((await claimRow(two.json.claim_id)).end_reason).toBe('reaped:release-unacknowledged');
@@ -120,15 +136,19 @@ describe('G-BTN-31 through the server', () => {
       return c.json.claim_id as number;
     };
     const first = await fail();
-    expect((await override('docs:R3-9001'))!.retry_after).toBe(T0 + H);
-    await setClock(T0 + H - 1);
+    const firstDue = (await override('docs:R3-9001'))!.retry_after!;
+    expect(firstDue - T0).toBeGreaterThanOrEqual(0.9 * H);
+    expect(firstDue - T0).toBeLessThanOrEqual(1.1 * H);
+    await setClock(firstDue - 1);
     await beat('vm-a', a.secret);
     expect((await claimItem('vm-a', a.secret, { ticket_id: 'docs:R3-9001' })).json).toMatchObject({ code: 'backing-off', rule: 10 });
-    await setClock(T0 + H);
+    await setClock(firstDue);
     await beat('vm-a', a.secret);
     const second = await fail();
-    expect((await override('docs:R3-9001'))!.retry_after).toBe(T0 + 5 * H);
-    await setClock(T0 + 5 * H);
+    const secondDue = (await override('docs:R3-9001'))!.retry_after!;
+    expect(secondDue - firstDue).toBeGreaterThanOrEqual(3.6 * H);
+    expect(secondDue - firstDue).toBeLessThanOrEqual(4.4 * H);
+    await setClock(secondDue);
     await beat('vm-a', a.secret);
     const third = await fail();
     expect(await override('docs:R3-9001')).toMatchObject({ hold: 1, hold_reason: 'attempts-exhausted' });
@@ -167,7 +187,10 @@ describe('G-BTN-31 through the server', () => {
     expect(c.status).toBe(200);
     // One more failure after the lift is the first again: 1 h, not a hold.
     await endClaim('vm-a', a.secret, c.json.claim_id, { end_reason: 'released:cannot-finish:transient' });
-    expect(await override('docs:R3-9001')).toMatchObject({ hold: 0, retry_after: T0 + 34 * H });
+    expect(await override('docs:R3-9001')).toMatchObject({ hold: 0 });
+    const due = (await override('docs:R3-9001'))!.retry_after!;
+    expect(due - (T0 + 33 * H)).toBeGreaterThanOrEqual(0.9 * H);
+    expect(due - (T0 + 33 * H)).toBeLessThanOrEqual(1.1 * H);
   });
 
   it('the owner can hold and expedite through overrides; each change is an override event', async () => {

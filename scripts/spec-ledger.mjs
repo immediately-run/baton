@@ -1,9 +1,12 @@
 // B-276 / R-BTN-30: rule metadata and scenario evidence. Both spec:index and check:spec
-// consume this ledger; neither reads the generated index as evidence.
+// consume this ledger; neither reads the generated index as evidence. Each scenario is a file
+// under spec/scenarios/ (B-608): `specWithScenarios` puts their generated table back under §15's
+// Scenarios, so the ledger reads the scenarios where it always read them.
 import { execFileSync } from 'node:child_process';
 import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import { SCENARIOS_DIR, readScenarioFiles, withScenarioTable } from './lib/scenarioFiles.mjs';
 
 export const PENDING = 'spec/scenarios-pending';
 const LEGACY_PENDING = `${PENDING}.json`;
@@ -190,6 +193,9 @@ function scenarioRules(spec) {
 
 export const scenarioIds = (spec) => new Set(scenarioRules(spec).keys());
 
+/** The joined spec with the table generated from `root`'s scenario files under §15 (B-608). */
+export const specWithScenarios = (root, spec) => withScenarioTable(spec, readScenarioFiles(root).scenarios);
+
 const gitAt = (root, args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 1 << 24, stdio: ['ignore', 'pipe', 'pipe'] });
 
 export function codeTexts(root) {
@@ -294,16 +300,25 @@ export function basePending(root, base, verificationPath) {
     return match[1];
   }));
   const scenarios = scenarioIds(git('show', `${base}:${verificationPath}`));
+  // B-608: a base whose scenarios are files names them by file.
+  for (const path of git('ls-tree', '-r', '--name-only', '-z', base, '--', SCENARIOS_DIR).split('\0')) {
+    const id = /^spec\/scenarios\/(S-BTN-\d+)\.md$/.exec(path)?.[1];
+    if (id) scenarios.add(id);
+  }
   for (const path of git('ls-tree', '-r', '--name-only', '-z', base, '--', 'test').split('\0').filter(isScenarioTest)) {
     for (const id of testScenarios(path, git('show', `${base}:${path}`))) scenarios.delete(id);
   }
   return scenarios;
 }
 
+export function isMainPush(env = process.env) {
+  return env.GITHUB_ACTIONS === 'true' && env.GITHUB_EVENT_NAME === 'push' && env.GITHUB_REF === 'refs/heads/main';
+}
+
 /** On Actions pushes to main, origin/main already points at the new tree. Fetch only the
  * previous tip if the depth-one checkout lacks it. PRs use the workflow's fetched base. */
 export function pendingBaseRef(root, env = process.env) {
-  if (env.GITHUB_ACTIONS !== 'true' || env.GITHUB_EVENT_NAME !== 'push' || env.GITHUB_REF !== 'refs/heads/main') return 'origin/main';
+  if (!isMainPush(env)) return 'origin/main';
   const { before } = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, 'utf8'));
   if (typeof before !== 'string' || !/^[a-f0-9]{40}$/.test(before) || /^0+$/.test(before)) {
     throw new Error('main push event has no valid previous commit');
