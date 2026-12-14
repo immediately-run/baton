@@ -37,6 +37,7 @@ behaviour, bounds and defaults. The tables of designs not built yet are in
 | Table | Key | Columns | Purpose |
 |---|---|---|---|
 | `repositories` | `id`. Unique among live rows: `(forge, forge_host, forge_repo_id)`, and the forge path | `github` (the forge path, case-insensitive; `~retired/<id>` on a retired row), `forge`, `remote`, `web_base`, `forge_host`, `forge_repo_id`, `forge_owner_id` (decimal strings), `forge_ids_seen` JSON (`{mismatch}`), `former_paths` JSON, `ci_identity` JSON, `dispatch` JSON (until B-559), `default_branch`, `sync_workflow`, `sync_wanted_at`, `sync_wanted_after`, `weight`, `retired_at`, and the owner settings below | An arena (R-BTN-47, R-BTN-92, R-BTN-93, R-BTN-94, R-BTN-138) |
+| `code_repos` | `(repository_id, path)` | `forge`, `host`, `repo_id`, `owner_id`, `web_base`, `added_by`, `added_at` | An arena's code repository identities and link bases (R-BTN-92, R-BTN-138, R-BTN-140) |
 | `courses` | `(repository_id, id)` | `version`, `course_json` (the validated graph), `leg_capabilities_json` (each leg id → the capabilities its `requires` names, roles expanded; written in the statement that writes the file), `executor_types` JSON (the capability types it takes `from: executor`), `min_runner_version`, `branch_pattern`, `previous_branch_pattern` | Each course as the last accepted snapshot posted it (R-BTN-48, R-BTN-69, R-BTN-121, R-BTN-134); `course_legs` and `course_leg_capabilities` are derived from it |
 | `course_legs` | `(repository_id, course_id, leg)` | `person` (0/1) | Each course's legs, derived from `courses` in the statement that writes it; what matching reads (§6.6, R-BTN-116) |
 | `course_leg_capabilities` | `(repository_id, course_id, leg, capability)` | — | Each leg's required capabilities, derived the same way (§6.6 rule 4, R-BTN-120) |
@@ -46,8 +47,8 @@ behaviour, bounds and defaults. The tables of designs not built yet are in
 | `baton_settings` | `key` | `value`. Keys: `instances_version` (tenant view counter, R-BTN-99), `tenant_id` (R-BTN-135), `frozen_at`, `sealed_at` (R-BTN-88), `retention_runners` (R-BTN-149) | Tenant state |
 | `instance_settings` | one row | `link_hosts` JSON, `session_hosts` JSON, `recommended_client` (NULL for the code's default) | Administrator settings (R-BTN-112, R-BTN-113, R-BTN-197) |
 
-**Owner settings** — columns of `repositories`, written by `PUT /v1/owner/{repository}/settings`
-(R-BTN-66); the administrator sets `weight` at registration. A row marked *moves* is built
+**Owner settings** — stored on `repositories` unless noted, written by
+`PUT /v1/owner/{repository}/settings` (R-BTN-66); the administrator sets `weight` at registration. A row marked *moves* is built
 here and is a policy knob (R-BTN-188), moved there by B-560.
 
 | Setting | Default | Rule |
@@ -60,7 +61,7 @@ here and is a policy knob (R-BTN-188), moved there by B-560.
 | `required_bars` JSON `[{course, leg, except?, tag_prefix}]` | `[]` | R-BTN-67 |
 | `unblocked_trigger` JSON (the `dispatch` shape) | NULL | R-BTN-77, R-BTN-94; *goes* with dispatch (B-559) |
 | `pushers` JSON (forge user ids) | `[]` | *moves* to `forge_identities`, class `pusher` (R-BTN-139) |
-| `code_repos` JSON `[{path, repo_id, former_paths}]` | `[]` | *moves* to `code_repos` (R-BTN-140) |
+| `code_repos` list | `[]` | Stored in `code_repos`; the setting *moves* to policy (R-BTN-140) |
 | `scope_policy` (`report`\|`hold`) | `report` | *moves* to `scope_policy` (§12.9) |
 | `runner_pushers` JSON (forge logins) | NULL; NULL and `[]` both mean no pushers | *moves* to `forge_identities`, class `runner` (§12.9): each login only by resolving it to its forge user id through the forge adapter; while one does not resolve, the arena stays unmigrated and its logins enforced until the owner supplies the id, and none is dropped |
 | `api_keys` | 1 | R-BTN-117, R-BTN-159 |
@@ -84,6 +85,7 @@ checked in the transaction that adds or first accepts a key (§12.1).
 | `grant_capabilities` | `(credential_id, repository_id, capability_pattern)` | — | A grant's capabilities as rows, derived from `runner_grants.capabilities` in the statement that writes it (§6.6 rule 4) |
 | `sync_keys` | `fingerprint` | `repository_id`, `role`, `public_key` (unique), `added_by`, `added_at`, `revoked_at` | Sync keys, one arena each (R-BTN-93) |
 | `repository_policies` | `(repository_id, version)` | `policy_json` (its `floors` list a field), `hash`, `previous_hash`, `changed_by`, `approver`, `preset`, `at` | Each policy version, append-only (R-BTN-188, R-BTN-189) |
+| `policy_projections` | `repository_id` | `version`, `policy_json`, `effective_hash`, `refusal` | Derived current legacy policy projection or refusal, rebuilt on import (R-BTN-188, R-BTN-189) |
 | `policy_floors` | `(repository_id, name)` | `guarantees` JSON, `remove_by` (`human`\|`owner`), `added_by`, `added_at` | Legacy backing rows for policy floors (R-BTN-189) |
 | `policy_conditions` | `(repository_id, type, ref, raised_at)` | `closed_at`, `outcome`, `detail_json` (identifiers only) | Legacy policy protection findings used by the built policy (R-BTN-189) |
 | `protection_reports` | `repository_id` | `matched`, `reading_hash`, `matched_hash` (last matching hash), `by`, `at` | The latest protection report used by the built policy (R-BTN-189) |
@@ -99,6 +101,28 @@ checked in the transaction that adds or first accepts a key (§12.1).
 | `push_deliveries` | `delivery_id` | `repository` (forge path, lowercase), `ref` (`refs/heads/<branch>`), `before_sha`, `after_sha`, `sender_id` (NULL when none came), `sender_login`, `commits_json` `[{sha, paths}]`, `truncated` | A push delivery's record (R-BTN-73), read by R-BTN-194's provenance |
 | `webhook_syncs` | `repository_id` | `last_dispatch_at` | The backstop stamp for an arena enrolled by a forge delivery (R-BTN-94); goes with dispatch (B-559) |
 | `webhook_dispatch` | `repository_id` | `last_dispatch_at`, `trailing_at` (NULL when no trailing dispatch is pending) | The persisted sync dispatch window shared by all sync producers (R-BTN-94); goes with dispatch (B-559) |
+
+**Pending person and notification records (not migrated).**
+
+A roleless dashboard session records its person and provider, not a key fingerprint or a key role.
+Key-opened sessions record the attached person when known, separately from the opening key.
+These changes and the first four storage contracts are not built (B-483, R-BTN-155 and
+R-BTN-206); the remaining contracts are not built (B-486, R-BTN-207 and R-BTN-208).
+
+| Pending storage | Key | Other fields / meaning |
+|---|---|---|
+| `people` | `id` | display name, retirement |
+| `person_keys` | `fingerprint` | person, SSH public key reference, attachment path and time; not a role |
+| `linked_identities` | `(issuer, subject)` | person, kind, verification and attribution |
+| `attach_codes` | code hash | person, expiry, minting principal, used time |
+| `personal_channels` | `(person_id, channel_id)` | kind, identifier or secret reference, current channel revision |
+| `notification_preferences` | `person_id` | event routing and quiet hours |
+| `notification_verifications` | `(person_id, channel_id, repository_id)` | bound channel revision and secret version if applicable; pending code hash, expiry and attempts, or confirmed state (R-BTN-207) |
+| `sealed_secrets` | `(person_id, repository_id, name)` | purpose, version, recipient fingerprints, inner hash, ciphertext, update time |
+| `sealed_secret_versions` | `(person_id, repository_id, name)` | high-water version, including tombstones |
+
+Roster and notification delivery records are attestations (R-BTN-181), not another membership
+or delivery ledger. Notifier public keys are derived from runner grants (R-BTN-209).
 
 ### 13.3 Runners
 
@@ -126,7 +150,7 @@ checked in the transaction that adds or first accepts a key (§12.1).
 | Table | Key | Columns | Purpose |
 |---|---|---|---|
 | `board_snapshots` | `(repository_id, sha)` | `parent_sha`, `received_at`, `ticket_count`, `posted_by`, `course_sources_json` | Accepted posts (R-BTN-11, R-BTN-102, R-BTN-134) |
-| `board_head` | `repository_id` | `fleet_version`, `course_data` (opaque JSON by course), `sha`, `observation`, `last_handed_out`, `observation_issued_at`, `stations_observation` (the latest accepted snapshot to post stations), `source_kind`, `source_versions` (the last accepted post's ticket-source declaration) | The head and the observation counter (R-BTN-11, R-BTN-62, R-BTN-70, R-BTN-74, R-BTN-150) |
+| `board_head` | `repository_id` | `fleet_version`, `course_data` (opaque JSON by course), `sha`, `observation`, `last_handed_out`, `handed_out_at`, `stations_observation` (the latest accepted snapshot to post stations), `source_kind`, `source_versions` (the last accepted post's ticket-source declaration) | The head and the observation counter (R-BTN-11, R-BTN-62, R-BTN-70, R-BTN-74, R-BTN-150) |
 | `sync_quota` | `(issuer, kind)` | `hour`, `used` | Each sync issuer's posts this hour, by kind; a refused post uses the quota too (R-BTN-62, R-BTN-187) |
 | `sync_lapses` | `(repository_id, issuer)` | `day`, `lapses`, `at` | Observations an issuer let expire, counted per day, for Needs you; a revoked sync key's row goes (R-BTN-62, R-BTN-187) |
 | `sync_results` | `repository_id` | `observation`, `at`, `failure` | The latest recorded sync result, with a code rather than error text (R-BTN-62) |
@@ -157,6 +181,11 @@ checked in the transaction that adds or first accepts a key (§12.1).
 | `pending_owner_state` | `(repository_id, ticket_id, kind, key)` | `kind` (`override`\|`condition`\|`timer`\|`outbox`\|`station`\|`history`\|`run`\|`need`), `key` (`''`, or the row's own id within its kind; for `need`, the one-based index as text), `row_json` | Imported ticket-scoped rows awaiting their ticket's first snapshot (R-BTN-88) |
 | `scope_findings` | `id`; one open row per `(repository_id, COALESCE(ticket_id,''), kind, target)` | `ticket_id` (NULL for `unclaimed-write`), `claim_id`, `kind` (`scope-exceeded`\|`unclaimed-write`), `target`, `detail_json` (identifiers only), `raised_at`, `updated_at`, `resolved_at`, `resolved_by` (the owner's credential, or `baton`) | Scope findings (§12.9) |
 
+**Pending notification projection (not built, B-487).** The closed-ticket record also retains
+the closure event id and last observed assignee reference under R-BTN-209. The pending test
+queue stores only the request id and its verified binding (arena, person, channel, channel
+revision and applicable secret version) under R-BTN-209; it stores no message or destination.
+
 ### 13.5 Claims and leg runs
 
 | Table | Key | Columns | Purpose |
@@ -166,7 +195,7 @@ checked in the transaction that adds or first accepts a key (§12.1).
 | `adoptions` | `ticket_id` | `claim_id`, `runner_id`, `requested_at` | Legacy cutover adoption requests (§16.1) |
 | `claim_legs` | `id`; `run_id` unique | `repository_id`, `ticket_id`, `claim_id` (NULL for a run an adoption added; not exported), `seq` (per claim; NULL with the claim), `run_id`, `leg`, `from_station`, `to_station`, `next_leg`, `head_sha`, `bars` JSON, `session_url`, `session_mux` and `session_aud` (the run's Spotter target), `leg_log_dir`, `started_at`, `ready_at` (nullable, R-BTN-107), `finished_at`, `abandoned_at`, `evidence` | The legs a claim started, on the holder's word, and the runs an adoption added: a ticket's run counts (R-BTN-39, R-BTN-63, R-BTN-84, R-BTN-113, R-BTN-128) |
 | `leg_joins` | `id` | `repository_id`, `ticket_id`, `claim_id`, `seq`, `run_id`, `leg`, `person`, `mode` (`view`\|`steer`), `minted_at` | Each join `leg.join` minted, never any part of the join (R-BTN-113, R-BTN-195) |
-| `leg_outputs` | `(ticket_id, leg, run, name)` | `schema`, `uri`, `digest`, `value_json`, `course_version`, `leg_version`, `claim_id`, `source` (`holder`\|`sync`), `confirmed`, `recorded_at` | Output envelopes, by pointer or bounded inline value (R-BTN-82, R-BTN-108) |
+| `leg_outputs` | `(ticket_id, leg, run, name)` | `schema`, `uri`, `digest`, `value_json`, `course_version`, `leg_version`, `claim_id`, `run_id`, `source` (`holder`\|`sync`), `confirmed`, `recorded_at` | Output envelopes, by pointer or bounded inline value (R-BTN-82, R-BTN-108) |
 | `leg_run_inputs` | `(claim_id, seq, name)` | `ticket_id`, `from_leg`, `from_run`, `uri`, `digest`, `value_json`, `leg_version` | What each leg run was given; replay reads it (R-BTN-82, R-BTN-84) |
 | `transcripts` | `id`; unique `(runner_id, repo, path, claim_id)` | `runner_id`, `claim_id`, `repo`, `path`, `role` (`session`\|`subagent`), `activity_id`, `first_seen_at`, `last_pushed_at` | Archived transcript pointers (R-BTN-20) |
 | `pending_transcripts` | `(runner_id, repo, path)` | `role`, `activity_id`, `first_seen_at`, `last_pushed_at` | Transcript pointers reported before a claim attaches them (R-BTN-20) |
@@ -181,14 +210,18 @@ or one of the event kinds §13.8 marks as history rows.
 
 | Table | Key | Columns | Purpose |
 |---|---|---|---|
-| `ticket_blocks` | `(ticket_id, kind, ref, leg)`; `leg` `''` for the whole ticket | `repository_id`, `kind`, `ref`, `since`, `until`, `provisional` (the commit a runner-written row waits for), `found` (`before-start`\|`during-run`), `binds` (`gate`\|`advice`) | Each unmet prerequisite, maintained, never recomputed on read (R-BTN-75, R-BTN-120, R-BTN-126) |
+| `ticket_blocks` | `(ticket_id, kind, ref, leg)`; `leg` `''` for the whole ticket | `repository_id`, `kind`, `ref`, `since`, `until`, `provisional` (the commit a runner-written row waits for), `found` (`before-start`\|`during-run`), `binds` (`gate`\|`advice`), `why` | Each unmet prerequisite, maintained, never recomputed on read (R-BTN-75, R-BTN-120, R-BTN-126) |
+| `attestations` | `id` | `repository_id`, `ticket_id`, `type`, `subject_json`, `value_json`, `writer_class`, `writer_key`, `attested_key`, `nonce`, `lapses_at`, `lapse_refreshed`, `at`, `revoked_at`, `superseded_by` | Work records (R-BTN-181); `lapse_refreshed` tracks whether the alarm updated the block projection, not whether the record was used |
+| `ticket_work_heads` | `ticket_id` | `head`, `observation`, `is_base` | Single work head or start-only base read by sync (R-BTN-191) |
+| `pending_work_writes` | `(ticket_id, head, run_id)` | `start`, `runner_key` | Completed writing runs awaiting an authenticated observation of their reported end (R-BTN-181) |
+| `work_run_reservations` | `(ticket_id, leg)` | `run_id` | Baton-held id of the next run of a run-bound leg (R-BTN-181) |
 | `person_needs_met` | `(ticket_id, idx)` | `text` | Owner acknowledgements of the current person needs (R-BTN-120); a changed post clears an acknowledgement when that index no longer names a person need with the same text |
 | `decision_answers` | `(ticket_id, decision_id)` | `answer`, `answered_by`, `answered_at`, `answer_label` | Legacy posted-decision answer record used by snapshots and claims during the move to person legs (R-BTN-116, B-524) |
 | `ticket_dependents` | `(ticket_id, leg, ref, selector)` | `on_ticket`, `predicate`, `target_course`, `skip_withdrawn`, `allow_empty`, `why` (null when met), `station`, `cycle` | Each indexed `ticket` prerequisite of a leg or the whole ticket (`leg` `''`), by the ticket it waits on, and its last verdict; what the prerequisites read reports (R-BTN-120, R-BTN-75) |
 | `leg_attempts` | `(ticket_id, leg)` | `repository_id`, `attempts`, `retry_after`, `last_error_type` | Retry state per ticket and leg (R-BTN-122) |
 | `runner_fault_samples` | `claim_id` | `repository_id`, `credential_id`, `ticket_id`, `ended_at`, `reason`, `error_type`, `burst` | Recent ends and their attribution (R-BTN-122) |
 | `runner_fault_episodes` | `(repository_id, credential_id)` | `burst`, `started_at` | Most recent unresolved burst per key in an arena (R-BTN-122, R-BTN-163) |
-| `runner_fault_backoff` | `credential_id` | `until_at`, `delay_ms` | Runner key admission deadline and repeated burst backoff (R-BTN-122) |
+| `runner_fault_backoff` | `credential_id` | `until_at`, `delay_ms` | Runner key admission deadline and nominal burst delay before jitter (R-BTN-122) |
 | `ticket_overrides` | `ticket_id` | `expedite`, `hold`, `hold_reason`, `route_leg`, `route_station`, `override_kind` (`owner`\|`baton`), `set_by`, `set_at` | Expedite and hold (§6), and the queued leg Baton or the owner chose, held until the station changes (R-BTN-12, R-BTN-83, R-BTN-116, R-BTN-122) |
 | `suspension_samples` | `ticket_id` | `claim_id`, `state` | Last comparable suspension and its accepted ticket state (R-BTN-163) |
 | `ticket_evidence` | `(ticket_id, ref)` | `kind` (`merged-early`, `mention`, `fact`), `leg` (for `fact`), `found_at`, `claim_id` (the reconcile leg's claim that carried it), `weighed_at` (NULL until that leg's finishing position) | Evidence of work done outside Baton (R-BTN-203, R-BTN-39) |
@@ -226,7 +259,8 @@ Timers are not built: `ticket_timers` is in
 `fence-cleared`, `rekeyed`, `override`, `held`, `attempts-exhausted`, `leg-timeout`,
 `snapshot-accepted`, `snapshot-rejected`, `advice-overridden`, `bars-mismatch`, `resource`,
 `question-dropped`, `answer-invalid`, `course-closed`, `course-opened`, `capacity`,
-`parent-invalid`, `not-before-invalid`, `output-unclaimed`, `reading-refused`, `invalid-pointer`,
+`parent-invalid`, `dependency-consent`, `deprecated-field`, `off-graph`, `queue-over`, `regressed`,
+`renumbered`, `reviewer-substituted`, `suspension`,
 `scope-exceeded`, `unclaimed-write`, `scope-invalid`, `scope-resolved`,
 `admin` (its act in `detail.action`), `frozen`, `unfrozen`, `sealed`, `imported`, `sequence`
 (R-BTN-199); and these, each also a `ticket_history` row: `arrival-unapplied`, `blocked`,
@@ -239,11 +273,11 @@ The outbox is not built: its table is in
 **The alarm's instants** are §2's clock table and the rules it cites; each is read from the
 column above that holds it.
 
-**Legacy, removed with its code (R-BTN-193).** The mirror and the cutover (§16) add: to
-`repositories`, `mirror_workflow`, `mirror_acked_seq` and `cutover_at`; the
-`credentials` row and kind `legacy` (its `public_key` NULL); the `sync_keys.role` `mirror`; the
+**Legacy, removed with its code (R-BTN-193).** The cutover (§16) adds: to
+`repositories`, `cutover_at`; the
+`credentials` row and kind `legacy` (its `public_key` NULL); the
 `runners.kind` `legacy`, whose rows are outside the `(hostname, session_name)` uniqueness;
 `claims.reap_after`, the only instant a legacy runner's claim ends at; the `adoptions` table
-listed under [Claims and leg runs](#sec-13-5);
-`events.seq` as the mirror's cursor; and the event kinds `adopted`, `cutover`, `shadow-conflict`
-and `foreign-claim`.
+listed under [Claims and leg runs](#sec-13-5); and the event kinds `adopted`, `cutover` and `shadow-conflict`.
+
+The legacy `unsigned-control` event kind stays until signed control is removed (B-566).

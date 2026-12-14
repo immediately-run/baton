@@ -1,6 +1,8 @@
 export const TICKET_DEPENDENCY_SCHEMA = 'std:ticket-dependency@1';
 export const DECISION_TYPE_NAME = 'std:decision@1';
 export const OWNER_QUESTION_SCHEMA = 'std:owner-question@1';
+export const HEAD_QUESTION_SCHEMA = 'std:head-question@1';
+export const questionHeadSet = (heads: readonly string[]) => JSON.stringify([...heads].sort());
 export const REVIEW_QUESTION_SCHEMA = 'std:review-question@1';
 export const DEPENDENCY_OUTPUT = ['implement', 'dependency'].join('-');
 export const dependencyAnswerId = (id: number) => `${DEPENDENCY_OUTPUT}-${id}`;

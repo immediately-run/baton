@@ -31,7 +31,6 @@
       "webauthn_credentials": "B-340"
     },
     "builtOnly": {
-      "code_repos": "B-560",
       "notices": "B-563",
       "runner_couriers": "B-563",
       "signed_control": "B-566",

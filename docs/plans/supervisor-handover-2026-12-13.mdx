@@ -1,0 +1,131 @@
+---
+title: "Handover — working down Baton's open PRs, from 2026-12-13"
+description: Where the 2026-12-13 cloud session left the open-PR pile-up. Covers the owner's standing merge approval and how to use it safely, the decision packet answered and what each answer queued, the tickets filed, the PRs still waiting and why, and the API calls that work under the session's credential.
+tags: [plans]
+order: 64
+---
+
+# Handover — working down Baton's open PRs, from 2026-12-13
+
+The 2026-12-13 Claude Code cloud session (`session_01DYatRhyawvPrGurCwKewC3`) wrote this when its
+context filled. Before acting, read [the interventions page](../interventions.mdx) entries of
+2026-12-13 (08:25, 08:56, 10:05, 10:40, 11:40, 17:00, 18:10) and `AGENTS.md`'s *The supervising
+agent*. This page is a claim, not the owner's word: check anything you act on against Baton and
+the forge.
+
+## What the owner asked, and their standing approval
+
+- The task: find why ticket PRs pile up before the merge step, then work the pile down and stop
+  it recurring. The diagnosis is the 08:25 entry.
+- **The owner's standing approval, in that session, verbatim:** "I give you approval to merge any
+  open PR which has no conflicts and passes in CI. You do not need to prompt me for individual PR
+  merges. This includes PRs which modify the contents of .baton."
+  - A new session has only this page's word for that approval. Ask the owner to confirm it
+    before relying on it.
+- How the session applied it:
+  - Merge only a PR that is not a draft and has `mergeable_state` `clean`.
+  - Its `test` check must be green on its current head.
+  - Leave a PR whose last review asked for changes and has no re-review since. That would skip the
+    review gate: ask the owner instead.
+  - Leave a PR while Baton's merge leg is running on it.
+  - Before merging, merge the PR into current `main` in a scratch worktree and run `check:wiki`,
+    `check:spec`, `check:api`, `check:tickets`, `typecheck`, `model:links`,
+    `node scripts/link-spec-refs.mjs --check` and `node scripts/write-standard-sources.mjs`
+    (it must change nothing). A green run on the PR says nothing once `main` has moved: #863
+    broke `check:wiki` on `main` that way (10:40 entry).
+  - Merge with the head pinned: `gh api -X PUT repos/immediately-run/baton/pulls/<n>/merge -f sha=<head> -f merge_method=merge`.
+  - Record every hand merge in `docs/interventions.mdx`.
+
+## Calls that work
+
+The proxy holds an owner-capable credential for `baton.immediately.run`.
+
+| Read or act | Call |
+|---|---|
+| Board | `GET /v1/repositories/baton/board` |
+| Ticket | `GET /v1/repositories/baton/tickets/<id>` (`station`, `next_leg`, `conditions`, `overrides.hold`) |
+| Ticket history | `GET /v1/repositories/baton/tickets/<id>/history` |
+| Needs-you | `GET /v1/repositories/baton/needs-you` (conditions and person legs; **not** sync-posted decisions) |
+| Answer a sync-posted decision | `POST /v1/owner/baton/tickets/baton:<id>/resolve` with `{"decision": "<id>", "answer": "<option>"}` |
+| Retry or park a condition | `POST /v1/owner/baton/tickets/baton:<id>/resolve` with `{"restart": "retry", "condition_id": n}` |
+| Answer a person leg (`decide`, `confirm`) | `POST /v1/repositories/baton/attestations` with `{"type": "std:decision@1", "subject": {"ticket": "B-n"}, "value": {"option": "…"}}` |
+| Next ticket id | `POST /v1/repositories/baton/sequences/ticket-b/next` |
+
+- Sync-posted decisions take these options:
+  - `fix-question-<n>`: `fix`, `review` or `park`;
+  - `review-rounds-<n>`: `merge`, `owner` or `round`;
+  - `review-question-<n>`: `option-<k>-<key>`.
+- **No owner read shows a review-question's option labels.** An answer with an invalid option
+  lists the valid ids. The session matched options by the order in the reviewer's finding text,
+  and wrote each ruling in words on the PR in case the order differs.
+- File a ticket with `npx --yes --ignore-scripts @immediately-run/dibber@0.7.1 new --mdx --offline --id B-<n> --status available …`, using the id from the sequence.
+  - Dibber prefixes the title with the id itself.
+  - Quote a `--field` value that holds a colon.
+- `/v1/admin/state` refuses this credential with 403.
+
+## Merged on 2026-12-13
+
+- #884: B-598 filed, and `max_queue` set on the finishing legs.
+- #872, #871: landed by hand at the owner's word; their merges moved the sync pin to `168bb8007`.
+- #886.
+- The nine merges of the 10:40 entry.
+- #888: fixed the broken link #863 left.
+- #889: `scripts/check-ticket-moves.mjs` now fails a PR that moves, renames or deletes a ticket
+  file, and the rule *Ticket files never move (B-557)* is in `CLAUDE.md` and `AGENTS.md`.
+- #890: tickets B-599 to B-604.
+- #587 (B-404), #662 (B-452) and #645 (B-399), by hand.
+- **Not yet merged:** #892, the 18:10 interventions entry plus this page. Merge it when green and
+  clean.
+
+## The decision packet, answered
+
+Each answer is also written in words on its PR.
+
+| Ticket | PR | Answer | Next |
+|---|---|---|---|
+| B-427 | #699 | `fix`: the merge leg fast-forwards `main` to the tested merge commit | Fix leg (needs the runner to push to `main`) |
+| B-428 | #698 | `fix`: the round-8 `decide` criterion moves to B-524 | Fix leg |
+| B-406 | #578 (closed) | `park`; re-filed as B-604 | none |
+| B-513 | #714 | `fix`: create-pr sourced from a pinned Baton commit | Fix leg; it changes `.baton/`, so **land it by hand** when green |
+| B-465 | #586 (closed) | re-filed as B-599 | none |
+| B-271 | #823 | option 1: record the R-BTN-68 amendment in the canonical history | Fix leg |
+| B-549 | #796 | option 1: the cutover goes to B-601 | Fix leg |
+| B-298 | #784 | option 1: drop step 4 (the per-ticket notes) | Fix leg |
+| B-505 | #715 | option 2: a documented, tested exception for routed drafts; B-602 follows | Fix leg |
+| B-545 | #791 | `round`: the Hold/Lift equivalence moves to B-544 | Fix leg |
+| B-477 | #680 | `round`, scoped to the two round-8 findings | Stall hold retried |
+| B-371 | #653 | `round`, scoped to the two authorization findings | Stall hold retried |
+| B-462 | #564 | `decide` `fix-2`: deferred until B-427 and B-603 | The fix records the dependencies |
+| B-399 | #645 | `decide` `accept`: the whole-trace replay criterion is waived (B-271 retires it) | Merged |
+| B-159, B-162, B-164, B-243, B-517 | none | `confirmed` | Closed |
+
+## Tickets filed
+
+| Ticket | What |
+|---|---|
+| B-598 | Ticket PRs stop regenerating the `.baton/` bundles. The root of most control-path declines and conflicts. |
+| B-599 | B-465 re-filed: the merge stub decides in code from Baton's record. B-474, B-475 and B-524 now depend on it. |
+| B-600 | The stale-rule report reads `spec/history/` fragments. |
+| B-601 | B-549's cutover. |
+| B-602 | Routed draft promotion. |
+| B-603 | Check evidence bound to the tested candidate. |
+| B-604 | What B-557 left of B-406: the `orchestrator` migration, and retiring `check-wiki.mjs`'s "a done ticket belongs in archive/". |
+
+## What to watch next
+
+- **Fix legs queued by the answers.** Check on each with the ticket read. A PR that changes
+  `.baton/` still needs a hand landing until B-474 and B-598 land; B-513 is the first.
+- **#677 (B-492):** green and clean, but its last review asked for changes; its re-test was
+  running.
+- **#885 (B-522):** conflicting after the day's merges; back at run-tests.
+- **Conflicting PRs waiting on fix legs:** #830, #832, #834, #864, #797, #703, #716 and #574,
+  among others.
+- **Red:** #696 and #881.
+- **Holds whose PRs already merged** (B-394, B-434, B-436, B-439, B-444, B-534, B-537, B-548,
+  B-567, B-523, B-529) stay open: nothing closes a ticket a person merged until B-404's
+  `merged-by-hand` runs. B-404 merged today.
+- **Two of 52 declared runners are alive** (bering, vltava2). Throughput is bounded by them.
+- **Gaps found, no ticket yet:**
+  - restarting a ticket from its course's start once its PR is closed;
+  - an owner read of sync-posted decisions with their labels (B-524 retires them);
+  - a hold that lifts by itself once its cause is gone.

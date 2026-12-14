@@ -2,7 +2,7 @@ import type { BatonCore } from '../baton';
 import { BatonError, json, readJson } from '../http';
 import { runnerErrorResponse } from '../runnerRefusal';
 import { dispatchRead } from '../reads';
-import { adminRoute } from './admin';
+import { adminRoute, purgeRoute } from './admin';
 import { admitsBreakGlass, attestationRoute, dashboardSessionRoute, humanKeysRoute, ownerRoute } from './owner';
 import { operatorRoute } from './operator';
 import { authenticated, dashboardPrincipal, personPrincipal } from './principal';
@@ -10,7 +10,7 @@ import { publicRoute, sequenceRoute } from './public';
 import { courierRoute, probeRoute, runnerPrincipal, runnerRoute } from './runner';
 import { RegistrationTokens } from '../registrationTokens';
 import { requireOwnerWrite } from './kit';
-import { syncPrincipal, syncRoute } from './sync';
+import { syncRoute } from './sync';
 import { sharedOperatorRoute } from '../actions';
 
 export async function dispatchRoute(core: BatonCore, req: Request, url: URL, polling: boolean): Promise<Response> {
@@ -23,8 +23,7 @@ export async function dispatchRoute(core: BatonCore, req: Request, url: URL, pol
     }
     if (sealedAt == null && !polling) core.recordRequestServing();
     // R-BTN-88: a frozen Baton refuses new claims (the claims' own gate) and owner writes —
-    // lease upkeep, syncs and the administrator's own acts run on, so work drains and the
-    // mirrors catch up before the seal. A person's attestation is an owner's write.
+    // lease upkeep, syncs and the administrator's own acts run on, so work drains before the seal. A person's attestation is an owner's write.
     if (core.ownerState.frozenAt() != null) {
       const ownerWrite = (req.method === 'POST' || req.method === 'PUT')
         && (url.pathname === '/v1/register' || url.pathname === '/v1/human-keys' || url.pathname.startsWith('/v1/owner/') || /^\/v1\/repositories\/[^/]+\/attestations$/.test(url.pathname));
@@ -32,11 +31,12 @@ export async function dispatchRoute(core: BatonCore, req: Request, url: URL, pol
     }
 
     const path = url.pathname;
-    const sync = await syncRoute(core, req, url, syncPrincipal(core, req));
+    const sync = await syncRoute(core, req, url);
     if (sync) return sync;
     if (req.method === 'POST' && path === '/v1/human-keys') return await humanKeysRoute(core, req);
     const read = await dispatchRead({ core, store: core.store, sql: (q, ...p) => core.sql(q, ...p), now: () => core.now(), config: core.config }, req, url);
     if (read) return read;
+    if (req.method === 'POST' && path === '/v1/admin/repositories/purge') return await purgeRoute(core, req);
     if (sharedOperatorRoute(req.method, path)) {
       if (req.headers.has('X-Baton-Signed') || req.headers.has('X-Baton-Api-Key')) {
         const principal = await personPrincipal(core, req);

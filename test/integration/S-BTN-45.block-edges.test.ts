@@ -62,7 +62,7 @@ describe('S-BTN-45 the edges of blocks', () => {
     // W1 reports go_plus unavailable until +20 min.
     const w1 = await grantedRunner(owner, 'docs', 'w1', CAPS, [GO]);
     const posted = await w1.call('/v1/runner/readings', { readings: [
-      { instance: GO, available: false, until: T0 + 20 * MIN, valid_for: 24 * 3600 },
+      { instance: GO, available: false, until: T0 + 20 * MIN, valid_for_s: 24 * 3600 },
       { instance: GO, kind: 'measure', detail: { used: -1 } },
     ] });
     expect(posted.json.refused).toEqual([{ instance: GO, code: 'invalid-params', message: expect.stringMatching(/at least 0/) }]);
@@ -83,15 +83,15 @@ describe('S-BTN-45 the edges of blocks', () => {
     // posting again is the latest of all.
     await setClock(T0 + 21 * MIN);
     await w1.beat();
-    expect((await signed(probe, '/v1/probe/readings', { body: { readings: [{ instance: GO, available: false, valid_for: 30 * 60 }] } })).json).toMatchObject({ ok: true, refused: [] });
+    expect((await signed(probe, '/v1/probe/readings', { body: { readings: [{ instance: GO, available: false, valid_for_s: 30 * 60 }] } })).json).toMatchObject({ ok: true, refused: [] });
     expect(await stateOf(GO)).toBe('unavailable');
     await setClock(T0 + 22 * MIN);
-    expect((await keyCall(admin, '/v1/admin/readings', { readings: [{ instance: GO, available: true, valid_for: 3600 }] })).json).toMatchObject({ ok: true, refused: [] });
+    expect((await keyCall(admin, '/v1/admin/readings', { readings: [{ instance: GO, available: true, valid_for_s: 3600 }] })).json).toMatchObject({ ok: true, refused: [] });
     expect(await stateOf(GO)).toBe('available');
     // A reading still carrying `nonce` and `signature` — its retired signature, R-BTN-181 — is
     // stored without them, each logged `deprecated-field` once for the administrator.
     await setClock(T0 + 23 * MIN);
-    expect((await keyCall(admin, '/v1/admin/readings', { readings: [{ instance: GO, available: false, valid_for: 3600, nonce: 'abcdef12', signature: 'c2lnbmF0dXJl' }] })).json).toMatchObject({ ok: true, refused: [] });
+    expect((await keyCall(admin, '/v1/admin/readings', { readings: [{ instance: GO, available: false, valid_for_s: 3600, nonce: 'abcdef12', signature: 'c2lnbmF0dXJl' }] })).json).toMatchObject({ ok: true, refused: [] });
     expect(await stateOf(GO)).toBe('unavailable');
     expect(await rows<{ field: string }>(`SELECT json_extract(detail_json, '$.field') AS field FROM events WHERE kind = 'deprecated-field' AND json_extract(detail_json, '$.field') LIKE 'reading.%' ORDER BY seq`)).toEqual([{ field: 'reading.nonce' }, { field: 'reading.signature' }]);
     // At +97 min every reading is over — the probe's half-hour, and both of the administrator's

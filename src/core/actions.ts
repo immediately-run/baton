@@ -22,7 +22,7 @@ export type SessionRole = 'administrator' | 'owner';
 
 /** R-BTN-129's principals. */
 export type Principal =
-  | 'administrator' | 'owner' | 'session' | 'runner' | 'check-runner' | 'probe' | 'sync' | 'mirror'
+  | 'administrator' | 'owner' | 'member' | 'session' | 'runner' | 'check-runner' | 'probe' | 'sync'
   | 'token' | 'webhook' | 'forge' | 'human' | 'public';
 
 /** R-BTN-129's scopes: `instance` (this tenant), `repository` (one the key owns or is granted
@@ -104,6 +104,8 @@ const SESSION_ADMIN: Caller = { principal: 'session', roles: ['administrator'], 
 const RUNNER: Caller = { principal: 'runner', scope: 'repository' };
 const OWNER: Caller = { principal: 'owner', scope: 'repository' };
 const ADMIN: Caller = { principal: 'administrator', scope: 'instance' };
+const OWNER_INSTANCE: Caller = { principal: 'owner', scope: 'instance' };
+const RUNNER_INSTANCE: Caller = { principal: 'runner', scope: 'instance' };
 /** The repository reads' principals (§14): a key granted on the repository, an owner of it, an
  *  administrator — and a session (B-192). Later reads of the same reach reuse this. */
 export const REPOSITORY_READERS: Caller[] = [RUNNER, OWNER, ADMIN, SESSION_REPO];
@@ -121,12 +123,21 @@ export const ACTIONS: Action[] = [
   {
     id: 'repo.list', summary: 'The caller’s repositories, each with its head, mode and the counts the sidebar and the strip draw.',
     effect: 'read', http: { method: 'GET', path: '/v1/repositories' },
-    callers: [ADMIN, { principal: 'owner', scope: 'instance' }, SESSION_ANY], input: NONE,
+    callers: [ADMIN, OWNER_INSTANCE, SESSION_ANY], input: NONE,
   },
   {
-    id: 'actions.list', summary: 'The actions the calling session may take, with their inputs and the screens that draw them.',
+    id: 'actions.list', summary: 'The caller’s actions, with their inputs and the screens that draw them.',
     effect: 'read', http: { method: 'GET', path: '/v1/actions' },
-    callers: [SESSION_ANY], input: NONE,
+    callers: [ADMIN, OWNER_INSTANCE, RUNNER_INSTANCE, SESSION_ANY], input: NONE,
+  },
+  {
+    id: 'admin.freeze', summary: 'Freeze new claims and owner writes before moving the instance.',
+    effect: 'write', http: { method: 'POST', path: '/v1/admin/freeze' }, callers: [ADMIN], input: NONE,
+  },
+  {
+    id: 'admin.key.revoke', summary: 'Revoke a key and its grants across the instance.',
+    effect: 'destructive', http: { method: 'POST', path: '/v1/admin/keys/{fingerprint}/revoke' },
+    callers: [ADMIN], input: { type: 'object', required: ['confirm'], properties: { confirm: CONFIRM } },
   },
 
   // ── the repository reads a session shares with the keys (B-192, B-217) ──
@@ -162,7 +173,7 @@ export const ACTIONS: Action[] = [
       from: { type: 'string', description: 'Inclusive ISO time; defaults to three days before `to`.' },
       to: { type: 'string', description: 'Exclusive ISO time; defaults to server time.' },
       'max-idle-share': { type: 'number', description: 'Maximum idle percentage, 0 to 100; defaults to 5.' },
-      'max-stale-hours': { type: 'number', description: 'Maximum hours without an arrival; defaults to 24.' },
+      'max-stale-s': { type: 'number', description: 'Maximum seconds without an arrival; defaults to 86400.' },
     } },
   },
   {
@@ -264,7 +275,7 @@ export const ACTIONS: Action[] = [
       confirm: CONFIRM,
       payload: { type: 'object', required: ['ticket_id', 'reason'], properties: {
         ticket_id: { type: 'string', description: 'The qualified ticket the runner holds.' },
-        reason: { type: 'string', enum: ['requested', 'owner-cancel', 'provider-suspended'] },
+        reason: { type: 'string', enum: ['requested', 'provider-suspended'] },
       } },
     } },
     ui: { view: ['repository/tickets/{ticket}', 'repository/runners/{runner}'] },
@@ -294,7 +305,7 @@ export const ACTIONS: Action[] = [
     ui: { view: ['repository/runners/{runner}'] },
   },
   {
-    id: 'ticket.hold', summary: 'Hold a ticket: nothing claims it until the hold is lifted.',
+    id: 'ticket.hold', summary: 'Hold: do not offer this ticket until the hold is lifted. Optionally stop its current holder.',
     effect: 'write', http: { method: 'POST', path: '/v1/repositories/{repository}/tickets/{ticket}/overrides', match: { hold: true } },
     legacyHttp: [
       { method: 'POST', path: '/v1/admin/overrides/{ticket}' },
@@ -302,7 +313,11 @@ export const ACTIONS: Action[] = [
       { method: 'POST', path: '/v1/ui/overrides/{ticket}' },
     ],
     callers: [ADMIN, OWNER, SESSION_ANY],
-    input: { type: 'object', required: ['hold'], properties: { hold: { type: 'boolean', const: true } } },
+    input: { type: 'object', required: ['hold'], properties: {
+      hold: { type: 'boolean', const: true },
+      stop_holder: { type: 'boolean', description: 'Also ask the current holder, if any, to release the running leg.' },
+      confirm: CONFIRM,
+    } },
     ui: { view: ['repository/tickets/{ticket}'] },
   },
   {
@@ -488,7 +503,7 @@ export const ACTIONS: Action[] = [
   },
   // sync: the discrepancies, repo.resync
   {
-    id: 'repo.sync', summary: 'The mirror’s view of the repository: its head and source, the observation counter, the last post, dispatches, held posts, mode, pending adoptions and the discrepancies of a window.',
+    id: 'repo.sync', summary: 'The sync view of the repository: its head and source, the observation counter, the last post, dispatches, held posts, mode, pending adoptions and the discrepancies of a window.',
     effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/sync' },
     callers: REPOSITORY_READERS,
     input: { type: 'object', properties: { since: { type: 'string', description: 'An ISO time at most 30 days back: the discrepancies after it. The last 7 days otherwise.' }, until: { type: 'string', description: 'RFC 3339 window end; defaults to server time.' } } },
@@ -657,6 +672,19 @@ export function keyCaller(action: Action, principal: Principal): Caller | null {
   return action.callers.find((c) => c.principal === principal) ?? null;
 }
 
+/** The caller category after authentication. Key roles and session roles are distinct. */
+export type ActionPrincipal =
+  | { kind: 'session'; role: SessionRole }
+  | { kind: 'key'; role: 'admin' | 'owner' | 'runner' };
+
+/** The caller the action admits. A repository-scoped caller must also pass the target check
+ *  when invoking a route; discovery uses whether any eligible target exists. */
+export function callerFor(action: Action, principal: ActionPrincipal, repositoryAllowed: boolean): Caller | null {
+  const caller = principal.kind === 'session' ? sessionCaller(action, principal.role)
+    : keyCaller(action, principal.role === 'admin' ? 'administrator' : principal.role);
+  return caller && (caller.scope !== 'repository' || repositoryAllowed) ? caller : null;
+}
+
 /** Is `GET pathname` a read a session may call (B-192)? What the front asks before it turns a
  *  cookie into a principal. */
 export function sessionReadable(pathname: string, table: readonly Action[] = ACTIONS): boolean {
@@ -674,11 +702,14 @@ export function keyReadable(pathname: string, table: readonly Action[] = ACTIONS
  *  administrator's sees every entry listing its role. Never per target (B-204): a
  *  target-dependent control is gated by its read's `allowed` word. */
 export function actionsFor(role: SessionRole, opts: { ownsRepository?: boolean } = {}, table: readonly Action[] = ACTIONS): ListedAction[] {
+  return listActions({ kind: 'session', role }, role === 'administrator' || opts.ownsRepository === true, table);
+}
+
+export function listActions(principal: ActionPrincipal, repositoryAllowed: boolean, table: readonly Action[] = ACTIONS): ListedAction[] {
   const out: ListedAction[] = [];
   for (const a of table) {
-    const caller = sessionCaller(a, role);
+    const caller = callerFor(a, principal, repositoryAllowed);
     if (!caller) continue;
-    if (role === 'owner' && caller.scope === 'repository' && !opts.ownsRepository) continue;
     const { delegated: _delegated, legacyHttp: _legacyHttp, ...entry } = a;
     out.push({ ...entry, callers: [caller] });
   }
@@ -698,6 +729,9 @@ export function checkActions(table: readonly Action[], screenIds: readonly strin
     if (seen.has(a.id)) errors.push(`${a.id}: the id is listed twice`);
     seen.add(a.id);
     if (!a.callers.length) errors.push(`${a.id}: no caller`);
+    if (a.effect === 'destructive' && (a.input.properties.confirm?.const !== true || !a.input.required?.includes('confirm'))) {
+      errors.push(`${a.id}: destructive actions must require confirm: true`);
+    }
     if (listsSession(a) && a.effect !== 'read' && !a.sessionOnly && (!a.ui || !keyCaller(a, 'administrator') && !keyCaller(a, 'owner'))) {
       errors.push(`${a.id}: session write has no key route or session-only reason`);
     }
