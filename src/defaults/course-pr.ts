@@ -12,8 +12,9 @@ import type { SourceTicket } from './tickets-markdown';
 import type { Step } from '../core/graph';
 import { contentHeads, gateOfBranch, unchangedPreparations, verifiedMarkers, type BranchCommit, type GateMarker, type RecordedLeg } from './pr-markers';
 import { blockingCount, FIX_START, FIX_START_SCHEMA, fixQuestionDecision, recordedQuestion, reviewQuestionDecision } from './review-question';
-import { DEPENDENCY_OUTPUT, TICKET_DEPENDENCY_SCHEMA } from '../core/decisionTypes';
+import { DEPENDENCY_OUTPUT, HEAD_QUESTION_SCHEMA, OWNER_QUESTION_SCHEMA, REVIEW_QUESTION_SCHEMA, TICKET_DEPENDENCY_SCHEMA } from '../core/decisionTypes';
 import type { ReviewQuestion } from '../core/validate';
+import { HOST_FLAKY_SCHEMA } from './host-flaky';
 
 /** One PR as the fact adapter records it (R-BTN-96): GitHub's shape, GitLab's and Gitea's
  * mapped to the same fields. */
@@ -106,10 +107,22 @@ const CREATE_PR_ASK_DEADLINE_S = 3 * 60 * 60;
  *
  * B-257: an implement leg that finds the ticket already on the default branch answers
  * `delivered <sha> <evidence>`; the stub checks the commit is on the default branch and the leg
- * reaches `delivered`, where `confirm` waits on the owner. `confirmed` queues `archive`, while
+ * reaches `delivered`, where `confirm` waits on the owner. `confirmed` closes it, while
  * `filed` sends it back to `implement`. The leg's word alone never closes it, and the
  * answer is an outcome, never a failed attempt (R-BTN-122). `confirm`'s `max_runs` is the bound
  * R-BTN-69 asks of the cycle `filed → delivered → filed`; every pass of it is a person's. */
+const DECIDE_INPUT = { answer: { from: 'decide.answer', required: false } };
+const DECIDE_REVIEW_INPUT = { ...DECIDE_INPUT, 'review-question': { from: 'review.review-question', required: false } };
+export const WAIVE_TESTS = 'waive-tests';
+export const DECIDE_LEG = {
+  kind: 'person', asks: 'owner', answer_source: 'person',
+  from: ['pr-open', 'reviewed', 'fixed', 'adjudicated'], to: ['reviewed', 'fixed', 'adjudicated'],
+  options: [{ id: 'fix', reached: 'reviewed', grants: ['review'] }, { id: 'retest', reached: 'fixed', grants: ['review'] }, { id: 'accept', reached: 'adjudicated' },
+    { id: WAIVE_TESTS, reached: 'fixed', grants: ['review'] }],
+  question_from: [{ leg: 'review', output: 'review-question', option: 'fix' }, { leg: 'merge', output: 'merge-question' },
+    { leg: 'run-tests', output: 'gate-question', scoped_option: WAIVE_TESTS }, { leg: 'run-tests', output: 'gate-unavailable' }],
+  label: 'The owner decides',
+};
 // B-429 (R-BTN-121): scaffolding seeds the arena, not the course file.
 export const CREATE_PR_CAPABILITY_TYPES = {
   inference: { description: "a class of model a leg's agent needs; the runner's executor resolves it to a model", values: '^[a-z][a-z0-9-]{0,31}$', from: 'executor' },
@@ -118,7 +131,7 @@ export const CREATE_PR_CAPABILITY_TYPES = {
 export const CREATE_PR_COURSE = {
   start: 'filed',
   start_leg: 'implement',
-  end: ['merged', 'archived'],
+  end: ['merged', 'confirmed'],
   short_waits: ['ci'],
   // B-110: the deterministic gate's script — `npm run <test_script>` in the checkout.
   test_script: 'test',
@@ -126,25 +139,28 @@ export const CREATE_PR_COURSE = {
     filed: { label: 'Filed, no PR yet' }, 'pr-open': { label: 'PR open' }, reviewed: { label: 'Reviewed' },
     fixed: { label: 'Findings addressed' }, adjudicated: { label: 'Open findings adjudicated' }, merged: { label: 'Merged' },
     delivered: { label: 'Found already delivered' }, confirmed: { label: 'Already delivered, confirmed by a person' },
-    archived: { label: 'Confirmed ticket archived' },
   },
   legs: {
     implement: { from: ['filed'], to: ['pr-open', 'delivered'], max_duration: CREATE_PR_ASK_DEADLINE_S, requires: { capabilities: ['inference:codegen-implement'] }, label: 'Implement it and open the PR, or find it delivered', suspend_output: { name: DEPENDENCY_OUTPUT, schema: TICKET_DEPENDENCY_SCHEMA } },
-    'run-tests': { from: ['pr-open', 'fixed', 'reviewed', 'adjudicated'], to: ['pr-open', 'fixed', 'reviewed', 'adjudicated', 'merged'], max_runs: 30, autonomous: true, label: 'Run the deterministic tests' },
+    'run-tests': { version: 1, from: ['pr-open', 'fixed', 'reviewed', 'adjudicated'], to: ['pr-open', 'fixed', 'reviewed', 'adjudicated', 'merged'], max_runs: 30, inputs: DECIDE_INPUT, outputs: {
+      'gate-question': { schema: HEAD_QUESTION_SCHEMA, required: false },
+      'gate-unavailable': { schema: OWNER_QUESTION_SCHEMA, required: false },
+      'host-flaky': { schema: HOST_FLAKY_SCHEMA, required: false },
+    }, autonomous: true, label: 'Run the deterministic tests' },
     // B-419: review can leave `reviewed` when no fix is needed. A granted round with open
     // findings goes through fix and the gate first; the answer itself grants its one review.
     // B-30's `no_chain_from: [implement, fix]` was lifted on 2026-11-25 (the owner: it does not
     // make sense now that legs are sandboxed and isolated); a deployment with one runner could
     // review nothing. The review instructions still ask for a different model when one is offered.
-    review: { from: ['pr-open', 'fixed', 'reviewed'], to: 'reviewed', max_runs: DEFAULT_CREATE_PR_REVIEW_ROUNDS, autonomous: true, requires: { capabilities: ['inference:review'] }, passes: { count: 2, on: 'first-run' }, label: 'Review round' },
+    review: { from: ['pr-open', 'fixed', 'reviewed'], to: 'reviewed', max_runs: DEFAULT_CREATE_PR_REVIEW_ROUNDS, outputs: { 'review-question': { schema: REVIEW_QUESTION_SCHEMA, required: false } }, autonomous: true, requires: { capabilities: ['inference:review'] }, passes: { count: 2, on: 'first-run' }, label: 'Review round' },
     'review-resolution': { from: ['fixed'], to: 'reviewed', max_runs: 30, autonomous: true, requires: { capabilities: ['inference:review'] }, label: 'Review the merge conflict resolution' },
-    fix: { from: ['reviewed', 'pr-open', 'fixed', 'adjudicated'], to: ['fixed', 'merged'], max_runs: 30, max_duration: CREATE_PR_ASK_DEADLINE_S, requires: { capabilities: ['inference:codegen-implement'] }, label: 'Fix or answer the findings' },
+    fix: { from: ['reviewed', 'pr-open', 'fixed', 'adjudicated'], to: ['fixed', 'merged'], max_runs: 30, max_duration: CREATE_PR_ASK_DEADLINE_S, needs_person: 'decide', inputs: DECIDE_REVIEW_INPUT, requires: { capabilities: ['inference:codegen-implement'] }, label: 'Fix or answer the findings' },
     adjudicate: { from: ['reviewed', 'fixed'], to: 'adjudicated', autonomous: true, label: 'The owner answers the last round' },
-    merge: { from: ['reviewed', 'adjudicated'], to: ['reviewed', 'adjudicated', 'merged'], max_runs: 30, autonomous: true, requires: { capabilities: ['inference:codegen-implement'] }, label: 'Merge and close the ticket' },
+    merge: { version: 1, from: ['reviewed', 'adjudicated'], to: ['reviewed', 'adjudicated', 'merged'], max_runs: 30, inputs: DECIDE_INPUT, outputs: { 'merge-question': { schema: OWNER_QUESTION_SCHEMA, required: false } }, autonomous: true, requires: { capabilities: ['inference:codegen-implement'] }, label: 'Merge and close the ticket' },
+    decide: DECIDE_LEG,
     // B-257: the person's confirmation — no runner is offered it (R-BTN-116); its options are
     // its outcomes, `confirmed` and `filed`.
     confirm: { from: ['delivered'], to: ['confirmed', 'filed'], kind: 'person', asks: 'owner', answer_source: 'person', max_runs: 3, label: 'A person confirms it was already delivered' },
-    archive: { from: ['confirmed'], to: 'archived', requires: { capabilities: ['runner:claim-evidence'] }, label: 'Archive the confirmed ticket' },
     'opened-by-hand': { from: ['filed'], to: 'pr-open', arrives: { fact: 'pr-opened', next: 'run-tests' } },
     'reviewed-by-hand': { from: ['pr-open', 'fixed', 'reviewed'], to: 'reviewed', max_runs: 3, arrives: { fact: 'pr-verdict', next: { approve: 'merge', changes: 'fix' } } },
     'fixed-by-hand': { from: ['pr-open', 'reviewed', 'fixed'], to: 'fixed', max_runs: 3, arrives: { fact: 'pr-pushed', next: 'run-tests' } },
@@ -553,14 +569,15 @@ export interface CodeRepoEntry {
 interface PlaceInput {
   /** `open` (no counted marker tested the head), `green`, `red`; `ci` while the CI of a PR
    *  outside the home repository — which the gate reads in place of a marker (B-255) — is still
-   *  running or has reported nothing; `unreachable` when the gate cannot test the change: several
-   *  PRs in the home repository. */
-  gate: 'open' | 'green' | 'red' | 'ci' | 'unreachable';
+   *  running or has reported nothing. */
+  gate: 'open' | 'green' | 'red' | 'ci';
   commits: CommitEvent[];
   answers: Map<string, string>;
   roundAnswers: RoundAnswer[];
   reviewFixes: number[];
   reviews: ReturnType<typeof recordedReviews>;
+  /** S-BTN-389: Baton's count when the review leg's allowance has been restarted. */
+  reviewRuns?: number;
   /** A verified merge conflict on the active home branch, newer than any recorded review. */
   pendingConflictReview?: boolean;
   questionFixes: number[];
@@ -568,11 +585,9 @@ interface PlaceInput {
   position?: { station: string; path: Step[] };
   /** The PR whose last round asked for changes, when the forge gives its page. */
   url: string | null;
-  /** The PRs the gate cannot test, named for the owner's question. */
-  unreachable: string[];
 }
 
-const NO_GATE: PlaceInput = { gate: 'green', commits: [], answers: new Map(), roundAnswers: [], reviewFixes: [], questionFixes: [], reviews: { historical: [], current: [], legs: new Map(), questions: new Map() }, url: null, unreachable: [] };
+const NO_GATE: PlaceInput = { gate: 'green', commits: [], answers: new Map(), roundAnswers: [], reviewFixes: [], questionFixes: [], reviews: { historical: [], current: [], legs: new Map(), questions: new Map() }, url: null };
 
 const fixStart = (fix: RecordedLeg): string | undefined => {
   const value = fix.outputs?.find((o) => o.name === FIX_START && o.schema === FIX_START_SCHEMA)?.value as { sha?: string } | undefined;
@@ -619,7 +634,7 @@ function noPushPlacement(path: Step[], pr: PrFact, markers: GateMarker[], journa
   if (!marker || !lastGate || !pr.commits.some((c) => c.sha === fix.evidence)
     || content(marker.sha) !== content(lastGate.sha) || content(marker.sha) !== content(fix.evidence)
     || content(marker.sha) !== content(head) || (review.headSha && content(review.headSha) !== content(head))) return fallback();
-  const decision = fixQuestionDecision(path.filter((s) => s.leg === 'fix').length, blockingCount(review.body ?? ''), pr.url ?? null, rounds >= bounds.rounds);
+  const decision = fixQuestionDecision(path.filter((s) => s.leg === 'fix').length, blockingCount(review.body ?? ''), pr.url ?? null, (input.reviewRuns ?? rounds) >= bounds.rounds);
   switch (input.answers.get(decision.id)) {
     case 'park': return at('fixed', path, []);
     case 'fix': return at('fixed', path, [{ leg: 'fix', state: 'ready', waiting_on: null }]);
@@ -666,13 +681,6 @@ const roundsDecision = (rounds: number, url: string | null): NonNullable<PostedS
  *  budget with no marker any PR reads. It asks the owner instead — `skip` waives the gate for
  *  this ticket — rather than looping. A PR outside the home is no longer one: its own CI is its
  *  gate (B-255). */
-export const UNREACHABLE = 'run-tests-unreachable';
-const unreachableDecision = (prs: string[], url: string | null): NonNullable<PostedStation['decisions']>[number] => ({
-  id: UNREACHABLE, leg: 'run-tests', asks: 'owner', ...(url ? { url } : {}),
-  question: `The test gate cannot run on ${prs.slice(0, 3).join(', ')}${prs.length > 3 ? ', …' : ''} — skip it for this ticket?`.slice(0, 200),
-  options: [{ id: 'skip' }],
-});
-
 /** Where one PR puts the ticket: the end of its timeline, and the queued leg leaving it. The
  *  course file's bounds decide what follows a verdict asking for changes once the rounds run out:
  *  the `adjudicate` leg when the course has one (`create-pr`, `create-spec`), else merge waiting
@@ -700,7 +708,7 @@ function placeOf(fact: PrFact, graph: PrGraph, bounds: PrBounds = boundsOf(graph
   // names the rounds spent, so an answer buys the round it was asked about. create-spec keeps
   // its own adjudicate, read from the line its close writes whenever the change rests at
   // `reviewed`, as before.
-  const spent = rounds >= bounds.rounds;
+  const spent = (input.reviewRuns ?? rounds) >= bounds.rounds;
   const answer = bounds.gate ? input.answers.get(`review-rounds-${rounds}`) : undefined;
   const fixed = last === 'fixed' || replacementAtReviewed;
   const reReview = last === 'fixed' && input.pendingConflictReview && graph.legs?.['review-resolution'] != null;
@@ -740,9 +748,6 @@ function placeOf(fact: PrFact, graph: PrGraph, bounds: PrBounds = boundsOf(graph
     if (input.gate === 'open') return at(rest, path, [{ leg: 'run-tests', state: 'ready', waiting_on: null }]);
     if (input.gate === 'red') return at(rest, path, [{ leg: bounds.back, state: 'ready', waiting_on: null }]);
     if (input.gate === 'ci') return at(rest, path, [{ leg: 'merge', state: 'waiting', waiting_on: 'ci' }]);
-    if (input.gate === 'unreachable') {
-      return { ...at(rest, path, [{ leg: 'run-tests', state: 'waiting', waiting_on: 'owner' }]), decisions: [unreachableDecision(input.unreachable, input.url ?? fact.url ?? null)] };
-    }
   }
   // Adjudicated: merge, ready — or waiting on the owner when the answer parked it (the owner took
   // the change over by hand).
@@ -757,9 +762,6 @@ function placeOf(fact: PrFact, graph: PrGraph, bounds: PrBounds = boundsOf(graph
       // red checks. A gate that cannot test the change asks the owner rather than looping.
       // B-255: the PRs outside the home are gated by their own CI — while it runs, or before it
       // reports, the round waits on `ci` (a short wait), never on the owner.
-      if (input.gate === 'unreachable') {
-        return { ...at(last, path, [{ leg: 'run-tests', state: 'waiting', waiting_on: 'owner' }]), decisions: [unreachableDecision(input.unreachable, input.url ?? fact.url ?? null)] };
-      }
       if (input.gate === 'open') return at(last, path, [{ leg: 'run-tests', state: 'ready', waiting_on: null }]);
       if (input.gate === 'red') return at(last, path, [{ leg: bounds.back, state: 'ready', waiting_on: null }]);
       if (input.gate === 'ci') return at(last, path, [{ leg: 'review', state: 'waiting', waiting_on: 'ci' }]);
@@ -920,7 +922,30 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     if (ctx.closed.has(t.id)) continue; // closed tickets are the `closed` list, not stations
     // Closed unmerged PRs do not drive placement or gate decisions.
     const mine = ctx.facts.filter((f) => f.state !== 'closed' && ticketOwns(t, f, patterns, ctx.repository));
+    const open = mine.filter((f) => f.state === 'open');
+    const isHome = (f: PrFact) => f.repository == null || ctx.repository == null || sameRepo(f.repository, ctx.repository);
+    const home = open.filter(isHome);
+    const ci = siblingCiOf(open.filter((f) => !isHome(f)));
     const recorded = ctx.baton?.outside?.positions[t.id];
+    const last = recorded?.path?.at(-1);
+    if (bounds.gate && graph.legs?.decide && recorded?.path && last?.leg === 'decide' && last.reached === recorded.station) {
+      // The standard options have distinct outcomes; all fix variants share the reviewed one.
+      const next = { reviewed: 'fix', fixed: 'run-tests', adjudicated: 'merge' }[last.reached as 'reviewed' | 'fixed' | 'adjudicated'];
+      if (next && graph.legs[next]) {
+        // S-BTN-230: a waived preflight can suspend without evidence, leaving decide last
+        // and the old merge offer in place. Replace it on red without inventing an arrival,
+        // and let a later CI retry replace that fix offer if it has not run.
+        const leg = next === 'merge' && ci === 'red' && graph.legs.fix ? 'fix' : next;
+        const waiting = ci === 'running' && (next === 'merge' || (next === 'run-tests' && home.length > 1));
+        const placed = at(recorded.station, recorded.path, [{ leg, state: waiting ? 'waiting' : 'ready', waiting_on: waiting ? 'ci' : null }]);
+        const queued = recorded.next_leg;
+        if (next === 'merge' && (queued === 'merge' || queued === 'fix') && queued !== leg) {
+          placed.next.push({ leg: queued, state: 'waiting', waiting_on: 'exhausted' });
+        }
+        stations[t.id] = placed;
+        continue;
+      }
+    }
     const question = stationQuestions.get(t.id);
     let questionPlacement: PostedStation | undefined;
     if (bounds.gate && recorded?.station === 'reviewed' && recorded.path?.at(-1)?.leg === 'review' && question) {
@@ -1009,17 +1034,10 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
       // marker after the fix when both finished in the same second.
       if (ev.kind === 'tests' && retestFix?.finished_at != null && postFixGates?.has(ev.m.sha)) ev.t = Math.max(ev.t, retestFix.finished_at);
     }
-    const open = mine.filter((f) => f.state === 'open');
-    // The stub tests the home repository's one PR branch; several at home is a change it cannot
-    // test — the owner is asked (`skip` waives the gate) rather than the gate looping to its
-    // budget with no marker any PR reads (round 1, finding 2).
-    const isHome = (f: PrFact) => f.repository == null || ctx.repository == null || sameRepo(f.repository, ctx.repository);
-    const home = open.filter(isHome);
     const conflicts = new Set(home.flatMap((f) => counted.get(f)!.filter((m) => m.mergeConflict).map((m) => m.sha)));
     const lastReviewOrConflict = record.find((r) => r.ticket === t.id
       && (reviews.legs.has(r.evidence) || conflicts.has(r.evidence)));
     const pendingConflictReview = lastReviewOrConflict != null && conflicts.has(lastReviewOrConflict.evidence);
-    const unreachable = home.length <= 1 ? [] : open.map((f) => `${f.repository ?? ctx.repository ?? 'the home repository'}#${f.number}`);
     // B-255: a PR outside the home — a `repos:` repository's, B-182's plain-git home whose every
     // PR is on a code repository — is gated by its own CI, the forge's checks on its head, never
     // by the owner. Both halves must pass: the home PR's marker (exactly as before) and every
@@ -1028,16 +1046,13 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     const homeGate = home.length === 0 ? 'green' : home[0].commits
       ? gateOfBranch(home[0].commits, counted.get(home[0])!, ctx.defaultHead, preparations.get(home[0])!,
         (m) => !postFixGates || m.tests === 'red' || postFixGates.has(m.sha)) : 'open';
-    const siblings = open.filter((f) => !isHome(f));
-    const ci = siblingCiOf(siblings);
     const hasDraft = open.some((f) => f.draft);
-    const gate: PlaceInput['gate'] = answers.get(UNREACHABLE) === 'skip' ? 'green'
-      : unreachable.length ? 'unreachable'
-        : homeGate === 'red' || ci === 'red' ? 'red'
-          : homeGate === 'open' ? 'open'
-            : ci === 'running' ? 'ci'
-              // Sync only reads. Queue the write-capable gate to clear drafts on green CI.
-              : hasDraft ? 'open' : 'green';
+    const gate: PlaceInput['gate'] = homeGate === 'red' && home.length === 1 || ci === 'red' ? 'red'
+      : home.length > 1 ? ci === 'running' ? 'ci' : 'open'
+        : homeGate === 'open' ? 'open'
+        : ci === 'running' ? 'ci'
+          // Sync only reads. Queue the write-capable gate to clear drafts on green CI.
+          : hasDraft ? 'open' : 'green';
     // The PR the owner reads: the newest open one with a verdict asking for changes, else the
     // first open one.
     const withChanges = open.filter((f) => f.reviews.some((r) => verdictOf(r) === 'changes'));
@@ -1046,7 +1061,8 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     const position = graph.legs?.reconcile && recorded?.path && ['pr-open', 'reviewed', 'fixed', 'adjudicated'].includes(recorded.station)
       ? { station: recorded.station, path: recorded.path } : undefined;
     const input = {
-      gate, commits, answers, roundAnswers, url, unreachable, reviewFixes, reviews, position, questionFix, questionFixes, pendingConflictReview,
+      gate, commits, answers, roundAnswers, url, reviewFixes, reviews, position, questionFix, questionFixes, pendingConflictReview,
+      reviewRuns: recorded?.run_counts?.review,
     };
     const fixedPlacement = position?.station !== 'fixed' || fact.state !== 'open' || pendingConflictReview ? undefined
       : open.length === 1 && home.length === 1 && home[0].sameRepository !== false
@@ -1058,7 +1074,7 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     // A changed gate can retire a queued leg without moving the recorded station.
     if (!questionPlacement && queued && placed.station === position.station && placed.next_leg && placed.next_leg !== queued
       && (position.station === 'fixed' || isReplacementAtReviewed(position.station, reviews)
-        || (position.station === 'pr-open' && hasDraft && (gate === 'open' || gate === 'red'))
+        || (position.station === 'pr-open' && (hasDraft || home.length > 1) && (gate === 'open' || gate === 'red'))
         || (queued === 'merge' && (placed.next_leg === 'run-tests' || placed.next_leg === bounds.back))
         || queued === 'adjudicate' || placed.next_leg === 'adjudicate')) {
       placed.next.push({ leg: queued, state: 'waiting', waiting_on: 'exhausted' });

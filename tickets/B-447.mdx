@@ -8,7 +8,7 @@ repos:
   - baton
 tags:
   - roadmap-item
-order: 79
+order: 1079
 description: "Split from B-120: the owner's command that sets a ticket's station, next leg and the legs run outside, as the ticket-adopt proposal says. B-374 needs it to put 33 tickets back on the course."
 topics:
   - baton
@@ -16,13 +16,14 @@ owns: {}
 prs: []
 depends_on:
   - B-120
+  - B-560
 ---
 
 **Brief:** the owner, 2026-12-01 (in a Claude Code session on bering): "A,b,c: yes you may." The question was whether the supervisor may split B-120. This is its part 4; the rulings quoted in B-120 (2026-10-26 and 2026-10-31) cover it.
 
 **Spec:** [the ticket-adopt proposal](../spec/proposals/ticket-adopt.md), [R-BTN-39](../spec/BATON_SPEC/01-what-baton-is.md#sec-1), [R-BTN-81](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-7), [R-BTN-63](../spec/BATON_SPEC/05-courses.md#sec-5-3).
 
-**Depends on:** B-120, after which nothing but Baton's record places a ticket.
+**Depends on:** B-120, after which nothing but Baton's record places a ticket; B-560, which supplies the single approvers list required by the adopt gate.
 
 ### What to build
 

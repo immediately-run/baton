@@ -14,7 +14,7 @@
 // granted on the holder's repository (R-BTN-99): W2, granted on ops alone, is told no names.
 // Runs on both hosts.
 import { describe, it, expect, beforeEach } from 'vitest';
-import { adminSession, course, cutover, Git, keyCall, ORIGIN, placed, requestId, rows, sessionCall, setAdminKeys, setClock, sha256, syncToken, tick, withCore } from '../helpers';
+import { adminSession, course, cutover, Git, keyCall, ORIGIN, placed, requestId, rows, sessionCall, setAdminKeys, setClock, sha256, syncToken, tick, withCore, seedPosition } from '../helpers';
 import { makeKey, signedRequest, type TestKey } from '../lib/sshKeys';
 import { call as hostCall } from '#host';
 
@@ -40,7 +40,7 @@ const RDP_FILE = {
   },
 };
 const rdpCourse = (file = RDP_FILE) =>
-  course(1, 1, { id: 'rdp-course', skill: 'run-rdp', course: file, step_kinds: ['orient'] });
+  course(1, 1, { id: 'rdp-course', course: file });
 /** A course file with the lab dropped from `implement` — the mid-leg snapshot of the third test. */
 const NO_RDP_ON_IMPLEMENT = () => {
   const file = JSON.parse(JSON.stringify(RDP_FILE)) as typeof RDP_FILE;
@@ -125,6 +125,9 @@ beforeEach(async () => {
   if (opost.status !== 200) throw new Error(`ops post: ${JSON.stringify(opost)}`);
   await cutover(1, 'docs');
   await cutover(1, 'ops');
+  const pastLab = placed('review', [['implement', 'lab'], ['review', 'review']], [['merge', 'ready']]);
+  await seedPosition('docs:REQ', pastLab);
+  await seedPosition('ops:NOP-OPS', pastLab);
   // R-BTN-178: an administrator sets the lab's capacity to 1.
   expect((await keyCall(admin, '/v1/admin/capacities', { capability: CAP, capacity: 1 }, 'PUT')).status).toBe(200);
 });
@@ -270,8 +273,8 @@ describe('S-BTN-21 capacity (R-BTN-178)', () => {
     expect((await claimAs(w3, W3.secret, { ticket_id: 'docs:RDP2' })).status).toBe(409);
     // The dashboard's Needs-you list carries the runner's facts, and the clear — one POST,
     // confirmed — ends the fence now, without the sidecar's report or the deadline.
-    const state = (await keyCall(admin, '/v1/admin/state')).json as { needs_you: { fence_pending: { id: number; hostname: string; last_seen_at: number; lease_timeout_ms: number }[] } };
-    expect(state.needs_you.fence_pending).toEqual([expect.objectContaining({ id: c1.json.claim_id, hostname: 'vm-12', lease_timeout_ms: 900_000 })]);
+    const state = (await keyCall(admin, '/v1/admin/state')).json as { needs_you: { fence_pending: { id: number; hostname: string; last_seen_at: number; lease_timeout_s: number }[] } };
+    expect(state.needs_you.fence_pending).toEqual([expect.objectContaining({ id: c1.json.claim_id, hostname: 'vm-12', lease_timeout_s: 900 })]);
     const cleared = await sessionCall(session, `/v1/ui/claims/${c1.json.claim_id}/fence-clear`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: ORIGIN }, body: JSON.stringify({ confirm: true }) });
     expect(cleared.status).toBe(200);
     expect(await cleared.json()).toEqual({ ok: true });

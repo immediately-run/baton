@@ -8,25 +8,182 @@ import * as http from 'node:http';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { answerPlan, confirmAsk, createApiKey, duration, main, parseArgs, plan, policyDiff, send, workingTreeOf } from '../../cli/baton.mjs';
+import { answerPlan, confirmAsk, createApiKey, duration, main, parseArgs, plan, policyDiff, pushersSpec, resolvePushers, send, workingTreeOf } from '../../cli/baton.mjs';
 import { formatDecision, listOnce, plain, watch, WATCH_EVERY_MS } from '../../cli/decisions.mjs';
 import { Git, ORIGIN, course, cutover, hbBody, keyCall, setAdminKeys, setClock, setHumanKeys, sha256 } from '../helpers';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 import { ACTIONS, listsSession, matchAction } from '../../src/core/actions';
+import { checkHeartbeat } from '../../src/core/validate';
+import { parseSyncArgs } from '../../src/defaults/sync';
+import { runTestsBound } from '../../src/defaults/ticket-state';
+import { parseRunArgs } from '../../src/runner/main';
+import { parseReplayArgs, replayMain } from '../../src/runner/replay';
 import { call as hostCall } from '#host';
 
 const PUB = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOwner';
 const key = (p: string) => p;
 
+it('S-BTN-220: ticket show prints the landing role with its limit and does not label unclassified accounts', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'baton-ticket-show-'));
+  const file = join(dir, 'reader.key');
+  const fetch = vi.spyOn(globalThis, 'fetch');
+  const out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+  try {
+    createApiKey(file);
+    for (const [role, suffix] of [
+      [{ landing_role: 'human_owner' }, ' — human owner account. Landing account only; not proof of authorship, who drove a session, or authority.'],
+      [{ landing_role: 'owner_agent' }, " — owner's agent account. Landing account only; not proof of authorship, who drove a session, or authority."],
+      [{}, ''],
+      [{ human: true }, ''],
+    ] as const) {
+      out.mockClear();
+      fetch.mockResolvedValueOnce(Response.json({ last_written_by: { pusher: 'example', commit: 'abcdef012345', ...role } }));
+      expect(await main(['ticket', 'show', 'docs:T-1', '-i', file, '--url', ORIGIN])).toBe(0);
+      expect(fetch).toHaveBeenLastCalledWith(`${ORIGIN}/v1/repositories/docs/tickets/T-1`, expect.objectContaining({ method: 'GET' }));
+      expect(out.mock.calls[0]?.[0]).toBe(`last written by example at abcdef01${suffix}\n`);
+    }
+  } finally {
+    fetch.mockRestore();
+    out.mockRestore();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 it('plans signed owner sync-key commands with explicit destructive confirmation', () => {
-  expect(plan('owner', ['sync-key', 'add', 'docs', PUB, '--role', 'mirror'], key)).toMatchObject({
-    method: 'POST', path: '/v1/owner/docs/sync-keys', body: { public_key: PUB, role: 'mirror' },
+  expect(plan('owner', ['sync-key', 'add', 'docs', PUB, '--role', 'sync'], key)).toMatchObject({
+    method: 'POST', path: '/v1/owner/docs/sync-keys', body: { public_key: PUB, role: 'sync' },
   });
+  expect(() => plan('owner', ['sync-key', 'add', 'docs', PUB, '--role', 'mirror'], key)).toThrow('--role must be sync');
   expect(plan('owner', ['sync-key', 'revoke', 'docs', 'SHA256:a/b+', '--yes'])).toMatchObject({
     method: 'POST', path: '/v1/owner/docs/sync-keys/SHA256%3Aa%2Fb%2B/revoke', body: { confirm: true }, confirm: { yes: true },
   });
   expect(plan('owner', ['sync-key', 'revoke', 'docs', 'SHA256:abc'])).toMatchObject({ confirm: { yes: false } });
   expect(() => plan('owner', ['sync-key', 'add', 'docs', PUB])).toThrow('--role');
+});
+
+describe('S-BTN-217: the owner CLI resolves pusher logins without storing them (B-573)', () => {
+  it('resolves a mixed list on GitHub, GitLab and Gitea with the right token and host', async () => {
+    const readSettings = vi.fn(async () => ({
+      web_base: 'https://github.com/acme/docs', forge: 'github',
+      code_repos: [{ host: 'tea.example.test:8443', forge: 'gitea' }],
+    }));
+    const replies = new Map([
+      ['https://api.github.com/users/deploy%5Bbot%5D', ['gh-test', { login: 'deploy[bot]', id: 11 }]],
+      ['https://gitlab.com/api/v4/users?username=alice', ['gl-test', [{ username: 'alice-other', id: 1 }, { username: 'Alice', id: 22 }]]],
+      ['https://tea.example.test:8443/api/v1/users/bob', ['tea-test', { login: 'bob', id: '33' }]],
+    ] as const);
+    const fetchImpl = vi.fn(async (url: string, init: RequestInit) => {
+      const [token, body] = replies.get(url as Parameters<typeof replies.get>[0])!;
+      expect(init.redirect).toBe('error');
+      expect(new Headers(init.headers).get('authorization')).toBe(`Bearer ${token}`);
+      return Response.json(body);
+    });
+    const entries = pushersSpec('7@offline.test,deploy[bot],alice@GitLab.com,bob@tea.example.test:8443');
+    await expect(resolvePushers(entries, { readSettings, fetchImpl, env: {
+      GITHUB_TOKEN: 'gh-test', GITLAB_TOKEN: 'gl-test', GITEA_TOKEN: 'public-tea-test',
+      BATON_GITEA_PUSHER_ORIGIN: 'https://tea.example.test:8443', BATON_GITEA_PUSHER_TOKEN: 'tea-test',
+    } })).resolves.toEqual({
+      previews: ['deploy[bot] → 11 on github.com', 'alice → 22 on gitlab.com', 'bob → 33 on tea.example.test:8443'],
+      pushers: [{ host: 'offline.test', id: '7' }, { id: '11' }, { host: 'gitlab.com', id: '22' }, { host: 'tea.example.test:8443', id: '33' }],
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+    expect(readSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not send a public token or a token for another port to a registered installation', async () => {
+    const readSettings = vi.fn(async () => ({ forge: 'github', web_base: 'https://git.example.test:8443/acme/docs' }));
+    const fetchImpl = vi.fn();
+    const env = {
+      GITHUB_TOKEN: 'public-test',
+      BATON_GITHUB_PUSHER_ORIGIN: 'https://git.example.test', BATON_GITHUB_PUSHER_TOKEN: 'custom-test',
+    };
+    for (const entry of ['alice', 'alice@git.example.test:8443']) {
+      await expect(resolvePushers(pushersSpec(entry), { readSettings, fetchImpl, env }))
+        .rejects.toThrow(`${entry}: set BATON_GITHUB_PUSHER_ORIGIN=https://git.example.test:8443 and BATON_GITHUB_PUSHER_TOKEN to look up users on git.example.test:8443 — use id[@host]`);
+    }
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it.each(['alice@@github.com', 'a/b@github.com', 'alice@bad..host', 'alice@github.com:0', 'alice[team]', ''])('rejects malformed entry %j during planning', (entry) => {
+    expect(() => plan('owner', ['settings', 'docs', '--pushers', `7,${entry}`]))
+      .toThrow(`login[@host] or id[@host], not ${JSON.stringify(entry)}`);
+  });
+
+  it('names missing tokens and unknown users, and offers the offline ID form', async () => {
+    const readSettings = vi.fn(async () => null);
+    const fetchImpl = vi.fn(async () => new Response(null, { status: 404 }));
+    const entries = pushersSpec('missing@github.com');
+    await expect(resolvePushers(entries, { readSettings, fetchImpl, env: {} }))
+      .rejects.toThrow('missing@github.com: no GITHUB_TOKEN to look up users on github.com — use id[@host]');
+    expect(fetchImpl).not.toHaveBeenCalled();
+    await expect(resolvePushers(entries, { readSettings, fetchImpl, env: { GITHUB_TOKEN: 'gh-test' } }))
+      .rejects.toThrow('missing@github.com: github.com answered HTTP 404 — use id[@host]');
+    await expect(resolvePushers(pushersSpec('alice@unregistered.test'), { readSettings, fetchImpl, env: { GITHUB_TOKEN: 'gh-test' } }))
+      .rejects.toThrow('alice@unregistered.test: no forge registered');
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('previews before sending, refuses an unconfirmed write, and shows current logins only on readback', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-cli-pushers-'));
+    const file = join(dir, 'owner.key');
+    createApiKey(file);
+    const events: unknown[] = [];
+    const settings = { forge: 'gitea', web_base: 'https://gitea.test/acme/docs', pushers: JSON.stringify([
+      { host: 'github.com', id: '11' }, { host: 'gitlab.com', id: '22' }, { host: 'gitea.test', id: '33' }, { host: 'gitea.test', id: '44' },
+      { host: 'enterprise.test', id: '55' },
+    ]), code_repos: [{ host: 'enterprise.test', forge: 'github' }] };
+    vi.stubEnv('XDG_CONFIG_HOME', dir);
+    vi.stubEnv('BATON_HOME', undefined);
+    vi.stubEnv('GITHUB_TOKEN', 'gh-test');
+    vi.stubEnv('GITLAB_TOKEN', 'gl-test');
+    vi.stubEnv('BATON_GITEA_PUSHER_ORIGIN', 'https://gitea.test');
+    vi.stubEnv('BATON_GITEA_PUSHER_TOKEN', 'tea-test');
+    vi.stubEnv('BATON_GITHUB_PUSHER_ORIGIN', undefined);
+    vi.stubEnv('BATON_GITHUB_PUSHER_TOKEN', undefined);
+    const fetchImpl = vi.fn(async (url: string, init: RequestInit) => {
+      if (url === 'https://api.github.com/users/alice') return Response.json({ login: 'alice', id: 11 });
+      if (url === 'https://api.github.com/users/missing') return new Response(null, { status: 404 });
+      if (url === 'https://api.github.com/user/11') return Response.json({ login: 'alice-renamed', id: 11 });
+      if (url === 'https://gitlab.com/api/v4/users/22') return Response.json({ username: 'bob-renamed', id: 22 });
+      if (url === 'https://gitea.test/api/v1/users/search?uid=33') return Response.json({ data: [{ login: 'carol', id: 33 }] });
+      if (url === 'https://gitea.test/api/v1/users/search?uid=44') return Response.json({ data: [{ login: 'other', id: 45 }] });
+      if (url === `${ORIGIN}/v1/owner/docs/grants`) return Response.json({ settings });
+      expect(url).toBe(`${ORIGIN}/v1/owner/docs/settings`);
+      expect(init.method).toBe('PUT');
+      events.push(JSON.parse(String(init.body)));
+      return Response.json({ ok: true });
+    });
+    vi.stubGlobal('fetch', fetchImpl);
+    const tty = Object.getOwnPropertyDescriptor(process.stdin, 'isTTY');
+    Object.defineProperty(process.stdin, 'isTTY', { value: false, configurable: true });
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => { events.push(String(chunk)); return true; });
+    const stdout = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    const run = (...args: string[]) => main(['owner', ...args, '-i', file, '--dev', '--url', ORIGIN]);
+    try {
+      await expect(run('settings', 'docs', '--pushers', 'alice@github.com,missing@github.com', '--yes')).rejects.toThrow('missing@github.com');
+      expect(events).toEqual([]);
+      await expect(run('settings', 'docs', '--pushers', 'alice@github.com')).resolves.toBe(1);
+      expect(events).toEqual(['alice → 11 on github.com\n', expect.stringContaining('not confirmed')]);
+      events.length = 0;
+      await expect(run('settings', 'docs', '--pushers', 'alice@github.com,22@gitlab.com', '--yes')).resolves.toBe(0);
+      expect(events).toEqual(['alice → 11 on github.com\n', { pushers: [{ host: 'github.com', id: '11' }, { host: 'gitlab.com', id: '22' }] }]);
+      events.length = 0;
+      fetchImpl.mockClear();
+      await expect(run('grants', 'docs')).resolves.toBe(0);
+      expect(events).toEqual(['pusher: 11 (alice-renamed) on github.com\n', 'pusher: 22 (bob-renamed) on gitlab.com\n', 'pusher: 33 (carol) on gitea.test\n', 'pusher: 44 on gitea.test\n', 'pusher: 55 on enterprise.test\n']);
+      expect(fetchImpl.mock.calls.map(([url]) => url)).not.toContain('https://enterprise.test/api/v3/user/55');
+      expect(fetchImpl).toHaveBeenCalledTimes(5);
+      expect(stdout).toHaveBeenLastCalledWith(`${JSON.stringify({ settings })}\n`);
+    } finally {
+      if (tty) Object.defineProperty(process.stdin, 'isTTY', tty);
+      else Reflect.deleteProperty(process.stdin, 'isTTY');
+      stdout.mockRestore();
+      stderr.mockRestore();
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 it.each(['owner', 'admin'])('%s grant sends only named changes', (role) => {
@@ -110,7 +267,7 @@ describe('plan: one request per command', () => {
     const text = 'Approve the release';
     const p = plan('owner', ['need', 'met', 'docs', 'B-1', '2', text]);
     expect(p).toEqual({ method: 'POST', path: '/v1/owner/docs/tickets/B-1/needs/met', body: { index: 2, text } });
-    expect(matchAction(p.method, p.path, p.body)?.action).toMatchObject({
+    expect(matchAction(p.method, p.stopLookup ? p.path.replace('{to_runner_id}', '7') : p.path, p.body)?.action).toMatchObject({
       id: 'owner.need-met', callers: [{ principal: 'owner', scope: 'repository' }, { principal: 'human', scope: 'instance' }],
     });
     expect(() => plan('owner', ['need', 'met', 'docs', 'B-1', '0', text])).toThrow('positive integer');
@@ -125,32 +282,32 @@ describe('plan: one request per command', () => {
       ]),
       ['adoption.confirm', 'admin', 'adoption', 'confirm', 'docs:A', '--yes'],
       ['repo.cutover', 'admin', 'repo', 'cutover', 'docs', '--yes'],
-      ['scope.resolve', 'admin', 'scope', 'resolve', '1'],
-      ['scope.resolve', 'owner', 'scope', 'resolve', 'docs', '1'],
+      ['scope.resolve', 'scope', 'resolve', '1'],
       ['repo.accept-post', 'admin', 'repo', 'accept-post', 'docs', 'a'.repeat(40)],
-      ['repo.resync', 'admin', 'repo', 'resync', 'docs'],
-      ['repo.resync', 'owner', 'repo', 'resync', 'docs'],
+      ['repo.resync', 'repo', 'resync', 'docs'],
       ['ticket.resolve', 'ticket', 'resolve', 'docs:R3-1', 'retry'],
-      ['owner.resolve-all', 'owner', 'resolve', 'docs', '--decision', 'baton.retries', '--all', 'retry'],
+      ['owner.resolve-all', 'repo', 'resolve', 'docs', 'retry', '--yes'],
       ['runner.status-request', 'runner', 'status', '7'],
-      ['runner.wind-down', 'runner', 'wind-down', '7', '--repository', 'docs'],
+      ['runner.wind-down', 'runner', 'wind-down', '7'],
       ['leg.stop', 'leg', 'stop', 'docs:A', '--yes'],
       ['ticket.hold', 'ticket', 'hold', 'docs:A'],
-      ['ticket.unhold', 'ticket', 'unhold', 'docs:A', '--admin'],
+      ['ticket.unhold', 'ticket', 'unhold', 'docs:A'],
       ['ticket.expedite', 'ticket', 'expedite', 'docs:A', '--clear'],
     ];
     const ids = ACTIONS.filter((a) => listsSession(a) && a.effect !== 'read' && !a.sessionOnly).map((a) => a.id);
     expect([...new Set(commands.map(([id]) => id))].sort()).toEqual(ids.sort());
     for (const [id, role, ...args] of commands) {
       const p = plan(role, [...args, '--json']);
-      const hit = matchAction(p.method, p.path, p.body);
+      const hit = matchAction(p.method, p.stopLookup ? p.path.replace('{to_runner_id}', '7') : p.path, p.body);
       expect(hit?.action.id).toBe(id);
       if (hit?.action.effect === 'destructive') expect(p).toMatchObject({ body: { confirm: true }, confirm: { yes: true } });
     }
     expect(plan('leg', ['stop', 'docs:A'])).toMatchObject({ stopLookup: '/v1/repositories/docs/tickets/A', confirm: { yes: false } });
-    expect(() => plan('admin', ['repo', 'resync', 'docs', '--force'])).toThrow('not a flag');
+    expect(() => plan('leg', ['stop', 'docs:A', '--admin'])).toThrow('not a flag');
+    expect(() => plan('ticket', ['hold', 'docs:A', '--admin'])).toThrow('not a flag');
+    expect(() => plan('repo', ['resync', 'docs', '--force'])).toThrow('not a flag');
     expect(() => plan('runner', ['status', 'NaN'])).toThrow('positive integer');
-    expect(() => plan('owner', ['scope', 'resolve', 'docs'])).toThrow('positive integer');
+    expect(() => plan('scope', ['resolve', 'docs'])).toThrow('positive integer');
   });
 
   it('admin commands', () => {
@@ -248,10 +405,10 @@ describe('plan: one request per command', () => {
       .toEqual({ course: '*', tag: 'account:go_plus', applies: 'claim', starts_at: Date.parse('2026-10-16T13:00:00Z'), release_holders: true, reason: 'go-quota' });
     expect(plan('owner', ['bar', 'lift', 'docs', '7'], key).path).toBe('/v1/owner/docs/bars/7/lift');
     expect(plan('owner', ['settings', 'docs', '--required-bar', '*', '--course', 'roadmap-pr', '--except', 'implement,review', '--tag-prefix', 'family:',
-      '--required-bar', 'merge', '--course', 'roadmap-pr', '--tag-prefix', 'account:', '--retry', '1h,4h', '--max-failed', '3'], key)).toEqual({
+      '--required-bar', 'merge', '--course', 'roadmap-pr', '--tag-prefix', 'account:', '--retry-first-s', '3600', '--retry-factor', '4', '--retry-cap-s', '14400', '--max-failed', '3'], key)).toEqual({
       method: 'PUT', path: '/v1/owner/docs/settings', body: {
         required_bars: [{ course: 'roadmap-pr', leg: '*', except: ['implement', 'review'], tag_prefix: 'family:' }, { course: 'roadmap-pr', leg: 'merge', tag_prefix: 'account:' }],
-        retry: { backoff_ms: [3_600_000, 14_400_000], max_failed: 3 },
+        retry: { backoff: { first_s: 3600, factor: 4, cap_s: 14400 }, max_failed: 3 },
       } });
     expect(plan('owner', ['settings', 'docs', '--no-required-bars', '--retry', 'default', '--unblocked-workflow', 'none'], key).body)
       .toEqual({ required_bars: [], retry: null, unblocked_trigger: null });
@@ -262,8 +419,8 @@ describe('plan: one request per command', () => {
     // `no_chain_from` is the one statement of it, R-BTN-106), so the flag is no longer one.
     expect(() => plan('owner', ['settings', 'docs', '--independence', 'none'], key)).toThrow('not a flag');
     expect(() => plan('owner', ['settings', 'docs'], key)).toThrow('at least one setting');
-    // R-BTN-80: remind_after in seconds, from a duration.
-    expect(plan('owner', ['settings', 'docs', '--remind-after', '6h'], key).body).toEqual({ remind_after: 21_600 });
+    // R-BTN-80: remind_after_s in seconds, from a duration.
+    expect(plan('owner', ['settings', 'docs', '--remind-after-s', '6h'], key).body).toEqual({ remind_after_s: 21_600 });
     // B-182 (R-BTN-140/R-BTN-139): the reach lists. Entries parse to `{path, forge?, host?,
     // repo_id?, owner_id?}` — a well-known host implies its forge — and ids are resolved before
     // the PUT goes out, so the plan carries the resolver's marker.
@@ -275,9 +432,74 @@ describe('plan: one request per command', () => {
     expect(plan('owner', ['settings', 'docs', '--pushers', '1234,5678@gitlab.example.com'], key).body)
       .toEqual({ pushers: [{ id: '1234' }, { host: 'gitlab.example.com', id: '5678' }] });
     expect(plan('owner', ['settings', 'docs', '--pushers', 'none'], key).body).toEqual({ pushers: null });
-    expect(() => plan('owner', ['settings', 'docs', '--pushers', 'not-a-number'], key)).toThrow('forge user id');
+    expect(() => plan('owner', ['settings', 'docs', '--pushers', 'alice@bad/host'], key)).toThrow('alice@bad/host');
     expect(() => plan('owner', ['settings', 'docs', '--forge-ids', '7,3'], key)).toThrow('at least one setting');
     expect(() => plan('owner', ['settings', 'docs', '--code-repos', 'a/b', '--forge-ids', 'seven,3'], key)).toThrow('decimal');
+  });
+
+  it('S-BTN-5: arena backoff, re-arm and reading duration knobs state their units', () => {
+    const args = ['--retry-first-s', '60', '--retry-factor', '3', '--retry-cap-s', '300', '--max-failed', '3',
+      '--runner-fault-tickets', '3', '--runner-fault-window-s', '15m', '--remind-after-s', '1h', '--exhausted-retry-s', '1d'];
+    const body = plan('owner', ['settings', 'docs', ...args], key).body as { retry: { backoff: object }; runner_faults: object };
+    const { readings: [reading] } = plan('admin', ['resource', 'set', 'acct:one', '--available', '--valid-for-s', '1h'], key).body as { readings: object[] };
+    const durations = [...Object.keys(body.retry.backoff).filter((k) => k !== 'factor'), ...Object.keys(body.runner_faults).filter((k) => k !== 'tickets'),
+      ...Object.keys(body).filter((k) => !['retry', 'runner_faults'].includes(k)), ...Object.keys(reading).filter((k) => !['instance', 'available'].includes(k))];
+    expect(durations.sort()).toEqual(['cap_s', 'exhausted_retry_s', 'first_s', 'remind_after_s', 'valid_for_s', 'window_s']);
+    for (const flag of ['--retry-first-s', '--retry-cap-s', '--runner-fault-window-s', '--remind-after-s', '--exhausted-retry-s', '--valid-for-s']) {
+      expect(flag).toMatch(/-s$/);
+      expect(() => flag === '--valid-for-s' ? plan('admin', ['resource', 'set', 'acct:one', '--available', flag.slice(0, -2), '1h'], key)
+        : plan('owner', ['settings', 'docs', ...args.map((arg) => arg === flag ? flag.slice(0, -2) : arg)], key)).toThrow('not a flag');
+    }
+  });
+
+  it('S-BTN-69: registration token duration flags and fields state their units', () => {
+    const args = ['token', 'create', '--repo', 'docs', '--role', 'runner'];
+    expect(plan('owner', [...args, '--ttl-s', '1h', '--grant-ttl-s', '1d'], key).body)
+      .toEqual({ role: 'runner', capabilities: [], ttl_s: 3600, grant_ttl_s: 86_400 });
+    for (const flag of ['--ttl', '--grant-ttl']) expect(() => plan('owner', [...args, flag, '1h'], key)).toThrow('not a flag');
+  });
+
+  it('S-BTN-368: the soak duration flag and query state their units', () => {
+    expect(plan('report', ['soak', 'docs', '--max-stale-s', '10800'], key)).toEqual({
+      method: 'GET', path: '/v1/repositories/docs/report/soak?max-stale-s=10800',
+    });
+    expect(() => plan('report', ['soak', 'docs', '--max-stale-hours', '3'], key)).toThrow('not a flag');
+  });
+
+  it('S-BTN-41: the runner heartbeat duration flag states its units', () => {
+    expect(parseRunArgs(['--beat-every-ms', '125'], {}).beatEvery).toBe(125);
+    expect(() => parseRunArgs(['--beat-every', '125'], {})).toThrow('not a flag');
+  });
+
+  it('S-BTN-4: the runner declares its lease duration in seconds', () => {
+    expect(checkHeartbeat(hbBody('vm-a', { lease_timeout_s: 1200 }), []).lease_timeout_s).toBe(1200);
+  });
+
+  it('S-BTN-157: the canonical sync retry flag names seconds', () => {
+    expect(parseSyncArgs(['--busy-retry-s', '45'], {}).busyRetryS).toBe(45);
+    // Keep accepting the old workflow spelling during the transition.
+    expect(parseSyncArgs(['--busy-retry', '45'], {}).busyRetryS).toBe(45);
+  });
+
+  it('S-BTN-48: replay help and parsing agree on the timeout in seconds', async () => {
+    const help: string[] = [];
+    expect(await replayMain(['--help'], { log: (line) => help.push(line), env: {} })).toBe(0);
+    expect(help.join('\n')).toContain('--timeout-s <seconds>');
+    const args = ['docs:T-1', 'implement', '-i', 'unused-fixture'];
+    expect(parseReplayArgs([...args, '--timeout-s', '75'], {}).timeoutS).toBe(75);
+    expect(() => parseReplayArgs([...args, '--timeout', '75'], {})).toThrow('not a flag');
+  });
+
+  it('S-BTN-372: the host raises the test gate bound in seconds', () => {
+    expect(runTestsBound({ BATON_RUN_TESTS_TIMEOUT_S: '3600' })).toEqual({ ms: 3_600_000, source: 'host' });
+    expect(runTestsBound({ BATON_RUN_TESTS_TIMEOUT: '3600' }).source).toBe('leg');
+  });
+
+  it('refuses reset options combined with explicit settings', () => {
+    expect(() => plan('owner', ['settings', 'docs', '--retry', 'default', '--retry-first-s', '60', '--retry-cap-s', '300', '--retry-factor', '3', '--max-failed', '3'], key))
+      .toThrow('cannot be combined');
+    expect(() => plan('owner', ['settings', 'docs', '--runner-fault-tickets', 'default', '--runner-fault-window-s', '15m'], key))
+      .toThrow('cannot be combined');
   });
 
   it('a forge host with a port is a host: FORGE_HOST\'s port quantifier is {0,4} (B-121 round 1)', async () => {
@@ -332,8 +554,8 @@ describe('plan: one request per command', () => {
       .toEqual({ method: 'POST', path: '/v1/owner/docs/tickets/docs%3AR3-1/resolve', body: { restart: 'retry' } });
     expect(plan('ticket', ['resolve', 'docs:R3-1', 'grant'], key))
       .toEqual({ method: 'POST', path: '/v1/owner/docs/tickets/docs%3AR3-1/resolve', body: { restart: 'grant' } });
-    expect(plan('owner', ['resolve', 'docs', '--decision', 'baton.retries', '--all', '--station', 'filed', '--since', '2026-11-27T00:00:00Z', '--dry-run', 'park'], key))
-      .toEqual({ method: 'POST', path: '/v1/owner/docs/resolve', body: { decision: 'baton.retries', answer: 'park', station: 'filed', since: '2026-11-27T00:00:00Z', dry_run: true } });
+    expect(plan('repo', ['resolve', 'docs', '--station', 'filed', '--since', '2026-11-27T00:00:00Z', '--dry-run', 'park'], key))
+      .toEqual({ method: 'POST', path: '/v1/repositories/docs/resolve', body: { decision: 'baton.retries', answer: 'park', station: 'filed', since: '2026-11-27T00:00:00Z', dry_run: true } });
     expect(plan('owner', ['resolve', 'docs', 'docs:R3-1', 'baton:stalled', 'park'], key).path).toBe('/v1/owner/docs/tickets/docs%3AR3-1/resolve');
     expect(() => plan('owner', ['resolve', 'docs', 'R3-1', 'baton.retries'], key)).toThrow("one of the decision's options is required");
     expect(() => plan('owner', ['resolve', 'docs', 'R3-1', 'baton.retries', 'retry', 'extra'], key)).toThrow('no further argument');
@@ -364,9 +586,9 @@ describe('plan: one request per command', () => {
   it('repo add and set take §11’s whole forms; an unknown or misspelled flag is refused (round 3)', () => {
     expect(plan('admin', ['repo', 'add', 'immediately-run/Docs', '--owner-key', `${PUB},${PUB}2`], key).body).toMatchObject({ id: 'docs', github: 'immediately-run/Docs', owner_keys: [PUB, `${PUB}2`] });
     expect(plan('admin', ['repo', 'add', 'group/sub/proj', '--forge', 'gitlab', '--web-base', 'https://gitlab.example.com/group/sub/proj', '--remote', 'https://gitlab.example.com/group/sub/proj.git',
-      '--ci-identity', 'gitlab:https://gitlab.example.com', '--mirror-key', PUB, '--owner-key', PUB], key).body).toEqual({
+      '--ci-identity', 'gitlab:https://gitlab.example.com', '--sync-key', PUB, '--owner-key', PUB], key).body).toEqual({
       id: 'proj', github: 'group/sub/proj', default_branch: 'main', forge: 'gitlab', remote: 'https://gitlab.example.com/group/sub/proj.git', web_base: 'https://gitlab.example.com/group/sub/proj',
-      ci_identity: { kind: 'gitlab-ci', issuer: 'https://gitlab.example.com', mirror: false }, sync_keys: [{ public_key: PUB, role: 'mirror' }], owner_keys: [PUB],
+      ci_identity: { kind: 'gitlab-ci', issuer: 'https://gitlab.example.com' }, sync_keys: [{ public_key: PUB, role: 'sync' }], owner_keys: [PUB],
     });
     expect(plan('admin', ['repo', 'add', 'o/r', '--sync-key', PUB, '--owner-key', PUB], key).body?.sync_keys).toEqual([{ public_key: PUB, role: 'sync' }]);
     expect(plan('admin', ['repo', 'set', 'docs', '--remote', 'git@github.com:o/r.git', '--sync-workflow', 'none', '--ci-identity', 'none', '--add-owner-key', PUB,
@@ -391,9 +613,9 @@ describe('plan: one request per command', () => {
       method: 'POST', path: '/v1/admin/resources', body: { name: 'llm:x', scope: 'account', detail_schema: { type: 'object' } } });
     expect(plan('admin', ['instance', 'add', 'opencode-go:go_plus', '--serves', 'llm:x,llm:y', '--repositories', 'docs'], key)).toEqual({
       method: 'POST', path: '/v1/admin/instances', body: { name: 'opencode-go:go_plus', serves: ['llm:x', 'llm:y'], repositories: ['docs'] } });
-    expect(plan('admin', ['resource', 'set', 'opencode-go:go_plus', '--unavailable', '--until', '2026-10-17T12:00:00Z', '--valid-for', '2h', '--detail', '{"used":3}'], key)).toEqual({
+    expect(plan('admin', ['resource', 'set', 'opencode-go:go_plus', '--unavailable', '--until', '2026-10-17T12:00:00Z', '--valid-for-s', '2h', '--detail', '{"used":3}'], key)).toEqual({
       method: 'POST', path: '/v1/admin/readings',
-      body: { readings: [{ instance: 'opencode-go:go_plus', available: false, until: Date.parse('2026-10-17T12:00:00Z'), valid_for: 7200, detail: { used: 3 } }] } });
+      body: { readings: [{ instance: 'opencode-go:go_plus', available: false, until: Date.parse('2026-10-17T12:00:00Z'), valid_for_s: 7200, detail: { used: 3 } }] } });
     expect(() => plan('admin', ['resource', 'set', 'i', '--available', '--unavailable'], key)).toThrow(/one of --available or --unavailable/);
     expect(() => plan('admin', ['resource', 'set', 'i', '--available', '--until', '2026-10-17T12:00:00Z'], key)).toThrow(/--unavailable/);
     expect(plan('blocked', ['docs:R3-1205'])).toEqual({ method: 'GET', path: '/v1/repositories/docs/tickets/R3-1205/blocks' });
@@ -748,11 +970,17 @@ describe('an owner or administrator key never runs a working-tree CLI (B-138)', 
     const file = join(dir, 'owner.key');
     createApiKey(file);
     const cli = join(import.meta.dirname, '..', '..', 'cli', 'baton.mjs');
-    const version = JSON.parse(readFileSync(join(import.meta.dirname, '..', '..', 'package.json'), 'utf8')).version;
+    const fetchOffline = `const fetchReal = globalThis.fetch;
+      globalThis.fetch = (url, init) => new URL(url).hostname === 'registry.npmjs.org'
+        ? Promise.reject(new Error('offline')) : fetchReal(url, init);`;
+    const run = (...args: string[]) => spawnSync('node', [
+      '--import', `data:text/javascript,${encodeURIComponent(fetchOffline)}`, cli, ...args,
+    ], { encoding: 'utf8' });
     // The owner path: refused before anything else, with the pinned command for the same argv.
-    const refused = spawnSync('node', [cli, 'owner', 'grants', 'baton', '-i', file, '--url', 'http://127.0.0.1:1'], { encoding: 'utf8' });
+    const refused = run('owner', 'grants', 'baton', '-i', file, '--url', 'http://127.0.0.1:1');
     expect(refused.status).toBe(2);
-    expect(refused.stderr).toContain(`npx --yes @immediately-run/baton@${version} owner grants baton -i ${file}`);
+    expect(refused.stderr).toContain(`npx --yes '@immediately-run/baton@<version>' owner grants baton -i ${file}`);
+    expect(refused.stderr).toContain('npm view @immediately-run/baton version');
     expect(refused.stderr).toContain('working tree');
     // Round 1: the suggested command survives a copy-paste — a key path with a space in it
     // arrives shell-quoted, not as two arguments.
@@ -760,11 +988,11 @@ describe('an owner or administrator key never runs a working-tree CLI (B-138)', 
     mkdirSync(spaced);
     const spacedKey = join(spaced, 'owner.key');
     createApiKey(spacedKey);
-    const quoted = spawnSync('node', [cli, 'owner', 'grants', 'baton', '-i', spacedKey, '--url', 'http://127.0.0.1:1'], { encoding: 'utf8' });
+    const quoted = run('owner', 'grants', 'baton', '-i', spacedKey, '--url', 'http://127.0.0.1:1');
     expect(quoted.status).toBe(2);
     expect(quoted.stderr).toContain(`-i '${spacedKey}'`);
     // The administrator path refuses the same way.
-    const admin = spawnSync('node', [cli, 'admin', 'state', '-i', file, '--url', 'http://127.0.0.1:1'], { encoding: 'utf8' });
+    const admin = run('admin', 'state', '-i', file, '--url', 'http://127.0.0.1:1');
     expect(admin.status).toBe(2);
     expect(admin.stderr).toContain('B-138');
     // --dev overrides: the failure past the guard is the request's own (nothing listens there).
@@ -781,7 +1009,7 @@ describe('an owner or administrator key never runs a working-tree CLI (B-138)', 
     }
     // Round 1: a --dev that sits in a *value* position is that value, not the override —
     // `--capabilities --dev` names the capability string "--dev", and the guard still refuses.
-    const asValue = spawnSync('node', [cli, 'owner', 'grant', 'baton', '--capabilities', '--dev', '-i', file, '--url', 'http://127.0.0.1:1'], { encoding: 'utf8' });
+    const asValue = run('owner', 'grant', 'baton', '--capabilities', '--dev', '-i', file, '--url', 'http://127.0.0.1:1');
     expect(asValue.status).toBe(2);
     expect(asValue.stderr).toContain('working tree');
     // The other roles still run from a checkout: a read signed with any granted key is the
@@ -791,16 +1019,51 @@ describe('an owner or administrator key never runs a working-tree CLI (B-138)', 
     expect(board.stderr).not.toContain('working tree');
   }, 30_000);
 
+  it('S-BTN-428: workingTreeRefusal pins the newest published version not above the checkout', async () => {
+    const registry = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
+      'dist-tags': { latest: '999.0.0' },
+      versions: { '0.1.8': {}, '0.1.4': {}, '999.0.0': {}, 'not-semver': {} },
+    }));
+    try {
+      const refusal = main(['admin', '-i', 'unused key', 'repos']);
+      await expect(refusal).rejects.toThrow('0.1.8 is the newest published version');
+      await expect(refusal).rejects.toThrow('outside the Baton checkout: npx can select the local package here');
+      await expect(refusal).rejects.toThrow("npx --yes @immediately-run/baton@0.1.8 admin -i 'unused key' repos");
+      expect(registry).toHaveBeenCalledExactlyOnceWith('https://registry.npmjs.org/%40immediately-run%2Fbaton', {
+        headers: { Accept: 'application/vnd.npm.install-v1+json' }, redirect: 'error', signal: expect.any(AbortSignal),
+      });
+    } finally {
+      registry.mockRestore();
+    }
+  });
+
+  // S-BTN-97 (command tree): these operator writes keep their released-CLI requirement.
+  it.each([
+    { noun: 'scope', verb: 'resolve', args: ['1'] },
+    { noun: 'repo', verb: 'resync', args: ['baton'] },
+    { noun: 'repo', verb: 'resolve', args: ['baton', 'retry', '--dry-run'] },
+  ])('$noun $verb requires a released CLI without --dev', ({ noun, verb, args }) => {
+    const cli = join(import.meta.dirname, '..', '..', 'cli', 'baton.mjs');
+    const refused = spawnSync(process.execPath, [cli, noun, '--url', 'http://127.0.0.1:1', verb, ...args], { encoding: 'utf8' });
+    expect(refused.status).toBe(2);
+    expect(refused.stderr).toMatch(/working tree.*\(B-138\)/);
+  });
+
   it('main() refuses in-process the same way; --dev reaches the request', async () => {
     const file = join(dir, 'owner.key');
     createApiKey(file);
-    await expect(main(['owner', 'grants', 'baton', '-i', file, '--url', ORIGIN])).rejects.toThrow(/working tree/);
-    await expect(main(['admin', 'open', '-i', file, '--url', ORIGIN])).rejects.toThrow(/npx --yes @immediately-run\/baton@/);
-    // A value-position --dev is not the override in-process either.
-    await expect(main(['owner', 'grant', 'baton', '--capabilities', '--dev', '-i', file, '--url', ORIGIN])).rejects.toThrow(/working tree/);
-    // `owner sign`'s message (-m) and its paths after `--` are values too (B-127's command).
-    await expect(main(['owner', '-i', file, 'sign', '-m', '--dev', '--', 'a'])).rejects.toThrow(/working tree/);
-    await expect(main(['owner', '-i', file, 'sign', '-m', 'msg', '--', '--dev'])).rejects.toThrow(/working tree/);
+    const registry = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ versions: { '999.0.0': {} } }));
+    try {
+      await expect(main(['owner', 'grants', 'baton', '-i', file, '--url', ORIGIN])).rejects.toThrow(/working tree/);
+      await expect(main(['admin', 'open', '-i', file, '--url', ORIGIN])).rejects.toThrow("npx --yes '@immediately-run/baton@<version>'");
+      // A value-position --dev is not the override in-process either.
+      await expect(main(['owner', 'grant', 'baton', '--capabilities', '--dev', '-i', file, '--url', ORIGIN])).rejects.toThrow(/working tree/);
+      // `owner sign`'s message (-m) and its paths after `--` are values too (B-127's command).
+      await expect(main(['owner', '-i', file, 'sign', '-m', '--dev', '--', 'a'])).rejects.toThrow(/working tree/);
+      await expect(main(['owner', '-i', file, 'sign', '-m', 'msg', '--', '--dev'])).rejects.toThrow(/working tree/);
+    } finally {
+      registry.mockRestore();
+    }
     // --dev: the guard passes and the request itself goes out.
     const was = globalThis.fetch;
     const outWrite = process.stdout.write;
@@ -822,7 +1085,8 @@ describe('an owner or administrator key never runs a working-tree CLI (B-138)', 
     const out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
     try {
       await expect(main(['owner', ...args, '--dev'])).rejects.toThrow(/working tree/);
-      expect(sent).not.toHaveBeenCalled();
+      expect(sent).toHaveBeenCalledExactlyOnceWith('https://registry.npmjs.org/%40immediately-run%2Fbaton', expect.anything());
+      sent.mockClear();
       for (const text of ['--json', '--approve release  ', '--url', '--home', '-i', '--dev', '--']) {
         await expect(main(['owner', '--dev', ...args, text])).resolves.toBe(0);
         expect(sent).toHaveBeenLastCalledWith(`${ORIGIN}/v1/owner/docs/tickets/B-1/needs/met`, expect.objectContaining({

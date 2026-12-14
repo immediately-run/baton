@@ -110,12 +110,12 @@ function capacities(cx: ReadCtx) {
  *  the retired rows too (R-BTN-47), which have no head and no courses in force. */
 function registry(cx: ReadCtx, withRetired: boolean) {
   const keys = new Map<string, { fingerprint: string; role: string }[]>();
-  for (const k of cx.sql<{ repository_id: string; fingerprint: string; role: string }>('SELECT repository_id, fingerprint, role FROM sync_keys WHERE revoked_at IS NULL ORDER BY repository_id, role, fingerprint')) {
+  for (const k of cx.sql<{ repository_id: string; fingerprint: string; role: string }>("SELECT repository_id, fingerprint, role FROM sync_keys WHERE role = 'sync' AND revoked_at IS NULL ORDER BY repository_id, role, fingerprint")) {
     keys.set(k.repository_id, [...(keys.get(k.repository_id) ?? []), { fingerprint: k.fingerprint, role: k.role }]);
   }
   const extras = (id: string) => {
     const r = cx.core.registry.get(id);
-    return { sync_keys: keys.get(id) ?? [], ci_identity: r?.ci_identity ?? null, mirror_pusher: r?.mirror_pusher ?? null, forge_repo_id: r?.forge_repo_id ?? null, retired_at: r?.retired_at ?? null };
+    return { sync_keys: keys.get(id) ?? [], ci_identity: r?.ci_identity ?? null, forge_repo_id: r?.forge_repo_id ?? null, retired_at: r?.retired_at ?? null };
   };
   const live = cx.core.adminView().repositories.map((row) => ({ ...row, ...extras(row.id) }));
   const retired = !withRetired ? [] : cx.sql<{ id: string }>('SELECT id FROM repositories WHERE retired_at IS NOT NULL ORDER BY id').flatMap(({ id }) => {

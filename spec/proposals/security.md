@@ -128,7 +128,7 @@ Under `tickets.created: proposed`:
     station of `to` holds the course), built with the merge runner (B-140);
   - `std:approval@1` (writer `human`): the owner approved `head` with `value {paths, blobs,
     view}`: the protected paths changed, their blob ids, and the digest of the computed view;
-  - `std:branch-deletion@1`, and others: the same shape, for other trusted legs.
+  - Other trusted legs may add more types. The registered work schemas are in R-BTN-181.
 - **Read from git by the sync, or by a trusted runner.** An attestation that reports what git or
   the forge shows is the sync's (R-BTN-191), counting only where the policy admits `sync` for its
   type, or the fact reader's (R-BTN-192), counting where the policy admits its duty. A
@@ -142,11 +142,11 @@ Under `tickets.created: proposed`:
   | Type | Value | Read by |
   |---|---|---|
   | `std:git.readiness@1` | `{at: {station, path_len}, next: [{leg, state: ready \| waiting, waiting_on?, needs?, course}]}`: the legs leaving `at`, as the station function computed them | R-BTN-70 |
-  | `std:git.evidence@1` | `{claim, sha? , url?, found}`: whether git or the forge shows the evidence an unconfirmed end named | R-BTN-10 |
+  | `std:git.evidence@1` | `{claim, evidence, found}`: whether git or the forge shows the exact evidence an unconfirmed end named | R-BTN-10 |
   | `std:arrival@1` | `{leg, reached, next?, ref}`: a fact arrival, `ref` naming the fact | R-BTN-39 |
   | `std:git.implied@1` | `{station}`: where the facts place the ticket, if the course says | R-BTN-39 |
   | `std:decision@1` | a person's answer the ticket shows (R-BTN-116) | R-BTN-116 |
-  | `std:git.output@1` | `{leg, run, name, uri, digest?, leg_version?, ref, claim_nonce}`: an output a closing marker lists | R-BTN-82 |
+  | `std:git.output@1` | `{leg, run_id?, claim_nonce, outputs: [{name, schema, uri?, digest?, value?}]}`: outputs a closing marker lists | R-BTN-82 |
   | `std:git.commit@1` | `{repository, sha}`: evidence an end named, as git shows it | R-BTN-10 |
 
   A run's attestations are accepted or refused with its post, in its transaction, and replace

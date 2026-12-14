@@ -42,6 +42,7 @@ laid out across files.</Lede>
    Retired requirements table, and the code that cites it is cleaned up.
 6. **An amendment reaches every citation.** Run `spec:impact` on the ids and terms the change
    touches, update each place it lists or say why it needs no change, and put that checklist
-   in the PR body. Scenarios and gates that test the rule change in the same PR.
+   in the PR body. Scenarios and gates that test the rule change in the same PR; a scenario is
+   its own file under `spec/scenarios/`, so two amendments never meet in one table.
 7. **Use core's words.** A term is used as [the vocabulary](vocabulary.mdx) defines it; a new
    core word lands on that page in the same PR.

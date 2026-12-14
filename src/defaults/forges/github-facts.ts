@@ -25,6 +25,8 @@ class GraphqlRefused extends Error {}
 const CANNOT_PUSH = new Set(['NONE', 'FIRST_TIMER', 'FIRST_TIME_CONTRIBUTOR', 'MANNEQUIN']);
 /** R-BTN-139: the collaborator permissions that can push to the base. */
 const PUSHERS = new Set(['admin', 'write']);
+export const githubCanHavePushPermission = (association: unknown) => !CANNOT_PUSH.has(String(association));
+export const githubPushPermission = (permission: unknown) => PUSHERS.has(String(permission));
 type Connection = { host: string; rest: string; graphql: string; token: string };
 type GithubActor = { login: string; id?: number };
 type GithubCheck = { status: string; conclusion?: string | null };
@@ -210,7 +212,7 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
         .then(async (res) => {
           const body = (await res.json()) as { permission?: unknown; user?: { id?: unknown } };
           const listed = body.user?.id != null && (pusherIds.get(conn.host) ?? new Set()).has(String(body.user.id));
-          return listed || PUSHERS.has(String(body.permission));
+          return listed || githubPushPermission(body.permission);
         })
         .catch((e) => {
           const { status, limited } = e as { status?: number; limited?: boolean };
@@ -235,7 +237,7 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
       if (f.login == null) continue;
       const id = await idOf(conn, f.login, f.userId);
       if (id != null && (pusherIds.get(conn.host) ?? new Set()).has(id)) out.push(f);
-      else if (!CANNOT_PUSH.has(String(f.association)) && (await canPush(conn, repo, f.login))) out.push(f);
+      else if (githubCanHavePushPermission(f.association) && (await canPush(conn, repo, f.login))) out.push(f);
     }
     return out;
   };

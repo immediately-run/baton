@@ -1,0 +1,202 @@
+---
+title: "Plan — the owner's attention: park and reply, the sitting, and notifications that respect it, 2026-12-12"
+description: "The plan from the human-attention design session (2026-12-09 to 2026-12-12): one way for a leg to wait on a person, which frees what it holds; one sitting that answers everything waiting; notifications sent at once only for goal and expedited work, to groups the forge owns, through a deployment's notifier whose per-person settings Baton draws but cannot read. The whole workflow from a person's side, the owner's rulings so far, the open decisions and the pieces to specify and ticket."
+tags: [plans]
+order: 70
+---
+
+# Plan — the owner's attention
+
+A Claude Code cloud session wrote this between 2026-12-09 and 2026-12-12, at the owner's request,
+from a design discussion with the owner. The owner asked to discuss alternatives before any
+specification, then for this PR: "Please draft the spec changes and plans we have discussed in this
+session in a PR." Nothing here or in the proposals it links changes a rule; each proposal says what
+it would amend. The owner's words below are quoted from dictation, lightly cleaned of transcription
+slips.
+
+## The goal
+
+The owner: "The primary concern is making the best use of human attention. That means that in
+progress work blocked on a question for a human should be answerable whenever a human has capacity
+to turn its attention to these tickets. It should require minimal context switching, even if there
+are many tickets. And ideally, once we know that a leg is waiting, it should not reserve resources
+that could be spent better on legs which are not blocked."
+
+The scenario that started it: Fieldhouse works through the night, several legs block on questions
+for the owner, and in the morning one notification opens one session that asks every question in
+turn. The docs repository's `prepare-decision-packet` and `process-decision-packets` skills are the
+experience to match. [What Baton is](../context/product.mdx) names the same problem: people's
+attention is one of the scarce resources spent by accident.
+
+## The pieces
+
+| Piece | Where it is designed | State |
+|---|---|---|
+| **Park and reply**: one way for a leg to wait on a person; the reply resumes the conversation or chooses an outcome | [spec/proposals/park-and-reply.md](../../spec/proposals/park-and-reply.md) | new; would supersede parts of [owner-question routing](../../spec/proposals/owner-question-routing.md) |
+| **The sitting**: answering everything that waits, in one session | [spec/proposals/decision-sitting.md](../../spec/proposals/decision-sitting.md) | new |
+| **Notification routing**: urgency from goals and expedite; recipients from goals' groups; packets | [spec/proposals/notification-routing.md](../../spec/proposals/notification-routing.md) | new |
+| **Membership**: groups the forge owns, posted as facts | [spec/proposals/membership.md](../../spec/proposals/membership.md) | new |
+| **Extension settings**: a deployment's per-person settings, drawn by Baton | [spec/proposals/extension-settings.md](../../spec/proposals/extension-settings.md) | new |
+| People, forge sign-in, the roster | [people §5](../../spec/proposals/people-and-dashboard.md#5-people-identities-and-the-roster) | proposed, unbuilt |
+| A person's MCP credential (the sitting's credential) | `spec/BATON_MCP_OAUTH_SPEC.md`, B-73 | proposed, unbuilt |
+| Goals | [B-122](../../tickets/B-122.mdx) | designed, unbuilt |
+| One Needs-you entry, one verb | [B-544](../../tickets/B-544.mdx) | available; carries over unchanged in direction |
+| The notifier | Fieldhouse: R-FH-81, FLDH-77 (the daily packet) | FLDH-77 available; becomes the notifier extension's first version |
+| Rehydrating a parked leg | Fieldhouse's executor; replaces §5.1's *Hibernating a long-waiting leg* | needs a spike on bering first |
+
+### The order
+
+1. **Settle the decisions** below, the owner's.
+2. **Park and reply**, with the rehydration spike first. It depends on nothing else here and frees
+   resources on its own; B-521's built parts are reused.
+3. **People and forge sign-in, and membership**, which routing needs to name anyone but key holders.
+4. **Goals (B-122) and notification routing**, which turn parked legs into immediate messages or
+   packet entries.
+5. **Extension settings** (registry and store, CLI first) **and the notifier** in Fieldhouse, side
+   by side with step 4.
+6. **The sitting**: its skill can start on today's Needs you and grow with each step above; the walk
+   page follows B-544 and B-430.
+
+Each proposal becomes a spec amendment and tickets once its decisions are settled, with scenario ids
+from the scan ([R-BTN-31](../../spec/BATON_SPEC/15-verification.md#sec-15)) and ticket ids from Baton.
+
+## The workflow, from a person's side
+
+The cast: **the owner**, administrator and arena owner; **a team member**, in the GitHub
+organisation, holding no Baton key and not on the tailnet; **the factory**, the runners and their
+legs.
+
+1. **The deployment (the owner, once).** Deploys Baton; registers a GitHub OAuth app for signing in
+   with the forge; gives the sync a token with *Members: read*; registers the notifier as an
+   extension (its key and its settings schema); installs the Slack app and puts the bot token and
+   the ntfy sender on the notifier's host.
+2. **The arena (the owner, in git).** `roster.source: org-members`; the group mapping (`oncall` from
+   the GitHub team `oncall`, `owners` from the role); a goal, `status: active`, its `needs`, `notify:
+   [oncall]`; the default for expedited tickets outside goals, `owners`.
+3. **Joining (the team member).** An organisation admin adds them to the `oncall` team. The next sync
+   posts the roster and membership. They sign in to the dashboard with GitHub; Baton finds the account
+   on the roster, creates their person and links the account. The session is human-driven, holds no
+   key's role, and proves no human.
+4. **Reach (self-serve).** In the notifier's settings they add their Slack member id and confirm the
+   code sent by direct message; they set their packet time and quiet hours. For ntfy they attach an
+   SSH key (an attach code from their session), then seal a topic with the CLI and confirm its code.
+   They add Baton as a connector in claude.ai and approve it from their session.
+5. **The night (the factory).** A leg on a goal ticket asks a question. The question is due at
+   once, so the notifier messages `oncall` while the leg waits its few minutes; the phone is
+   silent; the notifier attests it told them. Then the leg parks: its claim ends, its work is
+   pushed, its conversation is archived, it holds nothing. A review elsewhere parks with fix,
+   retest and accept as its replies, bound to the PR's head; it is not goal work and its ticket has
+   no assignee, so it goes to the arena's default, the owners, in their packets, as do three more
+   parked legs.
+6. **The morning.** At their packet time the notifier sends "5 waiting, 1 urgent". They start the
+   sitting: a Claude session with their Baton connector walks the entries, urgent first. A tap writes
+   the reply and the leg resumes in the factory; "discuss" opens a leg's conversation in its own
+   session and "carry on" parks it again; a reply the policy gates on `[human]` sends them to Baton's
+   own screen; a skip leaves the entry. Yesterday's idle conversations are listed too.
+7. **During the day.** A design discussion is a conversation leg, or for now a Claude Code session;
+   left at 18:00, it is in tomorrow's sitting.
+8. **Leaving.** Removed from the organisation, they drop off the roster and the group at the next
+   sync: they are told nothing more, and their sign-ins, claims and MCP credential are refused. Their
+   channels and secrets are deleted when their person is retired (personal secrets' decision 12);
+   who retires a person, and when, is open.
+9. **Failures.** A silent notifier raises `baton.notifier-silent`; stale membership sends to the
+   owners; a bouncing channel is attested `unreachable`, retried and shown.
+
+## What the session considered
+
+**Delivering the morning's questions** (the first discussion):
+
+| | Where the person answers | Recorded as the person | Discussion | Verdict |
+|---|---|---|---|---|
+| A | a Claude session that reads Needs you and answers | only with the person's own credential | yes | became the sitting, once the credential is the person's (the connector) |
+| B | Baton's walk page, linked from the daily ntfy message | yes | no | kept as the sitting's fallback |
+| C | a Claude session that proposes, Baton confirms each | yes | yes | not needed once the session holds the person's own credential |
+| D | an operator leg over ACP that the person joins | no | yes | set aside: unbuilt and the heaviest |
+
+**Hibernation** (the owner: "the throughput of the entire factory would be significantly increased if
+blocked legs could be hibernated … it should be part of our investigation, at least to determine said
+complexity"): freeing a waiting leg's resources is cheap; keeping its context is where the cost is.
+Park and fresh start (H0), park and rehydrate the conversation (H1, chosen), hibernate the sandbox
+with E2B's pause (H2, deferred: credentials frozen in memory, disk, clock), keep the claim but stop
+counting it (H3, rejected: against the 2026-12-08 ruling). The table is in
+[park and reply](../../spec/proposals/park-and-reply.md) §4.
+
+**Where people's settings live** (core, a Fieldhouse dashboard, code plugins, declarative extension
+settings): [extension settings](../../spec/proposals/extension-settings.md), *The options*.
+
+**Where groups come from** (forge teams, files in the config repository, groups held by Baton,
+labels the notifier maps): forge teams with a file fallback, in
+[membership](../../spec/proposals/membership.md).
+
+## The owner's rulings in this session
+
+- **One concept for waiting on a person:** "get rid of the decide / needs-human split, because on a
+  high level they're essentially the same thing." Designed as park and reply; its D1 asks to confirm
+  superseding owner-question routing's Parts 2 and 4.
+- **Interactive sessions pausable and resumable**, as Claude Code cloud sessions already are.
+- **Urgency:** an active goal's work, and expedited tickets, are sent at once; everything else waits
+  for a packet. "Escalate is really expedite." All goals are equal for now.
+- **Expedited tickets outside any goal tell the arena's owners by default** ("Yes").
+- **An urgent question waits a few minutes before parking**, so a quick reply needs no rehydration
+  ("Yes").
+- **The goal owns its group of recipients**, with escalation chains possible later.
+- **Groups come from the forge as the source of truth, and Baton stays independent of any one
+  forge's capabilities.**
+- **The forge is the identity provider for signing in to the dashboard too.**
+- **GitHub credentials:** personal access tokens so far; a GitHub OAuth app if tokens cannot read
+  membership. They can (membership, *Credentials*); the OAuth app is needed for signing in.
+- **A human identity's input is human-driven:** the owner proposed a "Baton human" cloud
+  environment beside "Baton owner" and "Baton runner". The sitting's D1 weighs it against the
+  person's own connector.
+- **The Baton and Fieldhouse split:** the owner leans to Baton being extended by Fieldhouse,
+  absent from core for simpler setups, if it is not more complex than necessary. Designed as
+  declarative extension settings.
+
+## Decisions still open
+
+Each is stated, with its recommendation, in the proposal that owns it.
+
+| Decision | Recommendation | Where |
+|---|---|---|
+| Supersede owner-question routing's Parts 2 and 4 with park and reply; hold B-522 to B-524 | yes | park and reply, D1 |
+| Rehydration (H1) as how a parked leg continues | yes, after the spike | park and reply, D2 |
+| Discussing a leg from another harness | open: transcript as context, its own harness only, or Claude Code for conversation legs | park and reply, D3 |
+| Conversations as tickets now, or idle Claude Code sessions listed first | list them first | park and reply, D4 |
+| Free-text replies | yes | park and reply, D5 |
+| The ticket source's question and git answer | open | park and reply, D6 |
+| **May a team's people answer** (the roster, or a group, as reply writers on some courses) | yes, bounded by the policy | notification routing, D1 — the one that decides whether team notification works |
+| Reverse personal secrets' decisions 10 and 11 | yes | notification routing, D2 |
+| Stale membership falls back to the owners | yes | notification routing, D3 |
+| Groups as attested facts, each group fresh on its own; the roster kept its own fail-closed fact; GitHub's credential | yes | membership, D1 to D3 |
+| The seam; declarative extension settings; CLI sealing; Slack by bot and member id; self-serve after forge sign-in | yes | extension settings, D1 to D5 |
+| The sitting's credential: the connector, or a "Baton human" environment | the connector | the sitting, D1 |
+| What a notification opens; where the skill lives; whether the docs repository's packets join the sitting | walk page; Baton; open | the sitting, D2 to D4 |
+
+## In-flight work
+
+| Work | State | Under this plan |
+|---|---|---|
+| B-521 (#731, re-landed as #817) | built: person legs' questions from outputs, `decide`, `std:decision@1` answers | reused: the question records, the question built from an output and the apply path become park and reply's |
+| B-522, B-523, B-524 | available, unbuilt, expedited 2026-12-07 | hold until park and reply's D1; B-522's "what next?" and B-524's migration move into park and reply |
+| B-544 | available | carries over: one entry shape and one verb are what the sitting walks |
+| B-430 | available | the walk page's buttons |
+| B-122 | available | a prerequisite of urgency and of goals' recipients |
+| FLDH-68 | in review: joinable legs ask through `interact` | its question wait becomes a park |
+| FLDH-77 | available: one ntfy message a day | becomes the notifier's packet, per person |
+
+## Spikes, and what needs bering
+
+- **Rehydration:** import an archived opencode session and a Claude Code transcript into a fresh
+  sandbox and check the agent carries on (park and reply §4). Needs bering's E2B.
+- **Optional:** pause and resume a 4 GiB leg sandbox, measuring time, disk and the clock, only if H2
+  is ever wanted.
+
+## Outside this repository
+
+- **Fieldhouse:** rewrite §5.1's hibernation entry as rehydration; the notifier extension (FLDH-77
+  and R-FH-81); FLDH-68's park. Not changed in this PR.
+- **The docs repository:** the sitting's skill derives from `process-decision-packets`; whether the
+  roadmap's packets join the sitting is the sitting's D4. Not changed in this PR.
+- **The owner's own steps:** a second fine-grained token with *Members: read* and its secret; later
+  the GitHub App's permission. No credential, secret, workflow or live Baton was touched in this
+  session.
