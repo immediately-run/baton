@@ -6649,3 +6649,15 @@ session's commands since 00:00 with this log and with GitHub.
 - **Resolution:** none yet. B-609 covers the check's length, and the owner is asked to expedite it. The refresh that would clear the stale files has to wait for the CLI update.
 - **Waiting on the owner:** B-514 stopped on `review-rounds-8` and B-505 on `review-rounds-10`. Neither is answered.
 - **Seen:** main's deploy of 2bcf917ac failed in its tests (the SQL allowlist had an unused entry). Main at fda24e986 passes that test file; #788 changed the list.
+
+## 2026-12-14 15:40 — four owner decisions recorded: B-427, B-505, B-514, B-609
+
+- **Host:** bering
+- **Tickets:** B-427 (#699), B-505 (#715), B-514 (#703), B-609
+- **Why it was needed:** three tickets waited for the owner, and the bundle check slows every test run. The owner answered "Yes to all 1-4" in this session.
+- **Resolution:**
+  - **B-427:** `decide-1` answered `fix`. The decision, posted on #699: B-529's exact-head test waiver applies only before the first review, and is no exception to the gate before merge.
+  - **B-514:** `review-rounds-8` answered `round`. Scope posted on #703: add `default-ci` to the home course graph, and resolve the conflict with main.
+  - **B-505:** `review-rounds-10` answered `owner`. The owner takes #715 over; the open point is posted there.
+  - **B-609:** expedited with the owner key.
+- **Autonomous handling:** none: owner decisions. B-427's waited six hours.
