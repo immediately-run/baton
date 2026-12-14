@@ -29,7 +29,9 @@ export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'r
   if (matched.length !== 1 && !combinedOverride) throw new BatonError('invalid-params', 'the body must select exactly one action');
   const hit = matched[0];
   const { action, params } = hit;
-  if (action.id === 'ticket.resolve') {
+  // Only the dashboard's route: the signed one is ownerRoute's own branch, which check:actions
+  // counts apart (B-25).
+  if (action.id === 'ticket.resolve' && url.pathname.startsWith('/v1/ui/')) {
     if (role !== 'session' || !admitsSession(action, 'administrator')) throw new BatonError('forbidden', 'a dashboard session is required');
     const input = checkConditionResolve(body, Number(params.condition));
     return json(core.store.transaction(() => core.claims.resolveCondition(`admin:${owner}`, null, input)));

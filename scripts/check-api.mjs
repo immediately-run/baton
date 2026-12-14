@@ -11,7 +11,7 @@ import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import { LOCAL_LOADERS } from './bundle.mjs';
 import { exceptionProblems, growthProblem, openTickets, priorExceptions, TICKET_ID } from './lib/check-exceptions.mjs';
-import { legacyRoutes, readMethods, routeKey, writeActionIds } from './lib/core-routes.mjs';
+import { legacyRoutes, readMethods, routeKey, servedRoutes, writeDispatches } from './lib/core-routes.mjs';
 import { parseMarkdown } from './lib/markdown.mjs';
 
 const ROOT = resolve(import.meta.dirname, '..');
@@ -109,12 +109,14 @@ export function registeredReadRoutes(actions, reads, methods) {
     .flatMap(({ http: { path } }) => methods.map((method) => routeKey(method, path)));
 }
 
-export function registeredWriteRoutes(actions, ids) {
+/** The registered routes `dispatches` (src/core/routes' `writeDispatches`) serve: each branch
+ *  only the routes of its action it is confined to, never a route another branch handles. */
+export function registeredWriteRoutes(actions, dispatches) {
   const byId = new Map(actions.map((action) => [action.id, action]));
-  return [...ids].flatMap((id) => {
-    const action = byId.get(id);
-    if (action?.http.method !== 'POST') throw new Error(`no registered POST route for write handler ${id}`);
-    return [action.http, action.ui?.route, ...(action.legacyHttp ?? [])].filter(Boolean).map((route) => routeKey(route.method, route.path));
+  return [...dispatches].flatMap((dispatch) => {
+    const action = byId.get(dispatch.id);
+    if (action?.http.method !== 'POST') throw new Error(`no registered POST route for write handler ${dispatch.id}`);
+    return servedRoutes(action, dispatch);
   });
 }
 /** Routes src/core/front.ts serves without the core (R-BTN-113, B-459). */
@@ -135,7 +137,7 @@ async function run() {
     if (!front.includes(`pathname === '${path}'`)) throw new Error(`check:api: src/core/front.ts no longer serves ${path}; update FRONT_ROUTES`);
     for (const method of methods) routes.add(routeKey(method, path));
   }
-  for (const route of registeredWriteRoutes(ACTIONS, routeFiles.flatMap((path) => [...writeActionIds(read(path))]))) routes.add(route);
+  for (const route of registeredWriteRoutes(ACTIONS, routeFiles.flatMap((path) => writeDispatches(read(path))))) routes.add(route);
   const tables = migratedTables(MIGRATIONS);
   const specRoutes = specifiedRoutes(read('spec/BATON_SPEC/14-api.md'));
   const specTables = specifiedTables(read('spec/BATON_SPEC/13-data-model.md'));

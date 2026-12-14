@@ -1,14 +1,20 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { ACTIONS } from '../src/core/actions';
 import { checkDispatch, checkDispatchSources } from './check-actions.mjs';
+
+const ROUTES = new URL('../src/core/routes/', import.meta.url);
+const routeSources = () => Object.fromEntries(readdirSync(ROUTES).filter((f) => f.endsWith('.ts')).sort()
+  .map((f) => [f, readFileSync(new URL(f, ROUTES), 'utf8')]));
 
 test('checks registered handlers and entries in both directions', () => {
   const table = [
-    { id: 'repo.board', http: { method: 'GET' } },
-    { id: 'admin.freeze', http: { method: 'POST' } },
+    { id: 'repo.board', http: { method: 'GET', path: '/v1/repositories/{repository}/board' } },
+    { id: 'admin.freeze', http: { method: 'POST', path: '/v1/admin/freeze' } },
   ];
-  assert.deepEqual(checkDispatch(table, ['repo.board'], ['admin.freeze']), []);
+  const freeze = { id: 'admin.freeze', prefixes: ['/v1/admin/'] };
+  assert.deepEqual(checkDispatch(table, ['repo.board'], [freeze]), []);
   assert.deepEqual(checkDispatch(table, ['repo.board', 'repo.board', 'repo.extra'], []), [
     'repo.board: multiple handlers',
     'repo.extra: read handler has no matching action',
@@ -16,17 +22,51 @@ test('checks registered handlers and entries in both directions', () => {
   ]);
   assert.deepEqual(checkDispatch(table, ['repo.board', 'admin.freeze'], []), [
     'admin.freeze: read handler has no matching action',
+    'admin.freeze: action has no handler',
+  ]);
+  // A branch confined to another surface is no evidence for this route.
+  assert.deepEqual(checkDispatch(table, ['repo.board'], [{ id: 'admin.freeze', prefixes: ['/v1/ui/'] }]), [
+    'admin.freeze: a handler serves none of its routes',
+    'admin.freeze: action has no handler',
   ]);
 });
 
 test('the source inventory preserves duplicate write handlers within and across files', () => {
-  const source = readFileSync(new URL('../src/core/routes/admin.ts', import.meta.url), 'utf8');
+  const source = readFileSync(new URL('admin.ts', ROUTES), 'utf8');
   const branch = "  if (action?.id === 'admin.freeze') {";
   assert.ok(source.includes(branch));
-  const table = ['admin.freeze', 'admin.key.revoke'].map((id) => ({ id, http: { method: 'POST' } }));
+  const table = [
+    { id: 'admin.freeze', http: { method: 'POST', path: '/v1/admin/freeze' } },
+    { id: 'admin.key.revoke', http: { method: 'POST', path: '/v1/admin/keys/{key}/revoke' } },
+  ];
   assert.deepEqual(checkDispatchSources(table, [], [source]), []);
   const duplicate = source.replace(branch, `${branch.slice(0, -1)}return freeze();\n${branch}`);
-  const expected = ['admin.freeze: multiple handlers'];
+  const expected = ['admin.freeze: multiple handlers for POST /v1/admin/freeze'];
   assert.deepEqual(checkDispatchSources(table, [], [duplicate]), expected);
-  assert.deepEqual(checkDispatchSources(table, [], [source, source]), [...expected, 'admin.key.revoke: multiple handlers']);
+  assert.deepEqual(checkDispatchSources(table, [], [source, source]), [...expected, 'admin.key.revoke: multiple handlers for POST /v1/admin/keys/{}/revoke']);
+});
+
+test('B-25: removing the signed owner resolve fails although the dashboard resolve remains', () => {
+  const writes = ACTIONS.filter((action) => action.http.method !== 'GET');
+  const sources = routeSources();
+  assert.deepEqual(checkDispatchSources(writes, [], Object.values(sources)), []);
+  // ownerRoute's signed `ticket.resolve` is its own branch; operatorRoute's serves the dashboard.
+  const owner = sources['owner.ts'];
+  const withoutOwner = owner.replace(/^ {2}if \(m === 'POST' && resolve\) \{\n(?:.*\n)*? {2}\}\n/m, '');
+  assert.notEqual(withoutOwner, owner);
+  assert.ok(sources['operator.ts'].includes("if (action.id === 'ticket.resolve' && url.pathname.startsWith('/v1/ui/'))"));
+  assert.deepEqual(checkDispatchSources(writes, [], Object.values({ ...sources, 'owner.ts': withoutOwner })), [
+    'ticket.resolve: POST /v1/owner/{}/tickets/{}/resolve has no handler',
+  ]);
+  // A dashboard branch not confined to its route claims the signed one too: two handlers.
+  const unconfined = sources['operator.ts'].replace(" && url.pathname.startsWith('/v1/ui/')", '');
+  assert.deepEqual(checkDispatchSources(writes, [], Object.values({ ...sources, 'operator.ts': unconfined })), [
+    'ticket.resolve: multiple handlers for POST /v1/owner/{}/tickets/{}/resolve',
+  ]);
+  // Removing the dashboard branch fails the same way from the other side.
+  const withoutDashboard = sources['operator.ts'].replace(/^ {2}if \(action\.id === 'ticket\.resolve' && [^\n]*\{\n(?:.*\n)*? {2}\}\n/m, '');
+  assert.notEqual(withoutDashboard, sources['operator.ts']);
+  assert.deepEqual(checkDispatchSources(writes, [], Object.values({ ...sources, 'operator.ts': withoutDashboard })), [
+    'ticket.resolve: POST /v1/ui/conditions/{}/resolve has no handler',
+  ]);
 });
