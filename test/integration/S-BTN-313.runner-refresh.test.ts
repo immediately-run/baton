@@ -8,7 +8,9 @@ import { join, resolve } from 'node:path';
 import { call as hostCall } from '#host';
 import { BatonApi } from '../../src/runner/api';
 import { cliBehind, readCliPin } from '../../src/runner/cliPin';
+import { builtIn } from '../../src/defaults/courses';
 import { git } from '../../src/defaults/git.mjs';
+import { stubBytes } from '../../src/defaults/stubs';
 import { dropCourse, loadCourse, prepareClone, sourceContext } from '../../src/runner/home';
 import { checkDeclaredCourses } from '../../src/core/validate';
 import { courseReader, refreshHome, runMain, servedCourses } from '../../src/runner/main';
@@ -140,7 +142,8 @@ it('S-BTN-430 fetches a tag-only pin into a reused clone and runs the pinned loc
   git(source, ['switch', '-q', '--detach']);
   mkdirSync(join(source, localCourse, 'legs'), { recursive: true });
   writeFileSync(join(source, localCourse, 'course.json'), JSON.stringify({ ...graph, test_script: 'old' }));
-  writeFileSync(join(source, gate), readFileSync(join(root, gate)));
+  // The committed bundle only changes in the separate refresh PR.
+  writeFileSync(join(source, gate), await stubBytes(builtIn('create-pr')!, 'run-tests'));
   const override = join(source, gate.replace(/\.mjs$/, '.run.mjs'));
   writeFileSync(override, `export const run = (ctx) => ({ override: 'old', snapshot: ctx.snapshot.sha });`);
   const pin = commit(source);
@@ -172,7 +175,7 @@ it.each(['unmarked bundle', ...(hasHistorical ? ['incident launcher'] : [])])('S
   const courseFile = join(source, localCourse, 'course.json');
   writeFileSync(courseFile, JSON.stringify({ ...graph, test_script: 'old' }));
   const launcher = kind === 'incident launcher' ? git(root, ['show', `${historical}:${gate}`])
-    : readFileSync(join(root, gate), 'utf8').replace('/*! @baton-course-pin-aware */', '');
+    : (await stubBytes(builtIn('create-pr')!, 'run-tests')).toString('utf8').replace('/*! @baton-course-pin-aware */', '');
   writeFileSync(join(source, gate), launcher);
   const pin = commit(source);
   writeFileSync(courseFile, JSON.stringify({ ...graph, test_script: 'new' }));
