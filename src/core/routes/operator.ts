@@ -3,7 +3,7 @@ import { admitsSession, bodyMatches, matchActions } from '../actions';
 import { logEvent } from '../db';
 import { BatonError, json, readJson } from '../http';
 import { authorize } from '../reads/kit';
-import { checkAccept, checkConditionResolve, checkConfirm, checkResync } from '../validate';
+import { checkAccept, checkConditionResolve, checkConfirm, checkOverride, checkResync } from '../validate';
 import { liveRepoParam, pathSegment, qualifiedTicket, ticketOf } from './kit';
 
 const RESYNC_WINDOW_MS = 30_000;
@@ -94,11 +94,13 @@ export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'r
     }));
   }
   if (['ticket.hold', 'ticket.unhold', 'ticket.expedite'].includes(action.id)) {
+    const override = checkOverride(body);
     return json(tx((repo) => {
-      if (repo !== undefined) return core.claims.setOverride(owner, ticketOf(repo, params.ticket), body);
-      const { id: ticket, repository } = qualifiedTicket(params.ticket);
-      liveRepoParam(core.registry, repository);
-      return core.claims.setOverride(owner, ticket, body);
+      const { id, repository } = repo === undefined ? qualifiedTicket(params.ticket) : { id: ticketOf(repo, params.ticket), repository: repo };
+      if (repo === undefined) liveRepoParam(core.registry, repository);
+      const result = core.claims.setOverride(owner, id, override);
+      if (override.stop_holder) core.runners.stopHolder(owner, id);
+      return result;
     }));
   }
   // B-134: an owner resolves a scope finding — the acknowledgement that it was looked at.
