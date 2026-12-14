@@ -128,6 +128,11 @@ export function rewindRunnerFaultMigration(store: Store, migration: number) {
 
 /** Restore an arena's pre-B-568 retry list; the migration changes only the stored JSON. */
 export function seedLegacyArenaRetry(store: Store, repository: string, policy: { backoff_ms: number[]; max_failed: number }): void {
+  // The export uses the highest applied migration id. Unwind 0196 as well so
+  // the fixture has the actual pre-0195 schema and both migrations can replay.
+  store.exec('DROP INDEX tickets_leg_needs');
+  store.exec('ALTER TABLE tickets DROP COLUMN leg_needs_from');
+  store.exec('DELETE FROM _baton_migrations WHERE id = 196');
   store.exec('DELETE FROM _baton_migrations WHERE id = 195');
   store.exec('UPDATE repositories SET retry = ? WHERE id = ?', JSON.stringify(policy), repository);
 }
