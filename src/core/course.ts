@@ -1,3 +1,4 @@
+import { validRequirement } from './attestationRequirements';
 // course.ts — the course file's schema and graph rules (BATON_SPEC §2e R-BTN-69; contracts
 // R-BTN-82, R-BTN-84; bounds R-BTN-79, R-BTN-90; renames R-BTN-64; labels §10.4). Pure, importing
 // only the pure text.ts, so the course test kit (R3-1248) runs the very function Baton runs on
@@ -67,7 +68,7 @@ const STARTS_FROM = new Set(['request']);
 const STATION_KEYS = new Set(['label', 'renamed_from', 'entry']);
 const ENTRY_KEYS = new Set(['output', 'schema']);
 const LEG_KEYS = new Set(['from', 'to', 'label', 'max_runs', 'max_duration', 'max_queue', 'version', 'inputs', 'outputs', 'replay_safe', 'renamed_from',
-  'no_chain_from', 'isolation', 'requires', 'kind', 'asks', 'answer_source', 'expires', 'conditions', 'autonomous', 'spawns', 'reads_only', 'trusted', 'arrives', 'reconciles', 'passes', 'suspend_output', 'options', 'question_from', 'drawn_as']);
+  'no_chain_from', 'isolation', 'requires', 'kind', 'asks', 'answer_source', 'expires', 'conditions', 'autonomous', 'spawns', 'reads_only', 'approves', 'trusted', 'arrives', 'reconciles', 'passes', 'suspend_output', 'options', 'question_from', 'needs_person', 'drawn_as']);
 export const FACT_KINDS = ['pr-opened', 'pr-verdict', 'pr-pushed', 'pr-merged'] as const;
 export type Verdict = 'approve' | 'changes';
 export interface FactArrival {
@@ -88,7 +89,7 @@ const EXPIRES_KEYS = new Set(['after_s', 'reached']);
 /** 30 days in seconds: `expires.after_s`'s upper bound. */
 const EXPIRES_AFTER_MAX = 30 * 86_400;
 /** R-BTN-120: the prerequisite kinds a course leg declares. */
-const REQUIRES_KEYS = new Set(['capabilities', 'tickets']);
+const REQUIRES_KEYS = new Set(['capabilities', 'tickets', 'attestations']);
 export const RESOURCE_NAME = /^[a-z][a-z0-9:._/-]{0,79}$/;
 /** A capability name: a vocabulary name (`create-pr`) or a namespaced one (`vpn:corp`). */
 const CAPABILITY = /^[A-Za-z][A-Za-z0-9._:-]{0,63}$/;
@@ -349,6 +350,9 @@ export function validateCourse(json: unknown, arena?: ParsedCapabilityTypes): Co
       if (!isObject(r)) add('shape', `${at}.requires`, 'requires is an object of prerequisites');
       else {
         for (const k of Object.keys(r)) if (!REQUIRES_KEYS.has(k)) add('unknown-key', `${at}.requires.${k}`, `unknown key "${k}"`);
+        if ('attestations' in r && (!Array.isArray(r.attestations) || r.attestations.length > COURSE_LIST_MAX || !r.attestations.every((entry) => validRequirement(entry, l.trusted === true)))) {
+          add('shape', `${at}.requires.attestations`, 'must be bounded work requirements; trusted legs may not use advice or missing: allow (R-BTN-181)');
+        }
         if ('capabilities' in r) capabilityList(r.capabilities, `${at}.requires.capabilities`, 'a leg');
         if ('tickets' in r) {
           if (!Array.isArray(r.tickets) || r.tickets.length > COURSE_LIST_MAX) add('shape', `${at}.requires.tickets`, 'must be a bounded list of ticket prerequisites');
@@ -413,6 +417,12 @@ export function validateCourse(json: unknown, arena?: ParsedCapabilityTypes): Co
         }
       }
     }
+    if ('needs_person' in l) {
+      const target = typeof l.needs_person === 'string' && isLeg.has(l.needs_person) ? legs![l.needs_person] : null;
+      if (person || 'arrives' in l || !isObject(target) || target.kind !== 'person') {
+        add('shape', `${at}.needs_person`, 'needs_person on a runner leg names a person leg of the same course (R-BTN-195)');
+      }
+    }
     if ('suspend_output' in l) {
       const output = l.suspend_output;
       if (person || 'arrives' in l || 'reconciles' in l || l.autonomous === true || !isObject(output)
@@ -450,11 +460,15 @@ export function validateCourse(json: unknown, arena?: ParsedCapabilityTypes): Co
       if (!person || !Array.isArray(l.question_from) || l.question_from.length > COURSE_LIST_MAX) {
         add('shape', `${at}.question_from`, 'question_from is a bounded list on a person leg');
       } else for (const [i, source] of l.question_from.entries()) {
-        if (!isObject(source) || Object.keys(source).some((k) => k !== 'output' && k !== 'option')
+        const producer = isObject(source) && typeof source.leg === 'string' && legs && own(legs, source.leg) ? legs[source.leg] : null;
+        if (!isObject(source) || Object.keys(source).some((k) => !['leg', 'output', 'option', 'scoped_option'].includes(k))
+          || ('leg' in source && (!isObject(producer) || producer.kind === 'person' || 'arrives' in producer))
           || typeof source.output !== 'string' || !NAME.test(source.output)
+          || ('scoped_option' in source && (!producer || l.answer_source !== 'person' || 'option' in source
+            || typeof source.scoped_option !== 'string' || !options.has(source.scoped_option)))
           || ('option' in source && (typeof source.option !== 'string' || source.option.length > 62 || !options.has(source.option)
             || [1, 2, 3, 4].some((i) => options.has(`${source.option}-${i}`))))) {
-          add('shape', `${at}.question_from.${i}`, 'name an output and optionally a declared option with room for distinct numbered replacements');
+          add('shape', `${at}.question_from.${i}`, 'name a producing runner leg and output, with a declared replacement or direct-answer scoped option if needed');
         }
       }
     }
@@ -501,6 +515,9 @@ export function validateCourse(json: unknown, arena?: ParsedCapabilityTypes): Co
     // itself to. R-BTN-69's clause reads on the field's presence, `false` included: a leg that
     // is not autonomous says nothing, so `autonomous: false` beside a barred type or on a
     // person leg is the same broken promise, refused as such.
+    if ('approves' in l && (l.reads_only !== true || (l.approves !== true && (typeof l.approves !== 'string' || !(Array.isArray(l.to) ? l.to : [l.to]).includes(l.approves))))) {
+      add('shape', `${at}.approves`, 'must select an outcome of a reads_only leg (R-BTN-183)');
+    }
     if ('reads_only' in l && (typeof l.reads_only !== 'boolean' || l.kind === 'person' || 'arrives' in l)) {
       add('shape', `${at}.reads_only`, 'reads_only is a boolean on a runner leg (R-BTN-183)');
     }

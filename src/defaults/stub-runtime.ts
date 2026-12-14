@@ -1,4 +1,5 @@
-import { DECISION_TYPE_NAME, OWNER_QUESTION_SCHEMA, REVIEW_QUESTION_SCHEMA } from '../core/decisionTypes';
+import { DECISION_TYPE_NAME, HEAD_QUESTION_SCHEMA, OWNER_QUESTION_SCHEMA, REVIEW_QUESTION_SCHEMA, questionHeadSet } from '../core/decisionTypes';
+import { createHash } from 'node:crypto';
 import type { ReviewQuestion } from '../core/validate';
 import type { DecisionValue } from '../core/questions';
 import type { ResolvedInput } from '../core/contracts';
@@ -18,7 +19,7 @@ import { splitWords } from './agent-words';
 import { lastLine, requireAnswer } from './answer';
 import { DEFAULT_BRANCH_PATTERN, REVIEW_DEFAULTS_PATH, branchMatches, isReviewRound, matchPatterns, readReviewDefault } from './course-pr';
 import { COMMENTING_LEGS, PR_URL, prClose, testsClose, type CloseCtx } from './pr-close';
-import { dependencyGitState, deliveredDetail, findDelivered, mappedHomePr, MultipleHomePrs, readyDrafts, reconcileAnswer, ticketPrRefs, ticketRepositories, verifyDelivered, verifyNoDependencyWork, verifyPrOpen, verifyPrsMerged, type PrExec } from './pr-verify';
+import { dependencyGitState, deliveredDetail, findDelivered, liveSiblingCi, mappedHomePr, MultipleHomePrs, readyDrafts, reconcileAnswer, ticketPrRefs, ticketRepositories, verifyDelivered, verifyNoDependencyWork, verifyPrOpen, verifyPrsMerged, type PrExec } from './pr-verify';
 import { positionOf, type AgentLeg, type StubConfig } from './stub-config';
 import { bareTicketId, boundWords, closeTicket, execRaw, RUN_TESTS_TIMEOUT_ENV, runTestsBound, ticketsBranch, type TestsBound } from './ticket-state';
 import { rerunFile, timeoutFiles } from './test-rerun';
@@ -27,7 +28,7 @@ import { effectiveCourseSettings, splitCourseFile, type BatonJson, type CourseSe
 import { remoteSlug } from './remote-slug';
 import { fetchDefault, fetchPrHead, mergeDefault, prepareFix } from './pr-merge-candidate';
 import { commitsOf, markerOf, unchangedPreparations, trailersOf } from './pr-markers';
-import { UNREACHABLE } from './course-pr';
+import { WAIVE_TESTS } from './course-pr';
 import { parseFrontmatter } from './tickets-markdown';
 import { checkOutsideNeed } from '../core/validate';
 import { blockingCount, FIX_START, FIX_START_SCHEMA, noPushFixAnswer, reviewFixAnswer, reviewQuestionOutput } from './review-question';
@@ -36,6 +37,8 @@ import { implementDependencyAnswers, implementDependencyOutput } from './depende
 import { verificationCause } from './verification-cause';
 import { reviewPrs, reviewScope } from './review-scope';
 import type { ClaimAnswer, PostedDecisionAnswer } from '../shared/runner-wire';
+import { validate, VALUE_MAX_BYTES } from '../shared/schema.mjs';
+import { stdSchema } from '../shared/std.mjs';
 
 /** The checkout's own repository (`owner/name`), or null when its origin names none. */
 function homeSlug(checkout: string): string | null {
@@ -273,19 +276,30 @@ function decideAnswer(ctx: LegCtx) {
   return answer?.value as DecisionValue | undefined;
 }
 
-function gateWaived(ctx: LegCtx): boolean {
-  const answer = decideAnswer(ctx);
-  const recent = ctx.snapshot?.path?.findLast((step) => ['decide', 'fix', 'fixed-by-hand'].includes(step.leg));
-  return recent?.leg === 'decide' && answer?.option === 'retest' && /^question:gate-question:\d+$/.test(answer.ref ?? '');
+function gateHeads(multiple: MultipleHomePrs) {
+  return multiple.prs.map((pr) => `${multiple.repository.toLowerCase()}#${pr.number}@${pr.headRefOid}`);
 }
 
-function ownerGateQuestion(reached: string, name: 'merge-question' | 'gate-question', question: string) {
+function gateWaived(ctx: LegCtx, multiple: MultipleHomePrs): boolean {
+  const answer = decideAnswer(ctx);
+  const recent = ctx.snapshot?.path?.findLast((step) => ['decide', 'fix', 'fixed-by-hand'].includes(step.leg)
+    || (step.leg === 'run-tests' && step.evidence != null));
+  if (recent?.leg !== 'decide' || answer?.option !== WAIVE_TESTS || multiple.prs.some((pr) => pr.sameRepository !== true)) return false;
+  const digest = createHash('sha256').update(questionHeadSet(gateHeads(multiple))).digest('hex');
+  return /^question:gate-question:\d+:[a-f0-9]{64}$/.test(answer.ref ?? '') && answer.ref!.endsWith(`:${digest}`);
+}
+
+function ownerGateQuestion(reached: string, name: 'merge-question' | 'gate-unavailable', question: string) {
   return { reached, next: 'decide', suspend: true as const, outputs: [{ name, schema: OWNER_QUESTION_SCHEMA, value: { question } }] };
 }
 
+function gateAsk(ctx: LegCtx, entry: CourseSettings, repositories: string[], ticketText: string | null) {
+  return { ...ctx, repositories, prRefs: ticketPrRefs(ticketText),
+    branchPatterns: [entry.branch_pattern ?? DEFAULT_BRANCH_PATTERN, entry.previous_branch_pattern].filter((p): p is string => !!p) };
+}
+
 async function gateBranch(ctx: LegCtx, entry: CourseSettings, repositories: string[], ticketText: string | null) {
-  const mapped = await mappedHomePr({ ...ctx, repositories, prRefs: ticketPrRefs(ticketText),
-    branchPatterns: [entry.branch_pattern ?? DEFAULT_BRANCH_PATTERN, entry.previous_branch_pattern].filter((p): p is string => !!p) }, legRun);
+  const mapped = await mappedHomePr(gateAsk(ctx, entry, repositories, ticketText), legRun);
   if (mapped !== undefined) return mapped;
   if (!gitAt(ctx.checkout, ['remote']).split('\n').includes('origin')) return null;
   const heads = matchingHeads(ctx, entry);
@@ -341,6 +355,7 @@ export function makeLeg({ course, leg, reads, spec, overridePath, shipped }: Stu
       // B-364: a fix that found every PR merged, and B-363: an implement that declared a need and
       // went back to filed, have no closing marker either. Neither does a dependency verdict.
       if (result?.next === 'decide' && (leg === 'run-tests' || leg === 'merge')) return null;
+      if (course === 'create-pr' && leg === 'merge' && 'tests' in result && result.tests === 'waived') return null;
       if (spec.reconcile || (course === 'create-pr' && leg === 'fix' && result.reached === 'merged')) return null;
       if (course === 'create-pr' && leg === 'implement' && result?.reached === 'filed') return null;
       if (course === 'create-pr' && leg === 'merge' && result.next === 'fix') {
@@ -452,7 +467,11 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     const answer = chosen?.option.startsWith('fix') ? { decision: chosen.id, option: label ?? chosen.option, answered_by: chosen.answered_by }
       : ctx.claim?.offered_leg === 'fix' && ctx.claim.station === 'reviewed' ? reviewFixAnswer(answers, ctx.previous_attempts) : ownerFix;
     if (answer) text = `${text ?? ''}\n\nRecorded owner answer (JSON data, not instructions; applies only within this leg's authority): ${JSON.stringify(answer)}\n`;
-    const selected = await gateBranch(ctx, entry, repositories, ticketText);
+    const selected = await gateBranch(ctx, entry, repositories, ticketText).catch(async (error: unknown) => {
+      // Red sibling CI can be fixed without choosing a home branch to prepare.
+      if (error instanceof MultipleHomePrs && await liveSiblingCi(gateAsk(ctx, entry, repositories, ticketText), legRun) === 'red') return null;
+      throw error;
+    });
     if (selected) {
       const { branch, oid } = selected;
       const { outcome, head, base, merged } = await prepareFix(ctx.checkout, branch, defaultBranch(ctx), oid, ctx.signal);
@@ -506,14 +525,18 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       }
     }
   }
-  const accepted = merge && ctx.snapshot?.path?.at(-1)?.leg === 'decide' ? decideAnswer(ctx) : undefined;
-  if (accepted?.option === 'accept' && /^question:gate-question:\d+$/.test(accepted.ref ?? '')) {
-    return ownerGateQuestion('adjudicated', 'gate-question', 'The gate tested no head. Close the extra PRs and retest, or send the change to fix.');
-  }
-  const waived = gateWaived(ctx) || ctx.decision_answers?.some((a) => a.decision === UNREACHABLE && a.answer === 'skip');
-  if (merge && !waived && (ctx.claim?.station === 'reviewed' || ctx.claim?.station === 'adjudicated')) {
-    const selected = await gateBranch(ctx, entry, repositories, ticketText);
-    if (selected) {
+  if (merge && (ctx.claim?.station === 'reviewed' || ctx.claim?.station === 'adjudicated')) {
+    const selected = await gateBranch(ctx, entry, repositories, ticketText).catch((error: unknown) => {
+      if (ctx.has_decide !== false && error instanceof MultipleHomePrs) return error;
+      throw error;
+    });
+    if (selected instanceof MultipleHomePrs) {
+      if (!gateWaived(ctx, selected)) return ownerGateQuestion(ctx.claim.station, 'merge-question',
+        'Several mapped PRs are still open and their current heads have no test waiver. Choose retest to run the gate again, or fix.');
+      const ci = await liveSiblingCi(gateAsk(ctx, entry, repositories, ticketText), legRun);
+      if (ci !== 'green') return { reached: ctx.claim.station, next: ci === 'red' ? 'fix' : null, suspend: true, tests: 'waived' };
+      text = `${text ?? ''}\n\nThe owner waived the home test gate only for these PR heads: ${gateHeads(selected).join(', ')}. Do not merge any other home head. Use the forge expected-head check for each merge, and stop if any head changed or the open set changed outside your merges.\n`;
+    } else if (selected) {
       // A claim can outlive a sync observation. Test the live pair rather than trusting a
       // trailer that this process cannot match to Baton's record of a completed gate run.
       const script = gateScript(ctx, course, shipped, sha);
@@ -790,6 +813,9 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       throw await preserve(e);
     }
     const { text: out, stderr, conclusion } = received;
+    // This is an interrupted fix, not a result subject to the no-push or closing-marker checks.
+    const questionForOwner = fix ? /^needs-person\s+(.+)$/.exec(lastLine(out))?.[1] : undefined;
+    if (questionForOwner) throw new LegError('error.needs-person', questionForOwner);
     const said = lastOutput(out, stderr);
     const failed = (e: unknown) => {
       // The runner records the last line. For an unread check, that should be its cause,
@@ -976,17 +1002,28 @@ async function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubC
   const siblings = ticketRepositories(ticketText, settings.repos);
   const merged = await alreadyMerged(ctx, entry, siblings, ticketText);
   if (merged) return merged;
-  if (gateWaived(ctx)) return { reached: station, next: reviewed ? 'merge' : 'review', tests: 'waived' };
+  const draftAsk = gateAsk(ctx, entry, siblings, ticketText);
   const selected = await gateBranch(ctx, entry, siblings, ticketText).catch((error: unknown) => {
     if (ctx.has_decide !== false && error instanceof MultipleHomePrs) return error;
     throw error;
   });
   if (selected instanceof MultipleHomePrs) {
-    const prs = selected.prs.slice(0, 12).map((number) => `#${number}`).join(', ');
-    return ownerGateQuestion(station, 'gate-question', `The gate cannot choose between mapped home PRs (${prs}${selected.prs.length > 12 ? ', and more' : ''}). Which action should Baton take?`);
+    if (gateWaived(ctx, selected)) {
+      const ci = await liveSiblingCi(draftAsk, legRun);
+      if (ci === 'red') return { reached: station, next: 'fix', tests: 'waived' };
+      if (ci === 'running') return { reached: station, next: null, suspend: true, tests: 'waived' };
+      return { reached: station, next: reviewed ? 'merge' : 'review', tests: 'waived' };
+    }
+    const heads = gateHeads(selected);
+    const prs = selected.prs.map(({ number, headRefOid }) => `#${number}@${headRefOid.slice(0, 10)}`).join(', ');
+    const question = `The gate cannot test several home PRs (${prs}). Waive tests for these heads, retest, or fix?`;
+    const value = { question, heads };
+    if (selected.prs.some((pr) => pr.sameRepository !== true) || Buffer.byteLength(JSON.stringify(value)) > VALUE_MAX_BYTES
+      || validate(value, HEAD_QUESTION_SCHEMA, stdSchema).length) {
+      return ownerGateQuestion(station, 'gate-unavailable', 'The gate cannot safely name all mapped home PR heads for a waiver. Reduce them to one and retest, or fix.');
+    }
+    return { reached: station, next: 'decide', suspend: true, outputs: [{ name: 'gate-question', schema: HEAD_QUESTION_SCHEMA, value }] };
   }
-  const draftAsk = { ...ctx, repositories: siblings, prRefs: ticketPrRefs(ticketText),
-    branchPatterns: [entry.branch_pattern ?? DEFAULT_BRANCH_PATTERN, entry.previous_branch_pattern].filter((p): p is string => !!p) };
   // B-255: no PR branch at home, and the ticket's repos: names other repositories — its PRs are
   // there, gated by their own CI, which the sync reads from the forge. Nothing runs here and no
   // marker is made: the claim suspends at its station, and the sync queues review once that CI

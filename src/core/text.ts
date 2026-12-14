@@ -4,6 +4,7 @@
 // they come from git and board.ts holds them only to a length and no C0 controls.
 
 export const FREE_TEXT_MAX = 500;
+export const END_DETAIL_MAX = 200;
 
 export function isFreeText(v: unknown, max = FREE_TEXT_MAX): v is string {
   return typeof v === 'string' && v.length > 0 && v.length <= max && !/[\u0000-\u001f\u007f-\u009f<>{}]/.test(v);

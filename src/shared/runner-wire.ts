@@ -31,7 +31,7 @@ export interface ClaimAnswer {
   forge_repositories?: CodeRepo[];
   forge_pushers?: { host: string; id: string }[];
   scope?: string[];
-  /** R-BTN-114: whether the owners' checks map names the claimed course. */
+  /** Legacy input from servers predating the check settings removal. */
   check?: boolean;
   /** B-39: where the leg's declared pointers may reach (R-BTN-109). */
   pointer_reach?: PointerReach;

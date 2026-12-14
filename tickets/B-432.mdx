@@ -8,7 +8,7 @@ repos:
   - baton
 tags:
   - roadmap-item
-order: 1116
+order: 22
 description: "Review almost never approves on its own (3 of 133 rounds, 2026-10-26 to 11-29), because later rounds keep finding new blockers: 132 of the 182 blocking findings posted after round one were new, not carried over. The review stub hands a later round the head it last reviewed, the delta since and the open findings; outside the delta, only a security hole, data loss or a broken exit criterion blocks, and everything else is should-fix. On approve, the merge leg files the open should-fix findings as one follow-up ticket. A script reports blocking findings per round, so the effect is measured."
 topics:
   - baton
@@ -24,9 +24,9 @@ depends_on: []
 **Depends on:** none.
 
 **Related:**
-- [B-419](B-419.mdx): counts rounds and grants a fix before a granted round.
+- [B-419](archive/B-419.mdx): counts rounds and grants a fix before a granted round.
 - [B-420](B-420.mdx): an unmeetable finding goes to the owner with a drafted split.
-- [B-364](B-364.mdx): fix merges the default branch. 12 blocking findings in the sample were conflicts with `main` or a migration number already taken.
+- [B-364](archive/B-364.mdx): fix merges the default branch. 12 blocking findings in the sample were conflicts with `main` or a migration number already taken.
 - [B-427](B-427.mdx): the test gate moves to before the first review and before merge.
 
 ### What is wrong today

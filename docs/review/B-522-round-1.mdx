@@ -1,0 +1,10 @@
+---
+title: B-522 review round 1
+description: Findings and fixes for runner arrival reporting and continuation history.
+---
+
+**Reviewed head:** `fd63739c4dc896163e4d1fe6dda1c954d649c7b3`.
+**Verdict:** changes requested in [review round 1](https://github.com/immediately-run/baton/pull/885#pullrequestreview-6319539391).
+
+- **Blocking: no-next suspensions bypass arrival fallback.** [Finding](https://github.com/immediately-run/baton/pull/885#discussion_r4903809248). The runner now reports the non-self-loop arrival before ending. S-BTN-390 exercises the real runner and reads the resulting person question without another sync.
+- **Blocking: the continuation is absent from history.** [Finding](https://github.com/immediately-run/baton/pull/885#discussion_r4903809256). Queueing at an arrival records the next leg, its source and why it was chosen, linked to the original run without a duplicate arrival. S-BTN-390 checks holder and Baton choices, including attention.
