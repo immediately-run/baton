@@ -126,6 +126,13 @@ export function rewindRunnerFaultMigration(store: Store, migration: number) {
   store.exec('DELETE FROM _baton_migrations WHERE id = ?', migration);
 }
 
+/** Rewind B-597's derived policy projections (0199), which apply after 0195. */
+export function rewindPolicyProjectionMigration(store: Store): void {
+  store.exec('DROP INDEX repository_policies_with_floors');
+  store.exec('DROP TABLE policy_projections');
+  store.exec('DELETE FROM _baton_migrations WHERE id = 199');
+}
+
 /** Restore an arena's pre-B-568 retry list; the migration changes only the stored JSON. */
 export function seedLegacyArenaRetry(store: Store, repository: string, policy: { backoff_ms: number[]; max_failed: number }): void {
   // The export uses the highest applied migration id. Unwind 0196 as well so

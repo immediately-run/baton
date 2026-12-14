@@ -1,0 +1,18 @@
+---
+title: B-428 review round 1
+description: Sourced review runner compatibility and read-only review cap migration diagnostics.
+---
+
+- Reviewed head: `531985f5ec0a70410b6bc99f3b559866c4275e83`.
+- Forge review: [PR #698, round 1](https://github.com/immediately-run/baton/pull/698#pullrequestreview-6210536234).
+- Verdict: changes (two blockers, one should-fix).
+
+- [Blocking: older runner context](https://github.com/immediately-run/baton/pull/698#discussion_r4816663315).
+  Fixed: fetched stubs read the graph beside them in the runner-verified tree. Covered by the
+  actual course loader and leg process with no `graph` in the fetched context.
+- [Blocking: sourced migration](https://github.com/immediately-run/baton/pull/698#discussion_r4816663320).
+  Fixed: check consults the configured source in temporary storage and reports deletion or
+  migration in the source graph, never a new home copy. Both outcomes are covered.
+- [Should-fix: malformed graph](https://github.com/immediately-run/baton/pull/698#discussion_r4816663323).
+  Fixed: check names both paths and advises repair before deletion. The test verifies both
+  files remain untouched.

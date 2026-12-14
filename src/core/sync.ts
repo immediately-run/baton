@@ -62,7 +62,6 @@ export async function board(core: BoardPostCore, repo: Repository, p: BoardPaylo
   }
 }
 
-// @model syncPost sha256:52603d19a386
 async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload, hashRows: typeof rowsFor, issuer: string | null, workAuthority: boolean) {
   const r = repo.id;
   // R-BTN-62: the post's number is used first, whatever becomes of the post; an older reading
@@ -207,7 +206,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
       core.syncWants.posted(r, n, p.sha);
       if (readAtHead) {
         rememberClosureMode(core, r, p);
-        rememberSource(core, r, p, at);
+        rememberSource(core, repo, p, at);
         if (p.course_sources) core.store.exec(`UPDATE board_snapshots SET course_sources_json = ?
           WHERE repository_id = ? AND sha = ? AND course_sources_json IS NOT ?`,
           JSON.stringify(p.course_sources), r, p.sha, JSON.stringify(p.course_sources));
@@ -318,7 +317,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
     // Needs you, naming the paths and the commits. A refresh carries the record again and
     // raises nothing new: the head it would name has not moved.
     applyControl(core, r, p, at, head);
-    rememberSource(core, r, p, at);
+    rememberSource(core, repo, p, at);
     // A hold is against one head (R3-1223): when the head moves — an accepted rewrite or a
     // plain fast-forward — every row held against the head it leaves is retired, answered or
     // not. Left in place, an accepted row would accept a NEW rewrite silently whenever the
@@ -553,8 +552,7 @@ function materialize(core: Pick<BatonCore, 'store' | 'sql' | 'claims' | 'history
  *  guarantee is refused, naming the guarantee. */
 function refuseCurrentUnderApprovalFloor(core: Pick<BatonCore, 'policies'>, repo: Repository, p: BoardPayload): void {
   if (p.source?.kind !== 'custom' || p.source.versions !== 'current') return;
-  const floored = core.policies.floors(repo.id).filter((f) => f.guarantees.includes('tickets-approved'));
-  if (!floored.length) return;
+  if (!core.policies.floorNames(repo.id).includes('tickets-approved')) return;
   throw new BatonError('invalid-params',
     `this repository's policy floors include the tickets-approved guarantee, which is defined over a ticket file's approval (R-BTN-184) — a custom ticket source with versions: "current" cannot post it (B-183)`);
 }
@@ -581,7 +579,8 @@ function requireBranchRegistryInForce(core: BoardPostCore, r: string, p: BoardPa
 /** B-183: the last accepted post's ticket-source declaration, kept on the head for the claim
  *  answer (§4.5: the runner re-verifies by the source's own way of reading). A post that
  *  declares none keeps what stood — an older CLI's post undeclares nothing. */
-function rememberSource(core: Pick<BatonCore, 'store' | 'conditions'>, r: string, p: BoardPayload, at: number): void {
+function rememberSource(core: Pick<BatonCore, 'store' | 'sql' | 'conditions' | 'policies'>, repo: Repository, p: BoardPayload, at: number): void {
+  const r = repo.id;
   // Only a reading that replaces the ticket rows can change this notice.
   if (p.source && p.tickets) {
     const closed = new Set(p.closed?.map((c) => c.id));
@@ -590,7 +589,14 @@ function rememberSource(core: Pick<BatonCore, 'store' | 'conditions'>, r: string
   }
   if (p.course_data !== undefined) core.store.exec('UPDATE board_head SET course_data = ? WHERE repository_id = ?', JSON.stringify(p.course_data), r);
   if (!p.source) return;
+  if (p.source.kind === 'custom') {
+    const source = core.policies.current(r)?.policy.outbox.source;
+    if (source && !source.deliverers.length) throw new BatonError('snapshot-rejected', 'outbox.source admits no deliverer for an ejected ticket source');
+  }
+  const prior = core.sql<{ source_kind: string | null }>('SELECT source_kind FROM board_head WHERE repository_id = ?', r)[0]?.source_kind;
   core.store.exec('UPDATE board_head SET source_kind = ?, source_versions = ? WHERE repository_id = ?', p.source.kind, p.source.versions ?? null, r);
+  if (prior !== p.source.kind) core.policies.migrateLegacyPolicy(r, repo.forge);
+  if (p.source.kind !== 'markdown') core.policies.enforceArenaFloors(r);
 }
 
 function rememberClosureMode(core: Pick<BatonCore, 'store'>, repo: string, p: BoardPayload) {
@@ -672,7 +678,8 @@ function keepWorkFacts(core: BoardPostCore, repo: string, facts: BoardPayload['a
   const records = new WorkAttestations(core.store, () => core.now());
   const writer = { kind: 'sync', key: issuer ?? `ci:${repo}` };
   for (const fact of facts ?? []) {
-    if (['std:wrote@1', 'std:review@1', 'std:approval@1'].includes(fact.type)) continue;
+    // A person answer is the questions' (R-BTN-191), even where its writers admit the sync.
+    if (['std:wrote@1', 'std:review@1', 'std:approval@1', 'std:decision@1'].includes(fact.type)) continue;
     const value = isOutsideWork(fact) && fact.ref && !Object.hasOwn(fact.value as object, 'ref')
       ? { ...(fact.value as object), ref: fact.ref } : fact.value;
     if (new TextEncoder().encode(JSON.stringify(value)).length > 4096) continue;
@@ -895,7 +902,7 @@ function applyRegistry(core: Pick<BatonCore, 'courses' | 'stations' | 'claims' |
 }
 
 function event(core: Pick<BatonCore, 'store'>, repo: string, kind: string, detail: unknown, at: number) {
-  core.store.exec('INSERT INTO events (at, kind, actor, detail_json, repository_id) VALUES (?, ?, ?, ?, ?)', at, kind, 'sync', JSON.stringify(detail), repo);
+  logEvent(core.store, at, kind, 'sync', detail, null, null, repo);
 }
 
 /** Dispatch a live repository's sync or unblocked workflow; log forge refusals (R-BTN-94). */

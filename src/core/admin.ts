@@ -18,7 +18,7 @@ import { parseTranscriptRepo } from './links';
 import { checkCodeRepos, checkPushers, codeReposOf, crossHostEntries, homeForgeOf, pushersOf, writeCodeRepos, type CodeRepo } from './codeRepos';
 import { checkRegistration, retiredPath, seedEntries, type Registration, type Registry } from './registry';
 import { graphOf, resolveLeg, type Graph } from './graph';
-import { canonicalJson, humanOnlyList, type HumanKeyMinimum, type ApproverEntry, type ApproverFacts, type Policies } from './policy';
+import { canonicalJson, decisionWriters, humanOnlyList, type HumanKeyMinimum, type ApproverEntry, type ApproverFacts, type Policies } from './policy';
 import type { RetryPolicy } from './attempts';
 import type { Deprecated } from './deprecated';
 import type { Config, Row, Store } from './ports';
@@ -91,7 +91,7 @@ export function isOwnerBarReason(r: unknown): r is string {
 }
 /** §6.5's closed release reasons, which an owner bar's never is. `provider-suspended` is not one:
  *  R-BTN-67 gives it as an owner bar's own reason (round 2, 2-A-0). */
-const CLOSED_RELEASE_REASONS = ['done', 'stale-board', 'cannot-finish', 'lease-lost', 'requested', 'owner-cancel', 'course-changed', 'leg-timeout', 'awaiting-review-capacity', 'provider-exhausted', 'host-placement', 'host-setup', 'host-check'] as const;
+const CLOSED_RELEASE_REASONS = ['done', 'stale-board', 'cannot-finish', 'lease-lost', 'requested', 'owner-stop', 'owner-cancel', 'course-changed', 'leg-timeout', 'awaiting-review-capacity', 'provider-exhausted', 'host-placement', 'host-setup', 'host-check'] as const;
 
 /** Whether `tags` meet a required bar: one of them starts with its prefix (R-BTN-67). */
 export const meetsRequiredBar = (bar: RequiredBar, tags: string[]) => tags.some((t) => t.startsWith(bar.tag_prefix));
@@ -133,7 +133,7 @@ export class Admin {
     notices: Pick<Notices, 'registered' | 'revoked' | 'couriers'>;
     /** §12.8 (B-145): the repository policies — the approver lists the owner routes read. */
     attestationsChanged?: (repo?: string) => void;
-    policies: Pick<Policies, 'current' | 'facts' | 'entryMatches' | 'listSatisfiable' | 'floors' | 'humanKeyAllowed' | 'attestationPins' | 'meetsHardware' | 'effectiveHumanKey'>;
+    policies: Pick<Policies, 'current' | 'facts' | 'entryMatches' | 'listSatisfiable' | 'floors' | 'floorNames' | 'humanKeyAllowed' | 'attestationPins' | 'meetsHardware' | 'effectiveHumanKey'>;
     /** R-BTN-185 (B-145): BATON_HUMAN_KEYS' fingerprints (break-glass), parsed per call. */
     humanBreakGlass: () => Promise<Map<string, string>>;
   }) {}
@@ -209,8 +209,12 @@ export class Admin {
     if (writer === 'human' && !this.c.policies.humanKeyAllowed(fingerprint, policy?.human_key)) {
       return { writer: null, why: `${repository}'s policy requires an attested hardware key for a human answer (R-BTN-185)` };
     }
-    if (writer === 'owner' && policy?.inputs.answers === 'attestation') {
-      return { writer: null, why: `${repository}'s policy counts a person's answer from a human-only key alone (inputs.answers: attestation)` };
+    const writers = decisionWriters(policy);
+    if (writer === 'owner' && writers.length === 1 && writers[0] === 'human') {
+      return { writer: null, why: `${repository}'s policy counts a person's answer from a human-only key alone (R-BTN-191)` };
+    }
+    if (!writers.includes(writer)) {
+      return { writer: null, why: `${repository}'s policy does not admit a ${writer} writer for std:decision@1 (R-BTN-191)` };
     }
     return { writer, why: null };
   }
@@ -355,8 +359,8 @@ export class Admin {
   // ── administrators (R-BTN-57) ───────────────────────────────────────────────────────────
 
   /** `POST /v1/admin/repositories`: register one with its first owner keys, change one (never its
-   *  forge or forge path, R-BTN-92), or retire one. R-BTN-47 (B-173): a retired id is never
-   *  registered again (`conflict`), and retiring is final — `retireRepository`, in one
+   *  forge or forge path, R-BTN-92), or retire one. R-BTN-47: a retired id is reserved until
+   *  purged (`conflict`), and retiring is final — `retireRepository`, in one
    *  transaction, ends everything scoped to the repository. */
   async repositories(actor: string, body: unknown) {
     if (!isObj(body)) return bad('body', 'must be a JSON object');
@@ -376,7 +380,7 @@ export class Admin {
       return { ok: true };
     }
     if (known?.retired_at != null) {
-      throw new BatonError('conflict', `${id} is retired; its id is never registered again (R-BTN-47)`);
+      throw new BatonError('conflict', `${id} is retired; its id is reserved until purged (R-BTN-47)`);
     }
     if (oldTiers) this.c.deprecated.tierFields(this.c.now(), actor, ['repository.tiers'], 'repository', id);
     if (!known) {
@@ -494,7 +498,7 @@ export class Admin {
 
   /** R-BTN-47's *Retirement* (B-173), in one transaction over today's stores — final, never
    *  undone: the row's tombstone (its path to `former_paths`, `~retired/<id>` in its place, so
-   *  the path is free among live rows and the id is never registered again), its sync keys and
+   *  the path is free among live rows and the id is reserved until purged), its sync keys and
    *  runner grants revoked, each active claim on its tickets reaped as an
    *  administrator's force-reap (fence-pending where its runner is alive, so the holder can
    *  still heartbeat and report the fence, R-BTN-19), its conditions still open after the
@@ -1106,7 +1110,6 @@ export class Admin {
 
   /** `POST /v1/owner/{repository}/bars`: an owner bar `{course, tag, legs?, applies, starts_at?,
    *  ends_at?, release_holders?, reason}`; named legs need a named course. */
-  // @model setOwnerBar sha256:41eb41300be8
   setBar(actor: string, repository: string, body: unknown) {
     if (!isObj(body)) bad('body', 'must be a JSON object');
     const b = body as Record<string, unknown>;
@@ -1144,7 +1147,6 @@ export class Admin {
   }
 
   /** `POST /v1/owner/{repository}/bars/{id}/lift`. */
-  // @model liftOwnerBars sha256:3caca5bddf45
   liftBar(actor: string, repository: string, id: number) {
     return this.c.store.transaction(() => {
       this.exec('UPDATE owner_bars SET lifted_at = ? WHERE id = ? AND repository_id = ? AND lifted_at IS NULL', this.c.now(), id, repository);
@@ -1195,7 +1197,7 @@ export class Admin {
       const cross = codeRepos.find((e) => homeHost == null || e.host !== homeHost);
       if (cross) {
         const cur = this.c.policies.current(repository);
-        const floors = this.c.policies.floors(repository);
+        const floors = this.c.policies.floorNames(repository);
         if (cur?.policy.human_identity != null || floors.length) {
           const which = cur?.policy.human_identity != null ? `a human_identity (${cur.policy.human_identity})` : `${floors.length} floor(s)`;
           throw new BatonError('invalid-params', `code_repos: the entry ${cross.path} is on ${cross.host}, another host than the home's, while ${repository}'s policy names ${which} — no human identity across hosts yet (B-182); per-host identities are a later ticket`);

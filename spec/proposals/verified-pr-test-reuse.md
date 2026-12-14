@@ -3,7 +3,7 @@ title: "Proposal: reuse a verified Baton test run in GitHub Actions"
 description: "B-439 design for reusing an isolated run-tests result on the exact GitHub merge candidate, without trusting the PR or the runner that wrote it."
 ---
 
-**Status:** feasibility proposal for owner decision, not a recommendation to ship suite reuse.
+**Status:** feasibility proposal for owner decision, tickets: none yet; not a recommendation to ship suite reuse.
 Nothing is enabled by this PR.
 See [B-439](../../tickets/B-439.mdx), [R-BTN-131](../BATON_SPEC/05-courses.md#sec-5-8)
 and the [security model](../../docs/security-model.mdx#3-instructions-to-agents).

@@ -35,8 +35,8 @@ const grants = {
 
 const policy = {
   repository: 'docs', tenant: 't', version: 2, hash: 'h2h2h2h2h2h2h2h2h2h2h2h2h2h2h2h2', policy: { merge: { trusted: true }, note: HOSTILE },
-  guarantees: { 'no-runner-lands': true, 'independent-review': false, 'human-gates': true },
-  floors: [{ repository_id: 'docs', name: 'deploy', guarantees: ['no-runner-lands', 'independent-review'], remove_by: 'human', added_by: `owner:${FP}`, added_at: T }],
+  guarantees: { 'control-paths-human': true, 'independent-review': false, 'human-gates': true },
+  floors: ['control-paths-human', 'independent-review'],
   at: T, kid: 'k', signature: 'SIGNATURE-VALUE-XYZ',
 };
 const log = { versions: [
@@ -58,8 +58,8 @@ describe('the governance screens (B-200)', () => {
     expect([kv.version, kv['preset applied']]).toEqual(['2', 'protected']);
     // The guarantees are the read's: met or not, a floor where a floor lists it — none computed here.
     const items = [...container.querySelectorAll('.guarantees li')].map((li) => li.textContent);
-    expect(items).toEqual(['●no-runner-lands — met FLOOR', '○independent-review — not met FLOOR', '●human-gates — met']);
-    expect(tableText(container, 'Floors')[0].slice(0, 3)).toEqual(['deploy', 'no-runner-landsindependent-review', 'human']);
+    expect(items).toEqual(['●control-paths-human — met FLOOR', '○independent-review — not met FLOOR', '●human-gates — met']);
+    expect(tableText(container, 'Floors')).toEqual([['control-paths-human'], ['independent-review']]);
     // The document: pretty-printed text, a hostile value inside it text.
     const doc = container.querySelector('.doc-box pre') as HTMLElement;
     expect(doc.textContent).toBe(JSON.stringify(policy.policy, null, 2));
@@ -78,6 +78,16 @@ describe('the governance screens (B-200)', () => {
     const { container } = renderWithShell(<PolicyScreen {...at('repository/policy')} />, { repos });
     expect((await screen.findByRole('alert')).textContent).toContain('no log today');
     expect(container.querySelectorAll('.guarantees li')).toHaveLength(3);
+  });
+
+  it('/policy distinguishes a broken legacy floor from a floor in the policy document', async () => {
+    const legacy_floors = [{ name: 'protection-check', guarantees: ['no-runner-lands'], remove_by: 'human', broken_guarantees: ['no-runner-lands'] }];
+    mockFetch({ '/v1/repositories/docs/policy': { ...policy, legacy_floors }, '/v1/owner/docs/policy/log': log });
+    const { container } = renderWithShell(<PolicyScreen {...at('repository/policy')} />, { repos });
+    await screen.findByRole('table', { name: 'Legacy named floors' });
+    expect(tableText(container, 'Floors')).toEqual([['control-paths-human'], ['independent-review']]);
+    expect(tableText(container, 'Legacy named floors')).toEqual([['protection-check', 'no-runner-lands', 'Human-only key', 'Blocking claims no-runner-lands']]);
+    expect(cliLines(container)).toContain(COMMANDS.policyFloorLegacyRemove.line);
   });
 
   it('/settings shows each owner setting with its meaning, and weight from repo.list', async () => {

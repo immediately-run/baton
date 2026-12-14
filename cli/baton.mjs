@@ -22,6 +22,7 @@
 //                [--sync-workflow PATH|none] [--ci-identity …]
 //                [--add-owner-key PUB[,…]] [--add-sync-key PUB[,…]] [--remove-sync-key FP[,…]]
 //   baton admin -i KEY repo retire ID [--yes]
+//   baton admin -i KEY repo purge ID [--yes]
 //   baton admin -i KEY grant REPO --key PUB [--hostname H] [--label L] [grant options below]
 //   baton admin -i KEY probe add --key PUB --label L
 //   baton admin -i KEY resource add NAME --scope account|service --schema FILE|JSON    (R-BTN-76)
@@ -66,8 +67,8 @@
 //   baton owner -i KEY policy log REPO [--after N]          — the append-only change log
 //   baton owner -i KEY policy set REPO FILE --base N [--dry-run] — compare-and-set on the version you read
 //   baton owner -i KEY policy apply REPO PRESET --base N [--dry-run] — preview policy effects without writing
-//   baton owner -i KEY policy floor add REPO NAME --guarantees a,b [--remove-by human|owner]
-//   baton owner -i KEY policy floor remove REPO NAME        (R-BTN-189: needs the floor's remove_by and approvers.policy)
+//   baton owner -i KEY policy floor add|remove REPO GUARANTEE --base N
+//   baton owner -i KEY policy floor legacy-remove REPO NAME
 //   baton owner -i KEY bar REPO --course C|'*' --tag T [--legs a,b] --applies claim|claim+advance
 //                [--starts-at ISO] [--ends-at ISO] [--release-holders] --reason R
 //   baton owner -i KEY bar lift REPO ID
@@ -333,7 +334,7 @@ Or pass --dev to override, for this checkout's own development.`;
  *  `--yes --dev` still counts. An unknown boolean is read as value-taking, which refuses rather
  *  than bypasses — the safe direction. */
 const GRANT_SWITCHES = ['deliver-interactions', 'no-deliver-interactions'];
-const NO_VALUE_FLAGS = new Set(['transitive', 'available', 'unavailable', 'clear', 'yes', 'json', 'release-holders', 'no-required-bars', 'require-signed-control', 'no-require-signed-control', 'watch', 'all', 'confirm', 'api-keys', 'no-api-keys', 'dry-run', ...GRANT_SWITCHES]);
+const NO_VALUE_FLAGS = new Set(['transitive', 'available', 'unavailable', 'clear', 'yes', 'json', 'release-holders', 'stop-holder', 'no-required-bars', 'require-signed-control', 'no-require-signed-control', 'watch', 'all', 'confirm', 'api-keys', 'no-api-keys', 'dry-run', ...GRANT_SWITCHES]);
 function devFlagPositions(argv) {
   const at = [];
   for (let i = 1; i < argv.length; i++) {
@@ -380,7 +381,7 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
   }
   if ((role === 'ticket' && ['hold', 'unhold', 'expedite'].includes(cmd)) || (role === 'leg' && cmd === 'stop')) {
     const stop = role === 'leg';
-    const { flags, positional } = parseArgs(rest, ['json', ...(stop ? ['yes'] : cmd === 'expedite' ? ['clear'] : [])], [], 1);
+    const { flags, positional } = parseArgs(rest, ['json', ...(stop ? ['yes'] : cmd === 'hold' ? ['stop-holder', 'yes'] : cmd === 'expedite' ? ['clear'] : [])], [], 1);
     const { repository, local } = ticketArg(need(positional[0], 'the ticket'), home);
     const ticket = `${repository}:${local}`;
     const target = `/v1/repositories/${enc(repository)}/tickets/${enc(local)}`;
@@ -389,7 +390,9 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       stopLookup: target, confirm: ask(`stop the leg on ${ticket}?`, flags.yes),
     };
     return { method: 'POST', path: `${target}/overrides`,
-      body: cmd === 'expedite' ? { expedite: !flags.clear } : { hold: cmd === 'hold' } };
+      body: cmd === 'expedite' ? { expedite: !flags.clear } : { hold: cmd === 'hold', ...(flags['stop-holder'] ? { stop_holder: true, confirm: true } : {}) },
+      ...(flags['stop-holder'] ? { confirm: ask(`hold ${ticket} and stop its current holder?`, flags.yes) } : {}),
+    };
   }
   if (role === 'runner' && (cmd === 'status' || cmd === 'wind-down')) {
     const { positional } = parseArgs(rest, ['json'], [], 1);
@@ -541,17 +544,19 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
         if (Object.keys(body).length === 1) throw new Error('baton admin repo set ID names at least one change');
         return { method: 'POST', path: '/v1/admin/repositories', body };
       }
-      if (sub === 'retire') {
+      if (sub === 'retire' || sub === 'purge') {
         const { flags } = parseArgs(more, ['yes'], [], 0);
-        // §12.2: `admin.repo.retire` is destructive — the most final action on the list — so
-        // the CLI asks or takes --yes, and the body carries confirm: true.
+        // §12.2: the CLI asks or takes --yes, and the body carries confirm: true.
         const id = need(target, 'the repository id');
-        return {
+        return sub === 'purge' ? {
+          method: 'POST', path: '/v1/admin/repositories/purge', body: { id, confirm: true },
+          confirm: { question: `purge ${id}? this permanently deletes the retired arena's records and frees its id`, yes: !!flags.yes },
+        } : {
           method: 'POST', path: '/v1/admin/repositories', body: { id, retire: true, confirm: true },
-          confirm: { question: `retire ${id}? everything scoped to it ends — sessions, keys, grants, claims — and its id is never registered again`, yes: !!flags.yes },
+          confirm: { question: `retire ${id}? everything scoped to it ends — sessions, keys, grants, claims — and its id stays reserved until purged`, yes: !!flags.yes },
         };
       }
-      throw new Error('baton admin repos | baton admin repo add|set|retire');
+      throw new Error('baton admin repos | baton admin repo add|set|retire|purge');
     }
     if (cmd === 'grant') {
       const { flags, positional } = parseArgs(rest, GRANT_SWITCHES, GRANT_FLAGS, 1);
@@ -1365,8 +1370,8 @@ const POLICY_KNOBS = [
   'grants.default_trust', 'grants.one_per_domain', 'grants.trusted_domain',
   'refs.default_branch', 'refs.tags', 'refs.other', 'refs.baton', 'refs.legs',
   'paths.protected', 'paths.control', 'paths.tickets',
-  'merge.trusted', 'merge.reviews', 'merge.checks', 'authorship', 'tickets.created', 'leg_state',
-  'outbox.git', 'inputs.board', 'inputs.answers', 'attestations', 'readings',
+  'merge.trusted', 'merge.reviews', 'merge.checks', 'tickets.created',
+  'repos.unlisted', 'outbox.git', 'outbox.source', 'inputs.board', 'attestations', 'readings', 'floors',
 ];
 
 /** One knob's value, read out of a document by its dotted path. */
@@ -1445,6 +1450,7 @@ async function policyMain(argv) {
     const fromHome = home?.repository != null && positional.length === 1;
     const [repoArg, whatArg] = fromHome ? [home.repository, positional[0]] : positional;
     const what = need(whatArg, sub === 'set' ? 'the policy file' : 'the preset name');
+    if (sub === 'apply' && what === 'protected-signed') throw new Error('protected-signed is retired; use protected-hardware');
     const repo = repoOrHome(repoArg, home);
     // R-BTN-188: the change builds on the version the OPERATOR read — the one `show` printed —
     // so a concurrent change is a `conflict` the operator sees, never one this overwrites.
@@ -1455,17 +1461,27 @@ async function policyMain(argv) {
     write(JSON.stringify(out.json));
     return out.status >= 200 && out.status < 300 ? 0 : 1;
   }
-  if (sub === 'floor' && rest[0] === 'add') {
-    const { flags, positional } = parseArgs(rest.slice(1), [], ['guarantees', 'remove-by', 'identity', 'url'], 2);
-    // B-121: with a home in force the repository may be omitted — one positional is the floor.
+  if (sub === 'floor' && (rest[0] === 'add' || rest[0] === 'remove')) {
+    const removing = rest[0] === 'remove';
+    const { flags, positional } = parseArgs(rest.slice(1), removing ? ['yes'] : [], ['base'], 2);
     const fromHome = home?.repository != null && positional.length === 1;
     const [repoArg, nameArg] = fromHome ? [home.repository, positional[0]] : positional;
-    const out = await request('POST', `/v1/owner/${encodeURIComponent(repoOrHome(repoArg, home))}/policy/floors`,
-      { name: need(nameArg, 'the floor name'), guarantees: need(list(flags.guarantees), '--guarantees'), ...(flags['remove-by'] ? { remove_by: flags['remove-by'] } : {}) });
+    const repo = repoOrHome(repoArg, home);
+    const name = need(nameArg, 'the guarantee name');
+    const base = need(baseOf(flags.base), '--base N (the version shown by policy show)');
+    const current = await request('GET', `/v1/repositories/${encodeURIComponent(repo)}/policy`);
+    if (current.status !== 200) return write(arrived(current.text)), 1;
+    if (current.json.version !== base) throw new Error(`base_version ${base} is stale: the policy is at version ${current.json.version}`);
+    const policy = current.json.policy;
+    const floors = policy.floors ?? [];
+    if (removing && !floors.includes(name)) throw new Error(`${name} is not in policy.floors; use legacy-remove for a named legacy floor`);
+    if (removing && !(await confirmAsk(`remove policy floor ${name} from ${repo}?`, flags.yes, process.stdout, process.stdin))) return 1;
+    policy.floors = removing ? floors.filter((g) => g !== name) : [...new Set([...floors, name])];
+    const out = await request('PUT', `/v1/owner/${encodeURIComponent(repo)}/policy`, { base_version: base, policy });
     write(JSON.stringify(out.json));
     return out.status >= 200 && out.status < 300 ? 0 : 1;
   }
-  if (sub === 'floor' && rest[0] === 'remove') {
+  if (sub === 'floor' && rest[0] === 'legacy-remove') {
     const { flags, positional } = parseArgs(rest.slice(1), ['yes'], ['identity', 'url'], 2);
     // B-121: with a home in force the repository may be omitted — one positional is the floor.
     const fromHome = home?.repository != null && positional.length === 1;
@@ -1478,7 +1494,7 @@ async function policyMain(argv) {
     write(JSON.stringify(out.json));
     return out.status >= 200 && out.status < 300 ? 0 : 1;
   }
-  throw new Error('baton owner policy show|diff|log|set|apply|floor add|floor remove');
+  throw new Error('baton owner policy show|diff|log|set|apply|floor add|floor remove|floor legacy-remove');
 }
 
 /** `--base` as the version number the PUT carries. */
