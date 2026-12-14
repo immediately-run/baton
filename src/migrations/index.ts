@@ -87,6 +87,7 @@ import retryConditions from './0175_retry_conditions.sql';
 import syncAttestationParts from './0177_sync_attestation_parts.sql';
 import sessionJoin from './0182_session_join.sql';
 import hardwareEnrollment from './0183_hardware_enrollment.sql';
+import capabilityWithdrawals from './0185_capability_withdrawals.sql';
 import dropCourseMetadata from './0191_drop_course_metadata.sql';
 import queueHealthReport from './0186_queue_health_report.sql';
 import dropPolicyPins from './0188_drop_policy_pins.sql';
@@ -367,6 +368,7 @@ export const MIGRATIONS: Migration[] = [
   { id: 172, sql: attestationBlocks },
   { id: 173, sql: pendingWorkWrites },
   { id: 183, sql: hardwareEnrollment },
+  { id: 185, sql: capabilityWithdrawals },
   { id: 186, sql: queueHealthReport, backfill: (store, _random, now) => {
     store.exec(`UPDATE conditions SET outcome = 'closed', closed_at = ?, closed_how = 'cause-ended'
       WHERE outcome = 'open' AND type IN ('baton.' || 'unclaimable', 'baton.' || 'runner-starved', 'baton.' || 'no-runner', 'baton.' || 'capability-missing')`, now());
