@@ -18,6 +18,7 @@ import { keyCall, ORIGIN, putRunnerGrant, register, rows, seedRetryPolicy, setAd
 import { CODE_REPO, createPrForge, PR_URL } from '../lib/createPrForge';
 import { testRunner } from '../lib/runnerRig';
 import { makeKey } from '../lib/sshKeys';
+import config from '../../.baton/baton.json';
 
 const coursePath = '.baton/courses/create-pr';
 const source = join(import.meta.dirname, '../..');
@@ -118,14 +119,17 @@ async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false, t
   gitText(dir, 'init', '-q', '--bare', '-b', 'main', remote);
   gitText(dir, 'clone', '-q', remote, home);
   identity(home);
-  cpSync(join(source, '.baton/courses/standard-create-pr'), join(home, coursePath), { recursive: true });
-  // B-598: the committed bundles are refreshed apart from ticket PRs, so test the standard
-  // course this checkout builds from source, as writeStandardSources would write it.
-  for (const [path, bytes] of await sourceCourse()) writeFileSync(join(home, coursePath, path), bytes);
+  if (outsideWork) cpSync(join(source, coursePath), join(home, coursePath), { recursive: true });
+  // B-598: committed bundles are refreshed apart from ticket PRs. Test the course this
+  // checkout builds from source, except S-BTN-309 which exercises Baton's checked-in course.
+  else {
+    mkdirSync(join(home, coursePath, 'legs'), { recursive: true });
+    for (const [path, bytes] of await sourceCourse()) writeFileSync(join(home, coursePath, path), bytes);
+  }
   writeFileSync(join(home, '.baton/baton.json'), JSON.stringify({
-    items: 'tickets', ticket_prefix: 'T', default_course: 'create-pr', courses: [{
-      id: 'create-pr', facts: outsideWork ? undefined : [], test_rerun: timeoutReruns ? { timeout: 'Test timed out in \\d+ms' } : undefined,
-    }],
+    items: 'tickets', ticket_prefix: 'T', default_course: 'create-pr', courses: config.courses.map((entry) => ({
+      ...entry, facts: outsideWork ? undefined : [], test_rerun: timeoutReruns ? { timeout: 'Test timed out in \\d+ms' } : undefined,
+    })),
     agent_command: `node '${join(fixture, 'agent.mjs')}'`, repos: { code: CODE_REPO },
   }));
   if (reviewLimit != null || timeoutReruns === false) {

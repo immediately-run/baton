@@ -82,4 +82,5 @@ Repeat the checks before deploying from a new revision and verify the dashboard,
 runner again. Prefer fixing forward: a Worker rollback does not reverse Durable Object schema
 migrations. Keep the Worker name and Durable Object binding stable. Do not delete a Worker or
 its storage as a rollback step. See [DEVELOPMENT.md](../DEVELOPMENT.md) for exporting owner state before a
-move; git rebuilds the board, not the live claim and authorization ledger.
+move; the next sync restores the tickets from the ticket source and git (R-BTN-88), not the live
+claim and authorization ledger.

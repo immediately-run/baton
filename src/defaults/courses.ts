@@ -185,8 +185,10 @@ const ADJUDICATE: AgentLeg = { ask: { name: 'adjudication', values: ['merge', 'o
 const CREATE_PR: BuiltIn = {
   id: 'create-pr',
   // 6: B-429's inference needs. A runner without `executor.provides` is refused rule 4 by them, so
-  // min_runner_version stays 3 (B-311's reconcile leg).
-  version: 7,
+  // min_runner_version stays 3 (B-311's reconcile leg). 7: B-529's test waivers. 8: B-329's
+  // operator legs, implement and fix, each admitting a person's session claim; a runner reads
+  // neither key, so it stays 3. 9: B-427's gate runs before first review and before merge.
+  version: 9,
   summary: 'implement a ticket in a PR, test before the first review and before merge, review it in up to three blind rounds, fix, hand the third round\'s blockers to the owner, merge',
   course: CREATE_PR_COURSE,
   reads: 'prs',

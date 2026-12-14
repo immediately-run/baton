@@ -1,0 +1,12 @@
+{
+  "start": "draft",
+  "start_leg": "decide",
+  "end": ["approved"],
+  "stations": {
+    "draft": { "label": "Draft" },
+    "approved": { "label": "Approved", "entry": [{ "output": "answer", "schema": "build-app:document-answer@1" }] }
+  },
+  "legs": {
+    "decide": { "from": ["draft"], "to": "approved", "kind": "person", "asks": "owner", "options": [{ "id": "ship", "reached": "approved" }] }
+  }
+}

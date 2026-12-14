@@ -95,6 +95,7 @@
     "dist",
     "NOTICE",
     "scripts/cloud-runner.sh",
-    "skills/baton-cloud-runner/SKILL.md"
+    "skills/baton-cloud-runner/SKILL.md",
+    "skills/baton-person-legs/SKILL.md"
   ]
 }

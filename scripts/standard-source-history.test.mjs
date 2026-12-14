@@ -8,9 +8,6 @@ const root = resolve(import.meta.dirname, '..');
 const script = 'scripts/write-standard-sources.mjs';
 const bundle = '.baton/courses/standard-create-pr/legs/implement.mjs';
 const home = '.baton/courses/create-pr';
-// Since B-513 the home sources create-pr from the published standard course and keeps no
-// implement or fix files, so the refreshed instructions land in the standard course.
-const standard = '.baton/courses/standard-create-pr';
 const input = 'src/defaults/stub-runtime.ts';
 const run = (repo, args, env = process.env) =>
   spawnSync(process.execPath, [script, ...args], { cwd: repo.dir, env, encoding: 'utf8' });
@@ -198,7 +195,7 @@ it('S-BTN-105: refresh opens one PR, then updates its branch and body from a new
   } finally { repo.dispose(); }
 }, 30_000);
 
-it('S-BTN-105: real builder replays a changed lock and refreshes the standard course instructions from an older checkout', () => {
+it('S-BTN-105: real builder replays a changed lock and refreshes the home instructions from an older checkout', () => {
   const repo = new GitRepo('baton-bundle-builder-', { origin: true });
   try {
     const source = execFileSync('git', ['archive', 'HEAD', 'src', 'scripts', 'cli', 'package.json',
@@ -223,8 +220,7 @@ it('S-BTN-105: real builder replays a changed lock and refreshes the standard co
     repo.commit('Change inputs with an older installed lock', legs.map(instructions));
     const drift = run(repo, ['--check']);
     expect(drift.status, drift.stderr).toBe(0);
-    expect(drift.stdout).toContain(`stale: ${standard}/legs/fix.md\n`);
-    expect(drift.stdout).not.toContain(`${home}/legs/fix.md`);
+    expect(drift.stdout).toContain(`stale: ${home}/legs/fix.md\n`);
 
     const { url, env } = fakeForge(repo);
     const refresh = run(repo, ['--refresh-pr'], env);
@@ -233,7 +229,7 @@ it('S-BTN-105: real builder replays a changed lock and refreshes the standard co
     repo.git('fetch', '-q', 'origin', 'bundles/refresh');
     expect(repo.git('rev-parse', 'FETCH_HEAD^')).toBe(tip);
     for (const leg of legs) {
-      const actual = repo.git('show', `FETCH_HEAD:${standard}/legs/${leg}.md`);
+      const actual = repo.git('show', `FETCH_HEAD:${home}/legs/${leg}.md`);
       expect(actual).toBe(repo.git('show', `${tip}:${instructions(leg)}`));
       expect(actual).toContain('do not run `node scripts/write-standard-sources.mjs` to regenerate bundles');
       expect(actual).toContain('or commit regenerated `.baton/courses/**` files');
