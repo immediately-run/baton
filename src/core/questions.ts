@@ -51,13 +51,13 @@ export interface Ctx {
    *  (R-BTN-116, R-BTN-191). */
   answersFrom: (repo: string) => 'git' | 'attestation';
   /** R-BTN-73: a move asks its repository for a sync, as an advance does. */
-  dispatch: (kind: 'sync', ticketId: string) => void;
+  dispatchSync: (ticketId: string) => void;
 }
 
 /** A stored question row, as `ticket_questions` holds it. */
 interface QuestionRow {
   question_id: string | null;
-  source: 'posted' | 'output' | 'needs-person';
+  source: 'posted' | 'output' | 'needs-person' | 'what-next';
   run_id: string | null;
   leg: string;
   url: string | null;
@@ -147,11 +147,11 @@ export class Questions {
   }
 
   /** Called in the same transaction that queues the person leg on a runner arrival. */
-  fromRun(ticket: string, leg: string, def: Leg, runId: string | null) {
+  fromRun(ticket: string, leg: string, def: Leg, runId: string | null, fallback = false) {
     const question = this.outputQuestion(ticket, def, runId);
     this.exec('DELETE FROM ticket_questions WHERE ticket_id = ?', ticket);
-    if (!def.questionFrom?.length) return;
-    this.recordVisit(ticket, leg, 'output', runId, question?.options);
+    if (question) this.recordVisit(ticket, leg, 'output', runId, question.options);
+    else this.recordVisit(ticket, leg, 'what-next', null, fallback ? legOptions(def) : undefined);
   }
 
   /** Queue the person without appending an arrival; the abandoned run's end holds the text. */
@@ -169,7 +169,7 @@ export class Questions {
     this.c.reevaluate(ticket);
   }
 
-  private recordVisit(ticket: string, leg: string, source: 'output' | 'needs-person', runId: string | null, options?: PersonOption[]) {
+  private recordVisit(ticket: string, leg: string, source: Exclude<QuestionRow['source'], 'posted'>, runId: string | null, options?: PersonOption[]) {
     // History is subject to retention, but question ids must not be reused.
     const [{ visits }] = this.rows<{ visits: number }>(`INSERT INTO person_queue_visits (ticket_id, leg, visits) VALUES (?, ?, 1)
       ON CONFLICT (ticket_id, leg) DO UPDATE SET visits = visits + 1 RETURNING visits`, ticket, leg);
@@ -573,7 +573,7 @@ export class Questions {
     if (next.length || g.ends.has(option.reached)) this.c.closeMissingNext(id, now);
     this.c.queued(id);
     this.c.reevaluate(id);
-    this.c.dispatch('sync', id);
+    this.c.dispatchSync(id);
   }
 
   // ── records that raise nothing (R-BTN-39) ───────────────────────────────────────────────
@@ -661,7 +661,8 @@ export class Questions {
           ...(shown?.label != null ? { label: shown.label, recommended: shown.recommended } : {}) };
       });
       const endDetail = w.source === 'needs-person' && w.run_id != null ? ends?.get(w.run_id) : null;
-      const text = built?.text ?? (endDetail != null ? { question: endDetail } : undefined);
+      const text = built?.text ?? (endDetail != null ? { question: endDetail }
+        : w.source === 'what-next' ? { question: 'what next?' } : undefined);
       out.push({
         ticket_id: w.ticket_id, leg: w.leg, asks: def.asks, title: w.title, question_id: w.question_id, url: w.url, severity: w.severity,
         options, source: w.source, ...(text ? { text } : {}),

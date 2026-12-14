@@ -28,7 +28,6 @@ export const COMMANDS = {
   seedOwnerAdd: { line: 'baton admin repo set <repository> --add-owner-key <public key>', role: 'admin', argv: ['repo', 'set', 'docs', '--add-owner-key', KEY] },
   // A sync key is the registry's: an administrator's key adds and removes it.
   syncKeyAdd: { line: 'baton admin repo set <repository> --add-sync-key <public key>', role: 'admin', argv: ['repo', 'set', 'docs', '--add-sync-key', KEY] },
-  mirrorKeyAdd: { line: 'baton admin repo set <repository> --add-mirror-key <public key>', role: 'admin', argv: ['repo', 'set', 'docs', '--add-mirror-key', KEY] },
   syncKeyRemove: { line: 'baton admin repo set <repository> --remove-sync-key <fingerprint>', role: 'admin', argv: ['repo', 'set', 'docs', '--remove-sync-key', 'SHA256:abc'] },
   // ── governance ──
   policySet: { line: 'baton owner policy set <repository> <file> --base <version>', role: 'owner', argv: null },

@@ -198,7 +198,7 @@ async function queueTwoRepositories() {
   await cutover(T0, 'ops');
 }
 
-it('S-BTN-396: a registered human answers as human only on the repository it owns', async () => {
+it('S-BTN-438: a registered human answers as human only on the repository it owns', async () => {
   await queueTwoRepositories();
   const breakGlass = await makeKey('ssh-ed25519', 'break-glass');
   const human = await makeKey('ssh-ed25519', 'human');
@@ -232,7 +232,7 @@ it('S-BTN-396: a registered human answers as human only on the repository it own
   expect(await answerRow('P', 'ops')).toEqual([{ option: null, answered_by: null }]);
 });
 
-it('S-BTN-396: a signed break-glass line can answer on either repository without ownership', async () => {
+it('S-BTN-438: a signed break-glass line can answer on either repository without ownership', async () => {
   await queueTwoRepositories();
   const breakGlass = await makeKey('ssh-ed25519', 'break-glass');
   await setHumanKeys(breakGlass);

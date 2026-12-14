@@ -346,7 +346,8 @@ Not built, each a design its rule below still states:
     (R-BTN-39).
   - A leg never waits on a delivery, only on an effect: an answer attested in Baton, an answer in
     git the sync reads, or a forge effect. How a person learns of the question is a
-    delivery runner's (R-BTN-163), never core's.
+    deliverer's (R-BTN-163, R-BTN-209), never core's. The leg's `asks` is authority to
+    answer, not destination routing.
 
 ### 6.5 Waiting for a time
 
@@ -561,8 +562,7 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
 
 - **R-BTN-12 (expedite and hold).** `status: partly B-75` A ticket is expedited when its snapshot carries `EXPEDITE`
   or its override says so; the override stays until an owner clears it, whatever later snapshots
-  show. The mirror writes the tag, and for a hold a Status note, never a status (legacy, removed
-  with its code, R-BTN-193).
+  show.
   - A **hold** means "do not hand this ticket out" (rule 3), with `hold_reason` `owner`,
     `mcp:<name>`, `parked` (R-BTN-163), `attempts-exhausted` or `non-retryable:<class>`
     (R-BTN-122). The dashboard's **Cancel** sets a hold and
