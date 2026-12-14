@@ -4026,7 +4026,7 @@ describe('baton repo init --course, the standard courses (R-BTN-131)', () => {
       expect(upgraded.capability_types).toMatchObject({ vpn, inference: { from: 'executor' } });
       const course = JSON.parse(readFileSync(graph, 'utf8'));
       expect(course).not.toHaveProperty('capability_types');
-      expect(validateCourse(course, parseCapabilityTypes(upgraded.capability_types))).toEqual([]);
+      expect(validateCourse(splitCourseFile(course).graph, parseCapabilityTypes(upgraded.capability_types))).toEqual([]);
 
       const inference = { description: 'arena-owned inference', values: '^[a-z-]+$' };
       writeFileSync(settingsFile, JSON.stringify({ ...upgraded, capability_types: { inference, vpn } }));
