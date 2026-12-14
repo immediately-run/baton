@@ -92,18 +92,18 @@ it.each([false, true])('S-BTN-390 raises one notice in the end transaction and c
   expect(await notices()).toEqual(expected);
   expect(await git.refresh()).toMatchObject({ status: 200 });
   expect(await notices()).toEqual(expected);
-  git.place('P', placed('fixed', [...path, ['fix', 'fixed']], [['run-tests', 'ready']]));
+  git.place('P', placed('fixed', [...path, ['fix', 'fixed']], [['review', 'ready']]));
   expect(await git.post()).toMatchObject({ status: 200 });
-  expect(await position()).toMatchObject({ next_leg: 'run-tests' });
+  expect(await position()).toMatchObject({ next_leg: 'review' });
   expect(await notices()).toEqual([]);
 });
 
 it('S-BTN-390 preserves an explicit runner continuation', async () => {
   const { end } = await setup();
-  expect(await end({ next: 'run-tests' })).toMatchObject({ status: 200 });
-  expect(await position()).toMatchObject({ next_leg: 'run-tests', next_source: 'holder' });
+  expect(await end({ next: 'review' })).toMatchObject({ status: 200 });
+  expect(await position()).toMatchObject({ next_leg: 'review', next_source: 'holder' });
   expect(await questions()).toEqual([]);
-  await expectContinuation('run-tests', 'holder', 'end-next');
+  await expectContinuation('review', 'holder', 'end-next');
 });
 
 it('S-BTN-390 does not ask on a lease lapse', async () => {
