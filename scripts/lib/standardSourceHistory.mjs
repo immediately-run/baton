@@ -82,7 +82,7 @@ export async function withBundleBuilds(root, use) {
         `const { default: defaults } = await import('./${generator}'); await defaults.writeStandardSources(process.argv[1]);`, output],
       { cwd: checkout, timeout: 180_000 });
       const files = new Map(filesIn(output).map((path) => {
-        if (!/^\.baton\/courses\/(standard-[\w-]+\/|create-pr\/legs\/)[\w./-]+$/.test(path)) {
+        if (!/^\.baton\/courses\/(standard-[\w-]+\/|create-pr\/legs\/)[\w./@-]+$/.test(path)) {
           throw new Error(`Generator wrote outside the course bundle paths: ${path}`);
         }
         const bytes = readFileSync(join(output, path));

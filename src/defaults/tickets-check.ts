@@ -29,6 +29,7 @@ import { ruleStatuses } from '../../scripts/spec-ledger.mjs';
 import { filingWarnings, ticketProse } from './tickets-filing';
 import { atOrAbove, filedDate, filingDate, firstCommits, historyEntries, isShallow, missingSections, proposalRuleLinks, proposalRuleNotes, rulesConfig, sectionGaps, sectionHint, sectionsDate, sectionsExempt, sectionsFromId, sectionsSince, staleRules, staleSummary, type RulesConfig, type StaleRule } from './tickets-rules';
 import { parseFrontmatter, ticketsMarkdown, type MarkdownFile, type MarkdownSettings, type TicketsResult } from './tickets-markdown';
+import { checkGitAnswer } from './git-answer';
 
 /** The ids a `**Depends on:**` line may name, as prose writes them (B-111, round 1): an
  *  id-shaped token — a prefix and a number, `B-2`, `R3-1205`, `R-BTN-83` — which the board
@@ -179,7 +180,7 @@ function dibberDuplicateFiles(errors: DibberFinding[], id: string): Set<string> 
  *  children's `blocked_by`, never into a `depends_on` a rule order could wait on, so a parent
  *  cycle is not one the board holds. A cycle finding names the first ticket's file. The check
  *  reads; it never writes. `settings` overrides the file's, as `readBoard`'s caller does. */
-export async function checkTickets(root: string, settings: MarkdownSettings = {}, check: CheckSettings = {}, opts: { today?: string; boardDone?: () => Promise<ReadonlySet<string>>; filingId?: string } = {}): Promise<TicketsCheckResult> {
+export async function checkTickets(root: string, settings: MarkdownSettings = {}, check: CheckSettings = {}, opts: { today?: string; boardDone?: () => Promise<ReadonlySet<string>>; filingId?: string; stagedAnswers?: boolean } = {}): Promise<TicketsCheckResult> {
   const findings: TicketFinding[] = [];
   const settingsPath = join(root, '.baton', 'baton.json');
   if (!existsSync(settingsPath)) throw new Error(`${root} has no .baton/baton.json — run \`baton repo init\` first`);
@@ -205,6 +206,7 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
   const ownSource = existsSync(own);
   const markdown = !ownSource;
   let markdownWaits = markdown;
+  let markdownAnswers = markdown;
   let dibberManaged = false;
   const useDibberStore = () => {
     const config = readDibberConfig(root);
@@ -220,9 +222,10 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
   const repoPath = (...path: string[]) => relative(root, join(root, ...path)).split(sep).join('/');
   try {
     if (ownSource) {
-      const mod = (await import(`${pathToFileURL(own).href}?at=${headOf(root)}`)) as { default?: { tickets?: (ctx: unknown) => Promise<TicketsResult>; markdownWaits?: unknown; dibberStore?: unknown } };
+      const mod = (await import(`${pathToFileURL(own).href}?at=${headOf(root)}`)) as { default?: { tickets?: (ctx: unknown) => Promise<TicketsResult>; markdownWaits?: unknown; markdownAnswers?: unknown; versions?: unknown; dibberStore?: unknown } };
       if (typeof mod.default?.tickets !== 'function') throw new Error('.baton/tickets.mjs default-exports no tickets(ctx)');
       markdownWaits = mod.default.markdownWaits === true;
+      markdownAnswers = mod.default.markdownAnswers === true && mod.default.versions === 'pinned';
       if (mod.default.dibberStore === true) useDibberStore();
       result = await mod.default.tickets(ctx);
     } else {
@@ -319,6 +322,11 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
   // repository's own id spelled qualified is the local id's own (§3.1), checked as one.
   for (const t of live) {
     const at = typeof t.path === 'string' ? t.path : (used.items ?? 'tickets');
+    if (markdownAnswers && t.path) try {
+      checkGitAnswer(root, t.id, t.path, t.course?.answer, opts.stagedAnswers === true);
+    } catch (error) {
+      add({ path: at, message: `answer: ${(error as Error).message}` });
+    }
     for (const [field, ids] of Object.entries(dependencyFields(t))) for (const dep of ids) {
       const local = selfAsLocal(dep);
       if (local.includes(':') || known.has(local)) continue;
@@ -481,7 +489,7 @@ function headOf(root: string): string {
  *  stdout, then a count, so a CI log holds both; exit 1 with findings, 0 without. `--quiet` keeps
  *  stdout for the exit code alone. An unreadable root or a `.baton/baton.json` that is not JSON
  *  throws, which the CLI prints as `baton: …` and exits 2 on. */
-export async function checkTicketsMain(argv: string[], io: { log?: (l: string) => void; boardDone?: () => Promise<ReadonlySet<string>>; filingId?: string } = {}): Promise<number> {
+export async function checkTicketsMain(argv: string[], io: { log?: (l: string) => void; boardDone?: () => Promise<ReadonlySet<string>>; filingId?: string; stagedAnswers?: boolean } = {}): Promise<number> {
   const log = io.log ?? ((l: string) => process.stdout.write(`${l}\n`));
   let root = process.env.BATON_HOME ?? process.cwd();
   let quiet = false;
@@ -506,7 +514,7 @@ export async function checkTicketsMain(argv: string[], io: { log?: (l: string) =
       throw new Error(`.baton/baton.json is not JSON: ${(e as Error).message.split('\n')[0]}`);
     }
   }
-  const { findings, counts, stale, notes } = await checkTickets(root, {}, check, { boardDone: quiet ? undefined : io.boardDone, filingId: io.filingId });
+  const { findings, counts, stale, notes } = await checkTickets(root, {}, check, { boardDone: quiet ? undefined : io.boardDone, filingId: io.filingId, stagedAnswers: io.stagedAnswers });
   if (!quiet) for (const f of findings) log(`${f.path}: ${f.message}`);
   if (!quiet) for (const l of [...staleLines(stale ?? []), ...(notes ?? [])]) log(l);
   if (findings.length) {

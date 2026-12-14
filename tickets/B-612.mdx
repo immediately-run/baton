@@ -1,0 +1,63 @@
+---
+id: B-612
+status: available
+topics: [baton, courses]
+owns: {}
+prs: []
+needs: [person:owner confirms both runner hosts provide inference:codegen-implement and inference:review and have restarted]
+tags: [roadmap-item]
+title: B-612 — Land the sourced create-pr course again, once both hosts' executors provide its capabilities
+depends_on: [B-610, B-611]
+order: 30
+project: baton
+description: "The conversion B-513 delivered was reverted in #910 because no host provided the two inference capabilities the standard course requires. This ticket lands it again after the hosts provide them."
+repos: [baton]
+---
+
+**Brief:** the owner, 2026-12-14, in a Claude Code cloud session, asked whether landing the sourced course again should be a new ticket that waits on both hosts' executors providing the two capabilities: "Yes". The form below is the session's proposal and the owner's to confirm.
+
+**Spec:** [BATON_SPEC §5.1](../spec/BATON_SPEC/05-courses.md#sec-5-1) ([R-BTN-134](../spec/BATON_SPEC/05-courses.md#sec-5-1), sourced courses) and [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8), the standard courses).
+
+**Depends on:** B-610, B-611.
+
+**Related:** B-513 (closed by Baton when its pull request #714 merged; that merge was reverted in #910 the same day).
+
+### Why
+
+B-513 made this repository's `create-pr` the pinned standard course. Its merge was reverted an hour later, because the standard course requires `inference:codegen-implement` and `inference:review` and neither host's executor provided them. Baton had already closed B-513, so the work has no open ticket.
+
+### What to build
+
+Land the conversion again, once the hosts can run it.
+
+1. Revert the revert (merge commit `8dc87087e`), then bring the result up to `main`. Git will not apply the original branch a second time.
+2. Move the pin to a commit of the standard bundle on `main` at the time of the work.
+3. Decide the review cap deliberately: the standard course allows 3 rounds and the arena's copy allows 8. Keep 8 as an arena setting unless the owner says otherwise.
+4. Show the course difference in the pull request (B-611), and confirm the sync would not refuse it (B-610).
+
+### Trust
+
+No new input. Naming a source adopts its code with the rights of where it runs (R-BTN-134); the pin is a commit on `main`'s ancestry, never a branch, so only a reviewed merge moves it.
+
+### Invariants
+
+- R-BTN-134: sync and runner claim read the course at the same snapshot; the arena's course directory holds only leg instructions and `run` overrides.
+- R-BTN-131: an override replaces `run`, never `close`, and keeps the leg's contract version.
+
+### Exit criteria
+
+- [ ] `baton repo init --prune` and `--check` report no findings on the branch.
+- [ ] The pull request's description carries the course difference B-611 prints.
+- [ ] After the merge, the next sync serves the sourced course and no leg is blocked on a capability; the owner confirms this on the live arena.
+
+**Not needed:** B-43 — B-513's branch proved the conversion with what is built, and this ticket lands the same change.
+
+**Not needed:** B-353 — B-513's branch proved the conversion with what is built, and this ticket lands the same change.
+
+**Not needed:** B-356 — B-513's branch proved the conversion with what is built, and this ticket lands the same change.
+
+**Not needed:** B-464 — B-513's branch proved the conversion with what is built, and this ticket lands the same change.
+
+## Status
+
+_filed 2026-12-14._
