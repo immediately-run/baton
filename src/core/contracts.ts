@@ -51,8 +51,9 @@ export function ticketInputs(store: Store, ticket: string, graph: Graph, leg: st
 
 export function declaredOutputFault(leg: Leg | undefined, outputs: Output[]): string | null {
   if (!leg?.outputs) return null;
-  for (const [name, { schema }] of Object.entries(leg.outputs)) {
-    if (!outputs.some((o) => o.name === name && o.schema === schema)) return `output ${name} must carry ${schema}`;
+  for (const [name, { schema, required }] of Object.entries(leg.outputs)) {
+    const output = outputs.find((o) => o.name === name);
+    if (output ? output.schema !== schema : required !== false) return `output ${name} must carry ${schema}`;
   }
   return outputs.some((o) => !Object.hasOwn(leg.outputs!, o.name)) ? 'the leg returned an undeclared output' : null;
 }

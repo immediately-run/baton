@@ -10,17 +10,12 @@
       "POST /v1/ui/human-challenge": "B-340"
     },
     "builtOnly": {
-      "GET /v1/courier/decisions": "B-277",
-      "GET /v1/owner/{}/signing-keys": "B-277",
-      "GET /v1/sync/head": "B-277",
-      "GET /v1/ui/session": "B-277",
-      "POST /v1/courier/notices/claim": "B-277",
-      "POST /v1/courier/notices/{}": "B-277",
-      "POST /v1/owner/{}/couriers": "B-277",
-      "POST /v1/owner/{}/dependency-consents": "B-277",
-      "POST /v1/owner/{}/policy/floors": "B-277",
-      "POST /v1/sync/dependencies": "B-277",
-      "POST /v1/sync/foreign-claim": "B-277"
+      "GET /v1/courier/decisions": "B-563",
+      "GET /v1/owner/{}/signing-keys": "B-566",
+      "POST /v1/courier/notices/claim": "B-563",
+      "POST /v1/courier/notices/{}": "B-563",
+      "POST /v1/owner/{}/couriers": "B-563",
+      "POST /v1/owner/{}/policy/floors": "B-566"
     }
   },
   "tables": {
@@ -28,30 +23,19 @@
       "dashboard_cookies": "B-76",
       "human_challenges": "B-340",
       "inherited_urgency": "B-543",
-      "leg_attempts": "B-277",
+      "leg_attempts": "B-11",
       "repository_members": "B-338",
       "selection_handouts": "B-352",
       "selection_verdicts": "B-352",
       "selection_wants": "B-352",
-      "ticket_depends": "B-277",
       "webauthn_credentials": "B-340"
     },
     "builtOnly": {
-      "adoptions": "B-277",
-      "code_repos": "B-277",
-      "course_refusals": "B-277",
-      "decision_answers": "B-277",
-      "dependency_consents": "B-277",
-      "deprecated_fields": "B-277",
-      "notices": "B-277",
-      "pending_transcripts": "B-277",
-      "policy_conditions": "B-277",
-      "policy_pins": "B-277",
-      "protection_reports": "B-277",
-      "runner_couriers": "B-277",
-      "signed_control": "B-277",
-      "spawned_children": "B-277",
-      "ticket_decisions": "B-277"
+      "code_repos": "B-560",
+      "notices": "B-563",
+      "runner_couriers": "B-563",
+      "signed_control": "B-566",
+      "ticket_decisions": "B-524"
     }
   }
 }

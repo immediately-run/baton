@@ -18,7 +18,8 @@
 //
 // `spec/BATON_SPEC.md` is the index, every line of it generated (`indexText`): each section's
 // file, its subsections and the rule ids each defines, then every rule, scenario and gate id with
-// its title and file. It restates no rule (R-BTN-1, docs/context/spec-writing.mdx) and is not
+// its title and file, and the scenario table, generated from spec/scenarios/ (B-608), grouped by
+// section as §15 had it. It restates no rule (R-BTN-1, docs/context/spec-writing.mdx) and is not
 // tracked (B-413).
 //
 // `spec/` is a Grove bundle (B-180), so every part opens with frontmatter: `title` (the part's
@@ -27,52 +28,30 @@
 // part's `text` is its body, the frontmatter stripped (scripts/lib/stripFrontmatter.mjs), so the
 // join, the ids and the checks read only the spec's text; `offset` keeps `locate` on the file's
 // own line numbers, and a part whose frontmatter is not the generated one is stale.
-import { readFileSync, readdirSync, existsSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { frontmatterBlock } from './lib/stripFrontmatter.mjs';
+import { entries, joinParts, part, PART, SPEC_DIR, specParts as readParts } from './lib/specParts.mjs';
 import { codeTexts, ruleDefinitions, ruleLedger, verificationRow } from './spec-ledger.mjs';
+import { readScenarioFiles, scenarioTable, withScenarioTable } from './lib/scenarioFiles.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 /** The spec's directory and its index, relative to the repository. */
-export const SPEC_DIR = 'spec/BATON_SPEC';
+export { joinParts, part, SPEC_DIR };
 export const SPEC_INDEX = 'spec/BATON_SPEC.md';
 export const SPEC_FRONT = `${SPEC_DIR}/00-front.md`;
-
-/** A part file's name: two digits, a dash, a slug, `.md`. */
-const PART = /^\d{2}-[a-z0-9-]+\.md$/;
 
 /** The unnumbered parts after the sections, by prefix, and the heading each opens with. */
 const APPENDICES = { 90: 'Load-bearing assumptions', 91: 'Decisions', 92: 'Open questions' };
 
-/** The entries of `dir` (under `root`), sorted: the part files' names and every other name. */
-function entries(root, dir) {
-  const at = join(root, dir);
-  if (!existsSync(at)) throw new Error(`${dir}: no such directory — the spec lives there, one file per section (B-179)`);
-  const names = readdirSync(at).sort();
-  return { at, parts: names.filter((n) => PART.test(n)), others: names.filter((n) => !PART.test(n)) };
-}
+// B-290 retired Checks; its section number must not be reused.
+const RETIRED_SECTIONS = new Set([10]);
 
-/** A part read from its file's `raw` text: `text` is the body with the frontmatter stripped,
- *  `frontmatter` the block itself and `offset` its line count (B-180). */
-export function part(name, path, raw) {
-  const frontmatter = frontmatterBlock(raw);
-  return { name, path, text: raw.slice(frontmatter.length), frontmatter, offset: frontmatter.split('\n').length - 1 };
-}
-
-/** The parts of the spec at `dir` (under `root`), in name order: [{name, path, text, frontmatter,
- *  offset}]. A name outside the grammar is no part; `layoutProblems` reports it rather than
- *  reading it. */
-export function specParts(root = REPO, dir = SPEC_DIR) {
-  const { at, parts } = entries(root, dir);
-  return parts.map((name) => part(name, `${dir}/${name}`, readFileSync(join(at, name), 'utf8')));
-}
-
-/** The spec as one text: its parts joined in order. */
-export const joinParts = (parts) => parts.map((p) => p.text).join('');
+export const specParts = (root = REPO, dir = SPEC_DIR) => readParts(root, dir);
 
 /** `file:line` for line `n` (1-based) of the join — the file's own line, past its frontmatter;
  *  past the end, `<dir>:n`. */
@@ -90,7 +69,7 @@ export function locate(parts, n, dir = SPEC_DIR) {
  *  the join never runs one part's last line into the next's heading) with no carriage return.
  *  The first is the front, `00-…`. Every other opens with its one `## ` heading: `01-…` to `89-…`
  *  are the numbered sections, each headed with its own number (`02-…` opens `## 2. `), numbered
- *  1, 2, 3 … with none missing or repeated, so the name order is the spec's order; `90-…` on are
+ *  1, 2, 3 … with none missing (except retired sections) or repeated; `90-…` on are
  *  the unnumbered appendices, each prefix with its own heading (`APPENDICES`). The front holds
  *  no numbered section. */
 export function partProblems(parts) {
@@ -111,7 +90,12 @@ export function partProblems(parts) {
     const numbered = /^## (\d+)\. /.exec(p.text);
     if (prefix === 0) out.push(`${p.path}: only the front is named 00-…`);
     else if (prefix < 90) {
-      if (prefix !== next) out.push(`${p.path}: the numbered parts run 01, 02, 03 … with none missing or repeated; this one should be ${String(next).padStart(2, '0')}-…`);
+      if (RETIRED_SECTIONS.has(prefix)) {
+        out.push(`${p.path}: section ${prefix} is retired and must not be reused`);
+        continue;
+      }
+      while (RETIRED_SECTIONS.has(next)) next++;
+      if (prefix !== next) out.push(`${p.path}: the numbered parts run 01, 02, 03 … with none missing (except retired sections) or repeated; this one should be ${String(next).padStart(2, '0')}-…`);
       if (!numbered || Number(numbered[1]) !== prefix) out.push(`${p.path}: a numbered part opens with its own number, \`## ${prefix}. \``);
       next = prefix + 1;
     } else if (numbered) out.push(`${p.path}: a part named 90-… or later is an appendix, with no section number`);
@@ -186,8 +170,8 @@ export function moveProof(before, parts) {
   return { ok: joined === body, before: sha256(body), after: sha256(joined), parts: parts.length };
 }
 
-/** The index's text, generated from the parts. */
-export function indexText(parts, ledger = ruleLedger(joinParts(parts), [])) {
+/** The index's text, generated from the parts and the scenario files (B-608). */
+export function indexText(parts, ledger = ruleLedger(joinParts(parts), []), scenarios = []) {
   const out = [
     '---',
     'title: "BATON_SPEC — the index"',
@@ -245,6 +229,7 @@ export function indexText(parts, ledger = ruleLedger(joinParts(parts), [])) {
     out.push(`| [\`${p.name}\`](BATON_SPEC/${p.name}) | **${name.replace(/\|/g, '\\|')}** | ${sectionRules.join(', ') || '—'} |`);
     out.push(...rows);
   }
+  for (const s of scenarios) ids.push({ id: s.id, title: s.title.slice(s.id.length).trim().replace(/\*\*/g, ''), path: s.path });
   const n = (id) => Number(/(\d+)$/.exec(id)[1]);
   const kind = (id) => id.split('-')[0];
   const seen = new Set();
@@ -254,7 +239,7 @@ export function indexText(parts, ledger = ruleLedger(joinParts(parts), [])) {
     const columns = ['Id', ...(titled ? ['Title'] : []), 'File', ...(k === 'R' ? ['Status', 'Tickets', 'Source citations', 'Scenario tests'] : [])];
     out.push('', `## ${heading}`, '', `| ${columns.join(' | ')} |`, `|${columns.map(() => '---').join('|')}|`);
     for (const x of uniq.filter((u) => kind(u.id) === k).sort((a, b) => n(a.id) - n(b.id))) {
-      const file = `[\`${x.path.split('/').pop()}\`](BATON_SPEC/${x.path.split('/').pop()})`;
+      const file = `[\`${x.path.split('/').pop()}\`](${x.path.replace(/^spec\//, '')})`;
       const cells = [x.id, ...(titled ? [x.title || '—'] : []), file];
       if (k === 'R') {
         const rule = ledger.rules.get(x.id);
@@ -264,13 +249,20 @@ export function indexText(parts, ledger = ruleLedger(joinParts(parts), [])) {
       out.push(`| ${cells.join(' | ')} |`);
     }
   }
+  if (scenarios.length) {
+    out.push('', '## The scenario table', '',
+      'Every scenario of §15, a file each under [`spec/scenarios/`](scenarios/), grouped by section',
+      'and ordered by each file\'s `order` (B-608). Generated; edit the files, never this table.', '',
+      scenarioTable(scenarios, 'spec'));
+  }
   out.push('');
   return out.join('\n');
 }
 
 export function writeIndex(root = REPO) {
   const parts = specParts(root);
-  writeFileSync(join(root, SPEC_INDEX), indexText(parts, ruleLedger(joinParts(parts), codeTexts(root))));
+  const { scenarios } = readScenarioFiles(root);
+  writeFileSync(join(root, SPEC_INDEX), indexText(parts, ruleLedger(withScenarioTable(joinParts(parts), scenarios), codeTexts(root)), scenarios));
   return parts.length;
 }
 

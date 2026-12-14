@@ -1,7 +1,7 @@
 // root.test.tsx — B-208: the root screen and the overview strip, both from `GET
 // /v1/repositories` alone. The cards order by `needs_you` descending, then id; an
 // administrator's `seed_owners` notice; an owner's single repository goes to its board; the
-// strip's three links, the SHADOW mark, the "conditions" label and the exclusive goal line; a
+// strip's three links, the SHADOW mark, the "conditions" label and no link to removed Goals; a
 // hostile forge path is text; an empty list says which CLI line fills it.
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
@@ -109,15 +109,13 @@ describe('the overview strip (B-208 item 2)', () => {
     expect(container.textContent).toMatch(/received 1 min ago/);
   });
 
-  it('draws no SHADOW mark once cut over, and the exclusive goal where one is set', () => {
+  it('draws no SHADOW mark once cut over, and no Goals link', () => {
     const plain = renderWithShell(<Strip row={repoRow('docs')} />);
     expect(plain.queryByText('SHADOW')).toBeNull();
     expect(plain.queryByText(/exclusive goal/)).toBeNull();
     plain.unmount();
     const { container } = renderWithShell(<Strip row={repoRow('docs', { exclusive_goal: { id: 'g1', title: HOSTILE } })} />);
-    const goal = within(container).getByRole('link', { name: `exclusive goal: ${HOSTILE}` });
-    expect(goal.getAttribute('href')).toBe('/repositories/docs/goals');
-    expect(container.querySelector('img')).toBeNull();
+    expect(within(container).queryByText(/exclusive goal/)).toBeNull();
   });
 
   it('is on every repository screen and on no other', async () => {

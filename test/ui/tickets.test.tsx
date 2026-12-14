@@ -80,6 +80,8 @@ it.each(['board', 'tickets'])('S-BTN-260: %s distinguishes a full runner queue f
   expect(labelOf('FULL').textContent).toBe('Waiting for a free slot');
   expect(messageOf('FULL').classList.contains(isBoard ? 'tone-mut' : 'tk-band-mut')).toBe(true);
   expect(labelOf('GATE').textContent).toBe('Nobody can take it — Runners lack a required capability (missing-capability)');
+  expect(within(labelOf('GATE') as HTMLElement).getByRole('link', { name: 'Nobody can take it' }).getAttribute('href'))
+    .toBe('/repositories/docs/queue-health');
   expect(labelOf('GATE').querySelector('.mono')?.textContent).toBe('missing-capability');
   expect(messageOf('GATE').classList.contains(isBoard ? 'tone-warn' : 'tk-band-warn')).toBe(true);
 });
@@ -253,12 +255,16 @@ describe('the Board (B-209 item 1)', () => {
   });
 
   it('Ready keeps the read’s order, names the eligible runners, and draws the failed rule', async () => {
-    serveBoard();
+    serveBoard({ [`${LIST}?state=ready`]: { tickets: [{ ...ready[0], protocol_refusals: [
+      { runner_id: 8, hostname: 'host-old', session_name: 'host-old', missing_protocol: ['std:owner-question@1'] },
+    ] }, ready[1]], counts: COUNTS, matched: 2 } });
     renderApp('/repositories/docs/board');
     const table = await screen.findByRole('table', { name: 'Ready tickets' });
     expect([...table.querySelectorAll('tbody th')].map((th) => th.textContent!.split(' ')[0])).toEqual(['docs:READY', 'docs:STUCK']);
     const first = table.querySelectorAll('tbody tr')[0] as HTMLElement;
     expect(within(first).getByRole('link', { name: /host-four/ }).getAttribute('href')).toBe('/repositories/docs/runners/4');
+    expect(within(first).getByRole('link', { name: /host-old/ }).getAttribute('href')).toBe('/repositories/docs/runners/8');
+    expect(first.querySelector('[data-label="Who can take it"]')!.textContent).toContain('CLI does not declare support for std:owner-question@1');
     expect(first.querySelector('[data-label="Requires"]')!.textContent).toBe('cap-a');
     const stuck = table.querySelectorAll('tbody tr')[1] as HTMLElement;
     expect(stuck.querySelector('[data-label="Who can take it"]')!.textContent).toContain('Nobody can take it');

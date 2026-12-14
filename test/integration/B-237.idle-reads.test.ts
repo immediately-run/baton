@@ -82,7 +82,7 @@ describe('B-237 the lazy reading answers as gating every candidate does', { time
 
   beforeEach(async () => {
     git = new Git();
-    git.registry = [course(), course(1, 1, { id: 'chore', skill: 'chore', course: chore, step_kinds: ['other'] })];
+    git.registry = [course(), course(1, 1, { id: 'chore', course: chore })];
     const r = lcg(237);
     // Two groups past one page of 50 each: ranks with ties and gaps, some expedited, a fifth at
     // pr-open whose `review` an owner bar may bar (rule 8, which only the gate reads).

@@ -42,8 +42,7 @@ you finish, the specification is on the default branch and the ticket is closed.
 
 ## Close the ticket
 
-Set the ticket file's `status:` to `done` and commit that to the default branch, unless the
-repository closes tickets another way. A specification is worth keeping only if somebody builds
+Baton closes the ticket at its confirmed end. Leave the file and its status unchanged. A specification is worth keeping only if somebody builds
 it: if the ticket's exit criteria name work this course does not do — implementing what the
 specification decides — file it as its own ticket of the course that builds code, naming the
 specification, rather than leaving this one open. If any other exit criterion turned out to need

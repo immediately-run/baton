@@ -1,0 +1,54 @@
+// R-BTN-181: authenticated work records are keyed by subject, never consumed.
+import type { Store } from './ports';
+import { BatonError } from './http';
+
+export interface WorkSubject { ticket: string; head?: string; ref?: string; run?: string }
+export interface WorkAttestation { type: string; subject: WorkSubject; value: unknown; nonce: string; lapses_at?: number }
+export interface AttestationWriter { kind: string; key: string }
+
+export function subjectJson(s: WorkSubject): string {
+  return JSON.stringify({ ticket: s.ticket, head: s.head, ref: s.ref, run: s.run });
+}
+
+export function writerAllowed(writers: readonly string[], writer: AttestationWriter): boolean {
+  return writer.kind === 'service' ? writers.includes(`service:${writer.key}`) : writers.includes(writer.kind);
+}
+
+const internalTypes = new Set(['std:decision@1', 'std:wrote@1', 'std:review@1', 'std:arrival@1', 'std:evidence@1', 'std:work-head@1']);
+
+/** Work-write admission; person answers and observer records have their own routes. */
+export function mayWriteWork(type: string, policy: Record<string, readonly string[]> | undefined, writer: AttestationWriter): boolean {
+  return !internalTypes.has(type) && writerAllowed(policy?.[type] ?? (type === 'std:approval@1' ? ['human'] : []), writer);
+}
+
+export class WorkAttestations {
+  constructor(private readonly store: Store, private readonly now: () => number) {}
+
+  /** The caller authenticates and validates the envelope before opening its write transaction. */
+  add(repo: string, a: WorkAttestation, writer: AttestationWriter, attestedKey = writer.key): { id: number } {
+    const subject = subjectJson(a.subject);
+    const previous = this.store.exec<{ id: number }>(`SELECT id FROM attestations
+      WHERE repository_id = ? AND writer_class = ? AND writer_key = ? AND type = ? AND subject_json = ? AND nonce = ?`,
+    repo, writer.kind, writer.key, a.type, subject, a.nonce).toArray()[0];
+    if (previous) return previous;
+    const row = this.store.exec<{ id: number }>(`INSERT INTO attestations
+      (repository_id, ticket_id, type, subject_json, value_json, writer_class, writer_key, attested_key, nonce, lapses_at, at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`, repo, a.subject.ticket, a.type, subject,
+    JSON.stringify(a.value), writer.kind, writer.key, writer.kind === 'sync' ? '' : attestedKey, a.nonce, a.lapses_at ?? null, this.now()).toArray()[0];
+    this.store.exec(`UPDATE attestations SET superseded_by = ? WHERE ticket_id = ? AND type = ? AND subject_json = ?
+      AND writer_class = ? AND attested_key = ? AND superseded_by IS NULL AND id <> ?`,
+    row.id, a.subject.ticket, a.type, subject, writer.kind, writer.kind === 'sync' ? '' : attestedKey, row.id);
+    return row;
+  }
+
+  revoke(repo: string, id: number, writer: AttestationWriter): string {
+    const row = this.store.exec<{ writer_class: string; writer_key: string; ticket_id: string }>(
+      'SELECT writer_class, writer_key, ticket_id FROM attestations WHERE repository_id = ? AND id = ?', repo, id).toArray()[0];
+    if (!row) throw new BatonError('not-found', `no attestation ${id}`);
+    if (row.writer_class === 'human' ? writer.kind !== 'human' : row.writer_class !== writer.kind || row.writer_key !== writer.key) {
+      throw new BatonError('forbidden', 'only the writer (a human-only key for human records) may revoke this attestation');
+    }
+    this.store.exec('UPDATE attestations SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL', this.now(), id);
+    return row.ticket_id;
+  }
+}

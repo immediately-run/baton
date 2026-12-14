@@ -330,8 +330,8 @@ echo "$OUT"
 
 note "runbook 6 and 7 — the server variant and the lesson (a human; printed, never run by a drill)"
 echo 'a human, only if the server or the Cloudflare account is the compromised thing:
-  rotate the GitHub App key, BATON_GITHUB_WEBHOOK_SECRET, BATON_FORGE_SECRETS,
-  GITHUB_DISPATCH_TOKEN and BATON_ADMIN_KEYS (npx wrangler secret put NAME, fresh values),
+  rotate BATON_GITHUB_APP_KEY, BATON_GITHUB_WEBHOOK_SECRET, BATON_FORGE_SECRETS,
+  and BATON_ADMIN_KEYS (npx wrangler secret put NAME, fresh values),
   then redeploy a known-good commit (npx wrangler deployments list).
 record it: one dated entry in docs/lessons.mdx — what happened, the evidence, one bold
   lesson, what changed.'

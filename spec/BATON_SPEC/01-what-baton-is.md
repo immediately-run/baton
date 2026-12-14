@@ -24,12 +24,12 @@ claims and runs legs (§8). The **sync** reads git and posts the arena's **board
 resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" only a record of
 §9.
 
-- **R-BTN-1 (one home per fact).** `status: partly B-557` Each fact has one authoritative home; a copy elsewhere is
+- **R-BTN-1 (one home per fact).** `status: built` Each fact has one authoritative home; a copy elsewhere is
   derived and says so.
 
   | The ticket source (R-BTN-74) and git: the arena's config repository, and the repositories and PRs its course reads | Baton |
   |---|---|
-  | tickets: bodies, Status notes, ids, statuses, withdrawal, tags; closure, where the store names no coordinator | each live ticket's filter fields (R-BTN-33), as a cache; each ticket's course history and position (R-BTN-39); closure, in a Dibber store that names Baton as its coordinator (R-BTN-74, not built B-557) |
+  | tickets: bodies, Status notes, ids, statuses, withdrawal, tags; closure, where the store names no coordinator | each live ticket's filter fields (R-BTN-33), as a cache; each ticket's course history and position (R-BTN-39); closure, in a Dibber store that names Baton as its coordinator (R-BTN-74) |
   | leg evidence: commits, branches, PRs, checks, reviews, closing markers, hand-off documents, a person's answer in git | claims, leases, activities, history, events; attestations (R-BTN-181) |
   | `.baton/`: courses, ticket source, station functions, ranking code; course data | the course registry and each course's opaque data, as posted |
   | transcripts | pointers to them |
@@ -43,7 +43,7 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
     to Baton, not in it, and goes to the owner.
   - **Legacy, removed with its code.** What remains of coordinating through git is marked legacy
     where it is specified, is never extended, and leaves with the work that retires each: the
-    next-free scans of git (B-176, B-178); the cutover and the mirror, which serve an arena that
+    next-free scans of git (B-176, B-178); the cutover, which serves an arena that
     coordinated its claims through git before Baton (§16, B-566); and every passage elsewhere that
     serves only one of these. A collision one still produces is caught by the sync's duplicate-id
     refusal (R-BTN-74, R-BTN-147) or at merge.
@@ -62,15 +62,19 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
     profiles, reports, `rationale`, a reading's `detail`. Core never reads them, so it cannot stop
     a course from putting prose in one; doing so breaks this rule, and the CLI's default sources
     and standard station functions post none.
-  - **The exceptions: short stated reasons.** Two kinds of text are stored, each bounded and
-    shown only as text (§10.4): an end's `detail`, at most 200 characters (§9.4); and a selection
-    verdict's `because` reasons and an `attention`'s reason (R-BTN-205), at most 128 characters
-    each, so that a person can see why a leg was chosen or why none can be. A selector or a
-    runner that puts ticket content there breaks this rule as an opaque blob's prose does.
-- **R-BTN-35 (Baton wins about what it owns; the ticket source and git about the rest).** `status: partly B-557` Baton
+  - **The exceptions: bounded display text.** Baton stores the following short texts and shows
+    them only as text (§12.3):
+    - An end's `detail`, at most 200 characters (§9.4).
+    - A selection verdict's `because` reasons and an `attention`'s reason, at most 128 characters
+      each (R-BTN-205).
+    - A person's leg's question text, at most 300 characters per text field (R-BTN-116).
+    - A person need's text, at most 128 characters (R-BTN-120).
+    A selector or runner that puts ticket content in a reason breaks this rule as an opaque
+    blob's prose does.
+- **R-BTN-35 (Baton wins about what it owns; the ticket source and git about the rest).** `status: built` Baton
   owns each ticket's course history and position (R-BTN-39), claims and leases, attestations
   (R-BTN-181), owner state (R-BTN-66), and a ticket's closure in a store that names Baton as its
-  coordinator (R-BTN-74, not built B-557). Every other ticket fact it holds (existence, filter
+  coordinator (R-BTN-74). Every other ticket fact it holds (existence, filter
   fields, version, a withdrawal) is a cache of what the source last posted, which Baton never edits:
   the next accepted snapshot overwrites it (a **Resync** that forces one is
   [proposed](../proposals/tickets-and-sources.md)). Where git states a value
@@ -93,6 +97,8 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
     `start`, unless an import holds its position (R-BTN-88), placed in the transaction that
     accepts the post, before that post's attestations are judged; a selection want is made for it
     (R-BTN-205), where the default selector takes `start_leg`.
+  - **Removal from the board** drops the live cache, not the position. A later post for the same
+    ticket resumes from that record, not from `start` or the posted hint.
   - **Who moves a ticket.** Only these, each along an edge of the course file from Baton's current
     station: the holder's arrival, carried by its finishing `advance` or an `end: done` at an end
     station (R-BTN-63, R-BTN-71,
@@ -157,9 +163,8 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
   A status change under a held claim is an activity (`status-write`), not an end.
 - **R-BTN-18 (no git fallback).** `status: built` One lock server per arena (R-BTN-56): a session that
   cannot reach Baton does not claim, and one whose lease is lost (R-BTN-6) stops.
-- **R-BTN-36 (git never records the holder).** `status: retiring B-289` Legacy, removed with its code (R-BTN-193). Nothing
-  a mirror or export writes to git (§16) names a session, runner id or hostname; a runner appears
-  only as a claim id.
+- **R-BTN-36 (git never records the holder).** `status: retiring B-289` Baton does not write
+  its claim holders to git (R-BTN-193).
 - **R-BTN-45 (Baton advises; its gates protect the lock, not the work).** `status: built` Baton **recommends**,
   the runner **decides**. Recommendations (R-BTN-61) list the legs a runner may take in Baton's
   default order with Baton's own advice (§6) and the course's opaque fields and hand-off. The
