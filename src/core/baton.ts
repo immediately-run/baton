@@ -42,7 +42,7 @@ import { Capacity, RequestRing } from './capacity';
 import { OwnerState } from './ownerState';
 import { Registry, repositoryOf, type Repository } from './registry';
 import { DEFAULT_FORGE } from './forges';
-import { Policies } from './policy';
+import { decisionWriters, Policies } from './policy';
 import { Scope } from './scope';
 import { mintRunId, systemRandom } from './db';
 import { Deprecated } from './deprecated';
@@ -224,7 +224,7 @@ export class BatonCore {
       }, isHeld: (ticket) => this.blocks.isHeld(ticket),
       closeMissingNext: (ticket, at) => this.conditions.closeMissingNext(ticket, at),
       contractWaits: (repo, at, ticket) => this.conditions.contractWaits(repo, at, ticket),
-      linkBases: (ticket) => this.blocks.linkBases(ticket), answersFrom: (repo) => this.policies.current(repo)?.policy.inputs.answers ?? 'git',
+      linkBases: (ticket) => this.blocks.linkBases(ticket), admitsGitAnswer: (repo) => decisionWriters(this.policies.current(repo)?.policy).includes('sync'),
       dispatchSync: (ticketId) => want({ repository: repositoryOf(ticketId), kind: 'sync' }) });
     this.outsideWork = new OutsideWork({ store, now: () => this.now(), graph: (repo, course) => this.stations.graph(repo, course),
       record: (id, row) => this.history.record(id, row), held: (id) => this.blocks.isHeld(id), changed: (id) => {
@@ -287,6 +287,7 @@ export class BatonCore {
       this.policies.seedAll();
       this.policies.checkInstanceHumanKeyFloor(breakGlass);
     });
+    this.policies.migrateLegacyPolicies();
     await this.keepAlarm();
     // A trailing webhook dispatch owed from before a restart keeps its time (round 1, 1-A-4);
     // so do a trailing unblocked dispatch and the next reading to lapse (R-BTN-76, R-BTN-77).
