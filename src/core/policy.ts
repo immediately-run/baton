@@ -103,7 +103,7 @@ export type ApproverEntry = 'owner' | 'human' | `key:${string}`;
 export type HumanKeyMinimum = 'any' | 'hardware';
 
 /** An attestation's or reading's writer class (R-BTN-181). */
-export type WriterClass = 'human' | 'owner' | 'member' | 'baton' | 'runner' | 'instrument' | 'admin' | 'sync' | `service:${string}`;
+export type WriterClass = 'human' | 'owner' | 'member' | 'baton' | 'runner' | 'instrument' | 'admin' | 'sync' | 'session' | `service:${string}`;
 
 /** One outbox route's knob (R-BTN-171): who delivers, at what trust, and whether a release is
  *  minimally verified. `min_release` waits on B-64's deliverer; the knob carries it. */
@@ -364,11 +364,11 @@ function checkPolicyDocument(input: unknown, forge: Forge, historical: boolean):
       continue;
     }
     const list = Array.isArray(writers) && writers.length && writers.length <= ENTRIES_MAX
-      ? writers.map((w, i) => w === 'sync' ? w as WriterClass : checkWriters([w], `policy.attestations.${type}[${i}]`)[0])
+      ? writers.map((w, i) => w === 'sync' || (w === 'session' && type === 'std:arrival@1') ? w as WriterClass : checkWriters([w], `policy.attestations.${type}[${i}]`)[0])
       : checkWriters(writers, `policy.attestations.${type}`);
     if (type.startsWith('std:')) {
       for (const w of list) {
-        if ((type === 'std:arrival@1' && (w === 'runner' || w === 'sync')) || (w === 'sync' && (type === 'std:evidence@1' || type.startsWith('std:git.')))) continue;
+        if ((type === 'std:arrival@1' && (w === 'runner' || w === 'sync' || w === 'session')) || (w === 'sync' && (type === 'std:evidence@1' || type.startsWith('std:git.')))) continue;
         if (w !== 'human' && w !== 'baton' && !w.startsWith('service:')) {
           bad(`policy.attestations.${type}`, `admits ${w}: a std: type merge or a trusted leg acts on takes only human, baton and service: writers (R-BTN-181)`);
         }
@@ -469,7 +469,7 @@ export const COOPERATIVE: PolicyDocument = {
   // R-BTN-181's standard writers, `std:checks@1` alone absent until the owner names the trusted
   // executor's `service:` key.
   attestations: { 'std:wrote@1': ['baton'], 'std:ran@1': ['baton'], 'std:review@1': ['baton'], 'std:approval@1': ['human'], 'std:branch-deletion@1': ['baton'],
-    'std:arrival@1': ['runner', 'sync'], 'std:evidence@1': ['sync'],
+    'std:arrival@1': ['runner', 'sync', 'session'], 'std:evidence@1': ['sync'],
     'std:git.evidence@1': ['sync'], 'std:git.output@1': ['sync'], 'std:git.commit@1': ['sync'],
     'std:git.readiness@1': ['sync'], 'std:git.implied@1': ['sync'], [DECISION_TYPE_NAME]: ['sync', 'human', 'owner', 'member'] },
   readings: { '*': { writers: ['admin', 'instrument', 'runner'] } },
@@ -838,6 +838,18 @@ export class Policies {
       old_hash: cur.storedHash, effective_hash: projected?.hash ?? null,
       ...(refusal !== null ? { reason: refusal } : { no_successor: before['signed-authorship'] ? ['signed-authorship'] : [] }),
     }, null, null, repository);
+  }
+
+  /** R-BTN-372, R-BTN-188: whether the arena's policy counts a session claim's arrival — its
+   *  `std:arrival@1` writers name `session`, or, in a version stored before writer `session`
+   *  existed (migration 0200), name `sync`, as a policy stored before `std:evidence@1` admits
+   *  `sync` for it. */
+  admitsSessionArrival(repository: string): boolean {
+    const cur = this.current(repository);
+    const writers = cur?.policy.attestations['std:arrival@1'] ?? [];
+    if (writers.includes('session')) return true;
+    const since = Number(this.rows<{ value: string }>(`SELECT value FROM baton_settings WHERE key = 'session_writer_at'`)[0]?.value ?? NaN);
+    return cur != null && Number.isFinite(since) && cur.at < since && writers.includes('sync');
   }
 
   /** The append-only log after `after` (R-BTN-188), each version with the knobs it changed. */
