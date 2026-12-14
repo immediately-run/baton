@@ -88,7 +88,10 @@ describe('R-BTN-57: administrators', () => {
   it('revoking an unknown key is not-found; a revoked key is never granted again', async () => {
     expect(await code(adm('/keys/SHA256%3Annnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn/revoke', { confirm: true }))).toBe('not-found');
     await own('/grants', { public_key: runner.publicKey, hostname: 'w-host', capabilities: [] });
-    expect(await code(adm(`/keys/${encodeURIComponent(runner.fingerprint)}/revoke`, { confirm: true }))).toBe(200);
+    const fp = encodeURIComponent(runner.fingerprint);
+    expect(await code(adm(`/keys/${fp}/revoke`, {}))).toBe('confirm-required');
+    expect(await code(own(`/grants/${fp}/revoke`, { confirm: false }))).toBe('confirm-required');
+    expect(await code(adm(`/keys/${fp}/revoke`, { confirm: true }))).toBe(200);
     expect(await code(own('/grants', { public_key: runner.publicKey, capabilities: [] }))).toBe('conflict');
   });
 
@@ -293,7 +296,7 @@ describe('round 1: one role per key, revocations that stay, bars that name what 
 describe('round 2', () => {
   it('provider-suspended is an owner bar’s reason, as R-BTN-67 gives it; §6.5’s closed reasons are not (2-A-0)', async () => {
     expect(isOwnerBarReason('provider-suspended')).toBe(true);
-    for (const r of ['stale-board', 'lease-lost', 'requested', 'owner-cancel', 'course-changed']) expect([r, isOwnerBarReason(r)]).toEqual([r, false]);
+    for (const r of ['stale-board', 'lease-lost', 'requested', 'owner-stop', 'owner-cancel', 'course-changed']) expect([r, isOwnerBarReason(r)]).toEqual([r, false]);
     expect(await code(own('/bars', { course: '*', tag: 'account:go_plus', applies: 'claim', reason: 'provider-suspended' }))).toBe(200);
   });
 

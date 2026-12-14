@@ -81,6 +81,8 @@ import snapshotPosters from './0169_snapshot_posters.sql';
 import executorReady from './0171_executor_ready.sql';
 import retireCheckSettings from './0174_retire_check_settings.sql';
 import retireResourceBlocks from './0170_retire_resource_blocks.sql';
+import attestationBlocks from './0172_attestation_blocks.sql';
+import pendingWorkWrites from './0173_pending_work_writes.sql';
 import retryConditions from './0175_retry_conditions.sql';
 import syncAttestationParts from './0177_sync_attestation_parts.sql';
 import sessionJoin from './0182_session_join.sql';
@@ -92,8 +94,13 @@ import runnerProtocol from './0189_runner_protocol.sql';
 import arenaCapabilityTypes from './0190_arena_capability_types.sql';
 import batonPositions from './0194_baton_positions.sql';
 import listingConditions from './0198_listing_conditions.sql';
+import pendingAnswerRef from './0203_pending_answer_ref.sql';
 import coordinatedClosure from './0192_coordinated_closure.sql';
+import retiredPolicyPurge from './0193_retired_policy_purge.sql';
 import retryBackoff from './0195_retry_backoff.sql';
+import policyProjection from './0199_policy_projection.sql';
+import sessionClaims from './0200_session_claims.sql';
+import operatorLegs from './0201_operator_legs.sql';
 import { graphOf } from '../core/graph';
 import forgeNotifications from './0181_forge_notifications.sql';
 import eventLookups from './0049_event_lookups.sql';
@@ -357,6 +364,9 @@ export const MIGRATIONS: Migration[] = [
   { id: 179, sql: runRestarts },
   { id: 181, sql: forgeNotifications },
   { id: 182, sql: sessionJoin },
+  // B-452 extends the condition-aware ticket_blocks installed by 0178.
+  { id: 172, sql: attestationBlocks },
+  { id: 173, sql: pendingWorkWrites },
   { id: 183, sql: hardwareEnrollment },
   { id: 186, sql: queueHealthReport, backfill: (store, _random, now) => {
     store.exec(`UPDATE conditions SET outcome = 'closed', closed_at = ?, closed_how = 'cause-ended'
@@ -367,6 +377,7 @@ export const MIGRATIONS: Migration[] = [
   { id: 190, sql: arenaCapabilityTypes },
   { id: 191, sql: dropCourseMetadata },
   { id: 192, sql: coordinatedClosure },
+  { id: 193, sql: retiredPolicyPurge },
   { id: 194, sql: batonPositions, backfill: (store) => {
     for (const { repository_id, id, course_json } of store.exec<{ repository_id: string; id: string; course_json: string }>(
       'SELECT repository_id, id, course_json FROM courses').toArray()) {
@@ -381,4 +392,13 @@ export const MIGRATIONS: Migration[] = [
   // Owner-state import compares MAX(id); the retry JSON format needs its own schema version.
   { id: 195, sql: retryBackoff },
   { id: 198, sql: listingConditions },
+  { id: 199, sql: policyProjection },
+  // R-BTN-372, R-BTN-188: the moment writer `session` began. A policy version stored before it
+  // admits `session` for `std:arrival@1` where it admits `sync` (as one stored before
+  // `std:evidence@1` admits `sync` for it); one stored after says so itself.
+  { id: 200, sql: sessionClaims, backfill: (store, _random, now) => {
+    store.exec(`INSERT INTO baton_settings (key, value) VALUES ('session_writer_at', ?) ON CONFLICT (key) DO NOTHING`, String(now()));
+  } },
+  { id: 201, sql: operatorLegs },
+  { id: 203, sql: pendingAnswerRef },
 ];

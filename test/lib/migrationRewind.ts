@@ -126,6 +126,37 @@ export function rewindRunnerFaultMigration(store: Store, migration: number) {
   store.exec('DELETE FROM _baton_migrations WHERE id = ?', migration);
 }
 
+/** Rewind B-329's 0201 and B-328's 0200 additions, so an export reports the schema before them.
+ *  0201 is undone in full: the view, its triggers and the `operator_legs_json` column. 0200's
+ *  rebuilt `claims` and `messages` keep their relaxed columns, which SQLite cannot put back
+ *  without another rebuild; its indexes and setting go, and re-running it rebuilds the two
+ *  tables again from the columns it names. For a database with no session claim. */
+export function rewindSessionClaimMigrations(store: Store): void {
+  store.exec('DROP TRIGGER ready_requirements_operator_legs');
+  store.exec('DROP TRIGGER ready_requirements_leg');
+  store.exec('DROP TRIGGER ready_requirements_insert');
+  store.exec('DROP VIEW ready_ticket_requirements');
+  store.exec(`CREATE VIEW ready_ticket_requirements AS
+    SELECT ticket_id, json_group_array(name ORDER BY name) AS required_caps FROM ticket_requires GROUP BY ticket_id`);
+  store.exec(`CREATE TRIGGER ready_requirements_insert AFTER INSERT ON ticket_requires BEGIN
+    UPDATE ready_tickets SET required_caps = (SELECT r.required_caps FROM ready_ticket_requirements r WHERE r.ticket_id = NEW.ticket_id)
+    WHERE ticket_id = NEW.ticket_id;
+  END`);
+  store.exec('ALTER TABLE courses DROP COLUMN operator_legs_json');
+  store.exec('DROP INDEX claims_active_by_person');
+  store.exec('DROP INDEX claims_session_lease');
+  store.exec('DROP INDEX messages_to_claim');
+  store.exec("DELETE FROM baton_settings WHERE key = 'session_writer_at'");
+  store.exec('DELETE FROM _baton_migrations WHERE id IN (200, 201)');
+}
+
+/** Rewind B-597's derived policy projections (0199), which apply after 0195. */
+export function rewindPolicyProjectionMigration(store: Store): void {
+  store.exec('DROP INDEX repository_policies_with_floors');
+  store.exec('DROP TABLE policy_projections');
+  store.exec('DELETE FROM _baton_migrations WHERE id = 199');
+}
+
 /** S-BTN-305: restore standing listing causes on a board before migration 0198. */
 export function seedLegacyListingConditions(store: Store): void {
   store.transaction(() => {
@@ -144,6 +175,19 @@ export function seedLegacyArenaRetry(store: Store, repository: string, policy: {
     store.exec('DROP VIEW course_changed_waits');
     store.exec('DELETE FROM _baton_migrations WHERE id IN (195, 198)');
     store.exec('UPDATE repositories SET retry = ? WHERE id = ?', JSON.stringify(policy), repository);
+  });
+}
+
+/** Restore the actual pre-B-568 schema for the owner-state version check. */
+export function rewindToLegacyArenaRetry(store: Store, repository: string, policy: { backoff_ms: number[]; max_failed: number }): void {
+  store.transaction(() => {
+    // MAX(id) must describe the old schema, so undo the later migrations too (0199, B-328's
+    // 0200, B-329's 0201, B-116's 0203).
+    store.exec('ALTER TABLE ticket_questions DROP COLUMN pending_value_ref');
+    store.exec('DELETE FROM _baton_migrations WHERE id = 203');
+    rewindSessionClaimMigrations(store);
+    rewindPolicyProjectionMigration(store);
+    seedLegacyArenaRetry(store, repository, policy);
   });
 }
 

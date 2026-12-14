@@ -10,6 +10,7 @@ import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { RECOMMENDED_CLIENT } from '../../src/core/http';
 import { call as hostCall } from '#host';
 import { initMain, parseSyncArgs, showCourseMain, syncMain } from '../../src/defaults/cli';
+import { gitBuffer } from '../../src/defaults/git.mjs';
 import { withStationWorktree } from '../../src/defaults/course-tree';
 import { courseReader } from '../../src/runner/main';
 import { dropCourse, loadCourse, sourceContext } from '../../src/runner/home';
@@ -229,6 +230,11 @@ export async function run(ctx, standard) {
     const settings = readFileSync(settingsFile(), 'utf8');
     await initMain(['--force', '--own'], { root: dir, log: () => {} });
     writeFileSync(settingsFile(), settings);
+    // A copy of the pinned tree is what prune should remove, even if the source build is newer.
+    const pinned = '.baton/courses/standard-create-pr';
+    for (const path of ['course.json', ...readdirSync(join(graphDir, 'legs')).map((file) => `legs/${file}`)]) {
+      writeFileSync(join(graphDir, path), gitBuffer(ROOT, ['show', `${SHA}:${pinned}/${path}`]));
+    }
     const modified = join(graphDir, 'legs', 'review.md');
     writeFileSync(modified, 'Home review instructions\n');
     const log: string[] = [];
@@ -314,7 +320,7 @@ export async function run(ctx, standard) {
     }
   }, 60_000);
 
-  it.each(['step_kinds', 'skill'])('S-BTN-426 refuses the arena course field %s by name', async (field) => {
+  it.each(['step_kinds', 'skill'])('S-BTN-436 refuses the arena course field %s by name', async (field) => {
     const settings = JSON.parse(readFileSync(settingsFile(), 'utf8'));
     settings.courses[0][field] = null;
     writeFileSync(settingsFile(), JSON.stringify(settings));
@@ -322,7 +328,7 @@ export async function run(ctx, standard) {
     await expect(sync()).rejects.toThrow(`courses[create-pr].${field}: no longer accepted`);
   });
 
-  it('S-BTN-426 reads an own course from the posted commit, including its obsolete entry warning', async () => {
+  it('S-BTN-436 reads an own course from the posted commit, including its obsolete entry warning', async () => {
     const config = JSON.parse(readFileSync(settingsFile(), 'utf8'));
     writeFileSync(settingsFile(), JSON.stringify({ ...config, default_course: 'relay', courses: [{ id: 'relay' }] }));
     const courseDir = join(dir, '.baton/courses/relay');
@@ -374,7 +380,7 @@ export async function run(ctx, standard) {
       .toEqual([{ version: 3, branch_pattern: 'work/{ticket}-*' }]);
   });
 
-  it('S-BTN-426 materializes a station snapshot whose Git listing exceeds one output buffer', () => {
+  it('S-BTN-436 materializes a station snapshot whose Git listing exceeds one output buffer', () => {
     const mktree = (input: string) => execFileSync('git', ['-C', dir, 'mktree', '-z'], { input, encoding: 'utf8' }).trim();
     const blob = git('rev-parse', 'HEAD:tickets/t1.md');
     const name = 'x'.repeat(200);
@@ -391,7 +397,7 @@ export async function run(ctx, standard) {
     });
   }, 30_000);
 
-  it('S-BTN-426 syncs course.json settings without entry.json; S-BTN-110 rechecks the fetched pin ancestry', async () => {
+  it('S-BTN-436 syncs course.json settings without entry.json; S-BTN-110 rechecks the fetched pin ancestry', async () => {
     const upstream = mkdtempSync(join(tmpdir(), 'baton-s105-source-'));
     const env = { GIT_CONFIG_COUNT: process.env.GIT_CONFIG_COUNT, GIT_CONFIG_KEY_0: process.env.GIT_CONFIG_KEY_0, GIT_CONFIG_VALUE_0: process.env.GIT_CONFIG_VALUE_0 };
     const remote = (...args: string[]) => execFileSync('git', ['-C', upstream, ...args], { encoding: 'utf8' }).trim();

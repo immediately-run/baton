@@ -14,6 +14,8 @@ export interface CourseResolution { branch: string; sha: string }
 
 export interface ClaimAnswer {
   course_source?: CourseResolution;
+  /** R-BTN-372: after a session claim's lapse, the head its last move reported. */
+  lapsed_head?: string;
   claim_id: number;
   ticket_id: string;
   course_id?: string | null;
@@ -76,6 +78,7 @@ export interface BeatMessage {
   payload?: {
     reason?: string;
     ticket_id?: string;
+    claim_id?: number;
     tickets?: { ticket_id: string; cleared: { kind: string; ref: string; leg?: string }[] }[];
   } | null;
   sent_at: number;

@@ -1,3 +1,4 @@
+import { decisionWriters } from '../policy';
 // reads/conditions.ts — the Conditions screens' reads (BATON_SPEC §7.3 R-BTN-163, §6.4
 // R-BTN-116; B-195, B-219): one condition (`condition.show`), what waits on a person in one
 // repository (`repo.needs-you`), the conditions list's additive fields, and the lookup behind
@@ -80,7 +81,8 @@ function conditionOf(r: ConditionRow, disclose: boolean, principal: ReadPrincipa
  *  the repository, unless the policy counts a human-only key alone. `human_only` says which key
  *  the policy asks for, so the page can name it. */
 export async function answerWord(cx: ReadCtx, { principal, req }: ReadCall, repository: string) {
-  const human_only = (cx.core.policies.current(repository)?.policy.inputs.answers ?? 'git') === 'attestation';
+  const writers = decisionWriters(cx.core.policies.current(repository)?.policy);
+  const human_only = writers.includes('human') && !writers.includes('owner') && !writers.includes('member');
   const no = (why: string) => ({ answerable: false, why, human_only });
   if (principal.kind === 'session') {
     // No session writes an attestation: an administrator's key is never an owner key

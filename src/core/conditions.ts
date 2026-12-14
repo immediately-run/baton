@@ -25,6 +25,7 @@ export const DAILY_CONDITIONS_MAX = 200;
 /** R-BTN-163: the list route pages 100 at a time. */
 export const CONDITIONS_PAGE_MAX = 100;
 const MISSING_NEXT = 'baton.missing-next';
+const SELECTION_ATTENTION = 'baton.selection-attention';
 const UNRANKED = 'baton.unranked';
 export const UNSUPPORTED = 'baton.unsupported';
 const UNCONFIRMED = 'baton.unconfirmed';
@@ -151,23 +152,31 @@ export class Conditions {
   missingNext(repo: string, missing: ReadonlySet<string>, at: number): void {
     const open = new Set<string>();
     for (const row of this.rows<{ id: number; ticket_id: string }>(
-      `SELECT id, ticket_id FROM conditions WHERE repository_id = ? AND type = ? AND outcome = 'open'`, repo, MISSING_NEXT)) {
+      `SELECT id, ticket_id FROM conditions WHERE repository_id = ? AND type IN (?, ?) AND outcome = 'open'`, repo, MISSING_NEXT, SELECTION_ATTENTION)) {
       if (missing.has(row.ticket_id)) open.add(row.ticket_id);
       else this.exec(`UPDATE conditions SET outcome = 'closed', closed_at = ?, closed_how = 'cause-ended' WHERE id = ?`, at, row.id);
     }
     for (const ticket of missing) {
       if (open.has(ticket)) continue;
-      const recent = this.rows<{ id: number }>(
-        `SELECT id FROM conditions WHERE ticket_id = ? AND type = ? AND outcome = 'closed' AND closed_at >= ?
-         ORDER BY closed_at DESC, id DESC LIMIT 1`, ticket, MISSING_NEXT, at - HOUR)[0];
-      if (recent) {
-        this.exec(`UPDATE conditions SET outcome = 'open', raised_at = ?, closed_at = NULL, closed_how = NULL, reraised = reraised + 1 WHERE id = ?`, at, recent.id);
-      } else {
-        this.exec(`INSERT INTO conditions (repository_id, ticket_id, type, disposition, raised_at) VALUES (?, ?, ?, 'notify', ?)`, repo, ticket, MISSING_NEXT, at);
-      }
-      logEvent(this.c.store, at, 'condition', 'baton', { ticket, type: MISSING_NEXT, disposition: 'notify' }, ticket, null, repo);
-      this.c.history.record(ticket, { kind: 'condition', detail: { type: MISSING_NEXT, disposition: 'notify' } });
+      this.arrivalNeedsNext(ticket, at, false);
     }
+  }
+
+  /** R-BTN-83: a holder left an arrival without a usable continuation. */
+  arrivalNeedsNext(ticket: string, at: number, attention: boolean): void {
+    const repo = repositoryOf(ticket);
+    const type = attention ? SELECTION_ATTENTION : MISSING_NEXT;
+    if (this.rows(`SELECT 1 FROM conditions WHERE ticket_id = ? AND type = ? AND outcome = 'open'`, ticket, type).length) return;
+    const recent = this.rows<{ id: number }>(
+      `SELECT id FROM conditions WHERE ticket_id = ? AND type = ? AND outcome = 'closed' AND closed_at >= ?
+       ORDER BY closed_at DESC, id DESC LIMIT 1`, ticket, type, at - HOUR)[0];
+    if (recent) {
+      this.exec(`UPDATE conditions SET outcome = 'open', raised_at = ?, closed_at = NULL, closed_how = NULL, reraised = reraised + 1 WHERE id = ?`, at, recent.id);
+    } else {
+      this.exec(`INSERT INTO conditions (repository_id, ticket_id, type, disposition, raised_at) VALUES (?, ?, ?, 'notify', ?)`, repo, ticket, type, at);
+    }
+    logEvent(this.c.store, at, 'condition', 'baton', { ticket, type, disposition: 'notify' }, ticket, null, repo);
+    this.c.history.record(ticket, { kind: 'condition', detail: { type, disposition: 'notify' } });
   }
 
   /** R-BTN-82 (S-BTN-48): reconcile core notify conditions with the queued legs' waits. */
@@ -197,7 +206,7 @@ export class Conditions {
   /** R-BTN-163 (S-BTN-312): close only this ticket's missing-next notice when its cause ends. */
   closeMissingNext(ticket: string, at: number): void {
     this.exec(`UPDATE conditions SET outcome = 'closed', closed_at = ?, closed_how = 'cause-ended'
-               WHERE ticket_id = ? AND type = ? AND outcome = 'open'`, at, ticket, MISSING_NEXT);
+               WHERE ticket_id = ? AND type IN (?, ?) AND outcome = 'open'`, at, ticket, MISSING_NEXT, SELECTION_ATTENTION);
   }
 
   /**
@@ -209,12 +218,14 @@ export class Conditions {
    * session link and refuses the raise when none is stored; the open `interact` of the same run
    * closes `superseded` in this transaction, one open per run.
    */
-  report(runnerId: number, claimId: number, body: unknown): { ok: true; condition_id: number; disposition: string } {
+  report(holder: number | { person: string }, claimId: number, body: unknown): { ok: true; condition_id: number; disposition: string } {
+    // R-BTN-372: a session claim raises as its person — the move a runner's raise is.
+    const runnerId = typeof holder === 'number' ? holder : null;
     const b: ConditionReport = checkConditionReport(body);
     const now = this.c.now();
-    const c = this.rows<{ ticket_id: string; status: string; runner_id: number; course_id: string | null }>(
-      'SELECT ticket_id, status, runner_id, course_id FROM claims WHERE id = ?', claimId)[0];
-    if (!c || c.runner_id !== runnerId) throw new BatonError('claim-ended', 'no such claim of this runner');
+    const c = this.rows<{ ticket_id: string; status: string; runner_id: number | null; person: string | null; course_id: string | null }>(
+      'SELECT ticket_id, status, runner_id, person, course_id FROM claims WHERE id = ?', claimId)[0];
+    if (!c || (runnerId != null ? c.runner_id !== runnerId : c.person !== (holder as { person: string }).person)) throw new BatonError('claim-ended', 'no such claim of this holder');
     if (c.status !== 'active') throw new BatonError('claim-ended', `the claim already ended (${c.status})`);
     const repo = repositoryOf(c.ticket_id);
     // The raising run: the claim's running leg row, whose run id and session link the condition
@@ -266,12 +277,15 @@ export class Conditions {
       id, repo, c.ticket_id, claimId, run.run_id, run.leg, b.type, disposition, b.severity, url, JSON.stringify(restarts), b.default ?? null, now,
       closesAtRaise ? 'recorded' : 'open', closesAtRaise ? now : null, closesAtRaise ? 'raised' : null);
     const detail = { condition_id: id, type: b.type, disposition, ...(b.severity !== 'normal' ? { severity: b.severity } : {}) };
-    // '/' is outside the client activity-id grammar, so a runner cannot preempt this row.
-    this.exec(`INSERT INTO activities (runner_id, id, claim_id, run_id, kind, label, source, started_at, ended_at, outcome, received_at, detail_json)
-               VALUES (?, ?, ?, ?, 'condition', ?, 'baton', ?, ?, 'succeeded', ?, ?)`,
-      runnerId, `condition/${id}`, claimId, run.run_id, b.type, now, now, now, JSON.stringify(detail));
+    // '/' is outside the client activity-id grammar, so a runner cannot preempt this row. A
+    // session claim has no runner's activity log to write it in.
+    if (runnerId != null) {
+      this.exec(`INSERT INTO activities (runner_id, id, claim_id, run_id, kind, label, source, started_at, ended_at, outcome, received_at, detail_json)
+                 VALUES (?, ?, ?, ?, 'condition', ?, 'baton', ?, ?, 'succeeded', ?, ?)`,
+        runnerId, `condition/${id}`, claimId, run.run_id, b.type, now, now, now, JSON.stringify(detail));
+    }
     const recorded = { ...detail, ...(url && !isInteraction(b.type) ? { url } : {}) };
-    logEvent(this.c.store, now, 'condition', `runner:${runnerId}`,
+    logEvent(this.c.store, now, 'condition', runnerId != null ? `runner:${runnerId}` : `session:${(holder as { person: string }).person}`,
       { ...recorded, ticket: c.ticket_id, leg: run.leg, run_id: run.run_id }, c.ticket_id, claimId, repo);
     this.c.history.record(c.ticket_id, { kind: 'condition', claim_id: claimId, leg: run.leg, run_id: run.run_id, detail: recorded });
     return { ok: true, condition_id: id, disposition };

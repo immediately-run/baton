@@ -11,11 +11,11 @@ import { syncOnce } from '../shared/batonSync.mjs';
 import { backoffMs, fixedBackoff } from '../shared/backoff.mjs';
 import { DEFAULT_URL } from '../client/config.mjs';
 import { API_KEY, signingKey } from '../client/sign.mjs';
-import { DEFAULT_BRANCH_PATTERN, REVIEW_DEFAULTS_PATH, readReviewDefault, isReviewRound, matchPatterns, sameRepo as sameRepoName, ticketOwns, type BatonRecord, type PrFact, type StationsResult } from './course-pr';
+import { DEFAULT_BRANCH_PATTERN, isReviewRound, matchPatterns, sameRepo as sameRepoName, ticketOwns, type BatonRecord, type PrFact, type StationsResult } from './course-pr';
 import { readHomePrCommits } from './pr-markers';
 import { parseSource, unpinnedWarning } from './course-source';
 import { verificationCause } from './verification-cause';
-import type { BoardPayload } from '../core/board';
+import { WORK_CLOSES_MAX, type BoardPayload } from '../core/board';
 import { stampMarkdownVersions } from './ticket-versions';
 import { closeTicket, closesByTicket, closesOfCommits, exec, machineOf, setMachineKeys, stationsTickets, ticketsBranch, CLOSE_TIMEOUT_MS } from './ticket-state';
 
@@ -26,7 +26,7 @@ import { observeMarkdownNeeds } from './release-needs';
 import { clampUnsignedList, marksOf, signedControlOf, unsignedAgentConfig } from './signed-control';
 import { nodeKeygen } from '../shared/commitSign.mjs';
 import type { PostedControl, PostedAttestation } from '../core/board';
-import { ownRepositoryId, remoteSlug } from './remote-slug';
+import { ownRepositoryId, remoteSlug, remoteUrl } from './remote-slug';
 import { plainGitRemote, FETCH_TIMEOUT_MS } from './facts';
 import { readForgeFacts } from './forges/facts';
 import { FORGE_SHAPES } from '../core/forges';
@@ -46,6 +46,7 @@ import { OVERRIDE_SUFFIX } from './stub-config';
  *  migrate-markers` does, once, and deletes it. */
 import { hostOf } from './forges/remote';
 import { git, gitText } from './git.mjs';
+import { gitAnswer, gitAnswerPaths, GIT_ANSWER_PREFIX } from './git-answer';
 import { attestEvidence, type EvidenceAttestation, type EvidencePorts, type UnconfirmedEnd } from './evidence';
 import { outputAttestation, postAttestationParts, syncAttestations } from './output-evidence';
 import { MAX_SIGNED_BODY } from '../core/auth';
@@ -151,7 +152,7 @@ function stationsResult(value: unknown, from: string): StationsResult {
 /** What one reading of the repository posts (§7.1): every field but the protocol's own. */
 interface Board {
   payload: { capability_types?: BatonJson['capability_types']; registry: Record<string, unknown>[]; tickets: TicketsResult['tickets']; closed: TicketsResult['closed']; stations: StationsResult['stations']; markers: StationsResult['markers']; course_data: Record<string, unknown>;
-    attestations?: ReturnType<typeof outsideAttestations>;
+    attestations?: PostedAttestation[];
     /** B-183 (§4.4): the ticket source's declaration. */
     source: { kind: 'markdown' | 'custom'; versions?: 'pinned' | 'current'; cli: string; baton_closure: boolean }; }
   outputEvidence: PostedAttestation[];
@@ -187,15 +188,18 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   let result: TicketsResult;
   let sourceKind: 'markdown' | 'custom' = 'markdown';
   let markdownWaits = true;
+  let markdownAnswers = true;
   let reportUnranked = true;
   let sourceVersions: 'pinned' | 'current' | null = 'pinned';
   const own = join(root, '.baton', 'tickets.mjs');
+  const closingPaths = new Map<string, string>();
   const ctx = { root, settings, ...(record?.versions != null ? { versions: record.versions } : {}) };
   if (existsSync(own)) {
-    const mod = (await import(`${pathToFileURL(own).href}?at=${gitText(root, 'rev-parse', 'HEAD')}`)) as { default?: { tickets?: (ctx: unknown) => Promise<TicketsResult>; versions?: unknown; read?: unknown; reportUnranked?: unknown; markdownWaits?: unknown; dibberStore?: unknown } };
+    const mod = (await import(`${pathToFileURL(own).href}?at=${at}`)) as { default?: { tickets?: (ctx: unknown) => Promise<TicketsResult>; versions?: unknown; read?: unknown; reportUnranked?: unknown; markdownWaits?: unknown; markdownAnswers?: unknown; dibberStore?: unknown } };
     if (typeof mod.default?.tickets !== 'function') throw new Error('.baton/tickets.mjs default-exports no tickets(ctx)');
     sourceKind = 'custom';
     markdownWaits = mod.default.markdownWaits === true;
+    markdownAnswers = mod.default.markdownAnswers === true && mod.default.versions === 'pinned';
     reportUnranked = mod.default.reportUnranked === true;
     const declared = mod.default.versions;
     if (declared !== undefined && declared !== null) {
@@ -213,7 +217,10 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     result = await mod.default.tickets(ctx);
   } else {
     settings.items = storeSettings(readDibberConfig(root, at), batonJson).items;
-    result = await observeMarkdownNeeds(stampMarkdownVersions(root, ticketsMarkdown(readItems(root, settings.items), settings), settings.items));
+    const markdown = ticketsMarkdown(readItems(root, settings.items), settings, (id, path) => {
+      if (record?.versions && Object.hasOwn(record.versions, id)) closingPaths.set(id, path);
+    });
+    result = await observeMarkdownNeeds(stampMarkdownVersions(root, markdown, settings.items, at));
   }
   const closedIds = new Set(result.closed.map((c) => c.id));
   if (reportUnranked) for (const t of result.tickets) {
@@ -282,13 +289,6 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     const raw = JSON.parse(graphFile.read().toString('utf8'));
     rejectRetiredCourseFields(raw, courseFile);
     const { graph, settings } = splitCourseFile(raw as CourseGraph);
-    // B-395: local create-pr takes the review fallback from the same snapshot as its graph.
-    if (c.id === 'create-pr' && graph.legs?.review && graph.legs.review.max_runs == null) {
-      if (!gitText(root, 'ls-tree', '--name-only', at, '--', REVIEW_DEFAULTS_PATH)) {
-        throw new Error(`${courseFile} omits legs.review.max_runs and ${REVIEW_DEFAULTS_PATH} is missing at ${at} — commit an explicit review limit or the fallback file`);
-      }
-      graph.legs.review.max_runs = readReviewDefault(gitRaw(root, 'show', `${at}:${REVIEW_DEFAULTS_PATH}`));
-    }
     graphs.set(c.id, graph);
     courses.push({ ...c, ...effectiveCourseSettings(settings, c) });
   }
@@ -341,7 +341,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   // frontmatter's machine state beside them (a migration's record, or a hand-edited file: git's
   // history is the authority, never the working tree). No second input, no shared file: a
   // checkout git cannot answer for has no close history, and its frontmatter state stands.
-  const origin = originSlug != null ? gitText(root, 'remote', 'get-url', 'origin') : null;
+  const origin = remoteUrl(root);
   // A checkout whose origin is a local path (a `file://` URL or a directory) reads its history
   // from git alone, whatever forge the home is registered on: no forge is read for it, so a
   // repository on the marker courses alone syncs with no forge token, as before B-273.
@@ -349,6 +349,22 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   const forgeHome = localOrigin ? undefined : record?.home;
   const plain = localOrigin || (forgeHome ? FORGE_SHAPES[forgeHome.forge].pr === null : origin != null && plainGitRemote(origin));
   const closeCommits = closesByTicket((args) => gitText(root, ...args));
+  const readCloses = (ticket: string, path: string, commits: { sha: string; leg: string }[], historicalItems?: string) => {
+    const observed: string[] = [];
+    const closes = closesOfCommits((args) => gitRaw(root, ...args), path, ticket, commits, {
+      historicalItems,
+      observed: plain ? (sha, close) => {
+        if (close.claim && /^[0-9a-f]{40}$/.test(sha)) observed.push(sha);
+      } : undefined,
+    });
+    return { closes, observed: observed.slice(-WORK_CLOSES_MAX) };
+  };
+  const workCloses = new Map<string, string[]>();
+  const closingWork: PostedAttestation[] = [];
+  if (plain) for (const [ticket, path] of closingPaths) {
+    const { observed } = readCloses(ticket, path, closeCommits.get(ticket) ?? [], settings.items ?? 'tickets');
+    if (observed.length) closingWork.push({ type: 'std:work-head@1', ticket, value: { head: at, base: true, closes: observed } });
+  }
   for (const t of result.tickets) {
     if (closedIds.has(t.id) || t.path == null) continue; // a pathless ticket (a tracker's) has no file to close on
     const commits = closeCommits.get(t.id) ?? [];
@@ -358,7 +374,8 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
       const a = outputAttestation(gitText(root, 'show', '-s', '--format=%b', sha), sha);
       if (a?.ticket === t.id && (a.value as { leg: string }).leg === leg) outputEvidence.push(a);
     }
-    const closes = closesOfCommits((args) => gitText(root, ...args), t.path, t.id, commits);
+    const { closes, observed } = readCloses(t.id, t.path, commits);
+    if (observed.length) workCloses.set(t.id, observed);
     t.course = { ...(t.course ?? {}), closes, ...machineOf(fm) };
   }
 
@@ -397,10 +414,31 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   const arena = batonJson.capability_types === undefined ? undefined : parseCapabilityTypes(batonJson.capability_types);
   if (arena?.violations.length) throw new Error(`.baton/baton.json: ${arena.violations[0].path}: ${arena.violations[0].message}`);
   const scopedDependencies = new Set<string>();
-  const attestations: ReturnType<typeof outsideAttestations> = [];
+  const attestations: PostedAttestation[] = closingWork;
+  const answerPaths = markdownAnswers ? gitAnswerPaths(root, at, settings.items ?? 'tickets') : null;
+  if (answerPaths) for (const t of result.tickets) {
+    // Explicit Git answers are evidence, not the legacy scalar course answer. Never use a
+    // worktree edit to introduce or suppress evidence at the posted snapshot.
+    if (typeof t.course?.answer === 'string' && t.course.answer.startsWith(GIT_ANSWER_PREFIX)) delete t.course.answer;
+    if (!t.path || !answerPaths.has(t.path) || closedIds.has(t.id)) continue;
+    try {
+      const blob = gitRaw(root, 'cat-file', 'blob', `${at}:${t.path}`);
+      const fm = parseFrontmatter(blob);
+      if (fm?.id !== t.id) continue;
+      const attestation = gitAnswer(root, at, t.id, t.path, blob, fm.answer);
+      if (attestation) attestations.push(attestation);
+    } catch (error) {
+      log(`${t.path}: ${(error as Error).message}`);
+    }
+  }
   for (const c of courses) {
     const src = sources.get(c.id);
     const course = graphs.get(c.id)!;
+    // A home can replace the graph entirely under the same id; with no review leg it has no cap.
+    if (c.id === 'create-pr' && course.legs?.review && course.legs.review.max_runs == null) {
+      const path = c.source ? `.baton/courses/${parseSource(c.source).course}/course.json from ${c.source}` : `${coursePath(c.id)}/course.json at ${at}`;
+      throw new Error(`${path} omits legs.review.max_runs — commit an explicit review limit`);
+    }
     const tickets = result.tickets.filter((t) => t.course_id === c.id);
     // Outside coordinated stores, a custom source can opt into Markdown waits without changing depends_on.
     const startLeg = sourceKind === 'markdown' || settings.batonClosure ? course.start_leg : undefined;
@@ -443,6 +481,9 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     const out = stationsResult(await fn(fnCtx), label);
     Object.assign(stations, out.stations);
     markers.push(...out.markers);
+    if (!validateCourse(course, arena).length && [...graphOf(course).legs.values()].some((leg) => !leg.readsOnly || leg.approves || leg.attestations?.some((r) => r.head))) {
+      attestations.push(...workHeadAttestations(fnCtx.tickets, facts, closedIds, branchPatterns, at, repository, workCloses));
+    }
     if (outside && !validateCourse(course, arena).length) attestations.push(...outsideAttestations({
       tickets: fnCtx.tickets.filter((t) => !closedIds.has(t.id)), facts, graph: graphOf(course), patterns: matchPatterns(branchPatterns), repository,
       record: outside, commits, mentionSince, ticketDir: settings.items ?? 'tickets', ownPr: owns,
@@ -510,6 +551,21 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     reportUnranked: sourceKind === 'custom' && reportUnranked,
     statusOf: (id) => (closedIds.has(id) ? null : status.get(id) ?? null),
   };
+}
+
+/** The observer's unique open PR head, or the default base before a ticket's first PR. */
+export function workHeadAttestations(tickets: TicketsResult['tickets'], facts: PrFact[], closed: Set<string>, branchPatterns: string[], at: string, repository: string | null, workCloses?: ReadonlyMap<string, string[]>): PostedAttestation[] {
+  const open = facts.filter((f) => f.state === 'open');
+  const patterns = matchPatterns(branchPatterns);
+  return tickets.flatMap<PostedAttestation>((ticket) => {
+    if (closed.has(ticket.id)) return [];
+    const matching = open.filter((f) => ticketOwns(ticket, f, patterns, repository));
+    const head = matching.length === 1 ? matching[0].headSha ?? matching[0].headOid : null;
+    const closes = workCloses?.get(ticket.id);
+    const evidence = closes?.length ? { closes } : {};
+    if (head && /^[0-9a-f]{40}$/.test(head)) return [{ type: 'std:work-head@1', ticket: ticket.id, value: { head, ...evidence } }];
+    return matching.length ? [] : [{ type: 'std:work-head@1', ticket: ticket.id, value: { head: at, base: true, ...evidence } }];
+  });
 }
 
 export class CourseSourceUnavailable extends Error {}

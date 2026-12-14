@@ -79,7 +79,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     `key: {max_claims, held}` (its key's ceiling and the active claims all the key's runners hold in
     every arena, R-BTN-4; not built, B-582) and `server_time`.
     - The server still emits the legacy `mode` map (per arena `shadow` or `cut-over`);
-      the runner ignores it (R-BTN-28), and it goes with the mirror (B-566).
+      the runner ignores it (R-BTN-28), and it goes with cutover (B-493).
     - `claims` lists the runner's active claims, empty when it holds none — each with its id,
       ticket, station, leg, nonce, `deadline_at`, Baton's position (`station`, `path`,
       `next_leg`), the ticket as the latest accepted snapshot holds it (`version`,
@@ -160,7 +160,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
 
 ### 8.3 The runner
 
-- **R-BTN-72 (the runner).** `status: partly B-47 B-274 B-352 B-353 B-521 B-549 B-552 B-559 B-581 B-582` `baton runner start` is a generic runner loop. It hosts the
+- **R-BTN-72 (the runner).** `status: partly B-47 B-274 B-352 B-353 B-521 B-549 B-552 B-559 B-582` `baton runner start` is a generic runner loop. It hosts the
   sidecar, heartbeats, claims up to R-BTN-4's bound, and runs each
   claim's legs one at a time, claims side by side, each leg by **the script for that leg**; then
   it advances, suspends or ends as the script's result, the course file, R-BTN-40 and the end
@@ -335,7 +335,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     it, `not-eligible`, rule `chain`, by a **credential** that has run any named leg on this
     ticket, in this claim or another (`claim_legs` → claim → runner → credential; a run with no
     claim is skipped; runners sharing one credential count as one). The runner suspends instead.
-- **R-BTN-107 (the executor: how a leg runs is the runner host's choice).** `status: partly B-549 B-581` A CLI runner starts
+- **R-BTN-107 (the executor: how a leg runs is the runner host's choice).** `status: partly B-549` A CLI runner starts
   every leg, and runs every call into repository code, through its **executor**: a module with a
   versioned interface whose code the runner's host chooses. Baton is agnostic about isolation: it
   names no sandbox, VM, container or cgroup, defines no key an executor reads, keeps no ranking of
@@ -622,7 +622,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
      leg runs that leg and reports nothing of the offline one; a refusal of the ticket drops
      the kept result. Whatever the offline leg pushed stays in git.
 
-- **R-BTN-375 (a running runner's concurrency changes live).** `status: specified B-581 B-582` A
+- **R-BTN-375 (a running runner's concurrency changes live).** `status: partly B-582` A
   CLI runner's host changes the runner's `concurrency` (R-BTN-4) while it runs, with no restart:
   `baton runner concurrency <n> [--session <name>]` sets it, within R-BTN-4's range, and
   without `<n>` prints it. An interactive runner's sidecar offers no such change.
@@ -774,10 +774,11 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     If the leg is still running when the timer expires, the runner kills the active call, if
     any, and awaits the executor's `stop` (R-BTN-107). The timer does not bound the preceding
     poll delay or the subsequent cleanup, so it does not enforce R-BTN-145's deadline.
-    There is no separate signal ladder for `requested`, `owner-cancel` or `floor`.
+    There is no separate signal ladder for `requested`, `owner-stop` or `floor`.
   - If Baton has already ended the claim, the lost-claim path stops the leg without a hand-off
     (R-BTN-6). Otherwise the runner settles the release (§9.4).
   - The owner or administrator requests Stop with `baton leg stop` (R-BTN-127) or from the dashboard.
+    Stop alone neither sets a hold nor withdraws the ticket.
 
 ### 8.5 A running leg's output
 

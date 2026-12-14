@@ -1,4 +1,5 @@
 import type { Conditions } from './conditions';
+import { unsafeWriters } from './attestationRequirements';
 // courses.ts — the course registry each repository's sync posts with its board (BATON_SPEC §2a
 // R-BTN-48, §2e R-BTN-69, §7.1, R-BTN-22, R-BTN-65). Baton keeps one row per (repository,
 // course): its version, the version a runner must declare (rule 9), and its course
@@ -8,7 +9,7 @@ import { arenaCapabilityTypes, executorTypesOf } from './executorCaps';
 import { canonicalJson } from './policy';
 import { parseCapabilityTypes, type CapabilityTypes } from './capabilityTypes';
 import { validateCourse, type CourseViolation } from './course';
-import { graphOf, legNeedsOf, personLegsOf, resolveLeg } from './graph';
+import { graphOf, legNeedsOf, operatorLegsOf, personLegsOf, resolveLeg } from './graph';
 import { BatonError } from './http';
 import { FREE_TEXT_MAX } from './text';
 import type { Policies } from './policy';
@@ -247,7 +248,7 @@ export interface CourseRow {
 }
 
 export class Courses {
-  constructor(private readonly c: { store: Store; requiredBars: (repo: string) => { course: string; leg: string }[]; /** §12.8 (B-145, R-BTN-181): the repository policies — the `service:` writer check runs again at every snapshot, against the roles as they stand now. */ policies: Pick<Policies, 'serviceWriterDrift'>; notifications: Pick<Conditions, 'notifyCore' | 'closeCore'> }) {}
+  constructor(private readonly c: { store: Store; requiredBars: (repo: string) => { course: string; leg: string }[]; /** §12.8 (B-145, R-BTN-181): the repository policies — the `service:` writer check runs again at every snapshot, against the roles as they stand now. */ policies: Pick<Policies, 'serviceWriterDrift' | 'current'>; notifications: Pick<Conditions, 'notifyCore' | 'closeCore'> }) {}
 
   private rows<T>(q: string, ...p: unknown[]): T[] {
     return this.c.store.exec<T>(q, ...p).toArray();
@@ -281,6 +282,9 @@ export class Courses {
       // `renamed_from` — is held until an owner updates or drops the bar.
       if (!violations.length) {
         const g = graphOf(e.course);
+        for (const type of unsafeWriters(g.legs.values(), this.c.policies.current(repo)?.policy.attestations ?? {})) {
+          violations.push({ rule: 'policy', path: 'legs', message: `${type} admits a writer a trusted leg may not rely on (R-BTN-181)` });
+        }
         for (const bar of this.c.requiredBars(repo)) {
           if (bar.course === e.id && bar.leg !== '*' && !resolveLeg(g, bar.leg)) {
             violations.push({ rule: 'required-bar', path: `legs.${bar.leg}`, message: `an owner's required bar names the leg ${bar.leg}, which this file no longer has` });
@@ -334,11 +338,12 @@ export class Courses {
         continue;
       }
       this.c.store.exec(
-        `INSERT INTO courses (repository_id, id, version, course_json, leg_capabilities_json, person_legs_json, executor_types, min_runner_version, branch_pattern, previous_branch_pattern, facts)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO courses (repository_id, id, version, course_json, leg_capabilities_json, person_legs_json, operator_legs_json, executor_types, min_runner_version, branch_pattern, previous_branch_pattern, facts)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (repository_id, id) DO UPDATE SET version = excluded.version, course_json = excluded.course_json,
            leg_capabilities_json = excluded.leg_capabilities_json,
            person_legs_json = excluded.person_legs_json,
+           operator_legs_json = excluded.operator_legs_json,
            executor_types = excluded.executor_types,
            min_runner_version = excluded.min_runner_version,
            branch_pattern = excluded.branch_pattern, previous_branch_pattern = excluded.previous_branch_pattern,
@@ -350,8 +355,9 @@ export class Courses {
         // the stored file. What rule 4 needs instead is derived beside it, from the one expansion
         // `graphOf` reads (`legNeedsOf`), for the candidate query's SQL — a view, kept in step with
         // the file by being written in the same statement. So is R-BTN-116's view (`personLegsOf`):
-        // the person legs the candidate query's SQL leaves out, as rule `person` refuses them.
-        repo, e.id, e.version, JSON.stringify(e.course), JSON.stringify(legNeedsOf(e.course)), JSON.stringify(personLegsOf(e.course)), JSON.stringify(executorTypesOf(e.course)), e.min_runner_version,
+        // the person legs the candidate query's SQL leaves out, as rule `person` refuses them. And
+        // R-BTN-121's (`operatorLegsOf`, B-329): the legs where a ticket's `human-operator` counts.
+        repo, e.id, e.version, JSON.stringify(e.course), JSON.stringify(legNeedsOf(e.course)), JSON.stringify(personLegsOf(e.course)), JSON.stringify(operatorLegsOf(e.course)), JSON.stringify(executorTypesOf(e.course)), e.min_runner_version,
         e.branch_pattern, e.previous_branch_pattern, JSON.stringify(e.facts));
       if (this.rows('DELETE FROM course_refusals WHERE repository_id = ? AND course_id = ? RETURNING course_id', repo, e.id).length) {
         this.c.notifications.closeCore(repo, 'baton.course-refused', e.id);

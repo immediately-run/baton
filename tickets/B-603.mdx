@@ -1,0 +1,62 @@
+---
+id: B-603
+status: available
+topics: [baton, courses]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-603 — The test gate records the exact candidate it tested, so a red default branch can be told from a red PR
+depends_on: []
+description: GitHub's check suites for PR runs carry no base or merge SHA, so a failing check cannot be attributed to the default branch. The test gate records the merge commit it tested, with its base and head, as an immutable fact Baton keeps; B-462 reads it.
+project: baton
+repos: [baton]
+order: 9
+---
+
+**Brief:** the owner, 2026-12-13, in a Claude Code cloud session, answering B-462's `decide-1`
+with "Defer B-462 until both prerequisites exist": B-462 waits on a base-bound landing (B-427)
+and on check evidence bound to the tested candidate, which is this ticket.
+
+**Spec:** [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) (the standard courses: the
+merge preflight and the test gate).
+
+**Depends on:** none.
+
+### What is wrong today
+
+B-462 lets a hold caused by a red default branch lift when the branch recovers. To tell a red
+default branch from a red PR, Baton must know which commit a failing check ran on. GitHub's check
+suites for pull-request runs carry the PR head and null `before_sha`/`after_sha`
+(runs 46667162637 and 46667270007, B-462 round 8), so nothing ties a failure to the merge
+candidate that was tested, and PR associations and logs can change after the fact. B-462's review
+correctly refuses that evidence.
+
+### What to build
+
+1. **Evidence bound to the candidate.** When the test gate runs, it records which exact
+   candidate it tested, as an immutable fact Baton keeps: the merge commit's id, with the base and
+   head ids as its parents. Recording the result on GitHub is not enough on its own.
+2. **A red default branch is recognised** from that record alone: the gate's own test of the
+   default branch's head, under the same command, fails too.
+3. **B-462 builds on it.** Name in this ticket's PR the shape B-462 reads.
+
+### Trust
+
+The evidence is what Baton's own runner recorded, not forge text. A pusher cannot write it.
+
+### Invariants
+
+- No mutable PR association or log text is evidence.
+- A failure is attributed to the default branch only by a test of that branch's exact head.
+
+### Exit criteria
+
+- [ ] A test: a gate run's recorded candidate names the merge commit and its two parents, and
+      cannot be changed afterwards.
+- [ ] A test: a PR that is red while the default branch's head is green is not treated as a red
+      default branch, and the reverse case is.
+- [ ] The scenario named in §15; `npm test` green.
+
+## Status
+
+_filed 2026-12-13._
