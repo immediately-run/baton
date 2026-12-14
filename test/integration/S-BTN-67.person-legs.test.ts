@@ -10,7 +10,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { call as hostCall } from '#host';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
-import documentAnswer from '../../.baton/courses/standard-build-app/schemas/document-answer@1.json';
+import documentAnswer from '../../src/defaults/course-assets/build-app/schemas/document-answer@1.json';
 import { answerPlan } from '../../cli/baton.mjs';
 import { claimItem, course, cutover, Git, keyCall, ORIGIN, placed, putRunnerGrant, register, rows, setAdminKeys, setClock, setHumanKeys, SSH_KEYS, syncToken, tick, withCore } from '../helpers';
 import { makeKey, signedRequest, sshsig, type TestKey } from '../lib/sshKeys';
