@@ -52,8 +52,8 @@ export function checkProposals(pages, open, specified, tested) {
     if (name !== 'scenarios.md') continue;
     const scenarioRows = new Set(lines.map(verificationRow).filter((row) => row?.id.startsWith('S-')).map(({ id }) => id));
     for (const id of scenarioRows) {
-      if (tested.has(id)) problems.push(`${path}: ${id} has a test; keep its row in §15`);
-      if (specified.has(id)) problems.push(`${path}: ${id} already appears in §15; keep only one row`);
+      if (tested.has(id)) problems.push(`${path}: ${id} has a test; move it to its own file, spec/scenarios/${id}.md`);
+      if (specified.has(id)) problems.push(`${path}: ${id} already has its file, spec/scenarios/${id}.md; keep only one definition`);
     }
   }
   return { problems, listing };

@@ -4,7 +4,7 @@ description: "An owner's command that sets a ticket's position, so legs done out
 ---
 # Proposal — the owner's ticket adopt
 
-**Status:** scheduled — [B-120](../../tickets/archive/B-120.mdx)
+**Status:** scheduled — [B-447](../../tickets/B-447.mdx)
 
 It moves into BATON_SPEC §1 (R-BTN-39) when built.
 

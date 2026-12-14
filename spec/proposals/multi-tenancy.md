@@ -47,7 +47,7 @@ tenant its own usage counters only.
 ### Origin and tenant isolation evidence
 
 [B-45](../../tickets/B-45.mdx) builds this untested extension of
-[S-BTN-111 tenant admission](../BATON_SPEC/15-verification.md#scenarios). The existing header
+[S-BTN-111 tenant admission](../scenarios/S-BTN-111.md). The existing header
 test is not evidence for the isolation gate. Exercise two local hosts, on both runtime hosts
 as B-45 requires:
 

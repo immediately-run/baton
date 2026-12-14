@@ -2,7 +2,7 @@
 title: "Proposal: tables and routes of designs not built"
 description: "The tables, columns, routes and wire fields that BATON_SPEC §13 and §14 named for designs Baton does not build yet, grouped by design."
 ---
-**Status:** scheduled — [B-8](../../tickets/archive/B-8.mdx), [B-25](../../tickets/B-25.mdx), [B-38](../../tickets/B-38.mdx), [B-61](../../tickets/B-61.mdx), [B-65](../../tickets/B-65.mdx), [B-73](../../tickets/B-73.mdx), [B-120](../../tickets/archive/B-120.mdx), [B-206](../../tickets/B-206.mdx)
+**Status:** scheduled — [B-25](../../tickets/B-25.mdx), [B-38](../../tickets/B-38.mdx), [B-61](../../tickets/B-61.mdx), [B-65](../../tickets/B-65.mdx), [B-73](../../tickets/B-73.mdx), [B-447](../../tickets/B-447.mdx), [B-206](../../tickets/B-206.mdx)
 
 Its rows move into BATON_SPEC §13 and §14 when built.
 

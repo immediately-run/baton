@@ -46,7 +46,7 @@ describe('proposal inventory (B-298)', () => {
     ]);
   });
 
-  it('rejects scenarios with a named test file, literal test title, or section row', () => {
+  it('rejects scenarios with a named test file, literal test title, or scenario file', () => {
     const tested = proposalScenarioTests(process.cwd(), [
       ['test/unit/example.test.ts', "import { it } from 'vitest'; it('S-BTN-99901: checked', () => {});"],
       ['test/unit/helper.ts', "import { it } from 'vitest'; it('S-BTN-99902: not a test file', () => {});"],
@@ -59,9 +59,9 @@ describe('proposal inventory (B-298)', () => {
       '| S-BTN-99903 in the spec | setup | result |',
     ].join('\n')]]);
     expect(checkProposals(pages, new Set(), new Set(['S-BTN-99903']), tested).problems).toEqual([
-      'spec/proposals/scenarios.md: S-BTN-13 has a test; keep its row in §15',
-      'spec/proposals/scenarios.md: S-BTN-99901 has a test; keep its row in §15',
-      'spec/proposals/scenarios.md: S-BTN-99903 already appears in §15; keep only one row',
+      'spec/proposals/scenarios.md: S-BTN-13 has a test; move it to its own file, spec/scenarios/S-BTN-13.md',
+      'spec/proposals/scenarios.md: S-BTN-99901 has a test; move it to its own file, spec/scenarios/S-BTN-99901.md',
+      'spec/proposals/scenarios.md: S-BTN-99903 already has its file, spec/scenarios/S-BTN-99903.md; keep only one definition',
     ]);
   });
 

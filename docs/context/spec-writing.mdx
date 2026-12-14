@@ -54,11 +54,11 @@ when a ticket needs an owner's ruling, decide it in the spec before building it.
 design is on a proposal page keeps its id in its owning section, with a one-line stub such as
 `Not built: [the design](../proposals/design.md)` instead of rule text.
 
-The PR that builds a design moves the rule text into its owning section and the scenarios and
-gates it makes pass into §15, keeping the ids. Remove those parts from the proposal and delete
+The PR that builds a design moves the rule text into its owning section, each scenario it makes
+pass into its own file under `spec/scenarios/`, and each gate into §15, keeping the ids. Remove those parts from the proposal and delete
 the page if nothing remains. On each proposal's `**Status:**` line list only live builders, or
 say `tickets: none yet`; historical ticket citations belong in the prose. The scenarios page
 also lists builders on its group `Tickets:` lines. `npm run check:spec` checks and prints the
-current proposal inventory. A proposal may cite a scenario already in §15 without redefining
-its row. `npm run check:tickets` flags proposal stubs cited on a live
+current proposal inventory. A proposal may cite a scenario that already has its file without
+redefining it, as a row such as `Deadlines (extends S-BTN-13)`. `npm run check:tickets` flags proposal stubs cited on a live
 ticket's **Spec:** line as advice, not a finding.

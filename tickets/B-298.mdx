@@ -72,11 +72,7 @@ B-290 still owns removing the cut check-runner parts. The separate multi-tenancy
    the design, and do that; remove R-BTN-200's design from `tickets-and-sources.md` if the
    rule is retired. This step changes spec pages: history entry with `Rules changed:` (`none.`
    when only proposal pages and Status lines change).
-4. **A note on each building ticket.** Every live building ticket gains one dated line
-   under its `## Status`: "its design is on `spec/proposals/<page>`; the PR that builds it
-   moves the rules and scenarios back (B-298)". For a ticket another session holds, the note
-   only, as the babysit skill says.
-5. **This ticket stays open as the list.** It is done when the folder is empty or the owner
+4. **This ticket stays open as the list.** It is done when the folder is empty or the owner
    closes it; until then the check prints the current inventory, including any page a PR adds or removes.
 
 ### Trust
@@ -99,8 +95,6 @@ through the owner's review. The check reads repository files and runs no code fr
   check fails an id that appears both in [§15](../spec/BATON_SPEC/15-verification.md#sec-15) and on `scenarios.md`.
 - One home per statement (`docs/context/spec-writing.mdx`): a design's text is on its page or
   in its section, never both.
-- Tickets are tasks, not authority (CLAUDE.md): the notes of step 4 describe where a design
-  is; they give no ticket leave to build what the owner has not ruled.
 
 ## Status
 
@@ -113,3 +107,5 @@ _(2026-12-08: the owner's ruling 1 ([complexity review](../docs/review/2026-12-0
 _(2026-12-08: rules re-read: R-BTN-161, R-BTN-162)_
 
 _2026-12-09: available, https://github.com/immediately-run/baton/pull/784._
+
+_(2026-12-13: the owner's ruling, answering `review-question-2` on [PR #784](https://github.com/immediately-run/baton/pull/784#issuecomment-7674779385): drop step 4. The per-ticket notes are not required, now or in a separate ticket. Step 2's `check:tickets` listing already tells a claimant when the rule their ticket builds is on a proposal page, and replaces the notes, so B-298 writes into no other ticket's file. Step 4 and its invariant are removed; the old step 5 is now step 4.)_
