@@ -688,23 +688,34 @@ describe('S-BTN-383: standard protocol', () => {
     expect(result.messages.filter((m) => m.ruleId === 'baton/protocol-access').map((m) => m.line)).toEqual([3, 4, 5, 8, 10, 12, 13, 17, 18, 21, 22, 24]);
   });
 
-  it('ships the computed needs and stamps in the built-ins and both kinds of rendered trees', () => {
-    for (const b of BUILT_INS) {
-      for (const dir of [`standard-${b.id}`, ...(b.id === 'create-pr' ? [b.id] : [])]) {
-        const path = join(import.meta.dirname, '../../.baton/courses', dir);
-        const graph = graphOf(JSON.parse(readFileSync(join(path, 'course.json'), 'utf8')));
-        for (const leg of graph.legs.keys()) {
-          if (!b.legs[leg]) continue;
-          const ids = legProtocolIds(b.id, leg);
-          expect(readScriptStamp(join(path, 'legs', `${leg}.mjs`))).toEqual([...new Set(ids)].sort());
-          expect(protocolStamp(ids).startsWith('// baton-protocol:')).toBe(true);
-          const { capabilities, unknown } = protocolNeeds(ids);
-          expect(unknown).toEqual([]);
-          for (const def of [graph.legs.get(leg), graphOf(b.course).legs.get(leg)]) {
-            expect(def?.requires.filter((cap) => /^runner:(std|result|channel|ctx):/.test(cap))).toEqual(capabilities);
+  it('ships the computed needs and stamps in the built-ins and both kinds of rendered trees', async () => {
+    // The generated bundles are rendered here, not read from .baton/courses/: a ticket PR leaves
+    // the committed ones alone and the refresh PR lands them (B-598). Baton's own create-pr
+    // course file is hand-kept, so it is read where it is committed.
+    const root = mkdtempSync(join(tmpdir(), 'baton-protocol-stamps-'));
+    try {
+      await writeStandardSources(root);
+      for (const b of BUILT_INS) {
+        for (const dir of [`standard-${b.id}`, ...(b.id === 'create-pr' ? [b.id] : [])]) {
+          const path = join(root, '.baton/courses', dir);
+          const committed = join(import.meta.dirname, '../../.baton/courses', dir);
+          const courseFile = join(dir === b.id ? committed : path, 'course.json');
+          const graph = graphOf(JSON.parse(readFileSync(courseFile, 'utf8')));
+          for (const leg of graph.legs.keys()) {
+            if (!b.legs[leg]) continue;
+            const ids = legProtocolIds(b.id, leg);
+            expect(readScriptStamp(join(path, 'legs', `${leg}.mjs`))).toEqual([...new Set(ids)].sort());
+            expect(protocolStamp(ids).startsWith('// baton-protocol:')).toBe(true);
+            const { capabilities, unknown } = protocolNeeds(ids);
+            expect(unknown).toEqual([]);
+            for (const def of [graph.legs.get(leg), graphOf(b.course).legs.get(leg)]) {
+              expect(def?.requires.filter((cap) => /^runner:(std|result|channel|ctx):/.test(cap))).toEqual(capabilities);
+            }
           }
         }
       }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
-  });
+  }, 120_000);
 });
