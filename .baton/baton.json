@@ -22,7 +22,7 @@
     {
       "id": "create-pr",
       "version": 7,
-      "source": "github/immediately-run/baton/3accd89015822eb2cc315c442153141d6fe9125d/standard-create-pr",
+      "source": "github/immediately-run/baton/d1769241d98382ea14a05e2b375df11982354b32/standard-create-pr",
       "test_rerun": {
         "timeout": "Test timed out in \\d+ms"
       }
