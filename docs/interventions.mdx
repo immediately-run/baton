@@ -6730,3 +6730,11 @@ session's commands since 00:00 with this log and with GitHub.
   - **B-57:** a note on #875 asks for a longer limit on that hook; condition 1904 answered `retry`.
 - **Autonomous handling:** the server should refuse an answer that has no question id, or store one that the schema accepts, and repair the ones it has stored.
 - **Lesson for the supervisor:** do not answer a person's leg while `question_id` is null. Wait for the sync that names the question.
+
+## 2026-12-15 00:15 — B-57 retried again: main has moved, so the gate runs without a fix
+
+- **Host:** bering
+- **Ticket:** B-57 (#875)
+- **Why it was needed:** the retried fix ran the full suite green on the branch and on main, kept the hook's limit as it was, pushed nothing, and was held as `blocked` at 00:06 (condition 1907).
+- **Resolution:** 1907 answered `retry`. Main moved to e59ebeaf3 since the red run, so B-495's rule applies: a fix whose merge candidate changed goes straight to a retest, with no agent.
+- **Autonomous handling:** a fix that shows its red was the host's should be able to ask for a retest itself.
