@@ -6639,3 +6639,13 @@ session's commands since 00:00 with this log and with GitHub.
 - **Resolution:** tested the revert here (clean, and exactly the tree before #714), and left it to the owner's other session, which opened #910. It merged at 12:18 (8dc87087e). The sync succeeded, and at 12:20 the blocked tickets read here were ready again. Nothing was answered in Baton.
 - **Left over:** B-513 is closed at `merged` although its change is reverted. Trying again needs a new ticket, after both hosts provide the two capabilities.
 - **Autonomous handling:** a course change whose legs no live runner could claim should be refused before it merges; no ticket yet.
+
+## 2026-12-14 14:50 — the bundle check downloads packages in every test run; two tickets out of review rounds
+
+- **Host:** bering, vltava2
+- **Tickets:** B-549 (#796), B-609, B-514 (#703), B-505 (#715)
+- **Why it was needed:** B-549's run-tests ended red at 13:55 because `npm ci`, started by B-598's bundle check, timed out on the network inside the sandbox.
+- **Found:** on main at fda24e986 the check passes, but main's bundles are stale by 57 files since the sources moved on. It builds four commits and runs `npm ci` for three of them (44 s here with a warm cache). Every test run now repeats that, depends on the npm registry, and has a limit of 180 s. Each merge that changes the sources can add another build.
+- **Resolution:** none yet. B-609 covers the check's length, and the owner is asked to expedite it. The refresh that would clear the stale files has to wait for the CLI update.
+- **Waiting on the owner:** B-514 stopped on `review-rounds-8` and B-505 on `review-rounds-10`. Neither is answered.
+- **Seen:** main's deploy of 2bcf917ac failed in its tests (the SQL allowlist had an unused entry). Main at fda24e986 passes that test file; #788 changed the list.
