@@ -10,7 +10,7 @@ import { isForge } from './forges';
 // own table to that list in its PR (conditions B-55, `ticket_timers` B-61/B-63, the outbox
 // B-64, check runners B-5, MCP keys B-25, registration tokens and instance settings B-8/B-46).
 import { BatonError } from './http';
-import { canonicalJson, checkFloorGuarantees, checkFloorName, PRESETS, sha256HexSync, validateImportedPolicyDocument, type Policies } from './policy';
+import { canonicalJson, checkFloorGuarantees, checkFloorName, PRESETS, projectPolicyKnobs, sha256HexSync, validateImportedPolicyDocument, type Policies } from './policy';
 import { parseSshKey } from './auth';
 import { checkInstanceSettings } from './instanceSettings';
 import { logEvent } from './db';
@@ -116,11 +116,11 @@ async function validatePolicySections(sections: OwnerStateExport['sections'], ad
     const repo = repos.get(row.repository_id);
     if (!repo || repo.retired_at != null) bad('repository_policies row', 'must name an imported live repository');
     if (!instant(row.version) || row.version === 0 || !instant(row.at) || !str(row.changed_by) || !row.changed_by
-      || (row.approver !== null && !str(row.approver)) || (row.preset !== null && (!str(row.preset) || !Object.hasOwn(PRESETS, row.preset)))) {
+      || (row.approver !== null && !str(row.approver)) || (row.preset !== null && (!str(row.preset) || (row.preset !== 'protected-signed' && !Object.hasOwn(PRESETS, row.preset))))) {
       bad('repository_policies row', 'invalid version or audit fields');
     }
     const doc = storedJson(row.policy_json, 'repository_policies.policy_json');
-    validateImportedPolicyDocument(doc, repo!.forge as Forge);
+    validateImportedPolicyDocument(projectPolicyKnobs(doc), repo!.forge as Forge);
     // Hash the stored document, not the validator's normalized result: old versions are immutable.
     if (row.hash !== sha256HexSync(canonicalJson(doc))) bad('repository_policies.hash', 'does not match its policy document');
   }
@@ -500,7 +500,7 @@ export class OwnerState {
     // Use the write path's authority facts, without a live protection report. A failing
     // floor rolls back the entire import, including the policy and the pending rows.
     for (const repository of new Set((b.sections.policy_floors ?? []).map((row) => String(row.repository_id)))) {
-      const holds = this.c.policies.guaranteesFor(repository, false);
+      const holds = this.c.policies.legacyGuaranteesFor(repository);
       for (const floor of this.c.policies.floors(repository)) {
         for (const guarantee of floor.guarantees) {
           if (!holds[guarantee as keyof typeof holds]) {
@@ -521,6 +521,8 @@ export class OwnerState {
     const floor = Math.max(Number(b.events_seq) || 0, this.rows<{ n: number }>('SELECT COALESCE(MAX(seq), 0) AS n FROM events')[0].n);
     logEvent(this.c.store, this.c.now(), 'imported', actor, { events_seq: b.events_seq, origin: b.origin }, null, null, null);
     this.c.store.exec('UPDATE events SET seq = ? WHERE seq = (SELECT MAX(seq) FROM events)', Math.max(floor, 1));
+    // The first board post with a source declaration retries legacy policy conversion.
+    // The export intentionally does not carry the cached source kind.
     if (typeof b.exported_at === 'number' && b.exported_at > 0) this.setSetting('sign_created_floor', String(b.exported_at));
     return { ok: true };
   }
