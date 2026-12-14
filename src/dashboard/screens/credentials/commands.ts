@@ -28,12 +28,12 @@ export const COMMANDS = {
   seedOwnerAdd: { line: 'baton admin repo set <repository> --add-owner-key <public key>', role: 'admin', argv: ['repo', 'set', 'docs', '--add-owner-key', KEY] },
   // A sync key is the registry's: an administrator's key adds and removes it.
   syncKeyAdd: { line: 'baton admin repo set <repository> --add-sync-key <public key>', role: 'admin', argv: ['repo', 'set', 'docs', '--add-sync-key', KEY] },
-  mirrorKeyAdd: { line: 'baton admin repo set <repository> --add-mirror-key <public key>', role: 'admin', argv: ['repo', 'set', 'docs', '--add-mirror-key', KEY] },
   syncKeyRemove: { line: 'baton admin repo set <repository> --remove-sync-key <fingerprint>', role: 'admin', argv: ['repo', 'set', 'docs', '--remove-sync-key', 'SHA256:abc'] },
   // ── governance ──
   policySet: { line: 'baton owner policy set <repository> <file> --base <version>', role: 'owner', argv: null },
   policyApply: { line: 'baton owner policy apply <repository> <preset> --base <version>', role: 'owner', argv: null },
-  policyFloorAdd: { line: 'baton owner policy floor add <repository> <name> --guarantees <a,b>', role: 'owner', argv: null },
+  policyFloorAdd: { line: 'baton owner policy floor add <repository> <guarantee> --base <version>', role: 'owner', argv: null },
+  policyFloorLegacyRemove: { line: 'baton owner policy floor legacy-remove <repository> <name>', role: 'owner', argv: null },
   settingsSet: { line: 'baton owner settings <repository> [--retry-first-s <seconds> --retry-factor <n> --retry-cap-s <seconds> --max-failed <n>] [--transcript-repos <a,b>] [--code-repos <a,b>] [--pushers (login|id)[@host],…] [--remind-after-s <duration>] [--require-signed-control]', role: 'owner', argv: ['settings', 'docs', '--retry-first-s', '60', '--retry-factor', '5', '--retry-cap-s', '300', '--max-failed', '3', '--transcript-repos', 'a/b', '--code-repos', 'example-org/app', '--pushers', 'octocat@github.com', '--remind-after-s', '1h', '--require-signed-control'] },
   registrySet: { line: 'baton admin repo set <repository> [--weight <n>]', role: 'admin', argv: ['repo', 'set', 'docs', '--weight', '2'] },
   barAdd: { line: 'baton owner bar <repository> --course <course> --tag <tag> --applies <claim|claim+advance> --reason <reason> [--legs <a,b>] [--starts-at <time>] [--ends-at <time>] [--release-holders]', role: 'owner', argv: ['bar', 'docs', '--course', 'c', '--tag', 't', '--applies', 'claim', '--reason', 'r', '--legs', 'a,b', '--starts-at', '2026-01-01T00:00:00Z', '--ends-at', '2026-01-02T00:00:00Z', '--release-holders'] },

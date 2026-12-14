@@ -1,0 +1,44 @@
+---
+id: B-484
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: B-484 — Sync and enforce the repository roster
+description: Sync and enforce the repository roster.
+depends_on: [B-371, B-452]
+parent: B-371
+order: 270
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+---
+
+**Spec:** [R-BTN-66](../spec/BATON_SPEC/01-what-baton-is.md), [R-BTN-110](../spec/BATON_SPEC/05-courses.md#sec-5-5) and [R-BTN-181](../spec/BATON_SPEC/12-security.md#sec-12-8).
+
+### What to build
+
+Teach the sync to publish std:roster@1 from the configured source. Wire roster checks into the person sign-in admission and the course.start and session-claim boundaries when those surfaces are built. Land the roster read before enabling forge admission; coordinate with B-483.
+
+### Verification
+
+S-BTN-181 and S-BTN-321 extensions: test both sources, immutable IDs, plain git, forged writer refusal, source mismatch, changed membership, and the 24-hour boundary; reject starts, claims and renewals on stale rosters but leave key-role sessions unaffected.
+
+### Exit criteria
+
+- The named rule's new behavior passes the listed cases on both hosts where applicable.
+- Existing role, repository and proof boundaries still pass their regression tests.
+- Update the corresponding spec statuses and regenerate the spec index.
+
+### Trust
+
+- The arena owner's authenticated setting chooses the roster source; neither ticket text nor repository configuration can choose it. The sync reads membership from the forge and posts immutable account IDs. Verify the attestation's writer against the arena's configured sync key or CI identity, or the policy-admitted plain-git service. Check the source, host and freshness before using it. A credential permitted to post a board is not thereby a roster writer (security model reach 7).
+
+### Invariants
+
+- A person confers no role. Roles remain on keys; Baton keeps no groups.
+- A notification neither authorizes an answer nor advances a ticket.
+
+## Status
+
+_filed 2026-12-04._

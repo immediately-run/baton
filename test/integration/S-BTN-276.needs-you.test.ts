@@ -66,7 +66,7 @@ describe('S-BTN-276 what waits on a person (B-195, B-219)', () => {
     }
     // The word is the write's own rule: the owner key's answer is accepted…
     // …and under `inputs.answers: attestation` an owner key's no longer counts, and the read says so.
-    const policy = { ...COOPERATIVE, inputs: { ...COOPERATIVE.inputs, answers: 'attestation' } };
+    const policy = { ...COOPERATIVE, attestations: { ...COOPERATIVE.attestations, 'std:decision@1': ['human'] } };
     const put = await keyCall(f.owner, '/v1/owner/docs/policy', { base_version: 1, policy }, 'PUT');
     expect([put.status, put.json.code]).toEqual([200, undefined]);
     const strict = await readAs(f.owner, '/v1/repositories/docs/needs-you');
@@ -82,7 +82,7 @@ describe('S-BTN-276 what waits on a person (B-195, B-219)', () => {
     const docs = await readSession(f.cookie, '/v1/repositories/docs/needs-you');
     expect(docs.json.listings.held_items).toEqual([expect.objectContaining({ ticket_id: 'docs:A' })]);
     expect(Object.keys(docs.json.listings).sort()).toEqual(['adoptions', 'awaiting_sync', 'bars_mismatch', 'course_changed', 'courses_refused', 'fence_pending', 'forge_secret_missing', 'held_items',
-      'mirror_late', 'no_owner_channel', 'policy', 'pool_unclaimed', 'prerequisite_issues', 'scope', 'stale_skills', 'sync_control_changes', 'sync_lapses', 'sync_late', 'unacknowledged_releases', 'unconfirmed', 'unsigned_control']);
+      'no_owner_channel', 'policy', 'pool_unclaimed', 'prerequisite_issues', 'scope', 'stale_skills', 'sync_control_changes', 'sync_lapses', 'sync_late', 'unacknowledged_releases', 'unconfirmed', 'unsigned_control']);
     expect(docs.json.elsewhere).toEqual(['keys', 'capacity', 'stale_clients', 'stale_skills_no_course']);
     const ops = await readSession(f.cookie, '/v1/repositories/ops/needs-you');
     expect(ops.json.listings.held_items).toEqual([]);

@@ -276,7 +276,7 @@ it('S-BTN-72: attestation-only policy refuses ordinary owners and admits signed 
   await setHumanKeys(human);
   const { json: { version, policy } } = await keyCall(owner, '/v1/repositories/docs/policy', undefined, 'GET');
   expect((await keyCall(owner, '/v1/owner/docs/policy', {
-    base_version: version, policy: { ...policy, inputs: { ...policy.inputs, answers: 'attestation' } },
+    base_version: version, policy: { ...policy, attestations: { ...policy.attestations, 'std:decision@1': ['human'] } },
   }, 'PUT')).status).toBe(200);
   const route = '/v1/owner/docs/tickets/T/needs/met';
   const ack = { index: 1, text };

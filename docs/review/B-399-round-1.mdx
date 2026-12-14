@@ -1,0 +1,14 @@
+---
+title: B-399 review round 1
+description: Disposition of the runner heartbeat, scope audit, and trace replay findings for B-399.
+---
+
+Reviewed [Baton #645](https://github.com/immediately-run/baton/pull/645) at `f17d1f1beb0b2b978376063755913768ad1d80ac`
+([review](https://github.com/immediately-run/baton/pull/645#pullrequestreview-6320250912),
+[changes verdict](https://github.com/immediately-run/baton/pull/645#issuecomment-7673706953)).
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: a timeout hand-off stops the shared heartbeat](https://github.com/immediately-run/baton/pull/645#discussion_r4904458142) | Fixed. A parked end with a live hand-off retries independently of the heartbeat, with at most one retry in flight per claim. S-BTN-52 holds a hand-off open while a heartbeat still carries another claim. |
+| [Blocking: the timeout replacement omits the hand-off's writes](https://github.com/immediately-run/baton/pull/645#discussion_r4904458149) | Fixed. The post-hook scope audit keeps the earlier report and its overflow count, adds the hand-off actions, and carries the combined report on every replacement send. |
+| [Blocking exit criterion: S-BTN-52 traces do not replay whole](https://github.com/immediately-run/baton/pull/645#discussion_r4904458153) | Not fixed in this PR. The same nine deadline traces replayed against the PR and clean `main` at `3accd89015822eb2cc315c442153141d6fe9125d` are rejected on both, including `QNT404` for `NEEDS` and the early-finish board change at advance. The base needs a separate repair before the whole-trace criterion can pass. |

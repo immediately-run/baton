@@ -1,11 +1,28 @@
 import type { BatonCore } from '../baton';
 import { BatonError, json, readJson } from '../http';
-import { checkRepositoryId } from '../validate';
+import { checkRepositoryId, checkRepositoryPurge } from '../validate';
 import { stateView } from '../views';
 import { pathSegment } from './kit';
-import type { PersonPrincipal } from './principal';
+import { authenticated, type PersonPrincipal } from './principal';
+import { purgeRetiredRepository } from '../repositoryPurge';
 
-type AdminCore = Parameters<typeof stateView>[0] & Pick<BatonCore, 'ownerState' | 'store' | 'flushDispatch' | 'admin'>;
+type AdminCore = Parameters<typeof stateView>[0] & Pick<BatonCore, 'ownerState' | 'store' | 'admin'>;
+
+export async function purgeRoute(core: BatonCore, req: Request): Promise<Response> {
+  const admins = await core.admin.adminFingerprints();
+  // This action accepts only an administrator's credential, never a dashboard session.
+  const { req: verified } = await authenticated(core, req, (fp) => admins.get(fp) ?? null).catch((e: unknown) => {
+    if (e instanceof BatonError && e.code === 'unauthenticated') {
+      throw new BatonError('forbidden', 'an administrator’s key is required (R-BTN-57)');
+    }
+    throw e;
+  });
+  const id = checkRepositoryPurge(await readJson(verified));
+  const now = core.now();
+  purgeRetiredRepository(core.store, id, now);
+  core.deprecated.forgetSighting(now, `api:${id}`, 'route.repositories');
+  return json({ ok: true });
+}
 
 export async function adminRoute(core: AdminCore, req: Request, url: URL, principal: PersonPrincipal): Promise<Response | null> {
   const { cred: fp, administrator } = principal;
@@ -44,17 +61,7 @@ export async function adminRoute(core: AdminCore, req: Request, url: URL, princi
   // administrator drives the move through it.
   if (m === 'POST' && p === '/v1/admin/freeze') return json(core.store.transaction(() => core.ownerState.freeze(actor)));
   if (m === 'POST' && p === '/v1/admin/unfreeze') return json(core.store.transaction(() => core.ownerState.unfreeze(actor)));
-  if (m === 'POST' && p === '/v1/admin/seal') {
-    // §4.8: a refused seal still dispatches the lagging mirrors' workflows (R-BTN-94) — the
-    // dispatch the seal asked for goes out with the refusal, so the mirrors catch up and the
-    // administrator can seal once they have.
-    try {
-      return json(core.store.transaction(() => core.ownerState.seal(actor)));
-    } catch (e) {
-      if (e instanceof BatonError) core.flushDispatch();
-      throw e;
-    }
-  }
+  if (m === 'POST' && p === '/v1/admin/seal') return json(core.store.transaction(() => core.ownerState.seal(actor)));
   if (m === 'GET' && p === '/v1/admin/export') return json(core.ownerState.export(url.searchParams.get('with_history') === '1'));
   if (m === 'POST' && p === '/v1/admin/import') {
     const b = await body();

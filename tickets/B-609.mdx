@@ -1,0 +1,86 @@
+---
+id: B-609
+status: available
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-609 — The course-bundle check ends cleanly on old history and within a bound
+depends_on: []
+order: 1116
+project: baton
+description: The check B-598 added crashes on commits of main older than the generator it calls, and walks history without a bound. It should stop there, report the edited files and name the remedy.
+---
+
+**Brief:** the owner, 2026-12-14, in a Claude Code session on bering, approved filing a ticket for
+the crash and the slowness of the course-bundle check that B-598 added.
+
+**Spec:** [BATON_SPEC §15](../spec/BATON_SPEC/15-verification.md#sec-15)
+([S-BTN-105](../spec/BATON_SPEC/15-verification.md#scenarios), whose case "committed course bundles
+may be stale but not hand-edited" runs the check).
+
+**Depends on:** none. **Related:** [B-598](B-598.mdx) (the check and the refresh PR), B-607.
+
+### What happens now
+
+B-598 ([#903](https://github.com/immediately-run/baton/pull/903)) merged on 2026-12-14 at 07:30 CET.
+`node scripts/write-standard-sources.mjs --check` reports a committed bundle as stale when it equals
+a build of some commit on `main`, and as edited when it equals none. To decide, `checkBundles` in
+`scripts/lib/standardSourceHistory.mjs` builds the commits of `main` one by one, newest first.
+
+A ticket branch that carries its own regenerated bundles, merged with a newer `main`, usually equals
+no such build. The walk then goes all the way back, and two things go wrong.
+
+1. **It crashes.** Before [#787](https://github.com/immediately-run/baton/pull/787)
+   (2026-12-09 18:10 CET) `writeStandardSources` in `src/defaults/stubs.ts` takes no destination and
+   writes into its own checkout. `generate` then lists an output directory that does not exist and
+   throws `ENOENT … scandir '/tmp/baton-bundle-history-…/generated'`. The output names no file and
+   no remedy.
+2. **It is slow.** With the crash patched out, the walk had tried 67 commits and not finished when it
+   was stopped after 400 seconds.
+
+Seen on bering on 2026-12-14 with #832 merged with `main` at `00febadb6`: the crash came at
+`e57bd39ba`, the 18th commit tried, after 2 minutes 40 seconds. With `main`'s `.baton/courses` on the
+same branch, the check passed. Four tickets went red on this one test that morning: B-583, B-514,
+B-587 and B-504.
+
+### What to build
+
+1. **The walk stops where it can no longer build.** A commit whose generator takes no destination is
+   the end of the usable history, not an error. Files still unmatched there are reported as edited.
+2. **The walk has a bound.** Choose one and say why in the PR: a number of commits, a time, or the
+   newest commits that changed the bundle inputs. The whole check stays well inside the test's own
+   time limit, with room for a loaded host.
+3. **The report says what to do.** For each edited file it names the path, and once it says that a
+   ticket branch takes the default branch's bytes and that the refresh PR carries new bundles.
+4. **Any other failure to build a commit** still fails the check, and names the commit.
+
+While there, check how `--refresh-pr` updates a refresh that is already open. It runs `gh pr edit`,
+which failed on bering on 2026-12-14 with GitHub's "Projects (classic) is being deprecated" error; a
+REST call to the pull request worked.
+
+### Trust
+
+No new input. The check reads the branch's committed files and the fetched history of the default
+branch, and runs the generator of commits that already landed there, as it does today.
+
+### Invariants
+
+- R-BTN-131: bundles reach runners only from the default branch. This changes how drift is
+  reported, not what a runner reads.
+- The check never passes a file it could not match: reaching the end of the usable history or the
+  bound reports it as edited.
+- The check writes nothing to the checkout it runs in.
+
+### Done when
+
+- A test with a history that reaches past the generator's change gets "edited" findings and no
+  exception.
+- A test shows that the walk stops at its bound.
+- The message names the files and the remedy.
+- `--refresh-pr` updates an open refresh without `gh pr edit`, or the PR shows that the error does not
+  stop it.
+
+## Status
+
+_filed 2026-12-14._

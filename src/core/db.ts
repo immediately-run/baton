@@ -4,13 +4,26 @@
 import type { Row, SqlValue, Store } from './ports';
 import { repositoryOf } from './validate';
 
+// Combine two candidates, not all event rows: the live table's indexed maximum and the
+// watermark left by an arena purge (R-BTN-47, S-BTN-431).
+const EVENT_HEAD = `SELECT COALESCE(MAX(seq), 0) FROM (
+  SELECT MAX(seq) AS seq FROM events
+  UNION ALL
+  SELECT CAST(value AS INTEGER) FROM baton_settings WHERE key = 'purged_event_head'
+) AS event_heads`;
+
+export function eventHead(sql: Store): number {
+  return sql.exec<{ seq: number }>(`SELECT (${EVENT_HEAD}) AS seq`).toArray()[0].seq;
+}
+
 /** Append to the event log (§4): the one place an event row is written. An event about a
  *  ticket belongs to the ticket's repository (its qualified id says which, R-BTN-47); a
  *  repository's own events (a snapshot, a cutover) name it; instance events have none. */
 export function logEvent(sql: Store, at: number, kind: string, actor: string, detail: unknown, ticketId: string | null = null, claimId: number | null = null,
   repositoryId: string | null = ticketId ? repositoryOf(ticketId) : null) {
-  sql.exec('INSERT INTO events (at, kind, ticket_id, claim_id, actor, detail_json, repository_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    at, kind, ticketId, claimId, actor, JSON.stringify(detail), repositoryId);
+  sql.exec(`INSERT INTO events (at, kind, actor, ticket_id, claim_id, detail_json, repository_id, seq)
+    VALUES (?, ?, ?, ?, ?, ?, ?, (${EVENT_HEAD}) + 1)`,
+    at, kind, actor, ticketId, claimId, JSON.stringify(detail), repositoryId);
 }
 
 /** `bytes` random bytes as hex: a claim's 6-hex nonce, a legacy runner's unusable secret hash. */

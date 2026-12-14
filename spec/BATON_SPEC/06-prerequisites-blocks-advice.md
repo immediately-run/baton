@@ -9,12 +9,11 @@ not" from that index, gates claims on the blocks safety needs, and advises on th
 
 Not built, each a design its rule below still states:
 
-- R-BTN-75: the `retry` kind and the `found`, `provisional` and `binds` columns of
+- R-BTN-75: the `retry` kind and the `found` and `provisional` columns of
   `ticket_blocks`. A backoff is a stored `retry_after`, which rule 10 reads.
 - R-BTN-126: the `ticket` blocked end, `LegError`'s prerequisite option and `baton leg release
   --blocked`. A `released:blocked` end names a `capability` and nothing else.
 - §6.6: rule 13, the `trusted` rule and the `wip-bound` flag.
-- `requires.attestations` ([security proposal](../proposals/security.md)).
 
 ### 6.1 Prerequisites
 
@@ -29,6 +28,7 @@ Not built, each a design its rule below still states:
   | `capability` | the leg's `requires.capabilities`; the ticket's posted `requires` clause (every leg); a `run` verdict's `requires` (that run, R-BTN-174) | the runner declares each and is granted it (rule 4, R-BTN-174) | the capability | `no-live-runner`; with `runner=me`, `not-declared` or `not-granted`; `full`, with the claims holding the seats where the asker may see them (R-BTN-178) |
   | `retry` | the leg's `retry` policy (R-BTN-122) | `retry_after` has passed | the leg; `until` = `retry_after` | `backing-off`, with `until` and `attempt: <n> of <max>` |
   | time | `not_before` (R-BTN-89) | Baton's clock passes it | no block: a stored `waiting` state | `time`, with `not_before`, under `other` |
+  | `attestation` | `requires.attestations` | R-BTN-181 | type and requirement ordinal | R-BTN-181 |
   | `condition` | core, raising `baton.no-progress` or `baton.dependency` on the whole ticket (R-BTN-163) | an owner resolved it, or its cause ended | the condition's id | the condition's type, with its restarts |
 
   ```json
@@ -192,7 +192,8 @@ Not built, each a design its rule below still states:
   - **Drawn as an edge.** Every course view (**Courses**, a ticket's path, `baton leg why`)
     draws each leg as an edge in one state — `ready`, `running`, `blocked` (each unmet
     prerequisite's kind, `since`, `until`, `found`), `backing-off` or `not-queued` — never as a
-    station, in colour and a text label (§11).
+    station, in colour and a text label (§11). In the course graph, a check tag is another
+    rendering of that same leg and state (R-BTN-69).
 
 - **Asking about blocks** (R-BTN-75).
   - `GET /v1/repositories/{repository}/tickets/{ticket}/blocks[?runner=me]` → `{blocked,
@@ -291,16 +292,20 @@ Not built, each a design its rule below still states:
     leg, its previous answer stays in history and does not close the new question. The entry
     also offers `park`, which holds the ticket (R-BTN-12; not built, B-544).
   - **A question from a leg's output.** A person's leg may declare `"question_from"`, a list of
-    `{"output": <name>, "option"?: <id>}`, each `option` one of its own `options`. When the leg
-    becomes the queued leg, Baton builds its question from the first entry whose output the run
-    whose arrival placed the ticket at its station returned inline (R-BTN-108), of schema
+    `{"leg": <producing runner leg>, "output": <name>, "option"?: <id>, "scoped_option"?: <id>}`.
+    An older entry without a `leg` is inert. When the person leg becomes queued, Baton builds
+    its question from the first entry matching the arrival run's recorded leg and an output it
+    returned inline (R-BTN-108), of schema
     `std:review-question@1` for an entry with an `option` and `std:owner-question@1` for one
     without. The output's `finding` and `question` are the question's text. An entry with an
     `option` replaces that option with one option per entry of the output's `options`,
     `<option>-<i>` (from 1), each reaching the named option's outcome, granting what it `grants`
     (R-BTN-63), and shown with the entry's
-    text, the output's `recommended` entry marked; one without leaves the leg's own options. The
-    leg's text never adds an option or chooses an outcome: the course does. When that run
+    text, the output's `recommended` entry marked. A `scoped_option` entry instead uses
+    `std:head-question@1` and requires `answer_source: person`. It names a declared option shown
+    and accepted only for that inline question. The applied answer's `ref` names the output and
+    run and includes the SHA-256 digest of the sorted head list serialized as JSON. The leg's
+    text never adds an option or chooses an outcome: the course does. When that run
     returned none of the named outputs inline in its schema, Baton builds no question from it.
   - **Which question.** A queued person's leg has at most one question, the first that applies:
     the `detail` of the end whose `error.needs-person` queued the leg (R-BTN-195); the one Baton
@@ -342,7 +347,8 @@ Not built, each a design its rule below still states:
     (R-BTN-39).
   - A leg never waits on a delivery, only on an effect: an answer attested in Baton, an answer in
     git the sync reads, or a forge effect. How a person learns of the question is a
-    delivery runner's (R-BTN-163), never core's.
+    deliverer's (R-BTN-163, R-BTN-209), never core's. The leg's `asks` is authority to
+    answer, not destination routing.
 
 ### 6.5 Waiting for a time
 
@@ -557,8 +563,7 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
 
 - **R-BTN-12 (expedite and hold).** `status: partly B-75` A ticket is expedited when its snapshot carries `EXPEDITE`
   or its override says so; the override stays until an owner clears it, whatever later snapshots
-  show. The mirror writes the tag, and for a hold a Status note, never a status (legacy, removed
-  with its code, R-BTN-193).
+  show.
   - A **hold** means "do not hand this ticket out" (rule 3), with `hold_reason` `owner`,
     `mcp:<name>`, `parked` (R-BTN-163), `attempts-exhausted` or `non-retryable:<class>`
     (R-BTN-122). The dashboard's **Cancel** sets a hold and
