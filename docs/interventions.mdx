@@ -6693,3 +6693,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Tickets:** B-583 (#832), B-587 (#834)
 - **Why it was needed:** both were held after a merge leg that ended for a reason outside their code (entries of 18:50 and 19:05). B-549's merge at 19:20 moved main, so the next leg of both is run-tests.
 - **Resolution:** conditions 1896 and 1898 answered `retry`. A test run cannot race the merge leg that is running (B-370), so neither had to wait for it. B-587 conflicts with main in the peer's test merge, so it should go to a fix.
+
+## 2026-12-14 19:45 — four PRs red on `check:spec` after B-549 landed
+
+- **Host:** bering, vltava2
+- **Tickets:** B-609 (#916), B-189 (#873), B-504 (#716), B-427 (#699)
+- **Why it was needed:** CI on all four stops at `S-BTN-20 adds to the pending list without a ticket`. The check compares a branch with the current main, and #796 removed S-BTN-20 from the pending list at 19:20. Found by vltava2's supervisor; reproduced here on #916: red alone, green with main merged.
+- **Resolution:** the cause and the remedy posted on the four PRs, so that a fix leg merges main and does not edit the scenario by hand.
+- **Autonomous handling:** compare with the merge base, not with the tip of main. The deploy of 2bcf917ac failed on a similar race (the SQL allowlist).
