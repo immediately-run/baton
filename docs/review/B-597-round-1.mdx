@@ -1,0 +1,11 @@
+---
+title: B-597 review round 1
+description: Findings and fixes for the versioned policy floors and legacy projection.
+---
+
+[Review round 1](https://github.com/immediately-run/baton/pull/864#pullrequestreview-6314936763)
+reviewed `baabb66539aa7b094ff88ef9911428865bf0c839`. Verdict: changes requested.
+
+- [Blocking: named legacy floors dropped](https://github.com/immediately-run/baton/pull/864#discussion_r4900212024). Fixed: refuse projection when a row names either of B-189's still-enforced guarantees. S-BTN-190 checks that a standalone `no-runner-lands` floor still releases and blocks claims after upgrade.
+- [Blocking: source kind lost on restore](https://github.com/immediately-run/baton/pull/864#discussion_r4900212028). Fixed: defer source-dependent projection until an accepted board post declares the source. The export/import regression checks that both custom and markdown arenas rebuild their board, and then refuse or project as appropriate.
+- [Should-fix: named floors hidden](https://github.com/immediately-run/baton/pull/864#discussion_r4900212030). Fixed: the read and dashboard distinguish the native floor list from named rows, with each row's removal gate and live status.
