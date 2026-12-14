@@ -384,7 +384,7 @@ describe('S-BTN-43 a repository with no course code', () => {
     await recordedReviews(approved[1]);
     repo.facts = [fact(7, 'open', ['success'], approved, T0 - 50, [first], [T0 - 200, T0 - 50])];
     await repo.sync();
-    expect((await stationOf('T-1'))[0]).toMatchObject({ station: 'reviewed', next_leg: 'run-tests' });
+    expect(proposed.station('T-1')).toMatchObject({ station: 'reviewed', next_leg: 'run-tests' });
     const second = gate(5);
     await recordedAt('reviewed', second);
     repo.facts = [fact(7, 'open', ['success'], approved, T0 - 50, [first, second], [T0 - 200, T0 - 50])];
