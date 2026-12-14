@@ -12,6 +12,7 @@
 import { LegError } from '../runner/legClient.mjs';
 import { cliDefaultBranch, forgeClient, githubPrState, listCli } from './forges';
 import { uneditedGithubComment, type GithubCommentText } from './forges/github-comment';
+import { githubHeadInBase } from './forges/github-facts';
 import { fromRemote, targetOf, type RegisteredTargets } from './forges/targets';
 import { branchMatches, latestHeadVerdict, matchPatterns, prRefs, siblingCiOf, ticketOwns, verdictOf, type PrFact } from './course-pr';
 import { mappedMerges } from './outside-work';
@@ -21,7 +22,8 @@ import { hostOf } from './forges/remote';
 import { verificationCause } from './verification-cause';
 
 type ReconcilePr = {
-  number: number; head: { ref: string; sha: string }; base: { ref: string }; state: string;
+  number: number; head: { ref: string; sha: string; repo?: { id?: number; node_id?: string } | null };
+  base: { ref: string; repo?: { id?: number; node_id?: string } | null }; state: string;
   merged_at: string | null; merge_commit_sha?: string;
 };
 type ReconcileReview = {
@@ -39,7 +41,9 @@ export function reconcileAnswer(out: string, ask: PrOpenAsk & {
   const repos = [home, ...(ask.repositories ?? [])].map((r) => r?.toLowerCase());
   const prs = parseFrontmatter(ask.ticketText ?? '')?.prs;
   const ticket = { id: bareId(ask.ticket), repos: ask.repositories ?? [], course: { prs: Array.isArray(prs) ? prs : [] } };
-  const owns = (number: number, head: string, repository: string) => ticketOwns(ticket, { number, head, repository }, matchPatterns(ask.branchPatterns), home);
+  const patterns = matchPatterns(ask.branchPatterns);
+  const owns = (pr: ReconcilePr, repository: string) => ticketOwns(ticket,
+    { number: pr.number, head: pr.head.ref, repository, sameRepository: githubHeadInBase(pr) }, patterns, home);
   const apiRun = (host: string, repo: string, path: string) => run('gh', ['api', '--hostname', host, `repos/${repo}${path ? `/${path}` : ''}`], ask.checkout);
   const list = <T>(host: string, repo: string, path: string): T[] => {
     const pages: unknown = JSON.parse(run('gh', ['api', '--hostname', host, '--paginate', '--slurp', `repos/${repo}/${path}`], ask.checkout));
@@ -57,7 +61,7 @@ export function reconcileAnswer(out: string, ask: PrOpenAsk & {
     const pr = { state: githubPrState(raw)?.toUpperCase(), headRefName: raw.head.ref, headRefOid: raw.head.sha,
       baseRefName: raw.base.ref, mergeCommit: { oid: raw.merge_commit_sha } };
     if (pr.baseRefName !== api('').default_branch) throw new LegError('error.contract-output', 'PR does not target the default branch');
-    if (owned && !owns(Number(m[3]), pr.headRefName, m[2])) throw new LegError('error.contract-output', 'PR is not mapped to this ticket');
+    if (owned && !owns(raw, m[2])) throw new LegError('error.contract-output', 'PR is not mapped to this ticket');
     return { pr, m, api };
   };
   const delivered = /^delivered\s+(\S+)\s+(\S.*)$/.exec(line);
@@ -82,7 +86,7 @@ export function reconcileAnswer(out: string, ask: PrOpenAsk & {
     const mapped = [...new Set(repos.filter((r): r is string => r != null))].flatMap((repository) => {
       const defaultBranch = JSON.parse(apiRun(m[1], repository, '')).default_branch;
       if (typeof defaultBranch !== 'string' || !defaultBranch) throw new Error('cannot verify the default branch');
-      return list<ReconcilePr>(m[1], repository, 'pulls?state=all&per_page=100').filter((p) => owns(p.number, p.head.ref, repository))
+      return list<ReconcilePr>(m[1], repository, 'pulls?state=all&per_page=100').filter((p) => owns(p, repository))
         .map((p) => ({ repository, state: p.merged_at ? 'merged' as const : p.state === 'open' ? 'open' as const : 'closed' as const,
           base: p.base.ref, defaultBranch, mergeSha: p.merge_commit_sha, number: p.number }));
     });
@@ -164,7 +168,7 @@ export function ticketPrRefs(text: string | null): string[] {
   return strList(text == null ? undefined : parseFrontmatter(text)?.prs);
 }
 
-const owns = (ask: PrOpenAsk, home: string | null, repo: string | null, pr: OpenPrRef): boolean =>
+export const owns = (ask: PrOpenAsk, home: string | null, repo: string | null, pr: OpenPrRef): boolean =>
   ticketOwns({ id: bareId(ask.ticket), repos: ask.repositories ?? [], course: { prs: ask.prRefs } },
     { number: pr.number, head: pr.headRefName, repository: repo ?? home ?? undefined, sameRepository: pr.sameRepository === true },
     matchPatterns(ask.branchPatterns), home);
@@ -346,6 +350,12 @@ interface MergedRead {
   remote?: string;
 }
 
+export class MultipleHomePrs extends LegError {
+  constructor(readonly repository: string, readonly prs: readonly { number: number; headRefOid: string; sameRepository?: boolean }[]) {
+    super('error.blocked', 'cannot choose between several mapped open PRs in the home repository');
+  }
+}
+
 export async function mappedHomePr(ask: PrOpenAsk, run: PrExec): Promise<{ branch: string; oid?: string; ready?: () => Promise<void> } | null | undefined> {
   let target = targetOf(ask);
   if (!ask.forge_home) {
@@ -358,18 +368,14 @@ export async function mappedHomePr(ask: PrOpenAsk, run: PrExec): Promise<{ branc
   const forge = forgeClient(target, { run, checkout: ask.checkout });
   const prs = (await forge.listOpenPrs())
     .filter((pr) => owns(ask, target.path, null, pr));
-  if (prs.length > 1) throw new LegError('error.blocked', 'cannot choose between several mapped open PRs in the home repository');
+  if (prs.length > 1) throw new MultipleHomePrs(target.path, prs);
   if (!prs.length) return null; // Forge answered: do not fall back to stale matching refs.
   if (prs[0].sameRepository !== true) throw new LegError('error.blocked', `mapped PR #${prs[0].number} does not have its head in the home repository`);
   const [pr] = prs;
   return { branch: pr.headRefName, oid: pr.headRefOid, ...(pr.draft ? { ready: () => forge.ready(pr) } : {}) };
 }
 
-/** Promote drafts only after both parts of the gate pass. Return true for a draft handoff
- * involving sibling CI, so sync re-places the ticket from the marker and forge readings. */
-export async function readyDrafts(ask: PrOpenAsk, run: PrExec, homeGate?: {
-  verify: () => void; ready?: () => Promise<void>;
-}): Promise<boolean> {
+async function mappedSiblingPrs(ask: PrOpenAsk, run: PrExec) {
   const home = ask.forge_home?.path ?? originSlug(run, ask.checkout);
   const siblings = [...new Set((ask.repositories ?? []).map((repo) => repo.toLowerCase()))].filter((repo) => repo !== home?.toLowerCase());
   const mapped = [];
@@ -381,11 +387,37 @@ export async function readyDrafts(ask: PrOpenAsk, run: PrExec, homeGate?: {
       if (owns(ask, home, repo, pr)) mapped.push({ forge, pr, repo });
     }
   }
+  return mapped;
+
+  function legacySibling(repo: string) {
+    let remote: string;
+    try { remote = run('git', ['remote', 'get-url', 'origin'], ask.checkout); }
+    catch { return null; }
+    const target = fromRemote(remote, true);
+    return target ? fromRemote(`${new URL(target.webBase).origin}/${repo}`, true) : null;
+  }
+}
+
+type SiblingPrs = Awaited<ReturnType<typeof mappedSiblingPrs>>;
+
+async function mappedSiblingCi(mapped: SiblingPrs) {
+  return siblingCiOf(await Promise.all(mapped.map(async ({ forge, pr }) => ({ checks: await forge.headChecks(pr.headRefOid) }))));
+}
+
+export async function liveSiblingCi(ask: PrOpenAsk, run: PrExec) {
+  return mappedSiblingCi(await mappedSiblingPrs(ask, run));
+}
+
+/** Promote drafts only after both parts of the gate pass. Return true for a draft handoff
+ * involving sibling CI, so sync re-places the ticket from the marker and forge readings. */
+export async function readyDrafts(ask: PrOpenAsk, run: PrExec, homeGate?: {
+  verify: () => void; ready?: () => Promise<void>;
+}): Promise<boolean> {
+  const mapped = await mappedSiblingPrs(ask, run);
   const drafts = mapped.filter(({ pr }) => pr.draft);
   if (!drafts.length && !homeGate?.ready) return false;
   // A sibling that is already ready still gates promotion of the remaining drafts.
-  const checks = await Promise.all(mapped.map(async ({ forge, pr }) => ({ checks: await forge.headChecks(pr.headRefOid) })));
-  if (siblingCiOf(checks) !== 'green') return true;
+  if (await mappedSiblingCi(mapped) !== 'green') return true;
   homeGate?.verify();
   await homeGate?.ready?.();
   for (const { forge, pr, repo } of drafts) {
@@ -397,14 +429,6 @@ export async function readyDrafts(ask: PrOpenAsk, run: PrExec, homeGate?: {
     catch (e) { throw new LegError('error.transient', `could not mark ${repo}#${pr.number} ready: ${verificationCause(e)}`); }
   }
   return mapped.length > 0;
-
-  function legacySibling(repo: string) {
-    let remote: string;
-    try { remote = run('git', ['remote', 'get-url', 'origin'], ask.checkout); }
-    catch { return null; }
-    const target = fromRemote(remote, true);
-    return target ? fromRemote(`${new URL(target.webBase).origin}/${repo}`, true) : null;
-  }
 }
 
 /** Verify what the merge leg is about to claim (R-BTN-131: a stub whose leg claims a PR verifies

@@ -36,7 +36,7 @@ export async function cutoverFixture(): Promise<CutoverFixture> {
   const f = await fixture();
   f.git.add('B', { requires: ['human-operator'] }).add('C');
   atDecide(f.git, 'D');
-  expect((await f.git.post()).status).toBe(200);
+  expect((await f.git.postWithHistory(['D'])).status).toBe(200);
 
   const opsGit = new Git(await syncToken({ repository: 'immediately-run/ops', job_workflow_ref: 'immediately-run/ops/.github/workflows/baton-sync.yml@refs/heads/main' }));
   opsGit.add('P').add('Q');
@@ -59,7 +59,7 @@ export async function cutoverFixture(): Promise<CutoverFixture> {
 
   expect((await keyCall(f.admin, '/v1/admin/resources', { name: 'llm:cap', scope: 'account', detail_schema: SCHEMA })).status).toBe(200);
   expect((await keyCall(f.admin, '/v1/admin/instances', { name: 'acct:one', serves: ['llm:cap'], repositories: ['docs'] })).status).toBe(200);
-  expect((await keyCall(f.admin, '/v1/admin/readings', { readings: [{ instance: 'acct:one', available: true, valid_for: 3600, detail: { used: 3 } }] })).json).toEqual({ ok: true, refused: [] });
+  expect((await keyCall(f.admin, '/v1/admin/readings', { readings: [{ instance: 'acct:one', available: true, valid_for_s: 3600, detail: { used: 3 } }] })).json).toEqual({ ok: true, refused: [] });
   const probe = await makeKey('ssh-ed25519', 'probe');
   expect((await keyCall(f.admin, '/v1/admin/probes', { public_key: probe.publicKey, label: 'cap probe', instances: ['acct:one'] })).status).toBe(200);
 

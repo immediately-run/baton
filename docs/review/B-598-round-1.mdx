@@ -1,0 +1,11 @@
+---
+title: B-598 review round 1
+description: Findings and fixes for the generated course bundle refresh.
+---
+
+[Forge review](https://github.com/immediately-run/baton/pull/903#pullrequestreview-6323219212) of `296d4715ed90c02a6c5eb1a67d736b2352366077`. Verdict: changes requested.
+
+- [Lockfile replay](https://github.com/immediately-run/baton/pull/903#discussion_r4907090292): retained `node_modules` in each cached install's real path; tested replay across a changed lock and refresh from an unmatched install with Baton's generator.
+- [Extra standard files](https://github.com/immediately-run/baton/pull/903#discussion_r4907090297): compared committed standard trees as well as current outputs; tested obsolete generated legs, hand additions and unchanged handling of home overrides.
+- [Home instruction rollout](https://github.com/immediately-run/baton/pull/903#discussion_r4907090301): tracked the first refresh in the runbook and PR; verified both home instructions at a scratch refresh head. Live rollout remains unchecked until the owner-landed refresh.
+- [PR links](https://github.com/immediately-run/baton/pull/903#discussion_r4907090305): used forge associations, not commit subjects; tested that a direct commit ending in `(#999)` links to the commit.

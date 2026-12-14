@@ -1,6 +1,6 @@
 # create-pr · adjudicate — the owner answers the last failed review round
 
-No agent runs this leg. The course's review rounds have run — as many as `legs.review.max_runs` in `course.json` names,
+No agent runs this leg. The course's review rounds have run — as many as `review.max_runs` in `course.json` names,
 the one place the number is set — on the ticket's PRs, each asking for changes, and the next pair of eyes is **yours** — the owner's — not another model's: nothing
 is reproduced by an agent, and no claim runs while you have not answered. The ticket waits at
 `reviewed`, listed under **Needs you**, asking:
@@ -33,9 +33,7 @@ baton owner -i <your owner key> resolve <repository> <ticket> review-rounds-<n> 
 - **`merge`** — you reviewed it yourself and it merges: the ticket moves to `adjudicated` with
   `merge` ready.
 - **`owner`** — you take the change over by hand: the ticket parks, `merge` waiting on you,
-  until you say otherwise. Keep the last round on its PR while parked. If you close the ticket
-  by hand, follow [the merge leg's archive step](merge.md#close-the-ticket) for every round
-  not already recorded in `docs/review/`.
+  until you say otherwise. Keep the last round on its PR while parked. If you merge by hand, Baton closes the ticket from the observed merge.
 - **`round`** — start one more review round. The answer itself grants exactly one more `review`
   run beyond the course's rounds — there is no second step — and the round runs on the same
   head. If that round still asks for changes, you are asked again (`review-rounds-<n+1>`), and may

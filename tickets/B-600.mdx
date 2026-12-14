@@ -1,0 +1,64 @@
+---
+id: B-600
+status: available
+topics: [baton, spec]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-600 — The stale-rule report reads the spec history's fragments
+depends_on: []
+description: The ticket checks' stale-rule report reads only spec/BATON_SPEC_HISTORY.md, so an amendment recorded in a spec/history/ fragment never tells the tickets that cite the rule to re-read it. Read the fragments too, with check:spec's parser.
+project: baton
+repos: [baton]
+---
+
+**Brief:** the owner, 2026-12-13, in a Claude Code cloud session, answering B-271's
+`review-question-4`: record B-271's R-BTN-68 amendment in the canonical history so B-271 can
+land, and file a ticket so the ticket checks read the history fragments, which closes the same
+gap for every other fragment.
+
+**Spec:** [BATON_SPEC §4.2](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2)
+([R-BTN-74](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2): the stale-rule report,
+`check.rules: {history, prefix}`).
+
+**Depends on:** none.
+
+### What is wrong today
+
+A spec change records its history either in `spec/BATON_SPEC_HISTORY.md` or in a fragment under
+`spec/history/` (`scripts/check-spec.mjs` accepts both). The stale-rule report reads only the
+configured history file: `src/defaults/tickets.ts` and `src/defaults/tickets-check.ts` take
+`check.rules.history` and parse that one file. An amendment recorded in a fragment therefore
+never tells a ticket that cites the amended rule to re-read it. On 2026-12-13 `main` held 21
+fragments. B-271's review found the gap (PR #823, rounds 2 to 4).
+
+### What to build
+
+1. **The report reads the fragments too.** Beside `check.rules.history`, the stale-rule report
+   reads every `*.md` file in the folder `check.rules.fragments` names, by default
+   `spec/history/`, with the same entry grammar (a bold dated title or a `Rules changed:` line).
+   No folder, no fragments, as with the history file.
+2. **One parser.** `scripts/check-spec.mjs`'s fragment reading and the report share the parser,
+   so a fragment `check:spec` accepts is one the report reads.
+3. **Amend R-BTN-74** to say the report reads the history and its fragments.
+
+### Trust
+
+No new input: the report reads files already in the repository, and stays advisory, never a
+finding.
+
+### Invariants
+
+- The report never fails a check (R-BTN-74).
+- A shallow clone still skips the report, saying so.
+
+### Exit criteria
+
+- [ ] A test: a ticket filed before a fragment that amends a rule it cites is listed by
+      `baton tickets check`; one with a later `rules re-read` note naming the rule is not.
+- [ ] A test: an entry in the history file and the same entry in a fragment are reported once.
+- [ ] R-BTN-74 amended, with its history entry; the scenario named in §15; `npm test` green.
+
+## Status
+
+_filed 2026-12-13._

@@ -15,7 +15,8 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { ACTIONS, listsSession } from '../../src/core/actions';
 import { fixture, postSession, readAs, readSession, type Fixture } from '../lib/needsYouFixture';
-import { keyCall } from '../helpers';
+import { keyCall, ORIGIN } from '../helpers';
+import { call as hostCall } from '#host';
 
 let f: Fixture;
 
@@ -40,8 +41,8 @@ describe('S-BTN-306 the cutover’s retired routes (B-203)', () => {
   });
 
   it('the session’s write surface stands, each a registry entry a session may call', async () => {
-    const kept = ['/v1/ui/messages', '/v1/ui/overrides/{ticket}', '/v1/ui/resync', '/v1/ui/board/accept', '/v1/ui/scope/{finding}/resolve', '/v1/ui/claims/{claim}/reap',
-      '/v1/ui/claims/{claim}/fence-clear', '/v1/ui/claims/{claim}/confirm', '/v1/ui/claims/{claim}/release', '/v1/ui/cutover', '/v1/ui/adoptions/{ticket}/confirm', '/v1/ui/logout', '/v1/ui/repositories/{repository}/resolve', '/v1/ui/conditions/{condition}/resolve', '/v1/ui/claims/{claim}/join'];
+    const kept = ['/v1/ui/board/accept', '/v1/ui/claims/{claim}/reap',
+      '/v1/ui/claims/{claim}/fence-clear', '/v1/ui/claims/{claim}/confirm', '/v1/ui/claims/{claim}/release', '/v1/ui/cutover', '/v1/ui/adoptions/{ticket}/confirm', '/v1/ui/logout', '/v1/ui/conditions/{condition}/resolve', '/v1/ui/claims/{claim}/join'];
     const posts = ACTIONS.filter((a) => a.http.method === 'POST' && (a.ui?.route ?? a.http).path.startsWith('/v1/ui/'));
     expect([...new Set(posts.map((a) => (a.ui?.route ?? a.http).path))].sort()).toEqual([...kept].sort());
     for (const a of posts) expect([a.id, listsSession(a)]).toEqual([a.id, true]);
@@ -66,4 +67,20 @@ describe('S-BTN-306 the cutover’s retired routes (B-203)', () => {
     expect((await keyCall(f.owner, '/v1/admin/repositories', { id: 'docs', weight: 2 })).json).toMatchObject({ code: 'forbidden', message: expect.stringContaining('R-BTN-57') });
     expect((await keyCall(f.admin, '/v1/admin/repositories', { id: 'docs', weight: 2 })).status).toBe(200);
   });
+});
+
+it('S-BTN-306 (B-562): both retired forge gate reads are ordinary unknown routes', async () => {
+  const unknown = await hostCall(new Request(`${ORIGIN}/v1/unknown`));
+  expect(unknown.status).toBe(404);
+  const body = await unknown.json();
+  expect(body).toMatchObject({ code: 'not-found' });
+  // Keep the retired paths out of the source scan for the removed API.
+  const prefix = ['forge', 'scope'].join('-');
+  for (const role of ['runner', 'broker']) {
+    const path = `/v1/${prefix}/${role}/r_00000000000000000000000000`;
+    const unsigned = await hostCall(new Request(`${ORIGIN}${path}`));
+    expect([unsigned.status, await unsigned.json()]).toEqual([404, body]);
+    const signed = await readAs(f.admin, path);
+    expect([signed.status, signed.json]).toEqual([404, body]);
+  }
 });

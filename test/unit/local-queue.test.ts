@@ -212,7 +212,9 @@ describe('the local host', () => {
       expect(big).not.toBeNull();
       if (big) {
         expect(big.status).toBe(400);
-        expect(await big.json()).toMatchObject({ ok: false, code: 'invalid-params' });
+        expect(await big.json()).toEqual({ ok: false, code: 'invalid-params', message: `the body is larger than ${MAX_BODY} bytes`,
+          class: 'invalid', reason: 'invalid-params' });
+        expect(big.headers.get(VERSIONS_HEADER)).toBe(clientVersionsValue(servedClientVersions(inject('localConfig'))));
         for (const [k, v] of Object.entries(SECURITY_HEADERS)) expect(big.headers.get(k)).toBe(v);
       }
       expect(await ok.json()).toMatchObject({ runner_id: 1, mode: { docs: 'cut-over' } });

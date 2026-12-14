@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { call } from '#host';
-import { course, cutover, Git, keyCall, makeApiKey, ORIGIN, placed, rows, setAdminKeys, setClock, tick } from '../helpers';
+import { course, cutover, Git, keyCall, makeApiKey, ORIGIN, placed, rows, seedPosition, setAdminKeys, setClock, tick } from '../helpers';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
 import { grantedRunner } from '../lib/fleet';
 import { makeKey, type TestKey } from '../lib/sshKeys';
@@ -45,6 +45,7 @@ describe('S-BTN-371 no progress', () => {
   it('S-BTN-394: lists and blocks an exhausted leg, then restarts its count', async () => {
     const path: [string, string][] = [['implement', 'pr-open'], ['review', 'reviewed'], ['fix', 'fixed'],
       ['review', 'reviewed'], ['fix', 'fixed'], ['review', 'reviewed'], ['fix', 'fixed']];
+    await seedPosition('docs:A', placed('fixed', path, [['review', 'ready']]));
     git.place('A', placed('fixed', path, [['review', 'ready']]));
     await snapshot();
     const [opened] = await ask();
@@ -80,6 +81,7 @@ describe('S-BTN-371 no progress', () => {
     expect(c.status).toBe(200);
     const path: [string, string][] = [['implement', 'pr-open'], ['review', 'reviewed'], ['fix', 'fixed'],
       ['review', 'reviewed'], ['fix', 'fixed'], ['review', 'reviewed'], ['fix', 'fixed']];
+    await seedPosition('docs:A', placed('fixed', path, [['review', 'ready']]));
     git.place('A', placed('fixed', path, [['review', 'ready']]));
     await snapshot();
     expect(await ask()).toHaveLength(1);
@@ -113,10 +115,12 @@ describe('S-BTN-371 no progress', () => {
     } } })];
     const path: [string, string][] = [['implement', 'pr-open'], ['review', 'reviewed'], ['fix', 'fixed'],
       ['review', 'reviewed'], ['fix', 'fixed'], ['review', 'reviewed'], ['fix', 'fixed']];
+    await seedPosition('docs:A', placed('fixed', path, [['review', 'ready']]));
     git.place('A', placed('fixed', path, [['review', 'ready']]));
     await snapshot();
     const [before] = await ask();
     expect(JSON.parse(before.detail_json).station).toBe('fixed');
+    await seedPosition('docs:A', placed('pr-open', [...path, ['reopen', 'pr-open']], [['review', 'ready']]));
     git.place('A', placed('pr-open', [...path, ['reopen', 'pr-open']], [['review', 'ready']]));
     await snapshot();
     expect(await ask()).toEqual([{ id: expect.any(Number), detail_json: '{"station":"pr-open","leg":"review"}', restarts_json: before.restarts_json }]);
