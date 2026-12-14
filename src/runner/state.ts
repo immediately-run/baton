@@ -7,6 +7,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { AdvanceAnswer, NextLegs } from '../shared/runner-wire';
+import type { CapabilityWithdrawal } from '../core/validate';
 
 export interface RunnerState {
   runner_id: number | null;
@@ -23,6 +24,8 @@ export interface RunnerState {
   kept_sessions_to_stop?: KeptSessionCleanup[];
   /** S-BTN-210: an end prepared after hand-off, retained until delivery, independent of stop. */
   kept_claim_ends?: Record<number, Record<string, unknown>>;
+  /** S-BTN-20: withdrawals that must stay declared through delivery of a saved end. */
+  kept_end_withdrawals?: Record<number, CapabilityWithdrawal>;
   /** Epoch ms of the last heartbeat Baton answered (R-BTN-6). */
   last_ok: number | null;
   /** The lease the server granted, in seconds. */
@@ -106,18 +109,26 @@ export class StateFile {
     writeFileSync(`${this.path}.tmp`, JSON.stringify(this.s), { mode: 0o600 });
     chmodSync(`${this.path}.tmp`, 0o600);
     renameSync(`${this.path}.tmp`, this.path);
-    const { secret: _secret, claims, kept_sessions_to_stop: _stops, kept_claim_ends: _ends, ...view } = this.s;
+    const { secret: _secret, claims, kept_sessions_to_stop: _stops, kept_claim_ends: _ends, kept_end_withdrawals: _withdrawals, ...view } = this.s;
     const publicClaims = claims?.map(({ id, ticket_id, nonce, run_id, leg, at }) => ({ id, ticket_id, nonce, run_id, leg, at }));
     writeFileSync(`${this.view}.tmp`, JSON.stringify({ ...view, claims: publicClaims }), { mode: 0o600 });
     renameSync(`${this.view}.tmp`, this.view);
   }
-  rememberKeptStop(claim_id: number, handle: Record<string, unknown> | null, end?: Record<string, unknown>): void {
+  rememberKeptStop(claim_id: number, handle: Record<string, unknown> | null, end?: Record<string, unknown>, withdrawal?: CapabilityWithdrawal): void {
     const stops = this.s.kept_sessions_to_stop ?? [];
     const addStop = handle != null && !stops.some((s) => s.handle.session_id === handle.session_id);
-    if (addStop || end) this.set({
-      ...(addStop ? { kept_sessions_to_stop: [...stops, { claim_id, handle }] } : {}),
-      ...(end ? { kept_claim_ends: { ...this.s.kept_claim_ends, [claim_id]: end } } : {}),
-    });
+    const patch: Partial<RunnerState> = {};
+    if (addStop) patch.kept_sessions_to_stop = [...stops, { claim_id, handle }];
+    if (end) {
+      patch.kept_claim_ends = { ...this.s.kept_claim_ends, [claim_id]: end };
+      if (withdrawal || this.s.kept_end_withdrawals?.[claim_id]) {
+        const withdrawals = { ...this.s.kept_end_withdrawals };
+        if (withdrawal) withdrawals[claim_id] = withdrawal;
+        else delete withdrawals[claim_id];
+        patch.kept_end_withdrawals = withdrawals;
+      }
+    }
+    if (addStop || end) this.set(patch);
   }
   keptEnd(claimId: number): Record<string, unknown> | undefined {
     return this.s.kept_claim_ends?.[claimId];
@@ -126,7 +137,9 @@ export class StateFile {
     if (!this.keptEnd(claimId)) return;
     const ends = { ...this.s.kept_claim_ends };
     delete ends[claimId];
-    this.set({ kept_claim_ends: ends });
+    const withdrawals = { ...this.s.kept_end_withdrawals };
+    delete withdrawals[claimId];
+    this.set({ kept_claim_ends: ends, kept_end_withdrawals: withdrawals });
   }
   forgetKeptStop(session: unknown): void {
     const stops = this.s.kept_sessions_to_stop;
