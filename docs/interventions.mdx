@@ -6613,3 +6613,11 @@ session's commands since 00:00 with this log and with GitHub.
   - **B-427:** its fix of 05:53 made its last step at 05:56 and then nothing until `leg-timeout` at 08:53. No question was raised. The ticket then blocked on `fix-question-8` ("The fix changed nothing"). Answered `fix`, because the fix was never made.
 - **Seen:** the agent's last turn ended normally with a finished shell command, and no next turn began. B-598's review on vltava2 stopped in a similar way (06:12 entry). The gateway's only errors near it are a refused `reasoning.effort` of `none` at 05:53, at the leg's start; the agent went on after them. Cause unknown.
 - **Autonomous handling:** bering waits the full three hours for a silent agent, where vltava2 stops it after 15 minutes. No ticket yet.
+
+## 2026-12-14 09:02 — #907 and #908 merged
+
+- **Host:** bering
+- **Tickets:** B-598 (#907), B-609 (#908)
+- **Why it was needed:** the owner's "Yes" of about 08:50 covered landing the bundle refresh on green CI and filing the ticket.
+- **Resolution:** CI was green on both and no merge leg ran. Merged #908 as cfa955611 and #907 as d1769241d, four seconds apart, so that main moved once for the running tests. Claims made from now on give implement and fix legs the new bundle instructions.
+- **Autonomous handling:** none: the owner lands a refresh by design.
