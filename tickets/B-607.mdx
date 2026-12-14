@@ -1,0 +1,101 @@
+---
+id: B-607
+status: available
+topics: [baton, courses]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: "B-607 — One landing at a time: create-pr's merge leg holds a seat while it tests the candidate and lands it"
+depends_on: [B-427, B-598]
+order: 0.7
+project: baton
+description: Nothing serialises landings. Every merge leg tests its candidate for the length of the suite, and any landing in that time spends the run. The merge leg of create-pr requires a landing capability with a capacity of one (the seats of R-BTN-178), runs the gate before merge inside the seat and lands by the fast-forward of B-427, so each landing is tested once against the main it joins.
+repos: [baton]
+---
+
+**Brief:** the owner, 2026-12-13, in a Claude Code cloud session, on completed PRs that come back conflicting with `main`: "By being more disciplined about merge order we could avoid rework", and "Since this affects the core of the factory, it's a release 1 issue." The design below is that session's proposal and the owner's to confirm; the two choices it makes for the owner are under *For the owner*.
+
+**Spec:** [BATON_SPEC §6.11](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-11) ([R-BTN-178](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-11), seats), [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8), the standard courses' `merge` leg) and the Decisions entry that chose "no merge queue".
+
+**Depends on:** B-427 (the landing bound to the tested pair, and the gate's two places, which item 2 revises) and B-598 (this ticket changes the leg stubs' inputs; after B-598 its PR is not a control-path change).
+
+**Related:** B-599 (the merge stub decides and merges in code; it changes the same stub, so the second of the two to land brings in the first), B-603 (the record of the tested candidate), B-140 (the merge runner, which enforces at stage 2 what this ticket coordinates at stage 1), B-439 (reusing a gate run; not used here).
+
+**Not needed:** B-356 — it adds the standard courses' selectors; this ticket changes which leg an approval queues in the course as it is then.
+
+**Not needed:** B-464 — it lets a host raise the gate's bound; item 4 reads whatever bound the host has.
+
+**Not needed:** B-328 — it builds session claims from the CLI; a merge by hand takes no seat here, so no session claim is involved.
+
+**Not needed:** B-331 — it builds session claims over MCP; the same.
+
+**Not needed:** B-354 — it adds numeric at-least capability types; `landing` is matched by name, which is built.
+
+**Not needed:** B-329 — it scopes `human-operator` to operator legs; `merge` is no operator leg and requires no `human-operator`.
+
+### What happens now
+
+- **Nothing takes turns.** Every `merge` leg tests its candidate (the PR head merged with `main`) for as long as the suite runs, a median of 40 minutes on vltava2 on 2026-12-13, and any landing in that time makes the result stale. Of the 15 merge legs that host ran that day, none merged and 4 ended on "the default branch moved while testing" (the vltava2 session's count). In the 30 days to 2026-12-13 the board's history shows 91 abandoned merge legs and 22 tickets sent back from `merge` to `fix` or `run-tests`.
+- **B-427 makes a stale landing impossible, not cheap.** By the owner's 2026-12-13 answer on its PR, the merge leg pushes the tested merge commit to `main` as a plain fast-forward, and git refuses the push when `main` has moved. Two candidates tested at once against the same `main` still cost two gate runs for one landing: the second push is refused and its run is spent.
+- **The suite runs twice before a landing.** After the approving review a `run-tests` claim tests the candidate, then the `merge` claim tests it again before it lands.
+- **Baton already has turns.** A capability with a capacity has seats (R-BTN-178): a claim past capacity is refused `capacity-full`, the refusal is no failed attempt, and a reaped claim's seat is released.
+
+### What to build
+
+1. **A landing capability.** `create-pr` declares a capability type `landing`, whose value names the repository whose default branch a leg writes, and its `merge` leg requires `landing:` followed by the arena's home repository. The value is written when the course is generated for an arena, so two arenas with different home repositories never share a seat (seats are one pool per tenant). With no capacity set the capability has unlimited seats and nothing changes.
+2. **The gate before merge runs in the seat.** The approving review, and the owner's `accept` on `decide`, queue `merge` with no `run-tests` between. The `merge` claim holds the seat from before it reads `main` until its push is answered: it builds the candidate, runs the gate on it and lands it by B-427's fast-forward. This is B-427's gate before merge, moved into the claim that lands, so each landing costs one gate run. The gate before the first review, and the CI route for PRs in other repositories, are unchanged.
+3. **What ends a turn.** Green: the candidate lands and the leg closes the ticket. Red: the ticket goes to `fix`, then `review`, then `merge` again. A conflict building the candidate: `fix`, as `Merge preflight conflict:` does today. Red and conflict end the leg before any agent starts, so the seat is free at once, and neither counts against the review rounds' cap.
+4. **A landing from outside the seat.** A merge by hand, a ticket-filing PR and B-598's refresh PR take no seat. When one moves `main` during the holder's gate, the push is refused and the holder retests in the same claim, keeping its seat, at most twice. A third refusal ends the leg `error.transient`. `merge` gets a `max_duration` that covers three gate runs under the host's bound (S-BTN-372), so a dead holder is reaped and its seat released.
+5. **No queue.** The seat goes to the first claim that asks (R-BTN-178), and the runner's usual order decides which ticket asks first. Nothing batches candidates, tests one ahead of its turn or bisects a red.
+6. **The words.** R-BTN-131's `merge` text; `docs/standard-courses.mdx`; `merge.md`, `run-tests.md` and `review.md` where they name the gate; `docs/compared-to-gastown.mdx`'s merge-queue row; and the Decisions entry, which becomes "no merge queue: landings take turns through a seat (R-BTN-178), and batching stays the forge's". `docs/standard-courses.mdx` names the two acts under *After it lands*.
+
+### What not to do
+
+- Do not build a merge queue: no batch, no speculative run, no bisect.
+- Do not skip the seat's gate run because an earlier run was green on the same head. Whether a run may be reused is B-439's question.
+- Do not present the seat as a security boundary. At stage 1 every sandbox holds the forge credential, so the seat coordinates honest runners. B-140's merge runner is the enforcement.
+- Do not set a capacity, change a grant or change a runner's declared capabilities from a leg. Those are the owner's acts, listed below.
+
+### Rejected alternative
+
+**GitHub's merge queue.** It lands one tested merge group at a time, which is the same outcome. It moves the gate from Baton's record to a forge check run on `merge_group`, needs a workflow change under `.github/` that is the owner's to make, and does nothing for an arena on GitLab, Gitea or plain git. The seat uses a mechanism Baton has already built and tested.
+
+### For the owner
+
+Both defaults are built unless the owner says otherwise before the ticket is claimed.
+
+- **A merge by hand takes no turn** (item 4). The alternative is a command that takes the seat for a person's landing; it needs a session claim to hold a seat, which R-BTN-372 excludes today.
+- **Turns are a seat in Baton**, not the forge's merge queue (*Rejected alternative*).
+
+### After it lands
+
+The owner's acts, not this ticket's or any leg's: set the capacity (`baton admin capacity set landing:baton 1`), and have the runners that may land declare `landing:baton` under a grant that admits it. Until both are done the course behaves as it does without a capacity.
+
+Every exit criterion is a test under the test bindings and needs neither act.
+
+### Exit criteria
+
+- [ ] A scenario on both hosts: with a capacity of 1 and two approved tickets, the second `merge` claim is refused `capacity-full` and records no failed attempt; after the first lands, the second claims, its candidate's base is the first's landing, and each ticket made one gate run after its approval.
+- [ ] A test: with no capacity set, two `merge` claims are admitted together, as today.
+- [ ] A fake-forge test: a push to `main` during the holder's gate makes its fast-forward refused; the claim retests with its `claim_seats` rows unchanged; a third refusal ends `error.transient` and deletes them.
+- [ ] A test: a red gate in the seat queues `fix` and frees the seat with no agent started; a conflict does the same.
+- [ ] Course graph tests: `review` `approve` and the owner's `accept` each queue `merge` with no `run-tests` between; `implement` to `run-tests` to `review` is unchanged.
+- [ ] `npm test`, `npm run typecheck` and `npm run check:wiki` green; each behaviour change names its scenario.
+
+### Trust
+
+- **No new input.** Seats are Baton's own `claim_seats` rows, the capacity is an administrator's signed act, and the tested pair is the claim's own run. Nothing is read from PR text, a ticket line or a comment.
+- **A runner's `landing:` capability is its own statement** (R-BTN-174). A runner that declares it and lacks the right to push is offered legs it cannot finish. A runner that pushes outside its turn is stopped only by B-427's refused fast-forward, and at stage 2 by B-140.
+
+### Invariants
+
+- At most as many claims hold a `landing:` seat for a repository as its capacity; with a capacity of 1, one.
+- B-427's: nothing lands through Baton except a commit whose parents are the tested base and the tested head.
+- A refused seat is never a failed attempt, and a reaped holder's seat is released (R-BTN-178).
+- The review rounds' cap and the owner's adjudication are unchanged.
+
+## Status
+
+_filed 2026-12-13 by a Claude Code cloud session at the owner's request; the id is Baton's
+sequence (`POST /v1/repositories/baton/sequences/ticket-b/next`, 607). Ranked `order: 0.7`, behind
+B-598, at the owner's word that the merge race is a release 1 issue._

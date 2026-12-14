@@ -16,6 +16,7 @@ describe('B-515: shared static checks', () => {
       'npm run check:spec',
       'npm run check:wiki',
       'npm run check:dibber',
+      'node scripts/check-ticket-moves.mjs',
       'node scripts/link-spec-refs.mjs --check',
     ]);
   });
@@ -24,6 +25,7 @@ describe('B-515: shared static checks', () => {
     expect(scripts['check:tickets']?.split(/\s*&&\s*/)).toEqual([
       'npm run check:dibber',
       'node cli/baton.mjs tickets check --repo .',
+      'node scripts/check-ticket-moves.mjs',
     ]);
   });
 });

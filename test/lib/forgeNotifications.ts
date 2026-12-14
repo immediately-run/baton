@@ -1,9 +1,4 @@
-import { MIRROR_EMAIL } from '../../src/core/webhook';
 import type { Store } from '../../src/core/ports';
-
-export function setMirrorPusherIn(store: Pick<Store, 'exec'>, repository: string, pusher: string | null): void {
-  store.exec('UPDATE repositories SET mirror_pusher = ? WHERE id = ?', pusher, repository);
-}
 
 export function seedPreNotificationHome(sql: SqlStorage): void {
   sql.exec(`INSERT INTO repositories (id, github, forge, default_branch, sync_workflow, web_base)
@@ -23,7 +18,7 @@ const names = {
 
 export function createFixture(forge: keyof typeof names, path: string, id: number, pusher: string, uuid = 'delivery-1') {
   const [eventHeader, delivery, credential] = names[forge];
-  const head = { author: { email: MIRROR_EMAIL }, message: 'not read' };
+  const head = { author: { email: 'baton-mirror@immediately.run' }, message: 'not read' };
   const payload = forge === 'gitlab' ? {
     project: { path_with_namespace: path, id, url: 'not read' }, user_username: pusher,
     after: 'head', commits: [{ id: 'head', ...head }, { id: 'not-head', author: { email: 'not-the-head@example.test' } }],

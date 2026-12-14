@@ -9,15 +9,19 @@ tags: [context]
 <Lede>When two good designs conflict, these decide. Each is an owner decision; none is reopened
 by a review.</Lede>
 
-1. **The ticket source is the truth about tickets and git about the code and its evidence; Baton
-   holds what no write may decide.** Every ticket lives in its ticket source — files in git by
+1. **The ticket source owns its records and git holds the code and its evidence; Baton holds
+   what no push may decide** ([Baton-created tickets, decisions 1 and 8](../../spec/proposals/baton-born-tickets.md#12-decisions)).
+   Today every ticket comes from its ticket source — files in git by
    default, or a tracker the arena names (R-BTN-74) — and the code, the courses and the
    evidence live in git. Baton owns the live leases, each ticket's course history, attestations,
    and the limits agents must not be able to change (owner bars, grants, settings), some
    duplicated in git for reading and some nowhere else. When Baton and the ticket
    source or git disagree about what Baton owns, Baton wins and says so; about anything else, the
-   ticket source wins about tickets and git about the rest. Lost Baton state fails closed (the
+   ticket source wins about its records and git about the work's evidence. Lost Baton state fails closed (the
    owner, 2026-10-28; reworded for ticket sources, the owner, 2026-11-09).
+   In the [decided design, not yet built](../../spec/proposals/baton-born-tickets.md#12-decisions)
+   (decisions 1 and 8), every ticket lives in Baton, a Baton-created ticket's source record is
+   optional, and the source still owns its fields once it has that record.
 2. **Advice never refuses.** Baton gates only safety. Ordering, scoring and recommendations
    are advice a worker may override, and overriding is logged, never blocked.
 3. **The core is small and knows no course.** Core code names only its own vocabulary
@@ -27,8 +31,10 @@ by a review.</Lede>
    that needs a model, a service or a course's meaning runs on the worker.
 5. **One Baton per team.** One instance serves every arena a team registers. Shared
    resources belong to the instance.
-6. **Webhooks only trigger syncs.** A webhook tells Baton something changed; the sync reads
-   what. Nothing in a delivery is trusted beyond that.
+6. **Webhooks sent directly to Baton only trigger syncs** ([Baton-created tickets, decision 5](../../spec/proposals/baton-born-tickets.md#12-decisions)).
+   A webhook tells Baton something changed; the sync reads what, and nothing in a delivery is
+   trusted beyond that. In the [decided trigger design, not yet built](../../spec/proposals/baton-born-tickets.md#11-what-this-changes),
+   external job triggers from webhooks or brokers reach Baton through receivers, not its webhook surface (decision 5).
 7. **SSH keys are machine identity.** Workers, owners and administrators sign requests with
    SSH keys. No passwords, no shared tokens in the long run.
 8. **Baton runs without GitHub.** Any forge, or a plain git server, is enough.
