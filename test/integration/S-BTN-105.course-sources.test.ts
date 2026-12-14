@@ -10,6 +10,7 @@ import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { RECOMMENDED_CLIENT } from '../../src/core/http';
 import { call as hostCall } from '#host';
 import { initMain, parseSyncArgs, showCourseMain, syncMain } from '../../src/defaults/cli';
+import { gitBuffer } from '../../src/defaults/git.mjs';
 import { withStationWorktree } from '../../src/defaults/course-tree';
 import { courseReader } from '../../src/runner/main';
 import { dropCourse, loadCourse, sourceContext } from '../../src/runner/home';
@@ -229,6 +230,11 @@ export async function run(ctx, standard) {
     const settings = readFileSync(settingsFile(), 'utf8');
     await initMain(['--force', '--own'], { root: dir, log: () => {} });
     writeFileSync(settingsFile(), settings);
+    // A copy of the pinned tree is what prune should remove, even if the source build is newer.
+    const pinned = '.baton/courses/standard-create-pr';
+    for (const path of ['course.json', ...readdirSync(join(graphDir, 'legs')).map((file) => `legs/${file}`)]) {
+      writeFileSync(join(graphDir, path), gitBuffer(ROOT, ['show', `${SHA}:${pinned}/${path}`]));
+    }
     const modified = join(graphDir, 'legs', 'review.md');
     writeFileSync(modified, 'Home review instructions\n');
     const log: string[] = [];
