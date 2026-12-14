@@ -92,7 +92,7 @@ interface PendingAbort {
   signal: 'release' | 'course-changed';
   reason?: string;
   error?: { type: string; message: string };
-  capability?: string;
+  withdrawal?: CapabilityWithdrawal;
 }
 
 /** The claim the loop is running, as the beat and a death line read it. */
@@ -422,12 +422,12 @@ export class ClaimRun {
    * signal is recorded whether or not a leg process is running — a release that lands in a
    * short wait or between legs is honoured just the same, never dropped. */
 
-  signalLeg(signal: PendingAbort['signal'], reason?: string, error?: PendingAbort['error'], capability?: string): void {
+  signalLeg(signal: PendingAbort['signal'], reason?: string, error?: PendingAbort['error'], withdrawal?: CapabilityWithdrawal): void {
     if (!this.inflight) return;
     // A release is the strongest signal: it overrides a regression or a course change that
     // landed first, so its message is never acknowledged away (§6.13, §9).
     if (this.pendingAbort && !(signal === 'release' && this.pendingAbort.signal !== 'release')) return;
-    this.pendingAbort = { signal, reason, error, capability };
+    this.pendingAbort = { signal, reason, error, withdrawal };
     this.wakeWait();
     // The wire carries §6.13's closed reason set: a course change stops the leg the way a
     // release does — at its next safe point — so that is the signal it gets.
@@ -443,7 +443,7 @@ export class ClaimRun {
     const needs = [...(run.requirements ?? []), ...(run.course.graph.legs.get(run.leg)?.requires ?? [])];
     if (capabilitiesOf(needs).has(capability)) {
       this.sidecar.holdWithdrawal(run.claimId, entry);
-      this.signalLeg('release', 'released:blocked', undefined, capability);
+      this.signalLeg('release', 'released:blocked', undefined, entry);
     }
   }
 
@@ -567,9 +567,9 @@ export class ClaimRun {
   }
   private stoppingSession: Promise<void> | null = null;
 
-  private rememberKeptStop(end?: Record<string, unknown>): void {
+  private rememberKeptStop(end?: Record<string, unknown>, withdrawal?: CapabilityWithdrawal): void {
     if (this.claimId != null && this.place.kept) {
-      this.state.rememberKeptStop(this.claimId, this.place.handle ?? null, end);
+      this.state.rememberKeptStop(this.claimId, this.place.handle ?? null, end, withdrawal);
     }
   }
 
@@ -1278,10 +1278,10 @@ export class ClaimRun {
       // The group is dead; no close, no hand-off (R-BTN-24's resume record covers the leg).
       return await this.finish(claimId, { end_reason: 'released:lease-lost', reached: at, next: legName }, null);
     }
-    const capability = this.abortSignal()?.capability;
-    if (capability) {
+    const withdrawal = this.abortSignal()?.withdrawal;
+    if (withdrawal) {
       return await this.finish(claimId, { end_reason: 'released:blocked', reached: at, next: legName,
-        prerequisite: { kind: 'capability', ref: capability } }, await this.callHandoff(script, ctx), undefined, capability);
+        prerequisite: { kind: 'capability', ref: withdrawal.capability } }, await this.callHandoff(script, ctx), undefined, withdrawal);
     }
     if (outcome.kind === 'past-deadline') {
       const end_reason = this.abortSignal()?.reason ?? `suspended:${at}`;
@@ -2220,7 +2220,7 @@ export class ClaimRun {
   }
 
   private async finish(claimId: number, body: Record<string, unknown>, handoff: string | null,
-    timeoutHandoff?: () => Promise<string | null>, withdrawal?: string): Promise<ClaimOutcome> {
+    timeoutHandoff?: () => Promise<string | null>, withdrawal?: CapabilityWithdrawal): Promise<ClaimOutcome> {
     // A fence may land while a hook is already in flight. Do not report its result.
     if (this.claimLost() && body.end_reason !== 'released:lease-lost') {
       body = { end_reason: 'released:lease-lost', ...(this.inflight?.leg ? { next: this.inflight.leg } : {}) };
@@ -2245,7 +2245,7 @@ export class ClaimRun {
     };
     // Save the end and cleanup together before sending either. A restart can deliver the
     // saved end and stop the session, but only the live runner can run the timeout hook.
-    this.rememberKeptStop(body);
+    this.rememberKeptStop(body, withdrawal);
     let delivered = true;
     const park = async () => {
       delivered = false;
@@ -2257,11 +2257,11 @@ export class ClaimRun {
         if (this.claimLost()) return replacement;
         handoff = url;
         return this.auditEnd(replacement);
-      }), withdrawal);
+      }), withdrawal?.capability);
       if (resumed) body = await resumed;
     };
     try {
-      const landed = !withdrawal || await this.sidecar.landWithdrawal(withdrawal);
+      const landed = !withdrawal || await this.sidecar.landWithdrawal(withdrawal.capability);
       if (withdrawal && this.claimLost()) {
         return await this.finish(claimId, { end_reason: 'released:lease-lost', next: body.next }, null);
       }

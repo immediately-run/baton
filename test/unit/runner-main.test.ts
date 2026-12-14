@@ -1700,7 +1700,8 @@ it.each([false, true])('S-BTN-20: pinned executor withdrawal precedes its blocke
       });
       const session = await executor.start({} as Parameters<typeof executor.start>[0]);
       for (const [i, slot] of runs.entries()) {
-        expect(slot).toMatchObject({ pendingAbort: { reason: 'released:blocked', capability: names[i] } });
+        expect(slot).toMatchObject({ pendingAbort: { reason: 'released:blocked',
+          withdrawal: { capability: names[i], reason: 'Account exhausted', probe_at: 2000 } } });
         slots.delete(slot);
       }
       await runner.tick();

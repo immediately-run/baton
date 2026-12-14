@@ -790,26 +790,32 @@ export class Sidecar {
 
   /** An end whose failure is never fatal: claimed-ended is the answer we wanted anyway, and a
    * network failure parks the end for the beats to retry. */
-  async endQuietly(claimId: number, body: Record<string, unknown>): Promise<void> {
+  async endQuietly(claimId: number, body: Record<string, unknown>, withdrawal?: string): Promise<void> {
     // An end already parked for this claim keeps its own body — a re-end here must never
     // overwrite a done or suspended end the wire ate.
     if (this.pendingEnds.has(claimId)) return;
-    const pending = { body };
+    const pending: PendingEnd = { body, withdrawal };
+    const park = () => this.parkEnd(claimId, pending.body, undefined, undefined, withdrawal);
     try {
+      if (withdrawal && !await this.landWithdrawal(withdrawal)) {
+        park();
+        return;
+      }
       await this.sendEnd(claimId, pending);
     } catch (e) {
       if (e instanceof BatonRefusal && (e.code === 'unavailable' || e.status >= 500)) {
-        this.parkEnd(claimId, pending.body);
+        park();
         return;
       }
       if (e instanceof BatonRefusal) {
         if (e.code !== 'claim-ended') this.o.log(`baton: the orphaned claim ${claimId} was refused (${e.message})`);
       } else {
-        this.parkEnd(claimId, pending.body);
+        park();
         return;
       }
     }
     this.state.forgetKeptEnd(claimId);
+    this.releaseWithdrawal(claimId);
   }
 
   private async sendEnd(claimId: number, pending: PendingEnd): Promise<void> {

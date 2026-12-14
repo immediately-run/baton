@@ -46,7 +46,10 @@ it.each(['provider-exhausted', 'provider-suspended'])('S-BTN-20: %s retires with
   expect(() => checkEnd(end, '0.1.9')).toThrow('provider account failures must use released:blocked');
 });
 
-it.skipIf(HOST !== 'local').each(['outage', 'recovery', 'recovery with failed withdrawal beat', 'recovery with failed end'])(
+it.skipIf(HOST !== 'local').each([
+  'outage', 'recovery', 'recovery with failed withdrawal beat', 'recovery with failed end',
+  'restart', 'restart with failed replay heartbeat', 'restart with failed replay end',
+])(
   'S-BTN-20: an in-flight pre-withdrawal heartbeat cannot race the executor blocked end (%s)', async (mode) => {
   const [{ BatonApi }, { Runner }, { builtinExecutor }, { mkdtempSync, rmSync }, { join }, { tmpdir }] = await Promise.all([
     import('../../src/runner/api'), import('../../src/runner/runner'), import('../../src/runner/executor'),
@@ -65,12 +68,15 @@ it.skipIf(HOST !== 'local').each(['outage', 'recovery', 'recovery with failed wi
   const arrivedOldBeat = new Promise<void>((resolve) => { arrived = resolve; });
   const releaseOldBeat = new Promise<void>((resolve) => { release = resolve; });
   const wire: string[] = [];
+  const restart = mode.startsWith('restart');
   let failWithdrawal = mode === 'recovery with failed withdrawal beat';
-  let failEnd = mode === 'recovery with failed end';
+  let failEnd = restart || mode === 'recovery with failed end';
+  let dropBeats = false;
   const api = new BatonApi({ url: ORIGIN, auth: (_m, _u, _b, s) => { secret = s ?? undefined; return {}; }, transport: async (req) => {
     const path = new URL(req.url).pathname;
     const body = await req.json() as { withdrawn?: unknown[]; executor?: { provides: string[] } };
     if (path.endsWith('/heartbeat')) {
+      if (dropBeats) throw new Error('dropped heartbeat during restart');
       if (hold) { hold = false; arrived(); await releaseOldBeat; }
       if (body.withdrawn?.length && failWithdrawal) { failWithdrawal = false; throw new Error('dropped heartbeat'); }
       wire.push(body.withdrawn?.length ? 'withdrawal' : body.executor?.provides.includes(capability) ? 'provided' : 'heartbeat');
@@ -86,8 +92,9 @@ it.skipIf(HOST !== 'local').each(['outage', 'recovery', 'recovery with failed wi
   const executor = { ...builtinExecutor(), source: 'pinned' as const, get provides() { return provides; },
     onCapabilityChange(listener: typeof signal) { signal = listener; } };
   const dir = mkdtempSync(join(tmpdir(), 'baton-s20-'));
-  const runner = new Runner({ api, home: dir, repository: 'docs', hostname: 'vm-a', harness: 'opencode', session: 'withdrawal', executor,
+  const makeRunner = () => new Runner({ api, home: dir, repository: 'docs', hostname: 'vm-a', harness: 'opencode', session: 'withdrawal', executor,
     courses: [{ course: 'roadmap-pr', version: 3 }], capabilities: [capability], stateFile: join(dir, 'state.json'), now: () => now });
+  let runner = makeRunner();
   let oldBeat: Promise<void> | undefined;
   let end: Promise<unknown> | undefined;
   try {
@@ -102,6 +109,7 @@ it.skipIf(HOST !== 'local').each(['outage', 'recovery', 'recovery with failed wi
     const leg = 'implement';
     const course = { graph: { legs: new Map([[leg, { requires: [capability] }]]) } };
     Object.assign(slot, { claimId: id, inflight: { claimId: id, leg, course, ticket: 'docs:WORK', child: null, waiters: [] } });
+    if (restart) Object.assign(slot.place, { kept: {} });
     slots.add(slot);
     hold = true;
     oldBeat = runner.tick();
@@ -117,8 +125,26 @@ it.skipIf(HOST !== 'local').each(['outage', 'recovery', 'recovery with failed wi
     end = running.settleLeg(id, 'docs:WORK', { course }, { at: 'filed', legName: leg }, { outcome: { kind: 'ok' }, script: null, ctx: {} });
     release();
     expect(await end).toMatchObject({ end_reason: 'released:blocked' });
-    if (mode.includes('failed')) await runner.tick();
-    expect(wire.slice(2)).toEqual(mode === 'recovery with failed end' ? ['withdrawal', 'withdrawal', 'end'] : ['withdrawal', 'end']);
+    if (restart) {
+      expect(wire.slice(2)).toEqual(['withdrawal']);
+      expect(await rows('SELECT end_reason FROM claims WHERE id = ?', id)).toEqual([{ end_reason: null }]);
+      runner.stop();
+      runner = makeRunner();
+      await runner.tick();
+      dropBeats = mode === 'restart with failed replay heartbeat';
+      if (dropBeats) await expect(runner.tick()).rejects.toThrow('dropped heartbeat during restart');
+      failEnd = mode === 'restart with failed replay end';
+      // Reconcile the saved end without letting A take new work before B can claim it.
+      await (runner as unknown as { settlePersisted(once: boolean): Promise<void> }).settlePersisted(true);
+      if (dropBeats || mode === 'restart with failed replay end') {
+        expect(wire.slice(2)).toEqual(['withdrawal', 'withdrawal']);
+        expect(await rows('SELECT end_reason FROM claims WHERE id = ?', id)).toEqual([{ end_reason: null }]);
+        dropBeats = false;
+        await runner.tick();
+      }
+    } else if (mode.includes('failed')) await runner.tick();
+    const withdrawalBeats = mode.startsWith('restart with failed') ? 3 : restart || mode === 'recovery with failed end' ? 2 : 1;
+    expect(wire.slice(2)).toEqual([...Array(withdrawalBeats).fill('withdrawal'), 'end']);
     expect(await rows('SELECT failed_attempt, end_observation FROM claims WHERE id = ?', id))
       .toEqual([{ failed_attempt: 0, end_observation: null }]);
     expect((await claimItem('vm-b', b.secret, { ticket_id: 'docs:WORK' })).status).toBe(200);

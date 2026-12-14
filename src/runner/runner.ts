@@ -219,6 +219,13 @@ export class Runner {
       provides: (courses) => this.executor.source === 'builtin' ? this.o.inferenceNeeds?.(courses) ?? [] : this.executor.provides }, this.state, this.locks,
       () => ({ live: [...this.slots], persisted: this.persisted, epoch: this.epoch, pendingRequests: this.claimsOut, placementPaused: this.placement.paused }),
       (why) => this.drain(why));
+    // The boot heartbeat must not declare recovery before a saved blocked end is replayed.
+    if (this.startedInLease) {
+      for (const id of Object.keys(was.kept_claim_ends ?? {}).map(Number)) {
+        const withdrawal = was.kept_end_withdrawals?.[id];
+        if (withdrawal && !this.legacy.has(id)) this.sidecar.holdWithdrawal(id, withdrawal);
+      }
+    }
     // Keep removed names eligible for their notification until each one is consumed.
     const provided = new Set(this.executor.provides);
     this.executor.onCapabilityChange?.((change) => {
@@ -900,9 +907,10 @@ export class Runner {
       const claimId = Number(id);
       if (!this.startedInLease || this.legacy.has(claimId) || this.sidecar.claimListed(claimId) === false) {
         this.state.forgetKeptEnd(claimId);
+        this.sidecar.releaseWithdrawal(claimId);
       } else {
         this.log(`baton: resending the saved end of claim ${claimId} (${String(body.end_reason)}) after restart (S-BTN-210)`);
-        await this.sidecar.endQuietly(claimId, body);
+        await this.sidecar.endQuietly(claimId, body, saved.kept_end_withdrawals?.[claimId]?.capability);
       }
     }
   }
