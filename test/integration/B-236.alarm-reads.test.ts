@@ -10,6 +10,7 @@
 // scenarios'; the two edges of the lease are checked here too. Runs on both hosts.
 import { describe, it, expect, afterEach, beforeEach } from 'vitest';
 import { Git, HOST, cutover, register, rows, setClock, tick, withCore } from '../helpers';
+import { seedReapedRunnerSessions } from '../lib/alarmReadFixtures';
 import type { Ports } from '../../src/core/ports';
 
 const T0 = Date.parse('2026-11-15T12:00:00Z');
@@ -64,10 +65,7 @@ async function productionSized(runnerId: number) {
   await rows(`${seq(3)} INSERT INTO claims (ticket_id, runner_id, request_id, nonce, snapshot_sha, claimed_at, status, ended_at, end_reason, fence_pending)
               SELECT 'docs:T-' || i, ?, 'seed-f-' || i, 'abc123', '', ? + i, 'reaped', ? + i + 1000, 'reaped:silent', 0 FROM k`, runnerId, T0 - 10 * DAY, T0 - 10 * DAY);
   // 300 earlier sessions of the runner, reaped (R-BTN-3 keeps their rows).
-  const cols = (await rows<{ name: string; pk: number }>(`PRAGMA table_info(runners)`)).filter((c) => !c.pk).map((c) => c.name);
-  const sel = cols.map((c) => (c === 'session_name' ? `session_name || '-' || i` : c === 'secret_hash' ? `secret_hash || i` : c === 'reaped_at' ? `${T0 - 2 * DAY}`
-    : c === 'last_seen_at' ? `${T0 - 3 * DAY} + i` : c)).join(', ');
-  await rows(`${seq(300)} INSERT INTO runners (${cols.join(', ')}) SELECT ${sel} FROM runners, k WHERE runners.id = ?`, runnerId);
+  await seedReapedRunnerSessions(runnerId, { count: 300, reapedAt: T0 - 2 * DAY, lastSeenAt: T0 - 3 * DAY });
   // 3,000 events of the last weeks; 600 snapshots; 300 tickets closed and purged long ago.
   await rows(`${seq(3000)} INSERT INTO events (at, kind, actor, detail_json, ticket_id, repository_id) SELECT ? + i * 1000, 'claimed', 'test', '{}', 'docs:T-1', 'docs' FROM k`, T0 - 20 * DAY);
   await rows(`${seq(600)} INSERT INTO board_snapshots (repository_id, sha, parent_sha, received_at, ticket_count) SELECT 'docs', printf('%040x', 100000 + i), NULL, ? + i, ${TICKETS} FROM k`, T0 - 20 * DAY);
@@ -172,11 +170,7 @@ describe('B-236 the alarm reads through indexes', () => {
   });
 
   it('the courier warning does not probe recent runners that omit the legacy field', async () => {
-    const cols = (await rows<{ name: string; pk: number }>('PRAGMA table_info(runners)')).filter((c) => !c.pk).map((c) => c.name);
-    const values = cols.map((c) => c === 'session_name' ? "'recent-' || i" : c === 'secret_hash' ? 'secret_hash || i'
-      : c === 'reaped_at' ? '?' : c === 'last_seen_at' ? '?' : c);
-    await rows(`WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM seq WHERE i < 1000)
-      INSERT INTO runners (${cols.join(', ')}) SELECT ${values.join(', ')} FROM runners, seq WHERE id = ?`, T0, T0 - H, runner.id);
+    await seedReapedRunnerSessions(runner.id, { count: 1000, reapedAt: T0, lastSeenAt: T0 - H });
     await setClock(T0 + 180_000);
     const log = (await capture(() => tick())).filter(oldForm);
     const projection = log.find((l) => l.sql.includes("'runner-heartbeat' AS code"))!;
