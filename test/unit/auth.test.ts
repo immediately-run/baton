@@ -12,7 +12,7 @@ import { authorityOf, contentDigest, KEY_TYPES, parseAdminKeys, parseSshKey, ver
 import { front } from '../../src/core/front';
 import { makeKey, signedRequest } from '../lib/sshKeys';
 import keygen from '../fixtures/sshsig/ssh-keygen.json';
-import { accessToken, call, keyCall, ORIGIN, ownerCall, putRunnerGrant, SSH_KEYS, syncCall, syncToken, withCore } from '../helpers';
+import { accessToken, call, keyCall, ORIGIN, ownerCall, putRunnerGrant, SSH_KEYS, syncCall, SYNC_REPO_PATH, syncToken, withCore } from '../helpers';
 
 const code = async (res: Response) => ((await res.json()) as { code: string }).code;
 
@@ -20,8 +20,8 @@ it('S-BTN-59 binds a signed machine key to its granted repository in the sync ro
   const key = SSH_KEYS['vm-ed'];
   await putRunnerGrant({ credential_id: key.fingerprint, repository_id: 'docs', capabilities: [], granted_by: 'admin:test', granted_at: 1 });
   expect((await keyCall(key, '/v1/sync/head?repository=docs')).status).toBe(200);
-  for (const path of ['/v1/sync/head?repository=baton', '/v1/sync/events?repository=docs', '/v1/sync/foreign-claim?repository=docs', '/v1/sync/observation']) {
-    const body = path.includes('foreign-claim') ? {} : path.endsWith('observation') ? { repository: 'docs' } : undefined;
+  for (const path of ['/v1/sync/head?repository=baton', '/v1/sync/observation']) {
+    const body = path.endsWith('observation') ? { repository: 'docs' } : undefined;
     expect(await keyCall(key, path, body)).toMatchObject({ status: 403, json: { code: 'forbidden' } });
   }
   const created = await withCore((c) => Math.floor(c.now() / 1000));
@@ -31,6 +31,11 @@ it('S-BTN-59 binds a signed machine key to its granted repository in the sync ro
 });
 
 describe('the sync principal (R-BTN-15, G-BTN-11)', () => {
+  it('does not expose the retired event feed or foreign-claim route (S-BTN-55)', async () => {
+    expect((await syncCall('/v1/sync/events?after=0')).status).toBe(404);
+    expect((await syncCall('/v1/sync/foreign-claim', {})).status).toBe(404);
+  });
+
   it('accepts the board-sync workflow on docs main', async () => {
     const res = await syncCall('/v1/sync/head');
     expect(res.status).toBe(200);
@@ -42,7 +47,7 @@ describe('the sync principal (R-BTN-15, G-BTN-11)', () => {
     ['a branch', { ref: 'refs/heads/claude/r3-1206-x' }],
     ['another workflow', { job_workflow_ref: 'immediately-run/docs/.github/workflows/ci.yml@refs/heads/main' }],
     ['the sync workflow on a branch', { job_workflow_ref: 'immediately-run/docs/.github/workflows/baton-sync.yml@refs/heads/feature' }],
-    ['the mirror workflow (it reads events, never posts the board)', { job_workflow_ref: 'immediately-run/docs/.github/workflows/baton-mirror.yml@refs/heads/main' }],
+    ['a retired mirror workflow', { job_workflow_ref: `${SYNC_REPO_PATH}/.github/workflows/baton-mirror.yml@refs/heads/main` }],
   ])('refuses a token from %s', async (_what, over) => {
     const res = await syncCall('/v1/sync/head', undefined, await syncToken(over));
     expect(res.status).toBe(403);

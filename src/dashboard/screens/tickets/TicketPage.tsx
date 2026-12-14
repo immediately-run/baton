@@ -21,6 +21,7 @@ import type { ScreenProps } from '../contract';
 import { Chips, LeaseBar, RunnerLink, StateMark, TicketLink, localOf, reasonOf, reasonTone } from './parts';
 import { AcknowledgeFinding, TicketControls } from './TicketControls';
 import type { Block, BlocksAnswer, ChildrenAnswer, HistoryAnswer, HistoryRow, LegRun, RunsAnswer, TicketShow } from './types';
+import { provenanceLabel, PROVENANCE_LIMIT } from '../../../shared/provenanceLabel.mjs';
 import './tickets.css';
 
 const dash = <span className="mut">—</span>;
@@ -51,6 +52,7 @@ function Pointers({ list }: { list: unknown }) {
 
 function Head({ t, repository }: { t: TicketShow; repository: string }) {
   const lw = t.last_written_by;
+  const label = provenanceLabel(lw);
   const reason = reasonOf(t, repository);
   return (
     <>
@@ -67,7 +69,7 @@ function Head({ t, repository }: { t: TicketShow; repository: string }) {
             <Text value={lw.pusher ?? '—'} />
             {lw.commit ? <span className="mut"> at <Text mono value={shortSha(lw.commit)} /></span> : null}
             {lw.at != null ? <span className="mut"> · <RelTime at={lw.at} /></span> : null}
-            {lw.human === true ? <span className="chip tk-flag">human</span> : null}
+            {label ? <><span className="chip tk-flag">{label}</span>{' '}<span className="mut">{PROVENANCE_LIMIT}</span></> : null}
           </>
         ) : <span className="mut">no one Baton could name</span>],
         ['Overrides', <>{t.overrides?.expedite ? <span className="chip">expedite</span> : null}{t.overrides?.hold ? <span className="chip">hold</span> : null}{!t.overrides?.expedite && !t.overrides?.hold ? <span className="mut">none</span> : null}</>],

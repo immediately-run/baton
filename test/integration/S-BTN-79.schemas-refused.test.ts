@@ -76,7 +76,7 @@ describe('S-BTN-79 schemas refused', () => {
 
   it.each([['before', true], ['after', false]])('a schema may base on another course\'s posted in the same sync, listed %s it (1-A-3)', async (_where, first) => {
     const own = course(4, 3, { schemas: [{ id: 'roadmap-pr:x@1', digest: digest('2'), schema: { 'x-baton-base': 'chore:y@1', type: 'object', additionalProperties: false } }] });
-    const other = course(1, 1, { id: 'chore', skill: 'chore', course: chore, step_kinds: ['other'], schemas: [{ id: 'chore:y@1', digest: digest('3'), schema: { type: 'object' } }] });
+    const other = course(1, 1, { id: 'chore', course: chore, schemas: [{ id: 'chore:y@1', digest: digest('3'), schema: { type: 'object' } }] });
     git.registry = first ? [own, other] : [other, own];
     expect((await git.post()).status).toBe(200);
     expect(await refusal()).toEqual([]);
@@ -84,10 +84,10 @@ describe('S-BTN-79 schemas refused', () => {
   });
 
   it('a course naming a schema whose own course this post refuses is refused with it: nothing dangles', async () => {
-    git.registry = [...posted([{ id: 'roadmap-pr:findings@2', digest: digest('a'), schema: FINDINGS }], 3), course(1, 1, { id: 'chore', skill: 'chore', course: chore, step_kinds: ['other'] })];
+    git.registry = [...posted([{ id: 'roadmap-pr:findings@2', digest: digest('a'), schema: FINDINGS }], 3), course(1, 1, { id: 'chore', course: chore })];
     expect((await git.post()).status).toBe(200);
     const own = course(4, 3, { schemas: [{ id: 'roadmap-pr:x@1', digest: digest('2'), schema: { 'x-baton-base': 'chore:y@1', type: 'object' } }] });
-    const other = course(2, 1, { id: 'chore', skill: 'chore', course: chore, step_kinds: ['other'], schemas: [
+    const other = course(2, 1, { id: 'chore', course: chore, schemas: [
       { id: 'chore:y@1', digest: digest('3'), schema: { type: 'object' } }, { id: 'chore:z@1', digest: digest('4'), schema: { oneOf: [] } },
     ] });
     git.registry = [own, other];

@@ -136,8 +136,8 @@ criterion 2 cannot hold while Baton's position is only as good as a reading of P
 The selector design (R-BTN-205, B-351) landed in the spec on 2026-11-27. It replaces the
 mechanisms that disagreed with each other in phase A's evidence (the station function's readiness,
 the holder's `next`, posted next legs), with one function per course whose verdict says why. The
-owner ruled the same day that it is needed for Baton to be generally usable. Whether it belongs to
-0.1 is decision D2.
+owner ruled the same day that it is needed for Baton to be generally usable. It belongs to 0.1: the
+owner answered decision D2 with (a) on 2026-12-11.
 
 | Rank | Ticket | What it does |
 |---|---|---|
@@ -172,6 +172,8 @@ Each has a default that this plan assumes until answered.
 - **D2 — Is the selector (phase B) in 0.1?**
   - (a) Yes. The release soak runs on the mechanism 0.1 ships, and phase A's rehearsal is the cheap early signal. **Default.**
   - (b) No. Release on phase A alone, and the selector is 0.2's.
+  **Answered**, the owner, 2026-12-11 (in a Claude Code session): "D2: a - selector is part of
+  0.1". Phase B stays in the release, and B-366 keeps B-352 to B-357 among its dependencies.
 - **D3 — The pass thresholds for `baton report soak`.**
   - (a) Zero interventions, zero inversions, zero course deviations, idle capacity at most 5% of each runner's live time, no ticket stale for more than 24 hours. **Default.**
   - (b) Other numbers.

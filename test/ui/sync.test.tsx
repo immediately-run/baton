@@ -31,7 +31,7 @@ const view = (over: Partial<SyncView> = {}): SyncView => ({
   head: { sha: SHA, parent_sha: null, received_at: NOW - 120_000, ticket_count: 241, observation: 7, source: { kind: 'markdown', versions: null } },
   observation: { last: 7, last_handed_out: 7, outstanding: null },
   last_post: { at: NOW - 120_000, sha: SHA, accepted: true },
-  dispatch: { sync_workflow: '.github/workflows/baton-sync.yml', mirror_workflow: null, last_sync_dispatch_at: NOW - 300_000, window: null, last_resync_request_at: null, last_refusal: null },
+  dispatch: { sync_workflow: '.github/workflows/baton-sync.yml', last_sync_dispatch_at: NOW - 300_000, window: null, last_resync_request_at: null, last_refusal: null },
   held: [], mode: { mode: 'cut-over', cutover_at: NOW - 86_400_000 },
   adoptions: [], discrepancies: { since: NOW - 7 * 86_400_000, by_kind: {}, rows: [], truncated: false },
   allowed: ['repo.resync'], not_built: { wants: 'R-BTN-94', force_resync: 'R-BTN-11' }, ...over,
@@ -66,9 +66,9 @@ describe('the Sync screen (B-220)', () => {
   });
 
   it('Resync is one click with no dialog, and refetches', async () => {
-    const { calls } = draw(view(), { 'POST /v1/ui/resync': { ok: true } });
+    const { calls } = draw(view(), { 'POST /v1/repositories/docs/resync': { ok: true } });
     fireEvent.click(await screen.findByRole('button', { name: 'Resync' }));
-    await waitFor(() => expect(posts(calls)).toEqual([['/v1/ui/resync', { repository: 'docs' }]]));
+    await waitFor(() => expect(posts(calls)).toEqual([['/v1/repositories/docs/resync', { repository: 'docs' }]]));
     expect(screen.queryByRole('dialog')).toBeNull();
     await waitFor(() => expect(calls.filter((c) => c.method === 'GET' && c.path === PATH).length).toBeGreaterThan(1));
   });
@@ -80,7 +80,7 @@ describe('the Sync screen (B-220)', () => {
   });
 
   it('a refused resync is drawn as its code and message, as text', async () => {
-    draw(view(), { 'POST /v1/ui/resync': () => refuse('conflict', `a resync was asked ${HOSTILE}`) });
+    draw(view(), { 'POST /v1/repositories/docs/resync': () => refuse('conflict', `a resync was asked ${HOSTILE}`) });
     fireEvent.click(await screen.findByRole('button', { name: 'Resync' }));
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toBe(`conflict — a resync was asked ${HOSTILE}`);

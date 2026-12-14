@@ -4,6 +4,7 @@
 // sha is missing; then `git show` reads blobs straight from the object store. Leg scripts are
 // extracted per claim into a scratch directory, so a course change between two claims needs no
 // restart and the fresh `import()` the wrapper does is of the snapshot's bytes.
+import type { CourseSettings } from '../defaults/repo-source';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -50,6 +51,7 @@ export function homeScope(home: string, registeredPath?: unknown): string[] {
 export interface CourseLoad {
   course: string;
   sourced?: true;
+  sourceSettings?: CourseSettings;
   fetched?: Record<string, string>;
   graph: Graph;
   /** The extracted `legs/<leg>.mjs` of the snapshot, by leg name — file paths on disk. */
@@ -248,7 +250,7 @@ export async function loadCourse(home: string, sha: string, course: string, sett
       };
       // B-47: a leg's declared output schema, from the source's graph as from a home's.
       const legs = (JSON.parse(resolved.graph) as { legs?: Record<string, { outputs?: Record<string, { schema: string }> }> }).legs ?? {};
-      return { course, sourced: true, fetched, graph, scripts, scratch, schema, ...(warning ? { warning } : {}),
+      return { course, sourced: true, sourceSettings: resolved.entry, fetched, graph, scripts, scratch, schema, ...(warning ? { warning } : {}),
         outputSchema(leg, name) {
           const outputs = legs[leg]?.outputs;
           return outputs && Object.hasOwn(outputs, name) ? outputs[name].schema : undefined;
@@ -390,7 +392,7 @@ export function dropCourse(scratch: string): void {
 }
 
 export function sourceContext(course: CourseLoad) {
-  return { ...(course.sourced ? { sourced_course: true as const, sourced_course_id: course.course } : {}), ...(course.fetched ? { fetched_course: { id: course.course, blobs: course.fetched } } : {}) };
+  return { ...(course.sourced ? { sourced_course: true as const, sourced_course_id: course.course, source_course_settings: course.sourceSettings } : {}), ...(course.fetched ? { fetched_course: { id: course.course, blobs: course.fetched } } : {}) };
 }
 
 /** The scratch directory the runner itself uses for a claim's ctx and result files. */

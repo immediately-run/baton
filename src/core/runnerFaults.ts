@@ -1,10 +1,10 @@
 // S-BTN-336: attribute correlated retryable ends to a runner key.
 import type { Store } from './ports';
 import type { Conditions } from './conditions';
-import { HOUR } from './attempts';
+import { backoffMs, backoffSample } from './backoff';
 import { MAX_FAULT_WINDOW_S } from './validate';
 
-const FIRST_DELAY = 5 * 60_000;
+const FAULT_BACKOFF = { first_s: 300, factor: 2, cap_s: 3600 };
 const DEFAULT_RUNNER_FAULTS = { tickets: 3, window_s: 900 };
 const RUNNER_FAULT = 'baton.runner-faulting';
 const FLEET_FAULT = 'baton.fleet-faulting';
@@ -94,10 +94,13 @@ export class RunnerFaults {
     const existing = backoff && current && !repeats && window.some((s) => s.burst != null) ? current.burst : undefined;
     const fresh = existing === undefined;
     const burst = existing ?? claim;
-    const until = fresh ? now + Math.min(HOUR, backoff ? backoff.delay_ms * 2 : FIRST_DELAY) : backoff.until_at;
+    // Retain the nominal step, not the jittered delay: jitter must not compound across bursts.
+    const policyForBurst = backoff ? { ...FAULT_BACKOFF, first_s: backoff.delay_ms / 1000 } : FAULT_BACKOFF;
+    const step = backoff ? 2 : 1;
+    const until = fresh ? now + backoffMs(policyForBurst, step, backoffSample(`fault:${claim}`)) : backoff.until_at;
     if (fresh) {
       sql.exec(`INSERT INTO runner_fault_backoff VALUES (?, ?, ?) ON CONFLICT (credential_id)
-        DO UPDATE SET until_at = excluded.until_at, delay_ms = excluded.delay_ms`, credential, until, until - now);
+        DO UPDATE SET until_at = excluded.until_at, delay_ms = excluded.delay_ms`, credential, until, backoffMs(policyForBurst, step, 0.5));
     }
     for (const sample of pending) {
       sql.exec('UPDATE runner_fault_samples SET burst = ?, undo_json = NULL WHERE claim_id = ?', burst, sample.claim_id);

@@ -22,11 +22,13 @@ import { registerHooks } from 'node:module';
 import { join, relative, resolve, sep } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { batonNow } from '../shared/baton.mjs';
 
 export const EXECUTOR_API = 2;
 export const LEG_PROCESS = fileURLToPath(new URL('./legProcess.mjs', import.meta.url));
 
 export type PlacementHealth = { ready: false } | { ready: true; freeSlots?: number };
+export type ExecutorActivity = { at: number; name: string };
 
 /** A provides name's shape, as the heartbeat validates it (`isCapabilityName`, core/validate.ts);
  *  stated here because Node loads this module alone, where core's extensionless imports do not resolve. */
@@ -143,6 +145,8 @@ export interface Executor {
   /** Fresh host placement capacity, checked before taking claims. */
   placementHealth?(): Promise<PlacementHealth>;
   authenticationHealth?(needs: readonly string[], signal: AbortSignal): Promise<boolean>;
+  /** Latest observed session activity, if any. Read without waiting on the session. */
+  activity?(h: Handle): ExecutorActivity | null;
   start(o: StartOptions): Promise<Handle>;
   exec(h: Handle, argv: string[], o: ExecOptions): Running;
   stop(h: Handle, reason: string): Promise<void>;
@@ -153,7 +157,7 @@ export interface Executor {
    *  be reached. An executor without it cannot be reattached to: the runner ends such a claim
    *  `released:cannot-finish:transient`. `builtin` does not offer it (its sessions are the dead
    *  runner's children). */
-  reattach?(saved: Record<string, unknown>): Promise<Handle | null>;
+  reattach?(saved: Record<string, unknown>, onEvent?: StartOptions['onEvent']): Promise<Handle | null>;
 }
 
 /** Context a pinned bundle's factory receives from the runner. */
@@ -212,16 +216,20 @@ function pinnedBuild(dir: string, digest: string): string | undefined {
  *  user — exactly today's `process` mode. A leg can read the runner's state file and use its
  *  ssh-agent: `builtin` binds only cooperating legs (R-BTN-107). `argv[0] === 'node'` runs the
  *  runner's own node. */
-export function builtinExecutor(): Executor {
-  const sessions = new Map<string, { brief: Brief; running: Set<Running> }>();
+export function builtinExecutor(now: () => number = batonNow): Executor {
+  const sessions = new Map<string, { brief: Brief; running: Set<Running>; outputAt: number | null }>();
   return {
     api: 1,
     source: 'builtin',
     digest: '',
     provides: [],
     async start({ brief }) {
-      sessions.set(brief.session_id, { brief, running: new Set() });
+      sessions.set(brief.session_id, { brief, running: new Set(), outputAt: null });
       return { session_id: brief.session_id };
+    },
+    activity(h) {
+      const at = sessions.get(h.session_id)?.outputAt;
+      return at == null ? null : { at, name: 'child-output' };
     },
     exec(h, argv, o) {
       const s = sessions.get(h.session_id);
@@ -254,8 +262,14 @@ export function builtinExecutor(): Executor {
           partial = partial.slice(at + 1);
         }
       };
-      child.stdout!.on('data', (d: Buffer) => { stdout += stdoutDecoder.write(d); });
-      child.stderr!.on('data', (d: Buffer) => drainStderr(stderrDecoder.write(d)));
+      child.stdout!.on('data', (d: Buffer) => {
+        s.outputAt = now();
+        stdout += stdoutDecoder.write(d);
+      });
+      child.stderr!.on('data', (d: Buffer) => {
+        s.outputAt = now();
+        drainStderr(stderrDecoder.write(d));
+      });
       child.stdin!.on('error', () => {});
       if (o.stdin != null) child.stdin!.write(o.stdin);
       const timer = o.timeout_s ? setTimeout(kill, o.timeout_s * 1000) : null;
@@ -405,5 +419,6 @@ export async function loadExecutor(source: string, host: ExecutorHost): Promise<
   return { ...ex, source: 'pinned', digest, provides: [...(ex.provides ?? [])], start: ex.start.bind(ex), exec: ex.exec.bind(ex), stop: ex.stop.bind(ex), end: ex.end.bind(ex), salvage: (ex.salvage ?? (async () => null)).bind(ex),
     ...(typeof ex.placementHealth === 'function' ? { placementHealth: ex.placementHealth.bind(ex) } : {}),
     ...(typeof ex.authenticationHealth === 'function' ? { authenticationHealth: ex.authenticationHealth.bind(ex) } : {}),
+    ...(typeof ex.activity === 'function' ? { activity: ex.activity.bind(ex) } : {}),
     ...(typeof ex.reattach === 'function' ? { reattach: ex.reattach.bind(ex) } : {}) };
 }

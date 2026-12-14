@@ -1,0 +1,15 @@
+---
+title: B-567 review round 1
+description: Restore the released CLI guard, bump the package version, and verify the shared Sync control.
+---
+
+Reviewed [Baton #811](https://github.com/immediately-run/baton/pull/811) at
+`d5c021a1ae82c0ae0e44636680a7de5d99cf2f27`
+([review](https://github.com/immediately-run/baton/pull/811#pullrequestreview-6284451973),
+[changes verdict](https://github.com/immediately-run/baton/pull/811#issuecomment-7593694720)).
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: the CLI surface changed without a version bump](https://github.com/immediately-run/baton/pull/811#discussion_r4876042151) | Bumped the CLI manifest and lockfile to `0.1.10`. The client floor and Stage 2 schedule are unchanged. |
+| [Blocking: the renamed writes bypass the released CLI guard](https://github.com/immediately-run/baton/pull/811#discussion_r4876042169) | Registered `scope resolve`, `repo resync`, and `repo resolve` with the existing B-138 guard and tested refusal at the CLI entry point. |
+| [Should-fix: S-BTN-281 names the old resync control](https://github.com/immediately-run/baton/pull/811#discussion_r4876042190) | S-BTN-281 now exercises the shared route as the advertised Sync control and keeps coverage of the session-only legacy alias. |
