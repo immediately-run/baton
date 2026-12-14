@@ -46,6 +46,7 @@ import { OVERRIDE_SUFFIX } from './stub-config';
  *  migrate-markers` does, once, and deletes it. */
 import { hostOf } from './forges/remote';
 import { git, gitText } from './git.mjs';
+import { gitAnswer, gitAnswerPaths, GIT_ANSWER_PREFIX } from './git-answer';
 import { attestEvidence, type EvidenceAttestation, type EvidencePorts, type UnconfirmedEnd } from './evidence';
 import { outputAttestation, postAttestationParts, syncAttestations } from './output-evidence';
 import { MAX_SIGNED_BODY } from '../core/auth';
@@ -151,7 +152,7 @@ function stationsResult(value: unknown, from: string): StationsResult {
 /** What one reading of the repository posts (§7.1): every field but the protocol's own. */
 interface Board {
   payload: { capability_types?: BatonJson['capability_types']; registry: Record<string, unknown>[]; tickets: TicketsResult['tickets']; closed: TicketsResult['closed']; stations: StationsResult['stations']; markers: StationsResult['markers']; course_data: Record<string, unknown>;
-    attestations?: ReturnType<typeof outsideAttestations>;
+    attestations?: PostedAttestation[];
     /** B-183 (§4.4): the ticket source's declaration. */
     source: { kind: 'markdown' | 'custom'; versions?: 'pinned' | 'current'; cli: string; baton_closure: boolean }; }
   outputEvidence: PostedAttestation[];
@@ -187,16 +188,18 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   let result: TicketsResult;
   let sourceKind: 'markdown' | 'custom' = 'markdown';
   let markdownWaits = true;
+  let markdownAnswers = true;
   let reportUnranked = true;
   let sourceVersions: 'pinned' | 'current' | null = 'pinned';
   const own = join(root, '.baton', 'tickets.mjs');
   const closingPaths = new Map<string, string>();
   const ctx = { root, settings, ...(record?.versions != null ? { versions: record.versions } : {}) };
   if (existsSync(own)) {
-    const mod = (await import(`${pathToFileURL(own).href}?at=${gitText(root, 'rev-parse', 'HEAD')}`)) as { default?: { tickets?: (ctx: unknown) => Promise<TicketsResult>; versions?: unknown; read?: unknown; reportUnranked?: unknown; markdownWaits?: unknown; dibberStore?: unknown } };
+    const mod = (await import(`${pathToFileURL(own).href}?at=${at}`)) as { default?: { tickets?: (ctx: unknown) => Promise<TicketsResult>; versions?: unknown; read?: unknown; reportUnranked?: unknown; markdownWaits?: unknown; markdownAnswers?: unknown; dibberStore?: unknown } };
     if (typeof mod.default?.tickets !== 'function') throw new Error('.baton/tickets.mjs default-exports no tickets(ctx)');
     sourceKind = 'custom';
     markdownWaits = mod.default.markdownWaits === true;
+    markdownAnswers = mod.default.markdownAnswers === true && mod.default.versions === 'pinned';
     reportUnranked = mod.default.reportUnranked === true;
     const declared = mod.default.versions;
     if (declared !== undefined && declared !== null) {
@@ -217,7 +220,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     const markdown = ticketsMarkdown(readItems(root, settings.items), settings, (id, path) => {
       if (record?.versions && Object.hasOwn(record.versions, id)) closingPaths.set(id, path);
     });
-    result = await observeMarkdownNeeds(stampMarkdownVersions(root, markdown, settings.items));
+    result = await observeMarkdownNeeds(stampMarkdownVersions(root, markdown, settings.items, at));
   }
   const closedIds = new Set(result.closed.map((c) => c.id));
   if (reportUnranked) for (const t of result.tickets) {
@@ -411,7 +414,23 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   const arena = batonJson.capability_types === undefined ? undefined : parseCapabilityTypes(batonJson.capability_types);
   if (arena?.violations.length) throw new Error(`.baton/baton.json: ${arena.violations[0].path}: ${arena.violations[0].message}`);
   const scopedDependencies = new Set<string>();
-  const attestations: ReturnType<typeof outsideAttestations> = closingWork;
+  const attestations: PostedAttestation[] = closingWork;
+  const answerPaths = markdownAnswers ? gitAnswerPaths(root, at, settings.items ?? 'tickets') : null;
+  if (answerPaths) for (const t of result.tickets) {
+    // Explicit Git answers are evidence, not the legacy scalar course answer. Never use a
+    // worktree edit to introduce or suppress evidence at the posted snapshot.
+    if (typeof t.course?.answer === 'string' && t.course.answer.startsWith(GIT_ANSWER_PREFIX)) delete t.course.answer;
+    if (!t.path || !answerPaths.has(t.path) || closedIds.has(t.id)) continue;
+    try {
+      const blob = gitRaw(root, 'cat-file', 'blob', `${at}:${t.path}`);
+      const fm = parseFrontmatter(blob);
+      if (fm?.id !== t.id) continue;
+      const attestation = gitAnswer(root, at, t.id, t.path, blob, fm.answer);
+      if (attestation) attestations.push(attestation);
+    } catch (error) {
+      log(`${t.path}: ${(error as Error).message}`);
+    }
+  }
   for (const c of courses) {
     const src = sources.get(c.id);
     const course = graphs.get(c.id)!;

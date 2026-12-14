@@ -163,6 +163,19 @@ export function seedLegacyArenaRetry(store: Store, repository: string, policy: {
   store.exec('UPDATE repositories SET retry = ? WHERE id = ?', JSON.stringify(policy), repository);
 }
 
+/** Restore the actual pre-B-568 schema for the owner-state version check. */
+export function rewindToLegacyArenaRetry(store: Store, repository: string, policy: { backoff_ms: number[]; max_failed: number }): void {
+  store.transaction(() => {
+    // MAX(id) must describe the old schema, so undo the later migrations too (0199, B-328's
+    // 0200, B-329's 0201, B-116's 0203).
+    store.exec('ALTER TABLE ticket_questions DROP COLUMN pending_value_ref');
+    store.exec('DELETE FROM _baton_migrations WHERE id = 203');
+    rewindSessionClaimMigrations(store);
+    rewindPolicyProjectionMigration(store);
+    seedLegacyArenaRetry(store, repository, policy);
+  });
+}
+
 /** Represent a pre-0167 board with a flagged live claim and each old source. */
 export function seedRegressionState(sql: Pick<Store, 'exec'>): void {
   sql.exec('ALTER TABLE ticket_stations DROP COLUMN implied_station');
