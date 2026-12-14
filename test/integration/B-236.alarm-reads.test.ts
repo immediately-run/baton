@@ -45,6 +45,7 @@ async function capture(fn: () => Promise<unknown>): Promise<Captured[]> {
 
 const plan = async (sql: string, params: unknown[]) =>
   (await rows<{ detail: string }>(`EXPLAIN QUERY PLAN ${sql}`, ...params)).map((r) => r.detail);
+const oldForm = (l: Captured) => l.params.includes('courier-heartbeat:*') || l.params.includes('baton.old-form');
 
 /** The tables that grow with time; a full scan of one is what this ticket removes. */
 const GROWING = ['claims', 'runners', 'events', 'ticket_next_legs', 'ticket_stations', 'messages', 'board_snapshots', 'closed_tickets',
@@ -154,7 +155,6 @@ describe('B-236 the alarm reads through indexes', () => {
     const log = await capture(() => tick());
     const queue = (sql: string) => /queue_claim_observations|queue_refusals|queue_health_episodes|baton\.queue-health/.test(sql);
     const lapse = (sql: string) => /FROM attestations WHERE lapses_at/.test(sql);
-    const oldForm = (l: Captured) => l.sql.includes("'runner-heartbeat' AS code") || l.params.includes('baton.old-form');
     const read = log.filter((l) => !queue(l.sql) && !lapse(l.sql) && !oldForm(l)).reduce((n, l) => n + (l.cursor.rowsRead ?? 0), 0);
     const lapseReads = log.filter((l) => lapse(l.sql)).reduce((n, l) => n + (l.cursor.rowsRead ?? 0), 0);
     const queueReads = log.filter((l) => queue(l.sql)).reduce((n, l) => n + (l.cursor.rowsRead ?? 0), 0);
@@ -167,8 +167,23 @@ describe('B-236 the alarm reads through indexes', () => {
     expect(lapseReads, top.join('\n')).toBeLessThanOrEqual(2);
     // Queue-health reconciliation has a separate steady-state budget: no evidence and a live fleet.
     expect(queueReads, top.join('\n')).toBeLessThanOrEqual(15);
-    // The temporary advisory reads recent runners, not months of expired sessions.
+    // The temporary advisory reads only legacy-form evidence.
     expect(log.filter(oldForm).reduce((n, l) => n + (l.cursor.rowsRead ?? 0), 0), top.join('\n')).toBeLessThanOrEqual(6);
+  });
+
+  it('the courier warning does not probe recent runners that omit the legacy field', async () => {
+    const cols = (await rows<{ name: string; pk: number }>('PRAGMA table_info(runners)')).filter((c) => !c.pk).map((c) => c.name);
+    const values = cols.map((c) => c === 'session_name' ? "'recent-' || i" : c === 'secret_hash' ? 'secret_hash || i'
+      : c === 'reaped_at' ? '?' : c === 'last_seen_at' ? '?' : c);
+    await rows(`WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM seq WHERE i < 1000)
+      INSERT INTO runners (${cols.join(', ')}) SELECT ${values.join(', ')} FROM runners, seq WHERE id = ?`, T0, T0 - H, runner.id);
+    await setClock(T0 + 180_000);
+    const log = (await capture(() => tick())).filter(oldForm);
+    const projection = log.find((l) => l.sql.includes("'runner-heartbeat' AS code"))!;
+    const detail = await plan(projection.sql, projection.params);
+    expect(detail).toContainEqual(expect.stringMatching(/^SEARCH b USING .*\(key>\? AND key<\?\)/));
+    expect(detail).toContainEqual(expect.stringMatching(/^SEARCH w USING INTEGER PRIMARY KEY \(rowid=\?\)/));
+    if (HOST === 'cloudflare') expect(log.reduce((n, l) => n + (l.cursor.rowsRead ?? 0), 0)).toBeLessThanOrEqual(6);
   });
 
   it('the live set is the lease to the millisecond (R-BTN-9): live while last_seen_at + lease > now', async () => {

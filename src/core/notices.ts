@@ -9,12 +9,13 @@ import { backoffMs, backoffSample, fixedBackoff } from './backoff';
 // courier is revoked; the answer itself stays in git.
 import { BatonError } from './http';
 import { randomHex } from './db';
-import { checkMark, qualify } from './validate';
+import { checkMark, qualify, type Heartbeat } from './validate';
 import type { PostedDecisionOption } from './board';
 import { decisionOptionActions } from './blocks';
 import { OVER_SQL, type QueueOver } from './queues';
 import type { Store } from './ports';
 import { OLD_FORM, type Conditions } from './conditions';
+import { liveness } from './stateVersion';
 
 /** R-BTN-103: the reserved credential pool copies are queued to (migration 0017). */
 export const POOL = 'pool';
@@ -35,6 +36,7 @@ export const POOL_UNCLAIMED_MS = 3_600_000;
 export const SEEN_REFRESH_MS = 3_600_000;
 /** A notice id: 16 random bytes, hex. */
 const NOTICE_ID = /^[0-9a-f]{32}$/;
+const COURIER_BEAT = 'courier-heartbeat:';
 
 /** Who is asking on `/v1/courier/*`: a personal channel — a courier key its owners registered —
  *  or a runner courier, a machine key acting for one repository with the `asks` its sessions'
@@ -312,9 +314,18 @@ export class Notices {
    * declares on repositories its key is granted on (`granted`; null for a key that is no machine
    * key granted anywhere, which delivers nothing). Returns the entries refused.
    */
-  declare(runnerId: number, granted: string[] | null, entries: { repository: string; asks: string[] }[]): { repository: string; code: string }[] {
+  declare(runnerId: number, granted: string[] | null, declaration: Heartbeat['couriers']): { repository: string; code: string }[] {
     const now = this.c.now();
-    const refused = entries.filter((e) => !granted?.includes(e.repository)).map((e) => ({ repository: e.repository, code: 'forbidden' }));
+    // Field presence is rollout evidence, not permission to deliver. Even [] counts. Only the
+    // resulting condition changes visible state, not the marker writes that feed its alarm.
+    const marker = `${COURIER_BEAT}${runnerId}`;
+    liveness(this.c.store, () => {
+      if (declaration) this.exec(`INSERT INTO baton_settings (key, value) VALUES (?, ?)
+        ON CONFLICT (key) DO UPDATE SET value = excluded.value`, marker, String(now));
+      else this.exec(`DELETE FROM baton_settings WHERE key = ?`, marker);
+    });
+    const entries = declaration?.entries ?? [];
+    const refused = [...(declaration?.refused ?? []), ...entries.filter((e) => !granted?.includes(e.repository)).map((e) => ({ repository: e.repository, code: 'forbidden' }))];
     const want = new Set(entries.filter((e) => granted?.includes(e.repository)).flatMap((e) => e.asks.map((a) => `${e.repository}\u0000${a}`)));
     const have = this.rows<{ repository_id: string; asks: string; seen_at: number }>('SELECT repository_id, asks, seen_at FROM runner_couriers WHERE runner_id = ?', runnerId);
     for (const h of have) {
@@ -344,23 +355,26 @@ export class Notices {
     const open = new Map(this.rows<{ repository_id: string; detail_json: string | null }>(`SELECT repository_id, detail_json
       FROM conditions WHERE type = ? AND outcome = 'open'`, OLD_FORM).map((r) => [r.repository_id, r.detail_json]));
     const byArena = new Map<string, { code: string; count: number }[]>();
-    // A declaration cannot be newer than its runner's last contact. Drive the join from
-    // the recent runners so the alarm does not walk old declarations that never refreshed.
+    const markers = `${COURIER_BEAT}*`;
+    liveness(this.c.store, () => this.exec('DELETE FROM baton_settings WHERE key GLOB ? AND CAST(value AS INTEGER) <= ?', markers, this.c.now() - POOL_WINDOW_MS));
+    // Drive this from the sparse marker key range, not from recent runners. The field is
+    // rejected as a whole at cutover, so count the session in every arena its key is granted on.
     const counts = this.rows<{ repository_id: string; code: string; count: number }>(`
       WITH forms AS (
         SELECT c.repository_id, 'personal-courier' AS code, COUNT(DISTINCT c.credential_id) AS count
         FROM couriers c JOIN credentials k ON k.id = c.credential_id
         WHERE k.revoked_at IS NULL GROUP BY c.repository_id
         UNION ALL
-        SELECT c.repository_id, 'runner-heartbeat' AS code, COUNT(DISTINCT c.runner_id) AS count
-        FROM runners w INDEXED BY runners_last_seen
-        CROSS JOIN runner_couriers c ON c.runner_id = w.id JOIN credentials k ON k.id = w.credential_id
-        WHERE w.last_seen_at > ?1 AND c.seen_at > ?1 AND k.revoked_at IS NULL AND EXISTS (
-          SELECT 1 FROM runner_grants g WHERE g.credential_id = k.id AND g.repository_id = c.repository_id AND g.revoked_at IS NULL)
-        GROUP BY c.repository_id
+        SELECT g.repository_id, 'runner-heartbeat' AS code, COUNT(*) AS count
+        FROM baton_settings b
+        CROSS JOIN runners w ON w.id = CAST(substr(b.key, ?) AS INTEGER)
+        CROSS JOIN credentials k ON k.id = w.credential_id
+        CROSS JOIN runner_grants g ON g.credential_id = k.id
+        WHERE b.key GLOB ? AND k.revoked_at IS NULL AND g.revoked_at IS NULL
+        GROUP BY g.repository_id
       )
       SELECT f.* FROM forms f JOIN repositories r ON r.id = f.repository_id
-      WHERE r.retired_at IS NULL ORDER BY f.repository_id, f.code`, this.c.now() - POOL_WINDOW_MS);
+      WHERE r.retired_at IS NULL ORDER BY f.repository_id, f.code`, COURIER_BEAT.length + 1, markers);
     for (const { repository_id, code, count } of counts) {
       const codes = byArena.get(repository_id) ?? [];
       codes.push({ code, count });

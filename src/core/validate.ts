@@ -293,8 +293,8 @@ export interface Heartbeat {
   transcripts: TranscriptReport[];
   transcript_refusals: { index: number; code: string; message: string }[];
   /** R-BTN-103: the repositories and `asks` this session delivers notices for, as a runner courier,
-   *  and the entries refused as malformed. */
-  couriers: { entries: { repository: string; asks: string[] }[]; refused: { repository: string; code: string }[] };
+   *  and the entries refused as malformed. Undefined only when the field was omitted. */
+  couriers?: { entries: { repository: string; asks: string[] }[]; refused: { repository: string; code: string }[] };
   /** §12.8 (B-145, R-BTN-180): the protection checker's reports, one per repository; the core
    *  checks the caller is each repository's checker and refuses the rest per entry. */
   protection: { repository: string; matched: boolean; reading_hash: string }[];
@@ -478,7 +478,7 @@ export function checkHeartbeat(body: unknown, transcriptRepos: string[]): Heartb
     last_activity_at: isTime(b.last_activity_at) ? b.last_activity_at as number : undefined,
     test_harness: b.test_harness === true,
     fenced: checkFenced(b.fenced),
-    couriers: checkCouriers(b.couriers),
+    couriers: b.couriers === undefined ? undefined : checkCouriers(b.couriers),
     protection: checkProtection(b.protection),
     session_url,
     session_urls,

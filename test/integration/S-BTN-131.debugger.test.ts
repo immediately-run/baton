@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { listFloor } from '../../cli/decisions.mjs';
-import { endClaim, keyCall, rows, setClock, tick } from '../helpers';
+import { endClaim, keyCall, rows, setClock, tick, withCore } from '../helpers';
 import { grantedRunner } from '../lib/fleet';
 import { makeKey } from '../lib/sshKeys';
 import { atDecide, fixture, MIN, postSession, raise, readAs, readSession, running, T0 } from '../lib/needsYouFixture';
@@ -28,10 +28,15 @@ describe('S-BTN-131 debugger (G-BTN-149)', () => {
     expect(needs.json.conditions).toContainEqual(expect.objectContaining({ condition_id: warning.condition_id, detail: { codes } }));
     expect((await readAs(f.opsOwner, path.replace('/docs/', '/ops/'))).json.conditions).toEqual([]);
 
+    expect((await runner.beat({ couriers: [] })).status).toBe(200);
+    await tick();
+    expect(await listed()).toEqual([expect.objectContaining({ condition_id: warning.condition_id, detail: { codes } })]);
+    expect(await withCore((c) => c.notices.runnerAsks(runner.key.fingerprint, 'docs'))).toEqual([]);
+
     expect((await runner.beat()).status).toBe(200);
     await tick();
     expect(await listed()).toEqual([expect.objectContaining({ condition_id: warning.condition_id, detail: { codes: [codes[0]] } })]);
-    expect((await runner.beat({ couriers: [{ repository: 'docs', asks: ['owner'] }] })).status).toBe(200);
+    expect((await runner.beat({ couriers: [] })).status).toBe(200);
     await tick();
     expect(await listed()).toEqual([expect.objectContaining({ condition_id: warning.condition_id, detail: { codes } })]);
 
@@ -43,6 +48,31 @@ describe('S-BTN-131 debugger (G-BTN-149)', () => {
     expect(await listed()).toEqual([]);
     expect(await rows('SELECT outcome, closed_how FROM conditions WHERE id = ?', warning.condition_id))
       .toEqual([{ outcome: 'closed', closed_how: 'cause-ended' }]);
+  });
+
+  it('warns every granted arena about an empty courier field, then closes on omission', async () => {
+    const f = await fixture();
+    const runner = await grantedRunner(f.owner, 'docs', 'empty-couriers', ['agent-venue']);
+    expect((await keyCall(f.opsOwner, '/v1/owner/ops/grants', {
+      public_key: runner.key.publicKey, hostname: runner.hostname, capabilities: ['agent-venue'],
+    })).status).toBe(200);
+    const conditions = async () => (await Promise.all([
+      readAs(f.owner, '/v1/repositories/docs/conditions?open=1&type=baton.old-form'),
+      readAs(f.opsOwner, '/v1/repositories/ops/conditions?open=1&type=baton.old-form'),
+    ])).map((read) => {
+      expect(read.status).toBe(200);
+      return read.json.conditions;
+    });
+
+    expect(await conditions()).toEqual([[], []]);
+    expect((await runner.beat({ couriers: [] })).status).toBe(200);
+    await tick();
+    const warning = expect.objectContaining({ detail: { codes: [{ code: 'runner-heartbeat', count: 1 }] } });
+    expect(await conditions()).toEqual([[warning], [warning]]);
+
+    expect((await runner.beat()).status).toBe(200);
+    await tick();
+    expect(await conditions()).toEqual([[], []]);
   });
 
   it('lists raises by severity and age, reads the person floor, and resolves in one session POST', async () => {

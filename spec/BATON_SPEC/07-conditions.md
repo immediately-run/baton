@@ -247,9 +247,10 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
         (`reraised`).
       - **`baton.old-form`** (B-563, courier retirement) is one arena-level warning evaluated
         on the alarm. Its detail counts distinct registered personal courier keys
-        (`personal-courier`) and distinct runner sessions with courier declarations seen in
-        the last day on a key still granted there (`runner-heartbeat`). Revoked keys do not
-        count. It closes when neither form remains and is removed with the courier.
+        (`personal-courier`) and distinct runner sessions whose latest accepted heartbeat in
+        the last day supplied `couriers`, even an empty list (`runner-heartbeat`). A session
+        counts in the arenas its key is still granted on. Revoked keys do not count. It closes
+        when neither form remains and is removed with the courier.
       - `baton.runner-faulting` is one notice per runner key in each arena with an
         attributed end (R-BTN-122); a leg outcome on the key closes its notices. On attribution
         or recovery, Baton evaluates `baton.fleet-faulting` in those arenas: one notice

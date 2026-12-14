@@ -58,7 +58,7 @@ describe('the Conditions list (B-219 item 1)', () => {
       restarts: null, detail: { codes: [{ code: 'personal-courier', count: 2 }, { code: 'runner-heartbeat', count: 3 }] } })] }));
     await screen.findByText('Legacy courier forms still in use');
     expect(screen.getByText('Personal courier keys: 2')).toBeDefined();
-    expect(screen.getByText('Runner sessions declaring couriers: 3')).toBeDefined();
+    expect(screen.getByText('Runner sessions sending the couriers field: 3')).toBeDefined();
     expect(screen.getByText(/This warning clears automatically/)).toBeDefined();
     expect(screen.queryByRole('link', { name: 'Resolve page' })).toBeNull();
   });
