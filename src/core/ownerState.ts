@@ -1,7 +1,7 @@
 import { verifySshAttestation } from './fido';
 import { isForge } from './forges';
 // ownerState.ts — owner state exported and imported (BATON_SPEC §4.8 R-BTN-88; R3-1258): the
-// state git does not hold, moved between Batons. Baton rebuilds tickets and readiness from git;
+// state git does not hold, moved between Batons. The next sync restores tickets and readiness;
 // owner state lives only in SQLite, and the tenant's administrator moves it — freeze, seal,
 // export, import — through `/v1/admin/*` and `baton admin`. The export is deterministic
 // (`exported_at` is `sealed_at`), of format `baton.owner-state/v1`, its digest the SHA-256 over
@@ -511,7 +511,7 @@ export class OwnerState {
     }
     for (const s of HISTORY_SECTIONS) importOne(s.table, b.sections?.[s.table] ?? []);
     // §4.8's step 6 — the repository's first post after the move: each imported repository
-    // needs its head row (the cache itself is git's to rebuild — the export holds no head), the
+    // needs its head row (the next sync writes the board again — the export holds no head), the
     // shape the registry's own seed writes, with no number ever handed out.
     for (const r of b.sections?.repositories ?? []) {
       this.c.store.exec('INSERT INTO board_head (repository_id, sha) VALUES (?, NULL) ON CONFLICT (repository_id) DO NOTHING', String(r.id));
