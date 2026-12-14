@@ -1,0 +1,13 @@
+---
+title: B-25 review round 4
+description: Follow-up to the four carried blockers on the action registry draft.
+---
+
+[Forge review](https://github.com/immediately-run/baton/pull/382#pullrequestreview-6102237876) on `12d76fb696b7325ea652dcdf1c76dc4b91aee114`. Verdict: **changes**. No new findings.
+
+- [Registry and parity](https://github.com/immediately-run/baton/pull/382#discussion_r4663310000): combined caller and resolved-target checks for registered reads, and made `check:actions` compare the registered handlers and entries in both directions. The shared module, output schemas, legacy route migration, and generated CLI parity are still open. B-157 owns the command-tree reconciliation.
+- [MCP](https://github.com/immediately-run/baton/pull/382#discussion_r4663310006): the Worker binding and the local `--cursor-key` file now feed the shared cursor signer. The transport and delegated-key authorization and lifecycle are still open; this does not satisfy S-BTN-101–103.
+- [Condition resolution](https://github.com/immediately-run/baton/pull/382#discussion_r4663310014): B-56 owns the condition-id restart operation, and B-25 calls for registration by whichever lands second. The existing owner endpoint answers legacy decisions, and B-360's batch handles retry-decision rows. Neither can safely receive a condition id as a substitute.
+- [Cancellation](https://github.com/immediately-run/baton/pull/382#discussion_r4663310021): R-BTN-168 assigns supersession and the cancel leg to B-65; withdrawal delivery is R-BTN-171 (B-64). The registry should select and dispatch cancellation once those operations exist, not turn it into a hold or leave a broken registered route.
+
+This PR is not merge-ready.

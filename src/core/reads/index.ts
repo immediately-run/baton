@@ -29,9 +29,10 @@ import { hiddenSessionLink, type SessionLinkView } from '../links';
 import { sha256Hex } from '../runnerApi';
 import { BatonError, json, noStore } from '../http';
 import { matchActions } from '../actions';
+import { cursorKeyGeneration } from '../cursor';
 import { clockBucket, ifNoneMatch, stateEtag } from '../stateVersion';
 import { checkRepositoryId } from '../validate';
-import { authorizeAction, authorizeRepository, callerKey, type ReadCall, type ReadCtx, type ReadRoute } from './kit';
+import { authorize, canRead, callerKey, type ReadCall, type ReadCtx, type ReadRoute } from './kit';
 import { REPOSITORY_READS } from './repository';
 import { SHELL_READS } from './repositories';
 import { INSTANCE_READS } from './tenant';
@@ -76,7 +77,10 @@ export function etagOf(cx: ReadCtx, call: ReadCall, route: ReadRoute, runner: Re
   // Lease expiry is unversioned and can fall inside a clock bucket. Bind the tag to the
   // current selection state as well as the store version so an expired runner cannot get 304.
   const projection = (call.showInteractionLinks ? 'interaction-links' : 'redacted') + (call.offerView ? `:${call.offerView}` : '');
-  return stateEtag(cx.store, caller, `${call.action.id}\n${call.url.pathname}\n${query}\n${projection}`, route.clock ? clockBucket(cx.now()) : null, !route.quiet);
+  const signedCursor = typeof route.signedCursor === 'function' ? route.signedCursor(call) : route.signedCursor;
+  const generation = signedCursor
+    ? `\n${cursorKeyGeneration(cx.config.BATON_CURSOR_KEY)}` : '';
+  return stateEtag(cx.store, caller, `${call.action.id}\n${call.url.pathname}\n${query}\n${projection}${generation}`, route.clock ? clockBucket(cx.now()) : null, !route.quiet);
 }
 
 /** Optional R-BTN-14 proof, without refreshing liveness on a read. */
@@ -102,7 +106,6 @@ export async function dispatchRead(cx: ReadCtx, req: Request, url: URL): Promise
   // One principal, then the one check (R-BTN-129): the caller against the entry, then the
   // repository the path names.
   const who = await readPrincipal(cx.core, req);
-  const caller = authorizeAction(who.principal, hit.action);
   const params = Object.fromEntries(Object.entries(hit.params).map(([k, v]) => [k, pathSegment(v)]));
   let repository: string | null = null;
   if ('repository' in params) {
@@ -111,7 +114,9 @@ export async function dispatchRead(cx: ReadCtx, req: Request, url: URL): Promise
   const principal = who.principal;
   const runner = principal.kind === 'key' && principal.role === 'runner'
     ? await reportingRunner(cx, principal.cred, who.req) : null;
-  if (repository !== null) authorizeRepository(cx, principal, repository);
+  // A grant or repository can change while the runner proof is being hashed.
+  const target = repository === null ? 'instance' : canRead(cx, principal, repository) ? 'repository' : 'inaccessible';
+  const caller = authorize(principal, hit.action, target);
   const sessionLink: SessionLinkView = (link, holder, incarnation, join) =>
     link !== null && (principal.kind === 'session' || (runner?.id === holder && runner.incarnation === incarnation))
       ? { session_url: link, session_link: true, ...(join === undefined ? {} : { session_join: principal.kind === 'session' && join }) }
