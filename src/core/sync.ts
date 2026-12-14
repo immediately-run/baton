@@ -62,7 +62,6 @@ export async function board(core: BoardPostCore, repo: Repository, p: BoardPaylo
   }
 }
 
-// @model syncPost sha256:52603d19a386
 async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload, hashRows: typeof rowsFor, issuer: string | null, workAuthority: boolean) {
   const r = repo.id;
   // R-BTN-62: the post's number is used first, whatever becomes of the post; an older reading
@@ -176,7 +175,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
     // upserts by `row_hash`, `version` among its inputs. But only a body read at the head it
     // refreshes (`read_sha`, §4.4): a confirm-only re-post from a checkout behind the head
     // (§7.1) is labelled with the head's sha while its tickets were read at the ancestor, and
-    // writing them would roll the cache back — so a refresh naming another commit's read, or
+    // writing them would roll Baton's ticket rows back — so a refresh naming another commit's read, or
     // none (an older CLI's), changes no ticket row, exactly as before B-183. The markdown
     // source's versions are blob ids, so no version changes without a new commit and its
     // refreshes still write no ticket row.
@@ -322,7 +321,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
     core.provenance.advance(repo, head, p.sha, at, rows.map(({ row }) => row), new Set(upserted.map((id) => id.slice(r.length + 1))), control != null && control !== 'any');
     acceptObservation();
     core.syncWants.posted(r, n, p.sha);
-    // R-BTN-10, R-BTN-35, §2e: git confirms ends, takes tickets away and goes backwards.
+    // R-BTN-10, R-BTN-35, §2e: the snapshot confirms ends, ends stale claims and goes backwards.
     const judged = core.claims.judge(r, n, seen, core.claims.evidenceOf(r, p.attestations), { readTickets: true });
     changed.confirmed = judged.confirmed;
     changed.stale_released = judged.stale_released;
@@ -393,7 +392,7 @@ export async function rowsFor(p: BoardPayload): Promise<{ row: TicketRow; hash: 
 
 /** Write a post's ticket rows (§4.3, R-BTN-11, R-BTN-35): the repository's own tickets, keyed
  *  by their local ids (R-BTN-47) — rows whose `row_hash` changed are upserted, tickets the post
- *  no longer names leave the cache (their claims and events stay), and — B-183 (R-BTN-147) — a
+ *  no longer names lose their board rows (their claims and events stay), and — B-183 (R-BTN-147) — a
  *  dropped ticket replaced by a **new** id at the same `key` is `renumbered`: the new id takes
  *  the old one's hold and backoff, and an event says the move. Returns what it wrote, beside
  *  the parents of the tickets it dropped that the post reports closing (`stations.apply` keeps
@@ -481,7 +480,7 @@ function materialize(core: Pick<BatonCore, 'store' | 'sql' | 'claims' | 'history
     }
   }
   let deleted = 0;
-  // Tickets no longer live leave the cache (R-BTN-35); their claims and events stay.
+  // Tickets no longer live lose their board rows (R-BTN-35); their claims and events stay.
   for (const [gone, had] of have) {
     const id = qualify(r, gone);
     if (closing.has(gone)) {
@@ -861,7 +860,7 @@ function applyRegistry(core: Pick<BatonCore, 'courses' | 'stations' | 'claims' |
 }
 
 function event(core: Pick<BatonCore, 'store'>, repo: string, kind: string, detail: unknown, at: number) {
-  core.store.exec('INSERT INTO events (at, kind, actor, detail_json, repository_id) VALUES (?, ?, ?, ?, ?)', at, kind, 'sync', JSON.stringify(detail), repo);
+  logEvent(core.store, at, kind, 'sync', detail, null, null, repo);
 }
 
 /** Dispatch a live repository's sync or unblocked workflow; log forge refusals (R-BTN-94). */

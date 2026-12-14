@@ -25,7 +25,7 @@ B-564); the ends `released:provider-exhausted` and `released:provider-suspended`
 
 ### 7.1 Raising a condition
 
-- **R-BTN-160 (conditions: typed, declared, raised by any leg).** `status: partly B-55 B-523 B-564 B-328`
+- **R-BTN-160 (conditions: typed, declared, raised by any leg).** `status: partly B-55 B-523 B-564`
   - **Type.** A condition is a typed event that a running leg raises. Its type matches
     `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*$` and is at most 64 characters long. The dots form a
     hierarchy: `warning.flaky-test` is a `warning`, so a declaration for `warning` covers it.
@@ -541,7 +541,8 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
 
 ### 7.7 Cancellation
 
-- **R-BTN-168 (supersession, lifetime and the cancel leg).** `status: specified B-65` Not built. A ticket its source posts
+- **R-BTN-168 (supersession, lifetime and the cancel leg).** `status: specified B-65` Cancel
+  means withdrawing the ticket, not setting a hold (R-BTN-12). A ticket its source posts
   withdrawn closes `withdrawn` (R-BTN-74); Baton supersedes no ticket and queues no `cancel` leg.
   The validator accepts a `spawns` declaration's `"lifetime": "parent" | "station"` and nothing
   reads it. The design is in the [conditions proposal](../proposals/conditions.md).

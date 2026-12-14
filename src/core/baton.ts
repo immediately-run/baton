@@ -225,6 +225,7 @@ export class BatonCore {
       closeMissingNext: (ticket, at) => this.conditions.closeMissingNext(ticket, at),
       contractWaits: (repo, at, ticket) => this.conditions.contractWaits(repo, at, ticket),
       linkBases: (ticket) => this.blocks.linkBases(ticket), admitsGitAnswer: (repo) => decisionWriters(this.policies.current(repo)?.policy).includes('sync'),
+      schema: (repo, id) => this.courses.schema(repo, id),
       dispatchSync: (ticketId) => want({ repository: repositoryOf(ticketId), kind: 'sync' }) });
     this.outsideWork = new OutsideWork({ store, now: () => this.now(), graph: (repo, course) => this.stations.graph(repo, course),
       record: (id, row) => this.history.record(id, row), held: (id) => this.blocks.isHeld(id), changed: (id) => {
@@ -460,7 +461,6 @@ export class BatonCore {
 
   /** §3: the one alarm, every 60 seconds — earlier when a webhook's trailing dispatch or the
    *  webhook path's own backstop is due. */
-  // @model alarmLive sha256:b45937d1a6ca
   async alarm(): Promise<void> {
     // R-BTN-88 (§4.8, R3-1258): a sealed Baton's alarm idles — it logs nothing and touches
     // nothing; the next period is kept armed (B-229), so the instance that imports this state
@@ -713,7 +713,6 @@ export class BatonCore {
 
   private rowsFor = rowsFor;
 
-  // @model syncPost sha256:52603d19a386
   async board(repo: Repository, p: BoardPayload, issuer: string | null = null, workAuthority = true) {
     return board(this, repo, p, this.rowsFor, issuer, workAuthority);
   }

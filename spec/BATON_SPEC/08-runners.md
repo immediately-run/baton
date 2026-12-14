@@ -43,7 +43,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   | `model_id` | optional; a label no rule reads |
   | `executor` | optional, a CLI runner's: `{provides: [<capability>…]}` (R-BTN-107) |
   | `capabilities` | the declared capabilities, roles and holdings (R-BTN-121, R-BTN-174) |
-  | `withdrawn` | not built (B-549): `[{capability, reason, probe_at}]`, each capability the runner stopped declaring because the account behind it cannot serve, `reason` untrusted text (§12.3) (R-BTN-72) |
+  | `withdrawn` | `[{capability, reason, probe_at}]`, each capability the runner stopped declaring because the account behind it cannot serve; at most 192 distinct names, `reason` untrusted free text up to 200 characters (§12.3), `probe_at` epoch milliseconds (R-BTN-72) |
   | `tags` | optional (R-BTN-60) |
   | `lease_timeout_s` | R-BTN-9 |
   | `concurrency` | R-BTN-4, R-BTN-375 |
@@ -160,7 +160,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
 
 ### 8.3 The runner
 
-- **R-BTN-72 (the runner).** `status: partly B-47 B-274 B-352 B-353 B-521 B-549 B-552 B-559 B-582` `baton runner start` is a generic runner loop. It hosts the
+- **R-BTN-72 (the runner).** `status: partly B-47 B-274 B-352 B-353 B-521 B-552 B-559 B-582` `baton runner start` is a generic runner loop. It hosts the
   sidecar, heartbeats, claims up to R-BTN-4's bound, and runs each
   claim's legs one at a time, claims side by side, each leg by **the script for that leg**; then
   it advances, suspends or ends as the script's result, the course file, R-BTN-40 and the end
@@ -253,7 +253,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     first heartbeat declares nothing, and it follows the grant as it moves, without a restart.
     A runner whose declaration lacks a capability a leg of its course requires, or whose grant
     allows nothing, logs that once at startup.
-  - **An account that cannot serve withdraws the need** (not built, B-549). When the account
+  - **An account that cannot serve withdraws the need.** When the account
     behind a capability the runner declares is exhausted or suspended, the runner stops
     declaring that capability, sends it in `withdrawn` with the reason and when it probes next
     (R-BTN-9), and declares it again once a probe passes: the
@@ -335,7 +335,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     it, `not-eligible`, rule `chain`, by a **credential** that has run any named leg on this
     ticket, in this claim or another (`claim_legs` → claim → runner → credential; a run with no
     claim is skipped; runners sharing one credential count as one). The runner suspends instead.
-- **R-BTN-107 (the executor: how a leg runs is the runner host's choice).** `status: partly B-549` A CLI runner starts
+- **R-BTN-107 (the executor: how a leg runs is the runner host's choice).** `status: built` A CLI runner starts
   every leg, and runs every call into repository code, through its **executor**: a module with a
   versioned interface whose code the runner's host chooses. Baton is agnostic about isolation: it
   names no sandbox, VM, container or cgroup, defines no key an executor reads, keeps no ranking of
@@ -463,10 +463,12 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     `runner:` is refused `invalid-params`, and the runner refuses a bundle stating one. A pinned
     executor that provides an inference need resolves it itself; one that does not is offered no
     leg requiring it.
-  - **An executor withdraws what it provides** (not built, B-549). When the account behind a name
+  - **An executor withdraws what it provides.** When the account behind a name
     it provides cannot serve, the executor signals the runner to stop providing that name, with
     the reason and when it probes next, and signals again to provide it once the account serves;
-    the runner re-reads `provides` on each signal, not only at load, and withdraws or declares
+    `onCapabilityChange(listener)` registers a host listener. After updating `provides`, the
+    executor calls it with a heartbeat withdrawal entry (R-BTN-9) or, on recovery, just the
+    capability name. The runner re-reads `provides` on each signal, not only at load, and withdraws or declares
     the need as R-BTN-72 says. A leg in flight on the name ends `released:blocked` on that
     capability (R-BTN-126), an end the executor itself makes, since the runner has no check for
     a name its executor provides during a leg.
@@ -780,10 +782,11 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     If the leg is still running when the timer expires, the runner kills the active call, if
     any, and awaits the executor's `stop` (R-BTN-107). The timer does not bound the preceding
     poll delay or the subsequent cleanup, so it does not enforce R-BTN-145's deadline.
-    There is no separate signal ladder for `requested`, `owner-cancel` or `floor`.
+    There is no separate signal ladder for `requested`, `owner-stop` or `floor`.
   - If Baton has already ended the claim, the lost-claim path stops the leg without a hand-off
     (R-BTN-6). Otherwise the runner settles the release (§9.4).
   - The owner or administrator requests Stop with `baton leg stop` (R-BTN-127) or from the dashboard.
+    Stop alone neither sets a hold nor withdraws the ticket.
 
 ### 8.5 A running leg's output
 

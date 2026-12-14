@@ -4,7 +4,7 @@ description: "A list, not a design: security measures the owner parked (from 202
 ---
 # Proposal — hardening, for when Baton runs unattended
 
-**Status:** unscheduled
+**Status:** tickets: none yet
 
 A list, not a design. The owner, 2026-11-26: it is premature to nail
 down these measures "before baton really works — runners need intervention multiple times a day

@@ -9,6 +9,7 @@ import { BatonRefusal } from './api';
 import type { MachineLocks } from './machineLocks';
 import type { Executor, ExecutorActivity, Handle } from './executor';
 import type { RunnerOptions } from './runner';
+import type { CapabilityWithdrawal } from '../core/validate';
 import { ageWords, legActivity, msg, sleep } from './log';
 import { StateFile, leaseLostFrom, type PersistedClaim, type RunnerState } from './state';
 import { freshSecret } from './home';
@@ -17,6 +18,7 @@ export type EndSettlement = (body: Record<string, unknown>, refusal: BatonRefusa
 type PendingEnd = {
   body: Record<string, unknown>;
   settle?: EndSettlement;
+  withdrawal?: string;
   handoff?: (replacement: Record<string, unknown>) => Promise<Record<string, unknown>>;
   resume?: (body: Record<string, unknown>) => void;
   retry?: Promise<void>;
@@ -57,6 +59,7 @@ type SidecarOptions = Pick<RunnerOptions, 'api' | 'apiFor' | 'stateFile' | 'host
 };
 
 interface HeartbeatClaim {
+  blockOn?(entry: CapabilityWithdrawal): void;
   readonly claimId: number | null;
   readonly ticket: string;
   readonly checkout: string;
@@ -115,6 +118,9 @@ export class Sidecar {
    *  every beat. */
   private pendingEnds = new Map<number, PendingEnd>();
   private stopped = false;
+  private readonly withdrawalsForEnds = new Map<number, CapabilityWithdrawal>();
+  private sentWithdrawals = new Set<string>();
+  private accountOutageSeen = new Map<string, number>();
   /** B-86: the capabilities the beats declare — null until the grant is known; a restart reads
    *  what the last process settled (state.ts's `declared`) rather than asking again. */
   private declared: string[] | null;
@@ -122,6 +128,10 @@ export class Sidecar {
    *  server will have recorded (`rewriteSettings`), null while no answer has landed. A beat that
    *  carried another list leaves the server on this one until the next answered beat. */
   private sent: string[] | null = null;
+  private sentAvailability = '';
+  private readonly executorWithdrawals = new Map<string, CapabilityWithdrawal>();
+  private readonly accountWithdrawals = new Map<string, CapabilityWithdrawal>();
+  private readonly reportedAccounts = new Map<string, { available: boolean; at: number }>();
   private sentCourses: RunnerOptions['courses'];
   /** B-86: an answer carried no `grant` — the declaration stays unsettled and the next beat is
    *  forced, so a grant that arrives later is still read. */
@@ -223,6 +233,69 @@ export class Sidecar {
   get leaseLost(): boolean { return this.lostLease; }
   get hasPendingEnds(): boolean { return this.pendingEnds.size > 0; }
 
+  withdraw(entry: CapabilityWithdrawal): void { this.executorWithdrawals.set(entry.capability, entry); }
+  provide(capability: string): void { this.executorWithdrawals.delete(capability); }
+
+  holdWithdrawal(claimId: number, entry: CapabilityWithdrawal): void {
+    this.withdrawalsForEnds.set(claimId, entry);
+  }
+
+  releaseWithdrawal(claimId: number): void {
+    if (!this.pendingEnds.has(claimId)) this.withdrawalsForEnds.delete(claimId);
+  }
+
+  private withdrawals() {
+    const withdrawals = new Map(this.accountWithdrawals);
+    for (const entry of [...(this.o.capabilityChecks?.withdrawals?.() ?? []), ...this.executorWithdrawals.values()]) {
+      withdrawals.set(entry.capability, entry);
+    }
+    return withdrawals;
+  }
+
+  private availability(courses = this.courses()) {
+    // Recovery may arrive during hand-off or a retry. Keep declaring the loss until the
+    // blocked end answers, so core can re-offer the leg without waiting for a snapshot.
+    const withdrawals = new Map([...this.withdrawalsForEnds.values()].map((entry) => [entry.capability, entry]));
+    for (const [name, entry] of this.withdrawals()) withdrawals.set(name, entry);
+    const withdrawn = [...withdrawals.values()];
+    const provides = [...new Set(this.o.provides?.(courses) ?? [])].filter((name) => !withdrawals.has(name));
+    return { withdrawn, provides };
+  }
+
+  private async refreshAccounts(): Promise<void> {
+    const accounts = this.o.capabilityChecks?.accounts;
+    if (!accounts?.length) return;
+    try {
+      const instances = await this.o.api.accountInstances();
+      const failed = new Set([...this.executorWithdrawals.keys(), ...(this.o.capabilityChecks?.withdrawals?.() ?? []).map((entry) => entry.capability)]);
+      for (const account of new Set(accounts.map((entry) => entry.account))) {
+        const available = !accounts.some((entry) => entry.account === account && failed.has(entry.name));
+        const last = this.reportedAccounts.get(account);
+        const now = this.o.now();
+        if ((last || !available) && (last?.available !== available || (!available && now - last.at >= 30 * 60_000)) && this.state.get().runner_id != null) {
+          try {
+            if (await this.o.api.reading(account, available)) this.reportedAccounts.set(account, { available, at: now });
+          } catch (e) { this.o.log(`baton: could not report account availability (${msg(e)})`); }
+        }
+      }
+      for (const { name, account } of accounts) {
+        const instance = instances.find((entry) => entry.name === account);
+        if (instance?.state === 'unavailable') {
+          if (!this.accountOutageSeen.has(name)) this.accountOutageSeen.set(name, this.o.now());
+          this.accountWithdrawals.set(name, { capability: name, reason: 'Shared account unavailable',
+            probe_at: instance.until ?? this.o.now() + this.o.beatEvery });
+        } else {
+          const seen = this.accountOutageSeen.get(name);
+          const passed = this.o.capabilityChecks?.passedAt?.(name);
+          if (instance?.state === 'available' || (seen != null && passed != null && passed > seen)) {
+            this.accountWithdrawals.delete(name);
+            this.accountOutageSeen.delete(name);
+          }
+        }
+      }
+    } catch (e) { this.o.log(`baton: could not read shared account availability (${msg(e)})`); }
+  }
+
   private courses(): RunnerOptions['courses'] { return this.o.readCourses?.() ?? this.o.courses; }
   get coursesSettled(): boolean { return this.sentCourses === this.courses(); }
   get placementSettled(): boolean { return this.sentPlacementPaused === Boolean(this.claims().placementPaused); }
@@ -243,8 +316,8 @@ export class Sidecar {
     return this.answerClaims?.has(id) ?? null;
   }
 
-  parkEnd(id: number, body: Record<string, unknown>, settle?: EndSettlement, handoff?: PendingEnd['handoff']): Promise<Record<string, unknown>> | undefined {
-    const pending: PendingEnd = { body, settle };
+  parkEnd(id: number, body: Record<string, unknown>, settle?: EndSettlement, handoff?: PendingEnd['handoff'], withdrawal?: string): Promise<Record<string, unknown>> | undefined {
+    const pending: PendingEnd = { body, settle, withdrawal };
     this.pendingEnds.set(id, pending);
     if (handoff && !this.stopped) {
       pending.handoff = handoff;
@@ -265,6 +338,16 @@ export class Sidecar {
 
   async waitForEndRetries(): Promise<void> {
     await Promise.all([...this.pendingEnds.values()].map((pending) => pending.retry));
+  }
+
+  async landWithdrawal(name: string): Promise<boolean> {
+    if (!this.ticking && this.sentWithdrawals.has(name)) return true;
+    // The first tick may join one whose body was built before the withdrawal.
+    for (let n = 0; n < 2; n++) {
+      try { await this.tick(); } catch { break; }
+      if (this.sentWithdrawals.has(name)) return true;
+    }
+    return false;
   }
 
   async ackEnd(ids: number[]): Promise<void> {
@@ -305,7 +388,8 @@ export class Sidecar {
    *  settled list less every lock capability whose file this process does not hold — of the
    *  runners on one machine only the one holding the lock declares it (R-BTN-178). */
   private declaringList(): string[] {
-    const base = (this.declared ?? this.o.capabilities ?? []).filter((name) => this.o.capabilityChecks?.passes(name) ?? true);
+    const withdrawn = new Set(this.availability().withdrawn.map((entry) => entry.capability));
+    const base = (this.declared ?? this.o.capabilities ?? []).filter((name) => !withdrawn.has(name) && (this.o.capabilityChecks?.passes(name) ?? true));
     const locks = this.locks;
     const held = locks ? base.filter((c) => !locks.manages(c) || locks.holds(c)) : base;
     return this.courses().some((c) => c.course === 'create-pr' && c.version >= 4)
@@ -328,7 +412,9 @@ export class Sidecar {
     // is the claims' own — `ensureLegLocks` holds the legs' locks and releases the rest — so the
     // idle maintenance stays out until every claim ends.
     if (this.locks && !live.some((x) => x.heartbeatLeg)) await this.locks.takeAll();
-    if (!live.some((x) => x.heartbeatLeg)) await this.o.capabilityChecks?.refresh(() => this.o.now());
+    await this.o.capabilityChecks?.refresh(() => this.o.now());
+    await this.refreshAccounts();
+    for (const entry of this.withdrawals().values()) for (const slot of live) slot.blockOn?.(entry);
     const declaring = this.declaringList();
     // R-BTN-113, R-BTN-90 (B-188): each claim's running leg's link and finished run, by claim;
     // read at build time, so the answer below clears only what this beat carried.
@@ -346,12 +432,14 @@ export class Sidecar {
     // A decrease can leave several claims alive. Never send ambiguous bare reports for them.
     const one = concurrency === 1 && live.length <= 1;
     const courses = this.courses();
-    const provides = this.o.provides?.(courses) ?? [];
+    const availability = this.availability(courses);
+    const { provides, withdrawn } = availability;
     const lastActivityAt = this.reportLiveness(live);
     const body: Record<string, unknown> = {
       hostname: this.o.hostname, session_name: this.o.session, harness: this.o.harness, kind: 'vm',
       capabilities: declaring,
       protocol,
+      ...(withdrawn.length ? { withdrawn } : {}),
       ...(lastActivityAt != null ? { last_activity_at: lastActivityAt } : {}),
       // R-BTN-107 (B-429): the executor's own statement, matched beside the declaration.
       ...(provides.length ? { executor: { provides: [...new Set(provides)] } } : {}),
@@ -380,9 +468,13 @@ export class Sidecar {
       ...(fences.length ? { fenced: one && fences.length === 1 ? { claim_id: fences[0], terminated: true } : fences.map((id) => ({ claim_id: id, terminated: true })) } : {}),
       transcripts: spool.transcripts,
     };
+    // A recovery beat can clear a withdrawal even when its reply is lost.
+    this.sentWithdrawals.clear();
     const result = await this.sendHeartbeat(body, spool);
     if (!result) return;
     this.sentCourses = courses;
+    this.sentAvailability = JSON.stringify(availability);
+    this.sentWithdrawals = new Set(withdrawn.map((entry) => entry.capability));
     const { answer, sentAt } = result;
     this.homePath = answer.home_paths && Object.hasOwn(answer.home_paths, this.o.repository)
       ? answer.home_paths[this.o.repository] : undefined;
@@ -422,6 +514,7 @@ export class Sidecar {
     this.declaredRevision = concurrencyRevision;
     this.declaredConcurrency = concurrency;
     this.sentPlacementPaused = placementPaused;
+    if (this.pendingEnds.size) await this.retryEnds(true);
   }
 
   private async sendHeartbeat(body: Record<string, unknown>, spool: ReturnType<Sidecar['takeSpool']>): Promise<{ answer: BeatAnswer; sentAt: number } | null> {
@@ -600,7 +693,8 @@ export class Sidecar {
   private deliverMessages(messages: BeatAnswer['messages'], live: readonly HeartbeatClaim[], recovering: ReadonlySet<string | undefined>): void {
     for (const m of messages) {
       // R-BTN-119 (B-188): a release names its ticket — it stops that claim alone.
-      const target = m.kind === 'release' ? this.slotFor(live, m.payload?.ticket_id) : null;
+      const slot = m.kind === 'release' ? this.slotFor(live, m.payload?.ticket_id) : null;
+      const target = m.payload?.claim_id === undefined || m.payload.claim_id === slot?.claimId ? slot : null;
       const about = target?.ticket || m.payload?.ticket_id || (live.length === 1 ? live[0].ticket || live[0].heartbeatLeg?.ticket : '') || this.state.get().claim?.ticket_id || '';
       // 2026-10-24: every message is logged on receipt — a release or cue the runner acts on
       // silently was the hardest class to debug from the log alone.
@@ -613,12 +707,14 @@ export class Sidecar {
         // A timeout end acknowledges its own release. An idle ack here would let the parked
         // outcome bypass Baton's delivered-timeout guard before we replay it.
         if (m.payload?.reason === 'leg-timeout' && m.payload.ticket_id && recovering.has(m.payload.ticket_id)) continue;
-        // A release message's payload reason is one of §6.5's own ('requested', 'owner-cancel',
+        // A release message's payload reason is one of §6.5's own ('requested', 'owner-stop',
         // 'provider-suspended') — it names the end directly. (A releasing owner bar arrives
         // the same way, as a release message — §11's heartbeat bars carry no release flag.)
-        // One for a ticket no claim here holds is acknowledged with the idle beat.
         if (target) {
           target.receiveRelease(m.id, `released:${m.payload?.reason ?? 'requested'}`);
+        } else if (m.payload?.claim_id !== undefined) {
+          // A claim-bound release for a claim no longer held is stale, even if another runs.
+          if (!this.ackNow.includes(m.id)) this.ackNow.push(m.id);
         } else if (!this.toAck.includes(m.id)) {
           this.toAck.push(m.id);
         }
@@ -697,26 +793,32 @@ export class Sidecar {
 
   /** An end whose failure is never fatal: claimed-ended is the answer we wanted anyway, and a
    * network failure parks the end for the beats to retry. */
-  async endQuietly(claimId: number, body: Record<string, unknown>): Promise<void> {
+  async endQuietly(claimId: number, body: Record<string, unknown>, withdrawal?: string): Promise<void> {
     // An end already parked for this claim keeps its own body — a re-end here must never
     // overwrite a done or suspended end the wire ate.
     if (this.pendingEnds.has(claimId)) return;
-    const pending = { body };
+    const pending: PendingEnd = { body, withdrawal };
+    const park = () => this.parkEnd(claimId, pending.body, undefined, undefined, withdrawal);
     try {
+      if (withdrawal && !await this.landWithdrawal(withdrawal)) {
+        park();
+        return;
+      }
       await this.sendEnd(claimId, pending);
     } catch (e) {
       if (e instanceof BatonRefusal && (e.code === 'unavailable' || e.status >= 500)) {
-        this.parkEnd(claimId, pending.body);
+        park();
         return;
       }
       if (e instanceof BatonRefusal) {
         if (e.code !== 'claim-ended') this.o.log(`baton: the orphaned claim ${claimId} was refused (${e.message})`);
       } else {
-        this.parkEnd(claimId, pending.body);
+        park();
         return;
       }
     }
     this.state.forgetKeptEnd(claimId);
+    this.releaseWithdrawal(claimId);
   }
 
   private async sendEnd(claimId: number, pending: PendingEnd): Promise<void> {
@@ -852,7 +954,7 @@ export class Sidecar {
   /** The end a dropped request never landed: retried on every beat until Baton answers (§6.5's
    * own resumable state — the claim is `in-review`'s sibling, ended in spirit, pending on the
    * wire). */
-  private async retryEnds(): Promise<void> {
+  private async retryEnds(afterHeartbeat = false): Promise<void> {
     if (this.stopped) return;
     // A timeout hand-off can take two minutes. Keep one retry per claim without making
     // a live hook (or its end request) part of the runner-wide heartbeat. An ordinary
@@ -860,6 +962,8 @@ export class Sidecar {
     const ordinary: Promise<void>[] = [];
     for (const [claimId, pending] of this.pendingEnds) {
       if (pending.retry) continue;
+      // A withdrawal end follows a heartbeat that Baton accepted with the withdrawal.
+      if (pending.withdrawal ? !afterHeartbeat || !this.sentWithdrawals.has(pending.withdrawal) : afterHeartbeat) continue;
       pending.retry = this.retryEnd(claimId, pending).finally(() => {
         pending.retry = undefined;
         if (this.stopped || leaseLostFrom(this.state.get(), this.o.now())) this.resumeEnd(pending);
@@ -880,13 +984,15 @@ export class Sidecar {
     }
     this.state.forgetKeptEnd(claimId);
     this.pendingEnds.delete(claimId);
+    this.releaseWithdrawal(claimId);
     this.resumeEnd(pending);
   }
   async settleDeclaration(): Promise<boolean> {
     let beat = false;
     for (let n = 0; n < MAX_STALE_BEATS; n++) {
       const claimOn = this.declaringList();
-      const stale = !this.coursesSettled || this.grantAsked || this.sent == null || JSON.stringify(this.sent) !== JSON.stringify(claimOn);
+      const stale = !this.coursesSettled || this.grantAsked || this.sent == null || JSON.stringify(this.sent) !== JSON.stringify(claimOn)
+        || this.sentAvailability !== JSON.stringify(this.availability());
       if (!stale) break;
       await this.tick();
       beat = true;

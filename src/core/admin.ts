@@ -91,7 +91,7 @@ export function isOwnerBarReason(r: unknown): r is string {
 }
 /** §6.5's closed release reasons, which an owner bar's never is. `provider-suspended` is not one:
  *  R-BTN-67 gives it as an owner bar's own reason (round 2, 2-A-0). */
-const CLOSED_RELEASE_REASONS = ['done', 'stale-board', 'cannot-finish', 'lease-lost', 'requested', 'owner-cancel', 'course-changed', 'leg-timeout', 'awaiting-review-capacity', 'provider-exhausted', 'host-placement', 'host-setup', 'host-check'] as const;
+const CLOSED_RELEASE_REASONS = ['done', 'stale-board', 'cannot-finish', 'lease-lost', 'requested', 'owner-stop', 'owner-cancel', 'course-changed', 'leg-timeout', 'awaiting-review-capacity', 'provider-exhausted', 'host-placement', 'host-setup', 'host-check'] as const;
 
 /** Whether `tags` meet a required bar: one of them starts with its prefix (R-BTN-67). */
 export const meetsRequiredBar = (bar: RequiredBar, tags: string[]) => tags.some((t) => t.startsWith(bar.tag_prefix));
@@ -178,6 +178,13 @@ export class Admin {
     return this.rows(
       `SELECT 1 FROM repository_owners o JOIN repositories r ON r.id = o.repository_id
        WHERE o.fingerprint = ? AND o.repository_id = ? AND o.removed_at IS NULL AND r.retired_at IS NULL`, fingerprint, repository).length > 0;
+  }
+
+  /** The live repositories `fingerprint` owns now (R-BTN-372: an owner key's arenas). */
+  ownedRepositories(fingerprint: string): Set<string> {
+    return new Set(this.rows<{ repository_id: string }>(
+      `SELECT o.repository_id FROM repository_owners o JOIN repositories r ON r.id = o.repository_id
+       WHERE o.fingerprint = ? AND o.removed_at IS NULL AND r.retired_at IS NULL`, fingerprint).map((r) => r.repository_id));
   }
 
   /** R-BTN-185: a registered human-only key's public line (a live one) — the tenant's own, as
@@ -359,8 +366,8 @@ export class Admin {
   // ── administrators (R-BTN-57) ───────────────────────────────────────────────────────────
 
   /** `POST /v1/admin/repositories`: register one with its first owner keys, change one (never its
-   *  forge or forge path, R-BTN-92), or retire one. R-BTN-47 (B-173): a retired id is never
-   *  registered again (`conflict`), and retiring is final — `retireRepository`, in one
+   *  forge or forge path, R-BTN-92), or retire one. R-BTN-47: a retired id is reserved until
+   *  purged (`conflict`), and retiring is final — `retireRepository`, in one
    *  transaction, ends everything scoped to the repository. */
   async repositories(actor: string, body: unknown) {
     if (!isObj(body)) return bad('body', 'must be a JSON object');
@@ -380,7 +387,7 @@ export class Admin {
       return { ok: true };
     }
     if (known?.retired_at != null) {
-      throw new BatonError('conflict', `${id} is retired; its id is never registered again (R-BTN-47)`);
+      throw new BatonError('conflict', `${id} is retired; its id is reserved until purged (R-BTN-47)`);
     }
     if (oldTiers) this.c.deprecated.tierFields(this.c.now(), actor, ['repository.tiers'], 'repository', id);
     if (!known) {
@@ -422,7 +429,7 @@ export class Admin {
    *  its sync keys, and — for a repository registered before owners existed (BATON_REPOSITORIES'
    *  seed; spec-silent, recorded on R3-1240) — owner keys. Everything else is its registration's. */
   private async changeRepository(actor: string, id: string, b: Record<string, unknown>) {
-    only(b, ['id', 'weight', 'sync_keys_add', 'sync_keys_remove', 'owner_keys_add', 'forge_repo_id', ...LINK_FIELDS], 'body');
+    only(b, ['id', 'weight', 'sync_keys_add', 'sync_keys_remove', 'confirm', 'owner_keys_add', 'forge_repo_id', ...LINK_FIELDS], 'body');
     // A change names something to change; an empty one is a caller's mistake (round 3, 3-A-1).
     if (Object.keys(b).length === 1) bad('body', 'a change names at least one field besides id');
     const forgeRepoId = b.forge_repo_id === undefined ? undefined : checkForgeRepositoryId(b.forge_repo_id, 'forge_repo_id');
@@ -437,6 +444,8 @@ export class Admin {
       ? (b.sync_keys_add as { public_key: string; role: 'sync' }[]) : bad('sync_keys_add', 'must be at most 4 {public_key, role: sync}');
     const remove = b.sync_keys_remove === undefined ? [] : Array.isArray(b.sync_keys_remove) && b.sync_keys_remove.length <= 4
       ? b.sync_keys_remove.map((f, i) => fingerprintOf(f, `sync_keys_remove[${i}]`)) : bad('sync_keys_remove', 'must be at most 4 fingerprints');
+    if (remove.length && b.confirm !== true) throw new BatonError('confirm-required', 'revoking sync keys takes confirm: true');
+    if (!remove.length && b.confirm !== undefined) bad('confirm', 'only with sync_keys_remove');
     // §11's remote, web_base, ci_identity and workflows: the whole registration they leave behind is
     // checked as a registration is — never the forge or forge path (R-BTN-92; round 2, 2-A-4).
     let linked: Registration | null = null;
@@ -498,7 +507,7 @@ export class Admin {
 
   /** R-BTN-47's *Retirement* (B-173), in one transaction over today's stores — final, never
    *  undone: the row's tombstone (its path to `former_paths`, `~retired/<id>` in its place, so
-   *  the path is free among live rows and the id is never registered again), its sync keys and
+   *  the path is free among live rows and the id is reserved until purged), its sync keys and
    *  runner grants revoked, each active claim on its tickets reaped as an
    *  administrator's force-reap (fence-pending where its runner is alive, so the holder can
    *  still heartbeat and report the fence, R-BTN-19), its conditions still open after the
@@ -630,6 +639,7 @@ export class Admin {
     // The pool's reserved credential has no key to revoke (R-BTN-103).
     if (fingerprint === 'pool') bad('fingerprint', 'pool is reserved for runner couriers’ pool copies, not a key');
     checkConfirm(body);
+    if (isObj(body)) only(body, ['confirm'], 'body');
     // Judged over the live repositories the key owns only (R-BTN-47): a retired repository's
     // policy blocks no revocation — its rows stay, read-only, and no route can change it again.
     for (const { repository_id } of this.rows<{ repository_id: string }>(
@@ -882,6 +892,7 @@ export class Admin {
     // B-145 item 12: revoking a runner key is an `approvers.members` action too.
     this.requireMembersApprover(repository, actor.slice(actor.indexOf(':') + 1), 'owner', await this.breakGlassSet());
     checkConfirm(body);
+    if (isObj(body)) only(body, ['confirm'], 'body');
     return this.c.store.transaction(() => {
       this.exec('UPDATE runner_grants SET revoked_at = ? WHERE credential_id = ? AND repository_id = ? AND revoked_at IS NULL', this.c.now(), fingerprint, repository);
       if (!this.changed()) throw new BatonError('not-found', `no grant of ${fingerprint} on ${repository}`);
@@ -1110,7 +1121,6 @@ export class Admin {
 
   /** `POST /v1/owner/{repository}/bars`: an owner bar `{course, tag, legs?, applies, starts_at?,
    *  ends_at?, release_holders?, reason}`; named legs need a named course. */
-  // @model setOwnerBar sha256:41eb41300be8
   setBar(actor: string, repository: string, body: unknown) {
     if (!isObj(body)) bad('body', 'must be a JSON object');
     const b = body as Record<string, unknown>;
@@ -1148,7 +1158,6 @@ export class Admin {
   }
 
   /** `POST /v1/owner/{repository}/bars/{id}/lift`. */
-  // @model liftOwnerBars sha256:3caca5bddf45
   liftBar(actor: string, repository: string, id: number) {
     return this.c.store.transaction(() => {
       this.exec('UPDATE owner_bars SET lifted_at = ? WHERE id = ? AND repository_id = ? AND lifted_at IS NULL', this.c.now(), id, repository);

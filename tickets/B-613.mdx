@@ -1,0 +1,52 @@
+---
+id: B-613
+status: available
+topics: [baton, tickets]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-613 — The ticket check asks a ticket that changes .baton/ for its host needs and what landing does
+depends_on: []
+order: 94
+project: baton
+description: baton tickets check gives filing advice for a live ticket that changes a path under .baton/ or a course pin and declares neither a need nor an After it lands section.
+repos: [baton]
+---
+
+**Brief:** the owner, 2026-12-14, in a Claude Code cloud session, after the merge that made `create-pr` a sourced course was reverted the same morning because no runner could claim five of its legs. The session proposed four measures; the owner answered "Your proposal is accepted". The form below is the session's proposal and the owner's to confirm.
+
+**Spec:** [BATON_SPEC §5.1](../spec/BATON_SPEC/05-courses.md#sec-5-1) ([R-BTN-134](../spec/BATON_SPEC/05-courses.md#sec-5-1), sourced courses).
+
+**Depends on:** none.
+
+**Related:** B-444 and B-589 (the other filing checks), B-513 (the ticket that lacked the declaration).
+
+### Why
+
+B-513 changed the course this repository's runners execute, and landing it needed both hosts' executors to provide two capabilities first. The ticket declared no such need and had no section saying what landing it does to the running factory, so nothing made the merge wait and nothing told the person landing it what to check.
+
+### What to build
+
+`baton tickets check` gives filing advice for an open ticket whose plan or exit criteria name a path under `.baton/` or a course pin, when the ticket has neither a `needs:` entry nor a line that answers the advice. The advice asks two things: what must be true of the runner hosts before the change lands, declared as a need, and an *After it lands* section saying what changes for the running factory.
+
+### Trust
+
+No new input. The check reads ticket text that is already in the store.
+
+### Invariants
+
+- R-BTN-134: unchanged; the check reads tickets and resolves no course.
+
+### Exit criteria
+
+- [ ] A test: a ticket whose plan changes `.baton/baton.json` and has no `needs:` gets the advice; with a declared need and an *After it lands* section it does not.
+- [ ] A test: a `**Not needed:**` line naming the subject answers the advice.
+- [ ] `npm run check:tickets` is green on this repository's tickets.
+
+**Not needed:** B-43 — the check reads ticket text and resolves no course.
+
+**Not needed:** B-353 — the check reads ticket text and resolves no course.
+
+## Status
+
+_filed 2026-12-14._

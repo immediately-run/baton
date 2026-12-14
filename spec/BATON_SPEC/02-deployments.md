@@ -78,7 +78,7 @@ process for development and CI. Nothing crosses a tenant.
   | `ForgeSecrets` — per-arena webhook secret, and the dispatch token B-559 deletes (R-BTN-94, R-BTN-95) | secret `BATON_FORGE_SECRETS` | `--forge-secrets <file>` |
   | `GitHubApp` (optional, §12.7) — the webhook secret, and the App key, which only dispatches and B-559 deletes | `BATON_GITHUB_APP_ID`, secrets `BATON_GITHUB_WEBHOOK_SECRET` and `BATON_GITHUB_APP_KEY` | `--github-app-id`, `--github-webhook-secret`, `--github-app-key <file>` |
   | `LegJoinKeys` (R-BTN-113) | secret `BATON_LEG_JOIN_KEYS` | `BATON_LEG_JOIN_KEYS` in `--secret-dir` or `--config` |
-  | `CursorKey` (not built, R-BTN-130) | secret `BATON_CURSOR_KEY` | `--cursor-key <file>` |
+  | `CursorKey` (R-BTN-130) | secret `BATON_CURSOR_KEY` | `--cursor-key <file>` |
 
   - The Durable Object class is wiring only; `src/core/` imports no `cloudflare:*` module (a
     build check enforces it). Every integration scenario runs against both hosts. Signed
@@ -202,7 +202,7 @@ process for development and CI. Nothing crosses a tenant.
   - The dashboard shows each figure against the envelope (current counts, rates as 5-minute means).
     The alarm logs `capacity` when a figure crosses 80% upward and again when it falls back,
     and raises `baton.capacity` while it is over. The envelope refuses nothing; R-BTN-149's
-    caps do. `npm run test:load` proves it (§15).
+    caps do. `npm run test:load` checks the envelope against the stated workload and budgets (§15).
   - Beyond the envelope the answer is another Baton: arenas partition across Batons
     (R-BTN-56).
 - **R-BTN-196 (an idle runner's beat reads about nothing).** `status: partly B-580` Every write to a tenant's state

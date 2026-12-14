@@ -63,7 +63,7 @@ The owner, 2026-12-04 and 2026-12-05 (in a Claude Code session), deciding §12:
   anything yet".
 
 It builds on R-BTN-35 as amended the same day
-([#607](https://github.com/immediately-run/baton/pull/607), not yet merged): Baton is the source
+([#607](https://github.com/immediately-run/baton/pull/607)): Baton is the source
 of truth, and a newer change in the ticket source or git updates it at the next sync.
 
 ## 1. Why

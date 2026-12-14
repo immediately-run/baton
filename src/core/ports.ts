@@ -99,6 +99,8 @@ export interface Dispatch {
 /** The instance's settings (§3a): wrangler.toml's vars and the Worker secrets on Cloudflare,
  *  the start-up options and `--config` file locally. */
 export interface Config {
+  /** R-BTN-55: a deployment-supplied cursor signing key, as 64 lowercase hex characters. */
+  BATON_CURSOR_KEY?: string;
   /** B-244: seconds idle before dispatching the repository's owner trigger (default 1800). */
   BATON_IDLE_NOTIFY_AFTER_S?: string;
   BATON_ORIGIN: string;

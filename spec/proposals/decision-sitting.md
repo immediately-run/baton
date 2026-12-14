@@ -5,7 +5,7 @@ description: "A design, not built: a person answers every parked leg waiting on 
 
 # Proposal — the sitting: answering everything that waits on you, in one session
 
-**Status:** unscheduled — a design for the owner's decision. Nothing here changes a rule. It is the
+**Status:** unscheduled, tickets: none yet — a design for the owner's decision. Nothing here changes a rule. It is the
 person's side of [park and reply](park-and-reply.md); what tells the person a sitting is due is
 [notification routing](notification-routing.md). The whole workflow is in
 [the human-attention plan](../../docs/plans/human-attention.mdx).

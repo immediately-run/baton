@@ -1,0 +1,17 @@
+---
+title: B-549 review round 2
+description: Recovery ordering for blocked ends and the pending provider-end retirement.
+---
+
+[Round 2](https://github.com/immediately-run/baton/pull/796#pullrequestreview-6276345519)
+reviewed `b379931186fc1fd4446ffe53300c78f7e726572a`. Verdict:
+[changes](https://github.com/immediately-run/baton/pull/796#issuecomment-7580157115).
+
+- [Blocking: Recovery overtakes the blocked end](https://github.com/immediately-run/baton/pull/796#discussion_r4869542634).
+  Fixed: keep the withdrawal on the heartbeat until the affected end settles, including while
+  it is parked for retry. S-BTN-20 exercises recovery during hand-off, a lost heartbeat, and a
+  lost end request. Runner B can claim without a new snapshot or a failed attempt for A.
+- [Blocking: Legacy provider ends still accepted](https://github.com/immediately-run/baton/pull/796#discussion_r4869542640).
+  Open: R-BTN-197 requires a published withdrawal-capable client and at least 14 days of notice
+  before raising the floor. The fix leg did not raise the floor, remove compatibility inputs,
+  or touch persisted history. Closing B-549 before cutover requires an owner-approved split.

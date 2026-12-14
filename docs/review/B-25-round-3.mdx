@@ -1,0 +1,16 @@
+---
+title: B-25 review round 3
+description: Disposition of the findings on the action registry draft after the operator route merge.
+---
+
+[Forge review](https://github.com/immediately-run/baton/pull/382#pullrequestreview-6102095117) on `13208293b3a087980611afc27c7e1257ff10b7ad`. Verdict: **changes**.
+
+- [Blocking: Stop confirmation order](https://github.com/immediately-run/baton/pull/382#discussion_r4730656356). Fixed in the registered operator dispatcher: check confirmation after caller and route scope authorization, before dispatching to the payload validator. S-BTN-323 checks an incomplete Stop with and without confirmation, a foreign owner refusal, and successful confirmed Stop across all three aliases on both hosts.
+- [Should fix: retry-batch inventory](https://github.com/immediately-run/baton/pull/382#discussion_r4730656357). Fixed: the checker takes `owner.resolve-all` from its dispatch branch, not the authorization flag. The regression test removes the branch but leaves the flag intact and verifies that none of its aliases is inventoried.
+
+Carried blockers remain open; this PR is not merge-ready:
+
+- [Shared registry and parity](https://github.com/immediately-run/baton/pull/382#discussion_r4663310000): operator dispatch and its inventory are only a subset. Legacy REST and CLI paths, output schemas, and target-aware authorization across surfaces remain unbuilt.
+- [MCP](https://github.com/immediately-run/baton/pull/382#discussion_r4663310006): no endpoint, tool dispatch, delegated key lifecycle, or cursor configuration on either host.
+- [Condition resolution](https://github.com/immediately-run/baton/pull/382#discussion_r4663310014): retry decisions use a different record and identifier. The single-condition route requires a condition-id-scoped restart operation; the batch handler is not a substitute.
+- [Cancellation](https://github.com/immediately-run/baton/pull/382#discussion_r4663310021): the override handler implements hold and expedite, not the cancel leg and withdrawal lifecycle. A cancellation discriminator alone would not implement that lifecycle.
