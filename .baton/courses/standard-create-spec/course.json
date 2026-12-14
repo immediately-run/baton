@@ -38,12 +38,7 @@
         "requested"
       ],
       "to": "spec-open",
-      "label": "Design the specification with the owner",
-      "requires": {
-        "capabilities": [
-          "runner:ctx:source-course-settings.1"
-        ]
-      }
+      "label": "Design the specification with the owner"
     },
     "review": {
       "from": [
@@ -51,12 +46,7 @@
       ],
       "to": "reviewed",
       "max_runs": 4,
-      "label": "Adversarial review round",
-      "requires": {
-        "capabilities": [
-          "runner:ctx:source-course-settings.1"
-        ]
-      }
+      "label": "Adversarial review round"
     },
     "address": {
       "from": [
@@ -64,24 +54,14 @@
       ],
       "to": "spec-open",
       "max_runs": 3,
-      "label": "Address the blocking findings with the owner",
-      "requires": {
-        "capabilities": [
-          "runner:ctx:source-course-settings.1"
-        ]
-      }
+      "label": "Address the blocking findings with the owner"
     },
     "adjudicate": {
       "from": [
         "reviewed"
       ],
       "to": "adjudicated",
-      "label": "Reproduce the findings left open",
-      "requires": {
-        "capabilities": [
-          "runner:ctx:source-course-settings.1"
-        ]
-      }
+      "label": "Reproduce the findings left open"
     },
     "merge": {
       "from": [
@@ -89,12 +69,7 @@
         "adjudicated"
       ],
       "to": "merged",
-      "label": "Merge and close the ticket",
-      "requires": {
-        "capabilities": [
-          "runner:ctx:source-course-settings.1"
-        ]
-      }
+      "label": "Merge and close the ticket"
     },
     "opened-by-hand": {
       "from": [
@@ -143,11 +118,6 @@
           "reviewed": "merge",
           "merged": null
         }
-      },
-      "requires": {
-        "capabilities": [
-          "runner:ctx:source-course-settings.1"
-        ]
       }
     }
   }

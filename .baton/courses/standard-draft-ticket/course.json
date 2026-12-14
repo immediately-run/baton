@@ -29,36 +29,21 @@
         "requested"
       ],
       "to": "researched",
-      "label": "Read the code and the sources",
-      "requires": {
-        "capabilities": [
-          "runner:ctx:source-course-settings.1"
-        ]
-      }
+      "label": "Read the code and the sources"
     },
     "draft": {
       "from": [
         "researched"
       ],
       "to": "drafted",
-      "label": "Write the ticket",
-      "requires": {
-        "capabilities": [
-          "runner:ctx:source-course-settings.1"
-        ]
-      }
+      "label": "Write the ticket"
     },
     "check": {
       "from": [
         "drafted"
       ],
       "to": "filed",
-      "label": "Check it, split it, file it",
-      "requires": {
-        "capabilities": [
-          "runner:ctx:source-course-settings.1"
-        ]
-      }
+      "label": "Check it, split it, file it"
     }
   }
 }

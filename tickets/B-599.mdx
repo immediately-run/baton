@@ -10,6 +10,7 @@ depends_on: [B-456, B-427]
 description: B-465 re-filed fresh. When the owner answers a review-rounds decision with merge, the merge agent still judges for itself whether a blocking finding is open, and declines. The merge stub decides in code, from Baton's record, whether the tested head may merge, and lands it by B-427's fast-forward; the agent only closes the ticket.
 project: baton
 repos: [baton]
+order: 8
 ---
 
 **Brief:** the owner, 2026-12-13, in a Claude Code cloud session: re-file B-465 under a new id so it starts fresh at `filed`, since Baton has no restart from a course's start and B-465 sat at `fixed` with its first PR closed. B-465's own brief follows.

@@ -39,60 +39,35 @@
         "requested"
       ],
       "to": "defined",
-      "label": "Draft the product definition",
-      "requires": {
-        "capabilities": [
-          "runner:ctx:source-course-settings.1"
-        ]
-      }
+      "label": "Draft the product definition"
     },
     "design": {
       "from": [
         "defined"
       ],
       "to": "designed",
-      "label": "Design the interface and mock it up",
-      "requires": {
-        "capabilities": [
-          "runner:ctx:source-course-settings.1"
-        ]
-      }
+      "label": "Design the interface and mock it up"
     },
     "architect": {
       "from": [
         "designed"
       ],
       "to": "architected",
-      "label": "Decide the architecture and operations",
-      "requires": {
-        "capabilities": [
-          "runner:ctx:source-course-settings.1"
-        ]
-      }
+      "label": "Decide the architecture and operations"
     },
     "plan": {
       "from": [
         "architected"
       ],
       "to": "planned",
-      "label": "Plan the tickets",
-      "requires": {
-        "capabilities": [
-          "runner:ctx:source-course-settings.1"
-        ]
-      }
+      "label": "Plan the tickets"
     },
     "file": {
       "from": [
         "planned"
       ],
       "to": "building",
-      "label": "File the planned tickets",
-      "requires": {
-        "capabilities": [
-          "runner:ctx:source-course-settings.1"
-        ]
-      }
+      "label": "File the planned tickets"
     },
     "verify": {
       "from": [
@@ -103,12 +78,7 @@
         "building"
       ],
       "max_runs": 3,
-      "label": "Verify the build, file fixes",
-      "requires": {
-        "capabilities": [
-          "runner:ctx:source-course-settings.1"
-        ]
-      }
+      "label": "Verify the build, file fixes"
     }
   }
 }

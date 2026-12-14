@@ -26,24 +26,14 @@
         "raised"
       ],
       "to": "asked",
-      "label": "Write the decision packet",
-      "requires": {
-        "capabilities": [
-          "runner:ctx:source-course-settings.1"
-        ]
-      }
+      "label": "Write the decision packet"
     },
     "carry-out": {
       "from": [
         "asked"
       ],
       "to": "decided",
-      "label": "Carry the answer out",
-      "requires": {
-        "capabilities": [
-          "runner:ctx:source-course-settings.1"
-        ]
-      }
+      "label": "Carry the answer out"
     }
   }
 }

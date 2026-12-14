@@ -61,9 +61,7 @@
       "max_duration": 10800,
       "requires": {
         "capabilities": [
-          "inference:codegen-implement",
-          "runner:ctx:source-course-settings.1",
-          "runner:std:ticket-dependency.1"
+          "inference:codegen-implement"
         ]
       },
       "label": "Implement it and open the PR, or find it delivered",
@@ -73,18 +71,6 @@
       }
     },
     "run-tests": {
-      "requires": {
-        "capabilities": [
-          "runner:ctx:source-course-settings.1",
-          "runner:result:finished-self-loop.1",
-          "runner:ctx:deadline-at.1",
-          "runner:ctx:runner-host.1",
-          "runner:std:host-flaky.1",
-          "runner:ctx:has-decide.1",
-          "runner:std:owner-question.1",
-          "runner:std:head-question.1"
-        ]
-      },
       "version": 1,
       "from": [
         "pr-open",
@@ -140,10 +126,7 @@
       "autonomous": true,
       "requires": {
         "capabilities": [
-          "inference:review",
-          "runner:ctx:source-course-settings.1",
-          "runner:ctx:has-decide.1",
-          "runner:std:review-question.1"
+          "inference:review"
         ]
       },
       "passes": {
@@ -161,8 +144,7 @@
       "autonomous": true,
       "requires": {
         "capabilities": [
-          "inference:review",
-          "runner:ctx:source-course-settings.1"
+          "inference:review"
         ]
       },
       "label": "Review the merge conflict resolution"
@@ -193,11 +175,7 @@
       },
       "requires": {
         "capabilities": [
-          "inference:codegen-implement",
-          "runner:ctx:source-course-settings.1",
-          "runner:ctx:claim-offered-leg.1",
-          "runner:std:review-question.1",
-          "runner:ctx:has-decide.1"
+          "inference:codegen-implement"
         ]
       },
       "label": "Fix or answer the findings"
@@ -209,12 +187,7 @@
       ],
       "to": "adjudicated",
       "autonomous": true,
-      "label": "The owner answers the last round",
-      "requires": {
-        "capabilities": [
-          "runner:ctx:source-course-settings.1"
-        ]
-      }
+      "label": "The owner answers the last round"
     },
     "merge": {
       "version": 1,
@@ -243,11 +216,7 @@
       "autonomous": true,
       "requires": {
         "capabilities": [
-          "inference:codegen-implement",
-          "runner:ctx:source-course-settings.1",
-          "runner:result:finished-self-loop.1",
-          "runner:ctx:has-decide.1",
-          "runner:std:owner-question.1"
+          "inference:codegen-implement"
         ]
       },
       "label": "Merge and close the ticket"
@@ -399,11 +368,6 @@
           "merged": null,
           "delivered": "confirm"
         }
-      },
-      "requires": {
-        "capabilities": [
-          "runner:ctx:source-course-settings.1"
-        ]
       }
     }
   }

@@ -41,24 +41,14 @@
         "reported"
       ],
       "to": "traced",
-      "label": "Trace the symptom to a cause",
-      "requires": {
-        "capabilities": [
-          "runner:ctx:source-course-settings.1"
-        ]
-      }
+      "label": "Trace the symptom to a cause"
     },
     "origin": {
       "from": [
         "traced"
       ],
       "to": "explained",
-      "label": "Trace the cause to its origin",
-      "requires": {
-        "capabilities": [
-          "runner:ctx:source-course-settings.1"
-        ]
-      }
+      "label": "Trace the cause to its origin"
     },
     "dedupe": {
       "from": [
@@ -68,36 +58,21 @@
         "new-cause",
         "duplicate"
       ],
-      "label": "Dedupe by cause",
-      "requires": {
-        "capabilities": [
-          "runner:ctx:source-course-settings.1"
-        ]
-      }
+      "label": "Dedupe by cause"
     },
     "file": {
       "from": [
         "new-cause"
       ],
       "to": "ticketed",
-      "label": "File the fix ticket",
-      "requires": {
-        "capabilities": [
-          "runner:ctx:source-course-settings.1"
-        ]
-      }
+      "label": "File the fix ticket"
     },
     "fold": {
       "from": [
         "duplicate"
       ],
       "to": "folded",
-      "label": "Fold into the existing ticket",
-      "requires": {
-        "capabilities": [
-          "runner:ctx:source-course-settings.1"
-        ]
-      }
+      "label": "Fold into the existing ticket"
     },
     "prevent": {
       "from": [
@@ -105,12 +80,7 @@
         "folded"
       ],
       "to": "closed",
-      "label": "Weigh prevention",
-      "requires": {
-        "capabilities": [
-          "runner:ctx:source-course-settings.1"
-        ]
-      }
+      "label": "Weigh prevention"
     }
   }
 }

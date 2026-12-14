@@ -82,8 +82,8 @@ is `active` until it ends `completed`, `released` or `reaped`.
   human-driven: its acts are the person's.
   - **Who may hold one.** A person holding an owner's or member's key of the ticket's arena
     (R-BTN-58, R-BTN-204), signing with it or through their MCP credential (driver `person`);
-    and, once the roster is built, a person on the arena's forge roster (proposed:
-    [people §5](../proposals/people-and-dashboard.md#5-people-identities-and-the-roster)). Until
+    and, once the roster is built, a person acting through their roster-scoped MCP credential
+    (R-BTN-66, R-BTN-130). Until
     then the person is the key: the claim's person, `chain` (R-BTN-106) and the ceiling below
     read its fingerprint. This admission takes rule 7's place (§6.6). A runner key, a delegated
     key (R-BTN-186) and a dashboard session are `forbidden`: a dashboard holds no checkout to
@@ -126,7 +126,9 @@ is `active` until it ends `completed`, `released` or `reaped`.
     installs R-BTN-26's `pre-push` fence there, whose holder query answers the person's key.
     The process is no runner, and nothing it runs reaches the person's key.
   - **Over MCP**, with the person's MCP credential (driver `person`, proposed: people §2),
-    taking the claim and its moves are tools (R-BTN-130).
+    taking the claim and its moves are tools (R-BTN-130). A forge sign-in session may consent
+    to the roster claim scope ([OAuth companion §5](../BATON_MCP_OAUTH_SPEC.md#5-consent));
+    only an MCP credential approved for that scope may use it to hold the claim.
   - **A lapse.** A session claim whose lease lapses is reaped (§9.5) with actor `alarm:session`,
     never a failed attempt (§9.4), and its leg is requeued; the next claimant continues the
     ticket's branch (R-BTN-25), and its claim answer names the head the lapsed claim's last move

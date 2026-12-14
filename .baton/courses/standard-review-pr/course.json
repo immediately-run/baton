@@ -40,12 +40,7 @@
         "changes-requested"
       ],
       "max_runs": 3,
-      "label": "Review round",
-      "requires": {
-        "capabilities": [
-          "runner:ctx:source-course-settings.1"
-        ]
-      }
+      "label": "Review round"
     },
     "conclude": {
       "from": [
@@ -53,12 +48,7 @@
         "changes-requested"
       ],
       "to": "concluded",
-      "label": "Summarise and stop",
-      "requires": {
-        "capabilities": [
-          "runner:ctx:source-course-settings.1"
-        ]
-      }
+      "label": "Summarise and stop"
     },
     "approved-by-hand": {
       "from": [
@@ -83,11 +73,6 @@
           "approved": null,
           "concluded": null
         }
-      },
-      "requires": {
-        "capabilities": [
-          "runner:ctx:source-course-settings.1"
-        ]
       }
     }
   }

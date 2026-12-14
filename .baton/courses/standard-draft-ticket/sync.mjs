@@ -1,469 +1,8 @@
 var __defProp = Object.defineProperty;
-var __export = (target, all2) => {
-  for (var name in all2)
-    __defProp(target, name, { get: all2[name], enumerable: true });
+var __export = (target, all) => {
+  for (var name in all)
+    __defProp(target, name, { get: all[name], enumerable: true });
 };
-
-// src/shared/std.mjs
-var str = (extra = {}) => ({ type: "string", minLength: 1, maxLength: 256, ...extra });
-var sha = str({ pattern: "^[0-9a-f]{40}([0-9a-f]{24})?$" });
-var repository = str({ description: "the repository as the course names it" });
-var closed = (properties, required) => ({ type: "object", additionalProperties: false, properties, required });
-var STD = Object.freeze({
-  "std:wrote@1": {
-    ...closed({ start: sha, head: sha, runner_key: str() }, ["start", "head", "runner_key"]),
-    "x-baton-view": { title: "work at {/head}", fields: [{ label: "start", pointer: "/start", as: "text" }] }
-  },
-  "std:review@1": {
-    ...closed({ run_id: str(), runner_key: str() }, ["run_id", "runner_key"]),
-    "x-baton-view": { title: "review {/run_id}", fields: [{ label: "runner", pointer: "/runner_key", as: "text" }] }
-  },
-  "std:approval@1": {
-    ...closed({ paths: { type: "array", maxItems: 32, items: str() }, blobs: { type: "array", maxItems: 32, items: sha }, view: str() }, ["paths", "blobs", "view"]),
-    "x-baton-view": { title: "approval", fields: [{ label: "view", pointer: "/view", as: "text" }] }
-  },
-  "std:arrival@1": {
-    ...closed({ ref: str(), leg: str(), reached: str(), next: str() }, ["ref", "leg", "reached"]),
-    "x-baton-view": { title: "arrival at {/reached}", fields: [{ label: "leg", pointer: "/leg", as: "text" }] }
-  },
-  "std:evidence@1": {
-    ...closed({ ref: str(), kind: { type: "string", enum: ["mention", "merged-early"] } }, ["ref", "kind"]),
-    "x-baton-view": { title: "{/kind}", fields: [{ label: "reference", pointer: "/ref", as: "text" }] }
-  },
-  "std:checks@1": {
-    ...closed({ commands: { type: "array", minItems: 1, maxItems: 32, items: str() } }, ["commands"]),
-    "x-baton-view": { title: "checks passed", fields: [{ label: "commands", pointer: "/commands", as: "text" }] }
-  },
-  "std:branch-deletion@1": {
-    ...closed({ paths: { type: "array", maxItems: 32, items: str() }, blobs: { type: "array", maxItems: 32, items: sha }, view: str() }, ["paths", "blobs", "view"]),
-    "x-baton-view": { title: "branch deletion", fields: [{ label: "view", pointer: "/view", as: "text" }] }
-  },
-  "std:work-head@1": {
-    ...closed({ head: sha, base: { const: true }, closes: { type: "array", maxItems: 90, items: sha } }, ["head"]),
-    "x-baton-view": { title: "work head {/head}", fields: [{ label: "head", pointer: "/head", as: "text" }] }
-  },
-  "std:git.evidence@1": {
-    ...closed({ claim: { type: "integer", minimum: 1 }, evidence: str({ maxLength: 1e3 }), found: { type: "boolean" } }, ["claim", "evidence", "found"]),
-    "x-baton-view": { title: "evidence for claim {/claim}", fields: [{ label: "evidence", pointer: "/evidence", as: "text" }] }
-  },
-  "std:git.implied@1": {
-    ...closed({ station: str() }, ["station"]),
-    "x-baton-view": { title: "implied station {/station}", fields: [{ label: "station", pointer: "/station", as: "text" }] }
-  },
-  "std:git.readiness@1": {
-    ...closed({
-      at: closed({ station: str(), path_len: { type: "integer", minimum: 0 } }, ["station", "path_len"]),
-      next: { type: "array", maxItems: 64, items: closed({
-        leg: str(),
-        state: { enum: ["ready", "waiting"] },
-        waiting_on: str(),
-        needs: { type: "array", maxItems: 64, items: str() },
-        course: str()
-      }, ["leg", "state", "course"]) }
-    }, ["at", "next"]),
-    "x-baton-view": { title: "readiness at {/at/station}", fields: [{ label: "station", pointer: "/at/station", as: "text" }] }
-  },
-  "std:git.output@1": {
-    ...closed({ leg: str(), run_id: str(), claim_nonce: str(), outputs: {
-      type: "array",
-      minItems: 1,
-      maxItems: 32,
-      items: closed({ name: str(), schema: str(), uri: str({ maxLength: 1024 }), digest: str(), value: {} }, ["name", "schema"])
-    } }, ["leg", "claim_nonce", "outputs"]),
-    "x-baton-view": { title: "reported outputs of {/leg}", fields: [{ label: "run", pointer: "/run_id", as: "text" }] }
-  },
-  "std:git.commit@1": {
-    ...closed({ repository, sha }, ["repository", "sha"]),
-    "x-baton-view": { title: "a commit in {/repository}", summary: "{/sha}", fields: [{ label: "sha", pointer: "/sha", as: "text" }] }
-  },
-  "std:git.file@1": {
-    ...closed({ repository, commit: sha, path: str(), blob: sha }, ["repository", "commit", "path"]),
-    "x-baton-view": { title: "{/path}", summary: "at {/commit} in {/repository}", fields: [{ label: "path", pointer: "/path", as: "text" }] }
-  },
-  "std:forge.change@1": {
-    ...closed({
-      repository,
-      number: { type: "integer", minimum: 1 },
-      url: str({ format: "uri" }),
-      head_sha: sha,
-      state: { type: "string", enum: ["open", "closed", "merged", "draft"] }
-    }, ["repository", "number", "url", "head_sha", "state"]),
-    "x-baton-view": {
-      title: "change #{/number} in {/repository}",
-      fields: [
-        { label: "state", pointer: "/state", as: "status", tones: { open: "info", merged: "ok", closed: "warn", draft: "info" } },
-        { label: "url", pointer: "/url", as: "link" },
-        { label: "head", pointer: "/head_sha", as: "text" }
-      ]
-    }
-  },
-  "std:forge.comment@1": {
-    ...closed({ url: str({ format: "uri" }), change: str({ format: "uri" }), author: str() }, ["url"]),
-    "x-baton-view": { title: "a comment", fields: [{ label: "url", pointer: "/url", as: "link" }, { label: "author", pointer: "/author", as: "text" }] }
-  },
-  "std:forge.check@1": {
-    ...closed({
-      repository,
-      sha,
-      name: str(),
-      conclusion: { type: "string", enum: ["success", "failure", "neutral", "cancelled", "skipped", "timed_out", "action_required"] },
-      check_id: str()
-    }, ["repository", "sha", "name", "conclusion"]),
-    "x-baton-view": {
-      title: "{/name}",
-      summary: "a check in {/repository} at {/sha}",
-      fields: [{ label: "conclusion", pointer: "/conclusion", as: "status", tones: {
-        success: "ok",
-        failure: "bad",
-        timed_out: "bad",
-        action_required: "warn",
-        cancelled: "warn",
-        skipped: "info",
-        neutral: "info"
-      } }]
-    }
-  },
-  "std:object@1": {
-    ...closed({
-      uri: str({ format: "uri" }),
-      digest: str({ pattern: "^sha256:[0-9a-f]{64}$" }),
-      media_type: str(),
-      size: { type: "integer", minimum: 0 }
-    }, ["uri", "digest", "media_type", "size"]),
-    "x-baton-view": {
-      title: "{/media_type}",
-      summary: "{/digest}",
-      fields: [{ label: "size", pointer: "/size", as: "number", unit: "bytes" }, { label: "uri", pointer: "/uri", as: "link" }]
-    }
-  },
-  "std:url@1": {
-    ...closed({ url: str({ format: "uri" }) }, ["url"]),
-    "x-baton-view": { title: "a url", fields: [{ label: "url", pointer: "/url", as: "link" }] }
-  },
-  "std:effect@1": {
-    ...closed({ kind: str(), ref: str(), at: str({ format: "date-time" }) }, ["kind", "at"]),
-    "x-baton-view": { title: "{/kind}", fields: [{ label: "at", pointer: "/at", as: "time" }, { label: "ref", pointer: "/ref", as: "text" }] }
-  },
-  // R-BTN-116: a person's answer to a person leg — `{id, leg, option, reached, ref?, answered_by?,
-  // commit?}`. `ref` names the answer for R-BTN-39's idempotence and is required of a sync
-  // attestation (the commit that wrote it), optional of a person's own; the fields are checked
-  // against the leg's question and options when the answer is applied, not by this shape.
-  "std:decision@1": {
-    ...closed({
-      id: str(),
-      leg: str(),
-      option: str(),
-      reached: str(),
-      ref: str(),
-      answered_by: str(),
-      commit: sha
-    }, ["id", "leg", "option", "reached"]),
-    "x-baton-view": { title: "{/option}", summary: "decision {/id}", fields: [{ label: "answered by", pointer: "/answered_by", as: "text" }, { label: "reached", pointer: "/reached", as: "text" }, { label: "leg", pointer: "/leg", as: "text" }] }
-  },
-  "std:owner-question@1": {
-    ...closed({ question: str({ minLength: 1, maxLength: 300 }), finding: str({ minLength: 1, maxLength: 300 }) }, ["question"]),
-    "x-baton-view": { title: "{/question}", fields: [{ label: "finding", pointer: "/finding", as: "text" }] }
-  },
-  "std:head-question@1": {
-    ...closed({ question: str(), heads: {
-      type: "array",
-      minItems: 2,
-      maxItems: 24,
-      items: str({ maxLength: 96, pattern: "^[A-Za-z0-9._:#/-]+@[0-9a-f]{40}([0-9a-f]{24})?$" })
-    } }, ["question", "heads"]),
-    "x-baton-view": { title: "{/question}" }
-  },
-  "std:review-question@1": {
-    ...closed({
-      finding: str({ maxLength: 300 }),
-      question: str({ maxLength: 300 }),
-      options: { type: "array", minItems: 2, maxItems: 4, items: str({ maxLength: 100 }) },
-      recommended: { type: "integer", minimum: 0, maximum: 3 }
-    }, ["finding", "question", "options", "recommended"]),
-    "x-baton-view": { title: "{/question}", fields: [{ label: "finding", pointer: "/finding", as: "text" }] }
-  },
-  "std:ticket-dependency@1": {
-    ...closed({ ticket: str({ maxLength: 64 }), evidence: str({ maxLength: 200 }) }, ["ticket", "evidence"]),
-    "x-baton-view": { title: "Missing prerequisite {/ticket}", fields: [{ label: "evidence", pointer: "/evidence", as: "text" }] }
-  },
-  "std:host-flaky@1": {
-    ...closed({ host: str(), files: {
-      type: "array",
-      minItems: 1,
-      maxItems: 5,
-      items: closed({ file: str(), seconds: { type: "number", minimum: 0, maximum: 18e3 } }, ["file", "seconds"])
-    } }, ["host", "files"]),
-    "x-baton-view": { title: "Passed on isolated reruns", summary: "on {/host}", fields: [{ label: "first file", pointer: "/files/0/file", as: "text" }] }
-  },
-  // B-105: the base an API-capacity resource's schema refines. Not an output schema: a DETAIL
-  // schema in R-BTN-76's subset, which an external resource's readings carry — so it uses only
-  // that subset's keywords (no `pattern`, no `format`) and a fraction in fixed point
-  // (`remaining_permille`). The library's one OPEN schema: a provider's resource schema refines
-  // it by adding fields, so `additionalProperties` is not false and a refinement must restate
-  // the base's own bounds (R-BTN-108).
-  "std:api-capacity@1": {
-    type: "object",
-    properties: {
-      window_s: { type: "integer", minimum: 1 },
-      remaining_permille: { type: "integer", minimum: 0, maximum: 1e3 },
-      resets_at_min: { type: "integer", minimum: 0 }
-    },
-    required: ["window_s", "remaining_permille"],
-    "x-baton-view": {
-      title: "API capacity",
-      fields: [
-        { label: "remaining", pointer: "/remaining_permille", as: "gauge", max: 1e3, unit: "\u2030" },
-        { label: "window", pointer: "/window_s", as: "number", unit: "s" },
-        { label: "resets at", pointer: "/resets_at_min", as: "number", unit: "min" }
-      ]
-    }
-  }
-});
-var stdSchema = (id) => Object.prototype.hasOwnProperty.call(STD, id) ? STD[id] : null;
-var TICKET_DEPENDENCY_SCHEMA = "std:ticket-dependency@1";
-var OWNER_QUESTION_SCHEMA = "std:owner-question@1";
-var HEAD_QUESTION_SCHEMA = "std:head-question@1";
-var REVIEW_QUESTION_SCHEMA = "std:review-question@1";
-var HOST_FLAKY_SCHEMA = "std:host-flaky@1";
-var FIX_START_SCHEMA = "std:git.commit@1";
-
-// src/shared/contractPointerShapes.mjs
-var POINTER_MAX_LENGTH = 1024;
-var HTTPS_POINTER_MAX_LENGTH = 1e3;
-var POINTER_DIGEST = /^sha256:[0-9a-f]{64}$/;
-var HTTPS_POINTER = /^https:\/\/[^\s\u0000-\u001f\u007f]*$/;
-var S3_POINTER = /^s3:\/\/([a-z0-9][a-z0-9.-]{1,61}[a-z0-9])\/[^\s?#]+\?versionId=[^\s&#]+$/;
-var gitPathSegment = String.raw`(?:\.*[A-Za-z0-9_-][A-Za-z0-9._-]*|\.\.\.\.*)`;
-var gitPathPattern = String.raw`(?=[A-Za-z0-9._/-]{1,512}$)((?:${gitPathSegment}\/)*${gitPathSegment})`;
-var GIT_POINTER = new RegExp(String.raw`^git:([A-Za-z0-9._-]+\/[A-Za-z0-9._-]+)(?:@([0-9a-f]{40}):${gitPathPattern}|#blob=([0-9a-f]{40}))$`);
-
-// src/shared/protocol.mjs
-var string = { type: "string" };
-var number = { type: "number" };
-var integer = { type: "integer" };
-var boolean = { type: "boolean" };
-var nullable = (schema) => ({ ...schema, type: [schema.type, "null"] });
-var array = (items) => ({ type: "array", items });
-var object = (properties, required = [], additionalProperties = false) => ({ type: "object", properties, required, additionalProperties });
-var textMap = { type: "object", additionalProperties: string };
-var literal = (value) => ({ const: value });
-var output = object({ name: string, schema: string, value: {}, uri: string, digest: string }, ["name", "schema"]);
-var result = {
-  reached: string,
-  next: nullable(string),
-  bars: array(string),
-  session: string,
-  not_before: number,
-  outputs: array(output),
-  suspend: literal(true),
-  end: literal("done"),
-  detail: string,
-  release: string,
-  conclusion: { oneOf: [
-    object({ cause: literal("agent_concluded_idle"), idle_ms: number, quiet_signals: array(string) }, ["cause", "idle_ms", "quiet_signals"]),
-    object({ cause: literal("agent_concluded_absolute"), ceiling_ms: number }, ["cause", "ceiling_ms"])
-  ] },
-  finished_self_loop: boolean
-};
-var request = (op, properties = {}, required = []) => object({ op: literal(op), ...properties }, ["op", ...required]);
-var channelResult = { reached: result.reached, next: result.next, outputs: result.outputs, detail: result.detail };
-var doneResults = [null, "end", "suspend", "release"].map((ending) => object(
-  { ...channelResult, ...ending ? { [ending]: result[ending] } : {} },
-  ["reached", ...ending ? [ending] : []]
-));
-var pointerDigest = { type: "string", pattern: POINTER_DIGEST.source };
-var pointerUri = (regex, maxLength, allowAstral = false) => {
-  const length = String.raw`(?=[\s\S]{0,${maxLength}}$)`;
-  let astralLength = "";
-  if (allowAstral) {
-    const astral = String.raw`[\u0000-\uFFFF]*[^\u0000-\uFFFF]`;
-    const half = Math.floor(maxLength / 2);
-    const overflow = Array.from(
-      { length: half + 1 },
-      (_, i) => String.raw`(?=[\s\S]{${maxLength - i}})(?:${astral}){${i + 1}}`
-    ).join("|");
-    astralLength = String.raw`(?!(?=[\s\S]{${half + 1}})(?=${astral})(?:${overflow}))`;
-  }
-  return { type: "string", maxLength, pattern: `^${length}${astralLength}${regex.source}` };
-};
-var channel = {
-  raise: request("raise", { type: string, subject: string, body: string, severity: nullable(string), restarts: {}, default: string }, ["type", "subject"]),
-  status: request("status"),
-  output: { oneOf: [
-    request("output", { name: string, value: {} }, ["name", "value"]),
-    request("output", { name: string, uri: pointerUri(GIT_POINTER, POINTER_MAX_LENGTH), digest: pointerDigest }, ["name", "uri"]),
-    request("output", { name: string, uri: pointerUri(HTTPS_POINTER, HTTPS_POINTER_MAX_LENGTH, true), digest: pointerDigest }, ["name", "uri", "digest"]),
-    request("output", { name: string, uri: pointerUri(S3_POINTER, POINTER_MAX_LENGTH, true), digest: pointerDigest }, ["name", "uri", "digest"])
-  ] },
-  done: { oneOf: [
-    request("done", { reached: string, next: result.next }, ["reached"]),
-    ...doneResults.map((schema) => request("done", { result: schema }, ["result"]))
-  ] },
-  release: request("release", { reason: string }, ["reason"]),
-  suspend: request("suspend", { reached: string, next: result.next }, ["reached"])
-};
-var all = ["claim", "offline", "replay"];
-var live = ["claim", "offline"];
-var claim = ["claim"];
-var ctx = {
-  inputs: [array({}), ["claim", "replay"]],
-  has_decide: [boolean, claim],
-  source_course_settings: [{ type: "object" }, all, true],
-  // Only a claim's handoff on an unroutable result adds this diagnostic.
-  bug: [string, claim, true],
-  ticket: [object({ id: string, home: string, path: nullable(string), version: string, file: string }, ["id", "home"]), all],
-  "claim.id": [nullable(integer), all],
-  "claim.nonce": [nullable(string), all],
-  "claim.station": [nullable(string), all],
-  "claim.offered_leg": [string, claim],
-  deadline_at: [number, claim, true],
-  runner_host: [string, claim, true],
-  leg: [string, all],
-  run: [integer, all],
-  run_id: [string, ["claim", "replay"], true],
-  passes: [integer, claim, true],
-  snapshot: [object({ sha: string, path: array(object({ leg: string, reached: string, evidence: nullable(string) }, ["leg", "reached"])), next: array({}) }, ["sha", "path", "next"]), all],
-  sourced_course: [literal(true), all, true],
-  sourced_course_id: [string, all, true],
-  fetched_course: [object({ id: string, blobs: textMap }, ["id", "blobs"]), all, true],
-  signed_control: [textMap, claim, true],
-  checkout: [string, all],
-  session: [nullable(string), all],
-  state: [string, live],
-  runner: [nullable(integer), live],
-  local_order: [object({ by: string, ran_at: string }, ["by", "ran_at"]), ["offline"]],
-  replay: [object({ recorded: { type: "object" }, against: string }, ["recorded"]), ["replay"]],
-  reads_only: [literal(true), live, true],
-  review_store: [string, live, true],
-  // Supplied by a snapshot override, not by any runner start path (R-BTN-183).
-  review_head: [string, [], true],
-  agent_activity: [object({ command: string, paths: array(string) }), live, true],
-  can_interact: [boolean, live],
-  instructions: [string, all, true],
-  // In-process values, added by the wrapper; their JS interfaces are not JSON-serialized.
-  signal: [{}, all],
-  raise: [{}, all]
-};
-var baselineStd = ["git.commit", "git.file", "forge.change", "forge.comment", "forge.check", "object", "url", "effect", "decision", "api-capacity"];
-var entry = (kind, name, schema, since = "baseline", paths, conditional = false) => ({
-  id: `${kind}:${name}@1`,
-  kind,
-  name,
-  version: 1,
-  schema,
-  since,
-  ...paths ? { paths, conditional } : {}
-});
-var PROTOCOL = Object.freeze(Object.fromEntries([
-  ...baselineStd.map((name) => entry("std", name, STD[`std:${name}@1`])),
-  ...[
-    "review-question",
-    "ticket-dependency",
-    "host-flaky",
-    "owner-question",
-    "head-question",
-    "wrote",
-    "review",
-    "approval",
-    "arrival",
-    "evidence",
-    "checks",
-    "branch-deletion",
-    "work-head",
-    "git.evidence",
-    "git.implied",
-    "git.readiness",
-    "git.output"
-  ].map((name) => entry("std", name, STD[`std:${name}@1`], 1)),
-  ...Object.entries(result).map(([name, schema]) => entry("result", name, schema, name === "finished_self_loop" ? 1 : "baseline")),
-  ...Object.entries(channel).map(([name, schema]) => entry("channel", name, schema)),
-  ...Object.entries(ctx).map(([name, [schema, paths, conditional]]) => entry(
-    "ctx",
-    name,
-    schema,
-    ["claim.offered_leg", "deadline_at", "runner_host", "has_decide", "source_course_settings"].includes(name) ? 1 : "baseline",
-    paths,
-    conditional
-  ))
-].map((e) => [e.id, e])));
-var protocolEntry = (id) => Object.hasOwn(PROTOCOL, id) ? PROTOCOL[id] : void 0;
-var stampedProtocolEntry = (id) => {
-  const optional2 = id.startsWith("?");
-  const entry2 = protocolEntry(optional2 ? id.slice(1) : id);
-  return !optional2 || entry2?.kind === "ctx" ? entry2 : void 0;
-};
-var protocolCapability = ({ kind, name, version }) => `runner:${kind}:${name.replace(/[_.]/g, "-")}.${version}`;
-var protocolCapabilities = (entries = Object.values(PROTOCOL)) => entries.filter((e) => e.since !== "baseline").map(protocolCapability);
-
-// src/shared/schema.mjs
-var SCHEMA_MAX_BYTES = 32 * 1024;
-function baseChain(id, resolve) {
-  const out = [];
-  for (let cur = id; cur && !out.includes(cur) && out.length <= 64; ) {
-    out.push(cur);
-    const s = resolve(cur);
-    cur = s && typeof s["x-baton-base"] === "string" ? s["x-baton-base"] : null;
-  }
-  return out;
-}
-
-// src/defaults/protocol-needs.ts
-var IDs = (kind, names) => names.map((name) => `${kind}:${name}@1`);
-var optional = (names) => IDs("?ctx", names);
-var common = [...IDs("ctx", ["checkout", "ticket", "leg", "claim.station", "claim.nonce", "snapshot", "sourced_course"]), ...optional(["run_id", "signed_control", "source_course_settings"])];
-var agent = [...IDs("ctx", ["run", "instructions", "signal"]), ...optional(["reads_only", "review_store", "review_head", "agent_activity", "passes"]), "result:conclusion@1"];
-var decision = [...optional(["inputs", "has_decide"]), "std:decision@1"];
-var rows = {
-  "create-pr/implement": ["?ctx:can_interact@1", "std:ticket-dependency@1"],
-  "create-pr/review": ["?ctx:replay@1", "?ctx:has_decide@1", "std:review-question@1"],
-  "create-pr/fix": ["?ctx:can_interact@1", "ctx:claim.offered_leg@1", "std:git.commit@1", "std:review-question@1", ...decision],
-  "create-pr/merge": ["result:finished_self_loop@1", ...decision, "std:owner-question@1"],
-  "create-pr/run-tests": ["result:finished_self_loop@1", "ctx:signal@1", ...optional(["deadline_at", "runner_host"]), "std:host-flaky@1", ...decision, "std:owner-question@1", "std:head-question@1"]
-};
-function legProtocolIds(course, leg) {
-  const key = `${course}/${leg}`;
-  return [
-    ...common,
-    ...IDs("result", ["reached", "next", "suspend", "end", "detail", "release", "outputs"]),
-    ...key === "create-pr/run-tests" ? [] : agent,
-    ...rows[key] ?? []
-  ];
-}
-function protocolNeeds(stamp, schemas = [], resolve = stdSchema) {
-  const ids = /* @__PURE__ */ new Set([...stamp, ...schemas.flatMap((id) => baseChain(id, resolve)).filter((id) => id.startsWith("std:"))]);
-  const entries = [];
-  const unknown = [];
-  for (const id of ids) {
-    const entry2 = stampedProtocolEntry(id);
-    if (entry2) entries.push(entry2);
-    else unknown.push(id);
-  }
-  return { capabilities: [...new Set(protocolCapabilities(entries))], unknown };
-}
-function graphProtocolNeeds(file, id, stamp, resolve = stdSchema) {
-  const leg = file.legs[id];
-  const schemas = Object.values(leg.outputs ?? {}).map(({ schema }) => schema);
-  if (leg.suspend_output) schemas.push(leg.suspend_output.schema);
-  for (const input of Object.values(leg.inputs ?? {})) {
-    const [producer, output2] = input.from.split(".");
-    const schema = file.legs[producer]?.outputs?.[output2]?.schema;
-    if (schema) schemas.push(schema);
-  }
-  return protocolNeeds(stamp, schemas, resolve);
-}
-function withProtocolNeeds(course, file, resolve = stdSchema) {
-  const legs = { ...file.legs };
-  for (const id of Object.keys(legs)) {
-    const raw = legs[id];
-    if (raw.kind === "person" || raw.arrives) continue;
-    const { capabilities, unknown } = graphProtocolNeeds(file, id, legProtocolIds(course, id), resolve);
-    if (unknown.length) throw new Error(`${course}/${id} lists unknown protocol entries: ${unknown.join(", ")}`);
-    const old = raw.requires?.capabilities ?? [];
-    const needs = [...old.filter((cap) => !/^runner:(?:std|ctx|result|channel):/.test(cap)), ...capabilities];
-    if (needs.length || old.length) legs[id] = { ...raw, requires: { ...raw.requires, capabilities: needs } };
-  }
-  return { ...file, legs };
-}
 
 // src/core/forges.ts
 var FORGE_SHAPES = {
@@ -475,8 +14,8 @@ var FORGE_SHAPES = {
 var FORGES = Object.keys(FORGE_SHAPES);
 var DEFAULT_FORGE = FORGES.find((f) => FORGE_SHAPES[f].defaultOrigin !== null);
 var PR_FORGES = FORGES.filter((f) => FORGE_SHAPES[f].pr !== null);
-var number2 = "(\\d{1,9})";
-var suffix = (forge) => `${FORGE_SHAPES[forge].pr}${number2}`;
+var number = "(\\d{1,9})";
+var suffix = (forge) => `${FORGE_SHAPES[forge].pr}${number}`;
 var PR_URL = new RegExp(`^https?://[^/\\s?#]+(?:${PR_FORGES.map((forge) => {
   const [min, max] = FORGE_SHAPES[forge].depth;
   return `((?:/[A-Za-z0-9_.-]{1,100}){${min},${max}})${suffix(forge)}`;
@@ -503,12 +42,12 @@ function markerOf(c) {
   const t = trailersOf(c.message);
   const tests = t["Baton-Tests"];
   const tested = t["Baton-Tested"];
-  const claim2 = t["Baton-Claim"];
-  if (tests !== "green" && tests !== "red" || tested == null || !SHA.test(tested) || claim2 == null || claim2 === "") return null;
+  const claim = t["Baton-Claim"];
+  if (tests !== "green" && tests !== "red" || tested == null || !SHA.test(tested) || claim == null || claim === "") return null;
   if (c.parent !== tested) return null;
   const base = t["Baton-Tested-Base"];
   const tree = t["Baton-Tested-Tree"];
-  return { sha: c.sha, at: c.at, tests, tested, claim: claim2, ...SHA.test(base ?? "") ? { base } : {}, ...SHA.test(tree ?? "") ? { tree } : {} };
+  return { sha: c.sha, at: c.at, tests, tested, claim, ...SHA.test(base ?? "") ? { base } : {}, ...SHA.test(tree ?? "") ? { tree } : {} };
 }
 function verifiedMarkers(commits, ticket, record) {
   const ok = new Map(record.filter((r) => r.ticket === ticket && (r.leg === "run-tests" || r.leg === "merge")).map((r) => [`${r.claim_nonce}\0${r.evidence}`, r]));
@@ -534,8 +73,8 @@ function gateOfBranch(commits, counted, base, preparations = unchangedPreparatio
   if (!content) return "open";
   const contentOf = contentHeads(commits, counted);
   const last = [...counted].reverse().find((m) => contentOf(m.tested) === content.sha && (base === void 0 || m.base === base));
-  const result2 = last ?? preparations.get(content.sha);
-  return result2 && usable(result2) && (base === void 0 || result2.base === base) ? result2.tests : "open";
+  const result = last ?? preparations.get(content.sha);
+  return result && usable(result) && (base === void 0 || result.base === base) ? result.tests : "open";
 }
 function unchangedPreparations(commits, markers, fixed) {
   const bySha = new Map(markers.map((m) => [m.sha, m]));
@@ -563,14 +102,15 @@ function contentHeads(commits, markers, preparations) {
   };
 }
 
-// src/core/decisionTypes.ts
-var DEPENDENCY_OUTPUT = ["implement", "dependency"].join("-");
-
-// src/defaults/protocol-access.ts
-var matchesReviewQuestion = (output2) => output2.schema === REVIEW_QUESTION_SCHEMA;
-
 // src/defaults/review-question.ts
 import { createHash } from "node:crypto";
+
+// src/core/decisionTypes.ts
+var TICKET_DEPENDENCY_SCHEMA = "std:ticket-dependency@1";
+var OWNER_QUESTION_SCHEMA = "std:owner-question@1";
+var HEAD_QUESTION_SCHEMA = "std:head-question@1";
+var REVIEW_QUESTION_SCHEMA = "std:review-question@1";
+var DEPENDENCY_OUTPUT = ["implement", "dependency"].join("-");
 
 // src/core/http.ts
 var BatonError = class extends Error {
@@ -624,6 +164,9 @@ var RESOURCES = [
 ];
 var CLAUSE_NAMES = [.../* @__PURE__ */ new Set([...CAPABILITIES, ...Object.keys(ROLES), ...RESOURCES])];
 var AGENT_HOLDS = /* @__PURE__ */ new Set([...CAPABILITIES, "agent-venue", "mcp-chrome", "local-host", "npm-publish", "baton-worker", "none"]);
+
+// src/shared/schema.mjs
+var SCHEMA_MAX_BYTES = 32 * 1024;
 
 // src/core/course.ts
 var VOCABULARY = /* @__PURE__ */ new Set([...Object.keys(ROLES), ...Object.values(ROLES).flat(), "human-operator", "none"]);
@@ -694,6 +237,7 @@ function registrationObject(value, fields) {
 // src/defaults/review-question.ts
 var NAME2 = "review-question";
 var FIX_START = "fix-start";
+var FIX_START_SCHEMA = "std:git.commit@1";
 var blockingCount = (text) => {
   const lines = text.split("\n").flatMap((line) => /^Blocking findings: ([1-9]\d{0,8})\r?$/.exec(line)?.[1] ?? []);
   return lines.length === 1 ? Number(lines[0]) : void 0;
@@ -701,7 +245,7 @@ var blockingCount = (text) => {
 var reviewQuestionId = (round) => `${NAME2}-${round}`;
 var keyOf = ({ finding, question }) => createHash("sha256").update(JSON.stringify([finding, question])).digest("hex").slice(0, 22);
 function recordedQuestion(outputs) {
-  const found = outputs?.find((o) => o.name === NAME2 && matchesReviewQuestion(o) && Object.hasOwn(o, "value"));
+  const found = outputs?.find((o) => o.name === NAME2 && o.schema === REVIEW_QUESTION_SCHEMA && Object.hasOwn(o, "value"));
   return found ? checkReviewQuestion(found.value) : null;
 }
 function reviewQuestionDecision(round, question, url) {
@@ -730,6 +274,9 @@ function fixQuestionDecision(round, blockers, url, spent) {
   };
 }
 
+// src/defaults/host-flaky.ts
+var HOST_FLAKY_SCHEMA = "std:host-flaky@1";
+
 // src/defaults/course-pr.ts
 var DEFAULT_BRANCH_PATTERN = "claude/{ticket}-*";
 var DEFAULT_CREATE_PR_REVIEW_ROUNDS = 3;
@@ -757,7 +304,7 @@ var DECIDE_LEG = {
   ],
   label: "The owner decides"
 };
-var CREATE_PR_COURSE = /* @__PURE__ */ withProtocolNeeds("create-pr", {
+var CREATE_PR_COURSE = {
   start: "filed",
   start_leg: "implement",
   end: ["merged", "confirmed"],
@@ -780,7 +327,7 @@ var CREATE_PR_COURSE = /* @__PURE__ */ withProtocolNeeds("create-pr", {
   },
   legs: {
     implement: { from: ["filed"], to: ["pr-open", "delivered"], max_duration: CREATE_PR_ASK_DEADLINE_S, requires: { capabilities: ["inference:codegen-implement"] }, label: "Implement it and open the PR, or find it delivered", suspend_output: { name: DEPENDENCY_OUTPUT, schema: TICKET_DEPENDENCY_SCHEMA } },
-    "run-tests": { requires: { capabilities: [] }, version: 1, from: ["pr-open", "fixed", "reviewed", "adjudicated"], to: ["pr-open", "fixed", "reviewed", "adjudicated", "merged"], max_runs: 30, inputs: DECIDE_INPUT, outputs: {
+    "run-tests": { version: 1, from: ["pr-open", "fixed", "reviewed", "adjudicated"], to: ["pr-open", "fixed", "reviewed", "adjudicated", "merged"], max_runs: 30, inputs: DECIDE_INPUT, outputs: {
       "gate-question": { schema: HEAD_QUESTION_SCHEMA, required: false },
       "gate-unavailable": { schema: OWNER_QUESTION_SCHEMA, required: false },
       "host-flaky": { schema: HOST_FLAKY_SCHEMA, required: false }
@@ -805,7 +352,7 @@ var CREATE_PR_COURSE = /* @__PURE__ */ withProtocolNeeds("create-pr", {
     "merged-by-hand": { from: ["filed", "pr-open", "fixed", "reviewed", "adjudicated"], to: "merged", arrives: { fact: "pr-merged" } },
     reconcile: { from: ["filed", "pr-open", "fixed", "reviewed", "adjudicated"], max_runs: 3, reconciles: { to: { "pr-open": "run-tests", fixed: "run-tests", reviewed: "merge", merged: null, delivered: "confirm" } } }
   }
-});
+};
 var CREATE_SPEC_COURSE = {
   start: "requested",
   start_leg: "converse",
@@ -1032,9 +579,9 @@ function noPushPlacement(path, pr, markers, journal, input, bounds) {
   const rounds = path.filter((step) => isReviewRound(step.leg)).length;
   const ownerQuestion = input.reviews.questions.get(reviewRun.evidence);
   if (ownerQuestion) {
-    const decision3 = reviewQuestionDecision(rounds, ownerQuestion, pr.url ?? null);
-    if (!decision3.options?.some((o) => o.id === input.answers.get(decision3.id))) {
-      return { ...at("fixed", path, []), decisions: [decision3] };
+    const decision2 = reviewQuestionDecision(rounds, ownerQuestion, pr.url ?? null);
+    if (!decision2.options?.some((o) => o.id === input.answers.get(decision2.id))) {
+      return { ...at("fixed", path, []), decisions: [decision2] };
     }
     return fallback();
   }
@@ -1048,8 +595,8 @@ function noPushPlacement(path, pr, markers, journal, input, bounds) {
   }));
   const content = contentHeads(pr.commits, markers, prepared);
   if (!marker || !lastGate || !pr.commits.some((c) => c.sha === fix.evidence) || content(marker.sha) !== content(lastGate.sha) || content(marker.sha) !== content(fix.evidence) || content(marker.sha) !== content(head) || review.headSha && content(review.headSha) !== content(head)) return fallback();
-  const decision2 = fixQuestionDecision(path.filter((s) => s.leg === "fix").length, blockingCount(review.body ?? ""), pr.url ?? null, (input.reviewRuns ?? rounds) >= bounds.rounds);
-  switch (input.answers.get(decision2.id)) {
+  const decision = fixQuestionDecision(path.filter((s) => s.leg === "fix").length, blockingCount(review.body ?? ""), pr.url ?? null, (input.reviewRuns ?? rounds) >= bounds.rounds);
+  switch (input.answers.get(decision.id)) {
     case "park":
       return at("fixed", path, []);
     case "fix":
@@ -1062,14 +609,14 @@ function noPushPlacement(path, pr, markers, journal, input, bounds) {
       return at("fixed", path, [{ leg: "review", state: ready ? "ready" : "waiting", waiting_on: ready ? null : "ci" }]);
     }
     default:
-      return { ...at("fixed", path, []), decisions: [decision2] };
+      return { ...at("fixed", path, []), decisions: [decision] };
   }
 }
-function reviewQuestionPlacement(path, decision2, answer, hasOpenPr) {
-  if (decision2.options?.some((o) => o.id === answer)) {
+function reviewQuestionPlacement(path, decision, answer, hasOpenPr) {
+  if (decision.options?.some((o) => o.id === answer)) {
     return at("reviewed", path, [{ leg: "fix", state: hasOpenPr ? "ready" : "waiting", waiting_on: hasOpenPr ? null : "pr" }]);
   }
-  return { ...at("reviewed", path, [{ leg: "fix", state: "waiting", waiting_on: "owner" }]), decisions: [decision2] };
+  return { ...at("reviewed", path, [{ leg: "fix", state: "waiting", waiting_on: "owner" }]), decisions: [decision] };
 }
 var ordinal = (n) => {
   const tens = n % 100;
@@ -1107,8 +654,8 @@ function placeOf(fact, graph, bounds = boundsOf(graph), pending = false, input =
   }
   const reviewQuestion = verdict?.url ? input.reviews.questions.get(verdict.url) : void 0;
   if (last === "reviewed" && reviewQuestion && !input.questionFix) {
-    const decision2 = reviewQuestionDecision(rounds, reviewQuestion, verdict?.url?.split("#")[0] ?? input.url);
-    return reviewQuestionPlacement(path, decision2, input.answers.get(decision2.id), fact.state === "open");
+    const decision = reviewQuestionDecision(rounds, reviewQuestion, verdict?.url?.split("#")[0] ?? input.url);
+    return reviewQuestionPlacement(path, decision, input.answers.get(decision.id), fact.state === "open");
   }
   if (adjudication === "round") {
     const leg = last === "reviewed" && verdict && verdictOf(verdict) === "changes" ? bounds.back : "review";
@@ -1223,29 +770,29 @@ function together(facts) {
     reviews: facts.flatMap((f) => f.reviews)
   };
 }
-function stationsPr(ctx2) {
-  const graph = ctx2.graph ?? {};
+function stationsPr(ctx) {
+  const graph = ctx.graph ?? {};
   const stations = {};
-  const patterns = matchPatterns(ctx2.branchPatterns);
+  const patterns = matchPatterns(ctx.branchPatterns);
   const markers = [];
   const bounds = boundsOf(graph);
-  const record = ctx2.baton?.legs ?? [];
-  const stationQuestions = new Map((ctx2.baton?.station_questions ?? []).map((q) => [q.ticket, q]));
+  const record = ctx.baton?.legs ?? [];
+  const stationQuestions = new Map((ctx.baton?.station_questions ?? []).map((q) => [q.ticket, q]));
   const verdictByUrl = /* @__PURE__ */ new Map();
-  if (bounds.gate) for (const f of ctx2.facts) for (const v of f.reviews) {
+  if (bounds.gate) for (const f of ctx.facts) for (const v of f.reviews) {
     if (v.url && verdictOf(v) != null) verdictByUrl.set(v.url, v);
   }
-  const done = ctx2.done ?? ctx2.closed;
+  const done = ctx.done ?? ctx.closed;
   const delivers = graph.legs?.[CONFIRM_LEG]?.kind === "person";
   const prefixes = /* @__PURE__ */ new Map();
-  for (const t of ctx2.tickets) {
-    if (ctx2.closed.has(t.id)) continue;
-    const mine = ctx2.facts.filter((f) => f.state !== "closed" && ticketOwns(t, f, patterns, ctx2.repository));
+  for (const t of ctx.tickets) {
+    if (ctx.closed.has(t.id)) continue;
+    const mine = ctx.facts.filter((f) => f.state !== "closed" && ticketOwns(t, f, patterns, ctx.repository));
     const open = mine.filter((f) => f.state === "open");
-    const isHome = (f) => f.repository == null || ctx2.repository == null || sameRepo(f.repository, ctx2.repository);
+    const isHome = (f) => f.repository == null || ctx.repository == null || sameRepo(f.repository, ctx.repository);
     const home = open.filter(isHome);
     const ci = siblingCiOf(open.filter((f) => !isHome(f)));
-    const recorded = ctx2.baton?.outside?.positions[t.id];
+    const recorded = ctx.baton?.outside?.positions[t.id];
     const last = recorded?.path?.at(-1);
     if (bounds.gate && graph.legs?.decide && recorded?.path && last?.leg === "decide" && last.reached === recorded.station) {
       const next = { reviewed: "fix", fixed: "run-tests", adjudicated: "merge" }[last.reached];
@@ -1265,9 +812,9 @@ function stationsPr(ctx2) {
     let questionPlacement;
     if (bounds.gate && recorded?.station === "reviewed" && recorded.path?.at(-1)?.leg === "review" && question) {
       const round = recorded.path.filter((step) => isReviewRound(step.leg)).length;
-      const decision2 = reviewQuestionDecision(round, question.value, question.evidence.split("#")[0]);
-      const answer = ctx2.baton?.answers?.find((a) => a.ticket === t.id && a.decision === decision2.id);
-      questionPlacement = reviewQuestionPlacement(recorded.path, decision2, answer?.answer, mine.some((f) => f.state === "open"));
+      const decision = reviewQuestionDecision(round, question.value, question.evidence.split("#")[0]);
+      const answer = ctx.baton?.answers?.find((a) => a.ticket === t.id && a.decision === decision.id);
+      questionPlacement = reviewQuestionPlacement(recorded.path, decision, answer?.answer, mine.some((f) => f.state === "open"));
       if (!mine.length) {
         stations[t.id] = questionPlacement;
         continue;
@@ -1302,7 +849,7 @@ function stationsPr(ctx2) {
     const fixes = record.filter((r) => r.ticket === t.id && r.leg === "fix" && r.reached === "fixed");
     const fixed = new Set(fixes.map((r) => r.evidence));
     const preparations = new Map(mine.map((f) => [f, unchangedPreparations(f.commits ?? [], counted.get(f), fixed)]));
-    const mineAnswers = (ctx2.baton?.answers ?? []).filter((a) => a.ticket === t.id);
+    const mineAnswers = (ctx.baton?.answers ?? []).filter((a) => a.ticket === t.id);
     const answers = new Map(mineAnswers.map((a) => [a.decision, a.answer]));
     const roundAnswers = mineAnswers.flatMap((a) => {
       const m = /^review-rounds-(\d+)$/.exec(a.decision);
@@ -1311,7 +858,7 @@ function stationsPr(ctx2) {
     });
     const fact = together(mine);
     const activeReviewRefs = new Set(fact.reviews.map((v) => v.url));
-    const reviews = recordedReviews(record, t, ctx2.repository, verdictByUrl, activeReviewRefs);
+    const reviews = recordedReviews(record, t, ctx.repository, verdictByUrl, activeReviewRefs);
     const rounds = reviews.historical.length + reviews.current.length;
     const grant = roundAnswers.find((a) => a.answer === "round" && a.rounds === rounds);
     const reviewFixes = fixes.flatMap((f) => f.from === "reviewed" && f.finished_at != null ? [f.finished_at] : []);
@@ -1320,8 +867,8 @@ function stationsPr(ctx2) {
       const question2 = v.url ? reviews.questions.get(v.url) : void 0;
       if (!question2) return void 0;
       const round = index === reviews.current.length - 1 && recorded?.station === "fixed" && recorded.path ? recorded.path.filter((step) => isReviewRound(step.leg)).length : reviews.historical.length + index + 1;
-      const decision2 = reviewQuestionDecision(round, question2, null);
-      const answeredAt = mineAnswers.find((a) => a.decision === decision2.id && decision2.options?.some((o) => o.id === a.answer))?.answered_at;
+      const decision = reviewQuestionDecision(round, question2, null);
+      const answeredAt = mineAnswers.find((a) => a.decision === decision.id && decision.options?.some((o) => o.id === a.answer))?.answered_at;
       const reviewIndex = record.findIndex((r) => r.evidence === v.url && r.ticket === t.id && r.leg === "review");
       return answeredAt == null ? void 0 : record.slice(0, reviewIndex).findLast((f) => f.ticket === t.id && f.leg === "fix" && f.reached === "fixed" && f.from === "reviewed" && f.finished_at != null && f.finished_at >= answeredAt);
     });
@@ -1339,7 +886,7 @@ function stationsPr(ctx2) {
     const homeGate = home.length === 0 ? "green" : home[0].commits ? gateOfBranch(
       home[0].commits,
       counted.get(home[0]),
-      ctx2.defaultHead,
+      ctx.defaultHead,
       preparations.get(home[0]),
       (m) => !postFixGates || m.tests === "red" || postFixGates.has(m.sha)
     ) : "open";
@@ -1382,11 +929,11 @@ function deliveredRuns(record, ticket) {
   return { count: runs.filter((r) => r.reached === DELIVERED_STATION).length, pending: runs[0]?.reached === DELIVERED_STATION };
 }
 var deliveredLoops = (n) => Array.from({ length: Math.max(0, n) }, () => [{ leg: "implement", reached: DELIVERED_STATION }, { leg: CONFIRM_LEG, reached: "filed" }]).flat();
-function stationsSpec(ctx2) {
-  const graph = ctx2.graph ?? {};
+function stationsSpec(ctx) {
+  const graph = ctx.graph ?? {};
   const stations = {};
-  const patterns = matchPatterns(ctx2.branchPatterns);
-  const done = ctx2.done ?? ctx2.closed;
+  const patterns = matchPatterns(ctx.branchPatterns);
+  const done = ctx.done ?? ctx.closed;
   const bounds = {
     legs: SPEC_LEGS,
     back: SPEC_LEGS.back,
@@ -1394,10 +941,10 @@ function stationsSpec(ctx2) {
     adjudicates: graph.legs?.adjudicate != null,
     gate: false
   };
-  const marks = specMarkersOf(ctx2.tickets);
-  for (const t of ctx2.tickets) {
-    if (ctx2.closed.has(t.id)) continue;
-    const mine = ctx2.facts.filter((f) => f.state !== "closed" && ticketOwns(t, f, patterns, ctx2.repository));
+  const marks = specMarkersOf(ctx.tickets);
+  for (const t of ctx.tickets) {
+    if (ctx.closed.has(t.id)) continue;
+    const mine = ctx.facts.filter((f) => f.state !== "closed" && ticketOwns(t, f, patterns, ctx.repository));
     if (!mine.length) {
       const waiting = t.depends_at ? [] : t.depends_on.filter((d) => !done.has(d));
       const blocked = waiting.length ? "dependencies" : t.blocked_by.length ? "children" : null;
@@ -1412,14 +959,14 @@ function stationsSpec(ctx2) {
   }
   return noMarkers(stations);
 }
-function stationsReviewPr(ctx2) {
-  const rounds = ctx2.graph?.legs?.review?.max_runs ?? 3;
-  const done = ctx2.done ?? ctx2.closed;
+function stationsReviewPr(ctx) {
+  const rounds = ctx.graph?.legs?.review?.max_runs ?? 3;
+  const done = ctx.done ?? ctx.closed;
   const stations = {};
-  for (const t of ctx2.tickets) {
-    if (ctx2.closed.has(t.id)) continue;
-    const refs = prRefs(t.course?.prs ?? [], ctx2.repository);
-    const fact = ctx2.facts.find((f) => readsRepo(t, f, ctx2.repository) && refs.some((r) => refNames(r, f, ctx2.repository)));
+  for (const t of ctx.tickets) {
+    if (ctx.closed.has(t.id)) continue;
+    const refs = prRefs(t.course?.prs ?? [], ctx.repository);
+    const fact = ctx.facts.find((f) => readsRepo(t, f, ctx.repository) && refs.some((r) => refNames(r, f, ctx.repository)));
     if (!fact) {
       stations[t.id] = at("requested", [], [{ leg: "review", state: "waiting", waiting_on: "pr" }]);
       continue;
@@ -1439,7 +986,7 @@ function stationsReviewPr(ctx2) {
     if (fact.state !== "open" || path.length >= rounds) {
       stations[t.id] = at(station, path, [
         { leg: "conclude", state: "ready", waiting_on: null },
-        ...ctx2.graph?.legs?.reconcile ? [{ leg: "review", state: "waiting", waiting_on: "exhausted" }] : []
+        ...ctx.graph?.legs?.reconcile ? [{ leg: "review", state: "waiting", waiting_on: "exhausted" }] : []
       ]);
       continue;
     }
@@ -1486,8 +1033,8 @@ var JWTClaimValidationFailed = class extends JOSEError {
   claim;
   reason;
   payload;
-  constructor(message, payload, claim2 = "unspecified", reason = "unspecified") {
-    super(message, { cause: { claim: claim2, reason, payload } }), this.claim = claim2, this.reason = reason, this.payload = payload;
+  constructor(message, payload, claim = "unspecified", reason = "unspecified") {
+    super(message, { cause: { claim, reason, payload } }), this.claim = claim, this.reason = reason, this.payload = payload;
   }
 };
 var JWTExpired = class extends JOSEError {
@@ -1496,8 +1043,8 @@ var JWTExpired = class extends JOSEError {
   claim;
   reason;
   payload;
-  constructor(message, payload, claim2 = "unspecified", reason = "unspecified") {
-    super(message, { cause: { claim: claim2, reason, payload } }), this.claim = claim2, this.reason = reason, this.payload = payload;
+  constructor(message, payload, claim = "unspecified", reason = "unspecified") {
+    super(message, { cause: { claim, reason, payload } }), this.claim = claim, this.reason = reason, this.payload = payload;
   }
 };
 var JOSEAlgNotAllowed = class extends JOSEError {
@@ -1648,6 +1195,222 @@ var PLAIN_GIT = {
 };
 var PROTECTION_WINDOW_MS = 24 * 36e5;
 
+// src/shared/std.mjs
+var str = (extra = {}) => ({ type: "string", minLength: 1, maxLength: 256, ...extra });
+var sha = str({ pattern: "^[0-9a-f]{40}([0-9a-f]{24})?$" });
+var repository = str({ description: "the repository as the course names it" });
+var closed = (properties, required) => ({ type: "object", additionalProperties: false, properties, required });
+var STD = Object.freeze({
+  "std:wrote@1": {
+    ...closed({ start: sha, head: sha, runner_key: str() }, ["start", "head", "runner_key"]),
+    "x-baton-view": { title: "work at {/head}", fields: [{ label: "start", pointer: "/start", as: "text" }] }
+  },
+  "std:review@1": {
+    ...closed({ run_id: str(), runner_key: str() }, ["run_id", "runner_key"]),
+    "x-baton-view": { title: "review {/run_id}", fields: [{ label: "runner", pointer: "/runner_key", as: "text" }] }
+  },
+  "std:approval@1": {
+    ...closed({ paths: { type: "array", maxItems: 32, items: str() }, blobs: { type: "array", maxItems: 32, items: sha }, view: str() }, ["paths", "blobs", "view"]),
+    "x-baton-view": { title: "approval", fields: [{ label: "view", pointer: "/view", as: "text" }] }
+  },
+  "std:arrival@1": {
+    ...closed({ ref: str(), leg: str(), reached: str(), next: str() }, ["ref", "leg", "reached"]),
+    "x-baton-view": { title: "arrival at {/reached}", fields: [{ label: "leg", pointer: "/leg", as: "text" }] }
+  },
+  "std:evidence@1": {
+    ...closed({ ref: str(), kind: { type: "string", enum: ["mention", "merged-early"] } }, ["ref", "kind"]),
+    "x-baton-view": { title: "{/kind}", fields: [{ label: "reference", pointer: "/ref", as: "text" }] }
+  },
+  "std:checks@1": {
+    ...closed({ commands: { type: "array", minItems: 1, maxItems: 32, items: str() } }, ["commands"]),
+    "x-baton-view": { title: "checks passed", fields: [{ label: "commands", pointer: "/commands", as: "text" }] }
+  },
+  "std:branch-deletion@1": {
+    ...closed({ paths: { type: "array", maxItems: 32, items: str() }, blobs: { type: "array", maxItems: 32, items: sha }, view: str() }, ["paths", "blobs", "view"]),
+    "x-baton-view": { title: "branch deletion", fields: [{ label: "view", pointer: "/view", as: "text" }] }
+  },
+  "std:work-head@1": {
+    ...closed({ head: sha, base: { const: true }, closes: { type: "array", maxItems: 90, items: sha } }, ["head"]),
+    "x-baton-view": { title: "work head {/head}", fields: [{ label: "head", pointer: "/head", as: "text" }] }
+  },
+  "std:git.evidence@1": {
+    ...closed({ claim: { type: "integer", minimum: 1 }, evidence: str({ maxLength: 1e3 }), found: { type: "boolean" } }, ["claim", "evidence", "found"]),
+    "x-baton-view": { title: "evidence for claim {/claim}", fields: [{ label: "evidence", pointer: "/evidence", as: "text" }] }
+  },
+  "std:git.implied@1": {
+    ...closed({ station: str() }, ["station"]),
+    "x-baton-view": { title: "implied station {/station}", fields: [{ label: "station", pointer: "/station", as: "text" }] }
+  },
+  "std:git.readiness@1": {
+    ...closed({
+      at: closed({ station: str(), path_len: { type: "integer", minimum: 0 } }, ["station", "path_len"]),
+      next: { type: "array", maxItems: 64, items: closed({
+        leg: str(),
+        state: { enum: ["ready", "waiting"] },
+        waiting_on: str(),
+        needs: { type: "array", maxItems: 64, items: str() },
+        course: str()
+      }, ["leg", "state", "course"]) }
+    }, ["at", "next"]),
+    "x-baton-view": { title: "readiness at {/at/station}", fields: [{ label: "station", pointer: "/at/station", as: "text" }] }
+  },
+  "std:git.output@1": {
+    ...closed({ leg: str(), run_id: str(), claim_nonce: str(), outputs: {
+      type: "array",
+      minItems: 1,
+      maxItems: 32,
+      items: closed({ name: str(), schema: str(), uri: str({ maxLength: 1024 }), digest: str(), value: {} }, ["name", "schema"])
+    } }, ["leg", "claim_nonce", "outputs"]),
+    "x-baton-view": { title: "reported outputs of {/leg}", fields: [{ label: "run", pointer: "/run_id", as: "text" }] }
+  },
+  "std:git.commit@1": {
+    ...closed({ repository, sha }, ["repository", "sha"]),
+    "x-baton-view": { title: "a commit in {/repository}", summary: "{/sha}", fields: [{ label: "sha", pointer: "/sha", as: "text" }] }
+  },
+  "std:git.file@1": {
+    ...closed({ repository, commit: sha, path: str(), blob: sha }, ["repository", "commit", "path"]),
+    "x-baton-view": { title: "{/path}", summary: "at {/commit} in {/repository}", fields: [{ label: "path", pointer: "/path", as: "text" }] }
+  },
+  "std:forge.change@1": {
+    ...closed({
+      repository,
+      number: { type: "integer", minimum: 1 },
+      url: str({ format: "uri" }),
+      head_sha: sha,
+      state: { type: "string", enum: ["open", "closed", "merged", "draft"] }
+    }, ["repository", "number", "url", "head_sha", "state"]),
+    "x-baton-view": {
+      title: "change #{/number} in {/repository}",
+      fields: [
+        { label: "state", pointer: "/state", as: "status", tones: { open: "info", merged: "ok", closed: "warn", draft: "info" } },
+        { label: "url", pointer: "/url", as: "link" },
+        { label: "head", pointer: "/head_sha", as: "text" }
+      ]
+    }
+  },
+  "std:forge.comment@1": {
+    ...closed({ url: str({ format: "uri" }), change: str({ format: "uri" }), author: str() }, ["url"]),
+    "x-baton-view": { title: "a comment", fields: [{ label: "url", pointer: "/url", as: "link" }, { label: "author", pointer: "/author", as: "text" }] }
+  },
+  "std:forge.check@1": {
+    ...closed({
+      repository,
+      sha,
+      name: str(),
+      conclusion: { type: "string", enum: ["success", "failure", "neutral", "cancelled", "skipped", "timed_out", "action_required"] },
+      check_id: str()
+    }, ["repository", "sha", "name", "conclusion"]),
+    "x-baton-view": {
+      title: "{/name}",
+      summary: "a check in {/repository} at {/sha}",
+      fields: [{ label: "conclusion", pointer: "/conclusion", as: "status", tones: {
+        success: "ok",
+        failure: "bad",
+        timed_out: "bad",
+        action_required: "warn",
+        cancelled: "warn",
+        skipped: "info",
+        neutral: "info"
+      } }]
+    }
+  },
+  "std:object@1": {
+    ...closed({
+      uri: str({ format: "uri" }),
+      digest: str({ pattern: "^sha256:[0-9a-f]{64}$" }),
+      media_type: str(),
+      size: { type: "integer", minimum: 0 }
+    }, ["uri", "digest", "media_type", "size"]),
+    "x-baton-view": {
+      title: "{/media_type}",
+      summary: "{/digest}",
+      fields: [{ label: "size", pointer: "/size", as: "number", unit: "bytes" }, { label: "uri", pointer: "/uri", as: "link" }]
+    }
+  },
+  "std:url@1": {
+    ...closed({ url: str({ format: "uri" }) }, ["url"]),
+    "x-baton-view": { title: "a url", fields: [{ label: "url", pointer: "/url", as: "link" }] }
+  },
+  "std:effect@1": {
+    ...closed({ kind: str(), ref: str(), at: str({ format: "date-time" }) }, ["kind", "at"]),
+    "x-baton-view": { title: "{/kind}", fields: [{ label: "at", pointer: "/at", as: "time" }, { label: "ref", pointer: "/ref", as: "text" }] }
+  },
+  // R-BTN-116: a person's answer to a person leg — `{id, leg, option, reached, ref?, answered_by?,
+  // commit?}`. `ref` names the answer for R-BTN-39's idempotence and is required of a sync
+  // attestation (the commit that wrote it), optional of a person's own; the fields are checked
+  // against the leg's question and options when the answer is applied, not by this shape.
+  "std:decision@1": {
+    ...closed({
+      id: str(),
+      leg: str(),
+      option: str(),
+      reached: str(),
+      ref: str(),
+      answered_by: str(),
+      commit: sha
+    }, ["id", "leg", "option", "reached"]),
+    "x-baton-view": { title: "{/option}", summary: "decision {/id}", fields: [{ label: "answered by", pointer: "/answered_by", as: "text" }, { label: "reached", pointer: "/reached", as: "text" }, { label: "leg", pointer: "/leg", as: "text" }] }
+  },
+  "std:owner-question@1": {
+    ...closed({ question: str({ minLength: 1, maxLength: 300 }), finding: str({ minLength: 1, maxLength: 300 }) }, ["question"]),
+    "x-baton-view": { title: "{/question}", fields: [{ label: "finding", pointer: "/finding", as: "text" }] }
+  },
+  "std:head-question@1": {
+    ...closed({ question: str(), heads: {
+      type: "array",
+      minItems: 2,
+      maxItems: 24,
+      items: str({ maxLength: 96, pattern: "^[A-Za-z0-9._:#/-]+@[0-9a-f]{40}([0-9a-f]{24})?$" })
+    } }, ["question", "heads"]),
+    "x-baton-view": { title: "{/question}" }
+  },
+  "std:review-question@1": {
+    ...closed({
+      finding: str({ maxLength: 300 }),
+      question: str({ maxLength: 300 }),
+      options: { type: "array", minItems: 2, maxItems: 4, items: str({ maxLength: 100 }) },
+      recommended: { type: "integer", minimum: 0, maximum: 3 }
+    }, ["finding", "question", "options", "recommended"]),
+    "x-baton-view": { title: "{/question}", fields: [{ label: "finding", pointer: "/finding", as: "text" }] }
+  },
+  "std:ticket-dependency@1": {
+    ...closed({ ticket: str({ maxLength: 64 }), evidence: str({ maxLength: 200 }) }, ["ticket", "evidence"]),
+    "x-baton-view": { title: "Missing prerequisite {/ticket}", fields: [{ label: "evidence", pointer: "/evidence", as: "text" }] }
+  },
+  "std:host-flaky@1": {
+    ...closed({ host: str(), files: {
+      type: "array",
+      minItems: 1,
+      maxItems: 5,
+      items: closed({ file: str(), seconds: { type: "number", minimum: 0, maximum: 18e3 } }, ["file", "seconds"])
+    } }, ["host", "files"]),
+    "x-baton-view": { title: "Passed on isolated reruns", summary: "on {/host}", fields: [{ label: "first file", pointer: "/files/0/file", as: "text" }] }
+  },
+  // B-105: the base an API-capacity resource's schema refines. Not an output schema: a DETAIL
+  // schema in R-BTN-76's subset, which an external resource's readings carry — so it uses only
+  // that subset's keywords (no `pattern`, no `format`) and a fraction in fixed point
+  // (`remaining_permille`). The library's one OPEN schema: a provider's resource schema refines
+  // it by adding fields, so `additionalProperties` is not false and a refinement must restate
+  // the base's own bounds (R-BTN-108).
+  "std:api-capacity@1": {
+    type: "object",
+    properties: {
+      window_s: { type: "integer", minimum: 1 },
+      remaining_permille: { type: "integer", minimum: 0, maximum: 1e3 },
+      resets_at_min: { type: "integer", minimum: 0 }
+    },
+    required: ["window_s", "remaining_permille"],
+    "x-baton-view": {
+      title: "API capacity",
+      fields: [
+        { label: "remaining", pointer: "/remaining_permille", as: "gauge", max: 1e3, unit: "\u2030" },
+        { label: "window", pointer: "/window_s", as: "number", unit: "s" },
+        { label: "resets at", pointer: "/resets_at_min", as: "number", unit: "min" }
+      ]
+    }
+  }
+});
+
 // src/core/courses.ts
 var COURSE_FILE_MAX_BYTES = 64 * 1024;
 var REGISTRY_SCHEMA_BYTES_MAX = 2 * 1024 * 1024;
@@ -1690,11 +1453,11 @@ var tosOf = (to) => Array.isArray(to) ? to : [to];
 function legsOut(graph, station, runs) {
   return Object.entries(graph.legs).filter(([id, l]) => l.from.includes(station) && (l.max_runs == null || (runs.get(id) ?? 0) < l.max_runs)).map(([id]) => id);
 }
-function stationsTickets(ctx2) {
-  const done = ctx2.done ?? ctx2.closed;
+function stationsTickets(ctx) {
+  const done = ctx.done ?? ctx.closed;
   const stations = {};
-  for (const t of ctx2.tickets) {
-    if (ctx2.closed.has(t.id)) continue;
+  for (const t of ctx.tickets) {
+    if (ctx.closed.has(t.id)) continue;
     let station = null;
     let queued = null;
     const path = [];
@@ -1702,14 +1465,14 @@ function stationsTickets(ctx2) {
     const closes = closesOf(t);
     const fm = machineOf(t.course ?? {});
     if (closes.length === 0) {
-      const stations2 = /* @__PURE__ */ new Set([ctx2.graph.start, ...ctx2.graph.end, ...Object.values(ctx2.graph.legs).flatMap((l) => [...l.from, ...tosOf(l.to)])]);
+      const stations2 = /* @__PURE__ */ new Set([ctx.graph.start, ...ctx.graph.end, ...Object.values(ctx.graph.legs).flatMap((l) => [...l.from, ...tosOf(l.to)])]);
       if (typeof fm.station === "string" && fm.claim != null && stations2.has(fm.station)) station = fm.station;
       queued = fm.next_leg ?? null;
     }
     for (const m of closes) {
-      const leg = Object.hasOwn(ctx2.graph.legs, m.leg) ? ctx2.graph.legs[m.leg] : void 0;
+      const leg = Object.hasOwn(ctx.graph.legs, m.leg) ? ctx.graph.legs[m.leg] : void 0;
       if (station == null) {
-        station = ctx2.graph.start;
+        station = ctx.graph.start;
       }
       if (leg == null || !leg.from.includes(station) || !tosOf(leg.to).includes(m.reached)) continue;
       if (leg.max_runs != null && (runs.get(m.leg) ?? 0) >= leg.max_runs) continue;
@@ -1718,17 +1481,17 @@ function stationsTickets(ctx2) {
       station = m.reached;
       queued = m.next ?? null;
     }
-    if (station == null) station = ctx2.graph.start;
-    const atEnd = ctx2.graph.end.includes(station);
-    const out = atEnd ? [] : legsOut(ctx2.graph, station, runs);
+    if (station == null) station = ctx.graph.start;
+    const atEnd = ctx.graph.end.includes(station);
+    const out = atEnd ? [] : legsOut(ctx.graph, station, runs);
     const fromMarker = queued != null && out.includes(queued);
     const nextLeg = atEnd ? null : fromMarker ? queued : out[0] ?? null;
     const waitOf = (leg) => {
-      if (path.length === 0 && leg === ctx2.graph.start_leg) {
+      if (path.length === 0 && leg === ctx.graph.start_leg) {
         if (t.depends_on.some((d) => !done.has(d))) return "dependencies";
         if (t.blocked_by.length) return "children";
       }
-      return ctx2.waits?.(t, leg) ?? null;
+      return ctx.waits?.(t, leg) ?? null;
     };
     stations[t.id] = {
       station,
@@ -1847,7 +1610,7 @@ var answered = (t) => {
   const a = t.course?.answer;
   return typeof a === "string" && a.trim() !== "" && a.trim().toLowerCase() !== "open";
 };
-var ticketStations = (waits) => (ctx2) => stationsTickets({ tickets: ctx2.tickets, closed: ctx2.closed, done: ctx2.done, graph: ctx2.graph, waits });
+var ticketStations = (waits) => (ctx) => stationsTickets({ tickets: ctx.tickets, closed: ctx.closed, done: ctx.done, graph: ctx.graph, waits });
 var VERDICT2 = { name: "verdict", values: ["approve", "changes"] };
 var ADJUDICATE = { ask: { name: "adjudication", values: ["merge", "owner"] }, positions: {
   merge: { reached: "adjudicated", next: "merge" },
@@ -1861,7 +1624,7 @@ var CREATE_PR = {
   summary: "implement a ticket in a PR, gate every review round behind its tests, review it in up to three blind rounds, fix, hand the third round's blockers to the owner, merge",
   course: CREATE_PR_COURSE,
   reads: "prs",
-  stations: (ctx2) => stationsPr({ tickets: ctx2.tickets, facts: ctx2.facts, closed: ctx2.closed, done: ctx2.done, branchPatterns: ctx2.branchPatterns, repository: ctx2.repository, graph: ctx2.graph, baton: ctx2.baton, defaultHead: ctx2.defaultHead }),
+  stations: (ctx) => stationsPr({ tickets: ctx.tickets, facts: ctx.facts, closed: ctx.closed, done: ctx.done, branchPatterns: ctx.branchPatterns, repository: ctx.repository, graph: ctx.graph, baton: ctx.baton, defaultHead: ctx.defaultHead }),
   legs: {
     // B-81: the stub verifies its PR on the forge (open, on a branch the patterns map to this
     // ticket, its head pushed) before returning pr-open — never the agent's exit code alone.
@@ -1910,7 +1673,7 @@ var CREATE_PR = {
     reconcile: { reconcile: true }
   }
 };
-var STANDARD_COURSES = [
+var BUILT_INS = [
   CREATE_PR,
   {
     id: "review-pr",
@@ -1918,7 +1681,7 @@ var STANDARD_COURSES = [
     summary: "review a PR someone else opened, in rounds, and conclude with a summary",
     course: REVIEW_PR_COURSE,
     reads: "prs",
-    stations: (ctx2) => stationsReviewPr({ tickets: ctx2.tickets, facts: ctx2.facts, closed: ctx2.closed, done: ctx2.done, repository: ctx2.repository, graph: ctx2.graph }),
+    stations: (ctx) => stationsReviewPr({ tickets: ctx.tickets, facts: ctx.facts, closed: ctx.closed, done: ctx.done, repository: ctx.repository, graph: ctx.graph }),
     legs: {
       // Changes: the next round waits on the author's push, so the claim suspends.
       review: { ask: VERDICT2, positions: {
@@ -1999,7 +1762,7 @@ var STANDARD_COURSES = [
     summary: "design a specification in conversation with the owner, review it adversarially, address blocking findings in conversation, merge",
     course: CREATE_SPEC_COURSE,
     reads: "prs",
-    stations: (ctx2) => stationsSpec({ tickets: ctx2.tickets, facts: ctx2.facts, branchPatterns: ctx2.branchPatterns, closed: ctx2.closed, done: ctx2.done, repository: ctx2.repository, graph: ctx2.graph }),
+    stations: (ctx) => stationsSpec({ tickets: ctx.tickets, facts: ctx.facts, branchPatterns: ctx.branchPatterns, closed: ctx.closed, done: ctx.done, repository: ctx.repository, graph: ctx.graph }),
     legs: {
       // The design conversation is the owner's session, which Baton neither runs nor waits for:
       // the leg writes its marker at `requested`, ends the claim, and the ticket waits there —
@@ -2033,10 +1796,6 @@ var STANDARD_COURSES = [
     }
   }
 ];
-var BUILT_INS = STANDARD_COURSES.map((b) => ({
-  ...b,
-  course: withProtocolNeeds(b.id, b.course)
-}));
 var REPLACED = { pr: "create-pr" };
 function builtIn(id) {
   const name = REPLACED[id] ?? id;
@@ -2049,8 +1808,8 @@ var baton_default_entry_default = {
   // The same signature the sync calls a repository's own function with: edit freely. ctx carries
   // the course's tickets, the PR facts, the closing markers and the course file. Returns
   // {stations, markers, course_data} (R-BTN-74).
-  async stations(ctx2) {
-    return builtIn("draft-ticket").stations(ctx2);
+  async stations(ctx) {
+    return builtIn("draft-ticket").stations(ctx);
   }
 };
 export {

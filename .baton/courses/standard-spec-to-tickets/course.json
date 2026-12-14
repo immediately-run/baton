@@ -30,36 +30,21 @@
         "reading"
       ],
       "to": "drafted",
-      "label": "Draft one child ticket per spec section",
-      "requires": {
-        "capabilities": [
-          "runner:ctx:source-course-settings.1"
-        ]
-      }
+      "label": "Draft one child ticket per spec section"
     },
     "check": {
       "from": [
         "drafted"
       ],
       "to": "checked",
-      "label": "Check the set against the spec",
-      "requires": {
-        "capabilities": [
-          "runner:ctx:source-course-settings.1"
-        ]
-      }
+      "label": "Check the set against the spec"
     },
     "file": {
       "from": [
         "checked"
       ],
       "to": "filed",
-      "label": "File the children, close the request",
-      "requires": {
-        "capabilities": [
-          "runner:ctx:source-course-settings.1"
-        ]
-      }
+      "label": "File the children, close the request"
     }
   }
 }
