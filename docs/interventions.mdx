@@ -6669,3 +6669,12 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the merge leg left #883 open and Baton held the ticket as `non-retryable:blocked` at 17:44. The PR is reviewed, green and mergeable, but it is step 1 (warn) of the ticket's plan. Merging it through the leg would close B-563 before the docs PR and the removal.
 - **Resolution:** none yet. Not retried: the leg would decline again. The owner is asked whether to move steps 2 and 3 to their own ticket.
 - **Autonomous handling:** the ticket's plan asks for three PRs, one of them after a wait in production, and a `create-pr` ticket closes at its first merge. A check when the ticket is filed could catch that.
+
+## 2026-12-14 18:50 — B-583's merge declined over Baton's own test marker
+
+- **Host:** bering
+- **Tickets:** B-583 (#832), B-370 (#651)
+- **Why it was needed:** B-583's merge leg declined at 18:20: the approval names 84a18e06e and the head is a6016ee5e. The head is run-tests' empty marker on top of the approved commit, with the same tree. The leg saw that and still could not call the head approved. Baton holds the ticket as `non-retryable:blocked`.
+- **Resolution:** the commits and trees posted on #832 for the next merge leg. The retry waits until B-587's merge leg ends, so that the two do not race. The same note is on #651, whose head is two markers past its approval.
+- **Autonomous handling:** every retest after a review moves the head this way. `merge.md` should say that a verified empty marker on the approved commit keeps the approval, or the launcher should check it before the agent starts.
+- **Waiting on the owner:** B-514 (#703) used its extra round: review 9 wants `default-ci` in the home graph in the PR itself, not as a patch for the refresh.
