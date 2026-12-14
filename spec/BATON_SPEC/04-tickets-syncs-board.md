@@ -692,9 +692,10 @@ The fingerprint stores no ticket content and is an optimization, never authority
 
 ### 4.8 Owner state
 
-- **R-BTN-88 (owner state and course history are exportable; the ticket source and git hold the work).** `status: partly B-352` Baton
-  rebuilds tickets and the sync's facts from the ticket source and git, and asks each live
-  ticket's selector again (R-BTN-205). **Owner state** and **course
+- **R-BTN-88 (owner state and course history are exportable; the next sync restores the tickets).** `status: partly B-352` In
+  a Baton the export is imported into, each arena's next accepted snapshot writes the tickets and
+  the sync's facts from the ticket source and git (R-BTN-35), and Baton asks each live ticket's
+  selector again (R-BTN-205). **Owner state** and **course
   history** live only in Baton's store (R-BTN-66, R-BTN-39); the tenant's administrator exports
   them and imports them into another Baton.
   - **Format** `baton.owner-state/v1`: `{format, schema_version (highest applied migration),
@@ -712,14 +713,16 @@ The fingerprint stores no ticket content and is an optimization, never authority
     `policy_floors` also holds the backing rows for live legacy floor projections (R-BTN-189); a
     schema storing legacy floor rows always includes the section in the digest, as an empty
     array when there are no such rows.
-    Only Baton-owned positions on live arenas are exported; the board rebuilds the rest.
+    Only Baton-owned positions on live arenas are exported; a ticket without one is placed by its
+    next post as a new ticket is (R-BTN-39).
     Import zeros runners' liveness and activity timestamps.
   - **History sections** (only with `--with-history`): `ticket_history`, `leg_outputs`,
     `leg_run_inputs`. An import without them loses them. A populated `leg_run_inputs` section
     cannot be restored into an empty target: its rows require originating claims, which do
     not travel in the export.
   - **Not exported**: claims, their seats and leg rows, events, reading history, sync wants,
-    and the board cache apart from the Baton-owned positions above.
+    and the rows the next accepted snapshot writes (the `tickets` rows, their filter fields and
+    the sync's facts), apart from the Baton-owned positions above.
   - **Import** (`POST /v1/admin/import`): one transaction, into an **empty** Baton only (no
     arena, owner or credential but the seeded `legacy` row), else `conflict`; digest
     checked (`invalid-params`); the same `schema_version` and all default sections required —

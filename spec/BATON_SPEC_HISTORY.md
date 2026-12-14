@@ -18,18 +18,35 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
-- **2026-12-14 — R-BTN-35: Baton is the source of truth.** Rule changed: R-BTN-35 (its statement and framing,
-  and §1's and §4's openings, R-BTN-1's table, R-BTN-85's and R-BTN-39's wording, and the Decisions line). The rule
-  had read "Baton wins about what it owns; the ticket source and git about the rest", and the context and comparison
-  pages "Baton's board is a cache of git … if Baton and git disagree, git wins". Behaviour is unchanged: a ticket
-  source's fields still change only in the source and reach Baton with the next accepted snapshot, a closure in a
-  store that names Baton as its coordinator stays Baton's (B-557), and no snapshot moves a position (R-BTN-39). The
-  owner, 2026-12-03 (in a Claude Code session on bering): "Reverse \"if Baton and git disagree, git wins\". Baton is
-  the source of truth. If git is newer, the next sync updates baton". Written on 2026-12-03 (#607) and brought up to
-  date with main on 2026-12-14, which also reworded what still called Baton's record a cache: R-BTN-39's "drops the
-  live cache", `DEVELOPMENT.md`'s stations, the Temporal and Gas Town pages, and the proposals' references to
-  architecture's renamed *The source of truth*. Tickets B-62 and B-75 have their "git wins" and "git still places it"
-  clauses struck; the live tickets that cite R-BTN-35 were re-read against it.
+- **2026-12-14 — R-BTN-35: Baton is the source of truth.**
+  Rules changed: R-BTN-35; wording only, no behaviour: R-BTN-1 (its table), R-BTN-39, R-BTN-85, R-BTN-88, §1's and
+  §4's openings and two Decisions lines. The rule had read "Baton wins about what it owns; the ticket source and git
+  about the rest", and the context and comparison pages "Baton's board is a cache of git … if Baton and git disagree,
+  git wins". Behaviour is unchanged: a ticket source's fields still change only in the source and reach Baton with
+  the next accepted snapshot, a closure in a store that names Baton as its coordinator stays Baton's (B-557), and no
+  snapshot overwrites what Baton owns: a sync reaches it only through Baton's own rules (R-BTN-35's staleness, fact
+  arrivals by R-BTN-39 and R-BTN-203, discrepancies by R-BTN-85). The owner, 2026-12-03 (in a Claude Code session on
+  bering): "Reverse \"if Baton and git disagree, git wins\". Baton is the source of truth. If git is newer, the next
+  sync updates baton". Written on 2026-12-03 (#607) and brought up to date with main on 2026-12-14, which also
+  reworded what still called Baton's record a cache: R-BTN-39's "drops the live cache", `DEVELOPMENT.md`'s stations,
+  the Temporal and Gas Town pages, and the proposals' references to architecture's renamed *The source of truth*.
+  Tickets B-62 and B-75 have their "git wins", "provisional" and "git still places it" clauses struck; the live
+  tickets that cite R-BTN-35 were re-read against it.
+  Adversarial review, round 1 (fresh reviewers): blocking — "no snapshot (no sync) changes" what Baton owns was false
+  against R-BTN-35's own staleness, R-BTN-39's and R-BTN-203's fact arrivals and R-BTN-85's discrepancies (now no
+  snapshot overwrites it and a sync reaches it only through those rules, in §1, R-BTN-35, the Decisions line and the
+  context pages, which cite R-BTN-35); R-BTN-88 still framed the board as a cache (reworded; what is exported is
+  unchanged); the LangGraph page said a ticket's place follows from git (now Baton's course history, R-BTN-39), and
+  named a "not a workflow engine" line product's page no longer has; B-500, merged as #827 before this PR, had its
+  *What to build* rewritten (restored, with a dated note on the renamed heading). Should-fix, all taken: this entry's
+  form; the security model's "the board is a cache"; `DEVELOPMENT.md`'s stations row, which now describes the
+  interim path B-352 removes; the Temporal page cites R-BTN-35, not R-BTN-85; the jobs proposal's "not yet merged";
+  the Decisions line's "git takes the ticket away"; B-62's "provisional". The round also found the product page's
+  lede, audience ("triage, research and operations", "research" among the agents) and "Not a durable-execution
+  engine. Baton orchestrates work" line, which this branch's commit 678023828 changed on an "Agreed" quoted only in
+  its message, without the owner's ruling on record. The supervising session asked the owner, and relayed: the owner,
+  2026-12-14, confirming the product.mdx wording of commit 678023828 as a ruling. That wording stands, and the
+  LangGraph page now names the renamed line.
 
 - **2026-12-08 — A dependency target takes its waiting tickets' urgency, and a wait reaches Needs you only through a stuck end (B-543).**
   Rules changed: R-BTN-61, R-BTN-79, R-BTN-163 (and its `baton.no-progress` `park`'s `hold_reason`), rule 2 of §6.6's

@@ -17,7 +17,8 @@ by a review.</Lede>
    git the work's evidence; a change made there after Baton last read it reaches Baton with the
    next sync, which updates Baton's record. Baton owns the live leases, each ticket's course
    history, attestations, and the limits agents must not be able to change (owner bars, grants,
-   settings), some duplicated in git for reading and some nowhere else, and no sync changes them.
+   settings), some duplicated in git for reading and some nowhere else; no snapshot overwrites
+   them, and a sync reaches them only through Baton's own rules ([R-BTN-35](../../spec/BATON_SPEC/01-what-baton-is.md#sec-1)).
    Lost Baton state fails closed (the owner, 2026-10-28; reworded for ticket sources, the owner,
    2026-11-09; Baton as the source of truth, the owner, 2026-12-03).
    In the [decided design, not yet built](../../spec/proposals/baton-born-tickets.md#12-decisions)

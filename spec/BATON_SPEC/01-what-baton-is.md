@@ -7,8 +7,9 @@ description: "Baton hands out tickets to runners under fenced leases and shows t
 Baton hands out **tickets** to **runners** under fenced leases and shows the work's live state.
 Baton is the source of truth (R-BTN-35). The ticket source holds each ticket's file and git the
 work's evidence; a change made there after Baton last read it reaches Baton with the next sync,
-which updates Baton's record. What no push may decide, no sync changes: claims and leases, each
-ticket's course history and position, attestations, owner settings and grants. A ticket
+which updates Baton's record. What no push may decide (claims and leases, each ticket's course
+history and position, attestations, owner settings and grants) no snapshot overwrites; a sync
+reaches it only through Baton's own rules (R-BTN-35). A ticket
 follows a **course** whose logic is code in its arena's config repository; Baton knows only the course's
 contract (§5), runs no repository code (R-BTN-98) and writes no git itself (R-BTN-171). The
 **runner** launches its leg processes, stops them and notices when they are stuck; **Baton**
@@ -78,8 +79,9 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
   record is the truth about every ticket it holds. It owns each ticket's course history and
   position (R-BTN-39), claims and leases, attestations (R-BTN-181), owner state (R-BTN-66), and a
   ticket's closure in a store that names Baton as its coordinator (R-BTN-74), and no snapshot
-  changes them: work done in git reaches a position only as an arrival on a leg the course
-  declares (R-BTN-39). Every other ticket fact it holds (existence, filter fields, version, a
+  overwrites them: a sync reaches them only through Baton's own rules, the staleness below, a
+  fact arrival on a leg the course declares (R-BTN-39, R-BTN-203) and a logged discrepancy
+  (R-BTN-85). Every other ticket fact it holds (existence, filter fields, version, a
   withdrawal) is changed in the ticket source, never by Baton: a change made there after Baton
   last read it updates Baton's record when the next snapshot carrying it is accepted, every
   accepted snapshot being newer than the last (R-BTN-62); a **Resync** that forces one is

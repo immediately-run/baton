@@ -54,9 +54,9 @@ for sync wants (B-559), and runners write git themselves.
   lives in its repositories. A change made there after Baton last read it reaches Baton with the
   next sync, which updates Baton's record (the owner, 2026-12-03: "Baton is the source of truth.
   If git is newer, the next sync updates baton", reversing "if Baton and git disagree, git
-  wins"). What no push may decide, no sync changes: claims and leases, each ticket's course
-  history and position (B-120; work done in git reaches a position only as an arrival on a leg
-  the course declares), attestations (BATON_SPEC [R-BTN-181](../../spec/BATON_SPEC/12-security.md#sec-12-8)), owner settings and grants. Some of it is duplicated in
+  wins"). What no push may decide no snapshot overwrites, and a sync reaches it only through
+  Baton's own rules ([R-BTN-35](../../spec/BATON_SPEC/01-what-baton-is.md#sec-1)): claims and leases, each ticket's course history and position
+  (B-120), attestations (BATON_SPEC [R-BTN-181](../../spec/BATON_SPEC/12-security.md#sec-12-8)), owner settings and grants. Some of it is duplicated in
   git for people to read; some of it is in git nowhere, because a push must not be able to
   write it. Losing it fails closed: work is reviewed and approved again, never restored from
   git (the owner, 2026-10-28).

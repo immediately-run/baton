@@ -23,7 +23,7 @@ index `spec/BATON_SPEC.md` names each one's file. LangGraph's behaviour is descr
   arena defines as data. Git holds the work; Baton holds what no push may change. Baton
   runs no repository code and never decides how a leg is done.
 
-LangGraph is therefore on the far side of Baton's "not a workflow engine" line, next to
+LangGraph is therefore on the far side of Baton's "not a durable-execution engine" line, next to
 Temporal ([compared](compared-to-temporal.mdx)). Its natural place is inside one Baton leg.
 
 ## How the concepts map
@@ -42,7 +42,7 @@ Temporal ([compared](compared-to-temporal.mdx)). Its natural place is inside one
 | Double-texting strategies: reject, enqueue, interrupt, rollback | A second claim on a held ticket is refused | |
 | Custom auth: `@auth.authenticate`, `@auth.on.threads…` | The arena's policy, attestations weighed by their writer, domains and floors (R-BTN-188, R-BTN-189, R-BTN-191) | See *Trust* below. |
 | LangSmith tracing | The dashboard and the course's own stats | LangSmith sees inside a run; Baton sees the fleet. |
-| `update_state` and forking from any checkpoint | Changing git | Baton has no fork or reset; where a ticket is follows from git and its course history. |
+| `update_state` and forking from any checkpoint | Changing git | Baton has no fork or reset; where a ticket is, is Baton's course history, which work done in git moves only by an arrival on a leg the course declares (R-BTN-39). |
 
 ## What LangGraph gives that Baton does not
 
