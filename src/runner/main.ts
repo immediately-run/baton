@@ -9,7 +9,7 @@
 // local host.
 import { git, gitBuffer, gitText } from '../defaults/git.mjs';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync, writeSync } from 'node:fs';
-import { homedir, hostname } from 'node:os';
+import { hostname } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { DEFAULT_URL } from '../client/config.mjs';
 import { checkDeclaredCourses } from '../core/validate';
@@ -30,6 +30,7 @@ import { RUN_TESTS_TIMEOUT_ENV, RUN_TESTS_TIMEOUT_MS, runTestsBound } from '../d
 import { LocalQueue, queueMain, queuePath } from './queue';
 import { fileURLToPath } from 'node:url';
 import { capabilityChecks } from './capabilityChecks';
+import { runnerCachePath, serveConcurrency, validConcurrency } from './concurrencySocket.mjs';
 
 /** The CLI's wrapper (R-BTN-133), which every executor runs. */
 
@@ -72,7 +73,7 @@ export interface RunArgs {
 }
 
 /** `baton run [--harness opencode|claude-code] [--home <checkout|home name>] [--url <url>] [--session <id>]
- * [--repository <id>] [--hostname <name>] [--capabilities a,b] [--beat-every <ms>]
+ * [--repository <id>] [--hostname <name>] [--capabilities a,b] [--beat-every-ms <ms>]
  * [--course <id>] [--lock <capability>=<path>]… [--test-harness] [--verbose]`.
  * Unknown flags are refused, never dropped. `--capabilities` narrows the grant: without it the
  * runner declares what the grant allows (B-86). `--home` keeps R-BTN-131's meaning for a
@@ -122,7 +123,7 @@ export function parseRunArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
     }
     else if (a === '--concurrency') {
       const n = Number(value());
-      if (!Number.isInteger(n) || n < 1 || n > 32) throw new Error('--concurrency: an integer from 1 to 32 (R-BTN-4)');
+      if (!validConcurrency(n) || n === 0) throw new Error('--concurrency: an integer from 1 to 32 (R-BTN-4)');
       out.concurrency = n;
     }
     else if (a === '--capabilities') out.capabilities = value().split(',').map((s) => s.trim()).filter(Boolean);
@@ -136,9 +137,9 @@ export function parseRunArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
       const type = capability.slice(0, capability.indexOf(':'));
       if (!capability.includes(':') || !type || capability.endsWith(':') || !path) throw new Error(`--lock ${v}: <capability>=<path>, the capability an expanded <type>:<value> name`);
       out.locks[capability] = path;
-    } else if (a === '--beat-every') {
+    } else if (a === '--beat-every-ms') {
       const n = Number(value());
-      if (!Number.isInteger(n) || n < 50) throw new Error('--beat-every: an integer of at least 50 ms');
+      if (!Number.isInteger(n) || n < 50) throw new Error('--beat-every-ms: an integer of at least 50 ms');
       out.beatEvery = n;
     } else throw new Error(`${a}: not a flag of baton run`);
   }
@@ -155,7 +156,7 @@ export function parseRunArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
 export const RUN_USAGE = [
   'usage: baton runner start (or baton run) [--harness opencode|claude-code] [--home <checkout|home name>] [--url <url>] [--session <id>]',
   '                 [--repository <id>] [--hostname <name>] [--capabilities a,b]',
-  '                 [--beat-every <ms>] [--course <id>] [--executor <source>] [--concurrency <k>]',
+  '                 [--beat-every-ms <ms>] [--course <id>] [--executor <source>] [--concurrency <k>]',
   '                 [--config FILE] [--test-harness] [--verbose] [--restart-when-behind]',
   '',
   'Runs this machine\'s runner: it heartbeats, claims a ticket of a course its home checkout',
@@ -170,13 +171,15 @@ export const RUN_USAGE = [
   '  --legs a,b         claims and chains into only these named legs.',
   '  --max-legs <n>     suspends before running more than n legs in one claim (default 8).',
   '  --until <instant>  stops starting legs at this timestamp (ISO with time zone).',
+  '  --beat-every-ms <ms>  heartbeat cadence in milliseconds (minimum 50; default 120000).',
   '  --executor <source> how legs run (R-BTN-107): builtin (the default — child processes) or',
   '                      pinned:<dir>@sha256:<digest>, a host bundle loaded only when its digest',
   '                      matches. Also BATON_EXECUTOR; never read from the repository.',
-  '  --concurrency <k>   how many claims this runner holds at once, 1 to 32 (default 1; R-BTN-4):',
+  '  --concurrency <k>   starting claim limit, 1 to 32 (default 1; R-BTN-4):',
   '                      each claim\'s legs run one at a time, claims side by side, each beside',
   '                      another in a clone of the home of its own. The owner\'s grant bounds it',
-  '                      (--max-claims).',
+  '                      (--max-claims). Change it until exit with',
+  '                      baton runner concurrency [<n>] [--session <name>] (0 to 32 live).',
   '  --restart-when-behind  exit 75 between claims if this CLI is behind its local tracking ref.',
   '  --lock cap=path     one machine\'s singleton (R-BTN-178), repeatable: the capability is declared',
   '                      only while this runner holds an exclusive lock on the file, and it takes',
@@ -551,7 +554,7 @@ export function hostMaskEnv(log: (line: string) => void, env: NodeJS.ProcessEnv 
 
 /** The one place `~/.cache/immediately-run` is materialised for a cloud key (§6.4). */
 function cacheDir(): string {
-  const dir = join(homedir(), '.cache', 'immediately-run', 'baton');
+  const dir = runnerCachePath();
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   return dir;
 }
@@ -855,10 +858,12 @@ export async function runMain(argv: string[], io: { log?: (l: string) => void; f
     ...(a.concurrency !== 1 ? { concurrency: a.concurrency } : {}),
     ...(a.bounds ? { bounds: a.bounds } : {}),
   });
+  const control = await serveConcurrency(runnerCachePath(), a.session, (n) => runner!.localConcurrency(n), say);
   try {
     const result = await runner.work();
     if (!exitCode) exitCode = result;
   } finally {
+    control?.();
     runner.stop();
     // The CLI forces exit once this returns. Give a late placement handle time to be stopped
     // without holding the claim loop or letting a hung executor hold the process indefinitely.

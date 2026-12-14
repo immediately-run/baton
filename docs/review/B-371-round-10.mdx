@@ -1,0 +1,9 @@
+---
+title: B-371 review round 10
+description: Records the OAuth scope vocabulary finding and its disposition.
+---
+
+**Reviewed head:** `62f948d1fa91ab7a18fe156844ce44072b6aac0a`.
+**Verdict:** [changes](https://github.com/immediately-run/baton/pull/653#issuecomment-7678636260) in [round 10](https://github.com/immediately-run/baton/pull/653#pullrequestreview-6321686110).
+
+- [OAuth scope vocabulary](https://github.com/immediately-run/baton/pull/653#discussion_r4905765529): Discovery and request validation use one session-independent set. The picker and approval still enforce the requested and grantable intersection. S-BTN-137 checks that the mixed roster request opens consent and that the token response lists only approved scopes; the forged owner approval remains refused. Earlier findings remain closed.

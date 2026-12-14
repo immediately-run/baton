@@ -17,13 +17,14 @@ owns: {}
 prs: []
 depends_on:
   - B-419
+  - B-140
 ---
 
 **Brief:** the owner, 2026-11-29 (in a Claude Code session on bering), answering the supervisor's proposal to file the `create-pr` split tickets, and its two questions: "`split`: one agreed round as the trigger, and draft the PR first? yes".
 
 **Spec:** [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8)), and `docs/standard-courses.mdx` ("`create-pr`’s test gate and its owner round").
 
-**Depends on:** B-419 (what a round is, and what a granted round runs).
+**Depends on:** B-419 (what a round is, and what a granted round runs); [B-140](B-140.mdx) (checks that a person merged the split PR).
 
 ### What is wrong today
 
@@ -70,3 +71,5 @@ The mark, the agreement and the draft are text agents write: they bring a questi
 _filed 2026-11-29. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
 
 _(2026-12-06: rules re-read: R-BTN-131)_
+
+_(2026-12-13: waits for B-140, on the owner's yes. The implement leg found that the forge facts on `main` do not say who merged a PR, so a merged split PR cannot yet count as the owner's ruling.)_

@@ -16,11 +16,11 @@
 //                always wins, and a differing origin refuses, both named, R-BTN-56)
 //   baton admin -i KEY repo add <forge path> --owner-key PUB[,PUB…] [--id ID (default: the path's last segment)]
 //                [--forge github|gitlab|gitea|git] [--remote URL] [--web-base URL] [--default-branch main]
-//                [--sync-workflow PATH] [--mirror-workflow PATH] [--ci-identity none|github-actions|gitlab:<issuer>|gitlab-mirror:<issuer>]
-//                [--sync-key PUB[,…]] [--mirror-key PUB[,…]] [--weight N]
+//                [--sync-workflow PATH] [--ci-identity none|github-actions|gitlab:<issuer>]
+//                [--sync-key PUB[,…]] [--weight N]
 //   baton admin -i KEY repo set ID [--weight N] [--remote URL] [--web-base URL]
-//                [--sync-workflow PATH|none] [--mirror-workflow PATH|none] [--ci-identity …]
-//                [--add-owner-key PUB[,…]] [--add-sync-key PUB[,…]] [--add-mirror-key PUB[,…]] [--remove-sync-key FP[,…]]
+//                [--sync-workflow PATH|none] [--ci-identity …]
+//                [--add-owner-key PUB[,…]] [--add-sync-key PUB[,…]] [--remove-sync-key FP[,…]]
 //   baton admin -i KEY repo retire ID [--yes]
 //   baton admin -i KEY grant REPO --key PUB [--hostname H] [--label L] [grant options below]
 //   baton admin -i KEY probe add --key PUB --label L
@@ -38,7 +38,7 @@
 //                whole; none clears one to what stands without it (session_hosts: the deploy's
 //                BATON_SESSION_HOSTS, default claude.ai; recommended_client: the code's own,
 //                B-254 R-BTN-197 — raiseable, never below the code's)
-//   baton admin -i KEY resource set INSTANCE (--available | --unavailable [--until ISO]) [--valid-for 1h] [--detail FILE|JSON]
+//   baton admin -i KEY resource set INSTANCE (--available | --unavailable [--until ISO]) [--valid-for-s 1h] [--detail FILE|JSON]
 //   baton blocked -i KEY TICKET                           baton blocked -i KEY --repository R --on KIND:REF [--transitive]
 //   baton leg why -i KEY TICKET [LEG] [--runner-state FILE]
 //                — why a ticket cannot move, or what waits on a ticket, a capability or a
@@ -46,7 +46,7 @@
 //   baton admin -i KEY revoke FINGERPRINT [--yes]                  baton admin -i KEY open
 //   baton admin -i KEY state      — what the dashboard draws, as JSON, read with the key (B-118)
 //   baton owner -i KEY grant REPO --key PUB [--hostname H] [--label L] [--max-claims N]
-//   baton owner -i KEY sync-key add REPO PUB --role sync|mirror
+//   baton owner -i KEY sync-key add REPO PUB --role sync
 //   baton owner -i KEY sync-key revoke REPO FINGERPRINT [--yes]
 //     [--capabilities a,b | [--add-capabilities a,b] [--remove-capabilities a,b]]
 //     [--deliver-interactions | --no-deliver-interactions]
@@ -78,9 +78,9 @@
 //                set BATON_<FORGE>_PUSHER_ORIGIN (e.g. https://git.example.com:8443, no path or
 //                trailing slash) and BATON_<FORGE>_PUSHER_TOKEN. Without a matching credential,
 //                use id[@host] to write; owner grants displays the stored ID without a login.
-//                [--retry 1h,4h --max-failed 3 | --retry default] [--transcript-repos a,b]
-//                [--runner-fault-tickets 3 --runner-fault-window 15m | --runner-fault-tickets default]
-//                [--unblocked-workflow .github/workflows/F.yml | --unblocked-workflow none] [--remind-after 24h]
+//                [--retry-first-s 3600 --retry-factor 4 --retry-cap-s 14400 --max-failed 3 | --retry default] [--transcript-repos a,b]
+//                [--runner-fault-tickets 3 --runner-fault-window-s 15m | --runner-fault-tickets default]
+//                [--unblocked-workflow .github/workflows/F.yml | --unblocked-workflow none] [--remind-after-s 24h]
 //                [--require-signed-control | --no-require-signed-control]   (B-127: control inputs
 //                count only at commits an owner's human-only key signed; on tightens, off needs
 //                an approvers.policy approver)
@@ -95,7 +95,7 @@
 //   baton owner -i KEY grants REPO                    (B-90: the repository's owners, grants and settings, and the bars in force)
 //   baton tickets order [REPO | --ready] [-i KEY] [--runner-state FILE]
 //   baton board -i KEY REPO [--runner-state FILE]                    (B-90: the dashboard's view of one repository — its courses, head, mode, ready tickets)
-//   baton run [--home <checkout|home name>] [--repository ID] [--course ID] [--capabilities a,b] [--beat-every MS]
+//   baton run [--home <checkout|home name>] [--repository ID] [--course ID] [--capabilities a,b] [--beat-every-ms MS]
 //             [--harness opencode|claude-code] [--verbose]   (R-BTN-72: the runner loop; a home
 //             name resolves to its checkout, B-121)
 //   baton archive-refused STATE_VIEW RUN_ID TENANT_HOST TRANSCRIPT_REPO GIT_REMOTE
@@ -192,6 +192,7 @@ import { signMessage, signingKey } from '../src/client/sign.mjs';
 import { confirmSigning } from '../src/client/confirmSigning.mjs';
 import { send } from '../src/client/send.mjs';
 import { listSecrets, replaceRunnerKey, secretAdmin, updateOwnerSeed } from './secretCommands.mjs';
+import { concurrencyCommand, runnerCachePath } from '../src/runner/concurrencySocket.mjs';
 /** @typedef {import('../src/client/send.mjs').BatonFetch} BatonFetch */
 import { DEFAULT_URL, homesPath } from '../src/client/config.mjs';
 export { send, DEFAULT_URL, homesPath };
@@ -495,9 +496,9 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       ...(flags['runner-state'] ? { runnerState: flags['runner-state'] } : {}) };
   }
   if (role === 'report' && cmd === 'soak') {
-    const { flags, positional } = parseArgs(rest, ['json'], ['from', 'to', 'max-idle-share', 'max-stale-hours'], 1);
+    const { flags, positional } = parseArgs(rest, ['json'], ['from', 'to', 'max-idle-share', 'max-stale-s'], 1);
     const query = new URLSearchParams();
-    for (const key of ['from', 'to', 'max-idle-share', 'max-stale-hours']) {
+    for (const key of ['from', 'to', 'max-idle-share', 'max-stale-s']) {
       if (typeof flags[key] === 'string') query.set(key, flags[key]);
     }
     return { method: 'GET', path: `/v1/repositories/${enc(repoOrHome(positional[0], home))}/report/soak${query.size ? `?${query}` : ''}` };
@@ -511,28 +512,28 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
     if (cmd === 'repo') {
       const [sub, target, ...more] = rest;
       if (sub === 'add') {
-        const { flags } = parseArgs(more, [], ['id', 'forge', 'remote', 'web-base', 'default-branch', 'sync-workflow', 'mirror-workflow', 'ci-identity',
-          'sync-key', 'mirror-key', 'weight', 'owner-key'], 0);
+        const { flags } = parseArgs(more, [], ['id', 'forge', 'remote', 'web-base', 'default-branch', 'sync-workflow', 'ci-identity',
+          'sync-key', 'weight', 'owner-key'], 0);
         const path = need(target, 'the repository (its forge path, owner/name)');
-        const keys = [...(list(flags['sync-key']) ?? []).map((k) => ({ public_key: readKey(k), role: 'sync' })), ...(list(flags['mirror-key']) ?? []).map((k) => ({ public_key: readKey(k), role: 'mirror' }))];
+        const keys = (list(flags['sync-key']) ?? []).map((k) => ({ public_key: readKey(k), role: 'sync' }));
         return { method: 'POST', path: '/v1/admin/repositories', body: {
           id: flags.id ?? path.split('/').at(-1).toLowerCase(), github: path, default_branch: flags['default-branch'] ?? 'main',
           ...(flags.forge ? { forge: flags.forge } : {}), ...(flags.remote ? { remote: flags.remote } : {}), ...(flags['web-base'] ? { web_base: flags['web-base'] } : {}),
-          ...(flags['sync-workflow'] ? { sync_workflow: flags['sync-workflow'] } : {}), ...(flags['mirror-workflow'] ? { mirror_workflow: flags['mirror-workflow'] } : {}),
+          ...(flags['sync-workflow'] ? { sync_workflow: flags['sync-workflow'] } : {}),
           ...(flags['ci-identity'] ? { ci_identity: ciIdentity(flags['ci-identity']) } : {}), ...(keys.length ? { sync_keys: keys } : {}),
           ...(flags.weight ? { weight: Number(flags.weight) } : {}),
           owner_keys: need(list(flags['owner-key']), '--owner-key').map(readKey),
         } };
       }
       if (sub === 'set') {
-        const { flags } = parseArgs(more, [], ['weight', 'remote', 'web-base', 'sync-workflow', 'mirror-workflow', 'ci-identity',
-          'add-owner-key', 'add-sync-key', 'add-mirror-key', 'remove-sync-key'], 0);
-        const add = [...(list(flags['add-sync-key']) ?? []).map((k) => ({ public_key: readKey(k), role: 'sync' })), ...(list(flags['add-mirror-key']) ?? []).map((k) => ({ public_key: readKey(k), role: 'mirror' }))];
+        const { flags } = parseArgs(more, [], ['weight', 'remote', 'web-base', 'sync-workflow', 'ci-identity',
+          'add-owner-key', 'add-sync-key', 'remove-sync-key'], 0);
+        const add = (list(flags['add-sync-key']) ?? []).map((k) => ({ public_key: readKey(k), role: 'sync' }));
         const workflow = (v) => (v === 'none' ? null : v);
         const body = {
           id: need(target, 'the repository id'), ...(flags.weight ? { weight: Number(flags.weight) } : {}),
           ...(flags.remote ? { remote: flags.remote } : {}), ...(flags['web-base'] ? { web_base: flags['web-base'] } : {}),
-          ...(flags['sync-workflow'] ? { sync_workflow: workflow(flags['sync-workflow']) } : {}), ...(flags['mirror-workflow'] ? { mirror_workflow: workflow(flags['mirror-workflow']) } : {}),
+          ...(flags['sync-workflow'] ? { sync_workflow: workflow(flags['sync-workflow']) } : {}),
           ...(flags['ci-identity'] ? { ci_identity: ciIdentity(flags['ci-identity']) } : {}),
           ...(flags['add-owner-key'] ? { owner_keys_add: list(flags['add-owner-key']).map(readKey) } : {}), ...(add.length ? { sync_keys_add: add } : {}),
           ...(flags['remove-sync-key'] ? { sync_keys_remove: list(flags['remove-sync-key']) } : {}),
@@ -606,12 +607,12 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
     }
     if (cmd === 'resource' && rest[0] === 'set') {
       // R-BTN-76: an administrator's reading by hand — one more instrument's, in force at most 24 hours.
-      const { flags, positional } = parseArgs(rest.slice(1), ['available', 'unavailable'], ['until', 'valid-for', 'detail'], 1);
+      const { flags, positional } = parseArgs(rest.slice(1), ['available', 'unavailable'], ['until', 'valid-for-s', 'detail'], 1);
       if (!!flags.available === !!flags.unavailable) throw new Error('baton admin resource set INSTANCE names one of --available or --unavailable');
       if (flags.until && !flags.unavailable) throw new Error('--until is for an --unavailable instance');
       return { method: 'POST', path: '/v1/admin/readings', body: { readings: [{
         instance: need(positional[0], 'the instance'), available: !!flags.available,
-        ...(flags.until ? { until: time(flags.until, '--until') } : {}), ...(flags['valid-for'] ? { valid_for: Math.round(duration(flags['valid-for']) / 1000) } : {}),
+        ...(flags.until ? { until: time(flags.until, '--until') } : {}), ...(flags['valid-for-s'] ? { valid_for_s: Math.round(duration(flags['valid-for-s']) / 1000) } : {}),
         ...(flags.detail ? { detail: jsonArg(flags.detail, readJson) } : {}),
       }] } };
     }
@@ -674,22 +675,22 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       const key = need(positional.at(-1), action === 'add' ? 'the public key' : 'the key fingerprint');
       const path = `/v1/owner/${encodeURIComponent(repo)}/sync-keys`;
       if (action === 'add') {
-        if (flags.role !== 'sync' && flags.role !== 'mirror') throw new Error('--role must be sync or mirror');
+        if (flags.role !== 'sync') throw new Error('--role must be sync');
         return { method: 'POST', path, body: { public_key: readKey(key), role: flags.role } };
       }
       return { method: 'POST', path: `${path}/${encodeURIComponent(key)}/revoke`, body: { confirm: true },
         confirm: { question: `revoke sync key ${key} on ${repo}?`, yes: !!flags.yes } };
     }
     if (cmd === 'token' && rest[0] === 'create') {
-      const { flags, positional } = parseArgs(rest.slice(1), [], ['repo', 'role', 'capabilities', 'ttl', 'uses', 'grant-ttl'], 1);
+      const { flags, positional } = parseArgs(rest.slice(1), [], ['repo', 'role', 'capabilities', 'ttl-s', 'uses', 'grant-ttl-s'], 1);
       if (flags.repo && positional.length) throw new Error('name the repository once');
       const repo = repoOrHome(flags.repo ?? positional[0], home);
       if (flags.role !== 'runner') throw new Error('--role must be runner');
       return { method: 'POST', path: `/v1/owner/${encodeURIComponent(repo)}/tokens`, body: {
         role: flags.role, capabilities: list(flags.capabilities) ?? [],
-        ...(flags.ttl ? { ttl_s: duration(flags.ttl) / 1000 } : {}),
+        ...(flags['ttl-s'] ? { ttl_s: duration(flags['ttl-s']) / 1000 } : {}),
         ...(flags.uses ? { uses: Number(flags.uses) } : {}),
-        ...(flags['grant-ttl'] ? { grant_ttl_s: duration(flags['grant-ttl']) / 1000 } : {}),
+        ...(flags['grant-ttl-s'] ? { grant_ttl_s: duration(flags['grant-ttl-s']) / 1000 } : {}),
       } };
     }
     if (cmd === 'token' && rest[0] === 'revoke') {
@@ -759,7 +760,7 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       } };
     }
     if (cmd === 'settings') {
-      const { flags, positional, groups } = parseArgs(rest, ['no-required-bars', 'require-signed-control', 'no-require-signed-control', 'api-keys', 'no-api-keys', 'yes'], ['required-bar', 'course', 'except', 'tag-prefix', 'retry', 'max-failed', 'exhausted-retry', 'transcript-repos', 'unblocked-workflow', 'remind-after', 'code-repos', 'forge-ids', 'pushers'], 1);
+      const { flags, positional, groups } = parseArgs(rest, ['no-required-bars', 'require-signed-control', 'no-require-signed-control', 'api-keys', 'no-api-keys', 'yes'], ['required-bar', 'course', 'except', 'tag-prefix', 'retry', 'retry-first-s', 'retry-factor', 'retry-cap-s', 'runner-fault-tickets', 'runner-fault-window-s', 'max-failed', 'exhausted-retry-s', 'transcript-repos', 'unblocked-workflow', 'remind-after-s', 'code-repos', 'forge-ids', 'pushers'], 1);
       const repository = repoOrHome(positional[0], home);
       const body = {};
       if (flags['api-keys'] && flags['no-api-keys']) throw new Error('choose --api-keys or --no-api-keys');
@@ -772,20 +773,32 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
         body.required_bars = groups.map((g) => ({ course: need(g.course, '--course (after --required-bar)'), leg: g.leg, ...(g.except ? { except: list(g.except) } : {}), tag_prefix: need(g['tag-prefix'], '--tag-prefix (after --required-bar)') }));
       }
       // `--retry default` returns to Baton's default policy (R-BTN-23).
-      if (flags.retry === 'default') body.retry = null;
-      else if (flags.retry) body.retry = { backoff_ms: list(flags.retry).map(duration), max_failed: Number(need(flags['max-failed'], '--max-failed (with --retry)')) };
-      if (flags['runner-fault-tickets'] === 'default') body.runner_faults = null;
-      else if (flags['runner-fault-tickets'] !== undefined || flags['runner-fault-window'] !== undefined) {
+      const retryOptions = ['retry-first-s', 'retry-factor', 'retry-cap-s', 'max-failed'].some((key) => flags[key] !== undefined);
+      if (flags.retry === 'default') {
+        if (retryOptions) throw new Error('--retry default cannot be combined with an explicit retry policy');
+        body.retry = null;
+      }
+      else if (flags.retry !== undefined) throw new Error('--retry only accepts default; use --retry-first-s, --retry-factor and --retry-cap-s for a policy');
+      else if (retryOptions) {
+        body.retry = { backoff: { first_s: Number(need(flags['retry-first-s'], '--retry-first-s')),
+          factor: Number(need(flags['retry-factor'], '--retry-factor')), cap_s: Number(need(flags['retry-cap-s'], '--retry-cap-s')) },
+        max_failed: Number(need(flags['max-failed'], '--max-failed')) };
+      }
+      if (flags['runner-fault-tickets'] === 'default') {
+        if (flags['runner-fault-window-s'] !== undefined) throw new Error('--runner-fault-tickets default cannot be combined with --runner-fault-window-s');
+        body.runner_faults = null;
+      }
+      else if (flags['runner-fault-tickets'] !== undefined || flags['runner-fault-window-s'] !== undefined) {
         body.runner_faults = { tickets: Number(need(flags['runner-fault-tickets'], '--runner-fault-tickets')),
-          window_s: duration(need(flags['runner-fault-window'], '--runner-fault-window')) / 1000 };
+          window_s: duration(need(flags['runner-fault-window-s'], '--runner-fault-window-s')) / 1000 };
       }
       if (flags['transcript-repos']) body.transcript_repos = list(flags['transcript-repos']);
       // R-BTN-77's trigger: a workflow path on GitHub, or `none` to clear it.
       if (flags['unblocked-workflow'] === 'none') body.unblocked_trigger = null;
       else if (flags['unblocked-workflow']) body.unblocked_trigger = { kind: 'github-app', workflow: flags['unblocked-workflow'] };
       // R-BTN-80: how long a sent notice waits for its decision before it is queued again, in seconds.
-      if (flags['remind-after']) body.remind_after = Math.round(duration(flags['remind-after']) / 1000);
-      if (flags['exhausted-retry']) body.exhausted_retry_s = duration(flags['exhausted-retry']) / 1000;
+      if (flags['remind-after-s']) body.remind_after_s = Math.round(duration(flags['remind-after-s']) / 1000);
+      if (flags['exhausted-retry-s']) body.exhausted_retry_s = duration(flags['exhausted-retry-s']) / 1000;
       // B-127 (R-BTN-66 as amended): control inputs count only at owner-signed commits. On
       // tightens — any owner may; off is a loosening an `approvers.policy` approver signs for.
       if (flags['require-signed-control'] && flags['no-require-signed-control']) throw new Error('--require-signed-control and --no-require-signed-control name one state, not both');
@@ -1122,14 +1135,13 @@ function homeOf(settings) {
   return { forge: settings.forge ?? 'github', host };
 }
 
-/** `--ci-identity` (R-BTN-93): none, github-actions, or a GitLab issuer (`gitlab-mirror:` when its
- *  mirror posts with the same identity). */
+/** `--ci-identity` (R-BTN-93): none, github-actions, or a GitLab issuer. */
 function ciIdentity(v) {
   if (v === 'none') return null;
   if (v === 'github-actions') return { kind: 'github-actions' };
-  const m = /^gitlab(-mirror)?:(https:\/\/.+)$/.exec(v);
-  if (m) return { kind: 'gitlab-ci', issuer: m[2], mirror: !!m[1] };
-  throw new Error(`--ci-identity: none, github-actions, gitlab:<issuer> or gitlab-mirror:<issuer>, not ${v}`);
+  const m = /^gitlab:(https:\/\/.+)$/.exec(v);
+  if (m) return { kind: 'gitlab-ci', issuer: m[1] };
+  throw new Error(`--ci-identity: none, github-actions, gitlab:<issuer>, not ${v}`);
 }
 
 function grantBody(flags, readKey, extra) {
@@ -1520,6 +1532,15 @@ export async function main(argv) {
     return archiveRefusedMain(argv.slice(1));
   }
   if (argv[0] === 'runner' && argv[1] === 'register') return registerRunner(argv.slice(2));
+  if (argv[0] === 'runner' && argv[1] === 'concurrency') {
+    const { flags, positional } = parseArgs(argv.slice(2), ['help'], ['session'], 1);
+    if (flags.help) {
+      process.stdout.write('Usage: baton runner concurrency [<n>] [--session <name>]\nRead or set local runner concurrency (0 to 32) until the runner exits.\n');
+      return 0;
+    }
+    return concurrencyCommand(runnerCachePath(), flags.session, positional[0],
+      (line) => process.stdout.write(`${line}\n`), (line) => process.stderr.write(`${line}\n`));
+  }
   // Help recognizes connection options without resolving a home or opening a key.
   let start = 0;
   while (start < argv.length) {
@@ -1533,18 +1554,18 @@ export async function main(argv) {
   const wantsSoakHelp = () => {
     for (let i = 2; i < helpArgs.length; i++) {
       if (helpArgs[i] === '--help') return true;
-      if (['--from', '--to', '--max-idle-share', '--max-stale-hours'].includes(helpArgs[i])) i++;
+      if (['--from', '--to', '--max-idle-share', '--max-stale-s'].includes(helpArgs[i])) i++;
     }
     return false;
   };
   if ((first === 'help' && second === 'report' && third === 'soak') ||
       (first === 'report' && second === 'soak' && wantsSoakHelp())) {
-    process.stdout.write(`Usage: baton report soak [<repository>] [--from T] [--to T] [--max-idle-share PERCENT] [--max-stale-hours HOURS] [--json]
+    process.stdout.write(`Usage: baton report soak [<repository>] [--from T] [--to T] [--max-idle-share PERCENT] [--max-stale-s SECONDS] [--json]
 Measure interventions, claim order, course deviations and capacity for one repository (defaults to the home in force).
   --from T                Inclusive ISO 8601 time with offset (default: three days before --to)
   --to T                  Exclusive ISO 8601 time with offset (default: server time)
   --max-idle-share PERCENT  Maximum idle capacity percentage (default: 5)
-  --max-stale-hours HOURS   Maximum time without a course arrival (default: 24)
+  --max-stale-s SECONDS    Maximum time without a course arrival (default: 86400)
   --json                  Print the report as versioned JSON
 Example: baton report soak docs --max-idle-share 10 --json
 `);
