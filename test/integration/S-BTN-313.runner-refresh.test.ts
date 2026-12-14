@@ -136,14 +136,14 @@ it.each(['cli pin', 'explicit pin', 'branch'] as const)('S-BTN-430 selects the c
   }
 }, 30_000);
 
-it('S-BTN-430 fetches a tag-only pin into a reused clone and runs the pinned local override', async () => {
+it.each(['committed', 'regenerated'] as const)('S-BTN-430 fetches a tag-only pin and runs the pinned override (%s launcher)', async (bundle) => {
   const slot = join(dir, 'slot');
   await prepareClone(home, slot, start, 'main');
   git(source, ['switch', '-q', '--detach']);
   mkdirSync(join(source, localCourse, 'legs'), { recursive: true });
   writeFileSync(join(source, localCourse, 'course.json'), JSON.stringify({ ...graph, test_script: 'old' }));
-  // The committed bundle only changes in the separate refresh PR.
-  writeFileSync(join(source, gate), await stubBytes(builtIn('create-pr')!, 'run-tests'));
+  const launcher = bundle === 'committed' ? readFileSync(join(root, gate)) : await stubBytes(builtIn('create-pr')!, 'run-tests');
+  writeFileSync(join(source, gate), launcher);
   const override = join(source, gate.replace(/\.mjs$/, '.run.mjs'));
   writeFileSync(override, `export const run = (ctx) => ({ override: 'old', snapshot: ctx.snapshot.sha });`);
   const pin = commit(source);

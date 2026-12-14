@@ -16,6 +16,7 @@ import { parseSource } from '../defaults/course-source';
 import { dropCourseTree, writeCourseTree } from '../defaults/course-tree';
 import { inferForge } from '../defaults/forges';
 import { hostOf, slugOfUrl } from '../defaults/forges/remote';
+import { bridgeRestoredCreatePr } from './legacyLocalCourse';
 
 import { git, gitAsync } from '../defaults/git.mjs';
 import { parseSchemaId, type Resolve } from '../shared/schema.mjs';
@@ -290,13 +291,16 @@ export async function loadCourse(home: string, sha: string, course: string, sett
     // A leg's script only: `<leg>.run.mjs` is a repository's override, which the script loads itself.
     if (!name.endsWith('.mjs') || name.endsWith('.run.mjs')) continue;
     const leg = name.split('/').pop()!.slice(0, -4);
-    const bytes = readAt(home, sha, `.baton/courses/${course}/legs/${name}`);
+    let bytes = readAt(home, sha, `.baton/courses/${course}/legs/${name}`);
     if (bytes == null) continue;
     // Historical generated local stubs read both the graph and ticket through snapshot.sha.
-    // Do not change that SHA or run a stub that does not understand the separate course pin.
+    // Keep the ticket SHA intact; only the known restored bundle can be adapted.
     if (pin && /^\/\/ src\/defaults\/(?:stub-runtime|course-pr)\.ts$/m.test(bytes) && !bytes.includes('/*! @baton-course-pin-aware */')) {
-      dropCourse(scratch);
-      throw new CourseSourceUnavailable(`course pin ${pin} contains a historical local launcher (${name}) that reads the claim snapshot for course files; select a commit with pin-aware launchers`);
+      bytes = course === 'create-pr' ? bridgeRestoredCreatePr(name, bytes) : null;
+      if (bytes == null) {
+        dropCourse(scratch);
+        throw new CourseSourceUnavailable(`course pin ${pin} contains a historical local launcher (${name}) that reads the claim snapshot for course files; select a commit with pin-aware launchers`);
+      }
     }
     const to = join(scratch, `${leg}.mjs`);
     writeFileSync(to, bytes, { mode: 0o600 });
