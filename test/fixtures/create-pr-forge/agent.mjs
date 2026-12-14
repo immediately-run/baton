@@ -65,6 +65,10 @@ if (leg === 'implement') {
 } else if (leg === 'reconcile') {
   console.log(`delivered ${process.env.TEST_DELIVERED_SHA} fixture change verified`);
 } else if (leg === 'merge') {
+  if (readFileSync(process.env.BATON_INSTRUCTIONS, 'utf8').includes('The stub owns the home write')) {
+    console.log(process.env.TEST_HOME_LANDING_REFUSAL ?? 'ready-to-land');
+    process.exit(0);
+  }
   const attempt = spawnSync('gh', ['pr', 'merge', pr], { encoding: 'utf8' });
   if (attempt.error) throw attempt.error;
   // An agent that reports a refusal exits normally. It is the shipped leg that must fail.

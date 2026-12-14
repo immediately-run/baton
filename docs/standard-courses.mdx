@@ -263,9 +263,13 @@ commit invalidates the previous verdict even without a PR push or after approval
 green verdict resumes the merge path without a new review; red routes to `fix`. A retest at
 `adjudicated` adds a step there, after the owner's answer. Before starting the merge agent, the
 stub verifies a recorded green pre-merge marker at the exact live home head and for the live
-base; it does not rerun tests. If the forge cannot enforce both SHAs on the merge write,
-the stub refuses before starting an agent. The built-in forge adapters lack this capability;
-a person must land these PRs outside Baton. A conflict at `reviewed` or `adjudicated` is red and queues
+base; it does not rerun tests. It checks live CI and asks the merge agent to check repository
+rules and clear the landing. The stub then reconstructs the recorded tree and pushes a merge
+commit with the tested base and empty PR marker as its parents. The update must
+fast-forward the exact tested default tip, even if a concurrent update would itself be an
+ancestor of the merge. The PR tip is checked before, not leased at, the write. The runner must
+already have permission to make that fast-forward; it does not change repository rules. A
+conflict at `reviewed` or `adjudicated` is red and queues
 `fix`. The resolution is a merge on the PR branch, and the fix records the prior review head
 and resolution commit. If the ordinary review budget is spent, a verified conflict earns a
 separate `review-resolution` run; ordinary red test results do not earn one. Approval queues a new pre-merge gate. Nothing in git answers the
@@ -280,22 +284,20 @@ repository's marker and the other PRs' CI are both green. With no PR branch in t
 repository and a `repos:` naming another repository, the stub
 runs nothing and leaves no marker: it suspends with `review` next, and the sync places the ticket
 from that CI. Only a ticket with several PRs in the config repository, which the gate cannot choose
-between, waits on the owner. `run-tests` queues `decide` with a `gate-question`
+between, waits on the owner. Before first review, `run-tests` queues `decide` with a `gate-question`
 (`std:head-question@1`) naming all the PR heads it could not test. Only that question offers
 `waive-tests`. Baton records the owner's answer with a digest of those exact PRs and heads.
-The gate and the merge stub check the live set: a changed head or PR set, including when
+The first gate checks the live set: a changed head or PR set, including when
 only one PR remains open, does not match the waiver. The waiver covers only the home gate;
 it does not approve any head or waive required forge checks. Even with a matching waiver,
-the test gate and the merge stub check sibling CI on the live heads. If the gate cannot fit all
-the home heads in its question, it offers `retest` or `fix` without a waiver. Whether the
-waiver also stands in for the pre-merge gate (B-427) is the owner's open question; as built, a
-matching waiver admits the merge.
+the test gate checks sibling CI on the live heads. If the gate cannot fit all the home heads in
+its question, it offers `retest` or `fix` without a waiver. The pre-merge gate offers no waiver
+and does not honor a first-review waiver.
 
 To test the PR, close the extra ones and answer `retest`. `retest` never waives tests: it
 reaches `fixed`, the next review runs after CI, and approval runs the pre-merge gate on the
-one PR left. `fix` reaches `reviewed` and runs a fix. `accept` cannot substitute for
-a waiver: if merge still finds multiple home PRs without a matching waiver, it asks the owner
-again instead of starting the merge agent.
+one PR left. `fix` reaches `reviewed` and runs a fix. If several home PRs still need to land and
+cannot be gated individually, the owner merges them by hand; Baton does not launch a merge agent.
 
 **Review may run under the credential that wrote the change.** `review` names nothing in
 `no_chain_from` ([R-BTN-106](../spec/BATON_SPEC/08-runners.md#sec-8-3)): each leg runs in its own

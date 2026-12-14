@@ -831,9 +831,11 @@ Designs for this section that are not built are on the proposal page
     merge, after approval or the owner's `merge` answer. Red queues `fix` without spending a
     review round. After `fix`, queue the next review with its usual CI wait. The merge stub
     refuses a home PR without a recorded green pre-merge gate on its live head and default
-    branch; a push after its empty evidence marker invalidates the gate. The forge must enforce
-    both tested SHAs at the merge write, or the stub refuses without starting an agent. Other repositories use
-    their own CI. A merge outside Baton is not gated by Baton.
+    branch; a push seen after its empty evidence marker invalidates the gate. The stub
+    fast-forwards the exact tested default tip to a merge commit with the recorded tree and
+    the recorded PR tip as its second parent. A moved default tip refuses the write. The
+    write does not lease the PR branch. A test waiver applies only before the first review.
+    Other repositories use their own CI. A merge outside Baton is not gated by Baton.
   - **The test gate's bound is the leg's, or the host's when larger** (B-464). A standard leg's
     `npm run <test_script>` and its `npm ci` are bounded at 1,800 s, the
     leg's own bound. The runner host's operator may raise it, never lower it, with

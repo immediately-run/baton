@@ -4,6 +4,6 @@ description: "implement queues run-tests before review."
 section: "§5"
 order: 405
 ---
-`implement` queues `run-tests` before review. A fix goes to review after CI without another test gate. Review approval or an owner's merge answer queues the pre-merge gate. A green run permits merge only at its recorded head and base; a red run queues fix without spending a review round. A missing record, a newer push or a changed base refuses merge. A forge that cannot bind both refs leaves the PR open without a merge write, including when only the base moves after the final read.
+`implement` queues `run-tests` before review. A fix goes to review after CI without another test gate. Review approval or an owner's merge answer queues the pre-merge gate. A green run permits the stub to fast-forward the tested default tip to a merge commit with the tested tree and the recorded PR tip as its second parent; a red run queues fix without spending a review round. A missing record, a newer PR push seen before the write or a changed base refuses merge. If the base moves after the gate base read, the push is rejected even if the new tip is already an ancestor of the candidate. A matching exact-head waiver can admit first review but cannot admit merge.
 
 **Rules:** R-BTN-131

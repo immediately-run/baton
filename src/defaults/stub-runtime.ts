@@ -26,7 +26,7 @@ import { rerunFile, timeoutFiles } from './test-rerun';
 import { HOST_FLAKY_SCHEMA, type HostFlaky } from './host-flaky';
 import { effectiveCourseSettings, splitCourseFile, type BatonJson, type CourseSettings } from './repo-source';
 import { remoteSlug } from './remote-slug';
-import { fetchDefault, fetchPrHead, mergeDefault, prepareFix } from './pr-merge-candidate';
+import { fetchDefault, fetchPrHead, landTestedCandidate, mergeDefault, prepareFix } from './pr-merge-candidate';
 import { commitsOf, markerOf, unchangedPreparations, trailersOf } from './pr-markers';
 import { WAIVE_TESTS } from './course-pr';
 import { parseFrontmatter } from './tickets-markdown';
@@ -160,14 +160,14 @@ function requireGreenGate(ctx: LegCtx, branch: string, oid?: string) {
   const station = ctx.claim?.station;
   const [commit] = commitsOf((args) => gitAt(ctx.checkout, args), ['-1', head]);
   const marker = commit && markerOf(commit);
-  if (run?.evidence !== head || run.from !== station || run.reached !== station || marker?.tests !== 'green') {
+  if (run?.evidence !== head || run.from !== station || run.reached !== station || marker?.tests !== 'green' || !marker.tree) {
     throw new LegError('error.transient', 'refusing to merge: no recorded green pre-merge gate on the current PR head');
   }
   const base = fetchDefault(ctx.checkout, defaultBranch(ctx));
   if (marker.base !== base) {
     throw new LegError('error.transient', 'refusing to merge: the default branch moved since the green gate; retest the current candidate');
   }
-  return { branch, head, base };
+  return { head, base, tested: marker.tested, tree: marker.tree };
 }
 
 /** S-BTN-382: read the last gate's note from its recorded evidence, not an arbitrary PR commit. */
@@ -554,22 +554,26 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       }
     }
   }
+  let homeLanding: { branch: string; baseBranch: string; gate: ReturnType<typeof requireGreenGate> } | undefined;
   if (merge && (ctx.claim?.station === 'reviewed' || ctx.claim?.station === 'adjudicated')) {
     const selected = await mappedHomePr(gateAsk(ctx, entry, repositories, ticketText), legRun).catch((error: unknown) => {
       if (ctx.has_decide !== false && error instanceof MultipleHomePrs) return error;
       throw error;
     });
     if (selected instanceof MultipleHomePrs) {
-      if (!gateWaived(ctx, selected)) return ownerGateQuestion(ctx.claim.station, 'merge-question',
-        'Several mapped PRs are still open and their current heads have no test waiver. Choose retest to run the gate again, or fix.');
-      const ci = await liveSiblingCi(gateAsk(ctx, entry, repositories, ticketText), legRun);
-      if (ci !== 'green') return { reached: ctx.claim.station, next: ci === 'red' ? 'fix' : null, suspend: true, tests: 'waived' };
-      text = `${text ?? ''}\n\nThe owner waived the home test gate only for these PR heads: ${gateHeads(selected).join(', ')}. Do not merge any other home head. Use the forge expected-head check for each merge, and stop if any head changed or the open set changed outside your merges.\n`;
+      return ownerGateQuestion(ctx.claim.station, 'merge-question',
+        'Several mapped home PRs are open. The pre-merge gate cannot be waived. Reduce them to one and retest, or fix; otherwise the owner must land them by hand.');
     } else if (selected) {
-      requireGreenGate(ctx, selected.branch, selected.oid);
-      // S-BTN-439: a fresh read is not a write precondition. None of the current forge
-      // adapters can atomically compare both the PR head and the tested base on merge.
-      throw new LegError('error.blocked', 'refusing automatic merge: the forge cannot bind the tested head and base at the merge write; the owner must land the PR outside Baton');
+      const baseBranch = ticketsBranch(ctx.checkout, defaultBranch(ctx));
+      if (selected.base !== baseBranch || await selected.defaultBranch() !== baseBranch || selected.branch === baseBranch) {
+        throw new LegError('error.blocked', 'refusing to merge: the home PR does not target the default branch');
+      }
+      const gate = requireGreenGate(ctx, selected.branch, selected.oid);
+      if (selected.ready || await selected.ci() !== 'green' || await liveSiblingCi(gateAsk(ctx, entry, repositories, ticketText), legRun) !== 'green') {
+        throw new LegError('error.transient', 'refusing to merge: the PRs must be ready and their live checks green');
+      }
+      homeLanding = { branch: selected.branch, baseBranch, gate };
+      text = `${text ?? ''}\n\nThe stub owns the home write for ${selected.branch} at ${gate.head}. Do not merge or push in the home repository. Check the home PR against the repository's merge rules, handle follow-ups and merge eligible sibling PRs. If the home PR is eligible to land, print ready-to-land as your last line. Otherwise, describe the reason and do not print ready-to-land.\n`;
     }
   }
   // B-311: the reconcile agent reads the claim's context after its instructions, as references.
@@ -887,6 +891,17 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       // The forge read before the position (R-BTN-131): `pr` an open PR (B-81), `merged` every PR
       // of the ticket merged and none open — the merge agent's exit 0 is not a merge.
       if (verify === 'merged') {
+        if (homeLanding) {
+          if (conclusion || lastLine(out) !== 'ready-to-land') throw new LegError('error.blocked', 'the merge agent did not clear the home PR for landing');
+          const { branch, baseBranch, gate } = homeLanding;
+          const current = await mappedHomePr(gateAsk(ctx, entry, repositories, ticketText), legRun);
+          if (!current || current.branch !== branch || current.oid !== gate.head || current.base !== baseBranch
+            || await current.defaultBranch() !== baseBranch || current.ready || await current.ci() !== 'green') {
+            throw new LegError('error.transient', 'the reviewed home PR or its checks changed before landing');
+          }
+          fetchPrHead(ctx.checkout, branch, gate.head);
+          landTestedCandidate(ctx.checkout, baseBranch, gate);
+        }
         const merged = await verifyPrsMerged({ checkout: ctx.checkout, ticket: ctx.ticket, forge_home: ctx.forge_home, forge_repositories: ctx.forge_repositories, branchPatterns: patterns, repositories: ticketRepositories(ticketText, settings.repos), prRefs: ticketPrRefs(ticketText) }, legRun);
         if (process.env.BATON_VERBOSE) process.stderr.write(`${heading}the forge verified ${merged.join(', ')} merged, none open, on a branch matching ${patterns.join(' or ')}\n`);
       } else if (verify === 'pr') {
@@ -1025,11 +1040,13 @@ async function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubC
     throw error;
   });
   if (selected instanceof MultipleHomePrs) {
+    if (reviewed) return ownerGateQuestion(station, 'gate-unavailable',
+      'Several mapped home PRs are open. The pre-merge gate cannot be waived. Reduce them to one and retest, or fix; otherwise the owner must land them by hand.');
     if (gateWaived(ctx, selected)) {
       const ci = await liveSiblingCi(draftAsk, legRun);
       if (ci === 'red') return { reached: station, next: 'fix', tests: 'waived' };
       if (ci === 'running') return { reached: station, next: null, suspend: true, tests: 'waived' };
-      return { reached: station, next: reviewed ? 'merge' : 'review', tests: 'waived' };
+      return { reached: station, next: 'review', tests: 'waived' };
     }
     const heads = gateHeads(selected);
     const prs = selected.prs.map(({ number, headRefOid }) => `#${number}@${headRefOid.slice(0, 10)}`).join(', ');

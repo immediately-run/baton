@@ -567,8 +567,9 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     labels no grant with a domain and compares no two runs by where they ran: review is
     independent because each review is its own `reads_only` run of the exact head (R-BTN-183).
   - **Nothing requires a leg to write the default branch or a tag.** Claims, status and course
-    history are Baton's, and the standard courses commit only on the ticket's branch under every
-    policy (R-BTN-131). Under `merge.trusted`, no course commits to the default branch and
+    history are Baton's, and the standard courses commit work on the ticket's branch. The
+    cooperative `create-pr` merge stub may fast-forward the tested default tip to the tested
+    candidate, using the merge leg's existing access (R-BTN-131). Under `merge.trusted`, no course commits to the default branch and
     `merge` legs are trusted legs (R-BTN-182). Under `tickets.created: proposed`, nothing writes
     a ticket file on the default branch directly: a ticket a runner's action would create
     (R-BTN-165) and a withdrawal (R-BTN-171) are proposed on a branch and land by a

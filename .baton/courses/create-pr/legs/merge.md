@@ -20,10 +20,14 @@ the PR's change is on the default branch and the ticket is closed.
 
 ## Before merging
 
-An open PR in the config repository needs a recorded green pre-merge gate at its live head and
-base. The stub refuses before starting an agent unless the forge can atomically enforce both at
-merge time. The built-in forge adapters cannot do this, so those PRs must land outside Baton.
-Never merge a config-repository PR from this agent. Other repositories still use their own CI.
+Read `AGENTS.md` and `CLAUDE.md`. Recheck approval and required checks on the exact pushed
+head; do not merge your own implementation or clear control-path changes reserved for a human.
+
+The stub owns the home write. It requires a green pre-merge record for the live head and default
+branch. After handling follow-ups and eligible sibling PRs, print `ready-to-land` as the last line
+only if the home PR is eligible under the repository's merge rules. The stub then fast-forwards
+the tested default tip to the recorded candidate. The first-review waiver does not cover merge.
+Never merge or push a config-repository PR from this agent.
 
 - **Never merge red.** Every required check on the PR's current head has concluded and passed. A
   check still running is not a pass; wait for it, or stop and say so.
@@ -34,7 +38,7 @@ Never merge a config-repository PR from this agent. Other repositories still use
 
 ## Merge
 
-- Merge the way the repository merges (its settings or its contributing guide); a merge commit
+- Merge sibling PRs the way each repository merges (its settings or its contributing guide); a merge commit
   when it says nothing.
 - **Check the change was delivered:** the merge commit is an ancestor of the default branch
   (`git merge-base --is-ancestor <merge commit> origin/<default branch>`). A PR merged into

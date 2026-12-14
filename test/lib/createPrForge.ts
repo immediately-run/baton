@@ -20,7 +20,8 @@ export async function createPrForge(sha: string, now: () => number, repo = CODE_
   const comments: { id: number; html_url: string; user: typeof author; author_association: string; body: string; created_at: string; updated_at: string }[] = [];
   const reviews: unknown[] = [];
   const checks: { conclusion: string | null }[] = [{ conclusion: 'success' }];
-  const merge = { refusal: null as string | null, attempts: 0, beforeWrite: undefined as (() => void) | undefined, land: undefined as (() => string) | undefined };
+  const merge = { refusal: null as string | null, attempts: 0, beforeWrite: undefined as (() => void) | undefined, land: undefined as (() => string) | undefined,
+    delivered: undefined as (() => string | undefined) | undefined };
   const calls: string[] = [];
   const prs = [pr];
   const routes: Record<string, unknown> = {
@@ -67,6 +68,12 @@ export async function createPrForge(sha: string, now: () => number, repo = CODE_
           answer = Response.json({ merged: true });
         }
       } else if (req.method === 'GET') {
+        const delivered = pr.state === 'open' && merge.delivered?.();
+        if (delivered) {
+          pr.state = 'closed';
+          pr.merged_at = new Date(now()).toISOString();
+          pr.merge_commit_sha = delivered;
+        }
         const url = new URL(`https://api.github.com${path}`);
         if (url.pathname === `${api}/pulls` && url.searchParams.get('state') === 'open') {
           answer = Response.json(prs.filter((p) => p.state === 'open' && (!url.searchParams.has('head') || url.searchParams.get('head') === `acme:${p.head.ref}`)));

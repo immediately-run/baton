@@ -146,8 +146,9 @@ hardening proposals, do not address now".
 
 From [R-BTN-131](../BATON_SPEC/05-courses.md#sec-5-8), `create-pr`'s test gate (B-427). The
 owner's decision of 2026-12-09, confirmed on 2026-12-13: the merge leg lands a home PR by pushing
-the tested merge commit to the default branch as a plain fast-forward, never forced, so git
-refuses the push if the default branch moved since the test. Added by the owner, 2026-12-14,
+the recorded tested tree in a merge commit that fast-forwards the default branch, never
+rewriting its history. The explicit base lease rejects the write if the default branch moved
+since the test. Added by the owner, 2026-12-14,
 answering a fix leg's question on whether the write must also pin the PR branch: "I don't think
 this is currently a serious threat for Fieldhouse and baton shouldn't prescribe this sort of
 security because it sits outside the orchestrated responsibility. Let's edit to the hardening

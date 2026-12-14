@@ -372,7 +372,9 @@ export async function mappedHomePr(ask: PrOpenAsk, run: PrExec) {
   if (!prs.length) return null; // Forge answered: do not fall back to stale matching refs.
   if (prs[0].sameRepository !== true) throw new LegError('error.blocked', `mapped PR #${prs[0].number} does not have its head in the home repository`);
   const [pr] = prs;
-  return { branch: pr.headRefName, oid: pr.headRefOid, ...(pr.draft ? { ready: () => forge.ready(pr) } : {}) };
+  return { branch: pr.headRefName, oid: pr.headRefOid, base: pr.baseRefName, defaultBranch: forge.defaultBranch,
+    ci: async () => siblingCiOf([{ checks: await forge.headChecks(pr.headRefOid) }]),
+    ...(pr.draft ? { ready: () => forge.ready(pr) } : {}) };
 }
 
 async function mappedSiblingPrs(ask: PrOpenAsk, run: PrExec) {

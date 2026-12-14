@@ -186,7 +186,8 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
   const host = new URL(repo.webBase).host;
   const cliApi = cli ? (endpoint: string, payload?: object) => githubCliRequest(cli, endpoint, host, payload) : null;
   const openHead = (p: unknown): OpenPrRef => {
-    return { ...adapter.head(p), ...(isDraft(repo.forge, p) ? { draft: true } : {}) };
+    const base = repo.forge === 'gitlab' ? field(p, 'target_branch') : field(p, 'base', 'ref');
+    return { ...adapter.head(p), ...mergeRefs(base, undefined), ...(isDraft(repo.forge, p) ? { draft: true } : {}) };
   };
   const listOpenPrs = async (head?: string) => {
     const filter = repo.forge === 'github' && head != null ? `&head=${encodeURIComponent(`${path.split('/')[0]}:${head}`)}` : '';
