@@ -112,7 +112,7 @@ export function registeredReadRoutes(actions, reads, methods) {
 /** Routes src/core/front.ts serves without the core (R-BTN-113, B-459). */
 const FRONT_ROUTES = [{ path: '/v1/leg-join/keys', methods: ['GET', 'HEAD'] }];
 
-async function run() {
+export async function checkApiInventory() {
   const [{ ACTIONS, actionRoutes }, { READS }, { MIGRATIONS }] = await Promise.all([
     load('src/core/actions.ts'), load('src/core/reads/index.ts'), load('src/migrations/index.ts'),
   ]);
@@ -148,4 +148,4 @@ async function run() {
   return 0;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) process.exitCode = await run();
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) process.exitCode = await checkApiInventory();
