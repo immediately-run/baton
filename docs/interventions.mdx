@@ -6629,3 +6629,13 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the fix on vltava2 ended `cannot-finish:spec` at 09:43 with a question for the owner and nothing pushed, the fourth such fix in a row. The ticket waits on `decide-1`: whether B-529's exact-head test waiver applies only before the first review, or also before the merge.
 - **Resolution:** posted on #699 that the next fix resolves the conflicts and pushes before it asks, and that the write-contract question is answered. `decide-1` is put to the owner, not answered. This end did not use the last attempt: the ticket is waiting for a person, not held.
 - **Autonomous handling:** a fix leg should push finished, checked work before it ends on a question; no ticket yet.
+
+## 2026-12-14 12:20 — #714 merged and reverted; its effect on bering
+
+- **Host:** bering, vltava2
+- **Tickets:** B-513 (#714, reverted by #910), B-549, B-563, B-568, B-599
+- **Why it was needed:** the owner's account merged #714 at 11:16 (83ec1d6a6). The live create-pr then needed `inference:codegen-implement` and `inference:review`, which neither host's executor provides.
+- **What it did:** tickets whose next leg was implement, fix or review became blocked: B-549's fix on `capability inference:codegen-implement`, and B-563 refused at an advance (`missing-capability`). The reconciles of B-599 and B-568 on bering failed once each, because `.baton/courses/create-pr/course.json` was no longer in the repository.
+- **Resolution:** tested the revert here (clean, and exactly the tree before #714), and left it to the owner's other session, which opened #910. It merged at 12:18 (8dc87087e). The sync succeeded, and at 12:20 the blocked tickets read here were ready again. Nothing was answered in Baton.
+- **Left over:** B-513 is closed at `merged` although its change is reverted. Trying again needs a new ticket, after both hosts provide the two capabilities.
+- **Autonomous handling:** a course change whose legs no live runner could claim should be refused before it merges; no ticket yet.
