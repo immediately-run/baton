@@ -1,5 +1,7 @@
 import { expect, it } from 'vitest';
 import { CREATE_PR_COURSE } from '../../src/defaults/course-pr';
+import { RUNNER_LEG_KIND } from '../../src/shared/runnerProtocol';
+import { STD } from '../../src/shared/std.mjs';
 import { advance, claimItem, claimRow, course, cutover, endClaim, Git, INFERS, placed, register, rows, seedPosition, setClock, tick, withCore } from '../helpers';
 
 const START = Date.parse('2026-12-06T09:00:00Z');
@@ -23,7 +25,11 @@ async function setup({ person = true, exhausted = false, second = false, loop = 
   expect(await git.post()).toMatchObject({ status: 200 });
   await cutover();
   await seedPosition('docs:P', prior);
-  const runner = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'create-pr', version: 3 }] });
+  const runner = await register('vm-a', {
+    ...INFERS,
+    protocol: { leg_kinds: [RUNNER_LEG_KIND], output_schemas: Object.keys(STD) },
+    courses: [{ repository: 'docs', course: 'create-pr', version: 3 }],
+  });
   const claim = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:P' });
   expect(claim).toMatchObject({ status: 200 });
   const id = claim.json.claim_id as number;
