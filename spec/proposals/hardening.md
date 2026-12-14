@@ -141,3 +141,25 @@ holds the one forge identity's credential for every runner and leg on its host.
 
 The owner parked both on 2026-12-05, when the gate's wiring was planned: "Add concern to
 hardening proposals, do not address now".
+
+## Landing the tested candidate
+
+From [R-BTN-131](../BATON_SPEC/05-courses.md#sec-5-8), `create-pr`'s test gate (B-427). The
+owner's decision of 2026-12-09, confirmed on 2026-12-13: the merge leg lands a home PR by pushing
+the tested merge commit to the default branch as a plain fast-forward, never forced, so git
+refuses the push if the default branch moved since the test. Added by the owner, 2026-12-14,
+answering a fix leg's question on whether the write must also pin the PR branch: "I don't think
+this is currently a serious threat for Fieldhouse and baton shouldn't prescribe this sort of
+security because it sits outside the orchestrated responsibility. Let's edit to the hardening
+proposals document we do not need to implement the straight check. We can assume that the PR was
+not maliciously modified post CI."
+
+- **The landing pins the landed commit, not the PR branch.** The push names the tested base (the
+  branch it fast-forwards) and the tested head (a parent of the commit it lands), but nothing at
+  the write checks that the PR branch still points at that head. A push to the PR branch after
+  the gate's last read is not refused by the landing: what lands is the tested commit, which may
+  no longer be what the PR's branch holds. Baton assumes the PR was not maliciously modified
+  after CI. To close it:
+  - one atomic push (`git push --atomic`) that fast-forwards the default branch and leases the PR
+    branch at the tested head, so either ref having moved refuses both;
+  - or a forge-side merge queue whose required check runs on the exact candidate it lands.
