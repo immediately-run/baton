@@ -6717,3 +6717,16 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the fix ended at 20:35 blocked on the owner's approval of spec PR #410 as merged at 3b567dea6. The owner gave it on 2026-12-13, and it was answered in Baton twice, but nothing on #873 said so. Each new review read the forge only and raised it again.
 - **Resolution:** the approval recorded on #873, with its date, its scope and Baton's two records. The ticket's question answered `retest`, since the head 118822cb6 needs no further fix: run-tests, then a review.
 - **Autonomous handling:** an answer given through Baton could be posted on the PR by the sync, so that the next reviewer sees it. This one cost two reviews and two fixes.
+
+## 2026-12-14 22:50 — my early answer stopped B-189; B-57 retried after a hook timeout
+
+- **Host:** bering
+- **Tickets:** B-189 (#873), B-57 (#875)
+- **Why it was needed:** both were held since the 20:43 check.
+  - **B-189:** run-tests ended `cannot-finish:contract-input` at 21:13, at once. I had answered `decide` at 20:43, when the ticket showed `question_id: null`: the sync named the question (`fix-question-7`) only later. From the code, the server stores such an answer with an empty `id`, and the runner refuses it, because `std:decision@1` wants at least one character. Every later leg that reads `decide.answer` would fail the same way.
+  - **B-57:** its run-tests was red on the same 10 s hook timeout in `create-pr-forge.test.ts` as B-587's merge at 19:03. The fix found nothing to fix, pushed nothing, and was held as `blocked`.
+- **Resolution:**
+  - **B-189:** not retried, since the same answer would be read again. A second answer is refused while the question counts as answered. It needs a server fix, put to the owner.
+  - **B-57:** a note on #875 asks for a longer limit on that hook; condition 1904 answered `retry`.
+- **Autonomous handling:** the server should refuse an answer that has no question id, or store one that the schema accepts, and repair the ones it has stored.
+- **Lesson for the supervisor:** do not answer a person's leg while `question_id` is null. Wait for the sync that names the question.
