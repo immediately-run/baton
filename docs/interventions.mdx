@@ -6709,3 +6709,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** its merge leg refused at 19:50, "the default branch moved while testing": B-549 had landed at 19:20. That was the last of three attempts, all lost to a moving main, and Baton held it as `attempts-exhausted`.
 - **Resolution:** condition 1900 answered `retry`. #651 conflicts with main now, so a fix comes next, then a new review.
 - **Autonomous handling:** a refusal because main moved says nothing about the ticket, and could be left out of the count. Two merge legs on one host also ran at once (B-549's and B-370's), which makes one of them lose.
+
+## 2026-12-14 20:45 — B-189's owner approval written on the PR, and its question answered a third time
+
+- **Host:** bering
+- **Ticket:** B-189 (#873)
+- **Why it was needed:** the fix ended at 20:35 blocked on the owner's approval of spec PR #410 as merged at 3b567dea6. The owner gave it on 2026-12-13, and it was answered in Baton twice, but nothing on #873 said so. Each new review read the forge only and raised it again.
+- **Resolution:** the approval recorded on #873, with its date, its scope and Baton's two records. The ticket's question answered `retest`, since the head 118822cb6 needs no further fix: run-tests, then a review.
+- **Autonomous handling:** an answer given through Baton could be posted on the PR by the sync, so that the next reviewer sees it. This one cost two reviews and two fixes.
