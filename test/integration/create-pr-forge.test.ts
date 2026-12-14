@@ -730,10 +730,10 @@ describe('shipped create-pr against a fake forge', () => {
       snapshot: { path: [{ leg: 'run-tests', reached: 'pr-open' }, { leg: 'run-tests', reached: 'pr-open' }] } })).rejects.toMatchObject({
       stderr: expect.stringContaining('the fix agent ran'),
     });
-    // Only the earlier claim's red, and the branch moved since: still a retest, no agent.
+    // Only the earlier claim's red, and the branch moved since: on to review, no agent (B-427).
     expect(await stub('fix', 'fixed', false, undefined, 'main', { previous_attempts: earlier,
       snapshot: { path: [{ leg: 'run-tests', reached: 'pr-open' }] } })).toMatchObject({
-      reached: 'fixed', next: 'run-tests', suspend: true, detail: expect.stringContaining(`moved since the red at ${older.marker.slice(0, 12)}`),
+      reached: 'fixed', next: 'review', suspend: true, detail: expect.stringContaining(`moved since the red at ${older.marker.slice(0, 12)}`),
     });
   });
 
