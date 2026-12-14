@@ -93,11 +93,14 @@ import dropPolicyPins from './0188_drop_policy_pins.sql';
 import runnerProtocol from './0189_runner_protocol.sql';
 import arenaCapabilityTypes from './0190_arena_capability_types.sql';
 import batonPositions from './0194_baton_positions.sql';
+import pendingAnswerRef from './0203_pending_answer_ref.sql';
 import coordinatedClosure from './0192_coordinated_closure.sql';
 import retiredPolicyPurge from './0193_retired_policy_purge.sql';
 import retryBackoff from './0195_retry_backoff.sql';
 import legNeeds from './0196_leg_needs.sql';
 import policyProjection from './0199_policy_projection.sql';
+import sessionClaims from './0200_session_claims.sql';
+import operatorLegs from './0201_operator_legs.sql';
 import { graphOf } from '../core/graph';
 import forgeNotifications from './0181_forge_notifications.sql';
 import eventLookups from './0049_event_lookups.sql';
@@ -390,4 +393,12 @@ export const MIGRATIONS: Migration[] = [
   { id: 195, sql: retryBackoff },
   { id: 196, sql: legNeeds },
   { id: 199, sql: policyProjection },
+  // R-BTN-372, R-BTN-188: the moment writer `session` began. A policy version stored before it
+  // admits `session` for `std:arrival@1` where it admits `sync` (as one stored before
+  // `std:evidence@1` admits `sync` for it); one stored after says so itself.
+  { id: 200, sql: sessionClaims, backfill: (store, _random, now) => {
+    store.exec(`INSERT INTO baton_settings (key, value) VALUES ('session_writer_at', ?) ON CONFLICT (key) DO NOTHING`, String(now()));
+  } },
+  { id: 201, sql: operatorLegs },
+  { id: 203, sql: pendingAnswerRef },
 ];

@@ -1,0 +1,20 @@
+---
+title: B-116 review round 1
+description: Verify the staged answer and take the complete Markdown snapshot through sync.
+---
+
+[Forge review](https://github.com/immediately-run/baton/pull/881#pullrequestreview-6319053489) of
+`c5f3a0768fb4805f603b176dba8d2427f57d6e35`: **changes**.
+
+- [Blocking: the ejected reader dropped answers](https://github.com/immediately-run/baton/pull/881#discussion_r4903363498).
+  Fixed: the shipped ejection opts its pinned Markdown source into the shared answer handling.
+- [Blocking: an incorrect digest passed preflight](https://github.com/immediately-run/baton/pull/881#discussion_r4903363499).
+  Fixed: sync and ticket check use the same path and digest validation. The skill checks the Git
+  index and shows its diff before committing it. S-BTN-433 tests a wrong digest and wrong staged
+  bytes even when the worktree document is correct.
+- [Blocking: the fixture injected a separate registry](https://github.com/immediately-run/baton/pull/881#discussion_r4903363502).
+  Fixed: the fixture registers its committed person course and refinement through sync and posts
+  the entire board to a test host, in both default and ejected modes. The missing document ref
+  yields `output-invalid`; the completed answer arrives. See the [walkthrough](https://github.com/immediately-run/baton/blob/claude/B-116-person-leg-skill/test/fixtures/B-116-transcript.md).
+- [Should-fix: a draft hid the committed answer](https://github.com/immediately-run/baton/pull/881#discussion_r4903363503).
+  Fixed: sync reads answers from the posted commit, including when a draft removes the answer.
