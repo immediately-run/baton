@@ -3,11 +3,15 @@
 // the runner secret's shape. Node only: it writes temp checkouts and runs ssh-keygen.
 import { capabilityChecks } from '../../src/runner/capabilityChecks';
 import { describe, it, expect, vi } from 'vitest';
-import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { chmodSync, existsSync, lstatSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { createConnection } from 'node:net';
+import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { promisify } from 'node:util';
 import { capabilitiesOf } from '../../src/shared/vocabulary.mjs';
+import { STD } from '../../src/shared/std.mjs';
 import { asksHelp, declareCourses, fetchMain, hostMaskEnv, parseRunArgs, runMain, servedCourses } from '../../src/runner/main';
 import { drainLines, Runner, withTimestamps } from '../../src/runner/runner';
 import { BatonApi, BatonRefusal } from '../../src/runner/api';
@@ -17,7 +21,62 @@ import { envAuth } from '../../src/runner/api';
 import { advanceHome, courseOf, dropCourse, freshSecret, holdHome, legNeeds, loadCourse, readHead } from '../../src/runner/home';
 import { ClaimRun } from '../../src/runner/claimRun';
 import { Sidecar } from '../../src/runner/sidecar';
+import type { Executor } from '../../src/runner/executor';
 import { StateFile } from '../../src/runner/state';
+
+describe('S-BTN-427 session activity (§15)', () => {
+  it.each(['pinned', 'without activity', 'throwing activity', 'builtin'])('logs and reports activity with %s', async (kind) => {
+    const checkout = mkdtempSync(join(tmpdir(), 'baton-427-'));
+    try {
+      const state = new StateFile(join(checkout, 'state.json'));
+      state.set({ secret: 'test-secret' });
+      const now = 100_000;
+      const heartbeat = vi.fn(async (_body: Record<string, unknown>) => ({ runner_id: 1, incarnation: 1, lease_timeout_s: 900, claims: [{ id: 1 }, { id: 2 }] }));
+      const log = vi.fn();
+      const store = join(checkout, 'harness');
+      writeFileSync(store, 'activity');
+      utimesSync(store, 99.5005, 99.5005);
+      const activityPaths = vi.fn(() => [store]);
+      const activity = vi.fn<NonNullable<Executor['activity']>>((handle) => {
+        if (kind === 'throwing activity') throw new Error('unavailable');
+        return { at: handle.session_id === 'leg-1' ? 95_000 : 92_000, name: 'agent-event' };
+      });
+      const executor = { source: kind === 'builtin' ? 'builtin' : 'pinned', ...(kind === 'pinned' || kind === 'throwing activity' ? { activity } : {}) };
+      const slot = (id: number, legLineAt: number | null) => ({
+        claimId: id, checkout, ticket: `docs:T-${id}`, ended: false, lost: false, legSessionUrl: null,
+        sessionLinkSeq: 0, legFinishedSeq: null, legLineAt, heartbeatLeg: {
+          claimId: id, ticket: `docs:T-${id}`, leg: 'implement', legAt: 90_000, running: true, handle: { session_id: `leg-${id}` },
+        }, acceptHeartbeatReports: vi.fn(), applyGitView: vi.fn(), receiveRelease: vi.fn(), fence: vi.fn(),
+      });
+      const live = [slot(1, null), ...(kind === 'pinned' ? [slot(2, 98_000)] : [])];
+      const sidecar = new Sidecar({
+        api: { heartbeat } as unknown as BatonApi, stateFile: state.path, hostname: 'vm-a', session: 's-vm-a',
+        harness: 'opencode', repository: 'docs', courses: [], readConcurrency: () => 2, beatEvery: 100,
+        now: () => now, log, executor, activityPaths, capabilities: [],
+      }, state, null, () => ({ live, persisted: [], epoch: 0, pendingRequests: 1 }), () => {});
+
+      await sidecar.tick();
+      expect(heartbeat).toHaveBeenCalledTimes(1);
+      const body = heartbeat.mock.calls[0][0];
+      if (kind === 'pinned') {
+        expect(activity.mock.calls).toEqual([[{ session_id: 'leg-1' }], [{ session_id: 'leg-2' }]]);
+        expect(log).toHaveBeenCalledWith("baton: docs:T-1's implement has run 10s; newest activity 5s ago (agent-event)");
+        expect(log).toHaveBeenCalledWith("baton: docs:T-2's implement has run 10s; newest activity 2s ago (drained-line)");
+        expect(body.last_activity_at).toBe(98_000);
+      } else if (kind === 'builtin') {
+        expect(activityPaths).toHaveBeenCalledOnce();
+        expect(log).toHaveBeenCalledWith(expect.stringContaining('ago (harness-store)'));
+        expect(body.last_activity_at).toBe(99_500);
+      } else {
+        expect(log).toHaveBeenCalledWith("baton: docs:T-1's implement has run 10s; newest activity not seen (pinned)");
+        expect(body).not.toHaveProperty('last_activity_at');
+      }
+      if (kind !== 'builtin') expect(activityPaths).not.toHaveBeenCalled();
+    } finally {
+      rmSync(checkout, { recursive: true, force: true });
+    }
+  });
+});
 import { declarationFrom } from '../../src/runner/runner';
 import { validateCourse } from '../../src/core/course';
 import { beat, claimItem, course, cutover, Git, keyCall, ORIGIN, placed, register, rows, setAdminKeys, setClock, TOKENS } from '../helpers';
@@ -27,6 +86,154 @@ import { graphOf } from '../../src/core/graph';
 import { checkLegOutputs } from '../../src/runner/contracts';
 import { checkEnd } from '../../src/core/validate';
 import { stdSchema } from '../../src/shared/std.mjs';
+import { bundleDigest, loadExecutor } from '../../src/runner/executor';
+import { serveConcurrency } from '../../src/runner/concurrencySocket.mjs';
+
+describe.skipIf(process.platform === 'win32')('S-BTN-424: runner concurrency socket', () => {
+  const command = promisify(execFile);
+  const fixture = (parent = homedir()) => {
+    const root = mkdtempSync(join(realpathSync(parent), '.bc-'));
+    const dir = join(root, '.cache', 'immediately-run', 'baton');
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    return { root, dir, path: join(dir, 'one.sock') };
+  };
+  const answer = { set: 1, declared: 1, start: 1, paused: false };
+
+  it('only accepts a bounded v1 request, closes silent peers and rejects unsafe paths', async () => {
+    const { root, dir, path } = fixture();
+    const logs = vi.fn();
+    const control = vi.fn(() => answer);
+    let close: (() => void) | null = null;
+    const send = async (line?: string) => {
+      const peer = createConnection(path);
+      let text = '';
+      peer.on('data', (b) => { text += String(b); });
+      if (line != null) peer.once('connect', () => peer.end(line));
+      await once(peer, 'close');
+      return text;
+    };
+    try {
+      for (const [where, mode] of [[dir, 0o750], [dir, 0o701], [root, 0o720]] as const) {
+        chmodSync(where, mode);
+        expect(await serveConcurrency(dir, 'one', control, logs)).toBeNull();
+        chmodSync(where, 0o700);
+      }
+      expect(await serveConcurrency(dir, 'é'.repeat(60), control, logs)).toBeNull();
+      expect(logs).toHaveBeenCalledTimes(4);
+      expect(existsSync(path)).toBe(false);
+      close = await serveConcurrency(dir, 'one', control, logs);
+      expect(close).not.toBeNull();
+      expect(lstatSync(path).mode & 0o777).toBe(0o600);
+      for (const request of ['{}', '{', '{"v":2,"get":"concurrency"}', '{"v":1,"set":{"concurrency":33}}',
+        '{"v":1,"set":{"concurrency":-1}}', '{"v":1,"set":{"concurrency":1.5}}', '{"v":1,"set":{"concurrency":2,"extra":true}}',
+        '{"v":1,"get":"concurrency","other":1}', ' '.repeat(1025), '{"v":1,"get":"concurrency"}\n{}']) {
+        expect(JSON.parse(await send(`${request}\n`))).toHaveProperty('error');
+      }
+      expect(await send()).toBe('');
+      expect(control).not.toHaveBeenCalled();
+      expect(JSON.parse(await send('{"v":1,"get":"concurrency"}\n'))).toMatchObject(answer);
+    } finally { close?.(); rmSync(root, { recursive: true, force: true }); }
+  }, 15_000);
+
+  it('replaces a stale socket but never a listening one; the CLI changes only the chosen session', async () => {
+    const { root, dir, path } = fixture();
+    const listeners: (() => void)[] = [];
+    const child = spawn(process.execPath, ['-e', 'require("node:net").createServer().listen(process.argv[1], () => console.log("ready"))', path], { stdio: ['ignore', 'pipe', 'inherit'] });
+    const childExit = once(child, 'exit');
+    const start = async (session: string) => {
+      const current = { ...answer };
+      const close = await serveConcurrency(dir, session, (n) => {
+        if (n !== undefined) current.set = n;
+        return current;
+      }, () => {});
+      if (close) listeners.push(close);
+      return { close, current };
+    };
+    const cli = (...args: string[]) => command(process.execPath, ['cli/baton.mjs', 'runner', 'concurrency', ...args], { env: { ...process.env, HOME: root } });
+    try {
+      await once(child.stdout, 'data');
+      child.kill('SIGKILL');
+      await childExit;
+      expect(lstatSync(path).isSocket()).toBe(true);
+      const [a, b] = await Promise.all([start('one'), start('one')]);
+      expect([a, b].filter((x) => x.close)).toHaveLength(1);
+      const one = a.close ? a : b;
+      const inode = lstatSync(path).ino;
+      expect((await start('one')).close).toBeNull();
+      expect(lstatSync(path).ino).toBe(inode);
+      expect((await cli('2')).stdout).toContain('one: concurrency set 2, declared 1; lasts until the runner exits (start value 1)');
+      const two = await start('two');
+      await expect(cli('3')).rejects.toMatchObject({ code: 1, stderr: expect.stringContaining('one, two') });
+      expect([one.current.set, two.current.set]).toEqual([2, 1]);
+      await expect(cli('1.5')).rejects.toMatchObject({ code: 2 });
+      expect((await cli('0', '--session', 'two')).stdout).toContain('two: concurrency set 0');
+      await expect(cli('--session', 'missing')).rejects.toMatchObject({ code: 1 });
+      one.close!();
+      expect(existsSync(path)).toBe(false);
+    } finally {
+      child.kill('SIGKILL');
+      await childExit;
+      for (const close of listeners) close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it.skipIf(process.geteuid?.() !== 0)('refuses another OS user even if they can traverse the state directory parent', async () => {
+    const { root, dir, path } = fixture('/var');
+    for (const parent of [root, join(root, '.cache'), join(root, '.cache', 'immediately-run')]) chmodSync(parent, 0o755);
+    const close = await serveConcurrency(dir, 'one', () => answer, () => {});
+    try {
+      expect(close).not.toBeNull();
+      const code = 'const fs=require("node:fs"); const p=process.argv[1]; fs.accessSync(require("node:path").dirname(require("node:path").dirname(p)), fs.constants.X_OK); require("node:net").createConnection(p).on("connect", ()=>process.exit(2)).on("error", e=>console.log(e.code));';
+      // Use `/` as cwd: the second user need not have access to the repository.
+      expect((await command(process.execPath, ['-e', code, path], { cwd: '/', uid: 65534, gid: 65534 })).stdout.trim()).toBe('EACCES');
+    } finally { close?.(); rmSync(root, { recursive: true, force: true }); }
+  });
+});
+
+it('S-BTN-423: coalesces extra beats, preserves the regular cadence and forgets the live setting at restart', async () => {
+  vi.useFakeTimers();
+  const dir = mkdtempSync(join(tmpdir(), 'baton-live-concurrency-'));
+  const beats: number[] = [];
+  const api = { setSecret: vi.fn(), heartbeat: async (body: { concurrency: number }) => {
+    beats.push(body.concurrency);
+    return { runner_id: 1, incarnation: 1, messages: [], grant: { capabilities: [] } };
+  } } as unknown as BatonApi;
+  const options = { api, home: dir, repository: 'docs', hostname: 'vm-a', harness: 'opencode', session: 'live',
+    stateFile: join(dir, 'runner.json'), courses: [], concurrency: 2, beatEvery: 15_000, now: () => Date.now() };
+  const r = new Runner(options);
+  try {
+    r.start();
+    await r.tick();
+    expect(beats).toEqual([2]);
+    r.localConcurrency(3);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(beats).toEqual([2, 3]);
+    r.localConcurrency(4);
+    r.localConcurrency(5);
+    await vi.advanceTimersByTimeAsync(9998);
+    expect(beats).toEqual([2, 3]);
+    await vi.advanceTimersByTimeAsync(2);
+    expect(beats).toEqual([2, 3, 5]);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(beats).toEqual([2, 3, 5, 5]);
+
+    r['placement'].unavailable('fixture pause');
+    await r.tick();
+    expect(r.localConcurrency(7)).toEqual({ set: 7, declared: 0, start: 2, paused: true });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(beats.at(-1)).toBe(0);
+    expect(await r['placement'].canClaim(dir, [], new AbortController().signal)).toBe(true);
+    await r.tick();
+    expect(r.localConcurrency()).toEqual({ set: 7, declared: 7, start: 2, paused: false });
+    r.stop();
+
+    const restarted = new Runner(options);
+    await restarted.tick();
+    expect(restarted.localConcurrency()).toEqual({ set: 2, declared: 2, start: 2, paused: false });
+    restarted.stop();
+  } finally { r.stop(); vi.useRealTimers(); rmSync(dir, { recursive: true, force: true }); }
+});
 
 function home(): string {
   const dir = mkdtempSync(join(tmpdir(), 'baton-main-'));
@@ -46,11 +253,10 @@ describe('parseRunArgs', () => {
     expect(a).toMatchObject({ harness: { name: 'opencode' }, home: '/h', url: 'https://b', session: 's', repository: 'docs', hostname: 'vm-x', capabilities: null, testHarness: false, verbose: false });
   });
   it('takes its flags, refusing the unknown and the malformed', () => {
-    const a = parseRunArgs(['--harness', 'claude-code', '--home', '/x', '--url', 'https://u', '--session', 's2', '--repository', 'ops', '--capabilities', 'a,b', '--beat-every', '5000'], {});
+    const a = parseRunArgs(['--harness', 'claude-code', '--home', '/x', '--url', 'https://u', '--session', 's2', '--repository', 'ops', '--capabilities', 'a,b', '--beat-every-ms', '5000'], {});
     expect(a).toMatchObject({ harness: { name: 'claude-code' }, home: '/x', url: 'https://u', session: 's2', repository: 'ops', capabilities: ['a', 'b'], beatEvery: 5000 });
     expect(() => parseRunArgs(['--nope'], {})).toThrow('not a flag of baton run');
     expect(() => parseRunArgs(['--harness', 'vim'], {})).toThrow('opencode or claude-code');
-    expect(() => parseRunArgs(['--beat-every', '10'], {})).toThrow('at least 50 ms');
     expect(() => parseRunArgs(['--home'], {})).toThrow('needs a value');
     expect(parseRunArgs(['--course', 'bug-report'], {}).course).toBe('bug-report');
     // B-83: --test-harness permits the bare-echo stub, and says so on the heartbeat.
@@ -68,6 +274,13 @@ describe('parseRunArgs', () => {
     expect(parseRunArgs(['--verbose'], {}).verbose).toBe(true);
     expect(parseRunArgs([], {}).restartWhenBehind).toBe(false);
     expect(parseRunArgs(['--restart-when-behind'], {}).restartWhenBehind).toBe(true);
+  });
+  it('S-BTN-41: heartbeat cadence keeps its default and accepts only whole milliseconds at or above 50', () => {
+    expect(parseRunArgs([], {}).beatEvery).toBe(120_000);
+    expect(parseRunArgs(['--beat-every-ms', '50'], {}).beatEvery).toBe(50);
+    for (const invalid of ['49', '50.5', 'Infinity']) {
+      expect(() => parseRunArgs(['--beat-every-ms', invalid], {})).toThrow('--beat-every-ms: an integer of at least 50 ms');
+    }
   });
 });
 
@@ -128,6 +341,8 @@ describe('the agent_command a runner runs (B-83)', () => {
       const said = lines.join('\n');
       expect(said).toContain('usage: baton run');
       expect(said).toContain('[--capabilities a,b]');
+      expect(said).toContain('[--beat-every-ms <ms>]');
+      expect(said).not.toContain('--beat-every ');
       // What-to-build 2: the flag narrows, never enables; absent it the grant speaks.
       expect(said).toContain('narrows what the grant allows; it never enables what the grant does not');
       expect(said).toContain('Absent, the runner declares what the grant allows');
@@ -468,7 +683,7 @@ describe('the courses a runner serves (R-BTN-131, B-103)', () => {
     for (const [n] of saved) delete process.env[n];
     process.env.BATON_TOKEN = 'tok-vm-a'; // a credential, so the run gets as far as its beats
     try {
-      const running = runMain(['--home', dir, '--test-harness', '--beat-every', '50', '--session', 'courses-probe', ...argv], {
+      const running = runMain(['--home', dir, '--follow-course-branch', '--test-harness', '--beat-every-ms', '50', '--session', 'courses-probe', ...argv], {
         log: (l) => lines.push(l),
         fetch: () => {}, // the home's snapshot is never needed: no ticket is claimable
         env, // B-170: the host configuration this run reads, pinned by the test
@@ -948,9 +1163,13 @@ describe('the first beat (B-93, S-BTN-159: a runner start says what it does, and
     const lines: string[] = [];
     const asked: (string | null)[] = [];
     let refuseGates = false;
+    const protocols: unknown[] = [];
     const api = {
       setSecret: () => {},
-      heartbeat: async (body: Record<string, unknown>) => ({ runner_id: 7, incarnation: 1, messages: [], sent: body.capabilities ?? [], ...GRANT }),
+      heartbeat: async (body: Record<string, unknown>) => {
+        protocols.push(body.protocol);
+        return { runner_id: 7, incarnation: 1, messages: [], sent: body.capabilities ?? [], ...GRANT };
+      },
       recommendations: async () => { throw new Error('unexpected recommendations'); },
       claim: async (body: { ticket_id?: string }) => {
         asked.push(body.ticket_id ?? null);
@@ -962,6 +1181,8 @@ describe('the first beat (B-93, S-BTN-159: a runner start says what it does, and
     // A runner its state names already (a session resumed, or a beat before this attempt).
     (r as unknown as { state: StateFile }).state.set({ runner_id: 7 });
     await r.runOnce();
+    expect(protocols.length).toBeGreaterThan(0);
+    for (const protocol of protocols) expect(protocol).toEqual({ leg_kinds: ['runner'], output_schemas: Object.keys(STD) });
     expect(asked).toEqual([null]); // the server chooses in the claim transaction
     expect(lines).toEqual([DECLARED, 'baton: idle — no-eligible-ticket: nothing to claim']);
     refuseGates = true;
@@ -1429,12 +1650,130 @@ it('S-BTN-73 withholds a failed check, then restores it after an idle check pass
   expect(checks.passes('human-operator')).toBe(true);
   await checks.refresh(clock);
   expect(checks.passes('vpn:corp')).toBe(false);
+  expect(checks.withdrawals()).toEqual([{ capability: 'vpn:corp', reason: 'Host capability check failed', probe_at: 2000 }]);
   env.CHECK_RESULT = '0';
   await checks.refresh(clock, true);
   expect(checks.passes('vpn:corp')).toBe(false);
   time = 2000;
   await checks.refresh(clock);
   expect(checks.passes('vpn:corp')).toBe(true);
+  expect(checks.withdrawals()).toEqual([]);
+});
+
+it.each([false, true])('S-BTN-20: pinned executor withdrawal precedes its blocked end (transport failure: %s)', async (dropEnd) => {
+  const dir = home();
+  const bundle = join(dir, 'bundle');
+  mkdirSync(bundle);
+  writeFileSync(join(bundle, 'executor.mjs'), `export function createExecutor() {
+    let provide = true, changed;
+    const names = ['inference:review', 'inference:plan'];
+    return { api: 2, get provides() { return provide ? names : []; },
+      onCapabilityChange(listener) { changed = listener; },
+      async start() { provide = false; for (const capability of names) changed({ capability, reason: 'Account exhausted', probe_at: 2000 }); return { session_id: 'test' }; },
+      async stop() { provide = true; for (const name of names) changed(name); }, exec() {}, end() {} };
+  }`);
+  const beats: Record<string, unknown>[] = [];
+  const endBeats: number[] = [];
+  const end = vi.fn(async (id: number) => {
+    endBeats.push(beats.length);
+    if (dropEnd && id === 1 && endBeats.length === 1) throw new Error('test: lost end request');
+    return { ok: true };
+  });
+  const api = { end, setSecret: () => {}, heartbeat: async (body: Record<string, unknown>) => {
+    beats.push(body);
+    return { runner_id: 1, incarnation: 1, messages: [], stale_courses: [], grant: { capabilities: [] } };
+  } } as unknown as BatonApi;
+  try {
+    const executor = await loadExecutor(`pinned:${bundle}@sha256:${bundleDigest(bundle)}`, { log: () => {}, wrapper: '', node: process.execPath });
+    const runner = new Runner({ api, home: dir, repository: 'docs', hostname: 'vm-a', harness: 'opencode', session: 'withdrawal', executor,
+      courses: [], capabilities: ['inference:review'], stateFile: join(dir, 'withdrawal.json'), beatEvery: 1000, now: () => 1000, log: () => {} });
+    try {
+      await runner.tick();
+      const names = ['inference:review', 'inference:plan'];
+      expect(beats.at(-1)?.executor).toEqual({ provides: names });
+      const { makeRun, slots } = runner as unknown as { makeRun(path: string): ClaimRun; slots: Set<ClaimRun> };
+      const runs = names.map((capability, i) => {
+        const slot = makeRun.call(runner, dir);
+        Object.assign(slot, { inflight: { claimId: i + 1, leg: 'review', waiters: [], course: { graph: { legs: new Map([['review', { requires: [capability] }]]) } } } });
+        slots.add(slot);
+        return slot;
+      });
+      const session = await executor.start({} as Parameters<typeof executor.start>[0]);
+      for (const [i, slot] of runs.entries()) {
+        expect(slot).toMatchObject({ pendingAbort: { reason: 'released:blocked',
+          withdrawal: { capability: names[i], reason: 'Account exhausted', probe_at: 2000 } } });
+        slots.delete(slot);
+      }
+      await runner.tick();
+      expect(beats.at(-1)).toMatchObject({ capabilities: [], withdrawn: names.map((capability) => ({ capability, reason: 'Account exhausted', probe_at: 2000 })) });
+      expect(beats.at(-1)?.executor).toBeUndefined();
+      await executor.stop(session, 'recovered');
+      await runner.tick();
+      expect(beats.at(-1)?.executor).toBeUndefined();
+      for (const [i, slot] of runs.entries()) {
+        const running = slot as unknown as { settleLeg(...args: unknown[]): Promise<unknown> };
+        expect(await running.settleLeg(i + 1, 'docs:WORK', { course: {} }, { at: 'filed', legName: 'review' },
+          { outcome: { kind: 'ok' }, script: null, ctx: {} })).toMatchObject({ end_reason: 'released:blocked' });
+      }
+      expect(end).toHaveBeenCalledTimes(2);
+      if (dropEnd) {
+        await runner.tick();
+        expect(end).toHaveBeenCalledTimes(3);
+        expect(endBeats[2]).toBeGreaterThan(endBeats[0]);
+        expect(beats[endBeats[2] - 1]?.withdrawn).toEqual([{ capability: names[0], reason: 'Account exhausted', probe_at: 2000 }]);
+      }
+      await runner.tick();
+      expect(beats.at(-1)?.executor).toEqual({ provides: names });
+      expect(beats.at(-1)?.withdrawn).toBeUndefined();
+    } finally { runner.stop(); }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+it('S-BTN-20: runners sharing an account withdraw on its reading and do not withdraw a different account', async () => {
+  const dir = home();
+  const states = new Map<string, string>([['shared', 'available'], ['other', 'available']]);
+  let now = 1000;
+  const peers = ['shared', 'other', 'shared'].map((account, id) => {
+    const capability = 'inference:review';
+    const checks = capabilityChecks({ capabilities: [{ name: capability, account,
+      ...(id === 0 ? { check: [process.execPath, '-e', 'void 0'], every_s: 1 } : {}) }] }, dir, {});
+    const beats: Record<string, unknown>[] = [];
+    const api = new BatonApi({ url: ORIGIN, auth: () => ({}), transport: async (req) => {
+      if (new URL(req.url).pathname.endsWith('/instances')) {
+        return Response.json({ instances: [...states].map(([name, state]) => ({ name, state, until: null })) });
+      }
+      beats.push(await req.json() as Record<string, unknown>);
+      return Response.json({ runner_id: id + 1, incarnation: 1, claims: [], messages: [], bars: [], stale_courses: [], server_time: now,
+        grant: { capabilities: [capability] } });
+    } });
+    const runner = new Runner({ api, home: dir, repository: 'docs', hostname: 'vm-a', harness: 'opencode', session: account,
+      courses: [], capabilities: [capability], capabilityChecks: checks, stateFile: join(dir, `${id}.json`), beatEvery: 1000, now: () => now, log: () => {} });
+    return { runner, beats };
+  });
+  const tick = async () => { await Promise.all(peers.map(({ runner }) => runner.tick())); };
+  const last = (peer: number) => peers[peer].beats.at(-1);
+  try {
+    await tick();
+    states.set('shared', 'unavailable');
+    await tick();
+    expect(last(0)).toMatchObject({ capabilities: [], withdrawn: [{ capability: 'inference:review', probe_at: 2000 }] });
+    expect(last(1)?.capabilities).toEqual(['inference:review']);
+    now = 2000;
+    await tick();
+    expect(last(0)?.capabilities).toEqual([]); // A passing probe cannot override a live negative reading.
+    states.set('shared', 'unknown');
+    await tick();
+    expect(last(0)?.capabilities).toEqual(['inference:review']);
+    expect(last(0)?.withdrawn).toBeUndefined();
+    expect(last(2)?.capabilities).toEqual([]); // No configured probe is not a pass.
+    states.set('shared', 'available');
+    await tick();
+    expect(last(2)?.capabilities).toEqual(['inference:review']);
+    expect(last(2)?.withdrawn).toBeUndefined();
+  } finally {
+    for (const { runner } of peers) runner.stop();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 it('S-BTN-73: a runner heartbeat withdraws a failed check from the claim and advance gates', async () => {
@@ -1543,7 +1882,7 @@ it('S-BTN-229: a finishing heartbeat fences only the omitted claim and skips its
       verbose: false, now: () => 1_000, log: () => {},
     };
     const live: ClaimRun[] = [];
-    const sidecar = new Sidecar({ ...options, hostname: 'vm-a', session: 'test', harness: 'opencode', concurrency: 2 },
+    const sidecar = new Sidecar({ ...options, hostname: 'vm-a', session: 'test', harness: 'opencode', readConcurrency: () => 2, executor: { source: 'test' } },
       state, null, () => ({ live, persisted: [], epoch: 2, pendingRequests: 0 }), () => {});
     const stop = vi.fn(async () => {});
     const executor = { source: 'test', stop, start: vi.fn(async () => ({ session_id: 'replacement' })), end: vi.fn(),
@@ -1637,6 +1976,37 @@ const legacyBeat = {
   claim: { id: 1, ticket_id: 'docs:T-1', nonce: 'nonce', claimed_at: 5 }, messages: [],
 };
 
+it.each([
+  [{ landing_role: 'human_owner' }, ' — human owner account. Landing account only; not proof of authorship, who drove a session, or authority.'],
+  [{ landing_role: 'owner_agent' }, " — owner's agent account. Landing account only; not proof of authorship, who drove a session, or authority."],
+  [{}, ''],
+  [{ human: true }, ''],
+] as const)('S-BTN-220: the claim log describes only the landing role (%j)', async (role, suffix) => {
+  const dir = mkdtempSync(join(tmpdir(), 'baton-claim-provenance-'));
+  const api = new BatonApi({
+    url: 'https://baton.test', auth: () => ({}),
+    transport: async (req) => {
+      switch (new URL(req.url).pathname) {
+        case '/v1/runner/heartbeat': return Response.json({ ...legacyBeat, claim: null });
+        case '/v1/runner/claim': return Response.json({ ...minimalClaim, last_written_by: { pusher: 'example', commit: 'abcdef012345', at: 5, ...role } });
+        case '/v1/runner/claims/1/end': return Response.json({ ok: true });
+        default: throw new Error(`unexpected request: ${req.url}`);
+      }
+    },
+  });
+  const log = vi.fn();
+  const runner = new Runner({ api, home: dir, repository: 'docs', hostname: 'vm-a', harness: 'opencode', session: 'provenance',
+    courses: [], stateFile: join(dir, 'runner.json'), log });
+  try {
+    // The fixture's snapshot is not in this checkout; release before running any leg.
+    expect(await runner.runOnce()).toMatchObject({ end_reason: 'released:stale-board' });
+    expect(log).toHaveBeenCalledWith(`baton: claimed docs:T-1 at filed, queued leg implement — ticket last written by example at abcdef01${suffix}`);
+  } finally {
+    runner.stop();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 describe('S-BTN-41 runner reply boundary', () => {
   const calls = [
     { name: 'claim', call: (a: BatonApi) => a.claim({ request_id: 'test' }), malformed: { ...minimalClaim, legs: [{}] } },
@@ -1682,8 +2052,8 @@ describe('S-BTN-41 runner reply boundary', () => {
       };
       const sidecar = new Sidecar({
         api: replyApi(Response.json({ ...legacyBeat, claims: [] })), stateFile, hostname: 'vm-a', session: 'test',
-        harness: 'opencode', repository: 'docs', courses: [], concurrency: 1, beatEvery: 50,
-        now: () => 1_000, log: () => {},
+        harness: 'opencode', repository: 'docs', courses: [], readConcurrency: () => 1, beatEvery: 50,
+        now: () => 1_000, log: () => {}, executor: { source: 'test' },
       }, state, null, () => ({ live: [slot], persisted: [], epoch: 1, pendingRequests: 0 }), () => {});
 
       await expect(sidecar.tick()).rejects.toThrow('malformed successful reply');
@@ -1716,15 +2086,16 @@ describe('S-BTN-378 unsupported protocol entries', () => {
     const options = { api, home: dir, repository: 'docs', stateFile, courses: [], beatEvery: 100,
       now: () => 0, verbose: false, homeScope: [], log: vi.fn() };
     const host = { retire: vi.fn(), savePlace: vi.fn(), ensureLegLocks: async () => true, isStopping: () => false, isDraining: () => false };
-    const sidecar = { tick: vi.fn(), leaseLost: false, parkEnd: vi.fn(), ackEnd: vi.fn() };
+    const sidecar = { tick: vi.fn(), leaseLost: false, parkEnd: vi.fn(), ackEnd: vi.fn(), landWithdrawal: vi.fn(),
+      holdWithdrawal: vi.fn(), releaseWithdrawal: vi.fn() };
     const run = new ClaimRun(dir, options, state, { source: 'test', start: vi.fn(), stop: vi.fn(), exec: vi.fn(), end: vi.fn() }, sidecar, host);
     return { run, state, host, sidecar };
   }
 
   function withSidecar(api: BatonApi, state: StateFile, now: () => number) {
     return new Sidecar({ api, stateFile: state.path, hostname: 'vm-a', session: 's-vm-a', harness: 'opencode', capabilities: ['agent-venue'],
-      repository: 'docs', courses: [{ course: 'roadmap-pr', version: 3 }], concurrency: 1, beatEvery: 100,
-      now, log: vi.fn() }, state, null, () => ({ live: [], persisted: state.get().claims ?? [], epoch: 0, pendingRequests: 0 }), () => {});
+      repository: 'docs', courses: [{ course: 'roadmap-pr', version: 3 }], readConcurrency: () => 1, beatEvery: 100,
+      now, log: vi.fn(), executor: { source: 'test' } }, state, null, () => ({ live: [], persisted: state.get().claims ?? [], epoch: 0, pendingRequests: 0 }), () => {});
   }
 
   it('names the unknown local schema in the leg result and both channel paths', async () => {
@@ -1846,7 +2217,10 @@ describe('S-BTN-378 unsupported protocol entries', () => {
         }
         if (attempt < 3) {
           const overrides = await rows<{ retry_after: number; hold: number }>('SELECT retry_after, hold FROM ticket_overrides');
-          expect(overrides).toEqual([{ hold: 0, retry_after: now + (attempt === 1 ? 1 : 4) * 3_600_000 }]);
+          const nominal = (attempt === 1 ? 1 : 4) * 3_600_000;
+          expect(overrides[0].hold).toBe(0);
+          expect(overrides[0].retry_after - now).toBeGreaterThanOrEqual(0.9 * nominal);
+          expect(overrides[0].retry_after - now).toBeLessThanOrEqual(1.1 * nominal);
           now = overrides[0].retry_after + 1;
           await setClock(now);
           expect((await board.post()).status).toBe(200);
@@ -1919,9 +2293,9 @@ describe('S-BTN-378 unsupported protocol entries', () => {
       expect(host.retire).toHaveBeenCalledOnce();
       run.legSecrets = [];
       run.place.run_id = null;
-      await real['retryEnd']();
+      await real['retryEnds']();
       expect(real.hasPendingEnds).toBe(true);
-      await real['retryEnd']();
+      await real['retryEnds']();
       expect(real.hasPendingEnds).toBe(false);
       expect(bodies[2]).toEqual({ end_reason: 'released:unsupported', unsupported: schema, detail: `${client}: Baton does not know ${schema}: ***` });
       expect(bodies[3]).toEqual(bodies[2]);

@@ -1,8 +1,8 @@
 // tickets-baton.ts — the ticket commands' Baton reads (B-129; R-BTN-179's one-answer rule, §9's
 // branch-holder query, R-BTN-81's history): before a claim — `baton tickets check <id> --claimable`, B-326 — it asks Baton
 // where the ticket stands — the pickup side of the owner's ruling that Baton owns a ticket's
-// course history (B-120; R-BTN-35: about what Baton owns, Baton wins and the disagreement is
-// logged). One wrong `status: available` line over an open PR (B-91, 2026-10-27) then hands the
+// course history (B-120; R-BTN-35: Baton is the source of truth, and no snapshot overwrites
+// what it owns). One wrong `status: available` line over an open PR (B-91, 2026-10-27) then hands the
 // next session Baton's position — the station, the leg it is ready for, the PRs and branches the
 // last claim recorded, the live claims that hold it — instead of a fresh start and a second PR.
 //
@@ -128,24 +128,50 @@ export function checkKey(keyFile: string): void {
 
 /** Read terminal positions and explicit done closures for the informational ticket check. */
 export async function readDoneTickets(o: { url: string; keyFile: string; repository: string; fetchImpl?: typeof fetch }): Promise<Set<string>> {
-  checkKey(o.keyFile);
   const done = new Set<string>();
+  for await (const page of ticketPages(o, '?state=closed')) {
+    for (const [id, row] of page) {
+      if (row.detail?.end === 'done' || (row.detail?.at === null && typeof row.detail?.end === 'string')) done.add(id);
+    }
+  }
+  return done;
+}
+
+type StatusRow = { state?: unknown; closed?: unknown; detail?: Record<string, unknown> };
+
+async function* ticketPages(o: { url: string; keyFile: string; repository: string; fetchImpl?: typeof fetch }, query = '') {
+  checkKey(o.keyFile);
   const cursors = new Set<string>();
   let cursor = '';
   do {
-    const path = `/v1/repositories/${encodeURIComponent(o.repository)}/tickets?state=closed${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
-    const page = await getJson({ ...o, path, which: `closed tickets of ${o.repository}` });
+    const path = `/v1/repositories/${encodeURIComponent(o.repository)}/tickets${query}${cursor ? `${query ? '&' : '?'}cursor=${encodeURIComponent(cursor)}` : ''}`;
+    const page = await getJson({ ...o, path, which: `tickets of ${o.repository}` });
     const prefix = `${o.repository}:`;
     if (!Array.isArray(page?.tickets)) throw new Undetermined(path, 'invalid ticket list');
+    const entries: [string, StatusRow][] = [];
     for (const row of page.tickets) {
-      if (typeof row?.ticket_id === 'string' && row.ticket_id.startsWith(prefix)
-        && (row.detail?.end === 'done' || (row.detail?.at === null && typeof row.detail?.end === 'string'))) done.add(row.ticket_id.slice(prefix.length));
+      if (typeof row?.ticket_id === 'string' && row.ticket_id.startsWith(prefix)) entries.push([row.ticket_id.slice(prefix.length), row]);
     }
+    yield entries;
     cursor = typeof page.next_cursor === 'string' ? page.next_cursor : '';
     if (cursor && cursors.has(cursor)) throw new Undetermined(path, 'repeated pagination cursor');
     cursors.add(cursor);
   } while (cursor);
-  return done;
+}
+
+export async function readTicketStatuses(o: Parameters<typeof ticketPages>[0], ids: readonly string[]) {
+  const pending = new Set(ids);
+  const tickets: Record<string, { state: string; closed: boolean; reason: string }> = Object.create(null);
+  if (pending.size) for await (const page of ticketPages(o)) {
+    for (const [id, row] of page) {
+      if (typeof row.state !== 'string' || !pending.delete(id)) continue;
+      if (typeof row.closed !== 'boolean') throw new Undetermined(`status of ${id}`, 'Baton did not report authoritative closure');
+      const reason = row.closed ? row.detail?.end : undefined;
+      tickets[id] = { state: row.state, closed: row.closed, reason: typeof reason === 'string' ? reason : '' };
+    }
+    if (!pending.size) break;
+  }
+  return { tickets };
 }
 
 /** Read where Baton holds `ticket` (a local id) in `repository` (Baton's id for it), with

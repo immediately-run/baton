@@ -1,0 +1,27 @@
+---
+title: Refresh Baton's course bundles
+description: Batch changes to generated course bundles in one owner-landed pull request.
+---
+
+Baton ticket PRs change course sources, not their generated copies. The test gate runs
+`node scripts/write-standard-sources.mjs --check`: it reports stale committed bytes that
+match a build from the default branch's first-parent history. It fails on edits that match no
+such build. Add `--strict` to fail on stale files too. The history check may fetch the default
+branch in shallow clones. It builds from committed inputs, not the worktree or index.
+
+After a batch of source PRs lands, the supervisor runs
+`node scripts/write-standard-sources.mjs --refresh-pr` from a Baton checkout with GitHub CLI
+access to its origin. The script fetches the default branch and builds from that tip in a
+temporary worktree. It opens or updates the single `bundles/refresh` PR without switching
+branches or writing to the supervisor's checkout. The PR body links the landed stub-input
+commits since the previous refresh to their PRs, or to the commit for a direct push.
+
+The generated files are still control paths. The owner reviews and lands the refresh, not
+the ticket merge leg. Reviewers of ticket PRs should expect bundled changes (including the
+home implement and fix instructions) to reach runners only once the refresh lands.
+
+## First rollout (B-598)
+
+- [ ] After the source PR lands, the supervisor opens the first refresh and links it in [PR #903](https://github.com/immediately-run/baton/pull/903).
+- [ ] At that refresh head, verify both `.baton/courses/create-pr/legs/implement.md` and `.baton/courses/create-pr/legs/fix.md`: each must forbid regeneration in ticket PRs, take the default branch's bytes on bundle conflicts, and explain when the runner changes take effect.
+- [ ] The owner lands the refresh. Until then the home runners still read the old instructions.

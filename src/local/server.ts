@@ -2,7 +2,8 @@
 // routes as the Worker. A request's body is read whole before it queues, so a holder never
 // waits on another client's upload.
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { BatonError, errorResponse, withSecurityHeaders } from '../core/http';
+import { BatonError, withSecurityHeaders } from '../core/http';
+import { runnerErrorResponse } from '../core/runnerRefusal';
 import type { LocalHost } from './host';
 import { matchesAuthority } from '../shell/tenant';
 
@@ -56,8 +57,10 @@ export function serve(host: LocalHost, origin: string): Server {
     request
       .catch((e) => {
         // What the front never saw: a target or body this server refused, or a client gone.
-        if (e instanceof BatonError) return errorResponse(e.code, e.message, e.extra);
-        return errorResponse('invalid-params', 'the request could not be read');
+        const path = target.startsWith('/') ? new URL(configured.origin + target).pathname : '/';
+        const out = e instanceof BatonError ? runnerErrorResponse(path, e.code, e.message, e.extra)
+          : runnerErrorResponse(path, 'invalid-params', 'the request could not be read');
+        return host.preFrontResponse(path, out);
       })
       .then((out) => send(res, withSecurityHeaders(out)))
       .catch(() => res.destroy());

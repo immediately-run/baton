@@ -1,9 +1,9 @@
 // Build standalone leg modules and ejected defaults (R-BTN-131), for init and for npm pack.
 import { createHash } from 'node:crypto';
 import { copyFileSync, cpSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { BUILT_INS, DEFAULT_COURSE, type BuiltIn } from './courses';
-import { cliPin, courseEntry, courseFileText, fromSource, LEGACY_CREATE_PR, packageRoot, prebuilt, sourceFileOfLegacyStation } from './repo-source';
+import { cliPin, courseFileText, fromSource, LEGACY_CREATE_PR, packageRoot, prebuilt, sourceFileOfLegacyStation } from './repo-source';
 import { coursePath } from './course-tree';
 import { git, gitText } from './git.mjs';
 import { OVERRIDE_SUFFIX, type StubConfig } from './stub-config';
@@ -58,23 +58,16 @@ async function bundleSource(contents: string): Promise<Buffer> {
 }
 
 export function stubSource(b: BuiltIn, leg: string): string {
-  // Archive has no agent and only its close needs the Markdown parser.
-  if (b.legs[leg].archive) return `import { archiveClose as close } from './src/defaults/pr-archive.ts';
-export { close };
-export const readsOnly = false;
-export const run = () => (${JSON.stringify(b.legs[leg].position)});
-export const standard = async () => run();
-export async function handoff() { return null; }
-`;
-  const graph = b.course as { test_script?: string; legs: Record<string, { max_runs?: number }> };
+  const graph = b.course as { test_script?: string };
   const config: StubConfig = {
     course: b.id, leg, reads: b.reads, spec: b.legs[leg],
     overridePath: `.baton/courses/${b.id}/legs/${leg}${OVERRIDE_SUFFIX}`,
-    shipped: { instructions: shippedInstructions(b.id, leg), reviewMaxRuns: graph.legs.review?.max_runs, testScript: graph.test_script },
+    shipped: { instructions: shippedInstructions(b.id, leg), testScript: graph.test_script },
   };
   // `standard` is exported for a sourced course's run (B-139): the runner's leg process loads
   // the leg's overrides itself and calls the course's own run.
-  return `import { makeLeg } from './src/defaults/stub-runtime.ts';
+  return `/*! @baton-course-pin-aware */
+import { makeLeg } from './src/defaults/stub-runtime.ts';
 export const { run, close, handoff, readsOnly, standard } = makeLeg(${JSON.stringify(config)});
 `;
 }
@@ -95,6 +88,9 @@ export default {
   // with no version.
   versions: 'pinned',
   reportUnranked: true,
+  markdownWaits: true,
+  markdownAnswers: true,
+  dibberStore: true,
   async tickets(ctx) {
     const files = readItems(ctx.root, ctx.settings.items);
     return observeMarkdownNeeds(stampMarkdownVersions(ctx.root, ticketsMarkdown(files, ctx.settings), ctx.settings.items));
@@ -125,7 +121,7 @@ export function overrideSource(b: BuiltIn, leg: string): string {
   const { ask, tests } = spec;
   return `// The \`${leg}\` leg of the \`${b.id}\` course as this repository implements it (BATON_SPEC R-BTN-131).
 // \`baton repo init --override ${leg}\` wrote it; it is yours, and init never rewrites it. The standard
-// leg script beside it (${leg}.mjs) loads this file from the claim's snapshot and calls its \`run\` in
+// leg script beside it (${leg}.mjs) loads this file from the runner's selected course commit and calls its \`run\` in
 // place of its own, keeping its own \`close\`, so the closing marker the course reads is always the
 // standard one.
 //
@@ -187,14 +183,22 @@ export async function writeWrapper(kind: 'tickets' | 'stations', course: string,
   else copyFileSync(kind === 'tickets' ? prebuilt('tickets.mjs') : prebuilt('stations', `${course}.mjs`), abs);
 }
 
+/** Optional course assets that ship without a runner stub, separate from runner instructions. */
+export function courseAssets(b: BuiltIn): Map<string, Buffer> {
+  if (b.id !== 'build-app') return new Map();
+  return new Map(['legs/approve-document.md', 'schemas/document-answer@1.json'].map((path) => [path,
+    readFileSync(fromSource() ? join(packageRoot(), 'src', 'defaults', 'course-assets', b.id, path) : prebuilt('course-assets', b.id, path)),
+  ]));
+}
+
 /** A standard course's source tree as this CLI builds it (B-139): the files
  *  `.baton/courses/standard-<id>/` commits, by path, from source in a checkout, else from
  *  build:cli's copies. `baton repo init --check` compares against the same bytes. */
 export async function standardSourceFiles(b: BuiltIn): Promise<Map<string, Buffer>> {
   const files = new Map<string, Buffer>([
     ['course.json', Buffer.from(courseFileText(b))],
-    ['entry.json', Buffer.from(`${JSON.stringify({ ...courseEntry(b), facts: b.reads === 'prs' ? ['prs'] : [] }, null, 2)}\n`)],
     ['sync.mjs', fromSource() ? await bundleSource(WRAPPERS.stations(b.id)) : readFileSync(prebuilt('stations', `${b.id}.mjs`))],
+    ...courseAssets(b),
   ]);
   for (const leg of runnerLegs(b)) {
     files.set(`legs/${leg}.mjs`, await stubBytes(b, leg));
@@ -203,12 +207,28 @@ export async function standardSourceFiles(b: BuiltIn): Promise<Map<string, Buffe
   return files;
 }
 
-/** Regenerate the committed source trees. No consumer needs esbuild to read a pin. */
-export async function writeStandardSources(): Promise<void> {
+/** Baton's own create-pr instructions, relative to its course directory. */
+export const OWN_CREATE_PR_INSTRUCTIONS: ReadonlySet<string> = new Set([
+  'legs/adjudicate.md', 'legs/merge.md', 'legs/review.md',
+]);
+
+/** Regenerate the committed source trees and Baton's copies of the create-pr legs.
+ * No consumer needs esbuild to read a pin. */
+export async function writeStandardSources(destination = packageRoot()): Promise<void> {
   for (const b of BUILT_INS) {
-    const dir = join(packageRoot(), coursePath(`standard-${b.id}`));
+    const dir = join(destination, coursePath(`standard-${b.id}`));
+    const own = b.id === 'create-pr' ? join(destination, coursePath(b.id)) : null;
     mkdirSync(join(dir, 'legs'), { recursive: true });
-    for (const [path, bytes] of await standardSourceFiles(b)) writeFileSync(join(dir, path), bytes);
+    rmSync(join(dir, 'entry.json'), { force: true });
+    if (own) mkdirSync(join(own, 'legs'), { recursive: true });
+    for (const [path, bytes] of await standardSourceFiles(b)) {
+      const target = join(dir, path);
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, bytes);
+      if (own && path.startsWith('legs/') && !OWN_CREATE_PR_INSTRUCTIONS.has(path)) {
+        writeFileSync(join(own, path), bytes);
+      }
+    }
   }
 }
 
@@ -232,6 +252,12 @@ export async function prebuildDefaults(dist: string, build: { repository: string
       }
     }
     cpSync(join(packageRoot(), coursePath(`standard-${b.id}`)), join(out, 'sources', `standard-${b.id}`), { recursive: true });
+    // From src, not the committed bundle: a ticket PR leaves the bundles to the refresh (B-598).
+    const assets = join(packageRoot(), 'src', 'defaults', 'course-assets', b.id);
+    if (existsSync(assets)) {
+      cpSync(assets, join(out, 'course-assets', b.id), { recursive: true });
+      files += courseAssets(b).size;
+    }
     mkdirSync(join(out, 'stations'), { recursive: true });
     writeFileSync(join(out, 'stations', `${b.id}.mjs`), await bundleSource(WRAPPERS.stations(b.id)));
     files++;

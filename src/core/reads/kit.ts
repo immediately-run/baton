@@ -4,8 +4,8 @@
 import { hasGrant } from '../grants';
 import type { SessionLinkView } from '../links';
 import { BatonError } from '../http';
-import { keyCaller, sessionCaller, type Action, type Caller, type SessionRole } from '../actions';
-import { checkCursor, mintCursor, page, PAGE_DEFAULT, type CursorBinding } from '../cursor';
+import { callerFor, type Action, type ActionPrincipal, type Caller, type SessionRole } from '../actions';
+import { checkCursor, configuredCursorKey, mintCursor, page, PAGE_DEFAULT, type CursorBinding } from '../cursor';
 import { liveness } from '../stateVersion';
 import { runnerKeyAllowed } from '../runnerKeyPolicy';
 import type { BatonCore } from '../baton';
@@ -66,6 +66,9 @@ export type ReadRoute = {
   /** False — or a predicate answering false for this call — where the answer must not be
    *  conditional (a read that does a check of its own after authorization). */
   etag?: false | ((call: ReadCall) => boolean);
+  /** Set for reads using cursorOf/pageOf so ETags track signing key rotation, even on the
+   *  first page. A predicate can exclude unpaged variants of the same read. */
+  signedCursor?: true | ((call: ReadCall) => boolean);
   /** The read. Runs after the principal is resolved, the caller authorized and — where the
    *  request named a matching `If-None-Match` — not at all. Returns the JSON body, or a
    *  `Response` when it builds its own. */
@@ -75,12 +78,10 @@ export type ReadRoute = {
 /** The principal as an ETag's and a cursor's caller: one caller's are never another's. */
 export const callerKey = (p: ReadPrincipal): string => (p.kind === 'session' ? `session:${p.role}:${p.id}` : `key:${p.role}:${p.cred}`);
 
-/** The entry's caller `principal` matches — R-BTN-129's first half of `authorize` — or
- *  `forbidden`: a known caller the action does not list (§12.1). */
-export function authorizeAction(principal: ReadPrincipal, action: Action): Caller {
-  const caller = principal.kind === 'session'
-    ? sessionCaller(action, principal.role)
-    : keyCaller(action, principal.role === 'admin' ? 'administrator' : principal.role);
+/** R-BTN-129: check the caller and, for a repository-scoped action, the resolved live target. */
+export function authorize(principal: ActionPrincipal, action: Action, target: 'instance' | 'repository' | 'inaccessible'): Caller {
+  if (target === 'inaccessible') throw notYours();
+  const caller = callerFor(action, principal, target === 'repository');
   if (!caller) throw new BatonError('forbidden', `${action.id} is not this caller's to call`);
   return caller;
 }
@@ -103,11 +104,6 @@ export function canRead(cx: ReadCtx, principal: ReadPrincipal, repository: strin
   return runnerKeyAllowed(cx.store, principal.cred, repository) && hasGrant(cx.store, principal.cred, repository);
 }
 
-/** `canRead`, or the one refusal. */
-export function authorizeRepository(cx: ReadCtx, principal: ReadPrincipal, repository: string): void {
-  if (!canRead(cx, principal, repository)) throw notYours();
-}
-
 /** The live repositories `principal` reads, by id — what an instance-scoped list answers. */
 export function readableRepositories(cx: ReadCtx, principal: ReadPrincipal): string[] {
   return cx.core.registry.all().map((r) => r.id).filter((id) => canRead(cx, principal, id));
@@ -117,7 +113,7 @@ export function readableRepositories(cx: ReadCtx, principal: ReadPrincipal): str
  *  (and `cursor`), each given once — an unknown one is `invalid-params` (§14's convention). */
 export function queryOf(call: ReadCall): Record<string, string> {
   const allowed = new Set([...Object.keys(call.action.input.properties), 'cursor']);
-  const out: Record<string, string> = {};
+  const out: Record<string, string> = Object.create(null);
   for (const [k, v] of call.url.searchParams) {
     if (!allowed.has(k)) throw new BatonError('invalid-params', `${k}: not a parameter of ${call.action.id}`);
     if (k in out) throw new BatonError('invalid-params', `${k}: given more than once`);
@@ -126,12 +122,11 @@ export function queryOf(call: ReadCall): Record<string, string> {
   return out;
 }
 
-/** The instance's `CursorKey` (R-BTN-55, R-BTN-130). No host binds a `BATON_CURSOR_KEY` yet
- *  (§2's table marks it not built), so the key is 32 random bytes the core makes once and keeps
- *  in `baton_settings` — the store both hosts already provide — written quietly: it is no
- *  state a reader keys on. A cursor is a paging convenience, never authority: every page is
- *  authorized again, so a key that changes (a moved tenant) costs a reader one restart. */
-export function cursorKey(cx: ReadCtx): string {
+/** CursorKey (R-BTN-55, R-BTN-130): prefer the deployment key; otherwise keep the existing
+ *  per-instance key for REST cursors. */
+export function cursorKey(cx: Pick<ReadCtx, 'sql' | 'store' | 'config'> & { core: Pick<BatonCore, 'random'> }): string {
+  const configured = configuredCursorKey(cx.config.BATON_CURSOR_KEY);
+  if (configured !== undefined) return configured;
   const held = cx.sql<{ value: string }>(`SELECT value FROM baton_settings WHERE key = 'cursor_key'`)[0]?.value;
   if (held) return held;
   const key = [...cx.core.random(32)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -139,25 +134,36 @@ export function cursorKey(cx: ReadCtx): string {
   return cx.sql<{ value: string }>(`SELECT value FROM baton_settings WHERE key = 'cursor_key'`)[0].value;
 }
 
+export type CursorPrincipal = ReadPrincipal;
+type CursorCall = Pick<ReadCall, 'url'> & { action: { id: string }; principal: CursorPrincipal };
+type CursorCtx = Parameters<typeof cursorKey>[0];
+
 /** What a cursor of this call is bound to: the caller, the action, the path and the query. */
-function bindingOf(call: ReadCall): CursorBinding {
-  const query: Record<string, string> = { '': call.url.pathname };
-  for (const [k, v] of call.url.searchParams) if (k !== 'cursor') query[k] = v;
-  return { caller: callerKey(call.principal), action: call.action.id, query };
+function bindingOf(call: CursorCall): CursorBinding {
+  const query: Record<string, string> = Object.create(null);
+  for (const [k, v] of call.url.searchParams) if (k !== 'cursor' && !Object.hasOwn(query, k)) query[k] = v;
+  query[''] = call.url.pathname;
+  const caller = callerKey(call.principal);
+  return { caller, action: call.action.id, query };
 }
 
-/** The position the call's `?cursor=` carries, or null on a first page; `invalid-params` for a
- *  cursor another caller, action, path or filter was given, and for a tampered one. */
-export function cursorOf<T = unknown>(cx: ReadCtx, call: ReadCall): T | null {
-  const cursor = call.url.searchParams.get('cursor');
-  return cursor == null ? null : checkCursor<T>(cursorKey(cx), bindingOf(call), cursor);
+/** The position the call's `?cursor=` carries, or null on a first page. */
+export function cursorOf<T = unknown>(cx: CursorCtx, call: CursorCall): T | null {
+  const cursors = call.url.searchParams.getAll('cursor');
+  if (cursors.length > 1) throw new BatonError('invalid-params', 'cursor: given more than once');
+  return cursors[0] == null ? null : checkCursor<T>(cursorKey(cx), bindingOf(call), cursors[0]);
+}
+
+/** Sign the next position of an existing pager without changing what that pager selects. */
+export function nextCursorOf(cx: CursorCtx, call: CursorCall, position: unknown): string {
+  return mintCursor(cursorKey(cx), bindingOf(call), position);
 }
 
 /** A list read's page in §14's convention: hand it `limit + 1` rows and how a row names its
  *  position; it answers `{items, next_cursor?}` with the cursor bound to this call. Spread it
  *  under the read's own word: `const p = pageOf(…); return { tickets: p.items, next_cursor: p.next_cursor }`. */
 export function pageOf<T>(cx: ReadCtx, call: ReadCall, rows: T[], position: (last: T) => unknown, limit = PAGE_DEFAULT): { items: T[]; next_cursor?: string } {
-  return page(rows, limit, (last) => mintCursor(cursorKey(cx), bindingOf(call), position(last)));
+  return page(rows, limit, (last) => nextCursorOf(cx, call, position(last)));
 }
 
 export { PAGE_DEFAULT };

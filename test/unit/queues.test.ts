@@ -45,15 +45,21 @@ beforeEach(async () => {
   git = new Git();
   git.registry = [course(3, 3, { course: bounded(1) })];
   git.add('T-1', {}, AT_PR_OPEN).add('T-2', {}, AT_PR_OPEN).add('T-3');
-  expect((await git.post()).status).toBe(200);
+  expect((await git.postWithHistory(['T-1', 'T-2'])).status).toBe(200);
   await cutover();
 });
 
 describe('R-BTN-79: membership follows the queued leg and the hold', () => {
-  it('a snapshot places tickets in their queued leg\'s queue and moves them; a ticket leaving the board leaves it', async () => {
+  it('Baton moves tickets between queues, not snapshots; a ticket leaving the board leaves its queue', async () => {
     expect(await depths()).toEqual({ implement: 1, review: 2 });
     git.place('T-1', REVIEWED);
     expect((await git.post()).status).toBe(200);
+    expect(await depths()).toEqual({ implement: 1, review: 2 });
+    const w = await register('vm-a');
+    const { json: c } = await claimItem('vm-a', w.secret, { ticket_id: 'docs:T-1' });
+    expect((await advance('vm-a', w.secret, c.claim_id, { leg: 'review' })).status).toBe(200);
+    expect((await endClaim('vm-a', w.secret, c.claim_id, { end_reason: 'suspended:reviewed', reached: 'reviewed', next: 'fix' })).status).toBe(200);
+    expect((await git.refresh()).status).toBe(200);
     expect(await depths()).toEqual({ fix: 1, implement: 1, review: 1 });
     expect(await member('docs:T-1')).toBe('fix');
     git.close('T-2', 'withdrawn');
@@ -105,10 +111,10 @@ describe('R-BTN-79: the bound, as a warning', () => {
   it('rising above it warns once and closes the intake; the notice is updated in place; falling to it closes both', async () => {
     const w = await register('vm-a');
     git.place('T-1', REVIEWED);
-    expect((await git.post()).status).toBe(200);
+    expect((await git.postWithHistory(['T-1'])).status).toBe(200);
     expect(await kinds()).toEqual([]);
     git.place('T-2', REVIEWED);
-    expect((await git.post()).status).toBe(200);
+    expect((await git.postWithHistory(['T-2'])).status).toBe(200);
     expect(await kinds()).toEqual(['queue-over', 'course-closed']);
     // Visible: the repository's stats and the dashboard's courses carry the queue and the intake.
     const stats = await withCore((o) => (o.stats as unknown as { of: (r: string, since: number, now: number) => Record<string, any> }).of('docs', 0, T0));
@@ -120,7 +126,7 @@ describe('R-BTN-79: the bound, as a warning', () => {
     expect(JSON.parse(first.payload_json)).toEqual({ course: 'roadmap-pr', leg: 'fix', depth: 2, max_queue: 1, intake: 'closed' });
     // A third: logged no more, the one notice updated in place.
     git.add('T-4', {}, REVIEWED);
-    expect((await git.post()).status).toBe(200);
+    expect((await git.postWithHistory(['T-4'])).status).toBe(200);
     expect(await kinds()).toEqual(['queue-over', 'course-closed']);
     const now = await overNotices();
     expect(now).toHaveLength(1);

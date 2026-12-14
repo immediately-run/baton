@@ -145,6 +145,9 @@ They are described in [`docs/standard-courses.mdx`](docs/standard-courses.mdx).
    the repository with your Baton and granting runner keys is in
    [the registration runbook](docs/runbooks/register-baton.mdx).
 
+   GitHub dispatch is optional: configure the GitHub App ID and private key on the Baton host
+   to send hints. Without them, scheduled syncs and pulls still work.
+
 3. **Start a runner** on any machine, with its SSH key:
 
    ```sh
@@ -192,7 +195,7 @@ reviewed and merged, with a person where the course asks for one. The tickets ar
   moving and releasing Baton.
 
 ```sh
-npm test            # the suite, on both hosts
+npm test            # both hosts and static checks
 npm run typecheck
 ```
 

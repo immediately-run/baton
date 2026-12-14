@@ -77,14 +77,9 @@ export function versionedStore(inner: Store): VersionedStore {
   let settlePending = false;
   let settling = false;
   const runSettle = () => {
+    settlePending = false;
     settling = true;
-    try {
-      // A settle's own writes may ask again; what they ask for is settled in the same pass.
-      for (let pass = 0; settlePending && pass < 4; pass++) {
-        settlePending = false;
-        settler!();
-      }
-    } finally { settling = false; }
+    try { settler!(); } finally { settling = false; }
   };
   // Through `self`, so read/write measurements include the version update.
   const bump = () => {
@@ -99,7 +94,7 @@ export function versionedStore(inner: Store): VersionedStore {
     // The owner's dispatch queue and idle timer are accounting writes, not scheduling changes.
     if (table === 'runner_idle' || table === 'unblocked_dispatch' || table === 'soak_capacity' || table === 'soak_claim_order'
       || table === 'soak_positions' || table === 'soak_position_observations'
-      || table === 'queue_refusals' || table === 'runner_starvation' || table === 'queue_claim_observations') return;
+      || table === 'queue_refusals' || table === 'queue_claim_observations') return;
     const activity = table != null && activityTables.has(table);
     activityDirty ||= activity;
     boardDirty ||= !activity;
@@ -109,11 +104,11 @@ export function versionedStore(inner: Store): VersionedStore {
   };
   const self: VersionedStore = {
     exec<T = Row>(query: string, ...params: unknown[]): Cursor<T> {
-      if (settleTables) {
+      if (settleTables && !settling) {
         const k = statementKind(query);
         if (k.write && k.table && settleTables.has(k.table)) {
           settlePending = true;
-          if (depth === 0 && !settling) {
+          if (depth === 0) {
             let out!: Cursor<T>;
             self.transaction(() => { out = self.exec<T>(query, ...params); });
             return out;
@@ -135,7 +130,7 @@ export function versionedStore(inner: Store): VersionedStore {
       wrote(1);
     },
     transaction<T>(fn: () => T): T {
-      const before = { dirty, schedulingDirty, boardDirty, activityDirty, written };
+      const before = { dirty, schedulingDirty, boardDirty, activityDirty, written, settlePending };
       try {
         return inner.transaction(() => {
           const outer = depth++ === 0;
@@ -149,9 +144,7 @@ export function versionedStore(inner: Store): VersionedStore {
         });
       } catch (e) {
         // A rolled-back savepoint must not dirty its parent or leave a cache at a future version.
-        ({ dirty, schedulingDirty, boardDirty, activityDirty, written } = before);
-        // A rolled-back outermost transaction leaves nothing to settle: its queue rows went too.
-        if (depth === 0) settlePending = false;
+        ({ dirty, schedulingDirty, boardDirty, activityDirty, written, settlePending } = before);
         throw e;
       }
     },
@@ -185,6 +178,7 @@ export function versionedStore(inner: Store): VersionedStore {
     beforeCommit(tables: readonly string[], settle: () => void): void {
       settleTables = new Set(tables);
       settler = settle;
+      settlePending = false;
     },
     takeWritten(): number {
       const n = written;

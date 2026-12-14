@@ -28,7 +28,7 @@ const show = (over: Partial<TicketShow> = {}): TicketShow => ({
   children: [{ ticket_id: 'docs:T-2', station: 'station-a' }],
   station: { station: 'station-b', path: [{ leg: 'leg-a', reached: 'station-b' }], next_leg: 'leg-b', to_end: 2 },
   position: { station: 'station-b', path_len: 1, next_leg: 'leg-b', next_source: 'course' },
-  last_written_by: { pusher: 'a-person', commit: 'abcdef0123456789', at: NOW - HOUR, human: true },
+  last_written_by: { pusher: 'a-person', commit: 'abcdef0123456789', at: NOW - HOUR, landing_role: 'human_owner' },
   state: 'running', reasons: [],
   detail: { claim_id: 7, runner_id: 1, hostname: 'host-one', session_name: 'sess-one', leg: 'leg-b', since: NOW - HOUR, lease_ends_at: NOW + HOUR, stalled: false, alive: true, condition_wait: null },
   claim: {
@@ -74,6 +74,15 @@ const section = (name: string) => screen.getByRole('region', { name }) as HTMLEl
 const controlNames = () => [...document.querySelectorAll('.tp-controls button, .tp-controls summary')].map((b) => b.textContent);
 
 describe('the ticket page’s sections (B-210)', () => {
+  it('S-BTN-43: links the ticket that must finish before any leg can start', async () => {
+    serve(show({ waits_for: ['docs:T-4'] }));
+    renderApp('/repositories/docs/tickets/T-1');
+    await screen.findByText('Waits for');
+    const head = document.querySelector('.kv') as HTMLElement;
+    expect(within(head).getByRole('link', { name: 'docs:T-4' }).getAttribute('href')).toBe('/repositories/docs/tickets/T-4');
+    expect(head.textContent).toContain('docs:T-4 to be done before any leg can start.');
+  });
+
   it('reads the legs the path names, the claim’s and the queued one, each once', () => {
     expect(legsOf(show())).toEqual(['leg-a', 'leg-b']);
     expect(legsOf(show({ station: null, claim: null, position: null }))).toEqual([]);
@@ -92,7 +101,7 @@ describe('the ticket page’s sections (B-210)', () => {
     const forge = within(head).getByRole('link', { name: /tickets\/T-1\.mdx/ });
     expect([forge.getAttribute('href'), forge.textContent]).toEqual(['https://github.com/example-org/docs/blob/main/tickets/T-1.mdx', 'tickets/T-1.mdx (github.com)']);
     expect(head.textContent).toContain('a-person at abcdef01');
-    expect(head.textContent).toContain('human');
+    expect(head.textContent).toContain('human owner account Landing account only; not proof of authorship, who drove a session, or authority.');
 
     const position = section('Position');
     expect(position.textContent).toContain('leg-a → station-b');
@@ -205,7 +214,7 @@ describe('the ticket page’s controls (B-222)', () => {
     await screen.findByRole('heading', { level: 1 });
     await waitFor(() => expect(controlNames().length).toBeGreaterThan(0));
     const names = controlNames().join(' | ');
-    expect(names).toMatch(/Hold a ticket/);
+    expect(names).toMatch(/Hold…/);
     expect(names).toMatch(/Stop/);
     expect(names).toMatch(/expedite/);
     expect(names).not.toMatch(/Force-reap/);
@@ -230,7 +239,7 @@ describe('the ticket page’s controls (B-222)', () => {
   });
 
   it('Stop confirms with to_runner_id', async () => {
-    const { calls } = serve(show(), 'owner', { 'POST /v1/ui/messages': { ok: true } });
+    const { calls } = serve(show(), 'owner', { 'POST /v1/runners/1/messages': { ok: true } });
     renderApp('/repositories/docs/tickets/T-1');
     await screen.findByRole('heading', { level: 1 });
     fireEvent.click(await screen.findByRole('button', { name: 'Stop…' }));
@@ -238,18 +247,21 @@ describe('the ticket page’s controls (B-222)', () => {
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Stop' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true));
     const sent = calls.find((c) => c.method === 'POST')!;
-    expect([sent.path, sent.body]).toEqual(['/v1/ui/messages', { to_runner_id: 1, kind: 'release', confirm: true, payload: { ticket_id: 'docs:T-1', reason: 'requested' } }]);
+    expect([sent.path, sent.body]).toEqual(['/v1/runners/1/messages', { to_runner_id: 1, kind: 'release', confirm: true, payload: { ticket_id: 'docs:T-1', reason: 'requested' } }]);
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('hold sends one click to the ticket’s override route; a refusal is drawn beside it as text', async () => {
-    const { calls } = serve(show(), 'owner', { 'POST /v1/ui/overrides/docs%3AT-1': () => ({ status: 409, body: { ok: false, code: 'conflict', message: HOSTILE } }) });
+  it('S-BTN-323: Hold and stop sends one confirmed override; a refusal is drawn beside it as text', async () => {
+    const { calls } = serve(show(), 'owner', { 'POST /v1/repositories/docs/tickets/docs%3AT-1/overrides': () => ({ status: 409, body: { ok: false, code: 'conflict', message: HOSTILE } }) });
     renderApp('/repositories/docs/tickets/T-1');
     await screen.findByRole('heading', { level: 1 });
-    fireEvent.click(await screen.findByRole('button', { name: 'Hold a ticket' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'stop holder' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hold…' }));
+    expect(calls.some((c) => c.method === 'POST')).toBe(false);
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Hold' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true));
     const sent = calls.find((c) => c.method === 'POST')!;
-    expect([sent.path, sent.body]).toEqual(['/v1/ui/overrides/docs%3AT-1', { hold: true }]);
+    expect([sent.path, sent.body]).toEqual(['/v1/repositories/docs/tickets/docs%3AT-1/overrides', { hold: true, stop_holder: true, confirm: true }]);
     expect((await screen.findByRole('alert')).textContent).toContain(HOSTILE);
     expect(document.querySelector('img')).toBeNull();
   });
@@ -286,12 +298,12 @@ describe('the ticket page’s controls (B-222)', () => {
   });
 
   it('the acknowledgement is one click on its finding', async () => {
-    const { calls } = serve(show(), 'owner', { 'POST /v1/ui/scope/12/resolve': { ok: true } });
+    const { calls } = serve(show(), 'owner', { 'POST /v1/scope/12/resolve': { ok: true } });
     renderApp('/repositories/docs/tickets/T-1');
     const scope = await screen.findByRole('table', { name: 'Open scope findings' });
     fireEvent.click(await within(scope).findByRole('button', { name: /Resolve a scope finding/ }));
     await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true));
-    expect(calls.find((c) => c.method === 'POST')!.path).toBe('/v1/ui/scope/12/resolve');
+    expect(calls.find((c) => c.method === 'POST')!.path).toBe('/v1/scope/12/resolve');
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 });

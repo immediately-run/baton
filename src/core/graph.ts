@@ -1,3 +1,4 @@
+import type { WorkRequirement } from './attestationRequirements';
 // graph.ts — a course file read as a graph (BATON_SPEC §2e R-BTN-63/-64/-70/-71): the edge a leg
 // follows, the runs a ticket has made of a leg, whether one path extends another by edges, the
 // legs from a station to an end, and the names a renaming file still resolves. Pure, and only
@@ -17,8 +18,11 @@ export interface Step {
 interface ContractFields {
   version?: number;
   inputs?: Record<string, { from: string; accepts?: number[]; required?: boolean }>;
-  outputs?: Record<string, { schema: string }>;
+  outputs?: Record<string, { schema: string; required?: boolean }>;
 }
+
+export interface PersonOption { id: string; reached: string; grants?: string[] }
+interface QuestionFrom { leg?: string; output: string; option?: string; scoped_option?: string }
 
 export interface Leg {
   version: number;
@@ -48,6 +52,9 @@ export interface Leg {
   /** R-BTN-116: who answers a person's leg; null on any other. */
   asks: string | null;
   answerSource?: 'person';
+  options?: PersonOption[];
+  questionFrom?: QuestionFrom[];
+  needsPerson?: string;
   /** R-BTN-116: a person leg's expiry — unanswered this long, it reaches `reached`; null with none. */
   expires: { afterS: number; reached: string } | null;
   /** R-BTN-82/R-BTN-84: false when the leg has side effects outside git and its forge, so
@@ -62,8 +69,12 @@ export interface Leg {
   autonomous: boolean;
   /** R-BTN-183: the leg's agent receives review data, not a checkout. */
   readsOnly: boolean;
+  approves?: string;
+  attestations?: WorkRequirement[];
   /** R-BTN-107: the trust declaration passed to the executor, not a grant. */
   trusted: boolean;
+  /** R-BTN-372: `"sessions": "allow"` — a person's session may claim the leg. */
+  sessions: boolean;
   /** B-433: the blind passes a run makes in parallel inside its one session, then merged; null for one. */
   passes: { count: number; on: 'first-run' | 'every-run' } | null;
 }
@@ -92,9 +103,10 @@ export interface Graph {
   conditionTypes: Map<string, ConditionDeclaration>;
   /** Legs on the shortest route from each station to an end (`to_end`, §2e). */
   toEnd: Map<string, number>;
+  /** R-BTN-121 (B-329): the course's operator legs (`operatorLegsOf`); empty for a course with none. */
+  operatorLegs: Set<string>;
 }
 
-export const modelsOutsideWork = (g: Graph): boolean => [...g.legs.values()].some((l) => l.arrives || l.reconciles);
 
 const names = (v: unknown): string[] => (typeof v === 'string' ? [v] : Array.isArray(v) ? (v as string[]) : []);
 
@@ -134,9 +146,9 @@ export function graphOf(json: unknown): Graph {
     start: string; start_leg: string; end: string[]; short_waits?: string[];
     capability_roles?: Record<string, string[]>;
     stations: Record<string, { renamed_from?: string | string[]; entry?: { output: string; schema: string }[] }>;
-    legs: Record<string, { from: string[]; to: string | string[]; max_runs?: number; max_queue?: number; renamed_from?: string | string[]; no_chain_from?: string[]; isolation?: 'session'; requires?: { capabilities?: string[] };
-      kind?: 'person'; asks?: string; answer_source?: 'person'; expires?: { after_s: number; reached: string }; replay_safe?: boolean; max_duration?: number; conditions?: string[]; autonomous?: boolean; reads_only?: boolean; passes?: { count: number; on: 'first-run' | 'every-run' };
-      trusted?: boolean; arrives?: FactArrival; reconciles?: { to: Record<string, string | null> }; suspend_output?: Leg['suspendOutput'] } & ContractFields>;
+    legs: Record<string, { from: string[]; to: string | string[]; max_runs?: number; max_queue?: number; renamed_from?: string | string[]; no_chain_from?: string[]; isolation?: 'session'; requires?: { capabilities?: string[]; attestations?: WorkRequirement[] };
+      kind?: 'person'; options?: PersonOption[]; question_from?: QuestionFrom[]; asks?: string; answer_source?: 'person'; expires?: { after_s: number; reached: string }; replay_safe?: boolean; max_duration?: number; conditions?: string[]; autonomous?: boolean; reads_only?: boolean; approves?: true | string; passes?: { count: number; on: 'first-run' | 'every-run' };
+      trusted?: boolean; sessions?: string; arrives?: FactArrival; reconciles?: { to: Record<string, string | null> }; suspend_output?: Leg['suspendOutput']; needs_person?: string } & ContractFields>;
   };
   const legs = new Map<string, Leg>();
   const legRenames = new Map<string, string>();
@@ -148,9 +160,14 @@ export function graphOf(json: unknown): Graph {
       ...(l.arrives ? { arrives: l.arrives } : {}), ...(l.reconciles ? { reconciles: l.reconciles.to } : {}),
       noChainFrom: [...new Set(l.no_chain_from ?? [])], isolation: l.isolation ?? null, requires: legCapabilities(l.requires, f.capability_roles),
       person: l.kind === 'person', asks: l.kind === 'person' ? l.asks ?? null : null, expires: l.kind === 'person' && l.expires ? { afterS: l.expires.after_s, reached: l.expires.reached } : null,
+      ...(l.options ? { options: l.options } : {}),
+      ...(l.question_from ? { questionFrom: l.question_from } : {}),
+      ...(l.needs_person ? { needsPerson: l.needs_person } : {}),
       ...(l.answer_source === 'person' ? { answerSource: 'person' as const } : {}),
       replaySafe: l.replay_safe !== false, maxDuration: l.max_duration ?? null,
-      conditionTypes: Array.isArray(l.conditions) ? [...new Set(l.conditions)] : null, autonomous: l.autonomous === true, readsOnly: l.reads_only === true, trusted: l.trusted === true,
+      conditionTypes: Array.isArray(l.conditions) ? [...new Set(l.conditions)] : null, autonomous: l.autonomous === true, readsOnly: l.reads_only === true, trusted: l.trusted === true, sessions: l.sessions === 'allow',
+      ...(l.approves ? { approves: l.approves === true ? names(l.to)[0] : l.approves } : {}),
+      ...(l.requires?.attestations?.length ? { attestations: l.requires.attestations } : {}),
       passes: l.passes ? { count: l.passes.count, on: l.passes.on } : null });
     for (const old of names(l.renamed_from)) legRenames.set(old, id);
   }
@@ -178,7 +195,7 @@ export function graphOf(json: unknown): Graph {
     }
     frontier = next;
   }
-  return { start: f.start, startLeg: f.start_leg, ends, shortWaits: f.short_waits ?? [], stations, legs, legRenames, stationRenames, toEnd, entry, conditionTypes: declaredConditions(json) };
+  return { start: f.start, startLeg: f.start_leg, ends, shortWaits: f.short_waits ?? [], stations, legs, legRenames, stationRenames, toEnd, entry, conditionTypes: declaredConditions(json), operatorLegs: new Set(operatorLegsOf(json)) };
 }
 
 /**
@@ -196,6 +213,49 @@ export function legNeedsOf(json: unknown): Record<string, string[]> {
     out[id] = legCapabilities(typeof l === 'object' && l !== null ? (l as { requires?: unknown }).requires : undefined, f.capability_roles);
   }
   return out;
+}
+
+/**
+ * R-BTN-121 (B-329): why a leg of a course file is no operator leg — a person works it in a
+ * session claim, so it is a runner leg (no person's, fact or reconcile leg), not `autonomous`, not
+ * `trusted`, with a run deadline (`max_duration`, R-BTN-167), `"sessions": "allow"` (R-BTN-372)
+ * and, where it narrows its `conditions` (R-BTN-160), one admitting `interact` (R-BTN-195). Null
+ * when it qualifies. The validator words its refusals from this, and `operatorLegsOf` derives the
+ * default from it, so the two never disagree.
+ */
+export function operatorLegFault(json: unknown, leg: string): string | null {
+  const legs = typeof json === 'object' && json !== null ? (json as { legs?: unknown }).legs : null;
+  const l = typeof legs === 'object' && legs !== null && !Array.isArray(legs) && Object.hasOwn(legs, leg)
+    ? (legs as Record<string, unknown>)[leg] : null;
+  if (typeof l !== 'object' || l === null || Array.isArray(l)) return 'is not a leg of the course';
+  const f = l as Record<string, unknown>;
+  if (f.kind === 'person' || 'arrives' in f || 'reconciles' in f) return 'is not a runner leg';
+  if (f.autonomous === true) return 'is autonomous, and a person works an operator leg';
+  if (f.trusted === true) return 'is trusted';
+  if (!('max_duration' in f)) return 'has no run deadline (max_duration, R-BTN-167)';
+  if (f.sessions !== 'allow') return 'does not say "sessions": "allow" (R-BTN-372)';
+  if (Array.isArray(f.conditions) && !f.conditions.includes('interact')) return 'narrows its conditions without interact (R-BTN-195)';
+  return null;
+}
+
+/**
+ * R-BTN-121 (B-329): a course file's operator legs — its `operator_legs` as named, else its start
+ * leg when that leg qualifies (`operatorLegFault`), else none. `[]` is a course with none, where a
+ * ticket's `human-operator` counts at every leg; the registry writes this view to
+ * `operator_legs_json` beside the file, so the ready projection's SQL reads the same scope rule 4
+ * does. A view, never the file.
+ */
+export function operatorLegsOf(json: unknown): string[] {
+  if (typeof json !== 'object' || json === null || Array.isArray(json)) return [];
+  const f = json as { operator_legs?: unknown; start_leg?: unknown };
+  if (Array.isArray(f.operator_legs)) return [...new Set(f.operator_legs.filter((x): x is string => typeof x === 'string'))];
+  return typeof f.start_leg === 'string' && operatorLegFault(json, f.start_leg) === null ? [f.start_leg] : [];
+}
+
+/** R-BTN-121 (B-329): whether a ticket's `human-operator` counts at rule 4 at `leg` — at every leg
+ *  of a course with no operator legs (or none registered), else at its operator legs alone. */
+export function humanOperatorCounts(g: Pick<Graph, 'operatorLegs'> | null | undefined, leg: string): boolean {
+  return !g || g.operatorLegs.size === 0 || g.operatorLegs.has(leg);
 }
 
 /**

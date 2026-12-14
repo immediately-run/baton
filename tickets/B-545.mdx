@@ -6,12 +6,12 @@ owns: {}
 prs: []
 title: "B-545 — Stop and Hold: two verbs"
 depends_on: []
-order: 1324
+order: 57
 tags: [roadmap-item]
 project: baton
 repos: [baton]
 description: "Stop, Cancel, Hold, park and withdraw are five verbs for two effects. Keep two: Stop releases the running leg; Hold holds the ticket, optionally stopping its holder. The dashboard's Cancel becomes Hold, park is Hold from a Needs-you entry, and Cancel keeps only R-BTN-168's withdrawal."
-updated: 2026-12-08
+updated: 2026-12-13
 ---
 
 **Brief:** the owner, 2026-12-08, in a Claude Code session acting on the [complexity review](../docs/review/2026-12-08-complexity-review.mdx), chose "Spec + tickets": amend the spec where nothing built changes, and file a ticket for every change that needs code.
@@ -20,7 +20,7 @@ updated: 2026-12-08
 
 **Review:** A7.
 
-**Depends on:** none. **Related:** B-544 (`park` is Hold on an entry).
+**Depends on:** none. **Related:** [B-544](B-544.mdx) (Hold from a Needs-you entry; the owner, 2026-12-13).
 
 ### What happens now
 
@@ -30,14 +30,14 @@ The dashboard's Cancel sets a hold and releases the leg; it does not cancel. `pa
 
 1. **Stop** releases the running leg (R-BTN-119) and nothing else.
 2. **Hold** holds the ticket (R-BTN-12), with an option to stop its holder in the same act. The dashboard's Cancel button and its route become Hold with that option.
-3. **`park`** is Hold reached from a Needs-you entry (B-544): the same row, lifted the same way. Its own code path goes.
+3. **`park`** is Hold reached from a Needs-you entry: the same row, lifted the same way. That entry action and the removal of `park`'s own code path are B-544's (the owner, 2026-12-13).
 4. **Cancel** is used only for R-BTN-168's withdrawal. The end written by Hold-and-stop is renamed `released:owner-stop` in §9.4 and the code; the old value is not accepted after the release that is R-BTN-197's `min`.
 
-Deletes: the Cancel verb as a hold, and `park`'s separate path.
+Deletes: the Cancel verb as a hold.
 
 ### Exit criteria
 
-- [ ] Scenarios (S-BTN-n): Stop releases and leaves the ticket offerable; Hold with "stop the holder" releases with `released:owner-stop` and keeps the ticket held; `park` from an entry and Hold write the same row; Cancel withdraws only.
+- [ ] Scenarios (S-BTN-n): Stop releases and leaves the ticket offerable; Hold with "stop the holder" releases with `released:owner-stop` and keeps the ticket held; Cancel withdraws only. (`park` from an entry and Hold writing the same row is B-544's criterion, the owner, 2026-12-13.)
 - [ ] `npm test` and `npm run typecheck` green; merged under the review gate.
 
 ### Trust
@@ -53,3 +53,5 @@ No new input. Stop and Hold are the owner commands they are today, judged by the
 ## Status
 
 _filed 2026-12-08 by the complexity-review session._
+
+_(2026-12-13: the owner, in a Claude Code cloud session, answering `review-rounds-8` on #791 with `round`: B-545 is decoupled from B-544. The criterion that Hold from a Needs-you entry and the ticket's own Hold write the same override, and that the same Lift clears either, moves to B-544, whose item 5 owns `park` as Hold and which removes the separate `park` restart. B-545 keeps ticket Hold and Stop; a review that finds only that criterion open treats it as closed by this ruling.)_

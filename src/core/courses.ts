@@ -1,11 +1,14 @@
+import { unsafeWriters } from './attestationRequirements';
 // courses.ts — the course registry each repository's sync posts with its board (BATON_SPEC §2a
 // R-BTN-48, §2e R-BTN-69, §7.1, R-BTN-22, R-BTN-65). Baton keeps one row per (repository,
-// course): its version, the version a runner must declare (rule 9), its skill and its course
+// course): its version, the version a runner must declare (rule 9), and its course
 // file. A posted file that fails `validateCourse` keeps the previous one in force and is listed
 // under Needs you; with no previous one there is nothing to keep, so the post is refused.
-import { executorTypesOf } from './executorCaps';
+import { arenaCapabilityTypes, executorTypesOf } from './executorCaps';
+import { canonicalJson } from './policy';
+import { parseCapabilityTypes, type CapabilityTypes } from './capabilityTypes';
 import { validateCourse, type CourseViolation } from './course';
-import { graphOf, legNeedsOf, personLegsOf, resolveLeg } from './graph';
+import { graphOf, legNeedsOf, operatorLegsOf, personLegsOf, resolveLeg } from './graph';
 import { BatonError } from './http';
 import { FREE_TEXT_MAX } from './text';
 import type { Policies } from './policy';
@@ -17,16 +20,12 @@ import { inert } from '../shared/terminalText.mjs';
 
 export { COURSE_ID };
 
-/** A skill's name (`next-ticket`), as a directory under `.claude/skills/`. */
-const SKILL = /^[a-z0-9][a-z0-9-]{0,63}$/;
 /** A branch pattern (R-BTN-51): `{ticket}` and `{repository}` placeholders and `*`. */
 const BRANCH_PATTERN = /^[A-Za-z0-9._/{}*-]{1,200}$/;
 /** The size of one course file (spec-silent, recorded on R3-1231): a whole registry of them
  *  stays well inside either host's 8 MiB body. docs' roadmap-pr is under 1 KiB. */
 export const COURSE_FILE_MAX_BYTES = 64 * 1024;
 export const REGISTRY_MAX = COURSES_MAX;
-/** Step kinds per course. */
-const STEP_KINDS_MAX = 64;
 /** R-BTN-108: the schemas one course posts, and the bytes a whole registry's schemas may hold
  *  (spec-silent, recorded on B-3): with 64 course files at 64 KiB, the body stays inside either
  *  host's 8 MiB. */
@@ -61,9 +60,7 @@ export interface RegistryEntry {
   oversized: boolean;
   version: number;
   min_runner_version: number;
-  skill: string;
   course: unknown;
-  step_kinds: string[];
   branch_pattern: string;
   previous_branch_pattern: string | null;
   /** R-BTN-108: the course's schemas, posted with its file at every sync. */
@@ -183,11 +180,8 @@ export function checkRegistry(v: unknown): RegistryEntry[] {
     }
     const minRunnerVersion = r.min_runner_version ?? legacyMin;
     if (!int(minRunnerVersion, 0, r.version as number)) bad(`${at}.min_runner_version`, 'must be an integer from 0 to version');
-    if (typeof r.skill !== 'string' || !SKILL.test(r.skill)) bad(`${at}.skill`, 'must be a skill name');
-    if (!Array.isArray(r.step_kinds) || r.step_kinds.length > STEP_KINDS_MAX || !r.step_kinds.every((k) => typeof k === 'string' && COURSE_ID.test(k))
-      || new Set(r.step_kinds).size !== r.step_kinds.length) {
-      bad(`${at}.step_kinds`, `must be at most ${STEP_KINDS_MAX} distinct step kinds`);
-    }
+    // Older sync clients still send skill and step_kinds. The projection below discards
+    // them; only the validated graph supplies leg names.
     // An oversized file is a refusal of that course, as any file failing R-BTN-69 is: the previous
     // one stays in force and the board still advances. It is never stored or walked.
     let size = Infinity;
@@ -237,9 +231,7 @@ export function checkRegistry(v: unknown): RegistryEntry[] {
       id,
       version: r.version as number,
       min_runner_version: minRunnerVersion as number,
-      skill: r.skill as string,
       course: r.course,
-      step_kinds: r.step_kinds as string[],
       branch_pattern: pattern(r.branch_pattern, `${at}.branch_pattern`),
       previous_branch_pattern: r.previous_branch_pattern == null ? null : pattern(r.previous_branch_pattern, `${at}.previous_branch_pattern`),
       facts,
@@ -252,11 +244,10 @@ export interface CourseRow {
   id: string;
   version: number;
   min_runner_version: number;
-  skill: string;
 }
 
 export class Courses {
-  constructor(private readonly c: { store: Store; requiredBars: (repo: string) => { course: string; leg: string }[]; /** §12.8 (B-145, R-BTN-181): the repository policies — the `service:` writer check runs again at every snapshot, against the roles as they stand now. */ policies: Pick<Policies, 'serviceWriterDrift'> }) {}
+  constructor(private readonly c: { store: Store; requiredBars: (repo: string) => { course: string; leg: string }[]; /** §12.8 (B-145, R-BTN-181): the repository policies — the `service:` writer check runs again at every snapshot, against the roles as they stand now. */ policies: Pick<Policies, 'serviceWriterDrift' | 'current'> }) {}
 
   private rows<T>(q: string, ...p: unknown[]): T[] {
     return this.c.store.exec<T>(q, ...p).toArray();
@@ -268,7 +259,8 @@ export class Courses {
    *  passes is written whole and its refusal cleared; each whose file fails keeps the row it had
    *  and is recorded under Needs you. A failing course with no row in force refuses the post:
    *  its tickets would have no course. Returns the refused course ids. */
-  apply(repo: string, registry: RegistryEntry[], sha: string, now: number): string[] {
+  apply(repo: string, registry: RegistryEntry[], sha: string, now: number, types?: CapabilityTypes): string[] {
+    const arena = types === undefined ? undefined : parseCapabilityTypes(types);
     const listed = JSON.stringify(registry.map((e) => e.id));
     this.c.store.exec('DELETE FROM courses WHERE repository_id = ? AND id NOT IN (SELECT value FROM json_each(?))', repo, listed);
     this.c.store.exec('DELETE FROM course_refusals WHERE repository_id = ? AND course_id NOT IN (SELECT value FROM json_each(?))', repo, listed);
@@ -281,12 +273,15 @@ export class Courses {
     for (const e of registry) {
       const violations: CourseViolation[] = e.oversized
         ? [{ rule: 'bound', path: '', message: `the course file is over ${COURSE_FILE_MAX_BYTES} bytes` }]
-        : validateCourse(e.course);
+        : validateCourse(e.course, arena);
       if (!violations.length) violations.push(...this.ownSchemaViolations(repo, e, meter));
       // R-BTN-67, R-BTN-142: a file missing a leg an owner's required bar names — by its name or a
       // `renamed_from` — is held until an owner updates or drops the bar.
       if (!violations.length) {
         const g = graphOf(e.course);
+        for (const type of unsafeWriters(g.legs.values(), this.c.policies.current(repo)?.policy.attestations ?? {})) {
+          violations.push({ rule: 'policy', path: 'legs', message: `${type} admits a writer a trusted leg may not rely on (R-BTN-181)` });
+        }
         for (const bar of this.c.requiredBars(repo)) {
           if (bar.course === e.id && bar.leg !== '*' && !resolveLeg(g, bar.leg)) {
             violations.push({ rule: 'required-bar', path: `legs.${bar.leg}`, message: `an owner's required bar names the leg ${bar.leg}, which this file no longer has` });
@@ -320,11 +315,15 @@ export class Courses {
         if (v.length) { faults.set(e.id, v); changed = true; }
       }
     }
+    const typesChanged = types !== undefined && canonicalJson(arenaCapabilityTypes(this.c.store, repo)) !== canonicalJson(types);
     for (const e of registry) {
       const violations = faults.get(e.id)!;
       if (violations.length) {
         if (!this.get(repo, e.id)) {
           throw new BatonError('invalid-params', `registry: ${e.id}'s course file fails R-BTN-69 and no earlier one is in force — ${storedViolations(violations).slice(0, 3).map((v) => `${v.path || '(file)'}: ${v.message}`).join('; ')}`);
+        }
+        if (typesChanged) {
+          throw new BatonError('invalid-params', `capability_types: cannot change while ${e.id}'s course file is refused — ${violations[0].path}: ${violations[0].message}`);
         }
         this.c.store.exec(
           `INSERT INTO course_refusals (repository_id, course_id, version, snapshot_sha, refused_at, violations) VALUES (?, ?, ?, ?, ?, ?)
@@ -335,13 +334,14 @@ export class Courses {
         continue;
       }
       this.c.store.exec(
-        `INSERT INTO courses (repository_id, id, version, skill, course_json, leg_capabilities_json, person_legs_json, executor_types, step_kinds, min_runner_version, branch_pattern, previous_branch_pattern, facts)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT (repository_id, id) DO UPDATE SET version = excluded.version, skill = excluded.skill, course_json = excluded.course_json,
+        `INSERT INTO courses (repository_id, id, version, course_json, leg_capabilities_json, person_legs_json, operator_legs_json, executor_types, min_runner_version, branch_pattern, previous_branch_pattern, facts)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (repository_id, id) DO UPDATE SET version = excluded.version, course_json = excluded.course_json,
            leg_capabilities_json = excluded.leg_capabilities_json,
            person_legs_json = excluded.person_legs_json,
+           operator_legs_json = excluded.operator_legs_json,
            executor_types = excluded.executor_types,
-           step_kinds = excluded.step_kinds, min_runner_version = excluded.min_runner_version,
+           min_runner_version = excluded.min_runner_version,
            branch_pattern = excluded.branch_pattern, previous_branch_pattern = excluded.previous_branch_pattern,
            facts = excluded.facts`,
         // §12.1's `courses` row holds the validated file as the repository posted it — its
@@ -351,8 +351,9 @@ export class Courses {
         // the stored file. What rule 4 needs instead is derived beside it, from the one expansion
         // `graphOf` reads (`legNeedsOf`), for the candidate query's SQL — a view, kept in step with
         // the file by being written in the same statement. So is R-BTN-116's view (`personLegsOf`):
-        // the person legs the candidate query's SQL leaves out, as rule `person` refuses them.
-        repo, e.id, e.version, e.skill, JSON.stringify(e.course), JSON.stringify(legNeedsOf(e.course)), JSON.stringify(personLegsOf(e.course)), JSON.stringify(executorTypesOf(e.course)), JSON.stringify(e.step_kinds), e.min_runner_version,
+        // the person legs the candidate query's SQL leaves out, as rule `person` refuses them. And
+        // R-BTN-121's (`operatorLegsOf`, B-329): the legs where a ticket's `human-operator` counts.
+        repo, e.id, e.version, JSON.stringify(e.course), JSON.stringify(legNeedsOf(e.course)), JSON.stringify(personLegsOf(e.course)), JSON.stringify(operatorLegsOf(e.course)), JSON.stringify(executorTypesOf(e.course)), e.min_runner_version,
         e.branch_pattern, e.previous_branch_pattern, JSON.stringify(e.facts));
       this.c.store.exec('DELETE FROM course_refusals WHERE repository_id = ? AND course_id = ?', repo, e.id);
       // Immutable: a schema already held has the same digest (schemaViolations), so it is kept.
@@ -361,6 +362,7 @@ export class Courses {
           repo, x.id, e.id, x.digest, JSON.stringify(x.schema), now, sha);
       }
     }
+    if (typesChanged) this.c.store.exec('UPDATE board_head SET capability_types = ? WHERE repository_id = ?', JSON.stringify(types), repo);
     return refused;
   }
 
@@ -419,12 +421,12 @@ export class Courses {
   }
 
   get(repo: string, id: string): CourseRow | null {
-    return this.rows<CourseRow>('SELECT repository_id, id, version, min_runner_version, skill FROM courses WHERE repository_id = ? AND id = ?', repo, id)[0] ?? null;
+    return this.rows<CourseRow>('SELECT repository_id, id, version, min_runner_version FROM courses WHERE repository_id = ? AND id = ?', repo, id)[0] ?? null;
   }
 
   /** Every course in force, by repository then id: the dashboard's and rule 9's view. */
   all(): CourseRow[] {
-    return this.rows<CourseRow>('SELECT repository_id, id, version, min_runner_version, skill FROM courses ORDER BY repository_id, id');
+    return this.rows<CourseRow>('SELECT repository_id, id, version, min_runner_version FROM courses ORDER BY repository_id, id');
   }
 
   /** Needs you (R-BTN-69): each refused course file, the one in force staying. */

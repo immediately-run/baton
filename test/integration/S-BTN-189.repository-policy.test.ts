@@ -15,7 +15,7 @@ import { describe, it, expect, beforeEach, inject } from 'vitest';
 import { call as hostCall } from '#host';
 import {
   cutover, course, keyCall, ORIGIN, payload, rows, setAdminKeys, setClock, setHumanKeys, syncCall, withCore,
-  revokeRunnerGrants, setGrantRole, setGrantTrust, seedRepositoryPolicyIn,
+  revokeRunnerGrants, setGrantRole, setGrantTrust, seedRepositoryPolicyIn, SSH_KEYS,
 } from '../helpers';
 import { makeKey, sshsig, signedRequest, type TestKey } from '../lib/sshKeys';
 import { canonicalJson, COOPERATIVE, PLAIN_GIT, PRESETS, legStateOf, sha256HexSync } from '../../src/core/policy';
@@ -28,9 +28,9 @@ let human: TestKey;
 let breakGlass: TestKey;
 let checkerKey: TestKey;
 /** A signed call by an arbitrary key (the human one among them). */
-async function as(key: TestKey, path: string, body?: unknown, method?: string) {
+async function as(key: TestKey, path: string, body?: unknown, method?: string, fidoFlags?: number) {
   const created = Math.floor((await withCore((c) => c.now())) / 1000);
-  const res = await hostCall(await signedRequest(key, ORIGIN + path, { created, method, body: body === undefined ? undefined : JSON.stringify(body) }));
+  const res = await hostCall(await signedRequest(key, ORIGIN + path, { created, method, fidoFlags, body: body === undefined ? undefined : JSON.stringify(body) }));
   return { status: res.status, json: (await res.json()) as Record<string, any> };
 }
 
@@ -61,6 +61,27 @@ beforeEach(async () => {
 });
 
 describe('S-BTN-189 the repository policy', () => {
+  it('S-BTN-197 refuses the retired policy knobs and names the new hardware preset', async () => {
+    const path = '/v1/owner/docs/policy';
+    const { policy_json, version } = await policyRow('docs');
+    const policy = JSON.parse(policy_json);
+    for (const [name, doc] of [
+      ['authorship', { ...policy, authorship: 'any' }],
+      ['leg_state', { ...policy, leg_state: 'branch' }],
+      ['inputs.answers', { ...policy, inputs: { ...policy.inputs, answers: 'git' } }],
+      ['merge.reviews.distinct', { ...policy, merge: { ...policy.merge, reviews: { count: 0, distinct: [] } } }],
+      ['outbox.source.deliverers', { ...policy, outbox: { ...policy.outbox, source: { deliverers: ['courier'] } } }],
+    ] as const) {
+      expect((await as(owner, path, { base_version: version, policy: doc }, 'PUT')).json).toMatchObject({
+        code: 'invalid-params', message: expect.stringContaining(name),
+      });
+    }
+    expect((await as(owner, path, { base_version: version, preset: 'protected-signed' }, 'PUT')).json).toMatchObject({
+      code: 'invalid-params', message: expect.stringContaining('protected-hardware'),
+    });
+    expect(await policyRow('docs')).toMatchObject({ version, policy_json });
+  });
+
   // S-BTN-197 (policy dry run, B-155).
   it('previews protected with the same preconditions and trust clearing as apply, but writes nothing', async () => {
     const path = '/v1/owner/ops/policy';
@@ -97,9 +118,12 @@ describe('S-BTN-189 the repository policy', () => {
     expect(row.previous_hash).toBeNull();
   });
 
-  it('S-BTN-197 preserves a set human identity when previewing and applying cooperative', async () => {
+  it('S-BTN-197 preserves a set human identity and named arrival service when applying cooperative', async () => {
     const path = '/v1/owner/ops/policy';
-    const policy = { ...COOPERATIVE, human_identity: '12345', merge: { ...COOPERATIVE.merge, checks: 'required' } };
+    const service = await makeKey('ssh-ed25519', 'arrival-service');
+    const arrivals = ['runner', 'sync', `service:${service.fingerprint}`];
+    const policy = { ...COOPERATIVE, human_identity: '12345', merge: { ...COOPERATIVE.merge, checks: 'required' },
+      attestations: { ...COOPERATIVE.attestations, 'std:arrival@1': arrivals } };
     expect((await as(owner, path, { base_version: 1, policy }, 'PUT')).status).toBe(200);
     const apply = { base_version: 2, preset: 'cooperative' };
     const preview = await as(owner, path, { ...apply, dry_run: true }, 'PUT');
@@ -109,7 +133,9 @@ describe('S-BTN-189 the repository policy', () => {
     const applied = await as(owner, path, apply, 'PUT');
     expect(applied.status).toBe(200);
     expect(applied.json.changed).toEqual(preview.json.changed);
-    expect((await policyRead('ops', owner)).json.policy).toMatchObject({ human_identity: '12345', merge: COOPERATIVE.merge });
+    // R-BTN-372 (B-328): the preset's writers, `session` among them, beside the named service.
+    expect((await policyRead('ops', owner)).json.policy).toMatchObject({ human_identity: '12345', merge: COOPERATIVE.merge,
+      attestations: { 'std:arrival@1': ['runner', 'sync', 'session', `service:${service.fingerprint}`] } });
   });
 
   it('refuses a new policy naming outbox.forge-check', async () => {
@@ -181,6 +207,86 @@ describe('S-BTN-189 the repository policy', () => {
     expect((await rows<{ preset: string | null }>('SELECT preset FROM repository_policies WHERE repository_id = ? ORDER BY version DESC LIMIT 1', 'plain'))[0].preset).toBe('protected');
   });
 
+  it('S-BTN-185: enrolls a pinned authenticator and approves with touch and verification', async () => {
+    await addHumanOwner('ops');
+    const path = '/v1/owner/ops/policy';
+    const { hardware, msg, b64, attestation, enroll } = await hardwareEnrollment();
+    expect((await enroll(breakGlass, { attestation: { ...attestation, attester: b64(new Uint8Array(65)) } })).json.code).toBe('invalid-params');
+    expect((await enroll(breakGlass, { attestation: { ...attestation, signature: b64(new Uint8Array(64)) } })).json.code).toBe('invalid-params');
+    expect((await enroll(human)).status).toBe(403);
+    expect((await enroll(breakGlass, { proof: b64(await sshsig(hardware, msg, 'baton-hardware-enrollment@1')) })).status).toBe(401);
+    expect((await enroll(breakGlass)).status).toBe(200);
+    expect((await as(owner, '/v1/owner/ops/owners', { public_key: hardware.publicKey })).status).toBe(200);
+    const policy = { ...COOPERATIVE, human_key: 'hardware', approvers: { members: ['human'], trust: ['human'], policy: ['human'] } };
+    const strands = { ...policy, approvers: { ...policy.approvers, policy: [`key:${human.fingerprint}`] } };
+    expect((await as(owner, path, { base_version: 1, policy: strands }, 'PUT')).json).toMatchObject({ code: 'unsatisfiable-approvers', list: 'approvers.policy' });
+    expect((await as(owner, path, { base_version: 1, policy }, 'PUT')).status).toBe(200);
+    expect((await as(human, path, { base_version: 2, policy }, 'PUT')).status).toBe(403);
+    expect((await as(hardware, path, { base_version: 2, policy }, 'PUT', 1)).status).toBe(401);
+    expect((await as(hardware, path, { base_version: 2, policy }, 'PUT', 4)).status).toBe(401);
+    const approved = await as(hardware, path, { base_version: 2, policy }, 'PUT', 5);
+    expect(approved.status).toBe(200);
+    expect(approved.json.guarantees['human-gates-hardware']).toBe(true);
+    expect(await policyRow('ops')).toMatchObject({ version: 3, approver: 'human', changed_by: `owner:${hardware.fingerprint}` });
+
+    // Keep the repository hardware minimum, but let its other owners govern after revocation.
+    expect((await as(hardware, path, { base_version: 3, policy: { ...COOPERATIVE, human_key: 'hardware' } }, 'PUT', 5)).status).toBe(200);
+    expect((await as(human, '/v1/human-keys', { fingerprint: hardware.fingerprint, revoke: true, confirm: true })).status).toBe(200);
+    const eligibleInOps = () => withCore((c) => c.policies.humanKeyAllowed(hardware.fingerprint, c.policies.current('ops')!.policy.human_key));
+    expect(await eligibleInOps()).toBe(false);
+    expect((await enroll(human, { attestation: undefined, proof: undefined })).json).toMatchObject({ code: 'forbidden' });
+    expect(await eligibleInOps()).toBe(false);
+    expect((await enroll(breakGlass)).status).toBe(200);
+    expect(await eligibleInOps()).toBe(true);
+  });
+
+  it('S-BTN-192: recovers a persisted hardware human gate without changing the minimum', async () => {
+    await addHumanOwner('ops');
+    const { hardware, enroll } = await hardwareEnrollment();
+    const policy = { ...COOPERATIVE, human_key: 'hardware', approvers: { members: ['human'], trust: ['human'], policy: ['human'] } };
+    const path = '/v1/owner/ops/policy';
+    const owners = '/v1/owner/ops/owners';
+    const replacement = { public_key: hardware.publicKey };
+    // Simulate legacy state. A normal policy write would refuse to install these lists.
+    const policy_json = canonicalJson(policy);
+    const previous = await policyRow('ops');
+    await withCore((c) => seedRepositoryPolicyIn(c.store, {
+      repository_id: 'ops', version: 2, policy_json, hash: sha256HexSync(policy_json), previous_hash: previous.hash,
+      changed_by: 'server', approver: null, preset: null, at: T0,
+    }));
+    const locked = await policyRow('ops');
+    const update = { base_version: 2, policy: { ...policy, paths: { ...policy.paths, protected: ['spec/**'] } } };
+    for (const key of [owner, human, breakGlass]) {
+      expect((await as(key, path, update, 'PUT')).json.code).toBe('forbidden');
+      expect((await as(key, owners, replacement)).json.code).toBe('forbidden');
+    }
+
+    // Even an sk-* key on a host line cannot approve until its attestation is verified.
+    await setHumanKeys(breakGlass, hardware);
+    expect((await as(hardware, owners, replacement, 'POST', 5)).json.code).toBe('forbidden');
+    await setHumanKeys(breakGlass);
+    expect((await enroll(breakGlass)).status).toBe(200);
+    // Enrollment alone does not make the key an owner-route credential.
+    expect((await as(hardware, owners, replacement, 'POST', 5)).json.code).toBe('unauthenticated');
+
+    await setHumanKeys(breakGlass, hardware);
+    expect((await as(breakGlass, owners, replacement)).json.code).toBe('forbidden');
+    expect((await as(hardware, owners, replacement, 'POST', 1)).status).toBe(401);
+    expect((await as(hardware, owners, replacement, 'POST', 5)).status).toBe(200);
+    await setHumanKeys(breakGlass);
+    expect(await policyRow('ops')).toEqual(locked);
+
+    // The new owner now approves normally, without relying on the temporary host line.
+    const approved = await as(hardware, path, update, 'PUT', 5);
+    expect(approved.status).toBe(200);
+    expect(approved.json.changed).toEqual(['paths.protected']);
+    expect(approved.json.guarantees['human-gates-hardware']).toBe(true);
+    expect(await policyRow('ops')).toMatchObject({
+      version: 3, policy_json: canonicalJson(update.policy), previous_hash: locked.hash,
+      approver: 'human', changed_by: `owner:${hardware.fingerprint}`,
+    });
+  });
+
   it('protected applied without a human_only key is refused; with one, every guarantee but three holds once the checker reports', async () => {
     // No human key yet: the preset's human-only approver lists would open a gate no live
     // credential can satisfy (R-BTN-188).
@@ -194,20 +300,19 @@ describe('S-BTN-189 the repository policy', () => {
     await setHumanKeys(breakGlass);
     expect((await as(owner, '/v1/owner/ops/policy', { base_version: 1, preset: 'protected' }, 'PUT')).json.code).toBe('unsatisfiable-approvers');
     await addHumanOwner('ops');
-    // `protected-signed` (human_key: hardware) is refused while no owner's key meets hardware —
+    // `protected-hardware` (human_key: hardware) is refused while no owner's key meets hardware —
     // no FIDO attestation exists before B-136 (finding 2's other half).
-    expect((await as(owner, '/v1/owner/ops/policy', { base_version: 1, preset: 'protected-signed' }, 'PUT')).json.code).toBe('unsatisfiable-approvers');
+    expect((await as(owner, '/v1/owner/ops/policy', { base_version: 1, preset: 'protected-hardware' }, 'PUT')).json.code).toBe('unsatisfiable-approvers');
     // The protection checker's grant, made while the policy still admits owners (a grant is an
     // `approvers.members` action; under `protected` only a human key makes one).
     await makeChecker('ops');
     const applied = await as(human, '/v1/owner/ops/policy', { base_version: 1, preset: 'protected' }, 'PUT');
     expect(applied.status).toBe(200);
     expect(applied.json.changed).toContain('approvers.policy');
-    // Before any protection report, only trusted-domain-separate holds.
     expect(applied.json.guarantees['no-runner-lands']).toBe(false);
-    for (const g of ['control-paths-human', 'tickets-approved', 'independent-review', 'signed-authorship', 'board-from-trusted', 'human-gates', 'human-gates-hardware']) {
-      expect(applied.json.guarantees[g], g).toBe(false);
-    }
+    for (const g of ['control-paths-human', 'independent-review', 'board-from-trusted']) expect(applied.json.guarantees[g], g).toBe(true);
+    for (const g of ['human-gates', 'human-gates-hardware']) expect(applied.json.guarantees[g], g).toBe(false);
+    expect(applied.json.guarantees).not.toHaveProperty('signed-authorship');
     expect(applied.json.guarantees['trusted-domain-separate']).toBe(true);
 
     const read = await policyRead('ops', owner);
@@ -215,7 +320,7 @@ describe('S-BTN-189 the repository policy', () => {
     expect(read.json).toEqual({
       repository: 'ops', arena: 'ops', version: 2, hash: applied.json.hash,
       policy: JSON.parse((await policyRow('ops')).policy_json),
-      guarantees: applied.json.guarantees, floors: [], at: T0, valid_until: T0,
+      guarantees: applied.json.guarantees, floors: [], legacy_floors: [], at: T0, valid_until: T0,
     });
 
     // no-runner-lands holds only once the protection checker reports a match (R-BTN-180).
@@ -223,7 +328,7 @@ describe('S-BTN-189 the repository policy', () => {
     const after = await policyRead('ops', owner);
     expect(after.json.guarantees['no-runner-lands']).toBe(true);
     expect(after.json.guarantees['control-paths-human']).toBe(true);
-    expect(after.json.guarantees['tickets-approved']).toBe(true);
+    expect(after.json.guarantees['tickets-approved']).toBe(read.json.guarantees['tickets-approved']);
   });
 
   it('policy changes under approvers.policy: [human]: the owner key forbidden both ways, the human key accepted and logged', async () => {
@@ -237,8 +342,8 @@ describe('S-BTN-189 the repository policy', () => {
     expect((await keyCall(admin, '/v1/admin/repositories', { id: 'ops', sync_keys_add: [{ public_key: extra.publicKey, role: 'sync' }] })).json.code).toBe('forbidden');
     // Round 1, finding 13: loosening an R-BTN-66 setting needs approvers.policy (R-BTN-186
     // names `retry` flatly); the human key's change is accepted.
-    expect((await as(owner, '/v1/owner/ops/settings', { retry: { backoff_ms: [3_600_000], max_failed: 3 } }, 'PUT')).json.code).toBe('forbidden');
-    expect((await as(human, '/v1/owner/ops/settings', { retry: { backoff_ms: [3_600_000], max_failed: 3 } }, 'PUT')).status).toBe(200);
+    expect((await as(owner, '/v1/owner/ops/settings', { retry: { backoff: { first_s: 3600, factor: 1, cap_s: 3600 }, max_failed: 3 } }, 'PUT')).json.code).toBe('forbidden');
+    expect((await as(human, '/v1/owner/ops/settings', { retry: { backoff: { first_s: 3600, factor: 1, cap_s: 3600 }, max_failed: 3 } }, 'PUT')).status).toBe(200);
     expect((await as(owner, '/v1/owner/ops/settings', { api_keys: false }, 'PUT')).status).toBe(200);
     expect((await as(owner, '/v1/owner/ops/settings', { api_keys: true }, 'PUT')).json.code).toBe('forbidden');
     expect((await as(human, '/v1/owner/ops/settings', { api_keys: true }, 'PUT')).status).toBe(200);
@@ -306,7 +411,7 @@ describe('S-BTN-189 the repository policy', () => {
 
   it('claims keep leg_state but no longer carry policy hashes (S-BTN-190)', async () => {
     const current = await policyRow('docs');
-    expect((await as(owner, '/v1/owner/docs/policy', { base_version: current.version, policy: { ...JSON.parse(current.policy_json), leg_state: 'branch' } }, 'PUT')).status).toBe(200);
+    expect((await as(owner, '/v1/owner/docs/policy', { base_version: current.version, policy: { ...JSON.parse(current.policy_json), leg_state: 'branch' } }, 'PUT')).status).toBe(400);
     const w = await makeKey('ssh-ed25519', 'w');
     expect((await keyCall(owner, '/v1/owner/docs/grants', { public_key: w.publicKey, hostname: 'w-host', capabilities: ['agent-venue'] })).status).toBe(200);
     const secret = 'secret-w';
@@ -389,6 +494,29 @@ describe('S-BTN-189 the repository policy', () => {
 async function sha256Of(text: string) {
   const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function hardwareEnrollment() {
+  const hardware = await makeKey('sk-ecdsa-sha2-nistp256@openssh.com', 'hardware');
+  const msg = new TextEncoder().encode(hardware.publicKey);
+  const b64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
+  const decode = (value: string) => Uint8Array.from(atob(value.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+  const attester = SSH_KEYS['vm-p256'].privateJwk;
+  const { x, y } = hardware.privateJwk;
+  const pin = Uint8Array.of(4, ...decode(attester.x!), ...decode(attester.y!));
+  const rp = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('ssh:')));
+  const auth = Uint8Array.of(...rp, 0xc5, 0, 0, 0, 0, ...new Uint8Array(16), 0, 1, 0x42,
+    0xa5, 1, 2, 3, 0x26, 0x20, 1, 0x21, 0x58, 0x20, ...decode(x!), 0x22, 0x58, 0x20, ...decode(y!),
+    ...decode('oWtjcmVkUHJvdGVjdAM=')); // {"credProtect": 3}
+  const hash = crypto.getRandomValues(new Uint8Array(32));
+  const signingKey = await crypto.subtle.importKey('jwk', attester, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
+  const sig = new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, signingKey, Uint8Array.of(...auth, ...hash)));
+  const attestation = { attester: b64(pin), authenticator_data: b64(auth), client_data_hash: b64(hash), signature: b64(sig) };
+  const proof = b64(await sshsig(hardware, msg, 'baton-hardware-enrollment@1', 'sha512', { flags: 5 }));
+  const enroll = async (by: TestKey, overrides: Record<string, unknown> = {}) => as(by, '/v1/human-keys', {
+    public_key: hardware.publicKey, signature: b64(await sshsig(by, msg, 'baton-human-keys@1')), attestation, proof, ...overrides,
+  });
+  return { hardware, msg, b64, attestation, enroll };
 }
 
 /** Register `key` as a human-only key, signed by `by` (a live human_only key: the break-glass

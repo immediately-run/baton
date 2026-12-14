@@ -29,12 +29,6 @@ export const DISPATCH_WINDOW_MS = 30_000;
 export const DELIVERY_TTL_MS = 24 * 3_600_000;
 /** R-BTN-94: the interval between sync backstop dispatches. */
 export const SYNC_STALE_MS = 10 * 60_000;
-/** The mirror's commit identity (§12): its pushes are Baton's own work. */
-export const MIRROR_EMAIL = 'baton-mirror@immediately.run';
-
-export function isMirrorPush(d: Pick<Delivery, 'event' | 'pusher' | 'author_email'>, mirrorPusher: string | null): boolean {
-  return d.event === 'push' && !!mirrorPusher && d.pusher === mirrorPusher && d.author_email === MIRROR_EMAIL;
-}
 
 /** A send's stamp. */
 const STAMP_UPSERT = `INSERT INTO webhook_syncs (repository_id, last_dispatch_at) VALUES (?, ?)
@@ -266,7 +260,7 @@ function pickPush(payload: unknown): PushDelivery | undefined {
   return { ...base, commits: out, ...(incomplete || !out.some((c) => c.sha === after) ? { truncated: true } : {}) };
 }
 
-interface Registered { id: string; github: string; sync_workflow: string; mirror_workflow: string | null; mirror_pusher: string | null; forge_repo_id: string | null }
+interface Registered { id: string; github: string; sync_workflow: string; forge_repo_id: string | null }
 
 function namesHome(d: Delivery, r: Pick<Registered, 'github' | 'forge_repo_id'>): boolean {
   return r.forge_repo_id != null ? d.repository_id === r.forge_repo_id : d.repository.toLowerCase() === r.github.toLowerCase();
@@ -302,7 +296,7 @@ export class Webhooks {
   /** R-BTN-95 (S-BTN-56): a verified source can want only the home named in the route. */
   receiveNotification(repository: string, { forge, host, delivery: d }: ForgeNotification): void {
     const r = this.rows<Registered & { forge: string; web_base: string; legacy_webhook_path: number }>(
-      `SELECT github, forge, forge_repo_id, web_base, mirror_pusher, sync_workflow, mirror_workflow, legacy_webhook_path
+      `SELECT github, forge, forge_repo_id, web_base, sync_workflow, legacy_webhook_path
        FROM repositories WHERE id = ? AND retired_at IS NULL AND web_base IS NOT NULL`, repository)[0];
     if (!r) return;
     const homeHost = new URL(r.web_base).host;
@@ -315,7 +309,7 @@ export class Webhooks {
       repository, forge, d.repository_id).some((entry) => httpsAuthority(entry.host) === sourceHost)) return;
     // Namespace receipts by route and source; forge hosts can issue the same delivery id.
     if (!this.rememberDelivery(JSON.stringify([repository, forge, sourceHost, d.id]), this.c.now())) return;
-    if ((homeOrigin && isMirrorPush(d, r.mirror_pusher)) || (home && this.ownWorkflow(d, r))) return;
+    if (home && this.ownWorkflow(d, r)) return;
     if (forge === 'github' && d.event === 'pull_request' && d.merged !== true) return;
     this.c.want(repository);
   }
@@ -329,8 +323,7 @@ export class Webhooks {
     const now = this.c.now();
     if (!this.rememberDelivery(d.id, now)) return { outcome: 'duplicate' };
     // B-126 (R-BTN-194): the push's own record, kept for the 24 hours a sync needs to accept the
-    // head it moved — before anything drops the delivery as a duplicate of Baton's own work: a
-    // mirror push moves the default branch too, and its pusher is recorded like any other.
+    // head it moved.
     if (d.push) {
       this.c.store.exec('DELETE FROM push_deliveries WHERE received_at < ?', now - DELIVERY_TTL_MS);
       this.c.store.exec(
@@ -343,9 +336,9 @@ export class Webhooks {
     }
     const full = d.repository.toLowerCase();
     // The App serves github.com repositories alone (R-BTN-92, round 1 of R3-1262).
-    const registered = this.rows<Registered>(`SELECT id, github, forge_repo_id, mirror_pusher, sync_workflow, mirror_workflow FROM repositories
+    const registered = this.rows<Registered>(`SELECT id, github, forge_repo_id, sync_workflow FROM repositories
        WHERE retired_at IS NULL AND forge = ? AND lower(web_base) = ? || '/' || lower(github)`, DEFAULT_FORGE, FORGE_SHAPES[DEFAULT_FORGE].defaultOrigin);
-    if (registered.some((r) => namesHome(d, r) && (this.ownWorkflow(d, r) || isMirrorPush(d, r.mirror_pusher)))) return { outcome: 'own-work' };
+    if (registered.some((r) => namesHome(d, r) && this.ownWorkflow(d, r))) return { outcome: 'own-work' };
     // B-134's control: every push delivery — a duplicate was dropped above, Baton's own work
     // just before — is cross-checked against the claims open now, whatever repositories the
     // delivery's want ends up dispatching.
@@ -460,8 +453,8 @@ export class Webhooks {
     return at == null ? null : at + SYNC_STALE_MS + 1;
   }
 
-  private ownWorkflow(d: Delivery, r: Pick<Registered, 'sync_workflow' | 'mirror_workflow'>): boolean {
-    return d.event === 'workflow_run' && (d.workflow_path === r.sync_workflow || d.workflow_path === r.mirror_workflow);
+  private ownWorkflow(d: Delivery, r: Pick<Registered, 'sync_workflow'>): boolean {
+    return d.event === 'workflow_run' && d.workflow_path === r.sync_workflow;
   }
 
   /** The registered repositories whose tickets name `full` — their home, or their `repos:`:
@@ -502,14 +495,13 @@ export class Webhooks {
       WHERE d.trailing_at IS NOT NULL AND d.trailing_at <= ? ORDER BY r.id`, now);
     const dispatches: string[] = [];
     for (const { id, wanted, enrolled } of due) {
-      // Preserve the legacy enrolled clock. For other repositories, only attempts count.
-      if (wanted || enrolled) {
-        this.c.store.exec('UPDATE webhook_dispatch SET last_dispatch_at = ?, trailing_at = NULL WHERE repository_id = ?', now, id);
-        if (enrolled) this.c.store.exec(STAMP_UPDATE, now, id);
-      } else {
+      if (!wanted) {
         this.c.store.exec('UPDATE webhook_dispatch SET trailing_at = NULL WHERE repository_id = ?', id);
+        continue;
       }
-      if (wanted) dispatches.push(id);
+      this.c.store.exec('UPDATE webhook_dispatch SET last_dispatch_at = ?, trailing_at = NULL WHERE repository_id = ?', now, id);
+      if (enrolled) this.c.store.exec(STAMP_UPDATE, now, id);
+      dispatches.push(id);
     }
     return dispatches;
   }

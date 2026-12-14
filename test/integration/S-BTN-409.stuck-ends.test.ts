@@ -29,7 +29,8 @@ beforeEach(async () => {
 const waitsOn = (...tickets: string[]) => ({ depends_at: tickets.map((ticket) => ({ ticket, reached: ['merged'] })) });
 const needsYou = async (): Promise<Json> => (await readSession(f.cookie, '/v1/repositories/docs/needs-you')).json;
 const read = async (ticket: string): Promise<Json> => (await readAs(f.owner, `/v1/repositories/docs/tickets/${ticket}`)).json;
-const post = async () => expect((await f.git.post()).status).toBe(200);
+const post = async (...history: string[]) =>
+  expect((await (history.length ? f.git.postWithHistory(history) : f.git.post())).status).toBe(200);
 const hold = async (ticket: string, on: boolean) => {
   const res = await postSession(f.cookie, `/v1/ui/overrides/${encodeURIComponent(`docs:${ticket}`)}`, { hold: on });
   expect([res.status, res.json.code]).toEqual([200, undefined]);
@@ -51,7 +52,7 @@ describe('S-BTN-409 a wait reaches Needs you through its stuck end', () => {
     expect(a).toMatchObject({ state: 'blocked', stuck_on: [], waits_on: { count: 1, ids: ids('B') } });
     // B reaches its person's leg: its question lists A, and A names B.
     atDecide(f.git, 'B');
-    await post();
+    await post('B');
     n = await needsYou();
     expect(question(n, 'B')?.waiting).toEqual({ count: 1, ids: ids('A') });
     expect(question(n, 'A')).toBeUndefined();
@@ -65,7 +66,7 @@ describe('S-BTN-409 a wait reaches Needs you through its stuck end', () => {
     expect((await read('C')).stuck_on).toEqual(ids('B'));
     // The leg is answered and B moves on: nothing is left to list.
     f.git.place('B', placed('adjudicated', [...REVIEWED, ['decide', 'adjudicated']], [['merge', 'ready']]));
-    await post();
+    await post('B');
     n = await needsYou();
     expect([question(n, 'B'), n.conditions]).toEqual([undefined, []]);
     expect([(await read('A')).stuck_on, (await read('C')).stuck_on]).toEqual([[], []]);
@@ -74,7 +75,7 @@ describe('S-BTN-409 a wait reaches Needs you through its stuck end', () => {
   it('a chain stops at the nearest stuck end', async () => {
     f.git.add('A', waitsOn('M')).add('M', waitsOn('E'));
     atDecide(f.git, 'E');
-    await post();
+    await post('E');
     await hold('M', true);
     const n = await needsYou();
     expect(ofType(n, 'baton.dependents-on-hold', 'M')).toMatchObject({ disposition: 'notify', waiting: { count: 1, ids: ids('A') } });
@@ -86,7 +87,7 @@ describe('S-BTN-409 a wait reaches Needs you through its stuck end', () => {
   it('a ticket waiting on two stuck ends is listed under both', async () => {
     f.git.add('A', waitsOn('B', 'C')).add('C');
     atDecide(f.git, 'B');
-    await post();
+    await post('B');
     await hold('C', true);
     const n = await needsYou();
     expect(question(n, 'B')?.waiting).toEqual({ count: 1, ids: ids('A') });
@@ -147,7 +148,7 @@ describe('S-BTN-409 a wait reaches Needs you through its stuck end', () => {
     const waiters = Array.from({ length: 60 }, (_, i) => `W${String(i + 1).padStart(2, '0')}`);
     for (const w of waiters) f.git.add(w, waitsOn('B'));
     atDecide(f.git, 'B');
-    await post();
+    await post('B');
     const waiting = question(await needsYou(), 'B')!.waiting;
     expect([waiting.count, waiting.ids.length, waiting.truncated]).toEqual([60, 50, undefined]);
     expect(waiting.ids).toEqual(ids(...waiters.slice(0, 50)));
@@ -157,7 +158,7 @@ describe('S-BTN-409 a wait reaches Needs you through its stuck end', () => {
   it('a withdrawn target: the waiting ticket is recorded baton.prerequisite-unmet and waits on nothing', async () => {
     f.git.add('A', waitsOn('B'));
     atDecide(f.git, 'B');
-    await post();
+    await post('B');
     expect(question(await needsYou(), 'B')?.waiting).toEqual({ count: 1, ids: ids('A') });
     f.git.close('B', 'withdrawn');
     await post();

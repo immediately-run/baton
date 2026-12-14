@@ -5,11 +5,11 @@
 // ~700 ended claims, 300 reaped runner sessions, 3,000 events, 600 snapshots, 300 purged
 // tickets) every statement a tick runs is captured from the store and explained: none scans a
 // growing table, and the named lookups search their index. On the Cloudflare host the tick's
-// rows_read (`SqlStorageCursor.rowsRead`) is at most 100. The liveness rewrite (`last_seen_at +
+// rows_read (`SqlStorageCursor.rowsRead`) is at most 105. The liveness rewrite (`last_seen_at +
 // lease_timeout_ms > now`, R-BTN-9 and R-BTN-19's fencing) is S-BTN-2's and the alarm-reaper
 // scenarios'; the two edges of the lease are checked here too. Runs on both hosts.
 import { describe, it, expect, afterEach, beforeEach } from 'vitest';
-import { Git, HOST, cutover, register, rows, setClock, setMirrorAckedIn, tick, withCore } from '../helpers';
+import { Git, HOST, cutover, register, rows, setClock, tick, withCore } from '../helpers';
 import type { Ports } from '../../src/core/ports';
 
 const T0 = Date.parse('2026-11-15T12:00:00Z');
@@ -111,12 +111,11 @@ beforeEach(async () => {
   await cutover();
   runner = await register('vm-a');
   await productionSized(runner.id);
-  // Exercise the event lookup with an opted-in archive and a caught-up mirror.
+  // Exercise the event lookup with an opted-in archive.
   await withCore((c) => {
     (c as unknown as { ports: Ports }).ports.archiveEvents = async () => {
       throw new Error('no events should be old enough to archive');
     };
-    setMirrorAckedIn(c.store, 'docs', 'max');
   });
   // The first ticks do their one-off work: the stalled five are raised, the live set recounted.
   await setClock(T0 + 60_000);
@@ -150,15 +149,21 @@ describe('B-236 the alarm reads through indexes', () => {
     }
   });
 
-  it.runIf(HOST === 'cloudflare')("a tick's rows_read is at most 101 on a production-sized state", async () => {
+  it.runIf(HOST === 'cloudflare')("a tick's rows_read is at most 105 on a production-sized state", async () => {
     await setClock(T0 + 180_000);
     const log = await capture(() => tick());
-    const queue = (sql: string) => /queue_claim_observations|queue_refusals|runner_starvation|baton\.no-runner|baton\.unclaimable/.test(sql);
-    const read = log.filter((l) => !queue(l.sql)).reduce((n, l) => n + (l.cursor.rowsRead ?? 0), 0);
+    const queue = (sql: string) => /queue_claim_observations|queue_refusals|queue_health_episodes|baton\.queue-health/.test(sql);
+    const lapse = (sql: string) => /FROM attestations WHERE lapses_at/.test(sql);
+    const read = log.filter((l) => !queue(l.sql) && !lapse(l.sql)).reduce((n, l) => n + (l.cursor.rowsRead ?? 0), 0);
+    const lapseReads = log.filter((l) => lapse(l.sql)).reduce((n, l) => n + (l.cursor.rowsRead ?? 0), 0);
     const queueReads = log.filter((l) => queue(l.sql)).reduce((n, l) => n + (l.cursor.rowsRead ?? 0), 0);
     const top = log.filter((l) => (l.cursor.rowsRead ?? 0) > 0).map((l) => `${l.cursor.rowsRead} ${l.sql.replace(/\s+/g, ' ').slice(0, 220)}`);
-    // The R-BTN-10 overdue-end range adds one index probe when nothing is due.
-    expect(read, top.join('\n')).toBeLessThanOrEqual(101);
+    // The R-BTN-10 overdue-end range adds one index probe when nothing is due; B-597 adds three
+    // for the empty native and projected floor indexes and the repository lookup; and the
+    // R-BTN-372 session-lapse range (`claims_session_lease`) one more.
+    expect(read, top.join('\n')).toBeLessThanOrEqual(105);
+    // R-BTN-181 adds at most two index probes: due work evidence and the next deadline.
+    expect(lapseReads, top.join('\n')).toBeLessThanOrEqual(2);
     // Queue-health reconciliation has a separate steady-state budget: no evidence and a live fleet.
     expect(queueReads, top.join('\n')).toBeLessThanOrEqual(15);
   });

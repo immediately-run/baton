@@ -1,3 +1,4 @@
+import { validRequirement } from './attestationRequirements';
 // course.ts — the course file's schema and graph rules (BATON_SPEC §2e R-BTN-69; contracts
 // R-BTN-82, R-BTN-84; bounds R-BTN-79, R-BTN-90; renames R-BTN-64; labels §10.4). Pure, importing
 // only the pure text.ts, so the course test kit (R3-1248) runs the very function Baton runs on
@@ -13,7 +14,8 @@ export type CourseRule =
   | 'unbounded-cycle' | 'input' | 'bound' | 'renamed-from' | 'required-bar' | 'no-chain-from' | 'entry' | 'schema' | 'role-in-roles' | 'starts-from'
   | 'policy' // §12.8 (B-145, R-BTN-181): the repository policy the snapshot is judged against
   | 'conditions' | 'autonomous' // R-BTN-160 (B-234): declared condition types, and a leg's `autonomous`
-  | 'spawns'; // R-BTN-111 (B-52): a leg's declaration of the children it files
+  | 'spawns' // R-BTN-111 (B-52): a leg's declaration of the children it files
+  | 'operator-legs'; // R-BTN-121 (B-329): the legs a person works
 
 export interface CourseViolation {
   rule: CourseRule;
@@ -24,11 +26,13 @@ export interface CourseViolation {
 
 import { isFreeText } from './text';
 import { OUTPUTS_MAX } from './contractPointers';
-import { compilePattern, parseSchemaId } from '../shared/schema.mjs';
+import { parseCapabilityTypes, type ParsedCapabilityTypes } from './capabilityTypes';
+import { parseSchemaId } from '../shared/schema.mjs';
 import { requirementKeys, requirementOf } from './ticketRequirement';
 import { ROLES } from '../shared/vocabulary.mjs';
 import { CONDITION_TYPE, CONDITION_TYPE_MAX, RESTART_ID, RESTARTS_MAX, barredFromAutonomous, declaredConditions, dispositionOf, type ConditionDeclaration, type Disposition } from './conditionTypes';
-import { TICKET_DEPENDENCY_SCHEMA } from './decisionTypes';
+import { DECISION_ID, TICKET_DEPENDENCY_SCHEMA } from './decisionTypes';
+import { operatorLegFault } from './graph';
 
 /** R-BTN-121, R-BTN-157: the names a vocabulary expansion already means — a vocabulary role, the
  *  built-in literal `human-operator`, and `none`, which every runner holds. Review round 7,
@@ -51,7 +55,6 @@ const COURSE_STATIONS_MAX = 100;
 const COURSE_LEGS_MAX = 200;
 /** A type's `values` pattern (R-BTN-121): printable ASCII, bounded — the full engine check is
  * B-10's acceptance of a leg's names; this one only bounds what is stored and printed. */
-const VALUES_PATTERN = /^[\x20-\x7e]{1,256}$/;
 const COURSE_LIST_MAX = 64;
 
 /** The most violations a result holds: enough to fix a file from, small enough for a Needs
@@ -59,7 +62,7 @@ const COURSE_LIST_MAX = 64;
  *  hostile file's thousand faults cost no more memory than a hundred. */
 const COURSE_VIOLATIONS_MAX = 100;
 const TOP_KEYS = new Set(['start', 'start_leg', 'end', 'short_waits', 'stations', 'legs', 'capability_roles', 'capability_types', 'starts_from', 'test_script',
-  'conditions']);
+  'conditions', 'operator_legs']);
 /** R-BTN-131 (B-98): the one way a course is entered that is not a hand-filed ticket —
  *  `starts_from: request`, which `baton request` reads before it files the ticket that starts the
  *  course. A closed set: anything else is a file Baton would record and never act on. */
@@ -67,7 +70,7 @@ const STARTS_FROM = new Set(['request']);
 const STATION_KEYS = new Set(['label', 'renamed_from', 'entry']);
 const ENTRY_KEYS = new Set(['output', 'schema']);
 const LEG_KEYS = new Set(['from', 'to', 'label', 'max_runs', 'max_duration', 'max_queue', 'version', 'inputs', 'outputs', 'replay_safe', 'renamed_from',
-  'no_chain_from', 'isolation', 'requires', 'kind', 'asks', 'answer_source', 'expires', 'conditions', 'autonomous', 'spawns', 'reads_only', 'trusted', 'arrives', 'reconciles', 'passes', 'suspend_output']);
+  'no_chain_from', 'isolation', 'requires', 'kind', 'asks', 'answer_source', 'expires', 'conditions', 'autonomous', 'spawns', 'reads_only', 'approves', 'trusted', 'arrives', 'reconciles', 'passes', 'suspend_output', 'options', 'question_from', 'needs_person', 'drawn_as', 'sessions']);
 export const FACT_KINDS = ['pr-opened', 'pr-verdict', 'pr-pushed', 'pr-merged'] as const;
 export type Verdict = 'approve' | 'changes';
 export interface FactArrival {
@@ -88,12 +91,12 @@ const EXPIRES_KEYS = new Set(['after_s', 'reached']);
 /** 30 days in seconds: `expires.after_s`'s upper bound. */
 const EXPIRES_AFTER_MAX = 30 * 86_400;
 /** R-BTN-120: the prerequisite kinds a course leg declares. */
-const REQUIRES_KEYS = new Set(['capabilities', 'tickets']);
+const REQUIRES_KEYS = new Set(['capabilities', 'tickets', 'attestations']);
 export const RESOURCE_NAME = /^[a-z][a-z0-9:._/-]{0,79}$/;
 /** A capability name: a vocabulary name (`create-pr`) or a namespaced one (`vpn:corp`). */
 const CAPABILITY = /^[A-Za-z][A-Za-z0-9._:-]{0,63}$/;
 const INPUT_KEYS = new Set(['from', 'accepts', 'required']);
-const OUTPUT_KEYS = new Set(['schema']);
+const OUTPUT_KEYS = new Set(['schema', 'required']);
 /** R-BTN-111 (B-52): what a leg's `spawns` holds — the courses of the children it files (one
  *  id, a list, or `"*"` for any course the repository lists other than its own), what it
  *  `provides` for their start entries, and their `lifetime` (R-BTN-168: `parent` or `station` —
@@ -121,7 +124,7 @@ const own = (o: Record<string, unknown>, k: string) => Object.prototype.hasOwnPr
  * every cycle contains a leg with `max_runs`, `start_leg` leaves `start`, and every
  * `inputs.from` names a leg and one of its outputs.
  */
-export function validateCourse(json: unknown): CourseViolation[] {
+export function validateCourse(json: unknown, arena?: ParsedCapabilityTypes): CourseViolation[] {
   const out: CourseViolation[] = [];
   const add = (rule: CourseRule, path: string, message: string) => {
     out.push({ rule, path, message });
@@ -135,31 +138,16 @@ export function validateCourse(json: unknown): CourseViolation[] {
     return out;
   }
   for (const k of Object.keys(json)) if (!TOP_KEYS.has(k)) add('unknown-key', k, `unknown key "${k}"`);
-  // R-BTN-121 (B-106's slice): a course's `capability_types` — the types its capabilities are of,
-  // each with a one-line description and the pattern a value matches (R-BTN-108's engine). Stored
-  // verbatim in the registry for what names a thing shared across repositories (R-BTN-178's
-  // confirm print); checking a leg's names against them is B-10's acceptance, not this one.
-  const valueMatches = new Map<string, ReturnType<typeof compilePattern>>();
-  if ('capability_types' in json) {
-    const types = json.capability_types;
-    if (!isObject(types)) add('shape', 'capability_types', 'capability_types is an object of type declarations');
-    else if (Object.keys(types).length > COURSE_LIST_MAX) add('shape', 'capability_types', `at most ${COURSE_LIST_MAX} capability types`);
-    else for (const [type, def] of Object.entries(types)) {
-      if (!/^[a-z][a-z0-9-]{0,31}$/.test(type) || type === 'runner' || type === 'human-operator') {
-        add('shape', `capability_types.${type}`, 'a type id matches ^[a-z][a-z0-9-]{0,31}$ and is neither "runner" nor "human-operator" (R-BTN-121)');
-        continue;
-      }
-      if (!isObject(def) || typeof def.description !== 'string' || def.description.length < 1 || def.description.length > 200
-        || typeof def.values !== 'string' || def.values.length > 256 || !VALUES_PATTERN.test(def.values)) {
-        add('shape', `capability_types.${type}`, 'a type is {description: 1-200 chars, values: a pattern of at most 256 chars} (R-BTN-121)');
-      } else if (own(def, 'from') && def.from !== 'executor') {
-        add('shape', `capability_types.${type}.from`, 'from, when given, is "executor" (R-BTN-121)');
-      } else {
-        try { valueMatches.set(type, compilePattern(def.values)); }
-        catch { add('shape', `capability_types.${type}.values`, 'must be a valid capability value pattern'); }
+  const local = 'capability_types' in json ? parseCapabilityTypes(json.capability_types) : undefined;
+  if (local) {
+    out.push(...local.violations);
+    if (arena) for (const [type, def] of Object.entries(local.definitions)) {
+      if (JSON.stringify(def) !== JSON.stringify(arena.definitions[type])) {
+        add('shape', `capability_types.${type}`, `"${type}" differs from the arena declaration (R-BTN-121)`);
       }
     }
   }
+  const typePatterns = (arena ?? local)?.valueMatches;
   // R-BTN-120, R-BTN-121: a course's capability roles — named capability lists a leg's
   // `requires.capabilities` may name; `graphOf` expands them (`legCapabilities`), so rule 4, the
   // candidate query and the runner's never-eligible line all compare capabilities.
@@ -342,7 +330,7 @@ export function validateCourse(json: unknown): CourseViolation[] {
         }
       }
     }
-    edges.set(id, { from, to, bounded: 'max_runs' in l });
+    edges.set(id, { from, to, bounded: 'max_runs' in l || (l.kind === 'person' && l.answer_source === 'person' && !('expires' in l)) });
 
     if ('max_runs' in l && !(isInt(l.max_runs) && l.max_runs >= 1)) add('bound', `${at}.max_runs`, 'max_runs is an integer of at least 1');
     if ('max_duration' in l && !(isInt(l.max_duration) && l.max_duration >= 60 && l.max_duration <= 604_800)) add('bound', `${at}.max_duration`, 'max_duration is an integer from 60 to 604800 seconds');
@@ -364,6 +352,9 @@ export function validateCourse(json: unknown): CourseViolation[] {
       if (!isObject(r)) add('shape', `${at}.requires`, 'requires is an object of prerequisites');
       else {
         for (const k of Object.keys(r)) if (!REQUIRES_KEYS.has(k)) add('unknown-key', `${at}.requires.${k}`, `unknown key "${k}"`);
+        if ('attestations' in r && (!Array.isArray(r.attestations) || r.attestations.length > COURSE_LIST_MAX || !r.attestations.every((entry) => validRequirement(entry, l.trusted === true)))) {
+          add('shape', `${at}.requires.attestations`, 'must be bounded work requirements; trusted legs may not use advice or missing: allow (R-BTN-181)');
+        }
         if ('capabilities' in r) capabilityList(r.capabilities, `${at}.requires.capabilities`, 'a leg');
         if ('tickets' in r) {
           if (!Array.isArray(r.tickets) || r.tickets.length > COURSE_LIST_MAX) add('shape', `${at}.requires.tickets`, 'must be a bounded list of ticket prerequisites');
@@ -416,6 +407,24 @@ export function validateCourse(json: unknown): CourseViolation[] {
     // `expires`. `asks` and `expires` sit only on a person's leg; a person's leg names who
     // answers. A `call` leg is not built, so any other kind is refused.
     const person = l.kind === 'person';
+    if ('drawn_as' in l) {
+      const path = `${at}.drawn_as`;
+      if (l.drawn_as !== 'forward' && l.drawn_as !== 'check') {
+        add('shape', path, `${path}: expected "forward" or "check" (R-BTN-69)`);
+      } else if (l.drawn_as === 'check') {
+        if (person || 'arrives' in l || 'reconciles' in l) {
+          add('shape', path, `${path}: check is not allowed on a person, fact or reconcile leg (R-BTN-69)`);
+        } else if (!from.every((station) => to.includes(station))) {
+          add('shape', path, `${path}: check requires every from station in to (R-BTN-69)`);
+        }
+      }
+    }
+    if ('needs_person' in l) {
+      const target = typeof l.needs_person === 'string' && isLeg.has(l.needs_person) ? legs![l.needs_person] : null;
+      if (person || 'arrives' in l || !isObject(target) || target.kind !== 'person') {
+        add('shape', `${at}.needs_person`, 'needs_person on a runner leg names a person leg of the same course (R-BTN-195)');
+      }
+    }
     if ('suspend_output' in l) {
       const output = l.suspend_output;
       if (person || 'arrives' in l || 'reconciles' in l || l.autonomous === true || !isObject(output)
@@ -428,6 +437,43 @@ export function validateCourse(json: unknown): CourseViolation[] {
     if (person && !('asks' in l)) add('shape', `${at}.asks`, 'a person leg says who answers: asks is required on kind: person (R-BTN-116)');
     if ('asks' in l && !person) add('shape', `${at}.asks`, 'asks sits only on a kind: person leg (R-BTN-116)');
     if ('answer_source' in l && (!person || l.answer_source !== 'person')) add('shape', `${at}.answer_source`, 'only a person leg may set answer_source: person (R-BTN-116)');
+    const options = new Set<string>();
+    if ('options' in l) {
+      if (!person || !Array.isArray(l.options) || !l.options.length || l.options.length > COURSE_LIST_MAX) {
+        add('shape', `${at}.options`, 'options is a nonempty bounded list on a person leg');
+      } else for (const [i, o] of l.options.entries()) {
+        const path = `${at}.options.${i}`;
+        if (!isObject(o) || Object.keys(o).some((k) => !['id', 'reached', 'grants'].includes(k)) || typeof o.id !== 'string'
+          || !DECISION_ID.test(o.id) || o.id.startsWith('baton.') || options.has(o.id) || typeof o.reached !== 'string' || !to.includes(o.reached)) {
+          add('shape', path, 'option needs a unique decision id and an outcome in to');
+          continue;
+        }
+        options.add(o.id);
+        if ('grants' in o && (!Array.isArray(o.grants) || o.grants.length > COURSE_LIST_MAX || new Set(o.grants).size !== o.grants.length
+          || !o.grants.every((name) => {
+            const target = typeof name === 'string' && legs && own(legs, name) ? legs[name] : null;
+            return isObject(target) && target.kind !== 'person' && !('arrives' in target);
+          }))) {
+          add('shape', `${path}.grants`, 'grants names distinct runner legs of this course');
+        }
+      }
+    }
+    if ('question_from' in l) {
+      if (!person || !Array.isArray(l.question_from) || l.question_from.length > COURSE_LIST_MAX) {
+        add('shape', `${at}.question_from`, 'question_from is a bounded list on a person leg');
+      } else for (const [i, source] of l.question_from.entries()) {
+        const producer = isObject(source) && typeof source.leg === 'string' && legs && own(legs, source.leg) ? legs[source.leg] : null;
+        if (!isObject(source) || Object.keys(source).some((k) => !['leg', 'output', 'option', 'scoped_option'].includes(k))
+          || ('leg' in source && (!isObject(producer) || producer.kind === 'person' || 'arrives' in producer))
+          || typeof source.output !== 'string' || !NAME.test(source.output)
+          || ('scoped_option' in source && (!producer || l.answer_source !== 'person' || 'option' in source
+            || typeof source.scoped_option !== 'string' || !options.has(source.scoped_option)))
+          || ('option' in source && (typeof source.option !== 'string' || source.option.length > 62 || !options.has(source.option)
+            || [1, 2, 3, 4].some((i) => options.has(`${source.option}-${i}`))))) {
+          add('shape', `${at}.question_from.${i}`, 'name a producing runner leg and output, with a declared replacement or direct-answer scoped option if needed');
+        }
+      }
+    }
     if ('expires' in l) {
       const e = l.expires;
       const at2 = `${at}.expires`;
@@ -471,6 +517,9 @@ export function validateCourse(json: unknown): CourseViolation[] {
     // itself to. R-BTN-69's clause reads on the field's presence, `false` included: a leg that
     // is not autonomous says nothing, so `autonomous: false` beside a barred type or on a
     // person leg is the same broken promise, refused as such.
+    if ('approves' in l && (l.reads_only !== true || (l.approves !== true && (typeof l.approves !== 'string' || !(Array.isArray(l.to) ? l.to : [l.to]).includes(l.approves))))) {
+      add('shape', `${at}.approves`, 'must select an outcome of a reads_only leg (R-BTN-183)');
+    }
     if ('reads_only' in l && (typeof l.reads_only !== 'boolean' || l.kind === 'person' || 'arrives' in l)) {
       add('shape', `${at}.reads_only`, 'reads_only is a boolean on a runner leg (R-BTN-183)');
     }
@@ -478,6 +527,13 @@ export function validateCourse(json: unknown): CourseViolation[] {
       add('shape', `${at}.trusted`, 'trusted is a boolean on a runner leg (R-BTN-107)');
     }
     if ('autonomous' in l && typeof l.autonomous !== 'boolean') add('bound', `${at}.autonomous`, 'autonomous is true or false (R-BTN-195)');
+    // R-BTN-372 (R-BTN-69): `"sessions": "allow"` — a person's session may claim the leg. A
+    // runner leg's alone, and never a trusted leg's nor one whose floor is a session of its own.
+    if ('sessions' in l && (l.sessions !== 'allow' || l.kind === 'person' || 'arrives' in l)) {
+      add('shape', `${at}.sessions`, 'sessions is "allow" on a runner leg (R-BTN-372)');
+    } else if (l.sessions === 'allow' && (l.trusted === true || l.isolation === 'session')) {
+      add('bound', `${at}.sessions`, 'a trusted leg or one with "isolation": "session" admits no session claim (R-BTN-372)');
+    }
     // B-433 (R-BTN-131): a leg's blind passes, made in parallel inside its one run and session,
     // then merged — `{count: 2..4, on: first-run | every-run}`. A person's leg runs no agent.
     if ('passes' in l) {
@@ -516,6 +572,7 @@ export function validateCourse(json: unknown): CourseViolation[] {
         // R-BTN-108: a named schema `<id>@<version>`. The legacy relative-path window is closed
         // (history, Migrations: Legacy schema forms, deleted with it): a path is a shape
         // violation like any other non-id string, and the kit names the id to write in its place.
+        if ('required' in o && typeof o.required !== 'boolean') add('shape', `${op}.required`, 'required is a boolean');
         if (!parseSchemaId(o.schema)) add('shape', `${op}.schema`, 'a schema is <id>@<version> (R-BTN-108)');
       }
     }
@@ -532,13 +589,13 @@ export function validateCourse(json: unknown): CourseViolation[] {
     // and a list that is fine element by element reports nothing.
     for (const [i, x] of v.entries()) {
       if (typeof x !== 'string' || !CAPABILITY.test(x)) add('shape', `${path}.${i}`, `${what}: "${String(x)}" is not a capability name (${CAPABILITY.source})`);
-      else if ('capability_types' in (json as object)) {
+      else if (typePatterns) {
         const roles = (json as Record<string, unknown>).capability_roles;
         if (what === 'a leg' && isObject(roles) && own(roles, x)) continue;
         const colon = x.indexOf(':');
         const type = x.slice(0, colon);
         const value = x.slice(colon + 1);
-        if (x !== 'human-operator' && !(colon > 0 && (type === 'runner' || (valueMatches.get(type)?.(value) ?? type === 'credential')))) {
+        if (x !== 'human-operator' && !(arena && colon < 0) && !(colon > 0 && (type === 'runner' || (typePatterns.get(type)?.(value) ?? (type === 'credential' && !arena))))) {
           add('shape', `${path}.${i}`, `"${x}" is not a capability of a declared or built-in type (R-BTN-121)`);
         }
       }
@@ -573,6 +630,20 @@ export function validateCourse(json: unknown): CourseViolation[] {
     if (leg === null && nullable && ends?.includes(station)) continue;
     if (typeof leg !== 'string' || special.has(leg) || !edges.get(leg)?.from.includes(station)) {
       add('shape', path, `next must name an ordinary leg leaving ${station}${nullable ? ', or null at an end' : ''}`);
+    }
+  }
+  // R-BTN-121 (B-329): the runner legs a person works, where a ticket's `human-operator` counts.
+  // Each is a leg `operatorLegFault` passes; `[]` names none. Absent, the start leg is the
+  // course's operator leg when it qualifies, which needs no check here.
+  if ('operator_legs' in json) {
+    const named = json.operator_legs;
+    if (!Array.isArray(named) || named.length > COURSE_LIST_MAX || !named.every((x) => typeof x === 'string')) {
+      add('shape', 'operator_legs', `operator_legs is a list of at most ${COURSE_LIST_MAX} leg names`);
+    } else {
+      for (const [i, leg] of (named as string[]).entries()) {
+        const fault = operatorLegFault(json, leg);
+        if (fault) add('operator-legs', `operator_legs.${i}`, `"${leg}" ${fault}: an operator leg is a runner leg a person works (R-BTN-121)`);
+      }
     }
   }
   // R-BTN-131 (B-98): how the course is entered — `request`, filed by `baton request`, which
@@ -668,8 +739,8 @@ export function validateCourse(json: unknown): CourseViolation[] {
     for (const [id, { from }] of edges) for (const f of from) if (isEnd.has(f)) add('terminal', `legs.${id}.from`, `"${f}" is an end station: no leg leaves it`);
   }
 
-  // Every cycle contains a leg with max_runs: exactly when the graph of the unbounded legs
-  // alone has no cycle. One violation per strongly connected component of it that loops.
+  // Every cycle contains a capped leg or waits for a direct human answer (R-BTN-69).
+  // The graph of the remaining legs alone must be acyclic.
   // The graph is kept as station pairs (at most stations², whatever the legs), never per leg.
   const loose = new Map<string, Set<string>>(stationIds.map((s) => [s, new Set()]));
   for (const { from, to, bounded } of edges.values()) if (!bounded) for (const f of from) for (const t of to) loose.get(f)!.add(t);
@@ -691,7 +762,7 @@ export function validateCourse(json: unknown): CourseViolation[] {
   }
   for (const legsHere of legsIn.values()) {
     const names = legsHere.sort();
-    add('unbounded-cycle', `legs.${names[0]}`, `the legs ${names.map((n) => `"${n}"`).join(', ')} form a cycle with no max_runs`);
+    add('unbounded-cycle', `legs.${names[0]}`, `the legs ${names.map((n) => `"${n}"`).join(', ')} form a cycle with no max_runs or non-expiring direct-answer person leg`);
   }
 
   return finish(out);

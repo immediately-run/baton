@@ -212,7 +212,9 @@ describe('the local host', () => {
       expect(big).not.toBeNull();
       if (big) {
         expect(big.status).toBe(400);
-        expect(await big.json()).toMatchObject({ ok: false, code: 'invalid-params' });
+        expect(await big.json()).toEqual({ ok: false, code: 'invalid-params', message: `the body is larger than ${MAX_BODY} bytes`,
+          class: 'invalid', reason: 'invalid-params' });
+        expect(big.headers.get(VERSIONS_HEADER)).toBe(clientVersionsValue(servedClientVersions(inject('localConfig'))));
         for (const [k, v] of Object.entries(SECURITY_HEADERS)) expect(big.headers.get(k)).toBe(v);
       }
       expect(await ok.json()).toMatchObject({ runner_id: 1, mode: { docs: 'cut-over' } });
@@ -306,6 +308,19 @@ describe('a local start', () => {
       chmodSync(secret, 0o600);
       chmodSync(dir, 0o720);
       await expect(main(['--db', db, option, secret])).rejects.toThrow(/secret directory/);
+      expect(existsSync(db)).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects a malformed --cursor-key before opening the database', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-cursor-fixture-'));
+    const secret = join(dir, 'cursor');
+    const db = join(dir, 'database');
+    try {
+      writeFileSync(secret, 'invalid-key-fixture\n', { mode: 0o600 });
+      await expect(main(['--db', db, '--cursor-key', secret])).rejects.toThrow(/^CursorKey must be 64 lowercase hex characters$/);
       expect(existsSync(db)).toBe(false);
     } finally {
       rmSync(dir, { recursive: true, force: true });

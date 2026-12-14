@@ -39,8 +39,6 @@ export interface BuiltIn {
   reads: 'prs' | 'markers';
   stations: (ctx: StationCtx) => StationsResult;
   legs: Record<string, LegStub>;
-  /** The skill a `courses` entry names (R-BTN-51). */
-  skill: string;
 }
 
 /** The `bug-report` course (R-BTN-131), from the docs `bug-report` skill: trace a reported
@@ -187,8 +185,10 @@ const ADJUDICATE: AgentLeg = { ask: { name: 'adjudication', values: ['merge', 'o
 const CREATE_PR: BuiltIn = {
   id: 'create-pr',
   // 6: B-429's inference needs. A runner without `executor.provides` is refused rule 4 by them, so
-  // min_runner_version stays 3 (B-311's reconcile leg).
-  version: 6,
+  // min_runner_version stays 3 (B-311's reconcile leg). 7: B-529's test waivers. 8: B-329's
+  // operator legs, implement and fix, each admitting a person's session claim; a runner reads
+  // neither key, so it stays 3.
+  version: 8,
   summary: 'implement a ticket in a PR, gate every review round behind its tests, review it in up to three blind rounds, fix, hand the third round\'s blockers to the owner, merge',
   course: CREATE_PR_COURSE,
   reads: 'prs',
@@ -214,7 +214,7 @@ const CREATE_PR: BuiltIn = {
     // there rather than spend a fix the owner has not asked for (round 1, finding 6).
     review: { ask: { ...VERDICT, values: [...VERDICT.values, 'owner'] }, positions: {
       approve: { reached: 'reviewed', next: 'merge' },
-      owner: { reached: 'reviewed', next: 'fix', suspend: true },
+      owner: { reached: 'reviewed', next: 'decide', suspend: true },
       changes: { reached: 'reviewed', next: 'fix', atRun: {
         min: 'review-limit',
         position: { reached: 'reviewed', next: 'adjudicate', suspend: true },
@@ -238,10 +238,8 @@ const CREATE_PR: BuiltIn = {
     // merged, none open. On 2026-11-23 B-259's merge agent rightly refused PR #357 over red CI and
     // exited 0; the leg said `merged` and Baton ended the claim done with the PR open.
     merge: { position: { reached: 'merged', next: null }, verify: 'merged' },
-    archive: { position: { reached: 'archived', next: null }, archive: true },
     reconcile: { reconcile: true },
   },
-  skill: 'baton-create-pr',
 };
 
 export const BUILT_INS: BuiltIn[] = [
@@ -262,7 +260,6 @@ export const BUILT_INS: BuiltIn[] = [
       reconcile: { reconcile: true },
       conclude: { position: { reached: 'concluded', next: null } },
     },
-    skill: 'baton-review-pr',
   },
   {
     id: 'bug-report',
@@ -281,7 +278,6 @@ export const BUILT_INS: BuiltIn[] = [
       fold: { position: { reached: 'folded', next: 'prevent' } },
       prevent: { position: { reached: 'closed', next: null } },
     },
-    skill: 'baton-bug-report',
   },
   {
     id: 'draft-ticket',
@@ -294,7 +290,6 @@ export const BUILT_INS: BuiltIn[] = [
       draft: { position: { reached: 'drafted', next: 'check' } },
       check: { position: { reached: 'filed', next: null } },
     },
-    skill: 'baton-draft-ticket',
   },
   {
     id: 'decision',
@@ -308,7 +303,6 @@ export const BUILT_INS: BuiltIn[] = [
       prepare: { position: { suspend: true, reached: 'asked', next: 'carry-out' } },
       'carry-out': { position: { reached: 'decided', next: null } },
     },
-    skill: 'baton-decision',
   },
   {
     id: 'build-app',
@@ -330,7 +324,6 @@ export const BUILT_INS: BuiltIn[] = [
         building: { reached: 'building', next: 'verify', suspend: true },
       } },
     },
-    skill: 'baton-build-app',
   },
   {
     id: 'create-spec',
@@ -358,7 +351,6 @@ export const BUILT_INS: BuiltIn[] = [
       merge: { position: { reached: 'merged', next: null } },
       reconcile: { reconcile: true },
     },
-    skill: 'baton-create-spec',
   },
   {
     id: 'spec-to-tickets',
@@ -371,7 +363,6 @@ export const BUILT_INS: BuiltIn[] = [
       check: { position: { reached: 'checked', next: 'file' } },
       file: { position: { reached: 'filed', next: null } },
     },
-    skill: 'baton-spec-to-tickets',
   },
 ];
 

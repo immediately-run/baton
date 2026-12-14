@@ -54,7 +54,7 @@ rest of this page describes them as the spec does.
 | Handoff, `gt prime`, seance (asking a predecessor session) | The hand-off document (R-BTN-44), the context refresh (R-BTN-123), the resume record (§6.11), transcript pointers (§6.8), a leg's session link (R-BTN-113) | Asking a predecessor is reserved for a course's leg, not built. |
 | Scheduler `max_polecats` | Resource instances and readings (R-BTN-76, R-BTN-101), owner bars (R-BTN-67), `max_queue` (R-BTN-79) | Baton's limits are per account or resource, not one number. |
 | `gt feed`, problems view, dashboard | The dashboard (§14), `baton leg log -f` (R-BTN-128) | |
-| Verification gates in the Refinery | The review gate as course legs; check courses (R-BTN-114) | |
+| Verification gates in the Refinery | Review and test legs in the standard PR course | Required forge checks are configured and enforced on the forge; Baton does not publish check conclusions. |
 | Wasteland (towns federated over DoltHub) | None | |
 
 ## What Gas Town gives that Baton does not
@@ -89,14 +89,15 @@ rest of this page describes them as the spec does.
    Town's agents coordinate by convention and supervision.
 2. **Any machine, any cloud.** Workers on laptops, VMs and cloud sessions share one Baton over
    signed HTTP (R-BTN-13, R-BTN-107). Gas Town's roles run as tmux sessions on one host.
-3. **Git is the truth.** Everything a ticket is, is in git; a person or another tool moving it
-   is simply seen by the next sync, and every disagreement is logged before git wins
-   (R-BTN-85). Baton could be rebuilt from git and its exports.
-4. **Limits agents cannot change.** Keys, grants, owner bars, required bars, independence, retry
-   bounds and check conclusions are Baton state that only owners set (R-BTN-66, R-BTN-122). An
+3. **One record, kept current by git.** Baton is the source of truth about each ticket
+   (R-BTN-35); its file is in the ticket source and its work in git. A person or another tool
+   working outside Baton is seen by the next sync, which updates Baton by its own rules and logs
+   each discrepancy (R-BTN-85).
+4. **Limits agents cannot change.** Keys, grants, owner bars, required bars, independence and retry
+   bounds are Baton state that only owners set (R-BTN-66, R-BTN-122). An
    agent that edits the course file cannot loosen them.
 5. **Independent review by construction.** A course can bar the key that wrote a change from
-   reviewing it (R-BTN-106), and merge checks come from keys only owners register (R-BTN-114).
+   reviewing it (R-BTN-106). Independent review is separate from forge checks.
 6. **Courses are data, checked before they ship.** `baton test-course` checks a course change
    against live tickets, contracts and schemas (§2d, R-BTN-108); typed outputs, entry
    requirements and retry policies per leg (R-BTN-109, R-BTN-122) make a leg's interface

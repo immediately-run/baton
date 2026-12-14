@@ -1,7 +1,7 @@
 // main.ts — `npm run start:local -- --db <path> --port <n>` (BATON_SPEC §3a R-BTN-55, R-BTN-57).
 // Options, never a `.dev.vars` file: `--origin` (default `http://127.0.0.1:<port>`), `--admin-keys
 // <file>` (one OpenSSH public key per line), `--access-identities <file>` (R-BTN-155),
-// `--github-webhook-secret <file>` (R-BTN-73),
+// `--github-webhook-secret <file>` (R-BTN-73), `--cursor-key <file>` (R-BTN-55),
 // and `--config <file>`, a JSON object of the
 // Runner's other variables and secrets (OIDC_ISSUER, OIDC_JWKS_URL, BATON_REPOSITORIES — the
 // repositories to register, as a JSON string —, ACCESS_*, OWNER_EMAILS, TOKEN_HASHES,
@@ -18,6 +18,7 @@ import { isIP } from 'node:net';
 import { parseArgs } from 'node:util';
 import { loopbackHostname } from '../client/transport.mjs';
 import { parseAdminKeys } from '../core/auth';
+import { configuredCursorKey } from '../core/cursor';
 import { BatonError } from '../core/http';
 import type { AccessIdentities, Config } from '../core/ports';
 import { LocalHost } from './host';
@@ -74,13 +75,14 @@ export function localConfig(file: Record<string, unknown>, origin: string): Conf
     BATON_KEYS: opt('BATON_KEYS'),
     BATON_HUMAN_KEYS: opt('BATON_HUMAN_KEYS'),
     BATON_HUMAN_KEY: opt('BATON_HUMAN_KEY'),
-    BATON_FORGE_BROKER_KEYS: opt('BATON_FORGE_BROKER_KEYS'),
+    BATON_FIDO_ATTESTERS: opt('BATON_FIDO_ATTESTERS'),
     BATON_SESSION_HOSTS: opt('BATON_SESSION_HOSTS'),
     BATON_IDLE_NOTIFY_AFTER_S: opt('BATON_IDLE_NOTIFY_AFTER_S'),
     BATON_GITHUB_WEBHOOK_SECRET: opt('BATON_GITHUB_WEBHOOK_SECRET'),
     BATON_GITHUB_APP_ID: opt('BATON_GITHUB_APP_ID'),
     BATON_GITHUB_APP_KEY: opt('BATON_GITHUB_APP_KEY'),
     BATON_FORGE_SECRETS: opt('BATON_FORGE_SECRETS'),
+    BATON_PROVENANCE_IDENTITIES: opt('BATON_PROVENANCE_IDENTITIES'),
     BATON_LEG_JOIN_KEYS: opt('BATON_LEG_JOIN_KEYS'),
   };
 }
@@ -100,6 +102,7 @@ export async function main(argv: string[]) {
       'github-app-key': { type: 'string' },
       'access-identities': { type: 'string' },
       'github-webhook-secret': { type: 'string' },
+      'cursor-key': { type: 'string' },
       'event-archive': { type: 'string' },
       'signing-key': { type: 'string' }, // Retired; accept old launch commands without reading the file.
       config: { type: 'string' },
@@ -151,6 +154,9 @@ export async function main(argv: string[]) {
     if (['BATON_ADMIN_KEYS', 'ACCESS_IDENTITIES', 'BATON_GITHUB_WEBHOOK_SECRET'].includes(name)) continue;
     const value = managed(name);
     if (value !== undefined) Object.assign(config, { [name]: value });
+  }
+  if (values['cursor-key'] !== undefined) {
+    config.BATON_CURSOR_KEY = configuredCursorKey(readSecret(values['cursor-key'], '--cursor-key'));
   }
   const legacyAdmin = adminKeysFrom(values['admin-keys']);
   const legacyAccess = accessIdentitiesFrom(values['access-identities']);

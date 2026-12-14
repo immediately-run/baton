@@ -214,9 +214,9 @@ describe('S-BTN-408 a dependency target takes its waiting tickets’ urgency', (
     const d = await claim(w1, 'D');
     await claim(w2, 'B');
     const recs = await recommended(w);
-    expect(recs.find((r) => r.ticket_id === 'docs:G').flags).toEqual(['expedite-bound']);
-    expect(recs.find((r) => r.ticket_id === 'docs:F').flags).toEqual(['expedite-bound']);
-    expect(recs.find((r) => r.ticket_id === 'docs:C').flags).toEqual([]);
+    expect(recs.find((r) => r.ticket_id === 'docs:G')?.flags).toEqual(['expedite-bound']);
+    expect(recs.find((r) => r.ticket_id === 'docs:F')?.flags).toEqual(['expedite-bound']);
+    expect(recs.find((r) => r.ticket_id === 'docs:C')?.flags).toEqual([]);
     // One claim ends: the lane has a place again, and G (own) is offered before F (inherited).
     await release(w1, d);
     expect((await git.refresh()).status).toBe(200);

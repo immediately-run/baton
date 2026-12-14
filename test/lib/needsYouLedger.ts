@@ -41,8 +41,6 @@ export const LEDGER: Record<string, Home[]> = {
     { ...listing('stale_skills'), holds: 'declaring-a-course' },
     { action: 'admin.tenant', field: 'needs_you.stale_skills_no_course', screen: 'tenant/state', holds: 'declaring-no-course' },
   ],
-  // The blocks' (src/core/blocks.ts).
-  blocked_capability: [listing('blocked_capability')],
   // The notices' (src/core/notices.ts).
   pool_unclaimed: [listing('pool_unclaimed')],
   no_owner_channel: [listing('no_owner_channel')],
@@ -61,7 +59,6 @@ export const LEDGER: Record<string, Home[]> = {
   conditions: [{ action: 'repo.needs-you', field: 'conditions', screen: 'repository/conditions', holds: 'repository' }],
   unsigned_control: [listing('unsigned_control')],
   sync_late: [listing('sync_late')],
-  mirror_late: [listing('mirror_late')],
   forge_secret_missing: [listing('forge_secret_missing')],
   sync_lapses: [listing('sync_lapses')],
   sync_control_changes: [listing('sync_control_changes')],

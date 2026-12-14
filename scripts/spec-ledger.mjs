@@ -1,9 +1,12 @@
 // B-276 / R-BTN-30: rule metadata and scenario evidence. Both spec:index and check:spec
-// consume this ledger; neither reads the generated index as evidence.
+// consume this ledger; neither reads the generated index as evidence. Each scenario is a file
+// under spec/scenarios/ (B-608): `specWithScenarios` puts their generated table back under §15's
+// Scenarios, so the ledger reads the scenarios where it always read them.
 import { execFileSync } from 'node:child_process';
 import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import { SCENARIOS_DIR, readScenarioFiles, withScenarioTable } from './lib/scenarioFiles.mjs';
 
 export const PENDING = 'spec/scenarios-pending';
 const LEGACY_PENDING = `${PENDING}.json`;
@@ -92,8 +95,9 @@ function vitestRegistrar(ts, source) {
   };
 }
 
-function testScenarios(path, text) {
+export function testScenarios(path, text) {
   const ids = new Set();
+  if (!isScenarioTest(path)) return ids;
   const inName = fileScenario(path.split('/').at(-1));
   if (inName) ids.add(inName);
   if (!text.includes('S-BTN-')) return ids;
@@ -190,17 +194,21 @@ function scenarioRules(spec) {
 
 export const scenarioIds = (spec) => new Set(scenarioRules(spec).keys());
 
+/** The joined spec with the table generated from `root`'s scenario files under §15 (B-608). */
+export const specWithScenarios = (root, spec) => withScenarioTable(spec, readScenarioFiles(root).scenarios);
+
 const gitAt = (root, args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 1 << 24, stdio: ['ignore', 'pipe', 'pipe'] });
 
 export function codeTexts(root) {
   // Stage new evidence files before generating; read working-tree edits to tracked files.
-  const paths = gitAt(root, ['ls-files', '-z', '--cached', '--', 'src', 'test', 'model', 'cli', 'scripts']).split('\0');
+  const paths = gitAt(root, ['ls-files', '-z', '--cached', '--', 'src', 'test', 'cli', 'scripts']).split('\0');
   return [...new Set(paths)].sort()
-    .filter((path) => /\.(?:[cm]?[jt]sx?|qnt|sql|md)$/.test(path) && lstatSync(join(root, path), { throwIfNoEntry: false })?.isFile())
+    .filter((path) => /\.(?:[cm]?[jt]sx?|sql|md)$/.test(path) && lstatSync(join(root, path), { throwIfNoEntry: false })?.isFile())
     .map((path) => [path, readFileSync(join(root, path), 'utf8')]);
 }
 
-export function ruleLedger(spec, code) {
+/** Status tokens alone, shared with the filing check (no code or scenario scan). */
+export function ruleStatuses(spec) {
   const rules = new Map();
   const problems = [];
   for (const { ids, rest } of ruleDefinitions(spec).values()) {
@@ -211,9 +219,15 @@ export function ruleLedger(spec, code) {
     ids.forEach((id, i) => {
       if (rules.has(id)) problems.push(`${id} is defined more than once`);
       const [, status, tickets = ''] = tokens[i] ?? [];
-      rules.set(id, { status, tickets: tickets.trim().split(/ +/).filter(Boolean), sources: [], tests: [] });
+      rules.set(id, { status, tickets: tickets.trim().split(/ +/).filter(Boolean) });
     });
   }
+  return { rules, problems };
+}
+
+export function ruleLedger(spec, code) {
+  const { rules: statuses, problems } = ruleStatuses(spec);
+  const rules = new Map([...statuses].map(([id, status]) => [id, { ...status, sources: [], tests: [] }]));
   const scenarios = scenarioRules(spec);
   const covered = new Set();
   for (const [path, text] of code) {
@@ -287,16 +301,25 @@ export function basePending(root, base, verificationPath) {
     return match[1];
   }));
   const scenarios = scenarioIds(git('show', `${base}:${verificationPath}`));
+  // B-608: a base whose scenarios are files names them by file.
+  for (const path of git('ls-tree', '-r', '--name-only', '-z', base, '--', SCENARIOS_DIR).split('\0')) {
+    const id = /^spec\/scenarios\/(S-BTN-\d+)\.md$/.exec(path)?.[1];
+    if (id) scenarios.add(id);
+  }
   for (const path of git('ls-tree', '-r', '--name-only', '-z', base, '--', 'test').split('\0').filter(isScenarioTest)) {
     for (const id of testScenarios(path, git('show', `${base}:${path}`))) scenarios.delete(id);
   }
   return scenarios;
 }
 
+export function isMainPush(env = process.env) {
+  return env.GITHUB_ACTIONS === 'true' && env.GITHUB_EVENT_NAME === 'push' && env.GITHUB_REF === 'refs/heads/main';
+}
+
 /** On Actions pushes to main, origin/main already points at the new tree. Fetch only the
  * previous tip if the depth-one checkout lacks it. PRs use the workflow's fetched base. */
 export function pendingBaseRef(root, env = process.env) {
-  if (env.GITHUB_ACTIONS !== 'true' || env.GITHUB_EVENT_NAME !== 'push' || env.GITHUB_REF !== 'refs/heads/main') return 'origin/main';
+  if (!isMainPush(env)) return 'origin/main';
   const { before } = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, 'utf8'));
   if (typeof before !== 'string' || !/^[a-f0-9]{40}$/.test(before) || /^0+$/.test(before)) {
     throw new Error('main push event has no valid previous commit');
