@@ -40,7 +40,9 @@ describe('S-BTN-34 progress is not staleness', () => {
     expect(await claimRow(id)).toMatchObject({ status: 'active' });
     const reply = (await beat('vm-a', secret)).json;
     expect(reply.claim.station).toBe('fixed');
-    expect(reply.claim.git.station).toBe('filed');
+    // Baton keeps the position (B-120); the backward placement is only git's implied station.
+    expect(reply.claim.git.station).toBe('fixed');
+    expect(await rows(`SELECT implied_station FROM ticket_stations WHERE ticket_id = 'docs:T-1'`)).toEqual([{ implied_station: 'filed' }]);
     expect(reply.messages).toEqual([]);
     expect((await stateView() as { needs_you: object }).needs_you).not.toHaveProperty('regressed');
     expect(await rows("SELECT kind FROM events WHERE ticket_id = 'docs:T-1' AND kind IN ('regressed', 'discrepancy')")).toEqual([]);
