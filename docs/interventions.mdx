@@ -6565,3 +6565,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** its third review on vltava2 ended `contract-output` at 06:10 with no verdict (condition 1884, held). Reported by vltava2's supervisor, not checked here: the agent made no model call after 05:53, and the runner stopped it as idle after 15 minutes. The cause is unknown; B-534 and B-568 stopped the same way before.
 - **Resolution:** answered `retry` with the owner key. Its run-tests had passed on 239359ee4, and the next leg is the review again.
 - **Autonomous handling:** a review that ends idle with no output should be retried once before the ticket is held; no ticket yet.
+
+## 2026-12-14 06:15 — the owner's answer to B-427's question recorded on its PR
+
+- **Host:** bering
+- **Tickets:** B-427 (#699)
+- **Why it was needed:** B-427's fix asked on its leg page which write contract to build. The owner answered there at 05:26. The leg committed its work (68a470938) but ended at 05:52 with a closing question instead of a push, so the commit was lost with its sandbox and the answer was visible to no later leg. Run-tests then stopped on a conflict with main, and a new fix started at 05:53.
+- **Resolution:** posted the question and the owner's answer, word for word, on #699, with the note that a fix merges current main, verifies and pushes. Nothing was answered in Baton; the sync opened `fix-question-8` at 06:08, left alone while the fix runs.
+- **Autonomous handling:** an answer given on a leg page should reach the ticket's later legs, and a fix that ends with unpushed commits should be refused rather than counted as finished; no ticket yet.
