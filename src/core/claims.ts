@@ -97,7 +97,7 @@ export interface Ctx {
   /** R-BTN-108: a schema by id for a repository — the `std:` library's or the repository's. */
   schema: (repo: string, id: string) => Schema | null;
   /** §12.8 (B-145): the repository policies, including the `floor` rule (R-BTN-189). */
-  policies: Pick<import('./policy').Policies, 'current' | 'isProtectionChecker' | 'brokenUnderFloors'>;
+  policies: Pick<import('./policy').Policies, 'current' | 'isProtectionChecker' | 'brokenUnderFloors' | 'flooredRepositories'>;
   /** A repository's forge, for the knobs that a `git` repository refuses (R-BTN-188). */
   forgeOf: (repository: string) => import('./links').Forge;
   /** B-134: the leg scope audit — the claim answer's scope, and the reports an advance or an
@@ -1280,8 +1280,7 @@ export class Claims {
   /** The floor gate for projected queue facts. Only floored repositories can stop a ticket;
    * resolve its posted paths against those repositories, with SQLite NOCASE's ASCII folding. */
   private queueFloorCheck(w: RunnerFacts): (q: QueueFact) => boolean {
-    const floored = this.rows<{ id: string; path: string; retired_at: number | null }>(`SELECT r.id, lower(r.github) AS path, r.retired_at
-      FROM repositories r WHERE r.id IN (SELECT repository_id FROM policy_floors)`);
+    const floored = this.c.policies.flooredRepositories();
     if (!floored.length) return () => false;
     const homes = new Set(floored.map((r) => r.id));
     const paths = new Map(floored.filter((r) => r.retired_at === null).map((r) => [r.path, r.id]));

@@ -39,7 +39,7 @@ describe('S-BTN-279 the attestations read (B-213)', () => {
   it('S-BTN-185: a custody-only human key cannot answer under a hardware minimum', async () => {
     await atDecide(f.git, 'H');
     expect((await f.git.postWithHistory(['H'])).status).toBe(200);
-    const policy = { ...COOPERATIVE, human_key: 'hardware', inputs: { ...COOPERATIVE.inputs, answers: 'attestation' } };
+    const policy = { ...COOPERATIVE, human_key: 'hardware', attestations: { ...COOPERATIVE.attestations, 'std:decision@1': ['human'] } };
     expect((await keyCall(f.owner, '/v1/owner/docs/policy', { base_version: 1, policy }, 'PUT')).status).toBe(200);
     await setHumanKeys(f.owner);
     const denied = await keyCall(f.owner, PATH, { type: 'std:decision@1', subject: { ticket: 'H' }, value: { option: 'ship' } });
@@ -84,7 +84,7 @@ describe('S-BTN-279 the attestations read (B-213)', () => {
     expect(session.json.writable_why).toMatch(/administrator/);
     for (const key of [f.admin, f.reader]) expect((await readAs(key, PATH)).json.writable_types).toEqual([]);
     expect((await readAs(f.opsOwner, PATH)).json.code).toBe('forbidden');
-    const policy = { ...COOPERATIVE, inputs: { ...COOPERATIVE.inputs, answers: 'attestation' } };
+    const policy = { ...COOPERATIVE, attestations: { ...COOPERATIVE.attestations, 'std:decision@1': ['human'] } };
     expect((await keyCall(f.owner, '/v1/owner/docs/policy', { base_version: 1, policy }, 'PUT')).status).toBe(200);
     const strict = await readAs(f.owner, PATH);
     expect(strict.json.writable_types).toEqual([]);

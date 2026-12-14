@@ -4123,9 +4123,11 @@ describe('course sources and leg overrides (B-33)', () => {
       const parts = shown.split(/^--- (.+) ---\n/m);
       const blocks = new Map(parts.slice(1).flatMap((part, k, all) => (k % 2 ? [] : [[part, all[k + 1].trimEnd()] as const])));
       const block = (name: string) => blocks.get(name);
-      // The pinned, committed source can lag the built-in graph until a bundle refresh.
-      const pinnedGraph = execFileSync('git', ['show', `${SELF.sha}:.baton/courses/standard-create-pr/course.json`], { cwd: ROOT, encoding: 'utf8' });
-      expect(splitCourseFile(JSON.parse(block('course.json')!)).graph).toEqual(splitCourseFile(JSON.parse(pinnedGraph)).graph);
+      // The source's graph is its committed bundle at SELF.sha. Since B-598 a ticket PR that
+      // changes CREATE_PR_COURSE leaves that bundle for the refresh PR, so compare with the
+      // committed bundle rather than the code's current constant.
+      const committed = JSON.parse(readFileSync(join(ROOT, '.baton', 'courses', 'standard-create-pr', 'course.json'), 'utf8'));
+      expect(splitCourseFile(JSON.parse(block('course.json')!)).graph).toEqual(splitCourseFile(committed).graph);
       expect(block('legs/fix.mjs')).not.toContain('// an older release');
       expect(block('legs/fix.mjs')).toContain('.baton/courses/create-pr/legs/fix.run.mjs'); // the current leg script, bundled
       expect(block('legs/fix.md')).toContain('Ask the owner only when blocked');
