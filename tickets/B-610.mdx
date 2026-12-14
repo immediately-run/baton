@@ -1,0 +1,59 @@
+---
+id: B-610
+status: available
+topics: [baton, courses]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-610 — A course change that leaves a claimable leg with no runner is refused at the sync
+depends_on: []
+order: 28
+project: baton
+description: "A course change that adds a requirement no alive runner provides to a leg that could be claimed before is refused at the sync: the old course stays in force and the owner gets an urgent condition."
+repos: [baton]
+---
+
+**Brief:** the owner, 2026-12-14, in a Claude Code cloud session, after the merge that made `create-pr` a sourced course was reverted the same morning because no runner could claim five of its legs. The session proposed four measures; the owner answered "Your proposal is accepted". The form below is the session's proposal and the owner's to confirm.
+
+**Spec:** [BATON_SPEC §5.6](../spec/BATON_SPEC/05-courses.md#sec-5-6) ([R-BTN-121](../spec/BATON_SPEC/05-courses.md#sec-5-6), a leg's capability needs) and [BATON_SPEC §8.3](../spec/BATON_SPEC/08-runners.md#sec-8-3) ([R-BTN-107](../spec/BATON_SPEC/08-runners.md#sec-8-3), what a runner's executor provides).
+
+**Depends on:** none.
+
+**Related:** B-513 (the conversion that was reverted), B-611 (the same difference shown before the merge), B-429 (executor-provided capabilities).
+
+### Why
+
+On 2026-12-14 a course change reached `main` whose `implement`, `fix`, `merge`, `review` and `review-resolution` legs required capabilities that neither runner host's executor provided. The sync applied it, Baton blocked those legs with a capability block, and only `run-tests` and `reconcile` could be claimed until the merge was reverted an hour later. Baton held every fact needed to refuse: the old course, the new course, and what each alive runner provides and is granted.
+
+### What to build
+
+When a sync brings a new version of a course an arena already runs, Baton compares, leg by leg, which legs an alive runner of the arena could claim under the old course and under the new one. If a leg that could be claimed under the old course can be claimed by no alive runner under the new one, Baton keeps the old course in force, lists the new one as refused with the legs and the missing capabilities, and raises an urgent condition for the owner. The owner can apply the new course anyway with one command, for the case where the runners follow later.
+
+An arena with no alive runner is not refused: nothing could be claimed before, so nothing is lost.
+
+### Trust
+
+No new input from a runner or a ticket. The owner's command that applies a refused course is a new request: only an owner key of the arena may make it, and it is verified as every owner route is.
+
+### Invariants
+
+- R-BTN-121: a leg's needs still gate its claim; the refusal only decides which version of the course is in force.
+- R-BTN-107: Baton reads what executors provide as their heartbeats state it, and adds no declaration.
+
+### Exit criteria
+
+- [ ] A test on both hosts: a course change that adds a requirement no alive runner provides to a leg claimable before is refused, the old course stays in force, and the refusal names the leg and the capability.
+- [ ] A test: the same change is applied when one alive runner provides the capability.
+- [ ] A test: the same change is applied in an arena with no alive runner.
+- [ ] A test: the owner's command applies a refused course, and the refusal and the condition close.
+- [ ] The behaviour names its scenario, and `npm test` is green.
+
+**Not needed:** B-354 — this ticket reads what the cited rule already states and changes none of it.
+
+**Not needed:** B-329 — this ticket reads what the cited rule already states and changes none of it.
+
+**Not needed:** B-549 — this ticket reads what the cited rule already states and changes none of it.
+
+## Status
+
+_filed 2026-12-14._

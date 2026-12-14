@@ -192,7 +192,8 @@ Not built, each a design its rule below still states:
   - **Drawn as an edge.** Every course view (**Courses**, a ticket's path, `baton leg why`)
     draws each leg as an edge in one state — `ready`, `running`, `blocked` (each unmet
     prerequisite's kind, `since`, `until`, `found`), `backing-off` or `not-queued` — never as a
-    station, in colour and a text label (§11).
+    station, in colour and a text label (§11). In the course graph, a check tag is another
+    rendering of that same leg and state (R-BTN-69).
 
 - **Asking about blocks** (R-BTN-75).
   - `GET /v1/repositories/{repository}/tickets/{ticket}/blocks[?runner=me]` → `{blocked,
@@ -565,10 +566,15 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
   show.
   - A **hold** means "do not hand this ticket out" (rule 3), with `hold_reason` `owner`,
     `mcp:<name>`, `parked` (R-BTN-163), `attempts-exhausted` or `non-retryable:<class>`
-    (R-BTN-122). The dashboard's **Cancel** sets a hold and
-    sends the holder a `release` with reason `owner-cancel`.
+    (R-BTN-122). **Hold** leaves a running leg alone unless `stop_holder: true` is requested
+    with confirmation (§12.2). In the same transaction, Baton sets the hold and queues a
+    `release` for the current claim, if any, with reason `owner-stop` (§9.4). Delivery
+    and reaping for that release apply only to that claim. A pre-upgrade `owner-cancel`
+    message without a claim id is not delivered or used to reap. The hold stands after the
+    holder releases. Hold from a Needs-you entry uses the same override
+    (not built, B-544).
   - Owners set and clear both with `POST /v1/repositories/{repository}/tickets/{ticket}/overrides` or `baton
-    ticket hold | unhold | expedite | cancel` (R-BTN-127), as does the dashboard; a delegated key
+    ticket hold | unhold | expedite` (R-BTN-127), as does the dashboard; a delegated key
     sets a hold and lifts only its own (R-BTN-186). Lifting a hold resets the leg's attempt
     count (R-BTN-122).
   - Each change is logged `override`; each hold also `held` with its `hold_reason`.

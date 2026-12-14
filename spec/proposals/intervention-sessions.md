@@ -4,7 +4,7 @@ description: "A recommendation, not built: a person selects a Needs-you entry an
 ---
 # Proposal — intervention sessions: an agent a person starts on one Needs-you entry
 
-**Status:** unscheduled
+**Status:** tickets: none yet
 
 A recommendation for future development (the owner,
 2026-11-21: "we don't have to build this now"). Written as a hand-off. Nothing here changes a
@@ -560,7 +560,7 @@ What building this changes, each in its owning place:
 - **People and dashboard §1**: `check:actions`' two checks on a key of scope `subject`. **The
   vocabulary**: "intervention" lands as a core word (spec-writing, rule 7). R-BTN-186 does not
   change: the intervention key is an MCP key.
-- **R-BTN-129 (§11.3)**: the scope `subject`, and `own` covering an intervention's own requests
+- `R-BTN-129` (§11.3): the scope `subject`, and `own` covering an intervention's own requests
   and reports.
 - **R-BTN-127**: `baton owner intervention start | end | extend`, `baton intervention list |
   show`, and the in-leg `baton leg context | request | report`.
@@ -579,14 +579,14 @@ What building this changes, each in its owning place:
   **§7 and §8** (the intervention key, driver `agent`; its scope is `intervention:<id>`; it and its
   tokens end with the intervention), **§12**
   (`oauth_requests.intervention`).
-- **R-BTN-163 (§7.3)**: a Needs-you entry carries its open intervention; an intervention's
+- `R-BTN-163` (§7.3): a Needs-you entry carries its open intervention; an intervention's
   requests are Needs-you entries (B-544).
 - **The Baton-created ticket** ([Baton-created tickets](baton-born-tickets.md)): the intervention
   ticket is one. **R-BTN-168** ([conditions §4](conditions.md#4-cancellation)): "its intervention
   ended" as a supersession cause.
 - **R-BTN-160's close table (§7.1)**: a row for `baton.intervention-emergency` (closes at an
   owner's acknowledgement).
-- **R-BTN-12 (§6.8)**: `hold_reason` `intervention:<id>`. **§6.6**: the gate rule `intervention`.
+- `R-BTN-12` (§6.8): `hold_reason` `intervention:<id>`. **§6.6**: the gate rule `intervention`.
   **R-BTN-174**: the capability `intervener`, which a grant admits. **R-BTN-66**: the setting
   `intervention_courses`.
 - **R-BTN-144**: an intervention's key in the one list of what is masked.

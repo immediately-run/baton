@@ -93,8 +93,11 @@ import dropPolicyPins from './0188_drop_policy_pins.sql';
 import runnerProtocol from './0189_runner_protocol.sql';
 import arenaCapabilityTypes from './0190_arena_capability_types.sql';
 import batonPositions from './0194_baton_positions.sql';
+import pendingAnswerRef from './0203_pending_answer_ref.sql';
 import coordinatedClosure from './0192_coordinated_closure.sql';
+import retiredPolicyPurge from './0193_retired_policy_purge.sql';
 import retryBackoff from './0195_retry_backoff.sql';
+import policyProjection from './0199_policy_projection.sql';
 import { graphOf } from '../core/graph';
 import forgeNotifications from './0181_forge_notifications.sql';
 import eventLookups from './0049_event_lookups.sql';
@@ -371,6 +374,7 @@ export const MIGRATIONS: Migration[] = [
   { id: 190, sql: arenaCapabilityTypes },
   { id: 191, sql: dropCourseMetadata },
   { id: 192, sql: coordinatedClosure },
+  { id: 193, sql: retiredPolicyPurge },
   { id: 194, sql: batonPositions, backfill: (store) => {
     for (const { repository_id, id, course_json } of store.exec<{ repository_id: string; id: string; course_json: string }>(
       'SELECT repository_id, id, course_json FROM courses').toArray()) {
@@ -384,4 +388,6 @@ export const MIGRATIONS: Migration[] = [
   } },
   // Owner-state import compares MAX(id); the retry JSON format needs its own schema version.
   { id: 195, sql: retryBackoff },
+  { id: 199, sql: policyProjection },
+  { id: 203, sql: pendingAnswerRef },
 ];

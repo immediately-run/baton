@@ -42,7 +42,7 @@ import { Capacity, RequestRing } from './capacity';
 import { OwnerState } from './ownerState';
 import { Registry, repositoryOf, type Repository } from './registry';
 import { DEFAULT_FORGE } from './forges';
-import { Policies } from './policy';
+import { decisionWriters, Policies } from './policy';
 import { Scope } from './scope';
 import { mintRunId, systemRandom } from './db';
 import { Deprecated } from './deprecated';
@@ -224,7 +224,8 @@ export class BatonCore {
       }, isHeld: (ticket) => this.blocks.isHeld(ticket),
       closeMissingNext: (ticket, at) => this.conditions.closeMissingNext(ticket, at),
       contractWaits: (repo, at, ticket) => this.conditions.contractWaits(repo, at, ticket),
-      linkBases: (ticket) => this.blocks.linkBases(ticket), answersFrom: (repo) => this.policies.current(repo)?.policy.inputs.answers ?? 'git',
+      linkBases: (ticket) => this.blocks.linkBases(ticket), admitsGitAnswer: (repo) => decisionWriters(this.policies.current(repo)?.policy).includes('sync'),
+      schema: (repo, id) => this.courses.schema(repo, id),
       dispatchSync: (ticketId) => want({ repository: repositoryOf(ticketId), kind: 'sync' }) });
     this.outsideWork = new OutsideWork({ store, now: () => this.now(), graph: (repo, course) => this.stations.graph(repo, course),
       record: (id, row) => this.history.record(id, row), held: (id) => this.blocks.isHeld(id), changed: (id) => {
@@ -287,6 +288,7 @@ export class BatonCore {
       this.policies.seedAll();
       this.policies.checkInstanceHumanKeyFloor(breakGlass);
     });
+    this.policies.migrateLegacyPolicies();
     await this.keepAlarm();
     // A trailing webhook dispatch owed from before a restart keeps its time (round 1, 1-A-4);
     // so do a trailing unblocked dispatch and the next reading to lapse (R-BTN-76, R-BTN-77).
@@ -459,7 +461,6 @@ export class BatonCore {
 
   /** §3: the one alarm, every 60 seconds — earlier when a webhook's trailing dispatch or the
    *  webhook path's own backstop is due. */
-  // @model alarmLive sha256:b45937d1a6ca
   async alarm(): Promise<void> {
     // R-BTN-88 (§4.8, R3-1258): a sealed Baton's alarm idles — it logs nothing and touches
     // nothing; the next period is kept armed (B-229), so the instance that imports this state
@@ -712,7 +713,6 @@ export class BatonCore {
 
   private rowsFor = rowsFor;
 
-  // @model syncPost sha256:52603d19a386
   async board(repo: Repository, p: BoardPayload, issuer: string | null = null, workAuthority = true) {
     return board(this, repo, p, this.rowsFor, issuer, workAuthority);
   }

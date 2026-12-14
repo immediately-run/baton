@@ -5,7 +5,7 @@ description: "A design, not built: Baton decides, from facts only owners control
 
 # Proposal — who is told, and how urgently: notification routing from goals and expedite
 
-**Status:** unscheduled — a design for the owner's decision. Nothing here changes a rule yet;
+**Status:** unscheduled, tickets: none yet — a design for the owner's decision. Nothing here changes a rule yet;
 every rule it would change is in [Amends](#amends). The whole workflow is in
 [the human-attention plan](../../docs/plans/human-attention.mdx).
 
