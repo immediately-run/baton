@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { DEFAULT_URL } from '../client/config.mjs';
 import { HARNESS_ADAPTERS, selectHarness } from '../runner/harness';
-import { DEFAULT_BRANCH_PATTERN, DEFAULT_CREATE_PR_REVIEW_ROUNDS, REVIEW_DEFAULTS_PATH } from './course-pr';
+import { DEFAULT_BRANCH_PATTERN } from './course-pr';
 import { parseSource, printSource, unpinnedWarning } from './course-source';
 import { isSourceBranch } from '../core/validate';
 import { DEFAULT_FORGE } from '../core/forges';
@@ -47,7 +47,7 @@ function treeFiles(dir: string, rel = ''): Map<string, Buffer | null> {
 }
 
 /** `baton repo init --check` (B-281, re-scoped to B-139 by the owner, 2026-11-26): read-only,
- * it loads, writes and runs nothing. (a) Each committed `.baton/courses/standard-<id>/` source
+ * it runs no repository code and writes nothing in the home. (a) Each committed `.baton/courses/standard-<id>/` source
  * tree must be what this checkout builds. (b) Each sourced standard course's home directory may
  * hold only overrides (R-BTN-134): any other file is a home copy the sync refuses, reported as
  * differing from its source or as an identical copy `--prune` removes. (b) compares only with the
@@ -57,13 +57,52 @@ async function checkStubs(root: string, settings: BatonJson | null, named: strin
   const trees = nonDirectory(root, '.baton/courses') || !existsSync(courses) ? []
     : readdirSync(courses, { withFileTypes: true }).filter((e) => e.name.startsWith('standard-') && (named == null || e.name === `standard-${named}`));
   const sourced = (settings?.courses ?? []).filter((c) => c.source != null && (named == null || c.id === named));
+  let failed = false;
+  const report = (line: string) => { failed = true; log(`baton: ${line}`); };
+
+  // B-428 (S-BTN-43): recognize the retired file only to tell the owner how to migrate.
+  const createPr = coursePath('create-pr');
+  const retired = ['review', 'defaults.json'].join('-');
+  if ((named == null || named === 'create-pr') && !nonDirectory(root, createPr) && lstatSync(join(root, createPr, retired), { throwIfNoEntry: false })) {
+    const source = sourced.find((c) => c.id === 'create-pr')?.source;
+    const path = source ? `course.json in ${source}` : `${createPr}/course.json`;
+    const notice = `${createPr}/${retired} is obsolete — `;
+    let scratch: string | undefined;
+    try {
+      let text: string | undefined;
+      if (source) {
+        scratch = mkdtempSync(join(tmpdir(), 'baton-check-source-'));
+        text = (await resolveSource('create-pr', source, scratch, undefined, log)).graph;
+      } else {
+        const stat = lstatSync(join(root, path), { throwIfNoEntry: false });
+        if (stat && !stat.isFile()) throw new Error('not a regular file');
+        if (stat) text = readFileSync(join(root, path), 'utf8');
+      }
+      const graph = text === undefined ? undefined : JSON.parse(text);
+      if (text !== undefined && (!graph || typeof graph !== 'object' || Array.isArray(graph))) throw new Error('not a JSON object');
+      const review = graph?.legs?.review;
+      const limit = review?.max_runs;
+      if (typeof limit === 'number' && Number.isInteger(limit) && limit >= 1) {
+        report(`${notice}it can be deleted`);
+      } else if (review != null && Object.hasOwn(review, 'max_runs')) {
+        report(`${notice}repair legs.review.max_runs in ${path} to an integer of at least 1${source ? ' and update the source if pinned' : ''} before deleting it`);
+      } else {
+        report(notice + (source
+          ? `move rounds into legs.review.max_runs in ${path} and update the source if pinned before deleting it; do not add a home copy`
+          : `copy rounds into legs.review.max_runs in ${path} before deleting it`));
+      }
+    } catch (e) {
+      report(`${notice}cannot read ${path} (${(e as Error).message}); repair or resolve that graph and verify or move its review cap before deleting the retired file`);
+    } finally {
+      if (scratch) rmSync(scratch, { recursive: true, force: true });
+    }
+  }
   if (!trees.length && !sourced.length) {
+    if (failed) return 1;
     log(`baton: nothing to check: no .baton/courses/standard-${named ?? '<id>'}/ source tree and no sourced course${named ? ` named ${named}` : ''} in .baton/baton.json`);
     return 1;
   }
   requireCleanStubInputs();
-  let failed = false;
-  const report = (line: string) => { failed = true; log(`baton: ${line}`); };
 
   // (a) The committed source trees, against this checkout's build.
   for (const t of trees) {
@@ -102,6 +141,7 @@ async function checkStubs(root: string, settings: BatonJson | null, named: strin
     if (!existsSync(join(root, rel))) continue;
     const source = await standardSourceFiles(b);
     for (const [path, bytes] of treeFiles(join(root, rel))) {
+      if (c.id === 'create-pr' && path === retired) continue; // Already reported with migration instructions.
       if (bytes !== null && isOverride(path)) { overrides++; continue; }
       const expected = source.get(path);
       if (bytes === null) report(`${rel}/${path} is not a regular file — not an override of ${c.source}`);
@@ -246,9 +286,6 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
   /** One standard course's files; `rewrite` rewrites Baton's (the course file, the leg scripts). */
   const scaffold = async (bi: BuiltIn, rewrite: boolean): Promise<void> => {
     await put(`.baton/courses/${bi.id}/course.json`, (abs) => writeFileSync(abs, courseFileText(bi)), rewrite);
-    if (bi.id === 'create-pr') {
-      await put(REVIEW_DEFAULTS_PATH, (abs) => writeFileSync(abs, `${JSON.stringify({ rounds: DEFAULT_CREATE_PR_REVIEW_ROUNDS }, null, 2)}\n`), rewrite);
-    }
     for (const leg of runnerLegs(bi)) {
       // Each stub is bundled with its `close`, so it imports nothing the runner's scratch copy lacks.
       await put(`.baton/courses/${bi.id}/legs/${leg}.mjs`, async (abs) => writeFileSync(abs, await stubBytes(bi, leg)), rewrite);
