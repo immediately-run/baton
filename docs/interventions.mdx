@@ -6557,3 +6557,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Resolution:** ran two test files alone on 9937815f3. `S-BTN-390.arrival-fallback` fails ten cases: B-522's new test registers a runner that does not declare `std:fix-not-the-change@1`, which #696 makes the `fix` leg require. `S-BTN-243.read-efficiency` passes. Posted this on #696 and answered `retry`. The other failures of the 20 were not checked.
 - **Risk seen:** CLI 168bb8007, on both hosts, does not declare `std:fix-not-the-change@1` either (read from its source). Once #696 is deployed, they should be refused `fix` legs until they are updated. #696 changes `.baton/`, so its merge leg should decline: do not merge it by hand before a runner update.
 - **Autonomous handling:** a fix leg that follows a red run-tests and a merge should be told that the red tests are still open; no ticket yet.
+
+## 2026-12-14 06:12 — B-598's stalled review retried
+
+- **Host:** vltava2
+- **Tickets:** B-598 (#903)
+- **Why it was needed:** its third review on vltava2 ended `contract-output` at 06:10 with no verdict (condition 1884, held). Reported by vltava2's supervisor, not checked here: the agent made no model call after 05:53, and the runner stopped it as idle after 15 minutes. The cause is unknown; B-534 and B-568 stopped the same way before.
+- **Resolution:** answered `retry` with the owner key. Its run-tests had passed on 239359ee4, and the next leg is the review again.
+- **Autonomous handling:** a review that ends idle with no output should be retried once before the ticket is held; no ticket yet.
