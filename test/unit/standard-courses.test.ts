@@ -11,16 +11,16 @@ import { splitCourseFile } from '../../src/defaults/repo-source';
 // `max-runs` and left `adjudicate` unreachable).
 import { describe, it, expect } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, relative, sep } from 'node:path';
+import { join } from 'node:path';
 import { validateCourse } from '../../src/core/course';
 import { graphOf, onGraph, type Step } from '../../src/core/graph';
 import { checkCourse, shortestRoute, type KitInput } from '../../src/local/testCourse';
 import { APPROVAL_STAGES, BUILT_INS, DEFAULT_COURSE, SPEC_TO_TICKETS_COURSE, buildAppWaits, builtIn, scaffoldable } from '../../src/defaults/courses';
 import { CREATE_PR_COURSE, CREATE_SPEC_COURSE, stationsSpec, type PrFact, type PrGraph } from '../../src/defaults/course-pr';
 import { positionOf } from '../../src/defaults/stub-config';
-import { OWN_CREATE_PR_INSTRUCTIONS, stubSource, writeStandardSources } from '../../src/defaults/stubs';
+import { stubSource, writeStandardSources } from '../../src/defaults/stubs';
 import { ticketsMarkdown, type SourceTicket } from '../../src/defaults/tickets-markdown';
 import { GitRepo } from '../lib/gitRepo';
 import { REFUSAL_CLASSES } from '../../src/shared/refusals';
@@ -39,33 +39,9 @@ it('S-BTN-44: the wire catalog matches the refusal table in BATON_SPEC section 6
 });
 
 const instructionsDir = (id: string) => join(__dirname, '..', '..', 'src', 'defaults', 'courses', id);
+const publishedCreatePr = join(__dirname, '..', '..', '.baton', 'courses', 'standard-create-pr');
+const createPrInstructionDirs = [instructionsDir('create-pr'), join(publishedCreatePr, 'legs')];
 const tosOf = (to: string | string[]): string[] => (Array.isArray(to) ? to : [to]);
-
-function legPaths(dir: string): string[] {
-  const legs = join(dir, 'legs');
-  try {
-    return readdirSync(legs, { recursive: true, withFileTypes: true })
-      .filter((entry) => !entry.isDirectory())
-      .map((entry) => relative(dir, join(entry.parentPath, entry.name)).split(sep).join('/'));
-  } catch (error) {
-    const { code, path } = error as NodeJS.ErrnoException;
-    if (code === 'ENOENT' && path === legs) return [];
-    throw error;
-  }
-}
-
-function createPrLegDifferences(own: string, standard: string): string[] {
-  const differences: string[] = [];
-  for (const path of [...new Set([...legPaths(own), ...legPaths(standard)])].sort()) {
-    if (OWN_CREATE_PR_INSTRUCTIONS.has(path)) continue;
-    const local = join(own, path);
-    const source = join(standard, path);
-    if (!lstatSync(local, { throwIfNoEntry: false })?.isFile()) differences.push(`${path}: missing or not a regular file in create-pr`);
-    else if (!lstatSync(source, { throwIfNoEntry: false })?.isFile()) differences.push(`${path}: missing or not a regular file in standard-create-pr`);
-    else if (!readFileSync(local).equals(readFileSync(source))) differences.push(`${path}: differs from standard-create-pr`);
-  }
-  return differences;
-}
 
 describe('the standard courses (R-BTN-131)', () => {
   it('are create-pr, review-pr, bug-report, draft-ticket, decision, build-app, create-spec and spec-to-tickets; create-pr is the default', () => {
@@ -189,23 +165,22 @@ describe('the standard courses (R-BTN-131)', () => {
     expect(text).toContain('Your word alone never closes the ticket');
   });
 
-  it("create-pr's shipped and home reviews may chain from implement and fix, and ask for a different model when available (B-30, lifted 2026-11-25)", () => {
+  it("create-pr's reviews may chain from implement and fix, and ask for a different model when available (B-30, lifted 2026-11-25)", () => {
     const home = join(__dirname, '..', '..', '.baton', 'courses', 'create-pr');
-    const owned = JSON.parse(readFileSync(join(home, 'course.json'), 'utf8'));
+    const published = JSON.parse(readFileSync(join(publishedCreatePr, 'course.json'), 'utf8'));
     // The owner, 2026-11-25: with sandboxed, isolated legs a credential rule adds no independence,
     // and one runner must be able to review its own course's work.
-    expect(owned.legs.review.no_chain_from).toBeUndefined();
+    expect(published.legs.review.no_chain_from).toBeUndefined();
     expect(builtIn('create-pr')!.course.legs.review.no_chain_from).toBeUndefined();
-    for (const dir of [instructionsDir('create-pr'), join(home, 'legs')]) {
+    for (const dir of [...createPrInstructionDirs, join(home, 'legs')]) {
       const text = readFileSync(join(dir, 'review.md'), 'utf8');
       expect(text, dir).toMatch(/Before launching the reviewer, the runner's\s+command, wrapper or override must select a model different from those used for `implement`\s+and `fix` on this ticket whenever it can/);
       expect(text, dir).toMatch(/If the authoring models are unknown or a different model is unavailable, say so\s+in your review/);
     }
   });
 
-  it('only implement and fix may ask in-session in either create-pr course (B-325, S-BTN-222)', () => {
-    const home = join(__dirname, '..', '..', '.baton', 'courses', 'create-pr');
-    for (const course of [builtIn('create-pr')!.course, JSON.parse(readFileSync(join(home, 'course.json'), 'utf8'))]) {
+  it('only implement and fix may ask in-session in the bundled and published create-pr graphs (B-325, S-BTN-222)', () => {
+    for (const course of [builtIn('create-pr')!.course, JSON.parse(readFileSync(join(publishedCreatePr, 'course.json'), 'utf8'))]) {
       expect(validateCourse(splitCourseFile(course).graph)).toEqual([]);
       for (const leg of ['implement', 'fix']) {
         expect(course.legs[leg].max_duration).toBe(10_800);
@@ -222,7 +197,7 @@ describe('the standard courses (R-BTN-131)', () => {
     for (const [leg, path] of [
       ['implement', join(instructionsDir('create-pr'), 'implement.md')],
       ['fix', join(instructionsDir('create-pr'), 'fix.md')],
-      ['fix', join(__dirname, '../../.baton/courses/create-pr/legs/fix.md')],
+      ['fix', join(publishedCreatePr, 'legs/fix.md')],
     ]) {
       const text = readFileSync(path, 'utf8');
       expect(text).toContain('Ask the owner only when blocked');
@@ -238,12 +213,25 @@ describe('the standard courses (R-BTN-131)', () => {
     }
   });
 
-  it("Baton's create-pr legs match the standard source except for its own instructions (S-BTN-105, B-526)", () => {
-    const courses = join(__dirname, '..', '..', '.baton', 'courses');
-    const own = join(courses, 'create-pr');
-    const standard = join(courses, 'standard-create-pr');
-    expect(createPrLegDifferences(own, standard), 'Run node scripts/write-standard-sources.mjs to refresh copied leg files').toEqual([]);
-  });
+  it("Baton's sourced create-pr keeps only instruction overrides after regeneration (S-BTN-105, B-526)", async () => {
+    const root = mkdtempSync(join(tmpdir(), 'baton-standard-sources-'));
+    try {
+      const own = join(root, '.baton/courses/create-pr');
+      const home = join(__dirname, '../../.baton/courses/create-pr');
+      cpSync(home, own, { recursive: true });
+      await writeStandardSources(root);
+      const overrides = ['adjudicate.md', 'merge.md', 'review.md'];
+      for (const dir of [home, own]) {
+        expect(readdirSync(dir)).toEqual(['legs']);
+        expect(readdirSync(join(dir, 'legs')).sort()).toEqual(overrides);
+      }
+      for (const file of overrides) {
+        expect(readFileSync(join(own, 'legs', file))).toEqual(readFileSync(join(home, 'legs', file)));
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 60_000);
 
   it('S-BTN-105: committed course bundles may be stale but not hand-edited', () => {
     const root = join(__dirname, '../..');
@@ -261,14 +249,9 @@ describe('the standard courses (R-BTN-131)', () => {
     }
   });
 
-  it("Baton's create-pr graph matches the copied stubs' question contracts (S-BTN-389)", () => {
-    const graph = (course: string) => JSON.parse(readFileSync(join(__dirname, '..', '..', '.baton', 'courses', course, 'course.json'), 'utf8'));
-    const own = graph('create-pr');
-    const standard = graph('standard-create-pr');
-    for (const leg of ['run-tests', 'review', 'merge']) {
-      expect(own.legs[leg].outputs, leg).toEqual(standard.legs[leg].outputs);
-    }
-    for (const course of [own, standard, CREATE_PR_COURSE]) {
+  it("Baton's create-pr graph matches the shipped stubs' question contracts (S-BTN-389)", () => {
+    const standard = JSON.parse(readFileSync(join(publishedCreatePr, 'course.json'), 'utf8'));
+    for (const course of [standard, CREATE_PR_COURSE]) {
       const { legs } = graphOf(course);
       expect(legs.get('run-tests')).toMatchObject({ version: 1, outputs: {
         'gate-question': { schema: 'std:head-question@1', required: false },
@@ -277,61 +260,22 @@ describe('the standard courses (R-BTN-131)', () => {
       expect(legs.get('merge')).toMatchObject({ version: 1, outputs: { 'merge-question': { schema: 'std:owner-question@1', required: false } } });
       expect(legs.get('merge')?.outputs).not.toHaveProperty('gate-question');
     }
-    expect(own.legs.decide.question_from).toEqual(standard.legs.decide.question_from);
-    expect(own.legs.decide.options).toEqual(standard.legs.decide.options);
+    expect(standard.legs.decide.question_from).toEqual(CREATE_PR_COURSE.legs.decide.question_from);
+    expect(standard.legs.decide.options).toEqual(CREATE_PR_COURSE.legs.decide.options);
   });
 
-  it("regeneration refreshes stale and missing create-pr legs without replacing Baton's graph or instructions (S-BTN-105, B-526)", async () => {
-    const root = mkdtempSync(join(tmpdir(), 'baton-standard-sources-'));
-    try {
-      const courses = join(root, '.baton', 'courses');
-      const own = join(courses, 'create-pr');
-      const standard = join(courses, 'standard-create-pr');
-      mkdirSync(join(own, 'legs'), { recursive: true });
-      const preserved = new Map([...OWN_CREATE_PR_INSTRUCTIONS, 'course.json'].map((path) => [path, `Own ${path}\n`]));
-      for (const [path, text] of preserved) writeFileSync(join(own, path), text);
-      writeFileSync(join(own, 'legs/fix.mjs'), 'stale');
-
-      await writeStandardSources(root);
-
-      expect(readFileSync(join(own, 'legs/fix.mjs'))).toEqual(readFileSync(join(standard, 'legs/fix.mjs')));
-      expect(createPrLegDifferences(own, standard)).toEqual([]);
-      for (const [path, text] of preserved) expect(readFileSync(join(own, path), 'utf8'), path).toBe(text);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  }, 60_000);
-
-  it('names each non-exempt file when either create-pr leg directory is missing (S-BTN-105, B-526)', () => {
-    const root = mkdtempSync(join(tmpdir(), 'baton-create-pr-parity-'));
-    try {
-      const present = join(root, 'present');
-      const missing = join(root, 'missing');
-      mkdirSync(join(present, 'legs'), { recursive: true });
-      const files = ['legs/fix.md', 'legs/fix.mjs'];
-      for (const path of [...files, ...OWN_CREATE_PR_INSTRUCTIONS]) writeFileSync(join(present, path), path);
-      expect(createPrLegDifferences(missing, present)).toEqual(files.map((path) => `${path}: missing or not a regular file in create-pr`));
-      expect(createPrLegDifferences(present, missing)).toEqual(files.map((path) => `${path}: missing or not a regular file in standard-create-pr`));
-
-      mkdirSync(missing);
-      writeFileSync(join(missing, 'legs'), 'not a directory');
-      expect(() => createPrLegDifferences(missing, present)).toThrow(/ENOTDIR/);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-
-  it("create-pr's implement and fix instructions carry the shared-file rule, and this repository's own .baton copies with them (B-102)", () => {
+  it("create-pr's bundled and published implement and fix instructions carry the shared-file rule (B-102)", () => {
     const rule = "never edits a file another ticket's leg may edit";
     for (const leg of ['implement', 'fix']) {
-      expect(readFileSync(join(instructionsDir('create-pr'), `${leg}.md`), 'utf8'), `${leg}.md`).toContain(rule);
-      expect(readFileSync(join(__dirname, '..', '..', '.baton', 'courses', 'create-pr', 'legs', `${leg}.md`), 'utf8'), `.baton ${leg}.md`).toContain(rule);
+      for (const dir of createPrInstructionDirs) {
+        expect(readFileSync(join(dir, `${leg}.md`), 'utf8'), `${dir}/${leg}.md`).toContain(rule);
+      }
     }
   });
 
   it("create-pr's implement and fix instructions allow the shared-file edits the repository's checks require, in both copies (B-411)", () => {
     for (const leg of ['implement', 'fix']) {
-      for (const dir of [instructionsDir('create-pr'), join(__dirname, '..', '..', '.baton', 'courses', 'create-pr', 'legs')]) {
+      for (const dir of createPrInstructionDirs) {
         const text = readFileSync(join(dir, `${leg}.md`), 'utf8').replace(/\s+/g, ' ');
         expect(text, `${dir}/${leg}.md`).toContain('regenerate a generated file by running the repository\'s command for it');
         expect(text, `${dir}/${leg}.md`).toContain('remove from a list the entries this PR\'s own tests or code retire, changing nothing else in it');
@@ -341,10 +285,10 @@ describe('the standard courses (R-BTN-131)', () => {
   });
 
   // B-132 (dependency hygiene, OWASP ASI04): the instruction, not a scanner, is the instrument —
-  // the words are where the agents read them, and this repository's own legs run its own copies.
-  it("create-pr's implement and fix instructions carry the dependency-hygiene rules, and this repository's own .baton copies with them (B-132)", () => {
+  // Baton inherits these words from its pinned source.
+  it("create-pr's bundled and published implement and fix instructions carry the dependency-hygiene rules (B-132)", () => {
     for (const leg of ['implement', 'fix']) {
-      for (const dir of [instructionsDir('create-pr'), join(__dirname, '..', '..', '.baton', 'courses', 'create-pr', 'legs')]) {
+      for (const dir of createPrInstructionDirs) {
         const text = readFileSync(join(dir, `${leg}.md`), 'utf8');
         expect(text, `${dir} ${leg}.md installs from the lockfile only`).toContain('`npm ci`');
         expect(text, `${dir} ${leg}.md installs with lifecycle scripts off`).toContain('ignore-scripts');
@@ -354,11 +298,11 @@ describe('the standard courses (R-BTN-131)', () => {
   });
 
   it("create-pr's implement and fix instructions keep pre-existing failures out of ticket fixes in both copies (B-317, S-BTN-230 for external CI)", () => {
-    const home = join(__dirname, '..', '..', '.baton', 'courses', 'create-pr', 'legs');
+    const published = join(publishedCreatePr, 'legs');
     const implement = readFileSync(join(instructionsDir('create-pr'), 'implement.md'), 'utf8');
     const fix = readFileSync(join(instructionsDir('create-pr'), 'fix.md'), 'utf8');
-    expect(readFileSync(join(home, 'implement.md'), 'utf8')).toContain('Never fix an unrelated failure');
-    expect(readFileSync(join(home, 'fix.md'), 'utf8')).toContain('Fix a failure that also fails on the base inside this PR');
+    expect(readFileSync(join(published, 'implement.md'), 'utf8')).toContain('Never fix an unrelated failure');
+    expect(readFileSync(join(published, 'fix.md'), 'utf8')).toContain('Fix a failure that also fails on the base inside this PR');
     expect(implement).toMatch(/clean checkout of the base[\s\S]*push and open the PR anyway/);
     expect(implement).toMatch(/\*\*Pre-existing failures\*\*:[\s\S]*first failing line[\s\S]*base commit/);
     expect(implement).toMatch(/base commit you reproduced it on\. When you confirm such a failure, say in your last lines that\s+the default branch is red/);

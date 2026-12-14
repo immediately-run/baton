@@ -1,0 +1,12 @@
+---
+title: B-513 review round 1
+description: The workflow-pinned sync reader can now post the entry-only course.
+---
+
+The [round 1 review](https://github.com/immediately-run/baton/pull/714#pullrequestreview-6212476023)
+of `1169362fc24c8299d8bc1e62879d6bac8cad525a` returned
+[changes](https://github.com/immediately-run/baton/pull/714#issuecomment-7462809211).
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: the deployed reader requires a home course graph](https://github.com/immediately-run/baton/pull/714#discussion_r4818243460) | Main has already advanced the workflow's reader to `168bb8007`. After the owner answered `fix-question-2`, this PR merged main, updated the course source pin to the current standard create-pr bundle and verified that the workflow-pinned reader posts a board for the migrated home. No workflow changes are part of the PR. |

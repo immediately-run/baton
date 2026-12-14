@@ -9,7 +9,7 @@ import { call as hostCall } from '#host';
 import { gitText } from '../../src/defaults/git.mjs';
 import { CREATE_PR_COURSE, stationsPr } from '../../src/defaults/course-pr';
 import { BUILT_INS } from '../../src/defaults/courses';
-import { OWN_CREATE_PR_INSTRUCTIONS, standardSourceFiles } from '../../src/defaults/stubs';
+import { standardSourceFiles } from '../../src/defaults/stubs';
 import { commitsOf, type RecordedLeg } from '../../src/defaults/pr-markers';
 import type { SourceTicket } from '../../src/defaults/tickets-markdown';
 import { syncMain } from '../../src/defaults/sync';
@@ -18,7 +18,6 @@ import { keyCall, ORIGIN, putRunnerGrant, register, rows, seedRetryPolicy, setAd
 import { CODE_REPO, createPrForge, PR_URL } from '../lib/createPrForge';
 import { testRunner } from '../lib/runnerRig';
 import { makeKey } from '../lib/sshKeys';
-import config from '../../.baton/baton.json';
 
 const coursePath = '.baton/courses/create-pr';
 const source = join(import.meta.dirname, '../..');
@@ -75,13 +74,12 @@ const gate = () => stub('run-tests');
 
 let built: Promise<Map<string, Buffer>> | undefined;
 let shippedFix: Buffer | undefined;
-/** The create-pr legs built from this checkout's source, once per file: Baton's own copies
- *  (its own instructions kept) and the shipped standard fix stub. */
-async function sourceLegs(): Promise<[string, Buffer][]> {
+/** The standard create-pr course built from this checkout's source, once per file. */
+async function sourceCourse(): Promise<Map<string, Buffer>> {
   built ??= standardSourceFiles(BUILT_INS.find(({ id }) => id === 'create-pr')!);
   const files = await built;
   shippedFix = files.get('legs/fix.mjs');
-  return [...files].filter(([path]) => path.startsWith('legs/') && !OWN_CREATE_PR_INSTRUCTIONS.has(path));
+  return files;
 }
 
 let homeHasForge = false;
@@ -120,21 +118,19 @@ async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false, t
   gitText(dir, 'init', '-q', '--bare', '-b', 'main', remote);
   gitText(dir, 'clone', '-q', remote, home);
   identity(home);
-  cpSync(join(source, coursePath), join(home, coursePath), { recursive: true });
-  // B-598: the committed bundles are refreshed apart from ticket PRs, so test the legs this
-  // checkout builds from source, as writeStandardSources would write them.
-  for (const [path, bytes] of await sourceLegs()) writeFileSync(join(home, coursePath, path), bytes);
+  cpSync(join(source, '.baton/courses/standard-create-pr'), join(home, coursePath), { recursive: true });
+  // B-598: the committed bundles are refreshed apart from ticket PRs, so test the standard
+  // course this checkout builds from source, as writeStandardSources would write it.
+  for (const [path, bytes] of await sourceCourse()) writeFileSync(join(home, coursePath, path), bytes);
   writeFileSync(join(home, '.baton/baton.json'), JSON.stringify({
-    items: 'tickets', ticket_prefix: 'T', default_course: 'create-pr', courses: config.courses.map((entry) => ({
-      ...entry, test_rerun: timeoutReruns ? { timeout: 'Test timed out in \\d+ms' } : undefined,
-    })),
+    items: 'tickets', ticket_prefix: 'T', default_course: 'create-pr', courses: [{
+      id: 'create-pr', facts: outsideWork ? undefined : [], test_rerun: timeoutReruns ? { timeout: 'Test timed out in \\d+ms' } : undefined,
+    }],
     agent_command: `node '${join(fixture, 'agent.mjs')}'`, repos: { code: CODE_REPO },
   }));
-  if (!outsideWork) {
-    // Baton's own course makes one review pass; the shipped default makes two (S-BTN-370).
+  if (reviewLimit != null || timeoutReruns === false) {
     const courseFile = join(home, coursePath, 'course.json');
     const course = JSON.parse(readFileSync(courseFile, 'utf8'));
-    course.legs.review.passes = { count: 2, on: 'first-run' };
     if (reviewLimit != null) course.legs.review.max_runs = reviewLimit;
     // S-BTN-382's opt-out fixture must remove the course default, not just omit the arena override.
     if (timeoutReruns === false) delete course.test_rerun;
