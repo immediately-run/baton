@@ -109,6 +109,11 @@ export async function prClose(ctx: CloseCtx, result: { reached?: string; next?: 
     // On the named PR, or the checkout branch's one eligible PR (B-29).
     if (result?.pr != null && !(typeof result.pr === 'string' && PR_URL.test(result.pr))) throw new LegError('error.contract-output', `the ${ctx.leg} leg named no PR URL to write on, got ${JSON.stringify(result.pr)}`);
     const opts = { run, checkout: ctx.checkout, ...(!ctx.forge_home ? { env: {} } : {}) };
+    // A review names the PR it reviewed in reviewedHeads; write there when it names no other, so an
+    // agent that left the checkout detached (`gh pr checkout --detach`) still closes (B-469, B-568).
+    const reviewed = ctx.leg === 'review' && result.pr == null && Array.isArray(result.reviewedHeads)
+      ? [...new Set(result.reviewedHeads.map((h) => h?.pr).filter((u): u is string => typeof u === 'string' && PR_URL.test(u)))] : [];
+    if (result.pr == null && reviewed.length === 1) result = { ...result, pr: reviewed[0] };
     if (typeof result.pr === 'string') {
       const ref = parsePrUrl(result.pr);
       const legacy = !ctx.forge_home && ref ? fromRemote(`${new URL(result.pr).origin}/${ref.path}`, true) : null;
@@ -171,6 +176,7 @@ export async function testsClose(
   // B-255: the gate deferred to the CI of the ticket's PRs in other repositories (no PR branch at
   // home): nothing was tested here, so there is no marker to push and no evidence — the claim
   // suspends at its station and the sync reads that CI.
+  if (result?.tests === 'waived') return null;
   if (result?.tests === 'ci') {
     const next = result.reached === 'reviewed' || result.reached === 'adjudicated' ? 'merge' : 'review';
     if ((result.next !== next && result.next !== null) || typeof result.reached !== 'string' || result.reached === '') throw new LegError('error.contract-output', 'the run-tests gate deferred to CI without suspending at its station');

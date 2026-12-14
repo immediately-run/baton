@@ -43,7 +43,8 @@ export interface Question {
   question_id: string | null;
   url: string | null;
   severity: string | null;
-  options: { id: string; reached: string; action?: string }[];
+  text?: { question: string; finding?: string };
+  options: { id: string; reached: string; action?: string; label?: string; recommended?: boolean }[];
   expires_at?: number;
   answerable: boolean;
   why: string | null;

@@ -22,7 +22,7 @@ const station = () => rows<{ station: string }>('SELECT station FROM ticket_stat
 beforeEach(async () => {
   f = await fixture();
   atDecide(f.git, 'P');
-  expect((await f.git.post()).status).toBe(200);
+  expect((await f.git.postWithHistory(['P'])).status).toBe(200);
 });
 
 describe('S-BTN-278 a dashboard session writes no attestation (B-195, B-213)', () => {
@@ -41,6 +41,16 @@ describe('S-BTN-278 a dashboard session writes no attestation (B-195, B-213)', (
     expect(ACTIONS.filter((a) => a.id.startsWith('attestation.') && a.effect !== 'read')).toEqual([]);
     const listed = await readSession(f.cookie, '/v1/actions');
     expect((listed.json.actions as Json[]).filter((a) => a.http.path.includes('attestations') && a.http.method !== 'GET')).toEqual([]);
+  });
+
+  it('refuses a session-only work record', async () => {
+    const head = 'a'.repeat(40);
+    const res = await postSession(f.cookie, '/v1/repositories/docs/attestations', {
+      type: 'std:approval@1', subject: { ticket: 'P', head }, nonce: 'from-session',
+      value: { paths: ['src/a.ts'], blobs: [head], view: 'changes' },
+    });
+    expect([res.status, res.json.code]).toEqual([401, 'unauthenticated']);
+    expect(await rows('SELECT id FROM attestations')).toEqual([]);
   });
 
   it('an owner key’s answer still arrives, and the reads show it', async () => {

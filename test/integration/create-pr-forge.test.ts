@@ -60,7 +60,7 @@ function pushFiles(ref: string, files: Record<string, string>, message = 'Fixtur
 // Use the shipped standard stub in a child so fake gh can talk to the forge in this process.
 async function stub(leg: 'implement' | 'run-tests' | 'fix' | 'merge' | 'review', station = 'pr-open', forgeAtHome = false, decision_answers?: { decision: string; answer: string }[], base = 'main', extra: Record<string, unknown> = {}) {
   const ctx = { ...extra, checkout: home, leg, ticket: { id: ticket, path: file }, claim: { station, nonce: 'fixture-claim' },
-    snapshot: { sha: gitText(home, 'rev-parse', 'HEAD') }, default_branch: base, decision_answers,
+    snapshot: { sha: gitText(home, 'rev-parse', 'HEAD'), ...(extra.snapshot as object | undefined) }, default_branch: base, decision_answers,
     forge_home: forgeAtHome ? { forge: 'github', path: CODE_REPO, webBase: `https://github.com/${CODE_REPO}` }
       : { forge: 'git', path: 'acme/home', webBase: null },
     forge_repositories: [CODE_REPO, ...(sibling ? [siblingRepo] : [])].map((path) => ({ path, forge: 'github', web_base: `https://github.com/${path}` })) };
@@ -74,7 +74,7 @@ async function stub(leg: 'implement' | 'run-tests' | 'fix' | 'merge' | 'review',
 }
 const gate = () => stub('run-tests');
 
-async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false, timeoutReruns?: boolean) {
+async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false, timeoutReruns?: boolean, outsideWork = false) {
   time = Date.now();
   await setClock(time);
   dir = mkdtempSync(join(tmpdir(), 'baton-create-pr-forge-'));
@@ -94,9 +94,10 @@ async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false, t
     sync_keys: [{ public_key: publicKey, role: 'sync' }], owner_keys: [owner.publicKey], cut_over: true,
   });
   expect(repo.status, JSON.stringify(repo.json)).toBe(200);
-  if (!forgeAtHome || mixed) {
+  if (!forgeAtHome || mixed || outsideWork) {
     const settings = await keyCall(owner, '/v1/owner/home/settings', {
-      code_repos: [{ path: mixed ? siblingRepo : CODE_REPO, forge: 'github', host: 'github.com', repo_id: '7001', owner_id: '31' }],
+      ...(!forgeAtHome || mixed ? { code_repos: [{ path: mixed ? siblingRepo : CODE_REPO, forge: 'github', host: 'github.com', repo_id: '7001', owner_id: '31' }] } : {}),
+      ...(outsideWork ? { runner_pushers: ['fixture-runner'] } : {}),
     }, 'PUT');
     expect(settings.status, JSON.stringify(settings.json)).toBe(200);
   }
@@ -111,19 +112,22 @@ async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false, t
     const builtIn = BUILT_INS.find(({ id }) => id === 'create-pr')!;
     for (const leg of ['run-tests', 'merge', 'review']) await writeStub(builtIn, leg, join(home, coursePath, `legs/${leg}.mjs`));
   }
-  // Baton's own course makes one review pass until the pinned executor can run two; the shipped
-  // default makes two, and these tests cover that run (S-BTN-370).
-  const courseFile = join(home, coursePath, 'course.json');
-  const course = JSON.parse(readFileSync(courseFile, 'utf8'));
-  course.legs.review.passes = { count: 2, on: 'first-run' };
-  if (reviewLimit != null) course.legs.review.max_runs = reviewLimit;
-  writeFileSync(courseFile, `${JSON.stringify(course, null, 2)}\n`);
   writeFileSync(join(home, '.baton/baton.json'), JSON.stringify({
     items: 'tickets', ticket_prefix: 'T', default_course: 'create-pr', courses: config.courses.map((entry) => ({
       ...entry, test_rerun: timeoutReruns ? { timeout: 'Test timed out in \\d+ms' } : undefined,
     })),
     agent_command: `node '${join(fixture, 'agent.mjs')}'`, repos: { code: CODE_REPO },
   }));
+  if (!outsideWork) {
+    // Baton's own course makes one review pass; the shipped default makes two (S-BTN-370).
+    const courseFile = join(home, coursePath, 'course.json');
+    const course = JSON.parse(readFileSync(courseFile, 'utf8'));
+    course.legs.review.passes = { count: 2, on: 'first-run' };
+    if (reviewLimit != null) course.legs.review.max_runs = reviewLimit;
+    // S-BTN-382's opt-out fixture must remove the course default, not just omit the arena override.
+    if (timeoutReruns === false) delete course.test_rerun;
+    writeFileSync(courseFile, `${JSON.stringify(course, null, 2)}\n`);
+  }
   mkdirSync(join(home, 'tickets'));
   writeFileSync(join(home, file), `---\nid: T-1\ntitle: Fixture change\nstatus: available\nrepos: [code${mixed ? `, ${siblingRepo}` : ''}]\n---\n\nFixture work.\n`);
   writeFileSync(join(home, 'package.json'), '{"name":"fixture-home","scripts":{"test":"exit 0"}}');
@@ -203,7 +207,7 @@ async function sync() {
 
 async function run(leg: string) {
   const log: string[] = [];
-  const runner = testRunner({ home, repository: 'home', session: 'create-pr-forge', courses: courseReader(home, 'home')(),
+  const runner = testRunner({ home, repository: 'home', session: 'create-pr-forge', courses: await courseReader(home, 'home')(),
     stateFile: join(dir, 'runner.json'), now: () => time, bounds: { legs: [leg], maxLegs: 1 }, log: (line) => log.push(line) });
   try {
     const outcome = await runner.runOnce();
@@ -246,6 +250,58 @@ async function review(verdict: 'approve' | 'changes', prepare = openForReview) {
   await confirmEvidence(comment.html_url);
   expect(await station()).toEqual({ station: 'reviewed', next_leg: verdict === 'approve' ? 'merge' : 'fix' });
 }
+
+describe('S-BTN-309 outside work on the checked-in create-pr course', () => {
+  beforeEach(() => setup(true, undefined, false, undefined, true));
+
+  it.each(['filed', 'reviewed'])('records a hand merge from %s without a claim', async (from) => {
+    const f = forge!;
+    if (from === 'filed') f.prs.length = 0;
+    await sync();
+    if (from === 'reviewed') {
+      expect(await station()).toEqual({ station: 'pr-open', next_leg: 'run-tests' });
+      const reviewer = { login: 'fixture-reviewer', id: 92 };
+      const ref = `refs/heads/${branch}`;
+      f.routes[`/repos/${CODE_REPO}/collaborators/${reviewer.login}/permission`] = { permission: 'write', user: reviewer };
+      f.routes[`/repos/${CODE_REPO}/activity?ref=${encodeURIComponent(ref)}&direction=desc`] = [{
+        ref, after: f.pr.head.sha, activity_type: 'push', actor: f.pr.user, timestamp: new Date(time - 1000).toISOString(),
+      }];
+      f.reviews.push({ user: reviewer, author_association: 'MEMBER', state: 'APPROVED', commit_id: f.pr.head.sha,
+        submitted_at: new Date(time + 500).toISOString(), html_url: `${PR_URL}#pullrequestreview-1` });
+      await sync();
+    } else {
+      f.prs.push(f.pr);
+    }
+    expect(await station()).toMatchObject({ station: from });
+    gitText(home, 'push', '-q', 'origin', `refs/remotes/origin/${branch}:main`);
+    Object.assign(f.pr, { state: 'closed', merged_at: new Date(time).toISOString(), merge_commit_sha: f.pr.head.sha });
+
+    await sync();
+    expect(board.attestations).toContainEqual({ type: 'std:arrival@1', ticket: 'T-1', ref: f.pr.head.sha,
+      value: { leg: 'merged-by-hand', reached: 'merged', ref: f.pr.head.sha } });
+    expect(await station()).toEqual({ station: 'merged', next_leg: null });
+    expect(await rows('SELECT claim_id FROM ticket_history WHERE ticket_id = ? AND kind = ? AND leg = ?',
+      ticket, 'fact-arrival', 'merged-by-hand')).toEqual([{ claim_id: null }]);
+    expect(await end()).toBeUndefined();
+  });
+
+  it('queues reconcile for a default-branch mention and records its verified conclusion', async () => {
+    forge!.prs.length = 0;
+    await sync();
+    expect(await station()).toEqual({ station: 'filed', next_leg: 'implement' });
+    const sha = pushFiles('main', { 'delivered.txt': 'Work done outside Baton\n' }, 'Deliver T-1 directly');
+    await sync();
+    expect(board.attestations).toContainEqual({ type: 'std:evidence@1', ticket: 'T-1', ref: sha, value: { ref: sha, kind: 'mention' } });
+    expect(await station()).toEqual({ station: 'filed', next_leg: 'reconcile' });
+
+    vi.stubEnv('TEST_DELIVERED_SHA', sha);
+    const { outcome, log } = await run('reconcile');
+    expect(outcome, log.join('\n')).toMatchObject({ end_reason: 'done' });
+    expect(await station()).toEqual({ station: 'delivered', next_leg: 'confirm' });
+    expect(await rows('SELECT weighed_at FROM ticket_evidence WHERE ticket_id = ? AND ref = ?', ticket, sha))
+      .toEqual([{ weighed_at: time }]);
+  });
+});
 
 describe('shipped create-pr against a fake forge', () => {
   beforeEach(() => setup());
@@ -527,16 +583,16 @@ describe('shipped create-pr against a fake forge', () => {
     expect(gitText(remote, 'rev-parse', `${branch}~1^2`)).toBe(base);
   });
 
-  it('S-BTN-309 (B-449): suspends a green fix before the gate when only preparation was pushed', async () => {
+  it.each([{ hasDecide: false, next: null }, { hasDecide: true, next: 'decide' }])('S-BTN-309 (B-449): suspends a green fix before the gate when only preparation was pushed (decide=$hasDecide)', async ({ hasDecide, next }) => {
     const green = await gate();
     expect(green).toMatchObject({ tests: 'green' });
     forge!.pr.head.sha = green.marker;
     const base = pushFiles('main', { 'base.txt': 'New on main\n' });
     vi.stubEnv('TEST_FIX_NOOP', '1');
-    const result = await stub('fix', 'reviewed', true);
+    const result = await stub('fix', 'reviewed', true, undefined, 'main', { has_decide: hasDecide });
     const head = gitText(remote, 'rev-parse', branch);
     expect(gitText(remote, 'rev-parse', `${head}^1`, `${head}^2`).split('\n')).toEqual([green.marker, base]);
-    expect(result).toMatchObject({ reached: 'fixed', next: null, suspend: true, fixHead: head,
+    expect(result).toMatchObject({ reached: 'fixed', next, suspend: true, fixHead: head,
       outputs: [{ name: 'fix-start', value: { sha: green.marker } }] });
   });
 
@@ -623,6 +679,35 @@ describe('shipped create-pr against a fake forge', () => {
     // The red recorded last, and the branch moved since: a retest, no agent.
     expect(await stub('fix', 'fixed', false, undefined, 'main', { previous_attempts: legs(green.marker, red.marker) })).toMatchObject({
       reached: 'fixed', next: 'run-tests', suspend: true, detail: expect.stringContaining(`moved since the red at ${red.marker.slice(0, 12)}`),
+    });
+  });
+
+  // The red that counts may be this claim's own: a fix after a run-tests red in the same claim reads
+  // that red from the claim's path, not an older red from an earlier claim (B-574, 2026-12-11).
+  it('S-BTN-380: a red earlier in this claim is the newest red, ahead of an earlier claim\'s', async () => {
+    pushFiles(branch, { 'package.json': '{"scripts":{"test":"exit 1"}}' });
+    const older = await gate();
+    pushFiles(branch, { 'package.json': '{"scripts":{"test":"exit 2"}}' });
+    const newest = await gate();
+    expect(newest).toMatchObject({ tests: 'red' });
+    const earlier = [{ claim_id: 1, status: 'completed', end_reason: 'suspended:pr-open', detail: null, ended_at: 1, resume: null,
+      legs: [{ leg: 'run-tests', from: 'pr-open', reached: 'pr-open', outcome: 'finished', evidence: older.marker }] }];
+    vi.stubEnv('TEST_FIX_NOT_RUN', '1');
+    // The runner's path: the earlier claim's legs, then this claim's run-tests with its evidence.
+    // The candidate is still the tree the newest red tested: the agent runs, no retest.
+    await expect(stub('fix', 'fixed', false, undefined, 'main', { previous_attempts: earlier,
+      snapshot: { path: [{ leg: 'run-tests', reached: 'pr-open' }, { leg: 'run-tests', reached: 'pr-open', evidence: newest.marker }] } })).rejects.toMatchObject({
+      stderr: expect.stringContaining('the fix agent ran'),
+    });
+    // A runner that records no evidence on this claim's legs: no red is named, so the agent runs.
+    await expect(stub('fix', 'fixed', false, undefined, 'main', { previous_attempts: earlier,
+      snapshot: { path: [{ leg: 'run-tests', reached: 'pr-open' }, { leg: 'run-tests', reached: 'pr-open' }] } })).rejects.toMatchObject({
+      stderr: expect.stringContaining('the fix agent ran'),
+    });
+    // Only the earlier claim's red, and the branch moved since: still a retest, no agent.
+    expect(await stub('fix', 'fixed', false, undefined, 'main', { previous_attempts: earlier,
+      snapshot: { path: [{ leg: 'run-tests', reached: 'pr-open' }] } })).toMatchObject({
+      reached: 'fixed', next: 'run-tests', suspend: true, detail: expect.stringContaining(`moved since the red at ${older.marker.slice(0, 12)}`),
     });
   });
 
@@ -1189,7 +1274,7 @@ it.each([
 describe('merge retries and verification against a fake forge', () => {
   beforeEach(() => setup());
   it('S-BTN-5: retries and retests when main advances during merge testing', async () => {
-    await seedRetryPolicy({ backoff_ms: [1000], max_failed: 3 }, 'home');
+    await seedRetryPolicy({ backoff: { first_s: 1, factor: 1, cap_s: 1 }, max_failed: 3 }, 'home');
     await review('approve');
     const logFile = join(dir, 'tested-bases');
     const old = pushFiles('main', { 'package.json': JSON.stringify({ scripts: { test: 'node test.mjs' } }),
@@ -1216,14 +1301,15 @@ git('--git-dir', ${JSON.stringify(remote)}, 'update-ref', 'refs/heads/main',
     expect(readFileSync(logFile, 'utf8').trim().split('\n')).toEqual([old, advanced]);
   });
 
-  it('a recorded skip lets the merge agent run with two mapped home PRs', async () => {
+  it('an old skip cannot bypass merge preflight for several home PRs', async () => {
+    cpSync(join(source, '.baton/courses/standard-create-pr/legs/merge.mjs'), join(home, coursePath, 'legs/merge.mjs'));
     const f = forge!;
     f.prs.push({ ...f.pr, number: 8, html_url: PR_URL.replace(/7$/, '8'), head: { ...f.pr.head, ref: 'claude/T-1-second' } });
     f.merge.refusal = 'fixture refusal';
-    await expect(stub('merge', 'reviewed', true)).rejects.toThrow('several mapped open PRs');
+    const oldSkip = [{ decision: 'run-tests-unreachable', answer: 'skip' }];
+    const result = await stub('merge', 'reviewed', true, oldSkip);
+    expect(result).toMatchObject({ next: 'decide', outputs: [{ name: 'merge-question' }] });
     expect(f.merge.attempts).toBe(0);
-    await expect(stub('merge', 'reviewed', true, [{ decision: 'run-tests-unreachable', answer: 'skip' }])).rejects.toThrow('is still open');
-    expect(f.merge.attempts).toBe(1); // Waiving the test gate does not waive merge verification.
   });
 
   it.each(['still open', 'conflicting', 'red', 'pending'])('does not land when the PR is %s', async (state) => {

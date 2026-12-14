@@ -46,10 +46,9 @@ testing triggers a retry; a red candidate on the unchanged base is blocked.
 
 ## Close the ticket
 
-Set the ticket file's `status:` to `done` and commit that to the default branch, unless the
-repository closes tickets another way. If an exit criterion turned out to need something this
-ticket cannot do, such as a live check or a step only a person can take, file it as its own
-ticket rather than leaving this one open.
+Baton closes the ticket when it records the confirmed end at `merged`. Do not change the ticket's
+status, move its file, or push a separate closure commit. Reviews not already recorded on the
+branch stay on the PR; do not modify an approved head to archive them.
 
 **Open should-fix findings become one follow-up ticket.** A PR may merge with should-fix findings
 still open: only blocking ones stop it. Before you close the ticket, list every should-fix finding
