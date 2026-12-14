@@ -8,6 +8,11 @@ section files directly without generation.
 
 ## File a ticket
 
+Before `dibber new`, review the description, plan and exit criteria. If any step can't be done
+by the agent (for example, the owner must run a query in production or confirm a live result),
+ask the filer to name the act and declare it as `needs: ["person:plain text"]` at filing. A
+phrase match is advice, not proof that the act requires an owner.
+
 After `dibber new`, run `baton tickets check <id>` before opening the filing PR. Address every
 filing warning: declare the missing prerequisite, split or narrow the work, or write
 `**Not needed:** <subject> — <why>` in that ticket using the exact subject the warning prints.
@@ -63,8 +68,8 @@ Baton is meant to run unattended. Every time it does not, record it:
 
 - **Keep [docs/interventions.mdx](docs/interventions.mdx).** Append one entry for each
   intervention — anything you or the owner, through you, had to do before the runners could
-  make progress: a retry or park answered, a PR merged or rebased by hand, a ticket closed or
-  archived by hand, a revert, a re-run job, a course or setting changed, a workflow edited, a
+  make progress: a retry or park answered, a PR merged or rebased by hand, a ticket closed by
+  hand, a revert, a re-run job, a course or setting changed, a workflow edited, a
   diagnosis the runners could not make themselves. Monitoring that finds nothing wrong is not
   an intervention.
 - **Every entry gives** a UTC timestamp, the host, the ticket ids (or `none` and what it
@@ -76,6 +81,10 @@ Baton is meant to run unattended. Every time it does not, record it:
   known cause is a new entry that links the first.
 - **When a fix lands**, mark the entries it covers *handled by B-n* (#PR). Never delete an
   entry.
+- **Never archive a ticket by hand.** A merged ticket closes in place: Baton records its
+  completion (B-557), and its file keeps its path, so links to it hold. If a merged ticket
+  still reads `in-review`, that is a sync gap to record and fix, not a reason to move or
+  rewrite its file; `npm run check:tickets` fails a PR that renames, deletes or archives one.
 - The page goes to main by pull request, like any other doc. Its MDX must compile
   (`npm run check:wiki`): code-like text such as `<sha>` goes in backticks.
 - A surprise about how Baton behaves also gets a `docs/lessons.mdx` entry (CLAUDE.md, *Log

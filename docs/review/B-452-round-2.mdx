@@ -1,0 +1,13 @@
+---
+title: B-452 review, round 2
+description: Findings and dispositions for the work-attestation PR.
+---
+
+[PR #662, round 2](https://github.com/immediately-run/baton/pull/662#pullrequestreview-6201599354)
+reviewed `00da0f2fe2d1f85cd1aee50d7999bd4781e7b804` and requested changes.
+
+| Finding | Disposition |
+| --- | --- |
+| [Plain Git write settlement](https://github.com/immediately-run/baton/pull/662#discussion_r4809951814) | The default observer reports ticket-bound closes separately from the head used by gates. A pending write settles only on its exact observed end. S-BTN-181 exercises real Git on Node and authenticated settlement on both hosts. |
+| [Owner session](https://github.com/immediately-run/baton/pull/662#discussion_r4809951819) | Still not built. R-BTN-155 assigns owner-session authentication to B-76. Neither host can resolve that principal today; an administrator session is not a substitute. Retained the signed paths and the B-76 hand-off; no new owner ruling is claimed. |
+| [Writable types](https://github.com/immediately-run/baton/pull/662#discussion_r4809951824) | The list shares work-type admission with the write route and retains the existing person-answer decision. S-BTN-181 verifies an owner can list and post a registered custom type. |

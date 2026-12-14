@@ -63,7 +63,7 @@ beforeEach(async () => {
   await setAdminKeys(admin);
   expect((await keyCall(admin, '/v1/admin/repositories', {
     id: 'ops', github: 'immediately-run/ops', default_branch: 'main',
-    sync_workflow: '.github/workflows/baton-sync.yml', mirror_workflow: '.github/workflows/baton-mirror.yml', owner_keys: [opsOwner.publicKey],
+    sync_workflow: '.github/workflows/baton-sync.yml', owner_keys: [opsOwner.publicKey],
   })).status).toBe(200);
   expect((await keyCall(opsOwner, '/v1/owner/ops/grants', { public_key: granted.publicKey, hostname: 'granted-host', capabilities: ['agent-venue'] })).status).toBe(200);
   expect(await withCore((c) => c.registry.addSyncKey('ops', syncKey.publicKey, 'sync', 'admin:test', []))).toBeTruthy();

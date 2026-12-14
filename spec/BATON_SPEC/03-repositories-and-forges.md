@@ -53,8 +53,7 @@ Enterprise hosts.
   - its config repository's forge, forge path, `remote` and `web_base` (R-BTN-92) and the
     forge's ids (R-BTN-138);
   - its config repository's default branch, its sync credentials (R-BTN-93, R-BTN-15) and, with
-    GitHub Actions, the `sync_workflow` allowed to post its board (and, legacy, the `mirror_workflow`, §16);
-  - the optional `mirror_pusher`, a forge login used by the mirror (R-BTN-73);
+    GitHub Actions, the `sync_workflow` allowed to post its board;
   - its optional dispatch target and unblocked trigger (R-BTN-94), its `weight` (R-BTN-61) and
     its owner settings (R-BTN-66).
 
@@ -239,17 +238,13 @@ Enterprise hosts.
     Revocation takes effect at the next request.
   - A sync key is bound to no branch: whoever holds it is the sync. `baton repo init` writes a CI
     configuration in which only default-branch runs can read it.
-  - **`verifySync(req) → {repository, role}`** is the only check. It refuses `unauthenticated`
+  - **`verifySync(req) → {repository}`** is the only check. It refuses `unauthenticated`
     (no credential, bad signature, unknown or revoked key, a token that fails) or `forbidden`
     (another role, a key that is no sync credential, a machine key with no grant
     there). Every `/v1/sync/*` route uses only its answer.
-  - **The mirror.** Legacy, removed with its code (R-BTN-193). A sync key's role is `sync` or
-    `mirror`; an arena has a mirror when it has a `mirror_workflow`, `ci_identity.mirror` is
-    true, or it has a `mirror`-role sync key. Only sync keys and CI tokens act as the mirror
-    (§16).
 
 - **R-BTN-15 / R-BTN-156 (CI identity tokens).** `status: built` `status: built` `ci_identity` (§13) is NULL (sync keys only),
-  `{kind: 'github-actions'}` or `{kind: 'gitlab-ci', issuer, mirror}`. A token is verified in
+  `{kind: 'github-actions'}` or `{kind: 'gitlab-ci', issuer}`. A token is verified in
   the Worker. Its audience is `BATON_ORIGIN` (R-BTN-56; GitLab's adds `#sync`), its ids equal the stored ones
   (R-BTN-138), and it comes from a run on the default branch:
   - **GitHub Actions OIDC**: issuer `https://token.actions.githubusercontent.com`; `ref` is the
@@ -264,9 +259,7 @@ Enterprise hosts.
     audience `<BATON_ORIGIN>#sync`. `repo init --forge gitlab` writes a sync job that reads no
     pipeline variables, and refuses a sync key unless the default branch is the only protected
     ref.
-  - The mirror's token (§16) names the `mirror_workflow` on GitHub and the audience
-    `<BATON_ORIGIN>#mirror` on GitLab.
-  - A token reads and writes its own arena's board and events only. Whoever can push the
+  - A token reads and writes its own arena's board only. Whoever can push the
     default branch can post any board for it (R-BTN-66); the token proves only default-branch
     origin. No push changes the state Baton holds for authority (§12).
 
@@ -284,8 +277,8 @@ Enterprise hosts.
     CI schedule that polls them and runs the sync while a want stands is not built (B-559,
     [tickets and sources](../proposals/tickets-and-sources.md)); the generated sync workflow
     runs the sync on its schedule.
-  - **Diagnostics.** Needs you shows `baton.sync-late` and `baton.mirror-late` after 30 minutes,
-    and `baton.forge-secret-missing` for a configured webhook missing its secret.
+  - **Diagnostics.** Needs you shows `baton.sync-late` after 30 minutes,
+    and `baton.forge-secret-missing` for a configured dispatch or webhook missing its secret.
   - **Workflow dispatch** is built and goes once runners poll (B-559): Baton also starts the
     arena's sync workflow through its dispatch target (`dispatch`, §13, per forge as the adapter
     table says, with a host-secret credential, R-BTN-55, §12.7). Queued sync dispatches,
@@ -319,11 +312,6 @@ Enterprise hosts.
     `webhook_sources` lists up to 16 additional `{forge, host, webhook}` credentials, each for the stated forge and host. Use a
     distinct secret for each source and route; a delivery verifying against more than one source
     on its route is refused.
-  - **The mirror.** Legacy, removed with its code (R-BTN-193). Baton dispatches the
-    `mirror_workflow` for the events a mirror writes and at a seal; a mirror run acknowledges
-    what it read with the `GET /v1/sync/events` it ends with (§16). Mirror polling shows
-    unwritten mirror events; while frozen it also shows pending acknowledgment of the global
-    cursor required by R-BTN-88.
 - **R-BTN-73 / R-BTN-95 (forge notifications are only triggers).** `status: built` `status: built` A notification
   records a sync want (R-BTN-94); it never computes or carries state. Baton reads from it only the fields the adapter
   table lists.
@@ -334,10 +322,7 @@ Enterprise hosts.
     have been read, before any digest is computed. Every comparison is constant-time over
     equal-length digests.
   - **Dropped:** a delivery id seen in the last 24 hours (`webhook_deliveries`); a
-    `workflow_run` whose path is the arena's `sync_workflow` or `mirror_workflow`; and,
-    on either route, a push on the config repository's forge and host whose pusher is the registry row's `mirror_pusher` **and** whose
-    head commit's author email is the mirror's. An author email alone, which any pusher can
-    set, drops nothing. An unset `mirror_pusher` drops no push.
+    `workflow_run` whose path is the arena's `sync_workflow`, so a sync never triggers itself.
   - **Which sync.** An App delivery records a want for the arena whose config repository it
     names and for each arena whose `code_repos` lists it. The per-arena route records a want
     only for the arena in the route, and only when the delivery names that arena's config
@@ -446,12 +431,14 @@ Enterprise hosts.
     its trust in the base's certificate are the host's git configuration's, which Baton neither
     sets nor reads.
 
-- **R-BTN-139 (on a forge, only pushers' writes count).** `status: partly B-46 B-119 B-506 B-560` The fact adapter marks every PR,
+- **R-BTN-139 (on a forge, only pushers' writes count).** `status: partly B-46 B-119 B-484 B-506 B-560` The fact adapter marks every PR,
   comment, review and approval `pusher` or not, once per sync run. Standard station functions
   read only pushers' facts; the adapter exports `pusher` to a course's own `sync.mjs`; whatever
   station function runs, the CLI drops every posted marker and output whose author is not a
   pusher, and the sync log counts them per PR. `pusher` is the word for this trust in a forge
   author; `trusted` is kept for the leg property (R-BTN-182).
+  - The sync reads the roster from the config repository's forge, separately from deciding
+    which bases' pushers count here (R-BTN-66).
   - **PRs that count.** A PR found by `branch_pattern` counts only when its head repository is
     its base repository by id (the adapter table) and its base is the arena's config repository
     or a `repos:` entry with reach (R-BTN-140). A fork's PR counts only when a pusher names it in `prs:`; its

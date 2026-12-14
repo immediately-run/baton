@@ -1,6 +1,6 @@
 // S-BTN-198 retirement (BATON_SPEC §15 S-BTN-198, §3.1 R-BTN-47's *Retirement*; B-173): retiring
 // a repository ends everything scoped to it, in one transaction, over the stores that exist —
-// sync and mirror keys and runner grants revoked, each active claim reaped as an administrator's
+// sync keys and runner grants revoked, each active claim reaped as an administrator's
 // force-reap (fence-pending where its runner is alive, so the old holder can still heartbeat and
 // report the fence, R-BTN-19), its sync wants, `webhook_syncs` stamps and unblocked trigger
 // deleted, its id out of every account instance's `repositories` list, the row tombstoned
@@ -17,7 +17,7 @@
 // Runs on both hosts.
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
-  adminSession, captureDispatches, claimItem, claimRow, course, Git, mirrorCall, ORIGIN, placed, register, rows, sessionCall,
+  adminSession, captureDispatches, claimItem, claimRow, course, Git, ORIGIN, placed, register, rows, sessionCall,
   setAdminKeys, setClock, setHumanKeys, sha256, syncCall, tick, ticket, withCore, webhookCall, runnerCall,
   seedInstanceServes, seedInstanceState, seedResource, seedResourceInstance, seedUnblockedDispatch,
   upsertWebhookDispatch, seedWebhookSync,
@@ -293,7 +293,6 @@ describe('S-BTN-198 retirement', () => {
     }
     const [head] = await rows<{ seq: number; repository_id: string }>('SELECT seq, repository_id FROM events ORDER BY seq DESC LIMIT 1');
     expect(head.repository_id).toBe('ops');
-    expect((await mirrorCall(`/v1/sync/events?after=${head.seq}`)).status).toBe(200);
     const docs = await arenaRows('docs', null);
     expect(await readRegistry()).toContainEqual(expect.objectContaining({ id: 'ops', retired_at: T0 }));
     const purged = await purge();
@@ -313,9 +312,9 @@ describe('S-BTN-198 retirement', () => {
     });
     expect(await arenaRows('docs', null)).toEqual(docs);
     expect((await keyCall(owner, '/v1/owner/docs/settings', { unblocked_trigger: { kind: 'github-app', workflow: '.github/workflows/unblock.yml' } }, 'PUT')).status).toBe(200);
-    const feed = await mirrorCall(`/v1/sync/events?after=${head.seq}`);
-    expect(feed.status).toBe(200);
-    expect(await feed.json()).toMatchObject({ events: [expect.objectContaining({ seq: head.seq + 1, kind: 'admin' })] });
+    // The sequence continues above the purged tail: the next event is not a reused seq.
+    expect(await rows('SELECT seq, kind FROM events WHERE seq > ? ORDER BY seq LIMIT 1', head.seq))
+      .toEqual([{ seq: head.seq + 1, kind: 'admin' }]);
     expect(await readRegistry()).not.toContainEqual(expect.objectContaining({ id: 'ops' }));
     expect(await code(await purge())).toBe('not-found');
     expect((await keyCall(admin, '/v1/admin/repositories', { ...OPS, owner_keys: [opsOwner.publicKey],

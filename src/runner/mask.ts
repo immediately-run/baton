@@ -12,6 +12,7 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { BEARER_TOKEN, createMasker, KEY_BEGIN, KEY_END, KEY_HOLD, maskKeys } from '../shared/mask.mjs';
+import { END_DETAIL_MAX } from '../core/text';
 
 /** R-BTN-144 class 7: the name endings the environment decides, compared case-sensitively. */
 export const SECRET_NAME_SUFFIXES = ['_KEY', '_TOKEN', '_SECRET', '_PASSWORD', '_PAT'];
@@ -224,7 +225,7 @@ function boundedDetail(message: string): string | null {
 }
 
 /** §9.4: an end's `detail` is at most 200 characters (src/core/validate.ts `checkEnd`). */
-export const FAILURE_DETAIL_MAX = 200;
+export const FAILURE_DETAIL_MAX = END_DETAIL_MAX;
 
 /** Length of the longest proper prefix that is also a suffix of this line. */
 function tailLength(line: string, literal: string, fail: number[]): number {

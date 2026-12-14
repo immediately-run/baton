@@ -68,6 +68,7 @@ export function purgeRetiredRepository(store: Store, id: string, now: number): v
     exec(`DELETE FROM claim_seats WHERE claim_id IN (${claims})`, ticket);
     exec(`DELETE FROM leg_run_inputs WHERE claim_id IN (${claims})`, ticket);
     exec(`DELETE FROM transcripts WHERE claim_id IN (${claims})`, ticket);
+    exec('DELETE FROM attestations WHERE repository_id = ?', id);
     exec('DELETE FROM conditions WHERE repository_id = ?', id);
     exec('DELETE FROM scope_findings WHERE repository_id = ?', id);
     exec('DELETE FROM leg_joins WHERE repository_id = ?', id);

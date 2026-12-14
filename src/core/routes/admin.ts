@@ -6,7 +6,7 @@ import { pathSegment } from './kit';
 import { authenticated, type PersonPrincipal } from './principal';
 import { purgeRetiredRepository } from '../repositoryPurge';
 
-type AdminCore = Parameters<typeof stateView>[0] & Pick<BatonCore, 'ownerState' | 'store' | 'flushDispatch' | 'admin'>;
+type AdminCore = Parameters<typeof stateView>[0] & Pick<BatonCore, 'ownerState' | 'store' | 'admin'>;
 
 export async function purgeRoute(core: BatonCore, req: Request): Promise<Response> {
   const admins = await core.admin.adminFingerprints();
@@ -61,17 +61,7 @@ export async function adminRoute(core: AdminCore, req: Request, url: URL, princi
   // administrator drives the move through it.
   if (m === 'POST' && p === '/v1/admin/freeze') return json(core.store.transaction(() => core.ownerState.freeze(actor)));
   if (m === 'POST' && p === '/v1/admin/unfreeze') return json(core.store.transaction(() => core.ownerState.unfreeze(actor)));
-  if (m === 'POST' && p === '/v1/admin/seal') {
-    // §4.8: a refused seal still dispatches the lagging mirrors' workflows (R-BTN-94) — the
-    // dispatch the seal asked for goes out with the refusal, so the mirrors catch up and the
-    // administrator can seal once they have.
-    try {
-      return json(core.store.transaction(() => core.ownerState.seal(actor)));
-    } catch (e) {
-      if (e instanceof BatonError) core.flushDispatch();
-      throw e;
-    }
-  }
+  if (m === 'POST' && p === '/v1/admin/seal') return json(core.store.transaction(() => core.ownerState.seal(actor)));
   if (m === 'GET' && p === '/v1/admin/export') return json(core.ownerState.export(url.searchParams.get('with_history') === '1'));
   if (m === 'POST' && p === '/v1/admin/import') {
     const b = await body();
