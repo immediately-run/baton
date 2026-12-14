@@ -13,8 +13,7 @@
     "confirmed"
   ],
   "short_waits": [
-    "ci",
-    "default-ci"
+    "ci"
   ],
   "capability_types": {
     "inference": {

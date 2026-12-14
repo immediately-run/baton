@@ -26,7 +26,6 @@ function parsePrUrl(url) {
 }
 
 // src/defaults/pr-markers.ts
-var DEFAULT_CI = "default-ci";
 function trailersOf(message) {
   const paragraphs = message.split(/\r?\n\s*\r?\n/).map((p) => p.trim()).filter((p) => p !== "");
   const block = paragraphs.at(-1) ?? "";
@@ -48,16 +47,7 @@ function markerOf(c) {
   if (c.parent !== tested) return null;
   const base = t["Baton-Tested-Base"];
   const tree = t["Baton-Tested-Tree"];
-  return {
-    sha: c.sha,
-    at: c.at,
-    tests,
-    tested,
-    claim,
-    ...SHA.test(base ?? "") ? { base } : {},
-    ...SHA.test(tree ?? "") ? { tree } : {},
-    ...tests === "red" && SHA.test(base ?? "") && SHA.test(tree ?? "") && t["Baton-Default-Red"] === "yes" ? { defaultRed: true } : {}
-  };
+  return { sha: c.sha, at: c.at, tests, tested, claim, ...SHA.test(base ?? "") ? { base } : {}, ...SHA.test(tree ?? "") ? { tree } : {} };
 }
 function verifiedMarkers(commits, ticket, record) {
   const ok = new Map(record.filter((r) => r.ticket === ticket && (r.leg === "run-tests" || r.leg === "merge")).map((r) => [`${r.claim_nonce}\0${r.evidence}`, r]));
@@ -67,7 +57,6 @@ function verifiedMarkers(commits, ticket, record) {
     if (!m || !r) return [];
     const mergeConflict = (r.reached === "reviewed" || r.reached === "adjudicated") && m.tests === "red" && trailersOf(commit.message)["Baton-Tested-Tree"] === "conflict";
     if (r.leg === "merge") {
-      if (m.defaultRed) return [{ ...m, at: r.finished_at ?? m.at, reached: r.reached, leg: "merge" }];
       if (!mergeConflict) return [];
       return [{ ...m, at: r.finished_at ?? m.at, reached: r.reached, leg: "merge", mergeConflict: true }];
     }
@@ -96,19 +85,6 @@ function unchangedPreparations(commits, markers, fixed) {
     if (failed?.tests === "red" && failed.tree && commit.tree === failed.tree) preparations.set(commit.sha, failed);
   }
   return preparations;
-}
-function defaultRedWait(commits, counted, journal) {
-  const gateIndex = journal.findIndex((r) => r.leg !== "fix" || r.reached !== "fixed");
-  const gate = journal[gateIndex];
-  if (!gate || gate.leg !== "run-tests" && gate.leg !== "merge") return;
-  const marker = counted.find((m) => m.defaultRed && m.sha === gate.evidence && m.claim === gate.claim_nonce);
-  const tip = commits.at(-1)?.sha;
-  if (!marker || !tip) return;
-  const preparations = unchangedPreparations(commits, counted);
-  const sameCandidate = (sha2) => sha2 === marker.sha || preparations.get(sha2)?.sha === marker.sha;
-  const unchanged = sameCandidate(tip);
-  if (gateIndex > 0 && (!unchanged || !journal.slice(0, gateIndex).every((r) => sameCandidate(r.evidence)))) return;
-  return { marker, unchanged };
 }
 function contentHeads(commits, markers, preparations) {
   const unchanged = /* @__PURE__ */ new Map();
@@ -332,7 +308,7 @@ var CREATE_PR_COURSE = {
   start: "filed",
   start_leg: "implement",
   end: ["merged", "confirmed"],
-  short_waits: ["ci", DEFAULT_CI],
+  short_waits: ["ci"],
   // B-429 (R-BTN-121): a leg needs a class of model; the runner's executor resolves it.
   capability_types: {
     inference: { description: "a class of model a leg's agent needs; the runner's executor resolves it to a model", values: "^[a-z][a-z0-9-]{0,31}$", from: "executor" }
@@ -822,8 +798,8 @@ function stationsPr(ctx) {
       const next = { reviewed: "fix", fixed: "run-tests", adjudicated: "merge" }[last.reached];
       if (next && graph.legs[next]) {
         const leg = next === "merge" && ci === "red" && graph.legs.fix ? "fix" : next;
-        const waiting2 = ci === "running" && (next === "merge" || next === "run-tests" && home.length > 1);
-        const placed2 = at(recorded.station, recorded.path, [{ leg, state: waiting2 ? "waiting" : "ready", waiting_on: waiting2 ? "ci" : null }]);
+        const waiting = ci === "running" && (next === "merge" || next === "run-tests" && home.length > 1);
+        const placed2 = at(recorded.station, recorded.path, [{ leg, state: waiting ? "waiting" : "ready", waiting_on: waiting ? "ci" : null }]);
         const queued2 = recorded.next_leg;
         if (next === "merge" && (queued2 === "merge" || queued2 === "fix") && queued2 !== leg) {
           placed2.next.push({ leg: queued2, state: "waiting", waiting_on: "exhausted" });
@@ -850,9 +826,9 @@ function stationsPr(ctx) {
       continue;
     }
     if (!mine.length) {
-      const waiting2 = t.depends_at ? [] : t.depends_on.filter((d) => !done.has(d));
-      const ready = waiting2.length === 0 && t.blocked_by.length === 0;
-      const waitingOn = waiting2.length ? "dependencies" : t.blocked_by.length ? "children" : null;
+      const waiting = t.depends_at ? [] : t.depends_on.filter((d) => !done.has(d));
+      const ready = waiting.length === 0 && t.blocked_by.length === 0;
+      const waitingOn = waiting.length ? "dependencies" : t.blocked_by.length ? "children" : null;
       stations[t.id] = {
         station: "filed",
         path: deliveredLoops(ran.count),
@@ -935,13 +911,7 @@ function stationsPr(ctx) {
       reviewRuns: recorded?.run_counts?.review
     };
     const fixedPlacement = position?.station !== "fixed" || fact.state !== "open" || pendingConflictReview ? void 0 : open.length === 1 && home.length === 1 && home[0].sameRepository !== false ? noPushPlacement(position.path, home[0], counted.get(home[0]), journal, input, bounds) : gate !== "red" && home.length === 1 && position.path.at(-1)?.leg === "fix" && journal[0]?.leg === "fix" && fixStart(journal[0]) ? at("fixed", position.path, [{ leg: "run-tests", state: "ready", waiting_on: null }]) : void 0;
-    let placed = (fact.state === "open" ? questionPlacement : void 0) ?? fixedPlacement ?? placeOf(fact, graph, bounds, false, input);
-    const waiting = home.length === 1 && home[0].commits && defaultRedWait(home[0].commits, counted.get(home[0]), journal);
-    if (waiting && ci !== "red" && fact.state === "open" && !questionPlacement) {
-      const { station, path } = position ?? placed;
-      const ready = !waiting.unchanged || ctx.defaultHead != null && waiting.marker.base !== ctx.defaultHead && ctx.defaultChecks != null && siblingCiOf([{ checks: ctx.defaultChecks }]) === "green";
-      placed = at(station, path, [{ leg: "run-tests", state: ready ? "ready" : "waiting", waiting_on: ready ? null : DEFAULT_CI }]);
-    }
+    const placed = (fact.state === "open" ? questionPlacement : void 0) ?? fixedPlacement ?? placeOf(fact, graph, bounds, false, input);
     const queued = position && recorded?.next_leg;
     if (!questionPlacement && queued && placed.station === position.station && placed.next_leg && placed.next_leg !== queued && (position.station === "fixed" || isReplacementAtReviewed(position.station, reviews) || position.station === "pr-open" && (hasDraft || home.length > 1) && (gate === "open" || gate === "red") || queued === "merge" && (placed.next_leg === "run-tests" || placed.next_leg === bounds.back) || queued === "adjudicate" || placed.next_leg === "adjudicate")) {
       placed.next.push({ leg: queued, state: "waiting", waiting_on: "exhausted" });
@@ -1654,7 +1624,7 @@ var CREATE_PR = {
   summary: "implement a ticket in a PR, gate every review round behind its tests, review it in up to three blind rounds, fix, hand the third round's blockers to the owner, merge",
   course: CREATE_PR_COURSE,
   reads: "prs",
-  stations: (ctx) => stationsPr({ tickets: ctx.tickets, facts: ctx.facts, closed: ctx.closed, done: ctx.done, branchPatterns: ctx.branchPatterns, repository: ctx.repository, graph: ctx.graph, baton: ctx.baton, defaultHead: ctx.defaultHead, defaultChecks: ctx.defaultChecks }),
+  stations: (ctx) => stationsPr({ tickets: ctx.tickets, facts: ctx.facts, closed: ctx.closed, done: ctx.done, branchPatterns: ctx.branchPatterns, repository: ctx.repository, graph: ctx.graph, baton: ctx.baton, defaultHead: ctx.defaultHead }),
   legs: {
     // B-81: the stub verifies its PR on the forge (open, on a branch the patterns map to this
     // ticket, its head pushed) before returning pr-open — never the agent's exit code alone.

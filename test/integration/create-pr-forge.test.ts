@@ -73,7 +73,7 @@ async function stub(leg: 'implement' | 'run-tests' | 'fix' | 'merge' | 'review',
 }
 const gate = () => stub('run-tests');
 
-async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false, timeoutReruns?: boolean, outsideWork = false) {
+async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false, timeoutReruns?: boolean, outsideWork = false, refreshedLegs: readonly string[] = []) {
   time = Date.now();
   await setClock(time);
   dir = mkdtempSync(join(tmpdir(), 'baton-create-pr-forge-'));
@@ -107,9 +107,10 @@ async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false, t
   gitText(dir, 'clone', '-q', remote, home);
   identity(home);
   cpSync(join(source, coursePath), join(home, coursePath), { recursive: true });
-  if (timeoutReruns != null) {
+  const legs = timeoutReruns != null ? ['run-tests', 'merge', 'review'] : refreshedLegs;
+  if (legs.length) {
     const builtIn = BUILT_INS.find(({ id }) => id === 'create-pr')!;
-    for (const leg of ['run-tests', 'merge', 'review']) await writeStub(builtIn, leg, join(home, coursePath, `legs/${leg}.mjs`));
+    for (const leg of legs) await writeStub(builtIn, leg, join(home, coursePath, `legs/${leg}.mjs`));
   }
   writeFileSync(join(home, '.baton/baton.json'), JSON.stringify({
     items: 'tickets', ticket_prefix: 'T', default_course: 'create-pr', courses: config.courses.map((entry) => ({
@@ -1170,6 +1171,12 @@ describe('merge preflight against a fake home forge', () => {
 });
 
 describe('S-BTN-385: a red shared by the default branch waits for its CI', () => {
+  function setupDefaultCi(mixed = false) {
+    // Keep Baton's home course and instructions, but exercise the launchers that the
+    // separate bundle refresh will install, not the stale copies committed on main.
+    return setup(true, 3, mixed, undefined, false, ['run-tests', 'merge', 'fix']);
+  }
+
   function addUnrelatedTicket() {
     pushFiles('main', { 'tickets/T-2.md': '---\nid: T-2\ntitle: Unrelated ticket\nstatus: available\n---\n' });
   }
@@ -1207,7 +1214,7 @@ if (failures.length) {
   }
 
   it.each(['run-tests', 'merge'] as const)('%s suspends, and sync queues a fresh test only after moved green CI', async (leg) => {
-    await setup(true, 3);
+    await setupDefaultCi();
     addUnrelatedTicket();
     if (leg === 'merge') await review('approve', async () => { await openForReview(); readPrHead(); await sync(); });
     else {
@@ -1252,7 +1259,7 @@ if (failures.length) {
   });
 
   it.each(['candidate-only', 'no-default-checks', 'repair'] as const)('%s keeps the ordinary gate routing', async (kind) => {
-    await setup(true, 3);
+    await setupDefaultCi();
     breakMain(kind === 'no-default-checks' ? [] : ['failure']);
     if (kind === 'candidate-only') pushFiles(branch, { 'new-failure': 'new\n' });
     if (kind === 'repair') {
@@ -1271,7 +1278,7 @@ if (failures.length) {
     { gateLeg: 'run-tests', push: true },
     { gateLeg: 'merge', push: true },
   ])('$gateLeg shared red keeps the sibling fix route (sibling push: $push)', async ({ gateLeg, push }) => {
-    await setup(true, 3, true);
+    await setupDefaultCi(true);
     const siblingRemote = join(dir, 'sibling.git');
     const siblingCheckout = join(dir, 'sibling');
     gitText(dir, 'clone', '-q', '--bare', remote, siblingRemote);
