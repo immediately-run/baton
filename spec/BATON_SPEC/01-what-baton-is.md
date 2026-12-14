@@ -79,13 +79,14 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
   record is the truth about every ticket it holds. It owns each ticket's course history and
   position (R-BTN-39), claims and leases, attestations (R-BTN-181), owner state (R-BTN-66), and a
   ticket's closure in a store that names Baton as its coordinator (R-BTN-74), and no snapshot
-  overwrites them. A sync reaches them only through these rules of Baton's own: the staleness
-  below; a fact arrival on a leg the course declares (R-BTN-39, R-BTN-203); a piece of evidence,
-  which queues the reconcile leg in place of the queued leg (R-BTN-39); a sync attestation, which
-  supersedes only the sync's own earlier one (R-BTN-191); the discrepancies R-BTN-85 names as
-  changing what Baton owns; and, on the legacy interim path until B-352, a posted `next_leg`
-  that fills an empty queue or continues a suspension on an exact echo of Baton's position, or
-  replaces an exhausted queued runner leg at Baton's station. Every other ticket fact it holds
+  overwrites them. A sync reaches them only through rules of Baton's own, each in its owning
+  section; among them: the staleness below; confirmation by observation (R-BTN-10); where a
+  ticket starts and an imported position is placed (R-BTN-39, R-BTN-88); fact arrivals and
+  evidence, which can queue the reconcile leg (R-BTN-39, R-BTN-203); a course change (R-BTN-64,
+  R-BTN-83); hold lifts and renumbering (R-BTN-12, R-BTN-147); the sync's own attestations and
+  the records Baton writes from the sync's facts (R-BTN-191, R-BTN-181, R-BTN-82); an unposted
+  child's drop (R-BTN-86); and, on the legacy interim path until B-352, a posted `next_leg`
+  that fills or replaces the queued leg. Every other ticket fact it holds
   (existence, filter fields, version, a withdrawal) is changed in the ticket source, never by
   Baton: a change made there after Baton last read it updates Baton's record when the next
   snapshot carrying it is accepted, every accepted snapshot being newer than the last

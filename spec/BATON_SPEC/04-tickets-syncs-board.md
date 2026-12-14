@@ -726,8 +726,8 @@ The fingerprint stores no ticket content and is an optimization, never authority
     not travel in the export.
   - **Not exported**: claims, their seats and leg rows, events, reading history, sync wants,
     and the rows the next accepted snapshot writes (the `tickets` rows and their filter fields),
-    apart from the Baton-owned positions above. The sync's facts are not restored: the
-    `attestations` section that carries them is audit-only.
+    apart from the Baton-owned positions above. The sync's facts are not restored from the
+    export, whose `attestations` section is audit-only: the next accepted snapshot writes them.
   - **Import** (`POST /v1/admin/import`): one transaction, into an **empty** Baton only (no
     arena, owner or credential but the seeded `legacy` row), else `conflict`; digest
     checked (`invalid-params`); the same `schema_version` and all default sections required —

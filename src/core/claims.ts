@@ -3677,7 +3677,7 @@ export class Claims {
    * - R-BTN-10: only an accepted snapshot observed after the end can confirm it. A posted
    *   station is never evidence. An authoritative ticket-source read can also settle a drop
    *   or closure (confirm `done`, release a suspension).
-   * - R-BTN-35: an active claim from before the reading whose ticket git took away — withdrawn,
+   * - R-BTN-35: an active claim from before the reading whose ticket the source took away — withdrawn,
    *   gone without a `done` closure, or (the interim post)
    *   at a status that ends the item — ends `released:stale-board`; a station that lags never does;
    * - R-BTN-63: a holder's declared bars the snapshot posts that leg's bars without log
