@@ -126,6 +126,39 @@ it('S-BTN-105: the shared check budget stops replay before a later match', async
   } finally { repo.dispose(); }
 }, 30_000);
 
+it('S-BTN-105: a default-branch lookup that exhausts the budget still reports edited paths', () => {
+  const repo = fixture();
+  try {
+    repo.git('switch', '-qc', 'ticket');
+    repo.write(bundle, 'edited');
+    repo.commit();
+    repo.git('update-ref', '-d', 'refs/remotes/origin/main');
+    // Keep real Git for the comparison; simulate a slow lookup without a wall-clock wait.
+    repo.write('lookup-timeout.cjs', `
+      const child = require('node:child_process');
+      const exec = child.execFileSync;
+      let now = 0;
+      Object.defineProperty(performance, 'now', { value: () => now });
+      child.execFileSync = (command, args, options) => {
+        if (command === 'git' && args.includes('ls-remote')) {
+          require('node:assert/strict').equal(options.timeout, 1_000);
+          now += options.timeout;
+          throw Object.assign(new Error('simulated lookup timeout'), { code: 'ETIMEDOUT' });
+        }
+        const output = exec(command, args, options);
+        if (command === 'git' && args.includes('--is-shallow-repository')) now = 119_000;
+        return output;
+      };
+      require('node:module').syncBuiltinESMExports();
+    `);
+    const result = spawnSync(process.execPath, ['--require', './lookup-timeout.cjs', script, '--check'],
+      { cwd: repo.dir, encoding: 'utf8' });
+    expect(result).toMatchObject({
+      status: 1, stdout: `edited: ${bundle}\n`, stderr: remedy,
+    });
+  } finally { repo.dispose(); }
+}, 30_000);
+
 it('S-BTN-105: missing output from a non-legacy build fails with the offending commit', () => {
   const repo = fixture();
   try {

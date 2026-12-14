@@ -155,23 +155,6 @@ export async function checkBundles(root, builds) {
   if (!pending.size) return [];
 
   const findings = [];
-  const shallow = text('rev-parse', '--is-shallow-repository') === 'true';
-  let ref = remoteHead(root) || 'refs/remotes/origin/main';
-  if (shallow || !refExists(root, ref)) {
-    if (quietGit(root, 'remote', 'get-url', 'origin').status === 0) ref = fetchedDefault(root, { unshallow: shallow, deadline }).ref;
-    else if (!shallow && refExists(root, 'refs/heads/main')) ref = 'refs/heads/main';
-    else throw new Error('Cannot classify bundle drift without the default branch and its history');
-  }
-  const base = text('rev-parse', ref);
-  const missing = [...pending].filter((path) => !committed.has(path) && expected.get(path)?.entry);
-  if (missing.length) {
-    // Historical absence explains an unrefreshed output, not a deletion since the branch forked.
-    const fork = text('merge-base', head, base);
-    for (const path of tree(runGit, fork, missing.map((path) => `:(literal)${path}`)).keys()) {
-      findings.push({ path, kind: 'edited' });
-      pending.delete(path);
-    }
-  }
   const replay = async (commit) => {
     // Before #787 the writer ignored the output directory. Detect that signature
     // before installing or running it; a missing output from any other writer is an error.
@@ -186,6 +169,23 @@ export async function checkBundles(root, builds) {
     return true;
   };
   try {
+    const shallow = text('rev-parse', '--is-shallow-repository') === 'true';
+    let ref = remoteHead(root) || 'refs/remotes/origin/main';
+    if (shallow || !refExists(root, ref)) {
+      if (quietGit(root, 'remote', 'get-url', 'origin').status === 0) ref = fetchedDefault(root, { unshallow: shallow, deadline }).ref;
+      else if (!shallow && refExists(root, 'refs/heads/main')) ref = 'refs/heads/main';
+      else throw new Error('Cannot classify bundle drift without the default branch and its history');
+    }
+    const base = text('rev-parse', ref);
+    const missing = [...pending].filter((path) => !committed.has(path) && expected.get(path)?.entry);
+    if (missing.length) {
+      // Historical absence explains an unrefreshed output, not a deletion since the branch forked.
+      const fork = text('merge-base', head, base);
+      for (const path of tree(runGit, fork, missing.map((path) => `:(literal)${path}`)).keys()) {
+        findings.push({ path, kind: 'edited' });
+        pending.delete(path);
+      }
+    }
     const driftPaths = [...pending].map((path) => `:(literal)${path}`);
     if (pending.size && await replay(base) && pending.size) {
       // Try recent landed bundle changes before the input history. A course change
@@ -205,6 +205,7 @@ export async function checkBundles(root, builds) {
       }
     }
   } catch (error) {
+    // History lookup and replay share the budget; neither can clear an unmatched path on expiry.
     if (!(error instanceof CheckBudgetExpired)) throw error;
   }
   for (const path of pending) findings.push({ path, kind: 'edited' });
