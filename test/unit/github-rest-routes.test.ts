@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { forgeClient, forgeReader } from '../../src/defaults/forges';
+import { BUILT_INS } from '../../src/defaults/courses';
+import { writeStub } from '../../src/defaults/stubs';
 import routes from '../../src/defaults/forges/github-rest-routes.json';
 import { GITHUB_SYNC_QUERIES } from '../../src/shared/githubSyncQueries.mjs';
 import type { ForgeExec, ForgeRepo } from '../../src/defaults/forges/types';
@@ -149,10 +151,12 @@ assert.equal((await reconcileMerge({ ...ctx, leg: 'reconcile' })).reached, 'merg
     const before = readFileSync(journal, 'utf8');
     const tokenFile = join(checkout, 'token');
     writeFileSync(tokenFile, 'fixture-session-token\n');
+    const reconcileStub = join(checkout, 'reconcile.mjs');
+    await writeStub(BUILT_INS.find(({ id }) => id === 'create-pr')!, 'reconcile', reconcileStub);
     execFileSync(process.execPath, ['--input-type=module', '-e', `
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
-import { run } from ${JSON.stringify(resolve('.baton/courses/standard-create-pr/legs/reconcile.mjs'))};
+import { run } from ${JSON.stringify(reconcileStub)};
 const calls = [];
 globalThis.fetch = async (input, init) => {
   const url = new URL(input);

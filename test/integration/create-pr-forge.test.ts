@@ -1072,13 +1072,15 @@ describe('merge preflight against a fake home forge', () => {
     const ghCalls = join(dir, 'gh-calls');
     writeFileSync(gh, `#!/bin/sh\necho called > '${ghCalls}'\nexit 1\n`, { mode: 0o755 });
     writeFileSync(tokenFile, 'fixture-session-token\n');
+    const runTestsStub = join(dir, 'run-tests.mjs');
+    await writeStub(BUILT_INS.find(({ id }) => id === 'create-pr')!, 'run-tests', runTestsStub);
     const ctx = { checkout: home, leg: 'run-tests', ticket: { id: ticket, path: file }, claim: { station: 'pr-open', nonce: 'fixture-claim' },
       snapshot: { sha: gitText(home, 'rev-parse', 'HEAD') }, default_branch: 'main',
       forge_home: { forge: 'github', path: CODE_REPO, webBase: `https://github.com/${CODE_REPO}` } };
     await promisify(execFile)(process.execPath, ['--input-type=module', '-e', `
       import assert from 'node:assert/strict';
       import { writeFileSync } from 'node:fs';
-      import { run, close } from ${JSON.stringify(join(source, '.baton/courses/standard-create-pr/legs/run-tests.mjs'))};
+      import { run, close } from ${JSON.stringify(runTestsStub)};
       const pr = ${JSON.stringify(pull)}, ctx = ${JSON.stringify(ctx)};
       let promoted = 0;
       globalThis.fetch = async (input, init) => {
