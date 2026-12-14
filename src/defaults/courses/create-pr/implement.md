@@ -217,6 +217,8 @@ same name, in its own checkout. This repository may get none. The body, in this 
 - **Untested and why.**
 - **Exit criteria** — each of the ticket's, with how it was checked (the test, the command, the
   output).
+- **Runner rollout** (for generated course inputs) — name the behavior that reaches runners
+  only when the owner lands the separate bundle refresh PR, not when this PR lands.
 
 Then add every PR's URL to the ticket's `prs:` list if the ticket keeps one. Baton reads the PRs
 of every repository the ticket names, and reads them together, as one change.
@@ -231,6 +233,10 @@ child. The command inherits the parent's order or uses the median of ranked open
 
 ## Do not
 
+- In Baton ticket PRs, do not run `node scripts/write-standard-sources.mjs` to regenerate bundles
+  or commit regenerated `.baton/courses/**` files. Resolve generated-file conflicts by taking
+  the default branch's bytes (or deletion). The owner lands the separate bundle refresh PR;
+  runner behavior carried by the bundles changes when that refresh lands, not when this PR lands.
 - A leg never edits a file another ticket's leg may edit — no CHANGELOG, no index, no
   aggregate; a release note belongs in the PR body.
   Two edits are allowed, and only where one of the repository's own checks requires them of this
