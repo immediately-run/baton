@@ -11,6 +11,7 @@ import { courierRoute, probeRoute, runnerPrincipal, runnerRoute } from './runner
 import { RegistrationTokens } from '../registrationTokens';
 import { requireOwnerWrite } from './kit';
 import { syncRoute } from './sync';
+import { ownerBranchHolder, sessionRoute } from './session';
 import { sharedOperatorRoute } from '../actions';
 
 export async function dispatchRoute(core: BatonCore, req: Request, url: URL, polling: boolean): Promise<Response> {
@@ -57,6 +58,12 @@ export async function dispatchRoute(core: BatonCore, req: Request, url: URL, pol
       if (res) return res;
       throw new BatonError('not-found', `no route ${req.method} ${path}`);
     }
+    if (path.startsWith('/v1/session/')) {
+      // R-BTN-372 (B-328): a person's session claim, signed with their own key.
+      const res = await sessionRoute(core, req, url);
+      if (res) return res;
+      throw new BatonError('not-found', `no route ${req.method} ${path}`);
+    }
     const open = await publicRoute(core, req, url, { accessEmail: req.headers.get('X-Baton-Access-Email') });
     if (open) return open;
     if (path.startsWith('/v1/ui/')) {
@@ -83,6 +90,9 @@ export async function dispatchRoute(core: BatonCore, req: Request, url: URL, pol
     }
     const probe = await probeRoute(core, req, url);
     if (probe) return probe;
+    // R-BTN-372: an owner key asks the fence over the arenas it owns — its own claims not another's.
+    const owned = await ownerBranchHolder(core, req, url);
+    if (owned) return owned;
     const runner = await runnerPrincipal(core, req);
     const res = await runnerRoute(core, runner.req, url, runner);
     if (res) return res;

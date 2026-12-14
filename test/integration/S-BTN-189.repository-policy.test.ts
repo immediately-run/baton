@@ -133,8 +133,9 @@ describe('S-BTN-189 the repository policy', () => {
     const applied = await as(owner, path, apply, 'PUT');
     expect(applied.status).toBe(200);
     expect(applied.json.changed).toEqual(preview.json.changed);
+    // R-BTN-372 (B-328): the preset's writers, `session` among them, beside the named service.
     expect((await policyRead('ops', owner)).json.policy).toMatchObject({ human_identity: '12345', merge: COOPERATIVE.merge,
-      attestations: { 'std:arrival@1': arrivals } });
+      attestations: { 'std:arrival@1': ['runner', 'sync', 'session', `service:${service.fingerprint}`] } });
   });
 
   it('refuses a new policy naming outbox.forge-check', async () => {
