@@ -67,8 +67,8 @@
 //   baton owner -i KEY policy log REPO [--after N]          — the append-only change log
 //   baton owner -i KEY policy set REPO FILE --base N [--dry-run] — compare-and-set on the version you read
 //   baton owner -i KEY policy apply REPO PRESET --base N [--dry-run] — preview policy effects without writing
-//   baton owner -i KEY policy floor add REPO NAME --guarantees a,b [--remove-by human|owner]
-//   baton owner -i KEY policy floor remove REPO NAME        (R-BTN-189: needs the floor's remove_by and approvers.policy)
+//   baton owner -i KEY policy floor add|remove REPO GUARANTEE --base N
+//   baton owner -i KEY policy floor legacy-remove REPO NAME
 //   baton owner -i KEY bar REPO --course C|'*' --tag T [--legs a,b] --applies claim|claim+advance
 //                [--starts-at ISO] [--ends-at ISO] [--release-holders] --reason R
 //   baton owner -i KEY bar lift REPO ID
@@ -1368,8 +1368,8 @@ const POLICY_KNOBS = [
   'grants.default_trust', 'grants.one_per_domain', 'grants.trusted_domain',
   'refs.default_branch', 'refs.tags', 'refs.other', 'refs.baton', 'refs.legs',
   'paths.protected', 'paths.control', 'paths.tickets',
-  'merge.trusted', 'merge.reviews', 'merge.checks', 'authorship', 'tickets.created', 'leg_state',
-  'outbox.git', 'inputs.board', 'inputs.answers', 'attestations', 'readings',
+  'merge.trusted', 'merge.reviews', 'merge.checks', 'tickets.created',
+  'repos.unlisted', 'outbox.git', 'outbox.source', 'inputs.board', 'attestations', 'readings', 'floors',
 ];
 
 /** One knob's value, read out of a document by its dotted path. */
@@ -1448,6 +1448,7 @@ async function policyMain(argv) {
     const fromHome = home?.repository != null && positional.length === 1;
     const [repoArg, whatArg] = fromHome ? [home.repository, positional[0]] : positional;
     const what = need(whatArg, sub === 'set' ? 'the policy file' : 'the preset name');
+    if (sub === 'apply' && what === 'protected-signed') throw new Error('protected-signed is retired; use protected-hardware');
     const repo = repoOrHome(repoArg, home);
     // R-BTN-188: the change builds on the version the OPERATOR read — the one `show` printed —
     // so a concurrent change is a `conflict` the operator sees, never one this overwrites.
@@ -1458,17 +1459,27 @@ async function policyMain(argv) {
     write(JSON.stringify(out.json));
     return out.status >= 200 && out.status < 300 ? 0 : 1;
   }
-  if (sub === 'floor' && rest[0] === 'add') {
-    const { flags, positional } = parseArgs(rest.slice(1), [], ['guarantees', 'remove-by', 'identity', 'url'], 2);
-    // B-121: with a home in force the repository may be omitted — one positional is the floor.
+  if (sub === 'floor' && (rest[0] === 'add' || rest[0] === 'remove')) {
+    const removing = rest[0] === 'remove';
+    const { flags, positional } = parseArgs(rest.slice(1), removing ? ['yes'] : [], ['base'], 2);
     const fromHome = home?.repository != null && positional.length === 1;
     const [repoArg, nameArg] = fromHome ? [home.repository, positional[0]] : positional;
-    const out = await request('POST', `/v1/owner/${encodeURIComponent(repoOrHome(repoArg, home))}/policy/floors`,
-      { name: need(nameArg, 'the floor name'), guarantees: need(list(flags.guarantees), '--guarantees'), ...(flags['remove-by'] ? { remove_by: flags['remove-by'] } : {}) });
+    const repo = repoOrHome(repoArg, home);
+    const name = need(nameArg, 'the guarantee name');
+    const base = need(baseOf(flags.base), '--base N (the version shown by policy show)');
+    const current = await request('GET', `/v1/repositories/${encodeURIComponent(repo)}/policy`);
+    if (current.status !== 200) return write(arrived(current.text)), 1;
+    if (current.json.version !== base) throw new Error(`base_version ${base} is stale: the policy is at version ${current.json.version}`);
+    const policy = current.json.policy;
+    const floors = policy.floors ?? [];
+    if (removing && !floors.includes(name)) throw new Error(`${name} is not in policy.floors; use legacy-remove for a named legacy floor`);
+    if (removing && !(await confirmAsk(`remove policy floor ${name} from ${repo}?`, flags.yes, process.stdout, process.stdin))) return 1;
+    policy.floors = removing ? floors.filter((g) => g !== name) : [...new Set([...floors, name])];
+    const out = await request('PUT', `/v1/owner/${encodeURIComponent(repo)}/policy`, { base_version: base, policy });
     write(JSON.stringify(out.json));
     return out.status >= 200 && out.status < 300 ? 0 : 1;
   }
-  if (sub === 'floor' && rest[0] === 'remove') {
+  if (sub === 'floor' && rest[0] === 'legacy-remove') {
     const { flags, positional } = parseArgs(rest.slice(1), ['yes'], ['identity', 'url'], 2);
     // B-121: with a home in force the repository may be omitted — one positional is the floor.
     const fromHome = home?.repository != null && positional.length === 1;
@@ -1481,7 +1492,7 @@ async function policyMain(argv) {
     write(JSON.stringify(out.json));
     return out.status >= 200 && out.status < 300 ? 0 : 1;
   }
-  throw new Error('baton owner policy show|diff|log|set|apply|floor add|floor remove');
+  throw new Error('baton owner policy show|diff|log|set|apply|floor add|floor remove|floor legacy-remove');
 }
 
 /** `--base` as the version number the PUT carries. */

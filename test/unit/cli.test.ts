@@ -1260,13 +1260,13 @@ describe('baton owner policy: the CLI of §12.8 (B-145)', () => {
 
   const READ = {
     repository: 'ops', version: 4, hash: 'a'.repeat(64),
-    policy: { human_key: 'any', approvers: { members: ['owner'], trust: ['owner'], policy: ['owner'] } },
+    policy: { human_key: 'any', floors: ['independent-review'], approvers: { members: ['owner'], trust: ['owner'], policy: ['owner'] } },
     guarantees: {}, floors: [], at: 1,
   };
 
   it('policyDiff lists the knobs a file would change, key order aside', () => {
     expect(policyDiff(READ.policy, { ...READ.policy, human_key: 'hardware' })).toEqual(['human_key']);
-    expect(policyDiff(READ.policy, { human_key: 'any', approvers: { policy: ['owner'], members: ['owner'], trust: ['owner'] } })).toEqual([]);
+    expect(policyDiff(READ.policy, { human_key: 'any', floors: ['independent-review'], approvers: { policy: ['owner'], members: ['owner'], trust: ['owner'] } })).toEqual([]);
     expect(policyDiff({ ...READ.policy, outbox: { 'forge-check': { deliverers: ['courier'], trust: 'any' } } }, READ.policy)).toEqual([]);
   });
 
@@ -1297,8 +1297,8 @@ describe('baton owner policy: the CLI of §12.8 (B-145)', () => {
       await expect(run(['set', 'ops', policyFile, '--base', '4'])).resolves.toBe(0);
       await expect(run(['apply', 'ops', 'protected', '--base', '5'])).resolves.toBe(0);
       await expect(main(['owner', '-i', file, 'policy', 'apply', 'ops', 'protected', '--base', '5', '--dry-run', '--dev', '--url', ORIGIN])).resolves.toBe(0);
-      await expect(run(['floor', 'add', 'ops', 'fieldhouse', '--guarantees', 'no-runner-lands,human-gates', '--remove-by', 'owner'])).resolves.toBe(0);
-      await expect(run(['floor', 'remove', 'ops', 'fieldhouse', '--yes'])).resolves.toBe(0);
+      await expect(run(['floor', 'add', 'ops', 'control-paths-human', '--base', '4'])).resolves.toBe(0);
+      await expect(run(['floor', 'remove', 'ops', 'independent-review', '--base', '4', '--yes'])).resolves.toBe(0);
       // Round 1, findings 9 and 10: `set` without --base refuses rather than fetch-and-overwrite
       // (the compare-and-set builds on the version the operator read), and `baton owner -i KEY
       // policy show REPO` — the documented form — reaches the policy commands.
@@ -1318,16 +1318,18 @@ describe('baton owner policy: the CLI of §12.8 (B-145)', () => {
       'PUT /v1/owner/ops/policy',
       'PUT /v1/owner/ops/policy',
       'PUT /v1/owner/ops/policy',
-      'POST /v1/owner/ops/policy/floors',
-      'POST /v1/owner/ops/policy/floors',
+      'GET /v1/repositories/ops/policy',
+      'PUT /v1/owner/ops/policy',
+      'GET /v1/repositories/ops/policy',
+      'PUT /v1/owner/ops/policy',
       'GET /v1/repositories/ops/policy',
     ]);
     // The compare-and-set builds on the version the operator named, never one the CLI fetched.
     expect(requests[3].body).toEqual({ base_version: 4, policy: { ...READ.policy, human_key: 'hardware' } });
     expect(requests[4].body).toEqual({ base_version: 5, preset: 'protected' });
     expect(requests[5].body).toEqual({ base_version: 5, preset: 'protected', dry_run: true });
-    expect(requests[6].body).toEqual({ name: 'fieldhouse', guarantees: ['no-runner-lands', 'human-gates'], remove_by: 'owner' });
-    expect(requests[7].body).toEqual({ name: 'fieldhouse', remove: true, confirm: true });
+    expect(requests[7].body).toEqual({ base_version: 4, policy: { ...READ.policy, floors: ['independent-review', 'control-paths-human'] } });
+    expect(requests[9].body).toEqual({ base_version: 4, policy: { ...READ.policy, floors: [] } });
     // diff printed the one knob; show printed the read it verified the fields of.
     expect(outs.join('')).toContain('human_key');
   });
@@ -1367,8 +1369,8 @@ describe('baton owner policy: the CLI of §12.8 (B-145)', () => {
       await expect(run(['diff', policyFile])).resolves.toBe(0);
       await expect(run(['set', policyFile, '--base', '4'])).resolves.toBe(0);
       await expect(run(['apply', 'protected', '--base', '5'])).resolves.toBe(0);
-      await expect(run(['floor', 'add', 'fieldhouse', '--guarantees', 'no-runner-lands'])).resolves.toBe(0);
-      await expect(run(['floor', 'remove', 'fieldhouse', '--yes'])).resolves.toBe(0);
+      await expect(run(['floor', 'add', 'control-paths-human', '--base', '4'])).resolves.toBe(0);
+      await expect(run(['floor', 'remove', 'independent-review', '--base', '4', '--yes'])).resolves.toBe(0);
       // A named repository (two positionals) still wins over the home.
       await expect(run(['diff', 'docs', policyFile])).resolves.toBe(0);
     } finally {
@@ -1384,8 +1386,10 @@ describe('baton owner policy: the CLI of §12.8 (B-145)', () => {
       'GET /v1/repositories/ops/policy',
       'PUT /v1/owner/ops/policy',
       'PUT /v1/owner/ops/policy',
-      'POST /v1/owner/ops/policy/floors',
-      'POST /v1/owner/ops/policy/floors',
+      'GET /v1/repositories/ops/policy',
+      'PUT /v1/owner/ops/policy',
+      'GET /v1/repositories/ops/policy',
+      'PUT /v1/owner/ops/policy',
       'GET /v1/repositories/docs/policy',
     ]);
     // The one-positional `set` carried the file's policy, not a repository-shaped confusion.
