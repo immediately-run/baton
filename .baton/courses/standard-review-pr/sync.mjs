@@ -274,13 +274,6 @@ function fixQuestionDecision(round, blockers, url, spent) {
   };
 }
 
-// src/defaults/fix-not-the-change.ts
-var FIX_NOT_THE_CHANGE = "fix-not-the-change";
-var FIX_NOT_THE_CHANGE_SCHEMA = "std:fix-not-the-change@1";
-function notTheChangeValue(outputs) {
-  return outputs?.find((o) => o.name === FIX_NOT_THE_CHANGE && o.schema === FIX_NOT_THE_CHANGE_SCHEMA)?.value;
-}
-
 // src/defaults/host-flaky.ts
 var HOST_FLAKY_SCHEMA = "std:host-flaky@1";
 
@@ -346,17 +339,7 @@ var CREATE_PR_COURSE = {
     // review nothing. The review instructions still ask for a different model when one is offered.
     review: { from: ["pr-open", "fixed", "reviewed"], to: "reviewed", max_runs: DEFAULT_CREATE_PR_REVIEW_ROUNDS, outputs: { "review-question": { schema: REVIEW_QUESTION_SCHEMA, required: false } }, autonomous: true, requires: { capabilities: ["inference:review"] }, passes: { count: 2, on: "first-run" }, label: "Review round" },
     "review-resolution": { from: ["fixed"], to: "reviewed", max_runs: 30, autonomous: true, requires: { capabilities: ["inference:review"] }, label: "Review the merge conflict resolution" },
-    fix: {
-      from: ["reviewed", "pr-open", "fixed", "adjudicated"],
-      to: ["fixed", "merged"],
-      max_runs: 30,
-      max_duration: CREATE_PR_ASK_DEADLINE_S,
-      needs_person: "decide",
-      inputs: DECIDE_REVIEW_INPUT,
-      requires: { capabilities: ["inference:codegen-implement"] },
-      label: "Fix or answer the findings",
-      outputs: { "fix-start": { schema: FIX_START_SCHEMA, required: false }, "fix-not-the-change": { schema: FIX_NOT_THE_CHANGE_SCHEMA, required: false } }
-    },
+    fix: { from: ["reviewed", "pr-open", "fixed", "adjudicated"], to: ["fixed", "merged"], max_runs: 30, max_duration: CREATE_PR_ASK_DEADLINE_S, needs_person: "decide", inputs: DECIDE_REVIEW_INPUT, requires: { capabilities: ["inference:codegen-implement"] }, label: "Fix or answer the findings" },
     adjudicate: { from: ["reviewed", "fixed"], to: "adjudicated", autonomous: true, label: "The owner answers the last round" },
     merge: { version: 1, from: ["reviewed", "adjudicated"], to: ["reviewed", "adjudicated", "merged"], max_runs: 30, inputs: DECIDE_INPUT, outputs: { "merge-question": { schema: OWNER_QUESTION_SCHEMA, required: false } }, autonomous: true, requires: { capabilities: ["inference:codegen-implement"] }, label: "Merge and close the ticket" },
     decide: DECIDE_LEG,
@@ -927,9 +910,7 @@ function stationsPr(ctx) {
       pendingConflictReview,
       reviewRuns: recorded?.run_counts?.review
     };
-    const latestGateOrFix = journal.find((r) => r.leg === "run-tests" || r.leg === "fix");
-    const pendingRetest = latestGateOrFix?.leg === "fix" && latestGateOrFix.reached === "fixed" && home.length === 1 && notTheChangeValue(latestGateOrFix.outputs)?.head === latestGateOrFix.evidence && home[0].commits?.some((c) => c.sha === latestGateOrFix.evidence);
-    const fixedPlacement = position?.station !== "fixed" || fact.state !== "open" || pendingConflictReview ? void 0 : pendingRetest ? at("fixed", position.path, [{ leg: "run-tests", state: "ready", waiting_on: null }]) : open.length === 1 && home.length === 1 && home[0].sameRepository !== false ? noPushPlacement(position.path, home[0], counted.get(home[0]), journal, input, bounds) : gate !== "red" && home.length === 1 && position.path.at(-1)?.leg === "fix" && journal[0]?.leg === "fix" && fixStart(journal[0]) ? at("fixed", position.path, [{ leg: "run-tests", state: "ready", waiting_on: null }]) : void 0;
+    const fixedPlacement = position?.station !== "fixed" || fact.state !== "open" || pendingConflictReview ? void 0 : open.length === 1 && home.length === 1 && home[0].sameRepository !== false ? noPushPlacement(position.path, home[0], counted.get(home[0]), journal, input, bounds) : gate !== "red" && home.length === 1 && position.path.at(-1)?.leg === "fix" && journal[0]?.leg === "fix" && fixStart(journal[0]) ? at("fixed", position.path, [{ leg: "run-tests", state: "ready", waiting_on: null }]) : void 0;
     const placed = (fact.state === "open" ? questionPlacement : void 0) ?? fixedPlacement ?? placeOf(fact, graph, bounds, false, input);
     const queued = position && recorded?.next_leg;
     if (!questionPlacement && queued && placed.station === position.station && placed.next_leg && placed.next_leg !== queued && (position.station === "fixed" || isReplacementAtReviewed(position.station, reviews) || position.station === "pr-open" && (hasDraft || home.length > 1) && (gate === "open" || gate === "red") || queued === "merge" && (placed.next_leg === "run-tests" || placed.next_leg === bounds.back) || queued === "adjudicate" || placed.next_leg === "adjudicate")) {
@@ -1395,10 +1376,6 @@ var STD = Object.freeze({
   "std:ticket-dependency@1": {
     ...closed({ ticket: str({ maxLength: 64 }), evidence: str({ maxLength: 200 }) }, ["ticket", "evidence"]),
     "x-baton-view": { title: "Missing prerequisite {/ticket}", fields: [{ label: "evidence", pointer: "/evidence", as: "text" }] }
-  },
-  "std:fix-not-the-change@1": {
-    ...closed({ head: sha, base: sha, red_tree: sha, evidence: str({ format: "uri", pattern: "^https://" }) }, ["head", "base", "red_tree", "evidence"]),
-    "x-baton-view": { title: "Retest requested for {/red_tree}", fields: [{ label: "evidence", pointer: "/evidence", as: "link" }] }
   },
   "std:host-flaky@1": {
     ...closed({ host: str(), files: {
