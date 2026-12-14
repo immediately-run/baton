@@ -186,7 +186,7 @@ export async function writeWrapper(kind: 'tickets' | 'stations', course: string,
 export function courseAssets(b: BuiltIn): Map<string, Buffer> {
   if (b.id !== 'build-app') return new Map();
   return new Map(['legs/approve-document.md', 'schemas/document-answer@1.json'].map((path) => [path,
-    readFileSync(fromSource() ? join(packageRoot(), 'src', 'defaults', 'course-assets', b.id, path) : prebuilt('sources', `standard-${b.id}`, path)),
+    readFileSync(fromSource() ? join(packageRoot(), 'src', 'defaults', 'course-assets', b.id, path) : prebuilt('course-assets', b.id, path)),
   ]));
 }
 
@@ -251,6 +251,12 @@ export async function prebuildDefaults(dist: string, build: { repository: string
       }
     }
     cpSync(join(packageRoot(), coursePath(`standard-${b.id}`)), join(out, 'sources', `standard-${b.id}`), { recursive: true });
+    // From src, not the committed bundle: a ticket PR leaves the bundles to the refresh (B-598).
+    const assets = join(packageRoot(), 'src', 'defaults', 'course-assets', b.id);
+    if (existsSync(assets)) {
+      cpSync(assets, join(out, 'course-assets', b.id), { recursive: true });
+      files += courseAssets(b).size;
+    }
     mkdirSync(join(out, 'stations'), { recursive: true });
     writeFileSync(join(out, 'stations', `${b.id}.mjs`), await bundleSource(WRAPPERS.stations(b.id)));
     files++;

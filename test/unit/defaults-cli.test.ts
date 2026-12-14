@@ -321,7 +321,7 @@ describe('syncMain’s sync key (B-88, R-BTN-93)', () => {
       ['baton.json', '.baton/baton.json'], ['course.json', '.baton/courses/build-app/course.json'],
       ['sync.mjs', '.baton/courses/build-app/sync.mjs'], ['T-411.md', 'tickets/T-411.md'],
     ]) copyFileSync(join(fixture, source), join(dir, dest));
-    const standard = join(ROOT, '.baton/courses/standard-build-app');
+    const standard = join(ROOT, 'src/defaults/course-assets/build-app');
     copyFileSync(join(standard, 'legs/approve-document.md'), join(course, 'legs/decide.md'));
     copyFileSync(join(standard, 'schemas/document-answer@1.json'), join(course, 'schemas/document-answer@1.json'));
     if (ejected) expect(await initMain(['--eject', 'tickets'], { root: dir, log: () => {} })).toBe(0);
@@ -330,13 +330,17 @@ describe('syncMain’s sync key (B-88, R-BTN-93)', () => {
     const check = (...args: string[]) => spawnSync(process.execPath, [CLI, 'tickets', 'check', '--repo', dir, '--offline', ...args], { encoding: 'utf8' });
     const gitIn = (...args: string[]) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim();
     const at = Date.parse('2026-12-13T06:36:49Z');
+    // Recorded facts (none), so the board's PR read never reaches a forge or needs its token.
+    keyDir = mkdtempSync(join(tmpdir(), 'baton-git-answer-facts-'));
+    const factsFile = join(keyDir, 'facts.json');
+    writeFileSync(factsFile, '[]');
     let minute = 0;
     const snapshot = async () => {
       await setClock(at + minute * 60_000);
       minute += 11;
       const token = await syncToken();
       let board: { registry: unknown[]; attestations?: { type: string }[]; tickets: { id: string; course: unknown }[] } | undefined;
-      expect(await syncMain({ root: dir, url: ORIGIN, token, transport: async (req) => {
+      expect(await syncMain({ root: dir, url: ORIGIN, factsFile, token, transport: async (req) => {
         if (new URL(req.url).pathname.endsWith('/board')) board = await req.clone().json() as typeof board;
         return hostCall(req);
       }, log: () => {} })).toBe(0);
