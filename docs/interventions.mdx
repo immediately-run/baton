@@ -4091,3 +4091,19 @@ session's commands since 00:00 with this log and with GitHub.
 - **Autonomous handling:**
   - A queued leg that waits behind hundreds of implements on two runners never reaches a stale approved PR. The finishing legs' `max_queue` (B-598's entry) and a runner pool are the levers. No ticket yet for ranking a conflicting approved PR's fix ahead of new implements.
   - B-427's lost fix legs show a leg should push its merge before asking anything. The worker's own 08:43 hand-off says so; no ticket yet.
+
+## 2026-12-14 11:30 — #714 (B-513) reverted after it blocked create-pr's runner legs; B-513 recorded as merged
+
+- **Host:** none (a Claude Code cloud session; the revert was the owner's, in another session)
+- **Tickets:** B-513 (#714, reverted by #910)
+- **Why it was needed:**
+  - This session merged #714 at 10:17 UTC (the 11:00 entry).
+  - #714 made this repository's `create-pr` the pinned standard course. That course's legs require `inference:codegen-implement` and `inference:review`, which neither runner's executor declares.
+  - From the next sync, Baton blocked implement, fix, merge, review and review-resolution for every create-pr ticket. Only `run-tests` and `reconcile` could still be claimed.
+  - The session's pre-merge check confirmed that the pinned sync could read the course, but not what it requires.
+- **Resolution:**
+  - The owner's session reverted the merge in #910 (`8dc87087e`, merged 11:18). The runners claim create-pr legs again.
+  - This session had retried B-513's `attempts-exhausted` condition after the merge (condition 1874). Its run-tests leg then recorded `merged` at 10:53, so Baton holds B-513 as closed while its change is undone.
+  - Baton has no way to restart a ticket from its course's start once it is closed (the 2026-12-13 handover's gap list). Whether to re-file or reopen B-513 is the owner's.
+  - Lesson recorded in `docs/lessons.mdx`, 2026-12-14.
+- **Autonomous handling:** a sync or a course check that refuses a course whose legs no live runner can claim would have caught this before deploy. No ticket yet. The merge leg declines `.baton/` changes, so such PRs land by hand, and the hand check has to include it.
