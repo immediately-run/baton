@@ -6,6 +6,7 @@ Baton is specified by `BATON_SPEC`: `spec/BATON_SPEC/`, one file per section. Re
 the sections it cites before changing anything. To browse the index in any checkout (a fresh leg
 included), run `npm run spec:index` after installing dependencies and open the ignored
 `spec/BATON_SPEC.md`. Amend a rule in its owning section. See `DEVELOPMENT.md` for the layout.
+Follow the [proposal convention](docs/context/spec-writing.mdx#proposals) when drafting or building an unbuilt design.
 
 `spec/` is a Grove bundle beside `tickets/` and `docs/` (B-180): every spec file is a page with
 `title` and `description` frontmatter (`npm run spec:frontmatter` refreshes the section files'), and
