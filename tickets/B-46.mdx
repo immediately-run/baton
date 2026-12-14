@@ -3,7 +3,7 @@ title: "B-46 — hardening within a tenant: only pushers' forge writes count, ru
 id: B-46
 project: baton
 status: available
-updated: 2026-11-23
+updated: 2026-12-08
 repos:
   - immediately-run/baton
 tags:
@@ -21,7 +21,7 @@ depends_on:
 **Spec:** BATON_SPEC [R-BTN-139](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4) to [R-BTN-158](../spec/BATON_SPEC/12-security.md#sec-12-5) and the rules they amend, placed by rule: [§2.3](../spec/BATON_SPEC/02-deployments.md#sec-2-3) ([R-BTN-149](../spec/BATON_SPEC/02-deployments.md#sec-2-3)), [§3.2](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-2) and
 [§3.4](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4) ([R-BTN-139](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4)–[R-BTN-141](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4), [R-BTN-156](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-2)), [§4.3](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-3)–[§4.4](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-4) ([R-BTN-147](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-3), R-BTN-148, [R-BTN-150](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-3)), [§5.6](../spec/BATON_SPEC/05-courses.md#sec-5-6)
 ([R-BTN-142](../spec/BATON_SPEC/05-courses.md#sec-5-6)), [§6.3](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-3) and [§6.7](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-7) ([R-BTN-151](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-3), [R-BTN-152](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-7)), [§6.8](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-8) (R-BTN-154, retired 2026-11-19: MCP's writes are a delegated key's, [§11.3](../spec/BATON_SPEC/11-people.md#sec-11-3)), [§8.2](../spec/BATON_SPEC/08-runners.md#sec-8-2) and [§8.4](../spec/BATON_SPEC/08-runners.md#sec-8-4) ([R-BTN-143](../spec/BATON_SPEC/08-runners.md#sec-8-4)–
-[R-BTN-146](../spec/BATON_SPEC/08-runners.md#sec-8-2)), [§10](../spec/BATON_SPEC/10-checks.md#sec-10) ([R-BTN-153](../spec/BATON_SPEC/10-checks.md#sec-10)), [§11.4](../spec/BATON_SPEC/11-people.md#sec-11-4) ([R-BTN-155](../spec/BATON_SPEC/11-people.md#sec-11-4)), [§12.5](../spec/BATON_SPEC/12-security.md#sec-12-5)–[§12.6](../spec/BATON_SPEC/12-security.md#sec-12-6) ([R-BTN-157](../spec/BATON_SPEC/12-security.md#sec-12-6), [R-BTN-158](../spec/BATON_SPEC/12-security.md#sec-12-5)); [§13](../spec/BATON_SPEC/13-data-model.md#sec-13) (the
+[R-BTN-146](../spec/BATON_SPEC/08-runners.md#sec-8-2)), [R-BTN-153 (retired)](../spec/history/B-290.md#retired-requirements), [§11.4](../spec/BATON_SPEC/11-people.md#sec-11-4) ([R-BTN-155](../spec/BATON_SPEC/11-people.md#sec-11-4)), [§12.5](../spec/BATON_SPEC/12-security.md#sec-12-5)–[§12.6](../spec/BATON_SPEC/12-security.md#sec-12-6) ([R-BTN-157](../spec/BATON_SPEC/12-security.md#sec-12-6), [R-BTN-158](../spec/BATON_SPEC/12-security.md#sec-12-5)); [§13](../spec/BATON_SPEC/13-data-model.md#sec-13) (the
 columns and tables); [§15](../spec/BATON_SPEC/15-verification.md#sec-15) [S-BTN-115](../spec/BATON_SPEC/15-verification.md#scenarios) to [S-BTN-125](../spec/BATON_SPEC/15-verification.md#scenarios), [G-BTN-135](../spec/BATON_SPEC/15-verification.md#gates) to [G-BTN-145](../spec/BATON_SPEC/15-verification.md#gates). After the adversarial
 review (`spec/BATON_SPEC_HISTORY.md`, "Adversarial review (2026-10-20)"): R-BTN-104/R-BTN-148
 (adv-1 M7), R-BTN-140 and §13.1's `code_repo_consents` (adv-4 M2), R-BTN-141 (adv-1 M8),
@@ -86,7 +86,8 @@ Split into reviewed PRs along four parts. Each is independent.
      GitLab protected-variable check in `repo init`; notification binding.
    - Token limits, role expansion from the snapshot, and links.
    - The App manifest checks; backticks and the export fence.
-   - The local host's `--host` binding and file modes.
+   - The local host's `--host` binding and file modes (the `https` `--origin` a non-loopback
+     `--host` requires is B-392's, built there).
    - Import re-validation and the pre-seal refusal.
    - The signature profile, the headers, `trigger_workflows`, foreign claims after cutover,
      and the fence per incarnation.
@@ -117,8 +118,9 @@ Split into reviewed PRs along four parts. Each is independent.
      response and a sync want on a moved head; `pending_grants` in the heartbeat and the
      runner's hint; API-key and migrated grants active at once; decline returning an active
      grant to pending, logged; a hostname binding at first acceptance; the confirmation set
-     without Stop or setting a hold; clients refusing to send bearers over non-loopback `http`
-     and the server refusing every one that arrives (which it revokes is item 7's).
+     without Stop or setting a hold; the server refusing every bearer that arrives over
+     non-loopback `http` (which it revokes is item 7's). The clients' refusal to send one is
+     B-392's, built there.
 7. **The adversarial review's fixes** (2026-10-20), each with its scenario case:
    - **Author and posted-state gates at settlement** (R-BTN-104/R-BTN-148, adv-1 M7), in the
      settlement path in `src/core/claims.ts`. The author gates are the `requires` ~~and tier~~ gates,
@@ -215,6 +217,12 @@ adapter's trust and fork mapping from real payload shapes. Item 7's cases, on bo
 _2026-11-22 (B-300):_ Keep the shipped `--host` spelling; there is no `--bind` alias.
 R-BTN-158's bearer refusals and revocation, trusted proxy and file-mode checks remain B-46 work.
 
+_2026-12-04 (B-392):_ The owner chose B-392's option **a**: two of R-BTN-158's refusals moved to
+B-392 and are built there — the CLI and the runner refuse to send a bearer to a non-loopback `http`
+destination (and follow no redirect with one), and the local host refuses a non-loopback `--host`
+without an `https` `--origin` (S-BTN-125). The server's refusal and revocation of a bearer that
+arrives over `http`, the trusted proxy and the file modes stay here.
+
 _(2026-10-20: rescoped to the current-state spec, PR #71 — the courier `asks` scope, the delivery flag and the `courier` grant flag are dropped (personal couriers retired, R-BTN-164); everything else is unchanged.)_
 
 _(2026-10-20: extended for the adversarial review's fixes — settlement gates, `code_repo_consents`, the longest id winning a branch, `base_sha`, grant acceptance and roleless pending keys, the declaration budget, verified-only revocation over `http`, and no Access JWT read (item 7).)_
@@ -241,3 +249,13 @@ _2026-11-23 — tiers retired (spec/retire-tiers: [BATON_SPEC §6.6](../spec/BAT
 _(2026-11-24: the key span is struck: B-189's spec PR (`spec/BATON_SPEC_HISTORY.md`, the entry of 2026-11-24), on the owner's rulings of 2026-11-09 and 2026-11-24 (runners trusted, legs not) retires the span, a grant's `sync` flag, `confirm_span`/`--confirm-span`, `owner grant flags` and `baton.span-changed` — a key on several repositories syncs each it is granted on (R-BTN-102, R-BTN-146; [the checks-and-executors proposal](../spec/proposals/checks-and-executors.md), part 5). Grant acceptance stays.)_
 
 _(2026-11-24: rules re-read: R-BTN-102, R-BTN-146)_
+
+_(2026-12-06: rules re-read: R-BTN-163)_
+
+_(2026-12-08: the owner's ruling 6 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), F1 and F3, "Both"; B-560): one `approvers` list replaces `approvers.members` and `approvers.policy` (R-BTN-188, which names the built two lists until B-560), and `pushers`, `runner_pushers`, `human_identity`, `code_repos` and `scope_policy` become policy knobs, the identities as one `forge_identities` list with a class. Where this ticket's notes name `approvers.members` or `approvers.policy`, or `pushers` as an owner setting, read the one `approvers` list and the `forge_identities` knob once B-560 lands.)_
+
+_(2026-12-08: rules re-read: R-BTN-188, R-BTN-139)_
+
+_(2026-12-08: the owner's ruling 4 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), E7, "Pull only"; B-559): the sync want is the one trigger; a webhook records it and a runner, a cron job or a CI schedule answers it; workflow dispatch, its App key and trigger tokens go once runners poll (R-BTN-94). The `unblocked_trigger` workflow dispatch the note of 2026-11-02 names goes with it.)_
+
+_(2026-12-08: rules re-read: R-BTN-94)_

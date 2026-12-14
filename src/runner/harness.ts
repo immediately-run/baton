@@ -15,16 +15,24 @@
 import { createHash } from 'node:crypto';
 import { readdirSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { claudeRecords, opencodeRecords } from '../shared/sessionUsage.mjs';
 import { splitWords } from '../defaults/agent-words';
 
 const activityIO = { createHash, readdirSync, realpathSync, homedir, join };
 
+/** Runtime adapters declare paths as data (B-390, S-BTN-41). A string is absolute or
+ * relative to the agent's cwd. An env entry names a path in that environment, optionally
+ * with a suffix inside it; if the variable is unset or empty, skip the entry. */
+type ActivityPath = string | { env: string; path?: string };
+
+export type AgentActivity = { command: string; paths: readonly ActivityPath[] };
+
 export interface HarnessAdapter {
   name: string;
   agentCommand: string;
-  activityPaths: (checkout: string, io: typeof activityIO & { env: NodeJS.ProcessEnv }) => string[];
+  /** Runtime callbacks require the builtin executor; use declarations for other executors. */
+  activityPaths: readonly ActivityPath[] | ((checkout: string, io: typeof activityIO & { env: NodeJS.ProcessEnv }) => string[]);
   usage: (transcript: string, scope?: string) => {
     records: object[];
     children: { sessionId: string; scope: string }[];
@@ -104,7 +112,30 @@ export function selectHarness(name: string, adapters = HARNESS_ADAPTERS): Harnes
 }
 
 export function harnessActivityPaths(checkout: string, adapters = HARNESS_ADAPTERS): string[] {
-  return adapters.flatMap((adapter) => adapter.activityPaths(checkout, { ...activityIO, env: process.env }));
+  return adapters.flatMap((adapter) => typeof adapter.activityPaths === 'function'
+    ? adapter.activityPaths(checkout, { ...activityIO, env: process.env })
+    : resolveActivityPaths(adapter.activityPaths, checkout, process.env));
+}
+
+function resolveActivityPaths(paths: readonly unknown[], cwd: string, env: NodeJS.ProcessEnv): string[] {
+  return paths.flatMap((entry) => {
+    if (typeof entry === 'string') return entry ? [resolve(cwd, entry)] : [];
+    if (entry == null || typeof entry !== 'object' || !('env' in entry) || typeof entry.env !== 'string') return [];
+    const base = Object.hasOwn(env, entry.env) ? env[entry.env] : undefined;
+    const suffix = 'path' in entry ? entry.path : '';
+    return base && typeof suffix === 'string' ? [resolve(cwd, join(base, suffix))] : [];
+  });
+}
+
+/** Match the whole argv, not just the executable (unrelated agents can share 'node').
+ * Null means no matching runtime adapter: the stub can use its bundled adapters instead. */
+export function runtimeAgentActivityPaths(activity: { command?: unknown; paths?: unknown[] } | undefined,
+  argv: readonly string[], cwd: string, env: NodeJS.ProcessEnv): string[] | null {
+  if (typeof activity?.command !== 'string' || !Array.isArray(activity.paths)) return null;
+  let declared: string[];
+  try { declared = splitWords(activity.command); } catch { return null; }
+  return declared.length === argv.length && declared.every((word, i) => word === argv[i])
+    ? resolveActivityPaths(activity.paths, cwd, env) : null;
 }
 
 /** Bundled into standard stubs so built-in paths resolve in the executor's environment. */
@@ -140,12 +171,12 @@ export function readOnlyHarness(words: string[], prompt: string, readConfig: (pa
     for (const path of ['opencode.json', 'opencode.jsonc', '.opencode/opencode.json', '.opencode/opencode.jsonc']) {
       const snapshot = configObject(readConfig(path), path);
       for (const field of ['model', 'default_agent'] as const) if (typeof snapshot[field] === 'string') config[field] = snapshot[field];
-      config.providers = { ...object(config.providers), ...object(snapshot.providers) };
-      const agents = Object.fromEntries(Object.entries(object(snapshot.agents)).map(([id, value]) => [id,
-        Object.fromEntries(Object.entries(object(value)).filter(([key]) => ['description', 'mode', 'model', 'system', 'hidden', 'temperature', 'top_p'].includes(key))),
-      ]));
-      config.agents = { ...object(config.agents), ...agents };
+      config.providers = mergeConfig(object(config.providers), object(snapshot.providers));
+      config.agents = mergeConfig(object(config.agents), object(snapshot.agents));
     }
+    config.agents = Object.fromEntries(Object.entries(object(config.agents)).map(([id, value]) => [id,
+      Object.fromEntries(Object.entries(object(value)).filter(([key]) => ['description', 'mode', 'model', 'system', 'hidden', 'temperature', 'top_p'].includes(key))),
+    ]));
     const readTools = ['read', 'glob', 'grep'];
     env.OPENCODE_CONFIG_CONTENT = JSON.stringify({
       ...config,
@@ -172,8 +203,20 @@ export function readOnlyHarness(words: string[], prompt: string, readConfig: (pa
   };
 }
 
+function isConfigObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
 function object(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+  return isConfigObject(value) ? value : {};
+}
+
+/** Merge JSON objects by field; arrays and scalars are replaced, not combined. */
+function mergeConfig(base: Record<string, unknown>, later: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries([...Object.entries(base), ...Object.entries(later).map(([key, value]) => {
+    const before = Object.hasOwn(base, key) ? base[key] : undefined;
+    return [key, isConfigObject(before) && isConfigObject(value) ? mergeConfig(before, value) : value];
+  })]);
 }
 
 function configObject(text: string | null, path: string): Record<string, unknown> {
@@ -184,8 +227,8 @@ function configObject(text: string | null, path: string): Record<string, unknown
       .replace(/"(?:[^"\\]|\\.)*"|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g, (token) => token.startsWith('"') ? token : ' ')
       .replace(/"(?:[^"\\]|\\.)*"|,(?=\s*[}\]])/g, (token) => token === ',' ? '' : token) : text;
     const parsed: unknown = JSON.parse(clean);
-    if (object(parsed) !== parsed) throw new Error('expected an object');
-    return parsed as Record<string, unknown>;
+    if (!isConfigObject(parsed)) throw new Error('expected an object');
+    return parsed;
   } catch {
     throw new Error(`invalid reads_only snapshot configuration: ${path}`);
   }

@@ -8,12 +8,12 @@
 // frontmatter against the repository's own item schema, the machine fields' types, and the
 // presence of this leg's heading: trust nothing the agent touched, check everything the
 // machine reads (the owner's decision, 2026-10-22). Course code in the CLI, never core (§2b).
-import { outputLine, TICKET_OUTPUT_WITNESS } from './output-evidence';
-import { forgeClient } from './forges';
-import { fromRemote, targetOf, type RegisteredTargets } from './forges/targets';
+import { outputLine } from './output-evidence';
+import type { RegisteredTargets } from './forges/targets';
 import { execFileSync } from 'node:child_process';
 import { GIT_NONINTERACTIVE_ENV } from '../client/git-env.mjs';
-import { git } from './git.mjs';
+import { git, GIT_TIMEOUT_MS } from './git.mjs';
+import { retryPush } from './push-failure';
 import { rmSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import type { PostedStation } from '../core/board';
@@ -21,6 +21,7 @@ import type { Step } from '../core/graph';
 import type { SourceTicket } from './tickets-markdown';
 import { parseFrontmatter } from './tickets-markdown';
 import type { StationsResult } from './course-pr';
+import { verificationCause } from './verification-cause';
 
 /** One finished leg's record, as the ticket's git history holds it and the station function
  * folds it: the same shape a marker line carried (R-BTN-83's pair plus the claim). */
@@ -61,7 +62,7 @@ export type Exec = (
   cmd: 'git' | 'gh',
   args: string[],
   cwd: string,
-  opts?: { env?: Record<string, string>; input?: string },
+  opts?: { env?: Record<string, string>; input?: string; timeoutMs?: number },
 ) => string;
 
 /** B-94: the bound on every git (or `gh`) call a standard course's `close` makes. A command
@@ -77,9 +78,8 @@ export const CLOSE_TIMEOUT_MS = 120_000;
  * script itself, never an agent. The run, like every leg's, is the leg's own process
  * (`legProcess.mjs`), so the runner keeps beating while it waits: unlike the close's git, it is
  * not under the lease's margin (round 1, finding 15 — the stub's own git reads run there too).
- * What blocks the runner's loop is the gate's close alone, one bounded push per attempt, which
- * CLOSE_TIMEOUT_MS's arithmetic (3 × CLOSE_TIMEOUT_MS under the margin) already covers, pinned by
- * test. A course whose suite needs longer raises this in its own copy of the leg script.
+ * The gate's close bounds its own pushes separately. A course whose suite needs longer raises
+ * this in its own copy of the leg script.
  * 30 minutes, not 4 (2026-11-11): baton's own suite outran 240 s in an E2B leg sandbox on
  * vltava2 (B-168's gate, `timed out after 240 s`; its CI test job takes about 6½ minutes), and a
  * sourced course has no copy of its own to raise it in. At 15 minutes B-169's first green gate
@@ -355,10 +355,7 @@ export async function closeTicket(
   const marker = outputLine(ctx, result.outputs);
   const state: MachineState = { station: result.reached, next_leg: result.next ?? null, claim: ctx.claim?.nonce ?? null };
   const branch = ticketsBranch(ctx.checkout, ctx.default_branch ?? null, run);
-  const git = (args: string[], opts: { env?: Record<string, string>; input?: string } = {}): string => run('git', args, ctx.checkout, opts);
-  // R-BTN-82: the repository whose forge adapter witnesses the outputs — the registered home the
-  // claim named, or (an older claim naming none) the origin's public forge; plain git, none.
-  const witnessTo = marker ? (ctx.forge_home ? targetOf(ctx) : fromRemote(git(['remote', 'get-url', 'origin']))) : null;
+  const git = (args: string[], opts: Parameters<Exec>[3] = {}): string => run('git', args, ctx.checkout, opts);
   const ref = `origin/${branch}`;
   const index = tmpIndex(ctx.checkout, run);
   const env = { GIT_INDEX_FILE: index };
@@ -372,8 +369,8 @@ export async function closeTicket(
       let text: string;
       try {
         text = git(['show', `${ref}:${ctx.ticket.path}`]);
-      } catch {
-        throw new Error(`the ticket file ${ctx.ticket.path} is not on ${branch} — the leg cannot write it`);
+      } catch (e) {
+        throw new Error(`the leg cannot read ${ctx.ticket.path} on ${branch}: ${verificationCause(e)}`);
       }
       // The boundary check, before anything is written: the ticket the agent left, the schema
       // beside it, and this leg's own heading. The machine fields are the close's to write.
@@ -403,16 +400,17 @@ export async function closeTicket(
       git(['update-index', '--add', '--cacheinfo', `100644,${blob},${ctx.ticket.path}`], { env });
       const tree = git(['write-tree'], { env });
       const commit = git(['commit-tree', tree, '-p', parent, '-m', `baton:close ${id} ${ctx.leg}`, ...(marker ? ['-m', marker] : [])]);
-      try {
-        git(['push', 'origin', `${commit}:refs/heads/${branch}`]);
-      } catch (e) {
-        if (!movedOnRemote(e) || tries >= PUSH_TRIES) throw e;
+      let moved = false;
+      await retryPush(() => {
+        try { git(['push', 'origin', `${commit}:refs/heads/${branch}`], { timeoutMs: GIT_TIMEOUT_MS }); }
+        catch (e) {
+          if (!movedOnRemote(e) || tries >= PUSH_TRIES) throw e;
+          moved = true;
+        }
+      });
+      if (moved) {
         continue;
       }
-      // The forge authenticates the commenter. The comment only vouches for this SHA; outputs
-      // (possibly larger than a forge comment) stay in the unchanged commit message. A forge
-      // whose adapter reads no witness gets none.
-      if (witnessTo) await forgeClient(witnessTo, { run, checkout: ctx.checkout }).witness(commit, TICKET_OUTPUT_WITNESS);
       return commit;
     }
   } finally {
@@ -451,6 +449,30 @@ export function closesByTicket(run: (args: string[]) => string): Map<string, { s
   return out;
 }
 
+const isMarkdownTicket = (fm: Record<string, unknown> | null, ticket: string): fm is Record<string, unknown> =>
+  fm?.id === ticket && fm.page === undefined && (fm.kind === undefined || fm.kind === 'ticket');
+
+/** Recover a moved Markdown ticket by id at the close itself, not by guessing its former
+ * filename or relying on rename detection. The grep only selects candidate blobs. */
+function historicalTicket(run: (args: string[]) => string, sha: string, ticket: string, items: string): Record<string, unknown> | null {
+  const literal = ticket.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const prefix = `${sha}:`;
+  let match: Record<string, unknown> | null = null;
+  try {
+    const candidates = run(['--literal-pathspecs', 'grep', '-l', '-z', '--no-textconv', '-E', '-e', `^id:.*${literal}`, sha, '--', items]);
+    for (const blob of candidates.split('\0')) {
+      if (!blob.startsWith(prefix) || !/\.mdx?$/i.test(blob)) continue;
+      const fm = parseFrontmatter(run(['show', blob]));
+      if (!isMarkdownTicket(fm, ticket)) continue;
+      if (match != null) return null; // the Markdown source requires a unique id
+      match = fm;
+    }
+  } catch {
+    return null; // no matching or readable ticket at this commit
+  }
+  return match;
+}
+
 /** The closes one ticket's commits hold, oldest first, each read at its own commit: a leg (the
  * commit's subject), the station its close wrote, and the `next_leg` and `claim` beside it.
  * A commit whose ticket file cannot be read there contributes nothing. */
@@ -459,17 +481,19 @@ export function closesOfCommits(
   path: string,
   ticket: string,
   commits: { sha: string; leg: string }[],
+  { observed, historicalItems }: { observed?: (sha: string, close: TicketClose) => void; historicalItems?: string } = {},
 ): TicketClose[] {
   const out: TicketClose[] = [];
   for (const { sha, leg } of [...commits].reverse()) {
     let fm: Record<string, unknown> | null = null;
     try {
       fm = parseFrontmatter(run(['show', `${sha}:${path}`]));
-    } catch {
-      continue; // a commit whose file cannot be read contributes nothing
-    }
+    } catch { /* the ticket can have moved since the close */ }
+    if (historicalItems !== undefined && !isMarkdownTicket(fm, ticket)) fm = historicalTicket(run, sha, ticket, historicalItems);
     if (fm == null || typeof fm.station !== 'string') continue;
-    out.push({ ticket, leg, reached: fm.station, next: typeof fm.next_leg === 'string' ? fm.next_leg : null, claim: typeof fm.claim === 'string' ? fm.claim : null });
+    const close = { ticket, leg, reached: fm.station, next: typeof fm.next_leg === 'string' ? fm.next_leg : null, claim: typeof fm.claim === 'string' ? fm.claim : null };
+    out.push(close);
+    if (fm.id === ticket) observed?.(sha, close);
   }
   return out;
 }

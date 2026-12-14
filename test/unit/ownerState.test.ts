@@ -1,15 +1,16 @@
 // ownerState.test.ts — R3-1258's unit half of owner state (BATON_SPEC §4.8 R-BTN-88, G-BTN-78):
-// freeze, seal (its claims and lagging mirrors), the deterministic export over one section
+// freeze, seal (its claims), the deterministic export over one section
 // list with its RFC 8785 digest, and the import — one transaction into an empty Baton, the
 // event sequence continued, runners resuming unkeyed, and the ticket-scoped rows waiting in
 // `pending_owner_state` for the first snapshot that creates their ticket. The integration half
 // is S-BTN-50.
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
-  Git, adminSession, keyCall, mirrorCall, rows, setAdminKeys, setClock, sessionCall, syncCall, tick, withCore,
+  Git, adminSession, keyCall, rows, setAdminKeys, setClock, sessionCall, syncCall, tick, withCore,
   clearSettingIn,
 } from '../helpers';
 import { makeKey, type TestKey } from '../lib/sshKeys';
+import { seedRetiredMirrorBacklog } from '../lib/retiredMirrorFixture';
 import { SECTIONS, OWNER_STATE_FORMAT } from '../../src/core/ownerState';
 
 const T0 = Date.parse('2026-11-18T12:00:00Z');
@@ -72,7 +73,7 @@ describe('R-BTN-88: freeze and seal', () => {
     expect(claim.status).toBe(200);
   });
 
-  it('seal refuses while a claim is active, naming it; while a mirror lags, naming it and dispatching it', async () => {
+  it('seal refuses while a claim is active, naming it, then proceeds even with a stored mirror backlog', async () => {
     const h = await import('../helpers');
     await h.cutover(1);
     const w = await h.register('vm-a');
@@ -81,23 +82,16 @@ describe('R-BTN-88: freeze and seal', () => {
     expect(held.status).toBe(409);
     expect(held.json.code).toBe('conflict');
     expect(held.json.claims[0]).toMatchObject({ ticket_id: 'docs:A' });
-    // The claim ends; the mirror has read nothing — the seal names docs and dispatches it.
+    // A configured but unacknowledged mirror is inert even before B-494 drops the columns.
+    await seedRetiredMirrorBacklog();
     const claimId = (await rows<{ id: number }>(`SELECT id FROM claims WHERE status = 'active'`))[0].id;
     expect((await h.endClaim('vm-a', w.secret, claimId, { end_reason: 'released:requested' })).status).toBe(200);
-    const sent = await h.captureDispatches();
-    const lagging = await call('/v1/admin/seal', {});
-    expect(lagging.status).toBe(409);
-    expect(lagging.json.lagging_mirrors).toEqual(['docs']);
-    expect(sent).toContain('docs:mirror');
-    // The mirror acknowledges the log: the seal proceeds.
-    await mirrorCall('/v1/sync/events?after=1000000');
     expect((await call('/v1/admin/seal', {})).status).toBe(200);
     const events = await rows<{ kind: string }>('SELECT kind FROM events ORDER BY seq');
     expect(events[events.length - 1].kind).toBe('sealed');
   });
 
   it('a sealed Baton serves an administrator\'s reads alone, and its alarm idles', async () => {
-    await mirrorCall('/v1/sync/events?after=1000000');
     expect((await call('/v1/admin/seal', {})).status).toBe(200);
     const posted = await git.post();
     expect(posted.status).toBe(503);
@@ -116,7 +110,6 @@ describe('R-BTN-88: the export', () => {
     // section a row, beside the registered repository and its owners.
     expect((await keyCall(owner, '/v1/owner/docs/grants', { public_key: (await makeKey('ssh-ed25519', 'granted')).publicKey, hostname: 'g', capabilities: ['agent-venue'] })).status).toBe(200);
     expect((await hold('docs:A')).status).toBe(200);
-    await mirrorCall('/v1/sync/events?after=1000000');
     expect((await call('/v1/admin/seal', {})).status).toBe(200);
   });
 
@@ -131,8 +124,8 @@ describe('R-BTN-88: the export', () => {
     expect(second).toEqual(first);
     expect(first.format).toBe(OWNER_STATE_FORMAT);
     expect(first.exported_at).toBe(Number((await rows<{ value: string }>(`SELECT value FROM baton_settings WHERE key = 'sealed_at'`))[0].value));
-    // G-BTN-78: exactly R-BTN-88's sections — the one list beside the exporter.
-    expect(Object.keys(first.sections).sort()).toEqual([...SECTIONS.map((s) => s.table)].sort());
+    // G-BTN-78: restorable sections and the audit-only evidence.
+    expect(Object.keys(first.sections).sort()).toEqual([...SECTIONS.map((s) => s.table), 'attestations'].sort());
     // The digest is over the RFC 8785 canonical JSON of the rest: sorted keys, whatever order
     // the exporter's own objects arrived in.
     const { digest, ...rest } = first;
@@ -160,9 +153,8 @@ describe('R-BTN-88: the import', () => {
     git.add('A', { outside_needs: needs });
     expect((await git.post()).status).toBe(200);
     for (const index of [1, 2, 3]) {
-      expect((await keyCall(owner, '/v1/owner/docs/tickets/A/needs/met', { index })).status).toBe(200);
+      expect((await keyCall(owner, '/v1/owner/docs/tickets/A/needs/met', { index, text: needs[index - 1].text })).status).toBe(200);
     }
-    await mirrorCall('/v1/sync/events?after=1000000');
     expect((await call('/v1/admin/seal', {})).status).toBe(200);
     const ex = (await call('/v1/admin/export')).json;
     expect(ex.sections.person_needs_met).toEqual(needs.map(({ text }, idx) => ({ ticket_id: 'docs:A', idx: idx + 1, text })));
@@ -179,7 +171,6 @@ describe('R-BTN-88: the import', () => {
     // A runner to carry: its row exports and resumes unkeyed (§4.8).
     await h.register('vm-a');
     expect((await hold('docs:A')).status).toBe(200);
-    await mirrorCall('/v1/sync/events?after=1000000');
     expect((await call('/v1/admin/seal', {})).status).toBe(200);
     const ex = (await call('/v1/admin/export')).json;
     await wipe();
@@ -193,7 +184,9 @@ describe('R-BTN-88: the import', () => {
     expect((await rows<{ id: string }>('SELECT id FROM repositories')).map((r) => r.id)).toEqual(['baton', 'docs']);
     // The override waits: its ticket is not on the board until a snapshot posts it.
     expect((await rows('SELECT 1 FROM ticket_overrides')).length).toBe(0);
-    expect((await rows<{ ticket_id: string }>('SELECT ticket_id FROM pending_owner_state')).map((r) => r.ticket_id)).toEqual(['docs:A']);
+    expect(await rows('SELECT ticket_id, kind FROM pending_owner_state ORDER BY kind')).toEqual([
+      { ticket_id: 'docs:A', kind: 'override' }, { ticket_id: 'docs:A', kind: 'station' },
+    ]);
     // The event sequence continues from the export's events_seq.
     const seq = (await rows<{ n: number }>('SELECT MAX(seq) AS n FROM events'))[0].n;
     expect(seq).toBeGreaterThanOrEqual(ex.events_seq);
@@ -212,7 +205,6 @@ describe('R-BTN-88: the import', () => {
 
   it('drops and logs a pending row the repository\'s first snapshot does not post', async () => {
     expect((await hold('docs:A')).status).toBe(200);
-    await mirrorCall('/v1/sync/events?after=1000000');
     expect((await call('/v1/admin/seal', {})).status).toBe(200);
     const ex = (await call('/v1/admin/export')).json;
     await wipe();
@@ -222,6 +214,6 @@ describe('R-BTN-88: the import', () => {
     expect((await git.post()).status).toBe(200);
     expect((await rows('SELECT 1 FROM pending_owner_state')).length).toBe(0);
     const dropped = await rows<{ detail_json: string }>(`SELECT detail_json FROM events WHERE kind = 'imported' AND json_extract(detail_json, '$.act') = 'pending-dropped'`);
-    expect(dropped.map((d) => (JSON.parse(d.detail_json) as { ticket: string }).ticket)).toEqual(['docs:A']);
+    expect(dropped.map((d) => (JSON.parse(d.detail_json) as { ticket: string }).ticket)).toEqual(['docs:A', 'docs:A']);
   });
 });

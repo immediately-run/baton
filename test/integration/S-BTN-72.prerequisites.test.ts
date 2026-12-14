@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { course, cutover, Git, keyCall, placed, rows, setAdminKeys, setClock, syncToken } from '../helpers';
+import { course, cutover, Git, keyCall, placed, rows, setAdminKeys, setClock, setHumanKeys, syncToken, withCore } from '../helpers';
 import { grantedRunner, signed } from '../lib/fleet';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 
@@ -30,7 +30,7 @@ it('S-BTN-72: replays a posted prerequisite that gates review but not implement'
   expect((await advance({ leg: 'implement' })).status).toBe(200);
   expect((await advance({ leg: 'review', reached: 'pr-open' })).json).toMatchObject({ code: 'blocked' });
   git.place('P', review);
-  expect(await git.post()).toMatchObject({ status: 200 });
+  expect(await git.postWithHistory(['P'])).toMatchObject({ status: 200 });
   expect((await advance({ leg: 'review', reached: 'pr-open' })).status).toBe(200);
 });
 
@@ -66,8 +66,8 @@ it('S-BTN-72 and S-BTN-74: binds only the named leg and reports met and unmet in
   expect((await advance({ leg: 'review', reached: 'pr-open' })).json).toMatchObject({ code: 'blocked' });
 
   git.place('P', review).place('B', review);
-  expect(await git.post()).toMatchObject({ status: 200 });
-  expect((await why('B')).json.prerequisites).toEqual(expect.arrayContaining([
+  expect(await git.postWithHistory(['P'])).toMatchObject({ status: 200 });
+  expect((await why('B', '?leg=review')).json.prerequisites).toEqual(expect.arrayContaining([
     expect.objectContaining({ ref: 'docs:P@at:pr-open', met: true }),
     expect.objectContaining({ ref: 'docs:P@reached:pr-open', met: true }),
   ]));
@@ -159,7 +159,7 @@ it('S-BTN-82: keeps cycles and unknown tickets blocked, and retains the final pa
     .add('P', {}, review).add('W')
     .add('D', { depends_at: [{ ticket: 'P', reached: ['pr-open'] }, { ticket: 'W', done: true },
       { ticket: 'W', withdrawn: true }, { ticket: 'W', closed: true }, { ticket: 'UNKNOWN', closed: true }] });
-  expect(await git.post()).toMatchObject({ status: 200 });
+  expect(await git.postWithHistory(['P'])).toMatchObject({ status: 200 });
   expect(await rows("SELECT ref FROM ticket_blocks WHERE ticket_id IN ('docs:A', 'docs:B') ORDER BY ref")).toEqual([{ ref: 'docs:A@done' }, { ref: 'docs:B@done' }]);
   expect(await rows("SELECT seq FROM events WHERE json_extract(detail_json, '$.type') = 'baton.prerequisite-cycle'")).toHaveLength(1);
   git.close('P', 'done').close('W', 'withdrawn');
@@ -173,13 +173,16 @@ it('S-BTN-82: keeps cycles and unknown tickets blocked, and retains the final pa
   ]));
 });
 
-it('S-BTN-72: a registry observation blocks and later offers a ticket at the same git head', async () => {
+it.each([
+  ['@immediately-run/dibber@9.9.9', 'https://registry.npmjs.org/%40immediately-run%2Fdibber/9.9.9', { name: '@immediately-run/dibber', version: '9.9.9' }],
+  ['go:example.com/Case/Module@v1.2.3', 'https://proxy.golang.org/example.com/!case/!module/@v/v1.2.3.info', { Version: 'v1.2.3' }],
+] as const)('S-BTN-72: %s blocks and later offers a ticket at the same git head', async (text, url, metadata) => {
   const path = 'T.mdx';
-  const [ticket] = ticketsMarkdown([{ path, text: '---\nid: T\nneeds: [release:@immediately-run/dibber@9.9.9]\n---\n' }]).tickets;
+  const [ticket] = ticketsMarkdown([{ path, text: `---\nid: T\nneeds: [release:${text}]\n---\n` }]).tickets;
   const needs = ticket.outside_needs!;
   const git = new Git().add('T', { outside_needs: needs });
   const read = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response('', { status: 404 }))
-    .mockResolvedValueOnce(Response.json({ name: '@immediately-run/dibber', version: '9.9.9' }));
+    .mockResolvedValueOnce(Response.json(metadata));
   await observeReleaseNeeds(needs, read);
   expect(await git.post()).toMatchObject({ status: 200 });
   await cutover(now);
@@ -187,7 +190,7 @@ it('S-BTN-72: a registry observation blocks and later offers a ticket at the sam
   const offer = () => runner.call('/v1/runner/recommendations');
   const claim = (request_id: string) => runner.call('/v1/runner/claim', { request_id, ticket_id: 'docs:T' });
   expect((await why('T')).json).toMatchObject({ ready: false, prerequisites: expect.arrayContaining([
-    expect.objectContaining({ kind: 'need', why: '@immediately-run/dibber@9.9.9', met: false }),
+    expect.objectContaining({ kind: 'need', why: text, met: false }),
   ]) });
   expect((await signed(owner, '/v1/repositories/docs/tickets?state=blocked')).json).toMatchObject({ matched: 1 });
   expect((await offer()).json.recommendations).toEqual([]);
@@ -197,11 +200,42 @@ it('S-BTN-72: a registry observation blocks and later offers a ticket at the sam
   expect((await signed(owner, '/v1/repositories/docs/tickets?state=blocked')).json).toMatchObject({ matched: 0 });
   expect((await offer()).json.recommendations).toContainEqual(expect.objectContaining({ ticket_id: 'docs:T' }));
   expect((await claim('release-need-met')).status).toBe(200);
-  expect(read).toHaveBeenCalledWith('https://registry.npmjs.org/%40immediately-run%2Fdibber/9.9.9', expect.objectContaining({ redirect: 'error' }));
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(read).toHaveBeenCalledWith(url, expect.objectContaining({ redirect: 'error', credentials: 'omit' }));
 });
 
-it('S-BTN-72: only an owner can acknowledge the current person need; a changed entry is unmet', async () => {
+it('S-BTN-72: only Baton can meet a registered release, and only with visibility or consent', async () => {
+  const admin = await makeKey('ssh-ed25519', 'release-admin');
+  const publisher = await makeKey('ssh-ed25519', 'release-owner');
+  await setAdminKeys(admin);
+  expect((await keyCall(admin, '/v1/admin/repositories', {
+    id: 'release-target', github: 'example/private', forge: 'github', forge_repo_id: '412',
+    remote: 'https://github.com/example/private.git', owner_keys: [publisher.publicKey],
+    default_branch: 'main', sync_workflow: '.github/workflows/baton-sync.yml',
+  })).status).toBe(200);
+  const observe = vi.fn(async () => true);
+  await withCore((core) => { core.readRelease = observe; });
+  const text = 'repo:release-target@v1.2.3';
+  const git = new Git().add('T', { outside_needs: [{ kind: 'release', text, met: true }] });
+  expect((await git.post()).status).toBe(200);
+  expect((await why('T')).json.ready).toBe(false);
+  expect(observe).not.toHaveBeenCalled();
+  const consent = (body: object) => keyCall(publisher, '/v1/owner/release-target/dependency-consents', { repository: 'docs', ...body });
+  expect((await consent({ confirm: true })).status).toBe(200);
+  expect((await git.refresh()).status).toBe(200);
+  expect(observe).toHaveBeenCalledExactlyOnceWith({ path: 'example/private', id: '412' }, 'v1.2.3', expect.anything());
+  expect((await why('T')).json.ready).toBe(true);
+  expect((await consent({ withdraw: true })).status).toBe(200);
+  expect((await why('T')).json.ready).toBe(false);
+  expect((await git.refresh()).status).toBe(200);
+  expect(observe).toHaveBeenCalledTimes(1);
+  git.add('T', { outside_needs: [{ kind: 'release', text: 'unknown:module@1.2.3', met: false }] });
+  expect(await git.post()).toMatchObject({ status: 400, code: 'invalid-params' });
+});
+
+it('S-BTN-72: refuses stale need text after a reorder and clears an acknowledgement on change', async () => {
   const need = { kind: 'person', text: 'Approve the release' };
+  const other = { kind: 'person', text: 'Verify the release' };
   const git = new Git().add('T', { outside_needs: [{ ...need, met: true }] });
   expect((await git.post()).status).toBe(400);
   git.add('T', { outside_needs: [need] });
@@ -209,17 +243,45 @@ it('S-BTN-72: only an owner can acknowledge the current person need; a changed e
   await cutover(now);
   const runner = await grantedRunner(owner, 'docs', 'runner', []);
   const route = '/v1/owner/docs/tickets/T/needs/met';
-  expect((await runner.call(route, { index: 1 })).status).not.toBe(200);
+  const ack = { index: 1, text: need.text };
+  expect((await runner.call(route, ack)).status).not.toBe(200);
   expect((await why('T')).json.ready).toBe(false);
   expect((await runner.call('/v1/runner/claim', { request_id: 'person-need-blocked', ticket_id: 'docs:T' })).json).toMatchObject({ code: 'blocked' });
-  expect((await keyCall(owner, route, { index: 0 })).status).toBe(400);
-  expect((await keyCall(owner, route, { index: 1 })).status).toBe(200);
+  expect((await keyCall(owner, route, { ...ack, index: 0 })).status).toBe(400);
+  expect((await keyCall(owner, route, { index: 1 })).status).toBe(400);
+  git.add('T', { outside_needs: [other, need] });
+  expect((await git.post()).status).toBe(200);
+  expect(await keyCall(owner, route, ack)).toMatchObject({ status: 409, json: { code: 'conflict' } });
+  expect(await rows('SELECT idx FROM person_needs_met WHERE ticket_id = ?', 'docs:T')).toEqual([]);
+  expect((await why('T')).json.ready).toBe(false);
+  git.add('T', { outside_needs: [need] });
+  expect((await git.post()).status).toBe(200);
+  expect((await keyCall(owner, route, ack)).status).toBe(200);
   expect((await git.refresh()).status).toBe(200);
   expect((await why('T')).json.ready).toBe(true);
   expect((await runner.call('/v1/runner/recommendations')).json.recommendations).toContainEqual(expect.objectContaining({ ticket_id: 'docs:T' }));
-  git.add('T', { outside_needs: [{ ...need, text: 'Verify the release' }] });
+  git.add('T', { outside_needs: [other] });
   expect((await git.post()).status).toBe(200);
   git.add('T', { outside_needs: [need] });
   expect((await git.post()).status).toBe(200);
   expect((await why('T')).json.ready).toBe(false);
+});
+
+it('S-BTN-72: attestation-only policy refuses ordinary owners and admits signed human answers', async () => {
+  const text = 'Approve the release';
+  const git = new Git().add('T', { outside_needs: [{ kind: 'person', text }] });
+  expect((await git.post()).status).toBe(200);
+  await cutover(now);
+  const human = await makeKey('ssh-ed25519', 'break-glass');
+  await setHumanKeys(human);
+  const { json: { version, policy } } = await keyCall(owner, '/v1/repositories/docs/policy', undefined, 'GET');
+  expect((await keyCall(owner, '/v1/owner/docs/policy', {
+    base_version: version, policy: { ...policy, attestations: { ...policy.attestations, 'std:decision@1': ['human'] } },
+  }, 'PUT')).status).toBe(200);
+  const route = '/v1/owner/docs/tickets/T/needs/met';
+  const ack = { index: 1, text };
+  expect(await keyCall(owner, route, ack)).toMatchObject({ status: 403, json: { code: 'forbidden' } });
+  expect((await why('T')).json.ready).toBe(false);
+  expect((await keyCall(human, route, ack)).status).toBe(200);
+  expect((await why('T')).json.ready).toBe(true);
 });

@@ -1,8 +1,8 @@
 // S-BTN-55 the sync key (BATON_SPEC §15, §3.2 R-BTN-93; G-BTN-82; R3-1262): a repository's sync
-// and mirror may sign with a sync key — one repository, one role — instead of a CI identity token.
+// may sign with a sync key — one repository, one role — instead of a CI identity token.
 // Must hold: the sync key's post is accepted; registering a key that already serves a repository is
-// `conflict`; a machine key's — with `machine_sync` off, today the only kind (R3-1270 adds the
-// sync-on case) — and the mirror key's posts are `forbidden`; a revoked key's post and a replay are
+// `conflict`; a machine key without a repository selector cannot post;
+// a revoked key's post and a replay are
 // `unauthenticated`; a runner key cannot become a sync key. Runs on both hosts.
 import { runnerAuth } from '../lib/runnerAuth';
 import { describe, it, expect, beforeEach } from 'vitest';
@@ -15,7 +15,6 @@ const PLAIN = { id: 'plain', github: 'server/plain', forge: 'git', remote: 'ssh:
 const code = async (res: Response) => ((await res.json()) as { code: string }).code;
 
 let sync: TestKey;
-let mirror: TestKey;
 
 /** A request to a sync route, signed by `key`, at the core's clock. */
 const signed = (key: TestKey, path: string, body?: unknown, o: { nonce?: string } = {}) =>
@@ -24,10 +23,8 @@ const signed = (key: TestKey, path: string, body?: unknown, o: { nonce?: string 
 beforeEach(async () => {
   await setClock(T0);
   sync = await makeKey('ssh-ed25519', 'plain-sync');
-  mirror = await makeKey('ecdsa-sha2-nistp256', 'plain-mirror');
   await withCore(async (c) => {
     await c.registry.registerWithKeys({ ...PLAIN, sync_keys: [{ public_key: sync.publicKey, role: 'sync' }] }, 'admin:test', []);
-    await c.registry.addSyncKey('plain', mirror.publicKey, 'mirror', 'admin:test', []);
   });
 });
 
@@ -45,6 +42,7 @@ describe(`S-BTN-55 the sync key (${HOST})`, () => {
     expect(res.status, JSON.stringify(await res.clone().json())).toBe(200);
     expect(await rows(`SELECT repository_id, sha FROM board_head WHERE repository_id IN ('plain', 'docs') ORDER BY repository_id`)).toEqual([
       { repository_id: 'docs', sha: null }, { repository_id: 'plain', sha: 'a'.repeat(40) }]);
+    expect(await rows('SELECT posted_by FROM board_snapshots WHERE repository_id = ?', 'plain')).toEqual([{ posted_by: sync.fingerprint }]);
   });
 
   it('a key that already serves a repository, a runner key and an administrator key cannot be added: conflict', async () => {
@@ -58,13 +56,9 @@ describe(`S-BTN-55 the sync key (${HOST})`, () => {
     });
   });
 
-  it('a runner key’s and the mirror key’s posts are forbidden; the mirror key reads the events', async () => {
+  it('a runner key without a repository selector cannot post', async () => {
     const runner = await hostCall(await signed(SSH_KEYS['vm-ed'], '/v1/sync/observation', {}));
     expect([runner.status, await code(runner)]).toEqual([403, 'forbidden']);
-    const asMirror = await hostCall(await signed(mirror, '/v1/sync/observation', {}));
-    expect([asMirror.status, await code(asMirror)]).toEqual([403, 'forbidden']);
-    const events = await hostCall(await signed(mirror, '/v1/sync/events?after=0'));
-    expect(events.status).toBe(200);
   });
 
   it('an administrator key at /v1/sync/* is forbidden, not unauthenticated (round 1, 1-A-9)', async () => {

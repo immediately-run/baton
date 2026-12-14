@@ -1,0 +1,9 @@
+---
+title: B-381 review round 4
+description: Reconcile the runner history read budget with the decision recorded in PR 615.
+---
+
+**Reviewed head:** `102a789e90a96086b15ce2ed74349fe6d8762824`.
+**Verdict:** [changes](https://github.com/immediately-run/baton/pull/615#issuecomment-7397148855) in [round 4](https://github.com/immediately-run/baton/pull/615#pullrequestreview-6181277259).
+
+- [Blocking: the B-270 Brief and R-BTN-87 still need reconciliation](https://github.com/immediately-run/baton/pull/615#discussion_r4793686649). Fixed in the PR by specifying the per-live-runner read budget in R-BTN-87, referencing it from the API and S-BTN-243, and aligning the B-270 Brief. [The supervising-session relay](https://github.com/immediately-run/baton/pull/615#issuecomment-7390845370) records option (a). The existing live-only serving behavior and retention are unchanged.

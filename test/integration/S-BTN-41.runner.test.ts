@@ -23,6 +23,7 @@ import { dirname, join, resolve } from 'node:path';
 import { BatonApi, BatonRefusal } from '../../src/runner/api';
 import { Runner, legActivity, newestWrite } from '../../src/runner/runner';
 import { runMain } from '../../src/runner/main';
+import { bundleDigest } from '../../src/runner/executor';
 import { HARNESS_ADAPTERS, type HarnessAdapter } from '../../src/runner/harness';
 import { stubSource } from '../../src/defaults/stubs';
 import { builtIn } from '../../src/defaults/courses';
@@ -30,8 +31,8 @@ import { legNeeds, readHead } from '../../src/runner/home';
 import { capabilitiesOf } from '../../src/shared/vocabulary.mjs';
 import { call as hostCall } from '#host';
 import {
-  course, cutover, evidenceFound, observe, ORIGIN, ownerCall, placed, rows, setClock, syncCall, tick, ticket, TOKENS, clearRunnerCapabilities,
-  setAllRunnersReaped, seedClaim, seedMessage, seedRunnerCapability,
+  course, cutover, evidenceFound, grantRunnerConcurrency, observe, ORIGIN, ownerCall, placed, rows, setClock, syncCall, tick, ticket, TOKENS, clearRunnerCapabilities,
+  setAllRunnersReaped, seedClaim, seedMessage, seedRunnerCapability, seedPosition, withCore,
 } from '../helpers';
 import relay from '../fixtures/courses/relay/course.json';
 
@@ -95,6 +96,10 @@ class RelayCourse extends GitRepo {
     if (res.status !== 200) throw new Error(`board post: ${res.status} ${await res.text()}`);
     this.head = sha;
   }
+  async postWithHistory(stations: Record<string, ReturnType<typeof placed>>, tickets?: unknown[], registryOver?: Record<string, unknown>): Promise<void> {
+    await this.post(stations, tickets, registryOver);
+    for (const [id, position] of Object.entries(stations)) await seedPosition(`docs:${id}`, position);
+  }
   evidence(): string[] {
     const f = join(this.dir, '.baton', 'evidence.jsonl');
     return existsSync(f) ? readFileSync(f, 'utf8').split('\n').filter(Boolean) : [];
@@ -122,6 +127,18 @@ function makeRunner(over: Record<string, unknown> = {}, transport: (req: Request
   runners.push(runner);
   stateFiles.set(runner, stateFile);
   return runner;
+}
+
+/** Sync after Baton's advance to built, before delivering the runner's view of that arrival. */
+async function advanceIntoCi(req: Request): Promise<Response> {
+  const leg = new URL(req.url).pathname.endsWith('/advance') ? (await req.clone().json()).leg : null;
+  const reply = await hostCall(req);
+  if (leg !== 'check' || !reply.ok) return reply;
+  const advance = await reply.json();
+  expect(advance.station).toBe('built');
+  await home.post({ 'T-1': placed('built', [['build', 'built']], [['check', 'waiting', 'ci']]) });
+  const next = await rows("SELECT leg, state, waiting_on FROM ticket_next_legs WHERE ticket_id = 'docs:T-1'");
+  return Response.json({ ...advance, next });
 }
 
 /** Move the runner's clock to `t` and wait for a beat at `t` to land: its state file's `last_ok`,
@@ -163,11 +180,47 @@ afterEach(async () => {
 });
 
 describe('S-BTN-41 the runner', () => {
-  it('claims and runs a standard stub with a third harness that stays active only in its store (B-284)', async () => {
-    const store = '.baton/third harness.store';
+  it('S-BTN-390 settles a runner suspension without next before another sync', async () => {
+    const graph = { ...relay, legs: { ...relay.legs,
+      decide: { kind: 'person', from: ['checked'], to: ['adjudicated'], asks: 'owner' },
+    } };
+    home.write('.baton/courses/relay/course.json', JSON.stringify(graph));
+    home.leg('check', `return { reached: 'checked', next: null, suspend: true, detail: 'checks passed in the relay' };`);
+    home.commit();
+    await home.postWithHistory({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) }, undefined, { course: graph });
+
+    expect(await makeRunner().runOnce()).toMatchObject({ ticket: 'docs:T-1', end_reason: 'suspended:checked' });
+    expect(await rows('SELECT station, path_len, next_leg, next_source FROM ticket_stations WHERE ticket_id = ?', 'docs:T-1')).toEqual([
+      { station: 'checked', path_len: 2, next_leg: 'decide', next_source: 'baton' },
+    ]);
+    expect(await withCore((core) => core.questions.needsYou('docs'))).toEqual([
+      expect.objectContaining({ ticket_id: 'docs:T-1', leg: 'decide', text: { question: 'what next?' } }),
+    ]);
+    expect(await rows('SELECT leg, to_station, evidence FROM claim_legs')).toEqual([
+      { leg: 'check', to_station: 'checked', evidence: home.sha() },
+    ]);
+    const history = await withCore((core) => core.history.list('docs:T-1', null, 50).rows);
+    expect(history.filter((row) => 'kind' in row && row.kind === 'leg-finished')).toEqual([
+      expect.objectContaining({ leg: 'check', reached: 'checked', detail: {
+        evidence: home.sha(), end_detail: 'checks passed in the relay',
+      } }),
+    ]);
+  });
+
+  it.each([
+    ['builtin', 'declarative'],
+    ['pinned', 'declarative'],
+    ['builtin', 'callback'],
+  ])('runs a differently quoted third harness on %s with %s store paths (B-390)', async (executorKind, pathKind) => {
+    const store = 'third harness.store';
+    const runnerData = join(home.dir, 'runner-data');
+    const executorData = executorKind === 'builtin' ? runnerData : join(home.dir, 'executor-data');
+    mkdirSync(executorData);
+    home.write('.baton/baton.json', JSON.stringify({ course: 'relay', skills_version: 3, agent_command: 'node  ".baton/third-agent.mjs"' }));
     home.write('.baton/third-agent.mjs', `import { appendFileSync } from 'node:fs';
+      import { join } from 'node:path';
       for (let i = 0; i < 24; i++) {
-        appendFileSync(${JSON.stringify(store)}, 'active\\n');
+        appendFileSync(join(process.env.THIRD_HARNESS_DATA, ${JSON.stringify(store)}), 'active\\n');
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
       console.log('built');`);
@@ -186,7 +239,9 @@ describe('S-BTN-41 the runner', () => {
           b.onLoad({ filter: /stub-runtime\.ts$/ }, (args) => {
             const text = readFileSync(args.path, 'utf8');
             expect(text).toContain(idle);
-            return { contents: text.replace(idle, 'const AGENT_IDLE_MS = 1000;'), loader: 'ts' };
+            // Hold B-407's CPU signal quiet so only store writes can keep the agent alive.
+            expect(text).toContain('treeCpuMs(child.pid)');
+            return { contents: text.replace(idle, 'const AGENT_IDLE_MS = 1000;').replaceAll('treeCpuMs(child.pid)', 'null'), loader: 'ts' };
           });
         },
       }],
@@ -195,9 +250,27 @@ describe('S-BTN-41 the runner', () => {
     home.write('.baton/courses/relay/legs/build.mjs', `${legFile(null)}\nexport { run } from './standard.mjs';\n`);
     home.commit();
     await home.post({ 'T-1': placed('filed', [], [['build', 'ready']]) });
+    let executor = 'builtin';
+    if (executorKind === 'pinned') {
+      const dir = join(home.dir, 'executor');
+      await build({
+        stdin: { resolveDir: process.cwd(), contents: `
+          import { builtinExecutor } from './src/runner/executor';
+          export function createExecutor() {
+            const inner = builtinExecutor();
+            return { ...inner, exec(handle, argv, options) {
+              return inner.exec(handle, argv, { ...options, env: { ...options.env, THIRD_HARNESS_DATA: ${JSON.stringify(executorData)} } });
+            } };
+          }` },
+        bundle: true, platform: 'node', format: 'esm', outfile: join(dir, 'executor.mjs'),
+      });
+      executor = `pinned:${dir}@sha256:${bundleDigest(dir)}`;
+    }
     const third: HarnessAdapter = {
       name: 'third-agent', agentCommand: 'node .baton/third-agent.mjs',
-      activityPaths(checkout) { return [join(checkout, store)]; },
+      activityPaths: pathKind === 'callback'
+        ? (_checkout, { env }) => env.THIRD_HARNESS_DATA ? [join(env.THIRD_HARNESS_DATA, store)] : []
+        : [{ env: 'THIRD_HARNESS_DATA', path: store }],
       usage: () => ({ records: [], children: [] }),
     };
     vi.stubEnv('BATON_PARENT', undefined);
@@ -205,31 +278,34 @@ describe('S-BTN-41 the runner', () => {
     vi.stubEnv('BATON_KEY', undefined);
     vi.stubEnv('BATON_KEY_FILE', undefined);
     vi.stubEnv('HOME', home.dir);
+    vi.stubEnv('THIRD_HARNESS_DATA', runnerData);
+    vi.stubEnv('BATON_AGENT_WRAPPER', undefined);
     const handlers = new Set(process.listeners('SIGTERM'));
     let finished = false;
     const running = runMain([
       '--harness', third.name, '--home', home.dir, '--hostname', 'vm-a', '--session', 'third-harness',
-      '--url', ORIGIN, '--repository', 'docs', '--executor', 'builtin', '--beat-every', '50',
+      '--url', ORIGIN, '--repository', 'docs', '--executor', executor, '--beat-every-ms', '50',
     ], { harnesses: [...HARNESS_ADAPTERS, third], transport: hostCall, fetch: () => {}, log: () => {} })
       .then((code) => ({ code }), (error: unknown) => ({ error }))
       .finally(() => { finished = true; });
-    const drain = process.listeners('SIGTERM').find((handler) => !handlers.has(handler)) as ((s: NodeJS.Signals) => void) | undefined;
+    const drain = () => process.listeners('SIGTERM').find((handler) => !handlers.has(handler));
     try {
-      expect(drain).toBeDefined();
+      await vi.waitFor(() => expect(drain()).toBeDefined());
       await until(async () => {
         if (finished) throw new Error('runner stopped before completing its leg');
         return rows('SELECT end_reason FROM claims WHERE end_reason IS NOT NULL');
       }, (values) => values.length > 0, 'the leg to end');
       expect(await rows('SELECT end_reason FROM claims')).toEqual([{ end_reason: 'suspended:built' }]);
       expect(await rows('SELECT harness FROM runners WHERE session_name = ?', 'third-harness')).toEqual([{ harness: third.name }]);
-      expect(readFileSync(join(home.dir, store), 'utf8')).toBe('active\n'.repeat(24));
+      expect(readFileSync(join(executorData, store), 'utf8')).toBe('active\n'.repeat(24));
+      if (executorKind === 'pinned') expect(existsSync(join(runnerData, store))).toBe(false);
     } finally {
-      if (!finished) drain?.('SIGTERM');
+      if (!finished) drain()?.('SIGTERM');
       try { expect(await running).toEqual({ code: 0 }); } finally { vi.unstubAllEnvs(); }
     }
   }, 30_000);
 
-  it('claims a ticket and takes the leg each result names, never inferring one', async () => {
+  it('claims and finishes without adoption, taking only the legs each result names', async () => {
     home.leg('build', `out(ctx, { leg: 'build', parent: process.env.BATON_PARENT ?? null, hasState: !!process.env.BATON_STATE, hasOldMarkers: !!(process.env.IR_BATON_PARENT || process.env.IR_BATON_STATE), session: ctx.session ?? null, run: ctx.run });
   return { reached: 'built', next: 'check', session: 's-1' };`);
     home.leg('check', `out(ctx, { leg: 'check', session: ctx.session ?? null, run: ctx.run });
@@ -238,7 +314,19 @@ describe('S-BTN-41 the runner', () => {
   return { reached: 'merged' };`, true);
     home.commit();
     await home.post({ 'T-1': placed('filed', [], [['build', 'ready']]) });
-    const out = await makeRunner().runOnce();
+    const adoptionCalls: string[] = [];
+    const out = await makeRunner({}, async (req) => {
+      const { pathname } = new URL(req.url);
+      if (pathname === '/v1/runner/mode' || pathname === '/v1/runner/shadow-report') {
+        adoptionCalls.push(`${req.method} ${pathname}`);
+        return new Response(null, { status: 404 });
+      }
+      const res = await hostCall(req);
+      if (pathname !== '/v1/runner/heartbeat' || !res.ok) return res;
+      const { mode: _mode, ...answer } = await res.json() as Record<string, unknown>;
+      return Response.json(answer);
+    }).runOnce();
+    expect(adoptionCalls).toEqual([]);
     expect(out).toMatchObject({ ticket: 'docs:T-1', end_reason: 'done', reached: 'merged' });
     expect(await rows('SELECT status, end_reason FROM claims')).toEqual([{ status: 'completed', end_reason: 'done' }]);
     // The merge advance carried the check result's bars on the edge (R-BTN-63).
@@ -301,6 +389,26 @@ describe('S-BTN-41 the runner', () => {
     expect(await rows('SELECT status, end_reason FROM claims')).toEqual([{ status: 'completed', end_reason: 'suspended:built' }]);
   }, 30_000);
 
+  it('S-BTN-72: a whole-ticket wait posted during build refuses check and suspends at built', async () => {
+    home.leg('build', `return { reached: 'built', next: 'check' };`);
+    home.leg('check', `return { reached: 'checked', next: 'merge' };`);
+    home.commit();
+    const stations = { 'T-1': placed('filed', [], [['build', 'ready']]), 'T-2': placed('filed', [], [['build', 'ready']]) };
+    const target = ticket('T-2', { course_id: 'relay' });
+    await home.post(stations, [ticket('T-1', { course_id: 'relay' }), target]);
+    let refused: unknown;
+    const runner = makeRunner({}, async (req) => {
+      if (!new URL(req.url).pathname.endsWith('/advance') || (await req.clone().json()).leg !== 'check') return hostCall(req);
+      await home.post(stations, [ticket('T-1', { course_id: 'relay', depends_at: [{ ticket: 'T-2', done: true }] }), target]);
+      const response = await hostCall(req);
+      refused = await response.clone().json();
+      return response;
+    });
+    expect(await runner.runOnce()).toMatchObject({ ticket: 'docs:T-1', end_reason: 'suspended:built', reached: 'built' });
+    expect(refused).toMatchObject({ code: 'blocked' });
+    expect(await rows('SELECT leg, to_station FROM claim_legs ORDER BY seq')).toEqual([{ leg: 'build', to_station: 'built' }]);
+  }, 30_000);
+
   it('S-BTN-63: a refused advance preserves the evidence of a finished self-loop', async () => {
     const CHAINED = { ...relay, legs: {
       ...relay.legs,
@@ -319,12 +427,45 @@ describe('S-BTN-41 the runner', () => {
     ]);
   }, 30_000);
 
+  it.each(['built', 'filed', 'removed'])('S-BTN-37: removing a self-loop with check at %s frees the claim and slot', async (from) => {
+    const loop = { ...relay, legs: { ...relay.legs,
+      check: { from: ['built'], to: ['built', 'checked'], max_runs: 2 },
+      merge: { ...relay.legs.merge, from: ['built', 'checked'] },
+    } };
+    home.write('.baton/courses/relay/course.json', `${JSON.stringify(loop, null, 2)}\n`);
+    home.leg('check', `return { reached: 'built', next: 'merge' };`);
+    home.leg('build', `return { reached: 'built', next: 'merge' };`);
+    home.commit();
+    const atCheck = placed('built', [['build', 'built']], [['check', 'ready']]);
+    await home.postWithHistory({ 'T-1': atCheck }, undefined, { course: loop });
+    const removed = from === 'removed';
+    const runner = makeRunner({ bounds: { maxLegs: 1 }, courses: [{ course: 'relay', version: 4 }] }, async (req) => {
+      if (new URL(req.url).pathname.endsWith('/end') && (await req.clone().json()).finished_self_loop) {
+        // The closing commit exists before the snapshot changes or removes check.
+        expect(home.git('log', '-1', '--format=%s')).toBe('baton:close check');
+        const { check, ...others } = loop.legs;
+        const changed = { ...loop, legs: { ...others, [removed ? 'verify' : 'check']: { ...check, from: [removed ? 'built' : from], to: ['checked'] } } };
+        await home.post({ 'T-1': atCheck, 'T-2': placed('filed', [], [['build', 'ready']]) },
+          [ticket('T-1', { course_id: 'relay' }), ticket('T-2', { course_id: 'relay' })],
+          { version: 4, min_runner_version: removed ? 4 : 3, course: changed });
+      }
+      return hostCall(req);
+    });
+    const end_reason = removed ? 'released:course-changed' : 'suspended:built';
+    expect(await runner.runOnce()).toMatchObject({ ticket: 'docs:T-1', end_reason, handoff: 'https://example.test/handoff/check' });
+    expect(await rows('SELECT version FROM courses WHERE id = ?', 'relay')).toEqual([{ version: 4 }]);
+    expect(await rows('SELECT status, end_reason, failed_attempt FROM claims')).toEqual([
+      { status: removed ? 'released' : 'completed', end_reason, failed_attempt: 0 },
+    ]);
+    expect(await runner.runOnce()).toMatchObject({ ticket: 'docs:T-2', end_reason: 'suspended:built' });
+  });
+
   it('a done end whose outputs fail its arrival is given up the same way', async () => {
     const END = { ...relay, stations: { ...relay.stations, merged: { ...relay.stations.merged, entry: [{ output: 'artifact', schema: 'std:url@1' }] } } };
     home.write('.baton/courses/relay/course.json', `${JSON.stringify(END, null, 2)}\n`);
     home.leg('merge', `return { reached: 'merged', outputs: [{ name: 'artifact', schema: 'std:url@1', value: { url: 'not a url' } }] };`);
     home.commit();
-    await home.post({ 'T-1': placed('checked', [['build', 'built'], ['check', 'checked']], [['merge', 'ready']]) }, undefined, { course: END });
+    await home.postWithHistory({ 'T-1': placed('checked', [['build', 'built'], ['check', 'checked']], [['merge', 'ready']]) }, undefined, { course: END });
     expect(await makeRunner().runOnce()).toMatchObject({ ticket: 'docs:T-1', end_reason: 'released:cannot-finish:contract-output' });
   }, 30_000);
 
@@ -346,33 +487,84 @@ describe('S-BTN-41 the runner', () => {
     expect(await rows('SELECT leg FROM claim_legs')).toEqual([{ leg: 'build' }]);
   }, 30_000);
 
-  it('S-BTN-52: a timeout delivered during terminal close refuses done and writes a hand-off', async () => {
+  it.each(['during terminal close', 'after the terminal end is parked'])('S-BTN-52: a timeout delivered %s refuses done and writes a hand-off', async (when) => {
+    const parkEnd = when === 'after the terminal end is parked';
     const timed = { ...relay, legs: { ...relay.legs, merge: { ...relay.legs.merge, max_duration: 60 } } };
+    const outsidePush = (name: string) => `git(ctx, 'update-ref', '-m', 'update by push', 'refs/remotes/outside/${name}', git(ctx, 'rev-parse', 'HEAD'));`;
     home.write('.baton/courses/relay/course.json', JSON.stringify(timed));
+    if (parkEnd) home.leg('build', `
+      ev(ctx, 'run build');
+      while (!existsSync(${JSON.stringify(join(home.dir, '.baton/resume-build'))})) await new Promise(resolve => setTimeout(resolve, 10));
+      return { reached: 'built' };
+    `);
     home.write('.baton/courses/relay/legs/merge.mjs', legFile(`return { reached: 'merged' };`).replace(
       "  return git(ctx, 'rev-parse', 'HEAD');",
-      `  while (!existsSync(at(ctx, 'resume-close'))) await new Promise(resolve => setTimeout(resolve, 10));
+      `  git(ctx, 'remote', 'add', 'outside', 'https://example.test/other/outside.git');
+  ${outsidePush('close')}
+  while (!existsSync(at(ctx, 'resume-close'))) await new Promise(resolve => setTimeout(resolve, 10));
   return git(ctx, 'rev-parse', 'HEAD');`,
-    ));
+    ).replace("  return 'https://example.test/handoff/' + ctx.leg;", `
+  ${parkEnd ? "while (!existsSync(at(ctx, 'resume-handoff'))) await new Promise(resolve => setTimeout(resolve, 10));" : ''}
+  ${outsidePush('handoff')}
+  return 'https://example.test/handoff/' + ctx.leg;`));
     home.commit();
-    await home.post({ 'T-1': placed('checked', [['build', 'built'], ['check', 'checked']], [['merge', 'ready']]) }, undefined, { course: timed });
+    const first = { 'T-1': placed('checked', [['build', 'built'], ['check', 'checked']], [['merge', 'ready']]) };
+    await home.postWithHistory(first, undefined, { course: timed });
+    const ends: string[] = [];
+    const audits: unknown[] = [];
+    let otherClaimBeats = 0;
+    let timeoutRefusals = 0;
     let sendBeat: (() => Promise<Response>) | undefined;
-    const runner = makeRunner({ beatEvery: 60_000 }, async (req) => {
-      if (new URL(req.url).pathname === '/v1/runner/heartbeat') {
+    const clonesDir = join(home.dir, 'clones');
+    const runner = makeRunner({ beatEvery: 60_000, clonesDir }, async (req) => {
+      const path = new URL(req.url).pathname;
+      if (path.endsWith('/end') && path.split('/').at(-2) === String(claimId)) {
+        const { end_reason, scope_exceeded } = await req.clone().json();
+        const first = !ends.includes(end_reason);
+        ends.push(end_reason);
+        if (end_reason === 'released:leg-timeout') audits.push(scope_exceeded);
+        // Drop the original done and the first attempt at sending its replacement.
+        if (parkEnd && first) throw new Error('dropped end request');
+        const response = await hostCall(req);
+        if ((await response.clone().json()).rule_code === 'leg-timeout') timeoutRefusals++;
+        return response;
+      }
+      if (path === '/v1/runner/heartbeat') {
         const body = await req.clone().json();
         if (body.legs_finished?.length) {
           delete body.legs_finished;
           delete body.leg_finished;
           sendBeat = () => hostCall(new Request(req.url, { method: 'POST', headers: req.headers, body: JSON.stringify(body) }));
         }
+        const response = await hostCall(req);
+        if ((await response.clone().json()).claims?.some((claim: { ticket_id: string }) => claim.ticket_id === 'docs:T-2')) otherClaimBeats++;
+        return response;
       }
       return hostCall(req);
     });
+    let claimId: number;
+    let second: ReturnType<Runner['runOnce']> | undefined;
+    let secondOutcome: Awaited<ReturnType<Runner['runOnce']>> | undefined;
     const result = runner.runOnce();
     try {
       await until(() => home.evidence().filter(line => line === 'close merge'), (values) => values.length > 0);
+      const [{ id, deadline_at }] = await rows<{ id: number; deadline_at: number }>('SELECT id, deadline_at FROM claims');
+      claimId = id;
       expect(sendBeat).toBeDefined();
-      const [{ deadline_at }] = await rows<{ deadline_at: number }>('SELECT deadline_at FROM claims');
+      if (parkEnd) {
+        await home.post({ ...first, 'T-2': placed('filed', [], [['build', 'ready']]) }, [ticket('T-1', { course_id: 'relay' }), ticket('T-2', { course_id: 'relay' })], { course: timed });
+        const [{ id: runnerId }] = await rows<{ id: number }>('SELECT id FROM runners');
+        await grantRunnerConcurrency(runnerId, 2);
+        runner.localConcurrency(2);
+        await runner.tick();
+        second = runner.runOnce().then((outcome) => secondOutcome = outcome);
+        await until(() => {
+          if (secondOutcome !== undefined) throw new Error(`The other claim did not stay running: ${JSON.stringify(secondOutcome)}`);
+          return existsSync(join(clonesDir, '1/.baton/evidence.jsonl'));
+        });
+        home.write('.baton/resume-close', '');
+        await until(() => ends.length, (n) => n === 1);
+      }
       expect(deadline_at).toBe(T0 + 40 * 60_000);
       // Move in steps shorter than the lease while the close is blocked.
       for (let now = T0 + 10 * 60_000; now <= deadline_at; now += 10 * 60_000) {
@@ -384,13 +576,44 @@ describe('S-BTN-41 the runner', () => {
       const delivery = await (await sendBeat!()).json();
       // Leave the heartbeat reply outside the runner: the end refusal is how it learns of delivery.
       expect(delivery.messages).toEqual([expect.objectContaining({ payload: expect.objectContaining({ reason: 'leg-timeout' }) })]);
+      if (parkEnd) {
+        const firstBeat = runner.tick(); // refuses the parked done and enters the blocked hand-off
+        let nextBeat: Promise<void> | undefined;
+        try {
+          await until(() => home.evidence().includes('handoff merge'));
+          let anotherBeat = false;
+          nextBeat = firstBeat.then(async () => {
+            const before = otherClaimBeats;
+            await runner.tick();
+            anotherBeat = otherClaimBeats > before;
+          });
+          await until(() => anotherBeat, Boolean, 'a beat carrying the other claim while the hand-off is blocked');
+          expect(timeoutRefusals).toBe(1);
+          expect(ends).toEqual(['done', 'done']);
+        } finally {
+          home.write('.baton/resume-handoff', '');
+          await firstBeat;
+          await nextBeat;
+        }
+        await result; // first timeout end was dropped; the hand-off is complete and the replacement stands
+        expect(await rows("SELECT status FROM messages WHERE kind = 'release'")).toEqual([{ status: 'delivered' }]);
+        await runner.tick(); // retries the replacement, not the refused done
+        await until(() => rows(`SELECT status FROM claims WHERE id = ${claimId}`), (rows) => rows[0]?.status === 'released');
+        expect(ends).toEqual(['done', 'done', 'released:leg-timeout', 'released:leg-timeout']);
+      }
     } finally {
       home.write('.baton/resume-close', '');
+      home.write('.baton/resume-handoff', '');
+      home.write('.baton/resume-build', '');
+      if (parkEnd) runner.stop();
       await result;
+      if (second) await second;
     }
     expect(await result).toMatchObject({ end_reason: 'released:leg-timeout', handoff: 'https://example.test/handoff/merge' });
     expect(home.evidence()).toEqual(['close merge', 'handoff merge']);
-    expect(await rows('SELECT status, end_reason, failed_attempt FROM claims'))
+    const report = { actions: ['close', 'handoff'].map((ref) => ({ kind: 'push', target: 'other/outside', ref: `refs/heads/${ref}` })), dropped: 0 };
+    expect(audits).toEqual(parkEnd ? [report, report] : [report]);
+    expect(await rows(`SELECT status, end_reason, failed_attempt FROM claims WHERE id = ${claimId!}`))
       .toEqual([{ status: 'released', end_reason: 'released:leg-timeout', failed_attempt: 1 }]);
   }, 45_000);
 
@@ -403,18 +626,17 @@ describe('S-BTN-41 the runner', () => {
     // The heartbeat is the only thing that moves a claim's sky while the runner waits. It starts
     // before the claim, as `work()` starts it (round 5, finding 2: `tick` awaits the beat in
     // flight, so the boot beat registers and settles before the claim goes out).
-    const runner = makeRunner();
+    const runner = makeRunner({}, advanceIntoCi);
     runner.start();
     const done = runner.runOnce();
     await until(() => rows(`SELECT 1 FROM claim_legs WHERE leg = 'build'`), (values) => values.length > 0);
-    // While build runs, the snapshot moves: the ticket is built and check waits on ci — the
-    // advance into check then reads the wait, deterministically.
-    await home.post({ 'T-1': placed('built', [['build', 'built']], [['check', 'waiting', 'ci']]) });
+    // The test transport posts CI readiness after the real advance to built.
     await until(() => rows(`SELECT 1 FROM claim_legs WHERE leg = 'check'`), (values) => values.length > 0);
     // The claim is held through the wait — check started only when the wait cleared? No: the
     // advance started check, the wait governs running it. The claim stays active meanwhile.
     expect(await rows('SELECT status FROM claims')).toEqual([{ status: 'active' }]);
     expect(await rows('SELECT leg, started_at FROM claim_legs')).toHaveLength(2);
+    await until(() => rows(`SELECT 1 FROM ticket_next_legs WHERE ticket_id = 'docs:T-1' AND waiting_on = 'ci'`), (values) => values.length > 0);
     // The wait clears (R-BTN-40's re-read at each heartbeat) and the leg runs to the end.
     await home.post({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
     expect(await done).toMatchObject({ end_reason: 'done', reached: 'merged' });
@@ -426,11 +648,10 @@ describe('S-BTN-41 the runner', () => {
     home.commit();
     await home.post({ 'T-1': placed('filed', [], [['build', 'ready']]) });
     // The heartbeat starts before the claim (see the short-wait test above).
-    const runner = makeRunner();
+    const runner = makeRunner({}, advanceIntoCi);
     runner.start();
     const done = runner.runOnce();
     await until(() => rows(`SELECT 1 FROM claim_legs WHERE leg = 'build'`), (values) => values.length > 0);
-    await home.post({ 'T-1': placed('built', [['build', 'built']], [['check', 'waiting', 'ci']]) });
     await until(() => rows(`SELECT 1 FROM claim_legs WHERE leg = 'check'`), (values) => values.length > 0);
     await new Promise((r) => setTimeout(r, 120));
     expect(await rows('SELECT status FROM claims')).toEqual([{ status: 'active' }]); // still waiting
@@ -454,11 +675,10 @@ describe('S-BTN-41 the runner', () => {
     home.leg('check', `return { reached: 'checked', next: 'merge' };`);
     home.commit();
     await home.post({ 'T-1': placed('filed', [], [['build', 'ready']]) });
-    const runner = makeRunner();
+    const runner = makeRunner({}, advanceIntoCi);
     runner.start();
     const done = runner.runOnce();
     await until(() => rows('SELECT 1 FROM claims'), (values) => values.length > 0);
-    await home.post({ 'T-1': placed('built', [['build', 'built']], [['check', 'waiting', 'ci']]) });
     await until(() => rows(`SELECT 1 FROM claim_legs WHERE leg = 'check'`), (values) => values.length > 0); // the wait holds
     const runnerId = (await rows<{ id: number }>('SELECT id FROM runners ORDER BY id DESC LIMIT 1'))[0].id;
     const send = await ownerCall('/v1/ui/messages', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: ORIGIN }, body: JSON.stringify({ kind: 'release', confirm: true, to_runner_id: runnerId, payload: { ticket_id: 'docs:T-1', reason: 'requested' } }) });
@@ -475,7 +695,7 @@ describe('S-BTN-41 the runner', () => {
     home.leg('check', `return { suspend: true, reached: 'checked' };`);
     rmSync(join(home.dir, '.baton', 'baton.json'));
     home.commit();
-    await home.post({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
+    await home.postWithHistory({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
     const out = await makeRunner().runOnce();
     expect(out).toMatchObject({ end_reason: 'suspended:checked' }); // ran, not stale-board
     expect(await rows('SELECT end_reason FROM claims')).toEqual([{ end_reason: 'suspended:checked' }]);
@@ -486,11 +706,10 @@ describe('S-BTN-41 the runner', () => {
     home.commit();
     await home.post({ 'T-1': placed('filed', [], [['build', 'ready']]) });
     // The heartbeat starts before the claim (see the short-wait test above).
-    const runner = makeRunner();
+    const runner = makeRunner({}, advanceIntoCi);
     runner.start();
     const done = runner.runOnce();
     await until(() => rows(`SELECT 1 FROM claim_legs WHERE leg = 'build'`), (values) => values.length > 0);
-    await home.post({ 'T-1': placed('built', [['build', 'built']], [['check', 'waiting', 'ci']]) });
     await until(() => rows(`SELECT 1 FROM claim_legs WHERE leg = 'check'`), (values) => values.length > 0);
     // The lease goes while the wait holds it: no waiting out the 30 minutes, no hand-off.
     const claim = (await rows<{ id: number }>('SELECT id FROM claims'))[0].id;
@@ -587,7 +806,7 @@ describe('S-BTN-41 the runner', () => {
     }
     return { reached: 'checked', next: 'merge' };`);
     home.commit();
-    await home.post({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
+    await home.postWithHistory({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
     const runner = makeRunner();
     runner.start();
     const done = runner.runOnce();
@@ -608,7 +827,7 @@ describe('S-BTN-41 the runner', () => {
     ev(ctx, 'check aborted:' + ctx.signal.reason);
     return { reached: 'checked', next: 'merge' }; // it finished its work as it stopped`);
     home.commit();
-    await home.post({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
+    await home.postWithHistory({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
     const runner = makeRunner();
     runner.start();
     const done = runner.runOnce();
@@ -634,7 +853,7 @@ describe('S-BTN-41 the runner', () => {
     ev(ctx, 'check done');
     return { reached: 'checked', next: 'merge' };`);
     home.commit();
-    await home.post({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
+    await home.postWithHistory({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
     const runner = makeRunner();
     runner.start();
     const done = runner.runOnce();
@@ -662,7 +881,7 @@ describe('S-BTN-41 the runner', () => {
     ev(ctx, 'check aborted:' + ctx.signal.reason);
     return { reached: 'checked', next: 'merge' };`);
     home.commit();
-    await home.post({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
+    await home.postWithHistory({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
     const runner = makeRunner();
     runner.start();
     const done = runner.runOnce();
@@ -684,7 +903,7 @@ describe('S-BTN-41 the runner', () => {
     // It never reads ctx.signal: the release goes nowhere, and only the kill reaches it.
     await new Promise(() => {});`);
     home.commit();
-    await home.post({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
+    await home.postWithHistory({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
     const runner = makeRunner();
     runner.start();
     const done = runner.runOnce();
@@ -712,7 +931,7 @@ describe('S-BTN-41 the runner', () => {
     ev(ctx, 'check aborted:' + ctx.signal.reason);
     throw new Error('aborted');`);
     home.commit();
-    await home.post({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
+    await home.postWithHistory({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
     const runner = makeRunner();
     runner.start();
     const done = runner.runOnce();
@@ -743,12 +962,12 @@ describe('S-BTN-41 the runner', () => {
 
   it('a course change between two claims runs the new scripts with no restart', async () => {
     home.leg('adjudicate', `out(ctx, { leg: 'adjudicate', flavour: 'v1', run: ctx.run });
-    return { suspend: true, reached: 'adjudicated' };`);
+    return { suspend: true, reached: 'adjudicated', next: 'rework' };`);
     home.leg('rework', `out(ctx, { leg: 'rework', run: ctx.run });
     return { reached: 'checked', next: 'adjudicate' };`);
     home.commit();
     const TO_CHECKED: [string, string][] = [['build', 'built'], ['check', 'checked']];
-    await home.post({ 'T-1': placed('checked', TO_CHECKED, [['adjudicate', 'ready']]) });
+    await home.postWithHistory({ 'T-1': placed('checked', TO_CHECKED, [['adjudicate', 'ready']]) });
     const runner = makeRunner();
     expect(await runner.runOnce()).toMatchObject({ end_reason: 'suspended:adjudicated' });
     expect((JSON.parse(home.evidence().find((l) => l.includes('flavour')) ?? '{}') as Record<string, unknown>).flavour).toBe('v1');
@@ -792,7 +1011,7 @@ describe('S-BTN-41 the runner', () => {
     ev(ctx, 'check aborted:' + ctx.signal.reason);
     throw new Error('aborted');`);
     home.commit();
-    await home.post({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
+    await home.postWithHistory({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
     const runner = makeRunner();
     runner.start();
     const done = runner.runOnce();
@@ -815,7 +1034,7 @@ describe('S-BTN-41 the runner', () => {
   it('a script’s own release ends the claim, no evidence pointer on a released end', async () => {
     home.leg('check', `return { release: 'cannot-finish:capability', reached: 'checked', next: 'merge' };`);
     home.commit();
-    await home.post({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
+    await home.postWithHistory({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
     const out = await makeRunner().runOnce();
     expect(out).toMatchObject({ end_reason: 'released:cannot-finish:capability', reached: 'checked' });
     expect(await rows('SELECT end_reason, status, ended_at_sha FROM claims')).toEqual([
@@ -829,7 +1048,7 @@ describe('S-BTN-41 the runner', () => {
   it('the spool: transcript pointers ride the beat, activity rows post under their own call, and a dropped request loses nothing', async () => {
     home.leg('check', `return { suspend: true, reached: 'checked' };`);
     home.commit();
-    await home.post({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
+    await home.postWithHistory({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
     const runner = makeRunner();
     await runner.tick(); // registers the runner
     const stateFile = join(tmpdir(), `baton-runner-${process.pid}-spool.json`);
@@ -870,7 +1089,7 @@ describe('S-BTN-41 the runner', () => {
   it('an orphaned claim is ended before the next claim, not held forever (rule 3)', async () => {
     home.leg('check', `return { suspend: true, reached: 'checked' };`);
     home.commit();
-    await home.post({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
+    await home.postWithHistory({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
     // A first runner registers the runner, then dies with a claim live — the state file and
     // the server each hold half of it, as a killed process leaves them.
     const stateFile = join(tmpdir(), `baton-runner-${process.pid}-orphan.json`);
@@ -894,7 +1113,7 @@ describe('S-BTN-41 the runner', () => {
     // The orphan's lease-lost counts as a failed attempt (§6.10): the backoff passes, then a
     // reading makes the ticket claimable again.
     await setClock(clock.now + 2 * 60 * 60_000);
-    await home.post({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
+    await home.postWithHistory({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
     const out = await runner.runOnce();
     expect(out).toMatchObject({ end_reason: 'suspended:checked' });
     expect(await rows<{ id: number; end_reason: string }>('SELECT id, end_reason FROM claims ORDER BY id')).toEqual([
@@ -906,7 +1125,7 @@ describe('S-BTN-41 the runner', () => {
   it('B-229: a start ends what its host\'s earlier sessions still hold, never a live sibling\'s', async () => {
     home.leg('check', `return { suspend: true, reached: 'checked' };`);
     home.commit();
-    await home.post({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]), 'T-2': placed('built', [['build', 'built']], [['check', 'ready']]) },
+    await home.postWithHistory({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]), 'T-2': placed('built', [['build', 'built']], [['check', 'ready']]) },
       [ticket('T-1', { course_id: 'relay' }), ticket('T-2', { course_id: 'relay' })]);
     // Two earlier sessions in one state directory, each registered and holding a claim: one went
     // silent past its lease (a restart's predecessor), one still beats (a live sibling runner).
@@ -952,7 +1171,7 @@ describe('S-BTN-41 the runner', () => {
   it('a reaped runner re-keys on its next beat and carries on (R-BTN-14)', async () => {
     home.leg('check', `return { suspend: true, reached: 'checked' };`);
     home.commit();
-    await home.post({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
+    await home.postWithHistory({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
     const runner = makeRunner();
     await runner.tick();
     const stateFile = (runner as unknown as { o: { stateFile: string } }).o.stateFile;
@@ -1007,7 +1226,7 @@ describe('S-BTN-41 the runner', () => {
 
   it('nothing to claim: one idle attempt, no claim row', async () => {
     home.commit();
-    await home.post({});
+    await home.post({}, []);
     expect(await makeRunner().runOnce()).toBeNull();
     expect(await rows('SELECT * FROM claims')).toEqual([]);
   }, 30_000);
@@ -1435,7 +1654,7 @@ describe('S-BTN-41 the runner', () => {
   // so a wedge forms in the log instead of silence. The stub concludes the agent; this line
   // only makes the wait visible.
   it('while a leg runs each beat logs its duration and the age of its newest activity signal since the leg began (B-108, S-BTN-337)', async () => {
-    // A real clock (the ages are wall time) and a quiet XDG data home, so the harness-store
+    // A quiet XDG data home, so the harness-store
     // signal is exactly what the test writes there.
     const data = mkdtempSync(join(tmpdir(), 'baton-b108-xdg-'));
     const wasHome = process.env.XDG_DATA_HOME;
@@ -1449,7 +1668,7 @@ describe('S-BTN-41 the runner', () => {
   return { reached: 'checked', next: 'merge' };`);
       home.leg('merge', `out(ctx, 'merge ran');
   return { reached: 'merged' };`, true);
-      const runner = makeRunner({ log: (l: string) => lines.push(l), now: () => Date.now() });
+      const runner = makeRunner({ log: (l: string) => lines.push(l) });
       home.commit();
       await home.post({ 'T-1': placed('filed', [], [['build', 'ready']]) });
       // B-407 (S-BTN-337): a signal last written before the leg began is not its activity — a
@@ -1457,7 +1676,7 @@ describe('S-BTN-41 the runner', () => {
       const stale = join(home.dir, '.baton', 'logs', 'docs:T-1-build.log');
       mkdirSync(dirname(stale), { recursive: true });
       writeFileSync(stale, 'an earlier leg\n');
-      utimesSync(stale, new Date(Date.now() - 86_400_000), new Date(Date.now() - 86_400_000));
+      utimesSync(stale, new Date(T0 - 86_400_000), new Date(T0 - 86_400_000));
       // work() runs the heartbeat interval, so beats land while the leg runs — as `baton run`
       // does; runOnce alone beats only between claims. The runner is stopped only once the
       // claim has completed: a `stop()` while a leg still runs is a hard stop, which kills the
@@ -1476,7 +1695,7 @@ describe('S-BTN-41 the runner', () => {
       expect(outcome).toContain('docs:T-1 done at merged');
       const live = lines.filter((l) => l.includes("docs:T-1's build has run"));
       expect(live.length, 'a beat landed while the leg ran, and said how the leg was doing').toBeGreaterThan(0);
-      for (const l of live) expect(l).toMatch(/has run \d+s; newest activity (not seen since the leg began|\d+s ago \((wrapper-log|harness-store|drained-line)\))$/);
+      for (const l of live) expect(l).toMatch(/has run \d+s; newest activity (not seen \(builtin\)|\d+s ago \((wrapper-log|harness-store|drained-line|child-output)\))$/);
       rmSync(stale, { force: true });
     } finally {
       if (wasHome == null) delete process.env.XDG_DATA_HOME;

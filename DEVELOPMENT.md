@@ -4,14 +4,17 @@ The reference for working on Baton's code and running an instance: the CLI, the 
 commands, credentials, syncs, local runs, deploying, moving and releasing. What Baton is and why it
 exists is in the [README](README.md).
 
-This page moved here from the README on 2026-12-01 unchanged, and parts of it are out of date
-(B-400 lists one: `GITHUB_DISPATCH_TOKEN`, which neither host reads any more). Where it and the
-specification differ, [`spec/BATON_SPEC/`](spec/BATON_SPEC/) wins.
+Where this page and the specification differ, [`spec/BATON_SPEC/`](spec/BATON_SPEC/) wins.
 
 The design is `BATON_SPEC`: [`spec/BATON_SPEC/`](spec/BATON_SPEC/), one file per section, indexed
-by [`spec/BATON_SPEC.md`](spec/BATON_SPEC.md); the work is the tickets in [`tickets/`](tickets/).
+by [the spec front](spec/BATON_SPEC/00-front.md); the work is the tickets in [`tickets/`](tickets/).
 See [AGENTS.md](AGENTS.md) to work a ticket and [the deployment guide](docs/DEPLOY.md) to run
 Baton on Cloudflare. No other checkout is needed.
+
+In prose checked by `npm run check:wiki`, mark repository files with a relative link whose
+code-span label is the filename (for example, `` [`manifest.txt`](./manifest.txt) ``), or use
+an explicit relative path in the code span. Both forms work regardless of suffix and distinguish
+files from bare dotted identifiers such as `ui.view`.
 
 ## The CLI on npm
 
@@ -51,7 +54,7 @@ remains the development path — the repository commands (`tickets`, `repo`, `te
 | `src/core/actions.ts` | The action registry (§11.3 R-BTN-129): one table of every read a session shares with the keys and every route a session may call — id, method and path, callers, input, and `ui.view`, the screens that draw it as a control. The front admits a cookie from it, the reads authorize by it, `GET /v1/actions` answers from it |
 | `src/core/reads/` | Every read a session may call, one module per domain (`tickets`, `runners`, `courses`, `conditions`, `sync`, `credentials`, `attestations`, `tenant`, …) behind one dispatcher (`src/core/reads/index.ts`, which says how to add one): one principal, one authorization, the one refusal, the `ETag`; `src/core/reads/kit.ts` holds the paging and query helpers, `src/core/cursor.ts` the opaque cursor |
 | `src/core/runnerApi.ts` | The runner API (§8): heartbeat and registration, activities, messages, mode and shadow reports, the Runners view |
-| `src/core/claims.ts` | The lease (§6, R3-1212): claim and end, matching (§7.2 rules 1–9 via `isEligible`), the alarm's reaps, the fence before re-issue, confirmations, git winning over a stale claim, the Running / Timeline / Needs you data |
+| `src/core/claims.ts` | The lease (§6, R3-1212): claim and end, matching (§7.2 rules 1–9 via `isEligible`), the alarm's reaps, the fence before re-issue, confirmations, a stale claim ended by the ticket source's withdrawal (R-BTN-35), the Running / Timeline / Needs you data |
 | `src/core/attempts.ts` | Pure: the retry policy (§6.10 R-BTN-23) — which ends count, backoff, holds, the review-capacity run, the resume record (R-BTN-24) |
 | `src/core/admin.ts` | Administrators and owners (R-BTN-57/-58, R-BTN-66/-67): repositories, probes, grants, owners, owner bars, required bars, `retry`, `transcript_repos`, login links and dashboard sessions — the one set of validated functions the signed `/v1/admin/*` and `/v1/owner/*` routes and the `baton` CLI share |
 | `src/core/registry.ts` | The registered repositories (R-BTN-47): a checked, insert-only registration, the `BATON_REPOSITORIES` seed, the one repository a sync token binds to (R-BTN-15), qualified ticket ids (`docs:R3-1205`) |
@@ -70,7 +73,7 @@ remains the development path — the repository commands (`tickets`, `repo`, `te
 | `src/core/stats.ts` | A course's own record (§2d, R3-1248): `GET /v1/repositories/{repository}/stats` — per station and leg wait and run times, ends by reason and detail, suspensions, advice overridden, `off-graph` and foreign writes; aggregates and ids only |
 | `src/core/board.ts` | Pure: snapshot validation, the `tickets` row an item becomes, peaks, prices |
 | `src/core/auth.ts` | JWT verification (R-BTN-15, R-BTN-16); the one verifier of signed requests, SSHSIG over RFC 9421 (R-BTN-13); runner bearer tokens against `TOKEN_HASHES` during the transition |
-| `src/core/stations.ts` | Where each ticket is, as its repository's sync places it (R-BTN-70, R-BTN-39): a cache each accepted snapshot overwrites, never computed; it notices an `off-graph` path and hands the claims what changed |
+| `src/core/stations.ts` | Where each ticket is, as Baton holds it (R-BTN-39, R-BTN-70): no snapshot places a ticket, and a posted station is kept only as `implied_station`; it materializes readiness and bars against Baton's position, notices an `off-graph` path and hands the claims what changed |
 | `src/core/graph.ts` | Pure: a course file read as a graph (R-BTN-63/-64/-70/-71) — a leg's edge, the runs made of a leg, whether one path extends another, the legs from a station to an end, renamed names |
 | `src/core/gates.ts` | Pure: what stays a gate (§7.2, R-BTN-45) — the rules refused at a claim and at an advance, in one function; the matching query in `src/core/claims.ts` is its mirror |
 | `src/core/conditions.ts` | The raised conditions Baton holds (R-BTN-160, R-BTN-195, R-BTN-163's list): a runner's report of each raise, the Needs-you and list reads, and the closes |
@@ -83,8 +86,7 @@ remains the development path — the repository commands (`tickets`, `repo`, `te
 | `src/core/sequences.ts` | The per-repository, per-kind sequences (§4.3 R-BTN-199): the next ticket, rule, scenario, gate or migration number, `max(stored, floor) + 1` in one transaction |
 | `src/core/stateVersion.ts` | `state_version` (§3 R-BTN-196): the `Store` wrapper for aggregate, scheduling and screen versions (R-BTN-196) |
 | `src/core/retention.ts` | Retention (R-BTN-149): the alarm's batched prunes of old events and board snapshots, unseen runners' rows and purged tickets' claims |
-| `src/core/instanceSettings.ts` | The administrators' instance settings (§13.1, R-BTN-57): `link_hosts`, `session_hosts` and `check_app_id` behind `PUT /v1/admin/settings`; `session_hosts` is what R-BTN-113's link rule reads |
-| `src/core/mirror.ts` | What the git mirror reads and reports (§12, R-BTN-36): the event feed `GET /v1/sync/events`, the foreign-claim report, the workflows dispatched after a transition |
+| `src/core/instanceSettings.ts` | The administrators' instance settings (§13.1, R-BTN-57): `link_hosts`, `session_hosts` and `recommended_client` behind `PUT /v1/admin/settings`; `session_hosts` is what R-BTN-113's link rule reads |
 | `src/core/links.ts` | Link shapes (§2k R-BTN-92): forge paths, `web_base`, pull-request URLs, transcript repositories and file pages, on the one link rule in `src/shared/links.mjs` |
 | `src/core/screens.ts` | The dashboard's one table of screens (§11.4): each path the front serves the shell at, its `ui.view` id (R-BTN-129) and the session role that may open it (R-BTN-155) |
 | `src/core/http.ts` | Responses, errors and the R-BTN-16 headers (§10.5, §11), and the client versions stated on every `/v1` response (R-BTN-197) |
@@ -93,7 +95,7 @@ remains the development path — the repository commands (`tickets`, `repo`, `te
 | `src/core/text.ts` | Pure: §10.4's free text as one predicate (`isFreeText`) — a length, no control characters, none of `< > { }` |
 | `src/cloudflare/` | The Cloudflare host: the Worker (`src/cloudflare/worker.ts`) and the `Baton` Durable Object (`src/cloudflare/baton.ts`), wiring `ctx.storage`, the alarm and `waitUntil` into the ports |
 | `src/local/` | The local host: `node:sqlite` as the `Store` (`src/local/store.ts`), one queue for every request and alarm tick (`src/local/queue.ts`), a timer as the alarm (`src/local/host.ts`), `node:http` (`src/local/server.ts`), the command line (`src/local/main.ts`); the course test kit (`src/local/testCourse.ts`, R3-1248) |
-| `src/runner/` | `baton run`'s runner loop (§6.13 R-BTN-72): the claim/leg loop (`src/runner/runner.ts`), the pure result protocol (`src/runner/protocol.ts`), the API client (`src/runner/api.ts`), the state file and spool (`src/runner/state.ts`), the home checkout's snapshot reads (`src/runner/home.ts`), the leg child wrapper (`src/runner/legProcess.mjs`), the CLI entry (`src/runner/main.ts`) and `baton leg replay` (§9.8 R-BTN-84, `src/runner/replay.ts`) |
+| `src/runner/` | `baton run`'s runner loop (§6.13 R-BTN-72): the claim/leg loop (`src/runner/runner.ts`), the pure result protocol (`src/runner/protocol.ts`), the API client (`src/runner/api.ts`), the state file and spool (`src/runner/state.ts`), the arena's checkout's snapshot reads (`src/runner/home.ts`), the leg child wrapper (`src/runner/legProcess.mjs`), the CLI entry (`src/runner/main.ts`) and `baton leg replay` (§9.8 R-BTN-84, `src/runner/replay.ts`) |
 | `src/migrations/` | Numbered schema migrations, applied before the object serves |
 | `src/dashboard/` | The dashboard (BATON-UI-V2), in React 19 and TypeScript with no other runtime dependency: a walk down the entity tree — sign in, pick a repository, then one entity a screen. `src/dashboard/app/` is the frame, the router, the sign-in and the controls drawn from the registry; `src/dashboard/screens/` one folder per entity (`root`, `board`, `tickets`, `goals`, `courses`, `conditions`, `runners`, `credentials`, `governance`, `attestations`, `sync`, `tenant`), each registered in `src/dashboard/screens/index.ts` under its id in `src/core/screens.ts` and kept to `src/dashboard/screens/README.md`'s contract; `src/dashboard/lib/` the shared pieces (`Text` and `View`, the polling store, the link rule). Every screen draws its entity's reads (`src/core/reads/`) and the registry entries `ui.view` places on it — never the whole state. Built by `npm run build:ui` (esbuild) into src/dashboard/dist/ (gitignored): one bundle served as text by both hosts (R-BTN-55), never Workers assets |
 | `test/ui/` | The dashboard's tests (vitest project `ui`, jsdom): each screen over a mocked `fetch`, the source gate (no markup-parsing API under `src/dashboard/**`, §12.3), hostile values through the real screens (S-BTN-76) and a screen drawing only its caller's actions (S-BTN-307) |
@@ -105,7 +107,7 @@ remains the development path — the repository commands (`tickets`, `repo`, `te
 | `scripts/check-traces.mjs`, `scripts/check-model-links.mjs` | R3-1244: replay each scenario's trace through `model/baton.qnt` (`npm run traces`); check that every model action and its implementation name each other, with current hashes (`npm run model:links`) |
 | `test/hosts/` | The two hosts the harness drives, behind one interface (`#host`) |
 | `test/lib/fixtureRepo.mjs` | The harness's stand-in for `docs/main`: a real bare git repo |
-| `tickets/` | The tickets wiki: Baton's tickets (`tickets/*.mdx`, finished ones in `tickets/archive/`) and their board, opened on immediately.run by Grove (below) |
+| `tickets/` | The tickets wiki: Baton's tickets (`tickets/*.mdx`, closed in place; `tickets/archive/` holds only those closed before B-557) and their board, opened on immediately.run by Grove (below) |
 | `docs/` | The documentation wiki: how Baton works and how to run it (below) |
 
 ## Commands
@@ -145,7 +147,7 @@ remains the development path — the repository commands (`tickets`, `repo`, `te
   The screens are a tree: `/` lists the repositories; under `/repositories/{repository}/` are
   `board`, `tickets` and `tickets/{ticket}`, `goals`, `courses` and `courses/{course}`,
   `conditions` and `conditions/{condition}`, `runners` and `runners/{runner}`, the credentials
-  (`grants`, `owners`, `tokens`, `mcp-keys`, `sync-keys`, `check-runners`), the governance screens
+  (`grants`, `owners`, `tokens`, `mcp-keys`, `sync-keys`), the governance screens
   (`policy`, `settings`, `bars`, `consents`, `attestations`) and `sync`; an administrator also has
   `/repositories`, `/instances`, `/resources`, `/capacities`, `/settings`, `/state` and
   `/sessions`. What a terminal reads in one request is `baton admin state`'s
@@ -214,8 +216,10 @@ lists them, and each folder's `immediately.run.json` opens it with the viewer it
 - **`tickets/`**, the tickets:
   <https://immediately.run/present/github/immediately-run/baton/main/bundle/tickets/home.mdx>.
   A ticket is `tickets/<id>.mdx`. New tickets are `B-n`; tickets that moved here from the
-  immediately.run docs roadmap keep their `R3-NNNN` ids. A finished one moves to
-  `tickets/archive/` with `status: done`. A ticket on a course whose file says
+  immediately.run docs roadmap keep their `R3-NNNN` ids. A finished ticket stays where it
+  is: Baton records completion (B-557), and nothing renames, deletes or moves a ticket file into
+  `tickets/archive/`, which holds only the tickets closed before then
+  (`scripts/check-ticket-moves.mjs`, in `npm run check:tickets`, fails a change that does). A ticket on a course whose file says
   `starts_from: request` — `create-spec`, `build-app` — is usually filed by `baton request`
   (above), never written by hand. Its frontmatter follows `tickets/item.schema.json`;
   the body is prose for people and agents. The wiki is a plain `render: safe` corpus: its board
@@ -225,9 +229,33 @@ lists them, and each folder's `immediately.run.json` opens it with the viewer it
   <https://immediately.run/present/github/immediately-run/baton/main/bundle/docs/home.mdx>.
 - **`spec/`**, the specification (B-180):
   <https://immediately.run/present/github/immediately-run/baton/main/bundle/spec/home.mdx>.
-  Its pages are `.md`: `spec/BATON_SPEC.md` (the generated index), `spec/BATON_SPEC/` (one file per
-  section), the history and the MCP OAuth companion. Tickets and docs link a section by a relative
+  Its tracked pages include `spec/BATON_SPEC/` (one file per section), the history and the MCP OAuth
+  companion. Tickets and docs link a section by a relative
   path to its file and heading (`node scripts/link-spec-refs.mjs` writes them).
+
+In a fresh clone or leg, `npm ci --ignore-scripts && npm run spec:index` writes the local
+`spec/BATON_SPEC.md`; with dependencies installed, rerun only `npm run spec:index` to refresh it.
+`npm run check:wiki` generates it before compiling the Grove bundles. Git-backed links point at
+tracked pages, not at the generated index. `npm run spec:frontmatter` refreshes section metadata
+if a section's title or description changes.
+
+On branches opened before B-413, merge main and take its deletion of the old
+`spec/BATON_SPEC.md` and `spec/scenarios-pending.json`. Replay only your pending-entry changes in
+`spec/scenarios-pending/` (delete retired files; add a file for each new entry with its ticket).
+Do not restore either aggregate. Regenerate the local index if you need it.
+
+Each built scenario is its own page, `spec/scenarios/S-BTN-<n>.md` (B-608): `title` is its id and
+name, `description` a sentence of it, `section` the `§n` it is grouped under and `order` its place
+there; the body says what it establishes, then `**Rules:** <ids>`. A new scenario is a new file whose
+number comes from `baton tickets next scenario`. `check:spec` refuses a row in §15's *Scenarios*, a
+file whose title names another id, and an id in two files; `spec:index` writes the table into the
+local index. On a branch opened before B-608 that added or edited a row of that table, merge main,
+take main's `spec/BATON_SPEC/15-verification.md`, and write each of your rows as its file
+(`scripts/lib/scenarioFiles.mjs`'s `scenarioFileText` writes one from a row's cells).
+
+Older test plans that still name the aggregate mean the files for the scenario IDs in that plan.
+For example, B-352 uses S-BTN-327 through S-BTN-330, S-BTN-332 and S-BTN-333, and B-353 uses
+S-BTN-331. Retire only the files for the scenarios your tests cover.
 
 Pages are MDX, so `<` and `{` in prose go in backticks or are escaped (`\<`, `\{`).
 
@@ -316,10 +344,10 @@ Baton accepts or draws is built (`src/core/links.ts`). A `git` repository has no
 links. `BATON_REPOSITORIES` entries take `forge`, `remote`, `web_base`, `ci_identity` and
 `sync_keys`; a GitHub entry may leave them out.
 
-A sync or mirror authenticates (R-BTN-93) with a **sync key** — an SSH key registered for one
+A sync authenticates (R-BTN-93) with a **sync key** — an SSH key registered for one
 repository in one role, signing as runners do — or a CI identity token: GitHub Actions OIDC from
-the repository's `sync_workflow`/`mirror_workflow`, or a GitLab CI `id_tokens` JWT whose audience
-is `<origin>#sync` or `<origin>#mirror`, from an issuer `BATON_FORGE_SECRETS` lists
+the repository's `sync_workflow`, or a GitLab CI `id_tokens` JWT whose audience
+is `<origin>#sync`, from an issuer `BATON_FORGE_SECRETS` lists
 (`{"<repository>": {"forge": "gitlab", "gitlab_issuer": "https://gitlab.example.com"}}`). A key
 holds one role: a sync key is never a runner's, nor the reverse. Register one with
 `baton admin repo add … --sync-key <the key's .pub>` (or `repo set <id> --add-sync-key`), beside
@@ -331,10 +359,11 @@ it is the path for a repository without Actions, or for bootstrapping a first bo
 ## Stations and legs
 
 A ticket rests at a **station** of its course file and a **leg** takes it to the next (BATON_SPEC
-§2e). Each repository's sync places its tickets (`stations` in the board post, §7.1): the station,
-the path of legs run so far, the queued leg, each next leg `ready` or `waiting`, and the tags
-barred from each leg; Baton keeps that as a cache (`src/core/stations.ts`) and never computes a
-station.
+§2e). Baton holds each ticket's position, its station, path and queued leg (R-BTN-39,
+`src/core/stations.ts`). Each repository's sync posts what its station function reads
+(`stations` in the board post, §7.1): each next leg `ready` or `waiting`, and the tags barred
+from each leg, which Baton materializes against its own position; a posted station is shown as
+`implied_station` and never places a ticket.
 
 A claim is at a station and runs at most one leg. `POST /v1/runner/claims/{id}/advance
 {reached?, leg, evidence?, bars?}` finishes the running leg at `reached` and starts `leg`, on the
@@ -357,8 +386,8 @@ recorded when a claim goes against them (`advice-overridden`), never refused.
 `head_commit.author.email`, and dispatches the sync of every registered repository whose tickets
 name the delivery's repository — at most once per repository per 30 seconds, plus one trailing
 dispatch when a window that suppressed a delivery closes. A repeated delivery id, a
-`workflow_run` of a registered repository's own sync or mirror workflow, and the mirror's push
-dispatch nothing. The dispatch goes out whatever the repository's mode (§7.1 R-BTN-73): the sync
+`workflow_run` of a registered repository's own sync workflow dispatch nothing.
+The dispatch goes out whatever the repository's mode (§7.1 R-BTN-73): the sync
 posts the board snapshot before the cutover too.
 
 ## Running locally
@@ -380,9 +409,11 @@ npm run start:local -- --db ./baton.db --port 8787 [--origin <url>] [--admin-key
   wins over `BATON_GITHUB_WEBHOOK_SECRET` in `--config`. Without either, every delivery is refused.
 - `--config` names a JSON object holding the Worker's other variables and secrets — `OIDC_*`,
   `BATON_REPOSITORIES`, `ACCESS_*`, `OWNER_EMAILS`, `BATON_KEYS`, `TOKEN_HASHES`,
-  `CREDENTIALS`, `BATON_GITHUB_WEBHOOK_SECRET`, `GITHUB_DISPATCH_TOKEN` — as strings. Without it every principal is unconfigured: the sync
-  and the owner are refused and no runner token is known, so the example above serves only
-  refusals. Nothing is read from `.dev.vars`, and the test bindings are refused.
+  `CREDENTIALS`, `BATON_GITHUB_WEBHOOK_SECRET`, `BATON_GITHUB_APP_ID`, `BATON_GITHUB_APP_KEY` — as
+  strings. Nothing is read from `.dev.vars`, and the test bindings are refused.
+- For optional GitHub dispatch, set the App ID and PEM private key in `--config` or supply
+  `--github-app-id` and `--github-app-key <file>` (a private file with mode `0600`). Without
+  either setting, GitHub dispatch is off, but scheduled syncs and pulls still work.
 
 One queue runs every request and alarm tick one at a time, as the Durable Object does. A local
 Baton trusts the hooks of the repositories it serves (R-BTN-59): register only repositories
@@ -394,7 +425,7 @@ whose writers you trust.
 `baton.immediately.run`) on every push to `main` that changes more than ticket files — read
 against the last commit it deployed (`scripts/ci-scope.mjs`), so a ticket-status commit neither
 runs the suite nor deploys, and a code change a ticket push displaced from the queue still
-does. There is no staging instance: a home
+does. There is no staging instance: an arena's config
 repository binds to one Baton, and every registered one binds to production (B-224). It needs
 the `CLOUDFLARE_API_TOKEN` secret in the `production` environment (R3-1208): Workers Scripts:
 Edit on the account, plus Zone: Read and Workers Routes: Edit on the `immediately.run` zone.
@@ -413,8 +444,7 @@ On the local host, pass `--event-archive <file>` to append and sync to a separat
 file in an existing directory on durable storage. Existing files must not grant group or
 other access. Do not share the file between instances or point it at SQLite files.
 
-Each line is a mirror feed page (`events`, `next`, `cutover_at`) plus its `repository`.
-The event records use the feed's projection, including for kinds the live feed omits.
+Each line is an archive page with `events`, `next`, `cutover_at` and `repository`.
 For replay, collect the pages for the repository, order events by `seq`, and deduplicate by
 `seq`: storage can acknowledge a batch even if the alarm did not get to delete it. A local
 append interrupted by a crash can leave an incomplete final line; the next append removes
@@ -429,9 +459,8 @@ target's first sync, and each ticket's selector is asked again. The tenant's adm
 1. `baton admin -i KEY freeze` — new claims and owner writes are refused `frozen`; the work
    holding claims drains, its lease upkeep untouched. `baton admin -i KEY unfreeze` undoes it
    before the seal.
-2. Let the claims drain and the mirrors catch up (`GET /v1/sync/events` acknowledges each
-   mirror's cursor), then `baton admin -i KEY seal`. A seal with work left is `conflict`,
-   naming the claims and the lagging mirrors; an administrator's fence clear runs while frozen.
+2. Let active claims drain, then `baton admin -i KEY seal`. A seal with active or fence-pending
+   claims is `conflict` and names them; an administrator's fence clear runs while frozen.
    From the seal the source logs nothing and serves nothing but an administrator's read.
 3. `baton admin -i KEY export [--with-history]` — `baton.owner-state/v1`, deterministic, its
    digest over the RFC 8785 canonical JSON of the rest; the CLI writes it mode `0600`.

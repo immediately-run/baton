@@ -1,0 +1,63 @@
+---
+id: B-579
+status: available
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: "B-579 — Courses list: link cards with a station line and counts instead of a small graph"
+depends_on: [B-577]
+project: baton-ui-v2
+repos: [baton]
+description: "The Courses list becomes a grid of link cards (id and version, a station line from start to end, tickets on it and the end's 24-hour arrivals) and drops the small graph and per-leg table, which the course page keeps. Requires: the new CourseGraph."
+---
+
+**Brief:** the owner, 2026-12-08, in a Claude Code session: the course graph was redesigned in Claude Design
+(`Baton Dashboard UI Design-project.zip`), and the owner asked for tickets to bring the dashboard's course graph in
+line with it. The design is the v3 page,
+[`docs/design/baton-dashboard-v3.dc.html`](../docs/design/baton-dashboard-v3.dc.html): its markup under
+`===== COURSE detail =====` and `===== COURSES list =====`, and its script from `// ---------- course map model`
+(`GRAPHS`, `linearGraph`, and the `rt.s === 'courses'` branches). Its `create-pr` positions are hand-placed from an
+older course file. The rules below are what to build, not those coordinates.
+
+
+The redesigned Courses list (`/repositories/{r}/courses`) is a grid of link cards, one per course. Each card has the
+course id and version, a station line, and "*n* tickets on it · *throughput*". Today each card draws a small course
+graph and a per-leg table (B-212). On a large course the small graph is unreadable, and the course page now holds
+the detail.
+
+**Spec:** [BATON_SPEC §11.4](../spec/BATON_SPEC/11-people.md#sec-11-4), [§14](../spec/BATON_SPEC/14-api.md#sec-14)
+(`repo.courses`, `course.show?summary=1`). Context: `docs/context/ux.mdx` rule 8 (answers are counted).
+
+**Depends on:** B-577 (the small graph's `size` goes away there).
+
+### Trust
+
+No new input. Every value is the summary read's text, drawn as text.
+
+### Invariants
+
+- **Text, never markup (§12.3).**
+- **Course-agnostic.** No station or leg name in the source.
+- **Accessible.** Each card is one link with a name that reads as a sentence; the grid is a list.
+
+### Plan
+
+1. `CoursesScreen.tsx`: each card is a link to `/courses/{course}` holding:
+   - `<id> v<version>`;
+   - the station line: the stations from `start` to the end in rank order, joined with " → ", or for more than five,
+     "`<start>` → … → `<first end>` · *n* stations · *m* legs";
+   - "*n* tickets on it · *k* `<end>` / 24 h", with *k* from the end stations' `arrived_today`;
+   - the refused-file notice, as today.
+2. Drop the small graph and the per-leg table from the list; the course page keeps both.
+3. Cards in an `auto-fill, minmax(300px, 1fr)` grid; the whole card is the link, with a visible focus ring.
+
+### Exit criteria
+
+- [ ] Tests: a card per course with the station line (short and elided), the tickets count and the end's 24-hour
+      arrivals; the link goes to the course page; a refused file still shows its notice; hostile names stay text
+- [ ] `npm test` and `npm run typecheck` green
+
+## Status
+
+_filed 2026-12-08._

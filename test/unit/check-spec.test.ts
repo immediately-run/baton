@@ -53,13 +53,32 @@ describe('check-spec', () => {
   it('reads the retired scenarios and the §15 rows', () => {
     const history = '## Retired scenarios and gates\n\n| Id | What it tested |\n|---|---|\n| S-BTN-35 | a claim during a hook call |\n| G-BTN-54 | hook sandboxing |\n';
     expect([...retiredScenarioIds(history)]).toEqual(['S-BTN-35']);
-    const spec = '### Scenarios\n\n| Scenario | Sets up | Expects |\n|---|---|---|\n| S-BTN-1 claim race | two claims | one holder |\n| S-BTN-45 edges of blocks, a queue over its bound | … | … |\n';
+    const spec = '## 15. Verification\n\n### Scenarios\n\n| Scenario | Sets up | Expects |\n|---|---|---|\n| S-BTN-1 claim race | two claims | one holder |\n| S-BTN-45 edges of blocks, a queue over its bound | … | … |\n';
     expect([...scenarioIds(spec)].sort()).toEqual(['S-BTN-1', 'S-BTN-45']);
+  });
+
+  it('B-290: reads retirements on multiple history pages and allows historical migration citations only', () => {
+    const [first, second, unknown] = [99997, 99998, 99999].map((n) => `R-BTN-${n}`);
+    const history = `## Retired requirements\n| ${first} | fixture |\n\n# Another page\n\n## Retired requirements\n| ${second} | fixture |\n`;
+    const code = [
+      ['src/migrations/0001_old.sql', `-- ${first}, ${second}, ${unknown}`],
+      ['src/migrations/9999_future.sql', `-- ${first}`],
+      ['src/core/a.ts', `// ${second}`],
+    ];
+    expect([...retiredIds(history)]).toEqual([first, second]);
+    expect(check(SPEC, code, new Set(['R3-1205']), history, [], [], {
+      [`src/migrations/0001_old.sql ${first}`]: 'B-290',
+    })).toEqual([
+      `src/migrations/0001_old.sql cites ${unknown}, which the spec does not define`,
+      `retired rule citation: src/core/a.ts ${second}`,
+      `retired rule citation: src/migrations/0001_old.sql ${second}`,
+      `retired rule citation: src/migrations/9999_future.sql ${first}`,
+    ]);
   });
 
   it('flags a test file named for a retired scenario and one for an id §15 does not define', () => {
     const history = '## Retired scenarios and gates\n\n| Id | What it tested |\n|---|---|\n| S-BTN-35 | a claim during a hook call |\n| S-BTN-46 | couriers |\n';
-    const spec = `${SPEC}\n### Scenarios\n\n| Scenario | Sets up | Expects |\n|---|---|---|\n| S-BTN-1 claim race | two claims | one holder |\n`;
+    const spec = `${SPEC}\n\n## 15. Verification\n\n### Scenarios\n\n| Scenario | Sets up | Expects |\n|---|---|---|\n| S-BTN-1 claim race | two claims | one holder |\n`;
     const names = ['S-BTN-1.claim-race.test.ts', 'S-BTN-35.hook-claim.test.ts', 'S-BTN-999.no-row.test.ts', 'helpers.ts'];
     const problems = check(spec, [['src/a.ts', '// R-BTN-1']], new Set(['R3-1205']), history, names);
     expect([...problems]).toEqual([

@@ -15,6 +15,57 @@ const closed = (properties, required) => ({ type: 'object', additionalProperties
 
 /** id → schema. */
 export const STD = Object.freeze({
+  'std:wrote@1': {
+    ...closed({ start: sha, head: sha, runner_key: str() }, ['start', 'head', 'runner_key']),
+    'x-baton-view': { title: 'work at {/head}', fields: [{ label: 'start', pointer: '/start', as: 'text' }] },
+  },
+  'std:review@1': {
+    ...closed({ run_id: str(), runner_key: str() }, ['run_id', 'runner_key']),
+    'x-baton-view': { title: 'review {/run_id}', fields: [{ label: 'runner', pointer: '/runner_key', as: 'text' }] },
+  },
+  'std:approval@1': {
+    ...closed({ paths: { type: 'array', maxItems: 32, items: str() }, blobs: { type: 'array', maxItems: 32, items: sha }, view: str() }, ['paths', 'blobs', 'view']),
+    'x-baton-view': { title: 'approval', fields: [{ label: 'view', pointer: '/view', as: 'text' }] },
+  },
+  'std:arrival@1': {
+    ...closed({ ref: str(), leg: str(), reached: str(), next: str() }, ['ref', 'leg', 'reached']),
+    'x-baton-view': { title: 'arrival at {/reached}', fields: [{ label: 'leg', pointer: '/leg', as: 'text' }] },
+  },
+  'std:evidence@1': {
+    ...closed({ ref: str(), kind: { type: 'string', enum: ['mention', 'merged-early'] } }, ['ref', 'kind']),
+    'x-baton-view': { title: '{/kind}', fields: [{ label: 'reference', pointer: '/ref', as: 'text' }] },
+  },
+  'std:checks@1': {
+    ...closed({ commands: { type: 'array', minItems: 1, maxItems: 32, items: str() } }, ['commands']),
+    'x-baton-view': { title: 'checks passed', fields: [{ label: 'commands', pointer: '/commands', as: 'text' }] },
+  },
+  'std:branch-deletion@1': {
+    ...closed({ paths: { type: 'array', maxItems: 32, items: str() }, blobs: { type: 'array', maxItems: 32, items: sha }, view: str() }, ['paths', 'blobs', 'view']),
+    'x-baton-view': { title: 'branch deletion', fields: [{ label: 'view', pointer: '/view', as: 'text' }] },
+  },
+  'std:work-head@1': {
+    ...closed({ head: sha, base: { const: true }, closes: { type: 'array', maxItems: 90, items: sha } }, ['head']),
+    'x-baton-view': { title: 'work head {/head}', fields: [{ label: 'head', pointer: '/head', as: 'text' }] },
+  },
+  'std:git.evidence@1': {
+    ...closed({ claim: { type: 'integer', minimum: 1 }, evidence: str({ maxLength: 1000 }), found: { type: 'boolean' } }, ['claim', 'evidence', 'found']),
+    'x-baton-view': { title: 'evidence for claim {/claim}', fields: [{ label: 'evidence', pointer: '/evidence', as: 'text' }] },
+  },
+  'std:git.implied@1': {
+    ...closed({ station: str() }, ['station']),
+    'x-baton-view': { title: 'implied station {/station}', fields: [{ label: 'station', pointer: '/station', as: 'text' }] },
+  },
+  'std:git.readiness@1': {
+    ...closed({ at: closed({ station: str(), path_len: { type: 'integer', minimum: 0 } }, ['station', 'path_len']),
+      next: { type: 'array', maxItems: 64, items: closed({ leg: str(), state: { enum: ['ready', 'waiting'] },
+        waiting_on: str(), needs: { type: 'array', maxItems: 64, items: str() }, course: str() }, ['leg', 'state', 'course']) } }, ['at', 'next']),
+    'x-baton-view': { title: 'readiness at {/at/station}', fields: [{ label: 'station', pointer: '/at/station', as: 'text' }] },
+  },
+  'std:git.output@1': {
+    ...closed({ leg: str(), run_id: str(), claim_nonce: str(), outputs: { type: 'array', minItems: 1, maxItems: 32,
+      items: closed({ name: str(), schema: str(), uri: str({ maxLength: 1024 }), digest: str(), value: {} }, ['name', 'schema']) } }, ['leg', 'claim_nonce', 'outputs']),
+    'x-baton-view': { title: 'reported outputs of {/leg}', fields: [{ label: 'run', pointer: '/run_id', as: 'text' }] },
+  },
   'std:git.commit@1': {
     ...closed({ repository, sha }, ['repository', 'sha']),
     'x-baton-view': { title: 'a commit in {/repository}', summary: '{/sha}', fields: [{ label: 'sha', pointer: '/sha', as: 'text' }] },
@@ -82,6 +133,15 @@ export const STD = Object.freeze({
     }, ['id', 'leg', 'option', 'reached']),
     'x-baton-view': { title: '{/option}', summary: 'decision {/id}', fields: [{ label: 'answered by', pointer: '/answered_by', as: 'text' }, { label: 'reached', pointer: '/reached', as: 'text' }, { label: 'leg', pointer: '/leg', as: 'text' }] },
   },
+  'std:owner-question@1': {
+    ...closed({ question: str({ minLength: 1, maxLength: 300 }), finding: str({ minLength: 1, maxLength: 300 }) }, ['question']),
+    'x-baton-view': { title: '{/question}', fields: [{ label: 'finding', pointer: '/finding', as: 'text' }] },
+  },
+  'std:head-question@1': {
+    ...closed({ question: str(), heads: { type: 'array', minItems: 2, maxItems: 24,
+      items: str({ maxLength: 96, pattern: '^[A-Za-z0-9._:#/-]+@[0-9a-f]{40}([0-9a-f]{24})?$' }) } }, ['question', 'heads']),
+    'x-baton-view': { title: '{/question}' },
+  },
   'std:review-question@1': {
     ...closed({
       finding: str({ maxLength: 300 }), question: str({ maxLength: 300 }),
@@ -93,6 +153,11 @@ export const STD = Object.freeze({
   'std:ticket-dependency@1': {
     ...closed({ ticket: str({ maxLength: 64 }), evidence: str({ maxLength: 200 }) }, ['ticket', 'evidence']),
     'x-baton-view': { title: 'Missing prerequisite {/ticket}', fields: [{ label: 'evidence', pointer: '/evidence', as: 'text' }] },
+  },
+  'std:host-flaky@1': {
+    ...closed({ host: str(), files: { type: 'array', minItems: 1, maxItems: 5,
+      items: closed({ file: str(), seconds: { type: 'number', minimum: 0, maximum: 18_000 } }, ['file', 'seconds']) } }, ['host', 'files']),
+    'x-baton-view': { title: 'Passed on isolated reruns', summary: 'on {/host}', fields: [{ label: 'first file', pointer: '/files/0/file', as: 'text' }] },
   },
   // B-105: the base an API-capacity resource's schema refines. Not an output schema: a DETAIL
   // schema in R-BTN-76's subset, which an external resource's readings carry — so it uses only

@@ -84,8 +84,8 @@ export function treeCpuMs(root: number | undefined, proc = '/proc', ticksPerSeco
  *  ever the safe direction for the line that reads them. */
 export function legActivity(home: string, ticket: string, leg: string, activityPaths: (checkout: string) => string[] = harnessActivityPaths): { name: string; at: number }[] {
   return [
-    { name: 'wrapper-log', at: newestWrite(join(home, '.baton', 'logs', `${ticket}-${leg}.log`)) },
-    { name: 'harness-store', at: activityPaths(home).reduce((best, p) => Math.max(best, newestWrite(p)), 0) },
+    { name: 'wrapper-log', at: Math.trunc(newestWrite(join(home, '.baton', 'logs', `${ticket}-${leg}.log`))) },
+    { name: 'harness-store', at: Math.trunc(activityPaths(home).reduce((best, p) => Math.max(best, newestWrite(p)), 0)) },
   ];
 }
 

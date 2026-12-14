@@ -41,7 +41,7 @@ The review leg asks the agent to start two blind reviewers "if you can start ind
 
    The other passes' files go to the run's record as the leg's outputs, never as a verdict.
 5. **Where a harness runs both models itself.** A harness that can run the two models as its own subagents (the executor's configuration naming both) may do so inside one pass instead. The stub still asks for the passes, and the executor decides how each runs (FLDH-78: one subprocess per pass through the sandbox's agent shim). Baton requires only the outputs and the single merge.
-6. **Instructions and spec.** The shipped and this home's `legs/review.md` gain a *Pass* and a *Merge* section, read by `BATON_REVIEW_MODE`, in place of "if you can start independent sub-agents". Amend R-BTN-107 (`passes` in the brief), §5.2 (the `passes` key) and R-BTN-131 (`create-pr`'s review). Regenerate the standard sources.
+6. **Instructions and spec.** The shipped and this arena's `legs/review.md` gain a *Pass* and a *Merge* section, read by `BATON_REVIEW_MODE`, in place of "if you can start independent sub-agents". Amend R-BTN-107 (`passes` in the brief), §5.2 (the `passes` key) and R-BTN-131 (`create-pr`'s review). Regenerate the standard sources.
 
 ### What not to do
 
@@ -81,3 +81,5 @@ _(2026-11-30, later: rewritten to the owner's design: one leg run in one sandbox
 _2026-11-30: in-review._
 
 _(2026-11-30, later: built in a Claude Code session at the owner's word. A leg's `passes: {count, on}` is validated (S-BTN-369); `passesOf` gives a run's count, and the runner puts it in the leg's context and the executor's brief when above one. The review stub starts the agent once per pass in parallel with `BATON_PASS`, `BATON_REVIEW_MODE=pass` and its own `BATON_PASS_OUTPUT`; it checks each left a JSON list, then runs one merge with `BATON_PASS_OUTPUTS`, whose answer is the run's (S-BTN-370). `create-pr`'s review declares `{count: 2, on: "first-run"}`, shipped and in this home; both `legs/review.md` gain *Pass and merge*. Spec: §5.2's `passes` key, R-BTN-107's brief, R-BTN-131's stub. This home's own `create-pr` leg scripts, which had drifted from the shipped build, were refreshed from it. Item 5, a harness running both models itself inside one pass, is the executor's choice and needs nothing here.)_
+
+_(2026-12-06: rules re-read: R-BTN-131)_

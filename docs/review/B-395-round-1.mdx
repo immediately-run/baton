@@ -1,0 +1,11 @@
+---
+title: B-395 review round 1
+description: The missing review fallback file blocked the first round; sync now refuses to post a snapshot without a review bound.
+---
+
+Reviewed [Baton #636](https://github.com/immediately-run/baton/pull/636) at `40cb78ca`
+([review](https://github.com/immediately-run/baton/pull/636#pullrequestreview-6184750603)). Verdict: changes.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: a snapshot that omits both the review limit and the fallback file syncs successfully but crashes the review stub](https://github.com/immediately-run/baton/pull/636#discussion_r4796512677) | Fixed. Sync refuses to post that snapshot and names the two ways to supply a committed bound. Regression tests cover the absent file even with an untracked replacement, and confirm an explicit limit still works without the file. |

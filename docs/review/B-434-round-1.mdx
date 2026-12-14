@@ -1,0 +1,10 @@
+---
+title: B-434 review round 1
+description: Two blocking findings on later-round baseline selection and merged PR conversations.
+---
+
+- Reviewed head: `a0291092a86b50ce9a1f89df704a180b1cb61462`.
+- Forge review: [PR #756, round 1](https://github.com/immediately-run/baton/pull/756#pullrequestreview-6260609750).
+- Verdict: [changes](https://github.com/immediately-run/baton/pull/756#issuecomment-7551778155).
+- [Unrecorded verdict could hide the delta](https://github.com/immediately-run/baton/pull/756#discussion_r4856818984) — fixed. Scope uses the recorded verdict only; S-BTN-370 checks a newer pusher approval does not override it.
+- [Merged verdict PR lost its conversation](https://github.com/immediately-run/baton/pull/756#discussion_r4856818995) — fixed. The stub looks up the merged PR holding the verdict and includes its threads without pinning or diffing it; S-BTN-370 checks the surviving sibling receives its delta and the merged PR's replies.

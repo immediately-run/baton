@@ -1,10 +1,10 @@
 ---
 title: "11. People: administrators, owners, members and their surfaces"
-description: "Three kinds of people act in a tenant: its administrators, and each repository's owners and members."
+description: "Three kinds of people act in a tenant: its administrators, and each arena's owners and members."
 ---
 ## 11. People: administrators, owners, members and their surfaces
 
-Three kinds of people act in a tenant: its **administrators**, and each repository's **owners**
+Three kinds of people act in a tenant: its **administrators**, and each arena's **owners**
 and **members**. Each acts through the CLI and the dashboard, which offer a person the same
 actions (R-BTN-186). What every principal may do is in the principal table (§12.1). The action
 registry, MCP, members, owners' and members' dashboard sessions and the screens' contents are not
@@ -12,15 +12,16 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
 
 ### 11.1 Keys
 
-- **R-BTN-13 (SSH keys and signed requests).** `status: built R3-1213`
+- **R-BTN-13 (SSH keys and signed requests).** `status: partly R3-1213 B-483 B-487`
   - **Keys.** An SSH key is one of `ssh-ed25519`, `ecdsa-sha2-nistp256`,
     `sk-ssh-ed25519@openssh.com` or `sk-ecdsa-sha2-nistp256@openssh.com`. Baton stores only the
     public key; a credential's id is its fingerprint (`SHA256:…`). A credential is valid in one
     tenant (R-BTN-137).
+  - Person-key attachment and notifier requests use this same signature profile (R-BTN-206, R-BTN-209).
   - **Runners.** A runner credential registers under one name — a machine's hostname, or a
     cloud environment's name shared by its containers — unique in the tenant, one key per name.
     What it may do is in its grants (R-BTN-58). Refused `forbidden`: a heartbeat under another
-    name, and a course of a repository no grant of its key covers (a retired repository's
+    name, and a course of an arena no grant of its key covers (a retired arena's
     course is dropped instead, R-BTN-47).
   - **Revocation.** Revoking a key sets `revoked_at`; every runner it registered stops at its
     next call.
@@ -43,11 +44,11 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   - **Signing.** Signers sign through `ssh-agent` or the key file and never write the private
     key to a log or transcript.
 
-- **R-BTN-159 (an SSH key or an API key).** `status: built B-8` An administrator, an owner and a runner each hold
+- **R-BTN-159 (an SSH key or an API key).** `status: partly B-8 B-483` An administrator, an owner and a runner each hold
   either an SSH key, whose every request is signed (R-BTN-13), or an API key, sent as a bearer.
   Role, grants, revocation and the one-role rule (§12.1) are the same for both kinds. The kinds
   differ only as this rule says.
-  - **Where only an SSH key serves.** Sync, mirror, instrument, check-runner and `human_only`
+  - **Where only an SSH key serves.** Sync, probe and `human_only`
     (R-BTN-185) keys are SSH keys, and so is a runner's that takes a trusted leg (rule
     `trusted`, R-BTN-182); a sync may use a CI identity instead (R-BTN-93). An API-key
     runner never syncs or delivers (R-BTN-171): `/v1/sync/*`, `/v1/probe/*` and
@@ -58,12 +59,15 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     Baton can mint a runner's API key instead, returned once: through a registration token
     (R-BTN-117), or `baton owner grant add --api-key --name <name>` (`POST
     /v1/owner/{repository}/grants {name, api_key: true, capabilities}`).
+  - **Personal SSH keys.** Attachment and sealing use SSH signatures (R-BTN-206, R-BTN-208);
+    neither turns an API key into an SSH key or changes any existing role.
   - **Where it is registered.** Wherever an SSH public key goes for that role: a
     `BATON_ADMIN_KEYS` line (`--admin-keys` locally), an owner key, a member key, a grant's
     `public_key`.
   - **How it is sent.** `Authorization: Bearer <key>` in place of a signature, on `/v1/admin/*`,
-    `/v1/owner/*`, `/v1/runner/*` and the repository reads; a runner adds its secret
-    (R-BTN-14). `baton … -i FILE`, `BATON_KEY_FILE` and `BATON_KEY` send it. Client refusal over clear HTTP is not built (R-BTN-158). Baton hashes the key and compares every byte
+    `/v1/owner/*`, `/v1/runner/*` and the arena reads; a runner adds its secret
+    (R-BTN-14). `baton … -i FILE`, `BATON_KEY_FILE` and `BATON_KEY` send it under R-BTN-158's
+    transport rule. Baton hashes the key and compares every byte
     with the hash on the public line its fingerprint names. An unknown fingerprint, a wrong
     secret or a malformed bearer is `unauthenticated`.
   - **Records and revocation.** Acts are recorded as `admin:bak_<id>`, `owner:bak_<id>` or
@@ -73,11 +77,11 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   - **Lifetime.** An API-key runner credential lives at most 90 days and ends after 7 days
     without an authenticated call (a token-registered one per R-BTN-117, if sooner). An
     administrator's, owner's or member's API key lasts until it is revoked or its line removed. The
-    repository setting `api_keys: false` (R-BTN-66) refuses API-key runners on that repository.
+    arena setting `api_keys: false` (R-BTN-66) refuses API-key runners on that arena.
 
 ### 11.2 Administrators, owners and members
 
-- **R-BTN-57 (administrators: whoever controls the deployment).** `status: built`
+- **R-BTN-57 (administrators: whoever controls the deployment).** `status: partly B-483 B-580`
   - **The root of trust.** Whoever can deploy a Baton or set its secrets can replace its code,
     so that control is the root of trust (R-BTN-136). Where `ACCESS_IDENTITIES` binds an email
     (R-BTN-155), whoever can make the deployment's Cloudflare Access application assert that
@@ -87,18 +91,27 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     administrators are the lines of its `BATON_ADMIN_KEYS` secret, each an SSH public key or an
     API key's public line (R-BTN-159), written through the secret sink (R-BTN-136); locally, the
     file `--admin-keys` names. An administrator's powers end at its tenant.
+  - **Identity providers.** The deployment registers an OAuth client per forge host it serves
+    and, for tracker OAuth verification, per tracker provider it serves. The deployment holds
+    those client secrets in the secret sink (R-BTN-136); they are not forge credentials for
+    reading the roster or for writing git (R-BTN-66, R-BTN-155, R-BTN-206).
   - **Powers.** An administrator calls `/v1/admin/*`: the `admin` commands of R-BTN-127's table,
-    each owned by the rule its row cites. It reads everything, any claim's leg runs included
+    each owned by the rule its row cites. It reads tenant state, any claim's leg runs included
     (R-BTN-128), and the whole state in one request, `GET /v1/admin/state`, built of the
-    functions the entity reads use (R-BTN-179), with no session. Each act is an `admin` event.
-  - **Grants and owners.** Making or changing a grant, changing a key's hostname and adding an
-    owner are `approvers.members` actions (R-BTN-188). An administrator key's request is
+    functions the entity reads use (R-BTN-179), with no session. The personal-state projection
+    is R-BTN-208's. Each act is an `admin` event.
+  - **Grants and owners.** Making or changing a grant, setting a runner key's ceiling (R-BTN-58),
+    changing a key's hostname and adding an owner are
+    `approvers` actions (R-BTN-188). An administrator sets the ceiling of any key a grant binds,
+    `admin key ceiling <fingerprint> <n>` or `--max-claims` on `admin grant`, whichever arenas
+    grant it, under the same lists as an owner's request (R-BTN-58); a key no grant binds is
+    `not-found`. An administrator key's request is
     `forbidden` where that list is human-only, since an administrator key is never `human_only` (§12.1); an
     administrator's session that acts as `human` is a human (R-BTN-185).
   - **Revocation.** An administrator revokes any key at once but an administrator's. Revoking
-    an owner key removes it from every repository it owns, the last owner included (an
+    an owner key removes it from every arena it owns, the last owner included (an
     administrator then adds one with `owner_keys_add`), and revoking a member key removes it
-    from every repository it is a member of (R-BTN-204). A revocation that would leave an
+    from every arena it is a member of (R-BTN-204). A revocation that would leave an
     approver list unsatisfiable is refused `unsatisfiable-approvers` (R-BTN-188). An administrator's key is removed only from the secret (`baton admin keys
     set`); `admin key revoke` naming one is `invalid-params`.
   - **One management path.** `baton admin …` and `baton owner …` call the same validated
@@ -111,58 +124,91 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     - It writes nothing unless the created App's `owner.login` is `--org`, its permissions and
       events equal the manifest's and its webhook URL is the origin's; on a mismatch it prints
       the App's settings URL for deletion.
-    - It writes the App's id, webhook secret and private key through the secret sink, never to
-      the terminal or a repository file, and prints the installation link. An organisation
+    - It writes the App's id and webhook secret, and its private key while Baton dispatches
+      (§12.7), through the secret sink, never to the terminal or a repository file, and prints
+      the installation link. An organisation
       owner installs the App; no Baton key can.
 
-    `baton admin check-app create` makes the check App the same way (§12.7).
-
-- **R-BTN-58 (repository owners).** `status: built`
-  - **Owners act for one repository.** Each registered repository has owner keys
+- **R-BTN-58 (arena owners).** `status: partly B-580 B-486 B-487`
+  - **Owners act for one arena.** Each arena has owner keys
     (`repository_owners`), SSH or API (R-BTN-159). An owner calls `/v1/owner/{repository}/*`
-    and acts for that repository only; owning one repository confers nothing on another. Its
+    and acts for that arena only; owning one arena confers nothing on another. Its
     commands are the `owner`, `ticket`, `leg`, `decision` and `repo` rows of R-BTN-127's table,
     each owned by the rule its row cites. The last owner is never removed by an owner.
   - **Grants carry the power.** A grant (`runner_grants`) gives one runner key access to one
-    repository: the capabilities it may use there (a capability, or a whole type `<type>:*`,
-    R-BTN-121; never a role name, R-BTN-157) and its `max_claims` (R-BTN-4). A
-    key's capabilities live in each grant, not on the key, so what one repository's owners
-    grant reaches only that repository's tickets (rules 4 and 7, R-BTN-45). A grant bounds
-    which statements count for a repository; it confers no ability, and `human-operator` is
+    arena: the capabilities it may use there (a capability, or a whole type `<type>:*`,
+    R-BTN-121; never a role name, R-BTN-157) and whether interactions are delivered to it
+    (R-BTN-163). A
+    key's capabilities live in each grant, not on the key, so what one arena's owners
+    grant reaches only that arena's tickets (rules 4 and 7, R-BTN-45). A grant bounds
+    which statements count for an arena; it confers no ability, and `human-operator` is
     admitted like any other capability.
+  - **A key's ceiling is the key's.** A runner key's ceiling (R-BTN-4) is one number, whatever
+    arenas grant it. An owner sets it with `baton owner key ceiling <repository> <fingerprint>
+    <n>` (proposed: B-580), naming a key with an unrevoked grant on `<repository>`, or with
+    `--max-claims <n>` on a grant there (the API-key form of a grant included). A key without
+    such a grant, an unknown key and a key no grant binds are answered alike, `not-found`. The
+    request is allowed only when the owner key making it (a session's, its key's, R-BTN-155)
+    owns every other arena where the key holds a grant in force (R-BTN-146); otherwise it is `forbidden`,
+    naming no arena the grants read does not already name (R-BTN-179), and an administrator sets
+    it (R-BTN-57). It is an `approvers` action (R-BTN-188) of `<repository>` and of each of
+    those arenas, and must satisfy every one of their lists; where no one request can, the
+    ceiling changes only after the key's grant in an arena whose list it cannot satisfy is
+    revoked. A grant whose `--max-claims` is refused is refused whole, writing nothing. Each
+    change is an `admin` event in each of those arenas, carrying the number before and after. An owner granting a key whose ceiling is set takes it as it is: the grant's
+    reply and the grants read show it.
   - **Re-grants change only what they name.** Updating a live grant keeps its capabilities,
-    `max_claims`, `deliver_interactions` and the key's `label` when omitted. `--capabilities`
+    `deliver_interactions`, the key's `label` and the key's ceiling when omitted. `--capabilities`
     replaces the list (an empty list clears it); `--add-capabilities` and `--remove-capabilities`
     edit the list by capability name, may be used together for distinct capabilities, and
     cannot be combined with replacement. `--deliver-interactions` and `--no-deliver-interactions`
     set the opt-in explicitly. `--label` updates the runner key's label; only an administrator
-    can change it when the key is also granted to another repository. The signed grant command
+    can change it when the key is also granted to another arena. The signed grant command
     prints the before and after values from the same write;
     a new or revoked grant has no live before value. Omitted capabilities on a new or revoked
     grant start empty, and its interaction delivery starts off (R-BTN-163).
+  - **Notifier duty and cutover (not built: B-486, B-487).** Adding or removing the notifier
+    duty on an SSH runner key's grant requires explicit authorization under that arena's
+    `approvers` list (R-BTN-188). A new grant starts without the duty unless explicitly
+    authorized; a replacement key also needs explicit authorization of its own. Until cutover,
+    `deliver_interactions` authorizes only R-BTN-163's legacy interaction-link poll. At cutover,
+    Baton discards the old flag values without migrating any into a duty, retires the CLI flags
+    and rejects grant writes specifying `deliver_interactions`. The legacy poll no longer
+    confers link access; notification delivery follows R-BTN-209. A grant that only had legacy
+    delivery has no notifier access and its key is not a sealing recipient (R-BTN-208).
   - **A key's hostname** binds as R-BTN-146 says and is unique in the tenant. A later grant
     naming another hostname for the key is refused `conflict`; only an administrator changes
     it.
+  - **Runner key replacement.** `baton owner grant --replace <fingerprint> --key <pub>` moves a
+    live grant to a fresh key in one transaction, preserving hostname, label, capabilities, the
+    key's ceiling and interaction delivery. It uses `POST /v1/owner/{repository}/grants` and the
+    arena's `approvers` list (R-BTN-188), like an ordinary grant. It retires the
+    old credential. An owner cannot use this to
+    replace a seeded, token-issued or shared key; the old key must be scoped to this arena.
+    With `--runner-key-file` and `--new-runner-key`, the CLI also switches the local credential
+    symlink after Baton confirms the replacement. The idle runner uses the new local key at its
+    next heartbeat; the private half never leaves the host.
 
-- **R-BTN-204 (repository members).** `status: specified B-338`
-  - **Members read and answer for one repository.** A repository's members
+- **R-BTN-204 (arena members).** `status: specified B-338 B-328`
+  - **Members read and answer for one arena.** An arena's members
     (`repository_members`) are keys its owners add with `baton owner member add <repository>
     <pub> --answers <label,…>` (`POST /v1/owner/{repository}/members`), change with `owner member
     answers` and remove with `owner member remove` (destructive, §12.2). Adding, changing and
-    removing a member are `approvers.members` actions (R-BTN-188). A member key is an SSH or API
-    key (R-BTN-159) holding the `member` role (§12.1); being a member of one repository confers
+    removing a member are `approvers` actions (R-BTN-188). A member key is an SSH or API
+    key (R-BTN-159) holding the `member` role (§12.1); being a member of one arena confers
     nothing on another, and one key may be a member of several.
-  - **What a member may do.** A member calls the reads §14 lists for a *reader* of its repository
+  - **What a member may do.** A member calls the reads §14 lists for a *reader* of its arena
     and for a member (the board and a leg's runs among them; not the owners' grants and policy
-    log, which list the repository's credentials and the policy's history), and answers a person leg whose `asks` label (R-BTN-116) is one of its `answers`,
-    as writer `member` (R-BTN-181). It holds no other action: no grant, owner, hold, bar,
+    log, which list the arena's credentials and the policy's history), and answers a person leg whose `asks` label (R-BTN-116) is one of its `answers`,
+    as writer `member` (R-BTN-181). It may hold a session claim (R-BTN-372) and read the
+    operator work (R-BTN-373). It holds no other action: no grant, owner, hold, bar,
     override, resolve, route, sync, setting, policy or credential.
   - **The label is the course's.** A leg's `asks` label is written in its course file, so which
     member's answer counts is as strong as that file: where courses are a control path that lands
     only by a human's approval (R-BTN-184), so is the label; elsewhere a pusher who can change the
     course can change who answers, as it can change the course's legs (§12's *Pushers are
     legitimate*).
-  - **Ending.** A member key stops acting for a repository at its next call after `owner member
+  - **Ending.** A member key stops acting for an arena at its next call after `owner member
     remove` there; its revocation everywhere is R-BTN-57's, and its sessions' end R-BTN-155's.
     Its acts are recorded as `member:<fingerprint>`.
   - **Where its answers count.** Where the policy's `attestations` entry for `std:decision@1`
@@ -171,29 +217,33 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
 
 ### 11.3 The actions, the CLI and MCP
 
-- **R-BTN-129 (principals, scopes and effects).** `status: partly B-25 B-422 B-424` Every route and command is an action: an id,
+- **R-BTN-129 (principals, scopes and effects).** `status: partly B-25 B-422 B-424 B-483 B-485 B-487` Every route and command is an action: an id,
   the principals that may call it with their scopes, and an effect.
   - **Principals.** `administrator`, `owner`, `member` (a member key, R-BTN-204), `session` (a
-    dashboard session carrying its key's role, R-BTN-155),
-    `runner`, `check-runner`, `probe` (an instrument key), `sync`, `mirror`, `token` (a
-    registration token), `webhook` (the GitHub App's signature), `forge` (a forge verifier),
+    dashboard session carrying its opening key's role or the roster scope of its forge sign-in,
+    R-BTN-155),
+    `runner`, `probe` (a probe key), `sync`, `token` (a
+    registration token), `webhook` (the GitHub App's signature), `forge` (the forge verifier,
+    not a person's forge sign-in),
     `human` (a `human_only` key, R-BTN-185) and `public` (no credential). §12.1 says how each
     authenticates and what it may do.
   - **Scopes.** `instance` (this tenant; no action is the operator's, R-BTN-136), `repository`
-    (a repository the key owns, is a member of or is granted on), `claim-holder` (the key holds the claim's
-    lease) and `own` (its own credential or outbox entries).
+    (an arena the credential can act on by live key role, grant or roster,
+    narrowed by the action and any MCP consent), `claim-holder` (the authenticated key
+    or person holds the lease and the credential admits the action) and `own` (the caller's own
+    records, credentials or outbox entries as the action allows).
   - **Effect** is `read`, `write` or `destructive` (§12.2).
   - **Ids.** An action is named in R-BTN-127's nouns, with dots: `leg.stop`, `ticket.expedite`,
     `owner.owner.add`, `runner.heartbeat`.
   - **Refusals.** A caller the action does not list is refused as §12.1 says. Under `/v1`, a
     request matching no action is `404 not-found`.
   - **The registry.** One file of actions from which the router, the CLI's help, the
-    dashboard's controls, MCP's tools and `GET /v1/actions` are generated, under one
+    dashboard's controls, MCP's tools and `GET /v1/actions` will be generated, under one
     `authorize`, is not built (B-422):
     [the proposal, §1](../proposals/people-and-dashboard.md#1-the-action-registry). Until it
     is, §14 lists each route with its callers and R-BTN-127's table each command.
 
-- **R-BTN-127 (the CLI is a tree of nouns and verbs).** `status: partly B-22 B-23 B-353 B-355`
+- **R-BTN-127 (the CLI is a tree of nouns and verbs).** `status: partly B-22 B-23 B-353 B-355 B-328 B-330 B-332`
   - **Grammar.** Every command is `baton <noun> <verb> [<arguments>] [<flags>]`; the only
     top-level verbs are `help` and `version`. Under `owner` and `admin`, a verb that acts on a
     kind of thing is two words, `<thing> <act>`, the thing singular (`owner policy apply`,
@@ -215,116 +265,150 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     to the role for the origin called. A human-only key is mapped only where its custody allows
     (R-BTN-185), else given as `-i`. A command whose caller is an approver list tries the roles
     the list in force names (R-BTN-188). No key for the role exits 2, naming the role.
-  - **Homes.** `~/.config/baton/homes.json` names the CLI's homes:
-    `{default?: <name>, homes: {<name>: {origin, repository, checkout?}}}`, the name matching a
-    repository id's pattern (R-BTN-47) and defaulting to the repository id. A home grants
-    nothing: every request is signed and checked as without it.
-    - The home in force is `--home <name|path>` (a value containing `/` or naming an existing
+  - **The arenas the CLI knows.** `~/.config/baton/homes.json` holds the CLI's saved entries:
+    `{default?: <name>, homes: {<name>: {origin, repository, checkout?}}}`, each an arena on an
+    origin and, optionally, a checkout of it, the name matching an arena id's pattern
+    (R-BTN-47) and defaulting to the arena id. An entry grants nothing: every request is
+    signed and checked as without it.
+    - The arena in force is `--home <name|path>` (a value containing `/` or naming an existing
       directory is a path, read as its checkout), then `BATON_HOME`, then the file's `default`.
-    - It supplies the repository an omitted `<repository>` names, the repository a bare ticket
+    - It supplies the arena an omitted `<repository>` names, the arena a bare ticket
       id is read in, and the origin where `--url` and `BATON_URL` are absent. A `<repository>`
       positional or a qualified ticket id always wins.
-    - The CLI exits 2 where the home's origin differs from `--url` or `BATON_URL`, naming both,
-      and where homes exist, none is in force and the command needs a repository, listing them.
+    - The CLI exits 2 where the origin of the arena in force differs from `--url` or `BATON_URL`,
+      naming both, and where the file names arenas, none is in force and the command needs an
+      arena, listing them.
     - `home add` with `--checkout` reads the origin from the checkout's `.baton/baton.json`
       `baton_url` (R-BTN-56) and refuses an `--origin` that differs; without `--checkout`,
       `--origin` is required. `home use` refuses an unknown name.
     - `baton run` and `baton runner start` take `--home` as a checkout: a name resolves to its
-      home's `checkout`, and a home with none exits 2.
-  - **Naming a repository and a leg.** `<repository>` is omitted where the key file maps one
-    repository, the home in force names one, or the ticket names it. `<ticket>` is a qualified
-    id, or a local id unique among the signing key's repositories where no home is in force;
+      entry's `checkout`, and an entry with none exits 2.
+    - B-358 renames these in one cut, gated by the client-version floor (R-BTN-197), with no
+      alias: an entry becomes a profile, its `repository` an arena, and the flags become
+      `--arena` (an arena id), `--checkout` (a path) and `--profile` (a saved entry). The same
+      cut retires the old `/v1/repositories` routes and the `repository` response field that
+      R-BTN-371 serves beside the `arena` names today; no alias is kept past it.
+  - **Naming an arena and a leg.** `<repository>` is omitted where the key file maps one
+    arena, the arena in force names one, or the ticket names it. `<ticket>` is a qualified
+    id, or a local id unique among the signing key's arenas where no arena is in force;
     one matching several exits 2, listing the qualified matches. `<leg>` defaults to the
     running leg, else the queued leg, else the most recent; `--run <n>` defaults to the latest.
   - **Inside a leg.** The channel verbs act on the leg whose socket `BATON_SOCKET` names and
     take no ticket; outside a leg they exit 2, "not inside a leg".
-  - **Help.** `baton help [<noun> [<verb>]]`, `--help` on a noun or a command, and an unknown
-    verb print that level: a noun's verbs with their summaries, or one command's arguments,
-    flags, summary and example. An unknown word suggests the nearest name. Every command that
-    reads a route takes `--json` and prints the route's JSON as is; the operator writes in the table also take `--json`; `leg log --json` prints
-    frames as JSON lines.
+  - **Help.** The shipped help commands are listed in the table. Generic help is proposed:
+    `baton help [<noun> [<verb>]]`, `--help` on a noun or a
+    command, and an unknown verb print that level: a noun's verbs with their summaries, or one
+    command's arguments, flags, summary and example. An unknown word suggests the nearest name.
+    Every command that reads a route takes `--json` and prints the route's JSON as is; the
+    operator writes in the table also take `--json`; `leg log --json` prints frames as JSON lines.
 
   | Command | What it does | Rule |
   |---|---|---|
+  | `help report soak` (also `report soak --help`) | local: soak report help | R-BTN-127 |
+  | `tickets help` (also `tickets --help`, `tickets -h`) | local: ticket command usage | R-BTN-127 |
+  | `secret set <name> --purpose <purpose> [--repo <repository>]`, `secret list`, `secret rm <name>` | seal locally and upload; list metadata only; delete | R-BTN-208 (not built, B-488) |
+  | `notify prefs [set …]`, `notify verify <channel> <code> --repo <arena>`, `notify test <channel> --repo <arena>` | read or set your routing and quiet hours; confirm a code or request a test in one named arena | R-BTN-207 (not built, B-488) |
   | `leg why <ticket> [<leg>]` | a leg's prerequisites | R-BTN-120 |
   | `leg log <ticket> [<leg>] [--run <n>] [-f] [--transcripts] [--json]` | `leg.runs`, then reads the log directory | R-BTN-128 |
   | `leg runs <ticket> [<leg>]` | a leg's runs | R-BTN-128 |
   | `leg replay <ticket> <leg> [--run <n>] [--against <sha>]` | `leg.runs`, then replays locally | R-BTN-84 |
-  | `leg stop <ticket> [--admin] [--yes]` | asks the current holder to release the ticket | R-BTN-119 |
-  | `leg status`, `output`, `done`, `suspend`, `release`, `yield`, `raise` | the local channel, inside a leg; `leg await`, `events` and `ticket` are proposed ([conditions](../proposals/conditions.md)) | R-BTN-106, R-BTN-160 |
-  | `ticket blocked [<ticket>] [--on <kind>:<ref>]` | a ticket's or the repository's blocks (`repo.blocked`) | R-BTN-75 |
+  | `leg stop <ticket> [--yes]` | asks the current holder to release the ticket | R-BTN-119 |
+  | `leg request <ticket> [<leg>]` | local: prints the dashboard address where the caller asks for the leg to be run for them to join (not built: B-332) | R-BTN-374 |
+  | `session work [<repository>] [--blocked]` | `operator-work.list`: the operator legs the caller could take now (not built: B-330) | R-BTN-373 |
+  | `session claim <ticket> [--leg <leg>]`, `session status`, `session release` | `session.claim`: a session claim held from the checkout, its state, and its release (not built: B-328) | R-BTN-372 |
+  | `leg status`, `output`, `done`, `suspend`, `release`, `yield`, `raise` | the local channel, inside a leg; `leg events` and `leg ticket` are proposed ([conditions](../proposals/conditions.md)) | R-BTN-106, R-BTN-160 |
+  | `blocked [<ticket>] [--repository <id> --on <kind>:<ref> [--transitive]]` | a ticket's or the arena's blocks (`repo.blocked`) | R-BTN-75 |
+  | `ticket show <ticket>` | reads one ticket | R-BTN-194 |
   | `ticket history <ticket>` | a ticket's history | R-BTN-81 |
   | `ticket why <ticket> [--replay]` | the latest selection verdict and why | R-BTN-205 |
-  | `ticket hold <ticket>`, `ticket unhold <ticket>`, `ticket expedite <ticket> [--clear]` (each `[--admin]`), `ticket cancel <ticket>` | the overrides | R-BTN-12, R-BTN-186 |
+  | `ticket hold <ticket>`, `ticket unhold <ticket>`, `ticket expedite <ticket> [--clear]`, `ticket cancel <ticket>` | the overrides | R-BTN-12, R-BTN-186 |
   | `ticket route <ticket> <leg> \| --clear` | queues or clears a leg (proposed: [data model and API](../proposals/data-model-and-api.md#other-reads-and-owner-routes)) | R-BTN-83 |
   | `ticket adopt <ticket> [--at <station>] [--next <leg>] [--ran <leg>,…]` | places a ticket on its course (proposed: [ticket adopt](../proposals/ticket-adopt.md)) | R-BTN-39 |
   | `ticket resolve <ticket> <restart> [--condition <id>]` | resolves a condition | R-BTN-163 |
-  | `ticket next <kind>`, `ticket check [<id> --claimable]`, `ticket request "<one sentence>" --course <course>` | local: the ticket source in git, read; Dibber writes the ticket files | R-BTN-74, R-BTN-199, R-BTN-131 |
+  | `tickets next <kind>`, `tickets status --coordinator`, `tickets check [<id> --claimable]`, `tickets filing-order [<parent>]`, `request "<one sentence>" --course <course>` | the default git ticket source: allocate ids, read coordinated status, check tickets, compute filing order or file a course request | R-BTN-74, R-BTN-199, R-BTN-131 |
+  | `tickets order [<repository>]` | ticket order for one arena | R-BTN-45, R-BTN-61 |
+  | `tickets order --ready --runner-state <file>` | ready offers across the runner's arenas; uses the runner's private state file | R-BTN-45, R-BTN-61 |
+  | `queue` | local: the runner host's work queue | R-BTN-202 |
   | `decision list [--all] [--watch]` | `condition.list`: what waits for a person | R-BTN-163 |
   | `decision answer <ticket> <option>` | `attestation.add`: a person leg's answer | R-BTN-116, R-BTN-181 |
   | `attestation add <repository> --type <type> --subject <json> --value <json> [--lapses <duration>]`, `attestation revoke <repository> <id>` | writes or revokes an attestation (proposed: [security](../proposals/security.md)) | R-BTN-181 |
-  | `human-key add <pub>`, `human-key revoke <fingerprint>` | registers or revokes a human-only key: `POST /v1/human-keys` is built, the command is proposed | R-BTN-185 |
-  | `repo board <repository>` | the board | R-BTN-179 |
-  | `report soak <repository> [--from T] [--to T] [--max-idle-share PERCENT] [--max-stale-hours HOURS] [--json]` | the release soak for one repository | R-BTN-368 |
+  | `human-key add <pub> --attestation FILE --challenge FILE --new-key KEY -i ENROLLER`, `human-key revoke <fingerprint>` | enrolls a qualifying OpenSSH FIDO key using its `ssh-keygen -t ecdsa-sk -O verify-required -O challenge=FILE -O write-attestation=FILE` evidence (the challenge file contains 32 random bytes); revocation is API-only | R-BTN-185 |
+  | `board <repository>` | the board | R-BTN-179 |
+  | `report soak <repository> [--from T] [--to T] [--max-idle-share PERCENT] [--max-stale-s SECONDS] [--json]` | the release soak for one arena | R-BTN-368 |
   | `repo policy <repository>` | the policy | R-BTN-189 |
-  | `repo protect --print <forge> \| --check <forge>` | `repo.policy`, then local (proposed: [security](../proposals/security.md)) | R-BTN-180 |
-  | `repo init` | local: writes the repository's files | R-BTN-134 |
-  | `repo sync [--if-wanted] [--defaults-only]`, `repo mirror [--if-wanted]` | runs a sync, or the mirror | R-BTN-93, R-BTN-102 |
+  | `repo protect --print <forge> \| --check <forge>`; `repo protect <arena> --print-gate` (proposed, B-571) | `repo.policy`, then local (proposed: [security](../proposals/security.md)) | R-BTN-180 |
+  | `repo init` | local: writes the config repository's files | R-BTN-134 |
+  | `repo migrate-markers` | local: migrates legacy protocol markers | R-BTN-100 |
+  | `repo sync [--if-wanted] [--defaults-only]` | runs a sync | R-BTN-93, R-BTN-102 |
   | `repo spool <repository>` | local | R-BTN-105 |
-  | `course test <root> <course> [--base <ref>] [--board <file>]` | local: tests a course | R-BTN-69 |
-  | `runner start [--delivers git,forge-check,source]` | runs a runner | R-BTN-72, R-BTN-171 |
+  | `course test <root> <course> [--base <ref>] [--board <file>]` (also `test-course`), `course show` | local: tests or shows a course | R-BTN-69 |
+  | `runner start [--delivers git,source]` (also `run`) | runs a runner | R-BTN-72, R-BTN-171 |
+  | `runner concurrency [<n>] [--session <name>]` | local: sets or prints a running runner's concurrency | R-BTN-375 |
+  | `archive-refused <state-view> <run-id> <tenant-host> <transcript-repo> <git-remote>` | archives a refused run's masked outputs | R-BTN-20 |
   | `runner register --token <t> --name <name> [--key ssh\|api] [--out <file>]` | registers with a token; `-i <current-key>` re-keys | R-BTN-117 |
   | `runner accept-grant <repository> [--confirm]`, `runner decline-grant <repository>` | accepts or declines a grant | R-BTN-146 |
   | `key create <file>` | local: makes an API key | R-BTN-159 |
-  | `home list`, `home use <name>`, `home add [<name>] --repository <id> [--origin <url>] [--checkout <path>]`, `home remove <name>`, `home show` | local: the homes file | R-BTN-127 |
+  | `home list`, `home use <name>`, `home add [<name>] --repository <id> [--origin <url>] [--checkout <path>]`, `home remove <name>`, `home show` | local: the arenas the CLI knows (`~/.config/baton/homes.json`) | R-BTN-127 |
   | `server start --db <file> --admin-keys <file>` | local: starts the local host | R-BTN-56, R-BTN-158 |
-  | `owner grant list <repository>` | owners, grants, settings and bars | R-BTN-179, R-BTN-146 |
-  | `owner grant add <repository> --key <pub> [--hostname <h>] [--label <l>] [--max-claims <n>]`, with the capability and delivery flags of R-BTN-58, or `--api-key --name <name>` | grants a runner key | R-BTN-58, R-BTN-146, R-BTN-159 |
-  | `owner grant revoke <repository> <fingerprint>` | revokes a grant | R-BTN-58 |
-  | `owner owner add <repository> <pub>`, `owner owner remove <repository> <fingerprint>` | adds or removes an owner | R-BTN-58 |
+  | `owner grants <repository>` | owners, grants, settings and bars | R-BTN-179, R-BTN-146 |
+  | `owner grant <repository> --key <pub> [--hostname <h>] [--label <l>] [--max-claims <n>]`, with the capability and delivery flags of R-BTN-58 | grants a runner key; `--max-claims` sets the key's ceiling (the grant's own until B-580) | R-BTN-58, R-BTN-146, R-BTN-4 |
+  | `owner key ceiling <repository> <fingerprint> <n>` | sets a runner key's ceiling (proposed: B-580) | R-BTN-4, R-BTN-58 |
+  | `owner grant <repository> --replace <fingerprint> --key <pub> [--runner-key-file <path> --new-runner-key <path>]` | replaces an arena-scoped runner credential; same approver as a grant | R-BTN-58 |
+  | `owner revoke <repository> <fingerprint>` | revokes a grant | R-BTN-58 |
+  | `owner owners <repository> --add <pub>` or `--remove <fingerprint>` (each `[--seed-file <path>]`) | adds or removes an owner; with a seed file, publishes the resulting owner seed through the operator's sink | R-BTN-58, R-BTN-47, R-BTN-136 |
+  | `owner sign [--message <text>] [--repo <dir>] -- <paths>`, `owner verify-config [<repository>] [--checkout <dir>]` | signs local control changes or verifies the checkout using the owner's signing-keys read | R-BTN-66 |
+  | `owner courier add <repository> --key <pub> --asks <labels>`, `owner courier revoke <repository> <fingerprint>` | registers or revokes a personal courier; retiring, removed by B-563 | B-563 |
   | `owner member add <repository> <pub> --answers <label,…>`, `owner member answers <repository> <fingerprint> <label,…>`, `owner member remove <repository> <fingerprint>` | adds, changes or removes a member (proposed: B-338) | R-BTN-204 |
-  | `owner bar add <repository> --course <c> --tag <t>`, `owner bar lift <repository> <id>`, `owner bar follow <repository> <course>` | the owner's bars | R-BTN-67, R-BTN-142 |
-  | `owner settings show <repository>`, `owner settings set <repository>` | reads (`owner.grant.list`) or sets the owner settings | R-BTN-66, R-BTN-140 |
-  | `owner resolve <repository> --decision baton:retries --all [--station S] [--since T] [--dry-run] retry or park` | previews or answers the matching open retry decisions in one request (`owner.resolve-all`) | R-BTN-122 |
-  | `owner need met <repository> <ticket> <index>` | acknowledges a person need with the repository owner key (`owner.need-met`) | R-BTN-120 |
+  | `owner bar <repository> --course <c> --tag <t>`, `owner bar lift <repository> <id>`, `owner bar follow <repository> <course>` | the owner's bars | R-BTN-67, R-BTN-142 |
+  | `owner settings <repository>` | sets the owner settings; `owner grants` reads them | R-BTN-66, R-BTN-140 |
+  | `owner resolve <repository> <ticket> <decision> <option>` | answers a legacy sync-posted decision | R-BTN-116 |
+  | `repo resolve [<repository>] retry\|park [--station S] [--since T] [--dry-run\|--yes]` | previews or resolves the matching open retry conditions in one request (`owner.resolve-all`) | R-BTN-122 |
+  | `owner need met <repository> <ticket> <index> [--] <text>` | acknowledges a person need (`owner.need-met`) | R-BTN-120 |
   | `owner policy show <repository>`, `owner policy diff <repository> [<version>]`, `owner policy log <repository>`, `owner policy set <repository> <file>`, `owner policy apply <repository> <preset>` | reads (`repo.policy`, `owner.policy.log`) or sets the policy | R-BTN-188 |
-  | `owner consent add <repository> <home>`, `owner consent withdraw <repository> <home>` | a `code_repos` consent (proposed: [data model and API](../proposals/data-model-and-api.md)) | R-BTN-140 |
-  | `owner sync-key add <repository> <pub> --role sync\|mirror`, `owner sync-key revoke <repository> <fingerprint>` | sync and mirror keys | R-BTN-93 |
+  | `owner policy floor add <repository> <name> --guarantees <list> [--remove-by <class>]`, `owner policy floor remove <repository> <name>` | adds or removes a policy floor | R-BTN-189 |
+  | `owner consent add <repository> <arena>`, `owner consent withdraw <repository> <arena>` | a `code_repos` consent (proposed: [data model and API](../proposals/data-model-and-api.md)) | R-BTN-140 |
+  | `owner sync-key add <repository> <pub> --role sync`, `owner sync-key revoke <repository> <fingerprint> [--yes]` | signed sync key changes | R-BTN-93 |
   | `owner sync want <repository>` | records a sync want | R-BTN-105 |
-  | `owner token create --repo <repository> --role runner [--capabilities …] [--ttl <d>] [--uses <n>]`, `owner token revoke <repository> <id> --confirm` | registration tokens | R-BTN-117 |
-  | `owner check-runner add <repository> <pub> --name <hostname> [--capabilities …]`, `owner check-runner revoke <repository> <fingerprint>` | check-runners (proposed: [checks and executors](../proposals/checks-and-executors.md)) | R-BTN-114 |
-  | `admin repo list` | the registry | R-BTN-179 |
-  | `admin repo add <forge path> --owner-key <pub>`, `admin repo set <id>`, `admin repo retire <id>` | registers, changes or retires a repository | R-BTN-47, R-BTN-138 |
+  | `owner token create --repo <repository> --role runner [--capabilities …] [--ttl-s <seconds>] [--grant-ttl-s <seconds>] [--uses <n>] [--max-claims <n>]`, `owner token revoke <repository> <id> --confirm` | registration tokens; `--max-claims` is the ceiling of the keys it registers (proposed: B-580) | R-BTN-117, R-BTN-4 |
+  | `admin repos` | the registry | R-BTN-179 |
+  | `admin repo add <forge path> --owner-key <pub>`, `admin repo set <id>`, `admin repo retire <id>` | registers, changes or retires an arena | R-BTN-47, R-BTN-138 |
   | `admin claim reap <id>`, `admin claim fence-clear <id>`, `admin claim confirm <id>`, `admin claim release <id>` (each `[--yes]`) | force-reaps, clears a fence, or resolves an unconfirmed completion | R-BTN-19, R-BTN-10 |
-  | `admin adoption confirm <ticket> [--yes]`, `admin repo cutover <repository> [--yes]` | confirms a legacy adoption or cuts over a repository | R-BTN-28 |
-  | `owner scope resolve <repository> <id>`, `admin scope resolve <id>` | acknowledges an open scope finding | §12.9 |
+  | `admin adoption confirm <ticket> [--yes]`, `admin repo cutover <repository> [--yes]` | confirms a legacy adoption or cuts over an arena | R-BTN-28 |
+  | `scope resolve <id>` | acknowledges an open scope finding | §12.9 |
   | `admin repo accept-post <repository> <sha>` | accepts a held board post | R-BTN-11 |
-  | `admin repo resync <repository>`, `owner repo resync <repository>` | dispatches the sync without forcing its post | R-BTN-73 |
-  | `runner status <id>`, `runner wind-down <id>` (each `[--repository <id>]` for an owner key) | asks for a status report or requests a drain | §6.9 |
+  | `repo resync [<repository>]` | dispatches the sync without forcing its post | R-BTN-73 |
+  | `runner status <id>`, `runner wind-down <id>` | asks for a status report or requests a drain | §6.9 |
   | `admin repo resync <repository> --force [<sha>]` | forces a resync (proposed: [tickets and sources](../proposals/tickets-and-sources.md)) | R-BTN-11 |
-  | `admin grant add <repository> --key <pub> [--hostname <h>] [--label <l>] [--max-claims <n>]`, with the capability and delivery flags of R-BTN-58 | grants a runner key | R-BTN-57, R-BTN-58, R-BTN-188 |
-  | `admin key revoke <fingerprint>`, `admin key hostname <fingerprint> <hostname>` | revokes a key; changes its hostname | R-BTN-57 |
+  | `admin grant <repository> --key <pub> [--hostname <h>] [--label <l>] [--max-claims <n>]`, with the capability and delivery flags of R-BTN-58 | grants a runner key; `--max-claims` sets the key's ceiling (the grant's own until B-580) | R-BTN-57, R-BTN-58, R-BTN-188 |
+  | `admin key ceiling <fingerprint> <n>` | sets a runner key's ceiling (proposed: B-580) | R-BTN-4, R-BTN-57 |
+  | `admin revoke <fingerprint>`, `admin key hostname <fingerprint> <hostname>` | revokes a key; changes its hostname | R-BTN-57 |
   | `admin keys set --file <path>`, `admin forge-secrets set --file <path>` | local: the secret sink | R-BTN-136 |
-  | `admin github-app create --org <org>`, `admin check-app create --org <org> --key-out <path>` | local: creates an App | R-BTN-57, §12.7 |
-  | `admin probe add --key <pub> --label <l>`, `admin resource add <name>`, `admin instance add <name>`, `admin reading set <instance>` | instruments, resources, instances, readings | R-BTN-76, R-BTN-101 |
-  | `admin capacity set <capability> <n> \| --clear` | a capability's capacity | R-BTN-178 |
-  | `admin settings set [--link-hosts …] [--session-hosts …] [--check-app-id <id>] [--recommended-client <version>]` | the instance settings | R-BTN-112, R-BTN-113, R-BTN-197, §12.7 |
+  | `admin keys rotate --file <path> --new-key <path>`, `admin webhook-secret rotate --current-file <path> --file <path> --app-id <id> --app-key <path>` | operator's secret sink and administrator probes; webhook rotation also uses the App's forge authority | R-BTN-136 |
+  | `secrets list [--host]` | local: lists inventory metadata, never secret values | R-BTN-136 |
+  | `admin github-app create --org <org>` | local: creates an App | R-BTN-57, §12.7 |
+  | `admin probe add --key <pub> --label <l>` | registers a probe key | R-BTN-101 |
+  | `admin resource add <name> --scope <account\|service> --schema <file-or-json>` | registers a resource | R-BTN-76 |
+  | `admin instance add <name> --serves <resource,…> [--repositories <repository,…>]` | registers or updates an instance | R-BTN-76 |
+  | `admin resource set <instance> (--available \| --unavailable [--until <ISO>]) [--valid-for-s <duration>] [--detail <file-or-json>]` | posts an administrator's availability reading | R-BTN-76 |
+  | `admin capacity set <capability> <n> \| --clear`, `admin capacity list` | sets or reads capability capacities | R-BTN-178 |
+  | `admin settings set [--link-hosts …] [--session-hosts …] [--recommended-client <version>]` | the instance settings | R-BTN-112, R-BTN-113, R-BTN-197 |
   | `admin freeze`, `admin unfreeze`, `admin seal`, `admin export [--with-history]`, `admin import <file>` | freeze, seal, export, import | R-BTN-88 |
   | `admin state` | the state in one request | R-BTN-57, R-BTN-179 |
   | `admin open` | an administrator's dashboard sign-in | R-BTN-155 |
-  | `owner open`, `member open`, `admin confirm <code>`, `owner confirm <code>`, `admin sessions revoke --all`, `owner sessions revoke` | sign-in by code, confirmations and session revocation (proposed: [people and dashboard](../proposals/people-and-dashboard.md#3-sign-in-sessions-and-confirmed-actions)) | R-BTN-155 |
-  | `owner mcp-key create <repository> --name <name> [--actions read \| <id>,…] [--ttl <days>]`, `owner mcp-key revoke <repository> <name>` | MCP keys (proposed: [people and dashboard](../proposals/people-and-dashboard.md#2-mcp)) | R-BTN-130 |
+  | `owner open`, `member open`, `admin confirm <code>`, `owner confirm <code>`, `member confirm <code>`, `admin sessions revoke --all`, `owner sessions revoke` | sign-in by code, confirmations and session revocation (proposed: [people and dashboard](../proposals/people-and-dashboard.md#3-sign-in-sessions-and-confirmed-actions)) | R-BTN-155 |
+  | `owner mcp-key create <repository> --name <name> [--actions read \| <id>,…] [--ttl <days>]`, `owner mcp-key revoke <repository> <name>` | delegated keys (proposed: [people and dashboard](../proposals/people-and-dashboard.md#2-mcp)) | R-BTN-130 |
 
 - **R-BTN-197 (Baton states the client versions it serves).** `status: built`
   - **The client says what it is.** Every request the CLI sends carries `Baton-Client:
-    baton/<version>`, its package's version, with `+dev` appended when it runs from a git
-    working tree (`baton/0.1.4+dev`). A request without the header is compared as `0.0.0`.
+    baton/<version>`, its package's version, with `+dev.<commit>` appended when it runs from a git
+    working tree (`baton/0.1.4+dev.012345abcdef`, the first twelve hex digits of `HEAD`;
+    `+dev` when no `HEAD` can be read). A request without the header is compared as `0.0.0`.
   - **Baton says what it serves.** Every response under `/v1`, a refusal included, carries
     `Baton-Client-Versions: min=<version>, recommended=<version>`. `min` is a constant in
     Baton's code: the oldest client whose requests it still reads. `recommended` is at or above
     `min`; the code sets its default and an administrator may raise it (`admin settings set
     --recommended-client`), never below that default. Versions compare by semver precedence,
-    `+dev` taking no part.
+    build metadata taking no part.
   - **Below `min` is one refusal.** A request from a client below `min` is answered
     `client-too-old` (§14), naming the client's version, `min` and `recommended`, before its
     signature is checked and before anything is read or written. No other answer depends on
@@ -341,15 +425,28 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     ends as its lease lapses (R-BTN-9). No client installs, fetches or switches its version on
     Baton's answer, and the header carries version numbers only (R-BTN-107).
 
-- **R-BTN-130 (MCP and delegated keys).** `status: specified B-423` Baton serves no MCP endpoint and registers no
+- **R-BTN-130 (MCP and delegated keys).** `status: specified B-423 B-331 B-73 B-485` Baton serves no MCP endpoint and registers no
   delegated key (B-423, B-124). What a delegated key may do is R-BTN-186's. The design of
-  `POST /v1/mcp` and the MCP key is
+  `POST /v1/mcp` and the MCP credential is
   [the proposal, §2](../proposals/people-and-dashboard.md#2-mcp); OAuth for MCP clients that
-  cannot send a bearer is [BATON_MCP_OAUTH_SPEC](../BATON_MCP_OAUTH_SPEC.md) (B-73).
+  cannot send a bearer is [BATON_MCP_OAUTH_SPEC](../BATON_MCP_OAUTH_SPEC.md) (B-73). A person's
+  MCP credential (driver `person`, proposed: [people §2](../proposals/people-and-dashboard.md#2-mcp))
+  reaches taking a session claim, its moves and `claim.renew` (R-BTN-372) and `operator-work.list`
+  (R-BTN-373) as tools; no delegated key reaches them (B-331).
+
+  - **A person's MCP credential.** The person approves it for themselves under the OAuth
+    companion. It is the same credential record as a delegated key, with driver `person` and
+    transport `oauth`. Every call is bounded by the fixed consent, the approving session's live
+    MCP consent scope (OAuth companion §5), and the proof a token carries. It
+    never takes a key-only act or acts as `human`; consent does not replace the opening key's
+    confirmation where R-BTN-155 requires it at action time. Its attestations follow R-BTN-181.
+  - **Continuation.** The session claim belongs to the person (R-BTN-372), not to one token or
+    credential. Another live MCP credential of theirs may move or renew it if its consent and
+    current authority admit the action.
 
 ### 11.4 The dashboard
 
-- **R-BTN-368 (release soak).** `status: built` The repository's Board shows the same read as
+- **R-BTN-368 (release soak).** `status: built` The arena's Board shows the same read as
   `report soak` (R-BTN-127). The UTC window is inclusive at `from`, exclusive at `to`, defaults
   to the three days ending at server time, and is limited to the last 30 days. The read gives
   totals and UTC-day buckets. It names ticket ids and recorded key fingerprints, not ticket
@@ -358,17 +455,17 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     and outside moves the record attributes to a hand act, but not automatic snapshot acceptance,
     answers to person legs or ticket filing.
   - **Order** records the runner's merged default offer order at each new-ticket claim
-    (R-BTN-45); the requested repository's report counts skipped offers from other repositories
+    (R-BTN-45); the requested arena's report counts skipped offers from other arenas
     without naming them. Skipped offers are inversions unless Baton recorded an advice override.
     The read never refuses a claim. Before recording began, order is unmeasured.
-  - **Course** lists hand moves, off-graph or reconcile arrivals, starts past `max_runs`, and
+  - **Course** lists hand moves, off-graph or reconcile arrivals, starts past `max_runs` counted from the newest restart (R-BTN-63), and
     repeated ends of the same leg with the same observed head. Staleness uses all recorded
     position observations in each UTC bucket, including one carried in from before its start
     if it still covers time in the bucket. Each observation applies until the next observation
     or its recorded expiry, whichever comes first. A newer recorded arrival for the same ticket
     also ends the old position at the arrival time, not the time it was sampled. Staleness
     excludes end stations, person legs and declared ticket prerequisite waits. A bucket without
-    a repository observation covering its end is unmeasured, but still lists stale tickets found
+    an arena observation covering its end is unmeasured, but still lists stale tickets found
     earlier. Each bucket and the total count a stale ticket once, at its first observed stale
     time in that span.
   - **Capacity** samples the live runners' free slots and first refusal code for queued ready
@@ -380,18 +477,21 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   - **Verdict** fails on any intervention, inversion, course deviation, stale ticket, unmeasured
     order or staleness, incomplete capacity coverage (no runner observed, or a sampled runner
     with unknown time in the window), or a runner above the idle threshold. The configurable
-    thresholds default to 5 percent idle and 24 hours stale. Text output ends with `PASS` or
-    `FAIL` with the failing measures; JSON carries `verdict` and `failing` in the baton.soak/v1 format.
+    thresholds default to 5 percent idle and 86,400 seconds stale. A ticket is stale after
+    strictly more than `max-stale-s` seconds without an arrival. For admitted older clients
+    (R-BTN-197), the API interprets `max-stale-hours` in hours only if `max-stale-s` is absent.
+    Text output ends with `PASS` or `FAIL` with the failing measures; baton.soak/v1 JSON
+    carries `verdict`, `failing` and `max_stale_s`, retaining `max_stale_hours` for existing readers.
 
-- **R-BTN-155 (dashboard sign-in and sessions).** `status: partly B-46 B-204 B-252 B-310 B-76 B-338`
-  - **Every person signs in, and a session is one key's.** An administrator (R-BTN-57), an owner
+- **R-BTN-155 (dashboard sign-in and sessions).** `status: partly B-46 B-204 B-252 B-310 B-76 B-338 B-333 B-483 B-484 B-485 B-73`
+  - **A key-opened session carries one key's role.** An administrator (R-BTN-57), an owner
     (R-BTN-58) and a member (R-BTN-204) each sign in to the dashboard. A session is one key's and
     carries that key's role: it may call every action the key may call through the CLI, on the
     same scope, but R-BTN-186's key-only acts, and no other (R-BTN-129). An owner's or member's
     session reaches only
-    the repositories its key still owns or is a member of. A session is also a human
+    the arenas its key still owns or is a member of. A session is also a human
     where it acts as `human` (R-BTN-185).
-  - **Authentication first, then one role.** A sign-in authenticates the person, then opens a
+  - **For key sign-in, authentication first, then one role.** A key sign-in authenticates the person, then opens a
     session for one key the person holds. Where the person holds keys of more than one role, or
     of one role more than once, the page asks which after authenticating and before any session
     opens; one key opens its session without asking.
@@ -409,7 +509,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
       may be bound to several keys and a key to several emails. Whoever controls the deployment
       sets it (R-BTN-57).
     - **The keys an email opens** are its lines' keys that hold a person role now: an
-      administrator key in `BATON_ADMIN_KEYS`, an owner key owning a live repository, or a member
+      administrator key in `BATON_ADMIN_KEYS`, an owner key owning a live arena, or a member
       key a member of one. Where there is one, `{access: true}` opens its session. Where there
       are several, it answers `{choose: [{fingerprint, role, repositories}]}`, sets no cookie and
       opens nothing; the page draws the choice, and `POST /v1/login {access: true, key:
@@ -448,7 +548,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
       one without the other is `unauthenticated`. A signed or bearer request is its key's,
       whatever cookie it carries (R-BTN-16). A page load sends no header: the dashboard's pages
       need no session, and `GET /conditions/{id}` redirects, when its `Sec-Fetch-Site` is
-      `same-origin` or `none` or absent, for any session bound to the cookie whose repositories
+      `same-origin` or `none` or absent, for any session bound to the cookie whose arenas
       hold the id (R-BTN-163); any other request gets the shell.
     - A tab with no session id — a new tab, or one whose session ended — signs in; Baton lists no
       session to a tab that has not.
@@ -456,18 +556,18 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
       the cookie and clears it, and the page offers it beside the other.
   - **Sessions.** A session lives 12 hours. It ends as soon as its key leaves its role, checked on
     every request: an administrator's when the key leaves `BATON_ADMIN_KEYS`; an owner's or
-    member's when its key owns, or is a member of, no live repository, losing each repository its
+    member's when its key owns, or is a member of, no live arena, losing each arena its
     key leaves before then (R-BTN-58, R-BTN-204, R-BTN-47); any session when its key is revoked
     (R-BTN-57).
   - **Where a session calls.** A session calls an action at the action's own route, the one its
     key would call — `/v1/owner/{repository}/*`, `/v1/admin/*`, `POST …/attestations`, the
-    repository reads — and the core authorizes it as its key's role (R-BTN-129). `/v1/ui/*`
+    arena reads — and the core authorizes it as its key's role (R-BTN-129). `/v1/ui/*`
     holds the acts §14 lists there; one that is also a key route's action is that action, under
     the same rules. A `/v1/ui/*` route naming a ticket, claim, runner or finding acts only within
-    the session's repositories, and answers for another repository's id as for an unknown one
+    the session's arenas, and answers for another arena's id as for an unknown one
     (§12's *No existence oracle*). A destructive action carries `confirm: true` (§12.2).
-  - **Authority-changing acts are confirmed by the key.** A session's act that an `approvers.*`
-    list governs (R-BTN-188), that adds, changes or removes an owner, a member, a grant or
+  - **Authority-changing acts are confirmed by the key.** A session's act that `approvers`
+    governs (R-BTN-188), that adds, changes or removes an owner, a member, a grant or
     another credential, or that freezes, unfreezes or seals the tenant (R-BTN-88), takes effect
     only once the session's key confirms it through a channel
     other than that session ([the proposal's confirmation code](../proposals/people-and-dashboard.md#3-sign-in-sessions-and-confirmed-actions)).
@@ -478,25 +578,123 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     assertion alone (verified as above, for an email in `OWNER_EMAILS`; `ACCESS_IDENTITIES` plays
     no part). Once an administrator key is configured, only a session authenticates `/v1/ui/*`
     (R-BTN-16).
+  - **Signing in with the forge.** On an arena whose config repository is on a forge, a person
+    signs in through that forge host's OAuth (GitHub's, say), with an OAuth app the deployment
+    registers for each forge host it serves (R-BTN-57). Baton links the forge account
+    the forge vouched for, verified in that one step, and creates a person only for an account on
+    some arena's roster (R-BTN-66) or one an owner names; any other sign-in is refused. One forge account
+    belongs to at most one person, and an account Baton knows as a runner's or the sync's
+    identity (`forge_identities` class `runner`, R-BTN-188, or the sync's) is refused.
+  - **A forge sign-in's session carries no key's role.** It is human-driven and acts only as the
+    roster allows: `course.start` and `mcp.approve` for roster-scoped MCP credentials on
+    arenas whose current roster admits the person (R-BTN-66),
+    and the reads those acts need — the arena's board, its tickets, and the Needs-you entries for the
+    tickets the person started or is the assignee of. It never acts as an owner, an administrator
+    or a member, even for a person who also holds such a key: those acts take a session that key
+    opened (R-BTN-155), so taking over a person's forge account never takes over the keys they
+    hold. (A keyless person's forge session may attach their first key (R-BTN-206); that attach is
+    announced like every other.) It proves no human for a human-only list (R-BTN-185): agents use forge credentials too, so a forge
+    sign-in shows whose account it is, never that a person rather than an agent signed in.
+    Its [MCP consent scope](../BATON_MCP_OAUTH_SPEC.md#5-consent) is distinct from the
+    actions it can call: the browser can approve the scope for a session claim but cannot claim
+    a leg. Over MCP the approved credential holds the claim (R-BTN-372).
+
   - **Not built:** owners' and members' sessions, the role chosen after authentication, one
     session per tab and signing out of the browser (B-76, B-338); sign-in by a code the key
     holder confirms (`baton admin open`, `owner open` or `member open` binding it with that key,
     the session that key's), session revocation and confirmation codes
     ([the proposal, §3](../proposals/people-and-dashboard.md#3-sign-in-sessions-and-confirmed-actions);
-    B-76, B-206).
+    B-76, B-206). Forge OAuth sign-in and the keyless session are not built (B-483),
+    nor are roster-based admission (B-484) and the MCP flow for that session (B-485, B-73).
+
+- **A ticket's state.** Every live ticket is drawn under one state word. A ticket a snapshot
+  reported closed is `closed`. Any other takes the first of these that applies, and lists every
+  later one that applies as its `reasons`:
+  1. `unconfirmed`: a completion no later snapshot has confirmed (R-BTN-10);
+  2. `running`: a live claim;
+  3. `waiting-person`: unclaimed, its queued leg a person's (R-BTN-116);
+  4. `held`: a hold (R-BTN-12);
+  5. `blocked`: `blocked_since` stands (R-BTN-75);
+  6. `backing-off`: a backoff not yet over (R-BTN-122);
+  7. `awaiting-sync`: unclaimed, not a person's, its queued leg ready and waiting on the
+     snapshot clause (§6.6 rule 1);
+  8. `suspended`: unclaimed, not a person's, its queued leg posted but not ready, or the
+     snapshot placing it at no station.
+
+  With none of them, it is `ready` when a leg is queued ready, else `closed` (an end station);
+  neither is ever a reason. The Tickets screen's tab Blocked groups `held`, `blocked`,
+  `waiting-person`, `backing-off`, `awaiting-sync` and `suspended`; Closed today is `closed`
+  for 24 hours after a ticket closed.
 
 - **The screens.** `src/core/screens.ts` is the one table of screens: each has an id (`root`,
   `tenant/<segment>` or `repository/<segment>[/{param}]`), a path, and the session role that may
   open it. The front serves the dashboard's shell at each path, every `{param}` one id-shaped
   segment, and at `/login`; the shell draws no data.
   - `/` is `root`.
-  - Under `/repositories/{repository}`: `/board`, `/tickets`, `/tickets/{ticket}`, `/goals`,
+  - Under `/repositories/{repository}`: `/board`, `/tickets`, `/tickets/{ticket}`,
     `/courses`, `/courses/{course}`, `/conditions`, `/conditions/{condition}`, `/runners`,
-    `/runners/{runner}`, `/grants`, `/owners`, `/members`, `/tokens`, `/mcp-keys`, `/sync-keys`,
-    `/check-runners`, `/policy`, `/settings`, `/bars`, `/consents`, `/attestations`, `/sync`.
+    `/runners/{runner}`, `/queue-health`, `/access`, `/policy`, `/rules`, `/attestations`, `/sync`.
   - The tenant screens, an administrator's session only: `/repositories`, `/instances`,
     `/resources`, `/capacities`, `/settings`, `/state`, `/sessions`.
 
-  What each screen draws, its controls, polling and wording are not built:
-  [the proposal, §4](../proposals/people-and-dashboard.md#4-the-screens) (B-207, B-208, B-221).
+  Access and Rules each draw `GET /v1/owner/{repository}/grants` (§14): Access shows who or
+  what may act (owner keys, runner grants and sync keys); Rules shows what the arena enforces
+  (settings, bars and consents). Neither adds write controls: the signed commands and requests
+  keep their existing authority and confirmation (§12.2). Policy keeps its own reads.
+  Under `/repositories/{repository}`, the former grants, owners, members, tokens, MCP keys
+  and sync keys addresses redirect to Access; the former settings, bars and consents addresses
+  redirect to Rules. These addresses are not screens. Goals and unbuilt features have no screen;
+  a credential kind is shown in Access only when its read is built.
+  For remaining screen design, see [the proposal, §4](../proposals/people-and-dashboard.md#4-the-screens).
   Every value a screen draws reaches it as a text node (§12.3).
+
+### 11.5 People and linked identities
+
+- **R-BTN-206 (a person is for accountability and notification, never authority).** `status: specified B-483`
+  A person is the tenant's record of someone: an id, a display name, the keys that are theirs and the identities linked to
+  them. It confers no role. Roles stay on keys, as the spec has them — owner keys (R-BTN-58),
+  `human_only` keys (R-BTN-185), runner grants — and the policy's lists name roles, never people
+  or groups. Baton keeps no groups.
+
+  - **Which identity gives which power.** This table is the one list; the rules it cites hold
+    each row. A person may hold several identities, and each acts with its own row alone: taking
+    over a person's forge account never takes over the keys they hold.
+
+  | Identity | Acts through | What it gives | Never | Rule |
+  |---|---|---|---|---|
+  | administrator key | the CLI; a session it opens | the actions listed for an administrator, on every repository | a person leg's answer; an owner route | R-BTN-57, §12.1 |
+  | owner key | the CLI; a session it opens | its repository's owner actions; the acts the `approvers` list admits `owner` for; a person leg's answer where the policy admits `owner`; `course.start` and session claims | another repository | R-BTN-58, R-BTN-188 |
+  | member key | the CLI; a session it opens | its repository's reads; the answer to a person leg whose `asks` label it holds; `course.start` and session claims | any other act | R-BTN-204 |
+  | `human_only` key | the CLI; a session it opens | the human gates, beside any role the key holds | — | R-BTN-185 |
+  | roster entry | a forge sign-in's session | on the arenas whose roster holds the person: `course.start`, MCP consent for session claims, the board and tickets they need, the Needs-you entries for the tickets the person started or is assigned | an owner's, member's or administrator's act; `human` (a forge cannot tell a person from their agent) | R-BTN-66, R-BTN-155 |
+  | the person's MCP credential | its OAuth tokens | the approving session's live MCP consent scope, within the approved ids | a key-only act or human proof (R-BTN-186, R-BTN-185) | R-BTN-130 |
+  | delegated key | its tokens | R-BTN-186's tightenings, as `owner`, within its ids | everything else | R-BTN-130, R-BTN-186 |
+
+  - **Keys.** A person's SSH keys, attached by their holder: the person, with an SSH key they
+    already hold or from a session such a key opened, mints a one-time **attach code** (eight characters, ten minutes, used
+    once, stored as a hash), and the new key attaches itself with a request it signs carrying the
+    code, so a key is attached only by whoever holds it. An MCP credential or any other token
+    never mints one, and neither does a forge sign-in's session, except for the person's first key.
+    An administrator mints a code only for a person's first key, where the person has no other way
+    in (plain git). Every key attached, by any path, is announced on the person's verified channels
+    and listed on their page, with the path it came by. A key Baton knows as a runner's or a sync's, or a delegated key is refused `conflict`, and a person's key is refused in any of
+    those roles the same way, so no key is both a person's and an agent's. Attaching
+    confers nothing: a key attached to a person is an owner of an arena only by that arena's
+    `approvers` act (R-BTN-188).
+  - **Linked identities** — forge accounts by their immutable ids, Access emails, tracker accounts,
+    contact identifiers — say who a person is elsewhere: for attributing an act, resolving a
+    ticket's assignee, and reaching them. A linked forge account never says that a person rather
+    than their agent acted: a forge cannot tell. The policy's human identity (`forge_identities`, class `human`, R-BTN-188) stays as
+    the spec has it. A linked identity is used only once verified as the person's — a forge account
+    by signing in with the forge, a channel by a code (R-BTN-207) —
+    and an unverified one receives nothing.
+  - **A tracker account** is verified by the person signing in with the tracker's own OAuth, where
+    the tracker offers it; where it does not, an owner of the repository links it to the person, and
+    Baton records that owner's act. A matching email or a mapping from the tracker never verifies one.
+  - **Self-serve.** A person manages their own keys (by attach code), linked identities, channels,
+    preferences and sealed secrets. An administrator retires people, and mints a first key's attach
+    code where nothing else lets a person in.
+  - **Migration.** Each owner key becomes a person holding it; a human with several owner keys
+    merges them by attach codes, one person per human. Each `ACCESS_IDENTITIES` line becomes an email
+    linked to its key's person; administrator keys become administrators' people. No key changes,
+    no role moves, and no request a key signs today is refused afterwards.

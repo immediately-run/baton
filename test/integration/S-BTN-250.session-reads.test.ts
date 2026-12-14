@@ -48,7 +48,7 @@ beforeEach(async () => {
   await setAdminKeys(admin);
   expect((await keyCall(admin, '/v1/admin/repositories', {
     id: 'ops', github: 'immediately-run/ops', default_branch: 'main',
-    sync_workflow: '.github/workflows/baton-sync.yml', mirror_workflow: '.github/workflows/baton-mirror.yml', owner_keys: [opsOwner.publicKey],
+    sync_workflow: '.github/workflows/baton-sync.yml', owner_keys: [opsOwner.publicKey],
   })).status).toBe(200);
   expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [docsOwner.publicKey] })).status).toBe(200);
   expect((await keyCall(docsOwner, '/v1/owner/docs/grants', { public_key: granted.publicKey, hostname: 'granted-host', capabilities: ['agent-venue'] })).status).toBe(200);
@@ -127,7 +127,7 @@ describe('S-BTN-250 sessions read the repository reads (B-192)', () => {
   it('the keys read as before: an owner its repository, a granted runner its repository, never a leg’s runs', async () => {
     const board = await read(granted, '/v1/repositories/docs/board');
     expect(board.status).toBe(200);
-    expect(Object.keys(board.json).sort()).toEqual(['granted_capabilities', 'holders', 'ready', 'repository', 'server_time']);
+    expect(Object.keys(board.json).sort()).toEqual(['arena', 'granted_capabilities', 'holders', 'ready', 'repository', 'server_time']);
     expect(board.json.granted_capabilities).toEqual(['authentication', 'create-pr', 'drivable-browser', 'llm-call']);
     expect((await read(docsOwner, '/v1/repositories/docs/board')).json.granted_capabilities).toBeNull();
     expect((await read(admin, '/v1/repositories/docs/board')).status).toBe(200);

@@ -1,0 +1,13 @@
+---
+title: R3-1270 review round 1
+description: Findings and disposition for the machine-key sync review.
+---
+
+[Round 1](https://github.com/immediately-run/baton/pull/654#pullrequestreview-6196278961)
+reviewed head `ecf2ea4bb9bd9839c8905419ddff34b34f035937`. Verdict: changes.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: machine-key attestation boundary](https://github.com/immediately-run/baton/pull/654#discussion_r4805538178) | Carry the verified credential kind to the board route and drop only outside-work attestations before processing the board. Exercise head advance and refresh, and retain coverage for eligible attestations. |
+| [Blocking: two distinct posters](https://github.com/immediately-run/baton/pull/654#discussion_r4805538194) | Refresh with a second granted SSH key; check there is one snapshot with the latest fingerprint and both acceptance events retain their own fingerprints. |
+| [Should-fix: machine-key principal documentation](https://github.com/immediately-run/baton/pull/654#discussion_r4805538204) | List the sync routes and cite R-BTN-102 for secret-free SSH sync. |

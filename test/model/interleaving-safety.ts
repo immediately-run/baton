@@ -73,7 +73,7 @@ export function checkSafety(before: Projection, after: Projection, move: Transit
       }
 
       // confirmationAfterEnd (R-BTN-10/62): owner confirmation is explicit; otherwise
-      // suspensions need a later observation and done can also use a newer recorded closure.
+      // every end needs a later accepted observation, independent of the posted station.
       if (c.confirmed && !old?.confirmed) {
         const event = events.findLast((e) => e.claim_id === Number(id) && e.kind === 'confirmed');
         expect(event, 'confirmation without an event').toBeDefined();
@@ -84,13 +84,11 @@ export function checkSafety(before: Projection, after: Projection, move: Transit
           exercised.add('owner-confirmed');
         } else {
           expect(event!.actor).toBe('sync');
-          expect(detail.observation ?? after.lastAccepted).toBeGreaterThan(c.claimObs);
+          expect(move.post).toEqual({ number: detail.observation, accepted: true });
+          expect(detail.observation).toBeGreaterThan(c.endObs);
           if (c.endReason === 'done') {
-            expect(!posted?.present || posted.path.at(-1) === 'merge', 'done without closure or end station').toBe(true);
             exercised.add('done-confirmed');
           } else {
-            expect(move.post).toEqual({ number: detail.observation, accepted: true });
-            expect(detail.observation).toBeGreaterThan(c.endObs);
             // No trace attests named evidence; a bare suspension does not need a git path.
             expect(ended.get(Number(id))?.ended_at_sha ?? '').toBe('');
             exercised.add('sync-confirmed');
@@ -145,19 +143,18 @@ export function checkSafety(before: Projection, after: Projection, move: Transit
     }
     if (move.claim?.cap) expect(seats).toContainEqual({ claim_id: Number(move.claim.id), capability: 'llm-call' });
 
-    // blockedIsStored (R-BTN-75), unblockedFollowsBlocked and answerLostOwesUnblocked (R-BTN-77).
+    // blockedIsStored (R-BTN-75) and unblockedFollowsBlocked (R-BTN-77).
     const blocks = rows<{ ticket_id: string; leg: string }>('SELECT ticket_id, leg FROM ticket_blocks');
     const open = new Set<string>();
     for (const e of events) {
       if (e.kind === 'blocked') open.add(e.ticket_id);
       if (e.kind === 'unblocked') expect(open.delete(e.ticket_id), `unpaired unblock on ${e.ticket_id}`).toBe(true);
     }
-    for (const t of rows<{ id: string; blocked_since: number | null; answer_lost: string | null }>(`SELECT id, blocked_since, answer_lost FROM tickets WHERE repository_id = 'docs'`)) {
+    for (const t of rows<{ id: string; blocked_since: number | null }>(`SELECT id, blocked_since FROM tickets WHERE repository_id = 'docs'`)) {
       const queued = after.tickets[t.id]?.queued;
       const held = forTicket(t.id).some((c) => c.status === 'active' || c.fencePending || (c.status === 'completed' && !c.confirmed));
       const blocked = !!queued && !held && blocks.some((b) => b.ticket_id === t.id && (!b.leg || b.leg === queued));
       expect(t.blocked_since != null, `blocked_since for ${t.id} at step ${step}`).toBe(blocked);
-      if (t.answer_lost != null) expect(!blocked && open.has(t.id), `lost answer on ${t.id}`).toBe(true);
     }
 
     // attemptsBounded (R-BTN-122): this fixture has one retry group and max_failed = 2.

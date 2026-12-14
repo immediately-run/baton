@@ -9,7 +9,7 @@
 // hook's or default order, the per-group limit with 60 ready docs legs — are R3-1232's.
 import { describe, it, expect, inject, beforeEach } from 'vitest';
 import {
-  beat, captureDispatches, claimItem, claimRow, course, cutover, endClaim, ORIGIN, ownerCall, payload,
+  beat, captureDispatches, claimItem, claimRow, course, cutover, endClaim, evidenceFound, ORIGIN, ownerCall, payload,
   recommended, register, rows, setClock, syncCall, syncToken, withCore, runnerCall, stateView,
   setRepositoryWeight, setTranscriptRepositories,
 } from '../helpers';
@@ -19,7 +19,7 @@ const sha = board.shas;
 const T0 = Date.parse('2026-10-13T12:00:00Z');
 const OPS = {
   id: 'ops', github: 'immediately-run/ops', default_branch: 'main', weight: 50,
-  sync_workflow: '.github/workflows/baton-sync.yml', mirror_workflow: '.github/workflows/baton-mirror.yml',
+  sync_workflow: '.github/workflows/baton-sync.yml',
 };
 const opsToken = (workflow = 'baton-sync.yml') =>
   syncToken({ repository: 'immediately-run/ops', ref: 'refs/heads/main', job_workflow_ref: `immediately-run/ops/.github/workflows/${workflow}@refs/heads/main` });
@@ -33,7 +33,7 @@ const RUNBOOK_FILE = {
   legs: { prepare: { from: ['filed'], to: 'prepared' }, run: { from: ['prepared'], to: 'done' } },
 };
 const runbook = (version = 1, min = version, branch_pattern = 'claude/{ticket}-*', previous_branch_pattern?: string) =>
-  course(version, min, { id: 'runbook', skill: 'run-runbook', course: RUNBOOK_FILE, step_kinds: ['orient', 'other-step'], branch_pattern, ...(previous_branch_pattern ? { previous_branch_pattern } : {}) });
+  course(version, min, { id: 'runbook', course: RUNBOOK_FILE, branch_pattern, ...(previous_branch_pattern ? { previous_branch_pattern } : {}) });
 const opsBoard = {
   items: [{ ...fixture, title: 'ops: same local id', course: 'runbook' }, { ...fixture, id: 'T-1', title: 'ops: its own ticket', order: 20, course: 'runbook' }],
   ready: ['R3-9001', 'T-1'],
@@ -75,8 +75,6 @@ describe('S-BTN-26 two repositories (registry half)', () => {
     expect((await opsCall('/v1/sync/board', payload(sha.B, OPS_SHA, board.states.B))).status).toBe(200);
     expect(await (await syncCall('/v1/sync/head')).json()).toMatchObject({ sha: sha.A });
     expect(await rows(`SELECT count(*) AS n FROM tickets WHERE repository_id = 'docs' AND snapshot_sha = ?`, sha.B)).toEqual([{ n: 0 }]);
-    // ops' mirror token reads ops' feed, and the board refuses it; another workflow is refused.
-    expect((await opsCall('/v1/sync/events?after=0', undefined, 'baton-mirror.yml')).status).toBe(200);
     expect((await opsCall('/v1/sync/board', payload(OPS_SHA, null, opsBoard), 'baton-mirror.yml')).status).toBe(403);
     expect((await opsCall('/v1/sync/head', undefined, 'ci.yml')).status).toBe(403);
     // A repository Baton does not serve is refused, however its workflow is named.
@@ -84,7 +82,7 @@ describe('S-BTN-26 two repositories (registry half)', () => {
     expect((await syncCall('/v1/sync/head', undefined, stranger)).status).toBe(403);
   });
 
-  it('cutover is per repository: claims reach only cut-over repositories, events only their own feed', async () => {
+  it('cutover is per repository: claims reach only cut-over repositories', async () => {
     const { secret } = await register('vm-a', BOTH);
     const sent = await captureDispatches();
     expect((await owner('/v1/ui/cutover', { repository: 'ops', confirm: true })).status).toBe(200);
@@ -95,13 +93,7 @@ describe('S-BTN-26 two repositories (registry half)', () => {
     expect((await claimItem('vm-a', secret, { ticket_id: 'docs:R3-9001' })).json.code).toBe('not-cut-over');
     const c = await claimItem('vm-a', secret);
     expect(c.json).toMatchObject({ ticket_id: 'ops:R3-9001', snapshot_sha: OPS_SHA });
-    expect(sent).toEqual(['ops:mirror', 'ops:sync']); // R-BTN-73: a claim dispatches the sync too
-    const feed = (await (await opsCall('/v1/sync/events?after=0', undefined, 'baton-mirror.yml')).json()) as { events: { kind: string; ticket_id: string | null }[]; cutover_at: number };
-    expect(feed.cutover_at).toBe(T0);
-    expect(feed.events.map((e) => [e.kind, e.ticket_id])).toEqual(expect.arrayContaining([['claimed', 'ops:R3-9001']]));
-    const docsFeed = (await (await syncCall('/v1/sync/events?after=0', undefined, await syncToken({ job_workflow_ref: 'immediately-run/docs/.github/workflows/baton-mirror.yml@refs/heads/main' }))).json()) as { events: { ticket_id: string | null }[]; cutover_at: number | null };
-    expect(docsFeed.cutover_at).toBeNull();
-    expect(docsFeed.events.filter((e) => e.ticket_id?.startsWith('ops:'))).toEqual([]);
+    expect(sent).toEqual(['ops:sync']); // R-BTN-73: a claim dispatches only its own sync
   });
 
   it('R-BTN-61: every candidate of the heavier repository ranks above every one of the lighter', async () => {
@@ -123,24 +115,14 @@ describe('S-BTN-26 two repositories (registry half)', () => {
     await cutover(1, 'docs');
     const { json: c } = await claimItem('vm-a', secret, { ticket_id: 'docs:R3-9001' });
     await endClaim('vm-a', secret, c.claim_id, { end_reason: 'done', ended_at_sha: sha.A });
-    const confirm = { claim_id: c.claim_id, sha: OPS_SHA };
-    expect((await opsCall('/v1/sync/board', payload(OPS_SHA, null, opsBoard, { confirmations: [confirm] }))).status).toBe(200);
+    const evidence = evidenceFound(c.claim_id, sha.A, 'R3-9001');
+    expect(await (await opsCall('/v1/sync/board', payload(OPS_SHA, null, opsBoard, evidence))).json()).toMatchObject({ ok: true, confirmed: 0 });
     expect((await claimRow(c.claim_id)).confirmed_at).toBeNull();
     // ops' head lists none of docs' unconfirmed completions; docs' does, and docs' sync confirms it.
     expect(await (await opsCall('/v1/sync/head')).json()).toEqual({ sha: OPS_SHA, unconfirmed: [] });
     expect(((await (await syncCall('/v1/sync/head')).json()) as { unconfirmed: { claim_id: number }[] }).unconfirmed.map((u) => u.claim_id)).toEqual([c.claim_id]);
-    await syncCall('/v1/sync/board', payload(sha.A, null, board.states.A, { confirmations: [{ claim_id: c.claim_id, sha: sha.A }] }));
+    expect(await (await syncCall('/v1/sync/board', payload(sha.A, null, board.states.A, evidence))).json()).toMatchObject({ ok: true, confirmed: 1 });
     expect((await claimRow(c.claim_id)).confirmed_at).toBe(T0);
-  });
-
-  it('a mirror reports foreign claims only on its own repository’s tickets', async () => {
-    await cutover(1, 'ops');
-    const report = (ticket_id: string) => opsCall('/v1/sync/foreign-claim', { ticket_id, nonce: 'abc123', sha: 'a'.repeat(40), at: T0 }, 'baton-mirror.yml');
-    const refused = await report('docs:R3-9001');
-    expect(refused.status).toBe(403);
-    expect(await rows(`SELECT count(*) AS n FROM claims`)).toEqual([{ n: 0 }]);
-    expect(await (await report('ops:R3-9001')).json()).toMatchObject({ imported: true });
-    expect(await rows(`SELECT ticket_id FROM claims`)).toEqual([{ ticket_id: 'ops:R3-9001' }]);
   });
 
   it('ignores the old reviewer fields without widening sync credentials (B-285)', async () => {
@@ -225,7 +207,8 @@ describe('S-BTN-26 two repositories (registry half)', () => {
     await rows(`UPDATE ticket_next_legs SET state = 'ready' WHERE ticket_id IN (SELECT id FROM tickets WHERE repository_id = 'docs' AND rank IS NOT NULL)`);
     // A runbook change older runners would misbehave under.
     await opsCall('/v1/sync/board', payload('e'.repeat(40), OPS_SHA, { ...opsBoard, registry: [runbook(2)] }));
-    expect((await beat('vm-a', w2.secret, BOTH)).json.stale_courses).toEqual([{ repository: 'ops', course: 'runbook', version: 1, min_runner_version: 2 }]);
+    expect((await beat('vm-a', w2.secret, BOTH)).json.stale_courses).toEqual([{ repository: 'ops', arena: 'ops', course: 'runbook', version: 1, min_runner_version: 2,
+      class: 'incompatible', reason: 'stale-skills' }]);
     expect((await candidates(w2.id)).filter((t) => t.startsWith('ops:'))).toEqual([]);
     expect((await candidates(w2.id)).some((t) => t.startsWith('docs:'))).toBe(true);
     await beat('vm-a', w2.secret, { courses: [BOTH.courses[0], { ...BOTH.courses[1], version: 2 }] });

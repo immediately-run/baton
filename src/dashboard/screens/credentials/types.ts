@@ -93,7 +93,8 @@ export interface PolicyAnswer {
   hash?: string;
   policy?: unknown;
   guarantees?: Record<string, boolean>;
-  floors?: { name: string; guarantees?: string[]; remove_by?: string; added_by?: string; added_at?: number }[];
+  floors?: string[];
+  legacy_floors?: { name: string; guarantees: string[]; remove_by: 'owner' | 'human'; broken_guarantees: string[] }[];
   at?: number;
 }
 
@@ -143,7 +144,6 @@ export interface CapacitiesAnswer {
 export interface InstanceSettingsAnswer {
   link_hosts?: string[];
   session_hosts?: string[];
-  check_app_id?: string | null;
   recommended_client?: string;
 }
 
@@ -159,7 +159,6 @@ export interface TenantAnswer {
     keys?: { refused?: string; revoked_listed?: string[] } | null;
     capacity?: { figure: string; value?: number; envelope?: number }[];
     /** An instance `unknown` a day while a posted leg needs what it serves. */
-    instances_unknown?: { instance: string; since?: number }[];
     /** A live runner whose client is below the recommended one. */
     stale_clients?: { hostname: string; session_name: string; client_version: string; recommended: string }[];
     /** A live runner declaring no course at all. */

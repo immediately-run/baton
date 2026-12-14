@@ -24,6 +24,7 @@ it('S-BTN-309 / B-442: dependency waits require a complete ref and PR check of m
     prRefs: ['https://github.com/org/sibling/pull/42'], branchPatterns: ['work/{ticket}-*'] };
   const sha = 'a'.repeat(40);
   let branch = '';
+  let branchReadFails = false;
   let explicit: unknown = { number: 42, state: 'closed', head: { ref: 'deleted', sha }, base: { ref: 'main' } };
   const read: PrExec = (cmd, args) => {
     if (cmd === 'gh') {
@@ -31,7 +32,10 @@ it('S-BTN-309 / B-442: dependency waits require a complete ref and PR check of m
       expect(args.at(-1)).toMatch(/pulls\?state=all&sort=updated&direction=desc/);
       return '[]';
     }
-    if (args[0] === 'ls-remote') return args.at(-1)?.endsWith('sibling.git') ? branch : '';
+    if (args[0] === 'ls-remote' && args.at(-1)?.endsWith('sibling.git')) {
+      if (branchReadFails) throw Object.assign(new Error('git failed'), { status: 128, stderr: 'fatal: connection reset' });
+      return branch;
+    }
     if (args[0] === 'remote') return args.length === 1 ? 'origin' : 'https://github.com/org/home.git';
     return args[0] === 'rev-parse' ? sha : '';
   };
@@ -44,6 +48,11 @@ it('S-BTN-309 / B-442: dependency waits require a complete ref and PR check of m
   await expect(check(ask.prRefs)).rejects.toThrow('mapped PR exists in org/sibling');
   explicit = { message: 'unreadable' };
   await expect(check(ask.prRefs)).rejects.toThrow('could not read PRs in org/sibling');
+  branchReadFails = true;
+  await expect(check()).rejects.toMatchObject({
+    type: 'error.transient',
+    message: 'cannot accept dependency verdict: could not read branches in org/sibling: exit 128: fatal: connection reset',
+  });
 });
 
 it('S-BTN-309 / B-442: dependency waits ignore large unrelated history but need a complete recent PR reading', async () => {
@@ -77,10 +86,42 @@ it('S-BTN-309 / B-442: dependency waits ignore large unrelated history but need 
   await expect(check()).resolves.toBeUndefined();
   expect(pages).toEqual([1, 2]);
   mapped = true;
-  await expect(check()).rejects.toThrow('mapped PR exists in org/home');
+  await expect(check()).rejects.toMatchObject({ type: 'error.contract-output', message: expect.stringContaining('mapped PR exists in org/home') });
   mapped = false;
   allRecent = true;
-  await expect(check()).rejects.toThrow('could not read PRs in org/home');
+  await expect(check()).rejects.toMatchObject({ type: 'error.transient', message: expect.stringContaining('GitHub exceeded the bounded PR list') });
+});
+
+it('B-580: a dependency verdict reads a forge list whose update order is not strict', async () => {
+  // GitHub's sort=updated and the updated_at it answers disagree by minutes; such a list is read.
+  const ask = { checkout: '/test', ticket: { id: 'B-166' } };
+  const sha = 'a'.repeat(40);
+  const at = (ms: number) => new Date(ms).toISOString();
+  const read: PrExec = (cmd, args) => {
+    if (cmd === 'gh') return JSON.stringify([
+      { number: 829, state: 'closed', head: { ref: 'unrelated', sha, repo: { id: 1 } }, base: { repo: { id: 1 } }, updated_at: at(T0 - 30_000) },
+      { number: 830, state: 'closed', head: { ref: 'unrelated', sha, repo: { id: 1 } }, base: { repo: { id: 1 } }, updated_at: at(T0 + 120_000) },
+      { number: 813, state: 'closed', head: { ref: 'unrelated', sha, repo: { id: 1 } }, base: { repo: { id: 1 } }, updated_at: at(T0 - 600_000) },
+    ]);
+    if (args[0] === 'remote') return args.length === 1 ? 'origin' : 'https://github.com/org/home.git';
+    return args[0] === 'rev-parse' ? sha : '';
+  };
+  await expect(verifyNoDependencyWork(ask, dependencyGitState(ask.checkout, read), T0, read)).resolves.toBeUndefined();
+});
+
+it('S-BTN-309 / B-421: a reserved ticket-only proposal does not prevent dependency suspension', async () => {
+  const ask = { checkout: '/test', ticket: { id: 'B-166' } };
+  const head = 'baton-ticket/depends-B-166-10000000-0000-4000-8000-000000000001';
+  const sha = 'a'.repeat(40);
+  const read: PrExec = (cmd, args) => {
+    if (cmd === 'gh') return JSON.stringify([{ number: 42, state: 'open', head: { ref: head, sha, repo: { id: 1 } },
+      base: { repo: { id: 1 } }, updated_at: new Date(T0).toISOString() }]);
+    if (args[0] === 'ls-remote') return `${sha}\trefs/heads/${head}`;
+    if (args[0] === 'remote') return args.length === 1 ? 'origin' : 'https://github.com/org/home.git';
+    return args[0] === 'rev-parse' ? sha : '';
+  };
+  await expect(verifyNoDependencyWork(ask, dependencyGitState(ask.checkout, read), T0, read)).resolves.toBeUndefined();
+  expect(run([ticket('B-166')], [pr({ number: 42, head })])['B-166']).toMatchObject({ station: 'filed', next_leg: 'implement' });
 });
 
 it('S-BTN-64: the shipped course leaves models to the executor, and its agent legs need a class of one', () => {
@@ -89,7 +130,7 @@ it('S-BTN-64: the shipped course leaves models to the executor, and its agent le
   const needs = legNeedsOf(CREATE_PR_COURSE);
   expect(Object.fromEntries(Object.entries(needs).filter(([, n]) => n.length))).toEqual({
     implement: ['inference:codegen-implement'], fix: ['inference:codegen-implement'], merge: ['inference:codegen-implement'],
-    review: ['inference:review'], 'review-resolution': ['inference:review'], archive: ['runner:claim-evidence'],
+    review: ['inference:review'], 'review-resolution': ['inference:review'],
   });
 });
 
@@ -418,7 +459,7 @@ describe('create-pr: the run-tests gate (B-110)', () => {
     expect(out.markers).toEqual([{ ticket: 'A', leg: 'run-tests', ref: sha(2), claim_nonce: 'n2' }]);
   });
 
-  it('S-BTN-230: a PR outside the home is gated by its own CI, never the owner (B-255); skip still waives', () => {
+  it('S-BTN-230: a PR outside the home is gated by its own CI, never the owner (B-255); old skip does not waive', () => {
     // The ticket's PR is in a code repository (B-182's plain-git home): the stub tests the home
     // repository's branch, so the forge's checks on the PR's head are its gate.
     const elsewhere = { repository: 'o/code', url: 'https://github.com/o/code/pull/1' };
@@ -436,16 +477,16 @@ describe('create-pr: the run-tests gate (B-110)', () => {
     expect(onCode(['success', null])).toMatchObject({ next: [{ leg: 'review', state: 'waiting', waiting_on: 'ci' }] });
     expect(onCode([])).toMatchObject({ next: [{ leg: 'review', state: 'waiting', waiting_on: 'ci' }] });
     expect(onCode([]).decisions).toBeUndefined();
-    // The owner's skip, given before, still waives the gate: the round reads the checks as ever.
-    expect(onCode(['failure'], [{ ticket: 'A', decision: 'run-tests-unreachable', answer: 'skip' }]).next).toEqual([{ leg: 'review', state: 'ready', waiting_on: null }]);
+    // An old ticket-wide skip cannot waive a sibling repository’s CI.
+    expect(onCode(['failure'], [{ ticket: 'A', decision: 'run-tests-unreachable', answer: 'skip' }]).next).toEqual([{ leg: 'fix', state: 'ready', waiting_on: null }]);
     // After fix pushed and its CI went green, the round queues at fixed as at pr-open.
     const reviewed = { checks: ['success'], reviews: [{ author: 'r', state: 'CHANGES_REQUESTED' as const, submittedAt: T0, url: verdictRef(T0) }], pushes: [T0 - 1000, T0 + 10], pushedAt: T0 + 10 };
     expect(stationsPr({ tickets: [ticket('A', { repos: ['o/code'] })], facts: [pr({ number: 1, ...reviewed, ...elsewhere })], closed: new Set(), graph, repository: 'o/home', baton: { legs: reviewed.reviews.map(reviewRun) } }).stations.A)
       .toMatchObject({ station: 'fixed', next: [{ leg: 'review', state: 'ready', waiting_on: null }] });
     // Two PRs in the home repository: the stub tests one branch, so the owner is still asked.
     const two = stationsPr({ tickets: [ticket('A')], facts: [pr({ number: 1, head: 'claude/A-1', commits: head }), pr({ number: 2, head: 'claude/A-2', commits: head })], closed: new Set(), graph, repository: 'o/home', baton: { legs: [] } }).stations.A;
-    expect(two.next).toEqual([{ leg: 'run-tests', state: 'waiting', waiting_on: 'owner' }]);
-    expect(two.decisions?.[0]).toMatchObject({ id: 'run-tests-unreachable', question: 'The test gate cannot run on o/home#1, o/home#2 — skip it for this ticket?', options: [{ id: 'skip' }] });
+    expect(two.next).toEqual([{ leg: 'run-tests', state: 'ready', waiting_on: null }]);
+    expect(two.decisions).toBeUndefined();
   });
 
   it('S-BTN-230: a home PR beside a sibling PR passes only when the home marker and the sibling CI are both green (B-255)', () => {
@@ -470,6 +511,23 @@ describe('create-pr: the run-tests gate (B-110)', () => {
     const both = mixed(green, [recorded(2)], ['success']);
     expect(both.next).toEqual([{ leg: 'review', state: 'ready', waiting_on: null }]);
     expect(both.decisions).toBeUndefined();
+  });
+
+  it('S-BTN-230: after decide, multiple home PRs wait for pending sibling CI before offering the gate again', () => {
+    const outside: BatonRecord['outside'] = { sha: null, observed_at: T0, head_accepted_at: null, runner_pushers: null,
+      claim_prs: {}, claim_shas: {}, merge_refs: {}, verdict_refs: {}, positions: { A: {
+        station: 'fixed', changed_at: T0, path: [{ leg: 'implement', reached: 'pr-open' }, { leg: 'decide', reached: 'fixed' }],
+      } } };
+    const place = (checks: (string | null)[]) => stationsPr({
+      tickets: [ticket('A', { repos: ['o/code'] })], facts: [
+        pr({ number: 1 }), pr({ number: 2, head: 'claude/A-2' }),
+        pr({ number: 7, head: 'claude/A-7', repository: 'o/code', checks, url: 'https://github.com/o/code/pull/7' }),
+      ], closed: new Set(), graph, repository: 'o/home', baton: { legs: [], outside },
+    }).stations.A;
+    for (const checks of [[], [null]]) {
+      expect(place(checks).next).toEqual([{ leg: 'run-tests', state: 'waiting', waiting_on: 'ci' }]);
+    }
+    expect(place(['success']).next).toEqual([{ leg: 'run-tests', state: 'ready', waiting_on: null }]);
   });
 
   it('a home PR alone reads exactly as before: its own checks never route to fix (B-255 leaves it be)', () => {
@@ -810,12 +868,26 @@ describe('the implement stub\'s PR verification (B-81)', () => {
     // a PR that holds the checkout's work — it moved past it
     await expect(verifyPrOpen(ask(), at(''))).resolves.toBeUndefined();
     // work the forge lacks: ahead of the PR, or diverged from it — the one query cannot tell, and need not
-    await expect(verifyPrOpen(ask(), at(new Error('no')))).rejects.toThrow(`the checkout’s branch claude/B-81-x is at ${HEAD_B.slice(0, 10)}, but its open PR #7 is at ${HEAD_A.slice(0, 10)} — push the branch: the review reads what is pushed`);
+    await expect(verifyPrOpen(ask(), at(Object.assign(new Error('not an ancestor'), { status: 1 })))).rejects.toThrow(`the checkout’s branch claude/B-81-x is at ${HEAD_B.slice(0, 10)}, but its open PR #7 is at ${HEAD_A.slice(0, 10)} — push the branch: the review reads what is pushed`);
+    await expect(verifyPrOpen(ask(), at(Object.assign(new Error('git failed'), { status: 128, stderr: 'fatal: bad object' }))))
+      .rejects.toMatchObject({ type: 'error.transient', message: 'could not check git ancestry: exit 128: fatal: bad object' });
   });
 
   it('a PR whose head the checkout never saw is compared against nothing: someone else pushed it', async () => {
-    const run = bound({ '': pr(7, 'claude/B-81-x') }, { 'branch --show-current': 'claude/B-81-x', 'rev-parse HEAD': HEAD_B, [`cat-file -e ${HEAD_A}`]: new Error('no such object') }).run;
+    const run = bound({ '': pr(7, 'claude/B-81-x') }, { 'branch --show-current': 'claude/B-81-x', 'rev-parse HEAD': HEAD_B, [`cat-file -e ${HEAD_A}`]: Object.assign(new Error('no such object'), { status: 1 }) }).run;
     await expect(verifyPrOpen(ask(), run)).resolves.toBeUndefined();
+  });
+
+  it.each([
+    ['branch --show-current', 'could not read the checkout branch to verify the open PR'],
+    ['rev-parse HEAD', 'could not read the checkout HEAD to verify the open PR'],
+    [`cat-file -e ${HEAD_A}`, 'could not check whether git knows the PR head'],
+  ])('S-BTN-375: an open home PR does not pass when git cannot run %s', async (command, refusal) => {
+    const { run } = bound({ '': pr(7, 'claude/B-81-x') }, {
+      'branch --show-current': 'claude/B-81-x', 'rev-parse HEAD': HEAD_B,
+      [command]: Object.assign(new Error('git read timed out'), { code: 'ETIMEDOUT' }),
+    });
+    await expect(verifyPrOpen(ask(), run)).rejects.toMatchObject({ type: 'error.transient', message: `${refusal}: ETIMEDOUT: git read timed out` });
   });
 
   it('the repositories a ticket\'s repos: names, resolved as the markdown source resolves them', () => {
@@ -873,6 +945,18 @@ describe('the merge stub\'s merged verification (R-BTN-131)', async () => {
     await expect(verifyPrsMerged(ask({ repositories: ['immediately-run/site'] }), forge({ '': { open: [], merged: [pr(357)] } }))).rejects.toThrow(/cannot verify B-259’s PRs merged — immediately-run\/site \(gh: cannot read immediately-run\/site\) could not be read/);
     await expect(verifyPrsMerged(ask(), () => 'not JSON')).rejects.toThrow(/not valid JSON/);
   });
+
+  it.each([
+    ['fetch', 'could not fetch the default branch for #357'],
+    ['rev-parse', 'could not read FETCH_HEAD for #357'],
+  ])('S-BTN-375: a merged PR does not pass when git cannot run %s', async (command, refusal) => {
+    const answer = forge({ '': { open: [], merged: [pr(357)] } });
+    const run: PrExec = (cmd, args, cwd) => {
+      if (cmd === 'git' && args[0] === command) throw Object.assign(new Error('git failed'), { status: 128, stderr: 'fatal: repository could not be read' });
+      return answer(cmd, args, cwd);
+    };
+    await expect(verifyPrsMerged(ask(), run)).rejects.toMatchObject({ type: 'error.transient', message: `${refusal}: exit 128: fatal: repository could not be read` });
+  });
 });
 
 // B-257 (S-BTN-232): an implement run that answered `delivered` places the ticket at
@@ -920,6 +1004,9 @@ describe('the delivered answer, read and verified (B-257)', () => {
     if (line === 'rev-parse --verify --quiet 8565aa7^{commit}') return `${FULL}\n`;
     if (line === 'rev-parse --verify --quiet deadbee^{commit}') return `${OFF}\n`;
     if (line === `merge-base --is-ancestor ${FULL} refs/remotes/origin/main`) return '';
+    if (line === `merge-base --is-ancestor ${OFF} refs/remotes/origin/main` || line === 'rev-parse --verify --quiet 0000000^{commit}') {
+      throw Object.assign(new Error('git answered no'), { status: 1 });
+    }
     throw new Error(`${cmd} ${line}: not in the fixture`);
   };
 

@@ -12,9 +12,10 @@ laid out across files.</Lede>
 
 ## Reading
 
-1. **Read the section that owns the topic, not the whole spec.** Start from the index
-   (`spec/BATON_SPEC.md`: each section's file, its subsections and the rules each defines, and
-   every id's file), open the owning section's file and follow its ids outward. `npm run spec:impact -- R-BTN-n` lists every
+1. **Read the section that owns the topic, not the whole spec.** Start from the tracked
+   [spec front](../../spec/BATON_SPEC/00-front.md) or generate the local index with
+   `npm run spec:index`. It writes the ignored `spec/BATON_SPEC.md` with each section, subsection
+   and id's file. Open the owning section and follow its ids outward. `npm run spec:impact -- R-BTN-n` lists every
    rule, scenario, gate, decision, live ticket and context page that cites the id.
 2. **The rule is the authority.** A rule's body outranks its one-line Decisions entry, and both
    outrank anything that restates them: a ticket, a context page, the README, a code comment.
@@ -41,6 +42,7 @@ laid out across files.</Lede>
    Retired requirements table, and the code that cites it is cleaned up.
 6. **An amendment reaches every citation.** Run `spec:impact` on the ids and terms the change
    touches, update each place it lists or say why it needs no change, and put that checklist
-   in the PR body. Scenarios and gates that test the rule change in the same PR.
+   in the PR body. Scenarios and gates that test the rule change in the same PR; a scenario is
+   its own file under `spec/scenarios/`, so two amendments never meet in one table.
 7. **Use core's words.** A term is used as [the vocabulary](vocabulary.mdx) defines it; a new
    core word lands on that page in the same PR.

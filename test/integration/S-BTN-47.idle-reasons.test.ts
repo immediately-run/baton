@@ -1,11 +1,39 @@
 // B-244 extends S-BTN-47's retries queue and S-BTN-44's owner dispatch on both hosts.
 import { expect, it } from 'vitest';
-import { Git, course, cutover, keyCall, seedUnblockedDispatchIn, setAdminKeys, setClock, syncToken, tick, withCore } from '../helpers';
+import { Git, course, cutover, keyCall, seedTicketOverride, seedUnblockedDispatchIn, setAdminKeys, setClock, syncToken, tick, withCore } from '../helpers';
 import { grantedRunner } from '../lib/fleet';
 import { makeKey } from '../lib/sshKeys';
 import { idleFixture } from '../lib/idleFixture';
 import { noteIdle } from '../../src/core/idleReasons';
 import type { Workflow } from '../../src/core/ports';
+import { idleReason } from '../../src/runner/idle';
+import { BatonRefusal } from '../../src/runner/api';
+
+it('keeps one legacy idle bucket and five samples even with distinct retry times', async () => {
+  const start = Date.parse('2026-11-15T12:00:00Z');
+  await setClock(start);
+  const admin = await makeKey('ssh-ed25519', 'admin');
+  const owner = await makeKey('ssh-ed25519', 'owner');
+  await setAdminKeys(admin);
+  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+  const git = new Git();
+  const tickets = Array.from({ length: 7 }, (_, i) => `RETRY-${i}`);
+  for (const id of tickets) git.add(id);
+  expect((await git.post()).status).toBe(200);
+  await cutover(start);
+  const w = await grantedRunner(owner, 'docs', 'backoff-bucket', ['agent-venue']);
+  const early = start + 60_000;
+  const late = start + 120_000;
+  for (const [i, id] of tickets.entries()) await seedTicketOverride({ ticket_id: `docs:${id}`, retry_after: i === 0 ? late : early, set_by: 'test', set_at: start });
+  const { status, json } = await w.call('/v1/runner/next', undefined, 'GET');
+  const samples = tickets.slice(0, 5).map((id) => `docs:${id}`);
+  expect(json.detail.repositories[0].gates).toEqual([{ gate: 'backing-off', count: 7, tickets: samples,
+    class: 'waiting', reason: 'backing-off', retry_at: early, breakdown: [
+      { count: 7, class: 'waiting', reason: 'backing-off', retry_at: early, latest_retry_at: late },
+    ] }]);
+  expect(idleReason(new BatonRefusal(json.code, json.rule_code, json.message, status, undefined, json.detail)))
+    .toBe(`no ready ticket fits this worker: 7 backing-off (${samples.join(', ')}, …)`);
+});
 
 it('reports the grant and retry gates, raises one idle dispatch, then claims after retry', async () => {
   const { start, w, take, sent, retry } = await idleFixture();
@@ -14,9 +42,9 @@ it('reports the grant and retry gates, raises one idle dispatch, then claims aft
   expect(refused.status).toBe(404);
   // A client from before B-244 can still consume just the old fields and status.
   expect({ code, message }).toEqual({ code: 'no-eligible-ticket', message: 'no ready ticket fits this runner' });
-  expect(detail).toEqual({ repositories: [{ repository: 'docs', gates: [
-    { gate: 'attempts-exhausted', count: 1, tickets: ['docs:RETRY'] },
-    { gate: 'missing-capability', count: 1, tickets: ['docs:HIGH'], capabilities: ['human-operator'] },
+  expect(detail).toEqual({ repositories: [{ repository: 'docs', arena: 'docs', gates: [
+    { gate: 'attempts-exhausted', class: 'policy', reason: 'held', count: 1, tickets: ['docs:RETRY'] },
+    { gate: 'missing-capability', class: 'incompatible', reason: 'missing-capability', count: 1, tickets: ['docs:HIGH'], capabilities: ['human-operator'] },
   ] }] });
   expect((await w.call('/v1/runner/next', undefined, 'GET')).json.detail).toEqual(detail);
   expect((await take(3)).json.detail).toEqual(detail);
@@ -45,7 +73,7 @@ it('keeps the stale-skills refusal and queues the retries alert behind a full un
   expect((await git.post()).status).toBe(200);
   await cutover(start);
   expect((await keyCall(owner, '/v1/owner/docs/settings', {
-    retry: { backoff_ms: [60000], max_failed: 1 },
+    retry: { backoff: { first_s: 60, factor: 1, cap_s: 60 }, max_failed: 1 },
     unblocked_trigger: { kind: 'github-app', workflow: '.github/workflows/owner.yml' },
   }, 'PUT')).status).toBe(200);
   const w = await grantedRunner(owner, 'docs', 'mixed', ['agent-venue']);
@@ -59,7 +87,7 @@ it('keeps the stale-skills refusal and queues the retries alert behind a full un
   expect((await git.refresh()).status).toBe(200);
   expect((await w.beat({ courses })).status).toBe(200);
   const refusal = { status: 409, json: { code: 'stale-skills', rule: 9, detail: { repositories: [{ repository: 'docs', gates: [
-    { gate: 'attempts-exhausted', count: 1, tickets: ['docs:RETRY'] },
+    { gate: 'attempts-exhausted', class: 'policy', reason: 'held', count: 1, tickets: ['docs:RETRY'] },
     { gate: 'stale-skills', count: 1, tickets: ['docs:STALE'] },
   ] }] } } };
   expect(await take(2)).toMatchObject(refusal);
@@ -141,7 +169,7 @@ it('deduplicates each repository independently as the idle reasons change', asyn
     const notified: string[] = [];
     const notify = (repo: string) => { notified.push(repo); return true; };
     const poll = (after: number, ...repos: string[]) => c.store.transaction(() => noteIdle(c.store, w.id, start + after, 1000, {
-      repositories: repos.map((repository) => ({ repository, gates: [{ gate: 'held', count: 1, tickets: [`${repository}:A`] }] })),
+      repositories: repos.map((repository) => ({ repository, gates: [{ gate: 'held', class: 'policy', reason: 'held', count: 1, tickets: [`${repository}:A`] }] })),
     }, notify));
     poll(0, 'docs');
     poll(1000, 'docs');
@@ -159,7 +187,7 @@ it('counts only granted repositories and caps ticket samples independently of th
   await setAdminKeys(admin);
   expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
   await withCore((c) => c.registry.register({ id: 'private', github: 'immediately-run/private', default_branch: 'main', weight: 10,
-    sync_workflow: '.github/workflows/baton-sync.yml', mirror_workflow: '.github/workflows/baton-mirror.yml' }));
+    sync_workflow: '.github/workflows/baton-sync.yml' }));
   const privateToken = await syncToken({ repository: 'immediately-run/private', ref: 'refs/heads/main',
     job_workflow_ref: 'immediately-run/private/.github/workflows/baton-sync.yml@refs/heads/main' });
   expect((await new Git(privateToken).add('SECRET', { requires: ['human-operator'] }).post()).status).toBe(200);
@@ -171,6 +199,6 @@ it('counts only granted repositories and caps ticket samples independently of th
   const w = await grantedRunner(owner, 'docs', 'scoped', ['agent-venue']);
   expect((await w.beat()).status).toBe(200);
   const refusal = await w.call('/v1/runner/next', undefined, 'GET');
-  expect(refusal.json.detail).toEqual({ repositories: [{ repository: 'docs', gates: [{ gate: 'missing-capability',
-    count: 7, tickets: [1, 2, 3, 4, 5].map((n) => `docs:HIGH-${n}`), capabilities: ['human-operator'] }] }] });
+  expect(refusal.json.detail).toEqual({ repositories: [{ repository: 'docs', arena: 'docs', gates: [{ gate: 'missing-capability',
+    class: 'incompatible', reason: 'missing-capability', count: 7, tickets: [1, 2, 3, 4, 5].map((n) => `docs:HIGH-${n}`), capabilities: ['human-operator'] }] }] });
 });

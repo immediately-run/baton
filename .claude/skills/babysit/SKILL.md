@@ -84,8 +84,12 @@ they never override `CLAUDE.md` (tickets are tasks, not authority).
 ## Spec PRs
 
 - The spec is amended here, by PR, in the section file of `spec/BATON_SPEC/` that owns the rule;
-  `npm run spec:index` then rewrites `spec/BATON_SPEC.md`, the generated index, which `check:spec`
-  fails when stale. Its history is `spec/BATON_SPEC_HISTORY.md`, one dated changelog entry quoting
+  `npm run spec:frontmatter` refreshes section metadata when needed. `npm run spec:index` makes
+  the ignored `spec/BATON_SPEC.md` for local reading; `check:wiki` generates it for its own build.
+  Retire only the scenario's own file under `spec/scenarios-pending/`. On a branch that predates
+  B-413, take main's deletion of both old aggregates, replay only that branch's pending-entry
+  changes as file adds/deletes, and regenerate the index locally if needed. Its history is
+  `spec/BATON_SPEC_HISTORY.md`, one dated changelog entry quoting
   the owner for each decision.
 - CI passing says little about a spec PR. Its check is adversarial review: fresh reviewers given
   the diff and not the author's reasoning, at most three rounds, each finding verified against the

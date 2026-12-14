@@ -1,0 +1,13 @@
+---
+title: B-391 review round 2
+description: The removed-leg finding on the stale self-loop end and its disposition.
+---
+
+[Baton #630](https://github.com/immediately-run/baton/pull/630) was reviewed at `e142335f`
+([review](https://github.com/immediately-run/baton/pull/630#pullrequestreview-6181009109)).
+The verdict was changes.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: removing the running leg after close strands the claim](https://github.com/immediately-run/baton/pull/630#discussion_r4793460399) | Fixed: Baton refuses the stale loop as `off-graph`; the runner settles it as `released:course-changed`. Both hosts verify release without a recorded finish or failed attempt. The Node runner verifies the race after a git close, the hand-off and slot reuse. |
+| [Should-fix: §9.4 describes the current `from` rather than the run's departure](https://github.com/immediately-run/baton/pull/630#discussion_r4793460410) | Fixed: §9.4 now refers to the running leg's departure station and cites R-BTN-71. |

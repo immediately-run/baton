@@ -1,3 +1,6 @@
+import questionSources from './0176_question_sources.sql';
+import ownerConditions from './0178_owner_conditions.sql';
+import runRestarts from './0179_run_restarts.sql';
 import { DROP_TIERS_MIGRATION } from '../core/deprecated';
 import dropTiers from './0142_drop_tiers.sql';
 // The numbered schema migrations, applied in order before the object serves (BATON_SPEC §3).
@@ -73,6 +76,28 @@ import noProgress from './0164_no_progress.sql';
 import reviewQuestions from './0165_review_questions.sql';
 import syncBackstop from './0166_sync_backstop.sql';
 import retireRegression from './0167_retire_regression.sql';
+import queueCandidateFacts from './0168_queue_candidate_facts.sql';
+import snapshotPosters from './0169_snapshot_posters.sql';
+import executorReady from './0171_executor_ready.sql';
+import retireCheckSettings from './0174_retire_check_settings.sql';
+import retireResourceBlocks from './0170_retire_resource_blocks.sql';
+import attestationBlocks from './0172_attestation_blocks.sql';
+import pendingWorkWrites from './0173_pending_work_writes.sql';
+import retryConditions from './0175_retry_conditions.sql';
+import syncAttestationParts from './0177_sync_attestation_parts.sql';
+import sessionJoin from './0182_session_join.sql';
+import hardwareEnrollment from './0183_hardware_enrollment.sql';
+import dropCourseMetadata from './0191_drop_course_metadata.sql';
+import queueHealthReport from './0186_queue_health_report.sql';
+import dropPolicyPins from './0188_drop_policy_pins.sql';
+import runnerProtocol from './0189_runner_protocol.sql';
+import arenaCapabilityTypes from './0190_arena_capability_types.sql';
+import batonPositions from './0194_baton_positions.sql';
+import coordinatedClosure from './0192_coordinated_closure.sql';
+import retryBackoff from './0195_retry_backoff.sql';
+import policyProjection from './0199_policy_projection.sql';
+import { graphOf } from '../core/graph';
+import forgeNotifications from './0181_forge_notifications.sql';
 import eventLookups from './0049_event_lookups.sql';
 import alarmIndexes from './0052_alarm_indexes.sql';
 import retention from './0053_retention.sql';
@@ -302,9 +327,63 @@ export const MIGRATIONS: Migration[] = [
   { id: 165, sql: reviewQuestions },
   { id: 166, sql: syncBackstop },
   { id: 167, sql: retireRegression },
+  { id: 168, sql: queueCandidateFacts },
+  { id: 169, sql: snapshotPosters },
+  { id: 170, sql: retireResourceBlocks, backfill: (store, _random, now) => {
+    // Close resource-only notices at the migration clock; keep mixed notices open with
+    // their remaining codes. Do not rewrite the detail of closed history.
+    store.exec(`WITH live(id, codes) AS MATERIALIZED (
+      SELECT c.id, (SELECT json_group_array(json(d.value)) FROM json_each(c.detail_json, '$.codes') AS d
+        WHERE d.value->>'code' <> 'resource')
+      FROM conditions c WHERE c.outcome = 'open' AND c.type IN ('baton.unclaimable', 'baton.runner-starved')
+        AND EXISTS (SELECT 1 FROM json_each(c.detail_json, '$.codes') AS d WHERE d.value->>'code' = 'resource')
+    )
+    UPDATE conditions AS c SET
+      detail_json = CASE WHEN live.codes = '[]' THEN c.detail_json ELSE json_set(c.detail_json, '$.codes', json(live.codes)) END,
+      outcome = CASE WHEN live.codes = '[]' THEN 'closed' ELSE c.outcome END,
+      closed_at = CASE WHEN live.codes = '[]' THEN ? ELSE c.closed_at END,
+      closed_how = CASE WHEN live.codes = '[]' THEN 'cause-ended' ELSE c.closed_how END
+    FROM live WHERE c.id = live.id`, now());
+  } },
+  { id: 171, sql: executorReady },
+  { id: 175, sql: retryConditions },
+  { id: 178, sql: ownerConditions },
   { id: 86, sql: registrationTokens, backfill: (store, _random, now) => {
     const at = now();
     store.exec(`UPDATE credentials SET expires_at = ?, last_used_at = ?
       WHERE kind = 'runner' AND revoked_at IS NULL AND public_key GLOB 'bak_* sha256:*'`, at + 90 * DAY_MS, at);
   } },
+  { id: 174, sql: retireCheckSettings },
+  { id: 176, sql: questionSources },
+  { id: 177, sql: syncAttestationParts },
+  { id: 179, sql: runRestarts },
+  { id: 181, sql: forgeNotifications },
+  { id: 182, sql: sessionJoin },
+  // B-452 extends the condition-aware ticket_blocks installed by 0178.
+  { id: 172, sql: attestationBlocks },
+  { id: 173, sql: pendingWorkWrites },
+  { id: 183, sql: hardwareEnrollment },
+  { id: 186, sql: queueHealthReport, backfill: (store, _random, now) => {
+    store.exec(`UPDATE conditions SET outcome = 'closed', closed_at = ?, closed_how = 'cause-ended'
+      WHERE outcome = 'open' AND type IN ('baton.' || 'unclaimable', 'baton.' || 'runner-starved', 'baton.' || 'no-runner', 'baton.' || 'capability-missing')`, now());
+  } },
+  { id: 188, sql: dropPolicyPins },
+  { id: 189, sql: runnerProtocol },
+  { id: 190, sql: arenaCapabilityTypes },
+  { id: 191, sql: dropCourseMetadata },
+  { id: 192, sql: coordinatedClosure },
+  { id: 194, sql: batonPositions, backfill: (store) => {
+    for (const { repository_id, id, course_json } of store.exec<{ repository_id: string; id: string; course_json: string }>(
+      'SELECT repository_id, id, course_json FROM courses').toArray()) {
+      const g = graphOf(JSON.parse(course_json));
+      for (const [station, distance] of g.toEnd) {
+        store.exec(`UPDATE ticket_stations SET to_end = ? WHERE repository_id = ? AND station = ? AND to_end <> ?
+          AND ticket_id IN (SELECT id FROM tickets WHERE repository_id = ? AND course_id = ?)`,
+        distance, repository_id, station, distance, repository_id, id);
+      }
+    }
+  } },
+  // Owner-state import compares MAX(id); the retry JSON format needs its own schema version.
+  { id: 195, sql: retryBackoff },
+  { id: 199, sql: policyProjection },
 ];

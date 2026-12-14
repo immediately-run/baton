@@ -35,7 +35,7 @@ export function rulesConfig(check: { rules?: unknown } | undefined): RulesConfig
   return { prefix: str(r.prefix) ?? RULES_DEFAULTS.prefix, history: str(r.history) ?? RULES_DEFAULTS.history };
 }
 
-const esc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+export const esc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** One dated entry of the history's changelog: `- **YYYY-MM-DD — title.** …` (a range,
  *  `YYYY-MM-DD to YYYY-MM-DD — …`, is dated by its last day), to the next entry or heading. The
@@ -275,15 +275,16 @@ export function atOrAbove(id: string, from: { prefix: string; n: number }): bool
   return !!m && m[1] === from.prefix && Number(m[2]) >= from.n;
 }
 
-/** Why a live ticket is not judged by the sections check at all, or null (R-BTN-74): a project page
- *  (`kind: project`) builds nothing; a request ticket (`tags: [request]`, as `baton ticket
+/** Why a live ticket is not judged by the sections check at all, or null (R-BTN-74): a page (any
+ *  `page`, Dibber's R-DIB-1, or the older `kind: project`, B-482) builds nothing; a request ticket (`tags: [request]`, as `baton ticket
  *  request` writes it) is one sentence its course's legs turn into the work's own tickets; and a
  *  ticket the runner writes for a condition (`handles:`, R-BTN-161) or a call (`called_by:`,
  *  R-BTN-165) carries the leg's subject and body, written by machine, not by a filer. A child a
  *  filing leg writes (`parent:` alone) is the work's own ticket and is judged like any other. */
-export function sectionsExempt(fm: Record<string, unknown> | null): 'project' | 'request' | 'handler' | 'call' | null {
+export function sectionsExempt(fm: Record<string, unknown> | null): 'project' | 'page' | 'request' | 'handler' | 'call' | null {
   if (!fm) return null;
-  if (fm.kind === 'project') return 'project';
+  if (fm.page === 'project' || fm.kind === 'project') return 'project';
+  if (fm.page != null) return 'page';
   if (fm.handles != null) return 'handler';
   if (fm.called_by != null) return 'call';
   const tags = Array.isArray(fm.tags) ? fm.tags : typeof fm.tags === 'string' ? fm.tags.replace(/^\[|\]$/g, '').split(',') : [];

@@ -8,7 +8,7 @@ repos:
   - baton
 tags:
   - roadmap-item
-order: 1113
+order: 5
 description: "Revises B-110's gate: run-tests runs after implement, before the first review round, and again before merge, on the head that lands (after review approves or the owner answers `merge`). A fix goes straight to the next review round, whose CI wait still applies. The gate's red route to fix and its 30-run budget stay."
 topics:
   - baton
@@ -17,13 +17,13 @@ prs: []
 depends_on: []
 ---
 
-**Brief:** the owner, 2026-11-30 (in a Claude Code session, after the analysis below): "Unit test execution must happen prior to merge, but … it doesn't have to happen for every single iteration of the fix review loop." This revises the owner's own 2026-10-24 decision in [B-110](B-110.mdx) ("a deterministic run-tests leg before every review round").
+**Brief:** the owner, 2026-11-30 (in a Claude Code session, after the analysis below): "Unit test execution must happen prior to merge, but … it doesn't have to happen for every single iteration of the fix review loop." This revises the owner's own 2026-10-24 decision in [B-110](archive/B-110.mdx) ("a deterministic run-tests leg before every review round").
 
 **Spec:** [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8), the standard courses), and `docs/standard-courses.mdx`, *`create-pr`'s test gate and its owner round*.
 
 **Depends on:** none.
 
-**Related:** [B-364](B-364.mdx) (run-tests tests the PR merged with the default branch, which is what the pre-merge gate should test), [B-412](B-412.mdx) (one rerun of a red gate on the same head).
+**Related:** [B-364](archive/B-364.mdx) (run-tests tests the PR merged with the default branch, which is what the pre-merge gate should test), [B-412](B-412.mdx) (one rerun of a red gate on the same head).
 
 ### What is wrong today
 
@@ -33,7 +33,7 @@ Between 2026-10-26 and 2026-11-29, `run-tests` ran 188 times on the 58 tickets t
 
 1. **The gate's two places.**
    - **Before the first review:** after `implement` reaches `pr-open`, `run-tests` runs as today. Green → `review`, red → `fix`.
-   - **Before merge:** when a review round approves (`reviewed`, verdict `approve`), or the owner answers `merge` to a `review-rounds-<n>` adjudication (`adjudicated`), `run-tests` runs on the head that would land. Green → `merge`. Red → `fix`, and the ticket goes round again: the next review round, then this gate.
+   - **Before merge:** when a review round approves (`reviewed`, verdict `approve`), or the owner answers `accept` on `decide` (`adjudicated`), `run-tests` runs on the head that would land. Green → `merge`. Red → `fix`, and the ticket goes round again: the next review round, then this gate.
 2. **A fix goes straight to review.** `fix` (from `reviewed` or after a red gate) reaches `fixed`, and `review` is next, waiting on `ci` as a round does today. No `run-tests` between them.
 3. **`merge` needs a green gate on its head.** The merge leg checks for a green `run-tests` record on the exact head it merges (Baton's record of that claim's run, as the gate's marker counts today). It refuses with no green gate on that head, or a newer push since. A merge done by hand outside Baton is not gated by this. The forge's own checks still are.
 4. **The fix leg runs what it touched.** `legs/fix.md` asks the agent to run the tests covering the code it changed before it pushes, with the full suite left to CI and the gate. This is guidance, not a gate.
@@ -47,7 +47,7 @@ Between 2026-10-26 and 2026-11-29, `run-tests` ran 188 times on the 58 tickets t
 
 ### Exit criteria
 
-- Course graph tests: `implement` → `run-tests` → `review`; `fix` → `review` with no `run-tests`; `review` `approve` → `run-tests` → `merge`; owner `merge` at `adjudicated` → `run-tests` → `merge`; a red gate before merge → `fix` → `review`.
+- Course graph tests: `implement` → `run-tests` → `review`; `fix` → `review` with no `run-tests`; `review` `approve` → `run-tests` → `merge`; owner `accept` at `adjudicated` → `run-tests` → `merge`; a red gate before merge → `fix` → `review`.
 - A test: `merge` refuses on a head with no green gate record, and on a head pushed after the green run.
 - `baton repo init --check --course create-pr` reports no drift; `npm test`, `npm run typecheck`, `npm run spec:index` and `npm run check:wiki` green; each behaviour change names its scenario.
 
@@ -63,3 +63,5 @@ No new input. The gate's record stays Baton's own record of a claim's run, as to
 ## Status
 
 _filed 2026-11-30. The id is the next free number by the scan: this session has no key for `tickets next`._
+
+_(2026-12-06: rules re-read: R-BTN-131)_

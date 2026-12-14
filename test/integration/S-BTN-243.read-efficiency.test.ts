@@ -7,27 +7,36 @@ import {
   setAdminKeys, setClock, tick, ticket, webhookCall, withCore, clearTicketRequirements, setTicketRankIn, seedClaim, seedMessage,
   seedTicketOverride, seedTicketOverrideIn, setCourseLegCapabilities, setCredentialAllowedCapabilities, putRunnerGrant,
   setCoursePersonLegs, setCredentialCreatedBy, revokeRunnerGrants, removeRunnerCapability, revokeCredentialIn, seedHistoricalChainRuns,
-  seedCapabilityCapacity, seedInstanceServes, seedInstanceState, seedPolicyFloor, seedResource, seedResourceInstance, seedTicketBlock,
+  seedCapabilityCapacity, seedPolicyFloor, seedHistoricalFixRuns,
 } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
+
+// The rows one poll, claim or recommendation may read. The owner raised it from 300 to 320 on
+// 2026-12-11: main read 284-298 for a cold 50-expedited claim, so any change adding a read failed
+// (#801 at 301, #696 at 305). R-BTN-87's budgets are unchanged; this is the test's own bound.
+const ROWS_READ_BOUND = 320;
 
 const T0 = Date.parse('2026-11-19T12:00:00Z');
 beforeEach(() => setClock(T0));
 type Entry = { sql: string; params: unknown[]; cursor: { rowsRead?: number; rowsWritten?: number } };
 async function measure<T>(fn: () => Promise<T>) {
-  const log: Entry[] = [];
+  const entries: Entry[] = [];
   let restore: () => void = () => {};
   await withCore((c) => {
     const original = c.store.exec;
     c.store.exec = ((sql: string, ...params: unknown[]) => {
       const cursor = original.call(c.store, sql, ...params);
-      log.push({ sql, params, cursor });
+      entries.push({ sql, params, cursor });
       return cursor;
     }) as typeof original;
     restore = () => { c.store.exec = original; };
   });
   try {
     const value = await fn();
+    // Workerd's partially consumed cursors can only report counts inside the DO.
+    const log: Entry[] = await withCore(() => entries.map(({ sql, params, cursor }) => ({
+      sql, params, cursor: { rowsRead: cursor.rowsRead, rowsWritten: cursor.rowsWritten },
+    })));
     return { value, log, read: log.reduce((n, e) => n + (e.cursor.rowsRead ?? 0), 0), written: log.reduce((n, e) => n + (e.cursor.rowsWritten ?? 0), 0) };
   } finally { restore(); }
 }
@@ -37,6 +46,13 @@ const observedCode = (ticketId: string) => rows(`SELECT d.value->>'code' AS code
 const sameProjection = async () => {
   expect(await rows('SELECT * FROM ready_ticket_source EXCEPT SELECT * FROM ready_tickets')).toEqual([]);
   expect(await rows('SELECT * FROM ready_tickets EXCEPT SELECT * FROM ready_ticket_source')).toEqual([]);
+  const packed = `SELECT f.value->>'ticket_id', f.value->>'repository_id', f.value->>'course_id', f.value->>'leg',
+    f.value->>'$.candidate.expedite', f.value->>'$.candidate.to_end', f.value->>'$.candidate.rank',
+    f.value->>'$.candidate.ready_since', f.value->>'retry_after', f.value->>'last_end_observation',
+    f.value->>'$.candidate.required_caps'
+    FROM queue_observation_pages p, json_each(p.payload) f WHERE json_type(f.value, '$.candidate') = 'object'`;
+  expect(await rows(`${packed} EXCEPT SELECT * FROM ready_tickets`)).toEqual([]);
+  expect(await rows(`SELECT * FROM ready_tickets EXCEPT ${packed}`)).toEqual([]);
 };
 
 async function busyBoard() {
@@ -68,6 +84,7 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
       .add('RUNNER', { requires: ['runner:demo'] }).add('MISSES', { requires: ['key:other'] });
     expect((await git.post()).status).toBe(200);
     await cutover();
+    await sameProjection();
     const w = await register('vm-a', { capabilities: ['key:one', 'runner:demo'] });
     const agreement = async (ids: string[]) => {
       await withCore((c) => {
@@ -172,8 +189,8 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
       }
     }
     if (HOST === 'cloudflare') {
-      expect(rec.read, 'recommendations rows_read').toBeLessThanOrEqual(300);
-      expect(claim.read, 'claim rows_read').toBeLessThanOrEqual(300);
+      expect(rec.read, 'recommendations rows_read').toBeLessThanOrEqual(ROWS_READ_BOUND);
+      expect(claim.read, 'claim rows_read').toBeLessThanOrEqual(ROWS_READ_BOUND);
       expect(webhook.read, 'push rows_read').toBeLessThan(50);
     }
   });
@@ -218,15 +235,15 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
     await seedHistoricalChainRuns(past.id, 'docs:T-180', 'old-179');
     const claim = await measure(() => claimItem('vm-a', idle.secret));
     expect(claim.value).toMatchObject({ status: 200, json: { ticket_id: 'docs:T-1' } });
-    if (HOST === 'cloudflare') expect(claim.read, 'history-populated claim rows_read').toBeLessThanOrEqual(300);
+    if (HOST === 'cloudflare') expect(claim.read, 'history-populated claim rows_read').toBeLessThanOrEqual(ROWS_READ_BOUND);
 
     await setClock(now + 14 * 60_000);
     expect((await beat('vm-a', idle.secret)).status).toBe(200);
     await setClock(now + 15 * 60_000);
     await tick();
-    const reports = await withCore((c) => c.conditions.list('docs', { open: true, type: 'baton' }).conditions);
-    expect(reports.filter((n) => n.type === 'baton.unclaimable')).toMatchObject([
-      { ticket_id: 'docs:T-180', detail: { codes: [{ code: 'chain', count: 1 }] } },
+    const report = await withCore((c) => c.queueHealth.report('docs', c.now(), []));
+    expect(report.legs.filter((leg) => leg.codes.length)).toMatchObject([
+      { ticket_id: 'docs:T-180', codes: [{ code: 'chain', count: 1 }] },
     ]);
   });
 
@@ -244,7 +261,7 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
 
     const claim = await measure(() => claimItem('vm-a', idle.secret));
     expect(claim.value).toMatchObject({ status: 200, json: { ticket_id: 'docs:T-1' } });
-    if (HOST === 'cloudflare') expect(claim.read, 'seat-limited claim rows_read').toBeLessThanOrEqual(300);
+    if (HOST === 'cloudflare') expect(claim.read, 'seat-limited claim rows_read').toBeLessThanOrEqual(ROWS_READ_BOUND);
 
     // The later leg passed at claim time, before T-1 took the last free seat.
     expect(await observedCode('docs:T-180')).toEqual([{ code: null }]);
@@ -253,61 +270,24 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
       .toMatchObject({ json: { code: 'capacity-full', capability: 'authentication' } });
   });
 
-  it('samples a resource-dependent queue within the cold claim read budget', async () => {
-    const now = Date.now() + 3_600_000;
-    await setClock(now);
+  it('reads only refused ticket IDs for queue evidence on a successful preferred claim', async () => {
+    await setClock(Date.now() + 3_600_000);
     const { git, idle } = await busyBoard();
-    for (const name of ['llm:any', 'llm:limited']) await seedResource({ name, scope: 'service', detail_schema: '{}' });
-    for (let i = 1; i <= 180; i++) {
-      git.add(`T-${i}`, { rank: i }, placed('filed', [], [['implement', 'ready']], {
-        next: [{ leg: 'implement', state: 'ready', needs: [i === 180 ? 'llm:limited' : 'llm:any'] }],
-      }));
-    }
+    git.add('FITS').place('FITS', placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
     expect((await git.post()).status).toBe(200);
-    // Both sources of advice count: a stored fleet block, and current instance state
-    // even when the fleet has not written a block for that leg.
-    await seedTicketBlock({ repository_id: 'docs', ticket_id: 'docs:T-178', leg: 'implement', kind: 'resource', ref: 'llm:any', since: now });
-    await seedInstanceState({ instance: 'llm:limited', state: 'unavailable', changed_at: now });
-    const claim = await measure(() => claimItem('vm-a', idle.secret));
-    expect(claim.value).toMatchObject({ status: 200, json: { ticket_id: 'docs:T-1' } });
-    if (HOST === 'cloudflare') expect(claim.read, 'resource-dependent claim rows_read').toBeLessThanOrEqual(300);
-    expect(await observedCode('docs:T-178')).toEqual([{ code: 'resource' }]);
-    expect(await observedCode('docs:T-179')).toEqual([{ code: null }]);
-    expect(await observedCode('docs:T-180')).toEqual([{ code: 'resource' }]);
-  });
-
-  it.each(['llm:other', 'llm:limited'])('samples only the repository’s own inventory within the cold claim read budget (40 foreign accounts serving %s)', async (foreign) => {
-    const now = Date.now() + 3_600_000;
-    await setClock(now);
-    const { git, idle } = await busyBoard();
-    for (const name of ['llm:limited', 'llm:shared', 'llm:other']) {
-      await seedResource({ name, scope: 'account', detail_schema: '{}' });
-    }
-    const account = async (name: string, repo: string, resource: string, state?: string) => {
-      await seedResourceInstance({ name, repositories: JSON.stringify([repo]) });
-      await seedInstanceServes({ instance: name, resource });
-      if (state) await seedInstanceState({ instance: name, state, changed_at: now });
-    };
-    for (let i = 0; i < 40; i++) await account(`other-${i}`, 'baton', foreign, 'available');
-    await account('down', 'docs', 'llm:limited');
-    await account('foreign', 'baton', 'llm:limited', 'available');
-    await seedInstanceServes({ instance: 'down', resource: 'llm:shared' });
-    await account('unknown', 'docs', 'llm:shared');
-    for (let i = 1; i <= 180; i++) {
-      const needs = i === 180 ? ['llm:limited'] : i === 179 ? ['llm:shared'] : [];
-      git.add(`T-${i}`, { rank: i }, placed('filed', [], [['implement', 'ready']], {
-        next: [{ leg: 'implement', state: 'ready', needs }],
-      }));
-    }
-    expect((await git.post()).status).toBe(200);
-    // Isolate the instance-state advice from the stored fleet advice.
-    await seedInstanceState({ instance: 'down', state: 'unavailable', changed_at: now });
-
-    const claim = await measure(() => claimItem('vm-a', idle.secret));
-    expect(claim.value).toMatchObject({ status: 200, json: { ticket_id: 'docs:T-1' } });
-    if (HOST === 'cloudflare') expect(claim.read, 'populated resource inventory claim rows_read').toBeLessThanOrEqual(300);
-    expect(await observedCode('docs:T-179')).toEqual([{ code: null }]);
-    expect(await observedCode('docs:T-180')).toEqual([{ code: 'resource' }]);
+    const claim = await measure(() => claimItem('vm-a', idle.secret, { prefer: [
+      { ticket_id: 'docs:T-180' }, { ticket_id: 'docs:FITS' }, { ticket_id: 'docs:T-179' },
+    ] }));
+    expect(claim.value).toMatchObject({ status: 200, json: { ticket_id: 'docs:FITS' } });
+    const reads = claim.log.filter((q) => q.sql.includes('FROM observed_queue'));
+    expect(reads).toHaveLength(1);
+    const [read] = reads;
+    expect(read.params.at(-1)).toBe(JSON.stringify(['docs:T-180']));
+    const plan = await rows<{ detail: string }>(`EXPLAIN QUERY PLAN ${read.sql}`, ...read.params);
+    expect(plan.map((p) => p.detail)).toEqual(expect.arrayContaining([expect.stringMatching(/SEARCH t USING .*\(id=\?\)/)]));
+    if (HOST === 'cloudflare') expect(read.cursor.rowsRead).toBeLessThan(30);
+    expect(await observedCode('docs:T-180')).toEqual([{ code: 'missing-capability' }]);
+    expect(await observedCode('docs:T-179')).toEqual([]);
   });
 
   it.each([false, true])('samples a floored tenant within budget (ticket reaches the floor: %s)', async (reachesFloor) => {
@@ -325,7 +305,7 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
     await seedPolicyFloor({ repository_id: 'baton', name: 'floor', guarantees: '["human-gates-hardware"]', remove_by: 'human', added_by: 'test', added_at: now });
     const claim = await measure(() => claimItem('vm-a', idle.secret));
     expect(claim.value).toMatchObject({ status: 200, json: { ticket_id: 'docs:T-1' } });
-    if (HOST === 'cloudflare') expect(claim.read, 'floored tenant claim rows_read').toBeLessThanOrEqual(300);
+    if (HOST === 'cloudflare') expect(claim.read, 'floored tenant claim rows_read').toBeLessThanOrEqual(ROWS_READ_BOUND);
     expect(await observedCode('docs:T-180')).toEqual([{ code: reachesFloor ? 'floor-broken' : null }]);
   });
 
@@ -352,8 +332,79 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
     const claim = await measure(() => claimItem('vm-a', idle.secret));
     expect(claim.value).toMatchObject({ status: 200, json: { ticket_id: 'docs:T-1' } });
     if (HOST === 'cloudflare') {
-      expect(read.read, 'full lane recommendation rows_read').toBeLessThanOrEqual(300);
-      expect(claim.read, 'full lane claim rows_read').toBeLessThanOrEqual(300);
+      expect(read.read, 'full lane recommendation rows_read').toBeLessThanOrEqual(ROWS_READ_BOUND);
+      expect(claim.read, 'full lane claim rows_read').toBeLessThanOrEqual(ROWS_READ_BOUND);
+    }
+  });
+
+  it.each([
+    { expedited: 49, blocked: [1], winner: 2 },
+    { expedited: 50, blocked: [], winner: 131 },
+    { expedited: 50, blocked: [180], winner: 1 },
+    { expedited: 50, blocked: [180, 1], winner: 2 },
+    { expedited: 50, blocked: [180, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10], winner: 11 },
+    { expedited: 50, blocked: [180, ...Array.from({ length: 20 }, (_, i) => i + 1)], winner: 21 },
+    { expedited: 50, blocked: [180, ...Array.from({ length: 49 }, (_, i) => i + 1)], winner: 50 },
+    { expedited: 50, blocked: [180, ...Array.from({ length: 50 }, (_, i) => i + 1)], winner: 51 },
+    { expedited: 50, blocked: [180, ...Array.from({ length: 130 }, (_, i) => i + 1)], winner: 131 },
+    { expedited: 100, blocked: [130], winner: 81 },
+    { expedited: 51, blocked: [131, ...Array.from({ length: 49 }, (_, i) => i + 1)], expires: 130, winner: 50 },
+  ])('S-BTN-243: cold full-lane claim matches the 50-result reference ($expedited expedited, chain exclusions $blocked)', async ({ expedited, blocked, winner, expires }) => {
+    const now = Date.now() + 3_600_000;
+    await setClock(now);
+    const { git, idle } = await busyBoard();
+    git.registry = [course(4, 3, { course: { ...roadmap, legs: { ...roadmap.legs,
+      implement: { ...roadmap.legs.implement, no_chain_from: ['fix'] },
+    } } })];
+    for (let i = 1; i <= 180; i++) {
+      git.add(`T-${i}`, { rank: i, expedite: i > 180 - expedited });
+    }
+    git.add('HOLD-1', { expedite: true }).add('HOLD-2', { expedite: true });
+    expect((await git.post()).status).toBe(200);
+    // Chain exclusions, unlike bars, still occupy a slot in the first candidate page.
+    if (blocked.length) {
+      const past = await register('vm-a', { session_name: 'previous' });
+      await seedHistoricalFixRuns(past.id, blocked.map((rank) => `docs:T-${rank}`));
+    }
+    for (const [cred, id] of [['mac', 'HOLD-1'], ['test', 'HOLD-2']] as const) {
+      const holder = await register(cred);
+      expect(await claimItem(cred, holder.secret, { ticket_id: `docs:${id}` })).toMatchObject({ status: 200 });
+    }
+    if (expires) await seedTicketOverride({ ticket_id: `docs:T-${expires}`, hold: 0, retry_after: now + 1, set_by: 'test', set_at: now });
+    const expected = `docs:T-${winner}`;
+    await withCore((c) => { c.claims.reference = true; });
+    try {
+      // Reference /next uses the same 50-result selection as a reference automatic claim,
+      // without changing the queue or memoizing a successful claim.
+      const reference = await runnerCall('/v1/runner/next', { secret: idle.secret });
+      expect(reference.status).toBe(200);
+      expect(await reference.json()).toMatchObject({ ticket_id: expected });
+    } finally { await withCore((c) => { c.claims.reference = false; }); }
+
+    let advanceCount = 0;
+    const restore = expires ? await withCore((c) => {
+      const { candidates } = c.claims;
+      const originalClock = c.now;
+      c.claims.candidates = (...args) => {
+        const page = candidates.call(c.claims, ...args);
+        if (args[1] === 0 && advanceCount++ === 0) {
+          expect(page).toHaveLength(50);
+          expect(page.at(-1)?.id).toBe('docs:T-180');
+          // T-130 is now ready, but sorts before the tail of the page already read.
+          c.now = () => now + 1;
+        }
+        return page;
+      };
+      return () => { c.claims.candidates = candidates; c.now = originalClock; };
+    }) : undefined;
+    const claim = await (async () => {
+      try { return await measure(() => claimItem('vm-a', idle.secret)); }
+      finally { if (restore) await withCore(restore); }
+    })();
+    if (expires) expect(advanceCount).toBe(1);
+    expect(claim.value).toMatchObject({ status: 200, json: { ticket_id: expected } });
+    if (HOST === 'cloudflare' && (expedited === 50 || expires)) {
+      expect(claim.read, '50-expedited cold claim rows_read').toBeLessThanOrEqual(ROWS_READ_BOUND);
     }
   });
 
@@ -409,14 +460,17 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
     expect(plan.some((p) => p.detail.includes('TEMP B-TREE'))).toBe(false);
     if (HOST === 'cloudflare') {
       // Includes the observation response's mandatory 181 ticket versions, not just board POST.
-      expect(rec.read, 'no-match recommendation rows_read').toBeLessThanOrEqual(300);
+      expect(rec.read, 'no-match recommendation rows_read').toBeLessThanOrEqual(ROWS_READ_BOUND);
       // Cold refusals now explain the whole visible ready set (181 legs), not just the indexed
       // candidates. The warm budget still guards against re-reading any of that set per beat.
       expect(cold.read).toBeLessThan(2900);
       expect(indexed.cursor.rowsRead, 'candidate query rows_read').toBeLessThanOrEqual(200);
       expect(warm.read).toBeLessThan(60);
       expect(sync.read).toBeLessThan(350);
-      expect(sync.written).toBeLessThan(20);
+      // R-BTN-102 adds one audit event (and its indexes) even for an identical post.
+      const audit = sync.log.filter((e) => e.params[1] === 'snapshot-accepted' && e.params[2] === 'sync');
+      expect(audit).toHaveLength(1);
+      expect(sync.written - (audit[0].cursor.rowsWritten ?? 0)).toBeLessThan(20);
       expect(sync.log.some((e) => e.sql.includes('FROM tickets t LEFT JOIN ticket_stations'))).toBe(false);
     }
     // A declaration change is relevant even when the board has not moved.

@@ -1,10 +1,12 @@
 ---
 title: "Proposal — hardening, for when Baton runs unattended"
-description: "A list, not a design: security measures the owner parked on 2026-11-26 until Baton runs without daily intervention — each a weakness a review found in a current proposal, what it would take to close it, and why it waits."
+description: "A list, not a design: security measures the owner parked (from 2026-11-26) until Baton runs without daily intervention — each a weakness a review found in a current proposal or deployment, what it would take to close it, and why it waits."
 ---
 # Proposal — hardening, for when Baton runs unattended
 
-**Status:** a list, not built and not scheduled. The owner, 2026-11-26: it is premature to nail
+**Status:** unscheduled
+
+A list, not a design. The owner, 2026-11-26: it is premature to nail
 down these measures "before baton really works — runners need intervention multiple times a day
 still". Each entry below is a weakness an adversarial review found in a current proposal, which
 that proposal states as an accepted risk; it waits here until the measure is worth its cost. An
@@ -12,7 +14,7 @@ entry moves into its proposal, or into BATON_SPEC, when the owner takes it up.
 
 ## Personal secrets
 
-From [personal secrets](personal-secrets.md), *Accepted risk*.
+From [R-BTN-208](../BATON_SPEC/12-security.md#sec-12-10), *Trust and recovery*.
 
 - **Trusting the notifier key list.** Today whoever controls the list — an owner, or a compromised
   Baton — can add a key and read every secret sealed or re-encrypted after. To close it:
@@ -31,14 +33,14 @@ From [personal secrets](personal-secrets.md), *Accepted risk*.
 
 ## People and sessions
 
-From [people and dashboard §5](people-and-dashboard.md#5-people-identities-and-the-roster) and
+From [R-BTN-206](../BATON_SPEC/11-people.md#sec-11-5) and
 [ticket ownership](ticket-ownership.md), *Session claims*.
 
 - **A fence for MCP session claims.** A lapsed MCP session claim is not stopped from pushing: the
-  leg is requeued onto a fresh branch, pushes to any other branch are outside work, and the new
-  holder checks its branch's remote head before it closes — but the old session still holds the
-  person's forge credential and can push to the new branch, or merge its own PR, which the sync
-  then finds as outside work. To close it: a Claude Code hook, shipped with Baton, that checks the
+  leg is requeued on the same branch, and the next claimant, told the head the lapsed claim last
+  reported, raises `error.needs-person` when the branch moved (R-BTN-372) — but the old session
+  still holds the person's forge credential and can push to the branch, or merge its own PR, which
+  the sync finds only where R-BTN-203's table does. To close it: a Claude Code hook, shipped with Baton, that checks the
   claim before every `git push`, as the `pre-push` hook does for runners.
 - **A runner on a person's machine.** A runner's legs under the default executor can use its
   `ssh-agent` (R-BTN-107); on a machine where a person's own keys live, that is the person's
@@ -48,24 +50,24 @@ From [people and dashboard §5](people-and-dashboard.md#5-people-identities-and-
   compromised sync host or a CI identity reached through a pushed workflow can post a roster that
   adds an outsider, who then signs in with the forge and acts human-driven — starts, creates and
   claims at once, session claims. The roster change is recorded as an event naming its poster
-  (people §5), which detects it and does not stop it. To close it: an account a roster adds acts
+  (R-BTN-66), which detects it and does not stop it. To close it: an account a roster adds acts
   only once an owner confirms it on Needs you.
 - **A first key attached from a forge session.** Someone holding a keyless person's forge account
   can attach a key of their own, which outlives the account's recovery; the attach is announced on
   the person's channels and listed on their page. To close it: a first key attached from a forge
   session may be revoked from a later forge session until a session that key opened confirms it.
 - **Governance acts by key signature only.** A proof level that admits a request signed with a key
-  but not a bearer or OAuth token, which a policy may require for its `approvers.*` acts, so an
-  injected instruction holding a person's grant cannot add owners, mint keys or list notifiers.
+  but not a bearer or OAuth token, which a policy may require for its `approvers` acts, so an
+  injected instruction holding a person's MCP credential cannot add owners, mint keys or list
+  notifiers.
 - **Proof beyond a token.** Over MCP a human-driven act carries a token's proof: whose credential,
   never that the person was present. To raise it: MCP requests signed per act by the person's SSH
   key through `ssh-agent`, so a hardware key's touch reaches MCP as it reaches the CLI.
 
 ## Joining a leg's session
 
-From [leg conversations](leg-conversations.md), constraint 5 and *Decisions left for the owner* 2,
-and [leg sessions over ACP](leg-sessions-acp.md) (one leg agent process per sandbox and the children it
-delegates to, several people attached to them through a multiplexer).
+From [leg sessions over ACP](leg-sessions-acp.md), §3.3 (one leg agent process per sandbox and the
+children it delegates to, several people attached to them through a multiplexer).
 
 - **Whoever may join may steer.** Joining is planned for anyone with access to the arena, through
   the run's session link (R-BTN-113) from the dashboard or the CLI, and a joined session takes
@@ -97,3 +99,45 @@ From [intervention sessions](intervention-sessions.md), *Who drives*.
 - **A human-driven intervention acts with everything the person's role admits.** An injected
   instruction in the session acts with it too. To narrow it: per-action opt-in for the acts a
   human-driven intervention may take directly, the rest confirmed on Baton's page.
+
+## Alert policy
+
+From the [issues proposal](issues.md), *Changes to the policy* (its §7.5). Added by the owner,
+2026-12-05: "Add this as an item to the security hardening proposals document but don't build
+anything yet".
+
+- **Anyone who can push can narrow the alert policy.** That includes a leg that can push
+  (`docs/security-model.mdx`, reach 3). A narrowing removes a channel, raises a threshold,
+  lengthens an escalation, or binds issues to a course that does not notify. It can be made in an
+  alert course, the binding or a grouping rule, and today it is only announced. To close it:
+  - a repository-policy knob (R-BTN-188), `alert_narrowing: any | human`, defaulting to `human`;
+  - at the sync, a narrowing whose commit R-BTN-194 does not record as landed by a human
+    (`human: true`) leaves the previous effective policy in force, puts an item on Needs you, and is
+    announced as held;
+  - it amends R-BTN-194's "provenance is information, never a gate", as the issues proposal already
+    does for an edit to an issue ticket's file (its §5.4), and needs a `forge_identities` entry
+    of class `human` in the policy.
+
+  The alternatives were the forge's own protection on `.baton/` (code owners, branch rules),
+  which Baton cannot see or check, and announcing only, which is today's rule.
+
+## The forge gate's shared quota
+
+From Fieldhouse's forge gate (`FIELDHOUSE_SPEC` §6, R-FH-92's budgets), which
+holds the one forge identity's credential for every runner and leg on its host.
+
+- **One grant can spend the identity's whole forge quota.** The gate's budgets are per grant:
+  300 requests a minute by default, and each forwarded request is one request of the forge's.
+  GitHub's quota is per user, 5,000 requests an hour, shared by every host's gate and by the
+  owner's sessions on the one identity, so one grant at its budget spends it in about 17
+  minutes. Every grant's push and every gate's own reads of a default branch are then refused
+  (R-FH-97), on every host. To close it:
+  - the gate reads `X-RateLimit-Remaining` on each answer and keeps a configured reserve for its
+    own decision reads, refusing forwarded requests, with a rule naming the rate, once the
+    remainder falls below it;
+  - a lower per-grant default.
+- **No cap on one sandbox's open connections.** A sandbox can hold many idle connections to the
+  gate's port. To close it: a per-token and per-address connection cap.
+
+The owner parked both on 2026-12-05, when the gate's wiring was planned: "Add concern to
+hardening proposals, do not address now".

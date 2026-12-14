@@ -6,6 +6,7 @@
 // CI — green queues the round with nothing asked of the owner (B-255, S-BTN-230); a verdict
 // written on one PR moves the whole change to `reviewed`; one PR merged leaves it
 // short of `merged`; both merged ends it. Node only: it writes a real repository and runs git.
+import { boardCapture } from '../lib/boardCapture';
 import { keepLegacyPrPlacement } from '../lib/legacy-pr-course';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
@@ -13,6 +14,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { call as hostCall } from '#host';
+
+const proposed = boardCapture(hostCall);
 import { initMain, parseSyncArgs, syncMain } from '../../src/defaults/cli';
 import { ORIGIN, rows, seedRecordedReview, setClock, syncToken, SYNC_REPO_PATH } from '../helpers';
 import { githubFake } from '../githubFake';
@@ -43,7 +46,7 @@ const sync = async () => {
   setClock(T0 + (minutes += 11) * 60_000);
   const token = await syncToken();
   const args = parseSyncArgs(['--root', dir, '--url', ORIGIN], {});
-  await syncMain({ ...args, auth: () => ({ Authorization: `Bearer ${token}` }), transport: (req) => hostCall(req), log: () => {} });
+  await syncMain({ ...args, auth: () => ({ Authorization: `Bearer ${token}` }), transport: proposed.transport, log: () => {} });
 };
 const at = async () => (await rows<{ station: string; next_leg: string | null }>('SELECT station, next_leg FROM ticket_stations WHERE ticket_id = ?', 'docs:A-1'))[0];
 
@@ -56,11 +59,12 @@ beforeEach(async () => {
   keepLegacyPrPlacement(dir);
   mkdirSync(join(dir, 'tickets'), { recursive: true });
   writeFileSync(join(dir, 'tickets', 'a1.md'), '---\nid: A-1\ntitle: Change the site and the SDK\nrepos: [o/site, o/sdk]\n---\n');
-  writeFileSync(join(dir, 'tickets', 'b1.md'), '---\nid: B-1\ntitle: Done long ago\nstatus: done\nrepos: [o/old]\n---\n');
+  mkdirSync(join(dir, 'tickets', 'archive'), { recursive: true });
+  writeFileSync(join(dir, 'tickets', 'archive', 'b1.md'), '---\nid: B-1\ntitle: Done long ago\nstatus: done\nrepos: [o/old]\n---\n');
   commit();
   process.env.GITHUB_TOKEN = 't';
   asked.length = 0;
-  // REST lists and owned PR details.
+  // REST lists, and owned PR details over GraphQL from the same routes (B-517).
   vi.stubGlobal('fetch', (url: string, init?: { body?: string }) => githubFake(github, asked)(url, init));
 });
 afterEach(() => {
@@ -74,14 +78,16 @@ describe('S-BTN-106 a ticket\'s PRs in other repositories', () => {
     github = { [ `/repos/${SYNC_REPO_PATH}/pulls?state=all` ]: [], '/repos/o/site/pulls?state=all': [pull(3)], '/repos/o/sdk/pulls?state=all': [pull(3)], ...detail('o/site', 3), ...detail('o/sdk', 3) };
     await sync();
     // The home and the two repositories A-1 names — never the closed ticket's o/old.
-    const repoOf = (k: string) => k.split('/').slice(2, 4).join('/');
+    const repoOf = (k: string) => (k.startsWith('graphql ') ? k.split(' ')[1] : k.split('/').slice(2, 4).join('/'));
     expect([...new Set(asked.map(repoOf))].sort()).toEqual([SYNC_REPO_PATH, 'o/sdk', 'o/site']);
-    expect(asked.filter((k) => /\/(pulls|issues)\/3\/|\/check-runs/.test(k))).toHaveLength(8);
+    // B-517: each repository's owned PR in one request of the shared detail document.
+    expect(asked.filter((k) => k.startsWith('graphql '))).toEqual(['graphql o/site 3', 'graphql o/sdk 3']);
     // B-255 (S-BTN-230): the run-tests gate tests the home repository's PR branch, and A-1's PRs
     // are all elsewhere — so their own CI is the gate: every check green on both heads, the round
     // queues, and the owner is asked nothing.
-    expect(await at()).toMatchObject({ station: 'pr-open', next_leg: 'review' });
-    expect(await rows('SELECT leg, state, waiting_on FROM ticket_next_legs WHERE ticket_id = ?', 'docs:A-1')).toEqual([{ leg: 'review', state: 'ready', waiting_on: null }]);
+    expect(await at()).toMatchObject({ station: 'filed', next_leg: 'implement' });
+    expect(proposed.station('A-1')).toMatchObject({ station: 'pr-open', next_leg: 'review' });
+    expect(proposed.next('A-1')).toEqual([{ leg: 'review', state: 'ready', waiting_on: null }]);
     expect(await rows('SELECT decision_id FROM ticket_decisions WHERE ticket_id = ?', 'docs:A-1')).toEqual([]);
 
     // The review wrote its verdict line on the SDK's PR alone: the change is reviewed.
@@ -89,16 +95,16 @@ describe('S-BTN-106 a ticket\'s PRs in other repositories', () => {
     await seedRecordedReview('docs:A-1', verdict.html_url, Date.parse(verdict.created_at));
     github = { ...github, ...detail('o/sdk', 3, [verdict]), '/repos/o/sdk/collaborators/baton/permission': { permission: 'write' } };
     await sync();
-    expect(await at()).toMatchObject({ station: 'reviewed', next_leg: 'merge' });
+    expect(proposed.station('A-1')).toMatchObject({ station: 'reviewed', next_leg: 'merge' });
 
     // The site's PR merged, the SDK's open: not yet merged.
     github = { ...github, '/repos/o/site/pulls?state=all': [pull(3, true)] };
     await sync();
-    expect(await at()).toMatchObject({ station: 'reviewed', next_leg: 'merge' });
+    expect(proposed.station('A-1')).toMatchObject({ station: 'reviewed', next_leg: 'merge' });
 
     // Both merged: the change is merged, the end station.
     github = { ...github, '/repos/o/sdk/pulls?state=all': [pull(3, true)] };
     await sync();
-    expect(await at()).toMatchObject({ station: 'merged', next_leg: null });
+    expect(proposed.station('A-1')).toMatchObject({ station: 'merged', next_leg: null });
   }, 120_000);
 });

@@ -4,8 +4,8 @@
 //   1. every field it answered before is still there, unchanged — additions only;
 //   2. `owners[]` carries `kind` (an API key's `api`, else `ssh`) and `human_only`; `grants[]`
 //      `role`, `domain` and `set_by`; `bars[]` `set_by`; `sync_keys` lists the repository's
-//      unrevoked sync and mirror keys; `dependency_consents` the consents its owners gave;
-//   3. `not_built` names what no table holds — tokens, MCP keys, check-runners, a grant's
+//      unrevoked sync keys; `dependency_consents` the consents its owners gave;
+//   3. `not_built` names what no table holds — tokens, MCP keys, a grant's
 //      acceptance, code-repository consents — and no such list is invented;
 //   4. NO SECRET leaves: no key's line (an API key's carries its hash), nothing the store keeps
 //      of a key but its fingerprint;
@@ -28,7 +28,6 @@ let docsOwner: TestKey;
 let opsOwner: TestKey;
 let granted: TestKey;
 let syncKey: TestKey;
-let mirrorKey: TestKey;
 let revokedSync: TestKey;
 let api: { key: string; line: string };
 let cookie: string;
@@ -46,16 +45,15 @@ beforeEach(async () => {
   opsOwner = await makeKey('ssh-ed25519', 'ops-owner');
   granted = await makeKey('ssh-ed25519', 'granted');
   syncKey = await makeKey('ssh-ed25519', 'sync');
-  mirrorKey = await makeKey('ssh-ed25519', 'mirror');
   revokedSync = await makeKey('ssh-ed25519', 'sync-old');
   await setAdminKeys(admin);
   expect((await keyCall(admin, '/v1/admin/repositories', {
     id: 'ops', github: 'immediately-run/ops', default_branch: 'main',
-    sync_workflow: '.github/workflows/baton-sync.yml', mirror_workflow: '.github/workflows/baton-mirror.yml', owner_keys: [opsOwner.publicKey],
+    sync_workflow: '.github/workflows/baton-sync.yml', owner_keys: [opsOwner.publicKey],
   })).status).toBe(200);
   expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [docsOwner.publicKey] })).status).toBe(200);
   expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', sync_keys_add: [
-    { public_key: syncKey.publicKey, role: 'sync' }, { public_key: mirrorKey.publicKey, role: 'mirror' }, { public_key: revokedSync.publicKey, role: 'sync' }] })).status).toBe(200);
+    { public_key: syncKey.publicKey, role: 'sync' }, { public_key: revokedSync.publicKey, role: 'sync' }] })).status).toBe(200);
   expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', sync_keys_remove: [revokedSync.fingerprint] })).status).toBe(200);
   // A second owner: a person's API key (R-BTN-159).
   api = await makeApiKey('a person');
@@ -81,7 +79,7 @@ describe('S-BTN-295 the grants read, extended (B-199)', () => {
     (before.grants as Row[]).forEach((g, i) => expect(json.grants[i]).toMatchObject(JSON.parse(JSON.stringify(g))));
     (before.owners as Row[]).forEach((o) => expect((json.owners as Row[]).find((x) => x.fingerprint === o.fingerprint)).toMatchObject(JSON.parse(JSON.stringify(o))));
     (before.bars as Row[]).forEach((b, i) => expect(json.bars[i]).toMatchObject(JSON.parse(JSON.stringify(b))));
-    expect(Object.keys(json).sort()).toEqual(['bars', 'dependency_consents', 'grants', 'not_built', 'owners', 'repository', 'server_time', 'settings', 'sync_keys']);
+    expect(Object.keys(json).sort()).toEqual(['arena', 'bars', 'dependency_consents', 'grants', 'not_built', 'owners', 'repository', 'server_time', 'settings', 'sync_keys']);
 
     // 2. The new fields.
     const owners = json.owners as Row[];
@@ -98,13 +96,12 @@ describe('S-BTN-295 the grants read, extended (B-199)', () => {
     expect(json.bars).toHaveLength(1);
     expect(json.bars[0]).toMatchObject({ tag: 'family:x', reason: 'audit', set_by: `owner:${docsOwner.fingerprint}` });
     expect(json.sync_keys).toEqual([
-      { fingerprint: mirrorKey.fingerprint, role: 'mirror', added_by: `admin:${admin.fingerprint}`, added_at: T0 },
       { fingerprint: syncKey.fingerprint, role: 'sync', added_by: `admin:${admin.fingerprint}`, added_at: T0 },
     ]);
-    expect(json.dependency_consents).toEqual([{ repository: 'ops', granted_by: `owner:${docsOwner.fingerprint}`, granted_at: T0 }]);
+    expect(json.dependency_consents).toEqual([{ repository: 'ops', arena: 'ops', granted_by: `owner:${docsOwner.fingerprint}`, granted_at: T0 }]);
 
     // 3. What is not built is named, and no list stands in for it.
-    expect(json.not_built).toEqual({ tokens: 'R-BTN-117', mcp_keys: 'B-124', check_runners: 'B-290', grant_acceptance: 'R-BTN-146', code_repo_consents: 'R-BTN-140' });
+    expect(json.not_built).toEqual({ tokens: 'R-BTN-117', mcp_keys: 'B-124', grant_acceptance: 'R-BTN-146', code_repo_consents: 'R-BTN-140' });
     for (const k of ['tokens', 'mcp_keys', 'check_runners', 'consents']) expect([k, k in json]).toEqual([k, false]);
     for (const k of ['pending', 'sync', 'checker']) expect([k, k in json.grants[0]]).toEqual([k, false]);
   });

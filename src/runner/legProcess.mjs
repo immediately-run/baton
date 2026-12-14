@@ -107,6 +107,9 @@ const finish = (out, code) => {
   process.exit(code);
 };
 
+// Host probe: prove the wrapper and its imports load, without loading a repository script.
+if (call === 'health') finish({ ok: true, result: 'wrapper-ready' }, 0);
+
 /** The arguments: stdin's first line. Later lines are abort reasons (`run` only). */
 const args = await new Promise((resolveArgs, rejectArgs) => {
   let buffer = '';

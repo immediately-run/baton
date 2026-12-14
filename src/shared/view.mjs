@@ -14,8 +14,9 @@
 // core's own templates (`renderEvent`), each with one slot for the course's view of the relevant
 // value.
 
-import { baseChain } from './schema.mjs';
+import { baseChain, isDateTime } from './schema.mjs';
 import { cleanUrl, underWebBase } from './links.mjs';
+import { inert } from './terminalText.mjs';
 
 /** §10.4's free-text bound: every value a renderer draws is truncated to it, hostile or not. */
 export const VIEW_TEXT_MAX = 500;
@@ -123,7 +124,7 @@ function fieldOf(spec, value, ctx) {
       return { kind: 'number', label, text };
     }
     case 'time': {
-      const t = typeof v === 'string' ? Date.parse(v) : NaN;
+      const t = typeof v === 'string' && isDateTime(v) ? Date.parse(v) : NaN;
       if (!Number.isFinite(t)) return { kind: 'time', label, text: at.ok ? clip(textOf(v)) : '—' };
       const s = Math.abs(t - ctx.now) / 1000;
       const span = s < 60 ? `${Math.round(s)} s` : s < 3600 ? `${Math.round(s / 60)} min` : s < 86_400 ? `${Math.round(s / 3600)} h` : `${Math.round(s / 86_400)} d`;
@@ -214,13 +215,6 @@ function modelOf(value, schemaId, resolve, ctx) {
 }
 
 // ── the plain channel: the CLI, a forge-check summary, a handler course's text ───────────────
-
-/** What the plain channel's medium cannot carry, drawn inert: C0 and C1 controls (an OSC 8 escape
- *  draws a clickable link into the terminal, a `\n` forges whole lines) and the bidi marks and
- *  embeddings that reorder what a terminal shows. §12.3 bans them in free text; where one reaches
- *  a renderer anyway it draws as `?`, inert — core's own `safeText` precedent (src/core/courses.ts). */
-const CONTROL = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
-const inert = (s) => [...s].map((ch) => (CONTROL.test(ch) ? '?' : ch)).join('');
 
 /** One field as plain text; a table's rows follow indented, its columns `|`-separated. Every text
  *  is drawn inert — no control or bidi character a terminal would act on survives. */
@@ -381,10 +375,10 @@ function eventLine(kind, row) {
 }
 
 /** Core's own templates for its events (R-BTN-112): one line each, with one slot — `slot`, the
- *  course's view of the relevant value, rendered by `renderPlain` by the caller — appended where
- *  the event carries one (`outputs` does; most kinds carry no value and leave the slot empty).
- *  The line itself is drawn inert, like every plain text (the slot already is, by renderPlain). */
+ *  course's view of the relevant value — appended where the event carries one (`outputs` does;
+ *  most kinds leave it empty). Both the line and slot are clipped and drawn inert, including any
+ *  line breaks in a multiline `renderPlain` slot. */
 export function renderEvent(kind, row = {}, slot = '') {
   const line = inert(clip(eventLine(kind, isObj(row) ? row : {})));
-  return slot ? `${line} — ${slot}` : line;
+  return slot ? `${line} — ${inert(clip(slot))}` : line;
 }

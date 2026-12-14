@@ -1,0 +1,10 @@
+---
+title: B-388 review round 7
+description: Approved; merged by hand because it changes .baton/, with the home legs resynced after.
+---
+
+**Round 7:** [review of `e846d802`](https://github.com/immediately-run/baton/pull/633#pullrequestreview-6187024934) approved.
+
+- No open findings.
+
+**Final disposition:** merged by hand as [#633](https://github.com/immediately-run/baton/pull/633) on 2026-12-04, at `e846d802` (`e3c94e83`). The merge leg declined it because it changes `.baton/courses/`. #633 regenerated the standard-course bundles but not the home `create-pr` legs; the owner approved merging it and resyncing at once ([#648](https://github.com/immediately-run/baton/pull/648)). Before merging: the full `npm test` on `main` (`198a71bd`) plus #633 plus the resync failed only in files that passed alone (S-BTN-12's timeouts and four load-sensitive integration files, 14 files and 163 tests in all), and every check was green.

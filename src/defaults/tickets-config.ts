@@ -6,6 +6,7 @@
 // documentation of what it parses. Course code in the CLI, never core (§2b).
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { readDibberConfig, storeSettings } from './dibber';
 
 /** `.baton/baton.json`'s fields the ticket commands read (cli.ts's BatonJson, narrowed; the
  *  fields are §2f R-BTN-74's). */
@@ -18,14 +19,14 @@ export interface TicketSettings {
   /** The id patterns the repository still accepts but never allocates (this repository's
    *  `R3-\d+`), from `legacy_ids`. */
   legacy_ids: string[];
-  /** The `project:` a filing takes when `--project` names none — a `kind: project` page in the
+  /** The `project:` a filing takes when `--project` names none — a `page: project` page in the
    *  items folder's `projects/`. No default at all when it names none. */
   project?: string;
   /** The accepted ids, as a prefix (`B-`) to its pattern source (`\d+`). */
   prefixes: Record<string, string>;
   /** The tags `new` writes without `--tags`: the file's own, else `roadmap-item`. */
   tags: string[];
-  /** The `kind: project` pages' folder under `items` (`projects`). */
+  /** The `page: project` pages' folder under `items` (`projects`). */
   projects: string;
 }
 
@@ -79,12 +80,13 @@ export function readTicketSettings(root: string, where = root): TicketSettings {
   const project = str(json.project);
   if (json.project != null && project === undefined) throw new Error('.baton/baton.json: project is a project id, not an empty value');
   const legacy_ids = texts(json.legacy_ids);
+  const store = storeSettings(readDibberConfig(root), json);
   return {
-    items: str(json.items),
-    ticket_prefix: str(json.ticket_prefix),
+    ...store,
     legacy_ids,
     project,
-    prefixes: prefixesOf(json.prefixes, legacy_ids, str(json.ticket_prefix)),    tags: tagsOf(json),
+    prefixes: prefixesOf(json.prefixes, legacy_ids, store.ticket_prefix),
+    tags: tagsOf(json),
     projects: str(json.projects) ?? 'projects',
   };
 }
@@ -120,7 +122,7 @@ function prefixesOf(prefixes: unknown, legacy: string[], allocating: string | un
     if (!m) throw new Error(`.baton/baton.json: legacy_ids names ${id}, which is not an id pattern (\`R3-\\d+\`)`);
     map[`${m[1]}-`] = m[2];
   }
-  const allocatingPrefix = allocating && /^[A-Za-z][A-Za-z0-9]*$/.test(allocating) ? `${allocating}-` : 'B-';
+  const allocatingPrefix = allocating && /^[A-Za-z][A-Za-z0-9]*-?$/.test(allocating) ? `${allocating.replace(/-$/, '')}-` : 'B-';
   if (map[allocatingPrefix] == null) map[allocatingPrefix] = NUMBER;
   return map;
 }
@@ -168,9 +170,9 @@ export function requiresFrom(description: string): string[] {
  *  commands' Baton reads go, the sync's own default) and `default_course` (the course a ticket
  *  naming none follows, read by `courseStart`). `{}` for a file that is missing or
  *  unreadable: the caller read the same file as settings and has already refused it if it must. */
-export function readSettingsJson(root: string): { repos?: Record<string, string>; baton_url?: string; default_course?: string; check?: { rules?: unknown } } {
+export function readSettingsJson(root: string): { repos?: Record<string, string>; baton_url?: string; default_course?: string; check?: { rules?: unknown }; dibber?: unknown } {
   try {
-    return JSON.parse(readFileSync(join(root, '.baton', 'baton.json'), 'utf8')) as { repos?: Record<string, string>; baton_url?: string; default_course?: string; check?: { rules?: unknown } };
+    return JSON.parse(readFileSync(join(root, '.baton', 'baton.json'), 'utf8')) as { repos?: Record<string, string>; baton_url?: string; default_course?: string; check?: { rules?: unknown }; dibber?: unknown };
   } catch {
     return {};
   }

@@ -110,12 +110,12 @@ function capacities(cx: ReadCtx, capability: string | undefined) {
  *  the retired rows too (R-BTN-47), which have no head and no courses in force. */
 function registry(cx: ReadCtx, withRetired: boolean) {
   const keys = new Map<string, { fingerprint: string; role: string }[]>();
-  for (const k of cx.sql<{ repository_id: string; fingerprint: string; role: string }>('SELECT repository_id, fingerprint, role FROM sync_keys WHERE revoked_at IS NULL ORDER BY repository_id, role, fingerprint')) {
+  for (const k of cx.sql<{ repository_id: string; fingerprint: string; role: string }>("SELECT repository_id, fingerprint, role FROM sync_keys WHERE role = 'sync' AND revoked_at IS NULL ORDER BY repository_id, role, fingerprint")) {
     keys.set(k.repository_id, [...(keys.get(k.repository_id) ?? []), { fingerprint: k.fingerprint, role: k.role }]);
   }
   const extras = (id: string) => {
     const r = cx.core.registry.get(id);
-    return { sync_keys: keys.get(id) ?? [], ci_identity: r?.ci_identity ?? null, retired_at: r?.retired_at ?? null };
+    return { sync_keys: keys.get(id) ?? [], ci_identity: r?.ci_identity ?? null, forge_repo_id: r?.forge_repo_id ?? null, retired_at: r?.retired_at ?? null };
   };
   const live = cx.core.adminView().repositories.map((row) => ({ ...row, ...extras(row.id) }));
   const retired = !withRetired ? [] : cx.sql<{ id: string }>('SELECT id FROM repositories WHERE retired_at IS NOT NULL ORDER BY id').flatMap(({ id }) => {
@@ -148,7 +148,6 @@ function instanceOverview(cx: ReadCtx) {
     needs_you: {
       keys: keysNotice(cx.core),
       ...cx.core.capacity.needsYou(figures),
-      instances_unknown: cx.core.blocks.needsYou(now).instances_unknown,
       stale_clients: cx.core.runners.staleClients(cx.core.runners.runnersView(now), cx.core.instance.recommendedClient()),
       stale_skills_no_course: (cx.core.claims.needsYou(now).stale_skills as Row[]).filter((r) => r.repository_id == null),
     },
