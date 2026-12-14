@@ -35,6 +35,8 @@ import { splitWords } from '../../src/defaults/agent-words';
 import { ticketsMarkdown } from '../../src/defaults/tickets-markdown';
 import { stampMarkdownVersions } from '../../src/defaults/ticket-versions';
 import { syncOnce, type Unconfirmed } from '../../src/shared/batonSync.mjs';
+import { writeStandardSources, writeStub } from '../../src/defaults/stubs';
+import { builtIn } from '../../src/defaults/courses';
 
 const ROOT = resolve(import.meta.dirname, '../..');
 const CLI = join(ROOT, 'cli', 'baton.mjs');
@@ -910,7 +912,7 @@ describe('baton repo init, through the built CLI', () => {
       expect(baton(dir, 'repo', 'init', '--check')).toContain('2 sourced courses hold no home copies (1 override, yours, not compared)');
       const changed = 'throw new Error("check must not load stubs");\n';
       writeFileSync(join(legs, 'implement.mjs'), changed);
-      copyFileSync(join(ROOT, '.baton/courses/standard-create-pr/legs/run-tests.mjs'), join(legs, 'run-tests.mjs'));
+      await writeStub(builtIn('create-pr')!, 'run-tests', join(legs, 'run-tests.mjs'));
 
       const log: string[] = [];
       const workflow = join(dir, '.github/workflows/baton-sync.yml');
@@ -934,17 +936,9 @@ describe('baton repo init, through the built CLI', () => {
   it('checks the committed standard-<id> source trees against what this checkout builds (S-BTN-105)', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-check-trees-'));
     try {
-      // Check the published trees independently of the home entry, which can pin an older CLI.
-      const standard = readdirSync(join(ROOT, '.baton/courses')).filter((d) => d.startsWith('standard-'));
-      const published = join(dir, 'published');
-      for (const id of standard) {
-        const path = join('.baton/courses', id);
-        cpSync(join(ROOT, path), join(published, path), { recursive: true });
-      }
-      expect(baton(published, 'repo', 'init', '--check')).toContain(`${standard.length} standard course source trees match this checkout's build`);
       const tree = join(dir, '.baton/courses/standard-decision');
-      mkdirSync(dirname(tree), { recursive: true });
-      execFileSync('cp', ['-R', join(ROOT, '.baton/courses/standard-decision'), tree]);
+      await writeStandardSources(dir);
+      const count = readdirSync(join(dir, '.baton/courses')).filter((d) => d.startsWith('standard-')).length;
       mkdirSync(join(dir, '.baton/courses/standard-nonesuch'));
       const log: string[] = [];
       const check = () => initMain(['--check'], { root: dir, log: (line) => log.push(line) });
@@ -953,7 +947,7 @@ describe('baton repo init, through the built CLI', () => {
       rmSync(join(dir, '.baton/courses/standard-nonesuch'), { recursive: true });
       log.length = 0;
       expect(await check()).toBe(0);
-      expect(log).toEqual(["baton: 1 standard course source tree matches this checkout's build"]);
+      expect(log).toEqual([`baton: ${count} standard course source trees match this checkout's build`]);
 
       writeFileSync(join(tree, 'course.json'), '{}\n');
       rmSync(join(tree, 'sync.mjs'));
@@ -975,8 +969,7 @@ describe('baton repo init, through the built CLI', () => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-check-needs-'));
     try {
       const tree = join(dir, '.baton/courses/standard-create-pr');
-      mkdirSync(dirname(tree), { recursive: true });
-      execFileSync('cp', ['-R', join(ROOT, '.baton/courses/standard-create-pr'), tree]);
+      await writeStandardSources(dir);
       const log: string[] = [];
       const check = () => initMain(['--check'], { root: dir, log: (line) => log.push(line) });
       expect(await check()).toBe(0);
@@ -992,13 +985,15 @@ describe('baton repo init, through the built CLI', () => {
     }
   }, 60_000);
 
-  it('checks the course bundle in a gate worktree with linked dependencies (S-BTN-105, S-BTN-232)', () => {
+  it('checks the course bundle in a gate worktree with linked dependencies (S-BTN-105, S-BTN-232)', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-linked-stubs-'));
     const tree = join(dir, 'tree');
     try {
       execFileSync('git', ['-C', ROOT, 'worktree', 'add', '-q', '--detach', tree, 'HEAD']);
       try {
         symlinkSync(join(ROOT, 'node_modules'), join(tree, 'node_modules'), 'dir');
+        await writeStandardSources(tree);
+        // The home's create-pr is sourced at a pin, so check the built bundle from a source-only home.
         const home = join(dir, 'source-only');
         const source = '.baton/courses/standard-create-pr';
         cpSync(join(tree, source), join(home, source), { recursive: true });
@@ -1008,7 +1003,7 @@ describe('baton repo init, through the built CLI', () => {
         expect(out).toContain("1 standard course source tree matches this checkout's build");
       } finally {
         rmSync(join(tree, 'node_modules'), { force: true });
-        execFileSync('git', ['-C', ROOT, 'worktree', 'remove', tree]);
+        execFileSync('git', ['-C', ROOT, 'worktree', 'remove', '--force', tree]);
       }
     } finally {
       rmSync(dir, { recursive: true, force: true });

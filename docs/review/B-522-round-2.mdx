@@ -1,0 +1,9 @@
+---
+title: B-522 review round 2
+description: Finding and fix for suspension detail on a finished run.
+---
+
+**Reviewed head:** `4c2e23343dcacd2a7538045cb9fb001b715e87f0`.
+**Verdict:** changes requested in [review round 2](https://github.com/immediately-run/baton/pull/885#pullrequestreview-6320059847).
+
+- **Blocking: suspension detail is missing from history.** [Finding](https://github.com/immediately-run/baton/pull/885#discussion_r4904288419). A completed end after a finishing advance now adds its validated detail to the original run's history row, retaining the evidence without recording another arrival. The S-BTN-390 runner regression checks both fields on the single finish row.

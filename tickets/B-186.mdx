@@ -8,7 +8,7 @@ repos:
   - baton
 tags:
   - roadmap-item
-order: 1185
+order: 27
 tier: judgement
 description: "§9.4 says a release pushes the work done so far, but only the agent does, and the legs that fail — a crash, a full context, a timeout — are the ones whose agent cannot. Their nearly finished work stays as uncommitted changes in the runner's one checkout of the arena, reachable only by a retry that lands on the same runner, and leaking into the next ticket's leg on it meanwhile. At every leg end where the checkout still exists, the runner commits the tree (untracked files included, ignored ones not) from a temporary index into a draft commit, pushes it to refs/baton/wip/<tenant>/<ticket>/<run_id>, records it in the activity's resume detail, then resets the checkout clean; create-pr applies the newest draft as uncommitted changes at the next writing leg of that ticket. Requires: B-185."
 topics:

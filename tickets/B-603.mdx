@@ -10,6 +10,7 @@ depends_on: []
 description: GitHub's check suites for PR runs carry no base or merge SHA, so a failing check cannot be attributed to the default branch. The test gate records the merge commit it tested, with its base and head, as an immutable fact Baton keeps; B-462 reads it.
 project: baton
 repos: [baton]
+order: 9
 ---
 
 **Brief:** the owner, 2026-12-13, in a Claude Code cloud session, answering B-462's `decide-1`
