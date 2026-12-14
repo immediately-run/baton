@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // check-spec.mjs — the spec and the code agree on what the spec defines (R3-1252).
 //
-//   npm run check:spec        check spec/BATON_SPEC/ (its parts joined, B-179) against src/, test/, model/, cli/ and scripts/ (the
+//   npm run check:spec        check spec/BATON_SPEC/ (its parts joined, B-179) against src/, test/, cli/ and scripts/ (the
 //                             requirement ids they cite) and tickets/ (the tickets it cites)
 //
 // - every requirement id (`R-BTN-n`) the code cites is defined in the spec — as a bold
