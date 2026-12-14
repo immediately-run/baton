@@ -2829,6 +2829,8 @@ export class Claims {
   private finish(claimId: number, ticketId: string, status: 'completed' | 'released' | 'reaped', reason: string, actor: string,
     opts: { ended_at_sha?: string | null; fence?: { incarnation: number; deadline?: number } | null; detail?: string | null; error?: End['error']; reached?: string | null; finished?: boolean; closesTicket?: boolean; evidence?: string | null; next?: string | null; localOrder?: { leg: string | null; by: string; ran_at: string } | null; ask?: { leg: string; def: Leg; runId: string } | null } = {}) {
     const now = this.c.now();
+    // R-BTN-372: a release still pending to an ending session claim now reaches no one.
+    this.exec(`UPDATE messages SET status = 'expired' WHERE to_claim_id = ? AND status = 'pending'`, claimId);
     // R-BTN-372: a session claim has no runner, so none of its credential's faults or outcomes.
     const c = this.rows<{ station: string; runner_id: number | null; credential_id: string | null; course_id: string | null; fence_deadline: number | null }>(
       `SELECT c.station, c.runner_id, c.course_id, c.fence_deadline, r.credential_id FROM claims c LEFT JOIN runners r ON r.id = c.runner_id WHERE c.id = ?`, claimId)[0];

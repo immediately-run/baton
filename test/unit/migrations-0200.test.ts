@@ -14,6 +14,7 @@
 import { describe, it, expect } from 'vitest';
 import { env, runInDurableObject } from 'cloudflare:test';
 import { dropDerivedSchema } from '../lib/migrationRewind';
+import { insertRunnerlessClaim, seedClaimsInUse } from '../lib/sessionClaimMigration';
 import { MIGRATIONS } from '../../src/migrations';
 
 type Rows = Record<string, unknown>[];
@@ -46,20 +47,7 @@ describe('migration 0200 (B-328): the session-claim rebuild on a database with c
       const sql = state.storage.sql;
       sql.exec('PRAGMA foreign_keys = ON');
       expect(sql.exec('PRAGMA foreign_keys').toArray()).toEqual([{ foreign_keys: 1 }]);
-      sql.exec(`INSERT INTO repositories (id, github, default_branch, sync_workflow) VALUES ('docs', 'fixture/docs', 'main', '.github/workflows/baton-sync.yml')`);
-      sql.exec(`INSERT INTO credentials (id, hostname, allowed_capabilities, kind) VALUES ('vm-a', 'vm-a', '[]', 'runner')`);
-      sql.exec(`INSERT INTO runners (id, hostname, session_name, secret_hash, credential_id, kind, lease_timeout_ms, settings_hash, first_seen_at, last_seen_at)
-                VALUES (7, 'vm-a', 's', 'h', 'vm-a', 'vm', 900000, '', 1, 1)`);
-      sql.exec(`INSERT INTO claims (id, ticket_id, runner_id, request_id, nonce, snapshot_sha, claimed_at, status, ended_at, end_reason, ended_at_sha, station, leg, terminal_position)
-                VALUES (11, 'docs:B-1', 7, 'req-11', 'abcdef', 'sha', 100, 'active', NULL, NULL, NULL, 'filed', 'implement', NULL),
-                       (12, 'docs:B-2', 7, 'req-12', 'abcdee', 'sha', 50, 'completed', 90, 'done', 'end', 'merged', NULL, 'merged')`);
-      sql.exec(`INSERT INTO claim_legs (claim_id, seq, run_id, leg, from_station, started_at, started_observation) VALUES (11, 1, 'r_1', 'implement', 'filed', 100, 1)`);
-      sql.exec(`INSERT INTO events (at, kind, ticket_id, claim_id, actor) VALUES (100, 'claimed', 'docs:B-1', 11, 'runner:7')`);
-      sql.exec(`INSERT INTO claim_seats (claim_id, capability) VALUES (11, 'inference:codegen-implement')`);
-      sql.exec(`INSERT INTO runner_fault_samples (claim_id, repository_id, credential_id, ticket_id, ended_at, reason) VALUES (12, 'docs', 'vm-a', 'docs:B-2', 90, 'done')`);
-      sql.exec(`INSERT INTO soak_claim_order (claim_id, position, skipped_json, overridden) VALUES (11, 1, '[]', 0)`);
-      sql.exec(`INSERT INTO messages (id, kind, from_principal, to_runner_id, sent_at, status) VALUES (1, 'status_request', 'owner:o', 7, 100, 'delivered')`);
-      sql.exec(`INSERT INTO messages (id, kind, from_runner_id, to_runner_id, in_reply_to, sent_at, status) VALUES (2, 'status_report', 7, 7, 1, 101, 'pending')`);
+      seedClaimsInUse(sql);
       const store = { exec: (q: string, ...p: unknown[]) => sql.exec(q, ...p) } as never;
       for (const m of MIGRATIONS.filter((x) => x.id >= 200)) {
         state.storage.transactionSync(() => {
@@ -103,10 +91,8 @@ describe('migration 0200 (B-328): the session-claim rebuild on a database with c
       expect(after.columns.claims).toEqual(expect.arrayContaining(['person', 'lease_timeout_ms', 'renewed_at']));
       expect(after.columns.messages).toContain('to_claim_id');
       // R-BTN-372: a session claim holds without a runner; a runner's claim still names one.
-      sql.exec(`INSERT INTO claims (id, ticket_id, runner_id, request_id, nonce, snapshot_sha, claimed_at, status, person, lease_timeout_ms, renewed_at)
-                VALUES (13, 'docs:B-3', NULL, 'req-13', 'abcded', 'sha', 200, 'active', 'SHA256:person', 900000, 200)`);
-      expect(() => sql.exec(`INSERT INTO claims (id, ticket_id, runner_id, request_id, nonce, snapshot_sha, claimed_at, status)
-                VALUES (14, 'docs:B-4', NULL, 'req-14', 'abcdec', 'sha', 200, 'active')`)).toThrow(/CHECK/);
+      insertRunnerlessClaim(sql, 13, 'docs:B-3', 'SHA256:person');
+      expect(() => insertRunnerlessClaim(sql, 14, 'docs:B-4', null)).toThrow(/CHECK/);
     });
   });
 });

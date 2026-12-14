@@ -15,6 +15,7 @@ import { makeKey, signedRequest, type TestKey } from '../lib/sshKeys';
 import { call as hostCall } from '#host';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
 import { PROTECTED } from '../../src/core/policy';
+import type { Ports } from '../../src/core/ports';
 import {
   ORIGIN, Git, SYNC_REPO_PATH, adminSession, course, cutover, keyCall, placed, register, rows, seedRepositoryOwner, seedRepositoryPolicyIn, sessionCall,
   setAdminKeys, setClock, tick, withCore,
@@ -182,5 +183,41 @@ describe('S-BTN-418 a session claim\'s lease', () => {
     const next = await claim(owner, 'docs:T-1');
     expect(next.json).toMatchObject({ status: 'active' });
     expect(next.json.lapsed_head).toBe(HEAD);
+  });
+});
+
+describe('S-BTN-414 a session claim\'s messages after it ends', () => {
+  const DAY = 86_400_000;
+  const messagesTo = (claim: number) => rows<{ status: string }>('SELECT status FROM messages WHERE to_claim_id = ?', claim);
+
+  it('a release still pending when the claim lapses is expired, not left pending', async () => {
+    const c = (await claim(owner, 'docs:T-3')).json;
+    expect((await keyCall(admin, '/v1/admin/messages', { kind: 'release', confirm: true, to_claim_id: c.claim_id, payload: { ticket_id: 'docs:T-3', reason: 'requested' } })).status).toBe(200);
+    expect(await messagesTo(c.claim_id)).toEqual([{ status: 'pending' }]);
+    // Ticks within the lease, so the lapse is no downtime the alarm would recover (R-BTN-9).
+    for (const at of [T0 + 300_000, T0 + 600_000, T0 + 850_000, T0 + 900_001]) {
+      await setClock(at);
+      await tick();
+    }
+    expect((await rows<{ end_reason: string }>('SELECT end_reason FROM claims WHERE id = ?', c.claim_id))[0].end_reason).toBe('reaped:session');
+    expect(await messagesTo(c.claim_id)).toEqual([{ status: 'expired' }]);
+  });
+
+  it('R-BTN-149: retention removes a purged ticket\'s session claim with the release addressed to it', async () => {
+    // The archive takes the purged events, so the claim is free once they are gone.
+    await withCore((core) => { (core as unknown as { ports: Ports }).ports.archiveEvents = async () => {}; });
+    const c = (await claim(owner, 'docs:T-1')).json;
+    expect((await keyCall(admin, '/v1/admin/messages', { kind: 'release', confirm: true, to_claim_id: c.claim_id, payload: { ticket_id: 'docs:T-1', reason: 'requested' } })).status).toBe(200);
+    expect((await on(owner, c.claim_id, 'renew')).json).toMatchObject({ status: 'released', end_reason: 'released:requested' });
+    git.close('T-1', 'done');
+    expect((await git.post()).status).toBe(200);
+    // R-BTN-81 purges T-1's history and its events go; a day later the claim is due.
+    for (const at of [T0 + 91 * DAY, T0 + 92 * DAY + 1, T0 + 93 * DAY + 2]) {
+      await setClock(at);
+      await tick();
+    }
+    expect(await rows('SELECT id FROM claims WHERE id = ?', c.claim_id)).toEqual([]);
+    expect(await messagesTo(c.claim_id)).toEqual([]);
+    expect(await rows(`SELECT ticket_id FROM closed_tickets WHERE ticket_id = 'docs:T-1' AND claims_due_at IS NOT NULL`)).toEqual([]);
   });
 });

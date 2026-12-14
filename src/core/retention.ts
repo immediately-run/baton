@@ -164,6 +164,9 @@ export class Retention {
           break;
         }
         for (const table of CLAIM_ROWS) deleted += this.rows(`DELETE FROM ${table} WHERE claim_id = ? RETURNING claim_id`, c.id).length;
+        // R-BTN-372: the messages addressed to a session claim (its releases) name it; they go
+        // with it. A runner's messages name the runner, never the claim, and stay.
+        deleted += this.rows('DELETE FROM messages WHERE to_claim_id = ? RETURNING id', c.id).length;
         deleted += this.rows('DELETE FROM claims WHERE id = ? RETURNING id', c.id).length;
       }
       if (!stopped) this.c.store.exec('UPDATE closed_tickets SET claims_due_at = ? WHERE ticket_id = ?', held ? now + CLAIMS_RETRY_MS : null, t.ticket_id);
