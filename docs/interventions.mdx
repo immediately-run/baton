@@ -4008,3 +4008,33 @@ session's commands since 00:00 with this log and with GitHub.
   - The `ci` run on #677's merge (`856b347e5`) passed `test`. Its `release` job (0.1.13) waits on the `npm` environment. The session left it for the owner.
   - The Pages deploy of `856b347e5` (`cache.yml`) failed: it stayed `deployment_queued` until the action timed out. The next push, `33d765d07`, deployed. The session re-ran nothing.
 - **Autonomous handling:** a hold that lifts by itself once its cause is gone, no ticket yet (the handover's gap list); B-474 and B-598 stop the declines.
+
+## 2026-12-13 22:35 — #900 (the owner's Release 1 ranking) merged by hand
+
+- **Host:** none (a Claude Code cloud session, under the owner's standing approval as confirmed in the 19:05 entry)
+- **Tickets:** the 48 ticket files whose `order:` lines #900 changes
+- **Why it was needed:** the owner opened #900, which changes ticket files only, so no course lands it. It was clean, and its `test` run was green at its head.
+- **Resolution:**
+  - Checked #900 merged onto `main` at `fc77fc73` in a scratch worktree. The diff changes only `order:` lines. `check:wiki`, `check:spec`, `check:api`, `check:tickets`, `typecheck`, `model:links` and `link-spec-refs --check` passed, and `write-standard-sources.mjs` changed nothing.
+  - Merged with the forge's expected-head check at `47e4b891c` (`92c5dbbc3`).
+  - Not merged:
+    - #885 (B-522) and #716 (B-504): under test, and no review approves their current heads.
+    - #715 (B-505): a leg was running on it.
+    - Every other open PR conflicted with `main`.
+  - The 0.1.13 `release` job of the 21:20 entry still waits on its environment.
+- **Autonomous handling:** the owner's ticket PRs have no course to land them; no ticket yet (the 19:05 entry).
+
+## 2026-12-13 23:35 — `main`'s package check broken by B-608, fixed in #902
+
+- **Host:** none (a Claude Code cloud session)
+- **Tickets:** B-608 (#899)
+- **Why it was needed:**
+  - #901, which changes only this page, failed `test` at `npm run check:package`. The installed `baton` could not start: `Cannot find package 'yaml' imported from …/dist/baton.mjs`.
+  - The same check fails on `main` at `92c5dbbc3`. B-608's `scripts/lib/scenarioFiles.mjs` imports `yaml`, and the CLI bundle reaches it through `src/defaults/tickets-check.ts` and `scripts/spec-ledger.mjs`. `build-cli` keeps packages external, and the package listed `yaml` only as a devDependency.
+  - The `test` run of #899's merge on `main` reported success, and #900, a ticket-only change, skips the check. The session did not establish why #899's runs did not catch it: the merge run's log as fetched ends at the test suite.
+  - Every code-scoped PR would have failed the check until it was fixed.
+- **Resolution:**
+  - #902 moves `yaml` (2.9.1) to `dependencies`. `check:package` passed locally, and so did #902's `test`.
+  - Merged with the forge's expected-head check at `1d767a271` (`24889ad2f`). The version stays 0.1.13, still unpublished.
+  - Offered the owner the alternative: keep `yaml` off the path the CLI bundles, so the package keeps one runtime dependency.
+- **Autonomous handling:** no ticket yet. A ticket could find why #899's runs passed and make `check:package` hold on every merge to `main`.
