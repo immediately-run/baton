@@ -45,8 +45,8 @@ beforeEach(async () => {
   expect((await keyCall(admin, '/v1/admin/readings', { readings: [{ instance: 'acct:one', available: true, valid_for: 3600, detail: { used: 3 } }] })).json).toEqual({ ok: true, refused: [] });
   await setClock(T0 + MIN);
   expect((await signed(probe, '/v1/probe/readings', { readings: [
-    { instance: 'acct:one', available: false, until: T0 + 30 * MIN, valid_for: 3600, detail: { used: 9 } },
-    { instance: 'acct:two', available: true, valid_for: 600 }] })).json).toEqual({ ok: true, refused: [] });
+    { instance: 'acct:one', available: false, until: T0 + 30 * MIN, valid_for_s: 3600, detail: { used: 9 } },
+    { instance: 'acct:two', available: true, valid_for: 300, valid_for_s: 600 }] })).json).toEqual({ ok: true, refused: [] });
   cookie = await adminSession(admin);
 });
 
@@ -66,6 +66,7 @@ describe('S-BTN-298 the instance and resource reads (B-202)', () => {
     ]);
     const two = (json.instances as Row[]).find((i) => i.name === 'acct:two')!;
     expect([two.state, two.readings.length, two.readings[0].detail]).toEqual(['available', 1, null]);
+    expect(two.readings[0].lapses_at).toBe(T0 + MIN + 600_000);
     const service = (json.instances as Row[]).find((i) => i.name === 'disk:fs-1')!;
     expect([service.state, service.readings]).toEqual(['unknown', []]);
 

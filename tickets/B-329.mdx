@@ -115,15 +115,15 @@ _(2026-12-08: built on the B-328 branch, at the owner's "yes, then start on B-32
 answers that B-328 is not done yet, which is the branch beneath this one.
 **Course:** `operator_legs` in `src/core/course.ts`, its refusals worded from one check
 (`operatorLegFault`, `src/core/graph.ts`), the default start leg (`operatorLegsOf`), and the view
-`operator_legs_json` the registry writes beside the file (migration 0184).
+`operator_legs_json` the registry writes beside the file (migration 0201).
 **Rule 4:** `gatesFor` leaves the ticket's `human-operator` out at a leg outside the course's
 operator legs (`humanOperatorCounts`); a session claim meets `human-operator` and the executor
 types; a runner's claim naming a join request for the leg (`joinRequestLeg`) meets it for that
 claim's run alone, where its grant admits it. The mirrors: `isEligible` (`ctx.operatorLegs`), the
-reference candidate query, and `ready_tickets.required_caps` (migration 0184's view, refreshed when
+reference candidate query, and `ready_tickets.required_caps` (migration 0201's view, refreshed when
 the queued leg or the course's operator legs move). Capability rows leave it out on a course with
 operator legs; the prerequisites read and one runner's answer name it at the operator legs alone.
-**Standard course:** `create-pr` 7 names `implement` and `fix`, each `"sessions": "allow"`; the
+**Standard course:** `create-pr` 8 names `implement` and `fix`, each `"sessions": "allow"`; the
 standard copies regenerated. **Words:** the `OP` line of the tag table and `HOW-TICKETS-WORK.md`.
 **Tests:** S-BTN-413 and S-BTN-415 (`test/integration/S-BTN-413.operator-legs.test.ts`, both
 hosts, the G-BTN-40 parity scoped and unscoped, fast query and reference), gate, course and
@@ -134,3 +134,4 @@ a customised copy and is unchanged — its start leg does not say `"sessions": "
 tickets bind at every leg as before. Naming operator legs there is a control-file change for you
 to sign.)_
 _2026-12-09: in review, https://github.com/immediately-run/baton/pull/788 (status set by hand: dibber is not installed here)._
+_2026-12-14: `main` merged in; the operator-legs migration is 0201, and the built-in `create-pr` is 8, since `main`'s 7 is B-529's test waivers (hand-written: dibber is not installed here)._

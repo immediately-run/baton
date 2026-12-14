@@ -1,9 +1,12 @@
+import type { AttestationBlock } from './attestationRequirements';
 // gates.ts — what stays a gate (BATON_SPEC §7.2, R-BTN-45): the rules refused at a claim and at an
 // advance whatever the runner decides, in one pure function. The matching query (claims.ts) is
 // its mirror, and G-BTN-40 checks the two against each other. Everything else Baton says about
 // scheduling — the order, the expedite lane's bound, a course's advice — is advice and never
 // refuses (`advice-overridden`). No rule reads what a leg, a station or a tag means.
 import { capabilitiesOf } from '../shared/vocabulary.mjs';
+import { refusalEnvelope, type RefusalEnvelope, type RefusalReason } from '../shared/refusals';
+import { LEGACY_RUNNER_PROTOCOL, RUNNER_LEG_KIND, type RunnerProtocol } from '../shared/runnerProtocol';
 
 /** R-BTN-121: the built-in a person meets, compared as a string. */
 const HUMAN_OPERATOR = 'human-operator';
@@ -21,6 +24,7 @@ export interface GateRunner {
   grants: Record<string, { capabilities: string[] }> | null;
   /** R-BTN-107: the isolation its heartbeat declared; `process` when none. */
   isolation?: 'attached' | 'process' | 'session';
+  protocol?: RunnerProtocol;
   /** R-BTN-374 (B-329): the leg an open join request its claim names asks for. For that claim's
    *  run of that leg alone the request stands for the runner's declaration of `human-operator`,
    *  which its grant must still admit; never at an advance. Until B-332 no claim names one. */
@@ -73,6 +77,7 @@ export interface GateLeg {
   /** R-BTN-116: a person's leg, which no runner may take (rule `person`), at a claim or an
    *  advance. */
   person?: boolean;
+  standardOutputs?: string[];
   /** R-BTN-372: the course file's `"sessions": "allow"` — a person's session may claim it. */
   sessions?: boolean;
   /** R-BTN-121 (B-329): false at a leg of a course with operator legs that is not one of them,
@@ -99,6 +104,7 @@ export interface GateContext {
   /** R-BTN-75, R-BTN-78: the ticket's stored `ticket` and `decision` blocks — the kinds that
    *  refuse (`leg` '' for the whole ticket). `capability` refuses through rule 4. */
   blocks?: { kind: string; leg: string }[];
+  attestationBlocks?: AttestationBlock[];
   /** R-BTN-106: the legs the asking runner's credential has run on the ticket, in any claim
    *  (`claim_legs` through each claim's runner to its credential), as current leg names. */
   ranByKey?: string[];
@@ -112,10 +118,10 @@ export interface GateContext {
 export type Phase = 'claim' | 'advance';
 
 /** A numbered rule of §7.2, or one §2m names: `chain` (R-BTN-106), `isolation` (R-BTN-107). */
-export type GateRule = keyof typeof GATE_CODES | 'chain' | 'isolation' | 'person' | 'sessions';
+export type GateRule = keyof typeof GATE_CODES | 'chain' | 'isolation' | 'person' | 'sessions' | 'runner-protocol';
 
 export type GateCode = (typeof GATE_CODES)[keyof typeof GATE_CODES] | (typeof EXTRA_GATE_CODES)[number];
-export type GateVerdict = { ok: true } | { ok: false; rule: GateRule; code: GateCode; capability?: string };
+export type GateVerdict = { ok: true } | ({ ok: false; rule: GateRule; code: GateCode; capability?: string; blocks?: AttestationBlock[]; missingProtocol?: string[] } & RefusalEnvelope);
 
 /** The refusal code of each rule (§7.2, §11). Rule 6 is retired (R-BTN-121 as amended, B-104)
  * and never refuses; its number stays unused, like 12's. */
@@ -130,18 +136,26 @@ export const GATE_CODES = {
   11: 'capacity-full',
 } as const;
 
-export const EXTRA_GATE_CODES = ['blocked', 'held', 'sessions', 'chain', 'isolation', 'person', 'awaiting-sync'] as const;
+export const EXTRA_GATE_CODES = ['blocked', 'held', 'sessions', 'chain', 'isolation', 'person', 'runner-protocol', 'awaiting-sync'] as const;
 
 // The furthest gate reached wins. The snapshot clause is checked last by gatesFor.
 export const GATE_ORDER: readonly GateCode[] = [GATE_CODES[1], 'blocked', GATE_CODES[3], 'held', 'sessions', GATE_CODES[7],
-  GATE_CODES[4], GATE_CODES[8], 'chain', 'isolation', 'person', GATE_CODES[9], GATE_CODES[10], GATE_CODES[11], 'awaiting-sync'];
+  GATE_CODES[4], GATE_CODES[8], 'chain', 'isolation', 'person', GATE_CODES[9], 'runner-protocol', GATE_CODES[10], GATE_CODES[11], 'awaiting-sync'];
 
-const refuse = (rule: GateRule, code: GateCode = typeof rule === 'number' ? GATE_CODES[rule] : rule): GateVerdict => ({ ok: false, rule, code });
+function refuse(rule: GateRule, code: GateCode = typeof rule === 'number' ? GATE_CODES[rule] : rule,
+  reason: RefusalReason = code === 'not-granted' ? 'arena-not-granted' : code, retryAt?: number): Exclude<GateVerdict, { ok: true }> {
+  return { ok: false, rule, code, ...refusalEnvelope(reason, retryAt) };
+}
 
 /** Whether a claim row still holds its ticket (rule 3): active, completed but unconfirmed (§6.7),
  *  or reaped while its runner was alive and not yet fenced (R-BTN-19). */
 export function claimHolds(c: { status: string; confirmed_at: number | null; fence_pending: number }): boolean {
   return c.status === 'active' || (c.status === 'completed' && c.confirmed_at == null) || (c.status === 'reaped' && !!c.fence_pending);
+}
+
+/** Rule 9 (R-BTN-22): a missing declaration or course floor cannot admit a new claim. */
+export function meetsCourseFloor(version?: number | null, floor?: number | null): boolean {
+  return version != null && floor != null && version >= floor;
 }
 
 /**
@@ -164,6 +178,8 @@ export function gatesFor(asker: GateRunner | GateSession | null, ticket: GateTic
   const blocks = facts.blocks ?? [];
   const decided = blocks.some((b) => (b.kind === 'decision' || b.kind === 'condition') && (b.leg === '' || b.leg === leg.name));
   const dependency = blocks.some((b) => (b.kind === 'ticket' || b.kind === 'need') && (b.leg === '' || b.leg === leg.name));
+  const attestation = facts.attestationBlocks?.filter((b) => b.binds === 'gate') ?? [];
+  if (attestation.length) return { ...refuse(1, 'blocked'), blocks: attestation };
   if (phase === 'claim') {
     if (leg.state !== 'ready') return refuse(1);
     if (decided || dependency) return refuse(1, 'blocked');
@@ -221,7 +237,7 @@ export function gatesFor(asker: GateRunner | GateSession | null, ticket: GateTic
     const missing = [...needs].filter((need) => !held.has(need) || !(need.startsWith('runner:') || admits(need)));
     if (missing.length) {
       facts.missingCapabilities?.(missing);
-      return refuse(4);
+      return refuse(4, GATE_CODES[4], held.has(missing[0]) ? 'capability-not-granted' : 'missing-capability');
     }
 
 
@@ -245,10 +261,16 @@ export function gatesFor(asker: GateRunner | GateSession | null, ticket: GateTic
 
   if (phase === 'claim' && runner) {
     const declared = runner.courses.find((c) => c.repository === ticket.repository && c.course === ticket.course);
-    if (!declared || declared.version < facts.minRunnerVersion) return refuse(9);
+    if (!meetsCourseFloor(declared?.version, facts.minRunnerVersion)) return refuse(9);
+    const protocol = runner.protocol ?? LEGACY_RUNNER_PROTOCOL;
+    const missingProtocol = leg.standardOutputs?.filter((id) => !protocol.output_schemas.includes(id));
+    if (!protocol.leg_kinds.includes(RUNNER_LEG_KIND)) {
+      return { ...refuse('runner-protocol'), missingProtocol: [`leg kind ${RUNNER_LEG_KIND}`, ...(missingProtocol ?? [])] };
+    }
+    if (missingProtocol?.length) return { ...refuse('runner-protocol'), missingProtocol };
   }
 
-  if (facts.override?.retry_after != null && facts.override.retry_after > facts.now) return refuse(10);
+  if (facts.override?.retry_after != null && facts.override.retry_after > facts.now) return refuse(10, GATE_CODES[10], GATE_CODES[10], facts.override.retry_after);
 
   // Rule 11 (R-BTN-178, §6.11): every capability with a capacity in rule 4's set for this leg
   // has a seat no other claim holds. The fact's `held` already excludes the asking claim's own
@@ -258,7 +280,7 @@ export function gatesFor(asker: GateRunner | GateSession | null, ticket: GateTic
   if (seats) {
     for (const need of needs) {
       const s = seats[need];
-      if (s && s.held >= s.capacity) return { ok: false, rule: 11, code: GATE_CODES[11], capability: need };
+      if (s && s.held >= s.capacity) return { ...refuse(11), capability: need };
     }
   }
 

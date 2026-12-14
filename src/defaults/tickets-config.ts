@@ -6,6 +6,7 @@
 // documentation of what it parses. Course code in the CLI, never core (§2b).
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { readDibberConfig, storeSettings } from './dibber';
 
 /** `.baton/baton.json`'s fields the ticket commands read (cli.ts's BatonJson, narrowed; the
  *  fields are §2f R-BTN-74's). */
@@ -79,12 +80,13 @@ export function readTicketSettings(root: string, where = root): TicketSettings {
   const project = str(json.project);
   if (json.project != null && project === undefined) throw new Error('.baton/baton.json: project is a project id, not an empty value');
   const legacy_ids = texts(json.legacy_ids);
+  const store = storeSettings(readDibberConfig(root), json);
   return {
-    items: str(json.items),
-    ticket_prefix: str(json.ticket_prefix),
+    ...store,
     legacy_ids,
     project,
-    prefixes: prefixesOf(json.prefixes, legacy_ids, str(json.ticket_prefix)),    tags: tagsOf(json),
+    prefixes: prefixesOf(json.prefixes, legacy_ids, store.ticket_prefix),
+    tags: tagsOf(json),
     projects: str(json.projects) ?? 'projects',
   };
 }
@@ -120,7 +122,7 @@ function prefixesOf(prefixes: unknown, legacy: string[], allocating: string | un
     if (!m) throw new Error(`.baton/baton.json: legacy_ids names ${id}, which is not an id pattern (\`R3-\\d+\`)`);
     map[`${m[1]}-`] = m[2];
   }
-  const allocatingPrefix = allocating && /^[A-Za-z][A-Za-z0-9]*$/.test(allocating) ? `${allocating}-` : 'B-';
+  const allocatingPrefix = allocating && /^[A-Za-z][A-Za-z0-9]*-?$/.test(allocating) ? `${allocating.replace(/-$/, '')}-` : 'B-';
   if (map[allocatingPrefix] == null) map[allocatingPrefix] = NUMBER;
   return map;
 }

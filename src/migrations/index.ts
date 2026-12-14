@@ -1,4 +1,6 @@
+import questionSources from './0176_question_sources.sql';
 import ownerConditions from './0178_owner_conditions.sql';
+import runRestarts from './0179_run_restarts.sql';
 import { DROP_TIERS_MIGRATION } from '../core/deprecated';
 import dropTiers from './0142_drop_tiers.sql';
 // The numbered schema migrations, applied in order before the object serves (BATON_SPEC §3).
@@ -79,10 +81,23 @@ import snapshotPosters from './0169_snapshot_posters.sql';
 import executorReady from './0171_executor_ready.sql';
 import retireCheckSettings from './0174_retire_check_settings.sql';
 import retireResourceBlocks from './0170_retire_resource_blocks.sql';
+import attestationBlocks from './0172_attestation_blocks.sql';
+import pendingWorkWrites from './0173_pending_work_writes.sql';
 import retryConditions from './0175_retry_conditions.sql';
+import syncAttestationParts from './0177_sync_attestation_parts.sql';
 import sessionJoin from './0182_session_join.sql';
-import sessionClaims from './0183_session_claims.sql';
-import operatorLegs from './0184_operator_legs.sql';
+import hardwareEnrollment from './0183_hardware_enrollment.sql';
+import dropCourseMetadata from './0191_drop_course_metadata.sql';
+import queueHealthReport from './0186_queue_health_report.sql';
+import dropPolicyPins from './0188_drop_policy_pins.sql';
+import runnerProtocol from './0189_runner_protocol.sql';
+import arenaCapabilityTypes from './0190_arena_capability_types.sql';
+import batonPositions from './0194_baton_positions.sql';
+import coordinatedClosure from './0192_coordinated_closure.sql';
+import retryBackoff from './0195_retry_backoff.sql';
+import sessionClaims from './0200_session_claims.sql';
+import operatorLegs from './0201_operator_legs.sql';
+import { graphOf } from '../core/graph';
 import forgeNotifications from './0181_forge_notifications.sql';
 import eventLookups from './0049_event_lookups.sql';
 import alarmIndexes from './0052_alarm_indexes.sql';
@@ -340,13 +355,42 @@ export const MIGRATIONS: Migration[] = [
       WHERE kind = 'runner' AND revoked_at IS NULL AND public_key GLOB 'bak_* sha256:*'`, at + 90 * DAY_MS, at);
   } },
   { id: 174, sql: retireCheckSettings },
+  { id: 176, sql: questionSources },
+  { id: 177, sql: syncAttestationParts },
+  { id: 179, sql: runRestarts },
   { id: 181, sql: forgeNotifications },
   { id: 182, sql: sessionJoin },
+  // B-452 extends the condition-aware ticket_blocks installed by 0178.
+  { id: 172, sql: attestationBlocks },
+  { id: 173, sql: pendingWorkWrites },
+  { id: 183, sql: hardwareEnrollment },
+  { id: 186, sql: queueHealthReport, backfill: (store, _random, now) => {
+    store.exec(`UPDATE conditions SET outcome = 'closed', closed_at = ?, closed_how = 'cause-ended'
+      WHERE outcome = 'open' AND type IN ('baton.' || 'unclaimable', 'baton.' || 'runner-starved', 'baton.' || 'no-runner', 'baton.' || 'capability-missing')`, now());
+  } },
+  { id: 188, sql: dropPolicyPins },
+  { id: 189, sql: runnerProtocol },
+  { id: 190, sql: arenaCapabilityTypes },
+  { id: 191, sql: dropCourseMetadata },
+  { id: 192, sql: coordinatedClosure },
+  { id: 194, sql: batonPositions, backfill: (store) => {
+    for (const { repository_id, id, course_json } of store.exec<{ repository_id: string; id: string; course_json: string }>(
+      'SELECT repository_id, id, course_json FROM courses').toArray()) {
+      const g = graphOf(JSON.parse(course_json));
+      for (const [station, distance] of g.toEnd) {
+        store.exec(`UPDATE ticket_stations SET to_end = ? WHERE repository_id = ? AND station = ? AND to_end <> ?
+          AND ticket_id IN (SELECT id FROM tickets WHERE repository_id = ? AND course_id = ?)`,
+        distance, repository_id, station, distance, repository_id, id);
+      }
+    }
+  } },
+  // Owner-state import compares MAX(id); the retry JSON format needs its own schema version.
+  { id: 195, sql: retryBackoff },
   // R-BTN-372, R-BTN-188: the moment writer `session` began. A policy version stored before it
   // admits `session` for `std:arrival@1` where it admits `sync` (as one stored before
   // `std:evidence@1` admits `sync` for it); one stored after says so itself.
-  { id: 183, sql: sessionClaims, backfill: (store, _random, now) => {
+  { id: 200, sql: sessionClaims, backfill: (store, _random, now) => {
     store.exec(`INSERT INTO baton_settings (key, value) VALUES ('session_writer_at', ?) ON CONFLICT (key) DO NOTHING`, String(now()));
   } },
-  { id: 184, sql: operatorLegs },
+  { id: 201, sql: operatorLegs },
 ];

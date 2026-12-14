@@ -10,8 +10,9 @@ This page holds designs. Nothing here binds Baton as built. What is built is in
 [BATON_SPEC §7](../BATON_SPEC/07-conditions.md) and
 [§6](../BATON_SPEC/06-prerequisites-blocks-advice.md). Rule ids are labels for the text that would
 join the rule when built. A call's children and every other ticket a runner writes are written
-through the ticket source (§12.8). Recurring jobs (R-BTN-89) are designed in
-[Baton-created tickets](baton-born-tickets.md).
+through the ticket source (§12.8). **Recurring work** (R-BTN-89) is designed in the
+[Baton-born tickets proposal](baton-born-tickets.md), which replaces the earlier series design
+with schedule parents and their jobs ([§11](baton-born-tickets.md#11-what-this-changes)).
 
 ## 1. Asking and telling a person
 
@@ -96,14 +97,13 @@ through the ticket source (§12.8). Recurring jobs (R-BTN-89) are designed in
   - **Cancelled.** A ticket is cancelled when its file says withdrawn (R-BTN-74) or when Baton
     **supersedes** it because:
     - a call settled without it (R-BTN-165);
-    - its `lifetime` ended;
-    - its source stopped posting a ticket that has no file (the `changes` source, R-BTN-114).
+    - its `lifetime` ended.
   - **Superseding.** In the transaction that decides it, Baton:
     - sends any running claim on the ticket a `release` with reason **`superseded`**. The runner
       stops as R-BTN-119 does, without a hand-off. The claim ends `released:superseded`, which is
       not a failed attempt.
     - marks a completed claim on the ticket still unconfirmed `superseded_at`: it is never
-      confirmed, concludes nothing (no `baton.check-unattested`), counts no attempt, and no
+      confirmed, counts no attempt, and no
       longer holds rule 3 or raises `baton.unconfirmed`;
     - logs `superseded {by}`;
     - marks the ticket **`cancelling`** (`ticket_overrides.cancelling_at`, §6.8), a flag beside any
@@ -258,9 +258,8 @@ through the ticket source (§12.8). Recurring jobs (R-BTN-89) are designed in
     its versions and the verbs below, never ticket text.
   - **`ticket.changed {from_version, to_version, snapshot_sha}`: the ticket moved under the
     claim.**
-    - **Which claims.** Every claim with a ticket, except the two R-BTN-5 re-verifies against
-      Baton's record (a `changes` check ticket and a claim of the `cancel` leg): for those Baton
-      logs and rings nothing below, the runner hands no `ticket.changed`, and their legs'
+    - **Which claims.** Every claim with a ticket except a claim of the `cancel` leg: for those
+      claims Baton logs and rings nothing below, the runner hands no `ticket.changed`, and their legs'
       `on_ticket_changed` is ignored.
     - **Baton's half.** In the transaction that accepts a snapshot (R-BTN-62), whatever its
       observation, for each ticket an active claim holds whose posted `version` (§4.2) differs

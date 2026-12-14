@@ -102,7 +102,7 @@ describe('the Runners list (B-211 item 1)', () => {
   });
 
   it('Stop confirms release and draws a forbidden as text', async () => {
-    const { calls } = mockFetch({ '/v1/repositories/docs/runners': LIST, 'POST /v1/ui/messages': () => refuse('forbidden', `not this runner's ticket ${HOSTILE}`) });
+    const { calls } = mockFetch({ '/v1/repositories/docs/runners': LIST, 'POST /v1/runners/3/messages': () => refuse('forbidden', `not this runner's ticket ${HOSTILE}`) });
     renderWithShell(<RunnersScreen {...props('repository/runners', { repository: 'docs' })} />, { actions, repos, now: NOW });
     await screen.findByText('4 alive of 5');
     const card = document.querySelector('.runner-card') as HTMLElement;
@@ -110,7 +110,7 @@ describe('the Runners list (B-211 item 1)', () => {
     expect(calls.some((c) => c.method === 'POST')).toBe(false);
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Stop' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true));
-    expect(calls.find((c) => c.method === 'POST')).toMatchObject({ path: '/v1/ui/messages', body: { to_runner_id: 3, kind: 'release', confirm: true, payload: { ticket_id: 'docs:T-1', reason: 'requested' } } });
+    expect(calls.find((c) => c.method === 'POST')).toMatchObject({ path: '/v1/runners/3/messages', body: { to_runner_id: 3, kind: 'release', confirm: true, payload: { ticket_id: 'docs:T-1', reason: 'requested' } } });
     expect(screen.queryByRole('dialog')).toBeNull();
     await waitFor(() => expect(card.querySelector('.control-refusal')?.textContent).toContain('forbidden'));
     expect(card.querySelector('.control-refusal')!.textContent).toContain(HOSTILE);
@@ -124,7 +124,7 @@ describe('the Runners list (B-211 item 1)', () => {
 
   it('S-BTN-311: closes an open Stop confirmation when a refresh replaces the claim', async () => {
     let fleet = LIST;
-    const { calls } = mockFetch({ '/v1/repositories/docs/runners': () => ({ body: fleet }), 'POST /v1/ui/messages': {} });
+    const { calls } = mockFetch({ '/v1/repositories/docs/runners': () => ({ body: fleet }), 'POST /v1/runners/3/messages': {} });
     const { store } = renderWithShell(<RunnersScreen {...props('repository/runners', { repository: 'docs' })} />, { actions, repos, now: NOW });
     await screen.findByText('4 alive of 5');
     const controls = () => within(screen.getByRole('group', { name: 'Actions on runner 3' }));
@@ -143,7 +143,7 @@ describe('the Runners list (B-211 item 1)', () => {
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Stop' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(calls.filter((c) => c.method === 'POST')).toMatchObject([
-      { path: '/v1/ui/messages', body: { to_runner_id: 3, kind: 'release', confirm: true, payload: { ticket_id: 'docs:T-3' } } },
+      { path: '/v1/runners/3/messages', body: { to_runner_id: 3, kind: 'release', confirm: true, payload: { ticket_id: 'docs:T-3' } } },
     ]);
   });
 

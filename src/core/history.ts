@@ -1,7 +1,7 @@
 // history.ts — each ticket's history and Baton's disagreements with git (BATON_SPEC §2h R-BTN-81,
 // R-BTN-85; R3-1257). The one writer of `ticket_history`: every transaction that changes what it
 // records — a leg started, finished or given up, git moving a ticket no claim moved,
-// a block, a decision opened or answered, a discrepancy — calls `record` inside itself. It is a
+// a block, a decision opened or answered, a discrepancy — writes history inside itself. It is a
 // running record for people and for replay, never an event-sourced log: nothing is rebuilt from
 // it, and git stays the truth. Rows hold names, ids, versions and pointers, never content (R-BTN-33).
 import { logEvent } from './db';
@@ -19,7 +19,7 @@ export const HISTORY_KINDS = ['leg-started', 'leg-finished', 'leg-abandoned', 'p
 export type HistoryKind = (typeof HISTORY_KINDS)[number];
 
 export const DISCREPANCY_SUBS = ['off-graph', 'bars-mismatch', 'closed-under-claim',
-  'spawned-unposted', 'position-disagrees'] as const;
+  'spawned-unposted'] as const;
 export type DiscrepancySub = (typeof DISCREPANCY_SUBS)[number];
 
 /** R-BTN-81: a row's `detail_json` is at most 2 KB; a larger one is replaced by a note saying so,
@@ -70,11 +70,27 @@ export class History {
    *  the maintained history count (R-BTN-87's figure — a scan of a growing table is B-236's
    *  to refuse, so the count is kept, not counted). */
   record(ticket: string, r: HistoryRow, at = this.c.now()) {
-    this.c.store.exec(`INSERT INTO ticket_history (repository_id, ticket_id, at, kind, claim_id, runner_id, leg, reached, next_leg, run, run_id, snapshot_sha,
-                         head_sha, course_version, leg_version, detail_json, rationale_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    // A default import carries restart boundaries even when the older history is omitted.
+    this.c.store.exec(`INSERT INTO ticket_history (id, repository_id, ticket_id, at, kind, claim_id, runner_id, leg, reached, next_leg, run, run_id, snapshot_sha,
+                         head_sha, course_version, leg_version, detail_json, rationale_json)
+      VALUES (1 + COALESCE((SELECT MAX(boundary) FROM (SELECT MAX(id) AS boundary FROM ticket_history
+        UNION ALL SELECT MAX(history_id) FROM run_restarts) AS boundaries), 0),
+        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       repositoryOf(ticket), ticket, at, r.kind, r.claim_id ?? null, r.runner_id ?? null, r.leg ?? null, r.reached ?? null, r.next_leg ?? null,
       r.run ?? null, r.run_id ?? null, r.snapshot_sha ?? null, r.head_sha ?? null, r.course_version ?? null, r.leg_version ?? null, detailJson(r.detail), r.rationale_json ?? null);
     adjustCounts(this.c.store, { history: 1 });
+  }
+
+  /** §9.4: a completed end after a finishing advance adds detail to the last run's arrival. */
+  recordEndDetail(ticket: string, claimId: number, detail: string) {
+    const row = this.rows<{ id: number; detail_json: string | null }>(
+      `SELECT id, detail_json FROM ticket_history
+       WHERE ticket_id = ? AND claim_id = ? AND kind = 'leg-finished' AND run_id = (
+         SELECT run_id FROM claim_legs WHERE claim_id = ? ORDER BY seq DESC LIMIT 1
+       ) ORDER BY id DESC LIMIT 1`, ticket, claimId, claimId)[0];
+    if (!row) return;
+    this.c.store.exec('UPDATE ticket_history SET detail_json = ? WHERE id = ?',
+      detailJson({ ...JSON.parse(row.detail_json ?? '{}'), end_detail: detail }), row.id);
   }
 
   /**

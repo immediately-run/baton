@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { adminSession, advance, claimItem, claimRow, cutover, endClaim, Git, observe, placed, register, rows, sessionCall, setAdminKeys } from '../helpers';
+import { adminSession, advance, claimItem, claimRow, cutover, endClaim, Git, observe, placed, register, rows, sessionCall, setAdminKeys, seedPosition } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
 
 const TICKET = 'T-1';
@@ -9,6 +9,7 @@ it.each(['done', 'withdrawn', 'dropped'] as const)('S-BTN-326 releases a named s
   const git = new Git().add(TICKET, {}, placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
   expect(await git.post()).toMatchObject({ status: 200 });
   await cutover();
+  await seedPosition('docs:T-1', placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
   const admin = await makeKey('ssh-ed25519', 'admin');
   await setAdminKeys(admin);
   const cookie = await adminSession(admin);

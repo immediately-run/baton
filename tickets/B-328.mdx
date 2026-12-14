@@ -131,7 +131,7 @@ belongs to) moves to B-338, and B-338 leaves `depends_on`.)_
 _(2026-12-08: rules re-read: R-BTN-4. Still true: R-BTN-372's ceiling of 2 session claims a person is untouched; R-BTN-4's ceilings, now a runner's concurrency and its key's ceiling (B-580), bind runners only.)_
 
 _(2026-12-08: built for owner keys.
-**Server:** migration 0183 (a session claim: `person`, no runner, `lease_timeout_s`,
+**Server:** migration 0200 (a session claim: `person`, no runner, `lease_timeout_s`,
 `renewed_at`; `messages.to_claim_id`); the `/v1/session/claims` routes (claim, read, `renew`,
 `advance`, `end`, `conditions`), admitted for an owner key on the arena it owns and `forbidden`
 to an administrator's, a runner's or a dashboard session; the gates as R-BTN-372 states them
@@ -151,13 +151,14 @@ lines as git feeds the hook).
 fleet and holders reads join on runners, so a session claim does not show there yet. A
 delegated key is refused by construction, since none exists. `claim.renew` is the §14 route;
 its registry entry waits for B-25, since `src/core/actions.ts` lists only routes a dashboard
-session calls. **For the owner:** the stored-policy migration (a policy version stored before 0183 admits a
+session calls. **For the owner:** the stored-policy migration (a policy version stored before 0200 admits a
 session claim's `std:arrival@1` wherever it admits writer `sync`; the history's migration entry
 "Writer `session` for stored policies") is an amendment made here, and is yours to confirm.)_
-_2026-12-09: 0183 rebuilds `claims` and `messages` under `PRAGMA defer_foreign_keys` and
+_2026-12-09: 0200 rebuilds `claims` and `messages` under `PRAGMA defer_foreign_keys` and
 `legacy_alter_table`, which B-278's dialect lint counted as new debt. The owner ruled on
 2026-12-09 that these two pragmas are not debt in a numbered migration (they stand in for
 PostgreSQL's `DROP NOT NULL`, and a move starts from a schema, not a replay); `scripts/lib/sql-dialect.mjs`
 exempts them there and nowhere else, and 0061's allowance is gone with it. The lapse query
 searches the new `claims_session_lease` index (B-236)._
 _2026-12-09: in review, https://github.com/immediately-run/baton/pull/788 (status set by hand: dibber is not installed here)._
+_2026-12-14: `main` merged in; the migrations are renumbered 0200 and 0201, since `main` took 0183 and 0184, and 0200 keeps `main`'s `claims.terminal_position` (0192) (hand-written: dibber is not installed here)._

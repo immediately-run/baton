@@ -25,6 +25,7 @@ export const DAILY_CONDITIONS_MAX = 200;
 /** R-BTN-163: the list route pages 100 at a time. */
 export const CONDITIONS_PAGE_MAX = 100;
 const MISSING_NEXT = 'baton.missing-next';
+const SELECTION_ATTENTION = 'baton.selection-attention';
 const UNRANKED = 'baton.unranked';
 export const UNSUPPORTED = 'baton.unsupported';
 const UNCONFIRMED = 'baton.unconfirmed';
@@ -89,7 +90,7 @@ export interface ConditionEntry {
 }
 
 export function conditionDiagnosis(r: Pick<ConditionRow, 'type' | 'ref' | 'detail_json' | 'reraised' | 'unranked_json'>) {
-  const served = r.type === NO_PROGRESS || r.type === DEPENDENCY || r.type === UNSUPPORTED || (CORE_SUSPENDS as readonly string[]).includes(r.type) || r.type === 'baton.unclaimable' || r.type === 'baton.runner-starved' || r.type === 'baton.runner-faulting' || r.type === 'baton.fleet-faulting';
+  const served = r.type === NO_PROGRESS || r.type === DEPENDENCY || r.type === UNSUPPORTED || (CORE_SUSPENDS as readonly string[]).includes(r.type) || r.type === 'baton.runner-faulting' || r.type === 'baton.fleet-faulting';
   const detail: NonNullable<ConditionEntry['detail']> = { ...(r.type === DEPENDENCY && r.ref ? { target: r.ref } : {}), ...(served && r.detail_json ? JSON.parse(r.detail_json) as ConditionEntry['detail'] : {}),
     ...(r.unranked_json != null ? JSON.parse(r.unranked_json) as { count: number; ids: string[] } : {}),
     ...(r.reraised ? { reraised: r.reraised } : {}) };
@@ -102,7 +103,7 @@ export function conditionDiagnosis(r: Pick<ConditionRow, 'type' | 'ref' | 'detai
     detail.reason = `Dependency on ${detail.target}${detail.reason ? `: ${detail.reason}` : '.'}`;
   }
   return { ...(Object.keys(detail).length ? { detail } : {}),
-    ...((r.type === 'baton.runner-starved' || r.type === UNSUPPORTED) && r.ref != null ? { runner_id: Number(r.ref) } : {}) };
+    ...(r.type === UNSUPPORTED && r.ref != null ? { runner_id: Number(r.ref) } : {}) };
 }
 
 export function isInteraction(type: string): boolean {
@@ -150,23 +151,31 @@ export class Conditions {
   missingNext(repo: string, missing: ReadonlySet<string>, at: number): void {
     const open = new Set<string>();
     for (const row of this.rows<{ id: number; ticket_id: string }>(
-      `SELECT id, ticket_id FROM conditions WHERE repository_id = ? AND type = ? AND outcome = 'open'`, repo, MISSING_NEXT)) {
+      `SELECT id, ticket_id FROM conditions WHERE repository_id = ? AND type IN (?, ?) AND outcome = 'open'`, repo, MISSING_NEXT, SELECTION_ATTENTION)) {
       if (missing.has(row.ticket_id)) open.add(row.ticket_id);
       else this.exec(`UPDATE conditions SET outcome = 'closed', closed_at = ?, closed_how = 'cause-ended' WHERE id = ?`, at, row.id);
     }
     for (const ticket of missing) {
       if (open.has(ticket)) continue;
-      const recent = this.rows<{ id: number }>(
-        `SELECT id FROM conditions WHERE ticket_id = ? AND type = ? AND outcome = 'closed' AND closed_at >= ?
-         ORDER BY closed_at DESC, id DESC LIMIT 1`, ticket, MISSING_NEXT, at - HOUR)[0];
-      if (recent) {
-        this.exec(`UPDATE conditions SET outcome = 'open', raised_at = ?, closed_at = NULL, closed_how = NULL, reraised = reraised + 1 WHERE id = ?`, at, recent.id);
-      } else {
-        this.exec(`INSERT INTO conditions (repository_id, ticket_id, type, disposition, raised_at) VALUES (?, ?, ?, 'notify', ?)`, repo, ticket, MISSING_NEXT, at);
-      }
-      logEvent(this.c.store, at, 'condition', 'baton', { ticket, type: MISSING_NEXT, disposition: 'notify' }, ticket, null, repo);
-      this.c.history.record(ticket, { kind: 'condition', detail: { type: MISSING_NEXT, disposition: 'notify' } });
+      this.arrivalNeedsNext(ticket, at, false);
     }
+  }
+
+  /** R-BTN-83: a holder left an arrival without a usable continuation. */
+  arrivalNeedsNext(ticket: string, at: number, attention: boolean): void {
+    const repo = repositoryOf(ticket);
+    const type = attention ? SELECTION_ATTENTION : MISSING_NEXT;
+    if (this.rows(`SELECT 1 FROM conditions WHERE ticket_id = ? AND type = ? AND outcome = 'open'`, ticket, type).length) return;
+    const recent = this.rows<{ id: number }>(
+      `SELECT id FROM conditions WHERE ticket_id = ? AND type = ? AND outcome = 'closed' AND closed_at >= ?
+       ORDER BY closed_at DESC, id DESC LIMIT 1`, ticket, type, at - HOUR)[0];
+    if (recent) {
+      this.exec(`UPDATE conditions SET outcome = 'open', raised_at = ?, closed_at = NULL, closed_how = NULL, reraised = reraised + 1 WHERE id = ?`, at, recent.id);
+    } else {
+      this.exec(`INSERT INTO conditions (repository_id, ticket_id, type, disposition, raised_at) VALUES (?, ?, ?, 'notify', ?)`, repo, ticket, type, at);
+    }
+    logEvent(this.c.store, at, 'condition', 'baton', { ticket, type, disposition: 'notify' }, ticket, null, repo);
+    this.c.history.record(ticket, { kind: 'condition', detail: { type, disposition: 'notify' } });
   }
 
   /** R-BTN-82 (S-BTN-48): reconcile core notify conditions with the queued legs' waits. */
@@ -196,7 +205,7 @@ export class Conditions {
   /** R-BTN-163 (S-BTN-312): close only this ticket's missing-next notice when its cause ends. */
   closeMissingNext(ticket: string, at: number): void {
     this.exec(`UPDATE conditions SET outcome = 'closed', closed_at = ?, closed_how = 'cause-ended'
-               WHERE ticket_id = ? AND type = ? AND outcome = 'open'`, at, ticket, MISSING_NEXT);
+               WHERE ticket_id = ? AND type IN (?, ?) AND outcome = 'open'`, at, ticket, MISSING_NEXT, SELECTION_ATTENTION);
   }
 
   /**
@@ -361,7 +370,7 @@ export class Conditions {
   }
 
   /** R-BTN-163: refresh an open repository/runner notice or reopen its recent entry. */
-  notifyCore(repo: string, type: string, ref: string | null, detail: Record<string, unknown>) {
+  notifyCore(repo: string, type: string, ref: string | null, detail: Record<string, unknown>, { log = true } = {}) {
     const now = this.c.now();
     const prior = this.rows<{ id: number; outcome: string }>(`SELECT id, outcome FROM conditions
       WHERE repository_id = ? AND type = ? AND ticket_id IS NULL AND COALESCE(ref, '') = ?
@@ -376,7 +385,7 @@ export class Conditions {
       detail_json = ?, reraised = reraised + 1 WHERE id = ?`, now, json, prior.id);
     else this.exec(`INSERT INTO conditions (repository_id, type, ref, disposition, raised_at, detail_json)
       VALUES (?, ?, ?, 'notify', ?, ?)`, repo, type, ref, now, json);
-    logEvent(this.c.store, now, 'condition', 'baton', { type, ref, disposition: 'notify' }, null, null, repo);
+    if (log) logEvent(this.c.store, now, 'condition', 'baton', { type, ref, disposition: 'notify' }, null, null, repo);
   }
 
   closeCore(repo: string, type: string, ref: string | null, ticket: string | null = null) {
