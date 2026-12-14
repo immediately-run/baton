@@ -1,0 +1,11 @@
+---
+title: B-558 review round 2
+description: Findings and fix dispositions for the Dibber store settings change.
+---
+
+[Round 2](https://github.com/immediately-run/baton/pull/807#pullrequestreview-6281844735)
+reviewed `8dcd24ba81f355b6d9e2151ceac56ca45627fdc0`. Verdict: changes (three blockers).
+
+- [Missing target in a filtered projection](https://github.com/immediately-run/baton/pull/807#discussion_r4873935436): fixed. Baton compares missing projected dependencies with the unfiltered store instead of deferring all unqualified edges. The shipped reader's nested-file fixture passes Dibber and fails Baton.
+- [Duplicate file IDs reported twice](https://github.com/immediately-run/baton/pull/807#discussion_r4873935449): fixed. Dibber owns the file finding; Baton notes that it could not check the projection. Both Markdown readers still refuse to build an ambiguous projection.
+- [Global refusal and migration prerequisite](https://github.com/immediately-run/baton/pull/807#discussion_r4873935462): owner decision, still open. No legacy-key refusal or refusal scenario was added.

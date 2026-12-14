@@ -47,7 +47,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   either an SSH key, whose every request is signed (R-BTN-13), or an API key, sent as a bearer.
   Role, grants, revocation and the one-role rule (§12.1) are the same for both kinds. The kinds
   differ only as this rule says.
-  - **Where only an SSH key serves.** Sync, mirror, probe and `human_only`
+  - **Where only an SSH key serves.** Sync, probe and `human_only`
     (R-BTN-185) keys are SSH keys, and so is a runner's that takes a trusted leg (rule
     `trusted`, R-BTN-182); a sync may use a CI identity instead (R-BTN-93). An API-key
     runner never syncs or delivers (R-BTN-171): `/v1/sync/*`, `/v1/probe/*` and
@@ -204,7 +204,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   the principals that may call it with their scopes, and an effect.
   - **Principals.** `administrator`, `owner`, `member` (a member key, R-BTN-204), `session` (a
     dashboard session carrying its key's role, R-BTN-155),
-    `runner`, `probe` (a probe key), `sync`, `mirror`, `token` (a
+    `runner`, `probe` (a probe key), `sync`, `token` (a
     registration token), `webhook` (the GitHub App's signature), `forge` (a forge verifier),
     `human` (a `human_only` key, R-BTN-185) and `public` (no credential). §12.1 says how each
     authenticates and what it may do.
@@ -289,7 +289,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `leg log <ticket> [<leg>] [--run <n>] [-f] [--transcripts] [--json]` | `leg.runs`, then reads the log directory | R-BTN-128 |
   | `leg runs <ticket> [<leg>]` | a leg's runs | R-BTN-128 |
   | `leg replay <ticket> <leg> [--run <n>] [--against <sha>]` | `leg.runs`, then replays locally | R-BTN-84 |
-  | `leg stop <ticket> [--admin] [--yes]` | asks the current holder to release the ticket | R-BTN-119 |
+  | `leg stop <ticket> [--yes]` | asks the current holder to release the ticket | R-BTN-119 |
   | `leg request <ticket> [<leg>]` | local: prints the dashboard address where the caller asks for the leg to be run for them to join (not built: B-332) | R-BTN-374 |
   | `session work [<repository>] [--blocked]` | `operator-work.list`: the operator legs the caller could take now (not built: B-330) | R-BTN-373 |
   | `session claim <ticket> [--leg <leg>]`, `session status`, `session release` | `session.claim`: a session claim held from the checkout, its state, and its release (not built: B-328) | R-BTN-372 |
@@ -298,11 +298,11 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `ticket show <ticket>` | reads one ticket | R-BTN-194 |
   | `ticket history <ticket>` | a ticket's history | R-BTN-81 |
   | `ticket why <ticket> [--replay]` | the latest selection verdict and why | R-BTN-205 |
-  | `ticket hold <ticket>`, `ticket unhold <ticket>`, `ticket expedite <ticket> [--clear]` (each `[--admin]`), `ticket cancel <ticket>` | the overrides | R-BTN-12, R-BTN-186 |
+  | `ticket hold <ticket>`, `ticket unhold <ticket>`, `ticket expedite <ticket> [--clear]`, `ticket cancel <ticket>` | the overrides | R-BTN-12, R-BTN-186 |
   | `ticket route <ticket> <leg> \| --clear` | queues or clears a leg (proposed: [data model and API](../proposals/data-model-and-api.md#other-reads-and-owner-routes)) | R-BTN-83 |
   | `ticket adopt <ticket> [--at <station>] [--next <leg>] [--ran <leg>,…]` | places a ticket on its course (proposed: [ticket adopt](../proposals/ticket-adopt.md)) | R-BTN-39 |
   | `ticket resolve <ticket> <restart> [--condition <id>]` | resolves a condition | R-BTN-163 |
-  | `tickets next <kind>`, `tickets check [<id> --claimable]`, `tickets filing-order [<parent>]`, `request "<one sentence>" --course <course>` | the default git ticket source: allocate ids, check tickets, compute filing order or file a course request | R-BTN-74, R-BTN-199, R-BTN-131 |
+  | `tickets next <kind>`, `tickets status --coordinator`, `tickets check [<id> --claimable]`, `tickets filing-order [<parent>]`, `request "<one sentence>" --course <course>` | the default git ticket source: allocate ids, read coordinated status, check tickets, compute filing order or file a course request | R-BTN-74, R-BTN-199, R-BTN-131 |
   | `tickets order [<repository>]` | ticket order for one arena | R-BTN-45, R-BTN-61 |
   | `tickets order --ready --runner-state <file>` | ready offers across the runner's arenas; uses the runner's private state file | R-BTN-45, R-BTN-61 |
   | `queue` | local: the runner host's work queue | R-BTN-202 |
@@ -311,16 +311,16 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `attestation add <repository> --type <type> --subject <json> --value <json> [--lapses <duration>]`, `attestation revoke <repository> <id>` | writes or revokes an attestation (proposed: [security](../proposals/security.md)) | R-BTN-181 |
   | `human-key add <pub> --attestation FILE --challenge FILE --new-key KEY -i ENROLLER`, `human-key revoke <fingerprint>` | enrolls a qualifying OpenSSH FIDO key using its `ssh-keygen -t ecdsa-sk -O verify-required -O challenge=FILE -O write-attestation=FILE` evidence (the challenge file contains 32 random bytes); revocation is API-only | R-BTN-185 |
   | `board <repository>` | the board | R-BTN-179 |
-  | `report soak <repository> [--from T] [--to T] [--max-idle-share PERCENT] [--max-stale-hours HOURS] [--json]` | the release soak for one arena | R-BTN-368 |
+  | `report soak <repository> [--from T] [--to T] [--max-idle-share PERCENT] [--max-stale-s SECONDS] [--json]` | the release soak for one arena | R-BTN-368 |
   | `repo policy <repository>` | the policy | R-BTN-189 |
   | `repo protect --print <forge> \| --check <forge>`; `repo protect <arena> --print-gate` (proposed, B-571) | `repo.policy`, then local (proposed: [security](../proposals/security.md)) | R-BTN-180 |
   | `repo init` | local: writes the config repository's files | R-BTN-134 |
   | `repo migrate-markers` | local: migrates legacy protocol markers | R-BTN-100 |
-  | `repo sync [--if-wanted] [--defaults-only]`, `repo mirror [--if-wanted]` | runs a sync, or the mirror | R-BTN-93, R-BTN-102 |
+  | `repo sync [--if-wanted] [--defaults-only]` | runs a sync | R-BTN-93, R-BTN-102 |
   | `repo spool <repository>` | local | R-BTN-105 |
   | `course test <root> <course> [--base <ref>] [--board <file>]` (also `test-course`), `course show` | local: tests or shows a course | R-BTN-69 |
   | `runner start [--delivers git,source]` (also `run`) | runs a runner | R-BTN-72, R-BTN-171 |
-  | `runner concurrency [<n>] [--session <name>]` | local: sets or prints a running runner's concurrency (proposed: B-581) | R-BTN-375 |
+  | `runner concurrency [<n>] [--session <name>]` | local: sets or prints a running runner's concurrency | R-BTN-375 |
   | `archive-refused <state-view> <run-id> <tenant-host> <transcript-repo> <git-remote>` | archives a refused run's masked outputs | R-BTN-20 |
   | `runner register --token <t> --name <name> [--key ssh\|api] [--out <file>]` | registers with a token; `-i <current-key>` re-keys | R-BTN-117 |
   | `runner accept-grant <repository> [--confirm]`, `runner decline-grant <repository>` | accepts or declines a grant | R-BTN-146 |
@@ -339,22 +339,22 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `owner bar <repository> --course <c> --tag <t>`, `owner bar lift <repository> <id>`, `owner bar follow <repository> <course>` | the owner's bars | R-BTN-67, R-BTN-142 |
   | `owner settings <repository>` | sets the owner settings; `owner grants` reads them | R-BTN-66, R-BTN-140 |
   | `owner resolve <repository> <ticket> <decision> <option>` | answers a legacy sync-posted decision | R-BTN-116 |
-  | `owner resolve <repository> --decision baton.retries --all [--station S] [--since T] [--dry-run] retry or park` | previews or resolves the matching open retry conditions in one request (`owner.resolve-all`) | R-BTN-122 |
+  | `repo resolve [<repository>] retry\|park [--station S] [--since T] [--dry-run\|--yes]` | previews or resolves the matching open retry conditions in one request (`owner.resolve-all`) | R-BTN-122 |
   | `owner need met <repository> <ticket> <index> [--] <text>` | acknowledges a person need (`owner.need-met`) | R-BTN-120 |
   | `owner policy show <repository>`, `owner policy diff <repository> [<version>]`, `owner policy log <repository>`, `owner policy set <repository> <file>`, `owner policy apply <repository> <preset>` | reads (`repo.policy`, `owner.policy.log`) or sets the policy | R-BTN-188 |
   | `owner policy floor add <repository> <name> --guarantees <list> [--remove-by <class>]`, `owner policy floor remove <repository> <name>` | adds or removes a policy floor | R-BTN-189 |
   | `owner consent add <repository> <arena>`, `owner consent withdraw <repository> <arena>` | a `code_repos` consent (proposed: [data model and API](../proposals/data-model-and-api.md)) | R-BTN-140 |
-  | `owner sync-key add <repository> <pub> --role sync\|mirror`, `owner sync-key revoke <repository> <fingerprint> [--yes]` | signed sync and mirror key changes | R-BTN-93 |
+  | `owner sync-key add <repository> <pub> --role sync`, `owner sync-key revoke <repository> <fingerprint> [--yes]` | signed sync key changes | R-BTN-93 |
   | `owner sync want <repository>` | records a sync want | R-BTN-105 |
-  | `owner token create --repo <repository> --role runner [--capabilities …] [--ttl <d>] [--uses <n>] [--max-claims <n>]`, `owner token revoke <repository> <id> --confirm` | registration tokens; `--max-claims` is the ceiling of the keys it registers (proposed: B-580) | R-BTN-117, R-BTN-4 |
+  | `owner token create --repo <repository> --role runner [--capabilities …] [--ttl-s <seconds>] [--grant-ttl-s <seconds>] [--uses <n>] [--max-claims <n>]`, `owner token revoke <repository> <id> --confirm` | registration tokens; `--max-claims` is the ceiling of the keys it registers (proposed: B-580) | R-BTN-117, R-BTN-4 |
   | `admin repos` | the registry | R-BTN-179 |
   | `admin repo add <forge path> --owner-key <pub>`, `admin repo set <id>`, `admin repo retire <id>` | registers, changes or retires an arena | R-BTN-47, R-BTN-138 |
   | `admin claim reap <id>`, `admin claim fence-clear <id>`, `admin claim confirm <id>`, `admin claim release <id>` (each `[--yes]`) | force-reaps, clears a fence, or resolves an unconfirmed completion | R-BTN-19, R-BTN-10 |
   | `admin adoption confirm <ticket> [--yes]`, `admin repo cutover <repository> [--yes]` | confirms a legacy adoption or cuts over an arena | R-BTN-28 |
-  | `owner scope resolve <repository> <id>`, `admin scope resolve <id>` | acknowledges an open scope finding | §12.9 |
+  | `scope resolve <id>` | acknowledges an open scope finding | §12.9 |
   | `admin repo accept-post <repository> <sha>` | accepts a held board post | R-BTN-11 |
-  | `admin repo resync <repository>`, `owner repo resync <repository>` | dispatches the sync without forcing its post | R-BTN-73 |
-  | `runner status <id>`, `runner wind-down <id>` (each `[--repository <id>]` for an owner key) | asks for a status report or requests a drain | §6.9 |
+  | `repo resync [<repository>]` | dispatches the sync without forcing its post | R-BTN-73 |
+  | `runner status <id>`, `runner wind-down <id>` | asks for a status report or requests a drain | §6.9 |
   | `admin repo resync <repository> --force [<sha>]` | forces a resync (proposed: [tickets and sources](../proposals/tickets-and-sources.md)) | R-BTN-11 |
   | `admin grant <repository> --key <pub> [--hostname <h>] [--label <l>] [--max-claims <n>]`, with the capability and delivery flags of R-BTN-58 | grants a runner key; `--max-claims` sets the key's ceiling (the grant's own until B-580) | R-BTN-57, R-BTN-58, R-BTN-188 |
   | `admin key ceiling <fingerprint> <n>` | sets a runner key's ceiling (proposed: B-580) | R-BTN-4, R-BTN-57 |
@@ -366,7 +366,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `admin probe add --key <pub> --label <l>` | registers a probe key | R-BTN-101 |
   | `admin resource add <name> --scope <account\|service> --schema <file-or-json>` | registers a resource | R-BTN-76 |
   | `admin instance add <name> --serves <resource,…> [--repositories <repository,…>]` | registers or updates an instance | R-BTN-76 |
-  | `admin resource set <instance> (--available \| --unavailable [--until <ISO>]) [--valid-for <duration>] [--detail <file-or-json>]` | posts an administrator's availability reading | R-BTN-76 |
+  | `admin resource set <instance> (--available \| --unavailable [--until <ISO>]) [--valid-for-s <duration>] [--detail <file-or-json>]` | posts an administrator's availability reading | R-BTN-76 |
   | `admin capacity set <capability> <n> \| --clear`, `admin capacity list` | sets or reads capability capacities | R-BTN-178 |
   | `admin settings set [--link-hosts …] [--session-hosts …] [--recommended-client <version>]` | the instance settings | R-BTN-112, R-BTN-113, R-BTN-197 |
   | `admin freeze`, `admin unfreeze`, `admin seal`, `admin export [--with-history]`, `admin import <file>` | freeze, seal, export, import | R-BTN-88 |
@@ -444,8 +444,11 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   - **Verdict** fails on any intervention, inversion, course deviation, stale ticket, unmeasured
     order or staleness, incomplete capacity coverage (no runner observed, or a sampled runner
     with unknown time in the window), or a runner above the idle threshold. The configurable
-    thresholds default to 5 percent idle and 24 hours stale. Text output ends with `PASS` or
-    `FAIL` with the failing measures; JSON carries `verdict` and `failing` in the baton.soak/v1 format.
+    thresholds default to 5 percent idle and 86,400 seconds stale. A ticket is stale after
+    strictly more than `max-stale-s` seconds without an arrival. For admitted older clients
+    (R-BTN-197), the API interprets `max-stale-hours` in hours only if `max-stale-s` is absent.
+    Text output ends with `PASS` or `FAIL` with the failing measures; baton.soak/v1 JSON
+    carries `verdict`, `failing` and `max_stale_s`, retaining `max_stale_hours` for existing readers.
 
 - **R-BTN-155 (dashboard sign-in and sessions).** `status: partly B-46 B-204 B-252 B-310 B-76 B-338 B-333`
   - **Every person signs in, and a session is one key's.** An administrator (R-BTN-57), an owner
@@ -573,15 +576,19 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   open it. The front serves the dashboard's shell at each path, every `{param}` one id-shaped
   segment, and at `/login`; the shell draws no data.
   - `/` is `root`.
-  - Under `/repositories/{repository}`: `/board`, `/tickets`, `/tickets/{ticket}`, `/goals`,
+  - Under `/repositories/{repository}`: `/board`, `/tickets`, `/tickets/{ticket}`,
     `/courses`, `/courses/{course}`, `/conditions`, `/conditions/{condition}`, `/runners`,
-    `/runners/{runner}`, `/grants`, `/owners`, `/members`, `/tokens`, `/mcp-keys`, `/sync-keys`,
-    `/policy`, `/settings`, `/bars`, `/consents`, `/attestations`, `/sync`; not built,
-    `/operator-work` (R-BTN-373, for R-BTN-373's callers) and
-    `/operator-work/requests/{request}` (R-BTN-374), B-333.
+    `/runners/{runner}`, `/queue-health`, `/access`, `/policy`, `/rules`, `/attestations`, `/sync`.
   - The tenant screens, an administrator's session only: `/repositories`, `/instances`,
     `/resources`, `/capacities`, `/settings`, `/state`, `/sessions`.
 
-  What each screen draws, its controls, polling and wording are not built:
-  [the proposal, §4](../proposals/people-and-dashboard.md#4-the-screens) (B-207, B-208, B-221).
+  Access and Rules each draw `GET /v1/owner/{repository}/grants` (§14): Access shows who or
+  what may act (owner keys, runner grants and sync keys); Rules shows what the arena enforces
+  (settings, bars and consents). Neither adds write controls: the signed commands and requests
+  keep their existing authority and confirmation (§12.2). Policy keeps its own reads.
+  Under `/repositories/{repository}`, the former grants, owners, members, tokens, MCP keys
+  and sync keys addresses redirect to Access; the former settings, bars and consents addresses
+  redirect to Rules. These addresses are not screens. Goals and unbuilt features have no screen;
+  a credential kind is shown in Access only when its read is built.
+  For remaining screen design, see [the proposal, §4](../proposals/people-and-dashboard.md#4-the-screens).
   Every value a screen draws reaches it as a text node (§12.3).

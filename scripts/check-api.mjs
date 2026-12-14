@@ -2,21 +2,25 @@
 // B-277: compare method/path shapes and table names (not contracts or columns).
 // scripts/check-api-exceptions.json lists each discrepancy against the ticket that resolves it
 // (`"POST /v1/widgets": "B-338"`). The lists are exact, and only shrink against the default
-// branch, except that a new entry may name an open ticket that builds it — a file in tickets/,
-// not tickets/archive/, whose status is not done, superseded or withdrawn (owner ruling
-// 2026-11-26, BATON_SPEC §90). Remove the entry when that ticket's code lands.
+// branch, except that a new entry may name an open ticket that builds it (BATON_SPEC §90).
+// Every exception needs an open owner, including entries inherited from the default branch.
 import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import { LOCAL_LOADERS } from './bundle.mjs';
-import { exceptionProblems, openTickets, priorExceptions } from './lib/check-exceptions.mjs';
+import { exceptionProblems, growthProblem, openTickets, priorExceptions, TICKET_ID } from './lib/check-exceptions.mjs';
 import { legacyRoutes, readMethods, routeKey } from './lib/core-routes.mjs';
 import { parseMarkdown } from './lib/markdown.mjs';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const read = (path) => readFileSync(resolve(ROOT, path), 'utf8');
+
+/** §90 excludes deferred tickets from the API inventory, but not from R-BTN-30's pending scenarios. */
+export function openApiTickets(root) {
+  return openTickets(root, ['deferred']);
+}
 
 async function load(entry) {
   const out = await build({ entryPoints: [resolve(ROOT, entry)], bundle: true, format: 'esm', platform: 'node', loader: LOCAL_LOADERS, write: false });
@@ -78,11 +82,24 @@ export function migratedTables(migrations) {
   }
 }
 
-export function comparisonProblems(label, specified, built, exceptions, prior, open) {
+function inventoryProblems(label, differences, exceptions, prior, open) {
+  const problems = exceptionProblems(label, differences, exceptions);
+  for (const [entry, ticket] of Object.entries(exceptions)) {
+    if (typeof ticket !== 'string' || !TICKET_ID.test(ticket)) continue; // Already reported.
+    const why = growthProblem(ticket, open);
+    if (why) problems.push(`${label}: exception ${entry}; ${why}`);
+    else if (prior && Object.hasOwn(prior, entry) && prior[entry] !== ticket && open.has(prior[entry])) {
+      problems.push(`${label}: changed ticket for exception ${entry}`);
+    }
+  }
+  return problems;
+}
+
+export function comparisonProblems(label, specified, built, exceptions, prior, open = new Set()) {
   const only = (left, right) => [...left].filter((entry) => !right.has(entry));
   return [
-    ...exceptionProblems(`${label} specified but not built`, only(specified, built), exceptions.specifiedOnly, prior?.specifiedOnly, open),
-    ...exceptionProblems(`${label} built but not specified`, only(built, specified), exceptions.builtOnly, prior?.builtOnly, open),
+    ...inventoryProblems(`${label} specified but not built`, only(specified, built), exceptions.specifiedOnly, prior?.specifiedOnly, open),
+    ...inventoryProblems(`${label} built but not specified`, only(built, specified), exceptions.builtOnly, prior?.builtOnly, open),
   ];
 }
 
@@ -96,7 +113,7 @@ export function registeredReadRoutes(actions, reads, methods) {
 const FRONT_ROUTES = [{ path: '/v1/leg-join/keys', methods: ['GET', 'HEAD'] }];
 
 async function run() {
-  const [{ ACTIONS }, { READS }, { MIGRATIONS }] = await Promise.all([
+  const [{ ACTIONS, actionRoutes }, { READS }, { MIGRATIONS }] = await Promise.all([
     load('src/core/actions.ts'), load('src/core/reads/index.ts'), load('src/migrations/index.ts'),
   ]);
   // B-272: the dispatchers moved out of baton.ts into src/core/routes/; each file is read alone.
@@ -111,8 +128,8 @@ async function run() {
     for (const method of methods) routes.add(routeKey(method, path));
   }
   // operatorRoute takes its paths from matchActions, including the session and owner aliases.
-  for (const action of ACTIONS.filter((a) => a.http.method === 'POST' && a.ui?.route)) {
-    for (const route of [action.http, action.ui.route, action.ownerHttp].filter(Boolean)) routes.add(routeKey(route.method, route.path));
+  for (const action of ACTIONS.filter((a) => a.http.method === 'POST' && a.ui)) {
+    for (const route of actionRoutes(action)) routes.add(routeKey(route.method, route.path));
   }
   const tables = migratedTables(MIGRATIONS);
   const specRoutes = specifiedRoutes(read('spec/BATON_SPEC/14-api.md'));
@@ -120,7 +137,7 @@ async function run() {
   const file = 'scripts/check-api-exceptions.json';
   const exceptions = JSON.parse(read(file));
   const prior = priorExceptions(ROOT, file);
-  const open = openTickets(ROOT);
+  const open = openApiTickets(ROOT);
   const problems = [
     ...comparisonProblems('route', specRoutes, routes, exceptions.routes, prior.routes, open),
     ...comparisonProblems('table', specTables, tables, exceptions.tables, prior.tables, open),

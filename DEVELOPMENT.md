@@ -87,7 +87,6 @@ remains the development path — the repository commands (`tickets`, `repo`, `te
 | `src/core/stateVersion.ts` | `state_version` (§3 R-BTN-196): the `Store` wrapper for aggregate, scheduling and screen versions (R-BTN-196) |
 | `src/core/retention.ts` | Retention (R-BTN-149): the alarm's batched prunes of old events and board snapshots, unseen runners' rows and purged tickets' claims |
 | `src/core/instanceSettings.ts` | The administrators' instance settings (§13.1, R-BTN-57): `link_hosts`, `session_hosts` and `recommended_client` behind `PUT /v1/admin/settings`; `session_hosts` is what R-BTN-113's link rule reads |
-| `src/core/mirror.ts` | What the git mirror reads and reports (§12, R-BTN-36): the event feed `GET /v1/sync/events`, the foreign-claim report, the workflows dispatched after a transition |
 | `src/core/links.ts` | Link shapes (§2k R-BTN-92): forge paths, `web_base`, pull-request URLs, transcript repositories and file pages, on the one link rule in `src/shared/links.mjs` |
 | `src/core/screens.ts` | The dashboard's one table of screens (§11.4): each path the front serves the shell at, its `ui.view` id (R-BTN-129) and the session role that may open it (R-BTN-155) |
 | `src/core/http.ts` | Responses, errors and the R-BTN-16 headers (§10.5, §11), and the client versions stated on every `/v1` response (R-BTN-197) |
@@ -108,7 +107,7 @@ remains the development path — the repository commands (`tickets`, `repo`, `te
 | `scripts/check-traces.mjs`, `scripts/check-model-links.mjs` | R3-1244: replay each scenario's trace through `model/baton.qnt` (`npm run traces`); check that every model action and its implementation name each other, with current hashes (`npm run model:links`) |
 | `test/hosts/` | The two hosts the harness drives, behind one interface (`#host`) |
 | `test/lib/fixtureRepo.mjs` | The harness's stand-in for `docs/main`: a real bare git repo |
-| `tickets/` | The tickets wiki: Baton's tickets (`tickets/*.mdx`, finished ones in `tickets/archive/`) and their board, opened on immediately.run by Grove (below) |
+| `tickets/` | The tickets wiki: Baton's tickets (`tickets/*.mdx`, closed in place; `tickets/archive/` holds only those closed before B-557) and their board, opened on immediately.run by Grove (below) |
 | `docs/` | The documentation wiki: how Baton works and how to run it (below) |
 
 ## Commands
@@ -217,8 +216,10 @@ lists them, and each folder's `immediately.run.json` opens it with the viewer it
 - **`tickets/`**, the tickets:
   <https://immediately.run/present/github/immediately-run/baton/main/bundle/tickets/home.mdx>.
   A ticket is `tickets/<id>.mdx`. New tickets are `B-n`; tickets that moved here from the
-  immediately.run docs roadmap keep their `R3-NNNN` ids. A finished one moves to
-  `tickets/archive/` with `status: done`. A ticket on a course whose file says
+  immediately.run docs roadmap keep their `R3-NNNN` ids. A finished ticket stays where it
+  is: Baton records completion (B-557), and nothing renames, deletes or moves a ticket file into
+  `tickets/archive/`, which holds only the tickets closed before then
+  (`scripts/check-ticket-moves.mjs`, in `npm run check:tickets`, fails a change that does). A ticket on a course whose file says
   `starts_from: request` — `create-spec`, `build-app` — is usually filed by `baton request`
   (above), never written by hand. Its frontmatter follows `tickets/item.schema.json`;
   the body is prose for people and agents. The wiki is a plain `render: safe` corpus: its board
@@ -242,6 +243,15 @@ On branches opened before B-413, merge main and take its deletion of the old
 `spec/BATON_SPEC.md` and `spec/scenarios-pending.json`. Replay only your pending-entry changes in
 `spec/scenarios-pending/` (delete retired files; add a file for each new entry with its ticket).
 Do not restore either aggregate. Regenerate the local index if you need it.
+
+Each built scenario is its own page, `spec/scenarios/S-BTN-<n>.md` (B-608): `title` is its id and
+name, `description` a sentence of it, `section` the `§n` it is grouped under and `order` its place
+there; the body says what it establishes, then `**Rules:** <ids>`. A new scenario is a new file whose
+number comes from `baton tickets next scenario`. `check:spec` refuses a row in §15's *Scenarios*, a
+file whose title names another id, and an id in two files; `spec:index` writes the table into the
+local index. On a branch opened before B-608 that added or edited a row of that table, merge main,
+take main's `spec/BATON_SPEC/15-verification.md`, and write each of your rows as its file
+(`scripts/lib/scenarioFiles.mjs`'s `scenarioFileText` writes one from a row's cells).
 
 Older test plans that still name the aggregate mean the files for the scenario IDs in that plan.
 For example, B-352 uses S-BTN-327 through S-BTN-330, S-BTN-332 and S-BTN-333, and B-353 uses
@@ -334,10 +344,10 @@ Baton accepts or draws is built (`src/core/links.ts`). A `git` repository has no
 links. `BATON_REPOSITORIES` entries take `forge`, `remote`, `web_base`, `ci_identity` and
 `sync_keys`; a GitHub entry may leave them out.
 
-A sync or mirror authenticates (R-BTN-93) with a **sync key** — an SSH key registered for one
+A sync authenticates (R-BTN-93) with a **sync key** — an SSH key registered for one
 repository in one role, signing as runners do — or a CI identity token: GitHub Actions OIDC from
-the repository's `sync_workflow`/`mirror_workflow`, or a GitLab CI `id_tokens` JWT whose audience
-is `<origin>#sync` or `<origin>#mirror`, from an issuer `BATON_FORGE_SECRETS` lists
+the repository's `sync_workflow`, or a GitLab CI `id_tokens` JWT whose audience
+is `<origin>#sync`, from an issuer `BATON_FORGE_SECRETS` lists
 (`{"<repository>": {"forge": "gitlab", "gitlab_issuer": "https://gitlab.example.com"}}`). A key
 holds one role: a sync key is never a runner's, nor the reverse. Register one with
 `baton admin repo add … --sync-key <the key's .pub>` (or `repo set <id> --add-sync-key`), beside
@@ -375,8 +385,8 @@ recorded when a claim goes against them (`advice-overridden`), never refused.
 `head_commit.author.email`, and dispatches the sync of every registered repository whose tickets
 name the delivery's repository — at most once per repository per 30 seconds, plus one trailing
 dispatch when a window that suppressed a delivery closes. A repeated delivery id, a
-`workflow_run` of a registered repository's own sync or mirror workflow, and the mirror's push
-dispatch nothing. The dispatch goes out whatever the repository's mode (§7.1 R-BTN-73): the sync
+`workflow_run` of a registered repository's own sync workflow dispatch nothing.
+The dispatch goes out whatever the repository's mode (§7.1 R-BTN-73): the sync
 posts the board snapshot before the cutover too.
 
 ## Running locally
@@ -433,8 +443,7 @@ On the local host, pass `--event-archive <file>` to append and sync to a separat
 file in an existing directory on durable storage. Existing files must not grant group or
 other access. Do not share the file between instances or point it at SQLite files.
 
-Each line is a mirror feed page (`events`, `next`, `cutover_at`) plus its `repository`.
-The event records use the feed's projection, including for kinds the live feed omits.
+Each line is an archive page with `events`, `next`, `cutover_at` and `repository`.
 For replay, collect the pages for the repository, order events by `seq`, and deduplicate by
 `seq`: storage can acknowledge a batch even if the alarm did not get to delete it. A local
 append interrupted by a crash can leave an incomplete final line; the next append removes
@@ -449,9 +458,8 @@ target's first sync, and each ticket's selector is asked again. The tenant's adm
 1. `baton admin -i KEY freeze` — new claims and owner writes are refused `frozen`; the work
    holding claims drains, its lease upkeep untouched. `baton admin -i KEY unfreeze` undoes it
    before the seal.
-2. Let the claims drain and the mirrors catch up (`GET /v1/sync/events` acknowledges each
-   mirror's cursor), then `baton admin -i KEY seal`. A seal with work left is `conflict`,
-   naming the claims and the lagging mirrors; an administrator's fence clear runs while frozen.
+2. Let active claims drain, then `baton admin -i KEY seal`. A seal with active or fence-pending
+   claims is `conflict` and names them; an administrator's fence clear runs while frozen.
    From the seal the source logs nothing and serves nothing but an administrator's read.
 3. `baton admin -i KEY export [--with-history]` — `baton.owner-state/v1`, deterministic, its
    digest over the RFC 8785 canonical JSON of the rest; the CLI writes it mode `0600`.

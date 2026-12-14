@@ -22,7 +22,7 @@ import { conditionDiagnosis, conditionLink } from '../conditions';
 import { awaitingSnapshotSql } from '../tickets';
 import { BatonError } from '../http';
 import { ACTIONS, admitsSession, keyCaller } from '../actions';
-import { canRead, queryOf, type ReadCall, type ReadCtx, type ReadPrincipal, type ReadRoute } from './kit';
+import { canRead, cursorOf, nextCursorOf, queryOf, type ReadCall, type ReadCtx, type ReadPrincipal, type ReadRoute } from './kit';
 import type { Row } from '../ports';
 
 /** The tree path of a condition's Resolve page (B-191): what `resolve_url` carries. */
@@ -189,6 +189,9 @@ function conditionId(raw: string): number {
  *  and the cursor are `Conditions.list`'s own. */
 export async function conditionsList(cx: ReadCtx, call: ReadCall) {
   const q = call.url.searchParams;
+  if (q.getAll('cursor').length > 1) throw new BatonError('invalid-params', 'cursor: given more than once');
+  const rawCursor = q.get('cursor');
+  const cursor = rawCursor !== null && !Number.isInteger(Number(rawCursor)) ? cursorOf<string>(cx, call) : rawCursor;
   const open = q.get('open');
   if (open != null && open !== '1' && open !== 'true') throw new BatonError('invalid-params', 'open: 1, or nothing');
   const person = q.get('person');
@@ -199,7 +202,7 @@ export async function conditionsList(cx: ReadCtx, call: ReadCall) {
     person: person === '1',
     type: q.get('type') ?? undefined,
     ticket: q.get('ticket') ?? undefined,
-    cursor: q.get('cursor') ?? undefined,
+    cursor: cursor ?? undefined,
   }, call.showInteractionLinks);
   const closes = new Map(cx.sql<{ id: number; outcome: string; closed_at: number | null }>(
     'SELECT id, outcome, closed_at FROM conditions WHERE id IN (SELECT value FROM json_each(?))', JSON.stringify(page.conditions.map((c) => c.condition_id)))
@@ -213,6 +216,7 @@ export async function conditionsList(cx: ReadCtx, call: ReadCall) {
       resolve_url: resolvePath(repository, c.condition_id),
     })),
     cursor: page.cursor,
+    ...(page.cursor ? { next_cursor: nextCursorOf(cx, call, page.cursor) } : {}),
     ...(person && !q.has('cursor') && !q.has('type') ? { questions: (await questionsOf(cx, call, repository))
       .filter((row) => !q.has('ticket') || row.ticket_id === q.get('ticket') || row.ticket_id === `${repository}:${q.get('ticket')}`) } : {}),
   };

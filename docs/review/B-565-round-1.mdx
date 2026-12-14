@@ -1,0 +1,18 @@
+---
+title: B-565 review round 1
+description: Findings and fixes for the API inventory and its exception owners.
+---
+
+[Round 1](https://github.com/immediately-run/baton/pull/810#pullrequestreview-6280887398)
+reviewed `8284fb2c39f69f9b159495c90e67dc7abdb97e7a`. Verdict:
+[changes](https://github.com/immediately-run/baton/pull/810#issuecomment-7587868758).
+
+- [Blocking: deferred tickets](https://github.com/immediately-run/baton/pull/810#discussion_r4873169670).
+  Fixed: `check:api` excludes deferred tickets without changing R-BTN-30's pending-scenario
+  policy. A shared fixture checks both outcomes for the same deferred ticket.
+- [Blocking: dashboard session callers](https://github.com/immediately-run/baton/pull/810#discussion_r4873169681).
+  Fixed: the §14 row names the existing Access fallback and its refusals, without changing
+  authorization. S-BTN-308 already checks that Access alone works when no administrator key
+  is configured, even with a stale cookie.
+- [Should-fix: legacy adoption storage](https://github.com/immediately-run/baton/pull/810#discussion_r4873169685).
+  Fixed: §13's legacy paragraph points to the `adoptions` row instead of describing a second table.

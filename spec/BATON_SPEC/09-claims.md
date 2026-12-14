@@ -51,7 +51,7 @@ is `active` until it ends `completed`, `released` or `reaped`.
     `course_version`, `station`, `legs` (the queued leg, R-BTN-83), `verdict` (the selection
     verdict that queued it, if any), and the `ctx` for the offered position with its `answers`
     and `ctx_digest`, to re-verify it by (R-BTN-205), `path`, `nonce` (6
-    hex, public: written in markers, R-BTN-17), `snapshot_sha`, `default_branch` (R-BTN-143),
+    hex, public: written in markers), `snapshot_sha`, `default_branch` (R-BTN-143),
     the ticket's `version`, `ticket_source?` and `last_written_by?` (R-BTN-194),
     `brief?` (R-BTN-194), `scope` (§12.9), `leg_state?` (R-BTN-188), `handoff_url?`, `previous_attempts`
     (R-BTN-24), and on a reconcile leg `evidence: [{ref, kind}]` and `displaced` (R-BTN-39).
@@ -314,7 +314,7 @@ history row. R-BTN-122 governs a repeated host-side end.
 | reaped, actor `admin:<fingerprint>` | `reaped` | an administrator's force-reap | no |
 | reaped, actor `alarm:unacked-release` | `reaped` | a delivered `release` unacknowledged for 2 hours | no |
 | reaped, actor `alarm:session` | `reaped` | a session claim's lease lapsed (R-BTN-372) | no |
-| reaped, actor `alarm:leg-timeout` | `reaped` | a delivered `leg-timeout` release unacknowledged for 15 minutes | as `leg-timeout` |
+| reaped, actor `alarm:leg-timeout` | `reaped` | a delivered `leg-timeout` release unacknowledged for the same 2 hours | as `leg-timeout` |
 
 - Baton writes `released:floor` directly when it releases a claim under R-BTN-189. Explicit
   acceptance as a runner end reason is not built ([B-299](../../tickets/B-299.mdx)). The
@@ -470,7 +470,7 @@ history row. R-BTN-122 governs a repeated host-side end.
   the dashboard's timeline: `POST /v1/runner/activities` with `{id, claim_id, parent_id?, kind,
   seq?, label?, source, call_id?, started_at, ended_at?, outcome?, detail?}` (detail and label
   under §12's rules).
-  - **Kinds** are the claim's course's `step_kinds` (R-BTN-50), `other`, or one of core's:
+  - **Kinds** are the claim's course's leg names (R-BTN-134), `other`, or one of core's:
 
     | Kind | Recorded by | When |
     |---|---|---|

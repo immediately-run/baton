@@ -19,8 +19,8 @@ it('retains path matching for a previously registered home', async () => {
       o.core.store.transaction(() => o.core.webhooks.receiveNotification('legacy', pickForgeNotification('github', f.headers, f.payload)!));
     };
     notify('org/other', 'wrong-path');
-    expect(o.core.syncWants.wanted('legacy', 'sync').wanted).toBe(false);
+    expect(o.core.syncWants.wanted('legacy').wanted).toBe(false);
     notify('ORG/legacy', 'legacy-path');
-    expect(o.core.syncWants.wanted('legacy', 'sync').wanted).toBe(true);
+    expect(o.core.syncWants.wanted('legacy').wanted).toBe(true);
   });
 });
