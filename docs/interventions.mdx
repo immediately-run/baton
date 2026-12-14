@@ -6678,3 +6678,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Resolution:** the commits and trees posted on #832 for the next merge leg. The retry waits until B-587's merge leg ends, so that the two do not race. The same note is on #651, whose head is two markers past its approval.
 - **Autonomous handling:** every retest after a review moves the head this way. `merge.md` should say that a verified empty marker on the approved commit keeps the approval, or the launcher should check it before the agent starts.
 - **Waiting on the owner:** B-514 (#703) used its extra round: review 9 wants `default-ci` in the home graph in the PR itself, not as a patch for the refresh.
+
+## 2026-12-14 19:05 — B-587's merge refused on a test hook timeout
+
+- **Host:** bering
+- **Ticket:** B-587 (#834)
+- **Why it was needed:** the merge leg's test run was red on one test: the `beforeEach` of `create-pr-forge.test.ts`'s merge preflight passed its 10 s limit, with four legs running on the host. CI is green on the same head. Baton holds the ticket as `non-retryable:blocked`.
+- **Resolution:** to be retried after B-549's merge leg and B-583's, so that the merges do not race.
+- **Autonomous handling:** the hook builds git repositories on a loaded host in 10 s. A longer limit for that file, or the host-flaky rerun covering hooks, would have passed it.
