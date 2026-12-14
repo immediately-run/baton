@@ -684,7 +684,7 @@ describe('G-BTN-40: the matching query and gatesFor agree; git overtaking a clai
     expect(await res.json()).toMatchObject({ ok: true, stale_released: 1 });
     expect(await claimRow(c.claim_id)).toMatchObject({ status: 'released', end_reason: 'released:stale-board' });
     expect((await beat('vm-a', secret)).json.messages.filter((m: { kind: string }) => m.kind !== 'unblocked')).toEqual([expect.objectContaining({ kind: 'release', payload: expect.objectContaining({ ticket_id: 'docs:R3-9002', reason: 'stale-board' }) })]);
-    // R-BTN-85: a closure under the claim is logged before git wins.
+    // R-BTN-85: a closure under the claim is logged before the claim ends stale.
     const logged = await rows<{ detail_json: string }>(`SELECT detail_json FROM events WHERE kind = 'discrepancy' AND ticket_id = 'docs:R3-9002'`);
     expect(logged.map((r) => JSON.parse(r.detail_json).sub)).toEqual(['closed-under-claim']);
   });

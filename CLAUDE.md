@@ -35,7 +35,7 @@ store, Baton records completion; use Dibber to withdraw a ticket, not to write `
 
 Before your first change in a session — and before arguing a design — read
 `docs/context/`: [what Baton is](docs/context/product.mdx), [the architectural
-decisions](docs/context/architecture.mdx) (git is the ledger, the server is the only
+decisions](docs/context/architecture.mdx) (Baton is the source of truth, the server is the only
 allocator, verification at the boundary, separate tickets never share a write target),
 [the values](docs/context/values.mdx), [human intent and autonomy](docs/context/human-intent.mdx)
 (who drives an act is the acting credential's; Baton constrains autonomy, not people, and never

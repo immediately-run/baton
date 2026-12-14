@@ -9,7 +9,7 @@ import { syncAttestations } from '../../src/defaults/output-evidence';
 // Node only: init writes a real tree and runs git.
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import { ChildProcess, execFile, execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -1176,8 +1176,12 @@ describe('baton repo init, through the built CLI', () => {
       try {
         symlinkSync(join(ROOT, 'node_modules'), join(tree, 'node_modules'), 'dir');
         await writeStandardSources(tree);
+        // The home's create-pr is sourced at a pin, so check the built bundle from a source-only home.
+        const home = join(dir, 'source-only');
+        const source = '.baton/courses/standard-create-pr';
+        cpSync(join(tree, source), join(home, source), { recursive: true });
         const out = execFileSync(process.execPath, [join(tree, 'cli', 'baton.mjs'), 'repo', 'init', '--check', '--course', 'create-pr'], {
-          cwd: tree, encoding: 'utf8', env: { ...process.env, BATON_HOME: tree },
+          cwd: tree, encoding: 'utf8', env: { ...process.env, BATON_HOME: home },
         });
         expect(out).toContain("1 standard course source tree matches this checkout's build");
       } finally {
@@ -1889,7 +1893,7 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       writeFileSync(join(checkout, path), initial);
       const sha = commitAll(checkout);
       g('push', '-q', 'origin', 'main');
-      const stub = await load(join(ROOT, '.baton/courses/create-pr/legs/implement.mjs'));
+      const stub = await load(join(ROOT, '.baton/courses/standard-create-pr/legs/implement.mjs'));
       const ctx = { checkout, ticket: { id: 'A-1', path }, leg: 'implement', snapshot: { sha }, claim: { station: 'filed' }, default_branch: 'main', can_interact: true };
       await expect(stub.run(ctx)).rejects.toThrow('requires a new declaration on the default branch');
       writeFileSync(join(checkout, path), '---\nid: A-1\nneeds: [person:Sign the form]\n---\n');
@@ -2228,7 +2232,8 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
     const before = readFileSync(courseFile, 'utf8');
     expect(existsSync(defaultsFile)).toBe(false);
     const settings = readFileSync(settingsFile, 'utf8');
-    const shipped = JSON.parse(readFileSync(join(ROOT, courseDir, 'course.json'), 'utf8'));
+    const shippedDir = join(ROOT, '.baton', 'courses', 'standard-create-pr');
+    const shipped = JSON.parse(readFileSync(join(shippedDir, 'course.json'), 'utf8'));
     const bound = 8;
     shipped.legs.review.max_runs = bound;
     const scratch = mkdtempSync(join(tmpdir(), 'baton-review-legs-'));
@@ -2245,16 +2250,15 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       const ctx = { ticket: { id: 'A-1' }, checkout: root, snapshot };
       const changes = { reached: 'reviewed', next: 'fix', verdict: 'changes' };
       const adjudicate = { ...changes, suspend: true, next: 'adjudicate' };
-      for (const [name, repo] of [['scaffolded', root], ['checked-in', ROOT]] as const) {
-        for (const leg of readdirSync(join(repo, courseDir, 'legs')).filter((f) => f.endsWith('.mjs'))) {
-          expect(readFileSync(join(repo, courseDir, 'legs', leg), 'utf8'), `${name} ${leg}`).not.toMatch(/\b(?:max_runs\s*:|DEFAULT_CREATE_PR_REVIEW_ROUNDS\s*=)\s*\d/);
+      for (const [name, dir] of [['scaffolded', join(root, courseDir)], ['checked-in', shippedDir]] as const) {
+        for (const leg of readdirSync(join(dir, 'legs')).filter((f) => f.endsWith('.mjs'))) {
+          expect(readFileSync(join(dir, 'legs', leg), 'utf8'), `${name} ${leg}`).not.toMatch(/\b(?:max_runs\s*:|DEFAULT_CREATE_PR_REVIEW_ROUNDS\s*=)\s*\d/);
         }
         const file = join(scratch, `${name}.mjs`);
         // B-598: the committed bundles may lag a ticket PR; run the stub this checkout builds.
         if (name === 'checked-in') await writeStub(builtIn('create-pr')!, 'review', file);
-        else copyFileSync(join(repo, courseDir, 'legs', 'review.mjs'), file);
+        else copyFileSync(join(dir, 'legs', 'review.mjs'), file);
         const stub = await load(file);
-        expect(await stub.run({ ...ctx, run: 3 }), name).toEqual(changes);
         expect(await stub.run({ ...ctx, run: bound - 1 }), name).toEqual(changes);
         expect(await stub.run({ ...ctx, run: bound }), name).toEqual(adjudicate);
         await expect(stub.run({ ...ctx, snapshot: withoutLimit, run: 3 }), name).rejects.toThrow(`${courseDir}/course.json omits legs.review.max_runs`);

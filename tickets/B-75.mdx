@@ -67,7 +67,7 @@ agent that rewrote a ticket's history could buy its legs more runs.
 
 - Read anything from git (a handler's `answer`, its output, a signature) as an answer to a
   `baton.*` condition.
-- Let a posted path lower a count, or a count move a ticket: git still places it (R-BTN-35).
+- Let a posted path lower a count, or a count move a ticket: ~~git still places it~~ Baton's record places it, and no snapshot does (R-BTN-35, R-BTN-39).
 
 ### Tests
 
@@ -99,3 +99,7 @@ _(2026-12-08: the owner's ruling 1 ([complexity review](../docs/review/2026-12-0
 _(2026-12-08: rules re-read: R-BTN-161, R-BTN-163)_
 
 _(2026-12-08: B-64 is superseded and nothing left here uses the outbox, so B-64 leaves `depends_on`.)_
+
+_(2026-12-14: R-BTN-35 now says Baton is the source of truth (the owner, 2026-12-03, PR #607). *Do not*'s "git still places it" is struck: Baton's record places a ticket, and no snapshot does (R-BTN-39); the rest of the plan stands.)_
+
+_(2026-12-14: rules re-read: R-BTN-35, R-BTN-39, R-BTN-85)_

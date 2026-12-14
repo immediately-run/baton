@@ -334,7 +334,7 @@ Or pass --dev to override, for this checkout's own development.`;
  *  `--yes --dev` still counts. An unknown boolean is read as value-taking, which refuses rather
  *  than bypasses — the safe direction. */
 const GRANT_SWITCHES = ['deliver-interactions', 'no-deliver-interactions'];
-const NO_VALUE_FLAGS = new Set(['transitive', 'available', 'unavailable', 'clear', 'yes', 'json', 'release-holders', 'no-required-bars', 'require-signed-control', 'no-require-signed-control', 'watch', 'all', 'confirm', 'api-keys', 'no-api-keys', 'dry-run', ...GRANT_SWITCHES]);
+const NO_VALUE_FLAGS = new Set(['transitive', 'available', 'unavailable', 'clear', 'yes', 'json', 'release-holders', 'stop-holder', 'no-required-bars', 'require-signed-control', 'no-require-signed-control', 'watch', 'all', 'confirm', 'api-keys', 'no-api-keys', 'dry-run', ...GRANT_SWITCHES]);
 function devFlagPositions(argv) {
   const at = [];
   for (let i = 1; i < argv.length; i++) {
@@ -381,7 +381,7 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
   }
   if ((role === 'ticket' && ['hold', 'unhold', 'expedite'].includes(cmd)) || (role === 'leg' && cmd === 'stop')) {
     const stop = role === 'leg';
-    const { flags, positional } = parseArgs(rest, ['json', ...(stop ? ['yes'] : cmd === 'expedite' ? ['clear'] : [])], [], 1);
+    const { flags, positional } = parseArgs(rest, ['json', ...(stop ? ['yes'] : cmd === 'hold' ? ['stop-holder', 'yes'] : cmd === 'expedite' ? ['clear'] : [])], [], 1);
     const { repository, local } = ticketArg(need(positional[0], 'the ticket'), home);
     const ticket = `${repository}:${local}`;
     const target = `/v1/repositories/${enc(repository)}/tickets/${enc(local)}`;
@@ -390,7 +390,9 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       stopLookup: target, confirm: ask(`stop the leg on ${ticket}?`, flags.yes),
     };
     return { method: 'POST', path: `${target}/overrides`,
-      body: cmd === 'expedite' ? { expedite: !flags.clear } : { hold: cmd === 'hold' } };
+      body: cmd === 'expedite' ? { expedite: !flags.clear } : { hold: cmd === 'hold', ...(flags['stop-holder'] ? { stop_holder: true, confirm: true } : {}) },
+      ...(flags['stop-holder'] ? { confirm: ask(`hold ${ticket} and stop its current holder?`, flags.yes) } : {}),
+    };
   }
   if (role === 'runner' && (cmd === 'status' || cmd === 'wind-down')) {
     const { positional } = parseArgs(rest, ['json'], [], 1);

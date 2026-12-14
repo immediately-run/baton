@@ -3,8 +3,8 @@ import { WorkAttestations } from './attestations';
 import { backoffMs, backoffSample, fixedBackoff } from './backoff';
 // claims.ts — the fenced lease (BATON_SPEC §6.1–6.7, §7.2 rules 1–10, §11 claim, end, holder and
 // reap rows; R3-1212), with attempts, retries, holds and resume records (§6.10–6.11; R3-1217): claiming by the matching rules, ending in §6.5's vocabulary, the alarm's
-// reaps, the fence before re-issue (R-BTN-19), confirmation by ancestry, and git winning over a
-// stale claim (R-BTN-35). The lock is the two partial unique indexes: a claim inserts and lets
+// reaps, the fence before re-issue (R-BTN-19), confirmation by ancestry, and ending a claim the
+// ticket source made stale (R-BTN-35). The lock is the two partial unique indexes: a claim inserts and lets
 // SQLite refuse a second holder, never check-then-insert without them (R-BTN-4).
 import { codeReposOf, pushersOf } from './codeRepos';
 import { recordTicketClosure, terminalPosition } from './ticketClosure';
@@ -22,7 +22,7 @@ import { capabilitiesOf } from '../shared/vocabulary.mjs';
 import { afterFailure, countsAsFailed, DEFAULT_RETRY, TIMED_RETRY, lineageOf, nonRetryableClass, presentId, replayRetry, resumeRecord, retryHistory, type Lineage, type ResumeActivity } from './attempts';
 import { executorTypes, uncounted } from './executorCaps';
 import { legacyExhaustion } from './retryState';
-import { type ClaimPreference, checkAccept, checkAdvance, checkClaim, checkConfirm, checkDecisionAnswer, checkEnd, checkOutputs, checkOverride, checkResolve, checkRetryDecisions, checkTicketDependency, isGrantedKey, localOf, REVIEW_QUESTION_SCHEMA, type End, type Output, type ReviewQuestion } from './validate';
+import { type ClaimPreference, checkAccept, checkAdvance, checkClaim, checkConfirm, checkDecisionAnswer, checkEnd, checkOutputs, checkOverride, checkResolve, checkRetryDecisions, checkTicketDependency, isGrantedKey, localOf, normalizeEndReason, REVIEW_QUESTION_SCHEMA, type End, type Output, type ReviewQuestion } from './validate';
 import { declaredOutputFault, pointerReach, ticketInputs } from './contracts';
 import { pointerAllowed } from './contractPointers';
 import { GIT_EVIDENCE_TYPE, type BoardPayload, type PostedAttestation } from './board';
@@ -2353,7 +2353,7 @@ export class Claims {
       throw new BatonError('invalid-params', `spawned: a child is never the parent's own ticket (R-BTN-86)`);
     }
     if (c.status !== 'active') {
-      if (c.end_reason === e.end_reason) return { ok: true };
+      if (c.end_reason != null && normalizeEndReason(c.end_reason) === e.end_reason) return { ok: true };
       // R-BTN-8 pushes git first, so a sync can see the ticket closed and release the claim
       // stale-board (R-BTN-35) before the runner's own end arrives: that completion is the
       // truth, recorded as such, and the release it no longer needs is withdrawn.
@@ -2991,8 +2991,7 @@ export class Claims {
 
   /** `POST /v1/ui/overrides/{item}` (§8, §11): `{expedite?, hold?}`. Lifting a hold clears its
    *  reason and any backoff, and resets the attempt count (§6.10). */
-  setOverride(owner: string, item: string, body: unknown) {
-    const o = checkOverride(body);
+  setOverride(owner: string, item: string, o: ReturnType<typeof checkOverride>) {
     const actor = `owner:${owner}`;
     if (o.expedite !== undefined) {
       this.upsertOverride(item, actor, { expedite: o.expedite ? 1 : 0 });
@@ -3678,7 +3677,7 @@ export class Claims {
    * - R-BTN-10: only an accepted snapshot observed after the end can confirm it. A posted
    *   station is never evidence. An authoritative ticket-source read can also settle a drop
    *   or closure (confirm `done`, release a suspension).
-   * - R-BTN-35: an active claim from before the reading whose ticket git took away — withdrawn,
+   * - R-BTN-35: an active claim from before the reading whose ticket the source took away — withdrawn,
    *   gone without a `done` closure, or (the interim post)
    *   at a status that ends the item — ends `released:stale-board`; a station that lags never does;
    * - R-BTN-63: a holder's declared bars the snapshot posts that leg's bars without log
@@ -3769,8 +3768,8 @@ export class Claims {
     }
   }
 
-  /** R-BTN-35 (git wins), on each accepted snapshot after cutover: an active claim whose ticket
-   *  git took away — withdrawn, gone with no `done` closure,
+  /** R-BTN-35's staleness, on each accepted snapshot after cutover: an active claim whose ticket
+   *  the ticket source took away — withdrawn, gone with no `done` closure,
    *  or at an interim status that ends the item — ends `released:stale-board`, and the holder is
    *  told. A station that lags the holder's advances is never staleness (§2e). Before cutover git
    *  decides alone and the shadow reports end claims. */
@@ -3790,7 +3789,7 @@ export class Claims {
       if (!why) continue;
       // R-BTN-85: a ticket closed, gone or at a status git ends it with, while a claim is active on
       // it — not the holder's own `done` (no disagreement) — is logged
-      // before git wins.
+      // before the claim ends stale.
       if (!it || GIT_ENDS.has(it.status)) {
         this.c.history.discrepancy(c.ticket_id, 'closed-under-claim', { claim_id: c.id, status: 'active', source: 'claim' },
           it ? { status: it.status } : { closed: closed ?? 'gone' }, observation, c.id);
@@ -3894,10 +3893,14 @@ export class Claims {
 
   /** §9.5: give an unacknowledged leg-timeout priority over a general release for the same claim. */
   private reapUnacknowledged(now: number, each: (claimId: number, ticketId: string, fn: () => void) => void) {
+    // A pre-upgrade owner-cancel has no claim ID; never use it to reap by ticket alone.
     const stale = this.rows<{ id: number; ticket_id: string; runner_id: number; incarnation: number; lease_timeout_ms: number; timeout: number }>(
       `SELECT c.id, c.ticket_id, c.runner_id, w.incarnation, w.lease_timeout_ms,
               COALESCE(json_extract(m.payload_json, '$.reason') = 'leg-timeout', 0) AS timeout FROM messages m
        JOIN claims c ON c.runner_id = m.to_runner_id AND c.status = 'active' AND c.ticket_id = json_extract(m.payload_json, '$.ticket_id')
+         AND CASE WHEN json_extract(m.payload_json, '$.claim_id') IS NOT NULL THEN c.id = json_extract(m.payload_json, '$.claim_id')
+                  WHEN m.from_principal GLOB 'owner:*' AND json_extract(m.payload_json, '$.reason') = 'owner-cancel' THEN 0
+                  ELSE 1 END
        JOIN runners w ON w.id = c.runner_id
        WHERE m.kind = 'release' AND m.status = 'delivered' AND m.delivered_at <= ?
        ORDER BY timeout DESC, m.id`, now - RELEASE_ACK_MS);
