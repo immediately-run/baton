@@ -1,0 +1,11 @@
+---
+title: B-545 review round 2
+description: Disposition of persisted legacy stop messages and the Needs-you Hold prerequisite.
+---
+
+Reviewed [Baton #791](https://github.com/immediately-run/baton/pull/791) at `5dc2cd8ece26cd4a66cc5310c3028730924248b4` ([review](https://github.com/immediately-run/baton/pull/791#pullrequestreview-6256882301)). Verdict: changes.
+
+| Finding | Disposition |
+|---|---|
+| [Stored legacy stop messages can target a replacement claim](https://github.com/immediately-run/baton/pull/791#discussion_r4853839189) | Fixed: heartbeat expires unbound owner-cancel messages, and the alarm cannot use them to reap. S-BTN-323 tests the old stored payload in both pending and delivered states, including an alarm before the replacement's first heartbeat. The hold stays in place. |
+| [Needs-you Hold and ticket Hold do not yet share Lift](https://github.com/immediately-run/baton/pull/791#discussion_r4853839205) | Still blocks merging. B-544's unified entry action is not on `main`; implementing it here would duplicate the prerequisite's scope. After B-544 lands, remove the condition-specific park path and verify that entry Hold and ticket Hold write the same override and use the same Lift. See the [round-one disposition](B-545-round-1.mdx). |

@@ -91,7 +91,7 @@ export function isOwnerBarReason(r: unknown): r is string {
 }
 /** §6.5's closed release reasons, which an owner bar's never is. `provider-suspended` is not one:
  *  R-BTN-67 gives it as an owner bar's own reason (round 2, 2-A-0). */
-const CLOSED_RELEASE_REASONS = ['done', 'stale-board', 'cannot-finish', 'lease-lost', 'requested', 'owner-cancel', 'course-changed', 'leg-timeout', 'awaiting-review-capacity', 'provider-exhausted', 'host-placement', 'host-setup', 'host-check'] as const;
+const CLOSED_RELEASE_REASONS = ['done', 'stale-board', 'cannot-finish', 'lease-lost', 'requested', 'owner-stop', 'owner-cancel', 'course-changed', 'leg-timeout', 'awaiting-review-capacity', 'provider-exhausted', 'host-placement', 'host-setup', 'host-check'] as const;
 
 /** Whether `tags` meet a required bar: one of them starts with its prefix (R-BTN-67). */
 export const meetsRequiredBar = (bar: RequiredBar, tags: string[]) => tags.some((t) => t.startsWith(bar.tag_prefix));
@@ -359,8 +359,8 @@ export class Admin {
   // ── administrators (R-BTN-57) ───────────────────────────────────────────────────────────
 
   /** `POST /v1/admin/repositories`: register one with its first owner keys, change one (never its
-   *  forge or forge path, R-BTN-92), or retire one. R-BTN-47 (B-173): a retired id is never
-   *  registered again (`conflict`), and retiring is final — `retireRepository`, in one
+   *  forge or forge path, R-BTN-92), or retire one. R-BTN-47: a retired id is reserved until
+   *  purged (`conflict`), and retiring is final — `retireRepository`, in one
    *  transaction, ends everything scoped to the repository. */
   async repositories(actor: string, body: unknown) {
     if (!isObj(body)) return bad('body', 'must be a JSON object');
@@ -380,7 +380,7 @@ export class Admin {
       return { ok: true };
     }
     if (known?.retired_at != null) {
-      throw new BatonError('conflict', `${id} is retired; its id is never registered again (R-BTN-47)`);
+      throw new BatonError('conflict', `${id} is retired; its id is reserved until purged (R-BTN-47)`);
     }
     if (oldTiers) this.c.deprecated.tierFields(this.c.now(), actor, ['repository.tiers'], 'repository', id);
     if (!known) {
@@ -498,7 +498,7 @@ export class Admin {
 
   /** R-BTN-47's *Retirement* (B-173), in one transaction over today's stores — final, never
    *  undone: the row's tombstone (its path to `former_paths`, `~retired/<id>` in its place, so
-   *  the path is free among live rows and the id is never registered again), its sync keys and
+   *  the path is free among live rows and the id is reserved until purged), its sync keys and
    *  runner grants revoked, each active claim on its tickets reaped as an
    *  administrator's force-reap (fence-pending where its runner is alive, so the holder can
    *  still heartbeat and report the fence, R-BTN-19), its conditions still open after the

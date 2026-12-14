@@ -48,6 +48,7 @@ export function homeScope(home: string, registeredPath?: unknown): string[] {
 export interface CourseLoad {
   course: string;
   sourced?: true;
+  sourceGraph?: unknown;
   sourceSettings?: CourseSettings;
   fetched?: Record<string, string>;
   graph: Graph;
@@ -226,7 +227,8 @@ export async function loadCourse(home: string, sha: string, course: string, sett
     const cache = join(git(home, ['rev-parse', '--absolute-git-dir']).trim(), 'baton-sources');
     let warning: string | undefined;
     const resolved = await resolveSource(course, source, cache, selected.pinned ? undefined : resolution?.sha, (line) => { warning = line; });
-    const graph = graphOf(JSON.parse(resolved.graph));
+    const sourceGraph = JSON.parse(resolved.graph);
+    const graph = graphOf(sourceGraph);
     const scratch = mkdtempSync(join(tmpdir(), 'baton-legs-'));
     const scripts = new Map<string, string>();
     let fetched: CourseLoad['fetched'];
@@ -257,8 +259,8 @@ export async function loadCourse(home: string, sha: string, course: string, sett
         return file ? JSON.parse(file.read().toString('utf8')) : null;
       };
       // B-47: a leg's declared output schema, from the source's graph as from a home's.
-      const legs = (JSON.parse(resolved.graph) as { legs?: Record<string, { outputs?: Record<string, { schema: string }> }> }).legs ?? {};
-      return { course, sourced: true, sourceSettings: resolved.entry, fetched, graph, scripts, scratch, schema,
+      const legs = (sourceGraph as { legs?: Record<string, { outputs?: Record<string, { schema: string }> }> }).legs ?? {};
+      return { course, sourced: true, sourceGraph, sourceSettings: resolved.entry, fetched, graph, scripts, scratch, schema,
         ...(warning ? { warning } : {}), ...(pin ? { pinnedHomeSha: pin } : {}),
         outputSchema(leg, name) {
           const outputs = legs[leg]?.outputs;
@@ -415,7 +417,8 @@ export function sourceContext(course: CourseLoad) {
   return {
     ...(course.pinnedHomeSha ? { course_sha: course.pinnedHomeSha, course: course.course } : {}),
     ...(course.sourced ? { sourced_course: true as const, sourced_course_id: course.course, source_course_settings: course.sourceSettings } : {}),
-    ...(course.fetched ? { fetched_course: { id: course.course, blobs: course.fetched } } : {}),
+    ...(course.fetched ? { fetched_course: { id: course.course, blobs: course.fetched } }
+      : course.sourced ? { graph: course.sourceGraph } : {}),
   };
 }
 
