@@ -22,6 +22,7 @@
 //                [--sync-workflow PATH|none] [--ci-identity …]
 //                [--add-owner-key PUB[,…]] [--add-sync-key PUB[,…]] [--remove-sync-key FP[,…]]
 //   baton admin -i KEY repo retire ID [--yes]
+//   baton admin -i KEY repo purge ID [--yes]
 //   baton admin -i KEY grant REPO --key PUB [--hostname H] [--label L] [grant options below]
 //   baton admin -i KEY probe add --key PUB --label L
 //   baton admin -i KEY resource add NAME --scope account|service --schema FILE|JSON    (R-BTN-76)
@@ -547,17 +548,19 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
         return { method: 'POST', path: '/v1/admin/repositories', body: remove?.length ? { ...body, confirm: true } : body,
           ...(remove?.length ? { confirm: { question: `revoke sync keys ${remove.join(', ')} on ${body.id}?`, yes: false, terminalOnly: true } } : {}) };
       }
-      if (sub === 'retire') {
+      if (sub === 'retire' || sub === 'purge') {
         const { flags } = parseArgs(more, ['yes'], [], 0);
-        // §12.2: `admin.repo.retire` is destructive — the most final action on the list — so
-        // the CLI asks or takes --yes, and the body carries confirm: true.
+        // §12.2: the CLI asks or takes --yes, and the body carries confirm: true.
         const id = need(target, 'the repository id');
-        return {
+        return sub === 'purge' ? {
+          method: 'POST', path: '/v1/admin/repositories/purge', body: { id, confirm: true },
+          confirm: { question: `purge ${id}? this permanently deletes the retired arena's records and frees its id`, yes: !!flags.yes },
+        } : {
           method: 'POST', path: '/v1/admin/repositories', body: { id, retire: true, confirm: true },
-          confirm: { question: `retire ${id}? everything scoped to it ends — sessions, keys, grants, claims — and its id is never registered again`, yes: !!flags.yes },
+          confirm: { question: `retire ${id}? everything scoped to it ends — sessions, keys, grants, claims — and its id stays reserved until purged`, yes: !!flags.yes },
         };
       }
-      throw new Error('baton admin repos | baton admin repo add|set|retire');
+      throw new Error('baton admin repos | baton admin repo add|set|retire|purge');
     }
     if (cmd === 'grant') {
       const { flags, positional } = parseArgs(rest, GRANT_SWITCHES, GRANT_FLAGS, 1);

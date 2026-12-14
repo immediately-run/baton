@@ -860,7 +860,7 @@ function applyRegistry(core: Pick<BatonCore, 'courses' | 'stations' | 'claims' |
 }
 
 function event(core: Pick<BatonCore, 'store'>, repo: string, kind: string, detail: unknown, at: number) {
-  core.store.exec('INSERT INTO events (at, kind, actor, detail_json, repository_id) VALUES (?, ?, ?, ?, ?)', at, kind, 'sync', JSON.stringify(detail), repo);
+  logEvent(core.store, at, kind, 'sync', detail, null, null, repo);
 }
 
 /** Dispatch a live repository's sync or unblocked workflow; log forge refusals (R-BTN-94). */
