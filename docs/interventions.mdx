@@ -4052,3 +4052,42 @@ session's commands since 00:00 with this log and with GitHub.
   - Right after, the ticket read as suspended at `reviewed` with `adjudicate` still named as its next leg. The course queues `fix` at the next sync, which this entry does not show.
   - If the tenth review asks for changes again, the session's advice to the owner is `owner`, not another round.
 - **Autonomous handling:** none: an owner decision; it waited about four hours for the owner.
+
+## 2026-12-14 11:00 — Stalled PRs worked down by hand: eleven merged, one closed, five held for the owner
+
+- **Host:** none (a Claude Code cloud session, at the owner's request in that session: "Especially the older PRs are clearly not actively worked on by any baton runners. Those should be fixed if necessary and merged.")
+- **Tickets:**
+  - Merged: B-597 (#864), B-574 (#830), B-298 (#784), B-271 (#823), B-428 (#698), B-593 (#856), B-545 (#791), B-513 (#714), B-297 (#880), B-25 (#382), and the spec PR #607 (R-BTN-35, merged at the owner's word).
+  - Closed unmerged: #737, a dependency for B-540, which `main` already marks superseded.
+  - Brought up to date but not merged: B-551 (#797), B-477 (#680), B-427 (#699), B-328/B-329 (#788), B-116 (#881).
+  - Assessed: B-42 (#349).
+- **Why it was needed:**
+  - Of the 35 open PRs, most of the older ones had a recorded approval or owner ruling. They conflicted with a `main` that had moved for days, and their queued legs sat too deep for the two live runners (bering, vltava2).
+  - B-427's last four fix legs each did the merge and lost it with their sandbox.
+- **Resolution:**
+  - **Holds:**
+    - A Baton hold (owner key `bak_357fd…`) went on each ticket before it was worked, so no runner pushed to its branch meanwhile. Each was lifted after its PR merged.
+    - Still set: B-551, B-477, B-328, B-329 and B-116. Their PRs wait on CI, a review, or the owner.
+    - B-513's `attempts-exhausted` condition (1874) was retried after its hand merge.
+  - **How each PR was worked:**
+    - Subagents merged `main` into each branch, with no rebase or force: `main`'s bundle bytes (B-598), scenarios as their own files (B-608), migrations renumbered past `main`'s.
+    - They applied the owner's recorded rulings, or the last review's blocking findings.
+    - A PR whose last review asked for changes then got a fresh, independent reviewer before merging. #607 got three adversarial rounds, recorded in its history entry.
+    - Every merge was checked as a merge with current `main` (`check:wiki`, `check:spec`, `check:api`, ticket moves, `typecheck`, `link-spec-refs`, `write-standard-sources --check`) and landed with the forge's expected-head check.
+  - **Problems found and fixed on the way:**
+    - **#788:** its `claims` rebuild dropped and renamed the table: the 2026-11-19 outage pattern (`docs/lessons.mdx`, 2026-11-21). The closing `defer_foreign_keys = OFF` would have hidden violations, and the cascades would have emptied `runner_fault_samples` and `soak_claim_order`. It also lost `terminal_position`. Rewritten as 0200 on 0061's pattern.
+    - **#788:** its new `messages.to_claim_id` FK would have stalled retention for good. Fixed.
+    - **#856:** its purge missed #864's new `policy_projections` table. Fixed, and the version moved to 0.1.15.
+    - **#382:** B-298's new check required S-BTN-100 to move to its own scenario file.
+    - **Tests reading the committed bundles:** several B-139 and S-BTN-105 tests compared committed bundles with built code, and fail on a ticket PR once B-598 leaves the bundles stale. Each was pointed at the committed bundle or a render.
+- **Left for the owner:**
+  - #680 (B-477): needs both runners on a CLI with the protocol manifest first.
+  - #797 (B-551): stage 2 refuses the `capability_types` key `main`'s committed bundles still carry. It also needs the arenas' declarations moved first.
+  - #699 (B-427): `decide-1`, and option (b)'s fast-forward landing is unbuilt. Merging it as is would stall Baton's own merges.
+  - #788 (B-328/B-329): the stored-policy amendment needs confirming.
+  - #349 (B-42): close and restart, or keep parked.
+  - The SSH-key owner holds on B-456, B-552, B-496 and B-462.
+  - Releases 0.1.14 and 0.1.15 await the `npm` environment.
+- **Autonomous handling:**
+  - A queued leg that waits behind hundreds of implements on two runners never reaches a stale approved PR. The finishing legs' `max_queue` (B-598's entry) and a runner pool are the levers. No ticket yet for ranking a conflicting approved PR's fix ahead of new implements.
+  - B-427's lost fix legs show a leg should push its merge before asking anything. The worker's own 08:43 hand-off says so; no ticket yet.

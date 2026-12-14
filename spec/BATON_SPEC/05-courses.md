@@ -339,7 +339,8 @@ Designs for this section that are not built are on the proposal page
   — the last one it reached — and may be **running** one leg.
   - When claimed, it is at the ticket's station as Baton holds it (recorded as `start_path`) and
     runs nothing.
-  - An `advance` either finishes or starts, never both:
+  - With the R-BTN-205 selector (not built; see §9.1 for the live request), an `advance` either
+    finishes or starts, never both:
     - `advance {reached, outputs?, next?}` finishes the running leg at `reached` — one of its
       outcomes, else refused `off-graph` — records the position, and answers with the `ctx` for
       that arrival (R-BTN-205). A `next` names a person's leg leaving `reached`, else the advance
