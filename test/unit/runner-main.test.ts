@@ -1960,6 +1960,36 @@ describe('S-BTN-435 role preflight', () => {
   const versions = { 'Baton-Client-Versions': 'min=0.0.0, recommended=0.1.5' };
   const runnerEnv = { BATON_URL: 'https://baton.invalid', BATON_TOKEN: 'synthetic-baton-token', BATON_HOSTNAME: 'vm-a' };
   const longName = `gateway:${'x'.repeat(128)}`;
+
+  it.each(['runner', 'owner', 'admin', 'sync'])('guards bearer transport for %s preflight', async (role) => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-doctor-transport-'));
+    const token = `bak_${'a'.repeat(16)}_${'b'.repeat(64)}`;
+    const config = join(dir, 'runner.json');
+    const checkout = join(dir, 'checkout');
+    try {
+      mkdirSync(checkout);
+      writeFileSync(config, JSON.stringify({ executor: 'builtin' }));
+      const keyFile = join(dir, 'api-key');
+      writeFileSync(keyFile, token, { mode: 0o600 });
+      const env = role === 'sync' ? { BATON_SYNC_TOKEN: token } : { BATON_KEY_FILE: keyFile };
+      const args = ['--role', role, '--dev', '--home', checkout, '--config', config];
+      const baton = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({}, { headers: versions, status: 401 }));
+      const output: string[] = [];
+      const report = (line: string) => output.push(line);
+      expect(await doctorMain([...args, '--url', 'http://baton.invalid'], baton, env, report)).toBe(1);
+      expect(baton.mock.calls).toEqual([[expect.any(URL), expect.objectContaining({
+        headers: { 'Baton-Client': expect.any(String) }, redirect: 'manual',
+      })]]);
+      expect(output).toContain('fail credential transport - Use HTTPS or loopback HTTP for --url or BATON_URL');
+      expect(output.join('\n')).not.toContain(token);
+
+      await doctorMain([...args, '--url', 'http://127.0.0.1:8000'], baton, env, vi.fn());
+      expect(baton).toHaveBeenLastCalledWith(expect.any(URL), expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: `Bearer ${token}` }), redirect: 'manual',
+      }));
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
   it.each([1, 2])('checks API %i executors, reports a rejected gateway key by file, and leaves unprobed names unchecked', async (api) => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-doctor-test-'));
     try {

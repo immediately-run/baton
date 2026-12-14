@@ -201,19 +201,26 @@ export async function doctorMain(argv: string[], fetchImpl = fetch, env = proces
     // Owner/admin keys retain the same released-CLI guard as the administrative commands.
     const maySign = !['owner', 'admin'].includes(role) || flags.dev || !workingTreeOf();
     const client = clientVersion();
-    let headers: Record<string, string> | undefined;
+    let signed: Record<string, string> | undefined;
     try {
       if (url && syncOrigin) {
         const auth = await resolveSyncAuth(syncOrigin, { syncKey: flags.identity }, env, fetchImpl);
-        const signed = auth('GET', url.href, '', null);
-        checkBearerTransport(url, new Headers(signed));
-        headers = signed;
-      } else if (maySign && url) headers = envAuth(credentialEnv, (material) => {
+        signed = auth('GET', url.href, '', null);
+      } else if (maySign && url) signed = envAuth(credentialEnv, (material) => {
         const file = join(scratch, 'identity');
         writeFileSync(file, `${material.trim()}\n`, { mode: 0o600 });
         return file;
       })('GET', url.href, '', null);
     } catch { /* Never print a signing error; a child could echo credential material. */ }
+    let headers: Record<string, string> | undefined;
+    if (url && signed) {
+      try {
+        checkBearerTransport(url, new Headers(signed));
+        headers = signed;
+      } catch {
+        add('credential transport', false, undefined, 'Use HTTPS or loopback HTTP for --url or BATON_URL');
+      }
+    }
     let response: Response | undefined;
     try {
       if (url) response = await fetchImpl(url, { headers: { ...headers, 'Baton-Client': client }, redirect: 'manual', signal: AbortSignal.timeout(30_000) });
@@ -228,7 +235,7 @@ export async function doctorMain(argv: string[], fetchImpl = fetch, env = proces
       : keyFile ?? (env.BATON_KEY ? 'BATON_KEY' : env.BATON_TOKEN ? 'BATON_TOKEN' : 'BATON_KEY_FILE');
     const keyFix = role === 'sync' ? 'Check -i KEY, BATON_SYNC_KEY, or the workflow\'s id-token: write permission; for BATON_SYNC_TOKEN, set a trusted --url or BATON_URL (HTTPS or loopback HTTP)'
       : 'Check -i KEY or BATON_KEY_FILE and its signer';
-    add('key readable', !!headers, target, maySign ? `${keyFix}; see ${GUIDE}` : 'Run a released CLI (or pass --dev for development)');
+    add('key readable', !!signed, target, maySign ? `${keyFix}; see ${GUIDE}` : 'Run a released CLI (or pass --dev for development)');
     const data = await response?.json().catch(() => null);
     const known = !!headers && response?.status === 200 && !!data && (role === 'runner' ? typeof data.hostname === 'string' && Array.isArray(data.capabilities)
       : role === 'sync' ? data.repository === repository : role === 'owner' ? Array.isArray(data.broken_floors) : !!data.settings && Array.isArray(data.owners));
