@@ -22,7 +22,7 @@ export type SessionRole = 'administrator' | 'owner';
 
 /** R-BTN-129's principals. */
 export type Principal =
-  | 'administrator' | 'owner' | 'session' | 'runner' | 'check-runner' | 'probe' | 'sync' | 'mirror'
+  | 'administrator' | 'owner' | 'session' | 'runner' | 'check-runner' | 'probe' | 'sync'
   | 'token' | 'webhook' | 'forge' | 'human' | 'public';
 
 /** R-BTN-129's scopes: `instance` (this tenant), `repository` (one the key owns or is granted
@@ -162,7 +162,7 @@ export const ACTIONS: Action[] = [
       from: { type: 'string', description: 'Inclusive ISO time; defaults to three days before `to`.' },
       to: { type: 'string', description: 'Exclusive ISO time; defaults to server time.' },
       'max-idle-share': { type: 'number', description: 'Maximum idle percentage, 0 to 100; defaults to 5.' },
-      'max-stale-hours': { type: 'number', description: 'Maximum hours without an arrival; defaults to 24.' },
+      'max-stale-s': { type: 'number', description: 'Maximum seconds without an arrival; defaults to 86400.' },
     } },
   },
   {
@@ -488,7 +488,7 @@ export const ACTIONS: Action[] = [
   },
   // sync: the discrepancies, repo.resync
   {
-    id: 'repo.sync', summary: 'The mirror’s view of the repository: its head and source, the observation counter, the last post, dispatches, held posts, mode, pending adoptions and the discrepancies of a window.',
+    id: 'repo.sync', summary: 'The sync view of the repository: its head and source, the observation counter, the last post, dispatches, held posts, mode, pending adoptions and the discrepancies of a window.',
     effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/sync' },
     callers: REPOSITORY_READERS,
     input: { type: 'object', properties: { since: { type: 'string', description: 'An ISO time at most 30 days back: the discrepancies after it. The last 7 days otherwise.' }, until: { type: 'string', description: 'RFC 3339 window end; defaults to server time.' } } },

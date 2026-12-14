@@ -249,7 +249,7 @@ describe('S-BTN-335 executor placement', () => {
     const child = spawn(process.execPath, ['cli/baton.mjs', 'run', '--home', join(dir, 'home'),
       '--course-commit', courseCommit,
       '--url', `http://127.0.0.1:${address.port}`, '--repository', 'docs', '--hostname', 'vm-a', '--session', 'placement-cli',
-      '--executor', `pinned:${bundle}@sha256:${bundleDigest(bundle)}`, '--beat-every', '100',
+      '--executor', `pinned:${bundle}@sha256:${bundleDigest(bundle)}`, '--beat-every-ms', '100',
     ], { env: { PATH: process.env.PATH, HOME: dir, BATON_TOKEN: TOKENS['vm-a'] } });
     const closed = once(child, 'close');
     let output = '';

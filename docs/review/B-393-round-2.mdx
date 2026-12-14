@@ -1,0 +1,12 @@
+---
+title: B-393 review round 2
+description: A cached held placement must not be offered while the imported position is pending.
+---
+
+Reviewed [Baton #635](https://github.com/immediately-run/baton/pull/635) at `fe1b66a50`
+([review](https://github.com/immediately-run/baton/pull/635#pullrequestreview-6319723725)).
+Verdict: changes.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: a legacy held placement remains claimable while its import is pending](https://github.com/immediately-run/baton/pull/635#discussion_r4903979319) | Fixed. Station refresh clears the stale placement and queue without consuming the pending import. S-BTN-50 seeds a ready `fix` leg and verifies that a held refresh leaves the ticket unclaimable, then that an accepted post restores the imported station and offers `merge` on both hosts. |

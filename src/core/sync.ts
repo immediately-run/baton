@@ -1,3 +1,5 @@
+import { WorkAttestations, writerAllowed } from './attestations';
+import { validate } from '../shared/schema.mjs';
 // sync.ts — accepting a repository's board post and reading its sync record.
 import type { BatonCore } from './baton';
 import type { Dispatch, DispatchTarget, ForgeDispatch, Workflow } from './ports';
@@ -49,19 +51,19 @@ export function head(core: Pick<BatonCore, 'sql'>, repo: string) {
  * a rewind to a once-accepted history included — is a fresh hold with a fresh row. The 0001
  * schema's "written once" and "the first force post" describe that one hold.
  */
-export async function board(core: BoardPostCore, repo: Repository, p: BoardPayload, hashRows: typeof rowsFor, issuer: string | null = null) {
+export async function board(core: BoardPostCore, repo: Repository, p: BoardPayload, hashRows: typeof rowsFor, issuer: string | null = null, workAuthority = true) {
   // Course graphs are read per post: a registry applied, or a post refused after applying one,
   // must not leave another request reading a graph that is not in force.
   core.stations.reset();
   try {
-    return await boardPost(core, repo, p, hashRows, issuer);
+    return await boardPost(core, repo, p, hashRows, issuer, workAuthority);
   } finally {
     core.stations.reset();
   }
 }
 
 // @model syncPost sha256:52603d19a386
-async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload, hashRows: typeof rowsFor, issuer: string | null) {
+async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload, hashRows: typeof rowsFor, issuer: string | null, workAuthority: boolean) {
   const r = repo.id;
   // R-BTN-62: the post's number is used first, whatever becomes of the post; an older reading
   // than the last accepted one, or a void or used number, is refused whole here.
@@ -213,6 +215,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
         // registry the body carries (an older one would roll a course back, above).
         requireCoursesInForce(core, r, refreshed.map(({ row }) => row.course_id));
         checkPrerequisiteLegs(core, r, p);
+        if (workAuthority) settleClosingWrites(core, r, p);
         wrote = materialize(core, r, refreshed, p.sha, at, new Set((p.closed ?? []).map((c) => c.id)));
         // A live ticket is not closed (stations.ts, R-BTN-12): a refresh that re-adds a
         // withdrawn ticket clears its closure row, as a new head does (round 1, finding 4) —
@@ -221,6 +224,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
       }
       const terminalArrivals = new Map<string, string>();
       const seen = normative ? refreshStations(core, r, p, n, at, wrote, false, terminalArrivals) : new Map<string, Seen>();
+      if (normative) keepWorkFacts(core, r, workAuthority ? p.attestations : undefined, n, issuer);
       const judged = core.claims.judge(r, n, seen, core.claims.evidenceOf(r, p.attestations), { readTickets: readAtHead });
       if (readAtHead) core.claims.settleClosedHolds(r, p, terminalArrivals);
       remember();
@@ -257,6 +261,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
     rememberClosureMode(core, r, p);
     if (refused.length) changed.courses_refused = refused;
     const legsBefore = queuedLegs(core, r);
+    if (normative && workAuthority) settleClosingWrites(core, r, p);
     // The repository's own tickets, keyed by their local ids (R-BTN-47) — upserts by
     // `row_hash`, drops by what the post no longer names, renumberings by `key` (B-183).
     const wrote = materialize(core, r, rows, p.sha, at, new Set((p.closed ?? []).map((c) => c.id)));
@@ -274,7 +279,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
     // one it does not post is dropped with discrepancy `spawned-unposted` (R-BTN-85); and the
     // import's pending ticket-scoped rows, applied to the tickets this post creates.
     settleSpawned(core, r, p, n, at);
-    core.ownerState.applyPending(r, new Set(rows.map(({ row }) => row.id)), at, true);
+    restorePendingPositions(core, r, new Set(rows.map(({ row }) => row.id)), stations, n, at, true);
     core.claims.confirmOutputs(r, p.attestations ?? []);
     const seen = core.stations.apply(r, p.sha, n, stations, p.closed ?? [], at, wrote.closingPositions);
     // R-BTN-116: the questions the post carries for its queued person legs (§4.4), then the
@@ -284,6 +289,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
     core.questions.posted(r, p.tickets ?? [], new Set(stations.keys()));
     const terminalArrivals = new Map<string, string>();
     applyBoardAttestations(core, r, p.attestations ?? [], terminalArrivals);
+    keepWorkFacts(core, r, workAuthority ? p.attestations : undefined, n, issuer);
     core.conditions.contractWaits(r, at);
     // R-BTN-75–78: the snapshot's causes — `blocked_by`, `requires`, `needs`, `decisions` and
     // where each ticket is queued — rewrite the changed tickets' blocks in this transaction.
@@ -603,6 +609,51 @@ function settleSpawned(core: Pick<BatonCore, 'sql' | 'history' | 'store'>, r: st
   void at;
 }
 
+/** Close-only facts must settle before materialization deletes the pending rows with their ticket. */
+function settleClosingWrites(core: BoardPostCore, repo: string, p: BoardPayload) {
+  if (!p.closed?.length) return;
+  const closed = new Set(p.closed.map((c) => c.id));
+  for (const fact of p.attestations ?? []) {
+    if (fact.type !== 'std:work-head@1' || !closed.has(fact.ticket)) continue;
+    // Board validation requires exact close ids here; the base tip is not evidence.
+    const { closes } = fact.value as { closes: string[] };
+    core.claims.confirmWorkWrites(qualify(repo, fact.ticket), new Set(closes));
+  }
+}
+
+function keepWorkFacts(core: BoardPostCore, repo: string, facts: BoardPayload['attestations'], observation: number, issuer: string | null) {
+  const old = core.sql<{ ticket_id: string }>('SELECT w.ticket_id FROM ticket_work_heads w JOIN tickets t ON t.id = w.ticket_id WHERE t.repository_id = ?', repo);
+  for (const { ticket_id } of old) core.store.exec('DELETE FROM ticket_work_heads WHERE ticket_id = ?', ticket_id);
+  const ids = new Set(old.map((r) => r.ticket_id));
+  const heads = new Map<string, { head: string; base?: boolean; closes?: string[] }>();
+  const policy = core.policies.current(repo)?.policy.attestations ?? {};
+  const records = new WorkAttestations(core.store, () => core.now());
+  const writer = { kind: 'sync', key: issuer ?? `ci:${repo}` };
+  for (const fact of facts ?? []) {
+    if (['std:wrote@1', 'std:review@1', 'std:approval@1'].includes(fact.type)) continue;
+    const value = isOutsideWork(fact) && fact.ref && !Object.hasOwn(fact.value as object, 'ref')
+      ? { ...(fact.value as object), ref: fact.ref } : fact.value;
+    if (new TextEncoder().encode(JSON.stringify(value)).length > 4096) continue;
+    if (validate(value, fact.type, (id) => core.courses.schema(repo, id)).length) continue;
+    const ticket = qualify(repo, fact.ticket);
+    if (!core.sql('SELECT 1 FROM tickets WHERE id = ?', ticket).length) continue;
+    if (fact.type === 'std:work-head@1') {
+      heads.set(ticket, fact.value as { head: string; base?: boolean; closes?: string[] });
+    }
+    if (!writerAllowed(policy[fact.type] ?? (fact.type === 'std:evidence@1' ? ['sync'] : []), writer)) continue;
+    const ref = fact.ref ?? undefined;
+    records.add(repo, { type: fact.type, subject: { ticket, ref }, value,
+      nonce: `${observation}:${sha256HexSync(JSON.stringify(fact))}` }, writer);
+    ids.add(ticket);
+  }
+  for (const [ticket, { head, base, closes }] of heads) {
+    core.store.exec('INSERT INTO ticket_work_heads (ticket_id, head, observation, is_base) VALUES (?, ?, ?, ?)', ticket, head, observation, Number(!!base));
+    core.claims.confirmWorkWrites(ticket, new Set([...(base ? [] : [head]), ...(closes ?? [])]));
+    ids.add(ticket);
+  }
+  core.blocks.write(ids, ['attestation']);
+}
+
 /** B-311 (R-BTN-203): a post's outside-work attestations go to their own module; the rest to
  *  the questions, as before. Fact arrivals a hold deferred are retried after either. */
 function applyBoardAttestations(core: Pick<BatonCore, 'questions' | 'outsideWork'>, repo: string, attestations: NonNullable<BoardPayload['attestations']>, terminalArrivals?: Map<string, string>) {
@@ -663,6 +714,18 @@ export function outsideWorkRecord(core: Pick<BatonCore, 'sql' | 'now' | 'store' 
   };
 }
 
+/** Restore imported positions before judging valid placements. An invalid first placement
+ *  leaves the ticket unplaced and the import pending; only a materializing post drops absences. */
+function restorePendingPositions(core: Pick<BoardPostCore, 'ownerState' | 'stations'>, r: string, live: ReadonlySet<string>, stations: Map<string, PostedStation>, observation: number, at: number, dropAbsent: boolean): void {
+  core.ownerState.applyPending(r, live, (id) => {
+    const st = stations.get(id);
+    if (!st || !core.stations.canRestorePlacement(r, id, st, observation)) return false;
+    // Older held posts could leave a station and its queue beside the pending import.
+    core.stations.clearLegacyPlacement(qualify(r, id));
+    return true;
+  }, at, dropAbsent);
+}
+
 /** A refresh's stations (§4.3, R-BTN-62): the head's tickets as the refresh materialized them,
  *  where each is replaced. `wrote` is the refresh's own materialization (B-183) — null on a
  *  held history's refresh, which changes no ticket. */
@@ -670,9 +733,8 @@ function refreshStations(core: BoardPostCore, r: string, p: BoardPayload, n: num
   const live = new Set(core.sql<{ local_id: string }>('SELECT local_id FROM tickets WHERE repository_id = ?', r).map((t) => t.local_id));
   const stations = new Map(Object.entries(p.stations ?? {}).filter(([id]) => live.has(id)).map(([id, st]) => [id, stationOf(st)] as [string, PostedStation]));
   const legsBefore = queuedLegs(core, r);
-  // R-BTN-88: a refresh can supply the first placement, but only a materializing read
-  // decides which tickets are absent. A held history cannot consume a pending position.
-  if (!held) core.ownerState.applyPending(r, live, at, wrote != null);
+  // A held history cannot consume an imported position (R-BTN-88, S-BTN-50).
+  if (!held) restorePendingPositions(core, r, live, stations, n, at, wrote != null);
   // A held history's closures stand even for tickets the current head still has: the holder's
   // archive may be in the rewritten history alone, and its done end must not wait the hold's
   // 24 hours (R-BTN-62; round 2, 2-A-0). A plain refresh's own closures are applied as they
@@ -721,7 +783,10 @@ function applyBlocks(core: Pick<BatonCore, 'sql' | 'blocks' | 'noProgress' | 'co
     // does not (R-BTN-75, R-BTN-76). Coarser than "what is needed changed", by design: a row's
     // hash does not say which field moved, and a recount that finds no crossing writes no row.
     if (upserted.length || changed.length || removed) core.blocks.recount();
-    if (registryPosted) core.blocks.courseCapabilitiesChanged(r);
+    if (registryPosted) {
+      core.blocks.courseCapabilitiesChanged(r);
+      core.blocks.refreshAttestations(r);
+    }
     const moved = [...queuedLegs(core, r)].filter(([id, leg]) => legsBefore.get(id) !== leg).map(([id]) => id);
     core.blocks.postPrerequisites(r);
     core.blocks.write([...upserted, ...changed, ...moved]);
@@ -791,13 +856,11 @@ function event(core: Pick<BatonCore, 'store'>, repo: string, kind: string, detai
   core.store.exec('INSERT INTO events (at, kind, actor, detail_json, repository_id) VALUES (?, ?, ?, ?, ?)', at, kind, 'sync', JSON.stringify(detail), repo);
 }
 
-/** §10.3: a repository's sync or mirror workflow, on its default branch. A repository with no
- *  mirror has nothing to dispatch for it; a retired one has nothing at all (R-BTN-47, B-173). A
- *  dispatch the forge refuses is logged with its reason (R-BTN-94); the sync backstop still applies. */
+/** Dispatch a live repository's sync or unblocked workflow; log forge refusals (R-BTN-94). */
 export async function sendDispatch(core: Pick<BatonCore, 'registry' | 'sql' | 'store' | 'now' | 'syncWants'>, dispatch: Dispatch, wf: Workflow): Promise<unknown> {
   const repo = core.registry.live(wf.repository);
   if (!repo) return false;
-  if (wf.kind === 'sync' && !core.syncWants.wanted(repo.id, 'sync').wanted) return false;
+  if (wf.kind === 'sync' && !core.syncWants.wanted(repo.id).wanted) return false;
   const settings = core.sql<{ dispatch: string | null; unblocked_trigger: string | null }>(
     'SELECT dispatch, unblocked_trigger FROM repositories WHERE id = ?', wf.repository)[0];
   if (!settings.dispatch || !repo.web_base) return false;
@@ -806,10 +869,9 @@ export async function sendDispatch(core: Pick<BatonCore, 'registry' | 'sql' | 's
     ? JSON.parse(settings.unblocked_trigger) : null;
   if (wf.kind === 'unblocked' && (!trigger || trigger.kind !== adapter.kind)) return false;
   if (trigger?.kind === 'gitlab-trigger' && (adapter.kind !== 'gitlab-trigger' || trigger.project_id !== adapter.project_id || trigger.ref !== adapter.ref)) return false;
-  if (wf.kind === 'mirror' && (!repo.mirror_workflow || (!wf.own && !core.syncWants.wanted(repo.id, 'mirror').wanted))) return false;
   const origin = new URL(repo.web_base).origin;
   if (adapter.kind === FORGE_SHAPES[DEFAULT_FORGE].dispatch && (repo.forge !== DEFAULT_FORGE || origin !== FORGE_SHAPES[DEFAULT_FORGE].defaultOrigin)) return false;
-  const path = wf.kind === 'mirror' ? repo.mirror_workflow : trigger?.workflow
+  const path = trigger?.workflow
     ?? (adapter.kind === 'gitea' ? adapter.workflow : repo.sync_workflow);
   if (!path && adapter.kind !== 'gitlab-trigger') return false;
   const target: DispatchTarget = {

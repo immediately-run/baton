@@ -1,0 +1,63 @@
+---
+id: B-601
+status: available
+topics: [baton, runner]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-601 — Retire the provider-exhausted and provider-suspended ends after B-549's window
+depends_on: [B-549]
+description: B-549 lands with released:provider-exhausted and released:provider-suspended still accepted. Once its release has been recommended for 14 days (R-BTN-197), raise MIN_CLIENT, refuse both ends and remove their producers, keeping stored end reasons.
+project: baton
+repos: [baton]
+---
+
+**Brief:** the owner, 2026-12-13, in a Claude Code cloud session, answering B-549's
+`review-question-5`: B-549 lands with the old end reasons still accepted, and their retirement is
+a separate cutover ticket.
+
+**Spec:** [BATON_SPEC §11.3](../spec/BATON_SPEC/11-people.md#sec-11-3)
+([R-BTN-197](../spec/BATON_SPEC/11-people.md#sec-11-3): the client versions Baton serves and
+its recommendation window).
+
+**Depends on:** B-549.
+
+**Not needed:** exit criterion "The source scan B-549 names finds no live producer of either reason; `npm test` green." — "live" means code still in use, found by a scan of the repository; no person or credential runs it.
+
+### What is wrong today
+
+B-549 makes a runner stop declaring a capability whose account is exhausted or suspended, and
+ends a leg in flight `released:blocked`. The ends it replaces, `released:provider-exhausted` and
+`released:provider-suspended`, stay valid: `Claims.end` validates them with `checkEnd` at
+`MIN_CLIENT` `0.0.0`, so an older runner can still send them. Removing them before every runner
+speaks B-549 would refuse the old runners' ends.
+
+### What to build
+
+1. **Wait for the window.** Once a Baton release with B-549 has been the recommended client for
+   at least 14 days (R-BTN-197), raise `MIN_CLIENT` to that release.
+2. **Remove the legacy inputs.** `checkEnd` refuses `released:provider-exhausted` and
+   `released:provider-suspended`; the runner code that produced them goes, and so do their
+   translations.
+3. **Keep the past.** Ends already stored keep their reasons; the history, the course read and
+   the dashboard still show them.
+
+### Trust
+
+Removes inputs: two end reasons a runner may send.
+
+### Invariants
+
+- No end reason already stored is rewritten.
+- A runner at or above the new floor never sends either reason.
+
+### Exit criteria
+
+- [ ] A test: a runner below the floor is refused; at the floor, both legacy ends are refused
+      with `invalid-params` and the new ends are accepted.
+- [ ] A test: a stored `released:provider-exhausted` end still reads back unchanged.
+- [ ] The source scan B-549 names finds no live producer of either reason; `npm test` green.
+
+## Status
+
+_filed 2026-12-13. Not claimable until B-549's release has been recommended for 14 days._

@@ -36,7 +36,7 @@ numbers.
   - `course.json` is the course's whole state machine; `baton.json` names courses and
     settings, never a leg's stations, edges or contract. Per-leg settings, `imports` and
     `executor_schema` in `baton.json` are proposed ([courses](../proposals/courses.md),
-    [checks and executors](../proposals/checks-and-executors.md)).
+    [executors and runner designs](../proposals/checks-and-executors.md)).
   - `branch_pattern` (default `claude/{ticket}-*`; grammar in R-BTN-141) maps a pushed branch
     to the course's tickets for the branch-holder query (§9) and finds an earlier attempt's
     branch (R-BTN-25). Without `{repository}`, a branch may map to tickets of two arenas,
@@ -261,8 +261,10 @@ numbers.
     `held` — a force post refused into holding — posted nothing and exits 0. Every other
     outcome posted nothing and exits 1, `busy` (another run's number outstanding, R-BTN-62) and
     `busy:again` included.
-  - **A `busy` run retries once.** `--busy-retry <s>` (default 60, `0` for none, at most 600)
-    is the wait before a `busy` run takes a fresh number and syncs again; a second `busy` is
+  - **A `busy` run retries once.** `--busy-retry-s <seconds>` (default 60, `0` for none, at most 600;
+    the old `--busy-retry` spelling is still read) is the nominal wait before a `busy` run takes
+    a fresh number and syncs again. The wait uses R-BTN-122's jitter, bounded by 600 seconds.
+    A second `busy` is
     `busy:again`. The wait comes before the retry's observation, never between a number and its
     post.
   - **The sync workflow** pins the CLI's version and passes only flags that version knows; a
@@ -702,6 +704,7 @@ The fingerprint stores no ticket content and is an optimization, never authority
     `resource_instances`, `instance_serves`, `couriers` (until B-563), `instance_readings`,
     `repository_policies`, `policy_floors`, `human_keys`, `capability_capacity`,
     `instance_settings`, `ticket_stations`, `person_needs_met`, `run_restarts`.
+    The `attestations` section is audit-only and is discarded on import (R-BTN-181).
     Policy versions and floors are for live arenas (R-BTN-188, R-BTN-189); the human key
     register is tenant-wide (R-BTN-185), and host-configured keys do not travel with it.
     `policy_floors` also holds the backing rows for live legacy floor projections (R-BTN-189); a
@@ -744,9 +747,7 @@ The fingerprint stores no ticket content and is an optimization, never authority
        event `frozen`): new claims and owner writes are refused `frozen`;
        `POST /v1/admin/unfreeze` (event `unfrozen`) undoes it before the seal;
     2. **seal** (`baton admin seal`, `POST /v1/admin/seal`) once no claim is active or
-       fence-pending (R-BTN-178) and every live arena with a mirror (R-BTN-93) has
-       `mirror_acked_seq` at the last event; else `conflict` naming the claims and lagging
-       mirrors, whose mirror workflows it dispatches (R-BTN-94). The
+       fence-pending (R-BTN-178); else `conflict` naming the claims. The
        seal logs `sealed` (seq `events_seq`) and sets `baton_settings.sealed_at`; from then the
        Baton logs nothing, its alarm idles, and every request but an administrator's read is
        refused `sealed` (503, retryable);
@@ -759,6 +760,8 @@ The fingerprint stores no ticket content and is an optimization, never authority
     6. the sealed source never serves again; an abandoned move is finished by importing into a
        fresh Baton at the source's origin.
 
-    The format is the same on every host.
+    The format is the same on every host. Older exports of the same schema may contain
+    retired mirror keys and repository fields; the import ignores them. Historical policy
+    documents and their hashes move unchanged, but their retired writers grant no authority.
   - An export holds no private key but names every key, grant and secret hash; the CLI writes it
     mode `0600`. It is a move, not a backup.
