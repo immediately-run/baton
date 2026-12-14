@@ -18,7 +18,7 @@ import { parseTranscriptRepo } from './links';
 import { checkCodeRepos, checkPushers, codeReposOf, crossHostEntries, homeForgeOf, pushersOf, writeCodeRepos, type CodeRepo } from './codeRepos';
 import { checkRegistration, retiredPath, seedEntries, type Registration, type Registry } from './registry';
 import { graphOf, resolveLeg, type Graph } from './graph';
-import { canonicalJson, humanOnlyList, type HumanKeyMinimum, type ApproverEntry, type ApproverFacts, type Policies } from './policy';
+import { canonicalJson, decisionWriters, humanOnlyList, type HumanKeyMinimum, type ApproverEntry, type ApproverFacts, type Policies } from './policy';
 import type { RetryPolicy } from './attempts';
 import type { Deprecated } from './deprecated';
 import type { Config, Row, Store } from './ports';
@@ -133,7 +133,7 @@ export class Admin {
     notices: Pick<Notices, 'registered' | 'revoked' | 'couriers'>;
     /** §12.8 (B-145): the repository policies — the approver lists the owner routes read. */
     attestationsChanged?: (repo?: string) => void;
-    policies: Pick<Policies, 'current' | 'facts' | 'entryMatches' | 'listSatisfiable' | 'floors' | 'humanKeyAllowed' | 'attestationPins' | 'meetsHardware' | 'effectiveHumanKey'>;
+    policies: Pick<Policies, 'current' | 'facts' | 'entryMatches' | 'listSatisfiable' | 'floors' | 'floorNames' | 'humanKeyAllowed' | 'attestationPins' | 'meetsHardware' | 'effectiveHumanKey'>;
     /** R-BTN-185 (B-145): BATON_HUMAN_KEYS' fingerprints (break-glass), parsed per call. */
     humanBreakGlass: () => Promise<Map<string, string>>;
   }) {}
@@ -209,8 +209,12 @@ export class Admin {
     if (writer === 'human' && !this.c.policies.humanKeyAllowed(fingerprint, policy?.human_key)) {
       return { writer: null, why: `${repository}'s policy requires an attested hardware key for a human answer (R-BTN-185)` };
     }
-    if (writer === 'owner' && policy?.inputs.answers === 'attestation') {
-      return { writer: null, why: `${repository}'s policy counts a person's answer from a human-only key alone (inputs.answers: attestation)` };
+    const writers = decisionWriters(policy);
+    if (writer === 'owner' && writers.length === 1 && writers[0] === 'human') {
+      return { writer: null, why: `${repository}'s policy counts a person's answer from a human-only key alone (R-BTN-191)` };
+    }
+    if (!writers.includes(writer)) {
+      return { writer: null, why: `${repository}'s policy does not admit a ${writer} writer for std:decision@1 (R-BTN-191)` };
     }
     return { writer, why: null };
   }
@@ -1106,7 +1110,6 @@ export class Admin {
 
   /** `POST /v1/owner/{repository}/bars`: an owner bar `{course, tag, legs?, applies, starts_at?,
    *  ends_at?, release_holders?, reason}`; named legs need a named course. */
-  // @model setOwnerBar sha256:41eb41300be8
   setBar(actor: string, repository: string, body: unknown) {
     if (!isObj(body)) bad('body', 'must be a JSON object');
     const b = body as Record<string, unknown>;
@@ -1144,7 +1147,6 @@ export class Admin {
   }
 
   /** `POST /v1/owner/{repository}/bars/{id}/lift`. */
-  // @model liftOwnerBars sha256:3caca5bddf45
   liftBar(actor: string, repository: string, id: number) {
     return this.c.store.transaction(() => {
       this.exec('UPDATE owner_bars SET lifted_at = ? WHERE id = ? AND repository_id = ? AND lifted_at IS NULL', this.c.now(), id, repository);
@@ -1195,7 +1197,7 @@ export class Admin {
       const cross = codeRepos.find((e) => homeHost == null || e.host !== homeHost);
       if (cross) {
         const cur = this.c.policies.current(repository);
-        const floors = this.c.policies.floors(repository);
+        const floors = this.c.policies.floorNames(repository);
         if (cur?.policy.human_identity != null || floors.length) {
           const which = cur?.policy.human_identity != null ? `a human_identity (${cur.policy.human_identity})` : `${floors.length} floor(s)`;
           throw new BatonError('invalid-params', `code_repos: the entry ${cross.path} is on ${cross.host}, another host than the home's, while ${repository}'s policy names ${which} — no human identity across hosts yet (B-182); per-host identities are a later ticket`);
