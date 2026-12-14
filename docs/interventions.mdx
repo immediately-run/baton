@@ -6548,3 +6548,12 @@ session's commands since 00:00 with this log and with GitHub.
   - **B-427's** fix raised `interact` on bering: it waits for a person on its leg page. The question's text is not visible from the runner's log or the ticket.
   - **B-608** merged as fc77fc738 (#899) by the owner's account, and gave the duplicate scenarios their own ids. Its owner-key hold and condition 1870 are still open.
 - **Autonomous handling:** an answer to a person leg should also count for the same question when the sync posts it; no ticket yet.
+
+## 2026-12-14 04:46 — B-496 retried after its fix pushed only a merge
+
+- **Host:** bering
+- **Tickets:** B-496 (#696)
+- **Why it was needed:** run-tests was red on 2bce1f9e3. The fix leg then pushed only the merge with main (9937815f3), and the next fix found nothing to merge, did not look at the red tests, and ended `blocked` (condition 1881, held).
+- **Resolution:** ran two test files alone on 9937815f3. `S-BTN-390.arrival-fallback` fails ten cases: B-522's new test registers a runner that does not declare `std:fix-not-the-change@1`, which #696 makes the `fix` leg require. `S-BTN-243.read-efficiency` passes. Posted this on #696 and answered `retry`. The other failures of the 20 were not checked.
+- **Risk seen:** CLI 168bb8007, on both hosts, does not declare `std:fix-not-the-change@1` either (read from its source). Once #696 is deployed, they should be refused `fix` legs until they are updated. #696 changes `.baton/`, so its merge leg should decline: do not merge it by hand before a runner update.
+- **Autonomous handling:** a fix leg that follows a red run-tests and a merge should be told that the red tests are still open; no ticket yet.
