@@ -125,6 +125,15 @@ export async function checkBundles(root, builds) {
     else throw new Error('Cannot classify bundle drift without the default branch and its history');
   }
   const base = gitText(root, 'rev-parse', ref);
+  const missing = [...pending].filter((path) => !committed.has(path) && expected.get(path)?.entry);
+  if (missing.length) {
+    // Historical absence explains an unrefreshed output, not a deletion since the branch forked.
+    const fork = gitText(root, 'merge-base', head, base);
+    for (const path of tree(root, fork, missing.map((path) => `:(literal)${path}`)).keys()) {
+      findings.push({ path, kind: 'edited' });
+      pending.delete(path);
+    }
+  }
   const history = (...paths) => gitText(root, 'log', '--first-parent', '--format=%H', base, '--', ...paths).split('\n').filter(Boolean);
   // Try landed bundle changes first (normally one build), then replay each first-parent
   // input change. The latter also covers outputs that were never checked in at that commit.

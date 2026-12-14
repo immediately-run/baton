@@ -19,7 +19,7 @@ function copyCheckScripts(repo) {
   }
 }
 
-function fixture() {
+function fixture({ initialLeg = true } = {}) {
   const repo = new GitRepo('baton-bundle-history-', { origin: true });
   copyCheckScripts(repo);
   // Real Git and CLI; a tiny deterministic writer gives each history entry distinctive bytes.
@@ -32,8 +32,10 @@ function fixture() {
       mkdirSync(dirname(file), { recursive: true });
       writeFileSync(file, readFileSync('${input}'));
     } };`);
-  repo.write(input, 'reviewed\n');
-  repo.write(bundle, 'reviewed\n');
+  if (initialLeg) {
+    repo.write(input, 'reviewed\n');
+    repo.write(bundle, 'reviewed\n');
+  }
   repo.write(`${home}/course.json`, 'not generated\n');
   repo.write(`${home}/legs/review.md`, 'custom instructions\n');
   repo.commit('Initial bundle refresh');
@@ -54,6 +56,32 @@ it('S-BTN-105: stale is advisory unless strict; an edit fails in both modes', ()
     expect(run(repo, ['--check'])).toMatchObject({ status: 0, stdout: `stale: ${bundle}\n` });
     expect(run(repo, ['--check', '--strict'])).toMatchObject({ status: 1, stdout: `stale: ${bundle}\n` });
     repo.commit('Edit bundle', [bundle]);
+    for (const flags of [[], ['--strict']]) {
+      expect(run(repo, ['--check', ...flags])).toMatchObject({ status: 1, stdout: `edited: ${bundle}\n` });
+    }
+  } finally { repo.dispose(); }
+}, 30_000);
+
+it('S-BTN-105: a new unrefreshed leg is stale, but deleting it after refresh is an edit', () => {
+  const repo = fixture({ initialLeg: false });
+  try {
+    repo.git('switch', '-qc', 'new-leg');
+    repo.write(input, 'reviewed\n');
+    repo.commit('Add a new leg input');
+    expect(run(repo, ['--check'])).toMatchObject({ status: 0, stdout: `stale: ${bundle}\n` });
+    expect(run(repo, ['--check', '--strict'])).toMatchObject({ status: 1, stdout: `stale: ${bundle}\n` });
+
+    repo.git('switch', '-q', 'main');
+    repo.git('merge', '--no-ff', '-q', 'new-leg');
+    repo.write(bundle, 'reviewed\n');
+    repo.commit('Refresh the new leg');
+    repo.git('push', '-q', 'origin', 'main');
+    repo.git('switch', '-q', 'new-leg');
+    expect(run(repo, ['--check'])).toMatchObject({ status: 0, stdout: `stale: ${bundle}\n` });
+
+    repo.git('switch', '-qc', 'delete-leg', 'main');
+    repo.git('rm', bundle);
+    repo.commit('Hand-delete the refreshed leg');
     for (const flags of [[], ['--strict']]) {
       expect(run(repo, ['--check', ...flags])).toMatchObject({ status: 1, stdout: `edited: ${bundle}\n` });
     }
