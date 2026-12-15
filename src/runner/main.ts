@@ -10,7 +10,7 @@
 import { git, gitBuffer, gitText } from '../defaults/git.mjs';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync, writeSync } from 'node:fs';
 import { hostname } from 'node:os';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { DEFAULT_URL } from '../client/config.mjs';
 import { checkDeclaredCourses, GIT_SHA } from '../core/validate';
 import { BatonApi, envAuth } from './api';
@@ -64,9 +64,9 @@ export interface RunArgs {
    * nonce beside the ticket, the leg's local command, and the leg child's stderr drained
    * into the log — where the stub reports the agent_command it resolved. */
   verbose: boolean;
-  /** R-BTN-107 (B-184): the executor source the runner's host chose — `--executor`, else the
-   *  host's `BATON_EXECUTOR`, else `builtin`. Never read from a checkout. */
+  /** R-BTN-107: `--executor` overrides `BATON_EXECUTOR`; the host file and builtin are fallbacks. */
   executor: string;
+  executorExplicit: boolean;
   /** R-BTN-4, R-BTN-72 (B-188): `--concurrency <k>` — how many claims the runner holds at once,
    *  1 to 32, default 1 (one claim in the home checkout, as before); each claim beside another
    *  works in a clone of its own. */
@@ -89,7 +89,8 @@ export function parseRunArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
     session: env.BATON_SESSION ?? `run-${Math.random().toString(16).slice(2, 10)}`,
     repository: env.BATON_REPOSITORY ?? 'docs', hostname: env.BATON_HOSTNAME ?? hostname(),
     capabilities: null, beatEvery: 2 * 60_000, testHarness: false, verbose: false, locks: {},
-    executor: env.BATON_EXECUTOR ?? 'builtin', concurrency: 1, restartWhenBehind: false,
+    executor: env.BATON_EXECUTOR ?? 'builtin', executorExplicit: env.BATON_EXECUTOR !== undefined,
+    concurrency: 1, restartWhenBehind: false,
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -111,7 +112,7 @@ export function parseRunArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
     else if (a === '--course') out.course = value();
     else if (a === '--course-commit') out.courseCommit = value();
     else if (a === '--follow-course-branch') out.followCourseBranch = true;
-    else if (a === '--executor') out.executor = value();
+    else if (a === '--executor') { out.executor = value(); out.executorExplicit = true; }
     else if (a === '--legs') {
       const legs = [...new Set(value().split(',').map((leg) => leg.trim()))];
       if (legs.length > 50 || legs.some((leg) => !/^[a-z][a-z0-9-]{0,39}$/.test(leg))) throw new Error('--legs: 1 to 50 comma-separated leg names');
@@ -598,13 +599,32 @@ export function courseReader(home: string, repository: string, chosen?: string, 
  *  and no repository may name what its runner must mask. `BATON_CONFIG` names the file in tests
  *  and in a deployment that keeps its configuration elsewhere; absent, `runner.json` sits at the
  *  default §5.6 gives. A `mask_env` that is not a list of names refuses the runner at start. */
-export function hostMaskEnv(log: (line: string) => void, env: NodeJS.ProcessEnv = process.env): string[] {
-  const path = runnerConfigPath(env);
+export function hostMaskEnv(log: (line: string) => void, env: NodeJS.ProcessEnv = process.env, path = runnerConfigPath(env)): string[] {
   if (underBatonDirectory(path)) throw new Error(`${path}: runner.json is this host's configuration, never a repository's (it lies under .baton/, R-BTN-144)`);
   const maskEnv = readMaskEnv(path);
   if (maskEnv == null) return [];
   if (maskEnv.length) log(`baton: masking ${maskEnv.length} more name${maskEnv.length === 1 ? '' : 's'} by runner.json's mask_env: ${maskEnv.join(', ')} (R-BTN-144)`);
   return maskEnv;
+}
+
+export function hostRunnerConfig(path: string, home: string, env: NodeJS.ProcessEnv, required = false) {
+  if (!required && !existsSync(path)) return {};
+  const file = realpathSync(path);
+  if (underBatonDirectory(path) || underBatonDirectory(file)) throw new Error('runner host configuration must be outside .baton');
+  const config: unknown = JSON.parse(readFileSync(file, 'utf8'));
+  if (!config || typeof config !== 'object' || (!('capabilities' in config) && !('executor' in config))) return {};
+  const inside = (root: string, candidate: string) => {
+    const fromCheckout = relative(root, candidate);
+    return !isAbsolute(fromCheckout) && fromCheckout !== '..' && !fromCheckout.startsWith(`..${sep}`);
+  };
+  if (inside(home, path) || inside(realpathSync(home), file)) throw new Error('runner capability checks and executor must be configured outside the checkout');
+  const executor = 'executor' in config ? config.executor : undefined;
+  if (executor !== undefined && (typeof executor !== 'string' || !executor.trim())) throw new Error('runner.json executor must be a non-empty source');
+  return { executor, checks: 'capabilities' in config ? capabilityChecks(config, dirname(file), env) : undefined };
+}
+
+export function runnerExecutorSource(args: Pick<RunArgs, 'executor' | 'executorExplicit'>, config: ReturnType<typeof hostRunnerConfig>): string {
+  return args.executorExplicit ? args.executor : config.executor ?? args.executor;
 }
 
 /** The one place `~/.cache/immediately-run` is materialised for a cloud key (§6.4). */
@@ -661,7 +681,7 @@ export function refreshHome(home: string, log: (l: string) => void): boolean {
 
 /** The `agent_command` the home checkout's `.baton/baton.json` names ('' when it names none,
  * has no file, or is not JSON — `declareCourses` names that failure its own way). */
-function namedAgentCommand(home: string): string {
+export function namedAgentCommand(home: string): string {
   try {
     const v = (JSON.parse(readFileSync(join(home, '.baton', 'baton.json'), 'utf8')) as { agent_command?: unknown }).agent_command;
     return typeof v === 'string' ? v : '';
@@ -725,15 +745,9 @@ export async function runMain(argv: string[], io: { log?: (l: string) => void; f
   // none. A path (a value with `/` or naming an existing directory) keeps R-BTN-131's meaning.
   const home = runnerHome(a.home);
   const configPath = a.config ?? runnerConfigPath();
-  const checks = a.config || existsSync(configPath) ? (() => {
-    const file = realpathSync(configPath);
-    if (underBatonDirectory(file)) throw new Error('runner capability checks must be configured outside .baton');
-    const config: unknown = JSON.parse(readFileSync(file, 'utf8'));
-    if (!config || typeof config !== 'object' || !('capabilities' in config)) return undefined;
-    const fromCheckout = relative(realpathSync(home), file);
-    if (!isAbsolute(fromCheckout) && !fromCheckout.startsWith('..')) throw new Error('runner capability checks must be configured outside the checkout');
-    return capabilityChecks(config, dirname(file), io.env ?? process.env);
-  })() : undefined;
+  const hostConfig = hostRunnerConfig(configPath, home, io.env ?? process.env, !!a.config);
+  const { checks } = hostConfig;
+  const executorSource = runnerExecutorSource(a, hostConfig);
   if (checks) {
     if (checks.origin && !process.env.BATON_URL && !argv.includes('--url')) a.url = checks.origin;
     a.capabilities = a.capabilities?.filter((name) => checks.names.includes(name)) ?? checks.names;
@@ -756,7 +770,7 @@ export async function runMain(argv: string[], io: { log?: (l: string) => void; f
   const adapter = a.harness;
   const runtimeAdapter = !HARNESS_ADAPTERS.includes(adapter);
   const paths = typeof adapter.activityPaths === 'function' ? undefined : adapter.activityPaths;
-  if (runtimeAdapter && paths === undefined && a.executor !== 'builtin') {
+  if (runtimeAdapter && paths === undefined && executorSource !== 'builtin') {
     throw new Error(`runtime harness ${adapter.name} uses an activityPaths callback, which requires the builtin executor; declare activityPaths as an array of paths or { env, path? } entries for other executors`);
   }
   if (agentCommand) say(`baton: .baton/baton.json names no agent_command — the legs will run the ${a.harness.name} command (--harness)`);
@@ -785,7 +799,7 @@ export async function runMain(argv: string[], io: { log?: (l: string) => void; f
   // with the ones that say a secret by their ending. A repository's own settings file is never
   // read for it: only the runner host's configuration names what its legs must not print. The
   // env comes from `io` so a test's runMain reads a configuration it chose, not the machine's.
-  const maskEnv = hostMaskEnv(say, io.env ?? process.env);
+  const maskEnv = hostMaskEnv(say, io.env ?? process.env, a.config);
   // B-86: no `--capabilities` asks for nothing — the grant speaks, and each answer's
   // `grant.capabilities` is what the runner declares. The flag narrows that.
   if (a.capabilities == null) say('baton: no --capabilities given — the runner declares what the grant allows (narrow it with --capabilities, e.g. a machine without a browser)');
@@ -867,8 +881,8 @@ export async function runMain(argv: string[], io: { log?: (l: string) => void; f
   const transport = io.transport ?? ((req: Request) => fetch(req));
   // R-BTN-107 (B-184): the executor the host chose, loaded before any claim — a pinned bundle
   // whose digest does not match, or a source not built, refuses to start.
-  const executor = await loadExecutor(a.executor, { log: say, wrapper: LEG_WRAPPER, node: process.execPath });
-  if (a.executor !== 'builtin') say(`baton: executor ${executor.source}${executor.digest ? ` sha256:${executor.digest}` : ''}${executor.provides.length ? `, provides ${executor.provides.join(', ')}` : ''}`);
+  const executor = await loadExecutor(executorSource, { log: say, wrapper: LEG_WRAPPER, node: process.execPath });
+  if (executorSource !== 'builtin') say(`baton: executor ${executor.source}${executor.digest ? ` sha256:${executor.digest}` : ''}${executor.provides.length ? `, provides ${executor.provides.join(', ')}` : ''}`);
   runner = new Runner({
     executor,
     api: new BatonApi({ url: a.url, transport, auth }, say),
