@@ -4266,9 +4266,10 @@ session's commands since 00:00 with this log and with GitHub.
 ## 2026-12-15 14:08 — B-611's attempts-exhausted hold lifted by hand, and a quiet `main` asked for
 
 - **Host:** none (a cloud session, session_01DYatRj1wrGggu81FfDKmhj, with the owner)
-- **Tickets:** B-611 (B-610 for the same cause)
+- **Tickets:** B-611, B-596 (B-610 for the same cause)
 - **Why it was needed:** B-611, which the owner expedited, was held `attempts-exhausted` at `run-tests` from 12:01 UTC. Two of its three runs ended "the default branch moved while testing" (09:22, after this session's own #918 at 09:16; 12:01, after #680 at 11:23 and #928 at 11:36) and one was `lease-lost`. No run failed on the change itself. `main` moved about every 15 to 25 minutes that day, mostly from hand-landed docs and tickets pull requests, and a draft's `run-tests` needs about 40 quiet minutes.
 - **Resolution:**
   - `retry` on condition 1931 at 14:08 UTC; Baton answered ok and the ticket read `ready`.
+  - B-596 (#926) was held the same way from 13:00 UTC, with the same three endings (two for `main` moving, one `lease-lost`): `retry` on condition 1933 at 14:13 UTC, ok.
   - Both supervisors were asked to hold hand landings on `main` until about 14:55 UTC; bering's agreed at once. The session held its own #931.
 - **Autonomous handling:** B-360 retries an exhausted hold once after a delay, and B-607 gives merge legs a seat. Nothing stops hand landings from starving a draft's test run; B-619 compares a branch with its merge base in two checks, which is not this. No ticket yet.
