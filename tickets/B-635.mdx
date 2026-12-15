@@ -1,0 +1,67 @@
+---
+id: B-635
+status: available
+topics: [baton, courses]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: "B-635 — Held positions: a reinserted station row keeps a stale pair, and a cleared pair leaves an empty override row"
+depends_on: []
+project: baton
+repos: [baton]
+description: B-38's two deferred review findings. The held pair clears only on an UPDATE of ticket_stations, so delete-and-reinsert paths keep a stale pair in the export, and holdPosition's ticket_overrides row is never removed once its pair clears.
+---
+
+**Brief:** found in the supervising session's review of #874 (B-38) on 2026-12-15. These are the two review findings that #874 deferred.
+
+**Spec:** [BATON_SPEC §5.3](../spec/BATON_SPEC/05-courses.md#sec-5-3) ([R-BTN-83](../spec/BATON_SPEC/05-courses.md#sec-5-3), a `baton` override held beside the position, cleared by any other change to the ticket's station or queued leg) and [BATON_SPEC §4.8](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-8) ([R-BTN-88](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-8), the owner-state export). The amendment is recorded in `spec/history/B-38.md`.
+
+**Depends on:** none.
+
+**Related:** B-38 (held positions), B-544 (the owner's re-route), B-447 (the `owner` kind).
+
+### Why
+
+R-BTN-83, as B-38 amended it, says that any change to the ticket's station or queued leg clears the held pair, other than a course rename. It also says that the owner-state export carries the pair. On `main` at `04ec34d6f`, two paths break this.
+
+**(a) Delete-and-reinsert keeps a stale pair.** Only the trigger `clear_held_position` clears the pair, and it fires `AFTER UPDATE OF station, next_leg ON ticket_stations` (`src/migrations/0206_held_positions.sql:10`–`:15`). These paths replace the row instead of updating it:
+
+- `Stations.clearLegacyPlacement` deletes the ticket's `ticket_stations` row (`src/core/stations.ts:243`–`:247`). It is called from `Stations.apply` for a ticket with a pending imported position (`:99`), and from `restorePendingPositions` (`src/core/sync.ts:744`). The row comes back by an `INSERT` in `OwnerState.applyPending` (`src/core/ownerState.ts:563`–`:566`), or by initial placement (`src/core/stations.ts:414`).
+- `OwnerState.applyPending` also restores an imported override row's columns as they were (`src/core/ownerState.ts:556`–`:560`), with no check that the pair matches the station row restored beside it.
+
+Neither an `INSERT` nor a `DELETE` fires the trigger. So the export (`src/core/ownerState.ts:46`) can show a `route_station`/`route_leg` pair for a station the ticket is not at.
+
+**(b) A cleared held position leaves an empty row.** `holdPosition` (`src/core/heldPosition.ts:22`–`:28`) inserts a `ticket_overrides` row when the ticket has none. When the trigger later sets the pair to null, nothing deletes the row. A row with no expedite, hold, retry or pair then appears in every export.
+
+### What to build
+
+1. Clear a held pair whenever the ticket's `ticket_stations` row is deleted or inserted with another station or queued leg than the pair names. Add a new migration with `AFTER DELETE` and `AFTER INSERT` triggers (or the same rule in the code paths named above). Do not edit migration 0206.
+2. In `applyPending`, keep an imported pair only when it matches the station row restored for that ticket. Otherwise clear it, by the same rule.
+3. Delete a `ticket_overrides` row once clearing the pair leaves it with nothing set. Never delete a row that still holds an expedite, a hold, a retry or another kept field.
+
+### Trust
+
+No new input. An import is still validated before any SQL (`heldPositionFault`, `src/core/ownerState.ts:391`–`:393`). This change only clears state that no longer describes the ticket.
+
+### Invariants
+
+- R-BTN-83: a course rename still carries the pair forward (`src/core/stations.ts:266`, `:273`). Clearing the pair never clears an expedite or a hold.
+- R-BTN-88: the export carries a pair only while the ticket is at the station and leg the pair names.
+- Migrations are append-only.
+
+### Exit criteria
+
+- [ ] An S-BTN-50 case: an imported position restored through `applyPending` at another station than the override's pair leaves `route_station`, `route_leg` and `override_kind` null, and the export carries no pair.
+- [ ] An S-BTN-389 case: after an answer clears a `baton` held position on a ticket with no other override, `ticket_overrides` holds no row for it. With an expedite set, the row stays and only the pair clears.
+- [ ] A unit test in `test/unit/positions.test.ts`: deleting and reinserting a ticket's station row at another station clears its pair.
+- [ ] The behaviour names its scenarios, and `npm test` is green.
+
+**Not needed:** B-352 — this ticket makes R-BTN-83's clearing of a held pair, and R-BTN-88's export of it, work as the rules already state. B-352's leg selection in core changes neither.
+
+**Not needed:** B-353 — B-353's runner-side leg selection writes neither `ticket_stations` nor `ticket_overrides`, which are the tables this ticket corrects.
+
+**Not needed:** B-522 — B-522 changes which leg an arrival queues, not how a held pair is cleared when the position changes.
+
+## Status
+
+_filed 2026-12-15._
