@@ -30,6 +30,12 @@ On 2026-12-15 the same three runners serve four arenas that run different course
 
 After B-612 has landed the pinned standard course in the `baton` arena and it has run there, give `create-pr` in `hq`'s `.baton/baton.json` the same `source` pin. Remove every file under its `.baton/courses/create-pr/` that is not a leg instruction the arena changes. Keep any arena setting that differs from the standard course on purpose, and name each one in the pull request.
 
+**Baton owns ticket status in `hq`.** The owner, 2026-12-15: "hq should be using dibber with baton assigning ids and ticket status", and, asked where that work belongs, "add it to B-614". Ids already come from Baton: `hq`'s `.dibber/config.json` names the coordinator. Status does not: with a coordinator Dibber files a new ticket as `status: orchestrator`, which `hq`'s `tickets/item.schema.json` refuses, and all 141 tickets say `available`. In the same change as the pin:
+
+1. `hq`'s ticket schema accepts `orchestrator`.
+2. Confirm, with a test or a dry run of the sync at the new pin, that the sync and the board place a ticket whose status is `orchestrator`. If they do not, say so and stop: that part is then a prerequisite.
+3. Move `hq`'s open tickets to `orchestrator` with the Dibber step meant for it, not by hand, and say in `hq`'s agent instructions that Baton records status and completion.
+
 ### Trust
 
 No new input. Naming a source adopts its code with the rights of where it runs (R-BTN-134); the pin is a commit on Baton's `main` ancestry, never a branch.
@@ -43,6 +49,8 @@ No new input. Naming a source adopts its code with the rights of where it runs (
 
 - [ ] `baton repo init --prune` and `--check` report no findings in `hq`.
 - [ ] The pull request's description carries the course difference B-611 prints.
+- [ ] `dibber new` in `hq`, with the coordinator answering, files a ticket under Baton's number with `status: orchestrator`, and `dibber check` passes on the whole store.
+- [ ] No open `hq` ticket carries a status written by hand; the sync's board shows each at the station Baton holds for it.
 - [ ] After the merge, the next sync of `hq` serves the sourced course and no leg is blocked on a capability; the owner confirms this on the live arena.
 
 **Not needed:** B-43 — the conversion uses the source resolution that is already built.
