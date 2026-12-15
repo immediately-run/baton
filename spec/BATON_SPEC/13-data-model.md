@@ -45,7 +45,7 @@ behaviour, bounds and defaults. The tables of designs not built yet are in
 | `course_refusals` | `(repository_id, course_id)` | `version`, `snapshot_sha`, `refused_at`, `violations` JSON | The latest refused version shown beside the accepted course (R-BTN-69) |
 | `deprecated_fields` | `(field, actor, day)` | `seen_at` | Compatibility sightings by spelling and actor (R-BTN-371) |
 | `baton_settings` | `key` | `value`. Keys: `instances_version` (tenant view counter, R-BTN-99), `tenant_id` (R-BTN-135), `frozen_at`, `sealed_at` (R-BTN-88), `retention_runners` (R-BTN-149) | Tenant state |
-| `instance_settings` | one row | `link_hosts` JSON, `session_hosts` JSON, `recommended_client` (NULL for the code's default) | Administrator settings (R-BTN-112, R-BTN-113, R-BTN-197) |
+| `instance_settings` | one row | `link_hosts` JSON, `session_hosts` JSON, `recommended_client`, `recommended_dibber` (each NULL for the code's default; `recommended_dibber` not built, B-629) | Administrator settings (R-BTN-112, R-BTN-113, R-BTN-197, R-BTN-376) |
 
 **Owner settings** — stored on `repositories` unless noted, written by
 `PUT /v1/owner/{repository}/settings` (R-BTN-66); the administrator sets `weight` at registration. A row marked *moves* is built
@@ -128,7 +128,7 @@ or delivery ledger. Notifier public keys are derived from runner grants (R-BTN-2
 
 | Table | Key | Columns | Purpose |
 |---|---|---|---|
-| `runners` | `id`; unique `(hostname, session_name)` | `hostname`, `session_name`, `credential_id`, `secret_hash`, `incarnation` (bumped by a re-key), `harness` (a label), `kind`, `executor_json` (the last heartbeat's `executor`; NULL for a sidecar), `profile_json` (opaque), `withdrawn_json` (the last heartbeat's withdrawals; NULL if none), `lease_timeout_ms`, `concurrency`, `settings_hash`, `client_version`, `legacy_names_at` (the last accepted use of a retired wire spelling; NULL if none), `first_seen_at`, `last_seen_at`, `last_activity_at`, `reaped_at` | One agent session; created at its first heartbeat, never deleted (R-BTN-3, R-BTN-4, R-BTN-9, R-BTN-14, R-BTN-107, R-BTN-197) |
+| `runners` | `id`; unique `(hostname, session_name)` | `hostname`, `session_name`, `credential_id`, `secret_hash`, `incarnation` (bumped by a re-key), `harness` (a label), `kind`, `executor_json` (the last heartbeat's `executor`; NULL for a sidecar), `profile_json` (opaque), `withdrawn_json` (the last heartbeat's withdrawals; NULL if none), `lease_timeout_ms`, `concurrency`, `settings_hash`, `client_version`, `first_seen_at`, `last_seen_at`, `last_activity_at`, `reaped_at` | One agent session; created at its first heartbeat, never deleted (R-BTN-3, R-BTN-4, R-BTN-9, R-BTN-14, R-BTN-107, R-BTN-197) |
 | `runner_capabilities` | `(runner_id, capability)` | `declared`, `provided` | Declared capabilities, expanded, and the executor's (R-BTN-107, R-BTN-121) |
 | `runner_effective_caps` | `(runner_id, repository_id, capability)` | — | Each runner's capabilities as its grants admit them: per granted arena for an owner- or administrator-made key, under `''` for any other key; `runner:` names always. Derived from `runner_capabilities` and the grants by triggers; what candidate matching reads (§6.6, R-BTN-58, R-BTN-121) |
 | `runner_idle` | `runner_id` | `started_at`, `notified` | The runner's current idle episode, one per runner, kept across host restarts (§8, B-244) |
@@ -150,7 +150,7 @@ or delivery ledger. Notifier public keys are derived from runner grants (R-BTN-2
 | Table | Key | Columns | Purpose |
 |---|---|---|---|
 | `board_snapshots` | `(repository_id, sha)` | `parent_sha`, `received_at`, `ticket_count`, `posted_by`, `course_sources_json` | Accepted posts (R-BTN-11, R-BTN-102, R-BTN-134) |
-| `board_head` | `repository_id` | `fleet_version`, `course_data` (opaque JSON by course), `sha`, `observation`, `last_handed_out`, `handed_out_at`, `stations_observation` (the latest accepted snapshot to post stations), `source_kind`, `source_versions` (the last accepted post's ticket-source declaration) | The head and the observation counter (R-BTN-11, R-BTN-62, R-BTN-70, R-BTN-74, R-BTN-150) |
+| `board_head` | `repository_id` | `fleet_version`, `course_data` (opaque JSON by course), `sha`, `observation`, `last_handed_out`, `handed_out_at`, `stations_observation` (the latest accepted snapshot to post stations), `source_kind`, `source_versions`, `source_dibber` (JSON, not built, B-629; the last accepted post's ticket-source declaration) | The head and the observation counter (R-BTN-11, R-BTN-62, R-BTN-70, R-BTN-74, R-BTN-150, R-BTN-376) |
 | `sync_quota` | `(issuer, kind)` | `hour`, `used` | Each sync issuer's posts this hour, by kind; a refused post uses the quota too (R-BTN-62, R-BTN-187) |
 | `sync_lapses` | `(repository_id, issuer)` | `day`, `lapses`, `at` | Observations an issuer let expire, counted per day, for Needs you; a revoked sync key's row goes (R-BTN-62, R-BTN-187) |
 | `sync_results` | `repository_id` | `observation`, `at`, `failure` | The latest recorded sync result, with a code rather than error text (R-BTN-62) |

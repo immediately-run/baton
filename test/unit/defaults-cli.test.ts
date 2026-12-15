@@ -1871,7 +1871,7 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
     }
   });
 
-  it('S-BTN-441: the unattended implement stub checks the proposal and relays the refusal', async () => {
+  it('S-BTN-447: the unattended implement stub checks the proposal and relays the refusal', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-propose-need-'));
     try {
       const checkout = join(dir, 'checkout');

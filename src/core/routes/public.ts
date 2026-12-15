@@ -168,14 +168,11 @@ export async function repositoryRead(core: BatonCore, req: Request, url: URL, re
   if (blocks) {
     const id = ticketOf(repo, blocks[2]);
     let runner: number | null = null;
-    const currentWho = url.searchParams.get('runner');
-    const legacyWho = url.searchParams.get('worker');
-    if (currentWho != null && legacyWho != null && currentWho !== legacyWho) throw new BatonError('invalid-params', 'runner and worker differ');
-    const who = currentWho ?? legacyWho;
+    if (url.searchParams.has('worker')) throw new BatonError('invalid-params', 'worker: no longer accepted; use runner=me');
+    const who = url.searchParams.get('runner');
     if (who != null) {
       if (who !== 'me' || role !== 'runner') throw new BatonError('invalid-params', 'runner: only `me`, from a runner session');
-      const { secret, legacyName } = runnerSecret(req);
-      runner = await core.runners.authRunner(cred, secret, clientVersionOf(req.headers.get(CLIENT_HEADER)), legacyWho != null || legacyName);
+      runner = await core.runners.authRunner(cred, runnerSecret(req), clientVersionOf(req.headers.get(CLIENT_HEADER)));
     }
     if (blocks[3] === 'prerequisites') {
       const leg = url.searchParams.get('leg');

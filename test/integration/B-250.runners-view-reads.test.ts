@@ -91,7 +91,7 @@ async function oldRunnersView(now: number) {
   const out = [];
   for (const w of await rows<Record<string, any>>(
     `SELECT id, hostname, session_name, harness, kind, isolation, model_id, lease_timeout_ms,
-            first_seen_at, last_seen_at, last_activity_at, reaped_at, incarnation, profile_json, client_version, legacy_names_at FROM runners ORDER BY hostname, id`)) {
+            first_seen_at, last_seen_at, last_activity_at, reaped_at, incarnation, profile_json, client_version FROM runners ORDER BY hostname, id`)) {
     const id = w.id;
     const alive = w.reaped_at == null && now - w.last_seen_at < w.lease_timeout_ms;
     const transcript = (await rows<{ repo: string; path: string }>(

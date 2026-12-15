@@ -4,7 +4,7 @@ import { ticketsMarkdown } from '../../src/defaults/tickets-markdown';
 import { validateCourse } from '../../src/core/course';
 import { advance, claimItem, course, cutover, endClaim, Git, INFERS, placed, recommended, register, rows, withCore } from '../helpers';
 
-it.each(['declared', 'refuse'])('S-BTN-441: an unattended implement hands off a proposed need: %s', async (option) => {
+it.each(['declared', 'refuse'])('S-BTN-447: an unattended implement hands off a proposed need: %s', async (option) => {
   expect(validateCourse(CREATE_PR_COURSE)).toEqual([]);
   const ticket = 'docs:P';
   const entry = 'person:Sign the form';
