@@ -941,6 +941,11 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     const question = stationQuestions.get(t.id);
     let questionPlacement: PostedStation | undefined;
     if (bounds.gate && recorded?.station === 'reviewed' && recorded.path?.at(-1)?.leg === 'review' && question) {
+      // The person leg owns this question. Do not also post the legacy decision for fix.
+      if (recorded.next_leg === 'decide' && graph.legs?.decide && !mine.some((f) => f.state === 'merged')) {
+        stations[t.id] = at('reviewed', recorded.path, [{ leg: 'decide', state: 'ready', waiting_on: null }]);
+        continue;
+      }
       // Use the traversal's round number, not the number of reviews left in the journal.
       // Closing an unmerged PR leaves the ticket and its decision in place.
       const round = recorded.path.filter((step) => isReviewRound(step.leg)).length;

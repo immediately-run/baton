@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto';
 import { beforeEach, expect, it } from 'vitest';
 import { CREATE_PR_COURSE, stationsPr, type PrFact } from '../../src/defaults/course-pr';
+import { reviewQuestionOutput } from '../../src/defaults/review-question';
 import { validateCourse } from '../../src/core/course';
 import { outsideWorkRecord } from '../../src/core/sync';
 import { RUNNER_LEG_KIND } from '../../src/shared/runnerProtocol';
@@ -82,6 +83,34 @@ async function postStandardPlacement(facts: PrFact[] = [], maxRuns = CREATE_PR_C
 it('validates the shipped uncapped person leg', () => {
   expect(CREATE_PR_COURSE.legs.decide).not.toHaveProperty('max_runs');
   expect(validateCourse(CREATE_PR_COURSE)).toEqual([]);
+});
+
+it('S-BTN-440: a legacy review end offering fix waits for the owner instead', async () => {
+  const claim = await start('review');
+  const url = 'https://github.com/org/code/pull/12#issuecomment-34';
+  const facts: PrFact[] = [{ number: 12, repository: 'org/code', head: 'claude/P-test', state: 'open', pushedAt: T0,
+    checks: ['success'], reviews: [{ url, author: 'reviewer', state: 'CHANGES_REQUESTED', submittedAt: T0 }] }];
+  // The older stub emits the question (zero ordinary blockers) but still names fix at end.
+  const output = reviewQuestionOutput(`Owner-Question: ${JSON.stringify({ ...reviewQuestion.value, ordinary_blockers: 0 })}\nowner`, []);
+  expect(output).toEqual(reviewQuestion);
+  expect(await endClaim('vm-a', runner.secret, claim, { end_reason: 'suspended:reviewed', reached: 'reviewed',
+    next: 'fix', ended_at_sha: url, outputs: [output] })).toMatchObject({ status: 200 });
+  expect(await position()).toEqual({ station: 'reviewed', next_leg: 'decide', next_source: 'baton' });
+  expect(await postStandardPlacement(facts, 1, evidenceFound(claim, url, 'P'))).not.toHaveProperty('decisions');
+  expect(await question()).toMatchObject({ source: 'output', text: { question: reviewQuestion.value.question },
+    options: expect.arrayContaining([expect.objectContaining({ id: 'fix-2', label: 'Keep the old name' })]) });
+  expect(await recommended(runner.id)).not.toContain('docs:P');
+  expect(await claimItem('vm-a', runner.secret, { ticket_id: 'docs:P' })).toMatchObject({ status: 409 });
+  expect(await rows("SELECT 1 FROM claim_legs WHERE claim_id = ? AND leg = 'review' AND finished_at IS NOT NULL", claim)).toHaveLength(1);
+
+  expect(await answer('fix-2')).toMatchObject({ status: 200 });
+  await postStandardPlacement(facts, 1);
+  const fix = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:P' });
+  expect(fix).toMatchObject({ status: 200, json: { legs: ['fix'] } });
+  expect(await move(fix.json.claim_id, { leg: 'fix' })).toMatchObject({ status: 200, json: { inputs: expect.arrayContaining([
+    expect.objectContaining({ name: 'answer', value: expect.objectContaining({ option: 'fix-2' }) }),
+  ]) } });
+  expect(await rows("SELECT 1 FROM conditions WHERE ticket_id = ? AND type = 'baton.missing-next'", 'docs:P')).toEqual([]);
 });
 
 it('takes the first matching output, refuses a run verdict while queued, and delivers fix-2 as the next input', async () => {

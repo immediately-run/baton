@@ -80,7 +80,7 @@ export interface Ctx {
   random: Random;
   /** Where each ticket is, and its course's graph (R-BTN-70). */
   stations: Stations;
-  questions?: Pick<import('./questions').Questions, 'fromRun' | 'fromEnd'>;
+  questions?: Pick<import('./questions').Questions, 'fromRun' | 'fromEnd' | 'continuationFromOutput'>;
   outsideWork?: Pick<OutsideWork, 'displaced' | 'capture' | 'evidence' | 'finish' | 'queueAtArrival' | 'queue' | 'pending' | 'restore' | 'refreshRetry' | 'retryAfterArrival'>;
   /** The owners' bars and settings (R-BTN-66, R-BTN-67). */
   admin: Admin;
@@ -2557,11 +2557,21 @@ export class Claims {
     // release is not checked: it is how the runner gives up a leg whose outputs fail (R-BTN-82).
     const reconcile = leg && g?.legs.get(leg)?.reconciles;
     const finished = reconcile ? e.end_reason === 'done' : traversed;
+    let next = ask?.leg ?? e.next;
     if (e.status === 'completed' && finished && g) {
       if (leg) this.checkPosition(c.ticket_id, g, leg, c.station, reached, e.next);
       this.checkEntry(repositoryOf(c.ticket_id), g, reached, e.outputs);
       if (endingRun) this.recordOutputs(c.ticket_id, c.id, endingRun, this.contract(c.id, g).graph, e.outputs);
-      if (leg) this.c.outsideWork?.finish(c.ticket_id, c.id, g, { leg, reached }, e.next);
+      if (leg) {
+        const named = next == null ? null : resolveLeg(g, next);
+        let personNext = named != null && g.legs.get(named)?.person ? named : null;
+        if (!personNext && !reconcile && !g.ends.has(reached) && e.end_reason.startsWith('suspended:') && endingRun) {
+          personNext = this.c.questions?.continuationFromOutput(c.ticket_id, g, reached, endingRun.run_id) ?? null;
+        }
+        next = personNext ?? next;
+        this.c.outsideWork?.finish(c.ticket_id, c.id, g, { leg, reached }, next);
+        if (personNext && endingRun) this.c.questions?.fromRun(c.ticket_id, personNext, g.legs.get(personNext)!, endingRun.run_id);
+      }
     }
     else if (e.status === 'completed') this.checkOutputValues(repositoryOf(c.ticket_id), e.outputs);
     // B-134: the ending claim's leg-end scope audit, likewise — the actions outside the claim's
@@ -2596,7 +2606,7 @@ export class Claims {
     const localOrder = e.local_order && (finished || e.unsupported) ? { leg: this.runningLeg(c.id)?.leg ?? null, ...e.local_order } : null;
     if (!endingRun && g && !g.ends.has(reached)) this.settleArrivalEnd(c, g, reached, e);
     if (endingRun && e.status === 'completed' && finished) this.c.blocks.write([c.ticket_id], ['attestation']);
-    this.finish(c.id, c.ticket_id, e.status, e.end_reason, actor, { ended_at_sha: e.ended_at_sha, detail: ask?.detail ?? e.detail, error: e.error, reached, finished, closesTicket: e.status === 'completed' && finished && !!leg && !!g?.ends.has(reached), evidence: e.ended_at_sha ?? (endingRun?.leg === 'review' ? e.verdict_ref : null), next: ask?.leg ?? e.next, localOrder, ask,
+    this.finish(c.id, c.ticket_id, e.status, e.end_reason, actor, { ended_at_sha: e.ended_at_sha, detail: ask?.detail ?? e.detail, error: e.error, reached, finished, closesTicket: e.status === 'completed' && finished && !!leg && !!g?.ends.has(reached), evidence: e.ended_at_sha ?? (endingRun?.leg === 'review' ? e.verdict_ref : null), next, localOrder, ask,
       reofferNow: runnerId != null && e.prerequisite?.kind === 'capability' && !finished && reached === c.station && !e.ended_at_sha && !e.verdict_ref && !e.spawned?.length
         && this.rows(`SELECT 1 FROM runners w, json_each(w.withdrawn_json) WHERE w.id = ? AND value->>'capability' = ?`, runnerId, e.prerequisite.ref).length > 0 });
     if (e.status === 'completed' && finished && e.end_reason === 'done') this.c.blocks.positionChanged(c.ticket_id);

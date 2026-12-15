@@ -23,6 +23,12 @@ import { STD } from '../../src/shared/std.mjs';
 
 const record: OutsideRecord = { sha: null, observed_at: 300, head_accepted_at: 100, runner_pushers: ['runner'], positions: {}, verdict_refs: {}, claim_prs: {}, claim_shas: {}, merge_refs: {} };
 const currentProtocol = { leg_kinds: [RUNNER_LEG_KIND], output_schemas: Object.keys(STD) };
+// Exercise the compatibility path for a graph that does not bind review output to a person leg.
+const legacyReviewDecisions = {
+  ...CREATE_PR_COURSE, legs: { ...CREATE_PR_COURSE.legs, decide: { ...CREATE_PR_COURSE.legs.decide,
+    question_from: CREATE_PR_COURSE.legs.decide.question_from.filter((binding) => binding.leg !== 'review'),
+  } },
+};
 const sha = (n: number) => String(n).padStart(40, 'a');
 const pr = (number: number, extra: Partial<PrFact> = {}): PrFact => ({ number, head: 'feature', state: 'merged', pushedAt: 0, checks: [], reviews: [], repository: 'org/repo', url: `https://github.com/org/repo/pull/${number}`, pusher: true, mergedAt: 200, mergeSha: sha(number), ...extra });
 const classify = (facts: PrFact[], overrides: { station?: string; graph?: object; record?: OutsideRecord; since?: number | null; repos?: string[]; commits?: MentionCommit[]; filing?: string } = {}) => outsideAttestations({
@@ -68,7 +74,7 @@ it('accepts machine-key boards but drops outside-work attestations on head advan
 });
 
 it('B-437: keeps the owner wait through PR closure and journal turnover, then carries the answer into fix', async () => {
-  const graph = CREATE_PR_COURSE;
+  const graph = legacyReviewDecisions;
   const git = await setup(graph);
   expect(await git.add('B-167').post()).toMatchObject({ status: 200 });
   const runner = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
@@ -272,7 +278,7 @@ it('S-BTN-394: a target reaching an end by person-leg expiry unblocks its depend
 
 it.each(['fix', 'review', 'park', 'clean merge', 'push', 'red', 'sibling', 'red sibling', 'owner question'])(
   'B-449: places a completed fix using recorded branch and gate evidence (%s)', async (mode) => {
-    const graph = mode === 'clean merge' ? CREATE_PR_COURSE : splitCourseFile(homeCreatePr).graph;
+    const graph = mode === 'owner question' ? legacyReviewDecisions : mode === 'clean merge' ? CREATE_PR_COURSE : splitCourseFile(homeCreatePr).graph;
     const git = await setup(graph);
     const churn = mode === 'fix' || mode === 'review' || mode === 'park';
     if (churn) expect(await git.add('B-167').post()).toMatchObject({ status: 200 });
