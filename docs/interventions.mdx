@@ -4288,3 +4288,13 @@ session's commands since 00:00 with this log and with GitHub.
   - `depend` accepts a `depends_at` entry naming the target, and the B-442 test posts what the sync posts.
   - When a sync brings a declaration naming an open dependency condition's target, Baton closes the condition as answered by that declaration, with the commit that brought it. The owner then merges the ticket change once and is not asked a second time.
   - Needs you separates an entry that needs a choice from one that will close by itself: a dependency question whose ticket already declares the target reads "waiting on B-n", with no options. B-544 (one entry, one answer verb) is the nearest ticket and is itself one of the eight.
+
+## 2026-12-15 15:23 — #931 merged by hand, in the window another move of `main` had already opened
+
+- **Host:** none (a cloud session, session_01DYatRj1wrGggu81FfDKmhj, with the owner)
+- **Tickets:** none (#931 carried the agents guide's hand-landing rules and this log's entries of 10:55 to 14:25)
+- **Why it was needed:** #931 was green at 14:57 UTC and could not land for 26 minutes: bering held a `run-tests` leg the whole time, and `main` moved under it three times from other hand landings (#876 at 14:37, #930 at 14:56, #939 at 15:19). A quiet 40 minutes did not come.
+- **Resolution:**
+  - Both supervisors were asked, as the guide #931 itself adds requires. vltava2's said go (its one leg was B-611's `fix`). bering's said go at 15:24 UTC by its own clock: its two `run-tests` legs (B-619, B-606) had started before #939's move and had not restarted, so both were already stale and a second move cost no further run; no `merge` leg was running.
+  - Merged at 15:23 UTC, pinned to head `5644332ca`, `test` green on that head, docs only.
+- **Autonomous handling:** none. A hand landing that follows another within the same test run is free; one that does not costs a run. Nothing tells a session which case it is in but a supervisor's answer. No ticket yet.
