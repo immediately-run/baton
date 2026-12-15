@@ -11,6 +11,7 @@ import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { LegError } from '../runner/legClient.mjs';
 import { newestWrite, treeCpuMs } from '../runner/log';
+import { createLegMasker, legMaskEnv, secretValues } from '../runner/mask';
 import { builtinAgentActivityPaths, readOnlyHarness, readOnlyVersionSupported, runtimeAgentActivityPaths } from '../runner/harness';
 import { dibberWords } from './dibber';
 import { gitBuffer } from './git.mjs';
@@ -45,6 +46,7 @@ function homeSlug(checkout: string): string | null {
 }
 
 const OUTPUT_MAX = 64 * 1024 * 1024;
+const STDERR_CAPTURE_MAX = 1024 * 1024;
 const AGENT_IDLE_MS = 900_000;
 const LEG_CEILING_MS = 18_000_000;
 const CONCLUSION_DRAIN_MS = 500;
@@ -604,7 +606,32 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     // The agent's last output (2026-10-24; B-256): the last lines of both streams, bounded — what a
     // failed leg's error carries, so the runner's log alone can diagnose it, whether the agent
     // exited non-zero or exited 0 and the checks after it failed.
-    const lastOutput = (so: string, se: string) => (so + '\n' + se).split('\n').map((l) => l.trimEnd()).filter((l) => l.trim() !== '').slice(-20).join('\n  ');
+    // Mask each stream before selecting or clipping lines, preserving wrap boundaries. The names
+    // to mask come from the runner as the leg's environment (`BATON_LEG_MASK_ENV`), not the wire.
+    const maskEnv = legMaskEnv(process.env);
+    const secrets = maskEnv === null ? null : secretValues(process.env, maskEnv);
+    const tail = (s: string) => {
+      if (secrets === null) return s.trim() === '' ? '' : '(withheld: invalid masking metadata)';
+      const masker = createLegMasker(secrets);
+      // Trailing blank frames do not appear in the tail. End on the last content line so a
+      // held literal suffix is redacted on that line, not emitted separately by flush().
+      const frames = s.split(/(\r?\n)/);
+      let end = frames.length - 1;
+      while (end >= 0 && frames[end].trim() === '') end -= 2;
+      const masked: string[] = [];
+      for (let i = 0; i <= end; i += 2) {
+        const out = masker.push(frames[i], frames[i + 1] === '\r\n' ? '\r\n' : '\n', i === end);
+        if (out) masked.push(out);
+      }
+      masked.push(masker.flush());
+      return masked.join('\n').split('\n').map((l) => l.trimEnd()).filter((l) => l.trim() !== '').slice(-20)
+        .map((l) => l.length > 200 ? `${l.slice(0, 199)}…` : l).join('\n  ');
+    };
+    // Keep stdout last when present: the runner's stored failure detail uses the last line.
+    const lastOutput = (so: string, se: string) => {
+      const out = tail(so), err = tail(se);
+      return (err ? `; last stderr:\n  ${err}` : '') + (out ? `; last stdout:\n  ${out}` : '') || '; the agent printed nothing';
+    };
     const answerRule = ask && `print ${ask.values.join(' or ')} as your last line${names ? ", then the URL of the PR to write it on when it is not the checkout branch's" : ''}`;
     type Received = { text: string; stderr: string; conclusion: Conclusion | null };
     const runOnce = (extra: Record<string, string>) => new Promise<Received>((resolve, reject) => {
@@ -620,7 +647,10 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
           ...extra,
         },
       });
-      let so = '', se = '';
+      let so = '', se: string | null = '';
+      const stderr = () => se ?? '(omitted: agent stderr exceeded the capture limit)';
+      child.stdout.setEncoding('utf8');
+      child.stderr.setEncoding('utf8');
       // B-108: stdout is the one signal read off the pipe — timestamped as it drains.
       let lastOut = startedAt;
       // B-407: the process tree's last sample and the last time it was seen working.
@@ -646,7 +676,11 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         }
         if (echo) process.stderr.write(c);
       });
-      child.stderr.on('data', (c) => { if (se.length < 2048) se = (se + String(c)).slice(-2048); if (echo) process.stderr.write(c); });
+      child.stderr.on('data', (c: string) => {
+        // Discard the whole capture on overflow instead of bisecting a literal secret.
+        if (se != null) se = se.length + c.length <= STDERR_CAPTURE_MAX ? se + c : null;
+        if (echo) process.stderr.write(c);
+      });
       child.on('error', (e) => {
         cleanup();
         reject(missingTool(e) ? new LegError('error.spec', e.message) : e);
@@ -696,7 +730,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         cleanup();
         child.stdout.destroy();
         child.stderr.destroy();
-        resolve({ text: so, stderr: se, conclusion });
+        resolve({ text: so, stderr: stderr(), conclusion });
       };
       const finishWatch = (conclusion: Conclusion) => {
         clearInterval(watch);
@@ -739,9 +773,9 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         if (conclusion != null) { finishDrain(); return; }
         cleanup();
         if (stopped != null) { reject(new Error('the agent was stopped: ' + stopped)); return; }
-        if (code === 0) { resolve({ text: so, stderr: se, conclusion: null }); return; }
+        if (code === 0) { resolve({ text: so, stderr: stderr(), conclusion: null }); return; }
         // The failure names its cause with a tail, not a single line (2026-10-24).
-        const message = 'the agent exited ' + (code != null ? 'with code ' + code : 'on signal ' + sig) + '; its last output:\n  ' + lastOutput(so, se);
+        const message = 'the agent exited ' + (code != null ? 'with code ' + code : 'on signal ' + sig) + lastOutput(so, stderr());
         reject(code === 126 || code === 127 ? new LegError('error.spec', message) : code != null ? new AgentExitError(message) : new Error(message));
       });
     });
@@ -789,13 +823,12 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     // This is an interrupted fix, not a result subject to the no-push or closing-marker checks.
     const questionForOwner = fix ? /^needs-person\s+(.+)$/.exec(lastLine(out))?.[1] : undefined;
     if (questionForOwner) throw new LegError('error.needs-person', questionForOwner);
-    const said = lastOutput(out, stderr);
     const failed = (e: unknown) => {
       // The runner records the last line. For an unread check, that should be its cause,
       // not the already-parsed answer the agent gave before verification.
       if (e instanceof LegError && e.type === 'error.transient') return e;
       const reason = e instanceof Error ? e.message : String(e);
-      const message = reason + (said !== '' ? `; the agent's last output:\n  ${said}` : '; the agent printed nothing');
+      const message = reason + lastOutput(out, stderr);
       return e instanceof LegError ? new LegError(e.type, message) : new Error(message);
     };
     if (reconcile) {
