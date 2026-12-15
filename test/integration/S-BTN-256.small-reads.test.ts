@@ -90,7 +90,7 @@ describe('S-BTN-256 three small reads (B-217)', () => {
     const posted = (course() as { course: Json }).course;
     expect(c.file).toEqual(posted);
     expect(c.capability_types).toEqual(posted.capability_types ?? {});
-    // B-551: the arena's own declaration beside them — null while `.baton/baton.json` has none.
+    // B-551: the arena's own declaration beside them — null, as none was ever accepted here.
     expect(first.json.capability_types).toBeNull();
     expect(c.roles).toEqual(posted.capability_roles ?? {});
     expect(Array.isArray(c.queues)).toBe(true);

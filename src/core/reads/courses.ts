@@ -45,7 +45,8 @@ export const COURSE_READS: ReadRoute[] = [
         courses.push({ id, version: null, file: null, capability_types: {}, roles: {}, min_runner_version: null, intake: null, queues: [], refused });
       }
       courses.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-      // B-551: the arena's own declaration beside the courses' — null until `.baton/baton.json` declares one.
+      // B-551: the arena's own declaration beside the courses': the last accepted, null until one
+      // ever was (dropping it from `.baton/baton.json` does not clear it, B-642).
       return { capability_types: arenaCapabilityTypes(cx.core.store, repo), courses };
     },
   },

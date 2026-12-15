@@ -30,7 +30,7 @@ import { changedBeyondBase } from '../../src/defaults/push-work';
 import { graphOf } from '../../src/core/graph';
 import { decide } from '../../src/runner/protocol';
 import { replayMain } from '../../src/runner/replay';
-import { CREATE_PR_COURSE, stationsPr, stationsReviewPr, ticketOwns, verdictOf, type PrFact } from '../../src/defaults/course-pr';
+import { CREATE_PR_CAPABILITY_TYPES, CREATE_PR_COURSE, stationsPr, stationsReviewPr, ticketOwns, verdictOf, type PrFact } from '../../src/defaults/course-pr';
 import { forgeReader } from '../../src/defaults/forges';
 import { prClose, verdictLine } from '../../src/defaults/pr-close';
 import type { Exec } from '../../src/defaults/ticket-state';
@@ -4239,6 +4239,42 @@ describe('baton repo init --course, the standard courses (R-BTN-131)', () => {
       expect(readFileSync(settingsFile, 'utf8')).toBe(other);
     } finally {
       rmSync(legacy, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  it('S-BTN-73: seeding the arena\'s inference type is refused while another listed course declares a type it lacks', () => {
+    const home = mkdtempSync(join(tmpdir(), 'baton-seed-other-course-'));
+    try {
+      gitInit(home);
+      const settingsFile = join(home, '.baton', 'baton.json');
+      const gpu = { description: 'a GPU class', values: '^a100$' };
+      // An own course declaring its own type, as stage 1 allows while the arena declares none.
+      const gpuJobs = {
+        ...CREATE_PR_COURSE,
+        capability_types: { ...CREATE_PR_COURSE.capability_types, gpu },
+        legs: { ...CREATE_PR_COURSE.legs, review: { ...CREATE_PR_COURSE.legs.review, requires: { capabilities: ['inference:review', 'gpu:a100'] } } },
+      };
+      expect(validateCourse(gpuJobs)).toEqual([]);
+      const courseFile = join(home, '.baton', 'courses', 'gpu-jobs', 'course.json');
+      mkdirSync(dirname(courseFile), { recursive: true });
+      writeFileSync(courseFile, JSON.stringify(gpuJobs, null, 2));
+      const settings = JSON.stringify({ default_course: 'gpu-jobs', courses: [{ id: 'gpu-jobs', version: 1 }] });
+      writeFileSync(settingsFile, settings);
+
+      // Declaring {inference} alone would leave gpu-jobs' `gpu` undeclared: every later sync refused.
+      const init = () => baton(home, 'repo', 'init', '--course', 'create-pr');
+      expect(init).toThrow(/course gpu-jobs would then be refused at sync \(capability_types\.gpu: "gpu" differs from the arena declaration/);
+      expect(readFileSync(settingsFile, 'utf8')).toBe(settings);
+      expect(existsSync(join(home, '.baton', 'courses', 'create-pr'))).toBe(false);
+
+      // Once the arena declares gpu, the seed joins it and both courses are accepted.
+      writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(settings), capability_types: { gpu } }));
+      init();
+      const seeded = JSON.parse(readFileSync(settingsFile, 'utf8'));
+      expect(seeded.capability_types).toEqual({ ...CREATE_PR_CAPABILITY_TYPES, gpu });
+      expect(validateCourse(gpuJobs, parseCapabilityTypes(seeded.capability_types))).toEqual([]);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
     }
   }, 120_000);
 

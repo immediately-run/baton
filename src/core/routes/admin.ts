@@ -64,8 +64,8 @@ export async function adminRoute(core: AdminCore, req: Request, url: URL, princi
     if (b && typeof b === 'object' && !Array.isArray(b) && (b as { clear?: unknown }).clear !== undefined) return json(core.resources.clear(actor, b));
     return json(core.resources.post({ kind: 'admin', fingerprint: fp }, b, null));
   }
-  // R-BTN-178: a capability's capacity. The read `baton admin capacity set` prints before
-  // it asks to confirm is `admin.capacity.list` (src/core/reads/tenant.ts).
+  // R-BTN-178: a capability's capacity, set or cleared without a confirmation (B-551); the
+  // capacities and their seats are read by `admin.capacity.list` (src/core/reads/tenant.ts).
   if (m === 'PUT' && p === '/v1/admin/capacities') return json(core.resources.setCapacity(actor, await body()));
   // B-4 (R-BTN-113, §13.1): the instance settings — `link_hosts`, `session_hosts` and
   // `recommended_client`, each given replacing its own whole.

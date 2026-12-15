@@ -11,10 +11,10 @@ import { DEFAULT_FORGE } from '../core/forges';
 import { parseCapabilityTypes } from '../core/capabilityTypes';
 import { validateCourse } from '../core/course';
 import { DEFAULT_COURSE, builtIn, scaffoldable, type BuiltIn } from './courses';
-import { cliPin, cliSelf, cliVersion, courseFileText, parsePin, sameRepo, type BatonJson, type CourseEntry } from './repo-source';
+import { cliPin, cliSelf, cliVersion, courseFileText, parsePin, sameRepo, splitCourseFile, type BatonJson, type CourseEntry } from './repo-source';
 import { OVERRIDE_SUFFIX } from './stub-config';
 import { courseAssets, instructionsOf, overrideSource, requireCleanStubInputs, runnerLegs, standardSourceFiles, stubBytes, wrapperExample, WRAPPER_EXAMPLE, writeStub, writeWrapper } from './stubs';
-import { resolveSource } from './sync';
+import { builtInSource, resolveSource } from './sync';
 import { courseFiles, coursePath, isOverride } from './course-tree';
 import { git, gitText } from './git.mjs';
 
@@ -318,14 +318,47 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
   };
   // A shipped graph and the declarations it needs must move together. Never replace an
   // arena's definition: if it can't serve the new graph, stop before touching any files.
-  const withCreatePrTypes = (settings: BatonJson): BatonJson => {
+  // B-551: once the arena declares types, a listed course declaring a type the declaration lacks
+  // or defines otherwise is refused at sync, and with it the whole post — so every other course
+  // the arena lists, own or sourced, is checked against the seeded declaration first.
+  const withCreatePrTypes = async (settings: BatonJson): Promise<BatonJson> => {
     const types = parseCapabilityTypes(settings.capability_types === undefined ? {} : settings.capability_types);
     const alreadyDeclared = Object.hasOwn(types.definitions, 'inference');
     const capability_types = { ...CREATE_PR_CAPABILITY_TYPES, ...settings.capability_types };
     const arena = alreadyDeclared ? types : parseCapabilityTypes(capability_types);
     const first = types.violations[0] ?? arena.violations[0] ?? validateCourse(builtIn('create-pr')!.course, arena)[0];
     if (first) throw new Error(`cannot install the standard create-pr graph: ${first.path}: ${first.message} — update capability_types in .baton/baton.json, then run repo init again`);
-    return alreadyDeclared ? settings : { ...settings, capability_types };
+    if (alreadyDeclared) return settings;
+    const before = settings.capability_types === undefined ? undefined : types;
+    for (const c of settings.courses ?? []) {
+      if (c.id === 'create-pr') continue;
+      const graph = await listedGraph(c);
+      if (graph === null) continue;
+      const was = new Set(validateCourse(graph, before).map((v) => `${v.path}\0${v.message}`));
+      const refused = validateCourse(graph, arena).find((v) => !was.has(`${v.path}\0${v.message}`));
+      if (refused) {
+        throw new Error(`cannot declare the inference capability type in .baton/baton.json: course ${c.id} would then be refused at sync (${refused.path}: ${refused.message}) — declare its types in .baton/baton.json's capability_types, then run repo init again`);
+      }
+    }
+    return { ...settings, capability_types };
+  };
+  /** A listed course's graph as the sync would post it: its own course file, or its source's.
+   *  Null when an own course has no file (the sync has nothing to post for it either). */
+  const listedGraph = async (c: CourseEntry): Promise<unknown> => {
+    if (c.source) {
+      const standard = builtInSource(c.id, c.source);
+      if (standard) return standard.course;
+      const scratch = mkdtempSync(join(tmpdir(), 'baton-init-types-'));
+      try {
+        return JSON.parse((await resolveSource(c.id, c.source, scratch, undefined, log)).graph);
+      } catch (error) {
+        throw new Error(`cannot declare the inference capability type in .baton/baton.json: course ${c.id}'s source ${c.source} did not resolve to check it against the declaration (${(error as Error).message}) — run repo init where it resolves, or declare the arena's capability_types by hand`, { cause: error });
+      } finally {
+        rmSync(scratch, { recursive: true, force: true });
+      }
+    }
+    const file = join(root, coursePath(c.id), 'course.json');
+    return existsSync(file) ? splitCourseFile(JSON.parse(readFileSync(file, 'utf8'))).graph : null;
   };
   if (named == null && standard && standard.id !== course) {
     if (overrides.length || instructions.length) throw new Error(`course ${course} is now ${standard.id} — \`baton repo init --course ${standard.id}\` scaffolds it first`);
@@ -337,7 +370,7 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
     if (movedHere.length) {
       requireCleanStubInputs();
       const settings = { ...existing, courses: courses.map((c) => (moves(c) ? moveSource(c) : c)) };
-      writeFileSync(settingsPath, `${JSON.stringify(movedHere.includes('create-pr') ? withCreatePrTypes(settings) : settings, null, 2)}\n`);
+      writeFileSync(settingsPath, `${JSON.stringify(movedHere.includes('create-pr') ? await withCreatePrTypes(settings) : settings, null, 2)}\n`);
       log(`baton: ${movedHere.join(', ')} now from ${self!.sha.slice(0, 10)}`);
     }
     writeWorkflow();
@@ -375,7 +408,7 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
     const localGraphMissing = b.id === 'create-pr' && !settings.courses?.find((c) => c.id === b.id)?.source
       && !existsSync(join(root, coursePath(b.id), 'course.json'));
     const installsCreatePr = moved.includes('create-pr') || (b.id === 'create-pr' && (!listed || force || localGraphMissing));
-    if (installsCreatePr) settings = withCreatePrTypes(settings);
+    if (installsCreatePr) settings = await withCreatePrTypes(settings);
     // B-83: the bare `echo` stub never survives an init — a no-op agent whose every leg
     // "succeeds". An explicit `--agent-command` names any command (`echo` included, for tests);
     // an explicit `--agent` switches to that harness's command; without either, the old default
