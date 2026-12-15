@@ -15,13 +15,14 @@ function github(root) {
   return {
     open(base) {
       const pulls = JSON.parse(gh('pr', 'list', '--repo', `${host}/${nameWithOwner}`, '--head', branch, '--base', base,
-        '--state', 'open', '--json', 'url,headRepositoryOwner,isCrossRepository'));
-      return pulls.find((pr) => !pr.isCrossRepository && pr.headRepositoryOwner?.login.toLowerCase() === owner.toLowerCase())?.url;
+        '--state', 'open', '--json', 'number,url,headRepositoryOwner,isCrossRepository'));
+      return pulls.find((pr) => !pr.isCrossRepository && pr.headRepositoryOwner?.login.toLowerCase() === owner.toLowerCase());
     },
     save(base, body, open) {
       if (open) {
-        gh('pr', 'edit', open, '--title', title, '--body', body);
-        return open;
+        gh('api', '--hostname', host, '--method', 'PATCH', `repos/${nameWithOwner}/pulls/${open.number}`,
+          '--raw-field', `title=${title}`, '--raw-field', `body=${body}`);
+        return open.url;
       }
       return gh('pr', 'create', '--repo', `${host}/${nameWithOwner}`, '--base', base, '--head', branch, '--title', title, '--body', body);
     },

@@ -57,7 +57,7 @@ describe('decide: the four result shapes', () => {
   });
 
   it('every release reason a script may choose is one §6.5 names, minus the runner and server own', () => {
-    expect(SCRIPT_RELEASE_REASONS).toEqual(['stale-board', 'cannot-finish:transient', 'cannot-finish:capability', 'cannot-finish:spec', 'requested', 'provider-exhausted']);
+    expect(SCRIPT_RELEASE_REASONS).toEqual(['stale-board', 'cannot-finish:transient', 'cannot-finish:capability', 'cannot-finish:spec', 'requested']);
   });
 });
 

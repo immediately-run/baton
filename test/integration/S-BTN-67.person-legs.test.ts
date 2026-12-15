@@ -40,7 +40,7 @@ const station = (local: string) => rows<{ station: string; next_leg: string | nu
   'SELECT station, next_leg, next_source FROM ticket_stations WHERE ticket_id = ?', `docs:${local}`);
 const kinds = async (local: string) => (await rows<{ kind: string }>('SELECT kind FROM ticket_history WHERE ticket_id = ? ORDER BY id', `docs:${local}`)).map((r) => r.kind);
 const answerRow = (local: string, repository = 'docs') => rows<{ option: string | null; answered_by: string | null }>('SELECT option, answered_by FROM ticket_questions WHERE ticket_id = ?', `${repository}:${local}`);
-const needsYou = async (local: string) => (await withCore((core) => core.questions.needsYou())).find((x) => x.ticket_id === `docs:${local}`);
+const needsYou = async (local: string) => (await withCore((core) => core.questions.queuedQuestions())).find((x) => x.ticket_id === `docs:${local}`);
 const atDecide = (local: string) => git.add(local, { question: QUESTION }, placed('reviewed', REVIEWED, [['decide', 'ready']]));
 const answerBesideFix = (key: TestKey, local: string) => {
   const { path, body } = answerPlan(`docs:${local}`, 'adjudicated');

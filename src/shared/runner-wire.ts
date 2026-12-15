@@ -22,6 +22,7 @@ export interface ClaimAnswer {
   course_version?: number | null;
   station: string;
   legs: string[];
+  requires?: string[];
   next?: NextLegs;
   path?: string | null;
   nonce: string;

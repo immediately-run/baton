@@ -75,7 +75,12 @@ export function repositoriesAnswer(cx: ReadCtx, principal: ReadPrincipal): Repos
   const courses = new Map<string, { id: string; version: number }[]>();
   for (const c of cx.core.courses.all()) courses.set(c.repository_id, [...(courses.get(c.repository_id) ?? []), { id: c.id, version: c.version }]);
   const running = countBy(cx, `SELECT ${prefix} AS r, COUNT(*) AS n FROM claims WHERE status = 'active' GROUP BY r`);
-  const needsYou = countBy(cx, `SELECT repository_id AS r, COUNT(*) AS n FROM conditions WHERE outcome = 'open' GROUP BY repository_id`);
+  const openConditions = countBy(cx, `SELECT repository_id AS r, COUNT(*) AS n FROM conditions WHERE outcome = 'open' GROUP BY repository_id`);
+  const personQuestions = countBy(cx, `SELECT t.repository_id AS r, COUNT(*) AS n
+    FROM course_legs l JOIN tickets t ON t.repository_id = l.repository_id AND t.course_id = l.course_id
+    JOIN ticket_stations s ON s.ticket_id = t.id AND s.next_leg = l.leg
+    LEFT JOIN ticket_questions q ON q.ticket_id = t.id AND q.leg = l.leg
+    WHERE l.person = 1 AND q.answered_at IS NULL GROUP BY t.repository_id`);
   const total = countBy(cx,
     `SELECT g.repository_id AS r, COUNT(*) AS n FROM runner_grants g JOIN runners w ON w.credential_id = g.credential_id
      WHERE g.revoked_at IS NULL AND w.reaped_at IS NULL GROUP BY g.repository_id`);
@@ -97,7 +102,7 @@ export function repositoriesAnswer(cx: ReadCtx, principal: ReadPrincipal): Repos
         mode: r.cutover_at != null ? 'cut-over' as const : 'shadow' as const,
         running: running.get(r.id) ?? 0,
         ready: countStates(ticketRows(cx, r.id)).ready,
-        needs_you: needsYou.get(r.id) ?? 0,
+        needs_you: (openConditions.get(r.id) ?? 0) + (personQuestions.get(r.id) ?? 0),
         runners_alive: alive.get(r.id) ?? 0,
         runners_total: total.get(r.id) ?? 0,
         discrepancies_7d: discrepancies.get(r.id) ?? 0,
