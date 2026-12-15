@@ -4,8 +4,8 @@
 // the git-repository folds of `plain-git`. Runs on both hosts' shared unit set (cloudflare).
 import { describe, it, expect } from 'vitest';
 import {
-  canonicalJson, sha256HexSync, validatePolicyDocument, diffPolicies, guaranteesOf, policyForPreset,
-  legStateOf, humanOnlyList, COOPERATIVE, PROTECTED, PROTECTED_SIGNED, PLAIN_GIT, PRESETS, GUARANTEE_NAMES, KNOBS,
+  canonicalJson, sha256HexSync, validatePolicyDocument, validateImportedPolicyDocument, projectStoredPolicy, diffPolicies, guaranteesOf, policyForPreset,
+  legStateOf, humanOnlyList, COOPERATIVE, PROTECTED, PROTECTED_HARDWARE, PLAIN_GIT, PRESETS, GUARANTEE_NAMES, KNOBS,
 } from '../../src/core/policy';
 import { BatonError } from '../../src/core/http';
 
@@ -15,6 +15,29 @@ const sha256Async = async (text: string) => {
 };
 
 describe('the repository policy (R-BTN-188, R-BTN-189)', () => {
+  it('projects retired mirror writers out of stored versions without adding a replacement (S-BTN-50)', () => {
+    const old = { ...COOPERATIVE, refs: { ...COOPERATIVE.refs, baton: ['mirror'], tags: ['human', 'mirror'] } };
+    expect(() => validatePolicyDocument(old, { forge: 'github' })).toThrow(/policy.refs.tags/);
+    const projected = validatePolicyDocument(projectStoredPolicy(old), { forge: 'github' });
+    expect(projected.refs.baton).toEqual([]);
+    expect(projected.refs.tags).toEqual(['human']);
+    expect(old.refs.baton).toEqual(['mirror']);
+
+    const oldWithCheck = { ...old, outbox: { ...old.outbox, 'forge-check': { deliverers: [], trust: 'any' } } };
+    expect(() => validateImportedPolicyDocument(oldWithCheck, 'github')).not.toThrow();
+    expect(projectStoredPolicy(oldWithCheck)).toEqual(projected);
+    expect(oldWithCheck.outbox).toHaveProperty(['forge-check']);
+  });
+
+  it('S-BTN-50: only import accepts five historical ref writers, and still validates every entry', () => {
+    const doc = (tags: unknown[]) => ({ ...COOPERATIVE, refs: { ...COOPERATIVE.refs, tags } });
+    const repeated = Array(5).fill('human');
+    expect(() => validateImportedPolicyDocument(doc(repeated), 'github')).not.toThrow();
+    expect(() => validatePolicyDocument(doc(repeated), { forge: 'github' })).toThrow(/policy.refs.tags/);
+    expect(() => validateImportedPolicyDocument(doc([...repeated, 'mirror']), 'github')).toThrow(/policy.refs.tags/);
+    expect(() => validateImportedPolicyDocument(doc(['mirror', 'unknown']), 'github')).toThrow(/policy.refs.tags\[1\]/);
+  });
+
   it('canonicalJson sorts keys and drops whitespace, recursively', () => {
     expect(canonicalJson({ b: 1, a: [true, null, 'x'] })).toBe('{"a":[true,null,"x"],"b":1}');
     expect(canonicalJson({ z: { d: 2, c: 1 }, a: {} })).toBe('{"a":{},"z":{"c":1,"d":2}}');
@@ -88,13 +111,13 @@ describe('the repository policy (R-BTN-188, R-BTN-189)', () => {
       }
     };
     expect(refuse(PLAIN_GIT)).toBeNull();
-    expect(refuse({ ...PLAIN_GIT, leg_state: 'forge' })).toContain('git repository has no forge conversation');
+    expect(refuse({ ...PLAIN_GIT, leg_state: 'forge' })).toContain('leg_state');
     expect(refuse({ ...PLAIN_GIT, inputs: { ...PLAIN_GIT.inputs, board: ['sync-key', 'ci-identity'] } })).toContain('ci-identity');
     // `protected` applied to a git repository uses plain-git's board restriction — its leg
     // state is the side branch by R-BTN-190's rule, not by a knob (B-182).
     const folded = policyForPreset('protected', 'git');
     expect(() => validatePolicyDocument(folded, { forge: 'git' })).not.toThrow();
-    expect(folded.leg_state).toBeUndefined();
+    expect(folded).not.toHaveProperty('leg_state');
     expect(legStateOf('git')).toBe('branch');
     expect(folded.inputs.board).toEqual(['sync-key']);
   });
@@ -129,28 +152,17 @@ describe('the repository policy (R-BTN-188, R-BTN-189)', () => {
 
   it('each guarantee holds or breaks as its row says, against the presets', () => {
     const of = guaranteesOf;
-    // cooperative: every guarantee but trusted-domain-separate is broken (no-runner-lands first).
-    const coop = of(COOPERATIVE);
-    expect(coop['no-runner-lands']).toBe(false);
-    expect(coop['trusted-domain-separate']).toBe(false);
-    expect(coop['human-gates']).toBe(false);
-    // protected: custody intent alone establishes neither human-gates guarantee.
-    const prot = of(PROTECTED);
-    for (const g of GUARANTEE_NAMES) {
-      const expectHeld = g !== 'signed-authorship' && g !== 'human-gates' && g !== 'human-gates-hardware';
-      expect(prot[g], g).toBe(expectHeld);
+    expect(Object.values(of(COOPERATIVE, { markdown: true }))).not.toContain(true);
+    for (const preset of [PROTECTED, PROTECTED_HARDWARE]) {
+      for (const g of GUARANTEE_NAMES) {
+        expect(of(preset, { markdown: true })[g], g).toBe(g !== 'human-gates' && g !== 'human-gates-hardware');
+      }
     }
-    // The preset cannot establish a hardware gate before attestation verification exists.
-    const signed = of(PROTECTED_SIGNED);
-    for (const g of GUARANTEE_NAMES) expect(signed[g], g).toBe(g !== 'human-gates' && g !== 'human-gates-hardware');
-    // no-runner-lands needs the protection report when one is applied (R-BTN-189).
-    expect(of(PROTECTED, { protection: false })['no-runner-lands']).toBe(false);
-    expect(of(PROTECTED, { protection: true })['no-runner-lands']).toBe(true);
-    // A single loosened knob breaks what rests on it.
-    expect(of({ ...PROTECTED, tickets: { created: 'filed' } })['tickets-approved']).toBe(false);
-    expect(of({ ...PROTECTED, merge: { ...PROTECTED.merge, reviews: { count: 1, distinct: ['trust_domain', 'model_family'] } } })['independent-review']).toBe(false);
-    expect(of({ ...PROTECTED, inputs: { ...PROTECTED.inputs, board: ['sync-key', 'ci-identity', 'machine'] } })['board-from-trusted']).toBe(false);
-    expect(of({ ...PROTECTED, attestations: { ...PROTECTED.attestations, 'std:approval@1': ['baton'] } })['tickets-approved']).toBe(false);
+    expect(of(PROTECTED)['tickets-approved']).toBe(false);
+    expect(of({ ...PROTECTED, tickets: { created: 'filed' } })['control-paths-human']).toBe(false);
+    expect(of({ ...PROTECTED, merge: { ...PROTECTED.merge, reviews: { count: 1 } } })['independent-review']).toBe(false);
+    expect(of({ ...PROTECTED, attestations: { ...PROTECTED.attestations, 'std:decision@1': ['sync', 'human'] } })['board-from-trusted']).toBe(false);
+    expect(of({ ...PROTECTED, attestations: { ...PROTECTED.attestations, 'std:approval@1': ['baton'] } }, { markdown: true })['tickets-approved']).toBe(false);
   });
 
   it('a human-only list is every entry human or naming a human_only key', () => {

@@ -48,6 +48,15 @@ export async function runnerRoute(core: RunnerCore, req: Request, url: URL, prin
       return json(await core.runners.heartbeat(cred, secret, body, client, legacyName));
     }
     const view = p.slice('/v1/runner/'.length);
+    if (m === 'GET' && view === 'doctor') {
+      const { id } = liveRepoParam(core.registry, url.searchParams.get('repository'));
+      const credential = core.runners.credential(cred);
+      if (!['runner', 'token', 'legacy'].includes(credential.kind)) throw new BatonError('forbidden', 'a runner credential is required');
+      requireRunnerKeyPolicy(core.store, cred, id);
+      if (credential.granted) requireGrant(core.store, cred, id);
+      const capabilities = credential.granted ? core.runners.grantedCapabilities(cred, id) : credential.allowed;
+      return json({ hostname: credential.hostname, capabilities: capabilities.filter((name) => name !== 'none') });
+    }
     if (m === 'GET' && (view === 'fleet' || view === 'instances' || view === 'launch-candidates')) {
       const credential = core.runners.credential(cred);
       if (credential.kind !== 'runner' || !(req.headers.has('X-Baton-Signed') || req.headers.has('X-Baton-Api-Key'))) throw new BatonError('forbidden', 'the view requires a machine key');
@@ -101,6 +110,7 @@ export async function runnerRoute(core: RunnerCore, req: Request, url: URL, prin
       // snapshot itself; a signed read must be its ancestor) burned the honest claim as
       // `cannot-finish:spec`, a counted, non-retryable attempt, where the stale board's
       // release is unpenalised.
+      tx(() => core.blocks.lapseAttestations(false));
       const answer = claimWithIdle(core, runnerId, body, () => {
         const a = core.claims.claim(runnerId, body, (ticket, evidence) => core.queueHealth.claimed(runnerId, ticket, evidence));
         const ticket = String(a.ticket_id ?? '');
@@ -130,6 +140,7 @@ export async function runnerRoute(core: RunnerCore, req: Request, url: URL, prin
     const advance = /^\/v1\/runner\/claims\/(\d+)\/advance$/.exec(p);
     if (m === 'POST' && advance) {
       const body = await readJson(req);
+      tx(() => core.blocks.lapseAttestations(false));
       return json(tx(() => {
         requireClaimKeyPolicy(core, cred, runnerId, Number(advance[1]));
         return core.claims.advance(runnerId, Number(advance[1]), body);
@@ -150,7 +161,13 @@ export async function runnerRoute(core: RunnerCore, req: Request, url: URL, prin
       const prereq = (body as { prerequisite?: { kind?: string; ref?: unknown } }).prerequisite;
       if ((body as { end_reason?: string }).end_reason === 'released:blocked' && prereq?.kind === 'capability') {
         if (typeof prereq.ref !== 'string' || !CAPABILITY_NAME.test(prereq.ref)) throw new BatonError('invalid-params', 'prerequisite: must be a capability name (R-BTN-126)');
-        const declared = core.sql('SELECT 1 FROM runner_capabilities wc JOIN claims c ON c.runner_id = wc.runner_id WHERE c.id = ? AND c.runner_id = ? AND wc.capability = ?', Number(end[1]), runnerId, prereq.ref);
+        // The withdrawal heartbeat may arrive before the blocked end, including when
+        // several of this runner's claims use the same capability.
+        const declared = core.sql(`SELECT 1 FROM claims c JOIN runners w ON w.id = c.runner_id
+          WHERE c.id = ? AND c.runner_id = ? AND (
+            EXISTS (SELECT 1 FROM runner_capabilities wc WHERE wc.runner_id = w.id AND wc.capability = ?)
+            OR EXISTS (SELECT 1 FROM json_each(w.withdrawn_json) WHERE value->>'capability' = ?))`,
+        Number(end[1]), runnerId, prereq.ref, prereq.ref);
         if (!declared.length) {
           core.store.transaction(() => core.claims.invalidPrerequisiteEnd(runnerId, Number(end[1]), prereq.ref as string));
           throw new BatonError('invalid-prerequisite', `prerequisite: ${prereq.ref} is not a capability this runner declares (R-BTN-126)`);

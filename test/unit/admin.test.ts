@@ -1,3 +1,4 @@
+import { checkRetry } from '../../src/core/validate';
 // admin.test.ts — R3-1240: every refusal of R-BTN-57/-58's administrator and owner functions, by
 // code, through the signed routes the CLI calls (src/core/admin.ts is their one implementation);
 // owner bars per course (R-BTN-67: a bar on `chore` never bars a `roadmap-pr` leg, a `*` bar bars
@@ -5,7 +6,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
 import chore from '../fixtures/courses/chore/course.json';
-import { requiredBarCovers, isOwnerBarReason, checkRetry } from '../../src/core/admin';
+import { requiredBarCovers, isOwnerBarReason } from '../../src/core/admin';
 import { graphOf } from '../../src/core/graph';
 import {
   accessToken as accessTokenFor, adminSession, ownerCall, runnerCall, call, captureDispatches, claimItem, hbBody,
@@ -87,7 +88,10 @@ describe('R-BTN-57: administrators', () => {
   it('revoking an unknown key is not-found; a revoked key is never granted again', async () => {
     expect(await code(adm('/keys/SHA256%3Annnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn/revoke', { confirm: true }))).toBe('not-found');
     await own('/grants', { public_key: runner.publicKey, hostname: 'w-host', capabilities: [] });
-    expect(await code(adm(`/keys/${encodeURIComponent(runner.fingerprint)}/revoke`, { confirm: true }))).toBe(200);
+    const fp = encodeURIComponent(runner.fingerprint);
+    expect(await code(adm(`/keys/${fp}/revoke`, {}))).toBe('confirm-required');
+    expect(await code(own(`/grants/${fp}/revoke`, { confirm: false }))).toBe('confirm-required');
+    expect(await code(adm(`/keys/${fp}/revoke`, { confirm: true }))).toBe(200);
     expect(await code(own('/grants', { public_key: runner.publicKey, capabilities: [] }))).toBe('conflict');
   });
 
@@ -171,8 +175,8 @@ describe('R-BTN-58: owners', () => {
     expect(await put({ required_bars: [{ course: 'roadmap-pr', leg: 'fix', except: ['merge'], tag_prefix: 'family:' }] })).toBe('invalid-params');
     expect(await put({ required_bars: [{ course: 'roadmap-pr', leg: 'polish', tag_prefix: 'family:' }] })).toBe('invalid-params');
     expect(await put({ required_bars: [{ course: 'roadmap-pr', leg: 'fix', tag_prefix: '' }] })).toBe('invalid-params');
-    expect(await put({ retry: { backoff_ms: [1000], max_failed: 2 } })).toBe('invalid-params');
-    expect(await put({ retry: { backoff_ms: [3_600_000], max_failed: 0 } })).toBe('invalid-params');
+    expect(await put({ retry: { backoff: { first_s: 1, factor: 1, cap_s: 1 }, max_failed: 2 } })).toBe('invalid-params');
+    expect(await put({ retry: { backoff: { first_s: 3600, factor: 1, cap_s: 3600 }, max_failed: 0 } })).toBe('invalid-params');
     expect(await put({ transcript_repos: ['not a repo'] })).toBe('invalid-params');
     expect(await put({ unblocked_trigger: { kind: 'github-app', workflow: 'x.yml' } })).toBe('invalid-params');
     expect(await put({ required_bars: [{ course: 'roadmap-pr', leg: 'fix', tag_prefix: 'family:' }], retry: null })).toBe(200);
@@ -224,7 +228,7 @@ describe('requiredBarCovers and the reason rule', () => {
   it('an owner bar’s reason is never one of §6.5’s closed reasons', () => {
     expect(isOwnerBarReason('quota')).toBe(true);
     for (const r of ['done', 'cannot-finish', 'leg-timeout', 'awaiting-review-capacity', 'Bad Reason', '']) expect([r, isOwnerBarReason(r)]).toEqual([r, false]);
-    expect(checkRetry({ backoff_ms: [60_000], max_failed: 1 })).toEqual({ backoff_ms: [60_000], max_failed: 1 });
+    expect(checkRetry({ backoff: { first_s: 60, factor: 1, cap_s: 60 }, max_failed: 1 })).toEqual({ backoff: { first_s: 60, factor: 1, cap_s: 60 }, max_failed: 1 });
   });
 });
 
@@ -273,7 +277,7 @@ describe('round 1: one role per key, revocations that stay, bars that name what 
   });
 
   it('a retry policy has at least one backoff (1-B-4); a required-bar change dispatches the sync (1-A-8)', async () => {
-    expect(await code(own('/settings', { retry: { backoff_ms: [], max_failed: 2 } }, 'PUT'))).toBe('invalid-params');
+    expect(await code(own('/settings', { retry: { backoff: {}, max_failed: 2 } }, 'PUT'))).toBe('invalid-params');
     const sent = await captureDispatches();
     expect(await code(own('/settings', { required_bars: [{ course: 'roadmap-pr', leg: 'fix', tag_prefix: 'family:' }] }, 'PUT'))).toBe(200);
     await tick();
@@ -292,7 +296,7 @@ describe('round 1: one role per key, revocations that stay, bars that name what 
 describe('round 2', () => {
   it('provider-suspended is an owner bar’s reason, as R-BTN-67 gives it; §6.5’s closed reasons are not (2-A-0)', async () => {
     expect(isOwnerBarReason('provider-suspended')).toBe(true);
-    for (const r of ['stale-board', 'lease-lost', 'requested', 'owner-cancel', 'course-changed']) expect([r, isOwnerBarReason(r)]).toEqual([r, false]);
+    for (const r of ['stale-board', 'lease-lost', 'requested', 'owner-stop', 'owner-cancel', 'course-changed']) expect([r, isOwnerBarReason(r)]).toEqual([r, false]);
     expect(await code(own('/bars', { course: '*', tag: 'account:go_plus', applies: 'claim', reason: 'provider-suspended' }))).toBe(200);
   });
 

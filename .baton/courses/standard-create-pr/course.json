@@ -1,5 +1,5 @@
 {
-  "version": 6,
+  "version": 7,
   "min_runner_version": 3,
   "branch_pattern": "claude/{ticket}-*",
   "protocol_files": [],
@@ -71,6 +71,7 @@
       }
     },
     "run-tests": {
+      "version": 1,
       "from": [
         "pr-open",
         "fixed",
@@ -93,6 +94,10 @@
       },
       "outputs": {
         "gate-question": {
+          "schema": "std:head-question@1",
+          "required": false
+        },
+        "gate-unavailable": {
           "schema": "std:owner-question@1",
           "required": false
         },
@@ -157,6 +162,7 @@
       ],
       "max_runs": 30,
       "max_duration": 10800,
+      "needs_person": "decide",
       "inputs": {
         "answer": {
           "from": "decide.answer",
@@ -184,6 +190,7 @@
       "label": "The owner answers the last round"
     },
     "merge": {
+      "version": 1,
       "from": [
         "reviewed",
         "adjudicated"
@@ -202,10 +209,6 @@
       },
       "outputs": {
         "merge-question": {
-          "schema": "std:owner-question@1",
-          "required": false
-        },
-        "gate-question": {
           "schema": "std:owner-question@1",
           "required": false
         }
@@ -251,18 +254,33 @@
         {
           "id": "accept",
           "reached": "adjudicated"
+        },
+        {
+          "id": "waive-tests",
+          "reached": "fixed",
+          "grants": [
+            "review"
+          ]
         }
       ],
       "question_from": [
         {
+          "leg": "review",
           "output": "review-question",
           "option": "fix"
         },
         {
+          "leg": "merge",
           "output": "merge-question"
         },
         {
-          "output": "gate-question"
+          "leg": "run-tests",
+          "output": "gate-question",
+          "scoped_option": "waive-tests"
+        },
+        {
+          "leg": "run-tests",
+          "output": "gate-unavailable"
         }
       ],
       "label": "The owner decides"

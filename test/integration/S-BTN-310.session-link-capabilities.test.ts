@@ -4,6 +4,8 @@ import { course, keyCall, ORIGIN, rows, seedLegacyEvent, seedTicketHistory, sess
 import { claimAndStart, fleet, grantedRunner, heartbeat, signed, type Fleet, type Granted, type Json } from '../lib/runnerFleet';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
 import { MIGRATIONS } from '../../src/migrations';
+import { dispatchRead } from '../../src/core/reads';
+import type { BatonError } from '../../src/core/http';
 
 const AT = Date.parse('2026-11-20T12:00:00Z');
 const TOKEN = 'synthetic-session-capability-310';
@@ -42,6 +44,33 @@ async function raiseInteraction() {
 }
 
 describe('S-BTN-310 session-link capabilities', () => {
+  it('refuses a repository read when its grant is revoked during proof resolution', async () => {
+    const out = await withCore(async (core) => {
+      const cred = reporter.key.fingerprint;
+      const url = new URL(ORIGIN + TICKET);
+      // The front has identified the credential; pause the read at its runner-proof digest.
+      const req = new Request(url, { headers: { 'X-Baton-Credential': cred, 'X-Runner-Secret': reporter.secret } });
+      const digest = crypto.subtle.digest.bind(crypto.subtle);
+      let revoked = false;
+      const spy = vi.spyOn(crypto.subtle, 'digest').mockImplementationOnce(async (algorithm, data) => {
+        const hash = await digest(algorithm, data);
+        await core.admin.revokeGrant(`owner:${f.docsOwner.fingerprint}`, 'docs', cred, { confirm: true });
+        revoked = true;
+        return hash;
+      });
+      try {
+        const res = await dispatchRead({ core, store: core.store, config: core.config,
+          now: () => core.now(), sql: (q, ...p) => core.store.exec(q, ...p).toArray() as never[] }, req, url);
+        return { revoked, result: res?.status };
+      } catch (e) {
+        return { revoked, result: (e as BatonError).code };
+      } finally {
+        spy.mockRestore();
+      }
+    });
+    expect(out).toEqual({ revoked: true, result: 'forbidden' });
+  });
+
   it('projects links for the dashboard and verified reporter, not bare keys or another session on the same key', async () => {
     await reportLinkByHeartbeat();
     const siblingSecret = 'synthetic-sibling-runner-secret';

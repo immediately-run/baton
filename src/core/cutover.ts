@@ -14,8 +14,8 @@ export const FRESH_BOARD_MS = 15 * 60_000;
 export const LEGACY_REAP_MS = 7 * 24 * 3_600_000;
 
 /**
- * §13 step 3: one legacy claim of its own legacy runner — the shape the cutover import and the
- * mirror's foreign-claim report (§12) both make. The runner is named for `preferred` (the claim
+ * §13 step 3: one legacy claim of its own legacy runner — the shape the
+ * cutover import creates. The runner is named for `preferred` (the claim
  * note's holder) unless a legacy runner already has that name, else `item-<id>` (the
  * ticket's local id, as its claim note writes it), else `item-<id>-<nonce>`; the claim is reaped at `claimedAt` plus 7 days. Logs the `claimed`
  * (legacy) event the export reads as the claim's record.

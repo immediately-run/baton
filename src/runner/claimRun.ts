@@ -5,29 +5,31 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { verifySignedCommit, nodeKeygen } from '../shared/commitSign.mjs';
-import { controlGroupsOf, groupUnchangedAt } from '../defaults/signed-control';
+import { CONTROL_GROUPS, controlGroupsOf, groupUnchangedAt } from '../defaults/signed-control';
 import { checkRaise, dispositionOf, errorClassOf, raiseRestarts, SEVERITIES, type ConditionDeclaration } from '../core/conditionTypes';
 import type { ScopeAction } from '../core/scope';
 import { BatonRefusal, batonUnreachable } from './api';
 import { outsideScope, pushesBetween, readRefState, type RefState } from './audit';
 import { CourseSourceUnavailable } from '../defaults/cli';
-import { sourceContext, advanceHome, claimScratch, courseOf, dropCourse, ensureSha, extractTicketSource, isInferenceNeed, loadCourse, prepareClone, readHead, type CourseLoad } from './home';
+import { sourceContext, advanceHome, claimScratch, courseOf, courseSourceAt, dropCourse, ensureSha, extractTicketSource, isInferenceNeed, loadCourse, prepareClone, readHead, type CourseLoad } from './home';
 import { LEG_PROCESS, authStatus, type Brief, type ExecOptions, type Executor, type Handle, type Running, type SessionKind } from './executor';
 import { awaitKeptStop, SessionLifecycle, startObserved } from './lifecycle';
 import { HOST_CHECK_END, HOST_PLACEMENT_END, isPlacementFailure, type HostCheck } from './placement';
 import { LegChannel, channelPath, type ChannelAnswer, type ChannelRequest } from './channel';
 import { LEG_MASK_ENV, MIN_SECRET_BYTES, createLegMasker, failureDetail, maskLegOutput, maskStderrLine, maskedOutputsJson, namesASecret, refusalDetail, secretValues } from './mask';
-import { checkEnd, type Output } from '../core/validate';
+import { END_DETAIL_MAX, isFreeText } from '../core/text';
+import { checkEnd, type CapabilityWithdrawal, type Output, type ScopeReport } from '../core/validate';
 import { checkedOutputs, checkMoveOutputs, decide, refusalKind, runNumber, settleRefusedEnd, shortWaitSpent, waitState } from './protocol';
-import { passesOf } from '../core/graph';
+import { leaves, passesOf } from '../core/graph';
 import { leaseLostFrom, type PersistedClaim, type StateFile } from './state';
 import { bareTicketId } from '../defaults/ticket-state';
 import { digestOfRead, MARKDOWN_SOURCE } from '../defaults/ticket-versions';
 import type { LocalOrder, LocalQueue, WorkedLeg } from './queue';
 import type { RunnerOptions } from './runner';
-import type { Sidecar } from './sidecar';
+import { timeoutEnd, type Sidecar } from './sidecar';
 import { msg } from './log';
 import type { AdvanceAnswer, ClaimAnswer, NextLegs } from '../shared/runner-wire';
+import { capabilitiesOf } from '../shared/vocabulary.mjs';
 
 export type { NextLegs } from '../shared/runner-wire';
 import { checkLegOutputs, readLegInputs } from './contracts';
@@ -90,6 +92,7 @@ interface PendingAbort {
   signal: 'release' | 'course-changed';
   reason?: string;
   error?: { type: string; message: string };
+  withdrawal?: CapabilityWithdrawal;
 }
 
 /** The claim the loop is running, as the beat and a death line read it. */
@@ -97,6 +100,7 @@ interface Inflight {
   claimId: number;
   ticket: string;
   course: CourseLoad;
+  requirements?: string[];
   /** B-94: the leg this claim is running, so a death leaves a line naming it. */
   leg: string | null;
   /** B-108: when that leg started — the beat's liveness line reads its duration. */
@@ -157,7 +161,7 @@ interface LegExecution {
   run: number;
 }
 
-type ClaimOptions = Pick<RunnerOptions, 'api' | 'home' | 'repository' | 'courses' | 'fetch' |
+type ClaimOptions = Pick<RunnerOptions, 'api' | 'home' | 'repository' | 'courses' | 'fetch' | 'courseCommit' | 'followCourseBranch' |
   'stateFile' | 'bounds' | 'queue' | 'agentCommand' | 'agentActivity' | 'maskEnv' | 'signalGraceMs' | 'auditRefs'> & Partial<Pick<RunnerOptions, 'hostname'>> & {
   beatEvery: number;
   homeScope: readonly string[];
@@ -336,8 +340,6 @@ export class ClaimRun {
   placedLeg = false;
   /** The release messages routed to this claim, acknowledged when it ends. */
   private readonly toAck: number[] = [];
-  /** B-188: the clone this claim holds (`<clonesDir>/<n>`), null in the home checkout. */
-  cloneIndex: number | null = null;
   /** R-BTN-72 (B-188): the running leg's place, persisted for a restart's reattach. */
   place: Pick<PersistedClaim, 'run_id' | 'seq' | 'leg' | 'leg_started_at' | 'at' | 'handle' | 'ctx' | 'review_ticket_dir' | 'kept'> = {};
   /** Kept separately from the running leg's context, which may omit the ticket file. */
@@ -359,7 +361,7 @@ export class ClaimRun {
     private readonly o: ClaimOptions,
     private readonly state: Pick<StateFile, 'get' | 'view' | 'rememberKeptStop' | 'forgetKeptStop' | 'forgetKeptEnd'>,
     private readonly executor: Pick<Executor, 'source' | 'start' | 'stop' | 'exec' | 'end' | 'authenticationHealth' | 'placementHealth'> & Partial<Pick<Executor, 'api'>>,
-    private readonly sidecar: Pick<Sidecar, 'tick' | 'leaseLost' | 'parkEnd' | 'ackEnd'>,
+    private readonly sidecar: Pick<Sidecar, 'tick' | 'leaseLost' | 'parkEnd' | 'ackEnd' | 'landWithdrawal' | 'holdWithdrawal' | 'releaseWithdrawal'>,
     private readonly host: ClaimHost,
   ) {}
 
@@ -420,18 +422,29 @@ export class ClaimRun {
    * signal is recorded whether or not a leg process is running — a release that lands in a
    * short wait or between legs is honoured just the same, never dropped. */
 
-  signalLeg(signal: PendingAbort['signal'], reason?: string, error?: PendingAbort['error']): void {
+  signalLeg(signal: PendingAbort['signal'], reason?: string, error?: PendingAbort['error'], withdrawal?: CapabilityWithdrawal): void {
     if (!this.inflight) return;
     // A release is the strongest signal: it overrides a regression or a course change that
     // landed first, so its message is never acknowledged away (§6.13, §9).
     if (this.pendingAbort && !(signal === 'release' && this.pendingAbort.signal !== 'release')) return;
-    this.pendingAbort = { signal, reason, error };
+    this.pendingAbort = { signal, reason, error, withdrawal };
     this.wakeWait();
     // The wire carries §6.13's closed reason set: a course change stops the leg the way a
     // release does — at its next safe point — so that is the signal it gets.
     const child = this.inflight.child;
     const wire = signal === 'course-changed' ? 'release' : signal;
     child?.running.write(JSON.stringify({ abort: wire }));
+  }
+
+  blockOn(entry: CapabilityWithdrawal): void {
+    const { capability } = entry;
+    const run = this.inflight;
+    if (!run?.claimId || !run.leg || this.ended || this.pendingAbort?.signal === 'release') return;
+    const needs = [...(run.requirements ?? []), ...(run.course.graph.legs.get(run.leg)?.requires ?? [])];
+    if (capabilitiesOf(needs).has(capability)) {
+      this.sidecar.holdWithdrawal(run.claimId, entry);
+      this.signalLeg('release', 'released:blocked', undefined, entry);
+    }
   }
 
   killLeg(): void {
@@ -472,7 +485,8 @@ export class ClaimRun {
   }
 
   receiveRelease(id: number, reason: string): void {
-    if (!this.toAck.includes(id)) this.toAck.push(id);
+    // The timeout end itself acknowledges delivery. A dropped end must leave it standing.
+    if (reason !== 'released:leg-timeout' && !this.toAck.includes(id)) this.toAck.push(id);
     this.signalLeg('release', reason);
   }
 
@@ -553,9 +567,9 @@ export class ClaimRun {
   }
   private stoppingSession: Promise<void> | null = null;
 
-  private rememberKeptStop(end?: Record<string, unknown>): void {
+  private rememberKeptStop(end?: Record<string, unknown>, withdrawal?: CapabilityWithdrawal): void {
     if (this.claimId != null && this.place.kept) {
-      this.state.rememberKeptStop(this.claimId, this.place.handle ?? null, end);
+      this.state.rememberKeptStop(this.claimId, this.place.handle ?? null, end, withdrawal);
     }
   }
 
@@ -666,7 +680,7 @@ export class ClaimRun {
     const want = named != null && named !== '' ? named : this.o.courses.length === 1 ? this.o.courses[0].course : null;
     if (want == null) throw new Error(`the claim names no course and this runner declares ${this.o.courses.length} (${this.o.courses.map((c) => c.course).join(', ')}) — the runner never guesses which course a claim is on`);
     // The snapshot must carry it — `courseOf`'s refusal is what makes a moved course loud.
-    return courseOf(this.o.home, claim.snapshot_sha as string, want);
+    return courseOf(this.o.home, this.o.courseCommit ?? claim.snapshot_sha, want);
   }
 
   /** B-183 (§4.5): whether the claim's ticket still reads at the version the claim names. The
@@ -912,6 +926,7 @@ export class ClaimRun {
       if ('end_reason' in prepared) return prepared;
       return await this.legLoop(claim, prepared, reattached);
     } finally {
+      this.sidecar.releaseWithdrawal(claim.claim_id);
       if (prepared && !('end_reason' in prepared)) await this.cleanupClaim(prepared);
       else if (reattached) {
         await this.stopSession('claim-ended');
@@ -951,15 +966,28 @@ export class ClaimRun {
         }
         return await this.finish(claimId, { end_reason: 'released:cannot-finish:spec', reached: claim.station, detail: signedControl.error, ...(claim.legs?.[0] ? { next: claim.legs[0] } : {}) }, null);
       }
-      // B-127 (round 1, the course group): the course's graph and its leg scripts load — one
-      // coherent tree — at the commit the record named and this runner verified; with the gate
-      // off, the pre-adoption baseline, or a group that gates nothing, that is the claim's
-      // snapshot itself. A course the signed commit does not carry refuses here (stale-board,
-      // unpenalised): an unsigned course change keeps the last signed course in force, and a
-      // course no owner signed does not run.
+      // The signed course group still governs executable bytes (B-127). In branch mode its
+      // verified commit is the effective course tree; a fixed pin must agree with the group.
       const courseSha = typeof signedControl.course === 'string' && signedControl.course !== '' ? signedControl.course : claim.snapshot_sha as string;
       const settingsSha = signedControl.agent_command || String(claim.snapshot_sha);
-      course = await loadCourse(this.o.home, courseSha, this.claimCourse(claim), settingsSha, claim.course_source);
+      const selected = this.claimCourse(claim);
+      const pin = this.o.courseCommit;
+      // The operator's pin also has to satisfy any owner-signed control already in force.
+      if (pin && claim.control?.required && (
+        courseSourceAt(this.o.home, pin, selected) !== courseSourceAt(this.o.home, settingsSha, selected) ||
+        git(this.o.home, ['diff', '--name-only', pin, courseSha, '--', ...CONTROL_GROUPS.course]).trim() !== ''
+      )) throw new Error(`course pin ${pin} differs from the verified course control`);
+      if (pin && claim.control?.required && git(this.o.home, ['diff', '--name-only', pin,
+        signedControl.overrides ?? claim.snapshot_sha, '--', ...CONTROL_GROUPS.overrides]).trim() !== '') {
+        throw new Error(`course pin ${pin} differs from the verified override control`);
+      }
+      if (reattached && typeof reattached.ctx.course_sha === 'string' && reattached.ctx.course_sha !== pin) {
+        throw new Error('the runner course pin changed since the reattached leg started');
+      }
+      if (this.o.followCourseBranch && !courseSourceAt(this.o.home, settingsSha, selected)) {
+        this.o.log(`baton: warning: course ${selected} follows branch ${claim.default_branch ?? '(default)'} (resolved to ${courseSha.slice(0, 10)}): unpinned, no trust check — for development only; pin a commit for production`);
+      }
+      course = await loadCourse(this.o.home, pin ? claim.snapshot_sha : courseSha, selected, settingsSha, claim.course_source, pin);
       if (course.warning) this.o.log(course.warning);
       // B-228: the legs start from the snapshot's code — the home fast-forwarded to it when it
       // can be; otherwise it runs as it stands, and the log says why. A reattached leg's tree is
@@ -986,7 +1014,7 @@ export class ClaimRun {
     // at the snapshot — so concurrent legs never write one tree, and its audit reads its own refs.
     if (!reattached && this.checkout !== this.o.home) {
       try {
-        await prepareClone(this.o.home, this.checkout, String(claim.snapshot_sha), typeof claim.default_branch === 'string' && claim.default_branch !== '' ? claim.default_branch : null);
+        await prepareClone(this.o.home, this.checkout, String(claim.snapshot_sha), typeof claim.default_branch === 'string' && claim.default_branch !== '' ? claim.default_branch : null, course.pinnedHomeSha);
       } catch (e) {
         this.o.log(`baton: ${ticket}'s checkout ${this.checkout} could not be prepared (${msg(e)})`);
         dropCourse(course.scratch);
@@ -1037,7 +1065,7 @@ export class ClaimRun {
     } else if (!claim.path && typeof resumedFile === 'string') {
       ticketFile = resumedFile;
     }
-    this.inflight = { claimId, ticket, course, leg: null, legAt: this.o.now(), child: null, waiters: [] };
+    this.inflight = { claimId, ticket, course, requirements: claim.requires, leg: null, legAt: this.o.now(), child: null, waiters: [] };
     // B-134: the claim answer's scope — the ticket's home and its `repos:` — against which each
     // leg's pushes are audited at its end. A claim whose answer carried none audits nothing (a
     // Baton before B-134) and opens no window.
@@ -1263,6 +1291,11 @@ export class ClaimRun {
       // The group is dead; no close, no hand-off (R-BTN-24's resume record covers the leg).
       return await this.finish(claimId, { end_reason: 'released:lease-lost', reached: at, next: legName }, null);
     }
+    const withdrawal = this.abortSignal()?.withdrawal;
+    if (withdrawal) {
+      return await this.finish(claimId, { end_reason: 'released:blocked', reached: at, next: legName,
+        prerequisite: { kind: 'capability', ref: withdrawal.capability } }, await this.callHandoff(script, ctx), undefined, withdrawal);
+    }
     if (outcome.kind === 'past-deadline') {
       const end_reason = this.abortSignal()?.reason ?? `suspended:${at}`;
       return await this.finish(claimId, { end_reason, reached: at, next: legName },
@@ -1328,9 +1361,13 @@ export class ClaimRun {
       // output — masked the same way and bounded to §9.4's detail, so Baton's record of a leg
       // that exited 0 with nothing done says what the agent said, after the sandbox is gone.
       const detail = failureDetail(outcome.error, this.legSecrets);
-      await this.reportLegError(outcome.errorType, detail, course, legName, ctx);
+      // R-BTN-195: only a needs-person end with a route from this run's departure is a question.
+      const personLeg = course.graph.legs.get(legName)?.needsPerson;
+      const routesToPerson = outcome.errorType === 'error.needs-person' && personLeg != null && leaves(course.graph, personLeg, at);
+      const message = routesToPerson && isFreeText(outcome.error) ? outcome.error : detail;
+      await this.reportLegError(outcome.errorType, message, course, legName, ctx);
       const release = this.abortSignal();
-      if (release) return await this.finish(claimId, { end_reason: release.reason ?? `suspended:${at}`, reached: at, next: legName, ...(release.error ? { error: release.error, detail: release.error.message } : {}) }, await this.callHandoff(script, ctx));
+      if (release) return await this.finish(claimId, { end_reason: release.reason ?? `suspended:${at}`, reached: at, next: legName, ...(release.error ? { error: release.error, detail: release.error.message.slice(0, END_DETAIL_MAX) } : {}) }, await this.callHandoff(script, ctx));
       return await this.finish(claimId, { end_reason: 'released:cannot-finish:transient', reached: at, next: legName, error: { type: 'error.transient', message: detail ?? 'The leg failed.' }, ...(detail != null ? { detail } : {}) }, await this.callHandoff(script, ctx));
     }
     const result = outcome.result;
@@ -1366,20 +1403,24 @@ export class ClaimRun {
       const done = { end_reason: 'done', reached: verdict.reached, ...(verdict.next !== undefined ? { next: verdict.next } : {}), ...(verdict.detail ? { detail: verdict.detail } : {}), ...(verdict.outputs ? { outputs: verdict.outputs } : {}), ...(closed ? { ended_at_sha: closed } : {}) };
       return await this.finish(claimId, done, null, () => this.callHandoff(script, ctx));
     }
-    const person = verdict.kind === 'advance' ? verdict.leg : verdict.kind === 'suspend' ? verdict.next : null;
-    if (person && course.graph.legs.get(person)?.person && (verdict.kind === 'advance' || verdict.kind === 'suspend')) {
+    const next = verdict.kind === 'advance' ? verdict.leg : verdict.kind === 'suspend' ? verdict.next : null;
+    const person = next != null && course.graph.legs.get(next)?.person ? next : null;
+    // R-BTN-83 (S-BTN-390): the end can settle an unqueued arrival only after it is recorded.
+    const unqueuedArrival = verdict.kind === 'suspend' && next == null && verdict.reached !== at
+      && !course.graph.ends.has(verdict.reached) && !course.graph.legs.get(legName)?.reconciles;
+    if ((verdict.kind === 'advance' || verdict.kind === 'suspend') && (person != null || unqueuedArrival)) {
       this.auditLeg();
-      const arrival = await this.advance(claimId, { reached: verdict.reached, next: person, outputs: verdict.outputs,
+      const arrival = await this.advance(claimId, { reached: verdict.reached, ...(person != null ? { next: person } : {}), outputs: verdict.outputs,
         ...(closed ? { evidence: closed } : {}), ...(this.legSessionUrl ? { session_url: this.legSessionUrl } : {}),
         ...(this.pendingScope ? { scope_exceeded: { actions: this.pendingScope, dropped: this.scopeOverflow } } : {}) }, at);
       if (!('settle' in arrival)) {
         this.pendingScope = null;
         this.scopeOverflow = 0;
         return await this.finish(claimId, { end_reason: `suspended:${verdict.reached}`, reached: verdict.reached, next: person,
-          ...(closed && /^[a-f0-9]{40}$/.test(closed) ? { ended_at_sha: closed } : {}),
+          ...(closed && (unqueuedArrival || /^[a-f0-9]{40}$/.test(closed)) ? { ended_at_sha: closed } : {}),
           ...(verdict.kind === 'suspend' && verdict.detail ? { detail: verdict.detail } : {}) }, await this.callHandoff(script, ctx));
       }
-      // An older/refusing Baton did not record the arrival; do not pretend it queued the person.
+      // An older/refusing Baton did not record the arrival; do not report it again as an end.
       return await this.finish(claimId, { ...arrival.settle, ...(!String(arrival.settle.end_reason).startsWith('released:')
         ? { end_reason: `suspended:${at}`, reached: at, next: legName, outputs: undefined, ended_at_sha: undefined } : {}) }, await this.callHandoff(script, ctx));
     }
@@ -2179,24 +2220,29 @@ export class ClaimRun {
     };
   }
 
+  private auditEnd(body: Record<string, unknown>): Record<string, unknown> {
+    this.auditLeg();
+    if (this.pendingScope == null) return body;
+    // A refused end's audit was not recorded. Keep it alongside any pushes the hand-off made.
+    const prior = body.scope_exceeded as ScopeReport | undefined;
+    const actions = [...(prior?.actions ?? []), ...this.pendingScope];
+    const dropped = (prior?.dropped ?? 0) + this.scopeOverflow + Math.max(0, actions.length - 16);
+    this.pendingScope = null;
+    this.scopeOverflow = 0;
+    return { ...body, scope_exceeded: { actions: actions.slice(-16), dropped } };
+  }
+
   private async finish(claimId: number, body: Record<string, unknown>, handoff: string | null,
-    timeoutHandoff?: () => Promise<string | null>): Promise<ClaimOutcome> {
+    timeoutHandoff?: () => Promise<string | null>, withdrawal?: CapabilityWithdrawal): Promise<ClaimOutcome> {
     // A fence may land while a hook is already in flight. Do not report its result.
     if (this.claimLost() && body.end_reason !== 'released:lease-lost') {
       body = { end_reason: 'released:lease-lost', ...(this.inflight?.leg ? { next: this.inflight.leg } : {}) };
       handoff = null;
+      withdrawal = undefined;
     }
-    // B-134: the end is the audit's last read — after the caller's close and hand-off have run
-    // (both always precede this call), so a push either of them made is the leg's, inside the
-    // window, not after it.
-    this.auditLeg();
+    // B-134: audit after close and hand-off, so both hooks' pushes count toward the leg.
+    body = this.auditEnd(body);
     const ticket = this.ticket || (this.inflight?.ticket ?? this.state.get().claim?.ticket_id ?? '');
-    // B-134: the end carries the leg's scope audit the same way — the advance that finished the
-    // leg clears it once it has delivered it — with the count of the actions beyond its
-    // sixteen, parked beside them.
-    if (this.pendingScope != null && body.scope_exceeded === undefined) body = { ...body, scope_exceeded: { actions: this.pendingScope, dropped: this.scopeOverflow } };
-    this.pendingScope = null;
-    this.scopeOverflow = 0;
     // R-BTN-113 (B-4): the end carries the finished leg's session link when this run holds one
     // and the body names none — the belt-and-braces beside the beats, so a run whose landing
     // beat never reached Baton still reports its link on the call that finishes it.
@@ -2210,13 +2256,35 @@ export class ClaimRun {
       if (replacement) this.o.log(`baton: ${ticket}'s outputs were refused (${replacement.detail}) — the leg is given up`);
       return replacement;
     };
-    // The hand-off is over. Save the end and cleanup together before sending either:
-    // a restart can deliver the end and stop the session, but cannot run another hook.
-    this.rememberKeptStop(body);
+    // Save the end and cleanup together before sending either. A restart can deliver the
+    // saved end and stop the session, but only the live runner can run the timeout hook.
+    this.rememberKeptStop(body, withdrawal);
     let delivered = true;
+    const park = async () => {
+      delivered = false;
+      // Keep the terminal session alive until the sidecar has used or discarded its hook.
+      const resumed = this.sidecar.parkEnd(claimId, body, settle, timeoutHandoff && (async (replacement) => {
+        if (this.claimLost() || leaseLostFrom(this.state.get(), this.o.now())) return replacement;
+        this.signalLeg('release', 'released:leg-timeout');
+        const url = await timeoutHandoff();
+        if (this.claimLost()) return replacement;
+        handoff = url;
+        return this.auditEnd(replacement);
+      }), withdrawal?.capability);
+      if (resumed) body = await resumed;
+    };
     try {
-      const reply = await this.o.api.end(claimId, body);
-      if (reply?.end_reason === 'released:course-changed' || reply?.end_reason === 'released:cannot-finish:transient') body = { ...body, end_reason: reply.end_reason };
+      const landed = !withdrawal || await this.sidecar.landWithdrawal(withdrawal.capability);
+      if (withdrawal && this.claimLost()) {
+        return await this.finish(claimId, { end_reason: 'released:lease-lost', next: body.next }, null);
+      }
+      if (!landed) {
+        this.o.log(`baton: ${ticket}'s withdrawal has not landed; its blocked end will follow an answered beat`);
+        await park();
+      } else {
+        const reply = await this.o.api.end(claimId, body);
+        if (reply?.end_reason === 'released:course-changed' || reply?.end_reason === 'released:cannot-finish:transient') body = { ...body, end_reason: reply.end_reason };
+      }
     } catch (e) {
       if (e instanceof BatonRefusal && e.code === 'claim-ended') {
         // Baton already ended it (a stale-board release under a sync, §6.5) — its end stands.
@@ -2225,13 +2293,11 @@ export class ClaimRun {
         // A 5xx is a Baton that could not answer, not one that refused: park it like a
         // transport failure, or the orphan path would re-end the claim with another reason.
         this.o.log(`baton: the end of ${ticket} did not reach Baton (${e.message}) — retried on every beat`);
-        this.sidecar.parkEnd(claimId, body, settle);
-        delivered = false;
+        await park();
       } else if (e instanceof BatonRefusal && e.ruleCode === 'leg-timeout' && body.end_reason !== 'released:leg-timeout') {
         // Delivery may win even after close, without the heartbeat reply reaching us yet.
         // Keep the audit and provenance, but do not report the refused leg outcome.
-        const { scope_exceeded, local_order } = body;
-        return await this.finish(claimId, { end_reason: 'released:leg-timeout', scope_exceeded, local_order },
+        return await this.finish(claimId, timeoutEnd(body),
           timeoutHandoff ? await timeoutHandoff() : handoff);
       } else if (e instanceof BatonRefusal && refusalKind(e.ruleCode) === 'contract-output' && !String(body.end_reason).startsWith('released:')) {
         // R-BTN-109: a completed end whose outputs fail its station's entry gives the leg up, as
@@ -2241,9 +2307,10 @@ export class ClaimRun {
         throw e;
       } else {
         this.o.log(`baton: the end of ${ticket} did not reach Baton (${msg(e)}) — retried on every beat`);
-        this.sidecar.parkEnd(claimId, body, settle);
-        delivered = false;
+        await park();
       }
+    } finally {
+      this.sidecar.releaseWithdrawal(claimId);
     }
     if (delivered) this.state.forgetKeptEnd(claimId);
     this.ended = true;

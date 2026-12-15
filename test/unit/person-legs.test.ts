@@ -110,7 +110,7 @@ describe('R-BTN-116: the question a snapshot posts', () => {
   it('is stored with its options and listed under Needs you; the same id again is silent', async () => {
     expect(await question()).toEqual([expect.objectContaining({ question_id: 'decide-q', leg: 'decide', url: QUESTION.url, answered_at: null })]);
     expect(await history('question-posted')).toHaveLength(1);
-    expect((await withCore((core) => core.questions.needsYou())).find((x) => x.ticket_id === 'docs:Q')).toMatchObject(
+    expect((await withCore((core) => core.questions.queuedQuestions())).find((x) => x.ticket_id === 'docs:Q')).toMatchObject(
       { leg: 'decide', asks: 'owner', question_id: 'decide-q', severity: 'high', options: QUESTION.options });
     expect((await git.refresh()).status).toBe(200);
     expect(await history('question-posted')).toHaveLength(1);
@@ -119,7 +119,7 @@ describe('R-BTN-116: the question a snapshot posts', () => {
   it('B-133: Needs you shows each option’s computed action, and the dashboard state carries the questions', async () => {
     // The action is computed from the course graph — where the answer lands and what leaves
     // there, person or runner — beside the packet’s own words; nothing is pre-selected.
-    const q = (await withCore((core) => core.questions.needsYou())).find((x) => x.ticket_id === 'docs:Q')!;
+    const q = (await withCore((core) => core.questions.queuedQuestions())).find((x) => x.ticket_id === 'docs:Q')!;
     expect(q.title).toBeTruthy();
     expect(q.options).toEqual([
       expect.objectContaining({ id: 'a', reached: 'adjudicated', action: expect.stringMatching(/^moves the ticket to ‘adjudicated’, which queues (merge \(a runner leg\)|adjudicate \(a runner leg\))/) }),
@@ -220,7 +220,7 @@ describe('R-BTN-116, R-BTN-39: the answer', () => {
         const strict = new Questions({ restartRuns: () => {}, store: core.store, now: core.now, graph: (repo, course_) => core.stations.graph(repo, course_),
           history: core.history, queued: (id) => core.queues.touch(id), reevaluate: (id) => core.blocks.write([id]),
           closeMissingNext: (id, at) => core.conditions.closeMissingNext(id, at), isHeld: (id) => core.blocks.isHeld(id),
-          linkBases: (id) => core.blocks.linkBases(id), answersFrom: () => 'attestation', dispatch: () => {} });
+          linkBases: (id) => core.blocks.linkBases(id), admitsGitAnswer: () => false, dispatchSync: () => {} });
         strict.attestations('docs', [DECISION('a')]);
       });
     });
@@ -304,7 +304,7 @@ describe('R-BTN-116: a second person leg (one answer queues another ask)', () =>
     git.place('Q', placed('adjudicated', [...REVIEWED, ['decide', 'adjudicated']], [['confirm', 'ready']]));
     expect((await git.post()).status).toBe(200);
     expect(await question()).toEqual([expect.objectContaining({ question_id: 'confirm-q', leg: 'confirm', answered_at: null, pending_option: null })]);
-    expect((await withCore((core) => core.questions.needsYou())).find((x) => x.ticket_id === 'docs:Q')).toMatchObject({ leg: 'confirm', question_id: 'confirm-q' });
+    expect((await withCore((core) => core.questions.queuedQuestions())).find((x) => x.ticket_id === 'docs:Q')).toMatchObject({ leg: 'confirm', question_id: 'confirm-q' });
     expect((await answer(owner, { option: 'yes' })).json).toMatchObject({ ok: true, reached: 'merged' });
     expect(await station('Q')).toEqual([expect.objectContaining({ station: 'merged', next_leg: null, next_source: 'baton' })]);
     expect(await question()).toEqual([expect.objectContaining({ leg: 'confirm', option: 'yes', answered_by: expect.stringMatching(/^owner:/) })]);
@@ -323,7 +323,7 @@ describe('R-BTN-116: a second person leg (one answer queues another ask)', () =>
     git.tickets.get('Q')!.question = CONFIRM;
     git.place('Q', placed('adjudicated', [...REVIEWED, ['decide', 'adjudicated']], [['confirm', 'ready']]));
     expect((await git.post()).status).toBe(200);
-    const q = (await withCore((core) => core.questions.needsYou())).find((x) => x.ticket_id === 'docs:Q')!;
+    const q = (await withCore((core) => core.questions.queuedQuestions())).find((x) => x.ticket_id === 'docs:Q')!;
     expect(q.options).toEqual([
       expect.objectContaining({ id: 'yes', reached: 'merged', action: 'moves the ticket to ‘merged’ — the course’s end' }),
     ]);
@@ -367,14 +367,14 @@ describe('R-BTN-39: an answer that arrives while a claim holds the ticket', () =
   });
 });
 
-describe('S-BTN-396, R-BTN-191: who may answer through the route', () => {
+describe('S-BTN-438, R-BTN-191: who may answer through the route', () => {
   it('attestation-only answers require a human-only owner or break-glass line', async () => {
     // §12.8: `protected`'s `board-from-trusted` promise is that a person's answer counts from a
     // human key alone there — the knob is `inputs.answers: attestation`.
     await withCore((core) => {
       core.store.transaction(() => {
         const cur = core.policies.current('docs')!;
-        const doc = { ...cur.policy, inputs: { ...cur.policy.inputs, answers: 'attestation' as const } };
+        const doc = { ...cur.policy, attestations: { ...cur.policy.attestations, 'std:decision@1': ['human'] } };
         seedRepositoryPolicyIn(core.store, {
           repository_id: 'docs', version: cur.version + 1, policy_json: JSON.stringify(doc), hash: 'test'.repeat(16),
           previous_hash: cur.hash, changed_by: 'test', approver: null, preset: null, at: core.now(),

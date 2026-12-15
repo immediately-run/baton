@@ -279,8 +279,8 @@ async function route(req: Request, env: Config, to: Forward, hasAdmin: () => Pro
   }
   // …and a GET whose entry lists a key outside `/v1/admin/*` and `/v1/owner/*` is read as the
   // repository reads are, so a read added to the registry needs no path added here.
-  const keyRead = read && !pathname.startsWith('/v1/admin/') && !pathname.startsWith('/v1/owner/') && (keyReadable(pathname) || sessionReadable(pathname));
-  if (keyRead || pathname.startsWith('/v1/runner/') || /^\/v1\/repositories\/[^/]+\/(stats|blocked|board|policy|attestations|conditions|sequences\/[^/]+\/next|tickets\/[^/]+(\/(blocks|history|children|legs\/[^/]+\/runs))?)$/.test(pathname)) {
+  const keyRead = read && !pathname.startsWith('/v1/admin/') && !pathname.startsWith('/v1/owner/') && !pathname.startsWith('/v1/session/') && (keyReadable(pathname) || sessionReadable(pathname));
+  if (keyRead || pathname.startsWith('/v1/runner/') || /^\/v1\/repositories\/[^/]+\/(stats|blocked|board|policy|attestations(?:\/[^/]+)?|conditions|sequences\/[^/]+\/next|tickets\/[^/]+(\/(blocks|history|children|legs\/[^/]+\/runs))?)$/.test(pathname)) {
     return under('private', async () => {
       if (isSigned(req)) return forwardSigned(req, env, to);
       // R-BTN-159: a runner's (or, on the reads, an owner's or administrator's) API key.
@@ -288,15 +288,19 @@ async function route(req: Request, env: Config, to: Forward, hasAdmin: () => Pro
       if (apiKey) return forward(req, to, { 'X-Baton-Api-Key': apiKey });
       // The transition (R3-1239): a bearer token still serves until every runner signs.
       const credential = await verifyRunner(req, env);
+      if (pathname === '/v1/actions') throw new BatonError('forbidden', 'actions.list requires an SSH signature or API key');
       return forward(req, to, { 'X-Baton-Credential': credential });
     });
   }
-  if (pathname.startsWith('/v1/admin/') || pathname.startsWith('/v1/owner/')) {
+  if (pathname.startsWith('/v1/admin/') || pathname.startsWith('/v1/owner/') || pathname.startsWith('/v1/session/')) {
     // R-BTN-57, R-BTN-58: an administrator's or an owner's key signs every request, or — an API
     // key (R-BTN-159) — comes as a bearer; the core checks which, and for which repository.
+    // R-BTN-372: a person's session claim, the same way.
     return under('private', async () => {
       if (isSigned(req)) return forwardSigned(req, env, to);
       const apiKey = apiKeyOf(req);
+      // R-BTN-372: a dashboard session holds no session claim — the person's own key does.
+      if (!apiKey && pathname.startsWith('/v1/session/') && cookie(req, SESSION_COOKIE)) throw new BatonError('forbidden', 'a dashboard session holds no session claim: sign with your own key (R-BTN-372)');
       if (!apiKey) throw new BatonError('unauthenticated', 'sign with an administrator or owner key, or send its API key as a bearer (R-BTN-13, R-BTN-159)');
       return forward(req, to, { 'X-Baton-Api-Key': apiKey });
     });

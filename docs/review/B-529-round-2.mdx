@@ -1,0 +1,12 @@
+---
+title: B-529 review round 2
+description: Sibling CI scheduling after a merge preflight suspends.
+---
+
+[Round 2](https://github.com/immediately-run/baton/pull/871#pullrequestreview-6316901727)
+reviewed `fce47f7e7a9b03864ae4f9989d10da8c0ed457c9`. Verdict: changes.
+
+- [Blocking: an adjudicated merge was offered again on pending or red sibling CI](https://github.com/immediately-run/baton/pull/871#discussion_r4901778274).
+  Fixed: sync waits on CI for pending or absent checks and replaces the merge offer with `fix`
+  for red, without recording another arrival. If CI retries before a fix runs, sync moves back
+  to the merge continuation. S-BTN-230 covers the suspension and the actual queue updates.

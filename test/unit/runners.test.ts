@@ -292,7 +292,7 @@ describe('messages (§9)', () => {
 
   it('a release names an item and a §6.5 reason; anything else is refused', async () => {
     const { id } = await register('vm-a');
-    const bad = await owner('/v1/ui/messages', { to_runner_id: id, kind: 'release', payload: { ticket_id: 'docs:R3-9001', reason: 'because' } });
+    const bad = await owner('/v1/ui/messages', { to_runner_id: id, kind: 'release', confirm: true, payload: { ticket_id: 'docs:R3-9001', reason: 'because' } });
     expect([bad.status, await code(bad)]).toEqual([400, 'invalid-params']);
     expect((await owner('/v1/ui/messages', { to_runner_id: id, kind: 'release', confirm: true, payload: { ticket_id: 'docs:R3-9001', reason: 'owner-cancel' } })).status).toBe(403);
   });
@@ -470,7 +470,7 @@ describe('R-BTN-48: the courses a heartbeat declares', () => {
     const { id, first } = await register('vm-a', { courses: [] });
     expect(first.stale_courses).toEqual([{ repository: 'docs', arena: 'docs', course: 'roadmap-pr', version: null, min_runner_version: 3,
       class: 'incompatible', reason: 'stale-skills' }]);
-    const state = (await stateView()) as { needs_you: { stale_skills: { id: number; course_id: string | null }[] } };
-    expect(state.needs_you.stale_skills).toEqual([expect.objectContaining({ id, course_id: null })]);
+    const state = (await stateView()) as { diagnostics: { stale_skills: { id: number; course_id: string | null }[] } };
+    expect(state.diagnostics.stale_skills).toEqual([expect.objectContaining({ id, course_id: null })]);
   });
 });

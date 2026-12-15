@@ -52,6 +52,23 @@ function repo(files: Record<string, string>, settings: Record<string, unknown> =
 const lines = (r: { findings: { path: string; message: string }[] }) => r.findings.map((f) => `${f.path}: ${f.message}`);
 
 describe('checkTickets: a clean repository', () => {
+  it('advises on proposal stubs cited by live tickets without making a finding', async () => {
+    const dir = repo({
+      'spec/BATON_SPEC/05-courses.md': [
+        '- **R-BTN-124 (planning).** `status: specified B-13` Not built: see',
+        '  [courses](../proposals/courses.md#planning).',
+        '- **R-BTN-131 (standard courses).** `status: partly` The CLI ships them.',
+        '  A separate option is in [the proposal](../proposals/courses.md).',
+      ].join('\n'),
+      'tickets/A-1.md': ticket('id: A-1', '**Spec:** R-BTN-131 and\nR-BTN-124\n\nText.'),
+      'tickets/A-2.md': ticket('id: A-2', '**Spec:** R-BTN-131\n\nBody cites R-BTN-124.'),
+      'tickets/A-3.md': ticket('id: A-3\nstatus: done', '**Spec:** R-BTN-124'),
+    });
+    const r = await checkTickets(dir);
+    expect(r.findings).toEqual([]);
+    expect(r.notes).toEqual(['tickets/A-1.md: R-BTN-124 is a proposal stub; see spec/proposals/courses.md']);
+  });
+
   it('S-BTN-189: uses the Dibber store and leaves its Depends on line to Dibber', async () => {
     const dir = repo({
       'roadmap/A-1.md': ticket('id: A-1', '**Depends on:** A-2\n'),
@@ -201,6 +218,7 @@ describe('checkTickets: dependencies', () => {
     writeFileSync(join(dir, '.dibber/config.json'), JSON.stringify({ store: 'tickets', prefix: 'A' }));
     copyFileSync(new URL('../../package.json', import.meta.url), join(dir, 'package.json'));
     symlinkSync(fileURLToPath(new URL('../../cli', import.meta.url)), join(dir, 'cli'), 'dir');
+    symlinkSync(fileURLToPath(new URL('../../scripts', import.meta.url)), join(dir, 'scripts'), 'dir');
     expect(lines(await checkTickets(dir))).toEqual([]);
     const check = () => spawnSync('npm', ['run', 'check:tickets'], { cwd: dir, encoding: 'utf8', timeout: 30_000 });
     const invalid = check();
@@ -860,7 +878,7 @@ const { rules } = ruleStatuses([
 ].join('\n'));
 const open = new Set(['B-140', 'B-141', 'B-267', 'B-45']);
 const check = (text: string, facts: { id?: string; deps?: string[]; hasNeeds?: boolean } = {}) =>
-  filingWarnings(text, { id: facts.id ?? 'B-45', declared: new Set(facts.deps), hasNeeds: facts.hasNeeds ?? false }, open, rules);
+  filingWarnings(text, facts.hasNeeds ?? false, { filing: { id: facts.id ?? 'B-45', declared: new Set(facts.deps), live: open, rules } });
 
 // Relevant excerpts of B-267 as filed (cf9b85d6) and B-45 as first numbered (9469d4d3).
 const merge = [
@@ -908,6 +926,9 @@ describe('S-BTN-172 filing warnings', () => {
   it('counts top-level exit items and follows wrapped criteria but not fenced examples', () => {
     const six = '### Exit criteria\n1. First\n   - detail\n2. Second\n3. Third\n4. Fourth\n5. Fifth\n6. Sixth';
     expect(check(`${six}\n\n~~~md\n7. The owner must sign\n~~~`)).toEqual([]);
+    expect(check(`${six}\n\nThe owner\nruns the query on production.`)).toEqual([
+      expect.stringContaining('exit criterion "The owner runs the query on production.":'),
+    ]);
     expect(check(`${six}\n7. The\n   owner must verify the live result`)).toEqual([
       expect.stringContaining('Exit criteria: 7 criteria'),
       expect.stringContaining('exit criterion "The owner must verify the live result": “The owner must”'),
@@ -939,5 +960,35 @@ describe('S-BTN-172 filing warnings', () => {
     expect(check(ticketWith(first.replace('test arena', 'production arena')))).toEqual([
       expect.stringContaining('exit criterion "Verify with a live token \\u2014 in the production arena.":'),
     ]);
+  });
+
+  it('answers only the plan step that was acknowledged, even when steps share the same cue', () => {
+    const preview = 'Test the live preview locally.';
+    const deploy = 'Verify deployment on the live service.';
+    const plan = `### What to build\n\n1. ${preview}\n2. ${deploy}`;
+    expect(check(plan)).toEqual([
+      expect.stringContaining(`plan step "${preview}":`),
+      expect.stringContaining(`plan step "${deploy}":`),
+    ]);
+    const answer = `**Not needed:** plan step "${preview}" — The preview is a local fixture.`;
+    expect(check(`### What to build\n\n1. ${deploy}\n2. Test the live\n   preview locally.\n\n${answer}`)).toEqual([
+      expect.stringContaining(`plan step "${deploy}":`),
+    ]);
+  });
+
+  it('keeps nested plan steps independently answerable without counting them as top-level items', () => {
+    const preview = 'Test the live preview locally.';
+    const production = 'The owner runs the query on production.';
+    const plan = [
+      '### What to build', '',
+      `1. ${preview}`,
+      '    - The owner runs',
+      '      the query on production.',
+      '    1. Save the result.',
+      '2. Second', '3. Third', '4. Fourth', '5. Fifth', '6. Sixth',
+    ].join('\n');
+    const nested = expect.stringContaining(`plan step "${production}":`);
+    expect(check(plan)).toEqual([expect.stringContaining(`plan step "${preview}":`), nested]);
+    expect(check(`${plan}\n\n**Not needed:** plan step "${preview}" — The preview is a local fixture.`)).toEqual([nested]);
   });
 });

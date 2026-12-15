@@ -27,8 +27,9 @@ import { ownRepositoryId } from './remote-slug';
 import { joinParts, SPEC_DIR, specParts } from '../../scripts/lib/specParts.mjs';
 import { ruleStatuses } from '../../scripts/spec-ledger.mjs';
 import { filingWarnings, ticketProse } from './tickets-filing';
-import { atOrAbove, filedDate, filingDate, firstCommits, historyEntries, isShallow, missingSections, rulesConfig, sectionGaps, sectionHint, sectionsDate, sectionsExempt, sectionsFromId, sectionsSince, staleRules, staleSummary, type RulesConfig, type StaleRule } from './tickets-rules';
+import { atOrAbove, filedDate, filingDate, firstCommits, historyEntries, isShallow, missingSections, proposalRuleLinks, proposalRuleNotes, rulesConfig, sectionGaps, sectionHint, sectionsDate, sectionsExempt, sectionsFromId, sectionsSince, staleRules, staleSummary, type RulesConfig, type StaleRule } from './tickets-rules';
 import { parseFrontmatter, ticketsMarkdown, type MarkdownFile, type MarkdownSettings, type TicketsResult } from './tickets-markdown';
+import { checkGitAnswer } from './git-answer';
 
 /** The ids a `**Depends on:**` line may name, as prose writes them (B-111, round 1): an
  *  id-shaped token — a prefix and a number, `B-2`, `R3-1205`, `R-BTN-83` — which the board
@@ -110,7 +111,7 @@ export interface TicketsCheckResult {
   notes?: string[];
 }
 
-/** `.baton/baton.json`'s `check` settings (B-111): the ticket check's, all off by default. */
+/** `.baton/baton.json`'s `check` settings (B-111). */
 export interface CheckSettings {
   /** Compare each markdown ticket's `**Depends on:**` body line with its `depends_on`
    *  (`check: {depends_line: true}`). Off, no line is read. */
@@ -127,6 +128,8 @@ export interface CheckSettings {
   /** Where the amendments are and the rule ids they name, for the stale-rule report:
    *  `{history: "spec/BATON_SPEC_HISTORY.md", prefix: "R-BTN"}` unless set. No file, no report. */
   rules?: Partial<RulesConfig>;
+  /** Replace the default owner-only phrases used in outside-need advice (B-589). */
+  owner_only_phrases?: string[];
 }
 
 interface DibberFinding { rule: string; file: string; message: string }
@@ -177,7 +180,7 @@ function dibberDuplicateFiles(errors: DibberFinding[], id: string): Set<string> 
  *  children's `blocked_by`, never into a `depends_on` a rule order could wait on, so a parent
  *  cycle is not one the board holds. A cycle finding names the first ticket's file. The check
  *  reads; it never writes. `settings` overrides the file's, as `readBoard`'s caller does. */
-export async function checkTickets(root: string, settings: MarkdownSettings = {}, check: CheckSettings = {}, opts: { today?: string; boardDone?: () => Promise<ReadonlySet<string>>; filingId?: string } = {}): Promise<TicketsCheckResult> {
+export async function checkTickets(root: string, settings: MarkdownSettings = {}, check: CheckSettings = {}, opts: { today?: string; boardDone?: () => Promise<ReadonlySet<string>>; filingId?: string; stagedAnswers?: boolean } = {}): Promise<TicketsCheckResult> {
   const findings: TicketFinding[] = [];
   const settingsPath = join(root, '.baton', 'baton.json');
   if (!existsSync(settingsPath)) throw new Error(`${root} has no .baton/baton.json — run \`baton repo init\` first`);
@@ -203,6 +206,7 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
   const ownSource = existsSync(own);
   const markdown = !ownSource;
   let markdownWaits = markdown;
+  let markdownAnswers = markdown;
   let dibberManaged = false;
   const useDibberStore = () => {
     const config = readDibberConfig(root);
@@ -218,9 +222,10 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
   const repoPath = (...path: string[]) => relative(root, join(root, ...path)).split(sep).join('/');
   try {
     if (ownSource) {
-      const mod = (await import(`${pathToFileURL(own).href}?at=${headOf(root)}`)) as { default?: { tickets?: (ctx: unknown) => Promise<TicketsResult>; markdownWaits?: unknown; dibberStore?: unknown } };
+      const mod = (await import(`${pathToFileURL(own).href}?at=${headOf(root)}`)) as { default?: { tickets?: (ctx: unknown) => Promise<TicketsResult>; markdownWaits?: unknown; markdownAnswers?: unknown; versions?: unknown; dibberStore?: unknown } };
       if (typeof mod.default?.tickets !== 'function') throw new Error('.baton/tickets.mjs default-exports no tickets(ctx)');
       markdownWaits = mod.default.markdownWaits === true;
+      markdownAnswers = mod.default.markdownAnswers === true && mod.default.versions === 'pinned';
       if (mod.default.dibberStore === true) useDibberStore();
       result = await mod.default.tickets(ctx);
     } else {
@@ -317,6 +322,11 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
   // repository's own id spelled qualified is the local id's own (§3.1), checked as one.
   for (const t of live) {
     const at = typeof t.path === 'string' ? t.path : (used.items ?? 'tickets');
+    if (markdownAnswers && t.path) try {
+      checkGitAnswer(root, t.id, t.path, t.course?.answer, opts.stagedAnswers === true);
+    } catch (error) {
+      add({ path: at, message: `answer: ${(error as Error).message}` });
+    }
     for (const [field, ids] of Object.entries(dependencyFields(t))) for (const dep of ids) {
       const local = selfAsLocal(dep);
       if (local.includes(':') || known.has(local)) continue;
@@ -373,6 +383,7 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
   const stale: NonNullable<TicketsCheckResult['stale']> = [];
   const undetermined: string[] = [];
   const notes: string[] = [];
+  const proposalLinks = proposalRuleLinks(root);
   let filing: { ticket: typeof live[number]; path: string; text: string } | undefined;
   for (const t of live) {
     // A pathless ticket (a tracker source's) has no file to read: the sections and stale-rule
@@ -380,7 +391,13 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
     if (typeof t.path !== 'string' || !/\.mdx?$/i.test(t.path) || !existsSync(join(root, t.path))) continue;
     const text = readFileSync(join(root, t.path), 'utf8');
     if (t.id === filingId) filing = { ticket: t, path: t.path, text };
+    if (filingId == null || t.id === filingId) {
+      for (const note of proposalRuleNotes(text, proposalLinks)) notes.push(`${t.path}: ${note}`);
+    }
     if (filingId == null) {
+      for (const warning of filingWarnings(text, Boolean(t.outside_needs?.length), { ownerOnlyPhrases: check.owner_only_phrases })) {
+        notes.push(`${t.path}: ${warning}`);
+      }
       const declared = new Set(declaredIds(t));
       const cited = new Set([...prosePrerequisites(text)].map(selfAsLocal));
       for (const id of cited) {
@@ -437,8 +454,11 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
       notes.push(`${path}: filing rule-status advice unavailable (${(e as Error).message}; not a finding)`);
     }
     const open = boardDone ? new Set([...liveIds].filter((id) => !boardDone.has(id))) : liveIds;
-    const facts = { id: ticket.id, hasNeeds: Boolean(ticket.outside_needs?.length), declared: new Set((ticket.depends_on ?? []).map(selfAsLocal)) };
-    for (const warning of filingWarnings(text, facts, open, statuses)) notes.push(`${path}: ${warning}`);
+    const declared = new Set((ticket.depends_on ?? []).map(selfAsLocal));
+    for (const warning of filingWarnings(text, Boolean(ticket.outside_needs?.length), {
+      ownerOnlyPhrases: check.owner_only_phrases,
+      filing: { id: ticket.id, declared, live: open, rules: statuses },
+    })) notes.push(`${path}: ${warning}`);
   }
   if (entries.length && shallow) notes.push('baton tickets check: a shallow clone — the stale-rule report is skipped, since its dates need the whole history (`git fetch --unshallow` to read it; never a finding)');
   if (undetermined.length) notes.push(`baton tickets check: ${undetermined.length} ticket(s) lacking ### Trust or ### Invariants, with no _filed line and a first commit this shallow clone does not show, not judged against check.sections_since (${since})${fromId ? ` — each below check.sections_from_id (${check.sections_from_id})` : ''}: ${undetermined.join(', ')}`);
@@ -469,7 +489,7 @@ function headOf(root: string): string {
  *  stdout, then a count, so a CI log holds both; exit 1 with findings, 0 without. `--quiet` keeps
  *  stdout for the exit code alone. An unreadable root or a `.baton/baton.json` that is not JSON
  *  throws, which the CLI prints as `baton: …` and exits 2 on. */
-export async function checkTicketsMain(argv: string[], io: { log?: (l: string) => void; boardDone?: () => Promise<ReadonlySet<string>>; filingId?: string } = {}): Promise<number> {
+export async function checkTicketsMain(argv: string[], io: { log?: (l: string) => void; boardDone?: () => Promise<ReadonlySet<string>>; filingId?: string; stagedAnswers?: boolean } = {}): Promise<number> {
   const log = io.log ?? ((l: string) => process.stdout.write(`${l}\n`));
   let root = process.env.BATON_HOME ?? process.cwd();
   let quiet = false;
@@ -494,7 +514,7 @@ export async function checkTicketsMain(argv: string[], io: { log?: (l: string) =
       throw new Error(`.baton/baton.json is not JSON: ${(e as Error).message.split('\n')[0]}`);
     }
   }
-  const { findings, counts, stale, notes } = await checkTickets(root, {}, check, { boardDone: quiet ? undefined : io.boardDone, filingId: io.filingId });
+  const { findings, counts, stale, notes } = await checkTickets(root, {}, check, { boardDone: quiet ? undefined : io.boardDone, filingId: io.filingId, stagedAnswers: io.stagedAnswers });
   if (!quiet) for (const f of findings) log(`${f.path}: ${f.message}`);
   if (!quiet) for (const l of [...staleLines(stale ?? []), ...(notes ?? [])]) log(l);
   if (findings.length) {

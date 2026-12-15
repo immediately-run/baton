@@ -19,7 +19,7 @@ const grants = {
   settings: {
     repository_id: 'docs', forge: 'github', web_base: 'https://github.com/example-org/docs',
     required_bars: JSON.stringify([{ course: 'course-a', leg: '*', except: ['leg-x'], tag_prefix: 'family:' }]),
-    retry: JSON.stringify({ backoff_ms: [60000], max_failed: 3 }), transcript_repos: null, unblocked_trigger: null, remind_after: 86400,
+    retry: JSON.stringify({ backoff: { first_s: 60, factor: 1, cap_s: 60 }, max_failed: 3 }), transcript_repos: null, unblocked_trigger: null, remind_after_s: 86400,
     scope_policy: 'report', runner_pushers: null, pushers: null, require_signed_control: 1,
     code_repos: [{ path: 'example-org/app', forge: 'github', host: 'github.com', repo_id: '1', owner_id: '2', web_base: 'https://github.com/example-org/app' }],
     a_setting_this_page_does_not_know: HOSTILE,
@@ -35,8 +35,8 @@ const grants = {
 
 const policy = {
   repository: 'docs', tenant: 't', version: 2, hash: 'h2h2h2h2h2h2h2h2h2h2h2h2h2h2h2h2', policy: { merge: { trusted: true }, note: HOSTILE },
-  guarantees: { 'no-runner-lands': true, 'independent-review': false, 'human-gates': true },
-  floors: [{ repository_id: 'docs', name: 'deploy', guarantees: ['no-runner-lands', 'independent-review'], remove_by: 'human', added_by: `owner:${FP}`, added_at: T }],
+  guarantees: { 'control-paths-human': true, 'independent-review': false, 'human-gates': true },
+  floors: ['control-paths-human', 'independent-review'],
   at: T, kid: 'k', signature: 'SIGNATURE-VALUE-XYZ',
 };
 const log = { versions: [
@@ -58,8 +58,8 @@ describe('the governance screens (B-200)', () => {
     expect([kv.version, kv['preset applied']]).toEqual(['2', 'protected']);
     // The guarantees are the read's: met or not, a floor where a floor lists it — none computed here.
     const items = [...container.querySelectorAll('.guarantees li')].map((li) => li.textContent);
-    expect(items).toEqual(['●no-runner-lands — met FLOOR', '○independent-review — not met FLOOR', '●human-gates — met']);
-    expect(tableText(container, 'Floors')[0].slice(0, 3)).toEqual(['deploy', 'no-runner-landsindependent-review', 'human']);
+    expect(items).toEqual(['●control-paths-human — met FLOOR', '○independent-review — not met FLOOR', '●human-gates — met']);
+    expect(tableText(container, 'Floors')).toEqual([['control-paths-human'], ['independent-review']]);
     // The document: pretty-printed text, a hostile value inside it text.
     const doc = container.querySelector('.doc-box pre') as HTMLElement;
     expect(doc.textContent).toBe(JSON.stringify(policy.policy, null, 2));
@@ -80,6 +80,16 @@ describe('the governance screens (B-200)', () => {
     expect(container.querySelectorAll('.guarantees li')).toHaveLength(3);
   });
 
+  it('/policy distinguishes a broken legacy floor from a floor in the policy document', async () => {
+    const legacy_floors = [{ name: 'protection-check', guarantees: ['no-runner-lands'], remove_by: 'human', broken_guarantees: ['no-runner-lands'] }];
+    mockFetch({ '/v1/repositories/docs/policy': { ...policy, legacy_floors }, '/v1/owner/docs/policy/log': log });
+    const { container } = renderWithShell(<PolicyScreen {...at('repository/policy')} />, { repos });
+    await screen.findByRole('table', { name: 'Legacy named floors' });
+    expect(tableText(container, 'Floors')).toEqual([['control-paths-human'], ['independent-review']]);
+    expect(tableText(container, 'Legacy named floors')).toEqual([['protection-check', 'no-runner-lands', 'Human-only key', 'Blocking claims no-runner-lands']]);
+    expect(cliLines(container)).toContain(COMMANDS.policyFloorLegacyRemove.line);
+  });
+
   it('/settings shows each owner setting with its meaning, and weight from repo.list', async () => {
     const { calls } = mockFetch({ [GRANTS]: grants });
     const { container } = renderWithShell(<RulesScreen {...at('repository/rules')} />, { repos });
@@ -87,11 +97,11 @@ describe('the governance screens (B-200)', () => {
     const rows = tableText(container, 'Owner settings');
     const byKey = Object.fromEntries(rows.map((r) => [r[0], r]));
     // The registry's columns and the required bars are drawn elsewhere, not among the settings.
-    expect(Object.keys(byKey).sort()).toEqual(['a_setting_this_page_does_not_know', 'code_repos', 'pushers', 'remind_after', 'require_signed_control', 'retry', 'runner_pushers', 'scope_policy', 'transcript_repos', 'unblocked_trigger']);
-    expect([byKey.remind_after[1], byKey.scope_policy[1], byKey.pushers[1], byKey.require_signed_control[1]]).toEqual(['86400', 'report', 'not set', '● yes']);
-    expect(byKey.remind_after[2]).toMatch(/waits for its decision/);
+    expect(Object.keys(byKey).sort()).toEqual(['a_setting_this_page_does_not_know', 'code_repos', 'pushers', 'remind_after_s', 'require_signed_control', 'retry', 'runner_pushers', 'scope_policy', 'transcript_repos', 'unblocked_trigger']);
+    expect([byKey.remind_after_s[1], byKey.scope_policy[1], byKey.pushers[1], byKey.require_signed_control[1]]).toEqual(['86400', 'report', 'not set', '● yes']);
+    expect(byKey.remind_after_s[2]).toMatch(/waits for its decision/);
     // A setting stored as JSON text is drawn as the blob it is, and a list as chips.
-    expect(byKey.retry[1]).toBe(JSON.stringify({ backoff_ms: [60000], max_failed: 3 }, null, 2));
+    expect(byKey.retry[1]).toBe(JSON.stringify({ backoff: { first_s: 60, factor: 1, cap_s: 60 }, max_failed: 3 }, null, 2));
     expect(byKey.code_repos[1]).toContain('"path": "example-org/app"');
     expect(byKey.a_setting_this_page_does_not_know.slice(1)).toEqual([HOSTILE, '—']);
     const kv = Object.fromEntries([...container.querySelectorAll('.kv-row')].map((r) => [r.querySelector('dt')?.textContent, r.querySelector('dd')?.textContent]));

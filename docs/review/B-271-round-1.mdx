@@ -1,0 +1,17 @@
+---
+title: B-271 review round 1
+description: Findings and disposition for the first review of the Quint retirement.
+---
+
+Reviewed [Baton #823](https://github.com/immediately-run/baton/pull/823) at `21ab9363`
+([review](https://github.com/immediately-run/baton/pull/823#pullrequestreview-6296667687)).
+Verdict: changes, with four blockers and two should-fix findings.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: the ticket checker cannot see the dated R-BTN-68 amendment](https://github.com/immediately-run/baton/pull/823#discussion_r4886140457) | The rule id now appears in the dated entry's bold title. The checker still reads only `spec/BATON_SPEC_HISTORY.md`; the leg cannot edit that shared aggregate. Canonical recording needs an owner-side spec change. |
+| [Blocking: preserve the pre-advance observation regression](https://github.com/immediately-run/baton/pull/823#discussion_r4886140474) | S-BTN-34 reserves an observation before advancing, then posts a backward placement and checks that the holder is neither flagged nor released. |
+| [Blocking: strike the re-stamping instructions](https://github.com/immediately-run/baton/pull/823#discussion_r4886140485) | Struck the tooling steps in B-68 and archived B-49, retaining the non-model work and Status notes. |
+| [Blocking: do not claim the load test proves the envelope](https://github.com/immediately-run/baton/pull/823#discussion_r4886140497) | R-BTN-87 now says the test checks the envelope against the stated workload and budgets. |
+| [Should-fix: keep B-72 and B-48 executable](https://github.com/immediately-run/baton/pull/823#discussion_r4886140504) | Repointed B-72 to retired-id cleanup in code and tests, and struck B-48's batching, reporting and recorder tests. Hosted measurements remain. |
+| [Should-fix: include the marked impact checklist](https://github.com/immediately-run/baton/pull/823#discussion_r4886140512) | The PR body records the scan and separates obsolete model requirements from current checks and unrelated provenance. |

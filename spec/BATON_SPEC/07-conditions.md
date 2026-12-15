@@ -15,9 +15,9 @@ cancellation, the outbox and the `ticket.changed` leg event.
 Not built either, each a design its rule below still states:
 
 - `reraised` (R-BTN-163): a recurrence is recorded as a new entry.
-- The per-leg `retry` policy, its `exhausted` leg, `backoff_s` and its jitter, and the `retry`
+- The per-leg `retry` policy, its `exhausted` leg, `backoff`, and the `retry`
   prerequisite with `baton leg why` (R-BTN-122). The one policy is the owners' `retry` setting,
-  `{backoff_ms: [<ms>…], max_failed}`: a list of backoffs and the failed attempt that holds.
+  `{backoff: {first_s, factor, cap_s}, max_failed}`: the arena backoff and the failed attempt that holds.
 
 Built and retiring, each noted where it is stated: `hitl` and a course's `suspend` declarations
 (R-BTN-160, B-564); the dependency suspension and `baton.dependency` (R-BTN-71, R-BTN-163,
@@ -25,7 +25,7 @@ B-564); the ends `released:provider-exhausted` and `released:provider-suspended`
 
 ### 7.1 Raising a condition
 
-- **R-BTN-160 (conditions: typed, declared, raised by any leg).** `status: partly B-55 B-523 B-564 B-328`
+- **R-BTN-160 (conditions: typed, declared, raised by any leg).** `status: partly B-55 B-523 B-564`
   - **Type.** A condition is a typed event that a running leg raises. Its type matches
     `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*$` and is at most 64 characters long. The dots form a
     hierarchy: `warning.flaky-test` is a `warning`, so a declaration for `warning` covers it.
@@ -170,7 +170,7 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
 
 ### 7.3 Needs you and Baton's own conditions
 
-- **R-BTN-163 (Needs you: open conditions, waiting people, and core's own).** `status: partly B-56 B-57 B-195 B-352 B-524 B-543 B-564`
+- **R-BTN-163 (Needs you: open conditions, waiting people, and core's own).** `status: partly B-56 B-57 B-195 B-352 B-524 B-543 B-564 B-487`
   - **Needs you**, which the dashboard's Conditions screen draws (§11.4), lists, until each
     closes:
     - every open condition, with its type, restarts, default, detail and `url`;
@@ -181,7 +181,7 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
   - **A wait reaches a person through its stuck end.** A ticket that waits on another (R-BTN-370)
     is no Needs-you entry for that wait (R-BTN-120's `baton.prerequisite-*` aside): its block
     shows it blocked on its target. A ticket's **entries** here are its open conditions and its
-    queued person's legs; the read's listings (§14) neither count as entries nor carry `waiting`.
+    queued person's legs. Arena notices belong to no ticket.
     A ticket is **stuck for a reason of its own** while it has a hold (R-BTN-12, any
     `hold_reason`) or an entry other than `baton.dependents-on-hold`; such a ticket is a **stuck
     end**, and a ticket is **stuck** while it is one or waits, through a chain R-BTN-370's walk
@@ -241,7 +241,9 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
     - **Every other core condition** is a `notify` condition `baton.<sub>`, where `<sub>` is the
       reason the rule that raises it names. Every rule that raises one names it; nothing else
       lists them.
-      - It carries a `detail` of identifiers and numbers only (§12.3).
+      - It carries a `detail` of identifiers and numbers only (§12.3). Arena notices have a
+        null `ticket_id`. The upgrade backfills standing causes, with age-based capability
+        notices raised by the first eligible alarm.
       - It closes when its cause ends, including the queue-health advisory (R-BTN-79). One raised within an hour of an earlier one of the same
         `(type, ticket, ref)` closing is the same entry, its `detail` counting the raises
         (`reraised`).
@@ -260,23 +262,142 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
     finds the id among the session's arenas; otherwise it serves the shell, which shows
     sign-in to the signed-out and `not-found` for no such id and for another arena's alike.
     Nothing in git is read for a `baton.*` condition, and Baton files no ticket for it.
-  - **Delivery runners.** How a person learns of an entry is a delivery runner's: any runner, or
+  - **Legacy delivery runners (until R-BTN-58's notifier cutover).** How a person learns of an entry is a delivery runner's: any runner, or
     a process with a key granted on the arena, that polls the list and sends each entry it
     has not yet sent by whatever channel it has, outside Baton. An `interact` entry is sent as its
-    ticket, leg and `url`, and nothing the leg wrote. Core names no channel and records no
-    delivery. The delivery poll for session capabilities (R-BTN-113) is
+    ticket, leg and `url`, and nothing the leg wrote. Core records delivery only from a notifier
+    (R-BTN-209). The delivery poll for session capabilities (R-BTN-113) is
     `GET …/conditions?open=1&type=interact`, which includes open interaction subtypes. Only a
     runner key explicitly authorized for delivery on that arena by its grant approver
     (R-BTN-188) gets the capabilities in this poll. Set `deliver_interactions: true` when
     writing the grant (R-BTN-58); `false` means no delivery authority. General reader access and
     runner-declared capabilities never authorize delivery. An arena with no delivery
     runner has the dashboard and the CLI. The proposed notifier takes delivery over
-    ([personal secrets](../proposals/personal-secrets.md#delivering)).
+    (R-BTN-209).
   - **Reading the list.** `GET /v1/repositories/{repository}/conditions` lists the arena's
     conditions, filtered by `open=1`, a `type` prefix and `ticket`, 100 per page with a cursor.
     Any key granted on the arena, an owner of it or an administrator may read it. The
     registry action is `condition.list`. `baton decision list` (R-BTN-127) prints what waits on a
     person; it marks nothing, and `--watch` asks once a minute.
+
+- **R-BTN-207 (verified channels and personal preferences).** `status: specified B-486`
+  A person administers their own channels and preferences (R-BTN-206).
+
+  Each channel kind says what the person supplies:
+
+  | Channel | The person supplies | Secret? | Sent with |
+  |---|---|---|---|
+  | ntfy, a public server | the topic | **yes**: knowing it is posting to it | nothing else |
+  | ntfy, with access control | the topic | no: an address | the notifier's write-only account |
+  | Slack | their Slack user id | no: an identifier | the team's bot token |
+  | Email | their address | no, but personal data | the team's SMTP |
+  | A personal webhook | its URL | **yes** | nothing else |
+
+  **Verification binds the destination in one arena.** The binding is the person, channel,
+  sending arena, current channel revision and, for a secret-backed channel, the version of the
+  live secret referenced by that revision in that arena (R-BTN-208). No live secret means no
+  binding for a secret-backed channel. A new channel starts unverified. Baton assigns a fresh
+  channel revision when its kind, destination identifier or secret reference changes, or when
+  the channel is deleted and recreated at the same id. That invalidates pending codes and
+  verification for that channel across arenas. Replacing or deleting the referenced secret
+  invalidates them only in that secret's arena; rewrapping the same bundle does not.
+
+  The arena's notifier mints a code — eight Crockford base32 characters, valid fifteen minutes —
+  registers its hash for the binding, and sends it only after Baton accepts the registration.
+  A stale binding or a second outstanding code for the same binding is refused `conflict`.
+  The person confirms with their SSH key, naming the arena and channel. Baton checks only that
+  person's challenge for the current binding in the named arena, with at most five tries per code,
+  and records success for that binding alone. The pending routes are in §14.
+
+  Notices and tests use only the current verified binding for the sending arena. A test request
+  names the arena and uses the test queue in R-BTN-209. Due work carries the binding to the
+  notifier. Before sending a queued notice or test, the notifier checks that the current
+  due projection still lists the work for the same binding.
+  If it fetches a secret, the fetched version must match the binding, in addition to the checks in
+  R-BTN-209. Stale work is dropped, never redirected to a replacement or another arena.
+
+  **A webhook is sent with care.** A notifier posts only to an `https` URL, resolves its host once,
+  refuses an address in a private, loopback or link-local network, connects only to the address it
+  checked, follows no redirect, and sends at most a
+  few requests a minute to one webhook. Verification sends on every channel, email included, are
+  limited the same way.
+
+  **Preferences.**
+
+  A person's own settings, plain text, self-serve: which events (interaction requests, person legs
+  waiting on them, their tickets closing, conditions on tickets they started) go to which channels,
+  and quiet hours. The CLI is R-BTN-127; a dashboard page is deferred. No one else edits them.
+
+- **R-BTN-209 (recipient resolution and notification delivery).** `status: specified B-487`
+  - **Recipient.** Resolve the ticket's assignee through verified linked identities (R-BTN-206),
+    only to a person on the repository's roster (R-BTN-66) or a person holding one of its owner
+    keys. Labels govern answers (R-BTN-204), not recipients. An assignee that cannot be resolved
+    to one of the repository's people gets no personal notification. A queued labelled person leg
+    on an unassigned ticket appears in Needs you (R-BTN-163) and yields no due event delivery:
+    neither a personal notification nor a shared-channel send. Other Needs-you entries with no
+    destination are shown rather than sent.
+  - **Teams.** A team pulls from Needs you or receives one notification on a shared channel;
+    a leg's label does not select a shared channel. Baton never fans an entry out by team
+    membership. This rule specifies no escalation.
+  - **Notifier.** An external process signs with an SSH runner key whose grant carries the
+    notifier duty explicitly authorized by the arena's approvers (R-BTN-58, R-BTN-188).
+    R-BTN-58 retires `deliver_interactions` without promoting any legacy grant to the duty.
+    The duty does not authorize leg claims. The notifier runs no legs,
+    sends no runner heartbeat, and keeps its key and provider credentials on a host that runs no
+    legs. General runner grants and declared capabilities grant no notifier access.
+    A delivery never answers a leg or closes the entry it notified (R-BTN-116).
+  - **Events.** Interaction requests, queued person legs and other open conditions use their
+    Needs-you entry ids (R-BTN-163); the condition-on-a-ticket-you-started preference matches only
+    when the resolved recipient is its recorded starter. A ticket-source closure (`done` or
+    `withdrawn`, not `dropped`; §4.4) also produces due work even without a Needs-you entry.
+    Baton records one closure id and the last observed assignee when the live ticket closes,
+    before discarding the live row. Repeated closed snapshots do not create more work; reopening
+    removes the old closure from due work, and closing again gets a new id. Historical closures
+    without a live-to-closed transition produce no work. Closure notices do not appear in Needs you.
+  - **One read, no cursor.** `GET /v1/needs-you?due=1` answers notification work from those
+    events across the arenas the notifier serves, resolving eligible recipients and preferences,
+    and projecting only current verified destination bindings in each event's arena (R-BTN-207).
+    Quiet hours defer work; no matching route means no send.
+    A current `told` attestation suppresses further sends to that person for that event in that
+    arena, not a later closure of the same ticket. A notifier keeps no cursor: it
+    reads, sends, attests, and reads again a minute later; a restart or a second notifier needs no
+    place carried over, and two that race may both send. The one thing it keeps on its host is the
+    highest version it has seen of each secret (R-BTN-208).
+  - **Test sends.** Baton gives each accepted test request a fresh id and stores it against the
+    current verified binding in the named arena (R-BTN-207). The due read lists pending tests
+    separately from events, with their request ids and bindings, only while the binding is current.
+    Test sends use the same send limits as notices.
+    After the provider accepts a test send, a currently authorized notifier for that arena
+    acknowledges that request id (§14). Baton atomically removes only the matching pending
+    request in the authenticated arena; acknowledging an absent id there is a no-op. Once
+    acknowledged, the test is absent from subsequent polls, including after notifier restart.
+    A failed send is not acknowledged and may retry while the binding is current.
+    Invalidated requests are discarded, never rebound. A race or crash
+    before Baton accepts the acknowledgement can result in a duplicate send. Test completion
+    changes neither channel verification nor any event's delivery attestations, retry state or
+    silent-notifier timing; tests do not themselves produce those attestations or conditions.
+  - **The notifier's word.** For each event it worked, a notifier attests `std:notified@1`
+    (R-BTN-110, R-BTN-181), using the event's id as `entry`. Needs you shows who was told for its
+    own entries.
+  - **A silent notifier is a condition.** Where the arena lists a notifier key, an event unattested
+    for 15 minutes after becoming due raises `baton.notifier-silent` on the arena. A recipient attested only
+    `unreachable` is due again after 15 minutes, then hourly, so a channel the person fixes is used;
+    Needs you shows them unreachable meanwhile for its own entries.
+  - **Channels awaiting verification** are read too, by the same notifier, only to send their codes;
+    nothing else is sent to them.
+
+  For a channel that needs a secret, the notifier also:
+
+  1. **Fetches** the person's sealed secret for that arena.
+  2. **Decrypts** it with its notifier key.
+  3. **Checks the signature** against the person's SSH keys as Baton lists them, and checks every
+     field: the instance and the arena are its own, the person is the recipient, the name is the
+     channel's, the purpose admits notifications, the bundle's hash is `inner_hash`, and the inner
+     version equals the outer one and is not lower than the highest it has recorded for that
+     person, repository and name, which it keeps on its host. A failed check drops the secret,
+     sends nothing on that channel, and for event delivery lists the person as `unreachable`.
+  4. **Sends**, with the team's channel credential where the channel needs one, and keeps the
+     plaintext in memory only for the send.
 
 ### 7.4 Retries
 
@@ -294,18 +415,23 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
   - **Policy.** A leg may carry a retry policy:
 
     ```json
-    "retry": {"max_attempts": 3, "backoff_s": 3600, "exhausted": "<leg>"}
+    "retry": {"max_attempts": 3, "backoff": {"first_s": 3600, "factor": 4, "cap_s": 14400}, "exhausted": "<leg>"}
     ```
 
-    `max_attempts` is how many failed attempts the leg gets before exhaustion; `backoff_s` how
+    `max_attempts` is how many failed attempts the leg gets before exhaustion; `backoff` sets how
     long after a failed attempt the leg is offered again; `exhausted`, optional, a leg leaving
     the same station that Baton queues instead of holding the ticket. A leg with no policy takes
     the arena's default policy. Whether a type is retried is its declaration's `retryable`
     (R-BTN-160) and the owners' floor; a leg that must not retry a type raises a non-retryable
     type of its own, or sets `max_attempts` 1. A leg that tries again inside its own run loops in
     its script; Baton counts nothing for it.
-  - **Backoff.** After a failed attempt, the leg's `retry_after` is now plus `backoff_s`,
-    multiplied by a uniform factor in [0.9, 1.1]. Until then the leg's `retry` prerequisite is
+  - **Backoff.** For step `n` starting at 1, the nominal delay is `min(cap_s, first_s * factor^(n-1))` seconds.
+    Retry waits multiply this delay by a uniform factor in [0.9, 1.1] and round to whole milliseconds.
+    A replay of the same decision uses the same sample. The arena retry setting accepts
+    endpoints from 60 to 2592000 seconds, including fractional seconds, `cap_s` at least
+    `first_s`, a finite positive `factor`, and
+    `max_failed` from 1 to 10. Its default is 3600 seconds, factor 4, cap 14400 seconds, and a hold
+    on the third failure. The leg's `retry_after` is now plus the computed delay. Until then the leg's `retry` prerequisite is
     unmet (R-BTN-120): a claim or `advance` into the leg is refused `backing-off` (§6.6), and
     `baton leg why` shows `attempt: <n> of <max>`. The alarm clears the block at `retry_after`,
     and `unblocked` follows (R-BTN-77). A backoff on one leg does not stop the ticket's other
@@ -341,8 +467,8 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
     present id, over the claims of every id it has had, as is its displaced leg's delay; its claims keep theirs. Owner actions, an answered retry decision among them, and non-retryable
     failures retain their normal handling.
   - **Runner admission.** A re-key (R-BTN-117) carries the key's fault state and open notice to
-    the new key. A first burst backs off the key for five minutes; a new burst
-    doubles that delay up to one hour. A qualifying window with no already attributed ends is
+    the new key. The admission backoff uses `first_s: 300`, `factor: 2`, `cap_s: 3600`,
+    with one step per new burst. A qualifying window with no already attributed ends is
     a new burst, as is one that meets the threshold on ends at or after the last admission
     deadline alone. Other qualifying ends are credited without extending the backoff. Until
     that deadline, new claims on the key are refused `runner-backing-off` with `until`;
@@ -350,15 +476,15 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
     resets its delay: the next qualifying end starts at five minutes again. Neither pending
     nor attributed ends leave the window on an outcome. The notices follow R-BTN-163.
   - **Owners' bounds.** The owners' `retry` setting, a Baton setting (R-BTN-66), bounds every
-    policy: `{max_attempts, backoff_s}`, a ceiling on the first and a floor under the second,
+    policy: a ceiling on `max_attempts` and a floor under the initial delay,
     applied field by field as the stricter of the course's policy and the owners' bound. The
     defaults, which an arena with no setting has:
 
     | Bound | Default |
     |---|---|
-    | default policy | `max_attempts` 3, `backoff_s` 3600 |
+    | default policy | the arena default above |
     | ceiling `max_attempts` | 10 |
-    | floor `backoff_s` | 60 |
+    | floor `first_s` | 60 |
     | floor types, never retried | core's `capability`, `spec`, `contract-input` |
 
     - `baton course test` warns where the bounds cut a course's policy back, and the course's
@@ -403,7 +529,7 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
     - The alarm queues the holder a `release` with reason `leg-timeout` and logs `leg-timeout`.
     - The runner aborts the leg at its next safe point, writes its hand-off and ends
       `released:leg-timeout`, a failed attempt (R-BTN-122).
-    - A delivered `leg-timeout` release left unacknowledged for 15 minutes is reaped by the
+    - A delivered `leg-timeout` release left unacknowledged for the §9.5 acknowledgment window is reaped by the
       alarm with a fence, actor `alarm:leg-timeout` (R-BTN-19), and counts as the `leg-timeout`
       end would.
   - The heartbeat response (§14) and the dashboard's claim row carry `deadline_at`.
@@ -417,7 +543,8 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
 
 ### 7.7 Cancellation
 
-- **R-BTN-168 (supersession, lifetime and the cancel leg).** `status: specified B-65` Not built. A ticket its source posts
+- **R-BTN-168 (supersession, lifetime and the cancel leg).** `status: specified B-65` Cancel
+  means withdrawing the ticket, not setting a hold (R-BTN-12). A ticket its source posts
   withdrawn closes `withdrawn` (R-BTN-74); Baton supersedes no ticket and queues no `cancel` leg.
   The validator accepts a `spawns` declaration's `"lifetime": "parent" | "station"` and nothing
   reads it. The design is in the [conditions proposal](../proposals/conditions.md).

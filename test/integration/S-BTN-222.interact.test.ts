@@ -56,7 +56,7 @@ async function readAs(key: TestKey, path: string) {
 
 const conditionRows = () => rows<{ id: number; type: string; disposition: string; severity: string; url: string | null; outcome: string; closed_how: string | null; leg: string; run_id: string }>(
   'SELECT id, type, disposition, severity, url, outcome, closed_how, leg, run_id FROM conditions ORDER BY id');
-const needsYou = () => withCore((core) => core.conditions.needsYou());
+const needsYou = () => withCore((core) => core.conditions.openEntries());
 
 beforeEach(async () => {
   await setClock(T0);
