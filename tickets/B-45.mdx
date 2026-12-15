@@ -3,7 +3,7 @@ title: "B-45 — tenancy seams: a tenant is a Baton named by its origin, served 
 id: B-45
 project: baton
 status: available
-updated: 2026-12-08
+updated: 2026-12-15
 repos:
   - immediately-run/baton
 tags:
@@ -15,6 +15,7 @@ owns: {}
 prs: []
 depends_on:
   - B-440
+  - B-423
 ---
 
 **Spec:** [BATON_SPEC §2.2](../spec/BATON_SPEC/02-deployments.md#sec-2-2) [R-BTN-135](../spec/BATON_SPEC/02-deployments.md#sec-2-2), [R-BTN-136](../spec/BATON_SPEC/02-deployments.md#sec-2-2) and [R-BTN-137](../spec/BATON_SPEC/02-deployments.md#sec-2-2), [§3.1](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1) [R-BTN-138](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1), [§2.3](../spec/BATON_SPEC/02-deployments.md#sec-2-3) (rate
@@ -186,3 +187,5 @@ _(2026-12-06: rules re-read: R-BTN-163)_
 _(2026-12-08: the [complexity review](../docs/review/2026-12-08-complexity-review.mdx)'s finding A4 (B-563): the courier is marked for removal: its routes, CLI, heartbeat field, policy role and the `runner_couriers` and `notices` tables go; the delivery runner's grant duty and the outbox stay, so the forge courier leaves item 4's clients. B-566 deletes the mirror once docs has cut over.)_
 
 _(2026-12-08: rules re-read: R-BTN-135)_
+
+_(2026-12-15: depends on B-423, on the owner's decision. Its implement leg of 2026-12-15 found the MCP half of S-BTN-111/G-BTN-130 and the active-credential snapshot coverage need B-423's MCP verifier and credential store; the runner could not record that as a dependency verdict because the ticket's work branch already exists (held, condition 1922). Retry once B-423 is done.)_

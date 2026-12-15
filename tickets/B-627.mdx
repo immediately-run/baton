@@ -1,0 +1,47 @@
+---
+id: B-627
+status: available
+topics: [baton, courses]
+owns: {}
+prs: []
+title: "B-627 — create-pr's adjudicate stub returns no `adjudication`, so an owner's `merge` can never pass it"
+depends_on: []
+order: 20
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: "When the owner answers `merge` on a `review-rounds-N` decision, create-pr's adjudicate leg runs its stub path and returns `{ reached: 'adjudicated', next: 'run-tests', suspend: true }` with no `adjudication` field. The close then refuses it as `error.contract-output` (\"the adjudication returned neither merge nor owner, got undefined\"). So the owner's `merge` answer can never take a ticket past adjudicate."
+updated: 2026-12-15
+---
+
+**Brief:** the owner, 2026-12-15, in bering's supervisor session: file a ticket for this bug. B-514 (#703) hit it on 2026-12-15 at 09:59 CET, after the owner answered `merge` on `review-rounds-9`; it is held on `baton.retries` (condition 1920) until this is fixed.
+
+### What happens now
+
+- `runAgent` in `src/defaults/stub-runtime.ts` (about line 382 on main) handles `create-pr`'s `adjudicate` leg: it reads the latest `review-rounds-N` answer, throws `error.blocked` unless it is `merge`, and returns `{ reached: 'adjudicated', next: 'run-tests', suspend: true }`.
+- The leg's close, `commentLine` in `src/defaults/pr-close.ts` (about line 76), requires `result.adjudication` to be `merge` or `owner`, and throws `error.contract-output` otherwise.
+- So the stub's own success is refused at close. The same code is on 168bb8007, 9716d3ee and main. Evidence: the leg archive `baton_B-514/adjudicate/r_01M9WEV12PQR4DZBBGH8CWN226` on bering, whose `run` call returned the result above and whose `close` call failed with "got undefined".
+
+### Plan
+
+1. Return `adjudication: 'merge'` with the stub's result on that path, so the close writes `<!-- baton:adjudicated merge -->`.
+2. A test that drives an owner `merge` on `review-rounds-N` through adjudicate's run and close, and checks the marker comment and the station (`adjudicated`, next `run-tests`).
+
+### Exit criteria
+
+- [ ] An owner's `merge` on a `review-rounds-N` decision takes the ticket to `adjudicated` with the marker comment, in a test.
+- [ ] `npm test` green; merged under the review gate.
+- [ ] After a runner with the fix is deployed, B-514's condition 1920 is retried and its adjudicate passes.
+
+### Trust
+
+Changes the output of one stub path to what its close already requires; adds no input.
+
+### Invariants
+
+- The close still refuses an adjudication that is neither `merge` nor `owner`.
+- The stub still refuses (`error.blocked`) when the latest `review-rounds-N` answer is not `merge`.
+
+## Status
+
+_filed 2026-12-15 by bering's supervisor session, on the owner's decision._
