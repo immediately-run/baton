@@ -1520,10 +1520,10 @@ export async function handoff() { return 'https://example.test/handoff'; }
       expect(said).not.toContain(lf);
       expect(said).not.toContain(crlf);
       expect(said.match(/the leg's close failed/g)?.length).toBe(3);
-      expect(lines.some((l) => l.endsWith('baton: handoff: normal diagnostic'))).toBe(true);
-      expect(lines.some((l) => l.endsWith('baton: handoff: handoff drain: ***'))).toBe(true);
-      expect(lines.some((l) => l.endsWith('baton: handoff: LF drain: ***'))).toBe(true);
-      expect(lines.some((l) => l.endsWith('baton: handoff: CRLF drain: ***'))).toBe(true);
+      // The stream holds an ambiguous CRLF tail until the next frame or the call's end.
+      expect(lines.flatMap((line) => /baton: handoff: (.*)$/.exec(line)?.[1] ?? [])).toEqual([
+        'normal diagnostic', 'handoff drain: ', '***', 'LF drain: ***', 'CRLF drain: ', '***',
+      ]);
     } finally {
       for (const [n, v] of saved) {
         if (v === undefined) delete process.env[n];

@@ -18,7 +18,7 @@ import { LEG_PROCESS, authStatus, type Brief, type ExecOptions, type Executor, t
 import { awaitKeptStop, SessionLifecycle, startObserved } from './lifecycle';
 import { HOST_CHECK_END, HOST_PLACEMENT_END, isPlacementFailure, type HostCheck } from './placement';
 import { LegChannel, channelPath, type ChannelAnswer, type ChannelRequest } from './channel';
-import { LEG_MASK_ENV, MIN_SECRET_BYTES, createLegMasker, failureDetail, maskLegOutput, maskStderrLine, maskedOutputsJson, namesASecret, refusalDetail, secretValues } from './mask';
+import { LEG_MASK_ENV, MIN_SECRET_BYTES, createLegMasker, failureDetail, maskLegOutput, maskedOutputsJson, namesASecret, refusalDetail, secretValues } from './mask';
 import { END_DETAIL_MAX, isFreeText } from '../core/text';
 import { checkEnd, isProtocolEntry, type CapabilityWithdrawal, type Output, type ScopeReport } from '../core/validate';
 import { checkedOutputs, checkMoveOutputs, decide, refusalKind, runNumber, settleRefusedEnd, shortWaitSpent, waitState } from './protocol';
@@ -636,47 +636,43 @@ export class ClaimRun {
     this.reviewTicketDir = undefined;
   }
 
-  /** R-BTN-144 (B-170): one leg's class 7 masked stream sink — the leg's `run` call's stderr. The
-   *  runner holds a literal's length back across writes, so a value split by a stream is still
-   *  one literal, and the sink writes to the runner's log, which is what a leg log reads
-   *  (R-BTN-128): the masked bytes are what leaves the runner. `release` is the call's end — the
-   *  wrapper's outcome line rides the stream's last writes, so what it held goes first. */
-  private legSink(secrets: readonly string[]): { onStderr: NonNullable<ExecOptions['onStderr']>; release: () => void } {
+  /** R-BTN-144: mask each wrapper's stderr across frames before it reaches the runner log. */
+  private legSink(secrets: readonly string[], call?: string): { onStderr: NonNullable<ExecOptions['onStderr']>; release: () => void } {
     const sink = createLegMasker(secrets, () => forgeFileSecrets(process.env));
+    const log = (out: string) => {
+      if (out === '') return;
+      if (call === undefined) this.o.log(out);
+      else for (const line of out.split('\n')) this.o.log(`baton: ${call}: ${line}`);
+    };
     return {
-      onStderr: (line, frame) => {
-        const out = sink.push(line, frame);
-        if (out !== '') this.o.log(out);
-      },
-      release: () => {
-        const out = sink.flush();
-        if (out !== '') this.o.log(out);
-      },
+      onStderr: (line, frame) => log(sink.push(line, frame)),
+      release: () => log(sink.flush()),
     };
   }
 
   /** One wrapper call (R-BTN-133) through the executor's `exec`: `node <wrapper> <call> <script>`,
    *  its arguments on stdin's first line, its outcome on stdout's last. `sink` is the leg's
    *  running stream sink (R-BTN-144, B-170), which the leg's `run` passes and the runner releases
-   *  at the call's end; every other call's stderr is the verbose drain, masked of classes 5 and
-   *  6 and of the leg's class 7 set — those calls run in the leg's session, with the same
-   *  environment its literals came from. */
+   *  at the call's end. The verbose drain owns a separate sink for each other call. */
   private wrapperCall(h: Handle, call: string, script: string, args: unknown[], timeout_s?: number, sink?: () => ReturnType<ClaimRun['legSink']>, cwd = this.checkout): Running {
-    const leg = sink?.();
-    // R-BTN-144 (S-BTN-119): the call's slot and its class 7 set are bound here, as the call
-    // starts, not re-read as each line arrives: a set assigned or replaced while the
-    // call streams (the slot's next leg) never masks this call's lines.
-    const secrets = this.legSecrets;
-    return this.executor.exec(h, ['node', LEG_PROCESS, call, script], {
-      cwd, stdin: `${JSON.stringify(args)}\n`, ...(timeout_s ? { timeout_s } : {}),
-      // R-BTN-144: what a leg's stderr carries leaves masked — class 5 and class 6 by the shared
-      // pattern, the leg's own class 7 set with it while its run streams, and by the drain after.
-      // B-108: a drained line is leg activity either way — the beat's liveness line counts it.
-      onStderr: leg ? (l, frame) => { this.legLineAt = this.o.now(); leg.onStderr(l, frame); } : this.o.verbose ? (l, frame) => {
-        this.legLineAt = this.o.now();
-        this.o.log(maskStderrLine(`baton: ${call}: ${l}`, frame, [...secrets, ...forgeFileSecrets(process.env)]));
-      } : undefined,
-    });
+    // Bind this call's literals now, not when the next leg may already own the slot.
+    const drain = !sink && this.o.verbose ? this.legSink(this.legSecrets, call) : undefined;
+    const stderr = sink?.() ?? drain;
+    try {
+      const running = this.executor.exec(h, ['node', LEG_PROCESS, call, script], {
+        cwd, stdin: `${JSON.stringify(args)}\n`, ...(timeout_s ? { timeout_s } : {}),
+        // B-108: count raw lines as activity even if the masker holds them back.
+        onStderr: stderr ? (line, frame) => { this.legLineAt = this.o.now(); stderr.onStderr(line, frame); } : undefined,
+      });
+      return drain ? {
+        result: running.result.finally(drain.release),
+        write: (line) => running.write(line),
+        kill: () => running.kill(),
+      } : running;
+    } catch (e) {
+      drain?.release();
+      throw e;
+    }
   }
 
   /** The course a claim runs (B-103, §11's claim answer): the one its answer names — `course_id`, the ticket's

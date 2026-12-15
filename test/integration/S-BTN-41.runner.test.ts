@@ -192,6 +192,8 @@ describe('S-BTN-41 the runner', () => {
   it('S-BTN-439: keeps Baton auth out of children and masks the key file and runner secret', async () => {
     const bearer = `bak_${'a'.repeat(16)}_${'b'.repeat(64)}`;
     const material = `  ${bearer}  `; // The prefix masker alone would leave the spaces.
+    const inline = 'synthetic-inline-first\nsynthetic-inline-second';
+    const keyBlock = '-----BEGIN OPENSSH PRIVATE KEY-----\nsynthetic-key-body\n-----END OPENSSH PRIVATE KEY-----';
     const keyFile = join(home.root, 'key');
     writeFileSync(keyFile, material, { mode: 0o600 });
     const state = join(home.dir, '.cache', 'immediately-run', 'baton', 'credentials-test.json');
@@ -201,16 +203,21 @@ describe('S-BTN-41 the runner', () => {
     const envCheck = `JSON.stringify(${JSON.stringify(names)}.filter((name) => Object.hasOwn(process.env, name)))`;
     writeFileSync(config, JSON.stringify({ capabilities: [{ name: 'agent-venue', check: [process.execPath, '-e',
       `require('node:fs').writeFileSync(${JSON.stringify(hostProbe)}, ${envCheck})`] }] }));
-    home.leg('build', `
+    home.write('.baton/courses/relay/legs/build.mjs', legFile(`
       console.error('leg-env=' + ${envCheck});
       console.error('file=[' + readFileSync(${JSON.stringify(keyFile)}, 'utf8') + ']');
       console.error('secret=[' + JSON.parse(readFileSync(${JSON.stringify(state)}, 'utf8')).secret + ']');
       return { suspend: true, reached: 'built' };
-    `);
+    `).replace('export async function close(ctx, result) {', `export async function close(ctx, result) {
+      console.error(${JSON.stringify(keyBlock)});
+      console.error('close diagnostic');`
+    ).replace('export async function handoff(ctx) {', `export async function handoff(ctx) {
+      console.error('inline=[' + ${JSON.stringify(inline)} + ']');
+      console.error('handoff diagnostic');`));
     home.commit();
     await home.post({ 'T-1': placed('filed', [], [['build', 'ready']]) });
     vi.stubEnv('BATON_PARENT', undefined);
-    vi.stubEnv('BATON_KEY', 'unused-test-inline-key');
+    vi.stubEnv('BATON_KEY', inline);
     vi.stubEnv('BATON_KEY_FILE', keyFile);
     vi.stubEnv('BATON_TOKEN', 'unused-test-token');
     vi.stubEnv('HOME', home.dir);
@@ -220,7 +227,7 @@ describe('S-BTN-41 the runner', () => {
     const drain = () => process.listeners('SIGTERM').find((handler) => !handlers.has(handler));
     const running = runMain([
       '--home', home.dir, '--hostname', 'vm-a', '--session', 'credentials-test', '--url', ORIGIN,
-      '--repository', 'docs', '--follow-course-branch', '--config', config, '--beat-every-ms', '50',
+      '--repository', 'docs', '--follow-course-branch', '--config', config, '--beat-every-ms', '50', '--verbose',
     ], { log: (line) => logs.push(line), transport: async (req) => {
       if (req.headers.get('Authorization') !== `Bearer ${bearer}`) return new Response(null, { status: 401 });
       requests.push({ path: new URL(req.url).pathname, secret: req.headers.get('X-Runner-Secret') });
@@ -242,6 +249,13 @@ describe('S-BTN-41 the runner', () => {
       expect(output).toContain('secret=[***]');
       expect(output).not.toContain(bearer);
       expect(output).not.toContain(secret);
+      expect(output).toContain('baton: close: ***');
+      expect(output).toContain('baton: close: close diagnostic');
+      expect(output).toContain('baton: handoff: inline=[');
+      expect(output).toContain('baton: handoff: ***]');
+      expect(output).toContain('baton: handoff: handoff diagnostic');
+      expect(output).not.toContain('synthetic-key-body');
+      for (const fragment of inline.split('\n')) expect(output).not.toContain(fragment);
     } finally {
       drain()?.('SIGTERM');
       try { expect(await running).toEqual({ code: 0 }); } finally { vi.unstubAllEnvs(); }
