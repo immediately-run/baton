@@ -1888,7 +1888,8 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       const file = join(dir, 'implement.mjs');
       await writeStub(builtIn('create-pr')!, 'implement', file);
       const stub = await load(file);
-      const ctx = { checkout, ticket: { id: 'A-1' }, leg: 'implement', snapshot: { sha }, claim: { station: 'filed' }, can_interact: false };
+      const ctx = { checkout, ticket: { id: 'A-1' }, leg: 'implement', snapshot: { sha }, claim: { station: 'filed' }, can_interact: false,
+        forge_home: { forge: 'git', path: 'example/test', webBase: null } };
       const line = 'propose-need {"entry":"person:Sign the form","reason":"A signed form is required"}';
       const print = (text: string) => writeFileSync(agent, `console.log(${JSON.stringify(text)})\n`);
       print(line);
