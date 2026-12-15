@@ -1907,7 +1907,8 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       await expect(stub.run({ ...ctx, sourced_course: true, graph: builtIn('create-pr')!.course }))
         .rejects.toMatchObject({ type: 'error.needs-person' });
       writeFileSync(agent, `import { readFileSync } from 'node:fs';
-if (readFileSync(process.env.BATON_INSTRUCTIONS, 'utf8').includes('This run is unattended')) throw new Error('Advertised for incompatible graph');
+const path = process.env.BATON_INSTRUCTIONS;
+if (path && readFileSync(path, 'utf8').includes('This run is unattended')) throw new Error('Advertised for incompatible graph');
 console.log(${JSON.stringify(line)});\n`);
       await expect(stub.run({ ...ctx, snapshot: { sha: old }, course_sha: sha })).rejects.toMatchObject({ type: 'error.contract-output' });
       await expect(stub.run({ ...ctx, course_sha: old })).rejects.toMatchObject({ type: 'error.contract-output' });
