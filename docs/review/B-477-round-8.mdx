@@ -1,0 +1,12 @@
+---
+title: B-477 review round 8
+description: Findings on the host-flaky schema binding and conditional hand-off context.
+---
+
+[Round 8](https://github.com/immediately-run/baton/pull/680#pullrequestreview-6232871038)
+reviewed `110a93f8a8587708ca851bd73979bdcee767d58a` and returned changes.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: an aliased host-flaky schema import bypasses protocol lint](https://github.com/immediately-run/baton/pull/680#discussion_r4834778398) | Fixed. Lint derives the binding names from the shared standard schema exports. The real runtime lint fixture includes a named import alias for `HOST_FLAKY_SCHEMA`. |
+| [Blocking: the claim hand-off supplies an unregistered `ctx.bug`](https://github.com/immediately-run/baton/pull/680#discussion_r4834778409) | Fixed. The manifest records a conditional baseline string on the claim path. The bad-next scenario stamps the leg and checks the value received by its actual hand-off against the schema. |
