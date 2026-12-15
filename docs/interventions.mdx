@@ -6748,3 +6748,11 @@ session's commands since 00:00 with this log and with GitHub.
   - **B-587**, at 01:13: approved at its exact head c8b67c0a9, CI green, tested with main e59ebeaf3. The leg stopped because it had to file the review's open should-fix finding (a missing spec history entry) as a follow-up ticket, and could not allocate an id without a coordinator key. #834 changes `prs:` too.
 - **Resolution:** neither retried: B-504's leg would decline for the same reason, and B-587's could not file the ticket again. Both are put to the owner: merge them by hand, or say that I should under the hand rule. B-587's follow-up goes into the proposed ticket PR. #834 is the last PR the next CLI update waits for.
 - **Autonomous handling:** a merge leg cannot allocate a ticket id, but `merge.md` asks it to file follow-ups. It could write the finding on the PR and leave filing to the reconcile or the owner.
+
+## 2026-12-15 08:45 — B-410 retried after the owner merged its design
+
+- **Host:** bering
+- **Ticket:** B-410
+- **Why it was needed:** B-410 was held on `baton.retries` (1843) since 2026-12-13 06:31. Its agent had opened its design as draft #877 for the owner's ruling, and the ticket was to wait until that PR merged. The owner merged #877 at 07:35Z (main 5419f83eb; a spec proposal and `tickets/B-410.mdx` only).
+- **Resolution:** 1843 answered `retry` under the standing approval.
+- **Autonomous handling:** a ticket held for a design PR could stay suspended on that PR and resume when it merges.
