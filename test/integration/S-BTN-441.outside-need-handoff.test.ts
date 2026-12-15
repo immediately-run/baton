@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { CREATE_PR_COURSE } from '../../src/defaults/course-pr';
 import { ticketsMarkdown } from '../../src/defaults/tickets-markdown';
 import { validateCourse } from '../../src/core/course';
-import { advance, claimItem, course, cutover, endClaim, Git, placed, recommended, register, rows, withCore } from '../helpers';
+import { advance, claimItem, course, cutover, endClaim, Git, INFERS, placed, recommended, register, rows, withCore } from '../helpers';
 
 it.each(['declared', 'refuse'])('S-BTN-441: an unattended implement hands off a proposed need: %s', async (option) => {
   expect(validateCourse(CREATE_PR_COURSE)).toEqual([]);
@@ -14,7 +14,7 @@ it.each(['declared', 'refuse'])('S-BTN-441: an unattended implement hands off a 
   git.registry = [course(1, 1, { id: 'create-pr', course: CREATE_PR_COURSE })];
   expect(await git.post()).toMatchObject({ status: 200 });
   await cutover();
-  const runner = await register('vm-a', { executor: { provides: ['inference:codegen-implement'] }, courses: [{ repository: 'docs', course: 'create-pr', version: 1 }] });
+  const runner = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'create-pr', version: 1 }] });
   const claim = () => claimItem('vm-a', runner.secret, { ticket_id: ticket });
   const start = await claim();
   expect(start, JSON.stringify(start.json)).toMatchObject({ status: 200 });
