@@ -1,3 +1,4 @@
+import { withProtocolNeeds } from './protocol-needs';
 import { parsePrUrl, type PrForge } from '../core/forges';
 import type { ForgeRegistration } from './forges/types';
 // course-pr.ts — the station functions of the standard courses that read PRs (BATON_SPEC §2f
@@ -115,7 +116,7 @@ export const DECIDE_LEG = {
   label: 'The owner decides',
 };
 
-export const CREATE_PR_COURSE = {
+export const CREATE_PR_COURSE = /* @__PURE__ */ withProtocolNeeds('create-pr', {
   start: 'filed',
   start_leg: 'implement',
   end: ['merged', 'confirmed'],
@@ -139,7 +140,7 @@ export const CREATE_PR_COURSE = {
       needs_person: 'declare-need', inputs: { answer: { from: 'declare-need.answer', required: false } } },
     'declare-need': { from: ['filed'], to: ['filed'], kind: 'person', asks: 'owner', answer_source: 'person',
       options: [{ id: 'declared', reached: 'filed' }, { id: 'refuse', reached: 'filed' }], label: 'Declare the outside need and sync, or refuse it' },
-    'run-tests': { version: 1, from: ['pr-open', 'fixed', 'reviewed', 'adjudicated'], to: ['pr-open', 'fixed', 'reviewed', 'adjudicated', 'merged'], drawn_as: 'check', max_runs: 30, inputs: DECIDE_INPUT, outputs: {
+    'run-tests': { requires: { capabilities: [] }, version: 1, from: ['pr-open', 'fixed', 'reviewed', 'adjudicated'], to: ['pr-open', 'fixed', 'reviewed', 'adjudicated', 'merged'], drawn_as: 'check', max_runs: 30, inputs: DECIDE_INPUT, outputs: {
       'gate-question': { schema: HEAD_QUESTION_SCHEMA, required: false },
       'gate-unavailable': { schema: OWNER_QUESTION_SCHEMA, required: false },
       'host-flaky': { schema: HOST_FLAKY_SCHEMA, required: false },
@@ -164,7 +165,7 @@ export const CREATE_PR_COURSE = {
     'merged-by-hand': { from: ['filed', 'pr-open', 'fixed', 'reviewed', 'adjudicated'], to: 'merged', arrives: { fact: 'pr-merged' } },
     reconcile: { from: ['filed', 'pr-open', 'fixed', 'reviewed', 'adjudicated'], max_runs: 3, reconciles: { to: { 'pr-open': 'run-tests', fixed: 'run-tests', reviewed: 'merge', merged: null, delivered: 'confirm' } } },
   },
-};
+});
 
 /** The `create-spec` course's graph (R-BTN-131, B-96): a specification from the owner's design
  * conversation to a merged PR — `converse` (the interactive session that writes the spec file and
