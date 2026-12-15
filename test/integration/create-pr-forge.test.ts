@@ -175,6 +175,7 @@ async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false, t
     if (at.origin !== 'https://api.github.com') throw new Error(`unexpected forge origin ${at.origin}`);
     return fetchLocal(`${at.pathname.startsWith(`/repos/${siblingRepo}`) && sibling ? sibling.url : url}${at.pathname}${at.search}`, init);
   });
+  return owner;
 }
 
 afterEach(async () => {
@@ -281,6 +282,37 @@ async function review(verdict: 'approve' | 'changes', prepare = openForReview) {
   await confirmEvidence(comment.html_url);
   expect(await station()).toEqual({ station: 'reviewed', next_leg: verdict === 'approve' ? 'merge' : 'fix' });
 }
+
+it('S-BTN-441 closes an owner merge adjudication and queues run-tests', async () => {
+  const owner = await setup(true, 1);
+  const path = `${coursePath}/legs/adjudicate.mjs`;
+  const generated = join(dir, 'adjudicate.mjs');
+  await writeStub(BUILT_INS.find(({ id }) => id === 'create-pr')!, 'adjudicate', generated);
+  pushFiles('main', { [path]: readFileSync(generated, 'utf8') });
+
+  await sync();
+  expect((await run('implement')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
+  await sync();
+  expect((await run('run-tests')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
+  readPrHead();
+  await sync();
+  vi.stubEnv('TEST_VERDICT', 'changes');
+  expect((await run('review')).outcome).toMatchObject({ end_reason: 'suspended:reviewed' });
+  await confirmEvidence(forge!.comments[0].html_url);
+  expect(await station()).toEqual({ station: 'reviewed', next_leg: 'adjudicate' });
+
+  expect((await keyCall(owner, '/v1/owner/home/tickets/T-1/resolve', {
+    decision: 'review-rounds-1', answer: 'merge',
+  })).status).toBe(200);
+  await sync();
+  const { outcome, log } = await run('adjudicate');
+  const claim = await end();
+  expect(outcome, [...log, claim.end_detail].join('\n')).toMatchObject({ end_reason: 'suspended:adjudicated' });
+  const marker = forge!.comments.at(-1)!;
+  expect(marker.body.split('\n')[0]).toBe('<!-- baton:adjudicated merge -->');
+  expect(claim).toMatchObject({ ended_at_sha: marker.html_url });
+  expect(await station()).toEqual({ station: 'adjudicated', next_leg: 'run-tests' });
+});
 
 describe('S-BTN-309 outside work on the checked-in create-pr course', () => {
   beforeEach(() => setup(true, undefined, false, undefined, true));

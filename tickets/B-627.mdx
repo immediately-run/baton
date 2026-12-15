@@ -27,6 +27,10 @@ updated: 2026-12-15
 1. Return `adjudication: 'merge'` with the stub's result on that path, so the close writes `<!-- baton:adjudicated merge -->`.
 2. A test that drives an owner `merge` on `review-rounds-N` through adjudicate's run and close, and checks the marker comment and the station (`adjudicated`, next `run-tests`).
 
+### Tests
+
+- [S-BTN-441](../spec/scenarios/S-BTN-441.md) — an owner `merge` closes adjudicate with the marker and queues `run-tests`.
+
 ### Exit criteria
 
 - [ ] An owner's `merge` on a `review-rounds-N` decision takes the ticket to `adjudicated` with the marker comment, in a test.
