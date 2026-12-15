@@ -66,7 +66,7 @@ describe('S-BTN-379 a forge request on a connection the peer closed', () => {
     ['a DNS failure', () => closed('ENOTFOUND', 'getaddrinfo ENOTFOUND')],
   ])('does not retry %s', async (_, fail) => {
     const { seen, fetchImpl } = fakeForge(1, fail);
-    const err = await rest('https://api.github.com', 'github', () => TOKEN, fetchImpl).request('/repos/o/r').catch((e: Error) => e);
+    const err = await rest({ api: () => 'https://api.github.com', token: () => TOKEN }, 'github', fetchImpl).request('/repos/o/r').catch((e: Error) => e);
     expect((err as Error).message).toMatch(/^github was not reached: /);
     expect((err as Error).message).not.toContain(TOKEN);
     expect(seen).toHaveLength(1);
@@ -74,7 +74,7 @@ describe('S-BTN-379 a forge request on a connection the peer closed', () => {
 
   it('does not retry an HTTP 5xx', async () => {
     const { seen, fetchImpl } = fakeForge(0, () => null, () => Response.json({ message: `bad gateway ${TOKEN}` }, { status: 502 }));
-    const err = await rest('https://api.github.com', 'github', () => TOKEN, fetchImpl).request('/repos/o/r').catch((e: Error) => e);
+    const err = await rest({ api: () => 'https://api.github.com', token: () => TOKEN }, 'github', fetchImpl).request('/repos/o/r').catch((e: Error) => e);
     expect(err).toMatchObject({ status: 502 });
     expect((err as Error).message).not.toContain(TOKEN);
     expect(seen).toHaveLength(1);
@@ -82,7 +82,7 @@ describe('S-BTN-379 a forge request on a connection the peer closed', () => {
 
   it('never repeats a write on a closed connection', async () => {
     const { seen, fetchImpl } = fakeForge(1, () => closed());
-    const err = await rest('https://api.github.com', 'github', () => TOKEN, fetchImpl).request('/repos/o/r/pulls', { title: 'T' }).catch((e: Error) => e);
+    const err = await rest({ api: () => 'https://api.github.com', token: () => TOKEN }, 'github', fetchImpl).request('/repos/o/r/pulls', { title: 'T' }).catch((e: Error) => e);
     expect((err as Error).message).toMatch(/^github was not reached: fetch failed \(UND_ERR_SOCKET: other side closed/);
     expect(seen).toEqual([{ url: 'https://api.github.com/repos/o/r/pulls', method: 'POST' }]);
   });
@@ -90,7 +90,7 @@ describe('S-BTN-379 a forge request on a connection the peer closed', () => {
   it('counts the retried request once against the request budget', async () => {
     const { fetchImpl } = fakeForge(1, () => closed());
     let spent = 0;
-    await rest('https://api.github.com', 'github', () => TOKEN, fetchImpl, 'Bearer', () => { spent++; }).request('/repos/o/r');
+    await rest({ api: () => 'https://api.github.com', token: () => TOKEN }, 'github', fetchImpl, 'Bearer', () => { spent++; }).request('/repos/o/r');
     expect(spent).toBe(1);
   });
 
@@ -103,7 +103,7 @@ describe('S-BTN-379 a forge request on a connection the peer closed', () => {
   });
   it('sends the repeat on a dispatcher of its own where the host has one, the first request on the pool', async () => {
     const { dispatchers, fetchImpl } = fakeForge(1, () => closed());
-    await rest('https://api.github.com', 'github', () => TOKEN, fetchImpl).request('/repos/o/r');
+    await rest({ api: () => 'https://api.github.com', token: () => TOKEN }, 'github', fetchImpl).request('/repos/o/r');
     expect(dispatchers[0]).toBeUndefined();
     // Node's fetch has a global dispatcher once it has run; the Workers runtime has none.
     if (freshDispatcher() === undefined) expect(dispatchers[1]).toBeUndefined();
@@ -128,7 +128,7 @@ describe('S-BTN-379 a forge request on a connection the peer closed', () => {
     await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
     try {
       const { port } = server.address() as { port: number };
-      const api = rest(`http://127.0.0.1:${port}`, 'github', () => TOKEN, fetch);
+      const api = rest({ api: () => `http://127.0.0.1:${port}`, token: () => TOKEN }, 'github', fetch);
       // Fill the pool: three requests at once leave three idle keep-alive connections.
       await Promise.all([api.request('/a'), api.request('/b'), api.request('/c')]);
       expect(connections).toBe(3);

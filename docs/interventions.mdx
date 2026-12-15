@@ -4131,3 +4131,76 @@ session's commands since 00:00 with this log and with GitHub.
   - **Deploy:** `4ffdc2346`'s deploy run was cancelled in the queue when #913 landed; `fda24e986`'s deploy, which carries #788, succeeded. After it, both runners hold leases (bering four legs, vltava2 one).
   - **A false red on `2bcf917ac`'s deploy:** `scripts/sql-dialect.test.mjs` failed "the allowlist may only shrink" on `src/migrations/0061_runners.sql | PRAGMA`. On a push run the test's baseline is `origin/main`, and `main` gained #788 (which drops that now-unused entry, as the scanner allows `defer_foreign_keys` in migrations) during the 35-minute job. The same test passes on `main` at `fda24e986` (15 of 15). `2bcf917ac` holds only #914's docs, and `fda24e986` deployed over it.
 - **Autonomous handling:** a push run's allowlist baseline should be the pushed commit's parent, not the moving `origin/main` tip, as the pull-request branch already pins `base.sha`. No ticket yet.
+
+## 2026-12-14 13:15 — A cloud session's own ticket and plans PRs merged by hand: #904, #905, #912, #913
+
+- **Host:** none (a Claude Code cloud session, each merge at the owner's word in that session)
+- **Tickets:** the tickets whose `order:` lines #904 and #905 change (B-513, B-504, B-505); B-610 to B-613, filed by #912, which also sets B-545's `order:`; none for #913, a page under `docs/plans/`
+- **Why it was needed:** the owner's ticket and docs PRs have no course to land them (the 2026-12-13 19:05 entry).
+- **Resolution:**
+  - Each merged with the forge's expected-head check once `test` was green: #904 at 04:04 (`26b08b35b`), #905 at 04:34 (`8ec9228b3`), #912 at 11:31 (`810415cff`), #913 at 13:14 (`fda24e986`).
+  - #904 and #905 changed only `order:` lines of tickets with no leg running; each was test-merged against the ticket's own open PR first.
+  - #912's two merge calls collided (a watcher and a direct call); the second got "Merge already in progress" and the PR merged once.
+  - #913's first `test` run failed on `standard-courses.test.ts`, "committed course bundles may be stale but not hand-edited", as `main` did at `810415cff`. Moved onto a newer `main` it passed. The cause was not found.
+- **Autonomous handling:** no ticket yet (the 2026-12-13 19:05 entry).
+
+## 2026-12-15 07:50 — B-610 and B-611 expedited at the owner's word
+
+- **Host:** none (a Claude Code cloud session)
+- **Tickets:** B-610, B-611
+- **Why it was needed:** the owner, in that session: "I want to prioritize the course-pr standard version adoption across all runners: malfunctioning runners undermine the entire factory's integrity". The two tickets make a course change safe to land (a refusal at the sync, and the course difference shown on the PR), and B-612 waits on both. A rank change needs a merge to `main`, which the runners' supervisors were holding still for a merge leg.
+- **Resolution:** `POST /v1/repositories/baton/tickets/B-610/overrides` and the same for B-611, each with `{"expedite": true}`; Baton answered `ok`. The time is approximate: no read shows when an override was set. The expedites of B-598 and B-608 (the 2026-12-13 20:45 entry) were still set; neither holds a claim. Undo with `{"expedite": false}`.
+- **Autonomous handling:** none: an owner's priority. It does not show that rank failed.
+
+## 2026-12-15 07:56 — `hq`: ten owner holds, five tickets filed, two PRs merged by hand
+
+- **Host:** none (a Claude Code cloud session, each act at the owner's word in that session)
+- **Tickets:** hq IR-1, IR-3, IR-7, IR-14, IR-137 to IR-141 and the `docs-decomposition` project page; docs R3-1305, R3-1405, R3-1277, R3-1199, R3-1409, R3-1278
+- **Why it was needed:**
+  - On 2026-12-15 the three runners began to serve `hq`, which had none before. Its ready list was led by IR-1 (repository protection), the `docs-decomposition` page (a project the owner has not started) and IR-3 (a new repository).
+  - The owner wants `hq` to wait: "hq should wait until the runners are using the latest create-pr course". `hq` pins `create-pr` version 1; the runners advertise 5 and 7.
+  - The owner started the Cloudflare migration for Release 1's thin slice and asked for five roadmap items to be filed in `hq` as new tickets ("file new ones").
+- **Resolution:**
+  - Holds, by `POST /v1/repositories/hq/tickets/<id>/overrides` with `{"hold": true}`: IR-1, IR-3 and `docs-decomposition` at 07:48; IR-7 and IR-14 at 07:51; IR-137 to IR-141 at 07:56, before the tickets existed on Baton. Baton accepted those, and the five arrived `held` at the next sync. No runner had claimed anything in `hq`.
+  - Numbers: a first call to `hq`'s `ticket-ir` sequence with no `floor` returned 1 to 5, which exist; those were not used. A second with `{"floor": 136}` returned 137 to 141.
+  - hq #13 (the five tickets, written by hand because `dibber new` refuses that store's schema, and the Cloudflare migration's page set to `active`) merged at 07:56 (`3f70640bb`); it has no checks. docs #244 (the five roadmap items `superseded`, and a note on R3-1278) merged at 07:58 (`67566a30d`) with `verify` green.
+  - Not resolved: `dibber check` is red on `hq`'s `main` (16 errors, all on the two project pages); the pinned sync posts project pages as tickets, so the Cloudflare page still reads `closed` on Baton.
+- **Autonomous handling:** B-614 moves `hq` to the pinned standard course, the current sync and Baton-owned status; the holds lift after it. No ticket yet for a store whose ready tickets become claimable the moment runners are pointed at it.
+
+## 2026-12-15 08:00 — A cloud session takes the supervising role for the PR backlog and the course adoption
+
+- **Host:** none (a Claude Code cloud session, session_01DYatRj1wrGggu81FfDKmhj)
+- **Tickets:** none (the open PRs; B-610, B-611, B-612, B-614 to B-616)
+- **Why it was needed:** the owner, in that session: "I want you to be a supervising agent communicting with bering-1212b and vltava2-1212 when necessary in order to work through the Baton PR backlog and get both hosts up and running with the same standard create-pr course definition, not the forked version currently being used."
+- **Resolution:**
+  - Scope the owner agreed ("yes to all three, start working the backlog"): message both supervisors; merge PRs on baton and fieldhouse when `test` is green on the pinned head and a review approves that head, or the change is tickets or docs only; bring `main` into ticket branches that conflict; `retry` on tickets whose PRs have merged, `depend` where the ticket already lists the prerequisite, and holds that keep the queue consistent.
+  - Still the owner's: review-round answers and real dependency choices; any course or pin change; CI workflows, releases, deploys and credentials; anything on the hosts.
+  - Both supervisors were told and answered. Neither host's runner declares `inference:codegen-implement` or `inference:review`. Bering's CLI (`168bb8007`) refuses the standard course's `drawn_as` and predates #832. #834 (B-587) has not landed and conflicts with `main`; the CLI update waits on it.
+  - Agreed with both: tell them before each merge, land nothing while a merge leg retests, and leave #574, #564, #696 and #801 alone until both hosts run the new CLI.
+  - Nothing was merged under this scope when this entry was written.
+- **Autonomous handling:** B-607 (one landing at a time) removes the need to hold `main` still by agreement. No ticket yet for the backlog itself.
+
+## 2026-12-15 08:36 — #920 merged by hand to turn `main`'s spec check green again
+
+- **Host:** none (a cloud session, session_01DYatRj1wrGggu81FfDKmhj, with the owner)
+- **Tickets:** none of its own (the page names B-410 as its builder)
+- **Why it was needed:** #877 merged at 07:35 UTC with `spec/proposals/legacy-runner-credential-cutover.md` still reading "for owner ruling", so `check:spec` failed on `main` ("name live builders or say `tickets: none yet`"). Every PR's `test` and every merge leg's retest failed for that reason alone. #920 changes two lines of that page to name its builder. It had no review and changes a spec page, so it was outside the supervising scope; the owner, asked: "yes, merge #920 once its test is green".
+- **Resolution:**
+  - Checked #920's head `cc4ff2e28` in a separate checkout: `check:spec`, `check:wiki`, `link-spec-refs --check`, `check-ticket-moves` and lint all exit 0.
+  - `test` green on that head at 08:35 UTC. Both supervisors said no merge leg was running; Baton's board showed bering in `run-tests` and `implement` legs and vltava2 in `implement`.
+  - Merged with the head pinned at 08:36:17 UTC, merge commit `cb8713145`. The first merge call carried a mistyped commit id and GitHub refused it, as the pin is meant to.
+  - The merge starts a deploy, as every push to `main` does; it carries no `src/` change.
+- **Autonomous handling:** none. A PR that leaves `main`'s own check red should not be mergeable. Why #877's own `test` did not catch this was not looked into. No ticket yet.
+
+## 2026-12-15 09:16 — #918 merged by hand: three course tickets, the `hq` draft and the session's log
+
+- **Host:** none (a cloud session, session_01DYatRj1wrGggu81FfDKmhj, with the owner)
+- **Tickets:** B-614, B-615, B-616 (filed by it)
+- **Why it was needed:** a tickets and docs pull request from a cloud session belongs to no ticket, so no merge leg lands it. The owner had agreed to its merge. vltava2's supervisor, who had earlier asked for `main` to hold still for #834, cleared `main` to move, and bering's said to go ahead once it was green.
+- **Resolution:**
+  - `test` green on head `5933b45f3` at 09:14 UTC. `main` had moved once more (#919), so the static checks and `baton tickets check` were run on a local merge with `6f2df0fec`: all exit 0.
+  - Baton's board showed no merge leg (bering: `run-tests` on B-603, B-596, B-610 and `implement` on B-425; vltava2: `run-tests` on B-611). Both supervisors were told just before.
+  - Merged with the head pinned at 09:16:28 UTC, merge commit `be73b892f`. Baton synced it at 09:18 and shows B-614 to B-616 blocked on B-612 and on the owner's confirmation.
+  - vltava2's supervisor asked for a hold one second before the merge, fearing a second full suite for #716's hand landing, and withdrew it: bering's landing script reruns only the static checks when the new commits share no file with the PR it lands.
+  - What changed in how this session works: it asks both supervisors and waits for an answer before a landing, instead of announcing and merging.
+- **Autonomous handling:** B-607 (one landing at a time).

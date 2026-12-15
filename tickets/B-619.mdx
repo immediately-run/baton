@@ -1,0 +1,47 @@
+---
+id: B-619
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: "B-619 — check:spec and the SQL dialect test compare a branch with its merge base, not with main's moving tip"
+depends_on: []
+order: 50
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: "`scripts/spec-ledger.mjs` and `scripts/sql-dialect.test.mjs` read their baseline from `origin/main` as it is when they run. A branch from before a change to main then looks as if it undid that change, and fails until main is merged in. Compare with the merge base of the branch and main (in PR CI, the event's base), so a branch is judged only on what it changes."
+updated: 2026-12-15
+---
+
+**Brief:** the owner, 2026-12-15, confirmed in bering's supervisor session: file a ticket so these checks "compare PRs with a fixed version of main".
+
+### What happens now
+
+- **`check:spec`.** `pendingBaseRef` in `scripts/spec-ledger.mjs` returns `'origin/main'` for everything but a push to main. On 2026-12-14 #796 (B-549) built S-BTN-20 and took it off the pending list. Every branch from before that then failed "S-BTN-20 adds to the pending list without a ticket", although none of them touched it: #916, #873, #716 and #699 all went red on the same line. The remedy each time was to merge main, which costs a CI run and, for a ticket, a new test run.
+- **The SQL dialect test.** `baseAllowlist` in `scripts/sql-dialect.test.mjs` uses the pull request event's base SHA in PR CI, but `'origin/main'` everywhere else: in a runner's `run-tests` leg, in a merge leg's candidate check and locally. A branch tested there is compared with whatever main is by then.
+- Main moves often (several landings a day), so the window is wide.
+
+### Plan
+
+1. In both scripts, outside a push to main, take the baseline from `git merge-base HEAD origin/main` (fetching enough history for it in a shallow checkout), or from the pull request event's base SHA in PR CI, whichever the script already fetches.
+2. Keep the push-to-main path as it is (`before`, the previous tip).
+3. A test for each: a branch cut before a commit on main that removes a pending scenario (or lowers an allowance) passes without merging main; a branch that itself adds the entry still fails.
+
+### Exit criteria
+
+- [ ] Neither script reads `origin/main`'s tip as the baseline for a branch.
+- [ ] The two tests above pass; `npm test` green; merged under the review gate.
+
+### Trust
+
+Changes which commit two checks compare with; adds no input.
+
+### Invariants
+
+- A branch that itself adds a pending scenario without a ticket, or raises a SQL dialect allowance, still fails both checks: only the baseline moves, from main's tip to the merge base.
+- A push to main keeps comparing with the previous tip (`before`), as now.
+
+## Status
+
+_filed 2026-12-15 by bering's supervisor session, on the owner's decision._
