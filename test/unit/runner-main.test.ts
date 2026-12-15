@@ -1708,7 +1708,7 @@ it.each([false, true])('S-BTN-20: pinned executor withdrawal precedes its blocke
         slots.delete(slot);
       }
       await runner.tick();
-      expect(beats.at(-1)).toMatchObject({ capabilities: [], withdrawn: names.map((capability) => ({ capability, reason: 'Account exhausted', probe_at: 2000 })) });
+      expect(beats.at(-1)).toMatchObject({ capabilities: runnerProtocolCapabilities(), withdrawn: names.map((capability) => ({ capability, reason: 'Account exhausted', probe_at: 2000 })) });
       expect(beats.at(-1)?.executor).toBeUndefined();
       await executor.stop(session, 'recovered');
       await runner.tick();
@@ -1759,19 +1759,19 @@ it('S-BTN-20: runners sharing an account withdraw on its reading and do not with
     await tick();
     states.set('shared', 'unavailable');
     await tick();
-    expect(last(0)).toMatchObject({ capabilities: [], withdrawn: [{ capability: 'inference:review', probe_at: 2000 }] });
-    expect(last(1)?.capabilities).toEqual(['inference:review']);
+    expect(last(0)).toMatchObject({ capabilities: runnerProtocolCapabilities(), withdrawn: [{ capability: 'inference:review', probe_at: 2000 }] });
+    expect(last(1)?.capabilities).toEqual(['inference:review', ...runnerProtocolCapabilities()]);
     now = 2000;
     await tick();
-    expect(last(0)?.capabilities).toEqual([]); // A passing probe cannot override a live negative reading.
+    expect(last(0)?.capabilities).toEqual(runnerProtocolCapabilities()); // A passing probe cannot override a live negative reading.
     states.set('shared', 'unknown');
     await tick();
-    expect(last(0)?.capabilities).toEqual(['inference:review']);
+    expect(last(0)?.capabilities).toEqual(['inference:review', ...runnerProtocolCapabilities()]);
     expect(last(0)?.withdrawn).toBeUndefined();
-    expect(last(2)?.capabilities).toEqual([]); // No configured probe is not a pass.
+    expect(last(2)?.capabilities).toEqual(runnerProtocolCapabilities()); // No configured probe is not a pass.
     states.set('shared', 'available');
     await tick();
-    expect(last(2)?.capabilities).toEqual(['inference:review']);
+    expect(last(2)?.capabilities).toEqual(['inference:review', ...runnerProtocolCapabilities()]);
     expect(last(2)?.withdrawn).toBeUndefined();
   } finally {
     for (const { runner } of peers) runner.stop();
