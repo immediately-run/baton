@@ -6794,3 +6794,16 @@ session's commands since 00:00 with this log and with GitHub.
 - **Autonomous handling:**
   - A runner whose pin is not on the default branch could fetch its own course commit into the home checkout.
   - The eligibility check should count the protocol set it is about to declare.
+
+## 2026-12-15 11:40 — #716 (B-504) landed by hand
+
+- **Host:** bering
+- **Ticket:** B-504 (#716)
+- **Why it was needed:** the merge leg declined at 00:44 because it could not verify a person's approval of the `prs:` change. The owner decided on 2026-12-15 that it is merged by hand.
+- **Resolution:**
+  - The head ee083f1fc was the approved 00e0c82a3 plus one `tests green` marker, with the same tree (posted on #716).
+  - The full suite ran on #716 merged with main cb8713145. Three tests timed out under load (S-BTN-368, S-BTN-389, notices) and passed alone, and `check:static` passed.
+  - `land.sh` then merged main 44cfc77df, which shares no file with #716, and the quick checks passed. It merged under guard 0 at 10:40:25Z as 14c5d03f0.
+  - Condition 1909 answered `retry` so the ticket closes.
+  - `land.sh` still ran the removed `model:links` script; it is dropped from the script.
+- **Autonomous handling:** the merge leg could accept a `prs:` change that only lists the ticket's own PR.
