@@ -6823,3 +6823,14 @@ session's commands since 00:00 with this log and with GitHub.
   - The "Baton scope creep" session lands #925 once its test is green.
   - B-514 (1920) and B-45 (1922) stay held until B-627 and B-423 are done.
 - **Autonomous handling:** none; owner decisions.
+
+## 2026-12-15 13:30 — bering re-pinned to main 4629b0ec
+
+- **Host:** bering
+- **Why it was needed:** #680 merged at 11:23Z (c43854603), and the owner chose to move bering off the PR commit 9716d3ee and onto main now ("Do it now"), not after #834 and #696.
+- **Resolution:**
+  - Cloned main 4629b0ec (#680 plus the tickets of #928 and #933; its deploy succeeded) to `~/factory/baton-cli-4629b0ec` and ran `npm ci`.
+  - Fetched main into `~/factory/baton-home` and wrote `start-runner-4629b0ec-fha8a8876-c4.sh`.
+  - With no merge leg running, stopped the runner at 12:28:16Z, releasing B-610's run-tests and the B-606, B-587 and B-627 legs.
+  - Started session `run-20261215-132834-r1` at 12:28:34Z; it claimed at once.
+- **Autonomous handling:** none; an owner decision.
