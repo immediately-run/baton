@@ -1,0 +1,56 @@
+---
+id: B-636
+status: available
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-636 — The SQL dialect allowlist check compares a push run with the moving origin/main
+depends_on: []
+project: baton
+repos: [baton]
+description: On a push, scripts/sql-dialect.test.mjs takes origin/main as the allowlist baseline, so main moving during the job fails a correct commit; use the push event's before or the pushed commit's parent.
+---
+
+**Brief:** found in the supervising session's review of #788 (B-328, B-329) on 2026-12-15. A merge of #788 caused a false red on `2bcf917ac`'s deploy, and `docs/interventions.mdx` records it in its "2026-12-14 13:55" entry.
+
+**Spec:** no rule governs this test's baseline, because the dialect lint is a test-time gate (B-386). The lint exists for [BATON_SPEC §2.1](../spec/BATON_SPEC/02-deployments.md#sec-2-1) ([R-BTN-55](../spec/BATON_SPEC/02-deployments.md#sec-2-1), one core on both hosts).
+
+**Depends on:** none.
+
+**Related:** B-278 and B-386 (the dialect lint and its allowlist).
+
+### Why
+
+`scripts/sql-dialect.test.mjs` requires that `scripts/sql-dialect-allowlist.json` only shrinks (`:185`–`:186`). It compares the file with a baseline from `baseAllowlist` (`:13`–`:41`). On `main` at `04ec34d6f`, that baseline is `origin/main` (`:18`), except on a `pull_request` event, which pins the event's `base.sha` (`:19`–`:23`). A push run therefore compares the pushed commit with whatever `origin/main` is when the test reads it. If `main` moves during the job, that is not the commit the push was made on.
+
+On 2026-12-14, the deploy of `2bcf917ac` (#914's merge) failed "the allowlist may only shrink" on `src/migrations/0061_runners.sql | PRAGMA`. `main` gained #788 (`4ffdc2346`) during the 35-minute job, and #788 had removed that entry from the allowlist. The entry is still at line 85 of `2bcf917ac`'s allowlist, and absent from `4ffdc2346`'s. The same test passed on `fda24e986`.
+
+`scripts/lib/check-exceptions.mjs:50`–`:52` already takes a push's baseline from the event's `before`.
+
+### What to build
+
+1. In `baseAllowlist`, on `GITHUB_ACTIONS` with `GITHUB_EVENT_NAME` `push`, take the baseline from `GITHUB_EVENT_PATH`'s `before`, or from the pushed commit's first parent. Never take it from `origin/main`. Fetch that commit at depth one when the shallow checkout lacks it, as the pull-request branch does (`:22`).
+2. Handle a new branch's all-zero `before` as `scripts/lib/check-exceptions.mjs:56`–`:65` does. When no baseline can be established, skip the comparison rather than read a moving ref.
+3. Keep `origin/main` as the baseline outside CI.
+
+This is test-script code only. `.github/` is not changed.
+
+### Trust
+
+No new input. The event file is the CI provider's, and its SHAs are checked for 40 hex characters, as the pull-request branch checks them.
+
+### Invariants
+
+- The allowlist may only shrink against the commit the change was made on.
+- A pull-request run still pins `pull_request.base.sha`.
+
+### Exit criteria
+
+- [ ] A new case in `scripts/sql-dialect.test.mjs`, beside "requires the exact PR base even in a depth-one checkout": in a depth-one clone whose `origin/main` has moved past the pushed commit, a push event with `before` set reads the baseline at `before`, not at `origin/main`.
+- [ ] The same case: a `before` that is all zeros or not a SHA is handled without reading `origin/main`.
+- [ ] Not a change to Baton's behaviour, so no scenario. `npm test` is green.
+
+## Status
+
+_filed 2026-12-15._
