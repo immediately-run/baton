@@ -866,6 +866,7 @@ function reconciliationCliFixture() {
   vi.stubEnv('GITHUB_TOKEN', undefined);
   vi.stubEnv('BATON_GITHUB_API_URL', undefined);
   vi.stubEnv('BATON_GITHUB_TOKEN_FILE', undefined);
+  vi.stubEnv('BATON_GITHUB_GIT_URL', undefined);
   return () => { vi.unstubAllEnvs(); };
 }
 
