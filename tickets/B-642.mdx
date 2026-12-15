@@ -1,0 +1,65 @@
+---
+id: B-642
+status: orchestrator
+topics: [baton, courses]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-642 — A removed arena capability declaration is cleared, so runner and server read the same types
+depends_on: [B-551]
+project: baton
+repos: [baton]
+description: "Once accepted, an arena capability_types declaration is never cleared: a sync without one leaves board_head stale, so the server enforces the old executor types while the runner falls back to the course files. The sync posts null to clear it."
+---
+
+**Brief:** filed by the supervising session on 2026-12-15, from the review of #797 (B-551 stage 1). The review found that an arena's capability declaration, once accepted, is never cleared. Not an owner ruling: the fix's design below is a proposal for the owner to confirm.
+
+**Spec:** [BATON_SPEC §5.6](../spec/BATON_SPEC/05-courses.md#sec-5-6) ([R-BTN-121](../spec/BATON_SPEC/05-courses.md#sec-5-6), the arena's declaration in force), [§4.1](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-1) ([R-BTN-48](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-1), the registry post), [§8](../spec/BATON_SPEC/08-runners.md) ([R-BTN-107](../spec/BATON_SPEC/08-runners.md#sec-8-3), what the executor provides), [§14](../spec/BATON_SPEC/14-api.md) (`GET …/courses`).
+
+**Depends on:** B-551 (the arena's declaration in `.baton/baton.json`, built by #820 and #797).
+
+**Not needed:** B-354 — at-least types are declared the same way; this ticket only changes when a declaration stops being in force.
+
+**Not needed:** B-353 — runner leg selection reads no capability type declaration.
+
+**Not needed:** B-140 — the merge runner does not read capability types, and `.baton/baton.json` is already a control input.
+
+**Not needed:** B-189 — grant roles and domains are unchanged.
+
+### Why
+
+Since #820, a sync posts `capability_types` beside its registry only when `.baton/baton.json` declares them (`src/defaults/sync.ts`). The server writes `board_head.capability_types` only when a post carries the field (`Courses.apply`, `src/core/courses.ts`: `typesChanged` requires `types !== undefined`). Nothing ever clears it. Once an arena removes `capability_types` from `.baton/baton.json`, the next sync:
+
+- posts no declaration, so `Courses.apply` validates the courses against their own declarations (`arena` undefined);
+- leaves the old declaration in `board_head`, so `executorTypes` (`src/core/executorCaps.ts`) still reads it, and the stale declaration keeps deciding which types count only from `executor.provides` (R-BTN-107);
+- leaves `GET …/courses` serving the stale declaration as the arena's.
+
+The runner disagrees. `inferenceNeeds` (`src/runner/home.ts`) reads the snapshot's `.baton/baton.json`, finds no `capability_types`, and falls back to the course file's own. Suppose the stale arena declaration said `inference` is `from: executor` and the course file now declares it without `from`. The server then refuses a runner its `inference:*` holdings unless the executor provides them, while the runner advertises no inference needs to its executor. The reverse also happens. Either way the leg is never-eligible, or eligible under a gate the arena no longer states. R-BTN-121 now records this as not built.
+
+### What to build
+
+1. **A sync states the arena's declaration every time.** The sync always posts `capability_types`: the file's declaration, or `null` when `.baton/baton.json` has none. `null` clears `board_head.capability_types` in the same transaction that accepts the registry, as a changed declaration does today. The same rule applies: it cannot change while a listed course's file is refused.
+2. **The server tells an absent field from `null`.** A post without the field, from a sync CLI older than item 1, keeps today's meaning: the declaration in force is untouched. Only `null` clears it, so old pins keep working.
+3. **Executor types after a clear.** With no declaration in force, `executorTypes` falls back to the courses' own `executor_types`, as it already does before any declaration. So a cleared arena's gate comes from its course files again, which is what the runner reads.
+4. **Spec.** R-BTN-121 drops the "not built, B-642" sentence and says a sync that no longer declares types clears the arena's declaration. §14's `GET …/courses` row says `null` once cleared. R-BTN-48 names the posted `null`.
+
+### Trust
+
+The declaration comes from `.baton/baton.json`, a control input written by a reviewed PR and admitted by the policy's paths (R-BTN-184). Clearing it is the same input saying less. No new writer or field: `null` is a value of the existing `capability_types` field.
+
+### Invariants
+
+- R-BTN-107 and R-BTN-121: a `from: executor` type counts only from `executor.provides`. After a clear, the gate is the course files' own, the same one the runner reads, never a stale one.
+- R-BTN-22 and old CLI pins: a post without the field changes nothing (item 2).
+- `courses.ts`'s rule that the declaration cannot change while a listed course is refused holds for a clear too.
+
+### Exit criteria
+
+- [ ] S-BTN-73: an arena that declared `inference` `from: executor` and then drops `capability_types` from `.baton/baton.json` syncs. `board_head.capability_types` is `null`, `GET …/courses` serves `null`, and the executor gate is the course file's.
+- [ ] S-BTN-73: a post without `capability_types` (an old sync pin) leaves the declaration in force.
+- [ ] S-BTN-64 (the runner half): after the clear, `inferenceNeeds` and the server agree on whether `inference` comes from the executor.
+- [ ] `npm test` and `npm run typecheck` green.
+
+## Status
+
+_filed 2026-12-15 by the supervising session, from #797's review._

@@ -79,7 +79,7 @@ describe('S-BTN-256 three small reads (B-217)', () => {
     expect((await session('/v1/repositories/nope/tickets/P/children')).json.code).toBe('forbidden');
   });
 
-  it('repo.courses: the accepted file with its types and roles, and the refused newer version', async () => {
+  it('repo.courses: the arena\'s types, the accepted file with its types and roles, and the refused newer version', async () => {
     const first = await session('/v1/repositories/docs/courses');
     expect(first.status).toBe(200);
     const [c] = first.json.courses as Json[];
@@ -90,6 +90,8 @@ describe('S-BTN-256 three small reads (B-217)', () => {
     const posted = (course() as { course: Json }).course;
     expect(c.file).toEqual(posted);
     expect(c.capability_types).toEqual(posted.capability_types ?? {});
+    // B-551: the arena's own declaration beside them — null, as none was ever accepted here.
+    expect(first.json.capability_types).toBeNull();
     expect(c.roles).toEqual(posted.capability_roles ?? {});
     expect(Array.isArray(c.queues)).toBe(true);
 
