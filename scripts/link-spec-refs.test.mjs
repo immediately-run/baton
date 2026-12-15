@@ -5,6 +5,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { headingId } from '@immediately-run/mdx-plugins';
 import { rewrite, specTargets } from './link-spec-refs.mjs';
+import { sharedFailures } from '../src/defaults/gate-failures';
 import { indexText, specParts } from './spec-files.mjs';
 
 const ROOT = resolve(import.meta.dirname, '..');
@@ -61,6 +62,25 @@ function indexRow(number) {
 
 describe('link-spec-refs (B-180)', () => {
   const targets = specTargets(ROOT);
+
+  it('S-BTN-385 compares citation rewrites without page text or line numbers, retaining duplicates', () => {
+    const diagnostics = (text) => {
+      const failures = [];
+      rewrite(text, PAGE, targets, failures);
+      return failures;
+    };
+    const citation = 'BATON_SPEC §5.8';
+    const base = diagnostics(citation);
+    expect(base).toHaveLength(1);
+    const unchanged = diagnostics(`Unrelated prose.\n\nSee ${citation} for details.`);
+    expect(unchanged).toEqual(base);
+    for (const added of [citation, 'BATON_SPEC §5.2']) {
+      const candidate = diagnostics(`${citation}\n\n${added}`);
+      expect(candidate).toHaveLength(2);
+      expect(sharedFailures(candidate, base)).toBe(false);
+      expect(sharedFailures(base, candidate)).toBe(true);
+    }
+  });
 
   it('links a whole-spec reference to the tracked front, not the local index', () => {
     const { text } = rewrite('**Spec:** `spec/BATON_SPEC.md` whole.\n', PAGE, targets);
