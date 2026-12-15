@@ -200,6 +200,7 @@ import { DEFAULT_URL, homesPath } from '../src/client/config.mjs';
 export { send, DEFAULT_URL, homesPath };
 import { clientVersion, packageVersion, workingTreeOf } from '../src/client/version.mjs';
 import { compareVersions, parseVersion } from '../src/shared/versions.mjs';
+import { takeRunnerCredentials } from '../src/runner/credentials.mjs';
 
 /** The package the pinned release command names (B-138): `npx --yes @immediately-run/baton@<version>`. */
 export const PINNED_PACKAGE = '@immediately-run/baton';
@@ -1773,8 +1774,10 @@ Example: baton report soak docs --max-idle-share 10 --json
   if (argv[0] === 'run' || (argv[0] === 'runner' && argv[1] === 'start')) {
     // §6.13: the runner is TypeScript under src/runner; bundle it (a checkout runs the CLI with
     // its devDependencies), then run it in this process's stead.
+    // R-BTN-144: even the esbuild child started by this import must not inherit runner auth.
+    const credentials = takeRunnerCredentials();
     const { runMain } = (await import('../scripts/baton-run.mjs')).default;
-    return runMain(argv.slice(argv[0] === 'run' ? 1 : 2));
+    return runMain(argv.slice(argv[0] === 'run' ? 1 : 2), { credentials });
   }
   if (argv[0] === 'queue') {
     // R-BTN-202 (B-248): this host's local work queue for the runners on one home — local

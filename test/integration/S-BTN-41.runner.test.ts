@@ -189,6 +189,42 @@ afterEach(async () => {
 });
 
 describe('S-BTN-41 the runner', () => {
+  it.each([['runner', 'start'], ['run']].map((command) => ({ command })))('S-BTN-439: checkout CLI $command strips credentials before starting esbuild', ({ command }) => {
+    const bearer = `bak_${'a'.repeat(16)}_${'b'.repeat(64)}`;
+    const keyFile = join(home.root, 'checkout-key');
+    writeFileSync(keyFile, bearer, { mode: 0o600 });
+    home.commit();
+    const preload = join(home.root, 'checkout-probe.cjs');
+    writeFileSync(preload, `
+      const child = require('node:child_process');
+      const { spawn } = child;
+      child.spawn = (file, args, options) => {
+        if (args.some((arg) => arg.startsWith('--service=')) && args.includes('--ping')) {
+          const names = ['BATON_KEY', 'BATON_KEY_FILE', 'BATON_TOKEN'];
+          const present = names.filter((name) => Object.hasOwn(options?.env ?? process.env, name));
+          console.log('esbuild credentials=' + JSON.stringify(present));
+        }
+        return spawn(file, args, options);
+      };
+      globalThis.fetch = async (request) => {
+        if (new URL(request.url).pathname === '/v1/runner/heartbeat') {
+          console.log('heartbeat authenticated=' + (request.headers.get('Authorization') === ${JSON.stringify(`Bearer ${bearer}`)}));
+        }
+        // Stop without taking a claim. This is a synthetic reply, not a live Baton.
+        return Response.json({ code: 'client-too-old', message: 'end of checkout probe' }, { status: 426 });
+      };
+    `);
+    const result = spawnSync(process.execPath, ['--require', preload, resolve('cli/baton.mjs'), ...command,
+      '--home', home.dir, '--url', 'http://127.0.0.1:1', '--follow-course-branch', '--test-harness'], {
+      env: { PATH: process.env.PATH, HOME: home.dir, BATON_KEY: 'synthetic-inline-key', BATON_KEY_FILE: keyFile, BATON_TOKEN: 'synthetic-token' },
+      encoding: 'utf8', timeout: 20_000, killSignal: 'SIGKILL',
+    });
+    expect(result.error).toBeUndefined();
+    expect(result.status, result.stderr).toBe(1);
+    expect(new Set(result.stdout.match(/^esbuild credentials=.*$/gm))).toEqual(new Set(['esbuild credentials=[]']));
+    expect(result.stdout).toContain('heartbeat authenticated=true');
+  }, 30_000);
+
   it('S-BTN-439: keeps Baton auth out of children and masks the key file and runner secret', async () => {
     const bearer = `bak_${'a'.repeat(16)}_${'b'.repeat(64)}`;
     const material = `  ${bearer}  `; // The prefix masker alone would leave the spaces.

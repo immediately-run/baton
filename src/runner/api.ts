@@ -14,8 +14,7 @@ import type { Head, Observation } from '../shared/batonSync.mjs';
 import { compareVersions, parseClientVersions } from '../shared/versions.mjs';
 import { isProtocolEntry } from '../core/validate';
 import { isAdvanceAnswer, isBeatAnswer, isClaimAnswer, record } from './replies';
-
-export const RUNNER_CREDENTIAL_NAMES = ['BATON_KEY', 'BATON_KEY_FILE', 'BATON_TOKEN'] as const;
+import { RUNNER_CREDENTIAL_NAMES } from './credentials.mjs';
 
 export function withoutRunnerCredentials(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const clean = { ...env };

@@ -13,7 +13,8 @@ import { hostname } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { DEFAULT_URL } from '../client/config.mjs';
 import { checkDeclaredCourses, GIT_SHA } from '../core/validate';
-import { BatonApi, envAuth, RUNNER_CREDENTIAL_NAMES, withoutRunnerCredentials } from './api';
+import { BatonApi, envAuth, withoutRunnerCredentials } from './api';
+import { RUNNER_CREDENTIAL_NAMES, takeRunnerCredentials } from './credentials.mjs';
 import { HARNESS_ADAPTERS, harnessActivityPaths, selectHarness, type HarnessAdapter } from './harness';
 import { advanceHome, courseOf, courseSourceAt, ensureSha, FETCH_TIMEOUT_MS, holdHome, inferenceNeeds, legNeeds, readAt, readHead } from './home';
 import { parseSource } from '../defaults/course-source';
@@ -718,7 +719,16 @@ export const syncLogStamped = (verbose: boolean, l: string): void => syncLog(ver
  * permanent listener. One slot: the previous hook comes off before the next goes on. */
 let exitHookFn: ((code: number | undefined) => void) | null = null;
 
-type RunMainIO = { log?: (l: string) => void; fetch?: (home: string) => void; transport?: (req: Request) => Promise<Response>; env?: NodeJS.ProcessEnv; harnesses?: readonly HarnessAdapter[]; cliFile?: string };
+type RunMainIO = {
+  log?: (l: string) => void;
+  fetch?: (home: string) => void;
+  transport?: (req: Request) => Promise<Response>;
+  env?: NodeJS.ProcessEnv;
+  harnesses?: readonly HarnessAdapter[];
+  cliFile?: string;
+  /** The CLI already removed these before loading the runner bundle. */
+  credentials?: NodeJS.ProcessEnv;
+};
 
 export async function runMain(argv: string[], io: RunMainIO = {}): Promise<number> {
   // §6.13: a leg session never claims — the runner that started it does. A nested `baton run`
@@ -736,19 +746,14 @@ export async function runMain(argv: string[], io: RunMainIO = {}): Promise<numbe
     return 0;
   }
   const a = parseRunArgs(argv, process.env, io.harnesses);
-  // Capture before the first child (including Git and host checks) can inherit the key.
-  const credentials: NodeJS.ProcessEnv = {};
-  for (const name of RUNNER_CREDENTIAL_NAMES) {
-    credentials[name] = process.env[name];
-    delete process.env[name];
-  }
+  // Direct callers have no CLI bootstrap; capture before their first child too.
+  const credentials = io.credentials ?? takeRunnerCredentials();
   let startup: Awaited<ReturnType<typeof prepareRunner>> | undefined;
   try {
     startup = await prepareRunner(argv, a, io, credentials);
   } finally {
-    // A refused startup has no executor or running legs. Let a caller retry without
-    // consuming its credentials, but keep them out of the environment once a runner starts.
-    if (!startup) {
+    // Preserve direct callers' ability to retry a refused startup. The CLI owns its capture.
+    if (!startup && io.credentials === undefined) {
       for (const name of RUNNER_CREDENTIAL_NAMES) {
         const value = credentials[name];
         if (value !== undefined) process.env[name] = value;
