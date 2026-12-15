@@ -3134,7 +3134,7 @@ export class Claims {
 
   /** §8: every hold, whoever sets it, is an `override` event and a `held` event with its reason. */
   private hold(item: string, reason: string, actor: string, detail: Record<string, unknown> = {}) {
-    if (reason !== 'owner' && this.override(item)?.hold_reason === 'owner') return;
+    if (reason !== 'owner' && reason !== 'parked' && this.override(item)?.hold_reason === 'owner') return;
     this.upsertOverride(item, actor, { hold: 1, hold_reason: reason });
     this.event('override', actor, { hold: 1, hold_reason: reason }, item, (detail.claim_id as number) ?? null);
     this.event('held', actor, { hold_reason: reason, ...detail }, item, (detail.claim_id as number) ?? null);
@@ -3264,7 +3264,7 @@ export class Claims {
   }
 
   /** B-110: the runs an owner has granted a leg of this ticket beyond its `max_runs` (§6.8). */
-  private grantedRuns(item: string, leg: string): number {
+  grantedRuns(item: string, leg: string): number {
     return this.grants(item)[leg] ?? 0;
   }
 
@@ -3444,7 +3444,19 @@ export class Claims {
       const { restart, condition_id } = input;
       const row = this.c.conditions.resolve(ticket, condition_id, restart, actor);
       const id = row.ticket_id;
-      if (row.type === NO_PROGRESS || row.type === DEPENDENCY) {
+      if (row.missingNext) {
+        if (restart === 'park') this.hold(id, 'parked', actor);
+        else {
+          const { graph, station } = row.missingNext;
+          const leg = restart.slice('queue:'.length);
+          if (!this.c.outsideWork?.queueAtArrival(id, graph, station, leg, { source: 'baton', reason: 'missing-next', actor })) {
+            throw new BatonError('conflict', 'the ticket no longer needs a queued leg at this station');
+          }
+          holdPosition(this.c.store, id, { station, leg, kind: 'owner' }, this.c.now());
+          const def = graph.legs.get(leg)!;
+          if (def.person) this.c.questions?.fromRun(id, leg, def, null, true);
+        }
+      } else if (row.type === NO_PROGRESS || row.type === DEPENDENCY) {
         if (restart === 'park') this.hold(id, 'parked', actor);
         if (row.type === NO_PROGRESS && restart === 'grant') {
           const { leg } = JSON.parse(row.detail_json ?? '{}') as { leg: string };

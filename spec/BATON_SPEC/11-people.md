@@ -619,7 +619,9 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   7. `awaiting-sync`: unclaimed, not a person's, its queued leg ready and waiting on the
      snapshot clause (§6.6 rule 1);
   8. `suspended`: unclaimed, not a person's, its queued leg posted but not ready, or the
-     snapshot placing it at no station.
+     snapshot placing it at no station. A ticket at a non-end station with no leg queued also
+     reads `suspended`, with the reason that no leg is queued. `baton tickets list` shows the
+     reason and any offered `baton.missing-next` restarts (R-BTN-163).
 
   With none of them, it is `ready` when a leg is queued ready, else `closed` (an end station);
   neither is ever a reason. The Tickets screen's tab Blocked groups `held`, `blocked`,
