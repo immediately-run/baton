@@ -284,7 +284,7 @@ run "git -C '$WORK/home' log --since='$SINCE' --format='%h %ad %an %s' --date=is
 run "git -C '$WORK/home' log --since='$SINCE' -p -- tickets/ | grep -E '^(commit |[-+] *(id|status|tags|depends_on|repos):)' || true"
 run "$BATON admin -i '$WORK/keys/drill_admin' state | $(cat <<'EOF'
 node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);
-    console.log(JSON.stringify({discrepancies: j.discrepancies, scope: j.needs_you.scope}, null, 1))})'
+    console.log(JSON.stringify({discrepancies: j.discrepancies, scope: j.diagnostics.scope}, null, 1))})'
 EOF
 )"
 run "$BATON ticket -i '$WORK/keys/drill_owner' history home:DR-2"

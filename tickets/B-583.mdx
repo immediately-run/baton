@@ -3,13 +3,14 @@ id: B-583
 status: available
 topics: [baton, runners, courses]
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/832]
 title: B-583 — A runner runs a pinned course, as it runs a pinned CLI
 depends_on: []
 tags: [roadmap-item]
 project: baton
 repos: [baton]
 description: "A runner's course comes from a commit it is pinned to, like its CLI, not from the default branch's tip: a course change reaches a runner only when its pin moves, so a course and the runner code that runs it change together. Following a branch stays a development option that warns."
+order: 7
 ---
 
 **Brief:** the owner, 2026-12-09, after the postmortem of #731's landing: "yes" to filing this.
@@ -51,3 +52,5 @@ That narrows who can change what a running runner does; it widens nothing.
 
 _filed 2026-12-09 from the postmortem of #731's landing, with the owner's "yes"; the id is Baton's sequence.
 Written by hand._
+
+_2026-12-11: available, https://github.com/immediately-run/baton/pull/832._

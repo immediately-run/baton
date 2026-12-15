@@ -13,6 +13,11 @@ import { formatDecision, listOnce, plain, watch, WATCH_EVERY_MS } from '../../cl
 import { Git, ORIGIN, course, cutover, hbBody, keyCall, setAdminKeys, setClock, setHumanKeys, sha256 } from '../helpers';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 import { ACTIONS, listsSession, matchAction } from '../../src/core/actions';
+import { checkHeartbeat } from '../../src/core/validate';
+import { parseSyncArgs } from '../../src/defaults/sync';
+import { runTestsBound } from '../../src/defaults/ticket-state';
+import { parseRunArgs } from '../../src/runner/main';
+import { parseReplayArgs, replayMain } from '../../src/runner/replay';
 import { call as hostCall } from '#host';
 
 const PUB = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOwner';
@@ -45,9 +50,10 @@ it('S-BTN-220: ticket show prints the landing role with its limit and does not l
 });
 
 it('plans signed owner sync-key commands with explicit destructive confirmation', () => {
-  expect(plan('owner', ['sync-key', 'add', 'docs', PUB, '--role', 'mirror'], key)).toMatchObject({
-    method: 'POST', path: '/v1/owner/docs/sync-keys', body: { public_key: PUB, role: 'mirror' },
+  expect(plan('owner', ['sync-key', 'add', 'docs', PUB, '--role', 'sync'], key)).toMatchObject({
+    method: 'POST', path: '/v1/owner/docs/sync-keys', body: { public_key: PUB, role: 'sync' },
   });
+  expect(() => plan('owner', ['sync-key', 'add', 'docs', PUB, '--role', 'mirror'], key)).toThrow('--role must be sync');
   expect(plan('owner', ['sync-key', 'revoke', 'docs', 'SHA256:a/b+', '--yes'])).toMatchObject({
     method: 'POST', path: '/v1/owner/docs/sync-keys/SHA256%3Aa%2Fb%2B/revoke', body: { confirm: true }, confirm: { yes: true },
   });
@@ -297,6 +303,9 @@ describe('plan: one request per command', () => {
       if (hit?.action.effect === 'destructive') expect(p).toMatchObject({ body: { confirm: true }, confirm: { yes: true } });
     }
     expect(plan('leg', ['stop', 'docs:A'])).toMatchObject({ stopLookup: '/v1/repositories/docs/tickets/A', confirm: { yes: false } });
+    expect(plan('ticket', ['hold', 'docs:A', '--stop-holder', '--yes'])).toMatchObject({
+      path: '/v1/repositories/docs/tickets/A/overrides', body: { hold: true, stop_holder: true, confirm: true }, confirm: { yes: true },
+    });
     expect(() => plan('leg', ['stop', 'docs:A', '--admin'])).toThrow('not a flag');
     expect(() => plan('ticket', ['hold', 'docs:A', '--admin'])).toThrow('not a flag');
     expect(() => plan('repo', ['resync', 'docs', '--force'])).toThrow('not a flag');
@@ -314,7 +323,7 @@ describe('plan: one request per command', () => {
     // §12.2: retire is destructive — the plan carries the ask, and --yes answers it beforehand.
     expect(plan('admin', ['repo', 'retire', 'ops'], key)).toEqual({
       method: 'POST', path: '/v1/admin/repositories', body: { id: 'ops', retire: true, confirm: true },
-      confirm: { question: 'retire ops? everything scoped to it ends — sessions, keys, grants, claims — and its id is never registered again', yes: false },
+      confirm: { question: 'retire ops? everything scoped to it ends — sessions, keys, grants, claims — and its id stays reserved until purged', yes: false },
     });
     expect(plan('admin', ['repo', 'retire', 'ops', '--yes'], key).confirm?.yes).toBe(true);
     expect(plan('admin', ['grant', 'docs', '--key', PUB, '--hostname', 'h', '--capabilities', 'human-operator'], key).body)
@@ -359,6 +368,34 @@ describe('plan: one request per command', () => {
     expect(() => plan('admin', ['state', 'docs'], key)).toThrow('takes no further argument');
     expect(() => plan('admin', ['state', '--repository', 'docs'], key)).toThrow('not a flag');
     expect(() => plan('admin', ['repo', 'add', 'x/y'], key)).toThrow('--owner-key is required');
+  });
+
+  it('S-BTN-255: confirms sync-key removal without changing the admin repo set flags', async () => {
+    const args = ['repo', 'set', 'ops', '--remove-sync-key', 'SHA256:fixture'];
+    const request = plan('admin', args, key);
+    expect(request).toMatchObject({
+      body: { id: 'ops', sync_keys_remove: ['SHA256:fixture'], confirm: true },
+      confirm: { question: 'revoke sync keys SHA256:fixture on ops?', yes: false, terminalOnly: true },
+    });
+    expect(() => plan('admin', [...args, '--yes'], key)).toThrow('not a flag');
+    expect(plan('admin', ['repo', 'set', 'ops', '--weight', '2'], key)).toEqual({
+      method: 'POST', path: '/v1/admin/repositories', body: { id: 'ops', weight: 2 },
+    });
+    const lines: string[] = [];
+    const confirmation = request.confirm!;
+    expect(await confirmAsk(confirmation.question, confirmation.yes, { write: (line) => lines.push(line) }, {
+      isTTY: false, once: () => { throw new Error('must not prompt on a pipe'); },
+    }, true)).toBe(false);
+    expect(lines).toEqual(['baton: not confirmed — answer the prompt on a terminal\n']);
+  });
+
+  it('S-BTN-431: purge sends only the id and confirmation, with a prompt unless --yes is passed', () => {
+    expect(plan('admin', ['repo', 'purge', 'ops'])).toEqual({
+      method: 'POST', path: '/v1/admin/repositories/purge', body: { id: 'ops', confirm: true },
+      confirm: { question: expect.stringContaining('permanently deletes'), yes: false },
+    });
+    expect(plan('admin', ['repo', 'purge', 'ops', '--yes']).confirm?.yes).toBe(true);
+    expect(() => plan('admin', ['repo', 'purge'])).toThrow('repository id');
   });
 
   it('capacity set\'s confirm (R-BTN-178): the courses print, and the prompt decides', async () => {
@@ -418,10 +455,10 @@ describe('plan: one request per command', () => {
       .toEqual({ course: '*', tag: 'account:go_plus', applies: 'claim', starts_at: Date.parse('2026-10-16T13:00:00Z'), release_holders: true, reason: 'go-quota' });
     expect(plan('owner', ['bar', 'lift', 'docs', '7'], key).path).toBe('/v1/owner/docs/bars/7/lift');
     expect(plan('owner', ['settings', 'docs', '--required-bar', '*', '--course', 'roadmap-pr', '--except', 'implement,review', '--tag-prefix', 'family:',
-      '--required-bar', 'merge', '--course', 'roadmap-pr', '--tag-prefix', 'account:', '--retry', '1h,4h', '--max-failed', '3'], key)).toEqual({
+      '--required-bar', 'merge', '--course', 'roadmap-pr', '--tag-prefix', 'account:', '--retry-first-s', '3600', '--retry-factor', '4', '--retry-cap-s', '14400', '--max-failed', '3'], key)).toEqual({
       method: 'PUT', path: '/v1/owner/docs/settings', body: {
         required_bars: [{ course: 'roadmap-pr', leg: '*', except: ['implement', 'review'], tag_prefix: 'family:' }, { course: 'roadmap-pr', leg: 'merge', tag_prefix: 'account:' }],
-        retry: { backoff_ms: [3_600_000, 14_400_000], max_failed: 3 },
+        retry: { backoff: { first_s: 3600, factor: 4, cap_s: 14400 }, max_failed: 3 },
       } });
     expect(plan('owner', ['settings', 'docs', '--no-required-bars', '--retry', 'default', '--unblocked-workflow', 'none'], key).body)
       .toEqual({ required_bars: [], retry: null, unblocked_trigger: null });
@@ -432,8 +469,8 @@ describe('plan: one request per command', () => {
     // `no_chain_from` is the one statement of it, R-BTN-106), so the flag is no longer one.
     expect(() => plan('owner', ['settings', 'docs', '--independence', 'none'], key)).toThrow('not a flag');
     expect(() => plan('owner', ['settings', 'docs'], key)).toThrow('at least one setting');
-    // R-BTN-80: remind_after in seconds, from a duration.
-    expect(plan('owner', ['settings', 'docs', '--remind-after', '6h'], key).body).toEqual({ remind_after: 21_600 });
+    // R-BTN-80: remind_after_s in seconds, from a duration.
+    expect(plan('owner', ['settings', 'docs', '--remind-after-s', '6h'], key).body).toEqual({ remind_after_s: 21_600 });
     // B-182 (R-BTN-140/R-BTN-139): the reach lists. Entries parse to `{path, forge?, host?,
     // repo_id?, owner_id?}` — a well-known host implies its forge — and ids are resolved before
     // the PUT goes out, so the plan carries the resolver's marker.
@@ -448,6 +485,71 @@ describe('plan: one request per command', () => {
     expect(() => plan('owner', ['settings', 'docs', '--pushers', 'alice@bad/host'], key)).toThrow('alice@bad/host');
     expect(() => plan('owner', ['settings', 'docs', '--forge-ids', '7,3'], key)).toThrow('at least one setting');
     expect(() => plan('owner', ['settings', 'docs', '--code-repos', 'a/b', '--forge-ids', 'seven,3'], key)).toThrow('decimal');
+  });
+
+  it('S-BTN-5: arena backoff, re-arm and reading duration knobs state their units', () => {
+    const args = ['--retry-first-s', '60', '--retry-factor', '3', '--retry-cap-s', '300', '--max-failed', '3',
+      '--runner-fault-tickets', '3', '--runner-fault-window-s', '15m', '--remind-after-s', '1h', '--exhausted-retry-s', '1d'];
+    const body = plan('owner', ['settings', 'docs', ...args], key).body as { retry: { backoff: object }; runner_faults: object };
+    const { readings: [reading] } = plan('admin', ['resource', 'set', 'acct:one', '--available', '--valid-for-s', '1h'], key).body as { readings: object[] };
+    const durations = [...Object.keys(body.retry.backoff).filter((k) => k !== 'factor'), ...Object.keys(body.runner_faults).filter((k) => k !== 'tickets'),
+      ...Object.keys(body).filter((k) => !['retry', 'runner_faults'].includes(k)), ...Object.keys(reading).filter((k) => !['instance', 'available'].includes(k))];
+    expect(durations.sort()).toEqual(['cap_s', 'exhausted_retry_s', 'first_s', 'remind_after_s', 'valid_for_s', 'window_s']);
+    for (const flag of ['--retry-first-s', '--retry-cap-s', '--runner-fault-window-s', '--remind-after-s', '--exhausted-retry-s', '--valid-for-s']) {
+      expect(flag).toMatch(/-s$/);
+      expect(() => flag === '--valid-for-s' ? plan('admin', ['resource', 'set', 'acct:one', '--available', flag.slice(0, -2), '1h'], key)
+        : plan('owner', ['settings', 'docs', ...args.map((arg) => arg === flag ? flag.slice(0, -2) : arg)], key)).toThrow('not a flag');
+    }
+  });
+
+  it('S-BTN-69: registration token duration flags and fields state their units', () => {
+    const args = ['token', 'create', '--repo', 'docs', '--role', 'runner'];
+    expect(plan('owner', [...args, '--ttl-s', '1h', '--grant-ttl-s', '1d'], key).body)
+      .toEqual({ role: 'runner', capabilities: [], ttl_s: 3600, grant_ttl_s: 86_400 });
+    for (const flag of ['--ttl', '--grant-ttl']) expect(() => plan('owner', [...args, flag, '1h'], key)).toThrow('not a flag');
+  });
+
+  it('S-BTN-368: the soak duration flag and query state their units', () => {
+    expect(plan('report', ['soak', 'docs', '--max-stale-s', '10800'], key)).toEqual({
+      method: 'GET', path: '/v1/repositories/docs/report/soak?max-stale-s=10800',
+    });
+    expect(() => plan('report', ['soak', 'docs', '--max-stale-hours', '3'], key)).toThrow('not a flag');
+  });
+
+  it('S-BTN-41: the runner heartbeat duration flag states its units', () => {
+    expect(parseRunArgs(['--beat-every-ms', '125'], {}).beatEvery).toBe(125);
+    expect(() => parseRunArgs(['--beat-every', '125'], {})).toThrow('not a flag');
+  });
+
+  it('S-BTN-4: the runner declares its lease duration in seconds', () => {
+    expect(checkHeartbeat(hbBody('vm-a', { lease_timeout_s: 1200 }), []).lease_timeout_s).toBe(1200);
+  });
+
+  it('S-BTN-157: the canonical sync retry flag names seconds', () => {
+    expect(parseSyncArgs(['--busy-retry-s', '45'], {}).busyRetryS).toBe(45);
+    // Keep accepting the old workflow spelling during the transition.
+    expect(parseSyncArgs(['--busy-retry', '45'], {}).busyRetryS).toBe(45);
+  });
+
+  it('S-BTN-48: replay help and parsing agree on the timeout in seconds', async () => {
+    const help: string[] = [];
+    expect(await replayMain(['--help'], { log: (line) => help.push(line), env: {} })).toBe(0);
+    expect(help.join('\n')).toContain('--timeout-s <seconds>');
+    const args = ['docs:T-1', 'implement', '-i', 'unused-fixture'];
+    expect(parseReplayArgs([...args, '--timeout-s', '75'], {}).timeoutS).toBe(75);
+    expect(() => parseReplayArgs([...args, '--timeout', '75'], {})).toThrow('not a flag');
+  });
+
+  it('S-BTN-372: the host raises the test gate bound in seconds', () => {
+    expect(runTestsBound({ BATON_RUN_TESTS_TIMEOUT_S: '3600' })).toEqual({ ms: 3_600_000, source: 'host' });
+    expect(runTestsBound({ BATON_RUN_TESTS_TIMEOUT: '3600' }).source).toBe('leg');
+  });
+
+  it('refuses reset options combined with explicit settings', () => {
+    expect(() => plan('owner', ['settings', 'docs', '--retry', 'default', '--retry-first-s', '60', '--retry-cap-s', '300', '--retry-factor', '3', '--max-failed', '3'], key))
+      .toThrow('cannot be combined');
+    expect(() => plan('owner', ['settings', 'docs', '--runner-fault-tickets', 'default', '--runner-fault-window-s', '15m'], key))
+      .toThrow('cannot be combined');
   });
 
   it('a forge host with a port is a host: FORGE_HOST\'s port quantifier is {0,4} (B-121 round 1)', async () => {
@@ -534,14 +636,14 @@ describe('plan: one request per command', () => {
   it('repo add and set take §11’s whole forms; an unknown or misspelled flag is refused (round 3)', () => {
     expect(plan('admin', ['repo', 'add', 'immediately-run/Docs', '--owner-key', `${PUB},${PUB}2`], key).body).toMatchObject({ id: 'docs', github: 'immediately-run/Docs', owner_keys: [PUB, `${PUB}2`] });
     expect(plan('admin', ['repo', 'add', 'group/sub/proj', '--forge', 'gitlab', '--web-base', 'https://gitlab.example.com/group/sub/proj', '--remote', 'https://gitlab.example.com/group/sub/proj.git',
-      '--ci-identity', 'gitlab:https://gitlab.example.com', '--mirror-key', PUB, '--owner-key', PUB], key).body).toEqual({
+      '--ci-identity', 'gitlab:https://gitlab.example.com', '--sync-key', PUB, '--owner-key', PUB], key).body).toEqual({
       id: 'proj', github: 'group/sub/proj', default_branch: 'main', forge: 'gitlab', remote: 'https://gitlab.example.com/group/sub/proj.git', web_base: 'https://gitlab.example.com/group/sub/proj',
-      ci_identity: { kind: 'gitlab-ci', issuer: 'https://gitlab.example.com', mirror: false }, sync_keys: [{ public_key: PUB, role: 'mirror' }], owner_keys: [PUB],
+      ci_identity: { kind: 'gitlab-ci', issuer: 'https://gitlab.example.com' }, sync_keys: [{ public_key: PUB, role: 'sync' }], owner_keys: [PUB],
     });
     expect(plan('admin', ['repo', 'add', 'o/r', '--sync-key', PUB, '--owner-key', PUB], key).body?.sync_keys).toEqual([{ public_key: PUB, role: 'sync' }]);
     expect(plan('admin', ['repo', 'set', 'docs', '--remote', 'git@github.com:o/r.git', '--sync-workflow', 'none', '--ci-identity', 'none', '--add-owner-key', PUB,
       '--add-sync-key', PUB, '--remove-sync-key', 'SHA256:x'], key).body).toEqual({
-      id: 'docs', remote: 'git@github.com:o/r.git', sync_workflow: null, ci_identity: null, owner_keys_add: [PUB], sync_keys_add: [{ public_key: PUB, role: 'sync' }], sync_keys_remove: ['SHA256:x'],
+      id: 'docs', remote: 'git@github.com:o/r.git', sync_workflow: null, ci_identity: null, owner_keys_add: [PUB], sync_keys_add: [{ public_key: PUB, role: 'sync' }], sync_keys_remove: ['SHA256:x'], confirm: true,
     });
     expect(() => plan('admin', ['repo', 'set', 'docs'], key)).toThrow('at least one change');
     expect(() => plan('admin', ['repo', 'set', 'docs', '--remot', 'x'], key)).toThrow('--remot: not a flag');
@@ -561,9 +663,9 @@ describe('plan: one request per command', () => {
       method: 'POST', path: '/v1/admin/resources', body: { name: 'llm:x', scope: 'account', detail_schema: { type: 'object' } } });
     expect(plan('admin', ['instance', 'add', 'opencode-go:go_plus', '--serves', 'llm:x,llm:y', '--repositories', 'docs'], key)).toEqual({
       method: 'POST', path: '/v1/admin/instances', body: { name: 'opencode-go:go_plus', serves: ['llm:x', 'llm:y'], repositories: ['docs'] } });
-    expect(plan('admin', ['resource', 'set', 'opencode-go:go_plus', '--unavailable', '--until', '2026-10-17T12:00:00Z', '--valid-for', '2h', '--detail', '{"used":3}'], key)).toEqual({
+    expect(plan('admin', ['resource', 'set', 'opencode-go:go_plus', '--unavailable', '--until', '2026-10-17T12:00:00Z', '--valid-for-s', '2h', '--detail', '{"used":3}'], key)).toEqual({
       method: 'POST', path: '/v1/admin/readings',
-      body: { readings: [{ instance: 'opencode-go:go_plus', available: false, until: Date.parse('2026-10-17T12:00:00Z'), valid_for: 7200, detail: { used: 3 } }] } });
+      body: { readings: [{ instance: 'opencode-go:go_plus', available: false, until: Date.parse('2026-10-17T12:00:00Z'), valid_for_s: 7200, detail: { used: 3 } }] } });
     expect(() => plan('admin', ['resource', 'set', 'i', '--available', '--unavailable'], key)).toThrow(/one of --available or --unavailable/);
     expect(() => plan('admin', ['resource', 'set', 'i', '--available', '--until', '2026-10-17T12:00:00Z'], key)).toThrow(/--unavailable/);
     expect(plan('blocked', ['docs:R3-1205'])).toEqual({ method: 'GET', path: '/v1/repositories/docs/tickets/R3-1205/blocks' });
@@ -783,6 +885,54 @@ describe('send: signed with a key file, verified by Baton', () => {
     expect(ok.status).toBe(200);
     // The owner-key flag reads the public line from its file, as it reads an SSH public key.
     expect(plan('admin', ['repo', 'add', 'o/r', '--owner-key', `${file}.pub`]).body?.owner_keys).toEqual([line]);
+  });
+
+  it('S-BTN-126: send attaches a bearer only over HTTPS or loopback HTTP', async () => {
+    const file = join(dir, 'transport.key');
+    createApiKey(file);
+    const request = { method: 'GET', path: '/v1/actions' };
+    const transport = vi.fn(async (_url: string, _init: RequestInit) => new Response('{}'));
+    await expect(send('http://baton.example.test', request, file, transport)).rejects.toThrow('Baton bearer credentials require HTTPS');
+    expect(transport).not.toHaveBeenCalled();
+    for (const origin of ['https://baton.example.test', 'http://localhost:8787', 'http://127.0.0.1:8787', 'http://[::1]:8787']) {
+      await expect(send(origin, request, file, transport)).resolves.toMatchObject({ status: 200 });
+      expect(transport).toHaveBeenLastCalledWith(`${origin}${request.path}`, expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: expect.stringMatching(/^Bearer bak_/) }),
+      }));
+    }
+  });
+
+  it('S-BTN-100: baton help with an API key prints the server’s action list', async () => {
+    const file = join(dir, 'help.key');
+    await setAdminKeys(createApiKey(file, 'help'));
+    const batonFetch = vi.fn((url, init) => hostCall(new Request(url, init)));
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation((url, init) =>
+      String(url).startsWith('https://registry.npmjs.org/') ? Promise.resolve(new Response('{}')) : batonFetch(url, init));
+    const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    try {
+      await expect(main(['help', '-i', join(dir, 'missing'), '--url', ORIGIN])).rejects.toThrow('released CLI only');
+      await expect(main(['help', '--identity', '--dev', '--url', ORIGIN])).rejects.toThrow('released CLI only');
+      expect(batonFetch).not.toHaveBeenCalled();
+      expect(await main(['help', '-i', file, '--url', ORIGIN, '--dev'])).toBe(0);
+      expect(batonFetch).toHaveBeenCalledTimes(1);
+      expect(write.mock.calls.map(([text]) => String(text)).join('')).toContain('admin.repo.list');
+      expect(write.mock.calls.map(([text]) => String(text)).join('')).not.toContain('owner.grant.list');
+      write.mockClear();
+      expect(await main(['help', '--json', '--dev', '-i', file, '--url', ORIGIN])).toBe(0);
+      expect(JSON.parse(String(write.mock.calls[0][0])).actions).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'admin.repo.list' })]));
+      fetch.mockClear();
+      write.mockClear();
+      expect(await main(['help'])).toBe(0);
+      expect(await main(['help', 'ticket'])).toBe(0);
+      expect(write.mock.calls.map(([text]) => String(text)).join('')).toContain('baton ticket history TICKET | show TICKET');
+      write.mockClear();
+      expect(await main(['help', '--json'])).toBe(0);
+      expect(JSON.parse(String(write.mock.calls[0][0])).topics).toHaveProperty('ticket');
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      write.mockRestore();
+      fetch.mockRestore();
+    }
   });
 });
 
@@ -1180,13 +1330,13 @@ describe('baton owner policy: the CLI of §12.8 (B-145)', () => {
 
   const READ = {
     repository: 'ops', version: 4, hash: 'a'.repeat(64),
-    policy: { human_key: 'any', approvers: { members: ['owner'], trust: ['owner'], policy: ['owner'] } },
+    policy: { human_key: 'any', floors: ['independent-review'], approvers: { members: ['owner'], trust: ['owner'], policy: ['owner'] } },
     guarantees: {}, floors: [], at: 1,
   };
 
   it('policyDiff lists the knobs a file would change, key order aside', () => {
     expect(policyDiff(READ.policy, { ...READ.policy, human_key: 'hardware' })).toEqual(['human_key']);
-    expect(policyDiff(READ.policy, { human_key: 'any', approvers: { policy: ['owner'], members: ['owner'], trust: ['owner'] } })).toEqual([]);
+    expect(policyDiff(READ.policy, { human_key: 'any', floors: ['independent-review'], approvers: { policy: ['owner'], members: ['owner'], trust: ['owner'] } })).toEqual([]);
     expect(policyDiff({ ...READ.policy, outbox: { 'forge-check': { deliverers: ['courier'], trust: 'any' } } }, READ.policy)).toEqual([]);
   });
 
@@ -1217,8 +1367,8 @@ describe('baton owner policy: the CLI of §12.8 (B-145)', () => {
       await expect(run(['set', 'ops', policyFile, '--base', '4'])).resolves.toBe(0);
       await expect(run(['apply', 'ops', 'protected', '--base', '5'])).resolves.toBe(0);
       await expect(main(['owner', '-i', file, 'policy', 'apply', 'ops', 'protected', '--base', '5', '--dry-run', '--dev', '--url', ORIGIN])).resolves.toBe(0);
-      await expect(run(['floor', 'add', 'ops', 'fieldhouse', '--guarantees', 'no-runner-lands,human-gates', '--remove-by', 'owner'])).resolves.toBe(0);
-      await expect(run(['floor', 'remove', 'ops', 'fieldhouse', '--yes'])).resolves.toBe(0);
+      await expect(run(['floor', 'add', 'ops', 'control-paths-human', '--base', '4'])).resolves.toBe(0);
+      await expect(run(['floor', 'remove', 'ops', 'independent-review', '--base', '4', '--yes'])).resolves.toBe(0);
       // Round 1, findings 9 and 10: `set` without --base refuses rather than fetch-and-overwrite
       // (the compare-and-set builds on the version the operator read), and `baton owner -i KEY
       // policy show REPO` — the documented form — reaches the policy commands.
@@ -1238,16 +1388,18 @@ describe('baton owner policy: the CLI of §12.8 (B-145)', () => {
       'PUT /v1/owner/ops/policy',
       'PUT /v1/owner/ops/policy',
       'PUT /v1/owner/ops/policy',
-      'POST /v1/owner/ops/policy/floors',
-      'POST /v1/owner/ops/policy/floors',
+      'GET /v1/repositories/ops/policy',
+      'PUT /v1/owner/ops/policy',
+      'GET /v1/repositories/ops/policy',
+      'PUT /v1/owner/ops/policy',
       'GET /v1/repositories/ops/policy',
     ]);
     // The compare-and-set builds on the version the operator named, never one the CLI fetched.
     expect(requests[3].body).toEqual({ base_version: 4, policy: { ...READ.policy, human_key: 'hardware' } });
     expect(requests[4].body).toEqual({ base_version: 5, preset: 'protected' });
     expect(requests[5].body).toEqual({ base_version: 5, preset: 'protected', dry_run: true });
-    expect(requests[6].body).toEqual({ name: 'fieldhouse', guarantees: ['no-runner-lands', 'human-gates'], remove_by: 'owner' });
-    expect(requests[7].body).toEqual({ name: 'fieldhouse', remove: true, confirm: true });
+    expect(requests[7].body).toEqual({ base_version: 4, policy: { ...READ.policy, floors: ['independent-review', 'control-paths-human'] } });
+    expect(requests[9].body).toEqual({ base_version: 4, policy: { ...READ.policy, floors: [] } });
     // diff printed the one knob; show printed the read it verified the fields of.
     expect(outs.join('')).toContain('human_key');
   });
@@ -1287,8 +1439,8 @@ describe('baton owner policy: the CLI of §12.8 (B-145)', () => {
       await expect(run(['diff', policyFile])).resolves.toBe(0);
       await expect(run(['set', policyFile, '--base', '4'])).resolves.toBe(0);
       await expect(run(['apply', 'protected', '--base', '5'])).resolves.toBe(0);
-      await expect(run(['floor', 'add', 'fieldhouse', '--guarantees', 'no-runner-lands'])).resolves.toBe(0);
-      await expect(run(['floor', 'remove', 'fieldhouse', '--yes'])).resolves.toBe(0);
+      await expect(run(['floor', 'add', 'control-paths-human', '--base', '4'])).resolves.toBe(0);
+      await expect(run(['floor', 'remove', 'independent-review', '--base', '4', '--yes'])).resolves.toBe(0);
       // A named repository (two positionals) still wins over the home.
       await expect(run(['diff', 'docs', policyFile])).resolves.toBe(0);
     } finally {
@@ -1304,8 +1456,10 @@ describe('baton owner policy: the CLI of §12.8 (B-145)', () => {
       'GET /v1/repositories/ops/policy',
       'PUT /v1/owner/ops/policy',
       'PUT /v1/owner/ops/policy',
-      'POST /v1/owner/ops/policy/floors',
-      'POST /v1/owner/ops/policy/floors',
+      'GET /v1/repositories/ops/policy',
+      'PUT /v1/owner/ops/policy',
+      'GET /v1/repositories/ops/policy',
+      'PUT /v1/owner/ops/policy',
       'GET /v1/repositories/docs/policy',
     ]);
     // The one-positional `set` carried the file's policy, not a repository-shaped confusion.

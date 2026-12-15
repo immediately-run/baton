@@ -63,12 +63,12 @@ export interface AccessIdentities {
  *  replaces the administrators'. */
 export type HumanKeys = AdminKeys;
 
-/** §10.3: a workflow Baton dispatches after a committed transition: one repository's sync or
- *  mirror, resolved by the core to the GitHub repository and the workflow file. */
+/** §10.3: a workflow Baton dispatches after a committed transition: one repository's sync
+ *  or unblocked trigger. */
 export interface Workflow {
   repository: string;
   /** `unblocked`: the repository's unblocked trigger (R-BTN-77), carrying `tickets`. */
-  kind: 'sync' | 'mirror' | 'unblocked';
+  kind: 'sync' | 'unblocked';
   /** B-89: a sync Baton's own webhook path sends — a merge, the alarm, a delivery naming the
    *  repository's tickets — is sent whatever the repository's mode, as `unblocked` is. */
   own?: boolean;
@@ -99,6 +99,8 @@ export interface Dispatch {
 /** The instance's settings (§3a): wrangler.toml's vars and the Worker secrets on Cloudflare,
  *  the start-up options and `--config` file locally. */
 export interface Config {
+  /** R-BTN-55: a deployment-supplied cursor signing key, as 64 lowercase hex characters. */
+  BATON_CURSOR_KEY?: string;
   /** B-244: seconds idle before dispatching the repository's owner trigger (default 1800). */
   BATON_IDLE_NOTIFY_AFTER_S?: string;
   BATON_ORIGIN: string;
@@ -106,7 +108,7 @@ export interface Config {
   OIDC_JWKS_URL: string;
   /** The repositories registered at start, insert-only (R-BTN-47; src/core/registry.ts): a JSON
    *  array of `POST /v1/admin/repositories` bodies less their owner keys. Each binds its own
-   *  sync and mirror workflow to its board (R-BTN-15). */
+   *  sync workflow to its board (R-BTN-15). */
   BATON_REPOSITORIES?: string;
   BATON_OWNER_SEED?: string;
   /** R-BTN-155: verify Access assertions at sign-in. OWNER_EMAILS applies only to the

@@ -5,7 +5,7 @@ topics: [baton]
 owns: {}
 prs: []
 title: "B-472 — Failures are recorded on their host and counted by Baton as issues (the issues proposal, step 1)"
-depends_on: [B-299]
+depends_on: [B-606]
 updated: 2026-12-03
 tags: [roadmap-item]
 project: baton
@@ -18,7 +18,7 @@ repos: [baton]
 
 **Spec:** [the issues proposal](../spec/proposals/issues.md), `spec/proposals/issues.md` §4, §5 and §10.6's issue list, except the episodes and their open caps and reserve, which are step 4; [R-BTN-33](../spec/BATON_SPEC/01-what-baton-is.md#sec-1), [R-BTN-202](../spec/BATON_SPEC/08-runners.md#sec-8-3), [R-BTN-144](../spec/BATON_SPEC/08-runners.md#sec-8-4).
 
-**Depends on:** [B-299](B-299.mdx) (the owner, 2026-12-04): B-472 writes failure records to disk, which needs R-BTN-144's masking of runner secrets and Baton credentials, and B-299 builds that. **Related:** B-470 (failed checks keep their cause); the proposal's steps 2 to 6, to be filed when this lands; and the [Baton-born tickets proposal](https://github.com/immediately-run/baton/pull/610)'s step 1, which builds the same ingest object.
+**Depends on:** [B-606](B-606.mdx) (the owner, 2026-12-04, for B-299, whose code phase it is): B-472 writes failure records to disk, which needs R-BTN-144's masking of runner secrets and Baton credentials, and B-606 builds that. **Related:** B-470 (failed checks keep their cause); the proposal's steps 2 to 6, to be filed when this lands; and the [Baton-born tickets proposal](https://github.com/immediately-run/baton/pull/610)'s step 1, which builds the same ingest object.
 
 ### What to build
 
@@ -49,3 +49,5 @@ Reports come from runner keys granted on the repository and from core; every fie
 ## Status
 
 _filed 2026-12-03 as the Needs-you fields; rewritten the same day as step 1 of the issues proposal. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
+
+_(2026-12-13: waits for B-606 in place of B-299, on the owner's yes. B-299 closed when its spec PR merged, with its code phase unbuilt.)_

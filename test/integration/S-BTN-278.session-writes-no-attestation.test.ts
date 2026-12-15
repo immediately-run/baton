@@ -43,6 +43,16 @@ describe('S-BTN-278 a dashboard session writes no attestation (B-195, B-213)', (
     expect((listed.json.actions as Json[]).filter((a) => a.http.path.includes('attestations') && a.http.method !== 'GET')).toEqual([]);
   });
 
+  it('refuses a session-only work record', async () => {
+    const head = 'a'.repeat(40);
+    const res = await postSession(f.cookie, '/v1/repositories/docs/attestations', {
+      type: 'std:approval@1', subject: { ticket: 'P', head }, nonce: 'from-session',
+      value: { paths: ['src/a.ts'], blobs: [head], view: 'changes' },
+    });
+    expect([res.status, res.json.code]).toEqual([401, 'unauthenticated']);
+    expect(await rows('SELECT id FROM attestations')).toEqual([]);
+  });
+
   it('an owner key’s answer still arrives, and the reads show it', async () => {
     const res = await keyCall(f.owner, '/v1/repositories/docs/attestations', ANSWER);
     expect([res.status, res.json.reached]).toEqual([200, 'adjudicated']);

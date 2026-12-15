@@ -5,8 +5,8 @@ topics: [baton]
 owns: {}
 prs: []
 title: "B-374 — Whatever merged a PR, its ticket's review rounds are archived and its open findings filed, by a close leg from merged"
-depends_on: [B-404, B-406, B-447, B-451]
-order: 18
+depends_on: [B-404, B-604, B-447, B-451]
+order: 1018
 tags: [roadmap-item]
 project: baton
 description: "On 2026-11-27 Baton held 93 tickets at merged whose files said open: 56 delivered, never closed because only the merge leg closes a ticket, and 33 never delivered, placed at merged by the sync against R-BTN-39. B-120 and the git proxy stop the misplacement and B-406 retires the file's status; this ticket adds a close leg that archives the review rounds and files the open findings of any merged ticket. B-451 puts the 33 back."
@@ -17,7 +17,7 @@ repos: [baton]
 
 **Spec:** [BATON_SPEC §4.2](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) ([R-BTN-74](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2): what the sync posts; [R-BTN-203](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2): outside moves), [BATON_SPEC §5.3](../spec/BATON_SPEC/05-courses.md#sec-5-3) (where a ticket is, and how it moves); `create-pr`'s merge leg, *Close the ticket* (`.baton/courses/create-pr/legs/merge.md`).
 
-**Depends on:** B-404, B-406, B-447, B-451.
+**Depends on:** B-404, B-604, B-447, B-451.
 
 **Related:** B-120 (no snapshot places a ticket; adopt), B-401, B-403 to B-405 (how Baton reads what merged, 0.1's phase A2), B-404 (the `merged-by-hand` fact leg whose next is this `close` leg), B-406 (`status: orchestrator`), B-268 (where the archive commit is made), B-311 (outside work placed back on the course).
 
@@ -79,3 +79,7 @@ _2026-12-04: rules re-read: R-BTN-74 (B-482: a file with a page key is not a tic
 _(2026-12-08: the owner's ruling 2 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), E1 and E2, "Baton closes"; B-557): in a Dibber store that names Baton as its coordinator, Baton's end station closes the ticket and its file stays where it is; no archive move and no `status: done` push follow a merge, and the archive push and its landing-gate shape are deleted; B-268 is superseded by B-557, so item 5's archive-commit sentence is struck: the `close` leg writes only review-archive files and new tickets, as Trust already says, and the ticket closes at `closed` on Baton's record.)_
 
 _(2026-12-08: rules re-read: R-BTN-184, R-BTN-35)_
+
+_(2026-12-13: depends on B-604 in place of B-406, which B-604 re-files at the owner's word (B-406 is superseded).)_
+
+_(2026-12-14: rules re-read: R-BTN-35, R-BTN-39)_

@@ -9,27 +9,29 @@
 // local host.
 import { git, gitBuffer, gitText } from '../defaults/git.mjs';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync, writeSync } from 'node:fs';
-import { homedir, hostname } from 'node:os';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { hostname } from 'node:os';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { DEFAULT_URL } from '../client/config.mjs';
-import { checkDeclaredCourses } from '../core/validate';
+import { checkDeclaredCourses, GIT_SHA } from '../core/validate';
 import { BatonApi, envAuth } from './api';
 import { HARNESS_ADAPTERS, harnessActivityPaths, selectHarness, type HarnessAdapter } from './harness';
-import { advanceHome, holdHome, inferenceNeeds, legNeeds, readHead } from './home';
+import { advanceHome, courseOf, courseSourceAt, ensureSha, holdHome, inferenceNeeds, legNeeds, readAt, readHead } from './home';
+import { parseSource } from '../defaults/course-source';
+import { remoteSlug } from '../defaults/remote-slug';
 import { cliBehind, cliPinLines, cliProfile, readCliPin } from './cliPin';
 import { Runner, stampLine, withTimestamps, type RunnerOptions } from './runner';
 import { LEG_PROCESS as LEG_WRAPPER, loadExecutor } from './executor';
 import { HARD_STOP_MS } from './lifecycle';
 import { readMaskEnv, runnerConfigPath, underBatonDirectory } from './mask';
 import { coursePath } from '../defaults/course-tree';
-import { parseSource } from '../defaults/course-source';
 import { resolveSource } from '../defaults/sync';
-import { rejectRetiredCourseFields } from '../defaults/repo-source';
+import { cliSelf, rejectRetiredCourseFields } from '../defaults/repo-source';
 import { runnerHome } from '../defaults/homes';
 import { RUN_TESTS_TIMEOUT_ENV, RUN_TESTS_TIMEOUT_MS, runTestsBound } from '../defaults/ticket-state';
 import { LocalQueue, queueMain, queuePath } from './queue';
 import { fileURLToPath } from 'node:url';
 import { capabilityChecks } from './capabilityChecks';
+import { runnerCachePath, serveConcurrency, validConcurrency } from './concurrencySocket.mjs';
 
 /** The CLI's wrapper (R-BTN-133), which every executor runs. */
 
@@ -48,6 +50,8 @@ export interface RunArgs {
   /** B-103: narrows the courses this runner serves to this one, of those its home checkout
    *  declares (R-BTN-131); absent, it serves and declares every one of them. */
   course?: string;
+  courseCommit?: string;
+  followCourseBranch?: boolean;
   /** B-106 (R-BTN-178): one machine's singleton — a capability mapped to a lock file the runner
    *  holds an exclusive lock on while it declares the capability. `--lock capability=path`,
    *  repeatable; empty when none. */
@@ -60,9 +64,9 @@ export interface RunArgs {
    * nonce beside the ticket, the leg's local command, and the leg child's stderr drained
    * into the log — where the stub reports the agent_command it resolved. */
   verbose: boolean;
-  /** R-BTN-107 (B-184): the executor source the runner's host chose — `--executor`, else the
-   *  host's `BATON_EXECUTOR`, else `builtin`. Never read from a checkout. */
+  /** R-BTN-107: `--executor` overrides `BATON_EXECUTOR`; the host file and builtin are fallbacks. */
   executor: string;
+  executorExplicit: boolean;
   /** R-BTN-4, R-BTN-72 (B-188): `--concurrency <k>` — how many claims the runner holds at once,
    *  1 to 32, default 1 (one claim in the home checkout, as before); each claim beside another
    *  works in a clone of its own. */
@@ -72,7 +76,7 @@ export interface RunArgs {
 }
 
 /** `baton run [--harness opencode|claude-code] [--home <checkout|home name>] [--url <url>] [--session <id>]
- * [--repository <id>] [--hostname <name>] [--capabilities a,b] [--beat-every <ms>]
+ * [--repository <id>] [--hostname <name>] [--capabilities a,b] [--beat-every-ms <ms>]
  * [--course <id>] [--lock <capability>=<path>]… [--test-harness] [--verbose]`.
  * Unknown flags are refused, never dropped. `--capabilities` narrows the grant: without it the
  * runner declares what the grant allows (B-86). `--home` keeps R-BTN-131's meaning for a
@@ -85,7 +89,8 @@ export function parseRunArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
     session: env.BATON_SESSION ?? `run-${Math.random().toString(16).slice(2, 10)}`,
     repository: env.BATON_REPOSITORY ?? 'docs', hostname: env.BATON_HOSTNAME ?? hostname(),
     capabilities: null, beatEvery: 2 * 60_000, testHarness: false, verbose: false, locks: {},
-    executor: env.BATON_EXECUTOR ?? 'builtin', concurrency: 1, restartWhenBehind: false,
+    executor: env.BATON_EXECUTOR ?? 'builtin', executorExplicit: env.BATON_EXECUTOR !== undefined,
+    concurrency: 1, restartWhenBehind: false,
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -105,7 +110,9 @@ export function parseRunArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
     else if (a === '--repository') out.repository = value();
     else if (a === '--hostname') out.hostname = value();
     else if (a === '--course') out.course = value();
-    else if (a === '--executor') out.executor = value();
+    else if (a === '--course-commit') out.courseCommit = value();
+    else if (a === '--follow-course-branch') out.followCourseBranch = true;
+    else if (a === '--executor') { out.executor = value(); out.executorExplicit = true; }
     else if (a === '--legs') {
       const legs = [...new Set(value().split(',').map((leg) => leg.trim()))];
       if (legs.length > 50 || legs.some((leg) => !/^[a-z][a-z0-9-]{0,39}$/.test(leg))) throw new Error('--legs: 1 to 50 comma-separated leg names');
@@ -122,7 +129,7 @@ export function parseRunArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
     }
     else if (a === '--concurrency') {
       const n = Number(value());
-      if (!Number.isInteger(n) || n < 1 || n > 32) throw new Error('--concurrency: an integer from 1 to 32 (R-BTN-4)');
+      if (!validConcurrency(n) || n === 0) throw new Error('--concurrency: an integer from 1 to 32 (R-BTN-4)');
       out.concurrency = n;
     }
     else if (a === '--capabilities') out.capabilities = value().split(',').map((s) => s.trim()).filter(Boolean);
@@ -136,14 +143,17 @@ export function parseRunArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
       const type = capability.slice(0, capability.indexOf(':'));
       if (!capability.includes(':') || !type || capability.endsWith(':') || !path) throw new Error(`--lock ${v}: <capability>=<path>, the capability an expanded <type>:<value> name`);
       out.locks[capability] = path;
-    } else if (a === '--beat-every') {
+    } else if (a === '--beat-every-ms') {
       const n = Number(value());
-      if (!Number.isInteger(n) || n < 50) throw new Error('--beat-every: an integer of at least 50 ms');
+      if (!Number.isInteger(n) || n < 50) throw new Error('--beat-every-ms: an integer of at least 50 ms');
       out.beatEvery = n;
     } else throw new Error(`${a}: not a flag of baton run`);
   }
   const adapter = selectHarness(harness, adapters);
   if (!adapter) throw new Error(`--harness: ${adapters.map((entry) => entry.name).join(' or ')}`);
+  out.courseCommit ??= env.BATON_COURSE_COMMIT;
+  if (out.courseCommit !== undefined && !GIT_SHA.test(out.courseCommit)) throw new Error('--course-commit / BATON_COURSE_COMMIT requires a full lowercase commit SHA');
+  if (out.courseCommit && out.followCourseBranch) throw new Error('--course-commit and --follow-course-branch are mutually exclusive');
   return { ...out, harness: adapter };
 }
 
@@ -155,7 +165,7 @@ export function parseRunArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
 export const RUN_USAGE = [
   'usage: baton runner start (or baton run) [--harness opencode|claude-code] [--home <checkout|home name>] [--url <url>] [--session <id>]',
   '                 [--repository <id>] [--hostname <name>] [--capabilities a,b]',
-  '                 [--beat-every <ms>] [--course <id>] [--executor <source>] [--concurrency <k>]',
+  '                 [--beat-every-ms <ms>] [--course <id>] [--executor <source>] [--concurrency <k>]',
   '                 [--config FILE] [--test-harness] [--verbose] [--restart-when-behind]',
   '',
   'Runs this machine\'s runner: it heartbeats, claims a ticket of a course its home checkout',
@@ -167,16 +177,22 @@ export const RUN_USAGE = [
   '                      serve the grant. A machine without a browser narrows, e.g. llm-call,create-pr.',
   '  --course <id>       narrows the courses served to this one, of those the home declares.',
   '                      Absent, the runner serves and declares every course the home declares.',
+  '  --course-commit SHA pins course files and declarations in the home repository. Also',
+  '                      BATON_COURSE_COMMIT; defaults to the CLI commit for its own repository.',
+  '  --follow-course-branch  development only: follow home snapshots and allow branch sources,',
+  '                          warning at every claim that uses an unpinned course.',
   '  --legs a,b         claims and chains into only these named legs.',
   '  --max-legs <n>     suspends before running more than n legs in one claim (default 8).',
   '  --until <instant>  stops starting legs at this timestamp (ISO with time zone).',
+  '  --beat-every-ms <ms>  heartbeat cadence in milliseconds (minimum 50; default 120000).',
   '  --executor <source> how legs run (R-BTN-107): builtin (the default — child processes) or',
   '                      pinned:<dir>@sha256:<digest>, a host bundle loaded only when its digest',
   '                      matches. Also BATON_EXECUTOR; never read from the repository.',
-  '  --concurrency <k>   how many claims this runner holds at once, 1 to 32 (default 1; R-BTN-4):',
+  '  --concurrency <k>   starting claim limit, 1 to 32 (default 1; R-BTN-4):',
   '                      each claim\'s legs run one at a time, claims side by side, each beside',
   '                      another in a clone of the home of its own. The owner\'s grant bounds it',
-  '                      (--max-claims).',
+  '                      (--max-claims). Change it until exit with',
+  '                      baton runner concurrency [<n>] [--session <name>] (0 to 32 live).',
   '  --restart-when-behind  exit 75 between claims if this CLI is behind its local tracking ref.',
   '  --lock cap=path     one machine\'s singleton (R-BTN-178), repeatable: the capability is declared',
   '                      only while this runner holds an exclusive lock on the file, and it takes',
@@ -244,19 +260,52 @@ function explicitCourses(batonJson: Record<string, unknown> | null, versionOf: (
  * runner refuses to guess a version it cannot find — a wrong declaration silences rule 9.
  * B-103: an entry that names no version (`{"courses": [{"id": "create-spec"}]}`) is served at
  * the version the home names — skills_version is every course's version — never at a guess. */
-export function declareCourses(home: string, batonJson = settingsOf(home, COURSE_SETTINGS), inferLegacy = true): RunnerOptions['courses'] {
-  const versionOf = () => settingsVersion(batonJson, () => settingsOf(home, INTERIM_SETTINGS));
-  const explicit = explicitCourses(batonJson, versionOf, (id) => settingsOf(home, `${coursePath(id)}/course.json`)?.version);
+export function declareCourses(home: string, batonJson = settingsOf(home, COURSE_SETTINGS), inferLegacy = true, sha?: string): RunnerOptions['courses'] {
+  const read = (path: string) => sha ? settingsAt(home, sha, path) : settingsOf(home, path);
+  const versionOf = () => settingsVersion(batonJson, () => read(INTERIM_SETTINGS));
+  const versionAt = (id: string) => read(`${coursePath(id)}/course.json`)?.version;
+  const explicit = explicitCourses(batonJson, versionOf, versionAt);
   if (explicit !== null) return explicit;
   if (!inferLegacy) return [];
+  if (sha) {
+    const course = courseOf(home, sha);
+    const declared = versionAt(course);
+    const version = typeof declared === 'number' ? declared : versionOf();
+    if (version == null) throw new Error(`the home checkout names no course version at ${sha}`);
+    return [{ course, version }];
+  }
   const coursesDir = join(home, '.baton', 'courses');
   if (!existsSync(coursesDir)) throw new Error(`${home} has no .baton/courses`);
   const listed = readdirSync(coursesDir).filter((d) => existsSync(join(coursesDir, d, 'course.json')));
   if (listed.length !== 1) throw new Error(`the home checkout runs ${listed.length} courses and .baton/baton.json names none: ${listed.join(', ')}`);
-  const declared = settingsOf(home, `${coursePath(listed[0])}/course.json`)?.version;
+  const declared = versionAt(listed[0]);
   const version = typeof declared === 'number' ? declared : versionOf();
   if (version == null) throw new Error('the home checkout names no course version (.baton/baton.json courses[] or skills_version, or scripts/data/baton.json)');
   return [{ course: listed[0], version }];
+}
+
+function settingsAt(home: string, sha: string, path: string): Record<string, unknown> | null {
+  const text = readAt(home, sha, path);
+  return text === null ? null : parseSettings(text);
+}
+
+async function pinnedCourses(home: string, a: RunArgs, cli: ReturnType<typeof readCliPin>, fetch: () => void, log: (line: string) => void) {
+  const self = cliSelf();
+  const sameHome = self && remoteSlug(home)?.toLowerCase() === `${self.namespace}/${self.repository}`.toLowerCase();
+  const commit = a.courseCommit ?? (sameHome || cli.commit && ensureSha(home, cli.commit, () => {}) ? cli.commit : null);
+  const sha = commit ?? readHead(home);
+  if (!sha || !ensureSha(home, sha, fetch)) throw new Error(`course commit ${sha || '(unknown)'} is not in the home repository; set --course-commit`);
+  const config = await withCourseDefaults(home, settingsAt(home, sha, COURSE_SETTINGS), a.course, false, log, true);
+  const courses = selectCourses(declareCourses(home, config, true, sha), a.course, false);
+  const pins = courses.map(({ course }) => {
+    const source = courseSourceAt(home, sha, course);
+    if (!source) {
+      if (!commit) throw new Error(`course ${course} is local to this home; set --course-commit to a commit in the home repository (or --follow-course-branch for development)`);
+      return `${course} ${sha}`;
+    }
+    return `${course} ${parseSource(source).ref}`;
+  });
+  return { sha, courses, pins };
 }
 
 /** The courses a runner serves (B-103): every course the home checkout declares, or — when
@@ -495,6 +544,32 @@ function hadExplicitCourses(home: string, repository: string): boolean {
   return false;
 }
 
+async function withCourseDefaults(home: string, config: Record<string, unknown> | null, chosen: string | undefined, refreshing: boolean, log?: (line: string) => void, pinned = false) {
+  if (!Array.isArray(config?.courses)) return config;
+  const entries = config.courses;
+  const selected = chosen === undefined ? entries : entries.filter((entry) => entry?.id === chosen).slice(0, 1);
+  if (chosen !== undefined && !selected.length && !refreshing) {
+    throw new Error(`--course ${chosen}: the home checkout declares ${entries.map((entry) => entry?.id).filter((id) => typeof id === 'string').join(', ')}`);
+  }
+  const courses = [];
+  for (const entry of selected) {
+    if (entry && typeof entry === 'object') rejectRetiredCourseFields(entry, `.baton/baton.json courses[${entry.id}]`);
+    if (typeof entry?.id === 'string' && typeof entry.source === 'string') {
+      if (pinned && !parseSource(entry.source).pinned) {
+        throw new Error(`course ${entry.id} has a branch source; pin the source to a commit (or use --follow-course-branch for development)`);
+      }
+      if (entry.version === undefined) {
+        const cache = join(gitText(home, 'rev-parse', '--absolute-git-dir'), 'baton-sources');
+        const { entry: defaults } = await resolveSource(entry.id, entry.source, cache, undefined, log);
+        courses.push({ ...entry, version: defaults.version ?? 1 });
+        continue;
+      }
+    }
+    courses.push(entry);
+  }
+  return { ...config, courses };
+}
+
 /** Once the home uses explicit declarations, removing them must not revive leftover directories. */
 export function courseReader(home: string, repository: string, chosen?: string, log?: (line: string) => void): () => Promise<RunnerOptions['courses']> {
   // Like the runner lock, keep this per checkout and outside the working tree. Record it
@@ -503,23 +578,7 @@ export function courseReader(home: string, repository: string, chosen?: string, 
   let sawExplicit = existsSync(marker);
   let refreshing = false;
   return async () => {
-    let config = settingsOf(home, COURSE_SETTINGS);
-    if (Array.isArray(config?.courses)) {
-      const entries = config.courses;
-      const selected = chosen === undefined ? entries : entries.filter((entry) => entry?.id === chosen).slice(0, 1);
-      if (chosen !== undefined && !selected.length && !refreshing) {
-        throw new Error(`--course ${chosen}: the home checkout declares ${entries.map((entry) => entry?.id).filter((id) => typeof id === 'string').join(', ')}`);
-      }
-      const courses = [];
-      for (const entry of selected) {
-        if (entry && typeof entry === 'object') rejectRetiredCourseFields(entry, `.baton/baton.json courses[${entry.id}]`);
-        if (typeof entry?.id === 'string' && typeof entry.source === 'string' && entry.version === undefined) {
-          const { entry: defaults } = await resolveSource(entry.id, entry.source, join(dirname(marker), 'baton-sources'), undefined, log);
-          courses.push({ ...entry, version: defaults.version ?? 1 });
-        } else courses.push(entry);
-      }
-      config = { ...config, courses };
-    }
+    const config = await withCourseDefaults(home, settingsOf(home, COURSE_SETTINGS), chosen, refreshing, log);
     const explicit = config?.courses !== undefined || typeof config?.course === 'string';
     const fromHistory = !explicit && !sawExplicit && !refreshing && hadExplicitCourses(home, repository);
     const declared = declareCourses(home, config, !sawExplicit && !fromHistory);
@@ -540,8 +599,7 @@ export function courseReader(home: string, repository: string, chosen?: string, 
  *  and no repository may name what its runner must mask. `BATON_CONFIG` names the file in tests
  *  and in a deployment that keeps its configuration elsewhere; absent, `runner.json` sits at the
  *  default §5.6 gives. A `mask_env` that is not a list of names refuses the runner at start. */
-export function hostMaskEnv(log: (line: string) => void, env: NodeJS.ProcessEnv = process.env): string[] {
-  const path = runnerConfigPath(env);
+export function hostMaskEnv(log: (line: string) => void, env: NodeJS.ProcessEnv = process.env, path = runnerConfigPath(env)): string[] {
   if (underBatonDirectory(path)) throw new Error(`${path}: runner.json is this host's configuration, never a repository's (it lies under .baton/, R-BTN-144)`);
   const maskEnv = readMaskEnv(path);
   if (maskEnv == null) return [];
@@ -549,9 +607,29 @@ export function hostMaskEnv(log: (line: string) => void, env: NodeJS.ProcessEnv 
   return maskEnv;
 }
 
+export function hostRunnerConfig(path: string, home: string, env: NodeJS.ProcessEnv, required = false) {
+  if (!required && !existsSync(path)) return {};
+  const file = realpathSync(path);
+  if (underBatonDirectory(path) || underBatonDirectory(file)) throw new Error('runner host configuration must be outside .baton');
+  const config: unknown = JSON.parse(readFileSync(file, 'utf8'));
+  if (!config || typeof config !== 'object' || (!('capabilities' in config) && !('executor' in config))) return {};
+  const inside = (root: string, candidate: string) => {
+    const fromCheckout = relative(root, candidate);
+    return !isAbsolute(fromCheckout) && fromCheckout !== '..' && !fromCheckout.startsWith(`..${sep}`);
+  };
+  if (inside(home, path) || inside(realpathSync(home), file)) throw new Error('runner capability checks and executor must be configured outside the checkout');
+  const executor = 'executor' in config ? config.executor : undefined;
+  if (executor !== undefined && (typeof executor !== 'string' || !executor.trim())) throw new Error('runner.json executor must be a non-empty source');
+  return { executor, checks: 'capabilities' in config ? capabilityChecks(config, dirname(file), env) : undefined };
+}
+
+export function runnerExecutorSource(args: Pick<RunArgs, 'executor' | 'executorExplicit'>, config: ReturnType<typeof hostRunnerConfig>): string {
+  return args.executorExplicit ? args.executor : config.executor ?? args.executor;
+}
+
 /** The one place `~/.cache/immediately-run` is materialised for a cloud key (§6.4). */
 function cacheDir(): string {
-  const dir = join(homedir(), '.cache', 'immediately-run', 'baton');
+  const dir = runnerCachePath();
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   return dir;
 }
@@ -603,7 +681,7 @@ export function refreshHome(home: string, log: (l: string) => void): boolean {
 
 /** The `agent_command` the home checkout's `.baton/baton.json` names ('' when it names none,
  * has no file, or is not JSON — `declareCourses` names that failure its own way). */
-function namedAgentCommand(home: string): string {
+export function namedAgentCommand(home: string): string {
   try {
     const v = (JSON.parse(readFileSync(join(home, '.baton', 'baton.json'), 'utf8')) as { agent_command?: unknown }).agent_command;
     return typeof v === 'string' ? v : '';
@@ -646,7 +724,7 @@ export const syncLogStamped = (verbose: boolean, l: string): void => syncLog(ver
  * permanent listener. One slot: the previous hook comes off before the next goes on. */
 let exitHookFn: ((code: number | undefined) => void) | null = null;
 
-export async function runMain(argv: string[], io: { log?: (l: string) => void; fetch?: (home: string) => void; transport?: (req: Request) => Promise<Response>; env?: NodeJS.ProcessEnv; harnesses?: readonly HarnessAdapter[] } = {}): Promise<number> {
+export async function runMain(argv: string[], io: { log?: (l: string) => void; fetch?: (home: string) => void; transport?: (req: Request) => Promise<Response>; env?: NodeJS.ProcessEnv; harnesses?: readonly HarnessAdapter[]; cliFile?: string } = {}): Promise<number> {
   // §6.13: a leg session never claims — the runner that started it does. A nested `baton run`
   // is exactly that session trying, so it is refused before anything else. BATON_PARENT is the
   // runner's name for it.
@@ -667,15 +745,9 @@ export async function runMain(argv: string[], io: { log?: (l: string) => void; f
   // none. A path (a value with `/` or naming an existing directory) keeps R-BTN-131's meaning.
   const home = runnerHome(a.home);
   const configPath = a.config ?? runnerConfigPath();
-  const checks = a.config || existsSync(configPath) ? (() => {
-    const file = realpathSync(configPath);
-    if (underBatonDirectory(file)) throw new Error('runner capability checks must be configured outside .baton');
-    const config: unknown = JSON.parse(readFileSync(file, 'utf8'));
-    if (!config || typeof config !== 'object' || !('capabilities' in config)) return undefined;
-    const fromCheckout = relative(realpathSync(home), file);
-    if (!isAbsolute(fromCheckout) && !fromCheckout.startsWith('..')) throw new Error('runner capability checks must be configured outside the checkout');
-    return capabilityChecks(config, dirname(file), io.env ?? process.env);
-  })() : undefined;
+  const hostConfig = hostRunnerConfig(configPath, home, io.env ?? process.env, !!a.config);
+  const { checks } = hostConfig;
+  const executorSource = runnerExecutorSource(a, hostConfig);
   if (checks) {
     if (checks.origin && !process.env.BATON_URL && !argv.includes('--url')) a.url = checks.origin;
     a.capabilities = a.capabilities?.filter((name) => checks.names.includes(name)) ?? checks.names;
@@ -698,7 +770,7 @@ export async function runMain(argv: string[], io: { log?: (l: string) => void; f
   const adapter = a.harness;
   const runtimeAdapter = !HARNESS_ADAPTERS.includes(adapter);
   const paths = typeof adapter.activityPaths === 'function' ? undefined : adapter.activityPaths;
-  if (runtimeAdapter && paths === undefined && a.executor !== 'builtin') {
+  if (runtimeAdapter && paths === undefined && executorSource !== 'builtin') {
     throw new Error(`runtime harness ${adapter.name} uses an activityPaths callback, which requires the builtin executor; declare activityPaths as an array of paths or { env, path? } entries for other executors`);
   }
   if (agentCommand) say(`baton: .baton/baton.json names no agent_command — the legs will run the ${a.harness.name} command (--harness)`);
@@ -706,7 +778,7 @@ export async function runMain(argv: string[], io: { log?: (l: string) => void; f
   // it — before any credential is read, so an operator starting a runner whose key is missing
   // still learns the code is unpinned. The same statement rides every heartbeat as
   // `profile.cli`: reported, never a refusal.
-  const cliFile = fileURLToPath(import.meta.url);
+  const cliFile = io.cliFile ?? fileURLToPath(import.meta.url);
   const cli = readCliPin(cliFile);
   for (const line of cliPinLines(cli)) say(line);
   const auth = envAuth(process.env, (material) => {
@@ -718,13 +790,16 @@ export async function runMain(argv: string[], io: { log?: (l: string) => void; f
   });
   // Every course the home declares, or the one `--course` narrows to (B-103): refused at startup,
   // loudly, when the flag names one the home does not declare — not per claim.
-  const readCourses = courseReader(home, a.repository, a.course, log);
-  const courses = await readCourses();
+  const pin = a.followCourseBranch ? null : await pinnedCourses(home, a, cli, () => (io.fetch ?? ((home) => fetchMain(home, say)))(home), say);
+  const readCourses = pin ? undefined : courseReader(home, a.repository, a.course, say);
+  const courses = pin?.courses ?? await readCourses!();
+  checkDeclaredCourses(courses.map((course) => ({ ...course, repository: a.repository })));
+  say(`baton: course ${pin ? `pin: ${pin.pins.join(', ') || '(none)'}` : 'follows the home branch (development only)'}; CLI ${cli.commit ?? '(unknown)'}`);
   // R-BTN-144 class 7 (B-170): the names this host's `runner.json` `mask_env` lists are masked
   // with the ones that say a secret by their ending. A repository's own settings file is never
   // read for it: only the runner host's configuration names what its legs must not print. The
   // env comes from `io` so a test's runMain reads a configuration it chose, not the machine's.
-  const maskEnv = hostMaskEnv(say, io.env ?? process.env);
+  const maskEnv = hostMaskEnv(say, io.env ?? process.env, a.config);
   // B-86: no `--capabilities` asks for nothing — the grant speaks, and each answer's
   // `grant.capabilities` is what the runner declares. The flag narrows that.
   if (a.capabilities == null) say('baton: no --capabilities given — the runner declares what the grant allows (narrow it with --capabilities, e.g. a machine without a browser)');
@@ -806,8 +881,8 @@ export async function runMain(argv: string[], io: { log?: (l: string) => void; f
   const transport = io.transport ?? ((req: Request) => fetch(req));
   // R-BTN-107 (B-184): the executor the host chose, loaded before any claim — a pinned bundle
   // whose digest does not match, or a source not built, refuses to start.
-  const executor = await loadExecutor(a.executor, { log: say, wrapper: LEG_WRAPPER, node: process.execPath });
-  if (a.executor !== 'builtin') say(`baton: executor ${executor.source}${executor.digest ? ` sha256:${executor.digest}` : ''}${executor.provides.length ? `, provides ${executor.provides.join(', ')}` : ''}`);
+  const executor = await loadExecutor(executorSource, { log: say, wrapper: LEG_WRAPPER, node: process.execPath });
+  if (executorSource !== 'builtin') say(`baton: executor ${executor.source}${executor.digest ? ` sha256:${executor.digest}` : ''}${executor.provides.length ? `, provides ${executor.provides.join(', ')}` : ''}`);
   runner = new Runner({
     executor,
     api: new BatonApi({ url: a.url, transport, auth }, say),
@@ -824,6 +899,7 @@ export async function runMain(argv: string[], io: { log?: (l: string) => void; f
     capabilityChecks: checks,
     courses,
     readCourses,
+    ...(pin ? { courseCommit: pin.sha } : { followCourseBranch: true }),
     refreshHome: () => {
       const ok = refreshHome(home, (line) => {
         if (line !== lastHomeNotice) say(line);
@@ -842,8 +918,8 @@ export async function runMain(argv: string[], io: { log?: (l: string) => void; f
     // B-86: the legs the runner's courses require, from the home checkout's working tree — what
     // a never-eligible runner says it lacks at startup. B-103: every served course's legs, as each
     // of them must declare by its own version (rule 9 per course).
-    inferenceNeeds: (served) => [...new Set(served.flatMap((c) => inferenceNeeds(home, readHead(home), c.course)))],
-    legNeeds: (served) => served.flatMap((c) => legNeeds(home, readHead(home), c.course)),
+    inferenceNeeds: (served) => [...new Set(served.flatMap((c) => inferenceNeeds(home, pin?.sha ?? readHead(home), c.course)))],
+    legNeeds: (served) => served.flatMap((c) => legNeeds(home, pin?.sha ?? readHead(home), c.course)),
     stateFile: join(cacheDir(), `${a.session}.json`),
     // R-BTN-202 (B-248): the home's local work queue, shared with `baton queue` and its other runners.
     queue: new LocalQueue(queuePath(cacheDir(), home)),
@@ -855,10 +931,12 @@ export async function runMain(argv: string[], io: { log?: (l: string) => void; f
     ...(a.concurrency !== 1 ? { concurrency: a.concurrency } : {}),
     ...(a.bounds ? { bounds: a.bounds } : {}),
   });
+  const control = await serveConcurrency(runnerCachePath(), a.session, (n) => runner!.localConcurrency(n), say);
   try {
     const result = await runner.work();
     if (!exitCode) exitCode = result;
   } finally {
+    control?.();
     runner.stop();
     // The CLI forces exit once this returns. Give a late placement handle time to be stopped
     // without holding the claim loop or letting a hung executor hold the process indefinitely.

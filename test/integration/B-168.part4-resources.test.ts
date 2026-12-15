@@ -34,6 +34,18 @@ beforeEach(async () => {
 });
 
 describe('B-168 the resources: two scopes, no runner uses, one reading per instrument', () => {
+  it('S-BTN-298: normalizes readings from runners using either duration spelling', async () => {
+    await keyCall(admin, '/v1/admin/resources', { name: R, scope: 'account', detail_schema: SCHEMA });
+    await keyCall(admin, '/v1/admin/instances', { name: GO, serves: [R], repositories: ['docs'] });
+    const w = await grantedRunner(owner, 'docs', 'reader', []);
+    const post = (duration: object) => w.call('/v1/runner/readings', { readings: [{ instance: GO, available: true, ...duration }] });
+    expect((await post({ valid_for: 300 })).json).toEqual({ ok: true, refused: [] });
+    expect(await rows('SELECT lapses_at FROM instance_readings WHERE instance = ?', GO)).toEqual([{ lapses_at: T0 + 300_000 }]);
+    await setClock(T0 + 60_001);
+    expect((await post({ valid_for_s: 600 })).json).toEqual({ ok: true, refused: [] });
+    expect(await rows('SELECT lapses_at FROM instance_readings WHERE instance = ?', GO)).toEqual([{ lapses_at: T0 + 60_001 + 600_000 }]);
+  });
+
   it('registers account and service resources, refusing runner and host scopes and a retired atoms_from', async () => {
     expect((await keyCall(admin, '/v1/admin/resources', { name: 'github-api', scope: 'runner', detail_schema: SCHEMA })).json).toMatchObject({ code: 'invalid-params' });
     expect((await keyCall(admin, '/v1/admin/resources', { name: 'github-api', scope: 'host', detail_schema: SCHEMA })).json).toMatchObject({ code: 'invalid-params' });
@@ -88,16 +100,16 @@ describe('B-168 the resources: two scopes, no runner uses, one reading per instr
   it('an administrator\'s reading is one more instrument\'s: the same limits, no precedence, no overridden answer, answerable by name', async () => {
     await keyCall(admin, '/v1/admin/resources', { name: R, scope: 'account', detail_schema: SCHEMA });
     await keyCall(admin, '/v1/admin/instances', { name: GO, serves: [R], repositories: ['docs'] });
-    // R-BTN-76's state bound is the administrator's too: `valid_for` is at most 24 hours.
-    expect((await keyCall(admin, '/v1/admin/readings', { readings: [{ instance: GO, available: true, valid_for: 7 * 24 * 3600 }] })).json).toMatchObject({ code: 'invalid-params' });
-    expect((await keyCall(admin, '/v1/admin/readings', { readings: [{ instance: GO, available: false, valid_for: 24 * 3600 }] })).json).toEqual({ ok: true, refused: [] });
+    // R-BTN-76's state bound is the administrator's too: `valid_for_s` is at most 24 hours.
+    expect((await keyCall(admin, '/v1/admin/readings', { readings: [{ instance: GO, available: true, valid_for_s: 7 * 24 * 3600 }] })).json).toMatchObject({ code: 'invalid-params' });
+    expect((await keyCall(admin, '/v1/admin/readings', { readings: [{ instance: GO, available: false, valid_for_s: 24 * 3600 }] })).json).toEqual({ ok: true, refused: [] });
     expect(await stateOf(GO)).toBe('unavailable');
     // A probe's reading a minute later is the latest in force: it sets the state, with no
     // precedence asked, and answers only what was stored (R-BTN-101).
     const probe = await makeKey('ssh-ed25519', 'probe');
     expect((await keyCall(admin, '/v1/admin/probes', { public_key: probe.publicKey, label: 'quota probe' })).status).toBe(200);
     await setClock(T0 + 60_000);
-    const posted = await keyCall(admin, '/v1/admin/readings', { readings: [{ instance: GO, available: true, valid_for: 3600 }] });
+    const posted = await keyCall(admin, '/v1/admin/readings', { readings: [{ instance: GO, available: true, valid_for_s: 3600 }] });
     expect(posted.json).toEqual({ ok: true, refused: [] });
     expect(await stateOf(GO)).toBe('available');
     // An instrument's own latest is kept, keyed by the source the request's key names: the
@@ -115,7 +127,7 @@ describe('B-168 the resources: two scopes, no runner uses, one reading per instr
     await keyCall(admin, '/v1/admin/resources', { name: R, scope: 'account', detail_schema: SCHEMA });
     await keyCall(admin, '/v1/admin/instances', { name: GO, serves: [R], repositories: ['docs'] });
     const post = (key: TestKey, available: boolean) => keyCall(key, '/v1/admin/readings', {
-      readings: [{ instance: GO, available, valid_for: 3600 }],
+      readings: [{ instance: GO, available, valid_for_s: 3600 }],
     });
     expect((await post(admin, true)).json).toEqual({ ok: true, refused: [] });
     expect((await post(other, false)).json).toEqual({ ok: true, refused: [] });
@@ -159,8 +171,8 @@ describe('B-168 the settings: the unblocked trigger is a loosening, and the dash
     expect((await keyCall(other, '/v1/owner/docs/settings', { unblocked_trigger: { kind: 'github-app', workflow: '.github/workflows/other.yml' } }, 'PUT')).status).toBe(200);
     expect(await rows('SELECT unblocked_trigger FROM repositories WHERE id = ?', 'docs')).toEqual([{ unblocked_trigger: JSON.stringify({ kind: 'github-app', workflow: '.github/workflows/other.yml' }) }]);
     expect((await keyCall(owner, '/v1/owner/docs/settings', { unblocked_trigger: null }, 'PUT')).status).toBe(200);
-    // A setting that governs nothing still passes: `remind_after` alone.
-    expect((await keyCall(owner, '/v1/owner/docs/settings', { remind_after: 3600 }, 'PUT')).status).toBe(200);
+    // A setting that governs nothing still passes: `remind_after_s` alone.
+    expect((await keyCall(owner, '/v1/owner/docs/settings', { remind_after_s: 3600 }, 'PUT')).status).toBe(200);
   });
 
   it('the dashboard\'s limits list every setting the route writes, and none that is gone', async () => {
@@ -168,7 +180,7 @@ describe('B-168 the settings: the unblocked trigger is a loosening, and the dash
     const settings = state.limits.settings.find((s) => s.repository_id === 'docs')!;
     // B-182's forge, web_base, code_repos and pushers and B-127's require_signed_control beside
     // them; required_independence is not among them.
-    expect(Object.keys(settings).sort()).toEqual(['api_keys', 'code_repos', 'exhausted_retry_s', 'forge', 'pushers', 'remind_after', 'repository_id', 'require_signed_control', 'required_bars', 'retry', 'runner_faults', 'runner_pushers', 'scope_policy',
+    expect(Object.keys(settings).sort()).toEqual(['api_keys', 'code_repos', 'exhausted_retry_s', 'forge', 'pushers', 'remind_after_s', 'repository_id', 'require_signed_control', 'required_bars', 'retry', 'runner_faults', 'runner_pushers', 'scope_policy',
       'transcript_repos', 'unblocked_trigger', 'web_base']);
     expect(settings.exhausted_retry_s).toBe(86400);
     const path = '/v1/owner/docs/settings';

@@ -5,7 +5,7 @@ topics: [baton]
 owns: {}
 prs: []
 title: "B-509 — The content store: payloads and outputs as std:content@1 pointers (the Baton-born tickets proposal, step 3)"
-depends_on: [B-508, B-299]
+depends_on: [B-508, B-606]
 tags: [roadmap-item]
 project: baton
 description: "Step 3 of the Baton-born tickets proposal: a deployment-provided, content-addressed and encrypted store for jobs' inputs and outputs, with Baton holding only std:content@1 pointers; the CLI's --input, leg access, outputs attested without git, and the store's failures."
@@ -16,10 +16,10 @@ repos: [baton]
 
 **Spec:** [the Baton-born tickets proposal](../spec/proposals/baton-born-tickets.md), `spec/proposals/baton-born-tickets.md` §4.3, §7 and §9's rows 10 and 11; step 3 of its §13. The rules it amends, per its §11: [BATON_SPEC §5.5](../spec/BATON_SPEC/05-courses.md#sec-5-5) [R-BTN-108](../spec/BATON_SPEC/05-courses.md#sec-5-5) and [R-BTN-82](../spec/BATON_SPEC/05-courses.md#sec-5-5) (the `std:content@1` envelope and pointer, and outputs attested without git), [BATON_SPEC §5.3](../spec/BATON_SPEC/05-courses.md#sec-5-3) [R-BTN-83](../spec/BATON_SPEC/05-courses.md#sec-5-3), and [BATON_SPEC §8.4](../spec/BATON_SPEC/08-runners.md#sec-8-4) [R-BTN-144](../spec/BATON_SPEC/08-runners.md#sec-8-4) (the payload key, masked from legs).
 
-**Depends on:** [B-508](B-508.mdx), [B-299](B-299.mdx).
+**Depends on:** [B-508](B-508.mdx), [B-606](B-606.mdx).
 **Used by:** [B-510](B-510.mdx).
 
-B-508 gives jobs and the trigger request; B-299 builds R-BTN-144's masking, which the payload key needs (the proposal §7 and §13).
+B-508 gives jobs and the trigger request; B-606 (B-299's code phase) builds R-BTN-144's masking, which the payload key needs (the proposal §7 and §13).
 
 ### Why
 
@@ -62,3 +62,5 @@ _(2026-12-06: rules re-read: R-BTN-83)_
 _(2026-12-06: rules re-read: R-BTN-122)_
 
 _(2026-12-06: rules re-read: R-BTN-108)_
+
+_(2026-12-13: waits for B-606 in place of B-299, on the owner's yes. B-299 closed when its spec PR merged, with its code phase unbuilt.)_

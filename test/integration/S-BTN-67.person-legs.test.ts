@@ -10,6 +10,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { call as hostCall } from '#host';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
+import documentAnswer from '../../src/defaults/course-assets/build-app/schemas/document-answer@1.json';
 import { answerPlan } from '../../cli/baton.mjs';
 import { claimItem, course, cutover, Git, keyCall, ORIGIN, placed, putRunnerGrant, register, rows, setAdminKeys, setClock, setHumanKeys, SSH_KEYS, syncToken, tick, withCore } from '../helpers';
 import { makeKey, signedRequest, sshsig, type TestKey } from '../lib/sshKeys';
@@ -39,7 +40,7 @@ const station = (local: string) => rows<{ station: string; next_leg: string | nu
   'SELECT station, next_leg, next_source FROM ticket_stations WHERE ticket_id = ?', `docs:${local}`);
 const kinds = async (local: string) => (await rows<{ kind: string }>('SELECT kind FROM ticket_history WHERE ticket_id = ? ORDER BY id', `docs:${local}`)).map((r) => r.kind);
 const answerRow = (local: string, repository = 'docs') => rows<{ option: string | null; answered_by: string | null }>('SELECT option, answered_by FROM ticket_questions WHERE ticket_id = ?', `${repository}:${local}`);
-const needsYou = async (local: string) => (await withCore((core) => core.questions.needsYou())).find((x) => x.ticket_id === `docs:${local}`);
+const needsYou = async (local: string) => (await withCore((core) => core.questions.queuedQuestions())).find((x) => x.ticket_id === `docs:${local}`);
 const atDecide = (local: string) => git.add(local, { question: QUESTION }, placed('reviewed', REVIEWED, [['decide', 'ready']]));
 const answerBesideFix = (key: TestKey, local: string) => {
   const { path, body } = answerPlan(`docs:${local}`, 'adjudicated');
@@ -87,6 +88,27 @@ it('the owner answers in git: the sync attests the answer, the leg arrives from 
   // The same answer attested again on a later run moves nothing.
   expect((await git.post({ attestations: [decision('G', 'ship', 'f'.padEnd(40, '1'))] })).status).toBe(200);
   expect((await kinds('G')).filter((k) => k === 'fact-arrival')).toHaveLength(1);
+});
+
+it('S-BTN-433: a document answer must meet its refinement before the person leg arrives', async () => {
+  const schema = 'roadmap-pr:document-answer@1';
+  git.registry = [course(4, 3, { course: { ...PERSON, stations: { ...PERSON.stations,
+    adjudicated: { label: 'Adjudicated', entry: [{ output: 'answer', schema }] },
+  } }, schemas: [{ id: schema, schema: documentAnswer, digest: 'c'.repeat(64) }] })];
+  atDecide('DOC');
+  expect((await git.postWithHistory(['DOC'])).status).toBe(200);
+  expect(await needsYou('DOC')).toMatchObject({ course: 'roadmap-pr', leg: 'decide', asks: 'owner', waiting_since: T0 });
+  const incomplete = decision('DOC', 'ship', 'a'.repeat(40));
+  expect((await git.post({ attestations: [incomplete] })).status).toBe(200);
+  expect(await station('DOC')).toMatchObject([{ station: 'reviewed', next_leg: 'decide' }]);
+  expect(await rows(`SELECT json_extract(detail_json, '$.rule_code') AS code FROM events WHERE ticket_id = ? AND kind = 'answer-invalid'`, 'docs:DOC'))
+    .toEqual([{ code: 'output-invalid' }]);
+  const ref = `product/plan.md#sha256:${'b'.repeat(64)}`;
+  const complete = { ...incomplete, ref: 'b'.repeat(40), value: { ...incomplete.value, ref } };
+  expect((await git.post({ attestations: [complete] })).status).toBe(200);
+  expect(await station('DOC')).toMatchObject([{ station: 'adjudicated' }]);
+  expect(await rows(`SELECT schema, json_extract(value_json, '$.ref') AS ref FROM leg_outputs WHERE ticket_id = ? AND name = 'answer'`, 'docs:DOC'))
+    .toEqual([{ schema, ref }]);
 });
 
 it('drops an otherwise eligible git decision and outside-work evidence from a machine-key board (S-BTN-309)', async () => {
@@ -143,7 +165,7 @@ it('with attestation-only answers a configured key can answer without owning the
 
 async function attestationOnly(repository = 'docs') {
   const { json: { version, policy } } = await keyCall(owner, `/v1/repositories/${repository}/policy`, undefined, 'GET');
-  return { base_version: version, policy: { ...policy, inputs: { ...policy.inputs, answers: 'attestation' } } };
+  return { base_version: version, policy: { ...policy, attestations: { ...policy.attestations, 'std:decision@1': ['human'] } } };
 }
 
 it('S-BTN-197: preview identifies person legs that lose both answer paths, even beside a runner leg', async () => {
@@ -160,7 +182,7 @@ it('S-BTN-197: preview identifies person legs that lose both answer paths, even 
   candidate.policy.human_key = 'hardware';
   const preview = await keyCall(owner, path, { ...candidate, dry_run: true }, 'PUT');
   expect(preview.status).toBe(200);
-  expect(preview.json.changed).toEqual(['human_key', 'inputs.answers']);
+  expect(preview.json.changed).toEqual(['human_key', 'attestations']);
   expect(preview.json.stops).toEqual({
     legs: [{ ticket_id: 'docs:A', leg: 'decide' }, { ticket_id: 'docs:B', leg: 'decide' }, { ticket_id: 'docs:P', leg: 'decide' }],
     tickets: ['docs:A', 'docs:B', 'docs:P'],
@@ -198,7 +220,7 @@ async function queueTwoRepositories() {
   await cutover(T0, 'ops');
 }
 
-it('S-BTN-396: a registered human answers as human only on the repository it owns', async () => {
+it('S-BTN-438: a registered human answers as human only on the repository it owns', async () => {
   await queueTwoRepositories();
   const breakGlass = await makeKey('ssh-ed25519', 'break-glass');
   const human = await makeKey('ssh-ed25519', 'human');
@@ -232,7 +254,7 @@ it('S-BTN-396: a registered human answers as human only on the repository it own
   expect(await answerRow('P', 'ops')).toEqual([{ option: null, answered_by: null }]);
 });
 
-it('S-BTN-396: a signed break-glass line can answer on either repository without ownership', async () => {
+it('S-BTN-438: a signed break-glass line can answer on either repository without ownership', async () => {
   await queueTwoRepositories();
   const breakGlass = await makeKey('ssh-ed25519', 'break-glass');
   await setHumanKeys(breakGlass);

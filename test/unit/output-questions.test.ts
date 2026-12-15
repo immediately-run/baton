@@ -11,7 +11,9 @@ it('accepts the standard person options and bindings, and rejects invalid ones',
   for (const [change, path] of [
     [{ options: [{ id: 'fix', reached: 'merged' }] }, 'options.0'],
     [{ options: [{ id: 'fix', reached: 'reviewed' }, { id: 'fix', reached: 'reviewed' }] }, 'options.1'],
-    [{ question_from: [{ output: 'review-question', option: 'absent' }] }, 'question_from.0'],
+    [{ question_from: [{ leg: 'review', output: 'review-question', option: 'absent' }] }, 'question_from.0'],
+    [{ question_from: [{ leg: 'absent', output: 'merge-question' }] }, 'question_from.0'],
+    [{ question_from: [{ leg: 'confirm', output: 'merge-question' }] }, 'question_from.0'],
     [{ options: [{ id: 'fix', reached: 'reviewed', grants: ['confirm'] }] }, 'options.0.grants'],
   ] as const) {
     expect(validateCourse({ ...CREATE_PR_COURSE, legs: { ...CREATE_PR_COURSE.legs, decide: { ...def, ...change } } })).toEqual(expect.arrayContaining([

@@ -1,0 +1,14 @@
+---
+title: B-568 review round 3
+description: Include the runner heartbeat cadence in the duration inventory.
+---
+
+Reviewed [Baton #840](https://github.com/immediately-run/baton/pull/840) at
+`e841f18fb65c2ae7916fead189acdaf756988134`
+([review](https://github.com/immediately-run/baton/pull/840#pullrequestreview-6305409778),
+[changes verdict](https://github.com/immediately-run/baton/pull/840#issuecomment-7632666210)).
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: the heartbeat cadence has no unit suffix](https://github.com/immediately-run/baton/pull/840#discussion_r4893058016) | Rename the flag to `--beat-every-ms`; keep its 50 ms minimum, millisecond precision and two-minute default. Cover help, parsing and the duration inventory. |
+| [Earlier non-blocking finding: soak capacity durations](https://github.com/immediately-run/baton/pull/840#discussion_r4891949550) | Defer read-only capacity response naming. These fields are aggregates, not timing controls; the versioned report and its existing minute-based consumers are unchanged. |

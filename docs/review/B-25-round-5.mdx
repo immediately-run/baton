@@ -1,0 +1,19 @@
+---
+title: B-25 review round 5
+description: Dispositions for read authorization, cursor rotation, and write handler inventory.
+---
+
+[Forge review](https://github.com/immediately-run/baton/pull/382#pullrequestreview-6102450673) on `97c60ec3968e80bcbac90736603d8f70ed39141a`. Verdict: **changes**.
+
+- [Blocking: live scope after runner proof](https://github.com/immediately-run/baton/pull/382#discussion_r4730989124). Resolve the proof before checking live repository scope, including for conditional requests. S-BTN-310 revokes a runner grant while the proof digest is pending and expects `forbidden` on both hosts.
+- [Should fix: validators across CursorKey rotation](https://github.com/immediately-run/baton/pull/382#discussion_r4730989130). Reads with a cursor input include a separate keyed generation tag in their validator calculation. S-BTN-253 checks that the same key yields `304`, rotation returns a fresh first page, and only the new cursor resumes the list.
+- [Should fix: duplicate write handlers](https://github.com/immediately-run/baton/pull/382#discussion_r4730989135). The inventory preserves individual write occurrences. The checker regression duplicates an actual write dispatch branch and checks for duplicates within and across source files.
+
+Carried findings:
+
+- [Shared registry and parity](https://github.com/immediately-run/baton/pull/382#discussion_r4663310000): the inventory fix covers only registered actions. The full shared registry, output schemas, target-aware checks across all callers, and generated REST and CLI surfaces are not complete; G-BTN-120 remains unverified.
+- [MCP](https://github.com/immediately-run/baton/pull/382#discussion_r4663310006): CursorKey is wired, but no transport, delegated key lifecycle or tool dispatch is enabled. S-BTN-101 through S-BTN-103 remain unverified.
+- [Condition resolution](https://github.com/immediately-run/baton/pull/382#discussion_r4663310014): B-56's condition-ID restart operation is still absent. The legacy decision and retry-batch paths take different records; neither implements the one-step condition route. B-25 calls for registration by whichever lands second.
+- [Cancellation](https://github.com/immediately-run/baton/pull/382#discussion_r4663310021): B-65's cancel leg and claim supersession and B-64's withdrawal delivery are still absent. Selecting a cancellation action in the current override dispatcher cannot produce those effects.
+
+This PR is not merge-ready.

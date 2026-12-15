@@ -553,7 +553,7 @@ it('posts merged-early to a narrowed course and queues its reconcile leg', async
 it.each([[3, 1], [1, 3]])('restores the displaced leg at the first exhausted limit (runs %i, retries %i)', async (max_runs, max_failed) => {
   const graph = { ...CREATE_PR_COURSE, legs: { ...CREATE_PR_COURSE.legs, reconcile: { ...CREATE_PR_COURSE.legs.reconcile, max_runs } } };
   const git = await setup(graph);
-  await setRepositoryRetry('docs', { backoff_ms: [60_000], max_failed });
+  await setRepositoryRetry('docs', { backoff: { first_s: 60, factor: 1, cap_s: 60 }, max_failed });
   const attestations = classify(facts166);
   expect(await git.post({ attestations })).toMatchObject({ status: 200 });
   const runner = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
@@ -569,7 +569,7 @@ it.each([[3, 1], [1, 3]])('restores the displaced leg at the first exhausted lim
 
 it('restores and offers the displaced leg after repeated pre-start reconcile failures', async () => {
   const git = await setup();
-  await setRepositoryRetry('docs', { backoff_ms: [1000], max_failed: 2 });
+  await setRepositoryRetry('docs', { backoff: { first_s: 1, factor: 1, cap_s: 1 }, max_failed: 2 });
   const attestations = classify(facts166);
   expect(await git.post({ attestations })).toMatchObject({ status: 200 });
   const runner = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
@@ -749,7 +749,8 @@ it.skipIf(HOST !== 'local')('posts a CI bearer board larger than the signed body
           const text = await req.clone().text();
           const board = JSON.parse(text);
           expect(board).not.toHaveProperty('attestation_part');
-          expect(board).not.toHaveProperty('attestations');
+          expect(board).not.toHaveProperty('attestation_parts');
+          expect(board.attestations.map((a: { type: string }) => a.type)).toEqual(Array(800).fill('std:work-head@1'));
           posts.push(Buffer.byteLength(text));
         }
         const res = await hostCall(req);

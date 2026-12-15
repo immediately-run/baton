@@ -9,12 +9,11 @@ not" from that index, gates claims on the blocks safety needs, and advises on th
 
 Not built, each a design its rule below still states:
 
-- R-BTN-75: the `retry` kind and the `found`, `provisional` and `binds` columns of
+- R-BTN-75: the `retry` kind and the `found` and `provisional` columns of
   `ticket_blocks`. A backoff is a stored `retry_after`, which rule 10 reads.
 - R-BTN-126: the `ticket` blocked end, `LegError`'s prerequisite option and `baton leg release
   --blocked`. A `released:blocked` end names a `capability` and nothing else.
 - §6.6: rule 13, the `trusted` rule and the `wip-bound` flag.
-- `requires.attestations` ([security proposal](../proposals/security.md)).
 
 ### 6.1 Prerequisites
 
@@ -29,6 +28,7 @@ Not built, each a design its rule below still states:
   | `capability` | the leg's `requires.capabilities`; the ticket's posted `requires` clause (every leg); a `run` verdict's `requires` (that run, R-BTN-174) | the runner declares each and is granted it (rule 4, R-BTN-174) | the capability | `no-live-runner`; with `runner=me`, `not-declared` or `not-granted`; `full`, with the claims holding the seats where the asker may see them (R-BTN-178) |
   | `retry` | the leg's `retry` policy (R-BTN-122) | `retry_after` has passed | the leg; `until` = `retry_after` | `backing-off`, with `until` and `attempt: <n> of <max>` |
   | time | `not_before` (R-BTN-89) | Baton's clock passes it | no block: a stored `waiting` state | `time`, with `not_before`, under `other` |
+  | `attestation` | `requires.attestations` | R-BTN-181 | type and requirement ordinal | R-BTN-181 |
   | `condition` | core, raising `baton.no-progress` or `baton.dependency` on the whole ticket (R-BTN-163) | an owner resolved it, or its cause ended | the condition's id | the condition's type, with its restarts |
 
   ```json
@@ -98,7 +98,7 @@ Not built, each a design its rule below still states:
 
 ### 6.2 Blocks
 
-- **R-BTN-75 (blocks are stored, not recomputed).** `status: partly B-352 B-329 B-582` A block is one unmet prerequisite, a row of
+- **R-BTN-75 (blocks are stored, not recomputed).** `status: partly B-352 B-582` A block is one unmet prerequisite, a row of
   `ticket_blocks` (arena, ticket, leg or `''` for the whole ticket, `kind`, `ref`, `since`,
   `until`, `found`, `provisional`, `binds`) written in the transaction that causes it, so asking
   reads one arena-scoped index. The kinds and their `ref` are R-BTN-120's table.
@@ -136,7 +136,9 @@ Not built, each a design its rule below still states:
     join request may meet it (R-BTN-372, R-BTN-374), so no count of runners blocks it. Rows are rewritten only when a count
     crosses zero, for the tickets requiring the capability; a snapshot writing a ticket's
     `ticket_requires` writes its rows in the same transaction. One runner's answer is rule 4,
-    computed on the spot. Queue health reports aged work separately (R-BTN-79).
+    computed on the spot. After a capability block has stood for 24 hours, the alarm raises
+    one arena `baton.capability-missing` naming the capability. It closes when no aged block
+    for that capability remains. Queue health reports aged work separately (R-BTN-79).
   - **`found`.** A row a `blocked` end writes is `during-run`; every other row, including one
     present at the claim's start, is `before-start`.
   - Rows and the messages they cause count against the write budget (§2).
@@ -158,7 +160,7 @@ Not built, each a design its rule below still states:
     plus a trailing one, at most 100 entries then `{truncated: n}`. Every id and `ref` in it has
     passed §12.3's untrusted-text rules.
 
-- **R-BTN-126 (a prerequisite that fails during a leg blocks that leg's edge).** `status: partly B-21 B-549` The ticket stays
+- **R-BTN-126 (a prerequisite that fails during a leg blocks that leg's edge).** `status: partly B-21` The ticket stays
   at the station the leg leaves; no station is added.
   - **The end.** The runner pushes the work so far, `handoff` writes the hand-off (R-BTN-44), and
     the claim ends **`released:blocked`** with `prerequisite: {kind, ref}`. In that transaction:
@@ -176,6 +178,9 @@ Not built, each a design its rule below still states:
     same checks first.
   - **Not failed.** A valid `blocked` end is not a failed attempt, not a run for `max_runs`
     (R-BTN-69), and starts no backoff.
+  - **Re-offer.** A capability end for a capability reported withdrawn on the heartbeat, with
+    no arrival, completion evidence or spawned tickets, does not set an `end_observation` wait;
+    another runner may take the leg on the same snapshot.
   - **How a leg says so.** A script throws `LegError(type, message, {prerequisite, instance?,
     commit?})`; a session sends `baton leg release --blocked --kind <kind> --ref <ref>
     [--instance <i>] [--commit <sha>]` on the local channel (R-BTN-106). An error naming a
@@ -192,7 +197,8 @@ Not built, each a design its rule below still states:
   - **Drawn as an edge.** Every course view (**Courses**, a ticket's path, `baton leg why`)
     draws each leg as an edge in one state — `ready`, `running`, `blocked` (each unmet
     prerequisite's kind, `since`, `until`, `found`), `backing-off` or `not-queued` — never as a
-    station, in colour and a text label (§11).
+    station, in colour and a text label (§11). In the course graph, a check tag is another
+    rendering of that same leg and state (R-BTN-69).
 
 - **Asking about blocks** (R-BTN-75).
   - `GET /v1/repositories/{repository}/tickets/{ticket}/blocks[?runner=me]` → `{blocked,
@@ -208,7 +214,7 @@ Not built, each a design its rule below still states:
 
 ### 6.3 External resources and readings
 
-- **R-BTN-76 / R-BTN-101 / R-BTN-151 (external resources, their instances and readings).** `status: partly B-352 B-549` `status: built` `status: built` A
+- **R-BTN-76 / R-BTN-101 / R-BTN-151 (external resources, their instances and readings).** `status: partly B-352` `status: built` `status: built` A
   resource is anything outside Baton that a course reads the state of: a provider's capacity, an
   API's rate limit, disk on a shared server. A **reading** is an attestation about one of its
   instances: R-BTN-181 owns its writers and authentication, and this rule adds what is particular
@@ -241,12 +247,14 @@ Not built, each a design its rule below still states:
     administrator, `baton admin reading set <instance> …` (R-BTN-127), `POST /v1/admin/readings`:
     any registered instance, as one more source, writer class `admin`.
   - **Readings** name their `detail`'s schema (≤ 4 KB, R-BTN-108's validator). A `state`
-    reading `{instance, available, until?, valid_for, detail?}` has `valid_for` ≤ 24 hours
+    reading `{instance, available, until?, valid_for_s, detail?}` has `valid_for_s` ≤ 24 hours
     (default 1 hour), ≤ 1 hour from a runner credential, and `until` no later than its end; an
     unavailable reading with `until` lapses at the earlier of the two. A runner posts one on
     meeting a limit (the reset as `until`) and on succeeding after one (R-BTN-121). A `measure`
-    reading carries `detail` only, `valid_for` ≤ 31 days, and never affects state. A runner
-    session posts at most one reading per instance a minute.
+    reading carries `detail` only, `valid_for_s` ≤ 31 days, and never affects state. A runner
+    session posts at most one reading per instance a minute. During the R-BTN-197 client
+    transition, every reading route also reads the legacy `valid_for` in seconds;
+    `valid_for_s` wins if both are supplied.
   - **Kept per source.** Per instance: the latest reading of each source — an
     administrator, a runner session by its `runners` row, or a probe key — each lapsing on
     its own; at most 8 sources per credential, a ninth replacing that credential's oldest.
@@ -258,9 +266,12 @@ Not built, each a design its rule below still states:
   - **Advice only.** Baton stores readings and serves them (R-BTN-99) for a course's `rank.mjs`.
     A reading neither blocks a leg nor leaves it out of Baton's recommendations. Syncs do not
     post resource `needs`.
-  - **An account that runs out** makes the runner that uses it withdraw the need (R-BTN-72, not
-    built, B-549). A reading (above) is how runners on other hosts sharing the account learn of
-    it.
+  - **An account that runs out** makes the runner that uses it withdraw the need (R-BTN-72).
+    Runners on other hosts sharing that account read its state from `/v1/runner/instances`:
+    their host config's capability entry names the registered instance as `account`. They
+    withdraw on `unavailable` and restore after a reading reports recovery or, once the
+    unavailable reading lapses with no reading in force, after a local probe confirms recovery.
+    The local check or executor must also allow the capability. No claim gate reads the account state.
 
 ### 6.4 People
 
@@ -289,16 +300,20 @@ Not built, each a design its rule below still states:
     leg, its previous answer stays in history and does not close the new question. The entry
     also offers `park`, which holds the ticket (R-BTN-12; not built, B-544).
   - **A question from a leg's output.** A person's leg may declare `"question_from"`, a list of
-    `{"output": <name>, "option"?: <id>}`, each `option` one of its own `options`. When the leg
-    becomes the queued leg, Baton builds its question from the first entry whose output the run
-    whose arrival placed the ticket at its station returned inline (R-BTN-108), of schema
+    `{"leg": <producing runner leg>, "output": <name>, "option"?: <id>, "scoped_option"?: <id>}`.
+    An older entry without a `leg` is inert. When the person leg becomes queued, Baton builds
+    its question from the first entry matching the arrival run's recorded leg and an output it
+    returned inline (R-BTN-108), of schema
     `std:review-question@1` for an entry with an `option` and `std:owner-question@1` for one
     without. The output's `finding` and `question` are the question's text. An entry with an
     `option` replaces that option with one option per entry of the output's `options`,
     `<option>-<i>` (from 1), each reaching the named option's outcome, granting what it `grants`
     (R-BTN-63), and shown with the entry's
-    text, the output's `recommended` entry marked; one without leaves the leg's own options. The
-    leg's text never adds an option or chooses an outcome: the course does. When that run
+    text, the output's `recommended` entry marked. A `scoped_option` entry instead uses
+    `std:head-question@1` and requires `answer_source: person`. It names a declared option shown
+    and accepted only for that inline question. The applied answer's `ref` names the output and
+    run and includes the SHA-256 digest of the sorted head list serialized as JSON. The leg's
+    text never adds an option or chooses an outcome: the course does. When that run
     returned none of the named outputs inline in its schema, Baton builds no question from it.
   - **Which question.** A queued person's leg has at most one question, the first that applies:
     the `detail` of the end whose `error.needs-person` queued the leg (R-BTN-195); the one Baton
@@ -340,7 +355,8 @@ Not built, each a design its rule below still states:
     (R-BTN-39).
   - A leg never waits on a delivery, only on an effect: an answer attested in Baton, an answer in
     git the sync reads, or a forge effect. How a person learns of the question is a
-    delivery runner's (R-BTN-163), never core's.
+    deliverer's (R-BTN-163, R-BTN-209), never core's. The leg's `asks` is authority to
+    answer, not destination routing.
 
 ### 6.5 Waiting for a time
 
@@ -423,7 +439,7 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
   | `race` | `not-ready`, `claimed`, `awaiting-sync`, `not-queued`, `not-selected`, `gone`, `off-graph`, `claim-ended`, `not-holder`, `leg-timeout`, `no-eligible-ticket` |
   | `waiting` | `blocked`, `backing-off`, `runner-backing-off`, `transcript-pending`, `rate-limited` |
   | `capacity` | `capacity-full`, `max-claims`, `quota` |
-  | `policy` | `held`, `arena-not-granted`, `capability-not-granted`, `barred-tag`, `policy`, `chain`, `isolation`, `person`, `unsigned-control`, `floor-broken`, `not-cut-over`, `frozen`, `forbidden`, `unauthenticated`, `not-checker`, `intake` |
+  | `policy` | `held`, `arena-not-granted`, `capability-not-granted`, `barred-tag`, `policy`, `sessions`, `chain`, `isolation`, `person`, `unsigned-control`, `floor-broken`, `not-cut-over`, `frozen`, `forbidden`, `unauthenticated`, `not-checker`, `intake` |
   | `incompatible` | `missing-capability`, `runner-protocol`, `no-live-runner`, `stale-skills`, `client-too-old`, `max-runs`, `entry`, `output-invalid`, `input-missing`, `input-version` |
   | `invalid` | `invalid-params`, `not-found`, `too-large`, `session-taken`, `runner-reaped`, `run-deadline`, `conflict` |
   | `unavailable` | `unavailable`, `internal`, `sealed` |
@@ -555,14 +571,18 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
 
 - **R-BTN-12 (expedite and hold).** `status: partly B-75` A ticket is expedited when its snapshot carries `EXPEDITE`
   or its override says so; the override stays until an owner clears it, whatever later snapshots
-  show. The mirror writes the tag, and for a hold a Status note, never a status (legacy, removed
-  with its code, R-BTN-193).
+  show.
   - A **hold** means "do not hand this ticket out" (rule 3), with `hold_reason` `owner`,
     `mcp:<name>`, `parked` (R-BTN-163), `attempts-exhausted` or `non-retryable:<class>`
-    (R-BTN-122). The dashboard's **Cancel** sets a hold and
-    sends the holder a `release` with reason `owner-cancel`.
+    (R-BTN-122). **Hold** leaves a running leg alone unless `stop_holder: true` is requested
+    with confirmation (§12.2). In the same transaction, Baton sets the hold and queues a
+    `release` for the current claim, if any, with reason `owner-stop` (§9.4). Delivery
+    and reaping for that release apply only to that claim. A pre-upgrade `owner-cancel`
+    message without a claim id is not delivered or used to reap. The hold stands after the
+    holder releases. Hold from a Needs-you entry uses the same override
+    (not built, B-544).
   - Owners set and clear both with `POST /v1/repositories/{repository}/tickets/{ticket}/overrides` or `baton
-    ticket hold | unhold | expedite | cancel` (R-BTN-127), as does the dashboard; a delegated key
+    ticket hold | unhold | expedite` (R-BTN-127), as does the dashboard; a delegated key
     sets a hold and lifts only its own (R-BTN-186). Lifting a hold resets the leg's attempt
     count (R-BTN-122).
   - Each change is logged `override`; each hold also `held` with its `hold_reason`.
@@ -598,8 +618,8 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
 - **`release`.** The runner stops the leg as R-BTN-119 describes, leaves its work in git with
   the hand-off (R-BTN-44),
   ends the claim `released:<reason>` (§9) and acknowledges. A delivered `release` unacknowledged
-  for 2 hours is reaped by the alarm with a fence (R-BTN-19); a `leg-timeout` release is reaped
-  as R-BTN-90 says.
+  for the §9.5 acknowledgment window is reaped by the alarm with a fence (R-BTN-19);
+  R-BTN-90 gives the attempt accounting for `leg-timeout`.
 - **Expiry.** A reaped runner's `pending` and `delivered` messages become `expired`.
 
 ### 6.10 How a leg runs: the course's choice

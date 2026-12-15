@@ -7,6 +7,7 @@
 // exactly as V1's were. dist/ is gitignored, so every path that needs it builds first: pretest,
 // pretest:baton, pretest:no-quint, pretypecheck, predev, prestart:local, prebuild:cli — and
 // baton-deploy.yml runs it before `wrangler deploy`.
+// The pretest hooks prepare the assets for both hosts of the R-BTN-29 harness.
 //
 // Every pre* hook above runs through here, so this is also where an incomplete node_modules is
 // repaired before anything needs it. The environment this repository's tests run in restores a

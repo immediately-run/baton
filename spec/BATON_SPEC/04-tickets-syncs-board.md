@@ -6,8 +6,8 @@ description: "An arena describes itself in its .baton/ folder."
 
 An arena describes itself in its `.baton/` folder. Its **sync** — `baton repo sync`, whoever
 runs it (R-BTN-94, R-BTN-105) — reads the tickets from the ticket source and their
-courses' evidence from git, and posts a **board** to Baton. Baton keeps the board as a cache of
-both at the posted commit (R-BTN-35) and orders boards by compare-and-set and observation
+courses' evidence from git, and posts a **board** to Baton. An accepted board updates Baton's
+record with what changed there since the last (R-BTN-35), and Baton orders boards by compare-and-set and observation
 numbers.
 
 ### 4.1 The `.baton/` folder and the registry
@@ -261,8 +261,10 @@ numbers.
     `held` — a force post refused into holding — posted nothing and exits 0. Every other
     outcome posted nothing and exits 1, `busy` (another run's number outstanding, R-BTN-62) and
     `busy:again` included.
-  - **A `busy` run retries once.** `--busy-retry <s>` (default 60, `0` for none, at most 600)
-    is the wait before a `busy` run takes a fresh number and syncs again; a second `busy` is
+  - **A `busy` run retries once.** `--busy-retry-s <seconds>` (default 60, `0` for none, at most 600;
+    the old `--busy-retry` spelling is still read) is the nominal wait before a `busy` run takes
+    a fresh number and syncs again. The wait uses R-BTN-122's jitter, bounded by 600 seconds.
+    A second `busy` is
     `busy:again`. The wait comes before the retry's observation, never between a number and its
     post.
   - **The sync workflow** pins the CLI's version and passes only flags that version knows; a
@@ -352,7 +354,7 @@ numbers.
   4. posts the board (§4.4) with its number:
      - `sha: new, parent_sha: head` when the head is an ancestor of `new`;
      - a **refresh** (`sha` and `parent_sha` both the head) when `new` equals the head: the
-       run's attestations replace the previous run's, and so does any ticket whose `version`
+       run's attestations supersede the previous run's (R-BTN-191), and so does any ticket whose `version`
        differs from the row Baton holds — added, closed or changed — since a source's store
        can move with no commit;
      - when `new` is a strict ancestor of the head (a lagging fetch), no board of its own: at
@@ -546,7 +548,7 @@ The fingerprint stores no ticket content and is an optimization, never authority
   config repository. The read makes the post's own refusals (an unconsented target is `forbidden`), so
   the sync fails whole before it posts.
 - Free text and identifiers are validated on write (§12.3).
-- **R-BTN-194 (every ticket carries who last wrote it).** `status: partly B-264` Provenance is information, never a
+- **R-BTN-194 (every ticket carries who last wrote it).** `status: partly B-264 B-483` Provenance is information, never a
   gate: nothing is refused, held or raised for it. In the transaction that accepts a post
   moving the head, Baton reads its own record of the forge's push deliveries for the range
   (R-BTN-73), never the post's account, and records on each ticket whose file changed
@@ -555,6 +557,8 @@ The fingerprint stores no ticket content and is an optimization, never authority
   its login — never the commit author — and `at` the delivery's arrival.
   The GitHub App webhook secret authenticates those deliveries, and thus the pusher evidence for
   the account labels (R-BTN-73, R-BTN-136).
+  - A verified link for the immutable pusher account may add `person` to `last_written_by`
+    (R-BTN-206). The link neither sets nor changes `human`.
   - **Unknown, never assumed.** A ticket whose row the post changed with no recorded commit
     accounting for it, or whose newest recorded change is followed by a push past the recording
     bounds, is `pusher-unknown` at the accepted head. A first snapshot has no range and records
@@ -669,7 +673,8 @@ The fingerprint stores no ticket content and is an optimization, never authority
 - **R-BTN-85 (every disagreement with git is logged).** `status: built` When an accepted snapshot disagrees
   with something Baton holds, Baton logs, in the same transaction, an event and a history row of
   kind `discrepancy`: `{sub, baton: <value and its source>, git: <the snapshot's value>,
-  observation}`, and, where git states a value, takes it at once (R-BTN-35). The subs:
+  observation}`, and, where the value is one the ticket source or git owns, takes the snapshot's at
+  once (R-BTN-35). The subs:
 
   | sub | when |
   |---|---|
@@ -678,7 +683,10 @@ The fingerprint stores no ticket content and is an optimization, never authority
   | `spawned-unposted` | a reported child the first snapshot after the end does not post (R-BTN-86) |
   | `output-invalid` | a posted output pointer failed its schema or digest (R-BTN-109): logged and raised, nothing taken |
 
-  Git never writes a position (R-BTN-39), so an arrival Baton does not apply is an
+  Two subs go with a change to what Baton owns, each made by its own rule: `closed-under-claim`
+  with the claim's end (R-BTN-35's staleness) and `spawned-unposted` with the unposted child's
+  drop from the run's children (R-BTN-86). `bars-mismatch` and `output-invalid` change nothing
+  Baton owns. Git never writes a position (R-BTN-39), so an arrival Baton does not apply is an
   `arrival-unapplied` row on the ticket, not a discrepancy. A discrepancy accompanies the events
   those cases log; any condition a case raises is its owning rule's. The dashboard lists
   discrepancies by sub and age.
@@ -688,9 +696,10 @@ The fingerprint stores no ticket content and is an optimization, never authority
 
 ### 4.8 Owner state
 
-- **R-BTN-88 (owner state and course history are exportable; the ticket source and git hold the work).** `status: partly B-352` Baton
-  rebuilds tickets and the sync's facts from the ticket source and git, and asks each live
-  ticket's selector again (R-BTN-205). **Owner state** and **course
+- **R-BTN-88 (owner state and course history are exportable; the next sync restores the tickets).** `status: partly B-352` In
+  a Baton the export is imported into, each arena's next accepted snapshot writes the tickets and
+  the sync's facts from the ticket source and git (R-BTN-35), and Baton asks each live ticket's
+  selector again (R-BTN-205). **Owner state** and **course
   history** live only in Baton's store (R-BTN-66, R-BTN-39); the tenant's administrator exports
   them and imports them into another Baton.
   - **Format** `baton.owner-state/v1`: `{format, schema_version (highest applied migration),
@@ -702,19 +711,23 @@ The fingerprint stores no ticket content and is an optimization, never authority
     `resource_instances`, `instance_serves`, `couriers` (until B-563), `instance_readings`,
     `repository_policies`, `policy_floors`, `human_keys`, `capability_capacity`,
     `instance_settings`, `ticket_stations`, `person_needs_met`, `run_restarts`.
+    The `attestations` section is audit-only and is discarded on import (R-BTN-181).
     Policy versions and floors are for live arenas (R-BTN-188, R-BTN-189); the human key
     register is tenant-wide (R-BTN-185), and host-configured keys do not travel with it.
     `policy_floors` also holds the backing rows for live legacy floor projections (R-BTN-189); a
     schema storing legacy floor rows always includes the section in the digest, as an empty
     array when there are no such rows.
-    Only Baton-owned positions on live arenas are exported; the board rebuilds the rest.
+    Only Baton-owned positions on live arenas are exported; a ticket without one is placed by its
+    next post as a new ticket is (R-BTN-39).
     Import zeros runners' liveness and activity timestamps.
   - **History sections** (only with `--with-history`): `ticket_history`, `leg_outputs`,
     `leg_run_inputs`. An import without them loses them. A populated `leg_run_inputs` section
     cannot be restored into an empty target: its rows require originating claims, which do
     not travel in the export.
   - **Not exported**: claims, their seats and leg rows, events, reading history, sync wants,
-    and the board cache apart from the Baton-owned positions above.
+    and the rows the next accepted snapshot writes (the `tickets` rows and their filter fields),
+    apart from the Baton-owned positions above. The sync's facts are not restored from the
+    export, whose `attestations` section is audit-only: the next accepted snapshot writes them.
   - **Import** (`POST /v1/admin/import`): one transaction, into an **empty** Baton only (no
     arena, owner or credential but the seeded `legacy` row), else `conflict`; digest
     checked (`invalid-params`); the same `schema_version` and all default sections required —
@@ -744,9 +757,7 @@ The fingerprint stores no ticket content and is an optimization, never authority
        event `frozen`): new claims and owner writes are refused `frozen`;
        `POST /v1/admin/unfreeze` (event `unfrozen`) undoes it before the seal;
     2. **seal** (`baton admin seal`, `POST /v1/admin/seal`) once no claim is active or
-       fence-pending (R-BTN-178) and every live arena with a mirror (R-BTN-93) has
-       `mirror_acked_seq` at the last event; else `conflict` naming the claims and lagging
-       mirrors, whose mirror workflows it dispatches (R-BTN-94). The
+       fence-pending (R-BTN-178); else `conflict` naming the claims. The
        seal logs `sealed` (seq `events_seq`) and sets `baton_settings.sealed_at`; from then the
        Baton logs nothing, its alarm idles, and every request but an administrator's read is
        refused `sealed` (503, retryable);
@@ -759,6 +770,8 @@ The fingerprint stores no ticket content and is an optimization, never authority
     6. the sealed source never serves again; an abandoned move is finished by importing into a
        fresh Baton at the source's origin.
 
-    The format is the same on every host.
+    The format is the same on every host. Older exports of the same schema may contain
+    retired mirror keys and repository fields; the import ignores them. Historical policy
+    documents and their hashes move unchanged, but their retired writers grant no authority.
   - An export holds no private key but names every key, grant and secret hash; the CLI writes it
     mode `0600`. It is a move, not a backup.

@@ -246,7 +246,7 @@ it('S-BTN-339 expires the old verifier at the staged cutoff and raises one condi
     BATON_REPOSITORIES: JSON.stringify([{ id: 'ops', github: 'example/ops', forge: 'github', default_branch: 'main',
       sync_workflow: '.github/workflows/sync.yml' }]),
   } });
-  const conditions = () => host.core.conditions.needsYou().filter((c) => c.type === 'baton.webhook-rotation-expired');
+  const conditions = () => host.core.conditions.openEntries().filter((c) => c.type === 'baton.webhook-rotation-expired');
   try {
     await host.start();
     expect((await host.handle(await signedRequest(admin, `${origin}${adminRead.path}`, {}))).status).toBe(200);

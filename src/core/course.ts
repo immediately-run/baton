@@ -1,3 +1,4 @@
+import { validRequirement } from './attestationRequirements';
 // course.ts — the course file's schema and graph rules (BATON_SPEC §2e R-BTN-69; contracts
 // R-BTN-82, R-BTN-84; bounds R-BTN-79, R-BTN-90; renames R-BTN-64; labels §10.4). Pure, importing
 // only the pure text.ts, so the course test kit (R3-1248) runs the very function Baton runs on
@@ -13,7 +14,8 @@ export type CourseRule =
   | 'unbounded-cycle' | 'input' | 'bound' | 'renamed-from' | 'required-bar' | 'no-chain-from' | 'entry' | 'schema' | 'role-in-roles' | 'starts-from'
   | 'policy' // §12.8 (B-145, R-BTN-181): the repository policy the snapshot is judged against
   | 'conditions' | 'autonomous' // R-BTN-160 (B-234): declared condition types, and a leg's `autonomous`
-  | 'spawns'; // R-BTN-111 (B-52): a leg's declaration of the children it files
+  | 'spawns' // R-BTN-111 (B-52): a leg's declaration of the children it files
+  | 'operator-legs'; // R-BTN-121 (B-329): the legs a person works
 
 export interface CourseViolation {
   rule: CourseRule;
@@ -30,6 +32,7 @@ import { requirementKeys, requirementOf } from './ticketRequirement';
 import { ROLES } from '../shared/vocabulary.mjs';
 import { CONDITION_TYPE, CONDITION_TYPE_MAX, RESTART_ID, RESTARTS_MAX, barredFromAutonomous, declaredConditions, dispositionOf, type ConditionDeclaration, type Disposition } from './conditionTypes';
 import { DECISION_ID, TICKET_DEPENDENCY_SCHEMA } from './decisionTypes';
+import { operatorLegFault } from './graph';
 
 /** R-BTN-121, R-BTN-157: the names a vocabulary expansion already means — a vocabulary role, the
  *  built-in literal `human-operator`, and `none`, which every runner holds. Review round 7,
@@ -59,7 +62,7 @@ const COURSE_LIST_MAX = 64;
  *  hostile file's thousand faults cost no more memory than a hundred. */
 const COURSE_VIOLATIONS_MAX = 100;
 const TOP_KEYS = new Set(['start', 'start_leg', 'end', 'short_waits', 'stations', 'legs', 'capability_roles', 'capability_types', 'starts_from', 'test_script',
-  'conditions']);
+  'conditions', 'operator_legs']);
 /** R-BTN-131 (B-98): the one way a course is entered that is not a hand-filed ticket —
  *  `starts_from: request`, which `baton request` reads before it files the ticket that starts the
  *  course. A closed set: anything else is a file Baton would record and never act on. */
@@ -67,7 +70,7 @@ const STARTS_FROM = new Set(['request']);
 const STATION_KEYS = new Set(['label', 'renamed_from', 'entry']);
 const ENTRY_KEYS = new Set(['output', 'schema']);
 const LEG_KEYS = new Set(['from', 'to', 'label', 'max_runs', 'max_duration', 'max_queue', 'version', 'inputs', 'outputs', 'replay_safe', 'renamed_from',
-  'no_chain_from', 'isolation', 'requires', 'kind', 'asks', 'answer_source', 'expires', 'conditions', 'autonomous', 'spawns', 'reads_only', 'trusted', 'arrives', 'reconciles', 'passes', 'suspend_output', 'options', 'question_from']);
+  'no_chain_from', 'isolation', 'requires', 'kind', 'asks', 'answer_source', 'expires', 'conditions', 'autonomous', 'spawns', 'reads_only', 'approves', 'trusted', 'arrives', 'reconciles', 'passes', 'suspend_output', 'options', 'question_from', 'needs_person', 'drawn_as', 'sessions']);
 export const FACT_KINDS = ['pr-opened', 'pr-verdict', 'pr-pushed', 'pr-merged'] as const;
 export type Verdict = 'approve' | 'changes';
 export interface FactArrival {
@@ -88,7 +91,7 @@ const EXPIRES_KEYS = new Set(['after_s', 'reached']);
 /** 30 days in seconds: `expires.after_s`'s upper bound. */
 const EXPIRES_AFTER_MAX = 30 * 86_400;
 /** R-BTN-120: the prerequisite kinds a course leg declares. */
-const REQUIRES_KEYS = new Set(['capabilities', 'tickets']);
+const REQUIRES_KEYS = new Set(['capabilities', 'tickets', 'attestations']);
 export const RESOURCE_NAME = /^[a-z][a-z0-9:._/-]{0,79}$/;
 /** A capability name: a vocabulary name (`create-pr`) or a namespaced one (`vpn:corp`). */
 const CAPABILITY = /^[A-Za-z][A-Za-z0-9._:-]{0,63}$/;
@@ -349,6 +352,9 @@ export function validateCourse(json: unknown, arena?: ParsedCapabilityTypes): Co
       if (!isObject(r)) add('shape', `${at}.requires`, 'requires is an object of prerequisites');
       else {
         for (const k of Object.keys(r)) if (!REQUIRES_KEYS.has(k)) add('unknown-key', `${at}.requires.${k}`, `unknown key "${k}"`);
+        if ('attestations' in r && (!Array.isArray(r.attestations) || r.attestations.length > COURSE_LIST_MAX || !r.attestations.every((entry) => validRequirement(entry, l.trusted === true)))) {
+          add('shape', `${at}.requires.attestations`, 'must be bounded work requirements; trusted legs may not use advice or missing: allow (R-BTN-181)');
+        }
         if ('capabilities' in r) capabilityList(r.capabilities, `${at}.requires.capabilities`, 'a leg');
         if ('tickets' in r) {
           if (!Array.isArray(r.tickets) || r.tickets.length > COURSE_LIST_MAX) add('shape', `${at}.requires.tickets`, 'must be a bounded list of ticket prerequisites');
@@ -401,6 +407,24 @@ export function validateCourse(json: unknown, arena?: ParsedCapabilityTypes): Co
     // `expires`. `asks` and `expires` sit only on a person's leg; a person's leg names who
     // answers. A `call` leg is not built, so any other kind is refused.
     const person = l.kind === 'person';
+    if ('drawn_as' in l) {
+      const path = `${at}.drawn_as`;
+      if (l.drawn_as !== 'forward' && l.drawn_as !== 'check') {
+        add('shape', path, `${path}: expected "forward" or "check" (R-BTN-69)`);
+      } else if (l.drawn_as === 'check') {
+        if (person || 'arrives' in l || 'reconciles' in l) {
+          add('shape', path, `${path}: check is not allowed on a person, fact or reconcile leg (R-BTN-69)`);
+        } else if (!from.every((station) => to.includes(station))) {
+          add('shape', path, `${path}: check requires every from station in to (R-BTN-69)`);
+        }
+      }
+    }
+    if ('needs_person' in l) {
+      const target = typeof l.needs_person === 'string' && isLeg.has(l.needs_person) ? legs![l.needs_person] : null;
+      if (person || 'arrives' in l || !isObject(target) || target.kind !== 'person') {
+        add('shape', `${at}.needs_person`, 'needs_person on a runner leg names a person leg of the same course (R-BTN-195)');
+      }
+    }
     if ('suspend_output' in l) {
       const output = l.suspend_output;
       if (person || 'arrives' in l || 'reconciles' in l || l.autonomous === true || !isObject(output)
@@ -438,11 +462,15 @@ export function validateCourse(json: unknown, arena?: ParsedCapabilityTypes): Co
       if (!person || !Array.isArray(l.question_from) || l.question_from.length > COURSE_LIST_MAX) {
         add('shape', `${at}.question_from`, 'question_from is a bounded list on a person leg');
       } else for (const [i, source] of l.question_from.entries()) {
-        if (!isObject(source) || Object.keys(source).some((k) => k !== 'output' && k !== 'option')
+        const producer = isObject(source) && typeof source.leg === 'string' && legs && own(legs, source.leg) ? legs[source.leg] : null;
+        if (!isObject(source) || Object.keys(source).some((k) => !['leg', 'output', 'option', 'scoped_option'].includes(k))
+          || ('leg' in source && (!isObject(producer) || producer.kind === 'person' || 'arrives' in producer))
           || typeof source.output !== 'string' || !NAME.test(source.output)
+          || ('scoped_option' in source && (!producer || l.answer_source !== 'person' || 'option' in source
+            || typeof source.scoped_option !== 'string' || !options.has(source.scoped_option)))
           || ('option' in source && (typeof source.option !== 'string' || source.option.length > 62 || !options.has(source.option)
             || [1, 2, 3, 4].some((i) => options.has(`${source.option}-${i}`))))) {
-          add('shape', `${at}.question_from.${i}`, 'name an output and optionally a declared option with room for distinct numbered replacements');
+          add('shape', `${at}.question_from.${i}`, 'name a producing runner leg and output, with a declared replacement or direct-answer scoped option if needed');
         }
       }
     }
@@ -489,6 +517,9 @@ export function validateCourse(json: unknown, arena?: ParsedCapabilityTypes): Co
     // itself to. R-BTN-69's clause reads on the field's presence, `false` included: a leg that
     // is not autonomous says nothing, so `autonomous: false` beside a barred type or on a
     // person leg is the same broken promise, refused as such.
+    if ('approves' in l && (l.reads_only !== true || (l.approves !== true && (typeof l.approves !== 'string' || !(Array.isArray(l.to) ? l.to : [l.to]).includes(l.approves))))) {
+      add('shape', `${at}.approves`, 'must select an outcome of a reads_only leg (R-BTN-183)');
+    }
     if ('reads_only' in l && (typeof l.reads_only !== 'boolean' || l.kind === 'person' || 'arrives' in l)) {
       add('shape', `${at}.reads_only`, 'reads_only is a boolean on a runner leg (R-BTN-183)');
     }
@@ -496,6 +527,13 @@ export function validateCourse(json: unknown, arena?: ParsedCapabilityTypes): Co
       add('shape', `${at}.trusted`, 'trusted is a boolean on a runner leg (R-BTN-107)');
     }
     if ('autonomous' in l && typeof l.autonomous !== 'boolean') add('bound', `${at}.autonomous`, 'autonomous is true or false (R-BTN-195)');
+    // R-BTN-372 (R-BTN-69): `"sessions": "allow"` — a person's session may claim the leg. A
+    // runner leg's alone, and never a trusted leg's nor one whose floor is a session of its own.
+    if ('sessions' in l && (l.sessions !== 'allow' || l.kind === 'person' || 'arrives' in l)) {
+      add('shape', `${at}.sessions`, 'sessions is "allow" on a runner leg (R-BTN-372)');
+    } else if (l.sessions === 'allow' && (l.trusted === true || l.isolation === 'session')) {
+      add('bound', `${at}.sessions`, 'a trusted leg or one with "isolation": "session" admits no session claim (R-BTN-372)');
+    }
     // B-433 (R-BTN-131): a leg's blind passes, made in parallel inside its one run and session,
     // then merged — `{count: 2..4, on: first-run | every-run}`. A person's leg runs no agent.
     if ('passes' in l) {
@@ -592,6 +630,20 @@ export function validateCourse(json: unknown, arena?: ParsedCapabilityTypes): Co
     if (leg === null && nullable && ends?.includes(station)) continue;
     if (typeof leg !== 'string' || special.has(leg) || !edges.get(leg)?.from.includes(station)) {
       add('shape', path, `next must name an ordinary leg leaving ${station}${nullable ? ', or null at an end' : ''}`);
+    }
+  }
+  // R-BTN-121 (B-329): the runner legs a person works, where a ticket's `human-operator` counts.
+  // Each is a leg `operatorLegFault` passes; `[]` names none. Absent, the start leg is the
+  // course's operator leg when it qualifies, which needs no check here.
+  if ('operator_legs' in json) {
+    const named = json.operator_legs;
+    if (!Array.isArray(named) || named.length > COURSE_LIST_MAX || !named.every((x) => typeof x === 'string')) {
+      add('shape', 'operator_legs', `operator_legs is a list of at most ${COURSE_LIST_MAX} leg names`);
+    } else {
+      for (const [i, leg] of (named as string[]).entries()) {
+        const fault = operatorLegFault(json, leg);
+        if (fault) add('operator-legs', `operator_legs.${i}`, `"${leg}" ${fault}: an operator leg is a runner leg a person works (R-BTN-121)`);
+      }
     }
   }
   // R-BTN-131 (B-98): how the course is entered — `request`, filed by `baton request`, which
