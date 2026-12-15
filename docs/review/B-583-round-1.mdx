@@ -1,0 +1,13 @@
+---
+title: "B-583 review round 1"
+description: "Findings and fixes for the runner course pin."
+---
+
+Reviewed head: `54c16dd80a8ee4ab5bbcf46789414836d85c4a5e`.
+[Forge review](https://github.com/immediately-run/baton/pull/832#pullrequestreview-6308045446).
+Verdict: changes requested.
+
+- [Blocking: historical local launchers read the newer graph](https://github.com/immediately-run/baton/pull/832#discussion_r4895061780). The runner now refuses these launchers in pinned mode instead of changing the ticket snapshot or running the wrong graph. The regression uses the incident launcher when its Git object is present and an unmarked bundle even in shallow checkouts.
+- [Blocking: overrides could follow the newer ticket snapshot](https://github.com/immediately-run/baton/pull/832#discussion_r4895061789). Local and sourced launchers select overrides at the home pin. When owner-signed control is required, the runner refuses a pin whose overrides disagree with the verified group.
+- [Blocking: a reused clone could lack the course pin](https://github.com/immediately-run/baton/pull/832#discussion_r4895061800). The runner fetches a missing pin by object ID and retains it in the claim clone without moving the checked-out ticket snapshot. The regression uses a tag-only pin.
+- [Should-fix: the spec implied everyone reads the same course bytes](https://github.com/immediately-run/baton/pull/832#discussion_r4895061808). R-BTN-69 and the reader description now refer to the runner's selection under R-BTN-72.

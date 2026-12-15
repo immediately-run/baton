@@ -1,4 +1,5 @@
 // The runner allocates checkouts and machine locks, claims tickets and supervises their runs.
+import { unsupportedScript } from './protocolStamp.mjs';
 import type { ClaimAnswer } from '../shared/runner-wire';
 import { createHash, randomBytes } from 'node:crypto';
 import { realpathSync, writeSync } from 'node:fs';
@@ -10,6 +11,7 @@ import type { RefState } from './audit';
 import { BatonApi, BatonRefusal, batonUnreachable } from './api';
 import { courseOf, dropCourse, freshSecret, homeScope, loadCourse, readHead, type CourseLoad } from './home';
 import { builtinExecutor, type Executor, type Handle } from './executor';
+import { isCapabilityWithdrawal, type CapabilityWithdrawal } from '../core/validate';
 import { StateFile, leaseLostFrom, type PersistedClaim } from './state';
 import { awaitKeptStop, SessionLifecycle } from './lifecycle';
 import { ClaimRun, type ClaimOutcome, type Resume } from './claimRun';
@@ -49,6 +51,9 @@ export interface RunnerOptions {
   apiFor?: (secret: string) => BatonApi;
   /** The home repository's checkout, whose git the course and the scripts come from. */
   home: string;
+  /** Immutable commit of the home course tree or source declaration chosen at CLI startup. */
+  courseCommit?: string;
+  followCourseBranch?: boolean;
   /** The Baton repository id that checkout is (the heartbeat's courses are declared for it). */
   repository: string;
   /** The runner's hostname — the credential's registered name (§6.4). */
@@ -62,7 +67,8 @@ export interface RunnerOptions {
   /** B-86: what the heartbeat declares — `--capabilities`, which narrows. Absent, the runner asks
    *  once (a beat declaring nothing) and declares the grant the answer carries. */
   capabilities?: string[];
-  capabilityChecks?: { passes(name: string): boolean; refresh(now: () => number, force?: boolean): Promise<void> };
+  capabilityChecks?: { passes(name: string): boolean; refresh(now: () => number, force?: boolean): Promise<void>;
+    withdrawals?(): CapabilityWithdrawal[]; passedAt?(name: string): number | undefined; accounts?: { name: string; account: string }[] };
   /** B-86: the rule 4 names the legs of the courses it serves require, read from the home checkout
    *  each time it is asked, so a runner whose declaration lacks one says so at startup. Injected by
    *  `baton run`; absent, no such line. B-103: every served course's legs, not one course's. */
@@ -217,6 +223,26 @@ export class Runner {
       provides: (courses) => this.executor.source === 'builtin' ? this.o.inferenceNeeds?.(courses) ?? [] : this.executor.provides }, this.state, this.locks,
       () => ({ live: [...this.slots], persisted: this.persisted, epoch: this.epoch, pendingRequests: this.claimsOut, placementPaused: this.placement.paused }),
       (why) => this.drain(why));
+    // The boot heartbeat must not declare recovery before a saved blocked end is replayed.
+    if (this.startedInLease) {
+      for (const id of Object.keys(was.kept_claim_ends ?? {}).map(Number)) {
+        const withdrawal = was.kept_end_withdrawals?.[id];
+        if (withdrawal && !this.legacy.has(id)) this.sidecar.holdWithdrawal(id, withdrawal);
+      }
+    }
+    // Keep removed names eligible for their notification until each one is consumed.
+    const provided = new Set(this.executor.provides);
+    this.executor.onCapabilityChange?.((change) => {
+      const next = new Set(this.executor.provides);
+      for (const name of next) provided.add(name);
+      if (typeof change === 'string') {
+        if (next.has(change)) this.sidecar.provide(change);
+      } else if (isCapabilityWithdrawal(change) && !change.capability.startsWith('runner:')
+        && !next.has(change.capability) && provided.delete(change.capability)) {
+        this.sidecar.withdraw(change);
+        for (const slot of this.slots) slot.blockOn(change);
+      }
+    });
   }
 
   start(): void { this.sidecar.start(); }
@@ -722,7 +748,8 @@ export class Runner {
       let course: CourseLoad;
       try {
         sha = readHead(this.o.home);
-        course = await loadCourse(this.o.home, sha, courseOf(this.o.home, sha, this.o.courses[0].course));
+        const selected = courseOf(this.o.home, this.o.courseCommit ?? sha, this.o.courses[0].course);
+        course = await loadCourse(this.o.home, sha, selected, sha, undefined, this.o.courseCommit);
         if (course.warning) this.log(course.warning);
       } catch (e) {
         wait(order.ticket_id, `the home's course would not load (${msg(e)})`);
@@ -738,6 +765,12 @@ export class Runner {
       if (Object.keys(def.inputs ?? {}).length || def.outputs || def.to.some((station) => course.graph.entry.has(station))) {
         dropCourse(course.scratch);
         wait(order.ticket_id, `${leg} needs Baton for its contract or station entry (R-BTN-82)`);
+        continue;
+      }
+      const unsupported = unsupportedScript(course.scripts.get(leg), 'offline');
+      if (unsupported != null) {
+        dropCourse(course.scratch);
+        wait(order.ticket_id, `${leg} requires unsupported protocol entry ${JSON.stringify(unsupported)}`);
         continue;
       }
       if (this.concurrency !== 1 || this.stopped || this.draining || this.placement.paused) {
@@ -885,9 +918,10 @@ export class Runner {
       const claimId = Number(id);
       if (!this.startedInLease || this.legacy.has(claimId) || this.sidecar.claimListed(claimId) === false) {
         this.state.forgetKeptEnd(claimId);
+        this.sidecar.releaseWithdrawal(claimId);
       } else {
         this.log(`baton: resending the saved end of claim ${claimId} (${String(body.end_reason)}) after restart (S-BTN-210)`);
-        await this.sidecar.endQuietly(claimId, body);
+        await this.sidecar.endQuietly(claimId, body, saved.kept_end_withdrawals?.[claimId]?.capability);
       }
     }
   }

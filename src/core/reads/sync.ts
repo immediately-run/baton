@@ -18,6 +18,7 @@ import { queryOf, type ReadCall, type ReadCtx, type ReadRoute } from './kit';
 import type { Row } from '../ports';
 import { unpinnedSourceWarning } from '../board';
 import { compareVersions } from '../../shared/versions.mjs';
+import { countAwaitingSnapshot } from '../tickets';
 
 /** `?since=` reaches back at most this far (B-201). */
 export const SYNC_SINCE_MAX_MS = 30 * 86_400_000;
@@ -94,6 +95,13 @@ export const SYNC_READS: ReadRoute[] = [
             ...(post.kind === 'snapshot-rejected' ? { code: 'snapshot-rejected' } : {}) }
         : null;
 
+      // S-BTN-338: a failed read need not have posted anything. Show the latest sync
+      // result alongside the tickets waiting for a fresh snapshot after their last end.
+      const syncWait = countAwaitingSnapshot(cx.sql, repository);
+      const lastSync = syncWait ? cx.sql<{ at: number; failure: string | null }>(
+        'SELECT at, failure FROM sync_results WHERE repository_id = ?', repository)[0] ??
+        (last_post && { at: last_post.at, failure: last_post.code ?? null }) : null;
+
       // R-BTN-73, R-BTN-94: what Baton sent — the webhook path's last sync dispatch and its
       // 30-second window, and the forge's last refusal of a dispatch inside the window read.
       const stamp = cx.sql<{ last_dispatch_at: number }>('SELECT last_dispatch_at FROM webhook_syncs WHERE repository_id = ?', repository)[0] ?? null;
@@ -132,6 +140,13 @@ export const SYNC_READS: ReadRoute[] = [
         head,
         observation: { last: h?.observation ?? 0, last_handed_out: h?.last_handed_out ?? 0, outstanding },
         last_post,
+        diagnostics: { ...cx.core.syncDiagnostics(now, repository),
+          awaiting_sync: syncWait ? [{ waiting_tickets: syncWait, last_sync_at: lastSync?.at ?? null,
+            failure: lastSync?.failure === 'read-failed' ? 'The sync failed before it could post. Check its job log.'
+              : lastSync?.failure === 'snapshot-rejected' ? 'Baton held a rewritten history for the owner.' : null }] : [],
+          sync_lapses: cx.core.observations.recentLapses(now, repository),
+          sync_control_changes: cx.core.provenance.recentControlChanges(now, repository),
+          unsigned_control: cx.core.unsignedControlView(now).filter((u) => u.repository_id === repository) },
         dispatch: {
           sync_workflow: repo.sync_workflow || null,
           last_sync_dispatch_at: stamp?.last_dispatch_at ?? null,
@@ -142,6 +157,7 @@ export const SYNC_READS: ReadRoute[] = [
         held,
         mode: { mode: mode.mode, cutover_at: 'cutover_at' in mode ? mode.cutover_at : null },
         ...(adoptions ? { adoptions } : {}),
+        ...(administrator ? { scope_findings: cx.core.scope.openFindings(repository) } : {}),
         discrepancies: { since, until, by_kind, rows, truncated: events.length > DISCREPANCY_ROWS_MAX },
         allowed: allowedOf(call, { syncWorkflow: !!repo.sync_workflow, shadow: mode.mode === 'shadow', held: waiting, adoptions: adoptions?.length ?? 0 }),
         not_built: { wants: 'R-BTN-94', refused_posts: 'B-201', force_resync: 'R-BTN-11', owner_session: 'B-76' },

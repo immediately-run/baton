@@ -39,7 +39,7 @@ describe('the action table', () => {
     expect(byId('ticket.hold').ui!.view).toEqual(['repository/tickets/{ticket}']);
     expect(byId('leg.stop').ui!.view).toEqual(['repository/tickets/{ticket}', 'repository/runners/{runner}']);
     expect(byId('runner.wind-down').ui!.view).toEqual(['repository/runners/{runner}']);
-    expect(byId('adoption.confirm').ui!.view).toEqual(['repository/sync']);
+    expect(byId('adoption.confirm').ui!.view).toEqual(['repository/board']);
     for (const a of ACTIONS) if (a.ui) expect([a.id, listsSession(a)]).toEqual([a.id, true]);
   });
 

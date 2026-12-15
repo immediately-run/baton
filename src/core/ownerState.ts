@@ -16,6 +16,7 @@ import { checkInstanceSettings } from './instanceSettings';
 import { eventHead, logEvent } from './db';
 import { checkCapacity, checkOutsideNeed, checkOwnerStateStation, COURSE_ID, OUTSIDE_NEEDS_MAX, REPOSITORY_ID, TICKET_ID, checkUnblockedTrigger } from './validate';
 import { checkRegisteredDispatch } from './registry';
+import { heldPositionFault } from './heldPosition';
 import type { Forge } from './links';
 import type { Store } from './ports';
 
@@ -384,6 +385,12 @@ export class OwnerState {
       for (const r of sections[table] ?? []) {
         if (!str(r.ticket_id) || !TICKET_ID.test(r.ticket_id)) bad(`${table} row`, `ticket_id ${JSON.stringify(r.ticket_id)} is not a qualified id`);
       }
+    }
+    for (const r of sections.ticket_overrides ?? []) {
+      if (r.hold_since != null && !instant(r.hold_since)) bad('ticket_overrides row', 'hold_since must be an instant');
+      // R-BTN-83: validate the held pair here, before any SQL — applyPending writes it later.
+      const held = heldPositionFault(r, COURSE_ID);
+      if (held != null) bad('ticket_overrides row', `${r.ticket_id}: ${held}`);
     }
     const liveRepos = new Set((sections.repositories ?? []).filter((r) => r.retired_at == null).map((r) => r.id));
     const restarts = new Set<string>();

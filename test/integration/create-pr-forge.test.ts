@@ -13,7 +13,7 @@ import { writeStandardSources, writeStub } from '../../src/defaults/stubs';
 import { commitsOf, type RecordedLeg } from '../../src/defaults/pr-markers';
 import type { SourceTicket } from '../../src/defaults/tickets-markdown';
 import { syncMain } from '../../src/defaults/sync';
-import { dropCourse, loadCourse } from '../../src/runner/home';
+import { dropCourse, loadCourse, sourceContext } from '../../src/runner/home';
 import { courseReader } from '../../src/runner/main';
 import { waitState } from '../../src/runner/protocol';
 import { keyCall, ORIGIN, putRunnerGrant, register, rows, seedClaim, seedRetryPolicy, seedSyncJournal, setAdminKeys, setClock, withCore } from '../helpers';
@@ -190,6 +190,37 @@ afterEach(async () => {
   forge = undefined;
   sibling = undefined;
   rmSync(dir, { recursive: true, force: true });
+});
+
+it('S-BTN-430 runs the committed local gate at its pin with a newer claim snapshot', async () => {
+  await setup(true);
+  const graphPath = `${coursePath}/course.json`;
+  const graph = JSON.parse(readFileSync(join(home, graphPath), 'utf8'));
+  const pin = pushFiles('main', {
+    [graphPath]: JSON.stringify({ ...graph, test_script: 'pinned-test' }),
+    'package.json': JSON.stringify({ scripts: { 'pinned-test': 'exit 0', 'new-test': 'exit 1', test: 'exit 1' } }),
+  });
+  const snapshot = pushFiles('main', { [graphPath]: JSON.stringify({ ...graph, test_script: 'new-test' }) });
+  gitText(home, 'pull', '-q', '--ff-only');
+  const loaded = await loadCourse(home, snapshot, 'create-pr', snapshot, undefined, pin);
+  try {
+    expect([...loaded.scripts.keys()].sort()).toEqual(Object.keys(graph.legs)
+      .filter((name) => existsSync(join(source, coursePath, 'legs', `${name}.mjs`))).sort());
+    const ctx = {
+      ...sourceContext(loaded), checkout: home, leg: 'run-tests', ticket: { id: ticket, path: file },
+      claim: { station: 'pr-open', nonce: 'fixture-claim' }, snapshot: { sha: snapshot }, default_branch: 'main',
+      forge_home: { forge: 'github', path: CODE_REPO, webBase: `https://github.com/${CODE_REPO}` },
+      forge_repositories: [{ path: CODE_REPO, forge: 'github', web_base: `https://github.com/${CODE_REPO}` }],
+    };
+    const { stdout } = await new Promise<{ stdout: string }>((resolve, reject) => {
+      const child = execFile(process.execPath, [join(source, 'src/runner/legProcess.mjs'), 'run', loaded.scripts.get('run-tests')!],
+        { cwd: home }, (error, stdout) => error ? reject(new Error(stdout, { cause: error })) : resolve({ stdout }));
+      child.stdin!.end(`${JSON.stringify([ctx])}\n`);
+    });
+    expect(JSON.parse(stdout.trim()).result).toMatchObject({ tests: 'green' });
+  } finally {
+    dropCourse(loaded.scratch);
+  }
 });
 
 async function sync() {
@@ -1068,6 +1099,61 @@ describe('merge preflight against a fake home forge', () => {
     await sync();
     expect(forge!.pr.draft).toBe(false);
     expect((await station()).next_leg).toBe('review');
+  });
+
+  it.each([true, false])('S-BTN-377 gates a tested draft through the session route without gh (GraphQL supported: %s)', async (supported) => {
+    const head = forge!.pr.head.sha;
+    const pull = { ...forge!.pr, draft: true, node_id: 'fixture-pr-node' };
+    const tokenFile = join(dir, 'session-token');
+    const gh = join(dir, 'gh');
+    const ghCalls = join(dir, 'gh-calls');
+    writeFileSync(gh, `#!/bin/sh\necho called > '${ghCalls}'\nexit 1\n`, { mode: 0o755 });
+    writeFileSync(tokenFile, 'fixture-session-token\n');
+    const runTestsStub = join(dir, 'run-tests.mjs');
+    await writeStub(BUILT_INS.find(({ id }) => id === 'create-pr')!, 'run-tests', runTestsStub);
+    const ctx = { checkout: home, leg: 'run-tests', ticket: { id: ticket, path: file }, claim: { station: 'pr-open', nonce: 'fixture-claim' },
+      snapshot: { sha: gitText(home, 'rev-parse', 'HEAD') }, default_branch: 'main',
+      forge_home: { forge: 'github', path: CODE_REPO, webBase: `https://github.com/${CODE_REPO}` } };
+    await promisify(execFile)(process.execPath, ['--input-type=module', '-e', `
+      import assert from 'node:assert/strict';
+      import { writeFileSync } from 'node:fs';
+      import { run, close } from ${JSON.stringify(runTestsStub)};
+      const pr = ${JSON.stringify(pull)}, ctx = ${JSON.stringify(ctx)};
+      let promoted = 0;
+      globalThis.fetch = async (input, init) => {
+        const url = new URL(input);
+        assert.equal(url.origin, 'https://gate.example');
+        assert.equal(new Headers(init.headers).get('authorization'), 'Bearer fixture-' + (init.method === 'POST' ? 'writer-token' : 'session-token'));
+        if (url.pathname === '/api/v3/repos/${CODE_REPO}/pulls') return Response.json([pr]);
+        if (url.pathname === '/api/v3/repos/${CODE_REPO}/pulls/' + pr.number) {
+          writeFileSync(process.env.BATON_GITHUB_TOKEN_FILE, 'fixture-writer-token');
+          return Response.json(pr);
+        }
+        if (url.pathname === '/api/graphql') {
+          assert.equal(init.method, 'POST');
+          const body = JSON.parse(init.body);
+          assert.match(body.query, /markPullRequestReadyForReview/);
+          assert.deepEqual(body.variables, { id: pr.node_id });
+          promoted++;
+          if (!${supported}) return new Response(null, { status: 404 });
+          return Response.json({ data: { markPullRequestReadyForReview: { pullRequest: { id: pr.node_id, isDraft: false } } } });
+        }
+        throw new Error('unexpected path: ' + url.pathname);
+      };
+      if (${supported}) {
+        const result = await run(ctx);
+        assert.equal(result.tested, ${JSON.stringify(head)});
+        assert.equal(result.tests, 'green');
+        assert.equal(result.next, 'review');
+        await close(ctx, result);
+      } else {
+        await assert.rejects(run(ctx), /the configured GitHub route does not support GraphQL draft readiness.*HTTP 404/);
+      }
+      assert.equal(promoted, 1);
+    `], { cwd: home, env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, BATON_GITHUB_API_URL: 'https://gate.example/api/v3', BATON_GITHUB_TOKEN_FILE: tokenFile } });
+    expect(() => readFileSync(ghCalls)).toThrow(/ENOENT/);
+    if (supported) expect(gitText(remote, 'log', '-1', '--format=%s', branch)).toBe('baton: tests green for T-1');
+    else expect(gitText(remote, 'rev-parse', branch)).toBe(head);
   });
 
   async function openHomeForReview() {

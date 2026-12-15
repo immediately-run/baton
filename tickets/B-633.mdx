@@ -1,0 +1,56 @@
+---
+id: B-633
+status: available
+topics: [baton, runners]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-633 — Replay and offline runs of create-pr's fix leg are refused on ctx:claim.offered_leg@1
+depends_on: []
+project: baton
+repos: [baton]
+description: The fix stub requires ctx:claim.offered_leg@1, which only the claim path builds, so baton leg replay of a fix run is refused; declare the read optional and test a replayed fix.
+---
+
+**Brief:** found in the supervising session's review of #680 (B-477) on 2026-12-15.
+
+**Spec:** [BATON_SPEC §8.4](../spec/BATON_SPEC/08-runners.md#sec-8-4) ([R-BTN-133](../spec/BATON_SPEC/08-runners.md#sec-8-4), the protocol stamp: a `?` prefix marks a context read with a fallback, and a replay refuses a leg whose required context entry its path does not build) and [BATON_SPEC §9.8](../spec/BATON_SPEC/09-claims.md#sec-9-8) ([R-BTN-84](../spec/BATON_SPEC/09-claims.md#sec-9-8), any leg run can be replayed).
+
+**Depends on:** none.
+
+**Related:** B-477 (the protocol manifest and stamps), B-42 (replay).
+
+### Why
+
+On `main` at `04ec34d6f`, `create-pr`'s `fix` leg is stamped with a required `ctx:claim.offered_leg@1` (`src/defaults/protocol-needs.ts:14`). The manifest builds that entry on the claim path only (`src/shared/protocol.mjs:74`), and only the claim path supplies it (`src/runner/claimRun.ts:1234`). `unsupportedProtocol` (`src/shared/protocol.mjs:136`–`:142`) returns any required context entry that a path does not build. For `legProtocolIds('create-pr', 'fix')` it returns `ctx:claim.offered_leg@1` on `replay` and also on `offline`. It returns nothing for any other `create-pr` leg. As a result, `baton leg replay` refuses every recorded fix run with "fix requires unsupported protocol entry" (`src/runner/replay.ts:334`–`:337`). An offline order for `fix` also stays queued.
+
+The stub needs no value there. It reads the entry through `standardCtx`'s `offeredLeg` (`src/defaults/protocol-access.ts:98`) only to compare it with `'fix'` (`src/defaults/stub-runtime.ts:434`, `:441`). When the entry is absent, the comparison is false.
+
+### What to build
+
+1. Stamp `fix` with `?ctx:claim.offered_leg@1` instead of the required entry (`src/defaults/protocol-needs.ts:14`). The `runner:ctx:claim-offered-leg.1` capability stays, because an optional entry contributes the same capability.
+2. Read it as an optional entry. Today `offeredLeg` records the required id (`src/defaults/protocol-access.ts:68`, `:98`), and `used()` throws under test for an id the leg's list does not hold (`:58`). Give `claim.offered_leg` the `'fallback'` form that the other optional reads use, so the recorded id is `?ctx:claim.offered_leg@1`.
+3. Check that the stamps built from source change while the course needs stay the same. A stub built by `stubBytes` (`src/defaults/stubs.ts:175`) then carries the optional entry, and `withProtocolNeeds` still lists `runner:ctx:claim-offered-leg.1` for `fix`. The committed `.baton/courses/create-pr/legs/fix.mjs` carries no stamp today.
+4. State in the test what a replayed fix leaves out when the entry is absent. A claim at `reviewed` or `fixed` adds the recorded owner answer for an offered fix (`src/defaults/stub-runtime.ts:434`, `:441`), and a replay does not.
+
+### Trust
+
+No new input. The change only loosens a pre-start refusal for one context read that already has a safe fallback. The stamp still requires a runner that knows the entry (R-BTN-133).
+
+### Invariants
+
+- R-BTN-133: an unknown entry, or a required context entry that the start path does not build, is still refused before the leg starts.
+- R-BTN-84: replay writes nothing to Baton.
+- S-BTN-383's queued offline order on an unsupported entry (`test/integration/S-BTN-242.local-queue.test.ts:423`) keeps its fixture stamp and still holds.
+
+### Exit criteria
+
+- [ ] A unit test: `unsupportedProtocol(legProtocolIds('create-pr', 'fix'), 'replay')` and the same call on `'offline'` return `undefined`.
+- [ ] An S-BTN-48 case replays a recorded `create-pr` fix run, with `ctx.claim.offered_leg` absent, and the replay runs instead of being refused.
+- [ ] The `fix` stub that `stubBytes` builds is stamped `?ctx:claim.offered_leg@1`, `fix`'s course needs still list `runner:ctx:claim-offered-leg.1`, and `npm test` is green.
+
+**Not needed:** B-353 — this ticket works on R-BTN-133's protocol manifest and stamps, which are built (B-477). B-353's runner-side leg selection is another part of that rule and changes none of this.
+
+## Status
+
+_filed 2026-12-15._

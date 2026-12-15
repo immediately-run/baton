@@ -270,7 +270,9 @@ carries its `message` as `detail`, cut to 200 characters (R-BTN-195).
 - A `released:unsupported` end carries `unsupported`, the message's `name@version` (at most
   112 ASCII characters, using letters, digits, dot, underscore and hyphen in the name, an
   optional schema namespace, and a decimal version of at most six digits), and the runner's
-  `Baton-Client` in `detail`. A script cannot choose this end. On a refusal identifying an
+  `Baton-Client` in `detail`. A script cannot choose this end. On a stamp incompatibility
+  (R-BTN-133), the runner names the entry and ends before the leg's first advance, recording no
+  run. On a refusal identifying an
   unsupported output (§14), the runner spools the refused outputs (R-BTN-20) and ends without
   outputs or completion evidence. If Baton refuses this end with `invalid-params`, the runner
   ends `released:cannot-finish:transient` with the same `detail`. A runner that encounters an
@@ -305,7 +307,7 @@ history row. R-BTN-122 governs a repeated host-side end.
 | `released:cannot-finish:blocked` | `released` | the leg reports a refusal it cannot remedy by retrying; held at once (R-BTN-122) | yes |
 | `released:cannot-finish:contract-input` | `released` | an input failed its schema; held at once, raises `baton.contract` (R-BTN-82) | no |
 | `released:lease-lost` | `released` | the holder's lease lapsed (R-BTN-6) | yes, once per distinct runner per ticket and leg |
-| `released:blocked` | `released` | a prerequisite failed during the leg, or the account behind a capability it uses cannot serve, the runner's or its executor's end (R-BTN-126, R-BTN-72, R-BTN-107; the account case not built, B-549) | no |
+| `released:blocked` | `released` | a prerequisite failed during the leg, or the account behind a capability it uses cannot serve, the runner's or its executor's end (R-BTN-126, R-BTN-72, R-BTN-107) | no |
 | `released:leg-timeout` | `released` | the running leg's deadline passed (R-BTN-167, R-BTN-90) | yes |
 | `released:requested` | `released` | an owner's release message, Stop leg, the runner's own stop signal (R-BTN-119, R-BTN-72), a session claim's `session release` (R-BTN-372) | no |
 | `released:owner-stop` | `released` | Hold and stop the holder (R-BTN-12) | no |
@@ -419,9 +421,9 @@ history row. R-BTN-122 governs a repeated host-side end.
   Baton's recommendation (R-BTN-197). It warns if that post answered an observation requiring
   `evidence` without declaring it. The declaration never affects acceptance or confirmation.
 - **Claimable again** (unnumbered). A ticket is claimable only after a snapshot observed after
-  its last claim ended (`end_observation`), and never while a completion is unconfirmed. A
+  its last recorded `end_observation` (R-BTN-126), and never while a completion is unconfirmed. A
   completion unconfirmed 6 hours after `ended_at` (its named evidence attested `found: false`
-  or never attested) raises the ticket’s `notify` condition `baton.unconfirmed` on the alarm.
+  or never attested) raises the ticket’s `notify` condition `baton.unconfirmed` on the alarm, with the claim id as its ref and in its detail.
   This does not change confirmation; the condition closes when the end is confirmed or released.
   An administrator may confirm or release it from
   the dashboard (R-BTN-155); a row without a ticket page offers those controls in the list itself.
