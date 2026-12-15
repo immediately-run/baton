@@ -34,10 +34,8 @@ export function requireGrant(store: Store, cred: string, repository: string): vo
 }
 
 export function runnerSecret(req: Request) {
-  const current = req.headers.get('X-Runner-Secret');
-  const legacy = req.headers.get('X-Worker-Secret');
-  if (current != null && legacy != null && current !== legacy) throw new BatonError('invalid-params', 'X-Runner-Secret and X-Worker-Secret differ');
-  return { secret: current ?? legacy, legacyName: legacy != null };
+  if (req.headers.has('X-Worker-Secret')) throw new BatonError('unauthenticated', 'X-Worker-Secret is no longer accepted; use X-Runner-Secret');
+  return req.headers.get('X-Runner-Secret');
 }
 
 const qualifiedTicketError = 'ticket: must be a ticket id, <repository>:<id>, of a registered repository';
