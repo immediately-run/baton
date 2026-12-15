@@ -385,6 +385,9 @@ export class OwnerState {
         if (!str(r.ticket_id) || !TICKET_ID.test(r.ticket_id)) bad(`${table} row`, `ticket_id ${JSON.stringify(r.ticket_id)} is not a qualified id`);
       }
     }
+    for (const r of sections.ticket_overrides ?? []) {
+      if (r.hold_since != null && !instant(r.hold_since)) bad('ticket_overrides row', 'hold_since must be an instant');
+    }
     const liveRepos = new Set((sections.repositories ?? []).filter((r) => r.retired_at == null).map((r) => r.id));
     const restarts = new Set<string>();
     for (const { ticket_id, leg, history_id, cause, at, path_len } of sections.run_restarts ?? []) {

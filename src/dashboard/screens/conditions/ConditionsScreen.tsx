@@ -20,7 +20,7 @@ import { Band, Empty, PageHeader, Pager, RelTime, Section, usePager, type Tone }
 import { RestartControls } from './RestartControls';
 import type { ScreenProps } from '../contract';
 import { CardTable, KindMark, kindOf, Options, QUESTION_KIND, QuestionLink, queryOf, Restarts, Severity, TicketLink, withQuery, type Kind, UnrankedDetail } from './kit';
-import type { Condition, ConditionsPage, ListingRow, NeedsYou, Question } from './types';
+import type { Condition, ConditionsPage, ListingRow, NeedsYou, Question, Waiting } from './types';
 
 /** V1's Needs-you listings (B-57 makes each a condition), by the name the read serves them
  *  under: Baton's plain name for it, one sentence on what a person does about it, and the
@@ -90,6 +90,14 @@ function ListingRowItem({ listing, row, repository }: { listing: (typeof LISTING
   );
 }
 
+function WaitingTickets({ waiting, repository }: { waiting: Waiting; repository: string }) {
+  const ids = waiting.ids.slice(0, 50);
+  return <p>{waiting.truncated ? 'At least ' : ''}<Text value={waiting.count} /> {waiting.count === 1 ? 'ticket is' : 'tickets are'} waiting on this ticket
+    {ids.length ? <>: {ids.map((id, i) => <span key={id}>{i ? ', ' : ''}<TicketLink id={id} repository={repository} /></span>)}</> : null}
+    {waiting.count > ids.length ? <> (showing {ids.length})</> : null}.
+  </p>;
+}
+
 function QuestionRow({ question, repository }: { question: Question; repository: string }) {
   return (
     <li className="needs-row">
@@ -107,6 +115,7 @@ function QuestionRow({ question, repository }: { question: Question; repository:
           <QuestionLink url={question.url} />
         </div>
         <Options question={question} />
+        {question.waiting ? <WaitingTickets waiting={question.waiting} repository={repository} /> : null}
       </div>
     </li>
   );
@@ -143,7 +152,8 @@ function ConditionRow({ condition, repository }: { condition: Condition; reposit
         </div>
         <UnrankedDetail condition={condition} repository={repository} />
         <Restarts condition={condition} />
-        {condition.unblocks?.length ? <p>Waiting on its ticket: {condition.unblocks.map((id, i) => (
+        {condition.waiting ? <WaitingTickets waiting={condition.waiting} repository={repository} />
+          : condition.unblocks?.length ? <p>Waiting on its ticket: {condition.unblocks.map((id, i) => (
           <span key={id}>{i ? ', ' : ''}<TicketLink id={id} repository={repository} /></span>
         ))}</p> : null}
         {condition.detail?.codes?.length ? <ul>{condition.detail.codes.map(({ code, count }) =>

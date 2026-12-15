@@ -13,6 +13,14 @@ CREATE TABLE inherited_urgency (
 -- R-BTN-370's inheritance and R-BTN-163's `baton.dependents-on-hold`.
 CREATE TABLE inherited_urgency_queue (ticket_id TEXT NOT NULL);
 
+-- R-BTN-163: an expedite, retry delay or grant edit must not age out the hold's park.
+ALTER TABLE ticket_overrides ADD COLUMN hold_since INTEGER;
+UPDATE ticket_overrides
+SET hold_since = COALESCE((SELECT e.at FROM events e WHERE e.ticket_id = ticket_overrides.ticket_id
+  AND e.kind = 'held' AND json_extract(e.detail_json, '$.hold_reason') = ticket_overrides.hold_reason
+  ORDER BY e.seq DESC LIMIT 1), set_at)
+WHERE hold = 1;
+
 CREATE TRIGGER urgency_blocks_insert AFTER INSERT ON ticket_blocks WHEN NEW.kind = 'ticket' BEGIN
   INSERT INTO inherited_urgency_queue VALUES (NEW.ticket_id), (CASE WHEN instr(NEW.ref, '@') > 0 THEN substr(NEW.ref, 1, instr(NEW.ref, '@') - 1) ELSE NEW.ref END);
 END;
@@ -38,8 +46,9 @@ END;
 CREATE TRIGGER urgency_overrides_delete AFTER DELETE ON ticket_overrides BEGIN
   INSERT INTO inherited_urgency_queue VALUES (OLD.ticket_id);
 END;
-CREATE TRIGGER urgency_overrides_update AFTER UPDATE OF ticket_id, hold, expedite ON ticket_overrides
-WHEN OLD.ticket_id IS NOT NEW.ticket_id OR OLD.hold IS NOT NEW.hold OR OLD.expedite IS NOT NEW.expedite BEGIN
+CREATE TRIGGER urgency_overrides_update AFTER UPDATE OF ticket_id, hold, expedite, hold_since, hold_reason ON ticket_overrides
+WHEN OLD.ticket_id IS NOT NEW.ticket_id OR OLD.hold IS NOT NEW.hold OR OLD.expedite IS NOT NEW.expedite
+  OR OLD.hold_since IS NOT NEW.hold_since OR OLD.hold_reason IS NOT NEW.hold_reason BEGIN
   INSERT INTO inherited_urgency_queue VALUES (OLD.ticket_id), (NEW.ticket_id);
 END;
 CREATE TRIGGER urgency_tickets_insert AFTER INSERT ON tickets BEGIN

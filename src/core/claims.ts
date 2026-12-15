@@ -195,6 +195,8 @@ interface Candidate {
   rank: number | null;
   ready_since: number | null;
   n: number;
+  /** This group was paged in ordinary order because its expedite lane was full. */
+  ordinary?: number;
   /** Rule 9 for the row's (repository, course) group — per group, so filtering on it after the
    *  numbering drops whole groups and leaves every other row's `n` as it was (B-237). */
   r9: number;
@@ -207,7 +209,7 @@ type PackedCandidate = { row: Candidate; key: CandidateKey; retryAfter: number |
 
 /** The ready_tickets_order index key within a group, including SQLite's null sentinels. */
 function candidateKey(c: Candidate): CandidateKey {
-  return [-c.expedite, c.to_end, Number(c.rank == null), c.rank ?? 0, c.ready_since ?? -1, c.id];
+  return [c.ordinary ? 0 : -c.expedite, c.to_end, Number(c.rank == null), c.rank ?? 0, c.ready_since ?? -1, c.id];
 }
 
 function compareCandidateKeys(a: CandidateKey, b: CandidateKey): number {
@@ -886,14 +888,16 @@ export class Claims {
     return out;
   }
 
-  private referenceCandidates(w: RunnerFacts, page = 0, rule9 = true, only?: readonly string[], repository?: string): Candidate[] {
+  private referenceCandidates(w: RunnerFacts, page = 0, rule9 = true, only?: readonly string[], repository?: string, full = false): Candidate[] {
+    const ordinary = `(:full = 1 AND EXISTS (SELECT 1 FROM inherited_urgency u CROSS JOIN tickets t ON t.id = u.ticket_id
+      WHERE t.repository_id = w.repository_id AND t.course_id = w.course_id))`;
     const rows = this.named<Candidate>(
-      `SELECT id, repository_id, course_id, weight, expedite, to_end, rank, ready_since, n FROM (
-         SELECT w.id, w.repository_id, w.course_id, p.weight, s.to_end, a.ready_since,
+      `SELECT id, repository_id, course_id, weight, expedite, ordinary, to_end, rank, ready_since, n FROM (
+         SELECT w.id, w.repository_id, w.course_id, p.weight, s.to_end, a.ready_since, ${ordinary} AS ordinary,
                 CASE WHEN xu.rank IS NOT NULL AND (w.rank IS NULL OR xu.rank < w.rank) THEN xu.rank ELSE w.rank END AS rank,
                 CASE WHEN COALESCE(xo.expedite, 0) > 0 OR w.expedite > 0 THEN 2 WHEN xu.expedite_from IS NOT NULL THEN 1 ELSE 0 END AS expedite,
                 ROW_NUMBER() OVER (PARTITION BY w.repository_id, w.course_id
-                                   ORDER BY CASE WHEN COALESCE(xo.expedite, 0) > 0 OR w.expedite > 0 THEN 2 WHEN xu.expedite_from IS NOT NULL THEN 1 ELSE 0 END DESC,
+                                   ORDER BY CASE WHEN ${ordinary} THEN 0 WHEN COALESCE(xo.expedite, 0) > 0 OR w.expedite > 0 THEN 2 WHEN xu.expedite_from IS NOT NULL THEN 1 ELSE 0 END DESC,
                                             s.to_end,
                                             CASE WHEN xu.rank IS NOT NULL AND (w.rank IS NULL OR xu.rank < w.rank) THEN xu.rank ELSE w.rank END IS NULL,
                                             CASE WHEN xu.rank IS NOT NULL AND (w.rank IS NULL OR xu.rank < w.rank) THEN xu.rank ELSE w.rank END,
@@ -962,7 +966,7 @@ export class Claims {
          )
        WHERE n > :page * 50 AND n <= (:page + 1) * 50
        ORDER BY repository_id, course_id, n`,
-      { runner: w.id, now: this.c.now(), page, repository: repository ?? null,
+      { runner: w.id, now: this.c.now(), page, repository: repository ?? null, full: Number(full),
         heads: JSON.stringify(Object.fromEntries(this.rows<{ r: string; n: number }>('SELECT repository_id AS r, observation AS n FROM board_head').map((h) => [h.r, h.n]))),
         person: JSON.stringify(this.unofferedLegs(only)),
         operator_free: JSON.stringify(this.legsOutsideOperatorLegs()),
@@ -988,8 +992,8 @@ export class Claims {
    * The projection contains runner-independent facts; all runner gates remain authoritative.
    * JSON parameters below are small request-local sets, expanded once, never stored documents
    * expanded for every candidate. Page cursors live only for this synchronous decision. */
-  candidates(w: RunnerFacts, page = 0, rule9 = true, wanted: string[] | null = null, skipExpedited?: ReadonlySet<string>, batch = 50, only?: readonly string[], repository?: string, scan?: CandidateRead): Candidate[] {
-    if (this.reference) return this.referenceCandidates(w, page, rule9, only, repository);
+  candidates(w: RunnerFacts, page = 0, rule9 = true, wanted: string[] | null = null, skipExpedited?: ReadonlySet<string>, batch = 50, only?: readonly string[], repository?: string, scan?: CandidateRead, full = false): Candidate[] {
+    if (this.reference) return this.referenceCandidates(w, page, rule9, only, repository, full);
     const groups = scan?.groups ?? this.rows<CandidateGroup>(
       `SELECT k.repository_id, k.id AS course_id, p.weight, k.min_runner_version, h.observation,
               EXISTS (SELECT 1 FROM inherited_urgency u CROSS JOIN tickets t ON t.id = u.ticket_id
@@ -1042,9 +1046,18 @@ export class Claims {
       const ownOrder = '-q.expedite, q.to_end, q.rank IS NULL, COALESCE(q.rank, 0), COALESCE(q.ready_since, -1), q.ticket_id';
       const expedite = 'CASE WHEN q.expedite > 0 THEN 2 WHEN u.expedite_from IS NOT NULL THEN 1 ELSE 0 END';
       const rank = 'COALESCE(u.rank, q.rank)';
-      const inheritedOrder = `-(${expedite}), q.to_end, ${rank} IS NULL, COALESCE(${rank}, 0), COALESCE(q.ready_since, -1), q.ticket_id`;
+      const effectiveOrder = `q.to_end, ${rank} IS NULL, COALESCE(${rank}, 0), COALESCE(q.ready_since, -1), q.ticket_id`;
+      const inheritedOrder = `-(${expedite}), ${effectiveOrder}`;
       // Only groups with inheritance sort joined keys; all others keep the index walk.
-      const sql = g.inherits
+      const ordinary = !!g.inherits && full;
+      const sql = ordinary
+        ? `SELECT q.ticket_id AS id, q.repository_id, q.course_id, ${expedite} AS expedite,
+                  q.to_end, ${rank} AS rank, q.ready_since
+           FROM ready_tickets q INDEXED BY ready_tickets_order
+           LEFT JOIN inherited_urgency u ON u.ticket_id = q.ticket_id
+           ${eligible} ${cursor ? `AND (${effectiveOrder}) > (?, ?, ?, ?, ?)` : ''}
+           ORDER BY ${effectiveOrder} ${limit}`
+        : g.inherits
         ? `SELECT q.ticket_id AS id, q.repository_id, q.course_id, ${expedite} AS expedite,
                   q.to_end, ${rank} AS rank, q.ready_since
            FROM ready_tickets q INDEXED BY ready_tickets_order
@@ -1058,11 +1071,11 @@ export class Claims {
            ${eligible} ${skip ? 'AND -q.expedite = 0' : ''}
            ${cursor ? `AND (${ownOrder}) > (?, ?, ?, ?, ?, ?)` : ''}
            ORDER BY ${ownOrder} ${limit}`;
-      const tail = cursor && !g.inherits ? [cursor[0] / 2, ...cursor.slice(1)] : cursor;
+      const tail = cursor && (ordinary ? cursor.slice(1) : g.inherits ? cursor : [cursor[0] / 2, ...cursor.slice(1)]);
       const result = this.rows<Omit<Candidate, 'n' | 'r9' | 'weight'>>(sql,
         g.repository_id, g.course_id, g.observation, this.c.now(),
         JSON.stringify(filters.allowed), filters.caps, w.id, ...(tail ?? []), size, ...(offset ? [page * size] : []));
-      const found = result.map((r, i) => ({ ...r, weight: g.weight, r9, n: page * size + i + 1 }));
+      const found = result.map((r, i) => ({ ...r, weight: g.weight, r9, n: page * size + i + 1, ordinary: Number(ordinary) }));
       rememberCandidatePage(pages, key, found);
       out.push(...found);
     }
@@ -1086,7 +1099,7 @@ export class Claims {
       const { to_end, rank, ready_since, expedite } = q.candidate;
       const rows = out.get(key) ?? [];
       const row = { id: q.ticket_id, repository_id: q.repository_id, course_id: q.course_id, weight: g.weight,
-        to_end, rank, ready_since, expedite, r9: 1, n: 0 };
+        to_end, rank, ready_since, expedite, ordinary: Number(!!g.inherits), r9: 1, n: 0 };
       rows.push({ row, key: candidateKey(row), retryAfter: q.retry_after });
       out.set(key, rows);
     }
@@ -1150,7 +1163,7 @@ export class Claims {
       if (page === 0 && lazy) {
         // A full lane uses the reference page size even for the short probe.
         if (probe) probe.scan = { filters: new Map(), pages: new Map() };
-        const all = (full ? out?.page0 : undefined) ?? this.candidates(w, 0, false, null, undefined, batch, only, repository, out?.scan);
+        const all = (full ? out?.page0 : undefined) ?? this.candidates(w, 0, false, null, undefined, batch, only, repository, out?.scan, full);
         if (out) out.page0 = all;
         read = all.filter((r) => r.r9);
       } else if (facts && out?.scan && wanted) {
@@ -1161,7 +1174,7 @@ export class Claims {
         // With the lane full, expedited rows are the first sorted run. Once it cannot
         // contribute more to the merged prefix, page only the unexpedited run.
         const skipExpedited = all && full && lazy ? new Set(wanted?.filter((k) => groups.get(k)!.passed[1] >= limit)) : undefined;
-        read = this.candidates(w, page, false, wanted, skipExpedited, batch, only, repository, out?.scan);
+        read = this.candidates(w, page, false, wanted, skipExpedited, batch, only, repository, out?.scan, full);
       }
       // Keep page membership and the existing stopping point, but gate a small prefix in
       // the order we'll actually return it. At most `limit` passes from any one page can
@@ -1172,7 +1185,7 @@ export class Claims {
       const tails = new Map<string, Candidate>();
       if (probe) {
         for (const r of read) if (r.r9) tails.set(`${r.repository_id}\u0000${r.course_id}`, r);
-        if (!sortedPage || [...tails.values()].some((r) => r.expedite && r.n === (page + 1) * batch)) {
+        if (!sortedPage || [...tails.values()].some((r) => !r.ordinary && r.expedite && r.n === (page + 1) * batch)) {
           probe.needsFullPrefix = true;
           return [];
         }
@@ -1190,7 +1203,7 @@ export class Claims {
         const g = groups.get(key) ?? { rows: [], done: false, passed: [0, 0], cut: false };
         groups.set(key, g);
         if (sortedPage && (pagePassed.get(key) ?? 0) >= limit) continue;
-        const run = full && c.expedite ? 1 : 0;
+        const run = full && !c.ordinary && c.expedite ? 1 : 0;
         if (lazy && !(full && out && limit === 50) && g.passed[run] >= limit) {
           g.cut = true;
           continue;
@@ -1220,7 +1233,7 @@ export class Claims {
     // "firsts before any seconds" reads the order it is actually offered in (round 1, 1-A-2, 1-B-1).
     const merged = [...groups.values()].flatMap((g) => {
       const rows = g.rows.map((r) => ({ ...r, waits: !!r.expedite && full, lane: !!r.expedite && !full }));
-      if (full) rows.sort(ordinaryOrder);
+      if (full && !rows[0]?.ordinary) rows.sort(ordinaryOrder);
       return rows.map((r, place) => ({ ...r, place }));
     });
     // Within the lane an own expedite (2) orders before an inherited one (1) (R-BTN-370).
@@ -1556,7 +1569,7 @@ export class Claims {
     // courses the runner declares count; a runner declaring no course is stale on every course.
     // B-237: the recommendation's own first reading, not a second query — only its rule-9
     // groups can refuse by rule 9 (the gate's rule 9 reads what the query's does).
-    const page0 = this.reference ? this.candidates(w, 0, false, null, undefined, 50, only) : (read.page0 ?? []).filter((c) => !c.r9);
+    const page0 = this.reference ? this.candidates(w, 0, false, null, undefined, 50, only, undefined, undefined, read.full) : (read.page0 ?? []).filter((c) => !c.r9);
     if (page0.some((c) => {
       const item = this.item(c.id);
       return !!item?.station?.next_leg && (!w.courses.length || w.courses.some((k) => k.repository === item.repository && k.course === item.course))
@@ -2980,7 +2993,7 @@ export class Claims {
       const timed = position != null && JSON.parse(position).awaiting_alarm !== 1;
       // An answered decision keeps its hold: `park`, one ticket's or a batch's, closes it and
       // keeps the ticket parked; `retry` would have lifted the hold.
-      const released = exhausted ? undefined : this.rows<{ ticket_id: string }>(`UPDATE ticket_overrides SET hold = 0, hold_reason = NULL
+      const released = exhausted ? undefined : this.rows<{ ticket_id: string }>(`UPDATE ticket_overrides SET hold = 0, hold_reason = NULL, hold_since = NULL
         WHERE ticket_id = ? AND hold = 1 AND hold_reason = 'attempts-exhausted' AND EXISTS (
           SELECT 1 FROM conditions d WHERE d.ticket_id = ticket_overrides.ticket_id AND d.type = 'baton.retries' AND d.outcome = 'open')
         RETURNING ticket_id`, ticket)[0];
@@ -3096,9 +3109,13 @@ export class Claims {
 
   private upsertOverride(item: string, by: string, set: { hold?: 0 | 1; hold_reason?: string | null; retry_after?: number | null; expedite?: 0 | 1 }) {
     const now = this.c.now();
-    this.exec(`INSERT INTO ticket_overrides (ticket_id, expedite, hold, hold_reason, retry_after, set_by, set_at) VALUES (?, ?, ?, ?, ?, ?, ?)
-               ON CONFLICT (ticket_id) DO UPDATE SET set_by = excluded.set_by, set_at = excluded.set_at`,
-      item, set.expedite ?? 0, set.hold ?? 0, set.hold_reason ?? null, set.retry_after ?? null, by, now);
+    this.exec(`INSERT INTO ticket_overrides (ticket_id, expedite, hold, hold_reason, retry_after, set_by, set_at, hold_since) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT (ticket_id) DO UPDATE SET set_by = excluded.set_by, set_at = excluded.set_at,
+                 hold_since = CASE WHEN ? = 0 THEN NULL
+                   WHEN excluded.hold = 1 AND (ticket_overrides.hold = 0 OR ticket_overrides.hold_reason IS NOT excluded.hold_reason) THEN excluded.hold_since
+                   WHEN ticket_overrides.hold = 1 THEN COALESCE(ticket_overrides.hold_since, ticket_overrides.set_at)
+                   ELSE NULL END`,
+      item, set.expedite ?? 0, set.hold ?? 0, set.hold_reason ?? null, set.retry_after ?? null, by, now, set.hold === 1 ? now : null, set.hold ?? null);
     for (const [k, v] of Object.entries(set)) this.exec(`UPDATE ticket_overrides SET ${k} = ? WHERE ticket_id = ?`, v, item);
   }
 

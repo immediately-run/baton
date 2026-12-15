@@ -39,6 +39,7 @@ const CORE_KINDS: [type: string, kind: Kind][] = [
   ['interact', { name: 'Interaction request', glyph: '◆', tone: 'run' }],
   ['hitl', { name: 'Waiting on a person', glyph: '▲', tone: 'warn' }],
   ['baton.retries', { name: 'Retries exhausted', glyph: '■', tone: 'bad' }],
+  ['baton.dependents-on-hold', { name: 'Other tickets are waiting on this hold', glyph: '▲', tone: 'warn' }],
   ['baton.contract', { name: 'Contract refused', glyph: '■', tone: 'bad' }],
   ['baton.unranked', { name: 'Tickets missing a rank', glyph: '▲', tone: 'warn' }],
   ['baton.stalled', { name: 'Stalled', glyph: '▲', tone: 'warn' }],

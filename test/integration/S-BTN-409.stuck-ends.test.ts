@@ -142,6 +142,29 @@ describe('S-BTN-409 a wait reaches Needs you through its stuck end', () => {
     n = await needsYou();
     expect([ofType(n, 'baton.retries', 'B'), ofType(n, 'baton.dependents-on-hold', 'B')]).toEqual([undefined, undefined]);
     expect((await read('A')).stuck_on).toEqual(ids('B'));
+    await setClock(T0 + MIN);
+    expect((await postSession(f.cookie, '/v1/ui/overrides/docs%3AB', { expedite: true })).status).toBe(200);
+    expect(ofType(await needsYou(), 'baton.dependents-on-hold', 'B')).toBeUndefined();
+    // A genuinely new hold no longer uses the old retry decision.
+    await hold('B', false);
+    await hold('B', true);
+    expect(ofType(await needsYou(), 'baton.dependents-on-hold', 'B')?.waiting).toEqual({ count: 1, ids: ids('A') });
+  });
+
+  it('a new edge through a different stuck end does not undo a park', async () => {
+    f.git.add('A', waitsOn('B')).add('M', waitsOn('B')).add('B');
+    await post();
+    await hold('M', true);
+    await hold('B', true);
+    const b = ofType(await needsYou(), 'baton.dependents-on-hold', 'B')!;
+    expect(b.waiting).toEqual({ count: 2, ids: ids('A', 'M') });
+    await resolve(b.condition_id, 'park');
+    await setClock(T0 + MIN);
+    f.git.add('A', waitsOn('B', 'M'));
+    await post();
+    const n = await needsYou();
+    expect(ofType(n, 'baton.dependents-on-hold', 'M')?.waiting).toEqual({ count: 1, ids: ids('A') });
+    expect(ofType(n, 'baton.dependents-on-hold', 'B')).toBeUndefined();
   });
 
   it('60 waiting tickets: the count says 60, the ids stop at 50', async () => {

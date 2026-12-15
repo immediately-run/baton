@@ -494,10 +494,11 @@ function materialize(core: Pick<BatonCore, 'store' | 'sql' | 'claims' | 'history
     const to = key != null ? byKey.get(key) : undefined;
     if (!had.baton_owned && key != null && to != null && to !== gone) {
       core.store.exec(
-        `INSERT INTO ticket_overrides (ticket_id, expedite, hold, hold_reason, retry_after, set_by, set_at, runs_json, exhausted_retry_position)
-         SELECT ?, expedite, hold, hold_reason, retry_after, set_by, set_at, runs_json, exhausted_retry_position FROM ticket_overrides WHERE ticket_id = ?
+        `INSERT INTO ticket_overrides (ticket_id, expedite, hold, hold_reason, retry_after, set_by, set_at, runs_json, exhausted_retry_position, hold_since)
+         SELECT ?, expedite, hold, hold_reason, retry_after, set_by, set_at, runs_json, exhausted_retry_position,
+           CASE WHEN hold = 1 THEN COALESCE(hold_since, set_at) END FROM ticket_overrides WHERE ticket_id = ?
          ON CONFLICT (ticket_id) DO UPDATE SET hold = excluded.hold, hold_reason = excluded.hold_reason,
-           retry_after = excluded.retry_after, runs_json = excluded.runs_json, exhausted_retry_position = excluded.exhausted_retry_position`,
+           retry_after = excluded.retry_after, runs_json = excluded.runs_json, exhausted_retry_position = excluded.exhausted_retry_position, hold_since = excluded.hold_since`,
         qualify(r, to), id);
       core.claims.carryRetryDecision(id, qualify(r, to));
       core.store.exec('DELETE FROM ticket_overrides WHERE ticket_id = ?', id);

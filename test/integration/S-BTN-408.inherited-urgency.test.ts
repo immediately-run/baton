@@ -239,6 +239,23 @@ describe('S-BTN-408 a dependency target takes its waiting tickets’ urgency', (
     expect(rest.every((r) => r.flags.includes('expedite-bound'))).toBe(true);
   });
 
+  it('orders a full lane by ordinary keys even when inherited expedites would fill the first page', async () => {
+    const targets = Array.from({ length: 60 }, (_, i) => `T${100 + i}`);
+    const git = new Git().add('Q', { rank: 1 }).add('E1', { expedite: true }).add('E2', { expedite: true });
+    for (const [i, t] of targets.entries()) git.add(t, { rank: 100 + i });
+    git.add('W1', { rank: 200, expedite: true, ...waitsOn(...targets.slice(0, 30)) });
+    git.add('W2', { rank: 200, expedite: true, ...waitsOn(...targets.slice(30)) });
+    const w = await start(git);
+    expect(await order(w)).not.toContain('Q');
+    await claim(await grantedRunner(owner, 'docs', 'one', []), 'E1');
+    await claim(await grantedRunner(owner, 'docs', 'two', []), 'E2');
+    expect((await w.call('/v1/runner/recommendations?limit=1')).json.recommendations).toMatchObject([{ ticket_id: 'docs:Q', flags: [] }]);
+    expect((await w.call('/v1/runner/next')).json).toMatchObject({ ticket_id: 'docs:Q' });
+    const all = (await w.call('/v1/runner/recommendations?all=1')).json.recommendations as Json[];
+    expect(all.map((r) => r.ticket_id)).toEqual(['Q', ...targets].map((id) => `docs:${id}`));
+    expect(all.slice(1).every((r) => r.flags.includes('expedite-bound'))).toBe(true);
+  });
+
   it('R-BTN-61’s merge puts an own expedite before an inherited one across courses; closed intake still offers an inheriting target', async () => {
     const other = structuredClone(roadmapPr) as Json;
     const file = structuredClone(roadmapPr) as Json;

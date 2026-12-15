@@ -36,6 +36,29 @@ const EDGES = `FROM ticket_dependents d
 
 const byId = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
+/** R-BTN-370: the adapters expand one frontier and mark discoveries. This walk owns the
+ *  breadth-first order, bounds, and stopping at held tickets or stuck ends. A reduction that
+ *  does not expose order can omit sorting complete levels; the capped level still uses id. */
+function breadthFirst<T>(start: T, expand: (frontier: T[]) => T[], through: (level: T[]) => T[],
+  compare: (a: T, b: T) => number, ordered: boolean, admitted?: (level: T[]) => void) {
+  const ids: T[] = [];
+  let frontier = [start];
+  for (let depth = 1; frontier.length; depth++) {
+    const fresh = expand(frontier);
+    if (!fresh.length) break;
+    if (depth > WAIT_EDGES) return { ids, truncated: true };
+    const room = WAIT_VISITS - ids.length;
+    const truncated = fresh.length > room;
+    if (ordered || truncated) fresh.sort(compare);
+    const level = truncated ? fresh.slice(0, room) : fresh;
+    for (const id of level) ids.push(id);
+    admitted?.(level);
+    if (truncated) return { ids, truncated };
+    frontier = through(level);
+  }
+  return { ids, truncated: false };
+}
+
 export interface Ctx {
   store: Store;
   now: () => number;
@@ -108,29 +131,17 @@ class Index {
     if (!c || s == null) return null;
     const gen = ++c.gen;
     c.stamp[s] = gen;
-    const out: number[] = [];
-    let frontier = [s];
-    let truncated = false;
-    for (let depth = 1; frontier.length; depth++) {
-      let fresh: number[] = [];
+    const { ids, truncated } = breadthFirst(s, (frontier) => {
+      const fresh: number[] = [];
       for (const f of frontier) {
         for (let k = c.start[f]; k < c.start[f + 1]; k++) {
           const w = c.list[k];
           if (c.stamp[w] !== gen) { c.stamp[w] = gen; fresh.push(w); }
         }
       }
-      if (!fresh.length) break;
-      if (depth > WAIT_EDGES) { truncated = true; break; }
-      const room = WAIT_VISITS - out.length;
-      if (fresh.length > room) {
-        fresh = fresh.sort((a, b) => byId(c.facts[a].id, c.facts[b].id)).slice(0, room);
-        truncated = true;
-      }
-      for (const w of fresh) out.push(w);
-      if (truncated) break;
-      frontier = fresh.filter((w) => !c.facts[w].hold);
-    }
-    return { lenders: out.map((w) => c.facts[w]), truncated };
+      return fresh;
+    }, (level) => level.filter((w) => !c.facts[w].hold), (a, b) => byId(c.facts[a].id, c.facts[b].id), false);
+    return { lenders: ids.map((w) => c.facts[w]), truncated };
   }
 
   private edges(ids: string[], dir: 'up' | 'down'): Edge[] {
@@ -184,28 +195,27 @@ class Index {
     return new Set(ids.filter((id) => this.stuck.get(id)));
   }
 
-  /** The one walk (R-BTN-370): breadth-first by chain length, ties by id, a visited ticket
-   *  skipped, at most 16 edges and 1,000 tickets, `truncated` where it stops short. A ticket in
-   *  `stop` is visited but not walked through. */
-  walk(start: string, dir: 'up' | 'down', stop: (ids: string[]) => Set<string> = () => new Set()): Walk {
+  /** A ticket in `stop` is visited but not walked through. A park reads the first qualifying
+   *  edge into each admitted waiter, never an edge beyond a stuck end or a walk bound. */
+  walk(start: string, dir: 'up' | 'down', stop?: (ids: string[]) => Set<string>, since?: (at: number) => void): Walk {
     const seen = new Set([start]);
-    const ids: string[] = [];
-    let frontier = [start];
-    let truncated = false;
-    for (let depth = 1; frontier.length; depth++) {
-      const next = [...new Set(this.edges(frontier, dir).map((e) => (dir === 'up' ? e.waiter : e.target)))]
-        .filter((id) => !seen.has(id)).sort(byId);
-      if (!next.length) break;
-      if (depth > WAIT_EDGES) { truncated = true; break; }
-      const room = WAIT_VISITS - ids.length;
-      const level = next.slice(0, room);
-      if (level.length < next.length) truncated = true;
-      for (const id of level) { seen.add(id); ids.push(id); }
-      if (truncated) break;
+    const starts = since && new Map<string, number>();
+    return breadthFirst(start, (frontier) => {
+      const next = new Set<string>();
+      starts?.clear();
+      for (const edge of this.edges(frontier, dir)) {
+        const id = dir === 'up' ? edge.waiter : edge.target;
+        if (seen.has(id)) continue;
+        next.add(id);
+        if (starts) starts.set(id, Math.min(starts.get(id) ?? Infinity, edge.since));
+      }
+      for (const id of next) seen.add(id);
+      return [...next];
+    }, (level) => {
+      if (!stop) return level;
       const stopped = stop(level);
-      frontier = level.filter((id) => !stopped.has(id));
-    }
-    return { ids, truncated };
+      return level.filter((id) => !stopped.has(id));
+    }, byId, true, since && ((level) => { for (const id of level) since(starts!.get(id)!); }));
   }
 }
 
@@ -307,8 +317,8 @@ export class Waits {
   private dependentsOnHold(index: Index, ids: string[]) {
     if (!ids.length) return;
     const list = JSON.stringify(ids);
-    const candidates = this.rows<{ id: string; repository_id: string; hold: number; hold_reason: string | null; set_at: number | null; open: number | null }>(
-      `SELECT t.id, t.repository_id, COALESCE(o.hold, 0) AS hold, o.hold_reason, o.set_at,
+    const candidates = this.rows<{ id: string; repository_id: string; hold: number; hold_reason: string | null; hold_since: number | null; open: number | null }>(
+      `SELECT t.id, t.repository_id, COALESCE(o.hold, 0) AS hold, o.hold_reason, COALESCE(o.hold_since, o.set_at) AS hold_since,
          (SELECT d.id FROM conditions d WHERE d.ticket_id = t.id AND d.type = ? AND d.outcome = 'open') AS open
        FROM tickets t LEFT JOIN ticket_overrides o ON o.ticket_id = t.id
        WHERE t.id IN (SELECT value FROM json_each(?)) AND (o.hold = 1 OR EXISTS (SELECT 1 FROM conditions d
@@ -319,7 +329,7 @@ export class Waits {
       if (t.hold && !this.hasOtherEntry(t.id)) {
         const waiting = view.waitingEdges(t.id);
         if (waiting.ids.length) {
-          const park = this.lastPark(t.id, t.hold_reason, t.set_at);
+          const park = this.lastPark(t.id, t.hold_reason, t.hold_since);
           applies = park == null || waiting.since.some((since) => since > park);
         }
       }
@@ -338,11 +348,11 @@ export class Waits {
 
   /** When an owner's `park` last answered for this hold: the latest `park` on one of the ticket's
    *  conditions while the hold stood, or the `parked` hold's own start. Null: none did. */
-  private lastPark(id: string, reason: string | null, setAt: number | null): number | null {
+  private lastPark(id: string, reason: string | null, holdSince: number | null): number | null {
     const park = this.rows<{ at: number | null }>(`SELECT MAX(closed_at) AS at FROM conditions
-      WHERE ticket_id = ? AND restart = 'park' AND closed_how = 'resolved' AND closed_at >= ?`, id, setAt ?? 0)[0]?.at ?? null;
+      WHERE ticket_id = ? AND restart = 'park' AND closed_how = 'resolved' AND closed_at >= ?`, id, holdSince ?? 0)[0]?.at ?? null;
     if (park != null) return park;
-    return reason === 'parked' ? setAt ?? 0 : null;
+    return reason === 'parked' ? holdSince ?? 0 : null;
   }
 
   private raise(ticket: string, repo: string) {
@@ -384,9 +394,8 @@ export class WaitsView {
 
   /** The same walk, with each waiting ticket's block `since` on its first wait (for a park). */
   waitingEdges(id: string): Walk & { since: number[] } {
-    const walk = this.index.walk(id, 'up', (ids) => this.index.stuckEnds(ids));
-    const member = new Set([id, ...walk.ids]);
-    const since = this.index.waitersOf([id, ...walk.ids]).filter((e) => member.has(e.target) && member.has(e.waiter)).map((e) => e.since);
+    const since: number[] = [];
+    const walk = this.index.walk(id, 'up', (ids) => this.index.stuckEnds(ids), (at) => since.push(at));
     return { ...walk, since };
   }
 

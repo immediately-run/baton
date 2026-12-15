@@ -2,6 +2,12 @@
 // conditions.ts`). Every field is still untrusted data: drawn through `Text`, `ExtLink` or
 // `View`, never trusted for more than its shape.
 
+export interface Waiting {
+  count: number;
+  ids: string[];
+  truncated?: true;
+}
+
 /** One condition, as `repo.needs-you`, `condition.list` and `condition.show` answer it. */
 export interface Condition {
   condition_id: number;
@@ -21,6 +27,7 @@ export interface Condition {
   resolve_url?: string;
   allowed?: string[];
   unblocks?: string[];
+  waiting?: Waiting;
   runner_id?: number;
   detail?: { unsupported?: string; client_version?: string | null; reason?: string; count?: number; ids?: string[]; codes?: { code: string; count: number }[]; runner?: string; runners?: number; reasons?: { end_reason: string; error_type: string | null; count: number }[] };
 }
@@ -49,6 +56,7 @@ export interface Question {
   answerable: boolean;
   why: string | null;
   human_only: boolean;
+  waiting?: Waiting;
 }
 
 /** One row of a listing that is not a condition yet (B-57): whatever its module answers. */
