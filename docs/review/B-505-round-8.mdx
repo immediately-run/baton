@@ -1,0 +1,17 @@
+---
+title: B-505 review round 8
+description: Disposition of the routed GitHub draft handoff finding.
+---
+
+Reviewed [Baton #715](https://github.com/immediately-run/baton/pull/715) at `48745ef61`
+([review](https://github.com/immediately-run/baton/pull/715#pullrequestreview-6321305576)).
+Verdict: changes requested.
+
+- [Blocking: routed GitHub draft handoff](https://github.com/immediately-run/baton/pull/715#discussion_r4905422020).
+  Fixed: keep the green result, name the draft for a person to mark ready, and reject a moved
+  head. S-BTN-377 covers the handoff against fake routed REST without `gh`.
+  Automatic promotion remains [B-602](../../tickets/B-602.mdx).
+  Superseded on 2026-12-15: [B-504](../../tickets/B-504.mdx)
+  ([#716](https://github.com/immediately-run/baton/pull/716)) promotes a routed GitHub draft
+  through one fixed GraphQL mutation at the configured route, so merging `main` into #715 took
+  that promotion and removed the manual-ready outcome.
