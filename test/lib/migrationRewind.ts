@@ -172,6 +172,7 @@ export function rewindToLegacyArenaRetry(store: Store, repository: string, polic
     ).toArray()) store.exec(`DROP TRIGGER "${name.replaceAll('"', '""')}"`);
     store.exec('DROP TABLE inherited_urgency_queue');
     store.exec('DROP TABLE inherited_urgency');
+    store.exec('ALTER TABLE ticket_overrides DROP COLUMN hold_since');
     store.exec('DELETE FROM _baton_migrations WHERE id = 204');
     store.exec('ALTER TABLE ticket_questions DROP COLUMN pending_value_ref');
     store.exec('DELETE FROM _baton_migrations WHERE id = 203');
