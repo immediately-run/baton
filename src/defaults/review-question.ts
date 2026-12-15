@@ -1,7 +1,8 @@
+import { questionOutput, matchesReviewQuestion } from './protocol-access';
 // B-437: only completed review runs and authenticated decision answers drive this wait.
 import { createHash } from 'node:crypto';
 import type { PostedDecision } from '../core/board';
-import { checkReviewQuestion, REVIEW_QUESTION_SCHEMA, type Output, type ReviewQuestion } from '../core/validate';
+import { checkReviewQuestion, type Output, type ReviewQuestion } from '../core/validate';
 import { LegError } from '../runner/legClient.mjs';
 import type { PostedDecisionAnswer, ClaimAnswer } from '../shared/runner-wire';
 
@@ -10,7 +11,7 @@ const RECORD = 'Owner-Question: ';
 const ID = /^review-question-\d+$/;
 const FIX_ID = /^fix-question-(\d+)$/;
 export const FIX_START = 'fix-start';
-export const FIX_START_SCHEMA = 'std:git.commit@1';
+export { FIX_START_SCHEMA } from './protocol-access';
 export const blockingCount = (text: string): number | undefined => {
   const lines = text.split('\n').flatMap((line) => /^Blocking findings: ([1-9]\d{0,8})\r?$/.exec(line)?.[1] ?? []);
   return lines.length === 1 ? Number(lines[0]) : undefined;
@@ -37,14 +38,14 @@ export function reviewQuestionOutput(stdout: string, answers: readonly PostedDec
     }
     if (ordinary_blockers > 0) return null;
     const value = checkReviewQuestion(question);
-    return wasAnswered(value, answers) ? null : { name: NAME, schema: REVIEW_QUESTION_SCHEMA, value };
+    return wasAnswered(value, answers) ? null : questionOutput(value);
   } catch (e) {
     throw new LegError('error.contract-output', (e as Error).message);
   }
 }
 
 export function recordedQuestion(outputs: readonly Output[] | undefined): ReviewQuestion | null {
-  const found = outputs?.find((o) => o.name === NAME && o.schema === REVIEW_QUESTION_SCHEMA && Object.hasOwn(o, 'value'));
+  const found = outputs?.find((o) => o.name === NAME && matchesReviewQuestion(o) && Object.hasOwn(o, 'value'));
   return found ? checkReviewQuestion(found.value) : null;
 }
 

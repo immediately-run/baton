@@ -8,6 +8,7 @@ import { backoffMs, backoffSample, fixedBackoff } from './backoff';
 // SQLite refuse a second holder, never check-then-insert without them (R-BTN-4).
 import { codeReposOf, pushersOf } from './codeRepos';
 import { recordTicketClosure, terminalPosition } from './ticketClosure';
+import { holdPosition } from './heldPosition';
 import type { Forge } from './forges';
 import type { AdvanceAnswer, ClaimAnswer, CourseResolution, NextLegs } from '../shared/runner-wire';
 import { expiredLeaseSql, FENCE_DIAGNOSTICS_SQL, isClaimFenceLive, isClaimLeaseLive, LAPSED_FENCES_SQL, liveDeclaringRunnerSql, liveRunnerSql, type Lease, type LiveClaimRunner } from './runnerLiveness';
@@ -2672,9 +2673,11 @@ export class Claims {
     this.finishExhaustedRetry(c.ticket_id, c.course_id, run.leg);
     if (run.run_id != null) this.c.conditions.runEnded(c.id, run.run_id);
     const f = this.legFacts(c.id, run.leg, run.run_id);
+    const placed = this.c.outsideWork?.finish(c.ticket_id, c.id, g, { leg: running, reached }, next);
+    const held = placed && next != null;
+    if (held) holdPosition(this.c.store, c.ticket_id, { station: reached, leg: next, kind: 'baton' }, this.c.now());
     this.c.history.record(f.ticket, { kind: 'leg-finished', ...f.row, reached, next_leg: next,
-      ...(b.evidence ? { detail: { evidence: b.evidence } } : {}) });
-    this.c.outsideWork?.finish(c.ticket_id, c.id, g, { leg: running, reached }, next);
+      ...(b.evidence || held ? { detail: { ...(b.evidence ? { evidence: b.evidence } : {}), ...(held ? { override_kind: 'baton' } : {}) } } : {}) });
     if (next != null) this.c.questions?.fromRun(c.ticket_id, next, g.legs.get(next)!, run.run_id);
     this.c.scope.exceeded(c.id, b.scope_exceeded);
     if (b.scope_exceeded?.dropped) this.event('scope-invalid', actor, { dropped: b.scope_exceeded.dropped, claim: c.id }, c.ticket_id, c.id);
