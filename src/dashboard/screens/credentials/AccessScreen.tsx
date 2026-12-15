@@ -45,26 +45,14 @@ function Grants({ data }: { data: GrantsAnswer }) {
             { head: 'Label', cell: (g) => <Text value={g.label} className="label-cell" /> },
             { head: 'Capabilities', cell: (g) => <Chips values={parsedList(g.capabilities)} /> },
             { head: 'Claims at once', cell: (g) => <Text value={g.max_claims} /> },
-            { head: 'Role', cell: (g) => <GrantRole grant={g} /> },
             { head: 'Granted', cell: (g) => <><RelTime at={g.granted_at} /><div className="sub-line">by <Actor value={g.granted_by} /></div></> },
             { head: 'Also granted on', cell: (g) => <OtherRepositories ids={listOf<string>(g.other_repositories)} /> },
           ]}
         />
       </Section>
-      <NotBuiltBand lead="A grant’s acceptance by its holder, and its sync and checker marks, are not built yet" by={typeof by === 'string' && by ? by : 'R-BTN-146'}>
+      <NotBuiltBand lead="A grant’s acceptance by its holder is not built yet" by={typeof by === 'string' && by ? by : 'R-BTN-146'}>
         <p>Every grant listed is in force from the moment it is made: none is pending.</p>
       </NotBuiltBand>
-    </>
-  );
-}
-
-/** A grant's role and domain (R-BTN-180), and who set them. A grant with no role is a runner's. */
-function GrantRole({ grant }: { grant: GrantRow }) {
-  return (
-    <>
-      {grant.role == null ? <span className="mut">runner</span> : <Text mono value={grant.role} />}
-      {grant.domain == null ? null : <> · domain <Text mono value={grant.domain} /></>}
-      {grant.set_by == null ? null : <div className="sub-line">set by <Actor value={grant.set_by} /></div>}
     </>
   );
 }
