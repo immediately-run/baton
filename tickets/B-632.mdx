@@ -1,0 +1,57 @@
+---
+id: B-632
+status: available
+topics: [baton, runners]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-632 — Check protocol context entries on a pinned-course claim and a sourced built-in run
+depends_on: []
+project: baton
+repos: [baton]
+description: No test checks a real context carrying ctx:course_sha@1, ctx:course@1 or ctx:graph@1 against the protocol manifest; call expectProtocolContext on one pinned-course claim and one sourced built-in run.
+---
+
+**Brief:** found in the supervising session's review of #680 (B-477) on 2026-12-15.
+
+**Spec:** [BATON_SPEC §8.4](../spec/BATON_SPEC/08-runners.md#sec-8-4) ([R-BTN-133](../spec/BATON_SPEC/08-runners.md#sec-8-4), the protocol manifest: each context entry names the start paths that can build it and whether its producer is conditional) and [BATON_SPEC §15](../spec/BATON_SPEC/15-verification.md#sec-15) ([R-BTN-31](../spec/BATON_SPEC/15-verification.md#sec-15), scenarios).
+
+**Depends on:** none.
+
+**Related:** B-477 (the protocol manifest), B-583 (a runner's pinned course, which adds `course_sha` and `course`), B-428 (a built-in source's synthesized `graph`).
+
+### Why
+
+`expectProtocolContext` (`test/lib/protocolContext.ts:6`) checks a context a real script saw against the manifest: each entry's value validates against its schema, and an entry appears only on a start path the manifest names for it. On `main` at `04ec34d6f` it is called in two places only:
+
+- S-BTN-48 (`test/integration/S-BTN-48.replay.test.ts:360` for the claim, `:384` for the replay). Its home is scaffolded with `initMain(['--own'])` (`:85`), which writes no `source` (`src/defaults/init.ts:340`), and its runner has no course pin (`:148`–`:155`).
+- S-BTN-242 (`test/integration/S-BTN-242.local-queue.test.ts:300`), an offline run of the home-owned `relay` fixture course (`:61`).
+
+So neither test runs a pinned course or a sourced built-in course without a fetched tree. `sourceContext()` (`src/runner/home.ts:420`–`:427`) adds `course_sha` and `course` only when the course is pinned, and adds `graph` only when the course is sourced and no fetched tree carries one. The manifest declares those entries in `src/shared/protocol.mjs:79` and `:82` as conditional on all three paths, at manifest version 1 (`:110`). No test checks a real context that carries `ctx:course_sha@1`, `ctx:course@1` or `ctx:graph@1` against their schemas and paths. A wrong type or a wrong path in either the manifest or `sourceContext()` would pass the suite.
+
+### What to build
+
+1. Call `expectProtocolContext` on the context a leg script receives in one pinned-course claim. One candidate is S-BTN-430's "selects the course at startup" case in the `explicit pin` and `cli pin` modes (`test/integration/S-BTN-313.runner-refresh.test.ts:87`), whose leg script already writes from `ctx`. The test must also assert that `course_sha` and `course` are present.
+2. Call it in one run of a sourced built-in course with no fetched tree. One candidate is S-BTN-110's "runs an entry-only standard claim" (`test/integration/S-BTN-105.course-sources.test.ts:255`). The test must also assert that `graph` is present and `fetched_course` is absent.
+3. Capture the context the same way S-BTN-48 does (`.git/claim-context.json`, or the leg's own write), without changing what the leg returns.
+
+### Trust
+
+No new input. The change is to tests only, and the runner and manifest code stay as they are.
+
+### Invariants
+
+- R-BTN-133: a context entry appears only on a start path the manifest names for it, and its value matches its schema.
+- `expectProtocolContext` stays the one check, and each new call uses it unchanged.
+
+### Exit criteria
+
+- [ ] A pinned-course claim test calls `expectProtocolContext(ctx, 'claim')` on a context that carries `course_sha` and `course`, and asserts both are present.
+- [ ] A sourced built-in run with no fetched tree calls `expectProtocolContext(ctx, 'claim')` on a context that carries `graph`, and asserts it is present.
+- [ ] Each new call names its scenario (S-BTN-430 and S-BTN-110, or the scenarios of the tests chosen), and `npm test` is green.
+
+**Not needed:** B-353 — this ticket works on R-BTN-133's protocol manifest and stamps, which are built (B-477). B-353's runner-side leg selection is another part of that rule and changes none of this.
+
+## Status
+
+_filed 2026-12-15._

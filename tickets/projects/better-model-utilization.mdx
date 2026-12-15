@@ -1,0 +1,78 @@
+---
+title: BETTER-MODEL-UTILIZATION — the factory spends model runs on finishing work, not on waiting, re-running and hand-holding
+id: better-model-utilization
+status: active
+tags:
+  - project
+description: Eight tickets — six from the 2026-12-15 review of the intervention log, and the gate and landing tickets B-427 and B-607. Each removes a recurring cause of model runs spent on work that does not move a ticket forward — new implements ranked level with finishing work, holds no one lifts, syncs that fail on a transient forge error, tickets stranded off an end, runners on stale pins, and decisions the owner has already delegated — while keeping Baton's central record, one lease per ticket and independent review.
+page: project
+kind: project
+nav: Project
+order: 8
+---
+
+_Project entity, filed 2026-12-15 in a Claude Code cloud session. It groups the six tickets that
+session filed for gaps in `docs/interventions.mdx` that no ticket covered, and two earlier
+tickets the owner moved in the same day: B-427 and B-607._
+
+**Brief:** the owner, 2026-12-15, in a Claude Code cloud session, asked whether the logged
+interventions were addressed as tickets and whether Baton's design over-constrains frontier
+models, said yes to filing the gaps as tickets, and asked that they share a "better model
+utilization" project label, then that B-427 and B-607 move into it. The grouping below is the session's and the owner's to confirm.
+
+**Spec:** [BATON_SPEC §6.6](../../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6) (the
+default order), [§7.3](../../spec/BATON_SPEC/07-conditions.md#sec-7-3) and
+[§7.4](../../spec/BATON_SPEC/07-conditions.md#sec-7-4) (Needs you, retries),
+[§4.3](../../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-3) (the sync run),
+[§8.3](../../spec/BATON_SPEC/08-runners.md#sec-8-3) (the runner),
+[§12.8](../../spec/BATON_SPEC/12-security.md#sec-12-8) (the arena policy).
+
+**Status:** `active`. The tickets are filed and none is built.
+
+## Why
+
+In the seven days to 2026-12-15, create-pr started 147 implement legs and 556 gate runs. 733
+claims ended and 62 of them reached `done`. 166 claim ends (23%) were `main` moving under a PR that
+had waited, 186 implement legs were queued for two live runners, and the log repeats hand
+retries, hand reruns and hand roll-outs. The model runs are not the bottleneck; what the
+factory does between them is. Each ticket below removes one such cause without weakening what
+Baton exists for: one record no push can rewrite, one lease per ticket, review of the exact
+head, and human landing of genuine control paths.
+
+## The tickets
+
+| Ticket | What | After |
+|---|---|---|
+| B-620 | finishing work ranks before new work: `to_end` counts the legs a runner claims | — |
+| B-621 | a non-retryable hold is retried once when the course or runner pins it failed under change | B-624 |
+| B-622 | the sync retries a GitHub 5xx, timeout or truncated answer within the run | — |
+| B-623 | a ticket resting at a non-end station reads `suspended`, and its `baton.missing-next` notice can be answered | — |
+| B-624 | a runner behind the arena's target pin drains itself, and the dashboard shows the rollout | — |
+| B-625 | delegated decision rules in the arena policy, answered by Baton in code | — |
+| B-427 | the create-pr test gate runs before the first review and before merge only, not after every fix | — |
+| B-607 | one landing at a time: a `landing` seat, with the gate inside the merge claim | B-427, B-598 |
+
+B-427 is in flight (PR #699, waiting on the owner at `decide`); B-607 waits on it and on B-598.
+B-621 reads the executor and course pins that B-624 adds to the heartbeat, so B-624 comes first.
+The others depend on nothing in this project.
+
+**Ranks.** B-620 (9) and B-623 (37) are in the Release 1 band
+([`docs/plans/release-1-scope-2026-12-14.mdx`](../../docs/plans/release-1-scope-2026-12-14.mdx)),
+beside the merge path and Needs you; B-427 and B-607 keep the ranks they had. B-624, B-621, B-622
+and B-625 rank above 1000 (1347 to 1350).
+
+## Related tickets
+
+These serve the same aim and belong to other projects or none:
+
+- **B-599** (whether a PR may merge is decided in code) and **B-474** (the merge stub asks the
+  owner to land a control-path PR): B-625's first rule answers the question these raise.
+- **B-360** (an exhausted hold retries once) and **B-462** (a red-default-branch hold lifts):
+  B-621 extends the same idea to the other non-retryable holds.
+- **B-583** (a runner runs a pinned course) and fieldhouse **FLDH-24** (the host reconciler):
+  B-624 is the Baton half of moving a pin; FLDH-24 is the host half.
+- **B-522** and **B-525**: stranded arrivals; B-623 makes the notice on them answerable.
+
+## Status
+
+_filed 2026-12-15._
