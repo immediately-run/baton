@@ -85,6 +85,15 @@ Two things in `create-pr` run without an agent (2026-10-24):
   gate and review. Drafts stay in draft until both the config repository's tests (if applicable) and
   CI on every mapped sibling PR head pass. Sync queues `run-tests` to recheck those heads using the
   leg's forge access and mark the drafts ready before review.
+  For distinct heads the completed gate also keeps a holder-only `gate-test` output
+  (`std:gate-test@1`) in Baton: `{ candidate, head, base, script, result, base_result? }`.
+  `candidate` is the tested merge commit, with `head` first and `base` second, even when
+  the base is already contained in the PR head. `script` names the `npm run` command;
+  `result` is the gate verdict, including any successful isolated reruns. `base_result`
+  is the verdict of that same command in a fresh checkout of `base`, not from a forge
+  check or a PR marker. A base probe that cannot run within the remaining budget or
+  cannot establish a test verdict leaves `base_result` absent, not red. This evidence
+  describes the tested pair, not newer heads, and does not change the gate's routing.
   An arena can opt in to isolated timeout reruns with `test_rerun: { timeout: "<pattern>" }`
   in its `.baton/baton.json` course entry. Its script must accept a file argument and write
   JUnit XML to the freshly cleared `BATON_TEST_REPORT` path when set, recording every failure

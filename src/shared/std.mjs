@@ -12,6 +12,7 @@ const str = (extra = {}) => ({ type: 'string', minLength: 1, maxLength: 256, ...
 const sha = str({ pattern: '^[0-9a-f]{40}([0-9a-f]{24})?$' });
 const repository = str({ description: 'the repository as the course names it' });
 const closed = (properties, required) => ({ type: 'object', additionalProperties: false, properties, required });
+const testVerdict = str({ enum: ['green', 'red'] });
 
 /** id → schema. */
 export const STD = Object.freeze({
@@ -38,6 +39,14 @@ export const STD = Object.freeze({
   'std:checks@1': {
     ...closed({ commands: { type: 'array', minItems: 1, maxItems: 32, items: str() } }, ['commands']),
     'x-baton-view': { title: 'checks passed', fields: [{ label: 'commands', pointer: '/commands', as: 'text' }] },
+  },
+  'std:gate-test@1': {
+    ...closed({ candidate: sha, base: sha, head: sha, script: str({ pattern: '^[\\w:.+-]{1,64}$' }),
+      result: testVerdict, base_result: testVerdict }, ['candidate', 'base', 'head', 'script', 'result']),
+    'x-baton-view': { title: 'gate {/result} at {/candidate}', fields: [
+      { label: 'PR head', pointer: '/head', as: 'text' }, { label: 'base', pointer: '/base', as: 'text' },
+      { label: 'base result', pointer: '/base_result', as: 'text' }, { label: 'npm script', pointer: '/script', as: 'text' },
+    ] },
   },
   'std:branch-deletion@1': {
     ...closed({ paths: { type: 'array', maxItems: 32, items: str() }, blobs: { type: 'array', maxItems: 32, items: sha }, view: str() }, ['paths', 'blobs', 'view']),
@@ -186,3 +195,6 @@ export const STD = Object.freeze({
 
 /** A `std:` schema, or null. */
 export const stdSchema = (id) => (Object.prototype.hasOwnProperty.call(STD, id) ? STD[id] : null);
+
+/** These outputs describe the holder's own observations; git cannot confirm or recover them. */
+export const holderOnlyStdOutput = (id) => id === 'std:gate-test@1';

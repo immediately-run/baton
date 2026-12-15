@@ -24,6 +24,7 @@ import { positionOf, type AgentLeg, type StubConfig } from './stub-config';
 import { bareTicketId, boundWords, closeTicket, execRaw, RUN_TESTS_TIMEOUT_ENV, runTestsBound, ticketsBranch, type TestsBound } from './ticket-state';
 import { rerunFile, timeoutFiles } from './test-rerun';
 import { HOST_FLAKY_SCHEMA, type HostFlaky } from './host-flaky';
+import { GATE_TEST, GATE_TEST_SCHEMA } from './gate-test';
 import { effectiveCourseSettings, splitCourseFile, type BatonJson, type CourseSettings } from './repo-source';
 import { remoteSlug } from './remote-slug';
 import { fetchDefault, fetchPrHead, mergeDefault, prepareFix } from './pr-merge-candidate';
@@ -1049,8 +1050,8 @@ async function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubC
   }
   const { branch } = selected;
   const timeout = entry.test_rerun?.timeout;
-  const candidate = await checkCandidate(ctx, selected, sha, script, typeof timeout === 'string' && timeout ? { timeout, ceiling } : undefined);
-  const { base, tested, verdict, candidateTree } = candidate;
+  const candidate = await checkCandidate(ctx, selected, sha, script, { ceiling, timeout });
+  const { base, tested, verdict, candidateTree, gateTest } = candidate;
   const verifyHome = () => {
     if (fetchDefault(ctx.checkout, defaultBranch(ctx)) !== base) {
       throw new LegError('error.transient', 'the default branch moved while testing; retest before marking the draft ready');
@@ -1067,12 +1068,14 @@ async function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubC
   });
   const conflict = reviewed && verdict.tests === 'red' && candidateTree === 'conflict';
   if (process.env.BATON_VERBOSE) process.stderr.write(heading + `${branch} at ${tested.slice(0, 10)} with default ${base.slice(0, 10)} (${station})\n`);
+  const { outputs = [], ...marker } = candidateMarker(ctx, branch, candidate, script);
+  if (gateTest) outputs.push({ name: GATE_TEST, schema: GATE_TEST_SCHEMA, value: gateTest });
   return { reached: station, next: siblingDraftGate ? null : verdict.tests === 'red' ? 'fix' : reviewed ? 'merge' : 'review',
     // Let sync choose the review edge from the verified markers and the spent round count.
     ...(conflict || siblingDraftGate || ((reviewed || (station === 'fixed' && previousConflict(ctx))) && verdict.tests === 'green')
       ? { suspend: true, finished_self_loop: true } : {}),
     ...(conflict ? { detail: `${PREFLIGHT_CONFLICT} ${verdict.tail}` } : {}),
-    ...candidateMarker(ctx, branch, candidate, script) };
+    ...marker, ...(outputs.length ? { outputs } : {}) };
 }
 
 function candidateMarker(ctx: LegCtx, branch: string, { base, tested, verdict, candidateTree }: Awaited<ReturnType<typeof checkCandidate>>, script: string) {
@@ -1084,12 +1087,14 @@ function candidateMarker(ctx: LegCtx, branch: string, { base, tested, verdict, c
     ...(ctx.claim?.nonce ? ['Baton-Claim: ' + ctx.claim.nonce] : [])].join('\n');
   const paragraphs = ['baton: tests ' + verdict.tests + ' for ' + bareTicketId(ctx.ticket), ...(verdict.tests === 'red' ? [verdict.tail] : []), trailers];
   const marker = gitAt(ctx.checkout, ['commit-tree', tested + '^{tree}', '-p', tested, ...paragraphs.flatMap((m) => ['-m', m])]).trim();
+  const outputs: { name: string; schema: string; value: unknown }[] = flaky
+    ? [{ name: 'host-flaky', schema: HOST_FLAKY_SCHEMA, value: flaky }] : [];
   return { tests: verdict.tests, script, branch, tested, marker, ...(verdict.tests === 'red' ? { tail: verdict.tail } : {}),
-    ...(flaky ? { outputs: [{ name: 'host-flaky', schema: HOST_FLAKY_SCHEMA, value: flaky }] } : {}) };
+    ...(outputs.length ? { outputs } : {}) };
 }
 
 async function checkCandidate(ctx: LegCtx, { branch, oid }: { branch: string; oid?: string }, sha: string, script: string,
-  rerun?: { timeout: string; ceiling: number }) {
+  gate?: { timeout?: string; ceiling: number }) {
   const base = fetchDefault(ctx.checkout, defaultBranch(ctx));
   const tested = fetchPrHead(ctx.checkout, branch, oid);
   const git = (...args: string[]) => gitAt(ctx.checkout, args);
@@ -1098,21 +1103,28 @@ async function checkCandidate(ctx: LegCtx, { branch, oid }: { branch: string; oi
   const tree = join(dir, 'tree');
   let verdict: TestsVerdict;
   let candidateTree = 'conflict';
+  let gateTest;
   try {
     git('worktree', 'add', '-q', '--detach', tree, tested);
     if (mergeDefault(tree, base) === 'conflict') {
       verdict = { tests: 'red' as const, tail: `${branch} conflicts with the default branch (${base.slice(0, 10)}); no tests ran` };
     } else {
-      const candidate = gitAt(tree, ['rev-parse', 'HEAD']).trim();
+      let candidate = gitAt(tree, ['rev-parse', 'HEAD']).trim();
       candidateTree = gitAt(tree, ['rev-parse', `${candidate}^{tree}`]).trim();
+      // Git leaves HEAD alone when the base is already contained in it. Test a real
+      // two-parent commit anyway, so the record binds even that tree to its exact inputs.
+      if (gate && candidate === tested && base !== tested) {
+        candidate = gitAt(tree, ['commit-tree', candidateTree, '-p', tested, '-p', base, '-m', 'Baton test candidate']).trim();
+        gitAt(tree, ['switch', '--detach', candidate]);
+      }
       const bound = runTestsBound();
       prepareCandidateTests(ctx.checkout, tree, sha, script, branch);
-      const report = rerun && join(dir, 'tests.xml');
+      const report = gate?.timeout ? join(dir, 'tests.xml') : undefined;
       if (report) rmSync(report, { force: true });
       verdict = verdictOf(tree, script, bound, report);
-      if (rerun && report && verdict.tests === 'red' && verdict.reported) {
-        const fits = (ms: number) => !ctx.signal?.aborted && performance.now() + ms < rerun.ceiling
-          && (ctx.deadline_at == null || new Date().getTime() + ms < ctx.deadline_at);
+      const fits = (ms: number) => !!gate && !ctx.signal?.aborted && performance.now() + ms < gate.ceiling
+        && (ctx.deadline_at == null || new Date().getTime() + ms < ctx.deadline_at);
+      if (gate?.timeout && report && verdict.tests === 'red' && verdict.reported) {
         let files: string[] | undefined;
         const passed: HostFlaky['files'] = [];
         for (let i = 0; fits(bound.ms) && (!files || i < files.length); i++) {
@@ -1120,7 +1132,7 @@ async function checkCandidate(ctx: LegCtx, { branch, oid }: { branch: string; oi
           const isolated = join(dir, `rerun-${i}`);
           try {
             git('worktree', 'add', '-q', '--detach', isolated, candidate);
-            files ??= timeoutFiles(report, isolated, rerun.timeout, tree);
+            files ??= timeoutFiles(report, isolated, gate.timeout, tree);
             const file = files[i];
             if (!file || !fits(bound.ms * (lockfileChanged(ctx.checkout, isolated, sha) ? 2 : 1))) break;
             prepareCandidateTests(ctx.checkout, isolated, sha, script, branch);
@@ -1140,12 +1152,34 @@ async function checkCandidate(ctx: LegCtx, { branch, oid }: { branch: string; oi
           verdict = { tests: 'green', hostFlaky: { host, files: passed } };
         }
       }
+      if (gate && base !== tested) {
+        const baseResult = checkGateBase(ctx.checkout, join(dir, 'base'), base, sha, script, bound, fits,
+          report ? join(dir, 'base.xml') : undefined);
+        gateTest = { candidate, base, head: tested, script, result: verdict.tests, ...(baseResult ? { base_result: baseResult } : {}) };
+      }
     }
   } finally {
     try { git('worktree', 'remove', '--force', tree); } catch { /* never added */ }
     rmSync(dir, { recursive: true, force: true });
   }
-  return { base, tested, verdict, candidateTree };
+  return { base, tested, verdict, candidateTree, gateTest };
+}
+
+function checkGateBase(home: string, tree: string, base: string, sha: string, script: string, bound: TestsBound,
+  fits: (ms: number) => boolean, report?: string): 'green' | 'red' | undefined {
+  if (!fits(bound.ms)) return;
+  try {
+    gitAt(home, ['worktree', 'add', '-q', '--detach', tree, base]);
+    if (!fits(bound.ms * (lockfileChanged(home, tree, sha) ? 2 : 1))) return;
+    prepareCandidateTests(home, tree, sha, script, 'the default branch');
+    if (!fits(bound.ms)) return;
+    const verdict = verdictOf(tree, script, bound, report);
+    if (verdict.tests === 'green' || verdict.reported) return verdict.tests;
+  } catch (e) {
+    process.stderr.write(`baton: no default branch test verdict for ${base}: ${String(e)}\n`);
+  } finally {
+    try { gitAt(home, ['worktree', 'remove', '--force', tree]); } catch { /* never added */ }
+  }
 }
 
 function prepareCandidateTests(home: string, tree: string, snapshot: string, script: string, branch: string) {

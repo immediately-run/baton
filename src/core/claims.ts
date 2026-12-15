@@ -32,6 +32,7 @@ import { END_DETAIL_MAX } from './text';
 import { extendsPath, graphOf, humanOperatorCounts, leaves, resolveLeg, resolveStation, type Graph, type Leg, type Step } from './graph';
 import type { OutsideWork } from './outsideWork';
 import { baseChain, PATTERN_STEPS_MAX, schemaRefs, unboundedAt, validate, type Schema } from '../shared/schema.mjs';
+import { holderOnlyStdOutput } from '../shared/std.mjs';
 import type { Seen, Stations } from './stations';
 import { meetsRequiredBar, requiredBarCovers, type Admin } from './admin';
 import { legStateOf } from './policy';
@@ -2769,6 +2770,8 @@ export class Claims {
         if (e instanceof BatonError) continue;
         throw e;
       }
+      // Some standard evidence is a report of what the holder itself did, not a git fact.
+      outputs = outputs.filter((o) => !holderOnlyStdOutput(o.schema));
       if (typeof value.run_id === 'string') this.recoverOutputs(repo, a.ticket, { nonce: value.claim_nonce, leg: value.leg, runId: value.run_id }, outputs);
       for (const o of outputs) {
         this.exec(`UPDATE leg_outputs SET confirmed = 1

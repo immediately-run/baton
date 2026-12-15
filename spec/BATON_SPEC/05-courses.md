@@ -843,6 +843,9 @@ Designs for this section that are not built are on the proposal page
     banner. A run that outlives its bound names the bound and its source, the leg or the host.
     The bound only lengthens a wait: it never skips a test or changes a verdict.
     The same bound applies to each isolated rerun of the test gate.
+    The gate's independent default-branch test uses the same bound and records evidence as
+    described in [the standard courses](../../docs/standard-courses.mdx)
+    (S-BTN-440).
   - **Overrides replace `run`, never `close`.** A config repository's `legs/<leg>.run.<ext>` exports
     `run(ctx, standard)`; the leg script loads it as R-BTN-72 specifies and calls it instead
     of its own `run`, keeping its own `close`. Its position must be an edge. An override keeps
