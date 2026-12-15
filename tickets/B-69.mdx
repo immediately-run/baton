@@ -92,13 +92,13 @@ merge._
     only the last heartbeat's statement.
   - Would establish it: an administrator's `GET /v1/admin/state` with no runner whose
     `legacy_names_at` is at or after 2026-12-01T07:46Z.
-- **(2) No registered repository posts `min_worker_version`: established for the four arenas the owner key sees; `docs` still needs an administrator's check.**
+- **(2) No registered repository posts `min_worker_version`: established.** The four arenas the owner key sees are covered below, and the owner stated in the supervising session on 2026-12-15 (~08:15Z), relayed: "docs is not longer registered".
   - `GET /v1/repositories` lists four arenas: `acp-spotter`, `baton`, `fieldhouse` and `hq`.
     It lists only the caller's own arenas, so it does not prove the full registry. One more
     repository matters: GitHub code search finds `min_worker_version` in `immediately-run/docs`'s
     `.baton/baton.json` and `scripts/baton-sync.mjs`. docs counts as unregistered only on B-595's
     Status note (the owner, 2026-12-12: `repo retire docs` answered `not-found`), which this
-    check did not re-verify. An administrator's `GET /v1/admin/repositories` would.
+    check did not re-verify. The owner's statement above settles it.
   - `baton`: `GET /v1/repositories/baton/sync` gives `sync_client.version` `0.1.12`, last
     accepted post 2026-12-15T07:36Z by `ci:baton`. This repository's `baton-sync.yml` runs
     `cli/baton.mjs repo sync` from `immediately-run/baton` at `main`. Main's
