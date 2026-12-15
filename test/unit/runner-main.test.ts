@@ -2001,7 +2001,7 @@ it.each([
     courses: [], stateFile: join(dir, 'runner.json'), log });
   try {
     // The fixture's snapshot is not in this checkout; release before running any leg.
-    expect(await runner.runOnce()).toMatchObject({ end_reason: 'released:stale-board' });
+    expect(await runner.runOnce()).toMatchObject({ end_reason: 'released:off-branch' });
     expect(log).toHaveBeenCalledWith(`baton: claimed docs:T-1 at filed, queued leg implement — ticket last written by example at abcdef01${suffix}`);
   } finally {
     runner.stop();

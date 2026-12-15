@@ -596,9 +596,7 @@ The fingerprint stores no ticket content and is an optimization, never authority
     `version` as the board holds it, and how its source reads (`ticket_source`: `{kind,
     versions}`; absent when the board declared no source, and `version` is `''` when the board
     holds none).
-    R-BTN-143 governs verification of the snapshot's ancestry. If `git cat-file -e <snapshot_sha>` fails or
-    the file is absent, it fetches the default branch once, then releases `stale-board` if it is
-    still missing.
+    R-BTN-143 governs verification and fetching of the snapshot before any file is read.
   - The runner reads the ticket from `origin/<default branch>:<path>`, never the working tree,
     and takes body, exit criteria and PRs from that file. A leg of a course that keeps its
     record on the ticket's branch (R-BTN-131) reads the body and its inputs at that branch's

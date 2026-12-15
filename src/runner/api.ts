@@ -15,6 +15,14 @@ import { compareVersions, parseClientVersions } from '../shared/versions.mjs';
 import { isProtocolEntry } from '../core/validate';
 import { isAdvanceAnswer, isBeatAnswer, isClaimAnswer, record } from './replies';
 
+export const RUNNER_CREDENTIAL_NAMES = ['BATON_KEY', 'BATON_KEY_FILE', 'BATON_TOKEN'] as const;
+
+export function withoutRunnerCredentials(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const clean = { ...env };
+  for (const name of RUNNER_CREDENTIAL_NAMES) delete clean[name];
+  return clean;
+}
+
 /** §6.3: every heartbeat request — and every call a fence depends on — has a 30-second timeout. */
 export const CALL_TIMEOUT_MS = 30_000;
 

@@ -8,10 +8,10 @@ import { verifySignedCommit, nodeKeygen } from '../shared/commitSign.mjs';
 import { CONTROL_GROUPS, controlGroupsOf, groupUnchangedAt } from '../defaults/signed-control';
 import { checkRaise, dispositionOf, errorClassOf, raiseRestarts, SEVERITIES, type ConditionDeclaration } from '../core/conditionTypes';
 import type { ScopeAction } from '../core/scope';
-import { BatonRefusal, batonUnreachable } from './api';
+import { BatonRefusal, batonUnreachable, withoutRunnerCredentials } from './api';
 import { outsideScope, pushesBetween, readRefState, type RefState } from './audit';
 import { CourseSourceUnavailable } from '../defaults/cli';
-import { sourceContext, advanceHome, claimScratch, courseOf, courseSourceAt, dropCourse, ensureSha, extractTicketSource, isInferenceNeed, loadCourse, prepareClone, readHead, type CourseLoad } from './home';
+import { sourceContext, advanceHome, claimScratch, courseOf, courseSourceAt, dropCourse, ensureSha, extractTicketSource, isInferenceNeed, loadCourse, prepareClone, readHead, snapshotOnDefault, type CourseLoad } from './home';
 import { LEG_PROCESS, authStatus, type Brief, type ExecOptions, type Executor, type Handle, type Running, type SessionKind } from './executor';
 import { awaitKeptStop, SessionLifecycle, startObserved } from './lifecycle';
 import { HOST_CHECK_END, HOST_PLACEMENT_END, isPlacementFailure, type HostCheck } from './placement';
@@ -162,7 +162,7 @@ interface LegExecution {
 }
 
 type ClaimOptions = Pick<RunnerOptions, 'api' | 'home' | 'repository' | 'courses' | 'fetch' | 'courseCommit' | 'followCourseBranch' |
-  'stateFile' | 'bounds' | 'queue' | 'agentCommand' | 'agentActivity' | 'maskEnv' | 'signalGraceMs' | 'auditRefs'> & Partial<Pick<RunnerOptions, 'hostname'>> & {
+  'stateFile' | 'bounds' | 'queue' | 'agentCommand' | 'agentActivity' | 'maskEnv' | 'credentialSecrets' | 'signalGraceMs' | 'auditRefs'> & Partial<Pick<RunnerOptions, 'hostname'>> & {
   beatEvery: number;
   homeScope: readonly string[];
   verbose: boolean;
@@ -250,7 +250,7 @@ export class ClaimRun {
         // or the tip of a branch that has not synced yet. Never move a live checkout to it.
         const sha = await this.o.api.boardSnapshot(this.o.repository);
         signal.throwIfAborted();
-        if (!sha || !ensureSha(this.o.home, sha, () => this.o.fetch?.(this.o.home))) return false;
+        if (!sha || !await snapshotOnDefault(this.o.home, this.o.repository, sha, claim.default_branch)) return false;
         const scratch = claimScratch();
         const checkout = join(scratch, 'checkout');
         const dispose = () => rmSync(scratch, { recursive: true, force: true });
@@ -561,9 +561,17 @@ export class ClaimRun {
 
   /** The environment every session starts from: the runner's, with the parent markers (R-BTN-144). */
   private baseEnv(): Record<string, string> {
-    const { BATON_TOKEN: _token, BATON_KEY: _key, BATON_KEY_FILE: _keyFile, BATON_SOCKET: _socket, ...host } = process.env;
+    const { BATON_SOCKET: _socket, ...host } = withoutRunnerCredentials(process.env);
     const env: Record<string, string | undefined> = { ...host, BATON_PARENT: String(this.state.get().runner_id ?? ''), BATON_STATE: this.state.view };
     return Object.fromEntries(Object.entries(env).filter((e): e is [string, string] => typeof e[1] === 'string'));
+  }
+
+  private maskValues(env: NodeJS.ProcessEnv): string[] {
+    return [...new Set([
+      ...secretValues({ RUNNER_SECRET: this.state.get().secret }),
+      ...(this.o.credentialSecrets?.() ?? []),
+      ...secretValues(env, this.o.maskEnv),
+    ])];
   }
   private stoppingSession: Promise<void> | null = null;
 
@@ -941,10 +949,12 @@ export class ClaimRun {
     let course: CourseLoad | null = null;
     let signedControl: Record<string, string> = {};
     try {
-      // R-BTN-34: the snapshot must be in the home checkout — one fetch, else stale-board.
-      if (!ensureSha(this.o.home, claim.snapshot_sha, () => this.o.fetch?.(this.o.home))) {
-        return await this.finish(claimId, { end_reason: 'released:stale-board', reached: claim.station, ...(claim.legs?.[0] ? { next: claim.legs[0] } : {}) }, null);
+      const onDefault = await snapshotOnDefault(this.o.home, this.o.repository, claim.snapshot_sha, claim.default_branch);
+      if (this.claimLost()) return { ticket, end_reason: 'released:lease-lost', reached: claim.station, handoff: null };
+      if (!onDefault) {
+        return await this.finish(claimId, { end_reason: 'released:off-branch', reached: claim.station, ...(claim.legs?.[0] ? { next: claim.legs[0] } : {}) }, null);
       }
+      this.legSecrets = this.maskValues(this.baseEnv());
       // B-127 (R-BTN-133's verified tree, extended): where the repository requires owner-signed
       // control, verify the commits the board post names — here, in the runner, never only by
       // the sync that posted them — BEFORE the course loads (round 1: the leg scripts are the
@@ -1115,7 +1125,6 @@ export class ClaimRun {
         runId = kept.runId;
         run = kept.run;
         resolvedInputs = kept.inputs ?? [];
-        this.legSecrets = secretValues(process.env, this.o.maskEnv);
       } else if (Array.isArray(g?.next)) nextLegs = g.next;
     } else {
       const firstAnswer = await this.advance(claimId, { leg: legName, ...this.runInputsReport(prepared.read) }, at);
@@ -1702,7 +1711,7 @@ export class ClaimRun {
     // `mask_env` names every other environment it reaches: a name the host keeps under no
     // ending (a provider's key in `ANTHROPIC_API_KEY`, say) stays masked when a repository's
     // environment spells it too.
-    const legSecrets = this.legSecrets = secretValues(env, maskEnv);
+    const legSecrets = this.legSecrets = this.maskValues(env);
     if (this.o.verbose) {
       const short = Object.keys(env).filter((n) => (maskEnv.includes(n) || namesASecret(n)) && Buffer.byteLength(env[n], 'utf8') < MIN_SECRET_BYTES);
       if (short.length) this.o.log(`baton: ${leg}'s ${short.join(', ')} ${short.length === 1 ? 'is' : 'are'} under ${MIN_SECRET_BYTES} bytes, so not masked (R-BTN-144)`);

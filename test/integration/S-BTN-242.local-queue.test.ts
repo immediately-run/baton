@@ -69,6 +69,7 @@ class QueuedRelay extends GitRepo {
   }
   async post(stations: Record<string, unknown>, tickets: unknown[] = [ticket('T-1', { course_id: 'relay' })]): Promise<void> {
     const sha = this.sha();
+    this.git('update-ref', 'refs/baton/docs/default', sha);
     const res = await syncCall('/v1/sync/board', {
       registry: [course(3, 3, { id: 'relay', course: relay as unknown as Record<string, unknown> })],
       sha, parent_sha: this.head, tickets, closed: [], stations,

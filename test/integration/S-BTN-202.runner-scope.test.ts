@@ -253,6 +253,7 @@ export async function close(ctx) {
     execFileSync('git', ['-C', this.dir, 'add', '.baton'], { stdio: 'ignore' });
     execFileSync('git', ['-C', this.dir, 'commit', '--no-gpg-sign', '-q', '-m', 'legs'], { stdio: 'ignore' });
     const sha = this.sha();
+    this.git('update-ref', 'refs/baton/docs/default', sha);
     const res = await syncCall('/v1/sync/board', {
       registry: [course(3, 3, { id: 'relay', course: relay as unknown as Record<string, unknown> })],
       sha, parent_sha: this.head,

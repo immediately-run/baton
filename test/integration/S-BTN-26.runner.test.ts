@@ -49,6 +49,7 @@ class TwoCourseHome extends GitRepo {
   head: string | null = null;
   constructor() {
     super('baton-26-');
+    this.git('remote', 'add', 'origin', this.dir);
     this.write('.baton/courses/roadmap-pr/course.json', `${JSON.stringify(roadmapPr, null, 2)}\n`);
     this.write('.baton/courses/chore/course.json', `${JSON.stringify(chore, null, 2)}\n`);
     this.write('.baton/baton.json', `${JSON.stringify({ courses: [{ id: 'roadmap-pr', version: 3 }, { id: 'chore', version: 3 }] }, null, 2)}\n`);

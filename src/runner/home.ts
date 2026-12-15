@@ -19,6 +19,7 @@ import { hostOf, slugOfUrl } from '../defaults/forges/remote';
 import { bridgeRestoredCreatePr } from './legacyLocalCourse';
 
 import { git, gitAsync } from '../defaults/git.mjs';
+import { GIT_SHA } from '../core/validate';
 import { parseSchemaId, type Resolve } from '../shared/schema.mjs';
 import { stdSchema } from '../shared/std.mjs';
 
@@ -106,8 +107,8 @@ export function readAt(home: string, sha: string, path: string): string | null {
   }
 }
 
-/** R-BTN-34: make sure the home checkout has `sha` — one fetch, then the caller releases
- * `stale-board` if it is still missing. The probes are `rev-parse --verify --quiet`, never
+/** Check the home has an object when the caller does not need R-BTN-143's ancestry check.
+ * The probes are `rev-parse --verify --quiet`, never
  * `cat-file -e`: a miss here is the designed path (2026-11-05, run-20261105-142428: a fresh
  * claim's snapshot lived on origin/main the checkout had not fetched), and `git()` leaves the
  * child's stderr on the parent's — a miss must not print a raw `fatal:` into the log an
@@ -125,6 +126,27 @@ export function ensureSha(home: string, sha: string, fetch: () => void): boolean
       return false;
     }
   }
+}
+
+/** Below the lease's four-minute margin (§6.3). */
+export const FETCH_TIMEOUT_MS = 20_000;
+
+/** R-BTN-143: verify against the runner's ref, never a local branch or FETCH_HEAD. */
+export async function snapshotOnDefault(home: string, repository: string, sha: string, branch: string | undefined): Promise<boolean> {
+  if (!GIT_SHA.test(sha) || !branch) return false;
+  const ref = `refs/baton/${repository}/default`;
+  const onBranch = () => {
+    try {
+      git(home, ['--no-replace-objects', 'merge-base', '--is-ancestor', sha, ref]);
+      return true;
+    } catch { return false; }
+  };
+  if (onBranch()) return true;
+  try {
+    git(home, ['check-ref-format', `refs/heads/${branch}`]);
+    await gitAsync(home, ['fetch', '--no-tags', '--no-recurse-submodules', '--refmap=', 'origin', `+refs/heads/${branch}:${ref}`], FETCH_TIMEOUT_MS);
+  } catch { return false; }
+  return onBranch();
 }
 
 /** B-228 (R-BTN-34: the tree is prepared at the claim's sha): bring the home checkout to the

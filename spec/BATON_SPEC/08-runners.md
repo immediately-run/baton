@@ -679,15 +679,14 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
 
 ### 8.4 Where and how a leg runs
 
-- **R-BTN-143 (a runner runs only code the default branch holds).** `status: partly B-299 B-46 B-57` Before reading any file at
+- **R-BTN-143 (a runner runs only code the default branch holds).** `status: built B-606` `status: partly B-46 B-57` Before reading any file at
   the recorded `snapshot_sha`, `baton leg replay` checks `git merge-base --is-ancestor <snapshot_sha>
   refs/baton/<repository>/default`, its own ref of the **registered** default branch Baton
   names, not a branch selected by the checkout. On failure it makes one bounded fetch
   into that ref and checks again. A second failure refuses replay. `--against <sha>` may select
   another commit to run; the check is on the recorded sha.
   - The runner checks no second ancestry: Baton's record of the head is trusted (§12.8).
-  - **Not built ([B-299](../../tickets/B-299.mdx)).** Before reading any file at a claim's
-    snapshot, `baton runner start` must make the same check against the registered default
+  - Before reading any file at a claim's snapshot, `baton runner start` makes the same check against the registered default
     branch from the config repository's remote. On a second failure it reads nothing there and ends
     `released:off-branch` (§9.4).
   - **Not built:** the `baton.off-branch` condition ([B-46](../../tickets/B-46.mdx)) and the
@@ -712,13 +711,12 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     and their installed dependencies load from, gated by `runner:leg-trees` — with scripts in
     TypeScript and the leg module `@immediately-run/baton/leg`, are not built
     ([proposal](../proposals/checks-and-executors.md)).
-- **R-BTN-144 (a leg's environment, and the one list of what is masked).** `status: partly B-299`
-  - **The runner's own credentials.** The reference runner currently passes its environment to
-    legs, including `BATON_KEY`, `BATON_KEY_FILE` and `BATON_TOKEN` if set (the token can be
-    an API key). **Not built ([B-299](../../tickets/B-299.mdx)):** remove those variables after
-    capturing the authentication configuration and before loading repository code, so leg
-    sessions do not inherit them. Removing a key file's path from the environment does not
-    prevent a leg from reading that file if its executor permits it. The runner removes its
+- **R-BTN-144 (a leg's environment, and the one list of what is masked).** `status: built B-606` `status: partly B-46 B-504`
+  - **The runner's own credentials.** The reference runner captures `BATON_KEY`,
+    `BATON_KEY_FILE` and `BATON_TOKEN` for its own requests and removes them from its environment
+    before starting children. Neither leg sessions nor host checks inherit them. Removing a key
+    file's path from the environment does not prevent a leg from reading it if its executor
+    permits it. The runner removes its
     `BATON_<FORGE>_API_URL`, `BATON_<FORGE>_TOKEN_FILE` and `BATON_<FORGE>_GIT_URL` (R-BTN-369)
     from what it hands its executor; an executor may set a session's own
     ([B-504](../../tickets/B-504.mdx), [B-505](../../tickets/B-505.mdx)).
@@ -751,11 +749,11 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     path to earlier claimants' text, and scoping `credential:<NAME>` variables to the leg's
     `requires` ([B-46](../../tickets/B-46.mdx)). The latter includes refusing course declarations
     of reserved environment names.
-  - **Masking.** The runner replaces matches with `***`. Classes 5–7 are built; class 7 can
+  - **Masking.** The runner replaces matches with `***`. Classes 1, 2 and 5–7 are built; class 7 can
     cover values from other classes when their environment names match.
-    1. the runner secret (the claim nonce is public and authenticates nothing) — not built ([B-299](../../tickets/B-299.mdx));
+    1. the runner secret (the claim nonce is public and authenticates nothing);
     2. the runner's Baton credentials (`BATON_KEY`, the contents of the file `BATON_KEY_FILE`
-       names, `BATON_TOKEN`, an API key) — dedicated masking not built ([B-299](../../tickets/B-299.mdx));
+       names, `BATON_TOKEN`, an API key);
     3. the value of every declared `credential:<NAME>` variable, given to the leg or not — not built ([B-46](../../tickets/B-46.mdx));
     4. the git and forge tokens the runner holds, the content of the file `BATON_<FORGE>_TOKEN_FILE`
        names (R-BTN-369) among them — dedicated masking not built ([B-504](../../tickets/B-504.mdx));
@@ -767,8 +765,9 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
        held run is masked;
     7. by name, the value of every variable of the leg's environment whose name ends `_KEY`,
        `_TOKEN`, `_SECRET`, `_PASSWORD` or `_PAT`, or is `PGPASSWORD`, each compared exactly as
-       the environment spells it, and of every variable `runner.json` `mask_env` names. The set
-       is computed once, at leg start, from the environment the leg is given.
+       the environment spells it, and of every variable `runner.json` `mask_env` names. The mask
+       set is computed at leg start from the runner values in classes 1–2 and the environment
+       the leg is given for class 7.
 
     Masking runs on the byte stream, holding back the longest literal's length minus one byte.
     A literal value under 8 bytes is not masked (logged once). A credential under a name class 7

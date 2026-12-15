@@ -13,16 +13,16 @@ import { hostname } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { DEFAULT_URL } from '../client/config.mjs';
 import { checkDeclaredCourses, GIT_SHA } from '../core/validate';
-import { BatonApi, envAuth } from './api';
+import { BatonApi, envAuth, RUNNER_CREDENTIAL_NAMES, withoutRunnerCredentials } from './api';
 import { HARNESS_ADAPTERS, harnessActivityPaths, selectHarness, type HarnessAdapter } from './harness';
-import { advanceHome, courseOf, courseSourceAt, ensureSha, holdHome, inferenceNeeds, legNeeds, readAt, readHead } from './home';
+import { advanceHome, courseOf, courseSourceAt, ensureSha, FETCH_TIMEOUT_MS, holdHome, inferenceNeeds, legNeeds, readAt, readHead } from './home';
 import { parseSource } from '../defaults/course-source';
 import { remoteSlug } from '../defaults/remote-slug';
 import { cliBehind, cliPinLines, cliProfile, readCliPin } from './cliPin';
 import { Runner, stampLine, withTimestamps, type RunnerOptions } from './runner';
 import { LEG_PROCESS as LEG_WRAPPER, loadExecutor } from './executor';
 import { HARD_STOP_MS } from './lifecycle';
-import { readMaskEnv, runnerConfigPath, underBatonDirectory } from './mask';
+import { readMaskEnv, runnerConfigPath, secretValues, underBatonDirectory } from './mask';
 import { coursePath } from '../defaults/course-tree';
 import { resolveSource } from '../defaults/sync';
 import { cliSelf, rejectRetiredCourseFields } from '../defaults/repo-source';
@@ -639,13 +639,7 @@ export function queueCommand(argv: string[]): number {
   return queueMain(argv, cacheDir(), runnerHome);
 }
 
-/** R-BTN-34's bounded fetch: one `git fetch origin main` in the home checkout, its failure
- * logged and swallowed — `ensureSha` re-checks and releases `stale-board` when the commit is
- * still missing, which is exactly the bound. */
-/** The fetch's bound: well under the lease's own (§6.3's 4-minute margin), so a stalled fetch
- * can never cost the lease it was fetching for. */
-export const FETCH_TIMEOUT_MS = 20_000;
-
+/** Fetch the branch for reading the home's own declaration or other objects, not for verifying a claim. */
 export function fetchMain(home: string, log: (l: string) => void = () => {}, branch = 'main'): boolean {
   try {
     git(home, ['fetch', 'origin', `refs/heads/${branch}`], { stdio: 'ignore', timeoutMs: FETCH_TIMEOUT_MS });
@@ -740,12 +734,18 @@ export async function runMain(argv: string[], io: { log?: (l: string) => void; f
     return 0;
   }
   const a = parseRunArgs(argv, process.env, io.harnesses);
+  // Capture before the first child (including Git and host checks) can inherit the key.
+  const credentials: NodeJS.ProcessEnv = {};
+  for (const name of RUNNER_CREDENTIAL_NAMES) {
+    credentials[name] = process.env[name];
+    delete process.env[name];
+  }
   // B-121: `--home`/`BATON_HOME` may name a home of ~/.config/baton/homes.json rather than a
   // checkout path — a name resolves to its checkout, refused naming the home when the home has
   // none. A path (a value with `/` or naming an existing directory) keeps R-BTN-131's meaning.
   const home = runnerHome(a.home);
   const configPath = a.config ?? runnerConfigPath();
-  const hostConfig = hostRunnerConfig(configPath, home, io.env ?? process.env, !!a.config);
+  const hostConfig = hostRunnerConfig(configPath, home, withoutRunnerCredentials(io.env ?? process.env), !!a.config);
   const { checks } = hostConfig;
   const executorSource = runnerExecutorSource(a, hostConfig);
   if (checks) {
@@ -781,13 +781,21 @@ export async function runMain(argv: string[], io: { log?: (l: string) => void; f
   const cliFile = io.cliFile ?? fileURLToPath(import.meta.url);
   const cli = readCliPin(cliFile);
   for (const line of cliPinLines(cli)) say(line);
-  const auth = envAuth(process.env, (material) => {
+  const auth = envAuth(credentials, (material) => {
     const file = join(cacheDir(), 'key');
     const text = `${material.replace(/\r\n/g, '\n').trim()}\n`;
     if (!existsSync(file) || readFileSync(file, 'utf8') !== text) writeFileSync(file, text, { mode: 0o600 });
     chmodSync(file, 0o600);
     return file;
   });
+  const keyFileValues = () => {
+    if (!credentials.BATON_KEY_FILE) return [];
+    try {
+      const text = readFileSync(credentials.BATON_KEY_FILE, 'utf8');
+      return secretValues({ FILE_KEY: text, TRIMMED_KEY: text.trim() });
+    } catch { return []; } // A failed read must not discard the literals already known.
+  };
+  const startupSecrets = [...secretValues({ ...credentials, BATON_KEY_FILE: undefined, TRIMMED_KEY: credentials.BATON_KEY?.trim() }), ...keyFileValues()];
   // Every course the home declares, or the one `--course` narrows to (B-103): refused at startup,
   // loudly, when the flag names one the home does not declare — not per claim.
   const pin = a.followCourseBranch ? null : await pinnedCourses(home, a, cli, () => (io.fetch ?? ((home) => fetchMain(home, say)))(home), say);
@@ -928,6 +936,7 @@ export async function runMain(argv: string[], io: { log?: (l: string) => void; f
     ...(agentCommand ? { agentCommand } : {}),
     ...(a.testHarness ? { testHarness: true } : {}),
     ...(maskEnv ? { maskEnv } : {}),
+    credentialSecrets: () => [...startupSecrets, ...keyFileValues()],
     ...(a.concurrency !== 1 ? { concurrency: a.concurrency } : {}),
     ...(a.bounds ? { bounds: a.bounds } : {}),
   });
