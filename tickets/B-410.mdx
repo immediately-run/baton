@@ -8,9 +8,8 @@ repos:
   - baton
 tags:
   - roadmap-item
-  - OP
 order: 1112
-description: "The legacy credential cutover split from B-8: first a design, ruled on by the owner, for how a runner that holds only an SSH signer gets an API key; then the migration of bearer tokens and BATON_KEYS seed keys to API-key credentials with activity-derived grants, owner confirmation, and refusal of the old paths. Requires: human-operator (the design is the owner's to rule on)."
+description: "Migrate bearer tokens and BATON_KEYS seed keys to API-key credentials with activity-derived grants, owner confirmation, and refusal of the old paths, following the owner-merged design."
 topics:
   - baton
 owns: {}
@@ -25,7 +24,9 @@ depends_on:
 
 **Depends on:** B-8.
 
-**Waits on:** the owner's ruling on the design (item 1). The `OP` tag keeps runners off this ticket until then.
+**Design:** [Legacy runner credential cutover](../spec/proposals/legacy-runner-credential-cutover.md). The owner merges the design and this removal of the `OP` tag before implementation starts.
+
+**Not needed:** B-580 — The migration does not use token re-keying, token ceilings, or the ceiling schema change; preserve the limits of the grant model in force when implementing.
 
 **Related:** [B-57](B-57.mdx) (the listing the migrated grants are raised through), [B-25](B-25.mdx) (MCP keys).
 

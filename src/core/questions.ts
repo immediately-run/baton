@@ -642,7 +642,7 @@ export class Questions {
    *  The row's question is the leg's own: one a previous leg's answer closed names nothing here.
    *  B-133: each option carries its COMPUTED action — the station it reaches and the legs that
    *  leave it, person or runner, from the course graph — beside the packet's words. */
-  needsYou(repository?: string) {
+  queuedQuestions(repository?: string) {
     const waiting = this.rows<{ ticket_id: string; leg: string; person_expires_at: number | null; waiting_since: number; course_id: string; repository_id: string; title: string;
       question_id: string | null; url: string | null; severity: string | null; options_json: string | null; source: QuestionRow['source'] | null; run_id: string | null }>(
       `SELECT s.ticket_id, s.next_leg AS leg, s.person_expires_at, s.changed_at AS waiting_since, t.course_id, t.repository_id, t.title,

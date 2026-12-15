@@ -2,6 +2,7 @@
 // the course declarations a heartbeat needs (rule 9), the credential the environment names and
 // the runner secret's shape. Node only: it writes temp checkouts and runs ssh-keygen.
 import { capabilityChecks } from '../../src/runner/capabilityChecks';
+import { doctorMain } from '../../src/runner/doctor';
 import { describe, it, expect, vi } from 'vitest';
 import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
@@ -17,6 +18,7 @@ import { drainLines, Runner, withTimestamps } from '../../src/runner/runner';
 import { BatonApi, BatonRefusal } from '../../src/runner/api';
 import { HARNESS_ADAPTERS, AGENT_PROMPT, runtimeAgentActivityPaths, selectHarness } from '../../src/runner/harness';
 import { splitWords } from '../../src/defaults/agent-words';
+import { parseSyncArgs, syncMain } from '../../src/defaults/sync';
 import { envAuth } from '../../src/runner/api';
 import { advanceHome, courseOf, dropCourse, freshSecret, holdHome, legNeeds, loadCourse, readHead } from '../../src/runner/home';
 import { ClaimRun } from '../../src/runner/claimRun';
@@ -683,7 +685,7 @@ describe('the courses a runner serves (R-BTN-131, B-103)', () => {
     for (const [n] of saved) delete process.env[n];
     process.env.BATON_TOKEN = 'tok-vm-a'; // a credential, so the run gets as far as its beats
     try {
-      const running = runMain(['--home', dir, '--test-harness', '--beat-every-ms', '50', '--session', 'courses-probe', ...argv], {
+      const running = runMain(['--home', dir, '--follow-course-branch', '--test-harness', '--beat-every-ms', '50', '--session', 'courses-probe', ...argv], {
         log: (l) => lines.push(l),
         fetch: () => {}, // the home's snapshot is never needed: no ticket is claimable
         env, // B-170: the host configuration this run reads, pinned by the test
@@ -2101,6 +2103,289 @@ describe('S-BTN-41 runner reply boundary', () => {
     await expect(replyApi(Response.json(legacyBeat)).heartbeat({})).resolves.toEqual(legacyBeat);
     await expect(replyApi(Response.json(minimalClaim)).claim({ request_id: 'test' })).resolves.toEqual(minimalClaim);
     await expect(replyApi(Response.json({ ok: true, station: 'filed' })).advance(1, { leg: 'implement' })).resolves.toEqual({ ok: true, station: 'filed' });
+  });
+});
+
+describe('S-BTN-435 role preflight', () => {
+  const versions = { 'Baton-Client-Versions': 'min=0.0.0, recommended=0.1.5' };
+  const runnerEnv = { BATON_URL: 'https://baton.invalid', BATON_TOKEN: 'synthetic-baton-token', BATON_HOSTNAME: 'vm-a' };
+  const longName = `gateway:${'x'.repeat(128)}`;
+
+  it.each(['runner', 'owner', 'admin', 'sync'])('guards bearer transport for %s preflight', async (role) => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-doctor-transport-'));
+    const token = `bak_${'a'.repeat(16)}_${'b'.repeat(64)}`;
+    const config = join(dir, 'runner.json');
+    const checkout = join(dir, 'checkout');
+    try {
+      mkdirSync(checkout);
+      writeFileSync(config, JSON.stringify({ executor: 'builtin' }));
+      const keyFile = join(dir, 'api-key');
+      writeFileSync(keyFile, token, { mode: 0o600 });
+      const env = role === 'sync' ? { BATON_SYNC_TOKEN: token } : { BATON_KEY_FILE: keyFile };
+      const args = ['--role', role, '--dev', '--home', checkout, '--config', config];
+      const baton = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({}, { headers: versions, status: 401 }));
+      const output: string[] = [];
+      const report = (line: string) => output.push(line);
+      expect(await doctorMain([...args, '--url', 'http://baton.invalid'], baton, env, report)).toBe(1);
+      expect(baton.mock.calls).toEqual([[expect.any(URL), expect.objectContaining({
+        headers: { 'Baton-Client': expect.any(String) }, redirect: 'manual',
+      })]]);
+      expect(output).toContain('fail credential transport - Use HTTPS or loopback HTTP for --url or BATON_URL');
+      expect(output.join('\n')).not.toContain(token);
+
+      await doctorMain([...args, '--url', 'http://127.0.0.1:8000'], baton, env, vi.fn());
+      expect(baton).toHaveBeenLastCalledWith(expect.any(URL), expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: `Bearer ${token}` }), redirect: 'manual',
+      }));
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it.each([1, 2])('checks API %i executors, reports a rejected gateway key by file, and leaves unprobed names unchecked', async (api) => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-doctor-test-'));
+    try {
+      const checkout = join(dir, 'checkout');
+      const bundle = join(dir, 'bundle');
+      mkdirSync(checkout);
+      mkdirSync(bundle);
+      const keyFile = join(dir, 'gateway.key');
+      const wrongKey = 'wrong-gateway-test-key';
+      writeFileSync(keyFile, wrongKey);
+      writeFileSync(join(bundle, 'executor.mjs'), `export function createExecutor(host) {
+        return { api: ${api}, provides: ['gateway:models', 'agent-venue', 'sandbox', 'executor-ok'],
+          async start({brief, onEvent}) { onEvent?.({ kind: 'ready', at: 1 }); return { session_id: brief.session_id }; },
+          async stop(handle, reason) { if (!handle.session_id.startsWith('leg-doctor-') || reason !== 'doctor') throw Error('bad cleanup'); },
+          exec() {}, end() {},
+          async checkProvides(name, signal) { return name === 'executor-ok' ? !signal.aborted : undefined; },
+          async authenticationHealth([name], signal) {
+            if (name !== 'gateway:models') throw Error('wrong capability');
+            return (await host.withKeyFile(${JSON.stringify(keyFile)}, (key) => {
+              host.log(key);
+              return fetch('https://gateway.invalid/v1/models', { headers: { Authorization: 'Bearer ' + key }, signal });
+            })).ok;
+          } };
+      }`);
+      const gateway = vi.fn(async () => new Response(wrongKey, { status: 401 }));
+      vi.stubGlobal('fetch', gateway);
+      const config = join(dir, 'runner.json');
+      writeFileSync(config, JSON.stringify({ mask_env: ['BATON_TOKEN'], capabilities: [
+        { name: 'host-ok', check: [process.execPath, '-e', `process.exit(process.cwd() === ${JSON.stringify(dir)} ? 0 : 1)`] },
+        { name: 'ungranted', check: [process.execPath, '-e', 'throw Error("should not run")'] },
+      ] }));
+      const baton = vi.fn(async () => Response.json({ hostname: 'vm-a', capabilities: ['gateway:models', 'agent-venue', 'sandbox', 'host-ok', 'executor-ok', longName] }, { headers: versions }));
+      const output: string[] = [];
+      expect(await doctorMain(['--json', '--home', checkout, '--config', config, '--executor', `pinned:${bundle}@sha256:${bundleDigest(bundle)}`],
+        baton, runnerEnv, (line) => output.push(line))).toBe(1);
+      expect(baton).toHaveBeenCalledOnce();
+      expect(gateway).toHaveBeenCalledTimes(2);
+      expect(output.join('')).not.toContain(wrongKey);
+      expect(output.join('')).not.toContain('synthetic-baton-token');
+      expect(JSON.parse(output[0])).toMatchObject({ role: 'runner', checks: expect.arrayContaining([
+        expect.objectContaining({ check: 'capability gateway:models', status: 'fail', detail: `key file ${keyFile} (HTTP 401)` }),
+        expect.objectContaining({ check: 'capability agent-venue', status: 'unchecked' }),
+        expect.objectContaining({ check: `capability ${longName}`, status: 'unchecked' }),
+        expect.objectContaining({ check: 'capability sandbox', status: 'pass' }),
+        expect.objectContaining({ check: 'capability host-ok', status: 'pass' }),
+        expect.objectContaining({ check: 'capability executor-ok', status: 'pass' }),
+      ]) });
+    } finally { vi.unstubAllGlobals(); rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it('uses the host executor pin unless overridden by the environment or flag', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-doctor-pin-'));
+    try {
+      const checkout = join(dir, 'checkout');
+      const config = join(dir, 'runner.json');
+      mkdirSync(checkout);
+      const badPin = `pinned:${join(dir, 'absent')}@sha256:${'0'.repeat(64)}`;
+      writeFileSync(config, JSON.stringify({ executor: badPin, mask_env: ['BATON_TOKEN'] }));
+      const baton = vi.fn(async () => Response.json({ hostname: 'vm-a', capabilities: [] }, { headers: versions }));
+      const check = async (args: string[], env: NodeJS.ProcessEnv, expected: number, status: string) => {
+        const output: string[] = [];
+        expect(await doctorMain(['--home', checkout, '--config', config, ...args], baton,
+          { ...runnerEnv, ...env }, (line) => output.push(line))).toBe(expected);
+        expect(output.join('\n')).toContain(`${status} executor pin`);
+      };
+      await check([], {}, 1, 'fail');
+      await check([], { BATON_EXECUTOR: 'builtin' }, 0, 'pass');
+      await check(['--executor', 'builtin'], { BATON_EXECUTOR: badPin }, 0, 'pass');
+      const output: string[] = [];
+      expect(await doctorMain(['--home', checkout, '--config', config, '--executor', 'builtin', '--capabilities', longName],
+        baton, runnerEnv, (line) => output.push(line))).toBe(1);
+      expect(output.join('\n')).toContain(`fail runner declaration: ${longName}`);
+      const repoConfig = join(checkout, 'runner.json');
+      writeFileSync(repoConfig, JSON.stringify({ executor: 'builtin' }));
+      output.length = 0;
+      expect(await doctorMain(['--home', checkout, '--config', repoConfig], baton, runnerEnv, (line) => output.push(line))).toBe(1);
+      expect(output.join('\n')).toContain('fail runner config');
+      expect(output.join('\n')).not.toContain('pass executor pin');
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it('stops a placed but not ready API 2 sandbox and fails the capability', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-doctor-sandbox-'));
+    try {
+      const bundle = join(dir, 'bundle');
+      const checkout = join(dir, 'checkout');
+      const config = join(dir, 'runner.json');
+      const stopped = join(dir, 'stopped');
+      mkdirSync(bundle);
+      mkdirSync(checkout);
+      writeFileSync(join(bundle, 'executor.mjs'), `import { writeFileSync } from 'node:fs';
+        export function createExecutor() { return { api: 2, provides: ['sandbox'],
+          async start({brief, onEvent}) { onEvent?.({ kind: 'placed', at: 1 }); return { session_id: brief.session_id }; },
+          async stop(handle, reason) { writeFileSync(${JSON.stringify(stopped)}, reason + ':' + handle.session_id); },
+          exec() {}, end() {},
+        }; }`);
+      writeFileSync(config, JSON.stringify({ executor: `pinned:${bundle}@sha256:${bundleDigest(bundle)}`, mask_env: ['BATON_TOKEN'] }));
+      const baton = vi.fn(async () => Response.json({ hostname: 'vm-a', capabilities: ['sandbox'] }, { headers: versions }));
+      const output: string[] = [];
+      expect(await doctorMain(['--home', checkout, '--config', config], baton, runnerEnv, (line) => output.push(line))).toBe(1);
+      expect(output).toContain('pass executor pin');
+      expect(output.join('\n')).toContain('fail capability sandbox');
+      expect(output.join('\n')).not.toContain('cleanup not confirmed');
+      expect(readFileSync(stopped, 'utf8')).toMatch(/^not-ready:leg-doctor-/);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it.each([['ready', 0, 'pass'], ['authentication is unavailable', 1, 'fail']])(
+    'requires the expected answer from the configured builtin harness, got %s', async (answer, code, status) => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-doctor-harness-'));
+    try {
+      const checkout = join(dir, 'checkout');
+      const config = join(dir, 'runner.json');
+      mkdirSync(join(checkout, '.baton'), { recursive: true });
+      writeFileSync(join(checkout, '.baton', 'baton.json'), JSON.stringify({ agent_command: 'claude -p --model chosen-model repo-prompt' }));
+      writeFileSync(config, JSON.stringify({ mask_env: ['BATON_TOKEN'] }));
+      writeFileSync(join(dir, 'claude'), `#!/bin/sh\n[ "$1 $2 $3" = "-p --model chosen-model" ] && [ "$4" = 'Answer with the single word: ready' ] && echo '${answer}'\n`, { mode: 0o700 });
+      const baton = vi.fn(async () => Response.json({ hostname: 'vm-a', capabilities: ['llm-call'] }, { headers: versions }));
+      const output: string[] = [];
+      expect(await doctorMain(['--home', checkout, '--config', config], baton, { ...runnerEnv, PATH: dir }, (line) => output.push(line))).toBe(code);
+      expect(output.join('\n')).toContain(`${status} capability llm-call`);
+      expect(output.join('\n')).not.toContain('authentication is unavailable');
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it('signs the read-only sync diagnostic with the configured sync key ahead of a bearer token', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-doctor-sync-'));
+    try {
+      const key = join(dir, 'id_ed25519');
+      execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', key], { stdio: 'ignore' });
+      mkdirSync(join(dir, '.baton'));
+      writeFileSync(join(dir, '.baton', 'baton.json'), JSON.stringify({ baton_url: 'https://baton.invalid' }));
+      const baton = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ repository: 'arena' }, { headers: versions }));
+      const output: string[] = [];
+      expect(await doctorMain(['--role', 'sync', '--repository', 'arena', '--home', dir], baton, {
+        BATON_SYNC_KEY: key, BATON_SYNC_TOKEN: 'unused-sync-token',
+      }, (line) => output.push(line))).toBe(0);
+      expect(baton.mock.calls).toEqual([[new URL('https://baton.invalid/v1/sync/doctor'), expect.objectContaining({
+        headers: expect.objectContaining({ Signature: expect.stringMatching(/^sig1=:/) }), redirect: 'manual',
+      })]]);
+      expect(baton.mock.calls[0][1]?.headers).not.toHaveProperty('Authorization');
+      expect(output).toContain('pass sync key known: HTTP 200');
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it.each([['arena', 0, 'pass'], ['other-arena', 1, 'fail']])('uses Actions OIDC and checks the authenticated arena %s', async (repository, code, status) => {
+    const oidc = 'https://actions.invalid/token?api-version=1';
+    const baton = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ value: 'synthetic-oidc-token' }))
+      .mockResolvedValueOnce(Response.json({ repository }, { headers: versions }));
+    const output: string[] = [];
+    expect(await doctorMain(['--role', 'sync', '--repository', 'arena'], baton, {
+      BATON_URL: 'https://baton.invalid/', ACTIONS_ID_TOKEN_REQUEST_URL: oidc, ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'synthetic-actions-token',
+    }, (line) => output.push(line))).toBe(code);
+    expect(baton.mock.calls).toEqual([
+      [new URL(`${oidc}&audience=https%3A%2F%2Fbaton.invalid`), expect.objectContaining({ headers: { Authorization: 'Bearer synthetic-actions-token' } })],
+      [new URL('https://baton.invalid/v1/sync/doctor'), expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer synthetic-oidc-token' }) })],
+    ]);
+    expect(output.join('\n')).toContain(`${status} sync key known`);
+    expect(output.join('\n')).not.toMatch(/synthetic-(actions|oidc)-token/);
+  });
+
+  it('requires an explicit origin for an existing sync bearer', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'baton-doctor-bearer-'));
+    const token = 'synthetic-sync-bearer';
+    const env = { BATON_HOME: root, BATON_SYNC_TOKEN: token };
+    const checkoutOrigin = 'https://checkout-baton.invalid';
+    const trustedOrigin = 'https://operator-baton.invalid';
+    const baton = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({ repository: 'arena' }, { headers: versions }));
+    const args = ['--role', 'sync', '--repository', 'arena'];
+    const output: string[] = [];
+    try {
+      mkdirSync(join(root, '.baton'));
+      writeFileSync(join(root, '.baton', 'baton.json'), JSON.stringify({ baton_url: checkoutOrigin }));
+      expect(await doctorMain(args, baton, env, (line) => output.push(line))).toBe(1);
+      expect(baton.mock.calls).toEqual([[new URL('/v1/sync/doctor', checkoutOrigin), expect.objectContaining({
+        headers: { 'Baton-Client': expect.any(String) }, redirect: 'manual',
+      })]]);
+      expect(output.join('\n')).toContain('set a trusted --url or BATON_URL');
+      expect(output.join('\n')).not.toContain(token);
+
+      expect(await doctorMain(args, baton, { ...env, BATON_URL: trustedOrigin }, vi.fn())).toBe(0);
+      expect(baton).toHaveBeenLastCalledWith(new URL('/v1/sync/doctor', trustedOrigin), expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: `Bearer ${token}` }), redirect: 'manual',
+      }));
+      const transport = vi.fn();
+      vi.stubEnv('BATON_SYNC_KEY', undefined);
+      vi.stubEnv('BATON_SYNC_TOKEN', token);
+      await expect(syncMain({ ...parseSyncArgs([], env), transport })).rejects.toThrow('requires a trusted origin in --url or BATON_URL');
+      expect(transport).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    { source: 'checkout only', flag: undefined, envUrl: undefined, origin: 'https://private-baton.invalid' },
+    { source: 'environment with trailing slash', flag: undefined, envUrl: 'https://env-baton.invalid/', origin: 'https://env-baton.invalid' },
+    { source: 'flag with trailing slash', flag: 'https://flag-baton.invalid/', envUrl: 'https://env-baton.invalid', origin: 'https://flag-baton.invalid' },
+    { source: 'mixed-case host and explicit default port', flag: 'https://Baton.invalid:443/', envUrl: undefined, origin: 'https://Baton.invalid:443' },
+  ])('uses the same endpoint and OIDC audience as sync with $source', async ({ flag, envUrl, origin }) => {
+    const root = mkdtempSync(join(tmpdir(), 'baton-doctor-origin-'));
+    const oidc = 'https://actions.invalid/token';
+    const fakeToken = 'synthetic-oidc-token';
+    const env = { BATON_HOME: root, BATON_URL: envUrl, ACTIONS_ID_TOKEN_REQUEST_URL: oidc, ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'synthetic-actions-token' };
+    const urlArgs = flag ? ['--url', flag] : [];
+    const tokenRequest = new URL(oidc);
+    tokenRequest.searchParams.set('audience', origin);
+    const fake = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ value: fakeToken }))
+      .mockResolvedValueOnce(Response.json({ repository: 'arena' }, { headers: versions }))
+      .mockResolvedValueOnce(Response.json({ value: fakeToken }));
+    const observation = vi.fn(async (_req: Request) => Response.json({ code: 'forbidden' }, { status: 403 }));
+    try {
+      mkdirSync(join(root, '.baton'));
+      writeFileSync(join(root, '.baton', 'baton.json'), JSON.stringify({ baton_url: 'https://private-baton.invalid' }));
+      execFileSync('git', ['init', '-q', root]);
+      execFileSync('git', ['-C', root, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'Fixture', '--allow-empty', '--no-gpg-sign']);
+      expect(await doctorMain(['--role', 'sync', '--repository', 'arena', ...urlArgs], fake, env, vi.fn())).toBe(0);
+      vi.stubEnv('BATON_SYNC_KEY', undefined);
+      vi.stubEnv('BATON_SYNC_TOKEN', undefined);
+      vi.stubEnv('ACTIONS_ID_TOKEN_REQUEST_URL', env.ACTIONS_ID_TOKEN_REQUEST_URL);
+      vi.stubEnv('ACTIONS_ID_TOKEN_REQUEST_TOKEN', env.ACTIONS_ID_TOKEN_REQUEST_TOKEN);
+      vi.stubGlobal('fetch', fake);
+      expect(await syncMain({ ...parseSyncArgs(urlArgs, env), transport: observation, log: vi.fn() })).toBe(1);
+      expect(fake.mock.calls.map(([url]) => url)).toEqual([tokenRequest, new URL('/v1/sync/doctor', origin), tokenRequest]);
+      expect(fake.mock.calls[1][1]?.headers).toHaveProperty('Authorization', `Bearer ${fakeToken}`);
+      expect(observation).toHaveBeenCalledTimes(1);
+      const [[req]] = observation.mock.calls;
+      expect(req.url).toBe(new URL('/v1/sync/observation', origin).href);
+      expect(req.headers.get('Authorization')).toBe(`Bearer ${fakeToken}`);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('reports stale sync and failed floors separately from a successful unsigned webhook probe', async () => {
+    const output: string[] = [];
+    const fake = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ sync_age_s: 901, webhook: 'github-app', broken_floors: [{}] }, { headers: versions }))
+      .mockResolvedValueOnce(Response.json({ code: 'unauthenticated' }, { headers: versions, status: 401 }));
+    expect(await doctorMain(['--role', 'owner', '--dev'], fake, { BATON_URL: 'https://baton.invalid', BATON_TOKEN: 'fake-token' }, (line) => output.push(line))).toBe(1);
+    expect(output.join('\n')).toMatch(/fail sync freshness/);
+    expect(output.join('\n')).toMatch(/fail policy floors/);
+    expect(output.join('\n')).toMatch(/pass webhook probe/);
+    expect(fake.mock.calls[1][1]?.headers).not.toHaveProperty('Authorization');
   });
 });
 

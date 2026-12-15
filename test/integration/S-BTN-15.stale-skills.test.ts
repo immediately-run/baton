@@ -24,8 +24,8 @@ describe('S-BTN-15 stale skills', () => {
     const refusal = { class: 'incompatible', reason: 'stale-skills' };
     expect(hb.json.stale_courses).toEqual([{ repository: 'docs', arena: 'docs', course: 'roadmap-pr', version: 3, min_runner_version: 4, ...refusal }]);
     expect(hb.json.claim?.id).toBe(c.claim_id); // still held: rule 9 is checked at a claim only
-    const state = (await stateView()) as { needs_you: { stale_skills: { id: number; course_id: string }[] } };
-    expect(state.needs_you.stale_skills.map((w) => [w.id, w.course_id])).toEqual([[id, 'roadmap-pr']]);
+    const state = (await stateView()) as { diagnostics: { stale_skills: { id: number; course_id: string }[] } };
+    expect(state.diagnostics.stale_skills.map((w) => [w.id, w.course_id])).toEqual([[id, 'roadmap-pr']]);
     expect((await endClaim('vm-a', secret, c.claim_id, { end_reason: 'done', ended_at_sha: sha.B })).status).toBe(200);
     expect((await claimRow(c.claim_id)).status).toBe('completed');
     expect(await claimItem('vm-a', secret)).toMatchObject({ status: 409, json: { code: 'stale-skills', rule: 9, ...refusal } });

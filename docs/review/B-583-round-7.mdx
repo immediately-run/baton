@@ -1,0 +1,10 @@
+---
+title: "B-583 review round 7"
+description: "The restored local bundle rollout blocker and its disposition."
+---
+
+Reviewed head: `c1e567285163a23936628a93a6bd058f462ec2ac`.
+[Forge review](https://github.com/immediately-run/baton/pull/832#pullrequestreview-6329625725).
+Verdict: changes requested.
+
+- [Blocking: the default pin rejects the committed create-pr course](https://github.com/immediately-run/baton/pull/832#discussion_r4912229362). The runner adapts the exact restored launchers on extraction, redirects their course reads to the pin, and leaves the ticket snapshot, signature checks and committed bundle unchanged. Unknown historical launchers are still refused. S-BTN-430 now loads the committed local bundle and runs its actual gate against a newer ticket snapshot whose graph names a different test script.

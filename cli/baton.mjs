@@ -1579,6 +1579,10 @@ const isConnectionArg = (_, i, args) => connectionOptions.includes(args[i]) || c
  *  caller (the CLI prints `baton: …` and exits 2). Exported for the tests of that contract. */
 /** @param {string[]} argv @returns {Promise<number>} */
 export async function main(argv) {
+  if (argv[0] === 'doctor') {
+    const { doctorMain } = (await import('../scripts/baton-run.mjs')).default;
+    return doctorMain(argv.slice(1));
+  }
   if (argv[0] === 'archive-refused') {
     const { bundleLocal } = await import('../scripts/bundle.mjs');
     const { archiveRefusedMain } = await bundleLocal('src/runner/archiveRefused.ts', 'archive-refused.mjs');

@@ -292,10 +292,19 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     reconnects to each claim's still-running session through the executor's `reattach`; a
     session it cannot reach ends its claim `released:cannot-finish:transient`. Past the lease
     its claims are reaped (§9.5).
-  - **Loading.** The runner loads each claim's course, by the claim answer's `course_id`, and
-    its scripts from the claim's `snapshot_sha` (R-BTN-143), so a course change reaches every
-    runner at its next claim without a restart. `min_runner_version` (R-BTN-65) covers harness
-    skills; the runner's own features are gated by `runner:` capabilities (R-BTN-133).
+  - **Loading.** The runner uses the claim answer's `course_id`, but reads its graph, scripts
+    and instructions from a fixed commit, with home instructions and run overrides from the
+    fixed home commit. Pinned mode refuses historical generated local launchers that would read
+    course files from the ticket snapshot. For the CLI's own repository the default pin is the
+    CLI commit. The operator may set `--course-commit` (or `BATON_COURSE_COMMIT`) to another
+    full commit in the home repository. Other arenas use that setting for their own courses
+    or use the source declarations in the home's startup commit (R-BTN-134). Pinned mode
+    requires each served source to name a commit, so the version declaration and the loaded
+    course do not resolve a moving source independently. The start log names the course
+    commits beside the CLI commit. `--follow-course-branch` follows the home snapshots for
+    development and permits branch sources, warning at every claim that reads an unpinned course.
+    These choices do not bypass owner-signed control or
+    change the claim's ticket snapshot (R-BTN-34).
 - **R-BTN-106 (a session reports to its runner; the runner checks every move).** `status: partly B-47 B-353`
   - **The leg's channel.** The runner serves one channel per leg and authenticates a call by the
     channel it arrived on; the leg's session finds its address in `BATON_SOCKET`. The interface
@@ -471,7 +480,13 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     capability name. The runner re-reads `provides` on each signal, not only at load, and withdraws or declares
     the need as R-BTN-72 says. A leg in flight on the name ends `released:blocked` on that
     capability (R-BTN-126), an end the executor itself makes, since the runner has no check for
-    a name its executor provides.
+    a name its executor provides during a leg.
+  - **Operator preflight (B-370).** `baton doctor --role runner` checks the pinned executor and
+    the arena's grant without a heartbeat or claim. An executor may supply
+    `checkProvides(name, signal)` for an exact name it provides, returning pass, fail or no
+    result. Otherwise the CLI may use its authentication or placement probe for the corresponding
+    name. A non-executor capability uses its host check (R-BTN-121) when configured. A name with
+    no applicable check is `unchecked`. Preflight changes no grants and follows R-BTN-144.
   - **The source is the runner host's choice**: `runner.json` `executor`, or `baton runner start
     --executor <source>`, never a repository file.
     On a digest mismatch the refusal gives the replacement pin command. It also names the

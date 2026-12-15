@@ -162,7 +162,7 @@ export class Provenance {
       ...(unrecorded ? { unrecorded: PUSHER_UNKNOWN } : {}) }), at);
   }
 
-  needsYou(now: number, repo?: string) {
+  recentControlChanges(now: number, repo?: string) {
     return this.rows<{ repository_id: string; sha: string; at: number; detail_json: string }>(`SELECT repository_id, sha, at, detail_json FROM sync_control_changes
       WHERE at > ? AND (? IS NULL OR repository_id = ?) ORDER BY at DESC, repository_id, sha`, now - CONTROL_NOTICE_MS, repo ?? null, repo ?? null)
       .map(({ detail_json, ...row }) => ({ ...row, ...JSON.parse(detail_json) }));
