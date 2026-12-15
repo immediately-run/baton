@@ -291,6 +291,29 @@ describe('syncMain’s sync key (B-88, R-BTN-93)', () => {
     if (keyDir) rmSync(keyDir, { recursive: true, force: true });
   });
 
+  it('S-BTN-447: the sync course loader warns on a tied to_end without refusing the course', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'baton-to-end-'));
+    gitInit(dir);
+    mkdirSync(join(dir, '.baton/courses/create-pr'), { recursive: true });
+    mkdirSync(join(dir, 'tickets'));
+    writeFileSync(join(dir, 'tickets/T-1.mdx'), '---\nid: T-1\ntitle: One\n---\n');
+    writeFileSync(join(dir, '.baton/baton.json'), JSON.stringify({ default_course: 'create-pr' }));
+    const course = {
+      version: 7, min_runner_version: 3, start: 'filed', start_leg: 'implement', end: ['done'],
+      stations: { filed: {}, underway: {}, done: {} },
+      legs: { implement: { from: ['filed'], to: ['underway', 'done'] }, finish: { from: ['underway'], to: 'done' } },
+    };
+    writeFileSync(join(dir, '.baton/courses/create-pr/course.json'), JSON.stringify(course));
+    const factsFile = join(dir, '.baton/facts.json');
+    writeFileSync(factsFile, '[]');
+    commitAll(dir);
+    const { transport, seen } = recording();
+    const logs: string[] = [];
+    expect(await syncMain({ root: dir, url: 'https://baton.test', factsFile, token: 'test', transport, log: (line) => logs.push(line) })).toBe(0);
+    expect(logs).toContain('baton: warning: course create-pr: all non-end stations have to_end=1; to_end does not distinguish them in the default order');
+    expect(seen.some((r) => new URL(r.url).pathname === '/v1/sync/board')).toBe(true);
+  });
+
   it('S-BTN-189: sync reads the Dibber store at the posted commit, not the worktree', async () => {
     dir = await scaffold();
     keyDir = mkdtempSync(join(tmpdir(), 'baton-dibber-facts-'));

@@ -117,6 +117,7 @@ Designs for this section that are not built are on the proposal page
   | `entry` | station | outputs any leg arriving here must have produced | R-BTN-109 |
   | `from` | leg | the stations it leaves | R-BTN-69 |
   | `to` | leg | its outcome station, or a list of them | R-BTN-83 |
+  | `reported_outcomes` | ordinary runner leg | non-empty list of its outcome stations that report work done elsewhere, omitted from the runner route for `to_end` | R-BTN-69 |
   | `drawn_as` | leg | `forward` (default): a node with arrows from its `from` stations and to its `to` stations; `check`: a ↻ tag on each `from` station, where the ticket can stay (R-BTN-126). When omitted, a view may infer a check if there is no forward pair | R-BTN-69 |
   | `kind` | leg | absent: run by a runner; `person`: a person answers | R-BTN-116 |
   | `reconciles` | leg | `{to: {<station>: <next leg> \| null}}`: a reconcile leg, run by a runner, which Baton queues when the ticket has evidence of work done outside Baton (R-BTN-39, R-BTN-203). It declares no `to`: its outcomes are each of its `from` (concluding `unchanged`, with the displaced leg next) and each station of `reconciles.to`, with that entry's next leg (`null` at an end). It needs `max_runs`; at most one reconcile leg leaves a station; it is never `start_leg` and never a selector's `run`; the leg an entry names is what the default selector takes after that conclusion (R-BTN-205). Not on a fact or `kind: person` leg | R-BTN-39, R-BTN-203 |
@@ -163,6 +164,12 @@ Designs for this section that are not built are on the proposal page
     is refused without applying its board. A refused file or schema raises `baton.course-refused`
     in the arena, with the course id and refused version, until a file is accepted or the
     course leaves the registry.
+  - **Distance to an end (`to_end`).** Count the fewest legs from the station to any end,
+    following only runner legs and omitting their `reported_outcomes`. Fact legs and person
+    legs are not claimed, and reconcile legs only record outside work; none shortens that route.
+    For a station with no such route, use the fewest legs to any end over the full graph instead.
+    This changes no outcome or transition. The sync's course loader warns, without refusing the
+    file, when all non-end stations share the same distance.
   - **Edges carry no conditions.** Which outcome a leg reached is a git fact the station
     function evaluates (R-BTN-39), never part of the file. Parallel work inside a leg is the
     leg's own business; parallel tickets are children (R-BTN-86).

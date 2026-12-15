@@ -4,11 +4,37 @@
 // `human-operator` literal.
 import { describe, it, expect } from 'vitest';
 import { expandedCourse, graphOf, legCapabilities, legNeedsOf, passesOf } from '../../src/core/graph';
+import { validateCourse } from '../../src/core/course';
 
 const file = (legs: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
   start: 'a', start_leg: 'work', end: ['b'],
   stations: { a: {}, b: {} },
   legs, ...extra,
+});
+
+describe('S-BTN-447: graphOf counts runner routes before falling back to the full graph', () => {
+  it('keeps the previous distances when only a by-hand leg can reach an end', () => {
+    const course = file({ work: { from: ['a'], to: 'c' }, finish: { from: ['c'], to: 'b', arrives: { fact: 'pr-merged' } } },
+      { stations: { a: {}, b: {}, c: {} } });
+    expect(validateCourse(course)).toEqual([]);
+    expect(graphOf(course).toEnd).toEqual(new Map([['a', 2], ['c', 1], ['b', 0]]));
+  });
+
+  it('omits a declared outcome from ranking, not from the leg, without reserving any station name', () => {
+    const work = { from: ['a'], to: ['b', 'c'] };
+    const make = (reported_outcomes: unknown) => file({ work: { ...work, reported_outcomes }, finish: { from: ['c'], to: 'b' } },
+      { stations: { a: {}, b: {}, c: {} } });
+    const course = make(['b']);
+    expect(validateCourse(course)).toEqual([]);
+    expect(graphOf(course).toEnd.get('a')).toBe(2);
+    expect(graphOf(course).legs.get('work')?.to).toEqual(['b', 'c']);
+    expect(validateCourse(make('b'))).toEqual([expect.objectContaining({
+      path: 'legs.work.reported_outcomes', message: expect.stringMatching(/^must be a list of 1.+ station ids$/),
+    })]);
+    for (const invalid of [[], ['a'], ['missing']]) {
+      expect(validateCourse(make(invalid))).toEqual([expect.objectContaining({ path: expect.stringMatching(/^legs\.work\.reported_outcomes/) })]);
+    }
+  });
 });
 
 describe('legCapabilities: a leg\'s names as the capabilities rule 4 compares (R-BTN-120, R-BTN-121)', () => {
