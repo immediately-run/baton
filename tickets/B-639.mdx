@@ -1,0 +1,62 @@
+---
+id: B-639
+status: available
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-639 — A grant that makes a dependency unconsented says so, and an arena whose dependencies Baton refuses gets a notice
+depends_on: []
+project: baton
+repos: [baton]
+description: A runner grant on fieldhouse made acp-spotter less visible than fieldhouse, and every fieldhouse sync failed for a week with nothing raised; the grant's answer names the dependencies it leaves unconsented, and a baton.dependency-unconsented arena notice stands until they are visible or consented.
+---
+
+**Brief:** the owner asked for this ticket on 2026-12-15, after the fieldhouse sync was found to have failed since 2026-12-08 ("yes, file the Baton ticket").
+
+**Spec:** [BATON_SPEC §3.1](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1) ([R-BTN-47](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1), *Visibility and consent*), [§4.4](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-4) (*Dependencies*, *The sync resolves qualified dependencies first*), [§7.3](../spec/BATON_SPEC/07-conditions.md#sec-7-3) ([R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3), core's `notify` conditions), [§11](../spec/BATON_SPEC/11-people.md) ([R-BTN-58](../spec/BATON_SPEC/11-people.md#sec-11-2), grants and owner keys).
+
+**Depends on:** none.
+
+**Related:** B-113 (cross-arena dependencies and consent), fieldhouse FLDH-82 and FLDH-83 (the dependencies that were refused).
+
+### Why
+
+The fieldhouse board stopped moving on 2026-12-08 and nobody noticed for a week.
+
+- FLDH-82 and FLDH-83 have named `acp-spotter:SPT-*` tickets in `depends_on` since 2026-12-03. The two arenas then had the same owner keys and the same runner grants, so §3.1 accepted the dependencies without consent.
+- At 2026-12-08 13:41Z an administrator granted the runner credential `claude-cloud` on fieldhouse and baton, not on acp-spotter. From then on `atLeastAsVisible('acp-spotter', 'fieldhouse')` (`src/core/dependencies.ts`) was false, and acp-spotter had recorded no consent.
+- The next sync, at 14:08Z, failed on `POST /v1/sync/dependencies`: `forbidden`, "acp-spotter is less visible than fieldhouse, and its owners have not consented" (B-113). §4.4 has the sync fail whole before it posts, so every 15-minute run since failed the same way. The board stayed at the 07:00Z head, and the tickets filed after it (FLDH-142, FLDH-143) never reached it.
+- Nothing said so. The grant answered `ok`. Baton raised nothing, so Needs you was empty, and the only trace was a red workflow run in fieldhouse's Actions tab. It was found by chance on 2026-12-15 and fixed with acp-spotter's consent.
+
+The grant is a routine act on one arena, and its effect landed on another arena's board. Baton judges visibility in the transaction that changes it (`admin.ts` calls `dependencyVisibilityChanged` from `grant`, `revokeGrant`, `owners`, `revokeKey` and `repositories`), and it answers the sync's read itself, so it already knows both the cause and the failure. Nothing reports either of them.
+
+### What to build
+
+1. **The answer names what it leaves unconsented.** An act that changes an arena's owner keys or runner grants — `grant`, `revokeGrant`, `owners` (add and remove), `revokeKey`, and a registration's owners — answers, besides what it answers now, `unconsented: [{dependent, target, tickets}]`. That is every pair in which a live ticket of `dependent` names a ticket of `target` in `depends_on`, `atLeastAsVisible(target, dependent)` is false and no consent is recorded, and which was not in that state before the act. `tickets` lists the dependent's qualified ids, up to 50, with a count. The act is not refused: visibility is information about the dependency, not a gate on the grant. The CLI's `owner grant`, `admin grant` and their siblings print one line for each pair, naming the consent route (`consentAsk`).
+2. **An arena notice while a dependency is refused.** `baton.dependency-unconsented` is a `notify` arena notice (null `ticket_id`) on the dependent arena, one for each target. Its `detail` names the target arena and the count of dependent tickets, identifiers and numbers only (§12.3). It is evaluated where `dependencyVisibilityChanged` already runs, in the transaction that accepts a board post, and in `consentRoute`. It closes when every dependency from that arena on that target is visible or consented, or no live ticket names one. The upgrade backfills standing causes, as §7.3 says for every core notice.
+3. **The sync's refusal names the notice.** `resolveDependencies` and `checkCrossRepository` refuse as now, and their message adds the notice's condition id. The refusal is not raised a second time: the notice raised under item 2 already stands.
+4. **Spec.** In §3.1's *Visibility and consent*, add that an act changing visibility reports the dependencies it leaves unconsented and that `baton.dependency-unconsented` stands while one does. Name the reason in §7.3's way (the rule that raises it names it). §14 gets the `unconsented` field on the grant and owner-key answers.
+
+Not in scope: letting a sync post the rest of its board when one dependency is refused. §4.4 makes the sync fail whole on purpose, and changing that is a separate decision.
+
+### Trust
+
+The new field and the notice name only arena ids, ticket ids and counts. An arena's owners already see their own tickets' `depends_on`, and the target's ids appear in the dependent's own files. The notice sits on the dependent arena, readable by whoever reads its conditions, and carries no field of the target's tickets. No act gains or loses authority: the grant is still allowed, the sync is still refused, and consent is still the target's owners' alone.
+
+### Invariants
+
+- A grant, revocation or owner-key change is never refused for its effect on a dependency.
+- A dependency that is visible or consented raises nothing.
+- The notice closes by itself when its cause ends. Nothing in git is read for it, and Baton files no ticket for it.
+
+### Exit criteria
+
+- [ ] A scenario, its number from `baton tickets next scenario`: two arenas with the same owners and grants, A's ticket depending on B's. A grant on A alone answers `unconsented` naming the pair and raises `baton.dependency-unconsented` on A. A's sync refusal names the condition. B's consent closes the notice, and the next sync posts.
+- [ ] The same scenario: revoking the extra grant instead of consenting also closes the notice, and a second grant that changes nothing for the pair reports nothing new.
+- [ ] The upgrade raises the notice for a standing cause.
+- [ ] `npm test` is green, and `npm run check:wiki` compiles the ticket and the amended spec.
+
+## Status
+
+_filed 2026-12-15._
