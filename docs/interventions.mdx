@@ -6851,3 +6851,13 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-603's fix (#924) found that the S-BTN-105 red of its last run-tests did not reproduce (full `npm test` green on the PR's tree and on main), pushed nothing, and was held `non-retryable:blocked` (condition 1944). With main still at 78f0d9650 a retry would only rerun fix and loop.
 - **Resolution:** the owner's account merged #574, #941 and #703 between 19:24 and 19:36Z (main 644dd7c85, no course-bundle change against 78f0d9650), so the ticket can now take a fresh run against a moved main. `ticket resolve baton:B-603 retry --condition 1944`.
 - **Autonomous handling:** retry under the standing approval (obvious unblocking).
+
+## 2026-12-16 00:45 — bering restarted on #834's head with the key-service minter; B-599 retried
+
+- **Host:** bering
+- **Why it was needed:** the owner wanted the Opus reviewer used (fieldhouse #127/#128: `claude-opus-5-5` is served to leg keys only), which needs leg keys from the key service; and the CLI update so bering keeps implement legs once #834 (B-587) adds `runner:result:needs.1` to create-pr's implement.
+- **Resolution:**
+  - Cloned #834's head e576a2a53 to `~/factory/baton-cli-e576a2a5` (npm ci) and fetched it into `baton-home`; wrote `start-runner-e576a2a5-fha8a8876-c4-minter.sh` (pin, CLI and `E2B_LEG_GATEWAY_MINTER=http://127.0.0.1:4010` only) and `start-runner-leglab-minter.sh` (minter only).
+  - Drained with `runner concurrency 0` at 20:35Z; bering held no claim at 23:38Z; stopped both runners and started sessions `run-20261216-003812-r1` and `run-20261216-003812-lab`. The executor now reports the key service's needs as provides; claims resumed at once.
+  - B-599's implement output was refused (condition 1954, `contract-output`: "B-456 is already closed in Baton"); B-456 and B-427 are both merged, so retried.
+- **Autonomous handling:** the B-599 retry (standing approval); the restart, pin and environment change were the owner's decisions ("Yes", "Add the CLI update").
