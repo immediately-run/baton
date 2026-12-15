@@ -35,7 +35,8 @@ Designs for this section that are not built are on the proposal page
     default branch, so the course is whatever anyone who can push to that branch puts there. It
     is for development, and a protected arena (R-BTN-188) accepts one too: the warning is the
     safeguard, not a refusal, because course development is iterative everywhere and a forced pin
-    per change invites workarounds that leave Baton out. Every reader of one — `baton repo init`, `baton course show`, the sync
+    per change invites workarounds that leave Baton out. A runner opts into this mode under
+    R-BTN-72. Every reader of one — `baton repo init`, `baton course show`, the sync
     and a runner's claim — prints `baton: warning: course <id> follows branch <branch> of
     <owner>/<name> (resolved to <sha10>): unpinned, no trust check — for development only; pin a
     commit for production` (`init`, which reads no commit, omits the commit), and the sync
@@ -56,9 +57,10 @@ Designs for this section that are not built are on the proposal page
     `step_kinds` is the graph's leg names, never a setting. A course entry declaring it or `skill`
     is refused by name. The arena can still supply leg instructions and run overrides (R-BTN-131);
     any other file in its sourced course directory fails the sync, naming the path.
-  - **Every reader goes through the snapshot.** The sync reads `.baton/` at the commit it posts
-    (R-BTN-105), the runner at the claim's `snapshot_sha` (see R-BTN-143), and
-    re-verification at the commit it verifies (R-BTN-5), so all three use the same bytes.
+  - **Readers name a commit.** The sync reads `.baton/` at the commit it posts
+    (R-BTN-105). The runner selects course bytes under R-BTN-72; for ticket reads it uses the
+    claim's `snapshot_sha` (R-BTN-143). Re-verification reads at the commit it verifies
+    (R-BTN-5), so a read and its verification at the same commit use the same bytes.
     Station functions and ticket sources run through the wrapper (R-BTN-133) in a read-only
     worktree of that commit, never in `ctx.checkout`.
   - **`baton repo init`** (R-BTN-127) writes a standard course's `courses[]` entry with the source
@@ -81,8 +83,8 @@ Designs for this section that are not built are on the proposal page
 
 - **R-BTN-69 (the course file).** `status: partly B-353 B-354` `course.json` in the course directory is the course's whole
   state machine, in a schema core owns, and its settings (R-BTN-134). The sync posts the graph
-  and the effective registry settings with every board (§4); the runner reads the course at the
-  claim's snapshot.
+  and the effective registry settings with every board (§4); the runner loads the file for its
+  selected course commit (R-BTN-72).
   `drawn_as` is display-only: no transition reads it.
 
   ```json
@@ -158,7 +160,9 @@ Designs for this section that are not built are on the proposal page
 
     An unknown field is refused. A file that fails keeps the previous one in force, and the
     refusal is shown to the owner with its violations; with no earlier file in force the post
-    is refused.
+    is refused without applying its board. A refused file or schema raises `baton.course-refused`
+    in the arena, with the course id and refused version, until a file is accepted or the
+    course leaves the registry.
   - **Edges carry no conditions.** Which outcome a leg reached is a git fact the station
     function evaluates (R-BTN-39), never part of the file. Parallel work inside a leg is the
     leg's own business; parallel tickets are children (R-BTN-86).
@@ -227,7 +231,9 @@ Designs for this section that are not built are on the proposal page
     (R-BTN-79), and matching rule 1 offers that leg alone. A queue is not a reservation: whoever
     claims passes every gate then. A person leg (R-BTN-116) may arrive while another leg is
     queued; it is never claimed.
-  - **Course changes** to a queued leg and an open want are R-BTN-64's.
+  - **Course changes** to a queued leg and an open want are R-BTN-64's. A queued leg stored
+    waiting on `course-changed` raises one arena `baton.course-changed` per course and leg,
+    closed when the last such wait clears.
 - **R-BTN-205 (the selector chooses the next leg).** `status: specified B-352 B-353 B-354 B-355 B-356 B-521 B-522`
   Which leg a ticket runs next, from the station Baton holds, is one function of the course's,
   judged over Baton's record, but for a person's leg (R-BTN-116) and a completed end's `next`
@@ -431,7 +437,8 @@ Designs for this section that are not built are on the proposal page
   transaction that changes it.
   - A leg's `max_queue` (1–10,000) is a **warning threshold**: a ticket always enters its
     queue. Depth above it raises `baton.queue-over`, closed when the depth is back within it.
-    Core never holds, refuses or reorders for it.
+    The arena condition carries `course`, `leg`, `depth` and `max_queue`; the courier notice
+    still issues on the crossing. Core never holds, refuses or reorders for it.
   - **Intake.** An arena's course is `closed` while any of its legs is over `max_queue`
     and `open` otherwise (logged `course-closed`, `course-opened`). While closed,
     recommendations leave out its new tickets (at `start` with an empty path). This is advice
@@ -692,12 +699,11 @@ Designs for this section that are not built are on the proposal page
   - **`min_runner_version`** is raised only when a runner on an older version would misbehave;
     a change to `rank.mjs` raises it only when the course needs every runner to rank alike
     (R-BTN-98).
-  - **Rule 9.** The runner reads each course's `version` from its config repository checkout at
-    startup and whenever it brings the config repository to a snapshot: for a claim (R-BTN-34),
-    or after a bounded fetch of the default branch with no claim held. The next heartbeat
-    declares the refreshed list (`courses`, §14), omitting courses the arena no longer declares.
-    An ahead, diverged or edited config repository is left alone; the runner logs why and keeps
-    its last good list. A runner declaring a ticket's course below `min_runner_version` gets no
+  - **Rule 9.** The runner declares each course's `version` from the configuration commit
+    chosen at startup (R-BTN-72). In the home-branch development mode the next heartbeat
+    instead declares the list refreshed after bringing the checkout to a snapshot (R-BTN-34).
+    An ahead, diverged or edited checkout keeps its last good list in that mode.
+    A runner declaring a ticket's course below `min_runner_version` gets no
     new claim on it (`stale-skills`).
     Rule 9 is checked at a claim, never at an `advance`, so a
     held claim finishes under its protocol. It gates a course's protocol, never runner features,
@@ -847,14 +853,14 @@ Designs for this section that are not built are on the proposal page
     The bound only lengthens a wait: it never skips a test or changes a verdict.
     The same bound applies to each isolated rerun of the test gate.
   - **Overrides replace `run`, never `close`.** A config repository's `legs/<leg>.run.<ext>` exports
-    `run(ctx, standard)`; the leg script loads it at the claim's snapshot and calls it instead
+    `run(ctx, standard)`; the leg script loads it as R-BTN-72 specifies and calls it instead
     of its own `run`, keeping its own `close`. Its position must be an edge. An override keeps
-    the leg's contract `version`; `snapshot_sha` names the bytes that ran.
+    the leg's contract `version`.
   - **A runner serves every course its arena declares**, each at its version (rule 9 per
     course); `--course <id>` narrows that to one, and a course the arena does not declare is
     refused at startup. So is an arena held by another live runner. The claim answer's
-    `course_id` names the ticket's course, which the runner loads from the claim's
-    `snapshot_sha`. A claim runs one leg at a time.
+    `course_id` names the ticket's course, which the runner loads as R-BTN-72 specifies.
+    A claim runs one leg at a time.
 - **R-BTN-190 (leg state).** `status: built B-101 B-149` State one leg hands the next that must never reach the default
   branch, such as review rounds and their answers, goes where the PRs the course reads live.
   Every claim response says where, as `leg_state`, and no policy knob chooses it: `forge` when

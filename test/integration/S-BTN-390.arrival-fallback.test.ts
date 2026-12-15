@@ -36,7 +36,7 @@ async function setup({ person = true, exhausted = false, second = false, loop = 
 }
 
 const position = async () => (await rows('SELECT station, path_len, next_leg, next_source, person_expires_at FROM ticket_stations WHERE ticket_id = ?', 'docs:P'))[0];
-const questions = () => withCore((core) => core.questions.needsYou('docs'));
+const questions = () => withCore((core) => core.questions.queuedQuestions('docs'));
 const notices = () => rows(`SELECT type, raised_at FROM conditions WHERE ticket_id = ? AND outcome = 'open'
   AND (type = 'baton.missing-next' OR type LIKE 'baton.selection-%')`, 'docs:P');
 

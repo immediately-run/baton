@@ -350,7 +350,7 @@ describe('syncMain’s sync key (B-88, R-BTN-93)', () => {
     const first = await snapshot();
     expect(first.registry).toContainEqual(expect.objectContaining({ id: 'build-app', schemas: [expect.objectContaining({ id: schema })] }));
     await cutover(at);
-    const waiting = () => withCore((core) => core.questions.needsYou('docs'));
+    const waiting = () => withCore((core) => core.questions.queuedQuestions('docs'));
     expect(await waiting()).toMatchObject([{ ticket_id: 'docs:T-411', course: 'build-app', leg: 'decide', asks: 'owner', waiting_since: at }]);
     const file = join(dir, 'tickets/T-411.md');
     const initial = readFileSync(file, 'utf8');

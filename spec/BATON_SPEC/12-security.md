@@ -931,9 +931,9 @@ outside the scope then never lands. Two reports say what a leg did outside it wh
   completed and unconfirmed, or reaped fence-pending), so the delivery of a final push (R-BTN-8)
   that lands after the claim's `end()` still finds the claim that covers it. A push to a
   repository no open claim's scope covers records an `unclaimed-write` finding.
-- **Findings.** Each finding is one open row per shape. A `scope-exceeded` or `unclaimed-write`
-  finding is listed under Needs you (R-BTN-163) from the moment it is raised until an owner resolves
-  it — the acknowledgement that it was looked at, logged `scope-resolved`. Under the policy's
+- **Findings.** Each finding is one open row per shape. The ticket page shows `scope-exceeded`
+  findings, and the arena's Sync screen shows ticketless `unclaimed-write` findings to an administrator.
+  A finding stays open until resolved — the acknowledgement that it was looked at, logged `scope-resolved`. Under the policy's
   `scope_policy: hold`, a `scope-exceeded` finding also holds its ticket until an owner lifts
   the hold (R-BTN-12).
 

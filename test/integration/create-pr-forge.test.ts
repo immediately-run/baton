@@ -15,6 +15,7 @@ import { commitsOf, type RecordedLeg } from '../../src/defaults/pr-markers';
 import { DECISION_TYPE_NAME, questionHeadSet } from '../../src/core/decisionTypes';
 import type { SourceTicket } from '../../src/defaults/tickets-markdown';
 import { syncMain } from '../../src/defaults/sync';
+import { dropCourse, loadCourse, sourceContext } from '../../src/runner/home';
 import { courseReader } from '../../src/runner/main';
 import { keyCall, ORIGIN, putRunnerGrant, register, rows, seedRetryPolicy, setAdminKeys, setClock, withCore } from '../helpers';
 import { CODE_REPO, createPrForge, PR_URL } from '../lib/createPrForge';
@@ -215,6 +216,37 @@ afterEach(async () => {
   forge = undefined;
   sibling = undefined;
   rmSync(dir, { recursive: true, force: true });
+});
+
+it('S-BTN-430 runs the committed local gate at its pin with a newer claim snapshot', async () => {
+  await setup(true);
+  const graphPath = `${coursePath}/course.json`;
+  const graph = JSON.parse(readFileSync(join(home, graphPath), 'utf8'));
+  const pin = pushFiles('main', {
+    [graphPath]: JSON.stringify({ ...graph, test_script: 'pinned-test' }),
+    'package.json': JSON.stringify({ scripts: { 'pinned-test': 'exit 0', 'new-test': 'exit 1', test: 'exit 1' } }),
+  });
+  const snapshot = pushFiles('main', { [graphPath]: JSON.stringify({ ...graph, test_script: 'new-test' }) });
+  gitText(home, 'pull', '-q', '--ff-only');
+  const loaded = await loadCourse(home, snapshot, 'create-pr', snapshot, undefined, pin);
+  try {
+    expect([...loaded.scripts.keys()].sort()).toEqual(Object.keys(graph.legs)
+      .filter((name) => existsSync(join(source, coursePath, 'legs', `${name}.mjs`))).sort());
+    const ctx = {
+      ...sourceContext(loaded), checkout: home, leg: 'run-tests', ticket: { id: ticket, path: file },
+      claim: { station: 'pr-open', nonce: 'fixture-claim' }, snapshot: { sha: snapshot }, default_branch: 'main',
+      forge_home: { forge: 'github', path: CODE_REPO, webBase: `https://github.com/${CODE_REPO}` },
+      forge_repositories: [{ path: CODE_REPO, forge: 'github', web_base: `https://github.com/${CODE_REPO}` }],
+    };
+    const { stdout } = await new Promise<{ stdout: string }>((resolve, reject) => {
+      const child = execFile(process.execPath, [join(source, 'src/runner/legProcess.mjs'), 'run', loaded.scripts.get('run-tests')!],
+        { cwd: home }, (error, stdout) => error ? reject(new Error(stdout, { cause: error })) : resolve({ stdout }));
+      child.stdin!.end(`${JSON.stringify([ctx])}\n`);
+    });
+    expect(JSON.parse(stdout.trim()).result).toMatchObject({ tests: 'green' });
+  } finally {
+    dropCourse(loaded.scratch);
+  }
 });
 
 async function sync() {
