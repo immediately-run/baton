@@ -718,7 +718,9 @@ export const syncLogStamped = (verbose: boolean, l: string): void => syncLog(ver
  * permanent listener. One slot: the previous hook comes off before the next goes on. */
 let exitHookFn: ((code: number | undefined) => void) | null = null;
 
-export async function runMain(argv: string[], io: { log?: (l: string) => void; fetch?: (home: string) => void; transport?: (req: Request) => Promise<Response>; env?: NodeJS.ProcessEnv; harnesses?: readonly HarnessAdapter[]; cliFile?: string } = {}): Promise<number> {
+type RunMainIO = { log?: (l: string) => void; fetch?: (home: string) => void; transport?: (req: Request) => Promise<Response>; env?: NodeJS.ProcessEnv; harnesses?: readonly HarnessAdapter[]; cliFile?: string };
+
+export async function runMain(argv: string[], io: RunMainIO = {}): Promise<number> {
   // §6.13: a leg session never claims — the runner that started it does. A nested `baton run`
   // is exactly that session trying, so it is refused before anything else. BATON_PARENT is the
   // runner's name for it.
@@ -740,6 +742,24 @@ export async function runMain(argv: string[], io: { log?: (l: string) => void; f
     credentials[name] = process.env[name];
     delete process.env[name];
   }
+  let startup: Awaited<ReturnType<typeof prepareRunner>> | undefined;
+  try {
+    startup = await prepareRunner(argv, a, io, credentials);
+  } finally {
+    // A refused startup has no executor or running legs. Let a caller retry without
+    // consuming its credentials, but keep them out of the environment once a runner starts.
+    if (!startup) {
+      for (const name of RUNNER_CREDENTIAL_NAMES) {
+        const value = credentials[name];
+        if (value !== undefined) process.env[name] = value;
+      }
+    }
+  }
+  if (!startup) return 1;
+  return workRunner(a, io, startup);
+}
+
+async function prepareRunner(argv: string[], a: RunArgs, io: RunMainIO, credentials: NodeJS.ProcessEnv) {
   // B-121: `--home`/`BATON_HOME` may name a home of ~/.config/baton/homes.json rather than a
   // checkout path — a name resolves to its checkout, refused naming the home when the home has
   // none. A path (a value with `/` or naming an existing directory) keeps R-BTN-131's meaning.
@@ -761,7 +781,7 @@ export async function runMain(argv: string[], io: { log?: (l: string) => void; f
   const named = namedAgentCommand(home);
   if (named === 'echo' && !a.testHarness) {
     process.stderr.write(`baton: .baton/baton.json names agent_command "echo" — a no-op agent: every leg takes its exit 0 and returns its position, so the claim "succeeds" while nothing happens. Run \`baton repo init --agent opencode\` (or --agent claude-code, or --agent-command <cmd>), or pass --test-harness for the test stub\n`);
-    return 1;
+    return null;
   }
   // B-83: `--harness` drives — the home's settings name no agent_command, so the legs run the
   // harness the flag names (the snapshot's settings stay authoritative when they name one: the
@@ -832,6 +852,13 @@ export async function runMain(argv: string[], io: { log?: (l: string) => void; f
   // One runner per home checkout: its legs run in the working tree (R-BTN-131). Node's default
   // SIGINT/SIGTERM exit skips \`finally\`, so the lock is released on those signals too.
   const release = holdHome(home);
+  return { home, checks, executorSource, log, say, agentCommand, adapter, runtimeAdapter, paths,
+    cliFile, cli, auth, keyFileValues, startupSecrets, pin, readCourses, courses, maskEnv, release };
+}
+
+async function workRunner(a: RunArgs, io: RunMainIO, startup: NonNullable<Awaited<ReturnType<typeof prepareRunner>>>): Promise<number> {
+  const { home, checks, executorSource, log, say, agentCommand, adapter, runtimeAdapter, paths,
+    cliFile, cli, auth, keyFileValues, startupSecrets, pin, readCourses, courses, maskEnv, release } = startup;
   let runner: Runner | null = null;
   let draining = false;
   let exitCode = 0;
