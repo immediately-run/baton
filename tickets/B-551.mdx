@@ -29,12 +29,12 @@ A capability type is declared in each course file, granted per arena and counted
 ### Plan
 
 1. **Stage 1.** `.baton/baton.json` gains the arena's capability types, in R-BTN-121's shape. A course may still declare a type, but the sync refuses a course whose declaration differs from the arena's.
-2. **Stage 2.** Course files stop declaring types; the validator refuses the field. The shipped courses move in the same PR. The two prompts and their routes go.
+2. ~~**Stage 2.** Course files stop declaring types; the validator refuses the field. The shipped courses move in the same PR. The two prompts and their routes go.~~ Moved to [B-641](B-641.mdx) (2026-12-15), after the bundle refresh and each arena's move of its declarations into `.baton/baton.json`. The capacity preflight's prompt and its `?capability=` read went with stage 1 (#797); the `<type>:*` grant prompt is B-641's.
 
 ### Exit criteria
 
-- [ ] Scenarios (S-BTN-n): a course using a type the arena declares is accepted; a course using an undeclared type is refused at sync, naming it; no prompt is offered.
-- [ ] `npm test` and `npm run typecheck` green at each stage; merged under the review gate.
+- [ ] Scenarios (S-BTN-n): a course using a type the arena declares is accepted; a course using an undeclared type is refused at sync, naming it; a course declaring a type the same as the arena's is accepted, one declaring it differently refused (S-BTN-73); `baton admin capacity set` offers no prompt. ~~No prompt is offered~~: the `<type>:*` grant prompt is [B-641](B-641.mdx)'s.
+- [ ] `npm test` and `npm run typecheck` green; merged under the review gate. Stage 2's criteria are [B-641](B-641.mdx)'s.
 
 ### Trust
 
@@ -50,3 +50,7 @@ The arena's declaration is in `.baton/baton.json`, a control input on the defaul
 _filed 2026-12-08 by the complexity-review session._
 
 _2026-12-09: available, https://github.com/immediately-run/baton/pull/797._
+
+_2026-12-15: the owner chose "land stage 1 now, stage 2 after the bundle refresh". #797 lands stage 1 only (stage 1's core came by #820); stage 2 — refusing course-local `capability_types`, the shipped courses' move and the `<type>:*` grant prompt — is [B-641](B-641.mdx), which depends on this ticket._
+
+_(2026-12-15: rules re-read: R-BTN-121, R-BTN-178)_
