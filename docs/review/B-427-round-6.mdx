@@ -1,0 +1,13 @@
+---
+title: B-427 review round 6
+description: Findings and disposition for the sixth review of the create-pr test gate change.
+---
+
+Reviewed head: `c37da751057d0ca95a712f5b810e55670bcad60e`.
+[Forge review](https://github.com/immediately-run/baton/pull/699#pullrequestreview-6338122506).
+Verdict: changes requested.
+
+- [Blocking: landing bypasses standard push failure handling](https://github.com/immediately-run/baton/pull/699#discussion_r4919005082), also raised in [round 5](https://github.com/immediately-run/baton/pull/699#discussion_r4917958394).
+  Fixed by using the standard retry handler with the same candidate and tested-base lease on each attempt. S-BTN-439 covers a server error followed by success, a policy refusal without retry, and rejection when the base moves.
+- [Owner decision: checked-in bundle drift](https://github.com/immediately-run/baton/pull/699#discussion_r4919005094).
+  Left to the owner as directed; this leg does not regenerate the checked-in bundles.

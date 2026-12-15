@@ -5,5 +5,5 @@ description: Findings and fixes for multiline credential masking and verificatio
 
 [Forge review](https://github.com/immediately-run/baton/pull/921#pullrequestreview-6357911743) of `8383aedd81c727cdea268e10e46710380e24e825`. Verdict: changes requested.
 
-- [Multiline credentials in verbose stderr](https://github.com/immediately-run/baton/pull/921#discussion_r4934889168): fixed by giving each verbose wrapper call its own streaming masker and adding its log prefix only after masking. S-BTN-439 checks a synthetic private key block in close and a multiline literal in handoff, along with ordinary diagnostics.
+- [Multiline credentials in verbose stderr](https://github.com/immediately-run/baton/pull/921#discussion_r4934889168): fixed by giving each verbose wrapper call its own streaming masker and adding its log prefix only after masking. S-BTN-441 checks a synthetic private key block in close and a multiline literal in handoff, along with ordinary diagnostics.
 - [Stale verification status](https://github.com/immediately-run/baton/pull/921#discussion_r4934889177): fixed G-BTN-128, G-BTN-139, S-BTN-109 and S-BTN-119 to distinguish built snapshot verification and credential stripping from pending read-only trees and per-leg credential scoping.

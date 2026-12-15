@@ -1,10 +1,9 @@
 ---
-title: "S-BTN-439 runner credentials stay with the runner"
-description: "The runner authenticates after removing its Baton credentials from child environments and masks its secret and key-file contents in leg output."
-section: "§8"
-order: 431
+title: "S-BTN-439 first-review and pre-merge gates"
+description: "implement queues run-tests before review."
+section: "§5"
+order: 405
 ---
-From a checkout, both `baton runner start` and `baton run` start the bundler without the three credential variables; the first heartbeat still authenticates.
-A host check and a leg print which Baton credential variables they inherit; neither sees any of the three. Later heartbeats and the end still authenticate. If a leg prints the runner secret or the key-file contents, the runner log replaces those values with `***`. Verbose close and handoff logs also mask multiline private key blocks and literal credentials without hiding unrelated diagnostics.
+`implement` queues `run-tests` before review. A fix goes to review after CI without another test gate. Review approval or an owner's merge answer queues the pre-merge gate. A green run permits the stub to fast-forward the tested default tip to a merge commit with the tested tree and the recorded PR tip as its second parent; a red run queues fix without spending a review round. A missing record, a newer PR push seen before the write or a changed base refuses merge. If the base moves after the gate base read, the push is rejected even if the new tip is already an ancestor of the candidate. The stub retries a known forge server error with the same candidate and tested-base lease; a branch protection refusal blocks without retrying. A matching exact-head waiver can admit first review but cannot admit merge.
 
-**Rules:** R-BTN-144
+**Rules:** R-BTN-131

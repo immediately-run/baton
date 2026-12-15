@@ -201,7 +201,8 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
   const pulls = adapter.prs(path);
   const all = (endpoint: string) => api.list(endpoint, adapter.pageSizeKey);
   const openHead = (p: unknown): OpenPrRef => {
-    return { ...adapter.head(p), ...(isDraft(repo.forge, p) ? { draft: true } : {}) };
+    const base = repo.forge === 'gitlab' ? field(p, 'target_branch') : field(p, 'base', 'ref');
+    return { ...adapter.head(p), ...mergeRefs(base, undefined), ...(isDraft(repo.forge, p) ? { draft: true } : {}) };
   };
   const listOpenPrs = async (head?: string) => {
     const filter = repo.forge === 'github' && head != null ? `&head=${encodeURIComponent(`${path.split('/')[0]}:${head}`)}` : '';
