@@ -1053,3 +1053,11 @@ Evidence: on 2026-12-15 a cloud session checked Baton's board for a merge leg be
 **Before a hand landing, read every held ticket's leg and whether its pull request is a draft: a `merge` leg and a draft's `run-tests` each lose about 40 minutes when `main` moves. Say which run a landing will cost, and land between runs where nothing more urgent depends on it.** `GET /v1/repositories/<id>/board` lists the holders and each ticket's read gives `claim.leg` and `claim.claimed_at`, which is enough to see when a run started.
 
 What changed: the session checks both before a landing and names the cost to both supervisors. Also learned the same day: a pull request that changes only `tickets/` skips the suite in CI and is green in about a minute, while one that also touches `docs/` runs all of it, so ticket filings are worth keeping in their own pull request.
+
+## 2026-12-15 — The refused `depend`, explained: a check reads a field the sync now always empties
+
+Evidence: the entry above this day's (`depend` refused on eight dependency questions) left the cause open. It is in [interventions, 2026-12-15 14:25](interventions.mdx): B-442's check reads the ticket row's `depends_on`, and since B-436 the sync of a Markdown source posts `depends_on: []` and carries each prerequisite as `depends_at`. A copy of the B-442 test posting that shape fails with the production refusal.
+
+**When Baton refuses an answer the record seems to support, read what the sync posts, not what the ticket file says: the stored row is the sync's payload, and a later change can stop filling a field an earlier check still reads.** The committed test stayed green because it posts a shape the sync no longer produces, so a test of an owner's answer should build its post with the sync's own code.
+
+What changed: nothing in the code; no ticket yet. Neither guess in the earlier entry was right.
