@@ -230,6 +230,11 @@ child. The command inherits the parent's order or uses the median of ranked open
   or commit regenerated `.baton/courses/**` files. Resolve generated-file conflicts by taking
   the default branch's bytes (or deletion). The owner lands the separate bundle refresh PR;
   runner behavior carried by the bundles changes when that refresh lands, not when this PR lands.
+- In Baton ticket PRs, do not add a scenario as a row of a table: a scenario is its own file,
+  `spec/scenarios/S-BTN-<n>.md`, its number from `baton tickets next scenario` (B-608), and
+  `spec/BATON_SPEC/15-verification.md` holds no scenario table. If that file conflicts when you
+  merge the default branch, take the default branch's copy and write each scenario row this
+  branch added or changed as its own file.
 - A leg never edits a file another ticket's leg may edit — no CHANGELOG, no index, no
   aggregate; a release note belongs in the PR body.
   Two edits are allowed, and only where one of the repository's own checks requires them of this

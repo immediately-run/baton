@@ -268,6 +268,15 @@ describe('the standard courses (R-BTN-131)', () => {
     }
   });
 
+  it('S-BTN-105: ticket instructions put a new scenario in its own file, never a table row (B-608)', () => {
+    for (const leg of ['implement', 'fix']) {
+      const text = readFileSync(join(instructionsDir('create-pr'), `${leg}.md`), 'utf8');
+      expect(text).toMatch(/a scenario is its own file,\s+`spec\/scenarios\/S-BTN-<n>\.md`/);
+      expect(text).toContain('`baton tickets next scenario`');
+      expect(text).toMatch(/take the default branch's copy and write each scenario row this\s+branch added or changed as its own file/);
+    }
+  });
+
   it("Baton's create-pr graph matches the copied stubs' question contracts (S-BTN-389)", () => {
     const graph = (course: string) => JSON.parse(readFileSync(join(__dirname, '..', '..', '.baton', 'courses', course, 'course.json'), 'utf8'));
     const own = graph('create-pr');
