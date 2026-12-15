@@ -6779,3 +6779,18 @@ session's commands since 00:00 with this log and with GitHub.
   - **B-45:** its implement leg at 10:01 gave a dependency verdict (blocked in part on B-423's MCP verifier and credential store). The runner refused it: "cannot accept dependency verdict: a mapped remote work branch exists". Held `baton.retries` (1922).
 - **Resolution:** neither retried: B-514's would fail the same way, and B-45 needs a decision on its dependency and branch. Both put to the owner.
 - **Autonomous handling:** the adjudicate stub should return `adjudication: 'merge'` with its result. A test that drives an owner `merge` through adjudicate's close would have caught it.
+
+## 2026-12-15 11:30 — bering re-pinned to CLI 9716d3ee (#680, B-477)
+
+- **Host:** bering
+- **Why it was needed:** once #680 merges, create-pr agent legs require `runner:` protocol capabilities that only a runner at 9716d3ee or later declares. The owner approved the re-pin in this session.
+- **Resolution:**
+  - Cloned 9716d3ee to `~/factory/baton-cli-9716d3ee` and ran `npm ci`.
+  - Wrote `~/factory/bin/start-runner-9716d3ee-fha8a8876-c4.sh`, which changes only the pin and the CLI folder and quotes the approval.
+  - Stopped the old runner (168bb8007) with Ctrl-C at 10:28:14Z. This released B-611's and B-596's run-tests.
+  - The first start refused: "course commit … is not in the home repository". Fetched the B-477 branch into `~/factory/baton-home`'s remote refs, then started session `run-20261215-112950-r1` at 10:29:50Z.
+  - Two orphan sandboxes from the old runner's exit were reaped at start.
+  - The start line saying that the declared capabilities lack 13 `runner:` names is a false alarm: the heartbeat adds `runnerProtocolCapabilities()`, and Baton shows all 26.
+- **Autonomous handling:**
+  - A runner whose pin is not on the default branch could fetch its own course commit into the home checkout.
+  - The eligibility check should count the protocol set it is about to declare.
