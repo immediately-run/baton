@@ -428,7 +428,7 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
       .toEqual([{ expedite: 1, route_station: 'filed', route_leg: 'implement', override_kind: 'owner' }]);
   });
 
-  it('a fence-pending claim holds the seal;the clear is accepted while frozen, and the seal then proceeds', async () => {
+  it('a fence-pending claim holds the seal; the clear is accepted while frozen, and the seal then proceeds', async () => {
     const w = await register('vm-a');
     const c = (await claimItem('vm-a', w.secret, { ticket_id: 'docs:A' })).json;
     // The freeze goes in first: claims and owner writes refuse through it, the administrator acts.
