@@ -9,7 +9,7 @@
 // pending rows) is test/unit/ownerState.test.ts.
 import { describe, it, expect, beforeEach } from 'vitest';
 import { adminSession, clearRepositoryDispatch, claimItem, course, cutover, endClaim, Git, keyCall, makeApiKey, placed, register, rows, seedInstanceSettings, seedRepositoryPolicyIn, setAdminKeys, setClock, setHumanKeys, sessionCall, tick, withCore } from '../helpers';
-import { seedLegacyHeldPlacement } from '../lib/ownerStateFixture';
+import { seedExpediteOverride, seedLegacyHeldPlacement } from '../lib/ownerStateFixture';
 import { makeKey, sshsig, type TestKey } from '../lib/sshKeys';
 import { rewindToLegacyArenaRetry } from '../lib/migrationRewind';
 import { seedRetiredMirrorBacklog, seedRetiredMirrorKey, seedRetiredMirrorPolicy } from '../lib/retiredMirrorFixture';
@@ -401,7 +401,7 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
   });
 
   it('R-BTN-83: refuses a malformed held position before any write and applies a sound one', async () => {
-    await rows(`INSERT INTO ticket_overrides (ticket_id, expedite, set_by, set_at) VALUES ('docs:A', 1, 'owner', ?)`, T0);
+    await seedExpediteOverride('docs:A', T0);
     expect((await adminPost('/v1/admin/seal')).status).toBe(200);
     const { digest: _digest, ...backup } = (await keyCall(admin, '/v1/admin/export')).json;
     const exportedRow = backup.sections.ticket_overrides.find((r: { ticket_id: string }) => r.ticket_id === 'docs:A');
