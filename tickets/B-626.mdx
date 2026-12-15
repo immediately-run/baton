@@ -1,0 +1,40 @@
+---
+id: B-626
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: "B-626 — Spec history entry for B-587's R-BTN-120 and R-BTN-163 amendments"
+depends_on: [B-587]
+order: 50
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: "B-587's review left one should-fix finding open in four rounds: the PR amends R-BTN-120 (suspension and release observation) and R-BTN-163 (notification) without a spec history entry, and `check:spec` warns about it. Add the entry once B-587 has merged."
+updated: 2026-12-15
+---
+
+**Brief:** the owner, 2026-12-15, in bering's supervisor session: file B-587's open should-fix finding as its follow-up ticket before its merge, because the merge leg cannot allocate a ticket id (it declined on 2026-12-15 for that reason).
+
+**From:** [B-587](B-587.mdx) (#834). The finding, on `spec/BATON_SPEC/06-prerequisites-blocks-advice.md` line 74, carried forward from review round 2 to round 5: "Add a spec history entry in `spec/BATON_SPEC_HISTORY.md` or `spec/history/` for the R-BTN-120 suspension and release-observation changes and the R-BTN-163 notification change. Both rule sections change without a history entry, and `check:spec` still warns."
+
+### Plan
+
+1. After B-587 merges, add a history entry under `spec/history/` (or `spec/BATON_SPEC_HISTORY.md`, wherever main records amendments then) naming B-587 and describing the two amendments as merged: R-BTN-120's suspension on a leg-posted person need and its release observation, and R-BTN-163's notification change.
+
+### Exit criteria
+
+- [ ] `check:spec` no longer warns that R-BTN-120's or R-BTN-163's amendment has no history entry.
+- [ ] `npm run check:static` green; merged under the review gate.
+
+### Trust
+
+Documentation of an amendment already merged; changes no behaviour and adds no input.
+
+### Invariants
+
+- The entry describes what B-587 merged, not a new rule: R-BTN-120 and R-BTN-163 are unchanged by this ticket.
+
+## Status
+
+_filed 2026-12-15 by bering's supervisor session, as B-587's follow-up, on the owner's decision._
