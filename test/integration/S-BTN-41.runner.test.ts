@@ -189,7 +189,7 @@ afterEach(async () => {
 });
 
 describe('S-BTN-41 the runner', () => {
-  it.each([['runner', 'start'], ['run']].map((command) => ({ command })))('S-BTN-441: checkout CLI $command strips credentials before starting esbuild', ({ command }) => {
+  it.each([['runner', 'start'], ['run']].map((command) => ({ command })))('S-BTN-449: checkout CLI $command strips credentials before starting esbuild', ({ command }) => {
     const bearer = `bak_${'a'.repeat(16)}_${'b'.repeat(64)}`;
     const keyFile = join(home.root, 'checkout-key');
     writeFileSync(keyFile, bearer, { mode: 0o600 });
@@ -225,7 +225,7 @@ describe('S-BTN-41 the runner', () => {
     expect(result.stdout).toContain('heartbeat authenticated=true');
   }, 30_000);
 
-  it('S-BTN-441: keeps Baton auth out of children and masks the key file and runner secret', async () => {
+  it('S-BTN-449: keeps Baton auth out of children and masks the key file and runner secret', async () => {
     const bearer = `bak_${'a'.repeat(16)}_${'b'.repeat(64)}`;
     const material = `  ${bearer}  `; // The prefix masker alone would leave the spaces.
     const inline = 'synthetic-inline-first\nsynthetic-inline-second';

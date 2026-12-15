@@ -170,7 +170,7 @@ Each gate is an invariant, the rule that owns it, and the scenarios or tests tha
 | G-BTN-119 | `leg log` serves a run only to its arena's owners and administrators (R-BTN-128) | S-BTN-99 |
 | G-BTN-128 | Not built: verified read-only leg trees (R-BTN-133). For live snapshot ancestry, see G-BTN-138 | S-BTN-109 |
 | G-BTN-138 | A runner reads nothing at a claim snapshot off the registered default branch (R-BTN-143) | S-BTN-118 |
-| G-BTN-139 | Leg output is masked for the built classes in R-BTN-144; children do not inherit the runner's Baton credentials. Per-leg credential scoping is not built | S-BTN-119, -441 |
+| G-BTN-139 | Leg output is masked for the built classes in R-BTN-144; children do not inherit the runner's Baton credentials. Per-leg credential scoping is not built | S-BTN-119, -449 |
 | **§9** | | |
 | G-BTN-1 | Of two concurrent claims for one ticket exactly one succeeds; a claim past R-BTN-4's bound is refused | tests |
 | G-BTN-2 | A repeated `request_id` returns the original claim only to the runner that sent it (R-BTN-4) | S-BTN-1 |

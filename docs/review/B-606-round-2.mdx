@@ -5,4 +5,4 @@ description: Finding and fix for credential inheritance during checkout CLI star
 
 [Forge review](https://github.com/immediately-run/baton/pull/921#pullrequestreview-6360152570) of `829675079ca421f277ff7f06bac2c4464d322e4e`. Verdict: changes requested.
 
-- [Checkout bundler inherits runner credentials](https://github.com/immediately-run/baton/pull/921#discussion_r4936761599): fixed by capturing the credentials before the CLI loads the runner bundle and passing them to `runMain` in memory. S-BTN-441 checks the esbuild child environment and the first heartbeat's authentication through both runner start spellings.
+- [Checkout bundler inherits runner credentials](https://github.com/immediately-run/baton/pull/921#discussion_r4936761599): fixed by capturing the credentials before the CLI loads the runner bundle and passing them to `runMain` in memory. S-BTN-449 checks the esbuild child environment and the first heartbeat's authentication through both runner start spellings.
