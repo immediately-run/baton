@@ -4179,3 +4179,15 @@ session's commands since 00:00 with this log and with GitHub.
   - Agreed with both: tell them before each merge, land nothing while a merge leg retests, and leave #574, #564, #696 and #801 alone until both hosts run the new CLI.
   - Nothing was merged under this scope when this entry was written.
 - **Autonomous handling:** B-607 (one landing at a time) removes the need to hold `main` still by agreement. No ticket yet for the backlog itself.
+
+## 2026-12-15 08:36 — #920 merged by hand to turn `main`'s spec check green again
+
+- **Host:** none (a cloud session, session_01DYatRj1wrGggu81FfDKmhj, with the owner)
+- **Tickets:** none of its own (the page names B-410 as its builder)
+- **Why it was needed:** #877 merged at 07:35 UTC with `spec/proposals/legacy-runner-credential-cutover.md` still reading "for owner ruling", so `check:spec` failed on `main` ("name live builders or say `tickets: none yet`"). Every PR's `test` and every merge leg's retest failed for that reason alone. #920 changes two lines of that page to name its builder. It had no review and changes a spec page, so it was outside the supervising scope; the owner, asked: "yes, merge #920 once its test is green".
+- **Resolution:**
+  - Checked #920's head `cc4ff2e28` in a separate checkout: `check:spec`, `check:wiki`, `link-spec-refs --check`, `check-ticket-moves` and lint all exit 0.
+  - `test` green on that head at 08:35 UTC. Both supervisors said no merge leg was running; Baton's board showed bering in `run-tests` and `implement` legs and vltava2 in `implement`.
+  - Merged with the head pinned at 08:36:17 UTC, merge commit `cb8713145`. The first merge call carried a mistyped commit id and GitHub refused it, as the pin is meant to.
+  - The merge starts a deploy, as every push to `main` does; it carries no `src/` change.
+- **Autonomous handling:** none. A PR that leaves `main`'s own check red should not be mergeable. Why #877's own `test` did not catch this was not looked into. No ticket yet.
