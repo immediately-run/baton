@@ -6834,3 +6834,13 @@ session's commands since 00:00 with this log and with GitHub.
   - With no merge leg running, stopped the runner at 12:28:16Z, releasing B-610's run-tests and the B-606, B-587 and B-627 legs.
   - Started session `run-20261215-132834-r1` at 12:28:34Z; it claimed at once.
 - **Autonomous handling:** none; an owner decision.
+
+## 2026-12-15 15:10 — bering's host rebooted; runners restarted
+
+- **Host:** bering
+- **Why it was needed:** the host rebooted at about 15:01 CET (cause not known). Runner session `run-20261215-132834-r1`, the leg-lab runner and the sync dispatcher stopped; the runner log ends mid-line. Baton still showed bering's claims on B-623 (fix), B-606 (run-tests), B-603 (run-tests) and B-587 (fix).
+- **Resolution:**
+  - Checked the default route, the gateway and e2b containers (healthy) and the huge pages (8958 of 8984 free).
+  - Restarted `syncwatch.sh` (standing instruction in the handoff).
+  - On the owner's "yes", started bering's runner (`start-runner-4629b0ec-fha8a8876-c4.sh`, session `run-20261215-150602-r1`) and the leg-lab runner (`run-20261215-150602-lab`), both unchanged. The new runner ended the four lost claims as lease-lost; it claimed B-620 and B-425 run-tests.
+- **Autonomous handling:** the syncwatch restart; the runner restarts were the owner's decision.
