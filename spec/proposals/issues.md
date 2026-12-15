@@ -868,7 +868,7 @@ from them, and is open to review.
    or dropped by the sync, closed by it only on a withdrawal pushed into its file (the Baton-created
    tickets proposal's decision 10), written to the issue store after and never moved by it. This
    changes "every ticket and its body live in the ticket source"
-   ([architecture](../../docs/context/architecture.mdx), *The ledger and the cache*). It is one
+   ([architecture](../../docs/context/architecture.mdx), *The source of truth*). It is one
    case of the Baton-created tickets proposal's decision 1 (#610): episodes are Baton-created tickets
    with no parent, canary episodes are jobs of a canary parent (§10.1), and the ingest object
    (§5.6) also counts that proposal's trigger requests. An issue ticket's file syncs its fields

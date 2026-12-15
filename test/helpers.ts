@@ -8,6 +8,7 @@ import type { Store } from '../src/core/ports';
 import { call as hostCall, config as env, raw as hostRaw, tick as hostTick, withCore } from '#host';
 import { signedRequest, type SignOptions, type TestKey } from './lib/sshKeys';
 import { deliverySignature } from '../src/core/webhook';
+import { runnerProtocolCapabilities } from '../src/shared/protocol.mjs';
 
 export { HOST, withCore } from '#host';
 
@@ -175,7 +176,7 @@ export async function signedCall(name: string, path: string, o: Omit<SignOptions
 
 /** What the shipped create-pr's agent legs need (B-429): a test that runs one registers with `INFERS`. */
 export const INFERENCE = ['inference:codegen-implement', 'inference:review'];
-export const INFERS = { executor: { provides: INFERENCE } };
+export const INFERS = { executor: { provides: INFERENCE }, capabilities: ['agent-venue', ...runnerProtocolCapabilities()] };
 
 /** A heartbeat body with sensible defaults for `cred`'s host. B-142: the model tables' fields
  *  (`model_provider_id`, `billing`) are gone from the shape; the window test posts them. */
@@ -251,6 +252,11 @@ export async function endClaim(cred: keyof typeof TOKENS, secret: string, claimI
 export async function claimRow(id: number) {
   return (await rows<{ status: string; end_reason: string | null; fence_pending: number; confirmed_at: number | null; ticket_id: string }>(
     'SELECT status, end_reason, fence_pending, confirmed_at, ticket_id FROM claims WHERE id = ?', id))[0];
+}
+
+/** Restore the spelling that a pre-B-545 server persisted for a stopped claim. */
+export function seedLegacyOwnerCancelEnd(claimId: number) {
+  return withCore((core) => { core.store.exec("UPDATE claims SET end_reason = 'released:owner-cancel' WHERE id = ?", claimId); });
 }
 
 /** One alarm tick, run directly (each host says how). */

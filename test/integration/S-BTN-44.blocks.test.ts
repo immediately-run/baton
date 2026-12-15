@@ -55,6 +55,19 @@ beforeEach(async () => {
 });
 
 describe('S-BTN-44 blocks and decisions', { timeout: 30_000 }, () => {
+  it('raises once at 24 hours and closes in the heartbeat that clears the block', async () => {
+    const notices = async () => (await signed(owner, '/v1/repositories/docs/conditions?type=baton.capability-missing')).json.conditions;
+    await setClock(T0 + 24 * 60 * MIN - 1);
+    await tick();
+    expect(await notices()).toEqual([]);
+    await setClock(T0 + 24 * 60 * MIN);
+    await tick();
+    await tick();
+    expect(await notices()).toEqual([expect.objectContaining({ ticket_id: null, outcome: 'open', detail: { capability: 'real-iphone' } })]);
+    await grantedRunner(owner, 'docs', 'phone', [...CAPS, 'real-iphone']);
+    expect(await notices()).toEqual([expect.objectContaining({ outcome: 'closed', closed_at: T0 + 24 * 60 * MIN })]);
+  });
+
   it('uses the same refusal reason for leg why, claim and idle reports without changing legacy fields', async () => {
     const w = await grantedRunner(owner, 'docs', 'why-runner', CAPS);
     const holder = await grantedRunner(owner, 'docs', 'why-holder', CAPS);

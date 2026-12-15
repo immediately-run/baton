@@ -45,6 +45,14 @@ if (leg === 'implement') {
     if (process.env.TEST_FIX_NOT_THE_CHANGE !== 'push') process.exit(0);
   }
   if (process.env.TEST_FIX_NOOP) process.exit(0);
+  if (process.env.TEST_FIX_SIBLING_CHECKOUT) {
+    const cwd = process.env.TEST_FIX_SIBLING_CHECKOUT;
+    writeFileSync(`${cwd}/fixed.txt`, 'Sibling correction\n');
+    execFileSync('git', ['add', 'fixed.txt'], { cwd });
+    execFileSync('git', ['commit', '-m', 'Fix sibling CI'], { cwd });
+    execFileSync('git', ['push', 'origin', 'HEAD'], { cwd });
+    process.exit(0);
+  }
   const branch = process.env.TEST_FIX_BRANCH ?? 'claude/T-1-fixture';
   if (git('branch', '--show-current').trim() !== branch) throw new Error('fix did not start on the PR branch');
   if (process.env.TEST_FIX_BASE) {

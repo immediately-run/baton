@@ -1,0 +1,10 @@
+---
+title: B-514 review round 2
+description: A sibling-only fix must move an actual sibling PR head.
+---
+
+- Reviewed head: `4ce08352d9bf123018a3422d49d39dd5e8b43bfc`.
+- Forge review: [PR #703, round 2](https://github.com/immediately-run/baton/pull/703#pullrequestreview-6218507994).
+- Verdict: changes requested. The blocker is fixed.
+
+1. [A no-op sibling fix incorrectly finished](https://github.com/immediately-run/baton/pull/703#discussion_r4823158505). The stub records mapped red sibling heads before the agent runs, then verifies that the same open PR has a different head. S-BTN-385 covers both a no-op that blocks and a real sibling-only push that finishes without a home fix.

@@ -22,6 +22,7 @@ import { PAGES, screenRoutes, type PageId } from './screenFixtures';
 
 /** The screen a page's controls are placed on: the runners list draws each runner's own. */
 const VIEW: Record<PageId, string> = {
+  'repository/board': 'repository/board',
   'repository/tickets': 'repository/tickets',
   'repository/tickets/{ticket}': 'repository/tickets/{ticket}',
   'repository/runners': 'repository/runners/{runner}',
@@ -32,7 +33,7 @@ const VIEW: Record<PageId, string> = {
   'repository/sync': 'repository/sync',
   'tenant/instances': 'tenant/instances',
 };
-const WITH_CONTROLS: PageId[] = ['repository/tickets', 'repository/tickets/{ticket}', 'repository/runners', 'repository/runners/{runner}', 'repository/sync', 'repository/conditions', 'repository/conditions/{condition}'];
+const WITH_CONTROLS: PageId[] = ['repository/board', 'repository/tickets', 'repository/tickets/{ticket}', 'repository/runners', 'repository/runners/{runner}', 'repository/sync', 'repository/conditions', 'repository/conditions/{condition}'];
 const WITHOUT: PageId[] = ['repository/attestations', 'tenant/instances'];
 
 const CALLERS: [string, 'administrator' | 'owner', ListedAction[]][] = [
@@ -94,7 +95,9 @@ describe('S-BTN-307 a screen draws only its caller’s actions (B-191, B-216)', 
     const held = new Map(actions.map((a) => [a.id, a]));
     for (const page of WITH_CONTROLS) {
       const ids = await drawn(page, role, actions);
-      if (page === 'repository/tickets') {
+      if (page === 'repository/board') {
+        expect(ids).toEqual(role === 'administrator' ? ['adoption.confirm'] : []);
+      } else if (page === 'repository/tickets') {
         expect(ids).toEqual(role === 'administrator' ? ['claim.confirm', 'claim.release'] : []);
       } else if (page === 'repository/conditions/{condition}') {
         expect(ids).toEqual(role === 'administrator' ? ['ticket.resolve'] : []);

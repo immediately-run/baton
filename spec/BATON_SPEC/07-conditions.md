@@ -25,7 +25,7 @@ B-564); the ends `released:provider-exhausted` and `released:provider-suspended`
 
 ### 7.1 Raising a condition
 
-- **R-BTN-160 (conditions: typed, declared, raised by any leg).** `status: partly B-55 B-523 B-564 B-328`
+- **R-BTN-160 (conditions: typed, declared, raised by any leg).** `status: partly B-55 B-523 B-564`
   - **Type.** A condition is a typed event that a running leg raises. Its type matches
     `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*$` and is at most 64 characters long. The dots form a
     hierarchy: `warning.flaky-test` is a `warning`, so a declaration for `warning` covers it.
@@ -181,7 +181,7 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
   - **A wait reaches a person through its stuck end.** A ticket that waits on another (R-BTN-370)
     is no Needs-you entry for that wait (R-BTN-120's `baton.prerequisite-*` aside): its block
     shows it blocked on its target. A ticket's **entries** here are its open conditions and its
-    queued person's legs; the read's listings (§14) neither count as entries nor carry `waiting`.
+    queued person's legs. Arena notices belong to no ticket.
     A ticket is **stuck for a reason of its own** while it has a hold (R-BTN-12, any
     `hold_reason`) or an entry other than `baton.dependents-on-hold`; such a ticket is a **stuck
     end**, and a ticket is **stuck** while it is one or waits, through a chain R-BTN-370's walk
@@ -241,7 +241,9 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
     - **Every other core condition** is a `notify` condition `baton.<sub>`, where `<sub>` is the
       reason the rule that raises it names. Every rule that raises one names it; nothing else
       lists them.
-      - It carries a `detail` of identifiers and numbers only (§12.3).
+      - It carries a `detail` of identifiers and numbers only (§12.3). Arena notices have a
+        null `ticket_id`. The upgrade backfills standing causes, with age-based capability
+        notices raised by the first eligible alarm.
       - It closes when its cause ends, including the queue-health advisory (R-BTN-79). One raised within an hour of an earlier one of the same
         `(type, ticket, ref)` closing is the same entry, its `detail` counting the raises
         (`reraised`).
@@ -541,7 +543,8 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
 
 ### 7.7 Cancellation
 
-- **R-BTN-168 (supersession, lifetime and the cancel leg).** `status: specified B-65` Not built. A ticket its source posts
+- **R-BTN-168 (supersession, lifetime and the cancel leg).** `status: specified B-65` Cancel
+  means withdrawing the ticket, not setting a hold (R-BTN-12). A ticket its source posts
   withdrawn closes `withdrawn` (R-BTN-74); Baton supersedes no ticket and queues no `cancel` leg.
   The validator accepts a `spawns` declaration's `"lifetime": "parent" | "station"` and nothing
   reads it. The design is in the [conditions proposal](../proposals/conditions.md).

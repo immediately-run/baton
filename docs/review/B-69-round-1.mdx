@@ -1,0 +1,14 @@
+---
+title: B-69 review round 1
+description: Findings and disposition for the runner wire-name cutover.
+---
+
+[Round 1](https://github.com/immediately-run/baton/pull/876#pullrequestreview-6318354305)
+reviewed `58e337da39d9a1aedd94b0340e42a7eb08124c10`. Verdict: changes.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: the PR was ready without live cutover evidence](https://github.com/immediately-run/baton/pull/876#discussion_r4902808283) | Restored [PR #876](https://github.com/immediately-run/baton/pull/876) to draft. The merge blocker stays open until an authorized operator records dated evidence in the ticket: no recent legacy usage by live runners and no registered repository posting the old floor field. A normalized registry view cannot establish which field was posted. |
+| [Blocking: the recovery drill sends the retired header](https://github.com/immediately-run/baton/pull/876#discussion_r4902808286) | Updated the drill client to use `X-Runner-Secret` (S-BTN-30). |
+| [Blocking, Owner decision: external course-change trailer check](https://github.com/immediately-run/baton/pull/876#discussion_r4902808287) | Left open for the owner. No change to other repositories or CI. |
+| [Should-fix: development guide still says the registry accepts the retired field](https://github.com/immediately-run/baton/pull/876#discussion_r4902808291) | Clarified that the posted registry refuses the old name even though local config still accepts it and sync emits the new name. |

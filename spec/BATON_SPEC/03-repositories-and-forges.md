@@ -82,8 +82,17 @@ Enterprise hosts.
     cleared as R-BTN-19 specifies, and the seal waits for it (R-BTN-88),
     and the old holder's heartbeat, whose retired course is dropped rather than refused
     (R-BTN-3), can still report `fenced` — and the holder queries, which keep answering for its
-    former path (R-BTN-7, R-BTN-138). Its id is never registered again in the tenant (`conflict`);
+    former path (R-BTN-7, R-BTN-138). Its id stays reserved in the tenant until purged (`conflict`);
     an export carries its tombstoned registry row alone (R-BTN-138, R-BTN-88).
+
+  - **Purge** (`admin.repo.purge`, destructive, §12.2) is an administrator's key-only action.
+    It refuses a live arena or an arena with a fence-pending claim (`conflict`, naming why),
+    and an unknown id (`not-found`). In one transaction it deletes every row belonging to the
+    retired arena, including its registry entry, and removes only its entries from shared
+    bookkeeping. Rows owned by other arenas, including their tickets' references to the id,
+    are not rewritten. Afterwards the id can be registered again, and all reads, including
+    administrator reads of retired arenas and exports, see no trace of the purged arena's own
+    state. Purge does not undo retirement or restore any grant, ticket or history.
 
   - **The seed.** `BATON_REPOSITORIES` seeds the registry at start, insert-only, through
     registration's validation: each entry is a registration's body, with or without its
@@ -386,7 +395,7 @@ Enterprise hosts.
   - The `branch` course, which reads the config repository's git alone, is not built:
     [the proposal](../proposals/branch-course.md).
 
-- **R-BTN-369 (a runner's host may route the CLI's forge requests).** `status: specified B-504 B-505`
+- **R-BTN-369 (a runner's host may route the CLI's forge requests).** `status: built B-504`
   The CLI's environment may name, per forge, a REST base URL `BATON_<FORGE>_API_URL` and a
   token file `BATON_<FORGE>_TOKEN_FILE`, and with them a git base URL `BATON_<FORGE>_GIT_URL`, `<FORGE>` being the forge's name in capitals
   (`BATON_GITHUB_API_URL`). They apply to the repositories on that forge's public host, and
@@ -411,7 +420,7 @@ Enterprise hosts.
     host, what the host set; in a session, what the runner's executor set there (R-BTN-107), so
     a leg's stub reaches the forge as its host decided. It takes neither from repository content,
     a ticket or a leg's output. What the runner hands a leg, and what is masked, is R-BTN-144's.
-  - **Git.** `BATON_<FORGE>_GIT_URL` is an `https` URL with no user, path, query or fragment (a
+  - **Git (not built, B-505).** `BATON_<FORGE>_GIT_URL` is an `https` URL with no user, path, query or fragment (a
     gate's origin), set only with the other two; with it set alone, or with a malformed value,
     every credentialed request fails as above. With it set, a git remote URL
     `<git base>/<owner>/<name>`, with or without `.git`, names that repository on the forge's

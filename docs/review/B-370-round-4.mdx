@@ -1,0 +1,9 @@
+---
+title: B-370 review round 4
+description: Apply the shared bearer transport guard to every doctor role.
+---
+
+[PR #651 review](https://github.com/immediately-run/baton/pull/651#pullrequestreview-6327368323) on
+`fae3289422b36b9b5851c0a5b4510c3c217e3c76`. Verdict: **changes**.
+
+- [Bearer transport](https://github.com/immediately-run/baton/pull/651#discussion_r4910440666): fixed by checking the resolved request headers with `checkBearerTransport` for every role. On refusal, doctor reports HTTPS or loopback HTTP as the fix and probes reachability without credentials. S-BTN-435 covers all four roles.

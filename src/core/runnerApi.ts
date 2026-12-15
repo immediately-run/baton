@@ -249,13 +249,13 @@ export class RunnerApi {
    *  presented `X-Runner-Secret` (R-BTN-14). A reaped runner is refused until it re-keys.
    *  R-BTN-197: the call's `Baton-Client` is recorded as the runner's `client_version` beside
    *  its `last_seen_at` — the runner's own statement, NULL when the call named no version. */
-  async authRunner(credentialId: string, secret: string | null, clientVersion: string | null = null, legacyName = false) {
+  async authRunner(credentialId: string, secret: string | null, clientVersion: string | null = null) {
     if (!secret) throw new BatonError('unauthenticated', 'X-Runner-Secret is required after the first heartbeat');
     const hash = await sha256Hex(secret);
-    return this.c.store.transaction(() => this.authRunnerTx(credentialId, hash, clientVersion, legacyName));
+    return this.c.store.transaction(() => this.authRunnerTx(credentialId, hash, clientVersion));
   }
 
-  private authRunnerTx(credentialId: string, hash: string, clientVersion: string | null = null, legacyName = false) {
+  private authRunnerTx(credentialId: string, hash: string, clientVersion: string | null = null) {
     this.credential(credentialId);
     const w = this.rows<{ id: number; reaped_at: number | null; secret_seen: number }>('SELECT id, reaped_at, secret_seen FROM runners WHERE credential_id = ? AND secret_hash = ?', credentialId, hash)[0];
     if (!w) throw new BatonError('unauthenticated', 'no runner holds this secret');
@@ -263,9 +263,8 @@ export class RunnerApi {
     // B-237 (R-BTN-196): a call's `last_seen_at` is liveness — it does not move the state version;
     // the first presentation of the secret does.
     const now = this.c.now();
-    const seen = () => this.exec(`UPDATE runners SET last_seen_at = ?, secret_seen = 1, client_version = ?,
-      legacy_names_at = CASE WHEN ? THEN ? ELSE legacy_names_at END WHERE id = ?`, now, clientVersion, legacyName ? 1 : 0, now, w.id);
-    if (w.secret_seen && !legacyName) liveness(this.c.store, seen);
+    const seen = () => this.exec('UPDATE runners SET last_seen_at = ?, secret_seen = 1, client_version = ? WHERE id = ?', now, clientVersion, w.id);
+    if (w.secret_seen) liveness(this.c.store, seen);
     else seen();
     return w.id;
   }
@@ -307,9 +306,7 @@ export class RunnerApi {
    *  claim, the messages, the stale courses and the mode. A `uses` a runner still sends is its
    *  retired declaration that it uses account instances (B-168): the heartbeat reads it as
    *  absent, logging `deprecated-field`. */
-  // @model heartbeat sha256:c156836bc828
-  // @model declare sha256:dd729a54aa5b
-  async heartbeat(credentialId: string, secretHeader: string | null, body: unknown, clientVersion: string | null = null, legacyName = false): Promise<BeatAnswer> {
+  async heartbeat(credentialId: string, secretHeader: string | null, body: unknown, clientVersion: string | null = null): Promise<BeatAnswer> {
     // B-168 (R-BTN-76): `uses` is retired — a runner uses the repository's instances, never a set
     // it declares — and read as absent while the history's Migrations entry lasts.
     if (body && typeof body === 'object' && !Array.isArray(body) && (body as { uses?: unknown }).uses !== undefined) {
@@ -343,15 +340,16 @@ export class RunnerApi {
       profile: hb.profile ?? null,
       // Added only when stated, so a runner with no executor keeps the hash it had.
       ...(hb.provides.length ? { provides: hb.provides } : {}),
+      ...(hb.withdrawn.length ? { withdrawn: hb.withdrawn } : {}),
     }));
-    const answer = this.c.store.transaction(() => this.heartbeatTx(credentialId, presented, settingsHash, hb, clientVersion, legacyName));
+    const answer = this.c.store.transaction(() => this.heartbeatTx(credentialId, presented, settingsHash, hb, clientVersion));
     return {
       ...answer,
       ...(coursesRetired.length ? { courses_retired: [...new Set(coursesRetired)] } : {}),
     };
   }
 
-  private heartbeatTx(credentialId: string, presented: string | null, settingsHash: string, hb: Heartbeat, clientVersion: string | null, legacyName: boolean): BeatAnswer & { mode: Record<string, 'shadow' | 'cut-over'> } {
+  private heartbeatTx(credentialId: string, presented: string | null, settingsHash: string, hb: Heartbeat, clientVersion: string | null): BeatAnswer & { mode: Record<string, 'shadow' | 'cut-over'> } {
     // B-253: the profile, serialized once — the same bytes compared, stored and hashed.
     const profileJson = hb.profile ? JSON.stringify(hb.profile) : null;
     const cred = this.credential(credentialId);
@@ -436,15 +434,14 @@ export class RunnerApi {
     const protocolJson = hb.protocol ? JSON.stringify(hb.protocol) : null;
     const stored = this.rows<{ harness: string; kind: string; model_id: string | null; lease_timeout_ms: number; isolation: string | null; profile_json: string | null; secret_seen: number; concurrency: number; protocol_json: string | null }>(
       'SELECT harness, kind, model_id, lease_timeout_ms, isolation, profile_json, secret_seen, concurrency, protocol_json FROM runners WHERE id = ?', w.id)[0];
-    const beatOnly = !legacyName && !!was?.live && !rekeyed && stored != null && stored.harness === hb.harness && stored.kind === hb.kind
+    const beatOnly = !!was?.live && !rekeyed && stored != null && stored.harness === hb.harness && stored.kind === hb.kind
       && stored.model_id === (hb.model_id ?? null)
       && stored.lease_timeout_ms === hb.lease_timeout_s * 1000 && stored.isolation === hb.isolation && stored.profile_json === profileJson && stored.secret_seen >= secretSeen
       && stored.concurrency === hb.concurrency && stored.protocol_json === protocolJson;
     const beat = () => this.exec(`UPDATE runners SET last_seen_at = ?, secret_seen = CASE WHEN secret_seen > ? THEN secret_seen ELSE ? END, last_activity_at = COALESCE(?, last_activity_at), harness = ?, kind = ?,
-                 model_id = ?, lease_timeout_ms = ?, isolation = ?, profile_json = ?, concurrency = ?, client_version = ?, protocol_json = ?,
-                 legacy_names_at = CASE WHEN ? THEN ? ELSE legacy_names_at END WHERE id = ?`,
+                 model_id = ?, lease_timeout_ms = ?, isolation = ?, profile_json = ?, concurrency = ?, client_version = ?, protocol_json = ? WHERE id = ?`,
       now, secretSeen, secretSeen, activityAt ?? null, hb.harness, hb.kind, hb.model_id ?? null,
-      hb.lease_timeout_s * 1000, hb.isolation, profileJson, hb.concurrency, clientVersion, protocolJson, legacyName ? 1 : 0, now, w.id);
+      hb.lease_timeout_s * 1000, hb.isolation, profileJson, hb.concurrency, clientVersion, protocolJson, w.id);
     if (beatOnly) liveness(this.c.store, beat);
     else beat();
     const rewrote = settingsHash !== w.settings_hash || rekeyed;
@@ -550,9 +547,6 @@ export class RunnerApi {
     return {
       runner_id: w.id,
       ...(refusedReports.length ? { reports_refused: refusedReports.map(({ index }) => index), report_refusals: refusedReports } : {}),
-      // B-68's dual-read window: old runners can finish upgrading from the same answer. B-69
-      // removes this alias once `legacy_names_at` shows none remain.
-      worker_id: w.id,
       incarnation: fresh.incarnation,
       lease_timeout_s: fresh.lease_timeout_ms / 1000,
       grant: { capabilities: grantCapabilities },
@@ -654,15 +648,16 @@ export class RunnerApi {
   private rewriteSettings(runnerId: number, hb: Heartbeat, hash: string) {
     this.exec('DELETE FROM runner_capabilities WHERE runner_id = ?', runnerId);
     const seen = new Set<string>();
+    const withdrawn = new Set(hb.withdrawn.map((entry) => entry.capability));
     for (const declared of hb.capabilities) {
       // A role is stored as its capabilities (§7.2 rule 4), each row naming what was declared;
       // a name that expands to nothing (`none`) stores no row.
       for (const cap of capabilitiesOf([declared])) {
-        if (seen.has(cap)) continue;
+        if (seen.has(cap) || withdrawn.has(cap)) continue;
         seen.add(cap);
         this.exec('INSERT INTO runner_capabilities (runner_id, capability, declared) VALUES (?, ?, ?)', runnerId, cap, declared);
       }
-      if (declared === 'human-operator' && !seen.has('human-operator')) {
+      if (declared === 'human-operator' && !seen.has('human-operator') && !withdrawn.has(declared)) {
         // Rule 6 reads the declared role itself (§7.2), so it gets a row of its own.
         seen.add('human-operator');
         this.exec('INSERT INTO runner_capabilities (runner_id, capability, declared) VALUES (?, ?, ?)', runnerId, 'human-operator', declared);
@@ -670,6 +665,7 @@ export class RunnerApi {
     }
     // R-BTN-107 (B-429): what its executor provides, matched by name beside the declaration.
     for (const cap of hb.provides) {
+      if (withdrawn.has(cap)) continue;
       this.exec(`INSERT INTO runner_capabilities (runner_id, capability, declared, provided) VALUES (?, ?, ?, 1)
                  ON CONFLICT (runner_id, capability) DO UPDATE SET provided = 1`, runnerId, cap, cap);
     }
@@ -681,7 +677,8 @@ export class RunnerApi {
     for (const c of hb.courses) {
       this.exec('INSERT INTO runner_courses (runner_id, repository_id, course_id, version) VALUES (?, ?, ?, ?)', runnerId, c.repository, c.course, c.version);
     }
-    this.exec('UPDATE runners SET settings_hash = ? WHERE id = ?', hash, runnerId);
+    this.exec('UPDATE runners SET settings_hash = ?, withdrawn_json = ? WHERE id = ?', hash,
+      hb.withdrawn.length ? JSON.stringify(hb.withdrawn) : null, runnerId);
   }
 
   /** §6.8: a path reported under a claim is linked to it; one reported with none waits for the
@@ -753,30 +750,53 @@ export class RunnerApi {
 
   /** Delivery is the heartbeat (§9): pending messages become delivered; delivered ones not yet
    *  acknowledged are sent again, so a lost response loses nothing. */
-  // @model deliverTimeout sha256:2b0dc82667b1
   private deliver(runnerId: number, now: number) {
-    const out = this.rows<{ id: number; kind: string; payload_json: string | null; sent_at: number }>(
-      `SELECT id, kind, payload_json, sent_at FROM messages WHERE to_runner_id = ? AND status IN ('pending','delivered')
+    // Older sidecars match by ticket alone. Do not send a bound release after its claim ends.
+    // A pre-upgrade owner-cancel without a claim ID cannot safely be assigned to any holder.
+    const out = this.rows<{ id: number; kind: string; payload_json: string | null; sent_at: number; obsolete: number }>(
+      `SELECT id, kind, payload_json, sent_at,
+         CASE WHEN kind != 'release' THEN 0
+         WHEN json_extract(payload_json, '$.claim_id') IS NOT NULL THEN NOT EXISTS (
+           SELECT 1 FROM claims c WHERE c.id = json_extract(m.payload_json, '$.claim_id')
+             AND c.runner_id = m.to_runner_id AND c.ticket_id = json_extract(m.payload_json, '$.ticket_id') AND c.status = 'active'
+         ) WHEN from_principal GLOB 'owner:*' AND json_extract(payload_json, '$.reason') = 'owner-cancel' THEN 1
+         ELSE 0 END AS obsolete
+       FROM messages m WHERE to_runner_id = ? AND status IN ('pending','delivered')
        AND kind IN ('release','status_request','wind-down','unblocked') ORDER BY id`, runnerId);
+    for (const m of out) if (m.obsolete) this.exec(`UPDATE messages SET status = 'expired' WHERE id = ?`, m.id);
     this.exec(`UPDATE messages SET status = 'delivered', delivered_at = ? WHERE to_runner_id = ? AND status = 'pending'`, now, runnerId);
-    return out.map((m) => ({ id: m.id, kind: m.kind, payload: m.payload_json ? JSON.parse(m.payload_json) : null, sent_at: m.sent_at }));
+    return out.filter((m) => !m.obsolete).map((m) => ({ id: m.id, kind: m.kind, payload: m.payload_json ? JSON.parse(m.payload_json) : null, sent_at: m.sent_at }));
   }
 
-  /** `POST /v1/ui/messages`: a release (`requested`, `owner-cancel`, `provider-suspended`), a
+  /** `POST /v1/ui/messages`: a release (`requested`, `provider-suspended`), a
    *  status request, or a wind-down (B-109: the runner drains — its current leg completes, then
    *  it exits without claiming again), from the owner to one runner. */
   sendMessage(owner: string, body: unknown, scope?: { repository?: string; owns: (id: string) => boolean; live: (id: string) => boolean }, runner?: number) {
     const m = checkMessage(body);
     if (runner !== undefined && runner !== m.to_runner_id) bad('to_runner_id', 'must match the runner in the route');
-    if (!this.rows('SELECT 1 FROM runners WHERE id = ?', m.to_runner_id).length) throw new BatonError('not-found', 'no such runner');
-    if (m.kind === 'release') {
+    if (m.to_claim_id !== undefined) {
+      // R-BTN-372: a release to a person's session claim, addressed to the claim; the call on
+      // the claim that delivers it ends the claim `released:requested`.
       const held = this.rows<{ repository_id: string }>(
         `SELECT t.repository_id FROM claims c JOIN tickets t ON t.id = c.ticket_id
+         WHERE c.id = ? AND c.person IS NOT NULL AND c.ticket_id = ? AND c.status = 'active'`, m.to_claim_id, m.payload?.ticket_id as string)[0];
+      if (!held || (scope && (scope.repository !== undefined ? held.repository_id !== scope.repository
+        : !scope.live(held.repository_id) || !scope.owns(held.repository_id)))) {
+        throw new BatonError('forbidden', 'no session claim holds this ticket in scope');
+      }
+      return this.exec<{ id: number }>(`INSERT INTO messages (kind, payload_json, from_principal, to_claim_id, sent_at, status)
+        VALUES ('release', ?, ?, ?, ?, 'pending') RETURNING id`, JSON.stringify(m.payload), `owner:${owner}`, m.to_claim_id, this.c.now()).one();
+    }
+    if (!this.rows('SELECT 1 FROM runners WHERE id = ?', m.to_runner_id).length) throw new BatonError('not-found', 'no such runner');
+    if (m.kind === 'release') {
+      const held = this.rows<{ repository_id: string; id: number }>(
+        `SELECT t.repository_id, c.id FROM claims c JOIN tickets t ON t.id = c.ticket_id
          WHERE c.runner_id = ? AND c.ticket_id = ? AND c.status = 'active'`, m.to_runner_id, m.payload?.ticket_id as string)[0];
       if (!held || (scope && (scope.repository !== undefined ? held.repository_id !== scope.repository
         : !scope.live(held.repository_id) || !scope.owns(held.repository_id)))) {
         throw new BatonError('forbidden', 'the runner does not hold this ticket in scope');
       }
+      if (m.payload?.reason === 'owner-stop') m.payload.claim_id = held.id;
     } else if (scope) {
       // These messages affect the whole runner, not just work on the repository in the URL.
       const repos = this.rows<{ repository_id: string }>(
@@ -789,9 +809,21 @@ export class RunnerApi {
         throw new BatonError('forbidden', 'the runner is outside this owner’s scope');
       }
     }
+    return this.enqueueMessage(owner, m.to_runner_id, m.kind, m.payload);
+  }
+
+  /** R-BTN-12: called in the same transaction as the authorized hold. A ticket without a
+   *  holder is still held; a delayed stop must not stop a later claim after a lift. */
+  stopHolder(owner: string, ticket: string) {
+    const held = this.rows<{ id: number; runner_id: number }>(
+      `SELECT id, runner_id FROM claims WHERE ticket_id = ? AND status = 'active'`, ticket)[0];
+    if (held) this.enqueueMessage(owner, held.runner_id, 'release', { ticket_id: ticket, claim_id: held.id, reason: 'owner-stop' });
+  }
+
+  private enqueueMessage(owner: string, runner: number, kind: string, payload: Record<string, unknown> | null) {
     return this.exec<{ id: number }>(`INSERT INTO messages (kind, payload_json, from_principal, to_runner_id, sent_at, status)
       VALUES (?, ?, ?, ?, ?, 'pending') RETURNING id`,
-      m.kind, m.payload ? JSON.stringify(m.payload) : null, `owner:${owner}`, m.to_runner_id, this.c.now()).one();
+      kind, payload ? JSON.stringify(payload) : null, `owner:${owner}`, runner, this.c.now()).one();
   }
 
   /** `POST /v1/runner/messages/{id}/ack`: the runner acknowledges; a status request's reply is
@@ -1003,7 +1035,7 @@ export class RunnerApi {
    *  read through `runners_live`, without a second roster query. */
   runnersView(now: number, page?: { repository: string; after: number; limit: number }) {
     const runners = this.rows<Row & Lease & { reaped_at: number | null }>(`SELECT id, hostname, session_name, harness, kind, isolation, model_id, lease_timeout_ms,
-                                       first_seen_at, last_seen_at, last_activity_at, reaped_at, incarnation, profile_json, client_version, legacy_names_at FROM runners ${page ? `w WHERE w.id IN (SELECT DISTINCT runner_id FROM runner_courses WHERE repository_id = ? AND runner_id > ? ORDER BY runner_id LIMIT ?)
+                                       first_seen_at, last_seen_at, last_activity_at, reaped_at, incarnation, profile_json, withdrawn_json, client_version FROM runners ${page ? `w WHERE w.id IN (SELECT DISTINCT runner_id FROM runner_courses WHERE repository_id = ? AND runner_id > ? ORDER BY runner_id LIMIT ?)
                                        ORDER BY w.id` : 'ORDER BY hostname, id'}`, ...(page ? [page.repository, page.after, page.limit] : []));
     const ids = JSON.stringify(runners.map((r) => r.id));
     if (!runners.length) return [];
@@ -1023,7 +1055,7 @@ export class RunnerApi {
     const liveIds = JSON.stringify(runners.filter((w) => isLive(w, now)).map((w) => w.id));
     const { transcript, reports } = runnerLatest((q, ids) => this.rows(q, ids), liveIds);
     return runners.map((w) => {
-      const { lease_timeout_ms, ...roster } = w;
+      const { lease_timeout_ms, withdrawn_json, ...roster } = w;
       const id = w.id as number;
       const alive = isLive(w, now);
       const claimsList = claims.get(id) ?? [];
@@ -1038,6 +1070,7 @@ export class RunnerApi {
         profile: w.profile_json == null ? null : JSON.parse(w.profile_json as string) as Record<string, unknown>,
         alive,
         capabilities: capabilities.get(id) ?? [],
+        ...(typeof withdrawn_json === 'string' ? { withdrawn: JSON.parse(withdrawn_json) } : {}),
         courses: courses.get(id) ?? [],
         // R-BTN-4 (B-188): every claim the runner holds; `claim`, the oldest, for readers before it.
         claims: claimsList,

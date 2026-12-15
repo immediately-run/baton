@@ -66,7 +66,7 @@ export function withCore<T>(fn: (core: BatonCore) => T | Promise<T>): Promise<T>
   });
 }
 
-/** The host adapter without core's versioning or the trace recorder. */
+/** The host adapter without core's versioning. */
 export function withStore<T>(fn: (store: Store) => T): Promise<T> {
   return runInDurableObject(stub(), async (_o: Baton, state) => {
     // The test owns this storage, not the core that just initialized it.
@@ -124,7 +124,3 @@ export async function restartForTenantAlarm<T>(at: number, inspect: (store: Stor
 export function reset(): Promise<void> {
   return resetStorage();
 }
-
-/** The local host records each scenario's trace (R3-1244); the two hosts run one core, so this one
- * records none. */
-export async function writeTrace(_testPath: string, _test: string): Promise<void> {}

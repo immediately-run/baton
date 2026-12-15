@@ -21,12 +21,13 @@ const gateQuestion = { name: 'gate-question', schema: 'std:head-question@1', val
 } };
 const mergeQuestion = { name: 'merge-question', schema: 'std:owner-question@1', value: { question: 'The merge needs an owner' } };
 let git: Git;
+let admin: TestKey;
 let owner: TestKey;
 let runner: Awaited<ReturnType<typeof register>>;
 
 beforeEach(async () => {
   await setClock(T0);
-  const admin = await makeKey('ssh-ed25519', 'admin');
+  admin = await makeKey('ssh-ed25519', 'admin');
   owner = await makeKey('ssh-ed25519', 'owner');
   await setAdminKeys(admin);
   git = new Git();
@@ -49,7 +50,8 @@ beforeEach(async () => {
 });
 
 const position = async () => (await rows('SELECT station, next_leg, next_source FROM ticket_stations WHERE ticket_id = ?', 'docs:P'))[0];
-const question = async () => (await withCore((core) => core.questions.needsYou('docs')))[0];
+const heldPosition = async () => (await rows('SELECT route_station, route_leg, override_kind FROM ticket_overrides WHERE ticket_id = ?', 'docs:P'))[0];
+const question = async () => (await withCore((core) => core.questions.queuedQuestions('docs')))[0];
 async function start(leg: string, station = 'pr-open', path = PATH) {
   const prior = placed(station, path, [[leg, 'ready']]);
   git.add('P', { course_id: 'create-pr' }, prior);
@@ -88,6 +90,10 @@ it('takes the first matching output, refuses a run verdict while queued, and del
   const claim = await start('review');
   expect(await move(claim, { reached: 'reviewed', next: 'decide', outputs: [mergeQuestion, reviewQuestion] })).toMatchObject({ status: 200, json: { station: 'reviewed' } });
   expect(await position()).toEqual({ station: 'reviewed', next_leg: 'decide', next_source: 'baton' });
+  const held = { route_station: 'reviewed', route_leg: 'decide', override_kind: 'baton' };
+  expect(await heldPosition()).toEqual(held);
+  expect((await keyCall(owner, '/v1/repositories/docs/tickets/P/history', undefined, 'GET')).json.rows).toContainEqual(
+    expect.objectContaining({ kind: 'leg-finished', reached: 'reviewed', next_leg: 'decide', detail: { override_kind: 'baton' } }));
   const expected = { question_id: 'decide-1', source: 'output', text: { finding: reviewQuestion.value.finding, question: reviewQuestion.value.question }, options: [
     { id: 'fix-1', reached: 'reviewed', label: 'Keep both', recommended: false }, { id: 'fix-2', reached: 'reviewed', label: 'Keep the old name', recommended: true },
     { id: 'retest', reached: 'fixed' }, { id: 'accept', reached: 'adjudicated' },
@@ -103,8 +109,10 @@ it('takes the first matching output, refuses a run verdict while queued, and del
   } }] })).toMatchObject({ status: 200 });
   expect(await question()).toMatchObject(expected);
   expect(await rows("SELECT 1 FROM events WHERE ticket_id = ? AND kind = 'question-dropped'", 'docs:P')).toHaveLength(1);
+  expect(await heldPosition()).toEqual(held);
   expect(await answer('fix-2')).toMatchObject({ status: 200 });
   expect(await position()).toMatchObject({ station: 'reviewed', next_leg: null });
+  expect(await heldPosition()).toEqual({ route_station: null, route_leg: null, override_kind: null });
   await postStandardPlacement();
   expect(await position()).toMatchObject({ station: 'reviewed', next_leg: 'fix' });
   const fix = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:P' });
@@ -237,7 +245,11 @@ it('keeps the shipped course arrival and its owner answer through a lagging snap
   expect(await end(claim, 'pr-open')).toMatchObject({ status: 200 });
   expect(await git.refresh()).toMatchObject({ status: 200, confirmed: 1 });
   expect(await position()).toEqual({ station: 'pr-open', next_leg: 'decide', next_source: 'baton' });
+  expect(await heldPosition()).toEqual({ route_station: 'pr-open', route_leg: 'decide', override_kind: 'baton' });
+  expect(await keyCall(owner, '/v1/owner/docs/overrides/P', { expedite: true })).toMatchObject({ status: 200 });
   expect(await answer('retest')).toMatchObject({ status: 200, json: { reached: 'fixed' } });
+  expect(await heldPosition()).toEqual({ route_station: null, route_leg: null, override_kind: null });
+  expect(await rows('SELECT expedite FROM ticket_overrides WHERE ticket_id = ?', 'docs:P')).toEqual([{ expedite: 1 }]);
   expect(await git.refresh()).toMatchObject({ status: 200 });
   expect(await position()).toEqual({ station: 'fixed', next_leg: null, next_source: 'baton' });
   await postStandardPlacement();
@@ -256,4 +268,12 @@ it('keeps a Baton-queued person leg through repeated syncs without question_from
   expect(await position()).toEqual({ station: 'reviewed', next_leg: 'decide', next_source: 'baton' });
   expect(await question()).toMatchObject({ leg: 'decide', source: null });
   expect(await recommended(runner.id)).not.toContain('docs:P');
+  expect(await keyCall(admin, '/v1/admin/freeze', {})).toMatchObject({ status: 200 });
+  const seal = await keyCall(admin, '/v1/admin/seal', {});
+  expect(seal.status, JSON.stringify(seal.json)).toBe(200);
+  const exported = await keyCall(admin, '/v1/admin/export');
+  expect(exported.status).toBe(200);
+  expect(exported.json.sections.ticket_overrides).toContainEqual(expect.objectContaining({
+    ticket_id: 'docs:P', route_station: 'reviewed', route_leg: 'decide', override_kind: 'baton',
+  }));
 });

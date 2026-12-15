@@ -1,9 +1,8 @@
 // reads/repositories.ts — the two reads the shell itself needs (B-204): `GET /v1/repositories`
 // (`repo.list`), the caller's repositories with the counts the sidebar and the strip draw, and
-// `GET /v1/actions` (`actions.list`), a session's own registry entries.
+// `GET /v1/actions` (`actions.list`), the caller's own registry entries.
 import { liveRunnerSql } from '../runnerLiveness';
-import { BatonError } from '../http';
-import { actionsFor } from '../actions';
+import { listActions } from '../actions';
 import { DISCREPANCY_WINDOW_MS } from '../history';
 import { countStates, ticketRows } from '../tickets';
 import { readableRepositories, type ReadCtx, type ReadPrincipal, type ReadRoute } from './kit';
@@ -76,7 +75,12 @@ export function repositoriesAnswer(cx: ReadCtx, principal: ReadPrincipal): Repos
   const courses = new Map<string, { id: string; version: number }[]>();
   for (const c of cx.core.courses.all()) courses.set(c.repository_id, [...(courses.get(c.repository_id) ?? []), { id: c.id, version: c.version }]);
   const running = countBy(cx, `SELECT ${prefix} AS r, COUNT(*) AS n FROM claims WHERE status = 'active' GROUP BY r`);
-  const needsYou = countBy(cx, `SELECT repository_id AS r, COUNT(*) AS n FROM conditions WHERE outcome = 'open' GROUP BY repository_id`);
+  const openConditions = countBy(cx, `SELECT repository_id AS r, COUNT(*) AS n FROM conditions WHERE outcome = 'open' GROUP BY repository_id`);
+  const personQuestions = countBy(cx, `SELECT t.repository_id AS r, COUNT(*) AS n
+    FROM course_legs l JOIN tickets t ON t.repository_id = l.repository_id AND t.course_id = l.course_id
+    JOIN ticket_stations s ON s.ticket_id = t.id AND s.next_leg = l.leg
+    LEFT JOIN ticket_questions q ON q.ticket_id = t.id AND q.leg = l.leg
+    WHERE l.person = 1 AND q.answered_at IS NULL GROUP BY t.repository_id`);
   const total = countBy(cx,
     `SELECT g.repository_id AS r, COUNT(*) AS n FROM runner_grants g JOIN runners w ON w.credential_id = g.credential_id
      WHERE g.revoked_at IS NULL AND w.reaped_at IS NULL GROUP BY g.repository_id`);
@@ -98,7 +102,7 @@ export function repositoriesAnswer(cx: ReadCtx, principal: ReadPrincipal): Repos
         mode: r.cutover_at != null ? 'cut-over' as const : 'shadow' as const,
         running: running.get(r.id) ?? 0,
         ready: countStates(ticketRows(cx, r.id)).ready,
-        needs_you: needsYou.get(r.id) ?? 0,
+        needs_you: (openConditions.get(r.id) ?? 0) + (personQuestions.get(r.id) ?? 0),
         runners_alive: alive.get(r.id) ?? 0,
         runners_total: total.get(r.id) ?? 0,
         discrepancies_7d: discrepancies.get(r.id) ?? 0,
@@ -117,13 +121,13 @@ export const SHELL_READS: ReadRoute[] = [
   // `runners_alive` and the 7-day window are the clock's.
   { action: 'repo.list', clock: true, run: (cx, call) => repositoriesAnswer(cx, call.principal) },
   {
-    // R-BTN-129's "what can I do", to a session: its entries as the table holds them, minus
-    // `delegated`, with `ui` — never per target (B-204).
+    // R-BTN-129's "what can I do": entries as the table holds them, minus `delegated`.
     action: 'actions.list',
     run(cx, call) {
       const p = call.principal;
-      if (p.kind !== 'session') throw new BatonError('forbidden', 'actions.list answers a dashboard session');
-      return { actions: actionsFor(p.role, { ownsRepository: readableRepositories(cx, p).length > 0 }), session: { role: p.role } };
+      const administrator = p.role === (p.kind === 'session' ? 'administrator' : 'admin');
+      const actions = listActions(p, administrator || readableRepositories(cx, p).length > 0);
+      return { actions, session: p.kind === 'session' ? { role: p.role } : null };
     },
   },
 ];

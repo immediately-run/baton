@@ -81,6 +81,7 @@ describe('S-BTN-217: the owner CLI resolves pusher logins without storing them (
     const entries = pushersSpec('7@offline.test,deploy[bot],alice@GitLab.com,bob@tea.example.test:8443');
     await expect(resolvePushers(entries, { readSettings, fetchImpl, env: {
       GITHUB_TOKEN: 'gh-test', GITLAB_TOKEN: 'gl-test', GITEA_TOKEN: 'public-tea-test',
+      BATON_GITEA_API_URL: 'https://gate.example.test/gitea/api/v1', BATON_GITEA_TOKEN_FILE: '/unused-for-custom-host',
       BATON_GITEA_PUSHER_ORIGIN: 'https://tea.example.test:8443', BATON_GITEA_PUSHER_TOKEN: 'tea-test',
     } })).resolves.toEqual({
       previews: ['deploy[bot] → 11 on github.com', 'alice → 22 on gitlab.com', 'bob → 33 on tea.example.test:8443'],
@@ -95,6 +96,7 @@ describe('S-BTN-217: the owner CLI resolves pusher logins without storing them (
     const fetchImpl = vi.fn();
     const env = {
       GITHUB_TOKEN: 'public-test',
+      BATON_GITHUB_API_URL: 'https://gate.example.test/github/api/v3', BATON_GITHUB_TOKEN_FILE: '/unused-for-custom-host',
       BATON_GITHUB_PUSHER_ORIGIN: 'https://git.example.test', BATON_GITHUB_PUSHER_TOKEN: 'custom-test',
     };
     for (const entry of ['alice', 'alice@git.example.test:8443']) {
@@ -102,6 +104,34 @@ describe('S-BTN-217: the owner CLI resolves pusher logins without storing them (
         .rejects.toThrow(`${entry}: set BATON_GITHUB_PUSHER_ORIGIN=https://git.example.test:8443 and BATON_GITHUB_PUSHER_TOKEN to look up users on git.example.test:8443 — use id[@host]`);
     }
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('S-BTN-386: routes pusher reads, reloads the token and refuses incomplete settings', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-routed-pushers-'));
+    const file = join(dir, 'token');
+    const api = 'https://gate.example.test/github/api/v3';
+    const readSettings = async () => ({ forge: 'github', web_base: 'https://github.com/acme/docs' });
+    const fetchImpl = vi.fn(async (_url: string, _init: RequestInit) => Response.json({ login: 'alice', id: 11 }));
+    const entries = pushersSpec('alice');
+    const legacy = { GITHUB_TOKEN: 'legacy-test' };
+    try {
+      for (const route of [{ BATON_GITHUB_API_URL: api }, { BATON_GITHUB_TOKEN_FILE: file }]) {
+        await expect(resolvePushers(entries, { readSettings, fetchImpl, env: { ...legacy, ...route } }))
+          .rejects.toThrow('BATON_GITHUB_API_URL and BATON_GITHUB_TOKEN_FILE must be set together');
+      }
+      expect(fetchImpl).not.toHaveBeenCalled();
+      const route = { BATON_GITHUB_API_URL: api, BATON_GITHUB_TOKEN_FILE: file };
+      for (const [token, env] of [['first-test', { ...legacy, ...route }], ['rotated-test', route]] as const) {
+        writeFileSync(file, `${token}\n`);
+        await expect(resolvePushers(entries, { readSettings, fetchImpl, env })).resolves.toMatchObject({ pushers: [{ id: '11' }] });
+        expect(fetchImpl).toHaveBeenLastCalledWith(`${api}/users/alice`, expect.objectContaining({
+          headers: expect.objectContaining({ Authorization: `Bearer ${token}` }), redirect: 'error',
+        }));
+      }
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it.each(['alice@@github.com', 'a/b@github.com', 'alice@bad..host', 'alice@github.com:0', 'alice[team]', ''])('rejects malformed entry %j during planning', (entry) => {
@@ -126,6 +156,7 @@ describe('S-BTN-217: the owner CLI resolves pusher logins without storing them (
   it('previews before sending, refuses an unconfirmed write, and shows current logins only on readback', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-cli-pushers-'));
     const file = join(dir, 'owner.key');
+    const reverseApi = 'https://gate.example.test/github/api/v3';
     createApiKey(file);
     const events: unknown[] = [];
     const settings = { forge: 'gitea', web_base: 'https://gitea.test/acme/docs', pushers: JSON.stringify([
@@ -136,6 +167,10 @@ describe('S-BTN-217: the owner CLI resolves pusher logins without storing them (
     vi.stubEnv('BATON_HOME', undefined);
     vi.stubEnv('GITHUB_TOKEN', 'gh-test');
     vi.stubEnv('GITLAB_TOKEN', 'gl-test');
+    for (const forge of ['GITHUB', 'GITLAB', 'GITEA']) {
+      vi.stubEnv(`BATON_${forge}_API_URL`, undefined);
+      vi.stubEnv(`BATON_${forge}_TOKEN_FILE`, undefined);
+    }
     vi.stubEnv('BATON_GITEA_PUSHER_ORIGIN', 'https://gitea.test');
     vi.stubEnv('BATON_GITEA_PUSHER_TOKEN', 'tea-test');
     vi.stubEnv('BATON_GITHUB_PUSHER_ORIGIN', undefined);
@@ -143,7 +178,7 @@ describe('S-BTN-217: the owner CLI resolves pusher logins without storing them (
     const fetchImpl = vi.fn(async (url: string, init: RequestInit) => {
       if (url === 'https://api.github.com/users/alice') return Response.json({ login: 'alice', id: 11 });
       if (url === 'https://api.github.com/users/missing') return new Response(null, { status: 404 });
-      if (url === 'https://api.github.com/user/11') return Response.json({ login: 'alice-renamed', id: 11 });
+      if (url === `${reverseApi}/user/11`) return Response.json({ login: 'alice-renamed', id: 11 });
       if (url === 'https://gitlab.com/api/v4/users/22') return Response.json({ username: 'bob-renamed', id: 22 });
       if (url === 'https://gitea.test/api/v1/users/search?uid=33') return Response.json({ data: [{ login: 'carol', id: 33 }] });
       if (url === 'https://gitea.test/api/v1/users/search?uid=44') return Response.json({ data: [{ login: 'other', id: 45 }] });
@@ -169,9 +204,16 @@ describe('S-BTN-217: the owner CLI resolves pusher logins without storing them (
       expect(events).toEqual(['alice → 11 on github.com\n', { pushers: [{ host: 'github.com', id: '11' }, { host: 'gitlab.com', id: '22' }] }]);
       events.length = 0;
       fetchImpl.mockClear();
+      const reverseToken = join(dir, 'forge-token');
+      writeFileSync(reverseToken, 'reverse-test\n');
+      vi.stubEnv('BATON_GITHUB_API_URL', reverseApi);
+      vi.stubEnv('BATON_GITHUB_TOKEN_FILE', reverseToken);
       await expect(run('grants', 'docs')).resolves.toBe(0);
       expect(events).toEqual(['pusher: 11 (alice-renamed) on github.com\n', 'pusher: 22 (bob-renamed) on gitlab.com\n', 'pusher: 33 (carol) on gitea.test\n', 'pusher: 44 on gitea.test\n', 'pusher: 55 on enterprise.test\n']);
       expect(fetchImpl.mock.calls.map(([url]) => url)).not.toContain('https://enterprise.test/api/v3/user/55');
+      expect(fetchImpl).toHaveBeenCalledWith(`${reverseApi}/user/11`, expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: 'Bearer reverse-test' }), redirect: 'error',
+      }));
       expect(fetchImpl).toHaveBeenCalledTimes(5);
       expect(stdout).toHaveBeenLastCalledWith(`${JSON.stringify({ settings })}\n`);
     } finally {
@@ -303,6 +345,9 @@ describe('plan: one request per command', () => {
       if (hit?.action.effect === 'destructive') expect(p).toMatchObject({ body: { confirm: true }, confirm: { yes: true } });
     }
     expect(plan('leg', ['stop', 'docs:A'])).toMatchObject({ stopLookup: '/v1/repositories/docs/tickets/A', confirm: { yes: false } });
+    expect(plan('ticket', ['hold', 'docs:A', '--stop-holder', '--yes'])).toMatchObject({
+      path: '/v1/repositories/docs/tickets/A/overrides', body: { hold: true, stop_holder: true, confirm: true }, confirm: { yes: true },
+    });
     expect(() => plan('leg', ['stop', 'docs:A', '--admin'])).toThrow('not a flag');
     expect(() => plan('ticket', ['hold', 'docs:A', '--admin'])).toThrow('not a flag');
     expect(() => plan('repo', ['resync', 'docs', '--force'])).toThrow('not a flag');
@@ -320,7 +365,7 @@ describe('plan: one request per command', () => {
     // §12.2: retire is destructive — the plan carries the ask, and --yes answers it beforehand.
     expect(plan('admin', ['repo', 'retire', 'ops'], key)).toEqual({
       method: 'POST', path: '/v1/admin/repositories', body: { id: 'ops', retire: true, confirm: true },
-      confirm: { question: 'retire ops? everything scoped to it ends — sessions, keys, grants, claims — and its id is never registered again', yes: false },
+      confirm: { question: 'retire ops? everything scoped to it ends — sessions, keys, grants, claims — and its id stays reserved until purged', yes: false },
     });
     expect(plan('admin', ['repo', 'retire', 'ops', '--yes'], key).confirm?.yes).toBe(true);
     expect(plan('admin', ['grant', 'docs', '--key', PUB, '--hostname', 'h', '--capabilities', 'human-operator'], key).body)
@@ -365,6 +410,34 @@ describe('plan: one request per command', () => {
     expect(() => plan('admin', ['state', 'docs'], key)).toThrow('takes no further argument');
     expect(() => plan('admin', ['state', '--repository', 'docs'], key)).toThrow('not a flag');
     expect(() => plan('admin', ['repo', 'add', 'x/y'], key)).toThrow('--owner-key is required');
+  });
+
+  it('S-BTN-255: confirms sync-key removal without changing the admin repo set flags', async () => {
+    const args = ['repo', 'set', 'ops', '--remove-sync-key', 'SHA256:fixture'];
+    const request = plan('admin', args, key);
+    expect(request).toMatchObject({
+      body: { id: 'ops', sync_keys_remove: ['SHA256:fixture'], confirm: true },
+      confirm: { question: 'revoke sync keys SHA256:fixture on ops?', yes: false, terminalOnly: true },
+    });
+    expect(() => plan('admin', [...args, '--yes'], key)).toThrow('not a flag');
+    expect(plan('admin', ['repo', 'set', 'ops', '--weight', '2'], key)).toEqual({
+      method: 'POST', path: '/v1/admin/repositories', body: { id: 'ops', weight: 2 },
+    });
+    const lines: string[] = [];
+    const confirmation = request.confirm!;
+    expect(await confirmAsk(confirmation.question, confirmation.yes, { write: (line) => lines.push(line) }, {
+      isTTY: false, once: () => { throw new Error('must not prompt on a pipe'); },
+    }, true)).toBe(false);
+    expect(lines).toEqual(['baton: not confirmed — answer the prompt on a terminal\n']);
+  });
+
+  it('S-BTN-431: purge sends only the id and confirmation, with a prompt unless --yes is passed', () => {
+    expect(plan('admin', ['repo', 'purge', 'ops'])).toEqual({
+      method: 'POST', path: '/v1/admin/repositories/purge', body: { id: 'ops', confirm: true },
+      confirm: { question: expect.stringContaining('permanently deletes'), yes: false },
+    });
+    expect(plan('admin', ['repo', 'purge', 'ops', '--yes']).confirm?.yes).toBe(true);
+    expect(() => plan('admin', ['repo', 'purge'])).toThrow('repository id');
   });
 
   it('capacity set\'s confirm (R-BTN-178): the courses print, and the prompt decides', async () => {
@@ -612,7 +685,7 @@ describe('plan: one request per command', () => {
     expect(plan('admin', ['repo', 'add', 'o/r', '--sync-key', PUB, '--owner-key', PUB], key).body?.sync_keys).toEqual([{ public_key: PUB, role: 'sync' }]);
     expect(plan('admin', ['repo', 'set', 'docs', '--remote', 'git@github.com:o/r.git', '--sync-workflow', 'none', '--ci-identity', 'none', '--add-owner-key', PUB,
       '--add-sync-key', PUB, '--remove-sync-key', 'SHA256:x'], key).body).toEqual({
-      id: 'docs', remote: 'git@github.com:o/r.git', sync_workflow: null, ci_identity: null, owner_keys_add: [PUB], sync_keys_add: [{ public_key: PUB, role: 'sync' }], sync_keys_remove: ['SHA256:x'],
+      id: 'docs', remote: 'git@github.com:o/r.git', sync_workflow: null, ci_identity: null, owner_keys_add: [PUB], sync_keys_add: [{ public_key: PUB, role: 'sync' }], sync_keys_remove: ['SHA256:x'], confirm: true,
     });
     expect(() => plan('admin', ['repo', 'set', 'docs'], key)).toThrow('at least one change');
     expect(() => plan('admin', ['repo', 'set', 'docs', '--remot', 'x'], key)).toThrow('--remot: not a flag');
@@ -854,6 +927,54 @@ describe('send: signed with a key file, verified by Baton', () => {
     expect(ok.status).toBe(200);
     // The owner-key flag reads the public line from its file, as it reads an SSH public key.
     expect(plan('admin', ['repo', 'add', 'o/r', '--owner-key', `${file}.pub`]).body?.owner_keys).toEqual([line]);
+  });
+
+  it('S-BTN-126: send attaches a bearer only over HTTPS or loopback HTTP', async () => {
+    const file = join(dir, 'transport.key');
+    createApiKey(file);
+    const request = { method: 'GET', path: '/v1/actions' };
+    const transport = vi.fn(async (_url: string, _init: RequestInit) => new Response('{}'));
+    await expect(send('http://baton.example.test', request, file, transport)).rejects.toThrow('Baton bearer credentials require HTTPS');
+    expect(transport).not.toHaveBeenCalled();
+    for (const origin of ['https://baton.example.test', 'http://localhost:8787', 'http://127.0.0.1:8787', 'http://[::1]:8787']) {
+      await expect(send(origin, request, file, transport)).resolves.toMatchObject({ status: 200 });
+      expect(transport).toHaveBeenLastCalledWith(`${origin}${request.path}`, expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: expect.stringMatching(/^Bearer bak_/) }),
+      }));
+    }
+  });
+
+  it('S-BTN-100: baton help with an API key prints the server’s action list', async () => {
+    const file = join(dir, 'help.key');
+    await setAdminKeys(createApiKey(file, 'help'));
+    const batonFetch = vi.fn((url, init) => hostCall(new Request(url, init)));
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation((url, init) =>
+      String(url).startsWith('https://registry.npmjs.org/') ? Promise.resolve(new Response('{}')) : batonFetch(url, init));
+    const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    try {
+      await expect(main(['help', '-i', join(dir, 'missing'), '--url', ORIGIN])).rejects.toThrow('released CLI only');
+      await expect(main(['help', '--identity', '--dev', '--url', ORIGIN])).rejects.toThrow('released CLI only');
+      expect(batonFetch).not.toHaveBeenCalled();
+      expect(await main(['help', '-i', file, '--url', ORIGIN, '--dev'])).toBe(0);
+      expect(batonFetch).toHaveBeenCalledTimes(1);
+      expect(write.mock.calls.map(([text]) => String(text)).join('')).toContain('admin.repo.list');
+      expect(write.mock.calls.map(([text]) => String(text)).join('')).not.toContain('owner.grant.list');
+      write.mockClear();
+      expect(await main(['help', '--json', '--dev', '-i', file, '--url', ORIGIN])).toBe(0);
+      expect(JSON.parse(String(write.mock.calls[0][0])).actions).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'admin.repo.list' })]));
+      fetch.mockClear();
+      write.mockClear();
+      expect(await main(['help'])).toBe(0);
+      expect(await main(['help', 'ticket'])).toBe(0);
+      expect(write.mock.calls.map(([text]) => String(text)).join('')).toContain('baton ticket history TICKET | show TICKET');
+      write.mockClear();
+      expect(await main(['help', '--json'])).toBe(0);
+      expect(JSON.parse(String(write.mock.calls[0][0])).topics).toHaveProperty('ticket');
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      write.mockRestore();
+      fetch.mockRestore();
+    }
   });
 });
 
@@ -1251,13 +1372,13 @@ describe('baton owner policy: the CLI of §12.8 (B-145)', () => {
 
   const READ = {
     repository: 'ops', version: 4, hash: 'a'.repeat(64),
-    policy: { human_key: 'any', approvers: { members: ['owner'], trust: ['owner'], policy: ['owner'] } },
+    policy: { human_key: 'any', floors: ['independent-review'], approvers: { members: ['owner'], trust: ['owner'], policy: ['owner'] } },
     guarantees: {}, floors: [], at: 1,
   };
 
   it('policyDiff lists the knobs a file would change, key order aside', () => {
     expect(policyDiff(READ.policy, { ...READ.policy, human_key: 'hardware' })).toEqual(['human_key']);
-    expect(policyDiff(READ.policy, { human_key: 'any', approvers: { policy: ['owner'], members: ['owner'], trust: ['owner'] } })).toEqual([]);
+    expect(policyDiff(READ.policy, { human_key: 'any', floors: ['independent-review'], approvers: { policy: ['owner'], members: ['owner'], trust: ['owner'] } })).toEqual([]);
     expect(policyDiff({ ...READ.policy, outbox: { 'forge-check': { deliverers: ['courier'], trust: 'any' } } }, READ.policy)).toEqual([]);
   });
 
@@ -1288,8 +1409,8 @@ describe('baton owner policy: the CLI of §12.8 (B-145)', () => {
       await expect(run(['set', 'ops', policyFile, '--base', '4'])).resolves.toBe(0);
       await expect(run(['apply', 'ops', 'protected', '--base', '5'])).resolves.toBe(0);
       await expect(main(['owner', '-i', file, 'policy', 'apply', 'ops', 'protected', '--base', '5', '--dry-run', '--dev', '--url', ORIGIN])).resolves.toBe(0);
-      await expect(run(['floor', 'add', 'ops', 'fieldhouse', '--guarantees', 'no-runner-lands,human-gates', '--remove-by', 'owner'])).resolves.toBe(0);
-      await expect(run(['floor', 'remove', 'ops', 'fieldhouse', '--yes'])).resolves.toBe(0);
+      await expect(run(['floor', 'add', 'ops', 'control-paths-human', '--base', '4'])).resolves.toBe(0);
+      await expect(run(['floor', 'remove', 'ops', 'independent-review', '--base', '4', '--yes'])).resolves.toBe(0);
       // Round 1, findings 9 and 10: `set` without --base refuses rather than fetch-and-overwrite
       // (the compare-and-set builds on the version the operator read), and `baton owner -i KEY
       // policy show REPO` — the documented form — reaches the policy commands.
@@ -1309,16 +1430,18 @@ describe('baton owner policy: the CLI of §12.8 (B-145)', () => {
       'PUT /v1/owner/ops/policy',
       'PUT /v1/owner/ops/policy',
       'PUT /v1/owner/ops/policy',
-      'POST /v1/owner/ops/policy/floors',
-      'POST /v1/owner/ops/policy/floors',
+      'GET /v1/repositories/ops/policy',
+      'PUT /v1/owner/ops/policy',
+      'GET /v1/repositories/ops/policy',
+      'PUT /v1/owner/ops/policy',
       'GET /v1/repositories/ops/policy',
     ]);
     // The compare-and-set builds on the version the operator named, never one the CLI fetched.
     expect(requests[3].body).toEqual({ base_version: 4, policy: { ...READ.policy, human_key: 'hardware' } });
     expect(requests[4].body).toEqual({ base_version: 5, preset: 'protected' });
     expect(requests[5].body).toEqual({ base_version: 5, preset: 'protected', dry_run: true });
-    expect(requests[6].body).toEqual({ name: 'fieldhouse', guarantees: ['no-runner-lands', 'human-gates'], remove_by: 'owner' });
-    expect(requests[7].body).toEqual({ name: 'fieldhouse', remove: true, confirm: true });
+    expect(requests[7].body).toEqual({ base_version: 4, policy: { ...READ.policy, floors: ['independent-review', 'control-paths-human'] } });
+    expect(requests[9].body).toEqual({ base_version: 4, policy: { ...READ.policy, floors: [] } });
     // diff printed the one knob; show printed the read it verified the fields of.
     expect(outs.join('')).toContain('human_key');
   });
@@ -1358,8 +1481,8 @@ describe('baton owner policy: the CLI of §12.8 (B-145)', () => {
       await expect(run(['diff', policyFile])).resolves.toBe(0);
       await expect(run(['set', policyFile, '--base', '4'])).resolves.toBe(0);
       await expect(run(['apply', 'protected', '--base', '5'])).resolves.toBe(0);
-      await expect(run(['floor', 'add', 'fieldhouse', '--guarantees', 'no-runner-lands'])).resolves.toBe(0);
-      await expect(run(['floor', 'remove', 'fieldhouse', '--yes'])).resolves.toBe(0);
+      await expect(run(['floor', 'add', 'control-paths-human', '--base', '4'])).resolves.toBe(0);
+      await expect(run(['floor', 'remove', 'independent-review', '--base', '4', '--yes'])).resolves.toBe(0);
       // A named repository (two positionals) still wins over the home.
       await expect(run(['diff', 'docs', policyFile])).resolves.toBe(0);
     } finally {
@@ -1375,8 +1498,10 @@ describe('baton owner policy: the CLI of §12.8 (B-145)', () => {
       'GET /v1/repositories/ops/policy',
       'PUT /v1/owner/ops/policy',
       'PUT /v1/owner/ops/policy',
-      'POST /v1/owner/ops/policy/floors',
-      'POST /v1/owner/ops/policy/floors',
+      'GET /v1/repositories/ops/policy',
+      'PUT /v1/owner/ops/policy',
+      'GET /v1/repositories/ops/policy',
+      'PUT /v1/owner/ops/policy',
       'GET /v1/repositories/docs/policy',
     ]);
     // The one-positional `set` carried the file's policy, not a repository-shaped confusion.

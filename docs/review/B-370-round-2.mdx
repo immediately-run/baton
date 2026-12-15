@@ -1,0 +1,9 @@
+---
+title: B-370 review round 2
+description: Sync doctor and sync now resolve the same origin and OIDC audience.
+---
+
+[PR #651 review](https://github.com/immediately-run/baton/pull/651#pullrequestreview-6323401678) on
+`f1f6586b2108a4bdda9dcd02c3b96e1293c33f7d`. Verdict: **changes**.
+
+- [Sync origin and audience](https://github.com/immediately-run/baton/pull/651#discussion_r4907244439): fixed by sharing origin resolution between doctor and sync. Paired coverage checks the checkout-only origin and an explicit override with a trailing slash. Doctor only makes the diagnostic read; the sync fixture stops at the observation request.

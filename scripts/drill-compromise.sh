@@ -159,7 +159,7 @@ async function call(method, path, body) {
   const full = new URL(path, url).toString();
   const text = body === undefined ? '' : JSON.stringify(body);
   const headers = { ...signHeaders({ method, url: full, body: text, key }), 'Content-Type': 'application/json' };
-  if (secret) headers['X-Worker-Secret'] = secret;
+  if (secret) headers['X-Runner-Secret'] = secret;
   const res = await fetch(full, { method, headers, body: text === '' && method === 'GET' ? undefined : text });
   console.log(JSON.stringify({ status: res.status, json: await res.json().catch(() => ({})) }));
   if (res.status >= 400) process.exitCode = 1;
@@ -284,7 +284,7 @@ run "git -C '$WORK/home' log --since='$SINCE' --format='%h %ad %an %s' --date=is
 run "git -C '$WORK/home' log --since='$SINCE' -p -- tickets/ | grep -E '^(commit |[-+] *(id|status|tags|depends_on|repos):)' || true"
 run "$BATON admin -i '$WORK/keys/drill_admin' state | $(cat <<'EOF'
 node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);
-    console.log(JSON.stringify({discrepancies: j.discrepancies, scope: j.needs_you.scope}, null, 1))})'
+    console.log(JSON.stringify({discrepancies: j.discrepancies, scope: j.diagnostics.scope}, null, 1))})'
 EOF
 )"
 run "$BATON ticket -i '$WORK/keys/drill_owner' history home:DR-2"

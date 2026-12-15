@@ -4,13 +4,14 @@
 // can run. The test signing keys are made here, per run, and exist only in these bindings:
 // wrangler.toml has no BATON_TEST_BINDINGS, so the deployed Worker never trusts them, and a
 // local start refuses them (src/local/main.ts).
-import { configDefaults, defineConfig, type Plugin } from 'vitest/config';
+import { defineConfig, type Plugin } from 'vitest/config';
 import { JUnitReporter, type Reporter } from 'vitest/node';
 import { cloudflareTest } from '@cloudflare/vitest-plugin';
 import { exportJWK, generateKeyPair } from 'jose';
 import { createHash, generateKeyPairSync } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { resolve, dirname } from 'node:path';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { resolve, dirname, matchesGlob } from 'node:path';
+import { GATE_FILES, GATE_REPORT } from './src/defaults/gate-failures.ts';
 import { makeKey } from './test/lib/sshKeys.ts';
 import type { Config } from './src/core/ports.ts';
 import nodeTestProject from './tsconfig.test-node.json' with { type: 'json' };
@@ -102,12 +103,8 @@ const textModules: Plugin = {
 const SCRIPT_TESTS = ['scripts/**/*.test.mjs'];
 
 /** The tests only the local project runs: they need Node (the request queue, the file scan,
- *  the runner's leg child processes, the model replay). It also runs every integration scenario */
+ *  the runner's leg child processes). It also runs every integration scenario */
 const NODE_ONLY = nodeTestProject.files;
-/** `BATON_SKIP_QUINT=1` (`npm test`, what hosted CI runs) leaves out the model-drawn replay
- *  (R3-1244); test/unit/check-traces.test.ts skips its own Quint cases on the same variable.
- *  `npm run test:full` and `npm run model:full` run them. */
-const QUINT_TESTS = process.env.BATON_SKIP_QUINT === '1' ? ['test/model/replay.test.ts'] : [];
 /** R3-1258 (§15): `npm run test:load` — the envelope mix on the local host alone (G-BTN-77);
  *  the Cloudflare budgets are read on production (B-224), never from a staging run. It runs
  *  only when that script asks (`BATON_LOAD_TEST=1`), never in `npm test` or CI's suite: its
@@ -174,6 +171,24 @@ const bindings = {
  *  assertion reads this: a hung test fails later, not never. */
 const testTimeout = 30_000;
 
+const gateFailuresPath = process.env[GATE_REPORT];
+const gateFiles: string[] = JSON.parse(process.env[GATE_FILES] || '[]');
+const includeGateFiles = (patterns: string[]) => gateFiles.length
+  ? gateFiles.filter((file) => patterns.some((pattern) => matchesGlob(file, pattern))) : patterns;
+const gateReporter: Reporter = {
+  onTestRunEnd(modules, errors, reason) {
+    if (!gateFailuresPath || errors.length || reason !== 'failed' || modules.some((m) => m.errors().length)) return;
+    const failures = modules.flatMap((m) => [...m.children.allTests('failed')].flatMap((t) => {
+      const result = t.result();
+      if (result.state !== 'failed') return [];
+      const name = `${m.project.name}: ${t.fullName}`;
+      return result.errors.map((e) => ({ file: m.relativeModuleId, name,
+        fingerprint: sha(JSON.stringify([e.name, e.message?.replaceAll(import.meta.dirname, '<checkout>')])) }));
+    }));
+    if (failures.length) writeFileSync(gateFailuresPath, JSON.stringify(failures), { flag: 'wx' });
+  },
+};
+
 const reportFile = process.env.BATON_TEST_REPORT;
 // Vitest's JUnit report only enumerates test cases. Do not offer a partial verdict on a
 // run with an unhandled error as well as a reported timeout.
@@ -192,7 +207,9 @@ function gateReport(outputFile: string): Reporter {
 
 export default defineConfig({
   test: {
-    ...(reportFile ? { reporters: ['default', gateReport(reportFile)] } : {}),
+    ...(reportFile || gateFailuresPath ? { reporters: ['default',
+      ...(reportFile ? [gateReport(reportFile)] : []), ...(gateFailuresPath ? [gateReporter] : []),
+    ] } : {}),
     projects: [
       {
         // B-91: `testVars` — the same vars, no seeded owner keys, and the test Access audience
@@ -208,7 +225,7 @@ export default defineConfig({
           testTimeout,
           globalSetup: ['./test/global-setup.ts'],
           setupFiles: ['./test/setup.ts'],
-          include: ['test/**/*.test.ts'],
+          include: includeGateFiles(['test/**/*.test.ts']),
           exclude: [...NODE_ONLY, ...LOAD_TEST, 'test/ui/**', 'test/unit/local-event-archive.test.ts'],
         },
       },
@@ -221,8 +238,7 @@ export default defineConfig({
           environment: 'node',
           globalSetup: ['./test/global-setup.ts'],
           setupFiles: ['./test/setup.ts'],
-          include: ['test/integration/**/*.test.ts', 'test/unit/runner-protocol.test.ts', 'test/unit/local-event-archive.test.ts', ...(RUN_LOAD_TEST ? LOAD_TEST : []), ...NODE_ONLY, ...SCRIPT_TESTS],
-          exclude: [...configDefaults.exclude, ...QUINT_TESTS],
+          include: includeGateFiles(['test/integration/**/*.test.ts', 'test/unit/runner-protocol.test.ts', 'test/unit/local-event-archive.test.ts', ...(RUN_LOAD_TEST ? LOAD_TEST : []), ...NODE_ONLY, ...SCRIPT_TESTS]),
           provide: { localConfig: { ...testVars(wranglerVars()), ...bindings } as Config },
         },
       },
@@ -236,7 +252,7 @@ export default defineConfig({
           name: 'ui',
           testTimeout,
           environment: 'jsdom',
-          include: ['test/ui/**/*.test.{ts,tsx}'],
+          include: includeGateFiles(['test/ui/**/*.test.{ts,tsx}']),
         },
       },
     ],
