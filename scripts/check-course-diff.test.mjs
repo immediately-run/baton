@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
 import { checkCourseDiff } from './check-course-diff.mjs';
 
-it('S-BTN-439: prints the committed graph changes and requires the exact PR block, including when empty', async () => {
+it('S-BTN-447: prints the committed graph changes and requires the exact PR block, including when empty', async () => {
   const { default: cli } = await import('./baton-cli.mjs');
   const root = mkdtempSync(join(tmpdir(), 'baton-course-diff-test-'));
   const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();

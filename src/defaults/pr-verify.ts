@@ -18,7 +18,7 @@ import { githubHeadInBase } from './forges/github-facts';
 import { fromRemote, targetOf, type RegisteredTargets } from './forges/targets';
 import { branchMatches, latestHeadVerdict, matchPatterns, prRefs, siblingCiOf, ticketOwns, verdictOf, type PrFact } from './course-pr';
 import { mappedMerges } from './outside-work';
-import type { ForgeClient, OpenPrRef } from './forges/types';
+import type { OpenPrRef } from './forges/types';
 import { parseFrontmatter, resolveTicketRepo, strList } from './tickets-markdown';
 import { hostOf } from './forges/remote';
 import { forgeConnection, gitRepoUrl, publicHost } from './forges/connection.mjs';
@@ -366,19 +366,12 @@ interface MergedRead {
 }
 
 export class MultipleHomePrs extends LegError {
-  constructor(readonly repository: string, readonly prs: readonly { number: number; headRefName: string; headRefOid: string; sameRepository?: boolean }[],
-    readonly comment: (number: number, body: string) => Promise<string>) {
+  constructor(readonly repository: string, readonly prs: readonly { number: number; headRefName: string; headRefOid: string; sameRepository?: boolean }[]) {
     super('error.blocked', 'cannot choose between several mapped open PRs in the home repository');
   }
 }
 
-export async function mappedHomePr(ask: PrOpenAsk, run: PrExec): Promise<{
-  branch: string;
-  oid?: string;
-  ready?: () => Promise<void>;
-  headChecks: ForgeClient['headChecks'];
-  comment: (body: string) => Promise<string>;
-} | null | undefined> {
+export async function mappedHomePr(ask: PrOpenAsk, run: PrExec) {
   let target = targetOf(ask);
   if (!ask.forge_home) {
     let remote: string;
@@ -390,11 +383,14 @@ export async function mappedHomePr(ask: PrOpenAsk, run: PrExec): Promise<{
   const forge = forgeClient(target, { run, checkout: ask.checkout });
   const prs = (await forge.listOpenPrs())
     .filter((pr) => owns(ask, target.path, null, pr));
-  if (prs.length > 1) throw new MultipleHomePrs(target.path, prs, (number, body) => forge.comment(number, body));
+  if (prs.length > 1) throw new MultipleHomePrs(target.path, prs);
   if (!prs.length) return null; // Forge answered: do not fall back to stale matching refs.
   if (prs[0].sameRepository !== true) throw new LegError('error.blocked', `mapped PR #${prs[0].number} does not have its head in the home repository`);
   const [pr] = prs;
-  return { branch: pr.headRefName, oid: pr.headRefOid, headChecks: forge.headChecks, comment: (body) => forge.comment(pr.number, body),
+  return { branch: pr.headRefName, oid: pr.headRefOid, base: pr.baseRefName, defaultBranch: forge.defaultBranch,
+    headChecks: forge.headChecks,
+    comment: (body: string) => forge.comment(pr.number, body),
+    ci: async () => siblingCiOf([{ checks: await forge.headChecks(pr.headRefOid) }]),
     ...(pr.draft ? { ready: () => forge.ready(pr) } : {}) };
 }
 

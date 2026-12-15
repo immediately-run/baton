@@ -1,0 +1,17 @@
+---
+title: B-427 review round 4
+description: Findings and disposition for the fourth review of the create-pr test gate change.
+---
+
+Reviewed head: `bad9097427f5870e4d836cdbfcd3da611d65baec`.
+[Forge review](https://github.com/immediately-run/baton/pull/699#pullrequestreview-6335236672).
+Verdict: changes requested.
+
+- [Blocking: no automatic landing for an approved, green home PR](https://github.com/immediately-run/baton/pull/699#discussion_r4916697739).
+  The stub checks the tree against the recorded gate and fast-forwards the tested default tip.
+  S-BTN-439 checks the landed tree, both parents, and refusal when the base moves at push.
+- [Blocking: an exact-head waiver bypassed the pre-merge gate](https://github.com/immediately-run/baton/pull/699#discussion_r4916697755).
+  The matching waiver still admits first review but is neither offered nor honored before merge.
+- [Blocking: generated course drift](https://github.com/immediately-run/baton/pull/699#discussion_r4916697761).
+  The leg cannot regenerate checked-in bundles. The owner ships the generated bundle separately;
+  the forge integration tests generate and run a temporary course from this PR's source.

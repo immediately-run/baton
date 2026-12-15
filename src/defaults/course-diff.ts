@@ -1,4 +1,4 @@
-// B-611 (S-BTN-439): compare the runner-facing graph, not its storage or formatting.
+// B-611 (S-BTN-447): compare the runner-facing graph, not its storage or formatting.
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

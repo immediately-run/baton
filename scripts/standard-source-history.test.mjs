@@ -279,7 +279,7 @@ function fakeForge(repo, associations = {}) {
   return { url, log, env };
 }
 
-it('S-BTN-105 / S-BTN-439: refresh opens and updates one PR with a description that passes CI', async () => {
+it('S-BTN-105 / S-BTN-447: refresh opens and updates one PR with a description that passes CI', async () => {
   const repo = fixture();
   try {
     const updateMain = (text, pr) => {

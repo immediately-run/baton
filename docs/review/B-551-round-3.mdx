@@ -1,0 +1,13 @@
+---
+title: B-551 review round 3
+description: Migration registry conflict with the default branch.
+---
+
+[Round 3](https://github.com/immediately-run/baton/pull/797#pullrequestreview-6282951540)
+reviewed `580b1a730861c0dd10c1c64872fa0c9071d44733`. Verdict:
+[changes](https://github.com/immediately-run/baton/pull/797#issuecomment-7591206873).
+
+- [Blocking: The PR conflicts with the default branch](https://github.com/immediately-run/baton/pull/797#discussion_r4874827797).
+  Resolved in the merge of `7854f095b`: the registry imports and registers both `0187`
+  (arena capability types) and `0188` (retire policy pins). Neither SQL migration changed.
+  The migration ledger tracks each ID, so a database already on main can still apply `0187`.

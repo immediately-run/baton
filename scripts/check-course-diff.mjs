@@ -1,4 +1,4 @@
-// S-BTN-439: CI computes the block itself; the PR description is only evidence to compare.
+// S-BTN-447: CI computes the block itself; the PR description is only evidence to compare.
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';

@@ -2,6 +2,7 @@
 // already served: ./repository.ts): `GET …/courses` (`repo.courses`), each course of the
 // repository as last accepted, and `GET …/schemas` (`repo.schemas`), the registry's schemas by
 // id for the dashboard's `View` (R-BTN-112's `ui` renderer needs the schema to draw a value).
+import { arenaCapabilityTypes } from '../executorCaps';
 import { BatonError } from '../http';
 import type { CourseViolation } from '../course';
 import type { ReadRoute } from './kit';
@@ -44,7 +45,9 @@ export const COURSE_READS: ReadRoute[] = [
         courses.push({ id, version: null, file: null, capability_types: {}, roles: {}, min_runner_version: null, intake: null, queues: [], refused });
       }
       courses.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-      return { courses };
+      // B-551: the arena's own declaration beside the courses': the last accepted, null until one
+      // ever was (dropping it from `.baton/baton.json` does not clear it, B-642).
+      return { capability_types: arenaCapabilityTypes(cx.core.store, repo), courses };
     },
   },
   {

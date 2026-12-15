@@ -1,14 +1,9 @@
 ---
-title: "S-BTN-439 a course change shows its resolved difference"
-description: "The CLI compares the resolved courses at two commits. CI requires the computed diff in the PR description, and the merge leg quotes it when handing the PR to a person."
+title: "S-BTN-439 first-review and pre-merge gates"
+description: "implement queues run-tests before review."
 section: "§5"
-order: 440
+order: 405
 ---
-Between two commits, report an added capability and a changed review bound, but print nothing
-for equivalent resolved courses. A PR changing `.baton/` fails the description check without the
-exact computed block, even if the block is empty. The merge leg leaves the control change open
-for a person to land and quotes the difference it computed from the tested candidate. The
-bounded claim detail preserves the complete comment URL if it fits or identifies the comment
-on the home PR without truncating the reference.
+`implement` queues `run-tests` before review. A fix goes to review after CI without another test gate. Review approval or an owner's merge answer queues the pre-merge gate. A green run permits the stub to fast-forward the tested default tip to a merge commit with the tested tree and the recorded PR tip as its second parent; a red run queues fix without spending a review round. A missing record, a newer PR push seen before the write or a changed base refuses merge. If the base moves after the gate base read, the push is rejected even if the new tip is already an ancestor of the candidate. The stub retries a known forge server error with the same candidate and tested-base lease; a branch protection refusal blocks without retrying. A matching exact-head waiver can admit first review but cannot admit merge.
 
-**Rules:** R-BTN-134
+**Rules:** R-BTN-131
