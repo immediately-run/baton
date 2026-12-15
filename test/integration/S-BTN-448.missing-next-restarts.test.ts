@@ -30,7 +30,7 @@ async function setup(person = false) {
   return { owner, git, read, resolve };
 }
 
-it('S-BTN-441 suspends a stale-board arrival, keeps ends closed, and queues fix on the owner answer', async () => {
+it('S-BTN-448 suspends a stale-board arrival, keeps ends closed, and queues fix on the owner answer', async () => {
   const { owner, git, read, resolve } = await setup();
   const prior = placed('pr-open', [...path, ['probe', 'pr-open']], [['review', 'ready']]);
   git.add('STUCK', {}, prior).add('END', {}, merged).add('WAITER', { depends_at: [{ ticket: 'STUCK', reached: ['merged'] }] });
@@ -74,7 +74,7 @@ it('S-BTN-441 suspends a stale-board arrival, keeps ends closed, and queues fix 
   expect((await read('/tickets/WAITER')).json).toMatchObject({ state: 'blocked', stuck_on: [] });
 });
 
-it('S-BTN-441 queues a person with a question or parks without re-raising on sync', async () => {
+it('S-BTN-448 queues a person with a question or parks without re-raising on sync', async () => {
   const { git, read, resolve } = await setup(true);
   const missing = placed('reviewed', reviewed, []);
   git.add('ASK', {}, missing).add('PARK', {}, missing);

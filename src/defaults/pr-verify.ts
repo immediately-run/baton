@@ -18,7 +18,7 @@ import { githubHeadInBase } from './forges/github-facts';
 import { fromRemote, targetOf, type RegisteredTargets } from './forges/targets';
 import { branchMatches, latestHeadVerdict, matchPatterns, prRefs, siblingCiOf, ticketOwns, verdictOf, type PrFact } from './course-pr';
 import { mappedMerges } from './outside-work';
-import type { OpenPrRef } from './forges/types';
+import type { ForgeClient, OpenPrRef } from './forges/types';
 import { parseFrontmatter, resolveTicketRepo, strList } from './tickets-markdown';
 import { hostOf } from './forges/remote';
 import { verificationCause } from './verification-cause';
@@ -359,7 +359,7 @@ export class MultipleHomePrs extends LegError {
   }
 }
 
-export async function mappedHomePr(ask: PrOpenAsk, run: PrExec): Promise<{ branch: string; oid?: string; ready?: () => Promise<void> } | null | undefined> {
+export async function mappedHomePr(ask: PrOpenAsk, run: PrExec): Promise<{ branch: string; oid?: string; ready?: () => Promise<void>; headChecks: ForgeClient['headChecks'] } | null | undefined> {
   let target = targetOf(ask);
   if (!ask.forge_home) {
     let remote: string;
@@ -375,10 +375,10 @@ export async function mappedHomePr(ask: PrOpenAsk, run: PrExec): Promise<{ branc
   if (!prs.length) return null; // Forge answered: do not fall back to stale matching refs.
   if (prs[0].sameRepository !== true) throw new LegError('error.blocked', `mapped PR #${prs[0].number} does not have its head in the home repository`);
   const [pr] = prs;
-  return { branch: pr.headRefName, oid: pr.headRefOid, ...(pr.draft ? { ready: () => forge.ready(pr) } : {}) };
+  return { branch: pr.headRefName, oid: pr.headRefOid, headChecks: forge.headChecks, ...(pr.draft ? { ready: () => forge.ready(pr) } : {}) };
 }
 
-async function mappedSiblingPrs(ask: PrOpenAsk, run: PrExec) {
+async function mappedSiblingPrs(ask: PrOpenAsk, run: PrExec, verifyIdentity = false) {
   const home = ask.forge_home?.path ?? originSlug(run, ask.checkout);
   const siblings = [...new Set((ask.repositories ?? []).map((repo) => repo.toLowerCase()))].filter((repo) => repo !== home?.toLowerCase());
   const mapped = [];
@@ -386,6 +386,8 @@ async function mappedSiblingPrs(ask: PrOpenAsk, run: PrExec) {
     const target = ask.forge_home ? targetOf(ask, repo) : legacySibling(repo);
     if (!target) continue; // Outside the effective forge repository registry.
     const forge = forgeClient(target, { run, checkout: ask.checkout });
+    const entry = ask.forge_repositories?.find((r) => r.path.toLowerCase() === repo);
+    if (verifyIdentity && entry) await forge.verifyRepository(entry);
     for (const pr of await forge.listOpenPrs()) {
       if (owns(ask, home, repo, pr)) mapped.push({ forge, pr, repo });
     }
@@ -399,6 +401,22 @@ async function mappedSiblingPrs(ask: PrOpenAsk, run: PrExec) {
     const target = fromRemote(remote, true);
     return target ? fromRemote(`${new URL(target.webBase).origin}/${repo}`, true) : null;
   }
+}
+
+/** S-BTN-385: a sibling fix must move an already mapped PR, not open a different one. */
+export async function redSiblingPushCheck(ask: PrOpenAsk, run: PrExec): Promise<() => Promise<boolean>> {
+  const before = (await mappedSiblingPrs(ask, run, true)).filter(({ pr }) =>
+    pr.sameRepository === true && /^[0-9a-f]{40}$/.test(pr.headRefOid));
+  const red = (await Promise.all(before.map(async (mapped) =>
+    siblingCiOf([{ checks: await mapped.forge.headChecks(mapped.pr.headRefOid) }]) === 'red' ? mapped : null)))
+    .filter((mapped) => mapped !== null);
+  return async () => {
+    if (!red.length) return false;
+    const after = await mappedSiblingPrs(ask, run, true);
+    return red.some(({ repo, pr }) => after.some((next) => next.repo === repo && next.pr.number === pr.number
+      && next.pr.sameRepository === true && next.pr.headRefName === pr.headRefName
+      && /^[0-9a-f]{40}$/.test(next.pr.headRefOid) && next.pr.headRefOid !== pr.headRefOid));
+  };
 }
 
 type SiblingPrs = Awaited<ReturnType<typeof mappedSiblingPrs>>;

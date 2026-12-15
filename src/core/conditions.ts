@@ -594,30 +594,22 @@ export class Conditions {
    * polls with `type=interact` (R-BTN-195), serving each entry once by its own record.
    */
   list(repo: string, q: { open?: boolean; person?: boolean; type?: string; ticket?: string; cursor?: string }, disclose = false): { conditions: ConditionEntry[]; cursor: string | null } {
-    const where: string[] = ['repository_id = ?'];
-    const params: unknown[] = [repo];
-    if (q.open || q.person) where.push(`outcome = 'open'`);
-    if (q.person) where.push(PERSON_FLOOR);
-    if (q.type != null) {
-      if (!/^[a-z][a-z0-9.-]*$/.test(q.type)) throw new BatonError('invalid-params', 'type: a condition type prefix');
-      where.push('(type = ? OR type LIKE ?)');
-      params.push(q.type, `${q.type}.%`);
-    }
-    if (q.ticket != null) {
-      where.push('ticket_id = ?');
-      params.push(repositoryOf(q.ticket) === repo ? q.ticket : `${repo}:${q.ticket}`);
-    }
+    const type = q.type ?? null;
+    if (type !== null && !/^[a-z][a-z0-9.-]*$/.test(type)) throw new BatonError('invalid-params', 'type: a condition type prefix');
+    const ticket = q.ticket == null ? null : repositoryOf(q.ticket) === repo ? q.ticket : `${repo}:${q.ticket}`;
     let after = 0;
     if (q.cursor != null) {
       const n = Number(q.cursor);
       if (!Number.isInteger(n) || n < 0) throw new BatonError('invalid-params', 'cursor: the previous page\'s');
       after = n;
     }
-    where.push('id > ?');
-    params.push(after);
     const rows = this.rows<ConditionRow & { id: number }>(
       `SELECT id, repository_id, ticket_id, run_id, leg, type, disposition, severity, url, restarts_json, default_restart, raised_at, outcome, reraised, detail_json, ref, unranked_json
-       FROM conditions WHERE ${where.join(' AND ')} ORDER BY id LIMIT ${CONDITIONS_PAGE_MAX + 1}`, ...params);
+       FROM conditions WHERE repository_id = ? AND id > ?
+         AND (? = 0 OR outcome = 'open') AND (? = 0 OR ${PERSON_FLOOR})
+         AND (? IS NULL OR type = ? OR type LIKE ?) AND (? IS NULL OR ticket_id = ?)
+       ORDER BY id LIMIT ?`, repo, after, q.open || q.person ? 1 : 0, q.person ? 1 : 0,
+      type, type, type === null ? null : `${type}.%`, ticket, ticket, CONDITIONS_PAGE_MAX + 1);
     const page = rows.slice(0, CONDITIONS_PAGE_MAX).map((r) => this.entry(r, disclose));
     return { conditions: page, cursor: rows.length > CONDITIONS_PAGE_MAX ? String(page[page.length - 1].condition_id) : null };
   }
