@@ -679,7 +679,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
 
 ### 8.4 Where and how a leg runs
 
-- **R-BTN-143 (a runner runs only code the default branch holds).** `status: built B-606` `status: partly B-46 B-57` Before reading any file at
+- **R-BTN-143 (a runner runs only code the default branch holds).** `status: partly B-46 B-57` Before reading any file at
   the recorded `snapshot_sha`, `baton leg replay` checks `git merge-base --is-ancestor <snapshot_sha>
   refs/baton/<repository>/default`, its own ref of the **registered** default branch Baton
   names, not a branch selected by the checkout. On failure it makes one bounded fetch
@@ -711,7 +711,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     and their installed dependencies load from, gated by `runner:leg-trees` — with scripts in
     TypeScript and the leg module `@immediately-run/baton/leg`, are not built
     ([proposal](../proposals/checks-and-executors.md)).
-- **R-BTN-144 (a leg's environment, and the one list of what is masked).** `status: built B-606` `status: partly B-46 B-504`
+- **R-BTN-144 (a leg's environment, and the one list of what is masked).** `status: partly B-46 B-504`
   - **The runner's own credentials.** The reference runner captures `BATON_KEY`,
     `BATON_KEY_FILE` and `BATON_TOKEN` for its own requests and removes them from its environment
     before starting children. Neither leg sessions nor host checks inherit them. Removing a key
