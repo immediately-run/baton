@@ -1045,3 +1045,19 @@ Evidence: at 08:07 UTC a cloud session answered `depend` on eight open `baton.de
 **A `depend` that Baton refuses is not answered by trying another verb: `go-on` and `park` mean something else, so the question stays open until the cause is found.** The check (`Conditions.resolve` in `src/core/conditions.ts`) compares the condition's target with the ticket row's stored `depends_on`; this session's credential cannot read that row, so the cause is not known. Two guesses, neither checked: the stored list is older than the file because the row was last written at the ticket's own snapshot commit, or the stored ids and the condition's target differ in form.
 
 What changed: nothing. The eight questions are still open and the owner was told. Also learned the same day: the hand-merge check list on the handover page still names `npm run model:links`, a script that no longer exists (the model was retired, B-271), so it exits 1 for that reason alone; what `npm test` runs after vitest is `npm run check:static`.
+
+## 2026-12-15 — A hand landing can cost a draft's test run, not only a merge leg's
+
+Evidence: on 2026-12-15 a cloud session checked Baton's board for a merge leg before each hand merge and found none. vltava2's supervisor pointed out at 11:11 UTC that a draft pull request's `run-tests` also fails at its end when `main` moved while it tested ("the default branch moved while testing; retest before marking the draft ready"); B-611 had lost 40 minutes that way at 09:21, five minutes after the session's own #918 landed while vltava2 held that run. The session's #929 at 10:55 probably cost B-425's run on bering, and its #925 at 11:12 knowingly cost B-603's on vltava2 ([interventions, 2026-12-15 10:55 and 11:12](interventions.mdx)).
+
+**Before a hand landing, read every held ticket's leg and whether its pull request is a draft: a `merge` leg and a draft's `run-tests` each lose about 40 minutes when `main` moves. Say which run a landing will cost, and land between runs where nothing more urgent depends on it.** `GET /v1/repositories/<id>/board` lists the holders and each ticket's read gives `claim.leg` and `claim.claimed_at`, which is enough to see when a run started.
+
+What changed: the session checks both before a landing and names the cost to both supervisors. Also learned the same day: a pull request that changes only `tickets/` skips the suite in CI and is green in about a minute, while one that also touches `docs/` runs all of it, so ticket filings are worth keeping in their own pull request.
+
+## 2026-12-15 — The refused `depend`, explained: a check reads a field the sync now always empties
+
+Evidence: the entry above this day's (`depend` refused on eight dependency questions) left the cause open. It is in [interventions, 2026-12-15 14:25](interventions.mdx): B-442's check reads the ticket row's `depends_on`, and since B-436 the sync of a Markdown source posts `depends_on: []` and carries each prerequisite as `depends_at`. A copy of the B-442 test posting that shape fails with the production refusal.
+
+**When Baton refuses an answer the record seems to support, read what the sync posts, not what the ticket file says: the stored row is the sync's payload, and a later change can stop filling a field an earlier check still reads.** The committed test stayed green because it posts a shape the sync no longer produces, so a test of an owner's answer should build its post with the sync's own code.
+
+What changed: nothing in the code; no ticket yet. Neither guess in the earlier entry was right.
