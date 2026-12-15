@@ -263,9 +263,15 @@ export class Stations {
   private renamePosition(id: string, g: Graph, stored: string): string {
     const station = resolveStation(g, stored) ?? stored;
     if (station !== stored) {
+      this.exec('UPDATE ticket_overrides SET route_station = ? WHERE ticket_id = ? AND route_station = ?', station, id, stored);
       this.exec('UPDATE ticket_stations SET station = ?, to_end = ? WHERE ticket_id = ?', station, g.toEnd.get(station) ?? 0, id);
     }
     return station;
+  }
+
+  private renameQueuedLeg(id: string, from: string, leg: string) {
+    this.exec('UPDATE ticket_overrides SET route_leg = ? WHERE ticket_id = ? AND route_leg = ?', leg, id, from);
+    this.exec('UPDATE ticket_stations SET next_leg = ? WHERE ticket_id = ?', leg, id);
   }
 
   /**
@@ -286,7 +292,7 @@ export class Stations {
            AND NOT EXISTS (SELECT 1 FROM tickets t WHERE t.id = s.ticket_id)`, repo, course)) {
         this.renamePosition(t.ticket_id, g, t.station);
         const leg = t.next_leg == null ? null : resolveLeg(g, t.next_leg) ?? t.next_leg;
-        if (leg !== t.next_leg) this.exec('UPDATE ticket_stations SET next_leg = ? WHERE ticket_id = ?', leg, t.ticket_id);
+        if (leg != null && t.next_leg != null && leg !== t.next_leg) this.renameQueuedLeg(t.ticket_id, t.next_leg, leg);
       }
     }
     // Carry the failed leg through renames both during the hold and after the alarm lifts it.
@@ -359,7 +365,7 @@ export class Stations {
       }
       const leg = resolveLeg(g, t.next_leg) ?? t.next_leg;
       if (leg !== t.next_leg) {
-        this.exec('UPDATE ticket_stations SET next_leg = ? WHERE ticket_id = ?', leg, t.id);
+        this.renameQueuedLeg(t.id, t.next_leg, leg);
         this.exec('UPDATE ticket_next_legs SET leg = ? WHERE ticket_id = ? AND leg = ?', leg, t.id, t.next_leg);
       }
       if (!leaves(g, leg, station)) this.courseChanged(t.id, leg, this.c.now());
@@ -391,7 +397,7 @@ export class Stations {
     }
     if (queued != null) {
       const leg = resolveLeg(g, queued) ?? queued;
-      if (leg !== queued) this.exec('UPDATE ticket_stations SET next_leg = ? WHERE ticket_id = ?', leg, id);
+      if (leg !== queued) this.renameQueuedLeg(id, queued, leg);
       if (!leaves(g, leg, station)) this.courseChanged(id, leg, at);
     }
   }
