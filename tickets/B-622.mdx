@@ -1,67 +1,56 @@
 ---
 id: B-622
 status: available
-topics: [baton, runner]
+topics: [baton, forge]
 owns: {}
 prs: []
 tags: [roadmap-item]
-title: B-622 — A runner behind the arena's target pin drains itself, and the dashboard shows the rollout
+title: B-622 — The sync retries a GitHub 5xx, timeout or truncated answer within the run
 depends_on: []
 project: baton
-description: "Every course or runner-code change reaches the factory through a hand loop the log repeats about thirty times: drain, land in order, re-pin CLI, executor and course, restart, verify. The arena records a target pin as an owner setting; a runner whose stated pins differ drains at its next claim boundary, and the dashboard shows each runner against the target."
+description: Three syncs were rerun by hand on 2026-12-01 for GitHub GraphQL 502 and 504 answers. A forge read that answers 5xx, times out or returns a body that does not parse is retried at most twice within the run's budget, and a GraphQL batch that still fails is read over REST before the run fails.
 repos: [baton]
 ---
 
 **Brief:** the owner, 2026-12-15, in a Claude Code cloud session, said yes to drafting tickets for the gaps an investigation of `docs/interventions.mdx` found with no ticket. The form below is the session's proposal and the owner's to confirm.
 
-**Spec:** [BATON_SPEC §8.3](../spec/BATON_SPEC/08-runners.md#sec-8-3) (the runner: *Restart requested*, *The CLI says what it is*, [R-BTN-107](../spec/BATON_SPEC/08-runners.md#sec-8-3)).
+**Spec:** [BATON_SPEC §4.3](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-3) ([R-BTN-11](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-3), the sync run), [BATON_SPEC §3.3](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-3) ([R-BTN-94](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-3), triggering a sync).
 
 **Depends on:** none.
 
-**Related:** B-583 (a runner runs a pinned course), B-542 (wind-down after named tickets), B-477 to B-479 (who speaks what), B-370 (`baton doctor`), fieldhouse FLDH-24 (the host reconciler).
+**Related:** B-318 (a sync after a failed one), B-269 (GitHub facts over REST), B-517 (the sync's GraphQL documents), B-489 and B-490 (socket retry).
 
 ### Why
 
-The log repeats one operator loop about thirty times, from the 2026-11-21 13:58 entry (bering's executor re-pinned twice, "a runbook command that does the drain, re-pin and restart as one step, verifying the digest; *no ticket yet*") to the 2026-12-14 11:30 revert of #714. Each time a person drains the runners, lands the changes in order, moves the CLI, executor and course pins, restarts, and checks what each runner now runs. B-583 makes every course change wait for a pin move, so this loop is now the only way a course change reaches a runner. Until it is one operation, B-583 trades a correctness problem for toil, and a runner on an old pin keeps claiming legs whose instructions have moved on.
-
-Today `--restart-when-behind` drains only when the CLI checkout is behind its own tracking branch, and the heartbeat's `cli` statement is reported but never compared with anything.
+On 2026-12-01 a supervisor reran the sync by hand three times for GitHub server errors: the 14:01 entry (GraphQL 502), the 14:53 entry (GraphQL 504, "the second such failure today") and the 17:47 entry (GraphQL 502, "a third GraphQL 5xx today"). Each time a merged PR's ticket read `awaiting-sync` and no later push was due. Those entries name the fix: "a sync retries a transient GitHub 5xx itself". B-318 later made a failed sync trigger another, which recovers at the cost of a whole run's delay; B-269 moved the facts to REST, and B-517 brought GraphQL back for PR detail. In `src/defaults/forges/github-facts.ts`, `graphql()` falls back to REST only for a 4xx refusal; a 5xx, a timeout or an answer that is not whole JSON throws and fails the run.
 
 ### What to build
 
-1. The arena records a target runner pin: CLI commit, executor digest and course commit. Setting it is an owner setting (R-BTN-66), never a ticket's or a leg's.
-2. Every heartbeat already states the CLI; it also states the executor digest and the course commit it runs. Baton compares the three with the target.
-3. A runner behind the target takes the graceful drain path at its next claim boundary (exit 75), as `--restart-when-behind` does today, whatever its branch says.
-4. The dashboard and `baton runners` show the rollout: each runner's pins against the target, draining, gone, or current.
-5. A runner that comes back still behind the target after a restart raises a condition naming the pin that did not move, instead of claiming.
-
-### What not to do
-
-- Baton moves no pin on a host and restarts nothing: updating the CLI, choosing the executor pin and launching a process stay the host's (§8.3). On Fieldhouse hosts that is FLDH-24.
-- Do not gate claims on the CLI statement alone; the course commit is what changed under the #714 revert.
+1. A forge read that answers 500, 502, 503 or 504, times out, or returns a body that does not parse is retried in the run, at most twice, after a short jittered delay, each retry spent from the host's request budget.
+2. A GraphQL detail batch that still fails after its retries is read over REST for that batch, as a refused `/graphql` is today; the run fails only when the REST read fails too.
+3. The run's log names each retry with its status and the request, so a pattern of server errors stays visible.
+4. A 429 or a rate-limit answer keeps today's handling: no extra retry.
 
 ### Trust
 
-The target is an owner setting: only an owner credential sets it, and its change is logged. A runner's pin statement is its own claim; Baton uses it only to tell that runner to drain, never to admit a claim it would otherwise refuse.
+No new input. Retries resend the same fixed documents (B-517) with the same checked variables; nothing new reaches GitHub.
 
 ### Invariants
 
-- R-BTN-107: the runner still runs only the executor it is pinned to.
-- B-583: a course still reaches a runner only through its pin.
-- R-BTN-119: Baton kills nothing; it asks the runner.
+- B-517: only a document from `src/shared/githubSyncQueries.mjs` is sent.
+- R-BTN-11: a run that cannot read its facts still fails, and the board keeps its last good snapshot.
+- The host's request budget is never exceeded.
 
 ### Exit criteria
 
-- [ ] A test: a runner whose course commit differs from the target drains at its next claim boundary with no claims held and exits 75.
-- [ ] A test: a runner that matches the target keeps claiming; one with no target set behaves as today.
-- [ ] A test: a runner that heartbeats behind the target after a restart raises the condition and is offered no leg.
-- [ ] The dashboard shows each runner's pins against the target.
+- [ ] A test: a GraphQL 502 then a 200 gives a sync that succeeds, with one retry logged.
+- [ ] A test: three GraphQL 504s on one batch read that batch over REST, and the run succeeds.
+- [ ] A test: a truncated JSON body is retried like a 5xx.
+- [ ] A test: a 429 is not retried by this rule.
 - [ ] A scenario names the change (R-BTN-31), and `npm test` is green.
 
-
-**Not needed:** B-484 — the target pin is an owner setting; no roster is read.
-
-**Not needed:** B-9 — Baton kills nothing; the runner drains at a claim boundary with no claims held.
+**Not needed:** B-559 — the retry is inside one sync run, whoever starts it, a dispatch or a runner answering the want.
 
 ## Status
 
-_filed 2026-12-15. The id is the next free number by the scan: this session has no key for `tickets next`._
+_filed 2026-12-15. The id is Baton's, from `tickets next`._

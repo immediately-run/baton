@@ -1,56 +1,75 @@
 ---
 id: B-620
 status: available
-topics: [baton, forge]
+topics: [baton, courses]
 owns: {}
 prs: []
 tags: [roadmap-item]
-title: B-620 — The sync retries a GitHub 5xx, timeout or truncated answer within the run
+title: "B-620 — Finishing work ranks before new work: to_end counts the legs a runner claims"
 depends_on: []
 project: baton
-description: Three syncs were rerun by hand on 2026-12-01 for GitHub GraphQL 502 and 504 answers. A forge read that answers 5xx, times out or returns a body that does not parse is retried at most twice within the run's budget, and a GraphQL batch that still fails is read over REST before the run fails.
+description: to_end is 1 at every non-end create-pr station because the by-hand fact legs and the merged outcome reach an end from anywhere, so the default order never prefers finishing work and approved PRs wait behind hundreds of implements. to_end counts the legs a runner claims, and the course check warns when it orders nothing.
 repos: [baton]
 ---
 
 **Brief:** the owner, 2026-12-15, in a Claude Code cloud session, said yes to drafting tickets for the gaps an investigation of `docs/interventions.mdx` found with no ticket. The form below is the session's proposal and the owner's to confirm.
 
-**Spec:** [BATON_SPEC §4.3](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-3) ([R-BTN-11](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-3), the sync run), [BATON_SPEC §3.3](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-3) ([R-BTN-94](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-3), triggering a sync).
+**Spec:** [BATON_SPEC §6.6](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6) (the default order, [R-BTN-12](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6)), [BATON_SPEC §5.2](../spec/BATON_SPEC/05-courses.md#sec-5-2) ([R-BTN-69](../spec/BATON_SPEC/05-courses.md#sec-5-2), `to_end`), [BATON_SPEC §5.4](../spec/BATON_SPEC/05-courses.md#sec-5-4) ([R-BTN-79](../spec/BATON_SPEC/05-courses.md#sec-5-4), `max_queue`).
 
 **Depends on:** none.
 
-**Related:** B-318 (a sync after a failed one), B-269 (GitHub facts over REST), B-517 (the sync's GraphQL documents), B-489 and B-490 (socket retry).
+**Related:** B-607 (one landing at a time), B-598 (the finishing legs' `max_queue`), B-542 (wind-down expedites named tickets).
 
 ### Why
 
-On 2026-12-01 a supervisor reran the sync by hand three times for GitHub server errors: the 14:01 entry (GraphQL 502), the 14:53 entry (GraphQL 504, "the second such failure today") and the 17:47 entry (GraphQL 502, "a third GraphQL 5xx today"). Each time a merged PR's ticket read `awaiting-sync` and no later push was due. Those entries name the fix: "a sync retries a transient GitHub 5xx itself". B-318 later made a failed sync trigger another, which recovers at the cost of a whole run's delay; B-269 moved the facts to REST, and B-517 brought GraphQL back for PR detail. In `src/defaults/forges/github-facts.ts`, `graphql()` falls back to REST only for a 4xx refusal; a 5xx, a timeout or an answer that is not whole JSON throws and fails the run.
+The default order puts fewer legs to an end (`to_end`) before rank, so that a ticket near its end goes first. `graphOf` counts `to_end` over every outcome of every leg, the by-hand fact legs included. In create-pr version 7, `merged-by-hand` leads from every non-end station to `merged`, and `run-tests` and `fix` list `merged` as an outcome, so `to_end` is 1 at `filed`, `pr-open`, `fixed`, `reviewed` and `adjudicated` alike. The key never prefers finishing work, and rank decides alone.
+
+The log shows what follows. The 2026-12-13 08:25 entry found 179 implement legs queued with every `max_queue` null and ready merge legs ranked as low as 1346. The 2026-12-14 11:00 entry worked down eleven stalled PRs by hand. In the seven days to 2026-12-15, 186 implement legs were queued for two live runners, implement failed 52% of its runs, and 166 of 733 claim ends (23%) were `main` moving under a PR that had waited.
 
 ### What to build
 
-1. A forge read that answers 500, 502, 503 or 504, times out, or returns a body that does not parse is retried in the run, at most twice, after a short jittered delay, each retry spent from the host's request budget.
-2. A GraphQL detail batch that still fails after its retries is read over REST for that batch, as a refused `/graphql` is today; the run fails only when the REST read fails too.
-3. The run's log names each retry with its status and the request, so a pattern of server errors stays visible.
-4. A 429 or a rate-limit answer keeps today's handling: no extra retry.
+1. `to_end` is the fewest legs to an end over the legs a runner claims, leaving out a course's by-hand fact legs and the `merged` outcome a leg reports when the merge happened elsewhere. A course can name such an outcome, so the rule is the course's, not create-pr's.
+2. Where no claimed leg reaches an end, `to_end` falls back to today's count, so no course loses its order.
+3. `baton course check` (or the course loader's warnings) reports a course whose non-end stations all share one `to_end`, since the key then orders nothing.
+4. `baton tickets order --ready` shows the new `to_end` with each key, as it does today.
+
+### What not to do
+
+- Do not set `max_queue` on `implement` alone: R-BTN-79 closes a course's intake to new tickets at its start, so implement would simply stop being recommended. A bound on work in progress is the finishing legs' `max_queue` (B-598's entry) or a separate ticket.
+- Do not add a new key to the default order; the existing key is right, its count is not.
 
 ### Trust
 
-No new input. Retries resend the same fixed documents (B-517) with the same checked variables; nothing new reaches GitHub.
+No new input. `to_end` is computed from the course file, which already passes R-BTN-69's validation and the control-path rule (R-BTN-184).
 
 ### Invariants
 
-- B-517: only a document from `src/shared/githubSyncQueries.mjs` is sent.
-- R-BTN-11: a run that cannot read its facts still fails, and the board keeps its last good snapshot.
-- The host's request budget is never exceeded.
+- §6.6: the default order's keys and their sequence are unchanged.
+- R-BTN-69: a course that loads today still loads.
+- R-BTN-32: no clock is read.
 
 ### Exit criteria
 
-- [ ] A test: a GraphQL 502 then a 200 gives a sync that succeeds, with one retry logged.
-- [ ] A test: three GraphQL 504s on one batch read that batch over REST, and the run succeeds.
-- [ ] A test: a truncated JSON body is retried like a 5xx.
-- [ ] A test: a 429 is not retried by this rule.
+- [ ] A test on create-pr version 7: `to_end` at `reviewed` and `adjudicated` is lower than at `filed`, and a ready merge leg is recommended before a ready implement of higher rank.
+- [ ] A test: a course whose only route to an end is a by-hand leg keeps today's `to_end`.
+- [ ] A test: the course check warns on a course whose non-end stations share one `to_end`.
 - [ ] A scenario names the change (R-BTN-31), and `npm test` is green.
 
-**Not needed:** B-559 — the retry is inside one sync run, whoever starts it, a dispatch or a runner answering the want.
+
+**Not needed:** B-75 — the order reads `to_end` from the course graph, not from any hold or run count.
+
+**Not needed:** B-353 — `to_end` is computed from the course file and needs no selector.
+
+**Not needed:** B-354 — requirement matching is untouched; only the order among already eligible legs changes.
+
+**Not needed:** B-352 — selection verdicts and wants are untouched.
+
+**Not needed:** B-543 — an inherited urgency keeps its own place in the order; `to_end` is the key after it.
+
+**Not needed:** B-140 — no landing credential or merge path changes.
+
+**Not needed:** B-189 — no runner trust knob or control-path rule changes.
 
 ## Status
 
-_filed 2026-12-15. The id is the next free number by the scan: this session has no key for `tickets next`._
+_filed 2026-12-15. The id is Baton's, from `tickets next`._
