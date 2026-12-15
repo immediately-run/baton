@@ -182,6 +182,7 @@
 // The URL is `--url`, else BATON_URL, else the home in force's origin (B-121), else
 // https://baton.immediately.run.
 import { git } from '../src/defaults/git.mjs';
+import { forgeConnection, tokenOf } from '../src/defaults/forges/connection.mjs';
 import { provenanceLabel, PROVENANCE_LIMIT } from '../src/shared/provenanceLabel.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -990,22 +991,25 @@ function pusherTarget(host, settings) {
 /** Read in either direction. A name match is exact (ignoring case), and a reverse lookup
  *  must return the very id requested. Reject unsafe JSON numbers rather than round an id. */
 async function forgeUser({ forge, host }, { login, id }, fetchImpl, env) {
-  const base = forgeApi(forge, host);
-  const prefix = forge.toUpperCase();
-  const isPublic = publicForge(host) === forge;
-  const tokenName = isPublic ? `${prefix}_TOKEN` : `BATON_${prefix}_PUSHER_TOKEN`;
-  if (!isPublic) {
-    const originName = `BATON_${prefix}_PUSHER_ORIGIN`;
-    const { origin } = new URL(base);
-    if (env[originName] !== origin) throw new Error(`set ${originName}=${origin} and ${tokenName} to look up users on ${host}`);
-  }
-  const token = env[tokenName];
-  if (!token) throw new Error(`no ${tokenName} to look up users on ${host}`);
+  const connection = forgeConnection(forge, host, env, () => {
+    const prefix = forge.toUpperCase();
+    const isPublic = publicForge(host) === forge;
+    const tokenName = isPublic ? tokenOf(forge) : `BATON_${prefix}_PUSHER_TOKEN`;
+    if (!isPublic) {
+      const originName = `BATON_${prefix}_PUSHER_ORIGIN`;
+      const { origin } = new URL(base);
+      if (env[originName] !== origin) throw new Error(`set ${originName}=${origin} and ${tokenName} to look up users on ${host}`);
+    }
+    const token = env[tokenName];
+    if (!token) throw new Error(`no ${tokenName} to look up users on ${host}`);
+    return token;
+  });
+  const base = connection.api();
   const path = login != null
     ? (forge === 'gitlab' ? `/users?username=${encodeURIComponent(login)}` : `/users/${encodeURIComponent(login)}`)
     : (forge === 'gitea' ? `/users/search?uid=${id}` : `${forge === 'github' ? '/user' : '/users'}/${id}`);
   const res = await fetchImpl(`${base}${path}`, {
-    headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', 'User-Agent': 'baton-cli' },
+    headers: { Authorization: `Bearer ${connection.token()}`, Accept: 'application/json', 'User-Agent': 'baton-cli' },
     redirect: 'error', signal: AbortSignal.timeout(10_000),
   });
   if (!res.ok) throw new Error(`${host} answered HTTP ${res.status}`);
@@ -1104,24 +1108,18 @@ export async function resolveCodeRepos(url, keyFile, entries, { repository, fetc
       out.push({ path: e.path, forge, host, repo_id: e.repo_id, owner_id: e.owner_id });
       continue;
     }
-    const token = env[`${forge.toUpperCase()}_TOKEN`];
-    if (!token) throw new Error(`${e.path}: no ${forge.toUpperCase()}_TOKEN to read its ids from ${host} — set it, or pass --forge-ids <repo id>,<owner id>`);
-    const base = forgeApi(forge, host);
-    const res = await fetchImpl(`${base}${repoPath(forge, e.path)}`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', 'User-Agent': 'baton-cli' } });
+    const connection = forgeConnection(forge, host, env, () => {
+      const token = env[tokenOf(forge)];
+      if (!token) throw new Error(`${e.path}: no ${tokenOf(forge)} to read its ids from ${host} — set it, or pass --forge-ids <repo id>,<owner id>`);
+      return token;
+    });
+    const res = await fetchImpl(`${connection.api()}${repoPath(forge, e.path)}`, { headers: { Authorization: `Bearer ${connection.token()}`, Accept: 'application/json', 'User-Agent': 'baton-cli' }, redirect: 'error' });
     if (!res.ok) throw new Error(`${forge} (${host}) answered ${res.status} for ${e.path}: the token cannot read it, or it does not exist`);
     const ids = forgeIdsOf(forge, await res.json());
     if (ids == null) throw new Error(`${forge} (${host}) answered no repository and owner ids for ${e.path}`);
     out.push({ path: e.path, forge, host, repo_id: ids.repo_id, owner_id: ids.owner_id });
   }
   return out;
-}
-
-/** A forge's REST origin for `host`: GitHub's own is api.github.com; an Enterprise host serves
- *  `/api/v3`; GitLab `/api/v4`; Gitea `/api/v1`. */
-function forgeApi(forge, host) {
-  if (forge === 'github') return host === 'github.com' ? 'https://api.github.com' : `https://${host}/api/v3`;
-  if (forge === 'gitlab') return `https://${host}/api/v4`;
-  return `https://${host}/api/v1`;
 }
 
 /** The REST path that reads a repository's ids on each forge. */

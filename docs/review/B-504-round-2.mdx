@@ -1,0 +1,9 @@
+---
+title: B-504 review round 2
+description: Routed GitHub draft readiness and verification that the stub does not call gh.
+---
+
+Reviewed `c268aa83e09493f53334e25713e66c022b0a2e78` ([forge review](https://github.com/immediately-run/baton/pull/716#pullrequestreview-6213025183)). Verdict: [changes requested](https://github.com/immediately-run/baton/pull/716#issuecomment-7464341139).
+
+- [Blocking: a REST-only route cannot promote a draft](https://github.com/immediately-run/baton/pull/716#discussion_r4818682086). GitHub exposes readiness as a GraphQL mutation, not a REST update. The owner selected the same-origin GraphQL convention already used for sync reads. The stub uses `/api/graphql` for a REST base ending in `/api/v3`. When a REST-only route refuses the mutation, the stub explains why it cannot promote the draft, does not call `gh` or another origin, and does not post a green marker. The owner's separate spec PR must document this session write contract.
+- [Should-fix: the `gh` sentinel was not reachable](https://github.com/immediately-run/baton/pull/716#discussion_r4818682095). The test puts the executable shim first on the subprocess `PATH` and checks for calls in both the success and refusal cases.
