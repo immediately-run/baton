@@ -6844,3 +6844,10 @@ session's commands since 00:00 with this log and with GitHub.
   - Restarted `syncwatch.sh` (standing instruction in the handoff).
   - On the owner's "yes", started bering's runner (`start-runner-4629b0ec-fha8a8876-c4.sh`, session `run-20261215-150602-r1`) and the leg-lab runner (`run-20261215-150602-lab`), both unchanged. The new runner ended the four lost claims as lease-lost; it claimed B-620 and B-425 run-tests.
 - **Autonomous handling:** the syncwatch restart; the runner restarts were the owner's decision.
+
+## 2026-12-15 20:50 — B-603 retried after main moved
+
+- **Host:** bering
+- **Why it was needed:** B-603's fix (#924) found that the S-BTN-105 red of its last run-tests did not reproduce (full `npm test` green on the PR's tree and on main), pushed nothing, and was held `non-retryable:blocked` (condition 1944). With main still at 78f0d9650 a retry would only rerun fix and loop.
+- **Resolution:** the owner's account merged #574, #941 and #703 between 19:24 and 19:36Z (main 644dd7c85, no course-bundle change against 78f0d9650), so the ticket can now take a fresh run against a moved main. `ticket resolve baton:B-603 retry --condition 1944`.
+- **Autonomous handling:** retry under the standing approval (obvious unblocking).
