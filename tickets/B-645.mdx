@@ -1,0 +1,55 @@
+---
+id: B-645
+status: orchestrator
+topics: [baton, courses]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: "B-645 — B-427 follow-ups before B-643's cut: wait merge on home CI, refuse an ungated merge, test the new graph"
+depends_on: [B-427]
+project: baton
+repos: [baton]
+---
+
+B-427 (#699) landed its create-pr code with the live course left unchanged; B-643 makes the graph live. An independent review of #699's merges found one gap that would bite at that cut and two weaker ones. Fix them before B-643 lands.
+
+**Spec:** [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) [R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8) (no PR merges through Baton without a green `run-tests`), [§7.4](../spec/BATON_SPEC/07-conditions.md#sec-7-4) [R-BTN-122](../spec/BATON_SPEC/07-conditions.md#sec-7-4) (retries).
+
+### What happens
+
+1. **Merge is offered before the home PR's CI finishes (medium).** A green pre-merge gate pushes an empty marker commit, which becomes the PR head and starts fresh CI. Placement then returns `merge` ready: it waits on `ci` only for sibling CI (`gate === 'ci'`) and never checks `checksDone(fact)` for the home PR (`src/defaults/course-pr.ts:733-739`, `:764`). The merge stub throws `error.transient` unless `selected.ci() === 'green'` (`src/defaults/stub-runtime.ts:555`, `:916`). On Baton's own repository every ticket's first merge claim after its green gate fails "the PRs must be ready and their live checks green", each failure counts as a retry, and a CI run that outlasts the backoff holds the ticket for the owner. Main's merge did not check home CI, so this is new in B-427; the tests miss it because the fixture's checks are always complete.
+2. **The merge gate fails open on a home without a recognised forge (low).** B-427 replaced `gateBranch` with `mappedHomePr`, which returns `undefined` when origin is missing or its host can't be parsed (a local-path remote, as in B-182's plain-git home). Neither `requireGreenGate` nor `homeLanding` runs, and the merge agent merges with no gate check (`src/defaults/stub-runtime.ts:542`). The old `gateBranch` fell back to `matchingHeads` and ran `checkCandidate`. Live arenas are all on GitHub, so none is exposed today.
+3. **S-BTN-385 runs B-427's stubs on main's checked-in graph (test gap).** `writeStandardSources` overwrites only `legs/` for Baton's own create-pr (`test/integration/create-pr-forge.test.ts:129`, `test/lib/stubs.ts:232`), so `course.json` stays the old graph, where `run-tests` can still run from `fixed`: the mixed configuration B-643 says must never run live. The assertions hold under both graphs, so this is coverage, not a bug.
+
+### Plan
+
+1. Placement holds `merge` waiting on `ci` while the home PR's checks are running, as it does for sibling CI; a test where the gate's marker commit starts CI that has not finished, and merge is not offered until it completes green.
+2. With no mapped home PR, the merge stub refuses (or falls back to the matching-heads gate check) instead of skipping the gate; a test with a plain-git home.
+3. Run S-BTN-385 once against the source-built graph as well.
+
+### Exit criteria
+
+- [ ] Merge is not offered while the home PR's checks run after a green gate, in a test.
+- [ ] No merge proceeds without a green `run-tests` record when the home has no recognised forge, in a test.
+- [ ] S-BTN-385 also runs on the source-built create-pr graph.
+- [ ] `npm test` green; merged under the review gate.
+
+### Not needed
+
+**Not needed:** B-356 — it retires posted readiness; this fix is in the create-pr placement and stub, not the readiness path.
+**Not needed:** B-464 — it changes how R-BTN-131 is recorded, not the merge leg's wait on home CI.
+**Not needed:** B-11 — retry policy is unchanged; this removes a source of spurious retries.
+**Not needed:** B-523 — retry policy is unchanged; this only removes a source of spurious merge retries.
+**Not needed:** B-549 — retry policy is unchanged; this only removes a source of spurious merge retries.
+
+### Trust
+
+- No new input or writer. Placement reads the same PR facts; the stub reads the same claim context.
+
+### Invariants
+
+- R-BTN-131: no PR merges through Baton without a green `run-tests` for its tested tip.
+
+## Status
+
+_filed 2026-12-15._
