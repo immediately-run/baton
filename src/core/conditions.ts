@@ -37,6 +37,15 @@ export const CORE_SUSPENDS = ['baton.retries', 'baton.contract', 'baton.stalled'
 export type CoreSuspend = typeof CORE_SUSPENDS[number];
 const PERSON_FLOOR = `(type = 'hitl' OR type LIKE 'hitl.%' OR type IN ('baton.retries','baton.contract','baton.stalled','${NO_PROGRESS}','${DEPENDENCY}'))`;
 
+/** R-BTN-163: of `ids`, the tickets with an open condition Needs you lists (`handler` unset or
+ *  under the person floor), `except` aside — a stuck end's own entries, here beside the floor. */
+export function openEntryTickets(store: Store, ids: string[], except: string): Set<string> {
+  if (!ids.length) return new Set();
+  return new Set(store.exec<{ id: string }>(`SELECT DISTINCT ticket_id AS id FROM conditions
+    WHERE ticket_id IN (SELECT value FROM json_each(?)) AND outcome = 'open' AND type <> ?
+      AND (handler IS NULL OR ${PERSON_FLOOR})`, JSON.stringify(ids), except).toArray().map((r) => r.id));
+}
+
 export interface Ctx {
   store: Store;
   now: () => number;
@@ -490,11 +499,12 @@ export class Conditions {
                         WHERE s.ticket_id = conditions.ticket_id AND n.state = 'waiting')`, this.c.now(), repo);
   }
 
-  /** Resolve exactly one open suspend, checking its offered restarts before any write. */
+  /** Resolve exactly one open suspend — or R-BTN-163's `baton.dependents-on-hold`, a `notify`
+   *  that offers restarts — checking its offered restarts before any write. */
   resolve(ticket: string | null, id: number | undefined, restart: string, actor: string) {
     const rows = this.rows<{ id: number; ticket_id: string; type: string; repository_id: string; restarts_json: string; ref: string | null; detail_json: string | null }>(
       `SELECT id, ticket_id, type, repository_id, restarts_json, ref, detail_json FROM conditions
-       WHERE disposition = 'suspend' AND outcome = 'open' AND ticket_id IS NOT NULL
+       WHERE (disposition = 'suspend' OR type = 'baton.dependents-on-hold') AND outcome = 'open' AND ticket_id IS NOT NULL
          AND (? IS NULL OR ticket_id = ?) AND (? IS NULL OR id = ?)
          AND (? IS NOT NULL OR restarts_json <> '{}') LIMIT 2`, ticket, ticket, id ?? null, id ?? null, id ?? null);
     if (rows.length > 1) throw new BatonError('invalid-params', 'condition_id is required when more than one condition offers a restart');

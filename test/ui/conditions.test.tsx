@@ -53,6 +53,20 @@ afterEach(() => {
 });
 
 describe('the Conditions list (B-219 item 1)', () => {
+  it('S-BTN-409: shows transitive waiters on both kinds of entry and marks a partial count', async () => {
+    renderList(needs({
+      conditions: [condition(1, { ticket_id: 'docs:B', type: 'baton.dependents-on-hold', unblocks: ['docs:A'],
+        waiting: { count: 2, ids: ['docs:A', 'docs:C'] } })],
+      questions: [question({ waiting: { count: 1000, ids: ['docs:D', 'docs:E'], truncated: true } })],
+    }));
+    await screen.findByRole('heading', { name: 'Needs you' });
+    const [asked, held] = rowsOf().map((row) => within(row));
+    expect(held.getByText(/^2 tickets are waiting/).textContent).toBe('2 tickets are waiting on this ticket: docs:A, docs:C.');
+    expect(held.getByRole('link', { name: 'docs:C' }).getAttribute('href')).toBe('/repositories/docs/tickets/C');
+    expect(asked.getByText(/^At least 1000 tickets/).textContent).toContain('(showing 2)');
+    expect(asked.getByRole('link', { name: 'docs:E' }).getAttribute('href')).toBe('/repositories/docs/tickets/E');
+  });
+
   it('draws the read’s order, the questions among the conditions of their severity, each kind under its name', async () => {
     renderList(needs({
       conditions: [condition(3, { severity: 'critical', type: 'baton.retries', restarts: null }), condition(1, { type: 'ask.owner' }), condition(2, { type: 'interact', disposition: 'notify', restarts: null, url: 'https://claude.ai/s/r_1' })],

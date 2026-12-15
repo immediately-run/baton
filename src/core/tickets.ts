@@ -13,6 +13,7 @@ import { fileUrl, type Forge } from './links';
 import type { BatonCore } from './baton';
 import type { Row, Store } from './ports';
 import { BATON_WAITS } from './blocks';
+import type { Inherited } from './waits';
 
 /** §11.4's words, in precedence: the first that applies is the ticket's state. */
 export const TICKET_STATES = ['unconfirmed', 'running', 'waiting-person', 'held', 'blocked', 'backing-off', 'awaiting-sync', 'suspended', 'ready', 'closed'] as const;
@@ -100,6 +101,8 @@ export interface TicketRow {
   offer_order?: Recommendation['order'];
   parent: string | null;
   expedite: boolean;
+  /** R-BTN-370: a dependency target's inherited expedite and rank, and where each came from. */
+  inherited?: Inherited;
   /** R-BTN-83: where the head snapshot places it; null where it places it nowhere. */
   position: { station: string; path_len: number; next_leg: string | null } | null;
   state: TicketState;
@@ -159,6 +162,24 @@ export function ticketRows(cx: TicketsCtx, repo: string, sessionLink?: SessionLi
      LEFT JOIN ticket_next_legs a ON a.ticket_id = t.id AND a.leg = s.next_leg
      LEFT JOIN ticket_overrides o ON o.ticket_id = t.id
      WHERE t.repository_id = ? ORDER BY (t.expedite OR COALESCE(o.expedite, 0)) DESC, s.to_end, t.rank IS NULL, t.rank, a.ready_since, t.id`, repo);
+  // R-BTN-370: a dependency target's inheritance, read beside the rows; where any ticket has one,
+  // the order takes the effective keys (an own expedite, then an inherited one; the lower rank).
+  const inherits = new Map(cx.sql<{ ticket_id: string; expedite_from: string | null; rank: number | null; rank_from: string | null }>(
+    'SELECT ticket_id, expedite_from, rank, rank_from FROM inherited_urgency WHERE ticket_id >= ? AND ticket_id < ?', lo, hi)
+    .map((u) => [u.ticket_id, u]));
+  if (inherits.size) {
+    const asc = (a: number | null, b: number | null) => (a === b ? 0 : a == null ? -1 : b == null ? 1 : a - b);
+    const keyOf = (t: (typeof tickets)[number]) => {
+      const u = inherits.get(t.id);
+      return { expedite: t.expedite || t.o_expedite ? 2 : u?.expedite_from ? 1 : 0, rank: u?.rank ?? t.rank };
+    };
+    tickets.sort((a, b) => {
+      const ka = keyOf(a);
+      const kb = keyOf(b);
+      return kb.expedite - ka.expedite || asc(a.to_end, b.to_end) || Number(ka.rank == null) - Number(kb.rank == null)
+        || asc(ka.rank, kb.rank) || asc(a.ready_since, b.ready_since) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+    });
+  }
   const requires = new Map<string, string[]>();
   for (const r of cx.sql<{ ticket_id: string; name: string }>(
     'SELECT ticket_id, name FROM ticket_requires WHERE ticket_id >= ? AND ticket_id < ? ORDER BY ticket_id, name', lo, hi)) {
@@ -256,6 +277,9 @@ export function ticketRows(cx: TicketsCtx, repo: string, sessionLink?: SessionLi
     rows.push({
       ticket_id: t.id, title: t.title, course: end?.course_id ?? t.course_id, requires: req, requires_unmet: req.filter((r) => !held.has(r)),
       tags: list(t.tags), order: t.ord, rank: t.rank, to_end: t.to_end, ready_since: t.ready_since, parent: t.parent, expedite: !!t.expedite || !!t.o_expedite,
+      ...((u) => (u ? { inherited: {
+        ...(u.expedite_from ? { expedite: u.expedite_from } : {}),
+        ...(u.rank != null && u.rank_from ? { rank: { rank: u.rank, from: u.rank_from } } : {}) } } : {}))(inherits.get(t.id)),
       position: end?.final_station != null ? { station: end.final_station, path_len: end.path_len ?? 0, next_leg: null }
         : t.station == null ? null : { station: t.station, path_len: t.path_len ?? 0, next_leg: t.next_leg },
       state, reasons, detail, closed: facts.closed,
@@ -433,6 +457,8 @@ export function ticketDetail(cx: TicketsCtx, repo: string, id: string, path: str
     },
     conditions,
     scope,
+    // R-BTN-370, R-BTN-163: computed when read, never stored.
+    ...((v) => ({ waits_on: v.waitsOn(id), waiting: v.waiting(id), stuck_on: v.stuckOn(id) }))(cx.core.waits.view()),
     /** R-BTN-19: a reaped claim whose fence is still pending — what `claim.fence-clear` clears. */
     fence: fenced ? { claim_id: fenced.id, runner_id: fenced.runner_id, hostname: fenced.hostname, since: fenced.ended_at } : null,
     resume: cx.core.claims.resumeOf(id),
