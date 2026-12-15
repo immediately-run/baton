@@ -4,7 +4,7 @@ import { hasPrs } from './forges';
 // policy.ts — the repository policy (BATON_SPEC §12.8 R-BTN-188, R-BTN-189, B-145): the knobs,
 // their schemas, the presets, the guarantees computed over a version, the approver lists, the
 // floors, and the store side — the append-only `repository_policies` log, `policy_floors`, the
-// protection reports that feed `no-runner-lands` (R-BTN-180). Pure first: the knob table,
+// named legacy floors. Pure first: the knob table,
 // `validatePolicyDocument`, `diff`,
 // the presets and `guaranteesOf` hold no I/O, no clock and no store, so both hosts and the
 // tests can check them alone; the `Policies` class beside them is the store's side, the way
@@ -93,11 +93,6 @@ export const hashOfDocument = (policy: PolicyDocument): string => sha256HexSync(
 
 // ── the knobs (R-BTN-188's table, as data) ──────────────────────────────────────────────
 
-/** Who may update a ref class (R-BTN-180): the writers a `refs.*` knob admits. */
-export const REF_WRITERS = ['runner', 'trusted-runner', 'courier', 'human'] as const;
-export type RefWriter = (typeof REF_WRITERS)[number];
-/** Who may post the board (R-BTN-187): the three `inputs.board` admits. */
-export const BOARD_INPUTS = ['sync-key', 'ci-identity', 'machine'] as const;
 /** An approver-list entry (R-BTN-188): a class, or one named key. */
 export type ApproverEntry = 'owner' | 'human' | `key:${string}`;
 export type HumanKeyMinimum = 'any' | 'hardware';
@@ -105,31 +100,20 @@ export type HumanKeyMinimum = 'any' | 'hardware';
 /** An attestation's or reading's writer class (R-BTN-181). */
 export type WriterClass = 'human' | 'owner' | 'member' | 'baton' | 'runner' | 'instrument' | 'admin' | 'sync' | 'session' | `service:${string}`;
 
-/** One outbox route's knob (R-BTN-171): who delivers, at what trust, and whether a release is
- *  minimally verified. `min_release` waits on B-64's deliverer; the knob carries it. */
-export interface OutboxRoute {
-  deliverers: ('courier' | 'trusted-runner')[];
-  trust: 'any' | 'trusted';
-  min_release?: 'any' | 'signed';
-}
-
 /** The current versioned policy document (R-BTN-188). */
 export interface PolicyDocument {
-  approvers: { members: ApproverEntry[]; trust: ApproverEntry[]; policy: ApproverEntry[] };
+  approvers: { members: ApproverEntry[]; policy: ApproverEntry[] };
   human_key: HumanKeyMinimum;
   /** R-BTN-188: the human-only identity as the fact reader and the merge runner see it — on a
    *  forge its immutable forge user id, on `git` the `pre-receive` pusher identity. Absent or
    *  null means none; B-182: while a `code_repos` entry sits on another host, it stays null —
    *  one identity cannot be told from a pusher's across hosts. */
   human_identity?: string | null;
-  grants: { default_trust: 'trusted' | 'untrusted'; one_per_domain: boolean; trusted_domain: 'shared' | 'separate' };
-  refs: Record<'default_branch' | 'tags' | 'other' | 'baton' | 'legs', RefWriter[]>;
-  paths: { protected: string[]; control: 'any' | 'trusted-runner' | 'human'; tickets: 'any' | 'approval' };
+  paths: { protected: string[]; control: 'any' | 'approval' | 'human'; tickets: 'any' | 'approval' };
   merge: { trusted: boolean; reviews: { count: number }; checks: 'optional' | 'required' };
   tickets: { created: 'filed' | 'proposed' };
   repos?: { unlisted: 'by-name' | 'none' };
-  outbox: { git: OutboxRoute; source: { deliverers: 'runner'[] } };
-  inputs: { board: (typeof BOARD_INPUTS)[number][] };
+  outbox: { source: { deliverers: [] | ['runner'] } };
   floors: GuaranteeName[];
   attestations: Record<string, WriterClass[]>;
   /** R-BTN-188 (§12.8, B-168): whose readings count for this repository — `writers` alone. An
@@ -141,12 +125,10 @@ export interface PolicyDocument {
 /** Every knob's dotted name, in the table's order — `diff` reports these, the change log
  *  carries them, and nothing else is a knob. */
 export const KNOBS = [
-  'approvers.members', 'approvers.trust', 'approvers.policy', 'human_key', 'human_identity',
-  'grants.default_trust', 'grants.one_per_domain', 'grants.trusted_domain',
-  'refs.default_branch', 'refs.tags', 'refs.other', 'refs.baton', 'refs.legs',
+  'approvers.members', 'approvers.policy', 'human_key', 'human_identity',
   'paths.protected', 'paths.control', 'paths.tickets',
   'merge.trusted', 'merge.reviews', 'merge.checks', 'tickets.created',
-  'repos.unlisted', 'outbox.git', 'outbox.source', 'inputs.board', 'attestations', 'readings', 'floors',
+  'repos.unlisted', 'outbox.source', 'attestations', 'readings', 'floors',
 ] as const;
 export type Knob = (typeof KNOBS)[number];
 const HISTORICAL_KNOBS = [...KNOBS, 'authorship', 'leg_state', 'inputs.answers'] as const;
@@ -162,22 +144,34 @@ const only = (b: Record<string, unknown>, keys: string[], at: string) => {
 
 /** Project a stored version without rewriting the document or hash in the ledger (R-BTN-188).
  *  New policy writes go straight to validation and cannot name retired knobs. */
-function withoutRetiredForgeCheck(doc: unknown): unknown {
-  if (!isObj(doc) || !isObj(doc.outbox) || !Object.hasOwn(doc.outbox, 'forge-check')) return doc;
-  const outbox = { ...doc.outbox };
-  delete outbox['forge-check'];
-  return { ...doc, outbox };
+export function projectStoredPolicy(doc: unknown): unknown {
+  if (!isObj(doc)) return doc;
+  const { refs: _refs, grants: _grants, ...current } = structuredClone(doc);
+  if (isObj(current.approvers)) {
+    delete current.approvers.trust;
+    delete current.approvers.roles;
+  }
+  if (isObj(current.inputs)) delete current.inputs.board;
+  if (isObj(current.merge) && isObj(current.merge.reviews)) delete current.merge.reviews.distinct;
+  if (isObj(current.paths) && current.paths.control === 'trusted-runner') current.paths.control = 'approval';
+  if (isObj(current.outbox)) {
+    delete current.outbox.git;
+    delete current.outbox['forge-check'];
+  }
+  if (isObj(current.inputs) && !Object.keys(current.inputs).length) delete current.inputs;
+  current.floors ??= [];
+  return current;
 }
 
 /** Shape-only conversion also used to validate historical documents on import. The
  *  ledger and its historical diffs still use the original JSON. */
 export function projectPolicyKnobs(doc: unknown): unknown {
-  // Retired ref writers stay for the caller: import validates them as historical lists.
-  const raw = withoutRetiredForgeCheck(doc);
-  if (!isObj(raw) || !isObj(raw.inputs) || !isObj(raw.merge) || !isObj(raw.merge.reviews) || !isObj(raw.outbox) || !isObj(raw.attestations)) return raw;
+  const raw = isObj(doc) ? structuredClone(doc) : doc;
+  if (!isObj(raw) || !isObj(raw.merge) || !isObj(raw.merge.reviews) || !isObj(raw.outbox) || !isObj(raw.attestations)) return raw;
   if (Object.hasOwn(raw, 'authorship') && raw.authorship !== 'any' && raw.authorship !== 'signed') bad('policy.authorship', "must be 'any' or 'signed' in a legacy policy");
   if (Object.hasOwn(raw, 'leg_state') && raw.leg_state !== 'forge' && raw.leg_state !== 'branch') bad('policy.leg_state', "must be 'forge' or 'branch' in a legacy policy");
-  if (Object.hasOwn(raw.inputs, 'answers') && raw.inputs.answers !== 'git' && raw.inputs.answers !== 'attestation') bad('policy.inputs.answers', "must be 'git' or 'attestation' in a legacy policy");
+  if (isObj(raw.inputs) && Object.hasOwn(raw.inputs, 'answers') && raw.inputs?.answers !== 'git' && raw.inputs?.answers !== 'attestation') bad('policy.inputs.answers', "must be 'git' or 'attestation' in a legacy policy");
+  if (raw.inputs !== undefined && !isObj(raw.inputs)) bad('policy.inputs', 'must be an object in a legacy policy');
   if (Object.hasOwn(raw.merge.reviews, 'distinct')) {
     const distinct = raw.merge.reviews.distinct;
     if (!Array.isArray(distinct) || distinct.some((field) => field !== 'trust_domain' && field !== 'model_family') || new Set(distinct).size !== distinct.length) {
@@ -186,11 +180,11 @@ export function projectPolicyKnobs(doc: unknown): unknown {
   }
   const { authorship: _authorship, leg_state: _legState, ...rest } = raw;
   const { distinct: _distinct, ...reviews } = raw.merge.reviews;
-  const { answers, ...inputs } = raw.inputs;
+  const { answers, ...inputs } = isObj(raw.inputs) ? raw.inputs : {};
   const attestations = answers === 'git' || answers === 'attestation'
     ? { ...raw.attestations, [DECISION_TYPE_NAME]: answers === 'git' ? ['human', 'owner', 'sync'] : ['human'] }
     : raw.attestations;
-  return { ...rest, inputs, merge: { ...raw.merge, reviews }, attestations, outbox: { source: { deliverers: [] }, ...raw.outbox } };
+  return projectStoredPolicy({ ...rest, inputs, merge: { ...raw.merge, reviews }, attestations, outbox: { source: { deliverers: [] }, ...raw.outbox } });
 }
 
 const APPROVERS_MAX = 8;
@@ -231,64 +225,38 @@ function checkWriters(v: unknown, at: string): WriterClass[] {
   });
 }
 
-function checkRefWriters(v: unknown, at: string, historical: boolean): RefWriter[] {
-  // The old schema allowed up to five entries, including repeated writers.
-  const allowed: readonly string[] = historical ? [...REF_WRITERS, 'mirror'] : REF_WRITERS;
-  if (!Array.isArray(v) || v.length > allowed.length) bad(at, `must be a list from ${allowed.join(', ')}`);
-  return (v as unknown[]).flatMap((w, i) => {
-    if (!allowed.includes(w as string)) bad(`${at}[${i}]`, `must be one of ${allowed.join(', ')}`);
-    return w === 'mirror' ? [] : [w as RefWriter];
-  });
-}
-
-function checkOutboxRoute(v: unknown, at: string): OutboxRoute {
-  const o: Record<string, unknown> = isObj(v) ? v : bad(at, 'must be {deliverers, trust, min_release?}');
-  only(o, ['deliverers', 'trust', 'min_release'], at);
-  const deliverers = Array.isArray(o.deliverers) && o.deliverers.length <= 2 && (o.deliverers as unknown[]).every((d) => d === 'courier' || d === 'trusted-runner')
-    ? (o.deliverers as OutboxRoute['deliverers']) : bad(`${at}.deliverers`, "must be a list from 'courier', 'trusted-runner'");
-  if (o.trust !== 'any' && o.trust !== 'trusted') bad(`${at}.trust`, "must be 'any' or 'trusted'");
-  const min = o.min_release === undefined ? undefined : o.min_release === 'any' || o.min_release === 'signed' ? o.min_release : bad(`${at}.min_release`, "must be 'any' or 'signed'");
-  return { deliverers, trust: o.trust as OutboxRoute['trust'], ...(min ? { min_release: min } : {}) };
-}
-
 /** A policy document as `PUT /v1/owner/{repository}/policy` carries it, or a preset expanded.
  *  Unknown knobs, values outside their schema,
- *  the writers a type `merge` or a trusted leg acts on may not take (R-BTN-181), and — on a
- *  `git` repository — the values a repository with no forge cannot use (R-BTN-188 `plain-git`)
- *  are refused here; the checks that need the store (a live credential behind a list, a
+ *  and writers a standard type may not take (R-BTN-181), are refused here; the checks that
+ *  need the store (a live credential behind a list, a
  *  `service:` key's roles) are the `Policies` class's. */
-export function validatePolicyDocument(input: unknown, opts: { forge: Forge }): PolicyDocument {
-  return checkPolicyDocument(input, opts.forge, false);
-}
-
-/** Owner-state import alone accepts historical lists, while validating the effective policy. */
-export function validateImportedPolicyDocument(input: unknown, forge: Forge): void {
-  checkPolicyDocument(withoutRetiredForgeCheck(input), forge, true);
-}
-
-function checkPolicyDocument(input: unknown, forge: Forge, historical: boolean): PolicyDocument {
+export function validatePolicyDocument(input: unknown, opts: { forge: Forge; stored?: boolean }): PolicyDocument {
   const v: Record<string, unknown> = isObj(input) ? input : bad('policy', 'must be a JSON object');
-  only(v, ['approvers', 'human_key', 'human_identity', 'grants', 'refs', 'paths', 'merge', 'tickets', 'repos', 'outbox', 'inputs', 'attestations', 'readings', 'floors'], 'policy');
+  for (const group of ['refs', 'grants']) {
+    if (Object.hasOwn(v, group)) {
+      const value = v[group];
+      const first = isObj(value) ? Object.keys(value)[0] : undefined;
+      bad(`policy.${group}${first ? `.${first}` : ''}`, 'retired knob');
+    }
+  }
+  if (isObj(v.inputs)) {
+    const first = Object.keys(v.inputs)[0];
+    if (first) bad(`policy.inputs.${first}`, 'retired knob');
+  }
+  only(v, ['approvers', 'human_key', 'human_identity', 'paths', 'merge', 'tickets', 'repos', 'outbox', 'attestations', 'readings', 'floors'], 'policy');
   const repos = v.repos === undefined ? undefined : isObj(v.repos) ? v.repos : bad('policy.repos', 'must be {unlisted}');
   if (repos) {
     only(repos, ['unlisted'], 'policy.repos');
     if (repos.unlisted !== 'by-name' && repos.unlisted !== 'none') bad('policy.repos.unlisted', 'must be by-name or none');
   }
   const approvers = isObj(v.approvers) ? v.approvers : bad('policy.approvers', 'must be an object');
-  only(approvers, ['members', 'trust', 'policy'], 'policy.approvers');
-  const grants = isObj(v.grants) ? v.grants : bad('policy.grants', 'must be an object');
-  only(grants, ['default_trust', 'one_per_domain', 'trusted_domain'], 'policy.grants');
-  if (grants.default_trust !== 'trusted' && grants.default_trust !== 'untrusted') bad('policy.grants.default_trust', "must be 'trusted' or 'untrusted'");
-  if (typeof grants.one_per_domain !== 'boolean') bad('policy.grants.one_per_domain', 'must be true or false');
-  if (grants.trusted_domain !== 'shared' && grants.trusted_domain !== 'separate') bad('policy.grants.trusted_domain', "must be 'shared' or 'separate'");
-  const refs = isObj(v.refs) ? v.refs : bad('policy.refs', 'must be an object');
-  only(refs, ['default_branch', 'tags', 'other', 'baton', 'legs'], 'policy.refs');
+  only(approvers, ['members', 'policy'], 'policy.approvers');
   const paths = isObj(v.paths) ? v.paths : bad('policy.paths', 'must be an object');
   only(paths, ['protected', 'control', 'tickets'], 'policy.paths');
   const protectedPaths = Array.isArray(paths.protected) && paths.protected.length <= PATHS_MAX && (paths.protected as unknown[]).every((p) => typeof p === 'string' && PATH_PATTERN.test(p as string))
     ? (paths.protected as string[]) : bad('policy.paths.protected', `must be at most ${PATHS_MAX} path patterns`);
   if (new Set(protectedPaths).size !== protectedPaths.length) bad('policy.paths.protected', 'names a path twice');
-  if (paths.control !== 'any' && paths.control !== 'trusted-runner' && paths.control !== 'human') bad('policy.paths.control', "must be 'any', 'trusted-runner' or 'human'");
+  if (paths.control !== 'any' && paths.control !== 'approval' && paths.control !== 'human') bad('policy.paths.control', `invalid value ${JSON.stringify(paths.control)}; must be any, approval or human`);
   if (paths.tickets !== 'any' && paths.tickets !== 'approval') bad('policy.paths.tickets', "must be 'any' or 'approval'");
   const merge = isObj(v.merge) ? v.merge : bad('policy.merge', 'must be an object');
   only(merge, ['trusted', 'reviews', 'checks'], 'policy.merge');
@@ -301,20 +269,14 @@ function checkPolicyDocument(input: unknown, forge: Forge, historical: boolean):
   only(tickets, ['created'], 'policy.tickets');
   if (tickets.created !== 'filed' && tickets.created !== 'proposed') bad('policy.tickets.created', "must be 'filed' or 'proposed'");
   const outbox = isObj(v.outbox) ? v.outbox : bad('policy.outbox', 'must be an object');
-  only(outbox, ['git', 'source'], 'policy.outbox');
-  const source = outbox.source === undefined ? { deliverers: [] } : isObj(outbox.source) ? outbox.source : bad('policy.outbox.source', 'must be {deliverers}');
+  only(outbox, ['source'], 'policy.outbox');
+  const source = isObj(outbox.source) ? outbox.source : bad('policy.outbox.source', 'must be {deliverers}');
   only(source, ['deliverers'], 'policy.outbox.source');
   const deliverers = source.deliverers;
-  if (!Array.isArray(deliverers) || deliverers.length > 1 || deliverers.some((w) => w !== 'runner')) {
-    bad('policy.outbox.source.deliverers', 'must be [runner] or []');
+  if (!Array.isArray(deliverers) || !(deliverers.length === 0 || (deliverers.length === 1 && deliverers[0] === 'runner'))) {
+    bad('policy.outbox.source.deliverers', 'must be [] or [runner]');
   }
   const floors = checkGuaranteeList(v.floors === undefined ? [] : v.floors, GUARANTEE_NAMES, 'policy.floors', true);
-  const outboxGit = checkOutboxRoute(outbox.git, 'policy.outbox.git');
-  const inputs = isObj(v.inputs) ? v.inputs : bad('policy.inputs', 'must be an object');
-  only(inputs, ['board'], 'policy.inputs');
-  const board = Array.isArray(inputs.board) && inputs.board.length >= 1 && (inputs.board as unknown[]).every((b) => (BOARD_INPUTS as readonly string[]).includes(b as string))
-    ? (inputs.board as PolicyDocument['inputs']['board']) : bad('policy.inputs.board', `must be a non-empty list from ${BOARD_INPUTS.join(', ')}`);
-  if (new Set(board).size !== board.length) bad('policy.inputs.board', 'names an input twice');
   if (v.human_key !== 'any' && v.human_key !== 'hardware') bad('policy.human_key', "must be 'any' or 'hardware'");
   // R-BTN-188's `human_identity`: absent or null is none; a set value is the identity as its
   // forge or `pre-receive` log spells it — a short plain string, interpreted by the readers
@@ -322,32 +284,8 @@ function checkPolicyDocument(input: unknown, forge: Forge, historical: boolean):
   if (v.human_identity != null && (typeof v.human_identity !== 'string' || !v.human_identity.length || v.human_identity.length > 100)) {
     bad('policy.human_identity', 'must be null or a short identity string, the forge user id or pusher identity');
   }
-  const refsOf: PolicyDocument['refs'] = {
-    default_branch: checkRefWriters(refs.default_branch, 'policy.refs.default_branch', historical),
-    tags: checkRefWriters(refs.tags, 'policy.refs.tags', historical),
-    other: checkRefWriters(refs.other, 'policy.refs.other', historical),
-    baton: checkRefWriters(refs.baton, 'policy.refs.baton', historical),
-    legs: checkRefWriters(refs.legs, 'policy.refs.legs', historical),
-  };
-
-  // CI identity tokens are GitHub's and GitLab's (R-BTN-156).
-  if (!hasPrs(forge)) {
-    if (board.includes('ci-identity')) bad('policy.inputs.board', "a git repository has no CI identity: 'ci-identity' is a forge's");
-  }
-
-  // R-BTN-180: Baton refuses a policy whose writes could never land — one whose `outbox.git`
-  // admits a class (courier or trusted-runner) that `refs.default_branch` (under
-  // `tickets.created: filed`) or `refs.other` (under `proposed`) excludes, and one whose
-  // `refs.default_branch` excludes `runner` while `tickets.created` is `filed`, since a runner
-  // then files tickets nowhere (R-BTN-165).
-  const landingRef = tickets.created === 'filed' ? 'default_branch' : 'other';
-  for (const d of outboxGit.deliverers) {
-    if (!refsOf[landingRef].includes(d)) {
-      bad('policy.outbox.git', `admits ${d}, which refs.${landingRef} excludes under tickets.created: ${tickets.created} — its writes could never land (R-BTN-180)`);
-    }
-  }
-  if (tickets.created === 'filed' && !refsOf.default_branch.includes('runner')) {
-    bad('policy.refs.default_branch', "excludes 'runner' while tickets.created is 'filed': a runner would file tickets nowhere (R-BTN-180)");
+  if (merge.trusted && tickets.created === 'filed' && !opts.stored) {
+    bad('policy.tickets.created', "must be 'proposed' with merge.trusted (R-BTN-188)");
   }
 
   const attestations: Record<string, WriterClass[]> = {};
@@ -399,31 +337,19 @@ function checkPolicyDocument(input: unknown, forge: Forge, historical: boolean):
   return {
     approvers: {
       members: checkApproverList(approvers.members, 'policy.approvers.members'),
-      trust: checkApproverList(approvers.trust, 'policy.approvers.trust'),
       policy: checkApproverList(approvers.policy, 'policy.approvers.policy'),
     },
     ...(repos ? { repos: { unlisted: repos.unlisted as 'by-name' | 'none' } } : {}),
     human_key: v.human_key as PolicyDocument['human_key'],
     ...(v.human_identity != null ? { human_identity: v.human_identity as string } : {}),
-    grants: { default_trust: grants.default_trust as PolicyDocument['grants']['default_trust'], one_per_domain: grants.one_per_domain as boolean, trusted_domain: grants.trusted_domain as PolicyDocument['grants']['trusted_domain'] },
-    refs: refsOf,
     paths: { protected: protectedPaths, control: paths.control as PolicyDocument['paths']['control'], tickets: paths.tickets as PolicyDocument['paths']['tickets'] },
     merge: { trusted: merge.trusted as boolean, reviews: { count: reviews.count as number }, checks: merge.checks as PolicyDocument['merge']['checks'] },
     tickets: { created: tickets.created as PolicyDocument['tickets']['created'] },
-    outbox: { git: outboxGit, source: { deliverers: deliverers as 'runner'[] } },
-    inputs: { board },
+    outbox: { source: { deliverers: deliverers as PolicyDocument['outbox']['source']['deliverers'] } },
     floors,
     attestations,
     readings,
   };
-}
-
-/** Project historical versions without changing their stored document or chain hash. */
-export function projectStoredPolicy(stored: unknown): unknown {
-  const doc = withoutRetiredForgeCheck(stored);
-  if (!isObj(doc) || !isObj(doc.refs)) return doc;
-  return { ...doc, refs: Object.fromEntries(Object.entries(doc.refs).map(([k, writers]) =>
-    [k, Array.isArray(writers) ? writers.filter((writer) => writer !== 'mirror') : writers])) };
 }
 
 /** One knob's value, read out of a document by its dotted path. A version stored before B-168
@@ -447,27 +373,13 @@ export function diffPolicies(oldPolicy: PolicyDocument, newPolicy: PolicyDocumen
 
 /** The `cooperative` column: a new repository's policy on a forge. */
 export const COOPERATIVE: PolicyDocument = {
-  approvers: { members: ['owner'], trust: ['owner'], policy: ['owner'] },
+  approvers: { members: ['owner'], policy: ['owner'] },
   human_key: 'any',
-  grants: { default_trust: 'trusted', one_per_domain: false, trusted_domain: 'shared' },
-  refs: {
-    default_branch: ['runner', 'trusted-runner', 'courier', 'human'],
-    tags: ['runner', 'trusted-runner', 'courier', 'human'],
-    other: ['runner', 'trusted-runner', 'courier', 'human'],
-    baton: ['runner', 'trusted-runner', 'courier', 'human'],
-    legs: ['runner', 'trusted-runner', 'human'],
-  },
   paths: { protected: [], control: 'any', tickets: 'any' },
   merge: { trusted: false, reviews: { count: 0 }, checks: 'optional' },
   floors: [],
   tickets: { created: 'filed' },
-  outbox: {
-    git: { deliverers: ['courier'], trust: 'any' },
-    source: { deliverers: ['runner'] },
-  },
-  inputs: { board: ['sync-key', 'ci-identity', 'machine'] },
-  // R-BTN-181's standard writers, `std:checks@1` alone absent until the owner names the trusted
-  // executor's `service:` key.
+  outbox: { source: { deliverers: ['runner'] } },
   attestations: { 'std:wrote@1': ['baton'], 'std:ran@1': ['baton'], 'std:review@1': ['baton'], 'std:approval@1': ['human'], 'std:branch-deletion@1': ['baton'],
     'std:arrival@1': ['runner', 'sync', 'session'], 'std:evidence@1': ['sync'],
     'std:git.evidence@1': ['sync'], 'std:git.output@1': ['sync'], 'std:git.commit@1': ['sync'],
@@ -479,44 +391,21 @@ export const COOPERATIVE: PolicyDocument = {
 export const PROTECTED: PolicyDocument = {
   ...COOPERATIVE,
   repos: { unlisted: 'none' },
-  approvers: { members: ['human'], trust: ['human'], policy: ['human'] },
-  grants: { default_trust: 'untrusted', one_per_domain: true, trusted_domain: 'separate' },
-  refs: {
-    ...COOPERATIVE.refs,
-    default_branch: ['trusted-runner', 'human'],
-    tags: ['trusted-runner', 'human'],
-    other: ['trusted-runner', 'human'],
-  },
+  approvers: { members: ['human'], policy: ['human'] },
   paths: { protected: [], control: 'human', tickets: 'approval' },
   merge: { trusted: true, reviews: { count: 2 }, checks: 'required' },
   tickets: { created: 'proposed' },
-  outbox: {
-    git: { deliverers: ['trusted-runner'], trust: 'trusted' },
-    source: { deliverers: [] },
-  },
-  inputs: { board: ['sync-key', 'ci-identity'] },
-  attestations: { ...COOPERATIVE.attestations, 'std:arrival@1': ['runner'], [DECISION_TYPE_NAME]: ['human'] },
+  outbox: { source: { deliverers: [] } },
+  attestations: { ...COOPERATIVE.attestations, 'std:arrival@1': ['runner'], 'std:decision@1': ['human'] },
 };
 
-/** The `protected-hardware` column: `protected` except `human_key`. */
+/** The hardware preset raises only the key minimum. */
 export const PROTECTED_HARDWARE: PolicyDocument = { ...PROTECTED, human_key: 'hardware' };
-
-/** The `plain-git` preset: `cooperative` with what a repository with no forge cannot use taken
- *  out — `inputs.board` without `ci-identity`. Its leg state is
- *  the side branch by R-BTN-190's rule, not by a knob: the preset writes no `leg_state`, so a
- *  PR course's rounds still live in its PR's conversation on whichever forge holds the PR
- *  (B-182). */
-export const PLAIN_GIT: PolicyDocument = {
-  ...COOPERATIVE,
-  inputs: { board: ['sync-key', 'machine'] },
-};
-
+export const PLAIN_GIT: PolicyDocument = COOPERATIVE;
 export const PRESETS = { cooperative: COOPERATIVE, protected: PROTECTED, 'protected-hardware': PROTECTED_HARDWARE, 'plain-git': PLAIN_GIT } as const;
 export type PresetName = keyof typeof PRESETS;
 
-/** A preset writes the knobs it has a value for (R-BTN-188), taking the `plain-git`
- *  board restriction on `git` and retaining the repository's existing exceptions. */
-export function policyForPreset(name: PresetName, forge: Forge, current?: PolicyDocument): PolicyDocument {
+export function policyForPreset(name: PresetName, current?: PolicyDocument): PolicyDocument {
   const doc = structuredClone(PRESETS[name]);
   if (current) {
     if (current.human_identity !== undefined) doc.human_identity = current.human_identity;
@@ -525,9 +414,7 @@ export function policyForPreset(name: PresetName, forge: Forge, current?: Policy
     const services = current.attestations[arrival]?.filter((writer) => writer.startsWith('service:')) ?? [];
     if (services.length) doc.attestations[arrival] = [...new Set([...doc.attestations[arrival]!, ...services])];
   }
-  if (hasPrs(forge)) return doc;
-  const board = doc.inputs.board.filter((b) => b !== 'ci-identity');
-  return { ...doc, inputs: { ...doc.inputs, board: board.length ? board : ['sync-key'] } };
+  return doc;
 }
 
 /** Where state one leg hands the next lives (R-BTN-190 as amended by B-182): `forge` when the
@@ -541,28 +428,27 @@ export function legStateOf(forge: Forge, courseReadsPrs = false): 'forge' | 'bra
 // ── the guarantees (R-BTN-189's table) ──────────────────────────────────────────────────
 
 export const GUARANTEE_NAMES = [
-  'control-paths-human', 'tickets-approved', 'independent-review', 'human-gates', 'human-gates-hardware', 'board-from-trusted',
+  'control-paths-human', 'tickets-approved', 'independent-review',
+  'human-gates', 'human-gates-hardware', 'board-from-trusted',
 ] as const;
-const OLD_GUARANTEES = ['no-runner-lands', 'trusted-domain-separate', 'signed-authorship'] as const;
-const LEGACY_GUARANTEES = [...GUARANTEE_NAMES, ...OLD_GUARANTEES] as const;
-type LegacyGuarantee = (typeof LEGACY_GUARANTEES)[number];
 type LegacyPolicy = PolicyDocument & {
   authorship?: 'any' | 'signed';
   leg_state?: 'forge' | 'branch';
-  inputs: PolicyDocument['inputs'] & { answers?: 'git' | 'attestation' };
+  inputs?: { answers?: 'git' | 'attestation'; board?: string[] };
+  refs?: Partial<Record<'default_branch' | 'tags' | 'other', string[]>>;
+  grants?: { one_per_domain?: boolean };
+  outbox: PolicyDocument['outbox'] & { git?: { deliverers: string[]; trust: string } };
   merge: PolicyDocument['merge'] & { reviews: PolicyDocument['merge']['reviews'] & { distinct?: string[] } };
 };
 
 /** A refused conversion continues to use the exact legacy answer gates. */
 export function decisionWriters(policy?: LegacyPolicy): readonly WriterClass[] {
-  if (!policy || policy.inputs.answers === 'git') return ['human', 'owner', 'sync'];
-  if (policy.inputs.answers === 'attestation') return ['human'];
+  if (!policy || policy.inputs?.answers === 'git') return ['human', 'owner', 'sync'];
+  if (policy.inputs?.answers === 'attestation') return ['human'];
   return policy.attestations[DECISION_TYPE_NAME] ?? [];
 }
 export type GuaranteeName = (typeof GUARANTEE_NAMES)[number];
 
-/** A list admits only writers from `allowed`. */
-const admitsOnly = (list: readonly string[], allowed: readonly string[]) => list.length > 0 && list.every((x) => allowed.includes(x));
 
 /** Whether every entry of an approver list is `human` or names a key marked `human_only` —
  *  `humanKeys` holds every fingerprint a `human` entry counts (R-BTN-185's human-only lists). */
@@ -570,56 +456,59 @@ export function humanOnlyList(list: ApproverEntry[], humanKeys: ReadonlySet<stri
   return list.every((e) => e === 'human' || (e.startsWith('key:') && humanKeys.has(e.slice(4))));
 }
 
-/** R-BTN-189's table over one version. The protection report is applied separately: with
- *  `protection` true, `no-runner-lands` needs the checker's latest report to have matched
- *  within 24 hours; with `protection` undefined the guarantee is judged on the policy alone —
- *  the mode a floor is judged in, the report never being a policy condition. */
-type GuaranteeFacts = { protection?: boolean; approvers?: ApproverFacts; markdown?: boolean };
+type GuaranteeFacts = { approvers?: ApproverFacts; markdown?: boolean };
 
-function legacyGuaranteesOf(policy: LegacyPolicy, opts: GuaranteeFacts = {}): Record<LegacyGuarantee, boolean> {
-  const refsLand = admitsOnly(policy.refs.default_branch, ['trusted-runner', 'human'])
-    && admitsOnly(policy.refs.tags, ['trusted-runner', 'human'])
-    && admitsOnly(policy.refs.other, ['trusted-runner', 'human']);
-  const reported = opts.protection === undefined ? true : opts.protection;
-  const noRunnerLands = refsLand && policy.paths.control !== 'any' && policy.merge.trusted
-    && policy.tickets.created === 'proposed'
-    && admitsOnly(policy.outbox.git.deliverers, ['trusted-runner']) && policy.outbox.git.trust === 'trusted'
-    && reported;
-  const att = (type: string): WriterClass[] | undefined => policy.attestations[type];
-  const attOnly = (type: string, writer: WriterClass) => att(type) !== undefined && att(type)!.every((w) => w === writer);
+/** Comparison only: evaluate the historical policy conditions, not a retired live report. */
+function legacyGuaranteesOf(policy: LegacyPolicy, opts: GuaranteeFacts) {
+  const current = liveGuaranteesOf(policy, opts);
+  const attOnly = (type: string, writer: WriterClass) => {
+    const writers = policy.attestations[type] ?? [];
+    return writers.length > 0 && writers.every((w) => w === writer);
+  };
+  const landing = policy.merge.trusted && policy.tickets.created === 'proposed' && policy.paths.control !== 'any';
+  const refs = policy.refs;
+  const git = policy.outbox.git;
+  if (!refs && !git) return { ...current, 'signed-authorship': landing && policy.authorship === 'signed' };
+  const refsLand = ([refs?.default_branch, refs?.tags, refs?.other]).every((writers) =>
+    writers?.length && writers.every((w) => w === 'trusted-runner' || w === 'human'));
+  const legacyLanding = landing && refsLand && git?.trust === 'trusted'
+    && git.deliverers.length > 0 && git.deliverers.every((w) => w === 'trusted-runner');
   return {
-    'no-runner-lands': noRunnerLands,
-    'control-paths-human': noRunnerLands && policy.paths.control === 'human',
-    'tickets-approved': noRunnerLands && policy.paths.tickets === 'approval' && policy.tickets.created === 'proposed' && attOnly('std:approval@1', 'human'),
-    'independent-review': noRunnerLands && policy.merge.reviews.count >= 2
+    ...current,
+    'control-paths-human': legacyLanding && policy.paths.control === 'human',
+    'tickets-approved': legacyLanding && policy.paths.tickets === 'approval' && attOnly('std:approval@1', 'human'),
+    'independent-review': legacyLanding && policy.merge.reviews.count >= 2
       && (policy.merge.reviews.distinct?.includes('trust_domain') ?? true) && (policy.merge.reviews.distinct?.includes('model_family') ?? true)
-      && policy.grants.one_per_domain
+      && policy.grants?.one_per_domain === true
       && ['std:review@1', 'std:wrote@1', 'std:ran@1'].every((t) => attOnly(t, 'baton')),
-    'signed-authorship': noRunnerLands && policy.authorship === 'signed',
-    'trusted-domain-separate': policy.grants.trusted_domain === 'separate' && policy.grants.default_trust === 'untrusted',
-    // The custody-only guarantee remains pending B-189; the hardware one needs live evidence.
-    'human-gates': false,
-    'human-gates-hardware': policy.human_key === 'hardware' && !!opts.approvers
-      && humanOnlyList(policy.approvers.policy, opts.approvers.humans)
-      && humanOnlyList(policy.approvers.members, opts.approvers.humans)
-      && [...opts.approvers.humanOwners].some((fp) => opts.approvers!.hardware?.has(fp)),
-    'board-from-trusted': noRunnerLands && !policy.inputs.board.includes('machine') && !decisionWriters(policy).includes('sync') && !decisionWriters(policy).includes('owner'),
+    'signed-authorship': legacyLanding && policy.authorship === 'signed',
+    'board-from-trusted': legacyLanding && !policy.inputs?.board?.includes('machine')
+      && !decisionWriters(policy).includes('sync') && !decisionWriters(policy).includes('owner'),
   };
 }
 
-/** R-BTN-189's knob guarantees. Forge protection reports still feed the legacy
- * `no-runner-lands` guarantee, not the policy knob's landing condition. */
-export function guaranteesOf(policy: PolicyDocument, opts: GuaranteeFacts = {}): Record<GuaranteeName, boolean> {
+/** R-BTN-189's table: policy conditions, not proof of the deployment's duty. */
+export function guaranteesOf(policy: PolicyDocument, opts: { markdown?: boolean; approvers?: ApproverFacts } = {}): Record<GuaranteeName, boolean> {
   const landing = policy.merge.trusted && policy.tickets.created === 'proposed' && policy.paths.control !== 'any';
-  const onlyWriter = (type: string, writer: WriterClass) => admitsOnly(policy.attestations[type] ?? [], [writer]);
+  const att = (type: string) => policy.attestations[type] ?? [];
+  const onlyWriter = (type: string, writer: WriterClass) => att(type).length > 0 && att(type).every((w) => w === writer);
+  const humans = opts.approvers?.humans ?? new Set<string>();
+  const human = humanOnlyList(policy.approvers.members, humans) && humanOnlyList(policy.approvers.policy, humans);
   return {
     'control-paths-human': landing && policy.paths.control === 'human',
-    'tickets-approved': landing && policy.paths.tickets === 'approval' && onlyWriter('std:approval@1', 'human') && opts.markdown === true,
+    'tickets-approved': landing && opts.markdown === true && policy.paths.tickets === 'approval' && onlyWriter('std:approval@1', 'human'),
     'independent-review': landing && policy.merge.reviews.count >= 2 && onlyWriter('std:review@1', 'baton') && onlyWriter('std:wrote@1', 'baton'),
-    'board-from-trusted': landing && !policy.attestations['std:arrival@1']?.includes('sync') && onlyWriter(DECISION_TYPE_NAME, 'human'),
-    'human-gates': false, // B-189 owns this computation.
-    'human-gates-hardware': legacyGuaranteesOf(policy, opts)['human-gates-hardware'],
+    'human-gates': human,
+    'human-gates-hardware': human && policy.human_key === 'hardware'
+      && [...(opts.approvers?.humanOwners ?? [])].some((fp) => opts.approvers?.hardware?.has(fp)),
+    'board-from-trusted': landing && !att('std:arrival@1').includes('sync') && onlyWriter('std:decision@1', 'human'),
   };
+}
+
+/** An unconverted policy still uses its legacy decision writer list. */
+function liveGuaranteesOf(policy: LegacyPolicy, facts: GuaranteeFacts) {
+  if (!policy.inputs?.answers) return guaranteesOf(policy, facts);
+  return guaranteesOf({ ...policy, attestations: { ...policy.attestations, [DECISION_TYPE_NAME]: [...decisionWriters(policy)] } }, facts);
 }
 
 // ── the store's side ────────────────────────────────────────────────────────────────────
@@ -681,12 +570,9 @@ function checkGuaranteeList<T extends string>(value: unknown, names: readonly T[
   return [...new Set(value as T[])];
 }
 
-export function checkFloorGuarantees(value: unknown): LegacyGuarantee[] {
-  return checkGuaranteeList(value, LEGACY_GUARANTEES, 'guarantees');
+export function checkFloorGuarantees(value: unknown): GuaranteeName[] {
+  return checkGuaranteeList(value, GUARANTEE_NAMES, 'guarantees');
 }
-/** A protection report feeds `no-runner-lands` this long (R-BTN-180). */
-export const PROTECTION_WINDOW_MS = 24 * 3_600_000;
-
 export class Policies {
   private readonly humanKeyFloor: HumanKeyMinimum;
 
@@ -755,7 +641,7 @@ export class Policies {
   ensure(repository: string, forge: Forge): void {
     if (this.rows('SELECT 1 FROM repository_policies WHERE repository_id = ? AND version = 1', repository).length) return;
     const preset: PresetName = !hasPrs(forge) ? 'plain-git' : 'cooperative';
-    const doc = policyForPreset(preset, forge);
+    const doc = policyForPreset(preset);
     this.exec('INSERT INTO repository_policies (repository_id, version, policy_json, hash, previous_hash, changed_by, approver, preset, at) VALUES (?, 1, ?, ?, NULL, ?, NULL, ?, ?)',
       repository, canonicalJson(doc), hashOfDocument(doc), 'server', preset, this.c.now());
   }
@@ -781,24 +667,22 @@ export class Policies {
   migrateLegacyPolicy(repository: string, forge: Forge): void {
     const cur = this.current(repository);
     if (!cur || cur.hash !== cur.storedHash) return;
-    const raw = cur.policy;
+    const row = this.rows<PolicyVersionRow>('SELECT * FROM repository_policies WHERE repository_id = ? AND version = ?', repository, cur.version)[0];
+    const raw = JSON.parse(row.policy_json) as LegacyPolicy;
     // The earlier forge-check-only projection on its own keeps the stored hash.
-    if (raw.floors && raw.outbox.source && !raw.authorship && !raw.leg_state && !raw.inputs.answers && !raw.merge.reviews.distinct) return;
+    if (raw.floors && raw.outbox.source && !raw.authorship && !raw.leg_state && !raw.inputs?.answers && !raw.merge.reviews.distinct) return;
     const facts = this.guaranteeFacts(repository);
     const before = legacyGuaranteesOf(raw, facts);
     let projected: { json: string; hash: string } | null = null;
     let refusal: string | null = null;
     try {
-      const doc = validatePolicyDocument(projectPolicyKnobs(raw), { forge });
+      const doc = validatePolicyDocument(projectPolicyKnobs(raw), { forge, stored: true });
       // On restore the source is unknown until a board post declares it. Check
       // whether tickets-approved could hold on markdown before deferring it.
       const sourceUnknown = !facts.sourceKind;
       const after = guaranteesOf(doc, { ...facts, markdown: sourceUnknown || facts.markdown });
       for (const floor of this.floors(repository)) {
         for (const name of floor.guarantees) {
-          if (name === 'no-runner-lands' || name === 'trusted-domain-separate') {
-            bad(`floor ${floor.name}`, `${name} remains enforced as a named floor until B-189`);
-          }
           if (!(GUARANTEE_NAMES as readonly string[]).includes(name)) bad(`floor ${floor.name}`, `${name} has no successor`);
           if (!after[name as GuaranteeName]) bad(`floor ${floor.name}`, `${name} would not hold`);
           // Neither removal class is implied in every future version: an owner
@@ -856,7 +740,7 @@ export class Policies {
   log(repository: string, after: number): { version: number; hash: string; previous_hash: string | null; changed_by: string; approver: string | null; preset: string | null; at: number; changed: HistoricalKnob[] }[] {
     const from = Number.isSafeInteger(after) ? after : 0;
     const docs = new Map<number, PolicyDocument>(this.rows<{ version: number; policy_json: string }>('SELECT version, policy_json FROM repository_policies WHERE repository_id = ? AND version >= ? ORDER BY version', repository, Math.max(1, from))
-      .map((r) => [r.version, projectStoredPolicy(JSON.parse(r.policy_json)) as PolicyDocument]));
+      .map((r) => [r.version, JSON.parse(r.policy_json) as PolicyDocument]));
     return this.rows<{ version: number; hash: string; previous_hash: string | null; changed_by: string; approver: string | null; preset: string | null; at: number }>(
       'SELECT version, hash, previous_hash, changed_by, approver, preset, at FROM repository_policies WHERE repository_id = ? AND version > ? ORDER BY version', repository, from)
       .map((r) => {
@@ -902,32 +786,10 @@ export class Policies {
     if (sourceKind === 'custom' && !doc.outbox.source.deliverers.length) bad('policy.outbox.source', 'an ejected ticket source needs a deliverer');
   }
 
-  /** Whether the protection checker's latest report feeds `no-runner-lands`: one within 24
-   *  hours that matched, with no open `baton.unprotected` (a report that did not match or
-   *  differed from the previous reading, R-BTN-180). */
-  protectionOk(repository: string): boolean {
-    const r = this.rows<{ matched: number; at: number }>('SELECT matched, at FROM protection_reports WHERE repository_id = ?', repository)[0];
-    if (!r || !r.matched || this.c.now() - r.at >= PROTECTION_WINDOW_MS) return false;
-    return !this.rows('SELECT 1 FROM policy_conditions WHERE repository_id = ? AND type = ? AND ref = ? AND closed_at IS NULL', repository, 'baton.unprotected', '').length;
-  }
-
-  /** The guarantees over the current version, the protection report applied. */
-  guaranteesFor(repository: string): Record<string, boolean> {
-    const cur = this.current(repository);
-    const policy: LegacyPolicy = cur?.policy ?? COOPERATIVE;
+  /** The guarantees over the current version and arena facts. */
+  guaranteesFor(repository: string, opts: { restoring?: boolean } = {}): Record<GuaranteeName, boolean> {
     const facts = this.guaranteeFacts(repository);
-    const legacy = legacyGuaranteesOf(policy, { ...facts, protection: this.protectionOk(repository) });
-    const guarantees = policy.inputs.answers ? legacy : { ...legacy, ...guaranteesOf(policy, facts) };
-    // B-189 owns the remaining retired names. Signed authorship is visible only
-    // as a backing row on a refused legacy migration, not as a current guarantee.
-    const { 'signed-authorship': _signed, ...read } = guarantees;
-    return read;
-  }
-
-  legacyGuaranteesFor(repository: string, live = false): Record<LegacyGuarantee, boolean> {
-    return legacyGuaranteesOf(this.current(repository)?.policy ?? COOPERATIVE, {
-      ...this.guaranteeFacts(repository), ...(live ? { protection: this.protectionOk(repository) } : {}),
-    });
+    return liveGuaranteesOf(this.current(repository)?.policy ?? COOPERATIVE, { ...facts, markdown: opts.restoring || facts.markdown });
   }
 
   // ── approvers (R-BTN-188) ──────────────────────────────────────────────────────────────
@@ -983,21 +845,10 @@ export class Policies {
 
   // ── the change (R-BTN-188, R-BTN-189) ──────────────────────────────────────────────────
 
-  /** Compute the trust settings the change clears, without touching their rows. */
-  private trustToClear(repository: string, before: PolicyDocument, after: PolicyDocument, facts: ApproverFacts) {
-    const ids = (table: 'runner_grants' | 'couriers') => this.rows<{ credential_id: string; trust_set_by: string }>(
-      `SELECT DISTINCT credential_id, trust_set_by FROM ${table} WHERE repository_id = ? AND trust_set_by IS NOT NULL${table === 'runner_grants' ? ' AND revoked_at IS NULL' : ''} ORDER BY credential_id`, repository)
-      .filter((r) => !this.entryMatches(after.approvers.trust, ownerOfTrustSet(r.trust_set_by), facts, after.human_key))
-      .map((r) => r.credential_id);
-    return !humanOnlyList(before.approvers.trust, facts.humans) && humanOnlyList(after.approvers.trust, facts.humans)
-      ? { grants: ids('runner_grants'), couriers: [...new Set(ids('couriers'))] }
-      : { grants: [], couriers: [] };
-  }
-
   /** `PUT /v1/owner/{repository}/policy {base_version, policy | preset, dry_run?}` — in the caller's one
    *  transaction: the compare-and-set on `base_version`, the approver check against the list in
-   *  force, the satisfiable-list refusal, the floors re-checked against the new version, the
-   *  trust clearing when `approvers.trust` becomes human-only, and the append-only insert with
+   *  force, the satisfiable-list refusal, the floors re-checked against the new version, and
+   *  the append-only insert with
    *  its `admin` event. A dry run returns before the writes. `breakGlass` is BATON_HUMAN_KEYS'
    *  fingerprints (R-BTN-185). */
   put(repository: string, input: unknown, forge: Forge, actor: { credential: string; label: string },
@@ -1021,7 +872,7 @@ export class Policies {
       if (body.preset === 'protected-signed') bad('preset', 'protected-signed is retired; use protected-hardware');
       if (typeof body.preset !== 'string' || !Object.hasOwn(PRESETS, body.preset)) bad('preset', `must be one of ${Object.keys(PRESETS).join(', ')}`);
       preset = body.preset as string;
-      doc = validatePolicyDocument(policyForPreset(body.preset as PresetName, forge, cur.policy), { forge });
+      doc = validatePolicyDocument(policyForPreset(body.preset as PresetName, cur.policy), { forge });
     } else {
       doc = validatePolicyDocument(body.policy, { forge });
     }
@@ -1057,59 +908,24 @@ export class Policies {
     }
     for (const v of this.serviceWriterViolations(doc)) bad('policy', v);
 
-    // R-BTN-188: a policy that live grants already break is refused — `one_per_domain` and
-    // `trusted_domain: separate`, naming them. `one_per_domain` counts GRANTS (at most one
-    // active grant per trust domain, couriers are not grants); `separate` needs a trusted
-    // entry's domain shared with no other grant or courier (an untrusted grant's domain it
-    // leaves alone). A courier registers one row per ask, so its rows are one courier; only a
-    // set trust domain collides — a grant with a null domain is not offered work instead
-    // (B-147 reads it so).
-    if (doc.grants.one_per_domain || doc.grants.trusted_domain === 'separate') {
-      const grants = this.rows<{ credential_id: string; trust_level: string | null; trust_domain: string | null }>(
-        'SELECT credential_id, trust_level, trust_domain FROM runner_grants WHERE repository_id = ? AND revoked_at IS NULL AND trust_domain IS NOT NULL', repository);
-      const couriers = [...new Map(this.rows<{ credential_id: string; trust_level: string | null; trust_domain: string | null }>(
-        'SELECT credential_id, trust_level, trust_domain FROM couriers WHERE repository_id = ? AND trust_domain IS NOT NULL', repository).map((c) => [c.credential_id, c])).values()];
-      const byDomain = new Map<string, { who: string; grant: boolean; trusted: boolean }[]>();
-      for (const x of [...grants.map((g) => ({ ...g, grant: true })), ...couriers.map((c) => ({ ...c, grant: false }))]) {
-        byDomain.set(x.trust_domain!, [...(byDomain.get(x.trust_domain!) ?? []), { who: `${x.grant ? 'grant' : 'courier'}:${x.credential_id}`, grant: x.grant, trusted: x.trust_level === 'trusted' }]);
-      }
-      for (const [domain, es] of byDomain) {
-        if (doc.grants.one_per_domain && es.filter((e) => e.grant).length > 1) {
-          bad('policy.grants.one_per_domain', `trust domain ${domain} already holds the grants ${es.filter((e) => e.grant).map((e) => e.who).join(', ')} (R-BTN-188)`);
-        }
-        if (doc.grants.trusted_domain === 'separate' && es.length > 1 && es.some((e) => e.trusted)) {
-          bad('policy.grants.trusted_domain', `trust domain ${domain} is already shared by ${es.map((e) => e.who).join(', ')} (R-BTN-188)`);
-        }
-      }
-    }
-
-    // The floors (R-BTN-189): judged on the policy alone — the protection report is not a
-    // policy condition, so a lapsed or failed report never refuses a change.
-    const nextGuarantees = guaranteesOf(doc, facts);
+    const guarantees = guaranteesOf(doc, facts);
     for (const g of cur.policy.floors ?? []) {
-      if (!nextGuarantees[g]) throw new BatonError('floor-violated', `the change would break ${g} (R-BTN-189)`, { guarantee: g });
+      if (!guarantees[g]) throw new BatonError('floor-violated', `the change would break ${g} (R-BTN-189)`, { guarantee: g });
     }
-    for (const g of doc.floors) if (!nextGuarantees[g]) bad('policy.floors', `${g} would not hold (R-BTN-189)`);
-    const legacy = legacyGuaranteesOf(doc, facts);
+    for (const g of doc.floors) if (!guarantees[g]) bad('policy.floors', `${g} would not hold (R-BTN-189)`);
     for (const floor of this.floors(repository)) {
       for (const g of floor.guarantees) {
-        if (!legacy[g as LegacyGuarantee]) {
+        if (!guarantees[g as GuaranteeName]) {
           throw new BatonError('floor-violated', `floor ${floor.name}: the change would break ${g} (R-BTN-189)`, { floor: floor.name, guarantee: g });
         }
       }
     }
-    if (cur.policy.inputs.answers && this.floors(repository).length) {
+    if (cur.policy.inputs?.answers && this.floors(repository).length) {
       bad('policy', 'remove the legacy named floors through their own removal gates before writing a new-shape policy');
     }
 
-    // R-BTN-188: on `approvers.trust` becoming human-only, every trust setting made by a
-    // credential the new list does not admit is cleared — untrusted, roles dropped, domains and
-    // families null.
-    const trust = this.trustToClear(repository, cur.policy, doc, factsNow);
-    const cleared = [...trust.grants.map((id) => `grant:${id}`), ...trust.couriers.map((id) => `courier:${id}`)];
     const hash = hashOfDocument(doc);
     const changed = diffPolicies(cur.policy, doc);
-    const guarantees = { ...nextGuarantees, 'no-runner-lands': legacy['no-runner-lands'] && this.protectionOk(repository), 'trusted-domain-separate': legacy['trusted-domain-separate'] };
     if (body.dry_run === true) {
       const before = decisionWriters(cur.policy);
       const after = decisionWriters(doc);
@@ -1119,25 +935,15 @@ export class Policies {
       // Core cannot predict effects of gates it doesn't enforce. Name those gaps rather than
       // guessing which legs merge by their names or whether external checks would pass.
       return {
-        changed, guarantees, trust_cleared: cleared, stops: { legs, tickets: [...new Set(legs.map(({ ticket_id }) => ticket_id))] },
+        changed, guarantees, trust_cleared: [], stops: { legs, tickets: [...new Set(legs.map(({ ticket_id }) => ticket_id))] },
         not_evaluated: ['outbox-delivery', 'leg-attestation-requirements', 'trusted-merge', 'repos.unlisted'],
       };
     }
-
-    for (const id of trust.grants) {
-      this.exec('UPDATE runner_grants SET trust_level = ?, trust_domain = NULL, model_family = NULL, role = NULL WHERE credential_id = ? AND repository_id = ?', 'untrusted', id, repository);
-    }
-    for (const id of trust.couriers) {
-      this.exec('UPDATE couriers SET trust_level = ?, trust_domain = NULL WHERE credential_id = ? AND repository_id = ?', 'untrusted', id, repository);
-    }
-    if (cleared.length) logEvent(this.c.store, this.c.now(), 'admin', actor.label, { act: 'policy-trust-cleared', repository, cleared }, null, null, repository);
 
     const version = cur.version + 1;
     this.exec('INSERT INTO repository_policies (repository_id, version, policy_json, hash, previous_hash, changed_by, approver, preset, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
       repository, version, canonicalJson(doc), hash, cur.storedHash, actor.label, approver, preset, this.c.now());
     logEvent(this.c.store, this.c.now(), 'admin', actor.label, { act: 'policy-changed', repository, from: cur.version, to: version, changed }, null, null, repository);
-    // The answer's guarantees are the enforced state of the new version — the protection report
-    // counted, as the signed read counts it (the floors above stayed policy-only, R-BTN-189).
     return { version, hash, changed, guarantees };
   }
 
@@ -1208,14 +1014,13 @@ export class Policies {
         throw new BatonError('invalid-params', `floors: ${repository} holds the code repository ${cross.path} on ${cross.host}, another host than the home's — no floor may stand while a human identity cannot be named across hosts (B-182)`);
       }
     }
-    const guarantees = checkGuaranteeList(body.guarantees, LEGACY_GUARANTEES.filter((name) => name !== 'signed-authorship'), 'guarantees');
+    const guarantees = checkFloorGuarantees(body.guarantees);
     const remove_by = body.remove_by === undefined ? 'human' : body.remove_by === 'human' || body.remove_by === 'owner' ? body.remove_by : bad('remove_by', "must be 'human' or 'owner'");
     if (this.rows('SELECT 1 FROM policy_floors WHERE repository_id = ? AND name = ?', repository, name).length) {
       throw new BatonError('conflict', `${repository} already has a floor named ${name} (R-BTN-189)`);
     }
-    // Refused when a named guarantee's policy conditions are not met now — judged on the policy
-    // alone, the report never a policy condition.
-    const now = legacyGuaranteesOf(cur.policy, { approvers: facts });
+    // Refused when a named guarantee is not met now.
+    const now = liveGuaranteesOf(cur.policy, { ...this.guaranteeFacts(repository), approvers: facts });
     for (const g of guarantees) {
       if (!now[g]) throw new BatonError('floor-violated', `${g} does not hold now (R-BTN-189)`, { guarantee: g });
     }
@@ -1227,7 +1032,7 @@ export class Policies {
 
   // ── floors against the live state (R-BTN-189) ─────────────────────────────────────────
 
-  /** The guarantees broken under a repository's floors, the protection report counted — the
+  /** The guarantees broken under a repository's floors — the
    *  state Baton itself enforces, never by asking a runner. */
   brokenUnderFloors(repository: string): { floor: string; guarantee: string }[] {
     const cur = this.current(repository);
@@ -1235,105 +1040,100 @@ export class Policies {
     const floors = this.floors(repository);
     if (!floors.length && !cur.policy.floors?.length) return [];
     const facts = this.guaranteeFacts(repository);
-    const guarantees = guaranteesOf(cur.policy, facts);
-    const legacy = floors.length ? legacyGuaranteesOf(cur.policy, { ...facts, protection: this.protectionOk(repository) }) : null;
+    const guarantees = liveGuaranteesOf(cur.policy, facts);
     const out = (cur.policy.floors ?? []).filter((name) => !guarantees[name]).map((guarantee) => ({ floor: guarantee as string, guarantee: guarantee as string }));
     for (const floor of floors) {
       for (const g of floor.guarantees) {
-        if (!legacy?.[g as LegacyGuarantee]) out.push({ floor: floor.name, guarantee: g });
+        if (!guarantees[g as GuaranteeName]) out.push({ floor: floor.name, guarantee: g });
       }
     }
     return out;
   }
 
-  /** Every repository with floors: a broken one stops the repository — Baton offers and
-   *  accepts no claim or advance on any ticket that reaches it, and releases the running claims
-   *  `released:floor` (R-BTN-189). Called from the report and the alarm paths, so a floor that
-   *  breaks by any way back is enforced — a report lapsing past its 24 hours included, which
-   *  raises `baton.unprotected` first (R-BTN-189: a lapsed or failed report raises it all the
-   *  same as a mismatched one). */
+  /** A broken floor releases every claim that reaches its repository (R-BTN-189). */
   enforceFloors(): void {
-    this.raiseLapsedReports();
     for (const r of this.flooredRepositories()) this.enforceArenaFloors(r.id);
   }
 
   enforceArenaFloors(repository: string): void {
     if (this.brokenUnderFloors(repository).length) this.c.releaseForFloor(repository);
   }
-
-  /** R-BTN-189: a report lapsed past 24 hours raises `baton.unprotected` — the guarantee it
-   *  fed is broken by the lapse, exactly as by a mismatch, wherever the policy's own conditions
-   *  hold (a cooperative repository never expected a report; its `no-runner-lands` is broken by
-   *  its knobs, not by the checker's silence). Idempotent: an open condition stays open, a
-   *  matching report within the window closes it (recordProtection). */
-  private raiseLapsedReports(): void {
-    for (const r of this.rows<{ repository_id: string; at: number; by: string }>(
-      'SELECT repository_id, at, by FROM protection_reports WHERE at < ?', this.c.now() - PROTECTION_WINDOW_MS)) {
-      const cur = this.current(r.repository_id);
-      if (!cur) continue;
-      const g = legacyGuaranteesOf(cur.policy);
-      if (!g['no-runner-lands']) continue; // the policy's own conditions already break it
-      if (this.rows('SELECT 1 FROM policy_conditions WHERE repository_id = ? AND type = ? AND ref = ? AND closed_at IS NULL', r.repository_id, 'baton.unprotected', '').length) continue;
-      this.openCondition(r.repository_id, 'baton.unprotected', '', { lapsed: true, last_at: r.at, by: r.by });
-      logEvent(this.c.store, this.c.now(), 'discrepancy', 'server', { kind: 'condition', type: 'baton.unprotected', repository: r.repository_id, lapsed: true }, null, null, r.repository_id);
-    }
-  }
-
-  // ── protection reports and pins (R-BTN-180, R-BTN-189) ────────────────────────────────
-
-  /** The protection checker's report with its heartbeat: stored as the latest, `baton.unprotected`
-   *  raised on a report that does not match or differs from the previous reading, closed by a
-   *  matching report (R-BTN-180). The reading a report differs FROM is the last one that
-   *  MATCHED — the stable baseline — so a report that restores the forge after a mismatch (its
-   *  reading returns to the baseline) closes the condition at once, while a reading that
-   *  changes while matching (the forge's protection settings moved) raises it, to be closed by
-   *  the next report that repeats the new reading. Returns false when the caller is not the
-   *  repository's protection checker (the grant's role names it, R-BTN-180). */
-  recordProtection(repository: string, report: { matched: boolean; reading_hash: string; legs?: { count: number; tickets: number } }, credential: string): boolean {
-    if (!this.rows('SELECT 1 FROM runner_grants WHERE credential_id = ? AND repository_id = ? AND revoked_at IS NULL AND role = ?', credential, repository, 'protection-checker').length) return false;
-    const prev = this.rows<{ matched: number; reading_hash: string; matched_hash: string | null }>('SELECT matched, reading_hash, matched_hash FROM protection_reports WHERE repository_id = ?', repository)[0];
-    this.exec('INSERT INTO protection_reports (repository_id, matched, reading_hash, matched_hash, by, at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (repository_id) DO UPDATE SET matched = excluded.matched, reading_hash = excluded.reading_hash, matched_hash = excluded.matched_hash, by = excluded.by, at = excluded.at',
-      repository, report.matched ? 1 : 0, report.reading_hash, report.matched ? report.reading_hash : prev?.matched_hash ?? null, credential, this.c.now());
-    const baseline = prev?.matched_hash ?? null;
-    const breaks = !report.matched || (baseline != null && baseline !== report.reading_hash);
-    if (breaks) {
-      this.openCondition(repository, 'baton.unprotected', '', { matched: report.matched, reading_hash: report.reading_hash, changed_reading: baseline != null && baseline !== report.reading_hash, ...(report.legs ? { legs: report.legs } : {}) });
-      logEvent(this.c.store, this.c.now(), 'discrepancy', 'server', { kind: 'condition', type: 'baton.unprotected', repository, matched: report.matched }, null, null, repository);
-      this.enforceFloors();
-    } else {
-      this.closeCondition(repository, 'baton.unprotected', '');
-    }
-    return true;
-  }
-
-  /** Whether the runner's credential is the repository's protection checker — the one claimant
-   *  exempt from a broken floor (R-BTN-180, R-BTN-189). */
-  isProtectionChecker(credential: string, repository: string): boolean {
-    return this.rows('SELECT 1 FROM runner_grants WHERE credential_id = ? AND repository_id = ? AND revoked_at IS NULL AND role = ?', credential, repository, 'protection-checker').length > 0;
-  }
-
-  private openCondition(repository: string, type: string, ref: string, detail: Record<string, unknown>): void {
-    if (this.rows('SELECT 1 FROM policy_conditions WHERE repository_id = ? AND type = ? AND ref = ? AND closed_at IS NULL', repository, type, ref).length) {
-      this.exec('UPDATE policy_conditions SET detail_json = ? WHERE repository_id = ? AND type = ? AND ref = ? AND closed_at IS NULL', JSON.stringify(detail), repository, type, ref);
-      return;
-    }
-    // A condition re-raised in the same millisecond a closed one was (a test clock that does
-    // not move between two raises): the row's key is (repository, type, ref, raised_at), so the
-    // new raise is stamped one tick after anything the key already holds.
-    const last = this.rows<{ raised_at: number }>('SELECT raised_at FROM policy_conditions WHERE repository_id = ? AND type = ? AND ref = ? ORDER BY raised_at DESC LIMIT 1', repository, type, ref)[0]?.raised_at;
-    const at = Math.max(this.c.now(), (last ?? -1) + 1);
-    this.exec('INSERT INTO policy_conditions (repository_id, type, ref, raised_at, detail_json) VALUES (?, ?, ?, ?, ?)', repository, type, ref, at, JSON.stringify(detail));
-  }
-
-  private closeCondition(repository: string, type: string, ref: string): void {
-    const open = this.rows<{ raised_at: number }>('SELECT raised_at FROM policy_conditions WHERE repository_id = ? AND type = ? AND ref = ? AND closed_at IS NULL', repository, type, ref)[0];
-    if (!open) return;
-    this.exec('UPDATE policy_conditions SET closed_at = ?, outcome = ? WHERE repository_id = ? AND type = ? AND ref = ? AND raised_at = ?', this.c.now(), 'closed', repository, type, ref, open.raised_at);
-  }
 }
 
-/** A trust setting's `trust_set_by` is an actor column; the credential it names is its value's
- *  `owner:<fp>` (another actor's shape names a credential no approver entry admits). */
-function ownerOfTrustSet(trustSetBy: string): string {
-  return trustSetBy.startsWith('owner:') ? trustSetBy.slice(6) : `no-credential:${trustSetBy}`;
+const retiredFloorNames = new Set(['no-runner-lands', 'trusted-domain-separate']);
+
+export function isRetiredFloorGuarantee(name: unknown): boolean {
+  return typeof name === 'string' && retiredFloorNames.has(name);
+}
+
+/** S-BTN-190: apply the owner's 2026-11-09 ruling without editing policy history. */
+export function retireRunnerDistrust(store: Store, now: number): void {
+  const closed = store.exec<{ repository_id: string; ref: string }>(`UPDATE policy_conditions SET closed_at = ?, outcome = 'closed'
+    WHERE type = 'baton.unprotected' AND closed_at IS NULL RETURNING repository_id, ref`, now).toArray();
+  for (const { repository_id, ref } of closed) {
+    logEvent(store, now, 'admin', 'server', { act: 'condition-closed', type: 'baton.unprotected', ref, reason: 'protection-report-retired' }, null, null, repository_id);
+  }
+  for (const row of store.exec<PolicyVersionRow & { projected: string | null }>(`SELECT p.*, x.policy_json AS projected FROM repository_policies p
+    LEFT JOIN policy_projections x ON x.repository_id = p.repository_id AND x.version = p.version
+    WHERE p.version = (SELECT MAX(v.version) FROM repository_policies v WHERE v.repository_id = p.repository_id)`).toArray()) {
+    const repository = row.repository_id;
+    const before = JSON.parse(row.policy_json);
+    const next = projectStoredPolicy(row.projected ? JSON.parse(row.projected) : before) as PolicyDocument;
+    const removed = new Set<string>();
+    const stripFloors = (names: string[], field: string): GuaranteeName[] => {
+      const keep = names.filter((g) => {
+        if (!isRetiredFloorGuarantee(g)) return true;
+        removed.add(g);
+        return false;
+      });
+      for (const g of keep) {
+        if (!(GUARANTEE_NAMES as readonly string[]).includes(g)) bad(`${repository} ${field}`, `${g} has no successor`);
+      }
+      return keep as GuaranteeName[];
+    };
+    stripFloors(before.floors ?? [], 'policy.floors');
+    next.floors = stripFloors(next.floors, 'policy.floors');
+    const dropped: string[] = [];
+    for (const group of ['refs', 'grants']) {
+      for (const key of Object.keys(before[group] ?? {})) dropped.push(`${group}.${key}`);
+    }
+    for (const [group, field] of [['approvers', 'trust'], ['approvers', 'roles'], ['inputs', 'board'], ['outbox', 'git'], ['outbox', 'forge-check']]) {
+      if (Object.hasOwn(before[group] ?? {}, field)) dropped.push(`${group}.${field}`);
+    }
+    if (Object.hasOwn(before.merge?.reviews ?? {}, 'distinct')) dropped.push('merge.reviews.distinct');
+    const floors = store.exec<{ name: string; guarantees: string }>('SELECT name, guarantees FROM policy_floors WHERE repository_id = ?', repository).toArray();
+    const floorChanges = floors.flatMap((floor) => {
+      const names = JSON.parse(floor.guarantees) as string[];
+      const keep = stripFloors(names, `floor ${floor.name}`);
+      return keep.length === names.length ? [] : [{ name: floor.name, keep }];
+    });
+    for (const { name, keep } of floorChanges) {
+      if (keep.length) store.exec('UPDATE policy_floors SET guarantees = ? WHERE repository_id = ? AND name = ?', JSON.stringify(keep), repository, name);
+      else store.exec('DELETE FROM policy_floors WHERE repository_id = ? AND name = ?', repository, name);
+    }
+    const incompatible = next.merge.trusted && next.tickets.created === 'filed';
+    const renamed = before.paths.control === 'trusted-runner';
+    if (!dropped.length && !removed.size && !incompatible && !renamed) continue;
+    if (removed.size) {
+      const since = Number(store.exec<{ value: string }>("SELECT value FROM baton_settings WHERE key = 'session_writer_at'").toArray()[0]?.value ?? NaN);
+      const arrival = next.attestations['std:arrival@1'];
+      if (row.at < since && arrival?.includes('sync') && !arrival.includes('session')) arrival.push('session');
+    }
+    const effective = hashOfDocument(next);
+    if (removed.size) {
+      store.exec(`INSERT INTO repository_policies (repository_id, version, policy_json, hash, previous_hash, changed_by, approver, preset, at)
+        VALUES (?, ?, ?, ?, ?, 'server', NULL, NULL, ?)`, repository, row.version + 1, canonicalJson(next), effective, row.hash, now);
+    } else if (row.projected) {
+      store.exec('UPDATE policy_projections SET policy_json = ?, effective_hash = ? WHERE repository_id = ? AND version = ?',
+        canonicalJson(next), effective, repository, row.version);
+    }
+    logEvent(store, now, 'admin', 'server', {
+      act: 'runner-distrust-retired', ruling: 'owner 2026-11-09', old_hash: row.hash, effective_hash: effective,
+      dropped, removed_floors: [...removed], ...(renamed ? { renamed: 'paths.control: trusted-runner -> approval' } : {}),
+      ...(incompatible ? { retained: 'merge.trusted with tickets.created: filed' } : {}),
+      ...(before.inputs?.board && !before.inputs.board.includes('machine') ? { machine_board_posts_now_admitted: true } : {}),
+      ...(dropped.includes('outbox.git') ? { git_delivery_uses_runner_class: true } : {}),
+      review_independence: 'distinct runs, not keys or domains',
+    }, null, null, repository);
+  }
 }

@@ -190,17 +190,17 @@ function policyRead(core: Pick<BatonCore, 'policies' | 'now'>, repository: strin
   if (!cur) throw new BatonError('not-found', `${repository} has no policy yet`);
   const at = core.now();
   const named = core.policies.floors(repository);
-  const legacy = named.length ? core.policies.legacyGuaranteesFor(repository, true) : null;
+  const guarantees = core.policies.guaranteesFor(repository);
   return json({
     repository,
     version: cur.version,
     hash: cur.hash,
     policy: cur.policy,
-    guarantees: core.policies.guaranteesFor(repository),
+    guarantees,
     floors: cur.policy.floors ?? [],
     legacy_floors: named.map(({ name, guarantees, remove_by }) => ({
       name, guarantees, remove_by,
-      broken_guarantees: guarantees.filter((g) => !legacy?.[g as keyof NonNullable<typeof legacy>]),
+      broken_guarantees: guarantees.filter((g) => !guarantees[g as keyof typeof guarantees]),
     })),
     at,
     // CLI 0.1.3 and 0.1.4 format this unconditionally in `owner policy show`.

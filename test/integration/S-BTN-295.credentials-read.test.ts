@@ -3,7 +3,7 @@
 // screens' fields beside what it answered before. Must hold:
 //   1. every field it answered before is still there, unchanged — additions only;
 //   2. `owners[]` carries `kind` (an API key's `api`, else `ssh`) and `human_only`; `grants[]`
-//      `role`, `domain` and `set_by`; `bars[]` `set_by`; `sync_keys` lists the repository's
+//      without retired trust metadata; `bars[]` `set_by`; `sync_keys` lists the repository's
 //      unrevoked sync keys; `dependency_consents` the consents its owners gave;
 //   3. `not_built` names what no table holds — tokens, MCP keys, a grant's
 //      acceptance, code-repository consents — and no such list is invented;
@@ -91,8 +91,9 @@ describe('S-BTN-295 the grants read, extended (B-199)', () => {
     const again = (await read(docsOwner, '/v1/owner/docs/grants')).json;
     expect((again.owners as Row[]).find((o) => o.fingerprint === docsOwner.fingerprint)!.human_only).toBe(true);
     expect(json.grants).toHaveLength(1);
-    expect(json.grants[0]).toMatchObject({ credential_id: granted.fingerprint, hostname: 'granted-host', label: 'the lab box', role: null, domain: null, set_by: null });
-    expect(again.grants[0]).toMatchObject({ role: 'trusted-runner', domain: 'lab.example', set_by: `owner:${docsOwner.fingerprint}` });
+    expect(json.grants[0]).toMatchObject({ credential_id: granted.fingerprint, hostname: 'granted-host', label: 'the lab box' });
+    expect(again.grants).toEqual(json.grants);
+    for (const field of ['role', 'domain', 'set_by']) expect(again.grants[0]).not.toHaveProperty(field);
     expect(json.bars).toHaveLength(1);
     expect(json.bars[0]).toMatchObject({ tag: 'family:x', reason: 'audit', set_by: `owner:${docsOwner.fingerprint}` });
     expect(json.sync_keys).toEqual([
