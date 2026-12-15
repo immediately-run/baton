@@ -148,7 +148,12 @@ export class BatonCore {
     this.syncWants = new SyncWants({ store, now: () => this.now() });
     this.ownerState = new OwnerState({ store, now: () => this.now(), origin: ports.config.BATON_ORIGIN,
       policies: this.policies, restoreNext: (...args) => this.stations.restoreNext(...args) });
-    this.courses = new Courses({ store, requiredBars: (repo) => this.admin.requiredBars(repo), policies: this.policies });
+    const notifications = {
+      notifyCore: (...args: Parameters<Conditions['notifyCore']>) => this.conditions.notifyCore(...args),
+      closeCore: (...args: Parameters<Conditions['closeCore']>) => this.conditions.closeCore(...args),
+      closeCourseChanged: (...args: Parameters<Conditions['closeCourseChanged']>) => this.conditions.closeCourseChanged(...args),
+    };
+    this.courses = new Courses({ store, notifications, requiredBars: (repo) => this.admin.requiredBars(repo), policies: this.policies });
     this.observations = new Observations({ store, now: () => this.now() });
     // B-176 (R-BTN-199): the identifier sequences, beside the observation counter they follow.
     this.sequences = new Sequences({ store, now: () => this.now() });
@@ -179,7 +184,7 @@ export class BatonCore {
     const decisionRows = (ticket: string, ids: string[], kind: 'decision-opened' | 'decision-answered', at?: number) => {
       for (const id of ids) this.history.record(ticket, { kind, detail: { decision: id } }, at);
     };
-    this.blocks = new Blocks({ store, now: () => this.now(), fits: (runner, ticket) => this.claims.fits(runner, ticket), history: this.history,
+    this.blocks = new Blocks({ store, notifications, now: () => this.now(), fits: (runner, ticket) => this.claims.fits(runner, ticket), history: this.history,
       decisions: {
         opened: (ticket, ids, at) => { this.notices.opened(ticket, ids); decisionRows(ticket, ids, 'decision-opened', at); },
         closed: (ticket, ids) => { this.notices.closed(ticket, ids); decisionRows(ticket, ids, 'decision-answered'); },
@@ -206,7 +211,7 @@ export class BatonCore {
       },
       queued: (ticket) => this.queues.touch(ticket), syncWanted: (repository) => this.syncWants.request(repository) });
     // R-BTN-79: each leg's queue, counted where membership changes; a leg over its bound warns.
-    this.queues = new Queues({ store, now: () => this.now(), held: (ticket) => this.blocks.isHeld(ticket),
+    this.queues = new Queues({ store, notifications, now: () => this.now(), held: (ticket) => this.blocks.isHeld(ticket),
       graph: (repo, course) => this.stations.graph(repo, course), notices: this.notices });
     this.resources = new Resources({ store, now: () => this.now(), deprecated: this.deprecated });
     this.admin = new Admin({ store, deprecated: this.deprecated, now: () => this.now(), registry: this.registry, adminKeys: () => ports.adminKeys.list(),
@@ -372,8 +377,8 @@ export class BatonCore {
     return deadline !== null && deadline > now ? deadline : null;
   }
 
-  /** Needs you (S-BTN-56): late syncs, and dispatch or webhook secrets missing. */
-  syncNeedsYou(now: number, repository?: string) {
+  /** Sync diagnostics (S-BTN-56): late syncs, and dispatch or webhook secrets missing. */
+  syncDiagnostics(now: number, repository?: string) {
     const config = this.ports.config;
     const secrets = forgeSecrets(config);
     const rows = this.sql<{ id: string; forge: string; dispatch: string | null; sync_workflow: string; unblocked_trigger: string | null }>(
@@ -391,7 +396,7 @@ export class BatonCore {
         || (r.forge === 'github' && config.BATON_GITHUB_APP_ID && !config.BATON_GITHUB_WEBHOOK_SECRET)) issues.push(absent('webhook'));
       return issues;
     });
-    return { ...this.syncWants.needsYou(now, repository), forge_secret_missing: missing };
+    return { ...this.syncWants.lateWants(now, repository), forge_secret_missing: missing };
   }
 
   /** R-BTN-94: send webhook and alarm hints after commit, in every repository mode (`own`).
@@ -550,6 +555,7 @@ export class BatonCore {
         // R-BTN-80: lapsed leases and due reminders queue again; old closed notices go.
         stage = 'notices';
         this.claims.flagUnconfirmed(this.now());
+        this.blocks.flagCapabilityMissing(this.now());
         this.notices.alarm();
         this.observations.alarm();
         stage = 'webhook rotation';

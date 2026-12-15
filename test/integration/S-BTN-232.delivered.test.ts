@@ -77,7 +77,7 @@ describe('S-BTN-232 a ticket already delivered', () => {
     expect((await claimRow(claim)).confirmed_at).not.toBeNull();
     expect(await station('D-1')).toEqual([{ station: 'delivered', next_leg: 'confirm' }]);
     // Under Needs you, the person leg with its outcomes as options; the evidence on the history.
-    const needs = (await withCore((core) => core.questions.needsYou())).find((x) => x.ticket_id === 'docs:D-1');
+    const needs = (await withCore((core) => core.questions.queuedQuestions())).find((x) => x.ticket_id === 'docs:D-1');
     expect(needs).toMatchObject({ leg: 'confirm', asks: 'owner' });
     const finished = await rows<{ detail_json: string }>(`SELECT detail_json FROM ticket_history WHERE ticket_id = ? AND kind = 'leg-finished'`, 'docs:D-1');
     expect(JSON.parse(finished[0].detail_json)).toMatchObject({ end_reason: 'suspended:delivered', end_detail: DETAIL, evidence: SHA });
@@ -117,7 +117,7 @@ describe('S-BTN-232 a ticket already delivered', () => {
     expect(posted).toMatchObject({ status: 200, confirmed: 1 });
     expect((await claimRow(second)).confirmed_at).not.toBeNull();
     expect(await station('D-1')).toEqual([{ station: 'delivered', next_leg: 'confirm' }]);
-    expect(await withCore((core) => core.questions.needsYou())).toContainEqual(expect.objectContaining({ ticket_id: 'docs:D-1', leg: 'confirm' }));
+    expect(await withCore((core) => core.questions.queuedQuestions())).toContainEqual(expect.objectContaining({ ticket_id: 'docs:D-1', leg: 'confirm' }));
     expect((await answer('D-1', 'confirmed')).status).toBe(200);
     expect(await station('D-1')).toEqual([{ station: 'confirmed', next_leg: null }]);
   });

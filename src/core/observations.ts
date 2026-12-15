@@ -153,7 +153,7 @@ export class Observations {
     nonScheduling(this.c.store, () => this.c.store.exec('DELETE FROM sync_lapses WHERE day < ?', Math.floor(now / DAY_MS)));
   }
 
-  needsYou(now: number, repo?: string) {
+  recentLapses(now: number, repo?: string) {
     return this.c.store.exec<{ repository_id: string; issuer: string; lapses: number; at: number }>(`SELECT repository_id, issuer, lapses, at FROM sync_lapses
       WHERE day = ? AND lapses >= 2 AND (? IS NULL OR repository_id = ?) ORDER BY at DESC, repository_id, issuer`, Math.floor(now / DAY_MS), repo ?? null, repo ?? null).toArray();
   }

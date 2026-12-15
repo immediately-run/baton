@@ -10,7 +10,7 @@ import { codeReposOf, pushersOf } from './codeRepos';
 import { recordTicketClosure, terminalPosition } from './ticketClosure';
 import type { Forge } from './forges';
 import type { AdvanceAnswer, ClaimAnswer, CourseResolution, NextLegs } from '../shared/runner-wire';
-import { expiredClaimFenceSql, expiredLeaseSql, isClaimFenceLive, isClaimLeaseLive, liveDeclaringRunnerSql, liveRunnerSql, type Lease, type LiveClaimRunner } from './runnerLiveness';
+import { expiredLeaseSql, FENCE_DIAGNOSTICS_SQL, isClaimFenceLive, isClaimLeaseLive, LAPSED_FENCES_SQL, liveDeclaringRunnerSql, liveRunnerSql, type Lease, type LiveClaimRunner } from './runnerLiveness';
 import type { CapacitySample } from './soak';
 import { BatonError, type ErrorCode } from './http';
 import { runnerRefusal } from './runnerRefusal';
@@ -4223,9 +4223,7 @@ export class Claims {
     // A deadline fence cannot be shortened by silence or extended by another heartbeat.
     // Other reaps keep their existing clearance path until B-79.
     const lapsed = this.rows<{ id: number; ticket_id: string; runner_id: number; fence_deadline: number | null; runner_expired: number }>(
-      `SELECT c.id, c.ticket_id, c.runner_id, c.fence_deadline, (${expiredLeaseSql}) AS runner_expired FROM claims c JOIN runners w ON w.id = c.runner_id
-       WHERE c.status = 'reaped' AND c.fence_pending = 1
-         AND (c.fence_deadline <= ? OR (c.fence_deadline IS NULL AND ${expiredClaimFenceSql}))`, now, now, now);
+      LAPSED_FENCES_SQL, now, now);
     for (const c of lapsed) {
       this.exec('UPDATE claims SET fence_pending = 0 WHERE id = ?', c.id);
       this.exec('DELETE FROM claim_seats WHERE claim_id = ?', c.id);
@@ -4399,29 +4397,35 @@ export class Claims {
     }
   }
 
-  needsYou(now: number) {
+  /** Live course declarations below the minimum, or runners which declared no course. */
+  staleSkills(now: number) {
+    return this.rows<{ id: number; hostname: string; session_name: string; repository_id: string | null; course_id: string | null }>(
+      `SELECT w.id, w.hostname, w.session_name, f.repository_id, f.course_id, f.version, k.min_runner_version
+       FROM runners w JOIN runner_courses f ON f.runner_id = w.id
+       JOIN courses k ON k.repository_id = f.repository_id AND k.id = f.course_id
+       WHERE ${liveDeclaringRunnerSql} AND f.version < k.min_runner_version
+       UNION ALL
+       SELECT w.id, w.hostname, w.session_name, NULL, NULL, NULL, NULL FROM runners w
+       WHERE ${liveDeclaringRunnerSql}
+         AND NOT EXISTS (SELECT 1 FROM runner_courses f WHERE f.runner_id = w.id) AND EXISTS (SELECT 1 FROM courses)
+       ORDER BY 1, 4, 5`, now, now);
+  }
+
+  runningDiagnostics(repo?: string) {
     return {
-      // R-BTN-10: keep the legacy completion list and its administrator controls.
-      unconfirmed: this.rows(`SELECT id, ticket_id, runner_id, ended_at, end_reason, ended_at_sha FROM claims
-                              WHERE status = 'completed' AND confirmed_at IS NULL AND ended_at <= ? ORDER BY ended_at`, now - UNCONFIRMED_FLAG_MS),
-      unacknowledged_releases: this.rows(`SELECT id, to_runner_id, payload_json, sent_at, delivered_at FROM messages
-                                          WHERE kind = 'release' AND status IN ('pending','delivered') ORDER BY sent_at`),
-      fence_pending: this.rows(`SELECT c.id, c.ticket_id, c.runner_id, c.ended_at, w.hostname, w.session_name, w.last_seen_at,
-                                       ROUND(w.lease_timeout_ms / 1000.0) AS lease_timeout_s, w.isolation
-                                FROM claims c JOIN runners w ON w.id = c.runner_id
-                                WHERE c.status = 'reaped' AND c.fence_pending = 1 ORDER BY c.ended_at`),
-      // R-BTN-22: live runners declaring a course below its min_runner_version, one row per
-      // course, and those declaring none (course_id null) — each needs a restart from a pulled
-      // checkout.
-      stale_skills: this.rows(`SELECT w.id, w.hostname, w.session_name, f.repository_id, f.course_id, f.version, k.min_runner_version
-                               FROM runners w JOIN runner_courses f ON f.runner_id = w.id
-                               JOIN courses k ON k.repository_id = f.repository_id AND k.id = f.course_id
-                               WHERE ${liveDeclaringRunnerSql} AND f.version < k.min_runner_version
-                               UNION ALL
-                               SELECT w.id, w.hostname, w.session_name, NULL, NULL, NULL, NULL FROM runners w
-                               WHERE ${liveDeclaringRunnerSql}
-                                 AND NOT EXISTS (SELECT 1 FROM runner_courses f WHERE f.runner_id = w.id) AND EXISTS (SELECT 1 FROM courses)
-                               ORDER BY 1, 4, 5`, now, now),
+      unacknowledged_releases: this.rows<{ id: number; to_runner_id: number; ticket_id: string; sent_at: number; reap_deadline: number | null }>(`SELECT id, to_runner_id, payload_json->>'ticket_id' AS ticket_id, sent_at,
+          delivered_at + ? AS reap_deadline FROM messages
+        WHERE kind = 'release' AND status IN ('pending','delivered')
+          AND (? IS NULL OR substr(payload_json->>'ticket_id', 1, length(?) + 1) = ? || ':') ORDER BY sent_at`, RELEASE_ACK_MS, repo ?? null, repo ?? null, repo ?? null),
+      fence_pending: this.rows<{ id: number; ticket_id: string; hostname: string; fence_deadline: number }>(
+        FENCE_DIAGNOSTICS_SQL, repo ?? null, repo ?? null, repo ?? null),
+    };
+  }
+
+  claimDiagnostics(now: number) {
+    return {
+      ...this.runningDiagnostics(),
+      stale_skills: this.staleSkills(now),
       // R-BTN-67: a leg an owner's required bar covers that the sync posts without the prefix.
       policy: this.rows(`SELECT n.ticket_id, n.leg, n.waiting_since FROM ticket_next_legs n WHERE n.state = 'waiting' AND n.waiting_on = 'policy' ORDER BY n.ticket_id, n.leg`),
       // R-BTN-63: the holder and the sync read a leg's bars differently; the sync's reading binds.

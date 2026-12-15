@@ -139,8 +139,8 @@ describe('S-BTN-198 retirement', () => {
     expect(sent.filter((s) => s.startsWith('ops:'))).toEqual([]);
     // R-BTN-47: the state an administrator reads still shows its fence-pending claims, so the
     // fence clear can be reached.
-    const state = (await (await keyCall(admin, '/v1/admin/state')).json()) as { needs_you: { fence_pending: { id: number; ticket_id: string }[] } };
-    expect(state.needs_you.fence_pending).toEqual([expect.objectContaining({ id: claimId, ticket_id: 'ops:T-1' })]);
+    const state = (await (await keyCall(admin, '/v1/admin/state')).json()) as { diagnostics: { fence_pending: { id: number; ticket_id: string }[] } };
+    expect(state.diagnostics.fence_pending).toEqual([expect.objectContaining({ id: claimId, ticket_id: 'ops:T-1' })]);
     // Ordinary repository lookups answer not-found (R-BTN-47). A key whose only repository
     // it was is no principal at all (R-BTN-155), as a key that owns nothing has always been.
     expect(await code(await keyCall(owner, '/v1/owner/ops/settings', {}, 'PUT'))).toBe('not-found');
@@ -461,7 +461,7 @@ describe('S-BTN-198 retirement', () => {
     const list = await signed(runner, '/v1/repositories/ops/conditions?open=1');
     expect(list.status, JSON.stringify(await list.clone().json())).toBe(200);
     expect(((await list.json()) as { conditions: { type: string }[] }).conditions.map((c) => c.type)).toEqual(['interact', 'hitl']);
-    expect((await withCore((c) => c.conditions.needsYou())).map((n) => n.type)).toEqual(['interact', 'hitl']);
+    expect((await withCore((c) => c.conditions.openEntries())).map((n) => n.type)).toEqual(['interact', 'hitl']);
     await withCore((c) => c.store.transaction(() => c.conditions.raiseBlocking('baton.dependency', 'ops:T-1',
       { depend: 'Add T-2 to depends_on', 'go-on': 'Go on without T-2', park: 'Hold the ticket' }, {}, 'ops:T-2')));
     const blockingRows = () => rows("SELECT ref FROM ticket_blocks WHERE ticket_id = 'ops:T-1' AND kind = 'condition'");
@@ -485,7 +485,7 @@ describe('S-BTN-198 retirement', () => {
         { detail_json: JSON.stringify({ ticket: 'ops:T-1', condition: hitlId, type: 'hitl', closed: 'retired' }) },
         { detail_json: JSON.stringify({ ticket: 'ops:T-1', condition: Number(block.ref), type: 'baton.dependency', closed: 'retired' }) },
       ]);
-    expect(await withCore((c) => c.conditions.needsYou())).toEqual([]);
+    expect(await withCore((c) => c.conditions.openEntries())).toEqual([]);
     // B-192 (S-BTN-250): the conditions read of a retired repository is the one `forbidden`.
     expect(await code(await signed(runner, '/v1/repositories/ops/conditions?open=1'))).toBe('forbidden');
   });

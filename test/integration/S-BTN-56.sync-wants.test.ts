@@ -280,7 +280,7 @@ describe(`S-BTN-56 sync wants (${HOST})`, () => {
     expect((await syncCall('/v1/sync/want', {})).status).toBe(200);
     expect(await wanted()).toMatchObject({ wanted: true, since: T0 });
     await setClock(T0 + 30 * 60_000 + 1);
-    const listings = await withCore((c) => c.syncNeedsYou(c.now(), 'docs'));
+    const listings = await withCore((c) => c.syncDiagnostics(c.now(), 'docs'));
     expect(listings).toMatchObject({ sync_late: [{ kind: 'baton.sync-late' }],
       forge_secret_missing: [{ kind: 'baton.forge-secret-missing', use: 'dispatch' }] });
   });

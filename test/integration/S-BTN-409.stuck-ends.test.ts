@@ -14,10 +14,10 @@
 //   6. 60 waiters: `count` 60, 50 ids;
 //   7. a withdrawn target: the waiting ticket's entry is recorded `baton.prerequisite-unmet`, it
 //      keeps its block and leaves the target's `waiting` (a live ticket waits only on a live one);
-//   8. the listings (`unconfirmed`) carry no `waiting`.
+//   8. an overdue `baton.unconfirmed` condition is a stuck end's own entry and lists its waiters.
 // Runs on both hosts.
 import { beforeEach, describe, expect, it } from 'vitest';
-import { endClaim, placed, rows, setClock } from '../helpers';
+import { endClaim, placed, rows, setClock, stateView, tick } from '../helpers';
 import { atDecide, fixture, MIN, postSession, readAs, readSession, REVIEWED, running, T0, type Fixture, type Json } from '../lib/needsYouFixture';
 
 let f: Fixture;
@@ -195,15 +195,21 @@ describe('S-BTN-409 a wait reaches Needs you through its stuck end', () => {
     expect([a.state, a.waits_on, a.stuck_on]).toEqual(['blocked', { count: 0, ids: [] }, []]);
   });
 
-  it('the listings carry no waiting', async () => {
+  it('baton.unconfirmed lists waiters as a condition, not a legacy listing', async () => {
     f.git.add('A', waitsOn('B')).add('B');
     await post();
     const run = await running('B');
     expect((await endClaim(run.cred, run.secret, run.claimId, { end_reason: 'done', ended_at_sha: 'c'.repeat(40) })).status).toBe(200);
     await setClock(T0 + 6 * 3_600_000);
+    await tick();
     const n = await needsYou();
-    const listed = (n.listings.unconfirmed as Json[]).filter((r) => r.ticket_id === 'docs:B');
-    expect(listed).toHaveLength(1);
-    expect(listed[0].waiting).toBeUndefined();
+    expect(n.listings).toBeUndefined();
+    expect(ofType(n, 'baton.unconfirmed', 'B')).toMatchObject({
+      outcome: 'open', detail: { claim: run.claimId }, waiting: { count: 1, ids: ids('A') },
+    });
+    expect((await read('A')).stuck_on).toEqual(ids('B'));
+    const list = (await readSession(f.cookie, '/v1/repositories/docs/conditions?open=1&type=baton.unconfirmed')).json;
+    expect(ofType(list, 'baton.unconfirmed', 'B')?.waiting).toEqual({ count: 1, ids: ids('A') });
+    expect(ofType((await stateView()).needs_you, 'baton.unconfirmed', 'B')?.waiting).toEqual({ count: 1, ids: ids('A') });
   });
 });
