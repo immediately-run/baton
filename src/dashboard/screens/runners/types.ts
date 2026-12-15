@@ -40,7 +40,7 @@ export interface RunnerRow {
   tags: string[];
   courses: { course: string; version: number; min_runner_version: number | null }[];
   lease_timeout_s: number;
-  credential: { kind: string; granted: boolean; role: string | null; domain: string | null };
+  credential: { kind: string; granted: boolean };
   last_report: { payload: unknown; sent_at: number } | null;
   transcript_url: string | null;
   claim: RunnerClaim | null;

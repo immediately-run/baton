@@ -3,6 +3,7 @@ import { closeSync, constants, fstatSync, openSync, readSync } from 'node:fs';
 export const tokenOf = (forge) => `${forge.toUpperCase()}_TOKEN`;
 const apiName = (forge) => `BATON_${forge.toUpperCase()}_API_URL`;
 const fileName = (forge) => `BATON_${tokenOf(forge)}_FILE`;
+const gitName = (forge) => `BATON_${forge.toUpperCase()}_GIT_URL`;
 
 export const publicHost = (forge) => `${forge}.com`;
 export function forgeApi(forge, host) {
@@ -10,9 +11,9 @@ export function forgeApi(forge, host) {
   return `https://${host}${forge === 'gitlab' ? '/api/v4' : '/api/v1'}`;
 }
 
-export const hasForgeRoute = (forge, env) => env[apiName(forge)] !== undefined || env[fileName(forge)] !== undefined;
+export const hasForgeRoute = (forge, env) => env[apiName(forge)] !== undefined || env[fileName(forge)] !== undefined || env[gitName(forge)] !== undefined;
 const forges = ['github', 'gitlab', 'gitea'];
-const routeNames = new Set(forges.flatMap((forge) => [apiName(forge), fileName(forge)]));
+const routeNames = new Set(forges.flatMap((forge) => [apiName(forge), fileName(forge), gitName(forge)]));
 export const isForgeRouteVariable = (name) => routeNames.has(name);
 
 export class ForgeRouteError extends Error {}
@@ -57,6 +58,9 @@ export function forgeConnection(forge, host, env, ordinaryToken) {
   const tokenName = fileName(forge);
   const routed = configured && host === publicHost(forge);
   const api = () => {
+    if (env[gitName(forge)] !== undefined && (env[urlName] === undefined || env[tokenName] === undefined || !forgeGitOrigin(forge, env))) {
+      throw new ForgeRouteError(`${gitName(forge)} must be an HTTPS origin without user info, path, query or fragment, set together with ${urlName} and ${tokenName}`);
+    }
     if (configured && (env[urlName] === undefined || env[tokenName] === undefined)) {
       throw new ForgeRouteError(`${urlName} and ${tokenName} must be set together`);
     }
@@ -69,5 +73,31 @@ export function forgeConnection(forge, host, env, ordinaryToken) {
     }
     return url.href.replace(/\/+$/, '');
   };
-  return { configured, routed, api, token: routed ? () => readToken(env[tokenName], tokenName) : ordinaryToken };
+  // R-BTN-369: the git base for this host's repositories, or null when the host set none.
+  const git = () => (routed ? forgeGitBase(forge, host, env) : null);
+  return { configured, routed, api, git, token: routed ? () => readToken(env[tokenName], tokenName) : ordinaryToken };
+}
+
+/** R-BTN-369: the host's git base, an HTTPS origin, or null when unset or malformed. Remote
+ *  identity reads it alone, so a partly configured gate is still recognised as the forge and
+ *  never mistaken for an Enterprise host that would receive the ordinary credential. */
+export function forgeGitOrigin(forge, env) {
+  const raw = env[gitName(forge)];
+  if (typeof raw !== 'string' || !/^https:\/\/[^/@\s?#\\]+\/?$/i.test(raw)) return null;
+  const url = URL.parse(raw);
+  return url && url.protocol === 'https:' ? url.origin : null;
+}
+
+/** The git base for a repository on `host`, or null when the host set none for that forge.
+ *  The three settings apply together: an incomplete or malformed set fails here as it fails
+ *  every credentialed request. */
+export function forgeGitBase(forge, host, env) {
+  if (host !== publicHost(forge) || env[gitName(forge)] === undefined) return null;
+  forgeConnection(forge, host, env, () => '').api();
+  return forgeGitOrigin(forge, env);
+}
+
+/** The git URL the CLI builds for `path` on `host`: under the host's git base when one is set. */
+export function gitRepoUrl(forge, host, path, env = process.env) {
+  return `${forgeGitBase(forge, host, env) ?? `https://${host}`}/${path}.git`;
 }
