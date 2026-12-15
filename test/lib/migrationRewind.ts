@@ -178,7 +178,7 @@ export function seedLegacyArenaRetry(store: Store, repository: string, policy: {
   });
 }
 
-/** Rewind B-38's held positions (0206): the trigger first, then `override_kind`, whose CHECK names the others. */
+/** Rewind B-38's held positions (0206): the trigger first, then its three columns. */
 export function rewindHeldPositionsMigration(store: Store): void {
   store.exec('DROP TRIGGER clear_held_position');
   store.exec('ALTER TABLE ticket_overrides DROP COLUMN override_kind');

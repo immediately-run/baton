@@ -24,7 +24,7 @@ depends_on:
 **Spec:** [BATON_SPEC §5.3](../spec/BATON_SPEC/05-courses.md#sec-5-3) [R-BTN-83](../spec/BATON_SPEC/05-courses.md#sec-5-3) (held positions and their kinds; the `baton` override a person's leg queued by a finishing advance holds), [R-BTN-116](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4) (the person's leg a finishing `advance` queues), [§5.7](../spec/BATON_SPEC/05-courses.md#sec-5-7) [R-BTN-64](../spec/BATON_SPEC/05-courses.md#sec-5-7) (renames carry the position), [§4.7](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-7) [R-BTN-85](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-7) (what Baton owns is never a discrepancy), [§4.8](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-8) [R-BTN-88](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-8) (the owner-state export), [§13.6](../spec/BATON_SPEC/13-data-model.md#sec-13-6) (`ticket_overrides.route_leg`, `route_station`, `override_kind`); [§15](../spec/BATON_SPEC/15-verification.md#sec-15) [S-BTN-47](../spec/BATON_SPEC/15-verification.md#scenarios)'s positions cases, [S-BTN-389](../spec/BATON_SPEC/15-verification.md#scenarios), [G-BTN-73](../spec/BATON_SPEC/15-verification.md#gates), [G-BTN-75](../spec/BATON_SPEC/15-verification.md#gates).
 **Depends on:** R3-1254
 
-**Split on the owner's ruling, 2026-12-15:** this ticket is narrowed to what [#874](https://github.com/immediately-run/baton/pull/874) delivers, the storage, history and export of Baton-held positions. The removed parts went as follows:
+**Split on the owner's ruling, 2026-12-15:** The owner, 2026-12-15, in the supervising Claude Code session (as relayed by that session), answering "B-38 (#874): split the ticket or park the PR. It covers only part of its exit criteria." with "Split ticket". This ticket is narrowed to what [#874](https://github.com/immediately-run/baton/pull/874) delivers, the storage, history and export of Baton-held positions. The removed parts went as follows:
 - The owner's re-route (`ticket route`, the old item 2, `re-routed` and `route-overridden`) goes to [B-544](B-544.mdx) item 4: the route is not built, and a ticket with nothing selectable gets its one "what next?" entry. So do S-BTN-47's "an owner's route holds until the station changes", G-BTN-73 and G-BTN-75 for re-routes, and the re-route's `test/unit/queues.test.ts` membership case.
 - The `route:<leg>` restart of `baton.retries` (the old item 4) goes to [B-544](B-544.mdx) items 3 and 4: Baton's suspending conditions become one stop offering `go-on`, and the route is not built.
 - Writing the `owner` kind goes to [B-447](B-447.mdx): with the route struck, its only writer is `baton ticket adopt --next`, which queues `next_source: owner` (the ticket-adopt proposal). This ticket's schema already admits the kind.
@@ -66,20 +66,21 @@ depends_on:
 
 ### What to build
 
-1. **The held position's store.** A new migration adds `ticket_overrides.route_leg`, `route_station` and `override_kind` (`baton` or `owner`, §13.6). A CHECK keeps the three columns all set or all null. A trigger clears them when the ticket's station or queued leg moves off the held pair, leaving expedite, holds and retry data in place.
+1. **The held position's store.** A new migration adds `ticket_overrides.route_leg`, `route_station` and `override_kind` (`baton` or `owner`, §13.6). Code, not a column CHECK, keeps the three columns all set or all null and the kind known, so a later kind needs no table rebuild. A trigger clears them when the ticket's station or queued leg moves off the held pair, leaving expedite, holds and retry data in place.
 2. **One write path.** `holdPosition` in `src/core/` writes a held pair of either kind in the caller's transaction. Later writers (B-447's `owner`) reuse it rather than adding a mechanism.
 3. **The `baton` kind.** A finishing `advance` that queues a person's leg (R-BTN-116, `next_source: baton`) records the held pair in the transaction that accepts the arrival. Repeated syncs keep it, and an arrival or answer that consumes that queue or leaves that station clears it.
 4. **Renames** (R-BTN-64): a station or leg rename translates the held pair before it moves the canonical position, so the trigger does not clear it.
-5. **Seen and exported:** the `leg-finished` history row names `override_kind`, and the owner-state export carries the held pair (R-BTN-88). The rule text lands in R-BTN-83's section.
+5. **Seen and exported:** the `leg-finished` history row names `override_kind`, and the owner-state export carries the held pair (R-BTN-88). The import validates the pair before any write: a known kind, all three columns set or all null, and a station and a leg by name. The rule text lands in R-BTN-83's section.
 
 ### Tests
 
 - `S-BTN-389.owner-question-routing.test.ts`: the stored kind, the history row, consumption at the same station, clearing on a station change, a preserved expedite, and the held pair in the sealed export, on both hosts.
 - `positions.test.ts`: the kind and pair carried through a station and leg rename (S-BTN-47 / R-BTN-64).
+- `S-BTN-50.owner-state.test.ts`: an import whose held pair has an unknown kind, a partial set or a malformed name is refused `invalid-params` before any write; a sound one applies with the ticket's first snapshot.
 
 ### Exit criteria
 
-- [ ] A finishing advance that queues a person's leg stores the `baton` held position. It survives repeated syncs and a station or leg rename, and a station change or the queue's consumption clears it, leaving expedite and holds. The `leg-finished` row names the kind, and the owner-state export carries the pair, on both hosts.
+- [ ] A finishing advance that queues a person's leg stores the `baton` held position. It survives repeated syncs and a station or leg rename, and a station change or the queue's consumption clears it, leaving expedite and holds. The `leg-finished` row names the kind, the owner-state export carries the pair, and an import refuses a malformed pair `invalid-params` (S-BTN-50), on both hosts.
 - [ ] S-BTN-47's positions cases and S-BTN-389 pass on both hosts; G-BTN-73 and G-BTN-75 hold for Baton-held positions.
 - [ ] `npm test` and `npm run typecheck` green.
 

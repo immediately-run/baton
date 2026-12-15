@@ -400,7 +400,35 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     expect(state.json.instance.session_hosts).toEqual(['claude.ai']);
   });
 
-  it('a fence-pending claim holds the seal; the clear is accepted while frozen, and the seal then proceeds', async () => {
+  it('R-BTN-83: refuses a malformed held position before any write and applies a sound one', async () => {
+    await rows(`INSERT INTO ticket_overrides (ticket_id, expedite, set_by, set_at) VALUES ('docs:A', 1, 'owner', ?)`, T0);
+    expect((await adminPost('/v1/admin/seal')).status).toBe(200);
+    const { digest: _digest, ...backup } = (await keyCall(admin, '/v1/admin/export')).json;
+    const exportedRow = backup.sections.ticket_overrides.find((r: { ticket_id: string }) => r.ticket_id === 'docs:A');
+    expect(exportedRow).toMatchObject({ route_station: null, route_leg: null, override_kind: null });
+    await wipe();
+    await setClock(T0 + 60_000);
+    const withHeld = (held: Record<string, unknown>) => withDigest({ ...backup, sections: { ...backup.sections,
+      ticket_overrides: backup.sections.ticket_overrides.map((r: { ticket_id: string }) => r.ticket_id === 'docs:A' ? { ...r, ...held } : r) } });
+    for (const [held, why] of [
+      [{ override_kind: 'route', route_station: 'filed', route_leg: 'implement' }, /override_kind "route"/],
+      [{ override_kind: 'baton', route_station: null, route_leg: null }, /all set or all null/],
+      [{ override_kind: null, route_station: 'filed', route_leg: 'implement' }, /all set or all null/],
+      [{ override_kind: 'owner', route_station: 'Filed!', route_leg: 'implement' }, /route_station/],
+      [{ override_kind: 'owner', route_station: 'filed', route_leg: 42 }, /route_leg/],
+    ] as const) {
+      const refused = await adminPost('/v1/admin/import', withHeld(held));
+      expect(refused.json).toMatchObject({ code: 'invalid-params', message: expect.stringMatching(why) });
+      expect(await rows('SELECT id FROM repositories')).toEqual([]);
+    }
+    expect((await adminPost('/v1/admin/import', withHeld({ override_kind: 'owner', route_station: 'filed', route_leg: 'implement' }))).status).toBe(200);
+    git = new Git().add('A', {}, placed('filed', [], [['implement', 'ready']]));
+    expect((await git.post()).status).toBe(200);
+    expect(await rows('SELECT expedite, route_station, route_leg, override_kind FROM ticket_overrides WHERE ticket_id = ?', 'docs:A'))
+      .toEqual([{ expedite: 1, route_station: 'filed', route_leg: 'implement', override_kind: 'owner' }]);
+  });
+
+  it('a fence-pending claim holds the seal;the clear is accepted while frozen, and the seal then proceeds', async () => {
     const w = await register('vm-a');
     const c = (await claimItem('vm-a', w.secret, { ticket_id: 'docs:A' })).json;
     // The freeze goes in first: claims and owner writes refuse through it, the administrator acts.

@@ -1,11 +1,9 @@
--- R-BTN-83: a held queue is separate from the ticket's hold/backoff.
+-- R-BTN-83: a held queue is separate from the ticket's hold/backoff. The kinds ('baton', 'owner')
+-- and "all three set or all null" are enforced in code (src/core/heldPosition.ts, and the
+-- owner-state import's validation), so a new kind needs no table rebuild.
 ALTER TABLE ticket_overrides ADD COLUMN route_leg TEXT;
 ALTER TABLE ticket_overrides ADD COLUMN route_station TEXT;
-ALTER TABLE ticket_overrides ADD COLUMN override_kind TEXT CHECK (
-  (override_kind IS NULL AND route_leg IS NULL AND route_station IS NULL) OR
-  (override_kind IS NOT NULL AND override_kind IN ('baton', 'owner')
-    AND route_leg IS NOT NULL AND route_station IS NOT NULL)
-);
+ALTER TABLE ticket_overrides ADD COLUMN override_kind TEXT;
 
 -- Consume the held queue with the position it belonged to. A person's answer can
 -- consume it even on a self-loop. Graph renames carry the override before moving the queue.
