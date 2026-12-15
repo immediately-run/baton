@@ -92,7 +92,7 @@ merge._
     only the last heartbeat's statement.
   - Would establish it: an administrator's `GET /v1/admin/state` with no runner whose
     `legacy_names_at` is at or after 2026-12-01T07:46Z.
-- **(2) No registered repository posts `min_worker_version`: established for `baton` only.**
+- **(2) No registered repository posts `min_worker_version`: established for the four arenas the owner key sees; `docs` still needs an administrator's check.**
   - `GET /v1/repositories` lists four arenas: `acp-spotter`, `baton`, `fieldhouse` and `hq`.
     It lists only the caller's own arenas, so it does not prove the full registry. One more
     repository matters: GitHub code search finds `min_worker_version` in `immediately-run/docs`'s
@@ -106,21 +106,19 @@ merge._
     `0.1.12` dates from `9e8a15aeb` (2026-12-12), after B-68. Every `.baton/courses/*/course.json`
     says `min_runner_version`. The only other matches are the bundled leg `.mjs` files, which
     carry the local adapter that reads the old config spelling.
-  - `acp-spotter`, `fieldhouse`, `hq`: not established. Their `GET .../sync` gives
-    `sync_client.version` `0.1.4`, with last accepted posts at 2026-12-14T12:00Z,
-    2026-12-08T07:00Z and 2026-12-14T21:38Z. That version is only `package.json`'s
-    (`cliVersion()`), so it does not settle the question:
-    - The npm release `v0.1.4` (`c09d3a066`, 2026-11-17) predates B-68. It posts
-      `min_worker_version` in every registry entry (`v0.1.4:src/defaults/cli.ts:402`), so
-      after this change every post it makes is refused.
-    - Source commits from `b704d0afb` to `ed78b82df` (2026-12-01, the bump to 0.1.5) also
-      report `0.1.4` but post `min_runner_version`.
-    - Baton stores only the normalized registry (`GET .../courses` gives
-      `min_runner_version: 1`), which shows nothing about the posted spelling.
-  - Would establish it: each repository's `.github/workflows/baton-sync.yml` CLI pin (the
-    npm version, or a commit compared with `b704d0afb`), or one sync run's posted payload or
-    log. Those repositories are not reachable from this session, and GitHub code search
-    indexes none of their files.
+  - `acp-spotter`, `fieldhouse`, `hq`: established, 2026-12-15 ~08:15Z. Their
+    `.github/workflows/baton-sync.yml` (read by bering's supervising session with
+    `gh api repos/immediately-run/<repo>/contents/.github/workflows/baton-sync.yml`, ~08:10Z)
+    check out `immediately-run/baton` at `d8f10fc047785fb2fa4e7794b6a71eab937edd0a`
+    ("Merge pull request #415", 2026-11-24; `package.json` 0.1.4, hence the reported
+    version) and run its `npm ci`; none uses the npm release. At `d8f10fc04`,
+    `src/defaults/cli.ts` builds every registry entry as
+    `{...courseSchemas(…), id, version, min_runner_version: c.min_runner_version ??
+    c.min_worker_version ?? c.version, skill, course, step_kinds, branch_pattern, facts}`
+    (lines 440–451): the old spelling is read from the arena's file but never posted, and
+    `courseSchemas` adds only `schemas`. This change refuses `min_worker_version` only at a
+    registry entry's top level (`src/core/courses.ts`), so these syncs are unaffected.
+    The npm release `v0.1.4` (`c09d3a066`) would post the old name, but no arena runs it.
 - **The `Min-Worker-Version:` trailer.** The owner's ruling, relayed by the supervising
   session on 2026-12-15 (not found on #876 or in a signed commit, so recorded as relayed):
   "I approve the check, go ahead." The requirement stands. The check is not in this
