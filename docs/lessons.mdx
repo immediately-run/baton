@@ -1037,3 +1037,11 @@ Evidence: on 2026-12-15 a cloud session asked `POST /v1/repositories/hq/sequence
 **The sequence hands out `max(stored, floor) + 1`, and the caller supplies the floor: take a number through `baton tickets next` or Dibber's coordinator, which pass it, and never by a bare `POST`.** A sequence that has never been asked before starts at 0, so the first bare call in an old store collides with every existing ticket.
 
 What changed: nothing in the code. The five low numbers were not used. Also learned the same day: a hold set on a ticket id Baton has not seen yet is accepted and applies when the ticket arrives, which lets a ticket be filed already held.
+
+## 2026-12-15 — `depend` was refused on eight dependency questions whose tickets already list the prerequisite
+
+Evidence: at 08:07 UTC a cloud session answered `depend` on eight open `baton.dependency` conditions in the `baton` arena (1824, 1570, 1588, 1623, 1644, 1826, 1841, 1848: B-528, B-544, B-554, B-560, B-571, B-447, B-420, B-178). Each ticket's `depends_on` on `main` at `5419f83eb` names the target, Baton's board was synced to that commit, and Baton's own read of each ticket shows the target under `waits_on`. Every call came back `409 conflict`, `land and sync <id> in depends_on before answering depend`. Nothing was written.
+
+**A `depend` that Baton refuses is not answered by trying another verb: `go-on` and `park` mean something else, so the question stays open until the cause is found.** The check (`Conditions.resolve` in `src/core/conditions.ts`) compares the condition's target with the ticket row's stored `depends_on`; this session's credential cannot read that row, so the cause is not known. Two guesses, neither checked: the stored list is older than the file because the row was last written at the ticket's own snapshot commit, or the stored ids and the condition's target differ in form.
+
+What changed: nothing. The eight questions are still open and the owner was told. Also learned the same day: the hand-merge check list on the handover page still names `npm run model:links`, a script that no longer exists (the model was retired, B-271), so it exits 1 for that reason alone; what `npm test` runs after vitest is `npm run check:static`.
