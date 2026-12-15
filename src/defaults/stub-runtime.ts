@@ -27,6 +27,7 @@ import { HOST_FLAKY_SCHEMA, type HostFlaky } from './host-flaky';
 import { effectiveCourseSettings, splitCourseFile, type BatonJson, type CourseSettings } from './repo-source';
 import { remoteSlug } from './remote-slug';
 import { fetchDefault, fetchPrHead, mergeDefault, prepareFix } from './pr-merge-candidate';
+import { changesBaton, courseDiffBlock, resolvedCourseDiff } from './course-diff';
 import { commitsOf, markerOf, unchangedPreparations, trailersOf } from './pr-markers';
 import { WAIVE_TESTS } from './course-pr';
 import { parseFrontmatter } from './tickets-markdown';
@@ -300,6 +301,17 @@ function ownerGateQuestion(reached: string, name: 'merge-question' | 'gate-unava
   return { reached, next: 'decide', suspend: true as const, outputs: [{ name, schema: OWNER_QUESTION_SCHEMA, value: { question } }] };
 }
 
+/** S-BTN-439: quote the independently resolved candidate in the human landing hand-off. */
+async function handOffControlChange(root: string, base: string, candidate: string, branch: string) {
+  if (!changesBaton(root, base, candidate)) return;
+  const reason = `Leave ${branch} open: .baton/ changes require a person to land them after required checks pass.`;
+  let block: string;
+  try { block = courseDiffBlock(await resolvedCourseDiff(root, base, candidate)); }
+  catch (error) { throw new LegError('error.blocked', `${reason} Could not resolve its course diff: ${verificationCause(error)}`); }
+  // The runner retains the full failure in its log and the last line in its bounded detail.
+  throw new LegError('error.blocked', `${block}\n\n${reason}`);
+}
+
 function gateAsk(ctx: LegCtx, entry: CourseSettings, repositories: string[], ticketText: string | null) {
   return { ...ctx, repositories, prRefs: ticketPrRefs(ticketText),
     branchPatterns: [entry.branch_pattern ?? DEFAULT_BRANCH_PATTERN, entry.previous_branch_pattern].filter((p): p is string => !!p) };
@@ -544,6 +556,13 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         'Several mapped PRs are still open and their current heads have no test waiver. Choose retest to run the gate again, or fix.');
       const ci = await liveSiblingCi(gateAsk(ctx, entry, repositories, ticketText), legRun);
       if (ci !== 'green') return { reached: ctx.claim.station, next: ci === 'red' ? 'fix' : null, suspend: true, tests: 'waived' };
+      const base = fetchDefault(ctx.checkout, defaultBranch(ctx));
+      for (const pr of selected.prs) {
+        // A waived test gate is not a waiver to land .baton/.
+        const head = fetchPrHead(ctx.checkout, pr.headRefName, pr.headRefOid);
+        const candidate = gitAt(ctx.checkout, ['merge-tree', '--write-tree', base, head]).trim();
+        await handOffControlChange(ctx.checkout, base, candidate, `${selected.repository}#${pr.number}`);
+      }
       text = `${text ?? ''}\n\nThe owner waived the home test gate only for these PR heads: ${gateHeads(selected).join(', ')}. Do not merge any other home head. Use the forge expected-head check for each merge, and stop if any head changed or the open set changed outside your merges.\n`;
     } else if (selected) {
       // A claim can outlive a sync observation. Test the live pair rather than trusting a
@@ -560,6 +579,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         return { suspend: true, finished_self_loop: true, reached: ctx.claim.station, next: 'fix', detail: `${PREFLIGHT_CONFLICT} ${verdict.tail}`,
           ...candidateMarker(ctx, selected.branch, candidate, script) };
       }
+      await handOffControlChange(ctx.checkout, base, candidateTree, selected.branch);
       text = `${text ?? ''}\n\nThe stub tested PR head ${tested} with default branch ${base}. If either ref has moved before merging, stop; the new candidate has not passed. Use the forge's expected head check when merging.\n`;
     }
   }

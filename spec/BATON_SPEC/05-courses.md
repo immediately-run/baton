@@ -76,6 +76,16 @@ Designs for this section that are not built are on the proposal page
     against the pinned source, with the CLI at that pin — and each committed
     `.baton/courses/standard-<id>/` source tree that differs from what the checkout builds, and exits nonzero on any finding or a pin
     it cannot check. With no `--course` it takes `default_course`, else `create-pr`.
+  - **`baton repo init --check --diff BASE HEAD [--course ID]`** reads only committed Git
+    snapshots, resolving listed courses as the sync does without running their code. It compares all
+    listed courses unless one is named, using one observed head per unpinned branch per comparison.
+    It prints changes to the course version and minimum runner version, start and end, and each
+    leg's capabilities and work requirements, run, duration and queue bounds, departure and
+    outcome stations, and contract version. No change to those fields prints nothing. For a PR
+    changing `.baton/`, CI compares the target with the merge candidate and requires the exact
+    result in a `text` code block under `## Resolved course diff` in the description, even when
+    the block is empty. The standard `create-pr` merge leg leaves a home PR changing `.baton/`
+    to a person and quotes the independently computed block in the hand-off (S-BTN-439).
   - **Trust.** Naming a source adopts its code with the rights of where it runs: the station
     function in the sync job's environment, leg scripts on runners (R-BTN-133).
 

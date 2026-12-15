@@ -1954,6 +1954,21 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       g('push', '-q', 'origin', 'HEAD:refs/heads/claude/A-1-gate');
       g('checkout', '-q', 'main');
       expect(await stub.run(ctx('fixed'))).toMatchObject({ reached: 'fixed', next: 'review', tests: 'green', tested: fixed });
+      // S-BTN-439: the merge leg quotes the tested candidate, not its checkout or the PR body.
+      g('checkout', '-q', 'claude/A-1-gate');
+      const courseWithChange = JSON.parse(courseBefore);
+      const cap = courseWithChange.legs.review.max_runs;
+      courseWithChange.legs.review.max_runs = cap + 1;
+      writeFileSync(courseFile, JSON.stringify(courseWithChange));
+      const changedCourse = commitAll(root);
+      g('push', '-q', 'origin', 'HEAD:refs/heads/claude/A-1-gate');
+      g('checkout', '-q', 'main');
+      const courseMerge = await load(join(root, '.baton', 'courses', 'create-pr', 'legs', 'merge.mjs'));
+      await expect(courseMerge.run(ctx('reviewed'))).rejects.toMatchObject({ type: 'error.blocked', message: expect.stringContaining(
+        `## Resolved course diff\n\n\`\`\`text\ncreate-pr.legs.review.max_runs: ${cap} -> ${cap + 1}\n\`\`\`\n\nLeave claude/A-1-gate open`,
+      ) });
+      expect(g('ls-remote', '--heads', 'origin', 'claude/A-1-gate')).toContain(changedCourse);
+      g('push', '-q', 'origin', `--force-with-lease=refs/heads/claude/A-1-gate:${changedCourse}`, `${fixed}:refs/heads/claude/A-1-gate`);
       // The course file at the snapshot names another script — `test_script`, default `test`.
       writeFileSync(courseFile, `${JSON.stringify({ ...JSON.parse(courseBefore), test_script: 'verify' }, null, 2)}\n`);
       const other = commitAll(root);
@@ -2055,7 +2070,9 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       }
       conclusions = ['success', 'neutral', 'skipped'];
       expect(await stub.run(waived)).toMatchObject({ next: 'review', tests: 'waived' });
+      for (const { head } of pulls) g('push', '-q', 'origin', `${head.sha}:refs/heads/${head.ref}`);
       expect(await stub.run(withSibling(mergeCtx))).toMatchObject({ next: 'merge', tests: 'waived' });
+      for (const { head } of pulls) g('push', '-q', 'origin', `:refs/heads/${head.ref}`);
       vi.stubGlobal('fetch', vi.fn(async () => Response.json(pulls)));
 
       pulls[1].head.sha = main;

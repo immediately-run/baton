@@ -351,7 +351,7 @@ interface MergedRead {
 }
 
 export class MultipleHomePrs extends LegError {
-  constructor(readonly repository: string, readonly prs: readonly { number: number; headRefOid: string; sameRepository?: boolean }[]) {
+  constructor(readonly repository: string, readonly prs: readonly { number: number; headRefName: string; headRefOid: string; sameRepository?: boolean }[]) {
     super('error.blocked', 'cannot choose between several mapped open PRs in the home repository');
   }
 }
