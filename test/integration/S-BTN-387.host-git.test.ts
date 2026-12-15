@@ -12,7 +12,8 @@ import { hostOf, slugOfUrl } from '../../src/defaults/forges/remote';
 import { fromRemote } from '../../src/defaults/forges/targets';
 import { homeOfCheckout } from '../../src/defaults/homes';
 import { prClose } from '../../src/defaults/pr-close';
-import { dependencyGitState, reconcileAnswer, verifyNoDependencyWork, type PrExec } from '../../src/defaults/pr-verify';
+import { dependencyGitState, reconcileAnswer, verifyNoDependencyWork, verifyPrOpen, verifyPrsMerged, type PrExec } from '../../src/defaults/pr-verify';
+import { reviewPrs } from '../../src/defaults/review-scope';
 import { makeLeg } from '../../src/defaults/stub-runtime';
 import { repoOfUrl } from '../../src/runner/audit';
 import { verifiedArtifactBase } from '../../src/runner/contracts';
@@ -229,6 +230,51 @@ describe.runIf(HOST === 'local')('host git routing', () => {
       .rejects.toThrow(/BATON_GITHUB_GIT_URL.*BATON_GITHUB_API_URL.*BATON_GITHUB_TOKEN_FILE/);
     expect(fetchImpl).not.toHaveBeenCalled();
     expect(run).not.toHaveBeenCalled();
+
+    // A legacy checkout whose origin is under the gate: the PR checks and the close fail naming
+    // the variables, never falling back to gh.
+    const fetched = vi.fn<typeof fetch>();
+    vi.stubGlobal('fetch', fetched);
+    const commands: string[] = [];
+    const gateRun: PrExec = (cmd, args) => {
+      commands.push(cmd);
+      expect(cmd).toBe('git');
+      if (args[0] === 'remote') return args.length === 1 ? 'origin' : `${gate}/acme/app.git`;
+      if (args[0] === 'branch') return 'work/B-1';
+      return '';
+    };
+    const ask = { checkout: dir, ticket: { id: 'B-1' }, branchPatterns: ['work/{ticket}'], repositories: ['acme/sib'] };
+    const misconfigured = /BATON_GITHUB_GIT_URL.*BATON_GITHUB_API_URL.*BATON_GITHUB_TOKEN_FILE/;
+    await expect(verifyPrOpen(ask, gateRun)).rejects.toThrow(misconfigured);
+    await expect(verifyPrsMerged(ask, gateRun)).rejects.toThrow(misconfigured);
+    await expect(prClose({ checkout: dir, ticket: { id: 'B-1' }, leg: 'review' }, { verdict: 'approve' }, gateRun)).rejects.toThrow(misconfigured);
+    expect(fetched).not.toHaveBeenCalled();
+    expect(commands.every((cmd) => cmd === 'git')).toBe(true);
+  });
+
+  it('fetches a sibling review delta under the git base, and from the forge when unrouted', async () => {
+    const head = 'a'.repeat(40);
+    const run: PrExec = (cmd, args) => {
+      expect(cmd).toBe('git');
+      expect(args).toEqual(['remote', 'get-url', 'origin']);
+      return `${gate}/acme/app.git`;
+    };
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith('/repos/acme/app/pulls')) return Response.json([]);
+      expect(url.pathname).toMatch(/\/repos\/acme\/sib\/pulls$/);
+      return Response.json([{ number: 3, state: 'open', head: { ref: 'work/B-1', sha: head, repo: { id: 2 } }, base: { repo: { id: 2 } } }]);
+    }));
+    const ask = { checkout: dir, ticket: { id: 'B-1' }, branchPatterns: ['work/{ticket}'], repositories: ['acme/app', 'acme/sib'], forge_home: repository };
+    const log = vi.fn();
+    expect(await reviewPrs(ask, run, log)).toEqual([expect.objectContaining({ pr: 'https://github.com/acme/sib/pull/3', head, remote: `${gate}/acme/sib.git` })]);
+    vi.stubEnv('BATON_GITHUB_GIT_URL', undefined);
+    vi.stubEnv('BATON_GITHUB_API_URL', undefined);
+    vi.stubEnv('BATON_GITHUB_TOKEN_FILE', undefined);
+    vi.stubEnv('GITHUB_TOKEN', 'test-public-token');
+    vi.stubEnv('GH_TOKEN', undefined);
+    expect(await reviewPrs(ask, run, log)).toEqual([expect.objectContaining({ remote: 'https://github.com/acme/sib.git' })]);
+    expect(log).not.toHaveBeenCalled();
   });
 
   it('keeps credentialless artifact identity reads on the public REST origin', async () => {

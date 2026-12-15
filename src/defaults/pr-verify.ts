@@ -258,13 +258,14 @@ function originSlug(run: PrExec, checkout: string): string | null {
   }
 }
 
-/** Use the routed REST client for legacy homes only when the host opted into routing. */
+/** Use the routed REST client for legacy homes whenever the host set any route variable, so an
+ * incomplete or malformed set fails naming the variables instead of falling back to `gh`. */
 function routedPrTarget(ask: PrOpenAsk, run: PrExec, path: string | null) {
   if (ask.forge_home) return null;
   let url: string;
   try { url = run('git', ['remote', 'get-url', 'origin'], ask.checkout); } catch { return null; }
   const home = fromRemote(url, true);
-  if (!home || !forgeConnection(home.forge, new URL(home.webBase).host, process.env).routed) return null;
+  if (!home || !forgeConnection(home.forge, new URL(home.webBase).host, process.env).configured) return null;
   return path == null ? home : fromRemote(`${new URL(home.webBase).origin}/${path}`, true);
 }
 

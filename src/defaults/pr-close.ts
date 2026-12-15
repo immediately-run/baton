@@ -111,7 +111,8 @@ export async function prClose(ctx: CloseCtx, result: { reached?: string; next?: 
     if (result?.pr != null && !(typeof result.pr === 'string' && PR_URL.test(result.pr))) throw new LegError('error.contract-output', `the ${ctx.leg} leg named no PR URL to write on, got ${JSON.stringify(result.pr)}`);
     const clientFor = (repo: NonNullable<ReturnType<typeof fromRemote>>) => forgeClient(repo, {
       run, checkout: ctx.checkout,
-      ...(!ctx.forge_home && !forgeConnection(repo.forge, new URL(repo.webBase).host, process.env).routed ? { env: {} } : {}),
+      // A host route, even a malformed one, keeps the routed client so it fails naming the variables.
+      ...(!ctx.forge_home && !forgeConnection(repo.forge, new URL(repo.webBase).host, process.env).configured ? { env: {} } : {}),
     });
     // A review names the PR it reviewed in reviewedHeads; write there when it names no other, so an
     // agent that left the checkout detached (`gh pr checkout --detach`) still closes (B-469, B-568).
