@@ -7,7 +7,7 @@ prs: []
 tags: [roadmap-item]
 title: B-622 — The sync retries a GitHub 5xx, timeout or truncated answer within the run
 depends_on: []
-project: baton
+project: better-model-utilization
 description: Three syncs were rerun by hand on 2026-12-01 for GitHub GraphQL 502 and 504 answers. A forge read that answers 5xx, times out or returns a body that does not parse is retried at most twice within the run's budget, and a GraphQL batch that still fails is read over REST before the run fails.
 repos: [baton]
 ---

@@ -8,7 +8,7 @@ needs: ["person:the owner restarts, closes or withdraws each of the seventeen st
 tags: [roadmap-item]
 title: B-623 — A live ticket at a non-end station with nothing queued is not reported closed, and raises missing-next
 depends_on: []
-project: baton
+project: better-model-utilization
 description: ticketState falls through to closed for a live ticket resting at a non-end station with no leg queued and no condition, so seventeen such tickets went unlisted; B-10 has rested at reviewed since 2026-11-25 and 67 blocked tickets wait on it. Such a ticket is suspended with its reason, and a sweep raises baton.missing-next on it.
 repos: [baton]
 ---
