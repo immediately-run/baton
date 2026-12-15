@@ -14,6 +14,8 @@
 // child processes and runs git.
 import { runnerApi, testRunner, until } from '../lib/runnerRig';
 import { GitRepo } from '../lib/gitRepo';
+import { PROTOCOL, unsupportedProtocol } from '../../src/shared/protocol.mjs';
+import { validate } from '../../src/shared/schema.mjs';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { build } from 'esbuild';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -64,6 +66,7 @@ export async function close(ctx, result) {
   return git(ctx, 'rev-parse', 'HEAD');
 }
 export async function handoff(ctx) {
+  if (ctx.bug !== undefined) writeFileSync(at(ctx, 'bug-handoff.json'), JSON.stringify({ leg: ctx.leg, bug: ctx.bug }));
   ev(ctx, 'handoff ' + ctx.leg + (ctx.bug ? ' bug=' + ctx.bug : ''));
   return 'https://example.test/handoff/' + ctx.leg;
 }
@@ -81,8 +84,8 @@ class RelayCourse extends GitRepo {
     this.write('.baton/baton.json', `${JSON.stringify({ course: 'relay', skills_version: 3 }, null, 2)}\n`);
   }
 
-  leg(name: string, run: string, defaultExport = false): void {
-    this.write(`.baton/courses/relay/legs/${name}.mjs`, legFile(run, defaultExport));
+  leg(name: string, run: string, defaultExport = false, stamp = ''): void {
+    this.write(`.baton/courses/relay/legs/${name}.mjs`, stamp + legFile(run, defaultExport));
   }
 
   commit(): string {
@@ -871,7 +874,7 @@ describe('S-BTN-41 the runner', () => {
 
   it('a bad next suspends the leg given up at its from, reporting nothing it said', async () => {
     home.leg('build', `return { reached: 'built', next: 'check' };`);
-    home.leg('check', `return { reached: 'checked', next: 'not-a-leg' };`);
+    home.leg('check', `return { reached: 'checked', next: 'not-a-leg' };`, false, '// baton-protocol: ctx:bug@1\n');
     home.commit();
     await home.post({ 'T-1': placed('filed', [], [['build', 'ready']]) });
     const out = await makeRunner().runOnce();
@@ -880,6 +883,13 @@ describe('S-BTN-41 the runner', () => {
     expect(home.closes().some((m) => m.leg === 'check')).toBe(false);
     // …and the hand-off names the fault for the next claimant.
     expect(home.evidence().at(-1)).toMatch(/^handoff check bug=/);
+    const handoff = JSON.parse(readFileSync(join(home.dir, '.baton', 'bug-handoff.json'), 'utf8'));
+    expect(handoff).toEqual({ leg: 'check', bug: expect.any(String) });
+    expect(handoff.bug).toContain('not-a-leg');
+    const entry = PROTOCOL['ctx:bug@1'];
+    expect(entry).toMatchObject({ since: 'baseline', paths: ['claim'], conditional: true });
+    expect(validate(handoff.bug, entry.id, (id) => PROTOCOL[id]?.schema ?? null)).toEqual([]);
+    expect(unsupportedProtocol([entry.id], 'offline')).toBe(entry.id);
     expect(await rows('SELECT end_reason FROM claims')).toEqual([{ end_reason: 'suspended:built' }]);
   }, 30_000);
 
@@ -1346,7 +1356,8 @@ describe('S-BTN-41 the runner', () => {
     api.heartbeat = async (body: Record<string, unknown>) => {
       const answer = await beat.call(api, body);
       const declaring = (body.capabilities ?? []) as string[];
-      seen.beats.push(declaring);
+      // These assertions track the grant only; runner protocol declarations are independent.
+      seen.beats.push(declaring.filter((cap) => !cap.startsWith('runner:')));
       if (typeof answer.runner_id === 'number') {
         await clearRunnerCapabilities(answer.runner_id);
         const stored = new Set<string>();
@@ -1378,9 +1389,9 @@ describe('S-BTN-41 the runner', () => {
     // its expanded capabilities, so that is the list, verbatim.
     expect(seen.beats.at(-1)).toEqual(['agent-venue', 'create-pr', 'drivable-browser', 'llm-call']);
     const [runnerRow] = await rows<{ id: number }>('SELECT id FROM runners');
-    expect((await rows<{ declared: string }>('SELECT DISTINCT declared FROM runner_capabilities WHERE runner_id = ? ORDER BY declared', runnerRow.id)).map((r) => r.declared)).toEqual(['agent-venue']);
+    expect((await rows<{ declared: string }>('SELECT DISTINCT declared FROM runner_capabilities WHERE runner_id = ? AND capability NOT LIKE \'runner:%\' ORDER BY declared', runnerRow.id)).map((r) => r.declared)).toEqual(['agent-venue']);
     // Through the role the server stores as its capabilities (§4): `authentication` and the rest.
-    expect((await rows<{ capability: string }>('SELECT capability FROM runner_capabilities WHERE runner_id = ? ORDER BY capability', runnerRow.id)).map((r) => r.capability)).toEqual(['authentication', 'create-pr', 'drivable-browser', 'llm-call']);
+    expect((await rows<{ capability: string }>('SELECT capability FROM runner_capabilities WHERE runner_id = ? AND capability NOT LIKE \'runner:%\' ORDER BY capability', runnerRow.id)).map((r) => r.capability)).toEqual(['authentication', 'create-pr', 'drivable-browser', 'llm-call']);
     // The declaration is the grant's role, said once, and the leg requiring create-pr runs:
     // before the fix `--capabilities` defaulted to agent-venue, which happened to pass this
     // clause — the narrowing tests below are where the default's absence matters.
@@ -1409,8 +1420,8 @@ describe('S-BTN-41 the runner', () => {
     api.claim = async (body: { request_id: string; ticket_id?: string }) => {
       const runner = (await rows<{ id: number }>('SELECT id FROM runners ORDER BY id DESC LIMIT 1'))[0];
       atClaim = runner
-        ? await rows<{ declared: string; capabilities: string }>(`SELECT DISTINCT declared, (SELECT group_concat(capability) FROM (SELECT capability FROM runner_capabilities c WHERE c.runner_id = runner_capabilities.runner_id ORDER BY capability)) AS capabilities
-                                                                   FROM runner_capabilities WHERE runner_id = ?`, runner.id)
+        ? await rows<{ declared: string; capabilities: string }>(`SELECT DISTINCT declared, (SELECT group_concat(capability) FROM (SELECT capability FROM runner_capabilities c WHERE c.runner_id = runner_capabilities.runner_id AND c.capability NOT LIKE 'runner:%' ORDER BY capability)) AS capabilities
+                                                                   FROM runner_capabilities WHERE runner_id = ? AND capability NOT LIKE 'runner:%'`, runner.id)
         : [];
       return claim.call(api, body);
     };
@@ -1451,7 +1462,7 @@ describe('S-BTN-41 the runner', () => {
     // than the allow-list the key holds.
     expect(seen.beats.at(-1)).toEqual(['agent-venue', 'llm-call']);
     const [runnerRow] = await rows<{ id: number }>('SELECT id FROM runners');
-    expect((await rows<{ capability: string }>('SELECT capability FROM runner_capabilities WHERE runner_id = ? ORDER BY capability', runnerRow.id)).map((r) => r.capability))
+    expect((await rows<{ capability: string }>('SELECT capability FROM runner_capabilities WHERE runner_id = ? AND capability NOT LIKE \'runner:%\' ORDER BY capability', runnerRow.id)).map((r) => r.capability))
       .toEqual(['authentication', 'create-pr', 'drivable-browser', 'llm-call']);
     expect(await rows(`SELECT leg FROM claim_legs WHERE leg = 'build'`)).toHaveLength(1);
   }, 30_000);
@@ -1622,7 +1633,7 @@ describe('S-BTN-41 the runner', () => {
     api.heartbeat = async (body: Record<string, unknown>) => {
       // The heartbeat's own check, refused exactly as the server would (runnerApi.ts).
       const declaring = (body.capabilities ?? []) as string[];
-      if (declaring.some((c) => !grant.includes(c))) throw new BatonRefusal('forbidden', undefined, `this credential may not declare ${declaring.filter((c) => !grant.includes(c)).join(', ')}`, 403);
+      if (declaring.some((c) => !c.startsWith('runner:') && !grant.includes(c))) throw new BatonRefusal('forbidden', undefined, `this credential may not declare ${declaring.filter((c) => !c.startsWith('runner:') && !grant.includes(c)).join(', ')}`, 403);
       return { ...await beat.call(api, body), grant: { capabilities: grant } };
     };
     await runner.tick();
@@ -1669,7 +1680,7 @@ describe('S-BTN-41 the runner', () => {
     let grant = ['create-pr'];
     api.heartbeat = async (body: Record<string, unknown>) => ({
       ...await beat.call(api, body),
-      grant: { capabilities: ((body.capabilities as string[] | undefined) ?? []).length ? grant : ['create-pr'] },
+      grant: { capabilities: ((body.capabilities as string[] | undefined) ?? []).some((cap) => !cap.startsWith('runner:')) ? grant : ['create-pr'] },
     });
     await home.post({ 'T-1': placed('filed', [], [['build', 'ready']]) });
     expect(await runner.runOnce()).toMatchObject({ ticket: 'docs:T-1' });
@@ -1679,7 +1690,7 @@ describe('S-BTN-41 the runner', () => {
     grant = [];
     api.heartbeat = async (body: Record<string, unknown>) => {
       const declaring = (body.capabilities ?? []) as string[];
-      if (declaring.some((c) => !grant.includes(c))) throw new BatonRefusal('forbidden', undefined, 'this credential may not declare ' + declaring.join(', '), 403);
+      if (declaring.some((c) => !c.startsWith('runner:') && !grant.includes(c))) throw new BatonRefusal('forbidden', undefined, 'this credential may not declare ' + declaring.join(', '), 403);
       return { ...await beat.call(api, body), grant: { capabilities: grant } };
     };
     await runner.tick();

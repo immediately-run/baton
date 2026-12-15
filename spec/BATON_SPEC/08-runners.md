@@ -707,6 +707,27 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     every runner key. A course may not declare a type named `runner` or `human-operator`. Baton
     refuses a claim or `advance` by a runner not declaring a required `runner:` capability (rule
     4) and omits such legs from its recommendations.
+  - **Protocol manifest.** The runner's code names its leg messages as versioned entries:
+    standard schemas, result fields, channel requests and runner-built context fields. Each entry
+    has a schema and names the baseline or the manifest version that introduced it; each context
+    entry names the start paths that can build it, and whether its producer is conditional.
+    A reply passed through whole is not a runner message.
+    A changed message needs a new entry. For a non-baseline entry the capability is
+    `runner:<kind>:<name>.<version>`, where kind is `std`, `result`, `channel` or `ctx`, and
+    underscores and nested context separators become hyphens. The runner declares all of its
+    non-baseline entries from the manifest it was built with, never from a course file or pin.
+  - **Protocol stamp.** A stamped script has `// baton-protocol:` on its first line, followed by
+    its space-separated entry ids. Standard bundles stamp the entries listed for their leg by
+    the runtime's accessor table; R-BTN-82 checks the corresponding course needs. A `?` prefix on a
+    context entry marks a read with a fallback if the path does not build it. It still requires
+    the runner to know the entry and contributes the same capability. The runner checks the stamp
+    as text before it starts a leg. An unknown entry or a required context entry unavailable on
+    that start path ends a claim as in §9.4 before its first advance; when finishing another
+    leg, the runner suspends with that work recorded before starting the incompatible continuation.
+    An offline order (R-BTN-202) stays queued, and a replay refuses the stamped leg. No stamp
+    means no pre-start check. For `select`, `rank` and station scripts, an entry the reader lacks
+    is reported by name and treated like a script load failure. The leg's stamp covers its
+    `close` and `handoff`.
   - **Leg trees** — a verified, read-only checkout of the claim's commit that a leg's scripts
     and their installed dependencies load from, gated by `runner:leg-trees` — with scripts in
     TypeScript and the leg module `@immediately-run/baton/leg`, are not built
@@ -749,14 +770,16 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     path to earlier claimants' text, and scoping `credential:<NAME>` variables to the leg's
     `requires` ([B-46](../../tickets/B-46.mdx)). The latter includes refusing course declarations
     of reserved environment names.
-  - **Masking.** The runner replaces matches with `***`. Classes 1, 2 and 5–7 are built; class 7 can
-    cover values from other classes when their environment names match.
+  - **Masking.** The runner replaces matches with `***`. Classes 1, 2 and 5–7 and the forge token
+    file in class 4 are built; class 7 can cover values from other classes when their environment
+    names match.
     1. the runner secret (the claim nonce is public and authenticates nothing);
     2. the runner's Baton credentials (`BATON_KEY`, the contents of the file `BATON_KEY_FILE`
        names, `BATON_TOKEN`, an API key);
     3. the value of every declared `credential:<NAME>` variable, given to the leg or not — not built ([B-46](../../tickets/B-46.mdx));
-    4. the git and forge tokens the runner holds, the content of the file `BATON_<FORGE>_TOKEN_FILE`
-       names (R-BTN-369) among them — dedicated masking not built ([B-504](../../tickets/B-504.mdx));
+    4. the git and forge tokens the runner holds. The content of the file `BATON_<FORGE>_TOKEN_FILE`
+       names (R-BTN-369) is read afresh when the runner loads masking values. Dedicated masking of
+       other git and forge tokens is not built ([B-131](../../tickets/B-131.mdx));
     5. by pattern, every bearer prefix Baton issues or reserves — `brt_`, `bak_`, `bmcp_`, `bps_` and `bds_`
        (§12.1), and `bor_` (`BATON_MCP_OAUTH_SPEC` §12), and the retired `bmo_` and `bmr_` until
        B-73 — followed by `[A-Za-z0-9_-]*`;
@@ -770,7 +793,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
        the leg is given for class 7.
 
     Masking runs on the byte stream, holding back the longest literal's length minus one byte.
-    A literal value under 8 bytes is not masked (logged once). A credential under a name class 7
+    A class 7 value under 8 bytes is not masked (logged once). A credential under a name class 7
     does not match is masked only once `mask_env` names it. An archiver running under a runner
     (`BATON_PARENT` set) masks classes 5, 6 and 7 in transcripts before pushing (R-BTN-20),
     computing class 7 from its own environment.

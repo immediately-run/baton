@@ -1,5 +1,7 @@
 // One claim's checkout, executor session, verification and course progression.
+import { unsupportedScript } from './protocolStamp.mjs';
 import { git } from '../defaults/git.mjs';
+import { forgeFileSecrets, isForgeRouteVariable } from '../defaults/forges/connection.mjs';
 import { randomBytes } from 'node:crypto';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
@@ -18,7 +20,7 @@ import { HOST_CHECK_END, HOST_PLACEMENT_END, isPlacementFailure, type HostCheck 
 import { LegChannel, channelPath, type ChannelAnswer, type ChannelRequest } from './channel';
 import { LEG_MASK_ENV, MIN_SECRET_BYTES, createLegMasker, failureDetail, maskLegOutput, maskStderrLine, maskedOutputsJson, namesASecret, refusalDetail, secretValues } from './mask';
 import { END_DETAIL_MAX, isFreeText } from '../core/text';
-import { checkEnd, type CapabilityWithdrawal, type Output, type ScopeReport } from '../core/validate';
+import { checkEnd, isProtocolEntry, type CapabilityWithdrawal, type Output, type ScopeReport } from '../core/validate';
 import { checkedOutputs, checkMoveOutputs, decide, refusalKind, runNumber, settleRefusedEnd, shortWaitSpent, waitState } from './protocol';
 import { leaves, passesOf } from '../core/graph';
 import { leaseLostFrom, type PersistedClaim, type StateFile } from './state';
@@ -328,8 +330,17 @@ export class ClaimRun {
   /** R-BTN-107 (B-184): the session of the leg that ran last — its `close` and `handoff` run in
    *  it, and it is stopped when the next leg starts or the claim ends. */
   session: { handle: Handle; checkout: string; observed?: ObservedSession } | null = null;
-  /** R-BTN-144 class 7 (B-170): the last leg's masked set, from the environment it was given. */
-  legSecrets: readonly string[] = [];
+  /** R-BTN-144: the last leg's mask set, apart from rotating forge tokens. */
+  private legEnvSecrets: readonly string[] = [];
+  private legForgeSecrets = new Set<string>();
+  get legSecrets(): readonly string[] {
+    for (const secret of forgeFileSecrets(process.env)) this.legForgeSecrets.add(secret);
+    return [...this.legEnvSecrets, ...this.legForgeSecrets];
+  }
+  set legSecrets(secrets: readonly string[]) {
+    this.legForgeSecrets.clear();
+    this.legEnvSecrets = secrets;
+  }
   /** R-BTN-6 (B-188): Baton's answer no longer lists this claim — it is fenced alone: its leg
    *  stopped at once with no hand-off, the runner's lease and every other claim untouched. Set
    *  on every claim too when the runner's lease is lost. */
@@ -563,7 +574,7 @@ export class ClaimRun {
   private baseEnv(): Record<string, string> {
     const { BATON_SOCKET: _socket, ...host } = withoutRunnerCredentials(process.env);
     const env: Record<string, string | undefined> = { ...host, BATON_PARENT: String(this.state.get().runner_id ?? ''), BATON_STATE: this.state.view };
-    return Object.fromEntries(Object.entries(env).filter((e): e is [string, string] => typeof e[1] === 'string'));
+    return Object.fromEntries(Object.entries(env).filter((e): e is [string, string] => typeof e[1] === 'string' && !isForgeRouteVariable(e[0])));
   }
 
   private maskValues(env: NodeJS.ProcessEnv): string[] {
@@ -631,7 +642,7 @@ export class ClaimRun {
    *  (R-BTN-128): the masked bytes are what leaves the runner. `release` is the call's end — the
    *  wrapper's outcome line rides the stream's last writes, so what it held goes first. */
   private legSink(secrets: readonly string[]): { onStderr: NonNullable<ExecOptions['onStderr']>; release: () => void } {
-    const sink = createLegMasker(secrets);
+    const sink = createLegMasker(secrets, () => forgeFileSecrets(process.env));
     return {
       onStderr: (line, frame) => {
         const out = sink.push(line, frame);
@@ -663,7 +674,7 @@ export class ClaimRun {
       // B-108: a drained line is leg activity either way — the beat's liveness line counts it.
       onStderr: leg ? (l, frame) => { this.legLineAt = this.o.now(); leg.onStderr(l, frame); } : this.o.verbose ? (l, frame) => {
         this.legLineAt = this.o.now();
-        this.o.log(maskStderrLine(`baton: ${call}: ${l}`, frame, secrets));
+        this.o.log(maskStderrLine(`baton: ${call}: ${l}`, frame, [...secrets, ...forgeFileSecrets(process.env)]));
       } : undefined,
     });
   }
@@ -1103,6 +1114,16 @@ export class ClaimRun {
     let at = (kept?.at ?? reattached?.at ?? claim.station) as string;
     let nextLegs = claim.next ?? [];
     if (legName == null) return await this.finish(claimId, { end_reason: 'done', reached: at }, null);
+    if (!reattached) {
+      const unsupported = unsupportedScript(course.scripts.get(legName), 'claim');
+      if (unsupported != null) {
+        // Valid ids may be reported verbatim; malformed or masked tokens must not reach Baton.
+        const entry = isProtocolEntry(unsupported) && maskLegOutput(unsupported, this.legSecrets) === unsupported ? unsupported : 'invalid-stamp@1';
+        const detail = refusalDetail(`${this.o.api.client}: ${legName} requires ${entry}`, this.legSecrets);
+        this.o.log(`baton: ${ticket}'s ${detail}`);
+        return await this.finish(claimId, { end_reason: 'released:unsupported', unsupported: entry, detail }, handoffUrl);
+      }
+    }
     // B-106 (R-BTN-178): the claim's first leg may require a lock this runner can no longer
     // take — the server's declaration can be a beat behind the lock (the staleness loop's
     // grant-less break, a lost state file). The claim suspends at once, touching nothing: no
@@ -1471,6 +1492,13 @@ export class ClaimRun {
     const bounds = this.o.bounds;
     if (this.pastRunDeadline() || (bounds?.legs && !bounds.legs.includes(verdict.leg))
       || state.starts >= (bounds?.maxLegs ?? 8)) return await suspendHere();
+    const unsupported = unsupportedScript(course.scripts.get(verdict.leg), 'claim');
+    if (unsupported != null) {
+      // Starting the next leg and finishing this one would be a single advance. Suspend with
+      // the completed work first; the next claim checks the incompatible leg before it starts.
+      this.o.log(maskLegOutput(`baton: ${ticket}'s ${verdict.leg} requires ${JSON.stringify(unsupported)}; suspending at ${verdict.reached}`, this.legSecrets));
+      return await suspendHere();
+    }
     const locked = await this.host.ensureLegLocks(this, verdict.leg, course);
     if (this.claimLost()) return await this.finish(claimId, { end_reason: 'released:lease-lost', reached: state.at, next: legName }, null);
     if (!locked) return await suspendHere();
@@ -1711,7 +1739,8 @@ export class ClaimRun {
     // `mask_env` names every other environment it reaches: a name the host keeps under no
     // ending (a provider's key in `ANTHROPIC_API_KEY`, say) stays masked when a repository's
     // environment spells it too.
-    const legSecrets = this.legSecrets = this.maskValues(env);
+    this.legSecrets = this.maskValues(env);
+    const legSecrets = this.legSecrets;
     if (this.o.verbose) {
       const short = Object.keys(env).filter((n) => (maskEnv.includes(n) || namesASecret(n)) && Buffer.byteLength(env[n], 'utf8') < MIN_SECRET_BYTES);
       if (short.length) this.o.log(`baton: ${leg}'s ${short.join(', ')} ${short.length === 1 ? 'is' : 'are'} under ${MIN_SECRET_BYTES} bytes, so not masked (R-BTN-144)`);
@@ -2038,18 +2067,21 @@ export class ClaimRun {
       if (req.op === 'output') {
         const schema = typeof req.name === 'string' ? expected(req.name) : undefined;
         if (!schema) return { ok: false, error: 'the leg declares no output of that name' };
-        const content = Object.hasOwn(req, 'value') ? { value: req.value } : { uri: req.uri, digest: req.digest };
-        if (Object.hasOwn(req, 'value') && (req.uri != null || req.digest != null)) {
+        const inline = Object.hasOwn(req, 'value');
+        if (inline && (Object.hasOwn(req, 'uri') || Object.hasOwn(req, 'digest'))) {
           return { ok: false, error: 'give either a value or a pointer' };
         }
+        const content = inline ? { value: req.value } : { uri: req.uri, digest: req.digest };
         const [output] = checkedOutputs([{ name: req.name, schema, ...content }], course.schema, expected);
         staged.set(output.name, output);
         return { ok: true };
       }
-      const posted = req.result;
+      if (req.op === 'done' && Object.hasOwn(req, 'result') && (Object.hasOwn(req, 'reached') || Object.hasOwn(req, 'next'))) {
+        return { ok: false, error: 'give either result or reached and next' };
+      }
       const raw = req.op === 'release' ? { release: req.reason, reached: from, next: leg }
         : req.op === 'suspend' ? { suspend: true, reached: req.reached, next: req.next }
-        : posted ?? { reached: req.reached, next: req.next };
+        : Object.hasOwn(req, 'result') ? req.result : { reached: req.reached, next: req.next };
       if (typeof raw !== 'object' || raw == null || Array.isArray(raw)) return { ok: false, error: 'expected a leg result' };
       const result = { ...raw } as Record<string, unknown>;
       const fields = new Set(['reached', 'next', 'end', 'suspend', 'release', 'outputs', 'detail']);

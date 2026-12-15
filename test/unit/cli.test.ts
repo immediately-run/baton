@@ -81,6 +81,7 @@ describe('S-BTN-217: the owner CLI resolves pusher logins without storing them (
     const entries = pushersSpec('7@offline.test,deploy[bot],alice@GitLab.com,bob@tea.example.test:8443');
     await expect(resolvePushers(entries, { readSettings, fetchImpl, env: {
       GITHUB_TOKEN: 'gh-test', GITLAB_TOKEN: 'gl-test', GITEA_TOKEN: 'public-tea-test',
+      BATON_GITEA_API_URL: 'https://gate.example.test/gitea/api/v1', BATON_GITEA_TOKEN_FILE: '/unused-for-custom-host',
       BATON_GITEA_PUSHER_ORIGIN: 'https://tea.example.test:8443', BATON_GITEA_PUSHER_TOKEN: 'tea-test',
     } })).resolves.toEqual({
       previews: ['deploy[bot] → 11 on github.com', 'alice → 22 on gitlab.com', 'bob → 33 on tea.example.test:8443'],
@@ -95,6 +96,7 @@ describe('S-BTN-217: the owner CLI resolves pusher logins without storing them (
     const fetchImpl = vi.fn();
     const env = {
       GITHUB_TOKEN: 'public-test',
+      BATON_GITHUB_API_URL: 'https://gate.example.test/github/api/v3', BATON_GITHUB_TOKEN_FILE: '/unused-for-custom-host',
       BATON_GITHUB_PUSHER_ORIGIN: 'https://git.example.test', BATON_GITHUB_PUSHER_TOKEN: 'custom-test',
     };
     for (const entry of ['alice', 'alice@git.example.test:8443']) {
@@ -102,6 +104,34 @@ describe('S-BTN-217: the owner CLI resolves pusher logins without storing them (
         .rejects.toThrow(`${entry}: set BATON_GITHUB_PUSHER_ORIGIN=https://git.example.test:8443 and BATON_GITHUB_PUSHER_TOKEN to look up users on git.example.test:8443 — use id[@host]`);
     }
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('S-BTN-386: routes pusher reads, reloads the token and refuses incomplete settings', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-routed-pushers-'));
+    const file = join(dir, 'token');
+    const api = 'https://gate.example.test/github/api/v3';
+    const readSettings = async () => ({ forge: 'github', web_base: 'https://github.com/acme/docs' });
+    const fetchImpl = vi.fn(async (_url: string, _init: RequestInit) => Response.json({ login: 'alice', id: 11 }));
+    const entries = pushersSpec('alice');
+    const legacy = { GITHUB_TOKEN: 'legacy-test' };
+    try {
+      for (const route of [{ BATON_GITHUB_API_URL: api }, { BATON_GITHUB_TOKEN_FILE: file }]) {
+        await expect(resolvePushers(entries, { readSettings, fetchImpl, env: { ...legacy, ...route } }))
+          .rejects.toThrow('BATON_GITHUB_API_URL and BATON_GITHUB_TOKEN_FILE must be set together');
+      }
+      expect(fetchImpl).not.toHaveBeenCalled();
+      const route = { BATON_GITHUB_API_URL: api, BATON_GITHUB_TOKEN_FILE: file };
+      for (const [token, env] of [['first-test', { ...legacy, ...route }], ['rotated-test', route]] as const) {
+        writeFileSync(file, `${token}\n`);
+        await expect(resolvePushers(entries, { readSettings, fetchImpl, env })).resolves.toMatchObject({ pushers: [{ id: '11' }] });
+        expect(fetchImpl).toHaveBeenLastCalledWith(`${api}/users/alice`, expect.objectContaining({
+          headers: expect.objectContaining({ Authorization: `Bearer ${token}` }), redirect: 'error',
+        }));
+      }
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it.each(['alice@@github.com', 'a/b@github.com', 'alice@bad..host', 'alice@github.com:0', 'alice[team]', ''])('rejects malformed entry %j during planning', (entry) => {
@@ -126,6 +156,7 @@ describe('S-BTN-217: the owner CLI resolves pusher logins without storing them (
   it('previews before sending, refuses an unconfirmed write, and shows current logins only on readback', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-cli-pushers-'));
     const file = join(dir, 'owner.key');
+    const reverseApi = 'https://gate.example.test/github/api/v3';
     createApiKey(file);
     const events: unknown[] = [];
     const settings = { forge: 'gitea', web_base: 'https://gitea.test/acme/docs', pushers: JSON.stringify([
@@ -136,6 +167,10 @@ describe('S-BTN-217: the owner CLI resolves pusher logins without storing them (
     vi.stubEnv('BATON_HOME', undefined);
     vi.stubEnv('GITHUB_TOKEN', 'gh-test');
     vi.stubEnv('GITLAB_TOKEN', 'gl-test');
+    for (const forge of ['GITHUB', 'GITLAB', 'GITEA']) {
+      vi.stubEnv(`BATON_${forge}_API_URL`, undefined);
+      vi.stubEnv(`BATON_${forge}_TOKEN_FILE`, undefined);
+    }
     vi.stubEnv('BATON_GITEA_PUSHER_ORIGIN', 'https://gitea.test');
     vi.stubEnv('BATON_GITEA_PUSHER_TOKEN', 'tea-test');
     vi.stubEnv('BATON_GITHUB_PUSHER_ORIGIN', undefined);
@@ -143,7 +178,7 @@ describe('S-BTN-217: the owner CLI resolves pusher logins without storing them (
     const fetchImpl = vi.fn(async (url: string, init: RequestInit) => {
       if (url === 'https://api.github.com/users/alice') return Response.json({ login: 'alice', id: 11 });
       if (url === 'https://api.github.com/users/missing') return new Response(null, { status: 404 });
-      if (url === 'https://api.github.com/user/11') return Response.json({ login: 'alice-renamed', id: 11 });
+      if (url === `${reverseApi}/user/11`) return Response.json({ login: 'alice-renamed', id: 11 });
       if (url === 'https://gitlab.com/api/v4/users/22') return Response.json({ username: 'bob-renamed', id: 22 });
       if (url === 'https://gitea.test/api/v1/users/search?uid=33') return Response.json({ data: [{ login: 'carol', id: 33 }] });
       if (url === 'https://gitea.test/api/v1/users/search?uid=44') return Response.json({ data: [{ login: 'other', id: 45 }] });
@@ -169,9 +204,16 @@ describe('S-BTN-217: the owner CLI resolves pusher logins without storing them (
       expect(events).toEqual(['alice → 11 on github.com\n', { pushers: [{ host: 'github.com', id: '11' }, { host: 'gitlab.com', id: '22' }] }]);
       events.length = 0;
       fetchImpl.mockClear();
+      const reverseToken = join(dir, 'forge-token');
+      writeFileSync(reverseToken, 'reverse-test\n');
+      vi.stubEnv('BATON_GITHUB_API_URL', reverseApi);
+      vi.stubEnv('BATON_GITHUB_TOKEN_FILE', reverseToken);
       await expect(run('grants', 'docs')).resolves.toBe(0);
       expect(events).toEqual(['pusher: 11 (alice-renamed) on github.com\n', 'pusher: 22 (bob-renamed) on gitlab.com\n', 'pusher: 33 (carol) on gitea.test\n', 'pusher: 44 on gitea.test\n', 'pusher: 55 on enterprise.test\n']);
       expect(fetchImpl.mock.calls.map(([url]) => url)).not.toContain('https://enterprise.test/api/v3/user/55');
+      expect(fetchImpl).toHaveBeenCalledWith(`${reverseApi}/user/11`, expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: 'Bearer reverse-test' }), redirect: 'error',
+      }));
       expect(fetchImpl).toHaveBeenCalledTimes(5);
       expect(stdout).toHaveBeenLastCalledWith(`${JSON.stringify({ settings })}\n`);
     } finally {

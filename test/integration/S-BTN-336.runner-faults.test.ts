@@ -383,10 +383,10 @@ it.each(['idle', 'requested', 'failed', 'failed-advance'] as const)('reoffers re
   const failed = displacedEnd === 'failed' || displacedEnd === 'failed-advance';
   await setClock(start);
   const git = new Git();
-  // Any runner may take these legs: what they require of an executor is S-BTN-64's.
+  // Any runner may take these synthetic legs: capability matching is covered by S-BTN-64 and S-BTN-383.
   const legs = Object.fromEntries(Object.entries(CREATE_PR_COURSE.legs as Record<string, object>).map(([name, leg]) => [name, { ...leg, requires: undefined }]));
   const graph = { ...CREATE_PR_COURSE, legs: { ...legs,
-    reconcile: { ...CREATE_PR_COURSE.legs.reconcile, max_runs: 4 } } };
+    reconcile: { ...legs.reconcile, max_runs: 4 } } };
   git.registry = [course(3, 2, { course: graph })];
   for (let n = 0; n < 3; n++) git.add(`FAULT-${n}`);
   expect((await git.post()).status).toBe(200);

@@ -3,10 +3,10 @@
 // accepted and when a snapshot still posts the old name; a queued leg the file no longer has
 // leaving the station waits on `course-changed` from the file's acceptance, before any snapshot
 // posts it, and the wait ends when a later file has the leg again; a wait git posts then starts
-// afresh (R-BTN-78). Confirmation, replacement and
-// the owner's re-route are B-38's.
+// afresh (R-BTN-78). S-BTN-47 / B-38: a held position follows a graph rename.
 import { describe, it, expect, beforeEach } from 'vitest';
 import { Git, course, placed, rows, setClock, withCore } from '../helpers';
+import { holdPosition } from '../../src/core/heldPosition';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
 
 const T0 = Date.parse('2026-10-16T12:00:00Z');
@@ -23,6 +23,29 @@ beforeEach(async () => {
 });
 
 describe('R-BTN-83: the queued leg across course changes', () => {
+  it('carries the kind and pair of a held position through a station and leg rename', async () => {
+    await withCore((core) => core.store.transaction(() =>
+      holdPosition(core.store, 'docs:F', { station: 'reviewed', leg: 'fix', kind: 'baton' }, T0)));
+    const { reviewed, ...stations } = roadmapPr.stations;
+    const { fix, ...legs } = roadmapPr.legs;
+    const rename = (station: string) => station === 'reviewed' ? 'checked' : station;
+    git.registry = [course(4, 3, { course: {
+      ...roadmapPr,
+      stations: { ...stations, checked: { ...reviewed, renamed_from: 'reviewed' } },
+      legs: {
+        ...Object.fromEntries(Object.entries(legs).map(([id, leg]) => [id, {
+          ...leg, from: leg.from.map(rename), to: rename(leg.to),
+        }])),
+        address: { ...fix, from: fix.from.map(rename), renamed_from: 'fix' },
+      },
+    } })];
+    // Let registry acceptance, not a posted position, apply the aliases.
+    expect(await git.post({ stations: {} })).toMatchObject({ status: 200 });
+    expect(await queued('F')).toEqual([{ next_leg: 'address' }]);
+    expect(await rows('SELECT route_station, route_leg, override_kind FROM ticket_overrides WHERE ticket_id = ?', 'docs:F'))
+      .toEqual([{ route_station: 'checked', route_leg: 'address', override_kind: 'baton' }]);
+  });
+
   it('a renamed queued leg is stored under its new name, from the file and from a snapshot posting the old one', async () => {
     const { fix, ...legs } = roadmapPr.legs;
     const RENAMED = { ...roadmapPr, legs: { ...legs, address: { ...fix, renamed_from: ['fix'] }, review: { ...legs.review } } };
