@@ -6,17 +6,18 @@ owns: {}
 prs: []
 tags: [roadmap-item]
 title: B-621 — A non-retryable hold is retried once when the course or runner pins it failed under change
-depends_on: []
+depends_on: [B-624]
 project: better-model-utilization
 description: A non-retryable hold waits for a person even when its cause, a course or runner fault, is gone; supervisors retried them by hand on 2026-12-01 and 2026-12-13, and nine Baton-set holds stood on 2026-12-15. The hold records what ran; a change makes it eligible for one automatic retry, and an old one resurfaces in Needs you.
 repos: [baton]
+order: 1348
 ---
 
 **Brief:** the owner, 2026-12-15, in a Claude Code cloud session, said yes to drafting tickets for the gaps an investigation of `docs/interventions.mdx` found with no ticket. The form below is the session's proposal and the owner's to confirm.
 
 **Spec:** [BATON_SPEC §7.4](../spec/BATON_SPEC/07-conditions.md#sec-7-4) (*Exhaustion*, [R-BTN-160](../spec/BATON_SPEC/07-conditions.md#sec-7-4)), [BATON_SPEC §7.3](../spec/BATON_SPEC/07-conditions.md#sec-7-3) ([R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3), `baton.retries`).
 
-**Depends on:** none.
+**Depends on:** B-624.
 
 **Related:** B-360 (an `attempts-exhausted` hold retries once after `exhausted_retry_s`), B-462 (a red-default-branch hold lifts when the branch recovers), B-544 (Needs you: one entry, one answer verb), B-583 (pinned course).
 
@@ -26,7 +27,7 @@ A `non-retryable:<class>` hold waits for a person however its cause ends. B-360 
 
 ### What to build
 
-1. A non-retryable hold records what the failed claim ran: the course commit and the runner's CLI and executor pins its heartbeat stated.
+1. A non-retryable hold records what the failed claim ran: the course commit, and the runner's CLI, executor and course pins as its heartbeat states them (B-624 adds the executor and course to that statement; this ticket only reads it).
 2. When the ticket's course commit or the pins a runner would claim with differ from that record, the hold becomes eligible for one automatic retry, as B-360's is after `exhausted_retry_s`: the alarm lifts the hold, records the retry and makes the still-queued leg available through the usual gates. A counted failure of that retry holds again and is not retried by this rule a second time for the same record.
 3. An unanswered non-retryable hold older than `exhausted_retry_s` resurfaces in Needs you with its age and its class, instead of resting silently.
 4. `contract-input` and holds an owner set (`park`) are left out.

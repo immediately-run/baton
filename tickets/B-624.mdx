@@ -10,6 +10,7 @@ depends_on: []
 project: better-model-utilization
 description: "Every course or runner-code change reaches the factory through a hand loop the log repeats about thirty times: drain, land in order, re-pin CLI, executor and course, restart, verify. The arena records a target pin as an owner setting; a runner whose stated pins differ drains at its next claim boundary, and the dashboard shows each runner against the target."
 repos: [baton]
+order: 1347
 ---
 
 **Brief:** the owner, 2026-12-15, in a Claude Code cloud session, said yes to drafting tickets for the gaps an investigation of `docs/interventions.mdx` found with no ticket. The form below is the session's proposal and the owner's to confirm.
@@ -29,7 +30,7 @@ Today `--restart-when-behind` drains only when the CLI checkout is behind its ow
 ### What to build
 
 1. The arena records a target runner pin: CLI commit, executor digest and course commit. Setting it is an owner setting (R-BTN-66), never a ticket's or a leg's.
-2. Every heartbeat already states the CLI; it also states the executor digest and the course commit it runs. Baton compares the three with the target.
+2. Every heartbeat already states the CLI; it also states the executor digest and the course commit it runs. Baton compares the three with the target. This ticket owns that statement; B-621 reads it.
 3. A runner behind the target takes the graceful drain path at its next claim boundary (exit 75), as `--restart-when-behind` does today, whatever its branch says.
 4. The dashboard and `baton runners` show the rollout: each runner's pins against the target, draining, gone, or current.
 5. A runner that comes back still behind the target after a restart raises a condition naming the pin that did not move, instead of claiming.

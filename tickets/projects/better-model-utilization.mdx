@@ -44,17 +44,22 @@ head, and human landing of genuine control paths.
 | Ticket | What | After |
 |---|---|---|
 | B-620 | finishing work ranks before new work: `to_end` counts the legs a runner claims | — |
-| B-621 | a non-retryable hold is retried once when the course or runner pins it failed under change | — |
+| B-621 | a non-retryable hold is retried once when the course or runner pins it failed under change | B-624 |
 | B-622 | the sync retries a GitHub 5xx, timeout or truncated answer within the run | — |
-| B-623 | a live ticket at a non-end station with nothing queued is not reported closed, and raises `baton.missing-next` | — |
+| B-623 | a ticket resting at a non-end station reads `suspended`, and its `baton.missing-next` notice can be answered | — |
 | B-624 | a runner behind the arena's target pin drains itself, and the dashboard shows the rollout | — |
 | B-625 | delegated decision rules in the arena policy, answered by Baton in code | — |
 | B-427 | the create-pr test gate runs before the first review and before merge only, not after every fix | — |
 | B-607 | one landing at a time: a `landing` seat, with the gate inside the merge claim | B-427, B-598 |
 
-B-427 is in flight (PR #699, waiting on the owner at `decide`); B-607 waits on it. The six new
-tickets depend on none of these and on no other; they can be built in any order. B-623 declares one need: once it
-lands, the owner restarts, closes or withdraws each of the seventeen stranded tickets it lists.
+B-427 is in flight (PR #699, waiting on the owner at `decide`); B-607 waits on it and on B-598.
+B-621 reads the executor and course pins that B-624 adds to the heartbeat, so B-624 comes first.
+The others depend on nothing in this project.
+
+**Ranks.** B-620 (9) and B-623 (37) are in the Release 1 band
+([`docs/plans/release-1-scope-2026-12-14.mdx`](../../docs/plans/release-1-scope-2026-12-14.mdx)),
+beside the merge path and Needs you; B-427 and B-607 keep the ranks they had. B-624, B-621, B-622
+and B-625 rank above 1000 (1347 to 1350).
 
 ## Related tickets
 
@@ -66,7 +71,7 @@ These serve the same aim and belong to other projects or none:
   B-621 extends the same idea to the other non-retryable holds.
 - **B-583** (a runner runs a pinned course) and fieldhouse **FLDH-24** (the host reconciler):
   B-624 is the Baton half of moving a pin; FLDH-24 is the host half.
-- **B-522** and **B-525**: stranded arrivals, which B-623 finds and reports.
+- **B-522** and **B-525**: stranded arrivals; B-623 makes the notice on them answerable.
 
 ## Status
 
