@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HOST } from '#host';
 import { fetchCourse } from '../../src/defaults/course-tree';
-import { stationsPr, type PrFact } from '../../src/defaults/course-pr';
 import { openRequestPr, requestForge } from '../../src/defaults/forge';
 import { readForgeFacts } from '../../src/defaults/forges/facts';
 import { forgeClient } from '../../src/defaults/forges';
@@ -13,7 +12,6 @@ import { hostOf, slugOfUrl } from '../../src/defaults/forges/remote';
 import { fromRemote } from '../../src/defaults/forges/targets';
 import { homeOfCheckout } from '../../src/defaults/homes';
 import { prClose } from '../../src/defaults/pr-close';
-import { commitsOf } from '../../src/defaults/pr-markers';
 import { dependencyGitState, reconcileAnswer, verifyNoDependencyWork, type PrExec } from '../../src/defaults/pr-verify';
 import { makeLeg } from '../../src/defaults/stub-runtime';
 import { repoOfUrl } from '../../src/runner/audit';
@@ -145,75 +143,12 @@ describe.runIf(HOST === 'local')('host git routing', () => {
         const marker = await close(ctx, result);
         expect(git('ls-remote', 'origin', `refs/heads/${branch}`).split('\t')[0]).toBe(marker);
         expect(git('show', '-s', '--format=%B', marker!)).toContain(`Baton-Tests: green\nBaton-Tested: ${oid}`);
-        if (state === 'draft') {
-          const commits = commitsOf((args) => git(...args), [marker!]);
-          const outputs = 'outputs' in result ? result.outputs : undefined;
-          const ticket = { id: 'B-1', course_id: 'create-pr', title: 'Fixture', requires: [], operator_only: false, expedite: false,
-            depends_on: [], blocked_by: [], repos: [] };
-          const fact: PrFact = { number: 1, head: branch, state: 'open', draft: true, commits, url: `${webBase}/pull/1`, pushedAt: 0, checks: [], reviews: [] };
-          const place = (change: Partial<PrFact> = {}, base = oid, recorded = true) => stationsPr({
-            tickets: [ticket], facts: [{ ...fact, ...change }], closed: new Set(), defaultHead: base,
-            graph: { legs: { 'run-tests': {}, reconcile: {} } },
-            baton: { legs: [{ ticket: ticket.id, leg: 'run-tests', claim_nonce: 'fixture', evidence: marker!, reached: 'pr-open',
-              ...(recorded ? { outputs } : {}) }] },
-          }).stations[ticket.id].next;
-          const manualWait = [{ leg: 'run-tests', state: 'waiting', waiting_on: 'owner' }];
-          const retest = [{ leg: 'run-tests', state: 'ready', waiting_on: null }];
-          expect(place()).toEqual(manualWait);
-          expect(place()).toEqual(manualWait);
-          expect(place({ draft: false })).toEqual([{ leg: 'review', state: 'ready', waiting_on: null }]);
-          expect(place({}, 'b'.repeat(40))).toEqual(retest);
-          expect(place({ commits: [...commits, { sha: 'b'.repeat(40), parent: marker!, at: 1, empty: false, message: 'New work' }] })).toEqual(retest);
-          expect(place({}, oid, false)).toEqual(retest);
-          expect(place({ url: `${webBase}/pull/2` })).toEqual(retest);
-        }
       }
       expect(reread).toBe(true);
       expect(existsSync(ghLog)).toBe(false);
     } finally {
       details.mockRestore();
     }
-  });
-
-  it('S-BTN-377 waits on a routed sibling-only draft while its recorded CI head is current', async () => {
-    const branch = 'claude/B-1-example';
-    const head = 'a'.repeat(40);
-    const sibling = { forge: 'github', path: 'acme/lib', webBase: 'https://github.com/acme/lib' } as const;
-    const url = `${sibling.webBase}/pull/1`;
-    git('init', '-q', '-b', 'main');
-    git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', '-c', 'commit.gpgsign=false', 'commit', '--allow-empty', '-qm', 'Fixture');
-    const base = git('rev-parse', 'HEAD');
-    writeFileSync(join(dir, 'B-1.mdx'), '---\nid: B-1\nrepos: [acme/lib]\n---\n');
-    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, init) => {
-      const request = new URL(String(input));
-      expect(request.origin).toBe(gate);
-      expect(init?.method ?? 'GET').toBe('GET');
-      if (request.pathname === '/api/v3/repos/acme/app/pulls') return Response.json([]);
-      if (request.pathname === `/api/v3/repos/acme/lib/commits/${head}/check-runs`) {
-        return Response.json({ check_runs: [{ conclusion: 'success' }] });
-      }
-      expect(request.pathname).toBe('/api/v3/repos/acme/lib/pulls');
-      return Response.json([{ number: 1, state: 'open', draft: true, head: { ref: branch, sha: head, repo: { id: 2 } }, base: { repo: { id: 2 } } }]);
-    }));
-    const ctx = { checkout: dir, leg: 'run-tests', ticket: { id: 'B-1', path: 'B-1.mdx' }, claim: { station: 'pr-open', nonce: 'fixture' },
-      snapshot: { sha: base }, default_branch: 'main', forge_home: repository };
-    const { standard, close } = makeLeg({ course: 'create-pr', leg: 'run-tests', reads: 'prs', spec: { tests: true },
-      overridePath: '.baton/courses/create-pr/legs/run-tests.run.mjs', shipped: { instructions: null } });
-    const result = await standard(ctx);
-    expect(result).toMatchObject({ tests: 'ci', next: null, finished_self_loop: true, pr: url });
-    expect(await close(ctx, result)).toBe(url);
-    const outputs = 'outputs' in result ? result.outputs : undefined;
-    const ticket = { id: 'B-1', course_id: 'create-pr', title: 'Fixture', requires: [], operator_only: false, expedite: false,
-      depends_on: [], blocked_by: [], repos: [sibling.path] };
-    const place = (change: Partial<PrFact> = {}) => stationsPr({ tickets: [ticket], repository: repository.path, closed: new Set(),
-      facts: [{ number: 1, head: branch, headOid: head, state: 'open', draft: true, url, repository: sibling.path,
-        pushedAt: 0, checks: ['success'], reviews: [], ...change }], graph: { legs: { 'run-tests': {} } },
-      baton: { legs: [{ ticket: ticket.id, leg: 'run-tests', claim_nonce: 'fixture', evidence: url, outputs, reached: 'pr-open' }] },
-    }).stations[ticket.id].next;
-    expect(place()).toEqual([{ leg: 'run-tests', state: 'waiting', waiting_on: 'owner' }]);
-    expect(place({ draft: false })).toEqual([{ leg: 'review', state: 'ready', waiting_on: null }]);
-    expect(place({ headOid: 'b'.repeat(40) })).toEqual([{ leg: 'run-tests', state: 'ready', waiting_on: null }]);
-    expect(place({ checks: ['failure'] })).toEqual([{ leg: 'fix', state: 'ready', waiting_on: null }]);
   });
 
   it('checks home and sibling branches at the git gate before accepting a dependency verdict', async () => {

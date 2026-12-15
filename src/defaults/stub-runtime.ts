@@ -28,11 +28,9 @@ import { effectiveCourseSettings, splitCourseFile, type BatonJson, type CourseSe
 import { remoteSlug } from './remote-slug';
 import { fetchDefault, fetchPrHead, mergeDefault, prepareFix } from './pr-merge-candidate';
 import { commitsOf, markerOf, unchangedPreparations, trailersOf } from './pr-markers';
-import { MANUAL_DRAFT_SCHEMA, type ManualDraft } from './manual-drafts';
-import { parsePrUrl } from '../core/forges';
 import { WAIVE_TESTS } from './course-pr';
 import { parseFrontmatter } from './tickets-markdown';
-import { checkOutsideNeed, OUTPUTS_MAX } from '../core/validate';
+import { checkOutsideNeed } from '../core/validate';
 import { END_DETAIL_MAX, isFreeText } from '../core/text';
 import { blockingCount, FIX_START, FIX_START_SCHEMA, noPushFixAnswer, reviewFixAnswer, reviewQuestionOutput } from './review-question';
 import { preserveImplementWork } from './implement-preserve';
@@ -988,24 +986,12 @@ function gateScript(ctx: LegCtx, course: string, shipped: StubConfig['shipped'],
   return script;
 }
 
-function manualDraftHandoff(drafts: ManualDraft[]) {
-  if (drafts.length === 0) return {};
+function manualDraftHandoff(prs: string[]) {
+  if (prs.length === 0) return {};
   const action = 'The gate passed. A person must mark the routed GitHub draft PR(s) ready for review';
-  const detail = `${action}: ${drafts.map(({ url }) => url).join(', ')}`;
+  const detail = `${action}: ${prs.join(', ')}`;
   process.stderr.write(detail + '\n');
   return { detail: isFreeText(detail, END_DETAIL_MAX) ? detail : `${action}. See the leg log for PR links.` };
-}
-
-function manualDraftOutputs(drafts: ManualDraft[]) {
-  const outputs = drafts.map(({ url, head }, i) => {
-    const ref = parsePrUrl(url);
-    return { name: `manual-draft-${i + 1}`, schema: MANUAL_DRAFT_SCHEMA,
-      value: { repository: ref?.path, number: Number(ref?.number), url, head_sha: head, state: 'draft' } };
-  });
-  if (outputs.length >= OUTPUTS_MAX || outputs.some(({ value }) => validate(value, MANUAL_DRAFT_SCHEMA, stdSchema).length)) {
-    throw new LegError('error.blocked', 'the gate cannot record the routed draft heads; mark the named drafts ready and retest');
-  }
-  return outputs;
 }
 
 async function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubConfig['shipped']) {
@@ -1061,9 +1047,7 @@ async function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubC
       const drafts = await readyDrafts(draftAsk, legRun);
       if (process.env.BATON_VERBOSE) process.stderr.write(heading + 'no PR branch at home; the gate is the CI of ' + others.join(', ') + '\n');
       return { reached: station, next: drafts.deferToSync ? null : reviewed ? 'merge' : 'review', suspend: true, tests: 'ci', repositories: others,
-        ...manualDraftHandoff(drafts.manual), ...(drafts.manual.length ? {
-          finished_self_loop: true, pr: drafts.manual[0].url, outputs: manualDraftOutputs(drafts.manual),
-        } : {}) };
+        ...manualDraftHandoff(drafts.manual) };
     }
     throw new LegError('error.blocked', `no mapped PR branch in the home repository for ${id} — the gate tests the PR branch it can reach`);
   }
@@ -1087,14 +1071,13 @@ async function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubC
   }) : null;
   const conflict = reviewed && verdict.tests === 'red' && candidateTree === 'conflict';
   if (process.env.BATON_VERBOSE) process.stderr.write(heading + `${branch} at ${tested.slice(0, 10)} with default ${base.slice(0, 10)} (${station})\n`);
-  const marker = candidateMarker(ctx, branch, candidate, script);
   return { reached: station, next: drafts?.deferToSync ? null : verdict.tests === 'red' ? 'fix' : reviewed ? 'merge' : 'review',
     // Let sync choose the review edge from the verified markers and the spent round count.
     ...(conflict || drafts?.deferToSync || ((reviewed || (station === 'fixed' && previousConflict(ctx))) && verdict.tests === 'green')
       ? { suspend: true, finished_self_loop: true } : {}),
     ...(conflict ? { detail: `${PREFLIGHT_CONFLICT} ${verdict.tail}` } : {}),
     ...manualDraftHandoff(drafts?.manual ?? []),
-    ...marker, ...(drafts?.manual.length ? { outputs: [...(marker.outputs ?? []), ...manualDraftOutputs(drafts.manual)] } : {}) };
+    ...candidateMarker(ctx, branch, candidate, script) };
 }
 
 function candidateMarker(ctx: LegCtx, branch: string, { base, tested, verdict, candidateTree }: Awaited<ReturnType<typeof checkCandidate>>, script: string) {

@@ -40,7 +40,6 @@ import { GIT_TIMEOUT_MS } from './git.mjs';
 import { checkOutputs } from '../core/validate';
 import { recordedQuestion } from './review-question';
 import { reviewedHeadsLine, type ReviewedHead } from './review-scope';
-import { recordedManualDrafts } from './manual-drafts';
 
 /** What `close` runs: `git` or `gh`, in the checkout, answering stdout. Tests inject it. */
 
@@ -173,7 +172,7 @@ export async function prClose(ctx: CloseCtx, result: { reached?: string; next?: 
  *  fit inside the close's timeout. */
 export async function testsClose(
   ctx: CloseCtx,
-  result: { reached?: string; next?: string | null; tests?: unknown; branch?: unknown; tested?: unknown; marker?: unknown; pr?: unknown; outputs?: unknown },
+  result: { reached?: string; next?: string | null; tests?: unknown; branch?: unknown; tested?: unknown; marker?: unknown },
   run: Exec = exec,
 ): Promise<string | null> {
   // B-364: only the forge probe can return this terminal outcome; no test marker exists.
@@ -185,9 +184,6 @@ export async function testsClose(
   if (result?.tests === 'ci') {
     const next = result.reached === 'reviewed' || result.reached === 'adjudicated' ? 'merge' : 'review';
     if ((result.next !== next && result.next !== null) || typeof result.reached !== 'string' || result.reached === '') throw new LegError('error.contract-output', 'the run-tests gate deferred to CI without suspending at its station');
-    // No home marker. The verified draft's page is evidence; the recorded output binds its head.
-    if (typeof result.pr === 'string' && PR_URL.test(result.pr) && result.next === null
-      && recordedManualDrafts(checkOutputs(result.outputs)).some(({ url }) => url === result.pr)) return result.pr;
     return null;
   }
   if (result?.tests !== 'green' && result?.tests !== 'red') {

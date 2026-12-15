@@ -249,7 +249,7 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
       if (!current.draft) return { kind: 'ready' };
       if (repo.forge === 'github') {
         // S-BTN-377: routed REST cannot promote a native draft. B-602 owns routed promotion.
-        if (routed) return { kind: 'manual', url: `${repo.webBase}/pull/${pr.number}`, head: current.headRefOid };
+        if (routed) return { kind: 'manual', url: `${repo.webBase}/pull/${pr.number}` };
         if (!opts.run || !opts.checkout) throw new Error('no GitHub CLI to mark the draft ready');
         opts.run('gh', ['pr', 'ready', `${repo.webBase}/pull/${pr.number}`], opts.checkout);
       } else {

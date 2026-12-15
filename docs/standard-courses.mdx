@@ -87,9 +87,8 @@ Two things in `create-pr` run without an agent (2026-10-24):
   normally marks the drafts ready before review using its forge access.
   Under host routing (R-BTN-369), GitHub REST cannot promote a native draft. After verifying the
   tested PR head is still current, a green gate preserves its result and names the PR in its
-  handoff for a person to mark ready. Sync waits without rerunning the gate for the same tested
-  inputs, then continues when the person marks the PR ready. The gate does not call `gh`.
-  [B-602](../tickets/B-602.mdx) tracks automatic routed promotion.
+  handoff for a person to mark ready. The gate does not call `gh` or advance to review while
+  the PR is still a draft. [B-602](../tickets/B-602.mdx) tracks automatic routed promotion.
   An arena can opt in to isolated timeout reruns with `test_rerun: { timeout: "<pattern>" }`
   in its `.baton/baton.json` course entry. Its script must accept a file argument and write
   JUnit XML to the freshly cleared `BATON_TEST_REPORT` path when set, recording every failure

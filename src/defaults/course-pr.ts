@@ -10,8 +10,7 @@ import type { ForgeRegistration } from './forges/types';
 import type { PostedDecision, PostedStation } from '../core/board';
 import type { SourceTicket } from './tickets-markdown';
 import type { Step } from '../core/graph';
-import { contentHeads, currentGateMarker, unchangedPreparations, verifiedMarkers, type BranchCommit, type GateMarker, type RecordedLeg } from './pr-markers';
-import { recordedManualDrafts } from './manual-drafts';
+import { contentHeads, gateOfBranch, unchangedPreparations, verifiedMarkers, type BranchCommit, type GateMarker, type RecordedLeg } from './pr-markers';
 import { blockingCount, FIX_START, FIX_START_SCHEMA, fixQuestionDecision, recordedQuestion, reviewQuestionDecision } from './review-question';
 import { DEPENDENCY_OUTPUT, HEAD_QUESTION_SCHEMA, OWNER_QUESTION_SCHEMA, REVIEW_QUESTION_SCHEMA, TICKET_DEPENDENCY_SCHEMA } from '../core/decisionTypes';
 import type { ReviewQuestion } from '../core/validate';
@@ -25,7 +24,7 @@ export interface PrFact {
   head: string;
   /** False when the forge cannot establish identical immutable head and base repository IDs. */
   sameRepository?: boolean;
-  /** The forge's observed head; a local commit read must match it where tree IDs are absent. */
+  /** The immutable head a local commit read must match, where the forge exposes no tree IDs. */
   headOid?: string;
   state: 'open' | 'merged' | 'closed';
   draft?: boolean;
@@ -1033,9 +1032,9 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     // by the owner. Both halves must pass: the home PR's marker (exactly as before) and every
     // sibling's CI. Red on either routes to the back leg; an open home gate runs the tests first;
     // a sibling's CI still running (or not reported yet) waits on `ci`.
-    const marker = home[0]?.commits && currentGateMarker(home[0].commits, counted.get(home[0])!, ctx.defaultHead, preparations.get(home[0])!,
-      (m) => !postFixGates || m.tests === 'red' || postFixGates.has(m.sha));
-    const homeGate = home.length === 0 ? 'green' : marker?.tests ?? 'open';
+    const homeGate = home.length === 0 ? 'green' : home[0].commits
+      ? gateOfBranch(home[0].commits, counted.get(home[0])!, ctx.defaultHead, preparations.get(home[0])!,
+        (m) => !postFixGates || m.tests === 'red' || postFixGates.has(m.sha)) : 'open';
     const hasDraft = open.some((f) => f.draft);
     const gate: PlaceInput['gate'] = homeGate === 'red' && home.length === 1 || ci === 'red' ? 'red'
       : home.length > 1 ? ci === 'running' ? 'ci' : 'open'
@@ -1050,17 +1049,6 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     const journal = record.filter((r) => r.ticket === t.id);
     const position = graph.legs?.reconcile && recorded?.path && ['pr-open', 'reviewed', 'fixed', 'adjudicated'].includes(recorded.station)
       ? { station: recorded.station, path: recorded.path } : undefined;
-    // The leg's executor may route differently from sync's host. Use the handoff the gate
-    // recorded, not host settings or a PR's text. A home draft now points to the empty marker;
-    // its recorded draft head is the marker's tested parent, not the marker itself.
-    const manualRun = journal.find((r) => r.leg === 'run-tests'
-      && (home.length === 0 || (marker?.sha === r.evidence && marker.claim === r.claim_nonce)));
-    const manualDrafts = recordedManualDrafts(manualRun?.outputs);
-    const manualWait = home.length <= 1 && homeGate === 'green' && ci === 'green' && hasDraft
-      && (home.length === 0 ? manualDrafts.some(({ url }) => url === manualRun?.evidence) : marker?.base != null && marker.base === ctx.defaultHead)
-      && open.filter((f) => f.draft).every((f) => manualDrafts.some(({ url, head }) => f.url?.toLowerCase() === url.toLowerCase()
-        && (isHome(f) ? marker?.tested === head
-          : (f.headSha ?? f.headOid) === head)));
     const input = {
       gate, commits, answers, roundAnswers, url, reviewFixes, reviews, position, questionFix, questionFixes, pendingConflictReview,
       reviewRuns: recorded?.run_counts?.review,
@@ -1070,14 +1058,11 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
         ? noPushPlacement(position.path, home[0], counted.get(home[0])!, journal, input, bounds)
         : gate !== 'red' && home.length === 1 && position.path.at(-1)?.leg === 'fix' && journal[0]?.leg === 'fix' && fixStart(journal[0])
           ? at('fixed', position.path, [{ leg: 'run-tests', state: 'ready', waiting_on: null }]) : undefined;
-    const placement = fixedPlacement ?? placeOf(fact, graph, bounds, false, input);
-    const placed = (fact.state === 'open' ? questionPlacement : undefined) ?? (manualWait
-      ? at(placement.station, placement.path, [{ leg: 'run-tests', state: 'waiting', waiting_on: 'owner' }]) : placement);
+    const placed = (fact.state === 'open' ? questionPlacement : undefined) ?? fixedPlacement ?? placeOf(fact, graph, bounds, false, input);
     const queued = position && recorded?.next_leg;
     // A changed gate can retire a queued leg without moving the recorded station.
     if (!questionPlacement && queued && placed.station === position.station && placed.next_leg && placed.next_leg !== queued
       && (position.station === 'fixed' || isReplacementAtReviewed(position.station, reviews)
-        || (queued === 'run-tests' && manualDrafts.length > 0)
         || (position.station === 'pr-open' && (hasDraft || home.length > 1) && (gate === 'open' || gate === 'red'))
         || (queued === 'merge' && (placed.next_leg === 'run-tests' || placed.next_leg === bounds.back))
         || queued === 'adjudicate' || placed.next_leg === 'adjudicate')) {

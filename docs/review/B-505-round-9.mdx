@@ -8,6 +8,8 @@ Reviewed [Baton #715](https://github.com/immediately-run/baton/pull/715) at `03d
 Verdict: changes requested.
 
 - [Blocking: sync requeues the green gate](https://github.com/immediately-run/baton/pull/715#discussion_r4907048296).
-  Fixed: sync reads the gate's recorded manual handoff and waits while the recorded draft heads
-  and gate result are current. S-BTN-377 covers repeated syncs, readiness, and invalidation on a
-  changed head or base. Automatic promotion remains [B-602](../../tickets/B-602.mdx).
+  A fix leg answered it in `ea078ee52` (with `826be2445` and `89287b6e0`): the gate recorded
+  `manual-draft-N` outputs and sync waited on them. On 2026-12-15 the owner, who took #715 over,
+  dropped that hand-off from B-505. It was removed from the branch and moved to
+  [B-638](../../tickets/B-638.mdx), which also carries round 10's finding against it. The
+  finding is open there. Automatic promotion remains [B-602](../../tickets/B-602.mdx).

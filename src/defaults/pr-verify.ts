@@ -447,22 +447,22 @@ export async function liveSiblingCi(ask: PrOpenAsk, run: PrExec) {
  * when sibling CI is involved or a person still needs to mark a draft ready. */
 export async function readyDrafts(ask: PrOpenAsk, run: PrExec, homeGate?: {
   verify: () => void; ready?: () => Promise<PrReady>;
-}): Promise<{ deferToSync: boolean; manual: Extract<PrReady, { kind: 'manual' }>[] }> {
+}): Promise<{ deferToSync: boolean; manual: string[] }> {
   const mapped = await mappedSiblingPrs(ask, run);
   const drafts = mapped.filter(({ pr }) => pr.draft);
-  const manual: Extract<PrReady, { kind: 'manual' }>[] = [];
+  const manual: string[] = [];
   if (!drafts.length && !homeGate?.ready) return { deferToSync: false, manual };
   // A sibling that is already ready still gates promotion of the remaining drafts.
   if (await mappedSiblingCi(mapped) !== 'green') return { deferToSync: true, manual };
   homeGate?.verify();
   const home = await homeGate?.ready?.();
-  if (home?.kind === 'manual') manual.push(home);
+  if (home?.kind === 'manual') manual.push(home.url);
   for (const { forge, pr, repo } of drafts) {
     try {
       const entry = ask.forge_repositories?.find((r) => r.path.toLowerCase() === repo);
       if (entry) await forge.verifyRepository(entry);
       const result = await forge.ready(pr);
-      if (result.kind === 'manual') manual.push(result);
+      if (result.kind === 'manual') manual.push(result.url);
     }
     catch (e) { throw new LegError('error.transient', `could not mark ${repo}#${pr.number} ready: ${verificationCause(e)}`); }
   }
