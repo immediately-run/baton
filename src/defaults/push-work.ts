@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Buffer } from 'node:buffer';
+import { isForgeRouteVariable } from './forges/connection.mjs';
 
 type Git = (...args: string[]) => string;
 const oid = (s: unknown): s is string => typeof s === 'string' && /^[0-9a-f]{40}$/.test(s) && !/^0+$/.test(s);
@@ -36,15 +37,19 @@ export function changedBeyondBase(git: Git, before: string, after: string, base:
 }
 
 /** A private bare object store: do not rewrite refs in the checkout the sync is observing. */
-export function pushChangesWork(conn: { host: string; token: string }, repo: string, base: string, before: unknown, after: unknown): boolean {
+export function pushChangesWork(conn: { host: string; token?: string }, repo: string, base: string, before: unknown, after: unknown): boolean {
   if (!oid(before) || !oid(after) || before === after || !/^[a-z0-9.-]+$/i.test(conn.host) || !/^[\w.-]+\/[\w.-]+$/.test(repo)) return false;
   const dir = mkdtempSync(join(tmpdir(), 'baton-push-'));
-  const header = `Authorization: Basic ${Buffer.from(`x-access-token:${conn.token}`).toString('base64')}`;
+  // Keep the host's config and credential helpers, not Git's repository-local overrides.
+  const env = conn.token === undefined
+    ? { ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !isForgeRouteVariable(name) &&
+        (!name.startsWith('GIT_') || /^GIT_(?:CONFIG_|SSH(?:$|_)|ASKPASS$|SSL_)/.test(name)))), LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0' }
+    : { PATH: process.env.PATH, LC_ALL: 'C', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0',
+      GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'http.extraHeader', GIT_CONFIG_VALUE_0: `Authorization: Basic ${Buffer.from(`x-access-token:${conn.token}`).toString('base64')}`,
+      GIT_CONFIG_KEY_1: 'http.followRedirects', GIT_CONFIG_VALUE_1: 'false' };
   const git: Git = (...args) => execFileSync('git', args, {
     cwd: dir, timeout: 120_000, maxBuffer: 8 << 20, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
-    env: { PATH: process.env.PATH, LC_ALL: 'C', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0',
-      GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'http.extraHeader', GIT_CONFIG_VALUE_0: header,
-      GIT_CONFIG_KEY_1: 'http.followRedirects', GIT_CONFIG_VALUE_1: 'false' },
+    env,
   }).trim();
   try {
     git('check-ref-format', `refs/heads/${base}`);
