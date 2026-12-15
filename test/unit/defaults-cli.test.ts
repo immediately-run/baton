@@ -1883,6 +1883,16 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       g('remote', 'add', 'origin', remote);
       mkdirSync(join(checkout, '.baton'));
       writeFileSync(join(checkout, '.baton', 'baton.json'), JSON.stringify({ agent_command: `node ${JSON.stringify(agent)}` }));
+      const courseDir = join(checkout, '.baton', 'courses', 'create-pr');
+      mkdirSync(courseDir, { recursive: true });
+      const homeGraph = readFileSync(join(ROOT, '.baton/courses/create-pr/course.json'), 'utf8');
+      const legacyGraph = JSON.parse(homeGraph);
+      delete legacyGraph.legs.implement.needs_person;
+      delete legacyGraph.legs.implement.inputs;
+      delete legacyGraph.legs['declare-need'];
+      writeFileSync(join(courseDir, 'course.json'), JSON.stringify(legacyGraph));
+      const old = commitAll(checkout);
+      writeFileSync(join(courseDir, 'course.json'), homeGraph);
       const sha = commitAll(checkout);
       g('push', '-q', 'origin', 'main');
       const file = join(dir, 'implement.mjs');
@@ -1894,6 +1904,14 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       const print = (text: string) => writeFileSync(agent, `console.log(${JSON.stringify(text)})\n`);
       print(line);
       await expect(stub.run(ctx)).rejects.toMatchObject({ type: 'error.needs-person', message: 'needs: person:Sign the form | A signed form is required' });
+      await expect(stub.run({ ...ctx, sourced_course: true, graph: builtIn('create-pr')!.course }))
+        .rejects.toMatchObject({ type: 'error.needs-person' });
+      writeFileSync(agent, `import { readFileSync } from 'node:fs';
+if (readFileSync(process.env.BATON_INSTRUCTIONS, 'utf8').includes('This run is unattended')) throw new Error('Advertised for incompatible graph');
+console.log(${JSON.stringify(line)});\n`);
+      await expect(stub.run({ ...ctx, snapshot: { sha: old }, course_sha: sha })).rejects.toMatchObject({ type: 'error.contract-output' });
+      await expect(stub.run({ ...ctx, course_sha: old })).rejects.toMatchObject({ type: 'error.contract-output' });
+      print(line);
       expect(g('ls-remote', '--heads', 'origin').trim()).toBe(`${sha}\trefs/heads/main`);
       await expect(stub.run({ ...ctx, can_interact: true })).rejects.toMatchObject({ type: 'error.contract-output' });
       g('branch', 'claude/A-1-work');
@@ -1906,9 +1924,14 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
 
       writeFileSync(agent, `import { readFileSync } from 'node:fs';
 const instructions = readFileSync(process.env.BATON_INSTRUCTIONS, 'utf8');
-if (!instructions.includes('This run is unattended') || !instructions.includes('The owner refused the outside need proposal')) throw new Error('Missing instructions');
+if (!instructions.includes('This run is unattended') || !instructions.includes('The owner refused the outside need proposal') ||
+    !instructions.includes('"question":"needs: person:Sign the form | A signed form is required"') ||
+    instructions.includes('Other proposal')) throw new Error('Missing or mismatched refusal instructions');
 console.log('No PR after refusal');\n`);
-      await expect(stub.run({ ...ctx, inputs: [{ name: 'answer', from_leg: 'declare-need', schema: 'std:decision@1', value: { option: 'refuse' } }] }))
+      const attempt = (run_id: string, detail: string) => ({ end_reason: 'released:cannot-finish:spec', detail,
+        legs: [{ leg: 'implement', from: 'filed', run_id }] });
+      await expect(stub.run({ ...ctx, inputs: [{ name: 'answer', from_leg: 'declare-need', schema: 'std:decision@1', value: { option: 'refuse', ref: 'end:r_proposal' } }],
+        previous_attempts: [attempt('r_other', 'needs: person:Other proposal | Unrelated'), attempt('r_proposal', 'needs: person:Sign the form | A signed form is required')] }))
         .rejects.toMatchObject({ type: 'error.contract-output', message: expect.stringContaining('No PR after refusal') });
     } finally {
       rmSync(dir, { recursive: true, force: true });

@@ -1,25 +1,28 @@
 import { expect, it } from 'vitest';
-import { CREATE_PR_COURSE } from '../../src/defaults/course-pr';
+import homeCourse from '../../.baton/courses/create-pr/course.json';
+import { splitCourseFile } from '../../src/defaults/repo-source';
 import { ticketsMarkdown } from '../../src/defaults/tickets-markdown';
 import { validateCourse } from '../../src/core/course';
 import { advance, claimItem, course, cutover, endClaim, Git, INFERS, placed, recommended, register, rows, withCore } from '../helpers';
 
 it.each(['declared', 'refuse'])('S-BTN-447: an unattended implement hands off a proposed need: %s', async (option) => {
-  expect(validateCourse(CREATE_PR_COURSE)).toEqual([]);
+  const { graph } = splitCourseFile(homeCourse);
+  expect(validateCourse(graph)).toEqual([]);
   const ticket = 'docs:P';
   const entry = 'person:Sign the form';
   const message = `needs: ${entry} | A signed form is required`;
   const prior = placed('filed', [], [['implement', 'ready']]);
   const git = new Git().add('P', { course_id: 'create-pr' }, prior);
-  git.registry = [course(1, 1, { id: 'create-pr', course: CREATE_PR_COURSE })];
+  git.registry = [course(homeCourse.version, 1, { id: 'create-pr', course: graph })];
   expect(await git.post()).toMatchObject({ status: 200 });
   await cutover();
-  const runner = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'create-pr', version: 1 }] });
+  const runner = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'create-pr', version: homeCourse.version }] });
   const claim = () => claimItem('vm-a', runner.secret, { ticket_id: ticket });
   const start = await claim();
   expect(start, JSON.stringify(start.json)).toMatchObject({ status: 200 });
   const id = start.json.claim_id;
-  expect(await advance('vm-a', runner.secret, id, { leg: 'implement' })).toMatchObject({ status: 200 });
+  const started = await advance('vm-a', runner.secret, id, { leg: 'implement' });
+  expect(started).toMatchObject({ status: 200, json: { run_id: expect.any(String) } });
   expect(await endClaim('vm-a', runner.secret, id, { end_reason: 'released:cannot-finish:spec', reached: 'filed', next: 'implement',
     error: { type: 'error.needs-person', message } })).toMatchObject({ status: 200 });
   expect(await rows('SELECT station, status, failed_attempt FROM claims WHERE id = ?', id)).toEqual([{ station: 'filed', status: 'released', failed_attempt: 0 }]);
@@ -45,9 +48,10 @@ it.each(['declared', 'refuse'])('S-BTN-447: an unattended implement hands off a 
   } else {
     expect(await recommended(runner.id)).toContain(ticket);
     const resumed = await claim();
-    expect(resumed).toMatchObject({ status: 200 });
+    expect(resumed).toMatchObject({ status: 200, json: { previous_attempts: [expect.objectContaining({ detail: message,
+      legs: [expect.objectContaining({ leg: 'implement', run_id: started.json.run_id })] })] } });
     expect(await advance('vm-a', runner.secret, resumed.json.claim_id, { leg: 'implement' })).toMatchObject({ status: 200, json: {
-      inputs: [expect.objectContaining({ from_leg: 'declare-need', value: expect.objectContaining({ option: 'refuse' }) })],
+      inputs: [expect.objectContaining({ from_leg: 'declare-need', value: expect.objectContaining({ option: 'refuse', ref: `end:${started.json.run_id}` }) })],
     } });
   }
 });
