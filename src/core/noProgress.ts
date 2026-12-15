@@ -1,7 +1,7 @@
 // B-435 (S-BTN-371): compare accepted position and gate facts, not a runner's explanation
 // or the observation and timestamps that change on an otherwise identical sync.
 import { DEPENDENCY, NO_PROGRESS, type Conditions } from './conditions';
-import { resolveLeg, type Graph, type Step } from './graph';
+import { type Graph, type Step } from './graph';
 import type { Store } from './ports';
 import { repositoryOf } from './registry';
 import { countedRuns } from './runRestarts';
@@ -24,23 +24,21 @@ export class NoProgress {
         AND NOT EXISTS (SELECT 1 FROM closed_tickets c WHERE c.ticket_id = t.id)`, DEPENDENCY, ticket).toArray()[0];
   }
 
-  private matchingBars<T extends { legs: string }>(ticket: string, p: Position, bars: T[]): T[] {
-    const graph = this.graph(repositoryOf(ticket), p.course);
+  private matchingBars<T extends { legs: string }>(p: Position, bars: T[]): T[] {
     return bars.filter(({ legs }) => {
       const names = JSON.parse(legs) as string[];
-      return !names.length || names.some((l) => (graph ? resolveLeg(graph, l) : l) === p.leg);
+      return !names.length || names.includes(p.leg);
     });
   }
 
   private state(ticket: string, p: Position, now: number): string {
     const repo = repositoryOf(ticket);
     const read = (sql: string, ...args: (string | number)[]) => this.store.exec(sql, ...args).toArray();
-    const ownerBars = this.matchingBars(ticket, p, this.store.exec<{ tag: string; legs: string; applies: string }>(
+    const ownerBars = this.matchingBars(p, this.store.exec<{ tag: string; legs: string; applies: string }>(
       `SELECT tag, legs, applies FROM owner_bars WHERE repository_id = ? AND course IN ('*', ?)
       AND lifted_at IS NULL AND starts_at <= ? AND (ends_at IS NULL OR ends_at > ?) ORDER BY tag, legs, applies`,
       repo, p.course, now, now).toArray());
     const facts = [p.course, p.station, p.path, p.leg, p.grants, ownerBars,
-      read('SELECT required_bars FROM repositories WHERE id = ?', repo),
       read('SELECT leg, state, waiting_on FROM ticket_next_legs WHERE ticket_id = ? ORDER BY leg', ticket),
       read('SELECT leg, tag FROM ticket_bars WHERE ticket_id = ? ORDER BY leg, tag', ticket),
       read('SELECT * FROM ticket_decisions WHERE ticket_id = ? ORDER BY decision_id', ticket),
@@ -50,8 +48,8 @@ export class NoProgress {
         AND (outcome = 'open' OR restart IS NOT NULL) ORDER BY id`, ticket, NO_PROGRESS),
       read('SELECT leg, history_id FROM run_restarts WHERE ticket_id = ? ORDER BY leg', ticket),
     ];
-    // Omit empty condition/restart facts, but retain all 12 slots in a pre-migration sample.
-    while (facts.length > 12 && Array.isArray(facts.at(-1)) && (facts.at(-1) as unknown[]).length === 0) facts.pop();
+    // Omit empty condition/restart facts, but retain the 11 base slots.
+    while (facts.length > 11 && Array.isArray(facts.at(-1)) && (facts.at(-1) as unknown[]).length === 0) facts.pop();
     return JSON.stringify(facts);
   }
 
@@ -68,7 +66,7 @@ export class NoProgress {
     const started = this.store.exec<{ legs: string }>(`SELECT legs FROM owner_bars
       WHERE repository_id = ? AND course IN ('*', ?) AND starts_at > ? AND starts_at <= ?
         AND (lifted_at IS NULL OR lifted_at > starts_at)`, repositoryOf(ticket), p.course, before.at, after.at).toArray();
-    return this.matchingBars(ticket, p, started).length === 0;
+    return this.matchingBars(p, started).length === 0;
   }
 
   private clearSample(ticket: string) {

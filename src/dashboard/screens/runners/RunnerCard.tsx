@@ -120,11 +120,12 @@ export function RunnerCard({ repository, row, now, heading, notBuilt }: { reposi
       aside={<StatusMark tone={mark.tone} glyph={mark.glyph} label={mark.label} />}
     >
       <p className="runner-line">
-        <Text mono value={row.harness} /> · <Text mono value={row.kind} /> · <Text mono value={row.isolation} />
+        <Text mono value={row.harness} /> · <Text mono value={row.isolation} />
         {' '}· last seen <RelTime at={row.last_seen_at} />
         {row.last_report ? <> · last report <RelTime at={row.last_report.sent_at} /></> : null}
       </p>
       <Chips row={row} />
+      {row.labels?.length ? <p className="runner-note">Labels: <Text mono value={row.labels.join(', ')} /></p> : null}
       {row.granted == null ? <p className="mut runner-note">A seed or bearer key: no grant binds it (<Text mono value={row.credential.kind} />).</p> : null}
       {row.claim ? <ClaimBlock repository={repository} claim={row.claim} now={now} /> : null}
       {row.claims.length > 1 ? (

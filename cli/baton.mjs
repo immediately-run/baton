@@ -72,7 +72,6 @@
 //   baton owner -i KEY bar REPO --course C|'*' --tag T [--legs a,b] --applies claim|claim+advance
 //                [--starts-at ISO] [--ends-at ISO] [--release-holders] --reason R
 //   baton owner -i KEY bar lift REPO ID
-//   baton owner -i KEY settings REPO [--required-bar LEG|'*' --course C|'*' [--except a,b] --tag-prefix P]… | --no-required-bars
 //                             [--code-repos [<forge>:]<owner>/<name>[@<host>],… | none] [--forge-ids <repo id>,<owner id>]   (B-182, R-BTN-140)
 //                             [--pushers (login|id)[@host],… | none] [--yes]                                                         (B-573, R-BTN-139)
 //                Pusher lookups use <FORGE>_TOKEN on the public forge only. For a self-hosted forge,
@@ -205,16 +204,13 @@ import { compareVersions, parseVersion } from '../src/shared/versions.mjs';
 export const PINNED_PACKAGE = '@immediately-run/baton';
 const UNITS = { m: 60_000, h: 3_600_000, d: 86_400_000 };
 
-/** argv after the command: flags (each `--name value`, or a bare boolean) and positionals. The
- *  `--required-bar` groups keep their order, so each takes the flags that follow it. With
+/** argv after the command: flags (each `--name value`, or a bare boolean) and positionals. With
  *  `allowed`, a flag the command does not take is refused — never silently dropped (round 3, 3-A-1). */
 /** @param {readonly string[]} argv @param {readonly string[]} [booleans] @param {readonly string[] | null} [allowed] */
 export function parseArgs(argv, booleans = [], allowed = null, positionals = Infinity) {
   /** @type {Record<string, string | true | undefined>} */
   const flags = {};
   const positional = [];
-  /** @type {{leg: string, course?: string, except?: string, 'tag-prefix'?: string}[]} */
-  const groups = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (!a.startsWith('--') && a !== '-i') {
@@ -233,13 +229,10 @@ export function parseArgs(argv, booleans = [], allowed = null, positionals = Inf
     }
     const value = argv[++i];
     if (value === undefined || value.startsWith('--') || value === '-i') throw new Error(`${a} needs a value`);
-    if (name === 'required-bar') groups.push({ leg: value });
-    else if (groups.length && ['course', 'except', 'tag-prefix'].includes(name) && flags['required-bar-mode']) groups.at(-1)[name] = value;
-    else flags[name] = value;
-    if (name === 'required-bar') flags['required-bar-mode'] = true;
+
+    flags[name] = value;
   }
-  delete flags['required-bar-mode'];
-  return { flags, positional, groups };
+  return { flags, positional };
 }
 
 const list = (v) => (v == null ? undefined : String(v).split(',').map((x) => x.trim()).filter(Boolean));
@@ -335,7 +328,7 @@ Or pass --dev to override, for this checkout's own development.`;
  *  `--yes --dev` still counts. An unknown boolean is read as value-taking, which refuses rather
  *  than bypasses — the safe direction. */
 const GRANT_SWITCHES = ['deliver-interactions', 'no-deliver-interactions'];
-const NO_VALUE_FLAGS = new Set(['transitive', 'available', 'unavailable', 'clear', 'yes', 'json', 'release-holders', 'stop-holder', 'no-required-bars', 'require-signed-control', 'no-require-signed-control', 'watch', 'all', 'confirm', 'api-keys', 'no-api-keys', 'dry-run', 'no-hold', ...GRANT_SWITCHES]);
+const NO_VALUE_FLAGS = new Set(['transitive', 'available', 'unavailable', 'clear', 'yes', 'json', 'release-holders', 'stop-holder', 'require-signed-control', 'no-require-signed-control', 'watch', 'all', 'confirm', 'api-keys', 'no-api-keys', 'dry-run', 'no-hold', ...GRANT_SWITCHES]);
 function devFlagPositions(argv) {
   const at = [];
   for (let i = 1; i < argv.length; i++) {
@@ -772,18 +765,11 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       } };
     }
     if (cmd === 'settings') {
-      const { flags, positional, groups } = parseArgs(rest, ['no-required-bars', 'require-signed-control', 'no-require-signed-control', 'api-keys', 'no-api-keys', 'yes'], ['required-bar', 'course', 'except', 'tag-prefix', 'retry', 'retry-first-s', 'retry-factor', 'retry-cap-s', 'runner-fault-tickets', 'runner-fault-window-s', 'max-failed', 'exhausted-retry-s', 'transcript-repos', 'unblocked-workflow', 'remind-after-s', 'code-repos', 'forge-ids', 'pushers'], 1);
+      const { flags, positional } = parseArgs(rest, ['require-signed-control', 'no-require-signed-control', 'api-keys', 'no-api-keys', 'yes'], ['retry', 'retry-first-s', 'retry-factor', 'retry-cap-s', 'runner-fault-tickets', 'runner-fault-window-s', 'max-failed', 'exhausted-retry-s', 'transcript-repos', 'unblocked-workflow', 'remind-after-s', 'code-repos', 'forge-ids', 'pushers'], 1);
       const repository = repoOrHome(positional[0], home);
       const body = {};
       if (flags['api-keys'] && flags['no-api-keys']) throw new Error('choose --api-keys or --no-api-keys');
       if (flags['api-keys'] || flags['no-api-keys']) body.api_keys = !!flags['api-keys'];
-      if (flags['no-required-bars']) {
-        if (groups.length) throw new Error('--no-required-bars clears them: name no --required-bar beside it');
-        body.required_bars = [];
-      }
-      if (groups.length) {
-        body.required_bars = groups.map((g) => ({ course: need(g.course, '--course (after --required-bar)'), leg: g.leg, ...(g.except ? { except: list(g.except) } : {}), tag_prefix: need(g['tag-prefix'], '--tag-prefix (after --required-bar)') }));
-      }
       // `--retry default` returns to Baton's default policy (R-BTN-23).
       const retryOptions = ['retry-first-s', 'retry-factor', 'retry-cap-s', 'max-failed'].some((key) => flags[key] !== undefined);
       if (flags.retry === 'default') {

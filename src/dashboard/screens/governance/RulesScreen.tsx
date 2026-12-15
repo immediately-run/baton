@@ -39,7 +39,7 @@ const SETTING_MEANING: Record<string, string> = {
   code_repos: 'The forge repositories this repository’s tickets’ work may change.',
 };
 /** The registry's own columns that ride in the read's `settings` row, drawn under The registry. */
-const REGISTRY_KEYS = new Set(['repository_id', 'forge', 'web_base', 'required_bars']);
+const REGISTRY_KEYS = new Set(['repository_id', 'forge', 'web_base']);
 
 /** The settings Baton stores as a flag (0 or 1): drawn as the word. */
 const FLAG_SETTINGS = new Set(['require_signed_control']);
@@ -96,28 +96,12 @@ function Settings({ settings, repository }: { settings: Record<string, unknown>;
   );
 }
 
-interface RequiredBarRow { course?: string; leg?: string; except?: string[]; tag_prefix?: string }
-
-/** `settings.required_bars` arrives as the stored JSON text or as a list. */
-function requiredBarsOf(settings: Record<string, unknown> | null | undefined): RequiredBarRow[] {
-  const v = settings?.required_bars;
-  if (Array.isArray(v)) return v as RequiredBarRow[];
-  if (typeof v !== 'string') return [];
-  try {
-    const parsed: unknown = JSON.parse(v);
-    return Array.isArray(parsed) ? (parsed as RequiredBarRow[]) : [];
-  } catch {
-    return [];
-  }
-}
-
 function Bars({ data }: { data: GrantsAnswer }) {
   const bars = listOf<BarRow>(data.bars);
-  const required = requiredBarsOf(data.settings);
   const now = typeof data.server_time === 'number' ? data.server_time : null;
   return (
     <>
-      <HowToChange ids={['barAdd', 'barLift', 'requiredBarsSet', 'requiredBarsClear']}>
+      <HowToChange ids={['barAdd', 'barLift']}>
         <p>Lifting a bar loosens: it is an approver’s, by key — never a session’s.</p>
       </HowToChange>
       <Section title="Owner bars" count={bars.length} hint="In force and scheduled.">
@@ -131,7 +115,7 @@ function Bars({ data }: { data: GrantsAnswer }) {
             { head: 'State', cell: (b) => (now !== null && typeof b.starts_at === 'number' && b.starts_at > now
               ? <StatusMark tone="mut" label="scheduled" /> : <StatusMark tone="warn" label="in force" />) },
             { head: 'Course', cell: (b) => (b.course === '*' ? <span className="mut">every course</span> : <Text mono value={b.course} />) },
-            { head: 'Tag', cell: (b) => <Text mono value={b.tag} /> },
+            { head: 'Label', cell: (b) => <Text mono value={b.tag} /> },
             { head: 'Legs', cell: (b) => <Chips values={b.legs} none="every leg" /> },
             { head: 'Applies at', cell: (b) => <Text mono value={b.applies} /> },
             { head: 'Starts', cell: (b) => <UtcTime at={b.starts_at} /> },
@@ -139,20 +123,6 @@ function Bars({ data }: { data: GrantsAnswer }) {
             { head: 'Releases holders', cell: (b) => <YesNo value={b.release_holders} /> },
             { head: 'Reason', cell: (b) => <Text value={b.reason} /> },
             { head: 'Set by', cell: (b) => <Actor value={b.set_by} /> },
-          ]}
-        />
-      </Section>
-      <Section title="Required bars" count={required.length} hint="A leg they cover must bar a tag with the prefix.">
-        <Table<RequiredBarRow>
-          label="Required bars"
-          rows={required}
-          rowKey={(_, i) => i}
-          empty="No bar is required of this repository’s legs."
-          columns={[
-            { head: 'Course', rowHeader: true, cell: (b) => <Text mono value={b.course} /> },
-            { head: 'Leg', cell: (b) => <Text mono value={b.leg} /> },
-            { head: 'Except legs', cell: (b) => <Chips values={b.except} none="none" /> },
-            { head: 'Tag prefix', cell: (b) => <Text mono value={b.tag_prefix} /> },
           ]}
         />
       </Section>

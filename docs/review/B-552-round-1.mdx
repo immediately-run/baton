@@ -1,0 +1,20 @@
+---
+title: B-552 review round 1
+description: Owner bar aliases, the operator CLI release check, and the production preflight.
+---
+
+[Round 1](https://github.com/immediately-run/baton/pull/801#pullrequestreview-6273218664)
+reviewed `fb9699b73e723979b14142d1bb3a6e2ba3dccbfe`. Verdict: changes.
+
+- [Blocking: a bar can be created with a renamed alias](https://github.com/immediately-run/baton/pull/801#discussion_r4867032954).
+  Fixed: require current leg names on creation and cover both refusal and enforcement in S-BTN-37.
+  Existing bars stay literal under R-BTN-142; the PR preflight identifies any active or scheduled
+  bars with non-current names for owner review before rollout.
+- [Blocking: full forge check failed](https://github.com/immediately-run/baton/pull/801#discussion_r4867032959).
+  Fixed the reproduced failure: B-409 requires a version bump when removing owner CLI flags.
+  The package metadata and the labels protocol threshold move to `0.1.10`; the served minimum does not move.
+- [Owner decision: record the production preflight](https://github.com/immediately-run/baton/pull/801#discussion_r4867032965).
+  Still open for the owner. The supplied query is not evidence that production is clear.
+- [Should-fix: duplicated eligibility predicates](https://github.com/immediately-run/baton/pull/801#discussion_r4867032971).
+  Left static: the SQL inventory cannot resolve imported helper calls, and increasing the debt
+  allowlist or extending the scanner is not part of this ticket.

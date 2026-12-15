@@ -142,13 +142,13 @@ it('S-BTN-74: consent withdrawal clears the indexed answer and reinstates the ga
 it('S-BTN-74: explains owner bars on the requested leg, not the queued leg', async () => {
   expect(await new Git().add('B').post()).toMatchObject({ status: 200 });
   const runner = await grantedRunner(owner, 'docs', 'runner', []);
-  expect((await runner.beat({ tags: ['family:a', 'family:b'] })).status).toBe(200);
+  expect((await runner.beat({ labels: ['family:a', 'family:b'] })).status).toBe(200);
   for (const [leg, tag] of [['implement', 'family:a'], ['review', 'family:b']]) {
     expect((await keyCall(owner, '/v1/owner/docs/bars', { course: 'roadmap-pr', tag, legs: [leg], applies: 'claim', reason: 'test' })).status).toBe(200);
   }
   for (const [leg, tag] of [['implement', 'family:a'], ['review', 'family:b']]) {
     expect((await why('B', `?leg=${leg}`)).json).toMatchObject({ ready: false, other: [
-      { kind: 'bars', detail: expect.objectContaining({ tag }) },
+      { kind: 'bars', detail: expect.objectContaining({ tag }), class: 'policy', reason: 'barred-tag' },
     ] });
   }
 });

@@ -13,7 +13,7 @@ const textMap = { type: 'object', additionalProperties: string };
 const literal = (value) => ({ const: value });
 const output = object({ name: string, schema: string, value: {}, uri: string, digest: string }, ['name', 'schema']);
 const result = {
-  reached: string, next: nullable(string), bars: array(string), session: string, not_before: number,
+  reached: string, next: nullable(string), session: string, not_before: number,
   outputs: array(output), suspend: literal(true), end: literal('done'), detail: string, release: string,
   conclusion: { oneOf: [
     object({ cause: literal('agent_concluded_idle'), idle_ms: number, quiet_signals: array(string) }, ['cause', 'idle_ms', 'quiet_signals']),

@@ -24,7 +24,7 @@ const accepts = (value: unknown, id: string, flags = 'u') => {
 type Field<T> = T extends unknown ? keyof T : never;
 type Value<T, K extends PropertyKey> = T extends unknown ? K extends keyof T ? Exclude<T[K], undefined> : never : never;
 const resultFields = {
-  reached: 'filed', next: null, bars: ['busy'], session: 'session', not_before: 123,
+  reached: 'filed', next: null, session: 'session', not_before: 123,
   outputs: [{ name: 'url', schema: 'std:url@1', value: { url: 'https://example.test' } }],
   suspend: true, end: 'done', detail: 'done', release: 'released:requested',
   conclusion: { cause: 'agent_concluded_idle', idle_ms: 10, quiet_signals: ['stdout'] }, finished_self_loop: true,

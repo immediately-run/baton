@@ -9,7 +9,7 @@ import { inject } from 'vitest';
 
 const T0 = Date.parse('2026-10-16T12:00:00Z');
 const runner = (over: Partial<GateRunner> = {}): GateRunner => ({
-  declared: ['agent-venue'], tags: ['family:glm'], courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }], grants: null, ...over,
+  declared: ['agent-venue'], labels: ['family:glm'], courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }], grants: null, ...over,
 });
 const ticket = (over: Partial<GateTicket> = {}): GateTicket => ({
   repository: 'docs', course: 'roadmap-pr', requires: ['agent-venue'], operator_only: false, ...over,
@@ -99,13 +99,6 @@ describe('gatesFor: every gate of the table', () => {
     expect(gatesFor(runner({ isolation: 'session' }), ticket(), leg({ isolation: 'session' }), 'claim', facts())).toEqual({ ok: true });
     // No floor: any declared mode takes the leg.
     expect(gatesFor(runner({ isolation: 'attached' }), ticket(), leg({ isolation: null }), 'claim', facts())).toEqual({ ok: true });
-  });
-
-  it('rule 8 at an advance joins the holder’s own bars to the posted ones, which only add', () => {
-    expect(gatesFor(runner(), ticket(), leg(), 'advance', facts({ holderBars: ['family:glm'] }))).toMatchObject({ ok: false, rule: 8, code: 'barred-tag' });
-    expect(gatesFor(runner(), ticket(), leg(), 'advance', facts({ holderBars: ['family:qwen'] }))).toEqual({ ok: true });
-    // A claim never reads holder bars: there is no holder yet.
-    expect(gatesFor(runner(), ticket(), leg(), 'claim', facts({ holderBars: ['family:glm'] }))).toEqual({ ok: true });
   });
 
   it('rule 4 reads the leg\'s requires beside the ticket\'s clause (R-BTN-120, B-86)', () => {

@@ -63,11 +63,12 @@ is `active` until it ends `completed`, `released` or `reaped`.
     this starts no run. Baton checks the edge and the gates before moving the claim.
     A request finishing a run can carry `evidence`, `outputs`, `scope_exceeded` (§12.9),
     `session_url` (R-BTN-113) and `local_order` (R-BTN-202). One starting a run can carry
-    `bars` (the tags the holder bars from it, R-BTN-63), `head_sha`, `run_inputs` (R-BTN-84)
-    and `start_before` (a start deadline in UTC epoch milliseconds, R-BTN-106).
+    `head_sha`, `run_inputs` (R-BTN-84) and `start_before` (a start deadline in UTC epoch
+    milliseconds, R-BTN-106).
     Either can carry `course`, at most 4 KB, which Baton accepts and never reads.
     Advance and end ignore unknown body fields, regardless of the client version once
-    admitted by R-BTN-197. See §14 for the built replies.
+    admitted by R-BTN-197, except that an advance carrying `bars` is refused (an empty list
+    only once `min` reaches the labels release, R-BTN-63). See §14 for the built replies.
   - **Planned selector contract (not built).** R-BTN-63 specifies separate finishing and
     starting calls for R-BTN-205. A finishing reply hands out `ctx`, `answers` and
     `ctx_digest`, and a start after an arrival carries the `verdict` bound to that handout.

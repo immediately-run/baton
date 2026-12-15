@@ -105,7 +105,7 @@ export const READY_RULE_TEXT: Record<string, string> = {
   'not-granted': 'Runners lack a grant for this arena',
   'missing-capability': 'Runners lack a required capability',
   'runner-protocol': 'Runner CLI does not declare support for the queued leg kind or one of its output schemas',
-  'barred-tag': 'Runner tags are barred from this leg',
+  'barred-tag': 'Runner labels are barred from this leg',
   chain: 'The same runner key cannot take both legs',
   isolation: 'Runners do not meet the leg’s isolation requirement',
   person: 'This leg needs an answer from a person',

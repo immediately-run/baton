@@ -38,8 +38,6 @@ export const COMMANDS = {
   registrySet: { line: 'baton admin repo set <repository> [--weight <n>]', role: 'admin', argv: ['repo', 'set', 'docs', '--weight', '2'] },
   barAdd: { line: 'baton owner bar <repository> --course <course> --tag <tag> --applies <claim|claim+advance> --reason <reason> [--legs <a,b>] [--starts-at <time>] [--ends-at <time>] [--release-holders]', role: 'owner', argv: ['bar', 'docs', '--course', 'c', '--tag', 't', '--applies', 'claim', '--reason', 'r', '--legs', 'a,b', '--starts-at', '2026-01-01T00:00:00Z', '--ends-at', '2026-01-02T00:00:00Z', '--release-holders'] },
   barLift: { line: 'baton owner bar lift <repository> <id>', role: 'owner', argv: ['bar', 'lift', 'docs', '7'] },
-  requiredBarsSet: { line: 'baton owner settings <repository> --required-bar <leg> --course <course> --tag-prefix <prefix> [--except <a,b>]', role: 'owner', argv: ['settings', 'docs', '--required-bar', '*', '--course', 'c', '--tag-prefix', 'family:', '--except', 'a,b'] },
-  requiredBarsClear: { line: 'baton owner settings <repository> --no-required-bars', role: 'owner', argv: ['settings', 'docs', '--no-required-bars'] },
   // ── tenant (an administrator's key) ──
   repoAdd: { line: 'baton admin repo add <forge path> --owner-key <public key> [--id <id>] [--forge <forge>] [--default-branch <branch>] [--weight <n>]', role: 'admin', argv: ['repo', 'add', 'org/name', '--owner-key', KEY, '--id', 'name', '--forge', DEFAULT_FORGE, '--default-branch', 'main', '--weight', '1'] },
   repoSet: { line: 'baton admin repo set <repository> [--weight <n>] [--web-base <url>] [--add-owner-key <public key>]', role: 'admin', argv: ['repo', 'set', 'docs', '--weight', '1', '--web-base', 'https://example.org/o/n', '--add-owner-key', KEY] },

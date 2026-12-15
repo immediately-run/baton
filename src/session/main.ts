@@ -364,7 +364,7 @@ function legHandler(st: ClaimState, course: CourseLoad, post: (path: string, bod
     let r: CallResult;
     if (move.kind === 'advance') {
       if (result.detail !== undefined) return { ok: false, error: 'detail is only available on an end' };
-      r = await post('/advance', { reached: move.reached, leg: move.leg, bars: move.bars, head_sha: head, ...(outputs.length ? { outputs } : {}) });
+      r = await post('/advance', { reached: move.reached, leg: move.leg, head_sha: head, ...(outputs.length ? { outputs } : {}) });
       if (r.ok) { st.leg = move.leg; st.station = move.reached; }
     } else {
       const body = {

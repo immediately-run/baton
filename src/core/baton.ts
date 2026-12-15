@@ -153,7 +153,7 @@ export class BatonCore {
       closeCore: (...args: Parameters<Conditions['closeCore']>) => this.conditions.closeCore(...args),
       closeCourseChanged: (...args: Parameters<Conditions['closeCourseChanged']>) => this.conditions.closeCourseChanged(...args),
     };
-    this.courses = new Courses({ store, notifications, requiredBars: (repo) => this.admin.requiredBars(repo), policies: this.policies });
+    this.courses = new Courses({ store, notifications, policies: this.policies });
     this.observations = new Observations({ store, now: () => this.now() });
     // B-176 (R-BTN-199): the identifier sequences, beside the observation counter they follow.
     this.sequences = new Sequences({ store, now: () => this.now() });
@@ -221,7 +221,7 @@ export class BatonCore {
       attestationsChanged: (repo) => this.blocks.refreshAttestations(repo),
       policies: this.policies, humanBreakGlass: () => this.humanBreakGlass(), reapForRetire: (repository, actor) => this.claims.retireReaps(repository, actor),
       conditionsForRetire: (repository) => this.conditions.retired(repository) });
-    this.stations = new Stations({ store, now: () => this.now(), requiredBars: (repo) => this.admin.requiredBars(repo) });
+    this.stations = new Stations({ store, now: () => this.now() });
     // R-BTN-116: a person leg's question and answer. Its arrival moves the ticket as a claim's
     // does — the queues' membership follows (R-BTN-79), the blocks are re-evaluated (R-BTN-75),
     // a sync is asked (R-BTN-73) — and what it may not apply it records, never refusing (R-BTN-39).

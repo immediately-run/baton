@@ -437,7 +437,7 @@ export class Sidecar {
     const { provides, withdrawn } = availability;
     const lastActivityAt = this.reportLiveness(live);
     const body: Record<string, unknown> = {
-      hostname: this.o.hostname, session_name: this.o.session, harness: this.o.harness, kind: 'vm',
+      hostname: this.o.hostname, session_name: this.o.session, harness: this.o.harness, labels: ['kind:vm'],
       capabilities: declaring,
       protocol,
       ...(withdrawn.length ? { withdrawn } : {}),

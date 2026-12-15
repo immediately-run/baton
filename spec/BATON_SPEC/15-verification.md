@@ -108,7 +108,7 @@ Each gate is an invariant, the rule that owns it, and the scenarios or tests tha
 | **§5** | | |
 | G-BTN-32 | Below `min_runner_version` a runner gets no new claim but keeps and advances its own (R-BTN-22) | S-BTN-15 |
 | G-BTN-36 | A `protocol_files` change without a `version` bump fails CI (R-BTN-22) | tests |
-| G-BTN-58 | Core matches tags and never interprets one (R-BTN-60) | S-BTN-33 |
+| G-BTN-58 | Core matches labels and never interprets one (R-BTN-60) | S-BTN-33 |
 | G-BTN-63 | An `advance` needs an edge from the station, room under `max_runs`, every holder gate and the holder's word (R-BTN-63); an invalid course file is refused and the previous kept (R-BTN-69) | S-BTN-17, -34, -37, -40 |
 | G-BTN-64 | A rename carries a claim and every per-leg record over; a removal ends `course-changed`, never failed (R-BTN-64) | S-BTN-37, -38 |
 | G-BTN-66 | Bars and the retry policy come only from Baton's settings (R-BTN-66, R-BTN-67) | S-BTN-39 |

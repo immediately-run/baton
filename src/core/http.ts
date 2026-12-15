@@ -1,6 +1,6 @@
 // http.ts — responses, errors and the R-BTN-16 headers (BATON_SPEC §10.5, §11), and the client
 // versions Baton states on every /v1 response (R-BTN-197, B-254).
-import { clientVersionsValue, maxVersion, parseVersion } from '../shared/versions.mjs';
+import { clientVersionsValue, compareVersions, maxVersion, parseVersion } from '../shared/versions.mjs';
 import { withArena } from './arenaRoutes';
 
 /** Every response carries these (R-BTN-16): no framing, nothing loaded from elsewhere. */
@@ -30,6 +30,10 @@ export const VERSIONS_HEADER = 'Baton-Client-Versions';
  *  `0.0.0` at first (B-254): nothing in the field is refused by this change. */
 export const MIN_CLIENT = '0.0.0';
 
+/** B-552: the first release to send labels, and no `bars` on an advance. The legacy heartbeat
+ *  form and an empty `bars` last until this floor. */
+export const RUNNER_LABELS_CLIENT = '0.1.16';
+
 /** R-BTN-197: the version this code recommends its clients run — the release this change ships
  *  in. The floor `admin settings set --recommended-client` is validated against (validate.ts);
  *  an administrator may raise it, never below this. */
@@ -47,6 +51,10 @@ export function servedClientVersions(config: { BATON_TEST_BINDINGS?: string; TES
   const min = raised != null && raised !== '' && parseVersion(raised) ? raised : MIN_CLIENT;
   return { min, recommended: maxVersion(recommended, min) };
 }
+
+/** Whether this Baton still reads what a runner before the labels release sends. */
+export const servesLegacyRunners = (config: Parameters<typeof servedClientVersions>[0]): boolean =>
+  compareVersions(servedClientVersions(config).min, RUNNER_LABELS_CLIENT) < 0;
 
 export type ErrorCode =
   | 'unauthenticated' | 'forbidden' | 'invalid-params' | 'not-found' | 'too-large'

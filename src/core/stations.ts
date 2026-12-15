@@ -3,20 +3,12 @@ import { nonScheduling } from './stateVersion';
 import { graphOf, leaves, resolveLeg, resolveStation, type Graph, type Step } from './graph';
 import { missingQueuedLeg, type PostedStation } from './board';
 import type { Store } from './ports';
-import { meetsRequiredBar, requiredBarCovers, type RequiredBar } from './admin';
 import { qualify } from './validate';
 import { repositoryOf } from './registry';
 import { BATON_WAITS } from './blocks';
 import { ticketInputs } from './contracts';
 import { legacyExhaustion } from './retryState';
 import { logEvent } from './db';
-
-/** The placement and bars of a ticket after applying the snapshot. */
-export interface Seen {
-  station: string;
-  path: Step[];
-  bars: Record<string, string[]>;
-}
 
 export type ClosingPosition = { parent: string | null; course_id: string; station: string | null; path: string | null };
 
@@ -43,7 +35,7 @@ function batonWait(on: string | null | undefined): boolean {
 export class Stations {
   private graphs = new Map<string, Graph | null>();
 
-  constructor(private readonly c: { store: Store; now: () => number; requiredBars: (repo: string) => RequiredBar[] }) {}
+  constructor(private readonly c: { store: Store; now: () => number }) {}
 
   private rows<T>(q: string, ...p: unknown[]): T[] {
     return this.c.store.exec<T>(q, ...p).toArray();
@@ -87,11 +79,9 @@ export class Stations {
   }
 
   /** Materialize readiness and bars against Baton's position, not the snapshot's hint. */
-  apply(repo: string, sha: string, observation: number, stations: Map<string, PostedStation>, closed: { id: string; as: 'done' | 'withdrawn' }[], at: number, closingPositions?: ReadonlyMap<string, ClosingPosition>): Map<string, Seen> {
-    const seen = new Map<string, Seen>();
+  apply(repo: string, sha: string, observation: number, stations: Map<string, PostedStation>, closed: { id: string; as: 'done' | 'withdrawn' }[], at: number, closingPositions?: ReadonlyMap<string, ClosingPosition>) {
     nonScheduling(this.c.store, () => this.exec('UPDATE board_head SET stations_observation = ? WHERE repository_id = ?', observation, repo));
     const stored = this.storedOf(repo);
-    const required = this.c.requiredBars(repo);
     for (const [id, t] of stored) {
       // R-BTN-88: do not initialize at start while an imported position awaits placement.
       // Downstream question and block materialization must not see a placement either.
@@ -149,11 +139,10 @@ export class Stations {
         station, path, next_leg, next_source: prev?.next_source ?? 'baton',
         handoff_url: echoes ? given.handoff_url ?? null : prev?.handoff_url ?? null, bars,
         next: next_leg == null ? [] : readiness,
-      }, sha, observation, at, required, t);
+      }, sha, observation, at, t);
       if (given && prev?.implied_station !== given.station) {
         nonScheduling(this.c.store, () => this.exec('UPDATE ticket_stations SET implied_station = ? WHERE ticket_id = ?', given.station, id));
       }
-      if (given) seen.set(id, { station, path, bars });
     }
     for (const c of closed) {
       // The first snapshot to report a closure stands (R-BTN-10 compares its observation).
@@ -171,7 +160,6 @@ export class Stations {
         VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (ticket_id) DO NOTHING`,
         id, c.as, observation, at, parent, closing?.station ?? position?.station ?? null, closing?.path ?? position?.path ?? null, closing?.course_id ?? previous?.course_id ?? null);
     }
-    return seen;
   }
 
   /** R-BTN-83 (S-BTN-312): read the final placement, including any move by a sync attestation. */
@@ -387,13 +375,10 @@ export class Stations {
     const ticket = this.rows<{ course_id: string }>('SELECT course_id FROM tickets WHERE id = ?', id)[0];
     const g = ticket && this.graph(repo, ticket.course_id);
     if (!g) return;
-    const required = this.c.requiredBars?.(repo) ?? [];
     for (const [leg, def] of g.legs) {
       if (!def.from.includes(station)) continue;
-      // No posted bars for this restored queue have been accepted yet.
-      const unmet = required.some((bar) => requiredBarCovers(bar, ticket.course_id, leg, g));
       this.exec(`INSERT INTO ticket_next_legs (ticket_id, leg, state, waiting_on, ready_since, waiting_since) VALUES (?, ?, ?, ?, ?, ?)`,
-        id, leg, unmet ? 'waiting' : 'ready', unmet ? 'policy' : null, unmet ? null : at, unmet ? at : null);
+        id, leg, 'ready', null, at, null);
     }
     if (queued != null) {
       const leg = resolveLeg(g, queued) ?? queued;
@@ -405,8 +390,7 @@ export class Stations {
   /** Store initial placement or refresh readiness, writing only what changed (R-BTN-70): the sync
    *  re-posts every live ticket on every push and every refresh, and rows rewritten unchanged
    *  are what spend a plan's rows written (R-BTN-2; S-BTN-188). */
-  private write(id: string, g: Graph, st: PostedStation, sha: string, observation: number, at: number, required: RequiredBar[], was: Stored) {
-    const course = was.course_id;
+  private write(id: string, g: Graph, st: PostedStation, sha: string, observation: number, at: number, was: Stored) {
     const before = new Map(was.next.map((r) => [r.leg, r]));
     const row = [st.station, JSON.stringify(st.path), st.path.length, g.toEnd.get(st.station) ?? 0, st.next_leg, st.next_source, st.handoff_url ?? null];
     const stored = was.station;
@@ -439,10 +423,7 @@ export class Stations {
     }
     const next = new Map<string, NextRow>();
     for (const posted of st.next) {
-      // R-BTN-67: a leg a required bar covers whose posted bars hold no tag with its prefix is
-      // stored waiting on `policy` — the board still moves — and listed under Needs you.
-      const unmet = required.some((r) => requiredBarCovers(r, course, posted.leg, g) && !meetsRequiredBar(r, Object.hasOwn(st.bars, posted.leg) ? st.bars[posted.leg] : []));
-      const wait = unmet ? 'policy' : posted.state === 'ready' ? ticketInputs(this.c.store, id, g, posted.leg).wait : undefined;
+      const wait = posted.state === 'ready' ? ticketInputs(this.c.store, id, g, posted.leg).wait : undefined;
       const n = wait ? { leg: posted.leg, state: 'waiting' as const, waiting_on: wait } : posted;
       const b = before.get(n.leg);
       // Age (the default order's fourth key) runs from the first snapshot that showed the leg

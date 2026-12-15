@@ -305,16 +305,14 @@ baton admin -i ~/.config/baton/admin revoke SHA256:…|bak_…           # any k
 baton admin -i ~/.config/baton/admin open                            # a one-time dashboard link (5 minutes)
 baton owner -i ~/.config/baton/docs_owner grant docs --key vm.pub --hostname vm-a --capabilities agent-venue
 baton owner -i ~/.config/baton/docs_owner bar docs --course '*' --tag account:go_plus --applies claim --starts-at 2026-10-17T00:00:00Z --reason go-quota
-baton owner -i ~/.config/baton/docs_owner settings docs --required-bar '*' --course roadmap-pr --except implement,review,adjudicate --tag-prefix family: \
-                                               --retry 1h,4h --max-failed 3
+baton owner -i ~/.config/baton/docs_owner settings docs --retry 1h,4h --max-failed 3
 ```
 
 `--url` (or `BATON_URL`) picks the Baton. A key holds one role — administrator, owner, runner,
 probe, courier or sync — and a key in a second is `conflict`. A granted key works only where it
 is granted, with what that repository granted (rules 4 and 7); only an
-administrator grants `human-operator`, or takes over a `BATON_KEYS`-seeded key. Owner bars join the posted barred tags of their course
-(or every course, `*`), at claims and, with `--applies claim+advance`, advances; a leg missing a
-required bar's tag prefix waits on `policy` under Needs you. `retry` and
+administrator grants `human-operator`, or takes over a `BATON_KEYS`-seeded key. Owner bars join the posted barred labels of their course
+(or every course, `*`), at claims and, with `--applies claim+advance`, advances. `retry` and
 `transcript_repos` come only from Baton: a snapshot changes none of them. The dashboard shows them,
 read-only, on a repository's credential and governance screens (`…/grants`, `…/owners`,
 `…/settings`, `…/bars`); the CLI changes them.

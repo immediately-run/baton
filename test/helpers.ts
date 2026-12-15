@@ -487,11 +487,11 @@ export function seedActivity(fields: ActivitySeed): Promise<void> {
 
 type ClaimLegSeed = {
   claim_id: number; seq: number; run_id?: string; leg: string; from_station: string; started_at: number;
-  started_observation: number; finished_at?: number | null; session_url?: string | null; bars?: string; to_station?: string;
+  started_observation?: number; finished_at?: number | null; session_url?: string | null; to_station?: string;
   evidence?: string; leg_log_dir?: string;
 };
 export function seedClaimLeg(fields: ClaimLegSeed): Promise<void> {
-  return withCore((core) => insertFixture(core.store, 'claim_legs', fields));
+  return withCore((core) => insertFixture(core.store, 'claim_legs', { started_observation: 0, ...fields }));
 }
 
 /** Fill the sync journal cheaply without running thousands of unrelated legs or decisions. */
@@ -515,7 +515,7 @@ export async function seedRecordedReview(ticket: string, url: string, at: number
   const claimId = await seedClaim({ ticket_id: ticket, runner_id: runner.id, request_id: request, nonce: request,
     snapshot_sha: '', claimed_at: at - 1, status: 'released', ended_at: at, end_reason: 'released:requested' });
   await seedClaimLeg({ claim_id: claimId, seq: 1, leg: 'review', from_station: 'pr-open', to_station: 'reviewed',
-    started_at: at - 1, started_observation: 0, finished_at: at, evidence: url });
+    started_at: at - 1, finished_at: at, evidence: url });
 }
 
 /** S-BTN-243: give the bulk-seeded historical claims recorded runs, then reassign one holder. */

@@ -115,7 +115,7 @@ export function checkRepositoryId(v: unknown, field = 'repository'): string {
   if (typeof v !== 'string' || !REPOSITORY_ID.test(v)) throw new BatonError('invalid-params', `${field}: must be a repository id`);
   return v;
 }
-const MODEL = /^[A-Za-z0-9._/:-]{1,200}$/;
+const LEGACY_MODEL = /^[A-Za-z0-9._/:-]{1,200}$/;
 const NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
 /** A typed holding (R-BTN-174, B-104): `<type>:<value>` — the type a course type such as `key`,
  * the value a name's constant alphabet, the whole at most the constant's 128. The ONE home
@@ -132,11 +132,10 @@ const ACTIVITY_ID = /^[A-Za-z0-9._:-]{1,64}$/;
 /** §6.8: a transcript path — no `..` segment is checked separately. */
 const TRANSCRIPT_PATH = /^[A-Za-z0-9._/-]{1,256}$/;
 
-/** R-BTN-60: a tag — a short course-defined string (`family:glm`, `model:opencode-go/qwen3.8-max`)
+/** R-BTN-60: a label — a short string (`family:glm`, `model:opencode-go/qwen3.8-max`)
  *  core compares and never reads; the same form wherever one is posted, declared or barred. */
-export const TAG = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$/;
-/** Tags one heartbeat declares, or one advance bars (spec-silent, recorded on R3-1232). */
-export const TAGS_MAX = 64;
+export const RUNNER_LABEL = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,205}$/;
+const LABELS_MAX = 66;
 
 export const ACTIVITY_KINDS = ['orient', 'implement', 'local-verify', 'open-pr', 'push', 'ci-wait', 'review-round', 'reviewer',
   'fix-findings', 'adjudicate', 'merge', 'reconcile', 'status-write', 'decision-packet', 'other'] as const;
@@ -281,15 +280,13 @@ export interface Heartbeat {
   secret_hash?: string;
   rekey?: boolean;
   harness: string;
-  kind: 'vm' | 'local' | 'cloud';
-  model_id?: string;
   /** B-142: the model tables' fields are gone and read nowhere — a heartbeat still carrying
    *  `model_provider_id`, `billing`, `usage` or `rate_limits` is accepted with them ignored,
    *  until no registered runner posts them. */
   capabilities: string[];
   protocol?: RunnerProtocol;
-  /** R-BTN-60: course-defined strings the tag gate matches. */
-  tags: string[];
+  /** R-BTN-60: course-defined strings the label gate matches. */
+  labels: string[];
   /** R-BTN-107: how the runner isolates a leg — `process` (the default), `attached` or `session`. */
   isolation: 'attached' | 'process' | 'session';
   /** R-BTN-107 (B-429): the capabilities the runner's executor provides; none from a sidecar. */
@@ -402,7 +399,7 @@ export function checkHeartbeatActivity(at: number | undefined, startedAt: number
   return at !== undefined && at >= startedAt && at <= latestAt ? at : undefined;
 }
 
-export function checkHeartbeat(body: unknown, transcriptRepos: string[]): Heartbeat {
+export function checkHeartbeat(body: unknown, transcriptRepos: string[], allowLegacyLabels = true): Heartbeat {
   if (!isObj(body)) bad('body', 'must be a JSON object');
   const b = body as Record<string, unknown>;
   const hostname = matches(HOSTNAME, 'hostname')(b.hostname);
@@ -410,17 +407,31 @@ export function checkHeartbeat(body: unknown, transcriptRepos: string[]): Heartb
   const secret_hash = optional(b.secret_hash, matches(SHA256_HEX, 'secret_hash'));
   if (b.rekey !== undefined && typeof b.rekey !== 'boolean') bad('rekey', 'must be a boolean');
   const harness = matches(NAME, 'harness')(b.harness);
-  if (b.kind !== 'vm' && b.kind !== 'local' && b.kind !== 'cloud') bad('kind', "must be 'vm', 'local' or 'cloud'");
-  const model_id = optional(b.model_id, matches(MODEL, 'model_id'));
   // B-104 (R-BTN-174): a declaration may hold a typed holding — `<type>:<value>`, R-BTN-121's
   // labels — beside the legacy names. Shape only: a holding is the runner's own statement,
   // checked by nothing (§11.1's refusal deleted), bounded at matching by the grant.
   if (!Array.isArray(b.capabilities) || !b.capabilities.every((c) => typeof c === 'string' && (NAME.test(c) || HOLDING.test(c)))) bad('capabilities', 'must be a list of capability, role or holding names');
   const capabilities = [...new Set(b.capabilities as string[])];
   const protocol = b.protocol === undefined ? undefined : checkRunnerProtocol(b.protocol);
-  const rawTags = b.tags ?? [];
-  if (!Array.isArray(rawTags) || rawTags.length > TAGS_MAX || !rawTags.every((t) => typeof t === 'string' && TAG.test(t))) bad('tags', `must be a list of at most ${TAGS_MAX} tags`);
-  const tags = [...new Set(rawTags as string[])];
+  if (!allowLegacyLabels) for (const field of ['tags', 'kind', 'model_id']) {
+    if (Object.hasOwn(b, field)) bad(field, 'retired; declare labels instead');
+  }
+  const field = Object.hasOwn(b, 'labels') ? 'labels' : 'tags';
+  const rawLabels = field === 'labels' ? b.labels : b.tags ?? [];
+  // The legacy list leaves room for the two fields folded into it below.
+  const max = field === 'labels' ? LABELS_MAX : LABELS_MAX - 2;
+  if (!Array.isArray(rawLabels) || rawLabels.length > max || !rawLabels.every((t) => typeof t === 'string' && RUNNER_LABEL.test(t))) {
+    bad(field, `must be a list of at most ${max} labels`);
+  }
+  const labels = [...rawLabels as string[]];
+  if (field === 'tags') {
+    if (b.kind !== undefined) {
+      if (b.kind !== 'vm' && b.kind !== 'local' && b.kind !== 'cloud') bad('kind', "must be 'vm', 'local' or 'cloud'");
+      labels.push(`kind:${b.kind}`);
+    }
+    const model = optional(b.model_id, matches(LEGACY_MODEL, 'model_id'));
+    if (model) labels.push(`model:${model}`);
+  }
   // R-BTN-22: the skills version is each course's version, declared per course; a sidecar that
   // still sends `skills_version` is not refused for it.
   const courses = checkDeclaredCourses(b.courses ?? []);
@@ -482,11 +493,9 @@ export function checkHeartbeat(body: unknown, transcriptRepos: string[]): Heartb
     secret_hash,
     rekey: b.rekey === true,
     harness,
-    kind: b.kind as Heartbeat['kind'],
-    model_id,
     capabilities,
     protocol,
-    tags,
+    labels: [...new Set(labels)],
     provides: [...new Set(provides as string[])].sort(),
     withdrawn: (withdrawn as CapabilityWithdrawal[]).map(({ capability, reason, probe_at }) => ({ capability, reason, probe_at }))
       .sort((a, b) => a.capability.localeCompare(b.capability)),
@@ -1154,7 +1163,6 @@ export interface Advance {
   next: string | null;
   reached: string | null;
   evidence: string | null;
-  bars: string[];
   /** R-BTN-108: what the finished leg produced, checked against `reached`'s entry (R-BTN-109). */
   outputs: Output[];
   /** B-134: the finished leg's scope audit, reported on the advance or end that finishes it. */
@@ -1306,9 +1314,8 @@ const carriedSessionUrl = (v: unknown): string | null =>
   typeof v === 'string' && v.length <= 4096 ? v : null;
 
 /** `POST /v1/runner/claims/{id}/advance` (R-BTN-63, §11): the leg to start; `reached`, the
- *  outcome the running leg reached; a pointer to its evidence; the tags the holder bars from the
- *  new leg. `course` is opaque fleet data (R-BTN-99). */
-export function checkAdvance(body: unknown): Advance {
+ *  outcome the running leg reached; a pointer to its evidence; `course` is opaque fleet data (R-BTN-99). */
+export function checkAdvance(body: unknown, allowLegacyBars = true): Advance {
   if (!isObj(body)) bad('body', 'must be a JSON object');
   const b = body as Record<string, unknown>;
   // R-BTN-86 (§4.6): `spawned` rides an END alone — an advance starts a leg, it files nothing.
@@ -1318,14 +1325,15 @@ export function checkAdvance(body: unknown): Advance {
   const reached = optional(b.reached, matches(COURSE_ID, 'reached')) ?? null;
   if (leg == null && reached == null) bad('leg', 'required unless finishing at reached');
   const evidence = b.evidence === undefined || b.evidence === null ? null : isPointer(b.evidence) ? (b.evidence as string) : bad('evidence', 'must be a commit sha or an https URL of at most 1000 characters');
-  const raw = b.bars ?? [];
-  if (!Array.isArray(raw) || raw.length > TAGS_MAX || !raw.every((t) => typeof t === 'string' && TAG.test(t))) bad('bars', `must be a list of at most ${TAGS_MAX} tags`);
+  // Runners before the labels release send `bars: []` on every advance. The empty list asks for
+  // nothing, so it is read until the served floor refuses those runners; a tag is never dropped silently.
+  if (Object.hasOwn(b, 'bars') && !(allowLegacyBars && Array.isArray(b.bars) && b.bars.length === 0)) bad('bars', 'holder bars are no longer supported');
   const head_sha = optional(b.head_sha, matches(GIT_SHA, 'head_sha')) ?? null;
   const course = b.course === undefined ? null : boundedJson(b.course, 'course');
   const start_before = b.start_before ?? null;
   if (start_before !== null && !Number.isSafeInteger(start_before)) bad('start_before', 'must be a Unix timestamp in milliseconds');
   retiredFields(b);
-  return { leg, next, reached, evidence, course, bars: [...new Set(raw as string[])], outputs: checkOutputs(b.outputs), scope_exceeded: checkScopeReport(b.scope_exceeded), head_sha, run_inputs: checkRunInputs(b.run_inputs), session_url: carriedSessionUrl(b.session_url), local_order: checkLocalOrder(b.local_order), start_before: start_before as number | null };
+  return { leg, next, reached, evidence, course, outputs: checkOutputs(b.outputs), scope_exceeded: checkScopeReport(b.scope_exceeded), head_sha, run_inputs: checkRunInputs(b.run_inputs), session_url: carriedSessionUrl(b.session_url), local_order: checkLocalOrder(b.local_order), start_before: start_before as number | null };
 }
 
 /** §6.7: the sync's confirmations, `[{claim_id, sha}]`. */

@@ -9,7 +9,7 @@ import { arenaCapabilityTypes, executorTypesOf } from './executorCaps';
 import { canonicalJson } from './policy';
 import { parseCapabilityTypes, type CapabilityTypes } from './capabilityTypes';
 import { validateCourse, type CourseViolation } from './course';
-import { graphOf, legNeedsOf, operatorLegsOf, personLegsOf, resolveLeg } from './graph';
+import { graphOf, legNeedsOf, operatorLegsOf, personLegsOf } from './graph';
 import { BatonError } from './http';
 import { FREE_TEXT_MAX } from './text';
 import type { Policies } from './policy';
@@ -245,7 +245,7 @@ export interface CourseRow {
 export type CourseRefusal = { id: string; version: number; violations: CourseViolation[] };
 
 export class Courses {
-  constructor(private readonly c: { store: Store; requiredBars: (repo: string) => { course: string; leg: string }[]; /** §12.8 (B-145, R-BTN-181): the repository policies — the `service:` writer check runs again at every snapshot, against the roles as they stand now. */ policies: Pick<Policies, 'serviceWriterDrift' | 'current'>; notifications: Pick<Conditions, 'notifyCore' | 'closeCore'> }) {}
+  constructor(private readonly c: { store: Store; /** §12.8 (B-145, R-BTN-181): the repository policies — the `service:` writer check runs again at every snapshot, against the roles as they stand now. */ policies: Pick<Policies, 'serviceWriterDrift' | 'current'>; notifications: Pick<Conditions, 'notifyCore' | 'closeCore'> }) {}
 
   private rows<T>(q: string, ...p: unknown[]): T[] {
     return this.c.store.exec<T>(q, ...p).toArray();
@@ -264,7 +264,7 @@ export class Courses {
     for (const { course_id } of this.rows<{ course_id: string }>('DELETE FROM course_refusals WHERE repository_id = ? AND course_id NOT IN (SELECT value FROM json_each(?)) RETURNING course_id', repo, listed)) {
       this.c.notifications.closeCore(repo, 'baton.course-refused', course_id);
     }
-    // Each course's own faults first: its file, the owners' required bars, its schemas' prefix,
+    // Each course's own faults first: its file, its schemas' prefix,
     // size and immutability.
     const faults = new Map<string, CourseViolation[]>();
     // One compile budget for the whole post's patterns (2-r2-1).
@@ -274,17 +274,12 @@ export class Courses {
         ? [{ rule: 'bound', path: '', message: `the course file is over ${COURSE_FILE_MAX_BYTES} bytes` }]
         : validateCourse(e.course, arena);
       if (!violations.length) violations.push(...this.ownSchemaViolations(repo, e, meter));
-      // R-BTN-67, R-BTN-142: a file missing a leg an owner's required bar names — by its name or a
-      // `renamed_from` — is held until an owner updates or drops the bar.
+      // R-BTN-181: a file is refused while an attestation type a trusted leg relies on admits
+      // an unsafe writer.
       if (!violations.length) {
         const g = graphOf(e.course);
         for (const type of unsafeWriters(g.legs.values(), this.c.policies.current(repo)?.policy.attestations ?? {})) {
           violations.push({ rule: 'policy', path: 'legs', message: `${type} admits a writer a trusted leg may not rely on (R-BTN-181)` });
-        }
-        for (const bar of this.c.requiredBars(repo)) {
-          if (bar.course === e.id && bar.leg !== '*' && !resolveLeg(g, bar.leg)) {
-            violations.push({ rule: 'required-bar', path: `legs.${bar.leg}`, message: `an owner's required bar names the leg ${bar.leg}, which this file no longer has` });
-          }
         }
       }
       // R-BTN-181 (B-145 item 2: "checked again at every course snapshot"): a `service:` writer

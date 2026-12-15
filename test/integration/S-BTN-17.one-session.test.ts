@@ -2,9 +2,7 @@
 // room; the reviews, fixes and checks land in PRs, and no sync runs between the advances. Must
 // hold: one claim makes five advances — implement, review, fix, review, merge — moving filed →
 // pr-open → reviewed → fixed → reviewed, each accepted as an edge on the holder's word, the
-// advances into fix and merge carrying the seats' families as bars; it ends done from merged; no
-// barred-tag, no hand-off, no stale-board release; the next sync confirms the end. (The required
-// bar those bars meet is an owner setting, R3-1240.) Runs on both hosts.
+// claim ends done from merged; the next sync confirms the end. Runs on both hosts.
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
   advance, beat, claimItem, claimRow, cutover, endClaim, Git, placed, register, rows, setClock,
@@ -12,7 +10,6 @@ import {
 } from '../helpers';
 
 const T0 = Date.parse('2026-10-16T12:00:00Z');
-const SEATS = ['family:deepseek', 'family:qwen'];
 let git: Git;
 
 beforeEach(async () => {
@@ -31,20 +28,20 @@ describe('S-BTN-17 one session, whole ticket', () => {
     const steps: [Record<string, unknown>, string][] = [
       [{ leg: 'implement' }, 'filed'],
       [{ reached: 'pr-open', leg: 'review', evidence: 'https://github.com/immediately-run/docs/pull/7' }, 'pr-open'],
-      [{ reached: 'reviewed', leg: 'fix', bars: SEATS }, 'reviewed'],
+      [{ reached: 'reviewed', leg: 'fix' }, 'reviewed'],
       [{ reached: 'fixed', leg: 'review' }, 'fixed'],
-      [{ reached: 'reviewed', leg: 'merge', bars: SEATS }, 'reviewed'],
+      [{ reached: 'reviewed', leg: 'merge' }, 'reviewed'],
     ];
     for (const [body, station] of steps) {
       const res = await advance('vm-a', w.secret, c.claim_id, body);
       expect([body.leg, res.status, res.json.station]).toEqual([body.leg, 200, station]);
     }
-    expect(await rows('SELECT seq, leg, from_station, to_station, bars FROM claim_legs WHERE claim_id = ? ORDER BY seq', c.claim_id)).toEqual([
-      { seq: 1, leg: 'implement', from_station: 'filed', to_station: 'pr-open', bars: '[]' },
-      { seq: 2, leg: 'review', from_station: 'pr-open', to_station: 'reviewed', bars: '[]' },
-      { seq: 3, leg: 'fix', from_station: 'reviewed', to_station: 'fixed', bars: JSON.stringify(SEATS) },
-      { seq: 4, leg: 'review', from_station: 'fixed', to_station: 'reviewed', bars: '[]' },
-      { seq: 5, leg: 'merge', from_station: 'reviewed', to_station: null, bars: JSON.stringify(SEATS) },
+    expect(await rows('SELECT seq, leg, from_station, to_station FROM claim_legs WHERE claim_id = ? ORDER BY seq', c.claim_id)).toEqual([
+      { seq: 1, leg: 'implement', from_station: 'filed', to_station: 'pr-open' },
+      { seq: 2, leg: 'review', from_station: 'pr-open', to_station: 'reviewed' },
+      { seq: 3, leg: 'fix', from_station: 'reviewed', to_station: 'fixed' },
+      { seq: 4, leg: 'review', from_station: 'fixed', to_station: 'reviewed' },
+      { seq: 5, leg: 'merge', from_station: 'reviewed', to_station: null },
     ]);
     expect((await beat('vm-a', w.secret)).json.claim).toMatchObject({ station: 'reviewed', leg: 'merge' });
 
@@ -81,8 +78,8 @@ describe('S-BTN-17 one session, whole ticket', () => {
       expect((await advance('vm-a', w.secret, c.claim_id, { reached: 'fixed', leg: 'review' })).status).toBe(200);
     }
     expect((await advance('vm-a', w.secret, c.claim_id, { reached: 'reviewed', leg: 'fix' })).json).toMatchObject({ code: 'not-eligible', rule_code: 'max-runs' });
-    // The holder's own bars bind it at the advance: barring its own family from merge refuses it.
-    expect((await advance('vm-a', w.secret, c.claim_id, { reached: 'reviewed', leg: 'merge', bars: ['family:glm'] })).json).toMatchObject({ code: 'barred-tag', rule: 8 });
+    // A retired field is refused without recording the arrival.
+    expect((await advance('vm-a', w.secret, c.claim_id, { reached: 'reviewed', leg: 'merge', bars: ['family:glm'] })).json).toMatchObject({ code: 'invalid-params' });
     expect((await advance('vm-a', w.secret, c.claim_id, { reached: 'reviewed', leg: 'merge' })).status).toBe(200);
     // A leg of several outcomes needs its `reached`; a station the running leg cannot reach is off-graph.
     expect((await endClaim('vm-a', w.secret, c.claim_id, { end_reason: 'suspended:fixed' })).json).toMatchObject({ code: 'not-eligible', rule_code: 'off-graph' });

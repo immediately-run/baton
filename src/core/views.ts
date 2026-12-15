@@ -208,7 +208,7 @@ export function stateView(core: StateViewCore) {
   // R-BTN-163: the stuck ends, once for the whole answer.
   const waits = core.waits.view();
   return {
-    server_time: now, repositories, ready, held, runners,
+    server_time: now, repositories, ready, held, runners: runners.map(({ legacy: _legacy, ...runner }) => runner),
     running: core.claims.running(now), timeline: core.claims.timeline(now),
     // R-BTN-66: owners, grants, owner bars and settings — read-only; the CLI changes them.
     limits: core.admin.view(now),
