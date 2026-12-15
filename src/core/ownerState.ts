@@ -17,6 +17,7 @@ import { checkInstanceSettings } from './instanceSettings';
 import { eventHead, logEvent } from './db';
 import { checkCapacity, checkOutsideNeed, checkOwnerStateStation, COURSE_ID, OUTSIDE_NEEDS_MAX, REPOSITORY_ID, TICKET_ID, checkUnblockedTrigger } from './validate';
 import { checkRegisteredDispatch } from './registry';
+import { heldPositionFault } from './heldPosition';
 import type { Forge } from './links';
 import type { Store } from './ports';
 
@@ -398,6 +399,12 @@ export class OwnerState {
         if (!str(r.ticket_id) || !TICKET_ID.test(r.ticket_id)) bad(`${table} row`, `ticket_id ${JSON.stringify(r.ticket_id)} is not a qualified id`);
       }
     }
+    for (const r of sections.ticket_overrides ?? []) {
+      if (r.hold_since != null && !instant(r.hold_since)) bad('ticket_overrides row', 'hold_since must be an instant');
+      // R-BTN-83: validate the held pair here, before any SQL — applyPending writes it later.
+      const held = heldPositionFault(r, COURSE_ID);
+      if (held != null) bad('ticket_overrides row', `${r.ticket_id}: ${held}`);
+    }
     const liveRepos = new Set((sections.repositories ?? []).filter((r) => r.retired_at == null).map((r) => r.id));
     const restarts = new Set<string>();
     for (const { ticket_id, leg, history_id, cause, at, path_len } of sections.run_restarts ?? []) {
@@ -456,8 +463,9 @@ export class OwnerState {
     if (!b || typeof b !== 'object') throw new BatonError('invalid-params', 'the body is not an owner-state export');
     if (b.format !== OWNER_STATE_FORMAT) throw new BatonError('invalid-params', `the export's format is not ${OWNER_STATE_FORMAT}`);
     const mine = this.rows<{ n: number }>('SELECT COALESCE(MAX(id), 0) AS n FROM _baton_migrations')[0].n;
-    // 0204 removed no exported table; ignore retired grants and floors on older exports.
-    const legacy = mine === DROP_PROTECTION_MIGRATION && (b.schema_version === 195 || b.schema_version === 203);
+    // 0207 removed no exported table; 0206 is its predecessor, whose retired grants and floors
+    // are ignored on import.
+    const legacy = mine === DROP_PROTECTION_MIGRATION && b.schema_version === DROP_PROTECTION_MIGRATION - 1;
     if (b.schema_version !== mine && !legacy) {
       throw new BatonError('invalid-params', `the export's schema_version ${b.schema_version} is not this Baton's ${mine}`);
     }

@@ -153,6 +153,8 @@ export interface Executor {
   authenticationHealth?(needs: readonly string[], signal: AbortSignal): Promise<boolean>;
   /** Latest observed session activity, if any. Read without waiting on the session. */
   activity?(h: Handle): ExecutorActivity | null;
+  /** Optional host preflight for an exact name in provides; never called by Baton core. */
+  checkProvides?(name: string, signal: AbortSignal): Promise<boolean | undefined>;
   start(o: StartOptions): Promise<Handle>;
   exec(h: Handle, argv: string[], o: ExecOptions): Running;
   stop(h: Handle, reason: string): Promise<void>;
@@ -169,6 +171,7 @@ export interface Executor {
 /** Context a pinned bundle's factory receives from the runner. */
 export interface ExecutorHost {
   log: (line: string) => void;
+  authenticationFailure?: (file: string, status: 401 | 403 | null) => void;
   /** The CLI's wrapper path (R-BTN-133). */
   wrapper: string;
   /** The node binary that runs it on this host. */
@@ -181,11 +184,14 @@ export function authStatus(value: unknown): 401 | 403 | null {
 }
 
 /** Use at the request boundary, not around an entire session start or leg. */
-async function withKeyFile<T>(file: string, request: (key: string) => Promise<T>, log: ExecutorHost['log']): Promise<T> {
+async function withKeyFile<T>(file: string, request: (key: string) => Promise<T>, host: ExecutorHost): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     let key: string;
     try { key = (await readFile(file, 'utf8')).trim(); }
-    catch { throw new Error(`cannot read authentication key file ${JSON.stringify(file)}`); }
+    catch {
+      host.authenticationFailure?.(file, null);
+      throw new Error(`cannot read authentication key file ${JSON.stringify(file)}`);
+    }
     let status: 401 | 403 | null;
     try {
       const response = await request(key);
@@ -196,8 +202,11 @@ async function withKeyFile<T>(file: string, request: (key: string) => Promise<T>
       status = authStatus(error);
       if (status == null) throw error;
     }
-    if (attempt === 1) throw Object.assign(new Error(`authentication refused (${status}) for ${JSON.stringify(file)}`), { status });
-    log(`baton: authentication refused (${status}); re-reading ${JSON.stringify(file)}`);
+    if (attempt === 1) {
+      host.authenticationFailure?.(file, status);
+      throw Object.assign(new Error(`authentication refused (${status}) for ${JSON.stringify(file)}`), { status });
+    }
+    host.log(`baton: authentication refused (${status}); re-reading ${JSON.stringify(file)}`);
   }
 }
 
@@ -417,7 +426,7 @@ export async function loadExecutor(source: string, host: ExecutorHost): Promise<
   const mod = (await import(pathToFileURL(join(dir, 'executor.mjs')).href)) as { default?: unknown; createExecutor?: unknown };
   const factory = (mod.createExecutor ?? mod.default) as ((h: ExecutorHost & { withKeyFile: <T>(file: string, request: (key: string) => Promise<T>) => Promise<T> }) => Executor | Promise<Executor>) | undefined;
   if (typeof factory !== 'function') throw new Error(`the executor bundle's executor.mjs exports no createExecutor(host) (R-BTN-107)`);
-  const ex = await factory({ ...host, withKeyFile: (file, request) => withKeyFile(file, request, host.log) });
+  const ex = await factory({ log: host.log, node: host.node, wrapper: host.wrapper, withKeyFile: (file, request) => withKeyFile(file, request, host) });
   if (!ex || (ex.api !== 1 && ex.api !== EXECUTOR_API)) throw new Error(`the executor bundle speaks executor_api ${String(ex?.api)}, not 1 or ${EXECUTOR_API}`);
   const readProvides = () => {
     const names = ex.provides ?? [];
@@ -437,5 +446,6 @@ export async function loadExecutor(source: string, host: ExecutorHost): Promise<
     ...(typeof ex.placementHealth === 'function' ? { placementHealth: ex.placementHealth.bind(ex) } : {}),
     ...(typeof ex.authenticationHealth === 'function' ? { authenticationHealth: ex.authenticationHealth.bind(ex) } : {}),
     ...(typeof ex.activity === 'function' ? { activity: ex.activity.bind(ex) } : {}),
+    ...(typeof ex.checkProvides === 'function' ? { checkProvides: ex.checkProvides.bind(ex) } : {}),
     ...(typeof ex.reattach === 'function' ? { reattach: ex.reattach.bind(ex) } : {}) };
 }

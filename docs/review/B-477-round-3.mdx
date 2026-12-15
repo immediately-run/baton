@@ -1,0 +1,13 @@
+---
+title: B-477 review round 3
+description: Findings on namespace-qualified wire types and output pointer digests.
+---
+
+[Round 3](https://github.com/immediately-run/baton/pull/680#pullrequestreview-6206855331)
+reviewed `433df380193319a84f9febb840e07bf31e277e7f`.
+The [verdict](https://github.com/immediately-run/baton/pull/680#issuecomment-7447678114) was changes.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: namespace-qualified wire types bypassed lint](https://github.com/immediately-run/baton/pull/680#discussion_r4813981677) | Fixed. The lint resolves the namespace import and checks the qualified wire type. Fixtures cover parameter annotations and assertions. |
+| [Blocking: the output request allowed HTTPS and S3 pointers without a digest](https://github.com/immediately-run/baton/pull/680#discussion_r4813981678) | Fixed. The type and manifest distinguish Git pointers from HTTPS and S3 pointers. S-BTN-383 tests the digest requirement in the schema and the existing runner handler. |

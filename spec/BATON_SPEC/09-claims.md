@@ -270,7 +270,9 @@ carries its `message` as `detail`, cut to 200 characters (R-BTN-195).
 - A `released:unsupported` end carries `unsupported`, the message's `name@version` (at most
   112 ASCII characters, using letters, digits, dot, underscore and hyphen in the name, an
   optional schema namespace, and a decimal version of at most six digits), and the runner's
-  `Baton-Client` in `detail`. A script cannot choose this end. On a refusal identifying an
+  `Baton-Client` in `detail`. A script cannot choose this end. On a stamp incompatibility
+  (R-BTN-133), the runner names the entry and ends before the leg's first advance, recording no
+  run. On a refusal identifying an
   unsupported output (§14), the runner spools the refused outputs (R-BTN-20) and ends without
   outputs or completion evidence. If Baton refuses this end with `invalid-params`, the runner
   ends `released:cannot-finish:transient` with the same `detail`. A runner that encounters an
@@ -421,7 +423,7 @@ history row. R-BTN-122 governs a repeated host-side end.
 - **Claimable again** (unnumbered). A ticket is claimable only after a snapshot observed after
   its last recorded `end_observation` (R-BTN-126), and never while a completion is unconfirmed. A
   completion unconfirmed 6 hours after `ended_at` (its named evidence attested `found: false`
-  or never attested) raises the ticket’s `notify` condition `baton.unconfirmed` on the alarm.
+  or never attested) raises the ticket’s `notify` condition `baton.unconfirmed` on the alarm, with the claim id as its ref and in its detail.
   This does not change confirmation; the condition closes when the end is confirmed or released.
   An administrator may confirm or release it from
   the dashboard (R-BTN-155); a row without a ticket page offers those controls in the list itself.

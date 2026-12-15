@@ -63,7 +63,7 @@ describe('S-BTN-285 the repository’s runners (B-196)', () => {
     const seed = await register('vm-b');
 
     const answer = await list();
-    expect(Object.keys(answer).sort()).toEqual(['not_built', 'runners', 'server_time']);
+    expect(Object.keys(answer).sort()).toEqual(['keys_notice', 'not_built', 'restart_needed', 'runners', 'server_time']);
     expect(answer.not_built).toEqual({ executor: 'B-184' });
     // hostname, then session name; the runner granted only on ops is absent.
     expect((answer.runners as Json[]).map((r) => r.hostname)).toEqual(['host-a', 'host-b', 'host-d', 'vm-b']);

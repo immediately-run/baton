@@ -242,7 +242,7 @@ it('ranks awaiting-sync above missing-capability, exposes the failed sync and cl
   await setClock(start + minute);
   const { json: { observation } } = await observe();
   expect((await syncCall('/v1/sync/observation', { release: observation, failure: 'read-failed' })).status).toBe(200);
-  expect(await read('needs-you')).toMatchObject({ listings: { awaiting_sync: [{ waiting_tickets: 1, last_sync_at: start + minute, failure: expect.stringContaining('failed') }] } });
+  expect(await read('sync')).toMatchObject({ diagnostics: { awaiting_sync: [{ waiting_tickets: 1, last_sync_at: start + minute, failure: expect.stringContaining('failed') }] } });
   await setClock(start + 2 * minute);
   expect((await git.refresh()).status).toBe(200);
   expect(await read('tickets?state=ready')).toMatchObject({ tickets: [{ state: 'ready' }] });
@@ -252,5 +252,5 @@ it('ranks awaiting-sync above missing-capability, exposes the failed sync and cl
   const next = await claimItem('vm-a', a.secret);
   expect(next.status).toBe(200);
   expect((await endClaim('vm-a', a.secret, next.json.claim_id, { end_reason: 'released:requested' })).status).toBe(200);
-  expect(await read('needs-you')).toMatchObject({ listings: { awaiting_sync: [{ waiting_tickets: 1, last_sync_at: start + 3 * minute, failure: null }] } });
+  expect(await read('sync')).toMatchObject({ diagnostics: { awaiting_sync: [{ waiting_tickets: 1, last_sync_at: start + 3 * minute, failure: null }] } });
 });

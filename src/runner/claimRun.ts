@@ -1,24 +1,26 @@
 // One claim's checkout, executor session, verification and course progression.
+import { unsupportedScript } from './protocolStamp.mjs';
 import { git } from '../defaults/git.mjs';
+import { forgeFileSecrets, isForgeRouteVariable } from '../defaults/forges/connection.mjs';
 import { randomBytes } from 'node:crypto';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { verifySignedCommit, nodeKeygen } from '../shared/commitSign.mjs';
-import { controlGroupsOf, groupUnchangedAt } from '../defaults/signed-control';
+import { CONTROL_GROUPS, controlGroupsOf, groupUnchangedAt } from '../defaults/signed-control';
 import { checkRaise, dispositionOf, errorClassOf, raiseRestarts, SEVERITIES, type ConditionDeclaration } from '../core/conditionTypes';
 import type { ScopeAction } from '../core/scope';
 import { BatonRefusal, batonUnreachable } from './api';
 import { outsideScope, pushesBetween, readRefState, type RefState } from './audit';
 import { CourseSourceUnavailable } from '../defaults/cli';
-import { sourceContext, advanceHome, claimScratch, courseOf, dropCourse, ensureSha, extractTicketSource, isInferenceNeed, loadCourse, prepareClone, readHead, type CourseLoad } from './home';
+import { sourceContext, advanceHome, claimScratch, courseOf, courseSourceAt, dropCourse, ensureSha, extractTicketSource, isInferenceNeed, loadCourse, prepareClone, readHead, type CourseLoad } from './home';
 import { LEG_PROCESS, authStatus, type Brief, type ExecOptions, type Executor, type Handle, type Running, type SessionKind } from './executor';
 import { awaitKeptStop, SessionLifecycle, startObserved } from './lifecycle';
 import { HOST_CHECK_END, HOST_PLACEMENT_END, isPlacementFailure, type HostCheck } from './placement';
 import { LegChannel, channelPath, type ChannelAnswer, type ChannelRequest } from './channel';
 import { LEG_MASK_ENV, MIN_SECRET_BYTES, createLegMasker, failureDetail, maskLegOutput, maskStderrLine, maskedOutputsJson, namesASecret, refusalDetail, secretValues } from './mask';
 import { END_DETAIL_MAX, isFreeText } from '../core/text';
-import { checkEnd, type CapabilityWithdrawal, type Output, type ScopeReport } from '../core/validate';
+import { checkEnd, isProtocolEntry, type CapabilityWithdrawal, type Output, type ScopeReport } from '../core/validate';
 import { checkedOutputs, checkMoveOutputs, decide, refusalKind, runNumber, settleRefusedEnd, shortWaitSpent, waitState } from './protocol';
 import { leaves, passesOf } from '../core/graph';
 import { leaseLostFrom, type PersistedClaim, type StateFile } from './state';
@@ -162,7 +164,7 @@ interface LegExecution {
   run: number;
 }
 
-type ClaimOptions = Pick<RunnerOptions, 'api' | 'home' | 'repository' | 'courses' | 'fetch' |
+type ClaimOptions = Pick<RunnerOptions, 'api' | 'home' | 'repository' | 'courses' | 'fetch' | 'courseCommit' | 'followCourseBranch' |
   'stateFile' | 'bounds' | 'queue' | 'agentCommand' | 'agentActivity' | 'maskEnv' | 'signalGraceMs' | 'auditRefs'> & Partial<Pick<RunnerOptions, 'hostname'>> & {
   beatEvery: number;
   homeScope: readonly string[];
@@ -330,7 +332,16 @@ export class ClaimRun {
    *  it, and it is stopped when the next leg starts or the claim ends. */
   session: { handle: Handle; checkout: string; observed?: ObservedSession } | null = null;
   /** R-BTN-144 class 7 (B-170): the last leg's masked set, from the environment it was given. */
-  legSecrets: readonly string[] = [];
+  private legEnvSecrets: readonly string[] = [];
+  private legForgeSecrets = new Set<string>();
+  get legSecrets(): readonly string[] {
+    for (const secret of forgeFileSecrets(process.env)) this.legForgeSecrets.add(secret);
+    return [...this.legEnvSecrets, ...this.legForgeSecrets];
+  }
+  set legSecrets(secrets: readonly string[]) {
+    this.legForgeSecrets.clear();
+    this.legEnvSecrets = secrets;
+  }
   /** R-BTN-6 (B-188): Baton's answer no longer lists this claim — it is fenced alone: its leg
    *  stopped at once with no hand-off, the runner's lease and every other claim untouched. Set
    *  on every claim too when the runner's lease is lost. */
@@ -564,7 +575,7 @@ export class ClaimRun {
   private baseEnv(): Record<string, string> {
     const { BATON_TOKEN: _token, BATON_KEY: _key, BATON_KEY_FILE: _keyFile, BATON_SOCKET: _socket, ...host } = process.env;
     const env: Record<string, string | undefined> = { ...host, BATON_PARENT: String(this.state.get().runner_id ?? ''), BATON_STATE: this.state.view };
-    return Object.fromEntries(Object.entries(env).filter((e): e is [string, string] => typeof e[1] === 'string'));
+    return Object.fromEntries(Object.entries(env).filter((e): e is [string, string] => typeof e[1] === 'string' && !isForgeRouteVariable(e[0])));
   }
   private stoppingSession: Promise<void> | null = null;
 
@@ -624,7 +635,7 @@ export class ClaimRun {
    *  (R-BTN-128): the masked bytes are what leaves the runner. `release` is the call's end — the
    *  wrapper's outcome line rides the stream's last writes, so what it held goes first. */
   private legSink(secrets: readonly string[]): { onStderr: NonNullable<ExecOptions['onStderr']>; release: () => void } {
-    const sink = createLegMasker(secrets);
+    const sink = createLegMasker(secrets, () => forgeFileSecrets(process.env));
     return {
       onStderr: (line, frame) => {
         const out = sink.push(line, frame);
@@ -656,7 +667,7 @@ export class ClaimRun {
       // B-108: a drained line is leg activity either way — the beat's liveness line counts it.
       onStderr: leg ? (l, frame) => { this.legLineAt = this.o.now(); leg.onStderr(l, frame); } : this.o.verbose ? (l, frame) => {
         this.legLineAt = this.o.now();
-        this.o.log(maskStderrLine(`baton: ${call}: ${l}`, frame, secrets));
+        this.o.log(maskStderrLine(`baton: ${call}: ${l}`, frame, [...secrets, ...forgeFileSecrets(process.env)]));
       } : undefined,
     });
   }
@@ -681,7 +692,7 @@ export class ClaimRun {
     const want = named != null && named !== '' ? named : this.o.courses.length === 1 ? this.o.courses[0].course : null;
     if (want == null) throw new Error(`the claim names no course and this runner declares ${this.o.courses.length} (${this.o.courses.map((c) => c.course).join(', ')}) — the runner never guesses which course a claim is on`);
     // The snapshot must carry it — `courseOf`'s refusal is what makes a moved course loud.
-    return courseOf(this.o.home, claim.snapshot_sha as string, want);
+    return courseOf(this.o.home, this.o.courseCommit ?? claim.snapshot_sha, want);
   }
 
   /** B-183 (§4.5): whether the claim's ticket still reads at the version the claim names. The
@@ -967,15 +978,28 @@ export class ClaimRun {
         }
         return await this.finish(claimId, { end_reason: 'released:cannot-finish:spec', reached: claim.station, detail: signedControl.error, ...(claim.legs?.[0] ? { next: claim.legs[0] } : {}) }, null);
       }
-      // B-127 (round 1, the course group): the course's graph and its leg scripts load — one
-      // coherent tree — at the commit the record named and this runner verified; with the gate
-      // off, the pre-adoption baseline, or a group that gates nothing, that is the claim's
-      // snapshot itself. A course the signed commit does not carry refuses here (stale-board,
-      // unpenalised): an unsigned course change keeps the last signed course in force, and a
-      // course no owner signed does not run.
+      // The signed course group still governs executable bytes (B-127). In branch mode its
+      // verified commit is the effective course tree; a fixed pin must agree with the group.
       const courseSha = typeof signedControl.course === 'string' && signedControl.course !== '' ? signedControl.course : claim.snapshot_sha as string;
       const settingsSha = signedControl.agent_command || String(claim.snapshot_sha);
-      course = await loadCourse(this.o.home, courseSha, this.claimCourse(claim), settingsSha, claim.course_source);
+      const selected = this.claimCourse(claim);
+      const pin = this.o.courseCommit;
+      // The operator's pin also has to satisfy any owner-signed control already in force.
+      if (pin && claim.control?.required && (
+        courseSourceAt(this.o.home, pin, selected) !== courseSourceAt(this.o.home, settingsSha, selected) ||
+        git(this.o.home, ['diff', '--name-only', pin, courseSha, '--', ...CONTROL_GROUPS.course]).trim() !== ''
+      )) throw new Error(`course pin ${pin} differs from the verified course control`);
+      if (pin && claim.control?.required && git(this.o.home, ['diff', '--name-only', pin,
+        signedControl.overrides ?? claim.snapshot_sha, '--', ...CONTROL_GROUPS.overrides]).trim() !== '') {
+        throw new Error(`course pin ${pin} differs from the verified override control`);
+      }
+      if (reattached && typeof reattached.ctx.course_sha === 'string' && reattached.ctx.course_sha !== pin) {
+        throw new Error('the runner course pin changed since the reattached leg started');
+      }
+      if (this.o.followCourseBranch && !courseSourceAt(this.o.home, settingsSha, selected)) {
+        this.o.log(`baton: warning: course ${selected} follows branch ${claim.default_branch ?? '(default)'} (resolved to ${courseSha.slice(0, 10)}): unpinned, no trust check — for development only; pin a commit for production`);
+      }
+      course = await loadCourse(this.o.home, pin ? claim.snapshot_sha : courseSha, selected, settingsSha, claim.course_source, pin);
       if (course.warning) this.o.log(course.warning);
       // B-228: the legs start from the snapshot's code — the home fast-forwarded to it when it
       // can be; otherwise it runs as it stands, and the log says why. A reattached leg's tree is
@@ -1002,7 +1026,7 @@ export class ClaimRun {
     // at the snapshot — so concurrent legs never write one tree, and its audit reads its own refs.
     if (!reattached && this.checkout !== this.o.home) {
       try {
-        await prepareClone(this.o.home, this.checkout, String(claim.snapshot_sha), typeof claim.default_branch === 'string' && claim.default_branch !== '' ? claim.default_branch : null);
+        await prepareClone(this.o.home, this.checkout, String(claim.snapshot_sha), typeof claim.default_branch === 'string' && claim.default_branch !== '' ? claim.default_branch : null, course.pinnedHomeSha);
       } catch (e) {
         this.o.log(`baton: ${ticket}'s checkout ${this.checkout} could not be prepared (${msg(e)})`);
         dropCourse(course.scratch);
@@ -1085,6 +1109,16 @@ export class ClaimRun {
     let at = (kept?.at ?? reattached?.at ?? claim.station) as string;
     let nextLegs = claim.next ?? [];
     if (legName == null) return await this.finish(claimId, { end_reason: 'done', reached: at }, null);
+    if (!reattached) {
+      const unsupported = unsupportedScript(course.scripts.get(legName), 'claim');
+      if (unsupported != null) {
+        // Valid ids may be reported verbatim; malformed or masked tokens must not reach Baton.
+        const entry = isProtocolEntry(unsupported) && maskLegOutput(unsupported, this.legSecrets) === unsupported ? unsupported : 'invalid-stamp@1';
+        const detail = refusalDetail(`${this.o.api.client}: ${legName} requires ${entry}`, this.legSecrets);
+        this.o.log(`baton: ${ticket}'s ${detail}`);
+        return await this.finish(claimId, { end_reason: 'released:unsupported', unsupported: entry, detail }, handoffUrl);
+      }
+    }
     // B-106 (R-BTN-178): the claim's first leg may require a lock this runner can no longer
     // take — the server's declaration can be a beat behind the lock (the staleness loop's
     // grant-less break, a lost state file). The claim suspends at once, touching nothing: no
@@ -1454,6 +1488,13 @@ export class ClaimRun {
     const bounds = this.o.bounds;
     if (this.pastRunDeadline() || (bounds?.legs && !bounds.legs.includes(verdict.leg))
       || state.starts >= (bounds?.maxLegs ?? 8)) return await suspendHere();
+    const unsupported = unsupportedScript(course.scripts.get(verdict.leg), 'claim');
+    if (unsupported != null) {
+      // Starting the next leg and finishing this one would be a single advance. Suspend with
+      // the completed work first; the next claim checks the incompatible leg before it starts.
+      this.o.log(maskLegOutput(`baton: ${ticket}'s ${verdict.leg} requires ${JSON.stringify(unsupported)}; suspending at ${verdict.reached}`, this.legSecrets));
+      return await suspendHere();
+    }
     const locked = await this.host.ensureLegLocks(this, verdict.leg, course);
     if (this.claimLost()) return await this.finish(claimId, { end_reason: 'released:lease-lost', reached: state.at, next: legName }, null);
     if (!locked) return await suspendHere();
@@ -1694,7 +1735,8 @@ export class ClaimRun {
     // `mask_env` names every other environment it reaches: a name the host keeps under no
     // ending (a provider's key in `ANTHROPIC_API_KEY`, say) stays masked when a repository's
     // environment spells it too.
-    const legSecrets = this.legSecrets = secretValues(env, maskEnv);
+    this.legSecrets = secretValues(env, maskEnv);
+    const legSecrets = this.legSecrets;
     if (this.o.verbose) {
       const short = Object.keys(env).filter((n) => (maskEnv.includes(n) || namesASecret(n)) && Buffer.byteLength(env[n], 'utf8') < MIN_SECRET_BYTES);
       if (short.length) this.o.log(`baton: ${leg}'s ${short.join(', ')} ${short.length === 1 ? 'is' : 'are'} under ${MIN_SECRET_BYTES} bytes, so not masked (R-BTN-144)`);
@@ -2021,18 +2063,21 @@ export class ClaimRun {
       if (req.op === 'output') {
         const schema = typeof req.name === 'string' ? expected(req.name) : undefined;
         if (!schema) return { ok: false, error: 'the leg declares no output of that name' };
-        const content = Object.hasOwn(req, 'value') ? { value: req.value } : { uri: req.uri, digest: req.digest };
-        if (Object.hasOwn(req, 'value') && (req.uri != null || req.digest != null)) {
+        const inline = Object.hasOwn(req, 'value');
+        if (inline && (Object.hasOwn(req, 'uri') || Object.hasOwn(req, 'digest'))) {
           return { ok: false, error: 'give either a value or a pointer' };
         }
+        const content = inline ? { value: req.value } : { uri: req.uri, digest: req.digest };
         const [output] = checkedOutputs([{ name: req.name, schema, ...content }], course.schema, expected);
         staged.set(output.name, output);
         return { ok: true };
       }
-      const posted = req.result;
+      if (req.op === 'done' && Object.hasOwn(req, 'result') && (Object.hasOwn(req, 'reached') || Object.hasOwn(req, 'next'))) {
+        return { ok: false, error: 'give either result or reached and next' };
+      }
       const raw = req.op === 'release' ? { release: req.reason, reached: from, next: leg }
         : req.op === 'suspend' ? { suspend: true, reached: req.reached, next: req.next }
-        : posted ?? { reached: req.reached, next: req.next };
+        : Object.hasOwn(req, 'result') ? req.result : { reached: req.reached, next: req.next };
       if (typeof raw !== 'object' || raw == null || Array.isArray(raw)) return { ok: false, error: 'expected a leg result' };
       const result = { ...raw } as Record<string, unknown>;
       const fields = new Set(['reached', 'next', 'end', 'suspend', 'release', 'outputs', 'detail']);

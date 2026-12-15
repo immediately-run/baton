@@ -174,11 +174,12 @@ export class Scope {
       repositoryId, ticketId, claimId, kind, target.toLowerCase(), JSON.stringify(detail), now, now);
   }
 
-  /** §14 Needs you: every open finding, oldest first. */
-  needsYou(): ScopeFindingView[] {
+  /** Open findings, oldest first; the arena Sync screen asks only for ticketless ones. */
+  openFindings(ticketlessIn?: string): ScopeFindingView[] {
     return this.rows<{ id: number; repository_id: string; ticket_id: string | null; claim_id: number | null; kind: 'scope-exceeded' | 'unclaimed-write'; target: string; detail_json: string; raised_at: number; updated_at: number }>(
       `SELECT id, repository_id, ticket_id, claim_id, kind, target, detail_json, raised_at, updated_at FROM scope_findings
-       WHERE resolved_at IS NULL ORDER BY updated_at, id`).map((r) => {
+       WHERE resolved_at IS NULL${ticketlessIn === undefined ? '' : ' AND repository_id = ? AND ticket_id IS NULL'}
+       ORDER BY updated_at, id`, ...(ticketlessIn === undefined ? [] : [ticketlessIn])).map((r) => {
       let detail: Record<string, unknown> = {};
       try {
         detail = JSON.parse(r.detail_json) as Record<string, unknown>;

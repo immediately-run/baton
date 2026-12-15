@@ -1,4 +1,5 @@
 // The runner allocates checkouts and machine locks, claims tickets and supervises their runs.
+import { unsupportedScript } from './protocolStamp.mjs';
 import type { ClaimAnswer } from '../shared/runner-wire';
 import { createHash, randomBytes } from 'node:crypto';
 import { realpathSync, writeSync } from 'node:fs';
@@ -50,6 +51,9 @@ export interface RunnerOptions {
   apiFor?: (secret: string) => BatonApi;
   /** The home repository's checkout, whose git the course and the scripts come from. */
   home: string;
+  /** Immutable commit of the home course tree or source declaration chosen at CLI startup. */
+  courseCommit?: string;
+  followCourseBranch?: boolean;
   /** The Baton repository id that checkout is (the heartbeat's courses are declared for it). */
   repository: string;
   /** The runner's hostname — the credential's registered name (§6.4). */
@@ -744,7 +748,8 @@ export class Runner {
       let course: CourseLoad;
       try {
         sha = readHead(this.o.home);
-        course = await loadCourse(this.o.home, sha, courseOf(this.o.home, sha, this.o.courses[0].course));
+        const selected = courseOf(this.o.home, this.o.courseCommit ?? sha, this.o.courses[0].course);
+        course = await loadCourse(this.o.home, sha, selected, sha, undefined, this.o.courseCommit);
         if (course.warning) this.log(course.warning);
       } catch (e) {
         wait(order.ticket_id, `the home's course would not load (${msg(e)})`);
@@ -760,6 +765,12 @@ export class Runner {
       if (Object.keys(def.inputs ?? {}).length || def.outputs || def.to.some((station) => course.graph.entry.has(station))) {
         dropCourse(course.scratch);
         wait(order.ticket_id, `${leg} needs Baton for its contract or station entry (R-BTN-82)`);
+        continue;
+      }
+      const unsupported = unsupportedScript(course.scripts.get(leg), 'offline');
+      if (unsupported != null) {
+        dropCourse(course.scratch);
+        wait(order.ticket_id, `${leg} requires unsupported protocol entry ${JSON.stringify(unsupported)}`);
         continue;
       }
       if (this.concurrency !== 1 || this.stopped || this.draining || this.placement.paused) {

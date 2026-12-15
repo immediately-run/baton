@@ -1,0 +1,199 @@
+---
+title: "Review — interventions: ticket coverage and course assessment, 2026-12-15"
+description: Whether the interventions in docs/interventions.mdx have tickets in Baton and Fieldhouse, for four themes — racing PRs, runners on outdated courses, course requirements a runner lacks, and notification delivery — with seven days of create-pr numbers, the stranded and held tickets gating the board, an assessment of whether create-pr's leg granularity over-constrains frontier models, and the six tickets filed for the gaps.
+tags: [review]
+order: 61
+---
+
+_Written on 2026-12-15 by a Claude Code cloud session at the owner's request, and first published as a Claude doc. It is a claim until its last change came through the owner: check each statement against the board before acting on it. Numbers and ticket states are Baton's as of about 09:00 UTC that day._
+
+## Summary
+
+Most interventions in Baton's log now have a ticket, and about half of those tickets are built. The fixes for the four themes below are mostly stuck in the queue they are meant to fix: behind owner holds, one cycling ticket (B-427) and one stranded ticket (B-10). Some recurring gaps had no ticket in Baton or Fieldhouse; the last section lists the drafts written for them.
+
+- **Racing PRs** cost 23% of claim ends in the last 7 days. The bundle cause is fixed; the landing seat (B-607) waits on B-427.
+- **Outdated courses** are mostly fixed (B-583, B-584, B-473). Rolling a change out to runners is still done by hand.
+- **Missing runner capabilities** are partly fixed (B-584, B-549, B-457). The block-confirmation chain (B-21, B-245) is stuck behind B-10.
+- **Notifications** mostly do not exist yet: the notifier (B-487) and owner decisions in Needs you (B-524) are both blocked.
+
+## Seven days of create-pr in numbers
+
+Only 62 of 733 claims ended `done` in the baton arena between 2026-12-08 and 2026-12-15. The test gate alone used about 270 runner-hours.
+
+| Leg | Started | Finished | Abandoned | Median run |
+| --- | --- | --- | --- | --- |
+| implement | 147 | 67 | 77 (52% fail) | 32 min |
+| run-tests | 556 | 506 | 48 | 32 min |
+| fix | 461 | 368 | 93 | 37 min |
+| review | 277 | 253 | 24 | 4 min |
+| merge | 122 | 45 | 77 | 29 min |
+
+Why claims ended other than `done`:
+
+- **166 (23%): `main` moved under a PR.** 79 were "candidate moved, retest", 46 "default branch moved while testing" and 41 merge-conflict fix resolutions.
+- **96 (13%):** model or gateway failures.
+- **14:** forge read failures.
+- **11:** `contract-output` from schema skew.
+
+186 implement legs are queued with no `max_queue`, and two runners are alive.
+
+## A. Rework from racing PRs
+
+The biggest cause is fixed. The turn-taking fix waits on a ticket that loops at its owner question. The log names five causes:
+
+1. Regenerated `.baton/` bundles in every ticket PR, which conflicted with each other and needed a human landing.
+2. `main` moving during a 30–40 minute gate.
+3. Hand merges landing under running merge legs.
+4. Shared aggregate files and id collisions.
+5. Approved PRs rotting behind an unbounded implement queue.
+
+| Cause | Ticket | State in Baton |
+| --- | --- | --- |
+| Bundles in ticket PRs | B-598, B-473, B-608, B-413, B-176 | done or merged |
+| A declined control-path merge becomes an owner question | B-456, then B-474 | B-456 owner-held at fixed; B-474 blocked |
+| `main` moving during the gate | B-607, one landing at a time through a seat | blocked on B-427 |
+| Gate only before first review and before merge | B-427 | waiting on the owner at decide, cycling |
+| Merge decided in code | B-599 | blocked on B-427 |
+| Reuse a green candidate | B-439 | ready (reconcile) |
+| A hold for a red `main` lifts | B-462 | owner-held |
+| A conflicting PR goes to fix | B-463, B-495 | done |
+
+B-427 loops: the owner answered review-question-6 at 07:54 on 2026-12-15. A two-minute fix ran (fix run 12), and the same question reopened at 08:23. This is the case B-588 and B-596 address.
+
+No ticket existed for:
+
+- a cap on queued implement legs, with finishing legs ranked first;
+- a hand-merge tool that refuses when `main` moved past the tested base;
+- the deploy allowlist baseline that races `main` (under `.github/`, the owner's);
+- running `check:package` on every merge.
+
+## B. Runners executing outdated courses
+
+The correctness half is built: a runner now runs a pinned course, and is not offered a leg its CLI cannot run. The rollout half is manual.
+
+| Problem | Ticket | State in Baton |
+| --- | --- | --- |
+| Course drifts from runner code | B-583, a runner runs a pinned course | merged |
+| A leg the CLI cannot run is offered | B-584 | done |
+| Home create-pr legs differ from the standard ones | B-473, B-598, B-609 | done or merged |
+| A course change leaves a leg no runner can claim | B-610 | running |
+| The resolved-course diff in PRs and hand-offs | B-611 | running |
+| The ticket check asks for host needs | B-613 | ready |
+| Re-land the sourced course | B-612 | waits on the owner |
+| Protocol manifest | B-477, then B-478 and B-479 | B-477 owner-held |
+| Wind a runner down after named tickets | B-542 | blocked on a condition |
+| Hosts converge on their repository | FLDH-24 | suspended |
+
+No ticket existed for the loop the log repeats about 30 times: drain, land in order, re-pin the CLI, executor and course, restart and verify. Since B-583, every course change waits on a pin move, so this loop is now the only path. Until it is automated, B-583 trades a correctness problem for toil.
+
+## C. Course requirements a runner may not have
+
+Claim-time matching is built. The check that a runner confirms a block before spending an attempt is stuck behind a stranded ticket.
+
+| Problem | Ticket | State in Baton |
+| --- | --- | --- |
+| Protocol and leg mismatch, exhausted accounts, full slots, no runs left, preflight, CPU-aware idle watch | B-584, B-549, B-457, B-435, B-370, B-407 | done or merged |
+| Placement health | FLDH-81 | merged |
+| A course change that no runner can serve | B-610, B-613 | running, ready |
+| A host raises the test gate's bound | B-464 | owner-held at merged |
+| The runner confirms a block; provider fallback | B-21, then B-245, then B-246, B-247 and B-455 | blocked through B-10 |
+| Numeric needs | B-354 | blocked on B-352 |
+| Control paths a human lands | B-456, B-474, B-140; FLDH-43, FLDH-115 to FLDH-117 | held, blocked, ready, suspended |
+| Fieldhouse's half | FLDH-138, FLDH-142, FLDH-35, FLDH-133 | open; no runner works the Fieldhouse arena |
+
+No ticket existed for:
+
+- per-test timeouts scaled to the host;
+- concurrency bounded by the host's CPUs;
+- re-reading the gateway key on a 401;
+- verifying that a sandbox kill took effect.
+
+## D. Notification delivery and awaiting
+
+The fixes for syncs and confirmation are built. Nothing yet tells the owner what waits on them, and Needs you shows one question beside 53 conditions.
+
+| Problem | Ticket | State in Baton |
+| --- | --- | --- |
+| Tell the owner, and attest that they were told | B-487, needing B-483, B-486, B-488 | B-483 ready; the rest blocked |
+| Phone delivery from Fieldhouse | FLDH-77, FLDH-141, FLDH-140 | suspended or not yet on Baton |
+| Owner decisions visible and answerable | B-524, then B-430, B-431; B-544, B-528 | blocked (B-524 on B-456) |
+| One way to ask a person | B-161 | held `contract-output` since November |
+| Review and owner-question loops | B-588, B-596 | blocked on a held ticket; running |
+| Wake runners and syncs | R3-1260 (doorbell), B-559 (pull-only sync) | blocked on B-352; blocked on B-566 |
+| Sync triggering, confirmation, socket retry | B-318, B-467, B-489, B-490 | done |
+| Holds settle themselves | B-360 | done, attempts-exhausted holds only |
+
+No ticket existed for:
+
+- non-retryable holds that resurface or lift when their cause is gone (nine Baton-set holds stand, the oldest from November);
+- the sync retrying GitHub GraphQL 5xx;
+- a standing owner rule Baton reads;
+- restarting a ticket from its course's start after its PR closed.
+
+## Stranded and held tickets gating the board
+
+B-10 alone keeps 67 of the 163 blocked baton tickets waiting, though Baton's ticket list calls it closed.
+
+- **17 tickets are stranded.** Each rests off an end station with no next leg, and the ticket list reports it as `closed`. Fifteen of them carry an open `baton.missing-next` notice, which offers no answer; B-37 and B-50 are not on the board (a later review's correction). B-10 has rested at `reviewed` since its claim ended `stale-board` on 2026-11-25. Through dependencies, B-11, B-21, B-192 and 64 more wait on it. R3-1210 holds 7 more. B-525, which would reopen five of them, is deferred.
+- **58 blocked tickets sit behind held ones.** B-38 holds 26, B-42 10, B-456 10, B-189 6 and B-508 5. Most of these holds are the owner's; several fixes above run only once one is released or a PR is landed.
+
+## Course granularity and frontier models
+
+Baton constrains frontier models through the granularity of `create-pr`, not through central orchestration. The lease, the record and independent review are what made this diagnosis possible from Baton's own data.
+
+Every red test, conflict or review finding is a handoff:
+
+1. The ticket waits in a queue.
+2. A fresh sandbox starts.
+3. The agent re-reads about 3,000 words of leg instructions and a ticket (median 770 words).
+4. It pushes.
+5. A 32-minute gate runs.
+6. A review runs.
+
+Per finished implement there are about 8 gate runs and 5.5 fix runs, while a review takes 4 minutes. The cost is in the handoffs, not in the thinking.
+
+Recommended changes, each keeping Baton's value:
+
+1. **The claim owns the inner loop.** The implement or fix agent iterates on tests and merges with `main` inside its claim, under a time and token budget. The deterministic gate stays only before the first review and before merge (B-427). In-leg checks are reported as attestations, so the throughput and bottleneck data stay as fine-grained as now.
+2. **Serialize where the work is serial.** Landing on `main` is one at a time. Build the landing seat (B-607), cap queued implement legs and rank finishing legs first.
+3. **Repair output in the session.** A malformed last-line answer gets one correction in the session before the leg ends, instead of a `contract-output` hold (11 claims in 7 days). Verification still happens at the boundary.
+4. **Delegated judgment as policy.** Classes of owner decision become policy rules Baton reads and enforces in code. Examples: merge clean, green PRs; grant one more round while the findings shrink.
+5. **Narrow later review rounds.** From round 2, review covers the open findings and the change since the last round.
+6. **Parallelism inside a leg.** Sub-agents in worktrees (the leg-sessions proposal, FLDH-54) let the model orchestrate inside one accountable leg.
+
+Keep as is:
+
+- one lease per ticket;
+- a record no push can rewrite;
+- independent review of the exact head;
+- a human landing for genuine control paths.
+
+Bundle-only changes that rebuild byte-identically from approved sources should stop counting as control paths (B-475, waiting on B-599).
+
+## Gaps drafted as tickets
+
+Six tickets were filed in the baton repository and merged in pull request [#928](https://github.com/immediately-run/baton/pull/928). Each ticket is the session's proposal for the owner to confirm. They form the [better-model-utilization project](../../tickets/projects/better-model-utilization.mdx), which the owner also gave B-427 and B-607. B-620 ranks 9 and B-623 ranks 37 in the Release 1 band; the other four rank 1347 to 1350, and B-621 depends on B-624. Their ids are Baton's: its `ticket-b` sequence issued 620 to 625. `baton tickets check`, `dibber check`, `check:tickets` and `check:wiki` all pass.
+
+| ticket | gap | theme |
+| --- | --- | --- |
+| B-620 | Finishing work ranks before new work. `to_end` counts only legs a runner claims, so merge and review legs go ahead of new implements. | racing PRs |
+| B-621 | A non-retryable hold is retried once when the course or runner pins it failed under change. An old hold shows up again in Needs you. | outdated courses, notifications |
+| B-622 | The sync retries a GitHub 5xx, a timeout or a cut-off answer within the run, then falls back to REST. | notifications |
+| B-623 | A ticket resting at a non-end station with nothing queued reads `suspended`, not `closed`, and its `baton.missing-next` notice offers answers. Baton already raises that notice on 15 such tickets, B-10 among them, but it has no restarts, so nobody can act on it. | stranded tickets |
+| B-624 | A runner behind the arena's target pin (CLI, executor, course) drains itself, and the dashboard shows the rollout. | outdated courses, capabilities |
+| B-625 | Delegated decision rules in the arena policy, which Baton answers in code from its own record. | notifications, owner load |
+
+Two cautions came up while drafting:
+
+- Setting `max_queue` on implement alone would close create-pr's intake and stop implement being recommended (R-BTN-79). B-620 therefore fixes the order. A bound on work in progress stays with the finishing legs.
+- B-624 moves nothing on a host. Re-pinning and restarting stay the host's job, which is FLDH-24 on Fieldhouse hosts.
+
+## Sources
+
+- [`docs/interventions.mdx`](https://github.com/immediately-run/baton/blob/main/docs/interventions.mdx) at `5419f83e`: 372 entries, 2026-11-15 to 2026-12-14, each sorted by theme.
+- Every ticket in [baton/tickets](https://github.com/immediately-run/baton/tree/main/tickets) and [fieldhouse/tickets](https://github.com/immediately-run/fieldhouse/tree/main/tickets) at `main`.
+- Baton's live reads at baton.immediately.run, around 09:00 UTC on 2026-12-15:
+  - ticket list, ticket, history, blocks;
+  - the 7-day stats and the create-pr course read;
+  - Needs you.
+- Ticket states are Baton's, not the files' `status:` lines.

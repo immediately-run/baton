@@ -1,4 +1,5 @@
 // The runner's heartbeat cadence, lease and spool delivery (R-BTN-6, R-BTN-26).
+import { runnerProtocolCapabilities } from '../shared/protocol.mjs';
 import type { BeatAnswer } from '../shared/runner-wire';
 import { appendFileSync, existsSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -392,8 +393,8 @@ export class Sidecar {
     const base = (this.declared ?? this.o.capabilities ?? []).filter((name) => !withdrawn.has(name) && (this.o.capabilityChecks?.passes(name) ?? true));
     const locks = this.locks;
     const held = locks ? base.filter((c) => !locks.manages(c) || locks.holds(c)) : base;
-    return this.courses().some((c) => c.course === 'create-pr' && c.version >= 4)
-      ? [...new Set([...held, 'runner:claim-evidence'])] : held;
+    const evidence = this.courses().some((c) => c.course === 'create-pr' && c.version >= 4) ? ['runner:claim-evidence'] : [];
+    return [...new Set([...held, ...evidence, ...runnerProtocolCapabilities()])];
   }
 
   private async beatOnce(): Promise<void> {
@@ -542,10 +543,10 @@ export class Sidecar {
       // The transcripts never landed: back to the spool for the next beat.
       appendFileSync(this.state.spool, `${[...spool.transcripts, ...leftover].map((t) => JSON.stringify(t)).join('\n')}\n`);
       for (const path of spool.taken) rmSync(path, { force: true }); // back in the spool
-      if (e instanceof BatonRefusal && ['session-taken', 'runner-reaped', 'worker-reaped', 'forbidden'].includes(e.code)) {
+      if (e instanceof BatonRefusal && ['session-taken', 'runner-reaped', 'forbidden'].includes(e.code)) {
         // §6.3: a refused heartbeat marks the lease lost exactly as a missed timeout does; a
         // reaped runner re-keys on the beat after (R-BTN-14).
-        if (e.code === 'runner-reaped' || e.code === 'worker-reaped') this.rekeySecret = freshSecret();
+        if (e.code === 'runner-reaped') this.rekeySecret = freshSecret();
         // B-86 (review round 4, finding 3): `forbidden` is a name the server no longer admits —
         // the owner narrowed the grant under this runner (`admin.ts` replaces the list). A
         // refused beat carries no grant, so settling here would replay the stale declaration on

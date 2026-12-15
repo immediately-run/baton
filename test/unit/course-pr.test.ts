@@ -127,7 +127,8 @@ it('S-BTN-309 / B-421: a reserved ticket-only proposal does not prevent dependen
 it('S-BTN-64: the shipped course leaves models to the executor, and its agent legs need a class of one', () => {
   expect(validateCourse(CREATE_PR_COURSE)).toEqual([]);
   expect(CREATE_PR_COURSE.capability_types.inference).toMatchObject({ values: '^[a-z][a-z0-9-]{0,31}$', from: 'executor' });
-  const needs = legNeedsOf(CREATE_PR_COURSE);
+  const needs = Object.fromEntries(Object.entries(legNeedsOf(CREATE_PR_COURSE))
+    .map(([leg, capabilities]) => [leg, capabilities.filter((cap) => !cap.startsWith('runner:'))]));
   expect(Object.fromEntries(Object.entries(needs).filter(([, n]) => n.length))).toEqual({
     implement: ['inference:codegen-implement'], fix: ['inference:codegen-implement'], merge: ['inference:codegen-implement'],
     review: ['inference:review'], 'review-resolution': ['inference:review'],

@@ -320,8 +320,10 @@ export class Resources {
   alarm(): number | null {
     const now = this.c.now();
     const lapsed = this.rows<{ instance: string }>('SELECT DISTINCT instance FROM instance_readings WHERE lapses_at <= ?', now).map((r) => r.instance);
-    this.exec('DELETE FROM instance_readings WHERE lapses_at <= ?', now);
-    this.refresh(lapsed);
+    if (lapsed.length > 0) {
+      this.exec('DELETE FROM instance_readings WHERE lapses_at <= ?', now);
+      this.refresh(lapsed);
+    }
     return this.nextLapse();
   }
 
