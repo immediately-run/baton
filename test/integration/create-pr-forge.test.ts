@@ -1143,8 +1143,7 @@ describe('S-BTN-382: the host-flaky test gate', () => {
     const evidence = await rows<{ value_json: string }>(
       'SELECT value_json FROM leg_outputs WHERE ticket_id = ? AND name = ?', ticket, GATE_TEST);
     const tested = evidence.map(({ value_json }) => JSON.parse(value_json)).find((value) => value.base === base);
-    expect(tested).toMatchObject({ base, result: 'red' });
-    expect(tested).not.toHaveProperty('base_result'); // A nonzero exit without a failure report is inconclusive.
+    expect(tested).toMatchObject({ base, result: 'red', base_result: 'red' });
     expect(invocations()).toEqual([
       { args: [], fresh: null, commit: tested.candidate },
       { args: [], fresh: null, commit: base },
