@@ -8,7 +8,7 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { SCENARIOS_DIR, readScenarioFiles, withScenarioTable } from './lib/scenarioFiles.mjs';
 
-export { checkBaseline as pendingBaseRef } from './lib/check-baseline.mjs';
+export { checkBaseline as pendingBaseRef } from './lib/checkBaseline.mjs';
 
 export const PENDING = 'spec/scenarios-pending';
 const LEGACY_PENDING = `${PENDING}.json`;

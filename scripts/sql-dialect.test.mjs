@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
-import { checkBaseline } from './lib/check-baseline.mjs';
+import { checkBaseline } from './lib/checkBaseline.mjs';
 import { dialectUses, excess, inventory, sourceUses } from './lib/sql-dialect.mjs';
 
 const root = resolve(import.meta.dirname, '..');
