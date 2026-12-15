@@ -283,7 +283,7 @@ async function review(verdict: 'approve' | 'changes', prepare = openForReview) {
   expect(await station()).toEqual({ station: 'reviewed', next_leg: verdict === 'approve' ? 'merge' : 'fix' });
 }
 
-it('S-BTN-441 closes an owner merge adjudication and queues run-tests', async () => {
+it('S-BTN-448 closes an owner merge adjudication and queues run-tests', async () => {
   const owner = await setup(true, 1);
   const path = `${coursePath}/legs/adjudicate.mjs`;
   const generated = join(dir, 'adjudicate.mjs');
