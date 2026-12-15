@@ -1119,9 +1119,8 @@ function candidateMarker(ctx: LegCtx, branch: string, { base, tested, verdict, c
 async function checkCandidate(ctx: LegCtx, selected: NonNullable<Awaited<ReturnType<typeof gateBranch>>>, sha: string, script: string,
   gate?: { timeout?: string; ceiling: number }) {
   const { branch } = selected;
-  const ceiling = gate?.ceiling ?? performance.now() + LEG_CEILING_MS;
-  const fits = (ms: number) => !ctx.abortSignal?.aborted && performance.now() + ms < ceiling
-    && (ctx.deadlineAt == null || new Date().getTime() + ms < ctx.deadlineAt);
+  const fits = (ms: number) => !gate || (!ctx.abortSignal?.aborted && performance.now() + ms < gate.ceiling
+    && (ctx.deadlineAt == null || new Date().getTime() + ms < ctx.deadlineAt));
   const base = fetchDefault(ctx.workdir, defaultBranch(ctx));
   const tested = fetchPrHead(ctx.workdir, branch, selected.oid);
   const git = (...args: string[]) => gitAt(ctx.workdir, args);
