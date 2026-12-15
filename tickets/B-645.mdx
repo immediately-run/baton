@@ -9,6 +9,7 @@ title: "B-645 — B-427 follow-ups before B-643's cut: wait merge on home CI, re
 depends_on: [B-427]
 project: baton
 repos: [baton]
+description: "Three follow-ups from the review of B-427 (#699) to fix before B-643 makes its graph live: merge offered before the home PR's CI finishes, an ungated merge on a home with no recognised forge, and S-BTN-385 on the old graph."
 ---
 
 B-427 (#699) landed its create-pr code with the live course left unchanged; B-643 makes the graph live. An independent review of #699's merges found one gap that would bite at that cut and two weaker ones. Fix them before B-643 lands.
