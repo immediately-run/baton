@@ -15,7 +15,8 @@ export type CourseRule =
   | 'policy' // §12.8 (B-145, R-BTN-181): the repository policy the snapshot is judged against
   | 'conditions' | 'autonomous' // R-BTN-160 (B-234): declared condition types, and a leg's `autonomous`
   | 'spawns' // R-BTN-111 (B-52): a leg's declaration of the children it files
-  | 'operator-legs'; // R-BTN-121 (B-329): the legs a person works
+  | 'operator-legs' // R-BTN-121 (B-329): the legs a person works
+  | 'fleet-capability'; // R-BTN-121 (B-610): a validated course would strand a runner leg
 
 export interface CourseViolation {
   rule: CourseRule;
