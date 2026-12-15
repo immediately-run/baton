@@ -16,6 +16,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { parseCapabilityTypes } from '../core/capabilityTypes';
 import { validateCourse } from '../core/course';
 import { graphOf, onGraph, resolvePath, signatureOf, type Graph, type Step } from '../core/graph';
 import { executorTypesOf, uncounted } from '../core/executorCaps';
@@ -54,6 +55,10 @@ export interface Versions {
 }
 
 export interface KitInput {
+  /** B-551: the arena's `.baton/baton.json` declaration at the proposed head, and at the base;
+   *  null or absent, that side declares none. */
+  capabilityTypes?: unknown;
+  baseCapabilityTypes?: unknown;
   course: string;
   /** The proposed course file, and the one in force (the PR's base), if any. */
   proposed: unknown;
@@ -129,7 +134,10 @@ export function removed(base: unknown, proposed: unknown): { stations: string[];
  *  schemas (R-BTN-108) with the refinement report, the entry contracts (R-BTN-109) and the
  *  spawns contracts (R-BTN-111). */
 export function staticViolations(k: KitInput): KitViolation[] {
-  const out: KitViolation[] = validateCourse(k.proposed).map((v) => ({ rule: 'course', message: `${v.path}: ${v.message} (${v.rule})` }));
+  // B-551 stage 1: the arena's declaration, when `.baton/baton.json` has one, is what the sync
+  // validates against; a course may still declare a type, the same as the arena's.
+  const arena = k.capabilityTypes === undefined ? undefined : parseCapabilityTypes(k.capabilityTypes);
+  const out: KitViolation[] = [...(arena?.violations ?? []), ...validateCourse(k.proposed, arena)].map((v) => ({ rule: 'course', message: `${v.path}: ${v.message} (${v.rule})` }));
   for (const v of legacyPathReport(k)) out.push(v);
   if (out.length) return out;
   const selectable = new Map([[k.course, k.proposed], ...(k.others ?? []).map((c): [string, unknown] => [c.id, c.file])]);
@@ -441,7 +449,7 @@ export async function coreViolations(k: KitInput): Promise<KitViolation[]> {
   const proposed = graphOf(k.proposed);
   const route = shortestRoute(proposed) ?? [];
   // The synthetic runner's executor provides what the course leaves to one (R-BTN-121).
-  const provides = [...uncounted([...proposed.legs.values()].flatMap((l) => l.requires), new Set(), new Set(executorTypesOf(k.proposed)))];
+  const provides = [...uncounted([...proposed.legs.values()].flatMap((l) => l.requires), new Set(), new Set(executorTypesOf(k.capabilityTypes === undefined ? k.proposed : { capability_types: k.capabilityTypes })))];
   // Each step can need at most one fresh synthetic credential.
   const credentials = Array.from({ length: Math.max(1, route.length) }, (_, i) => `test-course-${i + 1}`);
   let clock = Date.parse('2026-01-01T00:00:00Z');
@@ -467,13 +475,15 @@ export async function coreViolations(k: KitInput): Promise<KitViolation[]> {
   const ticket = (id: string) => ({ id, course_id: k.course, path: `tickets/${id}.md`, title: id, requires: [], operator_only: false,
     expedite: false, depends_on: [], blocked_by: [], repos: [], rank: 1 });
   let n = 0;
-  const post = async (registry: unknown[], stations: Record<string, unknown>, attestations: EvidenceAttestation[] = []) => {
+  // Each post names its own side's arena declaration (null: none) — never a default, so the base
+  // is never posted with the proposed head's types.
+  const post = async (registry: unknown[], stations: Record<string, unknown>, attestations: EvidenceAttestation[], capability_types: unknown) => {
     const repo = core.registry.get(REPO)!;
     // R-BTN-62: a number first, as the sync takes it; any refusal is the kit's failure (round 1, 1-A-8).
     const observation = core.observations.observe(REPO).observation;
     const tickets = Object.keys(stations).map(ticket);
     // checked as the sync route checks a post, then judged by the core's own board()
-    const p = checkPayload({ registry, sha: SHA(++n), parent_sha: n === 1 ? null : SHA(n - 1), tickets, stations, observation, attestations });
+    const p = checkPayload({ registry, ...(capability_types == null ? {} : { capability_types }), sha: SHA(++n), parent_sha: n === 1 ? null : SHA(n - 1), tickets, stations, observation, attestations });
     return (await core.board(repo, p)) as Record<string, unknown>;
   };
   const placedAt = (g: Graph, path: Step[], queued?: string) => {
@@ -489,9 +499,9 @@ export async function coreViolations(k: KitInput): Promise<KitViolation[]> {
       entry(k.course, ownCourse, v, schemas),
     ];
     // The base file first, with the live tickets where it placed them; then the proposed one.
-    if (k.base) await post(registry(k.base, k.baseVersions ?? version, []), Object.fromEntries((k.live ?? []).filter((t) => onGraph(graphOf(k.base), t.path)).map((t) => [t.id, placedAt(graphOf(k.base), t.path)])));
+    if (k.base) await post(registry(k.base, k.baseVersions ?? version, []), Object.fromEntries((k.live ?? []).filter((t) => onGraph(graphOf(k.base), t.path)).map((t) => [t.id, placedAt(graphOf(k.base), t.path)])), [], k.baseCapabilityTypes ?? null);
     const proposedRegistry = registry(k.proposed, version, k.schemas ?? []);
-    await post(proposedRegistry, { 'KIT-1': placedAt(proposed, []) });
+    await post(proposedRegistry, { 'KIT-1': placedAt(proposed, []) }, [], k.capabilityTypes ?? null);
     const refused = core.courses.refusals().filter((r) => r.course_id === k.course);
     for (const r of refused) for (const v of r.violations) out.push({ rule: 'accepted', message: `the core refuses the file: ${v.path}: ${v.message} (${v.rule})` });
     if (refused.length) return out;
@@ -529,7 +539,7 @@ export async function coreViolations(k: KitInput): Promise<KitViolation[]> {
         if (!previous || !(e instanceof BatonError) || e.extra.rule_code !== 'chain') throw e;
         const from = previous;
         tx(() => core.claims.end(holder.runner_id, holder.claim_id, { end_reason: `suspended:${at}`, reached: at, next: step.leg, outputs: outputsAt(from) }));
-        const posted = await post(proposedRegistry, { 'KIT-1': placedAt(proposed, route.slice(0, i), step.leg) });
+        const posted = await post(proposedRegistry, { 'KIT-1': placedAt(proposed, route.slice(0, i), step.leg) }, [], k.capabilityTypes ?? null);
         if (!posted.confirmed) return [{ rule: 'generic-run', message: `the hand-off at ${at} was not confirmed by a snapshot queuing ${step.leg}` }];
         holder = await take(credentials[i]);
         tx(() => core.claims.advance(holder.runner_id, holder.claim_id, { leg: step.leg }));
@@ -543,7 +553,7 @@ export async function coreViolations(k: KitInput): Promise<KitViolation[]> {
     const posted = await post(proposedRegistry, { 'KIT-1': placedAt(proposed, route) }, [
       { type: GIT_EVIDENCE_TYPE, ticket: 'KIT-1', ref: String(holder.claim_id),
         value: { claim: holder.claim_id, evidence: SHA(999), found: true } },
-    ]);
+    ], k.capabilityTypes ?? null);
     if (!posted.confirmed) out.push({ rule: 'generic-run', message: `the done end at ${at} was not confirmed by the evidence attestation` });
   } catch (e) {
     out.push({ rule: 'generic-run', message: `the local host failed: ${(e as Error).message}` });
@@ -771,6 +781,7 @@ async function readFrom(root: string, course: string, opts: { base?: string | nu
   const gitAtRoot = (...args: string[]) => runGit(root, args);
   let base: unknown = null;
   let baseVersions: Versions | null = null;
+  let baseCapabilityTypes: unknown;
   if (opts.base) {
     // A base that does not resolve is an error, never "a new course" (round 1, 1-A-2/1-B-0).
     try {
@@ -788,6 +799,7 @@ async function readFrom(root: string, course: string, opts: { base?: string | nu
       return JSON.parse(gitAtRoot('show', `${opts.base}:${path}`));
     };
     const baseSettings = asRecord(show('.baton/baton.json'));
+    baseCapabilityTypes = baseSettings.capability_types ?? null;
     const baseEntry = (baseSettings.courses as unknown[] | undefined)?.map(asRecord).find((x) => x.id === course);
     const src = typeof baseEntry?.source === 'string' && scratch ? await resolveSource(course, baseEntry.source, scratch) : null;
     const raw = src ? JSON.parse(src.graph) : show(`${coursePath(course)}/course.json`);
@@ -832,5 +844,5 @@ async function readFrom(root: string, course: string, opts: { base?: string | nu
     live = Object.entries(asRecord(b.stations)).filter(([id]) => (courseOf.get(id) ?? course) === course)
       .map(([id, st]) => ({ id, path: (asRecord(st).path as Step[] | undefined) ?? [] }));
   }
-  return { course, proposed, base, proposedVersions, baseVersions, root, sourceDir, source: courseSource, legScripts, overrides, instructions, schemas, others, live };
+  return { course, proposed, base, capabilityTypes: settings.capability_types, baseCapabilityTypes, proposedVersions, baseVersions, root, sourceDir, source: courseSource, legScripts, overrides, instructions, schemas, others, live };
 }

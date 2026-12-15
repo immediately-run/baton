@@ -1,0 +1,19 @@
+---
+title: B-551 review round 1
+description: Existing arena initialization, legacy inference discovery, and the verification table.
+---
+
+[Round 1](https://github.com/immediately-run/baton/pull/797#pullrequestreview-6272415581)
+reviewed `04e1ce98a4cce396e84525a5a6562841532921db`. Verdict:
+[changes](https://github.com/immediately-run/baton/pull/797#issuecomment-7572068229).
+
+- [Blocking: Re-initializing an existing create-pr arena writes an unsyncable course](https://github.com/immediately-run/baton/pull/797#discussion_r4866356959).
+  Fixed: installing or moving the standard graph supplies its missing arena declaration, preserves
+  explicit types, and refuses incompatible declarations before writing. Built-CLI tests cover the
+  forced own-course upgrade and the source move from an arena still defaulting to `pr`.
+- [Blocking: The updated executor stops advertising inference for legacy snapshots](https://github.com/immediately-run/baton/pull/797#discussion_r4866356967).
+  Fixed: runner discovery reads the legacy course declaration only when the snapshot has no arena
+  map. S-BTN-64 covers both snapshot shapes and the precedence of explicit arena maps.
+- [Should-fix: Update the verification table](https://github.com/immediately-run/baton/pull/797#discussion_r4866356969).
+  Confirmed and answered: the verification table is a shared aggregate and is not editable by this
+  leg. The S-BTN-297 test's own description now matches the assertion that `requiring` is gone.

@@ -1,0 +1,13 @@
+---
+title: B-427 review round 2
+description: Findings and disposition for the second review of the create-pr test gate change.
+---
+
+Reviewed head: `e479a6381d55988f44d4ee0f88d4db5b96fee6ef`.
+[Forge review](https://github.com/immediately-run/baton/pull/699#pullrequestreview-6238063818).
+Verdict: changes requested.
+
+- [Blocking: bind the tested base at the merge write](https://github.com/immediately-run/baton/pull/699#discussion_r4838944708).
+  Fixed by refusing automatic config-repository PR merges on forges without an atomic head-and-base
+  condition. The built-in adapters do not offer such a write. S-BTN-381 advances the base after
+  reading the tested pair and verifies that the stub leaves the PR open and adds no merge commit.
