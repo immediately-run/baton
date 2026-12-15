@@ -115,6 +115,11 @@ export const DECIDE_LEG = {
     { leg: 'run-tests', output: 'gate-question', scoped_option: WAIVE_TESTS }, { leg: 'run-tests', output: 'gate-unavailable' }],
   label: 'The owner decides',
 };
+// B-429 (R-BTN-121): the type create-pr's legs need. B-551: `repo init` seeds it into the arena's
+// `.baton/baton.json`; until B-551's second stage, the course file declares it too, unchanged.
+export const CREATE_PR_CAPABILITY_TYPES = {
+  inference: { description: "a class of model a leg's agent needs; the runner's executor resolves it to a model", values: '^[a-z][a-z0-9-]{0,31}$', from: 'executor' },
+} as const;
 
 export const CREATE_PR_COURSE = /* @__PURE__ */ withProtocolNeeds('create-pr', {
   start: 'filed',
@@ -124,10 +129,9 @@ export const CREATE_PR_COURSE = /* @__PURE__ */ withProtocolNeeds('create-pr', {
   // and where a person's session claim may take it. Its review and merge legs run on any runner.
   operator_legs: ['implement', 'fix'],
   short_waits: ['ci', DEFAULT_CI],
-  // B-429 (R-BTN-121): a leg needs a class of model; the runner's executor resolves it.
-  capability_types: {
-    inference: { description: "a class of model a leg's agent needs; the runner's executor resolves it to a model", values: '^[a-z][a-z0-9-]{0,31}$', from: 'executor' },
-  },
+  // B-429 (R-BTN-121): a leg needs a class of model; the runner's executor resolves it. B-551
+  // stage 1: the course still declares it, matching the arena's declaration that `repo init` seeds.
+  capability_types: CREATE_PR_CAPABILITY_TYPES,
   // B-110: the deterministic gate's script — `npm run <test_script>` in the checkout.
   test_script: 'test',
   stations: {

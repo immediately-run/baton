@@ -652,9 +652,17 @@ Designs for this section that are not built are on the proposal page
     `renamed_from` naming a name the file still uses; a leg's `renamed_from` naming a station or
     a station's naming a leg; and a file that has no leg an owner's required bar names, under
     that name or as a `renamed_from`, until an owner changes or drops the bar.
-- **R-BTN-121 (capability types are declared in the course file).** `status: partly B-354` A capability is
+- **R-BTN-121 (capability types are declared by the arena or the course file).** `status: partly B-354 B-642` A capability is
   `<type>:<value>`, compared as a string, or the built-in bare `human-operator`.
-  - **The course declares its types and roles:**
+  - **The arena may declare its types** once, as `capability_types` in `.baton/baton.json`
+    (R-BTN-51), a control input (R-BTN-184), in the shape below. A course file may still declare
+    a type, but only as the arena declares it: where the arena declares types, a course declaring
+    a type the arena lacks or defines differently is refused, naming the type. A declaration a
+    sync posts, once accepted, stays in force until a later sync posts another: a sync whose
+    `.baton/baton.json` no longer declares `capability_types` posts none, its courses are checked
+    against their own declarations, and the declaration in force still decides which types come
+    from the executor (clearing it: not built, B-642).
+  - **The course declares its roles, and its types where the arena declares none:**
 
     ```json
     "capability_types": {
@@ -669,10 +677,10 @@ Designs for this section that are not built are on the proposal page
     8192 (not built, B-354). A type declared `"from": "executor"` stands for what a runner's executor does: a capability of
     it counts for a runner only when its heartbeat's `executor.provides` names it (R-BTN-107),
     never from what the runner or its grant declares, though the grant still has to admit it
-    (R-BTN-58). The rule holds for the type throughout an arena any of whose courses declares
-    it so. A role expands to its list once; roles do
+    (R-BTN-58). The rule holds for the type throughout an arena that declares it so, or, while
+    the arena declares no types, any of whose courses does. A role expands to its list once; roles do
     not nest. Baton accepts the file only if every capability a leg lists, after expansion, is
-    of a declared type with a matching value, or is built-in. A role naming `human-operator` or
+    of a declared type with a matching value — the arena's, where it declares types — or is built-in. A role naming `human-operator` or
     another role holds the file (R-BTN-157); so does a role named a vocabulary name — a
     capability, `human-operator` or `none`. A course may not declare a type named `runner` or
     `human-operator`.
@@ -690,7 +698,8 @@ Designs for this section that are not built are on the proposal page
     nothing of it is posted or stored with the ticket. For the proposed `credential:<NAME>` environment scoping,
     see R-BTN-144.
   - A course's types and roles are served with its course file and shown on the **Courses**
-    view, which lists every type two courses define differently.
+    view, which lists every type two courses define differently; the arena's types are served
+    beside the courses (§14).
   - **The runner declares what it has** when it starts. A capability it declares with a lock
     file is one that a single runner on the machine may use at a time: the runner declares it
     only while it holds the file's exclusive lock, and takes the lock before it claims, or

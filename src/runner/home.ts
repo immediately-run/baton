@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { executorTypesOf } from '../core/executorCaps';
+import type { BatonJson } from '../defaults/repo-source';
 import { PR_FORGES } from '../core/forges';
 import { graphOf, legCapabilities, type Graph } from '../core/graph';
 import { isForgePath } from '../core/links';
@@ -333,9 +333,17 @@ export function courseSourceAt(home: string, sha: string, course: string): strin
   return courseSettings(home, sha)?.courses?.find((c) => c.id === course)?.source;
 }
 
-function courseSettings(home: string, sha: string): { courses?: { id?: string; source?: string }[] } | null {
+function courseSettings(home: string, sha: string): BatonJson | null {
   const file = sha ? readAt(home, sha, '.baton/baton.json') : null;
   return file == null ? null : JSON.parse(file);
+}
+
+/** B-551: the settings discovery reads (`legNeeds`, `inferenceNeeds`) — like their course file, an
+ *  empty `sha` reads the working tree. The claim path keeps `courseSettings`. */
+function discoverySettings(home: string, sha: string): BatonJson | null {
+  const path = '.baton/baton.json';
+  if (sha) return courseSettings(home, sha);
+  return existsSync(join(home, path)) ? JSON.parse(readFileSync(join(home, path), 'utf8')) as BatonJson : null;
 }
 
 /** B-183 (§4.5, R-BTN-74): the repository's ticket source at the claim's snapshot — its
@@ -371,27 +379,31 @@ export function readHead(home: string): string {
  *  finding 1). One file that will not parse, or one the file does not describe, adds nothing: this
  *  is only the never-eligible runner's why, never a gate. An empty `sha` reads the working tree. */
 export function legNeeds(home: string, sha: string, course: string): string[] {
-  return needsOf(courseFileAt(home, sha, course));
+  try {
+    return needsOf(courseFileAt(home, sha, course, discoverySettings(home, sha)));
+  } catch { return []; }
 }
 
-/** R-BTN-107 (B-429): the `inference:*` needs a course's legs require, where the course leaves the
+/** R-BTN-107 (B-429): the `inference:*` needs a course's legs require, where the arena leaves the
  *  type to the executor (R-BTN-121). */
 export function inferenceNeeds(home: string, sha: string, course: string): string[] {
-  const file = courseFileAt(home, sha, course);
-  return executorTypesOf(file).includes('inference') ? needsOf(file).filter(isInferenceNeed) : [];
+  try {
+    const settings = discoverySettings(home, sha);
+    const file = courseFileAt(home, sha, course, settings);
+    // Older accepted snapshots still enforce the course-local executor gate. An explicit
+    // arena map (even an empty one) takes precedence; this fallback is discovery only.
+    const legacy = file as Pick<BatonJson, 'capability_types'> | null;
+    const types = settings && Object.hasOwn(settings, 'capability_types') ? settings.capability_types : legacy?.capability_types;
+    return types?.inference?.from === 'executor' ? needsOf(file).filter(isInferenceNeed) : [];
+  } catch { return []; }
 }
 
 /** A need the brief carries to the executor (R-BTN-107): a class of model, never a model. */
 export const isInferenceNeed = (capability: string) => capability.startsWith('inference:');
 
-function courseFileAt(home: string, sha: string, course: string): unknown {
-  try {
-    const source = courseSourceAt(home, sha, course);
-    if (source !== undefined) {
-      const b = builtInSource(course, source);
-      return b ? b.course : null;
-    }
-  } catch { return null; }
+function courseFileAt(home: string, sha: string, course: string, settings: BatonJson | null): unknown {
+  const source = settings?.courses?.find((c) => c.id === course)?.source;
+  if (source !== undefined) return builtInSource(course, source)?.course ?? null;
   const path = `.baton/courses/${course}/course.json`;
   const file = sha ? readAt(home, sha, path) : (() => {
     try {
