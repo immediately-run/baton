@@ -1,5 +1,5 @@
 import { DROP_PROTECTION_MIGRATION } from '../core/deprecated';
-import retireRunnerDistrustSql from './0207_retire_runner_distrust.sql';
+import retireRunnerDistrustSql from './0208_retire_runner_distrust.sql';
 import { retireRunnerDistrust } from '../core/policy';
 import questionSources from './0176_question_sources.sql';
 import ownerConditions from './0178_owner_conditions.sql';

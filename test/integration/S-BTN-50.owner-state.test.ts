@@ -70,7 +70,8 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     const { digest: _digest, ...older } = exported.json;
     const grant = older.sections.runner_grants.find((row: { credential_id: string }) => row.credential_id === runner.fingerprint);
     expect(grant).not.toHaveProperty('role');
-    older.schema_version = DROP_PROTECTION_MIGRATION - 1;
+    const [{ n: predecessor }] = await rows<{ n: number }>('SELECT MAX(id) AS n FROM _baton_migrations WHERE id < ?', DROP_PROTECTION_MIGRATION);
+    older.schema_version = predecessor;
     Object.assign(grant, { role: 'protection-checker', trust_domain: 'legacy', trust_set_by: 'server', trust_level: 'trusted', model_family: 'legacy' });
     await wipe();
     await setClock(T0 + 60_000);

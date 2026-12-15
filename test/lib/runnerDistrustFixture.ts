@@ -9,7 +9,7 @@ export function seedLegacyProtectionCondition(store: Store, repository: string, 
   store.exec("INSERT INTO policy_conditions (repository_id, type, ref, raised_at, detail_json) VALUES (?, 'baton.unprotected', '', ?, '{}')", repository, at);
 }
 
-/** Restore the protection table and mark migration 0207 as not yet applied. */
+/** Restore the protection table and mark migration 0208 as not yet applied. */
 export function rewindRunnerDistrust(store: Store): void {
   store.exec('DELETE FROM _baton_migrations WHERE id = ?', DROP_PROTECTION_MIGRATION);
   store.exec(`CREATE TABLE protection_reports (

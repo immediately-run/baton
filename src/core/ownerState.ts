@@ -463,9 +463,10 @@ export class OwnerState {
     if (!b || typeof b !== 'object') throw new BatonError('invalid-params', 'the body is not an owner-state export');
     if (b.format !== OWNER_STATE_FORMAT) throw new BatonError('invalid-params', `the export's format is not ${OWNER_STATE_FORMAT}`);
     const mine = this.rows<{ n: number }>('SELECT COALESCE(MAX(id), 0) AS n FROM _baton_migrations')[0].n;
-    // 0207 removed no exported table; 0206 is its predecessor, whose retired grants and floors
-    // are ignored on import.
-    const legacy = mine === DROP_PROTECTION_MIGRATION && b.schema_version === DROP_PROTECTION_MIGRATION - 1;
+    // 0208 removed no exported table; an export from its predecessor — the highest migration
+    // applied before it, which need not be 0207 — has its retired grants and floors ignored.
+    const before = this.rows<{ n: number | null }>('SELECT MAX(id) AS n FROM _baton_migrations WHERE id < ?', DROP_PROTECTION_MIGRATION)[0].n;
+    const legacy = mine === DROP_PROTECTION_MIGRATION && before != null && b.schema_version === before;
     if (b.schema_version !== mine && !legacy) {
       throw new BatonError('invalid-params', `the export's schema_version ${b.schema_version} is not this Baton's ${mine}`);
     }
