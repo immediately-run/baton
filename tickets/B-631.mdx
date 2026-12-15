@@ -67,7 +67,7 @@ New inputs:
 
 - `.dibber/config.json`'s `dibber` and `spec`. The file becomes a control path (R-BTN-184), so under `paths.control: human` an agent cannot land a change to it, as it cannot to `.baton/baton.json` today; before this ticket it was not one. Only a Dibber version is accepted, and it selects a published package by exact version, never a command. What the sync posts opens or closes only the arena's own notice and claim gate.
 - `Dibber-Client-Versions` on Baton's responses, read by the sync only to decide whether to send `source.dibber`.
-- Pre-existing, unchanged here: `coordinator.next` and `coordinator.status` in the same file are commands Dibber runs, and a branch can change them. Dibber's DIB-46 and Baton's B-637 address it; this ticket does not widen it.
+- Pre-existing, unchanged here: `coordinator.next` and `coordinator.status` in the same file are commands Dibber runs, and a branch can change them. Dibber's DIB-47 and Baton's B-637 address it; this ticket does not widen it.
 
 ### Invariants
 
@@ -77,3 +77,5 @@ New inputs:
 ## Status
 
 _filed 2026-12-15._
+
+_(2026-12-15: Dibber's ticket for trusted coordinator commands is DIB-47; it was filed as DIB-46, which Dibber's main took for another ticket in immediately-run/dibber#56.)_
