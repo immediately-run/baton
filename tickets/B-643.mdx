@@ -6,7 +6,7 @@ owns: {}
 prs: []
 tags: [roadmap-item]
 title: "B-643 — Make B-427's two-gate create-pr course live in one cut: bundle refresh, sync pin and runner re-pin together"
-depends_on: [B-427]
+depends_on: [B-427, B-645]
 project: baton
 repos: [baton]
 description: The live rollout of B-427. The bundle refresh carrying its graph, instructions and launchers, the baton-sync.yml CLI pin and both runners' course pins move together, while no run-tests claim at fixed is running; any one alone strands tickets at fixed or fails merges.
