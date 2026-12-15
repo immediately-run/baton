@@ -30,6 +30,7 @@ export async function syncRoute(core: SyncCore, req: Request, url: URL): Promise
       return json({ ok: true });
     }
     if (req.method === 'GET' && url.pathname === '/v1/sync/head') return json(head(core, (await principal()).repo.id));
+    if (req.method === 'GET' && url.pathname === '/v1/sync/doctor') return json({ repository: (await principal()).repo.id });
     // R-BTN-62: the next number of the repository's counter, before the sync reads anything.
     if (req.method === 'POST' && url.pathname === '/v1/sync/observation') {
       const { repo: { id: repo }, req: signed, issuer } = await principal();
