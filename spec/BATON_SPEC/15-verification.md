@@ -24,7 +24,8 @@ description: "BATON_SPEC — 15. Verification: the harness, scenarios and gates.
 - **R-BTN-30 (scenarios are tested or pending by name).** `status: built B-276` Each `S-BTN-<n>` scenario has a test
   under `test/` that names its id in the filename or a literal test or suite title, or has its own
   `spec/scenarios-pending/S-BTN-<n>.json` file. `npm run check:spec` checks both and
-  refuses a pending entry the default branch (its previous tip on a push to that branch) lacks,
+  refuses a pending entry absent from the topic's merge base with the default branch (the PR
+  event's base in PR CI, or the previous tip on a push to the default branch),
   unless the file contains the id of the open ticket that builds it, as a JSON string (`"B-<n>"`):
   a ticket file in `tickets/`, not `tickets/archive/`, whose status is not `done`, `superseded`
   or `withdrawn`. Only inherited entries may contain `null` instead. So a spec change may add

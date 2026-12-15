@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
+import { checkBaseline } from './lib/check-baseline.mjs';
 import { dialectUses, excess, inventory, sourceUses } from './lib/sql-dialect.mjs';
 
 const root = resolve(import.meta.dirname, '..');
@@ -12,16 +13,7 @@ const path = 'scripts/sql-dialect-allowlist.json';
 
 function baseAllowlist(cwd, env, file = path, allowed = {}) {
   const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 60_000 }).trim();
-  const hasCommit = (ref) => {
-    try { git('rev-parse', '--verify', `${ref}^{commit}`); return true; } catch { return false; }
-  };
-  let base = 'origin/main';
-  if (env.GITHUB_ACTIONS === 'true' && env.GITHUB_EVENT_NAME === 'pull_request') {
-    // Checkout is shallow in PR CI. Fetch the event's exact base, not the moving main tip.
-    base = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, 'utf8')).pull_request?.base?.sha;
-    if (!/^[0-9a-f]{40}$/.test(base ?? '')) throw new Error('Missing pull request base SHA');
-    if (!hasCommit(base)) git('fetch', '--no-tags', '--depth=1', 'origin', base);
-  } else if (!hasCommit(base)) return undefined;
+  const base = checkBaseline(cwd, env);
 
   // Only a successful tree lookup proving the file is absent permits its first introduction.
   if (!git('ls-tree', base, '--', file)) return undefined;
@@ -176,7 +168,7 @@ it('does not transfer an allowance to another file or statement, or allow more c
   expect(excess({}, allowed)).toEqual([]);
 });
 
-it('caps SQL debt at the checked-in allowlist and requires unused entries to be removed', { timeout: 65_000 }, () => {
+it('caps SQL debt at the checked-in allowlist and requires unused entries to be removed', { timeout: 130_000 }, () => {
   const allowed = JSON.parse(readFileSync(resolve(root, path), 'utf8'));
   const { counts, locations } = inventory(root);
   expect(excess(counts, allowed).map((key) => `${locations[key].join(', ')}: ${key}`), 'new SQLite-only SQL').toEqual([]);
@@ -186,7 +178,39 @@ it('caps SQL debt at the checked-in allowlist and requires unused entries to be 
   if (baseline !== undefined) expect(excess(allowed, baseline), 'the allowlist may only shrink').toEqual([]);
 });
 
-it('requires the exact PR base even in a depth-one checkout', () => {
+it('allows inherited SQL allowances lowered on main but rejects a branch increase, even from a shallow clone', () => {
+  const dir = mkdtempSync(resolve(tmpdir(), 'sql-dialect-merge-base-'));
+  const remote = resolve(dir, 'remote');
+  const clone = resolve(dir, 'clone');
+  const file = 'allow.json';
+  const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.test', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8', stdio: 'pipe' }).trim();
+  try {
+    git(dir, 'init', '-qb', 'main', remote);
+    writeFileSync(resolve(remote, file), '{"old":2}');
+    git(remote, 'add', file);
+    git(remote, 'commit', '-qm', 'Original ceiling');
+    git(remote, 'branch', 'topic');
+    writeFileSync(resolve(remote, file), '{"old":1}');
+    git(remote, 'commit', '-qam', 'Lower the ceiling on main');
+    git(remote, 'switch', '-q', 'topic');
+    git(remote, 'commit', '-qm', 'Unrelated branch change', '--allow-empty');
+    git(dir, 'clone', '-q', '--depth=1', '-b', 'topic', `file://${remote}`, clone);
+    expect(git(clone, 'rev-parse', '--is-shallow-repository')).toBe('true');
+
+    const increases = () => {
+      const allowed = JSON.parse(readFileSync(resolve(clone, file), 'utf8'));
+      return excess(allowed, baseAllowlist(clone, {}, file, allowed));
+    };
+    expect(increases()).toEqual([]);
+    writeFileSync(resolve(clone, file), '{"old":3}');
+    git(clone, 'commit', '-qam', 'Raise the ceiling on the topic');
+    expect(increases()).toEqual(['old']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it.each(['pull_request', 'push'])('requires the exact %s event base even in a depth-one checkout', (eventName) => {
   const dir = mkdtempSync(resolve(tmpdir(), 'sql-dialect-base-'));
   const remote = resolve(dir, 'remote');
   const clone = resolve(dir, 'clone');
@@ -194,8 +218,8 @@ it('requires the exact PR base even in a depth-one checkout', () => {
   const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: 'pipe' }).trim();
   const commit = (message) => git(remote, '-c', 'user.name=Test', '-c', 'user.email=test@example.test', 'commit', '--no-gpg-sign', '-qam', message, '--allow-empty');
   const baseline = (sha, allowed) => {
-    writeFileSync(event, JSON.stringify({ pull_request: { base: { sha } } }));
-    return baseAllowlist(clone, { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'pull_request', GITHUB_EVENT_PATH: event }, 'allow.json', allowed);
+    writeFileSync(event, JSON.stringify({ before: sha, pull_request: { base: { sha } } }));
+    return baseAllowlist(clone, { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: eventName, GITHUB_REF: 'refs/heads/main', GITHUB_EVENT_PATH: event }, 'allow.json', allowed);
   };
   try {
     git(dir, 'init', '-qb', 'main', remote);

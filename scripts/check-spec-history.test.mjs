@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { specHistoryWarning } from './check-spec.mjs';
+import { pendingBaseRef } from './spec-ledger.mjs';
 
 describe('spec history advice', () => {
   const part = 'spec/BATON_SPEC/01-example.md';
@@ -41,10 +42,11 @@ describe('spec history advice', () => {
     git('switch', '-q', 'baseline');
     write(history, '# History\n');
     git('commit', '-qam', 'remove old history');
+    git('update-ref', 'refs/remotes/origin/main', 'baseline');
     git('switch', '-q', 'topic');
     write(part, 'New rule.\n');
     git('commit', '-qam', 'change spec only');
-    expect(specHistoryWarning(root, 'baseline')).toMatch(/add no history line/);
+    expect(specHistoryWarning(root, pendingBaseRef(root, {}))).toMatch(/add no history line/);
   });
 
   it('can compare against a previous main tip without known ancestry', () => {
@@ -54,7 +56,7 @@ describe('spec history advice', () => {
     write(history, '# History\nOld amendment.\n');
     git('add', 'spec');
     git('commit', '-qm', 'main push');
-    expect(specHistoryWarning(root, 'baseline', { previousTip: true })).toMatch(/add no history line/);
+    expect(specHistoryWarning(root, 'baseline')).toMatch(/add no history line/);
   });
 
   it('accepts a history addition in the working tree', () => {
