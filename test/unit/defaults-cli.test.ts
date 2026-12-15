@@ -291,7 +291,7 @@ describe('syncMain’s sync key (B-88, R-BTN-93)', () => {
     if (keyDir) rmSync(keyDir, { recursive: true, force: true });
   });
 
-  it('S-BTN-441: the sync course loader warns on a tied to_end without refusing the course', async () => {
+  it('S-BTN-447: the sync course loader warns on a tied to_end without refusing the course', async () => {
     dir = mkdtempSync(join(tmpdir(), 'baton-to-end-'));
     gitInit(dir);
     mkdirSync(join(dir, '.baton/courses/create-pr'), { recursive: true });

@@ -4204,3 +4204,87 @@ session's commands since 00:00 with this log and with GitHub.
   - vltava2's supervisor asked for a hold one second before the merge, fearing a second full suite for #716's hand landing, and withdrew it: bering's landing script reruns only the static checks when the new commits share no file with the PR it lands.
   - What changed in how this session works: it asks both supervisors and waits for an answer before a landing, instead of announcing and merging.
 - **Autonomous handling:** B-607 (one landing at a time).
+
+## 2026-12-15 10:55 — #929 merged by hand: the Spotter experiments deferred, written into the Release 1 scope
+
+- **Host:** none (a cloud session, session_01DYatRj1wrGggu81FfDKmhj, with the owner)
+- **Tickets:** none
+- **Why it was needed:** the owner asked for it ("yes, write the freeze into the scope page"), then said the trial itself should wait ("I want to defer any such experimentation until after release 1"). A docs pull request from a cloud session belongs to no ticket, so no merge leg lands it.
+- **Resolution:**
+  - Both supervisors were asked and agreed. vltava2's reported the owner's "Yes" to restarting without `E2B_LEG_SESSIONS`.
+  - `test` green on head `94fccf273`; the static checks passed on a local merge with `14c5d03f0`; no merge leg on Baton's board.
+  - Merged with the head pinned at 10:55:53 UTC, merge commit `8b1611eb7`.
+  - Not checked, and it should have been: B-425's draft pull request (#927) was in `run-tests` on bering, claimed at 10:39. A draft's `run-tests` fails at its end when `main` has moved, so this merge probably cost that run.
+- **Autonomous handling:** B-607 covers merge legs. Nothing covers a draft's `run-tests`; no ticket yet.
+
+## 2026-12-15 11:12 — #925 merged by hand, at a known cost to B-603's test run
+
+- **Host:** none (the same cloud session); the pull request was bering's supervisor's
+- **Tickets:** B-563, B-45 (edited); B-618, B-619, B-626, B-627 (filed)
+- **Why it was needed:** a tickets-only pull request no merge leg lands. bering's supervisor had held it for the owner, then lifted the hold and asked for it to land before B-587 reached its merge leg: B-626 is the follow-up that leg had declined for lack of.
+- **Resolution:**
+  - The session merged under the scope the owner gave it directly (tickets-only, green test), not on the relayed answer, and told the owner first.
+  - `test` green on head `9c1645f06` (a tickets-only run skips the suite and takes about a minute); the static checks passed on a local merge with `8b1611eb7`; no merge leg on the board.
+  - vltava2's supervisor asked for a 25-minute wait: B-603's draft (#924) was in `run-tests` since 10:56 and would fail at its end if `main` moved. The session landed anyway at 11:12:01 UTC, merge commit `f907f62e4`, because B-587's `run-tests` (claimed 10:38) was due to end near 11:20 and its merge leg would then have run without B-626 on `main`, or been refused by a later landing. B-603 retests.
+- **Autonomous handling:** B-607 for the merge seat. A hand landing that waits for running draft tests, or says what it will cost, has no ticket yet.
+
+## 2026-12-15 11:50 — Factory unstalled, B-42 re-filed, B-38 split and landed, both hosts on #680's CLI and #680 landed
+
+- **Host:** none (a Claude Code cloud session, session_01DYatRhY9zSXP7nhQMBrahN), with bering-1212b and vltava2-1212 acting on the owner's word in their own sessions
+- **Tickets:** B-394, B-534, B-537, B-436, B-444, B-434, B-439, B-548, B-567 (retried); B-42 → B-617 (#349 closed, #919); B-38 (#874, `44cfc77df`); B-477 (#680, `c43854603`); B-69 (#876, open); B-427 (`decide-2` answered); B-632 to B-636 (follow-ups)
+- **Why it was needed:** the owner's answers in this session to the open list: "close #349 and restart B-42", "Split ticket" (B-38), "I approve the check, go ahead" (B-69's `Min-Worker-Version:` trailer), "Please upgrade the CLI on both hosts" (#680), "Answer decide-2 on B-427 with fix-2", and "docs is not longer registered".
+- **What was done:**
+  - **The factory was idle with both runners alive.** Nine `merge` legs (B-394 … B-567) had sat held on `baton.retries` (`non-retryable:blocked`) since 12-09 and 12-10. Each ticket's PR had been merged by the runner identity, so no fact leg took it. The nine filled `merge`'s queue past its `max_queue` of 6, which closed create-pr intake for every implement (R-BTN-79). On the owner's approval, each condition was retried. Merge depth fell to 1, intake reopened, and eight tickets went to `reconcile`, B-434 to `merge`.
+  - **B-42:** #349 was closed with a comment. B-42 was re-filed fresh as B-617 (#919, `6f2df0fec`), and B-42 is `superseded`. The agent's first number came from Dibber's offline scan (B-614) and collided with #918's B-614 to B-616. Baton's coordinator issued 617. From then on every ticket and migration number came from the coordinator: migrations 0205 (B-69) and 0206 (B-38), tickets B-632 to B-636.
+  - **B-38 (#874):** narrowed to what #874 delivers. Each removed part went to the ticket that owns it (B-544, B-447, B-352, B-353, B-356, B-271), and no new ticket was needed. Its migration was renumbered 0195 → 0206. Round 1 of the review asked for changes:
+    - the owner-state import did not validate the new columns, so a bad row passed `/v1/admin/import` and then failed every sync of the arena;
+    - B-447 and B-544 did not record the parts handed to them;
+    - the ruling was not quoted.
+
+    Each was fixed. The column CHECK moved into code. Round 2 approved. CI then refused a raw SQL write in the new S-BTN-50 case (B-279's boundary), so it now uses a named seeder. Merged as `44cfc77df`.
+  - **B-69 (#876):** `main` merged in, migration 0205, and S-BTN-50's rewind fixed. Evidence recorded in its Status:
+    - acp-spotter, fieldhouse and hq sync from baton `d8f10fc04`, which posts `min_runner_version` only (bering's supervisor read the workflow pins);
+    - `docs` is not registered (the owner).
+    - The trailer check lives in docs' CI, which B-595 removes.
+
+    Still open: an administrator's `GET /v1/admin/state` for `legacy_names_at` at or after 2026-12-01T07:46Z. The owner key gets 403. The PR stays a draft until then.
+  - **B-477 (#680):**
+    - Brought up to date twice. Over the conflicts in `stub-runtime.ts` and `course-pr.ts`, `main`'s B-583, B-428 and B-504 behaviour was carried onto #680's typed accessors. That added `ctx:course_sha@1`, `ctx:course@1` and `ctx:graph@1` to the manifest.
+    - Checked before any host moved: `main`'s server accepts the 26 `runner:` names #680's runner declares, and the sync's pinned CLI (`168bb8007`) `validateCourse` accepts #680's `create-pr/course.json`.
+    - An independent review of the delta since the last approval (the owner's 12-13 scope) approved it.
+    - The owner approved `9716d3ee4` in each host's session. Bering moved at 10:29Z (runner 102) and vltava2 at 10:44Z (runner 103), and Baton showed all 26 protocol capabilities on both.
+    - Merged as `c43854603` at 11:23Z. Its deploy was superseded in the queue, and `04ec34d6f`'s deploy carried it at ~11:50Z. Both runners kept claiming legs, and no live runner shows `missing-capability`.
+    - Bering's home checkout needed the branch fetched for the course pin.
+  - **Releases:** the owner approved the `npm` environment. 0.1.14 and 0.1.15 are published.
+- **Autonomous handling:**
+  - A merge leg that merges its PR and then ends `blocked` leaves a phantom merge that holds a queue bound. No ticket yet. B-456 makes a declined merge an owner question, but this case merged.
+  - A runner's start warning lists its protocol capabilities as missing (B-634).
+  - The review follow-ups are B-632 (protocol context coverage), B-633 (fix replay stamp) and B-635 (held positions on insert paths).
+  - The sync allowlist race on push runs is B-636.
+  - Offline ticket numbers can collide. Dibber's `--offline` scan cannot see numbers the coordinator issued to unpushed branches. No ticket yet.
+
+## 2026-12-15 14:08 — B-611's attempts-exhausted hold lifted by hand, and a quiet `main` asked for
+
+- **Host:** none (a cloud session, session_01DYatRj1wrGggu81FfDKmhj, with the owner)
+- **Tickets:** B-611, B-596 (B-610 for the same cause)
+- **Why it was needed:** B-611, which the owner expedited, was held `attempts-exhausted` at `run-tests` from 12:01 UTC. Two of its three runs ended "the default branch moved while testing" (09:22, after this session's own #918 at 09:16; 12:01, after #680 at 11:23 and #928 at 11:36) and one was `lease-lost`. No run failed on the change itself. `main` moved about every 15 to 25 minutes that day, mostly from hand-landed docs and tickets pull requests, and a draft's `run-tests` needs about 40 quiet minutes.
+- **Resolution:**
+  - `retry` on condition 1931 at 14:08 UTC; Baton answered ok and the ticket read `ready`.
+  - B-596 (#926) was held the same way from 13:00 UTC, with the same three endings (two for `main` moving, one `lease-lost`): `retry` on condition 1933 at 14:13 UTC, ok.
+  - Both supervisors were asked to hold hand landings on `main` until about 14:55 UTC; bering's agreed at once. The session held its own #931.
+- **Autonomous handling:** B-360 retries an exhausted hold once after a delay, and B-607 gives merge legs a seat. Nothing stops hand landings from starving a draft's test run; B-619 compares a branch with its merge base in two checks, which is not this. No ticket yet.
+
+## 2026-12-15 14:25 — Diagnosis: `depend` cannot be answered in a Markdown-source arena, so eight dependency questions sit in Needs you
+
+- **Host:** none (a cloud session, session_01DYatRj1wrGggu81FfDKmhj, at the owner's request)
+- **Tickets:** B-528, B-544, B-554, B-560, B-571, B-447, B-420, B-178 (conditions 1824, 1570, 1588, 1623, 1644, 1826, 1841, 1848)
+- **Why it was needed:** at 08:07 UTC the session answered `depend` on these eight `baton.dependency` conditions, each on a ticket whose `depends_on` on `main` names the target, and Baton refused all eight with `409 land and sync <id> in depends_on before answering depend` ([lessons, 2026-12-15](lessons.mdx)). The owner asked why, how to unblock the tickets, and how such an entry should be shown.
+- **Resolution (a diagnosis; nothing was changed on Baton):**
+  - **Cause.** Two changes disagree. B-442 (2026-12-02) made `Conditions.resolve` (`src/core/conditions.ts`) accept `depend` only when the ticket row's stored `depends_on` names the condition's target. B-436 (2026-12-08) made the sync of a Markdown source carry every `depends_on` as a `depends_at` entry at the course's start leg and post `depends_on: []` (`src/defaults/sync.ts`, the `scopedDependencies` lines). Since then the stored `depends_on` is always empty in such an arena, so `depend` is refused whatever the ticket file says. The oldest of the eight conditions dates from 2026-12-09.
+  - **Confirmed.** A throwaway copy of S-BTN-309's B-442 test that posts what the real sync posts (`depends_on: []` with the `depends_at` entry) fails on both hosts with the same refusal. The committed test passes only because it posts `depends_on` and `depends_at` together, which the sync never does. The probe file was deleted.
+  - **The tickets are not stuck by this.** Each already waits on its prerequisite through `depends_at` (Baton shows the target under `waits_on`), and an open dependency condition closes by itself when its target ends (`settleDependencies`, S-BTN-394). The unanswerable question costs a Needs-you entry, not progress. What does hold some of them is the prerequisite itself: B-189 is held `contract-input` (B-560, and through it B-447, wait on it) and B-524 waits on B-456, which the owner holds, and on B-599.
+  - **Do not answer them another way.** `go-on` starts the work without the prerequisite and `park` adds a hold someone must lift later.
+- **Autonomous handling:** no ticket yet. Three changes would remove the class:
+  - `depend` accepts a `depends_at` entry naming the target, and the B-442 test posts what the sync posts.
+  - When a sync brings a declaration naming an open dependency condition's target, Baton closes the condition as answered by that declaration, with the commit that brought it. The owner then merges the ticket change once and is not asked a second time.
+  - Needs you separates an entry that needs a choice from one that will close by itself: a dependency question whose ticket already declares the target reads "waiting on B-n", with no options. B-544 (one entry, one answer verb) is the nearest ticket and is itself one of the eight.

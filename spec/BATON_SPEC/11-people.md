@@ -325,7 +325,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `ticket route <ticket> <leg> \| --clear` | queues or clears a leg (proposed: [data model and API](../proposals/data-model-and-api.md#other-reads-and-owner-routes)) | R-BTN-83 |
   | `ticket adopt <ticket> [--at <station>] [--next <leg>] [--ran <leg>,…]` | places a ticket on its course (proposed: [ticket adopt](../proposals/ticket-adopt.md)) | R-BTN-39 |
   | `ticket resolve <ticket> <restart> [--condition <id>]` | resolves a condition | R-BTN-163 |
-  | `tickets next <kind>`, `tickets status --coordinator`, `tickets check [<id> --claimable]`, `tickets filing-order [<parent>]`, `request "<one sentence>" --course <course>` | the default git ticket source: allocate ids, read coordinated status, check tickets, compute filing order or file a course request | R-BTN-74, R-BTN-199, R-BTN-131 |
+  | `tickets next <kind>`, `tickets status --coordinator`, `tickets check [<id> --claimable]`, `tickets filing-order [<parent>]`, `request "<one sentence>" --course <course>` | the default git ticket source: allocate ids, read coordinated status, check tickets, compute filing order or file a course request | R-BTN-74, R-BTN-199, R-BTN-131, R-BTN-376 |
   | `tickets order [<repository>]` | ticket order for one arena | R-BTN-45, R-BTN-61 |
   | `tickets order --ready --runner-state <file>` | ready offers across the runner's arenas; uses the runner's private state file | R-BTN-45, R-BTN-61 |
   | `queue` | local: the runner host's work queue | R-BTN-202 |
@@ -391,7 +391,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `admin instance add <name> --serves <resource,…> [--repositories <repository,…>]` | registers or updates an instance | R-BTN-76 |
   | `admin resource set <instance> (--available \| --unavailable [--until <ISO>]) [--valid-for-s <duration>] [--detail <file-or-json>]` | posts an administrator's availability reading | R-BTN-76 |
   | `admin capacity set <capability> <n> \| --clear`, `admin capacity list` | sets or reads capability capacities | R-BTN-178 |
-  | `admin settings set [--link-hosts …] [--session-hosts …] [--recommended-client <version>]` | the instance settings | R-BTN-112, R-BTN-113, R-BTN-197 |
+  | `admin settings set [--link-hosts …] [--session-hosts …] [--recommended-client <version>] [--recommended-dibber <version>]` | the instance settings | R-BTN-112, R-BTN-113, R-BTN-197, R-BTN-376 |
   | `admin freeze`, `admin unfreeze`, `admin seal`, `admin export [--with-history]`, `admin import <file>` | freeze, seal, export, import | R-BTN-88 |
   | `admin state` | the state in one request | R-BTN-57, R-BTN-179 |
   | `admin open` | an administrator's dashboard sign-in | R-BTN-155 |
@@ -412,7 +412,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   - **Below `min` is one refusal.** A request from a client below `min` is answered
     `client-too-old` (§14), naming the client's version, `min` and `recommended`, before its
     signature is checked and before anything is read or written. No other answer depends on
-    the client's version.
+    the `Baton-Client` version; the Dibber behind a coordinator command has its own (R-BTN-376).
   - **`min` rises only after notice.** A change that raises `min` to a version lands only once
     `recommended` has been that version or higher on the deployment for at least 14 days.
   - **Below `recommended` is a warning.** The CLI prints `baton: this CLI is <version>; Baton
@@ -424,6 +424,59 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     takes no claim, logs the refusal with the versions, and exits non-zero; a claim it held
     ends as its lease lapses (R-BTN-9). No client installs, fetches or switches its version on
     Baton's answer, and the header carries version numbers only (R-BTN-107).
+
+- **R-BTN-376 (Baton states the Dibber versions it serves).** `status: specified B-629 B-630 B-631`
+  The Dibber that files tickets under Baton's coordinator (R-BTN-199) is held to a floor and a
+  recommendation of its own, as R-BTN-197 holds the CLI. The floor protects arenas from a Dibber
+  Baton no longer serves; it is not a control, since a caller can name any version.
+  - **The versions.** A **Dibber version** is `MAJOR.MINOR.PATCH`, each part at most 9 digits
+    with no leading zero, with an optional `-<prerelease>` of at most 32 characters, dot-separated
+    identifiers of `[0-9A-Za-z-]` as semver says, and no build metadata. A **format version**, a
+    store's `spec` or a reader's `reads`, is `MAJOR.MINOR`, each part at most 9 digits with no
+    leading zero. Dibber versions compare by semver precedence, as R-BTN-197's do, so `0.8.0-rc.1` is
+    below `0.8.0`.
+  - **Who is asking.** The CLI, run with `--coordinator`, sends `Dibber-Client: dibber/<version>`
+    on each request it makes, from `DIBBER_CLIENT`, which Dibber sets from DIB-45 on: its value,
+    any `+<build>` dropped first, when it is then that form with a Dibber version, else
+    `Dibber-Client: dibber/0.0.0`, since a Dibber that sets none predates this rule. Without
+    `--coordinator` the CLI sends none. Baton reads a value over 80 characters, or not of that
+    form, as version `0.0.0`.
+  - **Baton says what it serves.** Every response under `/v1`, a refusal included, carries
+    `Dibber-Client-Versions: min=<version>, recommended=<version>`. `min` is a constant in
+    Baton's code. `recommended` is at or above `min`; the code sets its default and an
+    administrator may raise it (`admin settings set --recommended-dibber`), never below that
+    default.
+  - **Below `min`, a coordinator `next` is refused.** A `next` (R-BTN-199) of a `ticket-<prefix>`
+    kind whose `Dibber-Client` is below `min` is answered `dibber-too-old` (§14), naming the
+    Dibber's version, `min` and `recommended`, once the caller may take a number and before one
+    is taken or recorded. No other route or kind reads `Dibber-Client`, and a request without it
+    is not judged by it: a CLI too old to send it is R-BTN-197's to refuse, so this floor reaches
+    an arena once its `coordinator.next` runs a CLI that sends it.
+  - **Below `min`, an arena is offered no claim.** While the arena's last accepted
+    `source.dibber` (§4.4) names a pin below `min`, the claim gate `dibber` (§6.6) refuses every
+    claim in the arena, a session claim included: every agent leg is handed the pin (R-BTN-74),
+    and the gate is arena-wide on purpose, one answer for one configuration fault. It judges
+    claims, not advances, so a claim already held finishes its legs. No ticket is held and no
+    leg is ended: the next accepted post whose pin is at or above `min` lifts the gate. A host's
+    `BATON_DIBBER` does not lift it. An arena with no pin, or that has never posted
+    `source.dibber`, is not judged; its legs run the runner release's own Dibber.
+  - **`min` rises only after notice, and only over every arena.** Raising `min` stops every arena
+    below it, so a change that raises `min` to a version lands only once `recommended` has been
+    that version or higher on the deployment for at least 14 days and `admin tenant`'s
+    `stale_dibber` (below) is empty. Raising it is the owner's change, never a leg's.
+  - **Below `recommended` is a notice.** While the arena's last accepted `source.dibber` names a
+    pin below `recommended` or `min`, or a store `spec` of a newer minor than its `reads`, the
+    arena has one `baton.dibber` notice (R-BTN-163). Its `detail` names those versions, which
+    count as identifiers there, and says whether the claim gate holds. Baton evaluates it on each
+    accepted post and each change to `recommended`; a deploy that changes the code's values takes
+    effect at each arena's next accepted post. It closes when none holds. `admin tenant`'s
+    diagnostics list, as `stale_dibber`, each registered arena that has never posted
+    `source.dibber`, whose last one names no pin, or whose pin is below `recommended`, so `min`
+    rises only once every arena pins a Dibber at or above it. `tickets status --coordinator` hands Dibber the
+    values (R-BTN-74).
+  - **No client updates itself.** Neither Baton nor its CLI installs, fetches or switches a
+    Dibber on Baton's answer, and the header carries version numbers only (R-BTN-107). An arena
+    moves its pin by a change to `.dibber/config.json` (R-BTN-74).
 
 - **R-BTN-130 (MCP and delegated keys).** `status: specified B-423 B-331 B-73 B-485` Baton serves no MCP endpoint and registers no
   delegated key (B-423, B-124). What a delegated key may do is R-BTN-186's. The design of

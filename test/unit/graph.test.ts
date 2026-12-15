@@ -12,7 +12,7 @@ const file = (legs: Record<string, unknown>, extra: Record<string, unknown> = {}
   legs, ...extra,
 });
 
-describe('S-BTN-441: graphOf counts runner routes before falling back to the full graph', () => {
+describe('S-BTN-447: graphOf counts runner routes before falling back to the full graph', () => {
   it('keeps the previous distances when only a by-hand leg can reach an end', () => {
     const course = file({ work: { from: ['a'], to: 'c' }, finish: { from: ['c'], to: 'b', arrives: { fact: 'pr-merged' } } },
       { stations: { a: {}, b: {}, c: {} } });
