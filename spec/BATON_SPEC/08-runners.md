@@ -480,7 +480,13 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     capability name. The runner re-reads `provides` on each signal, not only at load, and withdraws or declares
     the need as R-BTN-72 says. A leg in flight on the name ends `released:blocked` on that
     capability (R-BTN-126), an end the executor itself makes, since the runner has no check for
-    a name its executor provides.
+    a name its executor provides during a leg.
+  - **Operator preflight (B-370).** `baton doctor --role runner` checks the pinned executor and
+    the arena's grant without a heartbeat or claim. An executor may supply
+    `checkProvides(name, signal)` for an exact name it provides, returning pass, fail or no
+    result. Otherwise the CLI may use its authentication or placement probe for the corresponding
+    name. A non-executor capability uses its host check (R-BTN-121) when configured. A name with
+    no applicable check is `unchecked`. Preflight changes no grants and follows R-BTN-144.
   - **The source is the runner host's choice**: `runner.json` `executor`, or `baton runner start
     --executor <source>`, never a repository file.
     On a digest mismatch the refusal gives the replacement pin command. It also names the
