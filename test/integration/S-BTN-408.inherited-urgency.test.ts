@@ -13,7 +13,7 @@
 //      40 targets runs at most two with an expedite place; R-BTN-61's merge and R-BTN-79's closed
 //      intake read it.
 import { beforeEach, describe, expect, it } from 'vitest';
-import { adminSession, course, cutover, Git, keyCall, rows, sessionCall, setAdminKeys, setClock } from '../helpers';
+import { adminSession, course, cutover, Git, keyCall, rows, sessionCall, setAdminKeys, setClock, withCore } from '../helpers';
 import { grantedRunner, signed, type FleetRunner } from '../lib/fleet';
 import type { Json } from '../lib/needsYouFixture';
 import { rebuildReadyTickets } from '../lib/readyRebuild';
@@ -254,6 +254,34 @@ describe('S-BTN-408 a dependency target takes its waiting tickets’ urgency', (
     const all = (await w.call('/v1/runner/recommendations?all=1')).json.recommendations as Json[];
     expect(all.map((r) => r.ticket_id)).toEqual(['Q', ...targets].map((id) => `docs:${id}`));
     expect(all.slice(1).every((r) => r.flags.includes('expedite-bound'))).toBe(true);
+  });
+
+  it('an unrelated inherited expedite does not reorder unranked and maximum-rank tickets across full-lane pages', async () => {
+    const pad = Array.from({ length: 49 }, (_, i) => `P${i + 10}`);
+    const git = new Git().add('Early', { rank: null }).add('E1', { expedite: true }).add('E2', { expedite: true });
+    for (const [rank, id] of pad.entries()) git.add(id, { rank });
+    const w = await start(git);
+    await claim(await grantedRunner(owner, 'docs', 'one', []), 'E1');
+    await claim(await grantedRunner(owner, 'docs', 'two', []), 'E2');
+    await setClock(T0 + 1_000);
+    git.add('Later', { rank: Number.MAX_SAFE_INTEGER }).add('Target', { rank: null });
+    expect((await git.post()).status).toBe(200);
+
+    const all = async () => (await w.call('/v1/runner/recommendations?all=1')).json.recommendations as Json[];
+    const ids = (recs: Json[]) => recs.map((r) => r.ticket_id);
+    const expected = [...pad, 'Early', 'Later', 'Target'].map((id) => `docs:${id}`);
+    expect(ids(await all())).toEqual(expected);
+
+    git.add('Waiter', { rank: null, expedite: true, ...waitsOn('Target') });
+    expect((await git.post()).status).toBe(200);
+    expect(ids(await recommended(w))).toEqual(expected.slice(0, 50));
+    const inherited = await all();
+    expect(ids(inherited)).toEqual(expected);
+    expect(inherited.at(-1)?.flags).toEqual(['expedite-bound']);
+
+    await withCore((c) => { c.claims.reference = true; });
+    try { expect(ids(await recommended(w))).toEqual(expected.slice(0, 50)); }
+    finally { await withCore((c) => { c.claims.reference = false; }); }
   });
 
   it('R-BTN-61’s merge puts an own expedite before an inherited one across courses; closed intake still offers an inheriting target', async () => {

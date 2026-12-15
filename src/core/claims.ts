@@ -207,9 +207,16 @@ type CandidateKey = [number, number, number, number, number, string];
 type CandidatePage = { cursor: CandidateKey; count: number };
 type PackedCandidate = { row: Candidate; key: CandidateKey; retryAfter: number | null };
 
-/** The ready_tickets_order index key within a group, including SQLite's null sentinels. */
+// Number.MAX_SAFE_INTEGER as a static SQL literal and the ordinary merge sentinel.
+const UNRANKED_ORDINARY_SQL = '9007199254740991';
+const UNRANKED_ORDINARY = Number(UNRANKED_ORDINARY_SQL);
+
+/** The SQL page order within a group. Ordinary pages use the merge comparator's null
+ *  sentinels, not the index's; the expedite and null-rank slots are unused there. */
 function candidateKey(c: Candidate): CandidateKey {
-  return [c.ordinary ? 0 : -c.expedite, c.to_end, Number(c.rank == null), c.rank ?? 0, c.ready_since ?? -1, c.id];
+  return c.ordinary
+    ? [0, c.to_end, 0, c.rank ?? UNRANKED_ORDINARY, c.ready_since ?? 0, c.id]
+    : [-c.expedite, c.to_end, Number(c.rank == null), c.rank ?? 0, c.ready_since ?? -1, c.id];
 }
 
 function compareCandidateKeys(a: CandidateKey, b: CandidateKey): number {
@@ -242,7 +249,7 @@ interface ClaimPrefix {
 
 /** Within a group, a full expedite lane merges the two runs in ordinary order. */
 function ordinaryOrder(a: Candidate, b: Candidate): number {
-  return a.to_end - b.to_end || (a.rank ?? Number.MAX_SAFE_INTEGER) - (b.rank ?? Number.MAX_SAFE_INTEGER)
+  return a.to_end - b.to_end || (a.rank ?? UNRANKED_ORDINARY) - (b.rank ?? UNRANKED_ORDINARY)
     || (a.ready_since ?? 0) - (b.ready_since ?? 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
 
@@ -891,17 +898,18 @@ export class Claims {
   private referenceCandidates(w: RunnerFacts, page = 0, rule9 = true, only?: readonly string[], repository?: string, full = false): Candidate[] {
     const ordinary = `(:full = 1 AND EXISTS (SELECT 1 FROM inherited_urgency u CROSS JOIN tickets t ON t.id = u.ticket_id
       WHERE t.repository_id = w.repository_id AND t.course_id = w.course_id))`;
+    const rank = 'CASE WHEN xu.rank IS NOT NULL AND (w.rank IS NULL OR xu.rank < w.rank) THEN xu.rank ELSE w.rank END';
     const rows = this.named<Candidate>(
       `SELECT id, repository_id, course_id, weight, expedite, ordinary, to_end, rank, ready_since, n FROM (
          SELECT w.id, w.repository_id, w.course_id, p.weight, s.to_end, a.ready_since, ${ordinary} AS ordinary,
-                CASE WHEN xu.rank IS NOT NULL AND (w.rank IS NULL OR xu.rank < w.rank) THEN xu.rank ELSE w.rank END AS rank,
+                ${rank} AS rank,
                 CASE WHEN COALESCE(xo.expedite, 0) > 0 OR w.expedite > 0 THEN 2 WHEN xu.expedite_from IS NOT NULL THEN 1 ELSE 0 END AS expedite,
                 ROW_NUMBER() OVER (PARTITION BY w.repository_id, w.course_id
                                    ORDER BY CASE WHEN ${ordinary} THEN 0 WHEN COALESCE(xo.expedite, 0) > 0 OR w.expedite > 0 THEN 2 WHEN xu.expedite_from IS NOT NULL THEN 1 ELSE 0 END DESC,
                                             s.to_end,
-                                            CASE WHEN xu.rank IS NOT NULL AND (w.rank IS NULL OR xu.rank < w.rank) THEN xu.rank ELSE w.rank END IS NULL,
-                                            CASE WHEN xu.rank IS NOT NULL AND (w.rank IS NULL OR xu.rank < w.rank) THEN xu.rank ELSE w.rank END,
-                                            a.ready_since, w.id) AS n
+                                            CASE WHEN ${ordinary} THEN 0 ELSE ${rank} IS NULL END,
+                                            COALESCE(${rank}, CASE WHEN ${ordinary} THEN ${UNRANKED_ORDINARY_SQL} END),
+                                            CASE WHEN ${ordinary} THEN COALESCE(a.ready_since, 0) ELSE a.ready_since END, w.id) AS n
          FROM tickets w
          JOIN repositories p ON p.id = w.repository_id
          JOIN ticket_stations s ON s.ticket_id = w.id
@@ -1046,8 +1054,8 @@ export class Claims {
       const ownOrder = '-q.expedite, q.to_end, q.rank IS NULL, COALESCE(q.rank, 0), COALESCE(q.ready_since, -1), q.ticket_id';
       const expedite = 'CASE WHEN q.expedite > 0 THEN 2 WHEN u.expedite_from IS NOT NULL THEN 1 ELSE 0 END';
       const rank = 'COALESCE(u.rank, q.rank)';
-      const effectiveOrder = `q.to_end, ${rank} IS NULL, COALESCE(${rank}, 0), COALESCE(q.ready_since, -1), q.ticket_id`;
-      const inheritedOrder = `-(${expedite}), ${effectiveOrder}`;
+      const ordinaryKeys = `q.to_end, COALESCE(${rank}, ${UNRANKED_ORDINARY_SQL}), COALESCE(q.ready_since, 0), q.ticket_id`;
+      const inheritedOrder = `-(${expedite}), q.to_end, ${rank} IS NULL, COALESCE(${rank}, 0), COALESCE(q.ready_since, -1), q.ticket_id`;
       // Only groups with inheritance sort joined keys; all others keep the index walk.
       const ordinary = !!g.inherits && full;
       const sql = ordinary
@@ -1055,8 +1063,8 @@ export class Claims {
                   q.to_end, ${rank} AS rank, q.ready_since
            FROM ready_tickets q INDEXED BY ready_tickets_order
            LEFT JOIN inherited_urgency u ON u.ticket_id = q.ticket_id
-           ${eligible} ${cursor ? `AND (${effectiveOrder}) > (?, ?, ?, ?, ?)` : ''}
-           ORDER BY ${effectiveOrder} ${limit}`
+           ${eligible} ${cursor ? `AND (${ordinaryKeys}) > (?, ?, ?, ?)` : ''}
+           ORDER BY ${ordinaryKeys} ${limit}`
         : g.inherits
         ? `SELECT q.ticket_id AS id, q.repository_id, q.course_id, ${expedite} AS expedite,
                   q.to_end, ${rank} AS rank, q.ready_since
@@ -1071,7 +1079,7 @@ export class Claims {
            ${eligible} ${skip ? 'AND -q.expedite = 0' : ''}
            ${cursor ? `AND (${ownOrder}) > (?, ?, ?, ?, ?, ?)` : ''}
            ORDER BY ${ownOrder} ${limit}`;
-      const tail = cursor && (ordinary ? cursor.slice(1) : g.inherits ? cursor : [cursor[0] / 2, ...cursor.slice(1)]);
+      const tail = cursor && (ordinary ? [cursor[1], ...cursor.slice(3)] : g.inherits ? cursor : [cursor[0] / 2, ...cursor.slice(1)]);
       const result = this.rows<Omit<Candidate, 'n' | 'r9' | 'weight'>>(sql,
         g.repository_id, g.course_id, g.observation, this.c.now(),
         JSON.stringify(filters.allowed), filters.caps, w.id, ...(tail ?? []), size, ...(offset ? [page * size] : []));
@@ -1181,7 +1189,7 @@ export class Claims {
       // make the group's result, even if a later page contributes better ordinary rows.
       // Legacy sorting ties a missing rank with MAX_SAFE_INTEGER, while SQL puts nulls
       // last. Leave that rare case on the original per-run gating path.
-      const sortedPage = sortedPages && !read.some((r) => r.rank === Number.MAX_SAFE_INTEGER);
+      const sortedPage = sortedPages && !read.some((r) => !r.ordinary && r.rank === UNRANKED_ORDINARY);
       const tails = new Map<string, Candidate>();
       if (probe) {
         for (const r of read) if (r.r9) tails.set(`${r.repository_id}\u0000${r.course_id}`, r);
