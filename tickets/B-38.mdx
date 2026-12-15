@@ -1,16 +1,16 @@
 ---
-title: "B-38 — Baton positions held by Baton: the holder's provisional queued leg, the owner's re-route, held positions by kind and the route:<leg> restart (R-BTN-83, from R3-1257)"
+title: "B-38 — Baton-held positions: the `baton` override a person's leg a finishing advance queues holds, kept through renames, in history and the owner-state export (R-BTN-83, from R3-1257)"
 id: B-38
 project: baton
 status: available
-updated: 2026-12-08
+updated: 2026-12-15
 repos:
   - baton
 tags:
   - roadmap-item
 order: 1091
 tier: critical
-description: "The holder's (reached, next) stored as a provisional queued leg that the next snapshot confirms or replaces (position-replaced); the owner's re-route held in ticket_overrides with its override_kind, so the retry, choice, timer, cancel and outbox overrides reuse it (route-overridden); baton.retries' route:<leg> restart through baton owner resolve; the runner suspending on a bad pair, with the model; S-BTN-47's positions and re-route half, G-BTN-73, G-BTN-75. Requires: none."
+description: "A finishing advance that queues a person's leg records a `baton` held position in ticket_overrides (route_station, route_leg, override_kind `baton` or `owner`), carried through course renames and cleared when that station or queued leg is consumed without lifting other overrides; the kind is on the leg-finished history row and the pair in the owner-state export. Split 2026-12-15: the owner's re-route and route:<leg> restart went to B-544, writing the owner kind to B-447, the runner's next to B-353. Requires: none."
 topics:
   - baton
 owns: {}
@@ -21,12 +21,43 @@ depends_on:
 ---
 
 **Brief:** continues R3-1257 (split 2026-10-19). The owner, 2026-10-15: a leg's completion always names a (station, next leg) pair, and Baton keeps it until git confirms it.
-**Spec:** [BATON_SPEC §5.3](../spec/BATON_SPEC/05-courses.md#sec-5-3) [R-BTN-83](../spec/BATON_SPEC/05-courses.md#sec-5-3) (the pair, git first, the provisional queued leg, held positions and their kinds, the owner's re-route), [§4.7](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-7) [R-BTN-85](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-7) (`position-replaced`, `route-overridden`), [§7.3](../spec/BATON_SPEC/07-conditions.md#sec-7-3) [R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3) (`baton owner resolve <ticket> route:<leg>` on `baton.retries`), [§8.3](../spec/BATON_SPEC/08-runners.md#sec-8-3) [R-BTN-72](../spec/BATON_SPEC/08-runners.md#sec-8-3) (the runner suspends at the leg's `from` on a bad pair), [§13.6](../spec/BATON_SPEC/13-data-model.md#sec-13-6) (`ticket_overrides.route_leg`, `route_station`, `override_kind`); [§15](../spec/BATON_SPEC/15-verification.md#sec-15) [S-BTN-47](../spec/BATON_SPEC/15-verification.md#scenarios)'s positions and re-route half, [G-BTN-73](../spec/BATON_SPEC/15-verification.md#gates), [G-BTN-75](../spec/BATON_SPEC/15-verification.md#gates).
-**Depends on:** R3-1254. Its status lists "the holder's reported `next` ([R-BTN-83](../spec/BATON_SPEC/05-courses.md#sec-5-3))" as model work still to do. A provisional queued leg and an owner's re-route both change which leg a claim is offered, and the model's `claim` offers `st.queued` alone. Built before the model covers them, every scenario trace that ends a leg or re-routes would be rejected by `npm run traces`, and [R-BTN-68](../spec/BATON_SPEC/15-verification.md#sec-15) asks the code and the model to change together.
+**Spec:** [BATON_SPEC §5.3](../spec/BATON_SPEC/05-courses.md#sec-5-3) [R-BTN-83](../spec/BATON_SPEC/05-courses.md#sec-5-3) (held positions and their kinds; the `baton` override a person's leg queued by a finishing advance holds), [R-BTN-116](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4) (the person's leg a finishing `advance` queues), [§5.7](../spec/BATON_SPEC/05-courses.md#sec-5-7) [R-BTN-64](../spec/BATON_SPEC/05-courses.md#sec-5-7) (renames carry the position), [§4.7](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-7) [R-BTN-85](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-7) (what Baton owns is never a discrepancy), [§4.8](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-8) [R-BTN-88](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-8) (the owner-state export), [§13.6](../spec/BATON_SPEC/13-data-model.md#sec-13-6) (`ticket_overrides.route_leg`, `route_station`, `override_kind`); [§15](../spec/BATON_SPEC/15-verification.md#sec-15) [S-BTN-47](../spec/BATON_SPEC/15-verification.md#scenarios)'s positions cases, [S-BTN-389](../spec/BATON_SPEC/15-verification.md#scenarios), [G-BTN-73](../spec/BATON_SPEC/15-verification.md#gates), [G-BTN-75](../spec/BATON_SPEC/15-verification.md#gates).
+**Depends on:** R3-1254
+
+**Split on the owner's ruling, 2026-12-15:** this ticket is narrowed to what [#874](https://github.com/immediately-run/baton/pull/874) delivers, the storage, history and export of Baton-held positions. The removed parts went as follows:
+- The owner's re-route (`ticket route`, the old item 2, `re-routed` and `route-overridden`) goes to [B-544](B-544.mdx) item 4: the route is not built, and a ticket with nothing selectable gets its one "what next?" entry. So do S-BTN-47's "an owner's route holds until the station changes", G-BTN-73 and G-BTN-75 for re-routes, and the re-route's `test/unit/queues.test.ts` membership case.
+- The `route:<leg>` restart of `baton.retries` (the old item 4) goes to [B-544](B-544.mdx) items 3 and 4: Baton's suspending conditions become one stop offering `go-on`, and the route is not built.
+- Writing the `owner` kind goes to [B-447](B-447.mdx): with the route struck, its only writer is `baton ticket adopt --next`, which queues `next_source: owner` (the ticket-adopt proposal). This ticket's schema already admits the kind.
+- The runner (the old item 5): suspending at the leg's `from` on a `reached` that is not an outcome of the leg is already on main (`decide()` in `src/runner/protocol.ts`). Ignoring and logging a `next` that is not a person's leg goes to [B-353](B-353.mdx) item 6, and retiring the `next_source` values that `next` feeds goes to [B-356](B-356.mdx) item 3.
+- S-BTN-47's "an `advance` into a leg no verdict selected is refused `not-selected`" goes to [B-352](B-352.mdx) item 13.
+- The model (the old item 6) and "traces included" were retired by [B-271](B-271.mdx): `model/` and the trace check are gone from main.
+- The holder's provisional queued leg (the old item 1, `position-replaced`) is not built. No result's `next` is kept for a snapshot to confirm, since B-120 and B-521 built the record it would have changed.
+
+**Not needed:** B-352 — the held pair is written for the person's leg a finishing advance queues, which takes no verdict; selection verdicts and wants are not read or written here.
+**Not needed:** B-353 — no runner code changes; the runner's `next` handling went to B-353 itself in the split above.
+**Not needed:** B-356 — the held pair keeps `next_source: baton`, which B-356 keeps; nothing here reads readiness or the holder's `next`.
+**Not needed:** B-522 — the person's leg a claim's end queues is another Baton transition; this slice holds only the one a finishing advance queues, built by B-521.
+**Not needed:** B-523 — `error.needs-person` routing is not touched.
+**Not needed:** B-564 — `hitl` and `suspend_output` are not touched.
+**Not needed:** B-57 — no Needs-you condition is raised or listed.
+**Not needed:** B-195 — no condition read changes.
+**Not needed:** B-524 — posted owner decisions are not touched.
+**Not needed:** B-543 — the held pair leaves expedite and rank as they are, and a test asserts the expedite survives.
+**Not needed:** B-487 — nothing is notified.
+**Not needed:** B-65 — no `cancel` or `cancelling` kind: `override_kind` is `baton` or `owner` alone; R-BTN-168 is cited only in a history note.
+**Not needed:** B-23 — leg logs are not touched.
+**Not needed:** B-355 — no selection is explained or replayed.
+**Not needed:** B-330 — operator work is not touched.
+**Not needed:** B-332 — join requests are not touched.
+**Not needed:** B-354 — no requirement matching changes.
+**Not needed:** B-47 — the runner's channel is not touched.
+**Not needed:** B-552 — bars are not touched.
+**Not needed:** B-559 — the held pair survives syncs as they run today; dispatch and wants are not touched.
+**Not needed:** B-582 — claim ceilings are not touched.
 
 ### Requires
 
-- none — every case runs in the integration harness, plus the model change R3-1254 makes.
+- none: every case runs in the integration harness.
 
 ### What R3-1257 already delivered
 
@@ -35,22 +66,22 @@ depends_on:
 
 ### What to build
 
-1. **The holder's `next`.** The only next leg a finishing result may name is a person's leg leaving `reached` (R-BTN-83, R-BTN-116), which Baton queues in the transaction that accepts the arrival, `next_source: baton` (B-521 builds it). No other `next` is stored, so no provisional queued leg is kept for a snapshot to confirm or replace.
-2. ~~**The owner's re-route.** `POST /v1/owner/{repository}/tickets/{ticket}/route {leg}` and `baton owner route`: a leg leaving the ticket's station, stored in `ticket_overrides.route_leg` and `route_station` (item 3's migration). It wins over the posted pair until the station changes. The snapshot or advance that moves the ticket clears it and logs `route-overridden`. History row `re-routed`.~~
-3. **Held positions by kind (R-BTN-83).** The new migration that adds `route_leg` and `route_station` also adds `ticket_overrides.override_kind` (`route`, `choice`, `timer`, `retry`, `cancel` or `outbox`, §13.6) and widens `ticket_stations.next_source` past `0013_stations.sql`'s four values; the queued leg an override holds carries its kind as `next_source`. This ticket writes only `route`. One write-and-clear path in `src/core/` serves every kind, so B-11 (`retry`), B-63 (`choice`), B-61 (`timer`), B-65 (`cancel`) and B-64 (`outbox`) add a kind, not a mechanism. Every held position is in the ticket's history and the owner-state export (R-BTN-88).
-4. **The `route:<leg>` restart of `baton.retries`** (R-BTN-163): re-routes to a leg leaving the station and clears the hold. Whichever of this ticket and B-56 lands second wires it: before B-56, `route` with a `leg` on R3-1257's `resolve` of a `baton:retries` decision; after it, `baton owner resolve <ticket> route:<leg>`.
-5. **The runner:** a leg result whose `reached` is not an outcome of the leg suspends at the leg's `from` before Baton is called; a `next` that is not a person's leg leaving `reached` is ignored and logged (R-BTN-72).
-6. **The model:** the same in `model/baton.qnt`, with `@impl`/`@model` links.
+1. **The held position's store.** A new migration adds `ticket_overrides.route_leg`, `route_station` and `override_kind` (`baton` or `owner`, §13.6). A CHECK keeps the three columns all set or all null. A trigger clears them when the ticket's station or queued leg moves off the held pair, leaving expedite, holds and retry data in place.
+2. **One write path.** `holdPosition` in `src/core/` writes a held pair of either kind in the caller's transaction. Later writers (B-447's `owner`) reuse it rather than adding a mechanism.
+3. **The `baton` kind.** A finishing `advance` that queues a person's leg (R-BTN-116, `next_source: baton`) records the held pair in the transaction that accepts the arrival. Repeated syncs keep it, and an arrival or answer that consumes that queue or leaves that station clears it.
+4. **Renames** (R-BTN-64): a station or leg rename translates the held pair before it moves the canonical position, so the trigger does not clear it.
+5. **Seen and exported:** the `leg-finished` history row names `override_kind`, and the owner-state export carries the held pair (R-BTN-88). The rule text lands in R-BTN-83's section.
 
 ### Tests
 
-- S-BTN-47's positions ~~and re-route~~ cases, on both hosts.
-- `positions.test.ts`: ~~re-route and its clearing, and~~ `override_kind` written and cleared with the station change.
+- `S-BTN-389.owner-question-routing.test.ts`: the stored kind, the history row, consumption at the same station, clearing on a station change, a preserved expedite, and the held pair in the sealed export, on both hosts.
+- `positions.test.ts`: the kind and pair carried through a station and leg rename (S-BTN-47 / R-BTN-64).
 
 ### Exit criteria
 
-- [ ] S-BTN-47 passes whole on both hosts; G-BTN-73 and G-BTN-75 hold for positions and re-routes
-- [ ] `npm test` (traces included) and `npm run typecheck` green
+- [ ] A finishing advance that queues a person's leg stores the `baton` held position. It survives repeated syncs and a station or leg rename, and a station change or the queue's consumption clears it, leaving expedite and holds. The `leg-finished` row names the kind, and the owner-state export carries the pair, on both hosts.
+- [ ] S-BTN-47's positions cases and S-BTN-389 pass on both hosts; G-BTN-73 and G-BTN-75 hold for Baton-held positions.
+- [ ] `npm test` and `npm run typecheck` green.
 
 ## Status
 
@@ -73,3 +104,7 @@ _(2026-12-06: rules re-read: R-BTN-205)_
 _(2026-12-08: B-544 (the [complexity review](../docs/review/2026-12-08-complexity-review.mdx), findings A1, A2, B3, D3 and A6, under the owner's "Spec + tickets") makes every Needs-you item one entry answered by `resolve <entry> <option>`: `decision answer` and `decision list` go with no alias, `baton.missing-next`, `baton.selection-attention` and `baton.selection-failed` fold into one "what next?" entry, Baton's suspending conditions become one stop offering `go-on` and `park`, `park` is Hold (B-545), and the unbuilt `ticket route` is not built. Item 2, the owner's re-route (`ticket route`), is struck: a ticket with nothing selectable gets B-544's one entry, offering one option per runner leg leaving the station. Item 3's `route` kind and item 4's `route:<leg>` restart are read against B-544 items 3 and 4 before this ticket is claimed.)_
 
 _(2026-12-08: rules re-read: R-BTN-83, R-BTN-127, R-BTN-163)_
+
+_(2026-12-15: split on the owner's ruling. The ticket is narrowed to [#874](https://github.com/immediately-run/baton/pull/874)'s storage, history and export slice; the paragraph under **Depends on** names where each removed part went.)_
+
+_2026-12-15: rules re-read: R-BTN-64, R-BTN-72, R-BTN-79, R-BTN-81, R-BTN-85, R-BTN-88, R-BTN-116, R-BTN-168, R-BTN-205._
