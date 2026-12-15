@@ -6,7 +6,7 @@ import { BatonError, json, readJson } from '../http';
 import { SESSION_COOKIE } from '../admin';
 import { matchAction } from '../actions';
 import { authorize } from '../reads/kit';
-import { checkAttestation, checkConditionResolve, checkNeedMet, checkWorkAttestation, checkSyncKeyAdd, checkSyncKeyRevoke, DECISION_TYPE_NAME } from '../validate';
+import { checkAttestation, checkConditionResolve, checkCourseApply, checkNeedMet, checkWorkAttestation, checkSyncKeyAdd, checkSyncKeyRevoke, DECISION_TYPE_NAME } from '../validate';
 import { consentRoute } from '../dependencies';
 import { logEvent } from '../db';
 import { type HumanKeyMinimum } from '../policy';
@@ -17,7 +17,7 @@ import { mintLegJoin } from '../legJoin';
 import { authenticated, verifySigned, type PersonPrincipal } from './principal';
 import { forgeSecrets } from '../forgeSecrets';
 
-type OwnerCore = Pick<BatonCore, 'registry' | 'admin' | 'adminKeys' | 'store' | 'now' | 'policies' | 'claims' | 'humanBreakGlass' | 'questions' | 'blocks' | 'requestSync' | 'ownerState' | 'config' | 'sql'>;
+type OwnerCore = Pick<BatonCore, 'registry' | 'admin' | 'adminKeys' | 'store' | 'now' | 'policies' | 'claims' | 'humanBreakGlass' | 'questions' | 'blocks' | 'requestSync' | 'ownerState' | 'config' | 'sql' | 'courses' | 'stations' | 'queues'>;
 
 export function admitsBreakGlass(method: string, pathname: string): boolean {
   return (method === 'PUT' && /^\/v1\/owner\/[^/]+\/policy$/.test(pathname))
@@ -41,6 +41,29 @@ export async function ownerRoute(core: OwnerCore, req: Request, url: URL, princi
   if (!principal.breakGlass && !core.admin.owns(fp, repo)) throw new BatonError('forbidden', `this key does not own ${repo}`);
   const actor = `owner:${fp}`;
   const rest = o[2];
+  const courseApply = /^courses\/([^/]+)\/apply$/.exec(rest);
+  if (m === 'POST' && courseApply) {
+    if (!req.headers.has('X-Baton-Signed') || req.headers.has('X-Baton-Api-Key')) {
+      throw new BatonError('forbidden', 'applying a refused course requires a signed owner key');
+    }
+    const { course, version, sha } = checkCourseApply(seg(courseApply[1]), await body());
+    return json(core.store.transaction(() => {
+      requireOwnerWrite(core.ownerState);
+      liveRepoParam(core.registry, repo, (id) => ['not-found', `${id} is not registered`]);
+      if (!core.admin.owns(fp, repo)) throw new BatonError('forbidden', `this key does not own ${repo}`);
+      const previous = core.stations.graph(repo, course);
+      const at = core.now();
+      core.courses.applyRefused(repo, course, version, sha, at);
+      core.stations.reset();
+      core.claims.renameActive(repo, course);
+      core.stations.recheckCourse(repo, course, previous);
+      core.queues.coursed(repo, course);
+      core.blocks.courseCapabilitiesChanged(repo);
+      core.blocks.refreshAttestations(repo);
+      logEvent(core.store, at, 'admin', actor, { act: 'course-refusal-applied', course, version, sha }, null, null, repo);
+      return { ok: true, course, version, sha };
+    }));
+  }
   if (m === 'GET' && rest === 'doctor') {
     const posted = core.sql<{ last_posted_at: number | null }>('SELECT last_posted_at FROM board_head WHERE repository_id = ?', repo)[0]?.last_posted_at;
     const secret = forgeSecrets(core.config)[repo];

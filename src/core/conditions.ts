@@ -380,7 +380,7 @@ export class Conditions {
   }
 
   /** R-BTN-163: refresh an open repository/runner notice or reopen its recent entry. */
-  notifyCore(repo: string, type: string, ref: string | null, detail: Record<string, unknown>, { log = true } = {}) {
+  notifyCore(repo: string, type: string, ref: string | null, detail: Record<string, unknown>, { log = true, severity = 'normal' } = {}) {
     const now = this.c.now();
     const prior = this.rows<{ id: number; outcome: string }>(`SELECT id, outcome FROM conditions
       WHERE repository_id = ? AND type = ? AND ticket_id IS NULL AND COALESCE(ref, '') = ?
@@ -388,13 +388,13 @@ export class Conditions {
     repo, type, ref ?? '', now - HOUR)[0];
     const json = JSON.stringify(detail);
     if (prior?.outcome === 'open') {
-      this.exec('UPDATE conditions SET detail_json = ? WHERE id = ? AND detail_json IS NOT ?', json, prior.id, json);
+      this.exec('UPDATE conditions SET detail_json = ?, severity = ? WHERE id = ? AND (detail_json IS NOT ? OR severity <> ?)', json, severity, prior.id, json, severity);
       return;
     }
     if (prior) this.exec(`UPDATE conditions SET outcome = 'open', raised_at = ?, closed_at = NULL, closed_how = NULL,
-      detail_json = ?, reraised = reraised + 1 WHERE id = ?`, now, json, prior.id);
-    else this.exec(`INSERT INTO conditions (repository_id, type, ref, disposition, raised_at, detail_json)
-      VALUES (?, ?, ?, 'notify', ?, ?)`, repo, type, ref, now, json);
+      detail_json = ?, severity = ?, reraised = reraised + 1 WHERE id = ?`, now, json, severity, prior.id);
+    else this.exec(`INSERT INTO conditions (repository_id, type, ref, disposition, raised_at, detail_json, severity)
+      VALUES (?, ?, ?, 'notify', ?, ?, ?)`, repo, type, ref, now, json, severity);
     if (log) logEvent(this.c.store, now, 'condition', 'baton', { type, ref, disposition: 'notify' }, null, null, repo);
   }
 

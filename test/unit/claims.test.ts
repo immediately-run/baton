@@ -235,13 +235,14 @@ describe('the claim and end contracts (§11, §6.5, §11)', () => {
   });
 
   it('§7.2 rule 4 reads a leg\'s `requires.capabilities` (R-BTN-120, B-86): accepted by the validator, enforced by the gate and its query', async () => {
-    const { id, secret } = await register('vm-a', { capabilities: ['llm-call'] });
     // A course whose start leg requires a capability the runner does not hold, posted as the
     // registry's — the key `validateCourse` accepts.
     const needs = JSON.parse(JSON.stringify(roadmapPr)) as Record<string, any>;
     needs.legs.implement.requires = { capabilities: ['terraform'] };
     // A new head carries a registry: a repeat of the head is a refresh, and applies none.
+    // Install before any runner is live so S-BTN-439 does not hold this test's new course.
     await syncCall('/v1/sync/board', payload(sha.B, sha.A, board.states.B, { registry: [course(3, 3, { course: needs })] }));
+    const { id, secret } = await register('vm-a', { capabilities: ['llm-call'] });
     expect(await rows('SELECT id FROM courses WHERE id = ?', 'roadmap-pr')).toHaveLength(1);
     // Stored as posted: the core reads the leg's list (it is in the file the registry applied).
     expect(await rows(`SELECT length(course_json) AS n FROM courses WHERE id = ?`, 'roadmap-pr')).toEqual([{ n: expect.any(Number) }]);

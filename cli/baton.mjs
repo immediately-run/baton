@@ -49,6 +49,7 @@
 //   baton owner -i KEY grant REPO --key PUB [--hostname H] [--label L] [--max-claims N]
 //   baton owner -i KEY sync-key add REPO PUB --role sync
 //   baton owner -i KEY sync-key revoke REPO FINGERPRINT [--yes]
+//   baton owner -i KEY course apply REPO COURSE VERSION SHA
 //     [--capabilities a,b | [--add-capabilities a,b] [--remove-capabilities a,b]]
 //     [--deliver-interactions | --no-deliver-interactions]
 //   baton owner -i KEY revoke REPO FINGERPRINT [--yes]
@@ -679,6 +680,14 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
     throw new Error('baton admin repos|repo|grant|probe|resource|instance|capacity|settings|revoke|open');
   }
   if (role === 'owner') {
+    if (cmd === 'course' && rest[0] === 'apply') {
+      const { positional } = parseArgs(rest.slice(1), [], [], 4);
+      const [repo, course, version, sha] = positional;
+      if (!repo || !course || !/^\d+$/.test(version ?? '') || !/^[0-9a-f]{40}$/.test(sha ?? '')) {
+        throw new Error('Usage: baton owner course apply REPO COURSE VERSION SHA');
+      }
+      return { method: 'POST', path: `${owner(repo)}/courses/${enc(course)}/apply`, body: { version: Number(version), sha } };
+    }
     if (cmd === 'sync-key') {
       const [action, ...args] = rest;
       if (action !== 'add' && action !== 'revoke') throw new Error('baton owner sync-key add|revoke');
