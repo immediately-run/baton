@@ -1,0 +1,18 @@
+---
+title: B-57 review round 1
+description: Disposition of the first review of listing conditions and dashboard diagnostics.
+---
+
+Reviewed [Baton #875](https://github.com/immediately-run/baton/pull/875) at
+`5381e65a78b7d33f1d8c4326754e6dbcded32829`
+([review](https://github.com/immediately-run/baton/pull/875#pullrequestreview-6341922178),
+[changes verdict](https://github.com/immediately-run/baton/pull/875#issuecomment-7718200563)).
+
+| Finding | Disposition |
+|---|---|
+| [Refused first file loses its notice](https://github.com/immediately-run/baton/pull/875#discussion_r4922197353) | Keep the refusal and its condition in a diagnostics-only transaction after board rollback. S-BTN-79 covers deduplication and closure on acceptance or removal. |
+| [Raise immediately for an undone completion](https://github.com/immediately-run/baton/pull/875#discussion_r4922197367) | Not built: [the R-BTN-39 amendment](https://github.com/immediately-run/baton/commit/8e16b23d5) explicitly removed snapshot undo from the R-BTN-10 trigger. S-BTN-18 verifies that a posted rewind plus `found: false` leaves the position and the six-hour notification deadline unchanged. |
+| [Ticketless scope findings lose their dashboard home](https://github.com/immediately-run/baton/pull/875#discussion_r4922197376) | The arena's Sync screen shows open unclaimed writes and their existing acknowledgement control to administrators. S-BTN-202 checks the arena boundary and the UI checks the control. |
+| [Ordinary pending fences have no displayed reap deadline](https://github.com/immediately-run/baton/pull/875#discussion_r4922197385) | Board and the alarm use the same effective deadline. S-BTN-4 checks the read with no stored override. |
+| [Duplicate awaiting-snapshot predicates](https://github.com/immediately-run/baton/pull/875#discussion_r4922197395) | Reuse `awaitingSnapshotSql`; keep Sync's unconfirmed-completion exclusion local. |
+| [Control-change evidence not rendered](https://github.com/immediately-run/baton/pull/875#discussion_r4922197403) | Sync renders the path, any pusher and the recorded commit or commits as text, with a UI test for both diagnostic shapes. |

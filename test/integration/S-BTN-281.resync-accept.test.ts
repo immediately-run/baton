@@ -110,7 +110,7 @@ describe('S-BTN-281 a session’s resync and accept (B-201)', () => {
       expect([id, by.get(id)!.ui?.view, by.get(id)!.effect, by.get(id)!.callers.filter((c) => c.principal === 'session')]).toEqual([id, ['repository/sync'], 'write', [{ principal: 'session', roles: id === 'repo.resync' ? ['administrator', 'owner'] : ['administrator'], scope: id === 'repo.resync' ? 'repository' : 'instance' }]]);
     }
     const listed = ((await readSession(f.cookie, '/v1/actions')).json.actions as Json[]).filter((a) => a.ui?.view?.includes('repository/sync'));
-    expect(listed.map((a) => a.id).sort()).toEqual(['repo.accept-post', 'repo.cutover', 'repo.resync']);
+    expect(listed.map((a) => a.id).sort()).toEqual(['repo.accept-post', 'repo.cutover', 'repo.resync', 'scope.resolve']);
     expect(listed.find((a) => a.id === 'repo.resync')?.http).toMatchObject({ method: 'POST', path: sharedResync('{repository}') });
     // A rewritten history is held; the session accepts it; the sync's next force post is the head.
     await setClock(T0 + MIN);

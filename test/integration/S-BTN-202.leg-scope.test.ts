@@ -178,6 +178,14 @@ describe('S-BTN-202 a leg\'s scope', () => {
     expect(await rows(`SELECT repository_id, ticket_id, json_extract(detail_json, '$.pusher') AS pusher FROM events WHERE kind = 'unclaimed-write'`)).toEqual([
       { repository_id: 'docs', ticket_id: null, pusher: 'immediately-run-worker' }]);
     expect(await findings()).toEqual([expect.objectContaining({ repository_id: 'docs', kind: 'unclaimed-write', target: 'immediately-run/docs' })]);
+    const diagnostics = async (repo: string) => {
+      const read = await sessionCall(session, `/v1/repositories/${repo}/sync`);
+      expect(read.status).toBe(200);
+      return (await read.json() as { scope_findings: { id: number }[] }).scope_findings;
+    };
+    expect(await diagnostics('docs')).toEqual([expect.objectContaining({ ticket_id: null, target: SYNC_REPO_PATH,
+      kind: 'unclaimed-write', detail: { kind: 'push', pusher: 'immediately-run-worker', claim: null } })]);
+    expect(await diagnostics('fieldhouse')).toEqual([]);
     // A login the owners did not name is a human's push, not the fleet's.
     expect((await pushToDocs('some-human', 'scope-human-2')).status).toBe(204);
     expect(await rows('SELECT count(*) AS n FROM events WHERE kind = \'unclaimed-write\'')).toEqual([{ n: 1 }]);

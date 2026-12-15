@@ -18,6 +18,7 @@ import { queryOf, type ReadCall, type ReadCtx, type ReadRoute } from './kit';
 import type { Row } from '../ports';
 import { unpinnedSourceWarning } from '../board';
 import { compareVersions } from '../../shared/versions.mjs';
+import { awaitingSnapshotSql } from '../tickets';
 
 /** `?since=` reaches back at most this far (B-201). */
 export const SYNC_SINCE_MAX_MS = 30 * 86_400_000;
@@ -98,10 +99,9 @@ export const SYNC_READS: ReadRoute[] = [
       // result alongside the tickets waiting for a fresh snapshot after their last end.
       const syncWait = cx.sql<{ waiting_tickets: number }>(`SELECT COUNT(*) AS waiting_tickets FROM observed_queue q
         WHERE q.repository_id = ?
-        AND EXISTS (SELECT 1 FROM claims c WHERE c.ticket_id = q.ticket_id
-          AND c.end_observation >= COALESCE((SELECT observation FROM board_head WHERE repository_id = q.repository_id), 0))
+        AND ${awaitingSnapshotSql('q.ticket_id', 'q.repository_id')}
         AND NOT EXISTS (SELECT 1 FROM claims c WHERE c.ticket_id = q.ticket_id
-          AND ((c.status = 'completed' AND c.confirmed_at IS NULL) OR (c.status = 'reaped' AND c.fence_pending = 1)))`, repository)[0].waiting_tickets;
+          AND c.status = 'completed' AND c.confirmed_at IS NULL)`, repository)[0].waiting_tickets;
       const lastSync = syncWait ? cx.sql<{ at: number; failure: string | null }>(
         'SELECT at, failure FROM sync_results WHERE repository_id = ?', repository)[0] ??
         (last_post && { at: last_post.at, failure: last_post.code ?? null }) : null;
@@ -161,6 +161,7 @@ export const SYNC_READS: ReadRoute[] = [
         held,
         mode: { mode: mode.mode, cutover_at: 'cutover_at' in mode ? mode.cutover_at : null },
         ...(adoptions ? { adoptions } : {}),
+        ...(administrator ? { scope_findings: cx.core.scope.openFindings(repository) } : {}),
         discrepancies: { since, until, by_kind, rows, truncated: events.length > DISCREPANCY_ROWS_MAX },
         allowed: allowedOf(call, { syncWorkflow: !!repo.sync_workflow, shadow: mode.mode === 'shadow', held: waiting, adoptions: adoptions?.length ?? 0 }),
         not_built: { wants: 'R-BTN-94', refused_posts: 'B-201', force_resync: 'R-BTN-11', owner_session: 'B-76' },

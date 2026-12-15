@@ -29,6 +29,7 @@ import { CardTable, queryOf, withQuery } from '../conditions/kit';
 export interface SyncView {
   repository: string;
   diagnostics?: Record<string, Record<string, unknown>[]>;
+  scope_findings?: { id: number; target: string; detail: { pusher?: string }; updated_at: number }[];
   sync_client?: { version: string | null; recommended: string; behind: boolean; missing_evidence: boolean };
   head: { sha: string; parent_sha: string | null; received_at: number | null; ticket_count: number | null; observation: number; source: { kind: string; versions: string | null } | null } | null;
   observation: { last: number; last_handed_out: number; outstanding: { number: number; handed_out_at: number; age_s: number; void: boolean } | null };
@@ -100,6 +101,21 @@ function Held({ value, struck }: { value: unknown; struck?: boolean }) {
   return <span className={struck ? 'had' : undefined}><Text value={value} /></span>;
 }
 
+function ControlChanges({ changes }: { changes: unknown }) {
+  if (!Array.isArray(changes) || !changes.length) return null;
+  return <ul>{changes.map((entry: unknown, i) => {
+    if (!entry || typeof entry !== 'object') return null;
+    const change = entry as Record<string, unknown>;
+    const commits: unknown[] = Array.isArray(change.commits) ? change.commits : [change.commit];
+    return <li key={i}>
+      <Text mono value={change.path} />
+      {typeof change.pusher === 'string' ? <> · pusher: <Text mono value={change.pusher} /></> : null}
+      {commits.filter((sha) => typeof sha === 'string').map((sha, j) =>
+        <span key={j}> · commit: <Text mono value={sha} /></span>)}
+    </li>;
+  })}</ul>;
+}
+
 const only = (allowed: unknown, id: string): string[] => (Array.isArray(allowed) && allowed.includes(id) ? [id] : []);
 
 function Body({ data, repository, row, window, onWindow }: { data: SyncView; repository: string; row: RepoRow | null; window: string; onWindow: (w: string) => void }) {
@@ -133,7 +149,14 @@ function Body({ data, repository, row, window, onWindow }: { data: SyncView; rep
             {['use', 'issuer', 'lapses', 'sha', 'head_sha', 'from', 'unrecorded', 'waiting_tickets', 'failure'].map((field) => entry[field] == null ? null :
               <span key={field}> <Text value={field.replace(/_/g, ' ')} />: <Text mono value={entry[field]} /></span>)}
             {typeof (entry.at ?? entry.wanted_at ?? entry.last_sync_at) === 'number' ? <> · <RelTime at={entry.at ?? entry.wanted_at ?? entry.last_sync_at} /></> : null}
+            {kind === 'unsigned_control' || kind === 'sync_control_changes' ? <ControlChanges changes={entry.changes} /> : null}
           </li>)}</ul>
+        </li>)}</ul>
+      </Section> : null}
+      {data.scope_findings?.length ? <Section title="Unclaimed writes" hint="Pushes by a configured runner account that no open claim covered.">
+        <ul>{data.scope_findings.map((finding) => <li key={finding.id}>
+          <Text mono value={finding.target} /> · pusher: <Text mono value={finding.detail.pusher} /> · <RelTime at={finding.updated_at} />
+          <Controls view="repository/sync" target={{ repository, finding: finding.id }} allowed={['scope.resolve']} label={`Scope finding ${finding.id}`} />
         </li>)}</ul>
       </Section> : null}
       <Section title="Head">

@@ -114,6 +114,12 @@ describe('S-BTN-4 hung runner force-reaped (R-BTN-19)', () => {
     expect(state.diagnostics.fence_pending).toEqual([expect.objectContaining({
       id: c1.json.claim_id, ticket_id: 'docs:HUNG1', hostname: 'vm-12', session_name: 'w1', last_seen_at: T0, lease_timeout_s: 900 })]);
     expect(state.diagnostics.fence_pending[0]).not.toHaveProperty('lease_timeout_ms');
+    expect(await rows(`SELECT fence_deadline FROM claims WHERE id = ?`, c1.json.claim_id)).toEqual([{ fence_deadline: null }]);
+    const board = await sessionCall(session, '/v1/repositories/docs/board');
+    expect(board.status).toBe(200);
+    expect(await board.json()).toMatchObject({ running_diagnostics: { fence_pending: [
+      { id: c1.json.claim_id, fence_deadline: T0 + 900_000 },
+    ] } });
     // The clear — one POST under the administrator's session — ends the fence now.
     const cleared = await sessionPost(session, `/v1/ui/claims/${c1.json.claim_id}/fence-clear`, { confirm: true });
     expect(cleared.status).toBe(200);

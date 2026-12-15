@@ -49,6 +49,29 @@ afterEach(() => {
 });
 
 describe('the Sync screen (B-220)', () => {
+  it('draws the recorded control evidence as text', async () => {
+    draw(view({ diagnostics: {
+      unsigned_control: [{ changes: [{ path: '.baton/baton.json', commits: [SHA] }] }],
+      sync_control_changes: [{ changes: [{ path: '<b>control</b>', pusher: 'runner-a', commit: 'abc1234' }] }],
+    } }));
+    const diagnostics = await screen.findByRole('region', { name: 'Sync diagnostics' });
+    for (const value of ['.baton/baton.json', SHA, '<b>control</b>', 'runner-a', 'abc1234']) {
+      expect(within(diagnostics).getByText(value)).toBeDefined();
+    }
+    expect(diagnostics.querySelector('b')).toBeNull();
+  });
+
+  it('S-BTN-202: shows and acknowledges a finding with no ticket', async () => {
+    const { calls } = draw(view({ scope_findings: [{ id: 21, target: 'example-org/docs', detail: { pusher: 'runner-a' }, updated_at: NOW }] }),
+      { 'POST /v1/scope/21/resolve': { ok: true } });
+    const region = await screen.findByRole('region', { name: 'Unclaimed writes' });
+    expect(within(region).getByText('example-org/docs')).toBeDefined();
+    expect(within(region).getByText('runner-a')).toBeDefined();
+    fireEvent.click(within(region).getByRole('button', { name: /resolve/i }));
+    await waitFor(() => expect(posts(calls)).toHaveLength(1));
+    expect(posts(calls)[0][0]).toBe('/v1/scope/21/resolve');
+  });
+
   it('S-BTN-338: explains why tickets are waiting for the sync', async () => {
     const failure = 'The sync failed before it could post. Check its job log.';
     draw(view({ diagnostics: { awaiting_sync: [{ waiting_tickets: 2, last_sync_at: NOW - 60_000, failure }] } }));
@@ -125,7 +148,7 @@ describe('the Sync screen (B-220)', () => {
     await waitFor(() => expect(posts(calls)).toEqual([['/v1/ui/cutover', { repository: 'docs', confirm: true }]]));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     // No entry forces a resync, and the page says why.
-    expect(ACTIONS.filter((a) => a.ui?.view.includes('repository/sync')).map((a) => a.id).sort()).toEqual(['repo.accept-post', 'repo.cutover', 'repo.resync']);
+    expect(ACTIONS.filter((a) => a.ui?.view.includes('repository/sync')).map((a) => a.id).sort()).toEqual(['repo.accept-post', 'repo.cutover', 'repo.resync', 'scope.resolve']);
     expect(screen.queryByRole('button', { name: /[Ff]orc/ })).toBeNull();
     expect(screen.getByText(/Forcing the head onto a rewritten history is not built/).textContent).toContain('R-BTN-11');
   });

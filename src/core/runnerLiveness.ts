@@ -67,4 +67,4 @@ export const unreapedCapacityRunnerSql = `reaped_at IS NULL AND kind != 'legacy'
 export const expiredLeaseSql = `${leaseEndSql('w.')} <= ?`;
 
 // An already-ended claim's fence does not get recovery grace.
-export const expiredClaimFenceSql = `COALESCE(c.api_lease_cap_at, ${leaseEndSql('w.')}) <= ?`;
+export const claimFenceDeadlineSql = `COALESCE(c.fence_deadline, c.api_lease_cap_at, ${leaseEndSql('w.')})`;

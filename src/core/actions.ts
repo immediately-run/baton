@@ -417,7 +417,7 @@ export const ACTIONS: Action[] = [
       { method: 'POST', path: '/v1/ui/scope/{finding}/resolve' },
     ],
     callers: [ADMIN, OWNER, SESSION_ANY], input: NONE,
-    ui: { view: ['repository/tickets/{ticket}'] },
+    ui: { view: ['repository/tickets/{ticket}', 'repository/sync'] },
   },
   {
     id: 'repo.cutover', summary: 'Cut a repository over: Baton allocates its work from now on.',

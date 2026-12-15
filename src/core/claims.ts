@@ -10,7 +10,7 @@ import { codeReposOf, pushersOf } from './codeRepos';
 import { recordTicketClosure, terminalPosition } from './ticketClosure';
 import type { Forge } from './forges';
 import type { AdvanceAnswer, ClaimAnswer, CourseResolution, NextLegs } from '../shared/runner-wire';
-import { expiredClaimFenceSql, expiredLeaseSql, isClaimFenceLive, isClaimLeaseLive, liveDeclaringRunnerSql, liveRunnerSql, type Lease, type LiveClaimRunner } from './runnerLiveness';
+import { claimFenceDeadlineSql, expiredLeaseSql, isClaimFenceLive, isClaimLeaseLive, liveDeclaringRunnerSql, liveRunnerSql, type Lease, type LiveClaimRunner } from './runnerLiveness';
 import type { CapacitySample } from './soak';
 import { BatonError, type ErrorCode } from './http';
 import { runnerRefusal } from './runnerRefusal';
@@ -4144,7 +4144,7 @@ export class Claims {
     const lapsed = this.rows<{ id: number; ticket_id: string; runner_id: number; fence_deadline: number | null; runner_expired: number }>(
       `SELECT c.id, c.ticket_id, c.runner_id, c.fence_deadline, (${expiredLeaseSql}) AS runner_expired FROM claims c JOIN runners w ON w.id = c.runner_id
        WHERE c.status = 'reaped' AND c.fence_pending = 1
-         AND (c.fence_deadline <= ? OR (c.fence_deadline IS NULL AND ${expiredClaimFenceSql}))`, now, now, now);
+         AND ${claimFenceDeadlineSql} <= ?`, now, now);
     for (const c of lapsed) {
       this.exec('UPDATE claims SET fence_pending = 0 WHERE id = ?', c.id);
       this.exec('DELETE FROM claim_seats WHERE claim_id = ?', c.id);
@@ -4338,8 +4338,8 @@ export class Claims {
           delivered_at + ? AS reap_deadline FROM messages
         WHERE kind = 'release' AND status IN ('pending','delivered')
           AND (? IS NULL OR substr(payload_json->>'ticket_id', 1, length(?) + 1) = ? || ':') ORDER BY sent_at`, RELEASE_ACK_MS, repo ?? null, repo ?? null, repo ?? null),
-      fence_pending: this.rows<{ id: number; ticket_id: string; hostname: string; fence_deadline: number | null }>(`SELECT c.id, c.ticket_id, c.runner_id, c.ended_at, w.hostname, w.session_name, w.last_seen_at,
-           ROUND(w.lease_timeout_ms / 1000.0) AS lease_timeout_s, w.isolation, c.fence_deadline
+      fence_pending: this.rows<{ id: number; ticket_id: string; hostname: string; fence_deadline: number }>(`SELECT c.id, c.ticket_id, c.runner_id, c.ended_at, w.hostname, w.session_name, w.last_seen_at,
+           ROUND(w.lease_timeout_ms / 1000.0) AS lease_timeout_s, w.isolation, ${claimFenceDeadlineSql} AS fence_deadline
          FROM claims c JOIN runners w ON w.id = c.runner_id WHERE c.status = 'reaped' AND c.fence_pending = 1
            AND (? IS NULL OR c.ticket_id >= ? || ':' AND c.ticket_id < ? || ';') ORDER BY c.ended_at`, repo ?? null, repo ?? null, repo ?? null),
     };

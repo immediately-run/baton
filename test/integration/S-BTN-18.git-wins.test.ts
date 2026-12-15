@@ -123,9 +123,15 @@ describe('S-BTN-18 Baton owns the position', () => {
     expect((await claimRow(c.claim_id)).confirmed_at).toBeNull();
     expect(await recommended(w2.id)).toEqual([]);
     expect((await claimItem('vm-b', w2.secret, { ticket_id: 'docs:T-1' })).json).toMatchObject({ code: 'not-eligible', rule: 3 });
-    // A notify condition is raised once at 6 h, without confirming the end.
+    // A posted rewind is not an authoritative undo under R-BTN-39. Even alongside
+    // found:false, it changes neither Baton's position nor the notification deadline.
     const conditions = () => rows(`SELECT ticket_id, disposition, outcome, raised_at, closed_at
       FROM conditions WHERE type = 'baton.unconfirmed' AND claim_id = ?`, c.claim_id);
+    git.place('T-1', placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
+    expect((await postWith(evidence(c.claim_id, url, false))).post).toMatchObject({ status: 200, confirmed: 0 });
+    expect(await rows(`SELECT station FROM ticket_stations WHERE ticket_id = 'docs:T-1'`)).toEqual([{ station: 'reviewed' }]);
+    expect(await conditions()).toEqual([]);
+    // A notify condition is raised once at 6 h, without confirming the end.
     await setClock(T0 + 6 * H - 1);
     await tick();
     expect(await conditions()).toEqual([]);

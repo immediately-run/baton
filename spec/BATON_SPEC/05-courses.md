@@ -160,7 +160,7 @@ Designs for this section that are not built are on the proposal page
 
     An unknown field is refused. A file that fails keeps the previous one in force, and the
     refusal is shown to the owner with its violations; with no earlier file in force the post
-    is refused. A refused file or schema in an accepted post raises `baton.course-refused`
+    is refused without applying its board. A refused file or schema raises `baton.course-refused`
     in the arena, with the course id and refused version, until a file is accepted or the
     course leaves the registry.
   - **Edges carry no conditions.** Which outcome a leg reached is a git fact the station
