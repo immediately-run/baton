@@ -1,0 +1,15 @@
+---
+title: B-189 review round 1
+description: Findings and disposition for the first review of retired runner-distrust machinery.
+---
+
+[Baton #873's first review](https://github.com/immediately-run/baton/pull/873#pullrequestreview-6317774989)
+reviewed `c8a9d25e2912c600d08104829a2f0b02344a9a97` and returned **changes**.
+
+| Finding | Disposition |
+| --- | --- |
+| [Blocking: policy still publishes and requires review distinctness](https://github.com/immediately-run/baton/pull/873#discussion_r4902373180) | Presets and new writes use `{count}`. Current reads omit `distinct` without mutating the ledger. S-BTN-197 exercises the legacy read, the count-only write and the retired-field refusal. |
+| [Blocking: protected presets drop named arrival service writers](https://github.com/immediately-run/baton/pull/873#discussion_r4902373188) | The shared preview/apply path carries the named arrival writers into both protected presets and still validates their roles. S-BTN-197 covers both presets. |
+| [Should-fix: repository policy suite has the wrong scenario id](https://github.com/immediately-run/baton/pull/873#discussion_r4902373193) | Renamed the file and suite to S-BTN-197. |
+
+The review also noted that spec PR #410 is merged, but did not independently verify the owner's approval of the merged revision.
