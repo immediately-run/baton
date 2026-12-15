@@ -1457,7 +1457,14 @@ describe('baton repo init, through the built CLI', () => {
       await expect(stub.run(ctx)).rejects.toThrow(/or the leg fails here; the agent printed nothing$/);
       writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(scaffolded), agent_command: 'sh -c "echo working; echo A-1 is already delivered on main, so no PR; echo provider said: insufficient balance >&2"' }));
       const explained = { ...ctx, snapshot: { sha: commitAll(root) } };
-      await expect(stub.run(explained)).rejects.toThrow(/no open PR on a branch matching claude\/A-1-\*[^\n]*; the agent's last output:\n {2}working\n {2}A-1 is already delivered on main, so no PR\n {2}provider said: insufficient balance$/);
+      // Exact diagnostic text needs a controlled environment: the stream masker can redact
+      // even a one-character suffix if it could start one of the host's configured literals.
+      const diagnostic = execFileSync(process.execPath, ['--input-type=module', '-e', `
+        const { run } = await import(${JSON.stringify(pathToFileURL(join(scratch, 'implement.mjs')).href)});
+        try { await run(${JSON.stringify(explained)}); }
+        catch (error) { process.stdout.write(error.message); }
+      `], { encoding: 'utf8', env: { PATH: process.env.PATH } });
+      expect(diagnostic).toMatch(/no open PR on a branch matching claude\/A-1-\*[^\n]*; last stderr:\n {2}provider said: insufficient balance; last stdout:\n {2}working\n {2}A-1 is already delivered on main, so no PR$/);
       // A forge that cannot be read fails the leg naming that, too.
       writeFileSync(join(fakeBin, 'gh'), '#!/bin/sh\necho "no git remotes found" >&2\nexit 1\n');
       await expect(stub.run(ctx)).rejects.toMatchObject({ type: 'error.transient', message: expect.stringContaining('the checkout’s repository (exit 1: no git remotes found)') });
@@ -1676,16 +1683,25 @@ esac
     execFileSync('git', ['-C', root, 'remote', 'add', 'origin', origin]);
     try {
       // The B-259 shape (2026-11-23): the agent refuses to merge over red CI, says so, exits 0.
-      writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(scaffolded), agent_command: 'sh -c "echo CI is red twice on S-BTN-41, not merging PR 9"' }));
+      const agent = join(fakeBin, 'agent');
+      writeFileSync(agent, '#!/bin/sh\necho "CI is red twice on S-BTN-41, not merging PR 9"\nseq 30 | sed "s/^/harness-line-/" >&2\n', { mode: 0o755 });
+      writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(scaffolded), agent_command: agent }));
       const ticketText = '---\nid: A-1\nstatus: in-progress\n---\n';
       writeFileSync(join(root, 'tickets', 'A-1.md'), ticketText);
       const snapshot = { sha: commitAll(root) };
       execFileSync('git', ['-C', root, 'push', '-q', 'origin', 'HEAD:refs/heads/main']);
-      const stub = await load(join(root, '.baton', 'courses', 'create-pr', 'legs', 'merge.mjs'));
+      const stubPath = join(root, '.baton', 'courses', 'create-pr', 'legs', 'merge.mjs');
+      const stub = await load(stubPath);
       const ctx = { ticket: { id: 'A-1' }, leg: 'merge', checkout: root, snapshot };
       writeFileSync(join(fakeBin, 'open'), JSON.stringify([{ number: 9, head: { ref: 'claude/A-1-kit', sha: '0123456789abcdef0123456789abcdef01234567', repo: { id: 1 } }, base: { ref: 'main', repo: { id: 1 } } }]));
       writeFileSync(join(fakeBin, 'merged'), '[]');
-      await expect(stub.run(ctx)).rejects.toThrow(/the merge agent exited 0, but A-1’s PR #9 \(claude\/A-1-kit\) is still open — not merged[^\n]*; the agent's last output:\n {2}CI is red twice on S-BTN-41, not merging PR 9$/);
+      // Exact diagnostic text must not depend on which literal prefixes the host masks.
+      const diagnostic = execFileSync(process.execPath, ['--input-type=module', '-e', `
+        const { run } = await import(${JSON.stringify(pathToFileURL(stubPath).href)});
+        try { await run(${JSON.stringify(ctx)}); }
+        catch (error) { process.stdout.write(error.message); }
+      `], { encoding: 'utf8', env: { PATH: process.env.PATH } });
+      expect(diagnostic).toMatch(/the merge agent exited 0, but A-1’s PR #9 \(claude\/A-1-kit\) is still open — not merged[^\n]*; last stderr:\n {2}harness-line-11\n[\s\S]*harness-line-30; last stdout:\n {2}CI is red twice on S-BTN-41, not merging PR 9$/);
       await expect(stub.run(ctx)).rejects.toMatchObject({ type: 'error.blocked' });
       rmSync(join(fakeBin, 'open'));
       await expect(stub.run(ctx)).rejects.toMatchObject({ type: 'error.transient', message: expect.stringContaining('could not be read') });
@@ -3232,8 +3248,13 @@ writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
       expect(wrote.join('')).not.toContain('line one');
       // A failing agent's last stderr line names why it died.
       writeFileSync(agent, '#!/bin/sh\necho "boom: no quota left" >&2\nexit 3\n');
-      const fail = { sha: commitAll(root) };
-      await expect((await load(fix)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot: fail })).rejects.toThrow(/exited with code 3; its last output:[\s\S]*boom: no quota left/);
+      const failedCtx = { ticket: { id: 'A-1' }, checkout: root, snapshot: { sha: commitAll(root) } };
+      const diagnostic = execFileSync(process.execPath, ['--input-type=module', '-e', `
+        const { run } = await import(${JSON.stringify(pathToFileURL(fix).href)});
+        try { await run(${JSON.stringify(failedCtx)}); }
+        catch (error) { process.stdout.write(error.message); }
+      `], { encoding: 'utf8', env: { PATH: process.env.PATH } });
+      expect(diagnostic).toMatch(/exited with code 3; last stderr:\n {2}boom: no quota left$/);
     } finally {
       err.mockRestore();
       writeFileSync(settingsFile, before);

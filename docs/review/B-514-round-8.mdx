@@ -1,0 +1,32 @@
+---
+title: B-514 review round 8
+description: Roll out the short wait on Baton's home graph as well as in the generated launchers.
+---
+
+- Reviewed head: `9fc266f1188c3aaf1abf10f760342005aa4174fc`.
+- Forge review: [PR #703, round 8](https://github.com/immediately-run/baton/pull/703#pullrequestreview-6331404658).
+- Verdict: changes requested.
+
+[The refresh does not update the home graph](https://github.com/immediately-run/baton/pull/703#discussion_r4913651105).
+S-BTN-385 now uses the real bundle writer's output and applies the same patch the owner will apply
+at rollout. It loads the graph from the synced snapshot and verifies that the runner handles the
+reported `default-ci` wait as short.
+
+## Owner rollout
+
+The B-598 refresh generates the standard `create-pr` graph and the home launchers, but not
+`.baton/courses/create-pr/course.json`. For Baton's unsourced home, include this one-line graph
+change in the owner-landed rollout, together with the generated launchers. After the final
+`--refresh-pr` run, apply the patch from the root of the refresh checkout:
+
+```sh
+git apply --check test/fixtures/create-pr-forge/B-514-home-graph.patch
+git apply test/fixtures/create-pr-forge/B-514-home-graph.patch
+```
+
+Commit the home graph change separately on the refresh PR so it is reviewed with the generated
+outputs. Do not rerun `--refresh-pr` after adding that commit without reapplying the graph change:
+the generator replaces the refresh branch and does not carry manual commits forward. If the home
+graph has drifted and the patch no longer applies, add `default-ci` next to `ci` in `short_waits`,
+leaving the other home settings unchanged. A home that uses a standard source instead gets the
+label from the updated source graph and needs no local patch.

@@ -71,22 +71,23 @@ sync; neither the proposal nor the verdict edits the default branch.
 Two things in `create-pr` run without an agent (2026-10-24):
 
 - **`run-tests` — the gate before first review and before merge.** After `implement` opens a PR,
-  and after a review approves or the owner answers `merge`, the stub uses the forge's mapped open PR (including an explicit `prs:` link), not
-  a matching stale branch. A plain-git home falls back to its branch pattern. The stub fetches the
-  head and the current default branch, and merges them in a scratch worktree. It runs the
-  repository's test script on that candidate (`npm run <test_script>`, default `test`), bounded
-  and non-interactive; your checkout is never touched. If the candidate's npm lockfile differs
-  from the home checkout's, the gate runs `npm ci --ignore-scripts` there instead of linking the
-  home's `node_modules`. A merge conflict is red with “conflicts with the default branch” as
-  the reason; no test runs. No model runs, so the outcome never depends on one: green advances
-  to review or merge, respectively; red routes straight to `fix` — never back to `implement` — and the
-  marker it leaves on the branch, an empty commit on the original PR head, records the default
-  branch commit and the reason for a red result. Drafts are open PRs for the gate and review.
-  Drafts stay in draft until both the home tests (if applicable) and CI on every mapped sibling
-  PR head pass. Sync queues `run-tests` to recheck those heads using the leg's forge access and
-  mark the drafts ready on a green gate. A fix goes straight to review (waiting on CI),
-  even if the PR is still a draft.
-  A repository can opt in to isolated timeout reruns with `test_rerun: { timeout: "<pattern>" }`
+  and after a review approves or the owner answers `merge`, the stub uses the forge's mapped open PR
+  (including an explicit `prs:` link), not a matching stale branch. A plain-git config repository
+  falls back to its branch pattern. The stub fetches the head and the current default branch, and
+  merges them in a scratch worktree. It runs the config repository's test script on that candidate
+  (`npm run <test_script>`, default `test`), bounded and non-interactive; your checkout is never
+  touched. If the candidate's npm lockfile differs from the config repository checkout's, the gate
+  runs `npm ci --ignore-scripts` there instead of linking the config repository's `node_modules`. A
+  merge conflict is red with “conflicts with the default branch” as the reason; no test runs. No
+  model runs, so the outcome never depends on one: green advances to review or merge, respectively;
+  red routes straight to `fix` — never back to `implement` — and the marker it leaves on the
+  branch, an empty commit on the original PR head, records the default branch commit and the
+  reason for a red result. Drafts are open PRs for the gate and review. Drafts stay in draft until
+  both the config repository's tests (if applicable) and CI on every mapped sibling PR head pass.
+  Sync queues `run-tests` to recheck those heads using the leg's forge access and mark the drafts
+  ready on a green gate. A fix goes straight to review (waiting on CI), even if the PR is still a
+  draft.
+  An arena can opt in to isolated timeout reruns with `test_rerun: { timeout: "<pattern>" }`
   in its `.baton/baton.json` course entry. Its script must accept a file argument and write
   JUnit XML to the freshly cleared `BATON_TEST_REPORT` path when set, recording every failure
   with a message and file. On a red with only matching timeouts in up to five distinct files
@@ -98,6 +99,24 @@ Two things in `create-pr` run without an agent (2026-10-24):
   instructions surface the recorded marker's note;
   the Board shows the latest recoveries and counts recovered runs by file over the last seven
   days, capped at the latest 1,000 recoveries. The pre-merge gate requires a clean full run and does not rerun.
+  A repository with checks on its default branch can distinguish a shared red (B-514).
+  The test script may write a JSON array to `BATON_GATE_FAILURES` on a nonzero exit, listing
+  **every** failure as `{name, fingerprint, file?}`. The fingerprint is a stable SHA-256 of
+  the diagnostic; `file` is a repository-relative test file. The same script runs in a clean
+  worktree at the exact default commit the candidate merged, with `BATON_GATE_FILES` set to
+  the JSON list of failing test files (an empty list means no filter). Both reports must
+  identify every candidate failure with the same name, file and fingerprint. Without a usable
+  report or default-branch checks, the ordinary red path stands. Baton reports Vitest case
+  failures and unlinked spec citations; other failures keep the ordinary red path.
+  On a shared red, `run-tests` (before first review or before merge) finishes at its current station and suspends.
+  The verified marker records both runs, and the run detail names the default commit and the
+  failures. Sync places `run-tests` behind `default-ci` until the default head moves and its
+  reported checks are all green. A changed home candidate can retest without waiting; a PR that repairs
+  the default branch passes the gate outright. The wait never authorizes a merge.
+  A red sibling PR still queues `fix`. When the home red is shared, that fix must move the
+  forge-reported head of a mapped sibling PR that had red CI before the agent ran; the home
+  preparation merge does not count. A sibling-only fix preserves the wait if the home
+  preparation leaves the tested tree unchanged.
   Setup failures are not verdicts: dependencies
   declared and none installed, a command the script names not found (exit 127) or not
   executable (126), a missing script, or a run longer than the gate's bound fails the leg with no
