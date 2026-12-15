@@ -36,7 +36,11 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   ticket, each needing an owner's retry), `min` rises only once `stale_dibber` is empty, `.dibber/config.json` is read
   with `.baton/baton.json` as one control input, the sync sends `source.dibber` only to a Baton that states
   `Dibber-Client-Versions`, a store of an older major fails the sync as R-DIB-15 requires its migration, and one
-  grammar bounds every version. Built by B-629, B-630 and B-631; Dibber's half is Dibber's DIB-45.
+  grammar bounds every version. A second fresh reviewer then read the result: `.dibber/config.json` became a control
+  path (R-BTN-184's computed floor), since it now picks the Dibber every leg runs; every sync sends `source.dibber`
+  and `stale_dibber` lists an arena with no pin, so `min` rises only once every arena pins; a post without
+  `source.dibber` keeps the stored one; `tickets check` reports a stale Baton CLI in `coordinator.next`; and the
+  claim gate is arena-wide on purpose, judging claims, not advances. Built by B-629, B-630 and B-631; Dibber's half is Dibber's DIB-45.
 
 - **2026-12-14 — R-BTN-35: Baton is the source of truth.**
   Rules changed: R-BTN-35; wording only, no behaviour: R-BTN-1 (its table), R-BTN-39, R-BTN-85, R-BTN-88, §1's and

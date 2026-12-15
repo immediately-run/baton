@@ -429,16 +429,17 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   The Dibber that files tickets under Baton's coordinator (R-BTN-199) is held to a floor and a
   recommendation of its own, as R-BTN-197 holds the CLI. The floor protects arenas from a Dibber
   Baton no longer serves; it is not a control, since a caller can name any version.
-  - **The versions.** A **Dibber version** is `MAJOR.MINOR.PATCH`, each part at most 9 digits,
-    with an optional `-<prerelease>` of at most 32 characters and no build metadata. A **format
-    version**, a store's `spec` or a reader's `reads`, is `MAJOR.MINOR`, each part at most 9
-    digits. Dibber versions compare by semver precedence, as R-BTN-197's do, so `0.8.0-rc.1` is
+  - **The versions.** A **Dibber version** is `MAJOR.MINOR.PATCH`, each part at most 9 digits
+    with no leading zero, with an optional `-<prerelease>` of at most 32 characters, dot-separated
+    identifiers of `[0-9A-Za-z-]` as semver says, and no build metadata. A **format version**, a
+    store's `spec` or a reader's `reads`, is `MAJOR.MINOR`, each part at most 9 digits with no
+    leading zero. Dibber versions compare by semver precedence, as R-BTN-197's do, so `0.8.0-rc.1` is
     below `0.8.0`.
   - **Who is asking.** The CLI, run with `--coordinator`, sends `Dibber-Client: dibber/<version>`
-    on each request it makes, from `DIBBER_CLIENT`, which Dibber sets from DIB-45 on: its value
-    with any build metadata dropped when it is that form with a Dibber version, else
+    on each request it makes, from `DIBBER_CLIENT`, which Dibber sets from DIB-45 on: its value,
+    any `+<build>` dropped first, when it is then that form with a Dibber version, else
     `Dibber-Client: dibber/0.0.0`, since a Dibber that sets none predates this rule. Without
-    `--coordinator` the CLI sends none. Baton reads a value over 64 characters, or not of that
+    `--coordinator` the CLI sends none. Baton reads a value over 80 characters, or not of that
     form, as version `0.0.0`.
   - **Baton says what it serves.** Every response under `/v1`, a refusal included, carries
     `Dibber-Client-Versions: min=<version>, recommended=<version>`. `min` is a constant in
@@ -453,23 +454,25 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     an arena once its `coordinator.next` runs a CLI that sends it.
   - **Below `min`, an arena is offered no claim.** While the arena's last accepted
     `source.dibber` (§4.4) names a pin below `min`, the claim gate `dibber` (§6.6) refuses every
-    claim in the arena, since every agent leg is handed the pin (R-BTN-74). No ticket is held and
-    no leg is ended: the next accepted post whose pin is at or above `min` lifts the gate. A host's
-    `BATON_DIBBER` does not lift it, and an arena whose last post carries no `source.dibber` is not
-    judged.
+    claim in the arena, a session claim included: every agent leg is handed the pin (R-BTN-74),
+    and the gate is arena-wide on purpose, one answer for one configuration fault. It judges
+    claims, not advances, so a claim already held finishes its legs. No ticket is held and no
+    leg is ended: the next accepted post whose pin is at or above `min` lifts the gate. A host's
+    `BATON_DIBBER` does not lift it. An arena with no pin, or that has never posted
+    `source.dibber`, is not judged; its legs run the runner release's own Dibber.
   - **`min` rises only after notice, and only over every arena.** Raising `min` stops every arena
     below it, so a change that raises `min` to a version lands only once `recommended` has been
     that version or higher on the deployment for at least 14 days and `admin tenant`'s
-    `stale_dibber` (below) is empty, so every registered arena's last accepted post carries a
-    pin at or above it. Raising it is the owner's change, never a leg's.
+    `stale_dibber` (below) is empty. Raising it is the owner's change, never a leg's.
   - **Below `recommended` is a notice.** While the arena's last accepted `source.dibber` names a
     pin below `recommended` or `min`, or a store `spec` of a newer minor than its `reads`, the
     arena has one `baton.dibber` notice (R-BTN-163). Its `detail` names those versions, which
     count as identifiers there, and says whether the claim gate holds. Baton evaluates it on each
     accepted post and each change to `recommended`; a deploy that changes the code's values takes
     effect at each arena's next accepted post. It closes when none holds. `admin tenant`'s
-    diagnostics list, as `stale_dibber`, each arena whose last accepted post carries no
-    `source.dibber` or a pin below `recommended`. `tickets status --coordinator` hands Dibber the
+    diagnostics list, as `stale_dibber`, each registered arena that has never posted
+    `source.dibber`, whose last one names no pin, or whose pin is below `recommended`, so `min`
+    rises only once every arena pins a Dibber at or above it. `tickets status --coordinator` hands Dibber the
     values (R-BTN-74).
   - **No client updates itself.** Neither Baton nor its CLI installs, fetches or switches a
     Dibber on Baton's answer, and the header carries version numbers only (R-BTN-107). An arena

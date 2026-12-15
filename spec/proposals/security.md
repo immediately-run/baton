@@ -312,7 +312,7 @@ has two parents, and with conflicting edits to verify that neither method update
 
 R-BTN-184 (proposed) — protected paths. The policy's `paths.protected` (R-BTN-188), with a floor no
 course or owner removes. Baton computes what it can and fails closed on the rest:
-- computed: `.baton/**`; every path `.baton/baton.json` lists in `imports`; the items glob and goal
+- computed: `.baton/**`; `.dibber/config.json`, the arena's Dibber pin and coordinator commands (R-BTN-74); every path `.baton/baton.json` lists in `imports`; the items glob and goal
   glob the ticket source declares in `baton.json`; `.github/**` and every local path a workflow `uses`; `CODEOWNERS` and `docs/CODEOWNERS`;
   agent configuration for each
   supported harness, at any depth (Claude Code: `**/.claude/**`, `**/CLAUDE.md`,

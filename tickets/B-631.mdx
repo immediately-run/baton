@@ -14,13 +14,17 @@ repos: [baton]
 
 **Brief:** the owner, 2026-12-15, in a Claude Code session: "Dibber versions are per arena, but they work with baton which is centralized... how could we prevent version mismatch?", then "I want 930 to include not just the proposal, but also the adversarially reviewed spec updates and tickets for implementation". The owner ruled the five decisions of [the proposal](../spec/proposals/dibber-versions.md) one by one in that session, each as recommended: the pin in `.dibber/config.json`, an exact version, a floor that refuses, a protocol number of its own, and a newer major store `spec` failing the sync while a newer minor posts with a notice (the history's *Decisions in full*).
 
-**Spec:** [R-BTN-74](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) (the arena's Dibber pin; the store's format version; what the sync tells Baton; `baton repo init` writes the pin; `tickets check` names disagreeing pins), [R-BTN-376](../spec/BATON_SPEC/11-people.md#sec-11-3) (the arena's claim gate reads what the sync posts), [§4.4](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-4) (`source.dibber`); [S-BTN-444](../spec/scenarios/S-BTN-444.md), [S-BTN-446](../spec/scenarios/S-BTN-446.md).
+**Spec:** [R-BTN-74](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) (the arena's Dibber pin; the store's format version; what the sync tells Baton; `baton repo init` writes the pin; `tickets check` names disagreeing pins), [R-BTN-376](../spec/BATON_SPEC/11-people.md#sec-11-3) (the arena's claim gate reads what the sync posts), [§4.4](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-4) (`source.dibber`); [S-BTN-444](../spec/scenarios/S-BTN-444.md), [S-BTN-446](../spec/scenarios/S-BTN-446.md). `.dibber/config.json` becomes a control path under [R-BTN-184](../spec/BATON_SPEC/12-security.md#sec-12-8) (the floor's list in [the security proposal §9](../spec/proposals/security.md#9-protected-paths-r-btn-184-proposed)).
 
 **Depends on:** B-629.
 
 **Related:** B-629 accepts `source.dibber`, states `Dibber-Client-Versions`, adds R-BTN-376's version grammar and builds the claim gate S-BTN-445 tests; this ticket's sync sends `source.dibber` only to a Baton that states the versions, so it is safe against a Baton without B-629, and waits on B-629 for the grammar and the tests' server. B-630 builds the CLI's coordinator commands. Dibber's DIB-45 makes Dibber itself read and check the same `dibber` key.
 
 **Not needed:** B-356 — the standard courses' selectors; the pin and the stub's `BATON_DIBBER` are read as they are today, whichever lands first.
+
+**Not needed:** B-140 — the merge runner; it reads the control-path list this ticket adds one path to, whichever lands first.
+
+**Not needed:** B-189 — trusted runners and the protection checker; `.dibber/config.json` joins the control paths they check, with no change to them.
 
 **Not needed:** B-630 — the pin, the sync and the runner read nothing B-630 builds.
 
@@ -41,11 +45,11 @@ An arena names its Dibber in up to four places checked against none: `.baton/bat
 
 ### What to build
 
-1. **The pin, a control input.** One function reads the arena's Dibber pin: `.dibber/config.json`'s `dibber`, exactly, else `.baton/baton.json`'s; a value that is not a Dibber version (R-BTN-376's grammar in `src/shared/versions.mjs`, B-629) is refused where it is read. `dibberWords`, the stub's `BATON_DIBBER` and `dibberPinNote` use it, read at the commit the leg reads `.baton/baton.json` from. Add `.dibber/config.json` to `CONTROL_GROUPS.agent_command`, so under signed control the leg reads both files at one signed commit.
-2. **Init and check.** `baton repo init` writes `dibber` into `.dibber/config.json` when it is missing (`.baton/baton.json`'s value, else the release's), never overwriting one, and says so. `baton tickets check` reports the two files naming different versions, or either naming something that is not a Dibber version.
+1. **The pin, a control input.** One function reads the arena's Dibber pin: `.dibber/config.json`'s `dibber`, exactly, else `.baton/baton.json`'s; a value that is not a Dibber version (R-BTN-376's grammar in `src/shared/versions.mjs`, B-629) is refused where it is read. `dibberWords`, the stub's `BATON_DIBBER` and `dibberPinNote` use it, read at the commit the leg reads `.baton/baton.json` from. Make `.dibber/config.json` a control path (R-BTN-184): add it to `isControlPath` (`src/core/provenance.ts`), `SIGNED_CONTROL_PATTERNS` and `CONTROL_GROUPS.agent_command` (`src/defaults/signed-control.ts`), so it lands as `.baton/` does and, under signed control, the leg reads both files at one signed commit.
+2. **Init and check.** `baton repo init` writes `dibber` into `.dibber/config.json` when it is missing (`.baton/baton.json`'s value, else the release's), never overwriting one, and says so. `baton tickets check` reports the two files naming different versions, either naming something that is not a Dibber version, or a `coordinator.next` running a Baton release below the `recommended` that Baton's `Baton-Client-Versions` named.
 3. **The store's `spec` at the sync.** Define `reads`, the format version the reader reads, as a release constant beside `DIBBER_VERSION` (1.1, Dibber's SPEC.md today). `storeSettings` also reads `spec`; the sync compares it by major and minor: another major fails the sync naming the file and both versions (`dibber migrate` for an older one); the same major posts; none is read as `reads`; a malformed one fails.
-4. **`source.dibber`.** The post carries `pin` and `spec` when set and `reads`, sent only when an earlier response of the run, the observation included, carried `Dibber-Client-Versions`.
-5. **This repository.** Move the pin into `.dibber/config.json` (`"dibber": "0.7.1"`), drop `.baton/baton.json`'s copy if it then says the same, and make `check:dibber` read the version through item 1's validated reader and run it without a shell, rather than a copied number.
+4. **`source.dibber`.** Every sync, a `custom` source and an arena without `.dibber/config.json` included, carries `pin` when one is set, read where a leg reads it (under signed control, at the agent-command group's signed commit), `spec` when the store names one, and `reads`; sent only when an earlier response of the run, the observation included, carried `Dibber-Client-Versions`.
+5. **This repository.** Pin in `.dibber/config.json` (`"dibber": "0.7.1"`), keeping `.baton/baton.json`'s equal copy while runners older than this ticket, which read only that file, may claim here; and make `check:dibber` read the version through item 1's validated reader and run it without a shell, rather than a copied number.
 6. **The scenarios.** Tests for S-BTN-444 and S-BTN-446; delete their pending files; move R-BTN-74's status token for what is built.
 
 ### Exit criteria
@@ -53,7 +57,7 @@ An arena names its Dibber in up to four places checked against none: `.baton/bat
 - [ ] S-BTN-444 and S-BTN-446 have tests, and their pending files are deleted.
 - [ ] A store whose `.dibber/config.json` names `spec: "2.0"` fails `baton repo sync`, posting nothing and naming the file and both versions; `"0.9"` fails naming `dibber migrate`; `"1.9"` posts with `source.dibber.spec` `1.9`.
 - [ ] A sync against a test server whose responses carry no `Dibber-Client-Versions` posts no `source.dibber` and is accepted.
-- [ ] Under signed control, an unsigned change to `.dibber/config.json` alone is not read by a leg.
+- [ ] A change to `.dibber/config.json` is reported as a control-path change; under signed control, an unsigned change to it alone is neither read by a leg nor posted as the pin.
 - [ ] `npm run check:dibber` reads the version from `.dibber/config.json`, and a value such as `0.7.1 && true` there is refused, not run.
 - [ ] `npm test` and `npm run typecheck` are green.
 
@@ -61,7 +65,7 @@ An arena names its Dibber in up to four places checked against none: `.baton/bat
 
 New inputs:
 
-- `.dibber/config.json`'s `dibber` and `spec`, written by any pusher to the default branch. Only a Dibber version is accepted, and it selects a published package by exact version, never a command. The leg reads the file as a control input, so under signed control only an owner-signed change reaches a leg; the sync reads it at the commit it posts, and what it posts opens or closes only the arena's own notice and claim gate.
+- `.dibber/config.json`'s `dibber` and `spec`. The file becomes a control path (R-BTN-184), so under `paths.control: human` an agent cannot land a change to it, as it cannot to `.baton/baton.json` today; before this ticket it was not one. Only a Dibber version is accepted, and it selects a published package by exact version, never a command. What the sync posts opens or closes only the arena's own notice and claim gate.
 - `Dibber-Client-Versions` on Baton's responses, read by the sync only to decide whether to send `source.dibber`.
 - Pre-existing, unchanged here: `coordinator.next` and `coordinator.status` in the same file are commands Dibber runs, and a branch can change them. Raise it as its own ticket if it matters; this ticket does not widen it.
 

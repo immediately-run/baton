@@ -42,7 +42,7 @@ Baton's `--coordinator` commands are the exchange Dibber's R-DIB-4 specifies, an
 ### What to build
 
 1. **The protocol.** Both `--coordinator` commands read `DIBBER_COORDINATOR_PROTOCOL` (unset is `1`). The CLI speaks `1`; any other value, `0` and `1.0` included, is refused before any request, exit non-zero, with one line naming the protocols it speaks. Protocol 1 is today's output, unchanged.
-2. **`Dibber-Client`.** With `--coordinator`, each request carries `Dibber-Client: dibber/<version>` from `DIBBER_CLIENT` when it has that form with a Dibber version (R-BTN-376's grammar in `src/shared/versions.mjs`, which B-629 adds; if this lands first, add it here and B-629 reuses it), build metadata dropped, else `dibber/0.0.0`. Without `--coordinator` none is sent.
+2. **`Dibber-Client`.** With `--coordinator`, each request carries `Dibber-Client: dibber/<version>` from `DIBBER_CLIENT` when, any `+<build>` dropped first, it has that form with a Dibber version (R-BTN-376's grammar in `src/shared/versions.mjs`, which B-629 adds; if this lands first, add it here and B-629 reuses it), else `dibber/0.0.0`. Without `--coordinator` none is sent.
 3. **The status answer.** `tickets status --coordinator` adds `protocol: 1` and, when it made a request whose last response carried `Dibber-Client-Versions`, `dibber: {min, recommended}` from it.
 4. **`dibber-too-old`.** The CLI prints one line naming the Dibber's version, `min` and `recommended`, and exits non-zero, so Dibber shows it as the coordinator's reason.
 5. **The scenario.** A test for S-BTN-443; delete `spec/scenarios-pending/S-BTN-443.json`; move R-BTN-199's and R-BTN-74's status tokens for what is built.

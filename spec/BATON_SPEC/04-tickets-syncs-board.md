@@ -143,11 +143,13 @@ numbers.
     `spec` is read as `reads`. A `spec` that is not a format version (R-BTN-376) fails the sync,
     naming the file.
 
-    **What the sync tells Baton.** A sync that reads a Dibber store sends the post's
-    `source.dibber` (§4.4): the arena's Dibber pin (below) and the store's `spec`, each when set,
-    and `reads`. It sends it only when an earlier response of the same run, the observation it
-    posts under (R-BTN-62) included, carried `Dibber-Client-Versions` (R-BTN-376), so a Baton
-    that does not know the field is never sent it.
+    **What the sync tells Baton.** Every sync sends the post's `source.dibber` (§4.4): the
+    arena's Dibber pin (below) when one is set, read where a leg would read it (under signed
+    control, at the commit the leg reads `.baton/baton.json` from), the store's `spec` when it
+    reads a Dibber store that names one, and `reads`. It sends it only when an earlier response
+    of the same run, the observation it posts under (R-BTN-62) included, carried
+    `Dibber-Client-Versions` (R-BTN-376), so a Baton that does not know the field is never sent
+    it.
 
     **Closure in a store Baton coordinates.** In a Dibber store that names Baton as its
     coordinator (`coordinator.status` in `.dibber/config.json` names Baton's CLI), Baton's
@@ -203,7 +205,9 @@ numbers.
       numbered `n` or above that has no `_filed` line;
     - a `HOW-TICKETS-WORK.md` that differs from the release's text;
     - `.dibber/config.json`'s `dibber` and `.baton/baton.json`'s `dibber` naming different
-      versions, or either naming something that is not a Dibber version (R-BTN-376).
+      versions, or either naming something that is not a Dibber version (R-BTN-376);
+    - `coordinator.next` running a Baton release below the `recommended` of R-BTN-197 that
+      Baton's answer named, since `baton repo init` never moves it.
 
     For the default reader or a custom reader declaring `dibberStore: true`, when Dibber is
     configured, `dibber check` checks the store schema, duplicate file ids, the dependency line,
@@ -255,7 +259,7 @@ numbers.
     (the recorded closing outcome where known). It omits unknown ids and refuses an unanswered
     read. It answers in the coordinator protocol R-BTN-199 says, and the object also carries
     `protocol`, the number it answered in, and, when it made a request, `dibber: {min,
-    recommended}` from the last response's `Dibber-Client-Versions` (R-BTN-376). `baton repo init` names this command alongside
+    recommended}` when its last response carried `Dibber-Client-Versions` (R-BTN-376). `baton repo init` names this command alongside
     `coordinator.next` (R-BTN-199).
   - **Ticket files are Dibber's to write.** Baton's CLI files no ticket and writes no status:
     `baton tickets new | claim | set | done` are refused, each naming its `dibber` command. A
@@ -270,8 +274,9 @@ numbers.
       `items` and `ticket_prefix` into missing store settings when migrating an existing arena.
     - **The arena's Dibber pin** is the Dibber version (R-BTN-376) `.dibber/config.json`'s
       `dibber` names, exactly, else the one `.baton/baton.json`'s `dibber` names. A value that is
-      not a Dibber version is refused where it is read. A leg reads `.dibber/config.json` with
-      `.baton/baton.json`, as one control input at one commit. A course leg that files or changes
+      not a Dibber version is refused where it is read. `.dibber/config.json` is a control path
+      (R-BTN-184), as `.baton/` is, and a leg reads it with `.baton/baton.json`, at one commit.
+      A course leg that files or changes
       a ticket runs the `dibber` its stub pins, handed to its agent as `BATON_DIBBER`: the host's
       `BATON_DIBBER`, else the pin, else the release's own; never a command a ticket or a branch
       names. The release's own is a Dibber that takes the coordinator's whole id (0.6.0 or
@@ -541,8 +546,9 @@ The fingerprint stores no ticket content and is an optimization, never authority
   (R-BTN-74). Baton keeps the last accepted declaration and hands it to the claim answer
   (§4.5). `dibber`, what R-BTN-74 says a sync sends, holds `pin`, a Dibber version, and `spec`
   and `reads`, each a format version (R-BTN-376); `reads` is required, and any other key or form
-  is refused `invalid-params`. Baton keeps the last accepted one for R-BTN-376's notice and
-  claim gate (not built, B-629). A post from a `custom` source with `versions: "current"` to an arena whose
+  is refused `invalid-params`. Baton keeps the last accepted `dibber`, for R-BTN-376's notice and
+  claim gate; a post without one leaves it as it was, as a post without `source` leaves the
+  declaration (not built, B-629). A post from a `custom` source with `versions: "current"` to an arena whose
   policy's `floors` include `tickets-approved` is refused `invalid-params`, naming the
   guarantee, which is defined over a ticket file's approval (R-BTN-184).
 - **Each ticket's `version`** is validated on write (§12.3) and stored on its row. `key`
