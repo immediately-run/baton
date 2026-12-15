@@ -93,7 +93,7 @@ export interface ConditionEntry {
   session_link?: boolean;
   restarts: Record<string, string> | null;
   default: string | null;
-  detail?: { unsupported?: string; client_version?: string | null; reraised?: number; count?: number; ids?: string[]; codes?: { code: string; count: number }[]; reason?: string; station?: string; leg?: string; claims?: number[]; target?: string; course?: string; version?: number; capability?: string; depth?: number; max_queue?: number; claim?: number };
+  detail?: { unsupported?: string; client_version?: string | null; reraised?: number; count?: number; ids?: string[]; codes?: { code: string; count: number }[]; reason?: string; message?: string; station?: string; leg?: string; claims?: number[]; target?: string; course?: string; version?: number; capability?: string; depth?: number; max_queue?: number; claim?: number };
   unblocks?: string[];
   runner_id?: number;
 }
@@ -466,7 +466,7 @@ export class Conditions {
   }
 
   /** S-BTN-131: core suspends sit on the ticket, but do not gate it. */
-  raiseCore(type: CoreSuspend, { ticket, ref = null, reason, at = this.c.now() }: { ticket: string; ref?: string | null; reason?: string; at?: number }) {
+  raiseCore(type: CoreSuspend, { ticket, ref = null, reason, message, at = this.c.now() }: { ticket: string; ref?: string | null; reason?: string; message?: string; at?: number }) {
     const repo = repositoryOf(ticket);
     const restarts = type === 'baton.stalled'
       ? { retry: 'Restart the stall clock', park: 'Hold the ticket' }
@@ -474,7 +474,7 @@ export class Conditions {
     const row = this.rows<{ id: number }>(`INSERT INTO conditions (repository_id, ticket_id, type, ref,
       disposition, severity, raised_at, detail_json, restarts_json) VALUES (?, ?, ?, ?, 'suspend', ?, ?, ?, ?)
       ON CONFLICT DO NOTHING RETURNING id`, repo, ticket, type, ref, type === 'baton.contract' ? 'high' : 'normal',
-    at, reason ? JSON.stringify({ reason }) : null, JSON.stringify(restarts))[0];
+    at, reason || message ? JSON.stringify({ reason, message }) : null, JSON.stringify(restarts))[0];
     if (!row) return;
     const detail = { condition_id: row.id, type, disposition: 'suspend' };
     logEvent(this.c.store, at, 'condition', 'baton', detail, ticket, null, repo);

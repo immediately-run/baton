@@ -103,7 +103,7 @@ export const PROTOCOL = Object.freeze(Object.fromEntries([
   ...baselineStd.map((name) => entry('std', name, STD[`std:${name}@1`])),
   ...['review-question', 'ticket-dependency', 'host-flaky', 'owner-question', 'head-question',
     'wrote', 'review', 'approval', 'arrival', 'evidence', 'checks', 'branch-deletion', 'work-head',
-    'git.evidence', 'git.implied', 'git.readiness', 'git.output'].map((name) => entry('std', name, STD[`std:${name}@1`], 1)),
+    'git.evidence', 'git.implied', 'git.readiness', 'git.output', 'fix-not-the-change'].map((name) => entry('std', name, STD[`std:${name}@1`], 1)),
   ...Object.entries(result).map(([name, schema]) => entry('result', name, schema, name === 'finished_self_loop' ? 1 : 'baseline')),
   ...Object.entries(channel).map(([name, schema]) => entry('channel', name, schema)),
   ...Object.entries(ctx).map(([name, [schema, paths, conditional]]) => entry('ctx', name, schema,

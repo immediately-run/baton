@@ -11,6 +11,8 @@ import type { BranchCommit, RecordedLeg } from '../../src/defaults/pr-markers';
 import type { SourceTicket } from '../../src/defaults/tickets-markdown';
 import { INFERS, advance, claimItem, course, cutover, endClaim, evidenceFound, Git, keyCall, observe, placed, recommended, register, setAdminKeys, setClock } from '../helpers';
 import { makeKey, type TestKey } from '../lib/sshKeys';
+import { RUNNER_LEG_KIND } from '../../src/shared/runnerProtocol';
+import { STD } from '../../src/shared/std.mjs';
 
 const T0 = Date.parse('2026-10-19T12:00:00Z');
 const CHAINED = { ...roadmapPr, legs: { ...roadmapPr.legs, review: { ...roadmapPr.legs.review, no_chain_from: ['implement'] } } };
@@ -63,7 +65,7 @@ describe('S-BTN-63 no review by its author’s key', () => {
     git.registry = [course(1, 1, { id: 'create-pr', course: GATED_PR })];
     git.add('T-1', { rank: 1, course_id: 'create-pr' });
     expect((await git.post()).status).toBe(200);
-    const runner = { courses: [{ repository: 'docs', course: 'create-pr', version: 1 }] };
+    const runner = { protocol: { leg_kinds: [RUNNER_LEG_KIND], output_schemas: Object.keys(STD) }, courses: [{ repository: 'docs', course: 'create-pr', version: 1 }] };
     const ticket = { ticket_id: 'docs:T-1' };
     const refused = { status: 409, json: { code: 'not-eligible', rule: 'chain' } };
     const sha = (n: number) => n.toString(16).padStart(40, '1');

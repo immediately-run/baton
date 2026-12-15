@@ -34,7 +34,8 @@ const claim = shape({
   control: optional(shape({ required: bool, keys: strings, register_moved: optional(bool) })),
   previous_attempts: optional(array(shape({
     claim_id: id, status: text, end_reason: nullable(text), detail: nullable(text), ended_at: nullable(number),
-    legs: array(shape({ leg: nonempty, from: text, reached: nullable(text), outcome: text, run_id: optional(text), evidence: optional(text) })),
+    legs: array(shape({ leg: nonempty, from: text, reached: nullable(text), outcome: text, run_id: optional(text), evidence: optional(text),
+      outputs: optional(array(shape({ name: nonempty, schema: nonempty, value: () => true }))) })),
   }))),
 });
 

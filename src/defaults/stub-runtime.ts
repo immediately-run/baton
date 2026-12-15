@@ -36,6 +36,7 @@ import { blockingCount, FIX_START, noPushFixAnswer, reviewFixAnswer, reviewQuest
 import { preserveImplementWork } from './implement-preserve';
 import { implementDependencyAnswers, implementDependencyOutput } from './dependency-verdict';
 import { verificationCause } from './verification-cause';
+import { notTheChangeOutput, RetestAlreadyUsed } from './fix-not-the-change';
 import { failingFiles, GATE_FILES, GATE_REPORT, readGateFailures, sharedFailures } from './gate-failures';
 import { closeContext, fixStartOutput, gateQuestionOutput, hostFlakyOutput, ownerQuestionOutput, standardCtx, validGateQuestion, type LegWireCtx, type StandardCtx as LegCtx } from './protocol-access';
 import { reviewPrs, reviewScope } from './review-scope';
@@ -400,7 +401,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   const homeRepos = new Set([ctx.forge_home?.path, homeSlug(ctx.workdir), ctx.item.home ? settings.repos?.[ctx.item.home] ?? null : null]
     .filter((r): r is string => typeof r === 'string' && r !== '').map((r) => r.toLowerCase()));
   const otherRepos = repositories.filter((r) => !homeRepos.has(r.toLowerCase()));
-  let preparedFix: { branch: string; oid: string; start: string; mayWait: boolean; mustPush: boolean; conflict?: { marker: string; prior: string; base: string } } | undefined;
+  let preparedFix: { branch: string; oid: string; start: string; base: string; redTree?: string; mayWait: boolean; mustPush: boolean; conflict?: { marker: string; prior: string; base: string } } | undefined;
   let siblingPushed: (() => Promise<boolean>) | undefined;
   // B-127: instructions and settings use their respective owner-signed commits when required.
   const signedCourse = ctx.signedControl?.course;
@@ -491,7 +492,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       const lastRed = redEdge && !recorded?.defaultRed ? recorded : undefined;
       const now = lastRed ? gitAt(ctx.workdir, ['rev-parse', `${merged}^{tree}`]).trim() : undefined;
       const unchangedSinceRed = !!lastRed && now === lastRed.tree;
-      preparedFix = { branch, oid: merged, start: head, conflict: resolution,
+      preparedFix = { branch, oid: merged, start: head, base, redTree: unchangedSinceRed ? lastRed.tree : undefined, conflict: resolution,
         mayWait: !resolution && outcome === 'clean' && (ctx.station === 'reviewed' || !!ownerFix)
           && (red['Baton-Tests'] === 'green' || (!!ownerFix && !failedGate && !preparation)),
         mustPush: !!pushes && (unchangedSinceRed
@@ -837,9 +838,9 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     const questionForOwner = fix ? /^needs-person\s+(.+)$/.exec(lastLine(out))?.[1] : undefined;
     if (questionForOwner) throw new LegError('error.needs-person', questionForOwner);
     const failed = (e: unknown) => {
-      // The runner records the last line. For an unread check, that should be its cause,
-      // not the already-parsed answer the agent gave before verification.
-      if (e instanceof LegError && e.type === 'error.transient') return e;
+      // The runner records the last line. For an unread check or a spent retest, keep the
+      // stub's diagnosis rather than the answer the agent gave before verification.
+      if (e instanceof RetestAlreadyUsed || (e instanceof LegError && e.type === 'error.transient')) return e;
       const reason = e instanceof Error ? e.message : String(e);
       const message = reason + lastOutput(out, stderr);
       return e instanceof LegError ? new LegError(e.type, message) : new Error(message);
@@ -860,6 +861,12 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       if (preparedFix) {
         const { branch, oid, mustPush, conflict } = preparedFix;
         fixHead = gitAt(ctx.workdir, ['ls-remote', '--heads', 'origin', `refs/heads/${branch}`]).trim().split('\t')[0];
+        if (fixHead === oid && !conclusion) {
+          const output = notTheChangeOutput(lastLine(out), preparedFix.redTree
+            ? { head: oid, base: preparedFix.base, tree: preparedFix.redTree } : undefined, ctx.previous_attempts);
+          if (output) return { ...positionOf(spec), suspend: true, finished_self_loop: true, fixHead, outputs: [output],
+            detail: `Retest requested (not-the-change): red tree ${output.value.red_tree}. See fix-not-the-change for the evidence.` };
+        }
         if (mustPush && (!fixHead || fixHead === oid)) throw new LegError('error.blocked', `the ${leg} leg pushed nothing: ${branch} at ${oid.slice(0, 10)} has no fix beyond preparation — no position (B-231)`);
         if (!fixHead) throw new LegError('error.blocked', `the fix leg cannot record evidence: ${branch} no longer exists on origin`);
         if (preparedFix.mayWait && fixHead === oid) {
@@ -880,6 +887,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
           }
         }
       }
+      if (fix && !preparedFix && !conclusion) notTheChangeOutput(lastLine(out), undefined, ctx.previous_attempts);
       let answer;
       try { answer = ask ? requireAnswer(out, ask, leg) : null; }
       catch (e) { throw new LegError('error.contract-output', (e as Error).message); }

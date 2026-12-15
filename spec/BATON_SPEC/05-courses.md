@@ -565,6 +565,7 @@ Designs for this section that are not built are on the proposal page
   | `std:git.file@1` | `{repository, commit, path, blob?}` |
   | `std:forge.change@1` | `{repository, number, url, head_sha, state}` |
   | `std:forge.comment@1` | `{url, change?, author?}` |
+  | `std:fix-not-the-change@1` | `{head, base, red_tree, evidence}` |
   | `std:forge.check@1` | `{repository, sha, name, conclusion, check_id?}` |
   | `std:object@1` | `{uri, digest, media_type, size}` |
   | `std:url@1` | `{url}`, under R-BTN-92's link rule |

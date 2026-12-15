@@ -71,7 +71,7 @@ it('B-437: keeps the owner wait through PR closure and journal turnover, then ca
   const graph = CREATE_PR_COURSE;
   const git = await setup(graph);
   expect(await git.add('B-167').post()).toMatchObject({ status: 200 });
-  const runner = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
+  const runner = await register('vm-a', { ...INFERS, protocol: currentProtocol, courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
   const claimed = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:B-166' });
   const id = claimed.json.claim_id;
   expect((await advance('vm-a', runner.secret, id, { leg: 'implement' })).status).toBe(200);

@@ -176,6 +176,16 @@
       "max_runs": 30,
       "max_duration": 10800,
       "label": "Fix or answer the findings",
+      "outputs": {
+        "fix-start": {
+          "schema": "std:git.commit@1",
+          "required": false
+        },
+        "fix-not-the-change": {
+          "schema": "std:fix-not-the-change@1",
+          "required": false
+        }
+      },
       "needs_person": "decide",
       "inputs": {
         "answer": {
@@ -192,6 +202,7 @@
           "runner:ctx:source-course-settings.1",
           "runner:ctx:course-sha.1",
           "runner:ctx:claim-offered-leg.1",
+          "runner:std:fix-not-the-change.1",
           "runner:std:review-question.1",
           "runner:ctx:has-decide.1"
         ]

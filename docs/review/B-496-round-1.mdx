@@ -1,0 +1,12 @@
+---
+title: B-496 review round 1
+description: Disposition of the home launcher and Needs you findings.
+---
+
+[PR #696 review](https://github.com/immediately-run/baton/pull/696#pullrequestreview-6209702944)
+on `8ef14de1fff354b1183ee8efbbe58bd3894c4e31`; verdict: changes.
+
+| Blocking finding | Disposition |
+|---|---|
+| [Configured home launcher never accepts the new ending](https://github.com/immediately-run/baton/pull/696#discussion_r4816051833) | Fixed: regenerate the local `fix` launcher, declare its outputs in the home graph, and run S-BTN-381 without substituting a launcher. |
+| [Needs you omits the retest count](https://github.com/immediately-run/baton/pull/696#discussion_r4816051837) | Fixed: count accepted fix outputs from Baton's record, include the count in the existing retry decision, and display its reason in Needs you. The repeat case checks the owner read. |
