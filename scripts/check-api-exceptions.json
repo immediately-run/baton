@@ -22,7 +22,6 @@
     "specifiedOnly": {
       "dashboard_cookies": "B-76",
       "human_challenges": "B-340",
-      "inherited_urgency": "B-543",
       "leg_attempts": "B-11",
       "repository_members": "B-338",
       "selection_handouts": "B-352",
@@ -31,7 +30,6 @@
       "webauthn_credentials": "B-340"
     },
     "builtOnly": {
-      "code_repos": "B-560",
       "notices": "B-563",
       "runner_couriers": "B-563",
       "signed_control": "B-566",

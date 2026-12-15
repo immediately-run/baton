@@ -21,6 +21,8 @@ import { CLAIM_LEASE_END_SQL } from '../claims';
 import { transcriptUrl, type SessionLinkView } from '../links';
 import { graphOf, type Graph } from '../graph';
 import { grantedKeySql } from '../validate';
+import { keysNotice } from '../views';
+import { isAdministrator } from './conditions';
 import { queryOf, type ReadCall, type ReadCtx, type ReadRoute } from './kit';
 import { legacySpan, WINDOW_MAX_MS, windowOf } from './window';
 
@@ -343,7 +345,12 @@ export const RUNNER_READS: ReadRoute[] = [
     clock: true,
     run(cx, call) {
       queryOf(call);
-      return { runners: runnerRows(cx, call.repository!, call.sessionLink).rows, not_built: RUNNERS_NOT_BUILT, server_time: cx.now() };
+      const repository = call.repository!;
+      const runners = runnerRows(cx, repository, call.sessionLink).rows;
+      const visible = new Set(runners.map((r) => r.runner_id));
+      const restart_needed = cx.core.claims.staleSkills(cx.now()).filter((r) => visible.has(r.id) && (r.repository_id === repository || r.repository_id === null));
+      return { runners, restart_needed, ...(isAdministrator(call.principal) ? { keys_notice: keysNotice(cx.core) } : {}),
+        not_built: RUNNERS_NOT_BUILT, server_time: cx.now() };
     },
   },
   {

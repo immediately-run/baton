@@ -1,0 +1,17 @@
+---
+title: B-543 review round 1
+description: Findings and fixes for inherited urgency and Needs you through a stuck end.
+---
+
+Reviewed [Baton #917](https://github.com/immediately-run/baton/pull/917) at `95e306bc0`
+([review](https://github.com/immediately-run/baton/pull/917#pullrequestreview-6342319206)).
+Verdict: changes.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: inherited expedite displaces ordinary winners when the lane is full](https://github.com/immediately-run/baton/pull/917#discussion_r4922534878) | Fixed. Groups with inheritance page by ordinary keys when the lane is full, preserving expedite flags. S-BTN-408 covers 60 inherited expedites. |
+| [Blocking: a new edge through another stuck end reopens a parked notice](https://github.com/immediately-run/baton/pull/917#discussion_r4922534883) | Fixed. Park evaluation reads wait starts discovered within the bounded nearest-end walk, not edges beyond it. S-BTN-409 covers a new edge through a held ticket. |
+| [Blocking: an expedite-only edit invalidates a retry park](https://github.com/immediately-run/baton/pull/917#discussion_r4922534888) | Fixed. Park evaluation reads the start of the hold, not the last override edit. S-BTN-409 covers an expedite edit and a genuinely new hold. |
+| [Blocking: Needs you omits transitive waiters](https://github.com/immediately-run/baton/pull/917#discussion_r4922534894) | Fixed. Condition and question rows show bounded ticket links and counts, labeling a truncated count as a lower bound. S-BTN-409 covers both rows. |
+| [Should-fix: duplicated walk bounds](https://github.com/immediately-run/baton/pull/917#discussion_r4922534900) | Fixed. The compiled adjacency and read adapters now share the breadth-first traversal and bounds. |
+| Owner decision: observe the live Needs-you entry | Left for the owner after deployment. No live Baton state was changed. |

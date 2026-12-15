@@ -1,0 +1,10 @@
+---
+title: B-370 review round 3
+description: Bind existing sync bearers to explicit origins and preserve the OIDC audience spelling.
+---
+
+[PR #651 review](https://github.com/immediately-run/baton/pull/651#pullrequestreview-6324626418) on
+`5d81fd8c591bba0a4ed9048aee26f536ad27216f`. Verdict: **changes**.
+
+- [Bearer destination](https://github.com/immediately-run/baton/pull/651#discussion_r4908269342): fixed in shared credential resolution. Existing bearers require a trusted `--url` or `BATON_URL`; the checkout fallback still works for SSH signatures and fresh Actions OIDC tokens. Tests verify the doctor probe is unsigned without an override and sync sends no request.
+- [Origin spelling](https://github.com/immediately-run/baton/pull/651#discussion_r4908269349): fixed by validating the origin's structure and preserving its spelling for the OIDC audience, minus a trailing slash. A paired test checks a mixed-case hostname and explicit default port on both commands.

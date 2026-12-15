@@ -198,7 +198,7 @@ describe('§6.7: the owner resolves an unconfirmed completion', () => {
 
   it('confirm: the item is confirmed by the owner', async () => {
     const id = await unconfirmed();
-    expect((await owner(`/v1/ui/claims/${id}/confirm`, {})).status).toBe(428);
+    expect((await owner(`/v1/ui/claims/${id}/confirm`, {})).status).toBe(428); // names its confirmation
     expect((await owner(`/v1/ui/claims/${id}/confirm`, { confirm: true })).status).toBe(200);
     expect((await claimRow(id)).confirmed_at).toBe(T0);
     expect(await rows(`SELECT actor FROM events WHERE kind = 'confirmed'`)).toEqual([{ actor: 'owner:owner@example.com' }]);
@@ -333,13 +333,13 @@ describe('§14: Running, Timeline and Needs you', () => {
     const a = await register('vm-a');
     const { json: c } = await claimItem('vm-a', a.secret);
     await owner('/v1/ui/messages', { to_runner_id: a.id, kind: 'release', confirm: true, payload: { ticket_id: 'docs:R3-9001', reason: 'requested' } });
-    expect((await wholeState()).needs_you.unacknowledged_releases).toHaveLength(1);
+    expect((await wholeState()).diagnostics.unacknowledged_releases).toHaveLength(1);
     const msg = (await beat('vm-a', a.secret)).json.messages.find((m: { kind: string }) => m.kind === 'release');
     await runnerCall(`/v1/runner/messages/${msg.id}/ack`, { secret: a.secret, method: 'POST' });
-    expect((await wholeState()).needs_you.unacknowledged_releases).toEqual([]);
+    expect((await wholeState()).diagnostics.unacknowledged_releases).toEqual([]);
     await owner(`/v1/ui/claims/${c.claim_id}/reap`, { confirm: true });
-    expect((await wholeState()).needs_you.fence_pending).toEqual([expect.objectContaining({ id: c.claim_id })]);
+    expect((await wholeState()).diagnostics.fence_pending).toEqual([expect.objectContaining({ id: c.claim_id })]);
     await beat('vm-a', a.secret, { fenced: { claim_id: c.claim_id, terminated: true } });
-    expect((await wholeState()).needs_you.fence_pending).toEqual([]);
+    expect((await wholeState()).diagnostics.fence_pending).toEqual([]);
   });
 });

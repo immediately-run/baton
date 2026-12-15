@@ -1,11 +1,30 @@
 import type { BatonCore } from '../baton';
+import { matchAction } from '../actions';
+import { authorize } from '../reads/kit';
 import { BatonError, json, readJson } from '../http';
-import { checkRepositoryId } from '../validate';
+import { checkRepositoryId, checkRepositoryPurge } from '../validate';
 import { stateView } from '../views';
 import { pathSegment } from './kit';
-import type { PersonPrincipal } from './principal';
+import { authenticated, type PersonPrincipal } from './principal';
+import { purgeRetiredRepository } from '../repositoryPurge';
 
-type AdminCore = Parameters<typeof stateView>[0] & Pick<BatonCore, 'ownerState' | 'store' | 'flushDispatch' | 'admin'>;
+type AdminCore = Parameters<typeof stateView>[0] & Pick<BatonCore, 'ownerState' | 'store' | 'admin' | 'config'>;
+
+export async function purgeRoute(core: BatonCore, req: Request): Promise<Response> {
+  const admins = await core.admin.adminFingerprints();
+  // This action accepts only an administrator's credential, never a dashboard session.
+  const { req: verified } = await authenticated(core, req, (fp) => admins.get(fp) ?? null).catch((e: unknown) => {
+    if (e instanceof BatonError && e.code === 'unauthenticated') {
+      throw new BatonError('forbidden', 'an administrator’s key is required (R-BTN-57)');
+    }
+    throw e;
+  });
+  const id = checkRepositoryPurge(await readJson(verified));
+  const now = core.now();
+  purgeRetiredRepository(core.store, id, now);
+  core.deprecated.forgetSighting(now, `api:${id}`, 'route.repositories');
+  return json({ ok: true });
+}
 
 export async function adminRoute(core: AdminCore, req: Request, url: URL, principal: PersonPrincipal): Promise<Response | null> {
   const { cred: fp, administrator } = principal;
@@ -22,6 +41,18 @@ export async function adminRoute(core: AdminCore, req: Request, url: URL, princi
   // B-118, B-216 (R-BTN-57, R-BTN-179): the state in one request for a terminal —
   // `stateView()`, built by the functions the entity reads use, so the two cannot drift.
   if (m === 'GET' && p === '/v1/admin/state') return json(stateView(core));
+  if (m === 'GET' && p === '/v1/admin/doctor') {
+    const config = core.config;
+    const names = ['BATON_ORIGIN', 'OIDC_ISSUER', 'OIDC_JWKS_URL'] as const;
+    const settings: Record<string, boolean> = Object.fromEntries(names.map((name) => [name, !!config[name]?.trim()]));
+    if (config.BATON_GITHUB_APP_ID || config.BATON_GITHUB_APP_KEY || config.BATON_GITHUB_WEBHOOK_SECRET) {
+      for (const name of ['BATON_GITHUB_APP_ID', 'BATON_GITHUB_APP_KEY', 'BATON_GITHUB_WEBHOOK_SECRET'] as const) settings[name] = !!config[name]?.trim();
+    }
+    if (config.ACCESS_AUD || config.ACCESS_TEAM_DOMAIN) {
+      for (const name of ['ACCESS_AUD', 'ACCESS_TEAM_DOMAIN'] as const) settings[name] = !!config[name]?.trim();
+    }
+    return json({ settings, owners: core.sql<{ repository_id: string; fingerprint: string }>('SELECT repository_id, fingerprint FROM repository_owners WHERE revoked_at IS NULL') });
+  }
   if (m === 'POST' && p === '/v1/admin/repositories') return json(await core.admin.repositories(actor, await body()));
   if (m === 'POST' && p === '/v1/admin/probes') return json(await core.admin.addProbe(actor, await body()));
   // R-BTN-76: external resources, their account instances, and a reading by hand.
@@ -42,19 +73,14 @@ export async function adminRoute(core: AdminCore, req: Request, url: URL, princi
   // R-BTN-88 (§4.8, R3-1258): the move — freeze, unfreeze, seal, export, import. An
   // administrator's alone, and the writes a freeze refuses do not touch them: the
   // administrator drives the move through it.
-  if (m === 'POST' && p === '/v1/admin/freeze') return json(core.store.transaction(() => core.ownerState.freeze(actor)));
-  if (m === 'POST' && p === '/v1/admin/unfreeze') return json(core.store.transaction(() => core.ownerState.unfreeze(actor)));
-  if (m === 'POST' && p === '/v1/admin/seal') {
-    // §4.8: a refused seal still dispatches the lagging mirrors' workflows (R-BTN-94) — the
-    // dispatch the seal asked for goes out with the refusal, so the mirrors catch up and the
-    // administrator can seal once they have.
-    try {
-      return json(core.store.transaction(() => core.ownerState.seal(actor)));
-    } catch (e) {
-      if (e instanceof BatonError) core.flushDispatch();
-      throw e;
-    }
+  const hit = matchAction(m, p);
+  const action = hit?.action;
+  if (action?.id === 'admin.freeze') {
+    authorize({ kind: 'key', role: 'admin' }, action, 'instance');
+    return json(core.store.transaction(() => core.ownerState.freeze(actor)));
   }
+  if (m === 'POST' && p === '/v1/admin/unfreeze') return json(core.store.transaction(() => core.ownerState.unfreeze(actor)));
+  if (m === 'POST' && p === '/v1/admin/seal') return json(core.store.transaction(() => core.ownerState.seal(actor)));
   if (m === 'GET' && p === '/v1/admin/export') return json(core.ownerState.export(url.searchParams.get('with_history') === '1'));
   if (m === 'POST' && p === '/v1/admin/import') {
     const b = await body();
@@ -65,8 +91,10 @@ export async function adminRoute(core: AdminCore, req: Request, url: URL, princi
     const repo = checkRepositoryId((b as { repository?: unknown } | null)?.repository);
     return json(await core.admin.grant(actor, repo, b, 'admin'));
   }
-  const revoke = /^\/v1\/admin\/keys\/([^/]+)\/revoke$/.exec(p);
-  if (m === 'POST' && revoke) return json(await core.admin.revokeKey(actor, seg(revoke[1]), await optionalBody()));
+  if (action?.id === 'admin.key.revoke') {
+    authorize({ kind: 'key', role: 'admin' }, action, 'instance');
+    return json(await core.admin.revokeKey(actor, seg(hit!.params.fingerprint), await optionalBody()));
+  }
   if (m === 'POST' && p === '/v1/admin/login-links') return json(await core.admin.loginLink(fp));
   return null;
 }

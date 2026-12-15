@@ -8,6 +8,8 @@ import { remoteSlug } from './remote-slug';
 import { DEFAULT_BRANCH_PATTERN } from './course-pr';
 import { gitText } from './git.mjs';
 import { verificationCause } from './verification-cause';
+import { withProtocolNeeds } from './protocol-needs';
+import type { Resolve } from '../shared/schema.mjs';
 
 /** The baton package's root: the nearest directory above this module whose package.json is
  * `@immediately-run/baton`. Found by walking up, because this module runs both as source
@@ -127,14 +129,14 @@ export function cliPin(): string {
 
 
 /** A standard course's file as init writes it, including source-owned defaults. */
-export const courseFileText = (b: BuiltIn): string => `${JSON.stringify({
+export const courseFileText = (b: BuiltIn, resolve?: Resolve): string => `${JSON.stringify({
   version: b.version ?? 1,
   // B-311: reconcilers need a runner that hands them displaced and evidence.
   min_runner_version: b.course.legs.reconcile ? (b.id === 'create-pr' ? 3 : 2) : b.id === 'create-pr' ? 2 : 1,
   branch_pattern: DEFAULT_BRANCH_PATTERN,
   protocol_files: [],
   facts: b.reads === 'prs' ? ['prs'] : [],
-  ...b.course,
+  ...withProtocolNeeds(b.id, b.course as { legs: Record<string, unknown> }, resolve),
 }, null, 2)}\n`;
 
 /** This CLI's repository and commit, or null outside a git checkout with a GitHub origin and

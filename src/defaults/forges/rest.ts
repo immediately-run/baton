@@ -1,6 +1,7 @@
 import { isPullRequestUrl } from '../../core/links';
 import type { PrForge } from '../../core/forges';
 import { verificationCause } from '../verification-cause';
+import { ForgeRouteError } from './connection.mjs';
 import type { OpenPrRef, ForgeRepo } from './types';
 
 const MAX_PAGES = 50;
@@ -93,12 +94,14 @@ export function freshDispatcher(): Dispatcher | undefined {
   }
 }
 
-export function rest(api: string, name: string, token: () => string, fetchImpl: typeof fetch, auth = 'Bearer', budget = () => {}) {
+export function rest({ api, token }: { api: () => string; token: () => string }, name: string, fetchImpl: typeof fetch, auth = 'Bearer', budget = () => {}) {
   const send = async (path: string, payload?: object, method = 'POST') => {
+    const base = api();
+    let credential = token();
+    const secrets = [credential];
     budget();
-    const credential = token();
     // A request the closed connection kept from the forge is not counted twice against the budget.
-    const once = (dispatcher?: Dispatcher) => fetchImpl(`${api}${path}`, {
+    const once = (dispatcher?: Dispatcher) => fetchImpl(`${base}${path}`, {
       headers: { Authorization: `${auth} ${credential}`, Accept: 'application/json', 'Content-Type': 'application/json', 'User-Agent': 'baton-cli' },
       ...(payload ? { method, body: JSON.stringify(payload) } : {}),
       redirect: 'error', signal: AbortSignal.timeout(30_000),
@@ -113,6 +116,8 @@ export function rest(api: string, name: string, token: () => string, fetchImpl: 
         // never another pooled one. A write is never repeated here; a timeout or any HTTP status
         // is not retried.
         if (payload || !closedConnection(e)) throw e;
+        credential = token();
+        secrets.push(credential);
         const fresh = freshDispatcher();
         try {
           res = await once(fresh);
@@ -123,9 +128,9 @@ export function rest(api: string, name: string, token: () => string, fetchImpl: 
       }
       return { res, credential };
     } catch (e) {
+      if (e instanceof ForgeRouteError) throw e;
       // Native fetch often puts the actual transport error under `cause`.
       const cause = e instanceof Error ? e.cause : undefined;
-      const secrets = [credential];
       const detail = verificationCause(e, secrets) + (cause == null ? '' : ` (${verificationCause(cause, secrets)})`);
       throw new Error(`${name} was not reached: ${detail}`);
     }

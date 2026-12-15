@@ -73,7 +73,7 @@ describe('registrations off GitHub (R-BTN-92, R-BTN-93)', () => {
     expect(checkRegistration({ id: 'plain', github: 'server/plain', forge: 'git', remote: 'ssh://git@h/plain.git', default_branch: 'main' })).toMatchObject({ sync_keys: [], ci_identity: null });
     expect(() => checkRegistration({ id: 'plain', github: 'server/plain', forge: 'git', remote: 'ssh://h/p', web_base: 'https://h/server/plain', default_branch: 'main', sync_keys: [{ public_key: key, role: 'sync' }] })).toThrow(/web_base/);
     expect(checkRegistration({ id: 'lab', github: 'group/lab', forge: 'gitlab', remote: 'https://gitlab.test/group/lab.git', web_base: 'https://gitlab.test/group/lab', default_branch: 'main', ci_identity: { kind: 'gitlab-ci', issuer: 'https://gitlab.test' } }))
-      .toMatchObject({ ci_identity: { kind: 'gitlab-ci', issuer: 'https://gitlab.test', mirror: false } });
+      .toMatchObject({ ci_identity: { kind: 'gitlab-ci', issuer: 'https://gitlab.test' } });
     expect(() => checkRegistration({ id: 'lab', github: 'group/lab', forge: 'gitlab', remote: 'https://gitlab.test/group/lab.git', web_base: 'https://gitlab.test/group/lab', default_branch: 'main', ci_identity: { kind: 'github-actions' } })).toThrow(/github-actions|workflows/);
   });
 
@@ -87,7 +87,7 @@ describe('registrations off GitHub (R-BTN-92, R-BTN-93)', () => {
       expect(() => checkRegistration({ id: 'ops', github: 'o/r', remote, default_branch: 'main', sync_workflow: '.github/workflows/s.yml' })).toThrow(/credential/);
     }
     expect(checkRegistration({ id: 'ops', github: 'o/r', remote: 'git@github.com:o/r.git', default_branch: 'main', sync_workflow: '.github/workflows/s.yml' }).remote).toBe('git@github.com:o/r.git');
-    // Round 2: no credential in a query either (2-A-2); a mirror workflow needs the Actions identity (2-A-0).
+    // Round 2: no credential in a query either (2-A-2).
     expect(() => checkRegistration({ id: 'ops', github: 'o/r', remote: 'https://github.com/o/r.git?private_token=glpat-x', default_branch: 'main', sync_workflow: '.github/workflows/s.yml' })).toThrow(/credential/);
     expect(() => checkRegistration({ id: 'ops', github: 'o/r', default_branch: 'main', mirror_workflow: '.github/workflows/m.yml', sync_keys: [{ public_key: key, role: 'sync' }] })).toThrow(/mirror_workflow/);
     expect(() => checkRegistration({ id: 'lab', github: 'group/lab', forge: 'gitlab', remote: 'https://gitlab.test/group/lab.git', web_base: 'https://gitlab.test/group/lab', default_branch: 'main', ci_identity: { kind: 'gitlab-ci', issuer: 'https://gitlab.other' } })).toThrow(/GitLab instance/);
@@ -136,7 +136,7 @@ describe('GitLab CI tokens (R-BTN-93)', () => {
     ['a tag named like the default branch', { ref_type: 'tag' }, {}, 403],
     ['another branch', { ref: 'feature' }, {}, 403],
     ['another project', { project_path: 'group/other' }, {}, 403],
-    ['the mirror audience on a sync route', {}, { role: 'mirror' as const }, 403],
+    ['the mirror audience on a sync route', {}, { role: 'mirror' as const }, 401],
     ['an issuer the deployment does not list', {}, { issuer: 'https://evil.test' }, 401],
     ['an audience naming no role', {}, { audience: 'https://baton.immediately.run' }, 401],
   ])('refuses %s', async (_what, over, opts, status) => {
@@ -151,12 +151,6 @@ describe('GitLab CI tokens (R-BTN-93)', () => {
     expect([res.status, await code(res)]).toEqual([403, 'forbidden']);
   });
 
-  it('the mirror audience reads events only where the identity says the repository has a GitLab mirror', async () => {
-    await register();
-    expect((await call('/v1/sync/events?after=0', { headers: { Authorization: `Bearer ${await gitlabToken({}, { role: 'mirror' })}` } })).status).toBe(403);
-    await withCore((c) => c.store.exec(`UPDATE repositories SET ci_identity = '{"kind":"gitlab-ci","issuer":"https://gitlab.test","mirror":true}' WHERE id = 'lab'`));
-    expect((await call('/v1/sync/events?after=0', { headers: { Authorization: `Bearer ${await gitlabToken({}, { role: 'mirror' })}` } })).status).toBe(200);
-  });
 });
 
 describe('the session hosts an instance allowlists (R-BTN-113, B-234)', () => {

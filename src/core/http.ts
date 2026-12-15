@@ -32,7 +32,7 @@ export const MIN_CLIENT = '0.0.0';
 
 /** B-552: the first release to send labels, and no `bars` on an advance. The legacy heartbeat
  *  form and an empty `bars` last until this floor. */
-export const RUNNER_LABELS_CLIENT = '0.1.12';
+export const RUNNER_LABELS_CLIENT = '0.1.16';
 
 /** R-BTN-197: the version this code recommends its clients run — the release this change ships
  *  in. The floor `admin settings set --recommended-client` is validated against (validate.ts);

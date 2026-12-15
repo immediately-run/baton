@@ -68,8 +68,8 @@ Baton is meant to run unattended. Every time it does not, record it:
 
 - **Keep [docs/interventions.mdx](docs/interventions.mdx).** Append one entry for each
   intervention — anything you or the owner, through you, had to do before the runners could
-  make progress: a retry or park answered, a PR merged or rebased by hand, a ticket closed or
-  archived by hand, a revert, a re-run job, a course or setting changed, a workflow edited, a
+  make progress: a retry or park answered, a PR merged or rebased by hand, a ticket closed by
+  hand, a revert, a re-run job, a course or setting changed, a workflow edited, a
   diagnosis the runners could not make themselves. Monitoring that finds nothing wrong is not
   an intervention.
 - **Every entry gives** a UTC timestamp, the host, the ticket ids (or `none` and what it
@@ -81,6 +81,24 @@ Baton is meant to run unattended. Every time it does not, record it:
   known cause is a new entry that links the first.
 - **When a fix lands**, mark the entries it covers *handled by B-n* (#PR). Never delete an
   entry.
+- **Never archive a ticket by hand.** A merged ticket closes in place: Baton records its
+  completion (B-557), and its file keeps its path, so links to it hold. If a merged ticket
+  still reads `in-review`, that is a sync gap to record and fix, not a reason to move or
+  rewrite its file; `npm run check:tickets` fails a PR that renames, deletes or archives one.
+- **Land by hand only between runs.** A hand merge moves `main`, and two kinds of run then lose
+  about 40 minutes: a `merge` leg, which retests and refuses when `main` moved, and a draft pull
+  request's `run-tests`, which ends "the default branch moved while testing". Before a hand
+  landing, read Baton's board for the leg every held ticket is in and whether its pull request
+  is a draft. Wait for those runs to end; if the landing cannot wait, say which run it costs
+  and why, and record that in the entry.
+- **Batch docs and tickets pull requests.** Do not land them one by one through the day:
+  collect them and land them together, in one stretch with no `merge` leg and no draft
+  `run-tests` in flight. Tell the other supervising sessions before the batch and wait for
+  their answer. A pull request that changes only `tickets/` skips the suite in CI and is green
+  in about a minute, so keep ticket filings apart from docs changes. The owner asked for this
+  rule on 2026-12-15, after `main` moved every 15 to 25 minutes and an expedited ticket
+  exhausted its attempts without one run failing on its own change
+  ([interventions, 2026-12-15 14:08](docs/interventions.mdx)).
 - The page goes to main by pull request, like any other doc. Its MDX must compile
   (`npm run check:wiki`): code-like text such as `<sha>` goes in backticks.
 - A surprise about how Baton behaves also gets a `docs/lessons.mdx` entry (CLAUDE.md, *Log

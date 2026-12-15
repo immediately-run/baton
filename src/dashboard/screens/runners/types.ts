@@ -50,6 +50,8 @@ export interface RunnerRow {
 
 export interface RunnersAnswer {
   runners: RunnerRow[];
+  restart_needed?: { id: number; hostname: string; session_name: string; course_id: string | null }[];
+  keys_notice?: { refused?: string; revoked_listed?: string[] } | null;
   not_built?: Record<string, string>;
   server_time: number;
 }

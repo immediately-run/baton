@@ -1,3 +1,11 @@
+import { ESLint } from 'eslint';
+import { vi } from 'vitest';
+import { PROTOCOL, protocolCapability, protocolStamp, runnerProtocolCapabilities } from '../../src/shared/protocol.mjs';
+import { STD } from '../../src/shared/std.mjs';
+import { checkHeartbeat, isProtocolEntry } from '../../src/core/validate';
+import { legProtocolIds, protocolNeeds } from '../../src/defaults/protocol-needs';
+import { protocolCtx, protocolOutput } from '../../src/defaults/protocol-access';
+import { readScriptStamp } from '../../src/runner/protocolStamp.mjs';
 import { splitCourseFile } from '../../src/defaults/repo-source';
 // standard-courses.test.ts — B-28 (BATON_SPEC R-BTN-131): the registry of standard courses. Every
 // course file passes R-BTN-69's acceptance; every leg has a stub and shipped instructions; every
@@ -10,6 +18,7 @@ import { splitCourseFile } from '../../src/defaults/repo-source';
 // `address` rounds does (B-96 review round 1, 1-A-1: `review` at 3 refused that fourth
 // `max-runs` and left `adjudicate` unreachable).
 import { describe, it, expect } from 'vitest';
+import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
@@ -17,9 +26,9 @@ import { validateCourse } from '../../src/core/course';
 import { graphOf, onGraph, type Step } from '../../src/core/graph';
 import { checkCourse, shortestRoute, type KitInput } from '../../src/local/testCourse';
 import { APPROVAL_STAGES, BUILT_INS, DEFAULT_COURSE, SPEC_TO_TICKETS_COURSE, buildAppWaits, builtIn, scaffoldable } from '../../src/defaults/courses';
-import { CREATE_SPEC_COURSE, stationsSpec, type PrFact, type PrGraph } from '../../src/defaults/course-pr';
+import { CREATE_PR_COURSE, CREATE_SPEC_COURSE, stationsSpec, type PrFact, type PrGraph } from '../../src/defaults/course-pr';
 import { positionOf } from '../../src/defaults/stub-config';
-import { OWN_CREATE_PR_INSTRUCTIONS, stubBytes, writeStandardSources } from '../../src/defaults/stubs';
+import { OWN_CREATE_PR_INSTRUCTIONS, stubSource, writeStandardSources } from '../../src/defaults/stubs';
 import { ticketsMarkdown, type SourceTicket } from '../../src/defaults/tickets-markdown';
 import { GitRepo } from '../lib/gitRepo';
 import { REFUSAL_CLASSES } from '../../src/shared/refusals';
@@ -217,14 +226,21 @@ describe('the standard courses (R-BTN-131)', () => {
   });
 
   it('implement and fix explain how to ask the owner, and distinguish dismissal from no answer (B-325, S-BTN-222)', () => {
-    for (const leg of ['implement', 'fix']) {
-      const text = readFileSync(join(instructionsDir('create-pr'), `${leg}.md`), 'utf8');
+    for (const [leg, path] of [
+      ['implement', join(instructionsDir('create-pr'), 'implement.md')],
+      ['fix', join(instructionsDir('create-pr'), 'fix.md')],
+      ['fix', join(__dirname, '../../.baton/courses/create-pr/legs/fix.md')],
+    ]) {
+      const text = readFileSync(path, 'utf8');
       expect(text).toContain('Ask the owner only when blocked');
       expect(text).toMatch(/decision only the owner can make,[\s\S]*the spec, `docs\/context\/` and the PR thread/);
       expect(text).toMatch(/question tool\. Ask one question at a time,[\s\S]*recommend one\. Wait for the answer in the foreground/);
       expect(text).toContain('do not raise it yourself');
       expect(text).toContain('**Owner answers**');
-      expect(text).toMatch(/cancelled or dismissed[\s\S]*reading the spec supports best/);
+      if (leg === 'fix') {
+        expect(text).toMatch(/unavailable or denied, or the question is cancelled or dismissed[\s\S]*or proceed on a guess\. Push any finished work, then exit 0 with\s+`needs-person <question>` as the last line/);
+        expect(text).not.toContain('reading the spec supports best');
+      } else expect(text).toMatch(/cancelled or dismissed[\s\S]*reading the spec supports best/);
       expect(text).toMatch(/nobody answers[\s\S]*`deadline_s`[\s\S]*offers the ticket again if retries remain/);
     }
   });
@@ -234,6 +250,42 @@ describe('the standard courses (R-BTN-131)', () => {
     const own = join(courses, 'create-pr');
     const standard = join(courses, 'standard-create-pr');
     expect(createPrLegDifferences(own, standard), 'Run node scripts/write-standard-sources.mjs to refresh copied leg files').toEqual([]);
+  });
+
+  it('S-BTN-105: committed course bundles may be stale but not hand-edited', () => {
+    const root = join(__dirname, '../..');
+    const report = execFileSync(process.execPath, ['scripts/write-standard-sources.mjs', '--check'], { cwd: root, encoding: 'utf8' });
+    if (report) console.log(report.trimEnd());
+  }, 180_000);
+
+  it('S-BTN-105: ticket instructions leave regeneration and rollout to the refresh PR', () => {
+    for (const leg of ['implement', 'fix']) {
+      const text = readFileSync(join(instructionsDir('create-pr'), `${leg}.md`), 'utf8');
+      expect(text).toContain('do not run `node scripts/write-standard-sources.mjs` to regenerate bundles');
+      expect(text).toContain('or commit regenerated `.baton/courses/**` files');
+      expect(text).toMatch(/taking\s+the default branch's bytes/);
+      expect(text).toContain('runner behavior carried by the bundles changes when that refresh lands');
+    }
+  });
+
+  it("Baton's create-pr graph matches the copied stubs' question contracts (S-BTN-389)", () => {
+    const graph = (course: string) => JSON.parse(readFileSync(join(__dirname, '..', '..', '.baton', 'courses', course, 'course.json'), 'utf8'));
+    const own = graph('create-pr');
+    const standard = graph('standard-create-pr');
+    for (const leg of ['run-tests', 'review', 'merge']) {
+      expect(own.legs[leg].outputs, leg).toEqual(standard.legs[leg].outputs);
+    }
+    for (const course of [own, standard, CREATE_PR_COURSE]) {
+      const { legs } = graphOf(course);
+      expect(legs.get('run-tests')).toMatchObject({ version: 1, outputs: {
+        'gate-question': { schema: 'std:head-question@1', required: false },
+        'gate-unavailable': { schema: 'std:owner-question@1', required: false },
+      } });
+      expect(legs.get('merge')).toMatchObject({ version: 1, outputs: { 'merge-question': { schema: 'std:owner-question@1', required: false } } });
+      expect(legs.get('merge')?.outputs).not.toHaveProperty('gate-question');
+    }
+    expect(own.legs.decide.question_from).toEqual(standard.legs.decide.question_from);
+    expect(own.legs.decide.options).toEqual(standard.legs.decide.options);
   });
 
   it("regeneration refreshes stale and missing create-pr legs without replacing Baton's graph or instructions (S-BTN-105, B-526)", async () => {
@@ -312,8 +364,8 @@ describe('the standard courses (R-BTN-131)', () => {
     const home = join(__dirname, '..', '..', '.baton', 'courses', 'create-pr', 'legs');
     const implement = readFileSync(join(instructionsDir('create-pr'), 'implement.md'), 'utf8');
     const fix = readFileSync(join(instructionsDir('create-pr'), 'fix.md'), 'utf8');
-    expect(readFileSync(join(home, 'implement.md'), 'utf8')).toBe(implement);
-    expect(readFileSync(join(home, 'fix.md'), 'utf8')).toBe(fix);
+    expect(readFileSync(join(home, 'implement.md'), 'utf8')).toContain('Never fix an unrelated failure');
+    expect(readFileSync(join(home, 'fix.md'), 'utf8')).toContain('Fix a failure that also fails on the base inside this PR');
     expect(implement).toMatch(/clean checkout of the base[\s\S]*push and open the PR anyway/);
     expect(implement).toMatch(/\*\*Pre-existing failures\*\*:[\s\S]*first failing line[\s\S]*base commit/);
     expect(implement).toMatch(/base commit you reproduced it on\. When you confirm such a failure, say in your last lines that\s+the default branch is red/);
@@ -337,16 +389,11 @@ describe('the standard courses (R-BTN-131)', () => {
     expect(text).toContain('Under **Known failures**, name the failing tests');
   });
 
-  it('B-421 tells implement to check implicit prerequisites before branching and keeps all copies equal', async () => {
+  it('B-421 tells implement to check implicit prerequisites before branching and embeds its instructions in the stub', () => {
     const text = readFileSync(join(instructionsDir('create-pr'), 'implement.md'), 'utf8');
-    const legs = (id: string, file: string) => readFileSync(join(__dirname, '..', '..', '.baton', 'courses', id, 'legs', file), 'utf8');
-    expect(legs('create-pr', 'implement.md')).toBe(text);
-    expect(legs('standard-create-pr', 'implement.md')).toBe(text);
     const course = builtIn('create-pr');
     if (!course) throw new Error('create-pr is not registered');
-    const bundle = (await stubBytes(course, 'implement')).toString('utf8');
-    expect(legs('create-pr', 'implement.mjs')).toBe(bundle);
-    expect(legs('standard-create-pr', 'implement.mjs')).toBe(bundle);
+    expect(stubSource(course, 'implement')).toContain(JSON.stringify(text));
     const preflight = text.slice(text.indexOf('### Check that the exit criteria can be built'), text.indexOf('### Declare an outside prerequisite'));
     expect(preflight).toContain('List the tickets the plan needs before making any change');
     expect(preflight).toContain('`specified`\n  or `partly` rule');
@@ -577,4 +624,98 @@ const verdict = (v: 'approve' | 'changes', at: number): PrFact['reviews'][number
 const factOf = (reviews: PrFact['reviews'], pushes: number[]): PrFact => ({
   number: 7, head: 'claude/A-1-spec', state: 'open', pushedAt: pushes.at(-1) ?? reviews.at(-1)?.submittedAt ?? 0,
   ...(pushes.length ? { pushes } : {}), checks: ['success'], reviews,
+});
+
+
+describe('S-BTN-383: standard protocol', () => {
+  it('enumerates the std registry, with unique legal capability names for both readers', () => {
+    const entries = Object.values(PROTOCOL);
+    expect(entries.filter((e) => e.kind === 'std').map((e) => e.id).sort()).toEqual(Object.keys(STD).sort());
+    const capabilities = entries.map(protocolCapability);
+    expect(new Set(capabilities).size).toBe(entries.length);
+    expect(entries.every((e) => e.schema && isProtocolEntry(e.id))).toBe(true);
+    expect(checkHeartbeat({ hostname: 'host', session_name: 'session', kind: 'local', harness: 'test', capabilities }, []).capabilities).toEqual(capabilities);
+    for (const capability of capabilities) {
+      const graph = { start: 'a', start_leg: 'go', stations: { a: {}, z: {} }, end: ['z'],
+        legs: { go: { from: ['a'], to: 'z', requires: { capabilities: [capability] } } } };
+      expect(validateCourse(graph), capability).toEqual([]);
+    }
+    expect(runnerProtocolCapabilities()).toContain('runner:std:review-question.1');
+    expect(() => runnerProtocolCapabilities(Array.from({ length: 33 }, (_, i) => ({ ...PROTOCOL['std:review-question@1'], name: `entry-${i}` })))).toThrow('more than 32');
+  });
+
+  it('throws on unlisted use under test and continues with a diagnostic in production', () => {
+    // This test manufactures a violation; do not feed it into the suite's real-use audit.
+    vi.stubEnv('BATON_TEST_PROTOCOL_LOG', undefined);
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    try {
+      const wire = { checkout: '/test', ticket: { id: 'B-1' }, leg: 'review', claim: { offered_leg: 'review' } };
+      expect(() => protocolCtx('create-pr/review', 'claim.offered_leg', wire)).toThrow('uses undeclared protocol entry');
+      vi.stubEnv('VITEST', undefined);
+      expect(protocolOutput('create-pr/implement', 'std:review-question@1', 'question', {})).toMatchObject({ schema: 'std:review-question@1' });
+      expect(stderr).toHaveBeenCalledWith(expect.stringContaining('create-pr/implement uses undeclared protocol entry std:review-question@1'));
+    } finally { stderr.mockRestore(); vi.unstubAllEnvs(); }
+  });
+
+  it('lints direct, aliased, and helper wire reads and std ids outside the accessor', async () => {
+    const lint = new ESLint();
+    const [result] = await lint.lintText(`
+      import * as checks from '../core/validate';
+      const x = ctx.claim?.offered_leg;
+      const y = (wire as { passes: number })['passes'];
+      const z = 'std:review-question@1';
+      const raw = input as LegWireCtx;
+      const alias = raw;
+      const directAlias = alias.claim?.offered_leg;
+      function forward(arg) { return read(arg); }
+      function read(arg) { const { can_interact } = arg; return can_interact; }
+      forward(alias);
+      const schema = checks.REVIEW_QUESTION_SCHEMA;
+      const { REVIEW_QUESTION_SCHEMA: otherSchema } = checks;
+      function safe(raw: StandardCtx) { return raw.item; }
+      import type { LegWireCtx as Wire, StandardCtx as Safe } from './protocol-access';
+      const imported = input as Wire;
+      const importedRead = imported.claim?.offered_leg;
+      function typed(arg: Wire) { return arg.can_interact; }
+      function typedSafe(arg: Safe) { return arg.item; }
+      import type * as Protocol from './protocol-access';
+      function qualified(arg: Protocol.LegWireCtx) { return arg.claim?.offered_leg; }
+      const asserted = (input as Protocol.CloseCtx).passes;
+      function qualifiedSafe(arg: Protocol.StandardCtx) { return arg.item; }
+      import { HOST_FLAKY_SCHEMA as flakySchema } from './host-flaky';
+      const flakyOutput = { schema: flakySchema };
+    `, { filePath: 'src/defaults/stub-runtime.ts' });
+    expect(result.messages.filter((m) => m.ruleId === 'baton/protocol-access').map((m) => m.line)).toEqual([3, 4, 5, 8, 10, 12, 13, 17, 18, 21, 22, 24]);
+  });
+
+  it('ships the computed needs and stamps in the built-ins and both kinds of rendered trees', async () => {
+    // The generated bundles are rendered here, not read from .baton/courses/: a ticket PR leaves
+    // the committed ones alone and the refresh PR lands them (B-598). Baton's own create-pr
+    // course file is hand-kept, so it is read where it is committed.
+    const root = mkdtempSync(join(tmpdir(), 'baton-protocol-stamps-'));
+    try {
+      await writeStandardSources(root);
+      for (const b of BUILT_INS) {
+        for (const dir of [`standard-${b.id}`, ...(b.id === 'create-pr' ? [b.id] : [])]) {
+          const path = join(root, '.baton/courses', dir);
+          const committed = join(import.meta.dirname, '../../.baton/courses', dir);
+          const courseFile = join(dir === b.id ? committed : path, 'course.json');
+          const graph = graphOf(JSON.parse(readFileSync(courseFile, 'utf8')));
+          for (const leg of graph.legs.keys()) {
+            if (!b.legs[leg]) continue;
+            const ids = legProtocolIds(b.id, leg);
+            expect(readScriptStamp(join(path, 'legs', `${leg}.mjs`))).toEqual([...new Set(ids)].sort());
+            expect(protocolStamp(ids).startsWith('// baton-protocol:')).toBe(true);
+            const { capabilities, unknown } = protocolNeeds(ids);
+            expect(unknown).toEqual([]);
+            for (const def of [graph.legs.get(leg), graphOf(b.course).legs.get(leg)]) {
+              expect(def?.requires.filter((cap) => /^runner:(std|result|channel|ctx):/.test(cap))).toEqual(capabilities);
+            }
+          }
+        }
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 120_000);
 });

@@ -14,8 +14,7 @@ import { BatonError } from './http';
 import { equalBytes, readCapped } from './auth';
 import { GIT_REPO, MAX_WEBHOOK_PUSHER } from './validate';
 import type { ForgeNotification } from './forgeNotify';
-import { BATON_WAITS } from './blocks';
-import { awaitingSnapshotSql } from './tickets';
+import { syncBackstopDeadlines } from './tickets';
 import type { Store } from './ports';
 
 /** The events the App subscribes to (R-BTN-73; `check_suite` dropped after the sixth review). */
@@ -29,12 +28,6 @@ export const DISPATCH_WINDOW_MS = 30_000;
 export const DELIVERY_TTL_MS = 24 * 3_600_000;
 /** R-BTN-94: the interval between sync backstop dispatches. */
 export const SYNC_STALE_MS = 10 * 60_000;
-/** The mirror's commit identity (§12): its pushes are Baton's own work. */
-export const MIRROR_EMAIL = 'baton-mirror@immediately.run';
-
-export function isMirrorPush(d: Pick<Delivery, 'event' | 'pusher' | 'author_email'>, mirrorPusher: string | null): boolean {
-  return d.event === 'push' && !!mirrorPusher && d.pusher === mirrorPusher && d.author_email === MIRROR_EMAIL;
-}
 
 /** A send's stamp. */
 const STAMP_UPSERT = `INSERT INTO webhook_syncs (repository_id, last_dispatch_at) VALUES (?, ?)
@@ -266,7 +259,7 @@ function pickPush(payload: unknown): PushDelivery | undefined {
   return { ...base, commits: out, ...(incomplete || !out.some((c) => c.sha === after) ? { truncated: true } : {}) };
 }
 
-interface Registered { id: string; github: string; sync_workflow: string; mirror_workflow: string | null; mirror_pusher: string | null; forge_repo_id: string | null }
+interface Registered { id: string; github: string; sync_workflow: string; forge_repo_id: string | null }
 
 function namesHome(d: Delivery, r: Pick<Registered, 'github' | 'forge_repo_id'>): boolean {
   return r.forge_repo_id != null ? d.repository_id === r.forge_repo_id : d.repository.toLowerCase() === r.github.toLowerCase();
@@ -302,7 +295,7 @@ export class Webhooks {
   /** R-BTN-95 (S-BTN-56): a verified source can want only the home named in the route. */
   receiveNotification(repository: string, { forge, host, delivery: d }: ForgeNotification): void {
     const r = this.rows<Registered & { forge: string; web_base: string; legacy_webhook_path: number }>(
-      `SELECT github, forge, forge_repo_id, web_base, mirror_pusher, sync_workflow, mirror_workflow, legacy_webhook_path
+      `SELECT github, forge, forge_repo_id, web_base, sync_workflow, legacy_webhook_path
        FROM repositories WHERE id = ? AND retired_at IS NULL AND web_base IS NOT NULL`, repository)[0];
     if (!r) return;
     const homeHost = new URL(r.web_base).host;
@@ -315,7 +308,7 @@ export class Webhooks {
       repository, forge, d.repository_id).some((entry) => httpsAuthority(entry.host) === sourceHost)) return;
     // Namespace receipts by route and source; forge hosts can issue the same delivery id.
     if (!this.rememberDelivery(JSON.stringify([repository, forge, sourceHost, d.id]), this.c.now())) return;
-    if ((homeOrigin && isMirrorPush(d, r.mirror_pusher)) || (home && this.ownWorkflow(d, r))) return;
+    if (home && this.ownWorkflow(d, r)) return;
     if (forge === 'github' && d.event === 'pull_request' && d.merged !== true) return;
     this.c.want(repository);
   }
@@ -329,8 +322,7 @@ export class Webhooks {
     const now = this.c.now();
     if (!this.rememberDelivery(d.id, now)) return { outcome: 'duplicate' };
     // B-126 (R-BTN-194): the push's own record, kept for the 24 hours a sync needs to accept the
-    // head it moved — before anything drops the delivery as a duplicate of Baton's own work: a
-    // mirror push moves the default branch too, and its pusher is recorded like any other.
+    // head it moved.
     if (d.push) {
       this.c.store.exec('DELETE FROM push_deliveries WHERE received_at < ?', now - DELIVERY_TTL_MS);
       this.c.store.exec(
@@ -343,9 +335,9 @@ export class Webhooks {
     }
     const full = d.repository.toLowerCase();
     // The App serves github.com repositories alone (R-BTN-92, round 1 of R3-1262).
-    const registered = this.rows<Registered>(`SELECT id, github, forge_repo_id, mirror_pusher, sync_workflow, mirror_workflow FROM repositories
+    const registered = this.rows<Registered>(`SELECT id, github, forge_repo_id, sync_workflow FROM repositories
        WHERE retired_at IS NULL AND forge = ? AND lower(web_base) = ? || '/' || lower(github)`, DEFAULT_FORGE, FORGE_SHAPES[DEFAULT_FORGE].defaultOrigin);
-    if (registered.some((r) => namesHome(d, r) && (this.ownWorkflow(d, r) || isMirrorPush(d, r.mirror_pusher)))) return { outcome: 'own-work' };
+    if (registered.some((r) => namesHome(d, r) && this.ownWorkflow(d, r))) return { outcome: 'own-work' };
     // B-134's control: every push delivery — a duplicate was dropped above, Baton's own work
     // just before — is cross-checked against the claims open now, whatever repositories the
     // delivery's want ends up dispatching.
@@ -391,46 +383,10 @@ export class Webhooks {
     for (const id of repositories) this.c.store.exec(STAMP_UPSERT, id, now);
   }
 
-  /** R-BTN-94: both alarm reads use the same deadlines. Only a forge delivery enrols a
-   * repository in the original stamp-only backstop (whose comparison is strict). */
-  private syncDeadlines<T>(through: number, select: string, ...params: unknown[]): T[] {
-    return this.rows<T>(`WITH candidates AS (
-      SELECT r.id AS repository_id, s.last_dispatch_at AS enrolled_at,
-        COALESCE(h.last_posted_at, r.sync_wanted_at, 0) AS posted_at, COALESCE(d.last_dispatch_at, 0) AS sent_at
-      FROM repositories r INDEXED BY repositories_sync_targets
-      LEFT JOIN webhook_syncs s ON s.repository_id = r.id
-      LEFT JOIN webhook_dispatch d ON d.repository_id = r.id
-      LEFT JOIN board_head h ON h.repository_id = r.id
-      WHERE r.retired_at IS NULL AND r.dispatch IS NOT NULL AND (
-        s.repository_id IS NOT NULL OR (COALESCE(h.last_posted_at, r.sync_wanted_at, 0) <= ?
-          AND COALESCE(d.last_dispatch_at, 0) <= ? AND (r.sync_wanted_at IS NOT NULL OR EXISTS (
-          SELECT 1 FROM ticket_next_legs n INDEXED BY next_legs_sync_wait
-          CROSS JOIN ticket_stations p ON p.ticket_id = n.ticket_id AND p.next_leg = n.leg
-          WHERE n.state = 'waiting' AND n.ticket_id >= r.id || ':' AND n.ticket_id < r.id || ';'
-            AND COALESCE(n.waiting_on, '') NOT IN (SELECT value FROM json_each(?))
-            AND NOT EXISTS (SELECT 1 FROM claims c WHERE c.ticket_id = n.ticket_id AND c.status = 'active')
-        ) OR EXISTS (
-          SELECT 1 FROM claims e INDEXED BY claims_end_observation
-          CROSS JOIN tickets t ON t.id = e.ticket_id
-          CROSS JOIN ticket_stations p ON p.ticket_id = t.id
-          CROSS JOIN ticket_next_legs n ON n.ticket_id = t.id AND n.leg = p.next_leg
-          WHERE e.end_observation >= COALESCE(h.observation, 0) AND t.repository_id = r.id AND n.state = 'ready'
-            AND NOT EXISTS (SELECT 1 FROM claims c WHERE c.ticket_id = t.id AND c.status = 'active')
-            AND ${awaitingSnapshotSql('t.id', 't.repository_id')}
-        )))
-      )
-    ), deadlines AS (
-      SELECT repository_id, enrolled_at IS NOT NULL AS enrolled, CASE WHEN enrolled_at IS NOT NULL
-        THEN enrolled_at + ? + 1 ELSE (CASE WHEN posted_at > sent_at THEN posted_at ELSE sent_at END) + ? END AS at
-      FROM candidates
-    ) ${select}`, through - SYNC_STALE_MS, through - SYNC_STALE_MS, JSON.stringify(BATON_WAITS), SYNC_STALE_MS, SYNC_STALE_MS, ...params);
-  }
-
   /** Stamp the shared dispatch window before the host sends, so failures retain the deadline. */
   dueSync(through: number): { dispatches: string[]; next: number | null } {
     const now = this.c.now();
-    const deadlines = this.syncDeadlines<{ repository_id: string; at: number; enrolled: number }>(through,
-      'SELECT repository_id, at, enrolled FROM deadlines ORDER BY repository_id');
+    const deadlines = syncBackstopDeadlines(this.c.store, through, SYNC_STALE_MS, 'due');
     const dispatches: string[] = [];
     let next = Infinity;
     for (const { repository_id: id, at, enrolled } of deadlines) {
@@ -449,8 +405,7 @@ export class Webhooks {
 
   /** Wake at the earliest deadline, not at the next periodic tick. */
   nextDue(): number | null {
-    return this.syncDeadlines<{ at: number | null }>(Number.MAX_SAFE_INTEGER,
-      'SELECT min(at) AS at FROM deadlines')[0]?.at ?? null;
+    return syncBackstopDeadlines(this.c.store, Number.MAX_SAFE_INTEGER, SYNC_STALE_MS, 'next')[0]?.at ?? null;
   }
 
   /** A delivery changes only the enrolled deadlines; avoid reading the board on this hot path. */
@@ -460,8 +415,8 @@ export class Webhooks {
     return at == null ? null : at + SYNC_STALE_MS + 1;
   }
 
-  private ownWorkflow(d: Delivery, r: Pick<Registered, 'sync_workflow' | 'mirror_workflow'>): boolean {
-    return d.event === 'workflow_run' && (d.workflow_path === r.sync_workflow || d.workflow_path === r.mirror_workflow);
+  private ownWorkflow(d: Delivery, r: Pick<Registered, 'sync_workflow'>): boolean {
+    return d.event === 'workflow_run' && d.workflow_path === r.sync_workflow;
   }
 
   /** The registered repositories whose tickets name `full` — their home, or their `repos:`:

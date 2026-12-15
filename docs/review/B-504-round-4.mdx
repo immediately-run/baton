@@ -1,0 +1,8 @@
+---
+title: B-504 review round 4
+description: Routed pusher account lookups through the shared forge resolver.
+---
+
+Reviewed `2d92f9c23c8aea54dd2475e94dd688865170cbe8` ([forge review](https://github.com/immediately-run/baton/pull/716#pullrequestreview-6336750879)). Verdict: [changes requested](https://github.com/immediately-run/baton/pull/716#issuecomment-7709122773).
+
+- [Blocking: the CLI's pusher lookup bypassed the configured route](https://github.com/immediately-run/baton/pull/716#discussion_r4917888303). Both login-to-ID lookup and reverse display use the shared resolver. Public-host reads honor the route pair and read the current token file; custom-host reads still require an exact origin match for the dedicated pusher token. The regression tests cover both directions, rotation, incomplete settings, and custom-host authorization.

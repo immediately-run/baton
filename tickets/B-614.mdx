@@ -1,0 +1,66 @@
+---
+id: B-614
+status: available
+topics: [baton, courses]
+owns: {}
+prs: []
+needs: [person:owner confirms the hq arena's next sync serves the sourced course and no leg is blocked on a capability]
+tags: [roadmap-item]
+title: B-614 — The hq arena runs the pinned standard create-pr course
+depends_on: [B-612]
+order: 31
+project: baton
+description: The hq arena pins create-pr version 1 while the runners advertise 5 and 7. After the baton arena has adopted the pinned standard course, hq names the same source pin.
+repos: [hq]
+---
+
+**Brief:** the owner, 2026-12-15, in a Claude Code cloud session: "I want to prioritize the course-pr standard version adoption across all runners: malfunctioning runners undermine the entire factory's integrity". Asked whether to file one ticket per arena, the owner answered "yes, file the three per-arena tickets". The form below is the session's proposal and the owner's to confirm.
+
+**Spec:** [BATON_SPEC §5.1](../spec/BATON_SPEC/05-courses.md#sec-5-1) ([R-BTN-134](../spec/BATON_SPEC/05-courses.md#sec-5-1), sourced courses) and [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8), the standard courses).
+
+**Depends on:** B-612.
+
+**Related:** B-610 and B-611 (the checks that make a course change safe), B-513 (the first conversion, reverted).
+
+### Why
+
+On 2026-12-15 the same three runners serve four arenas that run different courses: `baton` runs its own copy of `create-pr` at version 7, and `hq` pins version 1 while the runners advertise versions 5 and 7. One standard course everywhere is what lets a fix to a leg reach every arena by moving a pin. The thin slice of `hq` tickets waits on this: the owner, the same day, "hq should wait until the runners are using the latest create-pr course".
+
+### What to build
+
+After B-612 has landed the pinned standard course in the `baton` arena and it has run there, give `create-pr` in `hq`'s `.baton/baton.json` the same `source` pin. Remove every file under its `.baton/courses/create-pr/` that is not a leg instruction the arena changes. Keep any arena setting that differs from the standard course on purpose, and name each one in the pull request.
+
+**Baton owns ticket status in `hq`.** The owner, 2026-12-15: "hq should be using dibber with baton assigning ids and ticket status", and, asked where that work belongs, "add it to B-614". Ids already come from Baton: `hq`'s `.dibber/config.json` names the coordinator. Status does not: with a coordinator Dibber files a new ticket as `status: orchestrator`, which `hq`'s `tickets/item.schema.json` refuses, and all 141 tickets say `available`. In the same change as the pin:
+
+1. `hq`'s ticket schema accepts `orchestrator`.
+2. Confirm, with a test or a dry run of the sync at the new pin, that the sync and the board place a ticket whose status is `orchestrator`. If they do not, say so and stop: that part is then a prerequisite.
+3. Move `hq`'s open tickets to `orchestrator` with the Dibber step meant for it, not by hand, and say in `hq`'s agent instructions that Baton records status and completion.
+
+### Trust
+
+No new input. Naming a source adopts its code with the rights of where it runs (R-BTN-134); the pin is a commit on Baton's `main` ancestry, never a branch.
+
+### Invariants
+
+- R-BTN-134: sync and runner claim read the course at the same snapshot; the arena's course directory holds only leg instructions and `run` overrides.
+- R-BTN-131: an override replaces `run`, never `close`, and keeps the leg's contract version.
+
+### Exit criteria
+
+- [ ] `baton repo init --prune` and `--check` report no findings in `hq`.
+- [ ] The pull request's description carries the course difference B-611 prints.
+- [ ] `dibber new` in `hq`, with the coordinator answering, files a ticket under Baton's number with `status: orchestrator`, and `dibber check` passes on the whole store.
+- [ ] No open `hq` ticket carries a status written by hand; the sync's board shows each at the station Baton holds for it.
+- [ ] After the merge, the next sync of `hq` serves the sourced course and no leg is blocked on a capability; the owner confirms this on the live arena.
+
+**Not needed:** B-43 — the conversion uses the source resolution that is already built.
+
+**Not needed:** B-353 — selector re-verification is not part of moving a pin.
+
+**Not needed:** B-356 — this ticket changes no standard course, only which one the arena names.
+
+**Not needed:** B-464 — the same: the arena adopts the course as it stands.
+
+## Status
+
+_filed 2026-12-15._

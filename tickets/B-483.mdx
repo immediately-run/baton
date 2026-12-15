@@ -1,0 +1,45 @@
+---
+id: B-483
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: B-483 — People, linked identities and forge sign-in
+description: People, linked identities and forge sign-in.
+depends_on: [B-371]
+parent: B-371
+order: 270
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+---
+
+**Spec:** [R-BTN-206](../spec/BATON_SPEC/11-people.md#sec-11-5), [R-BTN-155](../spec/BATON_SPEC/11-people.md#sec-11-4), [R-BTN-57](../spec/BATON_SPEC/11-people.md#sec-11-2) and [R-BTN-194](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-4).
+
+### What to build
+
+Build person records, verified identities, first and subsequent SSH key attachment and sign-in against registered forge OAuth apps. Keep existing Access and key sign-ins working. Record credential and person separately. Publish the attachment event; notification delivery is a separate build.
+
+### Verification
+
+S-BTN-124 and S-BTN-324 extensions: admit only qualifying accounts, refuse service identities and duplicate links; forge sign-in has no key role or human proof. Test attach-code TTL, atomic one-use, new-key proof, first-key exceptions, actor attribution, tracker verification, retirement and legacy migration.
+
+### Exit criteria
+
+- The named rule's new behavior passes the listed cases on both hosts where applicable.
+- Existing role, repository and proof boundaries still pass their regression tests.
+- Update the corresponding spec statuses and regenerate the spec index.
+
+### Trust
+
+- The registered forge or tracker vouches for the account through its OAuth flow. Bind the verified account to its provider and immutable ID, check admission against the roster or an owner's nomination, and refuse service identities and duplicate links. Ticket and sync text do not prove an identity (security model reaches 3 and 7). For a tracker without OAuth, accept only the arena owner's authenticated link and record that owner as its source.
+- Authenticate the issuer of each attach code under R-BTN-206's rules. The incoming key proves possession by signing the attachment request; Baton checks the hashed code, expiry and one-time use, and refuses keys already assigned an incompatible role. Only an authenticated administrator may retire a person.
+
+### Invariants
+
+- A person confers no role. Roles remain on keys; Baton keeps no groups.
+- A notification neither authorizes an answer nor advances a ticket.
+
+## Status
+
+_filed 2026-12-04._

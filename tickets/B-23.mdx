@@ -17,7 +17,7 @@ owns: {}
 prs: []
 depends_on:
   - B-22
-  - B-299
+  - B-606
 ---
 
 **Brief:** the owner, 2026-10-17: every leg command under `baton leg`, and `baton leg log` showing a
@@ -34,13 +34,12 @@ settings), [§13](../spec/BATON_SPEC/13-data-model.md#sec-13) (`leg_log_root`,
 `log_dir`), [§15](../spec/BATON_SPEC/15-verification.md#sec-15) ([S-BTN-98](../spec/BATON_SPEC/15-verification.md#scenarios), [S-BTN-99](../spec/BATON_SPEC/15-verification.md#scenarios), [G-BTN-118](../spec/BATON_SPEC/15-verification.md#gates),
 [G-BTN-119](../spec/BATON_SPEC/15-verification.md#gates)).
 
-**Depends on:** B-22 (the specification, done). **B-299**: the reference runner masks only R-BTN-144's
+**Depends on:** B-22 (the specification, done). **[B-606](B-606.mdx)** (B-299's code phase): the reference runner masks only R-BTN-144's
 classes 5 to 7 today (`src/runner/mask.ts`), so the runner's secret and the contents of its key
 file (classes 1 and 2) can reach a leg's output; that output stays in the runner's own log now,
 and this ticket would copy it to a bucket every owner and every reader of the bucket can see.
-B-299's rows 2 and 5 (in review in [baton#339](https://github.com/immediately-run/baton/pull/339))
-strip the runner's Baton credentials from the leg's environment and mask classes 1 and 2; this
-ticket starts after they land. Classes 3 and 4 stay B-46's and B-131's, as R-BTN-144 says.
+B-299 ruled that the runner's Baton credentials leave the leg's environment and that classes 1 and
+2 are masked (its rows 2 and 5); B-606 builds that, and this ticket starts after it lands. Classes 3 and 4 stay B-46's and B-131's, as R-BTN-144 says.
 
 **Used by:** B-192 (adds a session caller to `legs/{leg}/runs`), B-197 and B-210 (draw its rows).
 
@@ -153,3 +152,5 @@ _(2026-11-23: rewritten to the leg-log half after re-reading the rules amended s
 _(2026-11-23: rules re-read: R-BTN-127, R-BTN-128, R-BTN-129, R-BTN-144)_
 
 _(2026-12-06: rules re-read: R-BTN-63)_
+
+_(2026-12-13: waits for B-606 in place of B-299, on the owner's yes. B-299 closed when its spec PR merged, with its code phase unbuilt.)_

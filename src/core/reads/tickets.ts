@@ -112,6 +112,8 @@ function ticketAnswer(cx: ReadCtx, call: ReadCall) {
       // R-BTN-83: the position with where its queued leg came from.
       position: row.position ? { ...row.position, next_source: station?.next_source ?? null } : null,
       state: row.state, closed: row.closed, reasons: row.reasons, detail: row.detail,
+      // R-BTN-370: a dependency target's inherited urgency, beside its own.
+      ...(row.inherited ? { inherited: row.inherited } : {}),
       ...(row.eligible_runners ? { eligible_runners: row.eligible_runners, failed_rule: row.failed_rule ?? null } : {}),
       ...(row.protocol_refusals ? { protocol_refusals: row.protocol_refusals } : {}),
     } : {}),
@@ -126,6 +128,6 @@ export const TICKET_READS: ReadRoute[] = [
   // Stalled, the lease ends, a backoff's end and the 24-hour window are the clock's.
   // The list is built from the tickets, their positions, claims, holds and conditions; the one
   // activity read behind it — a backing-off row's failed attempts — moves only as a claim ends.
-  { action: 'repo.tickets', clock: true, quiet: true, offers: true, run: ticketsAnswer },
+  { action: 'repo.tickets', clock: true, quiet: true, offers: true, signedCursor: true, run: ticketsAnswer },
   { action: 'ticket.show', clock: true, run: ticketAnswer },
 ];

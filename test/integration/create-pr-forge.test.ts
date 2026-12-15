@@ -4,17 +4,19 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { call as hostCall } from '#host';
 import { gitText } from '../../src/defaults/git.mjs';
 import { CREATE_PR_COURSE, stationsPr } from '../../src/defaults/course-pr';
 import { BUILT_INS } from '../../src/defaults/courses';
-import { writeStub } from '../../src/defaults/stubs';
+import { writeStandardSources, writeStub } from '../../src/defaults/stubs';
 import { commitsOf, type RecordedLeg } from '../../src/defaults/pr-markers';
 import type { SourceTicket } from '../../src/defaults/tickets-markdown';
 import { syncMain } from '../../src/defaults/sync';
+import { dropCourse, loadCourse, sourceContext } from '../../src/runner/home';
 import { courseReader } from '../../src/runner/main';
-import { keyCall, ORIGIN, putRunnerGrant, register, rows, seedRetryPolicy, setAdminKeys, setClock } from '../helpers';
+import { waitState } from '../../src/runner/protocol';
+import { keyCall, ORIGIN, putRunnerGrant, register, rows, seedClaim, seedRetryPolicy, seedSyncJournal, setAdminKeys, setClock, withCore } from '../helpers';
 import { CODE_REPO, createPrForge, PR_URL } from '../lib/createPrForge';
 import { testRunner } from '../lib/runnerRig';
 import { makeKey } from '../lib/sshKeys';
@@ -40,7 +42,7 @@ function identity(root: string) {
   gitText(root, 'config', 'commit.gpgsign', 'false');
 }
 
-function pushFiles(ref: string, files: Record<string, string>) {
+function pushFiles(ref: string, files: Record<string, string>, message = 'Fixture advance') {
   const tree = mkdtempSync(join(dir, 'edit-'));
   gitText(home, 'fetch', '-q', 'origin', ref);
   gitText(home, 'worktree', 'add', '-q', '--detach', tree, 'FETCH_HEAD');
@@ -49,7 +51,7 @@ function pushFiles(ref: string, files: Record<string, string>) {
     writeFileSync(join(tree, path), text);
   }
   gitText(tree, 'add', '--', ...Object.keys(files));
-  gitText(tree, 'commit', '--allow-empty', '-qm', 'Fixture advance');
+  gitText(tree, 'commit', '--allow-empty', '-qm', message);
   const sha = gitText(tree, 'rev-parse', 'HEAD');
   gitText(tree, 'push', '-q', 'origin', `HEAD:refs/heads/${ref}`);
   gitText(home, 'worktree', 'remove', tree);
@@ -73,7 +75,7 @@ async function stub(leg: 'implement' | 'run-tests' | 'fix' | 'merge' | 'review',
 }
 const gate = () => stub('run-tests');
 
-async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false, timeoutReruns?: boolean) {
+async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false, timeoutReruns?: boolean, outsideWork = false, refresh?: string) {
   time = Date.now();
   await setClock(time);
   dir = mkdtempSync(join(tmpdir(), 'baton-create-pr-forge-'));
@@ -93,9 +95,10 @@ async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false, t
     sync_keys: [{ public_key: publicKey, role: 'sync' }], owner_keys: [owner.publicKey], cut_over: true,
   });
   expect(repo.status, JSON.stringify(repo.json)).toBe(200);
-  if (!forgeAtHome || mixed) {
+  if (!forgeAtHome || mixed || outsideWork) {
     const settings = await keyCall(owner, '/v1/owner/home/settings', {
-      code_repos: [{ path: mixed ? siblingRepo : CODE_REPO, forge: 'github', host: 'github.com', repo_id: '7001', owner_id: '31' }],
+      ...(!forgeAtHome || mixed ? { code_repos: [{ path: mixed ? siblingRepo : CODE_REPO, forge: 'github', host: 'github.com', repo_id: '7001', owner_id: '31' }] } : {}),
+      ...(outsideWork ? { runner_pushers: ['fixture-runner'] } : {}),
     }, 'PUT');
     expect(settings.status, JSON.stringify(settings.json)).toBe(200);
   }
@@ -106,25 +109,30 @@ async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false, t
   gitText(dir, 'clone', '-q', remote, home);
   identity(home);
   cpSync(join(source, coursePath), join(home, coursePath), { recursive: true });
+  if (refresh) {
+    cpSync(join(refresh, coursePath), join(home, coursePath), { recursive: true });
+    gitText(home, 'apply', join(fixture, 'B-514-home-graph.patch'));
+  }
   if (timeoutReruns != null) {
     const builtIn = BUILT_INS.find(({ id }) => id === 'create-pr')!;
     for (const leg of ['run-tests', 'merge', 'review']) await writeStub(builtIn, leg, join(home, coursePath, `legs/${leg}.mjs`));
   }
-  // Baton's own course makes one review pass until the pinned executor can run two; the shipped
-  // default makes two, and these tests cover that run (S-BTN-370).
-  const courseFile = join(home, coursePath, 'course.json');
-  const course = JSON.parse(readFileSync(courseFile, 'utf8'));
-  course.legs.review.passes = { count: 2, on: 'first-run' };
-  if (reviewLimit != null) course.legs.review.max_runs = reviewLimit;
-  // S-BTN-382's opt-out fixture must remove the course default, not just omit the arena override.
-  if (timeoutReruns === false) delete course.test_rerun;
-  writeFileSync(courseFile, `${JSON.stringify(course, null, 2)}\n`);
   writeFileSync(join(home, '.baton/baton.json'), JSON.stringify({
     items: 'tickets', ticket_prefix: 'T', default_course: 'create-pr', courses: config.courses.map((entry) => ({
       ...entry, test_rerun: timeoutReruns ? { timeout: 'Test timed out in \\d+ms' } : undefined,
     })),
     agent_command: `node '${join(fixture, 'agent.mjs')}'`, repos: { code: CODE_REPO },
   }));
+  if (!outsideWork) {
+    // Baton's own course makes one review pass; the shipped default makes two (S-BTN-370).
+    const courseFile = join(home, coursePath, 'course.json');
+    const course = JSON.parse(readFileSync(courseFile, 'utf8'));
+    course.legs.review.passes = { count: 2, on: 'first-run' };
+    if (reviewLimit != null) course.legs.review.max_runs = reviewLimit;
+    // S-BTN-382's opt-out fixture must remove the course default, not just omit the arena override.
+    if (timeoutReruns === false) delete course.test_rerun;
+    writeFileSync(courseFile, `${JSON.stringify(course, null, 2)}\n`);
+  }
   mkdirSync(join(home, 'tickets'));
   writeFileSync(join(home, file), `---\nid: T-1\ntitle: Fixture change\nstatus: available\nrepos: [code${mixed ? `, ${siblingRepo}` : ''}]\n---\n\nFixture work.\n`);
   writeFileSync(join(home, 'package.json'), '{"name":"fixture-home","scripts":{"test":"exit 0"}}');
@@ -182,6 +190,37 @@ afterEach(async () => {
   forge = undefined;
   sibling = undefined;
   rmSync(dir, { recursive: true, force: true });
+});
+
+it('S-BTN-430 runs the committed local gate at its pin with a newer claim snapshot', async () => {
+  await setup(true);
+  const graphPath = `${coursePath}/course.json`;
+  const graph = JSON.parse(readFileSync(join(home, graphPath), 'utf8'));
+  const pin = pushFiles('main', {
+    [graphPath]: JSON.stringify({ ...graph, test_script: 'pinned-test' }),
+    'package.json': JSON.stringify({ scripts: { 'pinned-test': 'exit 0', 'new-test': 'exit 1', test: 'exit 1' } }),
+  });
+  const snapshot = pushFiles('main', { [graphPath]: JSON.stringify({ ...graph, test_script: 'new-test' }) });
+  gitText(home, 'pull', '-q', '--ff-only');
+  const loaded = await loadCourse(home, snapshot, 'create-pr', snapshot, undefined, pin);
+  try {
+    expect([...loaded.scripts.keys()].sort()).toEqual(Object.keys(graph.legs)
+      .filter((name) => existsSync(join(source, coursePath, 'legs', `${name}.mjs`))).sort());
+    const ctx = {
+      ...sourceContext(loaded), checkout: home, leg: 'run-tests', ticket: { id: ticket, path: file },
+      claim: { station: 'pr-open', nonce: 'fixture-claim' }, snapshot: { sha: snapshot }, default_branch: 'main',
+      forge_home: { forge: 'github', path: CODE_REPO, webBase: `https://github.com/${CODE_REPO}` },
+      forge_repositories: [{ path: CODE_REPO, forge: 'github', web_base: `https://github.com/${CODE_REPO}` }],
+    };
+    const { stdout } = await new Promise<{ stdout: string }>((resolve, reject) => {
+      const child = execFile(process.execPath, [join(source, 'src/runner/legProcess.mjs'), 'run', loaded.scripts.get('run-tests')!],
+        { cwd: home }, (error, stdout) => error ? reject(new Error(stdout, { cause: error })) : resolve({ stdout }));
+      child.stdin!.end(`${JSON.stringify([ctx])}\n`);
+    });
+    expect(JSON.parse(stdout.trim()).result).toMatchObject({ tests: 'green' });
+  } finally {
+    dropCourse(loaded.scratch);
+  }
 });
 
 async function sync() {
@@ -247,6 +286,58 @@ async function review(verdict: 'approve' | 'changes', prepare = openForReview) {
   await confirmEvidence(comment.html_url);
   expect(await station()).toEqual({ station: 'reviewed', next_leg: verdict === 'approve' ? 'merge' : 'fix' });
 }
+
+describe('S-BTN-309 outside work on the checked-in create-pr course', () => {
+  beforeEach(() => setup(true, undefined, false, undefined, true));
+
+  it.each(['filed', 'reviewed'])('records a hand merge from %s without a claim', async (from) => {
+    const f = forge!;
+    if (from === 'filed') f.prs.length = 0;
+    await sync();
+    if (from === 'reviewed') {
+      expect(await station()).toEqual({ station: 'pr-open', next_leg: 'run-tests' });
+      const reviewer = { login: 'fixture-reviewer', id: 92 };
+      const ref = `refs/heads/${branch}`;
+      f.routes[`/repos/${CODE_REPO}/collaborators/${reviewer.login}/permission`] = { permission: 'write', user: reviewer };
+      f.routes[`/repos/${CODE_REPO}/activity?ref=${encodeURIComponent(ref)}&direction=desc`] = [{
+        ref, after: f.pr.head.sha, activity_type: 'push', actor: f.pr.user, timestamp: new Date(time - 1000).toISOString(),
+      }];
+      f.reviews.push({ user: reviewer, author_association: 'MEMBER', state: 'APPROVED', commit_id: f.pr.head.sha,
+        submitted_at: new Date(time + 500).toISOString(), html_url: `${PR_URL}#pullrequestreview-1` });
+      await sync();
+    } else {
+      f.prs.push(f.pr);
+    }
+    expect(await station()).toMatchObject({ station: from });
+    gitText(home, 'push', '-q', 'origin', `refs/remotes/origin/${branch}:main`);
+    Object.assign(f.pr, { state: 'closed', merged_at: new Date(time).toISOString(), merge_commit_sha: f.pr.head.sha });
+
+    await sync();
+    expect(board.attestations).toContainEqual({ type: 'std:arrival@1', ticket: 'T-1', ref: f.pr.head.sha,
+      value: { leg: 'merged-by-hand', reached: 'merged', ref: f.pr.head.sha } });
+    expect(await station()).toEqual({ station: 'merged', next_leg: null });
+    expect(await rows('SELECT claim_id FROM ticket_history WHERE ticket_id = ? AND kind = ? AND leg = ?',
+      ticket, 'fact-arrival', 'merged-by-hand')).toEqual([{ claim_id: null }]);
+    expect(await end()).toBeUndefined();
+  });
+
+  it('queues reconcile for a default-branch mention and records its verified conclusion', async () => {
+    forge!.prs.length = 0;
+    await sync();
+    expect(await station()).toEqual({ station: 'filed', next_leg: 'implement' });
+    const sha = pushFiles('main', { 'delivered.txt': 'Work done outside Baton\n' }, 'Deliver T-1 directly');
+    await sync();
+    expect(board.attestations).toContainEqual({ type: 'std:evidence@1', ticket: 'T-1', ref: sha, value: { ref: sha, kind: 'mention' } });
+    expect(await station()).toEqual({ station: 'filed', next_leg: 'reconcile' });
+
+    vi.stubEnv('TEST_DELIVERED_SHA', sha);
+    const { outcome, log } = await run('reconcile');
+    expect(outcome, log.join('\n')).toMatchObject({ end_reason: 'done' });
+    expect(await station()).toEqual({ station: 'delivered', next_leg: 'confirm' });
+    expect(await rows('SELECT weighed_at FROM ticket_evidence WHERE ticket_id = ? AND ref = ?', ticket, sha))
+      .toEqual([{ weighed_at: time }]);
+  });
+});
 
 describe('shipped create-pr against a fake forge', () => {
   beforeEach(() => setup());
@@ -1010,6 +1101,61 @@ describe('merge preflight against a fake home forge', () => {
     expect((await station()).next_leg).toBe('review');
   });
 
+  it.each([true, false])('S-BTN-377 gates a tested draft through the session route without gh (GraphQL supported: %s)', async (supported) => {
+    const head = forge!.pr.head.sha;
+    const pull = { ...forge!.pr, draft: true, node_id: 'fixture-pr-node' };
+    const tokenFile = join(dir, 'session-token');
+    const gh = join(dir, 'gh');
+    const ghCalls = join(dir, 'gh-calls');
+    writeFileSync(gh, `#!/bin/sh\necho called > '${ghCalls}'\nexit 1\n`, { mode: 0o755 });
+    writeFileSync(tokenFile, 'fixture-session-token\n');
+    const runTestsStub = join(dir, 'run-tests.mjs');
+    await writeStub(BUILT_INS.find(({ id }) => id === 'create-pr')!, 'run-tests', runTestsStub);
+    const ctx = { checkout: home, leg: 'run-tests', ticket: { id: ticket, path: file }, claim: { station: 'pr-open', nonce: 'fixture-claim' },
+      snapshot: { sha: gitText(home, 'rev-parse', 'HEAD') }, default_branch: 'main',
+      forge_home: { forge: 'github', path: CODE_REPO, webBase: `https://github.com/${CODE_REPO}` } };
+    await promisify(execFile)(process.execPath, ['--input-type=module', '-e', `
+      import assert from 'node:assert/strict';
+      import { writeFileSync } from 'node:fs';
+      import { run, close } from ${JSON.stringify(runTestsStub)};
+      const pr = ${JSON.stringify(pull)}, ctx = ${JSON.stringify(ctx)};
+      let promoted = 0;
+      globalThis.fetch = async (input, init) => {
+        const url = new URL(input);
+        assert.equal(url.origin, 'https://gate.example');
+        assert.equal(new Headers(init.headers).get('authorization'), 'Bearer fixture-' + (init.method === 'POST' ? 'writer-token' : 'session-token'));
+        if (url.pathname === '/api/v3/repos/${CODE_REPO}/pulls') return Response.json([pr]);
+        if (url.pathname === '/api/v3/repos/${CODE_REPO}/pulls/' + pr.number) {
+          writeFileSync(process.env.BATON_GITHUB_TOKEN_FILE, 'fixture-writer-token');
+          return Response.json(pr);
+        }
+        if (url.pathname === '/api/graphql') {
+          assert.equal(init.method, 'POST');
+          const body = JSON.parse(init.body);
+          assert.match(body.query, /markPullRequestReadyForReview/);
+          assert.deepEqual(body.variables, { id: pr.node_id });
+          promoted++;
+          if (!${supported}) return new Response(null, { status: 404 });
+          return Response.json({ data: { markPullRequestReadyForReview: { pullRequest: { id: pr.node_id, isDraft: false } } } });
+        }
+        throw new Error('unexpected path: ' + url.pathname);
+      };
+      if (${supported}) {
+        const result = await run(ctx);
+        assert.equal(result.tested, ${JSON.stringify(head)});
+        assert.equal(result.tests, 'green');
+        assert.equal(result.next, 'review');
+        await close(ctx, result);
+      } else {
+        await assert.rejects(run(ctx), /the configured GitHub route does not support GraphQL draft readiness.*HTTP 404/);
+      }
+      assert.equal(promoted, 1);
+    `], { cwd: home, env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, BATON_GITHUB_API_URL: 'https://gate.example/api/v3', BATON_GITHUB_TOKEN_FILE: tokenFile } });
+    expect(() => readFileSync(ghCalls)).toThrow(/ENOENT/);
+    if (supported) expect(gitText(remote, 'log', '-1', '--format=%s', branch)).toBe('baton: tests green for T-1');
+    else expect(gitText(remote, 'rev-parse', branch)).toBe(head);
+  });
+
   async function openHomeForReview() {
     await sync();
     expect((await run('implement')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
@@ -1115,6 +1261,198 @@ describe('merge preflight against a fake home forge', () => {
   });
 });
 
+describe('S-BTN-385: a red shared by the default branch waits for its CI', () => {
+  let refresh: string;
+
+  beforeAll(async () => {
+    refresh = mkdtempSync(join(tmpdir(), 'baton-B-514-refresh-'));
+    await writeStandardSources(refresh);
+  });
+
+  afterAll(() => rmSync(refresh, { recursive: true, force: true }));
+
+  function setupDefaultCi(mixed = false) {
+    // Exercise the generated launchers alongside the owner's separate home-graph patch.
+    return setup(true, 3, mixed, undefined, false, refresh);
+  }
+
+  function addUnrelatedTicket() {
+    pushFiles('main', { 'tickets/T-2.md': '---\nid: T-2\ntitle: Unrelated ticket\nstatus: available\n---\n' });
+  }
+
+  async function rollJournal() {
+    const [runner] = await rows<{ runner_id: number }>('SELECT runner_id FROM claims WHERE ticket_id = ? LIMIT 1', ticket);
+    const other = await seedClaim({ ticket_id: 'home:T-2', runner_id: runner.runner_id, request_id: 'journal-turnover',
+      nonce: 'unrelated', snapshot_sha: '', claimed_at: time, status: 'released', ended_at: time });
+    await seedSyncJournal('legs', other, 'home:T-2', time, 2000);
+    const recent = await withCore((core) => core.claims.syncRecord('home').legs.slice(0, 2000));
+    expect(recent).toHaveLength(2000);
+    expect(recent.every(({ ticket }) => ticket === 'T-2')).toBe(true);
+  }
+
+  function defaultChecks(sha: string, ...conclusions: (string | null)[]) {
+    forge!.routes[`/repos/${CODE_REPO}/commits/${sha}/check-runs`] = { check_runs: conclusions.map((conclusion) => ({ conclusion })) };
+  }
+
+  function breakMain(checks: (string | null)[] = ['failure']) {
+    const base = pushFiles('main', {
+      'package.json': '{"scripts":{"test":"node test.cjs"}}',
+      'broken': 'default\n',
+      'test.cjs': `const fs = require('node:fs');
+const filter = JSON.parse(process.env.BATON_GATE_FILES || '[]');
+if (filter.length && JSON.stringify(filter) !== '["test.cjs"]') throw Error('wrong file filter');
+const failures = ['broken', 'new-failure'].filter((f) => fs.existsSync(f) && fs.readFileSync(f, 'utf8')).map((name) => ({ file: 'test.cjs', name, fingerprint: 'a'.repeat(64) }));
+if (failures.length) {
+  fs.writeFileSync(process.env.BATON_GATE_FAILURES, JSON.stringify(failures));
+  console.log(failures.map((f) => f.name).join(', '));
+  process.exitCode = 1;
+}`,
+    });
+    defaultChecks(base, ...checks);
+    return base;
+  }
+
+  it.each(['run-tests', 'merge'] as const)('%s suspends, and sync queues a fresh test only after moved green CI', async (leg) => {
+    await setupDefaultCi();
+    addUnrelatedTicket();
+    if (leg === 'merge') await review('approve', async () => { await openForReview(); readPrHead(); await sync(); });
+    else {
+      readPrHead();
+      await sync();
+      await run('implement');
+    }
+    const base = breakMain();
+    if (leg === 'run-tests') await sync();
+    const rest = leg === 'merge' ? 'reviewed' : 'pr-open';
+    const result = await run(leg);
+    expect(result.outcome, result.log.join('\n')).toMatchObject({ end_reason: `suspended:${rest}` });
+    expect(await end()).toMatchObject({ end_detail: expect.stringContaining(`${base}: test.cjs: broken`) });
+    const marker = gitText(remote, 'show', '-s', '--format=%B', branch);
+    expect(marker).toContain(`Reproduced at default ${base}`);
+    expect(marker).toContain('Baton-Default-Red: yes');
+    expect(forge!.merge.attempts).toBe(0);
+    readPrHead();
+    const next = () => (board as { stations: Record<string, { next: unknown }> }).stations['T-1'].next;
+    const waiting = [{ leg: 'run-tests', state: 'waiting', waiting_on: 'default-ci' }];
+    // Churn before the first sync of the suspension, while the tested default head is still red.
+    await rollJournal();
+    await sync();
+    expect(next()).toEqual(waiting);
+    const course = await loadCourse(home, gitText(mirror, 'rev-parse', 'HEAD'), 'create-pr');
+    try {
+      expect(waitState(waiting, 'run-tests', course.graph.shortWaits)).toBe('short');
+    } finally {
+      dropCourse(course.scratch);
+    }
+    defaultChecks(base, 'success');
+    await sync();
+    expect(next()).toEqual(waiting);
+    const moved = pushFiles('main', { 'broken': '' });
+    defaultChecks(moved, 'failure');
+    await sync();
+    expect(next()).toEqual([{ leg: 'run-tests', state: 'waiting', waiting_on: 'default-ci' }]);
+    defaultChecks(moved, null);
+    await sync();
+    expect(next()).toEqual([{ leg: 'run-tests', state: 'waiting', waiting_on: 'default-ci' }]);
+    defaultChecks(moved, 'success');
+    await sync();
+    expect(next()).toEqual([{ leg: 'run-tests', state: 'ready', waiting_on: null }]);
+    expect(await station()).toEqual({ station: rest, next_leg: 'run-tests' });
+    expect((await run('run-tests')).outcome).toMatchObject({ end_reason: `suspended:${rest}` });
+    expect(gitText(remote, 'show', '-s', '--format=%B', branch)).toContain('Baton-Tests: green');
+    expect(await rows("SELECT 1 FROM ticket_history WHERE ticket_id = ? AND leg = 'fix'", ticket)).toEqual([]);
+  });
+
+  it.each(['candidate-only', 'no-default-checks', 'repair'] as const)('%s keeps the ordinary gate routing', async (kind) => {
+    await setupDefaultCi();
+    breakMain(kind === 'no-default-checks' ? [] : ['failure']);
+    if (kind === 'candidate-only') pushFiles(branch, { 'new-failure': 'new\n' });
+    if (kind === 'repair') {
+      // Include the actual broken base before repairing it on the PR.
+      gitText(remote, 'update-ref', `refs/heads/${branch}`, gitText(remote, 'rev-parse', 'main'));
+      pushFiles(branch, { 'broken': '' });
+    }
+    readPrHead();
+    const result = await stub('run-tests', 'pr-open', true);
+    expect(result).toMatchObject(kind === 'repair' ? { tests: 'green', next: 'review' } : { tests: 'red', next: 'fix' });
+    expect(result).not.toHaveProperty('suspend');
+  });
+
+  it.each([
+    { gateLeg: 'run-tests', push: false },
+    { gateLeg: 'run-tests', push: true },
+    { gateLeg: 'merge', push: true },
+  ])('$gateLeg shared red keeps the sibling fix route (sibling push: $push)', async ({ gateLeg, push }) => {
+    await setupDefaultCi(true);
+    const siblingRemote = join(dir, 'sibling.git');
+    const siblingCheckout = join(dir, 'sibling');
+    gitText(dir, 'clone', '-q', '--bare', remote, siblingRemote);
+    gitText(dir, 'clone', '-q', '-b', branch, siblingRemote, siblingCheckout);
+    identity(siblingCheckout);
+    const siblingHead = () => gitText(siblingRemote, 'rev-parse', branch);
+    const originalSibling = siblingHead();
+    Object.defineProperty(sibling!.pr.head, 'sha', { get: siblingHead });
+    sibling!.routes[`/repos/${siblingRepo}/commits/${originalSibling}/check-runs`] = { check_runs: sibling!.checks };
+    const rest = gateLeg === 'merge' ? 'reviewed' : 'pr-open';
+    if (gateLeg === 'merge') {
+      addUnrelatedTicket();
+      readPrHead();
+      await review('approve', async () => { await openForReview(); readPrHead(); await sync(); });
+    } else {
+      await sync();
+      expect((await run('implement')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
+    }
+    const base = breakMain();
+    if (gateLeg === 'run-tests') await sync();
+    expect(await station()).toEqual({ station: rest, next_leg: gateLeg });
+    sibling!.checks[0].conclusion = 'failure';
+    expect((await run(gateLeg)).outcome).toMatchObject({ end_reason: `suspended:${rest}` });
+    expect(gitText(remote, 'show', '-s', '--format=%B', branch)).toContain('Baton-Default-Red: yes');
+    readPrHead();
+    await sync();
+    expect(await station()).toEqual({ station: rest, next_leg: 'fix' });
+    vi.stubEnv(push ? 'TEST_FIX_SIBLING_CHECKOUT' : 'TEST_FIX_NOOP', push ? siblingCheckout : '1');
+    const result = await run('fix');
+    expect(result.outcome, result.log.join('\n')).toMatchObject({ end_reason: push ? 'suspended:fixed' : refused });
+    if (push) expect(siblingHead()).not.toBe(originalSibling);
+    else {
+      expect(siblingHead()).toBe(originalSibling);
+      expect((await end()).end_detail).toContain('did not move any mapped sibling PR head');
+    }
+    // The home branch receives only the stub's preparation merge, never an agent fix.
+    expect(gitText(remote, 'show', '-s', '--format=%s', branch)).toMatch(/^Merge /);
+    if (push) {
+      readPrHead();
+      sibling!.routes[`/repos/${siblingRepo}/commits/${siblingHead()}/check-runs`] = { check_runs: [{ conclusion: 'success' }] };
+      const next = () => (board as { stations: Record<string, { next: unknown }> }).stations['T-1'].next;
+      const waiting = [{ leg: 'run-tests', state: 'waiting', waiting_on: 'default-ci' }];
+      await sync();
+      expect(next()).toEqual(waiting);
+      if (gateLeg === 'merge') {
+        await rollJournal();
+        await sync();
+        expect(next()).toEqual(waiting);
+      }
+      defaultChecks(base, 'success');
+      await sync();
+      expect(next()).toEqual(waiting);
+      const moved = pushFiles('main', { broken: '' });
+      defaultChecks(moved, 'failure');
+      await sync();
+      expect(next()).toEqual(waiting);
+      defaultChecks(moved, 'success');
+      await sync();
+      expect(next()).toEqual([{ leg: 'run-tests', state: 'ready', waiting_on: null }]);
+      expect(await station()).toEqual({ station: 'fixed', next_leg: 'run-tests' });
+      expect((await run('run-tests')).outcome).toMatchObject({ end_reason: 'suspended:fixed' });
+      expect(gitText(remote, 'show', '-s', '--format=%B', branch)).toContain('Baton-Tests: green');
+      readPrHead();
+      await sync();
+      expect(await station()).toEqual({ station: 'fixed', next_leg: 'review' });
+    }
+  });
+});
+
 it.each([
   { siblingDraft: true, conclusion: null },
   { siblingDraft: true, conclusion: 'failure' },
@@ -1148,7 +1486,7 @@ it.each([
 describe('merge retries and verification against a fake forge', () => {
   beforeEach(() => setup());
   it('S-BTN-5: retries and retests when main advances during merge testing', async () => {
-    await seedRetryPolicy({ backoff_ms: [1000], max_failed: 3 }, 'home');
+    await seedRetryPolicy({ backoff: { first_s: 1, factor: 1, cap_s: 1 }, max_failed: 3 }, 'home');
     await review('approve');
     const logFile = join(dir, 'tested-bases');
     const old = pushFiles('main', { 'package.json': JSON.stringify({ scripts: { test: 'node test.mjs' } }),
@@ -1175,14 +1513,15 @@ git('--git-dir', ${JSON.stringify(remote)}, 'update-ref', 'refs/heads/main',
     expect(readFileSync(logFile, 'utf8').trim().split('\n')).toEqual([old, advanced]);
   });
 
-  it('a recorded skip lets the merge agent run with two mapped home PRs', async () => {
+  it('an old skip cannot bypass merge preflight for several home PRs', async () => {
+    cpSync(join(source, '.baton/courses/standard-create-pr/legs/merge.mjs'), join(home, coursePath, 'legs/merge.mjs'));
     const f = forge!;
     f.prs.push({ ...f.pr, number: 8, html_url: PR_URL.replace(/7$/, '8'), head: { ...f.pr.head, ref: 'claude/T-1-second' } });
     f.merge.refusal = 'fixture refusal';
-    await expect(stub('merge', 'reviewed', true)).rejects.toThrow('several mapped open PRs');
+    const oldSkip = [{ decision: 'run-tests-unreachable', answer: 'skip' }];
+    const result = await stub('merge', 'reviewed', true, oldSkip);
+    expect(result).toMatchObject({ next: 'decide', outputs: [{ name: 'merge-question' }] });
     expect(f.merge.attempts).toBe(0);
-    await expect(stub('merge', 'reviewed', true, [{ decision: 'run-tests-unreachable', answer: 'skip' }])).rejects.toThrow('is still open');
-    expect(f.merge.attempts).toBe(1); // Waiving the test gate does not waive merge verification.
   });
 
   it.each(['still open', 'conflicting', 'red', 'pending'])('does not land when the PR is %s', async (state) => {

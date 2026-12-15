@@ -1,14 +1,14 @@
 ---
 title: "B-427 — create-pr runs its test gate before the first review and before merge, not after every fix"
 id: B-427
-project: baton
+project: better-model-utilization
 status: available
 updated: 2026-11-30
 repos:
   - baton
 tags:
   - roadmap-item
-order: 1113
+order: 5
 description: "Revises B-110's gate: run-tests runs after implement, before the first review round, and again before merge, on the head that lands (after review approves or the owner answers `merge`). A fix goes straight to the next review round, whose CI wait still applies. The gate's red route to fix and its 30-run budget stay."
 topics:
   - baton

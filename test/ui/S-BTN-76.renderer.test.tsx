@@ -63,7 +63,7 @@ const NAMED: [PageId, string, string][] = [
   ['repository/runners', 'an activity label', '.runner-card'],
   ['tenant/instances', 'a reading detail', 'table[aria-label="Instances"]'],
   ['repository/conditions/{condition}', 'a condition’s free text', '.page-sub'],
-  ['repository/conditions', 'a hold reason', '.needs-list'],
+  ['repository/conditions', 'a condition type', '.needs-list'],
   ['repository/attestations', 'an attestation value', '.value-cell'],
   ['repository/sync', 'a discrepancy’s kind', 'main'],
 ];

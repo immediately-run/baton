@@ -4,13 +4,14 @@ import { headOf } from './sync';
 import { fileUrl, hiddenSessionLink } from './links';
 import { briefMark, writtenBy } from './provenance';
 import type { Repository } from './registry';
+import { withWaiting, type Inherited } from './waits';
 import type { BoardOutputFilter, SqlValue } from './ports';
 
 type StateViewCore = Pick<BatonCore, 'sql' | 'now' | 'capacityFigures' | 'registry' | 'courses' | 'queues'
   | 'runners' | 'claims' | 'admin' | 'instance' | 'blocks' | 'notices' | 'stations' | 'cutover' | 'capacity'
-  | 'scope' | 'questions' | 'conditions' | 'history' | 'resources' | 'observations' | 'provenance' | 'syncNeedsYou'>;
+  | 'scope' | 'questions' | 'conditions' | 'waits' | 'history' | 'resources' | 'observations' | 'provenance' | 'syncDiagnostics'>;
 
-/** Needs you: a BATON_KEYS list that was refused, or that names a revoked key (R3-1239). */
+/** Runner diagnostics: a BATON_KEYS list that was refused, or that names a revoked key (R3-1239). */
 export function keysNotice(core: Pick<BatonCore, 'sql'>): { refused?: string; revoked_listed?: string[] } | null {
   const raw = core.sql<{ value: string }>(`SELECT value FROM baton_settings WHERE key = 'keys_notice'`)[0]?.value;
   return raw ? JSON.parse(raw) : null;
@@ -114,6 +115,14 @@ function boardOutputs(core: Pick<BatonCore, 'sql'>, repo: string, { leg, name, s
   return { truncated: rows.length > max, rows: rows.slice(0, max).map(({ value_json, ...row }) => ({ ...row, value: JSON.parse(value_json) as unknown })) };
 }
 
+/** R-BTN-370's `inherited?` from a row carrying `inherited_expedite`, `inherited_rank` and
+ *  `inherited_rank_from`. */
+function inheritedField(r: Record<string, SqlValue>): { inherited?: Inherited } {
+  const inherited: Inherited = { ...(r.inherited_expedite ? { expedite: r.inherited_expedite as string } : {}),
+    ...(r.inherited_rank != null && r.inherited_rank_from ? { rank: { rank: r.inherited_rank as number, from: r.inherited_rank_from as string } } : {}) };
+  return Object.keys(inherited).length ? { inherited } : {};
+}
+
 /** Ready: a ticket whose queued leg its sync posts ready (R-BTN-70), the interim post's
  *  included — it places each ready item at its course's start (round 2, 2-A-4). For one
  *  repository when `repository_id` is given (B-90's board), every one otherwise. */
@@ -121,12 +130,16 @@ function readyRows(core: Pick<BatonCore, 'sql'>, repositories: ReturnType<typeof
   const byId = new Map(repositories.map((r) => [r.id, r]));
   const items = core.sql<Record<string, SqlValue>>(
     `SELECT t.id, t.repository_id, t.local_id, t.path, t.title, t.project, t.status, t.node, t.queue, t.tags, t.requires_clause, t.operator_only, t.ord, t.rank,
-            t.expedite, t.snapshot_sha, t.last_written_by, t.brief, s.station, s.next_leg, s.to_end
+            t.expedite, t.snapshot_sha, t.last_written_by, t.brief, s.station, s.next_leg, s.to_end,
+            u.expedite_from AS inherited_expedite, u.rank AS inherited_rank, u.rank_from AS inherited_rank_from
      FROM tickets t JOIN repositories p ON p.id = t.repository_id
      JOIN ticket_stations s ON s.ticket_id = t.id
      JOIN ticket_next_legs a ON a.ticket_id = t.id AND a.leg = s.next_leg AND a.state = 'ready'
      LEFT JOIN ticket_overrides o ON o.ticket_id = t.id
-     WHERE p.retired_at IS NULL${repository_id ? ' AND t.repository_id = ?' : ''} ORDER BY p.weight DESC, (t.expedite OR COALESCE(o.expedite, 0)) DESC, s.to_end, t.rank IS NULL, t.rank, a.ready_since, t.repository_id, t.id`,
+     LEFT JOIN inherited_urgency u ON u.ticket_id = t.id
+     WHERE p.retired_at IS NULL${repository_id ? ' AND t.repository_id = ?' : ''} ORDER BY p.weight DESC,
+       CASE WHEN t.expedite OR COALESCE(o.expedite, 0) THEN 2 WHEN u.expedite_from IS NOT NULL THEN 1 ELSE 0 END DESC, s.to_end,
+       COALESCE(u.rank, t.rank) IS NULL, COALESCE(u.rank, t.rank), a.ready_since, t.repository_id, t.id`,
     ...(repository_id ? [repository_id] : []));
   const requires = new Map<string, string[]>();
   for (const r of core.sql<{ ticket_id: string; name: string }>('SELECT ticket_id, name FROM ticket_requires WHERE ticket_id IN (SELECT value FROM json_each(?)) ORDER BY name', JSON.stringify(items.map((t) => t.id)))) {
@@ -155,6 +168,8 @@ function readyRows(core: Pick<BatonCore, 'sql'>, repositories: ReturnType<typeof
     queue: r.queue,
     node: r.node,
     rank: r.rank,
+    // R-BTN-370: a dependency target's inherited keys, the rank marked as inherited.
+    ...inheritedField(r),
     // This section is the posted-ready set, not the Tickets state projection.
     posted_position: repositoryPosition(r.repository_id),
     station: r.station,
@@ -170,7 +185,7 @@ function readyRows(core: Pick<BatonCore, 'sql'>, repositories: ReturnType<typeof
 /** `GET /v1/admin/state` (R-BTN-57, R-BTN-179; B-118, B-216's Decision 4a): the state in one
  *  request for a terminal, an administrator's key's alone — built by the functions the entity
  *  reads use (`readyRows`, `claims.running`, `runners.runnersView`, `history.view`, the
- *  modules' `needsYou`), so the two cannot drift (S-BTN-170). The dashboard session's own
+ *  modules' debugger and diagnostics reads), so the two cannot drift (S-BTN-170). The dashboard session's own
  *  `GET` of this answer is retired (B-203): a session reads the entity reads. */
 export function stateView(core: StateViewCore) {
   const now = core.now();
@@ -190,6 +205,8 @@ export function stateView(core: StateViewCore) {
   // B-142: `providers` and `suspensions` served here no more — the model tables they read are
   // gone; an unavailable provider is a reading (§6.3, R-BTN-76) and a peak preference a rule
   // in the course (§6.10), never a dashboard row.
+  // R-BTN-163: the stuck ends, once for the whole answer.
+  const waits = core.waits.view();
   return {
     server_time: now, repositories, ready, held, runners: runners.map(({ legacy: _legacy, ...runner }) => runner),
     running: core.claims.running(now), timeline: core.claims.timeline(now),
@@ -198,26 +215,23 @@ export function stateView(core: StateViewCore) {
     // B-4 (§11.4's tenant settings, R-BTN-113): the instance settings — `session_hosts` the
     // client's link gate checks against (§12.3).
     instance: core.instance.view(),
-    // R-BTN-69: a refused course file, the previous one staying in force.
-    needs_you: { ...core.syncNeedsYou(now), ...core.claims.needsYou(now), ...core.notices.needsYou(now), ...core.stations.needsYou(), adoptions: core.cutover.adoptions(), courses_refused: core.courses.refusals(), keys: keysNotice(core),
-      // R-BTN-87 (R3-1258): the figures over 80% of the envelope — `baton.capacity` through
-      // today's path, until B-57 converts it to a condition.
-      ...core.capacity.needsYou(figures),
+    diagnostics: { ...core.syncDiagnostics(now), ...core.claims.claimDiagnostics(now), adoptions: core.cutover.adoptions(), keys: keysNotice(core),
+      // R-BTN-87 (R3-1258): the figures over 80% of the envelope.
+      ...core.capacity.envelopeWarnings(figures),
       // R-BTN-197 (B-254): each live runner whose own version statement is below the
       // recommended client, with its version — update it at your own pace; nothing self-updates.
       stale_clients: core.runners.staleClients(runners, core.instance.recommendedClient()),
       // B-134: the open scope findings — a leg reported outside its ticket's scope, a runner
       // push no open claim covers — until an owner resolves each.
-      scope: core.scope.needsYou(),
-      // B-133: the person legs' questions with each option's computed action (R-BTN-116).
-      questions: core.questions.needsYou(),
-      // B-234 (R-BTN-163, R-BTN-195): the open conditions, an `interact` with the session
-      // link Baton set — a person asked into the leg's session.
-      conditions: core.conditions.needsYou(),
-      sync_lapses: core.observations.needsYou(now),
-      sync_control_changes: core.provenance.needsYou(now),
+      scope: core.scope.openFindings(),
+      sync_lapses: core.observations.recentLapses(now),
+      sync_control_changes: core.provenance.recentControlChanges(now),
       // B-127: the unsigned control changes a post moved the head onto while signed control is required.
       unsigned_control: unsignedControlView(core, now) },
+    needs_you: {
+      conditions: withWaiting(waits, core.conditions.openEntries()),
+      questions: withWaiting(waits, core.questions.queuedQuestions()),
+    },
     // R-BTN-75, R-BTN-76: each blocked ticket with its blocks, and the instances' states.
     blocked: core.blocks.view(),
     // R-BTN-85: the disagreements with git of the last 7 days, by kind.

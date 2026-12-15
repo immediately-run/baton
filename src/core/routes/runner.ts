@@ -16,7 +16,7 @@ type RunnerCore = Pick<BatonCore, 'store' | 'registry' | 'runners' | 'claims' | 
 
 export async function runnerPrincipal(core: RunnerAuthCore, req: Request) {
   let cred = req.headers.get('X-Baton-Credential');
-  const { secret, legacyName } = runnerSecret(req);
+  const secret = runnerSecret(req);
   if (req.headers.has('X-Baton-Signed') || req.headers.has('X-Baton-Api-Key')) {
     // R-BTN-13 as amended: the front checked the request's shape, @authority and digest; the
     // key, the signature and the clock are checked here, and the nonce in this turn. An API
@@ -26,7 +26,7 @@ export async function runnerPrincipal(core: RunnerAuthCore, req: Request) {
     // granted before it was listed.
     if ((await core.admin.adminFingerprints()).has(cred)) throw new BatonError('forbidden', 'an administrator key is never a runner key (R-BTN-57)');
   }
-  return { req, cred, secret, legacyName };
+  return { req, cred, secret };
 }
 
 type RunnerPrincipal = Omit<Awaited<ReturnType<typeof runnerPrincipal>>, 'req'>;
@@ -34,7 +34,7 @@ type RunnerPrincipal = Omit<Awaited<ReturnType<typeof runnerPrincipal>>, 'req'>;
 export async function runnerRoute(core: RunnerCore, req: Request, url: URL, principal: RunnerPrincipal): Promise<Response | null> {
   const p = url.pathname;
   const m = req.method;
-  const { cred, secret, legacyName } = principal;
+  const { cred, secret } = principal;
   const tx = <T>(f: () => T): T => core.store.transaction(f);
   // The stats and conditions list (§14) are served by reads/repository.ts (B-192).
   if (p.startsWith('/v1/runner/')) {
@@ -45,9 +45,18 @@ export async function runnerRoute(core: RunnerCore, req: Request, url: URL, prin
     if (m === 'POST' && p === '/v1/runner/heartbeat') {
       const body = await readJson(req);
       // The hashing is async; the writes happen in one transaction after it (§3: atomic).
-      return json(await core.runners.heartbeat(cred, secret, body, client, legacyName));
+      return json(await core.runners.heartbeat(cred, secret, body, client));
     }
     const view = p.slice('/v1/runner/'.length);
+    if (m === 'GET' && view === 'doctor') {
+      const { id } = liveRepoParam(core.registry, url.searchParams.get('repository'));
+      const credential = core.runners.credential(cred);
+      if (!['runner', 'token', 'legacy'].includes(credential.kind)) throw new BatonError('forbidden', 'a runner credential is required');
+      requireRunnerKeyPolicy(core.store, cred, id);
+      if (credential.granted) requireGrant(core.store, cred, id);
+      const capabilities = credential.granted ? core.runners.grantedCapabilities(cred, id) : credential.allowed;
+      return json({ hostname: credential.hostname, capabilities: capabilities.filter((name) => name !== 'none') });
+    }
     if (m === 'GET' && (view === 'fleet' || view === 'instances' || view === 'launch-candidates')) {
       const credential = core.runners.credential(cred);
       if (credential.kind !== 'runner' || !(req.headers.has('X-Baton-Signed') || req.headers.has('X-Baton-Api-Key'))) throw new BatonError('forbidden', 'the view requires a machine key');
@@ -59,7 +68,7 @@ export async function runnerRoute(core: RunnerCore, req: Request, url: URL, prin
           : view === 'instances' ? core.claims.instanceView(scope, core.resources) : core.claims.launchCandidates(scope));
     }
     if (m === 'GET' && p === '/v1/runner/mode') {
-      await core.runners.authRunner(cred, secret, client, legacyName);
+      await core.runners.authRunner(cred, secret, client);
       // §11: `?repository=` — each repository cuts over on its own (R-BTN-28). R-BTN-47
       // (B-173): a retired one is as one never registered.
       const { id: repo } = liveRepoParam(core.registry, url.searchParams.get('repository'), () => ['invalid-params', 'repository: must be a registered repository id']);
@@ -74,7 +83,7 @@ export async function runnerRoute(core: RunnerCore, req: Request, url: URL, prin
       const branch = (url.searchParams.get('branch') ?? '').replace(/^refs\/heads\//, '');
       if (!GIT_REPO.test(gitRepo)) throw new BatonError('invalid-params', 'repo: must be owner/name');
       if (!GIT_BRANCH.test(branch)) throw new BatonError('invalid-params', 'branch: must be a branch name');
-      const caller = secret ? await core.runners.authRunner(cred, secret, client, legacyName) : null;
+      const caller = secret ? await core.runners.authRunner(cred, secret, client) : null;
       const result = core.claims.branchHolder(caller, gitRepo, branch);
       requireRegistrationScope(core, cred, result.tickets.map(repositoryOf));
       return json(result);
@@ -85,10 +94,10 @@ export async function runnerRoute(core: RunnerCore, req: Request, url: URL, prin
       // caller's own claim is not "another".
       const item = holderTicket(core.registry, holder[1]);
       requireRegistrationScope(core, cred, [repositoryOf(item)]);
-      const caller = secret ? await core.runners.authRunner(cred, secret, client, legacyName) : null;
+      const caller = secret ? await core.runners.authRunner(cred, secret, client) : null;
       return json(core.claims.holder(caller, item));
     }
-    const runnerId = await core.runners.authRunner(cred, secret, client, legacyName);
+    const runnerId = await core.runners.authRunner(cred, secret, client);
     if (m === 'POST' && p === '/v1/runner/claim') {
       const body = await readJson(req);
       // B-127 (round 2, the pairing): the claim and the standing signed-control record are
@@ -101,6 +110,7 @@ export async function runnerRoute(core: RunnerCore, req: Request, url: URL, prin
       // snapshot itself; a signed read must be its ancestor) burned the honest claim as
       // `cannot-finish:spec`, a counted, non-retryable attempt, where the stale board's
       // release is unpenalised.
+      tx(() => core.blocks.lapseAttestations(false));
       const answer = claimWithIdle(core, runnerId, body, () => {
         const a = core.claims.claim(runnerId, body, (ticket, evidence) => core.queueHealth.claimed(runnerId, ticket, evidence));
         const ticket = String(a.ticket_id ?? '');
@@ -130,6 +140,7 @@ export async function runnerRoute(core: RunnerCore, req: Request, url: URL, prin
     const advance = /^\/v1\/runner\/claims\/(\d+)\/advance$/.exec(p);
     if (m === 'POST' && advance) {
       const body = await readJson(req);
+      tx(() => core.blocks.lapseAttestations(false));
       return json(tx(() => {
         requireClaimKeyPolicy(core, cred, runnerId, Number(advance[1]));
         return core.claims.advance(runnerId, Number(advance[1]), body, servesLegacyRunners(core.config));
@@ -150,7 +161,13 @@ export async function runnerRoute(core: RunnerCore, req: Request, url: URL, prin
       const prereq = (body as { prerequisite?: { kind?: string; ref?: unknown } }).prerequisite;
       if ((body as { end_reason?: string }).end_reason === 'released:blocked' && prereq?.kind === 'capability') {
         if (typeof prereq.ref !== 'string' || !CAPABILITY_NAME.test(prereq.ref)) throw new BatonError('invalid-params', 'prerequisite: must be a capability name (R-BTN-126)');
-        const declared = core.sql('SELECT 1 FROM runner_capabilities wc JOIN claims c ON c.runner_id = wc.runner_id WHERE c.id = ? AND c.runner_id = ? AND wc.capability = ?', Number(end[1]), runnerId, prereq.ref);
+        // The withdrawal heartbeat may arrive before the blocked end, including when
+        // several of this runner's claims use the same capability.
+        const declared = core.sql(`SELECT 1 FROM claims c JOIN runners w ON w.id = c.runner_id
+          WHERE c.id = ? AND c.runner_id = ? AND (
+            EXISTS (SELECT 1 FROM runner_capabilities wc WHERE wc.runner_id = w.id AND wc.capability = ?)
+            OR EXISTS (SELECT 1 FROM json_each(w.withdrawn_json) WHERE value->>'capability' = ?))`,
+        Number(end[1]), runnerId, prereq.ref, prereq.ref);
         if (!declared.length) {
           core.store.transaction(() => core.claims.invalidPrerequisiteEnd(runnerId, Number(end[1]), prereq.ref as string));
           throw new BatonError('invalid-prerequisite', `prerequisite: ${prereq.ref} is not a capability this runner declares (R-BTN-126)`);

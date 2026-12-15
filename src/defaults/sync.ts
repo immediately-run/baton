@@ -8,13 +8,14 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { BatonApi, BatonRefusal, envAuth, type Auth, type Transport } from '../runner/api';
 import { syncOnce } from '../shared/batonSync.mjs';
+import { backoffMs, fixedBackoff } from '../shared/backoff.mjs';
 import { DEFAULT_URL } from '../client/config.mjs';
 import { API_KEY, signingKey } from '../client/sign.mjs';
-import { DEFAULT_BRANCH_PATTERN, REVIEW_DEFAULTS_PATH, readReviewDefault, isReviewRound, matchPatterns, sameRepo as sameRepoName, ticketOwns, type BatonRecord, type PrFact, type StationsResult } from './course-pr';
-import { readHomePrCommits } from './pr-markers';
+import { DEFAULT_BRANCH_PATTERN, isReviewRound, matchPatterns, sameRepo as sameRepoName, ticketOwns, type BatonRecord, type PrFact, type StationsResult } from './course-pr';
+import { defaultRedWait, readHomePrCommits, verifiedMarkers, type RecordedLeg } from './pr-markers';
 import { parseSource, unpinnedWarning } from './course-source';
 import { verificationCause } from './verification-cause';
-import type { BoardPayload } from '../core/board';
+import { WORK_CLOSES_MAX, type BoardPayload } from '../core/board';
 import { stampMarkdownVersions } from './ticket-versions';
 import { closeTicket, closesByTicket, closesOfCommits, exec, machineOf, setMachineKeys, stationsTickets, ticketsBranch, CLOSE_TIMEOUT_MS } from './ticket-state';
 
@@ -25,7 +26,7 @@ import { observeMarkdownNeeds } from './release-needs';
 import { clampUnsignedList, marksOf, signedControlOf, unsignedAgentConfig } from './signed-control';
 import { nodeKeygen } from '../shared/commitSign.mjs';
 import type { PostedControl, PostedAttestation } from '../core/board';
-import { ownRepositoryId, remoteSlug } from './remote-slug';
+import { ownRepositoryId, remoteSlug, remoteUrl } from './remote-slug';
 import { plainGitRemote, FETCH_TIMEOUT_MS } from './facts';
 import { readForgeFacts } from './forges/facts';
 import { FORGE_SHAPES } from '../core/forges';
@@ -45,6 +46,7 @@ import { OVERRIDE_SUFFIX } from './stub-config';
  *  migrate-markers` does, once, and deletes it. */
 import { hostOf } from './forges/remote';
 import { git, gitText } from './git.mjs';
+import { gitAnswer, gitAnswerPaths, GIT_ANSWER_PREFIX } from './git-answer';
 import { attestEvidence, type EvidenceAttestation, type EvidencePorts, type UnconfirmedEnd } from './evidence';
 import { outputAttestation, postAttestationParts, syncAttestations } from './output-evidence';
 import { MAX_SIGNED_BODY } from '../core/auth';
@@ -73,7 +75,7 @@ export interface SyncArgs {
   /** A CI identity token's place. It serves only a sync with no `syncKey` (B-88): a registered
    * sync key signs, and a CI token beside it is never spent. */
   token?: string;
-  /** `--busy-retry <seconds>` (B-89): how long to wait before the one retry a `busy` run gets —
+  /** `--busy-retry-s <seconds>` (B-89): nominal wait before the one retry a `busy` run gets —
    * another reading was in flight (R-BTN-62), not this run's to post. `0` takes no retry.
    * Defaults to `BUSY_RETRY_S`. */
   busyRetryS?: number;
@@ -86,18 +88,14 @@ export interface SyncArgs {
   log?: (line: string) => void;
 }
 
-/** A `busy` run's wait before its one retry (B-89, `--busy-retry`): another run's number is
+/** A `busy` run's nominal wait before its one retry (B-89, `--busy-retry-s`): another run's number is
  * outstanding (R-BTN-62), and a minute is long enough for that run to post, while a reading that
  * lapses instead (ten idle minutes, `OBSERVATION_TTL_MS`) is still held `busy:again` — which the
  * run exits 1 on and the workflow annotates. The retry posts whenever the holder posted in the
  * meantime; it never waits out a lapse. */
 export const BUSY_RETRY_S = 60;
 
-/** The longest `--busy-retry` waits: a workflow step is minutes, not an hour. The sync step's
- * `timeout-minutes: 10` is this bound, not more than it: at `--busy-retry 600` the step is killed
- * exactly as the wait ends and the retry gets no time — so no workflow in this repository passes
- * the flag (round three, 4), and the 60-second default leaves nine minutes of the step for the
- * two runs. */
+/** Bound the actual wait as well as the knob: the sync step has only ten minutes. */
 const BUSY_RETRY_MAX_S = 600;
 /** `BATON_SYNC_KEY`'s environment form of `--sync-key` (B-88). */
 const SYNC_KEY_ENV = 'BATON_SYNC_KEY';
@@ -125,10 +123,11 @@ export function parseSyncArgs(argv: string[], env: NodeJS.ProcessEnv = process.e
       if (!Number.isFinite(out.backfillMentions)) throw new Error('--backfill-mentions needs a date or timestamp');
     }
     else if (a === '--token') out.token = value();
-    else if (a === '--busy-retry') {
+    else if (a === '--busy-retry-s' || a === '--busy-retry') {
+      if (out.busyRetryS !== undefined) throw new Error('name --busy-retry-s only once');
       const v = value();
       const s = Number(v);
-      if (!/^[0-9]+$/.test(v) || !Number.isSafeInteger(s) || s > BUSY_RETRY_MAX_S) throw new Error(`--busy-retry ${v}: a whole number of seconds, at most ${BUSY_RETRY_MAX_S} — the workflow step's own patience (B-89)`);
+      if (!/^[0-9]+$/.test(v) || !Number.isSafeInteger(s) || s > BUSY_RETRY_MAX_S) throw new Error(`${a} ${v}: a whole number of seconds, at most ${BUSY_RETRY_MAX_S} — the workflow step's own patience (B-89)`);
       out.busyRetryS = s;
     } else if (a === '--sync-key') out.syncKey = value();
     else throw new Error(`${a}: not a flag of baton repo sync`);
@@ -153,7 +152,7 @@ function stationsResult(value: unknown, from: string): StationsResult {
 /** What one reading of the repository posts (§7.1): every field but the protocol's own. */
 interface Board {
   payload: { capability_types?: BatonJson['capability_types']; registry: Record<string, unknown>[]; tickets: TicketsResult['tickets']; closed: TicketsResult['closed']; stations: StationsResult['stations']; markers: StationsResult['markers']; course_data: Record<string, unknown>;
-    attestations?: ReturnType<typeof outsideAttestations>;
+    attestations?: PostedAttestation[];
     /** B-183 (§4.4): the ticket source's declaration. */
     source: { kind: 'markdown' | 'custom'; versions?: 'pinned' | 'current'; cli: string; baton_closure: boolean }; }
   outputEvidence: PostedAttestation[];
@@ -189,15 +188,18 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   let result: TicketsResult;
   let sourceKind: 'markdown' | 'custom' = 'markdown';
   let markdownWaits = true;
+  let markdownAnswers = true;
   let reportUnranked = true;
   let sourceVersions: 'pinned' | 'current' | null = 'pinned';
   const own = join(root, '.baton', 'tickets.mjs');
+  const closingPaths = new Map<string, string>();
   const ctx = { root, settings, ...(record?.versions != null ? { versions: record.versions } : {}) };
   if (existsSync(own)) {
-    const mod = (await import(`${pathToFileURL(own).href}?at=${gitText(root, 'rev-parse', 'HEAD')}`)) as { default?: { tickets?: (ctx: unknown) => Promise<TicketsResult>; versions?: unknown; read?: unknown; reportUnranked?: unknown; markdownWaits?: unknown; dibberStore?: unknown } };
+    const mod = (await import(`${pathToFileURL(own).href}?at=${at}`)) as { default?: { tickets?: (ctx: unknown) => Promise<TicketsResult>; versions?: unknown; read?: unknown; reportUnranked?: unknown; markdownWaits?: unknown; markdownAnswers?: unknown; dibberStore?: unknown } };
     if (typeof mod.default?.tickets !== 'function') throw new Error('.baton/tickets.mjs default-exports no tickets(ctx)');
     sourceKind = 'custom';
     markdownWaits = mod.default.markdownWaits === true;
+    markdownAnswers = mod.default.markdownAnswers === true && mod.default.versions === 'pinned';
     reportUnranked = mod.default.reportUnranked === true;
     const declared = mod.default.versions;
     if (declared !== undefined && declared !== null) {
@@ -215,7 +217,10 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     result = await mod.default.tickets(ctx);
   } else {
     settings.items = storeSettings(readDibberConfig(root, at), batonJson).items;
-    result = await observeMarkdownNeeds(stampMarkdownVersions(root, ticketsMarkdown(readItems(root, settings.items), settings), settings.items));
+    const markdown = ticketsMarkdown(readItems(root, settings.items), settings, (id, path) => {
+      if (record?.versions && Object.hasOwn(record.versions, id)) closingPaths.set(id, path);
+    });
+    result = await observeMarkdownNeeds(stampMarkdownVersions(root, markdown, settings.items, at));
   }
   const closedIds = new Set(result.closed.map((c) => c.id));
   if (reportUnranked) for (const t of result.tickets) {
@@ -284,13 +289,6 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     const raw = JSON.parse(graphFile.read().toString('utf8'));
     rejectRetiredCourseFields(raw, courseFile);
     const { graph, settings } = splitCourseFile(raw as CourseGraph);
-    // B-395: local create-pr takes the review fallback from the same snapshot as its graph.
-    if (c.id === 'create-pr' && graph.legs?.review && graph.legs.review.max_runs == null) {
-      if (!gitText(root, 'ls-tree', '--name-only', at, '--', REVIEW_DEFAULTS_PATH)) {
-        throw new Error(`${courseFile} omits legs.review.max_runs and ${REVIEW_DEFAULTS_PATH} is missing at ${at} — commit an explicit review limit or the fallback file`);
-      }
-      graph.legs.review.max_runs = readReviewDefault(gitRaw(root, 'show', `${at}:${REVIEW_DEFAULTS_PATH}`));
-    }
     graphs.set(c.id, graph);
     courses.push({ ...c, ...effectiveCourseSettings(settings, c) });
   }
@@ -343,7 +341,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   // frontmatter's machine state beside them (a migration's record, or a hand-edited file: git's
   // history is the authority, never the working tree). No second input, no shared file: a
   // checkout git cannot answer for has no close history, and its frontmatter state stands.
-  const origin = originSlug != null ? gitText(root, 'remote', 'get-url', 'origin') : null;
+  const origin = remoteUrl(root);
   // A checkout whose origin is a local path (a `file://` URL or a directory) reads its history
   // from git alone, whatever forge the home is registered on: no forge is read for it, so a
   // repository on the marker courses alone syncs with no forge token, as before B-273.
@@ -351,6 +349,22 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   const forgeHome = localOrigin ? undefined : record?.home;
   const plain = localOrigin || (forgeHome ? FORGE_SHAPES[forgeHome.forge].pr === null : origin != null && plainGitRemote(origin));
   const closeCommits = closesByTicket((args) => gitText(root, ...args));
+  const readCloses = (ticket: string, path: string, commits: { sha: string; leg: string }[], historicalItems?: string) => {
+    const observed: string[] = [];
+    const closes = closesOfCommits((args) => gitRaw(root, ...args), path, ticket, commits, {
+      historicalItems,
+      observed: plain ? (sha, close) => {
+        if (close.claim && /^[0-9a-f]{40}$/.test(sha)) observed.push(sha);
+      } : undefined,
+    });
+    return { closes, observed: observed.slice(-WORK_CLOSES_MAX) };
+  };
+  const workCloses = new Map<string, string[]>();
+  const closingWork: PostedAttestation[] = [];
+  if (plain) for (const [ticket, path] of closingPaths) {
+    const { observed } = readCloses(ticket, path, closeCommits.get(ticket) ?? [], settings.items ?? 'tickets');
+    if (observed.length) closingWork.push({ type: 'std:work-head@1', ticket, value: { head: at, base: true, closes: observed } });
+  }
   for (const t of result.tickets) {
     if (closedIds.has(t.id) || t.path == null) continue; // a pathless ticket (a tracker's) has no file to close on
     const commits = closeCommits.get(t.id) ?? [];
@@ -360,13 +374,16 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
       const a = outputAttestation(gitText(root, 'show', '-s', '--format=%b', sha), sha);
       if (a?.ticket === t.id && (a.value as { leg: string }).leg === leg) outputEvidence.push(a);
     }
-    const closes = closesOfCommits((args) => gitText(root, ...args), t.path, t.id, commits);
+    const { closes, observed } = readCloses(t.id, t.path, commits);
+    if (observed.length) workCloses.set(t.id, observed);
     t.course = { ...(t.course ?? {}), closes, ...machineOf(fm) };
   }
 
   const mentionSince = outside ? args.backfillMentions ?? outside.head_accepted_at : null;
+  let homeChecks: ((head: string) => Promise<(string | null)[]>) | undefined;
   const facts: PrFact[] = args.factsFile ? (JSON.parse(readFileSync(args.factsFile, 'utf8')) as PrFact[]) : readsPrs ? await readForgeFacts(root, log, owns, [...siblings.values()], {
     ...record, home: forgeHome, outside, mentionSince,
+    homeChecks: (read) => { homeChecks = read; },
   }) : [];
   const commits: MentionCommit[] = [];
   if (outside && mentionSince != null) {
@@ -389,6 +406,24 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
       log(`baton: ${f.head}'s commits could not be read from git (${e instanceof Error ? e.message.split('\n')[0] : String(e)}) — its gate reads as open`);
     }
   }
+  const journals = new Map<string, RecordedLeg[]>();
+  if (homeChecks) for (const run of record?.legs ?? []) {
+    if (!live.has(run.ticket)) continue;
+    const journal = journals.get(run.ticket);
+    if (journal) journal.push(run);
+    else journals.set(run.ticket, [run]);
+  }
+  const needsDefaultChecks = homeChecks && facts.some((f) => {
+    const commits = f.commits;
+    if (!commits?.length || f.state !== 'open' || f.repository == null || repository == null || !sameRepoName(f.repository, repository)) return false;
+    return owners.some(({ patterns, tickets }) => tickets.some((t) => {
+      const journal = journals.get(t.id);
+      if (!journal || !ticketOwns(t, f, patterns, repository)) return false;
+      const waiting = defaultRedWait(commits, verifiedMarkers(commits, t.id, journal), journal);
+      return waiting?.unchanged && waiting.marker.base !== at;
+    }));
+  });
+  const defaultChecks = needsDefaultChecks ? await homeChecks?.(at) : undefined;
 
   // Each course's stations, markers and course data: its own sync.mjs, else its standard
   // course's default (courses.ts). The function sees its own course's tickets alone.
@@ -399,10 +434,31 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   const arena = batonJson.capability_types === undefined ? undefined : parseCapabilityTypes(batonJson.capability_types);
   if (arena?.violations.length) throw new Error(`.baton/baton.json: ${arena.violations[0].path}: ${arena.violations[0].message}`);
   const scopedDependencies = new Set<string>();
-  const attestations: ReturnType<typeof outsideAttestations> = [];
+  const attestations: PostedAttestation[] = closingWork;
+  const answerPaths = markdownAnswers ? gitAnswerPaths(root, at, settings.items ?? 'tickets') : null;
+  if (answerPaths) for (const t of result.tickets) {
+    // Explicit Git answers are evidence, not the legacy scalar course answer. Never use a
+    // worktree edit to introduce or suppress evidence at the posted snapshot.
+    if (typeof t.course?.answer === 'string' && t.course.answer.startsWith(GIT_ANSWER_PREFIX)) delete t.course.answer;
+    if (!t.path || !answerPaths.has(t.path) || closedIds.has(t.id)) continue;
+    try {
+      const blob = gitRaw(root, 'cat-file', 'blob', `${at}:${t.path}`);
+      const fm = parseFrontmatter(blob);
+      if (fm?.id !== t.id) continue;
+      const attestation = gitAnswer(root, at, t.id, t.path, blob, fm.answer);
+      if (attestation) attestations.push(attestation);
+    } catch (error) {
+      log(`${t.path}: ${(error as Error).message}`);
+    }
+  }
   for (const c of courses) {
     const src = sources.get(c.id);
     const course = graphs.get(c.id)!;
+    // A home can replace the graph entirely under the same id; with no review leg it has no cap.
+    if (c.id === 'create-pr' && course.legs?.review && course.legs.review.max_runs == null) {
+      const path = c.source ? `.baton/courses/${parseSource(c.source).course}/course.json from ${c.source}` : `${coursePath(c.id)}/course.json at ${at}`;
+      throw new Error(`${path} omits legs.review.max_runs — commit an explicit review limit`);
+    }
     const tickets = result.tickets.filter((t) => t.course_id === c.id);
     // Outside coordinated stores, a custom source can opt into Markdown waits without changing depends_on.
     const startLeg = sourceKind === 'markdown' || settings.batonClosure ? course.start_leg : undefined;
@@ -415,7 +471,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
       ];
     }
     const branchPatterns = [c.branch_pattern ?? DEFAULT_BRANCH_PATTERN, ...(c.previous_branch_pattern ? [c.previous_branch_pattern] : [])];
-    const fnCtx = { ...ctx, course: c.id, repository, defaultHead: at, tickets, closed: closedIds, done: doneIds, facts, branchPatterns, graph: course, ...(record ? { baton: record } : {}), positions: outside?.positions };
+    const fnCtx = { ...ctx, course: c.id, repository, defaultHead: at, defaultChecks, tickets, closed: closedIds, done: doneIds, facts, branchPatterns, graph: course, ...(record ? { baton: record } : {}), positions: outside?.positions };
     const files = ownFiles.get(c.id);
     const standard = src ? src.standard : builtIn(c.id);
     let fn: StationFn;
@@ -445,6 +501,9 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     const out = stationsResult(await fn(fnCtx), label);
     Object.assign(stations, out.stations);
     markers.push(...out.markers);
+    if (!validateCourse(course, arena).length && [...graphOf(course).legs.values()].some((leg) => !leg.readsOnly || leg.approves || leg.attestations?.some((r) => r.head))) {
+      attestations.push(...workHeadAttestations(fnCtx.tickets, facts, closedIds, branchPatterns, at, repository, workCloses));
+    }
     if (outside && !validateCourse(course, arena).length) attestations.push(...outsideAttestations({
       tickets: fnCtx.tickets.filter((t) => !closedIds.has(t.id)), facts, graph: graphOf(course), patterns: matchPatterns(branchPatterns), repository,
       record: outside, commits, mentionSince, ticketDir: settings.items ?? 'tickets', ownPr: owns,
@@ -512,6 +571,21 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     reportUnranked: sourceKind === 'custom' && reportUnranked,
     statusOf: (id) => (closedIds.has(id) ? null : status.get(id) ?? null),
   };
+}
+
+/** The observer's unique open PR head, or the default base before a ticket's first PR. */
+export function workHeadAttestations(tickets: TicketsResult['tickets'], facts: PrFact[], closed: Set<string>, branchPatterns: string[], at: string, repository: string | null, workCloses?: ReadonlyMap<string, string[]>): PostedAttestation[] {
+  const open = facts.filter((f) => f.state === 'open');
+  const patterns = matchPatterns(branchPatterns);
+  return tickets.flatMap<PostedAttestation>((ticket) => {
+    if (closed.has(ticket.id)) return [];
+    const matching = open.filter((f) => ticketOwns(ticket, f, patterns, repository));
+    const head = matching.length === 1 ? matching[0].headSha ?? matching[0].headOid : null;
+    const closes = workCloses?.get(ticket.id);
+    const evidence = closes?.length ? { closes } : {};
+    if (head && /^[0-9a-f]{40}$/.test(head)) return [{ type: 'std:work-head@1', ticket: ticket.id, value: { head, ...evidence } }];
+    return matching.length ? [] : [{ type: 'std:work-head@1', ticket: ticket.id, value: { head: at, base: true, ...evidence } }];
+  });
 }
 
 export class CourseSourceUnavailable extends Error {}
@@ -769,18 +843,28 @@ export async function syncMain(args: SyncArgs): Promise<number> {
   }
 }
 
+/** S-BTN-435 / R-BTN-56: HTTP uses a parsed URL, but the verifier matches the audience verbatim. */
+export function resolveSyncOrigin(root: string, override?: string): { audience: string; explicit: boolean } {
+  const configured = override ?? (JSON.parse(readFileSync(join(root, '.baton', 'baton.json'), 'utf8')) as BatonJson).baton_url ?? DEFAULT_URL;
+  // Check the raw shape before parsing can erase credentials or normalize a path to '/'.
+  if (typeof configured !== 'string' || !/^https?:\/\/[^/\\@?#\s\x00-\x1f\x7f]+\/?$/i.test(configured) || !URL.canParse(configured)) {
+    throw new Error('Baton sync needs an HTTP(S) origin in --url, BATON_URL or .baton/baton.json baton_url');
+  }
+  return { audience: configured.replace(/\/$/, ''), explicit: override !== undefined };
+}
+
 async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promise<number> {
   const log = args.log ?? ((l: string) => process.stdout.write(`${l}\n`));
   const root = args.root;
   const batonJsonPath = join(root, '.baton', 'baton.json');
   if (!existsSync(batonJsonPath)) throw new Error(`${root} has no .baton/baton.json — run \`baton repo init\` first`);
-  const url = args.url ?? (JSON.parse(readFileSync(batonJsonPath, 'utf8')) as BatonJson).baton_url ?? DEFAULT_URL;
-  const syncKey = args.auth ? undefined : args.syncKey;
-  const auth = args.auth ?? (syncKey ? syncKeyAuth(syncKey) : bearerAuth(args.token ?? process.env.BATON_SYNC_TOKEN ?? (await actionsToken(url))));
+  const origin = resolveSyncOrigin(root, args.url);
+  const syncKey = args.auth ? undefined : args.syncKey ?? (process.env[SYNC_KEY_ENV] || undefined);
+  const auth = args.auth ?? await resolveSyncAuth(origin, { syncKey, token: args.token });
   // R-BTN-197 (B-254): the sync is a client of the API in its own right (the rule lists a
   // person's command, a runner and a sync), so its calls say their version and its warning
   // names it a sync, never a runner.
-  const api = new BatonApi({ url, transport: args.transport ?? ((req) => fetch(req)), auth, kind: 'sync' }, log);
+  const api = new BatonApi({ url: origin.audience, transport: args.transport ?? ((req) => fetch(req)), auth, kind: 'sync' }, log);
   let board: Board | null = null;
   let record: BatonRecord | undefined;
   // R-BTN-10 (§4.3): the unconfirmed ends that named evidence, as the observation listed them, and
@@ -891,8 +975,9 @@ async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promis
   // tried); `busy:again` is the one retry holding too — both exit non-zero below. The wait is the
   // retry's alone: a run's own `unavailable` backoff inside `syncOnce` is unchanged.
   if (outcome === 'busy' && retryS > 0) {
-    log(`baton: busy — another run's reading is in flight (R-BTN-62); retrying once in ${retryS}s, with a fresh number`);
-    await sleep(retryS * 1000);
+    const waitMs = Math.min(BUSY_RETRY_MAX_S * 1000, backoffMs(fixedBackoff(retryS), 1, Math.random()));
+    log(`baton: busy — another run's reading is in flight (R-BTN-62); retrying once in ${waitMs / 1000}s, with a fresh number`);
+    await sleep(waitMs);
     const retried = await once();
     ({ steps, next } = retried);
     outcome = retried.outcome === 'busy' ? 'busy:again' : retried.outcome;
@@ -904,13 +989,25 @@ async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promis
   return outcome === 'advanced' || outcome === 'confirmed' || outcome === 'held' ? 0 : 1;
 }
 
+/** Resolve the sync credential without requesting an observation or posting a snapshot. */
+export async function resolveSyncAuth(origin: ReturnType<typeof resolveSyncOrigin>, { syncKey, token }: Pick<SyncArgs, 'syncKey' | 'token'> = {},
+  env = process.env, fetchImpl = fetch): Promise<Auth> {
+  const file = syncKey ?? (env[SYNC_KEY_ENV] || undefined);
+  if (file) return syncKeyAuth(file);
+  const bearer = token ?? env.BATON_SYNC_TOKEN;
+  if (bearer && !origin.explicit) throw new Error('A sync bearer requires a trusted origin in --url or BATON_URL');
+  return bearerAuth(bearer ?? await actionsToken(origin.audience, env, fetchImpl));
+}
+
 /** This workflow run's GitHub Actions OIDC token for Baton (R-BTN-15), audience Baton's origin
  * (R-BTN-56); null outside Actions. The workflow grants `id-token: write`. */
-async function actionsToken(audience: string): Promise<string | null> {
-  const url = process.env.ACTIONS_ID_TOKEN_REQUEST_URL;
-  const bearer = process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
+async function actionsToken(audience: string, env: NodeJS.ProcessEnv, fetchImpl: typeof fetch): Promise<string | null> {
+  const url = env.ACTIONS_ID_TOKEN_REQUEST_URL;
+  const bearer = env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
   if (!url || !bearer) return null;
-  const res = await fetch(`${url}&audience=${encodeURIComponent(audience)}`, { headers: { Authorization: `Bearer ${bearer}` }, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+  const endpoint = new URL(url);
+  endpoint.searchParams.set('audience', audience);
+  const res = await fetchImpl(endpoint, { headers: { Authorization: `Bearer ${bearer}` }, redirect: 'manual', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
   if (!res.ok) throw new Error(`the Actions OIDC token request answered ${res.status}`);
   return ((await res.json()) as { value: string }).value;
 }

@@ -3,10 +3,10 @@ id: B-514
 status: available
 topics: [baton]
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/703]
 title: "B-514 — A red that is main's waits for main, instead of going to fix"
 depends_on: []
-order: 1112
+order: 14
 tags: [roadmap-item]
 project: baton
 description: "When run-tests (or merge's preflight) finds the same failures on the default branch as on the candidate, the leg ends waiting on the default branch's gate, like the ci wait, instead of sending the ticket to fix; the sync reads the default branch's check runs and lifts the wait when they are green. The fourth part of green-fix routing, beside B-495, B-496 and B-497."
@@ -62,3 +62,5 @@ commit qualify, so a pusher cannot make a red the change's look like the default
 ## Status
 
 _filed 2026-12-06._
+
+_2026-12-06: available, https://github.com/immediately-run/baton/pull/703._

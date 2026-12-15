@@ -1,3 +1,5 @@
+import type { Conditions } from './conditions';
+import type { AttestationBlock } from './attestationRequirements';
 // blocks.ts — why a ticket cannot move, stored, not recomputed (BATON_SPEC §2g R-BTN-75, R-BTN-77,
 // R-BTN-78; R3-1251). The one writer of `ticket_blocks` and `tickets.blocked_since`: every cause —
 // a snapshot's prerequisites and decisions, a fleet capability crossing zero, or a claim
@@ -21,13 +23,15 @@ import { isDependencyAnswerId } from './decisionTypes';
 import { GATE_CODES, meetsCourseFloor } from './gates';
 import { refusalEnvelope, type RefusalEnvelope, type RefusalReason } from '../shared/refusals';
 
-export const BLOCK_KINDS = ['ticket', 'capability', 'decision', 'need', 'condition'] as const;
+export const BLOCK_KINDS = ['ticket', 'capability', 'decision', 'need', 'condition', 'attestation'] as const;
 export type BlockKind = (typeof BLOCK_KINDS)[number];
 export interface Block {
   kind: BlockKind; leg?: string; ref: string; since: number; until?: number;
   /** B-133: a `decision` block's computed view — the agent's question (shown as such) and the
    *  exact action each option takes, computed by `decisionOptionActions`, never the packet's
    *  summary of itself. Set on the dashboard's read alone (`view`). */
+  binds?: 'gate' | 'advice';
+  why?: string;
   asks?: string;
   question?: string;
   options?: (Pick<PostedDecisionOption, 'id' | 'label' | 'recommended'> & { action: string })[];
@@ -35,14 +39,15 @@ export interface Block {
 /** A block whose removal cleared a ticket (R-BTN-77's `cleared`). */
 export interface Cleared { kind: BlockKind; ref: string; leg?: string }
 /** A `ticket_blocks` row as a cause asks for it: `leg` '' is the whole ticket. */
-interface BlockRow { kind: BlockKind; ref: string; leg: string; until: number | null }
+interface BlockRow { kind: BlockKind; ref: string; leg: string; until: number | null; binds?: Block['binds']; why?: string | null }
 const rowKey = (r: { kind: BlockKind; ref: string; leg?: string }) => `${r.kind}\u0000${r.ref}\u0000${r.leg ?? ''}`;
 
 /** R-BTN-77: an `unblocked` dispatch is coalesced like the sync's (one window, `DISPATCH_WINDOW_MS`),
  *  capped at 100 entries; an `unblocked` message names at most 20 tickets. */
 export const UNBLOCKED_DISPATCH_MAX = 100;
 export const UNBLOCKED_MESSAGE_MAX = 20;
-/** R-BTN-75, §14: how long a capability block waits before Needs you. */
+const CAPABILITY_MISSING = 'baton.capability-missing';
+const CAPABILITY_NOTICE_MS = 24 * 3_600_000;
 /** `blocked` with no `on`: a page's size; `transitive=1`: at most this many levels. */
 export const BLOCKED_PAGE = 100;
 export const TRANSITIVE_LEVELS = 5;
@@ -61,6 +66,8 @@ export interface Ctx {
    *  moves a ticket between leg queues, in the same transaction (Queues.touch). */
   queued: (ticketId: string) => void;
   syncWanted: (repository: string) => void;
+  notifications?: Pick<Conditions, 'notifyCore' | 'closeCore'>;
+  attestationBlocks?: (id: string, repo: string, course: string) => AttestationBlock[];
 }
 
 /** B-133: describe the effect of each posted decision option, not the packet's summary of itself. */
@@ -109,7 +116,7 @@ interface FleetRunner {
  *  checks their query plans. */
 export const BLOCK_SQL = {
   /** A ticket's rows, by primary key. */
-  rows: 'SELECT kind, leg, ref, since, until FROM ticket_blocks WHERE ticket_id = ? ORDER BY kind, ref, leg',
+  rows: 'SELECT kind, leg, ref, since, until, binds, why FROM ticket_blocks WHERE ticket_id = ? ORDER BY kind, ref, leg',
   /** The tickets with a row on any of the refs, through `blocks_by_ref`. */
   on: 'SELECT DISTINCT ticket_id FROM ticket_blocks WHERE repository_id = ? AND kind = ? AND ref IN (SELECT value FROM json_each(?)) ORDER BY ticket_id',
   /** The tickets with a row of the kind, through `blocks_by_ref`. */
@@ -118,10 +125,20 @@ export const BLOCK_SQL = {
   page: 'SELECT id, blocked_since FROM tickets INDEXED BY tickets_blocked WHERE repository_id = ? AND blocked_since IS NOT NULL AND id > ? ORDER BY id LIMIT ?',
 } as const;
 
-// Whole-ticket and leg-specific requirements share the same fleet counts.
+// Whole-ticket and leg-specific requirements share the same fleet counts. R-BTN-75 (B-329): on a
+// course with operator legs the ticket's `human-operator` has no row — it counts only there
+// (R-BTN-121), where a session claim or a join request may meet it, so no count of runners blocks it.
 const CAPABILITY_NEEDS = `SELECT t.repository_id, t.id AS ticket_id, '' AS leg, r.name FROM tickets t JOIN ticket_requires r ON r.ticket_id = t.id
+    WHERE r.name <> 'human-operator' OR NOT EXISTS (SELECT 1 FROM courses k WHERE k.repository_id = t.repository_id
+      AND k.id = t.course_id AND json_array_length(k.operator_legs_json) > 0)
   UNION ALL SELECT t.repository_id, t.id, c.leg, c.capability FROM tickets t JOIN course_leg_capabilities c
     ON c.repository_id = t.repository_id AND c.course_id = t.course_id`;
+// What rule 4 asks at each leg, for the readers that explain it (`prerequisitesOf`, one runner's
+// answer): the needs above, and on a course with operator legs the ticket's `human-operator` at
+// each of them, where it binds (R-BTN-121, B-329). Never a row or a count.
+const CAPABILITY_ASKED = `${CAPABILITY_NEEDS}
+  UNION ALL SELECT t.repository_id, t.id, o.value, r.name FROM tickets t JOIN ticket_requires r ON r.ticket_id = t.id AND r.name = 'human-operator'
+    JOIN courses k ON k.repository_id = t.repository_id AND k.id = t.course_id, json_each(k.operator_legs_json) o`;
 
 export class Blocks {
   private readonly ticketPrerequisites: TicketPrerequisites;
@@ -144,10 +161,27 @@ export class Blocks {
   courseCapabilitiesChanged(repo: string) {
     const ids = this.rows<{ id: string }>(`SELECT t.id FROM tickets t WHERE t.repository_id = ? AND (
       EXISTS (SELECT 1 FROM course_leg_capabilities c WHERE c.repository_id = t.repository_id AND c.course_id = t.course_id)
-      OR EXISTS (SELECT 1 FROM ticket_blocks b WHERE b.ticket_id = t.id AND b.kind = 'capability' AND b.leg <> ''))`, repo);
+      OR EXISTS (SELECT 1 FROM ticket_blocks b WHERE b.ticket_id = t.id AND b.kind = 'capability' AND b.leg <> '')
+      OR EXISTS (SELECT 1 FROM ticket_requires r WHERE r.ticket_id = t.id AND r.name = 'human-operator'))`, repo);  // B-329: its course's operator legs may have moved
     if (!ids.length) return;
     this.recount();
     this.write(ids.map((t) => t.id), ['capability']);
+  }
+
+  refreshAttestations(repo: string | null = null) {
+    const ids = this.rows<{ id: string }>(`SELECT t.id FROM tickets t JOIN courses c ON c.repository_id = t.repository_id AND c.id = t.course_id
+      WHERE (? IS NULL OR t.repository_id = ?) AND (EXISTS (SELECT 1 FROM ticket_blocks b WHERE b.ticket_id = t.id AND b.kind = 'attestation')
+        OR EXISTS (SELECT 1 FROM json_each(c.course_json, '$.legs') AS l WHERE json_array_length(l.value, '$.requires.attestations') > 0))`, repo, repo);
+    this.write(ids.map((t) => t.id), ['attestation']);
+  }
+
+  lapseAttestations(scheduleNext = true): number | null {
+    const now = this.c.now();
+    const pending = 'lapses_at IS NOT NULL AND lapse_refreshed = 0 AND superseded_by IS NULL AND revoked_at IS NULL';
+    const due = this.rows<{ id: number; ticket_id: string }>(`SELECT id, ticket_id FROM attestations WHERE ${pending} AND lapses_at <= ?`, now);
+    for (const { id } of due) this.c.store.exec('UPDATE attestations SET lapse_refreshed = 1 WHERE id = ?', id);
+    if (due.length) this.write(new Set(due.map((a) => a.ticket_id)), ['attestation']);
+    return scheduleNext ? this.rows<{ lapses_at: number }>(`SELECT lapses_at FROM attestations WHERE ${pending} AND lapses_at > ? ORDER BY lapses_at LIMIT 1`, now)[0]?.lapses_at ?? null : null;
   }
 
   positionChanged(id: string) {
@@ -185,10 +219,10 @@ export class Blocks {
    * changed, then re-evaluate whether it is blocked. Inside a `batch` the evaluation waits for the
    * batch's end.
    */
-  write(ticketIds: Iterable<string>, kinds: readonly BlockKind[] = BLOCK_KINDS) {
-    if (this.pending) return this.rewrite(ticketIds, kinds, this.pending);
+  write(ticketIds: Iterable<string>, kinds: readonly BlockKind[] = BLOCK_KINDS, destination?: { leg: string; blocks: AttestationBlock[] }) {
+    if (this.pending) return this.rewrite(ticketIds, kinds, this.pending, destination);
     const changes = new Map<string, Map<string, Cleared>>();
-    this.rewrite(ticketIds, kinds, changes);
+    this.rewrite(ticketIds, kinds, changes, destination);
     this.settle(changes);
   }
 
@@ -217,15 +251,19 @@ export class Blocks {
   private pending: Map<string, Map<string, Cleared>> | null = null;
 
   /** Rewrite the rows of `kinds` for each ticket, recording what went to `into`. */
-  private rewrite(ticketIds: Iterable<string>, kinds: readonly BlockKind[], into: Map<string, Map<string, Cleared>>) {
+  private rewrite(ticketIds: Iterable<string>, kinds: readonly BlockKind[], into: Map<string, Map<string, Cleared>>, destination?: { leg: string; blocks: AttestationBlock[] }) {
     const now = this.c.now();
     for (const id of new Set(ticketIds)) {
-      const t = this.rows<{ repository_id: string; blocked_by: string }>('SELECT repository_id, blocked_by FROM tickets WHERE id = ?', id)[0];
+      const t = this.rows<{ repository_id: string; blocked_by: string; course_id: string }>('SELECT repository_id, blocked_by, course_id FROM tickets WHERE id = ?', id)[0];
       if (!t) continue;
       const want = new Map<string, BlockRow>();
-      for (const kind of kinds) for (const r of this.desired(id, t.repository_id, t.blocked_by, kind)) want.set(rowKey(r), r);
+      for (const kind of kinds) {
+        const rows = this.desired(id, t.repository_id, t.blocked_by, kind, t.course_id);
+        for (const r of rows) if (kind !== 'attestation' || r.leg !== destination?.leg) want.set(rowKey(r), r);
+        if (kind === 'attestation' && destination) for (const r of destination.blocks) want.set(rowKey(r), { ...r, until: null });
+      }
       const have = this.rows<BlockRow>(
-        `SELECT kind, ref, leg, until FROM ticket_blocks WHERE ticket_id = ? AND kind IN (SELECT value FROM json_each(?))`, id, JSON.stringify(kinds));
+        `SELECT kind, ref, leg, until, binds, why FROM ticket_blocks WHERE ticket_id = ? AND kind IN (SELECT value FROM json_each(?))`, id, JSON.stringify(kinds));
       const cleared = into.get(id) ?? new Map<string, Cleared>();
       into.set(id, cleared);
       let changed = false;
@@ -236,13 +274,19 @@ export class Blocks {
           this.exec('DELETE FROM ticket_blocks WHERE ticket_id = ? AND kind = ? AND ref = ? AND leg = ?', id, h.kind, h.ref, h.leg);
           cleared.set(key, { kind: h.kind, ref: h.ref, ...(h.leg ? { leg: h.leg } : {}) });
           changed = true;
-        } else if (w.until !== h.until) {
-          this.exec('UPDATE ticket_blocks SET until = ? WHERE ticket_id = ? AND kind = ? AND ref = ? AND leg = ?', w.until, id, h.kind, h.ref, h.leg);
+        } else if (w.until !== h.until || (w.binds ?? 'gate') !== h.binds || (w.why ?? null) !== h.why) {
+          if (w.binds && w.binds !== h.binds) {
+            this.exec('DELETE FROM ticket_blocks WHERE ticket_id = ? AND kind = ? AND ref = ? AND leg = ?', id, h.kind, h.ref, h.leg);
+            changed = true;
+            continue; // Insert below so ready-projection triggers observe the change.
+          }
+          this.exec('UPDATE ticket_blocks SET until = ?, why = ? WHERE ticket_id = ? AND kind = ? AND ref = ? AND leg = ?', w.until, w.why ?? null, id, h.kind, h.ref, h.leg);
+          if (w.why !== undefined) changed = true;
         }
         want.delete(key);
       }
       for (const w of want.values()) {
-        this.exec('INSERT INTO ticket_blocks (repository_id, ticket_id, leg, kind, ref, since, until) VALUES (?, ?, ?, ?, ?, ?, ?)', t.repository_id, id, w.leg, w.kind, w.ref, now, w.until);
+        this.exec('INSERT INTO ticket_blocks (repository_id, ticket_id, leg, kind, ref, since, until, binds, why) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', t.repository_id, id, w.leg, w.kind, w.ref, now, w.until, w.binds ?? 'gate', w.why ?? null);
         changed = true;
       }
       if (changed) this.invalidateRecommend(t.repository_id);
@@ -251,7 +295,18 @@ export class Blocks {
 
   /** Evaluate each ticket once, after all its row changes. */
   private settle(changes: Map<string, Map<string, Cleared>>) {
-    for (const [id, cleared] of changes) this.evaluate(id, [...cleared.values()], false);
+    const removed = new Map<string, Set<string>>();
+    for (const [id, cleared] of changes) {
+      this.evaluate(id, [...cleared.values()], false);
+      for (const b of cleared.values()) {
+        if (b.kind !== 'capability') continue;
+        const repo = repositoryOf(id);
+        const refs = removed.get(repo) ?? new Set<string>();
+        refs.add(b.ref);
+        removed.set(repo, refs);
+      }
+    }
+    for (const [repo, refs] of removed) for (const ref of refs) this.closeCapabilityMissing(repo, ref);
   }
 
   /** A claim started, ended, was confirmed or its fence cleared: whether the ticket is held
@@ -263,7 +318,8 @@ export class Blocks {
   }
 
   /** The rows one kind of cause asks for, from what is stored. */
-  private desired(id: string, repo: string, blockedBy: string, kind: BlockKind): BlockRow[] {
+  private desired(id: string, repo: string, blockedBy: string, kind: BlockKind, course: string): BlockRow[] {
+    if (kind === 'attestation') return (this.c.attestationBlocks?.(id, repo, course) ?? []).map((r) => ({ ...r, until: null }));
     if (kind === 'condition') return this.rows<{ id: number }>(`SELECT id FROM conditions WHERE ticket_id = ? AND outcome = 'open'
       AND type IN ('baton.no-progress', 'baton.dependency')`, id).map(({ id }) => ({ kind, ref: String(id), leg: '', until: null }));
     if (kind === 'need') return this.outsideNeeds(id).filter((n) => !n.met)
@@ -330,7 +386,7 @@ export class Blocks {
     if (!t) return;
     const queued = this.queuedLeg(id);
     const blocking = queued == null || this.isHeld(id) ? [] : this.rows<{ kind: BlockKind; leg: string; ref: string }>(
-      `SELECT kind, leg, ref FROM ticket_blocks WHERE ticket_id = ? AND (leg = '' OR leg = ?) ORDER BY kind, ref, leg`, id, queued);
+      `SELECT kind, leg, ref FROM ticket_blocks WHERE ticket_id = ? AND (leg = '' OR leg = ?) AND binds = 'gate' ORDER BY kind, ref, leg`, id, queued);
     const now = this.c.now();
     if (blocking.length && t.blocked_since == null) {
       this.exec('UPDATE tickets SET blocked_since = ? WHERE id = ?', now, id);
@@ -349,10 +405,26 @@ export class Blocks {
     }
   }
 
+  /** S-BTN-44: the alarm is the first observer of an aged capability block. */
+  flagCapabilityMissing(now: number) {
+    for (const { repository_id, ref } of this.rows<{ repository_id: string; ref: string }>(
+      `SELECT DISTINCT b.repository_id, b.ref FROM ticket_blocks b JOIN repositories r ON r.id = b.repository_id
+       WHERE r.retired_at IS NULL AND b.kind = 'capability' AND b.since <= ?`, now - CAPABILITY_NOTICE_MS)) {
+      this.c.notifications?.notifyCore(repository_id, CAPABILITY_MISSING, ref, { capability: ref });
+    }
+  }
+
+  private closeCapabilityMissing(repo: string, ref: string) {
+    if (!this.c.notifications || this.rows(`SELECT 1 FROM ticket_blocks
+      WHERE repository_id = ? AND kind = 'capability' AND ref = ? AND since <= ? LIMIT 1`, repo, ref, this.c.now() - CAPABILITY_NOTICE_MS).length) return;
+    this.c.notifications.closeCore(repo, CAPABILITY_MISSING, ref);
+  }
+
   /** A ticket left the board: its rows go with it (its claims and events stay). */
   forget(id: string) {
     this.ticketPrerequisites.forget(id);
-    this.exec('DELETE FROM ticket_blocks WHERE ticket_id = ?', id);
+    const removed = this.rows<{ kind: string; ref: string }>('DELETE FROM ticket_blocks WHERE ticket_id = ? RETURNING kind, ref', id);
+    for (const ref of new Set(removed.filter((b) => b.kind === 'capability').map((b) => b.ref))) this.closeCapabilityMissing(repositoryOf(id), ref);
     // Its decisions close with it, and so do their notices (R-BTN-80).
     this.closeDecisions(id, false);
   }
@@ -655,9 +727,9 @@ export class Blocks {
   // ── asking (R-BTN-75, §11) ────────────────────────────────────────────────────────────────
 
   private blockRows(ticketId: string): Block[] {
-    return this.rows<{ kind: BlockKind; leg: string; ref: string; since: number; until: number | null }>(
+    return this.rows<{ kind: BlockKind; leg: string; ref: string; since: number; until: number | null; binds: Block['binds']; why: string | null }>(
       BLOCK_SQL.rows, ticketId)
-      .map((b) => ({ kind: b.kind, ...(b.leg ? { leg: b.leg } : {}), ref: b.ref, since: b.since, ...(b.until != null ? { until: b.until } : {}) }));
+      .map((b) => ({ kind: b.kind, ...(b.leg ? { leg: b.leg } : {}), ref: b.ref, since: b.since, ...(b.kind === 'attestation' ? { binds: b.binds, why: b.why ?? undefined } : {}), ...(b.until != null ? { until: b.until } : {}) }));
   }
 
   /** One runner's rule 4 answer, computed on the spot. */
@@ -671,7 +743,7 @@ export class Blocks {
     // beside; an interim credential's map entry is its allow-list, never null.
     const grantAdmits = (c: string) => g !== undefined && (g === null || g.has(c));
     const caps = new Set([...w.caps].filter((c) => c.startsWith('runner:') || grantAdmits(c)));
-    return this.rows<{ name: string; leg: string }>(`SELECT name, leg FROM (${CAPABILITY_NEEDS}) WHERE ticket_id = ? ORDER BY name`, ticketId)
+    return this.rows<{ name: string; leg: string }>(`SELECT name, leg FROM (${CAPABILITY_ASKED}) WHERE ticket_id = ? ORDER BY name`, ticketId)
       .filter((r) => !caps.has(r.name)).map((r) => ({ kind: 'capability' as const, ref: r.name, since: now, ...(r.leg ? { leg: r.leg } : {}) }));
   }
 
@@ -711,7 +783,7 @@ export class Blocks {
     let blocked = t.blocked_since != null;
     if (runnerId != null) {
       blocks = [...blocks.filter((b) => b.kind !== 'capability'), ...this.forRunner(runnerId, ticketId)];
-      blocked = !held.length && queued != null && blocks.some((b) => !b.leg || b.leg === queued);
+      blocked = !held.length && queued != null && blocks.some((b) => b.binds !== 'advice' && (!b.leg || b.leg === queued));
     }
     return { blocked, ...(t.blocked_since != null && runnerId == null ? { since: t.blocked_since } : {}), blocks, other };
   }
@@ -741,7 +813,7 @@ export class Blocks {
       indexedTicketRefs.add(rowKey({ kind: 'ticket', ref: r.ref, leg: r.leg }));
     }
     const typed = runner == null ? new Set<string>() : executorTypes(this.c.store, repo);
-    for (const r of this.rows<{ name: string; leg: string }>(`SELECT name, leg FROM (${CAPABILITY_NEEDS}) WHERE ticket_id = ? AND leg IN ('', ?) ORDER BY leg, name`, id, leg)) {
+    for (const r of this.rows<{ name: string; leg: string }>(`SELECT name, leg FROM (${CAPABILITY_ASKED}) WHERE ticket_id = ? AND leg IN ('', ?) ORDER BY leg, name`, id, leg)) {
       const key = rowKey({ kind: 'capability', ref: r.name, leg: r.leg });
       const personal = runner == null ? null : this.named<{ declared: number; granted: number }>(`SELECT
         EXISTS (SELECT 1 FROM runner_capabilities WHERE runner_id = w.id AND capability = :cap AND (provided = 1 OR :executor = 0)) AS declared,
@@ -871,9 +943,9 @@ export class Blocks {
     // per decision block — each ticket's blocks in `BLOCK_SQL.rows`' order.
     const ids = JSON.stringify(tickets.map((t) => t.id));
     const blocks = new Map<string, Block[]>();
-    for (const b of this.rows<{ ticket_id: string; kind: BlockKind; leg: string; ref: string; since: number; until: number | null }>(
-      'SELECT ticket_id, kind, leg, ref, since, until FROM ticket_blocks WHERE ticket_id IN (SELECT value FROM json_each(?)) ORDER BY ticket_id, kind, ref, leg', ids)) {
-      const row = { kind: b.kind, ...(b.leg ? { leg: b.leg } : {}), ref: b.ref, since: b.since, ...(b.until != null ? { until: b.until } : {}) } as Block;
+    for (const b of this.rows<{ ticket_id: string; kind: BlockKind; leg: string; ref: string; since: number; until: number | null; binds: Block['binds']; why: string | null }>(
+      'SELECT ticket_id, kind, leg, ref, since, until, binds, why FROM ticket_blocks WHERE ticket_id IN (SELECT value FROM json_each(?)) ORDER BY ticket_id, kind, ref, leg', ids)) {
+      const row = { kind: b.kind, ...(b.leg ? { leg: b.leg } : {}), ref: b.ref, since: b.since, ...(b.kind === 'attestation' ? { binds: b.binds, why: b.why ?? undefined } : {}), ...(b.until != null ? { until: b.until } : {}) } as Block;
       const list = blocks.get(b.ticket_id);
       if (list) list.push(row);
       else blocks.set(b.ticket_id, [row]);

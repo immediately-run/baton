@@ -1,0 +1,12 @@
+---
+title: B-477 review round 5
+description: Finding on the channel output pointer length limits.
+---
+
+[Round 5](https://github.com/immediately-run/baton/pull/680#pullrequestreview-6208079172)
+reviewed `2ba0dd9ed63446d0b74914972142f238b53a1261`.
+The [verdict](https://github.com/immediately-run/baton/pull/680#issuecomment-7450711131) was changes.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: the output schema counts code points, but the runner counts UTF-16 code units](https://github.com/immediately-run/baton/pull/680#discussion_r4814889973) | Fixed. The wire pattern enforces the runner's existing code-unit limit. S-BTN-383 checks that the schema and the runner both accept HTTPS and versioned S3 pointers at their limits and reject them one code unit over. |

@@ -25,17 +25,20 @@
 // its subsections and the rules each defines, and the file of every scenario and gate); the anchor
 // is `headingId` of that heading as read from the section's file — the function Grove's heading
 // anchors use (@immediately-run/mdx-plugins). A scenario or gate links to its file's `Scenarios` or
-// `Gates` heading. A `§` or an id the index does not list (an old number like `§2f`, a third level,
+// `Gates` heading; a scenario, a file of its own under spec/scenarios/ with no heading (B-608),
+// links §15's `Scenarios`. A `§` or an id the index does not list (an old number like `§2f`, a third level,
 // a retired rule) is reported and left as it is, never guessed. Text in code, in a link, in an expression or in the frontmatter is not touched.
 // A second run changes nothing. Archived tickets (`tickets/archive/`) and the dated reviews
 // (`docs/review/`) are history, cited in the numbering of their day, and are not rewritten.
 import { readFileSync, readdirSync, statSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
 import { createProcessor } from '@mdx-js/mdx';
 import { headingId } from '@immediately-run/mdx-plugins';
 import { frontmatterBlock } from './lib/stripFrontmatter.mjs';
 import { indexText, specParts, SPEC_FRONT, SPEC_INDEX } from './spec-files.mjs';
+import { SCENARIOS_DIR, VERIFICATION_PART, readScenarioFiles } from './lib/scenarioFiles.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const processor = createProcessor();
@@ -60,7 +63,7 @@ const ID = /[RSG]-BTN-\d+/g;
  *  heading }. The index names each section's file, its subsections and the rules defined in each,
  *  and each scenario's and gate's file; the heading and its anchor are read from that file. */
 export function specTargets(root = REPO) {
-  const text = indexText(specParts(root));
+  const text = indexText(specParts(root), undefined, readScenarioFiles(root).scenarios);
   const wanted = new Map(); // number → file
   const ruleAt = new Map(); // rule id → number
   const rowAt = new Map(); // scenario or gate id → file
@@ -105,8 +108,10 @@ export function specTargets(root = REPO) {
     if (h) out.set(n, { file: path, id: headingId(h.text), heading: h.text });
   }
   for (const [id, n] of ruleAt) if (out.has(n)) out.set(id, out.get(n));
-  for (const [id, path] of rowAt) {
+  for (const [id, listed] of rowAt) {
     const name = id.startsWith('S') ? 'Scenarios' : 'Gates';
+    // B-608: a scenario's file has no heading to link; its id links §15's Scenarios, as before.
+    const path = listed.startsWith(`${SCENARIOS_DIR}/`) ? VERIFICATION_PART : listed;
     const h = headingsOf(path).find((x) => x.text === name) ?? headingsOf(path).find((x) => x.number);
     if (h) out.set(id, { file: path, id: headingId(h.text), heading: h.text });
   }
@@ -124,7 +129,7 @@ const TOKEN = /(?<![\w/.-])BATON_SPEC(?![\w/.-])|\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*
 
 /** Rewrite one page's text. `page` is its repository-relative path, for the links' relative
  *  paths. Answers the new text, the citations linked and the ones that could not be mapped. */
-export function rewrite(text, page, targets) {
+export function rewrite(text, page, targets, gateFailures) {
   const fm = frontmatterBlock(text);
   const body = text.slice(fm.length);
   let tree;
@@ -301,7 +306,14 @@ export function rewrite(text, page, targets) {
   })(tree);
 
   let out = body;
-  for (const e of edits.sort((a, b) => b.start - a.start)) out = out.slice(0, e.start) + e.replacement + out.slice(e.end);
+  for (const e of edits.sort((a, b) => b.start - a.start)) {
+    out = out.slice(0, e.start) + e.replacement + out.slice(e.end);
+    // Report each rewrite, including repeats, without offsets or surrounding prose.
+    if (gateFailures) {
+      const fingerprint = createHash('sha256').update(JSON.stringify([body.slice(e.start, e.end), e.replacement])).digest('hex');
+      gateFailures.push({ name: `link-spec-refs: ${page}`, fingerprint });
+    }
+  }
   return { text: fm + out, linked, unmapped };
 }
 
@@ -327,10 +339,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   let links = 0;
   const unmapped = [];
   const errors = [];
+  const gateFailures = [];
   for (const page of pages) {
     if (!existsSync(join(REPO, page))) { errors.push(`${page}: no such file`); continue; }
     const before = readFileSync(join(REPO, page), 'utf8');
-    const r = rewrite(before, page, targets);
+    const r = rewrite(before, page, targets, check && process.env.BATON_GATE_FAILURES ? gateFailures : undefined);
     if (r.error) errors.push(r.error);
     for (const u of r.unmapped) unmapped.push(`${page}:${u.line}: ${u.ref} — not a section the index lists; left as it is`);
     if (r.text === before) continue;
@@ -342,6 +355,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   for (const u of unmapped) console.log(`? ${u}`);
   for (const e of errors) console.error(`✗ ${e}`);
   if (check) {
+    if (due && !errors.length && process.env.BATON_GATE_FAILURES) {
+      writeFileSync(process.env.BATON_GATE_FAILURES, JSON.stringify(gateFailures), { flag: 'wx' });
+    }
     console.log(due ? `link-spec-refs: ${due} page(s) have citations to link — run node scripts/link-spec-refs.mjs` : `link-spec-refs OK — ${pages.length} page(s), nothing to link; ${unmapped.length} citation(s) not mapped`);
     process.exit(due || errors.length ? 1 : 0);
   }

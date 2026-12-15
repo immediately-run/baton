@@ -1,6 +1,6 @@
 import { splitCourseFile } from '../../src/defaults/repo-source';
 // S-BTN-309 work done outside Baton (BATON_SPEC §15): the sync finds, and core places.
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { join } from 'node:path';
 import { HOST, call as hostCall } from '#host';
 import homeCreatePr from '../../.baton/courses/create-pr/course.json';
@@ -418,7 +418,7 @@ it.each(['unchanged verified no change', 'delivered abcdef0 tests passed'])('que
   const id = claim.json.claim_id;
   expect((await advance('vm-a', runner.secret, id, { leg: 'reconcile' })).status).toBe(200);
   const run: PrExec = (_cmd, args) => args[0] === 'rev-parse' ? 'abcdef0'.padEnd(40, 'a') : '';
-  const result = reconcileAnswer(answer, { checkout: '.', ticket: { id: 'B-166' }, ticketText: null, from: 'filed', displaced: 'implement', to: CREATE_PR_COURSE.legs.reconcile.reconciles.to, branch: 'main' }, run);
+  const result = await reconcileAnswer(answer, { checkout: '.', ticket: { id: 'B-166' }, ticketText: null, from: 'filed', displaced: 'implement', to: CREATE_PR_COURSE.legs.reconcile.reconciles.to, branch: 'main' }, run);
   expect(await endClaim('vm-a', runner.secret, id, { ...result, end_reason: 'done' })).toMatchObject({ status: 200 });
   expect(await placement()).toEqual([{ station: result.reached, next_leg: result.next }]);
   expect(await withCore((core) => core.outsideWork.evidence('docs:B-166'))).toEqual([]);
@@ -553,7 +553,7 @@ it('posts merged-early to a narrowed course and queues its reconcile leg', async
 it.each([[3, 1], [1, 3]])('restores the displaced leg at the first exhausted limit (runs %i, retries %i)', async (max_runs, max_failed) => {
   const graph = { ...CREATE_PR_COURSE, legs: { ...CREATE_PR_COURSE.legs, reconcile: { ...CREATE_PR_COURSE.legs.reconcile, max_runs } } };
   const git = await setup(graph);
-  await setRepositoryRetry('docs', { backoff_ms: [60_000], max_failed });
+  await setRepositoryRetry('docs', { backoff: { first_s: 60, factor: 1, cap_s: 60 }, max_failed });
   const attestations = classify(facts166);
   expect(await git.post({ attestations })).toMatchObject({ status: 200 });
   const runner = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
@@ -569,7 +569,7 @@ it.each([[3, 1], [1, 3]])('restores the displaced leg at the first exhausted lim
 
 it('restores and offers the displaced leg after repeated pre-start reconcile failures', async () => {
   const git = await setup();
-  await setRepositoryRetry('docs', { backoff_ms: [1000], max_failed: 2 });
+  await setRepositoryRetry('docs', { backoff: { first_s: 1, factor: 1, cap_s: 1 }, max_failed: 2 });
   const attestations = classify(facts166);
   expect(await git.post({ attestations })).toMatchObject({ status: 200 });
   const runner = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
@@ -749,7 +749,8 @@ it.skipIf(HOST !== 'local')('posts a CI bearer board larger than the signed body
           const text = await req.clone().text();
           const board = JSON.parse(text);
           expect(board).not.toHaveProperty('attestation_part');
-          expect(board).not.toHaveProperty('attestations');
+          expect(board).not.toHaveProperty('attestation_parts');
+          expect(board.attestations.map((a: { type: string }) => a.type)).toEqual(Array(800).fill('std:work-head@1'));
           posts.push(Buffer.byteLength(text));
         }
         const res = await hostCall(req);
@@ -860,7 +861,16 @@ it('stores a new fact ref as evidence when the fact leg has no runs left', async
   expect(await withCore((core) => core.outsideWork.evidence('docs:B-166'))).toEqual([{ ref: review(3).ref, kind: 'fact' }]);
 });
 
-it('checks all mapped repositories before accepting at merged', () => {
+function reconciliationCliFixture() {
+  vi.stubEnv('GH_TOKEN', undefined);
+  vi.stubEnv('GITHUB_TOKEN', undefined);
+  vi.stubEnv('BATON_GITHUB_API_URL', undefined);
+  vi.stubEnv('BATON_GITHUB_TOKEN_FILE', undefined);
+  return () => { vi.unstubAllEnvs(); };
+}
+
+it('checks all mapped repositories before accepting at merged', async ({ onTestFinished }) => {
+  onTestFinished(reconciliationCliFixture());
   const ask = { checkout: '.', ticket: { id: 'B-166' }, ticketText: null, from: 'filed', displaced: 'implement',
     repositories: ['org/sibling'], branchPatterns: ['work/{ticket}'], to: { merged: null }, branch: 'main' };
   const mapped = (state: 'closed' | 'open', merged: boolean, headRepo = 11) => ({ number: 1, head: { ref: 'work/B-166', repo: { id: headRepo } }, base: { ref: 'main', repo: { id: 11 } }, state,
@@ -873,17 +883,18 @@ it('checks all mapped repositories before accepting at merged', () => {
     return JSON.stringify({ default_branch: 'main' });
   };
   const answer = `at merged ${pr(1).url}`;
-  expect(() => reconcileAnswer(answer, ask, run)).toThrow(/not all mapped repositories/);
+  await expect(reconcileAnswer(answer, ask, run)).rejects.toThrow(/not all mapped repositories/);
   sibling = [];
-  expect(() => reconcileAnswer(answer, ask, run)).toThrow(/not all mapped repositories/);
+  await expect(reconcileAnswer(answer, ask, run)).rejects.toThrow(/not all mapped repositories/);
   sibling = [mapped('closed', true, 12)];
-  expect(() => reconcileAnswer(answer, ask, run)).toThrow(/not all mapped repositories/);
-  expect(reconcileAnswer(answer, { ...ask, ticketText: '---\nprs: [https://github.com/org/sibling/pull/1]\n---\n' }, run)).toMatchObject({ reached: 'merged' });
+  await expect(reconcileAnswer(answer, ask, run)).rejects.toThrow(/not all mapped repositories/);
+  await expect(reconcileAnswer(answer, { ...ask, ticketText: '---\nprs: [https://github.com/org/sibling/pull/1]\n---\n' }, run)).resolves.toMatchObject({ reached: 'merged' });
   sibling = [mapped('closed', true)];
-  expect(reconcileAnswer(answer, ask, run)).toMatchObject({ reached: 'merged', next: null });
+  await expect(reconcileAnswer(answer, ask, run)).resolves.toMatchObject({ reached: 'merged', next: null });
 });
 
-it('rejects a superseded reconcile verdict even when it names the current head', () => {
+it('rejects a superseded reconcile verdict even when it names the current head', async ({ onTestFinished }) => {
+  onTestFinished(reconciliationCliFixture());
   const ask = { checkout: '.', ticket: { id: 'B-166' }, ticketText: null, from: 'pr-open', displaced: 'review',
     branchPatterns: ['work/{ticket}'], to: { reviewed: 'merge' }, branch: 'main' };
   const review = (id: number, state: string) => ({ user: { login: 'reviewer' }, state, submitted_at: `2026-11-${id}T00:00:00Z`,
@@ -905,10 +916,10 @@ it('rejects a superseded reconcile verdict even when it names the current head',
   };
   const answer = `at reviewed ${reviews[0].html_url}`;
   reviews.push(textReview);
-  expect(reconcileAnswer(answer, ask, run)).toMatchObject({ reached: 'reviewed', next: 'merge' });
+  await expect(reconcileAnswer(answer, ask, run)).resolves.toMatchObject({ reached: 'reviewed', next: 'merge' });
   comments.push({ ...comment, updated_at: created_at });
-  expect(() => reconcileAnswer(answer, ask, run)).toThrow(/not the latest qualifying verdict/);
+  await expect(reconcileAnswer(answer, ask, run)).rejects.toThrow(/not the latest qualifying verdict/);
   comments.pop();
   reviews.push(review(21, 'CHANGES_REQUESTED'));
-  expect(() => reconcileAnswer(answer, ask, run)).toThrow(/not the latest qualifying verdict/);
+  await expect(reconcileAnswer(answer, ask, run)).rejects.toThrow(/not the latest qualifying verdict/);
 });

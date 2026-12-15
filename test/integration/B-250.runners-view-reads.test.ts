@@ -91,7 +91,7 @@ async function oldRunnersView(now: number) {
   const out = [];
   for (const w of await rows<Record<string, any>>(
     `SELECT id, hostname, session_name, harness, isolation, lease_timeout_ms,
-            first_seen_at, last_seen_at, last_activity_at, reaped_at, incarnation, profile_json, client_version, legacy_names_at FROM runners ORDER BY hostname, id`)) {
+            first_seen_at, last_seen_at, last_activity_at, reaped_at, incarnation, profile_json, client_version FROM runners ORDER BY hostname, id`)) {
     const id = w.id;
     const alive = w.reaped_at == null && now - w.last_seen_at < w.lease_timeout_ms;
     const transcript = (await rows<{ repo: string; path: string }>(
@@ -100,6 +100,7 @@ async function oldRunnersView(now: number) {
     const claims = await rows(`SELECT id, ticket_id, nonce, claimed_at FROM claims WHERE runner_id = ? AND status = 'active' ORDER BY claimed_at, id`, id);
     out.push({
       ...w,
+      lease_timeout_ms: w.lease_timeout_ms as number,
       labels: (await rows<{ tag: string }>('SELECT tag FROM runner_labels WHERE runner_id = ? ORDER BY tag', id)).map((r) => r.tag),
       profile: w.profile_json == null ? null : JSON.parse(w.profile_json),
       alive,
@@ -118,13 +119,17 @@ async function oldRunnersView(now: number) {
   return out;
 }
 
-/** As the API serves it: JSON, with `arena` beside every `repository` (R-BTN-371). */
-const served = (x: unknown) => JSON.parse(JSON.stringify(x, withArena));
+/** Apply the current wire projections to the reference query's rows. */
+async function expectedRoster(now: number) {
+  const expected = (await oldRunnersView(now)).map(({ lease_timeout_ms, ...w }) => ({
+    ...w, lease_timeout_s: Math.round(lease_timeout_ms / 1000), ...(w.alive ? {} : { transcript_url: null, last_report: null }),
+  }));
+  return JSON.parse(JSON.stringify(expected, withArena));
+}
 
 async function sameAsBefore(session: string, now: number) {
   const { state: s } = await state(session);
-  const expected = (await oldRunnersView(now)).map((w) => w.alive ? w : { ...w, transcript_url: null, last_report: null });
-  expect(s.runners).toEqual(served(expected));
+  expect(s.runners).toEqual(await expectedRoster(now));
   return s;
 }
 
@@ -353,7 +358,7 @@ describe('B-250 the Runners view in one read per list', { timeout: 180_000 }, ()
       await report(runner.id, T0 - 100 * 24 * H, 'latest');
     }
     const large = await state(session);
-    expect(large.state.runners).toEqual(served(await oldRunnersView(T0)).map((w: any) => w.alive ? w : { ...w, transcript_url: null, last_report: null }));
+    expect(large.state.runners).toEqual(await expectedRoster(T0));
     expect(large.state.runners).toEqual(small.state.runners.map((w: any) => w.alive ? {
       ...w, last_report: { payload_json: '{"text":"latest"}', sent_at: T0 - 100 * 24 * H },
     } : w));
@@ -390,7 +395,7 @@ describe('B-250 the Runners view in one read per list', { timeout: 180_000 }, ()
     const alive = fleet.state.runners.filter((w: any) => w.alive);
     expect(alive).toHaveLength(51);
     expect(fleet.state.runners).toHaveLength(52);
-    expect(fleet.state.runners).toEqual(served(await oldRunnersView(T0)).map((w: any) => w.alive ? w : { ...w, transcript_url: null, last_report: null }));
+    expect(fleet.state.runners).toEqual(await expectedRoster(T0));
     const fleetHistory = historyStatements(fleet.log);
     expect(fleetHistory).toHaveLength(3);
     for (const l of fleetHistory) expect(l.params).toEqual([JSON.stringify(alive.map((w: any) => w.id))]);

@@ -53,7 +53,7 @@ describe('S-BTN-170 the state in one request equals the entity reads (B-216)', (
     // `baton` is the instance's own registration (wrangler.toml), with no board: the empty case.
     expect(f.repositories).toEqual(['baton', 'docs', 'ops']);
     expect(state.server_time).toBe(f.now);
-    expect(Object.keys(state).sort()).toEqual(['blocked', 'capacity', 'discrepancies', 'held', 'instance', 'limits', 'needs_you', 'ready', 'repositories',
+    expect(Object.keys(state).sort()).toEqual(['blocked', 'capacity', 'diagnostics', 'discrepancies', 'held', 'instance', 'limits', 'needs_you', 'ready', 'repositories',
       'resources', 'runners', 'running', 'server_time', 'timeline']);
     for (const section of ['repositories', 'ready', 'running', 'runners', 'held', 'blocked']) expect([section, (state[section] as unknown[]).length > 0]).toEqual([section, true]);
     expect(state.timeline.lanes.length).toBeGreaterThan(0);

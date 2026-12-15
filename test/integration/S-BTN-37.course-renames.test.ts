@@ -241,7 +241,8 @@ describe('S-BTN-37 a course changes under a claim (renames)', () => {
     expect(await git.post()).toMatchObject({ status: 200 });
     expect(await rows(`SELECT version FROM courses WHERE repository_id = 'docs' AND id = 'roadmap-pr'`)).toEqual([{ version: 5 }]);
     const state = (await keyCall(admin, '/v1/admin/state')).json as Record<string, any>;
-    expect(state.needs_you.courses_refused).toEqual([expect.objectContaining({ repository_id: 'docs', course_id: 'roadmap-pr', version: 6 })]);
+    const refusal = state.needs_you.conditions.find((c: { type: string }) => c.type === 'baton.course-refused');
+    expect(refusal).toMatchObject({ ticket_id: null, detail: { course: 'roadmap-pr', version: 6 } });
 
     // A fourth leaves an end: `reopen` from `merged` back to `filed`, bounded, so only the
     // terminal rule (R-BTN-69, R3-1254) refuses it — a ticket at an end is done.
@@ -250,6 +251,9 @@ describe('S-BTN-37 a course changes under a claim (renames)', () => {
     expect(await git.post()).toMatchObject({ status: 200 });
     expect(await rows(`SELECT version FROM courses WHERE repository_id = 'docs' AND id = 'roadmap-pr'`)).toEqual([{ version: 5 }]);
     const after = (await keyCall(admin, '/v1/admin/state')).json as Record<string, any>;
-    expect(after.needs_you.courses_refused).toEqual([expect.objectContaining({ repository_id: 'docs', course_id: 'roadmap-pr', version: 7 })]);
+    expect(after.needs_you.conditions.filter((c: { type: string }) => c.type === 'baton.course-refused')).toEqual([expect.objectContaining({ condition_id: refusal.condition_id, detail: { course: 'roadmap-pr', version: 7 } })]);
+    git.registry = [course(8, 5, { course: REMOVED })];
+    expect(await git.post()).toMatchObject({ status: 200 });
+    expect(await rows('SELECT outcome, closed_how FROM conditions WHERE id = ?', refusal.condition_id)).toEqual([{ outcome: 'closed', closed_how: 'cause-ended' }]);
   });
 });

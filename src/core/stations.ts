@@ -8,6 +8,7 @@ import { repositoryOf } from './registry';
 import { BATON_WAITS } from './blocks';
 import { ticketInputs } from './contracts';
 import { legacyExhaustion } from './retryState';
+import { logEvent } from './db';
 
 export type ClosingPosition = { parent: string | null; course_id: string; station: string | null; path: string | null };
 
@@ -20,6 +21,7 @@ type NextRow = { leg: string; state: string; waiting_on: string | null; ready_si
 interface Stored {
   course_id: string;
   baton_closed: boolean;
+  pending_position: boolean;
   station: { station: string; path: string; path_len: number; to_end: number; next_leg: string | null; next_source: string; handoff_url: string | null; changed_at: number; person_expires_at: number | null; implied_station: string | null; migrated_queue: number } | null;
   next: NextRow[];
   bars: { leg: string; tag: string }[];
@@ -81,6 +83,14 @@ export class Stations {
     nonScheduling(this.c.store, () => this.exec('UPDATE board_head SET stations_observation = ? WHERE repository_id = ?', observation, repo));
     const stored = this.storedOf(repo);
     for (const [id, t] of stored) {
+      // R-BTN-88: do not initialize at start while an imported position awaits placement.
+      // Downstream question and block materialization must not see a placement either.
+      if (t.pending_position) {
+        if (t.station || t.next.length || t.bars.length) this.clearLegacyPlacement(id);
+        t.station = null;
+        stations.delete(id.slice(repo.length + 1));
+        continue;
+      }
       if (t.baton_closed) continue;
       const g = this.graph(repo, t.course_id);
       if (!g) continue;
@@ -159,6 +169,7 @@ export class Stations {
       `SELECT t.id, t.course_id, s.station, s.next_leg FROM tickets t JOIN ticket_stations s ON s.ticket_id = t.id
        WHERE t.repository_id = ? AND s.next_leg IS NULL
          AND NOT EXISTS (SELECT 1 FROM closed_tickets c WHERE c.ticket_id = t.id)
+         AND NOT EXISTS (SELECT 1 FROM claims c WHERE c.ticket_id = t.id AND c.status = 'active')
          AND NOT EXISTS (SELECT 1 FROM ticket_decisions d WHERE d.ticket_id = t.id AND d.source = 'sync' AND d.leg = '')
          AND NOT EXISTS (SELECT 1 FROM ticket_overrides o WHERE o.ticket_id = t.id AND o.hold_reason = 'parked')`, repo)) {
       const g = this.graph(repo, row.course_id);
@@ -171,12 +182,13 @@ export class Stations {
    *  A ticket's id is `<repository>:<local id>`, so the repository's rows of a table keyed by
    *  ticket are the key range from `<repository>:` up to `<repository>;` (';' follows ':'). */
   private storedOf(repo: string): Map<string, Stored> {
-    const out = new Map<string, Stored>(this.rows<{ id: string; course_id: string; baton_owned: number | null; station: string | null; path: string; path_len: number; to_end: number;
+    const out = new Map<string, Stored>(this.rows<{ id: string; course_id: string; baton_owned: number | null; pending_position: number; station: string | null; path: string; path_len: number; to_end: number;
       next_leg: string | null; next_source: string; handoff_url: string | null; changed_at: number; person_expires_at: number | null; implied_station: string | null; migrated_queue: number }>(
-      `SELECT t.id, t.course_id, c.baton_owned, s.station, s.path, s.path_len, s.to_end, s.next_leg, s.next_source, s.handoff_url, s.changed_at, s.person_expires_at, s.implied_station, s.migrated_queue
+      `SELECT t.id, t.course_id, c.baton_owned, s.station, s.path, s.path_len, s.to_end, s.next_leg, s.next_source, s.handoff_url, s.changed_at, s.person_expires_at, s.implied_station, s.migrated_queue,
+        EXISTS (SELECT 1 FROM pending_owner_state p WHERE p.repository_id = t.repository_id AND p.ticket_id = t.id AND p.kind = 'station') AS pending_position
        FROM tickets t LEFT JOIN ticket_stations s ON s.ticket_id = t.id
        LEFT JOIN closed_tickets c ON c.ticket_id = t.id WHERE t.repository_id = ?`, repo)
-      .map(({ id, course_id, baton_owned, ...s }) => [id, { course_id, baton_closed: !!baton_owned, station: s.station == null ? null : (s as NonNullable<Stored['station']>), next: [], bars: [] }]));
+      .map(({ id, course_id, baton_owned, pending_position, ...s }) => [id, { course_id, baton_closed: !!baton_owned, pending_position: !!pending_position, station: s.station == null ? null : (s as NonNullable<Stored['station']>), next: [], bars: [] }]));
     for (const n of this.rows<NextRow & { ticket_id: string }>(
       `SELECT ticket_id, leg, state, waiting_on, ready_since, waiting_since FROM ticket_next_legs
        WHERE ticket_id >= ? || ':' AND ticket_id < ? || ';' ORDER BY ticket_id, leg`, repo, repo)) {
@@ -188,6 +200,38 @@ export class Stations {
       out.get(b.ticket_id)?.bars.push({ leg: b.leg, tag: b.tag });
     }
     return out;
+  }
+
+  /** R-BTN-88: readiness is projected onto Baton's position, but the placement that unlocks
+   *  an import must itself name stations and legs in the accepted graph (aliases included). */
+  canRestorePlacement(repo: string, local: string, st: PostedStation, observation: number): boolean {
+    const id = qualify(repo, local);
+    const ticket = this.rows<{ course_id: string }>('SELECT course_id FROM tickets WHERE id = ?', id)[0];
+    const g = ticket ? this.graph(repo, ticket.course_id) : null;
+    const why = this.unknownPlacementName(g, st);
+    if (!why) return true;
+    const last = this.rows<{ why: string | null }>(
+      `SELECT json_extract(detail_json, '$.why') AS why FROM events WHERE ticket_id = ? AND kind = 'off-graph' ORDER BY seq DESC LIMIT 1`, id)[0];
+    if (last?.why !== why) logEvent(this.c.store, this.c.now(), 'off-graph', 'sync', { observation, why }, id, null, repo);
+    return false;
+  }
+
+  private unknownPlacementName(g: Graph | null, st: PostedStation): string | null {
+    if (!g) return 'no course in force';
+    if (!resolveStation(g, st.station)) return `unknown station ${st.station}`;
+    for (const s of st.path) {
+      if (!resolveLeg(g, s.leg)) return `unknown leg ${s.leg} in the path`;
+      if (!resolveStation(g, s.reached)) return `unknown station ${s.reached} in the path`;
+    }
+    for (const leg of Object.keys(st.bars)) if (!resolveLeg(g, leg)) return `bars for unknown leg ${leg}`;
+    return null;
+  }
+
+  /** Remove a legacy held placement and its readiness, whether or not the import is restored. */
+  clearLegacyPlacement(id: string): void {
+    this.exec('DELETE FROM ticket_stations WHERE ticket_id = ?', id);
+    this.exec('DELETE FROM ticket_next_legs WHERE ticket_id = ?', id);
+    this.exec('DELETE FROM ticket_bars WHERE ticket_id = ?', id);
   }
 
   /** A live post can clear a source closure, not a confirmed Baton end. */
@@ -207,9 +251,15 @@ export class Stations {
   private renamePosition(id: string, g: Graph, stored: string): string {
     const station = resolveStation(g, stored) ?? stored;
     if (station !== stored) {
+      this.exec('UPDATE ticket_overrides SET route_station = ? WHERE ticket_id = ? AND route_station = ?', station, id, stored);
       this.exec('UPDATE ticket_stations SET station = ?, to_end = ? WHERE ticket_id = ?', station, g.toEnd.get(station) ?? 0, id);
     }
     return station;
+  }
+
+  private renameQueuedLeg(id: string, from: string, leg: string) {
+    this.exec('UPDATE ticket_overrides SET route_leg = ? WHERE ticket_id = ? AND route_leg = ?', leg, id, from);
+    this.exec('UPDATE ticket_stations SET next_leg = ? WHERE ticket_id = ?', leg, id);
   }
 
   /**
@@ -230,7 +280,7 @@ export class Stations {
            AND NOT EXISTS (SELECT 1 FROM tickets t WHERE t.id = s.ticket_id)`, repo, course)) {
         this.renamePosition(t.ticket_id, g, t.station);
         const leg = t.next_leg == null ? null : resolveLeg(g, t.next_leg) ?? t.next_leg;
-        if (leg !== t.next_leg) this.exec('UPDATE ticket_stations SET next_leg = ? WHERE ticket_id = ?', leg, t.ticket_id);
+        if (leg != null && t.next_leg != null && leg !== t.next_leg) this.renameQueuedLeg(t.ticket_id, t.next_leg, leg);
       }
     }
     // Carry the failed leg through renames both during the hold and after the alarm lifts it.
@@ -303,21 +353,11 @@ export class Stations {
       }
       const leg = resolveLeg(g, t.next_leg) ?? t.next_leg;
       if (leg !== t.next_leg) {
-        this.exec('UPDATE ticket_stations SET next_leg = ? WHERE ticket_id = ?', leg, t.id);
+        this.renameQueuedLeg(t.id, t.next_leg, leg);
         this.exec('UPDATE ticket_next_legs SET leg = ? WHERE ticket_id = ? AND leg = ?', leg, t.id, t.next_leg);
       }
       if (!leaves(g, leg, station)) this.courseChanged(t.id, leg, this.c.now());
     }
-  }
-
-  /** §14 Needs you (R-BTN-83): tickets whose queued leg waits on `course-changed` — read from
-   *  the waiting legs (`next_legs_waiting`, B-240; the CROSS JOIN keeps that order), not by
-   *  probing every station. */
-  needsYou() {
-    return {
-      course_changed: this.rows(`SELECT n.ticket_id, n.leg, n.waiting_since FROM ticket_next_legs n CROSS JOIN ticket_stations s ON n.ticket_id = s.ticket_id AND n.leg = s.next_leg
-                                 WHERE n.state = 'waiting' AND n.waiting_on = 'course-changed' ORDER BY n.waiting_since, n.ticket_id`),
-    };
   }
 
   /** Leg `leg` of ticket `id` waits on `course-changed` since `since`; a wait on it already stored
@@ -342,7 +382,7 @@ export class Stations {
     }
     if (queued != null) {
       const leg = resolveLeg(g, queued) ?? queued;
-      if (leg !== queued) this.exec('UPDATE ticket_stations SET next_leg = ? WHERE ticket_id = ?', leg, id);
+      if (leg !== queued) this.renameQueuedLeg(id, queued, leg);
       if (!leaves(g, leg, station)) this.courseChanged(id, leg, at);
     }
   }

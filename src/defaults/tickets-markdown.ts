@@ -52,6 +52,8 @@ export interface TicketSource {
   reportUnranked?: boolean;
   /** The source's depends_at entries are Markdown waits_for, resolved and checked as such. */
   markdownWaits?: boolean;
+  /** Opt a pinned Markdown reader into the shared `git:` answer handling. */
+  markdownAnswers?: boolean;
   /** Reads the Dibber Markdown store: use its store folder and leave file-only dependencies to Dibber. */
   dibberStore?: boolean;
   /** One ticket as the leg reads it, at `version` for a pinned source. Required of a source
@@ -194,7 +196,7 @@ export function filingOrder(files: MarkdownFile[], parent?: string): number {
 /** The markdown source over `files` (S-BTN-43, [DIB-12](https://github.com/immediately-run/dibber/blob/main/tickets/DIB-12.md)): the board's `tickets` and `closed`. A duplicate `id`, or
  * a `repos` short name with no mapping, throws naming the file — the sync fails, nothing is
  * posted. Unknown frontmatter fields are ignored, so an existing wiki needs no rewrite. */
-export function ticketsMarkdown(files: MarkdownFile[], settings: MarkdownSettings = {}): TicketsResult {
+export function ticketsMarkdown(files: MarkdownFile[], settings: MarkdownSettings = {}, closedFile?: (id: string, path: string) => void): TicketsResult {
   const itemsDir = settings.items ?? 'tickets';
   const defaultCourse = settings.default_course ?? 'create-pr';
   const tickets: SourceTicket[] = [];
@@ -209,6 +211,7 @@ export function ticketsMarkdown(files: MarkdownFile[], settings: MarkdownSetting
     byId.set(id, f.path);
     if (as) {
       closed.push({ id, as });
+      closedFile?.(id, `${itemsDir}/${f.path}`);
       continue;
     }
     const tags = strList(fm.tags);

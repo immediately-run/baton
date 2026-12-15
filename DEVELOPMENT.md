@@ -40,7 +40,7 @@ and read the transition's `IR_BATON_*` credential names). In a checkout, `node c
 remains the development path — the repository commands (`tickets`, `repo`, `test-course`,
 `request`) and the reads run from it, and the management commands with `--dev`.
 
-`baton run --lock` (R-BTN-178) and its tests (`npm test`, `npm run model:pr`) need util-linux
+`baton run --lock` (R-BTN-178) and its tests (`npm test`) need util-linux
 `flock` on `PATH`; macOS has none — `brew install flock` gives one with the same flags.
 
 ## Layout
@@ -54,7 +54,7 @@ remains the development path — the repository commands (`tickets`, `repo`, `te
 | `src/core/actions.ts` | The action registry (§11.3 R-BTN-129): one table of every read a session shares with the keys and every route a session may call — id, method and path, callers, input, and `ui.view`, the screens that draw it as a control. The front admits a cookie from it, the reads authorize by it, `GET /v1/actions` answers from it |
 | `src/core/reads/` | Every read a session may call, one module per domain (`tickets`, `runners`, `courses`, `conditions`, `sync`, `credentials`, `attestations`, `tenant`, …) behind one dispatcher (`src/core/reads/index.ts`, which says how to add one): one principal, one authorization, the one refusal, the `ETag`; `src/core/reads/kit.ts` holds the paging and query helpers, `src/core/cursor.ts` the opaque cursor |
 | `src/core/runnerApi.ts` | The runner API (§8): heartbeat and registration, activities, messages, mode and shadow reports, the Runners view |
-| `src/core/claims.ts` | The lease (§6, R3-1212): claim and end, matching (§7.2 rules 1–9 via `isEligible`), the alarm's reaps, the fence before re-issue, confirmations, git winning over a stale claim, the Running / Timeline / Needs you data |
+| `src/core/claims.ts` | The lease (§6, R3-1212): claim and end, matching (§7.2 rules 1–9 via `isEligible`), the alarm's reaps, the fence before re-issue, confirmations, a stale claim ended by the ticket source's withdrawal (R-BTN-35), the Running / Timeline / Needs you data |
 | `src/core/attempts.ts` | Pure: the retry policy (§6.10 R-BTN-23) — which ends count, backoff, holds, the review-capacity run, the resume record (R-BTN-24) |
 | `src/core/admin.ts` | Administrators and owners (R-BTN-57/-58, R-BTN-66/-67): repositories, probes, grants, owners, owner bars, required bars, `retry`, `transcript_repos`, login links and dashboard sessions — the one set of validated functions the signed `/v1/admin/*` and `/v1/owner/*` routes and the `baton` CLI share |
 | `src/core/registry.ts` | The registered repositories (R-BTN-47): a checked, insert-only registration, the `BATON_REPOSITORIES` seed, the one repository a sync token binds to (R-BTN-15), qualified ticket ids (`docs:R3-1205`) |
@@ -67,13 +67,13 @@ remains the development path — the repository commands (`tickets`, `repo`, `te
 | `src/core/validate.ts` | Pure: every runner- and owner-supplied field checked before any write (§10.4) |
 | `src/core/webhook.ts` | GitHub App deliveries (R-BTN-73): `X-Hub-Signature-256` before anything is read, the one parser of R-BTN-73's fields, repeat and own-work drops, the repository map, one sync dispatch per repository per 30 seconds plus a trailing one |
 | `src/core/observations.ts` | The per-repository observation counter (R-BTN-62): `POST /v1/sync/observation` hands out the next number (`sync-busy` while one is outstanding, void after 10 minutes); a board post's number is used once and must be above the last accepted reading's |
-| `src/core/courses.ts` | The course registry each sync posts (R-BTN-48): its shape check, each course file judged by `validateCourse` (a failing one keeps the previous and is listed under Needs you, R-BTN-69), the `min_runner_version` rule 9 reads (the older `min_worker_version` is still accepted) and each leg's expanded `requires` rule 4 and rule 11 read |
+| `src/core/courses.ts` | The course registry each sync posts (R-BTN-48): its shape check, each course file judged by `validateCourse` (a failing one keeps the previous and is listed under Needs you, R-BTN-69), the `min_runner_version` rule 9 reads and each leg's expanded `requires` rule 4 and rule 11 read. Posted entries reject `min_worker_version`; the local sync adapter still reads that spelling in config and emits `min_runner_version`. |
 | `src/core/course.ts` | Pure: `validateCourse`, every way a course file breaks R-BTN-69's rules (stations reachable, an end from everywhere, cycles bounded, `start_leg`, inputs) |
 | `src/core/queues.ts` | Legs are queues (R-BTN-79): the one writer of `leg_queues` — each ticket counted in its queued leg's queue while no claim holds it, moved in the transaction that changes it; a depth over `max_queue` logs `queue-over` and raises `baton.queue-over` (R-BTN-163; the code still queues the retired notice), and closes the course's intake (advice, never a gate) |
 | `src/core/stats.ts` | A course's own record (§2d, R3-1248): `GET /v1/repositories/{repository}/stats` — per station and leg wait and run times, ends by reason and detail, suspensions, advice overridden, `off-graph` and foreign writes; aggregates and ids only |
 | `src/core/board.ts` | Pure: snapshot validation, the `tickets` row an item becomes, peaks, prices |
 | `src/core/auth.ts` | JWT verification (R-BTN-15, R-BTN-16); the one verifier of signed requests, SSHSIG over RFC 9421 (R-BTN-13); runner bearer tokens against `TOKEN_HASHES` during the transition |
-| `src/core/stations.ts` | Where each ticket is, as its repository's sync places it (R-BTN-70, R-BTN-39): a cache each accepted snapshot overwrites, never computed; it notices an `off-graph` path and hands the claims what changed |
+| `src/core/stations.ts` | Where each ticket is (R-BTN-39, partly B-352; R-BTN-70): it keeps Baton's stored position, starts a ticket first posted at its course's `start`, keeps a posted station only as `implied_station` and materializes the posted readiness and bars against Baton's position. On the interim path a posted `next_leg` still fills an empty queue on an exact echo, continues an in-place suspension on an exact echo (the `deferred` case), or replaces an exhausted queued runner leg at the recorded station. It notices an `off-graph` path and hands the claims what changed |
 | `src/core/graph.ts` | Pure: a course file read as a graph (R-BTN-63/-64/-70/-71) — a leg's edge, the runs made of a leg, whether one path extends another, the legs from a station to an end, renamed names |
 | `src/core/gates.ts` | Pure: what stays a gate (§7.2, R-BTN-45) — the rules refused at a claim and at an advance, in one function; the matching query in `src/core/claims.ts` is its mirror |
 | `src/core/conditions.ts` | The raised conditions Baton holds (R-BTN-160, R-BTN-195, R-BTN-163's list): a runner's report of each raise, the Needs-you and list reads, and the closes |
@@ -87,7 +87,6 @@ remains the development path — the repository commands (`tickets`, `repo`, `te
 | `src/core/stateVersion.ts` | `state_version` (§3 R-BTN-196): the `Store` wrapper for aggregate, scheduling and screen versions (R-BTN-196) |
 | `src/core/retention.ts` | Retention (R-BTN-149): the alarm's batched prunes of old events and board snapshots, unseen runners' rows and purged tickets' claims |
 | `src/core/instanceSettings.ts` | The administrators' instance settings (§13.1, R-BTN-57): `link_hosts`, `session_hosts` and `recommended_client` behind `PUT /v1/admin/settings`; `session_hosts` is what R-BTN-113's link rule reads |
-| `src/core/mirror.ts` | What the git mirror reads and reports (§12, R-BTN-36): the event feed `GET /v1/sync/events`, the foreign-claim report, the workflows dispatched after a transition |
 | `src/core/links.ts` | Link shapes (§2k R-BTN-92): forge paths, `web_base`, pull-request URLs, transcript repositories and file pages, on the one link rule in `src/shared/links.mjs` |
 | `src/core/screens.ts` | The dashboard's one table of screens (§11.4): each path the front serves the shell at, its `ui.view` id (R-BTN-129) and the session role that may open it (R-BTN-155) |
 | `src/core/http.ts` | Responses, errors and the R-BTN-16 headers (§10.5, §11), and the client versions stated on every `/v1` response (R-BTN-197) |
@@ -103,25 +102,18 @@ remains the development path — the repository commands (`tickets`, `repo`, `te
 | `cli/` | `baton admin …` and `baton owner …` (`cli/baton.mjs`); `baton decision list` (`cli/decisions.mjs`, R-BTN-163's reader of what waits on a person; its courier half is R-BTN-80's retired sense): one request per command, signed with the key file `-i` names by `ssh-keygen -Y sign` (`cli/sign.mjs`); `baton test-course`, which needs no Baton. The command tree the spec now defines is R-BTN-127's (`baton runner start`, `baton ticket …`, `baton course test`); the built names move to it under B-157 |
 | `src/shared/` | Baton's source modules (R-BTN-37), including `src/shared/batonSync.mjs` (driven by S-BTN-13), `src/shared/schema.mjs` (R-BTN-108), and `src/shared/std.mjs` (R-BTN-110) |
 | `test/unit/`, `test/integration/` | Vitest; `S-BTN-n` scenarios in `test/integration/`. Project `cloudflare` runs everything in the Workers runtime; project `local` runs every scenario again on the local host, plus the Node-only tests |
-| `test/integration/trace.ts` | R3-1244: every scenario's run on the local host as a trace — one step per request or alarm tick, with the state projection the formal model has — written to the generated test/.traces/ folder |
-| `test/model/replay.test.ts` | R3-1244: traces drawn from `model/replay.qnt` drive the core, compared with the model's state at every step |
-| `scripts/check-traces.mjs`, `scripts/check-model-links.mjs` | R3-1244: replay each scenario's trace through `model/baton.qnt` (`npm run traces`); check that every model action and its implementation name each other, with current hashes (`npm run model:links`) |
+| `test/model/core-interleavings.test.ts` | S-BTN-334: generated interleavings exercise safety invariants on the real local core |
 | `test/hosts/` | The two hosts the harness drives, behind one interface (`#host`) |
 | `test/lib/fixtureRepo.mjs` | The harness's stand-in for `docs/main`: a real bare git repo |
-| `tickets/` | The tickets wiki: Baton's tickets (`tickets/*.mdx`, finished ones in `tickets/archive/`) and their board, opened on immediately.run by Grove (below) |
+| `tickets/` | The tickets wiki: Baton's tickets (`tickets/*.mdx`, closed in place; `tickets/archive/` holds only those closed before B-557) and their board, opened on immediately.run by Grove (below) |
 | `docs/` | The documentation wiki: how Baton works and how to run it (below) |
 
 ## Commands
 
-- `npm test` (the same as `npm run test:no-quint`) — the suite on both hosts, with a fake clock,
-  and `model:links`, without Quint: no model-drawn replay, no `traces`, no `model:quick`. It is
-  all hosted CI, the deploy run and `create-pr`'s `run-tests` gate run (R-BTN-68).
-  `npx vitest --project local` (or `cloudflare`) runs one host; `npm run test:baton` is vitest alone.
-- `npm run test:full` — the suite with Quint: the model-drawn replay, `traces` and `model:quick`
-  (hours on a small machine). Quint runs only on the author's machine, when asked for: in
-  `npm run test:full`, in `npm run model:pr` (about half an hour), whose report a PR
-  that changes what the model checks read (the model, the core, the scenarios, …) carries in its
-  body, and in the weekly `npm run model:full` on `main` (about three hours).
+- `npm test` — the suite on both hosts with a fake clock, followed by static checks.
+  `npx vitest --project local` (or `cloudflare`) runs one host; `npm run test:baton` runs Vitest alone.
+  Existing workflows still call `npm run test:no-quint`, which runs the operator release check,
+  lint and Vitest.
 - `npm run test:load` — the load test (§15, R-BTN-87): the envelope's mix — 50 runners, 20
   repositories, a 5,000-ticket board post, 1,000,000 seeded history rows, bursts — on the local
   host, failing on any error or route over its latency budget and reporting the figures it
@@ -160,9 +152,6 @@ remains the development path — the repository commands (`tickets`, `repo`, `te
   checkout works — and when `node_modules` does not hold what the lockfile locks for
   `package.json` (a tree restored from an older lockfile), `build:ui` installs the lockfile first
   (`npm ci --ignore-scripts`, B-132), so a stale one heals.
-- `npm run model:links`, `npm run traces` — the code against the formal model (R3-1244; `model/README.md`).
-  `npm run test:full` runs both after the suite, and the model's own checks; `npm run model:pr` and
-  `model:full` run `traces` too, on a fresh set.
 - **Tickets are Dibber's to write** (B-326): `dibber new` files one, under the number Baton
   hands out through `.dibber/config.json`'s coordinator (`node cli/baton.mjs tickets next
   ticket-<prefix> --coordinator`), and `dibber claim | set | done` change its status; each write
@@ -217,8 +206,10 @@ lists them, and each folder's `immediately.run.json` opens it with the viewer it
 - **`tickets/`**, the tickets:
   <https://immediately.run/present/github/immediately-run/baton/main/bundle/tickets/home.mdx>.
   A ticket is `tickets/<id>.mdx`. New tickets are `B-n`; tickets that moved here from the
-  immediately.run docs roadmap keep their `R3-NNNN` ids. A finished one moves to
-  `tickets/archive/` with `status: done`. A ticket on a course whose file says
+  immediately.run docs roadmap keep their `R3-NNNN` ids. A finished ticket stays where it
+  is: Baton records completion (B-557), and nothing renames, deletes or moves a ticket file into
+  `tickets/archive/`, which holds only the tickets closed before then
+  (`scripts/check-ticket-moves.mjs`, in `npm run check:tickets`, fails a change that does). A ticket on a course whose file says
   `starts_from: request` — `create-spec`, `build-app` — is usually filed by `baton request`
   (above), never written by hand. Its frontmatter follows `tickets/item.schema.json`;
   the body is prose for people and agents. The wiki is a plain `render: safe` corpus: its board
@@ -242,6 +233,15 @@ On branches opened before B-413, merge main and take its deletion of the old
 `spec/BATON_SPEC.md` and `spec/scenarios-pending.json`. Replay only your pending-entry changes in
 `spec/scenarios-pending/` (delete retired files; add a file for each new entry with its ticket).
 Do not restore either aggregate. Regenerate the local index if you need it.
+
+Each built scenario is its own page, `spec/scenarios/S-BTN-<n>.md` (B-608): `title` is its id and
+name, `description` a sentence of it, `section` the `§n` it is grouped under and `order` its place
+there; the body says what it establishes, then `**Rules:** <ids>`. A new scenario is a new file whose
+number comes from `baton tickets next scenario`. `check:spec` refuses a row in §15's *Scenarios*, a
+file whose title names another id, and an id in two files; `spec:index` writes the table into the
+local index. On a branch opened before B-608 that added or edited a row of that table, merge main,
+take main's `spec/BATON_SPEC/15-verification.md`, and write each of your rows as its file
+(`scripts/lib/scenarioFiles.mjs`'s `scenarioFileText` writes one from a row's cells).
 
 Older test plans that still name the aggregate mean the files for the scenario IDs in that plan.
 For example, B-352 uses S-BTN-327 through S-BTN-330, S-BTN-332 and S-BTN-333, and B-353 uses
@@ -332,10 +332,10 @@ Baton accepts or draws is built (`src/core/links.ts`). A `git` repository has no
 links. `BATON_REPOSITORIES` entries take `forge`, `remote`, `web_base`, `ci_identity` and
 `sync_keys`; a GitHub entry may leave them out.
 
-A sync or mirror authenticates (R-BTN-93) with a **sync key** — an SSH key registered for one
+A sync authenticates (R-BTN-93) with a **sync key** — an SSH key registered for one
 repository in one role, signing as runners do — or a CI identity token: GitHub Actions OIDC from
-the repository's `sync_workflow`/`mirror_workflow`, or a GitLab CI `id_tokens` JWT whose audience
-is `<origin>#sync` or `<origin>#mirror`, from an issuer `BATON_FORGE_SECRETS` lists
+the repository's `sync_workflow`, or a GitLab CI `id_tokens` JWT whose audience
+is `<origin>#sync`, from an issuer `BATON_FORGE_SECRETS` lists
 (`{"<repository>": {"forge": "gitlab", "gitlab_issuer": "https://gitlab.example.com"}}`). A key
 holds one role: a sync key is never a runner's, nor the reverse. Register one with
 `baton admin repo add … --sync-key <the key's .pub>` (or `repo set <id> --add-sync-key`), beside
@@ -347,10 +347,11 @@ it is the path for a repository without Actions, or for bootstrapping a first bo
 ## Stations and legs
 
 A ticket rests at a **station** of its course file and a **leg** takes it to the next (BATON_SPEC
-§2e). Each repository's sync places its tickets (`stations` in the board post, §7.1): the station,
-the path of legs run so far, the queued leg, each next leg `ready` or `waiting`, and the tags
-barred from each leg; Baton keeps that as a cache (`src/core/stations.ts`) and never computes a
-station.
+§2e). Baton holds each ticket's position, its station, path and queued leg (R-BTN-39,
+`src/core/stations.ts`). Each repository's sync posts what its station function reads
+(`stations` in the board post, §7.1): each next leg `ready` or `waiting`, and the tags barred
+from each leg, which Baton materializes against its own position; a posted station is shown as
+`implied_station` and never places a ticket.
 
 A claim is at a station and runs at most one leg. `POST /v1/runner/claims/{id}/advance
 {reached?, leg, evidence?, bars?}` finishes the running leg at `reached` and starts `leg`, on the
@@ -373,8 +374,8 @@ recorded when a claim goes against them (`advice-overridden`), never refused.
 `head_commit.author.email`, and dispatches the sync of every registered repository whose tickets
 name the delivery's repository — at most once per repository per 30 seconds, plus one trailing
 dispatch when a window that suppressed a delivery closes. A repeated delivery id, a
-`workflow_run` of a registered repository's own sync or mirror workflow, and the mirror's push
-dispatch nothing. The dispatch goes out whatever the repository's mode (§7.1 R-BTN-73): the sync
+`workflow_run` of a registered repository's own sync workflow dispatch nothing.
+The dispatch goes out whatever the repository's mode (§7.1 R-BTN-73): the sync
 posts the board snapshot before the cutover too.
 
 ## Running locally
@@ -431,8 +432,7 @@ On the local host, pass `--event-archive <file>` to append and sync to a separat
 file in an existing directory on durable storage. Existing files must not grant group or
 other access. Do not share the file between instances or point it at SQLite files.
 
-Each line is a mirror feed page (`events`, `next`, `cutover_at`) plus its `repository`.
-The event records use the feed's projection, including for kinds the live feed omits.
+Each line is an archive page with `events`, `next`, `cutover_at` and `repository`.
 For replay, collect the pages for the repository, order events by `seq`, and deduplicate by
 `seq`: storage can acknowledge a batch even if the alarm did not get to delete it. A local
 append interrupted by a crash can leave an incomplete final line; the next append removes
@@ -447,9 +447,8 @@ target's first sync, and each ticket's selector is asked again. The tenant's adm
 1. `baton admin -i KEY freeze` — new claims and owner writes are refused `frozen`; the work
    holding claims drains, its lease upkeep untouched. `baton admin -i KEY unfreeze` undoes it
    before the seal.
-2. Let the claims drain and the mirrors catch up (`GET /v1/sync/events` acknowledges each
-   mirror's cursor), then `baton admin -i KEY seal`. A seal with work left is `conflict`,
-   naming the claims and the lagging mirrors; an administrator's fence clear runs while frozen.
+2. Let active claims drain, then `baton admin -i KEY seal`. A seal with active or fence-pending
+   claims is `conflict` and names them; an administrator's fence clear runs while frozen.
    From the seal the source logs nothing and serves nothing but an administrator's read.
 3. `baton admin -i KEY export [--with-history]` — `baton.owner-state/v1`, deterministic, its
    digest over the RFC 8785 canonical JSON of the rest; the CLI writes it mode `0600`.

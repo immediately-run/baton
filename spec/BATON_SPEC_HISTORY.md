@@ -18,6 +18,108 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-15 — R-BTN-74, R-BTN-199, R-BTN-376: Dibber versions across arenas.**
+  Rules changed: R-BTN-74, R-BTN-199; added: R-BTN-376 and §6.6's claim gate `dibber`; wording only: R-BTN-197 (its
+  "no other answer" sentence names the `Baton-Client` version); §4.4's `source.dibber`, §13's
+  `instance_settings.recommended_dibber` and `board_head.source_dibber`, §14's headers, `dibber-too-old`, the `next` row,
+  `admin tenant`'s `stale_dibber` and the admin settings fields. Scenarios added:
+  S-BTN-441 to S-BTN-446. Each arena runs its own Dibber while every arena talks to one Baton, and an arena named its
+  Dibber in up to four places checked against none (`.baton/baton.json`, its own scripts, the Baton CLI in
+  `coordinator.next`, whatever a person runs). DIB-41's whole ids had broken every Dibber before 0.6.0 with no notice.
+  The owner, 2026-12-15, in a Claude Code session: "Dibber versions are per arena, but they work with baton which is
+  centralized... how could we prevent version mismatch?", then ruled the five decisions of
+  [the proposal](proposals/dibber-versions.md) one by one, each as recommended: the pin in `.dibber/config.json` (not
+  `.baton/baton.json`), an exact version (not a range), a floor that refuses (not warns), a protocol number of its
+  own (not derived from the version), and a newer major spec failing the sync while a newer minor posts with a
+  notice. Two fresh reviewers read the amendment adversarially before it landed; their findings changed it: the leg
+  floor became an arena-wide claim gate on the last posted pin (ending each leg `error.spec` would have held every
+  ticket, each needing an owner's retry), `min` rises only once `stale_dibber` is empty, `.dibber/config.json` is read
+  with `.baton/baton.json` as one control input, the sync sends `source.dibber` only to a Baton that states
+  `Dibber-Client-Versions`, a store of an older major fails the sync as R-DIB-15 requires its migration, and one
+  grammar bounds every version. A second fresh reviewer then read the result: `.dibber/config.json` became a control
+  path (R-BTN-184's computed floor), since it now picks the Dibber every leg runs; every sync sends `source.dibber`
+  and `stale_dibber` lists an arena with no pin, so `min` rises only once every arena pins; a post without
+  `source.dibber` keeps the stored one; `tickets check` reports a stale Baton CLI in `coordinator.next`; and the
+  claim gate is arena-wide on purpose, judging claims, not advances. Built by B-629, B-630 and B-631; Dibber's half is Dibber's DIB-45.
+
+- **2026-12-14 — R-BTN-35: Baton is the source of truth.**
+  Rules changed: R-BTN-35; wording only, no behaviour: R-BTN-1 (its table), R-BTN-39, R-BTN-85, R-BTN-88, §1's and
+  §4's openings, §4.3's refresh step and three Decisions lines. The rule had read "Baton wins about what it owns; the ticket source and git
+  about the rest", and the context and comparison pages "Baton's board is a cache of git … if Baton and git disagree,
+  git wins". Behaviour is unchanged: a ticket source's fields still change only in the source and reach Baton with
+  the next accepted snapshot, a closure in a store that names Baton as its coordinator stays Baton's (B-557), and no
+  snapshot overwrites what Baton owns: a sync reaches it only through rules of Baton's own, R-BTN-35 citing the
+  main ones. The owner, 2026-12-03 (in a Claude Code session on
+  bering): "Reverse \"if Baton and git disagree, git wins\". Baton is the source of truth. If git is newer, the next
+  sync updates baton". Written on 2026-12-03 (#607) and brought up to date with main on 2026-12-14, which also
+  reworded what still called Baton's record a cache: R-BTN-39's "drops the live cache", `DEVELOPMENT.md`'s stations,
+  the Temporal and Gas Town pages, and the proposals' references to architecture's renamed *The source of truth*.
+  Tickets B-62 and B-75 have their "git wins", "provisional" and "git still places it" clauses struck; the live
+  tickets that cite R-BTN-35 were re-read against it.
+  Adversarial review, round 1 (fresh reviewers): blocking — "no snapshot (no sync) changes" what Baton owns was false
+  against R-BTN-35's own staleness, R-BTN-39's and R-BTN-203's fact arrivals and R-BTN-85's discrepancies (now no
+  snapshot overwrites it and a sync reaches it only through Baton's own rules, in §1, R-BTN-35, the Decisions line and the
+  context pages, which cite R-BTN-35); R-BTN-88 still framed the board as a cache (reworded; what is exported is
+  unchanged); the LangGraph page said a ticket's place follows from git (now Baton's course history, R-BTN-39), and
+  named a "not a workflow engine" line product's page no longer has; B-500, merged as #827 before this PR, had its
+  *What to build* rewritten (restored, with a dated note on the renamed heading). Should-fix, all taken: this entry's
+  form; the security model's "the board is a cache"; `DEVELOPMENT.md`'s stations row, which now describes the
+  interim path B-352 removes; the Temporal page cites R-BTN-35, not R-BTN-85; the jobs proposal's "not yet merged";
+  the Decisions line's "git takes the ticket away"; B-62's "provisional". The round also found the product page's
+  lede, audience ("triage, research and operations", "research" among the agents) and "Not a durable-execution
+  engine. Baton orchestrates work" line, which this branch's commit 678023828 changed on an "Agreed" quoted only in
+  its message, without the owner's ruling on record. The supervising session asked the owner, who answered there on
+  2026-12-14 (as relayed by that session): "Yes, record the product.mdx wording as a ruling", confirming the
+  product.mdx wording of commit 678023828. That wording stands, and the LangGraph page now names the renamed line.
+  Round 2 (fresh reviewers; round 1's fixes held): blocking — the Decisions line "adopt git's value; what Baton owns
+  is never in a discrepancy" kept git winning, and R-BTN-35's "where git states a value Baton also holds" was
+  unscoped, while `closed-under-claim` goes with a claim's end and `spawned-unposted` trims the run's children (now
+  R-BTN-85 alone says which two subs go with a change to what Baton owns, R-BTN-35 takes the snapshot's value only for
+  source-owned facts, and the Decisions line says so); R-BTN-35's list of the ways a sync reaches what Baton owns
+  left out R-BTN-39's evidence and reconcile leg, the sync's attestations superseding its own (R-BTN-191) and the
+  interim path's posted `next_leg` (added, the interim path as legacy until B-352; round 3 found the list still
+  partial). Should-fix, all taken:
+  R-BTN-1's filter fields "copied from the ticket source"; §4.3's refresh says its attestations supersede the
+  previous run's (R-BTN-191); "logs the change" is "logs a discrepancy" in R-BTN-35 and the Gas Town page;
+  R-BTN-88 says the sync's facts are not restored, the `attestations` section being audit-only; `DEVELOPMENT.md`'s
+  stations row names the `deferred` continuation; the old framing reworded in `docs/DEPLOY.md`, `tickets/home.mdx`,
+  `tickets/projects/baton-ui-v2.mdx` and code comments in `claims.ts`, `ownerState.ts`, `sync.ts` and
+  `tickets-baton.ts` (comments only); the staleness Decisions line was reworded (round 3 aligned it with the rule).
+  Round 3, the last round allowed (fresh reviewers): blocking — R-BTN-35 still presented its list of the ways a sync
+  reaches what Baton owns as complete, though confirmation (R-BTN-10), a course change (R-BTN-64, R-BTN-83), hold lifts
+  and renumbering (R-BTN-12, R-BTN-147), where a ticket starts and an imported position (R-BTN-39, R-BTN-88) and the
+  records written from the sync's facts (R-BTN-181, R-BTN-82) also do, and its "discrepancies R-BTN-85 names as
+  changing what Baton owns" misread R-BTN-85, whose subs only go with a change made by their own rule (now the list is
+  openly partial, "among them", each item cited by id, with an unposted child's drop by R-BTN-86 in place of the
+  discrepancies). Nits, all taken: the staleness Decisions line says "when the ticket source withdraws the ticket", as
+  R-BTN-35's Staleness bullet does; R-BTN-88 says the sync's facts are not restored from the export; the remaining
+  old-framing comments in `claims.ts`, `sync.ts` and `test/unit/claims.test.ts` reworded (comments only); the
+  2026-12-14 `rules re-read` notes on the live tickets this PR touched now name the R-BTN-39, R-BTN-85 and R-BTN-88
+  each cites; the owner's 2026-12-14 words quoted above. Left for the owner as a follow-up: `claims.ts` (`GIT_ENDS`
+  and `staleBoard`) also ends a claim `released:stale-board` when its ticket is gone or archived without a `done`
+  closure, or posted at an interim status that ends it (`done`, `superseded`, `deferred`, `deprioritized`), which
+  R-BTN-35's Staleness bullet does not state; this PR, wording only, leaves both the rule and the code as they are.
+
+- **2026-12-08 — Operator legs, and `human-operator` met by a person (B-329).**
+  Rules changed: none. B-327 wrote them. Built: R-BTN-69's `operator_legs` and the validator's
+  refusals, R-BTN-121's scope (a ticket's `human-operator` counts at rule 4 only at its course's
+  operator legs, its start leg by default where it qualifies), R-BTN-75's no-row clause, §13's
+  `ready_tickets.required_caps`, R-BTN-372's rule-4 set (`human-operator` beside the executor
+  types), and R-BTN-374's clause in the gate (a claim naming a join request for the leg), which no
+  claim exercises until B-332 stores requests. Statuses of R-BTN-69, R-BTN-75, R-BTN-121,
+  R-BTN-174 and R-BTN-372; S-BTN-413 and S-BTN-415 built. `create-pr` 8 names `implement` and
+  `fix`.
+- **2026-12-08 — Session claims from the CLI, for owner keys (B-328).**
+  Rules changed: R-BTN-26 (a person's key is also answered `held_by_you`, which their session's
+  `pre-push` fence requires), R-BTN-188's `attestations` row (a policy stored before writer
+  `session` existed admits it for `std:arrival@1` where it admits `sync`), §11.3's `session` row,
+  §14's `branch-holder` row and its new *Session claims* routes (`POST /v1/session/claims`, its
+  `renew`, `advance`, `end` and `conditions` moves, and `GET` of one); statuses of R-BTN-4,
+  R-BTN-19, R-BTN-26, R-BTN-127, R-BTN-160, R-BTN-181, R-BTN-188, R-BTN-204 and R-BTN-372. The
+  owner chose to build B-328 for owner keys first and leave member keys to B-338 (2026-12-08), so
+  R-BTN-372, R-BTN-26 and R-BTN-181 stay partly built under B-338, and R-BTN-372 under B-329
+  (`human-operator`) and B-331 (MCP) too. S-BTN-414 and S-BTN-418 are built for owner keys; B-338's
+  exit criteria add a member's.
 - **2026-12-08 — A dependency target takes its waiting tickets' urgency, and a wait reaches Needs you only through a stuck end (B-543).**
   Rules changed: R-BTN-61, R-BTN-79, R-BTN-163 (and its `baton.no-progress` `park`'s `hold_reason`), rule 2 of §6.6's
   gates, §6.6's default order and its Board and Tickets rank; added R-BTN-370 (§6.6); §13's `ready_tickets` and new
@@ -525,6 +627,13 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   `outbox.forge-check` without rewriting stored versions or their hashes). The conclusions map no
   longer gates arrivals. R-BTN-10 confirmation and R-BTN-189 guarantees are unchanged. R-BTN-153
   remains a compatibility entry for live citations until B-290 retires the section.
+- **2026-12-05 — B-492: retire the git mirror.**
+  Rules changed: R-BTN-12, R-BTN-15, R-BTN-17, R-BTN-36, R-BTN-47, R-BTN-57, R-BTN-73, R-BTN-88, R-BTN-93, R-BTN-94, R-BTN-95, R-BTN-127, R-BTN-149, R-BTN-156, R-BTN-179, R-BTN-186, R-BTN-188, R-BTN-193.
+  The event feed, foreign-claim route, workflow dispatch, mirror credentials and seal cursor are gone.
+  Retention keeps the archive format and only prunes archived events, leaving the sequence watermark.
+  The policy reader drops the retired ref writer without rewriting historical versions or hashes.
+  Cutover, shadow mode and the database cleanup remain separate changes.
+
 - **2026-12-05 — R-BTN-369: a host-set git base; R-BTN-139: no witness comment (B-505, B-506).** Rule changed:
   R-BTN-369 (`BATON_<FORGE>_GIT_URL`, set with the other two: a remote under it names the forge's repository,
   and the CLI builds its git URLs under it; it said "Git's own transport is the host's git configuration's (a
@@ -932,6 +1041,11 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   - **The vocabulary**, the owner's review, 2026-11-27: "vocab is mostly OK execpt home, which has
     been renamed to arena". The **Arena** entry names the arena a CLI command acts on the arena in
     force and keeps `--home` and `BATON_HOME` only as CLI names awaiting B-358's rename.
+- **2026-11-26 — B-271 retires the checked model (R-BTN-68).** Supersede the 2026-10-14 decision
+  to check a Quint model on the author's machine and against scenario traces. Use scenarios, real-core property tests,
+  fake-forge course tests and contract checks to verify the implementation. Keep the four
+  defects the model found as scenarios. New concurrency protocols begin with a design-time
+  model, archived after the design is settled and never run as a gate.
 - **2026-11-26 — Gating on a reading deferred (R-BTN-76, R-BTN-181).**
   Rules changed: none; the Decisions line on readings (§91) now says they are served as advice
   and that gating on one is deferred, where it said gate or advice was the requirement's choice.
@@ -5239,6 +5353,7 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 | Id | Title | Retired by | What replaced it |
 |---|---|---|---|
+| R-BTN-17 | mirror preconditions | B-492 | No mirror writes to git. |
 | R-BTN-41 | the review queue is bounded | this rewrite (2026-10-20) | `roadmap-pr`'s ranking code, in docs' `BATON_ROADMAP_PR_COURSE`; core counts `max_queue` (R-BTN-79) |
 | R-BTN-52 | hooks narrow and order; they never grant | R-BTN-98 (2026-10-16) | workers rank (`rank.mjs`); recommendations are gates plus the default order |
 | R-BTN-54 | the trust model, stated | R-BTN-98, R-BTN-102 (2026-10-16) | Baton runs no repository code; the machine key's trust (R-BTN-102); R-BTN-66 |
@@ -5270,6 +5385,8 @@ defined in docs' `BATON_ROADMAP_PR_COURSE` (check-spec's `COURSE_IDS`).
 
 | Id | What it tested | Retired by | Note |
 |---|---|---|---|
+| G-BTN-9 | mirror commits parse with the repository’s readers | B-492 | No mirror commits. |
+| G-BTN-41 | mirror notes do not identify holders | B-492 | No mirror notes. |
 | S-BTN-29 | hooks and probes | R-BTN-98 (2026-10-16) | G-BTN-84 covers no repository code in Baton |
 | S-BTN-35 | a claim during a hook call | R-BTN-98 (2026-10-16) | the one-transaction claim stays (G-BTN-1, G-BTN-2) |
 | S-BTN-46 | a decision reaches its owner through personal couriers | R-BTN-164 (2026-10-20) | `test/integration/S-BTN-46.decision-reaches-owner.test.ts` tests retired behaviour; S-BTN-131 replaces it |
@@ -5420,6 +5537,11 @@ The simplification of 2026-11-19 moved the scenarios and gates of unbuilt design
 Each entry is a transition the specification no longer describes. The code keeps the old form
 working until the stated condition holds, then removes it.
 
+- **Writer `session` for stored policies (2026-12-08, B-328).** Migration 0200 records
+  `session_writer_at`; a policy version stored before it admits a session claim's
+  `std:arrival@1` wherever it admits `sync` (`Policies.admitsSessionArrival`), as the
+  `cooperative` preset of that time would have named `session` had it existed. Removed once every
+  live arena has stored a policy version since, or the owner rules each arena's stored policy.
 - **Posted owner questions move to `decide` (2026-12-06, owner-question routing, D6).** A
   migration moves each open posted decision on a live `create-pr` ticket — `review-question-<n>`,
   `fix-question-<n>`, `review-rounds-<n>` and `run-tests-unreachable` — to `decide` queued at
@@ -7633,6 +7755,33 @@ so in its last sentence; several entries here may stand behind one line there.
   outage** (2026-11-19; R-BTN-202, R-BTN-193, R-BTN-72): a git lock is a second place to read who
   holds a ticket, and the gates in force on return judge the result (R-BTN-202, R-BTN-193,
   R-BTN-72).
+- **The owner's five rulings on Dibber versions across arenas** (2026-12-15, the owner, in a
+  Claude Code session; R-BTN-74, R-BTN-199, R-BTN-376; [the proposal](proposals/dibber-versions.md)).
+  Each was ruled one by one, each as recommended:
+  - **D1, where the pin lives: `.dibber/config.json`**, read by Dibber, Baton's legs and the
+    arena's own checks alike, over `.baton/baton.json` with Dibber reading Baton's file: a
+    Dibber store without Baton can pin too, and Dibber needs no knowledge of Baton's files.
+    `.baton/baton.json`'s `dibber` stays a fallback, and `baton tickets check` names the two
+    disagreeing.
+  - **D2, an exact version over a semver range:** CI, legs and people run the same bytes; a range
+    lets a person's newer Dibber write what the leg's would not.
+  - **D3, the floor refuses:** a coordinator `next` answers `dibber-too-old`, and an arena whose
+    pin is below `min` is offered no claim, over warnings only. `next` is the one call every
+    filing makes, `min` starts at `0.0.0`, and it rises only after 14 days at `recommended` and
+    once every arena's pin meets it. The review turned the ruled "end a leg" into the claim gate:
+    the same refusal, without a hold on each ticket.
+  - **D4, a coordinator protocol number of its own**, over deriving the answer's form from the
+    `Dibber-Client` version: Dibber stores without Baton, and other coordinators, read the same
+    exchange, and a number says what changed. DIB-41's whole ids would have been protocol 2,
+    served beside 1, so a Dibber before 0.6.0 would have kept filing.
+  - **D5, a newer major `spec` fails the sync and a newer minor posts with a notice**, over
+    warning on both or failing on both, following Dibber's R-DIB-15: a minor version only adds.
+    An older major fails too, since R-DIB-15 migrates such a store before it is read.
+
+  Rejected besides: **one Dibber for every arena in lockstep** (a Dibber release becomes a
+  fleet-wide deploy, and one arena's schema could block the rest) and **Baton installing or
+  updating Dibber** (the central service would choose code that runs in every arena, as
+  R-BTN-197 already refuses for Baton's own CLI).
 
 ## Lineage moved out of the spec, 2026-11-19
 

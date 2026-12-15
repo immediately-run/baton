@@ -28,8 +28,6 @@ export class Observations {
   /** `POST /v1/sync/observation`: the head and the next number — refused `sync-busy` while the
    *  last one is outstanding and under 10 minutes old; an older one is voided by handing out the
    *  next. `bars` are the owner bars in force (R-BTN-67): none until Baton keeps owner bars. */
-  // @model syncNumber sha256:4b930b7ac15b
-  // @model syncVoid sha256:fd3541afc11e
   observe(repo: string, issuer: string | null = null): { sha: string | null; observation: number; bars: unknown[] } {
     return this.c.store.transaction(() => {
       const now = this.c.now();
@@ -54,8 +52,6 @@ export class Observations {
    *  outstanding one, under 10 minutes old, and above the last accepted reading's — else the
    *  post is refused `stale-observation`. Committed before the post is judged, so a number is
    *  used once even when the post is then refused (head-moved, held, invalid). */
-  // @model syncPost sha256:be9f86c6b1c4
-  // @model syncVoid sha256:fd3541afc11e
   use(repo: string, n: number, issuer: string | null = null): { expectsEvidence: boolean } {
     const verdict = this.c.store.transaction(() => {
       const now = this.c.now();
@@ -157,7 +153,7 @@ export class Observations {
     nonScheduling(this.c.store, () => this.c.store.exec('DELETE FROM sync_lapses WHERE day < ?', Math.floor(now / DAY_MS)));
   }
 
-  needsYou(now: number, repo?: string) {
+  recentLapses(now: number, repo?: string) {
     return this.c.store.exec<{ repository_id: string; issuer: string; lapses: number; at: number }>(`SELECT repository_id, issuer, lapses, at FROM sync_lapses
       WHERE day = ? AND lapses >= 2 AND (? IS NULL OR repository_id = ?) ORDER BY at DESC, repository_id, issuer`, Math.floor(now / DAY_MS), repo ?? null, repo ?? null).toArray();
   }

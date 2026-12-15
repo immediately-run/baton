@@ -11,7 +11,7 @@ import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import { LOCAL_LOADERS } from './bundle.mjs';
 import { exceptionProblems, growthProblem, openTickets, priorExceptions, TICKET_ID } from './lib/check-exceptions.mjs';
-import { legacyRoutes, readMethods, routeKey } from './lib/core-routes.mjs';
+import { legacyRoutes, readMethods, routeKey, servedRoutes, writeDispatches } from './lib/core-routes.mjs';
 import { parseMarkdown } from './lib/markdown.mjs';
 
 const ROOT = resolve(import.meta.dirname, '..');
@@ -109,11 +109,21 @@ export function registeredReadRoutes(actions, reads, methods) {
     .flatMap(({ http: { path } }) => methods.map((method) => routeKey(method, path)));
 }
 
+/** The registered routes `dispatches` (src/core/routes' `writeDispatches`) serve: each branch
+ *  only the routes of its action it is confined to, never a route another branch handles. */
+export function registeredWriteRoutes(actions, dispatches) {
+  const byId = new Map(actions.map((action) => [action.id, action]));
+  return [...dispatches].flatMap((dispatch) => {
+    const action = byId.get(dispatch.id);
+    if (action?.http.method !== 'POST') throw new Error(`no registered POST route for write handler ${dispatch.id}`);
+    return servedRoutes(action, dispatch);
+  });
+}
 /** Routes src/core/front.ts serves without the core (R-BTN-113, B-459). */
 const FRONT_ROUTES = [{ path: '/v1/leg-join/keys', methods: ['GET', 'HEAD'] }];
 
-async function run() {
-  const [{ ACTIONS, actionRoutes }, { READS }, { MIGRATIONS }] = await Promise.all([
+export async function checkApiInventory() {
+  const [{ ACTIONS }, { READS }, { MIGRATIONS }] = await Promise.all([
     load('src/core/actions.ts'), load('src/core/reads/index.ts'), load('src/migrations/index.ts'),
   ]);
   // B-272: the dispatchers moved out of baton.ts into src/core/routes/; each file is read alone.
@@ -127,10 +137,7 @@ async function run() {
     if (!front.includes(`pathname === '${path}'`)) throw new Error(`check:api: src/core/front.ts no longer serves ${path}; update FRONT_ROUTES`);
     for (const method of methods) routes.add(routeKey(method, path));
   }
-  // operatorRoute takes its paths from matchActions, including the session and owner aliases.
-  for (const action of ACTIONS.filter((a) => a.http.method === 'POST' && a.ui)) {
-    for (const route of actionRoutes(action)) routes.add(routeKey(route.method, route.path));
-  }
+  for (const route of registeredWriteRoutes(ACTIONS, routeFiles.flatMap((path) => writeDispatches(read(path))))) routes.add(route);
   const tables = migratedTables(MIGRATIONS);
   const specRoutes = specifiedRoutes(read('spec/BATON_SPEC/14-api.md'));
   const specTables = specifiedTables(read('spec/BATON_SPEC/13-data-model.md'));
@@ -148,4 +155,4 @@ async function run() {
   return 0;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) process.exitCode = await run();
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) process.exitCode = await checkApiInventory();
