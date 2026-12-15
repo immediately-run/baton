@@ -58,10 +58,15 @@ the rules do not: why, and the order of the work. Dibber's half is Dibber's DIB-
 
 ## How this would have caught DIB-41
 
-- Baton's coordinator moved to whole ids as protocol 2.
-- An arena pinned below 0.6.0 sent no protocol number, so Baton answered `next` in protocol 1,
-  with the bare number that Dibber reads, and filing kept working.
-- The arena's `baton.dibber` notice named its pin below `recommended` until its pin moved.
+Had the exchange been numbered before B-512, with the bare number as protocol 1:
+
+- Baton's CLI would have printed whole ids only in a new protocol 2.
+- An arena pinned below 0.6.0 sends no protocol number, so the CLI would have answered `next` in
+  protocol 1, with the bare number that Dibber reads, and filing would have kept working.
+- The arena's `baton.dibber` notice would have named its pin below `recommended` until its pin
+  moved.
+
+Today's output, whole ids, is protocol 1 (R-BTN-199).
 
 ## Order
 
@@ -69,11 +74,15 @@ the rules do not: why, and the order of the work. Dibber's half is Dibber's DIB-
    `DIBBER_CLIENT` and `DIBBER_COORDINATOR_PROTOCOL` on coordinator commands. It harms nothing
    alone: today's Baton ignores both variables.
 2. **B-629** (Baton's server): `Dibber-Client-Versions` on every response with `min` at `0.0.0`,
-   `dibber-too-old` at `next`, `recommended_dibber`, and `source.dibber` accepted and noticed.
-   Landing it refuses no one.
+   `dibber-too-old` at `next`, `recommended_dibber`, `source.dibber` accepted and noticed, the
+   `dibber` claim gate and `stale_dibber`. Landing it refuses no one.
 3. **B-630** (the CLI's coordinator commands), in any order with B-629: `Dibber-Client` forwarded, the
    exchange numbered protocol 1, and `status` carrying `protocol` and `dibber`.
-4. **B-631** (the pin, the sync and the runner), after B-629: the pin read from `.dibber/config.json`,
-   the store's `spec` checked at the sync and sent in `source.dibber`, a leg below `min` ended,
-   and this repository's own pin moved into `.dibber/config.json`.
-5. Raise `recommended` to the first Dibber that sends its version; raise `min` 14 days later.
+4. **B-631** (the pin and the sync), after B-629: the pin read from `.dibber/config.json` as a
+   control input, the store's `spec` checked at the sync and sent in `source.dibber` to a Baton
+   that states the versions, and this repository's own pin moved into `.dibber/config.json`.
+5. **The owner's acts, never a leg's.** Raise R-BTN-197's `min` to the first CLI that sends
+   `Dibber-Client` and `source.dibber`, so every arena's `coordinator.next` and sync move to it
+   (`client-too-old` names the versions); raise `recommended_dibber` to the first Dibber that
+   sends its version; raise Dibber's `min` once it has been recommended 14 days and
+   `stale_dibber` is empty.

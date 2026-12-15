@@ -19,9 +19,10 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 ## Changelog
 
 - **2026-12-15 — R-BTN-74, R-BTN-199, R-BTN-376: Dibber versions across arenas.**
-  Rules changed: R-BTN-74, R-BTN-199; added: R-BTN-376; wording only: R-BTN-197 (its "no other answer" sentence names the
-  `Baton-Client` version); §4.4's `source.dibber`, §13's `instance_settings.recommended_dibber` and
-  `board_head.source_dibber`, §14's headers, `dibber-too-old` and the admin settings fields. Scenarios added:
+  Rules changed: R-BTN-74, R-BTN-199; added: R-BTN-376 and §6.6's claim gate `dibber`; wording only: R-BTN-197 (its
+  "no other answer" sentence names the `Baton-Client` version); §4.4's `source.dibber`, §13's
+  `instance_settings.recommended_dibber` and `board_head.source_dibber`, §14's headers, `dibber-too-old`, the `next` row,
+  `admin tenant`'s `stale_dibber` and the admin settings fields. Scenarios added:
   S-BTN-441 to S-BTN-446. Each arena runs its own Dibber while every arena talks to one Baton, and an arena named its
   Dibber in up to four places checked against none (`.baton/baton.json`, its own scripts, the Baton CLI in
   `coordinator.next`, whatever a person runs). DIB-41's whole ids had broken every Dibber before 0.6.0 with no notice.
@@ -30,7 +31,12 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   [the proposal](proposals/dibber-versions.md) one by one, each as recommended: the pin in `.dibber/config.json` (not
   `.baton/baton.json`), an exact version (not a range), a floor that refuses (not warns), a protocol number of its
   own (not derived from the version), and a newer major spec failing the sync while a newer minor posts with a
-  notice. Built by B-629, B-630 and B-631; Dibber's half is Dibber's DIB-45.
+  notice. Two fresh reviewers read the amendment adversarially before it landed; their findings changed it: the leg
+  floor became an arena-wide claim gate on the last posted pin (ending each leg `error.spec` would have held every
+  ticket, each needing an owner's retry), `min` rises only once `stale_dibber` is empty, `.dibber/config.json` is read
+  with `.baton/baton.json` as one control input, the sync sends `source.dibber` only to a Baton that states
+  `Dibber-Client-Versions`, a store of an older major fails the sync as R-DIB-15 requires its migration, and one
+  grammar bounds every version. Built by B-629, B-630 and B-631; Dibber's half is Dibber's DIB-45.
 
 - **2026-12-14 — R-BTN-35: Baton is the source of truth.**
   Rules changed: R-BTN-35; wording only, no behaviour: R-BTN-1 (its table), R-BTN-39, R-BTN-85, R-BTN-88, §1's and
@@ -7755,15 +7761,18 @@ so in its last sentence; several entries here may stand behind one line there.
     disagreeing.
   - **D2, an exact version over a semver range:** CI, legs and people run the same bytes; a range
     lets a person's newer Dibber write what the leg's would not.
-  - **D3, the floor refuses:** `next` answers `dibber-too-old` and a leg whose pin is below `min`
-    ends before its agent starts, over warnings only. `next` is the one call every filing makes,
-    `min` starts at `0.0.0`, and it rises only after 14 days at `recommended`.
+  - **D3, the floor refuses:** a coordinator `next` answers `dibber-too-old`, and an arena whose
+    pin is below `min` is offered no claim, over warnings only. `next` is the one call every
+    filing makes, `min` starts at `0.0.0`, and it rises only after 14 days at `recommended` and
+    once every arena's pin meets it. The review turned the ruled "end a leg" into the claim gate:
+    the same refusal, without a hold on each ticket.
   - **D4, a coordinator protocol number of its own**, over deriving the answer's form from the
     `Dibber-Client` version: Dibber stores without Baton, and other coordinators, read the same
     exchange, and a number says what changed. DIB-41's whole ids would have been protocol 2,
     served beside 1, so a Dibber before 0.6.0 would have kept filing.
   - **D5, a newer major `spec` fails the sync and a newer minor posts with a notice**, over
     warning on both or failing on both, following Dibber's R-DIB-15: a minor version only adds.
+    An older major fails too, since R-DIB-15 migrates such a store before it is read.
 
   Rejected besides: **one Dibber for every arena in lockstep** (a Dibber release becomes a
   fleet-wide deploy, and one arena's schema could block the rest) and **Baton installing or
