@@ -58,15 +58,16 @@ describe('the CLI lines the read-only screens name', () => {
   });
 
   it('the policy lines are the CLI’s own verbs and flags', () => {
-    expect(cli).toContain("'baton owner policy show|diff|log|set|apply|floor add|floor remove'");
+    expect(cli).toContain("'baton owner policy show|diff|log|set|apply|floor add|floor remove|floor legacy-remove'");
     for (const id of ['policySet', 'policyApply', 'policyFloorAdd'] as const) {
       expect(COMMANDS[id].line.startsWith('baton owner policy ')).toBe(true);
       expect(COMMANDS[id].argv).toBeNull();
     }
-    // `--base` and `--guarantees` are the flags `policy set|apply` and `policy floor add` parse.
+    // Both policy replacement and a floor change require the version read by the operator.
     expect(cli).toMatch(/parseArgs\(rest, \['dry-run'\], \['base', 'identity', 'url'\], 2\)/);
-    expect(cli).toMatch(/\['guarantees', 'remove-by', 'identity', 'url'\]/);
+    expect(cli).toMatch(/parseArgs\(rest\.slice\(1\), removing \? \['yes'\] : \[\], \['base'\], 2\)/);
     expect(flagsOf(COMMANDS.policySet.line)).toEqual(['--base']);
-    expect(flagsOf(COMMANDS.policyFloorAdd.line)).toEqual(['--guarantees']);
+    expect(flagsOf(COMMANDS.policyApply.line)).toEqual(['--base']);
+    expect(COMMANDS.policyFloorAdd.line).toBe('baton owner policy floor add <repository> <guarantee> --base <version>');
   });
 });

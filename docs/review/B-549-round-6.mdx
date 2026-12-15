@@ -1,0 +1,18 @@
+---
+title: B-549 review round 6
+description: Restore the withdrawal barrier before replaying a saved blocked end.
+---
+
+[Round 6](https://github.com/immediately-run/baton/pull/796#pullrequestreview-6325570779)
+reviewed `d8e9f9a0b6e3821646db4295e72116565497ea68`. Verdict:
+[changes](https://github.com/immediately-run/baton/pull/796#issuecomment-7689601788).
+
+- [Blocking: Restart replay bypasses the withdrawal barrier](https://github.com/immediately-run/baton/pull/796#discussion_r4909033692).
+  Fixed: persist the withdrawal with the kept claim's end, restore it before the boot heartbeat,
+  and replay the end only after a heartbeat carrying the withdrawal succeeds. S-BTN-20 drops the
+  original end, restarts after recovery, and checks that runner B can claim on the same snapshot
+  without an attempt charged to A. It also covers a failed heartbeat and a failed end during replay.
+- Legacy provider-end retirement was already closed as a B-549 finding. The
+  [owner's disposition](https://github.com/immediately-run/baton/pull/796#issuecomment-7674763617)
+  keeps both inputs accepted and assigns retirement to [B-601](../../tickets/B-601.mdx) after
+  the R-BTN-197 notice window. The staged regression and persisted end reasons are unchanged.

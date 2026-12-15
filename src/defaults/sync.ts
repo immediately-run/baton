@@ -11,8 +11,8 @@ import { syncOnce } from '../shared/batonSync.mjs';
 import { backoffMs, fixedBackoff } from '../shared/backoff.mjs';
 import { DEFAULT_URL } from '../client/config.mjs';
 import { API_KEY, signingKey } from '../client/sign.mjs';
-import { DEFAULT_BRANCH_PATTERN, REVIEW_DEFAULTS_PATH, readReviewDefault, isReviewRound, matchPatterns, sameRepo as sameRepoName, ticketOwns, type BatonRecord, type PrFact, type StationsResult } from './course-pr';
-import { readHomePrCommits } from './pr-markers';
+import { DEFAULT_BRANCH_PATTERN, isReviewRound, matchPatterns, sameRepo as sameRepoName, ticketOwns, type BatonRecord, type PrFact, type StationsResult } from './course-pr';
+import { defaultRedWait, readHomePrCommits, verifiedMarkers, type RecordedLeg } from './pr-markers';
 import { parseSource, unpinnedWarning } from './course-source';
 import { verificationCause } from './verification-cause';
 import { WORK_CLOSES_MAX, type BoardPayload } from '../core/board';
@@ -46,6 +46,7 @@ import { OVERRIDE_SUFFIX } from './stub-config';
  *  migrate-markers` does, once, and deletes it. */
 import { hostOf } from './forges/remote';
 import { git, gitText } from './git.mjs';
+import { gitAnswer, gitAnswerPaths, GIT_ANSWER_PREFIX } from './git-answer';
 import { attestEvidence, type EvidenceAttestation, type EvidencePorts, type UnconfirmedEnd } from './evidence';
 import { outputAttestation, postAttestationParts, syncAttestations } from './output-evidence';
 import { MAX_SIGNED_BODY } from '../core/auth';
@@ -151,7 +152,7 @@ function stationsResult(value: unknown, from: string): StationsResult {
 /** What one reading of the repository posts (§7.1): every field but the protocol's own. */
 interface Board {
   payload: { capability_types?: BatonJson['capability_types']; registry: Record<string, unknown>[]; tickets: TicketsResult['tickets']; closed: TicketsResult['closed']; stations: StationsResult['stations']; markers: StationsResult['markers']; course_data: Record<string, unknown>;
-    attestations?: ReturnType<typeof outsideAttestations>;
+    attestations?: PostedAttestation[];
     /** B-183 (§4.4): the ticket source's declaration. */
     source: { kind: 'markdown' | 'custom'; versions?: 'pinned' | 'current'; cli: string; baton_closure: boolean }; }
   outputEvidence: PostedAttestation[];
@@ -187,16 +188,18 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   let result: TicketsResult;
   let sourceKind: 'markdown' | 'custom' = 'markdown';
   let markdownWaits = true;
+  let markdownAnswers = true;
   let reportUnranked = true;
   let sourceVersions: 'pinned' | 'current' | null = 'pinned';
   const own = join(root, '.baton', 'tickets.mjs');
   const closingPaths = new Map<string, string>();
   const ctx = { root, settings, ...(record?.versions != null ? { versions: record.versions } : {}) };
   if (existsSync(own)) {
-    const mod = (await import(`${pathToFileURL(own).href}?at=${gitText(root, 'rev-parse', 'HEAD')}`)) as { default?: { tickets?: (ctx: unknown) => Promise<TicketsResult>; versions?: unknown; read?: unknown; reportUnranked?: unknown; markdownWaits?: unknown; dibberStore?: unknown } };
+    const mod = (await import(`${pathToFileURL(own).href}?at=${at}`)) as { default?: { tickets?: (ctx: unknown) => Promise<TicketsResult>; versions?: unknown; read?: unknown; reportUnranked?: unknown; markdownWaits?: unknown; markdownAnswers?: unknown; dibberStore?: unknown } };
     if (typeof mod.default?.tickets !== 'function') throw new Error('.baton/tickets.mjs default-exports no tickets(ctx)');
     sourceKind = 'custom';
     markdownWaits = mod.default.markdownWaits === true;
+    markdownAnswers = mod.default.markdownAnswers === true && mod.default.versions === 'pinned';
     reportUnranked = mod.default.reportUnranked === true;
     const declared = mod.default.versions;
     if (declared !== undefined && declared !== null) {
@@ -217,7 +220,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     const markdown = ticketsMarkdown(readItems(root, settings.items), settings, (id, path) => {
       if (record?.versions && Object.hasOwn(record.versions, id)) closingPaths.set(id, path);
     });
-    result = await observeMarkdownNeeds(stampMarkdownVersions(root, markdown, settings.items));
+    result = await observeMarkdownNeeds(stampMarkdownVersions(root, markdown, settings.items, at));
   }
   const closedIds = new Set(result.closed.map((c) => c.id));
   if (reportUnranked) for (const t of result.tickets) {
@@ -286,13 +289,6 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     const raw = JSON.parse(graphFile.read().toString('utf8'));
     rejectRetiredCourseFields(raw, courseFile);
     const { graph, settings } = splitCourseFile(raw as CourseGraph);
-    // B-395: local create-pr takes the review fallback from the same snapshot as its graph.
-    if (c.id === 'create-pr' && graph.legs?.review && graph.legs.review.max_runs == null) {
-      if (!gitText(root, 'ls-tree', '--name-only', at, '--', REVIEW_DEFAULTS_PATH)) {
-        throw new Error(`${courseFile} omits legs.review.max_runs and ${REVIEW_DEFAULTS_PATH} is missing at ${at} — commit an explicit review limit or the fallback file`);
-      }
-      graph.legs.review.max_runs = readReviewDefault(gitRaw(root, 'show', `${at}:${REVIEW_DEFAULTS_PATH}`));
-    }
     graphs.set(c.id, graph);
     courses.push({ ...c, ...effectiveCourseSettings(settings, c) });
   }
@@ -384,8 +380,10 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   }
 
   const mentionSince = outside ? args.backfillMentions ?? outside.head_accepted_at : null;
+  let homeChecks: ((head: string) => Promise<(string | null)[]>) | undefined;
   const facts: PrFact[] = args.factsFile ? (JSON.parse(readFileSync(args.factsFile, 'utf8')) as PrFact[]) : readsPrs ? await readForgeFacts(root, log, owns, [...siblings.values()], {
     ...record, home: forgeHome, outside, mentionSince,
+    homeChecks: (read) => { homeChecks = read; },
   }) : [];
   const commits: MentionCommit[] = [];
   if (outside && mentionSince != null) {
@@ -408,6 +406,24 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
       log(`baton: ${f.head}'s commits could not be read from git (${e instanceof Error ? e.message.split('\n')[0] : String(e)}) — its gate reads as open`);
     }
   }
+  const journals = new Map<string, RecordedLeg[]>();
+  if (homeChecks) for (const run of record?.legs ?? []) {
+    if (!live.has(run.ticket)) continue;
+    const journal = journals.get(run.ticket);
+    if (journal) journal.push(run);
+    else journals.set(run.ticket, [run]);
+  }
+  const needsDefaultChecks = homeChecks && facts.some((f) => {
+    const commits = f.commits;
+    if (!commits?.length || f.state !== 'open' || f.repository == null || repository == null || !sameRepoName(f.repository, repository)) return false;
+    return owners.some(({ patterns, tickets }) => tickets.some((t) => {
+      const journal = journals.get(t.id);
+      if (!journal || !ticketOwns(t, f, patterns, repository)) return false;
+      const waiting = defaultRedWait(commits, verifiedMarkers(commits, t.id, journal), journal);
+      return waiting?.unchanged && waiting.marker.base !== at;
+    }));
+  });
+  const defaultChecks = needsDefaultChecks ? await homeChecks?.(at) : undefined;
 
   // Each course's stations, markers and course data: its own sync.mjs, else its standard
   // course's default (courses.ts). The function sees its own course's tickets alone.
@@ -415,13 +431,34 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   const markers: StationsResult['markers'] = [];
   const courseData: Record<string, unknown> = {};
   const registry: Record<string, unknown>[] = [];
-  const arena = parseCapabilityTypes(batonJson.capability_types === undefined ? {} : batonJson.capability_types);
-  if (arena.violations.length) throw new Error(`.baton/baton.json: ${arena.violations[0].path}: ${arena.violations[0].message}`);
+  const arena = batonJson.capability_types === undefined ? undefined : parseCapabilityTypes(batonJson.capability_types);
+  if (arena?.violations.length) throw new Error(`.baton/baton.json: ${arena.violations[0].path}: ${arena.violations[0].message}`);
   const scopedDependencies = new Set<string>();
-  const attestations: ReturnType<typeof outsideAttestations> = closingWork;
+  const attestations: PostedAttestation[] = closingWork;
+  const answerPaths = markdownAnswers ? gitAnswerPaths(root, at, settings.items ?? 'tickets') : null;
+  if (answerPaths) for (const t of result.tickets) {
+    // Explicit Git answers are evidence, not the legacy scalar course answer. Never use a
+    // worktree edit to introduce or suppress evidence at the posted snapshot.
+    if (typeof t.course?.answer === 'string' && t.course.answer.startsWith(GIT_ANSWER_PREFIX)) delete t.course.answer;
+    if (!t.path || !answerPaths.has(t.path) || closedIds.has(t.id)) continue;
+    try {
+      const blob = gitRaw(root, 'cat-file', 'blob', `${at}:${t.path}`);
+      const fm = parseFrontmatter(blob);
+      if (fm?.id !== t.id) continue;
+      const attestation = gitAnswer(root, at, t.id, t.path, blob, fm.answer);
+      if (attestation) attestations.push(attestation);
+    } catch (error) {
+      log(`${t.path}: ${(error as Error).message}`);
+    }
+  }
   for (const c of courses) {
     const src = sources.get(c.id);
     const course = graphs.get(c.id)!;
+    // A home can replace the graph entirely under the same id; with no review leg it has no cap.
+    if (c.id === 'create-pr' && course.legs?.review && course.legs.review.max_runs == null) {
+      const path = c.source ? `.baton/courses/${parseSource(c.source).course}/course.json from ${c.source}` : `${coursePath(c.id)}/course.json at ${at}`;
+      throw new Error(`${path} omits legs.review.max_runs — commit an explicit review limit`);
+    }
     const tickets = result.tickets.filter((t) => t.course_id === c.id);
     // Outside coordinated stores, a custom source can opt into Markdown waits without changing depends_on.
     const startLeg = sourceKind === 'markdown' || settings.batonClosure ? course.start_leg : undefined;
@@ -434,7 +471,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
       ];
     }
     const branchPatterns = [c.branch_pattern ?? DEFAULT_BRANCH_PATTERN, ...(c.previous_branch_pattern ? [c.previous_branch_pattern] : [])];
-    const fnCtx = { ...ctx, course: c.id, repository, defaultHead: at, tickets, closed: closedIds, done: doneIds, facts, branchPatterns, graph: course, ...(record ? { baton: record } : {}), positions: outside?.positions };
+    const fnCtx = { ...ctx, course: c.id, repository, defaultHead: at, defaultChecks, tickets, closed: closedIds, done: doneIds, facts, branchPatterns, graph: course, ...(record ? { baton: record } : {}), positions: outside?.positions };
     const files = ownFiles.get(c.id);
     const standard = src ? src.standard : builtIn(c.id);
     let fn: StationFn;
@@ -525,8 +562,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
         baton_closure: batonClosure },
       // R-BTN-139: station functions report observations, not forge authorship. None of
       // their raw markers may be promoted to a std:git.output attestation here.
-      registry, capability_types: arena.definitions,
-      tickets: result.tickets.map((t) => scopedDependencies.has(t.course_id) ? { ...t, depends_on: [] } : t),
+      registry, ...(arena ? { capability_types: arena.definitions } : {}), tickets: result.tickets.map((t) => scopedDependencies.has(t.course_id) ? { ...t, depends_on: [] } : t),
       closed: result.closed, stations, markers, course_data: courseData, ...controlField,
       ...(Object.keys(courseSources).length ? { course_sources: courseSources } : {}),
       ...(attestations.length ? { attestations } : {}),
@@ -807,18 +843,28 @@ export async function syncMain(args: SyncArgs): Promise<number> {
   }
 }
 
+/** S-BTN-435 / R-BTN-56: HTTP uses a parsed URL, but the verifier matches the audience verbatim. */
+export function resolveSyncOrigin(root: string, override?: string): { audience: string; explicit: boolean } {
+  const configured = override ?? (JSON.parse(readFileSync(join(root, '.baton', 'baton.json'), 'utf8')) as BatonJson).baton_url ?? DEFAULT_URL;
+  // Check the raw shape before parsing can erase credentials or normalize a path to '/'.
+  if (typeof configured !== 'string' || !/^https?:\/\/[^/\\@?#\s\x00-\x1f\x7f]+\/?$/i.test(configured) || !URL.canParse(configured)) {
+    throw new Error('Baton sync needs an HTTP(S) origin in --url, BATON_URL or .baton/baton.json baton_url');
+  }
+  return { audience: configured.replace(/\/$/, ''), explicit: override !== undefined };
+}
+
 async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promise<number> {
   const log = args.log ?? ((l: string) => process.stdout.write(`${l}\n`));
   const root = args.root;
   const batonJsonPath = join(root, '.baton', 'baton.json');
   if (!existsSync(batonJsonPath)) throw new Error(`${root} has no .baton/baton.json — run \`baton repo init\` first`);
-  const url = args.url ?? (JSON.parse(readFileSync(batonJsonPath, 'utf8')) as BatonJson).baton_url ?? DEFAULT_URL;
-  const syncKey = args.auth ? undefined : args.syncKey;
-  const auth = args.auth ?? (syncKey ? syncKeyAuth(syncKey) : bearerAuth(args.token ?? process.env.BATON_SYNC_TOKEN ?? (await actionsToken(url))));
+  const origin = resolveSyncOrigin(root, args.url);
+  const syncKey = args.auth ? undefined : args.syncKey ?? (process.env[SYNC_KEY_ENV] || undefined);
+  const auth = args.auth ?? await resolveSyncAuth(origin, { syncKey, token: args.token });
   // R-BTN-197 (B-254): the sync is a client of the API in its own right (the rule lists a
   // person's command, a runner and a sync), so its calls say their version and its warning
   // names it a sync, never a runner.
-  const api = new BatonApi({ url, transport: args.transport ?? ((req) => fetch(req)), auth, kind: 'sync' }, log);
+  const api = new BatonApi({ url: origin.audience, transport: args.transport ?? ((req) => fetch(req)), auth, kind: 'sync' }, log);
   let board: Board | null = null;
   let record: BatonRecord | undefined;
   // R-BTN-10 (§4.3): the unconfirmed ends that named evidence, as the observation listed them, and
@@ -943,13 +989,25 @@ async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promis
   return outcome === 'advanced' || outcome === 'confirmed' || outcome === 'held' ? 0 : 1;
 }
 
+/** Resolve the sync credential without requesting an observation or posting a snapshot. */
+export async function resolveSyncAuth(origin: ReturnType<typeof resolveSyncOrigin>, { syncKey, token }: Pick<SyncArgs, 'syncKey' | 'token'> = {},
+  env = process.env, fetchImpl = fetch): Promise<Auth> {
+  const file = syncKey ?? (env[SYNC_KEY_ENV] || undefined);
+  if (file) return syncKeyAuth(file);
+  const bearer = token ?? env.BATON_SYNC_TOKEN;
+  if (bearer && !origin.explicit) throw new Error('A sync bearer requires a trusted origin in --url or BATON_URL');
+  return bearerAuth(bearer ?? await actionsToken(origin.audience, env, fetchImpl));
+}
+
 /** This workflow run's GitHub Actions OIDC token for Baton (R-BTN-15), audience Baton's origin
  * (R-BTN-56); null outside Actions. The workflow grants `id-token: write`. */
-async function actionsToken(audience: string): Promise<string | null> {
-  const url = process.env.ACTIONS_ID_TOKEN_REQUEST_URL;
-  const bearer = process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
+async function actionsToken(audience: string, env: NodeJS.ProcessEnv, fetchImpl: typeof fetch): Promise<string | null> {
+  const url = env.ACTIONS_ID_TOKEN_REQUEST_URL;
+  const bearer = env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
   if (!url || !bearer) return null;
-  const res = await fetch(`${url}&audience=${encodeURIComponent(audience)}`, { headers: { Authorization: `Bearer ${bearer}` }, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+  const endpoint = new URL(url);
+  endpoint.searchParams.set('audience', audience);
+  const res = await fetchImpl(endpoint, { headers: { Authorization: `Bearer ${bearer}` }, redirect: 'manual', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
   if (!res.ok) throw new Error(`the Actions OIDC token request answered ${res.status}`);
   return ((await res.json()) as { value: string }).value;
 }

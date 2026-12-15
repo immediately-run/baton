@@ -1,15 +1,14 @@
 import { splitCourseFile } from '../../src/defaults/repo-source';
 // S-BTN-309 work done outside Baton (BATON_SPEC §15): the sync finds, and core places.
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { join } from 'node:path';
 import { HOST, call as hostCall } from '#host';
 import homeCreatePr from '../../.baton/courses/create-pr/course.json';
 import { INFERS, ORIGIN, course, Git, cutover, rows, claimItem, claimRow, register, advance, endClaim, withCore, seedClaim, seedSyncJournal, setClock, seedRepositoryPolicyIn, setRepositoryRetry, evidenceFound, recommended, placed, syncCall, syncToken, observe, keyCall, putRunnerGrant, SSH_KEYS, tick } from '../helpers';
 import { GitRepo } from '../lib/gitRepo';
 import { makeKey } from '../lib/sshKeys';
-import { CREATE_PR_CAPABILITY_TYPES, CREATE_PR_COURSE, CREATE_SPEC_COURSE, REVIEW_PR_COURSE, stationsPr, stationsReviewPr, type PrFact } from '../../src/defaults/course-pr';
+import { CREATE_PR_COURSE, CREATE_SPEC_COURSE, REVIEW_PR_COURSE, stationsPr, stationsReviewPr, type PrFact } from '../../src/defaults/course-pr';
 import { graphOf } from '../../src/core/graph';
-import { parseCapabilityTypes } from '../../src/core/capabilityTypes';
 import { validateCourse } from '../../src/core/course';
 import { outsideWorkRecord } from '../../src/core/sync';
 import { outsideAttestations, type OutsideRecord, type MentionCommit } from '../../src/defaults/outside-work';
@@ -35,7 +34,6 @@ const facts166 = [158, 159, 163, 164].map((n) => pr(n, { title: `Deliver B-166, 
 const placement = () => rows<{ station: string; next_leg: string | null }>('SELECT station, next_leg FROM ticket_stations WHERE ticket_id = ?', 'docs:B-166');
 const setup = async (graph = CREATE_PR_COURSE as object) => {
   const git = new Git();
-  git.capabilityTypes = CREATE_PR_CAPABILITY_TYPES;
   const { start, startLeg, legs } = graphOf(graph);
   git.registry = [course(3, 2, { course: graph })];
   expect(await git.add('B-166', {}, placed(start, [], [[startLeg, 'ready']])).post()).toMatchObject({ status: 200 });
@@ -171,7 +169,7 @@ it('B-442: a differently named leg may suspend on its declared dependency output
     start: 'planned', start_leg: 'build', end: ['shipped'], stations: { planned: {}, shipped: {} },
     legs: { build: { from: ['planned'], to: ['shipped'], suspend_output: { name: 'missing-input', schema: 'std:ticket-dependency@1' } } },
   };
-  expect(validateCourse(graph, parseCapabilityTypes(CREATE_PR_CAPABILITY_TYPES))).toEqual([]);
+  expect(validateCourse(graph)).toEqual([]);
   const { git, start, verdict, answer } = await startDependencyCheck(graph, 'missing-input');
   expect(await verdict((await start()).claim_id)).toMatchObject({ status: 200 });
   expect(await placement()).toEqual([{ station: 'planned', next_leg: 'build' }]);
@@ -382,7 +380,7 @@ it.each(['fix', 'review', 'park', 'clean merge', 'push', 'red', 'sibling', 'red 
   });
 
 it('validates the standard graphs and rejects a fact or reconcile as start or next', () => {
-  for (const graph of [CREATE_PR_COURSE, CREATE_SPEC_COURSE, REVIEW_PR_COURSE]) expect(validateCourse(graph, parseCapabilityTypes(CREATE_PR_CAPABILITY_TYPES))).toEqual([]);
+  for (const graph of [CREATE_PR_COURSE, CREATE_SPEC_COURSE, REVIEW_PR_COURSE]) expect(validateCourse(graph)).toEqual([]);
   expect(validateCourse({ ...CREATE_PR_COURSE, start_leg: 'opened-by-hand' })).not.toEqual([]);
   expect(validateCourse({ ...CREATE_PR_COURSE, start_leg: 'reconcile' })).not.toEqual([]);
   type MutableLeg = { to?: unknown; max_runs?: number };
@@ -420,7 +418,7 @@ it.each(['unchanged verified no change', 'delivered abcdef0 tests passed'])('que
   const id = claim.json.claim_id;
   expect((await advance('vm-a', runner.secret, id, { leg: 'reconcile' })).status).toBe(200);
   const run: PrExec = (_cmd, args) => args[0] === 'rev-parse' ? 'abcdef0'.padEnd(40, 'a') : '';
-  const result = reconcileAnswer(answer, { checkout: '.', ticket: { id: 'B-166' }, ticketText: null, from: 'filed', displaced: 'implement', to: CREATE_PR_COURSE.legs.reconcile.reconciles.to, branch: 'main' }, run);
+  const result = await reconcileAnswer(answer, { checkout: '.', ticket: { id: 'B-166' }, ticketText: null, from: 'filed', displaced: 'implement', to: CREATE_PR_COURSE.legs.reconcile.reconciles.to, branch: 'main' }, run);
   expect(await endClaim('vm-a', runner.secret, id, { ...result, end_reason: 'done' })).toMatchObject({ status: 200 });
   expect(await placement()).toEqual([{ station: result.reached, next_leg: result.next }]);
   expect(await withCore((core) => core.outsideWork.evidence('docs:B-166'))).toEqual([]);
@@ -590,7 +588,6 @@ it('restores and offers the displaced leg after repeated pre-start reconcile fai
 it.each(['closed', 'closed after approval', 'rounds spent'] as const)('queues conclude from the new review-pr station function when %s', async (when) => {
   const graph = REVIEW_PR_COURSE;
   const git = new Git();
-  git.capabilityTypes = CREATE_PR_CAPABILITY_TYPES;
   git.registry = [course(3, 2, { course: graph })];
   const ticket = { id: 'B-166', repos: [], course: { prs: ['https://github.com/org/repo/pull/1'] }, depends_on: [], blocked_by: [] } as unknown as SourceTicket;
   const stations = (extra: Partial<PrFact>) => stationsReviewPr({ tickets: [ticket], facts: [pr(1, extra)], closed: new Set(), repository: 'org/repo', graph }).stations['B-166'];
@@ -735,7 +732,7 @@ it.each(['oversized list', 'oversized envelope'])('accepts a signed outside-work
 it.skipIf(HOST !== 'local')('posts a CI bearer board larger than the signed body limit without attestation parts', async () => {
   const repo = new GitRepo('baton-309-ci-');
   try {
-    repo.write('.baton/baton.json', JSON.stringify({ courses: [{ id: 'create-pr', version: 3 }], capability_types: CREATE_PR_CAPABILITY_TYPES }));
+    repo.write('.baton/baton.json', JSON.stringify({ courses: [{ id: 'create-pr', version: 3 }] }));
     repo.write('.baton/courses/create-pr/course.json', JSON.stringify(CREATE_PR_COURSE));
     repo.write('.baton/tickets.mjs', `export default { tickets: () => ({ closed: [], tickets: Array.from({ length: 800 }, (_, n) => ({
       id: 'B-' + n, path: 'tickets/B-' + n + '.mdx', course_id: 'create-pr', title: '\\u754c'.repeat(480),
@@ -864,7 +861,16 @@ it('stores a new fact ref as evidence when the fact leg has no runs left', async
   expect(await withCore((core) => core.outsideWork.evidence('docs:B-166'))).toEqual([{ ref: review(3).ref, kind: 'fact' }]);
 });
 
-it('checks all mapped repositories before accepting at merged', () => {
+function reconciliationCliFixture() {
+  vi.stubEnv('GH_TOKEN', undefined);
+  vi.stubEnv('GITHUB_TOKEN', undefined);
+  vi.stubEnv('BATON_GITHUB_API_URL', undefined);
+  vi.stubEnv('BATON_GITHUB_TOKEN_FILE', undefined);
+  return () => { vi.unstubAllEnvs(); };
+}
+
+it('checks all mapped repositories before accepting at merged', async ({ onTestFinished }) => {
+  onTestFinished(reconciliationCliFixture());
   const ask = { checkout: '.', ticket: { id: 'B-166' }, ticketText: null, from: 'filed', displaced: 'implement',
     repositories: ['org/sibling'], branchPatterns: ['work/{ticket}'], to: { merged: null }, branch: 'main' };
   const mapped = (state: 'closed' | 'open', merged: boolean, headRepo = 11) => ({ number: 1, head: { ref: 'work/B-166', repo: { id: headRepo } }, base: { ref: 'main', repo: { id: 11 } }, state,
@@ -877,17 +883,18 @@ it('checks all mapped repositories before accepting at merged', () => {
     return JSON.stringify({ default_branch: 'main' });
   };
   const answer = `at merged ${pr(1).url}`;
-  expect(() => reconcileAnswer(answer, ask, run)).toThrow(/not all mapped repositories/);
+  await expect(reconcileAnswer(answer, ask, run)).rejects.toThrow(/not all mapped repositories/);
   sibling = [];
-  expect(() => reconcileAnswer(answer, ask, run)).toThrow(/not all mapped repositories/);
+  await expect(reconcileAnswer(answer, ask, run)).rejects.toThrow(/not all mapped repositories/);
   sibling = [mapped('closed', true, 12)];
-  expect(() => reconcileAnswer(answer, ask, run)).toThrow(/not all mapped repositories/);
-  expect(reconcileAnswer(answer, { ...ask, ticketText: '---\nprs: [https://github.com/org/sibling/pull/1]\n---\n' }, run)).toMatchObject({ reached: 'merged' });
+  await expect(reconcileAnswer(answer, ask, run)).rejects.toThrow(/not all mapped repositories/);
+  await expect(reconcileAnswer(answer, { ...ask, ticketText: '---\nprs: [https://github.com/org/sibling/pull/1]\n---\n' }, run)).resolves.toMatchObject({ reached: 'merged' });
   sibling = [mapped('closed', true)];
-  expect(reconcileAnswer(answer, ask, run)).toMatchObject({ reached: 'merged', next: null });
+  await expect(reconcileAnswer(answer, ask, run)).resolves.toMatchObject({ reached: 'merged', next: null });
 });
 
-it('rejects a superseded reconcile verdict even when it names the current head', () => {
+it('rejects a superseded reconcile verdict even when it names the current head', async ({ onTestFinished }) => {
+  onTestFinished(reconciliationCliFixture());
   const ask = { checkout: '.', ticket: { id: 'B-166' }, ticketText: null, from: 'pr-open', displaced: 'review',
     branchPatterns: ['work/{ticket}'], to: { reviewed: 'merge' }, branch: 'main' };
   const review = (id: number, state: string) => ({ user: { login: 'reviewer' }, state, submitted_at: `2026-11-${id}T00:00:00Z`,
@@ -909,10 +916,10 @@ it('rejects a superseded reconcile verdict even when it names the current head',
   };
   const answer = `at reviewed ${reviews[0].html_url}`;
   reviews.push(textReview);
-  expect(reconcileAnswer(answer, ask, run)).toMatchObject({ reached: 'reviewed', next: 'merge' });
+  await expect(reconcileAnswer(answer, ask, run)).resolves.toMatchObject({ reached: 'reviewed', next: 'merge' });
   comments.push({ ...comment, updated_at: created_at });
-  expect(() => reconcileAnswer(answer, ask, run)).toThrow(/not the latest qualifying verdict/);
+  await expect(reconcileAnswer(answer, ask, run)).rejects.toThrow(/not the latest qualifying verdict/);
   comments.pop();
   reviews.push(review(21, 'CHANGES_REQUESTED'));
-  expect(() => reconcileAnswer(answer, ask, run)).toThrow(/not the latest qualifying verdict/);
+  await expect(reconcileAnswer(answer, ask, run)).rejects.toThrow(/not the latest qualifying verdict/);
 });

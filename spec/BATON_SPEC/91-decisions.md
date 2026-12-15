@@ -36,12 +36,12 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose to leave reviewer-independence seats and tags as cooperative checks (R-BTN-60, R-BTN-66).
 - Chose a Cloudflare Durable Object over SQLite on a home server (§2).
 - Chose one codebase with Cloudflare in production and a Node host for development and self-hosting over separate implementations (R-BTN-55, R-BTN-56).
-- Chose the ticket source as the home of a ticket's content and closure, git as the home of the work's evidence, and Baton as the one authority on the lease, positions, attestations and owner state; in a Dibber store that names Baton as its coordinator, Baton's end station closes the ticket and the file stays where it is, the store writing only a withdrawal (R-BTN-74, R-BTN-33, R-BTN-35, R-BTN-39).
+- Chose Baton as the source of truth, the ticket source as where a ticket's content and closure are changed and git as the home of the work's evidence, a newer change there updating Baton at the next sync, and no snapshot overwriting the lease, positions, attestations or owner state, which a sync reaches only through Baton's own rules; in a Dibber store that names Baton as its coordinator, Baton's end station closes the ticket and the file stays where it is, the store writing only a withdrawal (R-BTN-74, R-BTN-33, R-BTN-35, R-BTN-39).
 - Chose a ticket that is a course of legs and can suspend at a station over one lease for its whole life (R-BTN-39).
 - Chose legs stateless at their boundaries over a lease per leg with affinity (R-BTN-44).
-- Chose a claim that goes stale only when git takes the ticket away over "stale when the leg is no longer ready" (R-BTN-35).
+- Chose a claim that goes stale only when the ticket source withdraws the ticket over "stale when the leg is no longer ready" (R-BTN-35).
 - Chose commit ancestry and Baton's own observation numbers over commit timestamps to order snapshots (R-BTN-10, R-BTN-62).
-- Chose to log every disagreement with git and adopt git's value; what Baton owns is never in a discrepancy (R-BTN-85, R-BTN-39).
+- Chose to log every disagreement with git, taking the snapshot's value only for a fact the ticket source or git owns, and changing what Baton owns only by Baton's own rules (R-BTN-85, R-BTN-35, R-BTN-39).
 
 **Baton and courses**
 
@@ -155,7 +155,7 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose loopback binding by default for the local host, TLS being the operator's (R-BTN-158).
 - Chose GitLab Developer (30) as the role that can push (R-BTN-139).
 - Chose `pusher` as the one word for a forge author whose words count, `trusted` being the leg property's (R-BTN-139, R-BTN-182, R-BTN-192).
-- Chose a Quint model checked on the author's machine and against every scenario's trace over hosted CI or tests alone (R-BTN-68).
+- Chose scenarios, real-core property tests, fake-forge course tests and contract checks over a checked model. New concurrency protocols start with a design-time model that is never a gate (R-BTN-68).
 - Chose driven, fake-clock integration scenarios in every behaviour change over unit tests alone (R-BTN-29–R-BTN-31).
 - Chose capabilities matched by name, a leg requiring capability needs and a runner's host resolving its keys, tools, models and machine to the needs it declares, over a capability ontology and route choices evaluated in core (R-BTN-174, R-BTN-98).
 - Chose a capacity on a capability, its seats stored when a leg starts, over seats on resource instances and a `host` resource scope (R-BTN-178, R-BTN-121).
@@ -207,3 +207,7 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose a brief of pointers at the claim's `snapshot_sha`, which the person's client reads, over Baton reading the leg's instructions from git (R-BTN-372).
 - Chose to end a session claim in the call that delivers a release or a stop, over waiting for an acknowledgement no process sends (R-BTN-372).
 - Chose to have a dependency target take its waiting tickets' expedite and rank, an inherited expedite sharing rule 2's lane after an owner's own, kept in a table of its own, and a wait reach Needs you only through the nearest ticket stuck for its own reason, over a person asked about each wait; on B-564's person leg for the dependency question, not on the retired dependency suspension (R-BTN-163, R-BTN-370).
+- Chose one Dibber pin per arena, an exact version in `.dibber/config.json` that Dibber, Baton's legs and the arena's own checks read, `.baton/baton.json`'s kept as Baton's fallback, over a pin in `.baton/baton.json` alone or a version range (R-BTN-74).
+- Chose a Dibber floor and recommendation stated on every response, enforced at a coordinator `next` and by an arena-wide claim gate on the arena's pin, with `min` raised only once every arena's pin meets it, over warnings only, ending each leg, or one Dibber for every arena in lockstep (R-BTN-376).
+- Chose a numbered coordinator protocol, the old numbers served while the floor admits a Dibber that speaks only them, over deriving the answer's form from the Dibber's version (R-BTN-199).
+- Chose to fail a sync whose store names another major Dibber spec than its reader, and to post a newer minor with an arena notice, over warning on both or failing on both (R-BTN-74, R-BTN-376).

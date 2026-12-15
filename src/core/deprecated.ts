@@ -51,6 +51,11 @@ export class Deprecated {
                     ON CONFLICT (field, actor, day) DO UPDATE SET seen_at = excluded.seen_at`, field, actor, day, now);
   }
 
+  /** A purged arena can be registered and seen again on the same day. */
+  forgetSighting(now: number, actor: string, field: string) {
+    this.logged.delete(`${field}\u0000${actor}\u0000${Math.floor(now / DAY_MS)}`);
+  }
+
   /** Log that `actor` posted `field` (its wire name, `<owner>.<field>` for a nested one) and that
    *  Baton read it as absent. `what` names where — a heartbeat, a board post, the route — for the
    *  event's detail. */

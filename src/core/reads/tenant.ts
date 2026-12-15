@@ -145,11 +145,11 @@ function instanceOverview(cx: ReadCtx) {
     live_claims: cx.sql<{ n: number }>(`SELECT COUNT(*) AS n FROM claims WHERE status = 'active'`)[0]?.n ?? 0,
     frozen_at: cx.core.ownerState.frozenAt(),
     sealed_at: cx.core.ownerState.sealedAt(),
-    needs_you: {
+    diagnostics: {
       keys: keysNotice(cx.core),
-      ...cx.core.capacity.needsYou(figures),
+      ...cx.core.capacity.envelopeWarnings(figures),
       stale_clients: cx.core.runners.staleClients(cx.core.runners.runnersView(now), cx.core.instance.recommendedClient()),
-      stale_skills_no_course: (cx.core.claims.needsYou(now).stale_skills as Row[]).filter((r) => r.repository_id == null),
+      stale_skills_no_course: cx.core.claims.staleSkills(now).filter((r) => r.repository_id == null),
     },
     // What the ticket lists and no store holds: the store's size in bytes.
     not_built: { storage_bytes: 'B-202' },

@@ -1,0 +1,9 @@
+---
+title: B-504 review round 5
+description: Pusher lookup fix and upstream retirement of the stale pending scenario.
+---
+
+Reviewed `6ed49e3cc48cf00eb11fffdc56f496f6a284b28c` ([forge review](https://github.com/immediately-run/baton/pull/716#pullrequestreview-6337695886)). Verdict: [changes requested](https://github.com/immediately-run/baton/pull/716#issuecomment-7710687688).
+
+- [Blocking: pusher lookup still bypassed the configured route](https://github.com/immediately-run/baton/pull/716#discussion_r4918652190). Duplicate of the [round 4 finding](https://github.com/immediately-run/baton/pull/716#discussion_r4917888303), fixed in the same change.
+- [Blocking: check:spec saw S-BTN-20 as newly pending](https://github.com/immediately-run/baton/pull/716#discussion_r4918652201). The stub's merge `b69afce17` brought in `main` at `6e3c50d34`, including the upstream deletion of the pending entry in PR #796. No manual scenario edit was needed.

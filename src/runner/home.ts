@@ -1,9 +1,6 @@
 // home.ts — the home repository's git as the runner reads it (BATON_SPEC §6.13 trust, R-BTN-34):
-// the course file and the leg scripts come from the claim's `snapshot_sha`, never the working
-// tree (which may sit on a feature branch or carry a peer's edits). One bounded fetch when the
-// sha is missing; then `git show` reads blobs straight from the object store. Leg scripts are
-// extracted per claim into a scratch directory, so a course change between two claims needs no
-// restart and the fresh `import()` the wrapper does is of the snapshot's bytes.
+// the runner reads the course pin and the claim's snapshot from Git, never the working tree.
+// Leg scripts are extracted per claim into a scratch directory.
 import type { CourseSettings } from '../defaults/repo-source';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -19,6 +16,7 @@ import { parseSource } from '../defaults/course-source';
 import { dropCourseTree, writeCourseTree } from '../defaults/course-tree';
 import { inferForge } from '../defaults/forges';
 import { hostOf, slugOfUrl } from '../defaults/forges/remote';
+import { bridgeRestoredCreatePr } from './legacyLocalCourse';
 
 import { git, gitAsync } from '../defaults/git.mjs';
 import { parseSchemaId, type Resolve } from '../shared/schema.mjs';
@@ -51,6 +49,7 @@ export function homeScope(home: string, registeredPath?: unknown): string[] {
 export interface CourseLoad {
   course: string;
   sourced?: true;
+  sourceGraph?: unknown;
   sourceSettings?: CourseSettings;
   fetched?: Record<string, string>;
   graph: Graph;
@@ -61,6 +60,8 @@ export interface CourseLoad {
   outputSchema(leg: string, name: string): string | undefined;
   /** B-315 (R-BTN-134): a branch source's warning — unpinned, no trust check — for the log. */
   warning?: string;
+  /** Local course commit when it differs from the claim's ticket snapshot. */
+  pinnedHomeSha?: string;
 }
 
 /** The course id the home repository runs, from the snapshot's `.baton/baton.json`: the spec's
@@ -97,7 +98,7 @@ export function courseOf(home: string, sha: string, want?: string): string {
 }
 
 /** A file's bytes at `sha`, or null when the snapshot does not have it. */
-function readAt(home: string, sha: string, path: string): string | null {
+export function readAt(home: string, sha: string, path: string): string | null {
   try {
     return git(home, ['show', `${sha}:${path}`]);
   } catch {
@@ -160,7 +161,7 @@ export const CLONE_TIMEOUT_MS = 10 * 60_000;
  *  tree is then put at the claim's snapshot on `branch` (the default branch, as B-228 puts the
  *  home), forced and cleaned of untracked files: the clone is the runner's, and what an earlier
  *  claim left in it was that claim's to push. */
-export async function prepareClone(home: string, dir: string, sha: string, branch: string | null): Promise<void> {
+export async function prepareClone(home: string, dir: string, sha: string, branch: string | null, coursePin?: string): Promise<void> {
   if (!existsSync(join(dir, '.git'))) {
     rmSync(dir, { recursive: true, force: true });
     mkdirSync(dirname(dir), { recursive: true });
@@ -179,6 +180,15 @@ export async function prepareClone(home: string, dir: string, sha: string, branc
   } catch {
     // The snapshot is in the home's objects but on no ref there (a fetched FETCH_HEAD): by id.
     await gitAsync(dir, ['fetch', '-q', '--no-tags', home, sha], CLONE_TIMEOUT_MS);
+  }
+  if (coursePin) {
+    // The operator's pin need not be reachable from any of the refreshed refs.
+    try {
+      await gitAsync(dir, ['rev-parse', '--verify', '--quiet', `${coursePin}^{commit}`], CLONE_TIMEOUT_MS);
+    } catch {
+      await gitAsync(dir, ['fetch', '-q', '--no-tags', home, coursePin], CLONE_TIMEOUT_MS);
+    }
+    await gitAsync(dir, ['update-ref', 'refs/baton/home/course-pin', coursePin], CLONE_TIMEOUT_MS);
   }
   await gitAsync(dir, ['checkout', '-q', '-f', '-B', branch ?? 'baton-claim', sha], CLONE_TIMEOUT_MS);
   await gitAsync(dir, ['clean', '-fdq'], CLONE_TIMEOUT_MS);
@@ -203,22 +213,23 @@ function legacyLeg(path: string, bytes: Buffer, graph: string): Buffer {
 
 /** Load a claim's course from the snapshot: the graph, and every leg script the snapshot's
  * `legs/` holds, extracted to a scratch directory (deleted by the runner when the claim ends). */
-export async function loadCourse(home: string, sha: string, course: string, settingsSha = sha, resolution?: { branch: string; sha: string }): Promise<CourseLoad> {
-  const batonJson = courseSettings(home, settingsSha);
-  const source = batonJson?.courses?.find((c) => c.id === course)?.source;
-  if (resolution && courseSettings(home, sha)?.courses?.find((c) => c.id === course)?.source !== source) {
+export async function loadCourse(home: string, sha: string, course: string, settingsSha = sha, resolution?: { branch: string; sha: string }, pin?: string): Promise<CourseLoad> {
+  const source = courseSourceAt(home, pin ?? settingsSha, course);
+  if (resolution && !pin && courseSourceAt(home, sha, course) !== source) {
     throw new CourseSourceUnavailable('the verified course source differs from the snapshot selection');
   }
   if (source !== undefined) {
     const selected = parseSource(source);
+    if (pin && !selected.pinned) throw new CourseSourceUnavailable(`course ${course} has a branch source; pin the source to a commit (or use --follow-course-branch for development)`);
     if (!selected.pinned && resolution?.branch !== selected.ref) {
       throw new CourseSourceUnavailable(`course ${course} needs the snapshot resolution of branch ${selected.ref}`);
     }
-    if (selected.pinned && resolution) throw new CourseSourceUnavailable(`course ${course} is pinned but the snapshot names a branch`);
+    if (selected.pinned && resolution && !pin) throw new CourseSourceUnavailable(`course ${course} is pinned but the snapshot names a branch`);
     const cache = join(git(home, ['rev-parse', '--absolute-git-dir']).trim(), 'baton-sources');
     let warning: string | undefined;
-    const resolved = await resolveSource(course, source, cache, resolution?.sha, (line) => { warning = line; });
-    const graph = graphOf(JSON.parse(resolved.graph));
+    const resolved = await resolveSource(course, source, cache, selected.pinned ? undefined : resolution?.sha, (line) => { warning = line; });
+    const sourceGraph = JSON.parse(resolved.graph);
+    const graph = graphOf(sourceGraph);
     const scratch = mkdtempSync(join(tmpdir(), 'baton-legs-'));
     const scripts = new Map<string, string>();
     let fetched: CourseLoad['fetched'];
@@ -249,8 +260,9 @@ export async function loadCourse(home: string, sha: string, course: string, sett
         return file ? JSON.parse(file.read().toString('utf8')) : null;
       };
       // B-47: a leg's declared output schema, from the source's graph as from a home's.
-      const legs = (JSON.parse(resolved.graph) as { legs?: Record<string, { outputs?: Record<string, { schema: string }> }> }).legs ?? {};
-      return { course, sourced: true, sourceSettings: resolved.entry, fetched, graph, scripts, scratch, schema, ...(warning ? { warning } : {}),
+      const legs = (sourceGraph as { legs?: Record<string, { outputs?: Record<string, { schema: string }> }> }).legs ?? {};
+      return { course, sourced: true, sourceGraph, sourceSettings: resolved.entry, fetched, graph, scripts, scratch, schema,
+        ...(warning ? { warning } : {}), ...(pin ? { pinnedHomeSha: pin } : {}),
         outputSchema(leg, name) {
           const outputs = legs[leg]?.outputs;
           return outputs && Object.hasOwn(outputs, name) ? outputs[name].schema : undefined;
@@ -261,6 +273,7 @@ export async function loadCourse(home: string, sha: string, course: string, sett
       throw e;
     }
   }
+  sha = pin ?? sha;
   const file = readAt(home, sha, `.baton/courses/${course}/course.json`);
   if (file == null) throw new Error(`the snapshot ${sha.slice(0, 10)} has no .baton/courses/${course}/course.json`);
   const raw = JSON.parse(file) as { legs: Record<string, { outputs?: Record<string, { schema: string }> }> };
@@ -278,8 +291,17 @@ export async function loadCourse(home: string, sha: string, course: string, sett
     // A leg's script only: `<leg>.run.mjs` is a repository's override, which the script loads itself.
     if (!name.endsWith('.mjs') || name.endsWith('.run.mjs')) continue;
     const leg = name.split('/').pop()!.slice(0, -4);
-    const bytes = readAt(home, sha, `.baton/courses/${course}/legs/${name}`);
+    let bytes = readAt(home, sha, `.baton/courses/${course}/legs/${name}`);
     if (bytes == null) continue;
+    // Historical generated local stubs read both the graph and ticket through snapshot.sha.
+    // Keep the ticket SHA intact; only the known restored bundle can be adapted.
+    if (pin && /^\/\/ src\/defaults\/(?:stub-runtime|course-pr)\.ts$/m.test(bytes) && !bytes.includes('/*! @baton-course-pin-aware */')) {
+      bytes = course === 'create-pr' ? bridgeRestoredCreatePr(name, bytes) : null;
+      if (bytes == null) {
+        dropCourse(scratch);
+        throw new CourseSourceUnavailable(`course pin ${pin} contains a historical local launcher (${name}) that reads the claim snapshot for course files; select a commit with pin-aware launchers`);
+      }
+    }
     const to = join(scratch, `${leg}.mjs`);
     writeFileSync(to, bytes, { mode: 0o600 });
     scripts.set(leg, to);
@@ -295,7 +317,7 @@ export async function loadCourse(home: string, sha: string, course: string, sett
     schemas.set(id, value);
     return value;
   };
-  return { course, graph, scripts, scratch, schema,
+  return { course, graph, scripts, scratch, schema, ...(pin ? { pinnedHomeSha: pin } : {}),
     outputSchema(leg, name) {
       const outputs = raw.legs[leg]?.outputs;
       return outputs && Object.hasOwn(outputs, name) ? outputs[name].schema : undefined;
@@ -303,10 +325,21 @@ export async function loadCourse(home: string, sha: string, course: string, sett
   };
 }
 
+export function courseSourceAt(home: string, sha: string, course: string): string | undefined {
+  return courseSettings(home, sha)?.courses?.find((c) => c.id === course)?.source;
+}
+
 function courseSettings(home: string, sha: string): BatonJson | null {
-  const path = '.baton/baton.json';
-  const file = sha ? readAt(home, sha, path) : existsSync(join(home, path)) ? readFileSync(join(home, path), 'utf8') : null;
+  const file = sha ? readAt(home, sha, '.baton/baton.json') : null;
   return file == null ? null : JSON.parse(file);
+}
+
+/** B-551: the settings discovery reads (`legNeeds`, `inferenceNeeds`) — like their course file, an
+ *  empty `sha` reads the working tree. The claim path keeps `courseSettings`. */
+function discoverySettings(home: string, sha: string): BatonJson | null {
+  const path = '.baton/baton.json';
+  if (sha) return courseSettings(home, sha);
+  return existsSync(join(home, path)) ? JSON.parse(readFileSync(join(home, path), 'utf8')) as BatonJson : null;
 }
 
 /** B-183 (§4.5, R-BTN-74): the repository's ticket source at the claim's snapshot — its
@@ -343,7 +376,7 @@ export function readHead(home: string): string {
  *  is only the never-eligible runner's why, never a gate. An empty `sha` reads the working tree. */
 export function legNeeds(home: string, sha: string, course: string): string[] {
   try {
-    return needsOf(courseFileAt(home, sha, course, courseSettings(home, sha)));
+    return needsOf(courseFileAt(home, sha, course, discoverySettings(home, sha)));
   } catch { return []; }
 }
 
@@ -351,7 +384,7 @@ export function legNeeds(home: string, sha: string, course: string): string[] {
  *  type to the executor (R-BTN-121). */
 export function inferenceNeeds(home: string, sha: string, course: string): string[] {
   try {
-    const settings = courseSettings(home, sha);
+    const settings = discoverySettings(home, sha);
     const file = courseFileAt(home, sha, course, settings);
     // Older accepted snapshots still enforce the course-local executor gate. An explicit
     // arena map (even an empty one) takes precedence; this fallback is discovery only.
@@ -397,7 +430,12 @@ export function dropCourse(scratch: string): void {
 }
 
 export function sourceContext(course: CourseLoad) {
-  return { ...(course.sourced ? { sourced_course: true as const, sourced_course_id: course.course, source_course_settings: course.sourceSettings } : {}), ...(course.fetched ? { fetched_course: { id: course.course, blobs: course.fetched } } : {}) };
+  return {
+    ...(course.pinnedHomeSha ? { course_sha: course.pinnedHomeSha, course: course.course } : {}),
+    ...(course.sourced ? { sourced_course: true as const, sourced_course_id: course.course, source_course_settings: course.sourceSettings } : {}),
+    ...(course.fetched ? { fetched_course: { id: course.course, blobs: course.fetched } }
+      : course.sourced ? { graph: course.sourceGraph } : {}),
+  };
 }
 
 /** The scratch directory the runner itself uses for a claim's ctx and result files. */

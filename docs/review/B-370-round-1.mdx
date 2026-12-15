@@ -1,0 +1,13 @@
+---
+title: B-370 review round 1
+description: Five blocking doctor findings and their disposition.
+---
+
+[PR #651 review](https://github.com/immediately-run/baton/pull/651#pullrequestreview-6322902229) on
+`76b1b3f51b2ac326a6c55adc50872bfe6e2ae677`. Verdict: **changes**.
+
+- [Grant coverage](https://github.com/immediately-run/baton/pull/651#discussion_r4906838009): fixed by using the grant validator for report rows and declaration comparisons. Added a maximum-length typed value to both cases.
+- [Executor pin](https://github.com/immediately-run/baton/pull/651#discussion_r4906838013): fixed by reading the host executor configuration at runner startup and in doctor. Tested a missing bundle and the flag and environment overrides.
+- [Sandbox readiness](https://github.com/immediately-run/baton/pull/651#discussion_r4906838016): fixed by reusing the runner's lifecycle check. Tested that an API 2 sandbox that is placed but not ready is stopped and reported failed.
+- [Harness answer](https://github.com/immediately-run/baton/pull/651#discussion_r4906838018): fixed by comparing trimmed stdout with the requested answer without printing it. Tested both the answer and an exit-zero diagnostic.
+- [Sync credential](https://github.com/immediately-run/baton/pull/651#discussion_r4906838023): fixed by sharing sync credential resolution. Tested signing, Actions OIDC, and rejection of an authenticated arena that does not match the requested one.

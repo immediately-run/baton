@@ -165,10 +165,10 @@ describe('the claim and end contracts (§11, §6.5, §11)', () => {
     // runner declaring a name it is not granted is refused it by rule 4 at the claim, at the
     // advance, and in the candidate query — the same verdict three ways.
     const needs = JSON.parse(JSON.stringify(roadmapPr)) as Record<string, any>;
-    // A type the arena declares, so the name passes the course file's own check (R-BTN-121).
-    const capability_types = { lab: { description: 'a lab bench', values: '^[a-z0-9-]{1,32}$' } };
+    // A type this file declares, so the name passes the course file's own check (R-BTN-121).
+    needs.capability_types = { ...(needs.capability_types ?? {}), lab: { description: 'a lab bench', values: '^[a-z0-9-]{1,32}$' } };
     needs.legs.implement.requires = { capabilities: ['lab:bench-1'] };
-    await syncCall('/v1/sync/board', payload(sha.B, sha.A, board.states.B, { capability_types, registry: [course(3, 3, { course: needs })] }));
+    await syncCall('/v1/sync/board', payload(sha.B, sha.A, board.states.B, { registry: [course(3, 3, { course: needs })] }));
     // The file the registry applied carries the leg's need: the query reads that view (R-BTN-120).
     expect(JSON.parse((await rows<{ v: string }>(`SELECT leg_capabilities_json AS v FROM courses WHERE id = 'roadmap-pr'`))[0].v)).toMatchObject({ implement: ['lab:bench-1'] });
     const ticketId = 'docs:R3-9002';
@@ -330,15 +330,14 @@ describe('the claim and end contracts (§11, §6.5, §11)', () => {
     const file = JSON.parse(JSON.stringify(roadmapPr)) as Record<string, any>;
     file.legs.implement.requires = { capabilities: ['deployer'] };
     file.capability_roles = { deployer: ['vpn:corp', 'credential:DEPLOY_TOKEN'] };
-    const capability_types = { vpn: { description: 'Network', values: '^corp$' }, credential: { description: 'Deploy token', values: '^DEPLOY_TOKEN$' } };
-    const post = () => syncCall('/v1/sync/board', payload(sha.B, sha.A, board.states.B, { capability_types, registry: [course(3, 3, { course: file })] }));
+    const post = () => syncCall('/v1/sync/board', payload(sha.B, sha.A, board.states.B, { registry: [course(3, 3, { course: file })] }));
     expect((await post()).status).toBe(200);
     expect(JSON.parse((await rows<{ course_json: string }>('SELECT course_json FROM courses WHERE id = ?', 'roadmap-pr'))[0].course_json)).toEqual(file);
     const { leg_capabilities_json: needs } = (await rows<{ leg_capabilities_json: string }>('SELECT leg_capabilities_json FROM courses WHERE id = ?', 'roadmap-pr'))[0];
     expect(JSON.parse(needs).implement).toEqual(['vpn:corp', 'credential:DEPLOY_TOKEN']);
     // A re-post of the same file is a fixed point: the row is byte-identical.
     const before = await rows<{ course_json: string; leg_capabilities_json: string }>('SELECT course_json, leg_capabilities_json FROM courses WHERE id = ?', 'roadmap-pr');
-    expect((await syncCall('/v1/sync/board', payload(sha.C, sha.B, board.states.C, { capability_types, registry: [course(3, 3, { course: file })] }))).status).toBe(200);
+    expect((await syncCall('/v1/sync/board', payload(sha.C, sha.B, board.states.C, { registry: [course(3, 3, { course: file })] }))).status).toBe(200);
     expect(await rows<{ course_json: string; leg_capabilities_json: string }>('SELECT course_json, leg_capabilities_json FROM courses WHERE id = ?', 'roadmap-pr')).toEqual(before);
   });
 
@@ -685,7 +684,7 @@ describe('G-BTN-40: the matching query and gatesFor agree; git overtaking a clai
     expect(await res.json()).toMatchObject({ ok: true, stale_released: 1 });
     expect(await claimRow(c.claim_id)).toMatchObject({ status: 'released', end_reason: 'released:stale-board' });
     expect((await beat('vm-a', secret)).json.messages.filter((m: { kind: string }) => m.kind !== 'unblocked')).toEqual([expect.objectContaining({ kind: 'release', payload: expect.objectContaining({ ticket_id: 'docs:R3-9002', reason: 'stale-board' }) })]);
-    // R-BTN-85: a closure under the claim is logged before git wins.
+    // R-BTN-85: a closure under the claim is logged before the claim ends stale.
     const logged = await rows<{ detail_json: string }>(`SELECT detail_json FROM events WHERE kind = 'discrepancy' AND ticket_id = 'docs:R3-9002'`);
     expect(logged.map((r) => JSON.parse(r.detail_json).sub)).toEqual(['closed-under-claim']);
   });

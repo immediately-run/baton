@@ -17,10 +17,19 @@ it('S-BTN-73 accepts an arena-declared capability and names an undeclared capabi
   expect(await git.post({ capability_types: types })).toMatchObject({ status: 400, message: expect.stringContaining('missing:bench') });
 });
 
-it('S-BTN-73 refuses even a matching declaration in a course file', async () => {
+it('S-BTN-73 accepts a course declaration that matches the arena and refuses one that differs', async () => {
   const git = new Git();
+  // B-551 stage 1: a course may still declare a type, the arena's own declaration verbatim.
   git.registry = [course(3, 3, { course: { ...file('lab:bench'), capability_types: types } })];
-  expect(await git.post({ capability_types: types })).toMatchObject({ status: 400, message: expect.stringContaining('unknown key "capability_types"') });
+  expect(await git.post({ capability_types: types })).toMatchObject({ status: 200 });
+  // A course defining the arena's type differently is refused, naming the type.
+  git.registry = [course(3, 3, { course: { ...file('lab:bench'), capability_types: types } }),
+    course(4, 3, { id: 'other', course: { ...file('lab:bench'), capability_types: { lab: { ...types.lab, values: '.*' } } } })];
+  expect(await git.post({ capability_types: types })).toMatchObject({ status: 400, message: expect.stringContaining('differs from the arena declaration') });
+  // So is one declaring a type the arena does not.
+  git.registry = [course(3, 3, { course: { ...file('lab:bench'), capability_types: types } }),
+    course(4, 3, { id: 'other', course: { ...file('lab:bench'), capability_types: { ...types, vpn: { description: 'A tunnel', values: '^corp$' } } } })];
+  expect(await git.post({ capability_types: types })).toMatchObject({ status: 400, message: expect.stringContaining('"vpn" differs from the arena declaration') });
 });
 
 it('S-BTN-73 keeps the in-force arena declaration when a registry change is refused', async () => {

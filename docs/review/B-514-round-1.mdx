@@ -1,0 +1,12 @@
+---
+title: B-514 review round 1
+description: Three blockers on home launchers, sibling CI routing, and citation diagnostics, with fixes.
+---
+
+- Reviewed head: `71ae75ad3d78eedb233331b999b09bc1f98970c5`.
+- Forge review: [PR #703, round 1](https://github.com/immediately-run/baton/pull/703#pullrequestreview-6211122934).
+- Verdict: changes requested. All three blockers fixed in the round 1 follow-up.
+
+1. [Baton's home course still ran the old gate](https://github.com/immediately-run/baton/pull/703#discussion_r4817127949). Regenerated the home gate and merge launchers; S-BTN-385 no longer substitutes them in the fixture.
+2. [A shared home red masked sibling CI red](https://github.com/immediately-run/baton/pull/703#discussion_r4817127954). Sync preserves the sibling fix route, and the fix stub distinguishes the recorded shared red from a home failure that needs a home change. S-BTN-385 exercises the mixed route.
+3. [Unrelated prose changed the citation fingerprint](https://github.com/immediately-run/baton/pull/703#discussion_r4817127959). The checker reports each citation rewrite independently of its position or surrounding prose. Regression coverage checks an unrelated edit, an additional citation, and a duplicate.

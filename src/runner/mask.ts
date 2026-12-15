@@ -1,4 +1,4 @@
-// mask.ts — R-BTN-144 classes 5, 6 and 7: what a leg's output may not carry, as it leaves the
+// mask.ts — R-BTN-144 classes 4–7: what a leg's output may not carry, as it leaves the
 // runner for a leg log (R-BTN-128) or a transcript repository (R-BTN-20). Class 5's bearer
 // prefixes and class 6's private key block are one pattern, `src/shared/mask.mjs`; class 7 is by
 // name (B-170): the value of every variable of an environment whose name ends `_KEY`, `_TOKEN`,
@@ -11,7 +11,8 @@
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { BEARER_TOKEN, createMasker, KEY_BEGIN, KEY_END, KEY_HOLD, maskKeys } from '../shared/mask.mjs';
+import { createKeyBoundary, maskBearerTokens, maskKeys } from '../shared/mask.mjs';
+import { forgeFileSecrets } from '../defaults/forges/connection.mjs';
 import { END_DETAIL_MAX } from '../core/text';
 
 /** R-BTN-144 class 7: the name endings the environment decides, compared case-sensitively. */
@@ -44,7 +45,7 @@ export const namesASecret = (name: string): boolean =>
  *  names, of `MIN_SECRET_BYTES` bytes or more, each once. A `mask_env` name is taken as written. */
 export function secretValues(env: Record<string, string | undefined>, maskEnv: readonly string[] = []): string[] {
   const named = new Set(maskEnv);
-  const out = new Set<string>();
+  const out = new Set<string>(forgeFileSecrets(env));
   for (const [name, value] of Object.entries(env)) {
     if (typeof value !== 'string' || !(named.has(name) || namesASecret(name))) continue;
     if (Buffer.byteLength(value, 'utf8') >= MIN_SECRET_BYTES) out.add(value);
@@ -194,7 +195,7 @@ export function maskedOutputsJson(outputs: readonly unknown[], secrets: readonly
 }
 
 const maskLiteralsAndBearers = (text: string, secrets: readonly string[]): string =>
-  maskLiterals(text, secrets).replace(new RegExp(BEARER_TOKEN.source, 'g'), '***');
+  maskBearerTokens(maskLiterals(text, secrets));
 
 /** Match against the whole stderr frame, then remove only the framing that survived masking. */
 export function maskStderrLine(line: string, frame: '\n' | '\r\n' | undefined, secrets: readonly string[]): string {
@@ -316,21 +317,8 @@ function createBoundaryMatcher(literal: string) {
   };
 }
 
-function completeLiterals(text: string, literals: readonly string[]) {
-  const matches: { start: number; end: number }[] = [];
-  for (const literal of literals) {
-    for (let start = text.indexOf(literal); start !== -1; start = text.indexOf(literal, start + 1)) {
-      matches.push({ start, end: start + literal.length });
-    }
-  }
-  return matches.sort((a, b) => a.start - b.start || b.end - a.end);
-}
-
-/** R-BTN-144 across a stream, which a line-at-a-time sink cannot do. Class 6's key block is
- *  `src/shared/mask.mjs`'s stream (`createMasker`: a block's lines are held until its `END` line
- *  or `KEY_HOLD` bytes, and classes 5 and 6 are masked on every line as it leaves) — each line
- *  is masked of its class-7 literals and handed to that stream, never the other way round: a
- *  block's body lines must reach the holder as they came, or the holder never sees the block.
+/** R-BTN-144 across a stream. Classify each raw line before literals can alter a class-6
+ *  banner. Still match literals across masked lines so their suffixes cannot escape the block.
  *  Class 7 is masked here, as each line is handed on: the tail `holdLiteralTail` says a literal
  *  still extends is held back, unlogged, until the next line completes the literal (masked as
  *  one) or shows it will never complete — and a hold that never completes leaves as `***`,
@@ -352,15 +340,17 @@ function completeLiterals(text: string, literals: readonly string[]) {
  *  without it (the value wrapped). CRLF also admits the CR as literal data before a wrap.
  *  Match spans refer to the same line content in each interpretation, so mask their union.
  *  `push` takes one line (never with its `\n`: the stream's own) and returns what may leave
- *  now, joined by `\n` — `''` while a block, or a tail, is held; `flush` returns the rest at
- *  the stream's end: the `***` a held tail leaves and an unclosed block's. */
-export function createLegMasker(secrets: readonly string[]) {
+ *  now, joined by `\n` — `''` while a block, or a tail, is held. When the caller knows a line
+ *  is final, `push` masks any pending literal suffix in place instead of leaving it for `flush`.
+ *  `flush` returns the rest: the `***` a held tail leaves and an unclosed block's. */
+export function createLegMasker(secrets: readonly string[], refresh: () => readonly string[] = () => []) {
   // Keep raw CR as a matchable character, as well as the LF spelling for normalized output.
   // Drop a final LF so a value can be masked without waiting for another line.
   const literals = [...new Set(secrets.flatMap((secret) => [secret, secret.replace(/\r\n/g, '\n')])
     .map((secret) => secret.replace(/\n$/, '')).filter((secret) => secret !== ''))];
-  const block = createMasker();
+  const block = createKeyBoundary();
   const matchers = literals.map(createBoundaryMatcher);
+  const known = new Set(literals);
   let offset = 0;
   let boundary: '' | '\n' | '\r\n' = '';
   // What is held back, unlogged: a tail some literal may still extend.
@@ -368,11 +358,18 @@ export function createLegMasker(secrets: readonly string[]) {
   // How many of `held`'s leading bytes already left, as part of a `***` (a literal the hold's
   // cut crossed): those bytes leave again as nothing, never in clear and never as more `***`.
   let gone = 0;
-  const said: string[] = [];
-  const out = (text: string) => {
-    for (const line of text.split('\n')) said.push(block.push(line));
+  const load = () => {
+    for (const token of refresh()) {
+      if (known.has(token)) continue;
+      known.add(token);
+      literals.push(token);
+      const matcher = createBoundaryMatcher(token);
+      if (held) matcher.push(held, offset - held.length, '');
+      matchers.push(matcher);
+    }
   };
-  const take = (line: string) => {
+  const said: string[] = [];
+  const take = (line: string, prefix: number | undefined, final = false) => {
     const text = held + line;
     const hold = held.length;
     const base = offset - hold;
@@ -386,12 +383,14 @@ export function createLegMasker(secrets: readonly string[]) {
       crossed = Math.max(crossed, match.crossed);
       leading = Math.max(leading, match.leading);
     }
-    const cut = first - base;
+    const cut = Math.min(final ? text.length : first - base, prefix === undefined ? text.length : hold + prefix);
     const spans = literalSpans(line, literals).map(([s, e]): [number, number] => [s + hold, e + hold]);
     // Every crossing that started in the hold overlaps its mask. A match starting on a bare
     // boundary, without touching held characters, is a separate run unless the spans overlap.
     if (hold > 0) spans.push([0, crossed - base]);
     if (leading > offset) spans.push([hold, leading - base]);
+    // A final line's held suffix leaves masked now, on its own line.
+    if (final && first < end) spans.push([first - base, text.length]);
     let text_ = '';
     let at = 0;
     let nextGone = Math.max(0, gone - cut);
@@ -405,43 +404,23 @@ export function createLegMasker(secrets: readonly string[]) {
       if (e === hold && at < cut) text_ += '\n';
     }
     text_ += text.slice(at, cut);
-    if (text_ !== '' || cut > 0) out(text_);
-    held = text.slice(cut);
-    gone = Math.min(nextGone, held.length);
+    if (text_ !== '') {
+      for (const visible of text_.split('\n')) {
+        said.push(maskBearerTokens(prefix === undefined ? visible : visible.trimEnd()));
+      }
+    }
+    held = text.slice(first - base);
+    // Bytes held for a longer match must not reappear after the key block closes.
+    gone = prefix === undefined && !final ? Math.min(nextGone, held.length) : held.length;
     offset = end;
   };
-  // B-311: a key block is recognized on the raw line, before any literal is masked — a literal
-  // that overlaps a banner must not break the banner and leak the block. While a block is held
-  // its lines go to the block stream as they came; the literal state restarts after it.
-  let keyBytes = -1;
-  const restart = () => {
-    if (held !== '' && gone < held.length) said.push(block.push('***'));
-    held = '';
-    gone = 0;
-    offset = 0;
-    boundary = '';
-    for (const matcher of matchers) matcher.reset();
-  };
   return {
-    push(line: string, frame: '\n' | '\r\n' = '\n'): string {
+    push(line: string, frame: '\n' | '\r\n' = '\n', final = false): string {
+      load();
       said.length = 0;
-      if (keyBytes >= 0) {
-        keyBytes += line.length + 1;
-        said.push(block.push(line));
-        if (KEY_END.test(line) || keyBytes >= KEY_HOLD) keyBytes = -1;
-        return said.filter(Boolean).join('\n');
-      }
-      const open = line.search(KEY_BEGIN);
-      if (open >= 0) {
-        // What precedes the banner on its line is ordinary text, masked as any other line.
-        if (open > 0) take(line.slice(0, open));
-        restart();
-        const rest = line.slice(open);
-        said.push(block.push(rest));
-        keyBytes = rest.length;
-        return said.filter(Boolean).join('\n');
-      }
-      take(line);
+      const { prefix, marker } = block.push(line);
+      take(line, prefix, final);
+      if (marker) said.push('***');
       boundary = frame;
       return said.filter(Boolean).join('\n');
     },
@@ -449,14 +428,13 @@ export function createLegMasker(secrets: readonly string[]) {
       said.length = 0;
       // The stream ended inside what may be a literal: those bytes leave masked, not verbatim —
       // unless every one of them already left as the `***` of a literal the head held whole.
-      if (held !== '' && gone < held.length) said.push(block.push('***'));
+      if (held !== '' && gone < held.length) said.push('***');
       held = '';
       gone = 0;
       offset = 0;
       boundary = '';
-      keyBytes = -1;
       for (const matcher of matchers) matcher.reset();
-      said.push(block.flush());
+      if (block.flush()) said.push('***');
       return said.filter(Boolean).join('\n');
     },
   };

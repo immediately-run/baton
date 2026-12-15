@@ -3,13 +3,12 @@
 // passes; each rule has a file that breaks only it.
 import { describe, it, expect } from 'vitest';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
-import { parseCapabilityTypes } from '../../src/core/capabilityTypes';
 import { validateCourse, type CourseRule } from '../../src/core/course';
+import { graphOf, operatorLegsOf } from '../../src/core/graph';
 
 type Course = Record<string, any>;
 const copy = (): Course => JSON.parse(JSON.stringify(roadmapPr));
-const TYPES = { vpn: { description: 'Network', values: '^corp$' }, credential: { description: 'Deployment credential', values: '^DEPLOY_TOKEN$' } };
-const rules = (c: unknown, types: unknown = TYPES) => validateCourse(c, parseCapabilityTypes(types)).map((v) => `${v.rule} ${v.path}`);
+const rules = (c: unknown) => validateCourse(c).map((v) => `${v.rule} ${v.path}`);
 const only = (c: unknown, rule: CourseRule) => {
   const v = validateCourse(c);
   expect(v.length).toBeGreaterThan(0);
@@ -22,6 +21,40 @@ describe('validateCourse (R-BTN-69)', () => {
     expect(validateCourse(roadmapPr)).toEqual([]);
   });
 
+  it('accepts forward and check, including a check with an additional outcome', () => {
+    const c = copy();
+    c.legs.implement.drawn_as = 'forward';
+    c.legs.review.to = ['pr-open', 'fixed', 'reviewed'];
+    c.legs.review.drawn_as = 'check';
+    expect(validateCourse(c)).toEqual([]);
+  });
+
+  it.each(['loop', null, false])('refuses drawn_as: %s at the leg field', (drawn_as) => {
+    const c = copy();
+    c.legs.review.drawn_as = drawn_as;
+    expect(validateCourse(c)).toMatchObject([{ rule: 'shape', path: 'legs.review.drawn_as', message: expect.stringContaining('legs.review.drawn_as: expected') }]);
+  });
+
+  it('refuses check when one of its from stations is not an outcome', () => {
+    const c = copy();
+    c.legs.review.to = ['fixed', 'reviewed'];
+    expect(validateCourse(c)).toEqual([]);
+    c.legs.review.drawn_as = 'check';
+    expect(only(c, 'shape')).toMatchObject([{ path: 'legs.review.drawn_as', message: expect.stringContaining('legs.review.drawn_as: check requires every from station in to') }]);
+  });
+
+  it.each([
+    ['person', { to: 'pr-open', kind: 'person', asks: 'owner' }],
+    ['fact', { to: 'pr-open', arrives: { fact: 'pr-opened' } }],
+    ['reconcile', { reconciles: { to: { merged: null } } }],
+  ])('refuses check on a %s leg even with an in-place outcome', (name, fields) => {
+    const c = copy();
+    c.legs[name] = { from: ['pr-open'], max_runs: 2, ...fields, drawn_as: 'forward' };
+    expect(validateCourse(c)).toEqual([]);
+    c.legs[name].drawn_as = 'check';
+    expect(only(c, 'shape')).toMatchObject([{ path: `legs.${name}.drawn_as`, message: expect.stringContaining(`legs.${name}.drawn_as: check is not allowed`) }]);
+  });
+
   it('passes a leg with outcomes, a contract, bounds and renames', () => {
     const c = copy();
     c.stations['changes-requested'] = { label: 'Changes requested' };
@@ -31,14 +64,14 @@ describe('validateCourse (R-BTN-69)', () => {
     c.legs.merge = { from: ['approved', 'adjudicated'], to: 'merged', replay_safe: false };
     c.legs.adjudicate = { from: ['changes-requested'], to: 'adjudicated' };
     delete c.stations.reviewed;
-    expect(validateCourse(c, parseCapabilityTypes(TYPES))).toEqual([]);
+    expect(validateCourse(c)).toEqual([]);
   });
 
   it('no_chain_from names legs of this course, and isolation is "session" (R-BTN-106, R-BTN-107)', () => {
     const c = copy();
     c.legs.review.no_chain_from = ['implement', 'fix'];
     c.legs.review.isolation = 'session';
-    expect(validateCourse(c, parseCapabilityTypes(TYPES))).toEqual([]);
+    expect(validateCourse(c)).toEqual([]);
     c.legs.review.no_chain_from = ['implement', 'ghost'];
     expect(rules(c)).toEqual(['no-chain-from legs.review.no_chain_from.1']);
     c.legs.review.no_chain_from = 'implement';
@@ -55,13 +88,13 @@ describe('validateCourse (R-BTN-69)', () => {
     // What the runner reads: the names rule 4 must find among its declaration, roles included.
     c.legs.review.requires = { capabilities: ['create-pr', 'deployer'] };
     c.capability_roles = { deployer: ['vpn:corp', 'credential:DEPLOY_TOKEN'] };
-    expect(validateCourse(c, parseCapabilityTypes(TYPES))).toEqual([]);
+    expect(validateCourse(c)).toEqual([]);
     // Absent and empty are fine — a leg that requires nothing, a course with no roles.
     delete c.legs.review.requires;
-    expect(validateCourse(c, parseCapabilityTypes(TYPES))).toEqual([]);
+    expect(validateCourse(c)).toEqual([]);
     c.legs.review.requires = {};
     c.capability_roles = {};
-    expect(validateCourse(c, parseCapabilityTypes(TYPES))).toEqual([]);
+    expect(validateCourse(c)).toEqual([]);
   });
 
   it('S-BTN-91: rejects the retired resource prerequisite even with valid resource names', () => {
@@ -110,6 +143,7 @@ describe('validateCourse (R-BTN-69)', () => {
 
   it('S-BTN-73 checks declared type values after a role expands', () => {
     const c = copy();
+    c.capability_types = { vpn: { description: 'Network', values: '^corp$' } };
     c.capability_roles = { deployer: ['vpn:corp'] };
     c.legs.review.requires = { capabilities: ['deployer', 'runner:leg-trees'] };
     expect(rules(c)).toEqual([]);
@@ -119,15 +153,18 @@ describe('validateCourse (R-BTN-69)', () => {
 
   it('S-BTN-64 a need of an executor type is accepted with the type declared and refused without it', () => {
     const c = copy();
+    c.capability_types = { vpn: { description: 'Network', values: '^corp$' } };
     c.legs.review.requires = { capabilities: ['inference:review'] };
     expect(rules(c)).toEqual(['shape legs.review.requires.capabilities.0']);
-    const inference = { description: 'A class of model', values: '^[a-z][a-z0-9-]{0,31}$', from: 'executor' };
-    expect(rules(c, { inference })).toEqual([]);
-    expect(parseCapabilityTypes({ inference: { ...inference, from: 'grant' } }).violations[0].path).toBe('capability_types.inference.from');
+    c.capability_types = { inference: { description: 'A class of model', values: '^[a-z][a-z0-9-]{0,31}$', from: 'executor' } };
+    expect(rules(c)).toEqual([]);
+    c.capability_types.inference.from = 'grant';
+    expect(rules(c)).toContain('shape capability_types.inference.from');
   });
 
-  it('S-BTN-73 enforces an arena-declared credential value pattern', () => {
+  it('S-BTN-73 enforces an explicit credential value pattern over the built-in type', () => {
     const c = copy();
+    c.capability_types = { credential: { description: 'Deployment credential', values: '^DEPLOY_TOKEN$' } };
     c.legs.review.requires = { capabilities: ['credential:OTHER_TOKEN'] };
     expect(rules(c)).toEqual(['shape legs.review.requires.capabilities.0']);
     c.legs.review.requires = { capabilities: ['credential:DEPLOY_TOKEN'] };
@@ -151,24 +188,24 @@ describe('validateCourse (R-BTN-69)', () => {
     }
     // An ordinary named list is the whole point and passes.
     c.capability_roles = { deployer: ['vpn:corp', 'credential:DEPLOY_TOKEN'] };
-    expect(validateCourse(c, parseCapabilityTypes(TYPES))).toEqual([]);
+    expect(validateCourse(c)).toEqual([]);
     // Review round 6, finding 1: a value naming another role of the same file too — it would be
     // stored unexpanded and read by rule 4 as a literal capability no grant holds.
     c.capability_roles = { deployer: ['admin'], admin: ['vpn:corp'] };
     expect(rules(c)).toEqual(['role-in-roles capability_roles.deployer.0']);
     // A key that is neither a vocabulary role nor a value of another role is a plain name.
     c.capability_roles = { deployer: ['vpn:corp'], architecture: ['create-pr'] };
-    expect(validateCourse(c, parseCapabilityTypes(TYPES))).toEqual([]);
+    expect(validateCourse(c)).toEqual([]);
     // A namespaced name is nobody else's either way (R-BTN-121's `<type>:<value>`).
     c.capability_roles = { 'vpn:corp': ['llm-call'] };
-    expect(validateCourse(c, parseCapabilityTypes(TYPES))).toEqual([]);
+    expect(validateCourse(c)).toEqual([]);
   });
 
   it('a station names its entry outputs by name and schema id; a legacy path-form output schema is refused shape, the window closed (R-BTN-108, R-BTN-109)', () => {
     const c = copy();
     c.stations.reviewed.entry = [{ output: 'findings', schema: 'roadmap-pr:findings@2' }, { output: 'change', schema: 'std:forge.change@1' }];
     c.legs.review.outputs = { findings: { schema: 'roadmap-pr:findings@2' }, notes: { schema: 'roadmap-pr:notes@1' } };
-    expect(validateCourse(c, parseCapabilityTypes(TYPES))).toEqual([]);
+    expect(validateCourse(c)).toEqual([]);
     // The legacy relative-path form is gone: a path is a shape violation like any other non-id
     // string (history, Migrations: Legacy schema forms, deleted with the close).
     c.legs.review.outputs = { findings: { schema: 'schemas/notes.json' } };
@@ -182,11 +219,11 @@ describe('validateCourse (R-BTN-69)', () => {
   it('a leg declares the children it files: spawns, with what it provides and their lifetime (R-BTN-111, R-BTN-168)', () => {
     const c = copy();
     c.legs.implement.spawns = { course: 'spec-to-tickets', provides: ['brief', 'evidence'], lifetime: 'parent' };
-    expect(validateCourse(c, parseCapabilityTypes(TYPES))).toEqual([]);
+    expect(validateCourse(c)).toEqual([]);
     c.legs.implement.spawns = { course: ['spec-to-tickets', 'epic'], provides: [] };
-    expect(validateCourse(c, parseCapabilityTypes(TYPES))).toEqual([]);
+    expect(validateCourse(c)).toEqual([]);
     c.legs.implement.spawns = { course: '*', provides: ['brief'] };
-    expect(validateCourse(c, parseCapabilityTypes(TYPES))).toEqual([]);
+    expect(validateCourse(c)).toEqual([]);
     // lifetime is validated, never acted on (B-65's): one of parent or station.
     c.legs.implement.spawns = { course: '*', provides: [], lifetime: 'forever' };
     expect(rules(c)).toEqual(['spawns legs.implement.spawns.lifetime']);
@@ -311,7 +348,7 @@ describe('validateCourse (R-BTN-69)', () => {
     expect(rules(c)).toContain('bound stations.filed.label');
     c.stations.filed.label = 'x'.repeat(500);
     delete c.legs.review.label;
-    expect(validateCourse(c, parseCapabilityTypes(TYPES))).toEqual([]);
+    expect(validateCourse(c)).toEqual([]);
   });
 
   it('short_waits labels and input and output names are not station ids (review gate 1-B-2)', () => {
@@ -319,7 +356,7 @@ describe('validateCourse (R-BTN-69)', () => {
     c.short_waits = ['ci', 'review_seats', 'CI', 'ci:main'];
     c.legs.review.outputs = { pr_url: { schema: 'std:url@1' }, Findings: { schema: 'std:url@1' } };
     c.legs.fix.inputs = { pr_url: { from: 'review.pr_url' } };
-    expect(validateCourse(c, parseCapabilityTypes(TYPES))).toEqual([]);
+    expect(validateCourse(c)).toEqual([]);
     c.legs.review.outputs = { 'a.b': { schema: 'std:url@1' } };
     expect(rules(c)).toContain('id legs.review.outputs.a.b');
   });
@@ -336,7 +373,7 @@ describe('validateCourse (R-BTN-69)', () => {
     const c = copy();
     c.legs.review.from = ['pr-open', 'fixed', 'pr-open'];
     c.legs.merge.to = ['merged', 'merged'];
-    expect(validateCourse(c, parseCapabilityTypes(TYPES))).toEqual([]);
+    expect(validateCourse(c)).toEqual([]);
   });
 
   it('a hostile file stays within its caps, quickly (review gate 1-A-1, 1-B-1)', () => {
@@ -434,7 +471,7 @@ describe('a leg\'s passes (B-433)', () => {
     for (const passes of [{ count: 2, on: 'first-run' }, { count: 4, on: 'every-run' }]) {
       const c = copy();
       c.legs.review = { ...c.legs.review, passes };
-      expect(validateCourse(c, parseCapabilityTypes(TYPES))).toEqual([]);
+      expect(validateCourse(c)).toEqual([]);
     }
     for (const passes of [{ count: 1, on: 'first-run' }, { count: 5, on: 'first-run' }, { count: 2.5, on: 'first-run' }, { count: 2, on: 'later' }, { count: 2 }, { count: 2, on: 'first-run', model: 'x' }, 2, null]) {
       const c = copy();
@@ -493,5 +530,56 @@ describe('person legs (R-BTN-116)', () => {
     const deadline = personCourse();
     deadline.legs.decide = { ...deadline.legs.decide, max_duration: 3600 };
     expect(rules(deadline)).toEqual(['bound legs.decide.max_duration']);
+  });
+});
+
+// B-329 (R-BTN-121, S-BTN-413): `operator_legs`, the runner legs a person works.
+describe('operator legs (S-BTN-413)', () => {
+  const operable = () => {
+    const c = copy();
+    c.legs.implement = { ...c.legs.implement, max_duration: 3600, sessions: 'allow' };
+    c.legs.fix = { ...c.legs.fix, max_duration: 3600, sessions: 'allow' };
+    return c;
+  };
+
+  it('accepts runner legs with a deadline that admit sessions, and [] naming none', () => {
+    const c = operable();
+    c.operator_legs = ['implement', 'fix'];
+    expect(validateCourse(c)).toEqual([]);
+    expect(operatorLegsOf(c)).toEqual(['implement', 'fix']);
+    c.operator_legs = [];
+    expect(validateCourse(c)).toEqual([]);
+    expect(operatorLegsOf(c)).toEqual([]);
+  });
+
+  it('refuses an operator leg that is autonomous, trusted, a person\'s, unknown, without a deadline, without sessions, or narrowing conditions without interact', () => {
+    const refused = (change: (c: Course) => void) => {
+      const c = operable();
+      c.operator_legs = ['implement'];
+      change(c);
+      return validateCourse(c).filter((v) => v.rule === 'operator-legs').map((v) => v.message);
+    };
+    expect(refused(() => {})).toEqual([]);
+    expect(refused((c) => { c.legs.implement.autonomous = true; })).toEqual([expect.stringContaining('is autonomous')]);
+    expect(refused((c) => { c.legs.implement.trusted = true; delete c.legs.implement.sessions; })).toEqual([expect.stringContaining('is trusted')]);
+    expect(refused((c) => { delete c.legs.implement.max_duration; })).toEqual([expect.stringContaining('no run deadline')]);
+    expect(refused((c) => { delete c.legs.implement.sessions; })).toEqual([expect.stringContaining('"sessions": "allow"')]);
+    expect(refused((c) => { c.legs.implement.conditions = ['warning']; })).toEqual([expect.stringContaining('without interact')]);
+    expect(refused((c) => { c.legs.implement.conditions = ['warning', 'interact']; })).toEqual([]);
+    expect(refused((c) => { c.operator_legs = ['ghost']; })).toEqual([expect.stringContaining('is not a leg')]);
+    expect(refused((c) => { c.legs.adjudicate = { from: ['reviewed'], to: 'adjudicated', kind: 'person', asks: { question: 'q?', options: ['ok'] } }; c.operator_legs = ['adjudicate']; }))
+      .toEqual([expect.stringContaining('is not a runner leg')]);
+    const shape = operable();
+    shape.operator_legs = 'implement';
+    expect(rules(shape)).toContain('shape operator_legs');
+  });
+
+  it('with no operator_legs, the start leg is the operator leg when it qualifies, and none otherwise', () => {
+    expect(operatorLegsOf(operable())).toEqual(['implement']);
+    expect(operatorLegsOf(copy())).toEqual([]);
+    const auto = operable();
+    auto.legs.implement.autonomous = true;
+    expect(operatorLegsOf(auto)).toEqual([]);
+    expect(graphOf(operable()).operatorLegs).toEqual(new Set(['implement']));
   });
 });

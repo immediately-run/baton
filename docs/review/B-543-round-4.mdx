@@ -1,0 +1,13 @@
+---
+title: B-543 review round 4
+description: Integrating nearest-end waits with the Needs-you conditions from B-57.
+---
+
+Reviewed [Baton #917](https://github.com/immediately-run/baton/pull/917) at `175b57722`
+([review](https://github.com/immediately-run/baton/pull/917#pullrequestreview-6344568363)).
+Verdict: changes.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: the PR conflicts with B-57 on main](https://github.com/immediately-run/baton/pull/917#discussion_r4924376375) | Fixed in the merge. The Needs-you reads use B-57's conditions and queued questions with B-543's waiter information. S-BTN-409 verifies the overdue `baton.unconfirmed` condition lists its waiter and the waiter names the stuck end. |
+| Owner decision: observe the live Needs-you entry | Left for the owner after deployment. No live Baton state was changed. |

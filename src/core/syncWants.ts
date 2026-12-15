@@ -31,7 +31,7 @@ export class SyncWants {
     return { wanted: since != null, ...(since == null ? {} : { since }), head_sha: r.head_sha };
   }
 
-  needsYou(now: number, repository?: string) {
+  lateWants(now: number, repository?: string) {
     const late = this.c.store.exec<{ repository_id: string; wanted_at: number }>(`SELECT id AS repository_id, sync_wanted_at AS wanted_at
       FROM repositories WHERE retired_at IS NULL AND sync_wanted_at < ? ${repository === undefined ? '' : 'AND id = ?'} ORDER BY id`,
       now - LATE_MS, ...(repository === undefined ? [] : [repository])).toArray();

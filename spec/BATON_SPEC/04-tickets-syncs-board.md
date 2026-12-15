@@ -6,8 +6,8 @@ description: "An arena describes itself in its .baton/ folder."
 
 An arena describes itself in its `.baton/` folder. Its **sync** — `baton repo sync`, whoever
 runs it (R-BTN-94, R-BTN-105) — reads the tickets from the ticket source and their
-courses' evidence from git, and posts a **board** to Baton. Baton keeps the board as a cache of
-both at the posted commit (R-BTN-35) and orders boards by compare-and-set and observation
+courses' evidence from git, and posts a **board** to Baton. An accepted board updates Baton's
+record with what changed there since the last (R-BTN-35), and Baton orders boards by compare-and-set and observation
 numbers.
 
 ### 4.1 The `.baton/` folder and the registry
@@ -19,7 +19,7 @@ numbers.
   .baton/
     baton.json          # baton_url; courses: [{id, source?, ...explicit overrides}] (R-BTN-134);
                         #   and the CLI's settings (R-BTN-74): default_course, repos,
-                        #   agent_command, agent_wrapper, capability_types (R-BTN-121), check, legacy_ids,
+                        #   agent_command, agent_wrapper, check, legacy_ids,
                         #   prefixes, project, tags, projects
     tickets.mjs         # optional ticket source; absent, the CLI's markdown source (R-BTN-74)
     courses/<course>/   # an own course; a sourced course's course.json is its source's (R-BTN-134)
@@ -46,8 +46,8 @@ numbers.
   - `protocol_files`: the paths whose change bumps `version` (R-BTN-22).
 
 - **R-BTN-48 (a ticket names its course; Baton does not know what the course does).** `status: built` Each
-  arena's sync posts a **registry** from `.baton/baton.json`: the arena's `capability_types`
-  beside `registry`, and per course, the fields of R-BTN-51 and its course file (§4.4). Each ticket names its course. Course logic runs outside
+  arena's sync posts a **registry** from `.baton/baton.json`: per course, the fields of
+  R-BTN-51 and its course file (§4.4). Each ticket names its course. Course logic runs outside
   Baton, in the sync's station function (R-BTN-39, R-BTN-74); Baton validates every station and
   leg name it receives against the course file (R-BTN-69) and never reads a marker, review or
   skill. Which runner may take a ticket of a course is §6's, a course's `version` R-BTN-22's,
@@ -55,7 +55,7 @@ numbers.
 
 ### 4.2 What a sync runs
 
-- **R-BTN-74 (the ticket source and the station function, with defaults).** `status: partly B-112 B-356` `baton repo sync`
+- **R-BTN-74 (the ticket source and the station function, with defaults).** `status: partly B-112 B-356 B-630 B-631` `baton repo sync`
   builds the board post from two pieces of arena code. `course.json` is always the
   commit's own (or its source's): the sync posts and `baton runner start` loads the same file.
   - **The ticket source**, `.baton/tickets.mjs`, reads one ticket store — a git folder, an
@@ -134,6 +134,23 @@ numbers.
     In a Dibber store whose `.dibber/config.json` names Baton as coordinator, live tickets say
     `status: orchestrator`; `dibber migrate --to-orchestrator` moves the store to that convention.
 
+    **The store's format version.** `spec`, the Dibber format version the store follows
+    ([R-DIB-15](https://github.com/immediately-run/dibber/blob/main/SPEC.md#versions)), is compared by major and minor
+    with `reads`, the version the CLI's reader reads: a constant of the release, moved with the
+    reader. A store of another major fails the sync: nothing is posted, and the run names the
+    file and both versions, and `dibber migrate` for an older one, which R-DIB-15 migrates before
+    it is read. A store of the same major is read and posted, whatever its minor. A store without
+    `spec` is read as `reads`. A `spec` that is not a format version (R-BTN-376) fails the sync,
+    naming the file.
+
+    **What the sync tells Baton.** Every sync sends the post's `source.dibber` (§4.4): the
+    arena's Dibber pin (below) when one is set, read where a leg would read it (under signed
+    control, at the commit the leg reads `.baton/baton.json` from), the store's `spec` when it
+    reads a Dibber store that names one, and `reads`. It sends it only when an earlier response
+    of the same run, the observation it posts under (R-BTN-62) included, carried
+    `Dibber-Client-Versions` (R-BTN-376), so a Baton that does not know the field is never sent
+    it.
+
     **Closure in a store Baton coordinates.** In a Dibber store that names Baton as its
     coordinator (`coordinator.status` in `.dibber/config.json` names Baton's CLI), Baton's
     end station closes the ticket: a ticket that reaches an end station of its
@@ -186,7 +203,11 @@ numbers.
       (`tags: [request]`), and a ticket carrying `handles:` or `called_by:`;
     - with `check.sections_from_id: "<prefix>-<n>"` beside it, a live ticket under that prefix
       numbered `n` or above that has no `_filed` line;
-    - a `HOW-TICKETS-WORK.md` that differs from the release's text.
+    - a `HOW-TICKETS-WORK.md` that differs from the release's text;
+    - `.dibber/config.json`'s `dibber` and `.baton/baton.json`'s `dibber` naming different
+      versions, or either naming something that is not a Dibber version (R-BTN-376);
+    - `coordinator.next` running a Baton release below the `recommended` of R-BTN-197 that
+      Baton's answer named, since `baton repo init` never moves it.
 
     For the default reader or a custom reader declaring `dibberStore: true`, when Dibber is
     configured, `dibber check` checks the store schema, duplicate file ids, the dependency line,
@@ -236,21 +257,31 @@ numbers.
     with the caller's own key and prints one JSON object with `tickets` keyed by requested local
     id. Each known entry has `state` (Baton's ticket state), `closed` (a boolean) and `reason`
     (the recorded closing outcome where known). It omits unknown ids and refuses an unanswered
-    read. `baton repo init` names this command alongside `coordinator.next` (R-BTN-199).
+    read. It answers in the coordinator protocol R-BTN-199 says, and the object also carries
+    `protocol`, the number it answered in, and, when it made a request, `dibber: {min,
+    recommended}` when its last response carried `Dibber-Client-Versions` (R-BTN-376). `baton repo init` names this command alongside
+    `coordinator.next` (R-BTN-199).
   - **Ticket files are Dibber's to write.** Baton's CLI files no ticket and writes no status:
     `baton tickets new | claim | set | done` are refused, each naming its `dibber` command. A
     ticket is filed with `dibber new`, under the whole id Dibber's coordinator gives
     (R-BTN-199), which Dibber takes as it is, and its status written with `dibber claim | set | done`.
     - `baton repo init` writes `.dibber/config.json` beside `.baton/baton.json`: `store`,
-      `prefix`, and `coordinator.next`,
-      `baton tickets next ticket-<prefix> --coordinator` run from the release's package. Over an existing file it adds what is
+      `prefix`, `coordinator.next`,
+      `baton tickets next ticket-<prefix> --coordinator` run from the release's package, and
+      `dibber`, the arena's Dibber pin: `.baton/baton.json`'s `dibber` when it names one, else
+      the release's own. Over an existing file it adds what is
       missing, never overwrites a value, and says what it changed. It copies legacy
       `items` and `ticket_prefix` into missing store settings when migrating an existing arena.
-    - A course leg that files or changes a ticket runs the `dibber` its stub pins, handed to its
-      agent as `BATON_DIBBER`: the host's `BATON_DIBBER`, else the release version
-      `.baton/baton.json`'s `dibber` names, else the release's own; never a command a ticket or a
-      branch names. The release's own is a Dibber that takes the coordinator's whole id (0.6.0 or
-      later); `baton repo init` says so when `dibber` names an older one. The leg commits and pushes what Dibber wrote by its course's route: a
+    - **The arena's Dibber pin** is the Dibber version (R-BTN-376) `.dibber/config.json`'s
+      `dibber` names, exactly, else the one `.baton/baton.json`'s `dibber` names. A value that is
+      not a Dibber version is refused where it is read. `.dibber/config.json` is a control path
+      (R-BTN-184), as `.baton/` is, and a leg reads it with `.baton/baton.json`, at one commit.
+      A course leg that files or changes
+      a ticket runs the `dibber` its stub pins, handed to its agent as `BATON_DIBBER`: the host's
+      `BATON_DIBBER`, else the pin, else the release's own; never a command a ticket or a branch
+      names. The release's own is a Dibber that takes the coordinator's whole id (0.6.0 or
+      later); `baton repo init` says so when the pin names an older one. An arena whose pin is
+      below R-BTN-376's `min` is offered no claim. The leg commits and pushes what Dibber wrote by its course's route: a
       `bug-report` filing alone, on `baton-ticket/<id>` — a reserved namespace no `branch_pattern`
       may match (R-BTN-190). A leg's close still writes its marker keys itself (R-BTN-83).
   - **The "How tickets work" page.** `baton repo init` writes `HOW-TICKETS-WORK.md` into the
@@ -354,7 +385,7 @@ numbers.
   4. posts the board (§4.4) with its number:
      - `sha: new, parent_sha: head` when the head is an ancestor of `new`;
      - a **refresh** (`sha` and `parent_sha` both the head) when `new` equals the head: the
-       run's attestations replace the previous run's, and so does any ticket whose `version`
+       run's attestations supersede the previous run's (R-BTN-191), and so does any ticket whose `version`
        differs from the row Baton holds — added, closed or changed — since a source's store
        can move with no commit;
      - when `new` is a strict ancestor of the head (a lagging fetch), no board of its own: at
@@ -421,7 +452,7 @@ The fingerprint stores no ticket content and is an optimization, never authority
   event (actor `sync`). The founded-head check, the lagging-fetch and dropped-ticket conditions
   are proposed in [tickets and sources](../proposals/tickets-and-sources.md).
 
-- **R-BTN-199 (Baton hands out every identifier that concurrent branches write to git).** `status: built B-176` A
+- **R-BTN-199 (Baton hands out every identifier that concurrent branches write to git).** `status: partly B-176 B-629 B-630` A
   number that must be unique across concurrent branches is one Baton hands out (R-BTN-193),
   from a per-arena, per-kind sequence.
   - **The route.** `POST /v1/repositories/{repository}/sequences/{kind}/next` → `{kind,
@@ -437,11 +468,17 @@ The fingerprint stores no ticket content and is an optimization, never authority
     one too, with no number (§13.4 `sequences`).
   - **The CLI** names the kinds — `ticket-<prefix>` (one per allocating prefix), `rule`,
     `scenario`, `gate`, `migration` — and `baton tickets next <kind> [--for <ticket>]` prints the
-    next of one. With `--coordinator` it prints Baton's id alone — for a ticket kind the whole id,
+    next of one. With `--coordinator` it is Dibber's coordinator command (R-BTN-74), and it and
+    `tickets status --coordinator` answer in the coordinator protocol `DIBBER_COORDINATOR_PROTOCOL`
+    names, `1` when it is unset (Dibber sets it from DIB-45 on). Protocol 1 prints Baton's id alone — for a ticket kind the whole id,
     `<prefix>-<number>` with the prefix as the kind word spells it; for another kind the number —
     or refuses — no key, no
-    arena, an unanswered Baton — and never scans: Dibber's coordinator command (R-BTN-74),
-    so only Dibber's own `new --offline` files from a scan. A remote the floor cannot read is an error, never a floor of 0: no number is
+    arena, an unanswered Baton, a Dibber below R-BTN-376's `min` — and never scans,
+    so only Dibber's own `new --offline` files from a scan. The CLI speaks protocol 1; any other
+    value, `0` and `1.0` included, is refused before any request, exit non-zero, naming the
+    protocols it speaks. A change to what Dibber reads from `next` or `status` is a new protocol
+    number; a key an older reader ignores, as R-DIB-4 has a reader ignore them, is not. The CLI
+    keeps answering in an old number while R-BTN-376's `min` admits a Dibber that speaks only it. A remote the floor cannot read is an error, never a floor of 0: no number is
     printed or filed.
   - **Git stays the record** (R-BTN-1): the CLI writes the number into git and never reads it
     back from Baton. A number a branch holds only locally is one no floor sees; the duplicate
@@ -460,7 +497,8 @@ The fingerprint stores no ticket content and is an optimization, never authority
 ```
 { sha, parent_sha, observation, force?,                                   -- R-BTN-11, R-BTN-62
   read_sha?,                                                      -- the commit the tickets were read at (§4.3)
-  source: { kind: 'markdown' | 'custom', versions?, cli, baton_closure?: boolean }, -- R-BTN-74
+  source: { kind: 'markdown' | 'custom', versions?, cli, baton_closure?: boolean,
+            dibber?: { pin?, spec?, reads } },                    -- R-BTN-74, R-BTN-376 (not built, B-629)
   course_sources?: { <course>: { branch, sha } },                  -- R-BTN-134
   contains?: [<sha>],                                            -- the provisional commits (R-BTN-126) this post contains
   registry: [{ id, version, min_runner_version,
@@ -506,7 +544,11 @@ The fingerprint stores no ticket content and is an optimization, never authority
 - **The source declaration.** `source` names the ticket source — `markdown`, the CLI's
   default, or `custom`, the arena's own — and its `versions`, when it declares one
   (R-BTN-74). Baton keeps the last accepted declaration and hands it to the claim answer
-  (§4.5). A post from a `custom` source with `versions: "current"` to an arena whose
+  (§4.5). `dibber`, what R-BTN-74 says a sync sends, holds `pin`, a Dibber version, and `spec`
+  and `reads`, each a format version (R-BTN-376); `reads` is required, and any other key or form
+  is refused `invalid-params`. Baton keeps the last accepted `dibber`, for R-BTN-376's notice and
+  claim gate; a post without one leaves it as it was, as a post without `source` leaves the
+  declaration (not built, B-629). A post from a `custom` source with `versions: "current"` to an arena whose
   policy's `floors` include `tickets-approved` is refused `invalid-params`, naming the
   guarantee, which is defined over a ticket file's approval (R-BTN-184).
 - **Each ticket's `version`** is validated on write (§12.3) and stored on its row. `key`
@@ -673,7 +715,8 @@ The fingerprint stores no ticket content and is an optimization, never authority
 - **R-BTN-85 (every disagreement with git is logged).** `status: built` When an accepted snapshot disagrees
   with something Baton holds, Baton logs, in the same transaction, an event and a history row of
   kind `discrepancy`: `{sub, baton: <value and its source>, git: <the snapshot's value>,
-  observation}`, and, where git states a value, takes it at once (R-BTN-35). The subs:
+  observation}`, and, where the value is one the ticket source or git owns, takes the snapshot's at
+  once (R-BTN-35). The subs:
 
   | sub | when |
   |---|---|
@@ -682,7 +725,10 @@ The fingerprint stores no ticket content and is an optimization, never authority
   | `spawned-unposted` | a reported child the first snapshot after the end does not post (R-BTN-86) |
   | `output-invalid` | a posted output pointer failed its schema or digest (R-BTN-109): logged and raised, nothing taken |
 
-  Git never writes a position (R-BTN-39), so an arrival Baton does not apply is an
+  Two subs go with a change to what Baton owns, each made by its own rule: `closed-under-claim`
+  with the claim's end (R-BTN-35's staleness) and `spawned-unposted` with the unposted child's
+  drop from the run's children (R-BTN-86). `bars-mismatch` and `output-invalid` change nothing
+  Baton owns. Git never writes a position (R-BTN-39), so an arrival Baton does not apply is an
   `arrival-unapplied` row on the ticket, not a discrepancy. A discrepancy accompanies the events
   those cases log; any condition a case raises is its owning rule's. The dashboard lists
   discrepancies by sub and age.
@@ -692,9 +738,10 @@ The fingerprint stores no ticket content and is an optimization, never authority
 
 ### 4.8 Owner state
 
-- **R-BTN-88 (owner state and course history are exportable; the ticket source and git hold the work).** `status: partly B-352` Baton
-  rebuilds tickets and the sync's facts from the ticket source and git, and asks each live
-  ticket's selector again (R-BTN-205). **Owner state** and **course
+- **R-BTN-88 (owner state and course history are exportable; the next sync restores the tickets).** `status: partly B-352` In
+  a Baton the export is imported into, each arena's next accepted snapshot writes the tickets and
+  the sync's facts from the ticket source and git (R-BTN-35), and Baton asks each live ticket's
+  selector again (R-BTN-205). **Owner state** and **course
   history** live only in Baton's store (R-BTN-66, R-BTN-39); the tenant's administrator exports
   them and imports them into another Baton.
   - **Format** `baton.owner-state/v1`: `{format, schema_version (highest applied migration),
@@ -712,14 +759,17 @@ The fingerprint stores no ticket content and is an optimization, never authority
     `policy_floors` also holds the backing rows for live legacy floor projections (R-BTN-189); a
     schema storing legacy floor rows always includes the section in the digest, as an empty
     array when there are no such rows.
-    Only Baton-owned positions on live arenas are exported; the board rebuilds the rest.
+    Only Baton-owned positions on live arenas are exported; a ticket without one is placed by its
+    next post as a new ticket is (R-BTN-39).
     Import zeros runners' liveness and activity timestamps.
   - **History sections** (only with `--with-history`): `ticket_history`, `leg_outputs`,
     `leg_run_inputs`. An import without them loses them. A populated `leg_run_inputs` section
     cannot be restored into an empty target: its rows require originating claims, which do
     not travel in the export.
   - **Not exported**: claims, their seats and leg rows, events, reading history, sync wants,
-    and the board cache apart from the Baton-owned positions above.
+    and the rows the next accepted snapshot writes (the `tickets` rows and their filter fields),
+    apart from the Baton-owned positions above. The sync's facts are not restored from the
+    export, whose `attestations` section is audit-only: the next accepted snapshot writes them.
   - **Import** (`POST /v1/admin/import`): one transaction, into an **empty** Baton only (no
     arena, owner or credential but the seeded `legacy` row), else `conflict`; digest
     checked (`invalid-params`); the same `schema_version` and all default sections required —

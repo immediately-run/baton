@@ -9,7 +9,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { adminSession, advance, claimItem, claimRow, course, cutover, endClaim, evidenceFound, Git, INFERS, observe, placed, recommended, register, rows, setAdminKeys, setClock, stateView, syncCall, tick } from '../helpers';
 import { readSession } from '../lib/needsYouFixture';
 import { makeKey } from '../lib/sshKeys';
-import { CREATE_PR_CAPABILITY_TYPES, CREATE_PR_COURSE } from '../../src/defaults/course-pr';
+import { CREATE_PR_COURSE } from '../../src/defaults/course-pr';
 
 const T0 = Date.parse('2026-10-16T12:00:00Z');
 const H = 3_600_000;
@@ -18,7 +18,6 @@ let git: Git;
 beforeEach(async () => {
   await setClock(T0);
   git = new Git().add('T-1');
-  git.capabilityTypes = CREATE_PR_CAPABILITY_TYPES;
   expect(await git.post()).toMatchObject({ status: 200 });
   await cutover();
   const w = await register('mac', { lease_timeout_s: 86_400 });
@@ -124,9 +123,15 @@ describe('S-BTN-18 Baton owns the position', () => {
     expect((await claimRow(c.claim_id)).confirmed_at).toBeNull();
     expect(await recommended(w2.id)).toEqual([]);
     expect((await claimItem('vm-b', w2.secret, { ticket_id: 'docs:T-1' })).json).toMatchObject({ code: 'not-eligible', rule: 3 });
-    // A notify condition is raised once at 6 h, without confirming the end.
+    // A posted rewind is not an authoritative undo under R-BTN-39. Even alongside
+    // found:false, it changes neither Baton's position nor the notification deadline.
     const conditions = () => rows(`SELECT ticket_id, disposition, outcome, raised_at, closed_at
       FROM conditions WHERE type = 'baton.unconfirmed' AND claim_id = ?`, c.claim_id);
+    git.place('T-1', placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
+    expect((await postWith(evidence(c.claim_id, url, false))).post).toMatchObject({ status: 200, confirmed: 0 });
+    expect(await rows(`SELECT station FROM ticket_stations WHERE ticket_id = 'docs:T-1'`)).toEqual([{ station: 'reviewed' }]);
+    expect(await conditions()).toEqual([]);
+    // A notify condition is raised once at 6 h, without confirming the end.
     await setClock(T0 + 6 * H - 1);
     await tick();
     expect(await conditions()).toEqual([]);
@@ -135,8 +140,8 @@ describe('S-BTN-18 Baton owns the position', () => {
     await tick();
     expect(await conditions()).toEqual([{ ticket_id: 'docs:T-1', disposition: 'notify', outcome: 'open', raised_at: T0 + 6 * H, closed_at: null }]);
     expect((await claimRow(c.claim_id)).confirmed_at).toBeNull();
-    const state = (await stateView()) as { needs_you: { unconfirmed: { id: number }[] } };
-    expect(state.needs_you.unconfirmed.map((u) => u.id)).toEqual([c.claim_id]);
+    const state = await stateView();
+    expect(state.needs_you.conditions).toContainEqual(expect.objectContaining({ type: 'baton.unconfirmed', detail: { claim: c.claim_id } }));
     // The sync attests the very evidence found: confirmed, no longer listed, and offered again.
     expect((await postWith(evidence(c.claim_id, url, true))).post).toMatchObject({ status: 200, confirmed: 1 });
     expect((await claimRow(c.claim_id)).confirmed_at).toBe(T0 + 6 * H);

@@ -10,7 +10,7 @@ import type { ReadRoute } from './kit';
 /** At most this many ids a `repo.schemas` call (B-217). */
 export const SCHEMA_IDS_MAX = 50;
 
-type CourseFile = { capability_roles?: unknown } & Record<string, unknown>;
+type CourseFile = { capability_types?: unknown; capability_roles?: unknown } & Record<string, unknown>;
 
 export const COURSE_READS: ReadRoute[] = [
   {
@@ -33,7 +33,7 @@ export const COURSE_READS: ReadRoute[] = [
         const file = JSON.parse(c.course_json) as CourseFile;
         return {
           id: c.id, version: c.version as number | null, file: file as CourseFile | null,
-          roles: file.capability_roles ?? {},
+          capability_types: file.capability_types ?? {}, roles: file.capability_roles ?? {},
           min_runner_version: c.min_runner_version as number | null,
           intake: cx.core.queues.intake(repo, c.id) as unknown,
           queues: cx.core.queues.legs(repo, c.id).map(({ leg, depth, max_queue }) => ({ leg, depth, max_queue })),
@@ -42,10 +42,11 @@ export const COURSE_READS: ReadRoute[] = [
       });
       for (const [id, refused] of refusals) {
         if (rows.some((c) => c.id === id)) continue;
-        courses.push({ id, version: null, file: null, roles: {}, min_runner_version: null, intake: null, queues: [], refused });
+        courses.push({ id, version: null, file: null, capability_types: {}, roles: {}, min_runner_version: null, intake: null, queues: [], refused });
       }
       courses.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-      return { capability_types: arenaCapabilityTypes(cx.core.store, repo) ?? {}, courses };
+      // B-551: the arena's own declaration beside the courses' — null until `.baton/baton.json` declares one.
+      return { capability_types: arenaCapabilityTypes(cx.core.store, repo), courses };
     },
   },
   {

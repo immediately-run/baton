@@ -29,9 +29,9 @@ let w3: TestKey;
 
 /** The course both repositories serve (R-BTN-121): `implement` and `review` require the lab,
  * `merge` does not — one RDP leg into another, then a leg without it. */
-const TYPES = { capability: { description: 'a thing a leg may need', values: '^[-a-z0-9]{1,64}$' } } as const;
 const RDP_FILE = {
   start: 'filed', start_leg: 'implement', end: ['done'],
+  capability_types: { capability: { description: 'a thing a leg may need', values: '^[-a-z0-9]{1,64}$' } },
   stations: { filed: { label: 'Filed' }, lab: { label: 'In the lab' }, review: { label: 'Reviewed' }, done: { label: 'Done' } },
   legs: {
     implement: { from: ['filed'], to: 'lab', requires: { capabilities: [CAP] } },
@@ -52,7 +52,6 @@ const NO_RDP_ON_IMPLEMENT = () => {
  * that does not) — the normative shape (§7.1) through the Git helper. */
 function docsGit(file = RDP_FILE) {
   const g = new Git();
-  g.capabilityTypes = TYPES;
   g.registry = [rdpCourse(file)];
   g.add('RDP1', { course_id: 'rdp-course', title: 'one lab ticket' }, placed('filed', [], [['implement', 'ready']]));
   g.add('RDP2', { course_id: 'rdp-course', title: 'another lab ticket' }, placed('filed', [], [['implement', 'ready']]));
@@ -64,7 +63,6 @@ function docsGit(file = RDP_FILE) {
  * needs no RDP — prefer's second, taken by a claim without an id until R3-1269 builds prefer). */
 async function opsGit() {
   const g = new Git(await syncToken({ repository: 'immediately-run/ops', job_workflow_ref: 'immediately-run/ops/.github/workflows/baton-sync.yml@refs/heads/main' }));
-  g.capabilityTypes = TYPES;
   g.registry = [rdpCourse()];
   g.add('RDP-OPS', { course_id: 'rdp-course', title: 'ops lab ticket' }, placed('filed', [], [['implement', 'ready']]));
   g.add('NOP-OPS', { course_id: 'rdp-course', title: 'past the lab' }, placed('review', [['implement', 'lab'], ['review', 'review']], [['merge', 'ready']]));
@@ -133,7 +131,7 @@ beforeEach(async () => {
 });
 
 describe('S-BTN-21 capacity (R-BTN-178)', () => {
-  it('the capacity read no longer carries per-course definitions', async () => {
+  it('the capacity read carries no per-course definitions: capacity set has no preflight (B-551)', async () => {
     const view = await keyCall(admin, '/v1/admin/capacities');
     expect(view.status).toBe(200);
     expect(view.json).not.toHaveProperty('requiring');
@@ -271,10 +269,10 @@ describe('S-BTN-21 capacity (R-BTN-178)', () => {
     expect(await reap.json()).toMatchObject({ fence_pending: true });
     expect(await seatsOf(c1.json.claim_id)).toEqual([CAP]);
     expect((await claimAs(w3, W3.secret, { ticket_id: 'docs:RDP2' })).status).toBe(409);
-    // The dashboard's Needs-you list carries the runner's facts, and the clear — one POST,
+    // The running diagnostics carries the runner's facts, and the clear — one POST,
     // confirmed — ends the fence now, without the sidecar's report or the deadline.
-    const state = (await keyCall(admin, '/v1/admin/state')).json as { needs_you: { fence_pending: { id: number; hostname: string; last_seen_at: number; lease_timeout_s: number }[] } };
-    expect(state.needs_you.fence_pending).toEqual([expect.objectContaining({ id: c1.json.claim_id, hostname: 'vm-12', lease_timeout_s: 900 })]);
+    const state = (await keyCall(admin, '/v1/admin/state')).json as { diagnostics: { fence_pending: { id: number; hostname: string; last_seen_at: number; lease_timeout_s: number }[] } };
+    expect(state.diagnostics.fence_pending).toEqual([expect.objectContaining({ id: c1.json.claim_id, hostname: 'vm-12', lease_timeout_s: 900 })]);
     const cleared = await sessionCall(session, `/v1/ui/claims/${c1.json.claim_id}/fence-clear`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: ORIGIN }, body: JSON.stringify({ confirm: true }) });
     expect(cleared.status).toBe(200);
     expect(await cleared.json()).toEqual({ ok: true });

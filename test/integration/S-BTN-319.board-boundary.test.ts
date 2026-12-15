@@ -88,7 +88,7 @@ describe('S-BTN-319 board boundary', () => {
       await setClock(T0 + minute * 60_000);
       expect((await observe()).status).toBe(200);
     }
-    expect((await keyCall(admin, '/v1/repositories/docs/needs-you')).json.listings.sync_lapses)
+    expect((await keyCall(admin, '/v1/repositories/docs/sync')).json.diagnostics.sync_lapses)
       .toEqual([{ repository_id: 'docs', issuer: 'ci:docs', lapses: 2, at: T0 + 20 * 60_000 }]);
   });
 
@@ -121,7 +121,7 @@ describe('S-BTN-319 board boundary', () => {
     expect((await git.post()).status).toBe(200);
     await setClock(T0 + 60_000);
     expect((await git.post()).status).toBe(200);
-    const notices = (await keyCall(owner, '/v1/repositories/docs/needs-you')).json.listings.sync_control_changes;
+    const notices = (await keyCall(owner, '/v1/repositories/docs/sync')).json.diagnostics.sync_control_changes;
     expect(notices).toMatchObject([
       { sha: git.head, changes: [], unrecorded: 'pusher-unknown' },
       { sha: after, changes: ['.github/new.yml', 'ops/AGENTS.md', '.baton/baton.json'].map((path) => ({ path, pusher: 'worker', pusher_id: 42, commit: after })) },
@@ -134,13 +134,13 @@ describe('S-BTN-319 board boundary', () => {
     await setClock(T0 + 180_000);
     await push(git.head, sha(5), {}, true);
     expect((await git.post()).status).toBe(200);
-    const incomplete = (await keyCall(owner, '/v1/repositories/docs/needs-you')).json.listings.sync_control_changes;
+    const incomplete = (await keyCall(owner, '/v1/repositories/docs/sync')).json.diagnostics.sync_control_changes;
     expect(incomplete.slice(0, 2)).toMatchObject([sha(5), sha(4)].map((sha) => ({ sha, changes: [], unrecorded: 'pusher-unknown' })));
 
     await setClock(T0 + 240_000);
     await push(git.head, after, {}, true);
     expect((await git.post({ sha: after })).status).toBe(200);
-    const returned = (await keyCall(owner, '/v1/repositories/docs/needs-you')).json.listings.sync_control_changes;
+    const returned = (await keyCall(owner, '/v1/repositories/docs/sync')).json.diagnostics.sync_control_changes;
     expect(returned.filter((n: { sha: string }) => n.sha === after)).toMatchObject([
       { from: sha(5), sha: after, changes: [], unrecorded: 'pusher-unknown', at: T0 + 240_000 },
     ]);

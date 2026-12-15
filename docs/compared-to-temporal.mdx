@@ -16,10 +16,12 @@ The rules referred to (`R-BTN-n`) are in `BATON_SPEC`, this repository's `spec/B
 - **Temporal** is the source of truth. A workflow is code. Temporal records every step in an
   event history, and the code re-runs deterministically against that history to rebuild its
   state.
-- **Baton** holds the live course record and leases, not a workflow replay log
-  ([the ledger and the cache](context/architecture.mdx#the-ledger-and-the-cache);
+- **Baton** is the source of truth too, for the work's coordination rather than its content: it
+  holds the live course record and leases, not a workflow replay log (R-BTN-35;
+  [the source of truth](context/architecture.mdx#the-source-of-truth);
   [jobs decisions 1 and 3](../spec/proposals/baton-born-tickets.md#12-decisions)). Git holds the
-  course definitions and the evidence for git-backed work; in the
+  course definitions and the evidence for git-backed work, and a change made there after Baton
+  last read it updates Baton at the next sync (R-BTN-35); in the
   [decided jobs design, not yet built](../spec/proposals/baton-born-tickets.md#12-decisions)
   (decisions 1–3), jobs can start and move without a ticket file or a git write.
 
@@ -72,8 +74,8 @@ The rules referred to (`R-BTN-n`) are in `BATON_SPEC`, this repository's `spec/B
 ## What Baton gives that Temporal does not
 
 1. **Git holds the evidence for git-backed work, and anyone can do that work.** A human can push a fix, a reviewer can
-   approve a PR, and a leg can run outside Baton altogether. The next sync sees it and the
-   ticket moves (R-BTN-66). In Temporal, work done outside the workflow is invisible to it.
+   approve a PR, and a leg can run outside Baton altogether. The next sync brings it into
+   Baton's record, on a leg the course declares for it (R-BTN-39). In Temporal, work done outside the workflow is invisible to it.
 2. **No determinism constraint.** Course logic and leg scripts can be any code. That includes
    agent sessions and people, whose results differ on every run. Temporal requires workflow code
    to be deterministic, so an agent or human step can only be an activity, and replay never
@@ -109,7 +111,7 @@ Temporal fits better when:
 - the orchestration itself is complex code, with fan-out, compensation and timers in
   milliseconds to months, and must resume mid-function;
 - exactly-once effects matter at every step, and inputs and results must be stored in full;
-- there is no external source of truth for a step's progress.
+- there is no external record of a step's progress.
 
 You can combine them: a single Baton leg may run a Temporal workflow internally. That gets
 Temporal's guarantees inside the leg, and Baton's view of the work across legs.

@@ -1,3 +1,4 @@
+import type { Conditions } from './conditions';
 import type { AttestationBlock } from './attestationRequirements';
 // blocks.ts — why a ticket cannot move, stored, not recomputed (BATON_SPEC §2g R-BTN-75, R-BTN-77,
 // R-BTN-78; R3-1251). The one writer of `ticket_blocks` and `tickets.blocked_since`: every cause —
@@ -45,7 +46,8 @@ const rowKey = (r: { kind: BlockKind; ref: string; leg?: string }) => `${r.kind}
  *  capped at 100 entries; an `unblocked` message names at most 20 tickets. */
 export const UNBLOCKED_DISPATCH_MAX = 100;
 export const UNBLOCKED_MESSAGE_MAX = 20;
-/** R-BTN-75, §14: how long a capability block waits before Needs you. */
+const CAPABILITY_MISSING = 'baton.capability-missing';
+const CAPABILITY_NOTICE_MS = 24 * 3_600_000;
 /** `blocked` with no `on`: a page's size; `transitive=1`: at most this many levels. */
 export const BLOCKED_PAGE = 100;
 export const TRANSITIVE_LEVELS = 5;
@@ -64,6 +66,7 @@ export interface Ctx {
    *  moves a ticket between leg queues, in the same transaction (Queues.touch). */
   queued: (ticketId: string) => void;
   syncWanted: (repository: string) => void;
+  notifications?: Pick<Conditions, 'notifyCore' | 'closeCore'>;
   attestationBlocks?: (id: string, repo: string, course: string) => AttestationBlock[];
 }
 
@@ -122,10 +125,20 @@ export const BLOCK_SQL = {
   page: 'SELECT id, blocked_since FROM tickets INDEXED BY tickets_blocked WHERE repository_id = ? AND blocked_since IS NOT NULL AND id > ? ORDER BY id LIMIT ?',
 } as const;
 
-// Whole-ticket and leg-specific requirements share the same fleet counts.
+// Whole-ticket and leg-specific requirements share the same fleet counts. R-BTN-75 (B-329): on a
+// course with operator legs the ticket's `human-operator` has no row — it counts only there
+// (R-BTN-121), where a session claim or a join request may meet it, so no count of runners blocks it.
 const CAPABILITY_NEEDS = `SELECT t.repository_id, t.id AS ticket_id, '' AS leg, r.name FROM tickets t JOIN ticket_requires r ON r.ticket_id = t.id
+    WHERE r.name <> 'human-operator' OR NOT EXISTS (SELECT 1 FROM courses k WHERE k.repository_id = t.repository_id
+      AND k.id = t.course_id AND json_array_length(k.operator_legs_json) > 0)
   UNION ALL SELECT t.repository_id, t.id, c.leg, c.capability FROM tickets t JOIN course_leg_capabilities c
     ON c.repository_id = t.repository_id AND c.course_id = t.course_id`;
+// What rule 4 asks at each leg, for the readers that explain it (`prerequisitesOf`, one runner's
+// answer): the needs above, and on a course with operator legs the ticket's `human-operator` at
+// each of them, where it binds (R-BTN-121, B-329). Never a row or a count.
+const CAPABILITY_ASKED = `${CAPABILITY_NEEDS}
+  UNION ALL SELECT t.repository_id, t.id, o.value, r.name FROM tickets t JOIN ticket_requires r ON r.ticket_id = t.id AND r.name = 'human-operator'
+    JOIN courses k ON k.repository_id = t.repository_id AND k.id = t.course_id, json_each(k.operator_legs_json) o`;
 
 export class Blocks {
   private readonly ticketPrerequisites: TicketPrerequisites;
@@ -145,11 +158,14 @@ export class Blocks {
       AND substr(json_extract(n.value, '$.text'), 1, 5) = 'repo:')`).map((t) => t.id), ['need']);
   }
 
+  /** Every ticket whose capability blocks a course or type change can move: a leg's needs, a leg
+   *  block, and any whole-ticket requires clause — B-551: an arena type's `from: executor` changes
+   *  what counts for it; B-329: its course's operator legs may have moved. */
   courseCapabilitiesChanged(repo: string) {
     const ids = this.rows<{ id: string }>(`SELECT t.id FROM tickets t WHERE t.repository_id = ? AND (
       EXISTS (SELECT 1 FROM course_leg_capabilities c WHERE c.repository_id = t.repository_id AND c.course_id = t.course_id)
-      OR EXISTS (SELECT 1 FROM ticket_requires r WHERE r.ticket_id = t.id)
-      OR EXISTS (SELECT 1 FROM ticket_blocks b WHERE b.ticket_id = t.id AND b.kind = 'capability' AND b.leg <> ''))`, repo);
+      OR EXISTS (SELECT 1 FROM ticket_blocks b WHERE b.ticket_id = t.id AND b.kind = 'capability' AND b.leg <> '')
+      OR EXISTS (SELECT 1 FROM ticket_requires r WHERE r.ticket_id = t.id))`, repo);
     if (!ids.length) return;
     this.recount();
     this.write(ids.map((t) => t.id), ['capability']);
@@ -282,7 +298,18 @@ export class Blocks {
 
   /** Evaluate each ticket once, after all its row changes. */
   private settle(changes: Map<string, Map<string, Cleared>>) {
-    for (const [id, cleared] of changes) this.evaluate(id, [...cleared.values()], false);
+    const removed = new Map<string, Set<string>>();
+    for (const [id, cleared] of changes) {
+      this.evaluate(id, [...cleared.values()], false);
+      for (const b of cleared.values()) {
+        if (b.kind !== 'capability') continue;
+        const repo = repositoryOf(id);
+        const refs = removed.get(repo) ?? new Set<string>();
+        refs.add(b.ref);
+        removed.set(repo, refs);
+      }
+    }
+    for (const [repo, refs] of removed) for (const ref of refs) this.closeCapabilityMissing(repo, ref);
   }
 
   /** A claim started, ended, was confirmed or its fence cleared: whether the ticket is held
@@ -381,10 +408,26 @@ export class Blocks {
     }
   }
 
+  /** S-BTN-44: the alarm is the first observer of an aged capability block. */
+  flagCapabilityMissing(now: number) {
+    for (const { repository_id, ref } of this.rows<{ repository_id: string; ref: string }>(
+      `SELECT DISTINCT b.repository_id, b.ref FROM ticket_blocks b JOIN repositories r ON r.id = b.repository_id
+       WHERE r.retired_at IS NULL AND b.kind = 'capability' AND b.since <= ?`, now - CAPABILITY_NOTICE_MS)) {
+      this.c.notifications?.notifyCore(repository_id, CAPABILITY_MISSING, ref, { capability: ref });
+    }
+  }
+
+  private closeCapabilityMissing(repo: string, ref: string) {
+    if (!this.c.notifications || this.rows(`SELECT 1 FROM ticket_blocks
+      WHERE repository_id = ? AND kind = 'capability' AND ref = ? AND since <= ? LIMIT 1`, repo, ref, this.c.now() - CAPABILITY_NOTICE_MS).length) return;
+    this.c.notifications.closeCore(repo, CAPABILITY_MISSING, ref);
+  }
+
   /** A ticket left the board: its rows go with it (its claims and events stay). */
   forget(id: string) {
     this.ticketPrerequisites.forget(id);
-    this.exec('DELETE FROM ticket_blocks WHERE ticket_id = ?', id);
+    const removed = this.rows<{ kind: string; ref: string }>('DELETE FROM ticket_blocks WHERE ticket_id = ? RETURNING kind, ref', id);
+    for (const ref of new Set(removed.filter((b) => b.kind === 'capability').map((b) => b.ref))) this.closeCapabilityMissing(repositoryOf(id), ref);
     // Its decisions close with it, and so do their notices (R-BTN-80).
     this.closeDecisions(id, false);
   }
@@ -703,7 +746,7 @@ export class Blocks {
     // beside; an interim credential's map entry is its allow-list, never null.
     const grantAdmits = (c: string) => g !== undefined && (g === null || g.has(c));
     const caps = new Set([...w.caps].filter((c) => c.startsWith('runner:') || grantAdmits(c)));
-    return this.rows<{ name: string; leg: string }>(`SELECT name, leg FROM (${CAPABILITY_NEEDS}) WHERE ticket_id = ? ORDER BY name`, ticketId)
+    return this.rows<{ name: string; leg: string }>(`SELECT name, leg FROM (${CAPABILITY_ASKED}) WHERE ticket_id = ? ORDER BY name`, ticketId)
       .filter((r) => !caps.has(r.name)).map((r) => ({ kind: 'capability' as const, ref: r.name, since: now, ...(r.leg ? { leg: r.leg } : {}) }));
   }
 
@@ -773,7 +816,7 @@ export class Blocks {
       indexedTicketRefs.add(rowKey({ kind: 'ticket', ref: r.ref, leg: r.leg }));
     }
     const typed = runner == null ? new Set<string>() : executorTypes(this.c.store, repo);
-    for (const r of this.rows<{ name: string; leg: string }>(`SELECT name, leg FROM (${CAPABILITY_NEEDS}) WHERE ticket_id = ? AND leg IN ('', ?) ORDER BY leg, name`, id, leg)) {
+    for (const r of this.rows<{ name: string; leg: string }>(`SELECT name, leg FROM (${CAPABILITY_ASKED}) WHERE ticket_id = ? AND leg IN ('', ?) ORDER BY leg, name`, id, leg)) {
       const key = rowKey({ kind: 'capability', ref: r.name, leg: r.leg });
       const personal = runner == null ? null : this.named<{ declared: number; granted: number }>(`SELECT
         EXISTS (SELECT 1 FROM runner_capabilities WHERE runner_id = w.id AND capability = :cap AND (provided = 1 OR :executor = 0)) AS declared,
