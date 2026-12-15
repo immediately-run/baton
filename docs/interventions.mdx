@@ -6756,3 +6756,16 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-410 was held on `baton.retries` (1843) since 2026-12-13 06:31. Its agent had opened its design as draft #877 for the owner's ruling, and the ticket was to wait until that PR merged. The owner merged #877 at 07:35Z (main 5419f83eb; a spec proposal and `tickets/B-410.mdx` only).
 - **Resolution:** 1843 answered `retry` under the standing approval.
 - **Autonomous handling:** a ticket held for a design PR could stay suspended on that PR and resume when it merges.
+
+## 2026-12-15 09:45 — the owner's decisions carried out: B-587, B-514, B-563, two tickets
+
+- **Host:** bering
+- **Tickets:** B-587 (#834), B-514 (#703), B-563 (#883), B-427 (#699); new B-618, B-619 (#925)
+- **Why it was needed:** the owner answered the open questions in vltava2's session at about 07:50Z and confirmed them here.
+- **Resolution:**
+  - B-587: 1911 answered `retry`, so a fix leg brings in main (it conflicts in `src/core/routes/owner.ts` and more since B-370 and B-57).
+  - B-514: `review-rounds-9` answered `merge`; posted on #703 that `default-ci` goes in with the bundle refresh, and that the PR needs main merged first.
+  - B-427: `decide-2` had already been answered `fix-2` with the owner key at 07:54Z; nothing more to do.
+  - Opened #925 (tickets only, for the owner to merge): B-563 narrowed to step 1, its steps 2 and 3 moved to the new B-618; B-619 for `check:spec` and the SQL dialect test comparing with the merge base. The one-merge-at-a-time ticket already exists as B-607, so it was not filed again.
+  - #716 (B-504) is to be merged by hand under the hand rule once #920 fixes main's `check:spec`.
+- **Autonomous handling:** none; these were the owner's decisions.
