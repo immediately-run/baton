@@ -1,3 +1,4 @@
+import { withProtocolNeeds } from './protocol-needs';
 import { parsePrUrl, type PrForge } from '../core/forges';
 import type { ForgeRegistration } from './forges/types';
 // course-pr.ts — the station functions of the standard courses that read PRs (BATON_SPEC §2f
@@ -115,10 +116,13 @@ export const DECIDE_LEG = {
   label: 'The owner decides',
 };
 
-export const CREATE_PR_COURSE = {
+export const CREATE_PR_COURSE = /* @__PURE__ */ withProtocolNeeds('create-pr', {
   start: 'filed',
   start_leg: 'implement',
   end: ['merged', 'confirmed'],
+  // B-329 (R-BTN-121): the legs a person works — where an `OP` ticket's `human-operator` counts,
+  // and where a person's session claim may take it. Its review and merge legs run on any runner.
+  operator_legs: ['implement', 'fix'],
   short_waits: ['ci'],
   // B-429 (R-BTN-121): a leg needs a class of model; the runner's executor resolves it.
   capability_types: {
@@ -132,8 +136,8 @@ export const CREATE_PR_COURSE = {
     delivered: { label: 'Found already delivered' }, confirmed: { label: 'Already delivered, confirmed by a person' },
   },
   legs: {
-    implement: { from: ['filed'], to: ['pr-open', 'delivered'], max_duration: CREATE_PR_ASK_DEADLINE_S, requires: { capabilities: ['inference:codegen-implement'] }, label: 'Implement it and open the PR, or find it delivered', suspend_output: { name: DEPENDENCY_OUTPUT, schema: TICKET_DEPENDENCY_SCHEMA } },
-    'run-tests': { version: 1, from: ['pr-open', 'fixed', 'reviewed', 'adjudicated'], to: ['pr-open', 'fixed', 'reviewed', 'adjudicated', 'merged'], drawn_as: 'check', max_runs: 30, inputs: DECIDE_INPUT, outputs: {
+    implement: { from: ['filed'], to: ['pr-open', 'delivered'], max_duration: CREATE_PR_ASK_DEADLINE_S, sessions: 'allow', requires: { capabilities: ['inference:codegen-implement'] }, label: 'Implement it and open the PR, or find it delivered', suspend_output: { name: DEPENDENCY_OUTPUT, schema: TICKET_DEPENDENCY_SCHEMA } },
+    'run-tests': { requires: { capabilities: [] }, version: 1, from: ['pr-open', 'fixed', 'reviewed', 'adjudicated'], to: ['pr-open', 'fixed', 'reviewed', 'adjudicated', 'merged'], drawn_as: 'check', max_runs: 30, inputs: DECIDE_INPUT, outputs: {
       'gate-question': { schema: HEAD_QUESTION_SCHEMA, required: false },
       'gate-unavailable': { schema: OWNER_QUESTION_SCHEMA, required: false },
       'host-flaky': { schema: HOST_FLAKY_SCHEMA, required: false },
@@ -145,7 +149,7 @@ export const CREATE_PR_COURSE = {
     // review nothing. The review instructions still ask for a different model when one is offered.
     review: { from: ['pr-open', 'fixed', 'reviewed'], to: 'reviewed', max_runs: DEFAULT_CREATE_PR_REVIEW_ROUNDS, outputs: { 'review-question': { schema: REVIEW_QUESTION_SCHEMA, required: false } }, autonomous: true, requires: { capabilities: ['inference:review'] }, passes: { count: 2, on: 'first-run' }, label: 'Review round' },
     'review-resolution': { from: ['fixed'], to: 'reviewed', max_runs: 30, autonomous: true, requires: { capabilities: ['inference:review'] }, label: 'Review the merge conflict resolution' },
-    fix: { from: ['reviewed', 'pr-open', 'fixed', 'adjudicated'], to: ['fixed', 'merged'], max_runs: 30, max_duration: CREATE_PR_ASK_DEADLINE_S, needs_person: 'decide', inputs: DECIDE_REVIEW_INPUT, requires: { capabilities: ['inference:codegen-implement'] }, label: 'Fix or answer the findings' },
+    fix: { from: ['reviewed', 'pr-open', 'fixed', 'adjudicated'], to: ['fixed', 'merged'], max_runs: 30, max_duration: CREATE_PR_ASK_DEADLINE_S, sessions: 'allow', needs_person: 'decide', inputs: DECIDE_REVIEW_INPUT, requires: { capabilities: ['inference:codegen-implement'] }, label: 'Fix or answer the findings' },
     adjudicate: { from: ['reviewed', 'fixed'], to: 'adjudicated', autonomous: true, label: 'The owner answers the last round' },
     merge: { version: 1, from: ['reviewed', 'adjudicated'], to: ['reviewed', 'adjudicated', 'merged'], max_runs: 30, inputs: DECIDE_INPUT, outputs: { 'merge-question': { schema: OWNER_QUESTION_SCHEMA, required: false } }, autonomous: true, requires: { capabilities: ['inference:codegen-implement'] }, label: 'Merge and close the ticket' },
     decide: DECIDE_LEG,
@@ -158,7 +162,7 @@ export const CREATE_PR_COURSE = {
     'merged-by-hand': { from: ['filed', 'pr-open', 'fixed', 'reviewed', 'adjudicated'], to: 'merged', arrives: { fact: 'pr-merged' } },
     reconcile: { from: ['filed', 'pr-open', 'fixed', 'reviewed', 'adjudicated'], max_runs: 3, reconciles: { to: { 'pr-open': 'run-tests', fixed: 'run-tests', reviewed: 'merge', merged: null, delivered: 'confirm' } } },
   },
-};
+});
 
 /** The `create-spec` course's graph (R-BTN-131, B-96): a specification from the owner's design
  * conversation to a merged PR — `converse` (the interactive session that writes the spec file and

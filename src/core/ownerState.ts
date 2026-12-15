@@ -1,7 +1,7 @@
 import { verifySshAttestation } from './fido';
 import { isForge } from './forges';
 // ownerState.ts — owner state exported and imported (BATON_SPEC §4.8 R-BTN-88; R3-1258): the
-// state git does not hold, moved between Batons. Baton rebuilds tickets and readiness from git;
+// state git does not hold, moved between Batons. The next sync restores tickets and readiness;
 // owner state lives only in SQLite, and the tenant's administrator moves it — freeze, seal,
 // export, import — through `/v1/admin/*` and `baton admin`. The export is deterministic
 // (`exported_at` is `sealed_at`), of format `baton.owner-state/v1`, its digest the SHA-256 over
@@ -16,6 +16,7 @@ import { checkInstanceSettings } from './instanceSettings';
 import { eventHead, logEvent } from './db';
 import { checkCapacity, checkOutsideNeed, checkOwnerStateStation, COURSE_ID, OUTSIDE_NEEDS_MAX, REPOSITORY_ID, TICKET_ID, checkUnblockedTrigger } from './validate';
 import { checkRegisteredDispatch } from './registry';
+import { heldPositionFault } from './heldPosition';
 import type { Forge } from './links';
 import type { Store } from './ports';
 
@@ -385,6 +386,12 @@ export class OwnerState {
         if (!str(r.ticket_id) || !TICKET_ID.test(r.ticket_id)) bad(`${table} row`, `ticket_id ${JSON.stringify(r.ticket_id)} is not a qualified id`);
       }
     }
+    for (const r of sections.ticket_overrides ?? []) {
+      if (r.hold_since != null && !instant(r.hold_since)) bad('ticket_overrides row', 'hold_since must be an instant');
+      // R-BTN-83: validate the held pair here, before any SQL — applyPending writes it later.
+      const held = heldPositionFault(r, COURSE_ID);
+      if (held != null) bad('ticket_overrides row', `${r.ticket_id}: ${held}`);
+    }
     const liveRepos = new Set((sections.repositories ?? []).filter((r) => r.retired_at == null).map((r) => r.id));
     const restarts = new Set<string>();
     for (const { ticket_id, leg, history_id, cause, at, path_len } of sections.run_restarts ?? []) {
@@ -511,7 +518,7 @@ export class OwnerState {
     }
     for (const s of HISTORY_SECTIONS) importOne(s.table, b.sections?.[s.table] ?? []);
     // §4.8's step 6 — the repository's first post after the move: each imported repository
-    // needs its head row (the cache itself is git's to rebuild — the export holds no head), the
+    // needs its head row (the next sync writes the board again — the export holds no head), the
     // shape the registry's own seed writes, with no number ever handed out.
     for (const r of b.sections?.repositories ?? []) {
       this.c.store.exec('INSERT INTO board_head (repository_id, sha) VALUES (?, NULL) ON CONFLICT (repository_id) DO NOTHING', String(r.id));

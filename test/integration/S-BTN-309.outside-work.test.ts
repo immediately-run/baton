@@ -1,6 +1,6 @@
 import { splitCourseFile } from '../../src/defaults/repo-source';
 // S-BTN-309 work done outside Baton (BATON_SPEC §15): the sync finds, and core places.
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { join } from 'node:path';
 import { HOST, call as hostCall } from '#host';
 import homeCreatePr from '../../.baton/courses/create-pr/course.json';
@@ -861,7 +861,17 @@ it('stores a new fact ref as evidence when the fact leg has no runs left', async
   expect(await withCore((core) => core.outsideWork.evidence('docs:B-166'))).toEqual([{ ref: review(3).ref, kind: 'fact' }]);
 });
 
-it('checks all mapped repositories before accepting at merged', async () => {
+function reconciliationCliFixture() {
+  vi.stubEnv('GH_TOKEN', undefined);
+  vi.stubEnv('GITHUB_TOKEN', undefined);
+  vi.stubEnv('BATON_GITHUB_API_URL', undefined);
+  vi.stubEnv('BATON_GITHUB_TOKEN_FILE', undefined);
+  vi.stubEnv('BATON_GITHUB_GIT_URL', undefined);
+  return () => { vi.unstubAllEnvs(); };
+}
+
+it('checks all mapped repositories before accepting at merged', async ({ onTestFinished }) => {
+  onTestFinished(reconciliationCliFixture());
   const ask = { checkout: '.', ticket: { id: 'B-166' }, ticketText: null, from: 'filed', displaced: 'implement',
     repositories: ['org/sibling'], branchPatterns: ['work/{ticket}'], to: { merged: null }, branch: 'main' };
   const mapped = (state: 'closed' | 'open', merged: boolean, headRepo = 11) => ({ number: 1, head: { ref: 'work/B-166', repo: { id: headRepo } }, base: { ref: 'main', repo: { id: 11 } }, state,
@@ -884,7 +894,8 @@ it('checks all mapped repositories before accepting at merged', async () => {
   await expect(reconcileAnswer(answer, ask, run)).resolves.toMatchObject({ reached: 'merged', next: null });
 });
 
-it('rejects a superseded reconcile verdict even when it names the current head', async () => {
+it('rejects a superseded reconcile verdict even when it names the current head', async ({ onTestFinished }) => {
+  onTestFinished(reconciliationCliFixture());
   const ask = { checkout: '.', ticket: { id: 'B-166' }, ticketText: null, from: 'pr-open', displaced: 'review',
     branchPatterns: ['work/{ticket}'], to: { reviewed: 'merge' }, branch: 'main' };
   const review = (id: number, state: string) => ({ user: { login: 'reviewer' }, state, submitted_at: `2026-11-${id}T00:00:00Z`,

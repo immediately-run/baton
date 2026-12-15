@@ -1,14 +1,14 @@
-import { DEFAULT_FORGE, FORGE_SHAPES, hasPrs, PR_FORGES, type Forge, type PrForge } from '../../core/forges';
+import { FORGE_SHAPES, hasPrs, PR_FORGES, type Forge, type PrForge } from '../../core/forges';
 import { isForgePath, isWebBase } from '../../core/links';
 import { githubReviewConversation } from './github-review-conversation';
-import { githubFactReader } from './github-facts';
-import { FORGE_HOSTS, forgeHostSettings } from './host-settings.mjs';
+import { githubFactReader, graphqlEndpoint } from './github-facts';
+import { forgeConnection, ForgeRouteError, publicHost, tokenOf } from './connection.mjs';
+export { forgeApi, publicHost, tokenOf } from './connection.mjs';
 import { draftPrefix, field, immutableId, isDraft, openRef, opened, prNumber, prState, rest, sameRepository, sha } from './rest';
 import { readRestFacts, type RestFactShape } from './rest-facts';
 import type { FactContext, ForgeClient, ForgeOptions, ForgeRegistration, ForgeRepo, OpenPr, OpenPrRef } from './types';
 
 interface Adapter {
-  api: (origin: string) => string;
   prs: (path: string) => string;
   comments: (path: string, n: number) => string;
   openBody: (pr: OpenPr) => object;
@@ -54,8 +54,6 @@ const pullHead = (p: unknown, branch = field(p, 'head', 'ref')) => ({ ...openRef
 const pullBody = ({ title, head, base, body }: OpenPr) => ({ title, head, base, body });
 const project = (path: string) => `/projects/${encodeURIComponent(path)}`;
 const mergeRequests = (path: string) => `${project(path)}/merge_requests`;
-const publicOrigin = FORGE_SHAPES[DEFAULT_FORGE].defaultOrigin;
-const publicApi = FORGE_SHAPES[DEFAULT_FORGE].dispatchOrigin;
 const readyTitle = (p: unknown): string => {
   const title = field(p, 'title');
   return typeof title === 'string' ? title.replace(draftPrefix, '') : '';
@@ -64,13 +62,12 @@ const readyTitle = (p: unknown): string => {
 /** Runner-owned credentials and wire formats. Core never imports these clients. */
 const ADAPTERS: Record<PrForge, Adapter> = {
   github: {
-    api: (origin) => origin === publicOrigin ? publicApi : `${origin}/api/v3`,
     prs: pulls, comments: issues, openBody: pullBody, url: 'html_url', head: (p) => pullHead(p), openQuery: 'state=open', cli: true,
     attest: { commit: (path, sha) => `/repos/${path}/commits/${sha}`, evidence: githubEvidence },
     protectedRefusal: (s) => /GH006/i.test(s) || (/GH013/i.test(s) && !/secret|push protection/i.test(s) && /pull request|update rule|required status check/i.test(s)),
   },
   gitlab: {
-    api: (origin) => `${origin}/api/v4`, prs: mergeRequests,
+    prs: mergeRequests,
     comments: (path, n) => `${mergeRequests(path)}/${n}/notes`,
     openBody: ({ title, head, base, body }) => ({ title, source_branch: head, target_branch: base, description: body }),
     url: 'web_url', head: (p) => ({ ...openRef(field(p, 'iid'), field(p, 'source_branch'), field(p, 'sha')), sameRepository: sameRepository(field(p, 'source_project_id'), field(p, 'target_project_id')) }), openQuery: 'state=opened',
@@ -90,7 +87,7 @@ const ADAPTERS: Record<PrForge, Adapter> = {
     },
   },
   gitea: {
-    api: (origin) => `${origin}/api/v1`, prs: pulls, comments: issues,
+    prs: pulls, comments: issues,
     openBody: pullBody, url: 'html_url',
     // `label` is the source branch; `ref` may become the synthetic PR ref after deletion.
     head: (p) => ({ ...openRef(field(p, 'number'), field(p, 'head', 'label') || field(p, 'head', 'ref'), field(p, 'head', 'sha')), sameRepository: sameRepository(field(p, 'head', 'repo_id'), field(p, 'base', 'repo_id')) }),
@@ -123,9 +120,6 @@ function status(v: unknown): string | null {
   return null;
 }
 
-export const tokenOf = (forge: PrForge): string => `${forge.toUpperCase()}_TOKEN`;
-export const forgeApi = (forge: PrForge, host: string): string => ADAPTERS[forge].api(`https://${host}`);
-export const publicHost = (forge: PrForge): string => FORGE_HOSTS[forge];
 export const protectedRefusal = (forge: PrForge, detail: string): boolean => ADAPTERS[forge].protectedRefusal(detail);
 export const legacyProtectedRefusal = (detail: string): boolean => PR_FORGES.some((f) => protectedRefusal(f, detail));
 export const inferForge = (host: string | null): PrForge | null => PR_FORGES.find((f) => publicHost(f) === host) ?? null;
@@ -161,32 +155,51 @@ export function forgeReader(facts: FactContext) {
   });
 }
 
+function forgeTransport(repo: ForgeRepo, opts: ForgeOptions, spend?: () => void) {
+  const adapter = ADAPTERS[repo.forge];
+  const env = opts.env ?? process.env;
+  const given = (adapter.cli ? env.GH_TOKEN : undefined) || env[tokenOf(repo.forge)];
+  const { host, origin } = new URL(repo.webBase);
+  const connection = forgeConnection(repo.forge, host, env, () => {
+    if (!given) throw new Error(`no ${tokenOf(repo.forge)} to read or write ${repo.path}`);
+    return given;
+  });
+  let requests = 0;
+  const api = rest(connection, repo.forge, opts.fetchImpl ?? fetch, adapter.auth, () => {
+    if (spend) spend();
+    else if (++requests > 200) throw new Error(`${repo.forge} exceeded its request budget for ${repo.path}`);
+  });
+  const cli = adapter.cli && !connection.configured && !given && opts.run && opts.checkout
+    ? (args: string[]) => opts.run!('gh', args, opts.checkout!).trim() : null;
+  const cliApi = cli ? (endpoint: string, payload?: object) => githubCliRequest(cli, endpoint, host, payload) : null;
+  return { api, cli, cliApi, connection, given, host, origin };
+}
+
+/** GitHub-specific reconciliation reads use the same credentials and paging as the forge client. */
+export function githubRepoReads(repo: ForgeRepo, opts: ForgeOptions) {
+  const { api, cli, cliApi, host } = forgeTransport(repo, opts);
+  const endpoint = (suffix: string) => `/repos/${repo.path}${suffix ? `/${suffix}` : ''}`;
+  return {
+    request: async (suffix: string): Promise<unknown> => cliApi ? cliApi(endpoint(suffix)) : api.request(endpoint(suffix)),
+    list: async (suffix: string): Promise<unknown[]> => {
+      const path = endpoint(suffix);
+      if (!cli) return api.list(path);
+      const pages: unknown = JSON.parse(cli(['api', '--hostname', host, '--paginate', '--slurp', `${path.slice(1)}${path.includes('?') ? '&' : '?'}per_page=100`]));
+      if (!Array.isArray(pages) || pages.some((p) => !Array.isArray(p))) throw new Error('forge did not return a complete PR reading');
+      return pages.flat();
+    },
+  };
+}
+
 export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
   facts: FactContext; github: ReturnType<typeof githubFactReader>; spend: () => void;
   permissions: Map<string, Promise<boolean>>; degraded: Set<string>;
 }): ForgeClient {
   const adapter = ADAPTERS[repo.forge];
-  const env = opts.env ?? process.env;
-  const { host, origin } = new URL(repo.webBase);
-  const routed = forgeHostSettings(repo.forge, host, env);
-  const base = routed?.apiBase ?? adapter.api(origin);
-  const given = (adapter.cli ? env.GH_TOKEN : undefined) || env[tokenOf(repo.forge)];
-  const token = () => {
-    if (routed) return routed.token();
-    if (!given) throw new Error(`no ${tokenOf(repo.forge)} to read or write ${repo.path}`);
-    return given;
-  };
-  let requests = 0;
-  const api = rest(base, repo.forge, token, opts.fetchImpl ?? fetch, adapter.auth, () => {
-    if (reader) reader.spend();
-    else if (++requests > 200) throw new Error(`${repo.forge} exceeded its request budget for ${repo.path}`);
-  });
+  const { api, cli, cliApi, connection, given, host, origin } = forgeTransport(repo, opts, reader?.spend);
   const path = repo.path;
   const pulls = adapter.prs(path);
   const all = (endpoint: string) => api.list(endpoint, adapter.pageSizeKey);
-  const cli = adapter.cli && !routed && !given && opts.run && opts.checkout
-    ? (args: string[]) => opts.run!('gh', args, opts.checkout!).trim() : null;
-  const cliApi = cli ? (endpoint: string, payload?: object) => githubCliRequest(cli, endpoint, host, payload) : null;
   const openHead = (p: unknown): OpenPrRef => {
     return { ...adapter.head(p), ...(isDraft(repo.forge, p) ? { draft: true } : {}) };
   };
@@ -246,10 +259,39 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
       const endpoint = `${pulls}/${pr.number}`;
       const current = (await listOpenPrs(pr.sameRepository ? pr.headRefName : undefined)).find((p) => p.number === pr.number && p.headRefName === pr.headRefName);
       if (!current || current.sameRepository !== pr.sameRepository || current.headRefOid !== pr.headRefOid) throw new Error('the tested PR is no longer current');
-      if (!current.draft) return { kind: 'ready' };
+      if (!current.draft) return;
       if (repo.forge === 'github') {
-        // S-BTN-377: routed REST cannot promote a native draft. B-602 owns routed promotion.
-        if (routed) return { kind: 'manual', url: `${repo.webBase}/pull/${pr.number}` };
+        if (connection.configured) {
+          const raw = await api.request(endpoint);
+          const head = openHead(raw);
+          if (head.number !== pr.number || head.headRefOid !== pr.headRefOid || head.headRefName !== pr.headRefName
+              || head.sameRepository !== pr.sameRepository || githubPrState(raw) !== 'open') throw new Error('the tested PR is no longer current');
+          if (!head.draft) return;
+          const id = field(raw, 'node_id');
+          if (typeof id !== 'string' || !id) throw new Error('the forge answered no GitHub PR node id');
+          // GitHub only offers this write over GraphQL. Use the same origin and endpoint
+          // convention as the sync, never gh or a credential intended for another origin.
+          const route = '/graphql';
+          const graphql = rest({ api: () => graphqlEndpoint(connection.api()).slice(0, -route.length), token: connection.token }, repo.forge, opts.fetchImpl ?? fetch);
+          let result: unknown;
+          try {
+            result = await graphql.request(route, {
+              query: 'mutation($id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: $id}) { pullRequest { id isDraft } } }',
+              variables: { id },
+            });
+          } catch (e) {
+            const { status, limited } = e as { status?: number; limited?: boolean };
+            if (connection.routed && !limited && (status === 404 || status === 405 || status === 501)) {
+              throw new Error(`the configured GitHub route does not support GraphQL draft readiness (HTTP ${status}); the gate cannot promote the draft`);
+            }
+            throw e;
+          }
+          const updated = field(result, 'data', 'markPullRequestReadyForReview', 'pullRequest');
+          if (field(result, 'errors') !== undefined || field(updated, 'id') !== id || field(updated, 'isDraft') !== false) {
+            throw new Error('GitHub did not confirm marking the draft ready');
+          }
+          return;
+        }
         if (!opts.run || !opts.checkout) throw new Error('no GitHub CLI to mark the draft ready');
         opts.run('gh', ['pr', 'ready', `${repo.webBase}/pull/${pr.number}`], opts.checkout);
       } else {
@@ -258,12 +300,11 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
         if (head.headRefOid !== pr.headRefOid || head.headRefName !== pr.headRefName || head.sameRepository !== pr.sameRepository || adapter.restFacts?.state(raw) !== 'open') {
           throw new Error('the tested PR is no longer current');
         }
-        if (!head.draft) return { kind: 'ready' };
+        if (!head.draft) return;
         const title = readyTitle(raw);
         if (!title) throw new Error('the forge answered no ready title');
         await api.request(endpoint, { title }, repo.forge === 'gitlab' ? 'PUT' : 'PATCH');
       }
-      return { kind: 'ready' };
     },
     async listPrs(head) {
       const query = adapter.allQuery ?? (adapter.cli ? 'state=all' : '');
@@ -325,7 +366,7 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
     },
     async facts(read) {
       if (!reader) throw new Error('no fact context');
-      if (!adapter.restFacts) return reader.github(repo, read, token, base);
+      if (!adapter.restFacts) return reader.github(repo, read, connection, opts.fetchImpl);
       const shape = adapter.restFacts;
       const canPush = (id: unknown, login: string): Promise<boolean> => {
         if (!immutableId(id)) return Promise.resolve(false);
@@ -350,7 +391,7 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
     },
     evidence(ref) {
       const attest = adapter.attest;
-      if (!attest || !given) return null;
+      if (!attest || (!given && !connection.configured)) return null;
       let at: string;
       if (SHA.test(ref)) at = attest.commit(path, ref);
       else {
@@ -363,7 +404,8 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
       return async () => {
         try {
           return (await api.response(at)).status;
-        } catch {
+        } catch (e) {
+          if (e instanceof ForgeRouteError) throw e;
           return null;
         }
       };

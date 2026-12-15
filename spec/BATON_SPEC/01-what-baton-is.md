@@ -5,9 +5,11 @@ description: "Baton hands out tickets to runners under fenced leases and shows t
 ## 1. What Baton is
 
 Baton hands out **tickets** to **runners** under fenced leases and shows the work's live state.
-Git is the ledger for the work's evidence and the ticket source holds the tickets; Baton's board
-is a cache of both, rebuilt by each sync. Baton owns what no push may decide: claims and leases,
-each ticket's course history and position, attestations, owner settings and grants. A ticket
+Baton is the source of truth (R-BTN-35). The ticket source holds each ticket's file and git the
+work's evidence; a change made there after Baton last read it reaches Baton with the next sync,
+which updates Baton's record. What no push may decide (claims and leases, each ticket's course
+history and position, attestations, owner settings and grants) no snapshot overwrites; a sync
+reaches it only through Baton's own rules (R-BTN-35). A ticket
 follows a **course** whose logic is code in its arena's config repository; Baton knows only the course's
 contract (§5), runs no repository code (R-BTN-98) and writes no git itself (R-BTN-171). The
 **runner** launches its leg processes, stops them and notices when they are stuck; **Baton**
@@ -29,7 +31,7 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
 
   | The ticket source (R-BTN-74) and git: the arena's config repository, and the repositories and PRs its course reads | Baton |
   |---|---|
-  | tickets: bodies, Status notes, ids, statuses, withdrawal, tags; closure, where the store names no coordinator | each live ticket's filter fields (R-BTN-33), as a cache; each ticket's course history and position (R-BTN-39); closure, in a Dibber store that names Baton as its coordinator (R-BTN-74) |
+  | tickets: bodies, Status notes, ids, statuses, withdrawal, tags; closure, where the store names no coordinator | each live ticket's filter fields (R-BTN-33), copied from the ticket source at each sync (R-BTN-35); each ticket's course history and position (R-BTN-39); closure, in a Dibber store that names Baton as its coordinator (R-BTN-74) |
   | leg evidence: commits, branches, PRs, checks, reviews, closing markers, hand-off documents, a person's answer in git | claims, leases, activities, history, events; attestations (R-BTN-181) |
   | `.baton/`: courses, ticket source, station functions, ranking code; course data | the course registry and each course's opaque data, as posted |
   | transcripts | pointers to them |
@@ -73,14 +75,24 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
     blob's prose does.
   Personal state is not ticket content: the people records, channels, preferences and sealed
   ciphertext are stored separately (§13.2; R-BTN-206, R-BTN-207, R-BTN-208).
-- **R-BTN-35 (Baton wins about what it owns; the ticket source and git about the rest).** `status: built` Baton
-  owns each ticket's course history and position (R-BTN-39), claims and leases, attestations
-  (R-BTN-181), owner state (R-BTN-66), and a ticket's closure in a store that names Baton as its
-  coordinator (R-BTN-74). Every other ticket fact it holds (existence, filter
-  fields, version, a withdrawal) is a cache of what the source last posted, which Baton never edits:
-  the next accepted snapshot overwrites it (a **Resync** that forces one is
-  [proposed](../proposals/tickets-and-sources.md)). Where git states a value
-  Baton also holds, Baton takes it and logs the discrepancy (R-BTN-85). A runner acts on the
+- **R-BTN-35 (Baton is the source of truth; a newer change in the ticket source or git updates it at the next sync).** `status: built` Baton's
+  record is the truth about every ticket it holds. It owns each ticket's course history and
+  position (R-BTN-39), claims and leases, attestations (R-BTN-181), owner state (R-BTN-66), and a
+  ticket's closure in a store that names Baton as its coordinator (R-BTN-74), and no snapshot
+  overwrites them. A sync reaches them only through rules of Baton's own, each in its owning
+  section; among them: the staleness below; confirmation by observation (R-BTN-10); where a
+  ticket starts and an imported position is placed (R-BTN-39, R-BTN-88); fact arrivals and
+  evidence, which can queue the reconcile leg (R-BTN-39, R-BTN-203); a course change (R-BTN-64,
+  R-BTN-83); hold lifts and renumbering (R-BTN-12, R-BTN-147); the sync's own attestations and
+  the records Baton writes from the sync's facts (R-BTN-191, R-BTN-181, R-BTN-82); an unposted
+  child's drop (R-BTN-86); and, on the legacy interim path until B-352, a posted `next_leg`
+  that fills or replaces the queued leg. Every other ticket fact it holds
+  (existence, filter fields, version, a withdrawal) is changed in the ticket source, never by
+  Baton: a change made there after Baton last read it updates Baton's record when the next
+  snapshot carrying it is accepted, every accepted snapshot being newer than the last
+  (R-BTN-62); a **Resync** that forces one is [proposed](../proposals/tickets-and-sources.md).
+  Where a snapshot disagrees with Baton's record of one of these facts, Baton takes the
+  snapshot's value, and logs a discrepancy where R-BTN-85 names one. A runner acts on the
   ticket as its source has it (R-BTN-5, R-BTN-34).
   - **Staleness.** A snapshot observed after a claim's latest claim or `advance` (R-BTN-62) that
     shows the held ticket `closed` as `withdrawn` ends the claim `released:stale-board` with a
@@ -99,7 +111,7 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
     `start`, unless an import holds its position (R-BTN-88), placed in the transaction that
     accepts the post, before that post's attestations are judged; a selection want is made for it
     (R-BTN-205), where the default selector takes `start_leg`.
-  - **Removal from the board** drops the live cache, not the position. A later post for the same
+  - **Removal from the board** drops the ticket's board row (its filter fields, R-BTN-33), not its position. A later post for the same
     ticket resumes from that record, not from `start` or the posted hint.
   - **Who moves a ticket.** Only these, each along an edge of the course file from Baton's current
     station: the holder's arrival, carried by its finishing `advance` or an `end: done` at an end

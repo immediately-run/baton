@@ -94,8 +94,8 @@ describe('S-BTN-16 cutover (server)', () => {
     expect(await asked.json()).toEqual({ claim_id: legacy.id, nonce: legacy.nonce, pending: true });
     // Not moved yet: a public name alone proves nothing.
     expect((await beat('vm-a', mine.secret)).json.claim).toBeNull();
-    const state = (await stateView()) as { needs_you: { adoptions: { ticket_id: string; session_name: string }[] } };
-    expect(state.needs_you.adoptions).toEqual([expect.objectContaining({ ticket_id: 'docs:R3-9001', session_name: 's-vm-a', legacy_session: 's-vm-a' })]);
+    const state = (await stateView()) as { diagnostics: { adoptions: { ticket_id: string; session_name: string }[] } };
+    expect(state.diagnostics.adoptions).toEqual([expect.objectContaining({ ticket_id: 'docs:R3-9001', session_name: 's-vm-a', legacy_session: 's-vm-a' })]);
 
     expect(await post('adoptions/docs:R3-9001/confirm', {})).toBe(428);
     expect(await post('adoptions/docs:R3-9001/confirm', { confirm: true })).toBe(200);

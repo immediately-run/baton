@@ -1,15 +1,4 @@
-// cloud-runner.test.ts — B-115: scripts/cloud-runner.sh turns a Claude Code cloud session into
-// the host of a Baton process-mode runner (BATON_SPEC §8.1's `cloud` host). The preflight's
-// every check exits non-zero naming itself when it fails, and the capabilities the runner is
-// started with are only what the preflight checked (llm-call, create-pr) — never `baton run`'s
-// default declaration, which names agent-venue, a capability a cloud container does not hold
-// unless a venue is up. The start is detached (setsid nohup), leaves its pid and log under
-// ~/.cache/immediately-run/baton/cloud-runner/, scrubs a leg's BATON_* environment from the
-// runner and keeps the credentials a leg needs (R-BTN-144).
-//
-// Hermetic: claude and gh — the commands that cannot answer without the cloud's logins — are
-// stubs on PATH; git runs real, against a local bare origin (paths, no network, no auth), so
-// the script's actual git usage is what the test drives. Node only.
+// The cloud script delegates the runner preflight and keeps only launch-specific guards.
 import { describe, it, expect } from 'vitest';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -20,10 +9,8 @@ const ROOT = resolve(import.meta.dirname, '..', '..');
 const SCRIPT = join(ROOT, 'scripts', 'cloud-runner.sh');
 const CACHE = (home: string) => join(home, '.cache', 'immediately-run', 'baton', 'cloud-runner');
 
-/** One hermetic preflight world: a HOME the script may write under, a bin of stubs on PATH
- *  (claude, gh — and, for the launch tests, node as a stand-in runner that records its argv and
- *  environment and stays alive), and a real clean clone of a local bare `docs` origin. */
-function world(overrides: { claude?: string; gh?: string; node?: string; originName?: string } = {}) {
+/** An isolated HOME, a stub for the CLI and a clean clone of a local bare `docs` origin. */
+function world(overrides: { node?: string; originName?: string } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'baton-cloud-'));
   const home = join(dir, 'home');
   const bin = join(dir, 'bin');
@@ -34,9 +21,9 @@ function world(overrides: { claude?: string; gh?: string; node?: string; originN
     writeFileSync(file, `#!/bin/sh\n${body}\n`);
     chmodSync(file, 0o755);
   };
-  stub('claude', overrides.claude ?? 'echo ready');
-  stub('gh', overrides.gh ?? 'exit 0');
-  if (overrides.node != null) stub('node', overrides.node);
+  stub('node', overrides.node ?? `[ "$2" = doctor ] || exit 99
+printf 'pass doctor'; printf ' %s' "\${@}"; printf '\n'
+exit "\${DOCTOR_STATUS:-0}"`);
   // `setsid` is supplied by util-linux in the Linux cloud container, but macOS has no native
   // command. Keep Linux exercising the real detach operation; on other development hosts a
   // transparent test shim preserves argv/process lifetime so the rest of the launch contract is
@@ -90,12 +77,13 @@ describe('the cloud runner script (B-115)', () => {
     expect(checkPackage).toContain("'skills/baton-cloud-runner/SKILL.md'");
   });
 
-  it('--check passes a full preflight and names what it would run: only the checked capabilities', () => {
+  it('--check delegates to doctor and prints the configured launch', () => {
     const w = world();
     try {
       const out = run(w, ['--check'], { GH_TOKEN: 'gh-test-token' });
       expect(out.status).toBe(0);
       expect(out.stderr).toBe('');
+      expect(out.stdout).toMatch(/doctor --role runner --harness claude-code/);
       const would = out.stdout.split('\n').find((l) => l.includes('would run:'));
       expect(would).toContain('--harness claude-code');
       expect(would).toContain('--hostname cloud-one');
@@ -112,16 +100,12 @@ describe('the cloud runner script (B-115)', () => {
   });
 
   it('every failing check exits non-zero naming itself', () => {
-    const cases: { name: string; make: () => ReturnType<typeof world>; env: Record<string, string | undefined>; args?: string[]; names: RegExp }[] = [      { name: 'no credential', make: () => world(), env: { BATON_KEY: undefined }, names: /no credential: set BATON_KEY/ },
-      { name: 'BATON_KEY_FILE names no file', make: () => world(), env: { BATON_KEY: undefined, BATON_KEY_FILE: '/nonexistent/baton_runner' }, names: /BATON_KEY_FILE \(\/nonexistent\/baton_runner\) does not exist/ },
+    const cases: { name: string; make: () => ReturnType<typeof world>; env: Record<string, string | undefined>; args?: string[]; names: RegExp }[] = [
+      { name: 'doctor failed', make: () => world(), env: { DOCTOR_STATUS: '1' }, names: /runner preflight failed/ },
       { name: 'no BATON_HOSTNAME', make: () => world(), env: { BATON_HOSTNAME: undefined }, names: /BATON_HOSTNAME is not set/ },
       { name: 'no CLAUDE_CODE_SESSION_ID', make: () => world(), env: { CLAUDE_CODE_SESSION_ID: undefined }, names: /CLAUDE_CODE_SESSION_ID is not set/ },
       { name: 'a session id a session_name may not be', make: () => world(), env: { CLAUDE_CODE_SESSION_ID: 'bad id!' }, names: /CLAUDE_CODE_SESSION_ID is not a session_name/ },
       { name: 'a leg session never claims', make: () => world(), env: { BATON_PARENT: '22' }, names: /BATON_PARENT/ },
-      { name: 'claude -p fails', make: () => world({ claude: 'exit 1' }), env: {}, names: /claude: the probe failed \(exit 1\)/ },
-      { name: 'claude -p answers nothing', make: () => world({ claude: 'true' }), env: {}, names: /claude: the probe answered nothing/ },
-      { name: 'claude -p never answers (the probe is bounded)', make: () => world({ claude: 'sleep 300' }), env: { CLOUD_RUNNER_CLAUDE_TIMEOUT_S: '2' }, names: /no answer to the probe within 2s/ },
-      { name: 'gh auth status fails', make: () => world({ gh: 'exit 3' }), env: {}, names: /gh: 'gh auth status' failed \(exit 3\)/ },
       { name: 'the home is not a git checkout', make: () => world(), env: {}, args: ['--check', '--home', 'W_BIN'], names: /is not a git checkout/ },
       { name: 'BATON_REPOSITORY names another repository', make: () => world(), env: { BATON_REPOSITORY: 'baton' }, names: /BATON_REPOSITORY names baton/ },
     ];
@@ -129,7 +113,7 @@ describe('the cloud runner script (B-115)', () => {
       const w = c.make();
       try {
         const args = (c.args ?? ['--check']).map((a) => (a === 'W_BIN' ? w.bin : a));
-        const out = run(w, args, c.env, c.name.includes('bounded') ? 30_000 : 120_000);
+        const out = run(w, args, c.env);
         expect(out.status, c.name).not.toBe(0);
         expect(out.stderr, c.name).toMatch(c.names);
       } finally {
@@ -138,22 +122,16 @@ describe('the cloud runner script (B-115)', () => {
     }
   }, 120_000);
 
-  it('a dirty checkout and a failed dry-run push each name their check', () => {
+  it('still refuses a dirty checkout', () => {
     const dirty = world();
-    const noPush = world();
     try {
       writeFileSync(join(dirty.checkout, 'scratch.txt'), 'uncommitted\n');
       const dirtyOut = run(dirty, ['--check']);
       expect(dirtyOut.status).not.toBe(0);
       expect(dirtyOut.stderr).toMatch(/home: .* has uncommitted changes/);
 
-      execFileSync('git', ['-C', noPush.checkout, 'remote', 'set-url', 'origin', join(noPush.dir, 'gone.git')], { stdio: 'ignore' });
-      const pushOut = run(noPush, ['--check']);
-      expect(pushOut.status).not.toBe(0);
-      expect(pushOut.stderr).toMatch(/push: 'git push --dry-run' to origin's scratch ref failed/);
     } finally {
       dirty.cleanup();
-      noPush.cleanup();
     }
   });
 
@@ -161,9 +139,9 @@ describe('the cloud runner script (B-115)', () => {
     const args = join(tmpdir(), `baton-cloud-args-${process.pid}`);
     const envFile = join(tmpdir(), `baton-cloud-env-${process.pid}`);
     const w = world({
-      // A stand-in runner: the preflight's CLI probe (`node <cli> run --help`) answers 0; the
+      // A stand-in runner: doctor answers 0; the
       // launch records argv and environment, then stays alive as the real runner would.
-      node: `[ "$2" = run ] && [ "$3" = --help ] && exit 0
+      node: `[ "$2" = doctor ] && exit 0
 printf '%s\\n' "$@" >"${args}"
 env | sort >"${envFile}"
 exec sleep 600`,

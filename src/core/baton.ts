@@ -13,6 +13,7 @@ import { Stations } from './stations';
 import { Questions } from './questions';
 import { OutsideWork, EVIDENCE_TYPE } from './outsideWork';
 import { Conditions } from './conditions';
+import { Waits } from './waits';
 import { RunnerFaults } from './runnerFaults';
 import { QueueHealth } from './queueHealth';
 import { Admin } from './admin';
@@ -97,6 +98,9 @@ export class BatonCore {
   /** §7.1 (R-BTN-160, R-BTN-195; B-234): the raised conditions — the report route, the
    *  Needs-you list, and the run's end closing its open `interact`. */
   readonly conditions: Conditions;
+  /** B-543 (R-BTN-370, R-BTN-163): waits, the urgency a dependency target inherits, and the
+   *  stuck ends a wait reaches Needs you through. */
+  readonly waits: Waits;
   readonly queueHealth: QueueHealth;
   /** §12.8 (B-145): the repository policies, their floors, their guarantees. */
   readonly policies: Policies;
@@ -144,7 +148,12 @@ export class BatonCore {
     this.syncWants = new SyncWants({ store, now: () => this.now() });
     this.ownerState = new OwnerState({ store, now: () => this.now(), origin: ports.config.BATON_ORIGIN,
       policies: this.policies, restoreNext: (...args) => this.stations.restoreNext(...args) });
-    this.courses = new Courses({ store, requiredBars: (repo) => this.admin.requiredBars(repo), policies: this.policies });
+    const notifications = {
+      notifyCore: (...args: Parameters<Conditions['notifyCore']>) => this.conditions.notifyCore(...args),
+      closeCore: (...args: Parameters<Conditions['closeCore']>) => this.conditions.closeCore(...args),
+      closeCourseChanged: (...args: Parameters<Conditions['closeCourseChanged']>) => this.conditions.closeCourseChanged(...args),
+    };
+    this.courses = new Courses({ store, notifications, requiredBars: (repo) => this.admin.requiredBars(repo), policies: this.policies });
     this.observations = new Observations({ store, now: () => this.now() });
     // B-176 (R-BTN-199): the identifier sequences, beside the observation counter they follow.
     this.sequences = new Sequences({ store, now: () => this.now() });
@@ -175,7 +184,7 @@ export class BatonCore {
     const decisionRows = (ticket: string, ids: string[], kind: 'decision-opened' | 'decision-answered', at?: number) => {
       for (const id of ids) this.history.record(ticket, { kind, detail: { decision: id } }, at);
     };
-    this.blocks = new Blocks({ store, now: () => this.now(), fits: (runner, ticket) => this.claims.fits(runner, ticket), history: this.history,
+    this.blocks = new Blocks({ store, notifications, now: () => this.now(), fits: (runner, ticket) => this.claims.fits(runner, ticket), history: this.history,
       decisions: {
         opened: (ticket, ids, at) => { this.notices.opened(ticket, ids); decisionRows(ticket, ids, 'decision-opened', at); },
         closed: (ticket, ids) => { this.notices.closed(ticket, ids); decisionRows(ticket, ids, 'decision-answered'); },
@@ -202,7 +211,7 @@ export class BatonCore {
       },
       queued: (ticket) => this.queues.touch(ticket), syncWanted: (repository) => this.syncWants.request(repository) });
     // R-BTN-79: each leg's queue, counted where membership changes; a leg over its bound warns.
-    this.queues = new Queues({ store, now: () => this.now(), held: (ticket) => this.blocks.isHeld(ticket),
+    this.queues = new Queues({ store, notifications, now: () => this.now(), held: (ticket) => this.blocks.isHeld(ticket),
       graph: (repo, course) => this.stations.graph(repo, course), notices: this.notices });
     this.resources = new Resources({ store, now: () => this.now(), deprecated: this.deprecated });
     this.admin = new Admin({ store, deprecated: this.deprecated, now: () => this.now(), registry: this.registry, adminKeys: () => ports.adminKeys.list(),
@@ -225,6 +234,7 @@ export class BatonCore {
       closeMissingNext: (ticket, at) => this.conditions.closeMissingNext(ticket, at),
       contractWaits: (repo, at, ticket) => this.conditions.contractWaits(repo, at, ticket),
       linkBases: (ticket) => this.blocks.linkBases(ticket), admitsGitAnswer: (repo) => decisionWriters(this.policies.current(repo)?.policy).includes('sync'),
+      schema: (repo, id) => this.courses.schema(repo, id),
       dispatchSync: (ticketId) => want({ repository: repositoryOf(ticketId), kind: 'sync' }) });
     this.outsideWork = new OutsideWork({ store, now: () => this.now(), graph: (repo, course) => this.stations.graph(repo, course),
       record: (id, row) => this.history.record(id, row), held: (id) => this.blocks.isHeld(id), changed: (id) => {
@@ -241,6 +251,7 @@ export class BatonCore {
       linkBases: (ticket) => this.blocks.linkBases(ticket), conditionBlocks: (ticket) => this.blocks.write([ticket], ['condition']) });
     this.noProgress = new NoProgress(store, this.conditions, (repo, course) => this.stations.graph(repo, course), () => this.now());
     this.queueHealth = new QueueHealth(store);
+    this.waits = new Waits({ store, now: () => this.now() });
     this.claims = new Claims({ store, questions: this.questions, now: () => this.now(), random: (n) => this.random(n), stations: this.stations, admin: this.admin, blocks: this.blocks, history: this.history,
       schema: (repo, id) => this.courses.schema(repo, id), intake: (repo, course) => this.queues.intake(repo, course), queueHealth: this.queueHealth,
       dispatchSync: (ticketId) => want({ repository: repositoryOf(ticketId), kind: 'sync' }),
@@ -272,6 +283,8 @@ export class BatonCore {
    *  they are — and the one alarm armed. The host runs this before it lets a request in. */
   async start(): Promise<void> {
     this.migrate();
+    // B-543: a migration's queued targets take their inheritance before the first request.
+    this.store.transaction(() => this.waits.settle());
     // B-91: the seed's owner keys (R-BTN-58) are parsed first — a malformed one stops the start
     // before any entry registers — and written after the registration and its sync keys, so a
     // rebuilt instance serves its owners without anyone re-adding them.
@@ -364,8 +377,8 @@ export class BatonCore {
     return deadline !== null && deadline > now ? deadline : null;
   }
 
-  /** Needs you (S-BTN-56): late syncs, and dispatch or webhook secrets missing. */
-  syncNeedsYou(now: number, repository?: string) {
+  /** Sync diagnostics (S-BTN-56): late syncs, and dispatch or webhook secrets missing. */
+  syncDiagnostics(now: number, repository?: string) {
     const config = this.ports.config;
     const secrets = forgeSecrets(config);
     const rows = this.sql<{ id: string; forge: string; dispatch: string | null; sync_workflow: string; unblocked_trigger: string | null }>(
@@ -383,7 +396,7 @@ export class BatonCore {
         || (r.forge === 'github' && config.BATON_GITHUB_APP_ID && !config.BATON_GITHUB_WEBHOOK_SECRET)) issues.push(absent('webhook'));
       return issues;
     });
-    return { ...this.syncWants.needsYou(now, repository), forge_secret_missing: missing };
+    return { ...this.syncWants.lateWants(now, repository), forge_secret_missing: missing };
   }
 
   /** R-BTN-94: send webhook and alarm hints after commit, in every repository mode (`own`).
@@ -542,6 +555,7 @@ export class BatonCore {
         // R-BTN-80: lapsed leases and due reminders queue again; old closed notices go.
         stage = 'notices';
         this.claims.flagUnconfirmed(this.now());
+        this.blocks.flagCapabilityMissing(this.now());
         this.notices.alarm();
         this.observations.alarm();
         stage = 'webhook rotation';
@@ -604,6 +618,7 @@ export class BatonCore {
 
   /** Apply the numbered migrations not yet applied, each in its own transaction. */
   migrate(): void {
+    this.store.beforeCommit([], () => undefined);
     this.store.exec('CREATE TABLE IF NOT EXISTS _baton_migrations (id INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL)');
     const done = new Set(this.sql<{ id: number }>('SELECT id FROM _baton_migrations').map((r) => r.id));
     for (const m of MIGRATIONS) {
@@ -615,6 +630,9 @@ export class BatonCore {
         this.store.exec('INSERT INTO _baton_migrations (id, applied_at) VALUES (?, ?)', m.id, this.now());
       });
     }
+    // B-543: once per transaction, after its last row change (R-BTN-370, R-BTN-163) — from here
+    // on, when its tables exist.
+    this.store.beforeCommit(Waits.SOURCES, () => this.waits.settle());
     // B-237 (R-BTN-196): every write from here on moves the state version — its table exists now.
     this.store.track();
   }

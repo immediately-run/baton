@@ -32,7 +32,7 @@ import { LegError } from '../runner/legClient.mjs';
 import { PR_URL, parsePrUrl } from '../core/forges';
 import { forgeClient } from './forges';
 import { fromRemote, targetOf, targetPr, type RegisteredTargets } from './forges/targets';
-import { forgeHostSettings } from './forges/host-settings.mjs';
+import { forgeConnection } from './forges/connection.mjs';
 export { PR_URL };
 import { closeTicket, exec, type Exec } from './ticket-state';
 import { retryPush } from './push-failure';
@@ -111,7 +111,7 @@ export async function prClose(ctx: CloseCtx, result: { reached?: string; next?: 
     if (result?.pr != null && !(typeof result.pr === 'string' && PR_URL.test(result.pr))) throw new LegError('error.contract-output', `the ${ctx.leg} leg named no PR URL to write on, got ${JSON.stringify(result.pr)}`);
     const clientFor = (repo: NonNullable<ReturnType<typeof fromRemote>>) => forgeClient(repo, {
       run, checkout: ctx.checkout,
-      ...(!ctx.forge_home && !forgeHostSettings(repo.forge, new URL(repo.webBase).host) ? { env: {} } : {}),
+      ...(!ctx.forge_home && !forgeConnection(repo.forge, new URL(repo.webBase).host, process.env).routed ? { env: {} } : {}),
     });
     // A review names the PR it reviewed in reviewedHeads; write there when it names no other, so an
     // agent that left the checkout detached (`gh pr checkout --detach`) still closes (B-469, B-568).

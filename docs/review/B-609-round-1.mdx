@@ -1,0 +1,8 @@
+---
+title: B-609 review round 1
+description: Finding and fix for a timeout while looking up the default branch.
+---
+
+[Forge review](https://github.com/immediately-run/baton/pull/916#pullrequestreview-6335052897) of `63c5da7d72f37d8a5696d8f1c14099e0fa3fb948`. Verdict: changes requested.
+
+- [Lookup timeout lost the edited paths and remedy](https://github.com/immediately-run/baton/pull/916#discussion_r4916551988): handle shared-budget expiry throughout default-branch lookup, fork checks and replay once the unmatched paths are known. Other errors still fail as before. An S-BTN-105 CLI regression test verifies the edited path, remedy and nonzero exit when `git ls-remote` exhausts the remaining budget.

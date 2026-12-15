@@ -1,14 +1,17 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync, symlinkSync } from 'node:fs';
 import { resolve, join, delimiter } from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { GitRepo } from '../test/lib/gitRepo';
+import { checkBundles, withBundleBuilds } from './lib/standardSourceHistory.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const script = 'scripts/write-standard-sources.mjs';
 const bundle = '.baton/courses/standard-create-pr/legs/implement.mjs';
 const home = '.baton/courses/create-pr';
 const input = 'src/defaults/stub-runtime.ts';
+const writer = 'scripts/baton-cli.mjs';
+const remedy = "Ticket branches must take the default branch's bytes for generated course files. New bundles belong in the separate refresh PR (node scripts/write-standard-sources.mjs --refresh-pr).\n";
 const run = (repo, args, env = process.env) =>
   spawnSync(process.execPath, [script, ...args], { cwd: repo.dir, env, encoding: 'utf8' });
 
@@ -23,7 +26,7 @@ function fixture({ initialLeg = true } = {}) {
   const repo = new GitRepo('baton-bundle-history-', { origin: true });
   copyCheckScripts(repo);
   // Real Git and CLI; a tiny deterministic writer gives each history entry distinctive bytes.
-  repo.write('scripts/baton-cli.mjs', `import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+  repo.write(writer, `import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
     import { dirname, join } from 'node:path';
     export default { writeStandardSources(out) {
       mkdirSync(out, { recursive: true });
@@ -59,6 +62,116 @@ it('S-BTN-105: stale is advisory unless strict; an edit fails in both modes', ()
     for (const flags of [[], ['--strict']]) {
       expect(run(repo, ['--check', ...flags])).toMatchObject({ status: 1, stdout: `edited: ${bundle}\n` });
     }
+  } finally { repo.dispose(); }
+}, 30_000);
+
+it('S-BTN-105: replay stops at the legacy writer and names every edited path with one remedy', () => {
+  const repo = fixture();
+  try {
+    const currentWriter = repo.git('show', `HEAD:${writer}`);
+    const stubs = 'src/defaults/stubs.ts';
+    repo.write(input, 'before the legacy writer\n');
+    repo.write(writer, 'throw new Error("must not replay past the legacy writer");');
+    repo.commit();
+    repo.write(stubs, 'export async function writeStandardSources(): Promise<void> {}');
+    repo.write(writer, 'export default { writeStandardSources() {} };');
+    repo.commit('Legacy writer does not create the requested output directory');
+    repo.git('rm', stubs);
+    repo.write(writer, currentWriter);
+    repo.write(input, 'new writer\n');
+    repo.write(bundle, 'new writer\n');
+    repo.commit();
+    repo.git('push', '-q', 'origin', 'main');
+
+    repo.git('switch', '-qc', 'ticket');
+    const extra = bundle.replace('implement.mjs', 'extra.mjs');
+    repo.write(extra, 'extra');
+    repo.write(bundle, 'edited');
+    repo.commit();
+    const before = repo.git('worktree', 'list', '--porcelain');
+    expect(run(repo, ['--check'])).toMatchObject({
+      status: 1, stdout: `edited: ${extra}\nedited: ${bundle}\n`, stderr: remedy,
+    });
+    expect(repo.git('worktree', 'list', '--porcelain')).toBe(before);
+    expect(repo.git('status', '--porcelain')).toBe('');
+  } finally { repo.dispose(); }
+}, 30_000);
+
+it('S-BTN-105: the shared check budget stops replay before a later match', async () => {
+  const repo = fixture();
+  try {
+    repo.write(input, 'newer default tip');
+    const tip = repo.commit();
+    repo.git('push', '-q', 'origin', 'main');
+    repo.git('switch', '-qc', 'ticket');
+    repo.write(input, 'ticket build');
+    const head = repo.commit();
+    let time = 0;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => time);
+    try {
+      const visited = [];
+      const findings = await withBundleBuilds(repo.dir, ({ generate }) => checkBundles(repo.dir, {
+        generate(commit, deadline) {
+          visited.push(commit);
+          const files = generate(commit, deadline);
+          if (commit === tip) time += 120_000;
+          return files;
+        },
+      }));
+      expect(findings).toEqual([{ path: bundle, kind: 'edited' }]);
+      expect(visited).toEqual([head, tip]);
+      // Without exhaustion, the earlier refresh is a match.
+      expect(run(repo, ['--check'])).toMatchObject({ status: 0, stdout: `stale: ${bundle}\n` });
+    } finally { clock.mockRestore(); }
+  } finally { repo.dispose(); }
+}, 30_000);
+
+it('S-BTN-105: a default-branch lookup that exhausts the budget still reports edited paths', () => {
+  const repo = fixture();
+  try {
+    repo.git('switch', '-qc', 'ticket');
+    repo.write(bundle, 'edited');
+    repo.commit();
+    repo.git('update-ref', '-d', 'refs/remotes/origin/main');
+    // Keep real Git for the comparison; simulate a slow lookup without a wall-clock wait.
+    repo.write('lookup-timeout.cjs', `
+      const child = require('node:child_process');
+      const exec = child.execFileSync;
+      let now = 0;
+      Object.defineProperty(performance, 'now', { value: () => now });
+      child.execFileSync = (command, args, options) => {
+        if (command === 'git' && args.includes('ls-remote')) {
+          require('node:assert/strict').equal(options.timeout, 1_000);
+          now += options.timeout;
+          throw Object.assign(new Error('simulated lookup timeout'), { code: 'ETIMEDOUT' });
+        }
+        const output = exec(command, args, options);
+        if (command === 'git' && args.includes('--is-shallow-repository')) now = 119_000;
+        return output;
+      };
+      require('node:module').syncBuiltinESMExports();
+    `);
+    const result = spawnSync(process.execPath, ['--require', './lookup-timeout.cjs', script, '--check'],
+      { cwd: repo.dir, encoding: 'utf8' });
+    expect(result).toMatchObject({
+      status: 1, stdout: `edited: ${bundle}\n`, stderr: remedy,
+    });
+  } finally { repo.dispose(); }
+}, 30_000);
+
+it('S-BTN-105: missing output from a non-legacy build fails with the offending commit', () => {
+  const repo = fixture();
+  try {
+    repo.write(writer, 'export default { writeStandardSources(out) {} };');
+    const broken = repo.commit();
+    repo.git('push', '-q', 'origin', 'main');
+    repo.git('switch', '-qc', 'ticket');
+    repo.write(writer, repo.git('show', `HEAD^:${writer}`));
+    repo.write(bundle, 'edited');
+    repo.commit();
+    expect(run(repo, ['--check'])).toMatchObject({
+      status: 1, stdout: '', stderr: expect.stringContaining(`Could not build course bundles at ${broken}: ENOENT`),
+    });
   } finally { repo.dispose(); }
 }, 30_000);
 
@@ -142,14 +255,17 @@ function fakeForge(repo, associations = {}) {
       const previous = fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '';
       fs.appendFileSync(log, JSON.stringify(args) + '\\n');
       if (kind === 'repo') console.log(JSON.stringify({ url: 'https://github.com/example/baton', nameWithOwner: 'example/baton' }));
+      else if (kind === 'api' && args.includes('PATCH')) {
+        if (args[2] !== 'github.com' || args[5] !== 'repos/example/baton/pulls/42') process.exitCode = 2;
+      }
       else if (kind === 'api') {
         const sha = args.at(-1).match(/\\/commits\\/([a-f0-9]+)\\/pulls$/)[1];
         const number = (${JSON.stringify(associations)})[sha];
         console.log(JSON.stringify(number ? [{ merged_at: '2026-12-13', base: { ref: 'main', repo: { full_name: 'example/baton' } }, html_url: 'https://github.com/example/baton/pull/' + number }] : []));
       }
-      else if (method === 'list') console.log(previous.includes('"create"') ? JSON.stringify([{ url: '${url}', headRepositoryOwner: { login: 'example' } }]) : '[]');
+      else if (method === 'list') console.log(previous.includes('"create"') ? JSON.stringify([{ number: 42, url: '${url}', headRepositoryOwner: { login: 'example' } }]) : '[]');
       else if (method === 'create') console.log('${url}');
-      else if (method !== 'edit') process.exitCode = 2;
+      else process.exitCode = 2;
     `);
   execFileSync('chmod', ['+x', join(repo.dir, 'bin/gh')]);
   const env = { ...process.env, PATH: `${join(repo.dir, 'bin')}${delimiter}${process.env.PATH}`, FAKE_FORGE_LOG: log };
@@ -185,10 +301,13 @@ it('S-BTN-105: refresh opens one PR, then updates its branch and body from a new
     expect(repo.sha()).toBe(first);
     expect(readFileSync(join(repo.dir, input), 'utf8')).toBe('dirty');
     const mutations = readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
-      .filter((args) => args[0] === 'pr' && ['create', 'edit'].includes(args[1]));
-    expect(mutations.map((args) => args[1])).toEqual(['create', 'edit']);
+      .filter((args) => (args[0] === 'pr' && ['create', 'edit'].includes(args[1])) || args.includes('PATCH'));
+    expect(mutations).toHaveLength(2);
+    expect(mutations[0].slice(0, 2)).toEqual(['pr', 'create']);
     expect(mutations[0]).toContain('bundles/refresh');
-    expect(mutations[1].join(' ')).toContain(url);
+    expect(mutations[1].slice(0, -1)).toEqual(['api', '--hostname', 'github.com', '--method', 'PATCH',
+      'repos/example/baton/pulls/42', '--raw-field', 'title=Refresh generated standard course bundles', '--raw-field']);
+    expect(mutations[1].at(-1)).toMatch(/^body=/);
     expect(mutations[1].at(-1)).toContain('/pull/10');
     expect(mutations[1].at(-1)).toContain(`/commit/${second}`);
     expect(mutations[1].at(-1)).not.toContain('/pull/999');

@@ -1,0 +1,144 @@
+import { expect, it } from 'vitest';
+import type { ChannelRequest } from '../../src/runner/channel';
+import type { LegResult } from '../../src/runner/protocol';
+import { PROTOCOL, unsupportedProtocol } from '../../src/shared/protocol.mjs';
+import { validate, type Schema } from '../../src/shared/schema.mjs';
+
+const schema = (id: string) => PROTOCOL[id]?.schema ?? null;
+const keys = <T>(values: T) => Object.keys(values as object).sort();
+// Test JSON Schema unions branch by branch. Trusted pointer patterns use ECMAScript regexes,
+// not the restricted (no lookaround) dialect Baton accepts from course authors.
+const acceptsBranch = (value: unknown, id: string, branch: Schema, flags: string) => {
+  const properties = branch.properties as Record<string, Schema> | undefined;
+  const uri = properties?.uri;
+  if (!uri?.pattern) return !validate(value, id, () => branch).length;
+  const { pattern, ...uriSchema } = uri;
+  const text = (value as { uri?: unknown } | null)?.uri;
+  return typeof text === 'string' && typeof pattern === 'string' && new RegExp(pattern, flags).test(text)
+    && !validate(value, id, () => ({ ...branch, properties: { ...properties, uri: uriSchema } })).length;
+};
+const accepts = (value: unknown, id: string, flags = 'u') => {
+  const branches = schema(id)?.oneOf as Schema[] | undefined;
+  return branches ? branches.filter((branch) => acceptsBranch(value, id, branch, flags)).length === 1 : !validate(value, id, schema).length;
+};
+type Field<T> = T extends unknown ? keyof T : never;
+type Value<T, K extends PropertyKey> = T extends unknown ? K extends keyof T ? Exclude<T[K], undefined> : never : never;
+const resultFields = {
+  reached: 'filed', next: null, bars: ['busy'], session: 'session', not_before: 123,
+  outputs: [{ name: 'url', schema: 'std:url@1', value: { url: 'https://example.test' } }],
+  suspend: true, end: 'done', detail: 'done', release: 'released:requested',
+  conclusion: { cause: 'agent_concluded_idle', idle_ms: 10, quiet_signals: ['stdout'] }, finished_self_loop: true,
+} satisfies { [K in Field<LegResult>]: Value<LegResult, K> };
+
+const requests = {
+  raise: { op: 'raise', type: 'interact', subject: 'question', body: 'text', severity: null, restarts: [], default: 'yes' },
+  status: { op: 'status' },
+  output: { op: 'output', name: 'url', value: 42 },
+  done: { op: 'done', reached: 'filed', next: null },
+  release: { op: 'release', reason: 'released:requested' },
+  suspend: { op: 'suspend', reached: 'filed', next: null },
+} satisfies { [K in ChannelRequest['op']]: Extract<ChannelRequest, { op: K }> };
+
+const reached = 'filed';
+const doneVariants = [
+  { op: 'done', result: { reached, next: 'implement', outputs: [] } },
+  { op: 'done', result: { reached, end: 'done', detail: 'done' } },
+  { op: 'done', result: { reached, suspend: true } },
+  { op: 'done', result: { reached, release: 'requested' } },
+] satisfies ChannelRequest[];
+
+it('S-BTN-383: manifest result fields match the typed LegResult fields', () => {
+  expect(Object.values(PROTOCOL).filter((entry) => entry.kind === 'result').map((entry) => entry.name).sort()).toEqual(keys(resultFields));
+  for (const [field, sample] of Object.entries(resultFields)) {
+    expect(accepts(sample, `result:${field}@1`), field).toBe(true);
+    expect(accepts({}, `result:${field}@1`), field).toBe(false);
+  }
+  expect(accepts({ cause: 'agent_concluded_absolute', ceiling_ms: 100 }, 'result:conclusion@1')).toBe(true);
+});
+
+it('S-BTN-383: manifest channel schemas match the typed request variants', () => {
+  expect(Object.values(PROTOCOL).filter((entry) => entry.kind === 'channel').map((entry) => entry.name).sort()).toEqual(keys(requests));
+  for (const request of Object.values(requests)) {
+    const id = `channel:${request.op}@1`;
+    expect(accepts(request, id)).toBe(true);
+    expect(accepts({ ...request, op: 'unknown' }, id)).toBe(false);
+    expect(accepts({ ...request, extra: true }, id)).toBe(false);
+  }
+  for (const request of doneVariants) expect(accepts(request, 'channel:done@1')).toBe(true);
+  for (const request of [
+    { op: 'done' }, { op: 'done', result: {} }, { op: 'done', reached, result: { reached } },
+    { op: 'done', result: { reached, end: 'done', suspend: true } },
+    { op: 'done', result: { reached, end: 'done', release: 'requested' } },
+    { op: 'done', result: { reached, suspend: true, release: 'requested' } },
+  ]) expect(accepts(request, 'channel:done@1'), JSON.stringify(request)).toBe(false);
+});
+
+it('S-BTN-383: known context entries are refused on paths without a producer unless the read has a fallback', () => {
+  expect(unsupportedProtocol(['ctx:replay@1'], 'claim')).toBe('ctx:replay@1');
+  expect(unsupportedProtocol(['ctx:replay@1'], 'replay')).toBeUndefined();
+  expect(unsupportedProtocol(['?ctx:replay@1'], 'claim')).toBeUndefined();
+  expect(unsupportedProtocol(['ctx:can_interact@1'], 'replay')).toBe('ctx:can_interact@1');
+  expect(unsupportedProtocol(['ctx:can_interact@1'], 'offline')).toBeUndefined();
+  expect(unsupportedProtocol(['ctx:claim.offered_leg@1'], 'offline')).toBe('ctx:claim.offered_leg@1');
+  expect(unsupportedProtocol(['?ctx:unknown@1'], 'claim')).toBe('ctx:unknown@1');
+});
+
+it('S-BTN-383: an output request carries exactly one inline value or pointer', () => {
+  const id = 'channel:output@1';
+  const name = 'url';
+  const value = { url: 'https://example.test/work' };
+  const uri = `git:example/repo#blob=${'a'.repeat(40)}` as const;
+  const commit = `git:example/repo@${'b'.repeat(40)}:dir/.file` as const;
+  const https = 'https://example.test/work';
+  const s3 = 's3://example-bucket/work?versionId=v1';
+  const digest = `sha256:${'a'.repeat(64)}` as const;
+  const valid: ChannelRequest[] = [
+    { op: 'output', name, value }, { op: 'output', name, uri }, { op: 'output', name, uri, digest },
+    { op: 'output', name, uri: commit },
+    { op: 'output', name, uri: https, digest }, { op: 'output', name, uri: s3, digest },
+  ];
+  const invalid: ChannelRequest[] = [
+    // @ts-expect-error Raw JSON can omit both variants.
+    { op: 'output', name },
+    // @ts-expect-error Raw JSON can mix the inline and pointer forms.
+    { op: 'output', name, value, uri },
+    // @ts-expect-error A digest is only valid on the pointer form.
+    { op: 'output', name, value, digest },
+    // @ts-expect-error HTTPS pointers require a digest.
+    { op: 'output', name, uri: https },
+    // @ts-expect-error S3 pointers require a digest.
+    { op: 'output', name, uri: s3 },
+    // @ts-expect-error Git requires a commit and path or a blob.
+    { op: 'output', name, uri: 'git:example/repo' },
+    // @ts-expect-error S3 requires a versionId.
+    { op: 'output', name, uri: 's3://example-bucket/work', digest },
+    { op: 'output', name, uri: `${commit}/../work` },
+    { op: 'output', name, uri: `${commit}//work` },
+    { op: 'output', name, uri: `${commit}${'x'.repeat(512)}` },
+    { op: 'output', name, uri: 'git:example/repo#blob=main' },
+    { op: 'output', name, uri: 's3://example-bucket/work?versionId=', digest },
+    { op: 'output', name, uri: 'https://example.test/with space', digest },
+  ];
+  for (const request of valid) expect(accepts(request, id), JSON.stringify(request)).toBe(true);
+  for (const request of invalid) expect(accepts(request, id), JSON.stringify(request)).toBe(false);
+  expect(accepts({ op: 'output', name, uri: https, digest: 'sha256:abc' }, id)).toBe(false);
+});
+
+it('S-BTN-383: output pointer schemas enforce the runner UTF-16 bound in both regex modes', () => {
+  for (const [prefix, suffix, limit] of [
+    ['https://example.test/', '', 1000],
+    ['s3://example-bucket/', '?versionId=v1', 1024],
+  ] as const) {
+    const room = limit - prefix.length - suffix.length;
+    for (const part of ['x', '\u{1f600}', 'x\u{1f600}', '\uD800x\uDC00\u{1f600}']) {
+      const body = part.repeat(Math.floor(room / part.length)) + 'x'.repeat(room % part.length);
+      for (const extra of ['', 'x', '\u{1f600}']) {
+        const uri = prefix + body + extra + suffix;
+        const request = { op: 'output', name: 'url', uri, digest: `sha256:${'a'.repeat(64)}` };
+        for (const flags of ['u', '']) {
+          expect(accepts(request, 'channel:output@1', flags), `${prefix} ${flags} ${uri.length} units (${part})`).toBe(uri.length === limit);
+        }
+      }
+    }
+  }
+});

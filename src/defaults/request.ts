@@ -1,4 +1,5 @@
 import { publicHost } from './forges';
+import { hasForgeRoute } from './forges/connection.mjs';
 // request.ts — `baton request "<one sentence>" --course <course>` (B-98, BATON_SPEC §5.8
 // R-BTN-131, §2f R-BTN-74): a course whose product is tickets or specs — `create-spec`,
 // `build-app` — is not started ticket-less. It is started by a **request ticket**: one sentence,
@@ -34,7 +35,6 @@ import { resolveSource } from './cli';
 import { dirname, join, resolve } from 'node:path';
 import { batonTarget, fallbackNote, floorFor, parseKind, takeNumber } from './sequences';
 import { hostOf, NAMED_FORGES, openRequestPr, protectedRefusal, requestForge, tokenOf, type PrForge } from './forge';
-import { forgeHostSettings } from './forges/host-settings.mjs';
 import { slugOfUrl } from './remote-slug';
 import { openRequestNumbers, requestBranch, requestHeads } from './request-branches';
 import { ticketCommitMessage } from './tickets';
@@ -436,28 +436,30 @@ async function fileOnRequestBranch(
     onBranch: on,
   };
   const env = opts.env ?? process.env;
-  // Both PR facts come from the remote the request was pushed to, not from origin.
-  const pushed = remoteUrl(plan.root, remote);
-  const pushedHost = pushed != null ? hostOf(pushed, env) : null;
-  const host = pushedHost ?? publicHost(forge);
-  const token = env[tokenOf(forge)];
-  if (!token && !forgeHostSettings(forge, host, env)) {
+  if (!env[tokenOf(forge)] && !hasForgeRoute(forge, env)) {
     // The branch is pushed; the PR cannot open. R-BTN-131: the pushed branch is printed and the
     // command exits non-zero — a person opens the PR with their own credential.
     throw new Error(`the push was refused as protected and no ${tokenOf(forge)} is set to open a PR — the request is pushed on ${on}; set the credential and open the PR from it yourself`);
   }
+  // Both of the PR's facts come from the remote the request was pushed to (round 1), never
+  // origin's slug beside the pushed remote's host: the PR opens on the repository the branch
+  // landed in, and the credential goes to the host that repository is on. A `--remote` that is
+  // a URL rather than a remote's name names both directly; a local path names neither — the
+  // forge's public host, no slug, the refusal the forge then answers. A remote under the host's
+  // git base names the forge's repository (R-BTN-369).
+  const pushed = remoteUrl(plan.root, remote);
+  const host = pushed != null ? hostOf(pushed, env) : null;
   filed.pr = await openRequestPr(
     {
       forge,
-      host,
-      repo: pushed != null && pushedHost != null ? slugOfUrl(pushed, env) : '',
+      host: host ?? publicHost(forge),
+      repo: pushed != null && host != null ? slugOfUrl(pushed, env) : '',
       head: on,
       base,
       title: filed.message,
     },
-    token,
-    opts.fetchImpl,
     env,
+    opts.fetchImpl,
   );
   return filed;
 }

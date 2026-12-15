@@ -73,7 +73,7 @@ describe.runIf(HOST === 'local')('host git routing', () => {
     vi.stubGlobal('fetch', fetchImpl);
     expect(await readForgeFacts(dir, () => {}, () => false)).toMatchObject([{ repository: 'acme/app', url: pr }]);
     expect(requestForge(undefined, remote)).toBe('github');
-    expect(await openRequestPr({ forge: 'github', host: hostOf(remote)!, repo: slugOfUrl(remote), title: 'Request', base: 'main', head }, undefined)).toBe(pr);
+    expect(await openRequestPr({ forge: 'github', host: hostOf(remote)!, repo: slugOfUrl(remote), title: 'Request', base: 'main', head }, process.env)).toBe(pr);
     expect(await prClose({ checkout: dir, ticket: { id: 'B-1' }, leg: 'review' }, { verdict: 'approve' }, (cmd, args) => {
       expect(cmd).toBe('git');
       return args[0] === 'branch' ? head : git(...args);
@@ -90,7 +90,7 @@ describe.runIf(HOST === 'local')('host git routing', () => {
       .rejects.toThrow(`${gate}/acme/app.git`);
   });
 
-  it.each(['draft', 'moved', 'ready'] as const)('S-BTN-377 hands off a routed draft after a green gate (%s)', async (state) => {
+  it.each(['draft', 'moved', 'ready'] as const)('S-BTN-377 marks a routed draft ready through the gate after a green gate (%s)', async (state) => {
     const remote = join(dir, 'origin.git');
     const branch = 'claude/B-1-example';
     git('init', '-q', '--bare', '-b', 'main', remote);
@@ -111,44 +111,46 @@ describe.runIf(HOST === 'local')('host git routing', () => {
     writeFileSync(join(bin, 'gh'), '#!/bin/sh\ntouch "$GH_LOG"\nexit 1\n', { mode: 0o755 });
     vi.stubEnv('PATH', `${bin}:${process.env.PATH}`);
     vi.stubEnv('GH_LOG', ghLog);
-    const details = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     let reread = false;
+    let promoted = 0;
+    const pull = (draft: boolean, sha: string) => ({ number: 1, state: 'open', draft, node_id: 'fixture-pr-node',
+      head: { ref: branch, sha, repo: { id: 1 } }, base: { repo: { id: 1 } } });
     vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, init) => {
       const url = new URL(String(input));
       expect(url.origin).toBe(gate);
-      expect(url.pathname).toBe('/api/v3/repos/acme/app/pulls');
+      expect(new Headers(init?.headers).get('authorization')).toBe('Bearer test-gate-token');
+      if (url.pathname === '/api/graphql') {
+        expect(init?.method).toBe('POST');
+        const body = JSON.parse(String(init?.body)) as { query: string; variables: unknown };
+        expect(body.query).toMatch(/markPullRequestReadyForReview/);
+        expect(body.variables).toEqual({ id: 'fixture-pr-node' });
+        promoted++;
+        return Response.json({ data: { markPullRequestReadyForReview: { pullRequest: { id: 'fixture-pr-node', isDraft: false } } } });
+      }
       expect(init?.method ?? 'GET').toBe('GET');
+      if (url.pathname === '/api/v3/repos/acme/app/pulls/1') return Response.json(pull(true, oid));
+      expect(url.pathname).toBe('/api/v3/repos/acme/app/pulls');
       reread ||= url.searchParams.has('head');
-      return Response.json([{ number: 1, state: 'open', draft: !reread || state !== 'ready',
-        head: { ref: branch, sha: reread && state === 'moved' ? 'b'.repeat(40) : oid, repo: { id: 1 } }, base: { repo: { id: 1 } } }]);
+      return Response.json([pull(!reread || state !== 'ready', reread && state === 'moved' ? 'b'.repeat(40) : oid)]);
     }));
     const ctx = { checkout: dir, leg: 'run-tests', ticket: { id: 'B-1' }, claim: { station: 'pr-open', nonce: 'fixture' },
       snapshot: { sha: oid }, default_branch: 'main', forge_home: repository };
     const { standard, close } = makeLeg({ course: 'create-pr', leg: 'run-tests', reads: 'prs', spec: { tests: true },
       overridePath: '.baton/courses/create-pr/legs/run-tests.run.mjs', shipped: { instructions: null } });
-    try {
-      if (state === 'moved') {
-        await expect(standard(ctx)).rejects.toMatchObject({ message: expect.stringContaining('the tested PR is no longer current') });
-        expect(git('ls-remote', 'origin', `refs/heads/${branch}`).split('\t')[0]).toBe(oid);
-      } else {
-        const result = await standard(ctx);
-        expect(result).toMatchObject({ tests: 'green', tested: oid, next: state === 'draft' ? null : 'review' });
-        if (state === 'draft') {
-          expect(result).toMatchObject({ suspend: true, finished_self_loop: true,
-            detail: `The gate passed. A person must mark the routed GitHub draft PR(s) ready for review: ${webBase}/pull/1` });
-          expect(details).toHaveBeenCalledWith(expect.stringContaining(`${webBase}/pull/1`));
-        } else {
-          expect(result).not.toHaveProperty('detail');
-        }
-        const marker = await close(ctx, result);
-        expect(git('ls-remote', 'origin', `refs/heads/${branch}`).split('\t')[0]).toBe(marker);
-        expect(git('show', '-s', '--format=%B', marker!)).toContain(`Baton-Tests: green\nBaton-Tested: ${oid}`);
-      }
-      expect(reread).toBe(true);
-      expect(existsSync(ghLog)).toBe(false);
-    } finally {
-      details.mockRestore();
+    if (state === 'moved') {
+      await expect(standard(ctx)).rejects.toMatchObject({ message: expect.stringContaining('the tested PR is no longer current') });
+      expect(git('ls-remote', 'origin', `refs/heads/${branch}`).split('\t')[0]).toBe(oid);
+    } else {
+      const result = await standard(ctx);
+      expect(result).toMatchObject({ tests: 'green', tested: oid, next: 'review' });
+      expect(result).not.toHaveProperty('detail');
+      const marker = await close(ctx, result);
+      expect(git('ls-remote', 'origin', `refs/heads/${branch}`).split('\t')[0]).toBe(marker);
+      expect(git('show', '-s', '--format=%B', marker!)).toContain(`Baton-Tests: green\nBaton-Tested: ${oid}`);
     }
+    expect(promoted).toBe(state === 'draft' ? 1 : 0);
+    expect(reread).toBe(true);
+    expect(existsSync(ghLog)).toBe(false);
   });
 
   it('checks home and sibling branches at the git gate before accepting a dependency verdict', async () => {

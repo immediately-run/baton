@@ -32,7 +32,7 @@
   "scripts": {
     "test": "baton_test() { vitest run \"$@\" && npm run check:static; }; baton_test",
     "pretest": "npm run build:ui",
-    "check:static": "npm run lint && npm run check:api && npm run check:spec && npm run check:wiki && npm run check:dibber && node scripts/check-ticket-moves.mjs && node scripts/link-spec-refs.mjs --check",
+    "check:static": "npm run lint && npm run check:spec && npm run check:wiki && npm run check:dibber && node scripts/check-ticket-moves.mjs && node scripts/link-spec-refs.mjs --check",
     "test:baton": "vitest run",
     "pretest:baton": "npm run build:ui",
     "test:load": "npm run build:ui && BATON_LOAD_TEST=1 vitest run test/load/ --project local",
@@ -95,6 +95,7 @@
     "dist",
     "NOTICE",
     "scripts/cloud-runner.sh",
-    "skills/baton-cloud-runner/SKILL.md"
+    "skills/baton-cloud-runner/SKILL.md",
+    "skills/baton-person-legs/SKILL.md"
   ]
 }

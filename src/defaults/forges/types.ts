@@ -35,7 +35,6 @@ export interface OpenPrRef {
   baseRefName?: string;
   mergeSha?: string;
 }
-export type PrReady = { kind: 'ready' } | { kind: 'manual'; url: string };
 export interface FactRead { tickets: string[]; entry?: CodeRepoEntry }
 export interface ReviewConversation {
   verdicts: PrFact['reviews'];
@@ -54,7 +53,7 @@ export interface FactContext {
 export interface ForgeClient {
   openPr(pr: OpenPr): Promise<string>;
   listOpenPrs(head?: string): Promise<OpenPrRef[]>;
-  ready(pr: OpenPrRef): Promise<PrReady>;
+  ready(pr: OpenPrRef): Promise<void>;
   headChecks(oid: string): Promise<(string | null)[]>;
   verifyRepository(entry: CodeRepoEntry): Promise<void>;
   listPrs(head?: string): Promise<OpenPrRef[]>;

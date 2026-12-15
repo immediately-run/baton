@@ -9,6 +9,7 @@
 // courier (R-BTN-80), updated in place while the leg stays over and closed once it is back within
 // its bound; and a course with any leg over has its intake `closed`, which recommendations read
 // (Claims.recommend) as advice.
+import type { Conditions } from './conditions';
 import { logEvent } from './db';
 import type { Graph } from './graph';
 import type { Store } from './ports';
@@ -53,6 +54,7 @@ export class Queues {
     /** The repository's course in force (Stations.graph). */
     graph: (repo: string, course: string) => Graph | null;
     /** The `queue-over` notices (Notices): one per `owner` courier, updated in place, closed. */
+    notifications: Pick<Conditions, 'notifyCore' | 'closeCore' | 'closeCourseChanged'>;
     notices: { over: (repo: string, ref: string, payload: QueueOver) => void; within: (repo: string, ref: string) => void };
   }) {}
 
@@ -81,6 +83,7 @@ export class Queues {
     if (have) {
       this.exec('DELETE FROM leg_queue_members WHERE ticket_id = ?', id);
       this.move(have.repository_id, have.course_id, have.leg, -1);
+      this.c.notifications.closeCourseChanged(have.repository_id, have.course_id, have.leg);
     }
     if (want) {
       this.exec('INSERT INTO leg_queue_members (ticket_id, repository_id, course_id, leg) VALUES (?, ?, ?, ?)', id, want.repository_id, want.course_id, want.leg);
@@ -113,7 +116,9 @@ export class Queues {
     const keep = JSON.stringify(courses);
     for (const r of this.rows<{ course_id: string; leg: string }>(
       `SELECT course_id, leg FROM leg_queues WHERE repository_id = ? AND course_id NOT IN (SELECT value FROM json_each(?)) ORDER BY course_id, leg`, repo, keep)) {
-      this.c.notices.within(repo, `${r.course_id}:${r.leg}`);
+      const ref = `${r.course_id}:${r.leg}`;
+      this.c.notices.within(repo, ref);
+      this.c.notifications.closeCore(repo, 'baton.queue-over', ref);
     }
     this.exec('DELETE FROM leg_queues WHERE repository_id = ? AND course_id NOT IN (SELECT value FROM json_each(?))', repo, keep);
     this.exec('DELETE FROM leg_queue_members WHERE repository_id = ? AND course_id NOT IN (SELECT value FROM json_each(?))', repo, keep);
@@ -143,9 +148,12 @@ export class Queues {
     if (over(after)) {
       // Rising above the bound logs once; a leg staying over only updates its notices (R-BTN-79).
       if (!over(before)) logEvent(this.c.store, now, 'queue-over', 'baton', { course, leg, depth: after.depth, max_queue: after.max_queue }, null, null, repo);
-      this.c.notices.over(repo, ref, { course, leg, depth: after.depth, max_queue: after.max_queue!, intake });
+      const detail = { course, leg, depth: after.depth, max_queue: after.max_queue! };
+      this.c.notifications.notifyCore(repo, 'baton.queue-over', ref, detail);
+      this.c.notices.over(repo, ref, { ...detail, intake });
     } else if (over(before)) {
       this.c.notices.within(repo, ref);
+      this.c.notifications.closeCore(repo, 'baton.queue-over', ref);
     }
     if (closedBefore !== (intake === 'closed')) {
       logEvent(this.c.store, now, intake === 'closed' ? 'course-closed' : 'course-opened', 'baton', { course }, null, null, repo);

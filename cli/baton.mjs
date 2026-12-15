@@ -182,7 +182,7 @@
 // The URL is `--url`, else BATON_URL, else the home in force's origin (B-121), else
 // https://baton.immediately.run.
 import { git } from '../src/defaults/git.mjs';
-import { forgeHostSettings } from '../src/defaults/forges/host-settings.mjs';
+import { forgeConnection, tokenOf } from '../src/defaults/forges/connection.mjs';
 import { provenanceLabel, PROVENANCE_LIMIT } from '../src/shared/provenanceLabel.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -335,7 +335,7 @@ Or pass --dev to override, for this checkout's own development.`;
  *  `--yes --dev` still counts. An unknown boolean is read as value-taking, which refuses rather
  *  than bypasses — the safe direction. */
 const GRANT_SWITCHES = ['deliver-interactions', 'no-deliver-interactions'];
-const NO_VALUE_FLAGS = new Set(['transitive', 'available', 'unavailable', 'clear', 'yes', 'json', 'release-holders', 'no-required-bars', 'require-signed-control', 'no-require-signed-control', 'watch', 'all', 'confirm', 'api-keys', 'no-api-keys', 'dry-run', ...GRANT_SWITCHES]);
+const NO_VALUE_FLAGS = new Set(['transitive', 'available', 'unavailable', 'clear', 'yes', 'json', 'release-holders', 'stop-holder', 'no-required-bars', 'require-signed-control', 'no-require-signed-control', 'watch', 'all', 'confirm', 'api-keys', 'no-api-keys', 'dry-run', 'no-hold', ...GRANT_SWITCHES]);
 function devFlagPositions(argv) {
   const at = [];
   for (let i = 1; i < argv.length; i++) {
@@ -365,6 +365,10 @@ function devFlagPositions(argv) {
  */
 export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? p : readFileSync(p, 'utf8').trim()), readJson = (p) => readFileSync(p, 'utf8'), home = null) {
   const [cmd, ...rest] = argv;
+  if (role === 'help') {
+    parseArgs(argv, [], [], 0);
+    return { method: 'GET', path: '/v1/actions' };
+  }
   const enc = encodeURIComponent;
   const owner = (repo) => `/v1/owner/${enc(repo)}`;
   const admin = '/v1/admin';
@@ -382,7 +386,7 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
   }
   if ((role === 'ticket' && ['hold', 'unhold', 'expedite'].includes(cmd)) || (role === 'leg' && cmd === 'stop')) {
     const stop = role === 'leg';
-    const { flags, positional } = parseArgs(rest, ['json', ...(stop ? ['yes'] : cmd === 'expedite' ? ['clear'] : [])], [], 1);
+    const { flags, positional } = parseArgs(rest, ['json', ...(stop ? ['yes'] : cmd === 'hold' ? ['stop-holder', 'yes'] : cmd === 'expedite' ? ['clear'] : [])], [], 1);
     const { repository, local } = ticketArg(need(positional[0], 'the ticket'), home);
     const ticket = `${repository}:${local}`;
     const target = `/v1/repositories/${enc(repository)}/tickets/${enc(local)}`;
@@ -391,7 +395,9 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       stopLookup: target, confirm: ask(`stop the leg on ${ticket}?`, flags.yes),
     };
     return { method: 'POST', path: `${target}/overrides`,
-      body: cmd === 'expedite' ? { expedite: !flags.clear } : { hold: cmd === 'hold' } };
+      body: cmd === 'expedite' ? { expedite: !flags.clear } : { hold: cmd === 'hold', ...(flags['stop-holder'] ? { stop_holder: true, confirm: true } : {}) },
+      ...(flags['stop-holder'] ? { confirm: ask(`hold ${ticket} and stop its current holder?`, flags.yes) } : {}),
+    };
   }
   if (role === 'runner' && (cmd === 'status' || cmd === 'wind-down')) {
     const { positional } = parseArgs(rest, ['json'], [], 1);
@@ -541,7 +547,9 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
           ...(flags['remove-sync-key'] ? { sync_keys_remove: list(flags['remove-sync-key']) } : {}),
         };
         if (Object.keys(body).length === 1) throw new Error('baton admin repo set ID names at least one change');
-        return { method: 'POST', path: '/v1/admin/repositories', body };
+        const remove = body.sync_keys_remove;
+        return { method: 'POST', path: '/v1/admin/repositories', body: remove?.length ? { ...body, confirm: true } : body,
+          ...(remove?.length ? { confirm: { question: `revoke sync keys ${remove.join(', ')} on ${body.id}?`, yes: false, terminalOnly: true } } : {}) };
       }
       if (sub === 'retire' || sub === 'purge') {
         const { flags } = parseArgs(more, ['yes'], [], 0);
@@ -869,11 +877,11 @@ const GRANT_FLAGS = ['key', 'hostname', 'label', 'capabilities', 'add-capabiliti
  *  TTY the command refuses rather than prompt a pipe. `out` and `in` are injected for the test. */
 /** @typedef {{write(text: string): unknown}} PromptOutput */
 /** @typedef {{isTTY?: boolean, once(event: 'data', listener: (data: unknown) => void): unknown}} PromptInput */
-/** @param {string} question @param {boolean} yes @param {PromptOutput} out @param {PromptInput} input */
-export async function confirmAsk(question, yes, out, input) {
+/** @param {string} question @param {boolean} yes @param {PromptOutput} out @param {PromptInput} input @param {boolean} [terminalOnly] */
+export async function confirmAsk(question, yes, out, input, terminalOnly = false) {
   if (yes) return true;
   if (!input.isTTY) {
-    out.write('baton: not confirmed — answer the prompt on a terminal, or pass --yes\n');
+    out.write(`baton: not confirmed — answer the prompt on a terminal${terminalOnly ? '' : ', or pass --yes'}\n`);
     return false;
   }
   out.write(`${question} [y/N] `);
@@ -983,22 +991,25 @@ function pusherTarget(host, settings) {
 /** Read in either direction. A name match is exact (ignoring case), and a reverse lookup
  *  must return the very id requested. Reject unsafe JSON numbers rather than round an id. */
 async function forgeUser({ forge, host }, { login, id }, fetchImpl, env) {
-  const base = forgeApi(forge, host);
-  const prefix = forge.toUpperCase();
-  const isPublic = publicForge(host) === forge;
-  const tokenName = isPublic ? `${prefix}_TOKEN` : `BATON_${prefix}_PUSHER_TOKEN`;
-  if (!isPublic) {
-    const originName = `BATON_${prefix}_PUSHER_ORIGIN`;
-    const { origin } = new URL(base);
-    if (env[originName] !== origin) throw new Error(`set ${originName}=${origin} and ${tokenName} to look up users on ${host}`);
-  }
-  const token = env[tokenName];
-  if (!token) throw new Error(`no ${tokenName} to look up users on ${host}`);
+  const connection = forgeConnection(forge, host, env, () => {
+    const prefix = forge.toUpperCase();
+    const isPublic = publicForge(host) === forge;
+    const tokenName = isPublic ? tokenOf(forge) : `BATON_${prefix}_PUSHER_TOKEN`;
+    if (!isPublic) {
+      const originName = `BATON_${prefix}_PUSHER_ORIGIN`;
+      const { origin } = new URL(base);
+      if (env[originName] !== origin) throw new Error(`set ${originName}=${origin} and ${tokenName} to look up users on ${host}`);
+    }
+    const token = env[tokenName];
+    if (!token) throw new Error(`no ${tokenName} to look up users on ${host}`);
+    return token;
+  });
+  const base = connection.api();
   const path = login != null
     ? (forge === 'gitlab' ? `/users?username=${encodeURIComponent(login)}` : `/users/${encodeURIComponent(login)}`)
     : (forge === 'gitea' ? `/users/search?uid=${id}` : `${forge === 'github' ? '/user' : '/users'}/${id}`);
   const res = await fetchImpl(`${base}${path}`, {
-    headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', 'User-Agent': 'baton-cli' },
+    headers: { Authorization: `Bearer ${connection.token()}`, Accept: 'application/json', 'User-Agent': 'baton-cli' },
     redirect: 'error', signal: AbortSignal.timeout(10_000),
   });
   if (!res.ok) throw new Error(`${host} answered HTTP ${res.status}`);
@@ -1097,25 +1108,18 @@ export async function resolveCodeRepos(url, keyFile, entries, { repository, fetc
       out.push({ path: e.path, forge, host, repo_id: e.repo_id, owner_id: e.owner_id });
       continue;
     }
-    const routed = forgeHostSettings(forge, host, env);
-    const token = routed ? routed.token() : env[`${forge.toUpperCase()}_TOKEN`];
-    if (!token) throw new Error(`${e.path}: no ${forge.toUpperCase()}_TOKEN to read its ids from ${host} — set it, or pass --forge-ids <repo id>,<owner id>`);
-    const base = routed?.apiBase ?? forgeApi(forge, host);
-    const res = await fetchImpl(`${base}${repoPath(forge, e.path)}`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', 'User-Agent': 'baton-cli' }, ...(routed ? { redirect: 'error' } : {}) });
+    const connection = forgeConnection(forge, host, env, () => {
+      const token = env[tokenOf(forge)];
+      if (!token) throw new Error(`${e.path}: no ${tokenOf(forge)} to read its ids from ${host} — set it, or pass --forge-ids <repo id>,<owner id>`);
+      return token;
+    });
+    const res = await fetchImpl(`${connection.api()}${repoPath(forge, e.path)}`, { headers: { Authorization: `Bearer ${connection.token()}`, Accept: 'application/json', 'User-Agent': 'baton-cli' }, redirect: 'error' });
     if (!res.ok) throw new Error(`${forge} (${host}) answered ${res.status} for ${e.path}: the token cannot read it, or it does not exist`);
     const ids = forgeIdsOf(forge, await res.json());
     if (ids == null) throw new Error(`${forge} (${host}) answered no repository and owner ids for ${e.path}`);
     out.push({ path: e.path, forge, host, repo_id: ids.repo_id, owner_id: ids.owner_id });
   }
   return out;
-}
-
-/** A forge's REST origin for `host`: GitHub's own is api.github.com; an Enterprise host serves
- *  `/api/v3`; GitLab `/api/v4`; Gitea `/api/v1`. */
-function forgeApi(forge, host) {
-  if (forge === 'github') return host === 'github.com' ? 'https://api.github.com' : `https://${host}/api/v3`;
-  if (forge === 'gitlab') return `https://${host}/api/v4`;
-  return `https://${host}/api/v1`;
 }
 
 /** The REST path that reads a repository's ids on each forge. */
@@ -1283,6 +1287,7 @@ async function testCourse(argv) {
   // output (each end station's) and the conditions its legs may raise, each course its legs'
   // spawns name printed beside it; `baton course test` prints it.
   for (const line of kit.signatureLines(input)) process.stdout.write(`${line}\n`);
+  for (const warning of kit.protocolWarnings(input)) process.stdout.write(`warning: protocol unchecked: ${warning}\n`);
   for (const v of violations) process.stdout.write(`✗ ${v.rule}: ${v.message}\n`);
   process.stdout.write(violations.length ? `${violations.length} violation(s)\n` : '✓ no violations\n');
   return violations.length ? 1 : 0;
@@ -1523,6 +1528,50 @@ async function homesContext(flag, explicitUrl = null) {
   return resolveHomes({ flag, env: process.env, explicitUrl });
 }
 
+// Local fallback for the current CLI. The generated command tree is B-157's.
+const HELP_TOPICS = {
+  admin: 'repos | repo | grant | probe | resource | instance | capacity | settings | revoke | open | state | freeze | unfreeze | seal | export | import',
+  owner: 'grants | grant | revoke | owners | bar | settings | courier | resolve | policy | sign | verify-config',
+  ticket: 'history TICKET | show TICKET',
+  tickets: 'new | claim | set | done | check | next',
+  leg: 'raise | replay | log',
+  decision: 'list | answer',
+  repo: 'sync | init | migrate-markers',
+  home: 'list | use | add | remove | show',
+  queue: 'add | list | remove',
+  key: 'create FILE',
+  board: 'REPOSITORY',
+  blocked: 'TICKET | --repository REPO --on KIND:REF',
+  run: '[--home HOME]',
+  'test-course': '[--help]',
+};
+
+async function helpMain(argv) {
+  const { flags, positional: [noun, verb] } = parseArgs(argv, ['json'], ['identity', 'url', 'home'], 2);
+  if (noun || flags.identity === undefined) {
+    if (noun && !Object.hasOwn(HELP_TOPICS, noun)) throw new Error(`unknown help topic ${noun}; try baton help`);
+    const usage = verb && HELP_TOPICS[noun].split(' | ').find((line) => line.split(' ')[0] === verb);
+    if (verb && !usage) throw new Error(`unknown help topic ${noun} ${verb}; try baton help ${noun}`);
+    const topics = noun ? { [noun]: usage || HELP_TOPICS[noun] } : HELP_TOPICS;
+    if (flags.json) process.stdout.write(`${JSON.stringify({ topics })}\n`);
+    else {
+      if (!noun) process.stdout.write('Usage: baton help [NOUN] | baton help -i KEY [--json]\n');
+      for (const [name, usage] of Object.entries(topics)) process.stdout.write(`  baton ${name} ${usage}\n`);
+    }
+    return 0;
+  }
+  const homes = await homesContext(flags.home, flags.url ?? process.env.BATON_URL ?? null);
+  const url = flags.url ?? process.env.BATON_URL ?? homes.inForce?.home.origin ?? DEFAULT_URL;
+  const { status, json, text } = await send(url, plan('help', []), need(flags.identity, '-i KEY'));
+  if (status < 200 || status >= 300) {
+    process.stdout.write(`${json === null ? arrived(text) : JSON.stringify(json)}\n`);
+    return 1;
+  }
+  if (!Array.isArray(json?.actions)) throw new Error('Baton did not return an action list');
+  if (flags.json) process.stdout.write(`${JSON.stringify(json)}\n`);
+  else for (const { id, summary } of json.actions) process.stdout.write(`${id} — ${summary}\n`);
+  return 0;
+}
 const connectionOptions = ['-i', '--url', '--home'];
 const isConnectionArg = (_, i, args) => connectionOptions.includes(args[i]) || connectionOptions.includes(args[i - 1]);
 
@@ -1531,6 +1580,10 @@ const isConnectionArg = (_, i, args) => connectionOptions.includes(args[i]) || c
  *  caller (the CLI prints `baton: …` and exits 2). Exported for the tests of that contract. */
 /** @param {string[]} argv @returns {Promise<number>} */
 export async function main(argv) {
+  if (argv[0] === 'doctor') {
+    const { doctorMain } = (await import('../scripts/baton-run.mjs')).default;
+    return doctorMain(argv.slice(1));
+  }
   if (argv[0] === 'archive-refused') {
     const { bundleLocal } = await import('../scripts/bundle.mjs');
     const { archiveRefusedMain } = await bundleLocal('src/runner/archiveRefused.ts', 'archive-refused.mjs');
@@ -1580,20 +1633,27 @@ Example: baton report soak docs --max-idle-share 10 --json
   // takes one is a pinned release — never a git working tree, whose code a push (a branch a leg
   // checks out) changes. `--dev` is the override for this repository's own development; the
   // other roles (the reads, the runner, the repository commands) run from a checkout still.
+  // Keyed help cannot know a key's role before reading it. Apply the release guard to any
+  // explicit identity, rather than inspecting an owner or administrator secret first.
   const writeVerbs = {
     ticket: ['hold', 'unhold', 'expedite'], leg: ['stop'], runner: ['status', 'wind-down'],
     repo: ['resync', 'resolve'], scope: ['resolve'],
   };
   const verb = argv.slice(1).find((arg, i) => !['-i', '--url', '--home'].includes(argv[i]) && !arg.startsWith('-'));
-  if (argv[0] === 'admin' || argv[0] === 'owner' || argv[0] === 'human-key' || (Object.hasOwn(writeVerbs, argv[0]) && writeVerbs[argv[0]].includes(verb))) {
+  // R-BTN-372 (B-328): a session claim signs with the person's own key — an owner's — so it is
+  // a pinned release's too, and the hook and holder it starts run as it was run.
+  let devOverride = false;
+  if (argv[0] === 'admin' || argv[0] === 'owner' || argv[0] === 'human-key' || argv[0] === 'session' || (argv[0] === 'help' && argv.some((a) => a === '-i' || a === '--identity')) || (Object.hasOwn(writeVerbs, argv[0]) && writeVerbs[argv[0]].includes(verb))) {
     const dev = devFlagPositions(argv);
     const end = argv.indexOf('--') === -1 ? argv.length : argv.indexOf('--');
     if (dev.length > 0 && dev.length === argv.slice(0, end).reduce((n, a) => n + (a === '--dev' ? 1 : 0), 0)) {
+      devOverride = true;
       argv = argv.filter((_, i) => !dev.includes(i));   // every --dev sits in flag position: the override
     } else if (workingTreeOf() != null) {
       throw new Error(await workingTreeRefusal(argv));
     }
   }
+  if (argv[0] === 'help') return helpMain(argv.slice(1));
   if (argv[0] === 'test-course') return testCourse(argv.slice(1));
   if (argv[0] === 'secrets' && argv[1] === 'list') return listSecrets(argv.slice(2), parseArgs);
   if (argv[0] === 'course' && argv[1] === 'show' && !argv.slice(2).some((a) => a.startsWith('-'))) {
@@ -1736,6 +1796,12 @@ Example: baton report soak docs --max-idle-share 10 --json
     const { legMain } = (await import('../scripts/baton-leg.mjs')).default;
     return legMain(argv.slice(1));
   }
+  if (argv[0] === 'session') {
+    // R-BTN-372, R-BTN-26 (B-328): a person's session claim — claim, status, release; `hold` and
+    // `fence` are the holder's and the pre-push hook's own, started by `claim`.
+    const { sessionMain } = (await import('../scripts/baton-session.mjs')).default;
+    return sessionMain(argv.slice(1), { cli: fileURLToPath(import.meta.url), dev: devOverride });
+  }
   if (argv[0] === 'repo' && (argv[1] === 'sync' || argv[1] === 'init' || argv[1] === 'migrate-markers')) {
     // §2f, R-BTN-127's names: the defaults are TypeScript under src/defaults, bundled the same way.
     const { parseSyncArgs, syncMain, initMain, migrateMarkersMain } = (await import('../scripts/baton-cli.mjs')).default;
@@ -1802,7 +1868,7 @@ Example: baton report soak docs --max-idle-share 10 --json
   }
   // §12.2: a destructive action with no preflight read — retiring a repository — asks the same
   // way: --yes answers beforehand, a terminal decides, a pipe refuses.
-  if (p.confirm && !(await confirmAsk(p.confirm.question, p.confirm.yes, args.includes('--json') ? process.stderr : process.stdout, process.stdin))) return 1;
+  if (p.confirm && !(await confirmAsk(p.confirm.question, p.confirm.yes, args.includes('--json') ? process.stderr : process.stdout, process.stdin, p.confirm.terminalOnly))) return 1;
   if (p.stopLookup) {
     const read = await send(url, { method: 'GET', path: p.stopLookup }, keyFile);
     if (!(read.status >= 200 && read.status < 300)) {

@@ -29,7 +29,7 @@ export const ATTESTATION_READS: ReadRoute[] = [
       const word = await answerWord(cx, call, repository);
       const { principal, req } = call;
       const policy = cx.core.policies.current(repository)?.policy.attestations;
-      const writable = word.answerable ? [DECISION_TYPE_NAME] : [];
+      const writable: string[] = word.answerable ? [DECISION_TYPE_NAME] : [];
       // The read already verified repository ownership or a runner grant. Bearer-only
       // runners can read but cannot authenticate to the work-write route.
       if (principal.kind === 'key' && (principal.role === 'owner' || principal.role === 'runner') &&

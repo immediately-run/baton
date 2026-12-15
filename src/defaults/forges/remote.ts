@@ -1,3 +1,7 @@
+import { isForgePath } from '../../core/links';
+import { PR_FORGES } from '../../core/forges';
+import { forgeGitOrigin, publicHost } from './connection.mjs';
+
 /** A remote URL's host, lowercased — an `https://` or `ssh://` URL's, or the scp form's
  *  (`git@host:owner/name`, and the user-less `host:owner/name`); null for a local path or
  *  `file://` remote, which is no forge's. An `http(s)` URL's explicit port rides along
@@ -37,9 +41,6 @@ export const slugOfUrl = (url: string, env?: NodeJS.ProcessEnv): string =>
     .replace(/^[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z0-9-]+:(?=[^/])/, '')
     .replace(/\.git$/, '')
     .replace(/^git\/(?=[^/]+\/[^/]+$)/, '');
-import { isForgePath } from '../../core/links';
-import { PR_FORGES } from '../../core/forges';
-import { FORGE_HOSTS, forgeGitOrigin } from './host-settings.mjs';
 
 /** S-BTN-387: a remote under a host-configured git base names a public forge repository. */
 export function routedGitRemote(url: string, env: NodeJS.ProcessEnv = process.env) {
@@ -49,8 +50,8 @@ export function routedGitRemote(url: string, env: NodeJS.ProcessEnv = process.en
   try { origin = new URL(match[1]); } catch { return null; }
   const path = match[2].replace(/\.git$/, '');
   for (const forge of PR_FORGES) {
-    const host = FORGE_HOSTS[forge];
-    if (origin.host !== host && Object.values(FORGE_HOSTS).some((publicHost) => publicHost === origin.host)) continue;
+    const host = publicHost(forge);
+    if (origin.host !== host && PR_FORGES.some((other) => publicHost(other) === origin.host)) continue;
     if (isForgePath(forge, path) && forgeGitOrigin(forge, env) === origin.origin) return { host, path };
   }
   return null;

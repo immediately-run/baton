@@ -32,6 +32,32 @@ beforeEach(async () => {
 });
 
 describe('S-BTN-79 schemas refused', () => {
+  it.each(['acceptance', 'removal'])('keeps a first-file refusal without applying the board, until %s', async (resolution) => {
+    const head = git.head;
+    const valid = course(1, 1, { id: 'chore', course: chore });
+    git.registry = [course(4), course(1, 1, { id: 'chore', course: chore, schemas: [
+      { id: 'chore:bad@1', digest: digest('d'), schema: { oneOf: [] } },
+    ] })];
+    git.add('T-2', { course_id: 'chore' });
+    const notices = () => rows(`SELECT ref, outcome FROM conditions WHERE repository_id = 'docs' AND type = 'baton.course-refused'`);
+    expect(await git.post()).toMatchObject({ status: 400, message: expect.stringContaining('no earlier one is in force') });
+    expect(await rows(`SELECT sha FROM board_head WHERE repository_id = 'docs'`)).toEqual([{ sha: head }]);
+    expect(await rows(`SELECT id FROM tickets WHERE id = 'docs:T-2'`)).toEqual([]);
+    expect(await version()).toBe(3);
+    expect(await refusal()).toEqual([expect.objectContaining({ course: 'chore' })]);
+    expect(await notices()).toEqual([{ ref: 'chore', outcome: 'open' }]);
+    expect((await git.post()).status).toBe(400);
+    expect(await notices()).toEqual([{ ref: 'chore', outcome: 'open' }]);
+
+    git.registry = resolution === 'acceptance' ? [course(4), valid] : [course(4)];
+    // Nothing from the rejected board is in force, including T-2's placement.
+    git.tickets.delete('T-2');
+    delete git.stations['T-2'];
+    expect((await git.post()).status).toBe(200);
+    expect(await refusal()).toEqual([]);
+    expect(await notices()).toEqual([{ ref: 'chore', outcome: 'closed' }]);
+  });
+
   it.each([
     ['a held version posted with a changed digest', [{ id: 'roadmap-pr:findings@2', digest: digest('b'), schema: { ...FINDINGS, description: 'changed' } }], /immutable/],
     ['a schema using oneOf', [{ id: 'roadmap-pr:either@1', digest: digest('c'), schema: { oneOf: [{ type: 'string' }, { type: 'integer' }] } }], /"oneOf" is outside the subset/],
@@ -49,7 +75,10 @@ describe('S-BTN-79 schemas refused', () => {
     const [r] = await refusal();
     expect(r.course).toBe('roadmap-pr');
     expect(r.messages.some((m) => m.startsWith('schema: ') && why.test(m))).toBe(true);
-    // Nothing of the refused post is stored.
+    expect(await rows(`SELECT ref, ticket_id, disposition, detail_json FROM conditions WHERE repository_id = 'docs' AND type = 'baton.course-refused' AND outcome = 'open'`)).toEqual([
+      { ref: 'roadmap-pr', ticket_id: null, disposition: 'notify', detail_json: JSON.stringify({ course: 'roadmap-pr', version: 4 }) },
+    ]);
+    // No refused schema is stored.
     expect(await held()).toEqual([{ id: 'roadmap-pr:findings@2', digest: digest('a') }]);
   });
 

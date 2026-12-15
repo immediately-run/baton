@@ -1,0 +1,57 @@
+---
+id: B-611
+status: available
+topics: [baton, courses]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-611 — A change under .baton/ shows what differs in the resolved course, in the pull request and in the hand-off
+depends_on: []
+order: 29
+project: baton
+description: A mode of baton repo init --check prints what differs between two commits of a resolved course; CI requires that difference in the description of a pull request that changes .baton/, and the hand-off to a person quotes it.
+repos: [baton]
+---
+
+**Brief:** the owner, 2026-12-14, in a Claude Code cloud session, after the merge that made `create-pr` a sourced course was reverted the same morning because no runner could claim five of its legs. The session proposed four measures; the owner answered "Your proposal is accepted". The form below is the session's proposal and the owner's to confirm.
+
+**Spec:** [BATON_SPEC §5.1](../spec/BATON_SPEC/05-courses.md#sec-5-1) ([R-BTN-134](../spec/BATON_SPEC/05-courses.md#sec-5-1), sourced courses and `baton repo init --check`).
+
+**Depends on:** none.
+
+**Related:** B-513 (the conversion that was reverted), B-610 (the refusal at the sync), B-353 (selector re-verification).
+
+### Why
+
+The reverted change replaced the arena's own copy of `create-pr` with a pinned standard course. Its ticket described that as a conversion, but the two courses had drifted: the standard one required two capabilities and capped reviews at 3 rounds, where the arena's copy required none and allowed 8. The pull request named this in one clause, two review rounds found nothing, and the person who landed it was shown no summary of what would change.
+
+### What to build
+
+1. **A command that prints the difference.** `baton repo init --check` gains a mode that resolves the course at two commits and prints what differs for a runner: per leg, the requirements, the run and round bounds, the stations it leaves and reaches, and the contract version. No difference prints nothing.
+2. **The check on a pull request.** For a change under `.baton/`, CI runs that mode between the base and the head and fails unless the pull request's description carries the printed difference under a heading the check names. A conversion that claims to change nothing therefore has to show an empty difference.
+3. **The hand-off.** When a leg hands such a pull request to a person to land, its message quotes the difference.
+
+### Trust
+
+No new input to Baton. The mode reads two commits of the repository. The check reads the pull request's description, which anyone opening it writes, and compares it with the difference the check computes itself.
+
+### Invariants
+
+- R-BTN-134: every reader reads the course at the same snapshot; the mode resolves each commit as the sync does.
+
+### Exit criteria
+
+- [ ] A test: the mode prints an added requirement and a changed round bound between two fixture commits, and prints nothing for two commits that resolve to the same course.
+- [ ] A test: the check fails a `.baton/` change whose description lacks the difference, and passes it once the description carries it.
+- [ ] A test: the hand-off message of a leg that leaves a `.baton/` change to a person contains the difference.
+- [ ] The behaviour names its scenario, and `npm test` is green.
+
+**Not needed:** a change to `.github/` by the leg — the check runs inside the existing `npm test` static checks, so no workflow changes.
+
+**Not needed:** B-43 — the mode uses the source resolution that is already built and needs neither.
+
+**Not needed:** B-353 — the mode uses the source resolution that is already built and needs neither.
+
+## Status
+
+_filed 2026-12-14._

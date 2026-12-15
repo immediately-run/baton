@@ -395,7 +395,7 @@ Enterprise hosts.
   - The `branch` course, which reads the config repository's git alone, is not built:
     [the proposal](../proposals/branch-course.md).
 
-- **R-BTN-369 (a runner's host may route the CLI's forge requests).** `status: specified B-504 B-505`
+- **R-BTN-369 (a runner's host may route the CLI's forge requests).** `status: built B-504 B-505`
   The CLI's environment may name, per forge, a REST base URL `BATON_<FORGE>_API_URL` and a
   token file `BATON_<FORGE>_TOKEN_FILE`, and with them a git base URL `BATON_<FORGE>_GIT_URL`, `<FORGE>` being the forge's name in capitals
   (`BATON_GITHUB_API_URL`). They apply to the repositories on that forge's public host, and

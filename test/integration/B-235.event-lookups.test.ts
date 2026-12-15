@@ -99,10 +99,10 @@ describe('B-235 the state answer reads its event windows through an index', () =
       rows<T>(`SELECT at, detail_json FROM events WHERE kind = ? AND at > ? ORDER BY seq ${dir}`, kind, since);
     const bars = await bySeq<{ detail_json: string }>('bars-mismatch', T0 - 24 * H, 'ASC');
     expect(bars).toHaveLength(4);
-    expect(state.needs_you.bars_mismatch.map((b: { detail_json: string }) => b.detail_json)).toEqual(bars.map((b) => b.detail_json));
+    expect(state.diagnostics.bars_mismatch.map((b: { detail_json: string }) => b.detail_json)).toEqual(bars.map((b) => b.detail_json));
     const unsigned = await bySeq<{ detail_json: string }>('unsigned-control', T0 - 7 * 86_400_000, 'DESC');
-    expect(state.needs_you.unsigned_control.map((u: { sha: string }) => u.sha)).toEqual(unsigned.map((u) => JSON.parse(u.detail_json).sha));
-    expect(state.needs_you.unsigned_control.map((u: { sha: string }) => u.sha)).toEqual(['s3', 's2', 's1', 's0']);
+    expect(state.diagnostics.unsigned_control.map((u: { sha: string }) => u.sha)).toEqual(unsigned.map((u) => JSON.parse(u.detail_json).sha));
+    expect(state.diagnostics.unsigned_control.map((u: { sha: string }) => u.sha)).toEqual(['s3', 's2', 's1', 's0']);
     const disc = await bySeq<{ detail_json: string }>('discrepancy', T0 - 7 * 86_400_000, 'DESC');
     expect(state.discrepancies.rows.map((d: { n: number }) => d.n)).toEqual(disc.map((d) => JSON.parse(d.detail_json).n));
     expect(state.discrepancies.rows.map((d: { n: number }) => d.n)).toEqual([3, 2, 1, 0]);

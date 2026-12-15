@@ -23,7 +23,7 @@ index `spec/BATON_SPEC.md` names each one's file. LangGraph's behaviour is descr
   arena defines as data. Git holds the work; Baton holds what no push may change. Baton
   runs no repository code and never decides how a leg is done.
 
-LangGraph is therefore on the far side of Baton's "not a workflow engine" line, next to
+LangGraph is therefore on the far side of Baton's "not a durable-execution engine" line, next to
 Temporal ([compared](compared-to-temporal.mdx)). Its natural place is inside one Baton leg.
 
 ## How the concepts map
@@ -42,7 +42,7 @@ Temporal ([compared](compared-to-temporal.mdx)). Its natural place is inside one
 | Double-texting strategies: reject, enqueue, interrupt, rollback | A second claim on a held ticket is refused | |
 | Custom auth: `@auth.authenticate`, `@auth.on.threads…` | The arena's policy, attestations weighed by their writer, domains and floors (R-BTN-188, R-BTN-189, R-BTN-191) | See *Trust* below. |
 | LangSmith tracing | The dashboard and the course's own stats | LangSmith sees inside a run; Baton sees the fleet. |
-| `update_state` and forking from any checkpoint | Changing git | Baton has no fork or reset; where a ticket is follows from git and its course history. |
+| `update_state` and forking from any checkpoint | Changing git | Baton has no fork or reset; where a ticket is, is Baton's course history, which work done in git moves only by an arrival on a leg the course declares (R-BTN-39). |
 
 ## What LangGraph gives that Baton does not
 
@@ -64,8 +64,8 @@ Temporal ([compared](compared-to-temporal.mdx)). Its natural place is inside one
 
 ## What Baton gives that LangGraph does not
 
-1. **Git is the truth, and anyone can move the work.** A person pushes a fix or approves a pull
-   request, the next sync sees it, and the ticket moves (R-BTN-66). Work done outside a
+1. **Anyone can move the work.** A person pushes a fix or approves a pull request, and the next
+   sync brings it into Baton's record, on a leg the course declares for it (R-BTN-39). Work done outside a
    LangGraph run is invisible to it until someone writes it in with `update_state`.
 2. **No determinism constraint.** When a LangGraph run resumes after `interrupt()`, the node
    that paused runs again from its first line. So the code before an interrupt must be safe to
@@ -118,7 +118,7 @@ The checkpoint file is local to the checkout and is not the record: the ticket's
 the pushed branch are, and a leg that moves to another runner starts from them.
 
 Replacing Baton with LangGraph would mean rebuilding the lease and fence, eligibility matching,
-git as the ledger and the policy and attestation layer on top of it, since LangGraph provides
+a record of the work that git keeps current and the policy and attestation layer on top of it, since LangGraph provides
 none of them.
 
 ## Sources

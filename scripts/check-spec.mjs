@@ -312,4 +312,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     process.exit(1);
   }
   console.log(`check-spec OK — ${ledger.rules.size} rules; ${ledger.covered.size} scenarios named by tests, ${ledger.scenarios.size - ledger.covered.size} pending`);
+  // Keep the Node-only inventory tooling out of the Worker tests that import this module.
+  const { checkApiInventory } = await import('./check-api.mjs');
+  process.exitCode = await checkApiInventory();
 }

@@ -438,12 +438,13 @@ export const close = () => 'source close';`);
       const overridden = commit();
       writeFileSync(join(legs, 'implement.md'), 'uncommitted instructions');
       const loaded = await loadCourse(dir, sha, 'create-pr');
+      const pinned = await loadCourse(dir, overridden, 'create-pr', overridden, undefined, sha);
       try {
         expect(loaded.sourceSettings).toMatchObject({ protocol_files: ['protocol.md'], test_rerun: { timeout: 'fixture timeout' } });
         const script = loaded.scripts.get('implement')!;
-        const run = (call: string, at: string, signed_control?: Record<string, string>) => {
-          const ctx = { ...sourceContext(loaded), snapshot: { sha: at }, signed_control, checkout: dir, leg: 'implement' };
-          return JSON.parse(spawnSync(process.execPath, [join(ROOT, 'src/runner/legProcess.mjs'), call, script], {
+        const run = (call: string, at: string, signed_control?: Record<string, string>, selected = loaded) => {
+          const ctx = { ...sourceContext(selected), snapshot: { sha: at }, signed_control, checkout: dir, leg: 'implement' };
+          return JSON.parse(spawnSync(process.execPath, [join(ROOT, 'src/runner/legProcess.mjs'), call, selected.scripts.get('implement')!], {
             input: `${JSON.stringify([ctx])}\n`, encoding: 'utf8',
           }).stdout.trim());
         };
@@ -451,12 +452,15 @@ export const close = () => 'source close';`);
         expect(run('run', sha).result).toEqual({ reached: 'done', text: 'source instructions' });
         expect(run('run', overridden).result).toEqual({ reached: 'done', text: 'home instructions', override: true });
         expect(run('run', overridden, { course: sha, overrides: sha }).result).toEqual({ reached: 'done', text: 'source instructions' });
+        // S-BTN-430: neither the new instructions nor the new override ride in with the ticket snapshot.
+        expect(run('run', overridden, undefined, pinned).result).toEqual({ reached: 'done', text: 'source instructions' });
         expect(run('close', overridden).result).toBe('source close');
         chmodSync(script, 0o644);
         writeFileSync(script, 'export const run = () => "wrong bytes";');
         chmodSync(script, 0o444);
         expect(run('close', overridden)).toMatchObject({ ok: false, error: expect.stringMatching(/verified source file .* changed/) });
       } finally {
+        dropCourse(pinned.scratch);
         dropCourse(loaded.scratch);
       }
       writeFileSync(join(courseDir, 'entry.json'), 'not even JSON');

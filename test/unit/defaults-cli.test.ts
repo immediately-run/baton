@@ -37,6 +37,8 @@ import { splitWords } from '../../src/defaults/agent-words';
 import { ticketsMarkdown } from '../../src/defaults/tickets-markdown';
 import { stampMarkdownVersions } from '../../src/defaults/ticket-versions';
 import { syncOnce, type Unconfirmed } from '../../src/shared/batonSync.mjs';
+import { cutover, ORIGIN, rows, setClock, syncToken, withCore } from '../helpers';
+import { call as hostCall } from '#host';
 import { writeStandardSources, writeStub } from '../../src/defaults/stubs';
 import { builtIn } from '../../src/defaults/courses';
 
@@ -285,8 +287,8 @@ describe('syncMain’s sync key (B-88, R-BTN-93)', () => {
   let dir: string;
   let keyDir: string;
   afterEach(() => {
-    rmSync(dir, { recursive: true, force: true });
-    rmSync(keyDir, { recursive: true, force: true });
+    if (dir) rmSync(dir, { recursive: true, force: true });
+    if (keyDir) rmSync(keyDir, { recursive: true, force: true });
   });
 
   it('S-BTN-189: sync reads the Dibber store at the posted commit, not the worktree', async () => {
@@ -305,6 +307,91 @@ describe('syncMain’s sync key (B-88, R-BTN-93)', () => {
     const board = await seen.at(-1)!.json() as { sha: string; tickets: unknown[] };
     expect(board.sha).toBe(sha);
     expect(board.tickets).toEqual([expect.objectContaining({ id: 'DIB-1', path: 'roadmap/DIB-1.mdx' })]);
+  });
+
+  it.each([false, true])('S-BTN-433: a Markdown Git answer goes from checked draft to arrival (ejected: %s)', async (ejected) => {
+    dir = mkdtempSync(join(tmpdir(), 'baton-git-answer-'));
+    gitInit(dir);
+    const fixture = join(ROOT, 'test/fixtures/B-116');
+    const course = join(dir, '.baton/courses/build-app');
+    mkdirSync(join(course, 'schemas'), { recursive: true });
+    mkdirSync(join(course, 'legs'));
+    mkdirSync(join(dir, 'tickets'));
+    for (const [source, dest] of [
+      ['baton.json', '.baton/baton.json'], ['course.json', '.baton/courses/build-app/course.json'],
+      ['sync.mjs', '.baton/courses/build-app/sync.mjs'], ['T-411.md', 'tickets/T-411.md'],
+    ]) copyFileSync(join(fixture, source), join(dir, dest));
+    const standard = join(ROOT, 'src/defaults/course-assets/build-app');
+    copyFileSync(join(standard, 'legs/approve-document.md'), join(course, 'legs/decide.md'));
+    copyFileSync(join(standard, 'schemas/document-answer@1.json'), join(course, 'schemas/document-answer@1.json'));
+    if (ejected) expect(await initMain(['--eject', 'tickets'], { root: dir, log: () => {} })).toBe(0);
+    commitAll(dir);
+    const schema = 'build-app:document-answer@1';
+    const check = (...args: string[]) => spawnSync(process.execPath, [CLI, 'tickets', 'check', '--repo', dir, '--offline', ...args], { encoding: 'utf8' });
+    const gitIn = (...args: string[]) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim();
+    const at = Date.parse('2026-12-13T06:36:49Z');
+    // Recorded facts (none), so the board's PR read never reaches a forge or needs its token.
+    keyDir = mkdtempSync(join(tmpdir(), 'baton-git-answer-facts-'));
+    const factsFile = join(keyDir, 'facts.json');
+    writeFileSync(factsFile, '[]');
+    let minute = 0;
+    const snapshot = async () => {
+      await setClock(at + minute * 60_000);
+      minute += 11;
+      const token = await syncToken();
+      let board: { registry: unknown[]; attestations?: { type: string }[]; tickets: { id: string; course: unknown }[] } | undefined;
+      expect(await syncMain({ root: dir, url: ORIGIN, factsFile, token, transport: async (req) => {
+        if (new URL(req.url).pathname.endsWith('/board')) board = await req.clone().json() as typeof board;
+        return hostCall(req);
+      }, log: () => {} })).toBe(0);
+      expect(board).toBeDefined();
+      return board!;
+    };
+    const first = await snapshot();
+    expect(first.registry).toContainEqual(expect.objectContaining({ id: 'build-app', schemas: [expect.objectContaining({ id: schema })] }));
+    await cutover(at);
+    const waiting = () => withCore((core) => core.questions.queuedQuestions('docs'));
+    expect(await waiting()).toMatchObject([{ ticket_id: 'docs:T-411', course: 'build-app', leg: 'decide', asks: 'owner', waiting_since: at }]);
+    const file = join(dir, 'tickets/T-411.md');
+    const initial = readFileSync(file, 'utf8');
+    const draft = (answer: object) => writeFileSync(file, initial.replace('\n---\n', `\nanswer: 'git:${JSON.stringify(answer)}'\n---\n`));
+    const decision = { id: 'decide', leg: 'decide', option: 'ship', reached: 'approved' };
+    draft(decision);
+    const incomplete = commitAll(dir);
+    expect((await snapshot()).attestations).toContainEqual({ type: 'std:decision@1', ticket: 'T-411', ref: incomplete, value: decision });
+    expect(await waiting()).toHaveLength(1);
+    expect(await rows(`SELECT json_extract(detail_json, '$.rule_code') AS code FROM events WHERE ticket_id = ? AND kind = 'answer-invalid'`, 'docs:T-411'))
+      .toEqual([{ code: 'output-invalid' }]);
+
+    const document = join(dir, 'plan.md');
+    copyFileSync(join(fixture, 'plan.md'), document);
+    const digest = createHash('sha256').update(readFileSync(document)).digest('hex');
+    const value = { ...decision, ref: `plan.md#sha256:${digest}` };
+    draft({ ...decision, ref: `plan.md#sha256:${'0'.repeat(64)}` });
+    expect(check()).toMatchObject({ status: 1, stdout: expect.stringContaining('answer document digest differs') });
+    draft(value);
+    writeFileSync(document, 'Wrong staged bytes\n');
+    gitIn('add', '--', 'tickets/T-411.md', 'plan.md');
+    copyFileSync(join(fixture, 'plan.md'), document);
+    expect(check('--staged-answers')).toMatchObject({ status: 1, stdout: expect.stringContaining('answer document digest differs') });
+    gitIn('add', '--', 'plan.md');
+    expect(check('--staged-answers')).toMatchObject({ status: 0, stdout: expect.stringContaining('no findings') });
+    // The full board sees only the old answer while the new answer is staged.
+    expect((await snapshot()).attestations).toContainEqual({ type: 'std:decision@1', ticket: 'T-411', ref: incomplete, value: decision });
+    expect(await waiting()).toHaveLength(1);
+    gitIn('commit', '-qm', 'Fixture: record the approved plan');
+    const ref = gitIn('rev-parse', 'HEAD');
+    writeFileSync(document, 'Different bytes after approval\n');
+    commitAll(dir);
+    expect(check().status).toBe(0);
+    writeFileSync(file, initial); // An uncommitted removal must not suppress the approved answer.
+    const board = await snapshot();
+    expect(board.attestations).toContainEqual({ type: 'std:decision@1', ticket: 'T-411', ref, value });
+    expect(board.tickets[0]?.course).not.toHaveProperty('answer');
+    expect(await rows('SELECT station FROM ticket_stations WHERE ticket_id = ?', 'docs:T-411')).toEqual([{ station: 'approved' }]);
+    expect(await rows('SELECT schema, value_json FROM leg_outputs WHERE ticket_id = ? AND name = ?', 'docs:T-411', 'answer'))
+      .toEqual([{ schema, value_json: JSON.stringify({ ...decision, answered_by: 'sync', ref: value.ref, commit: ref }) }]);
+    expect(await waiting()).toEqual([]);
   });
 
   it('S-BTN-189: sync refuses a duplicate in the Dibber store without posting', async () => {
@@ -3504,7 +3591,7 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
     dir = mkdtempSync(join(tmpdir(), 'baton-facts-'));
     gitInit(dir);
     execFileSync('git', ['-C', dir, 'remote', 'add', 'origin', 'https://github.com/o/r.git']);
-    process.env.GITHUB_TOKEN = 't';
+    process.env.GITHUB_TOKEN = 'ghs_facts0000000000000000000000000000'; // token-length: the sync masks it in errors (B-504)
   });
   afterAll(() => {
     rmSync(dir, { recursive: true, force: true });

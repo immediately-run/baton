@@ -5,6 +5,7 @@ import type { BatonCore } from './baton';
 import type { Dispatch, DispatchTarget, ForgeDispatch, Workflow } from './ports';
 import { DEFAULT_COURSE, matchesPreTierDropHash, resolveParents, rowFor, rowForTicket, rowHash, stationOf, type BoardPayload, type PostedStation, type TicketRow } from './board';
 import { BatonError } from './http';
+import type { CourseRefusal } from './courses';
 import { nonScheduling, schedulingVersion } from './stateVersion';
 import { checkConfirmations } from './validate';
 import { checkCrossBoardCycle, checkCrossRepository } from './dependencies';
@@ -175,7 +176,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
     // upserts by `row_hash`, `version` among its inputs. But only a body read at the head it
     // refreshes (`read_sha`, §4.4): a confirm-only re-post from a checkout behind the head
     // (§7.1) is labelled with the head's sha while its tickets were read at the ancestor, and
-    // writing them would roll the cache back — so a refresh naming another commit's read, or
+    // writing them would roll Baton's ticket rows back — so a refresh naming another commit's read, or
     // none (an older CLI's), changes no ticket row, exactly as before B-183. The markdown
     // source's versions are blob ids, so no version changes without a new commit and its
     // refreshes still write no ticket row.
@@ -240,7 +241,8 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
   // Hash every row before the transaction: the digest is async, the transaction is not.
   const rows = await hashRows(p);
   const changed: { upserted: number; deleted: number; renumbered?: { from: string; to: string; key: string }[]; confirmed?: number; stale_released?: number; courses_refused?: string[]; dropped?: string[] } = { upserted: 0, deleted: 0 };
-  core.store.transaction(() => {
+  let refusals: CourseRefusal[] = [];
+  const apply = () => {
     // The row hashes were awaited after the number was used, so another run may have posted
     // meanwhile: this reading must still be the newest, over the head it was judged against.
     if (!core.observations.newest(r, n)) throw new BatonError('stale-observation', `a newer reading than ${n} was accepted while this post was judged; take a new number and retry (R-BTN-62)`);
@@ -252,7 +254,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
     checkQualifiedDependencies(core, r, liveDeps);
     // The course registry first (R-BTN-48, R-BTN-69): every ticket must name a course in
     // force, and a refused file with none to keep refuses the whole post.
-    const refused = applyRegistry(core, r, p, rows.map(({ row }) => row.course_id), at);
+    const refused = applyRegistry(core, r, p, rows.map(({ row }) => row.course_id), at, (found) => { refusals = found; });
     if (refused.some((id) => Object.hasOwn(p.course_sources ?? {}, id))) {
       throw new BatonError('conflict', 'a branch course registry was refused; the snapshot must use one exact source');
     }
@@ -321,13 +323,23 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
     core.provenance.advance(repo, head, p.sha, at, rows.map(({ row }) => row), new Set(upserted.map((id) => id.slice(r.length + 1))), control != null && control !== 'any');
     acceptObservation();
     core.syncWants.posted(r, n, p.sha);
-    // R-BTN-10, R-BTN-35, §2e: git confirms ends, takes tickets away and goes backwards.
+    // R-BTN-10, R-BTN-35, §2e: the snapshot confirms ends, ends stale claims and goes backwards.
     const judged = core.claims.judge(r, n, seen, core.claims.evidenceOf(r, p.attestations), { readTickets: true });
     changed.confirmed = judged.confirmed;
     changed.stale_released = judged.stale_released;
     core.claims.settleClosedHolds(r, p, terminalArrivals);
     remember();
-  });
+  };
+  try {
+    core.store.transaction(apply);
+  } catch (error) {
+    // The rejected board (including any provisionally accepted courses) was rolled back.
+    // Only the validated refusal diagnostics survive; no async work separates the writes.
+    if (error instanceof BatonError && refusals.length) {
+      core.store.transaction(() => core.courses.recordRefusals(r, p.sha, at, refusals));
+    }
+    throw error;
+  }
   return { ok: true, ...changed };
 }
 
@@ -392,7 +404,7 @@ export async function rowsFor(p: BoardPayload): Promise<{ row: TicketRow; hash: 
 
 /** Write a post's ticket rows (§4.3, R-BTN-11, R-BTN-35): the repository's own tickets, keyed
  *  by their local ids (R-BTN-47) — rows whose `row_hash` changed are upserted, tickets the post
- *  no longer names leave the cache (their claims and events stay), and — B-183 (R-BTN-147) — a
+ *  no longer names lose their board rows (their claims and events stay), and — B-183 (R-BTN-147) — a
  *  dropped ticket replaced by a **new** id at the same `key` is `renumbered`: the new id takes
  *  the old one's hold and backoff, and an event says the move. Returns what it wrote, beside
  *  the parents of the tickets it dropped that the post reports closing (`stations.apply` keeps
@@ -480,7 +492,7 @@ function materialize(core: Pick<BatonCore, 'store' | 'sql' | 'claims' | 'history
     }
   }
   let deleted = 0;
-  // Tickets no longer live leave the cache (R-BTN-35); their claims and events stay.
+  // Tickets no longer live lose their board rows (R-BTN-35); their claims and events stay.
   for (const [gone, had] of have) {
     const id = qualify(r, gone);
     if (closing.has(gone)) {
@@ -494,10 +506,11 @@ function materialize(core: Pick<BatonCore, 'store' | 'sql' | 'claims' | 'history
     const to = key != null ? byKey.get(key) : undefined;
     if (!had.baton_owned && key != null && to != null && to !== gone) {
       core.store.exec(
-        `INSERT INTO ticket_overrides (ticket_id, expedite, hold, hold_reason, retry_after, set_by, set_at, runs_json, exhausted_retry_position)
-         SELECT ?, expedite, hold, hold_reason, retry_after, set_by, set_at, runs_json, exhausted_retry_position FROM ticket_overrides WHERE ticket_id = ?
+        `INSERT INTO ticket_overrides (ticket_id, expedite, hold, hold_reason, retry_after, set_by, set_at, runs_json, exhausted_retry_position, hold_since)
+         SELECT ?, expedite, hold, hold_reason, retry_after, set_by, set_at, runs_json, exhausted_retry_position,
+           CASE WHEN hold = 1 THEN COALESCE(hold_since, set_at) END FROM ticket_overrides WHERE ticket_id = ?
          ON CONFLICT (ticket_id) DO UPDATE SET hold = excluded.hold, hold_reason = excluded.hold_reason,
-           retry_after = excluded.retry_after, runs_json = excluded.runs_json, exhausted_retry_position = excluded.exhausted_retry_position`,
+           retry_after = excluded.retry_after, runs_json = excluded.runs_json, exhausted_retry_position = excluded.exhausted_retry_position, hold_since = excluded.hold_since`,
         qualify(r, to), id);
       core.claims.carryRetryDecision(id, qualify(r, to));
       core.store.exec('DELETE FROM ticket_overrides WHERE ticket_id = ?', id);
@@ -783,6 +796,7 @@ function applyBlocks(core: Pick<BatonCore, 'sql' | 'blocks' | 'noProgress' | 'co
   core.blocks.batch(() => {
     // A `baton:stalled` whose queued leg the snapshot posts other than waiting closes.
     core.conditions.settleStalled(r);
+    core.conditions.courseChanged(r);
     core.conditions.settleDependencies(r);
     core.noProgress.settleRepository(r, true);
     // The counts follow what is needed: a post that changed a ticket — its row (where `requires`
@@ -837,9 +851,9 @@ function checkQualifiedDependencies(core: Pick<BatonCore, 'sql'>, r: string, liv
 /** The registry of a post (R-BTN-48, R-BTN-69), inside its transaction: applied whole, then
  *  every course the post's tickets name must be in force — a refused file with none to keep,
  *  or a course the registry dropped while a ticket still names it, refuses the post. */
-function applyRegistry(core: Pick<BatonCore, 'courses' | 'stations' | 'claims' | 'queues'>, r: string, p: BoardPayload, ticketCourses: string[], at: number): string[] {
+function applyRegistry(core: Pick<BatonCore, 'courses' | 'stations' | 'claims' | 'queues'>, r: string, p: BoardPayload, ticketCourses: string[], at: number, onRefusals: (refusals: CourseRefusal[]) => void): string[] {
   const previous = new Map((p.registry ?? []).map((e) => [e.id, core.stations.graph(r, e.id)]));
-  const refused = p.registry ? core.courses.apply(r, p.registry, p.sha, at, p.capability_types) : [];
+  const refused = p.registry ? core.courses.apply(r, p.registry, p.sha, at, onRefusals, p.capability_types) : [];
   core.stations.reset();
   requireCoursesInForce(core, r, ticketCourses);
   // R-BTN-64: a course file accepted with renames carries its active claims over.

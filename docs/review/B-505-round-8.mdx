@@ -11,3 +11,7 @@ Verdict: changes requested.
   Fixed: keep the green result, name the draft for a person to mark ready, and reject a moved
   head. S-BTN-377 covers the handoff against fake routed REST without `gh`.
   Automatic promotion remains [B-602](../../tickets/B-602.mdx).
+  Superseded on 2026-12-15: [B-504](../../tickets/B-504.mdx)
+  ([#716](https://github.com/immediately-run/baton/pull/716)) promotes a routed GitHub draft
+  through one fixed GraphQL mutation at the configured route, so merging `main` into #715 took
+  that promotion and removed the manual-ready outcome.

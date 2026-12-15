@@ -1,0 +1,10 @@
+---
+title: B-504 review round 1
+description: Routing regressions in reconciliation, draft readiness and hand-fix detection.
+---
+
+Reviewed `751bf512afe5648ed15d10a0fd488bfc6e7eee4f` ([forge review](https://github.com/immediately-run/baton/pull/716#pullrequestreview-6212678008)). Verdict: [changes requested](https://github.com/immediately-run/baton/pull/716#issuecomment-7463373605).
+
+- [Blocking: reconciliation bypassed the route](https://github.com/immediately-run/baton/pull/716#discussion_r4818403195). Reconciliation now uses the shared forge transport, including pagination; a standalone stub test uses only the session token file.
+- [Blocking: a green routed gate could not promote a draft](https://github.com/immediately-run/baton/pull/716#discussion_r4818403204). After rechecking the tested head, the stub sends GitHub's readiness mutation to `/graphql` under the configured base. A route serving this write must support that operation with a write-capable session credential. No fallback to `gh` or another origin.
+- [Blocking: routing suppressed hand fixes](https://github.com/immediately-run/baton/pull/716#discussion_r4818403211). The adapter compares trees using the host's Git authentication, not the routed REST token; the regression test distinguishes a fix from a base-only merge.

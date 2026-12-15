@@ -34,7 +34,8 @@ export function claimLeaseEndsAt(claim: ClaimRunner): number {
 // Keep the lease sum identical to the expression in the partial runners_live index (0061).
 // Only fixed query aliases/placeholders go here; the clock value is always bound separately.
 type Prefix = '' | 'w.';
-const leaseEndSql = (prefix: Prefix) => `${prefix}last_seen_at + ${prefix}lease_timeout_ms`;
+const RUNNER_LEASE_END_SQL = 'w.last_seen_at + w.lease_timeout_ms';
+const leaseEndSql = (prefix: Prefix) => prefix === 'w.' ? RUNNER_LEASE_END_SQL : 'last_seen_at + lease_timeout_ms';
 
 export function liveRunnerSql(prefix: Prefix = '', now: '?' | ':now' = '?'): string {
   return `${prefix}reaped_at IS NULL AND ${leaseEndSql(prefix)} > ${now}`;
@@ -64,7 +65,16 @@ export const unreapedCapacityRunnerSql = `reaped_at IS NULL AND kind != 'legacy'
 
 /** R-BTN-19: the alarm expires the heartbeat lease at equality, even if the runner has
  *  already been marked reaped. Callers handle the imported claim's timer separately. */
-export const expiredLeaseSql = `${leaseEndSql('w.')} <= ?`;
+export const expiredLeaseSql = `${RUNNER_LEASE_END_SQL} <= ?`;
 
 // An already-ended claim's fence does not get recovery grace.
-export const expiredClaimFenceSql = `COALESCE(c.api_lease_cap_at, ${leaseEndSql('w.')}) <= ?`;
+const CLAIM_FENCE_DEADLINE_SQL = `COALESCE(c.fence_deadline, c.api_lease_cap_at, ${RUNNER_LEASE_END_SQL})`;
+
+export const LAPSED_FENCES_SQL = `SELECT c.id, c.ticket_id, c.runner_id, c.fence_deadline, (${expiredLeaseSql}) AS runner_expired
+  FROM claims c JOIN runners w ON w.id = c.runner_id
+  WHERE c.status = 'reaped' AND c.fence_pending = 1 AND ${CLAIM_FENCE_DEADLINE_SQL} <= ?`;
+
+export const FENCE_DIAGNOSTICS_SQL = `SELECT c.id, c.ticket_id, c.runner_id, c.ended_at, w.hostname, w.session_name, w.last_seen_at,
+    ROUND(w.lease_timeout_ms / 1000.0) AS lease_timeout_s, w.isolation, ${CLAIM_FENCE_DEADLINE_SQL} AS fence_deadline
+  FROM claims c JOIN runners w ON w.id = c.runner_id WHERE c.status = 'reaped' AND c.fence_pending = 1
+    AND (? IS NULL OR c.ticket_id >= ? || ':' AND c.ticket_id < ? || ';') ORDER BY c.ended_at`;
