@@ -4,6 +4,7 @@ import { resolve, join, delimiter } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { GitRepo } from '../test/lib/gitRepo';
 import { checkBundles, withBundleBuilds } from './lib/standardSourceHistory.mjs';
+import { checkCourseDiff } from './check-course-diff.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const script = 'scripts/write-standard-sources.mjs';
@@ -28,7 +29,13 @@ function fixture({ initialLeg = true } = {}) {
   // Real Git and CLI; a tiny deterministic writer gives each history entry distinctive bytes.
   repo.write(writer, `import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
     import { dirname, join } from 'node:path';
-    export default { writeStandardSources(out) {
+    let cli;
+    export default { async initMain(...args) {
+      cli = (await import(${JSON.stringify(new URL('./baton-cli.mjs', import.meta.url).href)})).default;
+      return cli.initMain(...args);
+    },
+    courseDiffBlock(diff) { return cli.courseDiffBlock(diff); },
+    writeStandardSources(out) {
       mkdirSync(out, { recursive: true });
       if (!existsSync('${input}')) return;
       const file = join(out, '${bundle}');
@@ -272,7 +279,7 @@ function fakeForge(repo, associations = {}) {
   return { url, log, env };
 }
 
-it('S-BTN-105: refresh opens one PR, then updates its branch and body from a new default tip', () => {
+it('S-BTN-105 / S-BTN-439: refresh opens and updates one PR with a description that passes CI', async () => {
   const repo = fixture();
   try {
     const updateMain = (text, pr) => {
@@ -292,6 +299,7 @@ it('S-BTN-105: refresh opens one PR, then updates its branch and body from a new
     const refresh = () => run(repo, ['--refresh-pr'], env);
     expect(refresh()).toMatchObject({ status: 0, stdout: `${url}\n` });
     checkBranch(first, 'first');
+    const created = repo.git('rev-parse', 'FETCH_HEAD');
     const second = updateMain('second', 999);
     // Running on a different commit and with dirty sources must not affect the refresh.
     repo.git('switch', '-qc', 'unrelated', first);
@@ -311,6 +319,9 @@ it('S-BTN-105: refresh opens one PR, then updates its branch and body from a new
     expect(mutations[1].at(-1)).toContain('/pull/10');
     expect(mutations[1].at(-1)).toContain(`/commit/${second}`);
     expect(mutations[1].at(-1)).not.toContain('/pull/999');
+    const { default: cli } = await import('./baton-cli.mjs');
+    await expect(checkCourseDiff(repo.dir, first, created, mutations[0].at(-1), cli)).resolves.toBeUndefined();
+    await expect(checkCourseDiff(repo.dir, second, 'FETCH_HEAD', mutations[1].at(-1).slice('body='.length), cli)).resolves.toBeUndefined();
   } finally { repo.dispose(); }
 }, 30_000);
 

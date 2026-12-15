@@ -36,6 +36,10 @@ function listed(settings: BatonJson): Map<string, CourseEntry> {
 }
 
 const set = (values: string[]) => [...new Set(values)].sort();
+const canonicalJson = (value: unknown) => JSON.stringify(value, (_key, item) =>
+  item && typeof item === 'object' && !Array.isArray(item)
+    ? Object.fromEntries(Object.keys(item).sort().map((key) => [key, item[key]]))
+    : item);
 
 export async function resolvedCourseDiff(root: string, base: string, head: string,
   { named = null, localSource }: { named?: string | null; localSource?: CourseRead['localSource'] } = {}): Promise<string> {
@@ -62,8 +66,8 @@ export async function resolvedCourseDiff(root: string, base: string, head: strin
       const a = await read(base, old.get(id), before);
       const b = await read(head, next.get(id), after);
       const change = (path: string, from: unknown, to: unknown) => {
-        const x = JSON.stringify(from) ?? '(absent)';
-        const y = JSON.stringify(to) ?? '(absent)';
+        const x = canonicalJson(from) ?? '(absent)';
+        const y = canonicalJson(to) ?? '(absent)';
         if (x !== y) lines.push(`${id}${path}: ${x} -> ${y}`);
       };
       change('.version', a?.version, b?.version);

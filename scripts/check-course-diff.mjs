@@ -23,7 +23,7 @@ export async function checkCourseDiff(root, baseRef, headRef, body, cli) {
     }
   }
   if (headings.length !== 1 || !block.every((line, i) => line === lines[headings[0] + i])) {
-    throw new Error(`This PR changes .baton/. Include this exact block in its description:\n\n${expected}`);
+    throw new Error(`This PR changes .baton/. Update the description, then push a commit for a fresh PR event; rerunning the old check reuses the old description. Include this exact block:\n\n${expected}`);
   }
 }
 

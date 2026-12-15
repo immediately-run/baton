@@ -83,9 +83,12 @@ Designs for this section that are not built are on the proposal page
     leg's capabilities and work requirements, run, duration and queue bounds, departure and
     outcome stations, and contract version. No change to those fields prints nothing. For a PR
     changing `.baton/`, CI compares the target with the merge candidate and requires the exact
-    result in a `text` code block under `## Resolved course diff` in the description, even when
-    the block is empty. The standard `create-pr` merge leg leaves a home PR changing `.baton/`
-    to a person and quotes the independently computed block in the hand-off (S-BTN-439).
+    result in a `text` code block under `## Resolved course diff` in the description recorded
+    by the triggering event, even when the block is empty. Editing the description alone does
+    not trigger the check or change its result; a rerun of the same event still reads the old
+    description. The standard `create-pr` merge leg leaves a home PR changing `.baton/`
+    to a person and quotes the independently computed block in a PR comment linked in the
+    hand-off reason (S-BTN-439).
   - **Trust.** Naming a source adopts its code with the rights of where it runs: the station
     function in the sync job's environment, leg scripts on runners (R-BTN-133).
 

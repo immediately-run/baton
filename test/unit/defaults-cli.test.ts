@@ -28,6 +28,7 @@ import { githubFake } from '../githubFake';
 import { changedBeyondBase } from '../../src/defaults/push-work';
 import { graphOf } from '../../src/core/graph';
 import { decide } from '../../src/runner/protocol';
+import { failureDetail } from '../../src/runner/mask';
 import { replayMain } from '../../src/runner/replay';
 import { CREATE_PR_COURSE, stationsPr, stationsReviewPr, ticketOwns, verdictOf, type PrFact } from '../../src/defaults/course-pr';
 import { forgeReader } from '../../src/defaults/forges';
@@ -1964,9 +1965,24 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       g('push', '-q', 'origin', 'HEAD:refs/heads/claude/A-1-gate');
       g('checkout', '-q', 'main');
       const courseMerge = await load(join(root, '.baton', 'courses', 'create-pr', 'legs', 'merge.mjs'));
-      await expect(courseMerge.run(ctx('reviewed'))).rejects.toMatchObject({ type: 'error.blocked', message: expect.stringContaining(
-        `## Resolved course diff\n\n\`\`\`text\ncreate-pr.legs.review.max_runs: ${cap} -> ${cap + 1}\n\`\`\`\n\nLeave claude/A-1-gate open`,
-      ) });
+      const home = { forge: 'github', path: 'example/home', webBase: 'https://github.com/example/home' };
+      const commentUrl = `${home.webBase}/pull/42#issuecomment-99`;
+      const post = vi.fn(async (_body: string) => Response.json({ html_url: commentUrl }));
+      vi.stubEnv('GH_TOKEN', 'test-token');
+      vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+        const { pathname } = new URL(url);
+        if (pathname === '/repos/example/home/pulls') return Response.json([{ number: 42, state: 'open',
+          head: { ref: 'claude/A-1-gate', sha: changedCourse, repo: { id: 1 } }, base: { repo: { id: 1 } } }]);
+        if (pathname === '/repos/example/home/issues/42/comments' && init?.method === 'POST') return post(JSON.parse(String(init.body)).body);
+        throw new Error(`unexpected forge request: ${url}`);
+      }));
+      const handoff = await courseMerge.run({ ...ctx('reviewed'), forge_home: home }).catch((error: unknown) => error);
+      expect(handoff).toMatchObject({ type: 'error.blocked' });
+      expect(failureDetail(handoff.message, [])).toContain(commentUrl);
+      expect(post).toHaveBeenCalledExactlyOnceWith(
+        `Baton left this PR open: a person must land this .baton/ change after required checks pass.\n\nBase: \`${main}\`; PR head: \`${changedCourse}\`\n\n` +
+        `## Resolved course diff\n\n\`\`\`text\ncreate-pr.legs.review.max_runs: ${cap} -> ${cap + 1}\n\`\`\``,
+      );
       expect(g('ls-remote', '--heads', 'origin', 'claude/A-1-gate')).toContain(changedCourse);
       g('push', '-q', 'origin', `--force-with-lease=refs/heads/claude/A-1-gate:${changedCourse}`, `${fixed}:refs/heads/claude/A-1-gate`);
       // The course file at the snapshot names another script — `test_script`, default `test`.
@@ -2019,7 +2035,6 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       const pulls = [1, 2].map((number) => ({ number, state: 'open', head: { ref: `claude/A-1-${number}`, sha: tested, repo: { id: 1 } }, base: { repo: { id: 1 } } }));
       vi.stubGlobal('fetch', vi.fn(async () => Response.json(pulls)));
       vi.stubEnv('GH_TOKEN', 'test-token');
-      const home = { forge: 'github', path: 'example/home', webBase: 'https://github.com/example/home' };
       const gateCtx = { ...ctx('pr-open'), forge_home: home, has_decide: true };
       const ask = await stub.run(gateCtx);
       const heads = pulls.map(({ number }) => `example/home#${number}@${tested}`);

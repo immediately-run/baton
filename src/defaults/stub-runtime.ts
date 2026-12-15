@@ -263,13 +263,24 @@ function ownerGateQuestion(leg: string, reached: string, name: 'merge-question' 
 }
 
 /** S-BTN-439: quote the independently resolved candidate in the human landing hand-off. */
-async function handOffControlChange(root: string, base: string, candidate: string, branch: string) {
+async function handOffControlChange(root: string, { base, head, candidate, branch }: { base: string; head: string; candidate: string; branch: string },
+  comment?: (body: string) => Promise<string>) {
   if (!changesBaton(root, base, candidate)) return;
   const reason = `Leave ${branch} open: .baton/ changes require a person to land them after required checks pass.`;
   let block: string;
   try { block = courseDiffBlock(await resolvedCourseDiff(root, base, candidate)); }
   catch (error) { throw new LegError('error.blocked', `${reason} Could not resolve its course diff: ${verificationCause(error)}`); }
-  // The runner retains the full failure in its log and the last line in its bounded detail.
+  // The runner reports only the last line. Leave the full diff on the mapped PR and
+  // put its link in that line, without letting a failed publication permit a merge.
+  if (comment) {
+    let url: string;
+    try {
+      url = await comment(`Baton left this PR open: a person must land this .baton/ change after required checks pass.\n\nBase: \`${base}\`; PR head: \`${head}\`\n\n${block}`);
+    } catch (error) {
+      throw new LegError('error.blocked', `${block}\n\n${reason} Could not post the course diff to the PR: ${verificationCause(error)}`);
+    }
+    throw new LegError('error.blocked', `Person must land .baton/ changes. Course diff: ${url}`);
+  }
   throw new LegError('error.blocked', `${block}\n\n${reason}`);
 }
 
@@ -284,7 +295,7 @@ async function gateBranch(ctx: LegCtx, entry: CourseSettings, repositories: stri
   if (!gitAt(ctx.workdir, ['remote']).split('\n').includes('origin')) return null;
   const heads = matchingHeads(ctx, entry);
   if (heads.length > 1) throw new LegError('error.blocked', 'cannot choose between several PR branches in the home repository');
-  return heads.length ? { branch: branchOf(heads[0]), ready: undefined } : null;
+  return heads.length ? { branch: branchOf(heads[0]), oid: undefined, ready: undefined, comment: undefined } : null;
 }
 
 const legRun: PrExec = (cmd, args, cwd) => {
@@ -525,7 +536,8 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         // A waived test gate is not a waiver to land .baton/.
         const head = fetchPrHead(ctx.workdir, pr.headRefName, pr.headRefOid);
         const candidate = gitAt(ctx.workdir, ['merge-tree', '--write-tree', base, head]).trim();
-        await handOffControlChange(ctx.workdir, base, candidate, `${selected.repository}#${pr.number}`);
+        await handOffControlChange(ctx.workdir, { base, head, candidate, branch: `${selected.repository}#${pr.number}` },
+          (body) => selected.comment(pr.number, body));
       }
       text = `${text ?? ''}\n\nThe owner waived the home test gate only for these PR heads: ${gateHeads(selected).join(', ')}. Do not merge any other home head. Use the forge expected-head check for each merge, and stop if any head changed or the open set changed outside your merges.\n`;
     } else if (selected) {
@@ -543,7 +555,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         return { suspend: true, finished_self_loop: true, reached: ctx.station, next: 'fix', detail: `${PREFLIGHT_CONFLICT} ${verdict.tail}`,
           ...candidateMarker(ctx, selected.branch, candidate, script) };
       }
-      await handOffControlChange(ctx.workdir, base, candidateTree, selected.branch);
+      await handOffControlChange(ctx.workdir, { base, head: tested, candidate: candidateTree, branch: selected.branch }, selected.comment);
       text = `${text ?? ''}\n\nThe stub tested PR head ${tested} with default branch ${base}. If either ref has moved before merging, stop; the new candidate has not passed. Use the forge's expected head check when merging.\n`;
     }
   }

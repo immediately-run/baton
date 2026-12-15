@@ -354,12 +354,13 @@ interface MergedRead {
 }
 
 export class MultipleHomePrs extends LegError {
-  constructor(readonly repository: string, readonly prs: readonly { number: number; headRefName: string; headRefOid: string; sameRepository?: boolean }[]) {
+  constructor(readonly repository: string, readonly prs: readonly { number: number; headRefName: string; headRefOid: string; sameRepository?: boolean }[],
+    readonly comment: (number: number, body: string) => Promise<string>) {
     super('error.blocked', 'cannot choose between several mapped open PRs in the home repository');
   }
 }
 
-export async function mappedHomePr(ask: PrOpenAsk, run: PrExec): Promise<{ branch: string; oid?: string; ready?: () => Promise<void> } | null | undefined> {
+export async function mappedHomePr(ask: PrOpenAsk, run: PrExec) {
   let target = targetOf(ask);
   if (!ask.forge_home) {
     let remote: string;
@@ -371,11 +372,12 @@ export async function mappedHomePr(ask: PrOpenAsk, run: PrExec): Promise<{ branc
   const forge = forgeClient(target, { run, checkout: ask.checkout });
   const prs = (await forge.listOpenPrs())
     .filter((pr) => owns(ask, target.path, null, pr));
-  if (prs.length > 1) throw new MultipleHomePrs(target.path, prs);
+  if (prs.length > 1) throw new MultipleHomePrs(target.path, prs, (number, body) => forge.comment(number, body));
   if (!prs.length) return null; // Forge answered: do not fall back to stale matching refs.
   if (prs[0].sameRepository !== true) throw new LegError('error.blocked', `mapped PR #${prs[0].number} does not have its head in the home repository`);
   const [pr] = prs;
-  return { branch: pr.headRefName, oid: pr.headRefOid, ...(pr.draft ? { ready: () => forge.ready(pr) } : {}) };
+  return { branch: pr.headRefName, oid: pr.headRefOid, comment: (body: string) => forge.comment(pr.number, body),
+    ...(pr.draft ? { ready: () => forge.ready(pr) } : {}) };
 }
 
 async function mappedSiblingPrs(ask: PrOpenAsk, run: PrExec) {
