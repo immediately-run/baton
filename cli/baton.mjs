@@ -1371,12 +1371,10 @@ async function humanKeyMain(argv) {
 /** The policy's knobs, dotted, in the spec table's order — the CLI's own copy of
  *  src/core/policy.ts's KNOBS, which the bundled core cannot share with this file. */
 const POLICY_KNOBS = [
-  'approvers.members', 'approvers.trust', 'approvers.policy', 'human_key',
-  'grants.default_trust', 'grants.one_per_domain', 'grants.trusted_domain',
-  'refs.default_branch', 'refs.tags', 'refs.other', 'refs.baton', 'refs.legs',
+  'approvers.members', 'approvers.policy', 'human_key',
   'paths.protected', 'paths.control', 'paths.tickets',
   'merge.trusted', 'merge.reviews', 'merge.checks', 'tickets.created',
-  'repos.unlisted', 'outbox.git', 'outbox.source', 'inputs.board', 'attestations', 'readings', 'floors',
+  'repos.unlisted', 'outbox.source', 'attestations', 'readings', 'floors',
 ];
 
 /** One knob's value, read out of a document by its dotted path. */

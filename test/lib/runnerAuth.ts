@@ -5,7 +5,7 @@ export function runnerAuth(c: Pick<Ctx, 'store' | 'config' | 'now'>): RunnerApi 
   const unexpected = (): never => { throw new Error('runner effects are outside this auth fixture'); };
   return new RunnerApi({ ...c,
     fenced: unexpected, legFinished: unexpected, claimView: unexpected, bars: unexpected,
-    couriers: unexpected, policies: { recordProtection: unexpected }, fleetChanged: unexpected,
-    held: unexpected, deprecated: { note: unexpected, tierFields: unexpected }, sessionHosts: unexpected,
+    couriers: unexpected, fleetChanged: unexpected,
+    held: unexpected, deprecated: { note: unexpected, tierFields: unexpected, protection: unexpected }, sessionHosts: unexpected,
   });
 }
