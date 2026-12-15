@@ -54,6 +54,8 @@ export interface Brief {
   check?: boolean;
   /** The claim answer's forge paths, or just the home's for an unclaimed session. */
   scope?: string[];
+  /** The resolved work-branch pattern and the ticket's leg-state branch (R-BTN-107). */
+  branches?: string[];
   /** The home checkout the session works in, at the claim's snapshot. */
   checkout: string;
   snapshot_sha?: string;

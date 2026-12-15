@@ -18,9 +18,10 @@ import { githubHeadInBase } from './forges/github-facts';
 import { fromRemote, targetOf, type RegisteredTargets } from './forges/targets';
 import { branchMatches, latestHeadVerdict, matchPatterns, prRefs, siblingCiOf, ticketOwns, verdictOf, type PrFact } from './course-pr';
 import { mappedMerges } from './outside-work';
-import type { OpenPrRef } from './forges/types';
+import type { ForgeClient, OpenPrRef } from './forges/types';
 import { parseFrontmatter, resolveTicketRepo, strList } from './tickets-markdown';
 import { hostOf } from './forges/remote';
+import { forgeConnection, gitRepoUrl, publicHost } from './forges/connection.mjs';
 import { verificationCause } from './verification-cause';
 
 type ReconcilePr = {
@@ -51,7 +52,7 @@ export async function reconcileAnswer(out: string, ask: PrOpenAsk & {
     const m = /^https:\/\/([\w.-]+)\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)(?:#(issuecomment|pullrequestreview)-(\d+))?$/.exec(ref);
     if (!m || !repos.includes(m[2].toLowerCase())) throw new LegError('error.contract-output', 'name a PR in the ticket repositories');
     const remote = run('git', ['remote', 'get-url', 'origin'], ask.checkout);
-    const host = /^(?:https?:\/\/|ssh:\/\/(?:[^@/]+@)?|[^@/]+@)([\w.-]+)[/:]/.exec(remote)?.[1];
+    const host = hostOf(remote);
     if (m[1] !== host) throw new LegError('error.contract-output', 'PR is not on the checkout forge');
     const api = reads(m[1], m[2]);
     const raw = await api.request(`pulls/${m[3]}`) as ReconcilePr;
@@ -211,7 +212,7 @@ export async function verifyNoDependencyWork(ask: PrOpenAsk, before: ReturnType<
     const label = repo ?? home ?? 'origin';
     const target = ask.forge_home ? targetOf(ask, repo ?? undefined)
       : repo && legacyHome ? fromRemote(`${new URL(legacyHome.webBase).origin}/${repo}`, true) : legacyHome;
-    const remote = repo ? (target ? `${target.webBase}.git` : null) : before.origin;
+    const remote = repo ? (target ? gitRepoUrl(target.forge, new URL(target.webBase).host, target.path) : null) : before.origin;
     if ((!remote && (repo || ask.forge_home)) || (!target && ask.forge_home && ask.forge_home.forge !== 'git')) refuse(`cannot verify repository ${label}`);
     let remoteHeads: string;
     try {
@@ -255,6 +256,17 @@ function originSlug(run: PrExec, checkout: string): string | null {
     // 'origin'` that used to print here reaches only the message this catch drops.
     return null;
   }
+}
+
+/** Use the routed REST client for legacy homes whenever the host set any route variable, so an
+ * incomplete or malformed set fails naming the variables instead of falling back to `gh`. */
+function routedPrTarget(ask: PrOpenAsk, run: PrExec, path: string | null) {
+  if (ask.forge_home) return null;
+  let url: string;
+  try { url = run('git', ['remote', 'get-url', 'origin'], ask.checkout); } catch { return null; }
+  const home = fromRemote(url, true);
+  if (!home || !forgeConnection(home.forge, new URL(home.webBase).host, process.env).configured) return null;
+  return path == null ? home : fromRemote(`${new URL(home.webBase).origin}/${path}`, true);
 }
 
 type PrListItem = OpenPrRef;
@@ -302,7 +314,7 @@ export async function verifyPrOpen(ask: PrOpenAsk, run: PrExec): Promise<void> {
   /** One repository's matching open PRs, or the error that says it could not be read (the
    * command's own message). */
   const of = async (repo: string | null): Promise<PrListItem[]> => {
-    const target = targetOf(ask, repo ?? undefined);
+    const target = targetOf(ask, repo ?? undefined) ?? routedPrTarget(ask, run, repo);
     const prs = target
       ? await forgeClient(target, { run, checkout: ask.checkout }).listOpenPrs()
       : ask.forge_home
@@ -359,7 +371,7 @@ export class MultipleHomePrs extends LegError {
   }
 }
 
-export async function mappedHomePr(ask: PrOpenAsk, run: PrExec): Promise<{ branch: string; oid?: string; ready?: () => Promise<void> } | null | undefined> {
+export async function mappedHomePr(ask: PrOpenAsk, run: PrExec): Promise<{ branch: string; oid?: string; ready?: () => Promise<void>; headChecks: ForgeClient['headChecks'] } | null | undefined> {
   let target = targetOf(ask);
   if (!ask.forge_home) {
     let remote: string;
@@ -375,10 +387,10 @@ export async function mappedHomePr(ask: PrOpenAsk, run: PrExec): Promise<{ branc
   if (!prs.length) return null; // Forge answered: do not fall back to stale matching refs.
   if (prs[0].sameRepository !== true) throw new LegError('error.blocked', `mapped PR #${prs[0].number} does not have its head in the home repository`);
   const [pr] = prs;
-  return { branch: pr.headRefName, oid: pr.headRefOid, ...(pr.draft ? { ready: () => forge.ready(pr) } : {}) };
+  return { branch: pr.headRefName, oid: pr.headRefOid, headChecks: forge.headChecks, ...(pr.draft ? { ready: () => forge.ready(pr) } : {}) };
 }
 
-async function mappedSiblingPrs(ask: PrOpenAsk, run: PrExec) {
+async function mappedSiblingPrs(ask: PrOpenAsk, run: PrExec, verifyIdentity = false) {
   const home = ask.forge_home?.path ?? originSlug(run, ask.checkout);
   const siblings = [...new Set((ask.repositories ?? []).map((repo) => repo.toLowerCase()))].filter((repo) => repo !== home?.toLowerCase());
   const mapped = [];
@@ -386,6 +398,8 @@ async function mappedSiblingPrs(ask: PrOpenAsk, run: PrExec) {
     const target = ask.forge_home ? targetOf(ask, repo) : legacySibling(repo);
     if (!target) continue; // Outside the effective forge repository registry.
     const forge = forgeClient(target, { run, checkout: ask.checkout });
+    const entry = ask.forge_repositories?.find((r) => r.path.toLowerCase() === repo);
+    if (verifyIdentity && entry) await forge.verifyRepository(entry);
     for (const pr of await forge.listOpenPrs()) {
       if (owns(ask, home, repo, pr)) mapped.push({ forge, pr, repo });
     }
@@ -399,6 +413,22 @@ async function mappedSiblingPrs(ask: PrOpenAsk, run: PrExec) {
     const target = fromRemote(remote, true);
     return target ? fromRemote(`${new URL(target.webBase).origin}/${repo}`, true) : null;
   }
+}
+
+/** S-BTN-385: a sibling fix must move an already mapped PR, not open a different one. */
+export async function redSiblingPushCheck(ask: PrOpenAsk, run: PrExec): Promise<() => Promise<boolean>> {
+  const before = (await mappedSiblingPrs(ask, run, true)).filter(({ pr }) =>
+    pr.sameRepository === true && /^[0-9a-f]{40}$/.test(pr.headRefOid));
+  const red = (await Promise.all(before.map(async (mapped) =>
+    siblingCiOf([{ checks: await mapped.forge.headChecks(mapped.pr.headRefOid) }]) === 'red' ? mapped : null)))
+    .filter((mapped) => mapped !== null);
+  return async () => {
+    if (!red.length) return false;
+    const after = await mappedSiblingPrs(ask, run, true);
+    return red.some(({ repo, pr }) => after.some((next) => next.repo === repo && next.pr.number === pr.number
+      && next.pr.sameRepository === true && next.pr.headRefName === pr.headRefName
+      && /^[0-9a-f]{40}$/.test(next.pr.headRefOid) && next.pr.headRefOid !== pr.headRefOid));
+  };
 }
 
 type SiblingPrs = Awaited<ReturnType<typeof mappedSiblingPrs>>;
@@ -452,17 +482,17 @@ export async function verifyPrsMerged(ask: PrOpenAsk, run: PrExec): Promise<stri
   const found: MergedRead[] = [];
   for (const repo of [null, ...siblings]) {
     try {
-      const target = targetOf(ask, repo ?? undefined);
+      const target = targetOf(ask, repo ?? undefined) ?? routedPrTarget(ask, run, repo);
       const eligible = (prs: PrListItem[]) => prs.filter((pr) => owns(ask, slug, repo, pr));
       if (target || ask.forge_home) {
         const client = target ? forgeClient(target, { run, checkout: ask.checkout }) : null;
         const prs = eligible(client ? await client.listPrs() : []);
         found.push({ repo, open: prs.filter((p) => p.state === 'open'), merged: prs.filter((p) => p.state === 'merged'),
-          error: null, defaultBranch: client?.defaultBranch, remote: repo && target ? `${target.webBase}.git` : 'origin' });
+          error: null, defaultBranch: client?.defaultBranch, remote: repo && target ? gitRepoUrl(target.forge, new URL(target.webBase).host, target.path) : 'origin' });
       } else {
         const cli = (args: string[]) => run('gh', args, ask.checkout);
         const list = (state: string) => eligible(listCli(cli, repo ?? undefined, state));
-        const remote = repo ? `https://${hostOf(run('git', ['remote', 'get-url', 'origin'], ask.checkout)) ?? 'github.com'}/${repo}.git` : 'origin';
+        const remote = repo ? gitRepoUrl('github', hostOf(run('git', ['remote', 'get-url', 'origin'], ask.checkout)) ?? publicHost('github'), repo) : 'origin';
         found.push({ repo, open: list('open'), merged: list('merged'), error: null, remote, defaultBranch: async () => cliDefaultBranch(cli, repo ?? undefined) });
       }
     } catch (e) {

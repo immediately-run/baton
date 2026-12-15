@@ -48,6 +48,7 @@ export function createExecutor() {
     const { env, ...metadata } = brief;
     appendFileSync(${JSON.stringify(records)}, JSON.stringify(metadata) + '\\n');
     brief.scope?.push('unlisted/added-by-executor');
+    brief.branches?.push('unlisted-branch');
     return { session_id: brief.session_id };
   }, exec() {}, async stop() {}, async end() {} };
 }`);
@@ -168,7 +169,7 @@ describe('S-BTN-210: repository code runs only through the executor (R-BTN-107)'
         writeFileSync(join(dir, path), text);
       };
       const graph = {
-        ...roadmapPr, end: ['reviewed', 'merged'], short_waits: [],
+        ...roadmapPr, branch_pattern: 'work/{ticket}-*', end: ['reviewed', 'merged'], short_waits: [],
         stations: { filed: {}, 'pr-open': {}, reviewed: {}, merged: {} },
         legs: { implement: { ...roadmapPr.legs.implement, trusted: true }, review: { from: ['pr-open'], to: ['reviewed', 'merged'], reads_only: true } },
       };
@@ -189,8 +190,9 @@ export async function handoff(ctx) { note(ctx, 'handoff'); return 'https://examp
       g('-c', 'user.email=b184@test', '-c', 'user.name=b184 test', 'commit', '--no-gpg-sign', '-qm', 'courses');
       const sha = g('rev-parse', 'HEAD').trim();
       const base = structuredClone((board.states.A.state.items as Record<string, unknown>[]).find((i) => i.id === 'R3-9001')) as Record<string, unknown>;
+      const { branch_pattern, ...postedGraph } = graph;
       const posted = await syncCall('/v1/sync/board', payload(sha, null, board.states.A, {
-        registry: [course(3, 3, { course: graph })], state: { items: [{ ...base, id: 'R3-9910', path: 'tickets/R3-9910.mdx', repos: ['immediately-run/companion', 'optout', 'unlisted/not-in-scope'], requires: ['none'] }] }, ready: ['R3-9910'],
+        registry: [course(3, 3, { course: postedGraph, branch_pattern })], state: { items: [{ ...base, id: 'R3-9910', path: 'tickets/R3-9910.mdx', repos: ['immediately-run/companion', 'optout', 'unlisted/not-in-scope'], requires: ['none'] }] }, ready: ['R3-9910'],
       }));
       expect(posted.status, await posted.text()).toBe(200);
 
@@ -224,8 +226,8 @@ export async function handoff(ctx) { note(ctx, 'handoff'); return 'https://examp
       expect(claim).toMatchObject({ scope: ['immediately-run/companion', SYNC_REPO_PATH] });
       const received = briefs();
       expect(received).toMatchObject([
-        { leg: 'implement', course: claim.course_id, scope: claim.scope, trusted: true, reads_only: false },
-        { leg: 'review', course: claim.course_id, scope: claim.scope, trusted: false, reads_only: true },
+        { leg: 'implement', course: claim.course_id, scope: claim.scope, branches: ['work/R3-9910-*', 'baton-legs/R3-9910'], trusted: true, reads_only: false },
+        { leg: 'review', course: claim.course_id, scope: claim.scope, branches: ['work/R3-9910-*', 'baton-legs/R3-9910'], trusted: false, reads_only: true },
       ]);
       for (const brief of received) {
         expect(brief).not.toHaveProperty('check');

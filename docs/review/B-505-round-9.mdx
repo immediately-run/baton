@@ -1,0 +1,17 @@
+---
+title: B-505 review round 9
+description: Disposition of the repeated gate run while a routed draft awaits manual readiness.
+---
+
+Reviewed [Baton #715](https://github.com/immediately-run/baton/pull/715) at `03d5f8f78`
+([review](https://github.com/immediately-run/baton/pull/715#pullrequestreview-6323166569)).
+Verdict: changes requested.
+
+- [Blocking: sync requeues the green gate](https://github.com/immediately-run/baton/pull/715#discussion_r4907048296).
+  A fix leg answered it in `ea078ee52` (with `826be2445` and `89287b6e0`): the gate recorded
+  `manual-draft-N` outputs and sync waited on them. On 2026-12-15 the owner, who took #715 over,
+  dropped that hand-off from B-505. It was removed from the branch and moved to
+  [B-638](../../tickets/B-638.mdx), which also carries round 10's finding against it. The
+  finding is open there. The merge of `main` that followed brought B-504's routed promotion
+  (see [round 8](B-505-round-8.mdx)): a green gate now marks a routed draft ready, so sync no
+  longer finds a draft behind a green marker.
