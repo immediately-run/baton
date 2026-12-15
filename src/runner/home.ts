@@ -1,6 +1,7 @@
 // home.ts — the home repository's git as the runner reads it (BATON_SPEC §6.13 trust, R-BTN-34):
 // the runner reads the course pin and the claim's snapshot from Git, never the working tree.
 // Leg scripts are extracted per claim into a scratch directory.
+import { DEFAULT_BRANCH_PATTERN } from '../defaults/course-pr';
 import type { CourseSettings } from '../defaults/repo-source';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -53,6 +54,7 @@ export interface CourseLoad {
   sourced?: true;
   sourceGraph?: unknown;
   sourceSettings?: CourseSettings;
+  branchPattern?: string;
   fetched?: Record<string, string>;
   graph: Graph;
   /** The extracted `legs/<leg>.mjs` of the snapshot, by leg name — file paths on disk. */
@@ -263,7 +265,7 @@ export async function loadCourse(home: string, sha: string, course: string, sett
       };
       // B-47: a leg's declared output schema, from the source's graph as from a home's.
       const legs = (sourceGraph as { legs?: Record<string, { outputs?: Record<string, { schema: string }> }> }).legs ?? {};
-      return { course, sourced: true, sourceGraph, sourceSettings: resolved.entry, fetched, graph, scripts, scratch, schema,
+      return { course, sourced: true, sourceGraph, sourceSettings: resolved.entry, branchPattern: resolved.entry?.branch_pattern ?? DEFAULT_BRANCH_PATTERN, fetched, graph, scripts, scratch, schema,
         ...(warning ? { warning } : {}), ...(pin ? { pinnedHomeSha: pin } : {}),
         outputSchema(leg, name) {
           const outputs = legs[leg]?.outputs;
@@ -278,7 +280,7 @@ export async function loadCourse(home: string, sha: string, course: string, sett
   sha = pin ?? sha;
   const file = readAt(home, sha, `.baton/courses/${course}/course.json`);
   if (file == null) throw new Error(`the snapshot ${sha.slice(0, 10)} has no .baton/courses/${course}/course.json`);
-  const raw = JSON.parse(file) as { legs: Record<string, { outputs?: Record<string, { schema: string }> }> };
+  const raw = JSON.parse(file) as { branch_pattern?: string; legs: Record<string, { outputs?: Record<string, { schema: string }> }> };
   const graph = graphOf(raw);
   const scratch = mkdtempSync(join(tmpdir(), 'baton-legs-'));
   const scripts = new Map<string, string>();
@@ -319,7 +321,7 @@ export async function loadCourse(home: string, sha: string, course: string, sett
     schemas.set(id, value);
     return value;
   };
-  return { course, graph, scripts, scratch, schema, ...(pin ? { pinnedHomeSha: pin } : {}),
+  return { course, branchPattern: raw.branch_pattern ?? DEFAULT_BRANCH_PATTERN, graph, scripts, scratch, schema, ...(pin ? { pinnedHomeSha: pin } : {}),
     outputSchema(leg, name) {
       const outputs = raw.legs[leg]?.outputs;
       return outputs && Object.hasOwn(outputs, name) ? outputs[name].schema : undefined;

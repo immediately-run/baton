@@ -11,6 +11,7 @@ import type { Store } from './ports';
 
 export const DAY_MS = 86_400_000;
 export const DROP_TIERS_MIGRATION = 142;
+export const DROP_PROTECTION_MIGRATION = 208;
 const TIER_FIELDS = ['ticket.tier', 'heartbeat.tier_ceiling', 'heartbeat.tier_ceilings', 'grant.max_tier', 'repository.tiers', 'tickets.tier'];
 
 /** The one Deprecated: the store, and the days this process has logged (`field\0actor\0day`). */
@@ -22,12 +23,23 @@ export class Deprecated {
   /** Start at migration, then close permanently after 30 days without legacy traffic.
    * Keep the last sighting even when today's event has already been emitted. */
   tierFields(now: number, actor: string, fields: string[], what: string, repository: string | null = null) {
+    this.sunset(now, actor, fields, what, DROP_TIERS_MIGRATION, repository);
+  }
+
+  protection(now: number, actor: string): void {
+    const fields = ['heartbeat.protection'];
+    this.sunset(now, actor, fields, 'heartbeat', DROP_PROTECTION_MIGRATION, null);
+  }
+
+  private sunset(now: number, actor: string, fields: string[], what: string, migration: typeof DROP_TIERS_MIGRATION | typeof DROP_PROTECTION_MIGRATION, repository: string | null): void {
     if (!fields.length) return;
     this.store.transaction(() => {
-      const last = this.store.exec<{ seen: number }>(`SELECT MAX(seen) AS seen FROM (
-        SELECT applied_at AS seen FROM _baton_migrations WHERE id = ?
-        UNION ALL SELECT seen_at FROM deprecated_fields WHERE field IN (${TIER_FIELDS.map(() => '?').join(', ')}))`,
-      DROP_TIERS_MIGRATION, ...TIER_FIELDS).toArray()[0].seen;
+      const applied = this.store.exec<{ applied_at: number }>(
+        'SELECT applied_at FROM _baton_migrations WHERE id = ?', migration).toArray()[0].applied_at;
+      const sightings = migration === DROP_TIERS_MIGRATION
+        ? this.store.exec<{ seen: number | null }>('SELECT MAX(seen_at) AS seen FROM deprecated_fields WHERE field IN (?, ?, ?, ?, ?, ?)', ...TIER_FIELDS)
+        : this.store.exec<{ seen: number | null }>('SELECT MAX(seen_at) AS seen FROM deprecated_fields WHERE field = ?', fields[0]);
+      const last = Math.max(applied, sightings.toArray()[0].seen ?? applied);
       if (now - last >= 30 * DAY_MS) throw new BatonError('invalid-params', `${fields[0]} is no longer accepted`);
       const day = Math.floor(now / DAY_MS);
       for (const field of fields) {
