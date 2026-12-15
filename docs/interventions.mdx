@@ -6738,3 +6738,13 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the retried fix ran the full suite green on the branch and on main, kept the hook's limit as it was, pushed nothing, and was held as `blocked` at 00:06 (condition 1907).
 - **Resolution:** 1907 answered `retry`. Main moved to e59ebeaf3 since the red run, so B-495's rule applies: a fix whose merge candidate changed goes straight to a retest, with no agent.
 - **Autonomous handling:** a fix that shows its red was the host's should be able to ask for a retest itself.
+
+## 2026-12-15 01:15 — B-504's and B-587's merges declined; both are the owner's merge
+
+- **Host:** bering
+- **Tickets:** B-504 (#716), B-587 (#834)
+- **Why it was needed:** both merge legs left their PRs open and Baton held both as `non-retryable:blocked`.
+  - **B-504**, at 00:44: the PR changes the ticket's `prs:` frontmatter, which the leg leaves to a person.
+  - **B-587**, at 01:13: approved at its exact head c8b67c0a9, CI green, tested with main e59ebeaf3. The leg stopped because it had to file the review's open should-fix finding (a missing spec history entry) as a follow-up ticket, and could not allocate an id without a coordinator key. #834 changes `prs:` too.
+- **Resolution:** neither retried: B-504's leg would decline for the same reason, and B-587's could not file the ticket again. Both are put to the owner: merge them by hand, or say that I should under the hand rule. B-587's follow-up goes into the proposed ticket PR. #834 is the last PR the next CLI update waits for.
+- **Autonomous handling:** a merge leg cannot allocate a ticket id, but `merge.md` asks it to file follow-ups. It could write the finding on the PR and leave filing to the reconcile or the owner.
