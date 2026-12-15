@@ -105,6 +105,7 @@ import sessionClaims from './0200_session_claims.sql';
 import operatorLegs from './0201_operator_legs.sql';
 import { graphOf } from '../core/graph';
 import inheritedUrgency from './0204_inherited_urgency.sql';
+import heldPositions from './0206_held_positions.sql';
 import forgeNotifications from './0181_forge_notifications.sql';
 import eventLookups from './0049_event_lookups.sql';
 import alarmIndexes from './0052_alarm_indexes.sql';
@@ -407,4 +408,5 @@ export const MIGRATIONS: Migration[] = [
   { id: 203, sql: pendingAnswerRef },
   { id: 204, sql: inheritedUrgency },
   { id: 205, sql: dropLegacyRunnerNames },
+  { id: 206, sql: heldPositions },
 ];
