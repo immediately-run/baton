@@ -70,7 +70,7 @@ const STARTS_FROM = new Set(['request']);
 const STATION_KEYS = new Set(['label', 'renamed_from', 'entry']);
 const ENTRY_KEYS = new Set(['output', 'schema']);
 const LEG_KEYS = new Set(['from', 'to', 'label', 'max_runs', 'max_duration', 'max_queue', 'version', 'inputs', 'outputs', 'replay_safe', 'renamed_from',
-  'no_chain_from', 'isolation', 'requires', 'kind', 'asks', 'answer_source', 'expires', 'conditions', 'autonomous', 'spawns', 'reads_only', 'approves', 'trusted', 'arrives', 'reconciles', 'passes', 'suspend_output', 'options', 'question_from', 'needs_person', 'drawn_as', 'sessions']);
+  'no_chain_from', 'isolation', 'requires', 'kind', 'asks', 'answer_source', 'expires', 'conditions', 'autonomous', 'spawns', 'reads_only', 'approves', 'trusted', 'arrives', 'reconciles', 'passes', 'suspend_output', 'options', 'question_from', 'needs_person', 'drawn_as', 'sessions', 'reported_outcomes']);
 export const FACT_KINDS = ['pr-opened', 'pr-verdict', 'pr-pushed', 'pr-merged'] as const;
 export type Verdict = 'approve' | 'changes';
 export interface FactArrival {
@@ -306,6 +306,13 @@ export function validateCourse(json: unknown, arena?: ParsedCapabilityTypes): Co
       }
     } else {
       to = typeof l.to === 'string' ? stationList([l.to], `${at}.to`, true) : stationList(l.to, `${at}.to`, false);
+    }
+    if ('reported_outcomes' in l) {
+      const path = `${at}.reported_outcomes`;
+      if ('arrives' in l || 'reconciles' in l || 'kind' in l) add('shape', path, 'only an ordinary runner leg can declare reported outcomes');
+      for (const station of stationList(l.reported_outcomes, path, false)) {
+        if (!to.includes(station)) add('shape', path, `"${station}" is not one of the leg's outcomes`);
+      }
     }
     if ('arrives' in l) {
       special.add(id);
