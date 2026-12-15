@@ -87,7 +87,7 @@ describe('R-BTN-87: crossings and baton.capacity', () => {
     let events = await capacityEvents();
     // 4002: the envelope's own fixture ticket and the maintained seed's rounding count too.
     expect(events).toContainEqual(expect.objectContaining({ figure: 'live_tickets', crossing: 'upward', envelope: ENVELOPE.live_tickets }));
-    let needs = await withCore((c) => c.capacity.needsYou(c.capacityFigures()));
+    let needs = await withCore((c) => c.capacity.envelopeWarnings(c.capacityFigures()));
     expect(needs.capacity).toEqual([expect.objectContaining({ figure: 'live_tickets' })]);
     // Another tick while over logs nothing new.
     await tick();
@@ -100,7 +100,7 @@ describe('R-BTN-87: crossings and baton.capacity', () => {
     events = await capacityEvents();
     expect(events.filter((e) => e.figure === 'live_tickets')).toHaveLength(2);
     expect(events[1]).toMatchObject({ crossing: 'back' });
-    needs = await withCore((c) => c.capacity.needsYou(c.capacityFigures()));
+    needs = await withCore((c) => c.capacity.envelopeWarnings(c.capacityFigures()));
     expect(needs.capacity).toEqual([]);
   });
 

@@ -75,7 +75,11 @@ const ctx = {
   deadline_at: [number, claim, true], runner_host: [string, claim, true],
   leg: [string, all], run: [integer, all], run_id: [string, ['claim', 'replay'], true], passes: [integer, claim, true],
   snapshot: [object({ sha: string, path: array(object({ leg: string, reached: string, evidence: nullable(string) }, ['leg', 'reached'])), next: array({}) }, ['sha', 'path', 'next']), all],
+  // B-583: a runner with a fixed course pin names the commit, and the course, it reads at.
+  course_sha: [string, all, true], course: [string, all, true],
   sourced_course: [literal(true), all, true], sourced_course_id: [string, all, true], fetched_course: [object({ id: string, blobs: textMap }, ['id', 'blobs']), all, true],
+  // B-428: a built-in source's graph, synthesized by the runner when no fetched tree carries one.
+  graph: [{ type: 'object' }, all, true],
   signed_control: [textMap, claim, true],
   checkout: [string, all], session: [nullable(string), all], state: [string, live], runner: [nullable(integer), live],
   local_order: [object({ by: string, ran_at: string }, ['by', 'ran_at']), ['offline']],
@@ -103,7 +107,7 @@ export const PROTOCOL = Object.freeze(Object.fromEntries([
   ...Object.entries(result).map(([name, schema]) => entry('result', name, schema, name === 'finished_self_loop' ? 1 : 'baseline')),
   ...Object.entries(channel).map(([name, schema]) => entry('channel', name, schema)),
   ...Object.entries(ctx).map(([name, [schema, paths, conditional]]) => entry('ctx', name, schema,
-    ['claim.offered_leg', 'deadline_at', 'runner_host', 'has_decide', 'source_course_settings'].includes(name) ? 1 : 'baseline', paths, conditional)),
+    ['claim.offered_leg', 'deadline_at', 'runner_host', 'has_decide', 'source_course_settings', 'course_sha', 'course', 'graph'].includes(name) ? 1 : 'baseline', paths, conditional)),
 ].map((e) => [e.id, e])));
 
 export const protocolEntry = (id) => Object.hasOwn(PROTOCOL, id) ? PROTOCOL[id] : undefined;

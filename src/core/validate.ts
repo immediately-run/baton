@@ -5,7 +5,7 @@ export { DECISION_TYPE_NAME, OWNER_QUESTION_SCHEMA, REVIEW_QUESTION_SCHEMA } fro
 // validate.ts — every rule for untrusted runner and owner input (BATON_SPEC §10.4, §6.8, §6.9,
 // §5). One module, called by every endpoint before any write (R3-1211); a value that fails is
 // refused with `invalid-params` naming the field, never trimmed into shape.
-import { BatonError, RECOMMENDED_CLIENT } from './http';
+import { BatonError, MIN_CLIENT, RECOMMENDED_CLIENT } from './http';
 import { gitPointer, S3_POINTER } from './contractPointers';
 import { HTTPS_POINTER, HTTPS_POINTER_MAX_LENGTH, POINTER_DIGEST, POINTER_MAX_LENGTH } from '../shared/contractPointerShapes.mjs';
 import { END_DETAIL_MAX, FREE_TEXT_MAX, isFreeText } from './text';
@@ -263,7 +263,19 @@ export function checkRecommendedClient(v: unknown): string | null {
 
 // ── the heartbeat (§11) ──────────────────────────────────────────────────────────────────
 
+export interface CapabilityWithdrawal {
+  capability: string;
+  reason: string;
+  probe_at: number;
+}
+
+export function isCapabilityWithdrawal(value: unknown): value is CapabilityWithdrawal {
+  return isObj(value) && typeof value.capability === 'string' && isCapabilityName(value.capability)
+    && isFreeText(value.reason, 200) && Number.isSafeInteger(value.probe_at) && Number(value.probe_at) >= 0;
+}
+
 export interface Heartbeat {
+  withdrawn: CapabilityWithdrawal[];
   hostname: string;
   session_name: string;
   secret_hash?: string;
@@ -420,6 +432,11 @@ export function checkHeartbeat(body: unknown, transcriptRepos: string[]): Heartb
   // `runner:` name comes only from the runner's own code (R-BTN-133).
   if (b.executor !== undefined && !isObj(b.executor)) bad('executor', 'must be an object');
   const provides = (b.executor as Record<string, unknown> | undefined)?.provides ?? [];
+  const withdrawn = b.withdrawn === undefined ? [] : b.withdrawn;
+  if (!Array.isArray(withdrawn) || withdrawn.length > 192 || !withdrawn.every(isCapabilityWithdrawal)
+    || new Set(withdrawn.map((entry) => entry.capability)).size !== withdrawn.length) {
+    bad('withdrawn', 'must be at most 192 distinct {capability, reason, probe_at} entries with bounded free text and epoch milliseconds');
+  }
   if (!Array.isArray(provides) || provides.length > 64 || !provides.every((c) => typeof c === 'string' && isCapabilityName(c) && !c.startsWith('runner:'))) {
     bad('executor.provides', 'must be a list of at most 64 capability names, none of them runner: names');
   }
@@ -473,6 +490,8 @@ export function checkHeartbeat(body: unknown, transcriptRepos: string[]): Heartb
     protocol,
     tags,
     provides: [...new Set(provides as string[])].sort(),
+    withdrawn: (withdrawn as CapabilityWithdrawal[]).map(({ capability, reason, probe_at }) => ({ capability, reason, probe_at }))
+      .sort((a, b) => a.capability.localeCompare(b.capability)),
     isolation: (b.isolation ?? 'process') as Heartbeat['isolation'],
     lease_timeout_s: clampLease(b.lease_timeout_s),
     courses,
@@ -644,11 +663,36 @@ export function checkActivity(a: unknown, field: string): ActivityReport {
 
 // ── owner input (§9, §7.4) ───────────────────────────────────────────────────────────────
 
-export const RELEASE_REASONS = ['requested', 'owner-cancel', 'provider-suspended'] as const;
+export const RELEASE_REASONS = ['requested', 'provider-suspended'] as const;
+// B-545: remove the input alias at the R-BTN-197 floor for clients with Hold-and-stop.
+const LEGACY_OWNER_CANCEL = 'owner-cancel';
 
-export function checkMessage(body: unknown): { to_runner_id: number; kind: 'release' | 'status_request' | 'wind-down'; payload: Record<string, unknown> | null } {
+/** Use the same spelling for new ends and comparisons against pre-upgrade history. */
+export function normalizeEndReason(reason: string): string {
+  return reason === `released:${LEGACY_OWNER_CANCEL}` ? 'released:owner-stop' : reason;
+}
+
+// B-549 / R-BTN-197: 0.1.9 is the first planned withdrawal-capable release. Verify the
+// published version before raising MIN_CLIENT, after the 14-day recommendation window.
+const WITHDRAWAL_CLIENT = '0.1.9';
+const LEGACY_PROVIDER_ENDS = ['provider-suspended', 'provider-exhausted'] as const;
+const retiresProviderEnds = (minClient: string) => compareVersions(minClient, WITHDRAWAL_CLIENT) >= 0;
+
+export type CheckedMessage =
+  | { to_runner_id: number; to_claim_id?: undefined; kind: 'release' | 'status_request' | 'wind-down'; payload: Record<string, unknown> | null }
+  | { to_runner_id?: undefined; to_claim_id: number; kind: 'release'; payload: Record<string, unknown> };
+
+export function checkMessage(body: unknown, minClient = MIN_CLIENT): CheckedMessage {
   if (!isObj(body)) bad('body', 'must be a JSON object');
   const b = body as Record<string, unknown>;
+  // R-BTN-372: a release reaches a session claim addressed to the claim, never a runner.
+  if (b.to_claim_id !== undefined) {
+    if (b.to_runner_id !== undefined) bad('to_claim_id', 'name a runner or a claim, not both');
+    if (!isInt(b.to_claim_id) || (b.to_claim_id as number) <= 0) bad('to_claim_id', 'must be a claim id');
+    if (b.kind !== 'release') bad('kind', "a session claim takes 'release' alone");
+    const r = checkMessage({ ...b, to_claim_id: undefined, to_runner_id: 1 }, minClient);
+    return { to_claim_id: b.to_claim_id as number, kind: 'release', payload: r.payload! };
+  }
   if (!isInt(b.to_runner_id) || (b.to_runner_id as number) <= 0) bad('to_runner_id', 'must be a runner id');
   if (b.kind === 'status_request') return { to_runner_id: b.to_runner_id as number, kind: 'status_request', payload: null };
   // B-109: an owner's wind-down — the graceful face of the reap, delivered by the heartbeat
@@ -659,9 +703,10 @@ export function checkMessage(body: unknown): { to_runner_id: number; kind: 'rele
   if (!isObj(p)) bad('payload', 'a release names {ticket_id, reason}');
   const x = p as Record<string, unknown>;
   const ticket_id = matches(TICKET_ID, 'payload.ticket_id')(x.ticket_id);
-  if (!RELEASE_REASONS.includes(x.reason as never)) bad('payload.reason', `must be one of ${RELEASE_REASONS.join(', ')}`);
+  const reasons = retiresProviderEnds(minClient) ? RELEASE_REASONS.filter((reason) => reason !== 'provider-suspended') : RELEASE_REASONS;
+  if (!reasons.includes(x.reason as never) && x.reason !== LEGACY_OWNER_CANCEL) bad('payload.reason', `must be one of ${reasons.join(', ')}`);
   checkConfirm(b);
-  return { to_runner_id: b.to_runner_id as number, kind: 'release', payload: { ticket_id, reason: x.reason } };
+  return { to_runner_id: b.to_runner_id as number, kind: 'release', payload: { ticket_id, reason: x.reason === LEGACY_OWNER_CANCEL ? 'owner-stop' : x.reason } };
 }
 
 export function checkShadowReport(body: unknown) {
@@ -679,6 +724,20 @@ export function checkShadowReport(body: unknown) {
 }
 
 // ── claims (§6.2, §6.5, §6.7; R3-1212) ───────────────────────────────────────────────────
+
+/** R-BTN-372: `POST /v1/session/claims` — a named ticket, its queued leg if given, the retry key,
+ *  and the lease the claim names, clamped as R-BTN-9 clamps a runner's (900 s by default). */
+export function checkSessionClaim(body: unknown): { request_id: string; ticket_id: string; leg: string | null; lease_timeout_ms: number } {
+  if (!isObj(body)) bad('body', 'must be a JSON object');
+  const b = body as Record<string, unknown>;
+  if (b.lease_timeout_s !== undefined && (typeof b.lease_timeout_s !== 'number' || !Number.isFinite(b.lease_timeout_s))) bad('lease_timeout_s', 'must be a number of seconds');
+  return {
+    request_id: matches(REQUEST_ID, 'request_id')(b.request_id),
+    ticket_id: matches(TICKET_ID, 'ticket_id')(b.ticket_id),
+    leg: optional(b.leg, matches(COURSE_ID, 'leg')) ?? null,
+    lease_timeout_ms: clampLease(b.lease_timeout_s as number | undefined) * 1000,
+  };
+}
 
 const REQUEST_ID = /^[A-Za-z0-9._:-]{8,128}$/;
 export const GIT_SHA = /^[0-9a-f]{40}$/;
@@ -705,7 +764,7 @@ export function checkOwnerStateStation(row: Record<string, unknown>, path: unkno
 }
 /** §6.5: the `released:` reasons, exactly. */
 export const RELEASE_END_REASONS = ['blocked', 'stale-board', 'cannot-finish:transient', 'cannot-finish:capability', 'cannot-finish:spec', 'cannot-finish:blocked', 'cannot-finish:contract-output', 'cannot-finish:contract-input',
-  'lease-lost', 'requested', 'owner-cancel', 'provider-suspended', 'provider-exhausted', 'course-changed', 'leg-timeout', 'host-placement', 'host-setup', 'host-check', 'unsupported'] as const;
+  'lease-lost', 'requested', 'owner-stop', 'provider-suspended', 'provider-exhausted', 'course-changed', 'leg-timeout', 'host-placement', 'host-setup', 'host-check', 'unsupported'] as const;
 
 /** A claim's request (§6.2). `bills` is retired (B-168: a `prefer` entry bills no account once
  *  route choices are gone, R-BTN-100): a request carrying one is read as if it did not, the
@@ -979,12 +1038,15 @@ export const SPAWNED_MAX = 50;
 /** A capability or holding name as a declaration carries it (R-BTN-121; R-BTN-174's branch:
  * a lost holding may be any typed label, `model:glm-5.3` included). */
 export const CAPABILITY_NAME = new RegExp(`^(?:${NAME.source}|${HOLDING.source.slice(1, -1)})$`);
-export function checkEnd(body: unknown): End {
+export function checkEnd(body: unknown, minClient = MIN_CLIENT): End {
   if (!isObj(body)) bad('body', 'must be a JSON object');
   const b = body as Record<string, unknown>;
   const r = b.end_reason;
   if (typeof r !== 'string') bad('end_reason', 'must be a string');
-  const reason = r as string;
+  const reason = normalizeEndReason(r as string);
+  if (reason.startsWith('released:') && LEGACY_PROVIDER_ENDS.includes(reason.slice(9) as never) && retiresProviderEnds(minClient)) {
+    bad('end_reason', 'provider account failures must use released:blocked');
+  }
   let status: 'completed' | 'released';
   let suspended_at: string | null = null;
   let ownerBar = false;
@@ -1340,6 +1402,13 @@ export function checkConfirm(body: unknown): void {
   if (!isObj(body) || body.confirm !== true) throw new BatonError('confirm-required', 'this action takes confirm: true');
 }
 
+export function checkRepositoryPurge(body: unknown): string {
+  if (!isObj(body)) return bad('body', 'must be a JSON object');
+  for (const key of Object.keys(body)) if (key !== 'id' && key !== 'confirm') bad(`body.${key}`, 'unknown field');
+  checkConfirm(body);
+  return checkRepositoryId(body.id, 'id');
+}
+
 export function checkSyncKeyAdd(body: unknown): { public_key: string; role: 'sync' } {
   if (!isObj(body) || Object.keys(body).some((k) => k !== 'public_key' && k !== 'role')) return bad('body', 'must be {public_key, role}');
   if (typeof body.public_key !== 'string') return bad('public_key', 'must be a public SSH key');
@@ -1452,13 +1521,16 @@ export function checkGrantMaxClaims(value: unknown): number | undefined {
   return bad('max_claims', `must be an integer from 1 to ${MAX_CLAIMS_CAP}`);
 }
 
-/** §8, §11: `{expedite?, hold?}` — booleans, at least one. */
-export function checkOverride(body: unknown): { expedite?: boolean; hold?: boolean } {
+/** R-BTN-12: stop_holder is an option on setting a hold, never on lifting one. */
+export function checkOverride(body: unknown): { expedite?: boolean; hold?: boolean; stop_holder?: boolean } {
   if (!isObj(body)) bad('body', 'must be a JSON object');
   const b = body as Record<string, unknown>;
-  for (const k of ['expedite', 'hold']) if (b[k] !== undefined && typeof b[k] !== 'boolean') bad(k, 'must be a boolean');
+  for (const k of Object.keys(b)) if (!['expedite', 'hold', 'stop_holder', 'confirm'].includes(k)) bad(`body.${k}`, 'unknown field');
+  for (const k of ['expedite', 'hold', 'stop_holder']) if (b[k] !== undefined && typeof b[k] !== 'boolean') bad(k, 'must be a boolean');
   if (b.expedite === undefined && b.hold === undefined) bad('body', 'names expedite or hold');
-  return { expedite: b.expedite as boolean | undefined, hold: b.hold as boolean | undefined };
+  if (b.stop_holder !== undefined && b.hold !== true) bad('stop_holder', 'requires hold: true');
+  if (b.stop_holder === true) checkConfirm(b);
+  return { expedite: b.expedite as boolean | undefined, hold: b.hold as boolean | undefined, stop_holder: b.stop_holder as boolean | undefined };
 }
 
 export function checkWorkAttestation(body: unknown, repository: string): WorkAttestation {

@@ -17,7 +17,7 @@ const pr = (over: Partial<PrFact> & { number: number }): PrFact => ({ head: `cla
 const verdictRef = (at: number) => `https://github.com/o/home/pull/1#issuecomment-${at}`;
 const reviewRun = (review: PrFact['reviews'][number]): RecordedLeg => ({ ticket: 'A', leg: 'review', claim_nonce: 'review-claim', evidence: verdictRef(review.submittedAt) });
 const run = (tickets: PostedTicket[], facts: PrFact[], closed = new Set<string>(), more: { done?: Set<string>; branchPatterns?: string[]; repository?: string } = {}) =>
-  stationsPr({ tickets, facts, closed, ...more }).stations;
+  stationsPr({ tickets, facts, closed, graph: { legs: { review: { max_runs: 4 } } }, ...more }).stations;
 
 it('S-BTN-309 / B-442: dependency waits require a complete ref and PR check of mapped repositories', async () => {
   const ask = { checkout: '/test', ticket: { id: 'B-166' }, repositories: ['org/sibling'],

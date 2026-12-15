@@ -189,7 +189,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     symlink after Baton confirms the replacement. The idle runner uses the new local key at its
     next heartbeat; the private half never leaves the host.
 
-- **R-BTN-204 (arena members).** `status: specified B-338 B-328`
+- **R-BTN-204 (arena members).** `status: specified B-338`
   - **Members read and answer for one arena.** An arena's members
     (`repository_members`) are keys its owners add with `baton owner member add <repository>
     <pub> --answers <label,…>` (`POST /v1/owner/{repository}/members`), change with `owner member
@@ -243,7 +243,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     [the proposal, §1](../proposals/people-and-dashboard.md#1-the-action-registry). Until it
     is, §14 lists each route with its callers and R-BTN-127's table each command.
 
-- **R-BTN-127 (the CLI is a tree of nouns and verbs).** `status: partly B-22 B-23 B-353 B-355 B-328 B-330 B-332`
+- **R-BTN-127 (the CLI is a tree of nouns and verbs).** `status: partly B-22 B-23 B-353 B-355 B-330 B-332`
   - **Grammar.** Every command is `baton <noun> <verb> [<arguments>] [<flags>]`; the only
     top-level verbs are `help` and `version`. Under `owner` and `admin`, a verb that acts on a
     kind of thing is two words, `<thing> <act>`, the thing singular (`owner policy apply`,
@@ -315,13 +315,13 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `leg stop <ticket> [--yes]` | asks the current holder to release the ticket | R-BTN-119 |
   | `leg request <ticket> [<leg>]` | local: prints the dashboard address where the caller asks for the leg to be run for them to join (not built: B-332) | R-BTN-374 |
   | `session work [<repository>] [--blocked]` | `operator-work.list`: the operator legs the caller could take now (not built: B-330) | R-BTN-373 |
-  | `session claim <ticket> [--leg <leg>]`, `session status`, `session release` | `session.claim`: a session claim held from the checkout, its state, and its release (not built: B-328) | R-BTN-372 |
+  | `session claim <ticket> [--leg <leg>] [--lease <seconds>]`, `session status`, `session release [<claim> \| <ticket>]` | `session.claim`: a session claim held from the checkout, its state, and its release; an owner's key until B-338 adds a member's | R-BTN-372 |
   | `leg status`, `output`, `done`, `suspend`, `release`, `yield`, `raise` | the local channel, inside a leg; `leg events` and `leg ticket` are proposed ([conditions](../proposals/conditions.md)) | R-BTN-106, R-BTN-160 |
   | `blocked [<ticket>] [--repository <id> --on <kind>:<ref> [--transitive]]` | a ticket's or the arena's blocks (`repo.blocked`) | R-BTN-75 |
   | `ticket show <ticket>` | reads one ticket | R-BTN-194 |
   | `ticket history <ticket>` | a ticket's history | R-BTN-81 |
   | `ticket why <ticket> [--replay]` | the latest selection verdict and why | R-BTN-205 |
-  | `ticket hold <ticket>`, `ticket unhold <ticket>`, `ticket expedite <ticket> [--clear]`, `ticket cancel <ticket>` | the overrides | R-BTN-12, R-BTN-186 |
+  | `ticket hold <ticket> [--stop-holder [--yes]]`, `ticket unhold <ticket>`, `ticket expedite <ticket> [--clear]` | the overrides | R-BTN-12, R-BTN-186 |
   | `ticket route <ticket> <leg> \| --clear` | queues or clears a leg (proposed: [data model and API](../proposals/data-model-and-api.md#other-reads-and-owner-routes)) | R-BTN-83 |
   | `ticket adopt <ticket> [--at <station>] [--next <leg>] [--ran <leg>,…]` | places a ticket on its course (proposed: [ticket adopt](../proposals/ticket-adopt.md)) | R-BTN-39 |
   | `ticket resolve <ticket> <restart> [--condition <id>]` | resolves a condition | R-BTN-163 |

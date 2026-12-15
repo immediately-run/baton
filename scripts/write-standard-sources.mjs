@@ -15,7 +15,9 @@ try {
   } else if (['--check', '--check --strict', '--strict --check'].includes(args.join(' '))) {
     const findings = await withBundleBuilds(root, (builds) => checkBundles(root, builds));
     for (const { path, kind } of findings) console.log(`${kind}: ${path}`);
-    if (findings.some(({ kind }) => kind === 'edited') || (args.includes('--strict') && findings.length)) {
+    const edited = findings.some(({ kind }) => kind === 'edited');
+    if (edited) console.error("Ticket branches must take the default branch's bytes for generated course files. New bundles belong in the separate refresh PR (node scripts/write-standard-sources.mjs --refresh-pr).");
+    if (edited || (args.includes('--strict') && findings.length)) {
       process.exitCode = 1;
     }
   } else {

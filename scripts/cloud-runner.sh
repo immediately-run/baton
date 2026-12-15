@@ -26,13 +26,8 @@
 #   GH_TOKEN                     the GitHub write identity a leg's PRs and comments need
 #                                (R-BTN-144 keeps forge credentials in a leg's environment)
 #   BATON_URL                    the Baton instance (default: production)
-#   CLOUD_RUNNER_CLAUDE_TIMEOUT_S  the `claude -p` probe's bound (default 120; the tests lower it)
 #
-# The capabilities the runner declares are only what this preflight checked — the `claude -p`
-# probe is llm-call, the gh and push checks are create-pr — never `baton run`'s default
-# declaration (the grant's, which names agent-venue): a cloud container holds no venue unless
-# one is up, and a declared capability the container does not hold is a lie rule 4 lets a course
-# believe. Nothing here prints BATON_KEY, BATON_KEY_FILE's contents or GH_TOKEN.
+# The cloud runner is configured for llm-call and create-pr; doctor checks its grant.
 set -eu
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -57,11 +52,6 @@ done
 [ -z "${BATON_PARENT:-}" ] || die "this shell is a baton leg session (BATON_PARENT is set): a leg never claims — run the script from the session itself, not from inside a leg"
 
 # The identity (§8.1): the credential, the hostname it is registered under, the session's name.
-if [ -n "${BATON_KEY_FILE:-}" ]; then
-  [ -f "$BATON_KEY_FILE" ] || die "BATON_KEY_FILE ($BATON_KEY_FILE) does not exist — the cloud environment's secret should name it (§8.1), or set BATON_KEY"
-elif [ -z "${BATON_KEY:-}" ]; then
-  die "no credential: set BATON_KEY (the cloud environment's secret, §8.1 — the owner registers the machine key and adds it) or BATON_KEY_FILE"
-fi
 [ -n "${BATON_HOSTNAME:-}" ] || die "BATON_HOSTNAME is not set — the name the key is registered under, shared by every container of this cloud environment (§8.1)"
 SESSION="${CLAUDE_CODE_SESSION_ID:-}"
 [ -n "$SESSION" ] || die "CLAUDE_CODE_SESSION_ID is not set — it is the runner's session_name (R-BTN-3: the harness's session id)"
@@ -72,7 +62,7 @@ esac
 [ "${#SESSION}" -le 128 ] || die "CLAUDE_CODE_SESSION_ID is longer than a session_name's 128 characters (R-BTN-3)"
 
 # The tools the preflight and the launch need (claude and gh are checked by their own probes).
-for tool in git node timeout setsid; do
+for tool in git node setsid; do
   command -v "$tool" >/dev/null 2>&1 || die "$tool is not on PATH — the cloud container needs it"
 done
 
@@ -81,7 +71,6 @@ if [ -f "$ROOT/cli/baton.mjs" ]; then CLI="$ROOT/cli/baton.mjs"
 elif [ -f "$ROOT/dist/baton.mjs" ]; then CLI="$ROOT/dist/baton.mjs"
 else die "neither $ROOT/cli/baton.mjs (a checkout) nor $ROOT/dist/baton.mjs (the installed package) exists — run this from the package or a checkout of baton"
 fi
-node "$CLI" run --help >/dev/null 2>&1 || die "node cannot run $CLI (its 'run --help' failed) — the runner needs node >= 22.13 (package.json engines)"
 
 # The home checkout: a clean clone of the registered repository — legs run in its working tree
 # (R-BTN-131), so uncommitted changes are the next leg's to trip over.
@@ -95,35 +84,9 @@ if [ -n "${BATON_REPOSITORY:-}" ] && [ "$BATON_REPOSITORY" != "$REPOSITORY" ]; t
   die "home: origin ($ORIGIN) is a clone of $REPOSITORY, but BATON_REPOSITORY names $BATON_REPOSITORY — the checkout and the registered repository differ"
 fi
 
-# The `claude -p` probe (llm-call): the session's own model login must answer a one-line probe
-# within the bound — the same child shape every non-interactive leg runs (§8.3's harness command).
-CLAUDE_TIMEOUT_S="${CLOUD_RUNNER_CLAUDE_TIMEOUT_S:-120}"
-PROBE_STATUS=0
-PROBE="$(timeout "$CLAUDE_TIMEOUT_S" claude -p 'Answer with the single word: ready' 2>/dev/null)" || PROBE_STATUS=$?
-if [ "$PROBE_STATUS" -eq 124 ]; then
-  die "claude: no answer to the probe within ${CLAUDE_TIMEOUT_S}s — the session's model login must answer 'claude -p' (this is the command every leg runs)"
-elif [ "$PROBE_STATUS" -ne 0 ]; then
-  die "claude: the probe failed (exit $PROBE_STATUS) — 'claude -p' must answer with the session's own model login and no setup"
-fi
-[ -n "$PROBE" ] || die "claude: the probe answered nothing — 'claude -p' must answer with the session's own model login and no setup"
-CAPS="llm-call"
-note "claude: the probe answered — declaring llm-call"
-
-# The GitHub write identity (create-pr): gh authenticated, and git able to push to the home
-# repository — what a leg's branches and PRs ride on. A dry-run to a scratch ref: nothing lands.
-GH_STATUS=0
-gh auth status >/dev/null 2>&1 || GH_STATUS=$?
-[ "$GH_STATUS" -eq 0 ] || die "gh: 'gh auth status' failed (exit $GH_STATUS) — the environment's GH_TOKEN is the write identity a leg's PRs and comments need; the owner adds it as the environment's secret"
-PUSH_STATUS=0
-GIT_TERMINAL_PROMPT=0 timeout 60 git -C "$HOME_DIR" push --dry-run origin "HEAD:refs/baton/cloud-runner-preflight" >/dev/null 2>&1 || PUSH_STATUS=$?
-[ "$PUSH_STATUS" -eq 0 ] || die "push: 'git push --dry-run' to origin's scratch ref failed (exit $PUSH_STATUS) — the runner's legs push branches to $ORIGIN; check the credential and the remote"
-case ",$CAPS," in
-  *,create-pr,*) : ;;
-  *) CAPS="$CAPS,create-pr" ;;
-esac
-note "gh: authenticated, and a dry-run push to origin succeeded — declaring create-pr"
-
-[ -n "$CAPS" ] || die "no capability survived the preflight — only what was checked is declared, and nothing was"
+CAPS="llm-call,create-pr"
+node "$CLI" doctor --role runner --harness claude-code --home "$HOME_DIR" --repository "$REPOSITORY" \
+  --hostname "$BATON_HOSTNAME" --capabilities "$CAPS" || die "runner preflight failed — see the doctor report"
 
 # ---- the pid and log this run owns (the skill's watcher reads both) ---------------------------
 CACHE="$HOME/.cache/immediately-run/baton/cloud-runner"
@@ -144,7 +107,7 @@ note "credential:   $CRED"
 note "hostname:     $BATON_HOSTNAME (must match the grant; every container of this environment shares it)"
 note "session:      $SESSION (CLAUDE_CODE_SESSION_ID — the runner's session_name, R-BTN-3)"
 note "repository:   $REPOSITORY"
-note "capabilities: $CAPS (only what the preflight checked — never the grant's default)"
+note "capabilities: $CAPS (cloud runner declaration)"
 note "pid and log:  $PIDFILE / $LOG"
 
 if [ "$CHECK_ONLY" = 1 ]; then

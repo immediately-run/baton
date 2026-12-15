@@ -98,7 +98,7 @@ Not built, each a design its rule below still states:
 
 ### 6.2 Blocks
 
-- **R-BTN-75 (blocks are stored, not recomputed).** `status: partly B-352 B-329 B-582` A block is one unmet prerequisite, a row of
+- **R-BTN-75 (blocks are stored, not recomputed).** `status: partly B-352 B-582` A block is one unmet prerequisite, a row of
   `ticket_blocks` (arena, ticket, leg or `''` for the whole ticket, `kind`, `ref`, `since`,
   `until`, `found`, `provisional`, `binds`) written in the transaction that causes it, so asking
   reads one arena-scoped index. The kinds and their `ref` are R-BTN-120's table.
@@ -136,7 +136,9 @@ Not built, each a design its rule below still states:
     join request may meet it (R-BTN-372, R-BTN-374), so no count of runners blocks it. Rows are rewritten only when a count
     crosses zero, for the tickets requiring the capability; a snapshot writing a ticket's
     `ticket_requires` writes its rows in the same transaction. One runner's answer is rule 4,
-    computed on the spot. Queue health reports aged work separately (R-BTN-79).
+    computed on the spot. After a capability block has stood for 24 hours, the alarm raises
+    one arena `baton.capability-missing` naming the capability. It closes when no aged block
+    for that capability remains. Queue health reports aged work separately (R-BTN-79).
   - **`found`.** A row a `blocked` end writes is `during-run`; every other row, including one
     present at the claim's start, is `before-start`.
   - Rows and the messages they cause count against the write budget (§2).
@@ -158,7 +160,7 @@ Not built, each a design its rule below still states:
     plus a trailing one, at most 100 entries then `{truncated: n}`. Every id and `ref` in it has
     passed §12.3's untrusted-text rules.
 
-- **R-BTN-126 (a prerequisite that fails during a leg blocks that leg's edge).** `status: partly B-21 B-549` The ticket stays
+- **R-BTN-126 (a prerequisite that fails during a leg blocks that leg's edge).** `status: partly B-21` The ticket stays
   at the station the leg leaves; no station is added.
   - **The end.** The runner pushes the work so far, `handoff` writes the hand-off (R-BTN-44), and
     the claim ends **`released:blocked`** with `prerequisite: {kind, ref}`. In that transaction:
@@ -176,6 +178,9 @@ Not built, each a design its rule below still states:
     same checks first.
   - **Not failed.** A valid `blocked` end is not a failed attempt, not a run for `max_runs`
     (R-BTN-69), and starts no backoff.
+  - **Re-offer.** A capability end for a capability reported withdrawn on the heartbeat, with
+    no arrival, completion evidence or spawned tickets, does not set an `end_observation` wait;
+    another runner may take the leg on the same snapshot.
   - **How a leg says so.** A script throws `LegError(type, message, {prerequisite, instance?,
     commit?})`; a session sends `baton leg release --blocked --kind <kind> --ref <ref>
     [--instance <i>] [--commit <sha>]` on the local channel (R-BTN-106). An error naming a
@@ -192,7 +197,8 @@ Not built, each a design its rule below still states:
   - **Drawn as an edge.** Every course view (**Courses**, a ticket's path, `baton leg why`)
     draws each leg as an edge in one state — `ready`, `running`, `blocked` (each unmet
     prerequisite's kind, `since`, `until`, `found`), `backing-off` or `not-queued` — never as a
-    station, in colour and a text label (§11).
+    station, in colour and a text label (§11). In the course graph, a check tag is another
+    rendering of that same leg and state (R-BTN-69).
 
 - **Asking about blocks** (R-BTN-75).
   - `GET /v1/repositories/{repository}/tickets/{ticket}/blocks[?runner=me]` → `{blocked,
@@ -208,7 +214,7 @@ Not built, each a design its rule below still states:
 
 ### 6.3 External resources and readings
 
-- **R-BTN-76 / R-BTN-101 / R-BTN-151 (external resources, their instances and readings).** `status: partly B-352 B-549` `status: built` `status: built` A
+- **R-BTN-76 / R-BTN-101 / R-BTN-151 (external resources, their instances and readings).** `status: partly B-352` `status: built` `status: built` A
   resource is anything outside Baton that a course reads the state of: a provider's capacity, an
   API's rate limit, disk on a shared server. A **reading** is an attestation about one of its
   instances: R-BTN-181 owns its writers and authentication, and this rule adds what is particular
@@ -260,9 +266,12 @@ Not built, each a design its rule below still states:
   - **Advice only.** Baton stores readings and serves them (R-BTN-99) for a course's `rank.mjs`.
     A reading neither blocks a leg nor leaves it out of Baton's recommendations. Syncs do not
     post resource `needs`.
-  - **An account that runs out** makes the runner that uses it withdraw the need (R-BTN-72, not
-    built, B-549). A reading (above) is how runners on other hosts sharing the account learn of
-    it.
+  - **An account that runs out** makes the runner that uses it withdraw the need (R-BTN-72).
+    Runners on other hosts sharing that account read its state from `/v1/runner/instances`:
+    their host config's capability entry names the registered instance as `account`. They
+    withdraw on `unavailable` and restore after a reading reports recovery or, once the
+    unavailable reading lapses with no reading in force, after a local probe confirms recovery.
+    The local check or executor must also allow the capability. No claim gate reads the account state.
 
 ### 6.4 People
 
@@ -430,7 +439,7 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
   | `race` | `not-ready`, `claimed`, `awaiting-sync`, `not-queued`, `not-selected`, `gone`, `off-graph`, `claim-ended`, `not-holder`, `leg-timeout`, `no-eligible-ticket` |
   | `waiting` | `blocked`, `backing-off`, `runner-backing-off`, `transcript-pending`, `rate-limited` |
   | `capacity` | `capacity-full`, `max-claims`, `quota` |
-  | `policy` | `held`, `arena-not-granted`, `capability-not-granted`, `barred-tag`, `policy`, `chain`, `isolation`, `person`, `unsigned-control`, `floor-broken`, `not-cut-over`, `frozen`, `forbidden`, `unauthenticated`, `not-checker`, `intake` |
+  | `policy` | `held`, `arena-not-granted`, `capability-not-granted`, `barred-tag`, `policy`, `sessions`, `chain`, `isolation`, `person`, `unsigned-control`, `floor-broken`, `not-cut-over`, `frozen`, `forbidden`, `unauthenticated`, `not-checker`, `intake` |
   | `incompatible` | `missing-capability`, `runner-protocol`, `no-live-runner`, `stale-skills`, `client-too-old`, `max-runs`, `entry`, `output-invalid`, `input-missing`, `input-version` |
   | `invalid` | `invalid-params`, `not-found`, `too-large`, `session-taken`, `runner-reaped`, `run-deadline`, `conflict` |
   | `unavailable` | `unavailable`, `internal`, `sealed` |
@@ -565,10 +574,15 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
   show.
   - A **hold** means "do not hand this ticket out" (rule 3), with `hold_reason` `owner`,
     `mcp:<name>`, `parked` (R-BTN-163), `attempts-exhausted` or `non-retryable:<class>`
-    (R-BTN-122). The dashboard's **Cancel** sets a hold and
-    sends the holder a `release` with reason `owner-cancel`.
+    (R-BTN-122). **Hold** leaves a running leg alone unless `stop_holder: true` is requested
+    with confirmation (§12.2). In the same transaction, Baton sets the hold and queues a
+    `release` for the current claim, if any, with reason `owner-stop` (§9.4). Delivery
+    and reaping for that release apply only to that claim. A pre-upgrade `owner-cancel`
+    message without a claim id is not delivered or used to reap. The hold stands after the
+    holder releases. Hold from a Needs-you entry uses the same override
+    (not built, B-544).
   - Owners set and clear both with `POST /v1/repositories/{repository}/tickets/{ticket}/overrides` or `baton
-    ticket hold | unhold | expedite | cancel` (R-BTN-127), as does the dashboard; a delegated key
+    ticket hold | unhold | expedite` (R-BTN-127), as does the dashboard; a delegated key
     sets a hold and lifts only its own (R-BTN-186). Lifting a hold resets the leg's attempt
     count (R-BTN-122).
   - Each change is logged `override`; each hold also `held` with its `hold_reason`.

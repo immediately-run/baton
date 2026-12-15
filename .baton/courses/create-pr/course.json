@@ -63,6 +63,7 @@
       "requires": {
         "capabilities": [
           "runner:ctx:source-course-settings.1",
+          "runner:ctx:course-sha.1",
           "runner:std:ticket-dependency.1"
         ]
       }
@@ -109,6 +110,7 @@
       "requires": {
         "capabilities": [
           "runner:ctx:source-course-settings.1",
+          "runner:ctx:course-sha.1",
           "runner:result:finished-self-loop.1",
           "runner:ctx:deadline-at.1",
           "runner:ctx:runner-host.1",
@@ -138,7 +140,9 @@
       "requires": {
         "capabilities": [
           "runner:ctx:source-course-settings.1",
+          "runner:ctx:course-sha.1",
           "runner:ctx:has-decide.1",
+          "runner:ctx:graph.1",
           "runner:std:review-question.1"
         ]
       }
@@ -153,7 +157,8 @@
       "label": "Review the merge conflict resolution",
       "requires": {
         "capabilities": [
-          "runner:ctx:source-course-settings.1"
+          "runner:ctx:source-course-settings.1",
+          "runner:ctx:course-sha.1"
         ]
       }
     },
@@ -185,6 +190,7 @@
       "requires": {
         "capabilities": [
           "runner:ctx:source-course-settings.1",
+          "runner:ctx:course-sha.1",
           "runner:ctx:claim-offered-leg.1",
           "runner:std:review-question.1",
           "runner:ctx:has-decide.1"
@@ -202,7 +208,8 @@
       "max_queue": 8,
       "requires": {
         "capabilities": [
-          "runner:ctx:source-course-settings.1"
+          "runner:ctx:source-course-settings.1",
+          "runner:ctx:course-sha.1"
         ]
       }
     },
@@ -236,6 +243,7 @@
       "requires": {
         "capabilities": [
           "runner:ctx:source-course-settings.1",
+          "runner:ctx:course-sha.1",
           "runner:result:finished-self-loop.1",
           "runner:ctx:has-decide.1",
           "runner:std:owner-question.1"
@@ -262,7 +270,8 @@
       },
       "requires": {
         "capabilities": [
-          "runner:ctx:source-course-settings.1"
+          "runner:ctx:source-course-settings.1",
+          "runner:ctx:course-sha.1"
         ]
       }
     },

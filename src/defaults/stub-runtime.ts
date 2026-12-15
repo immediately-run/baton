@@ -17,7 +17,7 @@ import { gitBuffer } from './git.mjs';
 import { readOnlyWorkspace } from './read-only-workspace';
 import { splitWords } from './agent-words';
 import { lastLine, requireAnswer } from './answer';
-import { DEFAULT_BRANCH_PATTERN, REVIEW_DEFAULTS_PATH, branchMatches, isReviewRound, matchPatterns, readReviewDefault } from './course-pr';
+import { DEFAULT_BRANCH_PATTERN, branchMatches, isReviewRound, matchPatterns } from './course-pr';
 import { COMMENTING_LEGS, PR_URL, prClose, testsClose, type CloseCtx } from './pr-close';
 import { dependencyGitState, deliveredDetail, findDelivered, liveSiblingCi, mappedHomePr, MultipleHomePrs, readyDrafts, reconcileAnswer, ticketPrRefs, ticketRepositories, verifyDelivered, verifyNoDependencyWork, verifyPrOpen, verifyPrsMerged, type PrExec } from './pr-verify';
 import { positionOf, type AgentLeg, type StubConfig } from './stub-config';
@@ -198,6 +198,12 @@ function verifyNeedDeclaration(ctx: LegCtx, previous: string | null, entry: stri
 }
 
 function courseSettings(ctx: LegCtx, settings: BatonJson, course: string, sha: string): CourseSettings {
+  const pinned = ctx.courseSha;
+  if (pinned) {
+    sha = pinned;
+    const path = '.baton/baton.json';
+    settings = hasPath(ctx.workdir, sha, path) ? JSON.parse(show(ctx.workdir, sha, path)) : {};
+  }
   const overrides = settings.courses?.find((c) => c?.id === course) ?? {};
   let defaults = ctx.sourceCourseSettings ?? {};
   if (!ctx.sourced) {
@@ -293,14 +299,14 @@ export function makeLeg({ course, leg, reads, spec, overridePath, shipped }: Stu
       const ctx = standardCtx(`${course}/${leg}`, wire);
       const sha = ctx.pinnedSnapshot?.sha;
       if (typeof sha !== 'string' || sha === '') throw new LegError('error.spec', 'the leg has no snapshot to read its override at');
-      const graphSha = ctx.signedControl?.course || sha;
+      const graphSha = ctx.courseSha ?? (ctx.signedControl?.course || sha);
       const graphPath = `.baton/courses/${course}/course.json`;
       if (!spec.tests && (!ctx.readOnly || !ctx.reviewStore) && hasPath(ctx.workdir, graphSha, graphPath)
         && JSON.parse(show(ctx.workdir, graphSha, graphPath)).legs?.[leg]?.reads_only === true) {
         throw new LegError('error.spec', 'this runner cannot enforce reads_only (R-BTN-183)');
       }
       const overrideSha = ctx.signedControl?.overrides;
-      const readSha = !spec.tests && typeof overrideSha === 'string' && overrideSha !== '' ? overrideSha : sha;
+      const readSha = ctx.courseSha ?? (!spec.tests && typeof overrideSha === 'string' && overrideSha !== '' ? overrideSha : sha);
       if (!hasPath(ctx.workdir, readSha, overridePath)) return standard(wire);
       const dir = mkdtempSync(join(tmpdir(), 'baton-override-'));
       try {
@@ -392,20 +398,23 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   let preparedFix: { branch: string; oid: string; start: string; mayWait: boolean; mustPush: boolean; conflict?: { marker: string; prior: string; base: string } } | undefined;
   // B-127: instructions and settings use their respective owner-signed commits when required.
   const signedCourse = ctx.signedControl?.course;
-  const courseSha = typeof signedCourse === 'string' && signedCourse !== '' ? signedCourse : sha;
+  const courseSha = ctx.courseSha ?? (typeof signedCourse === 'string' && signedCourse !== '' ? signedCourse : sha);
   let reviewLimit: number | undefined;
   if (course === 'create-pr' && leg === 'review') {
-    // B-324: course.json is board data, not part of the signed executable group. Use
-    // the posted snapshot for its limit; keep scripts and instructions at the signed pin.
+    // B-324: course.json is not part of the signed executable group. In branch mode use
+    // the posted snapshot for its limit; a fixed course pin selects its own graph.
     // Comparison replay selects its own graph while retaining the recorded ticket inputs.
-    const graphSha = ctx.replayAgainst ?? sha;
-    // B-139: a sourced course's home holds no course file; the shipped graph's bound stands.
-    const graph: NonNullable<LegCtx['graph']> = ctx.graph ?? (ctx.sourced === true
-      ? { legs: shipped.reviewMaxRuns != null ? { review: { max_runs: shipped.reviewMaxRuns } } : {} }
-      : JSON.parse(show(ctx.workdir, graphSha, `.baton/courses/${course}/course.json`)));
-    const limits = graph.legs;
-    reviewLimit = (limits instanceof Map ? limits.get('review')?.maxRuns : limits?.review?.max_runs)
-      ?? (ctx.sourced === true ? undefined : readReviewDefault(show(ctx.workdir, graphSha, REVIEW_DEFAULTS_PATH)));
+    const graphSha = ctx.replayAgainst ?? ctx.courseSha ?? sha;
+    const path = `.baton/courses/${course}/course.json`;
+    // Older runners already extract and verify the fetched source tree before running its stub.
+    // Only the built-in source synthesized by the runner needs the graph in the context.
+    const fetched = ctx.fetchedCourse;
+    const graph: LegCtx['sourceGraph'] = !ctx.sourced ? JSON.parse(show(ctx.workdir, graphSha, path))
+      : fetched && Object.hasOwn(fetched.blobs, 'course.json')
+        ? JSON.parse(readFileSync(new URL('../course.json', import.meta.url), 'utf8')) : ctx.sourceGraph;
+    const limits = graph?.legs;
+    reviewLimit = (limits instanceof Map ? limits.get('review')?.maxRuns : limits?.review?.max_runs) ?? undefined;
+    if (reviewLimit == null) throw new Error(`${path} omits legs.review.max_runs in the course in force`);
   }
   const rel = `.baton/courses/${course}/legs/${leg}.md`;
   // B-139: the runner's leg process hands a sourced run its instructions as a file; a sourced
@@ -940,7 +949,7 @@ function gateScript(ctx: LegCtx, course: string, shipped: StubConfig['shipped'],
   let script = 'test';
   try {
     // B-139: a sourced course's home holds no course file; the shipped course's script stands.
-    const file = ctx.sourced === true ? { test_script: shipped.testScript } : JSON.parse(show(ctx.workdir, sha, `.baton/courses/${course}/course.json`, 1024 * 1024));
+    const file = ctx.sourced === true ? { test_script: shipped.testScript } : JSON.parse(show(ctx.workdir, ctx.courseSha ?? sha, `.baton/courses/${course}/course.json`, 1024 * 1024));
     if (file && typeof file.test_script === 'string' && /^[\w:.+-]{1,64}$/.test(file.test_script)) script = file.test_script;
   } catch { /* no course file at the snapshot, or one that is not JSON: the default script */ }
   return script;

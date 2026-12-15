@@ -1,0 +1,23 @@
+---
+title: B-549 review round 1
+description: Shared-account recovery, withdrawal ordering, executor notifications, and staged legacy retirement.
+---
+
+[Round 1](https://github.com/immediately-run/baton/pull/796#pullrequestreview-6272629434)
+reviewed `a274996d1a83ad83866d2766f988eb5894c43acd`. Verdict:
+[changes](https://github.com/immediately-run/baton/pull/796#issuecomment-7572542332).
+
+- [Blocking: Peer recovery stalls after reading expiry](https://github.com/immediately-run/baton/pull/796#discussion_r4866534446).
+  Fixed: keep withdrawing while the negative reading is in force. Once it lapses, a local
+  check that passed after the outage was observed restores the peer without a positive reading.
+- [Blocking: An older heartbeat can race the blocked end](https://github.com/immediately-run/baton/pull/796#discussion_r4866534454).
+  Fixed: await the withdrawal declaration before sending the end; if the beat fails, retry the
+  end after an answered beat. The runner-to-core regression holds the older beat and verifies
+  same-snapshot claimability by another runner.
+- [Blocking: Only the first removed executor name is withdrawn](https://github.com/immediately-run/baton/pull/796#discussion_r4866534462).
+  Fixed: consume each removal notification independently. The regression checks both withdrawn
+  names and both affected runs.
+- [Blocking: Legacy end retirement lacked a versioned cutover](https://github.com/immediately-run/baton/pull/796#discussion_r4866534467).
+  Staged: test compatibility before the withdrawal-capable minimum and refusal at that minimum.
+  Keep the live floor unchanged. The PR body records the release, notice window, and source
+  cleanup required at cutover; persisted ends remain history.

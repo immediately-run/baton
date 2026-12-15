@@ -5,12 +5,12 @@ import { stdSchema } from '../shared/std.mjs';
 // S-BTN-383: the common runtime paths and the additional messages of individual legs.
 const IDs = (kind: string, names: readonly string[]) => names.map((name) => `${kind}:${name}@1`);
 const optional = (names: readonly string[]) => IDs('?ctx', names);
-const common = [...IDs('ctx', ['checkout', 'ticket', 'leg', 'claim.station', 'claim.nonce', 'snapshot', 'sourced_course']), ...optional(['run_id', 'signed_control', 'source_course_settings'])];
+const common = [...IDs('ctx', ['checkout', 'ticket', 'leg', 'claim.station', 'claim.nonce', 'snapshot', 'sourced_course']), ...optional(['run_id', 'signed_control', 'source_course_settings', 'course_sha'])];
 const agent = [...IDs('ctx', ['run', 'instructions', 'signal']), ...optional(['reads_only', 'review_store', 'review_head', 'agent_activity', 'passes']), 'result:conclusion@1'];
 const decision = [...optional(['inputs', 'has_decide']), 'std:decision@1'];
 const rows: Readonly<Record<string, readonly string[]>> = {
   'create-pr/implement': ['?ctx:can_interact@1', 'std:ticket-dependency@1'],
-  'create-pr/review': ['?ctx:replay@1', '?ctx:has_decide@1', 'std:review-question@1'],
+  'create-pr/review': ['?ctx:replay@1', '?ctx:has_decide@1', '?ctx:fetched_course@1', '?ctx:graph@1', 'std:review-question@1'],
   'create-pr/fix': ['?ctx:can_interact@1', 'ctx:claim.offered_leg@1', 'std:git.commit@1', 'std:review-question@1', ...decision],
   'create-pr/merge': ['result:finished_self_loop@1', ...decision, 'std:owner-question@1'],
   'create-pr/run-tests': ['result:finished_self_loop@1', 'ctx:signal@1', ...optional(['deadline_at', 'runner_host']), 'std:host-flaky@1', ...decision, 'std:owner-question@1', 'std:head-question@1'],

@@ -26,6 +26,9 @@ export interface LegWireCtx extends CloseCtx {
   previous_attempts?: ClaimAnswer['previous_attempts'];
   forge_pushers?: ClaimAnswer['forge_pushers'];
   snapshot?: { sha?: string; path?: { leg: string; reached?: string; evidence?: string | null }[] };
+  /** B-583: the runner's fixed course pin; the course graph, settings, instructions and overrides read there. */
+  course_sha?: string;
+  course?: string;
   inputs?: ResolvedInput[];
   has_decide?: boolean;
   source_course_settings?: CourseSettings;
@@ -42,6 +45,7 @@ export interface LegWireCtx extends CloseCtx {
   agent_activity?: { command?: unknown; paths?: unknown[] };
   replay?: { against?: string };
   sourced_course?: boolean;
+  fetched_course?: { id?: string; blobs: Record<string, string> };
   instructions?: string;
   displaced?: string;
   evidence?: unknown;
@@ -59,7 +63,7 @@ function used(leg: string, id: string): void {
 
 type ContextKey = 'checkout' | 'ticket' | 'leg' | 'run_id' | 'snapshot' | 'signed_control' | 'signal' | 'run' | 'passes'
   | 'can_interact' | 'reads_only' | 'review_head' | 'review_store' | 'agent_activity' | 'replay' | 'sourced_course' | 'instructions'
-  | 'deadline_at' | 'runner_host' | 'inputs' | 'has_decide' | 'source_course_settings';
+  | 'deadline_at' | 'runner_host' | 'inputs' | 'has_decide' | 'source_course_settings' | 'course_sha' | 'fetched_course' | 'graph';
 export function protocolCtx<K extends ContextKey>(leg: string, name: K, ctx: LegWireCtx, optional?: 'fallback'): LegWireCtx[K];
 export function protocolCtx(leg: string, name: 'claim.station' | 'claim.nonce' | 'claim.offered_leg', ctx: LegWireCtx): string | undefined;
 export function protocolCtx(leg: string, name: ContextKey | 'claim.station' | 'claim.nonce' | 'claim.offered_leg', ctx: LegWireCtx, optional?: 'fallback') {
@@ -95,6 +99,7 @@ export function standardCtx(leg: string, ctx: LegWireCtx) {
     get legName() { return protocolCtx(leg, 'leg', ctx); },
     get runId() { return protocolCtx(leg, 'run_id', ctx, 'fallback'); },
     get pinnedSnapshot() { return protocolCtx(leg, 'snapshot', ctx); },
+    get courseSha() { return protocolCtx(leg, 'course_sha', ctx, 'fallback'); },
     get signedControl() { return protocolCtx(leg, 'signed_control', ctx, 'fallback'); },
     get abortSignal() { return protocolCtx(leg, 'signal', ctx); },
     get deadlineAt() { return protocolCtx(leg, 'deadline_at', ctx, 'fallback'); },
@@ -119,10 +124,13 @@ export function standardCtx(leg: string, ctx: LegWireCtx) {
       return protocolCtx(leg, 'inputs', ctx, 'fallback')?.find((i) => i.name === 'review-question' && i.schema === REVIEW_QUESTION_SCHEMA);
     },
     get sourced() { return protocolCtx(leg, 'sourced_course', ctx); },
+    get fetchedCourse() { return protocolCtx(leg, 'fetched_course', ctx, 'fallback'); },
+    // B-428: the graph of a built-in source the runner synthesized, when no fetched tree carries one.
+    get sourceGraph() { return protocolCtx(leg, 'graph', ctx, 'fallback'); },
     get instructionFile() { return protocolCtx(leg, 'instructions', ctx); },
     decision_answers: ctx.decision_answers, previous_attempts: ctx.previous_attempts,
     forge_pushers: ctx.forge_pushers,
-    displaced: ctx.displaced, evidence: ctx.evidence, graph: ctx.graph,
+    displaced: ctx.displaced, evidence: ctx.evidence,
     default_branch: ctx.default_branch, forge_home: ctx.forge_home, forge_repositories: ctx.forge_repositories,
   };
 }

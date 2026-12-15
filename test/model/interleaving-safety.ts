@@ -1,8 +1,8 @@
-// S-BTN-334: replay.qnt's core-side assertions and properties.qnt's safety set.
+// S-BTN-334: safety assertions over committed state and inputs at the boundary.
 // Each oracle reads committed rows, or compares them with the inputs at the boundary.
 import { expect } from 'vitest';
 import { course, withCore } from '../helpers';
-import type { Projection } from '../integration/trace';
+import type { Snapshot } from './interleaving-snapshot';
 
 const graph = course().course;
 type Leg = keyof typeof graph.legs;
@@ -15,7 +15,7 @@ export interface Transition {
   post?: { number: number; accepted: boolean };
 }
 
-export function checkSafety(before: Projection, after: Projection, move: Transition,
+export function checkSafety(before: Snapshot, after: Snapshot, move: Transition,
   runners: { id: number; limit: number }[], now: number, step: number, exercised: Set<string>) {
   return withCore(({ store }) => {
     const rows = <T>(sql: string) => store.exec<T>(sql).toArray();
