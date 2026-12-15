@@ -104,6 +104,7 @@ const CREATE_PR_ASK_DEADLINE_S = 3 * 60 * 60;
  * R-BTN-69 asks of the cycle `filed → delivered → filed`; every pass of it is a person's. */
 const DECIDE_INPUT = { answer: { from: 'decide.answer', required: false } };
 const DECIDE_REVIEW_INPUT = { ...DECIDE_INPUT, 'review-question': { from: 'review.review-question', required: false } };
+export const DECLARE_NEED = 'declare-need';
 export const WAIVE_TESTS = 'waive-tests';
 export const DECIDE_LEG = {
   kind: 'person', asks: 'owner', answer_source: 'person',
@@ -135,7 +136,10 @@ export const CREATE_PR_COURSE = {
     delivered: { label: 'Found already delivered' }, confirmed: { label: 'Already delivered, confirmed by a person' },
   },
   legs: {
-    implement: { from: ['filed'], to: ['pr-open', 'delivered'], max_duration: CREATE_PR_ASK_DEADLINE_S, sessions: 'allow', requires: { capabilities: ['inference:codegen-implement'] }, label: 'Implement it and open the PR, or find it delivered', suspend_output: { name: DEPENDENCY_OUTPUT, schema: TICKET_DEPENDENCY_SCHEMA } },
+    implement: { from: ['filed'], to: ['pr-open', 'delivered'], max_duration: CREATE_PR_ASK_DEADLINE_S, sessions: 'allow', requires: { capabilities: ['inference:codegen-implement'] }, label: 'Implement it and open the PR, or find it delivered', suspend_output: { name: DEPENDENCY_OUTPUT, schema: TICKET_DEPENDENCY_SCHEMA },
+      needs_person: DECLARE_NEED, inputs: { answer: { from: `${DECLARE_NEED}.answer`, required: false } } },
+    [DECLARE_NEED]: { from: ['filed'], to: ['filed'], kind: 'person', asks: 'owner', answer_source: 'person',
+      options: [{ id: 'declared', reached: 'filed' }, { id: 'refuse', reached: 'filed' }], label: 'Declare the outside need and sync, or refuse it' },
     'run-tests': { version: 1, from: ['pr-open', 'fixed', 'reviewed', 'adjudicated'], to: ['pr-open', 'fixed', 'reviewed', 'adjudicated', 'merged'], drawn_as: 'check', max_runs: 30, inputs: DECIDE_INPUT, outputs: {
       'gate-question': { schema: HEAD_QUESTION_SCHEMA, required: false },
       'gate-unavailable': { schema: OWNER_QUESTION_SCHEMA, required: false },

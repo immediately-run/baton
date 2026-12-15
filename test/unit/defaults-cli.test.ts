@@ -1871,6 +1871,49 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
     }
   });
 
+  it('S-BTN-441: the unattended implement stub checks the proposal and relays the refusal', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-propose-need-'));
+    try {
+      const checkout = join(dir, 'checkout');
+      const remote = join(dir, 'remote');
+      const agent = join(dir, 'agent.mjs');
+      const g = (...args: string[]) => execFileSync('git', ['-C', checkout, ...args], { encoding: 'utf8' });
+      gitInit(checkout);
+      execFileSync('git', ['init', '-q', '--bare', '-b', 'main', remote]);
+      g('remote', 'add', 'origin', remote);
+      mkdirSync(join(checkout, '.baton'));
+      writeFileSync(join(checkout, '.baton', 'baton.json'), JSON.stringify({ agent_command: `node ${JSON.stringify(agent)}` }));
+      const sha = commitAll(checkout);
+      g('push', '-q', 'origin', 'main');
+      const file = join(dir, 'implement.mjs');
+      await writeStub(builtIn('create-pr')!, 'implement', file);
+      const stub = await load(file);
+      const ctx = { checkout, ticket: { id: 'A-1' }, leg: 'implement', snapshot: { sha }, claim: { station: 'filed' }, can_interact: false };
+      const line = 'propose-need {"entry":"person:Sign the form","reason":"A signed form is required"}';
+      const print = (text: string) => writeFileSync(agent, `console.log(${JSON.stringify(text)})\n`);
+      print(line);
+      await expect(stub.run(ctx)).rejects.toMatchObject({ type: 'error.needs-person', message: 'needs: person:Sign the form | A signed form is required' });
+      expect(g('ls-remote', '--heads', 'origin').trim()).toBe(`${sha}\trefs/heads/main`);
+      await expect(stub.run({ ...ctx, can_interact: true })).rejects.toMatchObject({ type: 'error.contract-output' });
+      g('branch', 'claude/A-1-work');
+      await expect(stub.run(ctx)).rejects.toMatchObject({ type: 'error.contract-output', message: expect.stringContaining('a mapped local work branch exists') });
+      g('branch', '-d', 'claude/A-1-work');
+      print('propose-need {"entry":"release:pkg@latest","reason":"Waiting for a release"}');
+      await expect(stub.run(ctx)).rejects.toMatchObject({ type: 'error.contract-output', message: expect.stringContaining('requires a valid entry') });
+      print('No proposal and no PR');
+      await expect(stub.run(ctx)).rejects.toMatchObject({ type: 'error.contract-output' });
+
+      writeFileSync(agent, `import { readFileSync } from 'node:fs';
+const instructions = readFileSync(process.env.BATON_INSTRUCTIONS, 'utf8');
+if (!instructions.includes('This run is unattended') || !instructions.includes('The owner refused the outside need proposal')) throw new Error('Missing instructions');
+console.log('No PR after refusal');\n`);
+      await expect(stub.run({ ...ctx, inputs: [{ name: 'answer', from_leg: 'declare-need', schema: 'std:decision@1', value: { option: 'refuse' } }] }))
+        .rejects.toMatchObject({ type: 'error.contract-output', message: expect.stringContaining('No PR after refusal') });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('S-BTN-72: an interactive implement hands back a newly declared need, with no PR', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-need-handoff-'));
     const checkout = join(dir, 'checkout');

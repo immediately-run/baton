@@ -8,7 +8,7 @@ import { CREATE_PR_COURSE, REVIEW_PR_COURSE, branchMatches, matchPatterns, prRef
 import type { BranchCommit, RecordedLeg } from '../../src/defaults/pr-markers';
 import { validateCourse } from '../../src/core/course';
 import { legNeedsOf } from '../../src/core/graph';
-import { dependencyGitState, deliveredDetail, findDelivered, ticketRepositories, verifyDelivered, verifyNoDependencyWork, verifyPrOpen, verifyPrsMerged, type PrExec } from '../../src/defaults/pr-verify';
+import { handoffGitState, deliveredDetail, findDelivered, ticketRepositories, verifyDelivered, verifyNoImplementWork, verifyPrOpen, verifyPrsMerged, type PrExec } from '../../src/defaults/pr-verify';
 import type { SourceTicket as PostedTicket } from '../../src/defaults/tickets-markdown';
 
 const T0 = 1_000_000;
@@ -39,8 +39,8 @@ it('S-BTN-309 / B-442: dependency waits require a complete ref and PR check of m
     if (args[0] === 'remote') return args.length === 1 ? 'origin' : 'https://github.com/org/home.git';
     return args[0] === 'rev-parse' ? sha : '';
   };
-  const before = dependencyGitState(ask.checkout, read);
-  const check = (prRefs?: string[]) => verifyNoDependencyWork({ ...ask, prRefs }, before, T0, read);
+  const before = handoffGitState(ask.checkout, read);
+  const check = (prRefs?: string[]) => verifyNoImplementWork({ ...ask, prRefs }, before, T0, read);
   await expect(check()).resolves.toBeUndefined();
   branch = `${sha}\trefs/heads/work/B-166-wip`;
   await expect(check()).rejects.toThrow('mapped remote work branch exists in org/sibling');
@@ -81,8 +81,8 @@ it('S-BTN-309 / B-442: dependency waits ignore large unrelated history but need 
     if (args[0] === 'remote') return args.length === 1 ? 'origin' : 'https://github.com/org/home.git';
     return args[0] === 'rev-parse' ? sha : '';
   };
-  const before = dependencyGitState(ask.checkout, read);
-  const check = () => verifyNoDependencyWork(ask, before, T0, read);
+  const before = handoffGitState(ask.checkout, read);
+  const check = () => verifyNoImplementWork(ask, before, T0, read);
   await expect(check()).resolves.toBeUndefined();
   expect(pages).toEqual([1, 2]);
   mapped = true;
@@ -106,7 +106,7 @@ it('B-580: a dependency verdict reads a forge list whose update order is not str
     if (args[0] === 'remote') return args.length === 1 ? 'origin' : 'https://github.com/org/home.git';
     return args[0] === 'rev-parse' ? sha : '';
   };
-  await expect(verifyNoDependencyWork(ask, dependencyGitState(ask.checkout, read), T0, read)).resolves.toBeUndefined();
+  await expect(verifyNoImplementWork(ask, handoffGitState(ask.checkout, read), T0, read)).resolves.toBeUndefined();
 });
 
 it('S-BTN-309 / B-421: a reserved ticket-only proposal does not prevent dependency suspension', async () => {
@@ -120,7 +120,7 @@ it('S-BTN-309 / B-421: a reserved ticket-only proposal does not prevent dependen
     if (args[0] === 'remote') return args.length === 1 ? 'origin' : 'https://github.com/org/home.git';
     return args[0] === 'rev-parse' ? sha : '';
   };
-  await expect(verifyNoDependencyWork(ask, dependencyGitState(ask.checkout, read), T0, read)).resolves.toBeUndefined();
+  await expect(verifyNoImplementWork(ask, handoffGitState(ask.checkout, read), T0, read)).resolves.toBeUndefined();
   expect(run([ticket('B-166')], [pr({ number: 42, head })])['B-166']).toMatchObject({ station: 'filed', next_leg: 'implement' });
 });
 

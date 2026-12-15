@@ -173,10 +173,10 @@ export const owns = (ask: PrOpenAsk, home: string | null, repo: string | null, p
     { number: pr.number, head: pr.headRefName, repository: repo ?? home ?? undefined, sameRepository: pr.sameRepository === true },
     matchPatterns(ask.branchPatterns), home);
 
-export function dependencyGitState(checkout: string, run: PrExec) {
+export function handoffGitState(checkout: string, run: PrExec) {
   const git = (args: string[]) => {
     try { return run('git', args, checkout); }
-    catch (e) { throw unread(`cannot verify dependency verdict: could not read local git state (${args[0]})`, e); }
+    catch (e) { throw unread(`cannot verify implement hand-off: could not read local git state (${args[0]})`, e); }
   };
   return {
     origin: git(['remote']).split('\n').includes('origin') ? git(['remote', 'get-url', 'origin']) : null,
@@ -187,9 +187,10 @@ export function dependencyGitState(checkout: string, run: PrExec) {
 }
 
 /** Absence is a positive check: neither an unread repository nor a closed PR proves no work. */
-export async function verifyNoDependencyWork(ask: PrOpenAsk, before: ReturnType<typeof dependencyGitState>, startedAt: number, run: PrExec) {
-  const after = dependencyGitState(ask.checkout, run);
-  const refuse = (why: string): never => { throw new LegError('error.contract-output', `cannot accept dependency verdict: ${why}`); };
+export async function verifyNoImplementWork(ask: PrOpenAsk, before: ReturnType<typeof handoffGitState>, startedAt: number, run: PrExec, handoff: 'dependency verdict' | 'outside need proposal' = 'dependency verdict') {
+  const after = handoffGitState(ask.checkout, run);
+  const failure = `cannot accept ${handoff}`;
+  const refuse = (why: string): never => { throw new LegError('error.contract-output', `${failure}: ${why}`); };
   if (after.origin !== before.origin || after.branch !== before.branch || after.head !== before.head || after.heads !== before.heads) {
     refuse('local checkout HEAD, branch refs or origin changed');
   }
@@ -214,7 +215,7 @@ export async function verifyNoDependencyWork(ask: PrOpenAsk, before: ReturnType<
     try {
       remoteHeads = remote ? run('git', ['ls-remote', '--heads', '--', remote], ask.checkout) : '';
     } catch (e) {
-      throw unread(`cannot accept dependency verdict: could not read branches in ${label}`, e);
+      throw unread(`${failure}: could not read branches in ${label}`, e);
     }
     if (mappedRef(remoteHeads)) refuse(`a mapped remote work branch exists in ${label}`);
     if (!target) continue;
@@ -232,7 +233,7 @@ export async function verifyNoDependencyWork(ask: PrOpenAsk, before: ReturnType<
         mappedPr = prs.some((pr) => owns(ask, home, repo, pr));
       }
     } catch (e) {
-      throw unread(`cannot accept dependency verdict: could not read PRs in ${label}`, e);
+      throw unread(`${failure}: could not read PRs in ${label}`, e);
     }
     if (mappedPr) refuse(`a mapped PR exists in ${label}`);
   }
