@@ -18,7 +18,7 @@ import { queryOf, type ReadCall, type ReadCtx, type ReadRoute } from './kit';
 import type { Row } from '../ports';
 import { unpinnedSourceWarning } from '../board';
 import { compareVersions } from '../../shared/versions.mjs';
-import { awaitingSnapshotSql } from '../tickets';
+import { countAwaitingSnapshot } from '../tickets';
 
 /** `?since=` reaches back at most this far (B-201). */
 export const SYNC_SINCE_MAX_MS = 30 * 86_400_000;
@@ -97,11 +97,7 @@ export const SYNC_READS: ReadRoute[] = [
 
       // S-BTN-338: a failed read need not have posted anything. Show the latest sync
       // result alongside the tickets waiting for a fresh snapshot after their last end.
-      const syncWait = cx.sql<{ waiting_tickets: number }>(`SELECT COUNT(*) AS waiting_tickets FROM observed_queue q
-        WHERE q.repository_id = ?
-        AND ${awaitingSnapshotSql('q.ticket_id', 'q.repository_id')}
-        AND NOT EXISTS (SELECT 1 FROM claims c WHERE c.ticket_id = q.ticket_id
-          AND c.status = 'completed' AND c.confirmed_at IS NULL)`, repository)[0].waiting_tickets;
+      const syncWait = countAwaitingSnapshot(cx.sql, repository);
       const lastSync = syncWait ? cx.sql<{ at: number; failure: string | null }>(
         'SELECT at, failure FROM sync_results WHERE repository_id = ?', repository)[0] ??
         (last_post && { at: last_post.at, failure: last_post.code ?? null }) : null;
