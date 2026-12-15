@@ -22,7 +22,7 @@ export interface Condition {
   allowed?: string[];
   unblocks?: string[];
   runner_id?: number;
-  detail?: { unsupported?: string; client_version?: string | null; reason?: string; count?: number; ids?: string[]; codes?: { code: string; count: number }[]; runner?: string; runners?: number; reasons?: { end_reason: string; error_type: string | null; count: number }[] };
+  detail?: { course?: string; leg?: string; version?: number; capability?: string; depth?: number; max_queue?: number; claim?: number; unsupported?: string; client_version?: string | null; reason?: string; count?: number; ids?: string[]; codes?: { code: string; count: number }[]; runner?: string; runners?: number; reasons?: { end_reason: string; error_type: string | null; count: number }[] };
 }
 
 /** `condition.show`: the condition with its ticket's position and what waits on its ticket. */
@@ -51,18 +51,13 @@ export interface Question {
   human_only: boolean;
 }
 
-/** One row of a listing that is not a condition yet (B-57): whatever its module answers. */
-export type ListingRow = Record<string, unknown>;
-
 /** `repo.needs-you`. */
 export interface NeedsYou {
   repository: string;
   conditions: Condition[];
   questions: Question[];
   retry_decisions?: { ticket_id: string; station: string | null; opened_at: number | null }[];
-  listings: Record<string, ListingRow[]>;
   held_posts: number;
-  elsewhere: string[];
   not_built?: Record<string, string>;
   server_time?: number;
 }

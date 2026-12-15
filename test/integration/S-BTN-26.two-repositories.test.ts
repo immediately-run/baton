@@ -220,13 +220,8 @@ describe('S-BTN-26 two repositories (registry half)', () => {
     const res = await opsCall('/v1/sync/board', payload('e'.repeat(40), OPS_SHA, { ...opsBoard, registry: [{ ...runbook(2, 1), course: loop }] }));
     expect(await res.json()).toMatchObject({ ok: true, courses_refused: ['runbook'] });
     expect(await rows(`SELECT id, version FROM courses WHERE repository_id = 'ops'`)).toEqual([{ id: 'runbook', version: 1 }]);
-    const state = (await stateView()) as { needs_you: { courses_refused: { repository_id: string; course_id: string; version: number; violations: { rule: string }[] }[] } };
-    expect(state.needs_you.courses_refused).toEqual([expect.objectContaining({ repository_id: 'ops', course_id: 'runbook', version: 2 })]);
-    expect(state.needs_you.courses_refused[0].violations.map((v) => v.rule)).toContain('unbounded-cycle');
-    // A passing file clears it.
-    await opsCall('/v1/sync/board', payload('f'.repeat(39) + 'e', 'e'.repeat(40), { ...opsBoard, registry: [runbook(3, 1)] }));
-    expect(await rows(`SELECT version FROM courses WHERE repository_id = 'ops'`)).toEqual([{ version: 3 }]);
-    expect(await rows(`SELECT count(*) AS n FROM course_refusals`)).toEqual([{ n: 0 }]);
+    const state = await stateView();
+    expect(state.needs_you.conditions).toContainEqual(expect.objectContaining({ type: 'baton.course-refused', detail: { course: 'runbook', version: 2 } }));
   });
 
   it('R-BTN-69: a failing course file with none in force refuses the whole post; a ticket must name a registered course', async () => {

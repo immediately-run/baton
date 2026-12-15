@@ -9,6 +9,7 @@ const MIN = 60_000;
 
 /** The pages the fixtures stand behind, by screen id. */
 export const PAGES = {
+  'repository/board': '/repositories/docs/board',
   'repository/tickets': '/repositories/docs/tickets',
   'repository/tickets/{ticket}': '/repositories/docs/tickets/T-1',
   'repository/runners': '/repositories/docs/runners',
@@ -40,6 +41,14 @@ export function screenRoutes(text: string, url: string, actions: unknown[] = [],
   return {
     '/v1/repositories': repoList([repoRow('docs')], role),
     '/v1/actions': { actions },
+    '/v1/repositories/docs/board': {
+      running_diagnostics: {
+        adoptions: [{ ticket_id: 'docs:T-1', claim_id: 7, runner_id: 3, session_name: text, hostname: 'host-a', legacy_session: 'legacy', requested_at: now - MIN }],
+        fence_pending: [], unacknowledged_releases: [],
+      },
+    },
+    '/v1/repositories/docs/tickets?state=ready': { tickets: [] },
+    '/v1/repositories/docs/tickets?state=running': { tickets: [] },
 
     // The Tickets table: held, running, and a dropped ticket with an unconfirmed claim.
     '/v1/repositories/docs/tickets': {
@@ -101,8 +110,7 @@ export function screenRoutes(text: string, url: string, actions: unknown[] = [],
       repository: 'docs',
       conditions: [{ condition_id: 4, ticket_id: 'docs:T-1', leg: text, run_id: 'r_1', type: text, disposition: 'suspend', severity: 'high', raised_at: now - MIN, url, detail: text,
         restarts: { [text]: text }, default: null, outcome: 'open', closed_at: null, closed_how: null, resolve_url: '/repositories/docs/conditions/4', allowed: [] }],
-      questions: [], listings: { held_items: [{ ticket_id: 'docs:HELD', hold_reason: text, set_at: now - HOUR, attempts: [] }] },
-      held_posts: 0, elsewhere: [], not_built: { resolve: 'B-56' }, server_time: now,
+      questions: [], held_posts: 0, not_built: { resolve: 'B-56' }, server_time: now,
     },
     '/v1/repositories/docs/conditions/4': {
       condition_id: 4, ticket_id: 'docs:T-1', leg: text, run_id: 'r_1', type: 'interact', disposition: 'notify', severity: 'high', raised_at: now - MIN, url, detail: text,
@@ -123,9 +131,8 @@ export function screenRoutes(text: string, url: string, actions: unknown[] = [],
       dispatch: { sync_workflow: '.github/workflows/sync.yml', last_sync_dispatch_at: null, window: null, last_resync_request_at: null, last_refusal: { at: now - MIN, workflow: text, reason: text } },
       held: [{ sha: 'feedbeef0123456789abcdef0123456789abcdef', parent_sha: null, head_sha: null, ticket_count: 2, received_at: now - MIN, auto_accept_at: now + 23 * HOUR, accepted_at: null }],
       mode: { mode: 'shadow', cutover_at: null },
-      adoptions: [{ ticket_id: 'docs:T-1', session_name: text, requested_at: now - MIN }],
       discrepancies: { since: now - 7 * 24 * HOUR, by_kind: { [text]: 1 }, rows: [{ id: 1, ticket_id: 'docs:T-1', claim_id: 7, at: now - MIN, sub: text, baton: { station: text }, git: { station: 'station-a' }, observation: 7 }], truncated: false },
-      allowed: ['repo.resync', 'repo.accept-post', 'repo.cutover', 'adoption.confirm'], not_built: { wants: 'R-BTN-94', force_resync: 'R-BTN-11' }, server_time: now,
+      allowed: ['repo.resync', 'repo.accept-post', 'repo.cutover'], not_built: { wants: 'R-BTN-94', force_resync: 'R-BTN-11' }, server_time: now,
     },
     '/v1/admin/instances': { instances: [
       { name: text, repositories: ['docs'], serves: [text], state: 'unavailable', until: now + 30 * MIN, readings: [

@@ -12,7 +12,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-libra
 import { actionsFor } from '../../src/core/actions';
 import { SCREENS } from '../../src/core/screens';
 import { ConditionScreen } from '../../src/dashboard/screens/conditions/ConditionScreen';
-import { ConditionsScreen, LISTINGS } from '../../src/dashboard/screens/conditions/ConditionsScreen';
+import { ConditionsScreen } from '../../src/dashboard/screens/conditions/ConditionsScreen';
 import { conditionAddress } from '../../src/dashboard/screens/conditions/ConditionRedirect';
 import { kindOf } from '../../src/dashboard/screens/conditions/kit';
 import type { Condition, NeedsYou, Question } from '../../src/dashboard/screens/conditions/types';
@@ -37,7 +37,7 @@ const question = (over: Partial<Question> = {}): Question => ({
   answerable: false, why: 'an administrator’s session answers no person leg', human_only: false, ...over,
 });
 const needs = (over: Partial<NeedsYou> = {}): NeedsYou => ({
-  repository: 'docs', conditions: [], questions: [], listings: {}, held_posts: 0, elsewhere: ['keys', 'capacity'], server_time: NOW, ...over,
+  repository: 'docs', conditions: [], questions: [], held_posts: 0, server_time: NOW, ...over,
 });
 const props = (screen: typeof LIST, params: Record<string, string>): ScreenProps => ({ screen, params, repository: repoRow('docs'), repos, role: 'administrator' });
 const renderList = (answer: NeedsYou, extra: Record<string, object> = {}, acts: Action[] = actions) => {
@@ -68,7 +68,7 @@ describe('the Conditions list (B-219 item 1)', () => {
     expect(first.getByRole('link', { name: 'docs:A' }).getAttribute('href')).toBe('/repositories/docs/tickets/A');
     expect(first.getByRole('link', { name: 'Resolve page' }).getAttribute('href')).toBe('/repositories/docs/conditions/3');
     expect(first.getByText('critical')).toBeDefined();
-    expect(screen.getByText(/whole instance/).textContent).toContain('keys, capacity');
+    expect(screen.queryByText(/whole instance/)).toBeNull();
   });
 
   it('S-BTN-338: opens the arena report from its advisory and shows age, counts and runners', async () => {
@@ -133,37 +133,14 @@ describe('the Conditions list (B-219 item 1)', () => {
     expect(asked.querySelector('a.ext')).toBeNull();
   });
 
-  it('draws the listings that are not conditions yet under their names, and a hostile value as text', async () => {
-    renderList(needs({
-      conditions: [condition(1, { ticket_id: HOSTILE, type: HOSTILE, leg: HOSTILE, restarts: { [HOSTILE]: HOSTILE } })],
-      questions: [question({ title: HOSTILE, asks: HOSTILE, options: [{ id: HOSTILE, reached: 'x', action: HOSTILE }], why: HOSTILE })],
-      listings: {
-        held_items: [{ ticket_id: 'docs:H', hold_reason: HOSTILE, set_at: NOW - 3_600_000, attempts: [] }],
-        unconfirmed: [{ id: 7, ticket_id: 'docs:U', runner_id: 2, ended_at: NOW - 120_000, end_reason: 'done' }],
-        adoptions: [{ ticket_id: 'docs:L', session_name: 's-1', requested_at: NOW - 1000 }],
-        // S-BTN-56: sync wants and dispatch problems are visible on Conditions.
-        sync_late: [{ repository_id: 'docs', kind: 'baton.sync-late', wanted_at: NOW - 3_600_000 }],
-        forge_secret_missing: [{ repository_id: 'docs', kind: 'baton.forge-secret-missing', use: 'dispatch' }],
-        sync_control_changes: [{ at: NOW, changes: [{ path: HOSTILE, pusher: 'worker', commit: 'abc' }] }],
-        something_new: [{ a: 1 }],
-      },
-      held_posts: 2,
-    }));
-    await screen.findByRole('heading', { name: 'Also waiting' });
+  it('draws condition details as text and leaves legacy sections out', async () => {
+    renderList(needs({ conditions: [condition(1, { type: 'baton.queue-over', detail: { course: HOSTILE, leg: 'fix', depth: 3, max_queue: 2 } })], held_posts: 2 }));
+    await screen.findByText('Queue over its limit');
     expect(document.querySelector('img')).toBeNull();
     expect(document.body.textContent).toContain(HOSTILE);
-    const also = screen.getByRole('heading', { name: 'Also waiting' }).closest('section')!;
-    const names = [...also.querySelectorAll('.needs-kind')].map((k) => k.textContent);
-    expect(names).toEqual(['◆Unconfirmed', '‖Held', '▲Sync late', '▲Forge secret missing', '▲Control paths changed or unverified', '▲Adoption asked for']);
-    expect(within(also as HTMLElement).getByRole('link', { name: 'docs:H' }).getAttribute('href')).toBe('/repositories/docs/tickets/H');
-    expect(within(also as HTMLElement).getByRole('link', { name: 'Sync' }).getAttribute('href')).toBe('/repositories/docs/sync');
-    // A listing this page has no name for is named as the read names it, never dropped.
-    expect(also.textContent).toContain('something_new (1)');
+    expect(document.body.textContent).toContain('3 queued, limit 2');
+    expect(screen.queryByRole('heading', { name: 'Also waiting' })).toBeNull();
     expect(screen.getByRole('link', { name: /2 held on Sync/ }).getAttribute('href')).toBe('/repositories/docs/sync');
-    // Every listing the page names is one the read can serve.
-    expect(LISTINGS.map((l) => l.key).sort()).toEqual(['adoptions', 'awaiting_sync', 'bars_mismatch', 'course_changed', 'courses_refused', 'fence_pending',
-      'forge_secret_missing', 'held_items', 'no_owner_channel', 'policy', 'pool_unclaimed', 'scope', 'stale_skills', 'sync_control_changes', 'sync_lapses', 'sync_late',
-      'unacknowledged_releases', 'unconfirmed', 'unsigned_control']);
   });
 
   it('?type= and ?ticket= filter and stay in the URL; ?open=0 reads the whole list', async () => {
@@ -191,7 +168,7 @@ describe('the Conditions list (B-219 item 1)', () => {
   it('says so when nothing waits', async () => {
     renderList(needs());
     expect(await screen.findByText('Nothing needs you right now.')).toBeDefined();
-    expect(screen.getByText('Nothing else is waiting.')).toBeDefined();
+    expect(screen.queryByRole('heading', { name: 'Also waiting' })).toBeNull();
   });
 
   it('counts a retry condition once and leaves the batch controls outside the filtered list', async () => {

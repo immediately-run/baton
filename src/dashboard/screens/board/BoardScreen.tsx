@@ -6,14 +6,15 @@
 // condition a leg waits on, as the read says them. Above Ready, `GET …/board`'s
 // The capabilities the read names as granted. No control
 // (a ticket's are on its page), no order and no state computed here. Rows are cards at 375 px.
+import { Controls } from '../../app/controls/Controls';
 import { useState, type ReactNode } from 'react';
 import { ReadGate } from '../../app/Refusal';
 import { Link, pathOrNull } from '../../app/router';
 import { span } from '../../lib/format';
 import { ExtLink } from '../../lib/links';
 import { useRead } from '../../lib/reads';
-import { Text } from '../../lib/Text';
-import { Empty, ErrorNote, Loading, PageHeader, Section, StatusMark, useClock } from '../../lib/ui';
+import { Text, textOf } from '../../lib/Text';
+import { Empty, ErrorNote, Loading, PageHeader, RelTime, Section, StatusMark, useClock } from '../../lib/ui';
 import type { ScreenProps } from '../contract';
 import { Chips, LeaseBar, OfferRunnerPicker, RunnerLink, TicketLink, offerViewLabel, readyRefusal, useTicketPages, type Pages } from '../tickets/parts';
 import type { BoardAnswer, TicketRow, TicketsAnswer } from '../tickets/types';
@@ -104,6 +105,7 @@ export function BoardScreen({ params }: ScreenProps) {
   const ready = useTicketPages(`${base}/tickets?state=ready${runner ? `&offer_runner=${encodeURIComponent(runner)}` : ''}`, true);
   const running = useTicketPages(`${base}/tickets?state=running`, true);
   const granted = board.data?.granted_capabilities;
+  const adoptions = board.data?.running_diagnostics?.adoptions ?? null;
   return (
     <>
       <PageHeader title="Board" sub="The repository as it stands: what is running, and what is ready, in Baton’s order." />
@@ -135,6 +137,42 @@ export function BoardScreen({ params }: ScreenProps) {
           ))}
         </Gate>
         {running.loading ? <Loading what="more claims" /> : null}
+        {board.data?.running_diagnostics?.fence_pending.length ? <ul aria-label="Pending fences">
+          {board.data.running_diagnostics.fence_pending.map((f) => <li key={f.id}>
+            <TicketLink id={f.ticket_id} repository={repo} />: fence pending on <Text value={f.hostname} />
+            {f.fence_deadline != null ? <> · reap deadline <RelTime at={f.fence_deadline} /></> : null}
+          </li>)}
+        </ul> : null}
+        {board.data?.running_diagnostics?.unacknowledged_releases.length ? <ul aria-label="Unacknowledged releases">
+          {board.data.running_diagnostics.unacknowledged_releases.map((r) => <li key={r.id}>
+            <TicketLink id={r.ticket_id} repository={repo} />: release not acknowledged by runner <Text value={r.to_runner_id} /> · sent <RelTime at={r.sent_at} />
+            {r.reap_deadline != null ? <> · reap deadline <RelTime at={r.reap_deadline} /></> : null}
+          </li>)}
+        </ul> : null}
+      {adoptions !== null ? (
+        <Section title="Adoptions" count={adoptions.length} tone={adoptions.length ? 'warn' : 'mut'} hint="A session asks to take over a claim made in git.">
+          {adoptions.length === 0 ? <Empty>No adoption is asked for.</Empty> : (
+            <ul className="needs-list">
+              {adoptions.map((a, i) => (
+                <li className="needs-row" key={`${textOf(a.ticket_id)} ${i}`}>
+                  <span className="needs-kind tone-warn"><span className="needs-glyph" aria-hidden="true">▲</span><span>Adoption asked for</span></span>
+                  <div className="needs-main">
+                    <div className="needs-title"><TicketLink id={a.ticket_id} repository={repo} /></div>
+                    <div className="needs-detail">
+                      <span>by <Text mono value={a.session_name} /> on <Text mono value={a.hostname} /> (runner <Text mono value={a.runner_id} />)</span>
+                      <span>holding it now: <Text mono value={a.legacy_session} /></span>
+                      <span>asked <RelTime at={a.requested_at} /></span>
+                    </div>
+                  </div>
+                  <div className="needs-act">
+                    <Controls view="repository/board" allowed={['adoption.confirm']} target={{ ticket: textOf(a.ticket_id), runner: textOf(a.session_name), claim: textOf(a.claim_id) }} label="Adoption" />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Section>
+      ) : null}
       </Section>
       {board.data?.host_flaky ? <HostFlaky report={board.data.host_flaky} repository={repo} /> : null}
       <Section title="Granted capabilities" hint="As the board read names them for its caller">

@@ -1,17 +1,15 @@
 // Strip.tsx — the overview strip (B-208 item 2), drawn by the shell on every repository screen
 // from the screen's `repo.list` row and from nothing else: "running now n · ready n · needs you
 // n", each a link to Board, Tickets and Conditions; the head's short sha and its age; a SHADOW
-// mark where the repository is not cut over. No control,
-// no second read. The third count is labelled "conditions" until B-57 lands: it counts open
-// conditions only (B-204), and the label says what the number is.
+// mark where the repository is not cut over. No control, no second read.
 import { shortSha } from '../lib/format';
 import { Text } from '../lib/Text';
 import type { RepoRow } from '../lib/types';
 import { Badge, RelTime } from '../lib/ui';
 import { Link, pathOrNull } from './router';
 
-/** The third count's label (B-204, B-208): "needs you" once B-57 counts queued person legs too. */
-export const NEEDS_LABEL = 'conditions';
+/** Open conditions and queued person questions (B-57). */
+export const NEEDS_LABEL = 'needs you';
 
 const num = (n: unknown): number | null => (typeof n === 'number' && Number.isFinite(n) ? n : null);
 

@@ -94,6 +94,7 @@ import dropPolicyPins from './0188_drop_policy_pins.sql';
 import runnerProtocol from './0189_runner_protocol.sql';
 import arenaCapabilityTypes from './0190_arena_capability_types.sql';
 import batonPositions from './0194_baton_positions.sql';
+import listingConditions from './0198_listing_conditions.sql';
 import pendingAnswerRef from './0203_pending_answer_ref.sql';
 import coordinatedClosure from './0192_coordinated_closure.sql';
 import retiredPolicyPurge from './0193_retired_policy_purge.sql';
@@ -392,6 +393,7 @@ export const MIGRATIONS: Migration[] = [
   } },
   // Owner-state import compares MAX(id); the retry JSON format needs its own schema version.
   { id: 195, sql: retryBackoff },
+  { id: 198, sql: listingConditions },
   { id: 199, sql: policyProjection },
   // R-BTN-372, R-BTN-188: the moment writer `session` began. A policy version stored before it
   // admits `session` for `std:arrival@1` where it admits `sync` (as one stored before

@@ -23,11 +23,13 @@ import { Text, textOf } from '../../lib/Text';
 import type { RepoRow } from '../../lib/types';
 import { Badge, Band, Empty, KeyValues, Mono, NotBuiltNote, PageHeader, RelTime, Section, StatusMark, Tabs, UtcTime, useClock } from '../../lib/ui';
 import type { ScreenProps } from '../contract';
-import { CardTable, queryOf, TicketLink, withQuery } from '../conditions/kit';
+import { CardTable, queryOf, withQuery } from '../conditions/kit';
 
 /** `repo.sync` (B-201). Every field is a read's value, untrusted beyond its shape. */
 export interface SyncView {
   repository: string;
+  diagnostics?: Record<string, Record<string, unknown>[]>;
+  scope_findings?: { id: number; target: string; detail: { pusher?: string }; updated_at: number }[];
   sync_client?: { version: string | null; recommended: string; behind: boolean; missing_evidence: boolean };
   head: { sha: string; parent_sha: string | null; received_at: number | null; ticket_count: number | null; observation: number; source: { kind: string; versions: string | null } | null } | null;
   observation: { last: number; last_handed_out: number; outstanding: { number: number; handed_out_at: number; age_s: number; void: boolean } | null };
@@ -99,6 +101,21 @@ function Held({ value, struck }: { value: unknown; struck?: boolean }) {
   return <span className={struck ? 'had' : undefined}><Text value={value} /></span>;
 }
 
+function ControlChanges({ changes }: { changes: unknown }) {
+  if (!Array.isArray(changes) || !changes.length) return null;
+  return <ul>{changes.map((entry: unknown, i) => {
+    if (!entry || typeof entry !== 'object') return null;
+    const change = entry as Record<string, unknown>;
+    const commits: unknown[] = Array.isArray(change.commits) ? change.commits : [change.commit];
+    return <li key={i}>
+      <Text mono value={change.path} />
+      {typeof change.pusher === 'string' ? <> · pusher: <Text mono value={change.pusher} /></> : null}
+      {commits.filter((sha) => typeof sha === 'string').map((sha, j) =>
+        <span key={j}> · commit: <Text mono value={sha} /></span>)}
+    </li>;
+  })}</ul>;
+}
+
 const only = (allowed: unknown, id: string): string[] => (Array.isArray(allowed) && allowed.includes(id) ? [id] : []);
 
 function Body({ data, repository, row, window, onWindow }: { data: SyncView; repository: string; row: RepoRow | null; window: string; onWindow: (w: string) => void }) {
@@ -107,7 +124,6 @@ function Body({ data, repository, row, window, onWindow }: { data: SyncView; rep
   const out = data.observation?.outstanding ?? null;
   const late = out !== null && (out.void === true || out.age_s >= OUTSTANDING_MARK_S);
   const held = Array.isArray(data.held) ? data.held : [];
-  const adoptions = Array.isArray(data.adoptions) ? data.adoptions : null;
   const disc = data.discrepancies ?? { since: 0, by_kind: {}, rows: [], truncated: false };
   const rows = Array.isArray(disc.rows) ? disc.rows : [];
   const kinds = Object.entries(disc.by_kind ?? {});
@@ -126,6 +142,23 @@ function Body({ data, repository, row, window, onWindow }: { data: SyncView; rep
         </div>
       </Band>
 
+      {data.diagnostics && Object.values(data.diagnostics).some((rows) => rows.length) ? <Section title="Sync diagnostics">
+        <ul>{Object.entries(data.diagnostics).filter(([, rows]) => rows.length).map(([kind, rows]) => <li key={kind}>
+          <Text value={kind.replace(/_/g, ' ')} />: {rows.length}
+          <ul>{rows.map((entry, i) => <li key={i}>
+            {['use', 'issuer', 'lapses', 'sha', 'head_sha', 'from', 'unrecorded', 'waiting_tickets', 'failure'].map((field) => entry[field] == null ? null :
+              <span key={field}> <Text value={field.replace(/_/g, ' ')} />: <Text mono value={entry[field]} /></span>)}
+            {typeof (entry.at ?? entry.wanted_at ?? entry.last_sync_at) === 'number' ? <> · <RelTime at={entry.at ?? entry.wanted_at ?? entry.last_sync_at} /></> : null}
+            {kind === 'unsigned_control' || kind === 'sync_control_changes' ? <ControlChanges changes={entry.changes} /> : null}
+          </li>)}</ul>
+        </li>)}</ul>
+      </Section> : null}
+      {data.scope_findings?.length ? <Section title="Unclaimed writes" hint="Pushes by a configured runner account that no open claim covered.">
+        <ul>{data.scope_findings.map((finding) => <li key={finding.id}>
+          <Text mono value={finding.target} /> · pusher: <Text mono value={finding.detail.pusher} /> · <RelTime at={finding.updated_at} />
+          <Controls view="repository/sync" target={{ repository, finding: finding.id }} allowed={['scope.resolve']} label={`Scope finding ${finding.id}`} />
+        </li>)}</ul>
+      </Section> : null}
       <Section title="Head">
         <div className="sync-line">
           <span className="sync-grow">
@@ -213,30 +246,6 @@ function Body({ data, repository, row, window, onWindow }: { data: SyncView; rep
         )}
       </Section>
 
-      {adoptions !== null ? (
-        <Section title="Adoptions" count={adoptions.length} tone={adoptions.length ? 'warn' : 'mut'} hint="A session asks to take over a claim made in git.">
-          {adoptions.length === 0 ? <Empty>No adoption is asked for.</Empty> : (
-            <ul className="needs-list">
-              {adoptions.map((a, i) => (
-                <li className="needs-row" key={`${textOf(a.ticket_id)} ${i}`}>
-                  <span className="needs-kind tone-warn"><span className="needs-glyph" aria-hidden="true">▲</span><span>Adoption asked for</span></span>
-                  <div className="needs-main">
-                    <div className="needs-title"><TicketLink id={a.ticket_id} repository={repository} /></div>
-                    <div className="needs-detail">
-                      <span>by <Text mono value={a.session_name} /> on <Text mono value={a.hostname} /> (runner <Text mono value={a.runner_id} />)</span>
-                      <span>holding it now: <Text mono value={a.legacy_session} /></span>
-                      <span>asked <RelTime at={a.requested_at} /></span>
-                    </div>
-                  </div>
-                  <div className="needs-act">
-                    <Controls view="repository/sync" allowed={only(data.allowed, 'adoption.confirm')} target={{ ticket: textOf(a.ticket_id), runner: textOf(a.session_name), claim: textOf(a.claim_id) }} label="Adoption" />
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Section>
-      ) : null}
 
       <Section title="Discrepancies" count={rows.length} tone={rows.length ? 'warn' : 'mut'} hint="Where git overruled Baton.">
         <Tabs

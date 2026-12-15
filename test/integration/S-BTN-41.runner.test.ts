@@ -193,7 +193,7 @@ describe('S-BTN-41 the runner', () => {
     expect(await rows('SELECT station, path_len, next_leg, next_source FROM ticket_stations WHERE ticket_id = ?', 'docs:T-1')).toEqual([
       { station: 'checked', path_len: 2, next_leg: 'decide', next_source: 'baton' },
     ]);
-    expect(await withCore((core) => core.questions.needsYou('docs'))).toEqual([
+    expect(await withCore((core) => core.questions.queuedQuestions('docs'))).toEqual([
       expect.objectContaining({ ticket_id: 'docs:T-1', leg: 'decide', text: { question: 'what next?' } }),
     ]);
     expect(await rows('SELECT leg, to_station, evidence FROM claim_legs')).toEqual([
