@@ -6807,3 +6807,19 @@ session's commands since 00:00 with this log and with GitHub.
   - Condition 1909 answered `retry` so the ticket closes.
   - `land.sh` still ran the removed `model:links` script; it is dropped from the script.
 - **Autonomous handling:** the merge leg could accept a `prs:` change that only lists the ticket's own PR.
+
+## 2026-12-15 12:15 — the owner's recommendations taken: B-626, B-627, B-45, #925
+
+- **Host:** bering
+- **Tickets:** B-587 (#834), B-514 (#703), B-45; new B-626, B-627 (#925)
+- **Why it was needed:** the owner took the supervisor's recommendation on each open question ("All take your recommendations on each").
+- **Resolution:**
+  - Added to #925:
+    - **B-626:** B-587's should-fix follow-up, the spec history entry for R-BTN-120 and R-BTN-163.
+    - **B-627:** the adjudicate stub bug that holds B-514.
+    - **B-45:** now depends on B-423.
+  - Merged main into #925; `check:static` and `tickets check` pass.
+  - Replied on #834's should-fix thread naming B-626, so B-587's merge leg has nothing to file. Noted B-627 on #703.
+  - The "Baton scope creep" session lands #925 once its test is green.
+  - B-514 (1920) and B-45 (1922) stay held until B-627 and B-423 are done.
+- **Autonomous handling:** none; owner decisions.
