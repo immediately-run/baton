@@ -3,7 +3,7 @@ title: "B-43 — Courses are what their sources name; the CLI ships none (R-BTN-
 id: B-43
 project: baton
 status: available
-updated: 2026-12-08
+updated: 2026-12-15
 repos:
   - baton
 tags:
@@ -14,7 +14,7 @@ topics:
 owns: {}
 prs: []
 depends_on:
-  - B-42
+  - B-614
 ---
 
 **Brief:** the owner, 2026-10-19: "course files should be loaded from .baton. Any other files
@@ -28,7 +28,7 @@ still carries" (B-33's source form and the `pr` course). It amended [R-BTN-5](..
 -72, -74, -96, -97, -98, -104, -105, -124, -131, -133 and [§4.3](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-3); [§15](../spec/BATON_SPEC/15-verification.md#sec-15) [S-BTN-110](../spec/BATON_SPEC/15-verification.md#scenarios), [G-BTN-129](../spec/BATON_SPEC/15-verification.md#gates). This
 ticket builds it. The owner's ruling in it is settled: a
 source's code runs with the sync job's full environment, stated plainly, not sandboxed.
-**Depends on:** B-42 (trees, wrapper, leg module, `runner:` capability), and the CLI's first
+**Depends on:** B-614 (trees, wrapper, leg module, `runner:` capability), and the CLI's first
 npm release (PR 58 makes the package public; the publish workflow still has to exist), because
 the sync workflow pins `npx --yes @immediately-run/baton@<version>`.
 
@@ -112,3 +112,5 @@ _(2026-12-06: rules re-read: R-BTN-108)_
 _(2026-12-08: the owner's ruling 1 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), A3): the suspend wait (R-BTN-162) and the handler courses retire, and B-58, B-59 and B-66 are superseded by B-564, so `ask`, `deliver` and `announce` leave item 1's list.)_
 
 _(2026-12-08: rules re-read: R-BTN-161)_
+
+_(2026-12-15: depends on B-614 in place of B-42, which B-614 re-files at the owner's word (B-42 is superseded). Where this ticket names B-42's trees and digests, read B-614's.)_

@@ -1,0 +1,104 @@
+---
+id: B-614
+status: available
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: "B-614 — Legs run in a checkout of their commit: TypeScript or JavaScript with Node's own resolution (R-BTN-133)"
+depends_on: [B-606]
+project: baton
+repos: [baton]
+description: "B-42 re-filed fresh after PR 349 closed unmerged. Build what BATON_SPEC §8.4 (R-BTN-133) and its proposal leave unbuilt: each leg runs from a verified read-only worktree at its commit, with its lockfile's dependencies installed under the claim's fence; scripts may be mjs, js, cjs, mts, ts or cts; the test kit resolves as Node does. S-BTN-109, G-BTN-128."
+---
+
+**Brief:** the owner, 2026-12-15, through the supervising Claude Code session: close [#349](https://github.com/immediately-run/baton/pull/349) unmerged and restart B-42. Baton cannot restart a ticket from its course's start once its PR is closed, so B-42 is re-filed fresh under this id, starting at `filed`, as B-465 was re-filed as B-599 on 2026-12-13. B-42's own brief follows.
+
+The owner, 2026-10-19: "a user's legs should be typescript, mjs or regular non-module js. Node should perform module resolution (dependencies should be declared in the repo's package.json)", then "please make the spec amendment, this is important". The owner's two rulings in that amendment stand: install roots are only the course directory and `.baton/`, never the repository root. [#349](https://github.com/immediately-run/baton/pull/349) built a first form of B-42. It was closed unmerged on 2026-12-15, 3 weeks behind `main` and conflicting in 11 runner files.
+
+**Spec:** [BATON_SPEC §8.4](../spec/BATON_SPEC/08-runners.md#sec-8-4) ([R-BTN-133](../spec/BATON_SPEC/08-runners.md#sec-8-4): the wrapper and the `runner` capability type are built; leg trees, TypeScript scripts and the leg module are not), designed in [part 8 of the executors proposal](../spec/proposals/checks-and-executors.md#8-leg-trees-r-btn-133-proposed); [R-BTN-143](../spec/BATON_SPEC/08-runners.md#sec-8-4) (runs before any preparation); [§5.7](../spec/BATON_SPEC/05-courses.md#sec-5-7) (the test kit); [§6.6](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6) rule 4 (`runner:` counts once declared); [§15](../spec/BATON_SPEC/15-verification.md#sec-15) ([S-BTN-109](../spec/BATON_SPEC/15-verification.md#scenarios), [G-BTN-128](../spec/BATON_SPEC/15-verification.md#gates)).
+
+**Depends on:** B-606.
+
+**Related:** B-606 builds R-BTN-143's ancestry check for `baton runner start` (S-BTN-118, G-BTN-138); B-42's first item built that check itself if no other ticket had, and B-606 now owns it, so this ticket waits for it and never builds a second one. B-46 keeps the `baton.off-branch` condition. B-353 is the other builder R-BTN-133's status names (a selector's `select` call). B-43 (courses from sources) and B-70 wait on this ticket.
+
+**Not needed:** B-299 — Baton closed it at `merged` with its spec PR, #339; its code phase, R-BTN-143's check, is B-606, which this ticket depends on.
+
+**Not needed:** B-46 — it keeps the `baton.off-branch` condition, which this builds without.
+
+**Not needed:** B-57 — it keeps the off-branch sync want, which this builds without.
+
+**Not needed:** B-353 — it builds the selector's `select` call; this ticket loads whatever calls exist from the trees, and whichever of the two lands second loads `select` from them.
+
+**Not needed:** B-352 — leg selection in core; nothing here reads or changes it.
+
+**Not needed:** B-9 — preparation stops with the runner's stop sequence as it stands; B-9's full R-BTN-119 sequence covers preparation's children once it lands.
+
+**Not needed:** B-43 — it waits on this ticket; this ticket reads R-BTN-134's `imports` as the spec states them.
+
+### Requires
+
+None: a checkout and a terminal. #349's tests installed from a loopback npm tarball, so no registry is needed.
+
+### Why
+
+Today `loadCourse` (`src/runner/home.ts`) copies each `legs/<leg>.mjs` of a course in `.baton/` out of the snapshot into a scratch directory (`baton-legs-…`). A sourced course is written as a verified, read-only tree (`writeCourseTree`), also `.mjs` only. Either way a script can import only Node built-ins and `@immediately-run/baton/leg`, which the wrapper maps to its own client. A course written in TypeScript, or one that needs a library, cannot be expressed.
+
+### What is built already
+
+Read on `main` at 5419f83eb (2026-12-15). B-42's text predates most of it.
+
+- **The wrapper** `src/runner/legProcess.mjs` (B-184): `node legProcess.mjs <call> <script>`, the arguments as a JSON array on stdin's first line, the outcome on stdout's last line, run by the executor. `close` and `handoff` are bounded at 120 s (`src/runner/claimRun.ts`). It maps only `@immediately-run/baton/leg`, through `module.register`, and refuses no other resolution; nothing in `src/runner/` clears `NODE_OPTIONS` or `NODE_PATH`.
+- **The `runner` capability type** in core: `runner:` counts as granted (`src/core/claims.ts`, `blocks.ts`, `gates.ts`), a course may not define the type (`capabilityTypes.ts`), and an executor's `provides` may not name one (S-BTN-64's test). No runner or sidecar declares `runner:leg-trees`. `runner:session` and `runner:baton-legs` are retired.
+- **The leg module:** `package.json` exports `./leg` as `dist/legClient.mjs`: `LegError` (brand `Symbol.for('@immediately-run/baton.LegError')`), `legErrorType`, `raise` and `callChannel`. `ctx.raise` is built (B-55). None of the proposal's `writeMarker`, `commentOnPr`, `yieldContext`, `nextFire`, `writeSuccessor`, `NOT_BEFORE_HORIZON_DAYS` or `CLI_VERSION` exists anywhere in `src/`.
+- **Elsewhere:** `engines` is `>=22.13`. The test kit (`baton course test`, `src/local/testCourse.ts`) imports a leg's `.mjs` script in its own process. A repository override is copied to a `baton-override-…` temporary directory and imported from there (`src/defaults/stub-runtime.ts`). `ensureSha` (`home.ts`) checks only that a commit exists (R-BTN-34); of the runner's commands, only `baton leg replay` checks R-BTN-143's ancestry (`src/runner/replay.ts`).
+
+### What to build
+
+1. **The spec first, then the move.** Before building, settle in this ticket's PR, by amending part 8 of the proposal and asking the owner where a choice changes the stated design:
+   - the leg module's export list against what exists, and the brand string (the proposal says `Symbol.for('baton.LegError')`);
+   - whether the install keeps plain `npm ci`, which runs dependencies' lifecycle scripts in the install session (#349 added `--ignore-scripts` and staged only the manifest and lockfile; its review held that a contract change);
+   - which executors may declare `runner:leg-trees` (#349: only `builtin`, since a `pinned` executor does not promise that install and leg sessions share the tree's paths), and how an interactive session's sidecar and a check-runner prepare trees (review round 3's S-6);
+   - how the sourced standard courses, which declare no `runner:leg-trees`, migrate before kit and sync require it of every sourced course.
+
+   When built, move part 8's text into §8.4 as the convention says (`docs/context/spec-writing.mdx`, *Proposals*), and update S-BTN-109's own file and G-BTN-128.
+2. **Leg trees,** as part 8 states: sparse, non-cone, detached worktrees keyed by (repository, commit, path) under `<git dir>/baton/trees/`, each with its `.ready` stamp; the stop file `<git dir>/baton/package.json`; `-c core.hooksPath=/dev/null -c core.fsmonitor=false` on every git call; verified on every reuse (stamp, ancestry, `git status --porcelain --ignored=matching --untracked-files=all`), refusing symlink escapes and submodules; three trees kept per repository.
+3. **Install and the dependency cache:** npm only, `npm ci --omit=dev --no-audit --no-fund` at the course directory and `.baton/`, each only when it declares dependencies; a pnpm or yarn lockfile, a missing lockfile, `workspaces` and a `file:` directory refused; the cache keyed by part 8's digest, made read-only, stamped, re-checked before each leg and collected with the last tree that links it; `EUSAGE` is `spec`, `ENOSPC` `capability`, anything else `transient`.
+4. **Preparation under the fence:** every step, course and graph reads included, is an asynchronous child in its own process group (no synchronous `git` in the path, as `readAt` and `loadCourse` use today), stopped by R-BTN-119's sequence and bounded by `--prepare-timeout` (default 15 minutes). A claim stopped in preparation gets no `close` and no `handoff`.
+5. **Scripts load from the trees:** every call the wrapper makes (`run`, `close`, `handoff`, a ticket source's `read` and `describe`, `tickets`, `stations`, `rank`, `select`) and replay load the script from its verified tree, never a scratch copy; cwd `ctx.checkout` for leg calls and the whole-commit tree for `tickets`, `stations` and `rank`; `NODE_OPTIONS` and `NODE_PATH` cleared; a `module.registerHooks` resolve hook refuses anything outside the trees, their digests and R-BTN-134's `imports`; extensions `mjs`, `js`, `cjs`, `mts`, `ts` and `cts`, with two scripts for one leg refused; Node < 22.18 refused, `engines` `>=22.18`; the leg module shipped with real implementations in both a checkout and `dist/`; overrides loaded from the verified tree, the standard stubs regenerated to match.
+6. **`runner:leg-trees` declared, and the kit and sync check it:** the runner declares it from its own code where item 1 allows, an interactive sidecar too; the kit and the sync refuse unknown `runner:` values and a leg that needs `runner:leg-trees` and does not require it; the test kit installs with the runner's command into its own cache and resolves through the same wrapper and hook.
+
+### Lessons from #349
+
+Its review and hand-off comments, re-checked against `main`:
+
+- **Keep the PR small enough to land.** Review found ten blocking gaps across install semantics, the leg module, sourced courses, the whole-commit calls and capability declaration, and the branch then aged out (680 commits behind with 14 conflicting files by 2026-11-29). Split by item 1's answers before building, rather than one PR for all of it.
+- **The gate's wedge is gone.** Its fix legs pushed nothing four times because `check:spec` required removing S-BTN-109 and S-BTN-118 from the shared `spec/scenarios-pending.json` and regenerating `spec/BATON_SPEC.md`, and they read both as files they could not write (the 2026-11-29 13:14 entry in `docs/interventions.mdx`). Each pending scenario is now its own file and the index is generated, not committed: this PR deletes `spec/scenarios-pending/S-BTN-109.json` when its test covers [S-BTN-109](../spec/BATON_SPEC/15-verification.md#scenarios). [S-BTN-118](../spec/BATON_SPEC/15-verification.md#scenarios) is B-606's.
+- **Findings its later commits fixed:** run R-BTN-143's check whatever executor the runner uses; a preparation failure after an advance settles at the station and leg the advance returned; hard stop, including a second interrupt, kills the preparation children too; a dangling `node_modules` link naming a missing digest is reinstalled, not refused.
+
+### Exit criteria
+
+- [ ] S-BTN-109 has a test in `test/integration/`, and `spec/scenarios-pending/S-BTN-109.json` is deleted. The test covers every extension, Node 22.17's refusal, a foreign lockfile, a repository-root import, the digest cache's reuse and re-check, an install killed by a lost lease or a Cancel, and a runner without `runner:leg-trees` refused.
+- [ ] A course with a `.ts` leg that imports a dependency from `.baton/package.json` runs end to end under `baton runner start`, both from a checkout and from `dist/baton.mjs`.
+- [ ] A standard course's generated stub with a repository override runs end to end under the resolve hook.
+- [ ] R-BTN-133 and G-BTN-128 say what is built, part 8 of the proposal holds only what is left, and no status token names B-42.
+- [ ] `npm test` and `npm run typecheck` are green.
+
+### Trust
+
+New inputs:
+
+- A course directory's and `.baton/`'s `package.json` and lockfile. Any pusher to the default branch writes them. R-BTN-143's check runs before anything is checked out or installed, so only default-branch commits are read.
+- Packages from the npm registry, pinned by the lockfile's integrity hashes. Their code runs in the executor's install and leg sessions, never in the runner's process.
+- The trees and the dependency cache on the runner's disk, written by the runner holding the checkout's lock. Each is verified by its stamp before every use, and a failing one is remade.
+
+### Invariants
+
+- [R-BTN-133](../spec/BATON_SPEC/08-runners.md#sec-8-4): no repository code loads in the runner's process, and the repository root is never an install root.
+- [R-BTN-143](../spec/BATON_SPEC/08-runners.md#sec-8-4): a commit off the default branch is never checked out or installed.
+- [G-BTN-168](../spec/BATON_SPEC/15-verification.md#gates): every call into repository code goes through the executor the host chose.
+- [R-BTN-119](../spec/BATON_SPEC/08-runners.md#sec-8-4): a stop kills the leg's process group, preparation's included.
+
+## Status
+
+_filed 2026-12-15, re-filing [B-42](B-42.mdx) (filed 2026-10-19; its first form, [#349](https://github.com/immediately-run/baton/pull/349), closed unmerged on 2026-12-15). B-42 is superseded by this ticket. B-42's carried review item R3-4 (the rollback limit) is dropped: no rule or page names it, and R-BTN-143's no-roll-back check was removed on 2026-11-02 (B-46's note)._
