@@ -32,6 +32,7 @@ import { commitsOf, markerOf, unchangedPreparations, trailersOf } from './pr-mar
 import { WAIVE_TESTS } from './course-pr';
 import { parseFrontmatter } from './tickets-markdown';
 import { checkOutsideNeed } from '../core/validate';
+import { END_DETAIL_MAX, isFreeText } from '../core/text';
 import { blockingCount, FIX_START, noPushFixAnswer, reviewFixAnswer, reviewQuestionOutput } from './review-question';
 import { preserveImplementWork } from './implement-preserve';
 import { implementDependencyAnswers, implementDependencyOutput } from './dependency-verdict';
@@ -270,8 +271,7 @@ async function handOffControlChange(root: string, { base, head, candidate, branc
   let block: string;
   try { block = courseDiffBlock(await resolvedCourseDiff(root, base, candidate)); }
   catch (error) { throw new LegError('error.blocked', `${reason} Could not resolve its course diff: ${verificationCause(error)}`); }
-  // The runner reports only the last line. Leave the full diff on the mapped PR and
-  // put its link in that line, without letting a failed publication permit a merge.
+  // The runner reports only the last line, bounded by END_DETAIL_MAX.
   if (comment) {
     let url: string;
     try {
@@ -279,7 +279,18 @@ async function handOffControlChange(root: string, { base, head, candidate, branc
     } catch (error) {
       throw new LegError('error.blocked', `${block}\n\n${reason} Could not post the course diff to the PR: ${verificationCause(error)}`);
     }
-    throw new LegError('error.blocked', `Person must land .baton/ changes. Course diff: ${url}`);
+    const summary = 'Person must land .baton/ changes. Course diff:';
+    const direct = `${summary} ${url}`;
+    if (isFreeText(direct, END_DETAIL_MAX)) throw new LegError('error.blocked', direct);
+    // Keep an intact URL if it fits alone. Otherwise the home PR and fragment
+    // identify the same comment without repeating the repository URL.
+    if (isFreeText(url, END_DETAIL_MAX)) throw new LegError('error.blocked', `${summary}\n${url}`);
+    const { pathname, hash } = new URL(url);
+    const pr = pathname.split('/').at(-1);
+    const reference = `${summary} open home PR #${pr} and append ${hash}`;
+    const detail = isFreeText(reference, END_DETAIL_MAX) ? reference
+      : `${summary} see the Resolved course diff comment for head ${head} on home PR #${pr}`;
+    throw new LegError('error.blocked', `${direct}\n${detail}`);
   }
   throw new LegError('error.blocked', `${block}\n\n${reason}`);
 }

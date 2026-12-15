@@ -87,7 +87,7 @@ Designs for this section that are not built are on the proposal page
     by the triggering event, even when the block is empty. Editing the description alone does
     not trigger the check or change its result; a rerun of the same event still reads the old
     description. The standard `create-pr` merge leg leaves a home PR changing `.baton/`
-    to a person and quotes the independently computed block in a PR comment linked in the
+    to a person and quotes the independently computed block in a PR comment referenced in the
     hand-off reason (S-BTN-439).
   - **Trust.** Naming a source adopts its code with the rights of where it runs: the station
     function in the sync job's environment, leg scripts on runners (R-BTN-133).

@@ -7,6 +7,8 @@ order: 440
 Between two commits, report an added capability and a changed review bound, but print nothing
 for equivalent resolved courses. A PR changing `.baton/` fails the description check without the
 exact computed block, even if the block is empty. The merge leg leaves the control change open
-for a person to land and quotes the difference it computed from the tested candidate.
+for a person to land and quotes the difference it computed from the tested candidate. The
+bounded claim detail preserves the complete comment URL if it fits or identifies the comment
+on the home PR without truncating the reference.
 
 **Rules:** R-BTN-134

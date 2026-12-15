@@ -1,0 +1,10 @@
+---
+title: B-611 review round 2
+description: Record the fix for comment links truncated in the human landing hand-off.
+---
+
+- Reviewed head: `d960a5d008b80f6a315417ad6a5966f59745fe72`.
+- Forge review: [PR #923, round 2](https://github.com/immediately-run/baton/pull/923#pullrequestreview-6357449082).
+- Verdict: changes; one blocking finding.
+
+1. [Long comment link was truncated](https://github.com/immediately-run/baton/pull/923#discussion_r4934500566): fixed. The merge leg preserves the complete URL when it fits, or gives the home PR number and comment anchor when it does not. S-BTN-439 exercises both paths through the runner's failure detail formatter and verifies that the merge leg posts the computed block and leaves the PR open.
