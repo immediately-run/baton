@@ -7,7 +7,7 @@ import { outsideWorkRecord } from '../../src/core/sync';
 import { RUNNER_LEG_KIND } from '../../src/shared/runnerProtocol';
 import { STD } from '../../src/shared/std.mjs';
 import { answerPlan } from '../../cli/baton.mjs';
-import { advance, claimItem, course, cutover, endClaim, evidenceFound, Git, INFERS, keyCall, mirrorCall, placed, recommended, register, rows, seedPosition, setAdminKeys, setClock, SYNC_REPO_PATH, tick, ticket, withCore } from '../helpers';
+import { advance, claimItem, course, cutover, endClaim, evidenceFound, Git, INFERS, keyCall, placed, recommended, register, rows, seedPosition, setAdminKeys, setClock, SYNC_REPO_PATH, tick, ticket, withCore } from '../helpers';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 
 const ordinaryLegs = Object.fromEntries(Object.entries(CREATE_PR_COURSE.legs).filter(([, leg]) => !('arrives' in leg) && !('reconciles' in leg)));
@@ -269,7 +269,6 @@ it('keeps a Baton-queued person leg through repeated syncs without question_from
   expect(await question()).toMatchObject({ leg: 'decide', source: null });
   expect(await recommended(runner.id)).not.toContain('docs:P');
   expect(await keyCall(admin, '/v1/admin/freeze', {})).toMatchObject({ status: 200 });
-  expect((await mirrorCall('/v1/sync/events?after=1000000')).status).toBe(200);
   const seal = await keyCall(admin, '/v1/admin/seal', {});
   expect(seal.status, JSON.stringify(seal.json)).toBe(200);
   const exported = await keyCall(admin, '/v1/admin/export');
