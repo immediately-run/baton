@@ -41,13 +41,20 @@ it('S-BTN-447: a ready v7 merge outranks implement after the course declares its
     protocol: { leg_kinds: [RUNNER_LEG_KIND], output_schemas: [createPrV7.legs.merge.outputs['merge-question'].schema] },
   })).status).toBe(200);
 
+  expect((await runner.call('/v1/runner/recommendations?all=1')).json.recommendations).toMatchObject([
+    { ticket_id: 'docs:Finish', legs: ['merge'], order: { to_end: 1, rank: 100 } },
+    { ticket_id: 'docs:Fresh', legs: ['implement'], order: { to_end: 2, rank: 1 } },
+  ]);
+
   git.registry = [course(7, 3, { id: 'create-pr', course: current })];
-  const updated = await git.post();
+  // The graph changes, but the board does not repost either ticket's placement or queue.
+  await setClock(now + 1000);
+  const updated = await git.post({ stations: {} });
   expect(updated.status, JSON.stringify(updated)).toBe(200);
   expect((await runner.call('/v1/runner/recommendations?all=1')).json.recommendations,
     JSON.stringify((await runner.call('/v1/repositories/docs/tickets/Finish')).json)).toMatchObject([
-    { ticket_id: 'docs:Finish', legs: ['merge'], order: { to_end: 1, rank: 100 } },
-    { ticket_id: 'docs:Fresh', legs: ['implement'], order: { to_end: 3, rank: 1 } },
+    { ticket_id: 'docs:Finish', legs: ['merge'], order: { to_end: 1, rank: 100, ready_since: now } },
+    { ticket_id: 'docs:Fresh', legs: ['implement'], order: { to_end: 3, rank: 1, ready_since: now } },
   ]);
   const lines: string[] = [];
   expect(await printTicketOrder(plan('tickets', ['order', '--ready']), ({ path }: { path: string }) => runner.call(path), (line: string) => { lines.push(line); return true; })).toBe(0);

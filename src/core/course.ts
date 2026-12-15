@@ -310,7 +310,7 @@ export function validateCourse(json: unknown, arena?: ParsedCapabilityTypes): Co
     if ('reported_outcomes' in l) {
       const path = `${at}.reported_outcomes`;
       if ('arrives' in l || 'reconciles' in l || 'kind' in l) add('shape', path, 'only an ordinary runner leg can declare reported outcomes');
-      for (const station of stationList(l.reported_outcomes, path, false)) {
+      for (const station of stationList(l.reported_outcomes, path, false, `must be a list of 1–${COURSE_STATIONS_MAX} station ids`)) {
         if (!to.includes(station)) add('shape', path, `"${station}" is not one of the leg's outcomes`);
       }
     }
@@ -611,9 +611,9 @@ export function validateCourse(json: unknown, arena?: ParsedCapabilityTypes): Co
 
   /** A non-empty list of station ids, each one a station, deduplicated (a repeat names the
    *  same edge). Longer than a file may have stations, it is a shape violation, and empty. */
-  function stationList(v: unknown, path: string, single: boolean): string[] {
+  function stationList(v: unknown, path: string, single: boolean, shapeMessage?: string): string[] {
     if (!Array.isArray(v) || v.length === 0 || v.length > COURSE_STATIONS_MAX || !v.every((x) => typeof x === 'string')) {
-      add('shape', path, single ? 'must name a station' : `must be a station id or a list of 1–${COURSE_STATIONS_MAX} of them`);
+      add('shape', path, shapeMessage ?? (single ? 'must name a station' : `must be a station id or a list of 1–${COURSE_STATIONS_MAX} of them`));
       return [];
     }
     for (const [i, s] of (v as string[]).entries()) {

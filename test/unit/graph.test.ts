@@ -28,7 +28,10 @@ describe('S-BTN-447: graphOf counts runner routes before falling back to the ful
     expect(validateCourse(course)).toEqual([]);
     expect(graphOf(course).toEnd.get('a')).toBe(2);
     expect(graphOf(course).legs.get('work')?.to).toEqual(['b', 'c']);
-    for (const invalid of ['b', [], ['a'], ['missing']]) {
+    expect(validateCourse(make('b'))).toEqual([expect.objectContaining({
+      path: 'legs.work.reported_outcomes', message: expect.stringMatching(/^must be a list of 1.+ station ids$/),
+    })]);
+    for (const invalid of [[], ['a'], ['missing']]) {
       expect(validateCourse(make(invalid))).toEqual([expect.objectContaining({ path: expect.stringMatching(/^legs\.work\.reported_outcomes/) })]);
     }
   });
