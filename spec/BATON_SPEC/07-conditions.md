@@ -181,7 +181,7 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
   - **A wait reaches a person through its stuck end.** A ticket that waits on another (R-BTN-370)
     is no Needs-you entry for that wait (R-BTN-120's `baton.prerequisite-*` aside): its block
     shows it blocked on its target. A ticket's **entries** here are its open conditions and its
-    queued person's legs; the read's listings (§14) neither count as entries nor carry `waiting`.
+    queued person's legs. Arena notices belong to no ticket.
     A ticket is **stuck for a reason of its own** while it has a hold (R-BTN-12, any
     `hold_reason`) or an entry other than `baton.dependents-on-hold`; such a ticket is a **stuck
     end**, and a ticket is **stuck** while it is one or waits, through a chain R-BTN-370's walk
@@ -245,7 +245,9 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
     - **Every other core condition** is a `notify` condition `baton.<sub>`, where `<sub>` is the
       reason the rule that raises it names. Every rule that raises one names it; nothing else
       lists them.
-      - It carries a `detail` of identifiers and numbers only (§12.3).
+      - It carries a `detail` of identifiers and numbers only (§12.3). Arena notices have a
+        null `ticket_id`. The upgrade backfills standing causes, with age-based capability
+        notices raised by the first eligible alarm.
       - It closes when its cause ends, including the queue-health advisory (R-BTN-79). One raised within an hour of an earlier one of the same
         `(type, ticket, ref)` closing is the same entry, its `detail` counting the raises
         (`reraised`).

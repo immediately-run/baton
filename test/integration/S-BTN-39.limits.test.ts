@@ -155,7 +155,7 @@ describe('S-BTN-39 limits agents cannot change', () => {
       { leg: 'merge', state: 'waiting', waiting_on: 'policy' },
     ]);
     const state = await wholeState();
-    expect(state.needs_you.policy).toEqual([
+    expect(state.diagnostics.policy).toEqual([
       { ticket_id: 'docs:T-3', leg: 'fix', waiting_since: T0 },
       { ticket_id: 'docs:T-3', leg: 'merge', waiting_since: T0 },
     ]);

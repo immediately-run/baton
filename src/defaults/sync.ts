@@ -823,18 +823,28 @@ export async function syncMain(args: SyncArgs): Promise<number> {
   }
 }
 
+/** S-BTN-435 / R-BTN-56: HTTP uses a parsed URL, but the verifier matches the audience verbatim. */
+export function resolveSyncOrigin(root: string, override?: string): { audience: string; explicit: boolean } {
+  const configured = override ?? (JSON.parse(readFileSync(join(root, '.baton', 'baton.json'), 'utf8')) as BatonJson).baton_url ?? DEFAULT_URL;
+  // Check the raw shape before parsing can erase credentials or normalize a path to '/'.
+  if (typeof configured !== 'string' || !/^https?:\/\/[^/\\@?#\s\x00-\x1f\x7f]+\/?$/i.test(configured) || !URL.canParse(configured)) {
+    throw new Error('Baton sync needs an HTTP(S) origin in --url, BATON_URL or .baton/baton.json baton_url');
+  }
+  return { audience: configured.replace(/\/$/, ''), explicit: override !== undefined };
+}
+
 async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promise<number> {
   const log = args.log ?? ((l: string) => process.stdout.write(`${l}\n`));
   const root = args.root;
   const batonJsonPath = join(root, '.baton', 'baton.json');
   if (!existsSync(batonJsonPath)) throw new Error(`${root} has no .baton/baton.json — run \`baton repo init\` first`);
-  const url = args.url ?? (JSON.parse(readFileSync(batonJsonPath, 'utf8')) as BatonJson).baton_url ?? DEFAULT_URL;
-  const syncKey = args.auth ? undefined : args.syncKey;
-  const auth = args.auth ?? (syncKey ? syncKeyAuth(syncKey) : bearerAuth(args.token ?? process.env.BATON_SYNC_TOKEN ?? (await actionsToken(url))));
+  const origin = resolveSyncOrigin(root, args.url);
+  const syncKey = args.auth ? undefined : args.syncKey ?? (process.env[SYNC_KEY_ENV] || undefined);
+  const auth = args.auth ?? await resolveSyncAuth(origin, { syncKey, token: args.token });
   // R-BTN-197 (B-254): the sync is a client of the API in its own right (the rule lists a
   // person's command, a runner and a sync), so its calls say their version and its warning
   // names it a sync, never a runner.
-  const api = new BatonApi({ url, transport: args.transport ?? ((req) => fetch(req)), auth, kind: 'sync' }, log);
+  const api = new BatonApi({ url: origin.audience, transport: args.transport ?? ((req) => fetch(req)), auth, kind: 'sync' }, log);
   let board: Board | null = null;
   let record: BatonRecord | undefined;
   // R-BTN-10 (§4.3): the unconfirmed ends that named evidence, as the observation listed them, and
@@ -963,13 +973,25 @@ async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promis
   return outcome === 'advanced' || outcome === 'confirmed' || outcome === 'held' ? 0 : 1;
 }
 
+/** Resolve the sync credential without requesting an observation or posting a snapshot. */
+export async function resolveSyncAuth(origin: ReturnType<typeof resolveSyncOrigin>, { syncKey, token }: Pick<SyncArgs, 'syncKey' | 'token'> = {},
+  env = process.env, fetchImpl = fetch): Promise<Auth> {
+  const file = syncKey ?? (env[SYNC_KEY_ENV] || undefined);
+  if (file) return syncKeyAuth(file);
+  const bearer = token ?? env.BATON_SYNC_TOKEN;
+  if (bearer && !origin.explicit) throw new Error('A sync bearer requires a trusted origin in --url or BATON_URL');
+  return bearerAuth(bearer ?? await actionsToken(origin.audience, env, fetchImpl));
+}
+
 /** This workflow run's GitHub Actions OIDC token for Baton (R-BTN-15), audience Baton's origin
  * (R-BTN-56); null outside Actions. The workflow grants `id-token: write`. */
-async function actionsToken(audience: string): Promise<string | null> {
-  const url = process.env.ACTIONS_ID_TOKEN_REQUEST_URL;
-  const bearer = process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
+async function actionsToken(audience: string, env: NodeJS.ProcessEnv, fetchImpl: typeof fetch): Promise<string | null> {
+  const url = env.ACTIONS_ID_TOKEN_REQUEST_URL;
+  const bearer = env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
   if (!url || !bearer) return null;
-  const res = await fetch(`${url}&audience=${encodeURIComponent(audience)}`, { headers: { Authorization: `Bearer ${bearer}` }, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+  const endpoint = new URL(url);
+  endpoint.searchParams.set('audience', audience);
+  const res = await fetchImpl(endpoint, { headers: { Authorization: `Bearer ${bearer}` }, redirect: 'manual', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
   if (!res.ok) throw new Error(`the Actions OIDC token request answered ${res.status}`);
   return ((await res.json()) as { value: string }).value;
 }

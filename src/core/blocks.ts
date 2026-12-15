@@ -1,3 +1,4 @@
+import type { Conditions } from './conditions';
 import type { AttestationBlock } from './attestationRequirements';
 // blocks.ts — why a ticket cannot move, stored, not recomputed (BATON_SPEC §2g R-BTN-75, R-BTN-77,
 // R-BTN-78; R3-1251). The one writer of `ticket_blocks` and `tickets.blocked_since`: every cause —
@@ -45,7 +46,8 @@ const rowKey = (r: { kind: BlockKind; ref: string; leg?: string }) => `${r.kind}
  *  capped at 100 entries; an `unblocked` message names at most 20 tickets. */
 export const UNBLOCKED_DISPATCH_MAX = 100;
 export const UNBLOCKED_MESSAGE_MAX = 20;
-/** R-BTN-75, §14: how long a capability block waits before Needs you. */
+const CAPABILITY_MISSING = 'baton.capability-missing';
+const CAPABILITY_NOTICE_MS = 24 * 3_600_000;
 /** `blocked` with no `on`: a page's size; `transitive=1`: at most this many levels. */
 export const BLOCKED_PAGE = 100;
 export const TRANSITIVE_LEVELS = 5;
@@ -64,6 +66,7 @@ export interface Ctx {
    *  moves a ticket between leg queues, in the same transaction (Queues.touch). */
   queued: (ticketId: string) => void;
   syncWanted: (repository: string) => void;
+  notifications?: Pick<Conditions, 'notifyCore' | 'closeCore'>;
   attestationBlocks?: (id: string, repo: string, course: string) => AttestationBlock[];
 }
 
@@ -292,7 +295,18 @@ export class Blocks {
 
   /** Evaluate each ticket once, after all its row changes. */
   private settle(changes: Map<string, Map<string, Cleared>>) {
-    for (const [id, cleared] of changes) this.evaluate(id, [...cleared.values()], false);
+    const removed = new Map<string, Set<string>>();
+    for (const [id, cleared] of changes) {
+      this.evaluate(id, [...cleared.values()], false);
+      for (const b of cleared.values()) {
+        if (b.kind !== 'capability') continue;
+        const repo = repositoryOf(id);
+        const refs = removed.get(repo) ?? new Set<string>();
+        refs.add(b.ref);
+        removed.set(repo, refs);
+      }
+    }
+    for (const [repo, refs] of removed) for (const ref of refs) this.closeCapabilityMissing(repo, ref);
   }
 
   /** A claim started, ended, was confirmed or its fence cleared: whether the ticket is held
@@ -393,10 +407,26 @@ export class Blocks {
     }
   }
 
+  /** S-BTN-44: the alarm is the first observer of an aged capability block. */
+  flagCapabilityMissing(now: number) {
+    for (const { repository_id, ref } of this.rows<{ repository_id: string; ref: string }>(
+      `SELECT DISTINCT b.repository_id, b.ref FROM ticket_blocks b JOIN repositories r ON r.id = b.repository_id
+       WHERE r.retired_at IS NULL AND b.kind = 'capability' AND b.since <= ?`, now - CAPABILITY_NOTICE_MS)) {
+      this.c.notifications?.notifyCore(repository_id, CAPABILITY_MISSING, ref, { capability: ref });
+    }
+  }
+
+  private closeCapabilityMissing(repo: string, ref: string) {
+    if (!this.c.notifications || this.rows(`SELECT 1 FROM ticket_blocks
+      WHERE repository_id = ? AND kind = 'capability' AND ref = ? AND since <= ? LIMIT 1`, repo, ref, this.c.now() - CAPABILITY_NOTICE_MS).length) return;
+    this.c.notifications.closeCore(repo, CAPABILITY_MISSING, ref);
+  }
+
   /** A ticket left the board: its rows go with it (its claims and events stay). */
   forget(id: string) {
     this.ticketPrerequisites.forget(id);
-    this.exec('DELETE FROM ticket_blocks WHERE ticket_id = ?', id);
+    const removed = this.rows<{ kind: string; ref: string }>('DELETE FROM ticket_blocks WHERE ticket_id = ? RETURNING kind, ref', id);
+    for (const ref of new Set(removed.filter((b) => b.kind === 'capability').map((b) => b.ref))) this.closeCapabilityMissing(repositoryOf(id), ref);
     // Its decisions close with it, and so do their notices (R-BTN-80).
     this.closeDecisions(id, false);
   }

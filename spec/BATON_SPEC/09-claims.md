@@ -421,7 +421,7 @@ history row. R-BTN-122 governs a repeated host-side end.
 - **Claimable again** (unnumbered). A ticket is claimable only after a snapshot observed after
   its last recorded `end_observation` (R-BTN-126), and never while a completion is unconfirmed. A
   completion unconfirmed 6 hours after `ended_at` (its named evidence attested `found: false`
-  or never attested) raises the ticket’s `notify` condition `baton.unconfirmed` on the alarm.
+  or never attested) raises the ticket’s `notify` condition `baton.unconfirmed` on the alarm, with the claim id as its ref and in its detail.
   This does not change confirmation; the condition closes when the end is confirmed or released.
   An administrator may confirm or release it from
   the dashboard (R-BTN-155); a row without a ticket page offers those controls in the list itself.
