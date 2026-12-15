@@ -1,4 +1,5 @@
 import { publicHost } from './forges';
+import { hasForgeRoute } from './forges/connection.mjs';
 // request.ts — `baton request "<one sentence>" --course <course>` (B-98, BATON_SPEC §5.8
 // R-BTN-131, §2f R-BTN-74): a course whose product is tickets or specs — `create-spec`,
 // `build-app` — is not started ticket-less. It is started by a **request ticket**: one sentence,
@@ -434,8 +435,8 @@ async function fileOnRequestBranch(
     startLeg: atHead.startLeg,
     onBranch: on,
   };
-  const token = (opts.env ?? process.env)[tokenOf(forge)];
-  if (!token) {
+  const env = opts.env ?? process.env;
+  if (!env[tokenOf(forge)] && !hasForgeRoute(forge, env)) {
     // The branch is pushed; the PR cannot open. R-BTN-131: the pushed branch is printed and the
     // command exits non-zero — a person opens the PR with their own credential.
     throw new Error(`the push was refused as protected and no ${tokenOf(forge)} is set to open a PR — the request is pushed on ${on}; set the credential and open the PR from it yourself`);
@@ -456,7 +457,7 @@ async function fileOnRequestBranch(
       base,
       title: filed.message,
     },
-    token,
+    env,
     opts.fetchImpl,
   );
   return filed;

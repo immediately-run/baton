@@ -22,9 +22,14 @@ import { call as hostCall } from '#host';
 import { initMain, parseSyncArgs, syncMain } from '../../src/defaults/cli';
 import { requestMain } from '../../src/defaults/request';
 import { parseFrontmatter } from '../../src/defaults/tickets-markdown';
+import { runnerProtocolCapabilities } from '../../src/shared/protocol.mjs';
 import { ORIGIN, claimItem, cutover, register, rows, setClock, syncToken } from '../helpers';
 
 const T0 = Date.parse('2026-10-28T12:00:00Z');
+const createSpecRunner = () => register('vm-a', {
+  capabilities: ['agent-venue', ...runnerProtocolCapabilities()],
+  courses: [{ repository: 'docs', course: 'create-spec', version: 2 }],
+});
 // The CLI's own entry, as an operator runs it.
 const CLI = resolve(import.meta.dirname, '..', '..', 'cli', 'baton.mjs');
 /** stderr's lines past B-176's fallback note (`… id by the next-free scan …`): these runs ask no
@@ -179,7 +184,7 @@ describe('S-BTN-175 the request', () => {
 
     // A runner's claim offers `converse`: the course starts, from one sentence.
     await cutover();
-    const w1 = await register('vm-a', { courses: [{ repository: 'docs', course: 'create-spec', version: 2 }] });
+    const w1 = await createSpecRunner();
     const { status, json } = await claimItem('vm-a', w1.secret);
     expect(status).toBe(200);
     expect(json).toMatchObject({ ticket_id: 'docs:B-1', station: 'requested', legs: ['converse'] });
@@ -235,7 +240,7 @@ describe('S-BTN-175 the request', () => {
 
     // And the claim offers `converse` all the same.
     await cutover();
-    const w1 = await register('vm-a', { courses: [{ repository: 'docs', course: 'create-spec', version: 2 }] });
+    const w1 = await createSpecRunner();
     const { status, json } = await claimItem('vm-a', w1.secret);
     expect(status).toBe(200);
     expect(json).toMatchObject({ ticket_id: 'docs:B-1', station: 'requested', legs: ['converse'] });

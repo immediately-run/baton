@@ -1,0 +1,55 @@
+---
+id: B-634
+status: available
+topics: [baton, runners]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-634 — The runner's startup line reports its own protocol capabilities as missing
+depends_on: []
+project: baton
+repos: [baton]
+description: reportEligibility leaves the runner's protocol capabilities out of what it holds, so since B-477 merged every runner is told it can never claim a create-pr leg; count what a beat declares.
+---
+
+**Brief:** found in the supervising session's review of #680 (B-477) on 2026-12-15.
+
+**Spec:** [BATON_SPEC §8.4](../spec/BATON_SPEC/08-runners.md#sec-8-4) ([R-BTN-133](../spec/BATON_SPEC/08-runners.md#sec-8-4), the runner declares every non-baseline protocol entry from its own manifest) and [BATON_SPEC §5.6](../spec/BATON_SPEC/05-courses.md#sec-5-6) ([R-BTN-121](../spec/BATON_SPEC/05-courses.md#sec-5-6), rule 4's capability needs).
+
+**Depends on:** none.
+
+**Related:** B-477 (protocol capabilities), B-86 (the startup line that says what a runner lacks).
+
+### Why
+
+After #680 merged (`c43854603`), a runner on CLI `9716d3ee4` or later logs this at start: "this runner declared …, which lacks runner:ctx:source-course-settings.1, … — a leg requiring it refuses rule 4 (missing-capability), so this runner can never claim one". The line names 13 `runner:` capabilities, the 13 that `.baton/courses/create-pr/course.json` now requires. The line is false. Every heartbeat declares `runnerProtocolCapabilities()` (`src/runner/sidecar.ts:391`–`:397`), and Baton showed all 26 protocol capabilities declared on both runners. The line nearly led a host supervisor to change `--capabilities`.
+
+On `main` at `04ec34d6f`, the startup check is `reportEligibility` (`src/runner/sidecar.ts:865`). It builds its held set from `this.declared` and the executor's `provides` only (`:871`), and prints the line at `:882`. It leaves out the protocol set that `declaringList()` adds, and also `runner:claim-evidence` (`:396`).
+
+### What to build
+
+1. Build `reportEligibility`'s held set from what a beat declares. Either use `declaringList()` itself, or add `runnerProtocolCapabilities()` and the `runner:claim-evidence` rule that `declaringList()` applies. A `runner:` capability that a beat would declare is then never reported as missing.
+2. Keep the line for any capability the declaration really lacks, and list only those.
+
+### Trust
+
+No new input. The runner's own manifest is the only source of its `runner:` capabilities (R-BTN-133). The startup line is advice, never a gate.
+
+### Invariants
+
+- R-BTN-133: the runner declares all of its non-baseline entries from the manifest it was built with, never from a course file.
+- B-86: the line is said when the declaration settles and when it changes, never on every beat.
+
+### Exit criteria
+
+- [ ] An S-BTN-41 case (`test/integration/S-BTN-41.runner.test.ts`, beside "a narrower --capabilities llm-call … says why at startup"): a course whose legs require `runner:ctx:source-course-settings.1` and the other protocol capabilities in `runnerProtocolCapabilities()` logs no "which lacks" line.
+- [ ] The same case with one non-`runner:` capability missing logs the line naming that capability alone.
+- [ ] `npm test` is green.
+
+**Not needed:** B-353 — this ticket works on R-BTN-133's protocol manifest and stamps, which are built (B-477). B-353's runner-side leg selection is another part of that rule and changes none of this.
+
+**Not needed:** B-354 — this ticket corrects a startup line against what the runner already declares under R-BTN-121's rule 4. B-354's single requirement list changes neither the declaration nor the rule.
+
+## Status
+
+_filed 2026-12-15._
