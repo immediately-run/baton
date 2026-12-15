@@ -2341,314 +2341,6 @@ function treeCpuMs(root, proc = "/proc", ticksPerSecond = 100) {
   return ticks * 1e3 / ticksPerSecond;
 }
 
-// src/shared/mask.mjs
-var BEARER_TOKEN = /(?<![A-Za-z0-9_])(brt|bak|bmcp|bps|bds|bmo|bmr|bor)_[A-Za-z0-9_-]*/g;
-var KEY_BEGIN = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/;
-var KEY_END = /-----END [A-Z0-9 ]*-----/;
-var KEY_HOLD = 16 * 1024;
-function maskKeys(text) {
-  const lines = text.split("\n");
-  let held = false;
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (!held) {
-      const open = line.search(KEY_BEGIN);
-      if (open < 0) continue;
-      const before = line.slice(0, open);
-      lines[i] = `${before}***`;
-      held = !KEY_END.test(line.slice(open));
-      continue;
-    }
-    lines[i] = "***";
-    if (KEY_END.test(line)) held = false;
-  }
-  return lines.join("\n");
-}
-function maskSecrets(text) {
-  const tokens = new RegExp(BEARER_TOKEN.source, "g");
-  return maskKeys(text).replace(tokens, "***");
-}
-function createMasker() {
-  const out = [];
-  let held = false;
-  let bytes = 0;
-  const release = () => {
-    out.push("***");
-    held = false;
-    bytes = 0;
-  };
-  return {
-    push(line) {
-      if (held) {
-        bytes += line.length + 1;
-        if (KEY_END.test(line) || bytes >= KEY_HOLD) release();
-      } else {
-        const open = line.search(KEY_BEGIN);
-        if (open < 0) out.push(maskSecrets(line));
-        else {
-          if (open > 0) out.push(maskSecrets(line.slice(0, open)).replace(/\s+$/, ""));
-          held = true;
-          bytes = line.length;
-        }
-      }
-      return out.length ? out.splice(0).join("\n") : "";
-    },
-    flush() {
-      if (held) release();
-      return out.splice(0).join("\n");
-    }
-  };
-}
-
-// src/core/text.ts
-var FREE_TEXT_MAX = 500;
-var END_DETAIL_MAX = 200;
-function isFreeText(v, max = FREE_TEXT_MAX) {
-  return typeof v === "string" && v.length > 0 && v.length <= max && !/[\u0000-\u001f\u007f-\u009f<>{}]/.test(v);
-}
-
-// src/runner/mask.ts
-var SECRET_NAME_SUFFIXES = ["_KEY", "_TOKEN", "_SECRET", "_PASSWORD", "_PAT"];
-var SECRET_NAME_EXACT = "PGPASSWORD";
-var MIN_SECRET_BYTES = 8;
-var LEG_MASK_ENV = "BATON_LEG_MASK_ENV";
-function legMaskEnv(env) {
-  const raw = env[LEG_MASK_ENV];
-  if (raw === void 0) return [];
-  try {
-    const names = JSON.parse(raw);
-    return Array.isArray(names) && names.every((name) => typeof name === "string") ? names : null;
-  } catch {
-    return null;
-  }
-}
-var namesASecret = (name) => name === SECRET_NAME_EXACT || SECRET_NAME_SUFFIXES.some((suffix2) => name.endsWith(suffix2));
-function secretValues(env, maskEnv = []) {
-  const named = new Set(maskEnv);
-  const out = /* @__PURE__ */ new Set();
-  for (const [name, value] of Object.entries(env)) {
-    if (typeof value !== "string" || !(named.has(name) || namesASecret(name))) continue;
-    if (Buffer.byteLength(value, "utf8") >= MIN_SECRET_BYTES) out.add(value);
-  }
-  return [...out];
-}
-var prefixTable = (length, charAt) => {
-  const fail = new Array(length + 1).fill(0);
-  for (let i = 1, k = 0; i < length; i++) {
-    const c = charAt(i);
-    while (k > 0 && c !== charAt(k)) k = fail[k];
-    if (c === charAt(k)) k++;
-    fail[i + 1] = k;
-  }
-  return fail;
-};
-function literalSpans(text, literals) {
-  const found = [];
-  for (const literal of literals) {
-    const n = literal.length;
-    if (n === 0) continue;
-    const p = n - prefixTable(n, (i) => literal.charCodeAt(i))[n];
-    let from = 0;
-    while (from <= text.length - n) {
-      const i = text.indexOf(literal, from);
-      if (i < 0) break;
-      let j = i + n;
-      while (j < text.length && text.charCodeAt(j) === text.charCodeAt(j - p)) j++;
-      const end = i + n + Math.floor((j - i - n) / p) * p;
-      const last = found.length > 0 && found[found.length - 1][0] <= i ? found[found.length - 1] : null;
-      if (last && i < last[1]) last[1] = Math.max(last[1], end);
-      else found.push([i, end]);
-      from = Math.max(i + 1, end - n + 1);
-    }
-  }
-  return mergeSpans(found);
-}
-function mergeSpans(found) {
-  found.sort((a, b) => a[0] - b[0]);
-  const runs = [];
-  for (const [s, e] of found) {
-    const last = runs[runs.length - 1];
-    if (last && s < last[1]) last[1] = Math.max(last[1], e);
-    else runs.push([s, e]);
-  }
-  return runs;
-}
-var maskLiterals = (text, literals) => {
-  let out = "";
-  let at = 0;
-  for (const [s, e] of literalSpans(text, literals)) {
-    out += `${text.slice(at, s)}***`;
-    at = e;
-  }
-  return out + text.slice(at);
-};
-function maskLegOutput(text, secrets) {
-  return maskLiteralsAndBearers(maskKeys(text), secrets);
-}
-var maskLiteralsAndBearers = (text, secrets) => maskLiterals(text, secrets).replace(new RegExp(BEARER_TOKEN.source, "g"), "***");
-var FAILURE_DETAIL_MAX = END_DETAIL_MAX;
-function tailLength(line, literal, fail) {
-  let k = 0;
-  for (let i = Math.max(0, line.length - literal.length + 1); i < line.length; i++) {
-    while (k > 0 && line[i] !== literal[k]) k = fail[k];
-    if (line[i] === literal[k]) k++;
-  }
-  return k;
-}
-function lineOverlaps(line, literal) {
-  const size = Math.min(line.length, literal.length);
-  const base = size + 1;
-  const z = new Array(base + literal.length).fill(0);
-  const charAt = (i) => i < size ? line.charCodeAt(i) : i === size ? -1 : literal.charCodeAt(i - base);
-  for (let i = 1, left = 0, right = 0; i < z.length; i++) {
-    let k = i < right ? Math.min(right - i, z[i - left]) : 0;
-    while (i + k < z.length && charAt(k) === charAt(i + k)) k++;
-    z[i] = k;
-    if (i + k > right) [left, right] = [i, i + k];
-  }
-  z.push(0);
-  return z.slice(base);
-}
-function createBoundaryMatcher(literal) {
-  const n = literal.length;
-  const fail = prefixTable(n, (i) => literal.charCodeAt(i));
-  let prefixes = /* @__PURE__ */ new Map();
-  return {
-    push(line, offset, boundary) {
-      const end = offset + line.length;
-      const next = /* @__PURE__ */ new Map();
-      let first = end;
-      let crossed = offset;
-      let leading = offset;
-      const keep = (length, start) => {
-        next.set(length, Math.min(start, next.get(length) ?? start));
-        first = Math.min(first, start);
-      };
-      for (let k = tailLength(line, literal, fail); k > 0; k = fail[k]) keep(k, end - k);
-      const crlf = boundary === "\r\n";
-      if (boundary && (literal[0] === "\n" || crlf && literal[0] === "\r")) prefixes.set(0, offset);
-      if (prefixes.size > 0) {
-        const overlap = lineOverlaps(line, literal);
-        const extend = (k, start) => {
-          const matched = overlap[k];
-          if (k + matched === n) {
-            if (start < offset) crossed = Math.max(crossed, offset + matched);
-            else leading = Math.max(leading, offset + matched);
-          } else if (matched === line.length) {
-            keep(k + matched, start);
-          }
-        };
-        for (const [k, start] of prefixes) {
-          if (k > 0) extend(k, start);
-          if (boundary && literal[k] === "\n") extend(k + 1, start);
-          if (crlf && literal[k] === "\r") {
-            extend(k + 1, start);
-            if (literal[k + 1] === "\n") extend(k + 2, start);
-          }
-        }
-      }
-      prefixes = next;
-      return { first, crossed, leading };
-    },
-    reset() {
-      prefixes.clear();
-    }
-  };
-}
-function createLegMasker(secrets) {
-  const literals = [...new Set(secrets.flatMap((secret) => [secret, secret.replace(/\r\n/g, "\n")]).map((secret) => secret.replace(/\n$/, "")).filter((secret) => secret !== ""))];
-  const block = createMasker();
-  const matchers = literals.map(createBoundaryMatcher);
-  let offset = 0;
-  let boundary = "";
-  let held = "";
-  let gone = 0;
-  const said = [];
-  const out = (text) => {
-    for (const line of text.split("\n")) said.push(block.push(line));
-  };
-  const take = (line, final = false) => {
-    const text = held + line;
-    const hold = held.length;
-    const base = offset - hold;
-    const end = offset + line.length;
-    let first = end;
-    let crossed = offset;
-    let leading = offset;
-    for (const matcher of matchers) {
-      const match = matcher.push(line, offset, boundary);
-      first = Math.min(first, match.first);
-      crossed = Math.max(crossed, match.crossed);
-      leading = Math.max(leading, match.leading);
-    }
-    const cut = (final ? end : first) - base;
-    const spans = literalSpans(line, literals).map(([s, e]) => [s + hold, e + hold]);
-    if (hold > 0) spans.push([0, crossed - base]);
-    if (leading > offset) spans.push([hold, leading - base]);
-    if (final && first < end) spans.push([first - base, cut]);
-    let text_ = "";
-    let at = 0;
-    let nextGone = Math.max(0, gone - cut);
-    for (const [s, e] of mergeSpans(spans)) {
-      if (s >= cut) break;
-      const emitsNew = !(s === 0 && Math.min(e, cut) <= gone);
-      text_ += text.slice(at, s) + (emitsNew ? "***" : "");
-      at = Math.min(e, cut);
-      if (emitsNew && e > cut) nextGone = Math.max(nextGone, e - cut);
-      if (e === hold && at < cut) text_ += "\n";
-    }
-    text_ += text.slice(at, cut);
-    if (text_ !== "" || cut > 0) out(text_);
-    held = text.slice(cut);
-    gone = Math.min(nextGone, held.length);
-    offset = end;
-  };
-  let keyBytes = -1;
-  const restart = () => {
-    if (held !== "" && gone < held.length) said.push(block.push("***"));
-    held = "";
-    gone = 0;
-    offset = 0;
-    boundary = "";
-    for (const matcher of matchers) matcher.reset();
-  };
-  return {
-    push(line, frame = "\n", final = false) {
-      said.length = 0;
-      if (keyBytes >= 0) {
-        keyBytes += line.length + 1;
-        said.push(block.push(line));
-        if (KEY_END.test(line) || keyBytes >= KEY_HOLD) keyBytes = -1;
-        return said.filter(Boolean).join("\n");
-      }
-      const open = line.search(KEY_BEGIN);
-      if (open >= 0) {
-        if (open > 0) take(line.slice(0, open));
-        restart();
-        const rest2 = line.slice(open);
-        said.push(block.push(rest2));
-        keyBytes = rest2.length;
-        return said.filter(Boolean).join("\n");
-      }
-      take(line, final);
-      boundary = frame;
-      return said.filter(Boolean).join("\n");
-    },
-    flush() {
-      said.length = 0;
-      if (held !== "" && gone < held.length) said.push(block.push("***"));
-      held = "";
-      gone = 0;
-      offset = 0;
-      boundary = "";
-      keyBytes = -1;
-      for (const matcher of matchers) matcher.reset();
-      said.push(block.flush());
-      return said.filter(Boolean).join("\n");
-    }
-  };
-}
-
 // src/defaults/git.mjs
 import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import { accessSync, constants, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -3055,6 +2747,13 @@ function gitPointer(uri) {
   const m = GIT_POINTER.exec(uri);
   if (!m || m[3]?.split("/").some((s) => !s || s === "." || s === "..")) return null;
   return { repository: m[1], commit: m[2], path: m[3], blob: m[4] };
+}
+
+// src/core/text.ts
+var FREE_TEXT_MAX = 500;
+var END_DETAIL_MAX = 200;
+function isFreeText(v, max = FREE_TEXT_MAX) {
+  return typeof v === "string" && v.length > 0 && v.length <= max && !/[\u0000-\u001f\u007f-\u009f<>{}]/.test(v);
 }
 
 // src/core/links.ts
@@ -3912,6 +3611,111 @@ function ticketOwns(t, pr, patterns, repository2) {
 function uneditedGithubComment(comment) {
   return typeof comment.created_at === "string" && comment.created_at === comment.updated_at && Number.isFinite(Date.parse(comment.created_at));
 }
+
+// src/shared/mask.mjs
+var BEARER_TOKEN = /(?<![A-Za-z0-9_])(brt|bak|bmcp|bps|bds|bmo|bmr|bor)_[A-Za-z0-9_-]*/g;
+var KEY_BEGIN = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/;
+var KEY_END = /-----END [A-Z0-9 ]*-----/;
+var KEY_HOLD = 16 * 1024;
+function maskKeys(text) {
+  const lines = text.split("\n");
+  let held = false;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (!held) {
+      const open = line.search(KEY_BEGIN);
+      if (open < 0) continue;
+      const before = line.slice(0, open);
+      lines[i] = `${before}***`;
+      held = !KEY_END.test(line.slice(open));
+      continue;
+    }
+    lines[i] = "***";
+    if (KEY_END.test(line)) held = false;
+  }
+  return lines.join("\n");
+}
+
+// src/runner/mask.ts
+var SECRET_NAME_SUFFIXES = ["_KEY", "_TOKEN", "_SECRET", "_PASSWORD", "_PAT"];
+var SECRET_NAME_EXACT = "PGPASSWORD";
+var MIN_SECRET_BYTES = 8;
+var LEG_MASK_ENV = "BATON_LEG_MASK_ENV";
+function legMaskEnv(env) {
+  const raw = env[LEG_MASK_ENV];
+  if (raw === void 0) return [];
+  try {
+    const names = JSON.parse(raw);
+    return Array.isArray(names) && names.every((name) => typeof name === "string") ? names : null;
+  } catch {
+    return null;
+  }
+}
+var namesASecret = (name) => name === SECRET_NAME_EXACT || SECRET_NAME_SUFFIXES.some((suffix2) => name.endsWith(suffix2));
+function secretValues(env, maskEnv = []) {
+  const named = new Set(maskEnv);
+  const out = /* @__PURE__ */ new Set();
+  for (const [name, value] of Object.entries(env)) {
+    if (typeof value !== "string" || !(named.has(name) || namesASecret(name))) continue;
+    if (Buffer.byteLength(value, "utf8") >= MIN_SECRET_BYTES) out.add(value);
+  }
+  return [...out];
+}
+var prefixTable = (length, charAt) => {
+  const fail = new Array(length + 1).fill(0);
+  for (let i = 1, k = 0; i < length; i++) {
+    const c = charAt(i);
+    while (k > 0 && c !== charAt(k)) k = fail[k];
+    if (c === charAt(k)) k++;
+    fail[i + 1] = k;
+  }
+  return fail;
+};
+function literalSpans(text, literals) {
+  const found = [];
+  for (const literal of literals) {
+    const n = literal.length;
+    if (n === 0) continue;
+    const p = n - prefixTable(n, (i) => literal.charCodeAt(i))[n];
+    let from = 0;
+    while (from <= text.length - n) {
+      const i = text.indexOf(literal, from);
+      if (i < 0) break;
+      let j = i + n;
+      while (j < text.length && text.charCodeAt(j) === text.charCodeAt(j - p)) j++;
+      const end = i + n + Math.floor((j - i - n) / p) * p;
+      const last = found.length > 0 && found[found.length - 1][0] <= i ? found[found.length - 1] : null;
+      if (last && i < last[1]) last[1] = Math.max(last[1], end);
+      else found.push([i, end]);
+      from = Math.max(i + 1, end - n + 1);
+    }
+  }
+  return mergeSpans(found);
+}
+function mergeSpans(found) {
+  found.sort((a, b) => a[0] - b[0]);
+  const runs = [];
+  for (const [s, e] of found) {
+    const last = runs[runs.length - 1];
+    if (last && s < last[1]) last[1] = Math.max(last[1], e);
+    else runs.push([s, e]);
+  }
+  return runs;
+}
+var maskLiterals = (text, literals) => {
+  let out = "";
+  let at = 0;
+  for (const [s, e] of literalSpans(text, literals)) {
+    out += `${text.slice(at, s)}***`;
+    at = e;
+  }
+  return out + text.slice(at);
+};
+function maskLegOutput(text, secrets) {
+  return maskLiteralsAndBearers(maskKeys(text), secrets);
+}
+var maskLiteralsAndBearers = (text, secrets) => maskLiterals(text, secrets).replace(new RegExp(BEARER_TOKEN.source, "g"), "***");
+var FAILURE_DETAIL_MAX = END_DETAIL_MAX;
 
 // src/defaults/verification-cause.ts
 function verificationCause(error, extraSecrets = []) {
@@ -4806,10 +4610,10 @@ var COOPERATIVE = {
   human_key: "any",
   grants: { default_trust: "trusted", one_per_domain: false, trusted_domain: "shared" },
   refs: {
-    default_branch: ["runner", "trusted-runner", "courier", "mirror", "human"],
-    tags: ["runner", "trusted-runner", "courier", "mirror", "human"],
-    other: ["runner", "trusted-runner", "courier", "mirror", "human"],
-    baton: ["runner", "trusted-runner", "courier", "mirror", "human"],
+    default_branch: ["runner", "trusted-runner", "courier", "human"],
+    tags: ["runner", "trusted-runner", "courier", "human"],
+    other: ["runner", "trusted-runner", "courier", "human"],
+    baton: ["runner", "trusted-runner", "courier", "human"],
     legs: ["runner", "trusted-runner", "human"]
   },
   paths: { protected: [], control: "any", tickets: "any" },
@@ -6483,7 +6287,6 @@ function homeSlug(checkout) {
   }
 }
 var OUTPUT_MAX = 64 * 1024 * 1024;
-var STDERR_CAPTURE_MAX = 1024 * 1024;
 var AGENT_IDLE_MS = 9e5;
 var LEG_CEILING_MS = 18e6;
 var CONCLUSION_DRAIN_MS = 500;
@@ -6959,26 +6762,7 @@ ${reviewedHeads.map(({ pr, head }) => `${pr} ${head}`).join("\n")}
     const startedAt = (/* @__PURE__ */ new Date()).getTime();
     const wrapperLog = join7(ctx.checkout, ".baton", "logs", `${ctx.ticket.id}-${leg}.log`);
     const adapterPaths = runtimeAgentActivityPaths(ctx.agent_activity, agentWords, cwd, restricted ? restricted.env : process.env);
-    const secrets = secretValues(process.env, ctx.mask_env);
-    const tail = (s) => {
-      const masker = createLegMasker(secrets);
-      const frames = s.split(/(\r?\n)/);
-      let end = frames.length - 1;
-      while (end >= 0 && frames[end].trim() === "") end -= 2;
-      const masked = [];
-      for (let i = 0; i <= end; i += 2) {
-        const out2 = masker.push(frames[i], frames[i + 1] === "\r\n" ? "\r\n" : "\n", i === end);
-        if (out2) masked.push(out2);
-      }
-      masked.push(masker.flush());
-      return masked.join("\n").split("\n").map((l) => l.trimEnd()).filter((l) => l.trim() !== "").slice(-20).map((l) => l.length > 200 ? `${l.slice(0, 199)}\u2026` : l).join("\n  ");
-    };
-    const lastOutput = (so, se) => {
-      const out2 = tail(so), err = tail(se);
-      return (err ? `; last stderr:
-  ${err}` : "") + (out2 ? `; last stdout:
-  ${out2}` : "") || "; the agent printed nothing";
-    };
+    const lastOutput = (so, se) => (so + "\n" + se).split("\n").map((l) => l.trimEnd()).filter((l) => l.trim() !== "").slice(-20).join("\n  ");
     const answerRule = ask && `print ${ask.values.join(" or ")} as your last line${names ? ", then the URL of the PR to write it on when it is not the checkout branch's" : ""}`;
     const runOnce = (extra) => new Promise((resolve4, reject) => {
       const echo = process.env.BATON_VERBOSE === "1";
@@ -6998,9 +6782,6 @@ ${reviewedHeads.map(({ pr, head }) => `${pr} ${head}`).join("\n")}
         }
       });
       let so = "", se = "";
-      const stderr2 = () => se ?? "(omitted: agent stderr exceeded the capture limit)";
-      child.stdout.setEncoding("utf8");
-      child.stderr.setEncoding("utf8");
       let lastOut = startedAt;
       let lastCpu = startedAt;
       let cpuSample = null;
@@ -7025,7 +6806,7 @@ ${reviewedHeads.map(({ pr, head }) => `${pr} ${head}`).join("\n")}
         if (echo) process.stderr.write(c);
       });
       child.stderr.on("data", (c) => {
-        if (se != null) se = se.length + c.length <= STDERR_CAPTURE_MAX ? se + c : null;
+        if (se.length < 2048) se = (se + String(c)).slice(-2048);
         if (echo) process.stderr.write(c);
       });
       child.on("error", (e) => {
@@ -7065,7 +6846,7 @@ ${reviewedHeads.map(({ pr, head }) => `${pr} ${head}`).join("\n")}
         cleanup();
         child.stdout.destroy();
         child.stderr.destroy();
-        resolve4({ text: so, stderr: stderr2(), conclusion: conclusion2 });
+        resolve4({ text: so, stderr: se, conclusion: conclusion2 });
       };
       const finishWatch = (conclusion3) => {
         clearInterval(watch);
@@ -7112,10 +6893,10 @@ ${reviewedHeads.map(({ pr, head }) => `${pr} ${head}`).join("\n")}
           return;
         }
         if (code === 0) {
-          resolve4({ text: so, stderr: stderr2(), conclusion: null });
+          resolve4({ text: so, stderr: se, conclusion: null });
           return;
         }
-        const message = "the agent exited " + (code != null ? "with code " + code : "on signal " + sig) + lastOutput(so, stderr2());
+        const message = "the agent exited " + (code != null ? "with code " + code : "on signal " + sig) + "; its last output:\n  " + lastOutput(so, se);
         reject(code === 126 || code === 127 ? new LegError("error.spec", message) : code != null ? new AgentExitError(message) : new Error(message));
       });
     });
@@ -7170,10 +6951,12 @@ ${reviewedHeads.map(({ pr, head }) => `${pr} ${head}`).join("\n")}
     const { text: out, stderr, conclusion } = received;
     const questionForOwner = fix ? /^needs-person\s+(.+)$/.exec(lastLine(out))?.[1] : void 0;
     if (questionForOwner) throw new LegError("error.needs-person", questionForOwner);
+    const said = lastOutput(out, stderr);
     const failed = (e) => {
       if (e instanceof LegError && e.type === "error.transient") return e;
       const reason = e instanceof Error ? e.message : String(e);
-      const message = reason + lastOutput(out, stderr);
+      const message = reason + (said !== "" ? `; the agent's last output:
+  ${said}` : "; the agent printed nothing");
       return e instanceof LegError ? new LegError(e.type, message) : new Error(message);
     };
     if (reconcile) {

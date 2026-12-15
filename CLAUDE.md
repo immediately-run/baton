@@ -6,12 +6,15 @@ Baton is specified by `BATON_SPEC`: `spec/BATON_SPEC/`, one file per section. Re
 the sections it cites before changing anything. To browse the index in any checkout (a fresh leg
 included), run `npm run spec:index` after installing dependencies and open the ignored
 `spec/BATON_SPEC.md`. Amend a rule in its owning section. See `DEVELOPMENT.md` for the layout.
+Follow the [proposal convention](docs/context/spec-writing.mdx#proposals) when drafting or building an unbuilt design.
 
 `spec/` is a Grove bundle beside `tickets/` and `docs/` (B-180): every spec file is a page with
 `title` and `description` frontmatter (`npm run spec:frontmatter` refreshes the section files'), and
 `npm run check:wiki` generates the index and compiles the bundle as MDX, so a bare `<word>` or
 `{…}` in prose goes in a code span. Retire a pending scenario by deleting only its own
-`spec/scenarios-pending/S-BTN-<n>.json` file.
+`spec/scenarios-pending/S-BTN-<n>.json` file. A scenario is its own file,
+`spec/scenarios/S-BTN-<n>.md`, its number from `baton tickets next scenario` (B-608): add or edit
+that file, never a table row; §15 holds no scenario table and `spec:index` generates it.
 A new ticket writes its spec citations as relative links to the section's file and heading, e.g.
 `[BATON_SPEC §6.1](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1) (R-BTN-120)`,
 and a rule id the same way, to its section (`[R-BTN-120](…#sec-6-1)`), never to
@@ -32,7 +35,7 @@ store, Baton records completion; use Dibber to withdraw a ticket, not to write `
 
 Before your first change in a session — and before arguing a design — read
 `docs/context/`: [what Baton is](docs/context/product.mdx), [the architectural
-decisions](docs/context/architecture.mdx) (git is the ledger, the server is the only
+decisions](docs/context/architecture.mdx) (Baton is the source of truth, the server is the only
 allocator, verification at the boundary, separate tickets never share a write target),
 [the values](docs/context/values.mdx), [human intent and autonomy](docs/context/human-intent.mdx)
 (who drives an act is the acting credential's; Baton constrains autonomy, not people, and never
@@ -91,4 +94,4 @@ decision there is a change to Baton, not a change in Baton.
 
 ## Commands
 
-`npm test` (no Quint; `npm run test:full` adds it and takes hours — run it only when asked) · `npm run typecheck`
+`npm test` (both hosts and static checks) · `npm run typecheck`

@@ -1,3 +1,4 @@
+import { withProtocolNeeds } from './protocol-needs';
 import { parsePrUrl, type PrForge } from '../core/forges';
 import type { ForgeRegistration } from './forges/types';
 // course-pr.ts — the station functions of the standard courses that read PRs (BATON_SPEC §2f
@@ -75,16 +76,7 @@ export interface StationsResult {
 /** R-BTN-51's default `branch_pattern`. */
 export const DEFAULT_BRANCH_PATTERN = 'claude/{ticket}-*';
 
-export const REVIEW_DEFAULTS_PATH = '.baton/courses/create-pr/review-defaults.json';
-export const DEFAULT_CREATE_PR_REVIEW_ROUNDS = 3;
-
-export function readReviewDefault(text: string): number {
-  const rounds: unknown = JSON.parse(text).rounds;
-  if (typeof rounds !== 'number' || !Number.isSafeInteger(rounds) || rounds < 1) {
-    throw new Error('review-defaults.json must name a positive integer rounds');
-  }
-  return rounds;
-}
+const DEFAULT_CREATE_PR_REVIEW_ROUNDS = 3;
 
 // B-325 (S-BTN-222): leave time for release before the default four-hour E2B timeout.
 // The on-disk key for R-BTN-167's deadline_s is max_duration (BATON_SPEC §7).
@@ -124,10 +116,13 @@ export const DECIDE_LEG = {
   label: 'The owner decides',
 };
 
-export const CREATE_PR_COURSE = {
+export const CREATE_PR_COURSE = /* @__PURE__ */ withProtocolNeeds('create-pr', {
   start: 'filed',
   start_leg: 'implement',
   end: ['merged', 'confirmed'],
+  // B-329 (R-BTN-121): the legs a person works — where an `OP` ticket's `human-operator` counts,
+  // and where a person's session claim may take it. Its review and merge legs run on any runner.
+  operator_legs: ['implement', 'fix'],
   short_waits: ['ci'],
   // B-429 (R-BTN-121): a leg needs a class of model; the runner's executor resolves it.
   capability_types: {
@@ -141,8 +136,8 @@ export const CREATE_PR_COURSE = {
     delivered: { label: 'Found already delivered' }, confirmed: { label: 'Already delivered, confirmed by a person' },
   },
   legs: {
-    implement: { from: ['filed'], to: ['pr-open', 'delivered'], max_duration: CREATE_PR_ASK_DEADLINE_S, requires: { capabilities: ['inference:codegen-implement'] }, label: 'Implement it and open the PR, or find it delivered', suspend_output: { name: DEPENDENCY_OUTPUT, schema: TICKET_DEPENDENCY_SCHEMA } },
-    'run-tests': { version: 1, from: ['pr-open', 'fixed', 'reviewed', 'adjudicated'], to: ['pr-open', 'fixed', 'reviewed', 'adjudicated', 'merged'], max_runs: 30, inputs: DECIDE_INPUT, outputs: {
+    implement: { from: ['filed'], to: ['pr-open', 'delivered'], max_duration: CREATE_PR_ASK_DEADLINE_S, sessions: 'allow', requires: { capabilities: ['inference:codegen-implement'] }, label: 'Implement it and open the PR, or find it delivered', suspend_output: { name: DEPENDENCY_OUTPUT, schema: TICKET_DEPENDENCY_SCHEMA } },
+    'run-tests': { requires: { capabilities: [] }, version: 1, from: ['pr-open', 'fixed', 'reviewed', 'adjudicated'], to: ['pr-open', 'fixed', 'reviewed', 'adjudicated', 'merged'], drawn_as: 'check', max_runs: 30, inputs: DECIDE_INPUT, outputs: {
       'gate-question': { schema: HEAD_QUESTION_SCHEMA, required: false },
       'gate-unavailable': { schema: OWNER_QUESTION_SCHEMA, required: false },
       'host-flaky': { schema: HOST_FLAKY_SCHEMA, required: false },
@@ -154,7 +149,7 @@ export const CREATE_PR_COURSE = {
     // review nothing. The review instructions still ask for a different model when one is offered.
     review: { from: ['pr-open', 'fixed', 'reviewed'], to: 'reviewed', max_runs: DEFAULT_CREATE_PR_REVIEW_ROUNDS, outputs: { 'review-question': { schema: REVIEW_QUESTION_SCHEMA, required: false } }, autonomous: true, requires: { capabilities: ['inference:review'] }, passes: { count: 2, on: 'first-run' }, label: 'Review round' },
     'review-resolution': { from: ['fixed'], to: 'reviewed', max_runs: 30, autonomous: true, requires: { capabilities: ['inference:review'] }, label: 'Review the merge conflict resolution' },
-    fix: { from: ['reviewed', 'pr-open', 'fixed', 'adjudicated'], to: ['fixed', 'merged'], max_runs: 30, max_duration: CREATE_PR_ASK_DEADLINE_S, needs_person: 'decide', inputs: DECIDE_REVIEW_INPUT, requires: { capabilities: ['inference:codegen-implement'] }, label: 'Fix or answer the findings' },
+    fix: { from: ['reviewed', 'pr-open', 'fixed', 'adjudicated'], to: ['fixed', 'merged'], max_runs: 30, max_duration: CREATE_PR_ASK_DEADLINE_S, sessions: 'allow', needs_person: 'decide', inputs: DECIDE_REVIEW_INPUT, requires: { capabilities: ['inference:codegen-implement'] }, label: 'Fix or answer the findings' },
     adjudicate: { from: ['reviewed', 'fixed'], to: 'adjudicated', autonomous: true, label: 'The owner answers the last round' },
     merge: { version: 1, from: ['reviewed', 'adjudicated'], to: ['reviewed', 'adjudicated', 'merged'], max_runs: 30, inputs: DECIDE_INPUT, outputs: { 'merge-question': { schema: OWNER_QUESTION_SCHEMA, required: false } }, autonomous: true, requires: { capabilities: ['inference:codegen-implement'] }, label: 'Merge and close the ticket' },
     decide: DECIDE_LEG,
@@ -167,7 +162,7 @@ export const CREATE_PR_COURSE = {
     'merged-by-hand': { from: ['filed', 'pr-open', 'fixed', 'reviewed', 'adjudicated'], to: 'merged', arrives: { fact: 'pr-merged' } },
     reconcile: { from: ['filed', 'pr-open', 'fixed', 'reviewed', 'adjudicated'], max_runs: 3, reconciles: { to: { 'pr-open': 'run-tests', fixed: 'run-tests', reviewed: 'merge', merged: null, delivered: 'confirm' } } },
   },
-};
+});
 
 /** The `create-spec` course's graph (R-BTN-131, B-96): a specification from the owner's design
  * conversation to a merged PR — `converse` (the interactive session that writes the spec file and
@@ -454,12 +449,10 @@ interface PrBounds {
   gate: boolean;
 }
 
-/** `create-pr`'s bounds, and the `pr` course's: `review` 4, `fix` 3, no adjudicate, no gate. The
- *  rounds are the review rounds — the file's `review.max_runs` — read from the timeline's
- *  review steps, so the red-fix loop the gate opens (B-110: `fix` 30 beside `review` 3) never
- *  spends an adjudication. */
+/** S-BTN-43: sync requires `create-pr`'s bound in the course file. A generic graph with
+ *  no review limit is unbounded here. The red-fix loop does not spend review rounds. */
 const boundsOf = (graph: PrGraph): PrBounds => ({
-  legs: CREATE_PR_LEGS, back: 'fix', rounds: graph.legs?.review?.max_runs ?? DEFAULT_CREATE_PR_REVIEW_ROUNDS, adjudicates: graph.legs?.adjudicate != null,
+  legs: CREATE_PR_LEGS, back: 'fix', rounds: graph.legs?.review?.max_runs ?? Infinity, adjudicates: graph.legs?.adjudicate != null,
   gate: graph.legs?.['run-tests'] != null,
 });
 
@@ -897,7 +890,7 @@ function together(facts: PrFact[]): PrFact {
  * ticket's PRs are its `course.prs` and every open-or-merged fact whose head branch matches the
  * pattern, in its home or a repository its `repos:` names; several are read together as one
  * change (`together`, B-29) — and every PR merged is `merged`, the end station. No PR is
- * `filed`, with `implement` waiting while a dependency or an open child is not done. `graph` is the course file; absent, the `pr` course's bounds. */
+ * `filed`, with `implement` waiting while a dependency or an open child is not done. `graph` is the course file. */
 export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; branchPatterns?: string[]; closed: Set<string>; done?: Set<string>; repository?: string | null; graph?: PrGraph; baton?: BatonRecord; defaultHead?: string }): StationsResult {
   const graph = ctx.graph ?? {};
   const stations: Record<string, PostedStation> = {};

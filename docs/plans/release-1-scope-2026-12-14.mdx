@@ -1,0 +1,118 @@
+---
+title: "Release 1 — what it is, and why the tickets are ranked as they are (2026-12-14)"
+description: The scope the owner agreed for Release 1 in a cloud session on 2026-12-13 and 2026-12-14, the rank band that carries it on the board, what was left out, and what was still waiting on the owner when the session ended.
+tags: [plans]
+order: 65
+---
+
+This page records what a Claude Code cloud session and the owner agreed on 2026-12-13 and
+2026-12-14. The ranks are on `main`; the reasons were only in that conversation. It is a claim
+until its last change came through the owner: check each statement against the board before
+acting on it.
+
+## What Release 1 is
+
+Release 1 is **Fieldhouse and Baton together, as the single-user software factory tailored to
+immediately.run**. Its aim is efficient use of the owner's attention and of compute.
+
+- **First use:** the factory builds immediately.run. That needs Fieldhouse, not Baton alone.
+- **Later, not Release 1:** lighter arenas with a small runner outside a sandbox, on a laptop.
+- **Proof:** a thin slice of about ten `hq` tickets taken through the factory over a week.
+- **Trust:** stage 1 trust is enough for the thin slice.
+- **Completed PRs that come back conflicting with `main`** are a Release 1 issue. B-598 took the
+  generated course bundles out of ticket PRs, B-608 did the same for the scenario table, and
+  B-607 gives the merge leg a landing seat.
+- **The simplification tickets are in Release 1**: removing concepts before others meet them.
+
+## Experiments with how a leg's agent session runs wait until after Release 1
+
+Added 2026-12-15. The owner, in the cloud session: "I want to avoid destabilizing the factory by
+replacing the existing attach to opencode mechanism with acp-spotter before it's ready." And, told
+that vltava2 already runs part of its legs under Spotter: "I wanted to experiment on vltava2, so
+the settings are consistent with my former intentions. What changed is that I want to defer any
+such experimentation until after release 1."
+
+The switch is a host setting, not a merge. Fieldhouse's executor reads `E2B_LEG_SESSIONS` from
+the runner's environment (FIELDHOUSE_SPEC R-FH-79, built by FLDH-82): unset, every leg attaches
+to opencode; `spotter` runs a host's autonomous opencode legs under Spotter
+(`immediately-run/acp-spotter`); `spotter-joinable` adds the joined legs. As each host's
+supervisor reported on 2026-12-15:
+
+| Host | `E2B_LEG_SESSIONS` | What runs how |
+|---|---|---|
+| bering | unset | every leg attaches to opencode |
+| vltava2 | `spotter`, since the owner's trial began on 2026-12-07 | review and run-tests under Spotter; implement and fix attach to opencode |
+
+**The rule through Release 1:** every leg on both hosts attaches to opencode, as bering's do
+today. No host sets `spotter` or `spotter-joinable`, and starting such an experiment again is the
+owner's call, given to the host's supervisor.
+
+**What that means for vltava2** (the session's reading of "defer any such experimentation", put
+to the owner the same day): its trial pauses and its setting goes back to unset. That is a change
+on the host, so its supervisor makes it on the owner's word; the cloud session cannot. The
+trial's record so far, as that supervisor counted it and the session did not check: 176 legs
+under Spotter since 2026-12-07, each with a complete journal, and five failed launches, none
+caused by Spotter. The trial is deferred, not judged to have failed.
+
+What the rule does not stop:
+
+- **Work in the `acp-spotter` arena.** The owner: "I don't object to tickets being completed in
+  the acp-proxy arena." Its tickets stay claimable, and B-616 keeps its rank.
+- **Landing FLDH-83's code.** Its open pull request (fieldhouse #119) pins a newer Spotter in the
+  leg template and fixes the gate script; a host that leaves the setting unset runs as before.
+
+Also the session's reading: FLDH-83's host steps (rebuild the leg template with the new Spotter,
+run the gate on a runner set to `spotter-joinable`) are such an experiment on a host, so they
+wait until after Release 1 or the owner's word.
+
+## The rank band
+
+Release 1 tickets hold ranks 1 to 94, set in `order:` by PRs #894, #900, #904, #905 and #912.
+Ranks are whole numbers: Baton rounds `order`, so fractions collapse to one rank.
+
+| Ranks | What |
+|---|---|
+| 1–9 | The landing race and the merge path: B-598, B-608, B-607, B-427, B-513, B-583, B-599, B-603 |
+| 10–30 | The owner's questions and answers, fix and gate behaviour; B-610, B-611 and B-612 from the reverted course change |
+| 35–43 | Needs you, host and forge settings |
+| 50–68 | The 2026-12-08 complexity review's removals, then the November reviews' (B-493, B-494, B-288, B-263, B-289) |
+| 90–94 | Policy and leg-kind simplifications, and B-613 |
+
+- **Moved out of the band**, to ranks above 1000: B-531, B-374, B-447, B-451, B-403, B-471, B-405,
+  B-475, B-478, B-479.
+- **Borderline, left where they were:** B-433, B-431, B-543, B-581.
+- **Inherited rank:** a prerequisite takes the lowest rank of any ticket waiting on it, so ranks
+  90–93 pull B-352, B-353, B-140 and B-189 forward.
+- **Rank does not lift a hold.**
+
+## How to change ranks safely
+
+- `order:` is Dibber's field, and `dibber set` refuses it. Edit the frontmatter line in a PR.
+- Do not change the file of a ticket with a leg running: the claim is released as `stale-board`.
+- Test-merge the change against the ticket's own open PR first.
+- Name no ticket id in the PR's title, body or commit message. Baton reads each as a mention
+  and queues a `reconcile` leg on the ticket.
+
+## The course change reverted on 2026-12-14
+
+PR #714 made `create-pr` a pinned standard course and merged at 10:16 UTC. The standard course
+requires `inference:codegen-implement` and `inference:review`, which neither host's executor
+provided, so Baton blocked `implement`, `fix`, `merge`, `review` and `review-resolution`. PR #910
+reverted it at 11:18 UTC. Baton had already closed B-513; B-612 lands the change again and waits
+on B-610, B-611 and the owner's confirmation that both hosts provide the two capabilities.
+
+## Waiting on the owner when the session ended
+
+- **Holds the owner set:** B-608 (built in #899; needs closing, not a retry), B-462, B-456, B-432,
+  B-552.
+- **Dependency questions with a real choice:** B-412 on B-496, B-186 on B-299, B-572 on B-447,
+  B-561 on B-422.
+- **Dependency questions whose ticket already lists the prerequisite** (the answer is `depend`):
+  B-528, B-544, B-554, B-560, B-571.
+- **Retry-or-park entries for tickets whose PRs have merged:** B-534, B-537, B-394, B-444, B-434,
+  B-439, B-436, B-548, B-567.
+- **Awaiting confirmation:** B-400.
+- **Expedite overrides still set:** B-598 and B-608.
+- **No owner channel:** Baton cannot notify the owner of a decision, so each one waits to be found.
+
+Read the current list with `GET /v1/repositories/baton/needs-you`.

@@ -17,7 +17,7 @@ const pr = (over: Partial<PrFact> & { number: number }): PrFact => ({ head: `cla
 const verdictRef = (at: number) => `https://github.com/o/home/pull/1#issuecomment-${at}`;
 const reviewRun = (review: PrFact['reviews'][number]): RecordedLeg => ({ ticket: 'A', leg: 'review', claim_nonce: 'review-claim', evidence: verdictRef(review.submittedAt) });
 const run = (tickets: PostedTicket[], facts: PrFact[], closed = new Set<string>(), more: { done?: Set<string>; branchPatterns?: string[]; repository?: string } = {}) =>
-  stationsPr({ tickets, facts, closed, ...more }).stations;
+  stationsPr({ tickets, facts, closed, graph: { legs: { review: { max_runs: 4 } } }, ...more }).stations;
 
 it('S-BTN-309 / B-442: dependency waits require a complete ref and PR check of mapped repositories', async () => {
   const ask = { checkout: '/test', ticket: { id: 'B-166' }, repositories: ['org/sibling'],
@@ -127,7 +127,8 @@ it('S-BTN-309 / B-421: a reserved ticket-only proposal does not prevent dependen
 it('S-BTN-64: the shipped course leaves models to the executor, and its agent legs need a class of one', () => {
   expect(validateCourse(CREATE_PR_COURSE)).toEqual([]);
   expect(CREATE_PR_COURSE.capability_types.inference).toMatchObject({ values: '^[a-z][a-z0-9-]{0,31}$', from: 'executor' });
-  const needs = legNeedsOf(CREATE_PR_COURSE);
+  const needs = Object.fromEntries(Object.entries(legNeedsOf(CREATE_PR_COURSE))
+    .map(([leg, capabilities]) => [leg, capabilities.filter((cap) => !cap.startsWith('runner:'))]));
   expect(Object.fromEntries(Object.entries(needs).filter(([, n]) => n.length))).toEqual({
     implement: ['inference:codegen-implement'], fix: ['inference:codegen-implement'], merge: ['inference:codegen-implement'],
     review: ['inference:review'], 'review-resolution': ['inference:review'],

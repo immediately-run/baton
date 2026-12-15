@@ -2341,314 +2341,6 @@ function treeCpuMs(root, proc = "/proc", ticksPerSecond = 100) {
   return ticks * 1e3 / ticksPerSecond;
 }
 
-// src/shared/mask.mjs
-var BEARER_TOKEN = /(?<![A-Za-z0-9_])(brt|bak|bmcp|bps|bds|bmo|bmr|bor)_[A-Za-z0-9_-]*/g;
-var KEY_BEGIN = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/;
-var KEY_END = /-----END [A-Z0-9 ]*-----/;
-var KEY_HOLD = 16 * 1024;
-function maskKeys(text) {
-  const lines = text.split("\n");
-  let held = false;
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (!held) {
-      const open = line.search(KEY_BEGIN);
-      if (open < 0) continue;
-      const before = line.slice(0, open);
-      lines[i] = `${before}***`;
-      held = !KEY_END.test(line.slice(open));
-      continue;
-    }
-    lines[i] = "***";
-    if (KEY_END.test(line)) held = false;
-  }
-  return lines.join("\n");
-}
-function maskSecrets(text) {
-  const tokens = new RegExp(BEARER_TOKEN.source, "g");
-  return maskKeys(text).replace(tokens, "***");
-}
-function createMasker() {
-  const out = [];
-  let held = false;
-  let bytes = 0;
-  const release = () => {
-    out.push("***");
-    held = false;
-    bytes = 0;
-  };
-  return {
-    push(line) {
-      if (held) {
-        bytes += line.length + 1;
-        if (KEY_END.test(line) || bytes >= KEY_HOLD) release();
-      } else {
-        const open = line.search(KEY_BEGIN);
-        if (open < 0) out.push(maskSecrets(line));
-        else {
-          if (open > 0) out.push(maskSecrets(line.slice(0, open)).replace(/\s+$/, ""));
-          held = true;
-          bytes = line.length;
-        }
-      }
-      return out.length ? out.splice(0).join("\n") : "";
-    },
-    flush() {
-      if (held) release();
-      return out.splice(0).join("\n");
-    }
-  };
-}
-
-// src/core/text.ts
-var FREE_TEXT_MAX = 500;
-var END_DETAIL_MAX = 200;
-function isFreeText(v, max = FREE_TEXT_MAX) {
-  return typeof v === "string" && v.length > 0 && v.length <= max && !/[\u0000-\u001f\u007f-\u009f<>{}]/.test(v);
-}
-
-// src/runner/mask.ts
-var SECRET_NAME_SUFFIXES = ["_KEY", "_TOKEN", "_SECRET", "_PASSWORD", "_PAT"];
-var SECRET_NAME_EXACT = "PGPASSWORD";
-var MIN_SECRET_BYTES = 8;
-var LEG_MASK_ENV = "BATON_LEG_MASK_ENV";
-function legMaskEnv(env) {
-  const raw = env[LEG_MASK_ENV];
-  if (raw === void 0) return [];
-  try {
-    const names = JSON.parse(raw);
-    return Array.isArray(names) && names.every((name) => typeof name === "string") ? names : null;
-  } catch {
-    return null;
-  }
-}
-var namesASecret = (name) => name === SECRET_NAME_EXACT || SECRET_NAME_SUFFIXES.some((suffix2) => name.endsWith(suffix2));
-function secretValues(env, maskEnv = []) {
-  const named = new Set(maskEnv);
-  const out = /* @__PURE__ */ new Set();
-  for (const [name, value] of Object.entries(env)) {
-    if (typeof value !== "string" || !(named.has(name) || namesASecret(name))) continue;
-    if (Buffer.byteLength(value, "utf8") >= MIN_SECRET_BYTES) out.add(value);
-  }
-  return [...out];
-}
-var prefixTable = (length, charAt) => {
-  const fail = new Array(length + 1).fill(0);
-  for (let i = 1, k = 0; i < length; i++) {
-    const c = charAt(i);
-    while (k > 0 && c !== charAt(k)) k = fail[k];
-    if (c === charAt(k)) k++;
-    fail[i + 1] = k;
-  }
-  return fail;
-};
-function literalSpans(text, literals) {
-  const found = [];
-  for (const literal of literals) {
-    const n = literal.length;
-    if (n === 0) continue;
-    const p = n - prefixTable(n, (i) => literal.charCodeAt(i))[n];
-    let from = 0;
-    while (from <= text.length - n) {
-      const i = text.indexOf(literal, from);
-      if (i < 0) break;
-      let j = i + n;
-      while (j < text.length && text.charCodeAt(j) === text.charCodeAt(j - p)) j++;
-      const end = i + n + Math.floor((j - i - n) / p) * p;
-      const last = found.length > 0 && found[found.length - 1][0] <= i ? found[found.length - 1] : null;
-      if (last && i < last[1]) last[1] = Math.max(last[1], end);
-      else found.push([i, end]);
-      from = Math.max(i + 1, end - n + 1);
-    }
-  }
-  return mergeSpans(found);
-}
-function mergeSpans(found) {
-  found.sort((a, b) => a[0] - b[0]);
-  const runs = [];
-  for (const [s, e] of found) {
-    const last = runs[runs.length - 1];
-    if (last && s < last[1]) last[1] = Math.max(last[1], e);
-    else runs.push([s, e]);
-  }
-  return runs;
-}
-var maskLiterals = (text, literals) => {
-  let out = "";
-  let at = 0;
-  for (const [s, e] of literalSpans(text, literals)) {
-    out += `${text.slice(at, s)}***`;
-    at = e;
-  }
-  return out + text.slice(at);
-};
-function maskLegOutput(text, secrets) {
-  return maskLiteralsAndBearers(maskKeys(text), secrets);
-}
-var maskLiteralsAndBearers = (text, secrets) => maskLiterals(text, secrets).replace(new RegExp(BEARER_TOKEN.source, "g"), "***");
-var FAILURE_DETAIL_MAX = END_DETAIL_MAX;
-function tailLength(line, literal, fail) {
-  let k = 0;
-  for (let i = Math.max(0, line.length - literal.length + 1); i < line.length; i++) {
-    while (k > 0 && line[i] !== literal[k]) k = fail[k];
-    if (line[i] === literal[k]) k++;
-  }
-  return k;
-}
-function lineOverlaps(line, literal) {
-  const size = Math.min(line.length, literal.length);
-  const base = size + 1;
-  const z = new Array(base + literal.length).fill(0);
-  const charAt = (i) => i < size ? line.charCodeAt(i) : i === size ? -1 : literal.charCodeAt(i - base);
-  for (let i = 1, left = 0, right = 0; i < z.length; i++) {
-    let k = i < right ? Math.min(right - i, z[i - left]) : 0;
-    while (i + k < z.length && charAt(k) === charAt(i + k)) k++;
-    z[i] = k;
-    if (i + k > right) [left, right] = [i, i + k];
-  }
-  z.push(0);
-  return z.slice(base);
-}
-function createBoundaryMatcher(literal) {
-  const n = literal.length;
-  const fail = prefixTable(n, (i) => literal.charCodeAt(i));
-  let prefixes = /* @__PURE__ */ new Map();
-  return {
-    push(line, offset, boundary) {
-      const end = offset + line.length;
-      const next = /* @__PURE__ */ new Map();
-      let first = end;
-      let crossed = offset;
-      let leading = offset;
-      const keep = (length, start) => {
-        next.set(length, Math.min(start, next.get(length) ?? start));
-        first = Math.min(first, start);
-      };
-      for (let k = tailLength(line, literal, fail); k > 0; k = fail[k]) keep(k, end - k);
-      const crlf = boundary === "\r\n";
-      if (boundary && (literal[0] === "\n" || crlf && literal[0] === "\r")) prefixes.set(0, offset);
-      if (prefixes.size > 0) {
-        const overlap = lineOverlaps(line, literal);
-        const extend = (k, start) => {
-          const matched = overlap[k];
-          if (k + matched === n) {
-            if (start < offset) crossed = Math.max(crossed, offset + matched);
-            else leading = Math.max(leading, offset + matched);
-          } else if (matched === line.length) {
-            keep(k + matched, start);
-          }
-        };
-        for (const [k, start] of prefixes) {
-          if (k > 0) extend(k, start);
-          if (boundary && literal[k] === "\n") extend(k + 1, start);
-          if (crlf && literal[k] === "\r") {
-            extend(k + 1, start);
-            if (literal[k + 1] === "\n") extend(k + 2, start);
-          }
-        }
-      }
-      prefixes = next;
-      return { first, crossed, leading };
-    },
-    reset() {
-      prefixes.clear();
-    }
-  };
-}
-function createLegMasker(secrets) {
-  const literals = [...new Set(secrets.flatMap((secret) => [secret, secret.replace(/\r\n/g, "\n")]).map((secret) => secret.replace(/\n$/, "")).filter((secret) => secret !== ""))];
-  const block = createMasker();
-  const matchers = literals.map(createBoundaryMatcher);
-  let offset = 0;
-  let boundary = "";
-  let held = "";
-  let gone = 0;
-  const said = [];
-  const out = (text) => {
-    for (const line of text.split("\n")) said.push(block.push(line));
-  };
-  const take = (line, final = false) => {
-    const text = held + line;
-    const hold = held.length;
-    const base = offset - hold;
-    const end = offset + line.length;
-    let first = end;
-    let crossed = offset;
-    let leading = offset;
-    for (const matcher of matchers) {
-      const match = matcher.push(line, offset, boundary);
-      first = Math.min(first, match.first);
-      crossed = Math.max(crossed, match.crossed);
-      leading = Math.max(leading, match.leading);
-    }
-    const cut = (final ? end : first) - base;
-    const spans = literalSpans(line, literals).map(([s, e]) => [s + hold, e + hold]);
-    if (hold > 0) spans.push([0, crossed - base]);
-    if (leading > offset) spans.push([hold, leading - base]);
-    if (final && first < end) spans.push([first - base, cut]);
-    let text_ = "";
-    let at = 0;
-    let nextGone = Math.max(0, gone - cut);
-    for (const [s, e] of mergeSpans(spans)) {
-      if (s >= cut) break;
-      const emitsNew = !(s === 0 && Math.min(e, cut) <= gone);
-      text_ += text.slice(at, s) + (emitsNew ? "***" : "");
-      at = Math.min(e, cut);
-      if (emitsNew && e > cut) nextGone = Math.max(nextGone, e - cut);
-      if (e === hold && at < cut) text_ += "\n";
-    }
-    text_ += text.slice(at, cut);
-    if (text_ !== "" || cut > 0) out(text_);
-    held = text.slice(cut);
-    gone = Math.min(nextGone, held.length);
-    offset = end;
-  };
-  let keyBytes = -1;
-  const restart = () => {
-    if (held !== "" && gone < held.length) said.push(block.push("***"));
-    held = "";
-    gone = 0;
-    offset = 0;
-    boundary = "";
-    for (const matcher of matchers) matcher.reset();
-  };
-  return {
-    push(line, frame = "\n", final = false) {
-      said.length = 0;
-      if (keyBytes >= 0) {
-        keyBytes += line.length + 1;
-        said.push(block.push(line));
-        if (KEY_END.test(line) || keyBytes >= KEY_HOLD) keyBytes = -1;
-        return said.filter(Boolean).join("\n");
-      }
-      const open = line.search(KEY_BEGIN);
-      if (open >= 0) {
-        if (open > 0) take(line.slice(0, open));
-        restart();
-        const rest2 = line.slice(open);
-        said.push(block.push(rest2));
-        keyBytes = rest2.length;
-        return said.filter(Boolean).join("\n");
-      }
-      take(line, final);
-      boundary = frame;
-      return said.filter(Boolean).join("\n");
-    },
-    flush() {
-      said.length = 0;
-      if (held !== "" && gone < held.length) said.push(block.push("***"));
-      held = "";
-      gone = 0;
-      offset = 0;
-      boundary = "";
-      keyBytes = -1;
-      for (const matcher of matchers) matcher.reset();
-      said.push(block.flush());
-      return said.filter(Boolean).join("\n");
-    }
-  };
-}
-
 // src/defaults/git.mjs
 import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import { accessSync, constants, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -3055,6 +2747,13 @@ function gitPointer(uri) {
   const m = GIT_POINTER.exec(uri);
   if (!m || m[3]?.split("/").some((s) => !s || s === "." || s === "..")) return null;
   return { repository: m[1], commit: m[2], path: m[3], blob: m[4] };
+}
+
+// src/core/text.ts
+var FREE_TEXT_MAX = 500;
+var END_DETAIL_MAX = 200;
+function isFreeText(v, max = FREE_TEXT_MAX) {
+  return typeof v === "string" && v.length > 0 && v.length <= max && !/[\u0000-\u001f\u007f-\u009f<>{}]/.test(v);
 }
 
 // src/core/links.ts
@@ -3912,6 +3611,111 @@ function ticketOwns(t, pr, patterns, repository2) {
 function uneditedGithubComment(comment) {
   return typeof comment.created_at === "string" && comment.created_at === comment.updated_at && Number.isFinite(Date.parse(comment.created_at));
 }
+
+// src/shared/mask.mjs
+var BEARER_TOKEN = /(?<![A-Za-z0-9_])(brt|bak|bmcp|bps|bds|bmo|bmr|bor)_[A-Za-z0-9_-]*/g;
+var KEY_BEGIN = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/;
+var KEY_END = /-----END [A-Z0-9 ]*-----/;
+var KEY_HOLD = 16 * 1024;
+function maskKeys(text) {
+  const lines = text.split("\n");
+  let held = false;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (!held) {
+      const open = line.search(KEY_BEGIN);
+      if (open < 0) continue;
+      const before = line.slice(0, open);
+      lines[i] = `${before}***`;
+      held = !KEY_END.test(line.slice(open));
+      continue;
+    }
+    lines[i] = "***";
+    if (KEY_END.test(line)) held = false;
+  }
+  return lines.join("\n");
+}
+
+// src/runner/mask.ts
+var SECRET_NAME_SUFFIXES = ["_KEY", "_TOKEN", "_SECRET", "_PASSWORD", "_PAT"];
+var SECRET_NAME_EXACT = "PGPASSWORD";
+var MIN_SECRET_BYTES = 8;
+var LEG_MASK_ENV = "BATON_LEG_MASK_ENV";
+function legMaskEnv(env) {
+  const raw = env[LEG_MASK_ENV];
+  if (raw === void 0) return [];
+  try {
+    const names = JSON.parse(raw);
+    return Array.isArray(names) && names.every((name) => typeof name === "string") ? names : null;
+  } catch {
+    return null;
+  }
+}
+var namesASecret = (name) => name === SECRET_NAME_EXACT || SECRET_NAME_SUFFIXES.some((suffix2) => name.endsWith(suffix2));
+function secretValues(env, maskEnv = []) {
+  const named = new Set(maskEnv);
+  const out = /* @__PURE__ */ new Set();
+  for (const [name, value] of Object.entries(env)) {
+    if (typeof value !== "string" || !(named.has(name) || namesASecret(name))) continue;
+    if (Buffer.byteLength(value, "utf8") >= MIN_SECRET_BYTES) out.add(value);
+  }
+  return [...out];
+}
+var prefixTable = (length, charAt) => {
+  const fail = new Array(length + 1).fill(0);
+  for (let i = 1, k = 0; i < length; i++) {
+    const c = charAt(i);
+    while (k > 0 && c !== charAt(k)) k = fail[k];
+    if (c === charAt(k)) k++;
+    fail[i + 1] = k;
+  }
+  return fail;
+};
+function literalSpans(text, literals) {
+  const found = [];
+  for (const literal of literals) {
+    const n = literal.length;
+    if (n === 0) continue;
+    const p = n - prefixTable(n, (i) => literal.charCodeAt(i))[n];
+    let from = 0;
+    while (from <= text.length - n) {
+      const i = text.indexOf(literal, from);
+      if (i < 0) break;
+      let j = i + n;
+      while (j < text.length && text.charCodeAt(j) === text.charCodeAt(j - p)) j++;
+      const end = i + n + Math.floor((j - i - n) / p) * p;
+      const last = found.length > 0 && found[found.length - 1][0] <= i ? found[found.length - 1] : null;
+      if (last && i < last[1]) last[1] = Math.max(last[1], end);
+      else found.push([i, end]);
+      from = Math.max(i + 1, end - n + 1);
+    }
+  }
+  return mergeSpans(found);
+}
+function mergeSpans(found) {
+  found.sort((a, b) => a[0] - b[0]);
+  const runs = [];
+  for (const [s, e] of found) {
+    const last = runs[runs.length - 1];
+    if (last && s < last[1]) last[1] = Math.max(last[1], e);
+    else runs.push([s, e]);
+  }
+  return runs;
+}
+var maskLiterals = (text, literals) => {
+  let out = "";
+  let at = 0;
+  for (const [s, e] of literalSpans(text, literals)) {
+    out += `${text.slice(at, s)}***`;
+    at = e;
+  }
+  return out + text.slice(at);
+};
+function maskLegOutput(text, secrets) {
+  return maskLiteralsAndBearers(maskKeys(text), secrets);
+}
+var maskLiteralsAndBearers = (text, secrets) => maskLiterals(text, secrets).replace(new RegExp(BEARER_TOKEN.source, "g"), "***");
+var FAILURE_DETAIL_MAX = END_DETAIL_MAX;
 
 // src/defaults/verification-cause.ts
 function verificationCause(error, extraSecrets = []) {
@@ -4806,10 +4610,10 @@ var COOPERATIVE = {
   human_key: "any",
   grants: { default_trust: "trusted", one_per_domain: false, trusted_domain: "shared" },
   refs: {
-    default_branch: ["runner", "trusted-runner", "courier", "mirror", "human"],
-    tags: ["runner", "trusted-runner", "courier", "mirror", "human"],
-    other: ["runner", "trusted-runner", "courier", "mirror", "human"],
-    baton: ["runner", "trusted-runner", "courier", "mirror", "human"],
+    default_branch: ["runner", "trusted-runner", "courier", "human"],
+    tags: ["runner", "trusted-runner", "courier", "human"],
+    other: ["runner", "trusted-runner", "courier", "human"],
+    baton: ["runner", "trusted-runner", "courier", "human"],
     legs: ["runner", "trusted-runner", "human"]
   },
   paths: { protected: [], control: "any", tickets: "any" },
@@ -6483,7 +6287,6 @@ function homeSlug(checkout) {
   }
 }
 var OUTPUT_MAX = 64 * 1024 * 1024;
-var STDERR_CAPTURE_MAX = 1024 * 1024;
 var AGENT_IDLE_MS = 9e5;
 var LEG_CEILING_MS = 18e6;
 var CONCLUSION_DRAIN_MS = 500;
@@ -6959,26 +6762,7 @@ ${reviewedHeads.map(({ pr, head }) => `${pr} ${head}`).join("\n")}
     const startedAt = (/* @__PURE__ */ new Date()).getTime();
     const wrapperLog = join7(ctx.checkout, ".baton", "logs", `${ctx.ticket.id}-${leg}.log`);
     const adapterPaths = runtimeAgentActivityPaths(ctx.agent_activity, agentWords, cwd, restricted ? restricted.env : process.env);
-    const secrets = secretValues(process.env, ctx.mask_env);
-    const tail = (s) => {
-      const masker = createLegMasker(secrets);
-      const frames = s.split(/(\r?\n)/);
-      let end = frames.length - 1;
-      while (end >= 0 && frames[end].trim() === "") end -= 2;
-      const masked = [];
-      for (let i = 0; i <= end; i += 2) {
-        const out2 = masker.push(frames[i], frames[i + 1] === "\r\n" ? "\r\n" : "\n", i === end);
-        if (out2) masked.push(out2);
-      }
-      masked.push(masker.flush());
-      return masked.join("\n").split("\n").map((l) => l.trimEnd()).filter((l) => l.trim() !== "").slice(-20).map((l) => l.length > 200 ? `${l.slice(0, 199)}\u2026` : l).join("\n  ");
-    };
-    const lastOutput = (so, se) => {
-      const out2 = tail(so), err = tail(se);
-      return (err ? `; last stderr:
-  ${err}` : "") + (out2 ? `; last stdout:
-  ${out2}` : "") || "; the agent printed nothing";
-    };
+    const lastOutput = (so, se) => (so + "\n" + se).split("\n").map((l) => l.trimEnd()).filter((l) => l.trim() !== "").slice(-20).join("\n  ");
     const answerRule = ask && `print ${ask.values.join(" or ")} as your last line${names ? ", then the URL of the PR to write it on when it is not the checkout branch's" : ""}`;
     const runOnce = (extra) => new Promise((resolve4, reject) => {
       const echo = process.env.BATON_VERBOSE === "1";
@@ -6998,9 +6782,6 @@ ${reviewedHeads.map(({ pr, head }) => `${pr} ${head}`).join("\n")}
         }
       });
       let so = "", se = "";
-      const stderr2 = () => se ?? "(omitted: agent stderr exceeded the capture limit)";
-      child.stdout.setEncoding("utf8");
-      child.stderr.setEncoding("utf8");
       let lastOut = startedAt;
       let lastCpu = startedAt;
       let cpuSample = null;
@@ -7025,7 +6806,7 @@ ${reviewedHeads.map(({ pr, head }) => `${pr} ${head}`).join("\n")}
         if (echo) process.stderr.write(c);
       });
       child.stderr.on("data", (c) => {
-        if (se != null) se = se.length + c.length <= STDERR_CAPTURE_MAX ? se + c : null;
+        if (se.length < 2048) se = (se + String(c)).slice(-2048);
         if (echo) process.stderr.write(c);
       });
       child.on("error", (e) => {
@@ -7065,7 +6846,7 @@ ${reviewedHeads.map(({ pr, head }) => `${pr} ${head}`).join("\n")}
         cleanup();
         child.stdout.destroy();
         child.stderr.destroy();
-        resolve4({ text: so, stderr: stderr2(), conclusion: conclusion2 });
+        resolve4({ text: so, stderr: se, conclusion: conclusion2 });
       };
       const finishWatch = (conclusion3) => {
         clearInterval(watch);
@@ -7112,10 +6893,10 @@ ${reviewedHeads.map(({ pr, head }) => `${pr} ${head}`).join("\n")}
           return;
         }
         if (code === 0) {
-          resolve4({ text: so, stderr: stderr2(), conclusion: null });
+          resolve4({ text: so, stderr: se, conclusion: null });
           return;
         }
-        const message = "the agent exited " + (code != null ? "with code " + code : "on signal " + sig) + lastOutput(so, stderr2());
+        const message = "the agent exited " + (code != null ? "with code " + code : "on signal " + sig) + "; its last output:\n  " + lastOutput(so, se);
         reject(code === 126 || code === 127 ? new LegError("error.spec", message) : code != null ? new AgentExitError(message) : new Error(message));
       });
     });
@@ -7170,10 +6951,12 @@ ${reviewedHeads.map(({ pr, head }) => `${pr} ${head}`).join("\n")}
     const { text: out, stderr, conclusion } = received;
     const questionForOwner = fix ? /^needs-person\s+(.+)$/.exec(lastLine(out))?.[1] : void 0;
     if (questionForOwner) throw new LegError("error.needs-person", questionForOwner);
+    const said = lastOutput(out, stderr);
     const failed = (e) => {
       if (e instanceof LegError && e.type === "error.transient") return e;
       const reason = e instanceof Error ? e.message : String(e);
-      const message = reason + lastOutput(out, stderr);
+      const message = reason + (said !== "" ? `; the agent's last output:
+  ${said}` : "; the agent printed nothing");
       return e instanceof LegError ? new LegError(e.type, message) : new Error(message);
     };
     if (reconcile) {
@@ -7536,7 +7319,7 @@ ${tail}`);
 }
 
 // baton-default-entry.ts
-var { run, close, handoff, readsOnly, standard } = makeLeg({ "course": "create-pr", "leg": "implement", "reads": "prs", "spec": { "position": { "reached": "pr-open", "next": "run-tests" }, "verify": "pr", "delivered": true }, "overridePath": ".baton/courses/create-pr/legs/implement.run.mjs", "shipped": { "instructions": "# create-pr \xB7 implement \u2014 build the ticket and open its PR\n\nYou are running the `implement` leg of the `create-pr` course for one ticket. The ticket's file\nis `$BATON_TICKET_FILE`; you are in a checkout of the repository. Normally, when you finish, a PR\nfor the ticket is open (as a draft if your change still fails checks) and its checks are running.\nA checked dependency verdict (below) instead ends this leg without a work branch or implementation\nPR. Baton's closing marker, when needed, is written for you after you return; do not write it.\n\nThe model you run on is the repository's own choice (\xA76.10, R-BTN-131): the stub runs this\nrepository's `agent_command` exactly as `.baton/baton.json` writes it, and Baton delivers no\nadvice about a model, a key or a route. A repository whose leg picks its model at run time\nwrites a leg override that reads its own configuration. If the model or a provider key the\ncommand needs is unusable, say so in your final output and carry on with what works \u2014 not by\ndeclaring a capability you no longer hold.\n\n> **How the stub runs you** \u2014 Baton's contract for the `agent_command` author: your command\n> line splits into words as `sh` would (quotes honoured, no substitutions) and executes\n> **without a shell**, with the ticket id, the leg and the checkout appended as arguments.\n> Stdin is never an open pipe: nothing to read, and a read ends at once. Stdout and stderr are\n> captured pipes, and the course reads stdout's last line. Your process's exit **is** your\n> completion: a harness that is a client of a background service must keep its session in\n> process (`opencode run --standalone`, or the equivalent) \u2014 a client that can exit before its\n> work ends leaves truncated output and an orphaned session posting to a claim that no longer\n> exists (B-84). For runs that cannot raise `interact`, the stub can also conclude\n> on fifteen minutes of quiet across stdout, the wrapper log and the harness store (B-108).\n> A run that can raise `interact` does not conclude on silence: a foreground question can be\n> silent until Baton's deadline takes the claim back. The stub's five-hour hard ceiling still\n> applies; if it stops a joinable run, partial output is not a result. A repository's `agent_wrapper` in `.baton/baton.json`, or the host's\n> `BATON_AGENT_WRAPPER`, which wins, puts a command in front of yours, split the same way, so\n> your command's words, the arguments and 0/1/2 are the wrapper's to pass on (B-95). Never end\n> with work in flight: the process is the session, and nothing resumes it \u2014 wait, in the\n> foreground, on every job you started before printing your final line.\n\n## 1. Read before you write\n\nRead the home repository's workflow and rules (for example, `AGENTS.md` and `CLAUDE.md`,\nwhen present). Work only in the home and the code repositories the ticket names.\n\n- Read the whole ticket: what to build, the architecture it prescribes, the tests it names, its\n  exit criteria. Those sections are the contract. Where the ticket prescribes a decision, take\n  it; if you take another, say so under \"Deviations\" in the PR body.\n- **Check it is not already delivered.** Search the code for what the ticket asks for. If part of\n  it is done, build the remainder and say which part you found. If all of it is already on the\n  default branch, open no PR, push no branch and edit nothing (a branch made only to carry a\n  note is not wanted): run the tests that cover it, and make the **last line** of your output\n\n  ```\n  delivered <sha> <what you ran and what it showed>\n  ```\n\n  `<sha>` is the commit on the default branch that delivered it (several, comma-separated, no\n  spaces, when it took several); the rest is your evidence in one line \u2014 the tests and checks\n  you ran and their result, e.g. `delivered 8565aa7 runner-main.test.ts 47 passed, typecheck\n  clean`. Baton checks each commit is on the default branch \u2014 one that is not refuses the answer\n  and fails the leg \u2014 and moves the ticket to a station where a person reads your evidence and\n  confirms it closed, or sends it back. Your word alone never closes the ticket. Exit 0.\n- Find the code you will touch by name: the helpers, the tests next to it, the repository's own\n  checks (lint, typecheck, tests \u2014 whatever a contributor runs).\n\n### Check that the exit criteria can be built\n\n- Before creating a branch or writing code, name the code, interfaces and tests each exit\n  criterion needs. Look for each on the fetched default branch, not on another ticket's branch.\n- List the tickets the plan needs before making any change. Read the ticket's prose for\n  prerequisites not listed in `depends_on`, and check the rules the plan builds on: a `specified`\n  or `partly` rule may name another ticket that owns the missing part. The `baton tickets check`\n  prose advice is a lead, not a verdict; a mention alone is not a prerequisite.\n- For each prerequisite not `done` and missing from `depends_on`, say whether the plan can be\n  met without it. Check the actual code and Baton's record, not just frontmatter status. Record\n  the list and reasoning in the PR or hand-off. If only part is blocked, name the blocked exit\n  criteria and what could proceed; don't silently drop an exit criterion.\n- If a missing prerequisite belongs to another unfinished ticket in this repository, and you\n  cannot meet the plan without it, do not implement or create a work branch. Unless a recorded\n  answer already says to go on without that ticket, stop with the checked verdict below. Report\n  a ticket in another repository in prose, not as this verdict. A recorded go-on answer means\n  continue with that answer and do not report the same dependency again.\n- If the plan is fully blocked by an undeclared edge, open or reuse a **dependency-only PR**\n  against the ticket store's default branch. Reuse an open proposal only if its diff contains\n  just the intended declarations. For a new proposal, use a separate detached worktree at the\n  fetched tip and change only this ticket's `depends_on:` and matching **Depends on:** entry.\n  Give each new proposal a fresh random UUID, even if an earlier proposal's branch still\n  exists. Check the ticket, then push `HEAD:refs/heads/baton-ticket/depends-<ticket-id>-<uuid>` without force;\n  keep local branch refs and the leg checkout unchanged. Use the normal forge access and push\n  checks, and name the proposal branch explicitly as the PR head. Do not merge it, add it to\n  `prs:`, or use a course work branch. Describe the proposal without bare or linked ticket IDs\n  in the PR title and body: the ticket diff shows\n  the IDs, while the title and body must not signal outside implementation when it lands.\n  If there is no PR forge or the proposal cannot be pushed or opened, state that reason and the\n  exact proposed edit in the hand-off. If only part is blocked, give the partial hand-off above\n  instead of proposing a whole-ticket edge.\n- Exit 0 with `dependency <local-ticket-id> <one line of evidence>` as the last line. Use at\n  most 200 characters of evidence naming the missing subject and the check that showed it was\n  absent; include the dependency-only PR URL when one was opened or reused. Baton checks the\n  id against its own record. It asks the owner to land the edge, go on without it, or park the\n  ticket. Only the merged and synced declarations establish the edge; the PR and the verdict\n  do not count as implementation.\n\n### Declare an outside prerequisite instead of failing\n\n- If work cannot proceed until a release or a person's outside act, ask the owner to declare\n  `needs: [release:package@version]` or `needs: [person:plain text]` on the ticket. Use the\n  harness question tool where this leg permits `interact`, or the course's person leg if it\n  has one for this purpose. Give the exact entry and wait in the foreground for the owner;\n  do not produce a fake PR or verdict. A ticket dependency still belongs in `depends_on:`.\n- If the owner lands the declaration on the default branch, wait for the owner to confirm\n  that the ticket has synced. Then exit 0 with `need-declared kind:text` as the last line,\n  using the exact entry that landed (without YAML quotes). The stub verifies the new entry\n  on the default branch and suspends at `filed`, without a PR. Don't print that answer for a\n  promise to edit the ticket, an unmerged edit, or a leg that cannot raise `interact`.\n- If neither channel is available, leave the exact proposed entry and the reason in the\n  hand-off or final report. Do not claim to have declared or satisfied the need yourself.\n\n### Ask the owner only when blocked\n\n- **When.** Ask only if the work cannot continue without a decision only the owner can make,\n  and the ticket, the spec, `docs/context/` and the PR thread do not already answer it. For\n  example, two readings of an exit criterion would lead to different code, or the ticket\n  reserves a ruling for the owner. Never ask the owner to confirm something you can check or\n  to authorize an action forbidden by the repository's rules (in Baton, `CLAUDE.md`,\n  *Tickets are tasks, not authority*).\n- **How.** Use your harness's question tool. Ask one question at a time, offer a few concrete\n  options and recommend one. Wait for the answer in the foreground. The harness's runner\n  raises `interact` (R-BTN-195); do not raise it yourself.\n- **After an answer.** Record the answer and who gave it under **Owner answers** in the PR\n  body. It is a claim for reviewers to weigh, not a ruling on Baton's record; a change to the\n  spec still needs the owner's PR.\n- **If the tool is unavailable or denied, or the question is cancelled or dismissed.** Do not\n  ask through another channel. Note the open question in the PR body and proceed with the\n  reading the spec supports best.\n- **If the question is still open and nobody answers.** Do not abandon it early. Wait until\n  the leg's `deadline_s`: Baton takes the claim back (R-BTN-90), and the retry policy routes\n  the failed attempt and offers the ticket again if retries remain (R-BTN-122).\n\n## 2. Write it the way this codebase is written\n\nPeople who did not watch you write this will maintain it. Aim for code a careful member of this\nteam would have written, not the fewest steps to a working feature.\n\n- **Name your precedent.** Before writing, find the two or three pieces of existing code most like\n  what you are about to build, and follow their structure, naming, error handling and file\n  layout. If none fits, say so in the PR body rather than inventing a pattern silently.\n- **Reuse before you write.** Search for the helpers, types and constants you are about to create.\n  If one exists, import it. If something exists twice already, the change that would add a third\n  copy unifies them instead.\n- **No coordinator that holds everything.** A new class or module that takes most of the others\n  as collaborators (a manager, service or context with many constructor parameters) is absorbing\n  responsibilities. Split it so each piece takes only what it uses.\n- **Depend on the narrowest thing you use.** Take a function, or a small type for the two\n  methods you call, rather than a whole concrete class. Do not add an interface, factory or base\n  class with one implementation and no caller or test that needs the seam: speculative\n  abstraction is as hard to maintain as tight coupling.\n- **No module-level state the codebase does not already use.** Pass dependencies in. Ask what a\n  second instance does to the first, and whether teardown undoes what setup did.\n- **Write the language idiomatically**, as this codebase writes it, not translated from another\n  language's conventions.\n\nBefore you open the PR, answer these in the PR body under **Fit**, one line each:\n\n1. Which existing code did you follow?\n2. Can each new unit be constructed in a test without building the others?\n3. Did you add a helper, type or constant that already existed?\n4. Which new abstractions have one implementation, and what needs them?\n5. Which new class or function takes more than about four collaborators, and why?\n\nFix whatever the answers expose before you push.\n\n## 3. Build it on a branch\n\n- Fetch, then branch from the default branch's tip. Name the branch so this course finds it: the\n  `branch_pattern` in `course.json` or its arena course override (`claude/<ticket id>-<slug>` by default).\n  An earlier attempt's branch for this ticket is continued, not replaced.\n- Implement what the ticket says, with its tests. A behaviour change without a test that would\n  fail without it is not finished.\n- Run the tests and checks your change touches. Run the full suite only if the repository asks\n  for it; the `run-tests` leg is the gate. Compare individual failures, not the check's exit\n  status. Try to fix failures your change causes, even if the same check reports a pre-existing\n  failure. If your change still fails, commit and push it and open a **draft** PR (or convert\n  the existing PR to draft). Under **Known failures**, name the failing tests, your diagnosis,\n  and any checks you could not complete, so `fix` can continue from the pushed work. On a forge\n  with title-based drafts, use its draft title prefix.\n- **A failure that also fails on the base is not yours.** Re-run the same command with the same\n  install in a clean checkout of the base (`git worktree add --detach <tmp> origin/<default branch>`),\n  never in your own tree. If the same failure occurs there, push and open the PR anyway.\n  In the PR body, under **Pre-existing failures**: name the test, its first failing line and the\n  base commit you reproduced it on. When you confirm such a failure, say in your last lines that\n  the default branch is red and where, before any required machine-read answer line.\n- **Never fix an unrelated failure** in the ticket's PR, even a one-line fix. It belongs to the\n  ticket or PR that owns that code.\n- **Install dependencies with hygiene** (B-132): from the lockfile only \u2014 `npm ci`, never an\n  `npm install` that rewrites it \u2014 unless the ticket itself asks for a dependency change; and\n  with lifecycle scripts off (`npm ci --ignore-scripts`: pass the flag every time \u2014 never\n  count on an image's `ignore-scripts=true` being there). A package whose install script the repository needs\n  is listed in `.baton/baton.json` (`allow_install_scripts: [<package>]`, a control input under\n  B-127): run exactly those packages' scripts \u2014 `npm rebuild <package>\n  --ignore-scripts=false` \u2014 never scripts for all. Where the repository sets a registry age\n  floor (npm's `before` setting, or a proxy at the fence), install inside it, never around it.\n- Commit with explicit paths (`git commit -- <paths>`), never `git add -A`: the checkout may hold\n  other work.\n\n## 4. Open the PR\n\nOpen one PR per repository the ticket touches, its title starting with the ticket's id. The\nticket's `repos:` lists the repositories besides this one; each gets its PR from a branch of the\nsame name, in its own checkout. This repository may get none. The body, in this order:\n\n- **What** \u2014 three lines.\n- **Architecture decisions taken**, and **Deviations** from the ticket, if any, each with why.\n- **Fit** \u2014 the five answers from section 2.\n- **Tests added** \u2014 `file: test names`.\n- **Untested and why.**\n- **Exit criteria** \u2014 each of the ticket's, with how it was checked (the test, the command, the\n  output).\n\nThen add every PR's URL to the ticket's `prs:` list if the ticket keeps one. Baton reads the PRs\nof every repository the ticket names, and reads them together, as one change.\n\n## Filing follow-ups\n\nIf the work calls for filing a new ticket, in the ticket store checkout run\n`baton tickets filing-order <parent id>` for a child or `baton tickets filing-order` otherwise.\nPass the number it prints as `--order N` to `$BATON_DIBBER new`; also pass `--parent` for a\nchild. The command inherits the parent's order or uses the median of ranked open tickets\n(`0` if none are ranked).\n\n## Do not\n\n- A leg never edits a file another ticket's leg may edit \u2014 no CHANGELOG, no index, no\n  aggregate; a release note belongs in the PR body.\n  Two edits are allowed, and only where one of the repository's own checks requires them of this\n  PR: regenerate a generated file by running the repository's command for it, never by hand; and\n  remove from a list the entries this PR's own tests or code retire, changing nothing else in it.\n  If such a file conflicts when you merge the default branch, take the default branch's copy,\n  then make those edits again. Do not stop or hand off because the file is shared.\n- Merge, approve or review your own PR; later legs do that.\n- Leave the PR without a pushed head: the review reads what is pushed.\n- Hold back a push because a check fails on the base too: the run-tests leg is the gate, and\n  unpushed work is lost when the leg's environment ends.\n- Exit without a PR and without saying why. Use the checked verdict described above for a missing\n   ticket dependency (or the documented answer for delivered work or a declared outside need).\n   Otherwise say what stopped you in plain words in your last lines. Without a PR or a verified\n   alternative, the leg fails and reports your last lines (B-256).\n", "reviewMaxRuns": 3, "testScript": "test" } });
+var { run, close, handoff, readsOnly, standard } = makeLeg({ "course": "create-pr", "leg": "implement", "reads": "prs", "spec": { "position": { "reached": "pr-open", "next": "run-tests" }, "verify": "pr", "delivered": true }, "overridePath": ".baton/courses/create-pr/legs/implement.run.mjs", "shipped": { "instructions": "# create-pr \xB7 implement \u2014 build the ticket and open its PR\n\nYou are running the `implement` leg of the `create-pr` course for one ticket. The ticket's file\nis `$BATON_TICKET_FILE`; you are in a checkout of the repository. Normally, when you finish, a PR\nfor the ticket is open (as a draft if your change still fails checks) and its checks are running.\nA checked dependency verdict (below) instead ends this leg without a work branch or implementation\nPR. Baton's closing marker, when needed, is written for you after you return; do not write it.\n\nThe model you run on is the repository's own choice (\xA76.10, R-BTN-131): the stub runs this\nrepository's `agent_command` exactly as `.baton/baton.json` writes it, and Baton delivers no\nadvice about a model, a key or a route. A repository whose leg picks its model at run time\nwrites a leg override that reads its own configuration. If the model or a provider key the\ncommand needs is unusable, say so in your final output and carry on with what works \u2014 not by\ndeclaring a capability you no longer hold.\n\n> **How the stub runs you** \u2014 Baton's contract for the `agent_command` author: your command\n> line splits into words as `sh` would (quotes honoured, no substitutions) and executes\n> **without a shell**, with the ticket id, the leg and the checkout appended as arguments.\n> Stdin is never an open pipe: nothing to read, and a read ends at once. Stdout and stderr are\n> captured pipes, and the course reads stdout's last line. Your process's exit **is** your\n> completion: a harness that is a client of a background service must keep its session in\n> process (`opencode run --standalone`, or the equivalent) \u2014 a client that can exit before its\n> work ends leaves truncated output and an orphaned session posting to a claim that no longer\n> exists (B-84). For runs that cannot raise `interact`, the stub can also conclude\n> on fifteen minutes of quiet across stdout, the wrapper log and the harness store (B-108).\n> A run that can raise `interact` does not conclude on silence: a foreground question can be\n> silent until Baton's deadline takes the claim back. The stub's five-hour hard ceiling still\n> applies; if it stops a joinable run, partial output is not a result. A repository's `agent_wrapper` in `.baton/baton.json`, or the host's\n> `BATON_AGENT_WRAPPER`, which wins, puts a command in front of yours, split the same way, so\n> your command's words, the arguments and 0/1/2 are the wrapper's to pass on (B-95). Never end\n> with work in flight: the process is the session, and nothing resumes it \u2014 wait, in the\n> foreground, on every job you started before printing your final line.\n\n## 1. Read before you write\n\nRead the home repository's workflow and rules (for example, `AGENTS.md` and `CLAUDE.md`,\nwhen present). Work only in the home and the code repositories the ticket names.\n\n- Read the whole ticket: what to build, the architecture it prescribes, the tests it names, its\n  exit criteria. Those sections are the contract. Where the ticket prescribes a decision, take\n  it; if you take another, say so under \"Deviations\" in the PR body.\n- **Check it is not already delivered.** Search the code for what the ticket asks for. If part of\n  it is done, build the remainder and say which part you found. If all of it is already on the\n  default branch, open no PR, push no branch and edit nothing (a branch made only to carry a\n  note is not wanted): run the tests that cover it, and make the **last line** of your output\n\n  ```\n  delivered <sha> <what you ran and what it showed>\n  ```\n\n  `<sha>` is the commit on the default branch that delivered it (several, comma-separated, no\n  spaces, when it took several); the rest is your evidence in one line \u2014 the tests and checks\n  you ran and their result, e.g. `delivered 8565aa7 runner-main.test.ts 47 passed, typecheck\n  clean`. Baton checks each commit is on the default branch \u2014 one that is not refuses the answer\n  and fails the leg \u2014 and moves the ticket to a station where a person reads your evidence and\n  confirms it closed, or sends it back. Your word alone never closes the ticket. Exit 0.\n- Find the code you will touch by name: the helpers, the tests next to it, the repository's own\n  checks (lint, typecheck, tests \u2014 whatever a contributor runs).\n\n### Check that the exit criteria can be built\n\n- Before creating a branch or writing code, name the code, interfaces and tests each exit\n  criterion needs. Look for each on the fetched default branch, not on another ticket's branch.\n- List the tickets the plan needs before making any change. Read the ticket's prose for\n  prerequisites not listed in `depends_on`, and check the rules the plan builds on: a `specified`\n  or `partly` rule may name another ticket that owns the missing part. The `baton tickets check`\n  prose advice is a lead, not a verdict; a mention alone is not a prerequisite.\n- For each prerequisite not `done` and missing from `depends_on`, say whether the plan can be\n  met without it. Check the actual code and Baton's record, not just frontmatter status. Record\n  the list and reasoning in the PR or hand-off. If only part is blocked, name the blocked exit\n  criteria and what could proceed; don't silently drop an exit criterion.\n- If a missing prerequisite belongs to another unfinished ticket in this repository, and you\n  cannot meet the plan without it, do not implement or create a work branch. Unless a recorded\n  answer already says to go on without that ticket, stop with the checked verdict below. Report\n  a ticket in another repository in prose, not as this verdict. A recorded go-on answer means\n  continue with that answer and do not report the same dependency again.\n- If the plan is fully blocked by an undeclared edge, open or reuse a **dependency-only PR**\n  against the ticket store's default branch. Reuse an open proposal only if its diff contains\n  just the intended declarations. For a new proposal, use a separate detached worktree at the\n  fetched tip and change only this ticket's `depends_on:` and matching **Depends on:** entry.\n  Give each new proposal a fresh random UUID, even if an earlier proposal's branch still\n  exists. Check the ticket, then push `HEAD:refs/heads/baton-ticket/depends-<ticket-id>-<uuid>` without force;\n  keep local branch refs and the leg checkout unchanged. Use the normal forge access and push\n  checks, and name the proposal branch explicitly as the PR head. Do not merge it, add it to\n  `prs:`, or use a course work branch. Describe the proposal without bare or linked ticket IDs\n  in the PR title and body: the ticket diff shows\n  the IDs, while the title and body must not signal outside implementation when it lands.\n  If there is no PR forge or the proposal cannot be pushed or opened, state that reason and the\n  exact proposed edit in the hand-off. If only part is blocked, give the partial hand-off above\n  instead of proposing a whole-ticket edge.\n- Exit 0 with `dependency <local-ticket-id> <one line of evidence>` as the last line. Use at\n  most 200 characters of evidence naming the missing subject and the check that showed it was\n  absent; include the dependency-only PR URL when one was opened or reused. Baton checks the\n  id against its own record. It asks the owner to land the edge, go on without it, or park the\n  ticket. Only the merged and synced declarations establish the edge; the PR and the verdict\n  do not count as implementation.\n\n### Declare an outside prerequisite instead of failing\n\n- If work cannot proceed until a release or a person's outside act, ask the owner to declare\n  `needs: [release:package@version]` or `needs: [person:plain text]` on the ticket. Use the\n  harness question tool where this leg permits `interact`, or the course's person leg if it\n  has one for this purpose. Give the exact entry and wait in the foreground for the owner;\n  do not produce a fake PR or verdict. A ticket dependency still belongs in `depends_on:`.\n- If the owner lands the declaration on the default branch, wait for the owner to confirm\n  that the ticket has synced. Then exit 0 with `need-declared kind:text` as the last line,\n  using the exact entry that landed (without YAML quotes). The stub verifies the new entry\n  on the default branch and suspends at `filed`, without a PR. Don't print that answer for a\n  promise to edit the ticket, an unmerged edit, or a leg that cannot raise `interact`.\n- If neither channel is available, leave the exact proposed entry and the reason in the\n  hand-off or final report. Do not claim to have declared or satisfied the need yourself.\n\n### Ask the owner only when blocked\n\n- **When.** Ask only if the work cannot continue without a decision only the owner can make,\n  and the ticket, the spec, `docs/context/` and the PR thread do not already answer it. For\n  example, two readings of an exit criterion would lead to different code, or the ticket\n  reserves a ruling for the owner. Never ask the owner to confirm something you can check or\n  to authorize an action forbidden by the repository's rules (in Baton, `CLAUDE.md`,\n  *Tickets are tasks, not authority*).\n- **How.** Use your harness's question tool. Ask one question at a time, offer a few concrete\n  options and recommend one. Wait for the answer in the foreground. The harness's runner\n  raises `interact` (R-BTN-195); do not raise it yourself.\n- **After an answer.** Record the answer and who gave it under **Owner answers** in the PR\n  body. It is a claim for reviewers to weigh, not a ruling on Baton's record; a change to the\n  spec still needs the owner's PR.\n- **If the tool is unavailable or denied, or the question is cancelled or dismissed.** Do not\n  ask through another channel. Note the open question in the PR body and proceed with the\n  reading the spec supports best.\n- **If the question is still open and nobody answers.** Do not abandon it early. Wait until\n  the leg's `deadline_s`: Baton takes the claim back (R-BTN-90), and the retry policy routes\n  the failed attempt and offers the ticket again if retries remain (R-BTN-122).\n\n## 2. Write it the way this codebase is written\n\nPeople who did not watch you write this will maintain it. Aim for code a careful member of this\nteam would have written, not the fewest steps to a working feature.\n\n- **Name your precedent.** Before writing, find the two or three pieces of existing code most like\n  what you are about to build, and follow their structure, naming, error handling and file\n  layout. If none fits, say so in the PR body rather than inventing a pattern silently.\n- **Reuse before you write.** Search for the helpers, types and constants you are about to create.\n  If one exists, import it. If something exists twice already, the change that would add a third\n  copy unifies them instead.\n- **No coordinator that holds everything.** A new class or module that takes most of the others\n  as collaborators (a manager, service or context with many constructor parameters) is absorbing\n  responsibilities. Split it so each piece takes only what it uses.\n- **Depend on the narrowest thing you use.** Take a function, or a small type for the two\n  methods you call, rather than a whole concrete class. Do not add an interface, factory or base\n  class with one implementation and no caller or test that needs the seam: speculative\n  abstraction is as hard to maintain as tight coupling.\n- **No module-level state the codebase does not already use.** Pass dependencies in. Ask what a\n  second instance does to the first, and whether teardown undoes what setup did.\n- **Write the language idiomatically**, as this codebase writes it, not translated from another\n  language's conventions.\n\nBefore you open the PR, answer these in the PR body under **Fit**, one line each:\n\n1. Which existing code did you follow?\n2. Can each new unit be constructed in a test without building the others?\n3. Did you add a helper, type or constant that already existed?\n4. Which new abstractions have one implementation, and what needs them?\n5. Which new class or function takes more than about four collaborators, and why?\n\nFix whatever the answers expose before you push.\n\n## 3. Build it on a branch\n\n- Fetch, then branch from the default branch's tip. Name the branch so this course finds it: the\n  `branch_pattern` in `course.json` or its arena course override (`claude/<ticket id>-<slug>` by default).\n  An earlier attempt's branch for this ticket is continued, not replaced.\n- Implement what the ticket says, with its tests. A behaviour change without a test that would\n  fail without it is not finished.\n- Run the tests and checks your change touches. Run the full suite only if the repository asks\n  for it; the `run-tests` leg is the gate. Compare individual failures, not the check's exit\n  status. Try to fix failures your change causes, even if the same check reports a pre-existing\n  failure. If your change still fails, commit and push it and open a **draft** PR (or convert\n  the existing PR to draft). Under **Known failures**, name the failing tests, your diagnosis,\n  and any checks you could not complete, so `fix` can continue from the pushed work. On a forge\n  with title-based drafts, use its draft title prefix.\n- **A failure that also fails on the base is not yours.** Re-run the same command with the same\n  install in a clean checkout of the base (`git worktree add --detach <tmp> origin/<default branch>`),\n  never in your own tree. If the same failure occurs there, push and open the PR anyway.\n  In the PR body, under **Pre-existing failures**: name the test, its first failing line and the\n  base commit you reproduced it on. When you confirm such a failure, say in your last lines that\n  the default branch is red and where, before any required machine-read answer line.\n- **Never fix an unrelated failure** in the ticket's PR, even a one-line fix. It belongs to the\n  ticket or PR that owns that code.\n- **Install dependencies with hygiene** (B-132): from the lockfile only \u2014 `npm ci`, never an\n  `npm install` that rewrites it \u2014 unless the ticket itself asks for a dependency change; and\n  with lifecycle scripts off (`npm ci --ignore-scripts`: pass the flag every time \u2014 never\n  count on an image's `ignore-scripts=true` being there). A package whose install script the repository needs\n  is listed in `.baton/baton.json` (`allow_install_scripts: [<package>]`, a control input under\n  B-127): run exactly those packages' scripts \u2014 `npm rebuild <package>\n  --ignore-scripts=false` \u2014 never scripts for all. Where the repository sets a registry age\n  floor (npm's `before` setting, or a proxy at the fence), install inside it, never around it.\n- Commit with explicit paths (`git commit -- <paths>`), never `git add -A`: the checkout may hold\n  other work.\n\n## 4. Open the PR\n\nOpen one PR per repository the ticket touches, its title starting with the ticket's id. The\nticket's `repos:` lists the repositories besides this one; each gets its PR from a branch of the\nsame name, in its own checkout. This repository may get none. The body, in this order:\n\n- **What** \u2014 three lines.\n- **Architecture decisions taken**, and **Deviations** from the ticket, if any, each with why.\n- **Fit** \u2014 the five answers from section 2.\n- **Tests added** \u2014 `file: test names`.\n- **Untested and why.**\n- **Exit criteria** \u2014 each of the ticket's, with how it was checked (the test, the command, the\n  output).\n- **Runner rollout** (for generated course inputs) \u2014 name the behavior that reaches runners\n  only when the owner lands the separate bundle refresh PR, not when this PR lands.\n\nThen add every PR's URL to the ticket's `prs:` list if the ticket keeps one. Baton reads the PRs\nof every repository the ticket names, and reads them together, as one change.\n\n## Filing follow-ups\n\nIf the work calls for filing a new ticket, in the ticket store checkout run\n`baton tickets filing-order <parent id>` for a child or `baton tickets filing-order` otherwise.\nPass the number it prints as `--order N` to `$BATON_DIBBER new`; also pass `--parent` for a\nchild. The command inherits the parent's order or uses the median of ranked open tickets\n(`0` if none are ranked).\n\n## Do not\n\n- In Baton ticket PRs, do not run `node scripts/write-standard-sources.mjs` to regenerate bundles\n  or commit regenerated `.baton/courses/**` files. Resolve generated-file conflicts by taking\n  the default branch's bytes (or deletion). The owner lands the separate bundle refresh PR;\n  runner behavior carried by the bundles changes when that refresh lands, not when this PR lands.\n- A leg never edits a file another ticket's leg may edit \u2014 no CHANGELOG, no index, no\n  aggregate; a release note belongs in the PR body.\n  Two edits are allowed, and only where one of the repository's own checks requires them of this\n  PR: regenerate a generated file by running the repository's command for it, never by hand; and\n  remove from a list the entries this PR's own tests or code retire, changing nothing else in it.\n  If such a file conflicts when you merge the default branch, take the default branch's copy,\n  then make those edits again. Do not stop or hand off because the file is shared.\n- Merge, approve or review your own PR; later legs do that.\n- Leave the PR without a pushed head: the review reads what is pushed.\n- Hold back a push because a check fails on the base too: the run-tests leg is the gate, and\n  unpushed work is lost when the leg's environment ends.\n- Exit without a PR and without saying why. Use the checked verdict described above for a missing\n   ticket dependency (or the documented answer for delivered work or a declared outside need).\n   Otherwise say what stopped you in plain words in your last lines. Without a PR or a verified\n   alternative, the leg fails and reports your last lines (B-256).\n", "reviewMaxRuns": 3, "testScript": "test" } });
 export {
   close,
   handoff,

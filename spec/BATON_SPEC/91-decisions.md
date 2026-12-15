@@ -36,12 +36,12 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose to leave reviewer-independence seats and tags as cooperative checks (R-BTN-60, R-BTN-66).
 - Chose a Cloudflare Durable Object over SQLite on a home server (§2).
 - Chose one codebase with Cloudflare in production and a Node host for development and self-hosting over separate implementations (R-BTN-55, R-BTN-56).
-- Chose the ticket source as the home of a ticket's content and closure, git as the home of the work's evidence, and Baton as the one authority on the lease, positions, attestations and owner state; in a Dibber store that names Baton as its coordinator, Baton's end station closes the ticket and the file stays where it is, the store writing only a withdrawal (R-BTN-74, R-BTN-33, R-BTN-35, R-BTN-39).
+- Chose Baton as the source of truth, the ticket source as where a ticket's content and closure are changed and git as the home of the work's evidence, a newer change there updating Baton at the next sync, and no snapshot overwriting the lease, positions, attestations or owner state, which a sync reaches only through Baton's own rules; in a Dibber store that names Baton as its coordinator, Baton's end station closes the ticket and the file stays where it is, the store writing only a withdrawal (R-BTN-74, R-BTN-33, R-BTN-35, R-BTN-39).
 - Chose a ticket that is a course of legs and can suspend at a station over one lease for its whole life (R-BTN-39).
 - Chose legs stateless at their boundaries over a lease per leg with affinity (R-BTN-44).
-- Chose a claim that goes stale only when git takes the ticket away over "stale when the leg is no longer ready" (R-BTN-35).
+- Chose a claim that goes stale only when the ticket source withdraws the ticket over "stale when the leg is no longer ready" (R-BTN-35).
 - Chose commit ancestry and Baton's own observation numbers over commit timestamps to order snapshots (R-BTN-10, R-BTN-62).
-- Chose to log every disagreement with git and adopt git's value; what Baton owns is never in a discrepancy (R-BTN-85, R-BTN-39).
+- Chose to log every disagreement with git, taking the snapshot's value only for a fact the ticket source or git owns, and changing what Baton owns only by Baton's own rules (R-BTN-85, R-BTN-35, R-BTN-39).
 
 **Baton and courses**
 
@@ -155,7 +155,7 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose loopback binding by default for the local host, TLS being the operator's (R-BTN-158).
 - Chose GitLab Developer (30) as the role that can push (R-BTN-139).
 - Chose `pusher` as the one word for a forge author whose words count, `trusted` being the leg property's (R-BTN-139, R-BTN-182, R-BTN-192).
-- Chose a Quint model checked on the author's machine and against every scenario's trace over hosted CI or tests alone (R-BTN-68).
+- Chose scenarios, real-core property tests, fake-forge course tests and contract checks over a checked model. New concurrency protocols start with a design-time model that is never a gate (R-BTN-68).
 - Chose driven, fake-clock integration scenarios in every behaviour change over unit tests alone (R-BTN-29–R-BTN-31).
 - Chose capabilities matched by name, a leg requiring capability needs and a runner's host resolving its keys, tools, models and machine to the needs it declares, over a capability ontology and route choices evaluated in core (R-BTN-174, R-BTN-98).
 - Chose a capacity on a capability, its seats stored when a leg starts, over seats on resource instances and a `host` resource scope (R-BTN-178, R-BTN-121).

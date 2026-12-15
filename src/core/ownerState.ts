@@ -1,7 +1,7 @@
 import { verifySshAttestation } from './fido';
 import { isForge } from './forges';
 // ownerState.ts — owner state exported and imported (BATON_SPEC §4.8 R-BTN-88; R3-1258): the
-// state git does not hold, moved between Batons. Baton rebuilds tickets and readiness from git;
+// state git does not hold, moved between Batons. The next sync restores tickets and readiness;
 // owner state lives only in SQLite, and the tenant's administrator moves it — freeze, seal,
 // export, import — through `/v1/admin/*` and `baton admin`. The export is deterministic
 // (`exported_at` is `sealed_at`), of format `baton.owner-state/v1`, its digest the SHA-256 over
@@ -10,13 +10,13 @@ import { isForge } from './forges';
 // own table to that list in its PR (conditions B-55, `ticket_timers` B-61/B-63, the outbox
 // B-64, check runners B-5, MCP keys B-25, registration tokens and instance settings B-8/B-46).
 import { BatonError } from './http';
-import { HAS_MIRROR } from './syncWants';
-import { canonicalJson, checkFloorGuarantees, checkFloorName, PRESETS, projectStoredPolicy, sha256HexSync, validatePolicyDocument, type Policies } from './policy';
+import { canonicalJson, checkFloorGuarantees, checkFloorName, PRESETS, projectPolicyKnobs, sha256HexSync, validateImportedPolicyDocument, type Policies } from './policy';
 import { parseSshKey } from './auth';
 import { checkInstanceSettings } from './instanceSettings';
-import { logEvent } from './db';
+import { eventHead, logEvent } from './db';
 import { checkCapacity, checkOutsideNeed, checkOwnerStateStation, COURSE_ID, OUTSIDE_NEEDS_MAX, REPOSITORY_ID, TICKET_ID, checkUnblockedTrigger } from './validate';
 import { checkRegisteredDispatch } from './registry';
+import { heldPositionFault } from './heldPosition';
 import type { Forge } from './links';
 import type { Store } from './ports';
 
@@ -97,7 +97,7 @@ function canonical(v: unknown): string {
   return JSON.stringify(v);
 }
 
-const SYNC_WANT_COLUMNS = new Set(['sync_wanted_at', 'sync_wanted_after']);
+const UNEXPORTED_REPOSITORY_COLUMNS = new Set(['sync_wanted_at', 'sync_wanted_after', 'mirror_workflow', 'mirror_pusher', 'mirror_acked_seq']);
 
 const bad = (at: string, why: string): never => {
   throw new BatonError('invalid-params', `the import's ${at}: ${why}`);
@@ -117,11 +117,11 @@ async function validatePolicySections(sections: OwnerStateExport['sections'], ad
     const repo = repos.get(row.repository_id);
     if (!repo || repo.retired_at != null) bad('repository_policies row', 'must name an imported live repository');
     if (!instant(row.version) || row.version === 0 || !instant(row.at) || !str(row.changed_by) || !row.changed_by
-      || (row.approver !== null && !str(row.approver)) || (row.preset !== null && (!str(row.preset) || !Object.hasOwn(PRESETS, row.preset)))) {
+      || (row.approver !== null && !str(row.approver)) || (row.preset !== null && (!str(row.preset) || (row.preset !== 'protected-signed' && !Object.hasOwn(PRESETS, row.preset))))) {
       bad('repository_policies row', 'invalid version or audit fields');
     }
     const doc = storedJson(row.policy_json, 'repository_policies.policy_json');
-    validatePolicyDocument(projectStoredPolicy(doc), { forge: repo!.forge as Forge });
+    validateImportedPolicyDocument(projectPolicyKnobs(doc), repo!.forge as Forge);
     // Hash the stored document, not the validator's normalized result: old versions are immutable.
     if (row.hash !== sha256HexSync(canonicalJson(doc))) bad('repository_policies.hash', 'does not match its policy document');
   }
@@ -166,8 +166,6 @@ export class OwnerState {
     origin: string;
     policies: Policies;
     restoreNext: (repository: string, ticket: string, station: string, leg: string | null, at: number) => void;
-    /** §4.8's step 2: a seal refused for lagging mirrors dispatches their workflows (R-BTN-94). */
-    dispatchMirror: (repository: string) => void;
   }) {}
 
   private rows<T = Record<string, unknown>>(q: string, ...p: unknown[]): T[] {
@@ -216,22 +214,14 @@ export class OwnerState {
     return { ok: true };
   }
 
-  /** Step 2 (§4.8): seal — once no claim is active or fence-pending and every live repository
-   *  with a mirror has `mirror_acked_seq` at the last event. The lagging mirrors' workflows are
-   *  dispatched (R-BTN-94), so the administrator can seal once they catch up; the claims named
-   *  are the work that must drain. From the seal, the Baton logs nothing and refuses all but an
-   *  administrator's read (the route's gate, `sealed`). */
+  /** Step 2 (§4.8): seal once no claims are active or fence-pending. */
   seal(actor: string): { ok: true } {
     const claims = this.rows<{ id: number; ticket_id: string; status: string; fence_pending: number }>(
       `SELECT id, ticket_id, status, fence_pending FROM claims WHERE status = 'active' OR (fence_pending = 1 AND status = 'reaped') ORDER BY id`);
-    const last = this.rows<{ n: number }>('SELECT COALESCE(MAX(seq), 0) AS n FROM events')[0].n;
-    const lagging = this.rows<{ repository_id: string }>(`SELECT r.id AS repository_id FROM repositories r
-      WHERE r.retired_at IS NULL AND r.mirror_acked_seq < ? AND ${HAS_MIRROR} ORDER BY r.id`, last);
-    if (claims.length || lagging.length) {
-      for (const m of lagging) this.c.dispatchMirror(m.repository_id);
-      throw new BatonError('conflict', `the seal waits: ${claims.length ? `claims ${claims.map((c) => `${c.id} (${c.ticket_id}${c.fence_pending ? ', fence pending' : ''})`).join(', ')}` : ''}${claims.length && lagging.length ? '; ' : ''}${lagging.length ? `mirrors lagging on ${lagging.map((m) => m.repository_id).join(', ')}` : ''}`.trim(), {
+    const last = eventHead(this.c.store);
+    if (claims.length) {
+      throw new BatonError('conflict', `the seal waits: claims ${claims.map((c) => `${c.id} (${c.ticket_id}${c.fence_pending ? ', fence pending' : ''})`).join(', ')}`, {
         claims: claims.map((c) => ({ id: c.id, ticket_id: c.ticket_id, status: c.status, fence_pending: c.fence_pending === 1 })),
-        lagging_mirrors: lagging.map((m) => m.repository_id),
       });
     }
     const at = this.c.now();
@@ -247,7 +237,8 @@ export class OwnerState {
   }
 
   private sectionRows(table: string, order: string): Record<string, unknown>[] {
-    const cols = this.columns(table).filter((c) => table !== 'repositories' || !SYNC_WANT_COLUMNS.has(c));
+    if (table === 'sync_keys') return this.rows("SELECT * FROM sync_keys WHERE role = 'sync' ORDER BY fingerprint");
+    const cols = this.columns(table).filter((c) => table !== 'repositories' || !UNEXPORTED_REPOSITORY_COLUMNS.has(c));
     if (!cols.length) throw new BatonError('internal', `the export finds no table ${table}`);
     const where = table === 'ticket_stations' ? `WHERE next_source = 'baton' AND substr(ticket_id, 1, instr(ticket_id, ':') - 1) IN (SELECT id FROM repositories WHERE retired_at IS NULL)`
       : table === 'person_needs_met' || table === 'run_restarts' ? `WHERE substr(ticket_id, 1, instr(ticket_id, ':') - 1) IN (SELECT id FROM repositories WHERE retired_at IS NULL)`
@@ -260,7 +251,7 @@ export class OwnerState {
    *  Logs nothing (a sealed Baton logs nothing). */
   export(withHistory: boolean): OwnerStateExport {
     const sealedAt = this.sealedAt();
-    if (sealedAt == null) throw new BatonError('conflict', 'the export is of a sealed Baton: freeze, let the claims drain and the mirrors acknowledge, then seal (R-BTN-88)');
+    if (sealedAt == null) throw new BatonError('conflict', 'the export is of a sealed Baton: freeze, let the claims drain, then seal (R-BTN-88)');
     const sections: Record<string, Record<string, unknown>[]> = {};
     for (const s of [...SECTIONS, ...(withHistory ? HISTORY_SECTIONS : [])]) {
       const rows = this.sectionRows(s.table, s.order);
@@ -302,7 +293,7 @@ export class OwnerState {
       schema_version: this.rows<{ n: number }>('SELECT COALESCE(MAX(id), 0) AS n FROM _baton_migrations')[0].n,
       exported_at: sealedAt,
       origin: this.c.origin,
-      events_seq: this.rows<{ n: number }>('SELECT COALESCE(MAX(seq), 0) AS n FROM events')[0].n,
+      events_seq: eventHead(this.c.store),
       sections,
     };
     out.digest = sha256HexSync(canonical(out));
@@ -352,7 +343,8 @@ export class OwnerState {
     for (const r of sections.sync_keys ?? []) {
       if (!str(r.fingerprint)) bad('sync_keys row', 'a fingerprint is required');
       if (!str(r.repository_id) || !repoIds.has(r.repository_id)) bad('sync_keys row', `${JSON.stringify(r.repository_id)} is not an imported repository`);
-      if (!str(r.role) || !['sync', 'mirror'].includes(r.role)) bad('sync_keys row', `${r.fingerprint}: role is unknown`);
+      // Older exports of this schema can still carry retired keys; restore skips them.
+      if (r.role !== 'sync' && r.role !== 'mirror') bad('sync_keys row', `${r.fingerprint}: role is unknown`);
     }
     // One role per key (R-BTN-57): across credentials, owners and sync keys, within the import.
     const roles = new Map<string, string>();
@@ -393,6 +385,12 @@ export class OwnerState {
       for (const r of sections[table] ?? []) {
         if (!str(r.ticket_id) || !TICKET_ID.test(r.ticket_id)) bad(`${table} row`, `ticket_id ${JSON.stringify(r.ticket_id)} is not a qualified id`);
       }
+    }
+    for (const r of sections.ticket_overrides ?? []) {
+      if (r.hold_since != null && !instant(r.hold_since)) bad('ticket_overrides row', 'hold_since must be an instant');
+      // R-BTN-83: validate the held pair here, before any SQL — applyPending writes it later.
+      const held = heldPositionFault(r, COURSE_ID);
+      if (held != null) bad('ticket_overrides row', `${r.ticket_id}: ${held}`);
     }
     const liveRepos = new Set((sections.repositories ?? []).filter((r) => r.retired_at == null).map((r) => r.id));
     const restarts = new Set<string>();
@@ -478,7 +476,7 @@ export class OwnerState {
       const cols = this.columns(table);
       if (!cols.length) throw new BatonError('internal', `the import finds no table ${table}`);
       for (const row of rows) {
-        const named = cols.filter((c) => row[c] !== undefined);
+        const named = cols.filter((c) => row[c] !== undefined && (table !== 'repositories' || !UNEXPORTED_REPOSITORY_COLUMNS.has(c)));
         this.c.store.exec(
           `INSERT INTO ${table} (${named.map((c) => `"${c}"`).join(', ')}) VALUES (${named.map(() => '?').join(', ')})`,
           ...named.map((c) => (row[c] instanceof ArrayBuffer ? new Uint8Array(row[c] as ArrayBuffer) : row[c])));
@@ -504,12 +502,12 @@ export class OwnerState {
       if (s.table === 'credentials' && rows.some((row) => row.id === 'legacy' && row.kind === 'legacy')) {
         this.c.store.exec("DELETE FROM credentials WHERE id = 'legacy' AND kind = 'legacy'");
       }
-      importOne(s.table, rows);
+      importOne(s.table, s.table === 'sync_keys' ? rows.filter((row) => row.role === 'sync') : rows);
     }
     // Use the write path's authority facts, without a live protection report. A failing
     // floor rolls back the entire import, including the policy and the pending rows.
     for (const repository of new Set((b.sections.policy_floors ?? []).map((row) => String(row.repository_id)))) {
-      const holds = this.c.policies.guaranteesFor(repository, false);
+      const holds = this.c.policies.legacyGuaranteesFor(repository);
       for (const floor of this.c.policies.floors(repository)) {
         for (const guarantee of floor.guarantees) {
           if (!holds[guarantee as keyof typeof holds]) {
@@ -520,16 +518,18 @@ export class OwnerState {
     }
     for (const s of HISTORY_SECTIONS) importOne(s.table, b.sections?.[s.table] ?? []);
     // §4.8's step 6 — the repository's first post after the move: each imported repository
-    // needs its head row (the cache itself is git's to rebuild — the export holds no head), the
+    // needs its head row (the next sync writes the board again — the export holds no head), the
     // shape the registry's own seed writes, with no number ever handed out.
     for (const r of b.sections?.repositories ?? []) {
       this.c.store.exec('INSERT INTO board_head (repository_id, sha) VALUES (?, NULL) ON CONFLICT (repository_id) DO NOTHING', String(r.id));
     }
     // §4.8: the event sequence continues from the export's `events_seq` — the `imported` event
     // sits at the floor, so every event after it is above everything the source logged.
-    const floor = Math.max(Number(b.events_seq) || 0, this.rows<{ n: number }>('SELECT COALESCE(MAX(seq), 0) AS n FROM events')[0].n);
+    const floor = Math.max(Number(b.events_seq) || 0, eventHead(this.c.store));
     logEvent(this.c.store, this.c.now(), 'imported', actor, { events_seq: b.events_seq, origin: b.origin }, null, null, null);
     this.c.store.exec('UPDATE events SET seq = ? WHERE seq = (SELECT MAX(seq) FROM events)', Math.max(floor, 1));
+    // The first board post with a source declaration retries legacy policy conversion.
+    // The export intentionally does not carry the cached source kind.
     if (typeof b.exported_at === 'number' && b.exported_at > 0) this.setSetting('sign_created_floor', String(b.exported_at));
     return { ok: true };
   }

@@ -5,7 +5,7 @@ description: "A design, not built: a deployment registers an extension — a key
 
 # Proposal — extension settings: a deployment's per-person settings, drawn by Baton, read by the extension
 
-**Status:** unscheduled — a design for the owner's decision. Nothing here changes a rule yet;
+**Status:** unscheduled, tickets: none yet — a design for the owner's decision. Nothing here changes a rule yet;
 every rule it would change is in [Amends](#amends). It generalises the channels, preferences and
 sealing of [personal secrets](personal-secrets.md), and serves
 [notification routing](notification-routing.md). The whole workflow is in

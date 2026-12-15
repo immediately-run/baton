@@ -5,7 +5,7 @@ description: "A cursor can discover verified PR landings, but Baton's current re
 
 # A default-branch cursor for merge facts
 
-**Status:** unscheduled
+**Status:** tickets: none yet
 
 [B-401](../../tickets/archive/B-401.mdx) takes its gap-only exit. The default-branch walk can
 find a PR and verify its landing, but Baton's record cannot replace the relay's branch-head

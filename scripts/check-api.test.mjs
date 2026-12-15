@@ -1,10 +1,10 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { comparisonProblems, migratedTables, openApiTickets, registeredReadRoutes, specifiedRoutes, specifiedTables } from './check-api.mjs';
+import { comparisonProblems, migratedTables, openApiTickets, registeredReadRoutes, registeredWriteRoutes, specifiedRoutes, specifiedTables } from './check-api.mjs';
 import { openTickets } from './lib/check-exceptions.mjs';
-import { legacyRoutes, readMethods } from './lib/core-routes.mjs';
+import { legacyRoutes, readMethods, writeDispatches } from './lib/core-routes.mjs';
 import { ledgerProblems } from './spec-ledger.mjs';
 
 const routeTable = (row) => `| Route | Caller |\n|---|---|\n${row}`;
@@ -153,6 +153,64 @@ describe('check:api', () => {
       .toThrow(/unsupported route method alternatives/);
   });
 
+  it('counts registry writes only when dispatched and rejects missing registrations', () => {
+    const core = `
+      function dashboardWriteRoute() {
+        switch (hit.action.id) {
+          case 'ticket.hold':
+          case 'ticket.unhold': return setOverride();
+          default: throw notFound();
+        }
+      }
+      function adminRoute() { if (action?.id === 'admin.freeze') return freeze(); }
+      function operatorRoute() { if (['runner.wind-down'].includes(action.id)) return windDown(); }
+    `;
+    const entries = [
+      { id: 'ticket.hold', http: { method: 'POST', path: '/v1/ui/overrides/{ticket}' } },
+      { id: 'ticket.unhold', http: { method: 'POST', path: '/v1/ui/overrides/{ticket}' } },
+      { id: 'admin.freeze', http: { method: 'POST', path: '/v1/admin/freeze' } },
+      { id: 'runner.wind-down', http: { method: 'POST', path: '/v1/admin/messages' },
+        ui: { route: { method: 'POST', path: '/v1/ui/messages' } }, legacyHttp: [{ method: 'POST', path: '/v1/owner/{repository}/messages' }] },
+      { id: 'ticket.cancel', http: { method: 'POST', path: '/v1/ui/cancel/{ticket}' } },
+    ];
+    const ids = writeDispatches(core);
+    expect(new Set(registeredWriteRoutes(entries, ids))).toEqual(new Set([
+      'POST /v1/ui/overrides/{}', 'POST /v1/admin/freeze', 'POST /v1/admin/messages', 'POST /v1/ui/messages', 'POST /v1/owner/{}/messages',
+    ]));
+    expect(() => registeredWriteRoutes(entries.slice(0, 2), ids)).toThrow(/admin\.freeze/);
+  });
+
+  it('does not inventory retry-batch aliases when the dispatch branch is removed', () => {
+    const source = readFileSync(new URL('../src/core/routes/operator.ts', import.meta.url), 'utf8');
+    const withoutDispatch = source.replace(/^  if \(action\.id === 'owner\.resolve-all'\) \{\n.*resolveRetryDecisions.*\n  \}\n/m, '');
+    expect(withoutDispatch).not.toBe(source);
+    const entries = [{ id: 'owner.resolve-all', http: { method: 'POST', path: '/v1/admin/repositories/{repository}/resolve' },
+      legacyHttp: [{ method: 'POST', path: '/v1/owner/{repository}/resolve' }], ui: { route: { method: 'POST', path: '/v1/ui/repositories/{repository}/resolve' } } }];
+    const routes = (code) => registeredWriteRoutes(entries, writeDispatches(code).filter(({ id }) => id === 'owner.resolve-all'));
+    expect(routes(source)).toEqual(expect.arrayContaining([
+      'POST /v1/admin/repositories/{}/resolve', 'POST /v1/owner/{}/resolve', 'POST /v1/ui/repositories/{}/resolve',
+    ]));
+    expect(withoutDispatch).toContain("const retryBatch = action.id === 'owner.resolve-all'");
+    expect(routes(withoutDispatch)).toEqual([]);
+  });
+
+  it('B-25: a dashboard resolve branch does not inventory the signed owner resolve route', () => {
+    const read = (f) => readFileSync(new URL(`../src/core/routes/${f}`, import.meta.url), 'utf8');
+    const entries = [{ id: 'ticket.resolve', http: { method: 'POST', path: '/v1/owner/{repository}/tickets/{ticket}/resolve' },
+      ui: { route: { method: 'POST', path: '/v1/ui/conditions/{condition}/resolve' } } }];
+    const owner = read('owner.ts');
+    const withoutOwner = owner.replace(/^ {2}if \(m === 'POST' && resolve\) \{\n(?:.*\n)*? {2}\}\n/m, '');
+    expect(withoutOwner).not.toBe(owner);
+    const routes = (sources) => new Set([
+      ...sources.flatMap((code) => [...legacyRoutes(code)]),
+      ...registeredWriteRoutes(entries, sources.flatMap(writeDispatches).filter(({ id }) => id === 'ticket.resolve')),
+    ]);
+    const signed = 'POST /v1/owner/{}/tickets/{}/resolve', dashboard = 'POST /v1/ui/conditions/{}/resolve';
+    expect([...routes([owner, read('operator.ts')])]).toEqual(expect.arrayContaining([signed, dashboard]));
+    expect(routes([withoutOwner, read('operator.ts')]).has(signed)).toBe(false);
+    expect(routes([withoutOwner, read('operator.ts')]).has(dashboard)).toBe(true);
+  });
+
   it('rejects matching new exceptions in both directions and validates ticket ids', () => {
     expect(comparisonProblems('route', new Set(['GET /v1/spec']), new Set(['GET /v1/core']), {
       specifiedOnly: { 'GET /v1/spec': 'B-277' }, builtOnly: { 'GET /v1/core': null },
@@ -247,5 +305,20 @@ describe('check:api', () => {
     expect([...built]).toEqual(['renamed']);
     expect(comparisonProblems('table', specifiedTables(spec), built, { specifiedOnly: { renamed: 'B-338' }, builtOnly: {} }, undefined, new Set(['B-338'])))
       .toEqual(['table specified but not built: remove stale exception renamed']);
+  });
+
+  it('requires an exception for an undocumented table and removes it once documented', () => {
+    const built = migratedTables([
+      { sql: 'CREATE TABLE documented (id INTEGER); CREATE TABLE dropped (id INTEGER)' },
+      { sql: 'DROP TABLE dropped; CREATE TABLE undocumented (id INTEGER)' },
+    ]);
+    const spec = '| Table | Key |\n|---|---|\n| `documented` | id |';
+    const check = (text, builtOnly) => comparisonProblems('table', specifiedTables(text), built,
+      { specifiedOnly: {}, builtOnly }, undefined, new Set(['B-338']));
+    expect(check(spec, {})).toEqual(['table built but not specified: undocumented']);
+    expect(check(spec, { undocumented: 'B-338' })).toEqual([]);
+    const complete = `${spec}\n| \`undocumented\` | id |`;
+    expect(check(complete, { undocumented: 'B-338' })).toEqual(['table built but not specified: remove stale exception undocumented']);
+    expect(check(complete, {})).toEqual([]);
   });
 });

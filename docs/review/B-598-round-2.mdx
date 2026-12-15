@@ -1,0 +1,8 @@
+---
+title: B-598 review round 2
+description: Preventing hand-deleted course bundles from passing the advisory drift check.
+---
+
+[Forge review](https://github.com/immediately-run/baton/pull/903#pullrequestreview-6323720292) of `bf6fb6322479b291f06a43824a0fe2b6cde51324`. Verdict: changes requested.
+
+- [Hand-deleted launcher](https://github.com/immediately-run/baton/pull/903#discussion_r4907511788): classify a missing required output as edited if it was committed at the PR's merge base with the default branch. The S-BTN-105 regression checks that both modes reject the deletion and that an output not yet refreshed remains advisory.

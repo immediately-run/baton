@@ -13,6 +13,7 @@ import { Stations } from './stations';
 import { Questions } from './questions';
 import { OutsideWork, EVIDENCE_TYPE } from './outsideWork';
 import { Conditions } from './conditions';
+import { Waits } from './waits';
 import { RunnerFaults } from './runnerFaults';
 import { QueueHealth } from './queueHealth';
 import { Admin } from './admin';
@@ -21,7 +22,6 @@ import { RunnerApi } from './runnerApi';
 import { Claims } from './claims';
 import { NoProgress } from './noProgress';
 import { Cutover } from './cutover';
-import { Mirror } from './mirror';
 import { hiddenSessionLink } from './links';
 import { Courses } from './courses';
 import { Observations } from './observations';
@@ -43,7 +43,7 @@ import { Capacity, RequestRing } from './capacity';
 import { OwnerState } from './ownerState';
 import { Registry, repositoryOf, type Repository } from './registry';
 import { DEFAULT_FORGE } from './forges';
-import { Policies } from './policy';
+import { decisionWriters, Policies } from './policy';
 import { Scope } from './scope';
 import { mintRunId, systemRandom } from './db';
 import { Deprecated } from './deprecated';
@@ -69,7 +69,6 @@ export class BatonCore {
   readonly claims: Claims;
   readonly noProgress: NoProgress;
   readonly cutover: Cutover;
-  readonly mirror: Mirror;
   readonly registry: Registry;
   readonly courses: Courses;
   readonly observations: Observations;
@@ -99,6 +98,9 @@ export class BatonCore {
   /** §7.1 (R-BTN-160, R-BTN-195; B-234): the raised conditions — the report route, the
    *  Needs-you list, and the run's end closing its open `interact`. */
   readonly conditions: Conditions;
+  /** B-543 (R-BTN-370, R-BTN-163): waits, the urgency a dependency target inherits, and the
+   *  stuck ends a wait reaches Needs you through. */
+  readonly waits: Waits;
   readonly queueHealth: QueueHealth;
   /** §12.8 (B-145): the repository policies, their floors, their guarantees. */
   readonly policies: Policies;
@@ -145,9 +147,13 @@ export class BatonCore {
     this.capacity = new Capacity({ store, now: () => this.now(), config: ports.config });
     this.syncWants = new SyncWants({ store, now: () => this.now() });
     this.ownerState = new OwnerState({ store, now: () => this.now(), origin: ports.config.BATON_ORIGIN,
-      policies: this.policies, restoreNext: (...args) => this.stations.restoreNext(...args),
-      dispatchMirror: (repository) => want({ repository, kind: 'mirror', own: true }) });
-    this.courses = new Courses({ store, requiredBars: (repo) => this.admin.requiredBars(repo), policies: this.policies });
+      policies: this.policies, restoreNext: (...args) => this.stations.restoreNext(...args) });
+    const notifications = {
+      notifyCore: (...args: Parameters<Conditions['notifyCore']>) => this.conditions.notifyCore(...args),
+      closeCore: (...args: Parameters<Conditions['closeCore']>) => this.conditions.closeCore(...args),
+      closeCourseChanged: (...args: Parameters<Conditions['closeCourseChanged']>) => this.conditions.closeCourseChanged(...args),
+    };
+    this.courses = new Courses({ store, notifications, requiredBars: (repo) => this.admin.requiredBars(repo), policies: this.policies });
     this.observations = new Observations({ store, now: () => this.now() });
     // B-176 (R-BTN-199): the identifier sequences, beside the observation counter they follow.
     this.sequences = new Sequences({ store, now: () => this.now() });
@@ -178,7 +184,7 @@ export class BatonCore {
     const decisionRows = (ticket: string, ids: string[], kind: 'decision-opened' | 'decision-answered', at?: number) => {
       for (const id of ids) this.history.record(ticket, { kind, detail: { decision: id } }, at);
     };
-    this.blocks = new Blocks({ store, now: () => this.now(), fits: (runner, ticket) => this.claims.fits(runner, ticket), history: this.history,
+    this.blocks = new Blocks({ store, notifications, now: () => this.now(), fits: (runner, ticket) => this.claims.fits(runner, ticket), history: this.history,
       decisions: {
         opened: (ticket, ids, at) => { this.notices.opened(ticket, ids); decisionRows(ticket, ids, 'decision-opened', at); },
         closed: (ticket, ids) => { this.notices.closed(ticket, ids); decisionRows(ticket, ids, 'decision-answered'); },
@@ -205,7 +211,7 @@ export class BatonCore {
       },
       queued: (ticket) => this.queues.touch(ticket), syncWanted: (repository) => this.syncWants.request(repository) });
     // R-BTN-79: each leg's queue, counted where membership changes; a leg over its bound warns.
-    this.queues = new Queues({ store, now: () => this.now(), held: (ticket) => this.blocks.isHeld(ticket),
+    this.queues = new Queues({ store, notifications, now: () => this.now(), held: (ticket) => this.blocks.isHeld(ticket),
       graph: (repo, course) => this.stations.graph(repo, course), notices: this.notices });
     this.resources = new Resources({ store, now: () => this.now(), deprecated: this.deprecated });
     this.admin = new Admin({ store, deprecated: this.deprecated, now: () => this.now(), registry: this.registry, adminKeys: () => ports.adminKeys.list(),
@@ -227,10 +233,12 @@ export class BatonCore {
       }, isHeld: (ticket) => this.blocks.isHeld(ticket),
       closeMissingNext: (ticket, at) => this.conditions.closeMissingNext(ticket, at),
       contractWaits: (repo, at, ticket) => this.conditions.contractWaits(repo, at, ticket),
-      linkBases: (ticket) => this.blocks.linkBases(ticket), answersFrom: (repo) => this.policies.current(repo)?.policy.inputs.answers ?? 'git',
-      dispatch: (kind, ticketId) => want({ repository: repositoryOf(ticketId), kind }) });
+      linkBases: (ticket) => this.blocks.linkBases(ticket), admitsGitAnswer: (repo) => decisionWriters(this.policies.current(repo)?.policy).includes('sync'),
+      schema: (repo, id) => this.courses.schema(repo, id),
+      dispatchSync: (ticketId) => want({ repository: repositoryOf(ticketId), kind: 'sync' }) });
     this.outsideWork = new OutsideWork({ store, now: () => this.now(), graph: (repo, course) => this.stations.graph(repo, course),
       record: (id, row) => this.history.record(id, row), held: (id) => this.blocks.isHeld(id), changed: (id) => {
+        this.conditions.closeMissingNext(id, this.now());
         this.noProgress.settle(id);
         this.blocks.positionChanged(id);
       },
@@ -243,16 +251,16 @@ export class BatonCore {
       linkBases: (ticket) => this.blocks.linkBases(ticket), conditionBlocks: (ticket) => this.blocks.write([ticket], ['condition']) });
     this.noProgress = new NoProgress(store, this.conditions, (repo, course) => this.stations.graph(repo, course), () => this.now());
     this.queueHealth = new QueueHealth(store);
+    this.waits = new Waits({ store, now: () => this.now() });
     this.claims = new Claims({ store, questions: this.questions, now: () => this.now(), random: (n) => this.random(n), stations: this.stations, admin: this.admin, blocks: this.blocks, history: this.history,
       schema: (repo, id) => this.courses.schema(repo, id), intake: (repo, course) => this.queues.intake(repo, course), queueHealth: this.queueHealth,
-      dispatch: (kind, ticketId) => want({ repository: repositoryOf(ticketId), kind }) ,
+      dispatchSync: (ticketId) => want({ repository: repositoryOf(ticketId), kind: 'sync' }),
       policies: this.policies, forgeOf: (repo) => this.registry.get(repo)?.forge ?? DEFAULT_FORGE, scope: this.scope, deprecated: this.deprecated,
       conditions: this.conditions, runnerFaults: new RunnerFaults(store, () => this.now(), this.conditions),
       sessionHosts: () => this.instance.sessionHosts(), outsideWork: this.outsideWork, noProgress: this.noProgress });
     this.cutover = new Cutover({ store, now: () => this.now(), held: (ticket) => this.blocks.held(ticket, true) });
     this.stats = new Stats(store, this.queues);
     this.soak = new Soak(store, this.stations);
-    this.mirror = new Mirror({ store, now: () => this.now(), held: (ticket) => this.blocks.held(ticket, true) });
     this.runners = new RunnerApi({ store, config: ports.config, now: () => this.now(), fenced: (w, inc, id) => this.claims.fenced(w, inc, id),
       legFinished: (w, id, seq) => this.claims.legFinished(w, id, seq),
       deprecated: this.deprecated, fleetChanged: () => this.blocks.recount(),
@@ -275,6 +283,8 @@ export class BatonCore {
    *  they are — and the one alarm armed. The host runs this before it lets a request in. */
   async start(): Promise<void> {
     this.migrate();
+    // B-543: a migration's queued targets take their inheritance before the first request.
+    this.store.transaction(() => this.waits.settle());
     // B-91: the seed's owner keys (R-BTN-58) are parsed first — a malformed one stops the start
     // before any entry registers — and written after the registration and its sync keys, so a
     // rebuilt instance serves its owners without anyone re-adding them.
@@ -290,6 +300,7 @@ export class BatonCore {
       this.policies.seedAll();
       this.policies.checkInstanceHumanKeyFloor(breakGlass);
     });
+    this.policies.migrateLegacyPolicies();
     await this.keepAlarm();
     // A trailing webhook dispatch owed from before a restart keeps its time (round 1, 1-A-4);
     // so do a trailing unblocked dispatch and the next reading to lapse (R-BTN-76, R-BTN-77).
@@ -322,12 +333,10 @@ export class BatonCore {
   }
 
   /** Send the dispatches a committed transaction asked for — only for a repository after its
-   *  cutover, when the mirror writes git; before it, claim.sh does. Never awaited by the
+   *  cutover. Never awaited by the
    *  caller's response. B-89: an `unblocked` trigger is its own automation whatever the mode;
    *  a sync's own asks (`own`) carry the same reason, and are sent the same way. */
   flushDispatch() {
-    // A repository's unblocked trigger is its own automation, not the mirror's: sent whatever its
-    // mode. So is a sync Baton's own webhook path sends (B-89): a merge, and the alarm after one.
     const own = (wf: Workflow) => wf.kind === 'unblocked' || wf.own === true;
     const due = [...this.pendingDispatch.values()].filter((wf) => own(wf) || this.cutover.cutoverAt(wf.repository) != null);
     this.pendingDispatch.clear();
@@ -368,26 +377,26 @@ export class BatonCore {
     return deadline !== null && deadline > now ? deadline : null;
   }
 
-  /** Needs you (S-BTN-56): late syncs and mirrors, and dispatch or webhook secrets missing. */
-  syncNeedsYou(now: number, repository?: string) {
+  /** Sync diagnostics (S-BTN-56): late syncs, and dispatch or webhook secrets missing. */
+  syncDiagnostics(now: number, repository?: string) {
     const config = this.ports.config;
     const secrets = forgeSecrets(config);
-    const rows = this.sql<{ id: string; forge: string; dispatch: string | null; sync_workflow: string; mirror_workflow: string | null; unblocked_trigger: string | null }>(
-      `SELECT id, forge, dispatch, sync_workflow, mirror_workflow, unblocked_trigger FROM repositories
+    const rows = this.sql<{ id: string; forge: string; dispatch: string | null; sync_workflow: string; unblocked_trigger: string | null }>(
+      `SELECT id, forge, dispatch, sync_workflow, unblocked_trigger FROM repositories
        WHERE retired_at IS NULL ${repository === undefined ? '' : 'AND id = ?'} ORDER BY id`, ...(repository === undefined ? [] : [repository]));
     const missing = rows.flatMap((r) => {
       const adapter: ForgeDispatch | null = r.dispatch ? JSON.parse(r.dispatch) : null;
       const absent = (use: string) => ({ repository_id: r.id, kind: 'baton.forge-secret-missing', use });
       const issues = [];
       if (adapter && (adapter.kind === 'github-app'
-        ? (r.sync_workflow || r.mirror_workflow || r.unblocked_trigger) && !(config.BATON_GITHUB_APP_ID?.trim() && config.BATON_GITHUB_APP_KEY?.trim())
+        ? (r.sync_workflow || r.unblocked_trigger) && !(config.BATON_GITHUB_APP_ID?.trim() && config.BATON_GITHUB_APP_KEY?.trim())
         : !dispatchToken(config, r.id, adapter))) issues.push(absent('dispatch'));
       const entry = secrets[r.id];
       if ((entry && Object.hasOwn(entry, 'webhook') && (entry.forge !== r.forge || typeof entry.webhook !== 'string' || !entry.webhook.trim()))
         || (r.forge === 'github' && config.BATON_GITHUB_APP_ID && !config.BATON_GITHUB_WEBHOOK_SECRET)) issues.push(absent('webhook'));
       return issues;
     });
-    return { ...this.syncWants.needsYou(now, repository), forge_secret_missing: missing };
+    return { ...this.syncWants.lateWants(now, repository), forge_secret_missing: missing };
   }
 
   /** R-BTN-94: send webhook and alarm hints after commit, in every repository mode (`own`).
@@ -464,7 +473,6 @@ export class BatonCore {
 
   /** §3: the one alarm, every 60 seconds — earlier when a webhook's trailing dispatch or the
    *  webhook path's own backstop is due. */
-  // @model alarmLive sha256:b45937d1a6ca
   async alarm(): Promise<void> {
     // R-BTN-88 (§4.8, R3-1258): a sealed Baton's alarm idles — it logs nothing and touches
     // nothing; the next period is kept armed (B-229), so the instance that imports this state
@@ -547,6 +555,7 @@ export class BatonCore {
         // R-BTN-80: lapsed leases and due reminders queue again; old closed notices go.
         stage = 'notices';
         this.claims.flagUnconfirmed(this.now());
+        this.blocks.flagCapabilityMissing(this.now());
         this.notices.alarm();
         this.observations.alarm();
         stage = 'webhook rotation';
@@ -569,7 +578,7 @@ export class BatonCore {
         this.capacity.alarm(this.capacityFigures());
       });
     } catch (e) {
-      this.pendingDispatch.clear(); // rolled back: nothing to tell the mirror
+      this.pendingDispatch.clear(); // rolled back: nothing to dispatch
       // B-229: the step is named, so a tick that keeps failing says where.
       throw new Error(`the alarm's tick failed at ${stage} (its reaps committed): ${e instanceof Error ? e.message : String(e)}`, { cause: e });
     }
@@ -609,6 +618,7 @@ export class BatonCore {
 
   /** Apply the numbered migrations not yet applied, each in its own transaction. */
   migrate(): void {
+    this.store.beforeCommit([], () => undefined);
     this.store.exec('CREATE TABLE IF NOT EXISTS _baton_migrations (id INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL)');
     const done = new Set(this.sql<{ id: number }>('SELECT id FROM _baton_migrations').map((r) => r.id));
     for (const m of MIGRATIONS) {
@@ -620,6 +630,9 @@ export class BatonCore {
         this.store.exec('INSERT INTO _baton_migrations (id, applied_at) VALUES (?, ?)', m.id, this.now());
       });
     }
+    // B-543: once per transaction, after its last row change (R-BTN-370, R-BTN-163) — from here
+    // on, when its tables exist.
+    this.store.beforeCommit(Waits.SOURCES, () => this.waits.settle());
     // B-237 (R-BTN-196): every write from here on moves the state version — its table exists now.
     this.store.track();
   }
@@ -645,7 +658,7 @@ export class BatonCore {
     if (!polling) await this.keepAlarm(true);
     try {
       const res = await dispatchRoute(this, req, url, polling);
-      // An error answer means its transaction rolled back: nothing changed to mirror.
+      // An error answer means its transaction rolled back: nothing changed to dispatch.
       if (res.ok && !polling) {
         if (oldPrefix) this.noteRepositoryPrefix(url.pathname);
         // R-BTN-77: the unblocked dispatches this request made due, coalesced per window.
@@ -669,7 +682,7 @@ export class BatonCore {
         ? withClientVersions(res, servedClientVersions(this.ports.config, this.instance.recommendedClient()))
         : res;
     } catch (e) {
-      this.pendingDispatch.clear(); // the transaction rolled back: nothing changed to mirror
+      this.pendingDispatch.clear(); // the transaction rolled back: nothing changed to dispatch
       this.recordUsage(polling);
       throw e;
     }
@@ -717,7 +730,6 @@ export class BatonCore {
 
   private rowsFor = rowsFor;
 
-  // @model syncPost sha256:52603d19a386
   async board(repo: Repository, p: BoardPayload, issuer: string | null = null, workAuthority = true) {
     return board(this, repo, p, this.rowsFor, issuer, workAuthority);
   }

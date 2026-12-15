@@ -14,7 +14,8 @@ description: "Close B-68's window once every registered runner sends the new nam
 topics:
   - baton
 owns: {}
-prs: []
+prs:
+  - https://github.com/immediately-run/baton/pull/876
 depends_on:
   - B-68
 ---
@@ -61,10 +62,73 @@ header to check and one name in every log.
 
 ### Exit criteria
 
-- [ ] the precondition recorded
+- [x] the precondition recorded
 - [ ] `npm test`, `npm run typecheck`, `npm run check:spec` and `npm run check:wiki` green
 - [ ] merged under the review gate
 
 ## Status
 
 _(filed 2026-10-20 with the current-state spec, PR #71)_
+
+_2026-12-13: cutover precondition not verified. The reference deployment could not be reached
+from the implementation checkout (TLS connection failed). Before merging, record dated evidence
+that no live runner used an old name in the last 14 days and no registered repository posts
+`min_worker_version`._
+
+_2026-12-15: cutover evidence, read-only (GET) from the reference deployment with an owner
+credential at server time 2026-12-15T07:46Z. The precondition is **established** (2026-12-15, after
+the owner's administrator check below)._
+
+- **(1) No live runner used an old name since 2026-12-01T07:46Z: established.** The owner ran the
+  administrator's `GET /v1/admin/state` on 2026-12-15 and stated in the supervising session, relayed:
+  "no runner shows recent legacy_names_at". The read-only evidence below stands beside it.
+  - Seen: `GET /v1/repositories/{acp-spotter,baton,fieldhouse,hq}/runners` lists the same 24
+    runners seen in the window (ids 78–101, hosts `bering` and `vltava2`, harness `opencode`).
+    `GET /v1/repositories/baton/runners/{id}` gives each one's `profile.cli.commit`. There are
+    six commits: `d78f53390` (2026-11-24), `8cfa45d99`, `6ffa5c943`, `f7a69036b`, `198d271fd`
+    and `168bb8007` (2026-12-13). Each descends from B-68's `b704d0afb`, and none has
+    `X-Worker-Secret` or `?worker=` in `src/runner/`, `src/shared/`, `src/defaults/` or `cli/`.
+  - Missing: `runners.legacy_names_at` itself. Only `GET /v1/admin/state` serves it, and only
+    to an administrator key; the owner credential got 403. The arena lists show only runners
+    granted there, or seed and bearer runners that declare one of their courses. A profile is
+    only the last heartbeat's statement.
+  - Would establish it: an administrator's `GET /v1/admin/state` with no runner whose
+    `legacy_names_at` is at or after 2026-12-01T07:46Z.
+- **(2) No registered repository posts `min_worker_version`: established.** The four arenas the owner key sees are covered below, and the owner stated in the supervising session on 2026-12-15 (~08:15Z), relayed: "docs is not longer registered".
+  - `GET /v1/repositories` lists four arenas: `acp-spotter`, `baton`, `fieldhouse` and `hq`.
+    It lists only the caller's own arenas, so it does not prove the full registry. One more
+    repository matters: GitHub code search finds `min_worker_version` in `immediately-run/docs`'s
+    `.baton/baton.json` and `scripts/baton-sync.mjs`. docs counts as unregistered only on B-595's
+    Status note (the owner, 2026-12-12: `repo retire docs` answered `not-found`), which this
+    check did not re-verify. The owner's statement above settles it.
+  - `baton`: `GET /v1/repositories/baton/sync` gives `sync_client.version` `0.1.12`, last
+    accepted post 2026-12-15T07:36Z by `ci:baton`. This repository's `baton-sync.yml` runs
+    `cli/baton.mjs repo sync` from `immediately-run/baton` at `main`. Main's
+    `src/defaults/sync.ts` posts each registry entry with `min_runner_version` only. Version
+    `0.1.12` dates from `9e8a15aeb` (2026-12-12), after B-68. Every `.baton/courses/*/course.json`
+    says `min_runner_version`. The only other matches are the bundled leg `.mjs` files, which
+    carry the local adapter that reads the old config spelling.
+  - `acp-spotter`, `fieldhouse`, `hq`: established, 2026-12-15 ~08:15Z. Their
+    `.github/workflows/baton-sync.yml` (read by bering's supervising session with
+    `gh api repos/immediately-run/<repo>/contents/.github/workflows/baton-sync.yml`, ~08:10Z)
+    check out `immediately-run/baton` at `d8f10fc047785fb2fa4e7794b6a71eab937edd0a`
+    ("Merge pull request #415", 2026-11-24; `package.json` 0.1.4, hence the reported
+    version) and run its `npm ci`; none uses the npm release. At `d8f10fc04`,
+    `src/defaults/cli.ts` builds every registry entry as
+    `{...courseSchemas(…), id, version, min_runner_version: c.min_runner_version ??
+    c.min_worker_version ?? c.version, skill, course, step_kinds, branch_pattern, facts}`
+    (lines 440–451): the old spelling is read from the arena's file but never posted, and
+    `courseSchemas` adds only `schemas`. This change refuses `min_worker_version` only at a
+    registry entry's top level (`src/core/courses.ts`), so these syncs are unaffected.
+    The npm release `v0.1.4` (`c09d3a066`) would post the old name, but no arena runs it.
+- **The `Min-Worker-Version:` trailer.** The owner's ruling, relayed by the supervising
+  session on 2026-12-15 (not found on #876 or in a signed commit, so recorded as relayed):
+  "I approve the check, go ahead." The requirement stands. The check is not in this
+  repository:
+  - `src/local/testCourse.ts`'s `min-runner-version` rule compares numeric
+    `min_runner_version` floors and reads no commit trailer. No `Min-*-Version` trailer is
+    parsed anywhere in `src/`, `cli/` or `scripts/`.
+  - The trailer check is docs' CI `scripts/check-baton.mjs` (R3-1248 item 4). GitHub code
+    search finds `Min-Worker-Version` in `immediately-run/docs` `scripts/check-baton.mjs`.
+  - docs is outside this ticket's `repos:` and was not touched. Making that check refuse the
+    old trailer is docs' change. B-595 removes `check-baton` from docs' CI altogether.

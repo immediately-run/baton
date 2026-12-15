@@ -65,6 +65,10 @@ describe('S-BTN-323 session writes have key equivalents', () => {
     expect(await overrides()).toMatchObject({ hold: null, expedite: true });
     expect((await send(surface, tail, { expedite: false }, path)).status).toBe(200);
     expect((await overrides()).expedite).toBe(false);
+    if (route === 'shared') {
+      expect((await send(surface, tail, { hold: true, expedite: true }, path)).status).toBe(200);
+      expect(await overrides()).toMatchObject({ hold: expect.anything(), expedite: true });
+    }
     expect((await keyCall(f.owner, '/v1/owner/ops/overrides/A', { hold: true })).json.code).toBe('forbidden');
     expect((await keyCall(f.owner, '/v1/owner/docs/overrides/ops:A', { hold: true })).json.code).toBe('invalid-params');
   });
@@ -74,6 +78,10 @@ describe('S-BTN-323 session writes have key equivalents', () => {
     const { claim } = (await readSession(f.cookie, '/v1/repositories/docs/tickets/A')).json;
     const runner = claim.runner_id;
     const path = (id: number) => route === 'shared' ? `/v1/runners/${id}/messages` : undefined;
+    const incomplete = { to_runner_id: runner, kind: 'release' };
+    expect(await send(surface, 'messages', incomplete, path(runner))).toMatchObject({ status: 428, json: { code: 'confirm-required' } });
+    expect(await send(surface, 'messages', { ...incomplete, confirm: true }, path(runner))).toMatchObject({ status: 400, json: { code: 'invalid-params' } });
+    expect((await keyCall(f.opsOwner, '/v1/owner/docs/messages', incomplete)).json.code).toBe('forbidden');
     expect((await send(surface, 'messages', { ...stop(runner), confirm: false }, path(runner))).json.code).toBe('confirm-required');
     expect((await send(surface, 'messages', stop(runner, 'docs:other'), path(runner))).json.code).toBe('forbidden');
     expect((await send(surface, 'messages', stop(runner), path(runner))).status).toBe(200);

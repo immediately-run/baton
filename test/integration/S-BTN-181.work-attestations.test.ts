@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { call as hostCall, HOST } from '#host';
 import graph from '../fixtures/courses/roadmap-pr/course.json';
 import draft from '../../.baton/courses/standard-draft-ticket/course.json';
-import { advance, claimItem, course, cutover, endClaim, Git, keyCall, mirrorCall, ORIGIN, placed, putRunnerGrant, recommended, register, rows, setAdminKeys, setClock, setHumanKeys, SSH_KEYS, tick, withCore } from '../helpers';
+import { advance, claimItem, course, cutover, endClaim, Git, keyCall, ORIGIN, placed, putRunnerGrant, recommended, register, rows, setAdminKeys, setClock, setHumanKeys, SSH_KEYS, tick, withCore } from '../helpers';
 import { makeKey, signedRequest, type TestKey } from '../lib/sshKeys';
 import { sha256HexSync } from '../../src/core/policy';
 import { WorkAttestations } from '../../src/core/attestations';
@@ -16,6 +16,7 @@ import { DRAFT_TICKET_COURSE } from '../../src/defaults/courses';
 import { syncMain, workHeadAttestations } from '../../src/defaults/sync';
 import { closeTicket } from '../../src/defaults/ticket-state';
 import { isEligible } from '../../src/shared/baton.mjs';
+import { runnerProtocolCapabilities } from '../../src/shared/protocol.mjs';
 
 const NOW = Date.parse('2026-12-01T10:00:00Z');
 const HEAD = 'a'.repeat(40);
@@ -258,7 +259,10 @@ it.runIf(HOST === 'local').each(['live', 'done', 'archived'])('observes a real p
       expect(result, log.join('\n')).toBe(0);
     };
     await sync();
-    const runner = await register('vm-a', { courses: [{ repository: 'docs', course: 'draft-ticket', version: 1 }] });
+    const runner = await register('vm-a', {
+      capabilities: ['agent-venue', ...runnerProtocolCapabilities()],
+      courses: [{ repository: 'docs', course: 'draft-ticket', version: 1 }],
+    });
     const claim = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:W' });
     expect(claim).toMatchObject({ status: 200 });
     expect(await advance('vm-a', runner.secret, claim.json.claim_id, { leg: 'research', head_sha: start })).toMatchObject({ status: 200 });
@@ -291,7 +295,6 @@ it.runIf(HOST === 'local').each(['live', 'done', 'archived'])('observes a real p
     if (done) {
       expect(await rows('SELECT 1 FROM tickets WHERE id = ?', 'docs:W')).toEqual([]);
       expect((await keyCall(admin, '/v1/admin/freeze', {})).status).toBe(200);
-      await mirrorCall('/v1/sync/events?after=1000000');
       expect((await keyCall(admin, '/v1/admin/seal', {})).status).toBe(200);
       expect((await keyCall(admin, '/v1/admin/export')).json.sections.attestations).toEqual(expect.arrayContaining([
         expect.objectContaining({ type: 'std:wrote@1', ticket_id: 'docs:W', value_json: JSON.stringify({ start, head: close, runner_key: 'vm-a' }) }),

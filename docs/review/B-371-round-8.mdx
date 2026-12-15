@@ -1,0 +1,10 @@
+---
+title: B-371 review round 8
+description: Records the roster consent and notifier cutover findings and their disposition.
+---
+
+**Reviewed head:** `17b8e2fd34ee0d0a1b12cad626dcbded32fa5afe`.
+**Verdict:** [changes](https://github.com/immediately-run/baton/pull/653#issuecomment-7548068916) in [round 8](https://github.com/immediately-run/baton/pull/653#pullrequestreview-6258431199).
+
+- [Roster consent](https://github.com/immediately-run/baton/pull/653#discussion_r4855063441): R-BTN-155 defines the pending keyless browser session; the principal table and OAuth guard distinguish it from key roles. S-BTN-137 covers roster-only consent and refusal of a submitted owner-action tick. The MCP credential, not the browser, claims.
+- [Notifier cutover](https://github.com/immediately-run/baton/pull/653#discussion_r4855063455): R-BTN-58 requires explicit approver authorization and retires the legacy flag without promoting any grants. B-487 tests that a legacy delivery-only runner gets neither notifier data nor a place on the recipient key list.

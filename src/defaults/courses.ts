@@ -3,6 +3,7 @@
 // its course file, the facts its station function reads, how each leg's stub turns the agent's
 // answer into a position, and the Markdown instructions shipped for each leg. One table, so a
 // course is added in one place. Course code in the CLI, never core (§2b).
+import { withProtocolNeeds } from './protocol-needs';
 import { CREATE_PR_COURSE, CREATE_SPEC_COURSE, REVIEW_PR_COURSE, stationsPr, stationsReviewPr, stationsSpec, type BatonRecord, type PrFact, type PrGraph, type StationsResult } from './course-pr';
 import { stationsTickets, type CourseGraph } from './ticket-state';
 import type { AgentLeg, LegStub } from './stub-config';
@@ -185,8 +186,10 @@ const ADJUDICATE: AgentLeg = { ask: { name: 'adjudication', values: ['merge', 'o
 const CREATE_PR: BuiltIn = {
   id: 'create-pr',
   // 6: B-429's inference needs. A runner without `executor.provides` is refused rule 4 by them, so
-  // min_runner_version stays 3 (B-311's reconcile leg).
-  version: 7,
+  // min_runner_version stays 3 (B-311's reconcile leg). 7: B-529's test waivers. 8: B-329's
+  // operator legs, implement and fix, each admitting a person's session claim; a runner reads
+  // neither key, so it stays 3.
+  version: 8,
   summary: 'implement a ticket in a PR, gate every review round behind its tests, review it in up to three blind rounds, fix, hand the third round\'s blockers to the owner, merge',
   course: CREATE_PR_COURSE,
   reads: 'prs',
@@ -240,7 +243,7 @@ const CREATE_PR: BuiltIn = {
   },
 };
 
-export const BUILT_INS: BuiltIn[] = [
+const STANDARD_COURSES: BuiltIn[] = [
   CREATE_PR,
   {
     id: 'review-pr',
@@ -363,6 +366,10 @@ export const BUILT_INS: BuiltIn[] = [
     },
   },
 ];
+
+export const BUILT_INS: BuiltIn[] = STANDARD_COURSES.map((b) => ({
+  ...b, course: withProtocolNeeds(b.id, b.course as { legs: Record<string, unknown> }),
+}));
 
 /** The course a built-in replaced, still placed for a repository scaffolded before: `pr`, whose
  * own course file (review 4, fix 3, no adjudicate) the `create-pr` station function reads. It is

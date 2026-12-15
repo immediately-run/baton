@@ -17,6 +17,8 @@ import { dirname, join } from 'node:path';
 import { Runner } from '../../src/runner/runner';
 import type { BatonApi } from '../../src/runner/api';
 import { declareCourses, servedCourses } from '../../src/runner/main';
+import { builtIn } from '../../src/defaults/courses';
+import { stubBytes } from '../../src/defaults/stubs';
 import { capabilitiesOf } from '../../src/shared/vocabulary.mjs';
 import { course, cutover, placed, rows, setClock, syncCall, ticket } from '../helpers';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
@@ -274,7 +276,8 @@ describe('S-BTN-26 the runner half (B-103): one runner, one checkout, two course
       try {
         const settings = join(home.dir, '.baton/baton.json');
         home.write('.baton/baton.json', JSON.stringify({ ...JSON.parse(readFileSync(settings, 'utf8')), agent_command: 'node .baton/failing-agent.cjs' }));
-        const stub = readFileSync(new URL('../../.baton/courses/standard-create-pr/legs/implement.mjs', import.meta.url), 'utf8');
+        // Built from source: the committed bundle is regenerated only by a refresh PR (B-598).
+        const stub = (await stubBytes(builtIn('create-pr')!, 'implement')).toString('utf8');
         home.write('.baton/courses/chore/legs/do.mjs', stub);
         home.write('.baton/failing-agent.cjs', `const secret = process.env.${name};
 const render = (frame) => ${mode !== 'intact'} ? secret.slice(0, ${first.length}) + frame + secret.slice(${first.length}) : secret;

@@ -1,20 +1,21 @@
 // S-BTN-50 owner state exported (BATON_SPEC §15, §4.8 R-BTN-88; R3-1258): the tenant's
 // administrator moves a Baton — freeze, seal, export, import. Must hold, for the sections that
-// exist when this lands: refusals before the seal (frozen claims and owner writes, a lagging
-// mirror, a fence-pending claim the seal names until an administrator's clear — accepted while
+// exist when this lands: refusals before the seal (frozen claims and owner writes,
+// a fence-pending claim the seal names until an administrator's clear — accepted while
 // frozen — lets it proceed); identical exports over exactly the owner state; the sealed source
 // serving nothing but an administrator's read; the import restoring the state into an empty
 // Baton, continuing the event sequence, the runners resuming unkeyed and re-heartbeating; a
 // tampered import and a second one refused. The unit half (the digest, the section list, the
 // pending rows) is test/unit/ownerState.test.ts.
 import { describe, it, expect, beforeEach } from 'vitest';
-import { adminSession, clearRepositoryDispatch, claimItem, course, cutover, endClaim, Git, keyCall, makeApiKey, mirrorCall, placed, register, rows, seedInstanceSettings, setAdminKeys, setClock, setHumanKeys, sessionCall, tick, withCore } from '../helpers';
-import { seedLegacyHeldPlacement } from '../lib/ownerStateFixture';
+import { adminSession, clearRepositoryDispatch, claimItem, course, cutover, endClaim, Git, keyCall, makeApiKey, placed, register, rows, seedInstanceSettings, seedRepositoryPolicyIn, setAdminKeys, setClock, setHumanKeys, sessionCall, tick, withCore } from '../helpers';
+import { seedExpediteOverride, seedLegacyHeldPlacement } from '../lib/ownerStateFixture';
 import { makeKey, sshsig, type TestKey } from '../lib/sshKeys';
-import { seedLegacyArenaRetry } from '../lib/migrationRewind';
+import { rewindToLegacyArenaRetry } from '../lib/migrationRewind';
+import { seedRetiredMirrorBacklog, seedRetiredMirrorKey, seedRetiredMirrorPolicy } from '../lib/retiredMirrorFixture';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
 import { SECTIONS } from '../../src/core/ownerState';
-import { canonicalJson, sha256HexSync } from '../../src/core/policy';
+import { canonicalJson, COOPERATIVE, sha256HexSync } from '../../src/core/policy';
 
 const T0 = Date.parse('2026-11-18T12:00:00Z');
 
@@ -57,12 +58,43 @@ async function wipe() {
 }
 
 describe('S-BTN-50 owner state exported (R3-1258)', () => {
+  it('moves a historical policy intact without restoring mirror authority', async () => {
+    const retired = await makeKey('ssh-ed25519', 'retired-mirror');
+    const write = await keyCall(admin, '/v1/admin/repositories', {
+      id: 'docs', sync_keys_add: [{ public_key: retired.publicKey, role: 'mirror' }],
+    });
+    expect(write.json.code).toBe('invalid-params');
+    const legacyKey = await seedRetiredMirrorKey(retired, T0);
+    await seedRetiredMirrorBacklog();
+    const { policyJson, hash } = await seedRetiredMirrorPolicy();
+
+    expect((await adminPost('/v1/admin/seal')).status).toBe(200);
+    const { digest: _digest, ...backup } = (await keyCall(admin, '/v1/admin/export')).json;
+    const repo = backup.sections.repositories.find((r: { id: string }) => r.id === 'docs');
+    expect(repo).not.toHaveProperty('mirror_workflow');
+    expect(repo).not.toHaveProperty('mirror_pusher');
+    expect(repo).not.toHaveProperty('mirror_acked_seq');
+    expect(backup.sections.sync_keys).not.toContainEqual(legacyKey);
+    expect(backup.sections.repository_policies).toContainEqual(expect.objectContaining({ repository_id: 'docs', hash, policy_json: policyJson }));
+
+    // Include the retired fields as an export of the same schema from an older Baton would.
+    Object.assign(repo, { mirror_workflow: '.github/workflows/old.yml', mirror_pusher: 'mirror-bot', mirror_acked_seq: 42 });
+    backup.sections.sync_keys.push(legacyKey);
+    await wipe();
+    await setClock(T0 + 60_000);
+    expect(await adminPost('/v1/admin/import', withDigest(backup))).toMatchObject({ status: 200 });
+    expect(await rows("SELECT mirror_workflow, mirror_pusher, mirror_acked_seq FROM repositories WHERE id = 'docs'"))
+      .toEqual([{ mirror_workflow: null, mirror_pusher: null, mirror_acked_seq: 0 }]);
+    expect(await rows('SELECT role FROM sync_keys WHERE fingerprint = ?', retired.fingerprint)).toEqual([]);
+    expect(await rows("SELECT policy_json, hash FROM repository_policies WHERE repository_id = 'docs'")).toEqual([{ policy_json: policyJson, hash }]);
+    expect((await keyCall(owner, '/v1/repositories/docs/policy')).json).toMatchObject({ hash, policy: { refs: { baton: [], tags: Array(5).fill('human') } } });
+  });
+
   it('refuses an export with the pre-B-568 arena retry format', async () => {
     const legacy = { backoff_ms: [60_000, 180_000, 240_000, 300_000], max_failed: 5 };
     expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
-    await mirrorCall('/v1/sync/events?after=1000000');
     expect((await adminPost('/v1/admin/seal')).status).toBe(200);
-    await withCore((c) => seedLegacyArenaRetry(c.store, 'docs', legacy));
+    await withCore((c) => rewindToLegacyArenaRetry(c.store, 'docs', legacy));
 
     const older = await keyCall(admin, '/v1/admin/export');
     expect(older.status).toBe(200);
@@ -91,7 +123,6 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     expect((await adminPost('/v1/admin/repositories', { id: 'docs', dispatch: null })).status).toBe(200);
     expect(await triggerRows()).toEqual([{ unblocked_trigger: null }]);
     expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
-    await mirrorCall('/v1/sync/events?after=1000000');
     expect((await adminPost('/v1/admin/seal')).status).toBe(200);
     const exported = await keyCall(admin, '/v1/admin/export');
     expect(exported.status).toBe(200);
@@ -117,7 +148,6 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     if (mismatch) await clearRepositoryDispatch('docs');
     expect(await triggerRows()).toEqual([{ unblocked_trigger: stored }]);
     expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
-    await mirrorCall('/v1/sync/events?after=1000000');
     expect((await adminPost('/v1/admin/seal')).status).toBe(200);
 
     const exported = await keyCall(admin, '/v1/admin/export');
@@ -147,6 +177,47 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
       .toEqual([{ dispatch: JSON.stringify(replacement), unblocked_trigger: null }]);
   });
 
+  it.each([
+    { kind: 'custom', unsatisfiable: false },
+    { kind: 'markdown', unsatisfiable: false },
+    { kind: 'markdown', unsatisfiable: true },
+  ] as const)('S-BTN-190: projects a restored $kind policy (unsatisfiable approvers: $unsatisfiable)', async ({ kind, unsatisfiable }) => {
+    const source = kind === 'custom' ? { kind, versions: 'current' } : { kind };
+    expect(await git.post({ source })).toMatchObject({ status: 200 });
+    const { floors: _floors, ...cooperative } = COOPERATIVE;
+    const policy_json = canonicalJson({ ...cooperative, outbox: { git: COOPERATIVE.outbox.git },
+      ...(unsatisfiable ? { human_key: 'hardware', approvers: { ...COOPERATIVE.approvers, members: ['human'] } } : {}),
+      inputs: { ...COOPERATIVE.inputs, answers: 'git' } });
+    const hash = sha256HexSync(policy_json);
+    const [{ hash: previous_hash }] = await rows<{ hash: string }>('SELECT hash FROM repository_policies WHERE repository_id = ? AND version = 1', 'docs');
+    await withCore((core) => seedRepositoryPolicyIn(core.store, { repository_id: 'docs', version: 2, policy_json,
+      hash, previous_hash, changed_by: 'server', approver: null, preset: 'cooperative', at: T0 }));
+    const migrate = () => withCore((core) => core.policies.migrateLegacyPolicies());
+    const projections = () => rows<{ refusal: string | null }>('SELECT refusal FROM policy_projections WHERE repository_id = ?', 'docs');
+    const expected = unsatisfiable ? expect.stringMatching(/approvers\.members.*no live credential/) :
+      kind === 'custom' ? expect.stringMatching(/outbox\.source.*needs a deliverer/) : null;
+    await migrate();
+    expect(await projections()).toEqual([{ refusal: expected }]);
+    expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
+    expect((await adminPost('/v1/admin/seal')).status).toBe(200);
+    const exported = await keyCall(admin, '/v1/admin/export');
+    expect(exported.status).toBe(200);
+
+    await wipe();
+    await setClock(T0 + 60_000);
+    expect((await adminPost('/v1/admin/import', exported.json)).status).toBe(200);
+    await migrate(); // A restart before the first post still has no authoritative source kind.
+    expect(await projections()).toEqual(unsatisfiable ? [{ refusal: expected }] : []);
+    git.head = null;
+    expect(await git.post(unsatisfiable ? {} : { source })).toMatchObject({ status: 200 });
+    expect(await rows('SELECT local_id FROM tickets WHERE repository_id = ? ORDER BY local_id', 'docs')).toEqual([{ local_id: 'A' }, { local_id: 'B' }]);
+    expect(await projections()).toEqual([{ refusal: expected }]);
+    const after = await keyCall(owner, '/v1/repositories/docs/policy');
+    expect(after.status).toBe(200);
+    if (expected !== null) expect(after.json.hash).toBe(hash);
+    else expect(after.json.policy.outbox.source).toEqual({ deliverers: [] });
+  });
+
   it('preserves protected policy versions, floors and registered human keys on a move', async () => {
     const root = await makeKey('ssh-ed25519', 'test-break-glass');
     const human = await makeKey('ssh-ed25519', 'test-human');
@@ -162,7 +233,6 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     const keys = await rows('SELECT * FROM human_keys ORDER BY fingerprint');
     expect(keys).toHaveLength(1);
     expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
-    await mirrorCall('/v1/sync/events?after=1000000');
     expect((await adminPost('/v1/admin/seal')).status).toBe(200);
     const exported = (await keyCall(admin, '/v1/admin/export')).json;
     await wipe();
@@ -205,7 +275,6 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
 
   it('imports a legacy outbox.forge-check policy without rewriting its audit row', async () => {
     expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
-    await mirrorCall('/v1/sync/events?after=1000000');
     expect((await adminPost('/v1/admin/seal')).status).toBe(200);
     const { digest: _digest, ...backup } = (await keyCall(admin, '/v1/admin/export')).json;
     const policies = backup.sections.repository_policies;
@@ -246,7 +315,6 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     expect((await keyCall(owner, '/v1/repositories/docs/attestations', {
       type: 'std:decision@1', subject: { ticket: 'A' }, value: { option: 'ship' },
     })).status).toBe(200);
-    await mirrorCall('/v1/sync/events?after=1000000');
     expect((await adminPost('/v1/admin/seal')).status).toBe(200);
     const backup = (await keyCall(admin, '/v1/admin/export')).json;
     expect(backup.sections.ticket_stations).toContainEqual(expect.objectContaining({ ticket_id: 'docs:A', station: 'adjudicated', next_source: 'baton' }));
@@ -257,7 +325,6 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     expect((await adminPost('/v1/admin/import', backup)).status).toBe(200);
     expect(await rows('SELECT * FROM ticket_stations')).toEqual([]);
     expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
-    await mirrorCall('/v1/sync/events?after=1000000');
     expect((await adminPost('/v1/admin/seal')).status).toBe(200);
     const secondBackup = (await keyCall(admin, '/v1/admin/export')).json;
     expect(secondBackup.sections.ticket_stations).toEqual(backup.sections.ticket_stations);
@@ -317,7 +384,6 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     const setHosts = (session_hosts: string[] | null) => keyCall(admin, '/v1/admin/settings', { session_hosts }, 'PUT');
     expect((await setHosts(['example.test'])).status).toBe(200);
     expect((await setHosts(null)).status).toBe(200);
-    await mirrorCall('/v1/sync/events?after=1000000');
     expect((await adminPost('/v1/admin/seal')).status).toBe(200);
     const exported = (await keyCall(admin, '/v1/admin/export')).json;
     const { digest: _digest, ...backup } = exported;
@@ -334,8 +400,35 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     expect(state.json.instance.session_hosts).toEqual(['claude.ai']);
   });
 
-  it('a fence-pending claim holds the seal; the clear is accepted while frozen, and the seal then proceeds; a lagging mirror is named and dispatched', async () => {
-    const sent = await import('../helpers').then((h) => h.captureDispatches());
+  it('R-BTN-83: refuses a malformed held position before any write and applies a sound one', async () => {
+    await seedExpediteOverride('docs:A', T0);
+    expect((await adminPost('/v1/admin/seal')).status).toBe(200);
+    const { digest: _digest, ...backup } = (await keyCall(admin, '/v1/admin/export')).json;
+    const exportedRow = backup.sections.ticket_overrides.find((r: { ticket_id: string }) => r.ticket_id === 'docs:A');
+    expect(exportedRow).toMatchObject({ route_station: null, route_leg: null, override_kind: null });
+    await wipe();
+    await setClock(T0 + 60_000);
+    const withHeld = (held: Record<string, unknown>) => withDigest({ ...backup, sections: { ...backup.sections,
+      ticket_overrides: backup.sections.ticket_overrides.map((r: { ticket_id: string }) => r.ticket_id === 'docs:A' ? { ...r, ...held } : r) } });
+    for (const [held, why] of [
+      [{ override_kind: 'route', route_station: 'filed', route_leg: 'implement' }, /override_kind "route"/],
+      [{ override_kind: 'baton', route_station: null, route_leg: null }, /all set or all null/],
+      [{ override_kind: null, route_station: 'filed', route_leg: 'implement' }, /all set or all null/],
+      [{ override_kind: 'owner', route_station: 'Filed!', route_leg: 'implement' }, /route_station/],
+      [{ override_kind: 'owner', route_station: 'filed', route_leg: 42 }, /route_leg/],
+    ] as const) {
+      const refused = await adminPost('/v1/admin/import', withHeld(held));
+      expect(refused.json).toMatchObject({ code: 'invalid-params', message: expect.stringMatching(why) });
+      expect(await rows('SELECT id FROM repositories')).toEqual([]);
+    }
+    expect((await adminPost('/v1/admin/import', withHeld({ override_kind: 'owner', route_station: 'filed', route_leg: 'implement' }))).status).toBe(200);
+    git = new Git().add('A', {}, placed('filed', [], [['implement', 'ready']]));
+    expect((await git.post()).status).toBe(200);
+    expect(await rows('SELECT expedite, route_station, route_leg, override_kind FROM ticket_overrides WHERE ticket_id = ?', 'docs:A'))
+      .toEqual([{ expedite: 1, route_station: 'filed', route_leg: 'implement', override_kind: 'owner' }]);
+  });
+
+  it('a fence-pending claim holds the seal; the clear is accepted while frozen, and the seal then proceeds', async () => {
     const w = await register('vm-a');
     const c = (await claimItem('vm-a', w.secret, { ticket_id: 'docs:A' })).json;
     // The freeze goes in first: claims and owner writes refuse through it, the administrator acts.
@@ -350,24 +443,6 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     // claims and owner writes, never the administrator's own acts).
     const confirm = await sessionCall(await adminSession(admin), `/v1/ui/claims/${c.claim_id}/fence-clear`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: true }) });
     expect([confirm.status, await confirm.clone().text().then((t) => t.slice(0, 40))].join(' ')[0]).toBe('2');
-    // The mirror has read nothing: the seal names it and dispatches its workflow.
-    const lagging = await adminPost('/v1/admin/seal');
-    expect(lagging.status).toBe(409);
-    expect(lagging.json.lagging_mirrors).toEqual(['docs']);
-    expect(sent).toContain('docs:mirror');
-    await mirrorCall('/v1/sync/events?after=1000000');
-    expect((await adminPost('/v1/admin/seal')).status).toBe(200);
-  });
-
-  it('lets a pull-only mirror reach the seal even when no local mirror-written events are pending', async () => {
-    await clearRepositoryDispatch('docs');
-    expect(await (await mirrorCall('/v1/sync/wanted')).json()).toMatchObject({ wanted: false });
-    expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
-    expect(await (await mirrorCall('/v1/sync/wanted')).json()).toMatchObject({ wanted: true });
-    expect((await adminPost('/v1/admin/seal')).json.lagging_mirrors).toEqual(['docs']);
-    const { next } = await (await mirrorCall('/v1/sync/events')).json() as { next: number };
-    await mirrorCall(`/v1/sync/events?after=${next}`);
-    expect(await (await mirrorCall('/v1/sync/wanted')).json()).toMatchObject({ wanted: false });
     expect((await adminPost('/v1/admin/seal')).status).toBe(200);
   });
 
@@ -393,7 +468,6 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     });
     expect(work.status).toBe(200);
     const w = await register('vm-a');
-    await mirrorCall('/v1/sync/events?after=1000000');
     expect((await adminPost('/v1/admin/seal')).status).toBe(200);
     const first = (await keyCall(admin, '/v1/admin/export')).json;
     const exportedRepo = first.sections.repositories.find((r: { id: string }) => r.id === 'docs');
@@ -461,9 +535,8 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
   it('an API-key administrator drives the move the same way', async () => {
     const key = await makeApiKey('an administrator\'s API key');
     await setAdminKeys(key.line);
-    // The freeze first — its event is the last the mirror must acknowledge (§4.8's order).
+    // Freeze first (§4.8).
     expect((await import('../helpers').then((h) => h.apiKeyCall(key.key, '/v1/admin/freeze', {}))).status).toBe(200);
-    await mirrorCall('/v1/sync/events?after=1000000');
     expect((await import('../helpers').then((h) => h.apiKeyCall(key.key, '/v1/admin/seal', {}))).status).toBe(200);
     expect((await import('../helpers').then((h) => h.apiKeyCall(key.key, '/v1/admin/state'))).status).toBe(200);
   });

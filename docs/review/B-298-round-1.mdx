@@ -1,0 +1,17 @@
+---
+title: B-298 review round 1
+description: Disposition of the proposal inventory and handoff findings.
+---
+
+[Round 1](https://github.com/immediately-run/baton/pull/784#pullrequestreview-6285775398)
+reviewed `fa4a4c619cfa449489a033ef6f6c66db5eabeb18`. Verdict:
+[changes requested](https://github.com/immediately-run/baton/pull/784#issuecomment-7596150625).
+
+| Finding | Disposition |
+|---|---|
+| [Nested pages](https://github.com/immediately-run/baton/pull/784#discussion_r4877134298) | Recurse through the proposal bundle and verify that a nested page enters the inventory and a dead builder fails. |
+| [Tenant isolation](https://github.com/immediately-run/baton/pull/784#discussion_r4877134314) | Keep the tested header-admission row in §15. Preserve the remaining two-host checks and G-BTN-130 on the multi-tenancy proposal for B-45. |
+| [Spec history](https://github.com/immediately-run/baton/pull/784#discussion_r4877134325) | Use the [per-ticket history file](../../spec/history/B-298.md), not the shared aggregate. |
+| [Builder handoffs](https://github.com/immediately-run/baton/pull/784#discussion_r4877134339) | Step 4 is deferred to the respective ticket holders or an owner-authorized companion change. This leg may not edit other tickets' write targets. B-511 is an example of a missing note; the current `check:spec` inventory maps builders to pages, and `check:tickets` advises on cited proposal stubs. Neither check substitutes for the dated notes. |
+| [References versus rows](https://github.com/immediately-run/baton/pull/784#discussion_r4877134350) | Check scenario rows using the spec's row reader, leave cross-references alone, and restore the S-BTN-134 extension reference. |
+| [Retired display design](https://github.com/immediately-run/baton/pull/784#discussion_r4877134364) | Remove stale display and note references from conditions, courses, the data model, and ticket ownership. Keep withdrawal and remove the remaining references to generic writer negotiation. |
