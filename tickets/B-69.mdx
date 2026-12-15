@@ -62,7 +62,7 @@ header to check and one name in every log.
 
 ### Exit criteria
 
-- [ ] the precondition recorded
+- [x] the precondition recorded
 - [ ] `npm test`, `npm run typecheck`, `npm run check:spec` and `npm run check:wiki` green
 - [ ] merged under the review gate
 
@@ -76,10 +76,12 @@ that no live runner used an old name in the last 14 days and no registered repos
 `min_worker_version`._
 
 _2026-12-15: cutover evidence, read-only (GET) from the reference deployment with an owner
-credential at server time 2026-12-15T07:46Z. The precondition is **not yet established**; do not
-merge._
+credential at server time 2026-12-15T07:46Z. The precondition is **established** (2026-12-15, after
+the owner's administrator check below)._
 
-- **(1) No live runner used an old name since 2026-12-01T07:46Z: partly established.**
+- **(1) No live runner used an old name since 2026-12-01T07:46Z: established.** The owner ran the
+  administrator's `GET /v1/admin/state` on 2026-12-15 and stated in the supervising session, relayed:
+  "no runner shows recent legacy_names_at". The read-only evidence below stands beside it.
   - Seen: `GET /v1/repositories/{acp-spotter,baton,fieldhouse,hq}/runners` lists the same 24
     runners seen in the window (ids 78–101, hosts `bering` and `vltava2`, harness `opencode`).
     `GET /v1/repositories/baton/runners/{id}` gives each one's `profile.cli.commit`. There are
