@@ -371,7 +371,7 @@ export class MultipleHomePrs extends LegError {
   }
 }
 
-export async function mappedHomePr(ask: PrOpenAsk, run: PrExec): Promise<{ branch: string; oid?: string; ready?: () => Promise<void>; headChecks: ForgeClient['headChecks'] } | null | undefined> {
+export async function mappedHomePr(ask: PrOpenAsk, run: PrExec) {
   let target = targetOf(ask);
   if (!ask.forge_home) {
     let remote: string;
@@ -387,7 +387,10 @@ export async function mappedHomePr(ask: PrOpenAsk, run: PrExec): Promise<{ branc
   if (!prs.length) return null; // Forge answered: do not fall back to stale matching refs.
   if (prs[0].sameRepository !== true) throw new LegError('error.blocked', `mapped PR #${prs[0].number} does not have its head in the home repository`);
   const [pr] = prs;
-  return { branch: pr.headRefName, oid: pr.headRefOid, headChecks: forge.headChecks, ...(pr.draft ? { ready: () => forge.ready(pr) } : {}) };
+  return { branch: pr.headRefName, oid: pr.headRefOid, base: pr.baseRefName, defaultBranch: forge.defaultBranch,
+    headChecks: forge.headChecks,
+    ci: async () => siblingCiOf([{ checks: await forge.headChecks(pr.headRefOid) }]),
+    ...(pr.draft ? { ready: () => forge.ready(pr) } : {}) };
 }
 
 async function mappedSiblingPrs(ask: PrOpenAsk, run: PrExec, verifyIdentity = false) {
