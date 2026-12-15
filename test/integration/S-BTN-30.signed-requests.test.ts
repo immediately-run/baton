@@ -12,7 +12,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
   HOST, ORIGIN, call, hbBody, keyCall, register, setAdminKeys, rows, setClock, sha256, signedCall, SSH_KEYS,
-  withCore, revokeCredential, seedCredentialIn,
+  withCore, revokeCredential, seedCredentialIn, seedRunnerGrant,
 } from '../helpers';
 import { makeKey, signedRequest } from '../lib/sshKeys';
 import { runnerAuth } from '../lib/runnerAuth';
@@ -43,6 +43,23 @@ describe(`S-BTN-30 signed requests (${HOST})`, () => {
     expect(holder.res.status).toBe(200);
     // The runner is registered under the key's fingerprint, by the one name the key holds.
     expect(await rows('SELECT hostname, credential_id FROM runners')).toEqual([{ hostname: name, credential_id: SSH_KEYS[name].fingerprint }]);
+  });
+
+  it('B-69: accepts X-Runner-Secret, not X-Worker-Secret, on heartbeats and reads', async () => {
+    const name = 'vm-ed';
+    const secret = 'runner-secret';
+    const body = await keyBeat(name, secret);
+    const heartbeat = '/v1/runner/heartbeat';
+    await seedRunnerGrant({ credential_id: SSH_KEYS[name].fingerprint, repository_id: 'docs', capabilities: '["agent-venue"]', granted_by: 'test', granted_at: T0 });
+    expect((await signedCall(name, heartbeat, { body })).res.status).toBe(200);
+    for (const [path, options] of [[heartbeat, { body }], ['/v1/repositories/docs/board', {}]] as const) {
+      expect((await signedCall(name, path, { ...options, secret })).res.status).toBe(200);
+      for (const current of [undefined, secret]) {
+        const { res } = await signedCall(name, path, { ...options, secret: current, headers: { 'X-Worker-Secret': secret } });
+        expect(res.status).toBe(401);
+        expect(await res.json()).toMatchObject({ code: 'unauthenticated', message: expect.stringContaining('X-Runner-Secret') });
+      }
+    }
   });
 
   it('the seed stored each key by its fingerprint, the public key and nothing else', async () => {
