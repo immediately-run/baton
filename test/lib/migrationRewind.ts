@@ -182,6 +182,8 @@ export function seedLegacyArenaRetry(store: Store, repository: string, policy: {
 export function rewindToLegacyArenaRetry(store: Store, repository: string, policy: { backoff_ms: number[]; max_failed: number }): void {
   store.transaction(() => {
     // MAX(id) must describe the old schema, so undo the later migrations too.
+    store.exec('ALTER TABLE course_refusals DROP COLUMN candidate_json');
+    store.exec('DELETE FROM _baton_migrations WHERE id = 205');
     for (const { name } of store.exec<{ name: string }>(
       "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name GLOB 'urgency_*'",
     ).toArray()) store.exec(`DROP TRIGGER "${name.replaceAll('"', '""')}"`);

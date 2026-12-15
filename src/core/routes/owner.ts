@@ -47,12 +47,10 @@ export async function ownerRoute(core: OwnerCore, req: Request, url: URL, princi
       throw new BatonError('forbidden', 'applying a refused course requires a signed owner key');
     }
     const { course, version, sha } = checkCourseApply(seg(courseApply[1]), await body());
-    const authorize = await core.admin.memberAuthorizer(repo, fp);
     return json(core.store.transaction(() => {
       requireOwnerWrite(core.ownerState);
-      authorize();
-      // Recheck the arena (and its owner) after reading the request body.
       liveRepoParam(core.registry, repo, (id) => ['not-found', `${id} is not registered`]);
+      if (!core.admin.owns(fp, repo)) throw new BatonError('forbidden', `this key does not own ${repo}`);
       const previous = core.stations.graph(repo, course);
       const at = core.now();
       core.courses.applyRefused(repo, course, version, sha, at);
