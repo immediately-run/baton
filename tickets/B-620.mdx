@@ -1,0 +1,56 @@
+---
+id: B-620
+status: available
+topics: [baton, forge]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-620 — The sync retries a GitHub 5xx, timeout or truncated answer within the run
+depends_on: []
+project: baton
+description: Three syncs were rerun by hand on 2026-12-01 for GitHub GraphQL 502 and 504 answers. A forge read that answers 5xx, times out or returns a body that does not parse is retried at most twice within the run's budget, and a GraphQL batch that still fails is read over REST before the run fails.
+repos: [baton]
+---
+
+**Brief:** the owner, 2026-12-15, in a Claude Code cloud session, said yes to drafting tickets for the gaps an investigation of `docs/interventions.mdx` found with no ticket. The form below is the session's proposal and the owner's to confirm.
+
+**Spec:** [BATON_SPEC §4.3](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-3) ([R-BTN-11](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-3), the sync run), [BATON_SPEC §3.3](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-3) ([R-BTN-94](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-3), triggering a sync).
+
+**Depends on:** none.
+
+**Related:** B-318 (a sync after a failed one), B-269 (GitHub facts over REST), B-517 (the sync's GraphQL documents), B-489 and B-490 (socket retry).
+
+### Why
+
+On 2026-12-01 a supervisor reran the sync by hand three times for GitHub server errors: the 14:01 entry (GraphQL 502), the 14:53 entry (GraphQL 504, "the second such failure today") and the 17:47 entry (GraphQL 502, "a third GraphQL 5xx today"). Each time a merged PR's ticket read `awaiting-sync` and no later push was due. Those entries name the fix: "a sync retries a transient GitHub 5xx itself". B-318 later made a failed sync trigger another, which recovers at the cost of a whole run's delay; B-269 moved the facts to REST, and B-517 brought GraphQL back for PR detail. In `src/defaults/forges/github-facts.ts`, `graphql()` falls back to REST only for a 4xx refusal; a 5xx, a timeout or an answer that is not whole JSON throws and fails the run.
+
+### What to build
+
+1. A forge read that answers 500, 502, 503 or 504, times out, or returns a body that does not parse is retried in the run, at most twice, after a short jittered delay, each retry spent from the host's request budget.
+2. A GraphQL detail batch that still fails after its retries is read over REST for that batch, as a refused `/graphql` is today; the run fails only when the REST read fails too.
+3. The run's log names each retry with its status and the request, so a pattern of server errors stays visible.
+4. A 429 or a rate-limit answer keeps today's handling: no extra retry.
+
+### Trust
+
+No new input. Retries resend the same fixed documents (B-517) with the same checked variables; nothing new reaches GitHub.
+
+### Invariants
+
+- B-517: only a document from `src/shared/githubSyncQueries.mjs` is sent.
+- R-BTN-11: a run that cannot read its facts still fails, and the board keeps its last good snapshot.
+- The host's request budget is never exceeded.
+
+### Exit criteria
+
+- [ ] A test: a GraphQL 502 then a 200 gives a sync that succeeds, with one retry logged.
+- [ ] A test: three GraphQL 504s on one batch read that batch over REST, and the run succeeds.
+- [ ] A test: a truncated JSON body is retried like a 5xx.
+- [ ] A test: a 429 is not retried by this rule.
+- [ ] A scenario names the change (R-BTN-31), and `npm test` is green.
+
+**Not needed:** B-559 — the retry is inside one sync run, whoever starts it, a dispatch or a runner answering the want.
+
+## Status
+
+_filed 2026-12-15. The id is the next free number by the scan: this session has no key for `tickets next`._

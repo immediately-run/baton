@@ -1,0 +1,64 @@
+---
+id: B-623
+status: available
+topics: [baton, policy]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-623 — Delegated decision rules in the arena policy, answered by Baton in code
+depends_on: []
+project: baton
+description: "The owner delegates whole decision classes in sessions (on 2026-12-13: merge any open PR with no conflicts that passes CI, .baton included), and Baton cannot read them, so a supervisor applies them by judgment. The arena policy carries delegated rules; Baton answers a decision of that kind from its own record when every fact holds, naming the policy version."
+repos: [baton]
+---
+
+**Brief:** the owner, 2026-12-15, in a Claude Code cloud session, said yes to drafting tickets for the gaps an investigation of `docs/interventions.mdx` found with no ticket. The form below is the session's proposal and the owner's to confirm.
+
+**Spec:** [BATON_SPEC §12.8](../spec/BATON_SPEC/12-security.md#sec-12-8) ([R-BTN-188](../spec/BATON_SPEC/12-security.md#sec-12-8), [R-BTN-189](../spec/BATON_SPEC/12-security.md#sec-12-8)), [BATON_SPEC §7.2](../spec/BATON_SPEC/07-conditions.md#sec-7-2) (asking a person).
+
+**Depends on:** none.
+
+**Related:** B-599 (whether a PR may merge is decided in code), B-474 (the merge stub asks the owner to land a control-path PR), B-427 (the gate before first review and before merge), B-544 (Needs you).
+
+### Why
+
+The owner delegates whole classes of decisions in sessions, and Baton cannot read them. The 2026-12-13 10:40 entry quotes the owner: "I give you approval to merge any open PR which has no conflicts and passes in CI. You do not need to prompt me for individual PR merges. This includes PRs which modify the contents of .baton." The supervising session then merged nine PRs by hand, and one of those merges broke `main` because the PR's green run predated a change on `main`. Its autonomous-handling line says: "no ticket yet for a standing owner rule Baton itself reads". Earlier entries (2026-11-30 18:25, 2026-12-01 12:22) act on the same kind of standing approval. Every such rule today lives in one session's memory, is applied by an agent's judgment, and leaves Baton asking the same question again.
+
+### What to build
+
+1. The arena policy (R-BTN-188) carries a list of delegated decision rules. Each names a decision kind (first: a merge question from a create-pr `merge` or `decide` leg), the facts it requires, and the answer it gives. The first rule's facts: the PR is mergeable, every required check is green at its head on a base no older than `main`'s tip, and it is approved at that head.
+2. When a decision of a delegated kind is raised, Baton evaluates the rule in code from its own record; where every fact holds, it answers the decision itself, recorded as answered by policy, naming the policy version.
+3. Where a fact does not hold, the decision goes to Needs you as today, saying which fact failed.
+4. The policy read and `baton policy` show the delegated rules, and the guarantees computed over the policy (R-BTN-189) say which decisions no longer reach a person.
+
+### What not to do
+
+- No agent evaluates a rule: the answer is code over Baton's record, never a leg's judgment.
+- A rule never admits a control path a human must land (R-BTN-184) unless the rule names control paths explicitly, as the owner's quoted approval does.
+
+### Trust
+
+The rules are policy: set only by the policy's approvers, by compare-and-set, and logged (R-BTN-188). Nothing a ticket, leg or pusher writes adds or widens a rule. The facts are those Baton's sync already records from the forge.
+
+### Invariants
+
+- R-BTN-188: the policy is Baton state, never read from git.
+- R-BTN-189: a floor that a rule would break refuses the policy change.
+- §7.2: a decision answered by policy is recorded like a person's answer, with its source.
+
+### Exit criteria
+
+- [ ] A test: with a merge rule set, a merge question whose PR is mergeable, green at its head on `main`'s tip and approved is answered by policy, naming the policy version.
+- [ ] A test: the same question with the base behind `main`'s tip, or a check not green, reaches Needs you naming the failed fact.
+- [ ] A test: a policy change adding a rule without the approvers is refused.
+- [ ] A scenario names the change (R-BTN-31), and `npm test` is green.
+
+**Not needed:** B-580 — claim ceilings are not touched.
+
+**Not needed:** B-189 — the rules live in the policy document as built today; no trust knob is added or retired.
+
+**Not needed:** B-140 — the answer lets the existing merge leg proceed; who holds the landing credential does not change.
+
+## Status
+
+_filed 2026-12-15. The id is the next free number by the scan: this session has no key for `tickets next`._

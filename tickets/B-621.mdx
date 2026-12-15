@@ -1,0 +1,71 @@
+---
+id: B-621
+status: available
+topics: [baton, tickets]
+owns: {}
+prs: []
+needs: ["person:the owner restarts, closes or withdraws each of the seventeen stranded tickets once this lands"]
+tags: [roadmap-item]
+title: B-621 — A live ticket at a non-end station with nothing queued is not reported closed, and raises missing-next
+depends_on: []
+project: baton
+description: ticketState falls through to closed for a live ticket resting at a non-end station with no leg queued and no condition, so seventeen such tickets went unlisted; B-10 has rested at reviewed since 2026-11-25 and 67 blocked tickets wait on it. Such a ticket is suspended with its reason, and a sweep raises baton.missing-next on it.
+repos: [baton]
+---
+
+**Brief:** the owner, 2026-12-15, in a Claude Code cloud session, said yes to drafting tickets for the gaps an investigation of `docs/interventions.mdx` found with no ticket. The form below is the session's proposal and the owner's to confirm.
+
+**Spec:** [BATON_SPEC §5.3](../spec/BATON_SPEC/05-courses.md#sec-5-3) (where a ticket is, and how it moves; `baton.missing-next`), [BATON_SPEC §7.3](../spec/BATON_SPEC/07-conditions.md#sec-7-3) ([R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3)), [BATON_SPEC §11.4](../spec/BATON_SPEC/11-people.md#sec-11-4) (the ticket states).
+
+**Depends on:** none.
+
+**Related:** B-522 (an arrival with nothing queued queues the station's person leg), B-525 (the five tickets resting closed with an unasked question; deferred), B-404 (`merged-by-hand`).
+
+### Why
+
+A live ticket can rest at a station that is not an end with no leg queued and no condition open. `ticketState` in `src/core/tickets.ts` then falls through to `closed`, though its comment says only a ticket at an end station is closed that way. Nothing lists it and nothing asks about it. The 2026-12-13 08:56 entry found nine such tickets; on 2026-12-15 there were seventeen. **B-10** has rested at `reviewed` since its claim ended `released:stale-board` on 2026-11-25. Through dependencies, 67 of the 163 blocked baton tickets wait on it, among them the B-21 → B-245 chain that checks a runner's capabilities outside a leg. R3-1210 holds seven more. B-522 queues a person leg when a holder's end leaves an arrival with nothing queued; it does not cover an end core made (`stale-board`, a lapsed lease) before it landed, or one that left no want.
+
+The seventeen on 2026-12-15: B-10, B-135, B-137, B-155, B-293, B-299, B-39, B-47 and B-48 at `reviewed`; B-139, B-500, B-589 and R3-1268 at `fixed`; B-595 and R3-1210 at `pr-open`; B-37 and B-50 placed at no station.
+
+### What to build
+
+1. `ticketState` reports `closed` only for a ticket the snapshot dropped or one at an end station. A live ticket at a non-end station with nothing queued, held or waiting is `suspended`, with a reason that says no leg is queued.
+2. A sweep, run with the snapshot transaction that settles `baton.missing-next` today, raises `baton.missing-next` on every such ticket that has none open, whatever end left it there; the condition closes as today when a leg is queued or the ticket leaves the station.
+3. The dashboard and `baton tickets list` show these tickets with that reason, and their dependants show the stranded ticket as what they wait on.
+4. The sweep raises a condition only; it never queues a leg, moves a station or closes a ticket.
+
+### Trust
+
+No new input: the sweep reads Baton's own stations, queue and conditions.
+
+### Invariants
+
+- §5.3: a holder's end at a non-end arrival still queues the person leg where the course has one (B-522).
+- R-BTN-163: `baton.missing-next` keeps its type and its closing rule.
+- R-BTN-32: the sweep reads time through `this.now`.
+
+### Exit criteria
+
+- [ ] A test: a ticket at `reviewed` with nothing queued after a `released:stale-board` end is `suspended`, not `closed`, and has `baton.missing-next` open.
+- [ ] A test: a ticket at an end station with nothing queued is still `closed`.
+- [ ] A test: queuing a leg for the ticket closes the condition.
+- [ ] A scenario names the change (R-BTN-31), and `npm test` is green.
+- [ ] After it lands, each of the seventeen tickets above is restarted, closed or withdrawn by the owner (the declared need).
+
+**Not needed:** B-57 — `baton.missing-next` is already a condition.
+
+**Not needed:** B-195 — the condition read is unchanged.
+
+**Not needed:** B-352 — the sweep raises the existing condition and records no selection verdict.
+
+**Not needed:** B-524 — posted owner decisions are not touched.
+
+**Not needed:** B-543 — a stranded dependency target shows as what its dependants wait on through the dependency read that exists today.
+
+**Not needed:** B-564 — `hitl` and `suspend_output` are not touched.
+
+**Not needed:** B-487 — listing in Needs you is enough here; notifying it is B-487's.
+
+## Status
+
+_filed 2026-12-15. The id is the next free number by the scan: this session has no key for `tickets next`._
