@@ -37,7 +37,8 @@ function listed(settings: BatonJson): Map<string, CourseEntry> {
 
 const set = (values: string[]) => [...new Set(values)].sort();
 
-export async function resolvedCourseDiff(root: string, base: string, head: string,  { named = null, localSource }: { named?: string | null; localSource?: CourseRead['localSource'] } = {}): Promise<string> {
+export async function resolvedCourseDiff(root: string, base: string, head: string,
+  { named = null, localSource }: { named?: string | null; localSource?: CourseRead['localSource'] } = {}): Promise<string> {
   const before = settingsAt(root, base);
   const after = settingsAt(root, head);
   const old = listed(before);
