@@ -61,6 +61,10 @@ Five from `hq`, five roadmap items filed into `hq` as new `IR-n` tickets.
    copied in, and marked taken in the docs roadmap so no session works them there.
 8. **The owner is told of a decision when it opens.** Today Baton has no owner channel, and a
    decision waited four hours on 2026-12-14 before it was found.
+9. **Both hosts run a leg's agent session as they do today** (added 2026-12-15): bering attaches
+   every leg to opencode, vltava2 runs review and run-tests under Spotter. Neither changes
+   `E2B_LEG_SESSIONS` during the slice
+   ([Release 1 scope](release-1-scope-2026-12-14.mdx#how-a-legs-agent-session-runs-is-frozen-for-release-1)).
 
 ## What is measured
 
@@ -98,5 +102,9 @@ Asked the four questions this draft ended with, the owner answered in the cloud 
    standard course, which itself waits on B-612, B-610 and B-611. Until then IR-7 and IR-14 are
    held on Baton, as are IR-1, IR-3 and the `docs-decomposition` page (held so no runner takes
    work the slice leaves out).
+
+6. **The Spotter switch is frozen through Release 1** ("I want to avoid destabilizing the factory
+   by replacing the existing attach to opencode mechanism with acp-spotter before it's ready"):
+   precondition 9. Work in the `acp-spotter` arena goes on.
 
 Still the session's proposal, and not yet confirmed: the pass, fail and stop thresholds above.

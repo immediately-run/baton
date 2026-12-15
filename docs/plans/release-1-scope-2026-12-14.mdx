@@ -24,6 +24,42 @@ immediately.run**. Its aim is efficient use of the owner's attention and of comp
   B-607 gives the merge leg a landing seat.
 - **The simplification tickets are in Release 1**: removing concepts before others meet them.
 
+## How a leg's agent session runs is frozen for Release 1
+
+Added 2026-12-15. The owner, in the cloud session: "I want to avoid destabilizing the factory by
+replacing the existing attach to opencode mechanism with acp-spotter before it's ready."
+
+The switch is a host setting, not a merge. Fieldhouse's executor reads `E2B_LEG_SESSIONS` from
+the runner's environment (FIELDHOUSE_SPEC R-FH-79, built by FLDH-82): unset, every leg attaches
+to opencode; `spotter` runs a host's autonomous opencode legs under Spotter
+(`immediately-run/acp-spotter`); `spotter-joinable` adds the joined legs. As each host's
+supervisor reported on 2026-12-15:
+
+| Host | `E2B_LEG_SESSIONS` | What runs how |
+|---|---|---|
+| bering | unset | every leg attaches to opencode |
+| vltava2 | `spotter`, since the owner's trial began on 2026-12-07 | review and run-tests under Spotter; implement and fix attach to opencode |
+
+vltava2's supervisor counted 176 legs under Spotter since 2026-12-07, each with a complete
+journal, and five failed launches, none caused by Spotter. The cloud session did not check those
+figures.
+
+**The freeze, which the owner asked to have written here:** through Release 1 each host keeps
+the value in the table. bering stays unset, vltava2 stays on `spotter`, neither moves to
+`spotter-joinable`, and implement and fix keep attaching to opencode on both. Lifting it is the
+owner's call, given to the host's supervisor.
+
+What the freeze does not stop:
+
+- **Work in the `acp-spotter` arena.** The owner: "I don't object to tickets being completed in
+  the acp-proxy arena." Its tickets stay claimable, and B-616 keeps its rank.
+- **Landing FLDH-83's code.** Its open pull request (fieldhouse #119) pins a newer Spotter in the
+  leg template and fixes the gate script; a host that leaves the setting alone runs as before.
+
+The session's reading, not the owner's words: FLDH-83's host steps (rebuild the leg template with
+the new Spotter, run the gate on a runner set to `spotter-joinable`) change the mechanism on a
+host, so they wait for the owner to lift the freeze.
+
 ## The rank band
 
 Release 1 tickets hold ranks 1 to 94, set in `order:` by PRs #894, #900, #904, #905 and #912.
