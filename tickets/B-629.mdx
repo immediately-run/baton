@@ -1,0 +1,95 @@
+---
+id: B-629
+status: available
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-629 — Baton states the Dibber versions it serves, refuses dibber-too-old at next and raises baton.dibber (R-BTN-376)
+depends_on: []
+project: baton
+description: Build the server half of R-BTN-376 — Dibber-Client-Versions on every /v1 response, min and an administrator-raisable recommended, next refusing dibber-too-old below min, source.dibber accepted and stored, and the arena baton.dibber notice. S-BTN-441, S-BTN-442.
+repos: [baton]
+---
+
+**Brief:** the owner, 2026-12-15, in a Claude Code session: "Dibber versions are per arena, but they work with baton which is centralized... how could we prevent version mismatch?", then "I want 930 to include not just the proposal, but also the adversarially reviewed spec updates and tickets for implementation". The owner ruled the five decisions of [the proposal](../spec/proposals/dibber-versions.md) one by one in that session, each as recommended: the pin in `.dibber/config.json`, an exact version, a floor that refuses, a protocol number of its own, and a newer major store `spec` failing the sync while a newer minor posts with a notice (the history's *Decisions in full*).
+
+**Spec:** [BATON_SPEC §11.3](../spec/BATON_SPEC/11-people.md#sec-11-3) ([R-BTN-376](../spec/BATON_SPEC/11-people.md#sec-11-3): `Dibber-Client-Versions`, `min`, `recommended`, `dibber-too-old`, the `baton.dibber` notice), [R-BTN-199](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-3) (`next` refuses below `min`), [§4.4](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-4) (`source.dibber`), [§13](../spec/BATON_SPEC/13-data-model.md) (`instance_settings.recommended_dibber`, `board_head.source_dibber`), [§14](../spec/BATON_SPEC/14-api.md) (the headers, `dibber-too-old`, the admin settings fields); [S-BTN-441](../spec/scenarios/S-BTN-441.md), [S-BTN-442](../spec/scenarios/S-BTN-442.md).
+
+**Depends on:** none.
+
+**Related:** B-630 (the CLI forwards `Dibber-Client` and hands Dibber the values) and B-631 (the sync sends `source.dibber`; the runner keeps `min`), which waits on this. Dibber's DIB-45 sets `DIBBER_CLIENT`. [R-BTN-197](../spec/BATON_SPEC/11-people.md#sec-11-3) is the pattern for Baton's own CLI, built in `src/core/http.ts`.
+
+**Not needed:** B-630 — it builds the CLI's side; this ticket's server answers a request with or without `Dibber-Client`, so either lands first.
+
+**Not needed:** B-631 — it waits on this ticket, not the reverse.
+
+**Not needed:** B-57 — it turns the remaining Needs-you listings into conditions; `baton.dibber` is a new `notify` condition raised through the machinery already built.
+
+**Not needed:** B-195 — it builds the condition reads and the session's answer; `baton.dibber` is listed and closed as every open `notify` condition already is.
+
+**Not needed:** B-352 — leg selection in core; nothing here reads or changes it.
+
+**Not needed:** B-524 — it retires posted owner decisions; nothing here posts one.
+
+**Not needed:** B-543 — dependency urgency and stuck ends; an arena notice belongs to no ticket.
+
+**Not needed:** B-564 — it retires `hitl` and `suspend_output`; nothing here uses them.
+
+**Not needed:** B-487 — notifying Needs-you recipients; `baton.dibber` is delivered however notices are when it lands.
+
+**Not needed:** B-483 — people and linked identities; nothing here reads them.
+
+**Not needed:** B-486 — verified channels and sealed-secret storage; nothing here stores content or a secret.
+
+### Requires
+
+None: a checkout and a terminal.
+
+### Why
+
+Each arena runs its own Dibber, and every arena files its tickets through one Baton. Baton states a floor and a recommendation for its own CLI (R-BTN-197) but nothing for the Dibber behind `coordinator.next`, so a Baton change Dibber cannot read (DIB-41's whole ids) breaks filing in every arena with no notice. This ticket builds the server half: Baton says which Dibber versions it serves, refuses a number to a Dibber below the floor, and raises an arena notice when its pin or store is behind.
+
+### What is built already
+
+- `src/core/http.ts`: `CLIENT_HEADER`, `VERSIONS_HEADER` (`Baton-Client-Versions`), `servedClientVersions`, `withClientVersions`, `clientTooOld` and the code `client-too-old` (426). `src/core/front.ts` adds the header to every response; `src/core/baton.ts` adds it to core's.
+- `recommended_client` in `instance_settings`, read by `this.instance.recommendedClient()` and written by `PUT /v1/admin/settings` (`admin settings set --recommended-client`).
+- `POST /v1/repositories/{repository}/sequences/{kind}/next` (`src/core/sequences.ts`, R-BTN-199).
+- The board post's `source` (`src/core/sync.ts` stores `source_kind` and `source_versions` on `board_head`; validated in `src/core/validate.ts`).
+- Nothing reads `Dibber-Client`, states `Dibber-Client-Versions`, or knows `source.dibber`.
+
+### What to build
+
+1. **The served versions.** Header shapes go in `src/shared/versions.mjs` beside `Baton-Client`'s. `DIBBER_MIN` (`0.0.0`) and `DIBBER_RECOMMENDED` (the release's `DIBBER_VERSION`, `src/defaults/dibber.ts`, read through a module core may import) as code constants; `Dibber-Client-Versions: min=…, recommended=…` on every `/v1` response, a refusal included, beside `Baton-Client-Versions`, from the front and from core.
+2. **The setting.** A new migration adding `recommended_dibber` to `instance_settings` (NULL for the code's default); `GET`/`PUT /v1/admin/settings` and `admin settings set --recommended-dibber <version>` read and write it, refusing a value that is not a release version or is below the code's default (`invalid-params`). A change re-evaluates every arena's notice (item 4).
+3. **The floor at `next`.** Parse `Dibber-Client: dibber/<version>`; a malformed value counts as `dibber/0.0.0`. On `next`, once the caller may take a number and before one is taken or recorded, a version below `min` is answered `dibber-too-old` (426) with `dibber`, `min` and `recommended`. A request without the header is not judged. No other route reads the header.
+4. **`source.dibber` and the notice.** Validate the post's `source.dibber` (`pin` a release version, `spec` and `reads` each `MAJOR.MINOR`, `reads` required when `dibber` is present; anything else `invalid-params`) in `src/core/validate.ts`; store the last accepted one in a new `board_head.source_dibber` JSON column (same migration). On each accepted post and each change to `recommended`, open the arena's one `baton.dibber` notice (R-BTN-163) naming the versions while the pin is below `recommended` or `spec` is a newer minor than `reads`, and close it when neither holds.
+5. **The scenarios.** Tests for S-BTN-441 and S-BTN-442 in `test/`, with a test `min` set only through the test bindings in `vitest.config.ts`, as `TEST_MIN_CLIENT` is (never in `wrangler.toml`); delete `spec/scenarios-pending/S-BTN-441.json` and `S-BTN-442.json`.
+6. **The spec.** Move R-BTN-376's and R-BTN-199's status tokens to name what is built, and §14's API check (`npm run check:api`) green with the new headers and error.
+
+### Exit criteria
+
+- [ ] S-BTN-441 and S-BTN-442 have tests, and their pending files are deleted.
+- [ ] Every `/v1` response, `client-too-old` and `unauthenticated` refusals included, carries `Dibber-Client-Versions`; a test reads it from the front and from core.
+- [ ] A `next` with `Dibber-Client: dibber/0.0.1` under a test `min` of `0.1.0` is refused `dibber-too-old` and the sequence's next number is unchanged; the same request without the header gets a number.
+- [ ] `admin settings set --recommended-dibber` below the default is refused, and a raise opens the notice for an arena whose last post's pin is below it.
+- [ ] `npm test` and `npm run typecheck` are green.
+
+### Trust
+
+New inputs:
+
+- `Dibber-Client`, a header any caller with a key sets. It only ever lowers what the caller gets (a refusal), so a false value harms only its sender; it is read on one route and never stored.
+- `source.dibber`, written by a sync key's post. It only opens or closes the arena's own notice, and is validated before any SQL.
+- `recommended_dibber`, written by an administrator.
+
+### Invariants
+
+- [R-BTN-197](../spec/BATON_SPEC/11-people.md#sec-11-3): the `Baton-Client` floor is unchanged; `client-too-old` still comes before the signature check, and `dibber-too-old` after the caller is authorized.
+- [R-BTN-199](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-3): a refused `next` takes and records no number.
+- [R-BTN-33](../spec/BATON_SPEC/01-what-baton-is.md): `source_dibber` holds version strings only, never ticket content.
+- [R-BTN-32](../spec/BATON_SPEC/02-deployments.md#sec-2-1): the core reads time only through `this.now`.
+
+## Status
+
+_filed 2026-12-15._

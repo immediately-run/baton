@@ -19,7 +19,8 @@ A GET/HEAD row also accepts `HEAD` with the same status and headers as `GET`, bu
 updates its `last_seen_at`. A destructive action takes `confirm: true` in its body, else
 `confirm-required` (§12.2). The CLI command that calls each route is R-BTN-127's. Any route may
 answer `rate-limited` or `quota` (R-BTN-135). Every request carries `Baton-Client` and every
-response `Baton-Client-Versions` (R-BTN-197).
+response `Baton-Client-Versions` (R-BTN-197) and `Dibber-Client-Versions`; a coordinator
+command's request also carries `Dibber-Client` (R-BTN-376).
 
 **Operator route compatibility.** The role-prefixed routes for messages, overrides, resync,
 scope resolution and retry batches below keep their original callers through the B-567
@@ -71,6 +72,7 @@ are in `report_refusals: [{index, …}]`, `session_url_refusal` and `session_joi
 |---|---|---|
 | `unauthenticated` | | no valid credential, or a bearer on a route its kind never reaches (§12.1) |
 | `client-too-old` | 426; `client`, `min`, `recommended` | R-BTN-197 |
+| `dibber-too-old` | 426; `dibber`, `min`, `recommended` | R-BTN-376 |
 | `forbidden` | | a valid credential without the power (§12) |
 | `not-found` | | no such route; an arena absent from an ordinary lookup (R-BTN-47); an unknown or used sign-in token (R-BTN-155) |
 | `invalid-params` | | a body or query that fails validation |
@@ -224,7 +226,7 @@ are in `report_refusals: [{index, …}]`, `session_url_refusal` and `session_joi
 | `GET/HEAD /v1/admin/capacities` | admin, session (administrator) | `?capability=<c>` | `{capacities: [{capability, capacity, set_by, set_at, held, holders: [{claim_id, ticket_id, runner_id}]}], requiring?: [{repository, course, version, legs[], type}]}`; `requiring` with `?capability=` | R-BTN-178 |
 | `GET/HEAD /v1/admin/instances` | admin, session (administrator) | — | `{instances: [{name, repositories[], serves[], state, until, readings: [{source, writer, kind, available, until, observed_at, lapses_at, detail, stale}]}], server_time}`; readings newest first, `stale` once `lapses_at` has passed | R-BTN-76, R-BTN-99, R-BTN-101 |
 | `GET/HEAD /v1/admin/resources` | admin, session (administrator) | — | `{resources: [{name, scope, detail_schema, instances[]}], probes: [{fingerprint, label, instances[], added_by}]}` | R-BTN-76, R-BTN-101 |
-| `GET/HEAD /v1/admin/settings` | admin, session (administrator) | — | `{link_hosts[], session_hosts[], recommended_client}` | R-BTN-112, R-BTN-113, R-BTN-197 |
+| `GET/HEAD /v1/admin/settings` | admin, session (administrator) | — | `{link_hosts[], session_hosts[], recommended_client, recommended_dibber}` | R-BTN-112, R-BTN-113, R-BTN-197, R-BTN-376 |
 | `GET/HEAD /v1/admin/tenant` | admin, session (administrator) | — | `{envelope, figures: [{figure, value, envelope, ratio, over}], day: {day, requests, rows_written, limits}, live_claims, frozen_at, sealed_at, diagnostics: {keys, capacity[], stale_clients[], stale_skills_no_course[]}, not_built, server_time}`; `diagnostics` reports instance-wide warnings separately from Needs you; never conditional | R-BTN-2, R-BTN-87, R-BTN-88 |
 | `GET/HEAD /v1/admin/sessions` | admin, session (administrator) | — | `{sessions: [{role, key_fingerprint, via, created_at, expires_at, current}], not_built, server_time}`: the live sessions, newest first, the caller's own `current`; `via` is `"access"` or `"link"`; never a session's id or its hash; never conditional | R-BTN-155 |
 | `POST /v1/admin/repositories` | admin | register `{id, github, forge, remote, web_base?, ci_identity?, dispatch?, sync_keys?, default_branch, sync_workflow?, weight?, cut_over?, owner_keys[], forge_repo_id, forge_owner_id}`; change `{id, …, github?, forge_repo_id?, forge_owner_id?, sync_keys_add?, sync_keys_remove?, owner_keys_add?, former_paths_remove?, confirm?}` (never `forge`); `{id, retire: true, confirm: true}` | `{ok: true}`; `conflict` | R-BTN-47, R-BTN-92, R-BTN-93, R-BTN-138, R-BTN-188, R-BTN-28 |
@@ -237,7 +239,7 @@ are in `report_refusals: [{index, …}]`, `session_url_refusal` and `session_joi
 | `POST /v1/admin/instances` | admin | `{name, serves[], repositories[]}`, re-posted to change | `{ok: true}` | R-BTN-76 |
 | `POST /v1/admin/readings` | admin | a reading, as a probe's; or `{instance, clear: {source?}}` | `{ok: true}` | R-BTN-76, R-BTN-151 |
 | `PUT /v1/admin/capacities` | admin | `{capability, capacity: <number> \| null}` | `{ok: true}` | R-BTN-178 |
-| `PUT /v1/admin/settings` | admin | `{link_hosts?, session_hosts?, recommended_client?}` | `{ok: true}` | R-BTN-112, R-BTN-113, R-BTN-197 |
+| `PUT /v1/admin/settings` | admin | `{link_hosts?, session_hosts?, recommended_client?, recommended_dibber?}` | `{ok: true}` | R-BTN-112, R-BTN-113, R-BTN-197, R-BTN-376 |
 | `POST /v1/admin/login-links` | admin | — | `{url}`, the one-time link | R-BTN-155 |
 | `POST /v1/admin/freeze`, `…/unfreeze`, `…/seal` | admin | — | `{ok: true}`; seal `conflict` naming active or fence-pending claims | R-BTN-88 |
 | `GET /v1/admin/state` | admin | — | the state in one request for a terminal, built by the functions the entity reads use (`stateView()`): `{server_time, repositories, ready, held, runners, running, timeline, limits, instance, needs_you: {conditions, questions}, diagnostics, blocked, discrepancies, resources, capacity}`; `runners` keeps every runner row; a session's cookie does not open it | R-BTN-57, R-BTN-179, R-BTN-3 |
