@@ -284,6 +284,33 @@ describe('S-BTN-408 a dependency target takes its waiting tickets’ urgency', (
     finally { await withCore((c) => { c.claims.reference = false; }); }
   });
 
+  it('keeps the short full-lane winner when an older unranked ticket ties a page of maximum ranks', async () => {
+    const git = new Git().add('Early', { rank: null }).add('E1', { expedite: true }).add('E2', { expedite: true });
+    const w = await start(git);
+    await claim(await grantedRunner(owner, 'docs', 'one', []), 'E1');
+    await claim(await grantedRunner(owner, 'docs', 'two', []), 'E2');
+    await setClock(T0 + 1_000);
+    for (let i = 10; i < 60; i++) git.add(`P${i}`, { rank: Number.MAX_SAFE_INTEGER });
+    git.add('Target', { rank: null });
+    expect((await git.post()).status).toBe(200);
+
+    const expectWinner = async () => {
+      for (const query of ['limit=1', 'all=1']) {
+        const { json } = await w.call(`/v1/runner/recommendations?${query}`);
+        expect(json.recommendations[0]).toMatchObject({ ticket_id: 'docs:Early', flags: [] });
+      }
+      expect((await w.call('/v1/runner/next')).json).toMatchObject({ ticket_id: 'docs:Early' });
+    };
+    await expectWinner();
+    await withCore((c) => { c.claims.reference = true; });
+    try { await expectWinner(); }
+    finally { await withCore((c) => { c.claims.reference = false; }); }
+
+    git.add('Waiter', { rank: null, expedite: true, ...waitsOn('Target') });
+    expect((await git.post()).status).toBe(200);
+    await expectWinner();
+  });
+
   it('R-BTN-61’s merge puts an own expedite before an inherited one across courses; closed intake still offers an inheriting target', async () => {
     const other = structuredClone(roadmapPr) as Json;
     const file = structuredClone(roadmapPr) as Json;

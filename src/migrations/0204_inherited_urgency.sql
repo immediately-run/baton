@@ -13,6 +13,11 @@ CREATE TABLE inherited_urgency (
 -- R-BTN-370's inheritance and R-BTN-163's `baton.dependents-on-hold`.
 CREATE TABLE inherited_urgency_queue (ticket_id TEXT NOT NULL);
 
+-- A full expedite lane ties missing ranks with the maximum safe integer. Detect groups
+-- that can encounter this tie without scanning the ordinary ready projection.
+CREATE INDEX ready_tickets_max_rank ON ready_tickets(repository_id, course_id)
+  WHERE rank = 9007199254740991;
+
 -- R-BTN-163: an expedite, retry delay or grant edit must not age out the hold's park.
 ALTER TABLE ticket_overrides ADD COLUMN hold_since INTEGER;
 UPDATE ticket_overrides

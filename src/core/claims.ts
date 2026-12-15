@@ -202,7 +202,7 @@ interface Candidate {
   r9: number;
 }
 
-type CandidateGroup = { repository_id: string; course_id: string; weight: number; min_runner_version: number; observation: number; inherits?: number };
+type CandidateGroup = { repository_id: string; course_id: string; weight: number; min_runner_version: number; observation: number; inherits: number; rank_tie: number };
 type CandidateKey = [number, number, number, number, number, string];
 type CandidatePage = { cursor: CandidateKey; count: number };
 type PackedCandidate = { row: Candidate; key: CandidateKey; retryAfter: number | null };
@@ -896,8 +896,10 @@ export class Claims {
   }
 
   private referenceCandidates(w: RunnerFacts, page = 0, rule9 = true, only?: readonly string[], repository?: string, full = false): Candidate[] {
-    const ordinary = `(:full = 1 AND EXISTS (SELECT 1 FROM inherited_urgency u CROSS JOIN tickets t ON t.id = u.ticket_id
-      WHERE t.repository_id = w.repository_id AND t.course_id = w.course_id))`;
+    const ordinary = `(:full = 1 AND (EXISTS (SELECT 1 FROM inherited_urgency u CROSS JOIN tickets t ON t.id = u.ticket_id
+      WHERE t.repository_id = w.repository_id AND t.course_id = w.course_id)
+      OR EXISTS (SELECT 1 FROM ready_tickets m WHERE m.repository_id = w.repository_id AND m.course_id = w.course_id
+                 AND m.rank = ${UNRANKED_ORDINARY_SQL})))`;
     const rank = 'CASE WHEN xu.rank IS NOT NULL AND (w.rank IS NULL OR xu.rank < w.rank) THEN xu.rank ELSE w.rank END';
     const rows = this.named<Candidate>(
       `SELECT id, repository_id, course_id, weight, expedite, ordinary, to_end, rank, ready_since, n FROM (
@@ -1006,10 +1008,12 @@ export class Claims {
       `SELECT k.repository_id, k.id AS course_id, p.weight, k.min_runner_version, h.observation,
               EXISTS (SELECT 1 FROM inherited_urgency u CROSS JOIN tickets t ON t.id = u.ticket_id
                       WHERE u.ticket_id >= k.repository_id || ':' AND u.ticket_id < k.repository_id || ';'
-                        AND t.course_id = k.id) AS inherits
+                         AND t.course_id = k.id) AS inherits,
+              CASE WHEN ? THEN EXISTS (SELECT 1 FROM ready_tickets m WHERE m.repository_id = k.repository_id
+                AND m.course_id = k.id AND m.rank = ${UNRANKED_ORDINARY_SQL}) ELSE 0 END AS rank_tie
        FROM courses k JOIN repositories p ON p.id = k.repository_id JOIN board_head h ON h.repository_id = p.id
        WHERE p.cutover_at IS NOT NULL AND p.retired_at IS NULL${repository ? " AND k.repository_id = ?" : ""}
-       ORDER BY k.repository_id, k.id`, ...(repository ? [repository] : []));
+       ORDER BY k.repository_id, k.id`, Number(full), ...(repository ? [repository] : []));
     if (scan) scan.groups = groups;
     const pages = scan?.pages ?? this.cache?.candidatePages;
     const out: Candidate[] = [];
@@ -1056,8 +1060,9 @@ export class Claims {
       const rank = 'COALESCE(u.rank, q.rank)';
       const ordinaryKeys = `q.to_end, COALESCE(${rank}, ${UNRANKED_ORDINARY_SQL}), COALESCE(q.ready_since, 0), q.ticket_id`;
       const inheritedOrder = `-(${expedite}), q.to_end, ${rank} IS NULL, COALESCE(${rank}, 0), COALESCE(q.ready_since, -1), q.ticket_id`;
-      // Only groups with inheritance sort joined keys; all others keep the index walk.
-      const ordinary = !!g.inherits && full;
+      // For a full lane, resolve a possible null/max-rank tie before taking the page,
+      // even without inheritance. Other groups keep the existing index walk.
+      const ordinary = full && (!!g.inherits || !!g.rank_tie);
       const sql = ordinary
         ? `SELECT q.ticket_id AS id, q.repository_id, q.course_id, ${expedite} AS expedite,
                   q.to_end, ${rank} AS rank, q.ready_since
@@ -1107,7 +1112,7 @@ export class Claims {
       const { to_end, rank, ready_since, expedite } = q.candidate;
       const rows = out.get(key) ?? [];
       const row = { id: q.ticket_id, repository_id: q.repository_id, course_id: q.course_id, weight: g.weight,
-        to_end, rank, ready_since, expedite, ordinary: Number(!!g.inherits), r9: 1, n: 0 };
+         to_end, rank, ready_since, expedite, ordinary: Number(!!g.inherits || !!g.rank_tie), r9: 1, n: 0 };
       rows.push({ row, key: candidateKey(row), retryAfter: q.retry_after });
       out.set(key, rows);
     }
@@ -1187,18 +1192,15 @@ export class Claims {
       // Keep page membership and the existing stopping point, but gate a small prefix in
       // the order we'll actually return it. At most `limit` passes from any one page can
       // make the group's result, even if a later page contributes better ordinary rows.
-      // Legacy sorting ties a missing rank with MAX_SAFE_INTEGER, while SQL puts nulls
-      // last. Leave that rare case on the original per-run gating path.
-      const sortedPage = sortedPages && !read.some((r) => !r.ordinary && r.rank === UNRANKED_ORDINARY);
       const tails = new Map<string, Candidate>();
       if (probe) {
         for (const r of read) if (r.r9) tails.set(`${r.repository_id}\u0000${r.course_id}`, r);
-        if (!sortedPage || [...tails.values()].some((r) => !r.ordinary && r.expedite && r.n === (page + 1) * batch)) {
+        if ([...tails.values()].some((r) => !r.ordinary && r.expedite && r.n === (page + 1) * batch)) {
           probe.needsFullPrefix = true;
           return [];
         }
       }
-      if (sortedPage) read.sort(ordinaryOrder);
+      if (sortedPages) read.sort(ordinaryOrder);
       const counts = new Map<string, number>();
       const pagePassed = new Map<string, number>();
       for (const c of read) {
@@ -1210,7 +1212,7 @@ export class Claims {
         counts.set(key, (counts.get(key) ?? 0) + 1);
         const g = groups.get(key) ?? { rows: [], done: false, passed: [0, 0], cut: false };
         groups.set(key, g);
-        if (sortedPage && (pagePassed.get(key) ?? 0) >= limit) continue;
+        if (sortedPages && (pagePassed.get(key) ?? 0) >= limit) continue;
         const run = full && !c.ordinary && c.expedite ? 1 : 0;
         if (lazy && !(full && out && limit === 50) && g.passed[run] >= limit) {
           g.cut = true;
@@ -1222,7 +1224,7 @@ export class Claims {
         if (fact ? !passes(fact) : !item) continue;
         g.rows.push(item ? { ...c, item } : c);
         g.passed[run]++;
-        if (sortedPage) pagePassed.set(key, (pagePassed.get(key) ?? 0) + 1);
+        if (sortedPages) pagePassed.set(key, (pagePassed.get(key) ?? 0) + 1);
       }
       // The reference can read another page if fewer than 50 pass. We can stop
       // only if the page is exhausted or its ordinary tail cannot beat the winner.
