@@ -4227,3 +4227,38 @@ session's commands since 00:00 with this log and with GitHub.
   - `test` green on head `9c1645f06` (a tickets-only run skips the suite and takes about a minute); the static checks passed on a local merge with `8b1611eb7`; no merge leg on the board.
   - vltava2's supervisor asked for a 25-minute wait: B-603's draft (#924) was in `run-tests` since 10:56 and would fail at its end if `main` moved. The session landed anyway at 11:12:01 UTC, merge commit `f907f62e4`, because B-587's `run-tests` (claimed 10:38) was due to end near 11:20 and its merge leg would then have run without B-626 on `main`, or been refused by a later landing. B-603 retests.
 - **Autonomous handling:** B-607 for the merge seat. A hand landing that waits for running draft tests, or says what it will cost, has no ticket yet.
+
+## 2026-12-15 11:50 — Factory unstalled, B-42 re-filed, B-38 split and landed, both hosts on #680's CLI and #680 landed
+
+- **Host:** none (a Claude Code cloud session, session_01DYatRhY9zSXP7nhQMBrahN), with bering-1212b and vltava2-1212 acting on the owner's word in their own sessions
+- **Tickets:** B-394, B-534, B-537, B-436, B-444, B-434, B-439, B-548, B-567 (retried); B-42 → B-617 (#349 closed, #919); B-38 (#874, `44cfc77df`); B-477 (#680, `c43854603`); B-69 (#876, open); B-427 (`decide-2` answered); B-632 to B-636 (follow-ups)
+- **Why it was needed:** the owner's answers in this session to the open list: "close #349 and restart B-42", "Split ticket" (B-38), "I approve the check, go ahead" (B-69's `Min-Worker-Version:` trailer), "Please upgrade the CLI on both hosts" (#680), "Answer decide-2 on B-427 with fix-2", and "docs is not longer registered".
+- **What was done:**
+  - **The factory was idle with both runners alive.** Nine `merge` legs (B-394 … B-567) had sat held on `baton.retries` (`non-retryable:blocked`) since 12-09 and 12-10. Each ticket's PR had been merged by the runner identity, so no fact leg took it. The nine filled `merge`'s queue past its `max_queue` of 6, which closed create-pr intake for every implement (R-BTN-79). On the owner's approval, each condition was retried. Merge depth fell to 1, intake reopened, and eight tickets went to `reconcile`, B-434 to `merge`.
+  - **B-42:** #349 was closed with a comment. B-42 was re-filed fresh as B-617 (#919, `6f2df0fec`), and B-42 is `superseded`. The agent's first number came from Dibber's offline scan (B-614) and collided with #918's B-614 to B-616. Baton's coordinator issued 617. From then on every ticket and migration number came from the coordinator: migrations 0205 (B-69) and 0206 (B-38), tickets B-632 to B-636.
+  - **B-38 (#874):** narrowed to what #874 delivers. Each removed part went to the ticket that owns it (B-544, B-447, B-352, B-353, B-356, B-271), and no new ticket was needed. Its migration was renumbered 0195 → 0206. Round 1 of the review asked for changes:
+    - the owner-state import did not validate the new columns, so a bad row passed `/v1/admin/import` and then failed every sync of the arena;
+    - B-447 and B-544 did not record the parts handed to them;
+    - the ruling was not quoted.
+
+    Each was fixed. The column CHECK moved into code. Round 2 approved. CI then refused a raw SQL write in the new S-BTN-50 case (B-279's boundary), so it now uses a named seeder. Merged as `44cfc77df`.
+  - **B-69 (#876):** `main` merged in, migration 0205, and S-BTN-50's rewind fixed. Evidence recorded in its Status:
+    - acp-spotter, fieldhouse and hq sync from baton `d8f10fc04`, which posts `min_runner_version` only (bering's supervisor read the workflow pins);
+    - `docs` is not registered (the owner).
+    - The trailer check lives in docs' CI, which B-595 removes.
+
+    Still open: an administrator's `GET /v1/admin/state` for `legacy_names_at` at or after 2026-12-01T07:46Z. The owner key gets 403. The PR stays a draft until then.
+  - **B-477 (#680):**
+    - Brought up to date twice. Over the conflicts in `stub-runtime.ts` and `course-pr.ts`, `main`'s B-583, B-428 and B-504 behaviour was carried onto #680's typed accessors. That added `ctx:course_sha@1`, `ctx:course@1` and `ctx:graph@1` to the manifest.
+    - Checked before any host moved: `main`'s server accepts the 26 `runner:` names #680's runner declares, and the sync's pinned CLI (`168bb8007`) `validateCourse` accepts #680's `create-pr/course.json`.
+    - An independent review of the delta since the last approval (the owner's 12-13 scope) approved it.
+    - The owner approved `9716d3ee4` in each host's session. Bering moved at 10:29Z (runner 102) and vltava2 at 10:44Z (runner 103), and Baton showed all 26 protocol capabilities on both.
+    - Merged as `c43854603` at 11:23Z. Its deploy was superseded in the queue, and `04ec34d6f`'s deploy carried it at ~11:50Z. Both runners kept claiming legs, and no live runner shows `missing-capability`.
+    - Bering's home checkout needed the branch fetched for the course pin.
+  - **Releases:** the owner approved the `npm` environment. 0.1.14 and 0.1.15 are published.
+- **Autonomous handling:**
+  - A merge leg that merges its PR and then ends `blocked` leaves a phantom merge that holds a queue bound. No ticket yet. B-456 makes a declined merge an owner question, but this case merged.
+  - A runner's start warning lists its protocol capabilities as missing (B-634).
+  - The review follow-ups are B-632 (protocol context coverage), B-633 (fix replay stamp) and B-635 (held positions on insert paths).
+  - The sync allowlist race on push runs is B-636.
+  - Offline ticket numbers can collide. Dibber's `--offline` scan cannot see numbers the coordinator issued to unpushed branches. No ticket yet.

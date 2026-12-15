@@ -8,7 +8,7 @@ tags: [roadmap-item]
 title: "B-607 — One landing at a time: create-pr's merge leg holds a seat while it tests the candidate and lands it"
 depends_on: [B-427, B-598]
 order: 0.7
-project: baton
+project: better-model-utilization
 description: Nothing serialises landings. Every merge leg tests its candidate for the length of the suite, and any landing in that time spends the run. The merge leg of create-pr requires a landing capability with a capacity of one (the seats of R-BTN-178), runs the gate before merge inside the seat and lands by the fast-forward of B-427, so each landing is tested once against the main it joins.
 repos: [baton]
 ---
