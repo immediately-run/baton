@@ -6769,3 +6769,13 @@ session's commands since 00:00 with this log and with GitHub.
   - Opened #925 (tickets only, for the owner to merge): B-563 narrowed to step 1, its steps 2 and 3 moved to the new B-618; B-619 for `check:spec` and the SQL dialect test comparing with the merge base. The one-merge-at-a-time ticket already exists as B-607, so it was not filed again.
   - #716 (B-504) is to be merged by hand under the hand rule once #920 fixes main's `check:spec`.
 - **Autonomous handling:** none; these were the owner's decisions.
+
+## 2026-12-15 10:45 — B-514's owner `merge` cannot pass adjudicate; B-45's dependency verdict refused
+
+- **Host:** bering
+- **Tickets:** B-514 (#703), B-45
+- **Why it was needed:**
+  - **B-514:** after the owner's `merge` on `review-rounds-9`, adjudicate ran at 09:59 and was held `baton.retries` (1920) on `error.contract-output`: "the adjudication returned neither merge nor owner, got undefined". In `src/defaults/stub-runtime.ts` (168bb8007 and main alike) the create-pr adjudicate path checks that the latest `review-rounds-N` answer is `merge` and returns `{ reached: 'adjudicated', next: 'run-tests', suspend: true }` with no `adjudication` field. `commentLine` in `src/defaults/pr-close.ts` then requires `adjudication` to be `merge` or `owner`. So an owner's `merge` can never pass adjudicate.
+  - **B-45:** its implement leg at 10:01 gave a dependency verdict (blocked in part on B-423's MCP verifier and credential store). The runner refused it: "cannot accept dependency verdict: a mapped remote work branch exists". Held `baton.retries` (1922).
+- **Resolution:** neither retried: B-514's would fail the same way, and B-45 needs a decision on its dependency and branch. Both put to the owner.
+- **Autonomous handling:** the adjudicate stub should return `adjudication: 'merge'` with its result. A test that drives an owner `merge` through adjudicate's close would have caught it.
