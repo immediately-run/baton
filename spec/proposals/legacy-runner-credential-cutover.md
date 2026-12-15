@@ -5,8 +5,8 @@ description: "Replace legacy bearer and seeded SSH runner credentials without wi
 
 # Proposal: legacy runner credential cutover
 
-**Status:** for owner ruling. This design changes no running instance. Implementation follows
-only after the owner merges it. It supersedes the proposed sequence in
+**Status:** scheduled — [B-410](../../tickets/B-410.mdx). The owner merged this design on 2026-12-15 (#877).
+This design changes no running instance; B-410 builds it. It supersedes the proposed sequence in
 [Bearer-key migration](../BATON_SPEC_HISTORY.md#migrations-the-implementation-still-carries), not the ordinary SSH and API-key
 rules in [R-BTN-159](../BATON_SPEC/11-people.md#sec-11-1).
 
