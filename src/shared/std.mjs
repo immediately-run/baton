@@ -198,3 +198,11 @@ export const stdSchema = (id) => (Object.prototype.hasOwnProperty.call(STD, id) 
 
 /** These outputs describe the holder's own observations; git cannot confirm or recover them. */
 export const holderOnlyStdOutput = (id) => id === 'std:gate-test@1';
+
+export const TICKET_DEPENDENCY_SCHEMA = 'std:ticket-dependency@1';
+export const DECISION_TYPE_NAME = 'std:decision@1';
+export const OWNER_QUESTION_SCHEMA = 'std:owner-question@1';
+export const HEAD_QUESTION_SCHEMA = 'std:head-question@1';
+export const REVIEW_QUESTION_SCHEMA = 'std:review-question@1';
+export const HOST_FLAKY_SCHEMA = 'std:host-flaky@1';
+export const FIX_START_SCHEMA = 'std:git.commit@1';

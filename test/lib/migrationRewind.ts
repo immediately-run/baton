@@ -178,10 +178,20 @@ export function seedLegacyArenaRetry(store: Store, repository: string, policy: {
   });
 }
 
+/** Rewind B-38's held positions (0206): the trigger first, then its three columns. */
+export function rewindHeldPositionsMigration(store: Store): void {
+  store.exec('DROP TRIGGER clear_held_position');
+  store.exec('ALTER TABLE ticket_overrides DROP COLUMN override_kind');
+  store.exec('ALTER TABLE ticket_overrides DROP COLUMN route_station');
+  store.exec('ALTER TABLE ticket_overrides DROP COLUMN route_leg');
+  store.exec('DELETE FROM _baton_migrations WHERE id = 206');
+}
+
 /** Restore the actual pre-B-568 schema for the owner-state version check. */
 export function rewindToLegacyArenaRetry(store: Store, repository: string, policy: { backoff_ms: number[]; max_failed: number }): void {
   store.transaction(() => {
     // MAX(id) must describe the old schema, so undo the later migrations too.
+    rewindHeldPositionsMigration(store);
     for (const { name } of store.exec<{ name: string }>(
       "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name GLOB 'urgency_*'",
     ).toArray()) store.exec(`DROP TRIGGER "${name.replaceAll('"', '""')}"`);

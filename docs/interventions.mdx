@@ -4191,3 +4191,16 @@ session's commands since 00:00 with this log and with GitHub.
   - Merged with the head pinned at 08:36:17 UTC, merge commit `cb8713145`. The first merge call carried a mistyped commit id and GitHub refused it, as the pin is meant to.
   - The merge starts a deploy, as every push to `main` does; it carries no `src/` change.
 - **Autonomous handling:** none. A PR that leaves `main`'s own check red should not be mergeable. Why #877's own `test` did not catch this was not looked into. No ticket yet.
+
+## 2026-12-15 09:16 — #918 merged by hand: three course tickets, the `hq` draft and the session's log
+
+- **Host:** none (a cloud session, session_01DYatRj1wrGggu81FfDKmhj, with the owner)
+- **Tickets:** B-614, B-615, B-616 (filed by it)
+- **Why it was needed:** a tickets and docs pull request from a cloud session belongs to no ticket, so no merge leg lands it. The owner had agreed to its merge. vltava2's supervisor, who had earlier asked for `main` to hold still for #834, cleared `main` to move, and bering's said to go ahead once it was green.
+- **Resolution:**
+  - `test` green on head `5933b45f3` at 09:14 UTC. `main` had moved once more (#919), so the static checks and `baton tickets check` were run on a local merge with `6f2df0fec`: all exit 0.
+  - Baton's board showed no merge leg (bering: `run-tests` on B-603, B-596, B-610 and `implement` on B-425; vltava2: `run-tests` on B-611). Both supervisors were told just before.
+  - Merged with the head pinned at 09:16:28 UTC, merge commit `be73b892f`. Baton synced it at 09:18 and shows B-614 to B-616 blocked on B-612 and on the owner's confirmation.
+  - vltava2's supervisor asked for a hold one second before the merge, fearing a second full suite for #716's hand landing, and withdrew it: bering's landing script reruns only the static checks when the new commits share no file with the PR it lands.
+  - What changed in how this session works: it asks both supervisors and waits for an answer before a landing, instead of announcing and merging.
+- **Autonomous handling:** B-607 (one landing at a time).

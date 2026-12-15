@@ -9,7 +9,7 @@ const args = process.argv.slice(2);
 try {
   if (!args.length) {
     const { default: defaults } = await import('./baton-cli.mjs');
-    await defaults.writeStandardSources();
+    await defaults.writeStandardSources(undefined, { homeProtocolNeeds: true });
   } else if (args.join(' ') === '--refresh-pr') {
     await withBundleBuilds(root, (builds) => refreshBundles(root, builds));
   } else if (['--check', '--check --strict', '--strict --check'].includes(args.join(' '))) {
