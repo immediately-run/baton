@@ -1,0 +1,14 @@
+---
+title: B-505 review round 2
+description: Verification of the routing fixes and the open draft-promotion decision.
+---
+
+Reviewed [Baton #715](https://github.com/immediately-run/baton/pull/715) at `edc1165b`
+([review](https://github.com/immediately-run/baton/pull/715#pullrequestreview-6213746386)).
+Verdict: changes requested; owner decision pending.
+
+- The reviewer confirmed the sibling git and PR reconciliation fixes from round one.
+- [Blocking, owner decision: native GitHub draft promotion](https://github.com/immediately-run/baton/pull/715#discussion_r4819321612).
+  Left open and unchanged. GitHub REST cannot promote a native draft, and the gate's fixed
+  GraphQL read allowance does not cover the mutation. The decision is whether promotion remains
+  a prerequisite or a documented and tested exception is acceptable.

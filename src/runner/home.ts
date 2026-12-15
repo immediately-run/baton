@@ -15,7 +15,7 @@ import { builtInSource, CourseSourceUnavailable, resolveSource, runnerLegs, writ
 import { parseSource } from '../defaults/course-source';
 import { dropCourseTree, writeCourseTree } from '../defaults/course-tree';
 import { inferForge } from '../defaults/forges';
-import { hostOf, slugOfUrl } from '../defaults/forges/remote';
+import { hostOf, routedGitRemote, slugOfUrl } from '../defaults/forges/remote';
 import { bridgeRestoredCreatePr } from './legacyLocalCourse';
 
 import { git, gitAsync } from '../defaults/git.mjs';
@@ -30,6 +30,8 @@ export function homeScope(home: string, registeredPath?: unknown): string[] {
   }
   try {
     const remote = git(home, ['remote', 'get-url', 'origin']).trim();
+    const routed = routedGitRemote(remote);
+    if (routed) return [routed.path.toLowerCase()];
     const host = hostOf(remote);
     if (!host) return [];
     const forge = inferForge(host);
