@@ -12,7 +12,7 @@ import { DEFAULT_COURSE, builtIn, scaffoldable, type BuiltIn } from './courses';
 import { cliPin, cliSelf, cliVersion, courseFileText, parsePin, sameRepo, type BatonJson, type CourseEntry } from './repo-source';
 import { OVERRIDE_SUFFIX } from './stub-config';
 import { courseAssets, instructionsOf, overrideSource, requireCleanStubInputs, runnerLegs, standardSourceFiles, stubBytes, wrapperExample, WRAPPER_EXAMPLE, writeStub, writeWrapper } from './stubs';
-import { resolveSource } from './resolved-course';
+import { builtInSource, resolveSource } from './local-course-source';
 import { courseDiffCommit, resolvedCourseDiff } from './course-diff';
 import { courseFiles, coursePath, isOverride } from './course-tree';
 import { git, gitText } from './git.mjs';
@@ -231,7 +231,7 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
     if (!check || prune || ownCourse || sourceBranch !== null || force || pin !== null || eject || overrides.length || instructions.length || agentNamed || agentCommand !== null) {
       throw new Error('usage: baton repo init --check --diff BASE HEAD [--course ID]');
     }
-    const result = await resolvedCourseDiff(root, courseDiffCommit(root, diff[0]), courseDiffCommit(root, diff[1]), named);
+    const result = await resolvedCourseDiff(root, courseDiffCommit(root, diff[0]), courseDiffCommit(root, diff[1]), { named, localSource: builtInSource });
     if (result) log(result);
     return 0;
   }

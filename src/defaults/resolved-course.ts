@@ -3,18 +3,10 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseSource, unpinnedWarning } from './course-source';
 import { courseFiles, coursePath, fetchCourse, isOverride, type CourseFile } from './course-tree';
-import { builtIn, type BuiltIn } from './courses';
-import { cliSelf, courseFileText, effectiveCourseSettings, rejectRetiredCourseFields, splitCourseFile, fromSource, LEGACY_CREATE_PR, packageRoot, prebuilt, sameRepo, sourceFileOfLegacyStation, type CourseEntry, type CourseSettings } from './repo-source';
+import type { BuiltIn } from './courses';
+import { cliSelf, courseFileText, effectiveCourseSettings, rejectRetiredCourseFields, splitCourseFile, fromSource, LEGACY_CREATE_PR, packageRoot, prebuilt, sourceFileOfLegacyStation, type CourseEntry, type CourseSettings } from './repo-source';
 
 export class CourseSourceUnavailable extends Error {}
-
-export function builtInSource(id: string, source: string): BuiltIn | undefined {
-  const src = parseSource(source);
-  const self = cliSelf();
-  if (!src.pinned || !self || !sameRepo(src, self) || src.ref !== self.sha) return;
-  const b = builtIn(src.course.replace(/^standard-/, ''));
-  return b?.id === id ? b : undefined;
-}
 
 function packagedSource(dir: string, prefix = ''): CourseFile[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((item) => {
@@ -30,12 +22,12 @@ const warnOnStderr = (line: string): void => { process.stderr.write(`${line}\n`)
 
 /** A course from its source (R-BTN-134). A branch source (B-315) is read at `resolved`, or at the
  * branch's head, with no trust check: `warn` says so each time, naming the commit read. */
-export async function resolveSource(id: string, source: string, cache: string, resolved?: string, warn: (line: string) => void = warnOnStderr): Promise<{
+export async function resolveSource(id: string, source: string, cache: string, resolved?: string, warn: (line: string) => void = warnOnStderr, localSource?: LocalCourseSource): Promise<{
   file: string; graph: string; entry: CourseSettings; standard?: BuiltIn; files?: CourseFile[]; legacy?: true;
   resolution?: { branch: string; sha: string };
 }> {
   const pin = parseSource(source);
-  const standard = builtInSource(id, source);
+  const standard = localSource?.(id, source);
   const readCourse = (text: string) => {
     const raw = JSON.parse(text);
     rejectRetiredCourseFields(raw, `${source}/course.json`);
@@ -75,8 +67,16 @@ export async function resolveSource(id: string, source: string, cache: string, r
   }
 }
 
-export async function resolveCourseAt(root: string, at: string, c: CourseEntry, cache: string, warn: (line: string) => void,
-  branchHeads?: Map<string, string>) {
+type LocalCourseSource = (id: string, source: string) => BuiltIn | undefined;
+
+export interface CourseRead {
+  cache: string;
+  warn: (line: string) => void;
+  branchHeads?: Map<string, string>;
+  localSource?: LocalCourseSource;
+}
+
+export async function resolveCourseAt(root: string, at: string, c: CourseEntry, { cache, warn, branchHeads, localSource }: CourseRead) {
   rejectRetiredCourseFields(c, `.baton/baton.json courses[${c.id}]`);
   const files = courseFiles(root, at, c.id);
   if (c.source !== undefined) {
@@ -89,7 +89,7 @@ export async function resolveCourseAt(root: string, at: string, c: CourseEntry, 
     }
     const pin = parseSource(c.source);
     const key = `${pin.namespace.toLowerCase()}/${pin.repository.toLowerCase()}/${pin.ref}`;
-    const source = await resolveSource(c.id, c.source, cache, branchHeads?.get(key), warn);
+    const source = await resolveSource(c.id, c.source, cache, branchHeads?.get(key), warn, localSource);
     if (source.resolution) branchHeads?.set(key, source.resolution.sha);
     return { files, source, graph: JSON.parse(source.graph), entry: { ...c, ...effectiveCourseSettings(source.entry, c) } };
   }

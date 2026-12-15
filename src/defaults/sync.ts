@@ -14,8 +14,10 @@ import { API_KEY, signingKey } from '../client/sign.mjs';
 import { DEFAULT_BRANCH_PATTERN, isReviewRound, matchPatterns, sameRepo as sameRepoName, ticketOwns, type BatonRecord, type PrFact, type StationsResult } from './course-pr';
 import { readHomePrCommits } from './pr-markers';
 import { parseSource, unpinnedWarning } from './course-source';
-import { resolveCourseAt, resolveSource } from './resolved-course';
-export { builtInSource, CourseSourceUnavailable, resolveSource } from './resolved-course';
+import { resolveCourseAt } from './resolved-course';
+import { builtInSource, resolveSource } from './local-course-source';
+export { builtInSource, resolveSource } from './local-course-source';
+export { CourseSourceUnavailable } from './resolved-course';
 import { verificationCause } from './verification-cause';
 import { WORK_CLOSES_MAX, type BoardPayload } from '../core/board';
 import { stampMarkdownVersions } from './ticket-versions';
@@ -264,7 +266,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   const graphs = new Map<string, CourseGraph>();
   const courses: CourseEntry[] = [];
   for (const c of homeEntries) {
-    const resolved = await resolveCourseAt(root, at, c, args.sourceCache!, log);
+    const resolved = await resolveCourseAt(root, at, c, { cache: args.sourceCache!, warn: log, localSource: builtInSource });
     if (resolved.source) {
       sources.set(c.id, resolved.source);
       if (resolved.source.resolution) courseSources[c.id] = resolved.source.resolution;

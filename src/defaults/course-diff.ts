@@ -5,10 +5,10 @@ import { join } from 'node:path';
 import { graphOf } from '../core/graph';
 import { validateCourse } from '../core/course';
 import { parseCapabilityTypes } from '../core/capabilityTypes';
-import { DEFAULT_COURSE } from './courses';
+import { DEFAULT_COURSE } from './repo-source';
 import { git, gitText } from './git.mjs';
 import type { BatonJson, CourseEntry } from './repo-source';
-import { resolveCourseAt } from './resolved-course';
+import { resolveCourseAt, type CourseRead } from './resolved-course';
 
 const config = '.baton/baton.json';
 export const COURSE_DIFF_HEADING = '## Resolved course diff';
@@ -37,7 +37,7 @@ function listed(settings: BatonJson): Map<string, CourseEntry> {
 
 const set = (values: string[]) => [...new Set(values)].sort();
 
-export async function resolvedCourseDiff(root: string, base: string, head: string, named: string | null = null): Promise<string> {
+export async function resolvedCourseDiff(root: string, base: string, head: string,  { named = null, localSource }: { named?: string | null; localSource?: CourseRead['localSource'] } = {}): Promise<string> {
   const before = settingsAt(root, base);
   const after = settingsAt(root, head);
   const old = listed(before);
@@ -48,7 +48,7 @@ export async function resolvedCourseDiff(root: string, base: string, head: strin
   const branchHeads = new Map<string, string>();
   const read = async (at: string, c: CourseEntry | undefined, settings: BatonJson) => {
     if (!c) return null;
-    const resolved = await resolveCourseAt(root, at, c, cache, (line) => process.stderr.write(`${line}\n`), branchHeads);
+    const resolved = await resolveCourseAt(root, at, c, { cache, warn: (line) => process.stderr.write(`${line}\n`), branchHeads, localSource });
     const arena = settings.capability_types === undefined ? undefined : parseCapabilityTypes(settings.capability_types);
     const violations = validateCourse(resolved.graph, arena);
     if (violations.length) throw new Error(`${c.id} at ${at}: ${violations.map(({ path, message }) => `${path}: ${message}`).join('; ')}`);

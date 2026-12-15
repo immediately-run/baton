@@ -74,7 +74,10 @@ export function effectiveCourseSettings(defaults: CourseSettings, overrides: Cou
   return merged;
 }
 
+export const DEFAULT_COURSE = 'create-pr';
+
 /** `.baton/baton.json`'s shape (R-BTN-51): the settings these commands read. */
+
 export interface BatonJson {
   capability_types?: import('../core/capabilityTypes').CapabilityTypes;
   baton_url?: string;
