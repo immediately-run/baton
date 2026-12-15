@@ -50,7 +50,7 @@ it('S-BTN-441: a ready v7 merge outranks implement after the course declares its
     { ticket_id: 'docs:Fresh', legs: ['implement'], order: { to_end: 3, rank: 1 } },
   ]);
   const lines: string[] = [];
-  expect(await printTicketOrder(plan('tickets', ['order', '--ready']), ({ path }: { path: string }) => runner.call(path), (line: string) => { lines.push(line); })).toBe(0);
+  expect(await printTicketOrder(plan('tickets', ['order', '--ready']), ({ path }: { path: string }) => runner.call(path), (line: string) => { lines.push(line); return true; })).toBe(0);
   expect(lines.map((line) => [line.split('\t')[0], ...line.split('\t').slice(3, 5)])).toEqual([
     ['ticket', 'to_end', 'rank'], ['docs:Finish', '1', '100'], ['docs:Fresh', '3', '1'],
   ]);
