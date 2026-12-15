@@ -5,7 +5,7 @@
 //      and a seed credential's runner that declares one of its courses, in R-BTN-3's order
 //      (hostname, then session name); a runner granted only elsewhere is absent;
 //   2. a runner's row carries its own statement (harness, labels, isolation, capabilities,
-//      courses), the grant's capabilities, role and domain, `alive` by its lease, and the claim
+//      courses), the grant's capabilities, `alive` by its lease, and the claim
 //      it holds here with its running leg, run id, lease end, run number, `max_runs` and
 //      current activity; `log_dir` and `session_url` as stored, null where absent;
 //   3. a runner holding a claim on another repository is `busy_elsewhere` with no claim here;
@@ -95,7 +95,7 @@ describe('S-BTN-285 the repository’s runners (B-196)', () => {
     expect(rowOf(answer, busy.id)).toMatchObject({ busy_elsewhere: true, claim: null, claims: [] });
     expect(rowOf(answer, b.id)).toMatchObject({ alive: true, claim: null, busy_elsewhere: false });
     // A seed credential's runner, which no grant binds: listed, its grant null.
-    expect(rowOf(answer, seed.id)).toMatchObject({ granted: null, credential: { kind: 'token', granted: false, role: null, domain: null } });
+    expect(rowOf(answer, seed.id)).toMatchObject({ granted: null, credential: { kind: 'token', granted: false } });
 
     // An owner key and a granted runner key read the same rows (R-BTN-179).
     const keyed = await signed(f.docsOwner, '/v1/repositories/docs/runners');

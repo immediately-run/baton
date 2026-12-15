@@ -109,7 +109,7 @@ describe('B-459 the join in the leg page’s fragment', () => {
     const row = (session_join: boolean): RunnerRow => ({
       runner_id: 3, hostname: 'host-a', session_name: 's-3', alive: true, last_seen_at: NOW - 60_000, last_activity_at: NOW - 60_000, reaped_at: null,
       harness: 'opencode', kind: 'vm', isolation: 'process', capabilities: [], granted: [], tags: [],
-      courses: [], lease_timeout_s: 900, credential: { kind: 'runner', granted: true, role: null, domain: null }, last_report: null, transcript_url: null,
+      courses: [], lease_timeout_s: 900, credential: { kind: 'runner', granted: true }, last_report: null, transcript_url: null,
       claim: claim(session_join), claims: [claim(session_join)], busy_elsewhere: false, reaped_claim: null,
     } as unknown as RunnerRow);
     const { calls } = mockFetch({ 'POST /v1/ui/claims/7/join': minted() });

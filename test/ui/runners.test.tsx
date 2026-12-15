@@ -29,7 +29,7 @@ const runner = (id: number, over: Partial<RunnerRow> = {}): RunnerRow => ({
   harness: 'opencode', isolation: 'process',
   capabilities: [{ capability: 'cap-one', declared: 'cap-one' }, { capability: 'cap-two', declared: 'role-x' }], granted: ['cap-one'], labels: [],
   courses: [{ course: 'course-a', version: 3, min_runner_version: 3 }], lease_timeout_s: 900,
-  credential: { kind: 'runner', granted: true, role: null, domain: null }, last_report: null, transcript_url: null,
+  credential: { kind: 'runner', granted: true }, last_report: null, transcript_url: null,
   claim: null, claims: [], busy_elsewhere: false, reaped_claim: null, ...over,
 });
 const claim = (over: Record<string, unknown> = {}) => ({
@@ -42,7 +42,7 @@ const FLEET: RunnerRow[] = [
   runner(2, { session_name: 'dead-one', alive: false, reaped_at: NOW - H, reaped_claim: { claim_id: 3, ticket_id: 'docs:T-9', ended_at: NOW - H, end_reason: 'reaped:silent' } }),
   runner(3, { session_name: 'working-one', claim: claim() as never, claims: [claim() as never], last_report: { payload: { text: HOSTILE }, sent_at: NOW - 2 * MIN } }),
   runner(4, { session_name: 'silent-one', last_activity_at: NOW - 3 * H, claim: claim({ claim_id: 8, ticket_id: 'docs:T-2', session_url: 'https://evil.example/s/1' }) as never }),
-  runner(5, { hostname: 'host-b', session_name: 'elsewhere', busy_elsewhere: true, granted: null, credential: { kind: 'token', granted: false, role: null, domain: null } }),
+  runner(5, { hostname: 'host-b', session_name: 'elsewhere', busy_elsewhere: true, granted: null, credential: { kind: 'token', granted: false } }),
 ];
 const LIST = { runners: FLEET, not_built: { executor: 'B-184' }, server_time: NOW };
 

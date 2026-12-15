@@ -97,7 +97,7 @@ export interface Ctx {
   /** R-BTN-108: a schema by id for a repository — the `std:` library's or the repository's. */
   schema: (repo: string, id: string) => Schema | null;
   /** §12.8 (B-145): the repository policies, including the `floor` rule (R-BTN-189). */
-  policies: Pick<import('./policy').Policies, 'current' | 'isProtectionChecker' | 'brokenUnderFloors' | 'flooredRepositories' | 'admitsSessionArrival'>;
+  policies: Pick<import('./policy').Policies, 'current' | 'brokenUnderFloors' | 'flooredRepositories' | 'admitsSessionArrival'>;
   /** A repository's forge, for the knobs that a `git` repository refuses (R-BTN-188). */
   forgeOf: (repository: string) => import('./links').Forge;
   /** B-134: the leg scope audit — the claim answer's scope, and the reports an advance or an
@@ -456,37 +456,26 @@ export class Claims {
     return [...reached];
   }
 
-  /** R-BTN-189's rule `floor`, at a claim and an advance: Baton itself
-   *  refuses to offer or accept work on a ticket that reaches a repository whose floored
-   *  guarantee is broken, except for the protection checker, which keeps checking. */
-  private refuseStopped(ticketId: string, runner?: { credential_id: string }): void {
-    const policies = this.c.policies;
-    const home = repositoryOf(ticketId);
-    if (!runner || !policies.isProtectionChecker(runner.credential_id, home)) {
-      const broken = [home, ...this.reachedRepositories(ticketId).filter((r) => r !== home)]
-        .flatMap((r) => policies.brokenUnderFloors(r).map((b) => ({ ...b, repository: r })))[0];
-      if (broken) {
-        throw new BatonError('not-eligible', `${ticketId}: the floor ${broken.floor} is broken on ${broken.repository} (${broken.guarantee}) (R-BTN-189)`, { rule: 'floor', rule_code: 'floor-broken', repository: broken.repository });
-      }
+  /** R-BTN-189: a broken floor refuses claims and advances on tickets that reach it. */
+  private refuseStopped(ticketId: string): void {
+    const broken = this.reachedRepositories(ticketId)
+      .flatMap((r) => this.c.policies.brokenUnderFloors(r).map((b) => ({ ...b, repository: r })))[0];
+    if (broken) {
+      throw new BatonError('not-eligible', `${ticketId}: the floor ${broken.floor} is broken on ${broken.repository} (${broken.guarantee}) (R-BTN-189)`, { rule: 'floor', rule_code: 'floor-broken', repository: broken.repository });
     }
   }
 
-  /** R-BTN-189: a floored guarantee broke on `repository` — every running claim on a ticket
-   *  that reaches it is sent a `release` with reason `floor` and ends `released:floor`, the
-   *  protection checker's excepted. Called by the policy store, from the report and alarm
-   *  paths, inside their transactions. */
+  /** Release every active claim that reaches a repository with a broken floor. */
   releaseForFloor(repository: string): void {
-    const holders = this.rows<{ id: number; ticket_id: string; runner_id: number; credential_id: string }>(
-      `SELECT c.id, c.ticket_id, c.runner_id, w.credential_id FROM claims c JOIN runners w ON w.id = c.runner_id
+    const holders = this.rows<{ id: number; ticket_id: string; runner_id: number | null }>(
+      `SELECT c.id, c.ticket_id, c.runner_id FROM claims c
        WHERE c.status = 'active' AND (c.ticket_id LIKE ? || ':%' OR c.ticket_id IN (SELECT t.ticket_id FROM ticket_repositories t WHERE t.repository_key = lower(?)))`,
-      repository, this.forgePathOf(repository)).filter((h) => {
-        // R-BTN-180: the protection checker keeps checking.
-        if (this.c.policies.isProtectionChecker(h.credential_id, repository)) return false;
-        return this.reachedRepositories(h.ticket_id).includes(repository);
-      });
+      repository, this.forgePathOf(repository)).filter((h) => this.reachedRepositories(h.ticket_id).includes(repository));
     for (const h of holders) {
-      this.exec(`INSERT INTO messages (kind, payload_json, from_principal, to_runner_id, sent_at, status) VALUES ('release', ?, 'server', ?, ?, 'pending')`,
-        JSON.stringify({ ticket_id: h.ticket_id, reason: 'floor' }), h.runner_id, this.c.now());
+      if (h.runner_id != null) {
+        this.exec(`INSERT INTO messages (kind, payload_json, from_principal, to_runner_id, sent_at, status) VALUES ('release', ?, 'server', ?, ?, 'pending')`,
+          JSON.stringify({ ticket_id: h.ticket_id, reason: 'floor' }), h.runner_id, this.c.now());
+      }
       this.finish(h.id, h.ticket_id, 'released', 'released:floor', 'server', { detail: `floor on ${repository}` });
     }
   }
@@ -1269,7 +1258,7 @@ export class Claims {
     const item = this.item(id);
     const leg = item?.station?.next_leg;
     return !!item && !!leg && this.gate(w, item, leg, 'claim').ok
-      && (!checkFloor || this.canOffer(id, w)) && !this.intakeClosed(item) ? item : null;
+      && (!checkFloor || this.canOffer(id)) && !this.intakeClosed(item) ? item : null;
   }
 
   /** B-127 (fail closed, unpenalised — review round 1): the repositories that require signed
@@ -1353,7 +1342,7 @@ export class Claims {
     this.refuseFull(w, repositoryOf(wanted));
     // §12.8 (B-145, R-BTN-189): a ticket that reaches a repository whose floored guarantee is
     // broken is not claimable — rule `floor`, `floor-broken`.
-    this.refuseStopped(wanted, w);
+    this.refuseStopped(wanted);
     // B-127 (fail closed, unpenalised): the pre-ceremony window — the repository requires
     // signed control and a group has no owner-signed version — hands out no claim; the notice
     // under Needs you names what an owner signs once.
@@ -1375,8 +1364,8 @@ export class Claims {
     return { item, advice: overridden.length ? { overridden } : null };
   }
 
-  private canOffer(ticket: string, runner?: RunnerFacts): boolean {
-    try { this.refuseStopped(ticket, runner); return true; }
+  private canOffer(ticket: string): boolean {
+    try { this.refuseStopped(ticket); return true; }
     catch (error) { if (!(error instanceof BatonError)) throw error; return false; }
   }
 
@@ -1386,26 +1375,24 @@ export class Claims {
     const v = this.gate(w, item, leg, 'claim');
     if (!v.ok) return v;
     if (this.intakeClosed(item)) return { code: 'intake' };
-    if (!this.canOffer(item.id, w)) return { code: 'floor-broken' };
+    if (!this.canOffer(item.id)) return { code: 'floor-broken' };
     return null;
   }
 
   /** The floor gate for projected queue facts. Only floored repositories can stop a ticket;
    * resolve its posted paths against those repositories, with SQLite NOCASE's ASCII folding. */
-  private queueFloorCheck(w: RunnerFacts): (q: QueueFact) => boolean {
+  private queueFloorCheck(): (q: QueueFact) => boolean {
     const floored = this.c.policies.flooredRepositories();
     if (!floored.length) return () => false;
     const homes = new Set(floored.map((r) => r.id));
     const paths = new Map(floored.filter((r) => r.retired_at === null).map((r) => [r.path, r.id]));
     const broken = new Map<string, boolean>();
-    const checker = new Map<string, boolean>();
     const policies = this.c.policies;
     const isBroken = (repo: string) => this.memo(broken, repo, () => policies.brokenUnderFloors(repo).length > 0);
     return (q) => {
       const home = q.repository_id;
       const reached = q.repos.map((p) => paths.get(p.replace(/[A-Z]/g, (c) => c.toLowerCase())));
       if (!homes.has(home) && !reached.some((r) => r !== undefined)) return false;
-      if (this.memo(checker, home, () => policies.isProtectionChecker(w.credential_id, home))) return false;
       return (homes.has(home) && isBroken(home)) || reached.some((r) => r !== undefined && isBroken(r));
     };
   }
@@ -1465,7 +1452,7 @@ export class Claims {
   private successfulClaimEvidence(w: RunnerFacts, taken: string, now: number, only?: readonly string[]): Diagnosis[] {
     return this.cached(() => {
       const unsigned = this.unsignedControlBlocked();
-      const floorBroken = this.queueFloorCheck(w);
+      const floorBroken = this.queueFloorCheck();
       const diagnoses: Diagnosis[] = [];
       for (const q of this.queueFacts(w)) {
         const { repository_id, ticket_id, leg, queued_since } = q;
@@ -1550,7 +1537,7 @@ export class Claims {
     }
     if (wanted) return this.decideNamed(w, wanted);
     const read: ClaimPrefix = {};
-    const canOffer = (r: Recommendation) => this.canOffer(r.ticket_id, w);
+    const canOffer = (r: Recommendation) => this.canOffer(r.ticket_id);
     // Don't gate 50 tickets to claim the first where the prefix is conclusive.
     let recs = this.reference ? null : this.recommend(w, 1, read, false, only);
     if (read.needsFullPrefix) {
@@ -1568,7 +1555,7 @@ export class Claims {
     // first one that is not on a stopped repository.
     const first = recs.find(canOffer) ?? recs[0];
     if (first) {
-      this.refuseStopped(first.ticket_id, w);
+      this.refuseStopped(first.ticket_id);
       return { item: this.item(first.ticket_id)!, advice: { recommendation: first } };
     }
     // Rule 9 is per course: say `stale-skills` when it alone stood between this runner and a
@@ -1664,7 +1651,7 @@ export class Claims {
     }
     if (gatesOnly) return null;
     if (this.intakeClosed(item)) return { gate: 'intake', ...refusalEnvelope('intake') };
-    if (!this.canOffer(item.id, w)) return { gate: 'floor-broken', ...refusalEnvelope('floor-broken') };
+    if (!this.canOffer(item.id)) return { gate: 'floor-broken', ...refusalEnvelope('floor-broken') };
     return null;
   }
 
@@ -1695,7 +1682,7 @@ export class Claims {
         if (unused) for (const { id } of byRepo.get(repository) ?? []) {
           const item = this.item(id);
           if (!item?.station?.next_leg) continue;
-          const code = frozen ? 'frozen' : !this.canOffer(id, w) ? 'floor-broken' : this.idleGate(w, item, item.station.next_leg, true)?.gate;
+          const code = frozen ? 'frozen' : !this.canOffer(id) ? 'floor-broken' : this.idleGate(w, item, item.station.next_leg, true)?.gate;
           if (code) refusals.set(code, (refusals.get(code) ?? 0) + 1);
           else claimable = true;
         }
@@ -2272,7 +2259,7 @@ export class Claims {
     const runnerId = typeof holder === 'number' ? holder : null;
     const actor = holderActor(holder);
     // §12.8 (B-145, R-BTN-189): rule `floor` and the pins bind an advance as they bind a claim.
-    this.refuseStopped(c.ticket_id, runnerId != null ? this.runner(runnerId) : undefined);
+    this.refuseStopped(c.ticket_id);
     const repo = repositoryOf(c.ticket_id);
     const g = c.course_id ? this.stations.graph(repo, c.course_id) : null;
     const item = this.item(c.ticket_id);

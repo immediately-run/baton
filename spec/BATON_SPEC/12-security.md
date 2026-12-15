@@ -271,8 +271,7 @@ answered by the policy read, and floors, with `floor-violated` and the stop of a
 whose floor is broken (R-BTN-189); human-only keys (`POST /v1/human-keys`, R-BTN-185); and a
 work attestations (R-BTN-181), including a person's answer. The built document's knob
 names, presets and guarantee names are those of `src/core/policy.ts`, which the tables below
-do not match everywhere: the built code still has knobs, a guarantee and a protection report
-store that this section no longer has, which B-189 removes; and it keeps as two lists
+do not match everywhere: the built code keeps as two lists
 (`approvers.members`, `approvers.policy`), as the knob `human_identity` and as the owner settings
 `pushers`, `runner_pushers`, `code_repos` and `scope_policy` what this section's `approvers`,
 `forge_identities`, `code_repos` and `scope_policy` knobs hold (not built, B-560).
@@ -385,10 +384,9 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     Baton's migration act.
   - **Previewing a policy change.** `dry_run: true` (`--dry-run` on `policy apply` or `policy set`)
     uses the same current version, approver and change validation as apply, but changes no
-    policy or trust settings and adds no policy audit event. `changed` lists the changed knobs;
-    `guarantees` gives their projected result using Baton's current protection report.
-    `trust_cleared` lists the trust settings apply would clear (`grant:<fingerprint>` or
-    `courier:<fingerprint>`), not grants it would revoke. On a change from `inputs.answers: git`
+    policy and adds no policy audit event. `changed` lists the changed knobs; `guarantees`
+    gives their projected result against the current arena facts. `trust_cleared` is kept as
+    an empty compatibility field. On a change from `inputs.answers: git`
     to `attestation` with no human-only key admitted by the decision route (R-BTN-116),
     `stops.legs` lists the person legs that could take an answer from each live ticket's current
     station, including when another leg is queued, as `{ticket_id, leg}`. `stops.tickets` lists
@@ -507,8 +505,6 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     A cell may name a fact beside the policy's values (`human-gates-hardware`'s owner key).
     Wherever Baton computes a guarantee (the policy read, a floor, a migration), it evaluates the
     whole cell at that moment, so a version's guarantees can change with no new version.
-    **Not built** (B-189): `human-gates` computed from `approvers`; the code reports it
-    broken.
 
     Every guarantee holds against hostile legs, pushers and content where the deployment keeps
     §12.8's duty, within what its knobs' enforcers enforce and nothing §12.8's lists exclude;
