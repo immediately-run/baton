@@ -1,0 +1,10 @@
+---
+title: B-514 review round 5
+description: Direct default CI waits must survive unrelated sync journal traffic.
+---
+
+- Reviewed head: `1d58abce9fe8938efa1f4bd592688a261d6fe34b`.
+- Forge review: [PR #703, round 5](https://github.com/immediately-run/baton/pull/703#pullrequestreview-6235590154).
+- Verdict: changes requested. The blocker is fixed.
+
+1. [Journal rollover dropped direct default CI waits](https://github.com/immediately-run/baton/pull/703#discussion_r4836989521). The sync record retains the latest evidence-bearing run when it suspended at the ticket's current station. S-BTN-385 fills the rolling journal before the first sync of both direct suspensions and verifies that the wait holds until a moved default head is green, then retests without running fix.

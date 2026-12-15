@@ -51,7 +51,7 @@ const message = shape({
 });
 const refusal = shape({ repository: text, code: text });
 const beat = shape({
-  runner_id: id, worker_id: optional(id), incarnation: id, lease_timeout_s: optional(positive),
+  runner_id: id, incarnation: id, lease_timeout_s: optional(positive),
   claims: optional(array(beatClaim)), claim: optional(nullable(beatClaim)), messages: array(message),
   grant: optional(shape({ capabilities: strings })), bars: Array.isArray,
   home_paths: optional((v) => record(v) && Object.values(v).every(nullable(text))),

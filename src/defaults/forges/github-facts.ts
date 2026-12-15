@@ -244,13 +244,21 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
     }
     return out;
   };
-  return async (target: ForgeRepo, read: FactRead, connection: { api: () => string; token: () => string; routed: boolean; git?: () => string | null }, fetchImpl = fetch): Promise<PrFact[]> => {
-    const rest = connection.api();
-    const conn = { rest, graphql: graphqlEndpoint(rest), host: new URL(target.webBase).host, token: connection.token, fetchImpl, gitBase: connection.git?.() };
-    const out = await repoFacts(conn, target.path, read.tickets, read.entry, connection.routed);
+  type ForgeConnection = { api: () => string; token: () => string; routed: boolean; git?: () => string | null };
+  return { facts, headChecks: (target: ForgeRepo, oid: string, link: ForgeConnection, fetchImpl = fetch) =>
+    checksOf(connection(target, link, fetchImpl), target.path, oid) };
+
+  function connection(target: ForgeRepo, link: ForgeConnection, fetchImpl: typeof fetch): Connection {
+    const rest = link.api();
+    return { rest, graphql: graphqlEndpoint(rest), host: new URL(target.webBase).host, token: link.token, fetchImpl, gitBase: link.git?.() };
+  }
+
+  async function facts(target: ForgeRepo, read: FactRead, link: ForgeConnection, fetchImpl = fetch): Promise<PrFact[]> {
+    const conn = connection(target, link, fetchImpl);
+    const out = await repoFacts(conn, target.path, read.tickets, read.entry, link.routed);
     log(`baton: read ${out.length} PRs of ${target.path} (${[...requests].map(([host, n]) => `${n} requests of ${host}`).join(', ')})`);
     return out;
-  };
+  }
 
   async function repoFacts(conn: Connection, repo: string, tickets: string[], entry: CodeRepoEntry | undefined, routed: boolean): Promise<PrFact[]> {
     // B-182 (R-BTN-138): the ids decide at every read. The forge's own ids for the repository
