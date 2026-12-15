@@ -14,7 +14,7 @@ description: The live rollout of B-427. The bundle refresh carrying its graph, i
 
 B-427 (#699) builds the two-gate create-pr course in source: `run-tests` before the first review and before merge, a fix that goes straight to its CI-waited review, and a merge stub that lands the tested candidate itself (`landTestedCandidate`). #699 lands the code, spec, docs and tests only. It keeps `main`'s bytes for Baton's own `.baton/courses/create-pr/course.json`, `legs/merge.md` and `legs/review.md`, so nothing live changes when it merges. This ticket is the cut that makes the course live.
 
-**Spec:** [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8), the standard courses), [§5.3](../spec/BATON_SPEC/05-courses.md#sec-5-3) [R-BTN-83](../spec/BATON_SPEC/05-courses.md#sec-5-3) (a queued leg that does not leave its station waits on `course-changed`); scenario S-BTN-439.
+**Spec:** [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8), the standard courses), [§5.3](../spec/BATON_SPEC/05-courses.md#sec-5-3) [R-BTN-83](../spec/BATON_SPEC/05-courses.md#sec-5-3) (a queued leg that does not leave its station waits on `course-changed`); scenario [S-BTN-439](../spec/BATON_SPEC/15-verification.md#scenarios).
 
 **Depends on:** B-427.
 
