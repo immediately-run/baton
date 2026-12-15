@@ -1,0 +1,10 @@
+diff --git a/.baton/courses/create-pr/course.json b/.baton/courses/create-pr/course.json
+--- a/.baton/courses/create-pr/course.json
++++ b/.baton/courses/create-pr/course.json
+@@ -14,4 +14,5 @@
+   "short_waits": [
+-    "ci"
++    "ci",
++    "default-ci"
+   ],
+   "test_script": "test",
