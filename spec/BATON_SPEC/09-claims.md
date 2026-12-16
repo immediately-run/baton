@@ -296,6 +296,7 @@ history row. R-BTN-122 governs a repeated host-side end.
 | `done` | `completed` | the course's last leg is done: the ticket is at an end station, or the latest snapshot shows it closed as done | no |
 | `suspended:<station>` | `completed` | the holder stops at the station reached (R-BTN-40, R-BTN-71) | no |
 | `released:stale-board` | `released` | re-verification from git fails (R-BTN-5, R-BTN-34); the ticket was withdrawn or dropped from the board (R-BTN-147) | no |
+| `released:off-branch` | `released` | the runner cannot verify that the registered default branch contains the claim snapshot (R-BTN-143) | no |
 | `released:host-placement` | `released` | a session failed before `placed` and `ready`, or API 1 reported a placement failure (R-BTN-107); the claim rests where the leg started | no |
 | `released:host-setup` | `released` | a session failed after `placed` but before `ready`, or the executor reported `lost` after `ready` (R-BTN-107); the claim rests where the leg started | no |
 | `released:host-check` | `released` | a host check prevented the leg from running (R-BTN-107); the claim rests where the leg started | no |
@@ -317,7 +318,6 @@ history row. R-BTN-122 governs a repeated host-side end.
 | `released:<bar reason>` | `released` | an owner bar that releases holders, with that bar's `reason` (R-BTN-67) | no |
 | `released:course-changed` | `released` | the leg left the course under the claim: an `off-graph` refusal or a heartbeat `station: unknown` (R-BTN-64) | no |
 | `released:short-wait` | `released` | core ended a claim that neither started a leg nor ended 30 minutes after its last arrival (R-BTN-72); the arrival's selection becomes a want (R-BTN-205) | no |
-| `released:off-branch` | `released` | not built: the claim's sha is not on the default branch (R-BTN-143) | no |
 | reaped, actor `alarm` | `reaped` | the runner was silent past its lease timeout (§9.5) | yes |
 | reaped, actor `admin:<fingerprint>` | `reaped` | an administrator's force-reap | no |
 | reaped, actor `alarm:unacked-release` | `reaped` | a delivered `release` unacknowledged for 2 hours | no |

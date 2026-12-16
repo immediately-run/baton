@@ -531,8 +531,7 @@ export const ACTIONS: Action[] = [
   },
   {
     id: 'admin.capacity.list', summary: 'Each capability with a capacity: its seats, those held and the claims holding them.',
-    effect: 'read', http: { method: 'GET', path: '/v1/admin/capacities' }, callers: [ADMIN, SESSION_ADMIN],
-    input: { type: 'object', properties: { capability: { type: 'string', description: 'One capability: the courses whose legs require it, too.' } } },
+    effect: 'read', http: { method: 'GET', path: '/v1/admin/capacities' }, callers: [ADMIN, SESSION_ADMIN], input: NONE,
   },
   {
     id: 'admin.instance.list', summary: 'The resource instances, each with its state and every reading in force, by instrument.',

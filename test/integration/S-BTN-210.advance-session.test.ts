@@ -80,6 +80,7 @@ describe('S-BTN-210: repository code runs only through the executor (R-BTN-107)'
     try {
       const g = (...a: string[]) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
       g('init', '-q', '-b', 'main');
+      g('remote', 'add', 'origin', dir);
       const write = (path: string, text: string) => {
         mkdirSync(dirname(join(dir, path)), { recursive: true });
         writeFileSync(join(dir, path), text);

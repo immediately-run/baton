@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { executorTypesOf } from '../core/executorCaps';
+import type { BatonJson } from '../defaults/repo-source';
 import { PR_FORGES } from '../core/forges';
 import { graphOf, legCapabilities, type Graph } from '../core/graph';
 import { isForgePath } from '../core/links';
@@ -20,6 +20,7 @@ import { hostOf, routedGitRemote, slugOfUrl } from '../defaults/forges/remote';
 import { bridgeRestoredCreatePr } from './legacyLocalCourse';
 
 import { git, gitAsync } from '../defaults/git.mjs';
+import { GIT_SHA } from '../core/validate';
 import { parseSchemaId, type Resolve } from '../shared/schema.mjs';
 import { stdSchema } from '../shared/std.mjs';
 
@@ -110,8 +111,8 @@ export function readAt(home: string, sha: string, path: string): string | null {
   }
 }
 
-/** R-BTN-34: make sure the home checkout has `sha` — one fetch, then the caller releases
- * `stale-board` if it is still missing. The probes are `rev-parse --verify --quiet`, never
+/** Check the home has an object when the caller does not need R-BTN-143's ancestry check.
+ * The probes are `rev-parse --verify --quiet`, never
  * `cat-file -e`: a miss here is the designed path (2026-11-05, run-20261105-142428: a fresh
  * claim's snapshot lived on origin/main the checkout had not fetched), and `git()` leaves the
  * child's stderr on the parent's — a miss must not print a raw `fatal:` into the log an
@@ -129,6 +130,27 @@ export function ensureSha(home: string, sha: string, fetch: () => void): boolean
       return false;
     }
   }
+}
+
+/** Below the lease's four-minute margin (§6.3). */
+export const FETCH_TIMEOUT_MS = 20_000;
+
+/** R-BTN-143: verify against the runner's ref, never a local branch or FETCH_HEAD. */
+export async function snapshotOnDefault(home: string, repository: string, sha: string, branch: string | undefined): Promise<boolean> {
+  if (!GIT_SHA.test(sha) || !branch) return false;
+  const ref = `refs/baton/${repository}/default`;
+  const onBranch = () => {
+    try {
+      git(home, ['--no-replace-objects', 'merge-base', '--is-ancestor', sha, ref]);
+      return true;
+    } catch { return false; }
+  };
+  if (onBranch()) return true;
+  try {
+    git(home, ['check-ref-format', `refs/heads/${branch}`]);
+    await gitAsync(home, ['fetch', '--no-tags', '--no-recurse-submodules', '--refmap=', 'origin', `+refs/heads/${branch}:${ref}`], FETCH_TIMEOUT_MS);
+  } catch { return false; }
+  return onBranch();
 }
 
 /** B-228 (R-BTN-34: the tree is prepared at the claim's sha): bring the home checkout to the
@@ -333,9 +355,17 @@ export function courseSourceAt(home: string, sha: string, course: string): strin
   return courseSettings(home, sha)?.courses?.find((c) => c.id === course)?.source;
 }
 
-function courseSettings(home: string, sha: string): { courses?: { id?: string; source?: string }[] } | null {
+function courseSettings(home: string, sha: string): BatonJson | null {
   const file = sha ? readAt(home, sha, '.baton/baton.json') : null;
   return file == null ? null : JSON.parse(file);
+}
+
+/** B-551: the settings discovery reads (`legNeeds`, `inferenceNeeds`) — like their course file, an
+ *  empty `sha` reads the working tree. The claim path keeps `courseSettings`. */
+function discoverySettings(home: string, sha: string): BatonJson | null {
+  const path = '.baton/baton.json';
+  if (sha) return courseSettings(home, sha);
+  return existsSync(join(home, path)) ? JSON.parse(readFileSync(join(home, path), 'utf8')) as BatonJson : null;
 }
 
 /** B-183 (§4.5, R-BTN-74): the repository's ticket source at the claim's snapshot — its
@@ -371,27 +401,31 @@ export function readHead(home: string): string {
  *  finding 1). One file that will not parse, or one the file does not describe, adds nothing: this
  *  is only the never-eligible runner's why, never a gate. An empty `sha` reads the working tree. */
 export function legNeeds(home: string, sha: string, course: string): string[] {
-  return needsOf(courseFileAt(home, sha, course));
+  try {
+    return needsOf(courseFileAt(home, sha, course, discoverySettings(home, sha)));
+  } catch { return []; }
 }
 
-/** R-BTN-107 (B-429): the `inference:*` needs a course's legs require, where the course leaves the
+/** R-BTN-107 (B-429): the `inference:*` needs a course's legs require, where the arena leaves the
  *  type to the executor (R-BTN-121). */
 export function inferenceNeeds(home: string, sha: string, course: string): string[] {
-  const file = courseFileAt(home, sha, course);
-  return executorTypesOf(file).includes('inference') ? needsOf(file).filter(isInferenceNeed) : [];
+  try {
+    const settings = discoverySettings(home, sha);
+    const file = courseFileAt(home, sha, course, settings);
+    // Older accepted snapshots still enforce the course-local executor gate. An explicit
+    // arena map (even an empty one) takes precedence; this fallback is discovery only.
+    const legacy = file as Pick<BatonJson, 'capability_types'> | null;
+    const types = settings && Object.hasOwn(settings, 'capability_types') ? settings.capability_types : legacy?.capability_types;
+    return types?.inference?.from === 'executor' ? needsOf(file).filter(isInferenceNeed) : [];
+  } catch { return []; }
 }
 
 /** A need the brief carries to the executor (R-BTN-107): a class of model, never a model. */
 export const isInferenceNeed = (capability: string) => capability.startsWith('inference:');
 
-function courseFileAt(home: string, sha: string, course: string): unknown {
-  try {
-    const source = courseSourceAt(home, sha, course);
-    if (source !== undefined) {
-      const b = builtInSource(course, source);
-      return b ? b.course : null;
-    }
-  } catch { return null; }
+function courseFileAt(home: string, sha: string, course: string, settings: BatonJson | null): unknown {
+  const source = settings?.courses?.find((c) => c.id === course)?.source;
+  if (source !== undefined) return builtInSource(course, source)?.course ?? null;
   const path = `.baton/courses/${course}/course.json`;
   const file = sha ? readAt(home, sha, path) : (() => {
     try {

@@ -131,14 +131,10 @@ beforeEach(async () => {
 });
 
 describe('S-BTN-21 capacity (R-BTN-178)', () => {
-  it('the read the confirm prints: every course whose legs require the capability, with the type', async () => {
-    const view = await keyCall(admin, `/v1/admin/capacities?capability=${encodeURIComponent(CAP)}`);
+  it('the capacity read carries no per-course definitions: capacity set has no preflight (B-551)', async () => {
+    const view = await keyCall(admin, '/v1/admin/capacities');
     expect(view.status).toBe(200);
-    // Both repositories' courses require it on implement and review, with the type's definition.
-    expect(view.json.requiring).toEqual([
-      { repository: 'docs', arena: 'docs', course: 'rdp-course', version: 1, legs: ['implement', 'review'], type: { description: 'a thing a leg may need', values: '^[-a-z0-9]{1,64}$' } },
-      { repository: 'ops', arena: 'ops', course: 'rdp-course', version: 1, legs: ['implement', 'review'], type: { description: 'a thing a leg may need', values: '^[-a-z0-9]{1,64}$' } },
-    ]);
+    expect(view.json).not.toHaveProperty('requiring');
     // B-202 (S-BTN-297): each capacity also carries the seats held and their claims.
     expect(view.json.capacities).toEqual([expect.objectContaining({ capability: CAP, capacity: 1, set_by: `admin:${admin.fingerprint}`, set_at: T0 })]);
     // Setting is an admin event (R-BTN-57).

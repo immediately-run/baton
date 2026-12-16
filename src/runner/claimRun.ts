@@ -10,15 +10,15 @@ import { verifySignedCommit, nodeKeygen } from '../shared/commitSign.mjs';
 import { CONTROL_GROUPS, controlGroupsOf, groupUnchangedAt } from '../defaults/signed-control';
 import { checkRaise, dispositionOf, errorClassOf, raiseRestarts, SEVERITIES, type ConditionDeclaration } from '../core/conditionTypes';
 import type { ScopeAction } from '../core/scope';
-import { BatonRefusal, batonUnreachable } from './api';
+import { BatonRefusal, batonUnreachable, withoutRunnerCredentials } from './api';
 import { outsideScope, pushesBetween, readRefState, type RefState } from './audit';
 import { CourseSourceUnavailable } from '../defaults/cli';
-import { sourceContext, advanceHome, claimScratch, courseOf, courseSourceAt, dropCourse, ensureSha, extractTicketSource, isInferenceNeed, loadCourse, prepareClone, readHead, type CourseLoad } from './home';
+import { sourceContext, advanceHome, claimScratch, courseOf, courseSourceAt, dropCourse, ensureSha, extractTicketSource, isInferenceNeed, loadCourse, prepareClone, readHead, snapshotOnDefault, type CourseLoad } from './home';
 import { LEG_PROCESS, authStatus, type Brief, type ExecOptions, type Executor, type Handle, type Running, type SessionKind } from './executor';
 import { awaitKeptStop, SessionLifecycle, startObserved } from './lifecycle';
 import { HOST_CHECK_END, HOST_PLACEMENT_END, isPlacementFailure, type HostCheck } from './placement';
 import { LegChannel, channelPath, type ChannelAnswer, type ChannelRequest } from './channel';
-import { LEG_MASK_ENV, MIN_SECRET_BYTES, createLegMasker, failureDetail, maskLegOutput, maskStderrLine, maskedOutputsJson, namesASecret, refusalDetail, secretValues } from './mask';
+import { LEG_MASK_ENV, MIN_SECRET_BYTES, createLegMasker, failureDetail, maskLegOutput, maskedOutputsJson, namesASecret, refusalDetail, secretValues } from './mask';
 import { END_DETAIL_MAX, isFreeText } from '../core/text';
 import { checkEnd, isProtocolEntry, type CapabilityWithdrawal, type Output, type ScopeReport } from '../core/validate';
 import { checkedOutputs, checkMoveOutputs, decide, refusalKind, runNumber, settleRefusedEnd, shortWaitSpent, waitState } from './protocol';
@@ -165,7 +165,7 @@ interface LegExecution {
 }
 
 type ClaimOptions = Pick<RunnerOptions, 'api' | 'home' | 'repository' | 'courses' | 'fetch' | 'courseCommit' | 'followCourseBranch' |
-  'stateFile' | 'bounds' | 'queue' | 'agentCommand' | 'agentActivity' | 'maskEnv' | 'signalGraceMs' | 'auditRefs'> & Partial<Pick<RunnerOptions, 'hostname'>> & {
+  'stateFile' | 'bounds' | 'queue' | 'agentCommand' | 'agentActivity' | 'maskEnv' | 'credentialSecrets' | 'signalGraceMs' | 'auditRefs'> & Partial<Pick<RunnerOptions, 'hostname'>> & {
   beatEvery: number;
   homeScope: readonly string[];
   verbose: boolean;
@@ -253,7 +253,7 @@ export class ClaimRun {
         // or the tip of a branch that has not synced yet. Never move a live checkout to it.
         const sha = await this.o.api.boardSnapshot(this.o.repository);
         signal.throwIfAborted();
-        if (!sha || !ensureSha(this.o.home, sha, () => this.o.fetch?.(this.o.home))) return false;
+        if (!sha || !await snapshotOnDefault(this.o.home, this.o.repository, sha, claim.default_branch)) return false;
         const scratch = claimScratch();
         const checkout = join(scratch, 'checkout');
         const dispose = () => rmSync(scratch, { recursive: true, force: true });
@@ -331,7 +331,7 @@ export class ClaimRun {
   /** R-BTN-107 (B-184): the session of the leg that ran last — its `close` and `handoff` run in
    *  it, and it is stopped when the next leg starts or the claim ends. */
   session: { handle: Handle; checkout: string; observed?: ObservedSession } | null = null;
-  /** R-BTN-144 class 7 (B-170): the last leg's masked set, from the environment it was given. */
+  /** R-BTN-144: the last leg's mask set, apart from rotating forge tokens. */
   private legEnvSecrets: readonly string[] = [];
   private legForgeSecrets = new Set<string>();
   get legSecrets(): readonly string[] {
@@ -573,9 +573,17 @@ export class ClaimRun {
 
   /** The environment every session starts from: the runner's, with the parent markers (R-BTN-144). */
   private baseEnv(): Record<string, string> {
-    const { BATON_TOKEN: _token, BATON_KEY: _key, BATON_KEY_FILE: _keyFile, BATON_SOCKET: _socket, ...host } = process.env;
+    const { BATON_SOCKET: _socket, ...host } = withoutRunnerCredentials(process.env);
     const env: Record<string, string | undefined> = { ...host, BATON_PARENT: String(this.state.get().runner_id ?? ''), BATON_STATE: this.state.view };
     return Object.fromEntries(Object.entries(env).filter((e): e is [string, string] => typeof e[1] === 'string' && !isForgeRouteVariable(e[0])));
+  }
+
+  private maskValues(env: NodeJS.ProcessEnv): string[] {
+    return [...new Set([
+      ...secretValues({ RUNNER_SECRET: this.state.get().secret }),
+      ...(this.o.credentialSecrets?.() ?? []),
+      ...secretValues(env, this.o.maskEnv),
+    ])];
   }
   private stoppingSession: Promise<void> | null = null;
 
@@ -629,47 +637,43 @@ export class ClaimRun {
     this.reviewTicketDir = undefined;
   }
 
-  /** R-BTN-144 (B-170): one leg's class 7 masked stream sink — the leg's `run` call's stderr. The
-   *  runner holds a literal's length back across writes, so a value split by a stream is still
-   *  one literal, and the sink writes to the runner's log, which is what a leg log reads
-   *  (R-BTN-128): the masked bytes are what leaves the runner. `release` is the call's end — the
-   *  wrapper's outcome line rides the stream's last writes, so what it held goes first. */
-  private legSink(secrets: readonly string[]): { onStderr: NonNullable<ExecOptions['onStderr']>; release: () => void } {
+  /** R-BTN-144: mask each wrapper's stderr across frames before it reaches the runner log. */
+  private legSink(secrets: readonly string[], call?: string): { onStderr: NonNullable<ExecOptions['onStderr']>; release: () => void } {
     const sink = createLegMasker(secrets, () => forgeFileSecrets(process.env));
+    const log = (out: string) => {
+      if (out === '') return;
+      if (call === undefined) this.o.log(out);
+      else for (const line of out.split('\n')) this.o.log(`baton: ${call}: ${line}`);
+    };
     return {
-      onStderr: (line, frame) => {
-        const out = sink.push(line, frame);
-        if (out !== '') this.o.log(out);
-      },
-      release: () => {
-        const out = sink.flush();
-        if (out !== '') this.o.log(out);
-      },
+      onStderr: (line, frame) => log(sink.push(line, frame)),
+      release: () => log(sink.flush()),
     };
   }
 
   /** One wrapper call (R-BTN-133) through the executor's `exec`: `node <wrapper> <call> <script>`,
    *  its arguments on stdin's first line, its outcome on stdout's last. `sink` is the leg's
    *  running stream sink (R-BTN-144, B-170), which the leg's `run` passes and the runner releases
-   *  at the call's end; every other call's stderr is the verbose drain, masked of classes 5 and
-   *  6 and of the leg's class 7 set — those calls run in the leg's session, with the same
-   *  environment its literals came from. */
+   *  at the call's end. The verbose drain owns a separate sink for each other call. */
   private wrapperCall(h: Handle, call: string, script: string, args: unknown[], timeout_s?: number, sink?: () => ReturnType<ClaimRun['legSink']>, cwd = this.checkout): Running {
-    const leg = sink?.();
-    // R-BTN-144 (S-BTN-119): the call's slot and its class 7 set are bound here, as the call
-    // starts, not re-read as each line arrives: a set assigned or replaced while the
-    // call streams (the slot's next leg) never masks this call's lines.
-    const secrets = this.legSecrets;
-    return this.executor.exec(h, ['node', LEG_PROCESS, call, script], {
-      cwd, stdin: `${JSON.stringify(args)}\n`, ...(timeout_s ? { timeout_s } : {}),
-      // R-BTN-144: what a leg's stderr carries leaves masked — class 5 and class 6 by the shared
-      // pattern, the leg's own class 7 set with it while its run streams, and by the drain after.
-      // B-108: a drained line is leg activity either way — the beat's liveness line counts it.
-      onStderr: leg ? (l, frame) => { this.legLineAt = this.o.now(); leg.onStderr(l, frame); } : this.o.verbose ? (l, frame) => {
-        this.legLineAt = this.o.now();
-        this.o.log(maskStderrLine(`baton: ${call}: ${l}`, frame, [...secrets, ...forgeFileSecrets(process.env)]));
-      } : undefined,
-    });
+    // Bind this call's literals now, not when the next leg may already own the slot.
+    const drain = !sink && this.o.verbose ? this.legSink(this.legSecrets, call) : undefined;
+    const stderr = sink?.() ?? drain;
+    try {
+      const running = this.executor.exec(h, ['node', LEG_PROCESS, call, script], {
+        cwd, stdin: `${JSON.stringify(args)}\n`, ...(timeout_s ? { timeout_s } : {}),
+        // B-108: count raw lines as activity even if the masker holds them back.
+        onStderr: stderr ? (line, frame) => { this.legLineAt = this.o.now(); stderr.onStderr(line, frame); } : undefined,
+      });
+      return drain ? {
+        result: running.result.finally(drain.release),
+        write: (line) => running.write(line),
+        kill: () => running.kill(),
+      } : running;
+    } catch (e) {
+      drain?.release();
+      throw e;
+    }
   }
 
   /** The course a claim runs (B-103, §11's claim answer): the one its answer names — `course_id`, the ticket's
@@ -953,10 +957,12 @@ export class ClaimRun {
     let course: CourseLoad | null = null;
     let signedControl: Record<string, string> = {};
     try {
-      // R-BTN-34: the snapshot must be in the home checkout — one fetch, else stale-board.
-      if (!ensureSha(this.o.home, claim.snapshot_sha, () => this.o.fetch?.(this.o.home))) {
-        return await this.finish(claimId, { end_reason: 'released:stale-board', reached: claim.station, ...(claim.legs?.[0] ? { next: claim.legs[0] } : {}) }, null);
+      const onDefault = await snapshotOnDefault(this.o.home, this.o.repository, claim.snapshot_sha, claim.default_branch);
+      if (this.claimLost()) return { ticket, end_reason: 'released:lease-lost', reached: claim.station, handoff: null };
+      if (!onDefault) {
+        return await this.finish(claimId, { end_reason: 'released:off-branch', reached: claim.station, ...(claim.legs?.[0] ? { next: claim.legs[0] } : {}) }, null);
       }
+      this.legSecrets = this.maskValues(this.baseEnv());
       // B-127 (R-BTN-133's verified tree, extended): where the repository requires owner-signed
       // control, verify the commits the board post names — here, in the runner, never only by
       // the sync that posted them — BEFORE the course loads (round 1: the leg scripts are the
@@ -1141,7 +1147,6 @@ export class ClaimRun {
         runId = kept.runId;
         run = kept.run;
         resolvedInputs = kept.inputs ?? [];
-        this.legSecrets = secretValues(process.env, this.o.maskEnv);
       } else if (Array.isArray(g?.next)) nextLegs = g.next;
     } else {
       const firstAnswer = await this.advance(claimId, { leg: legName, ...this.runInputsReport(prepared.read) }, at);
@@ -1735,7 +1740,7 @@ export class ClaimRun {
     // `mask_env` names every other environment it reaches: a name the host keeps under no
     // ending (a provider's key in `ANTHROPIC_API_KEY`, say) stays masked when a repository's
     // environment spells it too.
-    this.legSecrets = secretValues(env, maskEnv);
+    this.legSecrets = this.maskValues(env);
     const legSecrets = this.legSecrets;
     if (this.o.verbose) {
       const short = Object.keys(env).filter((n) => (maskEnv.includes(n) || namesASecret(n)) && Buffer.byteLength(env[n], 'utf8') < MIN_SECRET_BYTES);
