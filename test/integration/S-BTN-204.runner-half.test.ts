@@ -34,6 +34,7 @@ describe('S-BTN-204 (the runner half): each leg gets BATON_RUN_ID and BATON_SESS
     try {
       const g = (...a: string[]) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
       g('init', '-q', '-b', 'main');
+      g('remote', 'add', 'origin', dir);
       const write = (path: string, text: string) => {
         mkdirSync(dirname(join(dir, path)), { recursive: true });
         writeFileSync(join(dir, path), text);
@@ -91,6 +92,7 @@ export async function close() { return 'https://example.test/close'; }
       try {
         const g = (...a: string[]) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
         g('init', '-q', '-b', 'main');
+        g('remote', 'add', 'origin', dir);
         const write = (path: string, text: string) => {
           mkdirSync(dirname(join(dir, path)), { recursive: true });
           writeFileSync(join(dir, path), text);
