@@ -201,7 +201,8 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
   const pulls = adapter.prs(path);
   const all = (endpoint: string) => api.list(endpoint, adapter.pageSizeKey);
   const openHead = (p: unknown): OpenPrRef => {
-    return { ...adapter.head(p), ...(isDraft(repo.forge, p) ? { draft: true } : {}) };
+    const base = repo.forge === 'gitlab' ? field(p, 'target_branch') : field(p, 'base', 'ref');
+    return { ...adapter.head(p), ...mergeRefs(base, undefined), ...(isDraft(repo.forge, p) ? { draft: true } : {}) };
   };
   const listOpenPrs = async (head?: string) => {
     const filter = repo.forge === 'github' && head != null ? `&head=${encodeURIComponent(`${path.split('/')[0]}:${head}`)}` : '';
@@ -238,6 +239,7 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
       if (!sha(oid)) throw new Error('invalid check head');
       const shape = adapter.restFacts;
       if (shape) return (await api.list(shape.checks(path, oid), adapter.pageSizeKey, shape.checkItems)).map(shape.conclusion);
+      if (reader) return reader.github.headChecks(repo, oid, connection, opts.fetchImpl);
       const list = (endpoint: string, key: string) => {
         const unpack = (body: unknown) => field(body, key);
         return cliApi ? githubCliList((url) => unpack(cliApi(url)), endpoint) : api.list(endpoint, undefined, unpack);
@@ -366,7 +368,7 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
     },
     async facts(read) {
       if (!reader) throw new Error('no fact context');
-      if (!adapter.restFacts) return reader.github(repo, read, connection, opts.fetchImpl);
+      if (!adapter.restFacts) return reader.github.facts(repo, read, connection, opts.fetchImpl);
       const shape = adapter.restFacts;
       const canPush = (id: unknown, login: string): Promise<boolean> => {
         if (!immutableId(id)) return Promise.resolve(false);

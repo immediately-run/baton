@@ -28,7 +28,7 @@ const CANNOT_PUSH = new Set(['NONE', 'FIRST_TIMER', 'FIRST_TIME_CONTRIBUTOR', 'M
 const PUSHERS = new Set(['admin', 'write']);
 export const githubCanHavePushPermission = (association: unknown) => !CANNOT_PUSH.has(String(association));
 export const githubPushPermission = (permission: unknown) => PUSHERS.has(String(permission));
-type Connection = { host: string; rest: string; graphql: string; token: () => string; fetchImpl: typeof fetch };
+type Connection = { host: string; rest: string; graphql: string; token: () => string; fetchImpl: typeof fetch; gitBase?: string | null };
 type GithubActor = { login: string; id?: number };
 type GithubCheck = { status: string; conclusion?: string | null };
 type GithubRef = { ref: string; repo?: { id?: number; node_id?: string } | null };
@@ -244,13 +244,21 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
     }
     return out;
   };
-  return async (target: ForgeRepo, read: FactRead, connection: { api: () => string; token: () => string; routed: boolean }, fetchImpl = fetch): Promise<PrFact[]> => {
-    const rest = connection.api();
-    const conn = { rest, graphql: graphqlEndpoint(rest), host: new URL(target.webBase).host, token: connection.token, fetchImpl };
-    const out = await repoFacts(conn, target.path, read.tickets, read.entry, connection.routed);
+  type ForgeConnection = { api: () => string; token: () => string; routed: boolean; git?: () => string | null };
+  return { facts, headChecks: (target: ForgeRepo, oid: string, link: ForgeConnection, fetchImpl = fetch) =>
+    checksOf(connection(target, link, fetchImpl), target.path, oid) };
+
+  function connection(target: ForgeRepo, link: ForgeConnection, fetchImpl: typeof fetch): Connection {
+    const rest = link.api();
+    return { rest, graphql: graphqlEndpoint(rest), host: new URL(target.webBase).host, token: link.token, fetchImpl, gitBase: link.git?.() };
+  }
+
+  async function facts(target: ForgeRepo, read: FactRead, link: ForgeConnection, fetchImpl = fetch): Promise<PrFact[]> {
+    const conn = connection(target, link, fetchImpl);
+    const out = await repoFacts(conn, target.path, read.tickets, read.entry, link.routed);
     log(`baton: read ${out.length} PRs of ${target.path} (${[...requests].map(([host, n]) => `${n} requests of ${host}`).join(', ')})`);
     return out;
-  };
+  }
 
   async function repoFacts(conn: Connection, repo: string, tickets: string[], entry: CodeRepoEntry | undefined, routed: boolean): Promise<PrFact[]> {
     // B-182 (R-BTN-138): the ids decide at every read. The forge's own ids for the repository
@@ -314,9 +322,10 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
             && typeof actor === 'string' && /^[\w-]+(?:\[bot\])?$/.test(actor) && at <= obs.outside.observed_at) {
             const changes = fact.reviews.some((v) => verdictOf(v) === 'changes' && v.submittedAt < at);
             const hand = !obs.outside.runner_pushers.some((r) => r.toLowerCase() === actor.toLowerCase());
-            // The routed REST token is not a Git credential. Use host Git authentication.
+            // The routed REST token is not a Git credential. Use host Git authentication, under
+            // the host's git base when it set one (R-BTN-369).
             fact.headPush = { actor, at, changesWork: changes && hand
-              && pushChangesWork({ host: conn.host, token: routed ? undefined : conn.token() }, repo, defaultBranch!, event.before, event.after) };
+              && pushChangesWork({ host: conn.host, token: routed ? undefined : conn.token(), gitBase: conn.gitBase ?? undefined }, repo, defaultBranch!, event.before, event.after) };
           }
         }
       }

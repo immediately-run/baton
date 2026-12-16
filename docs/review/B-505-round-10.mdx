@@ -1,0 +1,14 @@
+---
+title: B-505 review round 10
+description: Disposition of the undeclared manual-draft outputs on run-tests.
+---
+
+Reviewed [Baton #715](https://github.com/immediately-run/baton/pull/715) at `2422ba7c1`
+([review](https://github.com/immediately-run/baton/pull/715#pullrequestreview-6331311045)).
+Verdict: changes requested. The owner took the PR over (`review-rounds-10`: `owner`).
+
+- [Blocking: undeclared `manual-draft-N` outputs](https://github.com/immediately-run/baton/pull/715#discussion_r4913576177).
+  The runner checks a leg's outputs against the course before `close`, and `run-tests`
+  declares no `manual-draft-N`, so the result was rejected and the green run not recorded.
+  At the owner's instruction of 2026-12-15 the manual-draft hand-off left B-505; it is
+  [B-638](../../tickets/B-638.mdx), where this finding is open.

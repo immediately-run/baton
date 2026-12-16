@@ -1,0 +1,68 @@
+---
+id: B-643
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: "B-643 — Make B-427's two-gate create-pr course live in one cut: bundle refresh, sync pin and runner re-pin together"
+depends_on: [B-427, B-645]
+project: baton
+repos: [baton]
+description: The live rollout of B-427. The bundle refresh carrying its graph, instructions and launchers, the baton-sync.yml CLI pin and both runners' course pins move together, while no run-tests claim at fixed is running; any one alone strands tickets at fixed or fails merges.
+---
+
+B-427 (#699) builds the two-gate create-pr course in source: `run-tests` before the first review and before merge, a fix that goes straight to its CI-waited review, and a merge stub that lands the tested candidate itself (`landTestedCandidate`). #699 lands the code, spec, docs and tests only. It keeps `main`'s bytes for Baton's own `.baton/courses/create-pr/course.json`, `legs/merge.md` and `legs/review.md`, so nothing live changes when it merges. This ticket is the cut that makes the course live.
+
+**Spec:** [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8), the standard courses), [§5.3](../spec/BATON_SPEC/05-courses.md#sec-5-3) [R-BTN-83](../spec/BATON_SPEC/05-courses.md#sec-5-3) (a queued leg that does not leave its station waits on `course-changed`); scenario [S-BTN-439](../spec/BATON_SPEC/15-verification.md#scenarios).
+
+**Depends on:** B-427.
+
+### Why it is one cut
+
+Three things decide how a create-pr ticket moves, and today each is pinned to code from before B-427:
+
+- **The board.** `.github/workflows/baton-sync.yml:35` runs the CLI at `168bb8007`. Baton's create-pr has no `sync.mjs`, so the sync places tickets with that CLI's built-in create-pr placement (`168bb8007:src/defaults/sync.ts:418`, `:438`), reading the graph from `main`'s `.baton/courses/create-pr/course.json` (`sync.ts:276`).
+- **The runners.** A runner whose CLI is a Baton checkout pins Baton's local course to its CLI commit unless `BATON_COURSE_COMMIT` says otherwise (`4629b0ec3:src/runner/main.ts:295`, `:793`, `:902`). It reads the graph, the leg launchers and the instructions at that pin (`src/runner/home.ts:276`, `:286`, `:422`; `src/runner/legProcess.mjs:59`, `:213`). Bering (106) and vltava2 (108) run `4629b0ec3`.
+- **The leg launchers.** `.baton/courses/create-pr/legs/*.mjs` are generated bundles of the whole stub runtime. On `main` they predate B-427: no `landTestedCandidate`, no `ready-to-land`, and a merge stub that tests the candidate itself and tells the agent to merge.
+
+Changing any one of them alone breaks tickets:
+
+1. **The graph alone strands every ticket at `fixed`.** Had #699 landed B-427's `course.json`, the old placement would still have posted `run-tests` next at `fixed` after every fix (`168bb8007:src/defaults/course-pr.ts:765`, also `:933`), where the head has no gate marker yet. In B-427's graph `run-tests` does not leave `fixed`, so Baton stores it waiting on `course-changed` and never offers it (`src/core/stations.ts:457`–`:468`). The old fix stub also finishes `reached: fixed, next: run-tests` without suspending (`4629b0ec3:src/defaults/courses.ts:232`), and Baton refuses that advance (`src/core/claims.ts:2319`, "run-tests does not leave fixed"). On 2026-12-15 ten tickets were at `fixed` with `run-tests` next (B-610, B-456, B-462, B-606, B-496, B-587, B-596, B-425, B-619, B-189), and a `run-tests` claim at `fixed` still running at the change could not end, since `run-tests` no longer reaches `fixed`.
+2. **A runner re-pinned before the launchers are refreshed fails merges.** It would read B-427's `merge.md` ("the stub owns the home write … print `ready-to-land` … never merge or push a config-repository PR from this agent") beside the old `merge.mjs`, which tests the candidate, tells the agent to merge with the forge's expected-head check (`4629b0ec3:src/defaults/stub-runtime.ts:527`) and then requires every PR merged on the forge (`:845`–`:846`). An agent that follows `merge.md` leaves the PR open and every merge attempt fails, up to `max_runs`.
+
+### What to do
+
+One landing, in this order and with nothing in between:
+
+1. **The bundle refresh.** `node scripts/write-standard-sources.mjs --refresh-pr` on a `main` that has B-427, carrying, in the same PR:
+   - B-427's graph in `.baton/courses/create-pr/course.json`: `run-tests` from and to `pr-open`, `reviewed` and `adjudicated` (not `fixed`); reconcile `fixed` → `review` and `reviewed` → `run-tests`; `reviewed-by-hand` approve → `run-tests`; `fixed-by-hand` → `review`. Keep the `requires` that `withProtocolNeeds('create-pr', …)` computes, and check each `requires.capabilities` against the live runners' declarations before landing (`docs/lessons.mdx`, 2026-12-14).
+   - Baton's own `legs/merge.md` and `legs/review.md` as B-427 wrote them (#699's branch at `eb8fce426` holds them).
+   - The regenerated `legs/fix.md`, `legs/run-tests.md` and every `legs/*.mjs` launcher, and the `standard-*` bundles.
+   - `node cli/baton.mjs repo init --check --course create-pr` reporting no drift: B-427's exit criterion, moved here by the owner's `fix-2` answer on 2026-12-15.
+2. **The sync pin.** `baton-sync.yml`'s CLI `ref` moved to a commit with B-427's placement code (that refresh commit, or a later one). This is the owner's change (`.github/`).
+3. **The runners.** Both hosts re-pinned to that commit (CLI and course pin, or `BATON_COURSE_COMMIT`).
+4. **When.** Only while no `run-tests` claim at `fixed` is running. Tickets waiting at `fixed` then move on to `review` under the new placement.
+
+### Exit criteria
+
+- [ ] The refresh PR lands B-427's graph, `merge.md`, `review.md`, `fix.md`, `run-tests.md` and launchers together, and `baton repo init --check --course create-pr` reports no drift on it.
+- [ ] `baton-sync.yml` pins a CLI commit with B-427's placement code in the same landing.
+- [ ] Both runners are re-pinned to that commit, and their declared capabilities cover every create-pr `requires` in it.
+- [ ] After the first sync, no create-pr ticket waits on `course-changed`, and a ticket at `fixed` is offered `review`.
+- [ ] The first merge through Baton after the cut lands the tested candidate (S-BTN-439's path) and the ticket closes.
+
+### Trust
+
+- No new input. The refresh is generated from reviewed source; the sync pin and the runner pins are the owner's and the hosts' operators' settings, as today.
+- The merge leg's direct push to `main` uses the runner's existing forge access; `main` is unprotected today. If that changes, the merge leg's push is refused and the owner lands by hand (S-BTN-439's refusal path).
+
+### Invariants
+
+- R-BTN-131 (B-427): no PR merges through Baton without a green `run-tests` record on the head that lands; the review rounds' cap and the owner's adjudication are unchanged.
+- R-BTN-83: no queued leg is left off the graph in force; the cut is timed so no running claim ends at a station its leg no longer reaches.
+- B-598: generated course files change only in the refresh PR, never in a ticket PR.
+
+## Status
+
+_filed 2026-12-15 by the supervising session's agent, from the pre-landing analysis of #699 (B-427)._

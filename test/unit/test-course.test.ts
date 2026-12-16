@@ -42,6 +42,16 @@ describe('baton test-course', () => {
     expect(await checkCourse(input({ live: [{ id: 'T-1', path: [{ leg: 'implement', reached: 'pr-open' }] }] }))).toEqual([]);
   }, 60_000);
 
+  it('S-BTN-73 (B-551): the base is posted with its own arena types, not the proposed head\'s', async () => {
+    const lab = (values: string) => ({ description: 'A lab', values });
+    const withLab = (values: string) => ({ ...roadmapPr, capability_types: { lab: lab(values) } });
+    // The PR declares the arena's lab type and brings the course's own declaration to match it;
+    // the base declared none in .baton/baton.json, so its course's own declaration stood alone.
+    const change = { base: withLab('^[a-z]+$'), proposed: withLab('^bench$'), capabilityTypes: { lab: lab('^bench$') } };
+    expect(await checkCourse(input({ ...change, baseCapabilityTypes: null }))).toEqual([]);
+    expect(await checkCourse(input(change))).toEqual([]);
+  }, 60_000);
+
   it('a file the core refuses — a loop no leg bounds — fails naming the course rule', async () => {
     const loop = { ...roadmapPr, stations: { ...roadmapPr.stations, parked: { label: 'Parked' } },
       legs: { ...roadmapPr.legs, park: { from: ['reviewed'], to: 'parked' }, unpark: { from: ['parked'], to: 'reviewed' } } };
