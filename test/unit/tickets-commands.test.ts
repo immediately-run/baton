@@ -309,8 +309,11 @@ describe('baton tickets: the settings and the page (B-112)', () => {
     expect(page).toContain('- `OP` —');
     expect(page).toContain('**Waits on:**');
     expect(page).toContain('Choose or create the');
-    expect(page).toContain('dibber claim <id>');
-    expect(page).toContain('baton tickets check <id> --claimable');
+    expect(page).toContain('baton ticket claim <id> -i KEY');
+    expect(page).toContain('baton ticket set <id> <station>');
+    expect(page).toContain('baton ticket done <id> --reached STATION');
+    expect(page).toContain('baton tickets check <id> --claimable --offline');
+    expect(page).not.toContain('dibber claim <id>');
     expect(page).not.toMatch(/baton tickets (new|claim|set|done)/);
   }, 60_000);
 
