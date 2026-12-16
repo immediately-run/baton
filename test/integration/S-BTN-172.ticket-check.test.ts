@@ -126,6 +126,46 @@ describe('S-BTN-172 the ticket check', () => {
     ] });
   });
 
+  it('advises on runner host needs and rollout for live tickets planning .baton/ or course pin changes', () => {
+    const plan = '### Plan\n\n1. Update `.baton/baton.json`.';
+    const after = '\n\n### After it lands\n\nRunners start using the new course.';
+    const dir = repo({
+      'tickets/A-1.md': ticket('id: A-1', plan),
+      'tickets/A-2.md': ticket('id: A-2\nneeds: ["person:ready the runner hosts"]', plan + after),
+      'tickets/A-3.md': ticket('id: A-3\nstatus: done', plan),
+      'tickets/A-4.md': ticket('id: A-4\nneeds: []', '### Exit criteria\n\n- [ ] Move the course\n  pin.'),
+      'tickets/A-5.md': ticket('id: A-5', '### Why\n\nSee `.baton/baton.json`.\n\n### Plan\n\n```md\nUpdate `.baton/baton.json`.\n```\nUpdate `example.baton/config.json`.'),
+      'tickets/A-6.md': ticket('id: A-6', plan + after),
+    });
+    const count = 'baton tickets check: 5 ticket(s), ✓ no findings';
+    const warning = 'filing warning: runner host needs and rollout:';
+    const result = check(dir);
+    expect(result).toMatchObject({ status: 0, stderr: '', lines: [
+      expect.stringContaining(`tickets/A-1.md: ${warning}`),
+      expect.stringContaining(`tickets/A-4.md: ${warning}`),
+      expect.stringContaining(`tickets/A-6.md: ${warning}`),
+      count,
+    ] });
+    expect(result.lines[0]).toContain('needs:');
+    expect(result.lines[0]).toContain('After it lands');
+    expect(result.lines[2]).not.toContain('After it lands');
+    expect(check(dir, 'A-1').lines).toEqual([result.lines[0], count]);
+  });
+
+  it('takes an exact Not needed answer for runner host needs and rollout', () => {
+    const plan = '### What to build\n\nEdit [the runner config](../.baton/baton.json).';
+    const dir = repo({
+      'tickets/A-1.md': ticket('id: A-1', `${plan}\n\n**Not needed:** runner host needs and rollout — Only a comment changes.`),
+      'tickets/A-2.md': ticket('id: A-2', `${plan}\n\n**Not needed:** runner host needs — Only a comment changes.`),
+    });
+    const count = 'baton tickets check: 2 ticket(s), ✓ no findings';
+    expect(check(dir, 'A-1')).toMatchObject({ status: 0, stderr: '', lines: [count] });
+    expect(check(dir).lines).toEqual([
+      expect.stringContaining('tickets/A-2.md: filing warning: runner host needs and rollout:'),
+      count,
+    ]);
+  });
+
   it('advises on undeclared open prerequisites, not ordinary mentions, without failing', () => {
     const dir = repo({
       'tickets/A-1.md': ticket('id: A-1\ndepends_on: [A-4]\ndescription: This needs A-7', [

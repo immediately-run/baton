@@ -19,8 +19,10 @@ export function* ticketProse(text: string): Iterable<string> {
 export const FILING_ITEM_LIMIT = 6;
 const BUILD = 'What to build';
 const EXIT = 'Exit criteria';
+const AFTER_LANDING = 'After it lands';
 const SECTION_TITLE = /^(What to build|Exit criteria|Plan)(?:\s+\(.+\)|,\s+.+)?$/;
 const NUMBERED = /\d+[.)]/;
+const COURSE_CHANGE_CUE = /(?<![\w./-])(?:\.{1,2}\/)*\.baton\/|\bcourse\s+pins?\b|\bcourses\[\]\.source\b/i;
 // Prefer the more specific, existing filing cues over the configurable phrases.
 const OUTSIDE_CUES = [
   /\b(?:only the owner|the owner must|owner[- ]only|owner (?:approval|sign[- ]off))\b/i,
@@ -41,6 +43,7 @@ export function filingWarnings(text: string, hasNeeds: boolean, opts: {
   const plan: string[] = [];
   let buildItems = 0;
   let exitItems = 0;
+  let hasAfterLanding = false;
   let section: { name: string; level: number } | undefined;
   let itemIndent: number | undefined;
   for (const line of ticketProse(text)) {
@@ -52,6 +55,7 @@ export function filingWarnings(text: string, hasNeeds: boolean, opts: {
       plan.push('');
       criteria.push('');
       const [, marks, title] = heading;
+      if (title === AFTER_LANDING) hasAfterLanding = true;
       const name = SECTION_TITLE.exec(title)?.[1];
       if (name) {
         section = { name, level: marks.length };
@@ -90,6 +94,11 @@ export function filingWarnings(text: string, hasNeeds: boolean, opts: {
     if (exitItems > FILING_ITEM_LIMIT) warn(EXIT, `${exitItems} criteria exceed the limit of ${FILING_ITEM_LIMIT}; consider splitting the ticket`);
   }
   if (!hasNeeds) {
+    if (COURSE_CHANGE_CUE.test(plan.join('\n')) || COURSE_CHANGE_CUE.test(criteria.join('\n'))) {
+      const needs = 'declare in needs: what must be true of the runner hosts before landing';
+      const rollout = `add an ${AFTER_LANDING} section describing what changes for the running factory`;
+      warn('runner host needs and rollout', hasAfterLanding ? needs : `${needs}, and ${rollout}`);
+    }
     const configured = Array.isArray(ownerOnlyPhrases) ? ownerOnlyPhrases : OWNER_ONLY_PHRASES;
     const phrases = configured.filter((phrase) => typeof phrase === 'string').map((phrase) => phrase.trim().replace(/\s+/g, ' ')).filter(Boolean);
     const ownerOnly = phrases.length ? new RegExp(`(?<!\\w)(?:${phrases.map(esc).join('|')})(?!\\w)`, 'i') : undefined;
