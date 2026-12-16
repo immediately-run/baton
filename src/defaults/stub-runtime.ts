@@ -31,7 +31,7 @@ import { fetchDefault, fetchPrHead, landTestedCandidate, mergeDefault, prepareFi
 import { commitsOf, markerOf, unchangedPreparations, trailersOf } from './pr-markers';
 import { WAIVE_TESTS } from './course-pr';
 import { parseFrontmatter } from './tickets-markdown';
-import { checkOutsideNeed } from '../core/validate';
+import { checkLegNeeds, checkOutsideNeed } from '../core/validate';
 import { blockingCount, FIX_START, noPushFixAnswer, reviewFixAnswer, reviewQuestionOutput } from './review-question';
 import { preserveImplementWork } from './implement-preserve';
 import { implementDependencyAnswers, implementDependencyOutput } from './dependency-verdict';
@@ -932,6 +932,16 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
           }
         }
         const need = /^need-declared (.+)$/.exec(lastLine(out));
+        const posted = /^need (person|release):(.+)$/.exec(lastLine(out));
+        const postingStation = course === 'create-pr' && leg === 'implement' && !conclusion && posted ? ctx.station : undefined;
+        if (posted && postingStation) {
+          try {
+            const needs = checkLegNeeds([{ kind: posted[1], text: posted[2].trim() }]);
+            return { suspend: true, reached: postingStation, next: leg, needs };
+          } catch (e) {
+            throw new LegError('error.contract-output', (e as Error).message);
+          }
+        }
         if (canInteract && leg === 'implement' && !conclusion && need) {
           verifyNeedDeclaration(ctx, ticketText, need[1], legRun);
           return { suspend: true, reached: 'filed', next: 'implement', detail: 'Outside need declared on the default branch.' };

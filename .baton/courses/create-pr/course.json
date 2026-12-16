@@ -64,7 +64,8 @@
         "capabilities": [
           "runner:ctx:source-course-settings.1",
           "runner:ctx:course-sha.1",
-          "runner:std:ticket-dependency.1"
+          "runner:std:ticket-dependency.1",
+          "runner:result:needs.1"
         ]
       }
     },

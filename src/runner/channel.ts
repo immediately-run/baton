@@ -6,7 +6,7 @@
 //
 // The handler checks requests before an accepted ending resolves `posted`. There is no raw
 // advance or end: the runner owns the claim and decides what to report to Baton.
-import type { Output } from '../core/validate';
+import type { LegNeed, Output } from '../core/validate';
 import { PROTOCOL } from '../shared/protocol.mjs';
 import { Server as SocketServer, type Socket } from 'node:net';
 import { chmodSync, rmSync } from 'node:fs';
@@ -27,10 +27,10 @@ export type ChannelRequest =
 type ChannelResult = {
   reached: string; next?: string | null; outputs?: Output[]; detail?: string;
 } & (
-  | { end?: never; suspend?: never; release?: never }
-  | { end: 'done'; suspend?: never; release?: never }
-  | { end?: never; suspend: true; release?: never }
-  | { end?: never; suspend?: never; release: string }
+  | { end?: never; suspend?: never; release?: never; needs?: never }
+  | { end: 'done'; suspend?: never; release?: never; needs?: never }
+  | { end?: never; suspend: true; release?: never; needs?: LegNeed[] }
+  | { end?: never; suspend?: never; release: string; needs?: never }
 );
 
 /** The channel's answer: `ok` with the verb's own fields, or the reason it was refused. */
