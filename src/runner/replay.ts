@@ -46,7 +46,7 @@ import type { PointerReach } from '../core/contractPointers';
 import { resolveLeg } from '../core/graph';
 import { stdSchema } from '../shared/std.mjs';
 import { startObserved } from './lifecycle';
-import { LEG_PROCESS, isHostForgeVariable, loadExecutor, type Executor, type Handle } from './executor';
+import { LEG_PROCESS, TRUSTED_PUSH_URL, isHostForgeVariable, loadExecutor, type Executor, type Handle } from './executor';
 import { LEG_MASK_ENV, maskLegOutput, maskStderrLine, readMaskEnv, runnerConfigPath, secretValues } from './mask';
 
 /** The wrapper (R-BTN-133) every call into repository code runs, as the runner passes it. */
@@ -191,7 +191,7 @@ export function replayEnvironment(env: NodeJS.ProcessEnv, o: { home: string; env
     if (typeof v === 'string' && v !== '') out[name] = v;
   }
   for (const name of [...(o.replayEnv ?? []), ...(o.envNames ?? [])]) {
-    if (isHostForgeVariable(name)) continue;
+    if (name === TRUSTED_PUSH_URL) continue;
     const v = env[name];
     if (typeof v === 'string' && v !== '') out[name] = v;
   }
@@ -353,17 +353,21 @@ export async function replayMain(argv: string[], io: ReplayIo = {}): Promise<num
   const maskEnv = config?.mask_env ?? [];
   const scratchHome = mkdtempSync(join(tmpdir(), 'baton-replay-home-'));
   const replayEnv = replayEnvironment(env, { home: scratchHome, envNames: a.envNames, replayEnv: config?.replay_env ?? [] });
+  // Only builtin consumes these allowlisted values, through its session route source.
+  const routes = Object.fromEntries(Object.entries(replayEnv).filter(([name]) => isHostForgeVariable(name)));
+  for (const name of Object.keys(routes)) delete replayEnv[name];
   // Only describe names already present in the replay environment, never host-only names or values.
   delete replayEnv[LEG_MASK_ENV];
-  const replayMaskEnv = maskEnv.filter((name) => Object.hasOwn(replayEnv, name));
+  const effectiveEnv = a.executor === 'builtin' ? { ...replayEnv, ...routes } : replayEnv;
+  const replayMaskEnv = maskEnv.filter((name) => Object.hasOwn(effectiveEnv, name));
   if (replayMaskEnv.length) replayEnv[LEG_MASK_ENV] = JSON.stringify(replayMaskEnv);
-  const secrets = secretValues(replayEnv, maskEnv);
+  const secrets = secretValues(effectiveEnv, maskEnv);
   const scope = homeScope(a.home, read.home_path);
   try {
     // 4. The version check: the ticket read the way the run read it — the source at the RECORDED
     //    snapshot, through the executor like any repository code (R-BTN-107).
     // Replay is credential-free by default, even on a host with ordinary forge routes.
-    const executor = await loadExecutor(a.executor, { log: say, wrapper: LEG_PROCESS, node: process.execPath }, {});
+    const executor = await loadExecutor(a.executor, { log: say, wrapper: LEG_PROCESS, node: process.execPath }, routes);
     const sourceFile = extractTicketSource(a.home, run.snapshot_sha, course.scratch);
     const versionCheck = await readTicket(executor, replayEnv, { file: sourceFile, home: a.home, id: bareTicketId({ id: ticketId }), recorded: run.ticket, scratch: course.scratch, scope });
     report.version_check = versionCheck;

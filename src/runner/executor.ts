@@ -33,6 +33,10 @@ export const LEG_PROCESS = fileURLToPath(new URL('./legProcess.mjs', import.meta
 export const TRUSTED_PUSH_URL = 'BATON_TRUSTED_PUSH_URL';
 export const isHostForgeVariable = (name: string): boolean => name === TRUSTED_PUSH_URL || isForgeRouteVariable(name);
 
+// For runner-side masking only; these values are not part of the executor wire contract.
+const builtinRoutes = new WeakMap<Handle, Readonly<Record<string, string>>>();
+export const builtinSessionRoutes = (handle: Handle): Readonly<Record<string, string>> | undefined => builtinRoutes.get(handle);
+
 export type PlacementHealth = { ready: false } | { ready: true; freeSlots?: number };
 export type ExecutorActivity = { at: number; name: string };
 
@@ -248,7 +252,9 @@ export function builtinExecutor(now: () => number = batonNow, hostEnv: NodeJS.Pr
       const routes = Object.fromEntries(Object.entries(hostEnv).filter((entry): entry is [string, string] =>
         typeof entry[1] === 'string' && isForgeRouteVariable(entry[0])));
       sessions.set(brief.session_id, { brief: { ...brief, env: { ...brief.env, ...routes } }, running: new Set(), outputAt: null });
-      return { session_id: brief.session_id };
+      const handle = { session_id: brief.session_id };
+      builtinRoutes.set(handle, routes);
+      return handle;
     },
     activity(h) {
       const at = sessions.get(h.session_id)?.outputAt;

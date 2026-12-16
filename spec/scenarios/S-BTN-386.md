@@ -8,5 +8,8 @@ With `BATON_GITHUB_API_URL` set to a base URL with a path and `BATON_GITHUB_TOKE
 The runner's brief for either executor API also omits all host forge route variables and
 `BATON_TRUSTED_PUSH_URL`. A `builtin` leg's stub uses the host's ordinary route without an inherited
 `GH_TOKEN`, and its child environment does not contain `BATON_TRUSTED_PUSH_URL`.
+Builtin's route values are masked when named in `mask_env`, and token-file contents remain
+masked after rotation. Builtin replay gets no host routes by default; `--env` and `replay_env`
+can opt into ordinary routes but cannot pass `BATON_TRUSTED_PUSH_URL`.
 
 **Rules:** R-BTN-369, R-BTN-144, R-BTN-107

@@ -805,6 +805,8 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   - **Replay** (R-BTN-84) builds its environment from an allowlist: `PATH`, `LANG`, `TZ`,
     `TERM`, an isolated `HOME`, the read-only clone credential `runner.json`
     `replay_clone_credential` if configured, and names in `runner.json` `replay_env` or `--env`.
+    `builtin` uses only explicitly allowlisted R-BTN-369 routes as its session route source
+    during replay. `BATON_TRUSTED_PUSH_URL` is never allowlisted.
 - **R-BTN-145 (every process a leg starts is stopped with it).** `status: partly B-184 B-9` Every process the leg started
   must be gone within 30 s of the runner receiving a stop or release or detecting a lost lease,
   or of the runner exiting or the leg call ending (its `result` resolving). This is an end-to-end bound, including

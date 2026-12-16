@@ -463,6 +463,30 @@ export async function close() { return 'https://example.test/close'; }
     expect(out.report.ran).toBeUndefined();
   });
 
+  it('S-BTN-386: builtin replay gets ordinary forge routes only by explicit opt-in', async () => {
+    repo = new ReplayCheckout(false);
+    repos.push(repo);
+    await repo.setup();
+    const config = join(repo.root, 'runner.json');
+    const host = {
+      BATON_CONFIG: config,
+      BATON_GITHUB_API_URL: 'https://replay-gate.example/api/v3',
+      BATON_GITHUB_TOKEN_FILE: '/fixture/replay-token',
+      BATON_TRUSTED_PUSH_URL: 'https://trusted-push.example',
+    };
+    await repo.sync();
+    await repo.runner(`s48-forge-routes-${process.pid}`).runOnce();
+    const keys = ['BATON_GITHUB_API_URL', 'BATON_GITHUB_TOKEN_FILE', 'BATON_TRUSTED_PUSH_URL'];
+    const defaults = await replay([], host);
+    expect(defaults.code).toBe(0);
+    expect(defaults.report.ran.result.env_keys.filter((name: string) => keys.includes(name))).toEqual([]);
+
+    writeFileSync(config, JSON.stringify({ replay_env: ['BATON_GITHUB_TOKEN_FILE'] }));
+    const selected = await replay(['--env', 'BATON_GITHUB_API_URL', '--env', 'BATON_TRUSTED_PUSH_URL'], host);
+    expect(selected.code).toBe(0);
+    expect(selected.report.ran.result.env_keys.filter((name: string) => keys.includes(name))).toEqual(keys.slice(0, 2));
+  });
+
   it('--against <sha> compares the scripts at that sha on the same inputs: the same sha agrees, a changed script differs', async () => {
     repo = new ReplayCheckout(false);
     repos.push(repo);

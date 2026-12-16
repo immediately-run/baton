@@ -14,7 +14,7 @@ import { BatonRefusal, batonUnreachable, withoutRunnerCredentials } from './api'
 import { outsideScope, pushesBetween, readRefState, type RefState } from './audit';
 import { CourseSourceUnavailable } from '../defaults/cli';
 import { sourceContext, advanceHome, claimScratch, courseOf, courseSourceAt, dropCourse, ensureSha, extractTicketSource, isInferenceNeed, loadCourse, prepareClone, readHead, snapshotOnDefault, type CourseLoad } from './home';
-import { LEG_PROCESS, authStatus, isHostForgeVariable, type Brief, type ExecOptions, type Executor, type Handle, type Running, type SessionKind } from './executor';
+import { LEG_PROCESS, authStatus, builtinSessionRoutes, isHostForgeVariable, type Brief, type ExecOptions, type Executor, type Handle, type Running, type SessionKind } from './executor';
 import { awaitKeptStop, SessionLifecycle, startObserved } from './lifecycle';
 import { HOST_CHECK_END, HOST_PLACEMENT_END, isPlacementFailure, type HostCheck } from './placement';
 import { LegChannel, channelPath, type ChannelAnswer, type ChannelRequest } from './channel';
@@ -657,7 +657,9 @@ export class ClaimRun {
    *  at the call's end. The verbose drain owns a separate sink for each other call. */
   private wrapperCall(h: Handle, call: string, script: string, args: unknown[], timeout_s?: number, sink?: () => ReturnType<ClaimRun['legSink']>, cwd = this.checkout): Running {
     // Bind this call's literals now, not when the next leg may already own the slot.
-    const drain = !sink && this.o.verbose ? this.legSink(this.legSecrets, call) : undefined;
+    const drain = !sink && this.o.verbose
+      ? this.legSink([...this.legSecrets, ...secretValues(builtinSessionRoutes(h) ?? {}, this.o.maskEnv)], call)
+      : undefined;
     const stderr = sink?.() ?? drain;
     try {
       const running = this.executor.exec(h, ['node', LEG_PROCESS, call, script], {
@@ -1746,12 +1748,6 @@ export class ClaimRun {
     // ending (a provider's key in `ANTHROPIC_API_KEY`, say) stays masked when a repository's
     // environment spells it too.
     this.legSecrets = this.maskValues(env);
-    const legSecrets = this.legSecrets;
-    if (this.o.verbose) {
-      const short = Object.keys(env).filter((n) => (maskEnv.includes(n) || namesASecret(n)) && Buffer.byteLength(env[n], 'utf8') < MIN_SECRET_BYTES);
-      if (short.length) this.o.log(`baton: ${leg}'s ${short.join(', ')} ${short.length === 1 ? 'is' : 'are'} under ${MIN_SECRET_BYTES} bytes, so not masked (R-BTN-144)`);
-    }
-    const sink = this.legSink(legSecrets);
     if (this.claimLost()) return { kind: 'lease-lost' };
     const needs = (course.graph?.legs.get(leg)?.requires ?? []).filter(isInferenceNeed);
     const probeBrief: ProbeBrief = {
@@ -1798,6 +1794,13 @@ export class ClaimRun {
       if (isPlacementFailure(e)) return { kind: 'host-placement' };
       return { kind: 'host-check', check: this.sessionCheck('leg', e, probeBrief) };
     }
+    const effectiveEnv = { ...env, ...builtinSessionRoutes(handle) };
+    this.legSecrets = this.maskValues(effectiveEnv);
+    if (this.o.verbose) {
+      const short = Object.keys(effectiveEnv).filter((n) => (maskEnv.includes(n) || namesASecret(n)) && Buffer.byteLength(effectiveEnv[n], 'utf8') < MIN_SECRET_BYTES);
+      if (short.length) this.o.log(`baton: ${leg}'s ${short.join(', ')} ${short.length === 1 ? 'is' : 'are'} under ${MIN_SECRET_BYTES} bytes, so not masked (R-BTN-144)`);
+    }
+    const sink = this.legSink(this.legSecrets);
     const runCtx = agentActivity ? { ...ctx, agent_activity: agentActivity } : ctx;
     // R-BTN-113: an executor whose handle names its session's link — the runner reports it on
     // every beat and the raise check reads it as the run's link.
