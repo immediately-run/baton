@@ -16,7 +16,7 @@ const closed = (properties, required) => ({ type: 'object', additionalProperties
 /** id → schema. */
 export const STD = Object.freeze({
   'std:roster@1': {
-    ...closed({ host: str({ maxLength: 260, pattern: '^(?:[a-z0-9.-]+|\\[[a-f0-9:]+\\])(?::[0-9]{1,5})?$' }),
+    ...closed({ host: str({ pattern: '^(?:[a-z0-9.-]+|\\[[a-f0-9:]+\\])(?::[0-9]{1,5})?$' }),
       source: { enum: ['repo-writers', 'org-members'] },
       members: { type: 'array', maxItems: 4096, items: str({ maxLength: 20, pattern: '^[1-9][0-9]{0,19}$' }) } }, ['host', 'source', 'members']),
     'x-baton-view': { title: 'roster on {/host}', fields: [{ label: 'source', pointer: '/source', as: 'text' }] },

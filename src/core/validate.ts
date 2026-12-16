@@ -1871,7 +1871,7 @@ export function checkRosterAttestation(body: unknown): RosterAttestation {
     return bad('roster_attestation', `must contain type ${ROSTER_TYPE} and value`);
   }
   const { host, source, members } = body.value;
-  if (Object.keys(body.value).length !== 3 || typeof host !== 'string' || host.length > 260 ||
+  if (Object.keys(body.value).length !== 3 || typeof host !== 'string' || host.length > 256 ||
       !/^(?:[a-z0-9.-]+|\[[a-f0-9:]+\])(?::[0-9]{1,5})?$/.test(host) || !isRosterSource(source) ||
       !Array.isArray(members) || members.length > ROSTER_MAX_MEMBERS || !members.every(isAccountId)) {
     return bad('roster_attestation.value', 'must contain a host, roster source, and immutable account IDs');
