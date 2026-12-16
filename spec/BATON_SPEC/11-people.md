@@ -702,6 +702,11 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   a credential kind is shown in Access only when its read is built.
   For remaining screen design, see [the proposal, §4](../proposals/people-and-dashboard.md#4-the-screens).
   Every value a screen draws reaches it as a text node (§12.3).
+  Runner cards show the reported client build (R-BTN-197) and declared protocol messages
+  (R-BTN-133). Each live runner's card marks the messages it does not declare that a queued
+  ready leg in the arena needs, even when a different runner can take the leg. The runner read
+  and the state read share this projection (§14); state covers the runner's arenas together.
+  The ticket and Queue health screens draw the protocol upgrade explanation from R-BTN-75.
 
 ### 11.5 People and linked identities
 

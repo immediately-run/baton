@@ -30,6 +30,7 @@ import {
 import type { Config, Row, SqlValue, Store } from './ports';
 import { liveness, nonScheduling } from './stateVersion';
 import { REPORT_AGE_FROM, REPORTS_FROM } from './runnerViews';
+import { missingProtocolByRunner, protocolStatus } from './protocolDiagnostics';
 
 const CLOSE_GRACE_MS = 10 * 60_000; // §6.9: closing updates are accepted 10 minutes after a claim ends
 
@@ -1019,7 +1020,8 @@ export class RunnerApi {
                                        ORDER BY w.id` : 'ORDER BY hostname, id'}`, ...(page ? [page.repository, page.after, page.limit] : []));
     const ids = JSON.stringify(runners.map((r) => r.id));
     if (!runners.length) return [];
-    const capabilities = groupBy(this.rows(`SELECT runner_id, capability, declared FROM runner_capabilities${page ? ' WHERE runner_id IN (SELECT value FROM json_each(?))' : ''} ORDER BY capability`, ...(page ? [ids] : [])), 'runner_id');
+    const capabilities = groupBy(this.rows<{ runner_id: number; capability: string; declared: string }>(`SELECT runner_id, capability, declared FROM runner_capabilities${page ? ' WHERE runner_id IN (SELECT value FROM json_each(?))' : ''} ORDER BY capability`, ...(page ? [ids] : [])), 'runner_id');
+    const missing = missingProtocolByRunner(this.c.store, now, page?.repository);
     const courses = groupBy(this.rows(`SELECT f.runner_id, f.repository_id AS repository, f.course_id AS course, f.version, c.min_runner_version
                                        FROM runner_courses f LEFT JOIN courses c ON c.repository_id = f.repository_id AND c.id = f.course_id
                                        ${page ? 'WHERE f.runner_id IN (SELECT value FROM json_each(?))' : ''} ORDER BY f.repository_id, f.course_id`, ...(page ? [ids] : [])), 'runner_id');
@@ -1050,6 +1052,7 @@ export class RunnerApi {
         profile: w.profile_json == null ? null : JSON.parse(w.profile_json as string) as Record<string, unknown>,
         alive,
         capabilities: capabilities.get(id) ?? [],
+        ...protocolStatus(capabilities.get(id) ?? [], missing.get(id) ?? []),
         ...(typeof withdrawn_json === 'string' ? { withdrawn: JSON.parse(withdrawn_json) } : {}),
         courses: courses.get(id) ?? [],
         // R-BTN-4 (B-188): every claim the runner holds; `claim`, the oldest, for readers before it.

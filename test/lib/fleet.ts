@@ -6,9 +6,10 @@ import { makeKey, signedRequest, type TestKey } from './sshKeys';
 import { call as hostCall } from '#host';
 
 /** A signed request by `key`, with a runner secret when given; JSON back. */
-export async function signed(key: TestKey, path: string, o: { body?: unknown; secret?: string; method?: string } = {}) {
+export async function signed(key: TestKey, path: string, o: { body?: unknown; secret?: string; method?: string; client?: string } = {}) {
   const created = Math.floor((await withCore((c) => c.now())) / 1000);
-  const req = await signedRequest(key, ORIGIN + path, { created, method: o.method, body: o.body === undefined ? undefined : JSON.stringify(o.body), headers: o.secret ? { 'X-Runner-Secret': o.secret } : {} });
+  const req = await signedRequest(key, ORIGIN + path, { created, method: o.method, body: o.body === undefined ? undefined : JSON.stringify(o.body),
+    headers: { ...(o.secret ? { 'X-Runner-Secret': o.secret } : {}), ...(o.client ? { 'Baton-Client': o.client } : {}) } });
   const res = await hostCall(req);
   return { status: res.status, json: (await res.json()) as Record<string, any> };
 }

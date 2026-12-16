@@ -35,6 +35,9 @@ export interface RunnerRow {
   harness: string;
   kind: string;
   isolation: string;
+  client_version: string | null;
+  protocol_capabilities: string[];
+  missing_protocol: string[];
   capabilities: { capability: string; declared: string }[];
   granted: string[] | null;
   tags: string[];

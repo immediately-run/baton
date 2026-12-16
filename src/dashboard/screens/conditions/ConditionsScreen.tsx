@@ -89,6 +89,7 @@ function ConditionRow({ condition, repository }: { condition: Condition; reposit
           )) : null}
         </div>
         <UnrankedDetail condition={condition} repository={repository} />
+        {condition.type === 'baton.capability-missing' && condition.detail?.reason ? <p><Text value={condition.detail.reason} /></p> : null}
         <Restarts condition={condition} />
         {condition.waiting ? <WaitingTickets waiting={condition.waiting} repository={repository} />
           : condition.unblocks?.length ? <p>Waiting on its ticket: {condition.unblocks.map((id, i) => (

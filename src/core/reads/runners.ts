@@ -16,6 +16,7 @@
 // stored (`claim_legs.leg_log_dir`), which nothing writes yet (B-23).
 import { isLive } from '../runnerLiveness';
 import { runnerLatest } from '../runnerLatest';
+import { missingProtocolByRunner, protocolStatus, runnerRosterSql } from '../protocolDiagnostics';
 import { BatonError } from '../http';
 import { CLAIM_LEASE_END_SQL } from '../claims';
 import { transcriptUrl, type SessionLinkView } from '../links';
@@ -72,6 +73,9 @@ export type RunnerRow = {
   harness: string;
   kind: string;
   isolation: string;
+  client_version: string | null;
+  protocol_capabilities: string[];
+  missing_protocol: string[];
   /** The runner's own statement (R-BTN-174): each capability with the name it declared it by. */
   capabilities: { capability: string; declared: string }[];
   /** The grant's capabilities on this repository; null for a key no grant binds. */
@@ -94,7 +98,7 @@ export type RunnerRow = {
 type Raw = {
   id: number; hostname: string; session_name: string; harness: string; kind: string; isolation: string; lease_timeout_ms: number;
   last_seen_at: number; last_activity_at: number | null; reaped_at: number | null; profile_json: string | null;
-  credential_kind: string; created_by: string | null; granted: string | null;
+  credential_kind: string; client_version: string | null; granted: string | null;
 };
 
 const parsed = <T>(text: string | null | undefined, otherwise: T): T => {
@@ -117,15 +121,12 @@ function grouped<T extends { runner_id: number }>(rows: T[]): Map<number, T[]> {
 function rawRows(cx: ReadCtx, repo: string, only: number | null): Raw[] {
   return cx.sql<Raw>(
     `SELECT w.id, w.hostname, w.session_name, w.harness, w.kind, w.isolation, w.lease_timeout_ms,
-            w.last_seen_at, w.last_activity_at, w.reaped_at, w.profile_json,
-            k.kind AS credential_kind, k.created_by, g.capabilities AS granted
-     FROM runners w JOIN credentials k ON k.id = w.credential_id
+            w.last_seen_at, w.last_activity_at, w.reaped_at, w.profile_json, w.client_version,
+            c.kind AS credential_kind, g.capabilities AS granted
+     FROM runners w JOIN credentials c ON c.id = w.credential_id
      LEFT JOIN runner_grants g ON g.credential_id = w.credential_id AND g.repository_id = ? AND g.revoked_at IS NULL
-     WHERE k.revoked_at IS NULL AND (? IS NULL OR w.id = ?)
-       AND (g.credential_id IS NOT NULL
-         OR ((k.created_by IS NULL OR (k.created_by NOT LIKE 'owner:%' AND k.created_by NOT LIKE 'admin:%'))
-           AND EXISTS (SELECT 1 FROM runner_courses f WHERE f.runner_id = w.id AND f.repository_id = ?)))
-     ORDER BY w.hostname, w.session_name, w.id`, repo, only, only, repo);
+     WHERE c.revoked_at IS NULL AND (? IS NULL OR w.id = ?) AND ${runnerRosterSql('?')}
+     ORDER BY w.hostname, w.session_name, w.id`, repo, only, only, repo, repo);
 }
 
 /** A dashboard reader may inspect only a live runner visible in this repository. */
@@ -159,6 +160,13 @@ export function runnerRows(cx: ReadCtx, repo: string, sessionLink: SessionLinkVi
 
   const capabilities = grouped(of<{ runner_id: number; capability: string; declared: string }>(
     'SELECT runner_id, capability, declared FROM runner_capabilities WHERE runner_id IN (SELECT value FROM json_each(?)) ORDER BY capability', ids));
+  // Keep the last protocol declaration visible beside the build on historical cards, without
+  // loading their other capabilities or claim detail.
+  const historical = JSON.stringify(raw.filter((w) => w.reaped_at != null || now - w.last_seen_at > WINDOW_MAX_MS).map((w) => w.id));
+  const historicalProtocol = grouped(cx.sql<{ runner_id: number; capability: string }>(
+    `SELECT runner_id, capability FROM runner_capabilities WHERE runner_id IN (SELECT value FROM json_each(?))
+     AND capability GLOB 'runner:*:*.*'`, historical));
+  const missing = missingProtocolByRunner(cx.store, now, repo);
   const tags = grouped(of<{ runner_id: number; tag: string }>(
     'SELECT runner_id, tag FROM runner_tags WHERE runner_id IN (SELECT value FROM json_each(?)) ORDER BY tag', ids));
   const courses = grouped(of<{ runner_id: number; course: string; version: number; min_runner_version: number | null }>(
@@ -242,6 +250,8 @@ export function runnerRows(cx: ReadCtx, repo: string, sessionLink: SessionLinkVi
       alive: isLive(w, now),
       last_seen_at: w.last_seen_at, last_activity_at: w.last_activity_at, reaped_at: w.reaped_at,
       harness: w.harness, kind: w.kind, isolation: w.isolation,
+      client_version: w.client_version,
+      ...protocolStatus(capabilities.get(w.id) ?? historicalProtocol.get(w.id) ?? [], missing.get(w.id) ?? []),
       capabilities: (capabilities.get(w.id) ?? []).map(({ capability, declared }) => ({ capability, declared })),
       granted: w.granted == null ? null : parsed<string[]>(w.granted, []),
       tags: (tags.get(w.id) ?? []).map((x) => x.tag),

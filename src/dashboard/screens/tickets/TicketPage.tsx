@@ -170,7 +170,9 @@ function Why({ read, repository }: { read: Read<BlocksAnswer>; repository: strin
             empty="No block holds this ticket."
             columns={[
               { head: 'Kind', cell: (b) => <Text value={b.kind} />, rowHeader: true },
-              { head: 'On', cell: (b) => (b.kind === 'ticket' ? <TicketLink id={b.ref} repository={repository} /> : <Text mono value={b.ref} />) },
+              { head: 'On', cell: (b) => (b.kind === 'ticket' ? <TicketLink id={b.ref} repository={repository} /> : <>
+                <Text mono value={b.ref} />{b.kind === 'capability' && b.why ? <p><Text value={b.why} /></p> : null}
+              </>) },
               { head: 'Leg', cell: (b) => (b.leg ? <Text mono value={b.leg} /> : <span className="mut">every leg</span>) },
               { head: 'Since', cell: (b) => <RelTime at={b.since} /> },
               { head: 'Until', cell: (b) => (b.until != null ? <RelTime at={b.until} /> : dash) },
