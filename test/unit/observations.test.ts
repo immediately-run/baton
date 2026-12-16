@@ -20,7 +20,7 @@ describe('POST /v1/sync/observation (R-BTN-62)', () => {
   it('hands out the next number with the head; sync-busy while one is outstanding; void after ten minutes', async () => {
     // B-110: with Baton's own record for the station functions — the owner's answers, the legs' evidence.
     // B-183: and each live ticket's last accepted version (§4.3) — {} with no board yet.
-    const empty = { sha: null, bars: [], home: { forge: 'github', path: SYNC_REPO_PATH, webBase: `https://github.com/${SYNC_REPO_PATH}` }, code_repos: [], pushers: [], answers: [], legs: [], unconfirmed: [], versions: {}, signing_keys: [], require_signed_control: false, roster_source: 'repo-writers' };
+    const empty = { sha: null, bars: [], home: { forge: 'github', path: SYNC_REPO_PATH, webBase: `https://github.com/${SYNC_REPO_PATH}`, forge_repo_id: null }, code_repos: [], pushers: [], answers: [], legs: [], unconfirmed: [], versions: {}, signing_keys: [], require_signed_control: false, roster_source: 'repo-writers' };
     expect(await observe()).toEqual({ status: 200, json: { ...empty, observation: 1 } });
     const busy = await observe();
     expect([busy.status, busy.json.code]).toEqual([409, 'sync-busy']);

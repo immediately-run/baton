@@ -239,8 +239,9 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
       non-proposal starts, setting `requires` and the assignee — whether or not that member can push
       to the config repository; no act is narrowed for them.
     - **The sync posts it.** Baton holds no forge credential for reading membership, so the arena's sync,
-      which does, reads the list and posts it as an attestation, `std:roster@1`
-      (R-BTN-110, R-BTN-181). Each roster change is an event in the arena's
+      which does, reads the list for the arena's registered forge repository ID (R-BTN-138) and
+      posts it as an attestation, `std:roster@1` (R-BTN-110, R-BTN-181). If the ID is absent or
+      does not match, the sync posts the board without refreshing the roster. Each roster change is an event in the arena's
       history naming the credential that posted it and the accounts it added or dropped.
     - **Fresh, or nothing.** The latest roster counts for 24 hours. Every `course.start`, session
       claim and renewal is checked against it; an older roster raises `baton.roster-stale` on the

@@ -57,7 +57,7 @@ beforeEach(async () => {
 });
 
 describe('S-BTN-414 a session claim at the gates', () => {
-  it('S-BTN-321: a stale roster does not block owner-key claims or their renewal', async () => {
+  it('S-BTN-181: a stale roster does not block owner-key claims or their renewal', async () => {
     const roster = await keyCall(owner, '/v1/owner/docs/grants');
     expect(roster.json.roster.state).toBe('baton.roster-stale');
     const c = await claim(owner, 'docs:T-1');

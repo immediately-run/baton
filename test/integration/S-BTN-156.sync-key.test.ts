@@ -19,6 +19,7 @@ import { envAuth } from '../../src/runner/api';
 import { apiKeyCall, keyCall, makeApiKey, ORIGIN, rows, setAdminKeys, setClock, setHumanKeys, syncToken, withCore } from '../helpers';
 import { makeKey, sshsig } from '../lib/sshKeys';
 import { COOPERATIVE } from '../../src/core/policy';
+import { readRoster, ROSTER_STALE, ROSTER_TTL_MS } from '../../src/core/roster';
 import { githubFake } from '../githubFake';
 import { seedRetiredMirrorKey } from '../lib/retiredMirrorFixture';
 
@@ -130,6 +131,44 @@ function firstSignedCall(key: string): Promise<{ status: number; json: Record<st
 }
 
 describe('S-BTN-156 a board posted by a sync key', () => {
+  it('S-BTN-181: a real sync publishes only from the registered forge repository', async () => {
+    const admin = await makeKey('ssh-ed25519', 'admin');
+    await setAdminKeys(admin);
+    expect(await keyCall(admin, '/v1/admin/repositories', { id: 'docs', forge_repo_id: '13' })).toMatchObject({ status: 200 });
+    const key = keyPair(scratch, 'roster-sync');
+    await addSyncKey(key.publicKey, 'docs');
+    const log: string[] = [];
+    const sync = () => onLaptop(key.file, (transport, args) => syncMain({ ...args, transport, log: (line) => log.push(line) }));
+    const roster = () => rows("SELECT json_extract(value_json, '$.members') AS members, at FROM roster_attestations WHERE repository_id = 'docs'");
+    let repoId = 13;
+    let userId = 42;
+    const forge = vi.fn(async (url: string) => {
+      const { pathname } = new URL(url);
+      if (pathname === `/repos/${SLUG}`) return Response.json({ id: repoId, owner: { id: 7, login: 'immediately-run' } });
+      if (pathname === `/repos/${SLUG}/collaborators`) return Response.json([{ id: userId, permissions: { push: true } }]);
+      throw new Error('unexpected forge read');
+    });
+    vi.stubEnv('GITHUB_TOKEN', 'fixture');
+    vi.stubGlobals('fetch', forge);
+    try {
+      expect(await sync()).toBe(0);
+      expect(await roster()).toEqual([{ members: '["42"]', at: T0 }]);
+      await later();
+      repoId = 91;
+      userId = 99;
+      forge.mockClear();
+      expect(await sync()).toBe(0);
+      expect(log.join('\n')).toContain('posting the board without a roster refresh');
+      expect(forge.mock.calls.map(([url]) => url)).toEqual([`https://api.github.com/repos/${SLUG}`]);
+      expect(await roster()).toEqual([{ members: '["42"]', at: T0 }]);
+      await setClock(T0 + ROSTER_TTL_MS);
+      await withCore((c) => { expect(readRoster(c, 'docs')).toEqual({ state: ROSTER_STALE }); });
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('an owner adds a key that posts a board, then revokes it with confirmation', async () => {
     const admin = await makeKey('ssh-ed25519', 'admin');
     const owner = await makeKey('ssh-ed25519', 'owner');

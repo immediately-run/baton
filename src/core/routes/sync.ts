@@ -78,7 +78,7 @@ export async function syncRoute(core: SyncCore, req: Request, url: URL): Promise
       const expectsEvidence = record.unconfirmed.length > 0;
       if (expectsEvidence) core.observations.expectEvidence(repo, observation.observation);
       const home = core.registry.get(repo)!;
-      return json({ ...observation, home: forgeCoordinates(home),
+      return json({ ...observation, home: { ...forgeCoordinates(home), forge_repo_id: home.forge_repo_id },
         ...(kind !== 'runner' && home.forge !== 'git' ? { roster_source: rosterSource(core.store, repo) } : {}),
         ...(request?.outside_work === true ? outsideWorkRecord(core, repo, observation.sha) : {}), bars: core.admin.bars([repo], core.now(), true).map(({ repository_id: _r, ...b }) => b), code_repos: codeReposOf(core.store, repo), pushers: pushersOf(core.store, repo), ...record, ...(expectsEvidence ? { required_features: [SYNC_EVIDENCE] } : {}), ...ticketObservation(core, repo), signing_keys: await core.admin.signingKeys(repo), require_signed_control: !!core.sql<{ flag: number }>('SELECT require_signed_control AS flag FROM repositories WHERE id = ?', repo)[0]?.flag });
     }
