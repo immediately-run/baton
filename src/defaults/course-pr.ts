@@ -15,6 +15,7 @@ import { DEFAULT_CI, contentHeads, defaultRedWait, gateOfBranch, unchangedPrepar
 import { blockingCount, FIX_START, FIX_START_SCHEMA, fixQuestionDecision, recordedQuestion, reviewQuestionDecision } from './review-question';
 import { DEPENDENCY_OUTPUT, HEAD_QUESTION_SCHEMA, OWNER_QUESTION_SCHEMA, REVIEW_QUESTION_SCHEMA, TICKET_DEPENDENCY_SCHEMA } from '../core/decisionTypes';
 import type { ReviewQuestion } from '../core/validate';
+import { RUN_TESTS_HOST_CEILING_MS } from './ticket-state';
 import { HOST_FLAKY_SCHEMA } from './host-flaky';
 
 /** One PR as the fact adapter records it (R-BTN-96): GitHub's shape, GitLab's and Gitea's
@@ -115,8 +116,16 @@ export const DECIDE_LEG = {
 // B-429 (R-BTN-121): the type create-pr's legs need. B-551: `repo init` seeds it into the arena's
 // `.baton/baton.json`; until B-551's second stage, the course file declares it too, unchanged.
 export const CREATE_PR_CAPABILITY_TYPES = {
+  landing: { description: 'the arena whose default branch a merge leg writes', values: '^(_home|[a-z0-9][a-z0-9-]{0,63})$' },
   inference: { description: "a class of model a leg's agent needs; the runner's executor resolves it to a model", values: '^[a-z][a-z0-9-]{0,31}$', from: 'executor' },
 } as const;
+
+// The sync substitutes Baton's arena id in the shared graph before it posts it.
+export const LANDING_HOME = 'landing:_home';
+export const LANDING_ATTEMPTS = 3;
+// Each attempt can install and run tests at the host ceiling; allow the agent its own
+// five hours and an extra hour for git, forge reads and closing.
+const MERGE_DEADLINE_S = (2 * LANDING_ATTEMPTS + 1) * RUN_TESTS_HOST_CEILING_MS / 1000 + 3600;
 
 export const CREATE_PR_COURSE = /* @__PURE__ */ withProtocolNeeds('create-pr', {
   start: 'filed',
@@ -138,7 +147,7 @@ export const CREATE_PR_COURSE = /* @__PURE__ */ withProtocolNeeds('create-pr', {
   },
   legs: {
     implement: { from: ['filed'], to: ['pr-open', 'delivered'], max_duration: CREATE_PR_ASK_DEADLINE_S, sessions: 'allow', requires: { capabilities: ['inference:codegen-implement'] }, label: 'Implement it and open the PR, or find it delivered', suspend_output: { name: DEPENDENCY_OUTPUT, schema: TICKET_DEPENDENCY_SCHEMA } },
-    'run-tests': { requires: { capabilities: [] }, version: 1, from: ['pr-open', 'reviewed', 'adjudicated'], to: ['pr-open', 'reviewed', 'adjudicated', 'merged'], drawn_as: 'check', max_runs: 30, inputs: DECIDE_INPUT, outputs: {
+    'run-tests': { requires: { capabilities: [] }, version: 1, from: ['pr-open'], to: ['pr-open', 'merged'], drawn_as: 'check', max_runs: 30, inputs: DECIDE_INPUT, outputs: {
       'gate-question': { schema: HEAD_QUESTION_SCHEMA, required: false },
       'gate-unavailable': { schema: OWNER_QUESTION_SCHEMA, required: false },
       'host-flaky': { schema: HOST_FLAKY_SCHEMA, required: false },
@@ -152,16 +161,16 @@ export const CREATE_PR_COURSE = /* @__PURE__ */ withProtocolNeeds('create-pr', {
     'review-resolution': { from: ['fixed'], to: 'reviewed', max_runs: 30, autonomous: true, requires: { capabilities: ['inference:review'] }, label: 'Review the merge conflict resolution' },
     fix: { from: ['reviewed', 'pr-open', 'fixed', 'adjudicated'], to: ['fixed', 'merged'], max_runs: 30, max_duration: CREATE_PR_ASK_DEADLINE_S, sessions: 'allow', needs_person: 'decide', inputs: DECIDE_REVIEW_INPUT, requires: { capabilities: ['inference:codegen-implement'] }, label: 'Fix or answer the findings' },
     adjudicate: { from: ['reviewed', 'fixed'], to: 'adjudicated', autonomous: true, label: 'The owner answers the last round' },
-    merge: { version: 1, from: ['reviewed', 'adjudicated'], to: ['reviewed', 'adjudicated', 'merged'], max_runs: 30, inputs: DECIDE_INPUT, outputs: { 'merge-question': { schema: OWNER_QUESTION_SCHEMA, required: false } }, autonomous: true, requires: { capabilities: ['inference:codegen-implement'] }, label: 'Merge and close the ticket' },
+    merge: { version: 1, max_duration: MERGE_DEADLINE_S, from: ['reviewed', 'adjudicated'], to: ['reviewed', 'adjudicated', 'merged'], max_runs: 30, inputs: DECIDE_INPUT, outputs: { 'merge-question': { schema: OWNER_QUESTION_SCHEMA, required: false } }, autonomous: true, requires: { capabilities: ['inference:codegen-implement', LANDING_HOME] }, label: 'Merge and close the ticket' },
     decide: DECIDE_LEG,
     // B-257: the person's confirmation — no runner is offered it (R-BTN-116); its options are
     // its outcomes, `confirmed` and `filed`.
     confirm: { from: ['delivered'], to: ['confirmed', 'filed'], kind: 'person', asks: 'owner', answer_source: 'person', max_runs: 3, label: 'A person confirms it was already delivered' },
     'opened-by-hand': { from: ['filed'], to: 'pr-open', arrives: { fact: 'pr-opened', next: 'run-tests' } },
-    'reviewed-by-hand': { from: ['pr-open', 'fixed', 'reviewed'], to: 'reviewed', max_runs: 3, arrives: { fact: 'pr-verdict', next: { approve: 'run-tests', changes: 'fix' } } },
+    'reviewed-by-hand': { from: ['pr-open', 'fixed', 'reviewed'], to: 'reviewed', max_runs: 3, arrives: { fact: 'pr-verdict', next: { approve: 'merge', changes: 'fix' } } },
     'fixed-by-hand': { from: ['pr-open', 'reviewed', 'fixed'], to: 'fixed', max_runs: 3, arrives: { fact: 'pr-pushed', next: 'review' } },
     'merged-by-hand': { from: ['filed', 'pr-open', 'fixed', 'reviewed', 'adjudicated'], to: 'merged', arrives: { fact: 'pr-merged' } },
-    reconcile: { from: ['filed', 'pr-open', 'fixed', 'reviewed', 'adjudicated'], max_runs: 3, reconciles: { to: { 'pr-open': 'run-tests', fixed: 'review', reviewed: 'run-tests', merged: null, delivered: 'confirm' } } },
+    reconcile: { from: ['filed', 'pr-open', 'fixed', 'reviewed', 'adjudicated'], max_runs: 3, reconciles: { to: { 'pr-open': 'run-tests', fixed: 'review', reviewed: 'merge', merged: null, delivered: 'confirm' } } },
   },
 });
 
@@ -225,6 +234,11 @@ export const REVIEW_PR_COURSE = {
  * behaviour: after its last fix, merge waits on the owner. */
 export interface PrGraph {
   legs?: Record<string, { max_runs?: number; [key: string]: unknown } | undefined>;
+}
+
+export function gateInMerge(graph: PrGraph): boolean {
+  const from = graph.legs?.['run-tests']?.from;
+  return Array.isArray(from) && from.length === 1 && from[0] === 'pr-open' && !!graph.legs?.merge;
 }
 
 const VERDICT = /^<!--\s*baton:verdict\s+(approve|changes)\s*-->/;
@@ -522,6 +536,7 @@ function adjudicationOf(fact: PrFact): 'merge' | 'owner' | null {
  *  `Claims.syncRecord`): the owner's answers to the decisions the sync posted, and the legs
  *  claims finished with an evidence pointer — what a marker in git is judged against. */
 export interface BatonRecord {
+  repository?: string;
   home?: ForgeRegistration;
   outside?: import('./outside-work').OutsideRecord;
   /** Each answer's time is Baton's clock, so a granted fix can be joined to its answer. */
@@ -696,8 +711,9 @@ function placeOf(fact: PrFact, graph: PrGraph, bounds: PrBounds = boundsOf(graph
   // `reviewed`, as before.
   const spent = (input.reviewRuns ?? rounds) >= bounds.rounds;
   const fixed = last === 'fixed' || replacementAtReviewed;
+  const seated = gateInMerge(graph);
   const afterGate = fixed && path.slice(path.findLastIndex((step) => isReviewRound(step.leg)) + 1)
-    .some((step) => step.leg === 'run-tests' && (step.reached === 'reviewed' || step.reached === 'adjudicated'));
+    .some((step) => (step.leg === 'run-tests' || step.leg === 'merge') && (step.reached === 'reviewed' || step.reached === 'adjudicated'));
   const decision = roundsDecision(rounds, input.url ?? fact.url ?? null, afterGate);
   const answer = bounds.gate ? input.answers.get(decision.id) : undefined;
   const reReview = last === 'fixed' && input.pendingConflictReview && graph.legs?.['review-resolution'] != null;
@@ -737,10 +753,10 @@ function placeOf(fact: PrFact, graph: PrGraph, bounds: PrBounds = boundsOf(graph
   if (bounds.gate && (accepted || adjudication === 'merge' || (adjudication === null && approved))) {
     const rest = accepted || adjudication ? 'adjudicated' : 'reviewed';
     const gate = input.mergeGate ?? input.gate;
-    if (gate === 'open') return at(rest, path, [{ leg: 'run-tests', state: 'ready', waiting_on: null }]);
+    if (gate === 'open' && !seated) return at(rest, path, [{ leg: 'run-tests', state: 'ready', waiting_on: null }]);
     if (gate === 'red') return at(rest, path, [{ leg: bounds.back, state: 'ready', waiting_on: null }]);
-    if (gate === 'ci') return at(rest, path, [{ leg: 'merge', state: 'waiting', waiting_on: 'ci' }]);
-    if (accepted) return at(rest, path, [{ leg: 'merge', state: 'ready', waiting_on: null }]);
+    if (gate === 'ci' || (seated && !checksDone(fact))) return at(rest, path, [{ leg: 'merge', state: 'waiting', waiting_on: 'ci' }]);
+    if (accepted || seated) return at(rest, path, [{ leg: 'merge', state: 'ready', waiting_on: null }]);
   }
   // Adjudicated: merge, ready — or waiting on the owner when the answer parked it (the owner took
   // the change over by hand).
@@ -900,6 +916,7 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
   const markers: StationsResult['markers'] = [];
   const bounds = boundsOf(graph);
   const record = ctx.baton?.legs ?? [];
+  const seated = gateInMerge(graph);
   const stationQuestions = new Map((ctx.baton?.station_questions ?? []).map((q) => [q.ticket, q]));
   const verdictByUrl = new Map<string, PrFact['reviews'][number]>();
   if (bounds.gate) for (const f of ctx.facts) for (const v of f.reviews) {
@@ -925,7 +942,7 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     if (bounds.gate && graph.legs?.decide && recorded?.path?.at(-1)?.leg === 'decide') {
       const next = recorded.station === 'reviewed' ? 'fix'
         : !mine.length && recorded.station === 'fixed' ? 'review'
-          : !mine.length && recorded.station === 'adjudicated' ? 'run-tests' : null;
+          : !mine.length && recorded.station === 'adjudicated' ? (seated ? 'merge' : 'run-tests') : null;
       if (next && graph.legs[next]) {
         // B-427: no decide answer queues a merge directly. At adjudicated with PRs, the
         // placement below runs the pre-merge gate, or waits on or fixes a sibling's CI
@@ -1042,9 +1059,12 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
       && (r.reached === 'reviewed' || r.reached === 'adjudicated')).map((r) => r.evidence));
     const pr = home[0];
     const head = pr?.commits?.at(-1)?.sha;
-    const mergeGate = combine(!pr ? 'green' : !head || ((pr.headSha ?? pr.headOid) && (pr.headSha ?? pr.headOid) !== head) ? 'open'
+    const oldMergeGate = combine(!pr ? 'green' : !head || ((pr.headSha ?? pr.headOid) && (pr.headSha ?? pr.headOid) !== head) ? 'open'
       : gateOfBranch(pr.commits!, counted.get(pr)!, ctx.defaultHead, preparations.get(pr)!,
         (m) => mergeRuns.has(m.sha) && (m.tests === 'red' || m.sha === head)));
+    // A previous green marker never authorizes a seated landing. Only a counted red
+    // can route to fix, including when a sync follows the completed merge self-loop.
+    const mergeGate = seated ? (oldMergeGate === 'red' ? 'red' : ci === 'running' ? 'ci' : 'open') : oldMergeGate;
     const outsideVerdict = position?.station === 'reviewed'
       && ['reviewed-by-hand', 'reconcile'].includes(position.path.findLast((s) => s.leg !== 'run-tests')?.leg ?? '')
       ? verdictsOf(fact).at(-1) : undefined;
@@ -1059,7 +1079,8 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     const waiting = home.length === 1 && home[0].commits && defaultRedWait(home[0].commits, counted.get(home[0])!, journal);
     // A reproduced home failure never excuses a red check on a sibling PR.
     // B-427: no gate runs at `fixed`; a fix goes on to its CI-waited review.
-    if (waiting && ci !== 'red' && fact.state === 'open' && !questionPlacement && (position ?? placed).station !== 'fixed') {
+    if (waiting && ci !== 'red' && fact.state === 'open' && !questionPlacement && (position ?? placed).station !== 'fixed'
+      && (!seated || (position ?? placed).station === 'pr-open')) {
       const { station, path } = position ?? placed;
       const ready = !waiting.unchanged || (ctx.defaultHead != null && waiting.marker.base !== ctx.defaultHead
         && ctx.defaultChecks != null && siblingCiOf([{ checks: ctx.defaultChecks }]) === 'green');

@@ -46,7 +46,7 @@ rest of this page describes them as the spec does.
 | `gt sling` (push work to an agent) | Pull: a worker asks for recommendations and claims one (R-BTN-98) | Baton advises an order; it assigns nothing. |
 | Polecat (a worker agent; persistent identity, ephemeral sessions) | A worker running `baton run`; each leg a child session (§6.13, R-BTN-106) | Identity is the machine's key and session name (R-BTN-13). |
 | Hook, and the propulsion principle (work on your hook is yours to run) | A claim: a fenced lease on one ticket (R-BTN-6, R-BTN-7) | A lapsed lease is reaped and fenced, so a stale worker's push is refused. |
-| Refinery (a batching, bisecting merge queue) | The `pr` course's `merge` leg | Baton leaves merge queues to the forge (GitHub's merge queue, for example). |
+| Refinery (a batching, bisecting merge queue) | The `create-pr` course's `merge` seat | Landings can take turns while testing and writing the default branch. Batching, speculation and bisection stay with the forge. |
 | Witness (watches workers, nudges, triggers hand-offs) | Heartbeats, lease timeouts, fenced reaps; **Running**'s stalled flag (§14); the runner's context refresh (R-BTN-123) | Baton detects and reaps, and refreshes a filling context under the same claim; it does not nudge a live agent. |
 | Deacon, Dogs, Boot (the watchdog chain) | The Durable Object's alarm (§3) | Server-side, not agents. |
 | Crew (a person's own clone) | Anyone pushing to git; a `human-operator` worker (R-BTN-58) | |

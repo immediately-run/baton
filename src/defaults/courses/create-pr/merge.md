@@ -20,11 +20,12 @@ the PR's change is on the default branch and the ticket is closed.
 
 ## Before merging
 
-The stub owns the landing for a single open config-repository PR. It requires a green pre-merge
-record for the live head and default branch. Check that the home PR is eligible under the
+The stub owns the landing for a single open config-repository PR. It tests the exact candidate
+within this claim’s landing turn before it starts you. Red or conflict queues `fix`. Check that the home PR is eligible under the
 repository's merge rules. After handling follow-ups and sibling PRs, print `ready-to-land` as the
 last line only if it is eligible. The stub then verifies the candidate tree and fast-forwards
-the tested default tip to that candidate. It refuses a stale or rejected write.
+the tested default tip to that candidate. When a moved default tip refuses the write, the stub
+can rebuild and test again in the same claim, at most twice, without changing the approved PR head.
 The first-review test waiver does not cover merge. Never merge or push a config-repository PR
 from this agent. Other repositories still use their own CI.
 
@@ -32,8 +33,8 @@ from this agent. Other repositories still use their own CI.
   check still running is not a pass; wait for it, or stop and say so.
 - No blocking finding is open on the PR.
 - Recheck approval on the exact head that will merge. For sibling merges, use the forge's expected head check. If
-  either of the tested refs moved or a conflict appeared after the gate, stop; do not change the
-  PR branch in this leg.
+  the approved PR head moved, stop; do not change the PR branch in this leg. The stub handles
+  moves of the default tip.
 
 ## Merge
 

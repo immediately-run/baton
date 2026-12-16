@@ -4,7 +4,7 @@
 // review with and without a verdict line, one identity authoring and reviewing — and the
 // three-fix limit. Pure and host-neutral.
 import { describe, it, expect } from 'vitest';
-import { CREATE_PR_CAPABILITY_TYPES, CREATE_PR_COURSE, REVIEW_PR_COURSE, branchMatches, matchPatterns, prRefs, stationsPr, stationsReviewPr, ticketOwns, type BatonRecord, type PrFact } from '../../src/defaults/course-pr';
+import { CREATE_PR_CAPABILITY_TYPES, CREATE_PR_COURSE, LANDING_HOME, REVIEW_PR_COURSE, branchMatches, matchPatterns, prRefs, stationsPr, stationsReviewPr, ticketOwns, type BatonRecord, type PrFact } from '../../src/defaults/course-pr';
 import type { BranchCommit, RecordedLeg } from '../../src/defaults/pr-markers';
 import { parseCapabilityTypes } from '../../src/core/capabilityTypes';
 import { validateCourse } from '../../src/core/course';
@@ -135,7 +135,7 @@ it('S-BTN-64: the shipped course leaves models to the executor, and its agent le
   const needs = Object.fromEntries(Object.entries(legNeedsOf(CREATE_PR_COURSE))
     .map(([leg, capabilities]) => [leg, capabilities.filter((cap) => !cap.startsWith('runner:'))]));
   expect(Object.fromEntries(Object.entries(needs).filter(([, n]) => n.length))).toEqual({
-    implement: ['inference:codegen-implement'], fix: ['inference:codegen-implement'], merge: ['inference:codegen-implement'],
+    implement: ['inference:codegen-implement'], fix: ['inference:codegen-implement'], merge: ['inference:codegen-implement', LANDING_HOME],
     review: ['inference:review'], 'review-resolution': ['inference:review'],
   });
 });
@@ -376,7 +376,7 @@ describe('create-pr: the run-tests gate (B-110)', () => {
     const reviews = [1000, 3000, 4500].map((offset) => ({ author: 'r', state: 'CHANGES_REQUESTED' as const, submittedAt: T0 + offset }));
     const answers = [{ ticket: 'A', decision: 'review-rounds-3', answer: 'merge', answered_at: T0 + 5500 }];
     const before = place(commits, [], { reviews }, answers);
-    expect(before).toMatchObject({ station: 'adjudicated', next_leg: 'run-tests' });
+    expect(before).toMatchObject({ station: 'adjudicated', next_leg: 'merge' });
     const retested = [...commits, marker(4, T0 + 5000, 3, tests)];
     const record = [{ ...recorded(4), reached: 'adjudicated' }];
     const after = place(retested, record, { reviews }, answers);
@@ -400,14 +400,14 @@ describe('create-pr: the run-tests gate (B-110)', () => {
     });
   });
 
-  it('S-BTN-439: a recorded decide accept requires a pre-merge gate', () => {
+  it('S-BTN-448: a recorded decide accept queues the gated merge directly', () => {
     const accepted = [{ leg: 'implement', reached: 'pr-open' }, { leg: 'review', reached: 'reviewed' }, { leg: 'decide', reached: 'adjudicated' }];
     const placeAccepted = (commits: BranchCommit[], legs: RecordedLeg[], path = accepted) => stationsPr({
       tickets: [ticket('A')], facts: [pr({ number: 1, commits })], closed: new Set(), graph,
       baton: { legs, outside: { sha: null, observed_at: T0, head_accepted_at: null, runner_pushers: null,
         positions: { A: { station: 'adjudicated', changed_at: T0, path } }, verdict_refs: {}, claim_prs: {}, claim_shas: {}, merge_refs: {} } },
     }).stations.A;
-    expect(placeAccepted(head, [])).toMatchObject({ station: 'adjudicated', next_leg: 'run-tests' });
+    expect(placeAccepted(head, [])).toMatchObject({ station: 'adjudicated', next_leg: 'merge' });
     const tested = [...accepted, { leg: 'run-tests', reached: 'adjudicated' }];
     const record = [{ ...recorded(2), reached: 'adjudicated' }];
     expect(placeAccepted([...head, marker(2, T0, 1, 'green')], record, tested)).toMatchObject({ next_leg: 'merge' });
@@ -446,7 +446,7 @@ describe('create-pr: the run-tests gate (B-110)', () => {
   });
 
   it('S-BTN-439: gate and fix have thirty runs, without adding review rounds', () => {
-    expect(graph.legs['run-tests'].from).toEqual(['pr-open', 'reviewed', 'adjudicated']);
+    expect(graph.legs['run-tests'].from).toEqual(['pr-open']);
     expect(graph.legs.review.from).toContain('fixed');
     expect(graph.legs['run-tests'].max_runs).toBe(30);
     expect(graph.legs.fix.max_runs).toBe(30);
@@ -567,7 +567,7 @@ describe('create-pr: three rounds, then the owner', () => {
 
   it('the owner answers through Baton: merge → gate pending; owner → parked; round → a fourth review round', () => {
     expect(place(three, {}, answer('review-rounds-3', 'merge'))).toMatchObject({
-      station: 'adjudicated', next_leg: 'run-tests', next: [{ leg: 'run-tests', state: 'ready', waiting_on: null }],
+      station: 'adjudicated', next_leg: 'merge', next: [{ leg: 'merge', state: 'ready', waiting_on: null }],
     });
     expect(place(three, {}, answer('review-rounds-3', 'owner'))).toMatchObject({
       station: 'adjudicated', next: [{ leg: 'merge', state: 'waiting', waiting_on: 'owner' }],

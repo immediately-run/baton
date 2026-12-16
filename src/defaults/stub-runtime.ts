@@ -18,7 +18,7 @@ import { gitBuffer } from './git.mjs';
 import { readOnlyWorkspace } from './read-only-workspace';
 import { splitWords } from './agent-words';
 import { lastLine, requireAnswer } from './answer';
-import { DEFAULT_BRANCH_PATTERN, branchMatches, isReviewRound, matchPatterns } from './course-pr';
+import { DEFAULT_BRANCH_PATTERN, LANDING_ATTEMPTS, gateInMerge, branchMatches, isReviewRound, matchPatterns } from './course-pr';
 import { COMMENTING_LEGS, PR_URL, prClose, testsClose, type CloseCtx } from './pr-close';
 import { dependencyGitState, deliveredDetail, findDelivered, liveSiblingCi, mappedHomePr, MultipleHomePrs, readyDrafts, reconcileAnswer, redSiblingPushCheck, ticketPrRefs, ticketRepositories, verifyDelivered, verifyNoDependencyWork, verifyPrOpen, verifyPrsMerged, type PrExec } from './pr-verify';
 import { positionOf, type AgentLeg, type StubConfig } from './stub-config';
@@ -27,7 +27,7 @@ import { rerunFile, timeoutFiles } from './test-rerun';
 import type { HostFlaky } from './host-flaky';
 import { effectiveCourseSettings, splitCourseFile, type BatonJson, type CourseSettings } from './repo-source';
 import { remoteSlug } from './remote-slug';
-import { fetchDefault, fetchPrHead, landTestedCandidate, mergeDefault, prepareFix } from './pr-merge-candidate';
+import { fetchDefault, fetchPrHead, LandingBaseMoved, landTestedCandidate, mergeDefault, prepareFix } from './pr-merge-candidate';
 import { commitsOf, markerOf, unchangedPreparations, trailersOf } from './pr-markers';
 import { WAIVE_TESTS } from './course-pr';
 import { parseFrontmatter } from './tickets-markdown';
@@ -77,7 +77,7 @@ function recordedGate(ctx: LegCtx) {
     for (const leg of [...attempt.legs].reverse()) {
       if (leg.outcome !== 'finished') continue;
       if (leg.leg === 'review' || leg.leg === 'review-resolution' || leg.leg === 'adjudicate' || leg.leg === 'fix') return;
-      if (leg.leg === 'run-tests') return leg;
+      if (leg.leg === 'run-tests' || leg.leg === 'merge') return leg;
     }
   }
 }
@@ -111,7 +111,7 @@ function recordedRed(ctx: LegCtx, head: string): { marker: string; tree: string;
   const earlier = (ctx.previous_attempts ?? []).reduce((n, attempt) => n + attempt.legs.length, 0);
   for (const leg of [...(ctx.pinnedSnapshot?.path ?? []).slice(earlier)].reverse()) {
     if (since(leg.leg)) return undefined;
-    if (leg.leg === 'run-tests') return redOf(leg);
+    if (leg.leg === 'run-tests' || leg.leg === 'merge') return redOf(leg);
   }
   const gate = recordedGate(ctx);
   return gate ? redOf(gate) : undefined;
@@ -356,7 +356,11 @@ export function makeLeg({ course, leg, reads, spec, overridePath, shipped }: Stu
       // B-364: a fix that found every PR merged, and B-363: an implement that declared a need and
       // went back to filed, have no closing marker either. Neither does a dependency verdict.
       if (result?.next === 'decide' && (leg === 'run-tests' || leg === 'merge')) return null;
-      if (course === 'create-pr' && leg === 'merge' && 'tests' in result && result.tests === 'waived') return null;
+      if (course === 'create-pr' && leg === 'merge') {
+        if ('tests' in result && result.tests === 'red') return testsClose({ ...ctx, default_branch: defaultBranch(ctx) }, result);
+        if ('landing' in result && typeof result.landing === 'string') return result.landing;
+        if ('tests' in result && result.tests === 'waived') return null;
+      }
       if (spec.reconcile || (course === 'create-pr' && leg === 'fix' && result.reached === 'merged')) return null;
       // The create-pr adjudication is an owner answer already recorded by Baton.
       if (course === 'create-pr' && leg === 'adjudicate') return null;
@@ -372,12 +376,13 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   const heading = `baton: ${course}/${leg} ticket ${ctx.item.id}: `;
   const sha = ctx.pinnedSnapshot?.sha;
   if (typeof sha !== 'string' || sha === '') throw new LegError('error.spec', 'the leg has no snapshot to read .baton/baton.json at');
+  const seated = course === 'create-pr' && (ctx.sourced === true || gateInMerge(readGateGraph(ctx, course, sha)));
   if (course === 'create-pr' && leg === 'adjudicate') {
     const round = (id: string) => Number(/^review-rounds-(\d+)$/.exec(id)?.[1] ?? 0);
     const latest = ctx.decision_answers?.filter((a) => round(a.decision) > 0)
       .sort((a, b) => round(b.decision) - round(a.decision))[0];
     if (latest?.answer !== 'merge') throw new LegError('error.blocked', 'the owner has not answered merge');
-    return { reached: 'adjudicated', next: 'run-tests', suspend: true };
+    return { reached: 'adjudicated', next: seated ? 'merge' : 'run-tests', suspend: true };
   }
   if (ctx.readOnly && (!readsOnly || !ctx.reviewStore)) throw new LegError('error.spec', 'reads_only requires a compatible runner and non-writing stub (R-BTN-183)');
   // S-BTN-222 (B-325): an open harness question can be silent and the stub cannot tell
@@ -396,7 +401,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   const repositories = ticketRepositories(ticketText, settings.repos);
   const fix = course === 'create-pr' && leg === 'fix';
   const merge = course === 'create-pr' && leg === 'merge';
-  if (fix) {
+  if (fix || (merge && seated)) {
     const merged = await alreadyMerged(ctx, entry, repositories, ticketText);
     if (merged) return merged;
   }
@@ -537,9 +542,22 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       }
     }
   }
-  let homeLanding: { branch: string; baseBranch: string; gate: ReturnType<typeof requireGreenGate> } | undefined;
+  type Landing = ReturnType<typeof requireGreenGate> & { commit?: string };
+  let homeLanding: { branch: string; baseBranch: string; gate: Landing } | undefined;
+  const prAsk = gateAsk(ctx, entry, repositories, ticketText);
+  const script = seated && merge ? gateScript(ctx, course, shipped, sha) : '';
+  const testForLanding = async (selected: NonNullable<Awaited<ReturnType<typeof mappedHomePr>>>) => {
+    const candidate = await checkCandidate(ctx, selected, sha, script, { landing: true });
+    if (candidate.verdict.tests === 'red') {
+      return { red: { reached: ctx.station, next: 'fix', suspend: true, finished_self_loop: true,
+        ...(candidate.candidateTree === 'conflict' ? { detail: `${PREFLIGHT_CONFLICT} ${candidate.verdict.tail}` } : {}),
+        ...candidateMarker(ctx, selected.branch, candidate, script) } };
+    }
+    return { gate: { base: candidate.base, head: candidate.tested, tested: candidate.tested,
+      tree: candidate.candidateTree, commit: candidate.candidateCommit } };
+  };
   if (merge && (ctx.station === 'reviewed' || ctx.station === 'adjudicated')) {
-    const selected = await mappedHomePr(gateAsk(ctx, entry, repositories, ticketText), legRun).catch((error: unknown) => {
+    const selected = await mappedHomePr(prAsk, legRun).catch((error: unknown) => {
       if (ctx.hasDecisionLeg !== false && error instanceof MultipleHomePrs) return error;
       throw error;
     });
@@ -551,12 +569,22 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       if (selected.base !== baseBranch || await selected.defaultBranch() !== baseBranch || selected.branch === baseBranch) {
         throw new LegError('error.blocked', 'refusing to merge: the home PR does not target the default branch');
       }
-      const gate = requireGreenGate(ctx, selected.branch, selected.oid);
-      if (selected.ready || await selected.ci() !== 'green' || await liveSiblingCi(gateAsk(ctx, entry, repositories, ticketText), legRun) !== 'green') {
+      if ((!seated && selected.ready) || await selected.ci() !== 'green' || await liveSiblingCi(prAsk, legRun) !== 'green') {
         throw new LegError('error.transient', 'refusing to merge: the PRs must be ready and their live checks green');
       }
+      const tested = seated ? await testForLanding(selected) : { gate: requireGreenGate(ctx, selected.branch, selected.oid) };
+      if (!tested.gate) return tested.red;
+      const gate = tested.gate;
+      if (seated) await readyDrafts(prAsk, legRun, { verify: () => { fetchPrHead(ctx.workdir, selected.branch, gate.head); }, ready: selected.ready });
       homeLanding = { branch: selected.branch, baseBranch, gate };
       text = `${text ?? ''}\n\nThe stub owns the home write for ${selected.branch} at ${gate.head}. Do not merge or push in the home repository. Check the home PR against the repository's merge rules, handle follow-ups and merge eligible sibling PRs. If the home PR is eligible to land, print ready-to-land as your last line. Otherwise, describe the reason and do not print ready-to-land.\n`;
+    } else if (seated && (selected === undefined && matchingHeads(ctx, entry).length > 0 || !otherRepos.length)) {
+      throw new LegError('error.blocked', 'refusing to merge: cannot map the home PR to a forge for a tested landing');
+    } else if (seated) {
+      if (await liveSiblingCi(prAsk, legRun) !== 'green') {
+        throw new LegError('error.transient', 'refusing to merge: the sibling PRs must have green live checks');
+      }
+      await readyDrafts(prAsk, legRun);
     }
   }
   // B-311: the reconcile agent reads the claim's context after its instructions, as references.
@@ -907,17 +935,32 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       const concluded = conclusion ? { conclusion } : {};
       // The forge read before the position (R-BTN-131): `pr` an open PR (B-81), `merged` every PR
       // of the ticket merged and none open — the merge agent's exit 0 is not a merge.
+      let landing: string | undefined;
       if (verify === 'merged') {
         if (homeLanding) {
           if (conclusion || lastLine(out) !== 'ready-to-land') throw new LegError('error.blocked', 'the merge agent did not clear the home PR for landing');
-          const { branch, baseBranch, gate } = homeLanding;
-          const current = await mappedHomePr(gateAsk(ctx, entry, repositories, ticketText), legRun);
-          if (!current || current.branch !== branch || current.oid !== gate.head || current.base !== baseBranch
-            || await current.defaultBranch() !== baseBranch || current.ready || await current.ci() !== 'green') {
-            throw new LegError('error.transient', 'the reviewed home PR or its checks changed before landing');
+          const { branch, baseBranch } = homeLanding;
+          let { gate } = homeLanding;
+          for (let attempt = 1; ; attempt++) {
+            ctx.abortSignal?.throwIfAborted();
+            const current = await mappedHomePr(prAsk, legRun);
+            if (!current || current.branch !== branch || current.oid !== gate.head || current.base !== baseBranch
+              || await current.defaultBranch() !== baseBranch || current.ready || await current.ci() !== 'green') {
+              throw new LegError('error.transient', 'the reviewed home PR or its checks changed before landing');
+            }
+            fetchPrHead(ctx.workdir, branch, gate.head);
+            try {
+              landing = await landTestedCandidate(ctx.workdir, baseBranch, gate, ctx.abortSignal);
+              break;
+            } catch (e) {
+              if (!seated || !(e instanceof LandingBaseMoved)) throw e;
+              if (attempt === LANDING_ATTEMPTS) throw new LegError('error.transient', `the default branch moved during all ${attempt} landing attempts`);
+              process.stderr.write(`${heading}the default branch moved; retesting in the same landing claim (${attempt + 1}/${LANDING_ATTEMPTS})\n`);
+              const tested = await testForLanding(current);
+              if (tested.red) return tested.red;
+              gate = tested.gate!;
+            }
           }
-          fetchPrHead(ctx.workdir, branch, gate.head);
-          await landTestedCandidate(ctx.workdir, baseBranch, gate, ctx.abortSignal);
         }
         const merged = await verifyPrsMerged({ checkout: ctx.workdir, ticket: ctx.item, forge_home: ctx.forge_home, forge_repositories: ctx.forge_repositories, branchPatterns: patterns, repositories: ticketRepositories(ticketText, settings.repos), prRefs: ticketPrRefs(ticketText) }, legRun);
         if (process.env.BATON_VERBOSE) process.stderr.write(`${heading}the forge verified ${merged.join(', ')} merged, none open, on a branch matching ${patterns.join(' or ')}\n`);
@@ -947,8 +990,9 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       }
       const openBlockers = course === 'create-pr' && leg === 'review' && answer?.answer === 'changes' ? blockingCount(out) : undefined;
       const position = positionOf(spec, answer?.answer, ctx.runNumber ?? 1, reviewLimit);
+      if (seated && (review || leg === 'review-resolution') && position.next === 'run-tests') position.next = 'merge';
       if (review && position.next === 'decide' && ctx.hasDecisionLeg === false) position.next = 'fix';
-      return { ...position, ...(question ? { outputs: [question] } : {}), ...(on ? { pr: on } : {}), ...(fixHead ? { fixHead } : {}),
+      return { ...position, ...(landing ? { landing } : {}), ...(question ? { outputs: [question] } : {}), ...(on ? { pr: on } : {}), ...(fixHead ? { fixHead } : {}),
         ...(reviewedHeads.length ? { reviewedHeads } : {}),
         ...(openBlockers != null ? { openBlockers } : {}), ...(fixDetail ? { suspend: true, detail: fixDetail } : {}), ...concluded };
     } catch (e) {
@@ -1018,13 +1062,18 @@ function lockfileChanged(home: string, tree: string, snapshot: string): boolean 
   });
 }
 
+function readGateGraph(ctx: LegCtx, course: string, sha: string) {
+  try { return JSON.parse(show(ctx.workdir, ctx.courseSha ?? sha, `.baton/courses/${course}/course.json`, 1024 * 1024)); }
+  catch { return {}; }
+}
+
 function gateScript(ctx: LegCtx, course: string, shipped: StubConfig['shipped'], sha: string): string {
   // The course file at the snapshot names the script; absent or malformed, the default. The
   // settings never name it: the course owns the gate, not the repository's agent settings.
   let script = 'test';
   try {
     // B-139: a sourced course's home holds no course file; the shipped course's script stands.
-    const file = ctx.sourced === true ? { test_script: shipped.testScript } : JSON.parse(show(ctx.workdir, ctx.courseSha ?? sha, `.baton/courses/${course}/course.json`, 1024 * 1024));
+    const file = ctx.sourced === true ? { test_script: shipped.testScript } : readGateGraph(ctx, course, sha);
     if (file && typeof file.test_script === 'string' && /^[\w:.+-]{1,64}$/.test(file.test_script)) script = file.test_script;
   } catch { /* no course file at the snapshot, or one that is not JSON: the default script */ }
   return script;
@@ -1090,7 +1139,7 @@ async function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubC
   }
   const { branch } = selected;
   const timeout = entry.test_rerun?.timeout;
-  const candidate = await checkCandidate(ctx, selected, sha, script, !reviewed && typeof timeout === 'string' && timeout ? { timeout, ceiling } : undefined);
+  const candidate = await checkCandidate(ctx, selected, sha, script, !reviewed && typeof timeout === 'string' && timeout ? { rerun: { timeout, ceiling } } : {});
   const { base, tested, verdict, candidateTree } = candidate;
   if (candidate.shared) return defaultRedEnd(ctx, station, branch, candidate, script);
   const verifyHome = () => {
@@ -1141,7 +1190,7 @@ function candidateMarker(ctx: LegCtx, branch: string, { base, tested, verdict, c
 }
 
 async function checkCandidate(ctx: LegCtx, selected: NonNullable<Awaited<ReturnType<typeof gateBranch>>>, sha: string, script: string,
-  rerun?: { timeout: string; ceiling: number }) {
+  { rerun, landing }: { rerun?: { timeout: string; ceiling: number }; landing?: boolean }) {
   const { branch } = selected;
   const base = fetchDefault(ctx.workdir, defaultBranch(ctx));
   const tested = fetchPrHead(ctx.workdir, branch, selected.oid);
@@ -1153,13 +1202,18 @@ async function checkCandidate(ctx: LegCtx, selected: NonNullable<Awaited<ReturnT
   let verdict: TestsVerdict;
   let shared: { names: string; tail: string } | undefined;
   let candidateTree = 'conflict';
+  let candidateCommit: string | undefined;
   try {
     git('worktree', 'add', '-q', '--detach', tree, tested);
     if (mergeDefault(tree, base) === 'conflict') {
       verdict = { tests: 'red', tail: `${branch} conflicts with the default branch (${base.slice(0, 10)}); no tests ran`, failures: undefined };
     } else {
-      const candidate = gitAt(tree, ['rev-parse', 'HEAD']).trim();
+      let candidate = gitAt(tree, ['rev-parse', 'HEAD']).trim();
       candidateTree = gitAt(tree, ['rev-parse', `${candidate}^{tree}`]).trim();
+      if (landing) {
+        candidate = candidateCommit = git('commit-tree', candidateTree, '-p', base, '-p', tested, '-m', 'Merge tested PR candidate').trim();
+        gitAt(tree, ['switch', '--detach', candidate]);
+      }
       const bound = runTestsBound();
       prepareCandidateTests(ctx.workdir, tree, sha, script, branch);
       const report = rerun && join(dir, 'tests.xml');
@@ -1198,7 +1252,7 @@ async function checkCandidate(ctx: LegCtx, selected: NonNullable<Awaited<ReturnT
         }
       }
       const failures = verdict.tests === 'red' ? verdict.failures : undefined;
-      if (failures && selected.headChecks) {
+      if (!landing && failures && selected.headChecks) {
         try {
           // A repository without a default gate must never acquire a wait it cannot lift.
           if ((await selected.headChecks(base)).length) {
@@ -1221,7 +1275,7 @@ async function checkCandidate(ctx: LegCtx, selected: NonNullable<Awaited<ReturnT
     if (existsSync(baseline)) try { git('worktree', 'remove', '--force', baseline); } catch { /* never added */ }
     rmSync(dir, { recursive: true, force: true });
   }
-  return { base, tested, verdict, candidateTree, shared };
+  return { base, tested, verdict, candidateTree, candidateCommit, shared };
 }
 
 function prepareCandidateTests(home: string, tree: string, snapshot: string, script: string, branch: string) {

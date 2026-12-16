@@ -26,8 +26,8 @@ const VENUE = ['agent-venue', 'authentication', 'llm-call', 'create-pr', 'drivab
   'key:anthropic', 'key:zai', 'key:opencode-go', 'key:deepinfra', 'dependency:claude-code', 'dependency:opencode-v2', 'capability:code-generation-llm', 'capability:review-llm',
   'inference:codegen-implement', 'inference:review'];
 const CREDENTIALS = {
-  'vm-a': { hostname: 'vm-a', allowed_capabilities: VENUE },
-  'vm-b': { hostname: 'vm-b', allowed_capabilities: VENUE },
+  'vm-a': { hostname: 'vm-a', allowed_capabilities: [...VENUE, 'landing:home', 'landing:docs'] },
+  'vm-b': { hostname: 'vm-b', allowed_capabilities: [...VENUE, 'landing:home', 'landing:docs'] },
   mac: { hostname: 'owner-mac', allowed_capabilities: [...VENUE, 'human-operator'] },
   test: { hostname: 'harness', allowed_capabilities: [...VENUE, 'human-operator'] },
   // A credential whose token hash was removed: revoked.

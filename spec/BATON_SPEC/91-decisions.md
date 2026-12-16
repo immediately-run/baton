@@ -45,7 +45,7 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 
 **Baton and courses**
 
-- Chose to run the test gate before first review and before merge, not after every fix (R-BTN-131; [B-427's revision of B-110](../BATON_SPEC_HISTORY.md)).
+- Chose to run the test gate before first review and inside the landing claim, not after every fix (R-BTN-131).
 - Chose a minimal core that acts only on its own vocabulary, with course logic in each arena's config repository, over core interpreting courses (R-BTN-50).
 - Chose Baton as an advisor that gates only correctness and the owner's explicit say, over a gatekeeper of capacity (R-BTN-45, R-BTN-178).
 - Chose that Baton runs no repository code and runners rank, over hooks sandboxed in Baton or hosted (R-BTN-98).
@@ -67,7 +67,7 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose replaceable per-arena ticket sources, with default sources in the CLI, over a ticket format in core (R-BTN-74).
 - Chose a course pinned to a source commit reachable from its default branch, `sync.mjs` trusted as a pinned action is; the CLI ships no course (R-BTN-134).
 - Chose a read-only worktree per commit, installed from the course directory or `.baton/` and cached by lockfile digest, over bundling, the config repository's working tree or loaders (R-BTN-133).
-- Chose planning as an ordinary course (`epic`), and no merge queue, steps inside a leg, federation or agents supervising agents (R-BTN-124).
+- Chose planning as an ordinary course (`epic`), and no steps inside a leg, federation or agents supervising agents (R-BTN-124). No merge queue: landings take turns through a seat (R-BTN-178), and batching stays the forge’s.
 
 **Tickets, time and parallelism**
 

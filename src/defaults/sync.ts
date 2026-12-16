@@ -11,7 +11,7 @@ import { syncOnce } from '../shared/batonSync.mjs';
 import { backoffMs, fixedBackoff } from '../shared/backoff.mjs';
 import { DEFAULT_URL } from '../client/config.mjs';
 import { API_KEY, signingKey } from '../client/sign.mjs';
-import { DEFAULT_BRANCH_PATTERN, isReviewRound, matchPatterns, sameRepo as sameRepoName, ticketOwns, type BatonRecord, type PrFact, type StationsResult } from './course-pr';
+import { LANDING_HOME, DEFAULT_BRANCH_PATTERN, isReviewRound, matchPatterns, sameRepo as sameRepoName, ticketOwns, type BatonRecord, type PrFact, type StationsResult } from './course-pr';
 import { defaultRedWait, readHomePrCommits, verifiedMarkers, type RecordedLeg } from './pr-markers';
 import { parseSource, unpinnedWarning } from './course-source';
 import { verificationCause } from './verification-cause';
@@ -258,7 +258,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   const sources = new Map<string, Awaited<ReturnType<typeof resolveSource>>>();
   const ownFiles = new Map<string, CourseFile[]>();
   const courseSources: NonNullable<BoardPayload['course_sources']> = Object.create(null);
-  type CourseGraph = { start_leg?: string; legs?: Record<string, { max_runs?: number }> };
+  type CourseGraph = { start_leg?: string; legs?: Record<string, { max_runs?: number; requires?: { capabilities?: string[] } }> };
   const graphs = new Map<string, CourseGraph>();
   const courses: CourseEntry[] = [];
   for (const c of homeEntries) {
@@ -454,6 +454,12 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   for (const c of courses) {
     const src = sources.get(c.id);
     const course = graphs.get(c.id)!;
+    const needs = course.legs?.merge?.requires?.capabilities;
+    if (c.id === 'create-pr' && Array.isArray(needs) && needs.includes(LANDING_HOME)) {
+      const arenaId = record?.repository ?? ownRepoId;
+      if (!arenaId) throw new Error('the observation did not name the arena for create-pr’s landing seat');
+      course.legs!.merge.requires!.capabilities = needs.map((need) => need === LANDING_HOME ? `landing:${arenaId}` : need);
+    }
     // A home can replace the graph entirely under the same id; with no review leg it has no cap.
     if (c.id === 'create-pr' && course.legs?.review && course.legs.review.max_runs == null) {
       const path = c.source ? `.baton/courses/${parseSource(c.source).course}/course.json from ${c.source}` : `${coursePath(c.id)}/course.json at ${at}`;
@@ -908,6 +914,7 @@ async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promis
         const got = await api.observation(true);
         unconfirmed = Array.isArray(got.unconfirmed) ? (got.unconfirmed as UnconfirmedEnd[]) : [];
         record = {
+          repository: typeof got.repository === 'string' ? got.repository : undefined,
           ...(got.outside_work === true ? { outside: got as unknown as OutsideRecord } : {}),
           answers: Array.isArray(got.answers) ? got.answers : [],
           legs: Array.isArray(got.legs) ? got.legs : [],

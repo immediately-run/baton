@@ -13,9 +13,10 @@ const SERVER_ERRORS = [
 const serverError = (reason: string): boolean => SERVER_ERRORS.some((p) => p.test(reason));
 
 export function pushFailure(error: unknown): unknown {
-  const stderr = String((error as { stderr?: string } | null)?.stderr ?? '');
+  const { stdout, stderr } = (error ?? {}) as { stdout?: string; stderr?: string };
+  const porcelain = (stdout ?? '').split('\n').filter((line) => line.startsWith('!\t')).map((line) => line.split('\t')[2]);
   let transient: string | undefined;
-  for (const raw of stderr.split('\n')) {
+  for (const raw of [...(stderr ?? '').split('\n'), ...porcelain]) {
     const line = raw.trim();
     const rejected = /\[(remote )?rejected\]/.exec(line);
     const reason = rejected ? /\(([^()]*)\)$/.exec(line)?.[1] : line.replace(/^remote:\s*/i, '');

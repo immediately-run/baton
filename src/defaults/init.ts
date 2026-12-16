@@ -323,7 +323,7 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
   // the arena lists, own or sourced, is checked against the seeded declaration first.
   const withCreatePrTypes = async (settings: BatonJson): Promise<BatonJson> => {
     const types = parseCapabilityTypes(settings.capability_types === undefined ? {} : settings.capability_types);
-    const alreadyDeclared = Object.hasOwn(types.definitions, 'inference');
+    const alreadyDeclared = Object.keys(CREATE_PR_CAPABILITY_TYPES).every((type) => Object.hasOwn(types.definitions, type));
     const capability_types = { ...CREATE_PR_CAPABILITY_TYPES, ...settings.capability_types };
     const arena = alreadyDeclared ? types : parseCapabilityTypes(capability_types);
     const first = types.violations[0] ?? arena.violations[0] ?? validateCourse(builtIn('create-pr')!.course, arena)[0];
@@ -337,7 +337,7 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
       const was = new Set(validateCourse(graph, before).map((v) => `${v.path}\0${v.message}`));
       const refused = validateCourse(graph, arena).find((v) => !was.has(`${v.path}\0${v.message}`));
       if (refused) {
-        throw new Error(`cannot declare the inference capability type in .baton/baton.json: course ${c.id} would then be refused at sync (${refused.path}: ${refused.message}) — declare its types in .baton/baton.json's capability_types, then run repo init again`);
+        throw new Error(`cannot declare the standard create-pr capability types in .baton/baton.json: course ${c.id} would then be refused at sync (${refused.path}: ${refused.message}) — declare its types in .baton/baton.json's capability_types, then run repo init again`);
       }
     }
     return { ...settings, capability_types };
@@ -352,7 +352,7 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
       try {
         return JSON.parse((await resolveSource(c.id, c.source, scratch, undefined, log)).graph);
       } catch (error) {
-        throw new Error(`cannot declare the inference capability type in .baton/baton.json: course ${c.id}'s source ${c.source} did not resolve to check it against the declaration (${(error as Error).message}) — run repo init where it resolves, or declare the arena's capability_types by hand`, { cause: error });
+        throw new Error(`cannot declare the standard create-pr capability types in .baton/baton.json: course ${c.id}'s source ${c.source} did not resolve to check it against the declaration (${(error as Error).message}) — run repo init where it resolves, or declare the arena's capability_types by hand`, { cause: error });
       } finally {
         rmSync(scratch, { recursive: true, force: true });
       }
@@ -422,7 +422,7 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
     if (!listed || force || followsBranch || moved.length || commandMoved || typesAdded) {
       changed = [
         !listed || force || followsBranch || moved.length ? `baton: .baton/baton.json lists course ${b.id}${listed ? (force ? ' afresh' : '') : ' now'}${moved.length ? `; ${moved.join(', ')} now from ${self!.sha.slice(0, 10)}` : ''}` : null,
-        typesAdded ? 'baton: .baton/baton.json declares the inference capability type' : null,
+        typesAdded ? 'baton: .baton/baton.json declares the standard create-pr capability types' : null,
         commandMoved ? `baton: agent_command ${was === 'echo' ? '"echo" — the no-op stub — ' : ''}is now ${agentCommand != null ? 'the command --agent-command named' : `the ${agent} command`}` : null,
       ].filter(Boolean).join('; ');
     } else kept.push('.baton/baton.json');

@@ -1,7 +1,7 @@
 # create-pr · review — one review round, then a verdict
 
 The first review follows `run-tests` unless a red gate sent the change through `fix`. After
-`fix`, review waits for CI, not another gate. Approval queues `run-tests` before merge.
+`fix`, review waits for CI, not another gate. Approval queues `merge`, which runs its own gate while it holds its landing seat.
 
 You are running the `review` leg of the `create-pr` course: one review round of the ticket's PR.
 The ticket's file is `$BATON_TICKET_FILE`. You did not write this PR, and you will not fix it.

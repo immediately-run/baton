@@ -18,9 +18,9 @@ import { syncMain } from '../../src/defaults/sync';
 import { dropCourse, loadCourse, sourceContext } from '../../src/runner/home';
 import { courseReader } from '../../src/runner/main';
 import { waitState } from '../../src/runner/protocol';
-import { keyCall, ORIGIN, putRunnerGrant, register, rows, seedClaim, seedRetryPolicy, seedSyncJournal, setAdminKeys, setClock, withCore } from '../helpers';
+import { INFERENCE, INFERS, keyCall, ORIGIN, placed, putRunnerGrant, register, requestId, rows, runnerCall, seedClaim, seedPosition, seedRetryPolicy, seedSyncJournal, setAdminKeys, setClock, withCore } from '../helpers';
 import { CODE_REPO, createPrForge, PR_URL } from '../lib/createPrForge';
-import { testRunner } from '../lib/runnerRig';
+import { testRunner, until } from '../lib/runnerRig';
 import { makeKey } from '../lib/sshKeys';
 import config from '../../.baton/baton.json';
 
@@ -88,9 +88,12 @@ async function sourceCourse(): Promise<Map<string, Buffer>> {
 }
 
 let homeHasForge = false;
+let landingSeat = false;
+const LANDING = 'landing:home';
 
-async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false, timeoutReruns?: boolean, outsideWork = false, refresh?: string) {
+async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false, timeoutReruns?: boolean, outsideWork = false, refresh?: string, seated = false) {
   homeHasForge = forgeAtHome;
+  landingSeat = seated;
   time = Date.now();
   await setClock(time);
   dir = mkdtempSync(join(tmpdir(), 'baton-create-pr-forge-'));
@@ -118,7 +121,7 @@ async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false, t
     expect(settings.status, JSON.stringify(settings.json)).toBe(200);
   }
   await register();
-  await putRunnerGrant({ credential_id: 'vm-a', repository_id: 'home', capabilities: ['agent-venue'], granted_by: 'admin:test', granted_at: time });
+  await putRunnerGrant({ credential_id: 'vm-a', repository_id: 'home', capabilities: ['agent-venue', ...(seated ? [LANDING] : [])], granted_by: 'admin:test', granted_at: time });
 
   gitText(dir, 'init', '-q', '--bare', '-b', 'main', remote);
   gitText(dir, 'clone', '-q', remote, home);
@@ -141,9 +144,17 @@ async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false, t
     })),
     agent_command: `node '${join(fixture, 'agent.mjs')}'`, repos: { code: CODE_REPO },
   }));
-  if (reviewLimit != null || timeoutReruns === false || refresh) {
+  if (reviewLimit != null || timeoutReruns === false || refresh || (!outsideWork && !seated)) {
     const courseFile = join(home, coursePath, 'course.json');
     const course = JSON.parse(readFileSync(courseFile, 'utf8'));
+    if (!seated && !outsideWork && !refresh) {
+      // Exercise pre-refresh claims on the B-427 graph without changing production bundles.
+      course.legs['run-tests'].from.push('reviewed', 'adjudicated');
+      course.legs['run-tests'].to.push('reviewed', 'adjudicated');
+      course.legs.merge.requires.capabilities = course.legs.merge.requires.capabilities.filter((need: string) => !need.startsWith('landing:'));
+      course.legs['reviewed-by-hand'].arrives.next.approve = 'run-tests';
+      course.legs.reconcile.reconciles.to.reviewed = 'run-tests';
+    }
     // Baton's own course makes one review pass; the shipped default makes two (S-BTN-370).
     if (refresh) course.legs.review.passes = { count: 2, on: 'first-run' };
     if (reviewLimit != null) course.legs.review.max_runs = reviewLimit;
@@ -275,13 +286,13 @@ async function sync() {
   }
 }
 
-async function run(leg: string) {
+async function run(leg: string, id = ticket) {
   const log: string[] = [];
   const runner = testRunner({ home, repository: 'home', session: 'create-pr-forge', courses: await courseReader(home, 'home')(),
-    stateFile: join(dir, 'runner.json'), now: () => time, bounds: { legs: [leg], maxLegs: 1 }, log: (line) => log.push(line) });
+    stateFile: join(dir, 'runner.json'), ...(landingSeat ? { capabilities: ['agent-venue', LANDING] } : {}), now: () => time, bounds: { legs: [leg], maxLegs: 1 }, log: (line) => log.push(line) });
   try {
     const outcome = await runner.runOnce();
-    expect(outcome, log.join('\n')).toMatchObject({ ticket });
+    expect(outcome, log.join('\n')).toMatchObject({ ticket: id });
     return { outcome, log };
   } finally {
     runner.stop();
@@ -318,7 +329,7 @@ async function review(verdict: 'approve' | 'changes', prepare = openForReview, c
   const [comment] = forge!.comments;
   expect(comment?.body).toContain(`<!-- baton:verdict ${verdict} -->`);
   await confirmEvidence(comment.html_url);
-  expect(await station()).toEqual({ station: 'reviewed', next_leg: verdict === 'approve' ? (homeHasForge ? 'run-tests' : 'merge') : changesNext });
+  expect(await station()).toEqual({ station: 'reviewed', next_leg: verdict === 'approve' ? (homeHasForge && !landingSeat ? 'run-tests' : 'merge') : changesNext });
 }
 
 describe('S-BTN-309 outside work on the checked-in create-pr course', () => {
@@ -1691,5 +1702,149 @@ exec "$TEST_REAL_GIT" "$@"
     expect(outcome, log.join('\n')).toMatchObject({ end_reason: refused });
     expect(forge!.pr.state).toBe('open');
     expect(gitText(remote, 'rev-parse', 'main')).toBe(main);
+  });
+});
+
+describe('S-BTN-448: landing in a seat', () => {
+  beforeEach(() => setup(true, undefined, false, undefined, false, undefined, true));
+
+  const seats = () => rows<{ claim_id: number; capability: string }>('SELECT claim_id, capability FROM claim_seats');
+  const capacity = async () => {
+    expect((await keyCall(admin, '/v1/admin/capacities', { capability: LANDING, capacity: 1 }, 'PUT')).status).toBe(200);
+  };
+  const seatRunner = async () => {
+    await putRunnerGrant({ credential_id: 'vm-b', repository_id: 'home', capabilities: [LANDING, 'agent-venue'], granted_by: 'admin:test', granted_at: time });
+    const { secret } = await register('vm-b', { ...INFERS, capabilities: [LANDING, ...INFERS.capabilities], courses: [{ repository: 'home', course: 'create-pr', version: 99 }],
+      protocol: { leg_kinds: ['runner'], output_schemas: ['std:owner-question@1'] } });
+    return async (id: string) => {
+      const response = await runnerCall('/v1/runner/claim', { cred: 'vm-b', secret, body: { request_id: requestId(), ticket_id: id } });
+      return { status: response.status, json: await response.json() as { claim_id: number }, release: (claimId: number) => runnerCall(`/v1/runner/claims/${claimId}/end`, {
+        cred: 'vm-b', secret, body: { status: 'released', end_reason: 'released:requested', reached: 'reviewed' },
+      }) };
+    };
+  };
+  async function approveHome() {
+    await review('approve', async () => {
+      await sync();
+      await run('implement');
+      await sync();
+      expect(await station()).toEqual({ station: 'pr-open', next_leg: 'run-tests' });
+      await run('run-tests');
+      readPrHead();
+      await sync();
+      expect(await station()).toEqual({ station: 'pr-open', next_leg: 'review' });
+    });
+  }
+  async function secondApprovedTicket() {
+    pushFiles('main', { 'tickets/T-2.md': '---\nid: T-2\ntitle: Second\nstatus: available\nrepos: [code]\n---\n\nWork.\n' });
+    const branch2 = 'claude/T-2-fixture';
+    gitText(home, 'push', 'origin', `refs/remotes/origin/main:refs/heads/${branch2}`);
+    pushFiles(branch2, { 'second.txt': 'Second change\n' });
+    return branch2;
+  }
+  // The actual child process logs the SHA and both parents, not a reconstruction in the test.
+  function gateScript(body = '') {
+    const log = join(dir, 'landing-gate.log');
+    const script = `git rev-list --parents -1 HEAD >> '${log}'\n${body}`;
+    pushFiles('main', { 'package.json': JSON.stringify({ scripts: { test: 'sh gate.sh' } }), 'gate.sh': script });
+    return { runs: () => existsSync(log) ? readFileSync(log, 'utf8').split('\n').slice(0, -1).map((line) => line.split(' ')) : [] };
+  }
+
+  it.each([true, false])('admits a second landing during a gate only without capacity (%s)', async (limited) => {
+    await approveHome();
+    const branch2 = await secondApprovedTicket();
+    if (limited) await capacity();
+    const claim = await seatRunner();
+    const go = join(dir, 'finish-gate');
+    const { runs } = gateScript(`for i in $(seq 100); do [ ! -f '${go}' ] || exit 0; sleep 0.1; done; exit 1`);
+    await sync();
+    // The second position was seeded as an already approved claim, not inferred from a missing PR.
+    await seedPosition('home:T-2', placed('reviewed', [['implement', 'pr-open'], ['review', 'reviewed']], [['merge', 'ready']]));
+    const first = run('merge').then((result) => ({ result }), (error: unknown) => ({ error }));
+    try {
+      await until(() => runs().length === 1, Boolean, 'first candidate entered the gate');
+      const second = await claim('home:T-2');
+      if (limited) {
+        expect(second, JSON.stringify(second.json)).toMatchObject({ status: 409, json: { code: 'capacity-full', capability: LANDING } });
+        expect(await rows("SELECT id FROM claims WHERE ticket_id = 'home:T-2'")).toEqual([]);
+        expect(await seats()).toEqual([{ claim_id: (await end()).id, capability: LANDING }]);
+      } else {
+        expect(second, JSON.stringify(second.json)).toMatchObject({ status: 200 });
+        expect(await seats()).toEqual([]);
+        expect((await second.release(second.json.claim_id)).status).toBe(200);
+      }
+    } finally {
+      writeFileSync(go, '');
+      const completed = await first;
+      if ('error' in completed) throw completed.error;
+      const { outcome, log: runnerLog } = completed.result;
+      expect(outcome, runnerLog.join('\n')).toMatchObject({ end_reason: 'done' });
+    }
+    if (!limited) return;
+    const landing = gitText(remote, 'rev-parse', 'main');
+    expect(runs()).toEqual([[landing, gitText(remote, 'rev-parse', 'main^1'), forge!.pr.head.sha]]);
+    expect(await seats()).toEqual([]);
+    const head2 = gitText(remote, 'rev-parse', branch2);
+    Object.assign(forge!.pr, { state: 'open', merged_at: null, merge_commit_sha: null, head: { ...forge!.pr.head, ref: branch2, sha: head2 } });
+    forge!.routes[`/repos/${CODE_REPO}/commits/${head2}/check-runs`] = { check_runs: forge!.checks };
+    const { outcome, log: runnerLog } = await run('merge', 'home:T-2');
+    expect(outcome, runnerLog.join('\n')).toMatchObject({ end_reason: 'done' });
+    expect(runs()[1]).toEqual([gitText(remote, 'rev-parse', 'main'), landing, head2]);
+    expect(runs()).toHaveLength(2);
+    expect(await seats()).toEqual([]);
+  }, 50_000);
+
+  it.each([1, 3])('retests in the same seat on %i outside landings', async (moves) => {
+    await approveHome();
+    await capacity();
+    const step = join(dir, 'continue-gate');
+    const { runs } = gateScript(`for i in $(seq 100); do [ ! -f '${step}'-$(git rev-parse HEAD^1) ] || exit 0; sleep 0.1; done; exit 1`);
+    await sync();
+    const initial = gitText(remote, 'rev-parse', 'main');
+    const first = run('merge').then((result) => ({ result }), (error: unknown) => ({ error }));
+    let base = initial;
+    try {
+      let held: Awaited<ReturnType<typeof seats>> = [];
+      for (let i = 0; i < Math.min(moves + 1, 3); i++) {
+        await until(() => runs().length >= i + 1, Boolean, `gate attempt ${i + 1}`);
+        expect(runs()[i][1]).toBe(base);
+        if (i === 0) {
+          held = await seats();
+          expect(held).toEqual([{ claim_id: (await end()).id, capability: LANDING }]);
+        } else expect(await seats()).toEqual(held);
+        const next = i < moves ? pushFiles('main', { [`outside-${i}.txt`]: 'Outside landing\n' }) : base;
+        writeFileSync(`${step}-${base}`, '');
+        base = next;
+      }
+    } finally {
+      for (const [, seen] of runs()) writeFileSync(`${step}-${seen}`, '');
+      const completed = await first;
+      if ('error' in completed) throw completed.error;
+      const { outcome, log } = completed.result;
+      expect(outcome, log.join('\n')).toMatchObject({ end_reason: moves === 3 ? 'released:cannot-finish:transient' : 'done' });
+    }
+    expect(runs()).toHaveLength(Math.min(moves + 1, 3));
+    expect(gitText(remote, 'rev-parse', moves === 3 ? 'main' : 'main^1')).toBe(base);
+    expect(await seats()).toEqual([]);
+  }, 50_000);
+
+  it.each(['red', 'conflict'])('queues fix and releases the seat without an agent (%s)', async (mode) => {
+    await approveHome();
+    await capacity();
+    const { runs } = gateScript('exit 1');
+    if (mode === 'conflict') {
+      pushFiles('main', { 'change.txt': 'Conflicting base change\n' });
+    }
+    await sync();
+    const { outcome, log } = await run('merge');
+    expect(outcome, log.join('\n')).toMatchObject({ end_reason: 'suspended:reviewed' });
+    expect(log.join('\n')).not.toContain('ready-to-land');
+    expect(forge!.merge.attempts).toBe(0);
+    expect(runs()).toHaveLength(mode === 'conflict' ? 0 : 1);
+    expect(await station()).toEqual({ station: 'reviewed', next_leg: 'fix' });
+    expect(await seats()).toEqual([]);
+    readPrHead();
+    await sync();
+    expect(await station()).toEqual({ station: 'reviewed', next_leg: 'fix' });
   });
 });
