@@ -9,7 +9,10 @@
 // local host.
 import { git, gitBuffer, gitText } from '../defaults/git.mjs';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync, writeSync } from 'node:fs';
-import { hostname } from 'node:os';
+import { hostname, tmpdir } from 'node:os';
+import { randomUUID } from 'node:crypto';
+import { LocalRecords, recordsMain } from './records';
+import { batonNow } from '../shared/baton.mjs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { DEFAULT_URL } from '../client/config.mjs';
 import { checkDeclaredCourses, GIT_SHA } from '../core/validate';
@@ -640,6 +643,14 @@ export function queueCommand(argv: string[]): number {
   return queueMain(argv, cacheDir(), runnerHome);
 }
 
+export function recordsCommand(argv: string[]): number {
+  if (!process.env.BATON_RECORDS_DIR) {
+    console.error('baton records: set BATON_RECORDS_DIR to the host records directory');
+    return 2;
+  }
+  return recordsMain(argv, resolve(process.env.BATON_RECORDS_DIR));
+}
+
 /** Fetch the branch for reading the home's own declaration or other objects, not for verifying a claim. */
 export function fetchMain(home: string, log: (l: string) => void = () => {}, branch = 'main'): boolean {
   try {
@@ -922,9 +933,16 @@ async function workRunner(a: RunArgs, io: RunMainIO, startup: NonNullable<Awaite
   // R-BTN-107 (B-184): the executor the host chose, loaded before any claim — a pinned bundle
   // whose digest does not match, or a source not built, refuses to start.
   const executor = await loadExecutor(executorSource, { log: say, wrapper: LEG_WRAPPER, node: process.execPath });
+  const recordEnv = io.env ?? process.env;
+  const recordDir = recordEnv.BATON_RECORDS_DIR;
+  if (recordDir && executorSource === 'builtin') throw new Error('records require a host executor that keeps the directory outside all leg sessions');
+  const records = recordDir ? new LocalRecords(resolve(recordDir),
+    join(recordEnv.BATON_RECORDS_RING_DIR ?? tmpdir(), `baton-records-${randomUUID()}.ring`),
+    recordEnv.BATON_RECORDS_DURABLE === '1', batonNow) : undefined;
   if (executorSource !== 'builtin') say(`baton: executor ${executor.source}${executor.digest ? ` sha256:${executor.digest}` : ''}${executor.provides.length ? `, provides ${executor.provides.join(', ')}` : ''}`);
   runner = new Runner({
     executor,
+    records,
     api: new BatonApi({ url: a.url, transport, auth }, say),
     // B-229: the earlier sessions' claims are ended through an API of their own runner's.
     apiFor: (secret: string) => { const other = new BatonApi({ url: a.url, transport, auth }, say); other.setSecret(secret); return other; },
@@ -998,6 +1016,7 @@ async function workRunner(a: RunArgs, io: RunMainIO, startup: NonNullable<Awaite
     exitHookFn = exitHook(runner, (l) => syncLogStamped(a.verbose, l));
     process.on('exit', exitHookFn);
     release();
+    records?.close();
   }
   // B-109: an immediate stop ends the loop through the safe point; the signal's code returns.
   return exitCode;

@@ -105,6 +105,48 @@ export const TICKET_ID = new RegExp(`^(${REPOSITORY_SRC}):(${LOCAL_SRC})$`);
  *  a ticket of another registered repository named by its qualified id (`baton:B-111`). `parent`
  *  and `blocked_by` stay local (§3.1, R-BTN-47). */
 export const DEPENDENCY_ID = new RegExp(`^(?:${REPOSITORY_SRC}:${LOCAL_SRC}|${LOCAL_SRC})$`);
+
+export const OCCURRENCE_ID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
+export const OCCURRENCE_KEY = /^[a-z0-9][a-z0-9:._-]{0,63}$/;
+const RUNNER_OCCURRENCE_SOURCES = ['runner', 'executor', 'proxy', 'stub', 'sync'];
+
+/** Projects the wire entry onto filter fields. A malformed entry is counted too, but its
+ *  malformed values must never make it into storage or a synthetic issue. */
+export function checkOccurrence(raw: unknown, repository: string, trusted = false) {
+  const entry = isObj(raw) ? raw : {};
+  const f = isObj(entry.fields) ? entry.fields : {};
+  const invalid: string[] = [];
+  const reject = (name: string) => { invalid.push(name); return 'invalid' as const; };
+  const text = (value: unknown, name: string, shape: RegExp, empty = false) =>
+    typeof value === 'string' && (shape.test(value) || (empty && value === '')) ? value : reject(name);
+  const integer = (value: unknown, name: string, min: number, max: number) =>
+    typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max ? value : reject(name);
+  const ticket = entry.ticket === undefined ? null : typeof entry.ticket === 'string' && TICKET_ID.test(entry.ticket)
+    && repositoryOf(entry.ticket) === repository ? entry.ticket : reject('ticket');
+  const source = typeof f.source === 'string' && (RUNNER_OCCURRENCE_SOURCES.includes(f.source)
+    || (trusted && (f.source === 'core' || f.source === 'alert'))) ? f.source : reject('source');
+  const key = typeof f.key === 'string' && OCCURRENCE_KEY.test(f.key) && !/[a-f0-9]{7}/.test(f.key)
+    && (!ticket || ticket === 'invalid' || !f.key.includes(localOf(ticket).toLowerCase())) ? f.key : reject('key');
+  const fields = {
+    source, course: text(f.course, 'course', COURSE_ID, true), leg: text(f.leg, 'leg', COURSE_ID, true),
+    end_reason: text(f.end_reason, 'end_reason', OCCURRENCE_KEY, true),
+    error_type: text(f.error_type, 'error_type', OCCURRENCE_KEY, true), key,
+    status: f.status === undefined ? null : integer(f.status, 'status', -255, 599),
+    detail_hash: f.detail_hash === undefined ? null : text(f.detail_hash, 'detail_hash', SHA256_HEX),
+    normaliser: f.detail_hash === undefined ? null : text(f.normaliser, 'normaliser', /^n[1-9][0-9]{0,2}$/),
+  };
+  const at = integer(entry.at, 'at', 0, Number.MAX_SAFE_INTEGER);
+  const first = entry.first_at === undefined ? at : integer(entry.first_at, 'first_at', 0, typeof at === 'number' ? at : Number.MAX_SAFE_INTEGER);
+  return {
+    id: text(entry.id, 'id', OCCURRENCE_ID), fields, invalid, at, first, ticket,
+    run: entry.run === undefined ? null : text(entry.run, 'run', /^r_[0-7][0-9A-HJKMNP-TV-Z]{25}$/),
+    count: entry.count === undefined ? 1 : integer(entry.count, 'count', 1, 1_000_000_000),
+    queued: entry.queued === undefined || typeof entry.queued === 'boolean' ? entry.queued === true : reject('queued'),
+    host: text(entry.host, 'host', /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/),
+    record_path: text(entry.record_path, 'record_path', /^[A-Za-z0-9_./-]{1,512}$/),
+    durable: entry.durable === undefined || typeof entry.durable === 'boolean' ? entry.durable ?? false : reject('durable'),
+  };
+}
 /** A qualified ticket id and its two halves. Every caller holds an id `TICKET_ID` accepted. */
 export const qualify = (repository: string, local: string) => `${repository}:${local}`;
 export const repositoryOf = (ticketId: string) => ticketId.slice(0, ticketId.indexOf(':'));

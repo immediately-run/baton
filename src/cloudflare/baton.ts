@@ -8,7 +8,10 @@ import { sendForgeDispatch } from '../core/dispatch';
 import { parseAdminKeys } from '../core/auth';
 import type { Cursor, EventArchive, Row, SqlValue, Store } from '../core/ports';
 import { standardBoardProjection } from '../defaults/board-projection';
-import { admitTenantAlarm, prepareTenantStore, tenantAdmission, TENANT_ID } from '../shell/tenant';
+import { admitTenantAlarm, objectId, prepareTenantStore, tenantAdmission, TENANT_ID } from '../shell/tenant';
+import { Occurrences, occurrenceSchema } from '../core/occurrences';
+import { batonNow } from '../shared/baton.mjs';
+import { json } from '../core/http';
 
 /** `ctx.storage` as the core's Store: the same synchronous SQLite, unchanged. */
 export function durableStore(storage: DurableObjectStorage): Store {
@@ -75,6 +78,10 @@ export class Baton extends DurableObject<Env> {
     const archive = env.BATON_EVENT_ARCHIVE;
     this.core = new BatonCore({
       store,
+      occurrencePost: (repository, reporter, req, now) => env.BATON_INGEST.get(objectId(env.BATON_INGEST, TENANT_ID))
+        .fetch(new Request(req, { headers: { 'X-Occurrence-Repository': repository, 'X-Occurrence-Reporter': reporter, 'X-Occurrence-At': String(now) } })),
+      occurrenceList: (repository, now) => env.BATON_INGEST.get(objectId(env.BATON_INGEST, TENANT_ID))
+        .fetch(new Request(env.BATON_ORIGIN, { headers: { 'X-Occurrence-Repository': repository, 'X-Occurrence-At': String(now) } })),
       scheduler: { get: () => ctx.storage.getAlarm(), set: (at) => ctx.storage.setAlarm(at) },
       archiveEvents: archive && r2EventArchive(archive),
       config: env,
@@ -101,5 +108,32 @@ export class Baton extends DurableObject<Env> {
 
   alarm(): Promise<void> {
     return admitTenantAlarm(this.core.store) ? this.core.alarm() : Promise.resolve();
+  }
+}
+
+/** Not a Worker route. Only the coordinator forwards, after checking the live grant. */
+export class BatonIngest extends DurableObject<Env> {
+  private readonly store: Store;
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    this.store = durableStore(ctx.storage);
+    this.store.script(occurrenceSchema);
+  }
+
+  async fetch(req: Request): Promise<Response> {
+    const reporter = req.headers.get('X-Occurrence-Reporter');
+    const repository = req.headers.get('X-Occurrence-Repository');
+    const at = Number(req.headers.get('X-Occurrence-At'));
+    if (!repository || !Number.isSafeInteger(at) || !req.headers.has('X-Occurrence-At')) return new Response(null, { status: 403 });
+    const occurrences = new Occurrences(this.store, () => at);
+    if (req.method === 'GET') return json({ issues: occurrences.list(repository) });
+    if (!reporter || req.method !== 'POST') return new Response(null, { status: 403 });
+    if (await this.ctx.storage.getAlarm() === null) await this.ctx.storage.setAlarm(batonNow() + 60_000);
+    return occurrences.post(repository, reporter, req);
+  }
+
+  alarm(): void {
+    new Occurrences(this.store, batonNow).trim();
   }
 }

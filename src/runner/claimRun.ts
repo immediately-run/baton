@@ -165,7 +165,7 @@ interface LegExecution {
 }
 
 type ClaimOptions = Pick<RunnerOptions, 'api' | 'home' | 'repository' | 'courses' | 'fetch' | 'courseCommit' | 'followCourseBranch' |
-  'stateFile' | 'bounds' | 'queue' | 'agentCommand' | 'agentActivity' | 'maskEnv' | 'credentialSecrets' | 'signalGraceMs' | 'auditRefs'> & Partial<Pick<RunnerOptions, 'hostname'>> & {
+  'stateFile' | 'bounds' | 'queue' | 'records' | 'agentCommand' | 'agentActivity' | 'maskEnv' | 'credentialSecrets' | 'signalGraceMs' | 'auditRefs'> & Partial<Pick<RunnerOptions, 'hostname'>> & {
   beatEvery: number;
   homeScope: readonly string[];
   verbose: boolean;
@@ -1295,6 +1295,13 @@ export class ClaimRun {
         : await this.runLeg(course, legName, ctx, scratch);
     state.resuming = undefined;
     const script = course.scripts.get(legName) ?? null;
+    if (outcome.kind === 'crashed' || outcome.kind === 'session-failure') {
+      this.o.records?.write({ source: outcome.kind === 'crashed' ? 'stub' : 'executor', key: outcome.kind === 'crashed' ? 'leg:crashed' : 'session:failed',
+        course: course.course, leg: legName, error: outcome.kind === 'crashed' ? outcome.error : outcome.end.detail ?? outcome.end.end_reason,
+        end_reason: outcome.kind === 'session-failure' ? outcome.end.end_reason : undefined,
+        error_type: outcome.kind === 'crashed' && typeof outcome.errorType === 'string' ? outcome.errorType : undefined,
+        context: { repository: this.o.repository, ticket, claim: claimId, run: runId ?? undefined, session_url: this.legSessionUrl ?? undefined } }, this.legSecrets);
+    }
     if (outcome.kind === 'ok' || outcome.kind === 'crashed') {
       state.ranScript = script;
       state.ranCtx = ctx;

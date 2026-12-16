@@ -182,6 +182,11 @@ export const ACTIONS: Action[] = [
     callers: REPOSITORY_READERS, input: NONE,
   },
   {
+    id: 'issue.list', summary: 'The latest issues and their counted failure variants.',
+    effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/issues' },
+    callers: REPOSITORY_READERS, input: NONE,
+  },
+  {
     id: 'condition.list', summary: 'The repository’s raised conditions, open ones first.',
     effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/conditions' },
     callers: REPOSITORY_READERS,

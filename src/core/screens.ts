@@ -25,6 +25,7 @@ export const SCREENS: Screen[] = [
   { id: 'repository/courses', path: '/repositories/{repository}/courses', role: 'any' },
   { id: 'repository/courses/{course}', path: '/repositories/{repository}/courses/{course}', role: 'any' },
   { id: 'repository/conditions', path: '/repositories/{repository}/conditions', role: 'any' },
+  { id: 'repository/alerts', path: '/repositories/{repository}/alerts', role: 'any' },
   { id: 'repository/conditions/{condition}', path: '/repositories/{repository}/conditions/{condition}', role: 'any' },
   { id: 'repository/queue-health', path: '/repositories/{repository}/queue-health', role: 'any' },
   { id: 'repository/runners', path: '/repositories/{repository}/runners', role: 'any' },

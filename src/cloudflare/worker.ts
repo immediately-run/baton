@@ -4,7 +4,7 @@ import { front } from '../core/front';
 import { adminFingerprints, parseAdminKeys } from '../core/auth';
 import { foreignHost, forTenant, objectId, servesHost, TENANT_ID } from '../shell/tenant';
 
-export { Baton } from './baton';
+export { Baton, BatonIngest } from './baton';
 
 export default {
   fetch(req: Request, env: Env): Promise<Response> {

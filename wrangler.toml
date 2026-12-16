@@ -14,6 +14,14 @@ class_name = "Baton"
 tag = "v1"
 new_sqlite_classes = ["Baton"]
 
+[[durable_objects.bindings]]
+name = "BATON_INGEST"
+class_name = "BatonIngest"
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["BatonIngest"]
+
 # The schema migrations, the dashboard's page and its stylesheet are bundled as text; the
 # dashboard's one built ES module too (it is served to the browser, never imported by the
 # Worker — built into src/dashboard/dist/ by `npm run build:ui`, which baton-deploy.yml runs

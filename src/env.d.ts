@@ -5,6 +5,7 @@ import type { Config } from './core/ports';
 declare global {
   interface Env extends Config {
     BATON: DurableObjectNamespace;
+    BATON_INGEST: DurableObjectNamespace;
     /** R-BTN-149: optional private R2 bucket for the event archive. */
     BATON_EVENT_ARCHIVE?: R2Bucket;
     /** R-BTN-57: the administrators' public keys, one per line (R3-1240 reads them). */

@@ -7,10 +7,14 @@ import { sendForgeDispatch } from '../core/dispatch';
 import type { AccessIdentities, AdminKeys, Config, EventArchive, Scheduler, Store } from '../core/ports';
 import { standardBoardProjection } from '../defaults/board-projection';
 import { RequestQueue } from './queue';
+import { Occurrences, occurrenceSchema } from '../core/occurrences';
+import { openStore } from './store';
+import { json } from '../core/http';
 import { acceptTenant, admitTenantAlarm, foreignHost, forTenant, prepareTenantStore, servesHost, TENANT_ID } from '../shell/tenant';
 
 export interface LocalOptions {
   store: Store;
+  ingestPath?: string;
   config: Config;
   archiveEvents?: EventArchive;
   adminKeys?: AdminKeys;
@@ -52,14 +56,22 @@ export class LocalHost {
   readonly queue = new RequestQueue();
   private readonly scheduler: TimerScheduler;
   private readonly deferred = new Set<Promise<unknown>>();
+  private readonly ingest: ReturnType<typeof openStore>;
+  private readonly ingestQueue = new RequestQueue();
+  private stopping?: Promise<void>;
 
   constructor(private readonly opts: LocalOptions) {
+    this.ingest = openStore(opts.ingestPath ?? ':memory:');
+    this.ingest.store.script(occurrenceSchema);
     const fire = opts.alarm === 'manual' ? null : () => {
       this.tick().catch((e) => console.error('baton: alarm failed', e));
     };
     this.scheduler = new TimerScheduler(() => this.core.now(), fire);
     this.core = new BatonCore({
       store: opts.store,
+      occurrencePost: (repository, reporter, req, now) => this.ingestQueue.run(() =>
+        new Occurrences(this.ingest.store, () => now).post(repository, reporter, req)),
+      occurrenceList: (repository, now) => this.ingestQueue.run(() => json({ issues: new Occurrences(this.ingest.store, () => now).list(repository) })),
       scheduler: this.scheduler,
       config: opts.config,
       webhookSecret: opts.webhookSecret,
@@ -118,14 +130,18 @@ export class LocalHost {
 
   /** One alarm tick now, in its turn. */
   tick(): Promise<void> {
+    // Occurrence retention does not share the coordinator's transaction or queue.
+    this.ingestQueue.run(async () => new Occurrences(this.ingest.store, () => this.core.now()).trim()).catch((error) => {
+      console.error('baton: occurrence retention failed', error);
+    });
     return this.queue.run(async () => {
       if (admitTenantAlarm(this.opts.store)) await this.core.alarm();
     });
   }
 
   /** Stop the alarm and let started dispatches finish. */
-  async stop(): Promise<void> {
+  stop(): Promise<void> {
     this.scheduler.stop();
-    await Promise.all([...this.deferred]);
+    return this.stopping ??= Promise.all([...this.deferred]).then(() => this.ingestQueue.run(() => this.ingest.db.close()));
   }
 }

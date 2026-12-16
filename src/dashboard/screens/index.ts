@@ -20,6 +20,7 @@ export { AccessScreen as 'repository/access' } from './credentials/AccessScreen'
 export { PolicyScreen as 'repository/policy' } from './governance/PolicyScreen';
 export { RulesScreen as 'repository/rules' } from './governance/RulesScreen';
 export { ConditionsScreen as 'repository/conditions' } from './conditions/ConditionsScreen';
+export { AlertsScreen as 'repository/alerts' } from './AlertsScreen';
 export { ConditionScreen as 'repository/conditions/{condition}' } from './conditions/ConditionScreen';
 export { AttestationsScreen as 'repository/attestations' } from './attestations/AttestationsScreen';
 export { SyncScreen as 'repository/sync' } from './sync/SyncScreen';

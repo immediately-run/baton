@@ -1755,6 +1755,10 @@ Example: baton report soak docs --max-idle-share 10 --json
     const { queueCommand } = (await import('../scripts/baton-run.mjs')).default;
     return queueCommand(argv.slice(1));
   }
+  if (argv[0] === 'records') {
+    const { recordsCommand } = (await import('../scripts/baton-run.mjs')).default;
+    return recordsCommand(argv.slice(1));
+  }
   if (argv[0] === 'leg' && argv[1] === 'replay') {
     // §9.8 R-BTN-84: re-run one recorded leg run without a claim — the replay half of the
     // runner-side bundle, read with the owner's or administrator's key the flags name.

@@ -186,6 +186,9 @@ export interface Ports {
   scheduler: Scheduler;
   /** Without a host-configured archive, event retention never deletes. */
   archiveEvents?: EventArchive;
+  /** The tenant's separate ingest store. Only authenticated calls reach this port. */
+  occurrencePost?: (repository: string, reporter: string, req: Request, now: number) => Promise<Response>;
+  occurrenceList?: (repository: string, now: number) => Promise<Response>;
   config: Config;
   /** Locally the managed webhook binding can change without restarting the host. */
   webhookSecret?: () => string | undefined;

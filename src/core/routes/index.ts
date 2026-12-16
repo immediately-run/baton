@@ -9,7 +9,9 @@ import { authenticated, dashboardPrincipal, personPrincipal } from './principal'
 import { publicRoute, sequenceRoute } from './public';
 import { courierRoute, probeRoute, runnerPrincipal, runnerRoute } from './runner';
 import { RegistrationTokens } from '../registrationTokens';
-import { requireOwnerWrite } from './kit';
+import { liveRepoParam, requireGrant, requireOwnerWrite } from './kit';
+import { OCCURRENCES_ROUTE } from '../occurrences';
+import { requireRunnerKeyPolicy } from '../runnerKeyPolicy';
 import { syncRoute } from './sync';
 import { ownerBranchHolder, sessionRoute } from './session';
 import { sharedOperatorRoute } from '../actions';
@@ -32,6 +34,17 @@ export async function dispatchRoute(core: BatonCore, req: Request, url: URL, pol
     }
 
     const path = url.pathname;
+    const occurrence = OCCURRENCES_ROUTE.exec(path);
+    if (req.method === 'POST' && occurrence) {
+      const { req: verified, cred } = await runnerPrincipal(core, req);
+      if (!cred || !(req.headers.has('X-Baton-Signed') || req.headers.has('X-Baton-Api-Key'))) {
+        throw new BatonError('unauthenticated', 'occurrences require a machine key');
+      }
+      const { id } = liveRepoParam(core.registry, occurrence[1]);
+      requireRunnerKeyPolicy(core.store, cred, id);
+      requireGrant(core.store, cred, id);
+      return await core.postOccurrences(id, cred, verified);
+    }
     const sync = await syncRoute(core, req, url);
     if (sync) return sync;
     if (req.method === 'POST' && path === '/v1/human-keys') return await humanKeysRoute(core, req);

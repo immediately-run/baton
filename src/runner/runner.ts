@@ -7,6 +7,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { batonNow } from '../shared/baton.mjs';
 import { provenanceLabel, PROVENANCE_LIMIT } from '../shared/provenanceLabel.mjs';
 import type { LocalQueue } from './queue';
+import type { LocalRecords } from './records';
 import type { RefState } from './audit';
 import { BatonApi, BatonRefusal, batonUnreachable } from './api';
 import { courseOf, dropCourse, freshSecret, homeScope, loadCourse, readHead, type CourseLoad } from './home';
@@ -44,6 +45,7 @@ export interface RunnerOptions {
   /** R-BTN-202 (B-248): this home checkout's local work queue — the host user's orders and the
    *  legs run offline awaiting their report. Absent, the runner never runs offline. */
   queue?: LocalQueue;
+  records?: Pick<LocalRecords, 'write'>;
   api: BatonApi;
   /** B-229: a separate API for another session's runner, by its secret — how a runner that
    *  starts ends the claims its host's earlier sessions left (their state files, beside this

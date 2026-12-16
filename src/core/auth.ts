@@ -461,7 +461,7 @@ export async function contentDigest(body: Uint8Array): Promise<string> {
 export async function verifyRequest(
   req: Request,
   lookupKey: ((fingerprint: string) => string | null) | null,
-  opts: { origin: string; now?: number; requireUv?: (fp: string) => boolean },
+  opts: { origin: string; now?: number; requireUv?: (fp: string) => boolean; maxBody?: number },
 ): Promise<SignedRequest> {
   const input = req.headers.get('Signature-Input');
   const sigHeader = req.headers.get('Signature');
@@ -490,7 +490,7 @@ export async function verifyRequest(
   const created = Number(p.created) * 1000;
   if (opts.now !== undefined && Math.abs(opts.now - created) > SIGNATURE_WINDOW_MS) throw unauthenticated('the signature is older or newer than 5 minutes');
 
-  const body = await readCapped(req, MAX_SIGNED_BODY);
+  const body = await readCapped(req, opts.maxBody ?? MAX_SIGNED_BODY);
   const digest = req.headers.get('Content-Digest') ?? '';
   if (digest !== (await contentDigest(body))) throw unauthenticated('Content-Digest must be sha-256 of the body (of the empty string when there is none)');
   const signed: SignedRequest = { keyid: p.keyid, nonce: p.nonce, created, body };

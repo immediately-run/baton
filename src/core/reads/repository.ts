@@ -29,6 +29,11 @@ export const REPOSITORY_READS: ReadRoute[] = [
   legacy('repo.board', { offers: true }),
   legacy('repo.policy'),
   {
+    action: 'issue.list',
+    etag: false, // The ingest store can change without moving the coordinator's state version.
+    run: (cx, call) => cx.core.listIssues(call.repository!),
+  },
+  {
     action: 'repo.blocked',
     clock: true,
     signedCursor: ({ url }) => !url.searchParams.has('on') || url.searchParams.has('cursor'),

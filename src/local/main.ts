@@ -161,7 +161,7 @@ export async function main(argv: string[]) {
   const legacyAdmin = adminKeysFrom(values['admin-keys']);
   const legacyAccess = accessIdentitiesFrom(values['access-identities']);
   const { store } = openStore(values.db);
-  const host = new LocalHost({ store, config,
+  const host = new LocalHost({ store, config, ingestPath: values.db === ':memory:' ? undefined : `${values.db}.ingest`,
     adminKeys: { list: () => { try { const keys = managed('BATON_ADMIN_KEYS'); return keys === undefined ? legacyAdmin.list() : parseAdminKeys(keys); } catch { return []; } } },
     accessIdentities: { read: () => { try { return managed('ACCESS_IDENTITIES') ?? legacyAccess.read(); } catch { throw new BatonError('unavailable', 'the Access identities file could not be read'); } } },
     webhookSecret: () => { try { return managed('BATON_GITHUB_WEBHOOK_SECRET')?.trim() ?? config.BATON_GITHUB_WEBHOOK_SECRET; } catch { return undefined; } },

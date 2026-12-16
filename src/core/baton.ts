@@ -639,6 +639,20 @@ export class BatonCore {
     return this.store.version();
   }
 
+  postOccurrences(repository: string, reporter: string, req: Request): Promise<Response> {
+    const post = this.ports.occurrencePost;
+    if (!post) return Promise.resolve(new Response(null, { status: 503 }));
+    const now = this.now();
+    return this.outside(() => post(repository, reporter, req, now));
+  }
+
+  listIssues(repository: string): Promise<Response> {
+    const list = this.ports.occurrenceList;
+    if (!list) return Promise.resolve(new Response(null, { status: 503 }));
+    const now = this.now();
+    return this.outside(() => list(repository, now));
+  }
+
   async fetch(req: Request): Promise<Response> {
     const url = new URL(req.url);
     // §14 *Arena routes* (B-358): routed by `/v1/repositories/…`, whichever name it came by; the

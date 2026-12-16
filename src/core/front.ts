@@ -21,6 +21,7 @@ import page from '../dashboard/dist/index.html';
 import style from '../dashboard/dist/app.css';
 import script from '../dashboard/dist/app.js';
 import { FAVICON_SVG } from './brand';
+import { MAX_OCCURRENCE_BYTES, OCCURRENCES_ROUTE } from './occurrences';
 
 /** How the front reaches the one core (§3): the request carries only the principal headers
  *  the front set. */
@@ -91,8 +92,8 @@ function checkSessionRequest(req: Request, env: Config): void {
 /** A signed request (R-BTN-13 as amended): a half-signed, malformed, foreign-@authority or
  *  mis-digested one stops here; the core checks the key, the signature, the clock (`created` is
  *  the core's: the one clock is its, R-BTN-32) and the nonce. */
-async function forwardSigned(req: Request, env: Config, to: Forward): Promise<Response> {
-  const signed = await verifyRequest(req, null, { origin: env.BATON_ORIGIN });
+async function forwardSigned(req: Request, env: Config, to: Forward, maxBody?: number): Promise<Response> {
+  const signed = await verifyRequest(req, null, { origin: env.BATON_ORIGIN, maxBody });
   return forward(withBody(req, signed.body), to, { 'X-Baton-Signed': signed.keyid });
 }
 const isSigned = (req: Request) => req.headers.has('Signature-Input') || req.headers.has('Signature');
@@ -180,6 +181,15 @@ async function route(req: Request, env: Config, to: Forward, hasAdmin: () => Pro
   // §14 *Arena routes* (B-358): `/v1/arenas/…` is routed as `/v1/repositories/…`; `req` goes on
   // as it came, so the core checks the signature over the path the client signed.
   const pathname = routedPath(new URL(req.url).pathname);
+  if (req.method === 'POST' && OCCURRENCES_ROUTE.test(pathname)) {
+    return under('private', async () => {
+      if (isSigned(req)) return forwardSigned(req, env, to, MAX_OCCURRENCE_BYTES);
+      const apiKey = apiKeyOf(req);
+      if (!apiKey) throw new BatonError('unauthenticated', 'occurrences require a machine key');
+      const bytes = await readCapped(req, MAX_OCCURRENCE_BYTES);
+      return forward(withBody(req, bytes), to, { 'X-Baton-Api-Key': apiKey });
+    });
+  }
   if (pathname.startsWith('/v1/sync/')) {
     return under('private', async () => {
       // R-BTN-93: a sync key's signature is pre-checked here like every signed request, and its
