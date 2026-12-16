@@ -167,10 +167,12 @@ confirms all the ticket's PRs are merged, the leg checks that each merge commit 
 its repository's freshly fetched default branch. Only then does it end at `merged` without running
 tests or starting an agent.
 
-**Owner-only review findings (B-437).** An autonomous review answers `owner` only when every
-remaining blocker needs the owner to decide. Its typed output contains the finding, question,
-two to four options and the recommended option. Any ordinary blocker makes the verdict `changes`;
-`fix` addresses the ordinary blockers and leaves the owner-only findings alone.
+**Owner-only review findings (B-437, B-588).** When every remaining blocker needs the owner to
+decide, an autonomous review answers `changes` with an `Owner-Question` record declaring zero
+ordinary blockers (`owner` with the same record is also accepted). Its typed output contains the
+finding, question, two to four options and the recommended option. With any ordinary blocker,
+the normal `changes` route applies; `fix` addresses ordinary blockers and leaves the owner-only
+findings alone.
 
 The verdict counts as one round, reaches `reviewed` and queues `decide` with the review's
 question (below); no runner leg starts and no further round is spent while it is open. Closing the
@@ -195,8 +197,8 @@ its answered fix goes to review after CI.
 **The owner decides (`decide`; B-521 through B-524).** `create-pr`'s second person leg
 ([R-BTN-116](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4)) asks the owner when a
 review or a fix finds only the owner's findings open, when a merge needs a person to land the
-change, and when the test gate cannot choose between PRs. No runner is offered it. A `review` that
-answers `owner` reaches `reviewed` and names `decide` as its next leg (B-437, above); a `fix` that
+change, and when the test gate cannot choose between PRs. No runner is offered it. An owner-only
+`review` reaches `reviewed` and names `decide` as its next leg (above); a `fix` that
 pushes nothing on a green head names it at `fixed` (B-449, above), rather than ending with no
 next leg. Baton queues `decide` in the transaction that accepts the arrival, so no `fix`
 runs before the question exists. B-522 adds the fallback: a claim that ends after any other
