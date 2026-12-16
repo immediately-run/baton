@@ -18,6 +18,45 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-15 — R-BTN-121, R-BTN-178: capability types declared by the arena, stage 1 (B-551).**
+  Rules changed: R-BTN-121 (`.baton/baton.json` may declare the arena's types; a course may still
+  declare one only as the arena does; the arena's declaration is served beside the courses),
+  R-BTN-178 (`baton admin capacity set` asks for no confirmation); wording only: R-BTN-51's layout
+  and R-BTN-48's registry post name the arena's `capability_types`; §14's `GET …/courses` (the
+  arena's `capability_types`) and `GET /v1/admin/capacities` (no `?capability=`, no `requiring`).
+  Scenario S-BTN-73's text follows, and S-BTN-297's (no `requiring`). R-BTN-121 also states what
+  #820 built for a declaration dropped from `.baton/baton.json` — the one last accepted stays in
+  force — and B-642 files clearing it. The Decisions entry on capability types (§91) now names the
+  arena's declaration. The owner, 2026-12-08, acting on the complexity review (C4),
+  chose "Spec + tickets", filed as B-551 in two stages; on 2026-12-10 split them ("split into two
+  stages", #820 building stage 1's core); and on 2026-12-15, as the supervising session relayed:
+  "land stage 1 now, stage 2 after the bundle refresh." Stage 2 — refusing any course-local
+  `capability_types` and dropping the `<type>:*` grant prompt (R-BTN-157) — is B-641: the shipped
+  bundles still declare `inference`, and B-598 lets only a bundle refresh change them.
+- **2026-12-15 — R-BTN-74, R-BTN-199, R-BTN-376: Dibber versions across arenas.**
+  Rules changed: R-BTN-74, R-BTN-199; added: R-BTN-376 and §6.6's claim gate `dibber`; wording only: R-BTN-197 (its
+  "no other answer" sentence names the `Baton-Client` version); §4.4's `source.dibber`, §13's
+  `instance_settings.recommended_dibber` and `board_head.source_dibber`, §14's headers, `dibber-too-old`, the `next` row,
+  `admin tenant`'s `stale_dibber` and the admin settings fields. Scenarios added:
+  S-BTN-441 to S-BTN-446. Each arena runs its own Dibber while every arena talks to one Baton, and an arena named its
+  Dibber in up to four places checked against none (`.baton/baton.json`, its own scripts, the Baton CLI in
+  `coordinator.next`, whatever a person runs). DIB-41's whole ids had broken every Dibber before 0.6.0 with no notice.
+  The owner, 2026-12-15, in a Claude Code session: "Dibber versions are per arena, but they work with baton which is
+  centralized... how could we prevent version mismatch?", then ruled the five decisions of
+  [the proposal](proposals/dibber-versions.md) one by one, each as recommended: the pin in `.dibber/config.json` (not
+  `.baton/baton.json`), an exact version (not a range), a floor that refuses (not warns), a protocol number of its
+  own (not derived from the version), and a newer major spec failing the sync while a newer minor posts with a
+  notice. Two fresh reviewers read the amendment adversarially before it landed; their findings changed it: the leg
+  floor became an arena-wide claim gate on the last posted pin (ending each leg `error.spec` would have held every
+  ticket, each needing an owner's retry), `min` rises only once `stale_dibber` is empty, `.dibber/config.json` is read
+  with `.baton/baton.json` as one control input, the sync sends `source.dibber` only to a Baton that states
+  `Dibber-Client-Versions`, a store of an older major fails the sync as R-DIB-15 requires its migration, and one
+  grammar bounds every version. A second fresh reviewer then read the result: `.dibber/config.json` became a control
+  path (R-BTN-184's computed floor), since it now picks the Dibber every leg runs; every sync sends `source.dibber`
+  and `stale_dibber` lists an arena with no pin, so `min` rises only once every arena pins; a post without
+  `source.dibber` keeps the stored one; `tickets check` reports a stale Baton CLI in `coordinator.next`; and the
+  claim gate is arena-wide on purpose, judging claims, not advances. Built by B-629, B-630 and B-631; Dibber's half is Dibber's DIB-45.
+
 - **2026-12-14 — R-BTN-35: Baton is the source of truth.**
   Rules changed: R-BTN-35; wording only, no behaviour: R-BTN-1 (its table), R-BTN-39, R-BTN-85, R-BTN-88, §1's and
   §4's openings, §4.3's refresh step and three Decisions lines. The rule had read "Baton wins about what it owns; the ticket source and git
@@ -745,6 +784,11 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   prose. Neither value changes a guarantee or the cooperative merge leg. The CLI half and its
   executable scenario stay B-267's, after B-140. The owner, 2026-12-01, of landing the spec part on
   its own branch and leaving B-267 behind B-140: "yes to all".
+
+- **2026-11-30 — R-BTN-131: test before the first review and before merge (B-427).**
+  The owner revised B-110: "Unit test execution must happen prior to merge, but … it doesn't
+  have to happen for every single iteration of the fix review loop." A fix goes straight to the
+  CI-waited review; Baton requires a recorded green gate on the exact head it merges.
 
 - **2026-11-30 — R-BTN-182: a deployment gate may hold the trusted runner's forge credential (B-266).**
   Rules changed: R-BTN-182; §12.8's list of what is left to the deployment; R-BTN-180's note on which
@@ -6864,6 +6908,13 @@ changes):
   Chose each course file over the repository's `baton.json` (owner); two courses may define one
   type differently, and the dashboard shows it. Rejected: keeping `ROLES` in docs' vendored
   library — core would keep one deployment's vocabulary.
+- **Capability types declared by the arena** (2026-12-15, owner; R-BTN-121): the 2026-10-17
+  choice of each course file over `baton.json` is reversed. A name is granted per arena and
+  counted per tenant, yet defined per course, so two courses defining it differently needed two
+  confirmation prompts to adjudicate (complexity review C4, B-551). The arena declares a type once
+  in `.baton/baton.json`; a course may still declare one only as the arena does, until B-641
+  refuses course declarations once the shipped bundles and every arena have moved. Still not a
+  core vocabulary: the arena, not core, defines the types.
 - **One registry of actions; Baton serves MCP** (2026-10-17, owner; R-BTN-129, R-BTN-130):
   the REST API, the CLI, the dashboard and MCP are surfaces of one list, checked by one
   function. The owner chose today's roles and scopes over named permissions, a remote MCP
@@ -7731,6 +7782,33 @@ so in its last sentence; several entries here may stand behind one line there.
   outage** (2026-11-19; R-BTN-202, R-BTN-193, R-BTN-72): a git lock is a second place to read who
   holds a ticket, and the gates in force on return judge the result (R-BTN-202, R-BTN-193,
   R-BTN-72).
+- **The owner's five rulings on Dibber versions across arenas** (2026-12-15, the owner, in a
+  Claude Code session; R-BTN-74, R-BTN-199, R-BTN-376; [the proposal](proposals/dibber-versions.md)).
+  Each was ruled one by one, each as recommended:
+  - **D1, where the pin lives: `.dibber/config.json`**, read by Dibber, Baton's legs and the
+    arena's own checks alike, over `.baton/baton.json` with Dibber reading Baton's file: a
+    Dibber store without Baton can pin too, and Dibber needs no knowledge of Baton's files.
+    `.baton/baton.json`'s `dibber` stays a fallback, and `baton tickets check` names the two
+    disagreeing.
+  - **D2, an exact version over a semver range:** CI, legs and people run the same bytes; a range
+    lets a person's newer Dibber write what the leg's would not.
+  - **D3, the floor refuses:** a coordinator `next` answers `dibber-too-old`, and an arena whose
+    pin is below `min` is offered no claim, over warnings only. `next` is the one call every
+    filing makes, `min` starts at `0.0.0`, and it rises only after 14 days at `recommended` and
+    once every arena's pin meets it. The review turned the ruled "end a leg" into the claim gate:
+    the same refusal, without a hold on each ticket.
+  - **D4, a coordinator protocol number of its own**, over deriving the answer's form from the
+    `Dibber-Client` version: Dibber stores without Baton, and other coordinators, read the same
+    exchange, and a number says what changed. DIB-41's whole ids would have been protocol 2,
+    served beside 1, so a Dibber before 0.6.0 would have kept filing.
+  - **D5, a newer major `spec` fails the sync and a newer minor posts with a notice**, over
+    warning on both or failing on both, following Dibber's R-DIB-15: a minor version only adds.
+    An older major fails too, since R-DIB-15 migrates such a store before it is read.
+
+  Rejected besides: **one Dibber for every arena in lockstep** (a Dibber release becomes a
+  fleet-wide deploy, and one arena's schema could block the rest) and **Baton installing or
+  updating Dibber** (the central service would choose code that runs in every arena, as
+  R-BTN-197 already refuses for Baton's own CLI).
 
 ## Lineage moved out of the spec, 2026-11-19
 

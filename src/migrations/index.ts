@@ -1,3 +1,6 @@
+import { DROP_PROTECTION_MIGRATION } from '../core/deprecated';
+import retireRunnerDistrustSql from './0208_retire_runner_distrust.sql';
+import { retireRunnerDistrust } from '../core/policy';
 import questionSources from './0176_question_sources.sql';
 import ownerConditions from './0178_owner_conditions.sql';
 import runRestarts from './0179_run_restarts.sql';
@@ -96,6 +99,7 @@ import arenaCapabilityTypes from './0190_arena_capability_types.sql';
 import batonPositions from './0194_baton_positions.sql';
 import listingConditions from './0198_listing_conditions.sql';
 import pendingAnswerRef from './0203_pending_answer_ref.sql';
+import dropLegacyRunnerNames from './0205_drop_legacy_runner_names.sql';
 import coordinatedClosure from './0192_coordinated_closure.sql';
 import retiredPolicyPurge from './0193_retired_policy_purge.sql';
 import retryBackoff from './0195_retry_backoff.sql';
@@ -406,5 +410,7 @@ export const MIGRATIONS: Migration[] = [
   { id: 201, sql: operatorLegs },
   { id: 203, sql: pendingAnswerRef },
   { id: 204, sql: inheritedUrgency },
+  { id: 205, sql: dropLegacyRunnerNames },
   { id: 206, sql: heldPositions },
+  { id: DROP_PROTECTION_MIGRATION, sql: retireRunnerDistrustSql, backfill: (store, _random, now) => retireRunnerDistrust(store, now()) },
 ];

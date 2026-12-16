@@ -91,7 +91,7 @@ export function isOwnerBarReason(r: unknown): r is string {
 }
 /** §6.5's closed release reasons, which an owner bar's never is. `provider-suspended` is not one:
  *  R-BTN-67 gives it as an owner bar's own reason (round 2, 2-A-0). */
-const CLOSED_RELEASE_REASONS = ['done', 'stale-board', 'cannot-finish', 'lease-lost', 'requested', 'owner-stop', 'owner-cancel', 'course-changed', 'leg-timeout', 'awaiting-review-capacity', 'provider-exhausted', 'host-placement', 'host-setup', 'host-check'] as const;
+const CLOSED_RELEASE_REASONS = ['done', 'stale-board', 'off-branch', 'cannot-finish', 'lease-lost', 'requested', 'owner-stop', 'owner-cancel', 'course-changed', 'leg-timeout', 'awaiting-review-capacity', 'provider-exhausted', 'host-placement', 'host-setup', 'host-check'] as const;
 
 /** Whether `tags` meet a required bar: one of them starts with its prefix (R-BTN-67). */
 export const meetsRequiredBar = (bar: RequiredBar, tags: string[]) => tags.some((t) => t.startsWith(bar.tag_prefix));
@@ -341,7 +341,7 @@ export class Admin {
     const cur = policies.current(repository);
     if (!cur) return;
     const live = (list: ApproverEntry[]) => policies.listSatisfiable(list, facts, cur.policy.human_key) || list.every((e) => e === 'owner');
-    for (const [name, list] of [['approvers.members', cur.policy.approvers.members], ['approvers.trust', cur.policy.approvers.trust], ['approvers.policy', cur.policy.approvers.policy]] as const) {
+    for (const [name, list] of [['approvers.members', cur.policy.approvers.members], ['approvers.policy', cur.policy.approvers.policy]] as const) {
       if (!live(list)) {
         throw new BatonError('unsatisfiable-approvers', `${name}: this would leave no live credential able to satisfy it (R-BTN-188)`, { list: name });
       }
@@ -986,31 +986,10 @@ export class Admin {
         return { ok: true };
       });
     }
-    only(b, ['public_key', 'asks', 'trust_level', 'trust_domain'], 'body');
+    only(b, ['public_key', 'asks'], 'body');
     const key = await this.parseKey(b.public_key, 'public_key');
     const asks = checkAsks(b.asks);
-    // R-BTN-180: the trust attributes only an `approvers.trust` approver sets; absent, the
-    // courier takes `grants.default_trust` like a grant nobody marked (B-147 reads it so).
-    let trustLevel: 'trusted' | 'untrusted' | null = null;
-    let trustDomain: string | null = null;
-    const policies = this.c.policies;
-    const cur = policies.current(repository);
-    const facts = cur ? policies.facts(repository, await this.breakGlassSet()) : null;
-    if (cur && facts && (b.trust_level !== undefined || b.trust_domain !== undefined)) {
-      if (!policies.entryMatches(cur.policy.approvers.trust, fingerprint, facts, cur.policy.human_key)) {
-        throw new BatonError('forbidden', 'trust_level and trust_domain are set by an approver on approvers.trust (R-BTN-180)');
-      }
-      if (b.trust_level !== undefined) {
-        if (b.trust_level !== 'trusted' && b.trust_level !== 'untrusted') bad('trust_level', "must be 'trusted' or 'untrusted'");
-        trustLevel = b.trust_level as 'trusted' | 'untrusted';
-      }
-      if (b.trust_domain !== undefined) {
-        if (typeof b.trust_domain !== 'string' || !/^[a-z0-9][a-z0-9.-]{0,62}$/.test(b.trust_domain)) bad('trust_domain', 'must be a short host name');
-        trustDomain = b.trust_domain as string;
-      }
-    }
     const admins = await this.adminFingerprints();
-    const setTrust = trustLevel != null || trustDomain != null;
     return this.c.store.transaction(() => {
       const role = this.roleOf(key.fingerprint, admins);
       if (role && role !== 'courier') throw new BatonError('conflict', `this key is already a ${role} key (R-BTN-57: one role per key)`);
@@ -1025,10 +1004,10 @@ export class Admin {
         this.exec('UPDATE credentials SET revoked_at = NULL, revoked_by = NULL WHERE id = ?', key.fingerprint);
       }
       this.exec('DELETE FROM couriers WHERE credential_id = ? AND repository_id = ?', key.fingerprint, repository);
-      for (const a of asks) this.exec('INSERT INTO couriers (credential_id, repository_id, asks, trust_level, trust_domain, trust_set_by) VALUES (?, ?, ?, ?, ?, ?)',
-        key.fingerprint, repository, a, trustLevel, trustDomain, setTrust ? actor : null);
+      for (const a of asks) this.exec('INSERT INTO couriers (credential_id, repository_id, asks) VALUES (?, ?, ?)',
+        key.fingerprint, repository, a);
       this.c.notices.registered(key.fingerprint, repository);
-      this.event(actor, { act: 'courier-added', key: key.fingerprint, repository, asks, ...(trustLevel ? { trust_level: trustLevel } : {}), ...(trustDomain ? { trust_domain: trustDomain } : {}) }, repository);
+      this.event(actor, { act: 'courier-added', key: key.fingerprint, repository, asks }, repository);
       return { ok: true, fingerprint: key.fingerprint };
     });
   }

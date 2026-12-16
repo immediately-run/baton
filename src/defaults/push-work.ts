@@ -37,7 +37,7 @@ export function changedBeyondBase(git: Git, before: string, after: string, base:
 }
 
 /** A private bare object store: do not rewrite refs in the checkout the sync is observing. */
-export function pushChangesWork(conn: { host: string; token?: string }, repo: string, base: string, before: unknown, after: unknown): boolean {
+export function pushChangesWork(conn: { host: string; token?: string; gitBase?: string }, repo: string, base: string, before: unknown, after: unknown): boolean {
   if (!oid(before) || !oid(after) || before === after || !/^[a-z0-9.-]+$/i.test(conn.host) || !/^[\w.-]+\/[\w.-]+$/.test(repo)) return false;
   const dir = mkdtempSync(join(tmpdir(), 'baton-push-'));
   // Keep the host's config and credential helpers, not Git's repository-local overrides.
@@ -54,7 +54,7 @@ export function pushChangesWork(conn: { host: string; token?: string }, repo: st
   try {
     git('check-ref-format', `refs/heads/${base}`);
     git('init', '--bare', '--quiet');
-    git('fetch', '--quiet', '--no-tags', `https://${conn.host}/${repo}.git`, before, after, `refs/heads/${base}:refs/heads/baton-base`);
+    git('fetch', '--quiet', '--no-tags', `${conn.gitBase ?? `https://${conn.host}`}/${repo}.git`, before, after, `refs/heads/${base}:refs/heads/baton-base`);
     return changedBeyondBase(git, before, after, 'refs/heads/baton-base');
   } catch {
     // Do not invent a hand push when the forge cannot serve the old object (e.g. a force

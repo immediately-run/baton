@@ -192,6 +192,9 @@ export function rewindToLegacyArenaRetry(store: Store, repository: string, polic
   store.transaction(() => {
     // MAX(id) must describe the old schema, so undo the later migrations too.
     rewindHeldPositionsMigration(store);
+    // 0205 (B-69): restore the column as 0061_runners.sql added it.
+    store.exec('ALTER TABLE runners ADD COLUMN legacy_names_at INTEGER');
+    store.exec('DELETE FROM _baton_migrations WHERE id = 205');
     for (const { name } of store.exec<{ name: string }>(
       "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name GLOB 'urgency_*'",
     ).toArray()) store.exec(`DROP TRIGGER "${name.replaceAll('"', '""')}"`);

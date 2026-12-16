@@ -42,6 +42,9 @@ On a host already configured for the repository, start
 spelling ships. For a local drill, use an isolated Baton and scratch repository/remote with a disposable ticket;
 for a production drill, have the operator designate the ticket and grant the runner first.
 Use the configured Baton URL and runner credential, not an owner or administrator key.
+The executor receives the claim's scope and branches. The deployment is responsible for
+confining leg credentials to that reach; the builtin executor makes no security promise
+([BATON_SPEC §12.8](spec/BATON_SPEC/12-security.md#sec-12-8)).
 
 The runner takes the lease and drives each leg. Keep the pinned source's `course.json` and the
 generated launchers in `.baton/courses/create-pr/`: the current CLI syncs only when the local
@@ -85,6 +88,20 @@ Baton is meant to run unattended. Every time it does not, record it:
   completion (B-557), and its file keeps its path, so links to it hold. If a merged ticket
   still reads `in-review`, that is a sync gap to record and fix, not a reason to move or
   rewrite its file; `npm run check:tickets` fails a PR that renames, deletes or archives one.
+- **Land by hand only between runs.** A hand merge moves `main`, and two kinds of run then lose
+  about 40 minutes: a `merge` leg, which retests and refuses when `main` moved, and a draft pull
+  request's `run-tests`, which ends "the default branch moved while testing". Before a hand
+  landing, read Baton's board for the leg every held ticket is in and whether its pull request
+  is a draft. Wait for those runs to end; if the landing cannot wait, say which run it costs
+  and why, and record that in the entry.
+- **Batch docs and tickets pull requests.** Do not land them one by one through the day:
+  collect them and land them together, in one stretch with no `merge` leg and no draft
+  `run-tests` in flight. Tell the other supervising sessions before the batch and wait for
+  their answer. A pull request that changes only `tickets/` skips the suite in CI and is green
+  in about a minute, so keep ticket filings apart from docs changes. The owner asked for this
+  rule on 2026-12-15, after `main` moved every 15 to 25 minutes and an expedited ticket
+  exhausted its attempts without one run failing on its own change
+  ([interventions, 2026-12-15 14:08](docs/interventions.mdx)).
 - The page goes to main by pull request, like any other doc. Its MDX must compile
   (`npm run check:wiki`): code-like text such as `<sha>` goes in backticks.
 - A surprise about how Baton behaves also gets a `docs/lessons.mdx` entry (CLAUDE.md, *Log

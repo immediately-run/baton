@@ -1,0 +1,69 @@
+---
+id: B-637
+status: available
+topics: [baton]
+owns: {}
+prs: []
+needs: ["person:a Dibber release that ships DIB-47 is published"]
+tags: [roadmap-item]
+title: B-637 — Write Baton's coordinator in Dibber's built-in form and trust an arena's own coordinator command in legs (DIB-47)
+depends_on: [B-631]
+project: baton
+description: "Baton's side of Dibber DIB-47. repo init writes and migrates .dibber/config.json to the built-in coordinator (a baton key naming an exact version), tickets check reads that version, and a leg trusts an arena's command-form coordinator only as it stands at the leg's settings commit, through DIBBER_TRUST_COORDINATOR."
+repos: [baton]
+---
+
+**Brief:** the owner, 2026-12-15, in a Claude Code session, asked what would sufficiently mitigate the risk that `.dibber/config.json` names commands Dibber runs, which a branch can change, without adding friction for standalone Dibber users; the session proposed a built-in Baton coordinator plus machine-local trust for any other command (Dibber's DIB-47), and the owner answered "Yes" to filing it and Baton's part.
+
+**Spec:** [R-BTN-74](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) (`baton repo init` writes `.dibber/config.json`'s coordinator; `baton tickets check`'s findings; a leg's `BATON_DIBBER`), [R-BTN-199](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-3) (the `--coordinator` commands), [R-BTN-197](../spec/BATON_SPEC/11-people.md#sec-11-3) (the CLI's `recommended`).
+
+**Depends on:** B-631.
+
+**Related:** Dibber's DIB-47 (immediately-run/dibber) builds the built-in form, `dibber trust` and `DIBBER_TRUST_COORDINATOR`; this ticket needs a Dibber release carrying it (`needs`). B-631 makes `.dibber/config.json` a control path, reads the arena's pin from it and adds `tickets check`'s stale-`coordinator.next` finding, which this ticket moves to the built-in form. The risk was raised by the adversarial review of [#930](https://github.com/immediately-run/baton/pull/930).
+
+**Not needed:** B-356 — the standard courses' selectors; nothing here reads them.
+
+**Not needed:** B-630 — it builds the `--coordinator` commands' protocol and `Dibber-Client`; the built-in form runs the same commands, so either lands first.
+
+**Not needed:** B-629 — the server's floor and notice; nothing here reads them. It reaches this ticket through B-631.
+
+### Requires
+
+A published Dibber release that carries DIB-47. When it is published, replace the `person:` entry in `needs` with `release:npm:@immediately-run/dibber@<that version>`. Publishing is the owner's act, not a leg's.
+
+### Why
+
+`baton repo init` writes `coordinator.next` and `coordinator.status` into `.dibber/config.json` as commands: `npx --yes @immediately-run/baton@<release> tickets next …`, and in this repository `node cli/baton.mjs tickets status …`. Dibber runs them from the working tree, so anyone who runs `dibber list` on a branch they did not write runs what that branch put there. DIB-47 lets Dibber run Baton's coordinator from `{"baton": "<exact version>"}` with no trust step, and any other command only once it is trusted on the machine. Baton's side must write that form, read its version, and let its legs keep working with the arena's own command.
+
+### What to build
+
+1. **The spec first.** Amend R-BTN-74 in this ticket's PR. `baton repo init` writes `"coordinator": {"baton": "<release>"}` for an arena whose pinned Dibber supports it. Over an existing file, it replaces the command form only when it matches Baton's known forms, and says so. It leaves any other coordinator as it is and names `dibber trust`. Add the scenario this item needs (number from `baton tickets next scenario`).
+2. **`baton repo init`** writes and migrates as item 1 says, and keeps writing the command form for an arena pinned below the Dibber that has the built-in form (`dibberPinNote` says why).
+3. **`baton tickets check`** reads the version from `coordinator.baton` for B-631's stale-coordinator finding, and reports a command-form coordinator in an arena whose pin supports the built-in form.
+4. **Legs.** When the leg's `.dibber/config.json`, read at the leg's settings commit, names a command-form coordinator, the stub sets `DIBBER_TRUST_COORDINATOR` to the hash of the commands at that commit. That way an agent's `$BATON_DIBBER` runs the reviewed command, and an edit on the leg's branch is untrusted. The built-in form needs nothing.
+5. **This repository.** Move `.dibber/config.json` to `{"baton": …}` for `next`, and decide whether `status` keeps `node cli/baton.mjs` (which then needs `dibber trust` by each developer) or uses the published CLI; say which in the PR.
+
+### Exit criteria
+
+- [ ] The new scenario has a test, and its pending file is deleted.
+- [ ] `baton repo init` on a store with the 0.1.8 command form writes `{"baton": "<release>"}`, and leaves a custom command and a store pinned to an older Dibber alone, saying why.
+- [ ] A leg whose settings commit names a command-form coordinator sees `DIBBER_TRUST_COORDINATOR` equal to that commit's hash, and a branch edit of the commands does not change it.
+- [ ] `npm test` and `npm run typecheck` are green.
+
+### Trust
+
+New inputs:
+
+- `coordinator.baton`, read from `.dibber/config.json`, a control path from B-631. It is accepted only as an exact Baton release version.
+- `DIBBER_TRUST_COORDINATOR`, set by the stub from the leg's settings commit, never from the leg's branch or a ticket.
+
+### Invariants
+
+- [R-BTN-74](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2): a leg never runs a command a ticket or a branch names, and Baton runs no code `.dibber/config.json` names.
+- [R-BTN-197](../spec/BATON_SPEC/11-people.md#sec-11-3): no client installs, fetches or switches a version on Baton's answer; `repo init` writes the version only when a person runs it.
+
+## Status
+
+_filed 2026-12-15._
+
+_(2026-12-15: Dibber's ticket for trusted coordinator commands is DIB-47; it was filed as DIB-46, which Dibber's main took for another ticket in immediately-run/dibber#56.)_

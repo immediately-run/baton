@@ -340,8 +340,9 @@ function createBoundaryMatcher(literal: string) {
  *  without it (the value wrapped). CRLF also admits the CR as literal data before a wrap.
  *  Match spans refer to the same line content in each interpretation, so mask their union.
  *  `push` takes one line (never with its `\n`: the stream's own) and returns what may leave
- *  now, joined by `\n` — `''` while a block, or a tail, is held; `flush` returns the rest at
- *  the stream's end: the `***` a held tail leaves and an unclosed block's. */
+ *  now, joined by `\n` — `''` while a block, or a tail, is held. When the caller knows a line
+ *  is final, `push` masks any pending literal suffix in place instead of leaving it for `flush`.
+ *  `flush` returns the rest: the `***` a held tail leaves and an unclosed block's. */
 export function createLegMasker(secrets: readonly string[], refresh: () => readonly string[] = () => []) {
   // Keep raw CR as a matchable character, as well as the LF spelling for normalized output.
   // Drop a final LF so a value can be masked without waiting for another line.
@@ -368,7 +369,7 @@ export function createLegMasker(secrets: readonly string[], refresh: () => reado
     }
   };
   const said: string[] = [];
-  const take = (line: string, prefix: number | undefined) => {
+  const take = (line: string, prefix: number | undefined, final = false) => {
     const text = held + line;
     const hold = held.length;
     const base = offset - hold;
@@ -382,12 +383,14 @@ export function createLegMasker(secrets: readonly string[], refresh: () => reado
       crossed = Math.max(crossed, match.crossed);
       leading = Math.max(leading, match.leading);
     }
-    const cut = Math.min(first - base, prefix === undefined ? text.length : hold + prefix);
+    const cut = Math.min(final ? text.length : first - base, prefix === undefined ? text.length : hold + prefix);
     const spans = literalSpans(line, literals).map(([s, e]): [number, number] => [s + hold, e + hold]);
     // Every crossing that started in the hold overlaps its mask. A match starting on a bare
     // boundary, without touching held characters, is a separate run unless the spans overlap.
     if (hold > 0) spans.push([0, crossed - base]);
     if (leading > offset) spans.push([hold, leading - base]);
+    // A final line's held suffix leaves masked now, on its own line.
+    if (final && first < end) spans.push([first - base, text.length]);
     let text_ = '';
     let at = 0;
     let nextGone = Math.max(0, gone - cut);
@@ -408,15 +411,15 @@ export function createLegMasker(secrets: readonly string[], refresh: () => reado
     }
     held = text.slice(first - base);
     // Bytes held for a longer match must not reappear after the key block closes.
-    gone = prefix === undefined ? Math.min(nextGone, held.length) : held.length;
+    gone = prefix === undefined && !final ? Math.min(nextGone, held.length) : held.length;
     offset = end;
   };
   return {
-    push(line: string, frame: '\n' | '\r\n' = '\n'): string {
+    push(line: string, frame: '\n' | '\r\n' = '\n', final = false): string {
       load();
       said.length = 0;
       const { prefix, marker } = block.push(line);
-      take(line, prefix);
+      take(line, prefix, final);
       if (marker) said.push('***');
       boundary = frame;
       return said.filter(Boolean).join('\n');

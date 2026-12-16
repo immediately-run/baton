@@ -13,6 +13,7 @@ import { forTenant, TENANT_ID } from '../../src/shell/tenant';
 import type { Baton } from '../../src/cloudflare/baton';
 import { claimItem, cutover, Git, hbBody, ORIGIN, register, seedClaim, seedClaimLeg, sha256, syncToken, withCore } from '../helpers';
 import { makeKey, signedRequest } from '../lib/sshKeys';
+import { seedLegacyRunnerNameUse } from '../lib/runnerNameCutover';
 
 import { clearImportTarget, dropDerivedSchema, rewindOutsideNeeds, seedLegacyPositionComparison, seedPendingPersonNeed, seedSoakPosition, seedPreTierDropBoard, seedRegressionState, seedRetryDecisionMigration, setTierDropReady, setTierDropRank, TIER_DROP_FORGE_REPO } from '../lib/migrationRewind';
 import { seedAdminRunnerSql, seedLegacyReviewerSql, seedSettingsSql } from '../helpers';
@@ -948,6 +949,15 @@ describe('migration 0061: workers become runners (B-68, S-BTN-236)', () => {
       expect(all(`SELECT kind FROM credentials WHERE id = 'vm-a'`)).toEqual([{ kind: 'runner' }]);
       expect(all(`SELECT actor FROM events`)).toEqual([{ actor: 'runner:7' }]);
       expect(all(`SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'worker%'`)).toEqual([]);
+      expect(all('PRAGMA foreign_key_check')).toEqual([]);
+
+      // B-69 / S-BTN-236: drop recorded legacy use, not the runner or its claim.
+      seedLegacyRunnerNameUse(sql, 7, 6);
+      expect(all('SELECT id, legacy_names_at FROM runners')).toEqual([{ id: 7, legacy_names_at: 6 }]);
+      sql.exec(MIGRATIONS.find((x) => x.id === 205)!.sql);
+      expect(all(`SELECT name FROM pragma_table_info('runners') WHERE name = 'legacy_names_at'`)).toEqual([]);
+      expect(all('SELECT id, secret_hash, last_seen_at FROM runners')).toEqual([{ id: 7, secret_hash: 'hash', last_seen_at: 2 }]);
+      expect(all('SELECT runner_id, ticket_id FROM claims')).toEqual([{ runner_id: 7, ticket_id: 'docs:T-1' }]);
       expect(all('PRAGMA foreign_key_check')).toEqual([]);
     });
   });

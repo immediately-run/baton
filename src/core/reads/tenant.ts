@@ -95,8 +95,8 @@ function resources(cx: ReadCtx) {
 
 /** `admin.capacity.list`: `Resources.capacities`' answer, each capacity with the seats held and
  *  the claims holding them (R-BTN-178: one pool across the tenant's repositories). */
-function capacities(cx: ReadCtx, capability: string | undefined) {
-  const view = cx.core.resources.capacities(capability);
+function capacities(cx: ReadCtx) {
+  const view = cx.core.resources.capacities();
   const holders = new Map<string, { claim_id: number; ticket_id: string; runner_id: number }[]>();
   for (const s of cx.sql<{ capability: string; claim_id: number; ticket_id: string; runner_id: number }>(
     'SELECT s.capability, s.claim_id, c.ticket_id, c.runner_id FROM claim_seats s JOIN claims c ON c.id = s.claim_id ORDER BY s.capability, s.claim_id')) {
@@ -186,7 +186,7 @@ async function sessions(cx: ReadCtx, own: string | null) {
 export const INSTANCE_READS: ReadRoute[] = [
   // The registry rows carry each repository's mode and queues: the clock's.
   { action: 'admin.repo.list', clock: true, run: (cx, call) => registry(cx, call.url.searchParams.get('retired') === '1') },
-  { action: 'admin.capacity.list', run: (cx, call) => capacities(cx, call.url.searchParams.get('capability') ?? undefined) },
+  { action: 'admin.capacity.list', run: capacities },
   // An instance's state and a reading's `stale` are the clock's.
   { action: 'admin.instance.list', clock: true, run: (cx) => instances(cx) },
   { action: 'admin.resource.list', run: (cx) => resources(cx) },

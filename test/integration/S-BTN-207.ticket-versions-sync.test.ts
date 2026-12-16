@@ -66,6 +66,7 @@ class VersionedTickets extends GitRepo {
   private readonly tracker: boolean;
   constructor(tracker: boolean) {
     super('baton-207-', { origin: 'https://github.com/immediately-run/docs.git' });
+    this.git('config', `url.${this.dir}.insteadOf`, this.git('config', '--get', 'remote.origin.url'));
     this.tracker = tracker;
     this.store = join(this.root, 'store.json');
     mkdirSync(join(this.dir, 'tickets'), { recursive: true });

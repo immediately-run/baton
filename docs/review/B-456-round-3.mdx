@@ -1,0 +1,13 @@
+---
+title: "B-456 review round 3"
+description: "The final stdout answer now survives masking a held suffix."
+---
+
+Reviewed head: `fdfe138bf4860c09491a36b78fd882148618b595`.
+[Forge review](https://github.com/immediately-run/baton/pull/574#pullrequestreview-6153138764).
+Verdict: [changes](https://github.com/immediately-run/baton/pull/574#issuecomment-7349203730).
+
+- [Blocking: a redaction fragment could replace the final stdout answer](https://github.com/immediately-run/baton/pull/574#discussion_r4771392404).
+  Fixed: the boundary-aware masker redacts a held suffix on the final content line itself.
+  The S-BTN-231 runner regression checks that the visible part of that line survives in both
+  the log and the persisted failure detail, with the suffix redacted and stderr kept separate.

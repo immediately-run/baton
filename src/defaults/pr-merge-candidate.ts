@@ -30,6 +30,26 @@ export function fetchPrHead(checkout: string, branch: string, oid?: string): str
   return head;
 }
 
+/** S-BTN-439: land only the tree Baton tested, as a child of the tested default tip. */
+export async function landTestedCandidate(checkout: string, branch: string, gate: { base: string; head: string; tested: string; tree: string }, signal?: AbortSignal) {
+  const { base, head, tested, tree } = gate;
+  const git = (...args: string[]) => checkoutGit(checkout, ...args);
+  const ref = `refs/heads/${branch}`;
+  const candidateTree = git('merge-tree', '--write-tree', tested, base);
+  if (candidateTree !== tree) throw new LegError('error.transient', 'the reconstructed merge tree differs from the green gate; retest before merging');
+  // The marker is tree-identical to the tested head. Include it so the forge sees the live
+  // PR head delivered. The base is a direct parent, so the leased update can only fast-forward.
+  const candidate = git('commit-tree', tree, '-p', base, '-p', head, '-m', 'Merge tested PR candidate');
+  try {
+    // A plain push could accept a concurrently advanced base that is already an ancestor
+    // through the other parent. Use an explicit lease for equality, not to permit a rewind.
+    await retryPush(() => git('push', '--no-follow-tags', '--recurse-submodules=no', `--force-with-lease=${ref}:${base}`, 'origin', `${candidate}:${ref}`), signal);
+  } catch (e) {
+    if (e instanceof LegError || signal?.aborted) throw e;
+    throw new LegError('error.transient', `the tested candidate push was not confirmed; verify delivery and retest if the base moved: ${String(e)}`);
+  }
+}
+
 export async function prepareFix(checkout: string, branch: string, defaultBranch: string | null | undefined, oid?: string, signal?: AbortSignal) {
   const base = fetchDefault(checkout, defaultBranch);
   const head = fetchPrHead(checkout, branch, oid);

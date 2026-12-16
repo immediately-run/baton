@@ -345,6 +345,8 @@ export class Git {
   readonly stations: Record<string, unknown> = {};
   private closed: { id: string; as: 'done' | 'withdrawn' }[] = [];
   registry: unknown[] = [course()];
+  /** B-551: the arena's `.baton/baton.json` declaration; unset, the post carries none (stage 1). */
+  capabilityTypes: unknown = undefined;
   constructor(private readonly token?: string) {}
 
   add(id: string, over: Record<string, unknown> = {}, station: unknown = placed('filed', [], [['implement', 'ready']])) {
@@ -363,7 +365,7 @@ export class Git {
     return this;
   }
   body(sha: string, parent: string | null, extra: Record<string, unknown> = {}) {
-    return { registry: this.registry, sha, parent_sha: parent, tickets: [...this.tickets.values()], closed: this.closed, stations: this.stations, ...extra };
+    return { registry: this.registry, ...(this.capabilityTypes === undefined ? {} : { capability_types: this.capabilityTypes }), sha, parent_sha: parent, tickets: [...this.tickets.values()], closed: this.closed, stations: this.stations, ...extra };
   }
   /** Fixture setup for scenarios that need prior Baton history. The seed is a database
    *  fixture, not something the sync endpoint is allowed to do. Subsequent posts are ordinary. */
