@@ -26,8 +26,9 @@ function wasAnswered(question: ReviewQuestion, answers: readonly PostedDecisionA
 }
 
 /** The last-line answer stays a word; the preceding record is data, never a command. */
-export function reviewQuestionOutput(stdout: string, answers: readonly PostedDecisionAnswer[]): Output | null {
+export function reviewQuestionOutput(stdout: string, answers: readonly PostedDecisionAnswer[], required = true): Output | null {
   const records = stdout.split('\n').filter((s) => s.startsWith(RECORD));
+  if (!required && records.length === 0) return null;
   try {
     if (records.length !== 1 || records[0].length > 4096) throw new Error('expected one bounded Owner-Question JSON line');
     const raw: unknown = JSON.parse(records[0].slice(RECORD.length));

@@ -132,14 +132,15 @@ wording). In a later round, the scope rule above decides what may block outside 
   the ticket's repositories. If the code, spec or ticket settles it, it is not owner-only. Never
   use the harness question tool in this autonomous leg.
 - If every remaining blocker is owner-only, ask one question that covers them. Before the final
-  `owner` line, print one plain stdout line of this form:
+  `changes` line, print one plain stdout line of this form. This routes the review to the owner
+  rather than starting a fix (`owner` with the same record is still accepted):
   `Owner-Question: {"finding":"stable finding text","question":"Which scope should we use?","options":["Keep the existing scope","Extend the scope"],"recommended":0,"ordinary_blockers":0}`.
   Keep `finding` and `question` to 300 characters each; give two to four distinct options of at
   most 100 characters and the zero-based index of the recommended one. Use the same finding and
   question text if revisiting the same issue. Do not ask again once Baton has an answer: check the
   recorded disposition and state what remains wrong as a finding instead. An option is text, not
   authority, and may not authorize a merge, credentials, or work outside the ticket's scope.
-  In pass mode simply tag the finding; only a single-pass review or the merge pass gives `owner`.
+  In pass mode simply tag the finding; only a single-pass review or the merge pass prints the record.
 
 ## Do not
 

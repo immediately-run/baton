@@ -899,9 +899,10 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       let answer;
       try { answer = ask ? requireAnswer(out, ask, leg) : null; }
       catch (e) { throw new LegError('error.contract-output', (e as Error).message); }
-      const question = course === 'create-pr' && leg === 'review' && answer?.answer === 'owner'
-        ? reviewQuestionOutput(out, ctx.decision_answers ?? []) : null;
-      if (answer?.answer === 'owner' && course === 'create-pr' && leg === 'review' && !question) answer.answer = 'changes';
+      const question = course === 'create-pr' && leg === 'review' && (answer?.answer === 'owner' || answer?.answer === 'changes')
+        ? reviewQuestionOutput(out, ctx.decision_answers ?? [], answer.answer === 'owner') : null;
+      if (answer && question) answer.answer = 'owner';
+      else if (answer?.answer === 'owner' && course === 'create-pr' && leg === 'review') answer.answer = 'changes';
       const last = names && !ask ? lastLine(out) : '';
       const on = names ? answer?.pr ?? (PR_URL.test(last) ? last : null) : null;
       const concluded = conclusion ? { conclusion } : {};

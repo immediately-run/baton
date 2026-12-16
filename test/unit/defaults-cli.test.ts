@@ -2242,9 +2242,9 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
     }
   });
 
-  it('S-BTN-43: an owner question suspends, but mixed blockers and an answered question become changes', async () => {
+  it.each(['owner', 'changes'])('S-BTN-389: %s waits only for an unanswered owner-only question', async (verdict) => {
     const agent = join(root, 'owner-review.sh');
-    writeFileSync(agent, '#!/bin/sh\nprintf "Owner-Question: %s\\nowner\\n" "$OWNER_REVIEW"\n');
+    writeFileSync(agent, `#!/bin/sh\nprintf "Owner-Question: %s\\n${verdict}\\n" "$OWNER_REVIEW"\n`);
     chmodSync(agent, 0o755);
     const settings = join(root, '.baton', 'baton.json');
     const before = readFileSync(settings, 'utf8');

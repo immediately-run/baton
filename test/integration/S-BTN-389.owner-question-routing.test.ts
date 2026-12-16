@@ -4,6 +4,7 @@ import { beforeEach, expect, it } from 'vitest';
 import { CREATE_PR_COURSE, stationsPr, type PrFact } from '../../src/defaults/course-pr';
 import { validateCourse } from '../../src/core/course';
 import { outsideWorkRecord } from '../../src/core/sync';
+import { reviewQuestionOutput } from '../../src/defaults/review-question';
 import { RUNNER_LEG_KIND } from '../../src/shared/runnerProtocol';
 import { STD } from '../../src/shared/std.mjs';
 import { answerPlan } from '../../cli/baton.mjs';
@@ -84,6 +85,27 @@ async function postStandardPlacement(facts: PrFact[] = [], maxRuns = CREATE_PR_C
 it('validates the shipped uncapped person leg', () => {
   expect(CREATE_PR_COURSE.legs.decide).not.toHaveProperty('max_runs');
   expect(validateCourse(CREATE_PR_COURSE)).toEqual([]);
+});
+
+it('waits after an owner-only changes verdict without offering fix or spending another attempt', async () => {
+  const claim = await start('review');
+  const stdout = `Owner-Question: ${JSON.stringify({ ...reviewQuestion.value, ordinary_blockers: 0 })}\nchanges`;
+  const output = reviewQuestionOutput(stdout, [], false);
+  expect(output).toEqual(reviewQuestion);
+  expect(await move(claim, { reached: 'reviewed', next: 'decide', outputs: [output] })).toMatchObject({ status: 200 });
+  expect(await end(claim, 'reviewed')).toMatchObject({ status: 200 });
+  await tick();
+  await postStandardPlacement();
+  expect(await position()).toMatchObject({ station: 'reviewed', next_leg: 'decide' });
+  expect(await question()).toMatchObject({ text: { question: reviewQuestion.value.question } });
+  expect(await recommended(runner.id)).not.toContain('docs:P');
+  expect((await claimItem('vm-a', runner.secret, { ticket_id: 'docs:P' })).status).not.toBe(200);
+  expect(await rows('SELECT failed_attempt FROM claims WHERE ticket_id = ?', 'docs:P')).toEqual([{ failed_attempt: 0 }]);
+  expect(await rows('SELECT leg FROM claim_legs WHERE claim_id = ? ORDER BY seq', claim)).toEqual([{ leg: 'review' }]);
+  expect(await answer('fix-2')).toMatchObject({ status: 200 });
+  await postStandardPlacement();
+  expect(await position()).toMatchObject({ station: 'reviewed', next_leg: 'fix' });
+  expect(await claimItem('vm-a', runner.secret, { ticket_id: 'docs:P' })).toMatchObject({ status: 200, json: { legs: ['fix'] } });
 });
 
 it('takes the first matching output, refuses a run verdict while queued, and delivers fix-2 as the next input', async () => {
