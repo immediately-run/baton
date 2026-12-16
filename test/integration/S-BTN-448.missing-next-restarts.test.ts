@@ -59,6 +59,10 @@ it('S-BTN-448 suspends a stale-board arrival, keeps ends closed, and queues fix 
   const notice = conditions.find((c: { type: string }) => c.type === type);
   expect(notice).toMatchObject({ ticket_id: 'docs:STUCK', disposition: 'notify', default: null, waiting: { count: 1, ids: ['docs:WAITER'] }, allowed: ['ticket.resolve'] });
   expect(notice.restarts).toEqual(restarts);
+  expect((await read('/tickets/STUCK')).json).toMatchObject({
+    state: 'suspended', position: { station: 'reviewed', next_leg: null }, detail: { reason: 'No leg is queued' },
+    conditions: [expect.objectContaining({ condition_id: notice.condition_id, type, restarts: Object.keys(notice.restarts) })],
+  });
   expect((await read(`/conditions/${notice.condition_id}`)).json).toMatchObject({ allowed: ['ticket.resolve'], restarts });
   expect((await read('/conditions?open=1&type=baton.missing-next')).json.conditions[0].restarts).toEqual(restarts);
 

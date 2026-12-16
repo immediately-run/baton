@@ -432,10 +432,7 @@ export function ticketDetail(cx: TicketsCtx, repo: string, id: string, path: str
   const conditions = cx.sql<{ id: number; type: string; severity: string; leg: string; restarts_json: string }>(
     `SELECT id, type, severity, leg, restarts_json FROM conditions WHERE ticket_id = ? AND outcome = 'open' ORDER BY id`, id)
     .map((c) => {
-      let restarts: string[] = [];
-      try {
-        restarts = Object.keys(JSON.parse(c.restarts_json) as Record<string, unknown>);
-      } catch { /* an unreadable list is no list */ }
+      const restarts = Object.keys(cx.core.conditions.restartOptions({ ...c, ticket_id: id }, true) ?? {});
       return { condition_id: c.id, type: c.type, severity: c.severity, leg: c.leg, restarts };
     });
   const scope = cx.sql<{ id: number; kind: string; target: string; detail_json: string; raised_at: number }>(
