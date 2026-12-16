@@ -1318,7 +1318,7 @@ describe('a leg\'s output leaves the runner masked (B-170, R-BTN-144 class 7)', 
   };
   const legOf = (r: ClaimRun) => (r as unknown as { runLeg(course: { scripts: Map<string, string>; scratch?: string }, leg: string, ctx: Record<string, unknown>, scratch: string): Promise<{ kind: string; result?: unknown; error?: string }> });
 
-  it('S-BTN-386: the executor environment omits host routes and the leg log masks rotated file contents', async () => {
+  it('S-BTN-386: builtin passes ordinary routes but not the trusted push URL, and masks rotating tokens', async () => {
     const lines: string[] = [];
     const { r, home } = maskRunner(lines, { runner_id: 1, claim: null });
     const file = join(home, 'forge-token');
@@ -1326,11 +1326,17 @@ describe('a leg\'s output leaves the runner masked (B-170, R-BTN-144 class 7)', 
     writeFileSync(file, 'reader-initial\n');
     vi.stubEnv('BATON_GITHUB_API_URL', 'https://gate.example/api/v3');
     vi.stubEnv('BATON_GITHUB_TOKEN_FILE', file);
+    vi.stubEnv('BATON_GITHUB_GIT_URL', 'https://git-gate.example');
+    vi.stubEnv('BATON_TRUSTED_PUSH_URL', 'https://trusted-push.example');
     try {
       writeFileSync(script, `import { readFileSync, writeFileSync, renameSync } from 'node:fs';
 export function run() {
-  if ('BATON_GITHUB_API_URL' in process.env || 'BATON_GITHUB_TOKEN_FILE' in process.env) throw new Error('inherited host forge route');
+  if ('BATON_TRUSTED_PUSH_URL' in process.env) throw new Error('inherited trusted push URL');
   const file = ${JSON.stringify(file)};
+  if (process.env.BATON_GITHUB_API_URL !== 'https://gate.example/api/v3' ||
+      process.env.BATON_GITHUB_TOKEN_FILE !== file || process.env.BATON_GITHUB_GIT_URL !== 'https://git-gate.example') {
+    throw new Error('missing builtin forge route');
+  }
   process.stderr.write('first: ' + readFileSync(file, 'utf8'));
   writeFileSync(file + '.new', 'reader-rotated\\n');
   renameSync(file + '.new', file);

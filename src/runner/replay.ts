@@ -46,7 +46,7 @@ import type { PointerReach } from '../core/contractPointers';
 import { resolveLeg } from '../core/graph';
 import { stdSchema } from '../shared/std.mjs';
 import { startObserved } from './lifecycle';
-import { LEG_PROCESS, loadExecutor, type Executor, type Handle } from './executor';
+import { LEG_PROCESS, isHostForgeVariable, loadExecutor, type Executor, type Handle } from './executor';
 import { LEG_MASK_ENV, maskLegOutput, maskStderrLine, readMaskEnv, runnerConfigPath, secretValues } from './mask';
 
 /** The wrapper (R-BTN-133) every call into repository code runs, as the runner passes it. */
@@ -191,6 +191,7 @@ export function replayEnvironment(env: NodeJS.ProcessEnv, o: { home: string; env
     if (typeof v === 'string' && v !== '') out[name] = v;
   }
   for (const name of [...(o.replayEnv ?? []), ...(o.envNames ?? [])]) {
+    if (isHostForgeVariable(name)) continue;
     const v = env[name];
     if (typeof v === 'string' && v !== '') out[name] = v;
   }
@@ -361,7 +362,8 @@ export async function replayMain(argv: string[], io: ReplayIo = {}): Promise<num
   try {
     // 4. The version check: the ticket read the way the run read it — the source at the RECORDED
     //    snapshot, through the executor like any repository code (R-BTN-107).
-    const executor = await loadExecutor(a.executor, { log: say, wrapper: LEG_PROCESS, node: process.execPath });
+    // Replay is credential-free by default, even on a host with ordinary forge routes.
+    const executor = await loadExecutor(a.executor, { log: say, wrapper: LEG_PROCESS, node: process.execPath }, {});
     const sourceFile = extractTicketSource(a.home, run.snapshot_sha, course.scratch);
     const versionCheck = await readTicket(executor, replayEnv, { file: sourceFile, home: a.home, id: bareTicketId({ id: ticketId }), recorded: run.ticket, scratch: course.scratch, scope });
     report.version_check = versionCheck;
@@ -497,7 +499,7 @@ async function readTicket(executor: Executor, env: Record<string, string>, o: { 
   }
   try {
     const call = async (fn: string, args: unknown[]): Promise<unknown> => {
-      const r = await executor.exec(handle, ['node', LEG_PROCESS, fn, o.file!], { cwd: o.home, stdin: `${JSON.stringify(args)}\n`, timeout_s: 120, env }).result;
+      const r = await executor.exec(handle, ['node', LEG_PROCESS, fn, o.file!], { cwd: o.home, stdin: `${JSON.stringify(args)}\n`, timeout_s: 120 }).result;
       const out = wrapperOutcome(r.stdout);
       if (out == null) throw new Error(`the ticket source's ${fn} wrote no outcome`);
       if (!out.ok) throw new Error(out.error ?? `the ticket source's ${fn} failed`);
@@ -562,7 +564,7 @@ async function runOnce(executor: Executor, env: Record<string, string>, o: {
   };
   try {
     const exit = await executor.exec(handle, ['node', LEG_PROCESS, 'run', o.script], {
-      cwd: o.worktree, stdin: `${JSON.stringify([ctx])}\n`, timeout_s: o.timeoutS, env,
+      cwd: o.worktree, stdin: `${JSON.stringify([ctx])}\n`, timeout_s: o.timeoutS,
       onStderr: (line, frame) => o.say(maskStderrLine(line, frame, o.secrets)),
     }).result;
     const out = wrapperOutcome(exit.stdout);

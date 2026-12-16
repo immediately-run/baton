@@ -2,9 +2,26 @@ import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { spawn } from 'node:child_process';
 import { expect, it, vi } from 'vitest';
-import { builtinExecutor } from '../../src/runner/executor';
+import { builtinExecutor, type StartOptions } from '../../src/runner/executor';
+import { startObserved } from '../../src/runner/lifecycle';
 
 vi.mock('node:child_process', () => ({ spawn: vi.fn() }));
+
+it.each([1, 2])('S-BTN-386: executor API %i receives no host forge settings in the brief', async (api) => {
+  const start = vi.fn(async ({ brief, onEvent }: StartOptions) => {
+    onEvent?.({ kind: 'ready', at: 1 });
+    return { session_id: brief.session_id };
+  });
+  await startObserved({ api, start, stop: vi.fn() }, { brief: {
+    kind: 'leg', session_id: 'forge-brief', checkout: '.', paths: [], wrapper: 'legProcess.mjs', env: {
+      BATON_GITHUB_API_URL: 'https://gate.example/api/v3', BATON_GITHUB_TOKEN_FILE: '/fixture-token',
+      BATON_GITHUB_GIT_URL: 'https://git-gate.example', BATON_TRUSTED_PUSH_URL: 'https://trusted-push.example',
+      BATON_PARENT: '1',
+    },
+  } });
+  expect(start).toHaveBeenCalledOnce();
+  expect(start.mock.calls[0][0].brief.env).toEqual({ BATON_PARENT: '1' });
+});
 
 it('S-BTN-427: builtin observes both output streams on the injected clock', async () => {
   const child = Object.assign(new EventEmitter(), {

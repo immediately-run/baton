@@ -1,7 +1,7 @@
 // One claim's checkout, executor session, verification and course progression.
 import { unsupportedScript } from './protocolStamp.mjs';
 import { git } from '../defaults/git.mjs';
-import { forgeFileSecrets, isForgeRouteVariable } from '../defaults/forges/connection.mjs';
+import { forgeFileSecrets } from '../defaults/forges/connection.mjs';
 import { randomBytes } from 'node:crypto';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
@@ -14,7 +14,7 @@ import { BatonRefusal, batonUnreachable, withoutRunnerCredentials } from './api'
 import { outsideScope, pushesBetween, readRefState, type RefState } from './audit';
 import { CourseSourceUnavailable } from '../defaults/cli';
 import { sourceContext, advanceHome, claimScratch, courseOf, courseSourceAt, dropCourse, ensureSha, extractTicketSource, isInferenceNeed, loadCourse, prepareClone, readHead, snapshotOnDefault, type CourseLoad } from './home';
-import { LEG_PROCESS, authStatus, type Brief, type ExecOptions, type Executor, type Handle, type Running, type SessionKind } from './executor';
+import { LEG_PROCESS, authStatus, isHostForgeVariable, type Brief, type ExecOptions, type Executor, type Handle, type Running, type SessionKind } from './executor';
 import { awaitKeptStop, SessionLifecycle, startObserved } from './lifecycle';
 import { HOST_CHECK_END, HOST_PLACEMENT_END, isPlacementFailure, type HostCheck } from './placement';
 import { LegChannel, channelPath, type ChannelAnswer, type ChannelRequest } from './channel';
@@ -575,7 +575,7 @@ export class ClaimRun {
   private baseEnv(): Record<string, string> {
     const { BATON_SOCKET: _socket, ...host } = withoutRunnerCredentials(process.env);
     const env: Record<string, string | undefined> = { ...host, BATON_PARENT: String(this.state.get().runner_id ?? ''), BATON_STATE: this.state.view };
-    return Object.fromEntries(Object.entries(env).filter((e): e is [string, string] => typeof e[1] === 'string' && !isForgeRouteVariable(e[0])));
+    return Object.fromEntries(Object.entries(env).filter((e): e is [string, string] => typeof e[1] === 'string' && !isHostForgeVariable(e[0])));
   }
 
   private maskValues(env: NodeJS.ProcessEnv): string[] {
