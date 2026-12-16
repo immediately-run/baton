@@ -104,6 +104,7 @@ import dropLegacyRunnerNames from './0205_drop_legacy_runner_names.sql';
 import coordinatedClosure from './0192_coordinated_closure.sql';
 import retiredPolicyPurge from './0193_retired_policy_purge.sql';
 import retryBackoff from './0195_retry_backoff.sql';
+import legNeeds from './0196_leg_needs.sql';
 import policyProjection from './0199_policy_projection.sql';
 import sessionClaims from './0200_session_claims.sql';
 import operatorLegs from './0201_operator_legs.sql';
@@ -400,6 +401,7 @@ export const MIGRATIONS: Migration[] = [
   } },
   // Owner-state import compares MAX(id); the retry JSON format needs its own schema version.
   { id: 195, sql: retryBackoff },
+  { id: 196, sql: legNeeds },
   { id: 198, sql: listingConditions },
   { id: 199, sql: policyProjection },
   // R-BTN-372, R-BTN-188: the moment writer `session` began. A policy version stored before it

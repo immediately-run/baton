@@ -1888,6 +1888,9 @@ Example: baton report soak docs --max-idle-share 10 --json
       + `${label ? ` — ${label}. ${PROVENANCE_LIMIT}` : ''}`
       + `${brief ? ` — advisory brief mark: ${brief.signed ? `signed${brief.signer ? ` by ${brief.signer}` : ''}` : 'unsigned'} (not independently verified)` : ''}\n`);
     if (Array.isArray(json.waits_for) && json.waits_for.length) process.stdout.write(`waits for ${json.waits_for.join(', ')} to be done before any leg can start\n`);
+    for (const need of json.outside_needs ?? []) {
+      process.stdout.write(`need ${need.index}: ${need.kind}:${need.text} (${need.met ? 'met' : 'unmet'}${need.posted_by ? `; posted by ${need.posted_by.leg}` : ''})\n`);
+    }
     process.stdout.write(`${JSON.stringify(json)}\n`);
   }
   else process.stdout.write(`${JSON.stringify(json)}\n`);

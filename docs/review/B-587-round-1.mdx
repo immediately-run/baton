@@ -1,0 +1,12 @@
+---
+title: B-587 review round 1
+description: Findings and fixes for outside needs posted on a leg suspension.
+---
+
+Reviewed head: `d432c549762e2da79fba7df6e1ded166c7fd6939`.
+[Forge review](https://github.com/immediately-run/baton/pull/834#pullrequestreview-6308167897).
+Verdict: changes requested.
+
+- [Blocking: leg-only release needs never meet](https://github.com/immediately-run/baton/pull/834#discussion_r4895154350). Fixed: sync observes outstanding leg releases through the exact-version npm reader and applies positive observations without changing ticket-file needs.
+- [Blocking: the runner requires completion outputs on suspension](https://github.com/immediately-run/baton/pull/834#discussion_r4895154361). Fixed: the runner posts `needs` without demanding completion outputs or calling `close`.
+- [Blocking: a lagging board rejects suspension of a second leg](https://github.com/immediately-run/baton/pull/834#discussion_r4895154371). Fixed: the server validates against the active run and preserves its completed path and requeued leg. The regression test runs two legs without an intervening sync and then posts a stale path.

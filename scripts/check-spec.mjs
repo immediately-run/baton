@@ -34,7 +34,7 @@ import { fileURLToPath } from 'node:url';
 import { patchNotes } from './spec-tools.mjs';
 import { joinParts, layoutProblems, specParts, SPEC_DIR } from './spec-files.mjs';
 import { stripFrontmatter } from './lib/stripFrontmatter.mjs';
-import { basePending, citedIds, codeTexts, definedIds, fileScenario, isMainPush, ledgerProblems, pendingBaseRef, readPending, ruleLedger, scenarioIds } from './spec-ledger.mjs';
+import { basePending, citedIds, codeTexts, definedIds, fileScenario, ledgerProblems, pendingBaseRef, readPending, ruleLedger, scenarioIds } from './spec-ledger.mjs';
 import { readScenarioFiles, tableScenarios, withScenarioTable } from './lib/scenarioFiles.mjs';
 
 export { citedIds, definedIds, fileScenario, scenarioIds };
@@ -88,12 +88,9 @@ export const RULES_LINE_SINCE = '2026-11-03';
 
 const ENTRY = /^- \*\*(\d{4}-\d{2}-\d{2})(?: to (\d{4}-\d{2}-\d{2}))? — /;
 
-/** Advisory only: compare the working tree with the topic's merge base, or directly with
- * the previous tip on a main push (even when shallow CI has not fetched their ancestry).
- * A per-ticket history page counts as well as an addition to the main history file. */
-export function specHistoryWarning(root, base, { previousTip = false } = {}) {
+/** Advisory only. A per-ticket history page counts as well as an addition to the main history file. */
+export function specHistoryWarning(root, baseline) {
   const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' });
-  const baseline = previousTip ? base : git('merge-base', base, 'HEAD').trim();
   const untracked = (...paths) => git('ls-files', '-z', '--others', '--exclude-standard', '--', ...paths).split('\0').filter(Boolean);
   const diff = (format, ...paths) => git('diff', '--no-color', '--no-ext-diff', '--no-textconv', '--no-renames', format, baseline, '--', ...paths);
   if (!diff('--name-only', SPEC_DIR) && !untracked(SPEC_DIR).length) return null;
@@ -291,7 +288,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const baseline = basePending(REPO, base, 'spec/BATON_SPEC/15-verification.md');
     problems.push(...ledgerProblems(ledger, archived, pending, baseline, open));
     try {
-      const warning = specHistoryWarning(REPO, base, { previousTip: isMainPush() });
+      const warning = specHistoryWarning(REPO, base);
       if (warning) console.warn(`check-spec warning: ${warning}`);
     } catch (e) {
       console.warn(`check-spec warning: could not check for a history addition: ${e.message}`);
