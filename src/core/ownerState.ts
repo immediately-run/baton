@@ -465,8 +465,9 @@ export class OwnerState {
     const mine = this.rows<{ n: number }>('SELECT COALESCE(MAX(id), 0) AS n FROM _baton_migrations')[0].n;
     // 0208 removed no exported table; an export from its predecessor — the highest migration
     // applied before it, which need not be 0207 — has its retired grants and floors ignored.
+    // 0209 only replaces two queue views, so the same compatibility path is still valid.
     const before = this.rows<{ n: number | null }>('SELECT MAX(id) AS n FROM _baton_migrations WHERE id < ?', DROP_PROTECTION_MIGRATION)[0].n;
-    const legacy = mine === DROP_PROTECTION_MIGRATION && before != null && b.schema_version === before;
+    const legacy = (mine === DROP_PROTECTION_MIGRATION || mine === 209) && before != null && b.schema_version === before;
     if (b.schema_version !== mine && !legacy) {
       throw new BatonError('invalid-params', `the export's schema_version ${b.schema_version} is not this Baton's ${mine}`);
     }
