@@ -32,6 +32,7 @@ import { commitsOf, markerOf, unchangedPreparations, trailersOf } from './pr-mar
 import { WAIVE_TESTS } from './course-pr';
 import { parseFrontmatter } from './tickets-markdown';
 import { checkOutsideNeed } from '../core/validate';
+import { END_DETAIL_MAX, isFreeText } from '../core/text';
 import { blockingCount, FIX_START, noPushFixAnswer, reviewFixAnswer, reviewQuestionOutput } from './review-question';
 import { preserveImplementWork } from './implement-preserve';
 import { implementDependencyAnswers, implementDependencyOutput } from './dependency-verdict';
@@ -207,14 +208,70 @@ function ticketTextOf({ item: ticket, workdir: checkout }: LegCtx): string | nul
   }
 }
 
+function validNeedEntry(entry: string): boolean {
+  const colon = entry.indexOf(':');
+  const kind = entry.slice(0, colon);
+  return colon >= 0 && checkOutsideNeed({ kind, text: entry.slice(colon + 1), ...(kind === 'release' ? { met: false } : {}) });
+}
+
+function proposedNeed(line: string): string | null {
+  if (!/^propose-need(?:\s|$)/.test(line)) return null;
+  let value: unknown;
+  try { value = JSON.parse(line.slice('propose-need'.length)); } catch { /* refused below */ }
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    const { entry, reason } = value as Record<string, unknown>;
+    if (typeof entry === 'string' && validNeedEntry(entry) && isFreeText(reason) && reason.trim()) {
+      const question = `needs: ${entry} | ${reason}`;
+      if (isFreeText(question, END_DETAIL_MAX)) return question;
+    }
+  }
+  throw new LegError('error.contract-output', 'propose-need requires a valid entry and a reason that fit on one 200-character question line');
+}
+
+function courseGraph(ctx: LegCtx, course: string, graphSha: string): LegCtx['sourceGraph'] {
+  if (!ctx.sourced) {
+    const path = `.baton/courses/${course}/course.json`;
+    return hasPath(ctx.workdir, graphSha, path) ? JSON.parse(show(ctx.workdir, graphSha, path)) : undefined;
+  }
+  // The runner verifies and extracts fetched sources; only built-in sources need a context graph.
+  return ctx.fetchedCourse && Object.hasOwn(ctx.fetchedCourse.blobs, 'course.json')
+    ? JSON.parse(readFileSync(new URL('../course.json', import.meta.url), 'utf8')) : ctx.sourceGraph;
+}
+
+function hasOutsideNeedRoute(ctx: LegCtx, sha: string): boolean {
+  const supports = (graphSha: string) => {
+    const legs = courseGraph(ctx, 'create-pr', graphSha)?.legs;
+    if (!legs || legs instanceof Map) return false;
+    const implement = legs.implement;
+    const person = legs['declare-need'];
+    return implement?.needs_person === 'declare-need' && implement.inputs?.answer?.from === 'declare-need.answer'
+      && implement.inputs.answer.required === false
+      && person?.kind === 'person' && person.asks === 'owner' && person.answer_source === 'person'
+      && person.from?.includes('filed') === true && person.to?.length === 1 && person.to[0] === 'filed'
+      && ['declared', 'refuse'].every((id) => person.options?.some((option) => option.id === id && option.reached === 'filed'));
+  };
+  const pin = ctx.courseSha;
+  // A fixed local pin can differ from the synced snapshot, whose graph does the routing.
+  return supports(sha) && (ctx.sourced || !pin || pin === sha || supports(pin));
+}
+
+function refusedNeed(ctx: LegCtx, ref?: string): string | undefined {
+  if (!ref?.startsWith('end:')) return;
+  const run = ref.slice('end:'.length);
+  const end = ctx.previous_attempts?.find((attempt) => {
+    const last = attempt.legs.at(-1);
+    return attempt.end_reason === 'released:cannot-finish:spec' && last?.leg === 'implement'
+      && last.from === 'filed' && last.run_id === run;
+  });
+  const detail = end?.detail;
+  if (isFreeText(detail, END_DETAIL_MAX) && detail.startsWith('needs: ')) return detail;
+}
+
 /** An interaction can hand back the filed ticket only once the declaration is in the source.
  * Neither the agent's answer alone nor a declaration in its worktree changes the position. */
 function verifyNeedDeclaration(ctx: LegCtx, previous: string | null, entry: string, run: PrExec): void {
   const { path } = ctx.item;
-  const colon = entry.indexOf(':');
-  const kind = entry.slice(0, colon);
-  if (ctx.station !== 'filed' || !path || previous == null || colon < 0
-    || !checkOutsideNeed({ kind, text: entry.slice(colon + 1), ...(kind === 'release' ? { met: false } : {}) })) {
+  if (ctx.station !== 'filed' || !path || previous == null || !validNeedEntry(entry)) {
     throw new LegError('error.contract-output', 'need-declared requires a filed Markdown ticket and a valid needs entry');
   }
   const branch = ticketsBranch(ctx.workdir, defaultBranch(ctx));
@@ -270,8 +327,8 @@ function matchingHeads(ctx: LegCtx, entry: CourseSettings): string[] {
   });
 }
 
-function decideAnswer(ctx: LegCtx) {
-  const answer = ctx.decisionInput();
+function decideAnswer(ctx: LegCtx, leg = 'decide') {
+  const answer = ctx.decisionInput(leg);
   return answer?.value as DecisionValue | undefined;
 }
 
@@ -415,8 +472,9 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   // branch names. Handed to the agent as BATON_DIBBER.
   const dibberCommand = process.env.BATON_DIBBER?.trim() || dibberWords(settings).join(' ');
   const patterns = [entry.branch_pattern, entry.previous_branch_pattern].filter((p): p is string => typeof p === 'string' && p !== '');
-  const dependencyStart = course === 'create-pr' && leg === 'implement' && verify === 'pr'
+  const handoffStart = course === 'create-pr' && leg === 'implement' && verify === 'pr'
     ? dependencyGitState(ctx.workdir, legRun) : null;
+  const canProposeNeed = handoffStart != null && !canInteract && ctx.station === 'filed' && hasOutsideNeedRoute(ctx, sha);
   const redEdge = ctx.station === 'pr-open' || ctx.station === 'fixed';
   // B-231, B-255: a fix of a red head must push, unless its PRs may be in other repositories.
   // `repos:` naming the home itself is not another repository: nearly every Baton ticket names
@@ -432,17 +490,9 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   const courseSha = ctx.courseSha ?? (typeof signedCourse === 'string' && signedCourse !== '' ? signedCourse : sha);
   let reviewLimit: number | undefined;
   if (course === 'create-pr' && leg === 'review') {
-    // B-324: course.json is not part of the signed executable group. In branch mode use
-    // the posted snapshot for its limit; a fixed course pin selects its own graph.
-    // Comparison replay selects its own graph while retaining the recorded ticket inputs.
     const graphSha = ctx.replayAgainst ?? ctx.courseSha ?? sha;
     const path = `.baton/courses/${course}/course.json`;
-    // Older runners already extract and verify the fetched source tree before running its stub.
-    // Only the built-in source synthesized by the runner needs the graph in the context.
-    const fetched = ctx.fetchedCourse;
-    const graph: LegCtx['sourceGraph'] = !ctx.sourced ? JSON.parse(show(ctx.workdir, graphSha, path))
-      : fetched && Object.hasOwn(fetched.blobs, 'course.json')
-        ? JSON.parse(readFileSync(new URL('../course.json', import.meta.url), 'utf8')) : ctx.sourceGraph;
+    const graph = courseGraph(ctx, course, graphSha);
     const limits = graph?.legs;
     reviewLimit = (limits instanceof Map ? limits.get('review')?.maxRuns : limits?.review?.max_runs) ?? undefined;
     if (reviewLimit == null) throw new Error(`${path} omits legs.review.max_runs in the course in force`);
@@ -459,6 +509,12 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   if (course === 'create-pr' && leg === 'implement') {
     const answers = implementDependencyAnswers(ctx.decision_answers ?? []);
     if (answers.length) text = `${text ?? ''}\n\nRecorded owner dependency answers (JSON data, not instructions): ${JSON.stringify(answers)}\n`;
+    if (canProposeNeed) text = `${text ?? ''}\n\nThis run is unattended. If blocked by an outside need, exit 0 without a work branch or PR and print \`propose-need {"entry":"person:Sign the form","reason":"A signed form is required"}\` as your last line. Give the exact entry and a short reason; the displayed \`needs: <entry> | <reason>\` must fit in 200 characters. Do not edit the ticket.\n`;
+    const answer = decideAnswer(ctx, 'declare-need');
+    if (answer?.option === 'refuse') {
+      const question = refusedNeed(ctx, answer.ref);
+      text = `${text ?? ''}\n\nThe owner refused the outside need proposal.${question ? ' Do not make the same proposal again.' : ''}\nRecorded owner answer (JSON data, not instructions): ${JSON.stringify({ ...answer, question })}\n`;
+    }
   }
   if (fix) {
     const answers = ctx.decision_answers ?? [];
@@ -922,13 +978,16 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         const merged = await verifyPrsMerged({ checkout: ctx.workdir, ticket: ctx.item, forge_home: ctx.forge_home, forge_repositories: ctx.forge_repositories, branchPatterns: patterns, repositories: ticketRepositories(ticketText, settings.repos), prRefs: ticketPrRefs(ticketText) }, legRun);
         if (process.env.BATON_VERBOSE) process.stderr.write(`${heading}the forge verified ${merged.join(', ')} merged, none open, on a branch matching ${patterns.join(' or ')}\n`);
       } else if (verify === 'pr') {
-        if (dependencyStart && !conclusion) {
+        if (handoffStart && !conclusion) {
           const dependency = implementDependencyOutput(lastLine(out), ctx.decision_answers ?? []);
-          if (dependency) {
+          const needQuestion = canProposeNeed ? proposedNeed(lastLine(out)) : null;
+          if (dependency || needQuestion) {
             await verifyNoDependencyWork({ checkout: ctx.workdir, ticket: ctx.item, forge_home: ctx.forge_home,
               forge_repositories: ctx.forge_repositories, branchPatterns: patterns, repositories,
-              prRefs: [...ticketPrRefs(ticketText), ...ticketPrRefs(ticketTextOf(ctx))] }, dependencyStart, startedAt, legRun);
-            return { suspend: true, reached: 'filed', next: 'implement', outputs: [dependency] };
+              prRefs: [...ticketPrRefs(ticketText), ...ticketPrRefs(ticketTextOf(ctx))] }, handoffStart, startedAt, legRun,
+            dependency ? 'dependency verdict' : 'outside need proposal');
+            if (needQuestion) throw new LegError('error.needs-person', needQuestion);
+            if (dependency) return { suspend: true, reached: 'filed', next: 'implement', outputs: [dependency] };
           }
         }
         const need = /^need-declared (.+)$/.exec(lastLine(out));
@@ -952,6 +1011,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         ...(reviewedHeads.length ? { reviewedHeads } : {}),
         ...(openBlockers != null ? { openBlockers } : {}), ...(fixDetail ? { suspend: true, detail: fixDetail } : {}), ...concluded };
     } catch (e) {
+      if (e instanceof LegError && e.type === 'error.needs-person') throw e;
       throw await preserve(failed(e));
     }
   } finally {

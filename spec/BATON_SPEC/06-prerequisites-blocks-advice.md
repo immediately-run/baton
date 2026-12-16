@@ -339,7 +339,10 @@ Not built, each a design its rule below still states:
   - **Applied as an arrival.** The accepted answer is the leg's arrival under R-BTN-39's rules; it
     may carry a value or refinement the station reached requires (R-BTN-109). The applied answer
     is the leg's output `answer` (R-BTN-82), recorded with no claim, which a later leg may declare
-    as an input, `required: false` where a route can skip the person leg. Baton logs
+    as an input, `required: false` where a route can skip the person leg. For a direct answer
+    to an end-detail question (R-BTN-195), `ref` is `end:<run-id>` for the asking run. A later
+    leg can match that run in the claim's previous attempts to read the original detail without
+    storing a copy in the answer. Baton logs
     `question-answered` with the option and `answered_by`, and the question is closed.
   - **Expiry.** A person's leg may carry `"expires": {"after_s": <n>, "reached": <outcome>}`
     (60 s–30 d). The instant is set when the person leg becomes the queued leg — at the verdict

@@ -532,7 +532,9 @@ export class Questions {
       // For a direct-answer-only leg this ref links the answer to its recorded question, not
       // to any ref the caller supplied. A later leg cannot mistake another run for the ask.
       const scope = built?.scope?.option === option.id ? `:${built.scope.digest}` : '';
-      const ref = g.legs.get(leg)?.answerSource === 'person' && built ? `question:${built.output}:${built.run}${scope}` : undefined;
+      const ref = g.legs.get(leg)?.answerSource !== 'person' ? undefined
+        : built ? `question:${built.output}:${built.run}${scope}`
+          : stored?.leg === leg && stored.source === 'needs-person' && stored.run_id ? `end:${stored.run_id}` : undefined;
       const answer = { ...meta.output.answer, ...(ref ? { ref } : {}) };
       this.exec(`INSERT INTO leg_outputs (ticket_id, leg, run, name, schema, value_json, course_version, leg_version, source, confirmed, recorded_at)
         VALUES (?, ?, ?, 'answer', ?, ?, ?, ?, 'sync', 1, ?)`, id, leg, run, meta.output.schema, JSON.stringify(answer), version, g.legs.get(leg)!.version, now);
