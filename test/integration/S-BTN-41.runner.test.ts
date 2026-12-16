@@ -40,6 +40,11 @@ import relay from '../fixtures/courses/relay/course.json';
 
 const T0 = Date.parse('2026-10-16T12:00:00Z');
 
+function gitStarts(trace: string): string[][] {
+  return readFileSync(trace, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+    .filter((record) => record.event === 'start').map((record) => record.argv);
+}
+
 /** One leg script: `run` is the body given; `close` commits its closing record and returns the
  * commit (the position is in git before it is reported, R-BTN-83); `handoff` records its call.
  * Every line the test asserts on lands in `<home>/.baton/evidence.jsonl`. */
@@ -74,6 +79,7 @@ class RelayCourse extends GitRepo {
   head: string | null = null;
   constructor() {
     super('baton-41-');
+    this.git('remote', 'add', 'origin', this.dir);
     this.write('.baton/courses/relay/course.json', `${JSON.stringify(relay, null, 2)}\n`);
     this.write('.baton/baton.json', `${JSON.stringify({ course: 'relay', skills_version: 3 }, null, 2)}\n`);
   }
@@ -183,6 +189,115 @@ afterEach(async () => {
 });
 
 describe('S-BTN-41 the runner', () => {
+  it.each([['runner', 'start'], ['run']].map((command) => ({ command })))('S-BTN-449: checkout CLI $command strips credentials before starting esbuild', ({ command }) => {
+    const bearer = `bak_${'a'.repeat(16)}_${'b'.repeat(64)}`;
+    const keyFile = join(home.root, 'checkout-key');
+    writeFileSync(keyFile, bearer, { mode: 0o600 });
+    home.commit();
+    const preload = join(home.root, 'checkout-probe.cjs');
+    writeFileSync(preload, `
+      const child = require('node:child_process');
+      const { spawn } = child;
+      child.spawn = (file, args, options) => {
+        if (args.some((arg) => arg.startsWith('--service=')) && args.includes('--ping')) {
+          const names = ['BATON_KEY', 'BATON_KEY_FILE', 'BATON_TOKEN'];
+          const present = names.filter((name) => Object.hasOwn(options?.env ?? process.env, name));
+          console.log('esbuild credentials=' + JSON.stringify(present));
+        }
+        return spawn(file, args, options);
+      };
+      globalThis.fetch = async (request) => {
+        if (new URL(request.url).pathname === '/v1/runner/heartbeat') {
+          console.log('heartbeat authenticated=' + (request.headers.get('Authorization') === ${JSON.stringify(`Bearer ${bearer}`)}));
+        }
+        // Stop without taking a claim. This is a synthetic reply, not a live Baton.
+        return Response.json({ code: 'client-too-old', message: 'end of checkout probe' }, { status: 426 });
+      };
+    `);
+    const result = spawnSync(process.execPath, ['--require', preload, resolve('cli/baton.mjs'), ...command,
+      '--home', home.dir, '--url', 'http://127.0.0.1:1', '--follow-course-branch', '--test-harness'], {
+      env: { PATH: process.env.PATH, HOME: home.dir, BATON_KEY: 'synthetic-inline-key', BATON_KEY_FILE: keyFile, BATON_TOKEN: 'synthetic-token' },
+      encoding: 'utf8', timeout: 20_000, killSignal: 'SIGKILL',
+    });
+    expect(result.error).toBeUndefined();
+    expect(result.status, result.stderr).toBe(1);
+    expect(new Set(result.stdout.match(/^esbuild credentials=.*$/gm))).toEqual(new Set(['esbuild credentials=[]']));
+    expect(result.stdout).toContain('heartbeat authenticated=true');
+  }, 30_000);
+
+  it('S-BTN-449: keeps Baton auth out of children and masks the key file and runner secret', async () => {
+    const bearer = `bak_${'a'.repeat(16)}_${'b'.repeat(64)}`;
+    const material = `  ${bearer}  `; // The prefix masker alone would leave the spaces.
+    const inline = 'synthetic-inline-first\nsynthetic-inline-second';
+    const keyBlock = '-----BEGIN OPENSSH PRIVATE KEY-----\nsynthetic-key-body\n-----END OPENSSH PRIVATE KEY-----';
+    const keyFile = join(home.root, 'key');
+    writeFileSync(keyFile, material, { mode: 0o600 });
+    const state = join(home.dir, '.cache', 'immediately-run', 'baton', 'credentials-test.json');
+    const names = ['BATON_KEY', 'BATON_KEY_FILE', 'BATON_TOKEN'];
+    const config = join(home.root, 'runner.json');
+    const hostProbe = join(home.root, 'host-probe.json');
+    const envCheck = `JSON.stringify(${JSON.stringify(names)}.filter((name) => Object.hasOwn(process.env, name)))`;
+    writeFileSync(config, JSON.stringify({ capabilities: [{ name: 'agent-venue', check: [process.execPath, '-e',
+      `require('node:fs').writeFileSync(${JSON.stringify(hostProbe)}, ${envCheck})`] }] }));
+    home.write('.baton/courses/relay/legs/build.mjs', legFile(`
+      console.error('leg-env=' + ${envCheck});
+      console.error('file=[' + readFileSync(${JSON.stringify(keyFile)}, 'utf8') + ']');
+      console.error('secret=[' + JSON.parse(readFileSync(${JSON.stringify(state)}, 'utf8')).secret + ']');
+      return { suspend: true, reached: 'built' };
+    `).replace('export async function close(ctx, result) {', `export async function close(ctx, result) {
+      console.error(${JSON.stringify(keyBlock)});
+      console.error('close diagnostic');`
+    ).replace('export async function handoff(ctx) {', `export async function handoff(ctx) {
+      console.error('inline=[' + ${JSON.stringify(inline)} + ']');
+      console.error('handoff diagnostic');`));
+    home.commit();
+    await home.post({ 'T-1': placed('filed', [], [['build', 'ready']]) });
+    vi.stubEnv('BATON_PARENT', undefined);
+    vi.stubEnv('BATON_KEY', inline);
+    vi.stubEnv('BATON_KEY_FILE', keyFile);
+    vi.stubEnv('BATON_TOKEN', 'unused-test-token');
+    vi.stubEnv('HOME', home.dir);
+    const requests: { path: string; secret: string | null }[] = [];
+    const logs: string[] = [];
+    const handlers = new Set(process.listeners('SIGTERM'));
+    const drain = () => process.listeners('SIGTERM').find((handler) => !handlers.has(handler));
+    const running = runMain([
+      '--home', home.dir, '--hostname', 'vm-a', '--session', 'credentials-test', '--url', ORIGIN,
+      '--repository', 'docs', '--follow-course-branch', '--config', config, '--beat-every-ms', '50', '--verbose',
+    ], { log: (line) => logs.push(line), transport: async (req) => {
+      if (req.headers.get('Authorization') !== `Bearer ${bearer}`) return new Response(null, { status: 401 });
+      requests.push({ path: new URL(req.url).pathname, secret: req.headers.get('X-Runner-Secret') });
+      const headers = new Headers(req.headers);
+      headers.set('Authorization', `Bearer ${TOKENS['vm-a']}`);
+      return hostCall(new Request(req, { headers }));
+    } }).then((code) => ({ code }), (error: unknown) => ({ error }));
+    try {
+      await vi.waitFor(() => expect(drain()).toBeDefined());
+      await until(() => rows('SELECT end_reason FROM claims WHERE end_reason IS NOT NULL'), (values) => values.length > 0);
+      expect(await rows('SELECT end_reason FROM claims')).toEqual([{ end_reason: 'suspended:built' }]);
+      const secret = JSON.parse(readFileSync(state, 'utf8')).secret;
+      expect(requests).toContainEqual({ path: '/v1/runner/heartbeat', secret });
+      expect(requests).toContainEqual(expect.objectContaining({ path: expect.stringMatching(/\/end$/), secret }));
+      expect(readFileSync(hostProbe, 'utf8')).toBe('[]');
+      const output = logs.join('\n');
+      expect(output).toContain('leg-env=[]');
+      expect(output).toContain('file=[***]');
+      expect(output).toContain('secret=[***]');
+      expect(output).not.toContain(bearer);
+      expect(output).not.toContain(secret);
+      expect(output).toContain('baton: close: ***');
+      expect(output).toContain('baton: close: close diagnostic');
+      expect(output).toContain('baton: handoff: inline=[');
+      expect(output).toContain('baton: handoff: ***]');
+      expect(output).toContain('baton: handoff: handoff diagnostic');
+      expect(output).not.toContain('synthetic-key-body');
+      for (const fragment of inline.split('\n')) expect(output).not.toContain(fragment);
+    } finally {
+      drain()?.('SIGTERM');
+      try { expect(await running).toEqual({ code: 0 }); } finally { vi.unstubAllEnvs(); }
+    }
+  });
+
   it('S-BTN-390 settles a runner suspension without next before another sync', async () => {
     const graph = { ...relay, legs: { ...relay.legs,
       decide: { kind: 'person', from: ['checked'], to: ['adjudicated'], asks: 'owner' },
@@ -749,7 +864,7 @@ describe('S-BTN-41 the runner', () => {
     expect(home.evidence().some((l) => l.startsWith('handoff'))).toBe(false);
   }, 30_000);
 
-  it('a snapshot the checkout lacks is fetched once, and the claim runs (R-BTN-34)', async () => {
+  it('S-BTN-118: a snapshot that arrives on the registered branch after one fetch runs', async () => {
     // The runner's home is a clone of the course-only root: the legs commit the claim is
     // decided on does not exist in it yet, so the one bounded fetch must bring it.
     home.commit(); // the course-only root, before any legs
@@ -759,21 +874,43 @@ describe('S-BTN-41 the runner', () => {
     // close commits from the leg's checkout.
     execFileSync('git', ['-C', clone, 'config', 'user.email', 'relay@test']);
     execFileSync('git', ['-C', clone, 'config', 'user.name', 'relay test']);
-    const fetched: string[] = [];
+    const trace = join(home.root, 'git-trace.jsonl');
     home.leg('build', `return { reached: 'built', next: 'check' };`);
     home.leg('check', `return { suspend: true, reached: 'checked' };`);
     home.commit();
     await home.post({ 'T-1': placed('filed', [], [['build', 'ready']]) });
-    const runner = makeRunner({ home: clone, fetch: (h: string) => {
-      fetched.push(h);
-      execFileSync('git', ['-C', h, 'fetch', '-q', 'origin', 'main'], { stdio: 'ignore' });
-    } } as Record<string, unknown>);
-    const out = await runner.runOnce();
-    expect(out).toMatchObject({ ticket: 'docs:T-1', end_reason: 'suspended:checked' }); // ran, not stale-board
-    expect(fetched).toEqual([clone]); // one bounded fetch
-    expect(await rows('SELECT end_reason FROM claims')).toEqual([{ end_reason: 'suspended:checked' }]);
-    rmSync(clone, { recursive: true, force: true });
+    vi.stubEnv('GIT_TRACE2_EVENT', trace);
+    try {
+      expect(await makeRunner({ home: clone }).runOnce()).toMatchObject({ ticket: 'docs:T-1', end_reason: 'suspended:checked' });
+      expect(gitStarts(trace).filter((args) => args.includes('fetch') && args.includes('+refs/heads/main:refs/baton/docs/default'))).toHaveLength(1);
+      expect(await rows('SELECT end_reason FROM claims')).toEqual([{ end_reason: 'suspended:checked' }]);
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(clone, { recursive: true, force: true });
+    }
   }, 30_000);
+
+  it('S-BTN-118: refuses a locally present off-branch snapshot before reading it, without charging an attempt', async () => {
+    home.commit();
+    home.git('switch', '-qc', 'feature');
+    home.write('.baton/baton.json', 'not even JSON');
+    const sha = home.commit();
+    home.git('update-ref', 'refs/remotes/origin/main', sha); // Not the runner's trusted ref.
+    await home.post({ 'T-1': placed('filed', [], [['build', 'ready']]) });
+    const trace = join(home.root, 'git-trace.jsonl');
+    vi.stubEnv('GIT_TRACE2_EVENT', trace);
+    try {
+      expect(await makeRunner().runOnce()).toMatchObject({ end_reason: 'released:off-branch', reached: 'filed' });
+      expect(await rows('SELECT end_reason, failed_attempt FROM claims')).toEqual([{ end_reason: 'released:off-branch', failed_attempt: 0 }]);
+      expect(await rows('SELECT leg FROM claim_legs')).toEqual([]);
+      const commands = gitStarts(trace);
+      expect(commands.filter((args) => args.includes('fetch'))).toHaveLength(1);
+      expect(commands.filter((args) => args.some((arg) => arg.includes(sha))).map((args) => args.slice(-4))).toEqual([
+        ['merge-base', '--is-ancestor', sha, 'refs/baton/docs/default'],
+        ['merge-base', '--is-ancestor', sha, 'refs/baton/docs/default'],
+      ]);
+    } finally { vi.unstubAllEnvs(); }
+  });
 
   it('a script’s own suspension rests at its outcome, close before handoff', async () => {
     home.leg('build', `return { reached: 'built', next: 'check' };`);

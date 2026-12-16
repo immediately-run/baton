@@ -158,11 +158,14 @@ export class Blocks {
       AND substr(json_extract(n.value, '$.text'), 1, 5) = 'repo:')`).map((t) => t.id), ['need']);
   }
 
+  /** Every ticket whose capability blocks a course or type change can move: a leg's needs, a leg
+   *  block, and any whole-ticket requires clause — B-551: an arena type's `from: executor` changes
+   *  what counts for it; B-329: its course's operator legs may have moved. */
   courseCapabilitiesChanged(repo: string) {
     const ids = this.rows<{ id: string }>(`SELECT t.id FROM tickets t WHERE t.repository_id = ? AND (
       EXISTS (SELECT 1 FROM course_leg_capabilities c WHERE c.repository_id = t.repository_id AND c.course_id = t.course_id)
       OR EXISTS (SELECT 1 FROM ticket_blocks b WHERE b.ticket_id = t.id AND b.kind = 'capability' AND b.leg <> '')
-      OR EXISTS (SELECT 1 FROM ticket_requires r WHERE r.ticket_id = t.id AND r.name = 'human-operator'))`, repo);  // B-329: its course's operator legs may have moved
+      OR EXISTS (SELECT 1 FROM ticket_requires r WHERE r.ticket_id = t.id))`, repo);
     if (!ids.length) return;
     this.recount();
     this.write(ids.map((t) => t.id), ['capability']);

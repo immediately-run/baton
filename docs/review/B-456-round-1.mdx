@@ -1,0 +1,18 @@
+---
+title: "B-456 review round 1"
+description: "Findings and fixes for merge-owner delegation, fix handoff and failure output."
+---
+
+Reviewed head: `0f0cb9e94a472d1fc85fc32abbc1982dfd5df369`.
+[Forge review](https://github.com/immediately-run/baton/pull/574#pullrequestreview-6147904595).
+Verdict: [changes](https://github.com/immediately-run/baton/pull/574#issuecomment-7340740167).
+
+- [Blocking: delegation could not change the merge decision](https://github.com/immediately-run/baton/pull/574#discussion_r4767266781).
+  Fixed: the question offers delegation only for explicitly delegable changes, and the merge
+  instructions tell the resumed leg to proceed on the exact authorized head after its normal checks.
+- [Blocking: fix did not receive the deferral reason](https://github.com/immediately-run/baton/pull/574#discussion_r4767266798).
+  Fixed: the resumed fix receives the PR, declined head, reason and recorded owner choice, with
+  a live-head check so it can distinguish a current handoff from a stale one.
+- [Blocking: clipping could expose part of a secret](https://github.com/immediately-run/baton/pull/574#discussion_r4767266810).
+  Fixed: the stub masks intact output before taking bounded tails. A runner scenario checks both
+  the log and the persisted end detail with a synthetic literal crossing the clip point.

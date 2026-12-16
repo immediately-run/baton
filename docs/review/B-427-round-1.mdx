@@ -1,0 +1,16 @@
+---
+title: B-427 review round 1
+description: Findings and disposition for the first review of the create-pr test gate change.
+---
+
+Reviewed head: `9ccd86fe1c486e3a3305122c1a12b00a2f1aeef1`.
+[Forge review](https://github.com/immediately-run/baton/pull/699#pullrequestreview-6234354187).
+Verdict: changes requested.
+
+- [Blocking: head must be checked at the merge write](https://github.com/immediately-run/baton/pull/699#discussion_r4835973044).
+  Fixed: the stub makes the conditional home merge request after preflight. The regression
+  test moves the head at the forge write and checks that the PR stays open and main is unchanged.
+  The base is re-read immediately before the request; the APIs do not accept an expected base SHA.
+- [Should fix: later no-op fixes must still ask the owner](https://github.com/immediately-run/baton/pull/699#discussion_r4835973052).
+  Fixed: an unchanged ordinary fix uses the review and fix evidence, not an earlier green gate.
+  The second-round regression exercises the owner question without a post-fix test gate.

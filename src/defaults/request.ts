@@ -358,7 +358,7 @@ export async function fileRequest(plan: RequestPlan, opts: RequestOptions = {}):
         // is never read (R-BTN-180) — lands the same commit on `baton-request/<ID>` and opens a
         // PR from it. Checked before the moved-head retry: a protected branch never moved, and
         // before the plain refusal: these words are the operator's answer, not an error to fix.
-        const forge = requestForge(opts.forge, remoteUrl(plan.root, remote));
+        const forge = requestForge(opts.forge, remoteUrl(plan.root, remote), opts.env);
         if (forge != null && protectedRefusal(forge, detail)) {
           return await fileOnRequestBranch(dir, remote, branch(), atHead, id, plan, opts, forge);
         }
@@ -445,14 +445,15 @@ async function fileOnRequestBranch(
   // origin's slug beside the pushed remote's host: the PR opens on the repository the branch
   // landed in, and the credential goes to the host that repository is on. A `--remote` that is
   // a URL rather than a remote's name names both directly; a local path names neither — the
-  // forge's public host, no slug, the refusal the forge then answers.
+  // forge's public host, no slug, the refusal the forge then answers. A remote under the host's
+  // git base names the forge's repository (R-BTN-369).
   const pushed = remoteUrl(plan.root, remote);
-  const host = pushed != null ? hostOf(pushed) : null;
+  const host = pushed != null ? hostOf(pushed, env) : null;
   filed.pr = await openRequestPr(
     {
       forge,
       host: host ?? publicHost(forge),
-      repo: pushed != null && host != null ? slugOfUrl(pushed) : '',
+      repo: pushed != null && host != null ? slugOfUrl(pushed, env) : '',
       head: on,
       base,
       title: filed.message,

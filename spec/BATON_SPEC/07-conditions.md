@@ -242,6 +242,11 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
       run or round and restarts no count. Unaccepted posts, runner explanations and changes
       outside Baton's record do not change the comparison. Both are listed under Needs you as
       every open condition is, and answered as *Resolving* says.
+    - **`baton.missing-next`** is a ticket `notify` (R-BTN-83) with no default. It offers
+      `queue:<leg>` for each runner or person leg leaving the current station with runs left
+      (R-BTN-63); fact legs and reconcile legs are queued by their own rules (R-BTN-203).
+      The answer queues that leg at the same station through the normal gates and closes the
+      notice; `park` holds the ticket as `parked` (R-BTN-12) and closes the notice while the hold stands.
     - **Every other core condition** is a `notify` condition `baton.<sub>`, where `<sub>` is the
       reason the rule that raises it names. Every rule that raises one names it; nothing else
       lists them.

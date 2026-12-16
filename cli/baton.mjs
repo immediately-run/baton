@@ -27,8 +27,8 @@
 //   baton admin -i KEY probe add --key PUB --label L
 //   baton admin -i KEY resource add NAME --scope account|service --schema FILE|JSON    (R-BTN-76)
 //   baton admin -i KEY instance add NAME --serves a,b --repositories x,y
-//   baton admin -i KEY capacity set <capability> <n> [--yes]                 (R-BTN-178)
-//   baton admin -i KEY capacity set <capability> --clear [--yes]             (R-BTN-178)
+//   baton admin -i KEY capacity set <capability> <n>                         (R-BTN-178)
+//   baton admin -i KEY capacity set <capability> --clear                     (R-BTN-178)
 //   baton admin -i KEY capacity list
 //   baton admin -i KEY settings set [--link-hosts a,b|none] [--session-hosts a,b|none]
 //   baton admin -i KEY freeze | unfreeze | seal                          (R-BTN-88, §4.8: the move)
@@ -200,6 +200,7 @@ import { DEFAULT_URL, homesPath } from '../src/client/config.mjs';
 export { send, DEFAULT_URL, homesPath };
 import { clientVersion, packageVersion, workingTreeOf } from '../src/client/version.mjs';
 import { compareVersions, parseVersion } from '../src/shared/versions.mjs';
+import { takeRunnerCredentials } from '../src/runner/credentials.mjs';
 
 /** The package the pinned release command names (B-138): `npx --yes @immediately-run/baton@<version>`. */
 export const PINNED_PACKAGE = '@immediately-run/baton';
@@ -361,7 +362,7 @@ function devFlagPositions(argv) {
  * @param {(path: string) => string} [readKey]
  * @param {(path: string) => string} [readJson]
  * @param {{repository: string | null, names: string[]} | null} [home]
- * @returns {{method: string, path: string, body?: Record<string, unknown>, file?: string, readFile?: string, confirm?: {question: string, yes: boolean}, stopLookup?: string, preflight?: {method: string, path: string, question: string}, yes?: boolean, resolveCodeRepos?: {repository: string, offline: {repo_id: string, owner_id: string} | null}, resolvePushers?: {repository: string, entries: PusherEntry[], yes: boolean}}}
+ * @returns {{method: string, path: string, body?: Record<string, unknown>, file?: string, readFile?: string, confirm?: {question: string, yes: boolean}, stopLookup?: string, resolveCodeRepos?: {repository: string, offline: {repo_id: string, owner_id: string} | null}, resolvePushers?: {repository: string, entries: PusherEntry[], yes: boolean}}}
  */
 export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? p : readFileSync(p, 'utf8').trim()), readJson = (p) => readFileSync(p, 'utf8'), home = null) {
   const [cmd, ...rest] = argv;
@@ -488,12 +489,12 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
     }
     throw new Error('baton ticket history TICKET [--before ID] [--limit N] | baton ticket show TICKET');
   }
-  if (role === 'tickets' && cmd === 'order') {
+  if (role === 'tickets' && (cmd === 'order' || cmd === 'list')) {
     const { flags, positional } = parseArgs(rest, ['ready'], ['runner-state'], 1);
     if (flags.ready && positional.length) throw new Error('--ready lists the runner’s offers across all its repositories');
     return { method: 'GET', path: flags.ready ? '/v1/runner/recommendations?all=1'
       : `/v1/repositories/${encodeURIComponent(repoOrHome(positional[0], home))}/tickets`,
-      runnerState: flags['runner-state'], ticketOrder: flags.ready ? 'ready' : 'repository' };
+      runnerState: flags['runner-state'], ticketOrder: flags.ready ? 'ready' : cmd === 'list' ? 'list' : 'repository' };
   }
   if (role === 'board') {
     // B-90: the board of one repository, as the dashboard reads it — a GET any key granted on the
@@ -633,9 +634,6 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       return { method: 'POST', path: '/v1/admin/instances', body: { name: need(positional[0], 'the instance name'), serves: need(list(flags.serves), '--serves'), repositories: list(flags.repositories) ?? [] } };
     }
     if (cmd === 'capacity' && rest[0] === 'set') {
-      // R-BTN-178: an administrator's statement that the name denotes one thing across every
-      // repository — so the command reads what the courses' legs require first (the preflight
-      // GET) and asks to confirm before it signs the PUT. --yes answers the prompt beforehand.
       const { flags, positional } = parseArgs(rest.slice(1), ['clear', 'yes'], [], 2);
       const capability = need(positional[0], 'the capability');
       let capacity = null;
@@ -645,13 +643,7 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       } else if (positional[1] != null) {
         throw new Error('baton admin capacity set <capability> <n> | baton admin capacity set <capability> --clear');
       }
-      return {
-        method: 'PUT', path: '/v1/admin/capacities', body: { capability, capacity },
-        // The confirm print's own read, and the prompt's question:
-        preflight: { method: 'GET', path: `/v1/admin/capacities?capability=${encodeURIComponent(capability)}`,
-          question: flags.clear ? `clear ${capability}'s capacity (its seats become unlimited)?` : `set ${capability}'s capacity to ${capacity}?` },
-        yes: !!flags.yes,
-      };
+      return { method: 'PUT', path: '/v1/admin/capacities', body: { capability, capacity } };
     }
     if (cmd === 'capacity' && rest[0] === 'list') {
       parseArgs(rest.slice(1), [], [], 0);
@@ -889,27 +881,6 @@ export async function confirmAsk(question, yes, out, input, terminalOnly = false
     input.once('data', (d) => resolve(String(d).trim().toLowerCase()));
   });
   return line === 'y' || line === 'yes';
-}
-
-/** R-BTN-178's confirm (B-106): print every course whose legs require the capability, with the
- *  type's definition in each, then ask. `--yes` answers beforehand; without a TTY the command
- *  refuses rather than prompt a pipe. `out` and `in` are injected for the test. */
-/** @param {{ requiring?: readonly {repository: string, course: string, version: number, legs: string[], type?: {description?: string, values?: string} | null}[], capacities?: readonly {capability: string, capacity: number | null, set_at: number, set_by: string}[] } | null} answer
- * @param {string} question @param {boolean} yes @param {PromptOutput} out @param {PromptInput} input */
-export async function confirmCapacity(answer, question, yes, out, input) {
-  const requiring = Array.isArray(answer?.requiring) ? answer.requiring : [];
-  if (requiring.length) {
-    for (const c of requiring) {
-      const type = c.type ? ` — ${c.type.description} (values ${c.type.values})` : '';
-      out.write(`${c.repository}/${c.course} v${c.version}: its legs ${c.legs.join(', ')} require it${type}\n`);
-    }
-  } else {
-    out.write(`no course of this Baton names the capability in a leg's requires — setting it is the administrator's own statement of the name\n`);
-  }
-  for (const c of Array.isArray(answer?.capacities) ? answer.capacities : []) {
-    if (c.capacity != null) out.write(`${c.capability}: capacity ${c.capacity} (set ${new Date(c.set_at).toISOString()} by ${c.set_by})\n`);
-  }
-  return confirmAsk(question, yes, out, input);
 }
 
 /** A JSON argument: inline (`{…}`), else a file holding it. */
@@ -1371,12 +1342,10 @@ async function humanKeyMain(argv) {
 /** The policy's knobs, dotted, in the spec table's order — the CLI's own copy of
  *  src/core/policy.ts's KNOBS, which the bundled core cannot share with this file. */
 const POLICY_KNOBS = [
-  'approvers.members', 'approvers.trust', 'approvers.policy', 'human_key',
-  'grants.default_trust', 'grants.one_per_domain', 'grants.trusted_domain',
-  'refs.default_branch', 'refs.tags', 'refs.other', 'refs.baton', 'refs.legs',
+  'approvers.members', 'approvers.policy', 'human_key',
   'paths.protected', 'paths.control', 'paths.tickets',
   'merge.trusted', 'merge.reviews', 'merge.checks', 'tickets.created',
-  'repos.unlisted', 'outbox.git', 'outbox.source', 'inputs.board', 'attestations', 'readings', 'floors',
+  'repos.unlisted', 'outbox.source', 'attestations', 'readings', 'floors',
 ];
 
 /** One knob's value, read out of a document by its dotted path. */
@@ -1775,8 +1744,10 @@ Example: baton report soak docs --max-idle-share 10 --json
   if (argv[0] === 'run' || (argv[0] === 'runner' && argv[1] === 'start')) {
     // §6.13: the runner is TypeScript under src/runner; bundle it (a checkout runs the CLI with
     // its devDependencies), then run it in this process's stead.
+    // R-BTN-144: even the esbuild child started by this import must not inherit runner auth.
+    const credentials = takeRunnerCredentials();
     const { runMain } = (await import('../scripts/baton-run.mjs')).default;
-    return runMain(argv.slice(argv[0] === 'run' ? 1 : 2));
+    return runMain(argv.slice(argv[0] === 'run' ? 1 : 2), { credentials });
   }
   if (argv[0] === 'queue') {
     // R-BTN-202 (B-248): this host's local work queue for the runners on one home — local
@@ -1809,7 +1780,7 @@ Example: baton report soak docs --max-idle-share 10 --json
     if (argv[1] === 'migrate-markers') return migrateMarkersMain(argv.slice(2));
     return initMain(argv.slice(2));
   }
-  if (argv[0] === 'tickets' && argv[1] !== 'order') {
+  if (argv[0] === 'tickets' && argv[1] !== 'order' && argv[1] !== 'list') {
     // B-111's check, and B-112's ticket commands: repository commands in the defaults beside
     // `repo sync` (src/defaults/tickets.ts), each writing one commit pushed to the default branch.
     const { ticketsMain } = (await import('../scripts/baton-cli.mjs')).default;
@@ -1855,16 +1826,6 @@ Example: baton report soak docs --max-idle-share 10 --json
   if (p.resolveCodeRepos) {
     p.body.code_repos = await resolveCodeRepos(url, keyFile, p.body.code_repos, p.resolveCodeRepos);
     delete p.resolveCodeRepos;
-  }
-  // R-BTN-178: `capacity set` reads what the courses' legs require and asks to confirm before
-  // the PUT goes out — one name, one thing (R-BTN-137) is the administrator's own statement.
-  if (p.preflight) {
-    const read = await send(url, p.preflight, keyFile);
-    if (!(read.status >= 200 && read.status < 300)) {
-      process.stdout.write(`${JSON.stringify(read.json)}\n`);
-      return 1;
-    }
-    if (!(await confirmCapacity(read.json, p.preflight.question, p.yes, process.stdout, process.stdin))) return 1;
   }
   // §12.2: a destructive action with no preflight read — retiring a repository — asks the same
   // way: --yes answers beforehand, a terminal decides, a pipe refuses.
@@ -1964,7 +1925,9 @@ export function printSoak(report, json, write = (line) => process.stdout.write(`
 
 /** Print Baton's order as rows, not a second ranking algorithm. */
 export async function printTicketOrder(p, request, write = (line) => process.stdout.write(`${line}\n`), warn = (line) => process.stderr.write(`${line}\n`)) {
-  const show = (id, o, course, state) => write([id, o.position, o.expedite, o.to_end, o.rank, o.ready_since, course, o.weight, o.group_position, state]
+  const listing = p.ticketOrder === 'list';
+  const show = (id, o, course, state, detail = null) => write([id, o.position, o.expedite, o.to_end, o.rank, o.ready_since, course, o.weight, o.group_position, state,
+    ...(listing ? [state === 'suspended' ? detail?.reason : undefined, detail?.restarts ? Object.keys(detail.restarts).join(', ') : undefined] : [])]
     .map((v) => v ?? '-').join('\t'));
   let cursor;
   let header = false;
@@ -1976,7 +1939,7 @@ export async function printTicketOrder(p, request, write = (line) => process.std
     }
     const body = result.json;
     if (!header) {
-      write('ticket\tposition\texpedite\tto_end\trank\tready_since\tcourse\tweight\tgroup_position\tstate');
+      write(`ticket\tposition\texpedite\tto_end\trank\tready_since\tcourse\tweight\tgroup_position\tstate${listing ? '\treason\trestarts' : ''}`);
       header = true;
     }
     if (p.ticketOrder === 'ready') {
@@ -1992,7 +1955,7 @@ export async function printTicketOrder(p, request, write = (line) => process.std
       warn('Baton did not return a ticket list');
       return 1;
     }
-    for (const r of body.tickets) show(r.ticket_id, r.offer_order ?? { ...r, position: r.ready_position }, r.course, r.state);
+    for (const r of body.tickets) show(r.ticket_id, r.offer_order ?? { ...r, position: r.ready_position }, r.course, r.state, r.detail);
     cursor = body.next_cursor;
   } while (cursor);
   return 0;

@@ -13,7 +13,8 @@ import { BatonError } from './http';
 import { logEvent } from './db';
 import { checkConditionReport, localOf, repositoryOf, type ConditionReport } from './validate';
 import { dispositionOf, type ConditionDeclaration } from './conditionTypes';
-import { resolveStation, type Graph } from './graph';
+import { resolveStation, type Graph, type Step } from './graph';
+import { atRunLimit, countedRuns } from './runRestarts';
 import type { History } from './history';
 import type { Store } from './ports';
 import { BATON_WAITS, STALLED_AFTER_MS } from './blocks';
@@ -24,7 +25,8 @@ export const OPEN_CONDITIONS_MAX = 20;
 export const DAILY_CONDITIONS_MAX = 200;
 /** R-BTN-163: the list route pages 100 at a time. */
 export const CONDITIONS_PAGE_MAX = 100;
-const MISSING_NEXT = 'baton.missing-next';
+export const MISSING_NEXT = 'baton.missing-next';
+export const NO_LEG_QUEUED = 'No leg is queued';
 const SELECTION_ATTENTION = 'baton.selection-attention';
 const UNRANKED = 'baton.unranked';
 export const UNSUPPORTED = 'baton.unsupported';
@@ -54,6 +56,7 @@ export interface Ctx {
   graph: (repo: string, course: string) => Graph | null;
   conditionBlocks?: (ticket: string) => void;
   history: Pick<History, 'record'>;
+  grantedRuns: (ticket: string, leg: string) => number;
   /** R-BTN-92's link bases for a ticket: a `suspend` raise's `url` is kept only under one of
    *  them, as a question's is. */
   linkBases: (ticketId: string) => string[];
@@ -134,6 +137,38 @@ export class Conditions {
   }
   private exec(q: string, ...p: unknown[]) {
     return this.c.store.exec(q, ...p);
+  }
+
+  /** Compute from current placement and counts, including for notices raised before this upgrade. */
+  missingNextChoices(ticket: string) {
+    const pos = this.rows<{ course_id: string; station: string; path: string }>(
+      `SELECT t.course_id, s.station, s.path FROM tickets t JOIN ticket_stations s ON s.ticket_id = t.id
+       WHERE t.id = ? AND s.next_leg IS NULL
+         AND NOT EXISTS (SELECT 1 FROM closed_tickets c WHERE c.ticket_id = t.id)
+         AND NOT EXISTS (SELECT 1 FROM claims c WHERE c.ticket_id = t.id AND c.status = 'active')`, ticket)[0];
+    if (!pos) return null;
+    const graph = this.c.graph(repositoryOf(ticket), pos.course_id);
+    const station = graph && resolveStation(graph, pos.station);
+    if (!graph || !station || graph.ends.has(station)) return null;
+    const path = JSON.parse(pos.path) as Step[];
+    const restarts: Record<string, string> = {};
+    for (const [leg, def] of graph.legs) {
+      // Reconcile legs require outside-work evidence and a displaced queue (R-BTN-203).
+      if (!def.from.includes(station) || def.arrives || def.reconciles) continue;
+      if (def.maxRuns != null && atRunLimit(graph, leg, countedRuns(this.c.store, graph, ticket, leg, path), this.c.grantedRuns(ticket, leg))) continue;
+      restarts[`queue:${leg}`] = `Queue ${leg}`;
+    }
+    restarts.park = 'Hold the ticket';
+    return { graph, station: pos.station, restarts };
+  }
+
+  /** Both condition reads use the same restart menu as the write. */
+  restartOptions(r: Pick<ConditionRow, 'type' | 'ticket_id' | 'restarts_json'>, open: boolean): Record<string, string> | null {
+    if (r.type === MISSING_NEXT) return open && r.ticket_id ? this.missingNextChoices(r.ticket_id)?.restarts ?? null : null;
+    try {
+      const parsed = JSON.parse(r.restarts_json) as Record<string, string>;
+      return Object.keys(parsed).length ? parsed : null;
+    } catch { return null; }
   }
 
   /** R-BTN-74: reconcile one advisory notice from the accepted markdown snapshot. */
@@ -515,18 +550,19 @@ export class Conditions {
                         WHERE s.ticket_id = conditions.ticket_id AND n.state = 'waiting')`, this.c.now(), repo);
   }
 
-  /** Resolve exactly one open suspend — or R-BTN-163's `baton.dependents-on-hold`, a `notify`
-   *  that offers restarts — checking its offered restarts before any write. */
+  /** Resolve exactly one open condition that takes a restart, checking its choices before any write. */
   resolve(ticket: string | null, id: number | undefined, restart: string, actor: string) {
     const rows = this.rows<{ id: number; ticket_id: string; type: string; repository_id: string; restarts_json: string; ref: string | null; detail_json: string | null }>(
       `SELECT id, ticket_id, type, repository_id, restarts_json, ref, detail_json FROM conditions
-       WHERE (disposition = 'suspend' OR type = 'baton.dependents-on-hold') AND outcome = 'open' AND ticket_id IS NOT NULL
+       WHERE (disposition = 'suspend' OR type IN ('baton.dependents-on-hold', '${MISSING_NEXT}')) AND outcome = 'open' AND ticket_id IS NOT NULL
          AND (? IS NULL OR ticket_id = ?) AND (? IS NULL OR id = ?)
-         AND (? IS NOT NULL OR restarts_json <> '{}') LIMIT 2`, ticket, ticket, id ?? null, id ?? null, id ?? null);
+         AND (? IS NOT NULL OR restarts_json <> '{}' OR type = '${MISSING_NEXT}') LIMIT 2`, ticket, ticket, id ?? null, id ?? null, id ?? null);
     if (rows.length > 1) throw new BatonError('invalid-params', 'condition_id is required when more than one condition offers a restart');
     const row = rows[0];
     if (!row) throw new BatonError('not-found', 'no open condition taking a restart');
-    if (!Object.hasOwn(JSON.parse(row.restarts_json), restart)) throw new BatonError('invalid-params', 'the condition does not offer that restart');
+    const missingNext = row.type === MISSING_NEXT ? this.missingNextChoices(row.ticket_id) : null;
+    const offered = row.type === MISSING_NEXT ? missingNext?.restarts : this.restartOptions(row, true);
+    if (!offered || !Object.hasOwn(offered, restart)) throw new BatonError('invalid-params', 'the condition does not offer that restart');
     if (row.type === DEPENDENCY && restart === 'depend') {
       const deps = this.rows<{ depends_on: string }>('SELECT depends_on FROM tickets WHERE id = ?', row.ticket_id)[0]?.depends_on;
       if (!(JSON.parse(deps ?? '[]') as string[]).some((id) => id === row.ref || (!id.includes(':') && row.ref === `${row.repository_id}:${id}`))) {
@@ -539,17 +575,13 @@ export class Conditions {
       COALESCE((SELECT path_len FROM ticket_stations WHERE ticket_id = ?), 0) AS path_len,
       COALESCE((SELECT MAX(id) FROM claims WHERE ticket_id = ?), 0) AS last_claim`, row.ticket_id, row.ticket_id)[0] : {};
     this.c.history.record(row.ticket_id, { kind: 'condition', detail: { condition_id: row.id, type: row.type, restart, reason: 'resolved', answered_by: actor, ...boundary } });
-    return row;
+    return { ...row, missingNext };
   }
 
   // ── the reads (R-BTN-163: Needs you, and the list a delivery runner polls) ───────────────
 
   private entry(r: ConditionRow, disclose: boolean): ConditionEntry {
-    let restarts: Record<string, string> | null = null;
-    try {
-      const parsed = JSON.parse(r.restarts_json) as Record<string, string>;
-      if (Object.keys(parsed).length) restarts = parsed;
-    } catch { /* an unreadable list is no list */ }
+    const restarts = this.restartOptions(r, r.outcome === 'open');
     return {
       condition_id: r.id, ticket_id: r.ticket_id, leg: r.leg, run_id: r.run_id, type: r.type,
       disposition: r.disposition, severity: r.severity, raised_at: r.raised_at, ...conditionLink(r.type, r.url, disclose),
@@ -565,7 +597,7 @@ export class Conditions {
    */
   openEntries(): ConditionEntry[] {
     return this.rows<ConditionRow>(
-      `SELECT id, repository_id, ticket_id, run_id, leg, type, disposition, severity, url, restarts_json, default_restart, raised_at, reraised, detail_json, ref, unranked_json
+      `SELECT id, repository_id, ticket_id, run_id, leg, type, disposition, severity, url, restarts_json, default_restart, raised_at, outcome, reraised, detail_json, ref, unranked_json
        FROM conditions WHERE outcome = 'open' AND (handler IS NULL OR ${PERSON_FLOOR})
        ORDER BY CASE severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 ELSE 2 END, raised_at, id`,
     ).map((r) => this.entry(r, false));
@@ -578,30 +610,22 @@ export class Conditions {
    * polls with `type=interact` (R-BTN-195), serving each entry once by its own record.
    */
   list(repo: string, q: { open?: boolean; person?: boolean; type?: string; ticket?: string; cursor?: string }, disclose = false): { conditions: ConditionEntry[]; cursor: string | null } {
-    const where: string[] = ['repository_id = ?'];
-    const params: unknown[] = [repo];
-    if (q.open || q.person) where.push(`outcome = 'open'`);
-    if (q.person) where.push(PERSON_FLOOR);
-    if (q.type != null) {
-      if (!/^[a-z][a-z0-9.-]*$/.test(q.type)) throw new BatonError('invalid-params', 'type: a condition type prefix');
-      where.push('(type = ? OR type LIKE ?)');
-      params.push(q.type, `${q.type}.%`);
-    }
-    if (q.ticket != null) {
-      where.push('ticket_id = ?');
-      params.push(repositoryOf(q.ticket) === repo ? q.ticket : `${repo}:${q.ticket}`);
-    }
+    const type = q.type ?? null;
+    if (type !== null && !/^[a-z][a-z0-9.-]*$/.test(type)) throw new BatonError('invalid-params', 'type: a condition type prefix');
+    const ticket = q.ticket == null ? null : repositoryOf(q.ticket) === repo ? q.ticket : `${repo}:${q.ticket}`;
     let after = 0;
     if (q.cursor != null) {
       const n = Number(q.cursor);
       if (!Number.isInteger(n) || n < 0) throw new BatonError('invalid-params', 'cursor: the previous page\'s');
       after = n;
     }
-    where.push('id > ?');
-    params.push(after);
     const rows = this.rows<ConditionRow & { id: number }>(
-      `SELECT id, repository_id, ticket_id, run_id, leg, type, disposition, severity, url, restarts_json, default_restart, raised_at, reraised, detail_json, ref, unranked_json
-       FROM conditions WHERE ${where.join(' AND ')} ORDER BY id LIMIT ${CONDITIONS_PAGE_MAX + 1}`, ...params);
+      `SELECT id, repository_id, ticket_id, run_id, leg, type, disposition, severity, url, restarts_json, default_restart, raised_at, outcome, reraised, detail_json, ref, unranked_json
+       FROM conditions WHERE repository_id = ? AND id > ?
+         AND (? = 0 OR outcome = 'open') AND (? = 0 OR ${PERSON_FLOOR})
+         AND (? IS NULL OR type = ? OR type LIKE ?) AND (? IS NULL OR ticket_id = ?)
+       ORDER BY id LIMIT ?`, repo, after, q.open || q.person ? 1 : 0, q.person ? 1 : 0,
+      type, type, type === null ? null : `${type}.%`, ticket, ticket, CONDITIONS_PAGE_MAX + 1);
     const page = rows.slice(0, CONDITIONS_PAGE_MAX).map((r) => this.entry(r, disclose));
     return { conditions: page, cursor: rows.length > CONDITIONS_PAGE_MAX ? String(page[page.length - 1].condition_id) : null };
   }

@@ -169,6 +169,7 @@ export function reasonOf(row: Pick<TicketRow, 'state' | 'detail' | 'eligible_run
     case 'unconfirmed':
       return <><Text value={d.hostname ?? 'A runner'} /> reported it done <RelTime at={d.reported_at} />; no snapshot has confirmed it yet</>;
     case 'suspended':
+      if (str(d.reason)) return <><Text value={d.reason} />{str(d.station) ? <> at <Text mono value={d.station} /></> : null}</>;
       return str(d.waits_for) ? <>Resting at <Text mono value={d.station ?? '—'} /> — waits for <Text value={d.waits_for} /></> : <>Resting{str(d.station) ? <> at <Text mono value={d.station} /></> : null}: its queued leg is not posted ready</>;
     case 'closed':
       return <>Closed{str(d.end) ? <> as <Text mono value={d.end} /></> : null}{num(d.at) !== null ? <> <RelTime at={d.at} /></> : null}</>;

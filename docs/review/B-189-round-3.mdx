@@ -1,0 +1,12 @@
+---
+title: B-189 review round 3
+description: The migration refusal fix and remaining owner decision for the runner-distrust retirement.
+---
+
+[Baton #873's third review](https://github.com/immediately-run/baton/pull/873#pullrequestreview-6335414811)
+reviewed `bcd579c34bed2b63597b237c6bb4a678dfbabc47` and returned **changes**. Round-one findings stayed closed.
+
+| Finding | Disposition |
+| --- | --- |
+| [Blocking: migration 0204 commits floors containing guarantees without successors](https://github.com/immediately-run/baton/pull/873#discussion_r4916835706) | Fixed. The migration checks the surviving names in stored, projected, and named floors before changing an arena's floors or appending a policy version. S-BTN-190 verifies that both named and document floors with `signed-authorship` stop retirement and leave the ledger and floors unchanged. |
+| [Blocking, owner decision: approval of the merged spec revision was not verified](https://github.com/immediately-run/baton/pull/873#discussion_r4902757272) | Left open for the owner. |

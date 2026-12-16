@@ -14,6 +14,8 @@ import type { BatonCore } from './baton';
 import type { Row, Store } from './ports';
 import { BATON_WAITS } from './blocks';
 import type { Inherited } from './waits';
+import { NO_LEG_QUEUED } from './conditions';
+import { resolveStation } from './graph';
 
 /** §11.4's words, in precedence: the first that applies is the ticket's state. */
 export const TICKET_STATES = ['unconfirmed', 'running', 'waiting-person', 'held', 'blocked', 'backing-off', 'awaiting-sync', 'suspended', 'ready', 'closed'] as const;
@@ -30,7 +32,7 @@ export const TICKET_TABS: Record<string, readonly TicketState[]> = {
 export const CLOSED_LISTED_MS = 24 * 3_600_000;
 
 /** What decides a ticket's state. `queued` is its queued leg as the head snapshot posts it:
- *  `ready`, `waiting` (posted, not ready), `none` (an end station: no leg is queued) or
+ *  `ready`, `waiting` (posted, not ready), `missing` (unqueued at a non-end), `none` (at an end) or
  *  `unplaced` (the snapshot places the ticket at no station). */
 export interface StateFacts {
   /** A completion no later snapshot has confirmed (R-BTN-10). */
@@ -46,14 +48,14 @@ export interface StateFacts {
   /** A backoff not yet over (§7.4). */
   backingOff: boolean;
   awaitingSync?: boolean;
-  queued: 'ready' | 'waiting' | 'none' | 'unplaced';
+  queued: 'ready' | 'waiting' | 'missing' | 'none' | 'unplaced';
   /** The ticket left the board: a snapshot reported it closed. */
   closed: boolean;
 }
 
 /** One state word by the one precedence, and every other word that applies (§11.4). `ready` and
  *  `closed` are what is left when nothing above applies, so neither is ever a reason. A ticket
- *  nothing holds whose queued leg is posted but not ready — or that the snapshot places nowhere
+ *  nothing holds whose queued leg is not ready or missing — or that the snapshot places nowhere
  *  — rests where it is: `suspended`. A live ticket at an end station, with no leg queued, is
  *  `closed` (its source has not dropped it yet). */
 export function ticketState(f: StateFacts): { state: TicketState; reasons: TicketState[] } {
@@ -67,7 +69,7 @@ export function ticketState(f: StateFacts): { state: TicketState; reasons: Ticke
     ['blocked', f.blocked],
     ['backing-off', f.backingOff],
     ['awaiting-sync', !claimed && !f.person && f.queued === 'ready' && !!f.awaitingSync],
-    ['suspended', !claimed && !f.person && (f.queued === 'waiting' || f.queued === 'unplaced')],
+    ['suspended', !claimed && !f.person && (f.queued === 'waiting' || f.queued === 'unplaced' || f.queued === 'missing')],
   ];
   const words = applies.filter(([, on]) => on).map(([w]) => w);
   if (words.length) return { state: words[0], reasons: words.slice(1) };
@@ -253,11 +255,13 @@ export function ticketRows(cx: TicketsCtx, repo: string, sessionLink?: SessionLi
     seen.add(t.id);
     const c = claims.get(t.id) ?? {};
     const end = batonEnds.get(t.id);
+    const graph = t.station != null && t.next_leg == null ? cx.core.stations.graph(repo, t.course_id) : null;
+    const atEnd = graph != null && graph.ends.has(resolveStation(graph, t.station!) ?? t.station!);
     const facts: StateFacts = {
       unconfirmed: !!c.unconfirmed, running: !!c.active, person: isPerson(t.course_id, t.next_leg), held: !!t.hold, blocked: t.blocked_since != null,
       backingOff: t.retry_after != null && t.retry_after > now,
       awaitingSync: !!t.awaiting_sync,
-      queued: t.station == null ? 'unplaced' : t.next_leg == null ? 'none' : t.leg_state === 'ready' ? 'ready' : 'waiting',
+      queued: t.station == null ? 'unplaced' : t.next_leg == null ? (atEnd ? 'none' : 'missing') : t.leg_state === 'ready' ? 'ready' : 'waiting',
       closed: end != null,
     };
     const { state, reasons } = ticketState(facts);
@@ -270,7 +274,7 @@ export function ticketRows(cx: TicketsCtx, repo: string, sessionLink?: SessionLi
       : state === 'held' ? { set_by: t.set_by, reason: t.hold_reason, since: t.set_at }
       : state === 'blocked' ? { kind: block?.kind ?? null, ref: block?.ref ?? null, since: block?.since ?? t.blocked_since }
       : state === 'backing-off' ? { attempt: cx.core.claims.failedAttempts(t.id).length, max_runs: retryMax, until: t.retry_after }
-      : state === 'suspended' ? { station: t.station, waits_for: t.waiting_on }
+      : state === 'suspended' ? { station: t.station, waits_for: t.waiting_on, ...(facts.queued === 'missing' ? { reason: NO_LEG_QUEUED } : {}) }
       : state === 'closed' ? { at: end?.closed_at ?? null, end: end ? end.final_station ?? end.closed_as : t.station }
       : {};
     const req = requires.get(t.id) ?? [];
@@ -428,10 +432,7 @@ export function ticketDetail(cx: TicketsCtx, repo: string, id: string, path: str
   const conditions = cx.sql<{ id: number; type: string; severity: string; leg: string; restarts_json: string }>(
     `SELECT id, type, severity, leg, restarts_json FROM conditions WHERE ticket_id = ? AND outcome = 'open' ORDER BY id`, id)
     .map((c) => {
-      let restarts: string[] = [];
-      try {
-        restarts = Object.keys(JSON.parse(c.restarts_json) as Record<string, unknown>);
-      } catch { /* an unreadable list is no list */ }
+      const restarts = Object.keys(cx.core.conditions.restartOptions({ ...c, ticket_id: id }, true) ?? {});
       return { condition_id: c.id, type: c.type, severity: c.severity, leg: c.leg, restarts };
     });
   const scope = cx.sql<{ id: number; kind: string; target: string; detail_json: string; raised_at: number }>(

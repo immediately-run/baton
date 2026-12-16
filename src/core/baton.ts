@@ -248,6 +248,7 @@ export class BatonCore {
     // disposition (never the runner's word), a `suspend` url keeps only under R-BTN-92's link
     // bases (as a question's), and the Needs-you and list reads a delivery runner polls.
     this.conditions = new Conditions({ store, now: () => this.now(), graph: (repo, course) => this.stations.graph(repo, course), history: this.history,
+      grantedRuns: (ticket, leg) => this.claims.grantedRuns(ticket, leg),
       linkBases: (ticket) => this.blocks.linkBases(ticket), conditionBlocks: (ticket) => this.blocks.write([ticket], ['condition']) });
     this.noProgress = new NoProgress(store, this.conditions, (repo, course) => this.stations.graph(repo, course), () => this.now());
     this.queueHealth = new QueueHealth(store);
@@ -271,8 +272,6 @@ export class BatonCore {
       // R-BTN-75 as amended by R3-1254 (B-26): a shadow claim's start is silent, its end an event.
       held: (ticket, silent) => this.blocks.held(ticket, silent),
       claimView: (id) => this.claims.holderView(id),
-      // §12.8 (R-BTN-180): the protection reports a heartbeat carries.
-      policies: this.policies,
       // A granted key's repositories are its grants' (R-BTN-58); an ungranted one's, every one it may reach.
       bars: (now, cred) => this.admin.bars(this.runners.credential(cred).granted
         ? this.sql<{ repository_id: string }>('SELECT repository_id FROM runner_grants WHERE credential_id = ? AND revoked_at IS NULL', cred).map((r) => r.repository_id)
@@ -566,9 +565,7 @@ export class BatonCore {
         // R-BTN-81: the history of tickets closed 90 days ago goes.
         stage = 'history.purge';
         this.history.purge();
-        // §12.8 (B-145, R-BTN-189): a protection report that lapsed past its 24 hours stops
-        // feeding `no-runner-lands` — every repository with floors is re-judged, and a newly
-        // broken one stops offering claims and releases its running ones.
+        // R-BTN-189: re-judge floors against current arena facts.
         stage = 'policies.enforceFloors';
         this.policies.enforceFloors();
         // R-BTN-87 (R3-1258): the envelope's figures — a crossing of 80% logs `capacity` each

@@ -138,7 +138,7 @@ it('S-BTN-368 counts floor edits, resyncs, and only key revocations that affect 
   expect((await keyCall(owner, '/v1/owner/docs/policy', { base_version: 1, preset: 'protected' }, 'PUT')).status).toBe(200);
   await setClock(T0 + MIN);
   const floors = '/v1/owner/docs/policy/floors';
-  expect((await keyCall(human, floors, { name: 'guard', guarantees: ['no-runner-lands'] })).status).toBe(200);
+  expect((await keyCall(human, floors, { name: 'guard', guarantees: ['independent-review'] })).status).toBe(200);
   expect((await keyCall(human, floors, { name: 'guard', remove: true, confirm: true })).status).toBe(200);
   expect((await keyCall(opsOwner, '/v1/owner/ops/resync', { repository: 'ops' })).status).toBe(200);
   for (const w of [both, other]) {
