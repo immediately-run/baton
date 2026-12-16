@@ -7,7 +7,8 @@ import { PERSON_NEED } from '../conditions';
 import { SESSION_COOKIE } from '../admin';
 import { matchAction } from '../actions';
 import { authorize } from '../reads/kit';
-import { checkAttestation, checkConditionResolve, checkNeedMet, checkWorkAttestation, checkSyncKeyAdd, checkSyncKeyRevoke, DECISION_TYPE_NAME } from '../validate';
+import { checkAttestation, checkConditionResolve, checkNeedMet, checkWorkAttestation, checkSyncKeyAdd, checkSyncKeyRevoke, checkServiceArrival, DECISION_TYPE_NAME } from '../validate';
+import { ARRIVAL_TYPE } from '../outsideWork';
 import { consentRoute } from '../dependencies';
 import { logEvent } from '../db';
 import { type HumanKeyMinimum } from '../policy';
@@ -227,7 +228,7 @@ export async function humanKeysRoute(core: Parameters<typeof verifySigned>[0] & 
   return json(await core.admin.humanKeys(body, signed.cred, new Set(breakGlass.keys())));
 }
 
-type AttestationCore = Parameters<typeof authenticated>[0] & Pick<BatonCore, 'registry' | 'admin' | 'policies' | 'store' | 'questions' | 'humanBreakGlass' | 'courses' | 'blocks' | 'armBy'>;
+type AttestationCore = Parameters<typeof authenticated>[0] & Pick<BatonCore, 'registry' | 'admin' | 'policies' | 'store' | 'questions' | 'humanBreakGlass' | 'courses' | 'blocks' | 'outsideWork' | 'armBy'>;
 
 export async function attestationRoute(core: AttestationCore, req: Request, url: URL): Promise<Response | null> {
   const add = /^\/v1\/repositories\/([^/]+)\/attestations$/.exec(url.pathname);
@@ -280,11 +281,28 @@ async function writeAttestation(core: AttestationCore, req: Request, repository:
     if (!mayWriteWork(a.type, policy?.attestations, writer)) {
       throw new BatonError('forbidden', `this credential may not post ${a.type}`);
     }
-    if (!core.store.exec('SELECT 1 FROM tickets WHERE id = ?', a.subject.ticket).toArray().length) throw new BatonError('not-found', 'no live ticket for the subject');
+    if (a.type === ARRIVAL_TYPE && (req.headers.has('X-Baton-Api-Key') || core.policies.serviceWriterConflict(fp))) {
+      throw new BatonError('forbidden', 'a fact arrival requires a policy-named service key (R-BTN-192)');
+    }
     if (a.type === 'std:approval@1' && !a.subject.head) throw new BatonError('invalid-params', 'an approval must name a head');
     const result = validate(a.value, a.type, (id) => core.courses.schema(repo, id));
     if (result.length) throw new BatonError('invalid-params', `value does not match ${a.type}`);
+    const arrival = a.type === ARRIVAL_TYPE ? checkServiceArrival(a) : null;
+    if (arrival) {
+      a.subject.ref = arrival.ref;
+      const previous = records.arrival(repo, a.subject, fp);
+      if (previous) return previous;
+      if (core.store.exec('SELECT 1 FROM closed_tickets WHERE ticket_id = ?', a.subject.ticket).toArray().length) {
+        throw new BatonError('not-found', 'no live ticket for the subject');
+      }
+    }
+    if (!core.store.exec('SELECT 1 FROM tickets WHERE repository_id = ? AND id = ?', repo, a.subject.ticket).toArray().length) {
+      throw new BatonError('not-found', 'no live ticket for the subject');
+    }
     const recorded = records.add(repo, a, writer);
+    if (arrival && (a.lapses_at === undefined || a.lapses_at > core.now())) {
+      core.outsideWork.serviceArrival(a.subject.ticket, arrival, recorded.id);
+    }
     lapse = a.lapses_at ?? null;
     core.blocks.write([a.subject.ticket], ['attestation']);
     return recorded;

@@ -16,7 +16,7 @@ import { rewindRunnerDistrust } from '../lib/runnerDistrustFixture';
 import { seedRetiredMirrorBacklog, seedRetiredMirrorKey, seedRetiredMirrorPolicy } from '../lib/retiredMirrorFixture';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
 import { SECTIONS } from '../../src/core/ownerState';
-import { DROP_PROTECTION_MIGRATION } from '../../src/core/deprecated';
+import { DROP_PROTECTION_MIGRATION, SERVICE_ARRIVAL_MIGRATION } from '../../src/core/deprecated';
 import { canonicalJson, COOPERATIVE, sha256HexSync } from '../../src/core/policy';
 
 const T0 = Date.parse('2026-11-18T12:00:00Z');
@@ -119,7 +119,11 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
     expect((await adminPost('/v1/admin/seal')).status).toBe(200);
     await withCore((c) => rewindToLegacyArenaRetry(c.store, 'docs', legacy));
-    await withCore((c) => rewindRunnerDistrust(c.store));
+    await withCore((c) => {
+      c.store.exec('ALTER TABLE pending_fact_arrivals DROP COLUMN attestation_id');
+      c.store.exec('DELETE FROM _baton_migrations WHERE id = ?', SERVICE_ARRIVAL_MIGRATION);
+      rewindRunnerDistrust(c.store);
+    });
 
     const older = await keyCall(admin, '/v1/admin/export');
     expect(older.status).toBe(200);

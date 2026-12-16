@@ -11,7 +11,7 @@ import { isForge } from './forges';
 // B-64, check runners B-5, MCP keys B-25, registration tokens and instance settings B-8/B-46).
 import { BatonError } from './http';
 import { canonicalJson, checkFloorGuarantees, checkFloorName, isRetiredFloorGuarantee, retireRunnerDistrust, PRESETS, projectPolicyKnobs, sha256HexSync, validatePolicyDocument, type Policies } from './policy';
-import { DROP_PROTECTION_MIGRATION } from './deprecated';
+import { DROP_PROTECTION_MIGRATION, SERVICE_ARRIVAL_MIGRATION } from './deprecated';
 import { parseSshKey } from './auth';
 import { checkInstanceSettings } from './instanceSettings';
 import { eventHead, logEvent } from './db';
@@ -466,8 +466,10 @@ export class OwnerState {
     // 0208 removed no exported table; an export from its predecessor — the highest migration
     // applied before it, which need not be 0207 — has its retired grants and floors ignored.
     const before = this.rows<{ n: number | null }>('SELECT MAX(id) AS n FROM _baton_migrations WHERE id < ?', DROP_PROTECTION_MIGRATION)[0].n;
-    const legacy = mine === DROP_PROTECTION_MIGRATION && before != null && b.schema_version === before;
-    if (b.schema_version !== mine && !legacy) {
+    // 0209 changes only the transient arrival queue, which is not exported.
+    const compatible = mine === SERVICE_ARRIVAL_MIGRATION && b.schema_version === DROP_PROTECTION_MIGRATION;
+    const legacy = (mine === DROP_PROTECTION_MIGRATION || mine === SERVICE_ARRIVAL_MIGRATION) && before != null && b.schema_version === before;
+    if (b.schema_version !== mine && !legacy && !compatible) {
       throw new BatonError('invalid-params', `the export's schema_version ${b.schema_version} is not this Baton's ${mine}`);
     }
     const { digest: _d, ...rest } = b;
