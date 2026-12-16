@@ -1797,6 +1797,8 @@ describe('S-BTN-448: landing in a seat', () => {
   it.each([1, 3])('retests in the same seat on %i outside landings', async (moves) => {
     await approveHome();
     await capacity();
+    const agents = join(dir, 'agents');
+    vi.stubEnv('TEST_AGENT_LOG', agents);
     const step = join(dir, 'continue-gate');
     const { runs } = gateScript(`for i in $(seq 100); do [ ! -f '${step}'-$(git rev-parse HEAD^1) ] || exit 0; sleep 0.1; done; exit 1`);
     await sync();
@@ -1825,12 +1827,15 @@ describe('S-BTN-448: landing in a seat', () => {
     }
     expect(runs()).toHaveLength(Math.min(moves + 1, 3));
     expect(gitText(remote, 'rev-parse', moves === 3 ? 'main' : 'main^1')).toBe(base);
+    expect(readFileSync(agents, 'utf8')).toBe('merge\n');
     expect(await seats()).toEqual([]);
   }, 50_000);
 
   it.each(['red', 'conflict'])('queues fix and releases the seat without an agent (%s)', async (mode) => {
     await approveHome();
     await capacity();
+    const agents = join(dir, 'agents');
+    vi.stubEnv('TEST_AGENT_LOG', agents);
     const { runs } = gateScript('exit 1');
     if (mode === 'conflict') {
       pushFiles('main', { 'change.txt': 'Conflicting base change\n' });
@@ -1838,7 +1843,7 @@ describe('S-BTN-448: landing in a seat', () => {
     await sync();
     const { outcome, log } = await run('merge');
     expect(outcome, log.join('\n')).toMatchObject({ end_reason: 'suspended:reviewed' });
-    expect(log.join('\n')).not.toContain('ready-to-land');
+    expect(existsSync(agents)).toBe(false);
     expect(forge!.merge.attempts).toBe(0);
     expect(runs()).toHaveLength(mode === 'conflict' ? 0 : 1);
     expect(await station()).toEqual({ station: 'reviewed', next_leg: 'fix' });

@@ -2,6 +2,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 
 const { BATON_LEG: leg, BATON_TICKET_FILE: ticket, TEST_PR_URL: pr, TEST_VERDICT: verdict, TEST_MERGE_BASE: base } = process.env;
+if (process.env.TEST_AGENT_LOG) appendFileSync(process.env.TEST_AGENT_LOG, `${leg}\n`);
 const ref = 'origin/claude/T-1-fixture';
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' });
 if (leg === 'implement') {
