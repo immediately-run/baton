@@ -990,7 +990,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       }
       const openBlockers = course === 'create-pr' && leg === 'review' && answer?.answer === 'changes' ? blockingCount(out) : undefined;
       const position = positionOf(spec, answer?.answer, ctx.runNumber ?? 1, reviewLimit);
-      if (seated && (review || leg === 'review-resolution') && position.next === 'run-tests') position.next = 'merge';
+      if (course === 'create-pr' && !seated && (review || leg === 'review-resolution') && position.next === 'merge') position.next = 'run-tests';
       if (review && position.next === 'decide' && ctx.hasDecisionLeg === false) position.next = 'fix';
       return { ...position, ...(landing ? { landing } : {}), ...(question ? { outputs: [question] } : {}), ...(on ? { pr: on } : {}), ...(fixHead ? { fixHead } : {}),
         ...(reviewedHeads.length ? { reviewedHeads } : {}),

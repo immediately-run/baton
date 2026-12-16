@@ -215,7 +215,7 @@ const CREATE_PR: BuiltIn = {
     // past it): then changes queue `adjudicate`, waiting on the owner, so the claim suspends
     // there rather than spend a fix the owner has not asked for (round 1, finding 6).
     review: { ask: { ...VERDICT, values: [...VERDICT.values, 'owner'] }, positions: {
-      approve: { reached: 'reviewed', next: 'run-tests' },
+      approve: { reached: 'reviewed', next: 'merge' },
       owner: { reached: 'reviewed', next: 'decide', suspend: true },
       changes: { reached: 'reviewed', next: 'fix', atRun: {
         min: 'review-limit',
@@ -223,7 +223,7 @@ const CREATE_PR: BuiltIn = {
       } },
     } },
     'review-resolution': { ask: VERDICT, positions: {
-      approve: { reached: 'reviewed', next: 'run-tests' },
+      approve: { reached: 'reviewed', next: 'merge' },
       changes: { reached: 'reviewed', next: 'adjudicate', suspend: true },
     } },
     // B-427: after fix, sync offers the next review with its usual CI wait.
