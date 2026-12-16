@@ -6872,3 +6872,10 @@ session's commands since 00:00 with this log and with GitHub.
   - #834 makes create-pr's implement require `runner:result:needs.1`, so bering drains (`runner concurrency 0`) and restarts on `start-runner-2abb4b9c-fh56315ac-c4-minter.sh` (CLI 2abb4b9cb, executor Fieldhouse 56315ac, minter). vltava2's repin is its supervisor's, with the owner's approval there.
   - `retry` on B-587's condition 1964 so the ticket closes.
 - **Autonomous handling:** the B-587 retry; the merge and the repin are the owner's decision.
+
+## 2026-12-16 14:50 — B-613 retried after main moved
+
+- **Host:** bering
+- **Why it was needed:** B-613's fix (#946) found the S-BTN-439 setup timeout of its last run-tests did not recur (`npm run test` green on the PR head and the recorded base), pushed nothing, and was held `non-retryable:blocked` (condition 1977, 12:01:51Z).
+- **Resolution:** main moved after the hold (#834's merge, 2abb4b9cb, 12:06:08Z), so the ticket can take a fresh run; `retry` on 1977, as for B-603 on 2026-12-15.
+- **Autonomous handling:** retry under the standing approval.
