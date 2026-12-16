@@ -9,7 +9,6 @@ is refused, regardless of workflow status in git. The holder's `set` and `done` 
 including PR evidence, and none of the verbs pushes the default branch. The claim runs the
 rules re-read guard before it asks for the lease. In an unconfigured store the verbs retain
 Dibber's file edits and the git lock, printing an R-BTN-193 warning each time.
-
 `baton tickets new` still refuses, naming `dibber new`. The read-only `check --claimable`
 reports the legacy pickup diagnostics; `baton repo init` writes `.dibber/config.json`, or adds
 the coordinator to one, keeping its values.
