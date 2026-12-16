@@ -8,7 +8,7 @@ import { outsideWorkRecord } from '../../src/core/sync';
 import { RUNNER_LEG_KIND } from '../../src/shared/runnerProtocol';
 import { STD } from '../../src/shared/std.mjs';
 import { answerPlan } from '../../cli/baton.mjs';
-import { advance, claimItem, course, cutover, endClaim, Git, INFERS, keyCall, placed, recommended, register, rows, seedPosition, setAdminKeys, setClock, SYNC_REPO_PATH, tick, ticket, withCore } from '../helpers';
+import { advance, claimItem, course, cutover, endClaim, evidenceFound, Git, INFERS, keyCall, placed, recommended, register, rows, seedPosition, setAdminKeys, setClock, SYNC_REPO_PATH, tick, ticket, withCore } from '../helpers';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 
 const ordinaryLegs = Object.fromEntries(Object.entries(CREATE_PR_COURSE.legs).filter(([, leg]) => !('arrives' in leg) && !('reconciles' in leg)));
@@ -72,13 +72,13 @@ function answer(option: string) {
   return keyCall(owner, p.path, p.body);
 }
 
-async function postStandardPlacement(facts: PrFact[] = [], maxRuns = CREATE_PR_COURSE.legs.review.max_runs) {
+async function postStandardPlacement(facts: PrFact[] = [], maxRuns = CREATE_PR_COURSE.legs.review.max_runs, confirmation?: ReturnType<typeof evidenceFound>) {
   const baton = await withCore((core) => ({ ...core.claims.syncRecord('docs'), outside: { sha: git.head!, ...outsideWorkRecord(core, 'docs', git.head) } }));
   const graph = { ...CREATE_PR_COURSE, legs: { ...CREATE_PR_COURSE.legs, review: { ...CREATE_PR_COURSE.legs.review, max_runs: maxRuns } } };
   const result = stationsPr({ tickets: [ticket('P', { repos: ['org/code'] })], facts, closed: new Set(),
     repository: 'org/home', graph, baton });
   git.place('P', result.stations.P);
-  expect(await git.refresh()).toMatchObject({ status: 200 });
+  expect(await git.refresh(confirmation)).toMatchObject({ status: 200 });
   return result.stations.P;
 }
 
