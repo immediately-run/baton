@@ -30,9 +30,30 @@ export async function readForgeRoster(repo: ForgeRepo, source: RosterSource, opt
     if (forgeId(field(await api.request(orgPath), 'id')) !== ownerId) throw new Error('forge organisation ID differs from repository owner');
   };
   let members: unknown[];
-  if (gitlab) {
-    members = await api.list(org ? `/groups/${ownerId}/members/all` : `${project}/members/all`);
-    if (!org) members = members.filter((user) => {
+  if (gitlab && org) {
+    // GitLab's /members/all includes invited groups. Walk the owning group's ancestry
+    // by ID and union only the direct members of each group.
+    members = [];
+    let groupId = ownerId;
+    let path = namespace.toLowerCase();
+    while (true) {
+      const group = `/groups/${groupId}`;
+      const metadata = await api.request(group);
+      const fullPath = field(metadata, 'full_path');
+      const parent = field(metadata, 'parent_id');
+      const separator = path.lastIndexOf('/');
+      const parentId = forgeId(parent);
+      if (forgeId(field(metadata, 'id')) !== groupId || typeof fullPath !== 'string' || fullPath.toLowerCase() !== path
+        || (separator === -1 ? parent !== null : !parentId)) {
+        throw new Error('forge returned no matching GitLab group ancestry');
+      }
+      members.push(...await api.list(`${group}/members`));
+      if (!parentId) break;
+      groupId = parentId;
+      path = path.slice(0, separator);
+    }
+  } else if (gitlab) {
+    members = (await api.list(`${project}/members/all`)).filter((user) => {
       const level = field(user, 'access_level');
       if (typeof level !== 'number' || !Number.isSafeInteger(level)) throw new Error('forge returned no project access level');
       return level >= 30;

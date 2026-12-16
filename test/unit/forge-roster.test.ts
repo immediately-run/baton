@@ -35,23 +35,39 @@ it.each<{ repo: ForgeRepo; prefix: string }>([
   expect(String(fetchImpl.mock.calls[2][0]).startsWith(prefix)).toBe(true);
 });
 
-it('S-BTN-181: reads the GitLab owning subgroup and its inherited members by ID', async () => {
-  const repo = { forge: 'gitlab', path: 'example/sub/project', webBase: 'https://gitlab.example/example/sub/project', forge_repo_id: '13' } as const;
-  const fetchImpl = vi.fn(async (url: unknown) => {
+const gitlab = { forge: 'gitlab', path: 'example/sub/project', webBase: 'https://gitlab.example/example/sub/project', forge_repo_id: '13' } as const;
+
+function gitlabFixture(parent = { id: 5, full_path: 'example', parent_id: null }) {
+  return vi.fn(async (url: unknown) => {
     switch (new URL(String(url)).pathname) {
       case '/api/v4/projects/example%2Fsub%2Fproject':
         return Response.json({ id: 13, namespace: { id: 7, kind: 'group', full_path: 'example/sub' } });
-      case '/api/v4/groups/example/members': // Direct members of the parent alone miss the subgroup.
-        return Response.json([{ id: 33 }]);
+      case '/api/v4/groups/7':
+        return Response.json({ id: 7, full_path: 'example/sub', parent_id: 5 });
+      case '/api/v4/groups/5':
+        return Response.json(parent);
+      case '/api/v4/groups/7/members':
+        return Response.json([{ id: 42 }]);
+      case '/api/v4/groups/5/members':
+        return Response.json([{ id: 33 }, { id: 42 }]);
       case '/api/v4/groups/7/members/all':
-        return Response.json([{ id: 42 }, { id: 33 }]); // Subgroup member and inherited parent member.
+        return Response.json([{ id: 42 }, { id: 33 }, { id: 91 }]); // Includes an invited-only member.
       case '/api/v4/projects/13/members/all':
-        return Response.json([{ id: 42, access_level: 20 }, { id: 33, access_level: 30 }]);
+        return Response.json([{ id: 42, access_level: 20 }, { id: 33, access_level: 30 }, { id: 91, access_level: 20 }]);
       default: return new Response(null, { status: 404 });
     }
   });
-  expect((await readForgeRoster(repo, 'org-members', { env, fetchImpl })).value.members).toEqual(['33', '42']);
-  expect((await readForgeRoster(repo, 'repo-writers', { env, fetchImpl })).value.members).toEqual(['33']);
+}
+
+it('S-BTN-181: reads GitLab subgroup and ancestor members, not invited-only accounts', async () => {
+  const fetchImpl = gitlabFixture();
+  expect((await readForgeRoster(gitlab, 'org-members', { env, fetchImpl })).value.members).toEqual(['33', '42']);
+  expect((await readForgeRoster(gitlab, 'repo-writers', { env, fetchImpl })).value.members).toEqual(['33']);
+});
+
+it('S-BTN-181: refuses a GitLab roster when the parent group does not match the namespace', async () => {
+  const fetchImpl = gitlabFixture({ id: 5, full_path: 'other', parent_id: null });
+  await expect(readForgeRoster(gitlab, 'org-members', { env, fetchImpl })).rejects.toThrow(/group ancestry/);
 });
 
 it('S-BTN-181: refuses a substituted organisation or a path that changes during the read', async () => {
