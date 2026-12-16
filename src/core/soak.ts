@@ -145,7 +145,7 @@ export class Soak {
   }
 
   private positionSnapshots() {
-    const arrivals = new Map(this.rows<{ id: string }>('SELECT id FROM repositories WHERE retired_at IS NULL AND cutover_at IS NOT NULL')
+    const arrivals = new Map(this.rows<{ id: string }>('SELECT id FROM repositories WHERE retired_at IS NULL')
       .map(({ id }) => [id, [] as Arrival[]]));
     const graphs = new Map<string, Graph | null>();
     for (const r of this.rows<Omit<Arrival, 'exempt'> & { repository_id: string; course_id: string; station: string; next_leg: string | null; exempt: number }>(`

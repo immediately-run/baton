@@ -1,8 +1,7 @@
 // reads/sync.ts — `repo.sync`, the sync view of one repository (BATON_SPEC §4.3 R-BTN-11,
-// R-BTN-62; §4.7 R-BTN-85; §16.1 R-BTN-28; B-201): the head with its source declaration, the
+// R-BTN-62; §4.7 R-BTN-85; B-201): the head with its source declaration, the
 // observation counter and an outstanding number's age, the sync's last recorded post, the
-// dispatches Baton sent for it, the held posts, the mode, the pending adoptions (an
-// administrator's alone) and the discrepancies of a window. Every section is rows Baton holds;
+// dispatches Baton sent for it, the held posts and the discrepancies of a window. Every section is rows Baton holds;
 // a read writes nothing.
 //
 // What is not stored, and so not served: a want as R-BTN-94 words it (the wants of a
@@ -38,14 +37,12 @@ function detailOf(text: string | null): Record<string, unknown> {
  *  stands — a drawing hint (B-191's `allowed` rule), decided again on each call. Only a
  *  dashboard session calls them, and only an administrator's exists (B-76 adds the owner's:
  *  `repo.resync` and `repo.accept-post` on its own repositories). */
-function allowedOf(call: ReadCall, state: { syncWorkflow: boolean; shadow: boolean; held: number; adoptions: number }): string[] {
+function allowedOf(call: ReadCall, state: { syncWorkflow: boolean; held: number }): string[] {
   const p = call.principal;
   if (p.kind !== 'session' || p.role !== 'administrator') return [];
   return [
     ...(state.syncWorkflow ? ['repo.resync'] : []),
     ...(state.held > 0 ? ['repo.accept-post'] : []),
-    ...(state.shadow ? ['repo.cutover'] : []),
-    ...(state.adoptions > 0 ? ['adoption.confirm'] : []),
   ];
 }
 
@@ -116,8 +113,6 @@ export const SYNC_READS: ReadRoute[] = [
          WHERE repository_id = ? ORDER BY received_at`, repository);
       const waiting = held.filter((x) => x.accepted_at == null).length;
 
-      const mode = cx.core.runners.mode(repository);
-      const adoptions = administrator ? (cx.core.cutover.adoptions() as Row[]).filter((a) => typeof a.ticket_id === 'string' && a.ticket_id.startsWith(`${repository}:`)) : null;
 
       // R-BTN-85: the disagreements with git inside the window, newest first, each with the
       // stored `{sub, baton, git, observation}`; a refused dispatch is logged beside them with
@@ -155,11 +150,9 @@ export const SYNC_READS: ReadRoute[] = [
           last_refusal: refused ? { at: refused.at, workflow: refused.workflow ?? null, reason: refused.reason ?? null } : null,
         },
         held,
-        mode: { mode: mode.mode, cutover_at: 'cutover_at' in mode ? mode.cutover_at : null },
-        ...(adoptions ? { adoptions } : {}),
         ...(administrator ? { scope_findings: cx.core.scope.openFindings(repository) } : {}),
         discrepancies: { since, until, by_kind, rows, truncated: events.length > DISCREPANCY_ROWS_MAX },
-        allowed: allowedOf(call, { syncWorkflow: !!repo.sync_workflow, shadow: mode.mode === 'shadow', held: waiting, adoptions: adoptions?.length ?? 0 }),
+        allowed: allowedOf(call, { syncWorkflow: !!repo.sync_workflow, held: waiting }),
         not_built: { wants: 'R-BTN-94', refused_posts: 'B-201', force_resync: 'R-BTN-11', owner_session: 'B-76' },
         server_time: now,
       };

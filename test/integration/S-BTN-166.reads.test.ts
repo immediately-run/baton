@@ -113,7 +113,7 @@ describe('S-BTN-166 the CLI’s reads (B-90)', () => {
     for (const key of [docsOwner, granted]) {
       const res = await read(key, '/v1/repositories/docs/board');
       expect(res.status).toBe(200);
-      expect(res.json.repository).toMatchObject({ id: 'docs', head: { sha: board.shas.A }, mode: { mode: 'shadow' } });
+      expect(res.json.repository).toMatchObject({ id: 'docs', head: { sha: board.shas.A } });
       const ready = res.json.ready as { repository_id: string; id: string; leg: string }[];
       expect(ready.length).toBeGreaterThan(0);
       expect(ready.every((r) => r.repository_id === 'docs')).toBe(true);

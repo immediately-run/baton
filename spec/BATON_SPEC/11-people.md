@@ -373,7 +373,6 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `admin repos` | the registry | R-BTN-179 |
   | `admin repo add <forge path> --owner-key <pub>`, `admin repo set <id>`, `admin repo retire <id>` | registers, changes or retires an arena | R-BTN-47, R-BTN-138 |
   | `admin claim reap <id>`, `admin claim fence-clear <id>`, `admin claim confirm <id>`, `admin claim release <id>` (each `[--yes]`) | force-reaps, clears a fence, or resolves an unconfirmed completion | R-BTN-19, R-BTN-10 |
-  | `admin adoption confirm <ticket> [--yes]`, `admin repo cutover <repository> [--yes]` | confirms a legacy adoption or cuts over an arena | R-BTN-28 |
   | `scope resolve <id>` | acknowledges an open scope finding | §12.9 |
   | `admin repo accept-post <repository> <sha>` | accepts a held board post | R-BTN-11 |
   | `repo resync [<repository>]` | dispatches the sync without forcing its post | R-BTN-73 |

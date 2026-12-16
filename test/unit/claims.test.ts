@@ -34,11 +34,8 @@ beforeEach(async () => {
 });
 
 describe('the claim and end contracts (§11, §6.5, §11)', () => {
-  it('a claim before cutover is not-cut-over; after it, the response names the path and snapshot, never content', async () => {
+  it('the claim response names the path and snapshot, never content', async () => {
     const { secret } = await register('vm-a');
-    await rows(`UPDATE repositories SET cutover_at = NULL`);
-    expect((await claimItem('vm-a', secret)).json.code).toBe('not-cut-over');
-    await cutover();
     const c = await claimItem('vm-a', secret);
     expect(c.status).toBe(200);
     // §11, R3-1232: where the ticket starts and its queued leg, the snapshot's next legs.

@@ -8,7 +8,7 @@
 // tampered import and a second one refused. The unit half (the digest, the section list, the
 // pending rows) is test/unit/ownerState.test.ts.
 import { describe, it, expect, beforeEach } from 'vitest';
-import { adminSession, clearRepositoryDispatch, claimItem, course, cutover, endClaim, Git, keyCall, makeApiKey, placed, register, rows, seedInstanceSettings, seedRepositoryPolicyIn, setAdminKeys, setClock, setHumanKeys, sessionCall, tick, withCore } from '../helpers';
+import { adminSession, clearRepositoryDispatch, claimItem, course, endClaim, Git, keyCall, makeApiKey, placed, register, rows, seedInstanceSettings, seedRepositoryPolicyIn, setAdminKeys, setClock, setHumanKeys, sessionCall, tick, withCore } from '../helpers';
 import { seedExpediteOverride, seedLegacyHeldPlacement } from '../lib/ownerStateFixture';
 import { makeKey, sshsig, type TestKey } from '../lib/sshKeys';
 import { rewindToLegacyArenaRetry } from '../lib/migrationRewind';
@@ -33,7 +33,6 @@ beforeEach(async () => {
   await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] });
   git = new Git().add('A', {}, placed('filed', [], [['implement', 'ready']])).add('B', {}, placed('filed', [], [['implement', 'ready']]));
   expect((await git.post()).status).toBe(200);
-  await cutover(T0);
 });
 
 const adminPost = (path: string, body: unknown = {}) => keyCall(admin, path, body);

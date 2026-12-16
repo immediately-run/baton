@@ -1,5 +1,6 @@
 import { DROP_PROTECTION_MIGRATION } from '../core/deprecated';
 import retireRunnerDistrustSql from './0208_retire_runner_distrust.sql';
+import queueHealthAllArenas from './0209_queue_health_all_arenas.sql';
 import { retireRunnerDistrust } from '../core/policy';
 import questionSources from './0176_question_sources.sql';
 import ownerConditions from './0178_owner_conditions.sql';
@@ -413,4 +414,5 @@ export const MIGRATIONS: Migration[] = [
   { id: 205, sql: dropLegacyRunnerNames },
   { id: 206, sql: heldPositions },
   { id: DROP_PROTECTION_MIGRATION, sql: retireRunnerDistrustSql, backfill: (store, _random, now) => retireRunnerDistrust(store, now()) },
+  { id: 209, sql: queueHealthAllArenas },
 ];

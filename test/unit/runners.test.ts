@@ -1,5 +1,5 @@
 // R3-1211 — runners (BATON_SPEC §5, §6.8, §6.9, §9, §10.1–10.4, §11): G-BTN-5, -13, -17, -23,
-// -24, messages, mode and shadow reports.
+// -24, messages.
 import { describe, it, expect, inject, beforeEach } from 'vitest';
 import { env } from 'cloudflare:test';
 import { runnerAuth } from '../lib/runnerAuth';
@@ -41,7 +41,7 @@ describe('G-BTN-5: identity — the secret, the hostname and the capability allo
 
   it('a first heartbeat registers; later calls need the secret; a wrong one is session-taken', async () => {
     const { id, secret, first } = await register('vm-a');
-    expect(first).toMatchObject({ runner_id: id, incarnation: 1, lease_timeout_s: 900, claim: null, mode: { docs: 'shadow' }, stale_courses: [] });
+    expect(first).toMatchObject({ runner_id: id, incarnation: 1, lease_timeout_s: 900, claim: null, stale_courses: [] });
     // R-BTN-77: a runner whose arrival unblocks tickets is told so; nothing else is waiting for it.
     expect((first.messages as { kind: string }[]).filter((m: { kind: string }) => m.kind !== 'unblocked')).toEqual([]);
     expect((await beat('vm-a', secret)).status).toBe(200);
@@ -303,37 +303,6 @@ describe('messages (§9)', () => {
     await setRunnerReaped(id, 1);
     await tick();
     expect(await rows(`SELECT status FROM messages WHERE kind = 'status_request'`)).toEqual([{ status: 'expired' }]);
-  });
-});
-
-describe('mode and shadow reports (R-BTN-28, §13 step 2)', () => {
-  it('reports shadow until cutover, then cut-over', async () => {
-    const { secret } = await register('vm-a');
-    expect(await (await runnerCall('/v1/runner/mode?repository=docs', { secret })).json()).toEqual({ mode: 'shadow' });
-    await rows(`UPDATE repositories SET cutover_at = 123 WHERE id = 'docs'`);
-    expect(await (await runnerCall('/v1/runner/mode?repository=docs', { secret })).json()).toEqual({ mode: 'cut-over', cutover_at: 123 });
-  });
-
-  it('records git claims as claim rows; a second holder is a shadow-conflict, never a second claim', async () => {
-    const a = await register('vm-a');
-    const b = await register('vm-b');
-    const report = (cred: 'vm-a' | 'vm-b', secret: string, body: unknown) => runnerCall('/v1/runner/shadow-report', { cred, secret, body }).then((r) => r.json() as Promise<Record<string, unknown>>);
-    expect(await report('vm-a', a.secret, { transition: 'claim', ticket_id: 'docs:R3-9001', status: 'in-progress', nonce: 'aaaaaa', at: T0 })).toMatchObject({ ok: true });
-    expect(await report('vm-b', b.secret, { transition: 'claim', ticket_id: 'docs:R3-9001', status: 'in-progress', nonce: 'bbbbbb', at: T0 })).toMatchObject({ ok: true, conflict: `held-by-runner:${a.id}` });
-    expect(await rows(`SELECT count(*) AS n FROM claims WHERE status = 'active'`)).toEqual([{ n: 1 }]);
-    expect(await rows(`SELECT count(*) AS n FROM events WHERE kind = 'shadow-conflict'`)).toEqual([{ n: 1 }]);
-    // A retried claim report (same nonce) is the same claim, not a conflict.
-    expect(await report('vm-a', a.secret, { transition: 'claim', ticket_id: 'docs:R3-9001', status: 'in-progress', nonce: 'aaaaaa', at: T0 })).toEqual({ ok: true, claim_id: expect.any(Number) });
-    expect(await rows(`SELECT count(*) AS n FROM events WHERE kind = 'shadow-conflict'`)).toEqual([{ n: 1 }]);
-    // §6.5: in-review is an activity of the active claim; the claim lasts through the gate.
-    expect(await report('vm-a', a.secret, { transition: 'set', ticket_id: 'docs:R3-9001', status: 'in-review', at: T0 + 5 })).toMatchObject({ ok: true });
-    expect(await rows(`SELECT status FROM claims`)).toEqual([{ status: 'active' }]);
-    const claimId = (await rows<{ id: number }>('SELECT id FROM claims'))[0].id;
-    await setClock(T0 + 11 * 60_000);
-    const round = await runnerCall('/v1/runner/activities', { cred: 'vm-a', secret: a.secret, body: { activities: [{ id: 'r1', claim_id: claimId, kind: 'review-round', source: 'skill', started_at: T0 + 10 }] } });
-    expect(((await round.json()) as { refused: unknown[] }).refused).toEqual([]);
-    expect(await report('vm-a', a.secret, { transition: 'set', ticket_id: 'docs:R3-9001', status: 'done', at: T0 + 9 })).toMatchObject({ ok: true });
-    expect(await rows(`SELECT status, end_reason FROM claims`)).toEqual([{ status: 'released', end_reason: 'shadow:done' }]);
   });
 });
 

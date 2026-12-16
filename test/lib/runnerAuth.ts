@@ -6,6 +6,6 @@ export function runnerAuth(c: Pick<Ctx, 'store' | 'config' | 'now'>): RunnerApi 
   return new RunnerApi({ ...c,
     fenced: unexpected, legFinished: unexpected, claimView: unexpected, bars: unexpected,
     couriers: unexpected, fleetChanged: unexpected,
-    held: unexpected, deprecated: { note: unexpected, tierFields: unexpected, protection: unexpected }, sessionHosts: unexpected,
+    deprecated: { note: unexpected, tierFields: unexpected, protection: unexpected }, sessionHosts: unexpected,
   });
 }

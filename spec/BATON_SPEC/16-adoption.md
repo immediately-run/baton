@@ -1,45 +1,8 @@
 ---
 title: "16. Adoption"
-description: "Legacy, removed with its code (R-BTN-193)."
+description: "BATON_SPEC — 16. Adoption."
 ---
 ## 16. Adoption
-
-Legacy, removed with its code (R-BTN-193). This section states what the remaining cutover
-code does for a repository that coordinated its claims through git before Baton.
-A newly registered repository that starts cut over needs none of it. The section, and every passage
-elsewhere that serves only it, is deleted when the code is removed.
-
-### 16.1 Cutover
-
-- **R-BTN-28 (cutover is one-way server state).** `status: retiring B-289` Legacy, removed with its code (R-BTN-193).
-  Cutover is per arena: `repositories.cutover_at`, set once; no call clears it.
-  New registrations, by `POST /v1/admin/repositories` or the deployment seed (R-BTN-47),
-  start cut over by default. `cut_over: false` opts into legacy shadow mode; the CLI sends no
-  `cut_over` field. The seed does not change an existing registration's mode.
-  - **Before cutover** Baton shadows git. Runner claim calls return `not-cut-over`; a git claim
-    tool reports each transition to `POST /v1/runner/shadow-report` (`{transition: claim | set,
-    ticket_id, status, nonce, at}`). Baton records and decides nothing; a report its
-    constraints refuse is logged `shadow-conflict`.
-  - **The act.** An administrator sends `POST /v1/ui/cutover {repository, confirm: true}`,
-    confirmed per R-BTN-155. `GET /v1/runner/mode?repository=` answers `{mode, cutover_at?}`,
-    and the heartbeat carries the legacy mode map (§8.1). Baton runners neither call the mode
-    or shadow-report routes nor require the mode map to claim and finish a leg (S-BTN-41).
-  - **Legacy import**, in the cutover's transaction. Each ticket git shows claimed with no
-    Baton claim becomes an active claim of its own `legacy` runner (`kind: legacy`, `hostname:
-    legacy`, `session_name` the claim note's session or `item-<id>`, credential `legacy`, an
-    unusable secret hash) at the posted station, with that path as `start_path`. Legacy runners
-    are exempt from `(hostname, session_name)` uniqueness. A legacy claim is reaped at
-    `reap_after`, the claim note's date plus 7 days, never by lease expiry.
-  - **Takeover.** A runner whose `session_name` equals a legacy runner's requests the claim
-    with `POST /v1/runner/adopt {ticket_id}`, answered `{pending: true}` until an administrator
-    confirms that runner's request (`POST /v1/ui/adoptions/{claim}/confirm {runner_id}`, a
-    confirm code); other requesters are then refused `forbidden`. The adopted claim keeps its
-    station and `start_path` and runs no leg; the adopter's first `advance` re-enters the leg
-    under its own lease.
-
-### 16.2 The reference deployment's rollout
-
-The rollout is complete; its plan is in `spec/BATON_SPEC_HISTORY.md`.
 
 ### 16.4 The interim board post
 

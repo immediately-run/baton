@@ -1,8 +1,7 @@
 // runnerApi.ts — the server side of runners (BATON_SPEC §5, §6.8, §6.9, §9, §10.1–10.2, §11;
 // R3-1211): registration and heartbeats with credential binding and per-runner secrets,
-// activities, transcript pointers, messages, the alarm's share of them, and shadow reports. No
-// claim logic lives here (R3-1212): claims are read, and written only by the shadow report,
-// whose rows the unique indexes guard. The model tables are gone (B-142): a heartbeat may still
+// activities, transcript pointers, messages and the alarm's share of them.
+// The model tables are gone (B-142): a heartbeat may still
 // carry `model_provider_id`, `billing`, `usage` and `rate_limits`, all accepted and ignored,
 // and an unavailable provider is a reading (§6.3, R-BTN-76), never a table core keeps.
 import { UNSUPPORTED } from './conditions';
@@ -24,7 +23,7 @@ export { DEFAULT_TRANSCRIPT_REPOS };
 import { capabilitiesOf } from '../shared/vocabulary.mjs';
 import { compareVersions } from '../shared/versions.mjs';
 import {
-  REPORT_HORIZON_MS, REPORT_KEYS_MAX, checkAck, checkActivity, checkHeartbeat, checkHeartbeatActivity, checkMessage, checkShadowReport, bad, HOSTNAME, isGrantedKey,
+  REPORT_HORIZON_MS, REPORT_KEYS_MAX, checkAck, checkActivity, checkHeartbeat, checkHeartbeatActivity, checkMessage, bad, HOSTNAME, isGrantedKey,
   type ActivityReport, type Heartbeat, HOLDING } from './validate';
 
 import type { Config, Row, SqlValue, Store } from './ports';
@@ -66,10 +65,6 @@ export interface Ctx {
   couriers: (runnerId: number, granted: string[] | null, entries: { repository: string; asks: string[] }[]) => { repository: string; code: string }[];
   /** R-BTN-75: a runner became live or changed what it declares. */
   fleetChanged: () => void;
-  /** R-BTN-75: a shadow report's claim holds its ticket, or no longer does — the claim's start
-   *  is silent (R-BTN-77), its end an event that wakes no one (R-BTN-75 as amended by R3-1254,
-   *  B-26). */
-  held: (ticketId: string, silent: boolean) => void;
   /** The retired-fields window's one writer (B-168): a heartbeat's `uses`. */
   deprecated: Pick<Deprecated, 'note' | 'tierFields' | 'protection'>;
   /** B-4 (R-BTN-113): the instance's session-host allowlist, `instance_settings` first, else the
@@ -283,7 +278,7 @@ export class RunnerApi {
   }
 
   /** The runner's oldest active claim — what a caller that knows one claim per runner reads
-   *  (the shadow report, and the heartbeat's `claim` kept for runners before B-188). */
+   *  (the heartbeat's `claim` kept for runners before B-188). */
   private activeClaim(runnerId: number) {
     return this.activeClaims(runnerId)[0] ?? null;
   }
@@ -344,7 +339,7 @@ export class RunnerApi {
     };
   }
 
-  private heartbeatTx(credentialId: string, presented: string | null, settingsHash: string, hb: Heartbeat, clientVersion: string | null): BeatAnswer & { mode: Record<string, 'shadow' | 'cut-over'> } {
+  private heartbeatTx(credentialId: string, presented: string | null, settingsHash: string, hb: Heartbeat, clientVersion: string | null): BeatAnswer {
     // B-253: the profile, serialized once — the same bytes compared, stored and hashed.
     const profileJson = hb.profile ? JSON.stringify(hb.profile) : null;
     const cred = this.credential(credentialId);
@@ -524,8 +519,8 @@ export class RunnerApi {
     for (const f of finished) if (mine.has(f.claim_id)) this.c.legFinished(w.id, f.claim_id, f.seq);
     // B-86: the capabilities a runner with no `--capabilities` declares (see `grantCapabilities`).
     const grantCapabilities = this.grantCapabilities(cred, w.id);
-    const repositories = this.rows<{ id: string; cutover_at: number | null; forge: Forge; github: string }>(
-      'SELECT id, cutover_at, forge, github FROM repositories WHERE retired_at IS NULL ORDER BY id',
+    const repositories = this.rows<{ id: string; forge: Forge; github: string }>(
+      'SELECT id, forge, github FROM repositories WHERE retired_at IS NULL ORDER BY id',
     );
     return {
       runner_id: w.id,
@@ -546,8 +541,6 @@ export class RunnerApi {
       bars: this.c.bars(now, credentialId),
       // R-BTN-22: the declared courses below their min_runner_version — no new claim on them.
       stale_courses: this.staleCourses(w.id).map((stale) => ({ ...stale, ...refusalEnvelope('stale-skills') })),
-      // §11: each repository's mode (R-BTN-28, per repository).
-      mode: Object.fromEntries(repositories.map((r) => [r.id, r.cutover_at == null ? 'shadow' : 'cut-over'])),
       server_time: now,
       ...(sessionUrlDropped != null ? { session_url_dropped: sessionUrlDropped, session_url_refusal: refusalEnvelope('invalid-params') } : {}),
       ...(sessionJoinDropped != null ? { session_join_dropped: sessionJoinDropped, session_join_refusal: refusalEnvelope('invalid-params') } : {}),
@@ -927,67 +920,6 @@ export class RunnerApi {
     // never from the reaped runners, whose rows are kept forever (R-BTN-3).
     this.exec(`UPDATE messages SET status = 'expired' WHERE status IN ('pending','delivered')
                AND EXISTS (SELECT 1 FROM runners w WHERE w.id = messages.to_runner_id AND w.reaped_at IS NOT NULL)`);
-  }
-
-  // ── mode and shadow reports (R-BTN-28, §13 step 2) ──────────────────────────────────────
-
-  /** `GET /v1/runner/mode?repository=` (§11): whether that repository has cut over. */
-  mode(repo: string) {
-    const at = this.rows<{ cutover_at: number | null }>('SELECT cutover_at FROM repositories WHERE id = ?', repo)[0]?.cutover_at ?? null;
-    return at != null ? { mode: 'cut-over' as const, cutover_at: at } : { mode: 'shadow' as const };
-  }
-
-  /** `POST /v1/runner/shadow-report`: in shadow, `claim.sh` reports each git transition and
-   *  Baton records it as a claim row, deciding nothing; a report the claim constraints refuse —
-   *  a second active claim on the item or for the runner — is a `shadow-conflict` event. */
-  shadowReport(runnerId: number, body: unknown) {
-    const r = checkShadowReport(body);
-    const repo = repositoryOf(r.ticket_id);
-    const credential = this.rows<{ credential_id: string }>('SELECT credential_id FROM runners WHERE id = ?', runnerId)[0]?.credential_id;
-    if (credential) requireRunnerKeyPolicy(this.c.store, credential, repo);
-    if (!this.rows('SELECT 1 FROM repositories WHERE id = ? AND retired_at IS NULL', repo).length) throw new BatonError('invalid-params', 'ticket_id: not a registered repository’s ticket');
-    if (this.mode(repo).mode !== 'shadow') throw new BatonError('forbidden', `${repo}'s shadow reports ended at its cutover`);
-    const actor = `runner:${runnerId}`;
-    const conflict = (reason: string) => {
-      this.event('shadow-conflict', actor, { ...r, reason }, r.ticket_id);
-      return { ok: true, conflict: reason };
-    };
-    const holder = this.rows<{ id: number; runner_id: number }>(`SELECT id, runner_id FROM claims WHERE ticket_id = ? AND status = 'active'`, r.ticket_id)[0];
-    if (r.transition === 'claim') {
-      if (holder && holder.runner_id === runnerId) {
-        // A retried report (same nonce) is the same claim; another nonce is a second git claim.
-        const same = this.rows('SELECT 1 FROM claims WHERE id = ? AND nonce = ?', holder.id, r.nonce).length;
-        return same ? { ok: true, claim_id: holder.id } : conflict('already-held');
-      }
-      if (holder) return conflict(`held-by-runner:${holder.runner_id}`);
-      const mine = this.activeClaim(runnerId);
-      if (mine) return conflict(`runner-holds:${mine.ticket_id}`);
-      const head = this.rows<{ sha: string | null }>('SELECT sha FROM board_head WHERE repository_id = ?', repo)[0]?.sha ?? '';
-      // R-BTN-62: as any claim, judged only by a reading numbered after it.
-      const { id } = this.exec<{ id: number }>(`INSERT INTO claims (ticket_id, runner_id, request_id, nonce, snapshot_sha, claimed_at, status, claim_observation, station, start_path, course_id)
-                 VALUES (?, ?, ?, ?, ?, ?, 'active', COALESCE((SELECT last_handed_out FROM board_head WHERE repository_id = ?), 0),
-                         COALESCE((SELECT station FROM ticket_stations WHERE ticket_id = ?), ''), COALESCE((SELECT path FROM ticket_stations WHERE ticket_id = ?), '[]'),
-                         (SELECT course_id FROM tickets WHERE id = ?)) RETURNING id`,
-        r.ticket_id, runnerId, `shadow:${runnerId}:${r.ticket_id}:${r.nonce}`, r.nonce!, head, r.at, repo, r.ticket_id, r.ticket_id, r.ticket_id).one();
-      this.event('claimed', actor, { shadow: true, nonce: r.nonce }, r.ticket_id, id);
-      this.c.held(r.ticket_id, true); // a claim's start is silent (R-BTN-77)
-      return { ok: true, claim_id: id };
-    }
-    // `set`: in-progress and in-review keep the claim — in-review is an activity of an active
-    // claim, which lasts through the gate and the merge (§6.5); any other status ends it.
-    const keeps = r.status === 'in-progress' || r.status === 'in-review';
-    if (!holder) return keeps ? conflict('no-claim') : { ok: true };
-    if (holder.runner_id !== runnerId) return conflict(`held-by-runner:${holder.runner_id}`);
-    if (keeps) return { ok: true, claim_id: holder.id };
-    // R-BTN-62: the counter when it ended, as every end records.
-    this.exec(`UPDATE claims SET status = 'released', ended_at = ?, end_reason = ?,
-                 end_observation = COALESCE((SELECT last_handed_out FROM board_head WHERE repository_id = ?), 0) WHERE id = ?`,
-      r.at, `shadow:${r.status}`, repo, holder.id);
-    this.event('released', actor, { shadow: true, status: r.status }, r.ticket_id, holder.id);
-    // The end leaves the ticket unheld: like every end it is never an unblocking, and one that
-    // leaves the ticket blocked logs `blocked`, which wakes no one (R3-1254, B-26).
-    this.c.held(r.ticket_id, false);
-    return { ok: true, claim_id: holder.id };
   }
 
   /** A runner's declared courses (R-BTN-48) with each one's `min_runner_version` — only those

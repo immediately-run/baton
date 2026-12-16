@@ -421,12 +421,6 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
     const id = numericId(positional[0], 'claim id');
     return { method: 'POST', path: `${admin}/claims/${id}/${verb}`, body: { confirm: true }, confirm: ask(`${verb} claim ${id}?`, flags.yes) };
   }
-  if (role === 'admin' && cmd === 'adoption' && verb === 'confirm') {
-    const { flags, positional } = parseArgs(targets, ['json', 'yes'], [], 1);
-    const { repository, local } = ticketArg(need(positional[0], 'the ticket'), home);
-    const ticket = `${repository}:${local}`;
-    return { method: 'POST', path: `${admin}/adoptions/${enc(ticket)}/confirm`, body: { confirm: true }, confirm: ask(`confirm adoption of ${ticket}?`, flags.yes) };
-  }
   if (role === 'scope' && cmd === 'resolve') {
     const { positional } = parseArgs(rest, ['json'], [], 1);
     return { method: 'POST', path: `/v1/scope/${numericId(positional[0], 'finding id')}/resolve`, body: {} };
@@ -447,11 +441,10 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       ...(flags['dry-run'] ? { dry_run: true } : { confirm: true }),
     }, ...(flags['dry-run'] ? {} : { confirm: ask(`${answer} retry decisions in ${repository}?`, flags.yes) }) };
   }
-  if (role === 'admin' && cmd === 'repo' && ['accept-post', 'cutover'].includes(verb)) {
-    const { flags, positional } = parseArgs(targets, ['json', ...(verb === 'cutover' ? ['yes'] : [])], [], verb === 'accept-post' ? 2 : 1);
+  if (role === 'admin' && cmd === 'repo' && verb === 'accept-post') {
+    const { positional } = parseArgs(targets, ['json'], [], 2);
     const repository = repoOrHome(positional[0], home);
-    if (verb === 'accept-post') return { method: 'POST', path: `${admin}/board/accept`, body: { repository, sha: need(positional[1], 'the held post SHA') } };
-    return { method: 'POST', path: `${admin}/cutover`, body: { repository, confirm: true }, confirm: ask(`cut over ${repository}?`, flags.yes) };
+    return { method: 'POST', path: `${admin}/board/accept`, body: { repository, sha: need(positional[1], 'the held post SHA') } };
   }
   if (role === 'leg' && cmd === 'why') {
     const { flags, positional } = parseArgs(rest, [], ['runner-state'], 2);

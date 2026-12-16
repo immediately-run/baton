@@ -322,8 +322,6 @@ describe('plan: one request per command', () => {
       ...['reap', 'fence-clear', 'confirm', 'release'].map((verb, i) => [
         `claim.${['force-reap', 'fence-clear', 'confirm', 'release'][i]}`, 'admin', 'claim', verb, '1', '--yes',
       ]),
-      ['adoption.confirm', 'admin', 'adoption', 'confirm', 'docs:A', '--yes'],
-      ['repo.cutover', 'admin', 'repo', 'cutover', 'docs', '--yes'],
       ['scope.resolve', 'scope', 'resolve', '1'],
       ['repo.accept-post', 'admin', 'repo', 'accept-post', 'docs', 'a'.repeat(40)],
       ['repo.resync', 'repo', 'resync', 'docs'],

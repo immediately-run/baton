@@ -21,7 +21,6 @@ import { batonNow } from '../shared/baton.mjs';
 import { RunnerApi } from './runnerApi';
 import { Claims } from './claims';
 import { NoProgress } from './noProgress';
-import { Cutover } from './cutover';
 import { hiddenSessionLink } from './links';
 import { Courses } from './courses';
 import { Observations } from './observations';
@@ -68,7 +67,6 @@ export class BatonCore {
   readonly runners: RunnerApi;
   readonly claims: Claims;
   readonly noProgress: NoProgress;
-  readonly cutover: Cutover;
   readonly registry: Registry;
   readonly courses: Courses;
   readonly observations: Observations;
@@ -259,7 +257,6 @@ export class BatonCore {
       policies: this.policies, forgeOf: (repo) => this.registry.get(repo)?.forge ?? DEFAULT_FORGE, scope: this.scope, deprecated: this.deprecated,
       conditions: this.conditions, runnerFaults: new RunnerFaults(store, () => this.now(), this.conditions),
       sessionHosts: () => this.instance.sessionHosts(), outsideWork: this.outsideWork, noProgress: this.noProgress });
-    this.cutover = new Cutover({ store, now: () => this.now(), held: (ticket) => this.blocks.held(ticket, true) });
     this.stats = new Stats(store, this.queues);
     this.soak = new Soak(store, this.stations);
     this.runners = new RunnerApi({ store, config: ports.config, now: () => this.now(), fenced: (w, inc, id) => this.claims.fenced(w, inc, id),
@@ -270,7 +267,6 @@ export class BatonCore {
       // R-BTN-103: what it delivers as a runner courier.
       couriers: (w, granted, entries) => this.notices.declare(w, granted, entries),
       // R-BTN-75 as amended by R3-1254 (B-26): a shadow claim's start is silent, its end an event.
-      held: (ticket, silent) => this.blocks.held(ticket, silent),
       claimView: (id) => this.claims.holderView(id),
       // A granted key's repositories are its grants' (R-BTN-58); an ungranted one's, every one it may reach.
       bars: (now, cred) => this.admin.bars(this.runners.credential(cred).granted
@@ -331,31 +327,27 @@ export class BatonCore {
     this.store.exec(`INSERT INTO baton_settings (key, value) VALUES ('keys_notice', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, JSON.stringify(notice));
   }
 
-  /** Send the dispatches a committed transaction asked for — only for a repository after its
-   *  cutover. Never awaited by the
-   *  caller's response. B-89: an `unblocked` trigger is its own automation whatever the mode;
-   *  a sync's own asks (`own`) carry the same reason, and are sent the same way. */
+  /** Send the dispatches a committed transaction asked for, without delaying its response. */
   flushDispatch() {
-    const own = (wf: Workflow) => wf.kind === 'unblocked' || wf.own === true;
-    const due = [...this.pendingDispatch.values()].filter((wf) => own(wf) || this.cutover.cutoverAt(wf.repository) != null);
+    const due = [...this.pendingDispatch.values()];
     this.pendingDispatch.clear();
     if (!due.length) return;
     this.ports.dispatch.defer(Promise.all(due.map((wf) => this.dispatcher(wf).catch(() => false))));
   }
 
   /** R-BTN-73 (R3-1263): record the repository's sync want, then send now or leave it to the
-   *  window's trailing dispatch. Before cutover only Baton's own asks (`own`) are sent. */
+   *  window's trailing dispatch. */
   queueSync(wf: Workflow) {
     this.syncWants.request(wf.repository);
     const key = `${wf.repository}:sync`;
-    if (this.pendingDispatch.has(key) || (!wf.own && this.cutover.cutoverAt(wf.repository) == null)) return;
+    if (this.pendingDispatch.has(key)) return;
     const decision = this.webhooks.queueSync(wf.repository);
     if (decision === 'now') this.pendingDispatch.set(key, wf);
     if (decision === 'trailing') this.syncTrailingQueued = true;
   }
 
   requestSync(repository: string) {
-    this.store.transaction(() => this.queueSync({ repository, kind: 'sync', own: true }));
+    this.store.transaction(() => this.queueSync({ repository, kind: 'sync' }));
   }
 
   /** R-BTN-136: report a staged rotation that expired without confirmation (S-BTN-339). */
@@ -401,7 +393,7 @@ export class BatonCore {
   /** R-BTN-94: send webhook and alarm hints after commit, in every repository mode (`own`).
    *  A failed dispatch keeps its stamp and does not reset the window. */
   syncNow(repositories: string[]) {
-    if (repositories.length) this.ports.dispatch.defer(Promise.all(repositories.map((repository) => this.dispatcher({ repository, kind: 'sync', own: true }).catch(() => false))));
+    if (repositories.length) this.ports.dispatch.defer(Promise.all(repositories.map((repository) => this.dispatcher({ repository, kind: 'sync' }).catch(() => false))));
   }
 
   /** B-229 (§2.1): the one alarm is kept by non-poll requests and every start, not only a start

@@ -41,11 +41,9 @@ export interface StateItem {
   /** Not in factory-state's items today: the sync adds it from each item's `repos:`
    *  frontmatter (R3-1207). Absent, the row stores `[]`. */
   repos?: string[];
-  /** factory-state's date the item entered its status (`YYYY-MM-DD`): for an in-progress item,
-   *  its claim note's date, which the legacy import's `reap_after` counts from (§13). */
+  /** Legacy input: factory-state's date the item entered its status (`YYYY-MM-DD`). */
   since?: string;
-  /** The claim note's holder session (`holderOf`), when the sync posts it: the legacy runner's
-   *  session name, which adoption matches (§13 step 3). */
+  /** Legacy input: the claim note's holder session (`holderOf`). */
   holder?: string;
   /** The ticket's course (R-BTN-48): absent, `roadmap-pr`, so no existing docs item changes. */
   course?: string;
@@ -948,7 +946,7 @@ export function rowForTicket(t: PostedTicket): TicketRow {
 
 /** `since` comes from a Status note's date, which git does not check: a value that is not a
  *  real calendar day (`2026-13-01`, `2026-02-31`) is unknown for that item, and never refuses the
- *  whole board. The legacy import then counts from the cutover itself. */
+ *  whole board. */
 export function calendarDate(v: unknown): string | null {
   if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return null;
   const t = Date.parse(`${v}T00:00:00Z`);

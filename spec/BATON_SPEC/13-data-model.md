@@ -192,7 +192,7 @@ revision and applicable secret version) under R-BTN-209; it stores no message or
 |---|---|---|---|
 | `runner_reports` | `(runner_id, repository_id, claim_id, key)`; `claim_id` 0 for an arena report | `received_at`, `payload` (opaque JSON) | Latest bounded runner reports, retained for six hours (R-BTN-99) |
 | `claims` | `id`; one `active` row per ticket; `request_id` unique per `runner_id` | `ticket_id`, `runner_id`, `request_id`, `nonce` (public), `snapshot_sha`, `station`, `leg`, `start_path` JSON, `claim_observation`, `end_observation`, `claimed_at`, `status` (`active`\|`completed`\|`released`\|`reaped`), `ended_at`, `end_reason`, `end_detail`, `ended_at_sha`, `error_type`, `blocked_kind`, `blocked_ref`, `confirmed_at`, `fence_pending`, `fence_incarnation`, `failed_attempt`, `resume_json`, `deadline_at`, `course_advance_json`, `advice_json` (Baton's advice and optional opaque runner rationale) | The lease. `status = 'active'` exactly when `ended_at` is NULL; `confirmed_at` only on `completed` (R-BTN-4, R-BTN-10, R-BTN-19, R-BTN-90, R-BTN-100, R-BTN-126) |
-| `adoptions` | `ticket_id` | `claim_id`, `runner_id`, `requested_at` | Legacy cutover adoption requests (§16.1) |
+| `adoptions` | `ticket_id` | `claim_id`, `runner_id`, `requested_at` | Historical adoption requests; no live writer (B-494 drops the table) |
 | `claim_legs` | `id`; `run_id` unique | `repository_id`, `ticket_id`, `claim_id` (NULL for a run an adoption added; not exported), `seq` (per claim; NULL with the claim), `run_id`, `leg`, `from_station`, `to_station`, `next_leg`, `head_sha`, `bars` JSON, `session_url`, `session_mux` and `session_aud` (the run's Spotter target), `leg_log_dir`, `started_at`, `ready_at` (nullable, R-BTN-107), `finished_at`, `abandoned_at`, `evidence` | The legs a claim started, on the holder's word, and the runs an adoption added: a ticket's run counts (R-BTN-39, R-BTN-63, R-BTN-84, R-BTN-113, R-BTN-128) |
 | `leg_joins` | `id` | `repository_id`, `ticket_id`, `claim_id`, `seq`, `run_id`, `leg`, `person`, `mode` (`view`\|`steer`), `minted_at` | Each join `leg.join` minted, never any part of the join (R-BTN-113, R-BTN-195) |
 | `leg_outputs` | `(ticket_id, leg, run, name)` | `schema`, `uri`, `digest`, `value_json`, `course_version`, `leg_version`, `claim_id`, `run_id`, `source` (`holder`\|`sync`), `confirmed`, `recorded_at` | Output envelopes, by pointer or bounded inline value (R-BTN-82, R-BTN-108) |
@@ -273,11 +273,10 @@ The outbox is not built: its table is in
 **The alarm's instants** are §2's clock table and the rules it cites; each is read from the
 column above that holds it.
 
-**Legacy, removed with its code (R-BTN-193).** The cutover (§16) adds: to
-`repositories`, `cutover_at`; the
+**Legacy, removed with its code (R-BTN-193).** The
 `credentials` row and kind `legacy` (its `public_key` NULL); the
 `runners.kind` `legacy`, whose rows are outside the `(hostname, session_name)` uniqueness;
-`claims.reap_after`, the only instant a legacy runner's claim ends at; the `adoptions` table
-listed under [Claims and leg runs](#sec-13-5); and the event kinds `adopted`, `cutover` and `shadow-conflict`.
+`claims.reap_after`, the only instant a legacy runner's claim ends at. The unused
+`repositories.cutover_at` and historical adoption event kinds also remain in storage until B-494.
 
 The legacy `unsigned-control` event kind stays until signed control is removed (B-566).

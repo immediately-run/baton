@@ -204,5 +204,3 @@ Each gate is an invariant, the rule that owns it, and the scenarios or tests tha
 | **§15** | | |
 | G-BTN-37 | Every scenario in the table that has a test passes on its hosts (R-BTN-30) | `npm test` |
 | **§16** | | |
-| G-BTN-19 | Legacy (R-BTN-193): the cutover import makes one legacy runner per ticket, adopted only after an administrator confirms (R-BTN-28) | S-BTN-16 |
-| G-BTN-35 | Legacy (R-BTN-193): cutover is one-way; a checkout that saw it never claims through git (R-BTN-28) | S-BTN-16 |

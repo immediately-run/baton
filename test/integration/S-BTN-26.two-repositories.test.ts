@@ -1,7 +1,7 @@
 // S-BTN-26 two repositories, two courses (BATON_SPEC §3.1 R-BTN-47, R-BTN-48, §4.3, §3.2
 // R-BTN-15, R-BTN-61, §9.2), the clauses R3-1231 delivers: a second repository `ops` with weight
 // 50, its own course `runbook`, and tickets whose local ids docs also has. Must hold: `docs:T-1`
-// and `ops:T-1` are distinct tickets; `ops`' sync token cannot post `docs`' board; head, cutover
+// and `ops:T-1` are distinct tickets; `ops`' sync token cannot post `docs`' board; head
 // and events are each repository's own; every `docs` candidate ranks above every `ops` one; W1
 // (roadmap-pr only) is never offered `ops`' tickets; a `runbook` change raising
 // `min_runner_version` stops W2 there until it declares that version; a branch both `T-1`s map to
@@ -9,7 +9,7 @@
 // hook's or default order, the per-group limit with 60 ready docs legs — are R3-1232's.
 import { describe, it, expect, inject, beforeEach } from 'vitest';
 import {
-  beat, captureDispatches, claimItem, claimRow, course, cutover, endClaim, evidenceFound, ORIGIN, ownerCall, payload,
+  beat, captureDispatches, claimItem, claimRow, course, endClaim, evidenceFound, ORIGIN, ownerCall, payload,
   recommended, register, rows, setClock, syncCall, syncToken, withCore, runnerCall, stateView,
   setRepositoryWeight, setTranscriptRepositories,
 } from '../helpers';
@@ -61,13 +61,12 @@ describe('S-BTN-26 two repositories (registry half)', () => {
       { id: 'ops:R3-9001', repository_id: 'ops', local_id: 'R3-9001', title: 'ops: same local id' }]);
     expect(await (await syncCall('/v1/sync/head')).json()).toEqual({ sha: sha.A, unconfirmed: [] });
     expect(await (await opsCall('/v1/sync/head')).json()).toEqual({ sha: OPS_SHA, unconfirmed: [] });
-    const state = (await stateView()) as { repositories: { id: string; weight: number; head: { sha: string } | null; mode: { mode: string } }[] };
-    // baton is the deployment seed's second repository (R3-1266): registered already cut
-    // over, with no board yet. The scenario's two boards are docs' and ops'.
-    expect(state.repositories.map((r) => [r.id, r.weight, r.head?.sha ?? null, r.mode.mode])).toEqual([
-      ['baton', 100, null, 'cut-over'],
-      ['docs', 100, sha.A, 'shadow'],
-      ['ops', 50, OPS_SHA, 'shadow']]);
+    const state = (await stateView()) as { repositories: { id: string; weight: number; head: { sha: string } | null }[] };
+    // The seed's baton repository has no board yet.
+    expect(state.repositories.map((r) => [r.id, r.weight, r.head?.sha ?? null])).toEqual([
+      ['baton', 100, null],
+      ['docs', 100, sha.A],
+      ['ops', 50, OPS_SHA]]);
   });
 
   it('a sync token reaches only its own repository (R-BTN-15)', async () => {
@@ -82,24 +81,18 @@ describe('S-BTN-26 two repositories (registry half)', () => {
     expect((await syncCall('/v1/sync/head', undefined, stranger)).status).toBe(403);
   });
 
-  it('cutover is per repository: claims reach only cut-over repositories', async () => {
+  it('dispatches only the claimed repository’s sync even with no cutover timestamp', async () => {
     const { secret } = await register('vm-a', BOTH);
+    expect(await rows('SELECT cutover_at FROM repositories WHERE id = ?', 'ops')).toEqual([{ cutover_at: null }]);
     const sent = await captureDispatches();
-    expect((await owner('/v1/ui/cutover', { repository: 'ops', confirm: true })).status).toBe(200);
-    const modeOf = async (repository: string) => (await (await runnerCall(`/v1/runner/mode?repository=${repository}`, { secret })).json()) as { mode: string };
-    expect([(await modeOf('docs')).mode, (await modeOf('ops')).mode]).toEqual(['shadow', 'cut-over']);
-    expect((await runnerCall('/v1/runner/mode?repository=nope', { secret })).status).toBe(400); // not registered
-    // A docs ticket by name is not-cut-over; an open claim gets ops' first.
-    expect((await claimItem('vm-a', secret, { ticket_id: 'docs:R3-9001' })).json.code).toBe('not-cut-over');
-    const c = await claimItem('vm-a', secret);
+    const c = await claimItem('vm-a', secret, { ticket_id: 'ops:R3-9001' });
+    expect(c.status).toBe(200);
     expect(c.json).toMatchObject({ ticket_id: 'ops:R3-9001', snapshot_sha: OPS_SHA });
-    expect(sent).toEqual(['ops:sync']); // R-BTN-73: a claim dispatches only its own sync
+    expect(sent).toEqual(['ops:sync']);
   });
 
   it('R-BTN-61: every candidate of the heavier repository ranks above every one of the lighter', async () => {
     const { id } = await register('vm-a', BOTH);
-    await cutover(1, 'docs');
-    await cutover(1, 'ops');
     const candidates = () => recommended(id);
     const got = await candidates();
     const firstOps = got.findIndex((t) => t.startsWith('ops:'));
@@ -112,7 +105,6 @@ describe('S-BTN-26 two repositories (registry half)', () => {
 
   it('one repository’s sync confirms no completion of another’s (R-BTN-47)', async () => {
     const { secret } = await register('vm-a', BOTH);
-    await cutover(1, 'docs');
     const { json: c } = await claimItem('vm-a', secret, { ticket_id: 'docs:R3-9001' });
     await endClaim('vm-a', secret, c.claim_id, { end_reason: 'done', ended_at_sha: sha.A });
     const evidence = evidenceFound(c.claim_id, sha.A, 'R3-9001');
@@ -139,7 +131,6 @@ describe('S-BTN-26 two repositories (registry half)', () => {
   it('§6.8: a transcript pointer names one of its claim’s own repository’s transcript repositories', async () => {
     await setTranscriptRepositories('ops', '["immediately-run/ops-sessions"]');
     const { secret } = await register('vm-a', BOTH);
-    await cutover(1, 'ops');
     await claimItem('vm-a', secret, { ticket_id: 'ops:R3-9001' });
     const res = await beat('vm-a', secret, { transcripts: [{ repo: 'immediately-run/claude-sessions', path: 'cc/a.jsonl' }, { repo: 'immediately-run/ops-sessions', path: 'cc/b.jsonl' }] });
     expect(res.json.transcripts_refused).toEqual([expect.objectContaining({ index: 0, code: 'invalid-params' })]);
@@ -150,7 +141,6 @@ describe('S-BTN-26 two repositories (registry half)', () => {
     await setTranscriptRepositories('docs', '["immediately-run/docs-sessions"]');
     await setTranscriptRepositories('ops', '[]');
     const { secret } = await register('vm-a', BOTH);
-    await cutover(1, 'ops');
     await claimItem('vm-a', secret, { ticket_id: 'ops:R3-9001' });
     const res = await beat('vm-a', secret, { transcripts: [{ repo: 'immediately-run/claude-sessions', path: 'cc/a.jsonl' }] });
     expect(res.json.transcripts_refused).toBeUndefined();
@@ -160,7 +150,6 @@ describe('S-BTN-26 two repositories (registry half)', () => {
   it('a pointer reported before the claim is linked only if the claim’s repository allows it', async () => {
     await setTranscriptRepositories('ops', '["immediately-run/ops-sessions"]');
     const { secret } = await register('vm-a', BOTH);
-    await cutover(1, 'ops');
     await beat('vm-a', secret, { ...BOTH, transcripts: [{ repo: 'immediately-run/claude-sessions', path: 'cc/a.jsonl' }, { repo: 'immediately-run/ops-sessions', path: 'cc/b.jsonl' }] });
     await claimItem('vm-a', secret, { ticket_id: 'ops:R3-9001' });
     expect(await rows(`SELECT repo FROM transcripts`)).toEqual([{ repo: 'immediately-run/ops-sessions' }]);
@@ -168,33 +157,13 @@ describe('S-BTN-26 two repositories (registry half)', () => {
 
   it('R-BTN-61: at equal weight the repositories interleave by their place in their own order', async () => {
     const { id } = await register('vm-a', BOTH);
-    await cutover(1, 'docs');
-    await cutover(1, 'ops');
     await setRepositoryWeight('ops', 100);
     const got = await recommended(id);
     // Each repository's first candidate comes before either's second.
     expect(got.slice(0, 2).sort()).toEqual(['docs:R3-9001', 'ops:R3-9001']);
   });
 
-  it('two in-progress tickets of one local id with no holder: both legacy claims stay adoptable', async () => {
-    const inProgress = (board.states.B.state.items as Record<string, unknown>[]).find((it) => it.id === 'R3-9001')!;
-    expect(inProgress.status).toBe('in-progress');
-    await syncCall('/v1/sync/board', payload(sha.B, sha.A, board.states.B));
-    await opsCall('/v1/sync/board', payload('e'.repeat(40), OPS_SHA, { items: [inProgress], ready: [] }));
-    expect((await owner('/v1/ui/cutover', { repository: 'docs', confirm: true })).status).toBe(200);
-    expect((await owner('/v1/ui/cutover', { repository: 'ops', confirm: true })).status).toBe(200);
-    const names = await rows<{ ticket_id: string; session_name: string }>(`SELECT c.ticket_id, w.session_name FROM claims c JOIN runners w ON w.id = c.runner_id ORDER BY c.ticket_id`);
-    expect(names.map((n) => n.ticket_id)).toEqual(['docs:R3-9001', 'ops:R3-9001']);
-    expect(names[1].session_name).toMatch(/^item-R3-9001-[0-9a-f]{6}$/);
-    const { secret } = await register('vm-a', BOTH);
-    for (const t of ['docs:R3-9001', 'ops:R3-9001']) {
-      expect((await runnerCall('/v1/runner/adopt', { secret, body: { ticket_id: t } })).status).toBe(200);
-    }
-  });
-
   it('R-BTN-48: a runner gets only tickets of courses it declares; ops raising min_runner_version stops only ops’', async () => {
-    await cutover(1, 'docs');
-    await cutover(1, 'ops');
     const w1 = await register('vm-b'); // docs' roadmap-pr only
     const w2 = await register('vm-a', BOTH);
     const candidates = (id: number) => recommended(id);
@@ -244,7 +213,6 @@ describe('S-BTN-26 two repositories (registry half)', () => {
     const docsItems = [...(board.states.A.state.items as Record<string, unknown>[]), { ...fixture, id: 'T-1', title: 'docs: T-1', ...code }];
     await syncCall('/v1/sync/board', payload(sha.B, sha.A, { ...board.states.A, state: { items: docsItems }, ready: [...board.states.A.ready, 'T-1'] }));
     await opsCall('/v1/sync/board', payload('e'.repeat(40), OPS_SHA, { ...opsBoard, items: opsBoard.items.map((i) => ((i as { id?: string }).id === 'T-1' ? { ...i, ...code } : i)) }));
-    await cutover(1, 'ops');
     const w1 = await register('vm-b');
     const w2 = await register('vm-a', BOTH);
     const ask = async (branch: string, secret?: string, repo = 'immediately-run/sandbox') =>
@@ -272,7 +240,6 @@ describe('S-BTN-26 two repositories (registry half)', () => {
     // ops renames its branches; live ones keep the previous pattern (R-BTN-51).
     const renamed = { ...opsBoard, registry: [runbook(1, 1, 'work/{ticket}', 'claude/{ticket}-*')] };
     await opsCall('/v1/sync/board', payload('e'.repeat(40), OPS_SHA, renamed));
-    await cutover(1, 'ops');
     const w2 = await register('vm-a', BOTH);
     const ask = async (branch: string) =>
       (await runnerCall(`/v1/runner/branch-holder?repo=immediately-run/ops&branch=${encodeURIComponent(branch)}`, { cred: 'vm-b' })).json();
@@ -287,8 +254,6 @@ describe('S-BTN-26 two repositories (registry half)', () => {
 
   it('R-BTN-61 (R3-1232): each repository in its own default order, and with 60 ready docs legs ops’ candidates still reach the merge (per-group limit)', async () => {
     const { id } = await register('vm-a', BOTH);
-    await cutover(1, 'docs');
-    await cutover(1, 'ops');
     // 60 ready docs tickets, ranked in reverse of their ids, so the order is the rank's alone.
     const items = Array.from({ length: 60 }, (_, i) => ({ ...fixture, id: `D-${String(i + 1).padStart(2, '0')}`, title: `docs ${i + 1}` }));
     const ready = items.map((it) => it.id).reverse();

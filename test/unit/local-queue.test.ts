@@ -217,7 +217,7 @@ describe('the local host', () => {
         expect(big.headers.get(VERSIONS_HEADER)).toBe(clientVersionsValue(servedClientVersions(inject('localConfig'))));
         for (const [k, v] of Object.entries(SECURITY_HEADERS)) expect(big.headers.get(k)).toBe(v);
       }
-      expect(await ok.json()).toMatchObject({ runner_id: 1, mode: { docs: 'cut-over' } });
+      expect(await ok.json()).toMatchObject({ runner_id: 1 });
     } finally {
       await new Promise((r) => server.close(r));
     }

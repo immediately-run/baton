@@ -22,8 +22,6 @@ export type RepositoryRow = {
   /** The head snapshot — its commit, when its post was accepted, and that post's observation
    *  number (R-BTN-62) — or null before the first accepted post. */
   head: { sha: string; received_at: number | null; observation: number } | null;
-  /** R-BTN-28. */
-  mode: 'shadow' | 'cut-over';
   /** Live claims: `claims` rows with `status = 'active'` on the repository's tickets. */
   running: number;
   /** Ready tickets: those the Tickets list calls `ready` (`ticketState`) — a queued leg posted
@@ -99,7 +97,6 @@ export function repositoriesAnswer(cx: ReadCtx, principal: ReadPrincipal): Repos
         id: r.id, github: r.github, forge: r.forge, web_base: r.web_base, default_branch: r.default_branch, weight: r.weight,
         courses: courses.get(r.id) ?? [],
         head: h?.sha ? { sha: h.sha, received_at: h.received_at, observation: h.observation } : null,
-        mode: r.cutover_at != null ? 'cut-over' as const : 'shadow' as const,
         running: running.get(r.id) ?? 0,
         ready: countStates(ticketRows(cx, r.id)).ready,
         needs_you: (openConditions.get(r.id) ?? 0) + (personQuestions.get(r.id) ?? 0),

@@ -44,7 +44,6 @@ export interface Repository {
   forge_repo_id: string | null;
   weight: number;
   transcript_repos: string[];
-  cutover_at: number | null;
   retired_at: number | null;
   /** R-BTN-138 (B-173): the paths a retirement moved off the row, latest first. They reach
    *  the fence alone (the branch-holder query, §9), never authentication or links. */
@@ -72,7 +71,6 @@ export interface Registration {
   forge_repo_id: string | null;
   weight: number;
   transcript_repos: string[];
-  cut_over: boolean;
 }
 
 /** A registered repository's fields — every field a registration has but the owner keys, which
@@ -114,7 +112,7 @@ function projectSeedEntry(raw: unknown): unknown {
   if (Array.isArray(entry.sync_keys)) {
     entry.sync_keys = entry.sync_keys.filter((key) => !isSeedObject(key) || key.role !== 'mirror');
   }
-  return { cut_over: true, ...entry };
+  return entry;
 }
 
 const bad = (field: string, why: string): never => {
@@ -132,6 +130,7 @@ export function checkRegistration(v: unknown, at = 'repository'): Registration {
       ? (r.transcript_repos as string[]) : bad(`${at}.transcript_repos`, 'must be at most 20 repositories, each a GitHub owner/name or <forge>:<web_base>');
   const weight = r.weight === undefined ? 100
     : Number.isInteger(r.weight) && (r.weight as number) >= 0 && (r.weight as number) <= 10_000 ? (r.weight as number) : bad(`${at}.weight`, 'must be an integer from 0 to 10000');
+  // Old deployment seeds and clients may still send this field; it no longer selects a mode.
   if (r.cut_over !== undefined && typeof r.cut_over !== 'boolean') bad(`${at}.cut_over`, 'must be true or false');
   // R-BTN-92: the forge, its path's grammar, the remote, the page every link is built from.
   const named = r.forge ?? DEFAULT_FORGE;
@@ -182,7 +181,6 @@ export function checkRegistration(v: unknown, at = 'repository'): Registration {
     forge_repo_id: r.forge_repo_id === undefined ? null : checkForgeRepositoryId(r.forge_repo_id, `${at}.forge_repo_id`),
     weight,
     transcript_repos: transcript,
-    cut_over: r.cut_over === true,
   };
 }
 
@@ -252,7 +250,7 @@ function readCiIdentity(raw: string | null): CiIdentity | null {
   return ci?.kind === 'gitlab-ci' ? { kind: ci.kind, issuer: ci.issuer } : ci;
 }
 const parse = (r: RepoRow): Repository => ({ ...r, transcript_repos: JSON.parse(r.transcript_repos), ci_identity: readCiIdentity(r.ci_identity), former_paths: r.former_paths ? JSON.parse(r.former_paths) : [] });
-const REPO_COLUMNS = 'id, github, forge, remote, web_base, ci_identity, default_branch, sync_workflow, forge_repo_id, weight, transcript_repos, cutover_at, retired_at, former_paths';
+const REPO_COLUMNS = 'id, github, forge, remote, web_base, ci_identity, default_branch, sync_workflow, forge_repo_id, weight, transcript_repos, retired_at, former_paths';
 
 export class Registry {
   constructor(private readonly c: { store: Store; now: () => number; ensurePolicy: (repository: string, forge: Forge) => void;
@@ -279,12 +277,11 @@ export class Registry {
       bad('repository', `${r.id} (${r.github}) is already registered`);
     }
     this.c.store.exec(
-      `INSERT INTO repositories (id, github, forge, remote, web_base, ci_identity, dispatch, default_branch, sync_workflow, forge_repo_id, weight, transcript_repos, cutover_at, insertion_order)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(insertion_order), 0) + 1 FROM repositories))`,
+      `INSERT INTO repositories (id, github, forge, remote, web_base, ci_identity, dispatch, default_branch, sync_workflow, forge_repo_id, weight, transcript_repos, insertion_order)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(insertion_order), 0) + 1 FROM repositories))`,
       r.id, r.github, r.forge, r.remote, r.web_base, r.ci_identity ? JSON.stringify(r.ci_identity) : null,
       r.dispatch ? JSON.stringify(r.dispatch) : null,
-      r.default_branch, r.sync_workflow, r.forge_repo_id, r.weight, JSON.stringify(r.transcript_repos),
-      r.cut_over ? this.c.now() : null);
+      r.default_branch, r.sync_workflow, r.forge_repo_id, r.weight, JSON.stringify(r.transcript_repos));
     this.c.store.exec('INSERT INTO board_head (repository_id, sha) VALUES (?, NULL) ON CONFLICT (repository_id) DO NOTHING', r.id);
     // §12.8 (B-145): version 1 with the repository — the `cooperative` preset on a forge,
     // `plain-git` where the forge is git — in the same transaction.

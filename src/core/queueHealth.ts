@@ -102,7 +102,7 @@ export class QueueHealth {
       const open = new Set(this.rows<{ repository_id: string }>(`SELECT repository_id FROM conditions
         WHERE outcome = 'open' AND type = 'baton.queue-health'`).map((r) => r.repository_id));
       for (const { repository_id } of this.rows<{ repository_id: string }>(`SELECT p.id AS repository_id FROM repositories p
-        WHERE p.cutover_at IS NOT NULL AND p.retired_at IS NULL AND EXISTS (
+        WHERE p.retired_at IS NULL AND EXISTS (
           SELECT 1 FROM queue_health_episodes q WHERE q.repository_id = p.id AND q.queued_since <= ?)`, now - WAIT_MS)) {
         // Like the old queue notices, this is a projection, not a new mirror event.
         if (!open.delete(repository_id)) conditions.notifyCore(repository_id, QUEUE_HEALTH, null, {}, { log: false });

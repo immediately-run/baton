@@ -69,13 +69,12 @@ describe('R-BTN-88: freeze and seal', () => {
     expect((await import('../helpers').then((h) => h.claimItem('vm-a', w.secret, { ticket_id: 'docs:A' }))).json.code).toBe('frozen');
     expect((await call('/v1/admin/state')).status).toBe(200);
     expect((await call('/v1/admin/unfreeze', {})).status).toBe(200);
-    const claim = await import('../helpers').then((h) => h.cutover(1).then(() => h.claimItem('vm-a', w.secret, { ticket_id: 'docs:A' })));
+    const claim = await import('../helpers').then((h) => h.claimItem('vm-a', w.secret, { ticket_id: 'docs:A' }));
     expect(claim.status).toBe(200);
   });
 
   it('seal refuses while a claim is active, naming it, then proceeds even with a stored mirror backlog', async () => {
     const h = await import('../helpers');
-    await h.cutover(1);
     const w = await h.register('vm-a');
     expect((await h.claimItem('vm-a', w.secret, { ticket_id: 'docs:A' })).status).toBe(200);
     const held = await call('/v1/admin/seal', {});

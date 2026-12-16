@@ -66,7 +66,6 @@ export function RegistryScreen(_props: ScreenProps) {
                     { head: 'Branch', cell: (r) => <Text mono value={r.default_branch} /> },
                     { head: 'Weight', cell: (r) => <Text value={r.weight} /> },
                     { head: 'Head', cell: (r) => (r.head?.sha ? <><Text mono value={shortSha(r.head.sha)} /> · <RelTime at={r.head.received_at} /></> : <span className="mut nw">no board yet</span>) },
-                    { head: 'Mode', cell: (r) => <Text mono value={modeOf(r.mode)} /> },
                     { head: 'Courses', cell: (r) => <Chips values={listOf<{ id: string }>(r.courses).map((c) => c.id)} /> },
                     { head: 'Sync keys', cell: (r) => <SyncKeys keys={listOf<{ fingerprint: string; role?: string }>(r.sync_keys)} /> },
                     { head: 'CI identity', cell: (r) => (r.ci_identity == null ? <span className="mut">none</span> : <Text mono value={(r.ci_identity as { kind?: unknown }).kind ?? r.ci_identity} />) },
@@ -81,8 +80,6 @@ export function RegistryScreen(_props: ScreenProps) {
   );
 }
 
-/** A row's mode: the registry read carries it as `{mode}` (R-BTN-28), `repo.list` as the word. */
-const modeOf = (mode: unknown): unknown => (mode !== null && typeof mode === 'object' && 'mode' in mode ? (mode as { mode: unknown }).mode : mode);
 
 function RegistryId({ row, seeded }: { row: RegistryRow; seeded: boolean }) {
   const retired = row.retired_at != null;

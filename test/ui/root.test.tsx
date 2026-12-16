@@ -1,7 +1,7 @@
 // root.test.tsx — B-208: the root screen and the overview strip, both from `GET
 // /v1/repositories` alone. The cards order by `needs_you` descending, then id; an
 // administrator's `seed_owners` notice; an owner's single repository goes to its board; the
-// strip's three links, the SHADOW mark, the "needs you" label and no link to removed Goals; a
+// strip's three links, the "needs you" label and no link to removed Goals; a
 // hostile forge path is text; an empty list says which CLI line fills it.
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
@@ -26,8 +26,8 @@ describe('the root screen (B-208 item 1)', () => {
 
   it('lists the caller’s repositories as cards from repo.list, the one that needs a person first', async () => {
     const { calls } = serve(repoList([
-      repoRow('docs', { needs_you: 0, mode: 'cut-over' }),
-      repoRow('ops', { needs_you: 4, mode: 'shadow', running: 1, ready: 9, runners_alive: 2, runners_total: 5, courses: [{ id: 'course-a', version: 3 }, { id: 'course-b', version: 1 }] }),
+      repoRow('docs', { needs_you: 0 }),
+      repoRow('ops', { needs_you: 4, running: 1, ready: 9, runners_alive: 2, runners_total: 5, courses: [{ id: 'course-a', version: 3 }, { id: 'course-b', version: 1 }] }),
     ]));
     renderApp('/');
     await screen.findByRole('heading', { name: 'Repositories' });
@@ -35,7 +35,6 @@ describe('the root screen (B-208 item 1)', () => {
     expect(cards.map((c) => within(c).getByRole('heading').textContent)).toEqual(['ops', 'docs']);
     const ops = within(cards[0]);
     expect(ops.getByRole('link', { name: 'ops' }).getAttribute('href')).toBe('/repositories/ops/board');
-    expect(ops.getByText('SHADOW')).toBeDefined();
     expect(cards[0].querySelector('.repo-counts')?.textContent).toBe('running now 1 · ready 9 · needs you 4');
     expect(ops.getByRole('link', { name: /^needs you/ }).getAttribute('href')).toBe('/repositories/ops/conditions');
     expect(cards[0].textContent).toContain('cabec94c');
@@ -44,7 +43,6 @@ describe('the root screen (B-208 item 1)', () => {
     // The forge link is built from web_base (R-BTN-92), its host shown.
     const forge = ops.getByRole('link', { name: /example-org\/ops/ });
     expect([forge.getAttribute('href'), forge.getAttribute('rel'), forge.textContent]).toEqual(['https://github.com/example-org/ops', 'noopener noreferrer', 'example-org/ops (github.com)']);
-    expect(within(cards[1]).queryByText('SHADOW')).toBeNull();
     // No second read: the shell's two, and nothing of the root's own.
     expect([...new Set(calls.map((c) => c.path))].sort()).toEqual(['/v1/actions', '/v1/repositories']);
   });
@@ -95,21 +93,19 @@ describe('the root screen (B-208 item 1)', () => {
 });
 
 describe('the overview strip (B-208 item 2)', () => {
-  it('draws the three counts as links, the head and the SHADOW mark, from the row alone', () => {
-    const { container } = renderWithShell(<Strip row={repoRow('docs', { mode: 'shadow', running: 2, ready: 5, needs_you: 3 })} />);
+  it('draws the three counts as links, the head, from the row alone', () => {
+    const { container } = renderWithShell(<Strip row={repoRow('docs', { running: 2, ready: 5, needs_you: 3 })} />);
     const strip = within(container.querySelector('nav.strip') as HTMLElement);
     expect(container.querySelector('.strip-counts')?.textContent).toBe('running now 2·ready 5·needs you 3');
     expect(strip.getByRole('link', { name: 'running now 2' }).getAttribute('href')).toBe('/repositories/docs/board');
     expect(strip.getByRole('link', { name: 'ready 5' }).getAttribute('href')).toBe('/repositories/docs/tickets');
     expect(strip.getByRole('link', { name: 'needs you 3' }).getAttribute('href')).toBe('/repositories/docs/conditions');
-    expect(strip.getByText('SHADOW')).toBeDefined();
     expect(container.textContent).toContain('head cabec94c');
     expect(container.textContent).toMatch(/received 1 min ago/);
   });
 
-  it('draws no SHADOW mark once cut over, and no Goals link', () => {
+  it('draws no Goals link', () => {
     const plain = renderWithShell(<Strip row={repoRow('docs')} />);
-    expect(plain.queryByText('SHADOW')).toBeNull();
     expect(plain.queryByText(/exclusive goal/)).toBeNull();
     plain.unmount();
     const { container } = renderWithShell(<Strip row={repoRow('docs', { exclusive_goal: { id: 'g1', title: HOSTILE } })} />);
