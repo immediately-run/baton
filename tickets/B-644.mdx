@@ -1,0 +1,105 @@
+---
+id: B-644
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-644 — Hand merges are invisible when the policy admits no sync arrival, and the reconcile fallback stalls
+depends_on: []
+project: baton
+description: A PR merged by hand in an arena whose policy admits no sync writer for std:arrival@1 becomes merged-early evidence with no history row, and the reconcile leg that should weigh it often never runs; six hand-merged ticket PRs on 2026-12-15 were not recorded.
+repos: [baton]
+---
+
+A PR merged by hand in an arena whose policy admits no `sync` writer for `std:arrival@1` never reaches `merged`. Baton turns the sync's `pr-merged` arrival into `merged-early` evidence without a history row, so the ticket's view shows nothing. The reconcile leg that should weigh that evidence then often never runs. On 2026-12-15 six hand-merged ticket PRs in the baton arena were left unrecorded this way, the last (B-189's #873) when the sync read its merge at 20:37Z.
+
+**Spec:** BATON_SPEC [R-BTN-39](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) (a fact arrival, and evidence and the reconcile leg), [R-BTN-203](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) (outside work the sync posts), [R-BTN-69](../spec/BATON_SPEC/05-courses.md#sec-5-2) (fact legs and `reconciles`), [R-BTN-74](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) (the station function never sets a position), [R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3) (Needs you), [R-BTN-188](../spec/BATON_SPEC/12-security.md#sec-12-8) and [R-BTN-191](../spec/BATON_SPEC/12-security.md#sec-12-8) (the policy's `attestations` writers); scenario [S-BTN-309](../spec/BATON_SPEC/15-verification.md#scenarios) (work done outside Baton).
+
+**Depends on:** none.
+
+**Related:** B-404 (built: the `merged-by-hand` fact leg; its Trust names the sync as the arrival's writer until B-403), B-403 (the fact reader, held), B-471 and B-405 (who posts `std:arrival@1` later), B-572 and B-447 (the differences list and `ticket adopt`, not built), B-474 (the owner's "I will land it" path, which ends on `merged-by-hand`), B-640 (B-189's invalid stored answer).
+
+**Not needed:** B-352 — leg selection in core changes how a queued leg is chosen; this change records refused arrivals and stops a posted `exhausted` wait under today's queueing.
+**Not needed:** B-353 — runner-side selection; nothing here runs on the runner.
+**Not needed:** B-354 — capability requirements; no leg's requirements change.
+**Not needed:** B-356 — it removes posted readiness altogether, which would retire item 2's path later; item 2 fixes today's readiness until then.
+**Not needed:** B-630 — the coordinator exchange's numbering; unrelated to station functions' placement.
+**Not needed:** B-631 — the Dibber pin as a control input; unrelated.
+**Not needed:** B-394 — other outside-work gaps (fork mapping, stale pushes, closed PRs, the evidence window, machine keys); none is a policy-refused arrival or a reconcile posted `exhausted`. Its PR has itself merged by hand and waits on the same evidence.
+**Not needed:** B-57 — closed: Needs-you listings are already `baton.<sub>` conditions, which item 3's entry joins.
+**Not needed:** B-195 — the condition reads and the session's answer; item 3 raises an entry through today's condition path.
+**Not needed:** B-524 — retiring posted owner decisions; item 3 posts no decision.
+**Not needed:** B-543 — closed: dependency urgency, unrelated.
+**Not needed:** B-564 — retiring `hitl` and `suspend_output`; unrelated.
+**Not needed:** B-487 — notifying Needs-you recipients; item 3's entry is listed like any other condition whether or not delivery is built.
+**Not needed:** B-580 — the per-key claim ceiling; unrelated.
+**Not needed:** B-116 — person legs worked interactively; no answer path changes.
+**Not needed:** B-452 — work attestations and typed requirements; no attestation type or writer changes.
+**Not needed:** B-483 — people and linked identities; unrelated.
+**Not needed:** B-486 — channels and sealed secrets; unrelated.
+
+### What happens now
+
+Line numbers are on main at 06c78cd4c. The sync CLI the workflow pins (168bb8007) has the same `src/defaults/outside-work.ts`.
+
+1. **The policy refuses the arrival without a trace.** The baton arena's policy is version 1. The server wrote it on 2026-11-03 from that day's `cooperative` preset (`GET /v1/owner/baton/policy/log`). Its `attestations` name `std:approval@1`, `std:branch-deletion@1`, `std:ran@1`, `std:review@1` and `std:wrote@1`, and no `std:arrival@1`. The preset gained `'std:arrival@1': ['runner', 'sync', 'session']` on 2026-11-22 (e2d42d3b7, B-311; `src/core/policy.ts:375`). No projection adds it to an older version (`projectPolicyKnobs`, `src/core/policy.ts:168`), and R-BTN-188 forbids a projection that adds authority. `admits` reads that list (`src/core/baton.ts:246`). `OutsideWork.arrive` keeps a refused `pr-merged` as `merged-early` evidence and returns (`src/core/outsideWork.ts:107-111`). It writes no `arrival-unapplied` row, which the `aside` at `:82-86` writes for every other refusal. R-BTN-39 says to do exactly this, so the ticket's view and history show only evidence.
+2. **The active-claim check comes first.** `arrive` checks for an active claim (`src/core/outsideWork.ts:103-106`) before it checks the policy. So the only hand merge that left a history row was B-456's: its reconcile claim was running at the 20:08Z sync.
+3. **The sync posts a Baton-queued reconcile at `fixed` as exhausted.** When Baton's queued leg differs from the leg the sync would place at `fixed`, the create-pr station function posts the queued leg as `{state: 'waiting', waiting_on: 'exhausted'}` (`src/defaults/course-pr.ts:1074-1081`). That queued leg can be the reconcile leg Baton queued itself (`reconcile-queued`). Once the PR is merged, the post's station (`merged`) no longer matches. `Stations` then keeps the stored `exhausted` wait (`src/core/stations.ts:142-145`). `OutsideWork.queue` will not queue again over it (`src/core/outsideWork.ts:198`, `:201`), and no runner is offered the leg. The ticket reads `suspended` with `waits_for: exhausted`, and nothing appears on Needs you.
+4. **Some evidence has nowhere to go.** `queue` does not queue the reconcile leg while the ticket is held, while its last claim ended `suspended:` at this station, or while a person leg is queued (`src/core/outsideWork.ts:198-202`). In each of these cases `merged-early` evidence waits on the ticket view with nothing raised. A reconcile leg that answers `unchanged` weighs the evidence (`:279-281`), and the same `ref` is never kept again (`:51`, `ON CONFLICT DO NOTHING`).
+
+The sync re-posts the arrival on every run (`src/defaults/outside-work.ts:86-93`; the workflow runs on every push to main, on Baton's dispatch and every 15 minutes). Each repeat is a no-op, so none of these tickets moves on its own.
+
+### Evidence
+
+Read on 2026-12-15 between 20:35Z and 20:40Z, with `GET` only, from `/v1/repositories/baton/tickets/baton:<id>` and `…/history`, `/policy`, `/needs-you` and `/queue-health`. PR merge times and commits are from GitHub.
+
+| PR | Ticket | Merged | Merge commit | Baton | Why the reconcile leg does not record it |
+|---|---|---|---|---|---|
+| #874 | B-38 | 10:34Z | 44cfc77df6 | `suspended` at `fixed`; `merged-early` 44cfc77df6; no arrival row | reconcile queued 12-14 12:25Z (#914's mention), posted `exhausted` (item 3) |
+| #876 | B-69 | 14:37Z | 693335d2c0 | same as B-38 | same as B-38 |
+| #574 | B-456 | 19:24Z | 28cdd754d0 | `arrival-unapplied` 20:09Z, `why: "a claim is active"`; now `ready` at `fixed`, `run-tests` queued | its reconcile (19:59Z–20:12Z, on main at 1892325, which contains the merge) answered `unchanged`; the evidence is weighed |
+| #703 | B-514 | 19:36Z | 644dd7c853 | `held` at `reviewed` (`non-retryable:contract-output`, condition 1920); `merged-early` 644dd7c853 | held (item 4) |
+| #715 | B-505 | 20:22Z | ec50a75a68 | `suspended` at `reviewed`, `adjudicate` waiting on the owner; `merged-early` ec50a75a68 | last claim ended `suspended:reviewed` (item 4) |
+| #873 | B-189 | 20:34Z | 06c78cd4cc | `held` at `fixed` (`non-retryable:contract-input`, condition 1902); `merged-early` 06c78cd4cc after the 20:37Z sync | held (item 4) |
+
+None of the six is on Needs you except through the conditions on B-514 and B-189 that held them. The same evidence waits on other open tickets: B-328 and B-329 (reconcile queued since 12-14 12:44Z), and B-394, B-434, B-436, B-439, B-444, B-477, B-548, B-567, B-574 and B-551. `/queue-health` shows the reconcile queue waiting on `max-claims`.
+
+### Plan
+
+1. **A policy-refused arrival is visible.** `OutsideWork.arrive` keeps the `merged-early` or `fact` evidence as today. It also records one `arrival-unapplied` row per `ref`, with `why: "the policy admits no sync writer for std:arrival@1"`, on the ticket's history and view. Amend R-BTN-39 and S-BTN-309 in their owning places to say so.
+2. **The station function leaves Baton's own legs alone.** At `fixed` (`src/defaults/course-pr.ts:1074-1081`), the sync never posts a queued reconcile, person or fact leg as `exhausted`. Only a runner leg the gate retired is posted that way. `Stations` does not keep an `exhausted` wait on a reconcile leg (`src/core/stations.ts:142-145`).
+3. **Evidence with nowhere to go raises a Needs-you entry.** When `queue` leaves unweighed `merged-early` evidence unqueued, Baton raises one entry on the ticket. That covers a hold, a `suspended:` end at the station, a queued person leg, no runs left, and an exhausted reconcile leg. The entry names the `ref` and why the reconcile leg cannot take it. It closes when the evidence is weighed, the ticket leaves the station, or the ticket closes. Amend R-BTN-163 and §7 in their owning sections, read against B-544's one-entry Needs you.
+4. **Tests in S-BTN-309** (`test/integration/create-pr-forge.test.ts`), covering:
+   - a hand merge under a policy with no `sync` arrival writer: one `arrival-unapplied` row, the `merged-early` evidence, no move;
+   - a reconcile queued at `fixed` whose post would retire it: it stays `ready`;
+   - held, `suspended:` and person-leg tickets with `merged-early` evidence: each raises the entry, and weighing the evidence closes it.
+5. Any new scenario number comes from `baton tickets next scenario` (B-608).
+
+### Owner's decision (not part of this change)
+
+Whether the baton arena's policy admits `sync` for `std:arrival@1` is the owner's decision. This ticket does not make that change or depend on it. With `["runner", "sync"]` added, `merged-by-hand` would apply at the next sync to any ticket not under a claim or hold. Held tickets would keep the arrival and apply it when the hold lifts (`src/core/claims.ts:3303-3310`). Admitting it also lets the CI sync identity move tickets along every by-hand fact leg, not only merges. The arena's eight guarantees are already all false and it has no floors, so no guarantee changes. Until the owner decides, this ticket's items 1 to 3 are what make a hand merge visible.
+
+### Exit criteria
+
+- [ ] A sync `std:arrival@1` the policy refuses leaves one `arrival-unapplied` row per `ref` on the ticket's history and view, besides its evidence, in a test.
+- [ ] A reconcile leg Baton queued at `fixed` is never stored as waiting `exhausted` from a sync post, in a test.
+- [ ] Unweighed `merged-early` evidence the reconcile leg cannot take raises one Needs-you entry naming its `ref` and reason, closed when the evidence is weighed or the ticket leaves the station, in a test.
+- [ ] R-BTN-39, R-BTN-163 and S-BTN-309 say what the code does; `npm run check:spec` and `npm run check:wiki` green.
+- [ ] `npm test` and `npm run typecheck` green.
+
+### Trust
+
+- No new input or writer. The arrival and evidence are the sync's `std:arrival@1` and `std:evidence@1`, admitted as today (R-BTN-191, R-BTN-188). The new history row and Needs-you entry are Baton's own records.
+- The `arrival-unapplied` row copies only the attestation's `ref`, the leg and Baton's station (R-BTN-33).
+
+### Invariants
+
+- R-BTN-39: a ticket moves only along an edge of its course file, and an arrival the policy refuses still moves nothing.
+- R-BTN-74: the station function never sets a position. This change only stops it marking Baton's own queued leg exhausted.
+- R-BTN-188: no projection or migration adds a writer to a stored policy.
+- R-BTN-33: no item body or PR list is stored.
+
+## Status
+
+_filed 2026-12-15 by the supervising session's agent, from the diagnosis of the six hand-merged PRs (#874, #876, #574, #703, #715, #873) Baton did not record._

@@ -38,6 +38,7 @@ const WORKING_SOURCE = "export const versions = 'pinned'; export const read = ()
 
 async function seedHome(source: boolean | string): Promise<string> {
   const home = new GitRepo('baton-placement-home-', { dir: join(dir, 'home') });
+  home.git('remote', 'add', 'origin', home.dir);
   home.write('.baton/baton.json', JSON.stringify({ course: 'relay', skills_version: 3 }));
   home.write('.baton/courses/relay/course.json', JSON.stringify(relay));
   home.write('.baton/courses/relay/legs/check.mjs', "export const run = () => ({ suspend: true, reached: 'checked' }); export const close = () => null;\n");
