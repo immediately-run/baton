@@ -219,6 +219,48 @@ it.each([
   }
 });
 
+it('rejects a SQL allowance increase when shallow history hides the newer fork', () => {
+  const dir = mkdtempSync(resolve(tmpdir(), 'sql-dialect-shallow-fork-'));
+  const remote = resolve(dir, 'remote');
+  const clone = resolve(dir, 'clone');
+  const file = 'allow.json';
+  const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.test', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8', stdio: 'pipe' }).trim();
+  const empty = (message) => git(remote, 'commit', '-qm', message, '--allow-empty');
+  try {
+    git(dir, 'init', '-qb', 'main', remote);
+    writeFileSync(resolve(remote, file), '{"old":2}');
+    git(remote, 'add', file);
+    empty('Original ceiling');
+    const older = git(remote, 'rev-parse', 'HEAD');
+    writeFileSync(resolve(remote, file), '{"old":1}');
+    git(remote, 'commit', '-qam', 'Lower the ceiling at the fork');
+    const fork = git(remote, 'rev-parse', 'HEAD');
+    git(remote, 'branch', 'topic');
+
+    // Both side merges expose the older commit at depth three, while the
+    // two longer first-parent paths to the actual fork are cut short.
+    for (const branch of ['main', 'topic']) {
+      git(remote, 'switch', '-qc', `${branch}-side`, older);
+      empty(`${branch} side change`);
+      git(remote, 'switch', '-q', branch);
+      empty(`${branch} first change`);
+      empty(`${branch} second change`);
+      git(remote, 'merge', '-q', '--no-edit', `${branch}-side`);
+      git(remote, 'branch', '-d', `${branch}-side`);
+    }
+    git(dir, 'clone', '-q', '--depth=3', '--no-single-branch', '-b', 'topic', `file://${remote}`, clone);
+    expect(git(remote, 'merge-base', 'main', 'topic')).toBe(fork);
+    expect(git(clone, 'merge-base', 'HEAD', 'origin/main')).toBe(older);
+
+    writeFileSync(resolve(clone, file), '{"old":2}');
+    git(clone, 'commit', '-qam', 'Raise the ceiling on the topic');
+    const allowed = JSON.parse(readFileSync(resolve(clone, file), 'utf8'));
+    expect(excess(allowed, baseAllowlist(clone, {}, file, allowed))).toEqual(['old']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 it.each(['pull_request', 'push'])('requires the exact %s event base even in a depth-one checkout', (eventName) => {
   const dir = mkdtempSync(resolve(tmpdir(), 'sql-dialect-base-'));
   const remote = resolve(dir, 'remote');

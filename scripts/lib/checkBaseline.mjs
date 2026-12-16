@@ -4,6 +4,24 @@ import { git, gitText } from '../../src/defaults/git.mjs';
 const MAIN = 'refs/heads/main';
 const ORIGIN_MAIN = 'refs/remotes/origin/main';
 
+function localMergeBase(root) {
+  const shallow = gitText(root, 'rev-parse', '--is-shallow-repository') === 'true';
+  let base;
+  try { base = gitText(root, 'merge-base', 'HEAD', ORIGIN_MAIN); }
+  catch (e) {
+    if (shallow && e.status === 1) return undefined;
+    throw e;
+  }
+  if (!shallow) return base;
+
+  // Hidden parents of the base or its ancestors cannot yield a better base.
+  // A cut on any other path from either tip can hide one, even if merge-base succeeded.
+  const shallowPath = gitText(root, 'rev-parse', '--path-format=absolute', '--git-path', 'shallow');
+  const cuts = new Set(readFileSync(shallowPath, 'utf8').trim().split('\n'));
+  const aboveBase = gitText(root, 'rev-list', 'HEAD', ORIGIN_MAIN, `^${base}`, '--');
+  return aboveBase.split('\n').some((sha) => cuts.has(sha)) ? undefined : base;
+}
+
 /** Resolve the tree against which a repository check measures new entries. */
 export function checkBaseline(root, env = process.env) {
   const fetch = (...args) => git(root, ['fetch', '--no-tags', 'origin', ...args], { timeoutMs: 120_000 });
@@ -23,16 +41,15 @@ export function checkBaseline(root, env = process.env) {
     return base;
   }
 
-  const mergeBase = () => gitText(root, 'merge-base', 'HEAD', ORIGIN_MAIN);
+  const local = hasCommit(ORIGIN_MAIN) ? localMergeBase(root) : undefined;
+  if (local) return local;
   if (gitText(root, 'rev-parse', '--is-shallow-repository') === 'true') {
-    if (hasCommit(ORIGIN_MAIN)) {
-      try { return mergeBase(); }
-      catch (e) { if (e.status !== 1) throw e; } // 1 means no common ancestor in the available history.
-    }
     // Deepen the configured refs first: in a single-branch clone they may track
     // the topic, whose missing history a fetch of main alone cannot supply.
     fetch('--unshallow');
   }
   if (!hasCommit(ORIGIN_MAIN)) fetch(`${MAIN}:${ORIGIN_MAIN}`);
-  return mergeBase();
+  const base = localMergeBase(root);
+  if (!base) throw new Error('Insufficient Git history to resolve the merge base of HEAD and origin/main');
+  return base;
 }

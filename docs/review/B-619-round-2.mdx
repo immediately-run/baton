@@ -1,0 +1,8 @@
+---
+title: B-619 review round 2
+description: Finding and fix for older merge bases in incomplete Git history.
+---
+
+[Forge review](https://github.com/immediately-run/baton/pull/938#pullrequestreview-6365226713) of `8c5f6a10f43061c1bd14dfd57196e5ae77340197`. Verdict: changes requested.
+
+- [A shallow clone can report an older common ancestor](https://github.com/immediately-run/baton/pull/938#discussion_r4941104140): fixed by checking for shallow boundaries reachable from either tip outside the candidate's ancestry. The resolver fetches when those cuts could hide a better base and refuses to use an uncertain base after the fetch. The SQL regression rejects a ceiling increase that the older ancestor would have allowed; the offline depth-two fixture still passes without fetching.
