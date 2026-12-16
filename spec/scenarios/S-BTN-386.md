@@ -11,5 +11,7 @@ The runner's brief for either executor API also omits all host forge route varia
 Builtin's route values are masked when named in `mask_env`, and token-file contents remain
 masked after rotation. Builtin replay gets no host routes by default; `--env` and `replay_env`
 can opt into ordinary routes but cannot pass `BATON_TRUSTED_PUSH_URL`.
+An opted-in token file's rotated value is masked in replay stderr and stays masked in the report
+even after the file changes again.
 
 **Rules:** R-BTN-369, R-BTN-144, R-BTN-107

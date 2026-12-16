@@ -40,6 +40,7 @@ import { requestCredential, signHeaders } from '../client/sign.mjs';
 import { checkBearerTransport } from '../client/transport.mjs';
 import { bareTicketId } from '../defaults/ticket-state';
 import { digestOfRead, MARKDOWN_SOURCE } from '../defaults/ticket-versions';
+import { forgeFileSecrets } from '../defaults/forges/connection.mjs';
 import { dropCourse, homeScope, loadCourse, extractTicketSource, sourceContext, type CourseLoad } from './home';
 import { gitBytes, readArtifact } from './contracts';
 import type { PointerReach } from '../core/contractPointers';
@@ -278,7 +279,7 @@ export async function replayMain(argv: string[], io: ReplayIo = {}): Promise<num
   const refuse = (why: string, secrets: readonly string[] = []): number => {
     report.refused = why;
     writeReport(reportPath, report, secrets);
-    say(`replay refused: ${why}`);
+    say(maskLegOutput(`replay refused: ${why}`, secrets));
     return 1;
   };
 
@@ -361,7 +362,12 @@ export async function replayMain(argv: string[], io: ReplayIo = {}): Promise<num
   const effectiveEnv = a.executor === 'builtin' ? { ...replayEnv, ...routes } : replayEnv;
   const replayMaskEnv = maskEnv.filter((name) => Object.hasOwn(effectiveEnv, name));
   if (replayMaskEnv.length) replayEnv[LEG_MASK_ENV] = JSON.stringify(replayMaskEnv);
-  const secrets = secretValues(effectiveEnv, maskEnv);
+  const observedSecrets = new Set(secretValues(effectiveEnv, maskEnv));
+  const secrets = (): readonly string[] => {
+    // Keep earlier values too: an outcome can still contain a token that has since rotated out.
+    for (const token of forgeFileSecrets(effectiveEnv)) observedSecrets.add(token);
+    return [...observedSecrets];
+  };
   const scope = homeScope(a.home, read.home_path);
   try {
     // 4. The version check: the ticket read the way the run read it — the source at the RECORDED
@@ -372,7 +378,7 @@ export async function replayMain(argv: string[], io: ReplayIo = {}): Promise<num
     const versionCheck = await readTicket(executor, replayEnv, { file: sourceFile, home: a.home, id: bareTicketId({ id: ticketId }), recorded: run.ticket, scratch: course.scratch, scope });
     report.version_check = versionCheck;
     if (!versionCheck.ok && versionCheck.how !== 'none' && !a.acceptMoved) {
-      return refuse(`the ticket moved since the run — ${versionCheck.why}; re-run deliberately with --accept-moved (R-BTN-84)`, secrets);
+      return refuse(`the ticket moved since the run — ${versionCheck.why}; re-run deliberately with --accept-moved (R-BTN-84)`, secrets());
     }
     if (!versionCheck.ok && versionCheck.how !== 'none' && a.acceptMoved) {
       report.accepted_moved = true;
@@ -396,7 +402,7 @@ export async function replayMain(argv: string[], io: ReplayIo = {}): Promise<num
       if (!checked.ok) tampered = true;
     }
     report.inputs = inputs;
-    if (tampered) return refuse('a recorded input failed its digest (R-BTN-84) — nothing was replayed against it', secrets);
+    if (tampered) return refuse('a recorded input failed its digest (R-BTN-84) — nothing was replayed against it', secrets());
 
     // 6. The ticket's code at the recorded head — a scratch worktree of the home checkout, so
     //    the leg's writes land nowhere the runner works and the report reads them as would-be.
@@ -419,16 +425,16 @@ export async function replayMain(argv: string[], io: ReplayIo = {}): Promise<num
         const againstScript = againstCourse.scripts.get(againstLeg) ?? null;
         if (againstCourse.graph.legs.get(againstLeg)?.replaySafe === false) {
           dropCourse(againstCourse.scratch);
-          return refuse(`${againstLeg} at --against is marked "replay_safe": false`, secrets);
+          return refuse(`${againstLeg} at --against is marked "replay_safe": false`, secrets());
         }
         if (againstScript == null) {
           dropCourse(againstCourse.scratch);
-          return refuse(`the scripts at ${a.against.slice(0, 10)} have no legs/${againstLeg}.mjs (--against)`, secrets);
+          return refuse(`the scripts at ${a.against.slice(0, 10)} have no legs/${againstLeg}.mjs (--against)`, secrets());
         }
         const unsupported = unsupportedScript(againstScript, 'replay');
         if (unsupported != null) {
           dropCourse(againstCourse.scratch);
-          return refuse(`${againstLeg} at --against requires unsupported protocol entry ${JSON.stringify(unsupported)}`, secrets);
+          return refuse(`${againstLeg} at --against requires unsupported protocol entry ${JSON.stringify(unsupported)}`, secrets());
         }
         const againstWorktree = join(mkdtempSync(join(tmpdir(), 'baton-replay-')), 'checkout');
         git(a.home, ['worktree', 'add', '--detach', '--quiet', againstWorktree, checkoutSha]);
@@ -443,7 +449,7 @@ export async function replayMain(argv: string[], io: ReplayIo = {}): Promise<num
           dropCourse(againstCourse.scratch);
         }
       }
-      writeReport(reportPath, report, secrets);
+      writeReport(reportPath, report, secrets());
       const ok = (report.ran as { ok?: boolean }).ok === true;
       say(`replay of ${ticketId}'s ${a.leg} run ${run.run} ${ok ? 'ran' : 'failed'}; the masked report is ${reportPath}`
         + (a.against != null ? ` (--against ${a.against.slice(0, 10)}: ${(report.against as { same: boolean }).same ? 'the same result' : 'a different result'})` : ''));
@@ -539,7 +545,7 @@ function worktreeSha(home: string, run: RecordedRun, say: (l: string) => void): 
  *  checkout, no close. Its would-be writes are the worktree's changes. */
 async function runOnce(executor: Executor, env: Record<string, string>, o: {
   repository: string; worktree: string; script: string; course: CourseLoad; run: RecordedRun; inputs: Record<string, unknown>[]; ticketId: string; leg: string; scope: readonly string[];
-  secrets: readonly string[]; timeoutS: number; say: (l: string) => void; against?: string;
+  secrets: () => readonly string[]; timeoutS: number; say: (l: string) => void; against?: string;
 }): Promise<{ outcome: { ok: boolean; result?: unknown; error?: string }; writes: string[] }> {
   const sessionId = `leg-${randomUUID()}`;
   let handle: Handle;
@@ -567,18 +573,20 @@ async function runOnce(executor: Executor, env: Record<string, string>, o: {
     checkout: o.worktree, session: sessionId,
   };
   try {
+    o.secrets();
     const exit = await executor.exec(handle, ['node', LEG_PROCESS, 'run', o.script], {
       cwd: o.worktree, stdin: `${JSON.stringify([ctx])}\n`, timeout_s: o.timeoutS,
-      onStderr: (line, frame) => o.say(maskStderrLine(line, frame, o.secrets)),
+      onStderr: (line, frame) => o.say(maskStderrLine(line, frame, o.secrets())),
     }).result;
+    const secrets = o.secrets();
     const out = wrapperOutcome(exit.stdout);
     // Trim only after masking raw stderr, then mask again if generated text completes a match.
-    const last = out == null ? maskLegOutput(exit.stderr, o.secrets).trim().split('\n').at(-1) : undefined;
+    const last = out == null ? maskLegOutput(exit.stderr, secrets).trim().split('\n').at(-1) : undefined;
     const outcome = out == null
-      ? { ok: false, error: maskLegOutput(`the leg wrote no result (exit ${exit.status ?? '?'}${last ? `: ${last}` : ''})`, o.secrets) }
+      ? { ok: false, error: maskLegOutput(`the leg wrote no result (exit ${exit.status ?? '?'}${last ? `: ${last}` : ''})`, secrets) }
       : out.ok
         ? { ok: true, result: out.result }
-        : { ok: false, error: maskLegOutput(out.error ?? 'the leg script failed', o.secrets) };
+        : { ok: false, error: maskLegOutput(out.error ?? 'the leg script failed', secrets) };
     return { outcome, writes: changes(o.worktree) };
   } finally {
     await executor.stop(handle, 'replay-run').catch(() => {});
