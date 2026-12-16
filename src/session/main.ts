@@ -17,8 +17,8 @@ import { send } from '../client/send.mjs';
 import { DEFAULT_URL } from '../client/config.mjs';
 import { resolveHomes } from '../defaults/homes';
 import { checkRaise, dispositionOf, errorClassOf, raiseRestarts, SEVERITIES } from '../core/conditionTypes';
-import { checkEnd } from '../core/validate';
-import { LegChannel, type ChannelAnswer, type ChannelRequest } from '../runner/channel';
+import { checkEnd, isHttpsPointer } from '../core/validate';
+import { callChannel, LegChannel, type ChannelAnswer, type ChannelRequest } from '../runner/channel';
 import { dropCourse, loadCourse, type CourseLoad } from '../runner/home';
 import { checkedOutputs, checkMoveOutputs, decide } from '../runner/protocol';
 import { chooseBranch, fenceVerdict, forgePath, pushedBranch, renewEveryMs, type HolderAnswer } from './pure';
@@ -176,6 +176,26 @@ async function status(io: SessionIo): Promise<number> {
       ? `${s.ticket_id} claim ${s.claim_id}: ${s.status}${s.end_reason ? ` (${s.end_reason})` : ''} · ${s.leg ?? st.leg} at ${s.station} · lease ends ${when(s.lease_ends_at)} · deadline ${when(s.deadline_at)} · ${st.branch} · ${holder} · BATON_SOCKET=${st.socket}`
       : `${st.ticket_id} claim ${st.claim_id}: unreadable — ${refusal('the read', r.json)}`);
   }
+  return 0;
+}
+
+/** Compatibility ticket verbs report through the named ticket's own holder, not an ambient socket. */
+export async function reportTicketMove(verb: 'set' | 'done', ticket: string, argv: string[], io: Partial<SessionIo> & { cwd: string }): Promise<number> {
+  const f = parseFlags(argv, verb === 'set' ? ['--next', '--pr'] : ['--reached', '--pr'], []);
+  const reached = verb === 'set' ? f.positional[0] : f.values['--reached'];
+  if (!reached || f.positional.length !== (verb === 'set' ? 1 : 0)) {
+    throw new Error(verb === 'set' ? 'usage: baton ticket set <id> <station> [--next LEG] [--pr URL]' : 'usage: baton ticket done <id> --reached STATION [--pr URL]');
+  }
+  const evidence = f.values['--pr'];
+  if (evidence !== undefined && !isHttpsPointer(evidence)) throw new Error('--pr must be an HTTPS URL of at most 1000 characters');
+  const next = f.values['--next'];
+  const held = states(stateDir(io.cwd)).filter(({ st }) => st.ticket_id === ticket && st.status === 'active');
+  if (held.length !== 1) throw new Error(`${ticket}: this checkout does not have exactly one active session holder for the ticket`);
+  const result = await callChannel(held[0].st.socket, { op: 'done', result: {
+    reached, ...(next ? { next } : verb === 'set' ? { suspend: true } : {}), ...(evidence ? { evidence } : {}),
+  } });
+  if (!result.ok) throw new Error(result.error);
+  (io.out ?? ((l) => process.stdout.write(`${l}\n`)))(`${ticket}: reported ${reached} to Baton`);
   return 0;
 }
 
@@ -353,23 +373,28 @@ function legHandler(st: ClaimState, course: CourseLoad, post: (path: string, bod
       : req.result ?? { reached: req.reached, next: req.next };
     if (typeof raw !== 'object' || raw == null || Array.isArray(raw)) return { ok: false, error: 'expected a leg result' };
     const result = { ...raw } as Record<string, unknown>;
-    if (Object.keys(result).some((k) => !['reached', 'next', 'end', 'suspend', 'release', 'outputs', 'detail'].includes(k))) {
+    if (Object.keys(result).some((k) => !['reached', 'next', 'end', 'suspend', 'release', 'outputs', 'detail', 'evidence'].includes(k))) {
       return { ok: false, error: 'unexpected field in channel result' };
     }
     const move = decide(result, course.graph, leg, from);
     if ('bug' in move) return { ok: false, error: move.why };
+    const evidence = result.evidence;
+    if (evidence !== undefined && (!isHttpsPointer(evidence) || move.kind === 'release')) {
+      return { ok: false, error: 'evidence must be an HTTPS URL on a completed move' };
+    }
     const outputs = checkedOutputs(result.outputs ?? [...staged.values()], course.schema, expected);
     checkMoveOutputs(outputs, course.graph, move, from, course.schema);
     const head = gitText(st.checkout, ['rev-parse', 'HEAD']).trim();
     let r: CallResult;
     if (move.kind === 'advance') {
       if (result.detail !== undefined) return { ok: false, error: 'detail is only available on an end' };
-      r = await post('/advance', { reached: move.reached, leg: move.leg, bars: move.bars, head_sha: head, ...(outputs.length ? { outputs } : {}) });
+      r = await post('/advance', { reached: move.reached, leg: move.leg, bars: move.bars, head_sha: head, ...(evidence ? { evidence } : {}), ...(outputs.length ? { outputs } : {}) });
       if (r.ok) { st.leg = move.leg; st.station = move.reached; }
     } else {
       const body = {
         end_reason: move.kind === 'suspend' ? `suspended:${move.reached}` : move.kind === 'release' ? `released:${move.reason}` : 'done',
         reached: move.reached, next: move.kind === 'done' ? null : move.next,
+        ...(evidence ? { ended_at_sha: evidence } : {}),
         ...(typeof result.detail === 'string' ? { detail: result.detail } : {}),
         ...(move.kind !== 'release' && outputs.length ? { outputs } : {}),
       };

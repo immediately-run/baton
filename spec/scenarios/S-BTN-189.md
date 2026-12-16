@@ -1,9 +1,17 @@
 ---
 title: "S-BTN-189 the ticket commands"
-description: "baton tickets new, claim, set and done are refused, each naming its dibber command, and write nothing. check <id> --claimable writes nothing: it refuses (exit 1) a held, dependent, in-review or archived ticket, and one citing a rule amended since it answered for it until a rules re-read note, Dibber's included, names the ids; Baton's position past the start makes it a takeover, printing the PRs and branches; an unanswered read exits 2 unless --offline. baton repo init writes .dibber/config.json, or adds the coordinator to one, keeping its values."
+description: "Two sessions race for one Baton lease: one wins, the other is refused; set and done report to Baton without advancing the default git ref. An unconfigured store keeps the git lock and warns on every run. The rules re-read guard refuses stale tickets."
 section: "§3"
 order: 40
 ---
-`baton tickets new`, `claim`, `set` and `done` are refused, each naming its `dibber` command, and write nothing. `check <id> --claimable` writes nothing: it refuses (exit 1) a held, dependent, in-review or archived ticket, and one citing a rule amended since it answered for it until a `rules re-read` note, Dibber's included, names the ids; Baton's position past the start makes it a takeover, printing the PRs and branches; an unanswered read exits 2 unless `--offline`. `baton repo init` writes `.dibber/config.json`, or adds the coordinator to one, keeping its values.
+In a Baton-served store, two sessions claim the same ticket: one takes the lease and the other
+is refused, regardless of workflow status in git. The holder's `set` and `done` reach Baton,
+including PR evidence, and none of the verbs pushes the default branch. The claim runs the
+rules re-read guard before it asks for the lease. In an unconfigured store the verbs retain
+Dibber's file edits and the git lock, printing an R-BTN-193 warning each time.
+
+`baton tickets new` still refuses, naming `dibber new`. The read-only `check --claimable`
+reports the legacy pickup diagnostics; `baton repo init` writes `.dibber/config.json`, or adds
+the coordinator to one, keeping its values.
 
 **Rules:** R-BTN-74, R-BTN-199, R-BTN-193

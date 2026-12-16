@@ -140,21 +140,12 @@ const fmOf = (f: Fixture, path: string): Record<string, unknown> => parseFrontma
 const claimable = (dir: string, id: string, ...more: string[]) => run(dir, 'check', id, '--claimable', ...(more.length ? more : ['--offline']));
 
 describe('the retired verbs (B-326, S-BTN-189)', () => {
-  it('new, claim, set and done are refused, each naming its dibber command, and nothing lands', () => {
+  it('new is refused naming dibber new, and nothing lands', () => {
     const f = repo({ existing: { 'tickets/B-1.mdx': ticket('B-1') } });
     const before = f.head().sha;
-    const want: Record<string, string> = {
-      new: 'dibber new --title',
-      claim: 'baton tickets check <id> --claimable, then dibber claim <id>',
-      set: 'dibber set <id> <status>',
-      done: 'dibber done <id>',
-    };
-    for (const [verb, replacement] of Object.entries(want)) {
-      const r = run(f.dir, verb, ...(verb === 'new' ? ['--title', 'x'] : ['B-1', '--offline']));
-      expect(r.code).toBe(2);
-      expect(r.err).toContain(`baton: baton tickets ${verb} is retired — ticket files are Dibber's to write (B-326): `);
-      expect(r.err).toContain(replacement);
-    }
+    const r = run(f.dir, 'new', '--title', 'x');
+    expect(r.code).toBe(2);
+    expect(r.err).toContain("baton: baton tickets new is retired — ticket files are Dibber's to write (B-326): dibber new --title");
     expect(f.head().sha).toBe(before);
     expect(fmOf(f, 'tickets/B-1.mdx').status).toBe('available');
     // A verb the CLI never had names the supported commands.

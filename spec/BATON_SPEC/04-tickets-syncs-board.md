@@ -239,7 +239,8 @@ numbers.
     The `_filed` line, `tags: [request]` and the `rules re-read` notes are claims anyone who
     can push can write; the check verifies their form alone.
   - **`baton tickets check <id> --claimable [-i KEY] [--url URL] [--offline]`** reads what a
-    claim must know before Dibber writes it, and writes nothing. It reads the ticket at the
+    claim must know before Dibber writes it on the legacy path, and writes nothing. It is not a
+    prerequisite for a Baton lease. It reads the ticket at the
     fetched default head and Baton's position of it (the board's station, ready leg and holders,
     the history's `resume`, the branch-holder query). It is not claimable, exit 1 naming why,
     when: another live claim holds it or its branch; it is not `available` in git, Baton's
@@ -263,10 +264,20 @@ numbers.
     `protocol`, the number it answered in, and, when it made a request, `dibber: {min,
     recommended}` when its last response carried `Dibber-Client-Versions` (R-BTN-376). `baton repo init` names this command alongside
     `coordinator.next` (R-BTN-199).
-  - **Ticket files are Dibber's to write.** Baton's CLI files no ticket and writes no status:
-    `baton tickets new | claim | set | done` are refused, each naming its `dibber` command. A
-    ticket is filed with `dibber new`, under the whole id Dibber's coordinator gives
-    (R-BTN-199), which Dibber takes as it is, and its status written with `dibber claim | set | done`.
+  - **The ticket commands.** A ticket is filed with `dibber new`, under the whole id Dibber's
+    coordinator gives (R-BTN-199). `baton tickets new` refuses, naming `dibber new`.
+    `baton ticket claim <id>` uses the person's session claim (R-BTN-372), checking the rules
+    re-read guard at the fetched default head before requesting the lease. The ticket file's
+    workflow status is not a claim gate. `baton ticket set <id> <station>` suspends at that
+    station, or advances with `--next <leg>`; `baton ticket done <id> --reached <station>` ends
+    at a course end. Both report through the named ticket's session holder and can carry a
+    PR URL as evidence (`--pr`). They leave the ticket file in place. The same verbs are accepted
+    under `baton tickets`.
+    - **Legacy (R-BTN-193).** Only a store with no Baton configured uses the git lock for
+      these verbs; every invocation says so. Dibber edits the ticket on the fetched default
+      head, and a non-forced push serializes the write. A missing key, refused claim or
+      unavailable Baton never selects this path. [B-178](../../tickets/B-178.mdx) retired
+      the git lock in Baton-served stores.
     - `baton repo init` writes `.dibber/config.json` beside `.baton/baton.json`: `store`,
       `prefix`, `coordinator.next`,
       `baton tickets next ticket-<prefix> --coordinator` run from the release's package, and
