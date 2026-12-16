@@ -20,13 +20,14 @@ describe('POST /v1/sync/observation (R-BTN-62)', () => {
   it('hands out the next number with the head; sync-busy while one is outstanding; void after ten minutes', async () => {
     // B-110: with Baton's own record for the station functions — the owner's answers, the legs' evidence.
     // B-183: and each live ticket's last accepted version (§4.3) — {} with no board yet.
-    expect(await observe()).toEqual({ status: 200, json: { sha: null, observation: 1, bars: [], home: { forge: 'github', path: SYNC_REPO_PATH, webBase: `https://github.com/${SYNC_REPO_PATH}` }, code_repos: [], pushers: [], answers: [], legs: [], unconfirmed: [], versions: {}, signing_keys: [], require_signed_control: false } });
+    const empty = { sha: null, bars: [], home: { forge: 'github', path: SYNC_REPO_PATH, webBase: `https://github.com/${SYNC_REPO_PATH}` }, code_repos: [], pushers: [], answers: [], legs: [], unconfirmed: [], versions: {}, signing_keys: [], require_signed_control: false, roster_source: 'repo-writers' };
+    expect(await observe()).toEqual({ status: 200, json: { ...empty, observation: 1 } });
     const busy = await observe();
     expect([busy.status, busy.json.code]).toEqual([409, 'sync-busy']);
     await setClock(T0 + 10 * MIN - 1);
     expect((await observe()).json.code).toBe('sync-busy');
     await setClock(T0 + 10 * MIN);
-    expect((await observe()).json).toEqual({ sha: null, observation: 2, bars: [], home: { forge: 'github', path: SYNC_REPO_PATH, webBase: `https://github.com/${SYNC_REPO_PATH}` }, code_repos: [], pushers: [], answers: [], legs: [], unconfirmed: [], versions: {}, signing_keys: [], require_signed_control: false });
+    expect((await observe()).json).toEqual({ ...empty, observation: 2 });
     expect(await rows(`SELECT last_handed_out, handed_out_at, observation FROM board_head WHERE repository_id = 'docs'`)).toEqual([
       { last_handed_out: 2, handed_out_at: T0 + 10 * MIN, observation: 0 }]);
   });
