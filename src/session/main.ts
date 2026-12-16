@@ -91,13 +91,18 @@ export async function sessionMain(argv: string[], over: Partial<SessionIo> = {})
 
 // ── the commands ────────────────────────────────────────────────────────────────────────────
 
-async function claim(io: SessionIo, argv: string[]): Promise<number> {
+export function sessionClaimOptions(argv: string[], env: NodeJS.ProcessEnv, defaults?: { keyFile: string | null; url: string }) {
   const f = parseFlags(argv, ['-i', '--identity', '--leg', '--lease', '--url', '--home'], ['--no-hold']);
   const ticket = f.positional[0];
   if (f.positional.length !== 1 || !ticket) throw new Error(USAGE);
+  const key = f.values['-i'] ?? f.values['--identity'] ?? defaults?.keyFile ?? fail('-i KEY: your own key, an owner key of the ticket\'s arena (R-BTN-372)');
+  const url = baseUrl(env, f.values['--url'] ?? (f.values['--home'] === undefined ? defaults?.url : undefined), f.values['--home']);
+  return { ticket, key, url, f };
+}
+
+async function claim(io: SessionIo, argv: string[]): Promise<number> {
+  const { ticket, key, url, f } = sessionClaimOptions(argv, io.env);
   if (!ticket.includes(':')) throw new Error(`${ticket}: name the ticket with its repository, <repository>:<id> (R-BTN-372)`);
-  const key = f.values['-i'] ?? f.values['--identity'] ?? fail('-i KEY: your own key, an owner key of the ticket\'s arena (R-BTN-372)');
-  const url = baseUrl(io, f.values['--url'], f.values['--home']);
   const lease = f.values['--lease'] != null ? Number(f.values['--lease']) : undefined;
   if (lease !== undefined && !Number.isFinite(lease)) throw new Error('--lease: a number of seconds (900 to 86400)');
   const checkout = gitText(io.cwd, ['rev-parse', '--show-toplevel']).trim();
@@ -189,7 +194,7 @@ export async function reportTicketMove(verb: 'set' | 'done', ticket: string, arg
   const evidence = f.values['--pr'];
   if (evidence !== undefined && !isHttpsPointer(evidence)) throw new Error('--pr must be an HTTPS URL of at most 1000 characters');
   const next = f.values['--next'];
-  const held = states(stateDir(io.cwd)).filter(({ st }) => st.ticket_id === ticket && st.status === 'active');
+  const held = ticketHolders(io.cwd, ticket);
   if (held.length !== 1) throw new Error(`${ticket}: this checkout does not have exactly one active session holder for the ticket`);
   const result = await callChannel(held[0].st.socket, { op: 'done', result: {
     reached, ...(next ? { next } : verb === 'set' ? { suspend: true } : {}), ...(evidence ? { evidence } : {}),
@@ -442,16 +447,16 @@ function refusal(what: string, json: unknown): string {
   return `${what}: ${j.code ?? 'error'}${j.rule != null ? ` (rule ${String(j.rule)})` : ''} — ${j.message ?? JSON.stringify(json)}`;
 }
 
-function baseUrl(io: SessionIo, flag?: string, home?: string): string {
+function baseUrl(env: NodeJS.ProcessEnv, flag?: string, home?: string): string {
   if (flag) return flag;
-  if (io.env.BATON_URL) return io.env.BATON_URL;
-  return resolveHomes({ ...(home ? { flag: home } : {}), env: io.env }).inForce?.home.origin ?? DEFAULT_URL;
+  if (env.BATON_URL) return env.BATON_URL;
+  return resolveHomes({ ...(home ? { flag: home } : {}), env }).inForce?.home.origin ?? DEFAULT_URL;
 }
 
 /** The checkout's session state: `<git dir>/baton-session/`, mode 0700. */
-function stateDir(checkout: string): string {
+function stateDir(checkout: string, create = true): string {
   const dir = join(gitText(checkout, ['rev-parse', '--absolute-git-dir']).trim(), 'baton-session');
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  if (create) mkdirSync(dir, { recursive: true, mode: 0o700 });
   return dir;
 }
 
@@ -465,6 +470,16 @@ function socketPath(dir: string, claimId: number): string {
 function states(dir: string): { file: string; st: ClaimState }[] {
   return readdirSync(dir).filter((n) => /^claim-\d+\.json$/.test(n)).sort()
     .map((n) => ({ file: join(dir, n), st: JSON.parse(readFileSync(join(dir, n), 'utf8')) as ClaimState }));
+}
+
+function ticketHolders(checkout: string, ticket: string) {
+  const dir = stateDir(checkout, false);
+  return (existsSync(dir) ? states(dir) : []).filter(({ st }) => st.status === 'active'
+    && (ticket.includes(':') ? st.ticket_id === ticket : st.ticket_id.slice(st.ticket_id.indexOf(':') + 1) === ticket));
+}
+
+export function hasTicketHolder(checkout: string, ticket: string): boolean {
+  return ticketHolders(checkout, ticket).length > 0;
 }
 
 function writeState(file: string, st: ClaimState): void {

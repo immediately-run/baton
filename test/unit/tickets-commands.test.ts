@@ -17,6 +17,7 @@ import { checkTickets } from '../../src/defaults/tickets-check';
 import { accepts, readTicketSettings } from '../../src/defaults/tickets-config';
 import { PAGE_NAME, ticketsPage } from '../../src/defaults/tickets-page';
 import { courseStart, ticketCommitMessage } from '../../src/defaults/tickets';
+import { readTicketPosition } from '../../src/defaults/tickets-baton';
 import { unnamedEntries } from '../../scripts/check-spec.mjs';
 import { appendStatus, entryIds, filingDate, firstCommit, firstCommits, historyEntries, missingSections, rereadNote, rereads, ruleIds, rulesConfig, sectionGaps, sectionsDate, staleRules } from '../../src/defaults/tickets-rules';
 import { parseFrontmatter } from '../../src/defaults/tickets-markdown';
@@ -886,10 +887,10 @@ describe('baton tickets check --claimable asks Baton first (B-129, B-326, S-BTN-
       expect(r).toMatchObject({ code: 0, err: '' });
       expect(r.out.split('\n')).toEqual([
         'B-91: Baton holds it at pr-open, review ready — you are taking it over, not starting it',
-        `  PR: ${PR109} — Baton's record holds it and the file does not: dibber set B-91 --pr ${PR109}`,
+        `  PR: ${PR109}`,
         '  branch: claude/B-91-seed-owner-keys — continue on it, never `checkout -b` a new one',
         '  hand-off: released:requested 2026-10-27T09:15:00.000Z — read it: git log -1 tickets/B-91.mdx',
-        'B-91: claimable — claim it with: dibber claim B-91',
+        'B-91: ready in Baton; take the leg through a Baton runner or, if the leg allows sessions, `baton ticket claim B-91` with your own key',
         '',
       ]);
       expect(baton.asked.map((x) => x.replace(/\?.*$/, ''))).toEqual([
@@ -949,10 +950,10 @@ describe('baton tickets check --claimable asks Baton first (B-129, B-326, S-BTN-
 
   it('a ticket at its start station with no holder is a fresh claim, and the branch-holder query is not asked', async () => {
     const f = namedRepo({ existing: { 'tickets/B-5.mdx': ticket('B-5') } });
-    const baton = await fakeBaton({ ready: [], holders: [], history: [], resume: null });
+    const baton = await fakeBaton({ ready: [{ local_id: 'B-5', station: 'filed', leg: 'implement' }], holders: [], history: [], resume: null });
     try {
       const r = await runAsync(f.dir, 'check', 'B-5', '--claimable', '-i', keyFile, '--url', baton.url);
-      expect(r).toMatchObject({ code: 0, err: '', out: 'B-5: claimable — claim it with: dibber claim B-5\n' });
+      expect(r).toMatchObject({ code: 0, err: '', out: 'B-5: ready in Baton; take the leg through a Baton runner or, if the leg allows sessions, `baton ticket claim B-5` with your own key\n' });
       expect(baton.asked.filter((x) => x.includes('branch-holder'))).toEqual([]);
     } finally {
       baton.close();
@@ -979,25 +980,27 @@ describe('baton tickets check --claimable asks Baton first (B-129, B-326, S-BTN-
     expect(claimable(f.dir, 'B-5').code).toBe(0);
   }, 30_000);
 
-  it('a takeover overrides only a false available: the git lock, a parked or closed status and an undone dependency are not claimable', async () => {
+  it('only a standalone store gates on local workflow status or a local dependency; a served store still respects withdrawal', async () => {
     const baton = await fakeBaton(B91);
     try {
-      for (const status of ['in-progress', 'in-review']) {
+      for (const status of ['in-progress', 'in-review', 'deprioritized']) {
         const f = namedRepo({ existing: { 'tickets/B-91.mdx': b91File(status, [PR109]) } });
         const r = await runAsync(f.dir, 'check', 'B-91', '--claimable', '-i', keyFile, '--url', baton.url);
-        expect(r.code).toBe(1);
-        expect(r.out).toBe(`B-91: not claimable — B-91 is ${status} in git — a git-lock holder may hold it; Baton's position (pr-open) overrides only a false available, never the git lock\n`);
+        expect(r.code).toBe(0);
+        expect(r.out).toContain('baton ticket claim B-91');
+        expect(claimable(f.dir, 'B-91')).toMatchObject({ code: 1, out: expect.stringContaining(`is ${status}, not available`) });
       }
-      for (const status of ['deferred', 'deprioritized', 'superseded']) {
+      for (const status of ['deferred', 'superseded']) {
         const f = namedRepo({ existing: { 'tickets/B-91.mdx': b91File(status, [PR109]) } });
         const r = await runAsync(f.dir, 'check', 'B-91', '--claimable', '-i', keyFile, '--url', baton.url);
-        expect(r.code).toBe(1);
-        expect(r.out).toMatch(/^B-91: not claimable — B-91 is [a-z-]+ in git — parked or closed; Baton's position \(pr-open\) overrides only a false available\n$/);
+        expect(r).toMatchObject({ code: 1, out: 'B-91: not claimable — B-91 is withdrawn in the store\n' });
+        expect(claimable(f.dir, 'B-91').code).toBe(1);
       }
       const depends = b91File('available', []).replace('**Depends on:** none.', '**Depends on:** B-1.').replace('depends_on: []', 'depends_on:\n  - B-1');
       const f = namedRepo({ existing: { 'tickets/B-1.mdx': ticket('B-1'), 'tickets/B-91.mdx': depends } });
       const r = await runAsync(f.dir, 'check', 'B-91', '--claimable', '-i', keyFile, '--url', baton.url);
-      expect(r).toMatchObject({ code: 1, out: 'B-91: not claimable — B-91 depends on B-1, not done yet\n' });
+      expect(r).toMatchObject({ code: 0, out: expect.stringContaining('baton ticket claim B-91') });
+      expect(claimable(f.dir, 'B-91')).toMatchObject({ code: 1, out: 'B-91: not claimable — B-91 depends on B-1, not done yet\n' });
     } finally {
       baton.close();
     }
@@ -1008,7 +1011,7 @@ describe('baton tickets check --claimable asks Baton first (B-129, B-326, S-BTN-
     const baton = await fakeBaton({ ...B91, ready: [{ id: 'baton:B-91', local_id: 'B-91', station: 'filed', leg: 'implement' }] });
     try {
       const r = await runAsync(f.dir, 'check', 'B-91', '--claimable', '-i', keyFile, '--url', baton.url);
-      expect(r).toMatchObject({ code: 0, err: '', out: 'B-91: claimable — claim it with: dibber claim B-91\n' });
+      expect(r).toMatchObject({ code: 0, err: '', out: 'B-91: ready in Baton; take the leg through a Baton runner or, if the leg allows sessions, `baton ticket claim B-91` with your own key\n' });
     } finally {
       baton.close();
     }
@@ -1017,18 +1020,20 @@ describe('baton tickets check --claimable asks Baton first (B-129, B-326, S-BTN-
   it('with no local course file the start is the standard course\'s: a ticket whose newest reached row is the start is a fresh claim, one past it a takeover', async () => {
     const f = namedRepo({ courseFile: false, existing: { 'tickets/B-91.mdx': b91File('available', []), 'tickets/B-92.mdx': ticket('B-92') } });
     expect(existsSync(join(f.dir, '.baton', 'courses', 'create-pr', 'course.json'))).toBe(false);
+    const position = (url: string, ticket: string) => readTicketPosition({ url, keyFile, repository: 'baton', ticket, forgePath: null, start: courseStart(f.dir, ticket) });
     const back = await fakeBaton({ ...B91, ready: [], history: [{ id: 4, kind: 'git-moved', reached: 'filed', next_leg: 'implement' }, ...B91.history] });
     try {
+      await expect(position(back.url, 'B-91')).resolves.toMatchObject({ station: 'filed', pastStart: false });
       const r = await runAsync(f.dir, 'check', 'B-91', '--claimable', '-i', keyFile, '--url', back.url);
-      expect(r).toMatchObject({ code: 0, err: '', out: 'B-91: claimable — claim it with: dibber claim B-91\n' });
+      expect(r).toMatchObject({ code: 1, err: '', out: "B-91: not claimable — B-91 is not ready in Baton's record\n" });
     } finally {
       back.close();
     }
     const past = await fakeBaton({ ...B91, ready: [] });
     try {
+      await expect(position(past.url, 'B-92')).resolves.toMatchObject({ station: 'reviewed', pastStart: true });
       const r = await runAsync(f.dir, 'check', 'B-92', '--claimable', '-i', keyFile, '--url', past.url);
-      expect(r.code).toBe(0);
-      expect(r.out).toContain('B-92: Baton holds it at reviewed — you are taking it over, not starting it');
+      expect(r).toMatchObject({ code: 1, err: '', out: "B-92: not claimable — B-92 is not ready in Baton's record\n" });
     } finally {
       past.close();
     }

@@ -1,0 +1,14 @@
+---
+title: B-178 review round 2
+description: Arena identity for the claim guard and explicit URL handling in readiness checks.
+---
+
+[PR #947, round 2](https://github.com/immediately-run/baton/pull/947#pullrequestreview-6372114775)
+reviewed head `6056da8821a72d772192e0c85d0603ddd5281aaa`. Verdict: changes.
+
+- [Registered arena identity](https://github.com/immediately-run/baton/pull/947#discussion_r4946597714):
+  fixed. Claim checks the checkout against Baton's registered config repository before the rules guard.
+  S-BTN-189 covers a custom arena ID in both spellings and still refuses a sibling arena's same-number ticket.
+- [Explicit URL in readiness](https://github.com/immediately-run/baton/pull/947#discussion_r4946597728):
+  fixed. Claim and readiness share the served-store decision, and S-BTN-189 verifies that an offline
+  check with an explicit URL does not recommend the git lock.

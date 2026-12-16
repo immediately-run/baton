@@ -63,6 +63,11 @@ class TicketCommands extends GitRepo {
       return null;
     }
   }
+
+  useRegisteredRemote(root: string, remote: string): void {
+    git(root, 'remote', 'set-url', 'origin', remote);
+    git(root, 'config', `url.${this.bare}.insteadOf`, remote);
+  }
 }
 
 describe('S-BTN-189 the ticket commands', () => {
@@ -80,6 +85,16 @@ describe('S-BTN-189 the ticket commands', () => {
       expect(repo.at('tickets/B-1.mdx')).toContain(`status: ${status}`);
       before = git(repo.bare, 'rev-parse', 'main');
     }
+  }, 60_000);
+
+  it('explicit --url selects the served-store diagnostic even with --offline', () => {
+    const repo = new TicketCommands();
+    repo.write('tickets/B-1.mdx', '---\nid: B-1\ntitle: First\nstatus: available\n---\n\nProse.\n');
+    repo.publish({ baton_url: undefined });
+    const diagnostic = repo.tickets('check', 'B-1', '--claimable', '--url', 'http://127.0.0.1:1', '--offline');
+    expect(diagnostic.status).toBe(1);
+    expect(diagnostic.stdout).toContain("B-1 is not ready in Baton's record");
+    expect(diagnostic.stdout).not.toContain('dibber claim');
   }, 60_000);
 
   it.each(['BATON_URL', 'coordinator.next'])('%s configures Baton even without a key or status coordinator', (source) => {
@@ -125,21 +140,26 @@ describe('S-BTN-189 the ticket commands', () => {
     // Deliberately stale workflow status: the file cannot decide who holds the ticket.
     repo.write('tickets/B-1.mdx', '---\nid: B-1\ntitle: First\nstatus: in-review\n---\n\nProse.\n');
     repo.write('.baton/courses/roadmap-pr/course.json', JSON.stringify(graph));
-    repo.publish({ baton_url: ORIGIN, repos: { docs: repo.bare }, courses: [{ id: 'roadmap-pr', version: 3 }] });
+    repo.publish({ baton_url: ORIGIN, courses: [{ id: 'roadmap-pr', version: 3 }] });
     const before = git(repo.bare, 'rev-parse', 'main');
     const board = new Git();
     board.registry = [course(3, 3, { course: graph })];
     board.add('B-1');
     expect((await syncCall('/v1/sync/board', board.body(before, null))).status).toBe(200);
+    // The registration's ID is `docs`, not the config repository's basename `project`.
+    const remote = 'https://github.com/acme/project.git';
+    await rows('UPDATE repositories SET github = ?, remote = ?, web_base = ? WHERE id = ?', 'acme/project', remote, 'https://github.com/acme/project', 'docs');
     const other = tmp('baton-189-other-');
     git(other, 'clone', '-q', repo.bare, '.');
+    repo.useRegisteredRemote(repo.dir, remote);
+    repo.useRegisteredRemote(other, 'git@github.com:acme/project.git');
     const errors: string[] = [];
     const session = {
       env: {}, now: () => time, cli: 'baton', out: () => {}, err: (l: string) => errors.push(l),
       fetch: ((url: string | URL | Request, init?: RequestInit) => hostCall(new Request(url, init))) as typeof fetch,
     };
-    const claim = (root: string, key: string) => ticketsMain(['claim', 'docs:B-1', '-i', key, '--no-hold'], { root }, session);
-    const results = await Promise.all([claim(repo.dir, keys[0]), claim(other, keys[1])]);
+    const claim = (root: string, id: string, key: string) => ticketsMain(['claim', id, '-i', key, '--no-hold'], { root }, session);
+    const results = await Promise.all([claim(repo.dir, 'docs:B-1', keys[0]), claim(other, 'B-1', keys[1])]);
     expect([...results].sort()).toEqual([0, 1]);
     expect(errors.join(' ')).toContain('claimed');
     const winner = results[0] === 0 ? repo.dir : other;
@@ -148,7 +168,7 @@ describe('S-BTN-189 the ticket commands', () => {
     const holder = await startHolder({ ...session, cwd: winner, dev: false }, state);
     try {
       const pr = 'https://github.com/acme/docs/pull/42';
-      await expect(ticketsMain(['set', 'docs:B-1', 'in-review', '--next', 'review', '--pr', pr], { root: winner }, session)).resolves.toBe(0);
+      await expect(ticketsMain(['set', 'B-1', 'in-review', '--next', 'review', '--pr', pr], { root: winner }, session)).resolves.toBe(0);
       expect((await rows('SELECT station, status FROM claims'))).toEqual([{ station: 'in-review', status: 'active' }]);
       await expect(ticketsMain(['done', 'docs:B-1', '--reached', 'merged', '--pr', pr], { root: winner }, session)).resolves.toBe(0);
       expect((await rows('SELECT status, end_reason, ended_at_sha FROM claims'))).toEqual([{ status: 'completed', end_reason: 'done', ended_at_sha: pr }]);
@@ -193,7 +213,7 @@ describe('S-BTN-189 the ticket commands', () => {
     expect(out.stdout).toMatch(/(^|\n)baton tickets check: \d+ ticket\(s\), ✓ no findings\n$/);
   }, 60_000);
 
-  it('check --claimable refuses a ticket citing a rule amended since it was filed, until a rules re-read note names it', () => {
+  it('the rules guard reads the matching arena only and refuses an amended rule until re-read', async () => {
     const repo = new TicketCommands();
     // The scaffold and a ticket citing R-BTN-50, dated 2026-10-29; then a history entry of
     // 2026-11-01 naming R-BTN-50.
@@ -217,13 +237,26 @@ describe('S-BTN-189 the ticket commands', () => {
     expect(refused.status).toBe(1);
     expect(refused.stdout).toContain('B-1: not claimable — B-1 cites rules that spec/BATON_SPEC_HISTORY.md amended after the ticket answered for them (filed 2026-10-29, or a later rules re-read note naming the rule):\n  R-BTN-50 — 2026-11-01 — R-BTN-50: the ruling on prs\n');
     expect(refused.stdout).toContain('dibber set B-1 --note "rules re-read: R-BTN-50"');
-    const otherArena = repo.tickets('claim', 'sibling:B-1');
-    expect(otherArena.status).toBe(2);
-    expect(otherArena.stderr).toContain('sibling:B-1: this checkout serves arena docs');
-    expect(otherArena.stderr).not.toContain('rules re-read');
-    const claim = repo.tickets('claim', 'docs:B-1');
-    expect(claim.status).toBe(2);
-    expect(claim.stderr).toContain('rules re-read: R-BTN-50');
+    const remote = 'https://forge.example/acme/project.git';
+    repo.useRegisteredRemote(repo.dir, remote);
+    const key = join(tmp('baton-189-key-'), 'key');
+    writeFileSync(key, (await makeApiKey('owner')).key);
+    const requests: string[] = [];
+    const claim = (id: string) => ticketsMain(['claim', id, '-i', key, '--url', 'https://test.example', '--no-hold'], { root: repo.dir }, {
+      env: {}, err: () => {},
+      fetch: async (url, init) => {
+        const request = new Request(url, init);
+        requests.push(`${request.method} ${request.url}`);
+        if (request.method === 'POST') return Response.json({ code: 'not-eligible' }, { status: 409 });
+        return Response.json({ repositories: [
+          { id: 'docs', remote, default_branch: 'main' },
+          { id: 'sibling', forge: 'gitea', github: 'acme/project', web_base: 'https://other.example/acme/project', default_branch: 'main' },
+        ] });
+      },
+    });
+    await expect(claim('sibling:B-1')).rejects.toThrow('this checkout does not match the registered config repository');
+    await expect(claim('docs:B-1')).rejects.toThrow('rules re-read: R-BTN-50');
+    expect(requests).toEqual(Array(2).fill('GET https://test.example/v1/repositories'));
     const offline = repo.tickets('claim', 'docs:B-1', '--offline');
     expect(offline.status).toBe(2);
     expect(offline.stderr).toContain('--offline cannot take or move a Baton lease (R-BTN-193)');
@@ -236,8 +269,7 @@ describe('S-BTN-189 the ticket commands', () => {
     const claimable = repo.tickets('check', 'B-1', '--claimable', '--offline');
     expect(claimable.status).toBe(1);
     expect(claimable.stdout).toContain("B-1 is not ready in Baton's record");
-    const afterReread = repo.tickets('claim', 'docs:B-1');
-    expect(afterReread.status).toBe(2);
-    expect(afterReread.stderr).toContain('-i KEY: your own key');
+    await expect(claim('docs:B-1')).resolves.toBe(1);
+    expect(requests.slice(2)).toEqual(['GET https://test.example/v1/repositories', 'POST https://test.example/v1/session/claims']);
   }, 120_000);
 });
