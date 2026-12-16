@@ -609,6 +609,11 @@ function noPushPlacement(path: Step[], pr: PrFact, markers: GateMarker[], journa
   const rounds = path.filter((step) => isReviewRound(step.leg)).length;
   const ownerQuestion = input.reviews.questions.get(reviewRun.evidence);
   if (ownerQuestion) {
+    // The person answer is an arrival in Baton's recorded path, not a legacy decision answer.
+    // Only the decide immediately after this review can answer its question.
+    const reviewStep = path.findLastIndex((step) => isReviewRound(step.leg));
+    const answerStep = path[reviewStep + 1];
+    if (reviewStep >= 0 && answerStep?.leg === 'decide' && answerStep.reached === 'reviewed') return;
     const decision = reviewQuestionDecision(rounds, ownerQuestion, pr.url ?? null);
     if (!decision.options?.some((o) => o.id === input.answers.get(decision.id))) {
       return { ...at('fixed', path, []), decisions: [decision] };
@@ -938,7 +943,7 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     let questionPlacement: PostedStation | undefined;
     if (bounds.gate && recorded?.station === 'reviewed' && recorded.path?.at(-1)?.leg === 'review' && question) {
       // The person leg owns this question. Do not also post the legacy decision for fix.
-      if (recorded.next_leg === 'decide' && graph.legs?.decide && !mine.some((f) => f.state === 'merged')) {
+      if (recorded.next_leg === 'decide' && graph.legs?.decide && (open.length > 0 || mine.length === 0)) {
         stations[t.id] = at('reviewed', recorded.path, [{ leg: 'decide', state: 'ready', waiting_on: null }]);
         continue;
       }
