@@ -149,7 +149,7 @@ describe('S-BTN-156 a board posted by a sync key', () => {
       throw new Error('unexpected forge read');
     });
     vi.stubEnv('GITHUB_TOKEN', 'fixture');
-    vi.stubGlobals('fetch', forge);
+    vi.stubGlobal('fetch', forge);
     try {
       expect(await sync()).toBe(0);
       expect(await roster()).toEqual([{ members: '["42"]', at: T0 }]);
