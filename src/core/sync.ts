@@ -7,7 +7,7 @@ import { DEFAULT_COURSE, matchesPreTierDropHash, resolveParents, rowFor, rowForT
 import { BatonError } from './http';
 import type { CourseRefusal } from './courses';
 import { nonScheduling, schedulingVersion } from './stateVersion';
-import { checkConfirmations } from './validate';
+import { checkConfirmations, type OutsideNeed } from './validate';
 import { checkCrossBoardCycle, checkCrossRepository } from './dependencies';
 import { arenaCapabilityTypes } from './executorCaps';
 import { qualify, type Repository } from './registry';
@@ -117,15 +117,26 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
     core.store.exec('UPDATE board_snapshots SET posted_by = ? WHERE repository_id = ? AND sha = ? AND posted_by IS NOT ?', issuer, r, p.sha, issuer);
     event(core, r, 'snapshot-accepted', { sha: p.sha, posted_by: issuer, refresh: true }, at);
   };
-  if (p.tickets?.some((t) => t.outside_needs?.some((need) => need.kind === 'release' && need.text.startsWith('repo:')))) {
-    await observeRepoReleases(p.tickets, new Set(p.closed?.map((t) => t.id)),
+  const closed = new Set(p.closed?.map((t) => t.id));
+  const legRepoReleases = normative && p.read_sha === p.sha ? core.sql<{ id: string; text: string }>(`
+    SELECT t.local_id AS id, n.value ->> '$.text' AS text FROM tickets t, json_each(t.outside_needs) n
+    WHERE t.repository_id = ? AND t.leg_needs_from != '{}' AND n.value ->> '$.kind' = 'release'
+    AND n.value ->> '$.met' = 0 AND n.value ->> '$.text' LIKE 'repo:%'
+    AND t.leg_needs_from -> ('$."' || (CAST(n.key AS INTEGER) + 1) || '"') IS NOT NULL`, r) : [];
+  const retain = legRepoReleases.length ? new Set(p.tickets!.filter((t) => t.outside_needs === undefined).map((t) => t.id)) : null;
+  const legReleaseReads = legRepoReleases.filter(({ id }) => retain?.has(id)).map(({ id, text }) => ({
+    id, outside_needs: [{ kind: 'release' as const, text, met: false }],
+  }));
+  if (legReleaseReads.length || p.tickets?.some((t) => t.outside_needs?.some((need) => need.kind === 'release' && need.text.startsWith('repo:')))) {
+    await observeRepoReleases([...(p.tickets ?? []), ...legReleaseReads], closed,
       (target) => releaseTarget((q, ...args) => core.sql(q, ...args), r, target), core.readRelease, core.outside);
     if (!core.observations.newest(r, n)) throw new BatonError('stale-observation', `a newer reading than ${n} was accepted while observing releases; take a new number and retry (R-BTN-62)`);
   }
+  const metLegReleases = [...new Set([...(p.met_leg_releases ?? []), ...legReleaseReads.flatMap(({ outside_needs: [need] }) => need.met ? [need.text] : [])])].sort();
   // B-287: hash the validated reading, not its observation number. A tracker can change at
   // the same Git head. The scheduling version also invalidates this shortcut after any
   // server-side matching/position change. No incoming digest is trusted.
-  const { observation: _observation, sync_features: _features, ...snapshotInputs } = p;
+  const { observation: _observation, sync_features: _features, ...snapshotInputs } = { ...p, met_leg_releases: metLegReleases.length ? metLegReleases : undefined };
   const fingerprint = sha256HexSync(JSON.stringify(p.source?.kind === 'custom' && _features?.includes(SYNC_UNRANKED)
     ? { ...snapshotInputs, reportUnranked: true } : snapshotInputs));
   const remember = () => core.store.exec(`INSERT INTO sync_fingerprints (repository_id, digest, scheduling_v)
@@ -216,7 +227,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
         requireCoursesInForce(core, r, refreshed.map(({ row }) => row.course_id));
         checkPrerequisiteLegs(core, r, p);
         if (workAuthority) settleClosingWrites(core, r, p);
-        wrote = materialize(core, r, refreshed, p.sha, at, new Set((p.closed ?? []).map((c) => c.id)));
+        wrote = materialize(core, r, refreshed, p.sha, at, closed, metLegReleases);
         // A live ticket is not closed (stations.ts, R-BTN-12): a refresh that re-adds a
         // withdrawn ticket clears its closure row, as a new head does (round 1, finding 4) —
         // withdraw-and-reopen with no commit is the tracker flow this ticket builds for.
@@ -265,7 +276,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
     if (normative && workAuthority) settleClosingWrites(core, r, p);
     // The repository's own tickets, keyed by their local ids (R-BTN-47) — upserts by
     // `row_hash`, drops by what the post no longer names, renumberings by `key` (B-183).
-    const wrote = materialize(core, r, rows, p.sha, at, new Set((p.closed ?? []).map((c) => c.id)));
+    const wrote = materialize(core, r, rows, p.sha, at, closed, normative ? metLegReleases : undefined);
     changed.upserted = wrote.upserted.length;
     changed.deleted = wrote.deleted;
     if (wrote.renumbered.length) changed.renumbered = wrote.renumbered;
@@ -409,12 +420,12 @@ export async function rowsFor(p: BoardPayload): Promise<{ row: TicketRow; hash: 
  *  the old one's hold and backoff, and an event says the move. Returns what it wrote, beside
  *  the parents of the tickets it dropped that the post reports closing (`stations.apply` keeps
  *  the relation past the close, R-BTN-86). */
-function materialize(core: Pick<BatonCore, 'store' | 'sql' | 'claims' | 'history' | 'stations' | 'blocks' | 'queues'>, r: string, rows: { row: TicketRow; hash: string }[], sha: string, at: number, closing: ReadonlySet<string> = new Set()): { upserted: string[]; deleted: number; renumbered: { from: string; to: string; key: string }[]; closingPositions: Map<string, ClosingPosition> } {
-  const upserted: string[] = [];
+function materialize(core: Pick<BatonCore, 'store' | 'sql' | 'claims' | 'history' | 'stations' | 'blocks' | 'queues' | 'conditions'>, r: string, rows: { row: TicketRow; hash: string }[], sha: string, at: number, closing: ReadonlySet<string>, metLegReleases?: string[]): { upserted: string[]; deleted: number; renumbered: { from: string; to: string; key: string }[]; closingPositions: Map<string, ClosingPosition> } {
+  const upserted = new Set<string>();
   const renumbered: { from: string; to: string; key: string }[] = [];
   const closingPositions = new Map<string, ClosingPosition>();
-  const have = new Map(core.sql<{ local_id: string; row_hash: string; key: string | null; path: string; parent: string | null; course_id: string; baton_owned: number | null }>(
-    `SELECT t.local_id, t.row_hash, t.key, t.path, t.parent, t.course_id, c.baton_owned FROM tickets t
+  const have = new Map(core.sql<{ local_id: string; row_hash: string; key: string | null; path: string; parent: string | null; course_id: string; baton_owned: number | null; leg_needs: number }>(
+    `SELECT t.local_id, t.row_hash, t.key, t.path, t.parent, t.course_id, c.baton_owned, t.leg_needs_from != '{}' AS leg_needs FROM tickets t
      LEFT JOIN closed_tickets c ON c.ticket_id = t.id WHERE t.repository_id = ?`, r).map((x) => [x.local_id, x]));
   // R-BTN-86 (§4.6): each posted parent becomes a stored qualified id — or none, logged
   // `parent-invalid` — judged here, inside the transaction, against the board it holds: this
@@ -448,7 +459,9 @@ function materialize(core: Pick<BatonCore, 'store' | 'sql' | 'claims' | 'history
     have.delete(row.id);
     const parent = parents.parentOf.get(row.id)?.qualified ?? null;
     const id = qualify(r, row.id);
-    if (before?.row_hash === hash) {
+    const replaceNeeds = !!before?.leg_needs && row.outside_needs !== undefined;
+    const retainNeeds = !!before?.leg_needs && !replaceNeeds;
+    if (before?.row_hash === hash && !replaceNeeds) {
       // The row is unchanged as posted; its stored parent may still move — the same raw value
       // resolves differently against a board that changed around it (an orphan's parent
       // posted, a cycle closed by other tickets).
@@ -457,7 +470,7 @@ function materialize(core: Pick<BatonCore, 'store' | 'sql' | 'claims' | 'history
     }
     // B-322 / S-BTN-220: an unchanged posted row only needs its hash upgraded and its
     // derived parent refreshed. Neither is a new source edit or changes attribution.
-    if (before && matchesPreTierDropHash(before.row_hash, row)) {
+    if (before && !replaceNeeds && matchesPreTierDropHash(before.row_hash, row)) {
       core.store.exec('UPDATE tickets SET row_hash = ?, parent = ? WHERE id = ?', hash, parent, id);
       continue;
     }
@@ -472,16 +485,19 @@ function materialize(core: Pick<BatonCore, 'store' | 'sql' | 'claims' | 'history
          ord = excluded.ord, rank = excluded.rank, snapshot_sha = excluded.snapshot_sha, row_hash = excluded.row_hash,
          since = excluded.since, holder = excluded.holder, course_id = excluded.course_id,
          expedite = excluded.expedite, display = excluded.display, version = excluded.version, key = excluded.key, brief = excluded.brief,
-         parent = excluded.parent, course_fields_json = excluded.course_fields_json, depends_at = excluded.depends_at, outside_needs = excluded.outside_needs`,
+         parent = excluded.parent, course_fields_json = excluded.course_fields_json, depends_at = excluded.depends_at,
+         outside_needs = CASE WHEN ? THEN tickets.outside_needs ELSE excluded.outside_needs END,
+         leg_needs_from = CASE WHEN ? THEN '{}' ELSE tickets.leg_needs_from END`,
       id, r, row.id, row.path, row.title, row.project, row.status, row.node, row.queue, row.tags,
       row.requires_clause, row.operator_only, row.depends_on, row.blocked_by, row.repos, row.ord, row.rank, sha, hash, row.since, row.holder, row.course_id,
-      row.expedite, row.display, row.version, row.key, row.brief ?? null, parent, row.course_fields ?? null, row.depends_at ?? '[]', row.outside_needs ?? '[]');
-    if (before) core.store.exec(`DELETE FROM person_needs_met AS m WHERE m.ticket_id = ? AND NOT EXISTS (
+      row.expedite, row.display, row.version, row.key, row.brief ?? null, parent, row.course_fields ?? null, row.depends_at ?? '[]', row.outside_needs ?? '[]', +retainNeeds, +replaceNeeds);
+    if (replaceNeeds) core.conditions.closePersonNeeds(id);
+    if (before && !retainNeeds) core.store.exec(`DELETE FROM person_needs_met AS m WHERE m.ticket_id = ? AND NOT EXISTS (
       SELECT 1 FROM json_each(?) n WHERE CAST(n.key AS INTEGER) + 1 = m.idx
         AND json_extract(n.value, '$.kind') = 'person' AND json_extract(n.value, '$.text') = m.text)`, id, row.outside_needs ?? '[]');
     core.store.exec('DELETE FROM ticket_requires WHERE ticket_id = ?', id);
     for (const name of row.requires) core.store.exec('INSERT INTO ticket_requires (ticket_id, name) VALUES (?, ?)', id, name);
-    upserted.push(id);
+    upserted.add(id);
     if (!wasHeld.has(row.id)) newTickets++;
     // R-BTN-86: a child first appearing on the board — its `spawned` history row on the parent
     // it names, when the board knows that parent (an orphan's is held for the parent that may
@@ -518,6 +534,7 @@ function materialize(core: Pick<BatonCore, 'store' | 'sql' | 'claims' | 'history
       renumbered.push({ from: gone, to, key });
     }
     core.blocks.forget(id);
+    if (had.leg_needs) core.conditions.closePersonNeeds(id);
     core.store.exec('DELETE FROM ticket_requires WHERE ticket_id = ?', id);
     // Keep the course identity for graph renames while the ticket is off the board.
     core.store.exec('UPDATE ticket_stations SET detached_course_id = ? WHERE ticket_id = ? AND detached_course_id IS NOT ?', had.course_id, id, had.course_id);
@@ -528,7 +545,19 @@ function materialize(core: Pick<BatonCore, 'store' | 'sql' | 'claims' | 'history
   // R3-1258: the maintained tickets count (R-BTN-87's figure) moves with what this post wrote
   // and dropped — never COUNTed, a growing table being what B-236 refuses to scan.
   if (newTickets || deleted) adjustCounts(core.store, { tickets: newTickets - deleted });
-  return { upserted, deleted, renumbered, closingPositions };
+  // Apply registry facts after source replacement, and only to retained leg entries.
+  if (metLegReleases?.length) {
+    const matches = `n.value ->> '$.kind' = 'release' AND n.value ->> '$.met' = 0
+      AND n.value ->> '$.text' IN (SELECT value FROM json_each(?))
+      AND t.leg_needs_from -> ('$."' || (CAST(n.key AS INTEGER) + 1) || '"') IS NOT NULL`;
+    const releases = JSON.stringify(metLegReleases);
+    for (const { id } of core.sql<{ id: string }>(`UPDATE tickets AS t SET outside_needs = (
+      SELECT json_group_array(json(CASE WHEN ${matches} THEN json_set(n.value, '$.met', json('true')) ELSE n.value END))
+      FROM json_each(t.outside_needs) n)
+      WHERE t.repository_id = ? AND t.leg_needs_from != '{}'
+      AND EXISTS (SELECT 1 FROM json_each(t.outside_needs) n WHERE ${matches}) RETURNING id`, releases, r, releases)) upserted.add(id);
+  }
+  return { upserted: [...upserted], deleted, renumbered, closingPositions };
 }
 
 /** B-183 (§4.4, R-BTN-184): a `custom` source that reads only as it is now has no ticket file
@@ -593,8 +622,21 @@ function rememberClosureMode(core: Pick<BatonCore, 'store'>, repo: string, p: Bo
 /** B-183 (§4.3): each live ticket's last accepted version, keyed by local id, for the
  *  observation's answer — Baton's own record, returned to the posting credential only, as
  *  `positions` is. A ticket posted with no version holds `''`. */
-export function ticketVersions(core: Pick<BatonCore, 'sql'>, r: string): Record<string, string> {
-  return Object.fromEntries(core.sql<{ local_id: string; version: string }>('SELECT local_id, version FROM tickets WHERE repository_id = ?', r).map((t) => [t.local_id, t.version]));
+export function ticketObservation(core: Pick<BatonCore, 'sql'>, r: string) {
+  // The sync already reads every live ticket's version. Reuse that pass for pending releases.
+  const pending = new Set<string>();
+  const versions = Object.fromEntries(core.sql<{ local_id: string; version: string; leg_needs_from: string; needs: string | null }>(
+    `SELECT local_id, version, leg_needs_from, CASE WHEN leg_needs_from != '{}' THEN outside_needs END AS needs
+     FROM tickets WHERE repository_id = ?`, r).map((t) => {
+    if (t.needs !== null) {
+      const from = JSON.parse(t.leg_needs_from) as Record<number, unknown>;
+      (JSON.parse(t.needs) as OutsideNeed[]).forEach((need, i) => {
+        if (need.kind === 'release' && !need.met && !need.text.startsWith('repo:') && Object.hasOwn(from, i + 1)) pending.add(need.text);
+      });
+    }
+    return [t.local_id, t.version];
+  }));
+  return { versions, ...(pending.size ? { leg_releases: [...pending].sort() } : {}) };
 }
 
 /** R-BTN-86 / R-BTN-85 (R3-1258): judge the children a `spawned` end reported, in the
