@@ -27,6 +27,7 @@ const resultFields = {
   reached: 'filed', next: null, bars: ['busy'], session: 'session', not_before: 123,
   outputs: [{ name: 'url', schema: 'std:url@1', value: { url: 'https://example.test' } }],
   suspend: true, end: 'done', detail: 'done', release: 'released:requested',
+  needs: [{ kind: 'person', text: 'Sign the form' }],
   conclusion: { cause: 'agent_concluded_idle', idle_ms: 10, quiet_signals: ['stdout'] }, finished_self_loop: true,
 } satisfies { [K in Field<LegResult>]: Value<LegResult, K> };
 
@@ -57,7 +58,7 @@ it('S-BTN-383: manifest result fields match the typed LegResult fields', () => {
 });
 
 it('S-BTN-383: manifest channel schemas match the typed request variants', () => {
-  expect(Object.values(PROTOCOL).filter((entry) => entry.kind === 'channel').map((entry) => entry.name).sort()).toEqual(keys(requests));
+  expect([...new Set(Object.values(PROTOCOL).filter((entry) => entry.kind === 'channel').map((entry) => entry.name))].sort()).toEqual(keys(requests));
   for (const request of Object.values(requests)) {
     const id = `channel:${request.op}@1`;
     expect(accepts(request, id)).toBe(true);
@@ -71,6 +72,18 @@ it('S-BTN-383: manifest channel schemas match the typed request variants', () =>
     { op: 'done', result: { reached, end: 'done', release: 'requested' } },
     { op: 'done', result: { reached, suspend: true, release: 'requested' } },
   ]) expect(accepts(request, 'channel:done@1'), JSON.stringify(request)).toBe(false);
+});
+
+it('S-BTN-383 and S-BTN-72: only the new channel entry carries a suspension with needs', () => {
+  const needs = resultFields.needs;
+  const result = { reached, next: 'implement', suspend: true, needs } as const;
+  const request = { op: 'done', result } satisfies ChannelRequest;
+  expect(accepts(request, 'channel:done@1')).toBe(false);
+  expect(accepts(request, 'channel:done@2')).toBe(true);
+  for (const baseline of doneVariants) expect(accepts(baseline, 'channel:done@2')).toBe(true);
+  expect(accepts({ ...request, result: { ...result, needs: [] } }, 'channel:done@2')).toBe(false);
+  expect(accepts({ op: 'done', result: { reached, end: 'done', needs } }, 'channel:done@2')).toBe(false);
+  expect(accepts([{ ...needs[0], met: true }], 'result:needs@1')).toBe(false);
 });
 
 it('S-BTN-383: known context entries are refused on paths without a producer unless the read has a fallback', () => {
