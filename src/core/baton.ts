@@ -248,6 +248,7 @@ export class BatonCore {
     // disposition (never the runner's word), a `suspend` url keeps only under R-BTN-92's link
     // bases (as a question's), and the Needs-you and list reads a delivery runner polls.
     this.conditions = new Conditions({ store, now: () => this.now(), graph: (repo, course) => this.stations.graph(repo, course), history: this.history,
+      grantedRuns: (ticket, leg) => this.claims.grantedRuns(ticket, leg),
       linkBases: (ticket) => this.blocks.linkBases(ticket), conditionBlocks: (ticket) => this.blocks.write([ticket], ['condition']) });
     this.noProgress = new NoProgress(store, this.conditions, (repo, course) => this.stations.graph(repo, course), () => this.now());
     this.queueHealth = new QueueHealth(store);
