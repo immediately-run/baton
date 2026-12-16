@@ -339,7 +339,7 @@ describe('baton repo init and baton tickets check: the generated page (B-112)', 
     // The check finds nothing on a clean repository.
     expect((await checkTickets(dir)).findings).toEqual([]);
     // An edited copy is a finding, one line and the count, exit 1.
-    writeFileSync(page, `${want.replace('dibber claim <id>', 'claim it by hand')}\n`);
+    writeFileSync(page, want.replace('baton ticket claim <id>', 'claim it by hand'));
     const r = run(dir, 'check', '--repo', dir);
     expect(r.code).toBe(1);
     expect(r.out.split('\n').filter(Boolean)).toEqual([
@@ -857,6 +857,20 @@ describe('baton tickets check --claimable asks Baton first (B-129, B-326, S-BTN-
     mkdirSync(dirname(keyFile), { recursive: true });
     key = `bak_${'0'.repeat(16)}_${'a'.repeat(64)}`;
     writeFileSync(keyFile, `${key}\n`);
+  });
+
+  it('a served store uses Baton readiness despite stale workflow status and never suggests a git lock', async () => {
+    const baton = await fakeBaton(B91);
+    try {
+      const f = namedRepo({ settings: { baton_url: baton.url }, existing: { 'tickets/B-91.mdx': b91File('in-review', []) } });
+      const before = f.head().sha;
+      const r = await runAsync(f.dir, 'check', 'B-91', '--claimable', '-i', keyFile);
+      expect(r).toMatchObject({ code: 0, err: '' });
+      expect(r.out).toContain('baton ticket claim B-91');
+      expect(r.out).toContain(PR109);
+      expect(r.out).not.toContain('dibber');
+      expect(f.head().sha).toBe(before);
+    } finally { baton.close(); }
   });
 
 

@@ -11,6 +11,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { initMain } from '../../src/defaults/cli';
+import { coordinatorNext } from '../../src/defaults/dibber';
 
 const ROOT = resolve(import.meta.dirname, '..', '..');
 const CLI = join(ROOT, 'cli', 'baton.mjs');
@@ -48,8 +49,11 @@ class TicketCommands extends GitRepo {
    *  harness's own Baton variables are scrubbed — a test's command reads the stand-in Baton its
    *  test names, or none, never the instance this suite happens to run under. */
   tickets(...argv: string[]): { status: number | null; stdout: string; stderr: string } {
+    return this.ticketsWithEnv({}, ...argv);
+  }
+  ticketsWithEnv(overrides: NodeJS.ProcessEnv, ...argv: string[]): { status: number | null; stdout: string; stderr: string } {
     const { BATON_KEY_FILE: _k, BATON_URL: _u, BATON_HOME: _h, BATON_DIBBER: _d, ...env } = process.env;
-    const out = spawnSync(process.execPath, [CLI, 'tickets', ...argv], { cwd: this.dir, encoding: 'utf8', env: { ...env, BATON_HOME: this.dir } });
+    const out = spawnSync(process.execPath, [CLI, 'tickets', ...argv], { cwd: this.dir, encoding: 'utf8', env: { ...env, BATON_HOME: this.dir, ...overrides } });
     return out;
   }
   at(file: string): string | null {
@@ -78,6 +82,26 @@ describe('S-BTN-189 the ticket commands', () => {
     }
   }, 60_000);
 
+  it.each(['BATON_URL', 'coordinator.next'])('%s configures Baton even without a key or status coordinator', (source) => {
+    const repo = new TicketCommands();
+    repo.write('tickets/B-1.mdx', '---\nid: B-1\ntitle: First\nstatus: available\n---\n\nProse.\n');
+    if (source === 'coordinator.next') repo.write('.dibber/config.json', JSON.stringify({ store: 'tickets', prefix: 'B', coordinator: { next: coordinatorNext('0.1.8') } }));
+    repo.publish({ baton_url: undefined, repos: { docs: repo.bare } });
+    const before = git(repo.bare, 'rev-parse', 'main');
+    const env = source === 'BATON_URL' ? { BATON_URL: 'http://127.0.0.1:1' } : {};
+    const claim = repo.ticketsWithEnv(env, 'claim', 'B-1');
+    expect(claim.status).toBe(2);
+    expect(claim.stderr).toContain('-i KEY: your own key');
+    expect(claim.stderr).not.toContain('legacy git lock');
+    for (const [verb, ...args] of [['set', 'in-review'], ['done', '--reached', 'merged']]) {
+      const move = repo.ticketsWithEnv(env, verb, 'B-1', ...args);
+      expect(move.status).toBe(2);
+      expect(move.stderr).toContain('does not have exactly one active session holder');
+      expect(move.stderr).not.toContain('legacy git lock');
+    }
+    expect(git(repo.bare, 'rev-parse', 'main')).toBe(before);
+  }, 60_000);
+
   it('Baton grants one session, refuses the other, and records the holder’s moves without a git push', async () => {
     const time = Date.parse('2026-12-08T12:00:00Z');
     await setClock(time);
@@ -101,7 +125,7 @@ describe('S-BTN-189 the ticket commands', () => {
     // Deliberately stale workflow status: the file cannot decide who holds the ticket.
     repo.write('tickets/B-1.mdx', '---\nid: B-1\ntitle: First\nstatus: in-review\n---\n\nProse.\n');
     repo.write('.baton/courses/roadmap-pr/course.json', JSON.stringify(graph));
-    repo.publish({ baton_url: ORIGIN, courses: [{ id: 'roadmap-pr', version: 3 }] });
+    repo.publish({ baton_url: ORIGIN, repos: { docs: repo.bare }, courses: [{ id: 'roadmap-pr', version: 3 }] });
     const before = git(repo.bare, 'rev-parse', 'main');
     const board = new Git();
     board.registry = [course(3, 3, { course: graph })];
@@ -145,10 +169,13 @@ describe('S-BTN-189 the ticket commands', () => {
     const page = join(repo.dir, 'tickets', 'HOW-TICKETS-WORK.md');
     const want = readFileSync(page, 'utf8');
     expect(want).toContain('# How tickets work');
+    expect(want).toContain('baton ticket claim <id> -i KEY');
+    expect(want).toContain('baton ticket done <id> --reached STATION');
+    expect(want).not.toContain('dibber claim <id>');
     // The check passes on the repository as init left it, and on this repository's own tickets.
     expect(repo.tickets('check', '--repo', repo.dir).status).toBe(0);
     // An edited copy is one finding, exit 1.
-    writeFileSync(page, want.replace('dibber claim <id>', 'claim by hand'));
+    writeFileSync(page, want.replace('baton ticket claim <id>', 'claim by hand'));
     const edited = repo.tickets('check', '--repo', repo.dir);
     expect(edited.status).toBe(1);
     expect(edited.stdout).toContain('tickets/HOW-TICKETS-WORK.md: differs from the "How tickets work" page this release generates');
@@ -176,7 +203,7 @@ describe('S-BTN-189 the ticket commands', () => {
     const dated = { GIT_COMMITTER_DATE: '2026-10-29T12:00:00Z', GIT_AUTHOR_DATE: '2026-10-29T12:00:00Z' };
     Object.assign(process.env, dated);
     try {
-      repo.publish();
+      repo.publish({ repos: { docs: repo.bare } });
     } finally {
       for (const k of Object.keys(dated)) delete process.env[k];
     }
@@ -190,6 +217,10 @@ describe('S-BTN-189 the ticket commands', () => {
     expect(refused.status).toBe(1);
     expect(refused.stdout).toContain('B-1: not claimable — B-1 cites rules that spec/BATON_SPEC_HISTORY.md amended after the ticket answered for them (filed 2026-10-29, or a later rules re-read note naming the rule):\n  R-BTN-50 — 2026-11-01 — R-BTN-50: the ruling on prs\n');
     expect(refused.stdout).toContain('dibber set B-1 --note "rules re-read: R-BTN-50"');
+    const otherArena = repo.tickets('claim', 'sibling:B-1');
+    expect(otherArena.status).toBe(2);
+    expect(otherArena.stderr).toContain('sibling:B-1: this checkout serves arena docs');
+    expect(otherArena.stderr).not.toContain('rules re-read');
     const claim = repo.tickets('claim', 'docs:B-1');
     expect(claim.status).toBe(2);
     expect(claim.stderr).toContain('rules re-read: R-BTN-50');
@@ -203,7 +234,10 @@ describe('S-BTN-189 the ticket commands', () => {
     git(repo.dir, 'commit', '-qam', 'B-1: rules re-read');
     git(repo.dir, 'push', '-q', 'origin', 'HEAD:main');
     const claimable = repo.tickets('check', 'B-1', '--claimable', '--offline');
-    expect(claimable.status).toBe(0);
-    expect(claimable.stdout).toContain('claim it with: dibber claim B-1');
+    expect(claimable.status).toBe(1);
+    expect(claimable.stdout).toContain("B-1 is not ready in Baton's record");
+    const afterReread = repo.tickets('claim', 'docs:B-1');
+    expect(afterReread.status).toBe(2);
+    expect(afterReread.stderr).toContain('-i KEY: your own key');
   }, 120_000);
 });

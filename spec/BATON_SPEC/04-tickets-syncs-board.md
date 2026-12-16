@@ -249,13 +249,13 @@ numbers.
     `done` or `superseded`; a qualified one read at the target arena's config repository's
     default branch, found through the `repos` setting); or its body cites a rule amended since it answered for
     it (the check's reading), naming each id until a `rules re-read` note names it. Claimable,
-    exit 0, it prints the claim to make (`dibber claim <id>`) and, for a ticket Baton holds past
+    exit 0, it prints the legacy claim to make (`dibber claim <id>`) and, for a ticket Baton holds past
     its start, the takeover: the station, the ready leg, every PR Baton's record holds (each one
     the file lacks with its `dibber set <id> --pr <url>`), and each branch to continue on. A read
     Baton does not answer exits 2, unless `--offline`, which judges git's word alone and says so.
-    In a store Baton coordinates, the check ignores live status and git's dependency state.
-    It requires Baton's ready leg, reports a withdrawal, and tells the caller to take the leg
-    through a Baton runner. `--offline` cannot judge readiness.
+    In a Baton-served store this is a diagnostic, not a prerequisite for claiming. It ignores
+    live status and git's dependency state, requires Baton's ready leg, and reports a withdrawal.
+    It directs the caller to the lease commands below or a runner. `--offline` cannot judge readiness.
   - **`baton tickets status --coordinator [<id>…] [-i KEY] [--url URL]`** reads the arena in force
     with the caller's own key and prints one JSON object with `tickets` keyed by requested local
     id. Each known entry has `state` (Baton's ticket state), `closed` (a boolean) and `reason`
@@ -267,7 +267,9 @@ numbers.
   - **The ticket commands.** A ticket is filed with `dibber new`, under the whole id Dibber's
     coordinator gives (R-BTN-199). `baton tickets new` refuses, naming `dibber new`.
     `baton ticket claim <id>` uses the person's session claim (R-BTN-372), checking the rules
-    re-read guard at the fetched default head before requesting the lease. The ticket file's
+    re-read guard at the arena's fetched default head before requesting the lease. A qualified id
+    for another arena is refused in this checkout, not checked against a same-number ticket here.
+    The ticket file's
     workflow status is not a claim gate. `baton ticket set <id> <station>` suspends at that
     station, or advances with `--next <leg>`; `baton ticket done <id> --reached <station>` ends
     at a course end. Both report through the named ticket's session holder and can carry a

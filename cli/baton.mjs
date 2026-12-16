@@ -137,14 +137,8 @@
 //   baton tickets new — retired (B-326): use dibber new
 //   baton ticket claim | set | done — session lease; legacy git lock only without Baton (B-178)
 //   baton tickets check <id> --claimable [-i KEY] [--url URL] [--offline]
-//                — what a claim must know first, writing nothing (B-129, B-326): Baton's board,
-//                history and branch-holder query, read with the key -i names (else
-//                BATON_KEY_FILE); past its course's start a false `available` is a takeover (the
-//                station, ready leg, PRs and branches printed), while the git lock and a parked or
-//                closed status are not claimable; another live claim, an undone dependency or a
-//                rule amended since the ticket answered for it (until a rules re-read note) is
-//                not claimable either. Exit 0 and `dibber claim <id>`, 1 and why not; an
-//                unanswered read exits 2 unless --offline
+//                — a read-only readiness diagnostic, not a prerequisite for a session claim;
+//                --offline can judge readiness only for a standalone store (B-178)
 //   baton tickets check [<id>] [--repo DIR] [--quiet]
 //                — check this repository's ticket source without posting it: ids, the board
 //                post's validation, depends_on targets and cycles, (with check.depends_line in
