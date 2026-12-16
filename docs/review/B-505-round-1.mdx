@@ -1,0 +1,14 @@
+---
+title: B-505 review round 1
+description: Host-routed git and forge findings and their disposition.
+---
+
+Reviewed [Baton #715](https://github.com/immediately-run/baton/pull/715) at `5264d3f1`
+([review](https://github.com/immediately-run/baton/pull/715#pullrequestreview-6213447050)).
+Verdict: changes requested.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: sibling dependency verification bypasses the git gate](https://github.com/immediately-run/baton/pull/715#discussion_r4819055533) | Builds the sibling URL with `gitRepoUrl`; S-BTN-387 covers both branch reads and the unchanged public repository identity. |
+| [Blocking: a green gate cannot promote a routed GitHub draft](https://github.com/immediately-run/baton/pull/715#discussion_r4819055537) | Answered on the thread. GitHub has no REST transition for a native draft. Its GraphQL mutation is outside B-517's sync-read exception. The stub still refuses instead of bypassing the gate; restoring this behavior requires a spec decision and a matching deployment-gate contract. |
+| [Blocking: routed checkouts refuse PR-backed reconciliation](https://github.com/immediately-run/baton/pull/715#discussion_r4819055543) | Uses the shared REST client on the configured base, with no `gh` fallback. S-BTN-387 exercises a mapped current-head review and rejects an unmapped PR, a stale review, and a reviewer without push permission. |

@@ -308,9 +308,7 @@ export interface Heartbeat {
   /** R-BTN-103: the repositories and `asks` this session delivers notices for, as a runner courier,
    *  and the entries refused as malformed. */
   couriers: { entries: { repository: string; asks: string[] }[]; refused: { repository: string; code: string }[] };
-  /** §12.8 (B-145, R-BTN-180): the protection checker's reports, one per repository; the core
-   *  checks the caller is each repository's checker and refuses the rest per entry. */
-  protection: { repository: string; matched: boolean; reading_hash: string }[];
+  legacy_protection: boolean;
   /** R-BTN-113 (B-234): the running leg's session link, as the runner holds it. Shape-checked
    *  here only as a bounded string; the heartbeat drops one that fails the link rule (https, no
    *  userinfo, an allowlisted host) and logs it, never refusing the beat. */
@@ -499,7 +497,7 @@ export function checkHeartbeat(body: unknown, transcriptRepos: string[]): Heartb
     test_harness: b.test_harness === true,
     fenced: checkFenced(b.fenced),
     couriers: checkCouriers(b.couriers),
-    protection: checkProtection(b.protection),
+    legacy_protection: Object.hasOwn(b, 'protection'),
     session_url,
     session_urls,
     session_joins,
@@ -763,7 +761,7 @@ export function checkOwnerStateStation(row: Record<string, unknown>, path: unkno
   }
 }
 /** §6.5: the `released:` reasons, exactly. */
-export const RELEASE_END_REASONS = ['blocked', 'stale-board', 'cannot-finish:transient', 'cannot-finish:capability', 'cannot-finish:spec', 'cannot-finish:blocked', 'cannot-finish:contract-output', 'cannot-finish:contract-input',
+export const RELEASE_END_REASONS = ['blocked', 'stale-board', 'off-branch', 'cannot-finish:transient', 'cannot-finish:capability', 'cannot-finish:spec', 'cannot-finish:blocked', 'cannot-finish:contract-output', 'cannot-finish:contract-input',
   'lease-lost', 'requested', 'owner-stop', 'provider-suspended', 'provider-exhausted', 'course-changed', 'leg-timeout', 'host-placement', 'host-setup', 'host-check', 'unsupported'] as const;
 
 /** A claim's request (§6.2). `bills` is retired (B-168: a `prefer` entry bills no account once
@@ -1800,33 +1798,6 @@ export function checkCouriers(v: unknown): { entries: { repository: string; asks
     }
   }
   return { entries, refused };
-}
-
-/** §12.8 (B-145, R-BTN-180): the heartbeat's protection reports — `{repository, matched,
- *  reading_hash}` — malformed entries refused whole (a report a checker did not make is worth
- *  refusing, not parsing around). */
-export function checkProtection(v: unknown): { repository: string; matched: boolean; reading_hash: string; legs?: { count: number; tickets: number } }[] {
-  if (v === undefined) return [];
-  if (!Array.isArray(v) || v.length > 16) bad('protection', 'must be a list of at most 16 reports');
-  return (v as unknown[]).map((x, i) => {
-    if (!isObj(x)) bad(`protection[${i}]`, 'must be an object');
-    const e = x as Record<string, unknown>;
-    for (const k of Object.keys(e)) if (k !== 'repository' && k !== 'matched' && k !== 'reading_hash' && k !== 'legs') bad(`protection[${i}].${k}`, 'unknown field');
-    if (typeof e.matched !== 'boolean') bad(`protection[${i}].matched`, 'must be true or false');
-    if (typeof e.reading_hash !== 'string' || !/^[A-Za-z0-9:_-]{1,128}$/.test(e.reading_hash)) bad(`protection[${i}].reading_hash`, 'must be a short reading hash');
-    // The heartbeat protection entry's `legs` (R-BTN-190) — what the checker's reading
-    // covered, B-140's client sends it.
-    let legs: { count: number; tickets: number } | undefined;
-    if (e.legs !== undefined) {
-      const l = isObj(e.legs) ? e.legs : bad(`protection[${i}].legs`, 'must be {count, tickets}');
-      if (!Number.isSafeInteger(l.count) || (l.count as number) < 0 || !Number.isSafeInteger(l.tickets) || (l.tickets as number) < 0) {
-        bad(`protection[${i}].legs`, 'count and tickets are non-negative integers');
-      }
-      for (const k of Object.keys(l)) if (k !== 'count' && k !== 'tickets') bad(`protection[${i}].legs.${k}`, 'unknown field');
-      legs = { count: l.count as number, tickets: l.tickets as number };
-    }
-    return { repository: checkRepositoryId(e.repository, `protection[${i}].repository`), matched: e.matched as boolean, reading_hash: e.reading_hash as string, ...(legs ? { legs } : {}) };
-  });
 }
 
 /** A courier's `asks` (R-BTN-80): 1 to 8 labels, each `ASKS`. */

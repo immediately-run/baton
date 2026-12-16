@@ -1,0 +1,66 @@
+---
+id: B-640
+status: orchestrator
+topics: [baton, courses]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: "B-640 — A direct answer to a person leg with no question is stored with an empty id and refused as contract-input"
+depends_on: []
+project: baton
+repos: [baton]
+description: "A person's direct answer to a person leg queued without a question is stored as `std:decision@1` with an empty `id` and no `ref`, unvalidated; the next leg reading `decide.answer` fails `contract-input` and the ticket is held (B-189, condition 1902)."
+---
+
+A person's direct answer to a person leg whose visit has no question id is stored as a `std:decision@1` output with `id: ""` and no `ref`, without being validated. The next leg that declares `decide.answer` as an input reads it, the runner's contract check refuses it, and the ticket is held `non-retryable:contract-input` with a `baton.contract` condition. A retry reads the same stored answer and fails again.
+
+**Spec:** [BATON_SPEC §6.4](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4) [R-BTN-116](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4) (the person's answer is the leg's `std:decision@1` output), [§5.5](../spec/BATON_SPEC/05-courses.md#sec-5-5) [R-BTN-82](../spec/BATON_SPEC/05-courses.md#sec-5-5) (declared inputs, checked by the runner) and [R-BTN-108](../spec/BATON_SPEC/05-courses.md#sec-5-5) (one envelope, one validator), [§7.4](../spec/BATON_SPEC/07-conditions.md#sec-7-4) [R-BTN-122](../spec/BATON_SPEC/07-conditions.md#sec-7-4) (`cannot-finish:contract-input`); scenarios [S-BTN-67](../spec/BATON_SPEC/15-verification.md#scenarios) (a person's leg) and [S-BTN-48](../spec/BATON_SPEC/15-verification.md#scenarios) (contracts and replay).
+
+### What happens now
+
+B-189 (#873) hit it on 2026-12-14. Its `fix` leg finished at 19:35Z with next leg `decide`. The owner answered `decide` directly with `retest` at 19:43Z. The `run-tests` leg started at 20:13Z with input `answer` and ended `released:cannot-finish:contract-input`. Baton then raised condition 1902 (`baton.contract`) and holds the ticket. Baton's public read `GET /v1/repositories/baton/tickets/baton:B-189/legs/run-tests/runs` shows the input on run 8 as decide run 2's `{"id":"","leg":"decide","option":"retest","reached":"fixed","answered_by":"owner:SHA256:r7LK…"}`. Run 7's input, decide run 1, was `{"id":"decide-1",…,"ref":"question:review-question:2"}`, which is valid.
+
+The path, with line numbers on main at 644dd7c85:
+
+1. `src/core/claims.ts:2639`: a finished leg whose next leg is a person's calls `Questions.fromRun`.
+2. `src/core/questions.ts:149`: `fromRun` finds no question output from that run, because `fix` is not in create-pr's `DECIDE_LEG.question_from` (`src/defaults/course-pr.ts:114`). It records a `what-next` visit with no options. `:171` returns before `:173` makes the `${leg}-${visits}` question id, so `ticket_questions` holds no row for the visit.
+3. `src/core/questions.ts:309`: the person's own answer (`baton decision answer` or the dashboard) carries no id and becomes `id: ''`. `:380` falls back to the stored question id, then to `''`.
+4. `:393` builds the answer with `id: ''`. `:403` validates it only when the entry schema refines `std:decision@1`, so a plain `std:decision@1` answer is not validated. `:537` stores it as the leg's `answer` output.
+5. `src/shared/std.mjs:11` and `:130`: `std:decision@1` requires `id` with `minLength: 1`.
+6. `src/runner/contracts.ts:117` (`readLegInputs`) validates each input, and `:113` throws `value fails std:decision@1`. `src/runner/claimRun.ts:1226` and `:1359` end the leg `released:cannot-finish:contract-input`, and `src/core/claims.ts:2969` holds the ticket `non-retryable:contract-input` and raises `baton.contract`.
+
+Any create-pr ticket whose person leg is queued without a question, then answered directly, hits this on the next leg that reads `decide.answer` (`run-tests`, `fix`, `merge`). Condition 1902 is the only `baton.contract` condition Baton has raised.
+
+### Plan
+
+1. Give a direct answer to a visit with no question id a non-empty id. Either record a question id for every visit, `what-next` included, or derive one (`<leg>-<visit>`) when the answer is applied.
+2. Validate every answer against its schema before storing it, plain `std:decision@1` included. Refuse an invalid person's answer `invalid-params`, and drop the sync's `answer-invalid` (R-BTN-116), as for a refinement today. Core then never stores an output its own runner refuses.
+3. A test in S-BTN-67: a person leg queued by a finished leg with no question output is answered directly; the stored `answer` validates as `std:decision@1`, and the next leg declaring `decide.answer` reads it without `contract-input`.
+4. A test in S-BTN-48 or the questions unit tests: an answer that fails `std:decision@1` is refused before any write.
+
+### Repair of B-189
+
+B-189's stored answer (decide run 2) must be replaced, not retried. Lifting its hold or retrying condition 1902 runs `run-tests` against the same invalid input and fails again. After the fix is deployed, the owner chooses how to replace it, for example by routing the ticket back to `decide` for a fresh answer, and then closes condition 1902. B-560, and B-447 through it, wait on B-189.
+
+### Exit criteria
+
+- [ ] A direct answer to a person leg with no posted or built question is stored with a non-empty `id` and validates as `std:decision@1`, in a test.
+- [ ] Every answer is validated against its schema before it is stored; an invalid one is refused or dropped and writes nothing, in a test.
+- [ ] `npm test` green; merged under the review gate.
+- [ ] B-189's invalid stored answer is replaced and its condition 1902 closed, by the owner's chosen route.
+
+### Trust
+
+- No new input. The answer is still written by the person (an owner, administrator or break-glass key through `POST /v1/repositories/{repo}/attestations`) or by the sync, as R-BTN-116 and R-BTN-191 allow today.
+- The id Baton fills in is its own, derived from its own visit count, never taken from the caller.
+
+### Invariants
+
+- R-BTN-39: an answer's `ref` stays the idempotence key; filling in the id must not make a replayed answer apply twice.
+- R-BTN-116: an answer naming no option, or an option the leg does not offer, is still refused; a question posted with an id still requires that id.
+- R-BTN-108: one validator for stored outputs and runner inputs, so core and runner agree on what is valid.
+- R-BTN-33: nothing beyond the filter fields is stored; the answer keeps its current fields.
+
+## Status
+
+_filed 2026-12-15 by the supervising session's agent, on the diagnosis of B-189's hold (condition 1902)._
