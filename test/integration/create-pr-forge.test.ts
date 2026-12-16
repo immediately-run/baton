@@ -390,12 +390,17 @@ async function exerciseSkew(mode: SkewCase, t: TestContext) {
     await seedPosition(ticket, placed('filed', [], [['implement', 'ready']]));
     const implementation = await runner.runOnce();
     expect(declared.size).toBeGreaterThan(0);
-    if (implementation) expect(implementation, log.join('\n')).toMatchObject({ end_reason: 'suspended:pr-open' });
+    if (implementation) {
+      expect(implementation, log.join('\n')).toMatchObject({ end_reason: 'suspended:pr-open' });
+      forge!.pr.head.sha = gitText(remote, 'rev-parse', branch);
+      await sync(); // Do not mistake an unconfirmed end for capability matching.
+    }
     if (!(graph.legs['run-tests'].requires?.capabilities ?? []).some((cap: string) => !declared.has(cap))) {
       await seedPosition(ticket, placed('pr-open', [], [['run-tests', 'ready']]));
       const outcome = await runner.runOnce();
       expect(outcome, `${log.join('\n')}\n${JSON.stringify(await end())}`).toMatchObject({ end_reason: expect.stringMatching(/^suspended:(pr-open|reviewed)$/) });
       expect(requested).toContainEqual({ leg: 'run-tests', ok: true });
+      await sync();
     }
     for (const [leg, def] of Object.entries(graph.legs) as [string, { from: string[]; requires?: { capabilities?: string[] } }][]) {
       const script = join(home, coursePath, 'legs', `${leg}.mjs`);
