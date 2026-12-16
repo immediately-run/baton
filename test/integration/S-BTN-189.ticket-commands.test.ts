@@ -1,7 +1,7 @@
 // S-BTN-189 (R-BTN-74, R-BTN-193; B-178): a competing session cannot take a Baton lease;
 // the holder moves it without pushing. Only an unconfigured store takes the legacy git lock.
 import { call as hostCall } from '#host';
-import { Git, ORIGIN, course, cutover, makeApiKey, rows, seedRepositoryOwner, setClock, syncCall } from '../helpers';
+import { Git, ORIGIN, course, cutover, makeApiKey, rows, seedRepositoryOwner, setClock, syncCall, withCore } from '../helpers';
 import { startHolder } from '../../src/session/main';
 import { ticketsMain } from '../../src/defaults/tickets';
 import { GitRepo } from '../lib/gitRepo';
@@ -146,13 +146,11 @@ describe('S-BTN-189 the ticket commands', () => {
     board.registry = [course(3, 3, { course: graph })];
     board.add('B-1');
     expect((await syncCall('/v1/sync/board', board.body(before, null))).status).toBe(200);
-    // The registration's ID is `docs`, not the config repository's basename `project`.
-    const remote = 'https://github.com/acme/project.git';
-    await rows('UPDATE repositories SET github = ?, remote = ?, web_base = ? WHERE id = ?', 'acme/project', remote, 'https://github.com/acme/project', 'docs');
+    const registration = await withCore((core) => core.registry.get('docs')!);
     const other = tmp('baton-189-other-');
     git(other, 'clone', '-q', repo.bare, '.');
-    repo.useRegisteredRemote(repo.dir, remote);
-    repo.useRegisteredRemote(other, 'git@github.com:acme/project.git');
+    repo.useRegisteredRemote(repo.dir, registration.remote);
+    repo.useRegisteredRemote(other, `git@github.com:${registration.github}.git`);
     const errors: string[] = [];
     const session = {
       env: {}, now: () => time, cli: 'baton', out: () => {}, err: (l: string) => errors.push(l),
@@ -242,12 +240,16 @@ describe('S-BTN-189 the ticket commands', () => {
     const key = join(tmp('baton-189-key-'), 'key');
     writeFileSync(key, (await makeApiKey('owner')).key);
     const requests: string[] = [];
+    const claimed: string[] = [];
     const claim = (id: string) => ticketsMain(['claim', id, '-i', key, '--url', 'https://test.example', '--no-hold'], { root: repo.dir }, {
       env: {}, err: () => {},
       fetch: async (url, init) => {
         const request = new Request(url, init);
         requests.push(`${request.method} ${request.url}`);
-        if (request.method === 'POST') return Response.json({ code: 'not-eligible' }, { status: 409 });
+        if (request.method === 'POST') {
+          claimed.push((await request.json() as { ticket_id: string }).ticket_id);
+          return Response.json({ code: 'not-eligible' }, { status: 409 });
+        }
         return Response.json({ repositories: [
           { id: 'docs', remote, default_branch: 'main' },
           { id: 'sibling', forge: 'gitea', github: 'acme/project', web_base: 'https://other.example/acme/project', default_branch: 'main' },
@@ -270,6 +272,8 @@ describe('S-BTN-189 the ticket commands', () => {
     expect(claimable.status).toBe(1);
     expect(claimable.stdout).toContain("B-1 is not ready in Baton's record");
     await expect(claim('docs:B-1')).resolves.toBe(1);
-    expect(requests.slice(2)).toEqual(['GET https://test.example/v1/repositories', 'POST https://test.example/v1/session/claims']);
+    await expect(claim('B-1')).resolves.toBe(1);
+    expect(requests.slice(2)).toEqual(Array(2).fill(['GET https://test.example/v1/repositories', 'POST https://test.example/v1/session/claims']).flat());
+    expect(claimed).toEqual(['docs:B-1', 'docs:B-1']);
   }, 120_000);
 });
