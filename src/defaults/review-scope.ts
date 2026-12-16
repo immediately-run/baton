@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { FORGE_SHAPES } from '../core/forges';
 import type { PrFact } from './course-pr';
 import { forgeClient } from './forges';
+import { gitRepoUrl } from './forges/connection.mjs';
 import { fromRemote, targetOf } from './forges/targets';
 import type { ReviewConversation } from './forges/types';
 import { gitBuffer } from './git.mjs';
@@ -61,7 +62,7 @@ export async function reviewPrs(ask: PrOpenAsk & { forge_pushers?: { host: strin
         const url = `${prefix}${pr.number}`;
         const isHome = repo.path === home?.path && repo.webBase === home.webBase;
         prs.push({ pr: url, head: pr.headRefOid, checkout: ask.checkout, merged,
-          remote: isHome ? 'origin' : `${repo.webBase}.git`,
+          remote: isHome ? 'origin' : gitRepoUrl(repo.forge, new URL(repo.webBase).host, repo.path),
           ref: pr.sameRepository ? `refs/heads/${pr.headRefName}` : repo.forge === 'github' ? `refs/pull/${pr.number}/head` : null,
           conversation: client.reviewConversation && (() => client.reviewConversation!(pr.number, pusherIds)) });
       }

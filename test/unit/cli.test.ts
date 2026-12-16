@@ -8,7 +8,7 @@ import * as http from 'node:http';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { answerPlan, confirmAsk, confirmCapacity, createApiKey, duration, main, parseArgs, plan, policyDiff, pushersSpec, resolvePushers, send, workingTreeOf } from '../../cli/baton.mjs';
+import { answerPlan, confirmAsk, createApiKey, duration, main, parseArgs, plan, policyDiff, pushersSpec, resolvePushers, send, workingTreeOf } from '../../cli/baton.mjs';
 import { formatDecision, listOnce, plain, watch, WATCH_EVERY_MS } from '../../cli/decisions.mjs';
 import { Git, ORIGIN, course, cutover, hbBody, keyCall, setAdminKeys, setClock, setHumanKeys, sha256 } from '../helpers';
 import { makeKey, type TestKey } from '../lib/sshKeys';
@@ -81,6 +81,7 @@ describe('S-BTN-217: the owner CLI resolves pusher logins without storing them (
     const entries = pushersSpec('7@offline.test,deploy[bot],alice@GitLab.com,bob@tea.example.test:8443');
     await expect(resolvePushers(entries, { readSettings, fetchImpl, env: {
       GITHUB_TOKEN: 'gh-test', GITLAB_TOKEN: 'gl-test', GITEA_TOKEN: 'public-tea-test',
+      BATON_GITEA_API_URL: 'https://gate.example.test/gitea/api/v1', BATON_GITEA_TOKEN_FILE: '/unused-for-custom-host',
       BATON_GITEA_PUSHER_ORIGIN: 'https://tea.example.test:8443', BATON_GITEA_PUSHER_TOKEN: 'tea-test',
     } })).resolves.toEqual({
       previews: ['deploy[bot] → 11 on github.com', 'alice → 22 on gitlab.com', 'bob → 33 on tea.example.test:8443'],
@@ -95,6 +96,7 @@ describe('S-BTN-217: the owner CLI resolves pusher logins without storing them (
     const fetchImpl = vi.fn();
     const env = {
       GITHUB_TOKEN: 'public-test',
+      BATON_GITHUB_API_URL: 'https://gate.example.test/github/api/v3', BATON_GITHUB_TOKEN_FILE: '/unused-for-custom-host',
       BATON_GITHUB_PUSHER_ORIGIN: 'https://git.example.test', BATON_GITHUB_PUSHER_TOKEN: 'custom-test',
     };
     for (const entry of ['alice', 'alice@git.example.test:8443']) {
@@ -102,6 +104,34 @@ describe('S-BTN-217: the owner CLI resolves pusher logins without storing them (
         .rejects.toThrow(`${entry}: set BATON_GITHUB_PUSHER_ORIGIN=https://git.example.test:8443 and BATON_GITHUB_PUSHER_TOKEN to look up users on git.example.test:8443 — use id[@host]`);
     }
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('S-BTN-386: routes pusher reads, reloads the token and refuses incomplete settings', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-routed-pushers-'));
+    const file = join(dir, 'token');
+    const api = 'https://gate.example.test/github/api/v3';
+    const readSettings = async () => ({ forge: 'github', web_base: 'https://github.com/acme/docs' });
+    const fetchImpl = vi.fn(async (_url: string, _init: RequestInit) => Response.json({ login: 'alice', id: 11 }));
+    const entries = pushersSpec('alice');
+    const legacy = { GITHUB_TOKEN: 'legacy-test' };
+    try {
+      for (const route of [{ BATON_GITHUB_API_URL: api }, { BATON_GITHUB_TOKEN_FILE: file }]) {
+        await expect(resolvePushers(entries, { readSettings, fetchImpl, env: { ...legacy, ...route } }))
+          .rejects.toThrow('BATON_GITHUB_API_URL and BATON_GITHUB_TOKEN_FILE must be set together');
+      }
+      expect(fetchImpl).not.toHaveBeenCalled();
+      const route = { BATON_GITHUB_API_URL: api, BATON_GITHUB_TOKEN_FILE: file };
+      for (const [token, env] of [['first-test', { ...legacy, ...route }], ['rotated-test', route]] as const) {
+        writeFileSync(file, `${token}\n`);
+        await expect(resolvePushers(entries, { readSettings, fetchImpl, env })).resolves.toMatchObject({ pushers: [{ id: '11' }] });
+        expect(fetchImpl).toHaveBeenLastCalledWith(`${api}/users/alice`, expect.objectContaining({
+          headers: expect.objectContaining({ Authorization: `Bearer ${token}` }), redirect: 'error',
+        }));
+      }
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it.each(['alice@@github.com', 'a/b@github.com', 'alice@bad..host', 'alice@github.com:0', 'alice[team]', ''])('rejects malformed entry %j during planning', (entry) => {
@@ -126,6 +156,7 @@ describe('S-BTN-217: the owner CLI resolves pusher logins without storing them (
   it('previews before sending, refuses an unconfirmed write, and shows current logins only on readback', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-cli-pushers-'));
     const file = join(dir, 'owner.key');
+    const reverseApi = 'https://gate.example.test/github/api/v3';
     createApiKey(file);
     const events: unknown[] = [];
     const settings = { forge: 'gitea', web_base: 'https://gitea.test/acme/docs', pushers: JSON.stringify([
@@ -136,6 +167,10 @@ describe('S-BTN-217: the owner CLI resolves pusher logins without storing them (
     vi.stubEnv('BATON_HOME', undefined);
     vi.stubEnv('GITHUB_TOKEN', 'gh-test');
     vi.stubEnv('GITLAB_TOKEN', 'gl-test');
+    for (const forge of ['GITHUB', 'GITLAB', 'GITEA']) {
+      vi.stubEnv(`BATON_${forge}_API_URL`, undefined);
+      vi.stubEnv(`BATON_${forge}_TOKEN_FILE`, undefined);
+    }
     vi.stubEnv('BATON_GITEA_PUSHER_ORIGIN', 'https://gitea.test');
     vi.stubEnv('BATON_GITEA_PUSHER_TOKEN', 'tea-test');
     vi.stubEnv('BATON_GITHUB_PUSHER_ORIGIN', undefined);
@@ -143,7 +178,7 @@ describe('S-BTN-217: the owner CLI resolves pusher logins without storing them (
     const fetchImpl = vi.fn(async (url: string, init: RequestInit) => {
       if (url === 'https://api.github.com/users/alice') return Response.json({ login: 'alice', id: 11 });
       if (url === 'https://api.github.com/users/missing') return new Response(null, { status: 404 });
-      if (url === 'https://api.github.com/user/11') return Response.json({ login: 'alice-renamed', id: 11 });
+      if (url === `${reverseApi}/user/11`) return Response.json({ login: 'alice-renamed', id: 11 });
       if (url === 'https://gitlab.com/api/v4/users/22') return Response.json({ username: 'bob-renamed', id: 22 });
       if (url === 'https://gitea.test/api/v1/users/search?uid=33') return Response.json({ data: [{ login: 'carol', id: 33 }] });
       if (url === 'https://gitea.test/api/v1/users/search?uid=44') return Response.json({ data: [{ login: 'other', id: 45 }] });
@@ -169,9 +204,16 @@ describe('S-BTN-217: the owner CLI resolves pusher logins without storing them (
       expect(events).toEqual(['alice → 11 on github.com\n', { pushers: [{ host: 'github.com', id: '11' }, { host: 'gitlab.com', id: '22' }] }]);
       events.length = 0;
       fetchImpl.mockClear();
+      const reverseToken = join(dir, 'forge-token');
+      writeFileSync(reverseToken, 'reverse-test\n');
+      vi.stubEnv('BATON_GITHUB_API_URL', reverseApi);
+      vi.stubEnv('BATON_GITHUB_TOKEN_FILE', reverseToken);
       await expect(run('grants', 'docs')).resolves.toBe(0);
       expect(events).toEqual(['pusher: 11 (alice-renamed) on github.com\n', 'pusher: 22 (bob-renamed) on gitlab.com\n', 'pusher: 33 (carol) on gitea.test\n', 'pusher: 44 on gitea.test\n', 'pusher: 55 on enterprise.test\n']);
       expect(fetchImpl.mock.calls.map(([url]) => url)).not.toContain('https://enterprise.test/api/v3/user/55');
+      expect(fetchImpl).toHaveBeenCalledWith(`${reverseApi}/user/11`, expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: 'Bearer reverse-test' }), redirect: 'error',
+      }));
       expect(fetchImpl).toHaveBeenCalledTimes(5);
       expect(stdout).toHaveBeenLastCalledWith(`${JSON.stringify({ settings })}\n`);
     } finally {
@@ -340,11 +382,9 @@ describe('plan: one request per command', () => {
     expect(() => plan('admin', ['resource', 'add', 'x', '--scope', 'runner', '--schema', '{"type":"object"}'], key)).toThrow('retired');
     expect(() => plan('admin', ['resource', 'add', 'x', '--scope', 'sometimes', '--schema', '{"type":"object"}'], key)).toThrow('account or service');
     expect(() => plan('admin', ['resource', 'add', 'x', '--scope', 'account', '--schema', '{"type":"object"}', '--atoms-from', 'any'], key)).toThrow('not a flag');
-    // R-BTN-178 (B-106): a capacity is set, cleared and listed — the set carries the read its
-    // confirm prints (`preflight`) and the --yes that answers the prompt beforehand.
+    // R-BTN-178 (B-551): setting a capacity plans a single write, with no preflight read or prompt.
     expect(plan('admin', ['capacity', 'set', 'capability:rdp-lab', '1'], key)).toEqual({
       method: 'PUT', path: '/v1/admin/capacities', body: { capability: 'capability:rdp-lab', capacity: 1 },
-      preflight: { method: 'GET', path: '/v1/admin/capacities?capability=capability%3Ardp-lab', question: 'set capability:rdp-lab\'s capacity to 1?' }, yes: false,
     });
     expect(plan('admin', ['capacity', 'set', 'capability:rdp-lab', '2', '--yes'], key).body).toEqual({ capability: 'capability:rdp-lab', capacity: 2 });
     expect(plan('admin', ['capacity', 'set', 'capability:rdp-lab', '--clear'], key).body).toEqual({ capability: 'capability:rdp-lab', capacity: null });
@@ -396,29 +436,6 @@ describe('plan: one request per command', () => {
     });
     expect(plan('admin', ['repo', 'purge', 'ops', '--yes']).confirm?.yes).toBe(true);
     expect(() => plan('admin', ['repo', 'purge'])).toThrow('repository id');
-  });
-
-  it('capacity set\'s confirm (R-BTN-178): the courses print, and the prompt decides', async () => {
-    const lines: string[] = [];
-    const out = { write: (s: string) => lines.push(s) };
-    const answer = {
-      capacities: [{ capability: 'capability:rdp-lab', capacity: 1, set_by: 'admin:x', set_at: Date.parse('2026-11-03T12:00:00Z') }],
-      requiring: [{ repository: 'docs', course: 'rdp-course', version: 1, legs: ['implement'], type: { description: 'the lab', values: '^[-a-z0-9]{1,64}$' } }],
-    };
-    // --yes answers beforehand.
-    expect(await confirmCapacity(answer, 'set capability:rdp-lab\'s capacity to 1?', true, out, fakeIn())).toBe(true);
-    expect(lines.shift()).toContain('docs/rdp-course v1: its legs implement require it — the lab (values ^[-a-z0-9]{1,64}$)');
-    expect(lines.shift()).toContain('capability:rdp-lab: capacity 1');
-    // A terminal's y confirms; anything else does not.
-    expect(await confirmCapacity(answer, 'set it?', false, out, fakeIn('y'))).toBe(true);
-    expect(await confirmCapacity(answer, 'set it?', false, out, fakeIn('n'))).toBe(false);
-    // No terminal: refused rather than a prompt on a pipe.
-    const pipe = fakeIn('y'); pipe.isTTY = false;
-    expect(await confirmCapacity(answer, 'set it?', false, out, pipe)).toBe(false);
-    expect(lines.at(-1)).toContain('not confirmed');
-    // No course names it: setting is the administrator's own statement, still confirmed.
-    expect(await confirmCapacity({ capacities: [], requiring: [] }, 'set it?', true, out, fakeIn())).toBe(true);
-    expect(lines.at(-1)).toContain('no course of this Baton names the capability');
   });
 
   it('retire\'s confirm (§12.2): the ask decides — --yes, a terminal, or a pipe\'s refusal', async () => {

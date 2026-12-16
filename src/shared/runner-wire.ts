@@ -22,6 +22,7 @@ export interface ClaimAnswer {
   course_version?: number | null;
   station: string;
   legs: string[];
+  requires?: string[];
   next?: NextLegs;
   path?: string | null;
   nonce: string;
@@ -86,7 +87,6 @@ export interface BeatMessage {
 
 export interface BeatAnswer {
   runner_id: number;
-  worker_id?: number;
   incarnation: number;
   lease_timeout_s?: number;
   grant?: { capabilities: string[] };

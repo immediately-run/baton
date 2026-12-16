@@ -14,7 +14,7 @@ import { liveRepoParam, requireGrant } from './kit';
 import { isOutsideWork } from '../outsideWork';
 import { SYNC_EVIDENCE } from '../../shared/syncProtocol';
 
-type SyncCore = Parameters<typeof verifySigned>[0] & Pick<BatonCore, 'registry' | 'store' | 'stations' | 'webhooks' | 'syncNow' | 'armBy' | 'observations' | 'claims' | 'admin' | 'sql' | 'deprecated' | 'board' | 'policies' | 'syncWants' | 'requestSync' | 'random'>;
+type SyncCore = Parameters<typeof verifySigned>[0] & Pick<BatonCore, 'registry' | 'store' | 'stations' | 'webhooks' | 'syncNow' | 'armBy' | 'observations' | 'claims' | 'admin' | 'sql' | 'deprecated' | 'board' | 'syncWants' | 'requestSync' | 'random'>;
 
 export async function syncRoute(core: SyncCore, req: Request, url: URL): Promise<Response | null> {
   if (url.pathname.startsWith('/v1/sync/')) {
@@ -30,6 +30,7 @@ export async function syncRoute(core: SyncCore, req: Request, url: URL): Promise
       return json({ ok: true });
     }
     if (req.method === 'GET' && url.pathname === '/v1/sync/head') return json(head(core, (await principal()).repo.id));
+    if (req.method === 'GET' && url.pathname === '/v1/sync/doctor') return json({ repository: (await principal()).repo.id });
     // R-BTN-62: the next number of the repository's counter, before the sync reads anything.
     if (req.method === 'POST' && url.pathname === '/v1/sync/observation') {
       const { repo: { id: repo }, req: signed, issuer } = await principal();
@@ -176,21 +177,13 @@ async function verifySync(core: SyncCore, req: Request): Promise<{ repo: Reposit
       return { repo, req: signed, issuer: cred, actor: `runner:${cred}`, kind: 'runner' };
     }
     const repo = liveRepoParam(core.registry, key.repository);
-    requireBoardInput(core, repo.id, 'sync-key');
     return { repo, req: signed, issuer: cred, actor: `sync:${cred}`, kind: 'sync-key' };
   }
   const raw = req.headers.get('X-Baton-Sync');
   if (!raw) throw new BatonError('unauthenticated', 'no sync principal');
   const claims = JSON.parse(raw) as SyncCredential;
   const repo = claims.kind === 'gitlab-ci' ? core.registry.forGitlab(claims) : core.registry.forSync(claims);
-  requireBoardInput(core, repo.id, 'ci-identity');
   return { repo, req, issuer: `ci:${repo.id}`, actor: `sync:${repo.id}`, kind: 'ci-identity' };
-}
-
-function requireBoardInput(core: SyncCore, repo: string, input: 'sync-key' | 'ci-identity') {
-  if (core.policies.current(repo)?.policy.inputs.board.includes(input) === false) {
-    throw new BatonError('forbidden', `${repo}'s policy excludes ${input} from inputs.board (R-BTN-187)`);
-  }
 }
 
 /** R-BTN-73: a verified delivery's fields, from the front. Its syncs go after the response;

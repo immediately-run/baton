@@ -29,6 +29,8 @@ depends_on:
 
 The proposal as it stands, moved into its section when built: the route and `baton ticket adopt` with `--at`, `--next` and `--ran`; `nothing-implied`; release and fence first; the `adopted` path entry; `claim_legs` runs with a null claim (a new migration); the superseded end; `history-adopted`; the attempt window reset; its approver gate (never a delegated key, no MCP action).
 
+_(2026-12-15, from [B-38](B-38.mdx)'s split on the owner's ruling:)_ `--next` also writes the `owner` kind of the held position B-38 built. In the adopt's transaction, beside `next_source: owner`, `holdPosition` (`src/core/heldPosition.ts`, `kind: 'owner'`) sets `ticket_overrides.route_station`, `route_leg` and `override_kind`, and B-38's clearing trigger clears it when the station or queued leg moves. A scenario asserts the stored kind, the history row naming it, and the pair in the owner-state export.
+
 ### Exit criteria
 
 - [ ] A scenario: a leg finished outside the runner is brought into Baton by one owner command; during an active claim the command releases and fences it first; a granted runner's key is refused.

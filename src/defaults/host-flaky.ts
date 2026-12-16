@@ -1,3 +1,3 @@
-export const HOST_FLAKY_SCHEMA = 'std:host-flaky@1';
+export { HOST_FLAKY_SCHEMA } from '../shared/std.mjs';
 export type RerunFile = { file: string; seconds: number };
 export type HostFlaky = { host: string; files: RerunFile[] };

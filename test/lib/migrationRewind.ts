@@ -157,17 +157,52 @@ export function rewindPolicyProjectionMigration(store: Store): void {
   store.exec('DELETE FROM _baton_migrations WHERE id = 199');
 }
 
-/** Restore an arena's pre-B-568 retry list; the migration changes only the stored JSON. */
+/** S-BTN-305: restore standing listing causes on a board before migration 0198. */
+export function seedLegacyListingConditions(store: Store): void {
+  store.transaction(() => {
+    store.exec('DROP VIEW course_changed_waits');
+    store.exec('DELETE FROM _baton_migrations WHERE id = 198');
+    store.exec(`INSERT INTO course_refusals (repository_id, course_id, version, snapshot_sha, refused_at, violations)
+      VALUES ('docs', 'roadmap-pr', 9, 'refused', 10, '[]')`);
+    store.exec("UPDATE leg_queues SET depth = 2, max_queue = 1 WHERE repository_id = 'docs' AND leg = 'implement'");
+    store.exec("UPDATE ticket_next_legs SET state = 'waiting', waiting_on = 'course-changed', waiting_since = 20 WHERE ticket_id = 'docs:A'");
+  });
+}
+
+/** Restore a pre-B-568 board with an arena's legacy retry list, before listing conditions. */
 export function seedLegacyArenaRetry(store: Store, repository: string, policy: { backoff_ms: number[]; max_failed: number }): void {
-  store.exec('DELETE FROM _baton_migrations WHERE id = 195');
-  store.exec('UPDATE repositories SET retry = ? WHERE id = ?', JSON.stringify(policy), repository);
+  store.transaction(() => {
+    store.exec('DROP VIEW course_changed_waits');
+    store.exec('DELETE FROM _baton_migrations WHERE id IN (195, 198)');
+    store.exec('UPDATE repositories SET retry = ? WHERE id = ?', JSON.stringify(policy), repository);
+  });
+}
+
+/** Rewind B-38's held positions (0206): the trigger first, then its three columns. */
+export function rewindHeldPositionsMigration(store: Store): void {
+  store.exec('DROP TRIGGER clear_held_position');
+  store.exec('ALTER TABLE ticket_overrides DROP COLUMN override_kind');
+  store.exec('ALTER TABLE ticket_overrides DROP COLUMN route_station');
+  store.exec('ALTER TABLE ticket_overrides DROP COLUMN route_leg');
+  store.exec('DELETE FROM _baton_migrations WHERE id = 206');
 }
 
 /** Restore the actual pre-B-568 schema for the owner-state version check. */
 export function rewindToLegacyArenaRetry(store: Store, repository: string, policy: { backoff_ms: number[]; max_failed: number }): void {
   store.transaction(() => {
-    // MAX(id) must describe the old schema, so undo the later migrations too (0199, B-328's
-    // 0200, B-329's 0201, B-116's 0203).
+    // MAX(id) must describe the old schema, so undo the later migrations too.
+    rewindHeldPositionsMigration(store);
+    // 0205 (B-69): restore the column as 0061_runners.sql added it.
+    store.exec('ALTER TABLE runners ADD COLUMN legacy_names_at INTEGER');
+    store.exec('DELETE FROM _baton_migrations WHERE id = 205');
+    for (const { name } of store.exec<{ name: string }>(
+      "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name GLOB 'urgency_*'",
+    ).toArray()) store.exec(`DROP TRIGGER "${name.replaceAll('"', '""')}"`);
+    store.exec('DROP TABLE inherited_urgency_queue');
+    store.exec('DROP TABLE inherited_urgency');
+    store.exec('DROP INDEX ready_tickets_max_rank');
+    store.exec('ALTER TABLE ticket_overrides DROP COLUMN hold_since');
+    store.exec('DELETE FROM _baton_migrations WHERE id = 204');
     store.exec('ALTER TABLE ticket_questions DROP COLUMN pending_value_ref');
     store.exec('DELETE FROM _baton_migrations WHERE id = 203');
     rewindSessionClaimMigrations(store);

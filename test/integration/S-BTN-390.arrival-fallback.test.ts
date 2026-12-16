@@ -36,7 +36,7 @@ async function setup({ person = true, exhausted = false, second = false, loop = 
 }
 
 const position = async () => (await rows('SELECT station, path_len, next_leg, next_source, person_expires_at FROM ticket_stations WHERE ticket_id = ?', 'docs:P'))[0];
-const questions = () => withCore((core) => core.questions.needsYou('docs'));
+const questions = () => withCore((core) => core.questions.queuedQuestions('docs'));
 const notices = () => rows(`SELECT type, raised_at FROM conditions WHERE ticket_id = ? AND outcome = 'open'
   AND (type = 'baton.missing-next' OR type LIKE 'baton.selection-%')`, 'docs:P');
 
@@ -92,18 +92,18 @@ it.each([false, true])('S-BTN-390 raises one notice in the end transaction and c
   expect(await notices()).toEqual(expected);
   expect(await git.refresh()).toMatchObject({ status: 200 });
   expect(await notices()).toEqual(expected);
-  git.place('P', placed('fixed', [...path, ['fix', 'fixed']], [['run-tests', 'ready']]));
+  git.place('P', placed('fixed', [...path, ['fix', 'fixed']], [['review', 'ready']]));
   expect(await git.post()).toMatchObject({ status: 200 });
-  expect(await position()).toMatchObject({ next_leg: 'run-tests' });
+  expect(await position()).toMatchObject({ next_leg: 'review' });
   expect(await notices()).toEqual([]);
 });
 
 it('S-BTN-390 preserves an explicit runner continuation', async () => {
   const { end } = await setup();
-  expect(await end({ next: 'run-tests' })).toMatchObject({ status: 200 });
-  expect(await position()).toMatchObject({ next_leg: 'run-tests', next_source: 'holder' });
+  expect(await end({ next: 'review' })).toMatchObject({ status: 200 });
+  expect(await position()).toMatchObject({ next_leg: 'review', next_source: 'holder' });
   expect(await questions()).toEqual([]);
-  await expectContinuation('run-tests', 'holder', 'end-next');
+  await expectContinuation('review', 'holder', 'end-next');
 });
 
 it('S-BTN-390 does not ask on a lease lapse', async () => {

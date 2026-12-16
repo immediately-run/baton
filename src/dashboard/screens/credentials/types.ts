@@ -54,9 +54,6 @@ export interface GrantRow {
   granted_by?: string | null;
   granted_at?: number | null;
   other_repositories?: string[];
-  role?: string | null;
-  domain?: string | null;
-  set_by?: string | null;
 }
 
 /** An owner bar in force or scheduled (R-BTN-67). */
@@ -155,7 +152,7 @@ export interface TenantAnswer {
   live_claims?: number;
   frozen_at?: number | null;
   sealed_at?: number | null;
-  needs_you?: {
+  diagnostics?: {
     keys?: { refused?: string; revoked_listed?: string[] } | null;
     capacity?: { figure: string; value?: number; envelope?: number }[];
     /** An instance `unknown` a day while a posted leg needs what it serves. */

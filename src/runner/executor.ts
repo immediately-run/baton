@@ -22,6 +22,7 @@ import { registerHooks } from 'node:module';
 import { join, relative, resolve, sep } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import type { CapabilityWithdrawal } from '../core/validate';
 import { batonNow } from '../shared/baton.mjs';
 
 export const EXECUTOR_API = 2;
@@ -53,6 +54,8 @@ export interface Brief {
   check?: boolean;
   /** The claim answer's forge paths, or just the home's for an unclaimed session. */
   scope?: string[];
+  /** The resolved work-branch pattern and the ticket's leg-state branch (R-BTN-107). */
+  branches?: string[];
   /** The home checkout the session works in, at the claim's snapshot. */
   checkout: string;
   snapshot_sha?: string;
@@ -142,11 +145,16 @@ export interface Executor {
   source: string;
   digest: string;
   provides: string[];
+  /** Host signal: update provides before calling the listener. A string restores that name;
+   *  a withdrawal also ends this runner's live legs that require it. */
+  onCapabilityChange?(listener: (change: CapabilityWithdrawal | string) => void): void;
   /** Fresh host placement capacity, checked before taking claims. */
   placementHealth?(): Promise<PlacementHealth>;
   authenticationHealth?(needs: readonly string[], signal: AbortSignal): Promise<boolean>;
   /** Latest observed session activity, if any. Read without waiting on the session. */
   activity?(h: Handle): ExecutorActivity | null;
+  /** Optional host preflight for an exact name in provides; never called by Baton core. */
+  checkProvides?(name: string, signal: AbortSignal): Promise<boolean | undefined>;
   start(o: StartOptions): Promise<Handle>;
   exec(h: Handle, argv: string[], o: ExecOptions): Running;
   stop(h: Handle, reason: string): Promise<void>;
@@ -163,6 +171,7 @@ export interface Executor {
 /** Context a pinned bundle's factory receives from the runner. */
 export interface ExecutorHost {
   log: (line: string) => void;
+  authenticationFailure?: (file: string, status: 401 | 403 | null) => void;
   /** The CLI's wrapper path (R-BTN-133). */
   wrapper: string;
   /** The node binary that runs it on this host. */
@@ -175,11 +184,14 @@ export function authStatus(value: unknown): 401 | 403 | null {
 }
 
 /** Use at the request boundary, not around an entire session start or leg. */
-async function withKeyFile<T>(file: string, request: (key: string) => Promise<T>, log: ExecutorHost['log']): Promise<T> {
+async function withKeyFile<T>(file: string, request: (key: string) => Promise<T>, host: ExecutorHost): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     let key: string;
     try { key = (await readFile(file, 'utf8')).trim(); }
-    catch { throw new Error(`cannot read authentication key file ${JSON.stringify(file)}`); }
+    catch {
+      host.authenticationFailure?.(file, null);
+      throw new Error(`cannot read authentication key file ${JSON.stringify(file)}`);
+    }
     let status: 401 | 403 | null;
     try {
       const response = await request(key);
@@ -190,8 +202,11 @@ async function withKeyFile<T>(file: string, request: (key: string) => Promise<T>
       status = authStatus(error);
       if (status == null) throw error;
     }
-    if (attempt === 1) throw Object.assign(new Error(`authentication refused (${status}) for ${JSON.stringify(file)}`), { status });
-    log(`baton: authentication refused (${status}); re-reading ${JSON.stringify(file)}`);
+    if (attempt === 1) {
+      host.authenticationFailure?.(file, status);
+      throw Object.assign(new Error(`authentication refused (${status}) for ${JSON.stringify(file)}`), { status });
+    }
+    host.log(`baton: authentication refused (${status}); re-reading ${JSON.stringify(file)}`);
   }
 }
 
@@ -411,14 +426,26 @@ export async function loadExecutor(source: string, host: ExecutorHost): Promise<
   const mod = (await import(pathToFileURL(join(dir, 'executor.mjs')).href)) as { default?: unknown; createExecutor?: unknown };
   const factory = (mod.createExecutor ?? mod.default) as ((h: ExecutorHost & { withKeyFile: <T>(file: string, request: (key: string) => Promise<T>) => Promise<T> }) => Executor | Promise<Executor>) | undefined;
   if (typeof factory !== 'function') throw new Error(`the executor bundle's executor.mjs exports no createExecutor(host) (R-BTN-107)`);
-  const ex = await factory({ ...host, withKeyFile: (file, request) => withKeyFile(file, request, host.log) });
+  const ex = await factory({ log: host.log, node: host.node, wrapper: host.wrapper, withKeyFile: (file, request) => withKeyFile(file, request, host) });
   if (!ex || (ex.api !== 1 && ex.api !== EXECUTOR_API)) throw new Error(`the executor bundle speaks executor_api ${String(ex?.api)}, not 1 or ${EXECUTOR_API}`);
-  for (const p of ex.provides ?? []) {
-    if (typeof p !== 'string' || p.startsWith('runner:') || !PROVIDES_NAME.test(p)) throw new Error(`the executor provides ${JSON.stringify(p)}: a provides name is a capability name and never starts runner: (R-BTN-107)`);
-  }
-  return { ...ex, source: 'pinned', digest, provides: [...(ex.provides ?? [])], start: ex.start.bind(ex), exec: ex.exec.bind(ex), stop: ex.stop.bind(ex), end: ex.end.bind(ex), salvage: (ex.salvage ?? (async () => null)).bind(ex),
+  const readProvides = () => {
+    const names = ex.provides ?? [];
+    if (!Array.isArray(names) || names.length > 64) {
+      throw new Error('the executor provides must be an array of at most 64 capability names (R-BTN-107)');
+    }
+    for (const p of names) {
+      if (typeof p !== 'string' || p.startsWith('runner:') || !PROVIDES_NAME.test(p)) {
+        throw new Error('the executor provides an invalid name: a provides name is a capability name and never starts runner: (R-BTN-107)');
+      }
+    }
+    return [...new Set(names)];
+  };
+  readProvides();
+  return { ...ex, source: 'pinned', digest, get provides() { return readProvides(); }, start: ex.start.bind(ex), exec: ex.exec.bind(ex), stop: ex.stop.bind(ex), end: ex.end.bind(ex), salvage: (ex.salvage ?? (async () => null)).bind(ex),
+    ...(typeof ex.onCapabilityChange === 'function' ? { onCapabilityChange: ex.onCapabilityChange.bind(ex) } : {}),
     ...(typeof ex.placementHealth === 'function' ? { placementHealth: ex.placementHealth.bind(ex) } : {}),
     ...(typeof ex.authenticationHealth === 'function' ? { authenticationHealth: ex.authenticationHealth.bind(ex) } : {}),
     ...(typeof ex.activity === 'function' ? { activity: ex.activity.bind(ex) } : {}),
+    ...(typeof ex.checkProvides === 'function' ? { checkProvides: ex.checkProvides.bind(ex) } : {}),
     ...(typeof ex.reattach === 'function' ? { reattach: ex.reattach.bind(ex) } : {}) };
 }

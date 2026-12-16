@@ -1,3 +1,8 @@
+import { readScriptStamp } from '../runner/protocolStamp.mjs';
+import { graphProtocolNeeds, protocolSchemaResolver } from '../defaults/protocol-needs';
+import { STD } from '../shared/std.mjs';
+import { RUNNER_LEG_KIND } from '../shared/runnerProtocol';
+import { runnerProtocolCapabilities } from '../shared/protocol.mjs';
 // testCourse.ts — `baton test-course <repository root> <course>` (BATON_SPEC §2d "A test kit, not a
 // deploy", R-BTN-64, R-BTN-65; R3-1248): what a home repository's CI runs on a PR that changes
 // `.baton/`. It is the local host, not a second implementation: the course file is checked by
@@ -11,6 +16,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { parseCapabilityTypes } from '../core/capabilityTypes';
 import { validateCourse } from '../core/course';
 import { graphOf, onGraph, resolvePath, signatureOf, type Graph, type Step } from '../core/graph';
 import { executorTypesOf, uncounted } from '../core/executorCaps';
@@ -18,7 +24,6 @@ import { BatonError } from '../core/http';
 import { signatureConditions } from '../core/conditionTypes';
 import { checkPayload, DEFAULT_COURSE } from '../core/board';
 import { baseChain, checkSchemaSet, parseSchemaId, POST_STATES_MAX, refinementGaps, type Schema } from '../shared/schema.mjs';
-import { stdSchema } from '../shared/std.mjs';
 import { effectiveCourseSettings, rejectRetiredCourseFields, splitCourseFile } from '../defaults/repo-source';
 import { builtIn } from '../defaults/courses';
 import { instructionsOf, resolveSource, runnerLegs, schemasIn, writeStub } from '../defaults/cli';
@@ -29,7 +34,7 @@ import { LocalHost } from './host';
 import { openStore } from './store';
 
 export type KitRule = 'course' | 'accepted' | 'legs-scripts' | 'min-runner-version' | 'moves-back' | 'generic-run' | 'no-op' | 'instructions'
-  | 'schema' | 'entry' | 'spawns' | 'contract';
+  | 'schema' | 'entry' | 'spawns' | 'contract' | 'protocol';
 export interface KitViolation {
   rule: KitRule;
   message: string;
@@ -50,6 +55,10 @@ export interface Versions {
 }
 
 export interface KitInput {
+  /** B-551: the arena's `.baton/baton.json` declaration at the proposed head, and at the base;
+   *  null or absent, that side declares none. */
+  capabilityTypes?: unknown;
+  baseCapabilityTypes?: unknown;
   course: string;
   /** The proposed course file, and the one in force (the PR's base), if any. */
   proposed: unknown;
@@ -66,7 +75,7 @@ export interface KitInput {
   source?: string | null;
   /** The leg scripts in `legs/` — each name without `.mjs`, and which of §6.13's `run`, `handoff`
    *  and `close` it exports — or null when the course has no `legs/`. */
-  legScripts: { name: string; exports: string[]; error?: string }[] | null;
+  legScripts: { name: string; exports: string[]; error?: string; stamp?: string[] | null }[] | null;
   /** The leg instructions in `legs/` — each name without `.md` and its text; an empty list when
    *  the course has none. B-102's rule reads them: the implement and fix instructions carry the
    *  shared-file line, the one place the agents read it. */
@@ -125,7 +134,10 @@ export function removed(base: unknown, proposed: unknown): { stations: string[];
  *  schemas (R-BTN-108) with the refinement report, the entry contracts (R-BTN-109) and the
  *  spawns contracts (R-BTN-111). */
 export function staticViolations(k: KitInput): KitViolation[] {
-  const out: KitViolation[] = validateCourse(k.proposed).map((v) => ({ rule: 'course', message: `${v.path}: ${v.message} (${v.rule})` }));
+  // B-551 stage 1: the arena's declaration, when `.baton/baton.json` has one, is what the sync
+  // validates against; a course may still declare a type, the same as the arena's.
+  const arena = k.capabilityTypes === undefined ? undefined : parseCapabilityTypes(k.capabilityTypes);
+  const out: KitViolation[] = [...(arena?.violations ?? []), ...validateCourse(k.proposed, arena)].map((v) => ({ rule: 'course', message: `${v.path}: ${v.message} (${v.rule})` }));
   for (const v of legacyPathReport(k)) out.push(v);
   if (out.length) return out;
   const selectable = new Map([[k.course, k.proposed], ...(k.others ?? []).map((c): [string, unknown] => [c.id, c.file])]);
@@ -187,7 +199,7 @@ export function staticViolations(k: KitInput): KitViolation[] {
       }
     }
   }
-  out.push(...schemaViolations(k), ...contractViolations(k), ...entryViolations(k), ...spawnsViolations(k));
+  out.push(...schemaViolations(k), ...contractViolations(k), ...protocolViolations(k), ...entryViolations(k), ...spawnsViolations(k));
   return out;
 }
 
@@ -223,13 +235,36 @@ export function contractViolations(k: KitInput): KitViolation[] {
   return out;
 }
 
+/** R-BTN-82: combine the script's wire needs with schemas this leg reads or emits. */
+export function protocolViolations(k: KitInput): KitViolation[] {
+  const graph = graphOf(k.proposed);
+  const file = { legs: asRecord(asRecord(k.proposed).legs) };
+  const { resolve } = schemaPool(k);
+  const stamps = new Map((k.legScripts ?? []).map((script) => [script.name, script.stamp]));
+  const out: KitViolation[] = [];
+  for (const [id, leg] of graph.legs) {
+    if (leg.person || leg.arrives) continue;
+    const { capabilities, unknown } = graphProtocolNeeds(file, id, stamps.get(id) ?? [], resolve);
+    for (const entry of unknown) out.push({ rule: 'protocol', message: `${id}: unknown protocol entry ${JSON.stringify(entry)}` });
+    for (const capability of capabilities) {
+      if (!leg.requires.includes(capability)) out.push({ rule: 'protocol', message: `${id}: missing ${capability} in requires.capabilities` });
+    }
+  }
+  return out;
+}
+
+export function protocolWarnings(k: KitInput): string[] {
+  return [
+    ...(k.legScripts ?? []).flatMap(({ name, stamp }) => stamp == null ? [`legs/${name}.mjs: no stamp`] : []),
+    ...(k.overrides ?? []).map(({ name }) => `legs/${name}.run.mjs: override receives the whole context`),
+  ];
+}
+
 /** The schemas a kit run resolves ids through (R-BTN-108): the course's own, the repository's
  *  other courses', and the `std:` library — the pool the core's registry builds over a post,
  *  before anything only Baton's store holds. */
 function schemaPool(k: KitInput): { resolve: (id: string) => Schema | null } {
-  const pool = new Map<string, unknown>();
-  for (const s of [...(k.schemas ?? []), ...(k.others ?? []).flatMap((o) => o.schemas)]) pool.set(s.id, s.schema);
-  return { resolve: (id: string) => (pool.has(id) ? (pool.get(id) as Schema) : stdSchema(id)) };
+  return { resolve: protocolSchemaResolver([...(k.schemas ?? []), ...(k.others ?? []).flatMap((o) => o.schemas)]) };
 }
 
 /**
@@ -414,7 +449,7 @@ export async function coreViolations(k: KitInput): Promise<KitViolation[]> {
   const proposed = graphOf(k.proposed);
   const route = shortestRoute(proposed) ?? [];
   // The synthetic runner's executor provides what the course leaves to one (R-BTN-121).
-  const provides = [...uncounted([...proposed.legs.values()].flatMap((l) => l.requires), new Set(), new Set(executorTypesOf(k.proposed)))];
+  const provides = [...uncounted([...proposed.legs.values()].flatMap((l) => l.requires), new Set(), new Set(executorTypesOf(k.capabilityTypes === undefined ? k.proposed : { capability_types: k.capabilityTypes })))];
   // Each step can need at most one fresh synthetic credential.
   const credentials = Array.from({ length: Math.max(1, route.length) }, (_, i) => `test-course-${i + 1}`);
   let clock = Date.parse('2026-01-01T00:00:00Z');
@@ -440,13 +475,15 @@ export async function coreViolations(k: KitInput): Promise<KitViolation[]> {
   const ticket = (id: string) => ({ id, course_id: k.course, path: `tickets/${id}.md`, title: id, requires: [], operator_only: false,
     expedite: false, depends_on: [], blocked_by: [], repos: [], rank: 1 });
   let n = 0;
-  const post = async (registry: unknown[], stations: Record<string, unknown>, attestations: EvidenceAttestation[] = []) => {
+  // Each post names its own side's arena declaration (null: none) — never a default, so the base
+  // is never posted with the proposed head's types.
+  const post = async (registry: unknown[], stations: Record<string, unknown>, attestations: EvidenceAttestation[], capability_types: unknown) => {
     const repo = core.registry.get(REPO)!;
     // R-BTN-62: a number first, as the sync takes it; any refusal is the kit's failure (round 1, 1-A-8).
     const observation = core.observations.observe(REPO).observation;
     const tickets = Object.keys(stations).map(ticket);
     // checked as the sync route checks a post, then judged by the core's own board()
-    const p = checkPayload({ registry, sha: SHA(++n), parent_sha: n === 1 ? null : SHA(n - 1), tickets, stations, observation, attestations });
+    const p = checkPayload({ registry, ...(capability_types == null ? {} : { capability_types }), sha: SHA(++n), parent_sha: n === 1 ? null : SHA(n - 1), tickets, stations, observation, attestations });
     return (await core.board(repo, p)) as Record<string, unknown>;
   };
   const placedAt = (g: Graph, path: Step[], queued?: string) => {
@@ -462,9 +499,9 @@ export async function coreViolations(k: KitInput): Promise<KitViolation[]> {
       entry(k.course, ownCourse, v, schemas),
     ];
     // The base file first, with the live tickets where it placed them; then the proposed one.
-    if (k.base) await post(registry(k.base, k.baseVersions ?? version, []), Object.fromEntries((k.live ?? []).filter((t) => onGraph(graphOf(k.base), t.path)).map((t) => [t.id, placedAt(graphOf(k.base), t.path)])));
+    if (k.base) await post(registry(k.base, k.baseVersions ?? version, []), Object.fromEntries((k.live ?? []).filter((t) => onGraph(graphOf(k.base), t.path)).map((t) => [t.id, placedAt(graphOf(k.base), t.path)])), [], k.baseCapabilityTypes ?? null);
     const proposedRegistry = registry(k.proposed, version, k.schemas ?? []);
-    await post(proposedRegistry, { 'KIT-1': placedAt(proposed, []) });
+    await post(proposedRegistry, { 'KIT-1': placedAt(proposed, []) }, [], k.capabilityTypes ?? null);
     const refused = core.courses.refusals().filter((r) => r.course_id === k.course);
     for (const r of refused) for (const v of r.violations) out.push({ rule: 'accepted', message: `the core refuses the file: ${v.path}: ${v.message} (${v.rule})` });
     if (refused.length) return out;
@@ -476,7 +513,8 @@ export async function coreViolations(k: KitInput): Promise<KitViolation[]> {
     const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret)))].map((b) => b.toString(16).padStart(2, '0')).join('');
     const tx = <T>(f: () => T) => core.store.transaction(f);
     const take = async (cred: string) => {
-      const { runner_id } = await core.runners.heartbeat(cred, null, { hostname: cred, session_name: 'test-course', harness: 'claude-code', kind: 'vm', capabilities: ['agent-venue'], executor: { provides },
+      const { runner_id } = await core.runners.heartbeat(cred, null, { hostname: cred, session_name: 'test-course', harness: 'claude-code', kind: 'vm', capabilities: ['agent-venue', ...runnerProtocolCapabilities()], executor: { provides },
+        protocol: { leg_kinds: [RUNNER_LEG_KIND], output_schemas: Object.keys(STD) },
         model_id: 'anthropic/kit', lease_timeout_s: 3600, secret_hash: hash, courses: [{ repository: REPO, course: k.course, version: version.version }] }) as { runner_id: number };
       const { claim_id } = tx(() => core.claims.claim(runner_id, { request_id: cred, ticket_id: `${REPO}:KIT-1` })) as { claim_id: number };
       return { runner_id, claim_id };
@@ -501,7 +539,7 @@ export async function coreViolations(k: KitInput): Promise<KitViolation[]> {
         if (!previous || !(e instanceof BatonError) || e.extra.rule_code !== 'chain') throw e;
         const from = previous;
         tx(() => core.claims.end(holder.runner_id, holder.claim_id, { end_reason: `suspended:${at}`, reached: at, next: step.leg, outputs: outputsAt(from) }));
-        const posted = await post(proposedRegistry, { 'KIT-1': placedAt(proposed, route.slice(0, i), step.leg) });
+        const posted = await post(proposedRegistry, { 'KIT-1': placedAt(proposed, route.slice(0, i), step.leg) }, [], k.capabilityTypes ?? null);
         if (!posted.confirmed) return [{ rule: 'generic-run', message: `the hand-off at ${at} was not confirmed by a snapshot queuing ${step.leg}` }];
         holder = await take(credentials[i]);
         tx(() => core.claims.advance(holder.runner_id, holder.claim_id, { leg: step.leg }));
@@ -515,7 +553,7 @@ export async function coreViolations(k: KitInput): Promise<KitViolation[]> {
     const posted = await post(proposedRegistry, { 'KIT-1': placedAt(proposed, route) }, [
       { type: GIT_EVIDENCE_TYPE, ticket: 'KIT-1', ref: String(holder.claim_id),
         value: { claim: holder.claim_id, evidence: SHA(999), found: true } },
-    ]);
+    ], k.capabilityTypes ?? null);
     if (!posted.confirmed) out.push({ rule: 'generic-run', message: `the done end at ${at} was not confirmed by the evidence attestation` });
   } catch (e) {
     out.push({ rule: 'generic-run', message: `the local host failed: ${(e as Error).message}` });
@@ -743,6 +781,7 @@ async function readFrom(root: string, course: string, opts: { base?: string | nu
   const gitAtRoot = (...args: string[]) => runGit(root, args);
   let base: unknown = null;
   let baseVersions: Versions | null = null;
+  let baseCapabilityTypes: unknown;
   if (opts.base) {
     // A base that does not resolve is an error, never "a new course" (round 1, 1-A-2/1-B-0).
     try {
@@ -760,6 +799,7 @@ async function readFrom(root: string, course: string, opts: { base?: string | nu
       return JSON.parse(gitAtRoot('show', `${opts.base}:${path}`));
     };
     const baseSettings = asRecord(show('.baton/baton.json'));
+    baseCapabilityTypes = baseSettings.capability_types ?? null;
     const baseEntry = (baseSettings.courses as unknown[] | undefined)?.map(asRecord).find((x) => x.id === course);
     const src = typeof baseEntry?.source === 'string' && scratch ? await resolveSource(course, baseEntry.source, scratch) : null;
     const raw = src ? JSON.parse(src.graph) : show(`${coursePath(course)}/course.json`);
@@ -790,7 +830,8 @@ async function readFrom(root: string, course: string, opts: { base?: string | nu
         // An override runs only through a leg script that looks it up: one from before overrides does not.
         // The script must name this course's own override path: a copy of another course's reads that one's.
         const loaded = override ? (existsSync(join(legsDir, `${name}.mjs`)) && readFileSync(join(legsDir, `${name}.mjs`), 'utf8').includes(`.baton/courses/${course}/legs/${name}.run.mjs`)) : undefined;
-        into.push({ name, exports: legExports(await import(pathToFileURL(join(override ? homeLegs : legsDir, f)).href)), ...(override ? { loaded } : {}) });
+        const file = join(override ? homeLegs : legsDir, f);
+        into.push({ name, exports: legExports(await import(pathToFileURL(file).href)), ...(override ? { loaded } : { stamp: readScriptStamp(file) }) });
       } catch (e) {
         into.push({ name, exports: [], error: (e as Error).message.split('\n')[0] });
       }
@@ -803,5 +844,5 @@ async function readFrom(root: string, course: string, opts: { base?: string | nu
     live = Object.entries(asRecord(b.stations)).filter(([id]) => (courseOf.get(id) ?? course) === course)
       .map(([id, st]) => ({ id, path: (asRecord(st).path as Step[] | undefined) ?? [] }));
   }
-  return { course, proposed, base, proposedVersions, baseVersions, root, sourceDir, source: courseSource, legScripts, overrides, instructions, schemas, others, live };
+  return { course, proposed, base, capabilityTypes: settings.capability_types, baseCapabilityTypes, proposedVersions, baseVersions, root, sourceDir, source: courseSource, legScripts, overrides, instructions, schemas, others, live };
 }

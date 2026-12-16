@@ -3,7 +3,7 @@
 // the dashboard draws each figure against, never a refusal — R-BTN-149's caps at twice it are
 // the refusing kind. The alarm logs a `capacity` event when a figure crosses 80% upward and
 // again when it falls back, and while one is over `baton.capacity` stands under Needs you
-// (through today's needsYou path — B-57 converts it to a condition). The day's usage (R-BTN-2)
+// (through today's envelopeWarnings path — B-57 converts it to a condition). The day's usage (R-BTN-2)
 // is the tenant counting its own: each request its object handles, and the rows each
 // transaction writes, against the plan's daily limits — two `baton_settings` counters reset at
 // 00:00 UTC, so a deployment serving several tenants shows each tenant its own counters only.
@@ -259,7 +259,7 @@ export class Capacity {
   }
 
   /** Needs you (§4.8's `baton.capacity`, through today's path): the figures over 80% now. */
-  needsYou(figures: CapacityFigures) {
+  envelopeWarnings(figures: CapacityFigures) {
     const over = againstEnvelope(figures).filter((r) => r.over).map(({ figure, value, envelope }) => ({ figure, value, envelope }));
     return { capacity: over };
   }

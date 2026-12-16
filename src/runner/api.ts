@@ -14,6 +14,13 @@ import type { Head, Observation } from '../shared/batonSync.mjs';
 import { compareVersions, parseClientVersions } from '../shared/versions.mjs';
 import { isProtocolEntry } from '../core/validate';
 import { isAdvanceAnswer, isBeatAnswer, isClaimAnswer, record } from './replies';
+import { RUNNER_CREDENTIAL_NAMES } from './credentials.mjs';
+
+export function withoutRunnerCredentials(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const clean = { ...env };
+  for (const name of RUNNER_CREDENTIAL_NAMES) delete clean[name];
+  return clean;
+}
 
 /** §6.3: every heartbeat request — and every call a fence depends on — has a 30-second timeout. */
 export const CALL_TIMEOUT_MS = 30_000;
@@ -170,6 +177,14 @@ export class BatonApi {
 
   heartbeat(body: Record<string, unknown>): Promise<BeatAnswer> {
     return this.call('POST', '/v1/runner/heartbeat', body, isBeatAnswer);
+  }
+  async accountInstances(): Promise<{ name: string; state: string; until: number | null }[]> {
+    const answer = await this.call('GET', '/v1/runner/instances');
+    return answer.instances;
+  }
+  async reading(instance: string, available: boolean): Promise<boolean> {
+    const answer = await this.call('POST', '/v1/runner/readings', { readings: [{ instance, available }] });
+    return Array.isArray(answer.refused) && answer.refused.length === 0;
   }
   /** §11: the sorted legs this runner may take — what an idle runner asks for (R-BTN-45). */
   recommendations(limit = 10): Promise<Record<string, any>> {

@@ -9,9 +9,9 @@ depends_on: [B-56]
 order: 50
 tags: [roadmap-item]
 project: baton
-repos: [baton, docs]
-description: "R-BTN-80, the courier, was retired on 2026-10-20 but is still a command, a heartbeat field, four routes and a policy key role. Warn the arenas still using one, then delete the courier: B-67's courier half moves here. Delivery stays the delivery runner's (a grant flag) until the notifier is built. B-67 then removes the notices the courier delivered and the tables."
-updated: 2026-12-08
+repos: [baton]
+description: "R-BTN-80, the courier, was retired on 2026-10-20 but is still a command, a heartbeat field, four routes and a policy key role. This ticket is step 1: warn the arenas still using one (`baton.old-form`). The docs PR and the deletion are B-618, which depends on this. Delivery stays the delivery runner's (a grant flag) until the notifier is built."
+updated: 2026-12-15
 ---
 
 **Brief:** the owner, 2026-12-08, in a Claude Code session acting on the [complexity review](../docs/review/2026-12-08-complexity-review.mdx), chose "Spec + tickets": amend the spec where nothing built changes, and file a ticket for every change that needs code.
@@ -29,16 +29,15 @@ The courier was retired in the history on 2026-10-20 and is still `GET /v1/couri
 ### Plan
 
 1. **Warn first (B-67's former phase 3; its own PR).** For each arena still on a courier form — a personal courier registered with `asks`, a runner heartbeat carrying `couriers` — raise one arena-level `notify` core condition for its owners, `baton.old-form` (detail: the form and its count, identifiers only; added to §7.3's list in the same PR), closed when the last old form goes. It shows in Needs you and `GET …/conditions`, which is how step 2's precondition is read.
-2. **Delete (its own PR, after step 1 shows none and after step 3's docs PR).** The four routes (`src/core/http.ts`, `src/core/front.ts`, `src/core/routes/`), the CLI command, the heartbeat's `couriers` and its validation (`src/core/validate.ts`), the response's `refused_couriers` and the `couriers` callback, the grant's `courier` flag, the token role `courier` and the policy's `courier` key role (`src/core/registry.ts`, `src/core/auth.ts`, `src/core/policy.ts`), the dashboard's courier views, `baton.old-form` and its §7.3 entry, and their tests (`test/integration/S-BTN-60.worker-couriers.test.ts`, S-BTN-126's courier case). Courier registrations are deleted and courier keys revoked, a key with no other registration deleted. The routes' entries leave `scripts/check-api-exceptions.json`. The tables, `src/core/notices.ts` and the `pool` credential are B-67's.
-3. **docs** (a docs PR before step 2 merges): docs' runner and courier setup drops `couriers` and `--asks`.
+2. **Moved to [B-618](B-618.mdx) (the owner, 2026-12-15).** Delete (its own PR, after step 1 shows none and after step 3's docs PR). The four routes (`src/core/http.ts`, `src/core/front.ts`, `src/core/routes/`), the CLI command, the heartbeat's `couriers` and its validation (`src/core/validate.ts`), the response's `refused_couriers` and the `couriers` callback, the grant's `courier` flag, the token role `courier` and the policy's `courier` key role (`src/core/registry.ts`, `src/core/auth.ts`, `src/core/policy.ts`), the dashboard's courier views, `baton.old-form` and its §7.3 entry, and their tests (`test/integration/S-BTN-60.worker-couriers.test.ts`, S-BTN-126's courier case). Courier registrations are deleted and courier keys revoked, a key with no other registration deleted. The routes' entries leave `scripts/check-api-exceptions.json`. The tables, `src/core/notices.ts` and the `pool` credential are B-67's.
+3. **Moved to [B-618](B-618.mdx).** **docs** (a docs PR before step 2 merges): docs' runner and courier setup drops `couriers` and `--asks`.
 4. **Keep** the delivery runner's grant flag (`deliver_interactions`, R-BTN-163) as the delivery path until the notifier is built. The outbox (R-BTN-171) is a proposal, built by B-65, and delivers no notification.
 
 ### Exit criteria
 
-- [ ] Step 1 merged; step 2 merged after it showed no arena, and after the docs PR.
-- [ ] `rg -n -i "courier" src cli` finds only `src/core/notices.ts`, its callers and migrations, which B-67 removes.
-- [ ] A heartbeat carrying `couriers` from a client at R-BTN-197's `min` is refused `invalid-params`; a courier-role API key or token is refused.
+- [ ] Step 1 merged: an arena still on a courier form raises one `baton.old-form` notify condition for its owners, listed in §7.3, closed when the last old form goes.
 - [ ] `npm test`, `npm run typecheck` and `npm run check:api` green; merged under the review gate.
+- Steps 2 and 3 and their exit criteria are [B-618](B-618.mdx)'s.
 
 ### Trust
 
@@ -54,3 +53,5 @@ Removes inputs (a courier's claim on a notice, an owner's courier list, a runner
 _filed 2026-12-08 by the complexity-review session._
 
 _(2026-12-08: review round 3: B-67's courier half moves here — its phase 3 warning, the heartbeat's `couriers` and `refused_couriers`, `GET /v1/courier/decisions`, `POST …/couriers`, the courier flag and roles, courier keys revoked, the docs courier setup, S-BTN-60 — and B-67 keeps the notices and the tables, after this. The plan no longer calls the unbuilt outbox a delivery path.)_
+
+_(2026-12-15: split by the owner's decision ("split the ticket and merge the part that's ready"): this ticket is step 1, the warning, which #883 builds. Steps 2 and 3 (the deletion and the docs PR) moved to B-618, which depends on this one.)_

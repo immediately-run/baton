@@ -131,14 +131,10 @@ beforeEach(async () => {
 });
 
 describe('S-BTN-21 capacity (R-BTN-178)', () => {
-  it('the read the confirm prints: every course whose legs require the capability, with the type', async () => {
-    const view = await keyCall(admin, `/v1/admin/capacities?capability=${encodeURIComponent(CAP)}`);
+  it('the capacity read carries no per-course definitions: capacity set has no preflight (B-551)', async () => {
+    const view = await keyCall(admin, '/v1/admin/capacities');
     expect(view.status).toBe(200);
-    // Both repositories' courses require it on implement and review, with the type's definition.
-    expect(view.json.requiring).toEqual([
-      { repository: 'docs', arena: 'docs', course: 'rdp-course', version: 1, legs: ['implement', 'review'], type: { description: 'a thing a leg may need', values: '^[-a-z0-9]{1,64}$' } },
-      { repository: 'ops', arena: 'ops', course: 'rdp-course', version: 1, legs: ['implement', 'review'], type: { description: 'a thing a leg may need', values: '^[-a-z0-9]{1,64}$' } },
-    ]);
+    expect(view.json).not.toHaveProperty('requiring');
     // B-202 (S-BTN-297): each capacity also carries the seats held and their claims.
     expect(view.json.capacities).toEqual([expect.objectContaining({ capability: CAP, capacity: 1, set_by: `admin:${admin.fingerprint}`, set_at: T0 })]);
     // Setting is an admin event (R-BTN-57).
@@ -273,10 +269,10 @@ describe('S-BTN-21 capacity (R-BTN-178)', () => {
     expect(await reap.json()).toMatchObject({ fence_pending: true });
     expect(await seatsOf(c1.json.claim_id)).toEqual([CAP]);
     expect((await claimAs(w3, W3.secret, { ticket_id: 'docs:RDP2' })).status).toBe(409);
-    // The dashboard's Needs-you list carries the runner's facts, and the clear — one POST,
+    // The running diagnostics carries the runner's facts, and the clear — one POST,
     // confirmed — ends the fence now, without the sidecar's report or the deadline.
-    const state = (await keyCall(admin, '/v1/admin/state')).json as { needs_you: { fence_pending: { id: number; hostname: string; last_seen_at: number; lease_timeout_s: number }[] } };
-    expect(state.needs_you.fence_pending).toEqual([expect.objectContaining({ id: c1.json.claim_id, hostname: 'vm-12', lease_timeout_s: 900 })]);
+    const state = (await keyCall(admin, '/v1/admin/state')).json as { diagnostics: { fence_pending: { id: number; hostname: string; last_seen_at: number; lease_timeout_s: number }[] } };
+    expect(state.diagnostics.fence_pending).toEqual([expect.objectContaining({ id: c1.json.claim_id, hostname: 'vm-12', lease_timeout_s: 900 })]);
     const cleared = await sessionCall(session, `/v1/ui/claims/${c1.json.claim_id}/fence-clear`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: ORIGIN }, body: JSON.stringify({ confirm: true }) });
     expect(cleared.status).toBe(200);
     expect(await cleared.json()).toEqual({ ok: true });

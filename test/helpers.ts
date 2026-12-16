@@ -8,6 +8,7 @@ import type { Store } from '../src/core/ports';
 import { call as hostCall, config as env, raw as hostRaw, tick as hostTick, withCore } from '#host';
 import { signedRequest, type SignOptions, type TestKey } from './lib/sshKeys';
 import { deliverySignature } from '../src/core/webhook';
+import { runnerProtocolCapabilities } from '../src/shared/protocol.mjs';
 
 export { HOST, withCore } from '#host';
 
@@ -175,7 +176,7 @@ export async function signedCall(name: string, path: string, o: Omit<SignOptions
 
 /** What the shipped create-pr's agent legs need (B-429): a test that runs one registers with `INFERS`. */
 export const INFERENCE = ['inference:codegen-implement', 'inference:review'];
-export const INFERS = { executor: { provides: INFERENCE } };
+export const INFERS = { executor: { provides: INFERENCE }, capabilities: ['agent-venue', ...runnerProtocolCapabilities()] };
 
 /** A heartbeat body with sensible defaults for `cred`'s host. B-142: the model tables' fields
  *  (`model_provider_id`, `billing`) are gone from the shape; the window test posts them. */
@@ -344,6 +345,8 @@ export class Git {
   readonly stations: Record<string, unknown> = {};
   private closed: { id: string; as: 'done' | 'withdrawn' }[] = [];
   registry: unknown[] = [course()];
+  /** B-551: the arena's `.baton/baton.json` declaration; unset, the post carries none (stage 1). */
+  capabilityTypes: unknown = undefined;
   constructor(private readonly token?: string) {}
 
   add(id: string, over: Record<string, unknown> = {}, station: unknown = placed('filed', [], [['implement', 'ready']])) {
@@ -362,7 +365,7 @@ export class Git {
     return this;
   }
   body(sha: string, parent: string | null, extra: Record<string, unknown> = {}) {
-    return { registry: this.registry, sha, parent_sha: parent, tickets: [...this.tickets.values()], closed: this.closed, stations: this.stations, ...extra };
+    return { registry: this.registry, ...(this.capabilityTypes === undefined ? {} : { capability_types: this.capabilityTypes }), sha, parent_sha: parent, tickets: [...this.tickets.values()], closed: this.closed, stations: this.stations, ...extra };
   }
   /** Fixture setup for scenarios that need prior Baton history. The seed is a database
    *  fixture, not something the sync endpoint is allowed to do. Subsequent posts are ordinary. */

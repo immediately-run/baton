@@ -15,3 +15,11 @@ export function seedLegacyHeldPlacement(
     ticket, leg, core.now());
   }));
 }
+
+/** S-BTN-50 (R-BTN-83): an owner's expedite on a ticket, so the export carries a
+ *  `ticket_overrides` row whose held-position columns the import then validates. */
+export function seedExpediteOverride(ticket: string, at: number): Promise<void> {
+  return withCore((core) => {
+    core.store.exec(`INSERT INTO ticket_overrides (ticket_id, expedite, set_by, set_at) VALUES (?, 1, 'owner', ?)`, ticket, at);
+  });
+}

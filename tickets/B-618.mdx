@@ -1,0 +1,47 @@
+---
+id: B-618
+status: available
+topics: [baton, people]
+owns: {}
+prs: []
+title: "B-618 — Delete the courier (B-563 steps 2 and 3)"
+depends_on: [B-563, B-56]
+order: 50
+tags: [roadmap-item]
+project: baton
+repos: [baton, docs]
+description: "Steps 2 and 3 of B-563's plan, split off on 2026-12-15 so B-563's warning (step 1) can land on its own. After the warning shows no arena on a courier form and docs no longer describes one, delete the courier's routes, CLI command, heartbeat field, grant flag and roles. B-67 then removes the notices and the tables."
+updated: 2026-12-15
+---
+
+**Brief:** the owner, 2026-12-15, on [B-563](B-563.mdx) (#883): "Can you split the ticket and merge the part that's ready", confirmed in bering's supervisor session. B-563 keeps step 1, the `baton.old-form` warning; this ticket takes steps 2 and 3 unchanged.
+
+**Spec:** as [B-563](B-563.mdx): [R-BTN-9](../spec/BATON_SPEC/08-runners.md#sec-8-1) (the heartbeat's `couriers`), [R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3) (delivery runners; the condition list), [R-BTN-188](../spec/BATON_SPEC/12-security.md#sec-12-8) (the `courier` key role), [R-BTN-127](../spec/BATON_SPEC/11-people.md#sec-11-3) (`owner … couriers`), [R-BTN-157](../spec/BATON_SPEC/12-security.md#sec-12-6) and [R-BTN-159](../spec/BATON_SPEC/11-people.md#sec-11-1) (no `courier` token role), [§13.2](../spec/BATON_SPEC/13-data-model.md#sec-13-2) (`couriers`). R-BTN-80 and R-BTN-103 are retired (`spec/BATON_SPEC_HISTORY.md`, 2026-10-20).
+
+**Depends on:** B-563 (its `baton.old-form` condition is how the precondition is read) and B-56 (`cli/decisions.mjs` reads the conditions route, so `GET /v1/courier/decisions` can go). **Related:** [B-67](B-67.mdx), which removes the notices, `src/core/notices.ts` and the courier tables after this lands.
+
+### Plan
+
+1. **docs** (a docs PR before step 2 merges): docs' runner and courier setup drops `couriers` and `--asks`.
+2. **Delete (its own PR, after B-563's warning shows no arena and after the docs PR).** The four routes (`src/core/http.ts`, `src/core/front.ts`, `src/core/routes/`), the CLI command, the heartbeat's `couriers` and its validation (`src/core/validate.ts`), the response's `refused_couriers` and the `couriers` callback, the grant's `courier` flag, the token role `courier` and the policy's `courier` key role (`src/core/registry.ts`, `src/core/auth.ts`, `src/core/policy.ts`), the dashboard's courier views, `baton.old-form` and its §7.3 entry, and their tests (`test/integration/S-BTN-60.worker-couriers.test.ts`, S-BTN-126's courier case). Courier registrations are deleted and courier keys revoked, a key with no other registration deleted. The routes' entries leave `scripts/check-api-exceptions.json`. The tables, `src/core/notices.ts` and the `pool` credential are B-67's.
+3. **Keep** the delivery runner's grant flag (`deliver_interactions`, R-BTN-163) as the delivery path until the notifier is built.
+
+### Exit criteria
+
+- [ ] The docs PR merged; then the deletion merged, after B-563's `baton.old-form` showed no arena.
+- [ ] `rg -n -i "courier" src cli` finds only `src/core/notices.ts`, its callers and migrations, which B-67 removes.
+- [ ] A heartbeat carrying `couriers` from a client at R-BTN-197's `min` is refused `invalid-params`; a courier-role API key or token is refused.
+- [ ] `npm test`, `npm run typecheck` and `npm run check:api` green; merged under the review gate.
+
+### Trust
+
+Removes inputs (a courier's claim on a notice, an owner's courier list, a runner's courier declaration); adds none.
+
+### Invariants
+
+- R-BTN-163: the delivery runner's grant flag and what Needs you lists are unchanged.
+- R-BTN-159: API keys are runner, owner and administrator credentials only.
+
+## Status
+
+_filed 2026-12-15 by bering's supervisor session, split from B-563 on the owner's decision._

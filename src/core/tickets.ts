@@ -11,7 +11,9 @@ import { ATTEMPTS_HOLD_AT } from './attempts';
 import { CLAIM_LEASE_END_SQL, claimIsStalled, type Recommendation } from './claims';
 import { fileUrl, type Forge } from './links';
 import type { BatonCore } from './baton';
-import type { Row } from './ports';
+import type { Row, Store } from './ports';
+import { BATON_WAITS } from './blocks';
+import type { Inherited } from './waits';
 
 /** §11.4's words, in precedence: the first that applies is the ticket's state. */
 export const TICKET_STATES = ['unconfirmed', 'running', 'waiting-person', 'held', 'blocked', 'backing-off', 'awaiting-sync', 'suspended', 'ready', 'closed'] as const;
@@ -99,6 +101,8 @@ export interface TicketRow {
   offer_order?: Recommendation['order'];
   parent: string | null;
   expedite: boolean;
+  /** R-BTN-370: a dependency target's inherited expedite and rank, and where each came from. */
+  inherited?: Inherited;
   /** R-BTN-83: where the head snapshot places it; null where it places it nowhere. */
   position: { station: string; path_len: number; next_leg: string | null } | null;
   state: TicketState;
@@ -131,6 +135,12 @@ type Held = {
   kind: string; last_seen_at: number; last_activity_at: number | null; lease_timeout_ms: number; api_lease_cap_at: number | null; lease_ends_at: number | null; leg: string | null; session_url: string | null; session_incarnation: number | null;
 };
 
+/** A ticket still needs a fresh snapshot after its end; a pending fence still owns it.
+ * Keep the queries that use this predicate together so the scanner can check the composed SQL. */
+const AWAITING_SNAPSHOT_SQL = `(EXISTS (SELECT 1 FROM claims c WHERE c.ticket_id = t.id
+  AND c.end_observation >= COALESCE((SELECT observation FROM board_head WHERE repository_id = t.repository_id), 0))
+  AND NOT EXISTS (SELECT 1 FROM claims c WHERE c.ticket_id = t.id AND c.status = 'reaped' AND c.fence_pending = 1))`;
+
 /** Every row of the repository, in the list's order: the ready ones in Baton's matching order
  *  (R-BTN-61 — the board read's own `ORDER BY`), then the others by state precedence and id,
  *  then closures without a live source row (all Baton ends, recent source closures). `withEligible` adds
@@ -146,12 +156,30 @@ export function ticketRows(cx: TicketsCtx, repo: string, sessionLink?: SessionLi
   }>(
     `SELECT t.id, t.title, t.course_id, t.tags, t.ord, t.rank, s.to_end, a.ready_since, t.parent, t.expedite, t.blocked_since,
             s.station, s.path_len, s.next_leg, a.state AS leg_state, a.waiting_on,
-            ${awaitingSnapshotSql('t.id', 't.repository_id')} AS awaiting_sync,
+            ${AWAITING_SNAPSHOT_SQL} AS awaiting_sync,
             o.hold, o.hold_reason, o.retry_after, o.set_by, o.set_at, o.expedite AS o_expedite
      FROM tickets t LEFT JOIN ticket_stations s ON s.ticket_id = t.id
      LEFT JOIN ticket_next_legs a ON a.ticket_id = t.id AND a.leg = s.next_leg
      LEFT JOIN ticket_overrides o ON o.ticket_id = t.id
      WHERE t.repository_id = ? ORDER BY (t.expedite OR COALESCE(o.expedite, 0)) DESC, s.to_end, t.rank IS NULL, t.rank, a.ready_since, t.id`, repo);
+  // R-BTN-370: a dependency target's inheritance, read beside the rows; where any ticket has one,
+  // the order takes the effective keys (an own expedite, then an inherited one; the lower rank).
+  const inherits = new Map(cx.sql<{ ticket_id: string; expedite_from: string | null; rank: number | null; rank_from: string | null }>(
+    'SELECT ticket_id, expedite_from, rank, rank_from FROM inherited_urgency WHERE ticket_id >= ? AND ticket_id < ?', lo, hi)
+    .map((u) => [u.ticket_id, u]));
+  if (inherits.size) {
+    const asc = (a: number | null, b: number | null) => (a === b ? 0 : a == null ? -1 : b == null ? 1 : a - b);
+    const keyOf = (t: (typeof tickets)[number]) => {
+      const u = inherits.get(t.id);
+      return { expedite: t.expedite || t.o_expedite ? 2 : u?.expedite_from ? 1 : 0, rank: u?.rank ?? t.rank };
+    };
+    tickets.sort((a, b) => {
+      const ka = keyOf(a);
+      const kb = keyOf(b);
+      return kb.expedite - ka.expedite || asc(a.to_end, b.to_end) || Number(ka.rank == null) - Number(kb.rank == null)
+        || asc(ka.rank, kb.rank) || asc(a.ready_since, b.ready_since) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+    });
+  }
   const requires = new Map<string, string[]>();
   for (const r of cx.sql<{ ticket_id: string; name: string }>(
     'SELECT ticket_id, name FROM ticket_requires WHERE ticket_id >= ? AND ticket_id < ? ORDER BY ticket_id, name', lo, hi)) {
@@ -249,6 +277,9 @@ export function ticketRows(cx: TicketsCtx, repo: string, sessionLink?: SessionLi
     rows.push({
       ticket_id: t.id, title: t.title, course: end?.course_id ?? t.course_id, requires: req, requires_unmet: req.filter((r) => !held.has(r)),
       tags: list(t.tags), order: t.ord, rank: t.rank, to_end: t.to_end, ready_since: t.ready_since, parent: t.parent, expedite: !!t.expedite || !!t.o_expedite,
+      ...((u) => (u ? { inherited: {
+        ...(u.expedite_from ? { expedite: u.expedite_from } : {}),
+        ...(u.rank != null && u.rank_from ? { rank: { rank: u.rank, from: u.rank_from } } : {}) } } : {}))(inherits.get(t.id)),
       position: end?.final_station != null ? { station: end.final_station, path_len: end.path_len ?? 0, next_leg: null }
         : t.station == null ? null : { station: t.station, path_len: t.path_len ?? 0, next_leg: t.next_leg },
       state, reasons, detail, closed: facts.closed,
@@ -276,14 +307,56 @@ export function ticketRows(cx: TicketsCtx, repo: string, sessionLink?: SessionLi
   return [...ready, ...rest, ...closed];
 }
 
-/** `counts`: how many of the repository's rows stand under each state word, and `total`. */
-/** The ticket-local facts of rule 1's last clause; a pending fence still owns the ticket. */
-export function awaitingSnapshotSql(ticket: 't.id' | 'q.ticket_id', repository: 't.repository_id' | 'q.repository_id') {
-  return `(EXISTS (SELECT 1 FROM claims c WHERE c.ticket_id = ${ticket}
-    AND c.end_observation >= COALESCE((SELECT observation FROM board_head WHERE repository_id = ${repository}), 0))
-    AND NOT EXISTS (SELECT 1 FROM claims c WHERE c.ticket_id = ${ticket} AND c.status = 'reaped' AND c.fence_pending = 1))`;
+/** S-BTN-338: count observed queue tickets waiting on a fresh snapshot, not evidence. */
+export function countAwaitingSnapshot(sql: TicketsCtx['sql'], repository: string): number {
+  return sql<{ waiting_tickets: number }>(`SELECT COUNT(*) AS waiting_tickets
+    FROM (SELECT ticket_id AS id, repository_id FROM observed_queue) t
+    WHERE t.repository_id = ? AND ${AWAITING_SNAPSHOT_SQL}
+      AND NOT EXISTS (SELECT 1 FROM claims c WHERE c.ticket_id = t.id
+        AND c.status = 'completed' AND c.confirmed_at IS NULL)`, repository)[0].waiting_tickets;
 }
 
+/** R-BTN-94: both alarm reads use the same deadlines. Only a forge delivery enrols a
+ * repository in the original stamp-only backstop (whose comparison is strict). */
+export function syncBackstopDeadlines(store: Store, through: number, interval: number, mode: 'due'): { repository_id: string; at: number; enrolled: number }[];
+export function syncBackstopDeadlines(store: Store, through: number, interval: number, mode: 'next'): { at: number | null }[];
+export function syncBackstopDeadlines(store: Store, through: number, interval: number, mode: 'due' | 'next') {
+  const select = mode === 'due'
+    ? 'SELECT repository_id, at, enrolled FROM deadlines ORDER BY repository_id'
+    : 'SELECT min(at) AS at FROM deadlines';
+  return store.exec(`WITH candidates AS (
+    SELECT r.id AS repository_id, s.last_dispatch_at AS enrolled_at,
+      COALESCE(h.last_posted_at, r.sync_wanted_at, 0) AS posted_at, COALESCE(d.last_dispatch_at, 0) AS sent_at
+    FROM repositories r INDEXED BY repositories_sync_targets
+    LEFT JOIN webhook_syncs s ON s.repository_id = r.id
+    LEFT JOIN webhook_dispatch d ON d.repository_id = r.id
+    LEFT JOIN board_head h ON h.repository_id = r.id
+    WHERE r.retired_at IS NULL AND r.dispatch IS NOT NULL AND (
+      s.repository_id IS NOT NULL OR (COALESCE(h.last_posted_at, r.sync_wanted_at, 0) <= ?
+        AND COALESCE(d.last_dispatch_at, 0) <= ? AND (r.sync_wanted_at IS NOT NULL OR EXISTS (
+        SELECT 1 FROM ticket_next_legs n INDEXED BY next_legs_sync_wait
+        CROSS JOIN ticket_stations p ON p.ticket_id = n.ticket_id AND p.next_leg = n.leg
+        WHERE n.state = 'waiting' AND n.ticket_id >= r.id || ':' AND n.ticket_id < r.id || ';'
+          AND COALESCE(n.waiting_on, '') NOT IN (SELECT value FROM json_each(?))
+          AND NOT EXISTS (SELECT 1 FROM claims c WHERE c.ticket_id = n.ticket_id AND c.status = 'active')
+      ) OR EXISTS (
+        SELECT 1 FROM claims e INDEXED BY claims_end_observation
+        CROSS JOIN tickets t ON t.id = e.ticket_id
+        CROSS JOIN ticket_stations p ON p.ticket_id = t.id
+        CROSS JOIN ticket_next_legs n ON n.ticket_id = t.id AND n.leg = p.next_leg
+        WHERE e.end_observation >= COALESCE(h.observation, 0) AND t.repository_id = r.id AND n.state = 'ready'
+          AND NOT EXISTS (SELECT 1 FROM claims c WHERE c.ticket_id = t.id AND c.status = 'active')
+          AND ${AWAITING_SNAPSHOT_SQL}
+      )))
+    )
+  ), deadlines AS (
+    SELECT repository_id, enrolled_at IS NOT NULL AS enrolled, CASE WHEN enrolled_at IS NOT NULL
+      THEN enrolled_at + ? + 1 ELSE (CASE WHEN posted_at > sent_at THEN posted_at ELSE sent_at END) + ? END AS at
+    FROM candidates
+  ) ${select}`, through - interval, through - interval, JSON.stringify(BATON_WAITS), interval, interval).toArray();
+}
+
+/** `counts`: how many of the repository's rows stand under each state word, and `total`. */
 export function countStates(rows: readonly TicketRow[]): Record<string, number> {
   const counts: Record<string, number> = Object.fromEntries(TICKET_STATES.map((s) => [s, 0]));
   for (const r of rows) counts[r.state]++;
@@ -384,6 +457,8 @@ export function ticketDetail(cx: TicketsCtx, repo: string, id: string, path: str
     },
     conditions,
     scope,
+    // R-BTN-370, R-BTN-163: computed when read, never stored.
+    ...((v) => ({ waits_on: v.waitsOn(id), waiting: v.waiting(id), stuck_on: v.stuckOn(id) }))(cx.core.waits.view()),
     /** R-BTN-19: a reaped claim whose fence is still pending — what `claim.fence-clear` clears. */
     fence: fenced ? { claim_id: fenced.id, runner_id: fenced.runner_id, hostname: fenced.hostname, since: fenced.ended_at } : null,
     resume: cx.core.claims.resumeOf(id),

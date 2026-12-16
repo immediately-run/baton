@@ -27,8 +27,8 @@
 //   baton admin -i KEY probe add --key PUB --label L
 //   baton admin -i KEY resource add NAME --scope account|service --schema FILE|JSON    (R-BTN-76)
 //   baton admin -i KEY instance add NAME --serves a,b --repositories x,y
-//   baton admin -i KEY capacity set <capability> <n> [--yes]                 (R-BTN-178)
-//   baton admin -i KEY capacity set <capability> --clear [--yes]             (R-BTN-178)
+//   baton admin -i KEY capacity set <capability> <n>                         (R-BTN-178)
+//   baton admin -i KEY capacity set <capability> --clear                     (R-BTN-178)
 //   baton admin -i KEY capacity list
 //   baton admin -i KEY settings set [--link-hosts a,b|none] [--session-hosts a,b|none]
 //   baton admin -i KEY freeze | unfreeze | seal                          (R-BTN-88, §4.8: the move)
@@ -182,6 +182,7 @@
 // The URL is `--url`, else BATON_URL, else the home in force's origin (B-121), else
 // https://baton.immediately.run.
 import { git } from '../src/defaults/git.mjs';
+import { forgeConnection, tokenOf } from '../src/defaults/forges/connection.mjs';
 import { provenanceLabel, PROVENANCE_LIMIT } from '../src/shared/provenanceLabel.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -199,6 +200,7 @@ import { DEFAULT_URL, homesPath } from '../src/client/config.mjs';
 export { send, DEFAULT_URL, homesPath };
 import { clientVersion, packageVersion, workingTreeOf } from '../src/client/version.mjs';
 import { compareVersions, parseVersion } from '../src/shared/versions.mjs';
+import { takeRunnerCredentials } from '../src/runner/credentials.mjs';
 
 /** The package the pinned release command names (B-138): `npx --yes @immediately-run/baton@<version>`. */
 export const PINNED_PACKAGE = '@immediately-run/baton';
@@ -360,7 +362,7 @@ function devFlagPositions(argv) {
  * @param {(path: string) => string} [readKey]
  * @param {(path: string) => string} [readJson]
  * @param {{repository: string | null, names: string[]} | null} [home]
- * @returns {{method: string, path: string, body?: Record<string, unknown>, file?: string, readFile?: string, confirm?: {question: string, yes: boolean}, stopLookup?: string, preflight?: {method: string, path: string, question: string}, yes?: boolean, resolveCodeRepos?: {repository: string, offline: {repo_id: string, owner_id: string} | null}, resolvePushers?: {repository: string, entries: PusherEntry[], yes: boolean}}}
+ * @returns {{method: string, path: string, body?: Record<string, unknown>, file?: string, readFile?: string, confirm?: {question: string, yes: boolean}, stopLookup?: string, resolveCodeRepos?: {repository: string, offline: {repo_id: string, owner_id: string} | null}, resolvePushers?: {repository: string, entries: PusherEntry[], yes: boolean}}}
  */
 export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? p : readFileSync(p, 'utf8').trim()), readJson = (p) => readFileSync(p, 'utf8'), home = null) {
   const [cmd, ...rest] = argv;
@@ -632,9 +634,6 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       return { method: 'POST', path: '/v1/admin/instances', body: { name: need(positional[0], 'the instance name'), serves: need(list(flags.serves), '--serves'), repositories: list(flags.repositories) ?? [] } };
     }
     if (cmd === 'capacity' && rest[0] === 'set') {
-      // R-BTN-178: an administrator's statement that the name denotes one thing across every
-      // repository — so the command reads what the courses' legs require first (the preflight
-      // GET) and asks to confirm before it signs the PUT. --yes answers the prompt beforehand.
       const { flags, positional } = parseArgs(rest.slice(1), ['clear', 'yes'], [], 2);
       const capability = need(positional[0], 'the capability');
       let capacity = null;
@@ -644,13 +643,7 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       } else if (positional[1] != null) {
         throw new Error('baton admin capacity set <capability> <n> | baton admin capacity set <capability> --clear');
       }
-      return {
-        method: 'PUT', path: '/v1/admin/capacities', body: { capability, capacity },
-        // The confirm print's own read, and the prompt's question:
-        preflight: { method: 'GET', path: `/v1/admin/capacities?capability=${encodeURIComponent(capability)}`,
-          question: flags.clear ? `clear ${capability}'s capacity (its seats become unlimited)?` : `set ${capability}'s capacity to ${capacity}?` },
-        yes: !!flags.yes,
-      };
+      return { method: 'PUT', path: '/v1/admin/capacities', body: { capability, capacity } };
     }
     if (cmd === 'capacity' && rest[0] === 'list') {
       parseArgs(rest.slice(1), [], [], 0);
@@ -890,27 +883,6 @@ export async function confirmAsk(question, yes, out, input, terminalOnly = false
   return line === 'y' || line === 'yes';
 }
 
-/** R-BTN-178's confirm (B-106): print every course whose legs require the capability, with the
- *  type's definition in each, then ask. `--yes` answers beforehand; without a TTY the command
- *  refuses rather than prompt a pipe. `out` and `in` are injected for the test. */
-/** @param {{ requiring?: readonly {repository: string, course: string, version: number, legs: string[], type?: {description?: string, values?: string} | null}[], capacities?: readonly {capability: string, capacity: number | null, set_at: number, set_by: string}[] } | null} answer
- * @param {string} question @param {boolean} yes @param {PromptOutput} out @param {PromptInput} input */
-export async function confirmCapacity(answer, question, yes, out, input) {
-  const requiring = Array.isArray(answer?.requiring) ? answer.requiring : [];
-  if (requiring.length) {
-    for (const c of requiring) {
-      const type = c.type ? ` — ${c.type.description} (values ${c.type.values})` : '';
-      out.write(`${c.repository}/${c.course} v${c.version}: its legs ${c.legs.join(', ')} require it${type}\n`);
-    }
-  } else {
-    out.write(`no course of this Baton names the capability in a leg's requires — setting it is the administrator's own statement of the name\n`);
-  }
-  for (const c of Array.isArray(answer?.capacities) ? answer.capacities : []) {
-    if (c.capacity != null) out.write(`${c.capability}: capacity ${c.capacity} (set ${new Date(c.set_at).toISOString()} by ${c.set_by})\n`);
-  }
-  return confirmAsk(question, yes, out, input);
-}
-
 /** A JSON argument: inline (`{…}`), else a file holding it. */
 function jsonArg(v, readJson) {
   const text = v.trim().startsWith('{') ? v : readJson(v);
@@ -990,22 +962,25 @@ function pusherTarget(host, settings) {
 /** Read in either direction. A name match is exact (ignoring case), and a reverse lookup
  *  must return the very id requested. Reject unsafe JSON numbers rather than round an id. */
 async function forgeUser({ forge, host }, { login, id }, fetchImpl, env) {
-  const base = forgeApi(forge, host);
-  const prefix = forge.toUpperCase();
-  const isPublic = publicForge(host) === forge;
-  const tokenName = isPublic ? `${prefix}_TOKEN` : `BATON_${prefix}_PUSHER_TOKEN`;
-  if (!isPublic) {
-    const originName = `BATON_${prefix}_PUSHER_ORIGIN`;
-    const { origin } = new URL(base);
-    if (env[originName] !== origin) throw new Error(`set ${originName}=${origin} and ${tokenName} to look up users on ${host}`);
-  }
-  const token = env[tokenName];
-  if (!token) throw new Error(`no ${tokenName} to look up users on ${host}`);
+  const connection = forgeConnection(forge, host, env, () => {
+    const prefix = forge.toUpperCase();
+    const isPublic = publicForge(host) === forge;
+    const tokenName = isPublic ? tokenOf(forge) : `BATON_${prefix}_PUSHER_TOKEN`;
+    if (!isPublic) {
+      const originName = `BATON_${prefix}_PUSHER_ORIGIN`;
+      const { origin } = new URL(base);
+      if (env[originName] !== origin) throw new Error(`set ${originName}=${origin} and ${tokenName} to look up users on ${host}`);
+    }
+    const token = env[tokenName];
+    if (!token) throw new Error(`no ${tokenName} to look up users on ${host}`);
+    return token;
+  });
+  const base = connection.api();
   const path = login != null
     ? (forge === 'gitlab' ? `/users?username=${encodeURIComponent(login)}` : `/users/${encodeURIComponent(login)}`)
     : (forge === 'gitea' ? `/users/search?uid=${id}` : `${forge === 'github' ? '/user' : '/users'}/${id}`);
   const res = await fetchImpl(`${base}${path}`, {
-    headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', 'User-Agent': 'baton-cli' },
+    headers: { Authorization: `Bearer ${connection.token()}`, Accept: 'application/json', 'User-Agent': 'baton-cli' },
     redirect: 'error', signal: AbortSignal.timeout(10_000),
   });
   if (!res.ok) throw new Error(`${host} answered HTTP ${res.status}`);
@@ -1104,24 +1079,18 @@ export async function resolveCodeRepos(url, keyFile, entries, { repository, fetc
       out.push({ path: e.path, forge, host, repo_id: e.repo_id, owner_id: e.owner_id });
       continue;
     }
-    const token = env[`${forge.toUpperCase()}_TOKEN`];
-    if (!token) throw new Error(`${e.path}: no ${forge.toUpperCase()}_TOKEN to read its ids from ${host} — set it, or pass --forge-ids <repo id>,<owner id>`);
-    const base = forgeApi(forge, host);
-    const res = await fetchImpl(`${base}${repoPath(forge, e.path)}`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', 'User-Agent': 'baton-cli' } });
+    const connection = forgeConnection(forge, host, env, () => {
+      const token = env[tokenOf(forge)];
+      if (!token) throw new Error(`${e.path}: no ${tokenOf(forge)} to read its ids from ${host} — set it, or pass --forge-ids <repo id>,<owner id>`);
+      return token;
+    });
+    const res = await fetchImpl(`${connection.api()}${repoPath(forge, e.path)}`, { headers: { Authorization: `Bearer ${connection.token()}`, Accept: 'application/json', 'User-Agent': 'baton-cli' }, redirect: 'error' });
     if (!res.ok) throw new Error(`${forge} (${host}) answered ${res.status} for ${e.path}: the token cannot read it, or it does not exist`);
     const ids = forgeIdsOf(forge, await res.json());
     if (ids == null) throw new Error(`${forge} (${host}) answered no repository and owner ids for ${e.path}`);
     out.push({ path: e.path, forge, host, repo_id: ids.repo_id, owner_id: ids.owner_id });
   }
   return out;
-}
-
-/** A forge's REST origin for `host`: GitHub's own is api.github.com; an Enterprise host serves
- *  `/api/v3`; GitLab `/api/v4`; Gitea `/api/v1`. */
-function forgeApi(forge, host) {
-  if (forge === 'github') return host === 'github.com' ? 'https://api.github.com' : `https://${host}/api/v3`;
-  if (forge === 'gitlab') return `https://${host}/api/v4`;
-  return `https://${host}/api/v1`;
 }
 
 /** The REST path that reads a repository's ids on each forge. */
@@ -1289,6 +1258,7 @@ async function testCourse(argv) {
   // output (each end station's) and the conditions its legs may raise, each course its legs'
   // spawns name printed beside it; `baton course test` prints it.
   for (const line of kit.signatureLines(input)) process.stdout.write(`${line}\n`);
+  for (const warning of kit.protocolWarnings(input)) process.stdout.write(`warning: protocol unchecked: ${warning}\n`);
   for (const v of violations) process.stdout.write(`✗ ${v.rule}: ${v.message}\n`);
   process.stdout.write(violations.length ? `${violations.length} violation(s)\n` : '✓ no violations\n');
   return violations.length ? 1 : 0;
@@ -1372,12 +1342,10 @@ async function humanKeyMain(argv) {
 /** The policy's knobs, dotted, in the spec table's order — the CLI's own copy of
  *  src/core/policy.ts's KNOBS, which the bundled core cannot share with this file. */
 const POLICY_KNOBS = [
-  'approvers.members', 'approvers.trust', 'approvers.policy', 'human_key',
-  'grants.default_trust', 'grants.one_per_domain', 'grants.trusted_domain',
-  'refs.default_branch', 'refs.tags', 'refs.other', 'refs.baton', 'refs.legs',
+  'approvers.members', 'approvers.policy', 'human_key',
   'paths.protected', 'paths.control', 'paths.tickets',
   'merge.trusted', 'merge.reviews', 'merge.checks', 'tickets.created',
-  'repos.unlisted', 'outbox.git', 'outbox.source', 'inputs.board', 'attestations', 'readings', 'floors',
+  'repos.unlisted', 'outbox.source', 'attestations', 'readings', 'floors',
 ];
 
 /** One knob's value, read out of a document by its dotted path. */
@@ -1581,6 +1549,10 @@ const isConnectionArg = (_, i, args) => connectionOptions.includes(args[i]) || c
  *  caller (the CLI prints `baton: …` and exits 2). Exported for the tests of that contract. */
 /** @param {string[]} argv @returns {Promise<number>} */
 export async function main(argv) {
+  if (argv[0] === 'doctor') {
+    const { doctorMain } = (await import('../scripts/baton-run.mjs')).default;
+    return doctorMain(argv.slice(1));
+  }
   if (argv[0] === 'archive-refused') {
     const { bundleLocal } = await import('../scripts/bundle.mjs');
     const { archiveRefusedMain } = await bundleLocal('src/runner/archiveRefused.ts', 'archive-refused.mjs');
@@ -1772,8 +1744,10 @@ Example: baton report soak docs --max-idle-share 10 --json
   if (argv[0] === 'run' || (argv[0] === 'runner' && argv[1] === 'start')) {
     // §6.13: the runner is TypeScript under src/runner; bundle it (a checkout runs the CLI with
     // its devDependencies), then run it in this process's stead.
+    // R-BTN-144: even the esbuild child started by this import must not inherit runner auth.
+    const credentials = takeRunnerCredentials();
     const { runMain } = (await import('../scripts/baton-run.mjs')).default;
-    return runMain(argv.slice(argv[0] === 'run' ? 1 : 2));
+    return runMain(argv.slice(argv[0] === 'run' ? 1 : 2), { credentials });
   }
   if (argv[0] === 'queue') {
     // R-BTN-202 (B-248): this host's local work queue for the runners on one home — local
@@ -1852,16 +1826,6 @@ Example: baton report soak docs --max-idle-share 10 --json
   if (p.resolveCodeRepos) {
     p.body.code_repos = await resolveCodeRepos(url, keyFile, p.body.code_repos, p.resolveCodeRepos);
     delete p.resolveCodeRepos;
-  }
-  // R-BTN-178: `capacity set` reads what the courses' legs require and asks to confirm before
-  // the PUT goes out — one name, one thing (R-BTN-137) is the administrator's own statement.
-  if (p.preflight) {
-    const read = await send(url, p.preflight, keyFile);
-    if (!(read.status >= 200 && read.status < 300)) {
-      process.stdout.write(`${JSON.stringify(read.json)}\n`);
-      return 1;
-    }
-    if (!(await confirmCapacity(read.json, p.preflight.question, p.yes, process.stdout, process.stdin))) return 1;
   }
   // §12.2: a destructive action with no preflight read — retiring a repository — asks the same
   // way: --yes answers beforehand, a terminal decides, a pipe refuses.

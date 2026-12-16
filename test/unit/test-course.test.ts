@@ -8,7 +8,10 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { checkCourse, entryViolations, legExports, readInputs, removed, shortestRoute, signatureLines, spawnsViolations, staticViolations, type KitInput } from '../../src/local/testCourse';
+import { checkCourse, entryViolations, legExports, readInputs, removed, protocolViolations, protocolWarnings, shortestRoute, signatureLines, spawnsViolations, staticViolations, type KitInput } from '../../src/local/testCourse';
+import { courseFileText } from '../../src/defaults/repo-source';
+import { builtIn } from '../../src/defaults/courses';
+import { protocolSchemaResolver } from '../../src/defaults/protocol-needs';
 import { courseSchemas } from '../../src/defaults/cli';
 import { parseSchemaId } from '../../src/shared/schema.mjs';
 import { graphOf } from '../../src/core/graph';
@@ -37,6 +40,16 @@ describe('baton test-course', () => {
     const person = { start: 'a', start_leg: 'go', end: ['y', 'z'], stations: { a: {}, b: {}, c: {}, y: {}, z: {} }, legs: { go: { from: ['a'], to: ['b', 'c'] }, ask: { from: ['c'], to: ['y'], kind: 'person', asks: 'owner' }, on: { from: ['b'], to: 'z' } } };
     expect(shortestRoute(graphOf(person))!.map((s) => s.leg)).toEqual(['go', 'on']);
     expect(await checkCourse(input({ live: [{ id: 'T-1', path: [{ leg: 'implement', reached: 'pr-open' }] }] }))).toEqual([]);
+  }, 60_000);
+
+  it('S-BTN-73 (B-551): the base is posted with its own arena types, not the proposed head\'s', async () => {
+    const lab = (values: string) => ({ description: 'A lab', values });
+    const withLab = (values: string) => ({ ...roadmapPr, capability_types: { lab: lab(values) } });
+    // The PR declares the arena's lab type and brings the course's own declaration to match it;
+    // the base declared none in .baton/baton.json, so its course's own declaration stood alone.
+    const change = { base: withLab('^[a-z]+$'), proposed: withLab('^bench$'), capabilityTypes: { lab: lab('^bench$') } };
+    expect(await checkCourse(input({ ...change, baseCapabilityTypes: null }))).toEqual([]);
+    expect(await checkCourse(input(change))).toEqual([]);
   }, 60_000);
 
   it('a file the core refuses — a loop no leg bounds — fails naming the course rule', async () => {
@@ -407,4 +420,25 @@ describe('the kit\'s schema half (B-52)', () => {
       }
     }
   });
+});
+
+
+it('S-BTN-383: the kit rejects missing stamp and inherited standard schema capabilities', () => {
+  const schema = 'roadmap-pr:question@1';
+  const k = input({ proposed: { ...roadmapPr, legs: { ...roadmapPr.legs,
+    review: { ...roadmapPr.legs.review, outputs: { question: { schema } } },
+  } }, schemas: [{ id: schema, schema: { 'x-baton-base': 'std:review-question@1' }, digest: '' }],
+  legScripts: [{ name: 'fix', exports: [], stamp: ['ctx:claim.offered_leg@1'] }, { name: 'merge', exports: [] }],
+  overrides: [{ name: 'fix', exports: ['run'] }] });
+  expect(protocolViolations(k)).toEqual([
+    { rule: 'protocol', message: 'review: missing runner:std:review-question.1 in requires.capabilities' },
+    { rule: 'protocol', message: 'fix: missing runner:ctx:claim-offered-leg.1 in requires.capabilities' },
+  ]);
+  expect(protocolWarnings(k)).toEqual(['legs/merge.mjs: no stamp', 'legs/fix.run.mjs: override receives the whole context']);
+  // The review-pr runtime has no review-question stamp. Its rendered capability must come
+  // from the custom schema's std base, not from the standard create-pr review row.
+  const b = { ...builtIn('review-pr')!, course: k.proposed as Record<string, unknown> };
+  const rendered = JSON.parse(courseFileText(b, protocolSchemaResolver(k.schemas!)));
+  expect(rendered.legs.review.requires.capabilities).toContain('runner:std:review-question.1');
+  expect(protocolViolations({ ...k, proposed: rendered, legScripts: [{ name: 'review', exports: [], stamp: [] }] })).toEqual([]);
 });

@@ -30,7 +30,6 @@ export const REMIND_AFTER_S = { min: 3600, max: 604_800, default: 86_400 } as co
 /** R-BTN-103: a runner courier seen within a day gets its `(repository, asks)` a pool copy; a pool
  *  copy unclaimed for an hour is listed under Needs you. */
 export const POOL_WINDOW_MS = 24 * 3_600_000;
-export const POOL_UNCLAIMED_MS = 3_600_000;
 /** §3's write budget (spec-silent, recorded on R3-1256): a heartbeat refreshes a runner courier's
  *  `seen_at` only once it is an hour old, so the 24-hour window is kept to within an hour. */
 export const SEEN_REFRESH_MS = 3_600_000;
@@ -395,20 +394,6 @@ export class Notices {
     this.exec(`UPDATE notices SET state = 'queued', not_before = ?, updated_at = ? WHERE state = 'claimed' AND not_before <= ?`, now, now, now);
     this.exec(`UPDATE notices SET state = 'queued', not_before = ?, updated_at = ? WHERE state = 'sent' AND not_before <= ?`, now, now, now);
     this.exec(`DELETE FROM notices WHERE state = 'closed' AND not_before <= ?`, now);
-  }
-
-  /** §14 Needs you (R-BTN-103): a pool copy unclaimed for an hour, and a repository with `owner`
-   *  decisions open and no personal channel for `owner`. */
-  needsYou(now: number) {
-    return {
-      pool_unclaimed: this.rows(`SELECT n.repository_id, n.ticket_id, n.ref AS decision, n.updated_at AS since FROM notices n
-                                 WHERE n.credential_id = ? AND n.state = 'queued' AND n.updated_at <= ? ORDER BY n.updated_at, n.id`, POOL, now - POOL_UNCLAIMED_MS),
-      no_owner_channel: this.rows(`SELECT t.repository_id, COUNT(*) AS decisions FROM ticket_decisions d JOIN tickets t ON t.id = d.ticket_id
-                                   WHERE d.asks = 'owner' AND NOT EXISTS (
-                                     SELECT 1 FROM couriers c JOIN credentials k ON k.id = c.credential_id
-                                     WHERE c.repository_id = t.repository_id AND c.asks = 'owner' AND k.revoked_at IS NULL)
-                                   GROUP BY t.repository_id ORDER BY t.repository_id`),
-    };
   }
 
   /** The dashboard's read-only list of personal channels (R-BTN-66: the CLI changes them). */

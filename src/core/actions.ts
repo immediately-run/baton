@@ -417,7 +417,7 @@ export const ACTIONS: Action[] = [
       { method: 'POST', path: '/v1/ui/scope/{finding}/resolve' },
     ],
     callers: [ADMIN, OWNER, SESSION_ANY], input: NONE,
-    ui: { view: ['repository/tickets/{ticket}'] },
+    ui: { view: ['repository/tickets/{ticket}', 'repository/sync'] },
   },
   {
     id: 'repo.cutover', summary: 'Cut a repository over: Baton allocates its work from now on.',
@@ -431,7 +431,7 @@ export const ACTIONS: Action[] = [
     effect: 'destructive', http: { method: 'POST', path: '/v1/admin/adoptions/{ticket}/confirm' },
     callers: [ADMIN, SESSION_ADMIN],
     input: { type: 'object', required: ['confirm'], properties: { confirm: CONFIRM } },
-    ui: { route: { method: 'POST', path: '/v1/ui/adoptions/{ticket}/confirm' }, view: ['repository/sync'] },
+    ui: { route: { method: 'POST', path: '/v1/ui/adoptions/{ticket}/confirm' }, view: ['repository/board'] },
   },
   {
     // B-201 (Decision 5a): the held post's Accept is the Sync screen's, one click (R-BTN-11).
@@ -531,8 +531,7 @@ export const ACTIONS: Action[] = [
   },
   {
     id: 'admin.capacity.list', summary: 'Each capability with a capacity: its seats, those held and the claims holding them.',
-    effect: 'read', http: { method: 'GET', path: '/v1/admin/capacities' }, callers: [ADMIN, SESSION_ADMIN],
-    input: { type: 'object', properties: { capability: { type: 'string', description: 'One capability: the courses whose legs require it, too.' } } },
+    effect: 'read', http: { method: 'GET', path: '/v1/admin/capacities' }, callers: [ADMIN, SESSION_ADMIN], input: NONE,
   },
   {
     id: 'admin.instance.list', summary: 'The resource instances, each with its state and every reading in force, by instrument.',

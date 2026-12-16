@@ -3,6 +3,7 @@
 // its course file, the facts its station function reads, how each leg's stub turns the agent's
 // answer into a position, and the Markdown instructions shipped for each leg. One table, so a
 // course is added in one place. Course code in the CLI, never core (§2b).
+import { withProtocolNeeds } from './protocol-needs';
 import { CREATE_PR_COURSE, CREATE_SPEC_COURSE, REVIEW_PR_COURSE, stationsPr, stationsReviewPr, stationsSpec, type BatonRecord, type PrFact, type PrGraph, type StationsResult } from './course-pr';
 import { stationsTickets, type CourseGraph } from './ticket-state';
 import type { AgentLeg, LegStub } from './stub-config';
@@ -20,6 +21,7 @@ export interface StationCtx {
   repository: string | null;
   /** The default-branch commit read by this sync. */
   defaultHead?: string;
+  defaultChecks?: (string | null)[];
   /** The course file as the checkout has it: the bounds the function reads. */
   graph: Record<string, unknown>;
   /** B-110: Baton's own record, read with the sync's observation — the owner's answers to posted
@@ -187,12 +189,12 @@ const CREATE_PR: BuiltIn = {
   // 6: B-429's inference needs. A runner without `executor.provides` is refused rule 4 by them, so
   // min_runner_version stays 3 (B-311's reconcile leg). 7: B-529's test waivers. 8: B-329's
   // operator legs, implement and fix, each admitting a person's session claim; a runner reads
-  // neither key, so it stays 3.
-  version: 8,
-  summary: 'implement a ticket in a PR, gate every review round behind its tests, review it in up to three blind rounds, fix, hand the third round\'s blockers to the owner, merge',
+  // neither key, so it stays 3. 9: B-427's gate runs before first review and before merge.
+  version: 9,
+  summary: 'implement a ticket in a PR, test before the first review and before merge, review it in up to three blind rounds, fix, hand the third round\'s blockers to the owner, merge',
   course: CREATE_PR_COURSE,
   reads: 'prs',
-  stations: (ctx) => stationsPr({ tickets: ctx.tickets, facts: ctx.facts, closed: ctx.closed, done: ctx.done, branchPatterns: ctx.branchPatterns, repository: ctx.repository, graph: ctx.graph as PrGraph, baton: ctx.baton, defaultHead: ctx.defaultHead }),
+  stations: (ctx) => stationsPr({ tickets: ctx.tickets, facts: ctx.facts, closed: ctx.closed, done: ctx.done, branchPatterns: ctx.branchPatterns, repository: ctx.repository, graph: ctx.graph as PrGraph, baton: ctx.baton, defaultHead: ctx.defaultHead, defaultChecks: ctx.defaultChecks }),
   legs: {
     // B-81: the stub verifies its PR on the forge (open, on a branch the patterns map to this
     // ticket, its head pushed) before returning pr-open — never the agent's exit code alone.
@@ -204,16 +206,16 @@ const CREATE_PR: BuiltIn = {
     implement: { position: { reached: 'pr-open', next: 'run-tests' }, verify: 'pr', delivered: true },
     // B-110: the deterministic gate — no agent. The stub runs `npm run <test_script>` itself on
     // the PR branch's fetched head, bounded, and returns the station it ran from (the claim's,
-    // pr-open or fixed): green advances to review, red routes to fix — never back to implement —
+    // pr-open, reviewed or adjudicated): green advances to review or merge, red routes to fix —
     // wherever the push came from, naming the failing script's last lines in the marker it
     // makes on the tested head and the close pushes.
     'run-tests': { tests: true },
-    // The verdict decides what the review queues: merge for approve, fix for changes — until the
+    // The verdict decides what the review queues: the merge gate for approve, fix for changes — until the
     // rounds run out (B-110: the run that reaches the file's `max_runs`, or one the owner granted
     // past it): then changes queue `adjudicate`, waiting on the owner, so the claim suspends
     // there rather than spend a fix the owner has not asked for (round 1, finding 6).
     review: { ask: { ...VERDICT, values: [...VERDICT.values, 'owner'] }, positions: {
-      approve: { reached: 'reviewed', next: 'merge' },
+      approve: { reached: 'reviewed', next: 'run-tests' },
       owner: { reached: 'reviewed', next: 'decide', suspend: true },
       changes: { reached: 'reviewed', next: 'fix', atRun: {
         min: 'review-limit',
@@ -221,14 +223,13 @@ const CREATE_PR: BuiltIn = {
       } },
     } },
     'review-resolution': { ask: VERDICT, positions: {
-      approve: { reached: 'reviewed', next: 'merge' },
+      approve: { reached: 'reviewed', next: 'run-tests' },
       changes: { reached: 'reviewed', next: 'adjudicate', suspend: true },
     } },
-    // B-110: a fix's push re-opens the gate, so what follows fix is run-tests again — the next
-    // round waits on a green head, never on the fix's own word for it.
-    // B-231: from the gate's red (pr-open, fixed) a fix that pushed nothing is no fix — the stub
+    // B-427: after fix, sync offers the next review with its usual CI wait.
+    // B-231: from the gate's red a fix that pushed nothing is no fix — the stub
     // fails the leg rather than send the unchanged tree back to the gate, up to 30 times.
-    fix: { position: { reached: 'fixed', next: 'run-tests' }, pushes: 'after-red' },
+    fix: { position: { reached: 'fixed', next: 'review', suspend: true }, pushes: 'after-red' },
     // B-110: the third round's blockers are the owner's — the leg waits on them (the sync posts
     // the `review-rounds-<n>` decision carrying their question) until they answer through Baton
     // (`baton owner resolve … merge|owner|round`). No agent reproduces anything, so no runner is
@@ -242,7 +243,7 @@ const CREATE_PR: BuiltIn = {
   },
 };
 
-export const BUILT_INS: BuiltIn[] = [
+const STANDARD_COURSES: BuiltIn[] = [
   CREATE_PR,
   {
     id: 'review-pr',
@@ -365,6 +366,10 @@ export const BUILT_INS: BuiltIn[] = [
     },
   },
 ];
+
+export const BUILT_INS: BuiltIn[] = STANDARD_COURSES.map((b) => ({
+  ...b, course: withProtocolNeeds(b.id, b.course as { legs: Record<string, unknown> }),
+}));
 
 /** The course a built-in replaced, still placed for a repository scaffolded before: `pr`, whose
  * own course file (review 4, fix 3, no adjudicate) the `create-pr` station function reads. It is

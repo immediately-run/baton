@@ -271,8 +271,7 @@ answered by the policy read, and floors, with `floor-violated` and the stop of a
 whose floor is broken (R-BTN-189); human-only keys (`POST /v1/human-keys`, R-BTN-185); and a
 work attestations (R-BTN-181), including a person's answer. The built document's knob
 names, presets and guarantee names are those of `src/core/policy.ts`, which the tables below
-do not match everywhere: the built code still has knobs, a guarantee and a protection report
-store that this section no longer has, which B-189 removes; and it keeps as two lists
+do not match everywhere: the built code keeps as two lists
 (`approvers.members`, `approvers.policy`), as the knob `human_identity` and as the owner settings
 `pushers`, `runner_pushers`, `code_repos` and `scope_policy` what this section's `approvers`,
 `forge_identities`, `code_repos` and `scope_policy` knobs hold (not built, B-560).
@@ -385,10 +384,9 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     Baton's migration act.
   - **Previewing a policy change.** `dry_run: true` (`--dry-run` on `policy apply` or `policy set`)
     uses the same current version, approver and change validation as apply, but changes no
-    policy or trust settings and adds no policy audit event. `changed` lists the changed knobs;
-    `guarantees` gives their projected result using Baton's current protection report.
-    `trust_cleared` lists the trust settings apply would clear (`grant:<fingerprint>` or
-    `courier:<fingerprint>`), not grants it would revoke. On a change from `inputs.answers: git`
+    policy and adds no policy audit event. `changed` lists the changed knobs; `guarantees`
+    gives their projected result against the current arena facts. `trust_cleared` is kept as
+    an empty compatibility field. On a change from `inputs.answers: git`
     to `attestation` with no human-only key admitted by the decision route (R-BTN-116),
     `stops.legs` lists the person legs that could take an answer from each live ticket's current
     station, including when another leg is queued, as `{ticket_id, leg}`. `stops.tickets` lists
@@ -507,8 +505,6 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     A cell may name a fact beside the policy's values (`human-gates-hardware`'s owner key).
     Wherever Baton computes a guarantee (the policy read, a floor, a migration), it evaluates the
     whole cell at that moment, so a version's guarantees can change with no new version.
-    **Not built** (B-189): `human-gates` computed from `approvers`; the code reports it
-    broken.
 
     Every guarantee holds against hostile legs, pushers and content where the deployment keeps
     §12.8's duty, within what its knobs' enforcers enforce and nothing §12.8's lists exclude;
@@ -567,8 +563,9 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     labels no grant with a domain and compares no two runs by where they ran: review is
     independent because each review is its own `reads_only` run of the exact head (R-BTN-183).
   - **Nothing requires a leg to write the default branch or a tag.** Claims, status and course
-    history are Baton's, and the standard courses commit only on the ticket's branch under every
-    policy (R-BTN-131). Under `merge.trusted`, no course commits to the default branch and
+    history are Baton's, and the standard courses commit work on the ticket's branch. The
+    cooperative `create-pr` merge stub may fast-forward the tested default tip to the tested
+    candidate, using the merge leg's existing access (R-BTN-131). Under `merge.trusted`, no course commits to the default branch and
     `merge` legs are trusted legs (R-BTN-182). Under `tickets.created: proposed`, nothing writes
     a ticket file on the default branch directly: a ticket a runner's action would create
     (R-BTN-165) and a withdrawal (R-BTN-171) are proposed on a branch and land by a
@@ -930,9 +927,9 @@ outside the scope then never lands. Two reports say what a leg did outside it wh
   completed and unconfirmed, or reaped fence-pending), so the delivery of a final push (R-BTN-8)
   that lands after the claim's `end()` still finds the claim that covers it. A push to a
   repository no open claim's scope covers records an `unclaimed-write` finding.
-- **Findings.** Each finding is one open row per shape. A `scope-exceeded` or `unclaimed-write`
-  finding is listed under Needs you (R-BTN-163) from the moment it is raised until an owner resolves
-  it — the acknowledgement that it was looked at, logged `scope-resolved`. Under the policy's
+- **Findings.** Each finding is one open row per shape. The ticket page shows `scope-exceeded`
+  findings, and the arena's Sync screen shows ticketless `unclaimed-write` findings to an administrator.
+  A finding stays open until resolved — the acknowledgement that it was looked at, logged `scope-resolved`. Under the policy's
   `scope_policy: hold`, a `scope-exceeded` finding also holds its ticket until an owner lifts
   the hold (R-BTN-12).
 

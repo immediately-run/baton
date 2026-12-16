@@ -39,6 +39,14 @@ if (leg === 'implement') {
   // B-495: a fix that should have retested without an agent fails if its agent starts.
   if (process.env.TEST_FIX_NOT_RUN) { console.error('the fix agent ran'); process.exit(3); }
   if (process.env.TEST_FIX_NOOP) process.exit(0);
+  if (process.env.TEST_FIX_SIBLING_CHECKOUT) {
+    const cwd = process.env.TEST_FIX_SIBLING_CHECKOUT;
+    writeFileSync(`${cwd}/fixed.txt`, 'Sibling correction\n');
+    execFileSync('git', ['add', 'fixed.txt'], { cwd });
+    execFileSync('git', ['commit', '-m', 'Fix sibling CI'], { cwd });
+    execFileSync('git', ['push', 'origin', 'HEAD'], { cwd });
+    process.exit(0);
+  }
   const branch = process.env.TEST_FIX_BRANCH ?? 'claude/T-1-fixture';
   if (git('branch', '--show-current').trim() !== branch) throw new Error('fix did not start on the PR branch');
   if (process.env.TEST_FIX_BASE) {
@@ -65,13 +73,17 @@ if (leg === 'implement') {
 } else if (leg === 'reconcile') {
   console.log(`delivered ${process.env.TEST_DELIVERED_SHA} fixture change verified`);
 } else if (leg === 'merge') {
+  if (readFileSync(process.env.BATON_INSTRUCTIONS, 'utf8').includes('The stub owns the home write')) {
+    console.log(process.env.TEST_HOME_LANDING_REFUSAL ?? 'ready-to-land');
+    process.exit(0);
+  }
   const attempt = spawnSync('gh', ['pr', 'merge', pr], { encoding: 'utf8' });
   if (attempt.error) throw attempt.error;
   // An agent that reports a refusal exits normally. It is the shipped leg that must fail.
   if (attempt.status !== 0) {
     console.log(attempt.stderr.trim());
   } else if (base === 'main') {
-    git('merge', '--ff-only', ref);
+    git('merge', '--no-edit', ref);
     writeFileSync(ticket, readFileSync(ticket, 'utf8').replace('status: available', 'status: done'));
     git('commit', '-m', 'Close the merged ticket', '--', ticket);
     git('push', 'origin', 'HEAD:main');

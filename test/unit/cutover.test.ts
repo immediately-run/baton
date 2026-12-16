@@ -87,7 +87,7 @@ describe('adoption requests that went stale', () => {
     expect((await runnerCall('/v1/runner/adopt', { secret: a.secret, body: { ticket_id: 'docs:R3-9001' } })).status).toBe(200);
     return a;
   };
-  const adoptions = async () => ((await stateView()) as { needs_you: { adoptions: unknown[] } }).needs_you.adoptions;
+  const adoptions = async () => ((await stateView()) as { diagnostics: { adoptions: unknown[] } }).diagnostics.adoptions;
 
   it('a legacy claim that ends takes its request with it: gone from Needs you; confirm is not-found', async () => {
     await setup();

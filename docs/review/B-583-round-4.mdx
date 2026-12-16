@@ -1,0 +1,11 @@
+---
+title: "B-583 review round 4"
+description: "The Rule 9 blocker and its disposition."
+---
+
+Reviewed head: `36c94fad8835f832cfff7a478435929b35ed8d51`.
+[Forge review](https://github.com/immediately-run/baton/pull/832#pullrequestreview-6315968143).
+Verdict: changes requested.
+
+- [Blocking: declaration and claim loading resolve a branch source independently](https://github.com/immediately-run/baton/pull/832#discussion_r4901020312), carried over from [round 3](https://github.com/immediately-run/baton/pull/832#discussion_r4900585780). Pinned runners now require a source commit, even if the arena supplies a version override. The regression advances the source branch beyond the synced commit and checks refusal before the first heartbeat. Development loading still uses the claim's recorded source commit and emits its warning.
+- [Should-fix carried over from round 2: stale snapshot wording](https://github.com/immediately-run/baton/pull/832#discussion_r4895693281). R-BTN-131 now refers to R-BTN-72 for both course and override reads.

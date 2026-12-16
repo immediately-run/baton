@@ -1,3 +1,6 @@
+import { DROP_PROTECTION_MIGRATION } from '../core/deprecated';
+import retireRunnerDistrustSql from './0208_retire_runner_distrust.sql';
+import { retireRunnerDistrust } from '../core/policy';
 import questionSources from './0176_question_sources.sql';
 import ownerConditions from './0178_owner_conditions.sql';
 import runRestarts from './0179_run_restarts.sql';
@@ -87,13 +90,16 @@ import retryConditions from './0175_retry_conditions.sql';
 import syncAttestationParts from './0177_sync_attestation_parts.sql';
 import sessionJoin from './0182_session_join.sql';
 import hardwareEnrollment from './0183_hardware_enrollment.sql';
+import capabilityWithdrawals from './0185_capability_withdrawals.sql';
 import dropCourseMetadata from './0191_drop_course_metadata.sql';
 import queueHealthReport from './0186_queue_health_report.sql';
 import dropPolicyPins from './0188_drop_policy_pins.sql';
 import runnerProtocol from './0189_runner_protocol.sql';
 import arenaCapabilityTypes from './0190_arena_capability_types.sql';
 import batonPositions from './0194_baton_positions.sql';
+import listingConditions from './0198_listing_conditions.sql';
 import pendingAnswerRef from './0203_pending_answer_ref.sql';
+import dropLegacyRunnerNames from './0205_drop_legacy_runner_names.sql';
 import coordinatedClosure from './0192_coordinated_closure.sql';
 import retiredPolicyPurge from './0193_retired_policy_purge.sql';
 import retryBackoff from './0195_retry_backoff.sql';
@@ -101,6 +107,8 @@ import policyProjection from './0199_policy_projection.sql';
 import sessionClaims from './0200_session_claims.sql';
 import operatorLegs from './0201_operator_legs.sql';
 import { graphOf } from '../core/graph';
+import inheritedUrgency from './0204_inherited_urgency.sql';
+import heldPositions from './0206_held_positions.sql';
 import forgeNotifications from './0181_forge_notifications.sql';
 import eventLookups from './0049_event_lookups.sql';
 import alarmIndexes from './0052_alarm_indexes.sql';
@@ -367,6 +375,7 @@ export const MIGRATIONS: Migration[] = [
   { id: 172, sql: attestationBlocks },
   { id: 173, sql: pendingWorkWrites },
   { id: 183, sql: hardwareEnrollment },
+  { id: 185, sql: capabilityWithdrawals },
   { id: 186, sql: queueHealthReport, backfill: (store, _random, now) => {
     store.exec(`UPDATE conditions SET outcome = 'closed', closed_at = ?, closed_how = 'cause-ended'
       WHERE outcome = 'open' AND type IN ('baton.' || 'unclaimable', 'baton.' || 'runner-starved', 'baton.' || 'no-runner', 'baton.' || 'capability-missing')`, now());
@@ -390,6 +399,7 @@ export const MIGRATIONS: Migration[] = [
   } },
   // Owner-state import compares MAX(id); the retry JSON format needs its own schema version.
   { id: 195, sql: retryBackoff },
+  { id: 198, sql: listingConditions },
   { id: 199, sql: policyProjection },
   // R-BTN-372, R-BTN-188: the moment writer `session` began. A policy version stored before it
   // admits `session` for `std:arrival@1` where it admits `sync` (as one stored before
@@ -399,4 +409,8 @@ export const MIGRATIONS: Migration[] = [
   } },
   { id: 201, sql: operatorLegs },
   { id: 203, sql: pendingAnswerRef },
+  { id: 204, sql: inheritedUrgency },
+  { id: 205, sql: dropLegacyRunnerNames },
+  { id: 206, sql: heldPositions },
+  { id: DROP_PROTECTION_MIGRATION, sql: retireRunnerDistrustSql, backfill: (store, _random, now) => retireRunnerDistrust(store, now()) },
 ];

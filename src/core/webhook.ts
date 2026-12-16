@@ -14,8 +14,7 @@ import { BatonError } from './http';
 import { equalBytes, readCapped } from './auth';
 import { GIT_REPO, MAX_WEBHOOK_PUSHER } from './validate';
 import type { ForgeNotification } from './forgeNotify';
-import { BATON_WAITS } from './blocks';
-import { awaitingSnapshotSql } from './tickets';
+import { syncBackstopDeadlines } from './tickets';
 import type { Store } from './ports';
 
 /** The events the App subscribes to (R-BTN-73; `check_suite` dropped after the sixth review). */
@@ -384,46 +383,10 @@ export class Webhooks {
     for (const id of repositories) this.c.store.exec(STAMP_UPSERT, id, now);
   }
 
-  /** R-BTN-94: both alarm reads use the same deadlines. Only a forge delivery enrols a
-   * repository in the original stamp-only backstop (whose comparison is strict). */
-  private syncDeadlines<T>(through: number, select: string, ...params: unknown[]): T[] {
-    return this.rows<T>(`WITH candidates AS (
-      SELECT r.id AS repository_id, s.last_dispatch_at AS enrolled_at,
-        COALESCE(h.last_posted_at, r.sync_wanted_at, 0) AS posted_at, COALESCE(d.last_dispatch_at, 0) AS sent_at
-      FROM repositories r INDEXED BY repositories_sync_targets
-      LEFT JOIN webhook_syncs s ON s.repository_id = r.id
-      LEFT JOIN webhook_dispatch d ON d.repository_id = r.id
-      LEFT JOIN board_head h ON h.repository_id = r.id
-      WHERE r.retired_at IS NULL AND r.dispatch IS NOT NULL AND (
-        s.repository_id IS NOT NULL OR (COALESCE(h.last_posted_at, r.sync_wanted_at, 0) <= ?
-          AND COALESCE(d.last_dispatch_at, 0) <= ? AND (r.sync_wanted_at IS NOT NULL OR EXISTS (
-          SELECT 1 FROM ticket_next_legs n INDEXED BY next_legs_sync_wait
-          CROSS JOIN ticket_stations p ON p.ticket_id = n.ticket_id AND p.next_leg = n.leg
-          WHERE n.state = 'waiting' AND n.ticket_id >= r.id || ':' AND n.ticket_id < r.id || ';'
-            AND COALESCE(n.waiting_on, '') NOT IN (SELECT value FROM json_each(?))
-            AND NOT EXISTS (SELECT 1 FROM claims c WHERE c.ticket_id = n.ticket_id AND c.status = 'active')
-        ) OR EXISTS (
-          SELECT 1 FROM claims e INDEXED BY claims_end_observation
-          CROSS JOIN tickets t ON t.id = e.ticket_id
-          CROSS JOIN ticket_stations p ON p.ticket_id = t.id
-          CROSS JOIN ticket_next_legs n ON n.ticket_id = t.id AND n.leg = p.next_leg
-          WHERE e.end_observation >= COALESCE(h.observation, 0) AND t.repository_id = r.id AND n.state = 'ready'
-            AND NOT EXISTS (SELECT 1 FROM claims c WHERE c.ticket_id = t.id AND c.status = 'active')
-            AND ${awaitingSnapshotSql('t.id', 't.repository_id')}
-        )))
-      )
-    ), deadlines AS (
-      SELECT repository_id, enrolled_at IS NOT NULL AS enrolled, CASE WHEN enrolled_at IS NOT NULL
-        THEN enrolled_at + ? + 1 ELSE (CASE WHEN posted_at > sent_at THEN posted_at ELSE sent_at END) + ? END AS at
-      FROM candidates
-    ) ${select}`, through - SYNC_STALE_MS, through - SYNC_STALE_MS, JSON.stringify(BATON_WAITS), SYNC_STALE_MS, SYNC_STALE_MS, ...params);
-  }
-
   /** Stamp the shared dispatch window before the host sends, so failures retain the deadline. */
   dueSync(through: number): { dispatches: string[]; next: number | null } {
     const now = this.c.now();
-    const deadlines = this.syncDeadlines<{ repository_id: string; at: number; enrolled: number }>(through,
-      'SELECT repository_id, at, enrolled FROM deadlines ORDER BY repository_id');
+    const deadlines = syncBackstopDeadlines(this.c.store, through, SYNC_STALE_MS, 'due');
     const dispatches: string[] = [];
     let next = Infinity;
     for (const { repository_id: id, at, enrolled } of deadlines) {
@@ -442,8 +405,7 @@ export class Webhooks {
 
   /** Wake at the earliest deadline, not at the next periodic tick. */
   nextDue(): number | null {
-    return this.syncDeadlines<{ at: number | null }>(Number.MAX_SAFE_INTEGER,
-      'SELECT min(at) AS at FROM deadlines')[0]?.at ?? null;
+    return syncBackstopDeadlines(this.c.store, Number.MAX_SAFE_INTEGER, SYNC_STALE_MS, 'next')[0]?.at ?? null;
   }
 
   /** A delivery changes only the enrolled deadlines; avoid reading the board on this hot path. */

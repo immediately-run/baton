@@ -50,7 +50,7 @@ it.each(['routed', 'undeclared', 'wrong departure'] as const)('handles a needs-p
   const claimRow = (await rows('SELECT station, status, end_reason, end_detail, failed_attempt FROM claims WHERE id = ?', id))[0];
   const queue = () => rows('SELECT station, path_len, next_leg, next_source FROM ticket_stations WHERE ticket_id = ?', 'docs:P');
   const holds = await rows('SELECT hold_reason FROM ticket_overrides WHERE ticket_id = ? AND hold = 1', 'docs:P');
-  const needsYou = () => withCore((core) => core.questions.needsYou('docs'));
+  const needsYou = () => withCore((core) => core.questions.queuedQuestions('docs'));
   expect(claimRow).toMatchObject({ station, status: 'released', end_reason: reason });
   if (scenario !== 'routed') {
     expect(holds).toEqual([{ hold_reason: 'non-retryable:spec' }]);

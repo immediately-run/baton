@@ -23,7 +23,7 @@
 // for a list, the convention `{<items>: [...], next_cursor?, counts?}` with `cursorOf` and
 // `pageOf` (./kit.ts), timestamps as epoch milliseconds; filter fields only (R-BTN-33). A read
 // writes nothing.
-import { pathSegment } from '../routes/kit';
+import { pathSegment, runnerSecret } from '../routes/kit';
 import { readPrincipal } from '../routes/principal';
 import { hiddenSessionLink, type SessionLinkView } from '../links';
 import { sha256Hex } from '../runnerApi';
@@ -85,10 +85,7 @@ export function etagOf(cx: ReadCtx, call: ReadCall, route: ReadRoute, runner: Re
 
 /** Optional R-BTN-14 proof, without refreshing liveness on a read. */
 async function reportingRunner(cx: ReadCtx, cred: string, req: Request): Promise<ReportingRunner | null> {
-  const secret = req.headers.get('X-Runner-Secret');
-  const legacy = req.headers.get('X-Worker-Secret');
-  if (secret !== null && legacy !== null && secret !== legacy) return null;
-  const proof = secret ?? legacy;
+  const proof = runnerSecret(req);
   if (!proof) return null;
   // Refuse an ambiguous proof rather than choosing between sessions with the same hash.
   const owners = cx.sql<ReportingRunner & { reaped_at: number | null }>(

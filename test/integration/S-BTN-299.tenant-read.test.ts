@@ -7,7 +7,7 @@
 //   2. the request rates are the core's own counter (R-BTN-87): a burst of requests under the
 //      fake clock shows as the 5-minute mean and the largest 5 seconds, and falls out of the
 //      window five minutes on;
-//   3. `needs_you` carries the listings that belong to no repository — the keys notice, the
+//   3. `diagnostics` carries the listings that belong to no repository — the keys notice, the
 //      figures over 80% of the envelope and (B-203) the unknown instances, the runners on an
 //      old client and those declaring no course — as `GET /v1/admin/state` assembles them;
 //   4. `frozen_at` follows a freeze and an unfreeze; `not_built` names the store's size;
@@ -49,7 +49,7 @@ describe('S-BTN-299 the tenant read (B-202)', () => {
     const { status, json, etag } = await read('/v1/admin/tenant');
     expect(status).toBe(200);
     expect(etag).toBeNull();
-    expect(Object.keys(json).sort()).toEqual(['day', 'envelope', 'figures', 'frozen_at', 'live_claims', 'needs_you', 'not_built', 'sealed_at', 'server_time']);
+    expect(Object.keys(json).sort()).toEqual(['day', 'diagnostics', 'envelope', 'figures', 'frozen_at', 'live_claims', 'not_built', 'sealed_at', 'server_time']);
     expect(json.envelope).toEqual({ live_runners: 50, repositories: 20, live_tickets: 5000, history_rows: 1000000, requests_per_second: 20, burst_in_5s: 100 });
     const count = async (q: string) => (await rows<{ n: number }>(q))[0].n;
     expect(figure(json, 'live_runners').value).toBe(await count(`SELECT COUNT(*) AS n FROM runners WHERE reaped_at IS NULL AND kind != 'legacy'`));
@@ -71,8 +71,8 @@ describe('S-BTN-299 the tenant read (B-202)', () => {
     expect((json.figures as Row[]).map((f) => f.figure)).toEqual((state.capacity.figures as Row[]).map((f) => f.figure));
     for (const name of ['live_runners', 'repositories', 'live_tickets', 'history_rows']) expect(figure(json, name)).toEqual((state.capacity.figures as Row[]).find((f) => f.figure === name));
     // B-203: with the instance-wide listings the state read lists beside them (S-BTN-305).
-    expect(json.needs_you).toEqual({ keys: state.needs_you.keys, capacity: state.needs_you.capacity,
-      stale_clients: state.needs_you.stale_clients, stale_skills_no_course: state.needs_you.stale_skills.filter((r: { repository_id: string | null }) => r.repository_id == null) });
+    expect(json.diagnostics).toEqual({ keys: state.diagnostics.keys, capacity: state.diagnostics.capacity,
+      stale_clients: state.diagnostics.stale_clients, stale_skills_no_course: state.diagnostics.stale_skills.filter((r: { repository_id: string | null }) => r.repository_id == null) });
 
     // The session's answer, at the same instant: the same counts.
     const res = await sessionCall(cookie, '/v1/admin/tenant');
@@ -80,7 +80,7 @@ describe('S-BTN-299 the tenant read (B-202)', () => {
     expect(res.headers.get('ETag')).toBeNull();
     const viaSession = (await res.json()) as Row;
     for (const name of ['live_runners', 'repositories', 'live_tickets', 'history_rows']) expect(figure(viaSession, name)).toEqual(figure(json, name));
-    expect([viaSession.live_claims, viaSession.needs_you]).toEqual([json.live_claims, json.needs_you]);
+    expect([viaSession.live_claims, viaSession.diagnostics]).toEqual([json.live_claims, json.diagnostics]);
   });
 
   it('the rates reflect a burst of requests under the fake clock, and the window forgets it', async () => {
@@ -98,21 +98,21 @@ describe('S-BTN-299 the tenant read (B-202)', () => {
     expect(figure(burst, 'burst_in_5s').value).toBe(30);
     expect(figure(burst, 'requests_per_second').value).toBe(0.1);
     expect(figure(burst, 'burst_in_5s')).toMatchObject({ envelope: 100, over: false });
-    // Over 80% of the burst envelope: listed under needs_you.capacity, as the state read lists it.
+    // Over 80% of the burst envelope: listed under diagnostics.capacity, as the state read lists it.
     for (let i = 0; i < 55; i++) expect((await sessionCall(cookie, '/v1/admin/settings')).status).toBe(200);
     const over = (await read('/v1/admin/tenant')).json;
     expect(figure(over, 'burst_in_5s')).toMatchObject({ value: 86, over: true });
-    expect(over.needs_you.capacity).toEqual([{ figure: 'burst_in_5s', value: 86, envelope: 100 }]);
+    expect(over.diagnostics.capacity).toEqual([{ figure: 'burst_in_5s', value: 86, envelope: 100 }]);
     // Five minutes on, the window holds the read alone.
     await setClock(T1 + 600_000 + 301_000);
     const after = (await read('/v1/admin/tenant')).json;
     expect([figure(after, 'requests_per_second').value, figure(after, 'burst_in_5s').value]).toEqual([0, 1]);
-    expect(after.needs_you.capacity).toEqual([]);
+    expect(after.diagnostics.capacity).toEqual([]);
   });
 
   it('carries the keys notice and the freeze mark', async () => {
     await rows(`INSERT INTO baton_settings (key, value) VALUES ('keys_notice', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, JSON.stringify({ refused: 'line 2 is no key', revoked_listed: ['SHA256:abc'] }));
-    expect((await read('/v1/admin/tenant')).json.needs_you.keys).toEqual({ refused: 'line 2 is no key', revoked_listed: ['SHA256:abc'] });
+    expect((await read('/v1/admin/tenant')).json.diagnostics.keys).toEqual({ refused: 'line 2 is no key', revoked_listed: ['SHA256:abc'] });
     expect((await keyCall(admin, '/v1/admin/freeze', {})).status).toBe(200);
     expect((await read('/v1/admin/tenant')).json.frozen_at).toBe(T0);
     expect((await keyCall(admin, '/v1/admin/unfreeze', {})).status).toBe(200);

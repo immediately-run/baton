@@ -124,7 +124,14 @@ export async function repositoryRead(core: BatonCore, req: Request, url: URL, re
       ? [...new Set(core.runners.grantedCapabilities(cred, repo))].filter((x) => x !== 'none').sort()
       : null;
   }
-  if (boardRead) return json({ ...boardView(core, repo, granted, sessionLink, runnerId, offerView === 'repository'), ...(offerView ? { offer_view: offerView } : {}) });
+  if (boardRead) {
+    const running_diagnostics = who.kind === 'session' ? {
+      ...core.claims.runningDiagnostics(repo),
+      ...(role === 'admin' ? { adoptions: core.cutover.adoptions().filter((a) => typeof a.ticket_id === 'string' && repositoryOf(a.ticket_id) === repo) } : {}),
+    } : undefined;
+    return json({ ...boardView(core, repo, granted, sessionLink, runnerId, offerView === 'repository'),
+      ...(offerView ? { offer_view: offerView } : {}), ...(running_diagnostics ? { running_diagnostics } : {}) });
+  }
   if (policy) return policyRead(core, repo);
   if (show) {
     const id = ticketOf(repo, show[2]);
@@ -161,14 +168,11 @@ export async function repositoryRead(core: BatonCore, req: Request, url: URL, re
   if (blocks) {
     const id = ticketOf(repo, blocks[2]);
     let runner: number | null = null;
-    const currentWho = url.searchParams.get('runner');
-    const legacyWho = url.searchParams.get('worker');
-    if (currentWho != null && legacyWho != null && currentWho !== legacyWho) throw new BatonError('invalid-params', 'runner and worker differ');
-    const who = currentWho ?? legacyWho;
+    if (url.searchParams.has('worker')) throw new BatonError('invalid-params', 'worker: no longer accepted; use runner=me');
+    const who = url.searchParams.get('runner');
     if (who != null) {
       if (who !== 'me' || role !== 'runner') throw new BatonError('invalid-params', 'runner: only `me`, from a runner session');
-      const { secret, legacyName } = runnerSecret(req);
-      runner = await core.runners.authRunner(cred, secret, clientVersionOf(req.headers.get(CLIENT_HEADER)), legacyWho != null || legacyName);
+      runner = await core.runners.authRunner(cred, runnerSecret(req), clientVersionOf(req.headers.get(CLIENT_HEADER)));
     }
     if (blocks[3] === 'prerequisites') {
       const leg = url.searchParams.get('leg');
@@ -186,17 +190,17 @@ function policyRead(core: Pick<BatonCore, 'policies' | 'now'>, repository: strin
   if (!cur) throw new BatonError('not-found', `${repository} has no policy yet`);
   const at = core.now();
   const named = core.policies.floors(repository);
-  const legacy = named.length ? core.policies.legacyGuaranteesFor(repository, true) : null;
+  const guarantees = core.policies.guaranteesFor(repository);
   return json({
     repository,
     version: cur.version,
     hash: cur.hash,
     policy: cur.policy,
-    guarantees: core.policies.guaranteesFor(repository),
+    guarantees,
     floors: cur.policy.floors ?? [],
     legacy_floors: named.map(({ name, guarantees, remove_by }) => ({
       name, guarantees, remove_by,
-      broken_guarantees: guarantees.filter((g) => !legacy?.[g as keyof NonNullable<typeof legacy>]),
+      broken_guarantees: guarantees.filter((g) => !guarantees[g as keyof typeof guarantees]),
     })),
     at,
     // CLI 0.1.3 and 0.1.4 format this unconditionally in `owner policy show`.

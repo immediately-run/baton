@@ -45,6 +45,7 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 
 **Baton and courses**
 
+- Chose to run the test gate before first review and before merge, not after every fix (R-BTN-131; [B-427's revision of B-110](../BATON_SPEC_HISTORY.md)).
 - Chose a minimal core that acts only on its own vocabulary, with course logic in each arena's config repository, over core interpreting courses (R-BTN-50).
 - Chose Baton as an advisor that gates only correctness and the owner's explicit say, over a gatekeeper of capacity (R-BTN-45, R-BTN-178).
 - Chose that Baton runs no repository code and runners rank, over hooks sandboxed in Baton or hosted (R-BTN-98).
@@ -62,7 +63,7 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose entry requirements on stations over requirements on legs (R-BTN-109).
 - Chose a shared `std:` schema library over formats defined in core (R-BTN-110).
 - Chose declarative views Baton renders over course-shipped rendering code (R-BTN-112).
-- Chose capability types declared in each course file, checked by the runner, over a vocabulary in core (R-BTN-121).
+- Chose capability types declared once by the arena in `.baton/baton.json`, a course file declaring one only as the arena does or, while the arena declares none, alone, checked by the runner, over a vocabulary in core (R-BTN-121).
 - Chose replaceable per-arena ticket sources, with default sources in the CLI, over a ticket format in core (R-BTN-74).
 - Chose a course pinned to a source commit reachable from its default branch, `sync.mjs` trusted as a pinned action is; the CLI ships no course (R-BTN-134).
 - Chose a read-only worktree per commit, installed from the course directory or `.baton/` and cached by lockfile digest, over bundling, the config repository's working tree or loaders (R-BTN-133).
@@ -207,3 +208,7 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose a brief of pointers at the claim's `snapshot_sha`, which the person's client reads, over Baton reading the leg's instructions from git (R-BTN-372).
 - Chose to end a session claim in the call that delivers a release or a stop, over waiting for an acknowledgement no process sends (R-BTN-372).
 - Chose to have a dependency target take its waiting tickets' expedite and rank, an inherited expedite sharing rule 2's lane after an owner's own, kept in a table of its own, and a wait reach Needs you only through the nearest ticket stuck for its own reason, over a person asked about each wait; on B-564's person leg for the dependency question, not on the retired dependency suspension (R-BTN-163, R-BTN-370).
+- Chose one Dibber pin per arena, an exact version in `.dibber/config.json` that Dibber, Baton's legs and the arena's own checks read, `.baton/baton.json`'s kept as Baton's fallback, over a pin in `.baton/baton.json` alone or a version range (R-BTN-74).
+- Chose a Dibber floor and recommendation stated on every response, enforced at a coordinator `next` and by an arena-wide claim gate on the arena's pin, with `min` raised only once every arena's pin meets it, over warnings only, ending each leg, or one Dibber for every arena in lockstep (R-BTN-376).
+- Chose a numbered coordinator protocol, the old numbers served while the floor admits a Dibber that speaks only them, over deriving the answer's form from the Dibber's version (R-BTN-199).
+- Chose to fail a sync whose store names another major Dibber spec than its reader, and to post a newer minor with an arena notice, over warning on both or failing on both (R-BTN-74, R-BTN-376).

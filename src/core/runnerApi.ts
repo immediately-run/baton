@@ -5,7 +5,6 @@
 // whose rows the unique indexes guard. The model tables are gone (B-142): a heartbeat may still
 // carry `model_provider_id`, `billing`, `usage` and `rate_limits`, all accepted and ignored,
 // and an unavailable provider is a reading (§6.3, R-BTN-76), never a table core keeps.
-import { hasGrant } from './grants';
 import { UNSUPPORTED } from './conditions';
 import type { BeatAnswer } from '../shared/runner-wire';
 import { isRefusalReason, refusalEnvelope } from '../shared/refusals';
@@ -27,7 +26,6 @@ import { compareVersions } from '../shared/versions.mjs';
 import {
   REPORT_HORIZON_MS, REPORT_KEYS_MAX, checkAck, checkActivity, checkHeartbeat, checkHeartbeatActivity, checkMessage, checkShadowReport, bad, HOSTNAME, isGrantedKey,
   type ActivityReport, type Heartbeat, HOLDING } from './validate';
-import type { Policies } from './policy';
 
 import type { Config, Row, SqlValue, Store } from './ports';
 import { liveness, nonScheduling } from './stateVersion';
@@ -66,9 +64,6 @@ export interface Ctx {
   /** R-BTN-103: store the repositories and `asks` a heartbeat delivers notices for (`granted`: the
    *  repositories a machine key works on, null for any other key), returning what was refused. */
   couriers: (runnerId: number, granted: string[] | null, declaration: Heartbeat['couriers']) => { repository: string; code: string }[];
-  /** §12.8 (B-145): the policy store — the protection reports and pins a heartbeat carries
-   *  (R-BTN-180, R-BTN-189) and the hashes the answer carries for its repositories. */
-  policies: Pick<Policies, 'recordProtection'>;
   /** R-BTN-75: a runner became live or changed what it declares. */
   fleetChanged: () => void;
   /** R-BTN-75: a shadow report's claim holds its ticket, or no longer does — the claim's start
@@ -76,7 +71,7 @@ export interface Ctx {
    *  B-26). */
   held: (ticketId: string, silent: boolean) => void;
   /** The retired-fields window's one writer (B-168): a heartbeat's `uses`. */
-  deprecated: Pick<Deprecated, 'note' | 'tierFields'>;
+  deprecated: Pick<Deprecated, 'note' | 'tierFields' | 'protection'>;
   /** B-4 (R-BTN-113): the instance's session-host allowlist, `instance_settings` first, else the
    *  deploy's BATON_SESSION_HOSTS. */
   sessionHosts: () => string[];
@@ -249,13 +244,13 @@ export class RunnerApi {
    *  presented `X-Runner-Secret` (R-BTN-14). A reaped runner is refused until it re-keys.
    *  R-BTN-197: the call's `Baton-Client` is recorded as the runner's `client_version` beside
    *  its `last_seen_at` — the runner's own statement, NULL when the call named no version. */
-  async authRunner(credentialId: string, secret: string | null, clientVersion: string | null = null, legacyName = false) {
+  async authRunner(credentialId: string, secret: string | null, clientVersion: string | null = null) {
     if (!secret) throw new BatonError('unauthenticated', 'X-Runner-Secret is required after the first heartbeat');
     const hash = await sha256Hex(secret);
-    return this.c.store.transaction(() => this.authRunnerTx(credentialId, hash, clientVersion, legacyName));
+    return this.c.store.transaction(() => this.authRunnerTx(credentialId, hash, clientVersion));
   }
 
-  private authRunnerTx(credentialId: string, hash: string, clientVersion: string | null = null, legacyName = false) {
+  private authRunnerTx(credentialId: string, hash: string, clientVersion: string | null = null) {
     this.credential(credentialId);
     const w = this.rows<{ id: number; reaped_at: number | null; secret_seen: number }>('SELECT id, reaped_at, secret_seen FROM runners WHERE credential_id = ? AND secret_hash = ?', credentialId, hash)[0];
     if (!w) throw new BatonError('unauthenticated', 'no runner holds this secret');
@@ -263,9 +258,8 @@ export class RunnerApi {
     // B-237 (R-BTN-196): a call's `last_seen_at` is liveness — it does not move the state version;
     // the first presentation of the secret does.
     const now = this.c.now();
-    const seen = () => this.exec(`UPDATE runners SET last_seen_at = ?, secret_seen = 1, client_version = ?,
-      legacy_names_at = CASE WHEN ? THEN ? ELSE legacy_names_at END WHERE id = ?`, now, clientVersion, legacyName ? 1 : 0, now, w.id);
-    if (w.secret_seen && !legacyName) liveness(this.c.store, seen);
+    const seen = () => this.exec('UPDATE runners SET last_seen_at = ?, secret_seen = 1, client_version = ? WHERE id = ?', now, clientVersion, w.id);
+    if (w.secret_seen) liveness(this.c.store, seen);
     else seen();
     return w.id;
   }
@@ -307,7 +301,7 @@ export class RunnerApi {
    *  claim, the messages, the stale courses and the mode. A `uses` a runner still sends is its
    *  retired declaration that it uses account instances (B-168): the heartbeat reads it as
    *  absent, logging `deprecated-field`. */
-  async heartbeat(credentialId: string, secretHeader: string | null, body: unknown, clientVersion: string | null = null, legacyName = false): Promise<BeatAnswer> {
+  async heartbeat(credentialId: string, secretHeader: string | null, body: unknown, clientVersion: string | null = null): Promise<BeatAnswer> {
     // B-168 (R-BTN-76): `uses` is retired — a runner uses the repository's instances, never a set
     // it declares — and read as absent while the history's Migrations entry lasts.
     if (body && typeof body === 'object' && !Array.isArray(body) && (body as { uses?: unknown }).uses !== undefined) {
@@ -341,18 +335,20 @@ export class RunnerApi {
       profile: hb.profile ?? null,
       // Added only when stated, so a runner with no executor keeps the hash it had.
       ...(hb.provides.length ? { provides: hb.provides } : {}),
+      ...(hb.withdrawn.length ? { withdrawn: hb.withdrawn } : {}),
     }));
-    const answer = this.c.store.transaction(() => this.heartbeatTx(credentialId, presented, settingsHash, hb, clientVersion, legacyName));
+    const answer = this.c.store.transaction(() => this.heartbeatTx(credentialId, presented, settingsHash, hb, clientVersion));
     return {
       ...answer,
       ...(coursesRetired.length ? { courses_retired: [...new Set(coursesRetired)] } : {}),
     };
   }
 
-  private heartbeatTx(credentialId: string, presented: string | null, settingsHash: string, hb: Heartbeat, clientVersion: string | null, legacyName: boolean): BeatAnswer & { mode: Record<string, 'shadow' | 'cut-over'> } {
+  private heartbeatTx(credentialId: string, presented: string | null, settingsHash: string, hb: Heartbeat, clientVersion: string | null): BeatAnswer & { mode: Record<string, 'shadow' | 'cut-over'> } {
     // B-253: the profile, serialized once — the same bytes compared, stored and hashed.
     const profileJson = hb.profile ? JSON.stringify(hb.profile) : null;
     const cred = this.credential(credentialId);
+    if (hb.legacy_protection) this.c.deprecated.protection(this.c.now(), `credential:${credentialId}`);
     if (hb.hostname !== cred.hostname) throw new BatonError('forbidden', `this credential may register only ${cred.hostname}`);
     // B-104 (R-BTN-174, §11.1's refusal deleted): a heartbeat's declaration is recorded as
     // declared — every holding rests on the runner's own statement, and what it is granted
@@ -434,15 +430,14 @@ export class RunnerApi {
     const protocolJson = hb.protocol ? JSON.stringify(hb.protocol) : null;
     const stored = this.rows<{ harness: string; kind: string; model_id: string | null; lease_timeout_ms: number; isolation: string | null; profile_json: string | null; secret_seen: number; concurrency: number; protocol_json: string | null }>(
       'SELECT harness, kind, model_id, lease_timeout_ms, isolation, profile_json, secret_seen, concurrency, protocol_json FROM runners WHERE id = ?', w.id)[0];
-    const beatOnly = !legacyName && !!was?.live && !rekeyed && stored != null && stored.harness === hb.harness && stored.kind === hb.kind
+    const beatOnly = !!was?.live && !rekeyed && stored != null && stored.harness === hb.harness && stored.kind === hb.kind
       && stored.model_id === (hb.model_id ?? null)
       && stored.lease_timeout_ms === hb.lease_timeout_s * 1000 && stored.isolation === hb.isolation && stored.profile_json === profileJson && stored.secret_seen >= secretSeen
       && stored.concurrency === hb.concurrency && stored.protocol_json === protocolJson;
     const beat = () => this.exec(`UPDATE runners SET last_seen_at = ?, secret_seen = CASE WHEN secret_seen > ? THEN secret_seen ELSE ? END, last_activity_at = COALESCE(?, last_activity_at), harness = ?, kind = ?,
-                 model_id = ?, lease_timeout_ms = ?, isolation = ?, profile_json = ?, concurrency = ?, client_version = ?, protocol_json = ?,
-                 legacy_names_at = CASE WHEN ? THEN ? ELSE legacy_names_at END WHERE id = ?`,
+                 model_id = ?, lease_timeout_ms = ?, isolation = ?, profile_json = ?, concurrency = ?, client_version = ?, protocol_json = ? WHERE id = ?`,
       now, secretSeen, secretSeen, activityAt ?? null, hb.harness, hb.kind, hb.model_id ?? null,
-      hb.lease_timeout_s * 1000, hb.isolation, profileJson, hb.concurrency, clientVersion, protocolJson, legacyName ? 1 : 0, now, w.id);
+      hb.lease_timeout_s * 1000, hb.isolation, profileJson, hb.concurrency, clientVersion, protocolJson, w.id);
     if (beatOnly) liveness(this.c.store, beat);
     else beat();
     const rewrote = settingsHash !== w.settings_hash || rekeyed;
@@ -452,19 +447,6 @@ export class RunnerApi {
     // is granted on; a refused entry never refuses the heartbeat either.
     const refusedReports = this.recordReports(w.id, granted, hb.reports, now);
     const refusedCouriers = this.c.couriers(w.id, cred.kind === 'runner' ? granted : null, hb.couriers);
-    // §12.8 (B-145, R-BTN-180): only the protection checker's reports feed `no-runner-lands` —
-    // a report from anyone else is refused per entry; the sync's and other trusted runners'
-    // readings only log a discrepancy, so a granted key's report is logged as one.
-    const protectionRefused: { repository: string; code: string }[] = [];
-    for (const report of hb.protection) {
-      if (this.c.policies.recordProtection(report.repository, report, cred.id)) continue;
-      if (hasGrant(this.c.store, cred.id, report.repository)) {
-        this.event('discrepancy', `runner:${w.id}`, { kind: 'protection-report', repository: report.repository, matched: report.matched, by: cred.id }, null, null);
-        protectionRefused.push({ repository: report.repository, code: 'not-checker' });
-      } else {
-        protectionRefused.push({ repository: report.repository, code: 'not-granted' });
-      }
-    }
     if (!was?.live || rewrote) this.c.fleetChanged();
     const refused = hb.transcript_refusals;
     const unlinked = this.recordTranscripts(w.id, hb, now, cred.id);
@@ -548,9 +530,6 @@ export class RunnerApi {
     return {
       runner_id: w.id,
       ...(refusedReports.length ? { reports_refused: refusedReports.map(({ index }) => index), report_refusals: refusedReports } : {}),
-      // B-68's dual-read window: old runners can finish upgrading from the same answer. B-69
-      // removes this alias once `legacy_names_at` shows none remain.
-      worker_id: w.id,
       incarnation: fresh.incarnation,
       lease_timeout_s: fresh.lease_timeout_ms / 1000,
       grant: { capabilities: grantCapabilities },
@@ -570,9 +549,6 @@ export class RunnerApi {
       // §11: each repository's mode (R-BTN-28, per repository).
       mode: Object.fromEntries(repositories.map((r) => [r.id, r.cutover_at == null ? 'shadow' : 'cut-over'])),
       server_time: now,
-      ...(protectionRefused.length ? { protection_refused: protectionRefused.map((r) => ({ ...r,
-        ...refusalEnvelope(r.code === 'not-granted' ? 'arena-not-granted' : 'not-checker'),
-      })) } : {}),
       ...(sessionUrlDropped != null ? { session_url_dropped: sessionUrlDropped, session_url_refusal: refusalEnvelope('invalid-params') } : {}),
       ...(sessionJoinDropped != null ? { session_join_dropped: sessionJoinDropped, session_join_refusal: refusalEnvelope('invalid-params') } : {}),
       ...(refused.length ? { transcripts_refused: refused.map((r) => ({ ...r, ...refusalEnvelope(isRefusalReason(r.code) ? r.code : 'invalid-params') })) } : {}),
@@ -652,15 +628,16 @@ export class RunnerApi {
   private rewriteSettings(runnerId: number, hb: Heartbeat, hash: string) {
     this.exec('DELETE FROM runner_capabilities WHERE runner_id = ?', runnerId);
     const seen = new Set<string>();
+    const withdrawn = new Set(hb.withdrawn.map((entry) => entry.capability));
     for (const declared of hb.capabilities) {
       // A role is stored as its capabilities (§7.2 rule 4), each row naming what was declared;
       // a name that expands to nothing (`none`) stores no row.
       for (const cap of capabilitiesOf([declared])) {
-        if (seen.has(cap)) continue;
+        if (seen.has(cap) || withdrawn.has(cap)) continue;
         seen.add(cap);
         this.exec('INSERT INTO runner_capabilities (runner_id, capability, declared) VALUES (?, ?, ?)', runnerId, cap, declared);
       }
-      if (declared === 'human-operator' && !seen.has('human-operator')) {
+      if (declared === 'human-operator' && !seen.has('human-operator') && !withdrawn.has(declared)) {
         // Rule 6 reads the declared role itself (§7.2), so it gets a row of its own.
         seen.add('human-operator');
         this.exec('INSERT INTO runner_capabilities (runner_id, capability, declared) VALUES (?, ?, ?)', runnerId, 'human-operator', declared);
@@ -668,6 +645,7 @@ export class RunnerApi {
     }
     // R-BTN-107 (B-429): what its executor provides, matched by name beside the declaration.
     for (const cap of hb.provides) {
+      if (withdrawn.has(cap)) continue;
       this.exec(`INSERT INTO runner_capabilities (runner_id, capability, declared, provided) VALUES (?, ?, ?, 1)
                  ON CONFLICT (runner_id, capability) DO UPDATE SET provided = 1`, runnerId, cap, cap);
     }
@@ -679,7 +657,8 @@ export class RunnerApi {
     for (const c of hb.courses) {
       this.exec('INSERT INTO runner_courses (runner_id, repository_id, course_id, version) VALUES (?, ?, ?, ?)', runnerId, c.repository, c.course, c.version);
     }
-    this.exec('UPDATE runners SET settings_hash = ? WHERE id = ?', hash, runnerId);
+    this.exec('UPDATE runners SET settings_hash = ?, withdrawn_json = ? WHERE id = ?', hash,
+      hb.withdrawn.length ? JSON.stringify(hb.withdrawn) : null, runnerId);
   }
 
   /** §6.8: a path reported under a claim is linked to it; one reported with none waits for the
@@ -1036,7 +1015,7 @@ export class RunnerApi {
    *  read through `runners_live`, without a second roster query. */
   runnersView(now: number, page?: { repository: string; after: number; limit: number }) {
     const runners = this.rows<Row & Lease & { reaped_at: number | null }>(`SELECT id, hostname, session_name, harness, kind, isolation, model_id, lease_timeout_ms,
-                                       first_seen_at, last_seen_at, last_activity_at, reaped_at, incarnation, profile_json, client_version, legacy_names_at FROM runners ${page ? `w WHERE w.id IN (SELECT DISTINCT runner_id FROM runner_courses WHERE repository_id = ? AND runner_id > ? ORDER BY runner_id LIMIT ?)
+                                       first_seen_at, last_seen_at, last_activity_at, reaped_at, incarnation, profile_json, withdrawn_json, client_version FROM runners ${page ? `w WHERE w.id IN (SELECT DISTINCT runner_id FROM runner_courses WHERE repository_id = ? AND runner_id > ? ORDER BY runner_id LIMIT ?)
                                        ORDER BY w.id` : 'ORDER BY hostname, id'}`, ...(page ? [page.repository, page.after, page.limit] : []));
     const ids = JSON.stringify(runners.map((r) => r.id));
     if (!runners.length) return [];
@@ -1056,7 +1035,7 @@ export class RunnerApi {
     const liveIds = JSON.stringify(runners.filter((w) => isLive(w, now)).map((w) => w.id));
     const { transcript, reports } = runnerLatest((q, ids) => this.rows(q, ids), liveIds);
     return runners.map((w) => {
-      const { lease_timeout_ms, ...roster } = w;
+      const { lease_timeout_ms, withdrawn_json, ...roster } = w;
       const id = w.id as number;
       const alive = isLive(w, now);
       const claimsList = claims.get(id) ?? [];
@@ -1071,6 +1050,7 @@ export class RunnerApi {
         profile: w.profile_json == null ? null : JSON.parse(w.profile_json as string) as Record<string, unknown>,
         alive,
         capabilities: capabilities.get(id) ?? [],
+        ...(typeof withdrawn_json === 'string' ? { withdrawn: JSON.parse(withdrawn_json) } : {}),
         courses: courses.get(id) ?? [],
         // R-BTN-4 (B-188): every claim the runner holds; `claim`, the oldest, for readers before it.
         claims: claimsList,
