@@ -317,6 +317,14 @@ describe('plan: one request per command', () => {
     expect(() => plan('owner', ['need', 'met', 'docs', 'B-1', '2', '--'])).toThrow('exact need text');
     expect(() => plan('owner', ['need', 'met', 'docs', 'B-1', '2', '--', '--approve', 'release'])).toThrow('one exact need text');
   });
+  it('S-BTN-323: keeps the published admin request plans for older servers', () => {
+    expect(plan('admin', ['adoption', 'confirm', 'docs:A', '--yes'])).toMatchObject({
+      method: 'POST', path: '/v1/admin/adoptions/docs%3AA/confirm', body: { confirm: true }, confirm: { yes: true },
+    });
+    expect(plan('admin', ['repo', 'cutover', 'docs'])).toMatchObject({
+      method: 'POST', path: '/v1/admin/cutover', body: { repository: 'docs', confirm: true }, confirm: { yes: false },
+    });
+  });
   it('S-BTN-323: every operator CLI write selects its key route and body', () => {
     const commands = [
       ...['reap', 'fence-clear', 'confirm', 'release'].map((verb, i) => [
