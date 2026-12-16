@@ -148,6 +148,7 @@ function writeHome(scripts: Record<string, string>, graph = COURSE, agent_comman
   const home = mkdtempSync(join(tmpdir(), 'baton-222-'));
   const g = (...a: string[]) => execFileSync('git', ['-C', home, ...a], { encoding: 'utf8' });
   g('init', '-q', '-b', 'main');
+  g('remote', 'add', 'origin', home);
   const write = (path: string, text: string) => {
     mkdirSync(dirname(join(home, path)), { recursive: true });
     writeFileSync(join(home, path), text);

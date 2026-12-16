@@ -69,6 +69,7 @@ class LockCourse extends GitRepo {
   head: string | null = null;
   constructor(file: Record<string, unknown>) {
     super('baton-21-');
+    this.git('remote', 'add', 'origin', this.dir);
     this.course = file;
     this.write('.baton/courses/lockcourse/course.json', `${JSON.stringify(file, null, 2)}\n`);
     this.write('.baton/baton.json', `${JSON.stringify({ courses: [{ id: 'lockcourse', version: 1 }] }, null, 2)}\n`);

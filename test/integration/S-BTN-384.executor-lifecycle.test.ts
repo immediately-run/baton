@@ -40,6 +40,7 @@ const read = async (tail: string) => (await signed(owner, `/v1/repositories/docs
 
 async function setup(executor: Executor) {
   const home = new GitRepo('baton-lifecycle-home-', { dir: join(dir, 'home') });
+  home.git('remote', 'add', 'origin', home.dir);
   home.write('.baton/baton.json', JSON.stringify({ course: 'relay', skills_version: 3 }));
   home.write('.baton/courses/relay/course.json', JSON.stringify(relay));
   home.write('.baton/courses/relay/legs/check.mjs', "export const run = () => ({ suspend: true, reached: 'checked' }); export const close = () => null;\n");

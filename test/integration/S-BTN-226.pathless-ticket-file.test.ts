@@ -72,6 +72,7 @@ class PathlessTickets extends GitRepo {
   readonly store: string;
   constructor(private readonly tracker: boolean) {
     super('baton-226-', { origin: 'https://github.com/immediately-run/docs.git' });
+    this.git('config', `url.${this.dir}.insteadOf`, this.git('config', '--get', 'remote.origin.url'));
     this.store = join(this.root, 'store.json');
     mkdirSync(join(this.dir, 'tickets'), { recursive: true });
     if (tracker) writeFileSync(join(this.dir, 'tickets', 'README.md'), 'the tickets wiki\n');

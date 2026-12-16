@@ -49,6 +49,7 @@ function home(): void {
   g('config', 'user.email', 'relay@test');
   g('config', 'user.name', 'relay test');
   g('remote', 'add', 'origin', `https://github.com/${SLUG}.git`);
+  g('config', `url.${dir}.insteadOf`, `https://github.com/${SLUG}.git`);
 }
 
 /** One commit, signed by the owner's key (`gpg.format ssh`) or not. */
