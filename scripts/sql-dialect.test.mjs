@@ -178,7 +178,11 @@ it('caps SQL debt at the checked-in allowlist and requires unused entries to be 
   if (baseline !== undefined) expect(excess(allowed, baseline), 'the allowlist may only shrink').toEqual([]);
 });
 
-it('allows inherited SQL allowances lowered on main but rejects a branch increase, even from a shallow clone', () => {
+it.each([
+  ['depth-one single-branch clone', '--depth=1', '--single-branch'],
+  ['depth-one clone with both tips but no common ancestor yet', '--depth=1', '--no-single-branch'],
+  ['offline depth-two clone with the fork available', '--depth=2', '--no-single-branch'],
+])('checks inherited SQL allowances and rejects branch increases: %s', (_label, depth, scope) => {
   const dir = mkdtempSync(resolve(tmpdir(), 'sql-dialect-merge-base-'));
   const remote = resolve(dir, 'remote');
   const clone = resolve(dir, 'clone');
@@ -186,6 +190,7 @@ it('allows inherited SQL allowances lowered on main but rejects a branch increas
   const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.test', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8', stdio: 'pipe' }).trim();
   try {
     git(dir, 'init', '-qb', 'main', remote);
+    git(remote, 'commit', '-qm', 'Initial commit', '--allow-empty');
     writeFileSync(resolve(remote, file), '{"old":2}');
     git(remote, 'add', file);
     git(remote, 'commit', '-qm', 'Original ceiling');
@@ -194,8 +199,12 @@ it('allows inherited SQL allowances lowered on main but rejects a branch increas
     git(remote, 'commit', '-qam', 'Lower the ceiling on main');
     git(remote, 'switch', '-q', 'topic');
     git(remote, 'commit', '-qm', 'Unrelated branch change', '--allow-empty');
-    git(dir, 'clone', '-q', '--depth=1', '-b', 'topic', `file://${remote}`, clone);
+    git(dir, 'clone', '-q', depth, scope, '-b', 'topic', `file://${remote}`, clone);
     expect(git(clone, 'rev-parse', '--is-shallow-repository')).toBe('true');
+    if (depth === '--depth=2') {
+      expect(git(clone, 'merge-base', 'HEAD', 'origin/main')).toBe(git(remote, 'rev-parse', 'main^'));
+      git(clone, 'remote', 'set-url', 'origin', `file://${resolve(dir, 'missing')}`);
+    }
 
     const increases = () => {
       const allowed = JSON.parse(readFileSync(resolve(clone, file), 'utf8'));

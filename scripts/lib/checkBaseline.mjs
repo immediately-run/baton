@@ -23,9 +23,16 @@ export function checkBaseline(root, env = process.env) {
     return base;
   }
 
-  // Deepen the configured refs first: in a single-branch clone they may track
-  // the topic, whose missing history a fetch of main alone cannot supply.
-  if (gitText(root, 'rev-parse', '--is-shallow-repository') === 'true') fetch('--unshallow');
+  const mergeBase = () => gitText(root, 'merge-base', 'HEAD', ORIGIN_MAIN);
+  if (gitText(root, 'rev-parse', '--is-shallow-repository') === 'true') {
+    if (hasCommit(ORIGIN_MAIN)) {
+      try { return mergeBase(); }
+      catch (e) { if (e.status !== 1) throw e; } // 1 means no common ancestor in the available history.
+    }
+    // Deepen the configured refs first: in a single-branch clone they may track
+    // the topic, whose missing history a fetch of main alone cannot supply.
+    fetch('--unshallow');
+  }
   if (!hasCommit(ORIGIN_MAIN)) fetch(`${MAIN}:${ORIGIN_MAIN}`);
-  return gitText(root, 'merge-base', 'HEAD', ORIGIN_MAIN);
+  return mergeBase();
 }
