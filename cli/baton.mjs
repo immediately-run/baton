@@ -764,7 +764,7 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       } };
     }
     if (cmd === 'settings') {
-      const { flags, positional, groups } = parseArgs(rest, ['no-required-bars', 'require-signed-control', 'no-require-signed-control', 'api-keys', 'no-api-keys', 'yes'], ['required-bar', 'course', 'except', 'tag-prefix', 'retry', 'retry-first-s', 'retry-factor', 'retry-cap-s', 'runner-fault-tickets', 'runner-fault-window-s', 'max-failed', 'exhausted-retry-s', 'transcript-repos', 'unblocked-workflow', 'remind-after-s', 'code-repos', 'forge-ids', 'pushers'], 1);
+      const { flags, positional, groups } = parseArgs(rest, ['no-required-bars', 'require-signed-control', 'no-require-signed-control', 'api-keys', 'no-api-keys', 'yes'], ['required-bar', 'course', 'except', 'tag-prefix', 'retry', 'retry-first-s', 'retry-factor', 'retry-cap-s', 'runner-fault-tickets', 'runner-fault-window-s', 'max-failed', 'exhausted-retry-s', 'transcript-repos', 'unblocked-workflow', 'remind-after-s', 'code-repos', 'forge-ids', 'pushers', 'roster-source'], 1);
       const repository = repoOrHome(positional[0], home);
       const body = {};
       if (flags['api-keys'] && flags['no-api-keys']) throw new Error('choose --api-keys or --no-api-keys');
@@ -807,6 +807,7 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       // tightens — any owner may; off is a loosening an `approvers.policy` approver signs for.
       if (flags['require-signed-control'] && flags['no-require-signed-control']) throw new Error('--require-signed-control and --no-require-signed-control name one state, not both');
       if (flags['require-signed-control']) body.require_signed_control = true;
+      if (flags['roster-source'] !== undefined) body.roster = { source: flags['roster-source'] };
       if (flags['no-require-signed-control']) body.require_signed_control = false;
       // B-182 (R-BTN-140): the home's code repositories — each `[<forge>:]<path>[@<host>]`, or
       // `none` to clear the list. The ids are read from each entry's forge with the operator's

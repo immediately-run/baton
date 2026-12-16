@@ -120,6 +120,11 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     expect((await adminPost('/v1/admin/seal')).status).toBe(200);
     await withCore((c) => rewindToLegacyArenaRetry(c.store, 'docs', legacy));
     await withCore((c) => rewindRunnerDistrust(c.store));
+    await withCore((c) => {
+      c.store.exec('DROP TABLE roster_attestations');
+      c.store.exec('ALTER TABLE repositories DROP COLUMN roster_source');
+      c.store.exec('DELETE FROM _baton_migrations WHERE id = 209');
+    });
 
     const older = await keyCall(admin, '/v1/admin/export');
     expect(older.status).toBe(200);
@@ -502,7 +507,7 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     expect(second).not.toEqual(first); // --with-history adds the history sections
     const again = (await keyCall(admin, '/v1/admin/export')).json;
     expect(again).toEqual(first);
-    expect(Object.keys(first.sections).sort()).toEqual([...SECTIONS.map((s) => s.table), 'attestations'].sort());
+    expect(Object.keys(first.sections).sort()).toEqual([...SECTIONS.map((s) => s.table), 'attestations', 'roster_attestations'].sort());
     expect(first.sections.attestations).toMatchObject([{ id: work.json.id, type: 'std:approval@1' }]);
     // The sealed source: everything but an administrator's read is refused `sealed` — the sync's
     // board post and a runner's first heartbeat alike.
@@ -532,6 +537,7 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     }
     expect((await adminPost('/v1/admin/import', first)).status).toBe(200);
     expect(await rows('SELECT id FROM attestations')).toEqual([]);
+    expect(await rows('SELECT repository_id FROM roster_attestations')).toEqual([]);
     expect(await rows(`SELECT sync_wanted_at, sync_wanted_after FROM repositories WHERE id = 'docs'`)).toEqual([{ sync_wanted_at: null, sync_wanted_after: null }]);
     expect((await adminPost('/v1/admin/import', first)).json.code).toBe('conflict');
     // The state stands: the grant with its expanded capabilities, the bar, the reading, the repository.

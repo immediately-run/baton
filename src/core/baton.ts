@@ -727,8 +727,8 @@ export class BatonCore {
 
   private rowsFor = rowsFor;
 
-  async board(repo: Repository, p: BoardPayload, issuer: string | null = null, workAuthority = true) {
-    return board(this, repo, p, this.rowsFor, issuer, workAuthority);
+  async board(repo: Repository, p: BoardPayload, issuer: string | null = null, workAuthority = true, rosterWriter?: import('./roster').RosterWriter) {
+    return board(this, repo, p, this.rowsFor, issuer, workAuthority, rosterWriter);
   }
 
   unsignedControlView(now: number) { return unsignedControlView(this, now); }

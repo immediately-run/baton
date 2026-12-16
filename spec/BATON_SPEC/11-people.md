@@ -658,7 +658,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     the session that key's), session revocation and confirmation codes
     ([the proposal, §3](../proposals/people-and-dashboard.md#3-sign-in-sessions-and-confirmed-actions);
     B-76, B-206). Forge OAuth sign-in and the keyless session are not built (B-483),
-    nor are roster-based admission (B-484) and the MCP flow for that session (B-485, B-73).
+    nor are roster-based sign-in admission (B-483; the roster read is built, R-BTN-66) and the MCP flow for that session (B-485, B-73).
 
 - **A ticket's state.** Every live ticket is drawn under one state word. A ticket a snapshot
   reported closed is `closed`. Any other takes the first of these that applies, and lists every

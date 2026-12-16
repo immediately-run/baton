@@ -57,6 +57,13 @@ beforeEach(async () => {
 });
 
 describe('S-BTN-414 a session claim at the gates', () => {
+  it('S-BTN-321: a stale roster does not block owner-key claims or their renewal', async () => {
+    const roster = await keyCall(owner, '/v1/owner/docs/grants');
+    expect(roster.json.roster.state).toBe('baton.roster-stale');
+    const c = await claim(owner, 'docs:T-1');
+    expect(c.status).toBe(200);
+    expect((await on(owner, c.json.claim_id, 'renew')).status).toBe(200);
+  });
   it('passes by admission on a sessions leg, answering the brief and the lease', async () => {
     const c = await claim(owner, 'docs:T-1', { lease_timeout_s: 1200 });
     expect(c.status).toBe(200);
