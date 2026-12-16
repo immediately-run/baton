@@ -653,9 +653,25 @@ describe('S-BTN-383: standard protocol', () => {
       const wire = { checkout: '/test', ticket: { id: 'B-1' }, leg: 'review', claim: { offered_leg: 'review' } };
       expect(() => protocolCtx('create-pr/review', 'claim.offered_leg', wire)).toThrow('uses undeclared protocol entry');
       vi.stubEnv('VITEST', undefined);
-      expect(protocolOutput('create-pr/implement', 'std:review-question@1', 'question', {})).toMatchObject({ schema: 'std:review-question@1' });
+      expect(protocolOutput('create-pr/implement', 'std:review-question@1', 'question', {
+        finding: 'F1', question: 'Continue?', options: ['Yes', 'No'], recommended: 0,
+      })).toMatchObject({ schema: 'std:review-question@1' });
       expect(stderr).toHaveBeenCalledWith(expect.stringContaining('create-pr/implement uses undeclared protocol entry std:review-question@1'));
     } finally { stderr.mockRestore(); vi.unstubAllEnvs(); }
+  });
+
+  it('S-BTN-450: the standard runtime checks fixtures for every standard output it produces', () => {
+    const outputs = {
+      'std:review-question@1': 'create-pr/review', 'std:ticket-dependency@1': 'create-pr/implement',
+      'std:git.commit@1': 'create-pr/fix', 'std:host-flaky@1': 'create-pr/run-tests',
+      'std:owner-question@1': 'create-pr/run-tests', 'std:head-question@1': 'create-pr/run-tests',
+    } satisfies Record<Parameters<typeof protocolOutput>[1], string>;
+    for (const id of Object.keys(outputs) as (keyof typeof outputs)[]) {
+      const { valid, invalid } = protocolExamples[id];
+      const emit = (value: unknown) => protocolOutput(outputs[id], id, 'fixture', value);
+      for (const value of valid) expect(emit(value), id).toEqual({ name: 'fixture', schema: id, value });
+      for (const value of invalid) expect(() => emit(value), id).toThrow(`fails ${id}`);
+    }
   });
 
   it('lints direct, aliased, and helper wire reads and std ids outside the accessor', async () => {
@@ -720,3 +736,4 @@ describe('S-BTN-383: standard protocol', () => {
     }
   }, 120_000);
 });
+import protocolExamples from '../fixtures/protocol/messages.json';

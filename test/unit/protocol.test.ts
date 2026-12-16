@@ -1,8 +1,12 @@
 import { expect, it } from 'vitest';
 import type { ChannelRequest } from '../../src/runner/channel';
 import type { LegResult } from '../../src/runner/protocol';
+import { checkedOutputs } from '../../src/runner/protocol';
+import { checkLegNeeds, checkOutputs, checkTicketDependency } from '../../src/core/validate';
+import { stdSchema } from '../../src/shared/std.mjs';
 import { PROTOCOL, unsupportedProtocol } from '../../src/shared/protocol.mjs';
-import { validate, type Schema } from '../../src/shared/schema.mjs';
+import { unboundedAt, validate, type Schema } from '../../src/shared/schema.mjs';
+import messages from '../fixtures/protocol/messages.json';
 
 const schema = (id: string) => PROTOCOL[id]?.schema ?? null;
 const keys = <T>(values: T) => Object.keys(values as object).sort();
@@ -21,6 +25,41 @@ const accepts = (value: unknown, id: string, flags = 'u') => {
   const branches = schema(id)?.oneOf as Schema[] | undefined;
   return branches ? branches.filter((branch) => acceptsBranch(value, id, branch, flags)).length === 1 : !validate(value, id, schema).length;
 };
+
+type Examples = { valid: unknown[]; invalid: unknown[]; in_process?: string };
+const fixtures: Record<string, Examples> = messages;
+
+it('S-BTN-450: every manifest entry has independent positive and negative fixtures', () => {
+  expect(Object.keys(fixtures).filter((id) => id !== 'claim:decision_answers').sort()).toEqual(Object.keys(PROTOCOL).sort());
+  for (const [id, entry] of Object.entries(PROTOCOL)) {
+    const { valid, invalid, in_process } = fixtures[id];
+    expect(valid.length, id).toBeGreaterThan(0);
+    expect(invalid.length, id).toBeGreaterThan(0);
+    for (const [values, expected] of [[valid, true], [invalid, false]] as const) {
+      for (const value of values) {
+        // The leg wrapper adds these in-process values; they never cross the JSON wire.
+        if (in_process) {
+          expect(entry.schema, id).toEqual({});
+          expect(value === (id === 'ctx:signal@1' ? 'abort-signal' : 'raise-callback'), id).toBe(expected);
+        } else {
+          expect(accepts(value, id), id).toBe(expected);
+        }
+        const check = () => {
+          if (id === 'result:needs@1') return checkLegNeeds(value);
+          if (id === 'result:outputs@1') return checkOutputs(value);
+          if (id === 'std:ticket-dependency@1') checkTicketDependency(value);
+          if (entry.kind === 'std' && !unboundedAt(id, stdSchema)) {
+            return checkedOutputs([{ name: 'fixture', schema: id, value }], stdSchema, () => id);
+          }
+        };
+        if (id === 'result:needs@1' || id === 'result:outputs@1' || (entry.kind === 'std' && !unboundedAt(id, stdSchema))) {
+          if (expected) expect(check, id).not.toThrow();
+          else expect(check, id).toThrow();
+        }
+      }
+    }
+  }
+});
 type Field<T> = T extends unknown ? keyof T : never;
 type Value<T, K extends PropertyKey> = T extends unknown ? K extends keyof T ? Exclude<T[K], undefined> : never : never;
 const resultFields = {

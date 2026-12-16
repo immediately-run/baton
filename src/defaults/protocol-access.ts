@@ -76,6 +76,8 @@ export function protocolCtx(leg: string, name: ContextKey | 'claim.station' | 'c
 
 export function protocolOutput(leg: string, id: StdOutput, name: string, value: unknown): Output {
   used(leg, id);
+  const [fault] = validate(value, id, stdSchema);
+  if (fault) throw new Error(`${name} fails ${id}: ${fault.path || '/'} ${fault.message}`);
   return { name, schema: id, value };
 }
 

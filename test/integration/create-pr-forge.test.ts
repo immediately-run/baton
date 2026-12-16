@@ -1,11 +1,13 @@
 // Exercise S-BTN-12 completion confirmation through the shipped create-pr course (R-BTN-10).
 import { execFile, execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { pathToFileURL } from 'node:url';
+import { build } from 'esbuild';
 import { createHash } from 'node:crypto';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi, type TestContext } from 'vitest';
 import { call as hostCall } from '#host';
 import { gitText } from '../../src/defaults/git.mjs';
 import { CREATE_PR_COURSE, stationsPr } from '../../src/defaults/course-pr';
@@ -18,7 +20,11 @@ import { syncMain } from '../../src/defaults/sync';
 import { dropCourse, loadCourse, sourceContext } from '../../src/runner/home';
 import { courseReader } from '../../src/runner/main';
 import { waitState } from '../../src/runner/protocol';
-import { keyCall, ORIGIN, putRunnerGrant, register, rows, seedClaim, seedRetryPolicy, seedSyncJournal, setAdminKeys, setClock, withCore } from '../helpers';
+import { protocolStamp, readProtocolStamp } from '../../src/shared/protocol.mjs';
+import { graphProtocolNeeds, withProtocolNeeds } from '../../src/defaults/protocol-needs';
+import { buildLegProcess } from '../../scripts/build-leg-process.mjs';
+import { extractHistory, previousRunner } from '../../scripts/lib/previousRunner.mjs';
+import { keyCall, ORIGIN, placed, putRunnerGrant, register, rows, seedClaim, seedPosition, seedRetryPolicy, seedSyncJournal, setAdminKeys, setClock, TOKENS, withCore } from '../helpers';
 import { CODE_REPO, createPrForge, PR_URL } from '../lib/createPrForge';
 import { testRunner } from '../lib/runnerRig';
 import { makeKey } from '../lib/sshKeys';
@@ -308,6 +314,108 @@ async function openForReview() {
   expect((await run('run-tests')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
   await sync();
   expect(await station()).toEqual({ station: 'pr-open', next_leg: 'review' });
+}
+
+type SkewCase = 'current' | 'fixture addition' | 'fixture without need';
+async function exerciseSkew(mode: SkewCase, t: TestContext) {
+  const { commit, reason } = previousRunner(source);
+  if (!commit) {
+    console.log(`S-BTN-450: skipped: ${reason}`);
+    t.skip(reason);
+    return;
+  }
+  console.log(`S-BTN-450: running runner from ${commit}`);
+  await setup(true);
+  vi.stubEnv('TEST_VERDICT', 'changes');
+  const old = join(dir, 'previous');
+  mkdirSync(old);
+  extractHistory(source, commit, old, ['src', 'cli', 'package.json']);
+  symlinkSync(join(source, 'node_modules'), join(old, 'node_modules'), 'dir');
+  const outfile = join(old, 'runner.mjs');
+  await build({ stdin: { resolveDir: old, contents: 'export { Runner } from "./src/runner/runner.ts"; export { BatonApi } from "./src/runner/api.ts";' },
+    bundle: true, packages: 'external', platform: 'node', format: 'esm', target: 'node22', outfile });
+  await buildLegProcess(old, old);
+  const { Runner, BatonApi } = await import(/* @vite-ignore */ pathToFileURL(outfile).href) as
+    typeof import('../../src/runner/runner') & typeof import('../../src/runner/api');
+
+  // Use the arena's own graph, with the current generator's needs and bundles (the
+  // checked-in generated files only change in a separate refresh PR).
+  const arena = JSON.parse(readFileSync(join(source, coursePath, 'course.json'), 'utf8'));
+  const graph = withProtocolNeeds('create-pr', arena);
+  const path = `${coursePath}/course.json`;
+  const files: Record<string, string> = {};
+  const fixtureId = 'std:skew-fixture@1';
+  const fixtureCap = 'runner:std:skew-fixture.1';
+  if (mode !== 'current') {
+    const reviewPath = `${coursePath}/legs/review.mjs`;
+    const script = readFileSync(join(home, reviewPath), 'utf8');
+    const newline = script.indexOf('\n');
+    files[reviewPath] = protocolStamp([...(readProtocolStamp(script.slice(0, newline)) ?? []), fixtureId]) + script.slice(newline + 1);
+    if (mode === 'fixture addition') graph.legs.review.requires.capabilities.push(fixtureCap);
+  }
+  files[path] = JSON.stringify(graph);
+  pushFiles('main', files);
+  gitText(home, 'pull', '-q', '--ff-only');
+  await sync();
+  let declared = new Set<string>();
+  const requested: { leg: string; ok: boolean }[] = [];
+  const version = JSON.parse(readFileSync(join(old, 'package.json'), 'utf8')).version;
+  const api = new BatonApi({ url: ORIGIN, client: `baton/${version}+dev.${commit.slice(0, 12)}`, auth: (_method, _url, _body, secret) => ({
+    Authorization: `Bearer ${TOKENS['vm-a']}`, ...(secret ? { 'X-Runner-Secret': secret } : {}),
+  }), transport: async (req) => {
+    const url = new URL(req.url);
+    const beat = url.pathname.endsWith('/heartbeat') ? await req.clone().json() : null;
+    const advance = url.pathname.endsWith('/advance') ? await req.clone().json() : null;
+    const reply = await hostCall(req);
+    if (reply.ok && beat) declared = new Set(beat.capabilities);
+    if (advance) requested.push({ leg: advance.leg, ok: reply.ok });
+    return reply;
+  } });
+  const log: string[] = [];
+  const options = { api, home, repository: 'home', session: 'previous-runner', hostname: 'vm-a', harness: 'opencode', log: (line: string) => log.push(line),
+    courses: await courseReader(home, 'home')(), stateFile: join(dir, 'old-state.json'), now: () => time, followCourseBranch: true,
+    bounds: { maxLegs: 2 } };
+  const runner = new Runner(options);
+  try {
+    if (mode !== 'current') {
+      await seedPosition(ticket, placed('pr-open', [], [['review', 'ready']]));
+      const checkOffer = async () => { expect(await runner.runOnce(), 'old runner was offered incompatible review').toBeNull(); };
+      if (mode === 'fixture without need') {
+        await expect(checkOffer()).rejects.toThrow('old runner was offered incompatible review');
+        expect(await rows('SELECT end_reason FROM claims')).toEqual([{ end_reason: 'released:unsupported' }]);
+        return;
+      }
+      await checkOffer();
+    }
+    await seedPosition(ticket, placed('filed', [], [['implement', 'ready']]));
+    const implementation = await runner.runOnce();
+    expect(declared.size).toBeGreaterThan(0);
+    if (implementation) expect(implementation, log.join('\n')).toMatchObject({ end_reason: 'suspended:pr-open' });
+    if (!(graph.legs['run-tests'].requires?.capabilities ?? []).some((cap: string) => !declared.has(cap))) {
+      await seedPosition(ticket, placed('pr-open', [], [['run-tests', 'ready']]));
+      const outcome = await runner.runOnce();
+      expect(outcome, `${log.join('\n')}\n${JSON.stringify(await end())}`).toMatchObject({ end_reason: expect.stringMatching(/^suspended:(pr-open|reviewed)$/) });
+      expect(requested).toContainEqual({ leg: 'run-tests', ok: true });
+    }
+    for (const [leg, def] of Object.entries(graph.legs) as [string, { from: string[]; requires?: { capabilities?: string[] } }][]) {
+      const script = join(home, coursePath, 'legs', `${leg}.mjs`);
+      if (!existsSync(script)) continue;
+      const stamp = readProtocolStamp(readFileSync(script, 'utf8').split('\n', 1)[0]) ?? [];
+      const needs = [...(def.requires?.capabilities ?? []), ...graphProtocolNeeds(graph, leg, stamp).capabilities,
+        ...(stamp.includes(fixtureId) ? [fixtureCap] : [])];
+      if (!needs.some((cap) => cap.startsWith('runner:') && !declared.has(cap))) continue;
+      await seedPosition(ticket, placed(def.from[0], [], [[leg, 'ready']]));
+      expect(await runner.runOnce(), `old runner was offered incompatible ${leg}`).toBeNull();
+      expect(requested.filter((a) => a.leg === leg && a.ok), `old runner advanced into ${leg}`).toEqual([]);
+    }
+    expect(await rows("SELECT end_reason FROM claims WHERE end_reason LIKE '%contract-output%' OR end_reason = 'released:unsupported'")).toEqual([]);
+  } finally {
+    runner.stop();
+  }
+}
+
+for (const mode of ['current', 'fixture addition', 'fixture without need'] as const) {
+  it(`S-BTN-450: previous runner with ${mode}`, (t) => exerciseSkew(mode, t), 60_000);
 }
 
 async function review(verdict: 'approve' | 'changes', prepare = openForReview, changesNext = 'fix') {
