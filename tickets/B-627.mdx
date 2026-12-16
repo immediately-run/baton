@@ -3,7 +3,7 @@ id: B-627
 status: available
 topics: [baton, courses]
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/937]
 title: "B-627 — create-pr's adjudicate stub returns no `adjudication`, so an owner's `merge` can never pass it"
 depends_on: []
 order: 20
@@ -27,6 +27,10 @@ updated: 2026-12-15
 1. Return `adjudication: 'merge'` with the stub's result on that path, so the close writes `<!-- baton:adjudicated merge -->`.
 2. A test that drives an owner `merge` on `review-rounds-N` through adjudicate's run and close, and checks the marker comment and the station (`adjudicated`, next `run-tests`).
 
+### Tests
+
+- [S-BTN-448](../spec/scenarios/S-BTN-448.md) — an owner `merge` closes adjudicate with the marker and queues `run-tests`.
+
 ### Exit criteria
 
 - [ ] An owner's `merge` on a `review-rounds-N` decision takes the ticket to `adjudicated` with the marker comment, in a test.
@@ -45,3 +49,5 @@ Changes the output of one stub path to what its close already requires; adds no 
 ## Status
 
 _filed 2026-12-15 by bering's supervisor session, on the owner's decision._
+
+_2026-12-15: available, https://github.com/immediately-run/baton/pull/937._

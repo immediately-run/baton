@@ -372,12 +372,12 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   const heading = `baton: ${course}/${leg} ticket ${ctx.item.id}: `;
   const sha = ctx.pinnedSnapshot?.sha;
   if (typeof sha !== 'string' || sha === '') throw new LegError('error.spec', 'the leg has no snapshot to read .baton/baton.json at');
-  if (course === 'create-pr' && leg === 'adjudicate') {
+  const adjudicate = course === 'create-pr' && leg === 'adjudicate';
+  if (adjudicate) {
     const round = (id: string) => Number(/^review-rounds-(\d+)$/.exec(id)?.[1] ?? 0);
     const latest = ctx.decision_answers?.filter((a) => round(a.decision) > 0)
       .sort((a, b) => round(b.decision) - round(a.decision))[0];
     if (latest?.answer !== 'merge') throw new LegError('error.blocked', 'the owner has not answered merge');
-    return { reached: 'adjudicated', next: 'run-tests', suspend: true };
   }
   if (ctx.readOnly && (!readsOnly || !ctx.reviewStore)) throw new LegError('error.spec', 'reads_only requires a compatible runner and non-writing stub (R-BTN-183)');
   // S-BTN-222 (B-325): an open harness question can be silent and the stub cannot tell
@@ -392,8 +392,16 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   const settings: BatonJson = JSON.parse(show(ctx.workdir, settingsSha, '.baton/baton.json'));
   const entry = courseSettings(ctx, settings, course, sha);
   const review = course === 'create-pr' && leg === 'review';
-  const ticketText = verify || pushes || reconcile || review ? ticketTextOf(ctx) : null;
+  const ticketText = verify || pushes || reconcile || review || adjudicate ? ticketTextOf(ctx) : null;
   const repositories = ticketRepositories(ticketText, settings.repos);
+  if (adjudicate) {
+    // The deterministic leg does not check out a PR branch. Prefer the PR that received the
+    // last recorded review, or the only matching open PR when there is no such evidence.
+    const previous = ctx.pinnedSnapshot?.path?.findLast((a) => isReviewRound(a.leg) && a.evidence)?.evidence?.split('#')[0];
+    const prs = await reviewPrs(gateAsk(ctx, entry, repositories, ticketText), legRun, (msg) => process.stderr.write(`${heading}${msg}\n`));
+    const pr = prs.find((p) => p.pr === previous)?.pr ?? (prs.length === 1 ? prs[0].pr : undefined);
+    return { reached: 'adjudicated', next: 'run-tests', suspend: true, adjudication: 'merge', ...(pr ? { pr } : {}) };
+  }
   const fix = course === 'create-pr' && leg === 'fix';
   const merge = course === 'create-pr' && leg === 'merge';
   if (fix) {
