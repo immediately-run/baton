@@ -88,6 +88,27 @@ describe('the ticket page’s sections (B-210)', () => {
     expect(legsOf(show({ station: null, claim: null, position: null }))).toEqual([]);
   });
 
+  it('S-BTN-448: shows an empty queue and restart choices at a non-end station', async () => {
+    serve(show({
+      state: 'suspended', detail: { station: 'reviewed', reason: 'No leg is queued' }, claim: null,
+      position: { station: 'reviewed', next_leg: null },
+      conditions: [{ condition_id: 31, type: 'baton.missing-next', restarts: ['queue:fix', 'park'] }],
+    }));
+    renderApp('/repositories/docs/tickets/T-1');
+    const position = await screen.findByRole('region', { name: 'Position' });
+    expect(within(position).getByText('No leg is queued')).toBeDefined();
+    const conditions = screen.getByRole('table', { name: 'Open conditions' });
+    expect(conditions.textContent).toContain('queue:fix, park');
+    expect(within(conditions).getByRole('link', { name: '31' }).getAttribute('href')).toBe('/repositories/docs/conditions/31');
+  });
+
+  it('S-BTN-448: still labels an empty queue at a closed end station', async () => {
+    serve(show({ state: 'closed', detail: { end: 'merged' }, claim: null, position: { station: 'merged', next_leg: null } }));
+    renderApp('/repositories/docs/tickets/T-1');
+    const position = await screen.findByRole('region', { name: 'Position' });
+    expect(within(position).getByText('none — an end station')).toBeDefined();
+  });
+
   it('draws the head, the position with the CLI lines, the claim and the attempts', async () => {
     serve(show());
     renderApp('/repositories/docs/tickets/T-1');
