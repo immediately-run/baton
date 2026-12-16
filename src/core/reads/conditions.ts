@@ -15,7 +15,7 @@ import { decisionWriters } from '../policy';
 //     for the reader — a drawing hint, decided again on the write. A dashboard session answers
 //     nothing: an administrator's is no owner (R-BTN-57), and an owner's session and its write
 //     path are B-76's;
-import { conditionDiagnosis, conditionLink } from '../conditions';
+import { conditionDiagnosis, conditionLink, MISSING_NEXT } from '../conditions';
 import { BatonError } from '../http';
 import { ACTIONS, admitsSession, keyCaller } from '../actions';
 import { canRead, cursorOf, nextCursorOf, queryOf, type ReadCall, type ReadCtx, type ReadPrincipal, type ReadRoute } from './kit';
@@ -58,12 +58,8 @@ const CONDITION_COLUMNS = 'id, repository_id, ticket_id, claim_id, run_id, leg, 
 
 /** A condition as these reads answer it: the list's fields (`Conditions.entry`), and its
  *  outcome, close, Resolve path, and the registry ids the caller may call on it. */
-function conditionOf(r: ConditionRow, disclose: boolean, principal: ReadPrincipal) {
-  let restarts: Record<string, string> | null = null;
-  try {
-    const parsed = JSON.parse(r.restarts_json) as Record<string, string>;
-    if (parsed && typeof parsed === 'object' && Object.keys(parsed).length) restarts = parsed;
-  } catch { /* an unreadable list is no list */ }
+function conditionOf(cx: ReadCtx, r: ConditionRow, disclose: boolean, principal: ReadPrincipal) {
+  const restarts = cx.core.conditions.restartOptions(r, r.outcome === 'open');
   return {
     condition_id: r.id, ticket_id: r.ticket_id, leg: r.leg, run_id: r.run_id, type: r.type,
     disposition: r.disposition, severity: r.severity, raised_at: r.raised_at, ...conditionLink(r.type, r.url, disclose),
@@ -71,7 +67,7 @@ function conditionOf(r: ConditionRow, disclose: boolean, principal: ReadPrincipa
     ...conditionDiagnosis(r),
     outcome: r.outcome, closed_at: r.closed_at, closed_how: r.closed_how,
     resolve_url: resolvePath(r.repository_id, r.id),
-    allowed: r.outcome === 'open' && (r.disposition === 'suspend' || r.type === 'baton.dependents-on-hold') && r.ticket_id && restarts
+    allowed: r.outcome === 'open' && (r.disposition === 'suspend' || r.type === 'baton.dependents-on-hold' || r.type === MISSING_NEXT) && r.ticket_id && restarts
       && (principal.kind === 'session' ? admitsSession(resolveAction, principal.role) : keyCaller(resolveAction, principal.role === 'admin' ? 'administrator' : principal.role))
       ? [resolveAction.id] : [],
   };
@@ -174,7 +170,7 @@ export const CONDITION_READS: ReadRoute[] = [
       // ticket (`ticket_blocks`) — no block names a condition itself.
       const unblocks = row.outcome === 'open' && row.ticket_id != null ? cx.core.blocks.blockedOn(repository, { kind: 'ticket', ref: row.ticket_id }, false).tickets.map((t) => t.ticket_id) : [];
       return {
-        ...conditionOf(row, call.showInteractionLinks, call.principal),
+        ...conditionOf(cx, row, call.showInteractionLinks, call.principal),
         repository,
         claim_id: row.claim_id,
         ticket: ticket ? { ticket_id: row.ticket_id, title: ticket.title, course_id: ticket.course_id, station: ticket.station, next_leg: ticket.next_leg } : null,
@@ -207,7 +203,7 @@ export const CONDITION_READS: ReadRoute[] = [
       const waits = cx.core.waits.view();
       const conditions = withWaiting(waits, cx.sql<ConditionRow>(
         `SELECT ${CONDITION_COLUMNS} FROM conditions WHERE repository_id = ? AND outcome = 'open' ORDER BY ${SEVERITY_ORDER}, raised_at, id`, repository)
-        .map((r) => ({ ...conditionOf(r, call.showInteractionLinks, call.principal), unblocks: waiting.get(r.ticket_id ?? '') ?? [] })));
+        .map((r) => ({ ...conditionOf(cx, r, call.showInteractionLinks, call.principal), unblocks: waiting.get(r.ticket_id ?? '') ?? [] })));
       return {
         repository,
         conditions,
