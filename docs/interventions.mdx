@@ -6861,3 +6861,14 @@ session's commands since 00:00 with this log and with GitHub.
   - Drained with `runner concurrency 0` at 20:35Z; bering held no claim at 23:38Z; stopped both runners and started sessions `run-20261216-003812-r1` and `run-20261216-003812-lab`. The executor now reports the key service's needs as provides; claims resumed at once.
   - B-599's implement output was refused (condition 1954, `contract-output`: "B-456 is already closed in Baton"); B-456 and B-427 are both merged, so retried.
 - **Autonomous handling:** the B-599 retry (standing approval); the restart, pin and environment change were the owner's decisions ("Yes", "Add the CLI update").
+
+## 2026-12-16 13:10 — #834 (B-587) landed by hand; bering repins to its merge
+
+- **Host:** bering
+- **Why it was needed:** the owner: "Let's perform the #834 merge now". B-587's own merge leg had refused (condition 1964) on a red S-BTN-26 in `npm test`.
+- **Resolution:**
+  - `land.sh 834` merged main 551679d07 into 9bd395416 (6ef7b1d62, no conflicts); the full suite failed 4 of 5369 tests on load (three "Hook timed out in 10000ms"); the four files (S-BTN-45, person-legs, runners) passed alone, 64 of 64.
+  - `land.sh 834 --finish`: main had moved to 756677de through files #834 does not touch, so it merged that in (b1ff35484) and ran the checks without a full suite (the owner's rule of 2026-12-09), then merged under guard 0: **2abb4b9cb**, 12:06:08Z.
+  - #834 makes create-pr's implement require `runner:result:needs.1`, so bering drains (`runner concurrency 0`) and restarts on `start-runner-2abb4b9c-fh56315ac-c4-minter.sh` (CLI 2abb4b9cb, executor Fieldhouse 56315ac, minter). vltava2's repin is its supervisor's, with the owner's approval there.
+  - `retry` on B-587's condition 1964 so the ticket closes.
+- **Autonomous handling:** the B-587 retry; the merge and the repin are the owner's decision.
