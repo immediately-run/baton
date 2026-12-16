@@ -1,12 +1,15 @@
 import { expect, it } from 'vitest';
 import type { ChannelRequest } from '../../src/runner/channel';
 import type { LegResult } from '../../src/runner/protocol';
-import { checkedOutputs } from '../../src/runner/protocol';
-import { checkLegNeeds, checkOutputs, checkTicketDependency } from '../../src/core/validate';
+import { checkedOutputs, decide } from '../../src/runner/protocol';
+import { checkAdvance, checkEnd, checkTicketDependency } from '../../src/core/validate';
+import { graphOf } from '../../src/core/graph';
+import { detailProblem } from '../../src/core/detailSchema';
 import { stdSchema } from '../../src/shared/std.mjs';
 import { PROTOCOL, unsupportedProtocol } from '../../src/shared/protocol.mjs';
 import { unboundedAt, validate, type Schema } from '../../src/shared/schema.mjs';
 import messages from '../fixtures/protocol/messages.json';
+import { withCore } from '../helpers';
 
 const schema = (id: string) => PROTOCOL[id]?.schema ?? null;
 const keys = <T>(values: T) => Object.keys(values as object).sort();
@@ -28,6 +31,77 @@ const accepts = (value: unknown, id: string, flags = 'u') => {
 
 type Examples = { valid: unknown[]; invalid: unknown[]; in_process?: string };
 const fixtures: Record<string, Examples> = messages;
+const graph = graphOf({ start: 'filed', end: ['closed'], stations: { filed: {}, 'pr-open': {}, closed: {} }, legs: {
+  implement: { from: ['filed'], to: 'pr-open' }, review: { from: ['pr-open'], to: 'closed' },
+} });
+const go = (field: string, value: unknown) => decide({ reached: 'pr-open', next: 'review', [field]: value }, graph, 'implement', 'filed');
+const suspend = (field: string, value: unknown) => decide({ reached: 'filed', suspend: true, next: 'implement', [field]: value }, graph, 'implement', 'filed');
+const end = (fields: object) => checkEnd({ end_reason: 'suspended:filed', ...fields });
+const advance = (fields: object) => checkAdvance({ leg: 'review', ...fields });
+const legal = (check: () => unknown) => { try { check(); return true; } catch { return false; } };
+const has = (result: object, key: string, value: unknown) => Object.hasOwn(result, key)
+  && JSON.stringify((result as Record<string, unknown>)[key]) === JSON.stringify(value);
+const moved = (field: string, value: unknown) => 'kind' in go(field, value);
+
+// Exhaustive independently of the manifest schema. Null means this boundary receives a
+// translation (for example `suspend` becomes an end reason), not the raw result field.
+const resultBoundaries: Record<string, { runner: ((value: unknown) => boolean) | null; baton: ((value: unknown) => boolean) | null }> = {
+  reached: { runner: (v) => moved('reached', v), baton: (v) => legal(() => advance({ reached: v })) && legal(() => checkEnd({ end_reason: 'done', reached: v })) },
+  next: { runner: (v) => moved('next', v), baton: (v) => legal(() => advance({ next: v })) && legal(() => end({ next: v })) },
+  bars: { runner: (v) => has(go('bars', v), 'bars', v), baton: (v) => legal(() => advance({ bars: v })) },
+  session: { runner: (v) => has(go('session', v), 'session', v), baton: null },
+  not_before: { runner: (v) => has(go('not_before', v), 'notBefore', v), baton: null },
+  outputs: { runner: (v) => legal(() => checkedOutputs(v, stdSchema, () => 'std:url@1')), baton: (v) => legal(() => advance({ outputs: v })) && legal(() => end({ outputs: v })) },
+  suspend: { runner: (v) => has(suspend('suspend', v), 'kind', 'suspend'), baton: null },
+  end: { runner: (v) => has(decide({ reached: 'pr-open', end: v }, graph, 'implement', 'filed'), 'kind', 'done'), baton: (v) => legal(() => checkEnd({ end_reason: v })) },
+  detail: { runner: (v) => has(suspend('detail', v), 'detail', v), baton: (v) => legal(() => end({ detail: v })) },
+  release: { runner: (v) => has(go('release', v), 'reason', v), baton: null },
+  // The runner uses conclusion for logging, not validation. finished_self_loop is consumed by
+  // ClaimRun's exact-true check on a completed self-loop, rather than by decide().
+  conclusion: { runner: null, baton: null },
+  finished_self_loop: { runner: null, baton: (v) => legal(() => end({ finished_self_loop: v, ended_at_sha: 'a'.repeat(40) })) },
+  needs: { runner: (v) => has(suspend('needs', v), 'needs', v), baton: (v) => legal(() => end({ next: 'implement', needs: v })) },
+};
+
+it('S-BTN-450: result fixtures reach the runner and Baton checks that consume them', () => {
+  expect(Object.keys(resultBoundaries).map((field) => `result:${field}@1`).sort()).toEqual(
+    Object.values(PROTOCOL).filter((entry) => entry.kind === 'result').map((entry) => entry.id).sort());
+  for (const [field, boundaries] of Object.entries(resultBoundaries)) {
+    const id = `result:${field}@1`;
+    for (const [boundary, check] of Object.entries(boundaries)) {
+      if (!check) continue;
+      for (const value of fixtures[id].valid) expect(check(value), `${boundary} accepts ${id}`).toBe(true);
+      for (const value of fixtures[id].invalid) expect(check(value), `${boundary} refuses ${id}`).toBe(false);
+    }
+  }
+});
+
+it("S-BTN-450: standard outputs reach Baton's output value checker", async () => {
+  const outputs = Object.values(PROTOCOL).filter(({ kind }) => kind === 'std');
+  // API capacity is a resource detail, not an output. Other unbounded schemas are carried
+  // by pointer; at this boundary Baton only checks their pointer, not the pointed-to value.
+  await withCore((core) => {
+    for (const { id } of outputs) {
+      const { valid, invalid } = fixtures[id];
+      if (id === 'std:api-capacity@1') {
+        const detail = stdSchema(id) as Parameters<typeof detailProblem>[0][number];
+        for (const value of valid) expect(detailProblem([detail], value), id).toBeNull();
+        for (const value of invalid) expect(detailProblem([detail], value), id).not.toBeNull();
+        continue;
+      }
+      const output = (value: unknown) => ({ name: 'fixture', schema: id, value });
+      const check = (v: unknown) => core.claims['checkOutputValues']('fixture', checkAdvance({ leg: 'review', outputs: [v] }).outputs);
+      if (unboundedAt(id, stdSchema)) {
+        const pointer = { name: 'fixture', schema: id, uri: `git:example/repo#blob=${'a'.repeat(40)}` };
+        expect(() => check(pointer), id).not.toThrow();
+        for (const value of [...valid, ...invalid]) expect(() => check(output(value)), id).toThrow();
+      } else {
+        for (const value of valid) expect(() => check(output(value)), id).not.toThrow();
+        for (const value of invalid) expect(() => check(output(value)), id).toThrow();
+      }
+    }
+  });
+});
 
 it('S-BTN-450: every manifest entry has independent positive and negative fixtures', () => {
   expect(Object.keys(fixtures).filter((id) => id !== 'claim:decision_answers').sort()).toEqual(Object.keys(PROTOCOL).sort());
@@ -45,14 +119,12 @@ it('S-BTN-450: every manifest entry has independent positive and negative fixtur
           expect(accepts(value, id), id).toBe(expected);
         }
         const check = () => {
-          if (id === 'result:needs@1') return checkLegNeeds(value);
-          if (id === 'result:outputs@1') return checkOutputs(value);
           if (id === 'std:ticket-dependency@1') checkTicketDependency(value);
           if (entry.kind === 'std' && !unboundedAt(id, stdSchema)) {
             return checkedOutputs([{ name: 'fixture', schema: id, value }], stdSchema, () => id);
           }
         };
-        if (id === 'result:needs@1' || id === 'result:outputs@1' || (entry.kind === 'std' && !unboundedAt(id, stdSchema))) {
+        if (entry.kind === 'std' && id !== 'std:api-capacity@1' && !unboundedAt(id, stdSchema)) {
           if (expected) expect(check, id).not.toThrow();
           else expect(check, id).toThrow();
         }

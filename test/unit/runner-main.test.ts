@@ -29,6 +29,8 @@ import { StateFile } from '../../src/runner/state';
 import { LegChannel, callChannel } from '../../src/runner/channel';
 import { isClaimAnswer } from '../../src/runner/replies';
 import protocolExamples from '../fixtures/protocol/messages.json';
+import { readArtifact } from '../../src/runner/contracts';
+import { unboundedAt } from '../../src/shared/schema.mjs';
 
 describe('S-BTN-427 session activity (§15)', () => {
   it.each(['pinned', 'without activity', 'throwing activity', 'builtin'])('logs and reports activity with %s', async (kind) => {
@@ -2444,6 +2446,15 @@ describe('S-BTN-378 unsupported protocol entries', () => {
       for (const decision_answers of answers.valid) expect(isClaimAnswer({ ...claim, decision_answers })).toBe(true);
       for (const decision_answers of answers.invalid) expect(isClaimAnswer({ ...claim, decision_answers })).toBe(false);
     } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it('S-BTN-450: the runner checks standard values at the artifact read boundary', async () => {
+    for (const [id, fixture] of Object.entries(protocolExamples)) {
+      if (!id.startsWith('std:') || id === 'std:api-capacity@1' || !unboundedAt(id, stdSchema)) continue;
+      const read = (value: unknown) => readArtifact('.', { name: 'fixture', schema: id, value }, stdSchema, { git: [], web: [], buckets: [] });
+      for (const value of fixture.valid) await expect(read(value), id).resolves.toEqual(value);
+      for (const value of fixture.invalid) await expect(read(value), id).rejects.toThrow(`value fails ${id}`);
+    }
   });
 
   it('S-BTN-383: releases a stamped claim before advancing or running', async () => {

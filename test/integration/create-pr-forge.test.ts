@@ -20,8 +20,10 @@ import { syncMain } from '../../src/defaults/sync';
 import { dropCourse, loadCourse, sourceContext } from '../../src/runner/home';
 import { courseReader } from '../../src/runner/main';
 import { waitState } from '../../src/runner/protocol';
-import { protocolStamp, readProtocolStamp } from '../../src/shared/protocol.mjs';
+import { PROTOCOL, protocolCapability, readProtocolStamp } from '../../src/shared/protocol.mjs';
 import { graphProtocolNeeds, withProtocolNeeds } from '../../src/defaults/protocol-needs';
+import { protocolViolations } from '../../src/local/testCourse';
+import protocolExamples from '../fixtures/protocol/messages.json';
 import { buildLegProcess } from '../../scripts/build-leg-process.mjs';
 import { extractHistory, previousRunner } from '../../scripts/lib/previousRunner.mjs';
 import { keyCall, ORIGIN, placed, putRunnerGrant, register, rows, seedClaim, seedPosition, seedRetryPolicy, seedSyncJournal, setAdminKeys, setClock, TOKENS, withCore } from '../helpers';
@@ -316,8 +318,56 @@ async function openForReview() {
   expect(await station()).toEqual({ station: 'pr-open', next_leg: 'review' });
 }
 
-type SkewCase = 'current' | 'fixture addition' | 'fixture without need';
-async function exerciseSkew(mode: SkewCase, t: TestContext) {
+const reviewMessage = 'std:review-question@1';
+const reviewCapability = protocolCapability(PROTOCOL[reviewMessage]);
+
+async function skewRunner(root: string, version: string, fixturePrior = false) {
+  if (root === source) {
+    symlinkSync(join(source, 'node_modules'), join(dir, 'node_modules'), 'dir');
+    await buildLegProcess(dir);
+  }
+  const outfile = join(root === source ? dir : root, 'skew-runner.mjs');
+  await build({ stdin: { resolveDir: root, contents: 'export { Runner } from "./src/runner/runner.ts"; export { BatonApi } from "./src/runner/api.ts";' },
+    bundle: true, packages: 'external', platform: 'node', format: 'esm', target: 'node22', outfile,
+    plugins: fixturePrior ? [{ name: 'before-review-message', setup(builder) {
+      builder.onLoad({ filter: /[\/]shared[\/](protocol|std)\.mjs$/ }, ({ path }) => {
+        const text = readFileSync(path, 'utf8');
+        // Model the runner before this actual manifest entry: neither declare it nor resolve its
+        // output schema. Keep the current generator and Baton entirely outside this build.
+        const contents = path.endsWith('/protocol.mjs')
+          ? text.replace('const caps = protocolCapabilities(entries);', `const caps = protocolCapabilities(entries.filter(e => e.id !== ${JSON.stringify(reviewMessage)}));`)
+          : text.replace('=> (Object.prototype.hasOwnProperty.call(STD, id)', `=> (id !== ${JSON.stringify(reviewMessage)} && Object.prototype.hasOwnProperty.call(STD, id)`);
+        if (contents === text) throw new Error(`cannot remove the fixture entry in ${path}`);
+        return { contents };
+      });
+    } }] : [],
+  });
+  const { Runner, BatonApi } = await import(/* @vite-ignore */ pathToFileURL(outfile).href) as
+    typeof import('../../src/runner/runner') & typeof import('../../src/runner/api');
+  const declared = new Set<string>();
+  const requested: { leg: string; reached?: string; ok: boolean; rule?: string }[] = [];
+  const api = new BatonApi({ url: ORIGIN, client: `baton/${version}`, auth: (_method, _url, _body, secret) => ({
+    Authorization: `Bearer ${TOKENS['vm-a']}`, ...(secret ? { 'X-Runner-Secret': secret } : {}),
+  }), transport: async (req) => {
+    const path = new URL(req.url).pathname;
+    const beat = path.endsWith('/heartbeat') ? await req.clone().json() : null;
+    const advance = path.endsWith('/advance') ? await req.clone().json() : null;
+    const reply = await hostCall(req);
+    if (reply.ok && beat) for (const cap of beat.capabilities) declared.add(cap);
+    if (advance) requested.push({ leg: advance.leg, reached: advance.reached, ok: reply.ok,
+      rule: reply.ok ? undefined : (await reply.clone().json()).rule_code });
+    return reply;
+  } });
+  const log: string[] = [];
+  const runner = new Runner({ api, home, repository: 'home', session: 'skew-runner', hostname: 'vm-a', harness: 'opencode',
+    log: (line) => log.push(line), courses: await courseReader(home, 'home')(), stateFile: join(dir, 'skew-runner.json'),
+    now: () => time, followCourseBranch: true, bounds: { maxLegs: 2 } });
+  return { runner, declared, requested, log };
+}
+
+const incompatibleEnds = () => rows("SELECT end_reason FROM claims WHERE end_reason LIKE '%contract-output%' OR end_reason = 'released:unsupported'");
+
+it('S-BTN-450: the previous runner runs the current arena course and is not offered unknown needs', async (t: TestContext) => {
   const { commit, reason } = previousRunner(source);
   if (!commit) {
     console.log(`S-BTN-450: skipped: ${reason}`);
@@ -331,97 +381,97 @@ async function exerciseSkew(mode: SkewCase, t: TestContext) {
   mkdirSync(old);
   extractHistory(source, commit, old, ['src', 'cli', 'package.json']);
   symlinkSync(join(source, 'node_modules'), join(old, 'node_modules'), 'dir');
-  const outfile = join(old, 'runner.mjs');
-  await build({ stdin: { resolveDir: old, contents: 'export { Runner } from "./src/runner/runner.ts"; export { BatonApi } from "./src/runner/api.ts";' },
-    bundle: true, packages: 'external', platform: 'node', format: 'esm', target: 'node22', outfile });
   await buildLegProcess(old, old);
-  const { Runner, BatonApi } = await import(/* @vite-ignore */ pathToFileURL(outfile).href) as
-    typeof import('../../src/runner/runner') & typeof import('../../src/runner/api');
-
-  // Use the arena's own graph, with the current generator's needs and bundles (the
-  // checked-in generated files only change in a separate refresh PR).
+  // Rebuild the arena's needs beside the current bundles, not in the checked-in refresh tree.
   const arena = JSON.parse(readFileSync(join(source, coursePath, 'course.json'), 'utf8'));
   const graph = withProtocolNeeds('create-pr', arena);
-  const path = `${coursePath}/course.json`;
-  const files: Record<string, string> = {};
-  const fixtureId = 'std:skew-fixture@1';
-  const fixtureCap = 'runner:std:skew-fixture.1';
-  if (mode !== 'current') {
-    const reviewPath = `${coursePath}/legs/review.mjs`;
-    const script = readFileSync(join(home, reviewPath), 'utf8');
-    const newline = script.indexOf('\n');
-    files[reviewPath] = protocolStamp([...(readProtocolStamp(script.slice(0, newline)) ?? []), fixtureId]) + script.slice(newline + 1);
-    if (mode === 'fixture addition') graph.legs.review.requires.capabilities.push(fixtureCap);
-  }
-  files[path] = JSON.stringify(graph);
-  pushFiles('main', files);
+  pushFiles('main', { [`${coursePath}/course.json`]: JSON.stringify(graph) });
   gitText(home, 'pull', '-q', '--ff-only');
   await sync();
-  let declared = new Set<string>();
-  const requested: { leg: string; ok: boolean }[] = [];
   const version = JSON.parse(readFileSync(join(old, 'package.json'), 'utf8')).version;
-  const api = new BatonApi({ url: ORIGIN, client: `baton/${version}+dev.${commit.slice(0, 12)}`, auth: (_method, _url, _body, secret) => ({
-    Authorization: `Bearer ${TOKENS['vm-a']}`, ...(secret ? { 'X-Runner-Secret': secret } : {}),
-  }), transport: async (req) => {
-    const url = new URL(req.url);
-    const beat = url.pathname.endsWith('/heartbeat') ? await req.clone().json() : null;
-    const advance = url.pathname.endsWith('/advance') ? await req.clone().json() : null;
-    const reply = await hostCall(req);
-    if (reply.ok && beat) declared = new Set(beat.capabilities);
-    if (advance) requested.push({ leg: advance.leg, ok: reply.ok });
-    return reply;
-  } });
-  const log: string[] = [];
-  const options = { api, home, repository: 'home', session: 'previous-runner', hostname: 'vm-a', harness: 'opencode', log: (line: string) => log.push(line),
-    courses: await courseReader(home, 'home')(), stateFile: join(dir, 'old-state.json'), now: () => time, followCourseBranch: true,
-    bounds: { maxLegs: 2 } };
-  const runner = new Runner(options);
+  const { runner, declared, requested, log } = await skewRunner(old, `${version}+dev.${commit.slice(0, 12)}`);
   try {
-    if (mode !== 'current') {
-      await seedPosition(ticket, placed('pr-open', [], [['review', 'ready']]));
-      const checkOffer = async () => { expect(await runner.runOnce(), 'old runner was offered incompatible review').toBeNull(); };
-      if (mode === 'fixture without need') {
-        await expect(checkOffer()).rejects.toThrow('old runner was offered incompatible review');
-        expect(await rows('SELECT end_reason FROM claims')).toEqual([{ end_reason: 'released:unsupported' }]);
-        return;
-      }
-      await checkOffer();
-    }
-    await seedPosition(ticket, placed('filed', [], [['implement', 'ready']]));
-    const implementation = await runner.runOnce();
-    expect(declared.size).toBeGreaterThan(0);
-    if (implementation) {
-      expect(implementation, log.join('\n')).toMatchObject({ end_reason: 'suspended:pr-open' });
-      forge!.pr.head.sha = gitText(remote, 'rev-parse', branch);
-      await sync(); // Do not mistake an unconfirmed end for capability matching.
-    }
-    if (!(graph.legs['run-tests'].requires?.capabilities ?? []).some((cap: string) => !declared.has(cap))) {
-      await seedPosition(ticket, placed('pr-open', [], [['run-tests', 'ready']]));
-      const outcome = await runner.runOnce();
-      expect(outcome, `${log.join('\n')}\n${JSON.stringify(await end())}`).toMatchObject({ end_reason: expect.stringMatching(/^suspended:(pr-open|reviewed)$/) });
-      expect(requested).toContainEqual({ leg: 'run-tests', ok: true });
+    await seedPosition(ticket, placed('pr-open', [], [['run-tests', 'ready']]));
+    const outcome = await runner.runOnce();
+    if ((graph.legs['run-tests'].requires?.capabilities ?? []).every((cap: string) => declared.has(cap))) {
+      expect(outcome, log.join('\n')).toMatchObject({ end_reason: expect.stringMatching(/^suspended:(pr-open|reviewed)$/) });
+      expect(requested).toContainEqual(expect.objectContaining({ leg: 'run-tests', ok: true }));
+      readPrHead();
       await sync();
+    } else {
+      expect(outcome, log.join('\n')).toBeNull();
     }
     for (const [leg, def] of Object.entries(graph.legs) as [string, { from: string[]; requires?: { capabilities?: string[] } }][]) {
       const script = join(home, coursePath, 'legs', `${leg}.mjs`);
       if (!existsSync(script)) continue;
       const stamp = readProtocolStamp(readFileSync(script, 'utf8').split('\n', 1)[0]) ?? [];
-      const needs = [...(def.requires?.capabilities ?? []), ...graphProtocolNeeds(graph, leg, stamp).capabilities,
-        ...(stamp.includes(fixtureId) ? [fixtureCap] : [])];
+      const needs = [...(def.requires?.capabilities ?? []), ...graphProtocolNeeds(graph, leg, stamp).capabilities];
       if (!needs.some((cap) => cap.startsWith('runner:') && !declared.has(cap))) continue;
       await seedPosition(ticket, placed(def.from[0], [], [[leg, 'ready']]));
       expect(await runner.runOnce(), `old runner was offered incompatible ${leg}`).toBeNull();
       expect(requested.filter((a) => a.leg === leg && a.ok), `old runner advanced into ${leg}`).toEqual([]);
     }
-    expect(await rows("SELECT end_reason FROM claims WHERE end_reason LIKE '%contract-output%' OR end_reason = 'released:unsupported'")).toEqual([]);
-  } finally {
-    runner.stop();
-  }
-}
+    expect(await incompatibleEnds()).toEqual([]);
+  } finally { runner.stop(); }
+}, 60_000);
 
-for (const mode of ['current', 'fixture addition', 'fixture without need'] as const) {
-  it(`S-BTN-450: previous runner with ${mode}`, (t) => exerciseSkew(mode, t), 60_000);
-}
+it.each(['compatible', 'prior', 'missing need'] as const)('S-BTN-450: %s runner on the run-tests to review edge', async (mode) => {
+  await setup(true);
+  const path = `${coursePath}/course.json`;
+  const arena = JSON.parse(readFileSync(join(home, path), 'utf8'));
+  // The deterministic review below does not start an inference session.
+  arena.legs.review.requires.capabilities = [];
+  const graph = withProtocolNeeds('create-pr', arena);
+  const caps: string[] = graph.legs.review.requires.capabilities;
+  expect(caps).toContain(reviewCapability);
+  // A small arena-owned producer uses the existing std message through its declared output.
+  // No standard stamp guard can preempt this test of the server's advance gate.
+  const output = { name: 'review-question', schema: reviewMessage, value: protocolExamples[reviewMessage].valid[0] };
+  const lifecycle = 'export const close = () => null; export const handoff = () => null;';
+  const scripts = {
+    [`${coursePath}/legs/run-tests.mjs`]: `${lifecycle} export const run = () => ({ reached: 'pr-open', next: 'review' });`,
+    [`${coursePath}/legs/review.mjs`]: `${lifecycle} export const run = () => ({ reached: 'reviewed', next: 'fix', suspend: true, outputs: [${JSON.stringify(output)}] });`,
+  };
+  const checkKit = () => protocolViolations({ course: 'create-pr', proposed: graph, base: null,
+    proposedVersions: null, baseVersions: null, legScripts: null, live: null });
+  expect(checkKit()).toEqual([]);
+  if (mode === 'missing need') {
+    graph.legs.review.requires.capabilities = caps.filter((cap) => cap !== reviewCapability);
+    expect(checkKit()).toContainEqual({ rule: 'protocol', message: `review: missing ${reviewCapability} in requires.capabilities` });
+  }
+  pushFiles('main', { ...scripts, [path]: JSON.stringify(graph) });
+  gitText(home, 'pull', '-q', '--ff-only');
+  await sync();
+  const { runner, declared, requested, log } = await skewRunner(source, '0.1.5+dev.skew-fixture', mode !== 'compatible');
+  try {
+    if (mode === 'prior') {
+      await seedPosition(ticket, placed('pr-open', [], [['review', 'ready']]));
+      expect(await runner.runOnce(), 'prior runner was offered incompatible review').toBeNull();
+    }
+    await seedPosition(ticket, placed('pr-open', [], [['run-tests', 'ready']]));
+    const outcome = await runner.runOnce();
+    expect(declared.has(reviewCapability)).toBe(mode === 'compatible');
+    expect(requested).toContainEqual(expect.objectContaining({ leg: 'run-tests', ok: true }));
+    const edge = requested.filter((item) => item.leg === 'review');
+    const assertProtected = () => expect(edge, `prior runner advanced into incompatible review\n${log.join('\n')}`).toEqual([
+      { leg: 'review', reached: 'pr-open', ok: false, rule: 'missing-capability' },
+    ]);
+    if (mode === 'prior') {
+      assertProtected();
+      expect(outcome, log.join('\n')).toMatchObject({ end_reason: 'suspended:pr-open' });
+    } else {
+      expect(edge, log.join('\n')).toEqual([{ leg: 'review', reached: 'pr-open', ok: true, rule: undefined }]);
+      if (mode === 'missing need') {
+        expect(assertProtected).toThrow('prior runner advanced into incompatible review');
+        expect(outcome, log.join('\n')).toMatchObject({ end_reason: 'released:cannot-finish:contract-output' });
+        return;
+      }
+      expect(outcome, log.join('\n')).toMatchObject({ end_reason: 'suspended:reviewed' });
+      expect(await rows('SELECT schema FROM leg_outputs WHERE name = ?', output.name)).toEqual([{ schema: reviewMessage }]);
+    }
+    expect(await incompatibleEnds()).toEqual([]);
+  } finally { runner.stop(); }
+}, 60_000);
 
 async function review(verdict: 'approve' | 'changes', prepare = openForReview, changesNext = 'fix') {
   await prepare();

@@ -25,7 +25,7 @@ if (!commit) {
     const { PROTOCOL, protocolCapability, BUILT_INS, withProtocolNeeds, courseFileText } = await import(pathToFileURL(outfile).href);
     const graphs = BUILT_INS.map((b) => [`standard-${b.id}`, JSON.parse(courseFileText(b))]);
     const home = JSON.parse(readFileSync(join(root, '.baton/courses/create-pr/course.json'), 'utf8'));
-    graphs.push(['create-pr', withProtocolNeeds('create-pr', home)]);
+    graphs.push(['create-pr', home], ['create-pr (generated)', withProtocolNeeds('create-pr', home)]);
     console.log(`check:skew: comparing with ${commit}`);
     let upgrade = false;
     for (const id of Object.keys(PROTOCOL).sort()) {
