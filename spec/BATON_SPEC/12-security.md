@@ -705,9 +705,13 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     and `std:git.commit@1` also have standard schemas. The holder's `std:arrival@1` and a
     deliverer's `std:effect@1` remain
     [proposed](../proposals/security.md).
-- **R-BTN-192 (the fact reader).** `status: partly B-146 B-311` Where the policy admits no `sync` writer for `std:arrival@1`,
-  a fact leg's arrival comes from the fact reader: a trusted runner whose `service:` key the
-  policy names. [Proposed](../proposals/security.md) (B-140).
+- **R-BTN-192 (the fact reader).** `status: partly B-403` A fact reader posts `std:arrival@1`
+  to the work-record route (R-BTN-181) with an SSH signature from a `service:` key named in
+  that arena's `attestations` entry for the type. No other writer class can post an arrival
+  on this route. The subject binds the arena's ticket and the value's `ref` (the PR URL for
+  a service `pr-merged` fact). The same key repeating that subject gets the original record
+  id even with a new nonce. Baton judges placement by R-BTN-39; a deferred service arrival
+  is applied only if its record and writer still count. The forge reader itself is not built.
 - **R-BTN-182 (trusted runners).** `status: specified B-140 B-189 B-266` A trusted runner's grant
   names the capability a leg marked `trusted: true` requires exactly (rule `trusted`). The only
   non-human credential able to perform that leg's action is held by the runner's host or by a

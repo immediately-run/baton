@@ -13,6 +13,7 @@ import { seedExpediteOverride, seedLegacyHeldPlacement } from '../lib/ownerState
 import { makeKey, sshsig, type TestKey } from '../lib/sshKeys';
 import { rewindToLegacyArenaRetry } from '../lib/migrationRewind';
 import { rewindRunnerDistrust } from '../lib/runnerDistrustFixture';
+import { rewindServiceArrivalMigration } from '../lib/serviceArrivalFixture';
 import { seedRetiredMirrorBacklog, seedRetiredMirrorKey, seedRetiredMirrorPolicy } from '../lib/retiredMirrorFixture';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
 import { SECTIONS } from '../../src/core/ownerState';
@@ -119,7 +120,10 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
     expect((await adminPost('/v1/admin/seal')).status).toBe(200);
     await withCore((c) => rewindToLegacyArenaRetry(c.store, 'docs', legacy));
-    await withCore((c) => rewindRunnerDistrust(c.store));
+    await withCore((c) => {
+      rewindServiceArrivalMigration(c.store);
+      rewindRunnerDistrust(c.store);
+    });
 
     const older = await keyCall(admin, '/v1/admin/export');
     expect(older.status).toBe(200);

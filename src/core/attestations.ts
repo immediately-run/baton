@@ -2,6 +2,8 @@
 import type { Store } from './ports';
 import { BatonError } from './http';
 
+export const ARRIVAL_TYPE = 'std:arrival@1';
+
 export interface WorkSubject { ticket: string; head?: string; ref?: string; run?: string }
 export interface WorkAttestation { type: string; subject: WorkSubject; value: unknown; nonce: string; lapses_at?: number }
 export interface AttestationWriter { kind: string; key: string }
@@ -14,15 +16,21 @@ export function writerAllowed(writers: readonly string[], writer: AttestationWri
   return writer.kind === 'service' ? writers.includes(`service:${writer.key}`) : writers.includes(writer.kind);
 }
 
-const internalTypes = new Set(['std:decision@1', 'std:wrote@1', 'std:review@1', 'std:arrival@1', 'std:evidence@1', 'std:work-head@1']);
+const internalTypes = new Set(['std:decision@1', 'std:wrote@1', 'std:review@1', 'std:evidence@1', 'std:work-head@1']);
 
 /** Work-write admission; person answers and observer records have their own routes. */
 export function mayWriteWork(type: string, policy: Record<string, readonly string[]> | undefined, writer: AttestationWriter): boolean {
+  if (type === ARRIVAL_TYPE && writer.kind !== 'service') return false;
   return !internalTypes.has(type) && writerAllowed(policy?.[type] ?? (type === 'std:approval@1' ? ['human'] : []), writer);
 }
 
 export class WorkAttestations {
   constructor(private readonly store: Store, private readonly now: () => number) {}
+
+  arrival(repo: string, subject: WorkSubject, key: string): { id: number } | undefined {
+    return this.store.exec<{ id: number }>(`SELECT id FROM attestations WHERE repository_id = ? AND writer_class = 'service'
+      AND writer_key = ? AND type = ? AND subject_json = ? ORDER BY id DESC LIMIT 1`, repo, key, ARRIVAL_TYPE, subjectJson(subject)).toArray()[0];
+  }
 
   /** The caller authenticates and validates the envelope before opening its write transaction. */
   add(repo: string, a: WorkAttestation, writer: AttestationWriter, attestedKey = writer.key): { id: number } {
