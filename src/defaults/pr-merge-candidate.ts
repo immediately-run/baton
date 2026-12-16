@@ -31,7 +31,7 @@ export function fetchPrHead(checkout: string, branch: string, oid?: string): str
 }
 
 export class LandingBaseMoved extends LegError {
-  constructor() { super('error.blocked', 'the tested candidate push was refused (stale info): the default branch moved'); }
+  constructor() { super('error.blocked', 'git push refused: [rejected] (stale info); the default branch moved'); }
 }
 
 /** S-BTN-439: land only the tree Baton tested, as a child of the tested default tip. */
