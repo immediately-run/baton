@@ -6879,3 +6879,10 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-613's fix (#946) found the S-BTN-439 setup timeout of its last run-tests did not recur (`npm run test` green on the PR head and the recorded base), pushed nothing, and was held `non-retryable:blocked` (condition 1977, 12:01:51Z).
 - **Resolution:** main moved after the hold (#834's merge, 2abb4b9cb, 12:06:08Z), so the ticket can take a fresh run; `retry` on 1977, as for B-603 on 2026-12-15.
 - **Autonomous handling:** retry under the standing approval.
+
+## 2026-12-17 02:50 — seven fix holds retried after main moved
+
+- **Host:** bering
+- **Why it was needed:** between 17:43Z on 12-16 and about 23:00Z, the fix legs of B-626 (1982), B-588 (1984), B-604 (1989), B-178 (1986), B-613 (1992), B-484 (1994) and B-493 (1996) each found the red of their run-tests did not reproduce (setup-hook timeouts, a 30-minute local suite limit, and S-BTN-41.runner.test.ts:289's "close diagnostic" line, which passes alone on main 2abb4b9cb, 63 of 63), pushed nothing, and were held `non-retryable:blocked`. With main unmoved a retry only reruns fix.
+- **Resolution:** main moved to 7a2a1f520 (#956, 00:50:20Z; no `.baton/` or migration change), so `retry` on all seven conditions.
+- **Autonomous handling:** retries under the standing approval. Load is the common cause (four legs with full suites); lowering `runner concurrency` and a ticket for the S-BTN-41 assertion are put to the owner.
