@@ -4,7 +4,7 @@ import type { Executor, ExecutorEvent, Handle, StartOptions } from './executor';
 
 const setupPhases = ['placing', 'placed', 'workspace', 'ready'];
 
-/** R-BTN-107, S-BTN-210: one budget for stopping a kept session, including any retry. */
+/** R-BTN-107, S-BTN-210: one budget for stopping a kept session, including a restart lookup or retry. */
 export const HARD_STOP_MS = 10_000;
 
 export async function awaitKeptStop(stop: (signal: AbortSignal) => Promise<void>): Promise<void> {
