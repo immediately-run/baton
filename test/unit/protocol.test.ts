@@ -65,7 +65,7 @@ const resultBoundaries: Record<string, Record<string, (value: unknown) => boolea
   needs: { runner: (v) => has(suspend('needs', v), 'needs', v), checkEnd: (v) => legal(() => end({ next: 'implement', needs: v })) },
 };
 
-it('S-BTN-450: result fixtures reach the runner and Baton checks that consume them', () => {
+it('S-BTN-451: result fixtures reach the runner and Baton checks that consume them', () => {
   expect(Object.keys(resultBoundaries).map((field) => `result:${field}@1`).sort()).toEqual(
     Object.values(PROTOCOL).filter((entry) => entry.kind === 'result').map((entry) => entry.id).sort());
   for (const [field, boundaries] of Object.entries(resultBoundaries)) {
@@ -77,7 +77,7 @@ it('S-BTN-450: result fixtures reach the runner and Baton checks that consume th
   }
 });
 
-it("S-BTN-450: standard outputs reach Baton's output value checker", async () => {
+it("S-BTN-451: standard outputs reach Baton's output value checker", async () => {
   const outputs = Object.values(PROTOCOL).filter(({ kind }) => kind === 'std');
   // API capacity is a resource detail, not an output. Other unbounded schemas are carried
   // by pointer; at this boundary Baton only checks their pointer, not the pointed-to value.
@@ -104,7 +104,7 @@ it("S-BTN-450: standard outputs reach Baton's output value checker", async () =>
   });
 });
 
-it('S-BTN-450: every manifest entry has independent positive and negative fixtures', () => {
+it('S-BTN-451: every manifest entry has independent positive and negative fixtures', () => {
   expect(Object.keys(fixtures).filter((id) => id !== 'claim:decision_answers').sort()).toEqual(Object.keys(PROTOCOL).sort());
   for (const [id, entry] of Object.entries(PROTOCOL)) {
     const { valid, invalid, in_process } = fixtures[id];

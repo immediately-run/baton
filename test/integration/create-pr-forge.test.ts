@@ -367,14 +367,14 @@ async function skewRunner(root: string, version: string, fixturePrior = false) {
 
 const incompatibleEnds = () => rows("SELECT end_reason FROM claims WHERE end_reason LIKE '%contract-output%' OR end_reason = 'released:unsupported'");
 
-it('S-BTN-450: the previous runner runs the current arena course and is not offered unknown needs', async (t: TestContext) => {
+it('S-BTN-451: the previous runner runs the current arena course and is not offered unknown needs', async (t: TestContext) => {
   const { commit, reason } = previousRunner(source);
   if (!commit) {
-    console.log(`S-BTN-450: skipped: ${reason}`);
+    console.log(`S-BTN-451: skipped: ${reason}`);
     t.skip(reason);
     return;
   }
-  console.log(`S-BTN-450: running runner from ${commit}`);
+  console.log(`S-BTN-451: running runner from ${commit}`);
   await setup(true);
   vi.stubEnv('TEST_VERDICT', 'changes');
   const old = join(dir, 'previous');
@@ -423,7 +423,7 @@ it('S-BTN-450: the previous runner runs the current arena course and is not offe
   } finally { runner.stop(); }
 }, 60_000);
 
-it.each(['compatible', 'prior', 'missing need'] as const)('S-BTN-450: %s runner on the run-tests to review edge', async (mode) => {
+it.each(['compatible', 'prior', 'missing need'] as const)('S-BTN-451: %s runner on the run-tests to review edge', async (mode) => {
   await setup(true);
   const path = `${coursePath}/course.json`;
   const arena = JSON.parse(readFileSync(join(home, path), 'utf8'));

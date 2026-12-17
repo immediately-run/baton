@@ -2421,7 +2421,7 @@ describe('S-BTN-378 unsupported protocol entries', () => {
       now, log: vi.fn(), executor: { source: 'test' } }, state, null, () => ({ live: [], persisted: state.get().claims ?? [], epoch: 0, pendingRequests: 0 }), () => {});
   }
 
-  it('S-BTN-450: the runner channel and claim reply boundary agree with the wire examples', async () => {
+  it('S-BTN-451: the runner channel and claim reply boundary agree with the wire examples', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-wire-'));
     try {
       const { run } = withRun({ conditions: async () => ({ condition_id: 1 }) } as unknown as BatonApi, dir);
@@ -2448,7 +2448,7 @@ describe('S-BTN-378 unsupported protocol entries', () => {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
-  it('S-BTN-450: the runner checks standard values at the artifact read boundary', async () => {
+  it('S-BTN-451: the runner checks standard values at the artifact read boundary', async () => {
     for (const [id, fixture] of Object.entries(protocolExamples)) {
       if (!id.startsWith('std:') || id === 'std:api-capacity@1' || !unboundedAt(id, stdSchema)) continue;
       const read = (value: unknown) => readArtifact('.', { name: 'fixture', schema: id, value }, stdSchema, { git: [], web: [], buckets: [] });

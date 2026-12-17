@@ -48,7 +48,7 @@ remains the development path — the repository commands (`tickets`, `repo`, `te
 Upgrade Baton first, then runners, then publish the legs that need the new protocol. If a
 leg arrives before its runners, capability matching makes the work wait rather than fail on
 an incompatible runner. Run `npm run check:skew` before rollout: it compares with the same
-earlier local commit as S-BTN-450 and warns about new runner needs without contacting the fleet.
+earlier local commit as S-BTN-451 and warns about new runner needs without contacting the fleet.
 
 ## Layout
 

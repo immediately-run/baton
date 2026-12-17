@@ -26,6 +26,7 @@
   "std:git.implied@1": {"valid": [{"station": "reviewed"}], "invalid": [{"station": 1}]},
   "std:git.readiness@1": {"valid": [{"at": {"station": "filed", "path_len": 0}, "next": [{"leg": "implement", "state": "ready", "course": "create-pr"}]}], "invalid": [{"at": {"station": "filed", "path_len": 0}, "next": [{"leg": "implement", "state": "unknown", "course": "create-pr"}]}]},
   "std:git.output@1": {"valid": [{"leg": "implement", "claim_nonce": "nonce", "outputs": [{"name": "url", "schema": "std:url@1", "value": {"url": "https://example.test/work"}}]}], "invalid": [{"leg": "implement", "claim_nonce": "nonce", "outputs": []}]},
+  "std:roster@1": {"valid": [{"host": "forge.example.test", "source": "repo-writers", "members": ["42"]}], "invalid": [{"host": "forge.example.test", "source": "repo-writers", "members": ["alice"]}]},
   "result:reached@1": {"valid": ["pr-open"], "invalid": [1]},
   "result:next@1": {"valid": ["review"], "invalid": [1]},
   "result:bars@1": {"valid": [["busy"]], "invalid": [[1]]},

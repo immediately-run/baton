@@ -749,6 +749,8 @@ The fingerprint stores no ticket content and is an optimization, never authority
     canonical JSON of the rest. **Default sections** (each table's stored columns):
     `repositories`, `repository_owners`, `registration_tokens`, `token_registrations`,
     `credentials`, `sync_keys`, `runner_grants`,
+    `runner_cutover`, `runner_cutover_activity`, `runner_cutover_capabilities`,
+    `runner_cutover_keys`, `runner_cutover_grants`,
     `runners`, `owner_bars`, `ticket_overrides`, `closed_tickets`, `external_resources`,
     `resource_instances`, `instance_serves`, `couriers` (until B-563), `instance_readings`,
     `repository_policies`, `policy_floors`, `human_keys`, `capability_capacity`,

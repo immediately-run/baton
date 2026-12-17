@@ -1,0 +1,11 @@
+---
+title: B-484 Round 1 findings and fixes
+description: Bind roster reads to the registered repository and retain pending member-role coverage.
+---
+
+Reviewed head: `8752cc6b1b532d03669597afa7df95f8165d1df2`.
+[Forge review](https://github.com/immediately-run/baton/pull/948#pullrequestreview-6377466058). Verdict: changes.
+
+- **Blocking: Repository identity.** The sync checks the registered forge repository ID and owning namespace around the membership read. A mismatch leaves the old roster and its timestamp unchanged, as the signed sync regression checks.
+- **Blocking: GitLab namespace.** The sync reads effective membership by the owning subgroup's ID, not the top-level group's path. The fixture distinguishes direct subgroup members from inherited members.
+- **Should-fix: B-338 coverage.** Restored the S-BTN-321 pending marker and moved the implemented roster coverage to S-BTN-181.
