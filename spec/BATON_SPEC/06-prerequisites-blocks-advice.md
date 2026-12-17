@@ -155,10 +155,12 @@ Not built, each a design its rule below still states:
     computed on the spot. After a capability block has stood for 24 hours, the alarm raises
     one arena `baton.capability-missing` naming the capability. It closes when no aged block
     for that capability remains. A protocol capability block (R-BTN-133) explains the missing
-    message by id, naming the arena's visible live runners that do not declare it and their
+    message by its canonical id when known, or identifies an unknown protocol capability by its
+    exact ref. It names the arena's visible live runners that do not declare it and their
     reported client builds (R-BTN-197), or saying when a build was not reported. It tells a
     runner operator to upgrade a listed runner, or to bring a supporting runner online if none
-    is listed. Queue health (R-BTN-79) and `baton.capability-missing` carry that same explanation.
+    is listed. Queue health (R-BTN-79) and open `baton.capability-missing` notices carry that same
+    explanation at read time, without waiting for another alarm.
     The explanation changes neither the stored block nor the gate.
   - **`found`.** A row a `blocked` end writes is `during-run`; every other row, including one
     present at the claim's start, is `before-start`.

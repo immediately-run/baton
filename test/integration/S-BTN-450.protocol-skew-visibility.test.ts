@@ -68,14 +68,30 @@ it('S-BTN-450: explains the protocol block and aged work with only live arena ru
   await reportBuild(late, []);
   await tick();
   const notice = () => read('conditions?type=baton.capability-missing');
-  expect(await notice()).toMatchObject({ conditions: [{ outcome: 'open', detail: { capability: REQUIRED, reason: (await block()).why } }] });
+  const { condition_id, raised_at } = (await notice()).conditions[0];
+  const openNotice = { condition_id, raised_at, outcome: 'open' };
+  expect(await notice()).toMatchObject({ conditions: [{ ...openNotice, detail: { capability: REQUIRED, reason: (await block()).why } }] });
   expect((await block()).why).toContain(`late-host / late (${BUILD})`);
 
+  // Reads use the current lease even before the next alarm reaps the runner.
+  await setClock(START + (24 * 60 + 15) * MIN);
+  const currentWhy = (await block()).why;
+  expect(currentWhy).toMatch(/std:review-question@1.*bring a build that supports it online/);
+  expect(currentWhy).not.toContain('late-host');
+  const current = { ...openNotice, detail: { capability: REQUIRED, reason: currentWhy } };
+  expect(await notice()).toMatchObject({ conditions: [current] });
+  expect(await read(`conditions/${condition_id}`)).toMatchObject(current);
+  expect(await read('needs-you')).toMatchObject({ conditions: expect.arrayContaining([expect.objectContaining(current)]) });
+  const currentState = await keyCall(admin, '/v1/admin/state');
+  expect(currentState.status).toBe(200);
+  expect(currentState.json.needs_you.conditions).toEqual(expect.arrayContaining([expect.objectContaining({ condition_id, detail: current.detail })]));
+
+  const stillOld = await grantedRunner(owner, 'docs', 'still-old', []);
   const upgraded = await grantedRunner(owner, 'docs', 'upgraded', []);
   await reportBuild(upgraded, [REQUIRED]);
   expect(await block()).toBeUndefined();
   expect(await notice()).toMatchObject({ conditions: [{ outcome: 'closed' }] });
   const latest = (await read('runners')).runners;
   expect(latest.find((r: { runner_id: number }) => r.runner_id === upgraded.id)).toMatchObject({ protocol_capabilities: ['std:review-question@1'], missing_protocol: [] });
-  expect(latest.find((r: { runner_id: number }) => r.runner_id === late.id)).toMatchObject({ missing_protocol: ['std:review-question@1'] });
+  expect(latest.find((r: { runner_id: number }) => r.runner_id === stillOld.id)).toMatchObject({ missing_protocol: ['std:review-question@1'] });
 });

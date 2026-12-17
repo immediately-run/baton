@@ -1,5 +1,5 @@
 // S-BTN-450: read-only explanations of the existing capability match.
-import { protocolMessage } from '../shared/protocol.mjs';
+import { protocolCapabilityLabel } from '../shared/protocol.mjs';
 import { groupBy } from './db';
 import type { Store } from './ports';
 
@@ -32,11 +32,11 @@ export function runnerRoster(store: Store, repo: string, only: number | null): R
     ORDER BY w.hostname, w.session_name, w.id`, repo, only, only).toArray();
 }
 
-/** Cache per arena and capability for the lifetime of a single read or alarm. */
+/** Cache per arena and capability for the lifetime of a single read. */
 export function protocolBlockMessages(store: Store, now: number) {
   const cache = new Map<string, string>();
   return (repo: string, capability: string): string | undefined => {
-    const message = protocolMessage(capability);
+    const message = protocolCapabilityLabel(capability);
     if (!message) return;
     const key = `${repo}\0${capability}`;
     const prior = cache.get(key);
@@ -83,6 +83,6 @@ export function missingProtocolByRunner(store: Store, now: number, repo: string 
 }
 
 export function protocolStatus(declared: readonly { capability: string }[], missing: readonly { capability: string }[]) {
-  const names = (caps: readonly { capability: string }[]) => [...new Set(caps.flatMap(({ capability }) => protocolMessage(capability) ?? []))].sort();
+  const names = (caps: readonly { capability: string }[]) => [...new Set(caps.flatMap(({ capability }) => protocolCapabilityLabel(capability) ?? []))].sort();
   return { protocol_capabilities: names(declared), missing_protocol: names(missing) };
 }

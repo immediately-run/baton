@@ -53,6 +53,14 @@ afterEach(() => {
 });
 
 describe('the Conditions list (B-219 item 1)', () => {
+  it('S-BTN-450: shows the capability upgrade guidance once, as text', async () => {
+    const reason = `A runner operator can upgrade ${HOSTILE} to a supporting build.`;
+    renderList(needs({ conditions: [condition(1, { type: 'baton.capability-missing', disposition: 'notify',
+      restarts: null, detail: { capability: 'runner:std:review-question.1', reason } })] }));
+    expect(await screen.findAllByText(reason)).toHaveLength(1);
+    expect(document.querySelector('img[src="x"]')).toBeNull();
+  });
+
   it('S-BTN-409: shows transitive waiters on both kinds of entry and marks a partial count', async () => {
     renderList(needs({
       conditions: [condition(1, { ticket_id: 'docs:B', type: 'baton.dependents-on-hold', unblocks: ['docs:A'],

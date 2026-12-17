@@ -52,7 +52,7 @@ function explainCapability(block: Block, repo: string, explain: ReturnType<typeo
  *  capped at 100 entries; an `unblocked` message names at most 20 tickets. */
 export const UNBLOCKED_DISPATCH_MAX = 100;
 export const UNBLOCKED_MESSAGE_MAX = 20;
-const CAPABILITY_MISSING = 'baton.capability-missing';
+export const CAPABILITY_MISSING = 'baton.capability-missing';
 const CAPABILITY_NOTICE_MS = 24 * 3_600_000;
 /** `blocked` with no `on`: a page's size; `transitive=1`: at most this many levels. */
 export const BLOCKED_PAGE = 100;
@@ -418,12 +418,10 @@ export class Blocks {
 
   /** S-BTN-44: the alarm is the first observer of an aged capability block. */
   flagCapabilityMissing(now: number) {
-    const explain = protocolBlockMessages(this.c.store, now);
     for (const { repository_id, ref } of this.rows<{ repository_id: string; ref: string }>(
       `SELECT DISTINCT b.repository_id, b.ref FROM ticket_blocks b JOIN repositories r ON r.id = b.repository_id
        WHERE r.retired_at IS NULL AND b.kind = 'capability' AND b.since <= ?`, now - CAPABILITY_NOTICE_MS)) {
-      const reason = explain(repository_id, ref);
-      this.c.notifications?.notifyCore(repository_id, CAPABILITY_MISSING, ref, { capability: ref, ...(reason && { reason }) });
+      this.c.notifications?.notifyCore(repository_id, CAPABILITY_MISSING, ref, { capability: ref });
     }
   }
 

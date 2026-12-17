@@ -17,7 +17,8 @@ import { resolveStation, type Graph, type Step } from './graph';
 import { atRunLimit, countedRuns } from './runRestarts';
 import type { History } from './history';
 import type { Store } from './ports';
-import { BATON_WAITS, STALLED_AFTER_MS } from './blocks';
+import { BATON_WAITS, CAPABILITY_MISSING, STALLED_AFTER_MS } from './blocks';
+import { protocolBlockMessages } from './protocolDiagnostics';
 
 /** R-BTN-160: a claim holds at most 20 open conditions. */
 export const OPEN_CONDITIONS_MAX = 20;
@@ -102,8 +103,8 @@ export interface ConditionEntry {
   runner_id?: number;
 }
 
-export function conditionDiagnosis(r: Pick<ConditionRow, 'type' | 'ref' | 'detail_json' | 'reraised' | 'unranked_json'>) {
-  const diagnosticNotice = ['baton.course-refused', 'baton.course-changed', 'baton.capability-missing', 'baton.queue-over', UNCONFIRMED].includes(r.type);
+function conditionDiagnosis(r: Pick<ConditionRow, 'type' | 'ref' | 'detail_json' | 'reraised' | 'unranked_json' | 'outcome' | 'repository_id'>, explain: ReturnType<typeof protocolBlockMessages>) {
+  const diagnosticNotice = ['baton.course-refused', 'baton.course-changed', CAPABILITY_MISSING, 'baton.queue-over', UNCONFIRMED].includes(r.type);
   const served = diagnosticNotice || r.type === NO_PROGRESS || r.type === DEPENDENCY || r.type === PERSON_NEED || r.type === UNSUPPORTED || (CORE_SUSPENDS as readonly string[]).includes(r.type) || r.type === 'baton.runner-faulting' || r.type === 'baton.fleet-faulting';
   const detail: NonNullable<ConditionEntry['detail']> = { ...(r.type === DEPENDENCY && r.ref ? { target: r.ref } : {}), ...(served && r.detail_json ? JSON.parse(r.detail_json) as ConditionEntry['detail'] : {}),
     ...(r.unranked_json != null ? JSON.parse(r.unranked_json) as { count: number; ids: string[] } : {}),
@@ -115,6 +116,10 @@ export function conditionDiagnosis(r: Pick<ConditionRow, 'type' | 'ref' | 'detai
   }
   if (r.type === DEPENDENCY && detail.target) {
     detail.reason = `Dependency on ${detail.target}${detail.reason ? `: ${detail.reason}` : '.'}`;
+  }
+  if (r.type === CAPABILITY_MISSING && r.outcome === 'open' && r.ref != null) {
+    const reason = explain(r.repository_id, r.ref);
+    if (reason) detail.reason = reason;
   }
   return { ...(Object.keys(detail).length ? { detail } : {}),
     ...(r.type === UNSUPPORTED && r.ref != null ? { runner_id: Number(r.ref) } : {}) };
@@ -580,13 +585,19 @@ export class Conditions {
 
   // ── the reads (R-BTN-163: Needs you, and the list a delivery runner polls) ───────────────
 
-  private entry(r: ConditionRow, disclose: boolean): ConditionEntry {
+  /** One projection per read, shared by list, detail, Needs you and admin state. */
+  diagnosis() {
+    const explain = protocolBlockMessages(this.c.store, this.c.now());
+    return (r: Parameters<typeof conditionDiagnosis>[0]) => conditionDiagnosis(r, explain);
+  }
+
+  private entry(r: ConditionRow, disclose: boolean, diagnose: ReturnType<Conditions['diagnosis']>): ConditionEntry {
     const restarts = this.restartOptions(r, r.outcome === 'open');
     return {
       condition_id: r.id, ticket_id: r.ticket_id, leg: r.leg, run_id: r.run_id, type: r.type,
       disposition: r.disposition, severity: r.severity, raised_at: r.raised_at, ...conditionLink(r.type, r.url, disclose),
       restarts, default: r.default_restart,
-      ...conditionDiagnosis(r),
+      ...diagnose(r),
     };
   }
 
@@ -596,11 +607,12 @@ export class Conditions {
    *  Used by the admin state export, which never carries interaction links (R-BTN-113).
    */
   openEntries(): ConditionEntry[] {
+    const diagnose = this.diagnosis();
     return this.rows<ConditionRow>(
       `SELECT id, repository_id, ticket_id, run_id, leg, type, disposition, severity, url, restarts_json, default_restart, raised_at, outcome, reraised, detail_json, ref, unranked_json
        FROM conditions WHERE outcome = 'open' AND (handler IS NULL OR ${PERSON_FLOOR})
        ORDER BY CASE severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 ELSE 2 END, raised_at, id`,
-    ).map((r) => this.entry(r, false));
+    ).map((r) => this.entry(r, false, diagnose));
   }
 
   /**
@@ -626,7 +638,8 @@ export class Conditions {
          AND (? IS NULL OR type = ? OR type LIKE ?) AND (? IS NULL OR ticket_id = ?)
        ORDER BY id LIMIT ?`, repo, after, q.open || q.person ? 1 : 0, q.person ? 1 : 0,
       type, type, type === null ? null : `${type}.%`, ticket, ticket, CONDITIONS_PAGE_MAX + 1);
-    const page = rows.slice(0, CONDITIONS_PAGE_MAX).map((r) => this.entry(r, disclose));
+    const diagnose = this.diagnosis();
+    const page = rows.slice(0, CONDITIONS_PAGE_MAX).map((r) => this.entry(r, disclose, diagnose));
     return { conditions: page, cursor: rows.length > CONDITIONS_PAGE_MAX ? String(page[page.length - 1].condition_id) : null };
   }
 }

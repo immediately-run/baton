@@ -1,10 +1,18 @@
 import { expect, it } from 'vitest';
 import type { ChannelRequest } from '../../src/runner/channel';
 import type { LegResult } from '../../src/runner/protocol';
-import { PROTOCOL, unsupportedProtocol } from '../../src/shared/protocol.mjs';
+import { PROTOCOL, protocolCapabilityLabel, unsupportedProtocol } from '../../src/shared/protocol.mjs';
 import { validate, type Schema } from '../../src/shared/schema.mjs';
 
 const schema = (id: string) => PROTOCOL[id]?.schema ?? null;
+
+it('S-BTN-450: uses canonical protocol names and labels unknown refs without guessing', () => {
+  expect(protocolCapabilityLabel('runner:ctx:claim-offered-leg.1')).toBe('ctx:claim.offered_leg@1');
+  expect(protocolCapabilityLabel('runner:ctx:claim-offered-leg.2')).toBe('ctx:claim.offered_leg@2');
+  expect(protocolCapabilityLabel('runner:ctx:new-field.2')).toBe('unknown protocol capability runner:ctx:new-field.2');
+  expect(protocolCapabilityLabel('runner:some-other-feature')).toBeUndefined();
+});
+
 const keys = <T>(values: T) => Object.keys(values as object).sort();
 // Test JSON Schema unions branch by branch. Trusted pointer patterns use ECMAScript regexes,
 // not the restricted (no lookaround) dialect Baton accepts from course authors.

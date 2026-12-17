@@ -55,6 +55,7 @@ function QuestionRow({ question, repository }: { question: Question; repository:
 function ConditionRow({ condition, repository }: { condition: Condition; repository: string }) {
   const kind = kindOf(condition);
   const queueHealth = condition.type === 'baton.queue-health';
+  const capabilityMissing = condition.type === 'baton.capability-missing';
   const page = queueHealth ? pathOrNull('repository/queue-health', { repository })
     : pathOrNull('repository/conditions/{condition}', { repository, condition: textOf(condition.condition_id) });
   const interact = textOf(condition.type) === 'interact' || textOf(condition.type).startsWith('interact.');
@@ -72,7 +73,7 @@ function ConditionRow({ condition, repository }: { condition: Condition; reposit
         <div className="needs-detail">
           {kind.name !== null ? <Text mono value={condition.type} /> : null}
           <Severity value={condition.severity} />
-          {condition.detail?.reason ? <Text mono value={condition.detail.reason} /> : null}
+          {!capabilityMissing && condition.detail?.reason ? <Text mono value={condition.detail.reason} /> : null}
           {condition.detail?.course ? <span>Course <Text mono value={condition.detail.course} />
             {condition.detail.leg ? <> · leg <Text mono value={condition.detail.leg} /></> : null}
             {condition.detail.version != null ? <> · refused version <Text value={condition.detail.version} /></> : null}
@@ -89,7 +90,7 @@ function ConditionRow({ condition, repository }: { condition: Condition; reposit
           )) : null}
         </div>
         <UnrankedDetail condition={condition} repository={repository} />
-        {condition.type === 'baton.capability-missing' && condition.detail?.reason ? <p><Text value={condition.detail.reason} /></p> : null}
+        {capabilityMissing && condition.detail?.reason ? <p><Text value={condition.detail.reason} /></p> : null}
         <Restarts condition={condition} />
         {condition.waiting ? <WaitingTickets waiting={condition.waiting} repository={repository} />
           : condition.unblocks?.length ? <p>Waiting on its ticket: {condition.unblocks.map((id, i) => (

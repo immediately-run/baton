@@ -706,7 +706,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   (R-BTN-133). Each live runner's card marks the messages it does not declare that a queued
   ready leg in the arena needs, even when a different runner can take the leg. The runner read
   and the state read share this projection (§14); state covers the runner's arenas together.
-  The ticket and Queue health screens draw the protocol upgrade explanation from R-BTN-75.
+  Ticket, Queue health and Conditions draw the protocol upgrade explanation from R-BTN-75.
 
 ### 11.5 People and linked identities
 
