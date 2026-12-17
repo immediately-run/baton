@@ -438,6 +438,8 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     session for its hand-off, and stops the session. Once the hand-off is over, the runner
     retains a private cleanup handle until stop is confirmed or reattach reports the session
     gone. On restart it uses that handle only for cleanup, even if the claim already ended.
+    The runner bounds restart cleanup for each handle, including the lookup and any stop,
+    and retains the handle on timeout while continuing to settle other records and replay saved ends.
   - **Placement and setup health (B-336, B-454, B-426).** A host-side lifecycle failure (§9.4), an API 1 placement failure (including a known sandbox placement or
     memory refusal from a legacy executor), or an unavailable placement check, stops new claims.
     Only for API 1 does the runner read the executor's start error, including a structured error's
