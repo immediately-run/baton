@@ -305,7 +305,9 @@ describe.runIf(HOST === 'cloudflare')('B-237 an idle beat reads about nothing (r
     // The refusal no longer reads the candidates twice.
     expect(first.claim.read).toBeLessThan(before.claim.read * 0.7);
     expect(second.recs.read + second.claim.read).toBeLessThanOrEqual(50);
-    expect(hb.read).toBeLessThanOrEqual(40);
+    // A legacy heartbeat also refreshes one arena's evidence and its four eligible capabilities
+    // during the cutover collection window (S-BTN-450). The claim and recommendation budget stands.
+    expect(hb.read).toBeLessThanOrEqual(52);
   });
 
   it('with work ready: recommendations gate only what they return', { timeout: 120_000 }, async () => {

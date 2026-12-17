@@ -1,6 +1,8 @@
 import { DROP_PROTECTION_MIGRATION } from '../core/deprecated';
 import retireRunnerDistrustSql from './0208_retire_runner_distrust.sql';
-import runnerTarget from './0209_runner_target.sql';
+import runnerCredentialCutover from './0209_runner_credential_cutover.sql';
+import runnerTarget from './0210_runner_target.sql';
+import { RUNNER_CUTOVER_MIGRATION } from '../core/runnerKeyPolicy';
 import { retireRunnerDistrust } from '../core/policy';
 import questionSources from './0176_question_sources.sql';
 import ownerConditions from './0178_owner_conditions.sql';
@@ -416,5 +418,8 @@ export const MIGRATIONS: Migration[] = [
   { id: 205, sql: dropLegacyRunnerNames },
   { id: 206, sql: heldPositions },
   { id: DROP_PROTECTION_MIGRATION, sql: retireRunnerDistrustSql, backfill: (store, _random, now) => retireRunnerDistrust(store, now()) },
-  { id: 209, sql: runnerTarget },
+  { id: RUNNER_CUTOVER_MIGRATION, sql: runnerCredentialCutover, backfill: (store, _random, now) => {
+    store.exec('INSERT INTO runner_cutover (singleton, collect_at) VALUES (1, ?)', now());
+  } },
+  { id: 210, sql: runnerTarget },
 ];

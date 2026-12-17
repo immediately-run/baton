@@ -10,11 +10,12 @@ import { behindTarget, reportedPins, type PinReply, type RunnerTarget } from '..
 import { UNSUPPORTED, type Conditions } from './conditions';
 import type { BeatAnswer } from '../shared/runner-wire';
 import { isRefusalReason, refusalEnvelope } from '../shared/refusals';
-import { isLive, liveRunnerSql, type Lease } from './runnerLiveness';
+import { isClaimLeaseLive, isLive, liveRunnerSql, type Lease } from './runnerLiveness';
 import { runnerLatest } from './runnerLatest';
 import { BatonError } from './http';
 import { groupBy, logEvent } from './db';
-import { requireRunnerKeyPolicy, runnerKeyAllowed, RUNNER_KEY_IDLE_MS } from './runnerKeyPolicy';
+import { legacyPathsRetired, requireRunnerKeyPolicy, runnerKeyAllowed, RUNNER_KEY_IDLE_MS } from './runnerKeyPolicy';
+import { observeLegacyRunner, observeSuccessor } from './runnerCredentialCutover';
 import type { Deprecated } from './deprecated';
 import { NONCE_TTL_MS, SIGNATURE_WINDOW_MS, parseSshKey } from './auth';
 import { isPullRequestUrl, sessionLinkWhy, transcriptUrl } from './links';
@@ -100,7 +101,28 @@ export class RunnerApi {
 
   /** Mirror the `CREDENTIALS` secret into `credentials`, and mark revoked a credential whose
    *  token hash is gone. Returns the credential's row, or throws `forbidden`. */
-  credential(id: string): { id: string; hostname: string; allowed: string[]; kind: string; granted: boolean } {
+  credential(id: string): { id: string; hostname: string; allowed: string[]; kind: string; granted: boolean; cutoverFrozen: boolean } {
+    const state = this.refreshLegacyCredentials();
+    const now = this.c.now();
+    const row = this.rows<{ id: string; hostname: string; allowed_capabilities: string; kind: string; created_by: string | null }>(
+      `SELECT id, hostname, allowed_capabilities, kind, created_by FROM credentials WHERE id = ? AND revoked_at IS NULL
+       AND (expires_at IS NULL OR expires_at > ?) AND (last_used_at IS NULL OR last_used_at > ?)`, id, now, now - RUNNER_KEY_IDLE_MS)[0];
+    if (!row) throw new BatonError('forbidden', 'this credential is not registered or is revoked or expired');
+    if ((row.kind === 'token' || row.created_by === 'seed') && state.retired_at != null) {
+      throw new BatonError('unauthenticated', 'legacy runner authentication is retired');
+    }
+    if (isGrantedKey(row.created_by)) {
+      const caps = new Set(this.rows<{ capabilities: string }>('SELECT capabilities FROM runner_grants WHERE credential_id = ? AND revoked_at IS NULL', id)
+        .flatMap((g) => JSON.parse(g.capabilities) as string[]));
+      return { id: row.id, hostname: row.hostname, allowed: [...caps, 'none'].sort(), kind: row.kind, granted: true, cutoverFrozen: state.frozen_at != null };
+    }
+    return { id: row.id, hostname: row.hostname, allowed: JSON.parse(row.allowed_capabilities), kind: row.kind, granted: false, cutoverFrozen: state.frozen_at != null };
+  }
+
+  refreshLegacyCredentials() {
+    const state = this.exec<{ frozen_at: number | null; retired_at: number | null; marker: string | null }>(`SELECT frozen_at, retired_at,
+      (SELECT value FROM baton_settings WHERE key = 'credentials_marker') AS marker FROM runner_cutover`).one();
+    if (state.retired_at != null) return state;
     let policy: Record<string, { hostname: string; allowed_capabilities: string[] }> = {};
     let hashes: Record<string, string> = {};
     try {
@@ -113,19 +135,8 @@ export class RunnerApi {
     // heartbeat writes no credential rows. The marker is a change detector, not a security check.
     const marker = fnv1a(`${this.c.config.CREDENTIALS ?? ''}\u0000${this.c.config.TOKEN_HASHES ?? ''}`);
     const now = this.c.now();
-    if (this.setting('credentials_marker') !== marker) this.mirrorCredentials(policy, hashes, marker, now);
-    const row = this.rows<{ id: string; hostname: string; allowed_capabilities: string; kind: string; created_by: string | null }>(
-      `SELECT id, hostname, allowed_capabilities, kind, created_by FROM credentials WHERE id = ? AND revoked_at IS NULL
-       AND (expires_at IS NULL OR expires_at > ?) AND (last_used_at IS NULL OR last_used_at > ?)`, id, now, now - RUNNER_KEY_IDLE_MS)[0];
-    if (!row) throw new BatonError('forbidden', 'this credential is not registered or is revoked or expired');
-    // R-BTN-58: a key an owner or administrator granted may declare what its grants together give
-    // it — expanded capabilities, `human-operator` only from an administrator's grant.
-    if (isGrantedKey(row.created_by)) {
-      const caps = new Set(this.rows<{ capabilities: string }>('SELECT capabilities FROM runner_grants WHERE credential_id = ? AND revoked_at IS NULL', id)
-        .flatMap((g) => JSON.parse(g.capabilities) as string[]));
-      return { id: row.id, hostname: row.hostname, allowed: [...caps, 'none'].sort(), kind: row.kind, granted: true };
-    }
-    return { id: row.id, hostname: row.hostname, allowed: JSON.parse(row.allowed_capabilities), kind: row.kind, granted: false };
+    if (state.marker !== marker) this.mirrorCredentials(policy, hashes, marker, now);
+    return state;
   }
 
   /** The `credentials` table is the secrets' mirror (§4), for the dashboard and the runner rows'
@@ -158,6 +169,7 @@ export class RunnerApi {
    *  (R3-1240) is never the seed's. The whole list is checked before anything is written: a
    *  malformed entry, a key twice, or two keys for one name throws and changes nothing. */
   async seedKeys(): Promise<{ unchanged: boolean; seeded: number; revoked: string[] }> {
+    if (legacyPathsRetired(this.c.store)) return { unchanged: true, seeded: 0, revoked: [] };
     const raw = this.c.config.BATON_KEYS;
     // An unset secret is no list at all, not an empty one: a start without it (a missed
     // secret on a new environment) changes nothing. `[]` revokes every seeded key.
@@ -195,6 +207,7 @@ export class RunnerApi {
     const now = this.c.now();
     const revoked: string[] = [];
     this.c.store.transaction(() => {
+      if (legacyPathsRetired(this.c.store)) return;
       // Revoke first, so a name whose key changed is free for its new key.
       this.exec(`UPDATE credentials SET revoked_at = ? WHERE kind = 'runner' AND created_by = 'seed' AND revoked_at IS NULL AND id NOT IN (SELECT value FROM json_each(?))`, now, JSON.stringify(keys.map((k) => k.id)));
       for (const k of keys) {
@@ -214,6 +227,7 @@ export class RunnerApi {
   publicKey(fingerprint: string): string | null {
     return this.rows<{ public_key: string }>(
       `SELECT public_key FROM credentials WHERE id = ? AND revoked_at IS NULL
+       AND NOT (coalesce(created_by, '') = 'seed' AND EXISTS (SELECT 1 FROM runner_cutover WHERE retired_at IS NOT NULL))
        AND (expires_at IS NULL OR expires_at > ?) AND (last_used_at IS NULL OR last_used_at > ?)`,
       fingerprint, this.c.now(), this.c.now() - RUNNER_KEY_IDLE_MS)[0]?.public_key ?? null;
   }
@@ -364,13 +378,34 @@ export class RunnerApi {
       if (foreign.length) throw new BatonError('forbidden', `this credential is granted no access to ${foreign.join(', ')}; it may not declare their courses`);
     }
     const declaredRepos = new Set(hb.courses.map((c) => c.repository));
-    for (const repository of declaredRepos) requireRunnerKeyPolicy(this.c.store, cred.id, repository);
-    // R-BTN-32: only the test credential may run a test-harness sidecar.
-    if (hb.test_harness && cred.id !== 'test') throw new BatonError('forbidden', 'test_harness is refused from any credential but the test one');
-
+    const arenaPolicyApplies = cred.id.startsWith('bak_') || cred.cutoverFrozen;
     const now = this.c.now();
     let w = this.rows<{ id: number; secret_hash: string; credential_id: string; reaped_at: number | null; incarnation: number; settings_hash: string; secret_seen: number; first_seen_at: number }>(
       'SELECT id, secret_hash, credential_id, reaped_at, incarnation, settings_hash, secret_seen, first_seen_at FROM runners WHERE hostname = ? AND session_name = ?', hb.hostname, hb.session_name)[0];
+    if (arenaPolicyApplies) {
+      const denied = [...declaredRepos].filter((repo) => !runnerKeyAllowed(this.c.store, cred.id, repo)).sort();
+      if (denied.length) {
+        if (cred.id.startsWith('bak_')) requireRunnerKeyPolicy(this.c.store, cred.id, denied[0]);
+        if (denied.length === declaredRepos.size) {
+          // A frozen legacy session may still need to drain an allowed claim in an arena
+          // it no longer declares. Only the authenticated holder of a live claim qualifies.
+          const canDrain = w && w.credential_id === cred.id && w.reaped_at == null && !hb.rekey && presented === w.secret_hash
+            && this.rows<Lease & { ticket_id: string; kind: string; api_lease_cap_at: number | null; lease_recovered_at: number | null }>(
+              `SELECT c.ticket_id, c.api_lease_cap_at, c.lease_recovered_at, w.kind, w.last_seen_at, w.lease_timeout_ms
+               FROM claims c JOIN runners w ON w.id = c.runner_id WHERE w.id = ? AND c.status = 'active'`, w.id)
+              .some((claim) => isClaimLeaseLive({ ...claim, last_seen_at: Math.max(claim.last_seen_at, claim.lease_recovered_at ?? claim.last_seen_at) }, now)
+                && runnerKeyAllowed(this.c.store, cred.id, repositoryOf(claim.ticket_id)));
+          if (!canDrain) requireRunnerKeyPolicy(this.c.store, cred.id, denied[0]);
+        }
+        // Include the policy projection in the settings key so policy-only changes rewrite courses.
+        for (const repo of denied) declaredRepos.delete(repo);
+        hb.courses = hb.courses.filter((course) => declaredRepos.has(course.repository));
+        settingsHash += `:${JSON.stringify(denied)}`;
+      }
+    }
+    // R-BTN-32: only the test credential may run a test-harness sidecar.
+    if (hb.test_harness && cred.id !== 'test') throw new BatonError('forbidden', 'test_harness is refused from any credential but the test one');
+
     // R-BTN-72: advice from a different clock must not stop a valid beat renewing the lease.
     const activityAt = checkHeartbeatActivity(hb.last_activity_at, w?.first_seen_at ?? now, now + SIGNATURE_WINDOW_MS);
 
@@ -391,6 +426,9 @@ export class RunnerApi {
       // below by its secret or a re-key. A session under another key in force never moves.
       const moving = w.credential_id !== cred.id;
       if (moving) {
+        if (this.rows(`SELECT 1 FROM runner_cutover_keys WHERE legacy_id IN (?, ?) OR successor_id IN (?, ?)`, w.credential_id, cred.id, w.credential_id, cred.id).length) {
+          throw new BatonError('forbidden', 'a cutover successor must start a separate session');
+        }
         const from = this.rows<{ kind: string; revoked_at: number | null }>('SELECT kind, revoked_at FROM credentials WHERE id = ?', w.credential_id)[0];
         if (cred.kind !== 'runner' || !from || (from.kind !== 'token' && from.revoked_at == null)) {
           throw new BatonError('forbidden', 'this session is registered under another credential');
@@ -445,6 +483,12 @@ export class RunnerApi {
     else beat();
     const rewrote = settingsHash !== w.settings_hash || rekeyed;
     if (rewrote) this.rewriteSettings(w.id, hb, settingsHash);
+    if (!cred.granted && !cred.cutoverFrozen) {
+      const withdrawn = new Set(hb.withdrawn.map((entry) => entry.capability));
+      const declared = [...capabilitiesOf(hb.capabilities), ...hb.provides].filter((cap) => !withdrawn.has(cap));
+      liveness(this.c.store, () => observeLegacyRunner(this.c.store, cred.id, declaredRepos, declared, now, cred.allowed));
+    }
+    else observeSuccessor(this.c.store, cred.id, declaredRepos, now);
     const granted = this.grantedRepos(cred);
     // R-BTN-103: the notices it delivers as a runner courier — a machine key's, on repositories it
     // is granted on; a refused entry never refuses the heartbeat either.
@@ -457,14 +501,14 @@ export class RunnerApi {
     const fresh = this.rows<{ incarnation: number; lease_timeout_ms: number }>('SELECT incarnation, lease_timeout_ms FROM runners WHERE id = ?', w.id)[0];
     // R-BTN-19: only a heartbeat with the secret (never the hash path) clears a fence.
     if (secretSeen) for (const f of hb.fenced) {
-      if (cred.id.startsWith('bak_')) {
+      if (arenaPolicyApplies) {
         const claim = this.rows<{ ticket_id: string }>('SELECT ticket_id FROM claims WHERE id = ? AND runner_id = ?', f.claim_id, w.id)[0];
         if (!claim || !runnerKeyAllowed(this.c.store, cred.id, repositoryOf(claim.ticket_id))) continue;
       }
       this.c.fenced(w.id, fresh.incarnation, f.claim_id);
     }
     const claims = this.activeClaims(w.id).filter((claim) => {
-      if (!runnerKeyAllowed(this.c.store, cred.id, repositoryOf(claim.ticket_id))) return false;
+      if (arenaPolicyApplies && !runnerKeyAllowed(this.c.store, cred.id, repositoryOf(claim.ticket_id))) return false;
       const cap = claim.api_lease_cap_at;
       if (cap == null) return true;
       if (cap <= now) return false; // Re-enabling access must not resurrect an expired lease.
@@ -576,6 +620,10 @@ export class RunnerApi {
     };
   }
 
+  declaredHoldings(runner: number): string[] {
+    return this.rows<{ capability: string }>('SELECT capability FROM runner_capabilities WHERE runner_id = ?', runner).map((r) => r.capability);
+  }
+
   /**
    * B-86: the answer's `grant.capabilities` — what a runner with no `--capabilities` declares,
    * so a granted machine never restates what its grant already says. A granted key: its grants on
@@ -604,11 +652,14 @@ export class RunnerApi {
 
   /** R-BTN-58: a granted key's grants in force, by repository; null for a bearer or seed key,
    *  whose reach is its own. */
-  private grantedRepos(cred: { id: string; granted: boolean }): string[] | null {
+  private grantedRepos(cred: { id: string; granted: boolean; cutoverFrozen: boolean }): string[] | null {
     return cred.granted
       ? this.rows<{ repository_id: string }>('SELECT repository_id FROM runner_grants WHERE credential_id = ? AND revoked_at IS NULL', cred.id)
         .map((r) => r.repository_id).filter((repository) => runnerKeyAllowed(this.c.store, cred.id, repository))
-      : null;
+      : cred.cutoverFrozen
+        ? this.rows<{ id: string }>('SELECT id FROM repositories WHERE retired_at IS NULL')
+          .map((r) => r.id).filter((repository) => runnerKeyAllowed(this.c.store, cred.id, repository))
+        : null;
   }
 
   /** A bearer or seed key's allow-list, for B-86's grant answer — the reach it has always
@@ -941,8 +992,8 @@ export class RunnerApi {
     this.exec(`DELETE FROM runner_reports WHERE insertion_order IN (
       SELECT rr.insertion_order FROM ${REPORTS_FROM} WHERE (${REPORT_AGE_FROM}) <= ?)`, now - REPORT_HORIZON_MS);
     this.exec(`UPDATE conditions SET outcome = 'closed', closed_at = ?, closed_how = 'cause-ended'
-      WHERE type = '${RUNNER_PIN_STUCK}' AND outcome = 'open'
-      AND EXISTS (SELECT 1 FROM runners WHERE id = CAST(conditions.ref AS INTEGER) AND reaped_at IS NOT NULL)`, now);
+      WHERE type = ? AND outcome = 'open'
+      AND EXISTS (SELECT 1 FROM runners WHERE id = CAST(conditions.ref AS INTEGER) AND reaped_at IS NOT NULL)`, now, RUNNER_PIN_STUCK);
     // B-236: driven from the open messages (`messages_by_status`), each runner read by its key —
     // never from the reaped runners, whose rows are kept forever (R-BTN-3).
     this.exec(`UPDATE messages SET status = 'expired' WHERE status IN ('pending','delivered')
@@ -990,6 +1041,7 @@ export class RunnerApi {
                          (SELECT course_id FROM tickets WHERE id = ?)) RETURNING id`,
         r.ticket_id, runnerId, `shadow:${runnerId}:${r.ticket_id}:${r.nonce}`, r.nonce!, head, r.at, repo, r.ticket_id, r.ticket_id, r.ticket_id).one();
       this.event('claimed', actor, { shadow: true, nonce: r.nonce }, r.ticket_id, id);
+      if (credential) observeLegacyRunner(this.c.store, credential, [repo], this.declaredHoldings(runnerId), this.c.now());
       this.c.held(r.ticket_id, true); // a claim's start is silent (R-BTN-77)
       return { ok: true, claim_id: id };
     }
