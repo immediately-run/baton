@@ -6900,3 +6900,10 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-604's merge leg ended `cannot-finish:blocked` at reviewed (condition 2034, ~16:0xZ): "GitHub returned a GraphQL error on the exact-head merge request". #951 is OPEN, CLEAN, CI `test` pass, head 2aab8e01b; main unchanged.
 - **Resolution:** `retry` on 2034, so a merge leg tries again.
 - **Autonomous handling:** retry under the standing approval (a transient forge error).
+
+## 2026-12-17 18:50 — five fix holds retried after main moved (#948, #951)
+
+- **Host:** bering
+- **Why it was needed:** B-613 (2023), B-622 (2027), B-493 (2030), B-624 (2032) and B-531 (2038) were held `non-retryable:blocked` between 10:55Z and 17:11Z: their fixes found the red of run-tests did not reproduce (load).
+- **Resolution:** main moved to f8fc65d4b (#948, B-484, 16:42Z) and c7104e2c3 (#951, B-604, 17:29Z), so `retry` on all five. #948 adds migration 0212 (repository roster source and attestations); bering kept claiming after it.
+- **Autonomous handling:** retries under the standing approval.
