@@ -1,31 +1,42 @@
 // S-BTN-450: read-only explanations of the existing capability match.
-import { PROTOCOL, protocolCapability } from '../shared/protocol.mjs';
+import { protocolMessage } from '../shared/protocol.mjs';
 import { groupBy } from './db';
 import type { Store } from './ports';
-import { claimFleetSql } from './runnerLiveness';
-import { grantedKeySql } from './validate';
 
-const messages = new Map(Object.values(PROTOCOL).map((entry) => [protocolCapability(entry), entry.id]));
+// Every caller joins the arena as scope(repo) and the runner and key as w and c.
+const RUNNER_ROSTER_SQL = `(g.credential_id IS NOT NULL
+  OR ((c.created_by IS NULL OR (c.created_by NOT LIKE 'owner:%' AND c.created_by NOT LIKE 'admin:%'))
+    AND EXISTS (SELECT 1 FROM runner_courses f WHERE f.runner_id = w.id AND f.repository_id = scope.repo)))`;
+const RUNNER_GRANT_JOIN_SQL = `LEFT JOIN runner_grants g
+  ON g.credential_id = w.credential_id AND g.repository_id = scope.repo AND g.revoked_at IS NULL`;
+// Same live-claim-runner predicate as claimFleetSql, in static SQL for the dialect check.
+const CLAIM_FLEET_SQL = `w.reaped_at IS NULL AND w.last_seen_at + w.lease_timeout_ms > ?
+  AND w.kind != 'legacy' AND c.revoked_at IS NULL`;
 
-function messageOf(capability: string): string | undefined {
-  // A course may name a message from a newer manifest. Its spelling is lossy for ctx names,
-  // so prefer the manifest's exact id and use the capability spelling only as a fallback.
-  const future = /^runner:((?:std|ctx|result|channel):[a-z0-9][a-z0-9-]*)\.([1-9][0-9]*)$/.exec(capability);
-  return messages.get(capability) ?? (future ? `${future[1]}@${future[2]}` : undefined);
-}
+export type RosterRunner = {
+  id: number; hostname: string; session_name: string; harness: string; kind: string; isolation: string; lease_timeout_ms: number;
+  last_seen_at: number; last_activity_at: number | null; reaped_at: number | null; profile_json: string | null;
+  credential_kind: string; client_version: string | null; granted: string | null;
+};
 
-/** Same arena roster for runner cards and protocol explanations. Fixed SQL expressions only. */
-export function runnerRosterSql(repo: '?' | 'scope.repo' | 'n.repository_id') {
-  return `(EXISTS (SELECT 1 FROM runner_grants g WHERE g.credential_id = c.id AND g.repository_id = ${repo} AND g.revoked_at IS NULL)
-    OR (NOT COALESCE(${grantedKeySql('c.created_by')}, 0) AND EXISTS (
-      SELECT 1 FROM runner_courses f WHERE f.runner_id = w.id AND f.repository_id = ${repo})))`;
+/** The visible arena roster, optionally narrowed to one runner (R-BTN-3). */
+export function runnerRoster(store: Store, repo: string, only: number | null): RosterRunner[] {
+  return store.exec<RosterRunner>(`
+    WITH scope(repo) AS (VALUES (?))
+    SELECT w.id, w.hostname, w.session_name, w.harness, w.kind, w.isolation, w.lease_timeout_ms,
+           w.last_seen_at, w.last_activity_at, w.reaped_at, w.profile_json, w.client_version,
+           c.kind AS credential_kind, g.capabilities AS granted
+    FROM runners w JOIN credentials c ON c.id = w.credential_id CROSS JOIN scope
+    ${RUNNER_GRANT_JOIN_SQL}
+    WHERE c.revoked_at IS NULL AND (? IS NULL OR w.id = ?) AND ${RUNNER_ROSTER_SQL}
+    ORDER BY w.hostname, w.session_name, w.id`, repo, only, only).toArray();
 }
 
 /** Cache per arena and capability for the lifetime of a single read or alarm. */
 export function protocolBlockMessages(store: Store, now: number) {
   const cache = new Map<string, string>();
   return (repo: string, capability: string): string | undefined => {
-    const message = messageOf(capability);
+    const message = protocolMessage(capability);
     if (!message) return;
     const key = `${repo}\0${capability}`;
     const prior = cache.get(key);
@@ -33,7 +44,8 @@ export function protocolBlockMessages(store: Store, now: number) {
     const runners = store.exec<{ hostname: string; session_name: string; client_version: string | null }>(`
       WITH scope(repo) AS (VALUES (?))
       SELECT w.hostname, w.session_name, w.client_version FROM runners w JOIN credentials c ON c.id = w.credential_id CROSS JOIN scope
-      WHERE ${claimFleetSql()} AND ${runnerRosterSql('scope.repo')}
+      ${RUNNER_GRANT_JOIN_SQL}
+      WHERE ${CLAIM_FLEET_SQL} AND ${RUNNER_ROSTER_SQL}
         AND NOT EXISTS (SELECT 1 FROM runner_capabilities p WHERE p.runner_id = w.id AND p.capability = ?)
       ORDER BY w.hostname, w.session_name, w.id`, repo, now, capability).toArray();
     const list = runners.map((r) => `${r.hostname} / ${r.session_name} (${r.client_version ?? 'build not reported'})`).join(', ');
@@ -49,7 +61,7 @@ export function protocolBlockMessages(store: Store, now: number) {
  * can lack a message even when another runner already serves it, so do not read only blocks. */
 export function missingProtocolByRunner(store: Store, now: number, repo: string | null = null) {
   const missing = store.exec<{ runner_id: number; capability: string }>(`
-    WITH needs AS (
+    WITH needs(repo, capability) AS (
       SELECT q.repository_id, r.name AS capability FROM ticket_requires r INDEXED BY requires_by_name
       CROSS JOIN queue_observation_facts q ON q.ticket_id = r.ticket_id
       WHERE r.name >= 'runner:' AND r.name < 'runner;' AND r.name GLOB 'runner:*:*.*'
@@ -61,15 +73,16 @@ export function missingProtocolByRunner(store: Store, now: number, repo: string 
         AND EXISTS (SELECT 1 FROM tickets t JOIN queue_observation_facts q ON q.ticket_id = t.id
           WHERE t.repository_id = l.repository_id AND t.course_id = l.course_id AND q.payload->>'leg' = l.leg)
     )
-    SELECT DISTINCT w.id AS runner_id, n.capability FROM needs n
+    SELECT DISTINCT w.id AS runner_id, scope.capability FROM needs scope
     CROSS JOIN runners w JOIN credentials c ON c.id = w.credential_id
-    WHERE ${claimFleetSql()} AND ${runnerRosterSql('n.repository_id')}
-      AND NOT EXISTS (SELECT 1 FROM runner_capabilities p WHERE p.runner_id = w.id AND p.capability = n.capability)
-    ORDER BY n.capability`, ...(repo == null ? [now] : [repo, repo, now])).toArray();
+    ${RUNNER_GRANT_JOIN_SQL}
+    WHERE ${CLAIM_FLEET_SQL} AND ${RUNNER_ROSTER_SQL}
+      AND NOT EXISTS (SELECT 1 FROM runner_capabilities p WHERE p.runner_id = w.id AND p.capability = scope.capability)
+    ORDER BY scope.capability`, ...(repo == null ? [now] : [repo, repo, now])).toArray();
   return groupBy(missing, 'runner_id');
 }
 
 export function protocolStatus(declared: readonly { capability: string }[], missing: readonly { capability: string }[]) {
-  const names = (caps: readonly { capability: string }[]) => [...new Set(caps.flatMap(({ capability }) => messageOf(capability) ?? []))].sort();
+  const names = (caps: readonly { capability: string }[]) => [...new Set(caps.flatMap(({ capability }) => protocolMessage(capability) ?? []))].sort();
   return { protocol_capabilities: names(declared), missing_protocol: names(missing) };
 }

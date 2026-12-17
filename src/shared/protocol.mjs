@@ -123,6 +123,13 @@ export const stampedProtocolEntry = (id) => {
   return !optional || entry?.kind === 'ctx' ? entry : undefined;
 };
 export const protocolCapability = ({ kind, name, version }) => `runner:${kind}:${name.replace(/[_.]/g, '-')}.${version}`;
+const messagesByCapability = new Map(Object.values(PROTOCOL).map((entry) => [protocolCapability(entry), entry.id]));
+export function protocolMessage(capability) {
+  // Capability spelling loses underscores and dots. Prefer the exact manifest id, but still
+  // identify messages from a newer manifest by their capability spelling.
+  const future = /^runner:((?:std|ctx|result|channel):[a-z0-9][a-z0-9-]*)\.([1-9][0-9]*)$/.exec(capability);
+  return messagesByCapability.get(capability) ?? (future ? `${future[1]}@${future[2]}` : undefined);
+}
 export const protocolCapabilities = (entries = Object.values(PROTOCOL)) => entries.filter((e) => e.since !== 'baseline').map(protocolCapability);
 export function runnerProtocolCapabilities(entries = Object.values(PROTOCOL)) {
   const caps = protocolCapabilities(entries);
