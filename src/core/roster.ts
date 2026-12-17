@@ -7,7 +7,7 @@ import type { Store } from './ports';
 
 export const ROSTER_TTL_MS = 24 * 60 * 60 * 1000;
 export const ROSTER_STALE = 'baton.roster-stale';
-export const ROSTER_MIGRATION = 209;
+export const ROSTER_MIGRATION = 212;
 export interface RosterWriter { kind: 'sync-key' | 'ci-identity' | 'service'; key: string }
 type RosterCore = Pick<BatonCore, 'store' | 'registry' | 'policies' | 'now'>;
 

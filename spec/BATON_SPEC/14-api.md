@@ -195,6 +195,8 @@ are in `report_refusals: [{index, …}]`, `session_url_refusal` and `session_joi
 | `POST /v1/owner/{repository}/tokens/{id}/revoke` | `approvers` owner | `{confirm: true}` | `{ok: true}` | R-BTN-117 |
 | `POST /v1/register` | `Authorization: Baton-Token <token>`; to re-key, the current key and `Baton-Registration-Token` | `{name, public_key}` or `{name, api_key: true}` | `{credential_id, grant, api_key?}`; `unauthenticated` for an unknown, spent, expired or revoked token; `conflict` for a bound name | R-BTN-117 |
 | `POST /v1/owner/{repository}/grants/{fingerprint}/revoke` | owner | `{confirm: true}` | `{ok: true}` | R-BTN-58 |
+| `POST /v1/owner/{repository}/grants/{fingerprint}/confirm-migration` | owner | `{confirm: true}` | `{ok: true}`; closes the migrated grant's review without changing access | R-BTN-159 |
+| `GET /v1/owner/{repository}/runner-credential-cutover` | owner | — | Legacy credential cutover inventory scoped to this arena | R-BTN-159 |
 | `POST /v1/owner/{repository}/sync-keys` | signed owner key | `{public_key, role: sync}` | `{ok: true, fingerprint}`; `conflict` for a key already in use | R-BTN-93 |
 | `POST /v1/owner/{repository}/sync-keys/{fingerprint}/revoke` | signed owner key | `{confirm: true}` | `{ok: true}`; `not-found` for no live key on this arena | R-BTN-93 |
 | `POST /v1/owner/{repository}/dependency-consents` | owner key of the target arena | `{repository, confirm: true}` to give consent, or `{repository, withdraw: true}` to withdraw it; `repository` names the dependent arena | `{ok: true, repository, consent}`; `not-found` for a dependent arena that is not live | R-BTN-47, R-BTN-58 |
@@ -245,6 +247,8 @@ are in `report_refusals: [{index, …}]`, `session_url_refusal` and `session_joi
 | `POST /v1/admin/freeze`, `…/unfreeze`, `…/seal` | admin | — | `{ok: true}`; seal `conflict` naming active or fence-pending claims | R-BTN-88 |
 | `GET /v1/admin/state` | admin | — | the state in one request for a terminal, built by the functions the entity reads use (`stateView()`): `{server_time, repositories, ready, held, runners, running, timeline, limits, instance, needs_you: {conditions, questions}, diagnostics, blocked, discrepancies, resources, capacity}`; `runners` keeps every runner row; a session's cookie does not open it | R-BTN-57, R-BTN-179, R-BTN-3 |
 | `GET /v1/admin/doctor` | admin | — | `{settings, owners}`; settings are name-to-presence booleans, owners are active `{repository_id, fingerprint}` rows |
+| `GET /v1/admin/runner-credential-cutover` | admin | — | `{collect_at, frozen_at, retired_at, credentials[]}`; non-secret observations, claims and rollout state | R-BTN-159 |
+| `POST /v1/admin/runner-credential-cutover` | admin | `{action: freeze or finish, confirm: true}`, `{action: provision, legacy_id, hostname, public_key, confirm: true}`, or `{action: retire, legacy_id, repository?, confirm: true}` | Updated inventory, or `conflict` if a cutover gate has not been met | R-BTN-159 |
 | `GET /v1/admin/export` | admin | `?with_history=1` | `baton.owner-state/v1` | R-BTN-88 |
 | `POST /v1/admin/import` | admin | an export | `{ok: true}`; `conflict`, `invalid-params` | R-BTN-88, R-BTN-158 |
 | **Dashboard** | | | | |
