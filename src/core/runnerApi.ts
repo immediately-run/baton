@@ -6,10 +6,9 @@
 // carry `model_provider_id`, `billing`, `usage` and `rate_limits`, all accepted and ignored,
 // and an unavailable provider is a reading (§6.3, R-BTN-76), never a table core keeps.
 import { UNSUPPORTED } from './conditions';
-import { CLAIM_LEASE_END_SQL } from './claims';
 import type { BeatAnswer } from '../shared/runner-wire';
 import { isRefusalReason, refusalEnvelope } from '../shared/refusals';
-import { isLive, liveRunnerSql, type Lease } from './runnerLiveness';
+import { isClaimLeaseLive, isLive, liveRunnerSql, type Lease } from './runnerLiveness';
 import { runnerLatest } from './runnerLatest';
 import { BatonError } from './http';
 import { groupBy, logEvent } from './db';
@@ -388,9 +387,11 @@ export class RunnerApi {
           // A frozen legacy session may still need to drain an allowed claim in an arena
           // it no longer declares. Only the authenticated holder of a live claim qualifies.
           const canDrain = w && w.credential_id === cred.id && w.reaped_at == null && !hb.rekey && presented === w.secret_hash
-            && this.rows<{ ticket_id: string }>(`SELECT c.ticket_id FROM claims c JOIN runners w ON w.id = c.runner_id
-              WHERE w.id = ? AND w.kind != 'legacy' AND c.status = 'active' AND ${CLAIM_LEASE_END_SQL} > ?`, w.id, now)
-              .some((claim) => runnerKeyAllowed(this.c.store, cred.id, repositoryOf(claim.ticket_id)));
+            && this.rows<Lease & { ticket_id: string; kind: string; api_lease_cap_at: number | null; lease_recovered_at: number | null }>(
+              `SELECT c.ticket_id, c.api_lease_cap_at, c.lease_recovered_at, w.kind, w.last_seen_at, w.lease_timeout_ms
+               FROM claims c JOIN runners w ON w.id = c.runner_id WHERE w.id = ? AND c.status = 'active'`, w.id)
+              .some((claim) => isClaimLeaseLive({ ...claim, last_seen_at: Math.max(claim.last_seen_at, claim.lease_recovered_at ?? claim.last_seen_at) }, now)
+                && runnerKeyAllowed(this.c.store, cred.id, repositoryOf(claim.ticket_id)));
           if (!canDrain) requireRunnerKeyPolicy(this.c.store, cred.id, denied[0]);
         }
         // Include the policy projection in the settings key so policy-only changes rewrite courses.
