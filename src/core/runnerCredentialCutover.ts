@@ -3,10 +3,11 @@ import { logEvent } from './db';
 import { BatonError } from './http';
 import type { Store } from './ports';
 import { parseApiKeyLine } from './publicKeys.mjs';
-import { LEGACY_RUNNER, legacyRunner, RUNNER_KEY_IDLE_MS, runnerKeyAllowed } from './runnerKeyPolicy';
+import { legacyRunner, RUNNER_KEY_IDLE_MS, runnerKeyAllowed } from './runnerKeyPolicy';
 import { bad, checkRunnerCutover, DAY_MS } from './validate';
 
 const WINDOW = 30 * DAY_MS;
+const LEGACY_RUNNER = `(kind = 'token' OR (kind = 'runner' AND created_by = 'seed'))`;
 export const MIGRATED_GRANT = 'baton.migrated-runner-grant';
 const conflict = (message: string): never => { throw new BatonError('conflict', message); };
 
@@ -27,11 +28,13 @@ export function observeLegacyRunner(store: Store, credential: string, repositori
   for (const repo of repositories) {
     store.exec(`INSERT INTO runner_cutover_activity (credential_id, repository_id, last_seen)
       SELECT ?, id, ? FROM repositories WHERE id = ? AND retired_at IS NULL
-      ON CONFLICT DO UPDATE SET last_seen = MAX(last_seen, excluded.last_seen)`, credential, now, repo);
+      ON CONFLICT (credential_id, repository_id) DO UPDATE SET last_seen = excluded.last_seen
+      WHERE excluded.last_seen > runner_cutover_activity.last_seen`, credential, now, repo);
     store.exec(`INSERT INTO runner_cutover_capabilities (credential_id, repository_id, capability, last_seen)
       SELECT ?, a.repository_id, j.value, ? FROM runner_cutover_activity a, json_each(?) j
       WHERE a.credential_id = ? AND a.repository_id = ?
-      ON CONFLICT DO UPDATE SET last_seen = MAX(last_seen, excluded.last_seen)`, credential, now, caps, credential, repo);
+      ON CONFLICT (credential_id, repository_id, capability) DO UPDATE SET last_seen = excluded.last_seen
+      WHERE excluded.last_seen > runner_cutover_capabilities.last_seen`, credential, now, caps, credential, repo);
   }
 }
 

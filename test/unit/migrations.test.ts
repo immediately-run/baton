@@ -9,6 +9,7 @@ import type { Store } from '../../src/core/ports';
 import { RECOMMENDED_CLIENT } from '../../src/core/http';
 import { front } from '../../src/core/front';
 import { clockBucket, stateEtag } from '../../src/core/stateVersion';
+import { RUNNER_CUTOVER_MIGRATION } from '../../src/core/runnerKeyPolicy';
 import { forTenant, TENANT_ID } from '../../src/shell/tenant';
 import type { Baton } from '../../src/cloudflare/baton';
 import { claimItem, cutover, Git, hbBody, ORIGIN, register, seedClaim, seedClaimLeg, sha256, syncToken, withCore } from '../helpers';
@@ -163,7 +164,15 @@ describe('migration 0142: retire tiers (B-322)', () => {
       expect(ready()).toEqual([]);
       setTierDropRank(sql, 4);
       setTierDropReady(sql, 'ready');
-      for (const m of MIGRATIONS.filter((x) => x.id > 142)) sql.exec(m.sql);
+      for (const m of MIGRATIONS.filter((x) => x.id > 142 && x.id < RUNNER_CUTOVER_MIGRATION)) sql.exec(m.sql);
+      // The rewind above installs historical schemas by hand. Resume through the production
+      // migrator for the cutover so its clocked singleton comes from the same backfill as a deploy.
+      sql.exec('CREATE TABLE _baton_migrations (id INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL)');
+      for (const m of MIGRATIONS.filter((x) => x.id < RUNNER_CUTOVER_MIGRATION)) {
+        sql.exec('INSERT INTO _baton_migrations (id, applied_at) VALUES (?, ?)', m.id, at);
+      }
+      o.core.migrate();
+      expect(o.core.sql('SELECT collect_at FROM runner_cutover')).toEqual([{ collect_at: at }]);
       return before;
     });
 

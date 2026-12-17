@@ -4,7 +4,7 @@ import { DAY_MS } from './validate';
 
 export const RUNNER_KEY_IDLE_MS = 7 * DAY_MS;
 export const RUNNER_CUTOVER_MIGRATION = 209;
-export const LEGACY_RUNNER = `(kind = 'token' OR (kind = 'runner' AND created_by = 'seed'))`;
+const LEGACY_RUNNER = `(kind = 'token' OR (kind = 'runner' AND created_by = 'seed'))`;
 
 export function legacyRunner(store: Store, credential: string): boolean {
   return store.exec(`SELECT 1 FROM credentials WHERE id = ? AND ${LEGACY_RUNNER}`, credential).toArray().length > 0;
