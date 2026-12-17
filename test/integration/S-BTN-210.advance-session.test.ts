@@ -74,7 +74,7 @@ function recording() {
 
 describe('S-BTN-210: repository code runs only through the executor (R-BTN-107)', () => {
   it.each(['run', 'wait', 'loss', 'reattach', 'reattach-missing', 'reattach-running-loss', 'drain', 'signal',
-    'drain-retry', 'drain-stalled-retry', 'restart-cleanup', 'restart-before-end', 'restart-parked-end', 'restart-timeout-end'] as const)('routes run, close and handoff through the right session (successor: %s)', async (successor) => {
+    'drain-retry', 'drain-stalled-retry', 'restart-cleanup', 'restart-before-end', 'restart-stalled-lookup', 'restart-parked-end', 'restart-timeout-end'] as const)('routes run, close and handoff through the right session (successor: %s)', async (successor) => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-210-'));
     const stateFile = join(dir, '.baton-runner.json');
     try {
@@ -110,7 +110,10 @@ export async function handoff(ctx) { note(ctx, 'handoff'); return 'https://examp
       let stopFailures = 0;
       const stalled = successor === 'drain-stalled-retry';
       const timeoutEnd = successor === 'restart-timeout-end';
-      const restartSettlement = successor === 'restart-cleanup' || successor === 'restart-before-end' || successor === 'restart-parked-end' || stalled || timeoutEnd;
+      const stalledLookup = successor === 'restart-stalled-lookup';
+      const restartSettlement = successor === 'restart-cleanup' || successor === 'restart-before-end' || successor === 'restart-parked-end' || stalled || timeoutEnd || stalledLookup;
+      const earlierCleanup = { claim_id: 999, handle: { session_id: 'earlier-kept-session' } };
+      let unblockLookup: (() => void) | undefined;
       let stallStop = false;
       let unblockStop: (() => void) | undefined;
       let timeoutAttempts = 0;
@@ -149,6 +152,12 @@ export async function handoff(ctx) { note(ctx, 'handoff'); return 'https://examp
         api: api(), home: dir, repository: 'docs', hostname: 'vm-a', harness: 'opencode', capabilities: ['key:zai'],
         executor: {
           ...executor,
+          async reattach(saved, observe) {
+            if (stalledLookup && saved.session_id === earlierCleanup.handle.session_id && !unblockLookup) {
+              return new Promise((resolve) => { unblockLookup = () => resolve(earlierCleanup.handle); });
+            }
+            return executor.reattach!(saved, observe);
+          },
           exec(h, argv, o) {
             if (successor !== 'reattach-running-loss' || argv[2] !== 'run') return executor.exec(h, argv, o);
             // Hold the original run open until the simulated death of its runner.
@@ -250,7 +259,7 @@ export async function handoff(ctx) { note(ctx, 'handoff'); return 'https://examp
             expect(await rows('SELECT end_reason FROM claims')).toEqual([{ end_reason: delivered ? 'released:requested' : null }]);
             const retired = new StateFile(stateFile).get();
             const end = { end_reason: 'released:requested', reached: 'pr-open', next: 'review' };
-            const cleanup = { claim_id: claim.id, handle: claim.handle };
+            const cleanup = { claim_id: claim.id, handle: { session_id: session } };
             expect(stateAtEnd?.kept_claim_ends).toMatchObject({ [claim.id]: end });
             expect(stateAtEnd?.kept_sessions_to_stop).toEqual([cleanup]);
             expect(retired.claims).toEqual([]);
@@ -261,6 +270,9 @@ export async function handoff(ctx) { note(ctx, 'handoff'); return 'https://examp
             // Before delivery, restore precisely the state a process crash would have left.
             // The parked-end case instead keeps the later state, after the sandbox already stopped.
             if (successor === 'restart-before-end') new StateFile(stateFile).set(stateAtEnd!);
+            if (stalledLookup) {
+              new StateFile(stateFile).set({ ...stateAtEnd!, kept_sessions_to_stop: [earlierCleanup, cleanup] });
+            }
             const view = JSON.parse(readFileSync(`${stateFile}.view`, 'utf8'));
             expect(view).not.toHaveProperty('kept_claim_ends');
             expect(view).not.toHaveProperty('kept_sessions_to_stop');
@@ -278,6 +290,22 @@ export async function handoff(ctx) { note(ctx, 'handoff'); return 'https://examp
             runner = makeRunner();
             await runner.tick(); // A beat must not mistake a parked end for an orphaned claim.
             task = runner.runOnce();
+            if (stalledLookup) {
+              let settled = false;
+              void task.then(() => { settled = true; }, () => {});
+              await vi.waitFor(() => expect(unblockLookup).toBeTypeOf('function'), 5_000);
+              await vi.waitFor(() => expect(settled).toBe(true), 15_000);
+              expect(lines).toContainEqual(expect.stringContaining('kept session stop timed out) — saved for the next restart'));
+              expect(await rows('SELECT end_reason FROM claims')).toEqual([{ end_reason: 'released:requested' }]);
+              const after = new StateFile(stateFile).get();
+              expect(after.claims).toEqual([]);
+              expect(after.kept_claim_ends).toEqual({});
+              expect(after.kept_sessions_to_stop).toEqual([earlierCleanup]);
+              expect(readFileSync(`${stateFile}.view`, 'utf8')).not.toContain(earlierCleanup.handle.session_id);
+              unblockLookup!(); // A lookup that answers after the deadline must not initiate a stop.
+              runner = makeRunner();
+              task = runner.runOnce(); // This time reattach reports the earlier session missing.
+            }
             if (timeoutEnd) {
               await task;
               expect(timeoutAttempts).toBe(1);
@@ -291,6 +319,7 @@ export async function handoff(ctx) { note(ctx, 'handoff'); return 'https://examp
         } catch (e) {
           stallStop = false;
           unblockStop?.();
+          unblockLookup?.();
           runner.stop();
           await task.catch(() => {});
           await runner.hardStop();
@@ -307,9 +336,12 @@ export async function handoff(ctx) { note(ctx, 'handoff'); return 'https://examp
         const session = log.find((l) => l.op === 'start')!.session;
         expect(log.filter((l) => l.op === 'start').map((l) => l.session)).toEqual([session]);
         expect(log.filter((l) => l.op === 'exec' && l.argv?.[2] === 'handoff').map((l) => l.session)).toEqual(missing ? [] : [session]);
+        if (stalledLookup) expect(log.filter((l) => l.op === 'stop').map((l) => l.session)).toEqual([session]);
         if (missing) expect(lines.some((l) => l.includes(session) && /was lost|cannot be reattached/.test(l))).toBe(true);
         if (successor.startsWith('reattach') || restartSettlement) {
-          expect(log.filter((l) => l.op === 'reattach').map((l) => l.session)).toEqual(successor === 'restart-parked-end' || timeoutEnd ? [] : [session]);
+          const expected = successor === 'restart-parked-end' || timeoutEnd ? [] : [session];
+          if (stalledLookup) expected.push(earlierCleanup.handle.session_id);
+          expect(log.filter((l) => l.op === 'reattach').map((l) => l.session)).toEqual(expected);
         }
         if (successor === 'drain-retry') expect(rejectedStops).toBe(1);
         const settled = new StateFile(stateFile).get();
