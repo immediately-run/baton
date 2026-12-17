@@ -130,7 +130,7 @@ describe('S-BTN-189 the ticket commands', () => {
     const before = git(repo.bare, 'rev-parse', 'main');
     const refused = repo.tickets('check', 'B-1', '--claimable', '--offline');
     expect(refused.status).toBe(1);
-    expect(refused.stdout).toContain('B-1: not claimable — B-1 cites rules that spec/BATON_SPEC_HISTORY.md amended after the ticket answered for them (filed 2026-10-29, or a later rules re-read note naming the rule):\n  R-BTN-50 — 2026-11-01 — R-BTN-50: the ruling on prs\n');
+    expect(refused.stdout).toContain('B-1: not claimable — B-1 cites rules that spec/BATON_SPEC_HISTORY.md or spec/history/ amended after the ticket answered for them (filed 2026-10-29, or a later rules re-read note naming the rule):\n  R-BTN-50 — 2026-11-01 — R-BTN-50: the ruling on prs\n');
     expect(refused.stdout).toContain('dibber set B-1 --note "rules re-read: R-BTN-50"');
     expect(git(repo.bare, 'rev-parse', 'main')).toBe(before);
     // The line `dibber set B-1 --note "rules re-read: R-BTN-50"` writes under ## Status, pushed.

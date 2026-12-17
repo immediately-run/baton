@@ -34,6 +34,7 @@ import { fileURLToPath } from 'node:url';
 import { patchNotes } from './spec-tools.mjs';
 import { joinParts, layoutProblems, specParts, SPEC_DIR } from './spec-files.mjs';
 import { stripFrontmatter } from './lib/stripFrontmatter.mjs';
+import { historyEntries, readHistoryPages, RULES_DEFAULTS, ruleIds } from './lib/specHistory.mjs';
 import { basePending, citedIds, codeTexts, definedIds, fileScenario, ledgerProblems, pendingBaseRef, readPending, ruleLedger, scenarioIds } from './spec-ledger.mjs';
 import { readScenarioFiles, tableScenarios, withScenarioTable } from './lib/scenarioFiles.mjs';
 
@@ -86,8 +87,6 @@ export const PATCH_NOTES_ALLOWED = [];
  *  (src/defaults/tickets-rules.ts's `historyEntries`, the same grammar) reads. */
 export const RULES_LINE_SINCE = '2026-11-03';
 
-const ENTRY = /^- \*\*(\d{4}-\d{2}-\d{2})(?: to (\d{4}-\d{2}-\d{2}))? — /;
-
 /** Advisory only. A per-ticket history page counts as well as an addition to the main history file. */
 export function specHistoryWarning(root, baseline) {
   const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' });
@@ -105,24 +104,9 @@ export function specHistoryWarning(root, baseline) {
  *  in their bold title and have no `Rules changed:` line directly under the line the title closes
  *  on: `{date, title}` each, in file order. */
 export function unnamedEntries(history, since = RULES_LINE_SINCE, prefix = 'R-BTN') {
-  const id = new RegExp(`(?<![A-Za-z0-9_-])${prefix}-\\d+(?!\\d)`);
-  const out = [];
-  const lines = history.split(/\r?\n/);
-  for (let i = 0; i < lines.length; i++) {
-    const m = ENTRY.exec(lines[i]);
-    if (!m) continue;
-    const date = m[2] ?? m[1];
-    if (date <= since) continue;
-    // The title runs to the bold's close, which may be on a later line of the entry.
-    let j = i;
-    let text = lines[i].slice(m[0].length);
-    while (!text.includes('**') && j + 1 < lines.length && lines[j + 1].trim() !== '' && !ENTRY.test(lines[j + 1])) text += ` ${lines[++j].trim()}`;
-    const title = text.split('**')[0].trim().replace(/\.$/, '');
-    if (id.test(title)) continue;
-    if (/^\s*Rules changed:\s*\S/.test(lines[j + 1] ?? '')) continue;
-    out.push({ date, title });
-  }
-  return out;
+  return historyEntries(history)
+    .filter((e) => e.date > since && e.changed == null && !ruleIds(e.title, prefix).length)
+    .map(({ date, title }) => ({ date, title }));
 }
 
 /** Lines of the spec that carry its lineage instead of its current state (spec-writing rule 4:
@@ -152,7 +136,7 @@ export function check(spec, code, tickets, history = '', testNames = [], allowed
   const retiredCitations = [];
   const defined = new Set([...definedIds(spec), ...COURSE_IDS]);
   const scenarios = scenarioIds(spec);
-  const retiredScenarios = retiredScenarioIds(history);
+  const retiredScenarios = retiredScenarioIds(stripFrontmatter(history));
   for (const [path, text] of code) {
     for (const id of citedIds(text)) {
       if (retired.has(id)) retiredCitations.push(`${path} ${id}`);
@@ -251,11 +235,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const ticketIds = (dir) => readdirSync(join(REPO, dir)).filter((n) => n.endsWith('.mdx')).map((n) => n.slice(0, -4));
   const archived = new Set(ticketIds('tickets/archive'));
   const tickets = new Set([...ticketIds('tickets'), ...archived]);
-  const historyPath = 'spec/BATON_SPEC_HISTORY.md';
-  const history = existsSync(join(REPO, historyPath)) ? stripFrontmatter(read(historyPath)) : '';
-  const historyNotes = readdirSync(join(REPO, 'spec/history')).filter((name) => name.endsWith('.md'))
-    .map((name) => stripFrontmatter(read(`spec/history/${name}`)));
-  const retired = new Set([history, ...historyNotes].flatMap((page) => [...retiredIds(page)]));
+  const historyPages = readHistoryPages(REPO);
+  const history = historyPages.find((p) => p.path === RULES_DEFAULTS.history)?.text ?? '';
+  const retired = new Set(historyPages.flatMap(({ text }) => [...retiredIds(stripFrontmatter(text))]));
   const integration = join(REPO, 'test', 'integration');
   const testNames = existsSync(integration) ? readdirSync(integration) : [];
   const file = 'scripts/retired-rule-exceptions.json';

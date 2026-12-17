@@ -20,7 +20,7 @@ import { accepts, readSettingsJson, readTicketSettings, TAGS, type TicketSetting
 import { locate, prsOf } from './tickets-file';
 import { PAGE_NAME, ticketsPage } from './tickets-page';
 import { readItems } from './read-items';
-import { filingDate, firstCommit, historyEntries, rulesConfig, staleIds, staleList, staleRules, unshallow } from './tickets-rules';
+import { filingDate, firstCommit, readRuleHistory, rulesConfig, staleIds, staleList, staleRules, unshallow } from './tickets-rules';
 import { filingOrder, ticketsMarkdown } from './tickets-markdown';
 import { claimMismatch, formatTicket, ticketPathsUnder, ticketPrView } from '../shared/ticketPr.mjs';
 import { defaultBranch } from './request';
@@ -153,8 +153,8 @@ export function judgeClaim(dir: string, o: { id: string; baton: BatonPosition | 
   // the ticket dated by its `_filed` line, else its file's first commit there — a shallow clone
   // is deepened first, since its boundary commit would date every file.
   const rules = rulesConfig((readSettingsJson(dir) as { check?: { rules?: unknown } }).check);
-  const history = join(dir, rules.history);
-  if (existsSync(history)) {
+  const entries = readRuleHistory(dir, rules);
+  if (entries.length) {
     let filed = filingDate(text, firstCommit(dir, found.path), date);
     if ('undetermined' in filed) {
       const why = unshallow(dir, remote);
@@ -162,10 +162,10 @@ export function judgeClaim(dir: string, o: { id: string; baton: BatonPosition | 
       filed = filingDate(text, firstCommit(dir, found.path), date);
     }
     const since = 'date' in filed ? filed.date : date;
-    const stale = staleRules(text, since, historyEntries(readFileSync(history, 'utf8')), rules.prefix);
+    const stale = staleRules(text, since, entries, rules.prefix);
     if (stale.length) {
       return no([
-        `${id} cites rules that ${rules.history} amended after the ticket answered for them (filed ${since}, or a later rules re-read note naming the rule):`,
+        `${id} cites rules that ${rules.history} or ${rules.fragments}/ amended after the ticket answered for them (filed ${since}, or a later rules re-read note naming the rule):`,
         staleList(stale),
         `Re-read each rule and entry, rewrite or strike what in the ticket they contradict, then record it — dibber set ${id} --note "rules re-read: ${staleIds(stale).join(', ')}" — and check again.`,
       ].join('\n'));
@@ -550,8 +550,8 @@ export function ticketsHelp(): string[] {
     'without it, read items and ticket_prefix. In .baton/baton.json, legacy_ids (id patterns',
     'still accepted, never allocated), check.depends_line, check.sections_since (the day from which a',
     'filed ticket must carry ### Trust and ### Invariants, filled), check.sections_from_id (the first id',
-    'that must carry a _filed line, so a shallow clone judges it) and check.rules ({history, prefix}: where the',
-    'amendments the check reads are; spec/BATON_SPEC_HISTORY.md and R-BTN unless set).',
+    'that must carry a _filed line, so a shallow clone judges it) and check.rules ({history, fragments, prefix}: where the',
+    'amendments the check reads are; spec/BATON_SPEC_HISTORY.md, spec/history/ and R-BTN unless set).',
     '',
     'The tags Baton reads:',
     ...TAGS.map((t) => `  ${t.tag.padEnd(9)} ${t.means}.`),

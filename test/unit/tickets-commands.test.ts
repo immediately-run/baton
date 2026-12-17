@@ -557,7 +557,7 @@ describe('the stale-rule guard: its reading (2026-11-03)', () => {
     expect(staleRules(citing('B-1'), '2026-10-20', entries).map((s) => `${s.id} ${s.date}`)).toEqual(['R-BTN-7 2026-11-05', 'R-BTN-33 2026-11-04', 'R-BTN-33 2026-11-06', 'R-BTN-50 2026-11-06', 'R-BTN-150 2026-11-04']);
   });
 
-  it('round 2, finding 1: check:spec passes exactly the entries whose ids the guard reads (one grammar, two copies)', () => {
+  it('round 2, finding 1: check:spec passes exactly the entries whose ids the guard reads (one shared grammar)', () => {
     const history = [
       '- **2026-11-04 — R-BTN-74: titled.** Text.',
       '',
@@ -598,8 +598,8 @@ describe('the stale-rule guard: its reading (2026-11-03)', () => {
   });
 
   it('check.rules overrides the history and the prefix; anything else keeps the defaults', () => {
-    expect(rulesConfig(undefined)).toEqual({ prefix: 'R-BTN', history: 'spec/BATON_SPEC_HISTORY.md' });
-    expect(rulesConfig({ rules: { prefix: 'R-FH', history: 'spec/FIELDHOUSE_SPEC_HISTORY.md' } })).toEqual({ prefix: 'R-FH', history: 'spec/FIELDHOUSE_SPEC_HISTORY.md' });
+    expect(rulesConfig(undefined)).toEqual({ prefix: 'R-BTN', history: 'spec/BATON_SPEC_HISTORY.md', fragments: 'spec/history' });
+    expect(rulesConfig({ rules: { prefix: 'R-FH', history: 'spec/FIELDHOUSE_SPEC_HISTORY.md', fragments: 'notes/history' } })).toEqual({ prefix: 'R-FH', history: 'spec/FIELDHOUSE_SPEC_HISTORY.md', fragments: 'notes/history' });
     expect(rulesConfig({ rules: { prefix: '' } }).prefix).toBe('R-BTN');
   });
 });
@@ -658,7 +658,7 @@ describe('baton tickets check --claimable: the stale-rule guard (2026-11-03, B-3
     const r = claimable(f.dir, 'B-1');
     expect(r.code).toBe(1);
     expect(r.out).toBe([
-      'B-1: not claimable — B-1 cites rules that spec/BATON_SPEC_HISTORY.md amended after the ticket answered for them (filed 2026-10-20, or a later rules re-read note naming the rule):',
+      'B-1: not claimable — B-1 cites rules that spec/BATON_SPEC_HISTORY.md or spec/history/ amended after the ticket answered for them (filed 2026-10-20, or a later rules re-read note naming the rule):',
       '  R-BTN-33 — 2026-11-02 — R-BTN-33, R-BTN-150: a range, its title wrapped',
       '  R-BTN-50 — 2026-11-01 — R-BTN-50: the owner’s ruling on Needs you',
       '  R-BTN-150 — 2026-11-02 — R-BTN-33, R-BTN-150: a range, its title wrapped',
@@ -705,8 +705,18 @@ describe('baton tickets check --claimable: the stale-rule guard (2026-11-03, B-3
     });
     const r = claimable(f.dir, 'B-1');
     expect(r.code).toBe(1);
-    expect(r.out).toContain('spec/FIELDHOUSE_SPEC_HISTORY.md amended after the ticket answered for them (filed 2026-10-20, or a later rules re-read note naming the rule):\n  R-FH-50 — 2026-11-01');
+    expect(r.out).toContain('spec/FIELDHOUSE_SPEC_HISTORY.md or spec/history/ amended after the ticket answered for them (filed 2026-10-20, or a later rules re-read note naming the rule):\n  R-FH-50 — 2026-11-01');
     expect(r.out).not.toContain('  R-BTN');
+  });
+
+  it('S-BTN-451: claimability reads a fragment on the default branch without a canonical history', () => {
+    const f = datedRepo('2026-10-20', {
+      existing: { 'tickets/B-1.mdx': citing('B-1') },
+      files: { 'spec/history/amendment.md': '- **2026-11-01 — R-BTN-50: Fragment amendment.**\n' },
+    });
+    const r = claimable(f.dir, 'B-1');
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('R-BTN-50 — 2026-11-01 — R-BTN-50: Fragment amendment');
   });
 });
 

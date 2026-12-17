@@ -673,6 +673,40 @@ function shallowClone(dir: string): string {
 const HISTORY = '## Changelog\n\n- **2026-11-01 — R-BTN-50: the ruling.** R-BTN-50 changed.\n\n- **2026-11-02 — R-BTN-50, R-BTN-33: another.** Both changed.\n\n- **2026-11-03 — R-BTN-9: a third.** Its review round cites R-BTN-50 and R-BTN-33 as evidence, which amends neither.\n\n## Retired requirements\n';
 
 describe('checkTickets: the stale-rule report (2026-11-03)', () => {
+  it('S-BTN-451: the CLI reports a fragment amendment without a canonical history, until the ticket re-reads it', async () => {
+    const dir = datedRepo('2026-10-29', {
+      'tickets/A-1.md': ticket('id: A-1', 'Cites R-BTN-50.\n'),
+      'tickets/A-2.md': ticket('id: A-2', 'Cites R-BTN-50.\n\n## Status\n\n_2026-11-05: rules re-read: R-BTN-50._\n'),
+    });
+    edit(dir, 'spec/history/amendment.md', '# 2026-11-04: A dated fragment\n\nRules changed: R-BTN-50.\n', '2026-11-04');
+    const out: string[] = [];
+    expect(await checkTicketsMain(['--repo', dir], { log: (l) => out.push(l) })).toBe(0);
+    expect(out).toEqual([
+      'tickets/A-1.md: cites rules amended since it answered for them (filed 2026-10-29): R-BTN-50 (2026-11-04)',
+      'baton tickets check: 1 live ticket(s) cite rules amended since they answered for them (reported, not a finding)',
+      'baton tickets check: 2 ticket(s), ✓ no findings',
+    ]);
+    const shallow = await checkTickets(shallowClone(dir));
+    expect(shallow.findings).toEqual([]);
+    expect(shallow.stale).toBeUndefined();
+    expect(shallow.notes?.[0]).toContain('a shallow clone — the stale-rule report is skipped');
+  });
+
+  it('S-BTN-451: a duplicated amendment counts once and a different amendment on the same day still counts', async () => {
+    const amendment = '- **2026-11-04 — The ruling.**\n  Rules changed: R-BTN-50.\n';
+    const dir = datedRepo('2026-10-29', {
+      'spec/BATON_SPEC_HISTORY.md': amendment,
+      'notes/history/first.md': `# A fragment\n\n${amendment}`,
+      'notes/history/second.md': '- **2026-11-04 — R-BTN-50: Another ruling.**\n',
+      'notes/history/ignored.txt': '- **2026-11-04 — R-BTN-50: Not Markdown.**\n',
+      'spec/history/ignored.md': '- **2026-11-04 — R-BTN-50: Not the configured folder.**\n',
+      'tickets/A-1.md': ticket('id: A-1', 'Cites R-BTN-50.\n'),
+    }, { check: { rules: { fragments: 'notes/history' } } });
+    const out: string[] = [];
+    expect(await checkTicketsMain(['--repo', dir], { log: (l) => out.push(l) })).toBe(0);
+    expect(out[0]).toBe('tickets/A-1.md: cites rules amended since it answered for them (filed 2026-10-29): R-BTN-50 (2026-11-04, 2 entries)');
+  });
+
   it('a live ticket citing a rule amended after it was filed is reported, never a finding; a closed one, or one that cites nothing amended, is not', async () => {
     const dir = datedRepo('2026-10-29', {
       'spec/BATON_SPEC_HISTORY.md': HISTORY,
