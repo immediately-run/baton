@@ -97,6 +97,7 @@ export interface Block {
   kind: string;
   leg?: string;
   ref: string;
+  why?: string;
   since: number;
   until?: number;
 }

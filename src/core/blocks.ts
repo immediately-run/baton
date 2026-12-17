@@ -22,6 +22,7 @@ import { TicketPrerequisites } from './ticketPrerequisites';
 import { isDependencyAnswerId } from './decisionTypes';
 import { GATE_CODES, meetsCourseFloor } from './gates';
 import { refusalEnvelope, type RefusalEnvelope, type RefusalReason } from '../shared/refusals';
+import { protocolBlockMessages } from './protocolDiagnostics';
 
 export const BLOCK_KINDS = ['ticket', 'capability', 'decision', 'need', 'condition', 'attestation'] as const;
 export type BlockKind = (typeof BLOCK_KINDS)[number];
@@ -42,11 +43,16 @@ export interface Cleared { kind: BlockKind; ref: string; leg?: string }
 interface BlockRow { kind: BlockKind; ref: string; leg: string; until: number | null; binds?: Block['binds']; why?: string | null }
 const rowKey = (r: { kind: BlockKind; ref: string; leg?: string }) => `${r.kind}\u0000${r.ref}\u0000${r.leg ?? ''}`;
 
+function explainCapability(block: Block, repo: string, explain: ReturnType<typeof protocolBlockMessages>): Block {
+  const why = block.kind === 'capability' ? explain(repo, block.ref) : undefined;
+  return why ? { ...block, why } : block;
+}
+
 /** R-BTN-77: an `unblocked` dispatch is coalesced like the sync's (one window, `DISPATCH_WINDOW_MS`),
  *  capped at 100 entries; an `unblocked` message names at most 20 tickets. */
 export const UNBLOCKED_DISPATCH_MAX = 100;
 export const UNBLOCKED_MESSAGE_MAX = 20;
-const CAPABILITY_MISSING = 'baton.capability-missing';
+export const CAPABILITY_MISSING = 'baton.capability-missing';
 const CAPABILITY_NOTICE_MS = 24 * 3_600_000;
 /** `blocked` with no `on`: a page's size; `transitive=1`: at most this many levels. */
 export const BLOCKED_PAGE = 100;
@@ -790,7 +796,9 @@ export class Blocks {
       blocks = [...blocks.filter((b) => b.kind !== 'capability'), ...this.forRunner(runnerId, ticketId)];
       blocked = !held.length && queued != null && blocks.some((b) => b.binds !== 'advice' && (!b.leg || b.leg === queued));
     }
-    return { blocked, ...(t.blocked_since != null && runnerId == null ? { since: t.blocked_since } : {}), blocks, other };
+    const explain = protocolBlockMessages(this.c.store, now);
+    return { blocked, ...(t.blocked_since != null && runnerId == null ? { since: t.blocked_since } : {}),
+      blocks: blocks.map((b) => explainCapability(b, repo, explain)), other };
   }
 
   /** Read the stored answers and block rows, never re-evaluate a referenced ticket. */
@@ -907,12 +915,13 @@ export class Blocks {
       if (!transitive || on.kind !== 'ticket' || on.ref === '*' || depth >= TRANSITIVE_LEVELS) break;
       frontier = next.length ? this.rows<{ ticket_id: string }>(BLOCK_SQL.on, repo, 'ticket', JSON.stringify(next)).map((r) => r.ticket_id) : [];
     }
+    const explain = protocolBlockMessages(this.c.store, this.c.now());
     return {
       tickets: [...seen].map(([id, depth]) => ({
         ticket_id: id,
         blocked: this.rows<{ b: number | null }>('SELECT blocked_since AS b FROM tickets WHERE id = ?', id)[0]?.b != null,
         ...(transitive ? { level: depth } : {}),
-        blocks: this.blockRows(id),
+        blocks: this.blockRows(id).map((b) => explainCapability(b, repo, explain)),
       })),
     };
   }
@@ -923,7 +932,9 @@ export class Blocks {
     const page = this.rows<{ id: string; blocked_since: number }>(
       BLOCK_SQL.page, repo, cursor ?? '', BLOCKED_PAGE + 1);
     const more = page.length > BLOCKED_PAGE;
-    const tickets = page.slice(0, BLOCKED_PAGE).map((t) => ({ ticket_id: t.id, since: t.blocked_since, blocks: this.blockRows(t.id) }));
+    const explain = protocolBlockMessages(this.c.store, this.c.now());
+    const tickets = page.slice(0, BLOCKED_PAGE).map((t) => ({ ticket_id: t.id, since: t.blocked_since,
+      blocks: this.blockRows(t.id).map((b) => explainCapability(b, repo, explain)) }));
     const groups = new Map<string, { kind: BlockKind; ref: string; tickets: string[] }>();
     for (const t of tickets) {
       for (const b of t.blocks) {
@@ -955,10 +966,11 @@ export class Blocks {
     const decisions = new Map(this.rows<{ ticket_id: string; decision_id: string; asks: string; question: string | null; options_json: string | null }>(
       'SELECT ticket_id, decision_id, asks, question, options_json FROM ticket_decisions WHERE ticket_id IN (SELECT value FROM json_each(?))', ids)
       .map((d) => [`${d.ticket_id}\u0000${d.decision_id}`, d]));
+    const explain = protocolBlockMessages(this.c.store, this.c.now());
     return tickets.map((t) => ({
       ticket_id: t.id, repository_id: t.repository_id, since: t.blocked_since,
       blocks: (blocks.get(t.id) ?? []).map((b) => {
-        if (b.kind !== 'decision') return b;
+        if (b.kind !== 'decision') return explainCapability(b, t.repository_id, explain);
         const d = decisions.get(`${t.id}\u0000${b.ref}`);
         if (!d) return b;
         let options: PostedDecisionOption[] | null = null;

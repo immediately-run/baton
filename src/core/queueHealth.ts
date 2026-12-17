@@ -2,6 +2,8 @@
 import type { QueueRefusalCount, QueueReport, QueueRunner } from '../shared/queueHealth';
 import type { Conditions } from './conditions';
 import type { Store } from './ports';
+import { groupBy } from './db';
+import { protocolBlockMessages } from './protocolDiagnostics';
 import { nonScheduling } from './stateVersion';
 
 export const QUEUE_HEALTH = 'baton.queue-health';
@@ -66,6 +68,11 @@ export class QueueHealth {
   report(repository: string, now: number, runners: readonly QueueRunner[]): QueueReport {
     const queued = this.rows<Queued>(`SELECT * FROM queue_health_episodes
       WHERE repository_id = ? AND queued_since <= ? ORDER BY queued_since, ticket_id`, repository, now - WAIT_MS);
+    const explain = protocolBlockMessages(this.store, now);
+    const protocolBlocks = groupBy(this.rows<{ ticket_id: string; ref: string }>(`SELECT DISTINCT q.ticket_id, b.ref
+      FROM queue_health_episodes q JOIN ticket_blocks b ON b.ticket_id = q.ticket_id AND b.leg IN ('', q.leg)
+      WHERE q.repository_id = ? AND q.queued_since <= ? AND b.kind = 'capability' AND b.ref GLOB 'runner:*:*.*'
+      ORDER BY b.ref`, repository, now - WAIT_MS), 'ticket_id');
     const refusals = this.rows<QueueRefusalCount & { ticket_id: string; leg: string; runner_id: number }>(`SELECT r.ticket_id, r.leg, r.runner_id, r.code, r.count
       FROM queue_health_episodes q CROSS JOIN queue_refusals r
       WHERE q.repository_id = ? AND q.queued_since <= ? AND r.ticket_id = q.ticket_id
@@ -85,9 +92,13 @@ export class QueueHealth {
     }
     return {
       repository,
-      legs: queued.map(({ ticket_id, leg, queued_since }) => ({ ticket_id, leg, queued_since, queued_ms: now - queued_since,
-        codes: [...(totals.get(ticket_id) ?? [])].map(([code, count]) => ({ code, count }))
-          .sort((a, b) => b.count - a.count || a.code.localeCompare(b.code)) })),
+      legs: queued.map(({ ticket_id, leg, queued_since }) => {
+        const protocol_blocks = (protocolBlocks.get(ticket_id) ?? []).flatMap(({ ref }) => explain(repository, ref) ?? []);
+        return { ticket_id, leg, queued_since, queued_ms: now - queued_since,
+          ...(protocol_blocks.length && { protocol_blocks }),
+          codes: [...(totals.get(ticket_id) ?? [])].map(([code, count]) => ({ code, count }))
+            .sort((a, b) => b.count - a.count || a.code.localeCompare(b.code)) };
+      }),
       live_runners: runners.filter((r) => r.alive),
       by_runner: [...groups].map(([id, group]) => ({ runner: id === null ? null : visible.get(id)!, refusals: [...group.values()] })),
     };

@@ -24,6 +24,7 @@ export function QueueHealthScreen({ params }: ScreenProps) {
             : <>Runner operators can bring a runner online; arena owners can check its grant.</>}</p>
         {legs.length ? <ul>{legs.map((q) => <li key={q.ticket_id}>
           <TicketLink id={q.ticket_id} repository={repository} /> · <Text mono value={q.leg} /> · waiting {span(q.queued_ms)}
+          {q.protocol_blocks?.map((why) => <p key={why}><Text value={why} /></p>)}
           {q.codes.length ? <ul>{q.codes.map((c) => <li key={c.code}><Refusal {...c} /></li>)}</ul> : ' · No refusals recorded'}
         </li>)}</ul> : <Empty>No leg has been waiting that long.</Empty>}
         {by_runner.length ? <><h3>Refusals by runner</h3>{by_runner.map(({ runner, refusals }) => <details key={runner?.runner_id ?? 'hidden'}>

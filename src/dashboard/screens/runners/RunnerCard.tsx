@@ -125,6 +125,12 @@ export function RunnerCard({ repository, row, now, heading, notBuilt }: { reposi
         {row.last_report ? <> · last report <RelTime at={row.last_report.sent_at} /></> : null}
       </p>
       <Chips row={row} />
+      <p className="runner-note">Client build: {row.client_version ? <Text mono value={row.client_version} /> : 'not reported'}</p>
+      <p className="runner-note">Declared protocol messages: {row.protocol_capabilities?.length
+        ? <Text mono value={row.protocol_capabilities.join(', ')} /> : 'none reported'}</p>
+      {row.missing_protocol?.length ? <p className="runner-note tone-warn">
+        Ready work needs <Text mono value={row.missing_protocol.join(', ')} />. A runner operator can upgrade this build to support these messages.
+      </p> : null}
       {row.granted == null ? <p className="mut runner-note">A seed or bearer key: no grant binds it (<Text mono value={row.credential.kind} />).</p> : null}
       {row.claim ? <ClaimBlock repository={repository} claim={row.claim} now={now} /> : null}
       {row.claims.length > 1 ? (
