@@ -4043,7 +4043,11 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 
-  it.each([502, 503, 504, 'truncated', 'timeout', 'connect timeout'] as const)('posts one sync after GraphQL %s (S-BTN-451)', async (fault) => {
+  it.each([
+    [502, false],
+    [500, true], [502, true], [503, true], [504, true],
+    ['truncated', false], ['timeout', false], ['connect timeout', false],
+  ] as const)('posts one sync after GraphQL %s (exhausts with Retry-After: %s, S-BTN-451)', async (fault, exhausts) => {
     const root = mkdtempSync(join(tmpdir(), 'baton-retry-sync-'));
     try {
       gitInit(root);
@@ -4054,7 +4058,6 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
       commitAll(root);
       const fake = githubFake({ '/repos/o/r/pulls?state=all': [pr(1, 'claude/A-1-x', 'open')] }, calls);
       const bodies: string[] = [];
-      const exhausts = fault === 503 || fault === 504;
       vi.stubGlobal('fetch', async (url: string, init?: { body?: string }) => {
         if (url.endsWith('/graphql')) {
           bodies.push(init?.body ?? '');
@@ -4064,7 +4067,7 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
               cause: Object.assign(new Error('Connect Timeout Error'), { code: 'UND_ERR_CONNECT_TIMEOUT' }),
             });
             if (fault === 'truncated') return new Response('{"data":');
-            return new Response(null, { status: fault, headers: fault === 503 ? { 'retry-after': '1' } : {} });
+            return new Response(null, { status: fault, headers: exhausts ? { 'retry-after': '1' } : {} });
           }
         }
         return fake(url, init);

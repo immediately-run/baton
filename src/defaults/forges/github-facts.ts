@@ -115,11 +115,12 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
       try {
         const res = await conn.fetchImpl(url, { ...init, headers, redirect: 'error', signal });
         if (!res.ok) {
-          // On 503, Retry-After alone signals temporary unavailability, not necessarily a quota.
+          const transient = TRANSIENT_STATUSES.has(res.status);
+          // On a retryable 5xx, Retry-After alone can signal an outage, not a rate limit.
           const limited = res.status === 429 || res.headers.get('x-ratelimit-remaining') === '0'
-            || (res.status !== 503 && res.headers.has('retry-after'));
+            || (!transient && res.headers.has('retry-after'));
           await res.body?.cancel().catch(() => {});
-          if (!limited && TRANSIENT_STATUSES.has(res.status)) throw new TransientReadError(`GitHub ${what}: ${res.status}`);
+          if (!limited && transient) throw new TransientReadError(`GitHub ${what}: ${res.status}`);
           throw Object.assign(new Error(`GitHub ${what}: ${res.status}${limited ? ' (rate limited)' : ''}`), { status: res.status, limited });
         }
         if (init.method === 'GET' && res.headers.get('x-ratelimit-resource') === 'core') {
