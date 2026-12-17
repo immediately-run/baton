@@ -19,6 +19,7 @@ import type { RunnerProtocol } from '../shared/runnerProtocol';
 import type { ForgeDispatch } from './ports';
 import { isDependencyAnswerId } from './decisionTypes';
 import { checkJoinTarget, type JoinTarget } from './legJoin';
+import { isAccountId, isRosterSource, ROSTER_MAX_MEMBERS, ROSTER_TYPE, type RosterAttestation } from '../shared/roster';
 
 export const MAX_FAULT_WINDOW_S = 86_400;
 
@@ -1887,4 +1888,16 @@ export function checkBackoff(value: unknown, field: string): Backoff {
   // Legacy lists need not ascend; their second/first ratio may be less than one.
   if (typeof factor !== 'number' || !Number.isFinite(factor) || factor <= 0) return bad(`${field}.factor`, 'must be a finite positive number');
   return { first_s, factor, cap_s };
+}
+export function checkRosterAttestation(body: unknown): RosterAttestation {
+  if (!isObj(body) || body.type !== ROSTER_TYPE || Object.keys(body).length !== 2 || !isObj(body.value)) {
+    return bad('roster_attestation', `must contain type ${ROSTER_TYPE} and value`);
+  }
+  const { host, source, members } = body.value;
+  if (Object.keys(body.value).length !== 3 || typeof host !== 'string' || host.length > 256 ||
+      !/^(?:[a-z0-9.-]+|\[[a-f0-9:]+\])(?::[0-9]{1,5})?$/.test(host) || !isRosterSource(source) ||
+      !Array.isArray(members) || members.length > ROSTER_MAX_MEMBERS || !members.every(isAccountId)) {
+    return bad('roster_attestation.value', 'must contain a host, roster source, and immutable account IDs');
+  }
+  return { type: ROSTER_TYPE, value: { host, source, members: [...new Set(members)].sort() } };
 }
