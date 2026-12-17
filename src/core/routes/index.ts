@@ -8,6 +8,7 @@ import { operatorRoute } from './operator';
 import { authenticated, dashboardPrincipal, personPrincipal } from './principal';
 import { publicRoute, sequenceRoute } from './public';
 import { courierRoute, probeRoute, runnerPrincipal, runnerRoute } from './runner';
+import { legacyPathsRetired } from '../runnerKeyPolicy';
 import { RegistrationTokens } from '../registrationTokens';
 import { requireOwnerWrite } from './kit';
 import { syncRoute } from './sync';
@@ -32,6 +33,9 @@ export async function dispatchRoute(core: BatonCore, req: Request, url: URL, pol
     }
 
     const path = url.pathname;
+    if (!path.startsWith('/v1/runner/') && req.headers.has('X-Baton-Credential') && legacyPathsRetired(core.store)) {
+      throw new BatonError('unauthenticated', 'legacy runner authentication is retired');
+    }
     const sync = await syncRoute(core, req, url);
     if (sync) return sync;
     if (req.method === 'POST' && path === '/v1/human-keys') return await humanKeysRoute(core, req);
