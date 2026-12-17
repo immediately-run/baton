@@ -691,16 +691,19 @@ describe('S-BTN-383: standard protocol', () => {
 
   it('ships the computed needs and stamps in the built-ins and both kinds of rendered trees', async () => {
     // The generated bundles are rendered here, not read from .baton/courses/: a ticket PR leaves
-    // the committed ones alone and the refresh PR lands them (B-598). Baton's own create-pr
-    // course file is hand-kept, so it is read where it is committed.
+    // the committed ones alone and the refresh PR lands them (B-598). Use the committed
+    // home policy as input and check the protocol needs the refresh writes beside its stubs.
     const root = mkdtempSync(join(tmpdir(), 'baton-protocol-stamps-'));
     try {
-      await writeStandardSources(root);
+      const home = join(root, '.baton/courses/create-pr');
+      mkdirSync(home, { recursive: true });
+      const homeGraph = readFileSync(join(import.meta.dirname, '../../.baton/courses/create-pr/course.json'), 'utf8');
+      writeFileSync(join(home, 'course.json'), homeGraph);
+      await writeStandardSources(root, { homeProtocolNeeds: true });
       for (const b of BUILT_INS) {
         for (const dir of [`standard-${b.id}`, ...(b.id === 'create-pr' ? [b.id] : [])]) {
           const path = join(root, '.baton/courses', dir);
-          const committed = join(import.meta.dirname, '../../.baton/courses', dir);
-          const courseFile = join(dir === b.id ? committed : path, 'course.json');
+          const courseFile = join(path, 'course.json');
           const graph = graphOf(JSON.parse(readFileSync(courseFile, 'utf8')));
           for (const leg of graph.legs.keys()) {
             if (!b.legs[leg]) continue;

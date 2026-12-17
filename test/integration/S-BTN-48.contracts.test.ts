@@ -1,18 +1,21 @@
 // S-BTN-48, both hosts: the core resolves and stores envelopes, not artifact bytes.
 import { beforeEach, describe, expect, it } from 'vitest';
+import { STD } from '../../src/shared/std.mjs';
 import { advance, claimItem, course, cutover, endClaim, Git, placed, register, rows, setClock } from '../helpers';
 
 const schema = 'std:git.commit@1';
+const gateSchema = 'std:gate-test@1';
 const sha = 'a'.repeat(40);
 const uri = `git:immediately-run/docs@${sha}:plan.json`;
 const definition = {
   start: 'filed', start_leg: 'plan', end: ['done'], stations: { filed: {}, planned: {}, done: {} },
   legs: {
-    plan: { from: ['filed'], to: 'planned', version: 2, outputs: { plan: { schema } } },
+    plan: { from: ['filed'], to: 'planned', version: 2, outputs: { plan: { schema }, 'gate-test': { schema: gateSchema, required: false } } },
     apply: { from: ['planned'], to: 'done', inputs: { plan: { from: 'plan.plan' } } },
   },
 };
 let git: Git;
+const registerRunner = () => register('vm-a', { protocol: { leg_kinds: ['runner'], output_schemas: Object.keys(STD) } });
 
 beforeEach(async () => {
   await setClock(Date.parse('2026-11-13T12:00:00Z'));
@@ -28,7 +31,7 @@ describe('S-BTN-48 core contracts', () => {
   it('stores input-missing before offering the consumer', async () => {
     expect(await rows("SELECT state, waiting_on FROM ticket_next_legs WHERE ticket_id = 'docs:T-2'"))
       .toEqual([{ state: 'waiting', waiting_on: 'input-missing' }]);
-    const { secret } = await register('vm-a');
+    const { secret } = await registerRunner();
     expect((await claimItem('vm-a', secret, { ticket_id: 'docs:T-2' })).status).toBe(409);
     expect(await rows("SELECT json_extract(detail_json, '$.type') AS type FROM events WHERE kind = 'condition' AND ticket_id = 'docs:T-2'"))
       .toEqual([{ type: 'baton.input-missing' }]);
@@ -41,7 +44,7 @@ describe('S-BTN-48 core contracts', () => {
   });
 
   it('cannot invent a producer; checks reach and atomically resolves the holder output', async () => {
-    const { secret } = await register('vm-a');
+    const { secret } = await registerRunner();
     const offered = (await claimItem('vm-a', secret, { ticket_id: 'docs:T-1' })).json;
     const claim = offered.claim_id;
     expect((await advance('vm-a', secret, claim, { leg: 'plan' })).status).toBe(200);
@@ -64,7 +67,7 @@ describe('S-BTN-48 core contracts', () => {
   });
 
   it('recovers output for an exact abandoned run and reports a queued version mismatch', async () => {
-    const { secret } = await register('vm-a');
+    const { secret } = await registerRunner();
     const offered = (await claimItem('vm-a', secret, { ticket_id: 'docs:T-1' })).json;
     const started = (await advance('vm-a', secret, offered.claim_id, { leg: 'plan' })).json;
     expect(started.run_id).toBeTruthy();
@@ -85,7 +88,7 @@ describe('S-BTN-48 core contracts', () => {
   });
 
   it('keeps the executing snapshot contract when the registry changes after offer', async () => {
-    const { secret } = await register('vm-a');
+    const { secret } = await registerRunner();
     const offered = (await claimItem('vm-a', secret, { ticket_id: 'docs:T-1' })).json;
     const newer = structuredClone(definition);
     newer.legs.plan.version = 3;
@@ -97,8 +100,24 @@ describe('S-BTN-48 core contracts', () => {
     expect(next.json).toMatchObject({ ok: true, inputs: [{ schema, leg_version: 2, course_version: 3 }] });
   });
 
+  it('S-BTN-440 does not recover holder-only evidence from sync, even for an exact abandoned run', async () => {
+    const { secret } = await registerRunner();
+    const offered = await claimItem('vm-a', secret, { ticket_id: 'docs:T-1' });
+    expect(offered.status, JSON.stringify(offered.json)).toBe(200);
+    const { claim_id, nonce } = offered.json;
+    const { run_id } = (await advance('vm-a', secret, claim_id, { leg: 'plan' })).json;
+    expect(run_id).toBeTruthy();
+    expect((await endClaim('vm-a', secret, claim_id, { end_reason: 'released:requested' })).status).toBe(200);
+    const outputs = [{ name: 'plan', schema, uri }, { name: 'gate-test', schema: gateSchema,
+      value: { candidate: sha, head: 'b'.repeat(40), base: 'c'.repeat(40), script: 'test', result: 'red', base_result: 'red' } }];
+    const posted = await git.post({ attestations: [{ type: 'std:git.output@1', ticket: 'T-1', ref: sha,
+      value: { claim_nonce: nonce, run_id, leg: 'plan', outputs } }] });
+    expect(posted.status).toBe(200);
+    expect(await rows('SELECT name, source FROM leg_outputs')).toEqual([{ name: 'plan', source: 'sync' }]);
+  });
+
   it('validates and resolves the pinned producer after its routing name changes', async () => {
-    const { secret } = await register('vm-a');
+    const { secret } = await registerRunner();
     const offered = (await claimItem('vm-a', secret, { ticket_id: 'docs:T-1' })).json;
     const newer = { ...definition, start_leg: 'draft', legs: {
       draft: { ...definition.legs.plan, renamed_from: ['plan'] },

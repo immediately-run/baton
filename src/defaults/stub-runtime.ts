@@ -37,7 +37,7 @@ import { preserveImplementWork } from './implement-preserve';
 import { implementDependencyAnswers, implementDependencyOutput } from './dependency-verdict';
 import { verificationCause } from './verification-cause';
 import { failingFiles, GATE_FILES, GATE_REPORT, readGateFailures, sharedFailures } from './gate-failures';
-import { closeContext, fixStartOutput, gateQuestionOutput, hostFlakyOutput, ownerQuestionOutput, standardCtx, validGateQuestion, type LegWireCtx, type StandardCtx as LegCtx } from './protocol-access';
+import { closeContext, fixStartOutput, gateQuestionOutput, gateTestOutput, hostFlakyOutput, ownerQuestionOutput, standardCtx, validGateQuestion, type LegWireCtx, type StandardCtx as LegCtx } from './protocol-access';
 import { reviewPrs, reviewScope } from './review-scope';
 import { VALUE_MAX_BYTES } from '../shared/schema.mjs';
 
@@ -1100,9 +1100,13 @@ async function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubC
   }
   const { branch } = selected;
   const timeout = entry.test_rerun?.timeout;
-  const candidate = await checkCandidate(ctx, selected, sha, script, !reviewed && typeof timeout === 'string' && timeout ? { timeout, ceiling } : undefined);
-  const { base, tested, verdict, candidateTree } = candidate;
-  if (candidate.shared) return defaultRedEnd(ctx, station, branch, candidate, script);
+  // The pre-merge gate requires a full candidate pass, without isolated reruns.
+  const candidate = await checkCandidate(ctx, selected, sha, script, {
+    ceiling, timeout: !reviewed && typeof timeout === 'string' && timeout ? timeout : undefined,
+  });
+  const { base, tested, verdict, candidateTree, gateTest } = candidate;
+  if (candidate.shared) return { ...defaultRedEnd(ctx, station, branch, candidate, script),
+    ...(gateTest ? { outputs: [gateTestOutput(gateTest)] } : {}) };
   const verifyHome = () => {
     if (fetchDefault(ctx.workdir, defaultBranch(ctx)) !== base) {
       throw new LegError('error.transient', 'the default branch moved while testing; retest before marking the draft ready');
@@ -1119,13 +1123,17 @@ async function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubC
   });
   const conflict = reviewed && verdict.tests === 'red' && candidateTree === 'conflict';
   if (process.env.BATON_VERBOSE) process.stderr.write(heading + `${branch} at ${tested.slice(0, 10)} with default ${base.slice(0, 10)} (${station})\n`);
+  const outputs = [
+    ...(verdict.tests === 'green' && verdict.hostFlaky ? [hostFlakyOutput(verdict.hostFlaky)] : []),
+    ...(gateTest ? [gateTestOutput(gateTest)] : []),
+  ];
   return { reached: station, next: siblingDraftGate ? null : verdict.tests === 'red' ? 'fix' : reviewed ? 'merge' : 'review',
     // Let sync choose the review edge from the verified markers and the spent round count.
     ...(conflict || siblingDraftGate || (reviewed && verdict.tests === 'green')
       ? { suspend: true, finished_self_loop: true } : {}),
     ...(conflict ? { detail: `${PREFLIGHT_CONFLICT} ${verdict.tail}` } : {}),
     ...candidateMarker(ctx, branch, candidate, script),
-    ...(verdict.tests === 'green' && verdict.hostFlaky ? { outputs: [hostFlakyOutput(verdict.hostFlaky)] } : {}) };
+    ...(outputs.length ? { outputs } : {}) };
 }
 
 type Candidate = Awaited<ReturnType<typeof checkCandidate>>;
@@ -1151,35 +1159,41 @@ function candidateMarker(ctx: LegCtx, branch: string, { base, tested, verdict, c
 }
 
 async function checkCandidate(ctx: LegCtx, selected: NonNullable<Awaited<ReturnType<typeof gateBranch>>>, sha: string, script: string,
-  rerun?: { timeout: string; ceiling: number }) {
+  gate: { timeout?: string; ceiling: number }) {
   const { branch } = selected;
+  const fits = (ms: number) => !ctx.abortSignal?.aborted && performance.now() + ms < gate.ceiling
+    && (ctx.deadlineAt == null || new Date().getTime() + ms < ctx.deadlineAt);
   const base = fetchDefault(ctx.workdir, defaultBranch(ctx));
   const tested = fetchPrHead(ctx.workdir, branch, selected.oid);
   const git = (...args: string[]) => gitAt(ctx.workdir, args);
   // Merge only in the scratch tree. The marker still belongs to the original PR head.
   const dir = mkdtempSync(join(canonicalPath(tmpdir()), 'baton-run-tests-'));
   const tree = join(dir, 'tree');
-  const baseline = join(dir, 'base');
   let verdict: TestsVerdict;
   let shared: { names: string; tail: string } | undefined;
   let candidateTree = 'conflict';
+  let gateTest;
   try {
     git('worktree', 'add', '-q', '--detach', tree, tested);
     if (mergeDefault(tree, base) === 'conflict') {
       verdict = { tests: 'red', tail: `${branch} conflicts with the default branch (${base.slice(0, 10)}); no tests ran`, failures: undefined };
     } else {
-      const candidate = gitAt(tree, ['rev-parse', 'HEAD']).trim();
+      let candidate = gitAt(tree, ['rev-parse', 'HEAD']).trim();
       candidateTree = gitAt(tree, ['rev-parse', `${candidate}^{tree}`]).trim();
+      // Git leaves HEAD alone when the base is already contained in it. Test a real
+      // two-parent commit anyway, so the record binds even that tree to its exact inputs.
+      if (candidate === tested && base !== tested) {
+        candidate = gitAt(tree, ['commit-tree', candidateTree, '-p', tested, '-p', base, '-m', 'Baton test candidate']).trim();
+        gitAt(tree, ['switch', '--detach', candidate]);
+      }
       const bound = runTestsBound();
       prepareCandidateTests(ctx.workdir, tree, sha, script, branch);
-      const report = rerun && join(dir, 'tests.xml');
+      const report = gate.timeout ? join(dir, 'tests.xml') : undefined;
       if (report) rmSync(report, { force: true });
       verdict = verdictOf(tree, script, bound, {
         [GATE_REPORT]: join(dir, 'candidate.json'), [GATE_FILES]: '', BATON_TEST_REPORT: report || '',
       });
-      if (rerun && report && verdict.tests === 'red' && verdict.reported) {
-        const fits = (ms: number) => !ctx.abortSignal?.aborted && performance.now() + ms < rerun.ceiling
-          && (ctx.deadlineAt == null || new Date().getTime() + ms < ctx.deadlineAt);
+      if (gate.timeout && report && verdict.tests === 'red' && verdict.reported) {
         let files: string[] | undefined;
         const passed: HostFlaky['files'] = [];
         for (let i = 0; fits(bound.ms) && (!files || i < files.length); i++) {
@@ -1187,7 +1201,7 @@ async function checkCandidate(ctx: LegCtx, selected: NonNullable<Awaited<ReturnT
           const isolated = join(dir, `rerun-${i}`);
           try {
             git('worktree', 'add', '-q', '--detach', isolated, candidate);
-            files ??= timeoutFiles(report, isolated, rerun.timeout, tree);
+            files ??= timeoutFiles(report, isolated, gate.timeout, tree);
             const file = files[i];
             if (!file || !fits(bound.ms * (lockfileChanged(ctx.workdir, isolated, sha) ? 2 : 1))) break;
             prepareCandidateTests(ctx.workdir, isolated, sha, script, branch);
@@ -1208,30 +1222,51 @@ async function checkCandidate(ctx: LegCtx, selected: NonNullable<Awaited<ReturnT
         }
       }
       const failures = verdict.tests === 'red' ? verdict.failures : undefined;
-      if (failures && selected.headChecks) {
+      if (failures && selected.headChecks && fits(bound.ms)) {
         try {
           // A repository without a default gate must never acquire a wait it cannot lift.
           if ((await selected.headChecks(base)).length) {
-            git('worktree', 'add', '-q', '--detach', baseline, base);
-            prepareCandidateTests(ctx.workdir, baseline, sha, script, 'default branch');
-            const compared = verdictOf(baseline, script, bound, {
+            const compared = checkGateBase(ctx.workdir, join(dir, 'comparison'), base, sha, script, bound, fits, {
               BATON_TEST_REPORT: '',
-              [GATE_REPORT]: join(dir, 'base.json'), [GATE_FILES]: JSON.stringify(failingFiles(failures)),
+              [GATE_REPORT]: join(dir, 'comparison.json'), [GATE_FILES]: JSON.stringify(failingFiles(failures)),
             });
-            if (compared.tests === 'red' && compared.failures && sharedFailures(failures, compared.failures)) {
+            if (compared?.tests === 'red' && compared.failures && sharedFailures(failures, compared.failures)) {
               const names = failures.map(({ name, file }) => file ? `${file}: ${name}` : name).join('; ');
               shared = { names: names.slice(0, 800), tail: compared.tail };
             }
           }
         } catch { /* Missing checks or an inconclusive comparison keeps the original red. */ }
       }
+      if (base !== tested) {
+        // A filtered reproduction can steer routing, but cannot establish the full base verdict.
+        const probe = checkGateBase(ctx.workdir, join(dir, 'base'), base, sha, script, bound, fits, {
+          [GATE_REPORT]: join(dir, 'base.json'), [GATE_FILES]: '', BATON_TEST_REPORT: report ? join(dir, 'base.xml') : '',
+        });
+        const baseResult = probe && (probe.tests === 'green' || probe.reported) ? probe.tests : undefined;
+        gateTest = { candidate, base, head: tested, script, result: verdict.tests, ...(baseResult ? { base_result: baseResult } : {}) };
+      }
     }
   } finally {
     try { git('worktree', 'remove', '--force', tree); } catch { /* never added */ }
-    if (existsSync(baseline)) try { git('worktree', 'remove', '--force', baseline); } catch { /* never added */ }
     rmSync(dir, { recursive: true, force: true });
   }
-  return { base, tested, verdict, candidateTree, shared };
+  return { base, tested, verdict, candidateTree, shared, gateTest };
+}
+
+function checkGateBase(home: string, tree: string, base: string, sha: string, script: string, bound: TestsBound,
+  fits: (ms: number) => boolean, env: Record<string, string>): TestsVerdict | undefined {
+  if (!fits(bound.ms)) return;
+  try {
+    gitAt(home, ['worktree', 'add', '-q', '--detach', tree, base]);
+    if (!fits(bound.ms * (lockfileChanged(home, tree, sha) ? 2 : 1))) return;
+    prepareCandidateTests(home, tree, sha, script, 'the default branch');
+    if (!fits(bound.ms)) return;
+    return verdictOf(tree, script, bound, env);
+  } catch (e) {
+    process.stderr.write(`baton: no default branch test verdict for ${base}: ${String(e)}\n`);
+  } finally {
+    try { gitAt(home, ['worktree', 'remove', '--force', tree]); } catch { /* never added */ }
+  }
 }
 
 function prepareCandidateTests(home: string, tree: string, snapshot: string, script: string, branch: string) {

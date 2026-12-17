@@ -10,6 +10,7 @@ import { call as hostCall } from '#host';
 import { gitText } from '../../src/defaults/git.mjs';
 import { CREATE_PR_COURSE, stationsPr } from '../../src/defaults/course-pr';
 import { BUILT_INS } from '../../src/defaults/courses';
+import { GATE_TEST, GATE_TEST_SCHEMA } from '../../src/defaults/gate-test';
 import { standardSourceFiles, writeStandardSources, writeStub } from '../../src/defaults/stubs';
 import { commitsOf, type RecordedLeg } from '../../src/defaults/pr-markers';
 import { DECISION_TYPE_NAME, questionHeadSet } from '../../src/core/decisionTypes';
@@ -145,7 +146,10 @@ async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false, t
     const courseFile = join(home, coursePath, 'course.json');
     const course = JSON.parse(readFileSync(courseFile, 'utf8'));
     // Baton's own course makes one review pass; the shipped default makes two (S-BTN-370).
-    if (refresh) course.legs.review.passes = { count: 2, on: 'first-run' };
+    if (refresh) {
+      course.legs.review.passes = { count: 2, on: 'first-run' };
+      course.legs['run-tests'].outputs[GATE_TEST] = CREATE_PR_COURSE.legs['run-tests'].outputs[GATE_TEST];
+    }
     if (reviewLimit != null) course.legs.review.max_runs = reviewLimit;
     // S-BTN-382's opt-out fixture must remove the course default, not just omit the arena override.
     if (timeoutReruns === false) delete course.test_rerun;
@@ -989,6 +993,45 @@ describe('S-BTN-380: a fix retests a candidate that moved since its red, against
   });
 });
 
+describe('S-BTN-440: candidate-bound gate evidence', () => {
+  it.each([['red', 'green'], ['red', 'red'], ['green', 'red']] as const)(
+    'keeps the exact run when the candidate is %s and the base is %s', async (result, baseResult) => {
+      await setup(true, undefined, false, false);
+      const observed = join(dir, 'tested-commits');
+      const base = pushFiles('main', {
+        'package.json': '{"scripts":{"test":"node suite.cjs"}}',
+        'suite.cjs': `
+          const { appendFileSync, existsSync } = require('node:fs');
+          const { execFileSync } = require('node:child_process');
+          appendFileSync(${JSON.stringify(observed)}, execFileSync('git', ['show', '-s', '--format=%H %P', 'HEAD']));
+          process.exit(existsSync('change.txt') ? ${Number(result === 'red')} : ${Number(baseResult === 'red')});
+        `,
+      });
+      const head = gitText(remote, 'rev-parse', branch);
+      await sync();
+      expect((await run('implement')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
+      await sync();
+      const runResult = await run('run-tests');
+      expect(runResult.outcome, runResult.log.join('\n')).toMatchObject({ end_reason: 'suspended:pr-open' });
+      const [candidateLine, baseLine] = readFileSync(observed, 'utf8').trimEnd().split('\n');
+      const [candidate, ...parents] = candidateLine.split(' ');
+      expect(parents).toEqual([head, base]);
+      expect(baseLine.split(' ')[0]).toBe(base);
+      const evidence = () => rows<{ value_json: string; source: string; schema: string }>(
+        'SELECT value_json, source, schema FROM leg_outputs WHERE ticket_id = ? AND name = ?', ticket, GATE_TEST);
+      const original = await evidence();
+      expect(original).toHaveLength(1);
+      expect(original[0]).toMatchObject({ source: 'holder', schema: GATE_TEST_SCHEMA });
+      expect(JSON.parse(original[0].value_json)).toEqual({ candidate, base, head, script: 'test', result, base_result: baseResult });
+
+      pushFiles('main', { 'suite.cjs': 'process.exit(0)' });
+      pushFiles(branch, { 'change.txt': 'A different head' });
+      readPrHead();
+      await sync();
+      expect(await evidence()).toEqual(original);
+    });
+});
+
 describe('S-BTN-382: the host-flaky test gate', () => {
   // Run under Baton's own run-tests gate, this suite inherits the gate's BATON_TEST_REPORT; the stub
   // sets a child's report path only when it has one, so clear the outer one and let each test set its own.
@@ -1008,7 +1051,8 @@ describe('S-BTN-382: the host-flaky test gate', () => {
         const { appendFileSync, readFileSync, writeFileSync, existsSync } = require('node:fs');
         const args = process.argv.slice(2);
         const path = process.env.BATON_TEST_REPORT;
-        appendFileSync(${JSON.stringify(join(dir, 'suite-calls'))}, JSON.stringify({ args, fresh: path ? !existsSync(path) : null }) + '\\n');
+        const commit = ${ref === 'main'} ? require('node:child_process').execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim() : undefined;
+        appendFileSync(${JSON.stringify(join(dir, 'suite-calls'))}, JSON.stringify({ args, fresh: path ? !existsSync(path) : null, commit }) + '\\n');
         if (args.length) {
           if (${mode === 'mutate-rerun'} && args[0] === './case-0.test.js') writeFileSync('case-1.test.js', '0');
           process.exit(${mode === 'rerun-red' ? '1' : 'Number(readFileSync(args[0], "utf8"))'});
@@ -1070,7 +1114,8 @@ describe('S-BTN-382: the host-flaky test gate', () => {
     const result = await stub('run-tests', 'pr-open', false, undefined, 'main',
       mode === 'deadline' ? { deadline_at: Date.now() + 60_000 } : {});
     expect(result).toMatchObject({ tests: 'red', next: 'fix' });
-    expect(result.outputs).toBeUndefined();
+    expect(result.outputs).toEqual([{ name: GATE_TEST, schema: GATE_TEST_SCHEMA, value: expect.objectContaining({ result: 'red' }) }]);
+    expect(result.outputs[0].value.base_result).toBe(mode === 'deadline' ? undefined : 'green');
     expect(invocations()).toHaveLength(calls);
     expect(invocations()[0]).toEqual({ args: [], fresh: optIn ? true : null });
   });
@@ -1086,6 +1131,7 @@ describe('S-BTN-382: the host-flaky test gate', () => {
       await sync();
     });
     suite('timeout', 'main');
+    const base = gitText(remote, 'rev-parse', 'main');
     await sync();
     const gate = await run('run-tests');
     expect(gate.outcome, gate.log.join('\n')).toMatchObject({ end_reason: 'suspended:reviewed' });
@@ -1094,7 +1140,14 @@ describe('S-BTN-382: the host-flaky test gate', () => {
     await confirmEvidence(forge!.pr.head.sha);
     expect(await station()).toEqual({ station: 'reviewed', next_leg: 'fix' });
     expect(forge!.merge.attempts).toBe(0);
-    expect(invocations()).toEqual([{ args: [], fresh: null }]);
+    const evidence = await rows<{ value_json: string }>(
+      'SELECT value_json FROM leg_outputs WHERE ticket_id = ? AND name = ?', ticket, GATE_TEST);
+    const tested = evidence.map(({ value_json }) => JSON.parse(value_json)).find((value) => value.base === base);
+    expect(tested).toMatchObject({ base, result: 'red', base_result: 'red' });
+    expect(invocations()).toEqual([
+      { args: [], fresh: null, commit: tested.candidate },
+      { args: [], fresh: null, commit: base },
+    ]);
   });
 });
 
@@ -1416,9 +1469,17 @@ if (failures.length) {
     if (!preMerge) await sync();
     const rest = preMerge ? 'reviewed' : 'pr-open';
     expect(await station()).toEqual({ station: rest, next_leg: 'run-tests' });
+    const readEvidence = () => rows<{ value_json: string }>(
+      'SELECT value_json FROM leg_outputs WHERE ticket_id = ? AND name = ?', ticket, GATE_TEST);
+    const before = await readEvidence();
     const result = await run('run-tests');
     expect(result.outcome, result.log.join('\n')).toMatchObject({ end_reason: `suspended:${rest}` });
     expect(await end()).toMatchObject({ end_detail: expect.stringContaining(`${base}: test.cjs: broken`) });
+    const evidence = await readEvidence();
+    expect(evidence).toHaveLength(before.length + 1);
+    expect(evidence).toEqual(expect.arrayContaining(before));
+    expect(evidence.map(({ value_json }) => JSON.parse(value_json))).toContainEqual(
+      expect.objectContaining({ base, result: 'red', base_result: 'red' }));
     const marker = gitText(remote, 'show', '-s', '--format=%B', branch);
     expect(marker).toContain(`Reproduced at default ${base}`);
     expect(marker).toContain('Baton-Default-Red: yes');

@@ -11,9 +11,10 @@ import { legProtocolIds } from './protocol-needs';
 import type { CloseCtx } from './pr-close';
 import type { ClaimAnswer, PostedDecisionAnswer } from '../shared/runner-wire';
 import type { HostFlaky } from './host-flaky';
+import { GATE_TEST, GATE_TEST_SCHEMA } from './gate-test';
 
 
-type StdOutput = typeof REVIEW_QUESTION_SCHEMA | typeof TICKET_DEPENDENCY_SCHEMA | typeof FIX_START_SCHEMA | typeof HOST_FLAKY_SCHEMA | typeof HEAD_QUESTION_SCHEMA | typeof OWNER_QUESTION_SCHEMA;
+type StdOutput = typeof REVIEW_QUESTION_SCHEMA | typeof TICKET_DEPENDENCY_SCHEMA | typeof FIX_START_SCHEMA | typeof HOST_FLAKY_SCHEMA | typeof HEAD_QUESTION_SCHEMA | typeof OWNER_QUESTION_SCHEMA | typeof GATE_TEST_SCHEMA;
 export const matchesReviewQuestion = (output: Output): boolean => output.schema === REVIEW_QUESTION_SCHEMA;
 
 // The entry point receives the whole wire context (also handed off unchanged to overrides).
@@ -83,6 +84,7 @@ export const questionOutput = (value: unknown) => protocolOutput('create-pr/revi
 export const dependencyOutput = (value: unknown) => protocolOutput('create-pr/implement', TICKET_DEPENDENCY_SCHEMA, DEPENDENCY_OUTPUT, value);
 export const fixStartOutput = (name: string, value: unknown) => protocolOutput('create-pr/fix', FIX_START_SCHEMA, name, value);
 export const hostFlakyOutput = (value: HostFlaky) => protocolOutput('create-pr/run-tests', HOST_FLAKY_SCHEMA, 'host-flaky', value);
+export const gateTestOutput = (value: unknown) => protocolOutput('create-pr/run-tests', GATE_TEST_SCHEMA, GATE_TEST, value);
 
 export const ownerQuestionOutput = (leg: string, name: string, question: string) => protocolOutput(leg, OWNER_QUESTION_SCHEMA, name, { question });
 export const gateQuestionOutput = (leg: string, value: unknown) => protocolOutput(leg, HEAD_QUESTION_SCHEMA, 'gate-question', value);

@@ -1,6 +1,7 @@
 // Types for std.mjs (R-BTN-110).
 export const STD: Readonly<Record<string, Record<string, unknown>>>;
 export function stdSchema(id: string): Record<string, unknown> | null;
+export function holderOnlyStdOutput(id: string): boolean;
 
 export declare const TICKET_DEPENDENCY_SCHEMA: 'std:ticket-dependency@1';
 export declare const DECISION_TYPE_NAME: 'std:decision@1';

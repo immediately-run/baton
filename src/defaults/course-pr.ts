@@ -16,6 +16,7 @@ import { blockingCount, FIX_START, FIX_START_SCHEMA, fixQuestionDecision, record
 import { DEPENDENCY_OUTPUT, HEAD_QUESTION_SCHEMA, OWNER_QUESTION_SCHEMA, REVIEW_QUESTION_SCHEMA, TICKET_DEPENDENCY_SCHEMA } from '../core/decisionTypes';
 import type { ReviewQuestion } from '../core/validate';
 import { HOST_FLAKY_SCHEMA } from './host-flaky';
+import { GATE_TEST_SCHEMA } from './gate-test';
 
 /** One PR as the fact adapter records it (R-BTN-96): GitHub's shape, GitLab's and Gitea's
  * mapped to the same fields. */
@@ -142,6 +143,7 @@ export const CREATE_PR_COURSE = /* @__PURE__ */ withProtocolNeeds('create-pr', {
       'gate-question': { schema: HEAD_QUESTION_SCHEMA, required: false },
       'gate-unavailable': { schema: OWNER_QUESTION_SCHEMA, required: false },
       'host-flaky': { schema: HOST_FLAKY_SCHEMA, required: false },
+      'gate-test': { schema: GATE_TEST_SCHEMA, required: false },
     }, autonomous: true, label: 'Run the deterministic tests' },
     // B-419: review can leave `reviewed` when no fix is needed. A granted round with open
     // findings goes through fix first; the answer itself grants its one review.
