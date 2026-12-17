@@ -1,5 +1,6 @@
 // B-444 / S-BTN-172: filing advice is local to one ticket and never a finding.
 import { splitFrontmatter } from '../shared/ticketPr.mjs';
+import { parseSource } from './course-source';
 import { esc, ruleIds } from './tickets-rules';
 
 /** Body lines with fenced examples replaced by blank boundaries. */
@@ -21,10 +22,11 @@ const BUILD = 'What to build';
 const EXIT = 'Exit criteria';
 const AFTER_LANDING = 'After it lands';
 const SECTION_TITLE = /^(What to build|Exit criteria|Plan)(?:\s+\(.+\)|,\s+.+)?$/;
+const HEADING = /^ {0,3}(#{1,6})\s+(.+?)(?:\s+#+)?\s*$/;
+const ITEM = /^([ \t]*)(\d+[.)]|[-+*])\s+(.*)$/;
+const ANSWER = /^\*\*Not needed:\*\*\s+(.+?)\s+—\s+(\S.*)$/;
 const NUMBERED = /\d+[.)]/;
 const COURSE_CHANGE_CUE = /(?<![\w./-])(?:\.{1,2}\/)*\.baton\/|\b(?:course|source)\s+pins?\b|\bcourses\[\]\.source\b/i;
-// R-BTN-134's pinned source form, matched as a prose cue without reading a course.
-const PINNED_SOURCE_CUE = /(?<![\w./-])github\/[\w.-]+\/[\w.-]+\/[0-9a-f]{40}\/[a-z][a-z0-9-]{0,39}(?![\w/-])/;
 const paragraphs = (lines: string[]): string[] => lines.join('\n').split(/\n(?:[ \t]*\n)+/);
 // Prefer the more specific, existing filing cues over the configurable phrases.
 const OUTSIDE_CUES = [
@@ -33,6 +35,46 @@ const OUTSIDE_CUES = [
   /\b(?:real|live|production)\s+(?:(?:github actions|oidc|ssh|api|forge)\s+)*(?:credentials?|tokens?|keys?|secrets?)\b/i,
 ];
 const OWNER_ONLY_PHRASES = ['on production', 'the owner rules', 'the owner records', 'the owner runs', 'the owner confirms', 'live'];
+
+function hasCourseChangeCue(prose: string): boolean {
+  if (COURSE_CHANGE_CUE.test(prose)) return true;
+  // Parse the entire source token (minus sentence punctuation): a branch may contain slashes and dots.
+  for (const [source] of prose.matchAll(/(?<![\w./-])github\/[\w./-]+/g)) {
+    try {
+      if (parseSource(source.replace(/\.+$/, '')).pinned) return true;
+    } catch { /* Not an R-BTN-134 source. */ }
+  }
+  return false;
+}
+
+function rolloutDetails(text: string): { changesCourse: boolean; hasAfterLanding: boolean } {
+  const prose = [...ticketProse(text)].join('\n').replace(/<!--[^]*?-->|\{\/\*[^]*?\*\/\}/g, (comment) => comment.replace(/[^\n]/g, ''));
+  const plan: string[] = [];
+  let planLevel: number | undefined;
+  let afterLandingLevel: number | undefined;
+  let hasAfterLanding = false;
+  for (const line of prose.split('\n')) {
+    if (ANSWER.test(line)) { plan.push(''); continue; }
+    const heading = HEADING.exec(line);
+    if (heading) {
+      const [, marks, title] = heading;
+      const level = marks.length;
+      plan.push('');
+      if (afterLandingLevel !== undefined && level <= afterLandingLevel) afterLandingLevel = undefined;
+      if (title === AFTER_LANDING) afterLandingLevel = level;
+      if (planLevel !== undefined && level <= planLevel) planLevel = undefined;
+      // Keep the outermost plan/criteria section active across its nested siblings.
+      if (planLevel !== undefined) plan.push(title, '');
+      else if (SECTION_TITLE.test(title)) planLevel = level;
+      continue;
+    }
+    if (afterLandingLevel !== undefined && line.trim()) hasAfterLanding = true;
+    if (planLevel === undefined) continue;
+    const item = ITEM.exec(line);
+    plan.push(item ? `\n\n${item[3]}` : line);
+  }
+  return { changesCourse: paragraphs(plan).some(hasCourseChangeCue), hasAfterLanding };
+}
 
 export function filingWarnings(text: string, hasNeeds: boolean, opts: {
   ownerOnlyPhrases?: readonly string[];
@@ -44,27 +86,20 @@ export function filingWarnings(text: string, hasNeeds: boolean, opts: {
   const citations: string[] = [];
   const criteria: string[] = [];
   const plan: string[] = [];
-  const rolloutProse: string[] = [];
   let buildItems = 0;
   let exitItems = 0;
-  let hasAfterLanding = false;
-  let afterLandingLevel: number | undefined;
   let section: { name: string; level: number } | undefined;
   let itemIndent: number | undefined;
   for (const line of ticketProse(text)) {
-    const answer = /^\*\*Not needed:\*\*\s+(.+?)\s+—\s+(\S.*)$/.exec(line);
-    if (answer) { answers.add(answer[1]); rolloutProse.push(''); continue; }
+    const answer = ANSWER.exec(line);
+    if (answer) { answers.add(answer[1]); continue; }
     if (filing) citations.push(line);
-    const heading = /^ {0,3}(#{1,6})\s+(.+?)(?:\s+#+)?\s*$/.exec(line);
+    const heading = HEADING.exec(line);
     if (heading) {
       plan.push('');
       criteria.push('');
-      rolloutProse.push('');
       const [, marks, title] = heading;
       const level = marks.length;
-      if (afterLandingLevel !== undefined && level <= afterLandingLevel) afterLandingLevel = undefined;
-      if (title === AFTER_LANDING) afterLandingLevel = level;
-      if (section && level > section.level) rolloutProse.push(title, '');
       const name = SECTION_TITLE.exec(title)?.[1];
       if (name) {
         section = { name, level };
@@ -72,10 +107,8 @@ export function filingWarnings(text: string, hasNeeds: boolean, opts: {
       } else if (section && level <= section.level) section = undefined;
       continue;
     }
-    if (afterLandingLevel !== undefined && line.trim()) hasAfterLanding = true;
     if (!section) continue;
-    const item = /^([ \t]*)(\d+[.)]|[-+*])\s+(.*)$/.exec(line);
-    rolloutProse.push(item ? `\n\n${item[3]}` : line);
+    const item = ITEM.exec(line);
     // Nested plan markers split advice subjects, but do not change filing counts.
     const topItem = item && /^ {0,3}$/.test(item[1]) && (itemIndent === undefined || item[1].length <= itemIndent);
     if (topItem) {
@@ -105,7 +138,8 @@ export function filingWarnings(text: string, hasNeeds: boolean, opts: {
     if (exitItems > FILING_ITEM_LIMIT) warn(EXIT, `${exitItems} criteria exceed the limit of ${FILING_ITEM_LIMIT}; consider splitting the ticket`);
   }
   if (!hasNeeds) {
-    if (paragraphs(rolloutProse).some((prose) => COURSE_CHANGE_CUE.test(prose) || PINNED_SOURCE_CUE.test(prose))) {
+    const { changesCourse, hasAfterLanding } = rolloutDetails(text);
+    if (changesCourse) {
       const needs = 'declare in needs: what must be true of the runner hosts before landing';
       const rollout = `describe what changes for the running factory in an ${AFTER_LANDING} section`;
       warn('runner host needs and rollout', hasAfterLanding ? needs : `${needs}, and ${rollout}`);

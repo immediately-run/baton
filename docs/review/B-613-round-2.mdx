@@ -1,0 +1,17 @@
+---
+title: B-613 review round 2
+description: Preserve enclosing plan scope and distinguish pins and rollout descriptions from lookalikes.
+---
+
+Reviewed [Baton #946](https://github.com/immediately-run/baton/pull/946) at
+`88ee34a48e270b76b92fd8f72ddeeb35066a85d5`
+([review](https://github.com/immediately-run/baton/pull/946#pullrequestreview-6386405383),
+[changes verdict](https://github.com/immediately-run/baton/pull/946#issuecomment-7797715779)).
+
+| Finding | Disposition |
+|---|---|
+| [Nested exit criteria hid later plan headings](https://github.com/immediately-run/baton/pull/946#discussion_r4958309471) | Keep the enclosing rollout scan scope across nested sibling headings; leave filing counts and owner-only advice unchanged. |
+| [A branch source could match as a pin prefix](https://github.com/immediately-run/baton/pull/946#discussion_r4958309480) | Parse the full source token with the existing pure parser and require a pinned ref. |
+| [A placeholder comment counted as rollout prose](https://github.com/immediately-run/baton/pull/946#discussion_r4958309485) | Ignore MDX and HTML comments in the rollout scan. |
+
+S-BTN-172 reproduces all three findings through the CLI and verifies the fixes.

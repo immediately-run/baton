@@ -167,7 +167,8 @@ describe('S-BTN-172 the ticket check', () => {
   });
 
   it('recognizes pinned sources and nested headings without joining separate plan items or criteria', () => {
-    const source = 'github/immediately-run/baton/0123456789abcdef0123456789abcdef01234567/create-pr';
+    const ref = 'github/immediately-run/baton/0123456789abcdef0123456789abcdef01234567';
+    const source = `${ref}/create-pr`;
     const dir = repo({
       'tickets/A-1.md': ticket('id: A-1', `### Exit criteria\n\n- [ ] Use \`${source}\`.`),
       'tickets/A-2.md': ticket('id: A-2', '### Plan\n\n1. Move the create-pr source pin to the new commit.'),
@@ -176,24 +177,31 @@ describe('S-BTN-172 the ticket check', () => {
       'tickets/A-5.md': ticket('id: A-5', '### Exit criteria\n\n- Document how to choose a course\n- Pin the Node version in .nvmrc.'),
       'tickets/A-6.md': ticket('id: A-6', `### Why\n#### Use ${source}\n\n### Plan\n\nEdit the guide.\n\n### Status\n#### Update .baton/baton.json`),
       'tickets/A-7.md': ticket('id: A-7', '### Plan\n\n1. Follow `github/immediately-run/baton/main/create-pr`.'),
+      'tickets/A-8.md': ticket('id: A-8', '### Plan\n#### Exit criteria\n\n- The setting is documented.\n\n#### Update .baton/baton.json\n\nAdd the setting.'),
+      'tickets/A-9.md': ticket('id: A-9', `### Plan\n\nCopy \`${ref}/release.v2/create-pr\` into the guide.`),
+      'tickets/A-10.md': ticket('id: A-10', `### Plan\n\nPin to ${source}.`),
     });
     expect(check(dir)).toMatchObject({ status: 0, stderr: '', lines: [
-      ...[1, 2, 3].map((n) => expect.stringContaining(`tickets/A-${n}.md: filing warning: runner host needs and rollout:`)),
-      'baton tickets check: 7 ticket(s), ✓ no findings',
+      ...[1, 10, 2, 3, 8].map((n) => expect.stringContaining(`tickets/A-${n}.md: filing warning: runner host needs and rollout:`)),
+      'baton tickets check: 10 ticket(s), ✓ no findings',
     ] });
   });
 
-  it('still asks for rollout details when the After it lands section is empty', () => {
+  it('still asks for rollout details when the After it lands section is empty or comment-only', () => {
     const plan = '### Plan\n\nUpdate `.baton/baton.json`.\n\n### After it lands\n\n';
     const exit = '### Exit criteria\n\n- The new setting is documented.';
     const dir = repo({
       'tickets/A-1.md': ticket('id: A-1', plan + exit),
       'tickets/A-2.md': ticket('id: A-2', plan + 'Runners start using the new setting.\n\n' + exit),
+      'tickets/A-3.md': ticket('id: A-3', plan + '{/* TODO: Describe the rollout. */}\n\n' + exit),
+      'tickets/A-4.md': ticket('id: A-4', plan + '<!-- TODO:\nDescribe the rollout. -->\n\n' + exit),
     });
     expect(check(dir)).toMatchObject({ status: 0, stderr: '', lines: [
       expect.stringMatching(/^tickets\/A-1\.md: filing warning: runner host needs and rollout: .*After it lands section/),
       expect.stringMatching(/^tickets\/A-2\.md: filing warning: runner host needs and rollout: [^.]+\. To answer:/),
-      'baton tickets check: 2 ticket(s), ✓ no findings',
+      expect.stringMatching(/^tickets\/A-3\.md: filing warning: runner host needs and rollout: .*After it lands section/),
+      expect.stringMatching(/^tickets\/A-4\.md: filing warning: runner host needs and rollout: .*After it lands section/),
+      'baton tickets check: 4 ticket(s), ✓ no findings',
     ] });
   });
 
