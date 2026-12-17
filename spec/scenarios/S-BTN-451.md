@@ -1,7 +1,7 @@
 ---
 title: "S-BTN-451 stale rules from history fragments"
 description: "Ticket checks see rule amendments recorded in spec history fragments and report duplicate amendments once."
-section: "§4.2"
+section: "§4"
 order: 100
 ---
 
