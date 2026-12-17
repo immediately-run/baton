@@ -1,5 +1,6 @@
 // The runner's heartbeat cadence, lease and spool delivery (R-BTN-6, R-BTN-26).
 import { runnerProtocolCapabilities } from '../shared/protocol.mjs';
+import type { PinReply } from '../shared/runner-pins';
 import type { BeatAnswer } from '../shared/runner-wire';
 import { appendFileSync, existsSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -160,6 +161,7 @@ export class Sidecar {
   private lastChangeBeat = -Infinity;
   /** null is an explicit plain-git home; undefined is an older reply or no registration. */
   homePath: string | null | undefined;
+  pinRollout: PinReply | undefined;
 
   constructor(
     private readonly o: SidecarOptions,
@@ -477,6 +479,8 @@ export class Sidecar {
     this.sentAvailability = JSON.stringify(availability);
     this.sentWithdrawals = new Set(withdrawn.map((entry) => entry.capability));
     const { answer, sentAt } = result;
+    this.pinRollout = answer.pin_rollout && Object.hasOwn(answer.pin_rollout, this.o.repository)
+      ? answer.pin_rollout[this.o.repository] : undefined;
     this.homePath = answer.home_paths && Object.hasOwn(answer.home_paths, this.o.repository)
       ? answer.home_paths[this.o.repository] : undefined;
     // R-BTN-113 (B-234): the answer's word on each link — Baton holds a run's session link when

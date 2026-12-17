@@ -769,7 +769,7 @@ describe('the courses a runner serves (R-BTN-131, B-103)', () => {
     const g = (...a: string[]) => execFileSync('git', ['-C', root, ...a], { encoding: 'utf8' }).trim();
     const commit = g('rev-parse', 'HEAD');
     const branch = (() => { try { return g('symbolic-ref', '--short', '-q', 'HEAD'); } catch { return ''; } })();
-    expect(seen.heartbeats[0].profile).toEqual({ cli: { commit, ref: branch || commit, pinned: !branch } });
+    expect(seen.heartbeats[0].profile).toEqual({ cli: { commit, ref: branch || commit, pinned: !branch }, runner_pins: { repository: 'docs', executor: 'builtin', courses: [] } });
     // The start line names the commit, and a branch adds the owner's warning verbatim
     // (R-BTN-72); before the credential, so a refused start still says what the code is.
     expect(lines.join('\n')).toContain(`baton: cli at ${commit.slice(0, 10)}`);

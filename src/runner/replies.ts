@@ -1,5 +1,6 @@
 // Validate successful runner replies before they can renew a lease or move a claim (S-BTN-26, S-BTN-41).
 import { isDeepStrictEqual } from 'node:util';
+import { PIN_FIELDS, rolloutId } from '../shared/runner-pins';
 import type { AdvanceAnswer, BeatAnswer, ClaimAnswer } from '../shared/runner-wire';
 import { GIT_SHA, isSourceBranch } from '../core/validate';
 
@@ -55,6 +56,9 @@ const beat = shape({
   claims: optional(array(beatClaim)), claim: optional(nullable(beatClaim)), messages: array(message),
   grant: optional(shape({ capabilities: strings })), bars: Array.isArray,
   home_paths: optional((v) => record(v) && Object.values(v).every(nullable(text))),
+  pin_rollout: optional((v) => record(v) && Object.values(v).every(shape({
+    rollout: rolloutId, behind: array((key) => PIN_FIELDS.some((field) => key === field)), restarted: (x) => typeof x === 'boolean',
+  }))),
   stale_courses: array(shape({ repository: text, course: text, version: nullable(number), min_runner_version: nullable(number) })),
   server_time: number,
   reports_refused: optional(array(number)), tier_ceilings_unregistered: optional(strings), courses_retired: optional(strings),

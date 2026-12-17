@@ -57,6 +57,7 @@ here and is a policy knob (R-BTN-188), moved there by B-560.
 | `artifact_buckets` JSON | `[]` | R-BTN-82 |
 | `retry` JSON | NULL (core defaults) | R-BTN-122 |
 | `exhausted_retry_s` INTEGER | R-BTN-122 | Delay before one automatic retry |
+| `runner_target` JSON | NULL | R-BTN-72 |
 | `runner_faults` JSON | NULL (core defaults) | R-BTN-122 |
 | `required_bars` JSON `[{course, leg, except?, tag_prefix}]` | `[]` | R-BTN-67 |
 | `unblocked_trigger` JSON (the `dispatch` shape) | NULL | R-BTN-77, R-BTN-94; *goes* with dispatch (B-559) |

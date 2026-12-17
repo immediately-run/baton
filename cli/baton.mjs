@@ -93,6 +93,8 @@
 //                Use -- before one quoted TEXT argument to pass flag-shaped text literally.
 //   baton repo -i KEY resolve [REPO] retry|park [--station S] [--since ISO-UTC] [--dry-run|--yes]
 //   baton admin -i KEY repos                                         (B-90: the registry — one signed request, one JSON answer)
+//   baton owner -i KEY settings REPO --runner-target CLI,EXECUTOR,COURSE|none
+//   baton runners -i KEY [REPO]                        (pins and rollout status from the arena)
 //   baton owner -i KEY grants REPO                    (B-90: the repository's owners, grants and settings, and the bars in force)
 //   baton tickets order [REPO | --ready] [-i KEY] [--runner-state FILE]
 //   baton board -i KEY REPO [--runner-state FILE]                    (B-90: the dashboard's view of one repository — its courses, head, mode, ready tickets)
@@ -399,6 +401,10 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       body: cmd === 'expedite' ? { expedite: !flags.clear } : { hold: cmd === 'hold', ...(flags['stop-holder'] ? { stop_holder: true, confirm: true } : {}) },
       ...(flags['stop-holder'] ? { confirm: ask(`hold ${ticket} and stop its current holder?`, flags.yes) } : {}),
     };
+  }
+  if (role === 'runners') {
+    const { positional } = parseArgs(argv, ['json'], [], 1);
+    return { method: 'GET', path: `/v1/repositories/${enc(repoOrHome(positional[0], home))}/runners` };
   }
   if (role === 'runner' && (cmd === 'status' || cmd === 'wind-down')) {
     const { positional } = parseArgs(rest, ['json'], [], 1);
@@ -764,9 +770,15 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       } };
     }
     if (cmd === 'settings') {
-      const { flags, positional, groups } = parseArgs(rest, ['no-required-bars', 'require-signed-control', 'no-require-signed-control', 'api-keys', 'no-api-keys', 'yes'], ['required-bar', 'course', 'except', 'tag-prefix', 'retry', 'retry-first-s', 'retry-factor', 'retry-cap-s', 'runner-fault-tickets', 'runner-fault-window-s', 'max-failed', 'exhausted-retry-s', 'transcript-repos', 'unblocked-workflow', 'remind-after-s', 'code-repos', 'forge-ids', 'pushers'], 1);
+      const { flags, positional, groups } = parseArgs(rest, ['no-required-bars', 'require-signed-control', 'no-require-signed-control', 'api-keys', 'no-api-keys', 'yes'], ['required-bar', 'course', 'except', 'tag-prefix', 'retry', 'retry-first-s', 'retry-factor', 'retry-cap-s', 'runner-fault-tickets', 'runner-fault-window-s', 'max-failed', 'exhausted-retry-s', 'transcript-repos', 'unblocked-workflow', 'remind-after-s', 'code-repos', 'forge-ids', 'pushers', 'runner-target'], 1);
       const repository = repoOrHome(positional[0], home);
       const body = {};
+      if (flags['runner-target'] !== undefined) {
+        const value = need(flags['runner-target'], '--runner-target CLI,EXECUTOR,COURSE or none');
+        const [cli, executor, course, ...extra] = value.split(',');
+        if (value !== 'none' && (!cli || !executor || !course || extra.length)) throw new Error('--runner-target expects CLI,EXECUTOR,COURSE or none');
+        body.runner_target = value === 'none' ? null : { cli, executor, course };
+      }
       if (flags['api-keys'] && flags['no-api-keys']) throw new Error('choose --api-keys or --no-api-keys');
       if (flags['api-keys'] || flags['no-api-keys']) body.api_keys = !!flags['api-keys'];
       if (flags['no-required-bars']) {

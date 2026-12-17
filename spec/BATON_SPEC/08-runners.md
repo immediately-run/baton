@@ -189,8 +189,20 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     held, the runner compares its loaded CLI checkout commit with its branch's local tracking ref.
     If strictly behind, it logs why and takes the graceful drain path, exiting `75` instead
     of taking another claim. Without the flag it keeps claiming. Released and detached CLIs
-    have no tracking branch to check. Updating the CLI, choosing the executor pin and launching
-    another process belong to the host.
+    have no tracking branch to check. Independently of that flag, an owner may set or clear
+    the arena's `runner_target` through its settings (R-BTN-66), logged as a settings event:
+    `baton owner settings REPO --runner-target CLI,EXECUTOR,COURSE` (or `none`). The target
+    names two full commit SHAs and a `sha256:` executor digest (or `builtin`). Baton returns
+    the mismatched fields in the heartbeat reply. The runner stops asking for work, finishes
+    its held claims and pending ends, records the rollout on its host and exits `75`.
+    A restart of the same host slot that still differs from that rollout stays online without
+    taking work; Baton raises `baton.runner-pin-stuck` naming the mismatched fields. Slots are
+    scoped by instance, home checkout, arena, hostname, course selection and, when explicitly
+    named, the session. Use distinct named sessions for parallel runners in the same slot.
+    A target change starts a new rollout. With no target, claim behaviour is unchanged.
+    The Runners screen and `baton runners` show reported pins, the target and rollout state;
+    an old runner without a rollout statement is unreported, not current. Updating the CLI,
+    choosing the executor pin and launching another process still belong to the host.
   - **Course directory** (R-BTN-69, R-BTN-134):
 
     ```
@@ -269,8 +281,12 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     holding the sync key (R-BTN-93), never on a runner host; its runners may answer the want as
     well.
   - **The CLI says what it is.** Every heartbeat's `profile` carries `cli: {commit, ref,
-    pinned}`, the runner's own statement of its CLI checkout, reported and never gated on. A
-    runner started from a branch tip logs a warning.
+    pinned}`, the runner's own statement of its CLI checkout. `profile.runner_pins` names
+    the arena, the verified executor digest (or `builtin`), and the distinct loaded course
+    commits, using each source commit when a course comes from a pinned source. A runner
+    following course branches reports no pinned course commits. All served courses must match
+    the target course commit. The profile only drives the runner's own restart advice; it
+    never authorizes a claim. A runner started from a branch tip logs a warning.
   - **Bounded git, and signals.** Every git call the runner makes is bounded and
     non-interactive, so a stalled remote fails the leg within the bound and never holds a claim.
     SIGTERM, like the `wind-down` message, drains: the legs in flight complete, their claims end

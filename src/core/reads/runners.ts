@@ -14,6 +14,7 @@
 // B-184): a runner's `executor`, a run's `executor_digest`, `environment` and `instance`. The
 // answer says so in `not_built` instead of inventing them. A run's `log_dir` is the column as
 // stored (`claim_legs.leg_log_dir`), which nothing writes yet (B-23).
+import { behindTarget, reportedPins, type RunnerRollout, type RunnerTarget } from '../../shared/runner-pins';
 import { isLive } from '../runnerLiveness';
 import { runnerLatest } from '../runnerLatest';
 import { BatonError } from '../http';
@@ -66,6 +67,7 @@ export type RunnerRow = {
   hostname: string;
   session_name: string;
   alive: boolean;
+  rollout: RunnerRollout;
   last_seen_at: number;
   last_activity_at: number | null;
   reaped_at: number | null;
@@ -94,6 +96,7 @@ export type RunnerRow = {
 type Raw = {
   id: number; hostname: string; session_name: string; harness: string; kind: string; isolation: string; lease_timeout_ms: number;
   last_seen_at: number; last_activity_at: number | null; reaped_at: number | null; profile_json: string | null;
+  runner_target: string | null;
   credential_kind: string; created_by: string | null; granted: string | null;
 };
 
@@ -118,6 +121,7 @@ function rawRows(cx: ReadCtx, repo: string, only: number | null): Raw[] {
   return cx.sql<Raw>(
     `SELECT w.id, w.hostname, w.session_name, w.harness, w.kind, w.isolation, w.lease_timeout_ms,
             w.last_seen_at, w.last_activity_at, w.reaped_at, w.profile_json,
+            (SELECT runner_target FROM repositories WHERE id = ?) AS runner_target,
             k.kind AS credential_kind, k.created_by, g.capabilities AS granted
      FROM runners w JOIN credentials k ON k.id = w.credential_id
      LEFT JOIN runner_grants g ON g.credential_id = w.credential_id AND g.repository_id = ? AND g.revoked_at IS NULL
@@ -125,7 +129,7 @@ function rawRows(cx: ReadCtx, repo: string, only: number | null): Raw[] {
        AND (g.credential_id IS NOT NULL
          OR ((k.created_by IS NULL OR (k.created_by NOT LIKE 'owner:%' AND k.created_by NOT LIKE 'admin:%'))
            AND EXISTS (SELECT 1 FROM runner_courses f WHERE f.runner_id = w.id AND f.repository_id = ?)))
-     ORDER BY w.hostname, w.session_name, w.id`, repo, only, only, repo);
+     ORDER BY w.hostname, w.session_name, w.id`, repo, repo, only, only, repo);
 }
 
 /** A dashboard reader may inspect only a live runner visible in this repository. */
@@ -236,10 +240,20 @@ export function runnerRows(cx: ReadCtx, repo: string, sessionLink: SessionLinkVi
     });
     const t = transcript.get(w.id);
     const report = reports.get(w.id);
-    profiles.set(w.id, parsed<unknown>(w.profile_json, null));
+    const profile = parsed<unknown>(w.profile_json, null);
+    profiles.set(w.id, profile);
+    const pins = reportedPins(profile, repo);
+    const { cli, executor, courses: commits, supported, restarted } = pins;
+    const target = parsed<RunnerTarget | null>(w.runner_target, null);
+    const alive = isLive(w, now);
+    const status: RunnerRollout['status'] = !alive ? 'gone' : !target ? 'no target' : !supported ? 'unreported'
+      : !behindTarget(pins, target).length ? 'current'
+      : restarted === target.rollout ? 'stuck' : 'draining';
     return {
       runner_id: w.id, hostname: w.hostname, session_name: w.session_name,
-      alive: isLive(w, now),
+      alive,
+      rollout: { status, pins: { cli, executor, courses: commits },
+        target: target ? { cli: target.cli, executor: target.executor, course: target.course } : null },
       last_seen_at: w.last_seen_at, last_activity_at: w.last_activity_at, reaped_at: w.reaped_at,
       harness: w.harness, kind: w.kind, isolation: w.isolation,
       capabilities: (capabilities.get(w.id) ?? []).map(({ capability, declared }) => ({ capability, declared })),
