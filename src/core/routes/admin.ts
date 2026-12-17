@@ -7,8 +7,9 @@ import { stateView } from '../views';
 import { pathSegment } from './kit';
 import { authenticated, type PersonPrincipal } from './principal';
 import { purgeRetiredRepository } from '../repositoryPurge';
+import { RunnerCredentialCutover } from '../runnerCredentialCutover';
 
-type AdminCore = Parameters<typeof stateView>[0] & Pick<BatonCore, 'ownerState' | 'store' | 'admin' | 'config'>;
+type AdminCore = Parameters<typeof stateView>[0] & Pick<BatonCore, 'ownerState' | 'store' | 'admin' | 'config' | 'conditions' | 'runners'>;
 
 export async function purgeRoute(core: BatonCore, req: Request): Promise<Response> {
   const admins = await core.admin.adminFingerprints();
@@ -36,6 +37,16 @@ export async function adminRoute(core: AdminCore, req: Request, url: URL, princi
   const seg = pathSegment;
   if (!administrator) throw new BatonError('forbidden', 'an administrator’s key is required (R-BTN-57)');
   const actor = `admin:${fp}`;
+  if (m === 'GET' && p === '/v1/admin/runner-credential-cutover') {
+    core.runners.refreshLegacyCredentials();
+    return json(new RunnerCredentialCutover(core.store, () => core.now(), core.conditions).inventory());
+  }
+  if (m === 'POST' && p === '/v1/admin/runner-credential-cutover') {
+    const b = await body();
+    const inUse = await core.admin.registrationKeyInUse();
+    core.runners.refreshLegacyCredentials();
+    return json(new RunnerCredentialCutover(core.store, () => core.now(), core.conditions).apply(actor, b, inUse));
+  }
   // `GET /v1/admin/repositories` and `GET /v1/admin/capacities` are reads of
   // src/core/reads/tenant.ts (B-202), answered before this route is reached.
   // B-118, B-216 (R-BTN-57, R-BTN-179): the state in one request for a terminal —

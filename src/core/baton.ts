@@ -13,6 +13,7 @@ import { Stations } from './stations';
 import { Questions } from './questions';
 import { OutsideWork, EVIDENCE_TYPE } from './outsideWork';
 import { Conditions } from './conditions';
+import { RunnerCredentialCutover } from './runnerCredentialCutover';
 import { Waits } from './waits';
 import { RunnerFaults } from './runnerFaults';
 import { QueueHealth } from './queueHealth';
@@ -220,7 +221,8 @@ export class BatonCore {
       dependencyVisibilityChanged: () => this.blocks.refreshPrerequisiteVisibility(), barsChanged: (repo) => this.noProgress.settleRepository(repo),
       attestationsChanged: (repo) => this.blocks.refreshAttestations(repo),
       policies: this.policies, humanBreakGlass: () => this.humanBreakGlass(), reapForRetire: (repository, actor) => this.claims.retireReaps(repository, actor),
-      conditionsForRetire: (repository) => this.conditions.retired(repository) });
+      conditionsForRetire: (repository) => this.conditions.retired(repository),
+      reviewMigratedGrant: (actor, repo, fingerprint) => { new RunnerCredentialCutover(store, () => this.now(), this.conditions).review(actor, repo, fingerprint); } });
     this.stations = new Stations({ store, now: () => this.now(), requiredBars: (repo) => this.admin.requiredBars(repo) });
     // R-BTN-116: a person leg's question and answer. Its arrival moves the ticket as a claim's
     // does — the queues' membership follows (R-BTN-79), the blocks are re-evaluated (R-BTN-75),

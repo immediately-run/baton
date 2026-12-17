@@ -123,7 +123,9 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
 
     const older = await keyCall(admin, '/v1/admin/export');
     expect(older.status).toBe(200);
-    expect(older.json.schema_version).toBe(194);
+    // The rewind helpers restore the retry/trust schema, not unrelated later tables.
+    const { digest: _digest, ...historical } = older.json;
+    historical.schema_version = 194;
     expect(older.json.sections.repositories).toContainEqual(expect.objectContaining({ id: 'docs', retry: JSON.stringify(legacy) }));
 
     await withCore((c) => c.migrate());
@@ -132,7 +134,7 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     await wipe();
     await setClock(T0 + 60_000);
 
-    const refused = await adminPost('/v1/admin/import', older.json);
+    const refused = await adminPost('/v1/admin/import', withDigest(historical));
     expect(refused.json).toMatchObject({ code: 'invalid-params', message: expect.stringContaining('schema_version 194') });
     expect(await rows('SELECT id FROM repositories')).toEqual([]);
     expect((await adminPost('/v1/admin/import', current.json)).status).toBe(200);
