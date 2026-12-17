@@ -43,6 +43,13 @@ remains the development path — the repository commands (`tickets`, `repo`, `te
 `baton run --lock` (R-BTN-178) and its tests (`npm test`) need util-linux
 `flock` on `PATH`; macOS has none — `brew install flock` gives one with the same flags.
 
+### Rolling out protocol changes
+
+Upgrade Baton first, then runners, then publish the legs that need the new protocol. If a
+leg arrives before its runners, capability matching makes the work wait rather than fail on
+an incompatible runner. Run `npm run check:skew` before rollout: it compares with the same
+earlier local commit as S-BTN-451 and warns about new runner needs without contacting the fleet.
+
 ## Layout
 
 | Path | What |
