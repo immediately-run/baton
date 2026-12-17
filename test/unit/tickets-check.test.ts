@@ -717,6 +717,22 @@ describe('checkTickets: the stale-rule report (2026-11-03)', () => {
     expect(out[0]).toContain('R-BTN-163 (2026-12-13)');
   });
 
+  it('S-BTN-451: B-567 flags tickets citing the override rule as well as the shared routes rule', async () => {
+    const dir = datedRepo('2026-12-01', {
+      'spec/history/B-567.md': readFileSync(new URL('../../spec/history/B-567.md', import.meta.url), 'utf8'),
+      'tickets/A-1.md': ticket('id: A-1', 'Cites R-BTN-12.\n'),
+      'tickets/A-2.md': ticket('id: A-2', 'Cites R-BTN-129.\n'),
+    });
+    const out: string[] = [];
+    expect(await checkTicketsMain(['--repo', dir], { log: (l) => out.push(l) })).toBe(0);
+    expect(out).toEqual([
+      'tickets/A-1.md: cites rules amended since it answered for them (filed 2026-12-01): R-BTN-12 (2026-12-10)',
+      'tickets/A-2.md: cites rules amended since it answered for them (filed 2026-12-01): R-BTN-129 (2026-12-10)',
+      'baton tickets check: 2 live ticket(s) cite rules amended since they answered for them (reported, not a finding)',
+      'baton tickets check: 2 ticket(s), ✓ no findings',
+    ]);
+  });
+
   it('S-BTN-451: a regular file at the fragment-folder path does not hide canonical amendments', async () => {
     const dir = datedRepo('2026-10-29', {
       'spec/BATON_SPEC_HISTORY.md': HISTORY,
