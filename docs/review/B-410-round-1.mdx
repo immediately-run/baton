@@ -1,0 +1,13 @@
+---
+title: B-410 review round 1
+description: Findings and disposition for the first review of legacy runner credential cutover.
+---
+
+[Round 1 review](https://github.com/immediately-run/baton/pull/957#pullrequestreview-6385314464) on
+`ae20f68c87351a9214f6ee881eb0d7a3d44c6afc`: changes requested.
+
+| Finding | Disposition |
+| --- | --- |
+| [Freeze strands a mixed-arena bearer](https://github.com/immediately-run/baton/pull/957#discussion_r4957418286) | Fixed: the heartbeat retains allowed courses and renews the live allowed claim, without retaining denied courses. S-BTN-450 verifies the claim survives its original lease deadline. |
+| [Finish omits known arenas outside the grant plan](https://github.com/immediately-run/baton/pull/957#discussion_r4957418289) | Fixed: retirement-only arenas are tracked separately and require explicit retirement. S-BTN-450 verifies an out-of-window arena blocks finish without obtaining a grant. |
+| [An instance move loses pending review notices](https://github.com/immediately-run/baton/pull/957#discussion_r4957418291) | Fixed: import rebuilds open review notices from restored grants and review markers. S-BTN-50 verifies outstanding and completed reviews through export and import. |
