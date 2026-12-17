@@ -18,8 +18,8 @@
 //     own (and then no components map of its own);
 //   - has no `import`/`export` and no `{expression}` other than a `{/* comment */}`;
 //   - links ([text](path), [[path]] and [[label|path]]) only to files that exist, relative to the page.
-// Dibber validates ticket frontmatter and relationships. This check also enforces Baton's
-// archive layout until the ticket store stops moving done tickets (R-BTN-74).
+// Dibber validates ticket frontmatter and relationships. This check also requires tickets
+// in the legacy archive to be done; tickets outside it can close in place (S-BTN-189).
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { join, relative, dirname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -105,7 +105,6 @@ async function checkBundle(root) {
     const archived = rel.length === 2 && rel[0] === 'archive';
     if (ticketsBundle && (live || archived) && typeof meta.id === 'string' && !meta.page && typeof meta.status === 'string') {
       if (archived && meta.status !== 'done') fail(file, `an archived ticket is done, not ${meta.status}`);
-      if (live && meta.status === 'done') fail(file, 'a done ticket belongs in archive/');
       tickets++;
     }
 
