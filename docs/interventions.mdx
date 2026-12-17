@@ -6907,3 +6907,10 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-613 (2023), B-622 (2027), B-493 (2030), B-624 (2032) and B-531 (2038) were held `non-retryable:blocked` between 10:55Z and 17:11Z: their fixes found the red of run-tests did not reproduce (load).
 - **Resolution:** main moved to f8fc65d4b (#948, B-484, 16:42Z) and c7104e2c3 (#951, B-604, 17:29Z), so `retry` on all five. #948 adds migration 0212 (repository roster source and attestations); bering kept claiming after it.
 - **Autonomous handling:** retries under the standing approval.
+
+## 2026-12-17 20:25 — Opus as first reviewer: #962 merged by hand; B-626 retried
+
+- **Host:** bering (vltava2 stopped 17:44Z on the owner's order)
+- **Why it was needed:** the owner wants Opus as the first reviewer. Bering's resolution table already lists `inference:review` as Opus, then GPT, but Baton's create-pr course declared no `inference:*` need, so every leg got the host default (gpt-6.2-sol).
+- **Resolution:** hand PR #962 gives `.baton/courses/create-pr/course.json` standard-create-pr's needs: `inference:codegen-implement` on implement, fix and merge; `inference:review` on review and review-resolution; two blind review passes on the first run; and `capability_types.inference`. The full suite was red only on hook timeouts in S-BTN-170 and S-BTN-39, which pass alone (46/46). Main moved only through files outside the change (#948, #951), so under the quick rule main was merged in (a2be06934), CI `test` passed, and #962 merged at 19:23:17Z (c19e3bcb7) with guard 0. hq #15 puts the installed table on hq's main. B-626 (2040, held 17:44Z on vltava2) retried after the move.
+- **Autonomous handling:** the owner's authorization, 2026-12-17: "do what is needed to adopt the standard course on bering so Opus is used for reviews (Opus should be the first reviewer)".
