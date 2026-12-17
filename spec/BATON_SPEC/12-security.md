@@ -574,7 +574,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
   - **Baton's refs.** `refs/baton/*` is open to every writer, and Baton reads nothing from it
     that a trusted leg acts on; `baton-legs/*` is open to every runner and the human
     (R-BTN-190).
-- **R-BTN-181 (attestations: typed statements about work or about a resource).** `status: partly B-338 B-484 B-485 B-487` A typed
+- **R-BTN-181 (attestations: typed statements about work or about a resource).** `status: partly B-338 B-485 B-487` A typed
   statement Baton stores, which a leg may require: a review, a check run, a human's approval, a
   provider's remaining quota. Attestations differ only in their subject and their writer; an
   attestation about a resource instance is a **reading** (R-BTN-76).
@@ -599,6 +599,12 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     posts `std:roster@1`, never a machine key that can post a board. On plain git a `service:`
     key the policy admits may post the roster instead (R-BTN-66). Other policy writer entries
     cannot widen either standard writer restriction.
+
+    `std:roster@1` has the arena as its subject. On a forge it rides the accepted board
+    observation in `roster_attestation: {type, value}`, not the ticket attestation list.
+    On plain git, the host signs `POST /v1/sync/roster?repository=…` with a registered probe key
+    admitted as `service:<fingerprint>` for this type; it need not be allowed to post a board.
+    The latest record is exported for audit, not restored on import (R-BTN-88).
 
     Any of them is also `service:<fingerprint>` for its own key, so a policy entry can name one
     key (a trusted runner or a probe key). A keyless token is not a `service:` key.

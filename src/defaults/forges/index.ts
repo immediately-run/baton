@@ -155,7 +155,7 @@ export function forgeReader(facts: FactContext) {
   });
 }
 
-function forgeTransport(repo: ForgeRepo, opts: ForgeOptions, spend?: () => void) {
+export function forgeTransport(repo: ForgeRepo, opts: ForgeOptions, spend?: () => void) {
   const adapter = ADAPTERS[repo.forge];
   const env = opts.env ?? process.env;
   const given = (adapter.cli ? env.GH_TOKEN : undefined) || env[tokenOf(repo.forge)];
