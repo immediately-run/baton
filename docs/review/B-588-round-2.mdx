@@ -1,0 +1,12 @@
+---
+title: B-588 review round 2
+description: Disposition of the review target and acknowledgement provenance findings in Baton PR 950.
+---
+
+[Forge review](https://github.com/immediately-run/baton/pull/950#pullrequestreview-6393725295)
+of `ac2fe6f799618ca2b2e33131a4143969c3e42916`: **changes**.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: resumption drops the named verdict target](https://github.com/immediately-run/baton/pull/950#discussion_r4964067876) | Fixed: validate the target against the live review heads before waiting and resolve it against that same head set on resume. S-BTN-389 closes on the selected sibling PR and queues fix after the acknowledgement. |
+| [Blocking: an unrelated acknowledgement suppresses the review wait](https://github.com/immediately-run/baton/pull/950#discussion_r4964067897) | Fixed: only review-posted receipts suppress repeat questions. If an unrelated acknowledged need occupies the exact text, the review posts distinct bounded text and requires its own acknowledgement. |

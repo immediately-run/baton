@@ -1,9 +1,10 @@
 // S-BTN-389 (R-BTN-116): the finishing advance queues a person and builds the question atomically.
 import { createHash } from 'node:crypto';
-import { beforeEach, expect, it } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { CREATE_PR_COURSE, stationsPr, type PrFact } from '../../src/defaults/course-pr';
 import { validateCourse } from '../../src/core/course';
 import { outsideWorkRecord } from '../../src/core/sync';
+import { prClose } from '../../src/defaults/pr-close';
 import { resumedReview, reviewNeedWait, reviewQuestionRecord } from '../../src/defaults/review-question';
 import { graphOf } from '../../src/core/graph';
 import { decide } from '../../src/runner/protocol';
@@ -94,8 +95,12 @@ it('waits after an owner-only changes verdict without offering fix or spending a
   const stdout = `Owner-Question: ${JSON.stringify({ ...reviewQuestion.value, ordinary_blockers: 0 })}\nBlocking findings: 1\nchanges`;
   const record = reviewQuestionRecord(stdout, [], false)!;
   expect(record).toEqual(reviewQuestion.value);
-  const heads = [{ pr: 'https://github.com/org/home/pull/12', head: 'a'.repeat(40) }];
-  const wait = reviewNeedWait(record, 'pr-open', heads, 1, undefined)!;
+  const heads = [{ pr: 'https://github.com/org/code/pull/12', head: 'a'.repeat(40) },
+    { pr: 'https://github.com/org/other/pull/25', head: 'b'.repeat(40) }];
+  const target = heads[1].pr;
+  expect(() => reviewNeedWait(record, 'pr-open', heads, 1, undefined, 'https://github.com/org/other/pull/26'))
+    .toThrow('must name a PR from the live review heads');
+  const wait = reviewNeedWait(record, 'pr-open', heads, 1, undefined, target)!;
   const need = wait.needs[0];
   expect(need).toMatchObject({ kind: 'person', text: expect.stringContaining(record.question) });
   expect(decide(wait, graphOf(CREATE_PR_COURSE), 'review', 'pr-open')).toEqual({ kind: 'suspend', reached: 'pr-open',
@@ -117,15 +122,46 @@ it('waits after an owner-only changes verdict without offering fix or spending a
   expect(resumed).toMatchObject({ status: 200, json: { legs: ['review'], met_person_needs: [{ text: need.text, posted_by: { leg: 'review' } }] } });
   const { previous_attempts, met_person_needs } = resumed.json;
   expect(resumedReview('pr-open', heads, previous_attempts, undefined)).toBeNull();
-  const moved = [{ ...heads[0], head: 'b'.repeat(40) }];
+  const moved = [{ ...heads[0], head: 'c'.repeat(40) }, heads[1]];
   expect(resumedReview('pr-open', moved, previous_attempts, met_person_needs)).toBeNull();
   expect(reviewNeedWait(record, 'pr-open', moved, 1, met_person_needs)).toBeNull();
-  expect(resumedReview('pr-open', heads, previous_attempts, met_person_needs)).toEqual({ count: 1 });
+  const verdict = resumedReview('pr-open', heads.toReversed(), previous_attempts, met_person_needs);
+  expect(verdict).toEqual({ count: 1, pr: target });
   expect(await move(resumed.json.claim_id, { leg: 'review' })).toMatchObject({ status: 200, json: { run: 1 } });
+  const close = () => prClose({ checkout: '.', ticket: { id: 'P' }, leg: 'review' },
+    { verdict: 'changes', pr: verdict?.pr, reviewedHeads: heads, openBlockers: verdict?.count }, (cmd, args) => {
+      expect(cmd).toBe('gh'); // No checkout branch to infer a target from.
+      expect(args).toContain('repos/org/other/issues/25/comments');
+      return JSON.stringify({ html_url: `${target}#issuecomment-1` });
+    });
+  for (const name of ['BATON_GITHUB_API_URL', 'BATON_GITHUB_TOKEN_FILE', 'BATON_GITHUB_GIT_URL']) vi.stubEnv(name, undefined);
+  const evidence = await close().finally(() => vi.unstubAllEnvs());
+  expect(evidence).toBe(`${target}#issuecomment-1`);
   const completed = await endClaim('vm-a', runner.secret, resumed.json.claim_id, { end_reason: 'suspended:reviewed', reached: 'reviewed',
-    next: 'fix', ended_at_sha: `${heads[0].pr}#issuecomment-1` });
+    next: 'fix', ended_at_sha: evidence });
   expect(completed, JSON.stringify(completed.json)).toMatchObject({ status: 200 });
   expect(await position()).toMatchObject({ station: 'reviewed', next_leg: 'fix' });
+});
+
+it('posts a separate review need even if the owner acknowledged identical source text', async () => {
+  const original = reviewNeedWait(reviewQuestion.value, 'pr-open', [], 1, undefined)!.needs[0];
+  const prior = placed('pr-open', PATH, [['review', 'ready']]);
+  git.add('P', { course_id: 'create-pr', outside_needs: [original] }, prior);
+  expect(await git.post()).toMatchObject({ status: 200 });
+  await seedPosition('docs:P', prior);
+  const met = (index: number, text: string) => keyCall(owner, '/v1/owner/docs/tickets/P/needs/met', { index, text });
+  expect(await met(1, original.text)).toMatchObject({ status: 200 });
+  const claim = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:P' });
+  expect(claim).toMatchObject({ status: 200, json: { met_person_needs: [{ text: original.text }] } });
+  expect(claim.json.met_person_needs[0]).not.toHaveProperty('posted_by');
+  const wait = reviewNeedWait(reviewQuestion.value, 'pr-open', [], 1, claim.json.met_person_needs)!;
+  expect(wait.needs[0].text).not.toBe(original.text);
+  expect(await move(claim.json.claim_id, { leg: 'review' })).toMatchObject({ status: 200 });
+  expect(await endClaim('vm-a', runner.secret, claim.json.claim_id, { end_reason: 'suspended:pr-open', reached: wait.reached,
+    next: wait.next, needs: wait.needs })).toMatchObject({ status: 200 });
+  expect((await keyCall(owner, '/v1/repositories/docs/tickets/P', undefined, 'GET')).json).toMatchObject({ state: 'blocked',
+    outside_needs: [{ ...original, index: 1, met: true }, { ...wait.needs[0], index: 2, met: false, posted_by: { leg: 'review' } }] });
+  expect(await met(2, wait.needs[0].text)).toMatchObject({ status: 200 });
 });
 
 it('takes the first matching output, refuses a run verdict while queued, and delivers fix-2 as the next input', async () => {

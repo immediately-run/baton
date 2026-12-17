@@ -9,8 +9,10 @@ In `create-pr`, a `changes` verdict with a valid `Owner-Question` record and zer
 blockers suspends `review` in place with a `person` outside need. The ticket is blocked, the
 need raises `baton.person-need`, no fix is queued and no attempt is spent. After the owner
 acknowledges the need, `review` resumes and routes to `fix` on unchanged heads, subject to the
-review-round limit. A fresh review on changed heads cannot reopen the same finding and question
-while its acknowledgement is retained. A review with ordinary blockers follows the normal
-`changes` route, including the round limit.
+review-round limit, and closes on the original named PR even when several PRs were reviewed.
+A fresh review on changed heads cannot reopen the same finding and question while its
+review-posted acknowledgement is retained. An acknowledged source need with identical text
+does not replace that acknowledgement or prevent the review posting its own need. A review
+with ordinary blockers follows the normal `changes` route, including the round limit.
 
 **Rules:** R-BTN-63, R-BTN-69, R-BTN-116, R-BTN-120, R-BTN-163, R-BTN-83, R-BTN-108, R-BTN-131

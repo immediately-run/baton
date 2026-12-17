@@ -588,6 +588,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     const reviewedHeads = reviewInputs.filter((pr) => !pr.merged).map(({ pr, head }) => ({ pr, head }));
     const resumed = review && resumedReview(ctx.station, reviewedHeads, ctx.previous_attempts, ctx.metPersonNeeds);
     if (resumed) return { ...positionOf(spec, 'changes', ctx.runNumber ?? 1, reviewLimit), reviewedHeads,
+      ...(resumed.pr ? { pr: resumed.pr } : {}),
       ...(resumed.count != null ? { openBlockers: resumed.count } : {}) };
     const scope = dir && laterReview && !ctx.isReplay
       ? await reviewScope(reviewInputs, { dir, previous, log: logScope }, legRun) : {};
@@ -908,7 +909,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         const question = reviewQuestionRecord(out, ctx.decision_answers ?? [], answer.answer === 'owner');
         if (question) {
           if (!ctx.station) throw new LegError('error.contract-output', 'an owner-only review needs its departure station');
-          const wait = reviewNeedWait(question, ctx.station, reviewedHeads, blockingCount(out), ctx.metPersonNeeds);
+          const wait = reviewNeedWait(question, ctx.station, reviewedHeads, blockingCount(out), ctx.metPersonNeeds, names ? answer.pr : null);
           if (wait) return wait;
         }
         answer.answer = 'changes';
