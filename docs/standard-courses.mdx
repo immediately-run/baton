@@ -167,21 +167,20 @@ confirms all the ticket's PRs are merged, the leg checks that each merge commit 
 its repository's freshly fetched default branch. Only then does it end at `merged` without running
 tests or starting an agent.
 
-**Owner-only review findings (B-437, B-588).** When every remaining blocker needs the owner to
+**Owner-only review findings (B-588).** When every remaining blocker needs the owner to
 decide, an autonomous review answers `changes` with an `Owner-Question` record declaring zero
-ordinary blockers (`owner` with the same record is also accepted). Its typed output contains the
-finding, question, two to four options and the recommended option. With any ordinary blocker,
+ordinary blockers (`owner` with the same record is also accepted). The reviewer posts the full
+question and options on the PR. With any ordinary blocker,
 the normal `changes` route applies; `fix` addresses ordinary blockers and leaves the owner-only
 findings alone.
 
-The verdict counts as one round, reaches `reviewed` and queues `decide` with the review's
-question (below); no runner leg starts and no further round is spent while it is open. Closing the
-PR without merging does not cancel the question on a live ticket. If no mapped PR is open, Baton
-keeps the answer and waits for one to open or reopen before starting `fix`. `fix` receives the
-chosen option's text and who answered; the normal test gate and review budget still apply. A
-`fix-<i>` answer is never an approval, and restarts `review`'s count as `fix` does (above),
-whether or not the rounds were spent. A later review can ask a different
-question, but the same finding and question text after an answer are treated as `changes`.
+The review suspends in place with a `person` outside need ([R-BTN-120](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1)).
+Baton raises `baton.person-need` and offers no runner leg while it waits. The owner records the
+answer on the PR and acknowledges the need with `baton owner need met`. That makes the suspended
+review ready. On the same PR heads it finishes with the original `changes` route (normally
+`fix`, or adjudication at the round limit). If the heads have changed, it reviews afresh and
+does not reopen the same finding and question while its acknowledgement is retained. The
+acknowledgement is not approval and does not authorize actions beyond the ticket's scope.
 
 **No-push fix after review (B-449).** On a single home PR, when a completed ordinary `fix`
 leaves the content last reviewed as `changes` unchanged, the ticket
@@ -191,17 +190,14 @@ count from its recorded verdict when present; findings and replies stay on the P
 No gate or review runs while the question is open. Only an owner can answer: `fix`
 (recommended) starts another fix with the recorded answer, `review` requests a new review after CI, and `park` applies an owner hold. None is approval or closes findings. A new no-push
 fix gets a new question, without spending a review round. Unrelated ticket activity cannot
-age out a live wait or its answer. An unanswered owner-only review question takes precedence;
-its answered fix goes to review after CI.
+age out a live wait or its answer.
 
 **The owner decides (`decide`; B-521 through B-524).** `create-pr`'s second person leg
 ([R-BTN-116](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4)) asks the owner when a
-review or a fix finds only the owner's findings open, when a merge needs a person to land the
-change, and when the test gate cannot choose between PRs. No runner is offered it. An owner-only
-`review` reaches `reviewed` and names `decide` as its next leg (above); a `fix` that
-pushes nothing on a green head names it at `fixed` (B-449, above), rather than ending with no
-next leg. Baton queues `decide` in the transaction that accepts the arrival, so no `fix`
-runs before the question exists. B-522 adds the fallback: a claim that ends after any other
+fix pushes nothing on a green head, when a merge needs a person to land the change, and when the
+test gate cannot choose between PRs. No runner is offered it. A `fix` that pushes nothing on a
+green head names it at `fixed` (B-449, above), rather than ending with no next leg. Baton queues
+`decide` in the transaction that accepts the arrival. B-522 adds the fallback: a claim that ends after any other
 arrival at `pr-open`, `reviewed`, `fixed` or `adjudicated` with no next leg queued, no verdict
 and no `next` (except for a finished self-loop, which leaves a selection want,
 [§9.4](../spec/BATON_SPEC/09-claims.md#sec-9-4)) queues `decide`, asking "what next?"

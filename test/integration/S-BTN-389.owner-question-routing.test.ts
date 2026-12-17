@@ -4,7 +4,9 @@ import { beforeEach, expect, it } from 'vitest';
 import { CREATE_PR_COURSE, stationsPr, type PrFact } from '../../src/defaults/course-pr';
 import { validateCourse } from '../../src/core/course';
 import { outsideWorkRecord } from '../../src/core/sync';
-import { reviewQuestionOutput } from '../../src/defaults/review-question';
+import { resumedReview, reviewNeedWait, reviewQuestionRecord } from '../../src/defaults/review-question';
+import { graphOf } from '../../src/core/graph';
+import { decide } from '../../src/runner/protocol';
 import { RUNNER_LEG_KIND } from '../../src/shared/runnerProtocol';
 import { STD } from '../../src/shared/std.mjs';
 import { answerPlan } from '../../cli/baton.mjs';
@@ -89,23 +91,41 @@ it('validates the shipped uncapped person leg', () => {
 
 it('waits after an owner-only changes verdict without offering fix or spending another attempt', async () => {
   const claim = await start('review');
-  const stdout = `Owner-Question: ${JSON.stringify({ ...reviewQuestion.value, ordinary_blockers: 0 })}\nchanges`;
-  const output = reviewQuestionOutput(stdout, [], false);
-  expect(output).toEqual(reviewQuestion);
-  expect(await move(claim, { reached: 'reviewed', next: 'decide', outputs: [output] })).toMatchObject({ status: 200 });
-  expect(await end(claim, 'reviewed')).toMatchObject({ status: 200 });
-  await tick();
-  await postStandardPlacement();
-  expect(await position()).toMatchObject({ station: 'reviewed', next_leg: 'decide' });
-  expect(await question()).toMatchObject({ text: { question: reviewQuestion.value.question } });
+  const stdout = `Owner-Question: ${JSON.stringify({ ...reviewQuestion.value, ordinary_blockers: 0 })}\nBlocking findings: 1\nchanges`;
+  const record = reviewQuestionRecord(stdout, [], false)!;
+  expect(record).toEqual(reviewQuestion.value);
+  const heads = [{ pr: 'https://github.com/org/home/pull/12', head: 'a'.repeat(40) }];
+  const wait = reviewNeedWait(record, 'pr-open', heads, 1, undefined)!;
+  const need = wait.needs[0];
+  expect(need).toMatchObject({ kind: 'person', text: expect.stringContaining(record.question) });
+  expect(decide(wait, graphOf(CREATE_PR_COURSE), 'review', 'pr-open')).toEqual({ kind: 'suspend', reached: 'pr-open',
+    next: 'review', needs: wait.needs, detail: wait.detail });
+  expect(await endClaim('vm-a', runner.secret, claim, { end_reason: 'suspended:pr-open', reached: wait.reached,
+    next: wait.next, needs: wait.needs, detail: wait.detail })).toMatchObject({ status: 200 });
+  expect(await git.refresh()).toMatchObject({ status: 200 });
+  const show = () => keyCall(owner, '/v1/repositories/docs/tickets/P', undefined, 'GET');
+  expect((await show()).json).toMatchObject({ state: 'blocked', position: { station: 'pr-open', next_leg: 'review' },
+    outside_needs: [{ ...need, index: 1, met: false, posted_by: { leg: 'review' } }] });
+  expect((await keyCall(owner, '/v1/repositories/docs/conditions?person=1&type=baton.person-need', undefined, 'GET')).json.conditions)
+    .toMatchObject([{ type: 'baton.person-need', ticket_id: 'docs:P', detail: { index: 1, text: need.text } }]);
   expect(await recommended(runner.id)).not.toContain('docs:P');
   expect((await claimItem('vm-a', runner.secret, { ticket_id: 'docs:P' })).status).not.toBe(200);
   expect(await rows('SELECT failed_attempt FROM claims WHERE ticket_id = ?', 'docs:P')).toEqual([{ failed_attempt: 0 }]);
-  expect(await rows('SELECT leg FROM claim_legs WHERE claim_id = ? ORDER BY seq', claim)).toEqual([{ leg: 'review' }]);
-  expect(await answer('fix-2')).toMatchObject({ status: 200 });
-  await postStandardPlacement();
+  expect(await rows('SELECT leg, finished_at FROM claim_legs WHERE claim_id = ?', claim)).toEqual([{ leg: 'review', finished_at: null }]);
+  expect(await keyCall(owner, '/v1/owner/docs/tickets/P/needs/met', { index: 1, text: need.text })).toMatchObject({ status: 200 });
+  const resumed = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:P' });
+  expect(resumed).toMatchObject({ status: 200, json: { legs: ['review'], met_person_needs: [{ text: need.text, posted_by: { leg: 'review' } }] } });
+  const { previous_attempts, met_person_needs } = resumed.json;
+  expect(resumedReview('pr-open', heads, previous_attempts, undefined)).toBeNull();
+  const moved = [{ ...heads[0], head: 'b'.repeat(40) }];
+  expect(resumedReview('pr-open', moved, previous_attempts, met_person_needs)).toBeNull();
+  expect(reviewNeedWait(record, 'pr-open', moved, 1, met_person_needs)).toBeNull();
+  expect(resumedReview('pr-open', heads, previous_attempts, met_person_needs)).toEqual({ count: 1 });
+  expect(await move(resumed.json.claim_id, { leg: 'review' })).toMatchObject({ status: 200, json: { run: 1 } });
+  const completed = await endClaim('vm-a', runner.secret, resumed.json.claim_id, { end_reason: 'suspended:reviewed', reached: 'reviewed',
+    next: 'fix', ended_at_sha: `${heads[0].pr}#issuecomment-1` });
+  expect(completed, JSON.stringify(completed.json)).toMatchObject({ status: 200 });
   expect(await position()).toMatchObject({ station: 'reviewed', next_leg: 'fix' });
-  expect(await claimItem('vm-a', runner.secret, { ticket_id: 'docs:P' })).toMatchObject({ status: 200, json: { legs: ['fix'] } });
 });
 
 it('takes the first matching output, refuses a run verdict while queued, and delivers fix-2 as the next input', async () => {
