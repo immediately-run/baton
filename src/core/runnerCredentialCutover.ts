@@ -29,7 +29,7 @@ export function observeLegacyRunner(store: Store, credential: string, repositori
     store.exec(`INSERT INTO runner_cutover_activity (credential_id, repository_id, last_seen)
       SELECT ?, id, ? FROM repositories WHERE id = ? AND retired_at IS NULL
       ON CONFLICT (credential_id, repository_id) DO UPDATE SET last_seen = excluded.last_seen
-      WHERE excluded.last_seen > runner_cutover_activity.last_seen`, credential, now, repo);
+      WHERE runner_cutover_activity.last_seen IS NULL OR excluded.last_seen > runner_cutover_activity.last_seen`, credential, now, repo);
     store.exec(`INSERT INTO runner_cutover_capabilities (credential_id, repository_id, capability, last_seen)
       SELECT ?, a.repository_id, j.value, ? FROM runner_cutover_activity a, json_each(?) j
       WHERE a.credential_id = ? AND a.repository_id = ?
@@ -68,6 +68,19 @@ export class RunnerCredentialCutover {
     return this.store.exec<Plan>('SELECT * FROM runner_cutover_grants WHERE legacy_id = ? ORDER BY repository_id', legacy).toArray();
   }
 
+  private retirementOnlyArenas(legacy: string, repository?: string) {
+    return this.store.exec<{ repository_id: string; retired_at: number | null }>(`
+      WITH known(repository_id) AS (
+        SELECT repository_id FROM runner_cutover_activity WHERE credential_id = ?1
+        UNION SELECT rc.repository_id FROM runner_couriers rc JOIN runners w ON w.id = rc.runner_id WHERE w.credential_id = ?1
+      )
+      SELECT a.repository_id, r.retired_at FROM known a
+      LEFT JOIN runner_cutover_activity r ON r.credential_id = ?1 AND r.repository_id = a.repository_id
+      WHERE (?2 IS NULL OR a.repository_id = ?2) AND NOT EXISTS (
+        SELECT 1 FROM runner_cutover_grants p WHERE p.legacy_id = ?1 AND p.repository_id = a.repository_id
+      ) ORDER BY a.repository_id`, legacy, repository ?? null).toArray();
+  }
+
   private claims(legacy: string) {
     return this.store.exec<{ id: number; repository_id: string }>(`SELECT c.id, substr(c.ticket_id, 1, instr(c.ticket_id, ':') - 1) AS repository_id
       FROM claims c JOIN runners w ON w.id = c.runner_id WHERE w.credential_id = ? AND (
@@ -84,15 +97,16 @@ export class RunnerCredentialCutover {
       const claims = this.claims(key.id);
       const observed = this.store.exec<{ repository_id: string; last_seen: number; api_keys: number }>(`
         SELECT a.repository_id, a.last_seen, r.api_keys FROM runner_cutover_activity a JOIN repositories r ON r.id = a.repository_id
-        WHERE a.credential_id = ? AND (? IS NULL OR a.repository_id = ?) ORDER BY a.repository_id`, key.id, repository ?? null, repository ?? null).toArray();
+        WHERE a.credential_id = ? AND a.last_seen IS NOT NULL AND (? IS NULL OR a.repository_id = ?) ORDER BY a.repository_id`, key.id, repository ?? null, repository ?? null).toArray();
       const plans = this.plans(key.id).filter((p) => !repository || p.repository_id === repository);
       const liveClaims = claims.filter((c) => !repository || c.repository_id === repository);
       const courierArenas = this.store.exec<{ repository_id: string }>(`SELECT DISTINCT rc.repository_id FROM runner_couriers rc
         JOIN runners w ON w.id = rc.runner_id WHERE w.credential_id = ? AND (? IS NULL OR rc.repository_id = ?) ORDER BY rc.repository_id`,
       key.id, repository ?? null, repository ?? null).toArray().map((r) => r.repository_id);
-      if (repository && !observed.length && !plans.length && !liveClaims.length && !courierArenas.length) return [];
+      const retirementOnly = this.retirementOnlyArenas(key.id, repository);
+      if (repository && !observed.length && !plans.length && !liveClaims.length && !courierArenas.length && !retirementOnly.length) return [];
       return [{ ...key, successor_id: !repository || plans.length ? key.successor_id : null,
-        live_claims: liveClaims, observations: observed, courier_arenas: courierArenas, arenas: plans.map((p) => {
+        live_claims: liveClaims, observations: observed, courier_arenas: courierArenas, retirement_only_arenas: retirementOnly, arenas: plans.map((p) => {
         const grant = this.store.exec<{ capabilities: string; revoked_at: number | null; api_keys: number; retired_at: number | null; expires_at: number; last_used_at: number }>(`
           SELECT g.capabilities, g.revoked_at, r.api_keys, r.retired_at, c.expires_at, c.last_used_at FROM runner_grants g
           JOIN credentials c ON c.id = g.credential_id JOIN repositories r ON r.id = g.repository_id
@@ -145,6 +159,10 @@ export class RunnerCredentialCutover {
       }
       if (live.some(({ repository_id }) => key.revoked_at !== null || !scopes.some((r) => r.repository_id === repository_id
         && r.revoked_at === null && (key.kind !== 'token' || r.api_keys)))) conflict(`drain legacy claims for ${key.id} before freezing`);
+      // Keep courier-only scopes even if the old runner stops declaring that duty.
+      for (const { repository_id } of this.retirementOnlyArenas(key.id)) {
+        this.store.exec('INSERT INTO runner_cutover_activity (credential_id, repository_id) VALUES (?, ?) ON CONFLICT DO NOTHING', key.id, repository_id);
+      }
     }
     this.store.exec('UPDATE runner_cutover SET frozen_at = ?', now);
   }
@@ -189,22 +207,43 @@ export class RunnerCredentialCutover {
     return true;
   }
 
+  /** S-BTN-450 / S-BTN-50: conditions aren't exported; the grant and review marker are. */
+  restoreReviewNotices() {
+    const pending = this.store.exec<{ legacy_id: string; repository_id: string; successor_id: string }>(`
+      SELECT p.legacy_id, p.repository_id, k.successor_id FROM runner_cutover_grants p
+      JOIN runner_cutover_keys k ON k.legacy_id = p.legacy_id
+      JOIN runner_grants g ON g.credential_id = k.successor_id AND g.repository_id = p.repository_id
+      WHERE p.reviewed_at IS NULL AND g.revoked_at IS NULL ORDER BY p.legacy_id, p.repository_id`).toArray();
+    for (const { legacy_id, repository_id, successor_id } of pending) {
+      this.conditions.notifyCore(repository_id, MIGRATED_GRANT, successor_id, { legacy_id, successor_id }, { log: false });
+    }
+  }
+
   private retire(legacy: string, repo: string | null, now: number) {
     if (!legacyRunner(this.store, legacy)) conflict('no legacy credential');
     if (this.claims(legacy).some((c) => repo === null || c.repository_id === repo)) conflict('drain the legacy claims first');
     if (repo === null) {
-      if (this.plans(legacy).some((p) => p.retired_at === null)) conflict('retire each arena separately');
+      if (this.plans(legacy).some((p) => p.retired_at === null) || this.retirementOnlyArenas(legacy).some((a) => a.retired_at === null)) {
+        conflict('retire each arena separately');
+      }
       this.store.exec(`INSERT INTO runner_cutover_keys (legacy_id, retired_at) VALUES (?, ?)
         ON CONFLICT DO UPDATE SET retired_at = COALESCE(retired_at, excluded.retired_at)`, legacy, now);
     } else if (!this.store.exec(`UPDATE runner_cutover_grants SET retired_at = COALESCE(retired_at, ?)
-      WHERE legacy_id = ? AND repository_id = ? RETURNING legacy_id`, now, legacy, repo).toArray().length) conflict('no frozen grant on this arena');
+      WHERE legacy_id = ? AND repository_id = ? RETURNING legacy_id`, now, legacy, repo).toArray().length) {
+      if (!this.retirementOnlyArenas(legacy, repo).length) conflict('no known legacy scope on this arena');
+      this.store.exec(`INSERT INTO runner_cutover_activity (credential_id, repository_id, retired_at) VALUES (?, ?, ?)
+        ON CONFLICT DO UPDATE SET retired_at = COALESCE(retired_at, excluded.retired_at)`, legacy, repo, now);
+    }
   }
 
   private finish(at: number, now: number) {
     if (now - at < WINDOW) conflict('overlap must last at least 30 days');
     for (const key of this.inventory().credentials) {
       if (key.live_claims.length) conflict(`drain legacy claims for ${key.id}`);
-      if (!key.arenas.length && key.retired_at === null) conflict(`explicitly retire ${key.id}`);
+      for (const arena of key.retirement_only_arenas) {
+        if (arena.retired_at === null) conflict(`${key.id} on ${arena.repository_id}: explicit retirement outstanding`);
+      }
+      if (!key.arenas.length && !key.retirement_only_arenas.length && key.retired_at === null) conflict(`explicitly retire ${key.id}`);
       for (const arena of key.arenas) {
         if (arena.status !== 'moved' && arena.status !== 'retired') conflict(`${key.id} on ${arena.repository_id}: ${arena.status}`);
         if (key.successor_id && arena.reviewed_at === null && this.store.exec('SELECT 1 FROM runner_grants WHERE credential_id = ? AND repository_id = ?', key.successor_id, arena.repository_id).toArray().length) {

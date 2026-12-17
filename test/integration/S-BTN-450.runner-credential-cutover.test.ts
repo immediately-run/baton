@@ -1,7 +1,7 @@
 import { beforeEach, expect, inject, it } from 'vitest';
 import { call as hostCall } from '#host';
 import { apiKeyCall, beat, claimItem, claimRow, cutover, endClaim, hbBody, makeApiKey, ORIGIN, payload, register,
-  rows, runnerCall, setAdminKeys, setClock, sha256, signedCall, SSH_KEYS, syncCall, withCore } from '../helpers';
+  rows, runnerCall, setAdminKeys, setClock, sha256, signedCall, SSH_KEYS, syncCall, tick, withCore } from '../helpers';
 import { DAY_MS } from '../../src/core/validate';
 import { seedCutoverCollectionStart } from '../lib/runnerCredentialCutoverFixture';
 
@@ -79,8 +79,11 @@ it('freezes only eligible recent observations and provisions atomic, idempotent 
 it('drains old work, requires a heartbeat and owner review, and rejects both retired paths', async () => {
   await syncCall('/v1/sync/board', payload(board.shas.A, null, board.states.A));
   await cutover();
+  const old = await register('vm-a', { courses: courses('other') });
   await setClock(FREEZE - 1);
-  const old = await register('vm-a');
+  const mixed = { courses: courses('docs', 'disabled') };
+  expect((await beat('vm-a', old.secret, mixed)).status).toBe(200);
+  expect((await apiKeyCall(owner.key, '/v1/owner/disabled/settings', { api_keys: false }, 'PUT')).status).toBe(200);
   const claimed = await claimItem('vm-a', old.secret);
   expect(claimed.status).toBe(200);
   const id = claimed.json.claim_id;
@@ -89,17 +92,31 @@ it('drains old work, requires a heartbeat and owner review, and rejects both ret
   await setClock(FREEZE);
   expect((await action('freeze')).status).toBe(200);
   const successor = await makeApiKey();
-  expect((await beat('vm-a', old.secret)).json.claim).toMatchObject({ id });
+  await setClock(FREEZE + 10_000);
+  const overlap = await beat('vm-a', old.secret, mixed);
+  expect(overlap).toMatchObject({ status: 200, json: { claim: { id }, home_paths: { docs: expect.any(String) } } });
+  expect(overlap.json.home_paths).not.toHaveProperty('disabled');
+  expect(await rows('SELECT repository_id FROM runner_courses WHERE runner_id = ?', old.id)).toEqual([{ repository_id: 'docs' }]);
+  await setClock(FREEZE + 900_000);
+  await tick();
+  expect(await claimRow(id)).toMatchObject({ status: 'active' });
   expect((await endClaim('vm-a', old.secret, id, { status: 'released', end_reason: 'released:requested' })).status).toBe(200);
   expect(await claimRow(id)).toMatchObject({ status: 'released', fence_pending: 0 });
   expect((await action('finish')).status).toBe(409);
   expect((await action('retire', { legacy_id: seedId, repository: 'docs' })).status).toBe(200);
+  expect((await action('retire', { legacy_id: 'vm-a', repository: 'disabled' })).status).toBe(200);
   for (const key of (await apiKeyCall(admin.key, path)).json.credentials) {
     if (!key.arenas.length) expect((await action('retire', { legacy_id: key.id })).status).toBe(200);
   }
   await setClock(FINISH - DAY_MS);
   expect((await provision('vm-a', 'successor', successor.line)).status).toBe(200);
+  expect(await rows('SELECT repository_id FROM runner_grants WHERE credential_id = ?', successor.fingerprint)).toEqual([{ repository_id: 'docs' }]);
+  expect((await apiKeyCall(owner.key, '/v1/owner/other/runner-credential-cutover')).json.credentials).toEqual([
+    expect.objectContaining({ id: 'vm-a', successor_id: null, arenas: [], retirement_only_arenas: [{ repository_id: 'other', retired_at: null }] }),
+  ]);
   await setClock(FINISH);
+  expect((await action('finish')).json.message).toMatch(/vm-a on other: explicit retirement outstanding/);
+  expect((await action('retire', { legacy_id: 'vm-a', repository: 'other' })).status).toBe(200);
   expect((await action('finish')).json.message).toMatch(/waiting-for-heartbeat/);
   const successorBeat = hbBody('vm-a', { hostname: 'successor', session_name: 'new', secret_hash: await sha256('successor-secret') });
   expect((await apiKeyCall(successor.key, '/v1/runner/heartbeat', successorBeat)).status).toBe(200);

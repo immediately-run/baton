@@ -148,7 +148,8 @@ export class BatonCore {
     this.capacity = new Capacity({ store, now: () => this.now(), config: ports.config });
     this.syncWants = new SyncWants({ store, now: () => this.now() });
     this.ownerState = new OwnerState({ store, now: () => this.now(), origin: ports.config.BATON_ORIGIN,
-      policies: this.policies, restoreNext: (...args) => this.stations.restoreNext(...args) });
+      policies: this.policies, restoreNext: (...args) => this.stations.restoreNext(...args),
+      restoreCutoverReviewNotices: () => new RunnerCredentialCutover(store, () => this.now(), this.conditions).restoreReviewNotices() });
     const notifications = {
       notifyCore: (...args: Parameters<Conditions['notifyCore']>) => this.conditions.notifyCore(...args),
       closeCore: (...args: Parameters<Conditions['closeCore']>) => this.conditions.closeCore(...args),

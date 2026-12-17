@@ -184,6 +184,7 @@ export class OwnerState {
     now: () => number;
     origin: string;
     policies: Policies;
+    restoreCutoverReviewNotices: () => void;
     restoreNext: (repository: string, ticket: string, station: string, leg: string | null, at: number) => void;
   }) {}
 
@@ -552,6 +553,7 @@ export class OwnerState {
       }
     }
     for (const s of HISTORY_SECTIONS) importOne(s.table, b.sections?.[s.table] ?? []);
+    this.c.restoreCutoverReviewNotices();
     // §4.8's step 6 — the repository's first post after the move: each imported repository
     // needs its head row (the next sync writes the board again — the export holds no head), the
     // shape the registry's own seed writes, with no number ever handed out.

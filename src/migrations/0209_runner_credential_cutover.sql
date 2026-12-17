@@ -8,7 +8,9 @@ CREATE TABLE runner_cutover (
 CREATE TABLE runner_cutover_activity (
   credential_id TEXT NOT NULL REFERENCES credentials(id),
   repository_id TEXT NOT NULL REFERENCES repositories(id) ON DELETE CASCADE,
-  last_seen INTEGER NOT NULL,
+  -- Null for a courier-only scope: known for retirement, not evidence for a grant.
+  last_seen INTEGER,
+  retired_at INTEGER,
   PRIMARY KEY (credential_id, repository_id)
 );
 

@@ -10,8 +10,11 @@ only the grants supported by observations, excluding disabled arenas and revoked
 Their accepted times are the freeze time. Owner revocation also refuses predecessor work on that
 arena; provisioning retries do not revive the grant or provision another key.
 A legacy holder continues through overlap and releases its claim before its successor takes
-work under a separate authenticated session. Finish refuses before the minimum overlap, before
-a successor heartbeat, and while an owner review remains. After finish the same legacy bearer
+work under a separate authenticated session. A mixed heartbeat renews the allowed claim
+without retaining the disabled arena's courses. Finish refuses before the minimum overlap, before
+a successor heartbeat, while an owner review remains, and until a known out-of-window arena is
+explicitly retired without receiving a grant. An owner-state move restores the open grant review
+notice but not a completed review. After finish the same legacy bearer
 and seed signature both refuse, including when the seed config is still present. The successor
 continues heartbeating. Both hosts exercise the same paths.
 

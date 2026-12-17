@@ -376,7 +376,17 @@ export class RunnerApi {
     }
     const declaredRepos = new Set(hb.courses.map((c) => c.repository));
     const arenaPolicyApplies = cred.id.startsWith('bak_') || cred.cutoverFrozen;
-    if (arenaPolicyApplies) for (const repository of declaredRepos) requireRunnerKeyPolicy(this.c.store, cred.id, repository);
+    if (arenaPolicyApplies) {
+      const denied = [...declaredRepos].filter((repo) => !runnerKeyAllowed(this.c.store, cred.id, repo)).sort();
+      if (denied.length) {
+        if (cred.id.startsWith('bak_') || denied.length === declaredRepos.size) requireRunnerKeyPolicy(this.c.store, cred.id, denied[0]);
+        // A frozen legacy runner can keep its allowed arenas without reconfiguring its session.
+        // Include the policy projection in the settings key so policy-only changes rewrite courses.
+        for (const repo of denied) declaredRepos.delete(repo);
+        hb.courses = hb.courses.filter((course) => declaredRepos.has(course.repository));
+        settingsHash += `:${JSON.stringify(denied)}`;
+      }
+    }
     // R-BTN-32: only the test credential may run a test-harness sidecar.
     if (hb.test_harness && cred.id !== 'test') throw new BatonError('forbidden', 'test_harness is refused from any credential but the test one');
 
