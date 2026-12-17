@@ -14,6 +14,12 @@ const FETCH_TIMEOUT_MS = 30_000;
 const READ_BACKOFF = { first_s: 0.25, factor: 4, cap_s: 1 };
 const MAX_READ_RETRIES = 2;
 const TRANSIENT_STATUSES = new Set([500, 502, 503, 504]);
+const isFetchTimeout = (e: unknown): boolean => {
+  if (e instanceof Error && e.name === 'TimeoutError') return true;
+  // Node fetch wraps Undici's connection timeout in a TypeError.
+  const cause: unknown = e instanceof TypeError ? e.cause : undefined;
+  return cause != null && typeof cause === 'object' && 'code' in cause && cause.code === 'UND_ERR_CONNECT_TIMEOUT';
+};
 /** The most pages of 100 one list may span; beyond it the sync fails rather than truncate. */
 const MAX_PAGES = 50;
 /** The most GitHub requests one sync run may make. An Actions `GITHUB_TOKEN` has 1,000 an
@@ -95,17 +101,23 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
   };
   /** One budgeted JSON read with bounded retries (S-BTN-451). Keep fault diagnostics to the
    *  request and reason, never the malformed body, which can contain forge data or secrets. */
-  const readJson = async <T>(conn: Connection, url: string, what: string, init: RequestInit): Promise<{ res: Response; data: T }> => {
+  const readJson = async <T>(conn: Connection, url: string, what: string, init: RequestInit): Promise<{ res: Response; data: T; token: string }> => {
     let retry: TransientReadError | undefined;
     for (let attempt = 0; ; attempt++) {
       if (retry) await wait(backoffMs(READ_BACKOFF, attempt, Math.random()));
       spend(conn.host);
+      const headers = new Headers(init.headers);
+      headers.set('User-Agent', 'baton-sync');
       if (retry) log(`baton: ${retry.message} — retry ${attempt}/${MAX_READ_RETRIES}`);
+      const token = conn.token(); // R-BTN-369: resolve the routed token for each wire request.
+      headers.set('Authorization', `Bearer ${token}`);
       const signal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
       try {
-        const res = await conn.fetchImpl(url, { ...init, redirect: 'error', signal });
-        const limited = res.headers.get('x-ratelimit-remaining') === '0' || res.headers.has('retry-after');
+        const res = await conn.fetchImpl(url, { ...init, headers, redirect: 'error', signal });
         if (!res.ok) {
+          // On 503, Retry-After alone signals temporary unavailability, not necessarily a quota.
+          const limited = res.status === 429 || res.headers.get('x-ratelimit-remaining') === '0'
+            || (res.status !== 503 && res.headers.has('retry-after'));
           await res.body?.cancel().catch(() => {});
           if (!limited && TRANSIENT_STATUSES.has(res.status)) throw new TransientReadError(`GitHub ${what}: ${res.status}`);
           throw Object.assign(new Error(`GitHub ${what}: ${res.status}${limited ? ' (rate limited)' : ''}`), { status: res.status, limited });
@@ -115,14 +127,14 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
           highQuota.set(conn.host, current && highQuota.get(conn.host) !== false);
         }
         try {
-          return { res, data: (await res.json()) as T };
+          return { res, data: (await res.json()) as T, token };
         } catch (e) {
           signal.throwIfAborted();
           if (e instanceof SyntaxError || e instanceof TypeError) throw new TransientReadError(`GitHub ${what}: ${res.status} unreadable JSON`);
           throw e;
         }
       } catch (e) {
-        const failure = (e === signal.reason && signal.aborted) || (e instanceof Error && e.name === 'TimeoutError')
+        const failure = (e === signal.reason && signal.aborted) || isFetchTimeout(e)
           ? new TransientReadError(`GitHub ${what}: timeout`) : e;
         if (!(failure instanceof TransientReadError) || attempt >= MAX_READ_RETRIES) throw failure;
         retry = failure;
@@ -130,7 +142,7 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
     }
   };
   const get = <T>(conn: Connection, url: string) => readJson<T>(conn, url, url, {
-    method: 'GET', headers: { Authorization: `Bearer ${conn.token()}`, Accept: 'application/vnd.github+json', 'User-Agent': 'baton-sync' },
+    method: 'GET', headers: { Accept: 'application/vnd.github+json' },
   });
   const getData = async <T>(conn: Connection, url: string): Promise<T> => (await get<T>(conn, url)).data;
   /** Hosts whose /graphql refused the sync (S-BTN-396): use REST for the rest of the run. */
@@ -142,12 +154,12 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
    *  fine-grained token holds no Checks, so GitHub answers the rest and refuses those. */
   const graphql = async <T>(conn: Connection, query: GithubSyncQuery, variables: Record<string, unknown>): Promise<{ data?: T | null; checksRefused: boolean }> => {
     const body = JSON.stringify({ query: query.document, variables: checkVariables(query, variables) });
-    const token = conn.token();
     const what = `${conn.graphql} ${query.name} (${String(variables.owner)}/${String(variables.name)})`;
     let answer: { data?: T | null; errors?: { message?: string; type?: string; path?: (string | number)[] }[] };
+    let token: string;
     try {
-      ({ data: answer } = await readJson<typeof answer>(conn, conn.graphql, what, {
-        method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'User-Agent': 'baton-sync' }, body,
+      ({ data: answer, token } = await readJson<typeof answer>(conn, conn.graphql, what, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body,
       }));
     } catch (e) {
       if (e instanceof TransientReadError) {

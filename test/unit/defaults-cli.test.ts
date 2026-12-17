@@ -3991,8 +3991,9 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
 
   it.each([
     [403, { 'x-ratelimit-remaining': '0' }],
+    [403, { 'retry-after': '1' }],
     [429, {}],
-    [503, { 'retry-after': '1' }],
+    [503, { 'retry-after': '1', 'x-ratelimit-remaining': '0' }],
   ] as const)('does not retry or fall back on a GraphQL rate limit (%i, S-BTN-396, S-BTN-451)', async (status, headers) => {
     vi.stubGlobal('fetch', async (url: string) => {
       calls.push(url);
@@ -4003,7 +4004,46 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
     expect(calls).toHaveLength(2);
   });
 
-  it.each([502, 504, 'truncated', 'timeout'] as const)('posts one sync after GraphQL %s (S-BTN-451)', async (fault) => {
+  it.each(['GET', 'POST'] as const)('re-reads the routed token on a %s retry (S-BTN-451, R-BTN-369)', async (method) => {
+    const tokenFile = join(dir, 'fixture-token');
+    const first = 'fixture-original-token';
+    const rotated = 'fixture-rotated-token';
+    writeFileSync(tokenFile, first);
+    vi.stubEnv('BATON_GITHUB_API_URL', 'https://gate.example/api/v3');
+    vi.stubEnv('BATON_GITHUB_TOKEN_FILE', tokenFile);
+    const auth: (string | null)[] = [];
+    vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) => {
+      if (init?.method !== method) return Response.json([pr(1, 'claude/A-1-x', 'open')]);
+      auth.push(new Headers(init.headers).get('authorization'));
+      if (auth.length === 1) {
+        writeFileSync(tokenFile, rotated);
+        return new Response(null, { status: 502 });
+      }
+      if (auth.at(-1) !== `Bearer ${rotated}`) return new Response(null, { status: 401 });
+      if (method === 'GET') return Response.json([pr(1, 'claude/A-1-x', 'open')]);
+      return Response.json({ errors: [{ message: `rejected token ${rotated}` }] });
+    });
+    const facts = githubFacts(dir, () => {}, () => method === 'POST');
+    if (method === 'GET') await expect(facts).resolves.toHaveLength(1);
+    else {
+      await expect(facts).rejects.toThrow('rejected token');
+      await expect(facts).rejects.not.toThrow(rotated);
+    }
+    expect(auth).toEqual([`Bearer ${first}`, `Bearer ${rotated}`]);
+  });
+
+  it('does not retry or fall back on a non-timeout fetch error (S-BTN-451)', async () => {
+    const failure = new TypeError('fetch failed', { cause: Object.assign(new Error('connection refused'), { code: 'ECONNREFUSED' }) });
+    const fetchImpl = vi.fn(async (url: string) => {
+      if (url.endsWith('/graphql')) throw failure;
+      return Response.json([pr(1, 'claude/A-1-x', 'open')]);
+    });
+    vi.stubGlobal('fetch', fetchImpl);
+    await expect(githubFacts(dir, () => {}, () => true)).rejects.toBe(failure);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([502, 503, 504, 'truncated', 'timeout', 'connect timeout'] as const)('posts one sync after GraphQL %s (S-BTN-451)', async (fault) => {
     const root = mkdtempSync(join(tmpdir(), 'baton-retry-sync-'));
     try {
       gitInit(root);
@@ -4014,13 +4054,17 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
       commitAll(root);
       const fake = githubFake({ '/repos/o/r/pulls?state=all': [pr(1, 'claude/A-1-x', 'open')] }, calls);
       const bodies: string[] = [];
+      const exhausts = fault === 503 || fault === 504;
       vi.stubGlobal('fetch', async (url: string, init?: { body?: string }) => {
         if (url.endsWith('/graphql')) {
           bodies.push(init?.body ?? '');
-          if (fault === 504 || bodies.length === 1) {
+          if (exhausts || bodies.length === 1) {
             if (fault === 'timeout') throw new DOMException('timed out', 'TimeoutError');
+            if (fault === 'connect timeout') throw new TypeError('fetch failed', {
+              cause: Object.assign(new Error('Connect Timeout Error'), { code: 'UND_ERR_CONNECT_TIMEOUT' }),
+            });
             if (fault === 'truncated') return new Response('{"data":');
-            return new Response(null, { status: fault });
+            return new Response(null, { status: fault, headers: fault === 503 ? { 'retry-after': '1' } : {} });
           }
         }
         return fake(url, init);
@@ -4034,13 +4078,13 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
       } });
       expect(code, log.join('\n')).toBe(0);
       expect(routes).toEqual(['/v1/sync/observation', '/v1/sync/head', '/v1/sync/board']);
-      expect(bodies).toHaveLength(fault === 504 ? 3 : 2);
+      expect(bodies).toHaveLength(exhausts ? 3 : 2);
       expect(new Set(bodies).size).toBe(1);
-      const reason = fault === 'truncated' ? '200 unreadable JSON' : String(fault);
+      const reason = fault === 'truncated' ? '200 unreadable JSON' : fault === 'connect timeout' ? 'timeout' : String(fault);
       const retries = log.filter((line) => line.includes('— retry '));
       expect(retries).toHaveLength(bodies.length - 1);
       retries.forEach((line, i) => expect(line).toContain(`BatonPrDetail (o/r): ${reason} — retry ${i + 1}/2`));
-      expect(calls.includes('/repos/o/r/pulls/1/commits')).toBe(fault === 504);
+      expect(calls.includes('/repos/o/r/pulls/1/commits')).toBe(exhausts);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
