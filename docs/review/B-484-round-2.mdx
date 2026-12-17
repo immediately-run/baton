@@ -1,0 +1,9 @@
+---
+title: B-484 Round 2 finding and fix
+description: Exclude invited-only GitLab accounts from the organisation roster.
+---
+
+Reviewed head: `f31a6183137a88dd31a1953319ed14a1f6ea8e6a`.
+[Forge review](https://github.com/immediately-run/baton/pull/948#pullrequestreview-6379265023). Verdict: changes.
+
+- **Blocking: Invited GitLab groups.** The sync unions direct members of the owning group and its verified ancestors instead of using the effective group membership endpoint. The regression distinguishes direct, inherited and invited-only accounts and checks that a mismatched ancestor refuses the refresh. `repo-writers` still reads effective project access.

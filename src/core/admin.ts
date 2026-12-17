@@ -24,6 +24,8 @@ import type { RetryPolicy } from './attempts';
 import type { Deprecated } from './deprecated';
 import type { Config, Row, Store } from './ports';
 import { sha256Hex } from './runnerApi';
+import { isRosterSource } from '../shared/roster';
+import { rosterSource } from './roster';
 
 /** A one-time link lives 5 minutes; a session 12 hours (R-BTN-57). */
 export const LOGIN_LINK_MS = 5 * 60_000;
@@ -1176,7 +1178,7 @@ export class Admin {
   async setSettings(actor: string, repository: string, body: unknown) {
     if (!isObj(body)) bad('body', 'must be a JSON object');
     const b = body as Record<string, unknown>;
-    only(b, ['required_bars', 'retry', 'runner_faults', 'exhausted_retry_s', 'transcript_repos', 'artifact_buckets', 'unblocked_trigger', 'remind_after_s', 'scope_policy', 'runner_pushers', 'code_repos', 'pushers', 'require_signed_control', 'api_keys', 'runner_target'], 'body');
+    only(b, ['required_bars', 'retry', 'runner_faults', 'exhausted_retry_s', 'transcript_repos', 'artifact_buckets', 'unblocked_trigger', 'remind_after_s', 'scope_policy', 'runner_pushers', 'code_repos', 'pushers', 'require_signed_control', 'api_keys', 'roster', 'runner_target'], 'body');
     if (!Object.keys(b).length) bad('body', 'names at least one setting');
     const delegated = this.delegated(actor);
     const sets: [string, string | null][] = [];
@@ -1185,6 +1187,12 @@ export class Admin {
       if (!actor.startsWith('owner:') || delegated || !this.owns(actor.slice('owner:'.length), repository)) {
         throw new BatonError('forbidden', 'only an arena owner sets the runner target');
       }
+    }
+    if (b.roster !== undefined) {
+      if (delegated) throw new BatonError('forbidden', 'a delegated key does not change the roster source');
+      if (!isObj(b.roster) || Object.keys(b.roster).length !== 1 || !isRosterSource(b.roster.source)) {
+        bad('roster.source', 'must be repo-writers or org-members');
+      } else sets.push(['roster_source', b.roster.source]);
     }
     if (b.artifact_buckets !== undefined) {
       if (delegated) throw new BatonError('forbidden', 'a delegated key does not change artifact buckets');
@@ -1298,6 +1306,10 @@ export class Admin {
         }
       }
       if (!sets.length && codeRepos == null) return { ok: true };
+      if (sets.some(([k, v]) => k === 'roster_source' && rosterSource(this.c.store, repository) !== v)) {
+        // A switch and switch back must not revive an old reading.
+        this.exec("UPDATE roster_attestations SET registration = '' WHERE repository_id = ?", repository);
+      }
       for (const [k, v] of sets) this.exec(`UPDATE repositories SET ${k} = ? WHERE id = ?`, v, repository);
       if (codeRepos != null) writeCodeRepos(this.c.store, repository, codeRepos, actor, this.c.now());
       this.event(actor, { act: 'settings', repository, ...Object.fromEntries(sets.map(([k, v]) => [k, v == null ? null : settingValue(v)])), ...(codeRepos != null ? { code_repos: codeRepos } : {}) }, repository);
@@ -1337,6 +1349,7 @@ export class Admin {
         this.rows('SELECT 1 FROM repositories WHERE id = ? AND api_keys = 0', repository).length) return true;
     const flat = ['retry', 'runner_faults', 'transcript_repos', 'artifact_buckets'];
     for (const [k, v] of sets) {
+      if (k === 'roster_source' && rosterSource(this.c.store, repository) !== v) return true;
       if (k === 'exhausted_retry_s' && Number(v) < this.rows<{ s: number }>('SELECT exhausted_retry_s AS s FROM repositories WHERE id = ?', repository)[0].s) return true;
       if (flat.includes(k)) {
         const before = JSON.parse(this.rows<{ v: string | null }>(`SELECT ${k} AS v FROM repositories WHERE id = ?`, repository)[0]?.v ?? 'null');
@@ -1471,8 +1484,9 @@ export class Admin {
       // §14: probes too, with the instances each may report on (round 3, 3-A-3).
       probes: this.rows(`SELECT id AS fingerprint, label, allowed_instances, created_by FROM credentials WHERE kind = 'probe' AND revoked_at IS NULL ORDER BY label`),
       bars: this.bars(null, now, true),
-      settings: this.rows<Record<string, unknown>>('SELECT id AS repository_id, forge, web_base, required_bars, retry, runner_faults, exhausted_retry_s, transcript_repos, unblocked_trigger, remind_after_s, scope_policy, runner_pushers, pushers, require_signed_control, api_keys, runner_target FROM repositories WHERE retired_at IS NULL ORDER BY id').map((s) => ({
+      settings: this.rows<Record<string, unknown>>('SELECT id AS repository_id, forge, web_base, required_bars, retry, runner_faults, exhausted_retry_s, transcript_repos, unblocked_trigger, remind_after_s, scope_policy, runner_pushers, pushers, require_signed_control, api_keys, roster_source, runner_target FROM repositories WHERE retired_at IS NULL ORDER BY id').map(({ roster_source, ...s }) => ({
         ...s,
+        roster: { source: roster_source },
         api_keys: Boolean(s.api_keys),
         runner_target: s.runner_target == null ? null : JSON.parse(String(s.runner_target)),
         // B-182: the home's code repositories beside the column settings — its own table's rows,

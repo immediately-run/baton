@@ -13,7 +13,7 @@ export function seedLegacyProtectionCondition(store: Store, repository: string, 
 export function rewindRunnerDistrust(store: Store): void {
   store.exec('DROP INDEX conditions_open_rollouts');
   store.exec('ALTER TABLE repositories DROP COLUMN runner_target');
-  store.exec('DELETE FROM _baton_migrations WHERE id = 210');
+  store.exec('DELETE FROM _baton_migrations WHERE id = 213');
   store.exec('DELETE FROM _baton_migrations WHERE id = ?', DROP_PROTECTION_MIGRATION);
   store.exec(`CREATE TABLE protection_reports (
     repository_id TEXT NOT NULL PRIMARY KEY REFERENCES repositories(id),
