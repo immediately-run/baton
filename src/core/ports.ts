@@ -69,9 +69,6 @@ export interface Workflow {
   repository: string;
   /** `unblocked`: the repository's unblocked trigger (R-BTN-77), carrying `tickets`. */
   kind: 'sync' | 'unblocked';
-  /** B-89: a sync Baton's own webhook path sends — a merge, the alarm, a delivery naming the
-   *  repository's tickets — is sent whatever the repository's mode, as `unblocked` is. */
-  own?: boolean;
   tickets?: unknown[];
 }
 export type ForgeDispatch = { kind: 'github-app' } | { kind: 'gitlab-trigger'; project_id: number; ref: string }

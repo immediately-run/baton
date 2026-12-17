@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { claimItem, Git, register, rows, syncToken, withCore } from '../helpers';
 
-it('S-BTN-397: a seeded repository accepts a claim without a cut-over step', async () => {
+it('S-BTN-397: a seeded repository accepts a claim from its posted board', async () => {
   const github = 'immediately-run/seeded';
   const sync_workflow = '.github/workflows/baton-sync.yml';
   await withCore((core) => {

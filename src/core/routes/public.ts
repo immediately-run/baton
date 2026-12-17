@@ -127,7 +127,6 @@ export async function repositoryRead(core: BatonCore, req: Request, url: URL, re
   if (boardRead) {
     const running_diagnostics = who.kind === 'session' ? {
       ...core.claims.runningDiagnostics(repo),
-      ...(role === 'admin' ? { adoptions: core.cutover.adoptions().filter((a) => typeof a.ticket_id === 'string' && repositoryOf(a.ticket_id) === repo) } : {}),
     } : undefined;
     return json({ ...boardView(core, repo, granted, sessionLink, runnerId, offerView === 'repository'),
       ...(offerView ? { offer_view: offerView } : {}), ...(running_diagnostics ? { running_diagnostics } : {}) });

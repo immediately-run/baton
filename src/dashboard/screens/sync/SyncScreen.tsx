@@ -1,13 +1,12 @@
 // SyncScreen.tsx — `/repositories/{r}/sync` (B-220; BATON_SPEC §4.3 R-BTN-11, R-BTN-62, §4.7
-// R-BTN-85, §16.1 R-BTN-28): the sync view of one repository, from `repo.sync`, in this
-// order — the mode, the head, the observation counter, the last post, what Baton dispatched,
-// the held posts, the pending adoptions, and Discrepancies as the mockup's table. `?since=`
+// R-BTN-85): the sync view of one repository, from `repo.sync`, in this
+// order — the head, the observation counter, the last post, what Baton dispatched,
+// the held posts, and Discrepancies as the mockup's table. `?since=`
 // (`1d`, `7d`, `30d`) is the URL's.
 //
 // Every control is a registry entry `ui.view` places here, drawn only where the read's
-// `allowed` names it: Resync and Accept are one click; Cut over and Confirm adoption are
-// destructive and open the confirm dialog, which sends `confirm: true` (§12.2) — what those
-// routes take today. A forced resync onto a rewritten head is not built (R-BTN-11) and is no
+// `allowed` names it: Resync and Accept are one click. A forced resync onto a rewritten head
+// is not built (R-BTN-11) and is no
 // control: the page says so, and a rewritten history arrives as a held post to accept. The
 // page holds no sync logic; every value is the read's text (§12.3), and the forge link is
 // built from `web_base` alone (R-BTN-92).
@@ -42,8 +41,6 @@ export interface SyncView {
     last_refusal: { at: number; workflow: unknown; reason: unknown } | null;
   };
   held: { sha: string; parent_sha: string | null; head_sha: string | null; ticket_count: number; received_at: number; auto_accept_at: number; accepted_at: number | null }[];
-  mode: { mode: string; cutover_at: number | null };
-  adoptions?: Record<string, unknown>[];
   discrepancies: { since: number; by_kind: Record<string, number>; rows: Discrepancy[]; truncated: boolean };
   allowed: string[];
   not_built?: Record<string, string>;
@@ -120,7 +117,6 @@ const only = (allowed: unknown, id: string): string[] => (Array.isArray(allowed)
 
 function Body({ data, repository, row, window, onWindow }: { data: SyncView; repository: string; row: RepoRow | null; window: string; onWindow: (w: string) => void }) {
   const now = useClock();
-  const shadow = data.mode?.mode === 'shadow';
   const out = data.observation?.outstanding ?? null;
   const late = out !== null && (out.void === true || out.age_s >= OUTSTANDING_MARK_S);
   const held = Array.isArray(data.held) ? data.held : [];
@@ -130,18 +126,6 @@ function Body({ data, repository, row, window, onWindow }: { data: SyncView; rep
   const d = data.dispatch ?? ({} as SyncView['dispatch']);
   return (
     <>
-      <Band tone={shadow ? 'warn' : 'mut'}>
-        <div className="sync-line">
-          {shadow ? <Badge title="Git holds this repository’s claims; Baton records them.">SHADOW</Badge> : <Badge tone="ok"><Text value={data.mode?.mode} /></Badge>}
-          <span className="sync-grow">
-            {shadow
-              ? <>Git holds <Text mono value={repository} />’s claims, and Baton records them. Cutting over is one-way: Baton allocates its work from then on.</>
-              : <>Baton allocates <Text mono value={repository} />’s work{data.mode?.cutover_at != null ? <> — cut over <RelTime at={data.mode.cutover_at} /></> : null}.</>}
-          </span>
-          <Controls view="repository/sync" allowed={only(data.allowed, 'repo.cutover')} target={{ repository }} label="Mode" />
-        </div>
-      </Band>
-
       {data.diagnostics && Object.values(data.diagnostics).some((rows) => rows.length) ? <Section title="Sync diagnostics">
         <ul>{Object.entries(data.diagnostics).filter(([, rows]) => rows.length).map(([kind, rows]) => <li key={kind}>
           <Text value={kind.replace(/_/g, ' ')} />: {rows.length}

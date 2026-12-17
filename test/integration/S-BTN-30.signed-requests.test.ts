@@ -37,9 +37,7 @@ describe(`S-BTN-30 signed requests (${HOST})`, () => {
     const first = await signedCall(name, '/v1/runner/heartbeat', { body: await keyBeat(name, secret) });
     expect(first.res.status, JSON.stringify(await first.res.clone().json())).toBe(200);
     // Without a body: the digest is the empty string's.
-    const mode = await signedCall(name, '/v1/runner/mode?repository=docs', { secret });
-    expect(mode.res.status).toBe(200);
-    const holder = await signedCall(name, HOLDER);
+    const holder = await signedCall(name, HOLDER, { secret });
     expect(holder.res.status).toBe(200);
     // The runner is registered under the key's fingerprint, by the one name the key holds.
     expect(await rows('SELECT hostname, credential_id FROM runners')).toEqual([{ hostname: name, credential_id: SSH_KEYS[name].fingerprint }]);
@@ -161,7 +159,7 @@ describe(`S-BTN-30 signed requests (${HOST})`, () => {
     expect(res.status, JSON.stringify(await res.clone().json())).toBe(200);
     expect(await rows('SELECT id, credential_id FROM runners')).toEqual([{ id, credential_id: key.fingerprint }]);
     // Under the key now; the token's call is no longer this session's.
-    expect((await call('/v1/runner/mode?repository=docs', { headers: { Authorization: 'Bearer tok-vm-a', 'X-Runner-Secret': secret } })).status).toBe(401);
+    expect((await call('/v1/runner/tickets/docs:R3-9001/holder', { headers: { Authorization: 'Bearer tok-vm-a', 'X-Runner-Secret': secret } })).status).toBe(401);
   });
 
   it('a session under a key the seed revoked continues under its new key; nothing moves it back, and a token never takes it (round 2, 2-A-3)', async () => {

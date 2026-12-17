@@ -9,7 +9,7 @@ import { liveRepoParam, pathSegment, qualifiedTicket, ticketOf } from './kit';
 const RESYNC_WINDOW_MS = 30_000;
 
 /** S-BTN-323: both surfaces use the same validators and write transactions. */
-export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'runners' | 'claims' | 'cutover' | 'registry' | 'scope' | 'sql' | 'now' | 'queueSync'>, req: Request, url: URL, owner: string, role: 'administrator' | 'owner' | 'session', shared = false): Promise<Response | null> {
+export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'runners' | 'claims' | 'registry' | 'scope' | 'sql' | 'now' | 'queueSync'>, req: Request, url: URL, owner: string, role: 'administrator' | 'owner' | 'session', shared = false): Promise<Response | null> {
   if (req.method !== 'POST') return null;
   const candidates = matchActions(req.method, url.pathname).filter(({ action }) => action.ui);
   if (!candidates.length) return null;
@@ -83,16 +83,6 @@ export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'r
   if (action.id === 'claim.confirm' || action.id === 'claim.release') {
     return json(tx(() => core.claims.resolve(owner, number(params.claim), { action: action.id === 'claim.confirm' ? 'confirm' : 'release', confirm: true })));
   }
-  if (action.id === 'repo.cutover') {
-    return json(tx(() => core.cutover.cutover(owner, body)));
-  }
-  if (action.id === 'adoption.confirm') {
-    const { id: ticket, repository } = qualifiedTicket(params.ticket);
-    return json(tx(() => {
-      liveRepoParam(core.registry, repository);
-      return core.cutover.confirmAdoption(owner, ticket, body);
-    }));
-  }
   if (['ticket.hold', 'ticket.unhold', 'ticket.expedite'].includes(action.id)) {
     const override = checkOverride(body);
     return json(tx((repo) => {
@@ -140,7 +130,7 @@ export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'r
         `SELECT at FROM events WHERE kind = 'admin' AND at > ? AND repository_id = ? AND json_extract(detail_json, '$.act') = 'resync' ORDER BY at DESC, seq DESC LIMIT 1`,
         now - RESYNC_WINDOW_MS, repository)[0];
       if (last) throw new BatonError('conflict', `a resync of ${repository} was asked for under ${RESYNC_WINDOW_MS / 1000} seconds ago`);
-      core.queueSync({ repository, kind: 'sync', own: true });
+      core.queueSync({ repository, kind: 'sync' });
       logEvent(core.store, now, 'admin', `owner:${owner}`, { act: 'resync' }, null, null, repository);
     });
     return json({ ok: true });

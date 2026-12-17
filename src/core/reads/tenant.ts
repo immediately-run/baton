@@ -121,7 +121,7 @@ function registry(cx: ReadCtx, withRetired: boolean) {
   const retired = !withRetired ? [] : cx.sql<{ id: string }>('SELECT id FROM repositories WHERE retired_at IS NOT NULL ORDER BY id').flatMap(({ id }) => {
     const r = cx.core.registry.get(id);
     return r ? [{ id: r.id, github: r.github, forge: r.forge, web_base: r.web_base, default_branch: r.default_branch, weight: r.weight, head: null,
-      mode: cx.core.runners.mode(r.id), courses: [], ...extras(r.id) }] : [];
+      courses: [], ...extras(r.id) }] : [];
   });
   const seed_owners = cx.core.admin.seedOwnedRepositories();
   return { repositories: [...live, ...retired], ...(seed_owners.length ? { seed_owners } : {}) };

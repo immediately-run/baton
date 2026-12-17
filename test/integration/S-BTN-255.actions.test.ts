@@ -50,7 +50,6 @@ describe('S-BTN-255 the session’s actions (B-204)', () => {
     expect(by.get('claim.force-reap')).toMatchObject({ effect: 'destructive', ui: { view: ['repository/tickets/{ticket}'] } });
     expect(by.get('leg.stop')!.ui!.view).toEqual(['repository/tickets/{ticket}', 'repository/runners/{runner}']);
     expect(by.get('runner.status-request')!.http.match).toEqual({ kind: 'status_request' });
-    expect(by.get('repo.cutover')!.ui!.view).toEqual(['repository/sync']);
     expect(by.get('repo.list')).toMatchObject({ effect: 'read', http: { method: 'GET', path: '/v1/repositories' } });
     const screens = new Set(SCREENS.map((s) => s.id));
     for (const a of body.actions) {

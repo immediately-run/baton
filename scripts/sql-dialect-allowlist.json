@@ -29,7 +29,6 @@
   "src/core/contracts.ts | unresolved SQL interpolation | 79edee7786284474": 1,
   "src/core/courseView.ts | unresolved SQL interpolation | 76cc1184326da741": 1,
   "src/core/courses.ts | INSERT OR | 59a2313a05c1f25f": 1,
-  "src/core/cutover.ts | unresolved SQL interpolation | c444b2073cb88645": 1,
   "src/core/notices.ts | unresolved SQL interpolation | 35a40a91bfcbd964": 1,
   "src/core/outsideWork.ts | unresolved SQL interpolation | 3ade9d182e69abd6": 1,
   "src/core/ownerState.ts | PRAGMA | a207f7b04a7d6524": 1,

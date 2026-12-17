@@ -508,7 +508,6 @@ export async function coreViolations(k: KitInput): Promise<KitViolation[]> {
     if (!route.length) return [{ rule: 'generic-run', message: `no route from ${proposed.start} to an end` }];
 
     // One generic run (S-BTN-17 in the course's terms): claim, run the route, end done, confirmed.
-    core.store.transaction(() => core.cutover.cutover('test-course', { repository: REPO, confirm: true }));
     const secret = 'test-course-secret';
     const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret)))].map((b) => b.toString(16).padStart(2, '0')).join('');
     const tx = <T>(f: () => T) => core.store.transaction(f);

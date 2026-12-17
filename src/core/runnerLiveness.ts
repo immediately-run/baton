@@ -17,7 +17,7 @@ export function isLive(runner: Runner, now: number): boolean {
 
 /** R-BTN-19: the recorded lease when reaping an active claim, also shown on the dashboard's
  *  claim views. The active claim's runner row supplies the lease, not the roster's reap flag;
- *  imported claims have a separate reap_after, not a heartbeat lease (R-BTN-28). */
+ *  imported claims have a separate reap_after, not a heartbeat lease. */
 export function isClaimLeaseLive(runner: ClaimRunner, now: number): boolean {
   return runner.kind !== 'legacy' && now < claimLeaseEndsAt(runner);
 }
@@ -42,7 +42,7 @@ export function liveRunnerSql(prefix: Prefix = '', now: '?' | ':now' = '?'): str
 }
 
 /** R-BTN-75/77: a live runner counted for the claim gates must be able to claim: no imported
- *  placeholders and no revoked keys (R-BTN-28/58). The caller joins credentials as c. */
+ *  placeholders and no revoked keys (R-BTN-58). The caller joins credentials as c. */
 export function claimFleetSql(now: '?' | ':now' = '?'): string {
   return `${liveRunnerSql('w.', now)} AND w.kind != 'legacy' AND c.revoked_at IS NULL`;
 }

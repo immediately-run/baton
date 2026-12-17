@@ -210,12 +210,6 @@ export async function delivery(core: Pick<BatonCore, 'store' | 'webhooks' | 'syn
   if (!raw) throw new BatonError('unauthenticated', 'no webhook principal');
   const out = core.store.transaction(() => core.webhooks.receive(JSON.parse(raw) as Delivery));
   if (out.outcome === 'dispatched') {
-    // B-92's live run: the delivery's row is what proves it arrived, on either side of the
-    // cutover. The dispatch itself goes to every repository the path named, whatever its mode
-    // (R-BTN-73: the sync posts the board snapshot before the cutover too, and a snapshot
-    // under 15 minutes old is what cutover.ts needs when its day comes — the round-1 filter
-    // held shadow repositories back while the alarm's own backstop sent them 30 seconds
-    // later, so the code, the spec and the runbook disagreed until it went).
     core.syncNow(out.now);
     if (out.trailing.length) await core.armBy(core.webhooks.nextTrailing());
     // B-89: the stamp this delivery wrote arms the alarm for the backstop's instant.

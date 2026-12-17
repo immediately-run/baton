@@ -75,14 +75,12 @@ describe('S-BTN-254 the root read (B-204)', () => {
     expect(answer.server_time).toBe(T0);
 
     const docs = rowOf(answer, 'docs');
-    expect(Object.keys(docs).sort()).toEqual(['courses', 'default_branch', 'discrepancies_7d', 'exclusive_goal', 'forge', 'github', 'head', 'id', 'mode',
+    expect(Object.keys(docs).sort()).toEqual(['courses', 'default_branch', 'discrepancies_7d', 'exclusive_goal', 'forge', 'github', 'head', 'id',
       'needs_you', 'ready', 'runners_alive', 'runners_total', 'running', 'web_base', 'weight']);
     const reg = (registry.json.repositories as Row[]).find((r) => r.id === 'docs')!;
     for (const k of ['id', 'github', 'forge', 'web_base', 'default_branch', 'weight']) expect([k, docs[k]]).toEqual([k, reg[k]]);
     expect(docs.courses).toEqual((reg.courses as Row[]).map((c) => ({ id: c.id, version: c.version })));
     expect(docs.head).toEqual({ sha: reg.head.sha, received_at: reg.head.received_at, observation: expect.any(Number) });
-    expect(docs.mode).toBe('cut-over');
-    expect(rowOf(answer, 'ops').mode).toBe('shadow');
     expect(rowOf(answer, 'ops').head).toBeNull();
     expect(docs.exclusive_goal).toBeNull();
 

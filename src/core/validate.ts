@@ -111,7 +111,7 @@ export const qualify = (repository: string, local: string) => `${repository}:${l
 export const repositoryOf = (ticketId: string) => ticketId.slice(0, ticketId.indexOf(':'));
 export const localOf = (ticketId: string) => ticketId.slice(ticketId.indexOf(':') + 1);
 
-/** A repository named by a runner or the owner (`?repository=`, a cutover, a held accept). */
+/** A repository named by a runner or the owner (`?repository=`, a held accept). */
 export function checkRepositoryId(v: unknown, field = 'repository'): string {
   if (typeof v !== 'string' || !REPOSITORY_ID.test(v)) throw new BatonError('invalid-params', `${field}: must be a repository id`);
   return v;
@@ -720,20 +720,6 @@ export function checkMessage(body: unknown, minClient = MIN_CLIENT): CheckedMess
   if (!reasons.includes(x.reason as never) && x.reason !== LEGACY_OWNER_CANCEL) bad('payload.reason', `must be one of ${reasons.join(', ')}`);
   checkConfirm(b);
   return { to_runner_id: b.to_runner_id as number, kind: 'release', payload: { ticket_id, reason: x.reason === LEGACY_OWNER_CANCEL ? 'owner-stop' : x.reason } };
-}
-
-export function checkShadowReport(body: unknown) {
-  if (!isObj(body)) bad('body', 'must be a JSON object');
-  const b = body as Record<string, unknown>;
-  if (b.transition !== 'claim' && b.transition !== 'set') bad('transition', "must be 'claim' or 'set'");
-  return {
-    transition: b.transition as 'claim' | 'set',
-    ticket_id: matches(TICKET_ID, 'ticket_id')(b.ticket_id),
-    status: matches(NAME, 'status')(b.status),
-    // `claim.sh claim` writes the nonce; a later `set` may not know it.
-    nonce: b.transition === 'claim' ? matches(/^[0-9a-f]{6}$/, 'nonce')(b.nonce) : optional(b.nonce, matches(/^[0-9a-f]{6}$/, 'nonce')),
-    at: isTime(b.at) ? (b.at as number) : bad('at', 'must be epoch ms'),
-  };
 }
 
 // ── claims (§6.2, §6.5, §6.7; R3-1212) ───────────────────────────────────────────────────

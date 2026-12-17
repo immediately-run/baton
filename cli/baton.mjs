@@ -421,6 +421,7 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
     const id = numericId(positional[0], 'claim id');
     return { method: 'POST', path: `${admin}/claims/${id}/${verb}`, body: { confirm: true }, confirm: ask(`${verb} claim ${id}?`, flags.yes) };
   }
+  // Keep the published admin syntax for servers that still expose these routes.
   if (role === 'admin' && cmd === 'adoption' && verb === 'confirm') {
     const { flags, positional } = parseArgs(targets, ['json', 'yes'], [], 1);
     const { repository, local } = ticketArg(need(positional[0], 'the ticket'), home);

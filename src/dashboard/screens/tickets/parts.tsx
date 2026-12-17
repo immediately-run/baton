@@ -95,7 +95,6 @@ const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? 
 // The ready list's gate and offer-filter codes (§6.6), in dashboard words.
 export const READY_RULE_TEXT: Record<string, string> = {
   frozen: 'Baton has paused new claims',
-  'not-cut-over': 'The arena has not switched to Baton for claims',
   'unsigned-control': 'The owner has not signed the control files',
   'no-runner': 'No live runner is available',
   'not-ready': 'The queued leg is not ready',

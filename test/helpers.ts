@@ -204,8 +204,7 @@ export async function beat(cred: keyof typeof TOKENS, secret: string, over: Reco
 
 // ── claims (R3-1212) ──────────────────────────────────────────────────────────────────────
 
-/** The one-way cutover of a repository (docs by default), set directly as the harness does
- *  (R-BTN-28; R3-1217 adds the call). */
+/** Seed a historical cutover timestamp for fixtures that still exercise legacy state. */
 export function cutover(at = 1, repository = 'docs') {
   return rows('UPDATE repositories SET cutover_at = ? WHERE id = ?', at, repository);
 }

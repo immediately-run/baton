@@ -1,11 +1,11 @@
 // Strip.tsx — the overview strip (B-208 item 2), drawn by the shell on every repository screen
 // from the screen's `repo.list` row and from nothing else: "running now n · ready n · needs you
-// n", each a link to Board, Tickets and Conditions; the head's short sha and its age; a SHADOW
-// mark where the repository is not cut over. No control, no second read.
+// n", each a link to Board, Tickets and Conditions; the head's short sha and its age.
+// No control, no second read.
 import { shortSha } from '../lib/format';
 import { Text } from '../lib/Text';
 import type { RepoRow } from '../lib/types';
-import { Badge, RelTime } from '../lib/ui';
+import { RelTime } from '../lib/ui';
 import { Link, pathOrNull } from './router';
 
 /** Open conditions and queued person questions (B-57). */
@@ -19,8 +19,6 @@ export function CountText({ n }: { n: unknown }) {
   return <span className="mono strip-n">{v === null ? '—' : String(v)}</span>;
 }
 
-/** Is the repository's mode anything but cut over? (R-BTN-28: `shadow` until the cut-over.) */
-export const isShadow = (row: RepoRow) => row.mode !== undefined && row.mode !== 'cut-over';
 
 export function Strip({ row }: { row: RepoRow }) {
   const to = (id: string) => pathOrNull(id, { repository: row.id }) ?? '/';
@@ -36,7 +34,6 @@ export function Strip({ row }: { row: RepoRow }) {
       </span>
       <span className="strip-meta">
         <span className="strip-head">head <Text mono value={row.head ? shortSha(row.head.sha) : '—'} />{row.head?.received_at != null ? <> · received <RelTime at={row.head.received_at} /></> : null}</span>
-        {isShadow(row) ? <Badge title="Git holds this repository’s claims; Baton records them.">SHADOW</Badge> : null}
       </span>
     </nav>
   );

@@ -179,34 +179,6 @@ describe('R-BTN-75 as amended by R3-1254, B-26: held versus blocked', () => {
     expect(log.map((e) => e.kind)).toEqual(['blocked', 'unblocked', 'blocked', 'unblocked']);
   });
 
-  it('a shadow claim’s end is an end: it logs blocked; the claim that started it logged nothing', async () => {
-    git.add('B').add('A', { blocked_by: ['B'] });
-    await git.post();
-    // No cutover: the repository takes shadow reports (§13 step 2).
-    const w = await register('vm-a');
-    git.tickets.get('A')!.blocked_by = [];
-    await git.post();
-    const report = (body: unknown) => runnerCall('/v1/runner/shadow-report', { cred: 'vm-a', secret: w.secret, body });
-    // A shadow claim is a claim’s start: silent (R-BTN-77).
-    expect((await report({ transition: 'claim', ticket_id: 'docs:A', status: 'in-progress', nonce: 'aaaaaa', at: T0 })).status).toBe(200);
-    // The dependency returns while A is shadow-held: the row is written, nothing logged.
-    git.tickets.get('A')!.blocked_by = ['B'];
-    await git.post();
-    expect(await blockRows('A')).toHaveLength(1);
-    expect(await since('A')).toBeNull(); // held
-    expect(await kinds('blocked')).toEqual(['docs:A']); // neither the shadow claim nor the post logged
-    // The shadow claim ends (a releasing status): the end leaves A blocked — and logs it (B-26).
-    expect((await report({ transition: 'set', ticket_id: 'docs:A', status: 'available', at: T0 + 1 })).status).toBe(200);
-    expect(await rows<{ status: string; end_reason: string }>('SELECT status, end_reason FROM claims')).toEqual([{ status: 'released', end_reason: 'shadow:available' }]);
-    expect(await since('A')).not.toBeNull(); // the end: blocked again
-    expect(await kinds('blocked')).toEqual(['docs:A', 'docs:A']); // …and logged (B-26)
-    // The dependency closes: the unblocked follows the blocked the shadow end logged.
-    git.tickets.get('A')!.blocked_by = [];
-    await git.post();
-    expect(await since('A')).toBeNull();
-    const log = await rows<{ kind: string }>(`SELECT kind FROM events WHERE kind IN ('blocked', 'unblocked') ORDER BY seq`);
-    expect(log.map((e) => e.kind)).toEqual(['blocked', 'unblocked', 'blocked', 'unblocked']);
-  });
 });
 
 describe('R-BTN-75: the counts crossing zero', () => {

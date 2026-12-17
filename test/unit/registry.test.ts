@@ -18,7 +18,7 @@ const claimsOf = (repository: string, workflow: string, branch = 'trunk') =>
 describe('checkRegistration', () => {
   it('fills the defaults and keeps what it was given', () => {
     expect(checkRegistration(OPS)).toEqual({
-      ...OPS, forge_repo_id: null, weight: 100, transcript_repos: [], cut_over: false,
+      ...OPS, forge_repo_id: null, weight: 100, transcript_repos: [],
       // R-BTN-92/93 (R3-1262): a GitHub repository's forge fields and CI identity default from its path.
       forge: 'github', remote: 'https://github.com/immediately-run/ops.git', web_base: 'https://github.com/immediately-run/ops',
       ci_identity: { kind: 'github-actions' }, sync_keys: [], dispatch: { kind: 'github-app' },
@@ -42,10 +42,10 @@ describe('checkRegistration', () => {
 
 describe('the registry', () => {
   it('the deployment seed registered docs and baton, with their board heads waiting for a first snapshot', async () => {
-    expect(await rows(`SELECT id, github, weight, cutover_at FROM repositories`)).toEqual([
-      { id: 'docs', github: 'immediately-run/docs', weight: 100, cutover_at: null },
-      // R3-1266: this repository itself, cut over from its first ticket (R-BTN-28).
-      { id: 'baton', github: 'immediately-run/baton', weight: 100, cutover_at: expect.any(Number) },
+    expect(await rows(`SELECT id, weight FROM repositories`)).toEqual([
+      { id: 'docs', weight: 100 },
+      // R3-1266: this repository itself is also seeded.
+      { id: 'baton', weight: 100 },
     ]);
     expect(await rows(`SELECT repository_id, sha FROM board_head`)).toEqual([{ repository_id: 'docs', sha: null }, { repository_id: 'baton', sha: null }]);
   });

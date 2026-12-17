@@ -82,7 +82,7 @@ describe('S-BTN-250 sessions read the repository reads (B-192)', () => {
       const viaKey = await read(docsOwner, path);
       expect([path, viaKey.status]).toEqual([path, 200]);
       expect(viaSession.json).toEqual(path.endsWith('/board')
-        ? { ...viaKey.json, running_diagnostics: { adoptions: [], fence_pending: [], unacknowledged_releases: [] } }
+        ? { ...viaKey.json, running_diagnostics: { fence_pending: [], unacknowledged_releases: [] } }
         : viaKey.json);
     }
     // An administrator's session reads every live repository — the owner routes of one it

@@ -9,7 +9,7 @@ import { withWaiting, type Inherited } from './waits';
 import type { BoardOutputFilter, SqlValue } from './ports';
 
 type StateViewCore = Pick<BatonCore, 'sql' | 'now' | 'capacityFigures' | 'registry' | 'courses' | 'queues'
-  | 'runners' | 'claims' | 'admin' | 'instance' | 'blocks' | 'notices' | 'stations' | 'cutover' | 'capacity'
+  | 'runners' | 'claims' | 'admin' | 'instance' | 'blocks' | 'notices' | 'stations' | 'capacity'
   | 'scope' | 'questions' | 'conditions' | 'waits' | 'history' | 'resources' | 'observations' | 'provenance' | 'syncDiagnostics'>;
 
 /** Runner diagnostics: a BATON_KEYS list that was refused, or that names a revoked key (R3-1239). */
@@ -39,14 +39,14 @@ export function unsignedControlView(core: Pick<BatonCore, 'sql'>, now: number) {
 // ── the dashboard's state (§14: Ready and Providers in rollout step 1) ─────────────────
 
 /** One registered repository as the state lists it (B-90: `baton board` reads the same):
- *  its own head and its own mode (R-BTN-47, R-BTN-28), and its courses with their queues. */
+ *  its own head (R-BTN-47), and its courses with their queues. */
 function uiRepo(core: Pick<BatonCore, 'sql' | 'courses' | 'queues' | 'runners'>, repo: Repository) {
   const sha = headOf(core, repo.id);
   const head = sha ? core.sql('SELECT sha, parent_sha, received_at, ticket_count FROM board_snapshots WHERE repository_id = ? AND sha = ?', repo.id, sha)[0] ?? null : null;
   const courses = core.courses.all().filter((c) => c.repository_id === repo.id).map(({ id, version, min_runner_version }) => ({ id, version, min_runner_version,
       // R-BTN-79: the course's intake and each of its queues, for the Courses view.
       intake: core.queues.intake(repo.id, id), queues: core.queues.legs(repo.id, id).map(({ leg, depth, max_queue }) => ({ leg, depth, max_queue })) }));
-  return { id: repo.id, github: repo.github, forge: repo.forge, web_base: repo.web_base, default_branch: repo.default_branch, weight: repo.weight, head, mode: core.runners.mode(repo.id), courses };
+  return { id: repo.id, github: repo.github, forge: repo.forge, web_base: repo.web_base, default_branch: repo.default_branch, weight: repo.weight, head, courses };
 }
 
 /** `GET /v1/admin/repositories` (B-90, R-BTN-179): the registry as the dashboard's state lists
@@ -195,7 +195,7 @@ export function stateView(core: StateViewCore) {
   // R3-1258 (R-BTN-87): the envelope's figures read ONCE for the whole answer — Needs you's
   // `capacity` listing and the Capacity view share them (B-240's statement budget).
   const figures = core.capacityFigures();
-  // Each registered repository: its own head and its own mode (R-BTN-47, R-BTN-28).
+  // Each registered repository: its own head (R-BTN-47).
   const repositories = adminView(core).repositories;
   const ready = readyRows(core, repositories);
   // The Runners view, read once for both the rows it serves and Needs you's stale clients
@@ -218,7 +218,7 @@ export function stateView(core: StateViewCore) {
     // B-4 (§11.4's tenant settings, R-BTN-113): the instance settings — `session_hosts` the
     // client's link gate checks against (§12.3).
     instance: core.instance.view(),
-    diagnostics: { ...core.syncDiagnostics(now), ...core.claims.claimDiagnostics(now), adoptions: core.cutover.adoptions(), keys: keysNotice(core),
+    diagnostics: { ...core.syncDiagnostics(now), ...core.claims.claimDiagnostics(now), keys: keysNotice(core),
       // R-BTN-87 (R3-1258): the figures over 80% of the envelope.
       ...core.capacity.envelopeWarnings(figures),
       // R-BTN-197 (B-254): each live runner whose own version statement is below the
