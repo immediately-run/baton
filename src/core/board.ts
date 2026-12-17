@@ -1,4 +1,5 @@
-import { boundedJson, GIT_SHA, isSourceBranch } from './validate';
+import { boundedJson, checkRosterAttestation, GIT_SHA, isSourceBranch } from './validate';
+import { ROSTER_TYPE, type RosterAttestation } from '../shared/roster';
 
 /** The owner's ruling (2026-11-26, R-BTN-134): a branch source has no trust model, and wherever
  *  Baton shows one it says so. `repository` is named where the reader knows it. */
@@ -184,6 +185,7 @@ export interface BoardPayload {
    *  a person leg's answer read from the ticket's `answer:` — is acted on (R-BTN-116); an
    *  arrival Baton does not apply is recorded `arrival-unapplied` (R-BTN-39). */
   attestations?: PostedAttestation[];
+  roster_attestation?: RosterAttestation;
   /** B-127 (R-BTN-66 as amended): what the sync found about owner-signed control inputs at this
    *  commit — the groups a runner loads `agent_command`, overrides and `rank.mjs` from, and the
    *  control inputs whose last change no owner key signed (the `unsigned-control` notice's list,
@@ -346,6 +348,7 @@ export function checkAttestations(value: unknown): PostedAttestation[] {
       throw new BatonError('invalid-params', `${at}.type must be a schema id <id>@<version>`);
     }
     if (typeof a.ticket !== 'string' || !LOCAL_ID.test(a.ticket)) throw new BatonError('invalid-params', `${at}.ticket must be a local ticket id`);
+    if (a.type === ROSTER_TYPE) throw new BatonError('invalid-params', `${ROSTER_TYPE} has an arena subject, not a ticket`);
     const ref = a.ref;
     if (ref !== undefined && ref !== null && (typeof ref !== 'string' || ref.length > 200)) {
       throw new BatonError('invalid-params', `${at}.ref must be a short string or null`);
@@ -462,6 +465,7 @@ export function checkPayload(body: unknown, repo?: string): BoardPayload {
   // type's own validation — and whether Baton applies the fact — is where the type is read
   // (R-BTN-116 reads `std:decision@1`; the other types arrive with B-146 and B-120).
   if (p.attestations !== undefined) checkAttestations(p.attestations);
+  if (p.roster_attestation !== undefined) p.roster_attestation = checkRosterAttestation(p.roster_attestation);
   checkWorkHeads(p);
   // B-127 (R-BTN-66 as amended): the post's signed-control record. The shape and bounds here;
   //  whose keys may sign is Baton's own fact (the repository's human-only owner keys), which the

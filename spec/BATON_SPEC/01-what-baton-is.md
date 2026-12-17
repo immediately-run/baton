@@ -214,7 +214,7 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
   enforces it: its list of course words may not appear in `src/core/` outside contract-test
   fixtures, beyond an exceptions list that only shrinks; `src/defaults/` is exempt and never
   imported by `src/core/`; the toy course `chore` runs the generic scenarios (S-BTN-28).
-- **R-BTN-66 (agents can change anything in git; what they must not change lives in Baton).** `status: partly B-484`
+- **R-BTN-66 (agents can change anything in git; what they must not change lives in Baton).** `status: partly B-483 B-331 B-485`
   An agent can change every byte of an arena's config repository — `.baton/`, the sync,
   requirements, computed bars and leg states, reviews. Baton does not
   replace or fortify git's security model: whoever can push, or is a pusher (R-BTN-139), is a
@@ -235,8 +235,9 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
       non-proposal starts, setting `requires` and the assignee — whether or not that member can push
       to the config repository; no act is narrowed for them.
     - **The sync posts it.** Baton holds no forge credential for reading membership, so the arena's sync,
-      which does, reads the list and posts it as an attestation, `std:roster@1`
-      (R-BTN-110, R-BTN-181). Each roster change is an event in the arena's
+      which does, reads the list for the arena's registered forge repository ID (R-BTN-138) and
+      posts it as an attestation, `std:roster@1` (R-BTN-110, R-BTN-181). If the ID is absent or
+      does not match, the sync posts the board without refreshing the roster. Each roster change is an event in the arena's
       history naming the credential that posted it and the accounts it added or dropped.
     - **Fresh, or nothing.** The latest roster counts for 24 hours. Every `course.start`, session
       claim and renewal is checked against it; an older roster raises `baton.roster-stale` on the
@@ -248,6 +249,11 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
     - The roster adds no key role and is separate from repository members (R-BTN-204).
     - **Plain git**, with no forge to ask: the roster is the arena's owners' people, unless the git
       host posts `std:roster@1` itself with a `service:` key the policy admits.
+    - **Built:** the authenticated source setting, sync and roster read. The owner grants read
+      exposes roster freshness as `roster.state`. A failed forge roster read does not renew the
+      roster or stop the ticket board from syncing. Forge sign-in (B-483), `course.start` and
+      keyless session claim admission and renewal (B-331, B-485) must use that read at their
+      own authorization boundaries; key-role claims do not use it.
   - **What stays in git**, where agents may improve it: course files,
     `branch_pattern`, `min_runner_version`, station functions, ranking code. They are protected
     paths (R-BTN-184), landed as the policy's `paths.control` says.

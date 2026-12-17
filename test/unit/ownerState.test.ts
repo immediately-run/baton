@@ -124,7 +124,7 @@ describe('R-BTN-88: the export', () => {
     expect(first.format).toBe(OWNER_STATE_FORMAT);
     expect(first.exported_at).toBe(Number((await rows<{ value: string }>(`SELECT value FROM baton_settings WHERE key = 'sealed_at'`))[0].value));
     // G-BTN-78: restorable sections and the audit-only evidence.
-    expect(Object.keys(first.sections).sort()).toEqual([...SECTIONS.map((s) => s.table), 'attestations'].sort());
+    expect(Object.keys(first.sections).sort()).toEqual([...SECTIONS.map((s) => s.table), 'attestations', 'roster_attestations'].sort());
     // The digest is over the RFC 8785 canonical JSON of the rest: sorted keys, whatever order
     // the exporter's own objects arrived in.
     const { digest, ...rest } = first;

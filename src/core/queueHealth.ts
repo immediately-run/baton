@@ -12,6 +12,8 @@ const granted = `(NOT COALESCE((c.created_by LIKE 'owner:%' OR c.created_by LIKE
 export type Queued = { repository_id: string; ticket_id: string; leg: string; queued_since: number };
 export type Diagnosis = Queued & { code: string | null };
 
+export const ALL_ARENAS_QUEUE_MIGRATION = 211;
+
 export class QueueHealth {
   constructor(private readonly store: Store) {}
 

@@ -4,6 +4,7 @@ import { headOf } from './sync';
 import { fileUrl, hiddenSessionLink } from './links';
 import { briefMark, writtenBy } from './provenance';
 import type { Repository } from './registry';
+import { readRoster } from './roster';
 import { withWaiting, type Inherited } from './waits';
 import type { BoardOutputFilter, SqlValue } from './ports';
 
@@ -56,10 +57,11 @@ export function adminView(core: Pick<BatonCore, 'registry' | 'sql' | 'courses' |
 
 /** `GET /v1/owner/{repository}/grants` (R-BTN-146, B-90): the repository's owner keys, the
  *  grants on it, and its owners' settings — the dashboard's state's own reads, for its owners. */
-export function grantsView(core: Pick<BatonCore, 'admin' | 'now'>, repo: string) {
+export function grantsView(core: Parameters<typeof readRoster>[0] & Pick<BatonCore, 'admin'>, repo: string) {
   // The same four sections `stateView().limits` serves, over one repository: owners, grants
   // settings and the bars in force.
   const limits = core.admin.view(core.now());
+  const roster = readRoster(core, repo);
   return {
     repository: repo,
     owners: limits.owners.filter((o) => o.repository_id === repo),
@@ -73,6 +75,7 @@ export function grantsView(core: Pick<BatonCore, 'admin' | 'now'>, repo: string)
       other_repositories: limits.grants.filter((o) => o.credential_id === g.credential_id && o.repository_id !== repo).map((o) => o.repository_id).sort(),
     })),
     settings: limits.settings.find((s) => s.repository_id === repo) ?? null,
+    roster: { state: roster.state, ...(roster.state === 'fresh' ? { expires_at: roster.expires_at } : {}) },
     // R-BTN-67: the bars in force and scheduled, always carrying their repository's id.
     bars: limits.bars.filter((b) => (b as { repository_id: string }).repository_id === repo),
     server_time: core.now(),

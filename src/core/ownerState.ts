@@ -21,6 +21,8 @@ import { checkRegisteredDispatch } from './registry';
 import { heldPositionFault } from './heldPosition';
 import type { Forge } from './links';
 import type { Store } from './ports';
+import { ROSTER_MIGRATION } from './roster';
+import { ALL_ARENAS_QUEUE_MIGRATION } from './queueHealth';
 
 export const OWNER_STATE_FORMAT = 'baton.owner-state/v1';
 
@@ -309,9 +311,11 @@ export class OwnerState {
       });
     }
     sections.attestations = this.sectionRows('attestations', 'id'); // Evidence is exported for audit, never restored.
+    const schema = this.rows<{ n: number }>('SELECT COALESCE(MAX(id), 0) AS n FROM _baton_migrations')[0].n;
+    if (schema >= ROSTER_MIGRATION) sections.roster_attestations = this.sectionRows('roster_attestations', 'repository_id');
     const out: OwnerStateExport = {
       format: OWNER_STATE_FORMAT,
-      schema_version: this.rows<{ n: number }>('SELECT COALESCE(MAX(id), 0) AS n FROM _baton_migrations')[0].n,
+      schema_version: schema,
       exported_at: sealedAt,
       origin: this.c.origin,
       events_seq: eventHead(this.c.store),
@@ -474,11 +478,13 @@ export class OwnerState {
     // applied before it, which need not be 0207 — has its retired grants and floors ignored.
     const before = this.rows<{ n: number | null }>('SELECT MAX(id) AS n FROM _baton_migrations WHERE id < ?', DROP_PROTECTION_MIGRATION)[0].n;
     const legacy = mine >= DROP_PROTECTION_MIGRATION && before != null && b.schema_version === before;
-    // 0211 only replaces queue views: both the pre-cutover and 0209 exports still fit.
-    const compatible = mine === RUNNER_CUTOVER_MIGRATION || mine === 211;
-    const beforeCutover = compatible && b.schema_version === DROP_PROTECTION_MIGRATION;
-    const beforeQueueViews = mine === 211 && b.schema_version === RUNNER_CUTOVER_MIGRATION;
-    if (b.schema_version !== mine && !legacy && !beforeCutover && !beforeQueueViews) {
+    // 0211 changes only queue views; 0212 adds a defaulted roster source and audit-only evidence.
+    const queueViewsOrRoster = mine === ALL_ARENAS_QUEUE_MIGRATION || mine === ROSTER_MIGRATION;
+    const beforeCutover = (mine === RUNNER_CUTOVER_MIGRATION || queueViewsOrRoster)
+      && b.schema_version === DROP_PROTECTION_MIGRATION;
+    const compatible = (queueViewsOrRoster && b.schema_version === RUNNER_CUTOVER_MIGRATION)
+      || (mine === ROSTER_MIGRATION && b.schema_version === ALL_ARENAS_QUEUE_MIGRATION);
+    if (b.schema_version !== mine && !legacy && !beforeCutover && !compatible) {
       throw new BatonError('invalid-params', `the export's schema_version ${b.schema_version} is not this Baton's ${mine}`);
     }
     const { digest: _d, ...rest } = b;
