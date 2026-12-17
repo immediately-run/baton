@@ -909,7 +909,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         const question = reviewQuestionRecord(out, ctx.decision_answers ?? [], answer.answer === 'owner');
         if (question) {
           if (!ctx.station) throw new LegError('error.contract-output', 'an owner-only review needs its departure station');
-          const wait = reviewNeedWait(question, ctx.station, reviewedHeads, blockingCount(out), ctx.metPersonNeeds, names ? answer.pr : null);
+          const wait = reviewNeedWait(question, ctx.station, reviewedHeads, blockingCount(out), ctx.metPersonNeeds, names ? answer.pr : null, ctx);
           if (wait) return wait;
         }
         answer.answer = 'changes';

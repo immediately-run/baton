@@ -41,3 +41,16 @@ export function targetPr(ctx: RegisteredTargets, url: string): { repo: ForgeRepo
   if (!repo || !isPullRequestUrl(repo.forge, url, repo.webBase)) return null;
   return { repo, number: Number(ref.number) };
 }
+
+/** Resolve the PR named by a leg, including the legacy unregistered close path. */
+export function namedPr(ctx: RegisteredTargets, url: string): { repo: ForgeRepo; number: number } | null {
+  if (!ctx.forge_home) {
+    const ref = parsePrUrl(url);
+    if (!ref) return null;
+    let origin: string;
+    try { origin = new URL(url).origin; } catch { return null; }
+    const repo = fromRemote(`${origin}/${ref.path}`, true);
+    if (repo) return { repo, number: Number(ref.number) };
+  }
+  return targetPr(ctx, url);
+}

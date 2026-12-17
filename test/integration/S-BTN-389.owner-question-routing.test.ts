@@ -98,9 +98,17 @@ it('waits after an owner-only changes verdict without offering fix or spending a
   const heads = [{ pr: 'https://github.com/org/code/pull/12', head: 'a'.repeat(40) },
     { pr: 'https://github.com/org/other/pull/25', head: 'b'.repeat(40) }];
   const target = heads[1].pr;
-  expect(() => reviewNeedWait(record, 'pr-open', heads, 1, undefined, 'https://github.com/org/other/pull/26'))
-    .toThrow('must name a PR from the live review heads');
-  const wait = reviewNeedWait(record, 'pr-open', heads, 1, undefined, target)!;
+  const targets = {
+    forge_home: { forge: 'github' as const, path: 'org/home', webBase: 'https://github.com/org/home' },
+    forge_repositories: ['org/code', 'org/other'].map((path, i) => ({
+      path, forge: 'github' as const, host: 'github.com', web_base: `https://github.com/${path}`, repo_id: String(i + 1), owner_id: '1',
+    })),
+  };
+  for (const invalid of ['https://github.com/org/other/pull/26', 'https://example.com/Org/Other/pull/25', 'https://github.com/Org/Other/pulls/25']) {
+    expect(() => reviewNeedWait(record, 'pr-open', heads, 1, undefined, invalid, targets))
+      .toThrow('must name a PR from the live review heads');
+  }
+  const wait = reviewNeedWait(record, 'pr-open', heads, 1, undefined, 'https://github.com/Org/Other/pull/25', targets)!;
   const need = wait.needs[0];
   expect(need).toMatchObject({ kind: 'person', text: expect.stringContaining(record.question) });
   expect(decide(wait, graphOf(CREATE_PR_COURSE), 'review', 'pr-open')).toEqual({ kind: 'suspend', reached: 'pr-open',
@@ -128,13 +136,13 @@ it('waits after an owner-only changes verdict without offering fix or spending a
   const verdict = resumedReview('pr-open', heads.toReversed(), previous_attempts, met_person_needs);
   expect(verdict).toEqual({ count: 1, pr: target });
   expect(await move(resumed.json.claim_id, { leg: 'review' })).toMatchObject({ status: 200, json: { run: 1 } });
-  const close = () => prClose({ checkout: '.', ticket: { id: 'P' }, leg: 'review' },
+  const close = () => prClose({ checkout: '.', ticket: { id: 'P' }, leg: 'review', ...targets },
     { verdict: 'changes', pr: verdict?.pr, reviewedHeads: heads, openBlockers: verdict?.count }, (cmd, args) => {
       expect(cmd).toBe('gh'); // No checkout branch to infer a target from.
       expect(args).toContain('repos/org/other/issues/25/comments');
       return JSON.stringify({ html_url: `${target}#issuecomment-1` });
     });
-  for (const name of ['BATON_GITHUB_API_URL', 'BATON_GITHUB_TOKEN_FILE', 'BATON_GITHUB_GIT_URL']) vi.stubEnv(name, undefined);
+  for (const name of ['BATON_GITHUB_API_URL', 'BATON_GITHUB_TOKEN_FILE', 'BATON_GITHUB_GIT_URL', 'GH_TOKEN', 'GITHUB_TOKEN']) vi.stubEnv(name, undefined);
   const evidence = await close().finally(() => vi.unstubAllEnvs());
   expect(evidence).toBe(`${target}#issuecomment-1`);
   const completed = await endClaim('vm-a', runner.secret, resumed.json.claim_id, { end_reason: 'suspended:reviewed', reached: 'reviewed',

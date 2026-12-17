@@ -9,7 +9,8 @@ In `create-pr`, a `changes` verdict with a valid `Owner-Question` record and zer
 blockers suspends `review` in place with a `person` outside need. The ticket is blocked, the
 need raises `baton.person-need`, no fix is queued and no attempt is spent. After the owner
 acknowledges the need, `review` resumes and routes to `fix` on unchanged heads, subject to the
-review-round limit, and closes on the original named PR even when several PRs were reviewed.
+review-round limit, and closes on the original named PR even when several PRs were reviewed
+and the verdict uses a different repository path casing than the live manifest.
 A fresh review on changed heads cannot reopen the same finding and question while its
 review-posted acknowledgement is retained. An acknowledged source need with identical text
 does not replace that acknowledgement or prevent the review posting its own need. A review

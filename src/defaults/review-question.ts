@@ -6,6 +6,7 @@ import { PR_URL } from '../core/forges';
 import { checkLegNeeds, checkReviewQuestion, type Output, type ReviewQuestion } from '../core/validate';
 import { LegError } from '../runner/legClient.mjs';
 import type { PostedDecisionAnswer, ClaimAnswer } from '../shared/runner-wire';
+import { namedPr, type RegisteredTargets } from './forges/targets';
 import type { ReviewedHead } from './review-scope';
 
 const NAME = 'review-question';
@@ -62,11 +63,18 @@ export function metReviewNeeds(met: ClaimAnswer['met_person_needs']) {
 
 /** Use the question and finding as the identity, not its round, PR head or option order. */
 export function reviewNeedWait(question: ReviewQuestion, from: string, heads: readonly ReviewedHead[], count: number | undefined,
-  met: ClaimAnswer['met_person_needs'], pr?: string | null) {
+  met: ClaimAnswer['met_person_needs'], pr?: string | null, targets: RegisteredTargets = {}) {
   const prefix = `Review question ${keyOf(question)}: `;
   if (metReviewNeeds(met).some((n) => n.text.startsWith(prefix))) return null;
-  if (pr != null && (!PR_URL.test(pr) || !heads.some((h) => h.pr === pr))) {
-    throw new LegError('error.contract-output', 'the owner-only verdict must name a PR from the live review heads');
+  let manifestPr: string | undefined;
+  if (pr != null) {
+    const named = namedPr(targets, pr);
+    manifestPr = named ? heads.find((h) => {
+      const live = namedPr(targets, h.pr);
+      return live?.number === named.number && live.repo.forge === named.repo.forge
+        && live.repo.webBase.toLowerCase() === named.repo.webBase.toLowerCase();
+    })?.pr : undefined;
+    if (!manifestPr) throw new LegError('error.contract-output', 'the owner-only verdict must name a PR from the live review heads');
   }
   const prompt = question.question.replace(/[\u0000-\u001f\u007f-\u009f<>{}]/g, ' ').trim();
   const textWith = (suffix: string) => {
@@ -78,7 +86,7 @@ export function reviewNeedWait(question: ReviewQuestion, from: string, heads: re
   let text = textWith('');
   for (let i = 2; taken.has(text); i++) text = textWith(` (${i})`);
   return { suspend: true as const, reached: from, next: 'review', needs: checkLegNeeds([{ kind: 'person', text }]),
-    ...(heads.length ? { detail: `review-wait ${headsKey(heads)} ${count ?? 0}${pr ? ` ${digest(pr)}` : ''}` } : {}) };
+    ...(heads.length ? { detail: `review-wait ${headsKey(heads)} ${count ?? 0}${manifestPr ? ` ${digest(manifestPr)}` : ''}` } : {}) };
 }
 
 /** Resume the interrupted review only on the same live PR heads, using an admitted acknowledgement
