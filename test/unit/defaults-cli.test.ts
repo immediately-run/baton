@@ -2242,26 +2242,26 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
     }
   });
 
-  it('S-BTN-43: an owner question suspends, but mixed blockers and an answered question become changes', async () => {
+  it.each(['owner', 'changes'])('S-BTN-389: %s waits only for an unanswered owner-only question', async (verdict) => {
     const agent = join(root, 'owner-review.sh');
-    writeFileSync(agent, '#!/bin/sh\nprintf "Owner-Question: %s\\nowner\\n" "$OWNER_REVIEW"\n');
+    writeFileSync(agent, `#!/bin/sh\nprintf "Owner-Question: %s\\n${verdict}\\n" "$OWNER_REVIEW"\n`);
     chmodSync(agent, 0o755);
     const settings = join(root, '.baton', 'baton.json');
     const before = readFileSync(settings, 'utf8');
     const question = { finding: 'Optional scope', question: 'Include the input?', options: ['Keep scope', 'Include input'], recommended: 1 };
     try {
       writeFileSync(settings, JSON.stringify({ ...JSON.parse(before), agent_command: agent }));
-      const ctx = { ticket: { id: 'A-1' }, checkout: root, snapshot: { sha: commitAll(root) } };
+      const ctx = { ticket: { id: 'A-1' }, claim: { station: 'pr-open' }, checkout: root, snapshot: { sha: commitAll(root) } };
       const review = await load(join(root, '.baton', 'courses', 'create-pr', 'legs', 'review.mjs'));
       process.env.OWNER_REVIEW = JSON.stringify({ ...question, ordinary_blockers: 0 });
-      expect(await review.run(ctx)).toEqual({ verdict: 'owner', reached: 'reviewed', next: 'decide', suspend: true,
-        outputs: [{ name: 'review-question', schema: 'std:review-question@1', value: question }] });
-      const { reviewQuestionDecision } = await import('../../src/defaults/review-question');
-      const prior = reviewQuestionDecision(1, question, null);
-      const decision_answers = [{ decision: prior.id, answer: prior.options![1].id }];
-      expect(await review.run({ ...ctx, run: 2, decision_answers })).toEqual({ verdict: 'changes', reached: 'reviewed', next: 'fix' });
+      const waiting = await review.run(ctx);
+      expect(waiting).toEqual({ reached: 'pr-open', next: 'review', suspend: true,
+        needs: [{ kind: 'person', text: expect.stringMatching(/^Review question [a-f0-9]{22}: Include the input\?$/) }] });
+      const met_person_needs = [{ text: waiting.needs[0].text, posted_by: { leg: 'review', run_id: 'r_prior' } }];
+      expect(await review.run({ ...ctx, run: 2, met_person_needs })).toEqual({ verdict: 'changes', reached: 'reviewed', next: 'fix' });
+      expect(await review.run({ ...ctx, run: 3, met_person_needs })).toEqual({ verdict: 'changes', reached: 'reviewed', next: 'adjudicate', suspend: true });
       process.env.OWNER_REVIEW = JSON.stringify({ ...question, finding: 'A different finding', ordinary_blockers: 0 });
-      expect(await review.run({ ...ctx, run: 2, decision_answers })).toMatchObject({ verdict: 'owner', suspend: true });
+      expect(await review.run({ ...ctx, run: 2, met_person_needs })).toMatchObject({ suspend: true, next: 'review' });
       process.env.OWNER_REVIEW = JSON.stringify({ ...question, ordinary_blockers: 1 });
       expect(await review.run(ctx)).toEqual({ verdict: 'changes', reached: 'reviewed', next: 'fix' });
       process.env.OWNER_REVIEW = JSON.stringify({ ...question, ordinary_blockers: 0, recommended: 2 });

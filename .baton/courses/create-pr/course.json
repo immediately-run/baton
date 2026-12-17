@@ -150,6 +150,8 @@
           "runner:ctx:course-sha.1",
           "runner:ctx:has-decide.1",
           "runner:ctx:graph.1",
+          "runner:ctx:met-person-needs.1",
+          "runner:result:needs.1",
           "runner:std:review-question.1"
         ]
       }
@@ -201,6 +203,7 @@
           "runner:ctx:source-course-settings.1",
           "runner:ctx:course-sha.1",
           "runner:ctx:claim-offered-leg.1",
+          "runner:ctx:met-person-needs.1",
           "runner:std:review-question.1",
           "runner:ctx:has-decide.1"
         ]

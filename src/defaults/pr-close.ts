@@ -29,9 +29,9 @@
 //   marker is git's, so a plain-git repository reads the same gate with no forge at all.
 // `baton repo init` bundles this into each leg stub, so a stub imports nothing at run time.
 import { LegError } from '../runner/legClient.mjs';
-import { PR_URL, parsePrUrl } from '../core/forges';
+import { PR_URL } from '../core/forges';
 import { forgeClient } from './forges';
-import { fromRemote, targetOf, targetPr, type RegisteredTargets } from './forges/targets';
+import { fromRemote, namedPr, targetOf, type RegisteredTargets } from './forges/targets';
 import { forgeConnection } from './forges/connection.mjs';
 export { PR_URL };
 import { closeTicket, exec, type Exec } from './ticket-state';
@@ -120,9 +120,7 @@ export async function prClose(ctx: CloseCtx, result: { reached?: string; next?: 
       ? [...new Set(result.reviewedHeads.map((h) => h?.pr).filter((u): u is string => typeof u === 'string' && PR_URL.test(u)))] : [];
     if (result.pr == null && reviewed.length === 1) result = { ...result, pr: reviewed[0] };
     if (typeof result.pr === 'string') {
-      const ref = parsePrUrl(result.pr);
-      const legacy = !ctx.forge_home && ref ? fromRemote(`${new URL(result.pr).origin}/${ref.path}`, true) : null;
-      const named = legacy && ref ? { repo: legacy, number: Number(ref.number) } : targetPr(ctx, result.pr);
+      const named = namedPr(ctx, result.pr);
       if (!named) throw new LegError('error.contract-output', 'the named PR does not belong to a registered forge repository');
       return clientFor(named.repo).comment(named.number, body);
     }
