@@ -1,6 +1,6 @@
 // The runner's heartbeat cadence, lease and spool delivery (R-BTN-6, R-BTN-26).
 import { runnerProtocolCapabilities } from '../shared/protocol.mjs';
-import type { PinReply } from '../shared/runner-pins';
+import type { PinReply } from '../shared/runnerPins';
 import type { BeatAnswer } from '../shared/runner-wire';
 import { appendFileSync, existsSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';

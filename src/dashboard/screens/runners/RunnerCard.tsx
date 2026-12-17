@@ -3,7 +3,7 @@
 // attempt and current activity — or "idle since", or a dead runner's reap sentence — its newest
 // status report, and the controls the registry places on the runner's screen. Every value is
 // the read's text (§12.3); a capability is a name, matched by name (R-BTN-174).
-import { PIN_FIELDS, type RunnerRollout } from '../../../shared/runner-pins';
+import { PIN_FIELDS, type RunnerRollout } from '../../../shared/runnerPins';
 import type { ReactNode } from 'react';
 import { Controls } from '../../app/controls/Controls';
 import { Link, pathOrNull } from '../../app/router';

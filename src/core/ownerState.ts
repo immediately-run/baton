@@ -1,4 +1,4 @@
-import { rolloutId } from '../shared/runner-pins';
+import { rolloutId } from '../shared/runnerPins';
 import { verifySshAttestation } from './fido';
 import { isForge } from './forges';
 // ownerState.ts — owner state exported and imported (BATON_SPEC §4.8 R-BTN-88; R3-1258): the

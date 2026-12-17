@@ -1,6 +1,6 @@
 // Validate successful runner replies before they can renew a lease or move a claim (S-BTN-26, S-BTN-41).
 import { isDeepStrictEqual } from 'node:util';
-import { PIN_FIELDS, rolloutId } from '../shared/runner-pins';
+import { PIN_FIELDS, rolloutId } from '../shared/runnerPins';
 import type { AdvanceAnswer, BeatAnswer, ClaimAnswer } from '../shared/runner-wire';
 import { GIT_SHA, isSourceBranch } from '../core/validate';
 

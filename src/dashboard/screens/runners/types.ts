@@ -2,7 +2,7 @@
 // src/core/reads/runners.ts serves them; restated here so the bundle's types reach no core
 // module that a host owns). Every field is still untrusted data.
 
-import type { RunnerRollout } from '../../../shared/runner-pins';
+import type { RunnerRollout } from '../../../shared/runnerPins';
 
 /** How a claim ended, in the timeline's six words. */
 export type ClaimEnd = 'running' | 'released' | 'silent' | 'reaped' | 'done' | 'suspended';

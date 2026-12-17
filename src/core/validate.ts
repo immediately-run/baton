@@ -1,4 +1,4 @@
-import { commitPin, executorPin, PIN_FIELDS, type RunnerPin } from '../shared/runner-pins';
+import { commitPin, executorPin, PIN_FIELDS, type RunnerPin } from '../shared/runnerPins';
 import type { Backoff } from './backoff';
 import type { RetryPolicy } from './attempts';
 import { DECISION_ID, DECISION_TYPE_NAME, OWNER_QUESTION_SCHEMA, REVIEW_QUESTION_SCHEMA } from './decisionTypes';

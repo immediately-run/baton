@@ -1,6 +1,6 @@
 // Successful replies on the runner wire (§11). Opaque or extensible data still needs
 // validation where it is consumed; these types do not validate JSON.
-import type { PinReply } from './runner-pins';
+import type { PinReply } from './runnerPins';
 import type { RefusalEnvelope } from './refusals';
 import type { Forge } from '../core/forges';
 import type { CodeRepo } from '../core/codeRepos';

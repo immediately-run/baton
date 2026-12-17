@@ -14,7 +14,7 @@
 // B-184): a runner's `executor`, a run's `executor_digest`, `environment` and `instance`. The
 // answer says so in `not_built` instead of inventing them. A run's `log_dir` is the column as
 // stored (`claim_legs.leg_log_dir`), which nothing writes yet (B-23).
-import { behindTarget, reportedPins, type RunnerRollout, type RunnerTarget } from '../../shared/runner-pins';
+import { behindTarget, reportedPins, type RunnerRollout, type RunnerTarget } from '../../shared/runnerPins';
 import { isLive } from '../runnerLiveness';
 import { runnerLatest } from '../runnerLatest';
 import { BatonError } from '../http';

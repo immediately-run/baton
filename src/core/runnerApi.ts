@@ -6,7 +6,7 @@ import { RUNNER_PIN_STUCK } from './conditionTypes';
 // whose rows the unique indexes guard. The model tables are gone (B-142): a heartbeat may still
 // carry `model_provider_id`, `billing`, `usage` and `rate_limits`, all accepted and ignored,
 // and an unavailable provider is a reading (§6.3, R-BTN-76), never a table core keeps.
-import { behindTarget, reportedPins, type PinReply, type RunnerTarget } from '../shared/runner-pins';
+import { behindTarget, reportedPins, type PinReply, type RunnerTarget } from '../shared/runnerPins';
 import { UNSUPPORTED, type Conditions } from './conditions';
 import type { BeatAnswer } from '../shared/runner-wire';
 import { isRefusalReason, refusalEnvelope } from '../shared/refusals';
