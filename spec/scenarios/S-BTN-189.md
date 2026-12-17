@@ -11,7 +11,8 @@ rules re-read guard before it asks for the lease and refuses a qualified id from
 even when the local id exists here. A same-host GitLab project with an additional `git` group
 is a different repository. Both bare and qualified ids work when the registered arena id
 differs from the config repository's basename. A bare move cannot select a sibling arena's
-holder even when it is the only one with that local id. A `BATON_URL` or an older Baton `coordinator.next` without
+holder even when it is the only one with that local id and its repository is a second URL on
+the Git fetch remote. A `BATON_URL` or an older Baton `coordinator.next` without
 `coordinator.status` still selects the lease: a missing key does not push a git lock. In an
 unconfigured store the verbs retain Dibber's file edits and the git lock, printing an R-BTN-193
 warning each time.

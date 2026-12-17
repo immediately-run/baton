@@ -221,6 +221,11 @@ async function withTicketHead<T>(root: string, io: TicketsIo, read: (dir: string
   }
 }
 
+function configuredFetchUrl(root: string, remote: string): string {
+  // Fetch uses the first URL. Keep its configured spelling, before any url.insteadOf rewrite.
+  return git(root, 'config', '--null', '--get-all', `remote.${remote}.url`).split('\0', 1)[0];
+}
+
 /** Whether `id` is done, for a claim's dependency (`judgeClaim`): archived, or a live file whose `status:` is
  * `done` or `superseded` — the ticket's rule. `deferred` and `withdrawn` are closed but not
  * done: a deferred dependency keeps the claim waiting.
@@ -576,7 +581,7 @@ async function ticketAction(command: string, argv: string[], io: TicketsIo, sess
       try {
         const keyFile = defaults.keyFile ?? ticketRegistryKey(root, url);
         if (!keyFile) throw new Error('no key for the configured Baton');
-        const arena = await readCheckoutArena({ url, keyFile, ticket: id, remote: git(root, 'config', '--get', `remote.${remote}.url`), env, fetchImpl: sessionIo.fetch });
+        const arena = await readCheckoutArena({ url, keyFile, ticket: id, remote: configuredFetchUrl(root, remote), env, fetchImpl: sessionIo.fetch });
         return { ticket: `${arena.id}:${id}`, url };
       } catch (e) {
         throw new Error(`${id}: cannot resolve this checkout's arena; use <arena>:<id> (${(e as Error).message})`);
@@ -584,9 +589,7 @@ async function ticketAction(command: string, argv: string[], io: TicketsIo, sess
     }
 
     const { key, url } = sessionClaimOptions(argv, env, defaults);
-    // Compare the configured identity, not a transport rewrite from git's url.insteadOf.
-    const configuredRemote = git(root, 'config', '--get', `remote.${remote}.url`);
-    const arena = await readCheckoutArena({ url, keyFile: key, ticket: id, remote: configuredRemote, env, fetchImpl: sessionIo.fetch });
+    const arena = await readCheckoutArena({ url, keyFile: key, ticket: id, remote: configuredFetchUrl(root, remote), env, fetchImpl: sessionIo.fetch });
     if (branch !== arena.branch) throw new Error(`${id}: fetched ${branch}, but Baton registers ${arena.branch} as the default branch; update the checkout's default branch before claiming`);
     const local = id.slice(id.lastIndexOf(':') + 1);
     if (id.includes(':') && id !== `${arena.id}:${local}`) throw new Error(`${id}: expected <arena>:<id>`);

@@ -118,12 +118,14 @@ describe('S-BTN-189 the ticket commands', () => {
     expect(git(repo.bare, 'rev-parse', 'main')).toBe(before);
   }, 60_000);
 
-  it('resolves bare moves to the checkout arena, not the only same-number holder', async () => {
+  it.each(['one fetch URL', 'multiple fetch URLs'])('resolves bare moves to the checkout arena with %s, not the only same-number holder', async (mode) => {
     const repo = new TicketCommands();
     const url = 'https://test.example';
     const remote = 'https://forge.example/acme/project.git';
+    const siblingRemote = 'https://forge.example/acme/other.git';
     repo.publish({ baton_url: url });
     repo.useRegisteredRemote(repo.dir, remote);
+    if (mode === 'multiple fetch URLs') git(repo.dir, 'remote', 'set-url', '--add', 'origin', siblingRemote);
     const key = join(tmp('baton-189-key-'), 'key');
     writeFileSync(key, (await makeApiKey('owner')).key);
     const dir = join(repo.dir, '.git/baton-session');
@@ -140,7 +142,7 @@ describe('S-BTN-189 the ticket commands', () => {
           expect(String(input)).toBe(`${url}/v1/repositories`);
           return Response.json({ repositories: [
             { id: 'operations', default_branch: 'main', remote },
-            { id: 'sibling', default_branch: 'main', remote: 'https://forge.example/acme/other.git' },
+            { id: 'sibling', default_branch: 'main', remote: siblingRemote },
           ] });
         }) as typeof fetch,
       };
