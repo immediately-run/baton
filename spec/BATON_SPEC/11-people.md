@@ -78,6 +78,32 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     without an authenticated call (a token-registered one per R-BTN-117, if sooner). An
     administrator's, owner's or member's API key lasts until it is revoked or its line removed. The
     arena setting `api_keys: false` (R-BTN-66) refuses API-key runners on that arena.
+  - **Legacy runner cutover (S-BTN-450).** From installation, Baton records successful claims
+    by their arena and successful heartbeats by the arenas whose courses they declare, attributed
+    to the authenticated bearer or `BATON_KEYS` seed credential. Keep the last activity and the
+    last observation of each eligible declared capability in each arena, without reconstructing
+    past declarations from the runner's current settings. An administrator may freeze the plan
+    only after 30 days of collection. Only arenas observed in the preceding 30 days enter the
+    plan; each scope is the intersection of eligible observations in that window and authority
+    at freeze. An empty declaration can still establish arena activity. Drain claims that the
+    frozen plan would no longer admit before freezing.
+  - The operator makes an API key on the runner host and an administrator binds its public line
+    to one legacy credential. A successor starts a new session and receives independent arena
+    grants, atomically, with `accepted_at` set to the freeze time. Recheck policy and narrower
+    authority before provisioning; no revocation is undone and retries neither change acceptance
+    nor create a second successor. Do not copy SSH-only duties, exceptional capabilities or
+    stronger concurrency. Owners review each active migrated grant in Needs you; confirmation
+    closes review without changing access, and revocation also denies the predecessor in that
+    arena. The administrator sees the fleet's inventory and each owner sees only their arena.
+  - Overlap lasts at least 30 days from freeze. The legacy bearer obeys `api_keys: false` like
+    an API key during overlap; a seed still signs. No successor grant is provisioned in an arena
+    that disables API keys. An operator drains the legacy session without transferring its lease,
+    secret or fence and verifies the successor in each migrated arena. Retirement is an explicit
+    administrator act after every known legacy scope has a successful successor heartbeat and
+    has drained, or has been explicitly retired, and all migrated grants have been reviewed.
+    After retirement, both legacy paths refuse on either host even if old configuration remains.
+    Ordinary SSH grants and registration tokens are unchanged. This replaces the earlier
+    bearer-key migration plan in the history. See the [operator runbook](../../docs/runner-credential-cutover.mdx).
 
 ### 11.2 Administrators, owners and members
 

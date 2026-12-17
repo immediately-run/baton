@@ -9,11 +9,13 @@ import type { Store } from '../../src/core/ports';
 import { RECOMMENDED_CLIENT } from '../../src/core/http';
 import { front } from '../../src/core/front';
 import { clockBucket, stateEtag } from '../../src/core/stateVersion';
+import { RUNNER_CUTOVER_MIGRATION } from '../../src/core/runnerKeyPolicy';
 import { forTenant, TENANT_ID } from '../../src/shell/tenant';
 import type { Baton } from '../../src/cloudflare/baton';
 import { claimItem, cutover, Git, hbBody, ORIGIN, register, seedClaim, seedClaimLeg, sha256, syncToken, withCore } from '../helpers';
 import { makeKey, signedRequest } from '../lib/sshKeys';
 import { seedLegacyRunnerNameUse } from '../lib/runnerNameCutover';
+import { seedPreCutoverMigrationLedger } from '../lib/runnerCredentialCutoverFixture';
 
 import { clearImportTarget, dropDerivedSchema, rewindOutsideNeeds, seedLegacyPositionComparison, seedPendingPersonNeed, seedSoakPosition, seedPreTierDropBoard, seedRegressionState, seedRetryDecisionMigration, setTierDropReady, setTierDropRank, TIER_DROP_FORGE_REPO } from '../lib/migrationRewind';
 import { seedAdminRunnerSql, seedLegacyReviewerSql, seedSettingsSql } from '../helpers';
@@ -163,7 +165,12 @@ describe('migration 0142: retire tiers (B-322)', () => {
       expect(ready()).toEqual([]);
       setTierDropRank(sql, 4);
       setTierDropReady(sql, 'ready');
-      for (const m of MIGRATIONS.filter((x) => x.id > 142)) sql.exec(m.sql);
+      for (const m of MIGRATIONS.filter((x) => x.id > 142 && x.id < RUNNER_CUTOVER_MIGRATION)) sql.exec(m.sql);
+      // The rewind above installs historical schemas by hand. Resume through the production
+      // migrator for the cutover so its clocked singleton comes from the same backfill as a deploy.
+      seedPreCutoverMigrationLedger(sql, at);
+      o.core.migrate();
+      expect(o.core.sql('SELECT collect_at FROM runner_cutover')).toEqual([{ collect_at: at }]);
       return before;
     });
 

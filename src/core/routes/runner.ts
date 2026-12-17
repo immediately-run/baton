@@ -68,6 +68,7 @@ export async function runnerRoute(core: RunnerCore, req: Request, url: URL, prin
           : view === 'instances' ? core.claims.instanceView(scope, core.resources) : core.claims.launchCandidates(scope));
     }
     if (m === 'GET' && p === '/v1/runner/branch-holder') {
+      if (req.headers.has('X-Baton-Credential') && !secret) core.runners.credential(cred);
       // §6.3: a push to an item branch asks who holds the tickets it maps to; machine key alone,
       // or with a secret so the caller's own claim is not "another".
       // A pre-push hook has git's spellings: refs/heads/<branch> and owner/name.git.
@@ -82,6 +83,7 @@ export async function runnerRoute(core: RunnerCore, req: Request, url: URL, prin
     }
     const holder = /^\/v1\/runner\/tickets\/([^/]+)\/holder$/.exec(p);
     if (m === 'GET' && holder) {
+      if (req.headers.has('X-Baton-Credential') && !secret) core.runners.credential(cred);
       // R-BTN-7: callable with the token alone (the witness has no sidecar); with a secret, the
       // caller's own claim is not "another".
       const item = holderTicket(core.registry, holder[1]);
@@ -240,14 +242,19 @@ export async function courierRoute(core: Pick<BatonCore, 'admin' | 'config' | 'n
 /** The repositories a runner key works on (R-BTN-58), or null for a key no owner or
  *  administrator granted — a bearer token or a seed key, which reaches every one. */
 function grantedRepos(core: Pick<BatonCore, 'runners' | 'sql' | 'store'>, cred: string): string[] | null {
-  if (!core.runners.credential(cred).granted) return null;
+  if (!core.runners.credential(cred).granted) {
+    if (!core.sql('SELECT 1 FROM runner_cutover_keys WHERE legacy_id = ?', cred).length) return null;
+    return core.sql<{ repository_id: string }>('SELECT repository_id FROM runner_cutover_grants WHERE legacy_id = ?', cred)
+      .map((r) => r.repository_id).filter((repo) => runnerKeyAllowed(core.store, cred, repo));
+  }
   return core.sql<{ repository_id: string }>('SELECT repository_id FROM runner_grants WHERE credential_id = ? AND revoked_at IS NULL', cred).map((r) => r.repository_id).filter((repo) => runnerKeyAllowed(core.store, cred, repo));
 }
 
 
 function requireRegistrationScope(core: RunnerCore, cred: string, repositories: string[]): void {
   for (const repo of repositories) requireRunnerKeyPolicy(core.store, cred, repo);
-  if (!core.sql('SELECT 1 FROM credentials WHERE id = ? AND registration_token_id IS NOT NULL', cred).length) return;
+  if (!core.sql(`SELECT 1 FROM credentials WHERE id = ? AND registration_token_id IS NOT NULL
+    UNION ALL SELECT 1 FROM runner_cutover_keys WHERE successor_id = ?`, cred, cred).length) return;
   const grants = grantedRepos(core, cred) ?? [];
   if (repositories.some((repo) => !grants.includes(repo))) throw new BatonError('forbidden', 'outside this registration grant');
 }

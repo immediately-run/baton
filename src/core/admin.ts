@@ -23,7 +23,6 @@ import type { RetryPolicy } from './attempts';
 import type { Deprecated } from './deprecated';
 import type { Config, Row, Store } from './ports';
 import { sha256Hex } from './runnerApi';
-import { CLAIM_LEASE_END_SQL } from './claims';
 
 /** A one-time link lives 5 minutes; a session 12 hours (R-BTN-57). */
 export const LOGIN_LINK_MS = 5 * 60_000;
@@ -129,6 +128,7 @@ export class Admin {
     /** R-BTN-47 (B-173): retirement closes the repository's still-open conditions inside the
      *  same transaction, after the reaps — a `suspend` above all, which no run's end closes. */
     conditionsForRetire: (repository: string) => void;
+    reviewMigratedGrant: (actor: string, repository: string, fingerprint: string) => void;
     /** R-BTN-80: a courier registered or revoked queues or closes its notices. */
     notices: Pick<Notices, 'registered' | 'revoked' | 'couriers'>;
     /** §12.8 (B-145): the repository policies — the approver lists the owner routes read. */
@@ -845,6 +845,14 @@ export class Admin {
       const caps = [...capabilities].sort();
       const maxClaims = limit ?? before?.max_claims ?? 1;
       const deliverInteractions = delivery ?? before?.deliver_interactions ?? false;
+      if (this.rows('SELECT 1 FROM runner_cutover_keys WHERE successor_id = ? OR legacy_id = ?', key.fingerprint, key.fingerprint).length) {
+        if (!before || old || maxClaims > before.max_claims || deliverInteractions || caps.some((cap) => !before.capabilities.includes(cap))) {
+          throw new BatonError('conflict', 'a cutover credential can only keep or narrow an existing grant');
+        }
+      }
+      if (old && this.rows('SELECT 1 FROM runner_cutover_keys WHERE successor_id = ? OR legacy_id = ?', old, old).length) {
+        throw new BatonError('conflict', 'enroll replacements for cutover credentials separately');
+      }
       if (!cred) {
         const name = hostname ?? (old ? before?.hostname : null) ?? bad('hostname', 'the first grant of a key names its hostname');
         if (this.rows(`SELECT 1 FROM credentials WHERE hostname = ? AND revoked_at IS NULL AND kind IN ('runner','token')`, name).length) {
@@ -894,6 +902,11 @@ export class Admin {
     return this.c.store.transaction(() => {
       this.exec('UPDATE runner_grants SET revoked_at = ? WHERE credential_id = ? AND repository_id = ? AND revoked_at IS NULL', this.c.now(), fingerprint, repository);
       if (!this.changed()) throw new BatonError('not-found', `no grant of ${fingerprint} on ${repository}`);
+      const successor = this.rows<{ legacy_id: string }>('SELECT legacy_id FROM runner_cutover_keys WHERE successor_id = ?', fingerprint)[0];
+      if (successor) {
+        this.capRunnerLeases(repository, [fingerprint, successor.legacy_id]);
+        this.c.reviewMigratedGrant(actor, repository, fingerprint);
+      }
       this.event(actor, { act: 'grant-revoked', key: fingerprint, repository }, repository);
       this.c.dependencyVisibilityChanged();
       this.c.fleetChanged();
@@ -1264,14 +1277,7 @@ export class Admin {
         }
       }
       if (b.api_keys === false) {
-        // Freeze active recovery grace separately from the last authorized heartbeat. If
-        // the active claim is later reaped, only the latter can keep a fence pending.
-        this.exec(`UPDATE claims AS c SET api_lease_cap_at = CASE WHEN c.status = 'active'
-            THEN ${CLAIM_LEASE_END_SQL} ELSE w.last_seen_at + w.lease_timeout_ms END,
-          fence_deadline = CASE WHEN c.status = 'active' THEN w.last_seen_at + w.lease_timeout_ms ELSE c.fence_deadline END
-          FROM runners w WHERE w.id = c.runner_id AND w.credential_id GLOB 'bak_*'
-          AND substr(c.ticket_id, 1, length(?) + 1) = ? || ':' AND c.api_lease_cap_at IS NULL
-          AND (c.status = 'active' OR (c.status = 'reaped' AND c.fence_pending = 1))`, repository, repository);
+        this.capRunnerLeases(repository);
       }
       for (const [k, v] of sets) this.exec(`UPDATE repositories SET ${k} = ? WHERE id = ?`, v, repository);
       if (codeRepos != null) writeCodeRepos(this.c.store, repository, codeRepos, actor, this.c.now());
@@ -1284,6 +1290,21 @@ export class Admin {
       }
       return { ok: true };
     });
+  }
+
+  private capRunnerLeases(repository: string, credentials?: [string, string]) {
+    // Freeze recovery grace separately from the last authorized heartbeat: only the latter
+    // can keep a reaped claim's fence pending.
+    this.exec(`UPDATE claims AS c SET api_lease_cap_at = CASE WHEN c.status = 'active'
+        THEN (CASE WHEN c.lease_recovered_at > w.last_seen_at THEN c.lease_recovered_at ELSE w.last_seen_at END) + w.lease_timeout_ms
+        ELSE w.last_seen_at + w.lease_timeout_ms END,
+      fence_deadline = CASE WHEN c.status = 'active' THEN w.last_seen_at + w.lease_timeout_ms ELSE c.fence_deadline END
+      FROM runners w WHERE w.id = c.runner_id AND CASE WHEN ? THEN w.credential_id IN (?, ?) ELSE
+        w.credential_id GLOB 'bak_*' OR (EXISTS (SELECT 1 FROM runner_cutover WHERE frozen_at IS NOT NULL) AND
+          EXISTS (SELECT 1 FROM credentials WHERE id = w.credential_id AND kind = 'token')) END
+      AND substr(c.ticket_id, 1, length(?) + 1) = ? || ':' AND c.api_lease_cap_at IS NULL
+      AND (c.status = 'active' OR (c.status = 'reaped' AND c.fence_pending = 1))`,
+    credentials ? 1 : 0, credentials?.[0] ?? null, credentials?.[1] ?? null, repository, repository);
   }
 
   /** Whether the settings this change writes loosen what stands: R-BTN-186 names `retry` and

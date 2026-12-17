@@ -192,9 +192,7 @@ export function rewindHeldPositionsMigration(store: Store): void {
 /** Restore the actual pre-B-568 schema for the owner-state version check. */
 export function rewindToLegacyArenaRetry(store: Store, repository: string, policy: { backoff_ms: number[]; max_failed: number }): void {
   store.transaction(() => {
-    // MAX(id) must describe the old schema, so undo the later migrations too.
-    // Keep 0209's replaceable views in place: they do not participate in the export.
-    store.exec('DELETE FROM _baton_migrations WHERE id = 209');
+    // Undo later migrations that affect the retry and position fixtures.
     rewindHeldPositionsMigration(store);
     // 0205 (B-69): restore the column as 0061_runners.sql added it.
     store.exec('ALTER TABLE runners ADD COLUMN legacy_names_at INTEGER');

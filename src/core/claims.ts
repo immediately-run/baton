@@ -16,6 +16,7 @@ import type { CapacitySample } from './soak';
 import { BatonError, type ErrorCode } from './http';
 import { runnerRefusal } from './runnerRefusal';
 import { runnerKeyAllowed } from './runnerKeyPolicy';
+import { frozenLegacyCaps, observeLegacyRunner } from './runnerCredentialCutover';
 import { sessionLinkWhy, transcriptUrl, type SessionLinkView } from './links';
 import { groupBy, isUniqueViolation, logEvent, mintRunId, randomHex, type Random } from './db';
 import type { Deprecated } from './deprecated';
@@ -529,7 +530,8 @@ export class Claims {
       // admits the runner's declared holdings of that type, so every reader of the grant
       // (gatesFor, the candidate query, the fleet) sees the same set instead of gatesFor alone
       // widening it.
-      const allowed = this.rows<{ allowed_capabilities: string }>('SELECT allowed_capabilities FROM credentials WHERE id = ?', credential)[0];
+      const allowed = this.rows<{ allowed_capabilities: string; frozen_at: number | null }>(`SELECT allowed_capabilities,
+        (SELECT frozen_at FROM runner_cutover) AS frozen_at FROM credentials WHERE id = ?`, credential)[0];
       const listed = allowed ? (JSON.parse(allowed.allowed_capabilities) as string[]) : [];
       const set = new Set(listed);
       if (listed.some((c) => c.endsWith(':*'))) {
@@ -538,7 +540,8 @@ export class Claims {
       }
       const capabilities = [...set];
       return Object.fromEntries(this.rows<{ id: string }>('SELECT id FROM repositories WHERE retired_at IS NULL')
-        .map((r) => [r.id, { capabilities, max_claims: 1 }]));
+        .filter((r) => allowed?.frozen_at == null || runnerKeyAllowed(this.c.store, credential, r.id))
+        .map((r) => [r.id, { capabilities: allowed?.frozen_at == null ? capabilities : frozenLegacyCaps(this.c.store, credential, r.id, capabilities), max_claims: 1 }]));
     }
     const patterns = groupBy(this.rows<{ repository_id: string; capability_pattern: string }>(
       `SELECT c.repository_id, c.capability_pattern FROM grant_capabilities c JOIN runner_grants g
@@ -1957,6 +1960,7 @@ export class Claims {
     item.repository, item.course, item.repository, item.course, id);
     if (st.next_leg && this.stations.graph(item.repository, item.course)?.legs.get(st.next_leg)?.reconciles) this.c.outsideWork?.capture(item.id, id);
     this.event('claimed', `runner:${runnerId}`, { request_id: b.request_id, station: st.station, leg: st.next_leg }, item.id, id);
+    observeLegacyRunner(this.c.store, w.credential_id, [item.repository], this.holdingsIn(w, item.repository), now);
     if (isNew) this.exec('INSERT INTO soak_claim_order (claim_id, position, skipped_json, overridden) VALUES (?, ?, ?, ?)',
       id, position || null, JSON.stringify(ordered.slice(0, position ? position - 1 : undefined)
         .map((r) => repositoryOf(r.ticket_id) === item.repository ? r.ticket_id : null)),
