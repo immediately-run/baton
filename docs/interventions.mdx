@@ -6893,3 +6893,10 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-626 (2007), B-588 (2009), B-493 (2005), B-531 (2003), B-178 (2011), B-604 (2013), B-484 (2015) and B-479 (2017) were held `non-retryable:blocked` between 01:44Z and 06:59Z: their fixes found the red of run-tests did not reproduce (load: hook timeouts, 30-minute suites; S-BTN-41.runner.test.ts:289).
 - **Resolution:** main moved to 2b1642598 (#957, B-410's merge leg, 10:47:24Z), so `retry` on all eight. #957 adds migration 0209 (runner credential cutover: new tables only); bering and leg-lab kept claiming and heartbeating after it. B-613 (2023, held 10:55Z, after the move) was not retried.
 - **Autonomous handling:** retries under the standing approval.
+
+## 2026-12-17 17:10 — B-604 retried after a GitHub API error in its merge leg
+
+- **Host:** vltava2 (merge leg), answered from bering's supervisor
+- **Why it was needed:** B-604's merge leg ended `cannot-finish:blocked` at reviewed (condition 2034, ~16:0xZ): "GitHub returned a GraphQL error on the exact-head merge request". #951 is OPEN, CLEAN, CI `test` pass, head 2aab8e01b; main unchanged.
+- **Resolution:** `retry` on 2034, so a merge leg tries again.
+- **Autonomous handling:** retry under the standing approval (a transient forge error).
