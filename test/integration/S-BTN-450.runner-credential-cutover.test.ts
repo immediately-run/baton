@@ -3,6 +3,7 @@ import { call as hostCall } from '#host';
 import { apiKeyCall, beat, claimItem, claimRow, cutover, endClaim, hbBody, makeApiKey, ORIGIN, payload, register,
   rows, runnerCall, setAdminKeys, setClock, sha256, signedCall, SSH_KEYS, syncCall, withCore } from '../helpers';
 import { DAY_MS } from '../../src/core/validate';
+import { seedCutoverCollectionStart } from '../lib/runnerCredentialCutoverFixture';
 
 const T0 = Date.parse('2026-12-01T12:00:00Z');
 const FREEZE = T0 + 31 * DAY_MS;
@@ -23,7 +24,7 @@ beforeEach(async () => {
   admin = await makeApiKey();
   owner = await makeApiKey();
   await setAdminKeys(admin.line);
-  await withCore((c) => c.store.exec('UPDATE runner_cutover SET collect_at = ?', T0));
+  await withCore((c) => seedCutoverCollectionStart(c.store, T0));
   seedId = (await rows<{ id: string }>('SELECT id FROM credentials WHERE hostname = ? AND created_by = ?', SSH_KEYS[seed].name, 'seed'))[0].id;
   expect((await apiKeyCall(admin.key, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.line] })).status).toBe(200);
   for (const id of ['other', 'disabled']) {
@@ -44,7 +45,7 @@ it('freezes only eligible recent observations and provisions atomic, idempotent 
   }) });
   expect(signed.res.status).toBe(200);
   await register('vm-b', { courses: courses('docs') });
-  await withCore((c) => c.store.exec("UPDATE credentials SET revoked_at = ?, revoked_by = 'test-fixture' WHERE id = 'vm-b'", FREEZE - 1));
+  expect((await apiKeyCall(admin.key, '/v1/admin/keys/vm-b/revoke', { confirm: true })).status).toBe(200);
   expect((await apiKeyCall(owner.key, '/v1/owner/disabled/settings', { api_keys: false }, 'PUT')).status).toBe(200);
   await setClock(FREEZE);
   expect((await action('freeze')).status).toBe(200);
