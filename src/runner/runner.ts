@@ -936,8 +936,12 @@ export class Runner {
         if (this.executor.source === 'builtin') return true;
         throw new Error('the executor offers no reattach');
       }
-      const handle = attached ?? await reattach?.call(this.executor, saved);
-      if (handle) await awaitKeptStop(async () => this.executor.stop(handle, 'restart-cleanup'));
+      await awaitKeptStop(async (signal) => {
+        const handle = attached ?? await reattach?.call(this.executor, saved);
+        // A late lookup must not start a stop after we have moved on.
+        signal.throwIfAborted();
+        if (handle) await this.executor.stop(handle, 'restart-cleanup');
+      });
       return true;
     } catch (e) {
       this.log(`baton: cleanup of kept session ${String(saved.session_id ?? '?')} failed (${msg(e)}) — saved for the next restart`);
