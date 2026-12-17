@@ -8,7 +8,7 @@ In a Baton-served store, two sessions claim the same ticket: one takes the lease
 is refused, regardless of workflow status in git. The holder's `set` and `done` reach Baton,
 including PR evidence, and none of the verbs pushes the default branch. The claim runs the
 rules re-read guard before it asks for the lease and refuses a qualified id from another arena
-even when the local id exists here. A same-host GitLab project with an additional `git/` group
+even when the local id exists here. A same-host GitLab project with an additional `git` group
 is a different repository. Both bare and qualified ids work when the registered arena id
 differs from the config repository's basename. A bare move cannot select a sibling arena's
 holder even when it is the only one with that local id. A `BATON_URL` or an older Baton `coordinator.next` without
