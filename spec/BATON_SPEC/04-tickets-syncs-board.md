@@ -273,7 +273,9 @@ numbers.
     workflow status is not a claim gate. `baton ticket set <id> <station>` suspends at that
     station, or advances with `--next <leg>`; `baton ticket done <id> --reached <station>` ends
     at a course end. Both report through the named ticket's session holder and can carry a
-    PR URL as evidence (`--pr`). They leave the ticket file in place. The same verbs are accepted
+    PR URL as evidence (`--pr`). For a bare id, both resolve the checkout's arena before
+    matching a holder; if they cannot resolve it, they require a qualified id. They leave the
+    ticket file in place. The same verbs are accepted
     under `baton tickets`.
     - **Legacy (R-BTN-193).** Only a store with no Baton configured uses the git lock for
       these verbs; every invocation says so. Dibber edits the ticket on the fetched default

@@ -25,7 +25,7 @@
 import { readFileSync } from 'node:fs';
 import { send } from '../client/send.mjs';
 import { requestCredential } from '../client/sign.mjs';
-import { hostOf, slugOfUrl } from './forges/remote';
+import { hostOf, routedGitRemote } from './forges/remote';
 
 /** One live claim on a ticket, as the board's `holders` answers it (B-129). */
 export interface Holder {
@@ -128,20 +128,23 @@ export function checkKey(keyFile: string): void {
 }
 
 /** Resolve the checkout against Baton's registry, never a basename or a code-repo alias. */
-export async function readClaimArena(o: { url: string; keyFile: string; remote: string; ticket: string; env: NodeJS.ProcessEnv; fetchImpl?: typeof fetch }) {
+export async function readCheckoutArena(o: { url: string; keyFile: string; remote: string; ticket: string; env: NodeJS.ProcessEnv; fetchImpl?: typeof fetch }) {
   checkKey(o.keyFile);
   const registry = await getJson({ ...o, path: '/v1/repositories', which: 'the arena registry' });
   if (!Array.isArray(registry?.repositories)) throw new Undetermined('the arena registry', 'invalid repository list');
   const requested = o.ticket.includes(':') ? o.ticket.split(':', 1)[0] : null;
   const host = hostOf(o.remote, o.env);
-  const ssh = o.remote.startsWith('ssh://') ? URL.parse(o.remote) : null;
-  const slug = ssh ? ssh.pathname.slice(1).replace(/\.git$/, '') : slugOfUrl(o.remote, o.env);
+  // Keep the entire forge path: `git/` may be a GitLab group, not a proxy prefix.
+  const remote = o.remote.trim();
+  const path = routedGitRemote(remote, o.env)?.path ?? (
+    /^(?:https?|ssh):\/\/[^/]+\/(.+)$/i.exec(remote)?.[1] ?? /^[^/:]+:(?!\/)(.+)$/.exec(remote)?.[1]
+  )?.replace(/\.git$/, '');
   const matches: { id: string; branch: string }[] = [];
   for (const r of registry.repositories) {
     if (typeof r?.id !== 'string' || typeof r.default_branch !== 'string' || (requested !== null && r.id !== requested)) continue;
     // HTTPS and SSH clones of a forge repository may use different transport URLs.
-    const sameForgeRepo = host != null && typeof r.web_base === 'string' && typeof r.github === 'string' && host === hostOf(r.web_base, o.env)
-      && (r.forge === 'github' ? slug.toLowerCase() === r.github.toLowerCase() : slug === r.github);
+    const sameForgeRepo = host != null && path != null && typeof r.web_base === 'string' && typeof r.github === 'string' && host === hostOf(r.web_base, o.env)
+      && (r.forge === 'github' ? path.toLowerCase() === r.github.toLowerCase() : path === r.github);
     if (r.remote === o.remote || sameForgeRepo) matches.push({ id: r.id, branch: r.default_branch });
   }
   if (matches.length !== 1) {

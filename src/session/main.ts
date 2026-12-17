@@ -185,7 +185,7 @@ async function status(io: SessionIo): Promise<number> {
 }
 
 /** Compatibility ticket verbs report through the named ticket's own holder, not an ambient socket. */
-export async function reportTicketMove(verb: 'set' | 'done', ticket: string, argv: string[], io: Partial<SessionIo> & { cwd: string }): Promise<number> {
+export async function reportTicketMove(verb: 'set' | 'done', ticket: string, argv: string[], io: Partial<SessionIo> & { cwd: string }, url?: string): Promise<number> {
   const f = parseFlags(argv, verb === 'set' ? ['--next', '--pr'] : ['--reached', '--pr'], []);
   const reached = verb === 'set' ? f.positional[0] : f.values['--reached'];
   if (!reached || f.positional.length !== (verb === 'set' ? 1 : 0)) {
@@ -194,7 +194,7 @@ export async function reportTicketMove(verb: 'set' | 'done', ticket: string, arg
   const evidence = f.values['--pr'];
   if (evidence !== undefined && !isHttpsPointer(evidence)) throw new Error('--pr must be an HTTPS URL of at most 1000 characters');
   const next = f.values['--next'];
-  const held = ticketHolders(io.cwd, ticket);
+  const held = activeTicketHolders(io.cwd).filter(({ st }) => st.ticket_id === ticket && (url === undefined || sameBaton(st.url, url)));
   if (held.length !== 1) throw new Error(`${ticket}: this checkout does not have exactly one active session holder for the ticket`);
   const result = await callChannel(held[0].st.socket, { op: 'done', result: {
     reached, ...(next ? { next } : verb === 'set' ? { suspend: true } : {}), ...(evidence ? { evidence } : {}),
@@ -472,14 +472,21 @@ function states(dir: string): { file: string; st: ClaimState }[] {
     .map((n) => ({ file: join(dir, n), st: JSON.parse(readFileSync(join(dir, n), 'utf8')) as ClaimState }));
 }
 
-function ticketHolders(checkout: string, ticket: string) {
+function activeTicketHolders(checkout: string) {
   const dir = stateDir(checkout, false);
-  return (existsSync(dir) ? states(dir) : []).filter(({ st }) => st.status === 'active'
-    && (ticket.includes(':') ? st.ticket_id === ticket : st.ticket_id.slice(st.ticket_id.indexOf(':') + 1) === ticket));
+  return (existsSync(dir) ? states(dir) : []).filter(({ st }) => st.status === 'active');
 }
 
-export function hasTicketHolder(checkout: string, ticket: string): boolean {
-  return ticketHolders(checkout, ticket).length > 0;
+export function hasActiveTicketHolder(checkout: string): boolean {
+  return activeTicketHolders(checkout).length > 0;
+}
+
+const sameBaton = (a: string, b: string): boolean => a.replace(/\/+$/, '') === b.replace(/\/+$/, '');
+
+/** Use a holder's key only to read the registry of the Baton it already speaks to. */
+export function ticketRegistryKey(checkout: string, url: string): string | null {
+  const keys = new Set(activeTicketHolders(checkout).filter(({ st }) => sameBaton(st.url, url)).map(({ st }) => st.key));
+  return keys.size === 1 ? keys.values().next().value ?? null : null;
 }
 
 function writeState(file: string, st: ClaimState): void {

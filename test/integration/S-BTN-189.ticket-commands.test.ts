@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { initMain } from '../../src/defaults/cli';
 import { coordinatorNext } from '../../src/defaults/dibber';
+import { LegChannel } from '../../src/runner/channel';
 
 const ROOT = resolve(import.meta.dirname, '..', '..');
 const CLI = join(ROOT, 'cli', 'baton.mjs');
@@ -111,10 +112,47 @@ describe('S-BTN-189 the ticket commands', () => {
     for (const [verb, ...args] of [['set', 'in-review'], ['done', '--reached', 'merged']]) {
       const move = repo.ticketsWithEnv(env, verb, 'B-1', ...args);
       expect(move.status).toBe(2);
-      expect(move.stderr).toContain('does not have exactly one active session holder');
+      expect(move.stderr).toContain("cannot resolve this checkout's arena; use <arena>:<id>");
       expect(move.stderr).not.toContain('legacy git lock');
     }
     expect(git(repo.bare, 'rev-parse', 'main')).toBe(before);
+  }, 60_000);
+
+  it('resolves bare moves to the checkout arena, not the only same-number holder', async () => {
+    const repo = new TicketCommands();
+    const url = 'https://test.example';
+    const remote = 'https://forge.example/acme/project.git';
+    repo.publish({ baton_url: url });
+    repo.useRegisteredRemote(repo.dir, remote);
+    const key = join(tmp('baton-189-key-'), 'key');
+    writeFileSync(key, (await makeApiKey('owner')).key);
+    const dir = join(repo.dir, '.git/baton-session');
+    mkdirSync(dir);
+    const socket = join(tmp('baton-189-socket-'), 'holder.sock');
+    writeFileSync(join(dir, 'claim-1.json'), JSON.stringify({ ticket_id: 'sibling:B-1', status: 'active', socket, url, key }));
+    const moves: unknown[] = [];
+    const channel = await LegChannel.serve(socket);
+    channel.listen(async (request) => { moves.push(request); return { ok: true }; });
+    try {
+      const session = {
+        env: {}, out: () => {},
+        fetch: (async (input) => {
+          expect(String(input)).toBe(`${url}/v1/repositories`);
+          return Response.json({ repositories: [
+            { id: 'operations', default_branch: 'main', remote },
+            { id: 'sibling', default_branch: 'main', remote: 'https://forge.example/acme/other.git' },
+          ] });
+        }) as typeof fetch,
+      };
+      const action = (...args: string[]) => ticketsMain(args, { root: repo.dir }, session);
+      await expect(action('set', 'B-1', 'in-review')).rejects.toThrow('operations:B-1: this checkout does not have exactly one active session holder');
+      await expect(action('done', 'B-1', '--reached', 'merged')).rejects.toThrow('operations:B-1: this checkout does not have exactly one active session holder');
+      expect(moves).toEqual([]);
+      await expect(action('set', 'sibling:B-1', 'in-review')).resolves.toBe(0);
+      expect(moves).toEqual([{ op: 'done', result: { reached: 'in-review', suspend: true } }]);
+    } finally {
+      channel.close();
+    }
   }, 60_000);
 
   it('Baton grants one session, refuses the other, and records the holder’s moves without a git push', async () => {
@@ -235,7 +273,7 @@ describe('S-BTN-189 the ticket commands', () => {
     expect(refused.status).toBe(1);
     expect(refused.stdout).toContain('B-1: not claimable — B-1 cites rules that spec/BATON_SPEC_HISTORY.md amended after the ticket answered for them (filed 2026-10-29, or a later rules re-read note naming the rule):\n  R-BTN-50 — 2026-11-01 — R-BTN-50: the ruling on prs\n');
     expect(refused.stdout).toContain('dibber set B-1 --note "rules re-read: R-BTN-50"');
-    const remote = 'https://forge.example/acme/project.git';
+    const remote = 'https://forge.example/git/acme/project.git';
     repo.useRegisteredRemote(repo.dir, remote);
     const key = join(tmp('baton-189-key-'), 'key');
     writeFileSync(key, (await makeApiKey('owner')).key);
@@ -251,14 +289,16 @@ describe('S-BTN-189 the ticket commands', () => {
           return Response.json({ code: 'not-eligible' }, { status: 409 });
         }
         return Response.json({ repositories: [
-          { id: 'docs', remote, default_branch: 'main' },
+          { id: 'docs', remote: 'git@forge.example:git/acme/project.git', forge: 'gitlab', github: 'git/acme/project', web_base: 'https://forge.example/git/acme/project', default_branch: 'main' },
           { id: 'sibling', forge: 'gitea', github: 'acme/project', web_base: 'https://other.example/acme/project', default_branch: 'main' },
+          { id: 'different-path', forge: 'gitlab', github: 'acme/project', web_base: 'https://forge.example/acme/project', default_branch: 'main' },
         ] });
       },
     });
     await expect(claim('sibling:B-1')).rejects.toThrow('this checkout does not match the registered config repository');
+    await expect(claim('different-path:B-1')).rejects.toThrow('this checkout does not match the registered config repository');
     await expect(claim('docs:B-1')).rejects.toThrow('rules re-read: R-BTN-50');
-    expect(requests).toEqual(Array(2).fill('GET https://test.example/v1/repositories'));
+    expect(requests).toEqual(Array(3).fill('GET https://test.example/v1/repositories'));
     const offline = repo.tickets('claim', 'docs:B-1', '--offline');
     expect(offline.status).toBe(2);
     expect(offline.stderr).toContain('--offline cannot take or move a Baton lease (R-BTN-193)');
@@ -273,7 +313,7 @@ describe('S-BTN-189 the ticket commands', () => {
     expect(claimable.stdout).toContain("B-1 is not ready in Baton's record");
     await expect(claim('docs:B-1')).resolves.toBe(1);
     await expect(claim('B-1')).resolves.toBe(1);
-    expect(requests.slice(2)).toEqual(Array(2).fill(['GET https://test.example/v1/repositories', 'POST https://test.example/v1/session/claims']).flat());
+    expect(requests.slice(3)).toEqual(Array(2).fill(['GET https://test.example/v1/repositories', 'POST https://test.example/v1/session/claims']).flat());
     expect(claimed).toEqual(['docs:B-1', 'docs:B-1']);
   }, 120_000);
 });

@@ -11,7 +11,7 @@
 // A refusal is thrown, and the CLI prints it as one `baton: …` line, exit 2 — a finding keeps
 // exit 1.
 import { spawnSync } from 'node:child_process';
-import { sessionMain, sessionClaimOptions, hasTicketHolder, reportTicketMove, type SessionIo } from '../session/main';
+import { sessionMain, sessionClaimOptions, hasActiveTicketHolder, reportTicketMove, ticketRegistryKey, type SessionIo } from '../session/main';
 import { DEFAULT_FORGE, FORGE_SHAPES } from '../core/forges';
 import { DEFAULT_URL } from '../client/config.mjs';
 import { git as gitArgs, gitText } from './git.mjs';
@@ -29,7 +29,7 @@ import { claimMismatch, formatTicket, ticketPathsUnder, ticketPrView } from '../
 import { defaultBranch } from './request';
 import { ownRepositoryId } from './remote-slug';
 import { builtIn, DEFAULT_COURSE } from './courses';
-import { holderRefusal, readClaimArena, readDoneTickets, readTicketPosition, readTicketStatuses, Undetermined, type BatonPosition } from './tickets-baton';
+import { holderRefusal, readCheckoutArena, readDoneTickets, readTicketPosition, readTicketStatuses, Undetermined, type BatonPosition } from './tickets-baton';
 import { batonAllocatesTicketIds, batonCoordinates, dibberWords } from './dibber';
 import { batonTarget, nextMain } from './sequences';
 
@@ -559,22 +559,34 @@ async function ticketAction(command: string, argv: string[], io: TicketsIo, sess
   const env = session.env ?? process.env;
   const id = argv[0];
   const sessionIo = { ...session, env, cwd: root, fetch: io.fetchImpl ?? session.fetch };
-  const target = await withTicketHead<number | { ticket: string } | { ticket: string; key: string; url: string }>(root, io, async (dir, remote, branch) => {
+  const target = await withTicketHead<number | { ticket: string; url?: string; key?: never } | { ticket: string; key: string; url: string }>(root, io, async (dir, remote, branch) => {
     if (!servedStore(root, dir, io, env, argv.includes('--url') || argv.includes('--home'))
-      && !(id && hasTicketHolder(root, id))) {
+      && !hasActiveTicketHolder(root)) {
       return legacyTicketAction(command, argv, dir, { remote, branch }, io.warn, env);
     }
     if (argv.includes('--offline')) throw new Error('--offline cannot take or move a Baton lease (R-BTN-193)');
     if (!id || id.startsWith('-')) throw new Error(`baton ticket ${command}: put the ticket id first`);
-    if (command !== 'claim') return { ticket: id };
-
-    const { key, url } = sessionClaimOptions(argv, env, {
+    const defaults = {
       keyFile: io.identity?.trim() || env.BATON_KEY_FILE?.trim() || null,
       url: io.url ?? env.BATON_URL ?? readSettingsJson(dir).baton_url ?? readSettingsJson(root).baton_url ?? DEFAULT_URL,
-    });
+    };
+    if (command !== 'claim') {
+      if (id.includes(':')) return { ticket: id };
+      const { url } = defaults;
+      try {
+        const keyFile = defaults.keyFile ?? ticketRegistryKey(root, url);
+        if (!keyFile) throw new Error('no key for the configured Baton');
+        const arena = await readCheckoutArena({ url, keyFile, ticket: id, remote: git(root, 'config', '--get', `remote.${remote}.url`), env, fetchImpl: sessionIo.fetch });
+        return { ticket: `${arena.id}:${id}`, url };
+      } catch (e) {
+        throw new Error(`${id}: cannot resolve this checkout's arena; use <arena>:<id> (${(e as Error).message})`);
+      }
+    }
+
+    const { key, url } = sessionClaimOptions(argv, env, defaults);
     // Compare the configured identity, not a transport rewrite from git's url.insteadOf.
     const configuredRemote = git(root, 'config', '--get', `remote.${remote}.url`);
-    const arena = await readClaimArena({ url, keyFile: key, ticket: id, remote: configuredRemote, env, fetchImpl: sessionIo.fetch });
+    const arena = await readCheckoutArena({ url, keyFile: key, ticket: id, remote: configuredRemote, env, fetchImpl: sessionIo.fetch });
     if (branch !== arena.branch) throw new Error(`${id}: fetched ${branch}, but Baton registers ${arena.branch} as the default branch; update the checkout's default branch before claiming`);
     const local = id.slice(id.lastIndexOf(':') + 1);
     if (id.includes(':') && id !== `${arena.id}:${local}`) throw new Error(`${id}: expected <arena>:<id>`);
@@ -587,10 +599,10 @@ async function ticketAction(command: string, argv: string[], io: TicketsIo, sess
     return { ticket: `${arena.id}:${local}`, key, url };
   });
   if (typeof target === 'number') return target;
-  if ('key' in target) {
+  if (target.key !== undefined) {
     return sessionMain([command, target.ticket, ...argv.slice(1), '-i', target.key, '--url', target.url], sessionIo);
   }
-  return reportTicketMove(command === 'done' ? 'done' : 'set', target.ticket, argv.slice(1), sessionIo);
+  return reportTicketMove(command === 'done' ? 'done' : 'set', target.ticket, argv.slice(1), sessionIo, target.url);
 }
 
 /** Only this path uses a non-forced push as the mutex. Dibber edits the file, not the ref. */
