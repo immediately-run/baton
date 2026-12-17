@@ -7,6 +7,7 @@ export interface ForgeRegistration {
   forge: Forge;
   path: string;
   webBase: string | null;
+  forge_repo_id?: string | null;
 }
 export interface ForgeRepo extends ForgeRegistration {
   forge: PrForge;
