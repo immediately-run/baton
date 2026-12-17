@@ -34,7 +34,7 @@ import { fileURLToPath } from 'node:url';
 import { patchNotes } from './spec-tools.mjs';
 import { joinParts, layoutProblems, specParts, SPEC_DIR } from './spec-files.mjs';
 import { stripFrontmatter } from './lib/stripFrontmatter.mjs';
-import { historyEntries, readHistoryPages, RULES_DEFAULTS, ruleIds } from './lib/specHistory.mjs';
+import { entryIds, historyEntries, readHistoryPages, RULES_DEFAULTS } from './lib/specHistory.mjs';
 import { basePending, citedIds, codeTexts, definedIds, fileScenario, ledgerProblems, pendingBaseRef, readPending, ruleLedger, scenarioIds } from './spec-ledger.mjs';
 import { readScenarioFiles, tableScenarios, withScenarioTable } from './lib/scenarioFiles.mjs';
 
@@ -84,7 +84,7 @@ export const PATCH_NOTES_ALLOWED = [];
 
 /** The last day whose history entries may name their rule ids nowhere (R-BTN-74): an entry dated
  *  after it names them in its title or on a `Rules changed:` line, which the stale-rule guard
- *  (src/defaults/tickets-rules.ts's `historyEntries`, the same grammar) reads. */
+ *  reads through the shared history parser. */
 export const RULES_LINE_SINCE = '2026-11-03';
 
 /** Advisory only. A per-ticket history page counts as well as an addition to the main history file. */
@@ -105,7 +105,7 @@ export function specHistoryWarning(root, baseline) {
  *  on: `{date, title}` each, in file order. */
 export function unnamedEntries(history, since = RULES_LINE_SINCE, prefix = 'R-BTN') {
   return historyEntries(history)
-    .filter((e) => e.date > since && e.changed == null && !ruleIds(e.title, prefix).length)
+    .filter((e) => e.date > since && e.changed == null && !entryIds(e, prefix).length)
     .map(({ date, title }) => ({ date, title }));
 }
 
@@ -129,14 +129,17 @@ export function lineage(spec) {
 }
 
 /** The problems with a spec, given the code's texts by path, the ticket ids that exist, the
- *  history file and the names of test/integration/'s files. */
+ *  history pages and the names of test/integration/'s files.
+ *  @param {{path: string, text: string}[]} historyPages */
 /** @returns {string[] & {warnings: string[]}} */
-export function check(spec, code, tickets, history = '', testNames = [], allowed = [], retiredAllowed = {}, retired = retiredIds(history)) {
+export function check(spec, code, tickets, historyPages = [], testNames = [], allowed = [], retiredAllowed = {}) {
   const problems = [];
   const retiredCitations = [];
   const defined = new Set([...definedIds(spec), ...COURSE_IDS]);
   const scenarios = scenarioIds(spec);
+  const history = historyPages.find(({ path }) => path === RULES_DEFAULTS.history)?.text ?? '';
   const retiredScenarios = retiredScenarioIds(stripFrontmatter(history));
+  const retired = new Set(historyPages.flatMap(({ text }) => [...retiredIds(stripFrontmatter(text))]));
   for (const [path, text] of code) {
     for (const id of citedIds(text)) {
       if (retired.has(id)) retiredCitations.push(`${path} ${id}`);
@@ -160,8 +163,10 @@ export function check(spec, code, tickets, history = '', testNames = [], allowed
   for (const id of allowed) {
     if (!notes.includes(id)) problems.push(`${id} no longer has a patch note: remove it from PATCH_NOTES_ALLOWED`);
   }
-  for (const e of unnamedEntries(history)) {
-    problems.push(`spec/BATON_SPEC_HISTORY.md: the ${e.date} entry "${e.title.length > 60 ? `${e.title.slice(0, 59)}…` : e.title}" names no rule id in its title and has no \`Rules changed: <ids>\` line under it (R-BTN-74)`);
+  for (const { path, text } of historyPages) {
+    for (const e of unnamedEntries(text)) {
+      problems.push(`${path}: the ${e.date} entry "${e.title.length > 60 ? `${e.title.slice(0, 59)}…` : e.title}" names no rule id in its title and has no \`Rules changed: <ids>\` line under it (R-BTN-74)`);
+    }
   }
   for (const l of lineage(spec)) {
     problems.push(`the spec carries lineage, not current state ("${l.text}…"): move the date or the owner's words to spec/BATON_SPEC_HISTORY.md`);
@@ -236,8 +241,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const archived = new Set(ticketIds('tickets/archive'));
   const tickets = new Set([...ticketIds('tickets'), ...archived]);
   const historyPages = readHistoryPages(REPO);
-  const history = historyPages.find((p) => p.path === RULES_DEFAULTS.history)?.text ?? '';
-  const retired = new Set(historyPages.flatMap(({ text }) => [...retiredIds(stripFrontmatter(text))]));
   const integration = join(REPO, 'test', 'integration');
   const testNames = existsSync(integration) ? readdirSync(integration) : [];
   const file = 'scripts/retired-rule-exceptions.json';
@@ -252,7 +255,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         ? [[key, 'B-290']] : [];
     }),
   ));
-  const problems = check(spec, code, tickets, history, testNames, PATCH_NOTES_ALLOWED, { ...exceptions, ...migrations }, retired);
+  const problems = check(spec, code, tickets, historyPages, testNames, PATCH_NOTES_ALLOWED, { ...exceptions, ...migrations });
   problems.push(...scenarioFileProblems, ...scenarioRowProblems(parts));
   // check() owns citation matching; validate against the independently committed ceiling here.
   problems.push(...newExceptionProblems('retired rule citation', exceptions, priorExceptions(REPO, file)));

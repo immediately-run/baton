@@ -14,7 +14,7 @@ export function readHistoryPages(root, { history, fragments } = RULES_DEFAULTS) 
     const names = readdirSync(join(root, fragments), { withFileTypes: true });
     paths.push(...names.filter((e) => e.isFile() && e.name.endsWith('.md')).map((e) => join(fragments, e.name)).sort());
   } catch (e) {
-    if (e.code !== 'ENOENT') throw e;
+    if (e.code !== 'ENOENT' && e.code !== 'ENOTDIR') throw e;
   }
   return paths.flatMap((path) => {
     try {
@@ -43,7 +43,8 @@ const RULES_CHANGED = /^\s*Rules changed:\s*(\S.*?)\s*$/;
 const ENTRY = /^- \*\*(\d{4}-\d{2}-\d{2})(?: to (\d{4}-\d{2}-\d{2}))? — /;
 
 /** The history file's dated entries, in file order. A title may wrap onto the next line: it runs
- *  to the bold's close. A dated heading followed by `Rules changed:` also records a fragment entry.
+ *  to the bold's close. A dated heading also records an entry, with `Rules changed:` on its first
+ *  nonblank line if present.
  *  @param {string} history
  *  @returns {HistoryEntry[]} */
 export function historyEntries(history) {
@@ -75,8 +76,8 @@ export function historyEntries(history) {
       if (!heading) continue;
       let j = i + 1;
       while (j < lines.length && !lines[j].trim()) j++;
-      const changed = RULES_CHANGED.exec(lines[j] ?? '')?.[1];
-      if (changed) out.push({ date: heading[1], title: heading[2].trim().replace(/\.$/, ''), text: lines.slice(i, j + 1).join('\n'), changed });
+      const changed = RULES_CHANGED.exec(lines[j] ?? '')?.[1] ?? null;
+      out.push({ date: heading[1], title: heading[2].trim().replace(/\.$/, ''), text: changed ? lines.slice(i, j + 1).join('\n') : line, changed });
     } else if (/^- \*\*/.test(line)) close();
     else if (cur) cur.push(line);
   }
@@ -98,4 +99,3 @@ export function ruleIds(text, prefix = RULES_DEFAULTS.prefix) {
  *  @param {HistoryEntry} e */
 export const entryIds = (e, prefix = RULES_DEFAULTS.prefix) =>
   [...new Set([...ruleIds(e.title, prefix), ...ruleIds(e.changed ?? '', prefix)])];
-

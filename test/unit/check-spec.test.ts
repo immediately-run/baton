@@ -12,6 +12,8 @@ const SPEC = [
   'Owned by R3-1205.',
 ].join('\n');
 
+const canonical = (text: string) => ({ path: 'spec/BATON_SPEC_HISTORY.md', text });
+
 describe('check-spec', () => {
   it('reads both ways a rule is defined', () => {
     expect([...definedIds(SPEC)].sort()).toEqual(['R-BTN-1', 'R-BTN-9']);
@@ -40,13 +42,13 @@ describe('check-spec', () => {
     const code = [['src/a.ts', `// ${retired}, R-BTN-3`]];
     const tickets = new Set(['R3-1205']);
     expect([...retiredIds(history)]).toEqual([retired]);
-    expect(check(SPEC, code, tickets, history)).toEqual([
+    expect(check(SPEC, code, tickets, [canonical(history)])).toEqual([
       'src/a.ts cites R-BTN-3, which the spec does not define',
       `retired rule citation: src/a.ts ${retired}`,
     ]);
-    expect(check(SPEC, code, tickets, history, [], [], { [`src/a.ts ${retired}`]: 'B-277' }))
+    expect(check(SPEC, code, tickets, [canonical(history)], [], [], { [`src/a.ts ${retired}`]: 'B-277' }))
       .toEqual(['src/a.ts cites R-BTN-3, which the spec does not define']);
-    expect(check(SPEC, [], tickets, history, [], [], { [`src/a.ts ${retired}`]: 'B-277' }))
+    expect(check(SPEC, [], tickets, [canonical(history)], [], [], { [`src/a.ts ${retired}`]: 'B-277' }))
       .toEqual([`retired rule citation: remove stale exception src/a.ts ${retired}`]);
   });
 
@@ -59,14 +61,17 @@ describe('check-spec', () => {
 
   it('B-290: reads retirements on multiple history pages and allows historical migration citations only', () => {
     const [first, second, unknown] = [99997, 99998, 99999].map((n) => `R-BTN-${n}`);
-    const history = `## Retired requirements\n| ${first} | fixture |\n\n# Another page\n\n## Retired requirements\n| ${second} | fixture |\n`;
+    const pages = [
+      canonical(`## Retired requirements\n| ${first} | fixture |\n`),
+      { path: 'spec/history/retired.md', text: `## Retired requirements\n| ${second} | fixture |\n` },
+    ];
     const code = [
       ['src/migrations/0001_old.sql', `-- ${first}, ${second}, ${unknown}`],
       ['src/migrations/9999_future.sql', `-- ${first}`],
       ['src/core/a.ts', `// ${second}`],
     ];
-    expect([...retiredIds(history)]).toEqual([first, second]);
-    expect(check(SPEC, code, new Set(['R3-1205']), history, [], [], {
+    expect(pages.flatMap(({ text }) => [...retiredIds(text)])).toEqual([first, second]);
+    expect(check(SPEC, code, new Set(['R3-1205']), pages, [], [], {
       [`src/migrations/0001_old.sql ${first}`]: 'B-290',
     })).toEqual([
       `src/migrations/0001_old.sql cites ${unknown}, which the spec does not define`,
@@ -80,7 +85,7 @@ describe('check-spec', () => {
     const history = '## Retired scenarios and gates\n\n| Id | What it tested |\n|---|---|\n| S-BTN-35 | a claim during a hook call |\n| S-BTN-46 | couriers |\n';
     const spec = `${SPEC}\n\n## 15. Verification\n\n### Scenarios\n\n| Scenario | Sets up | Expects |\n|---|---|---|\n| S-BTN-1 claim race | two claims | one holder |\n`;
     const names = ['S-BTN-1.claim-race.test.ts', 'S-BTN-35.hook-claim.test.ts', 'S-BTN-999.no-row.test.ts', 'helpers.ts'];
-    const problems = check(spec, [['src/a.ts', '// R-BTN-1']], new Set(['R3-1205']), history, names);
+    const problems = check(spec, [['src/a.ts', '// R-BTN-1']], new Set(['R3-1205']), [canonical(history)], names);
     expect([...problems]).toEqual([
       'test/integration/S-BTN-35.hook-claim.test.ts is named for the retired scenario S-BTN-35 (spec/BATON_SPEC_HISTORY.md)',
       `test/integration/S-BTN-999.no-row.test.ts is named for S-BTN-999, which §15's scenario table does not define`,
@@ -89,7 +94,7 @@ describe('check-spec', () => {
 
   it('allows the allowlisted retired files (B-67 empties the list)', () => {
     const history = '## Retired scenarios and gates\n\n| Id | What it tested |\n|---|---|\n| S-BTN-46 | couriers |\n';
-    const problems = check(SPEC, [['src/a.ts', '// R-BTN-1']], new Set(['R3-1205']), history,
+    const problems = check(SPEC, [['src/a.ts', '// R-BTN-1']], new Set(['R3-1205']), [canonical(history)],
       ['S-BTN-46.decision-reaches-owner.test.ts', 'S-BTN-60.runner-couriers.test.ts']);
     expect([...problems]).toEqual([]);
   });
@@ -115,8 +120,8 @@ describe('check-spec', () => {
     expect([...check(spec, [], new Set(['R3-1205']))]).toEqual([
       'R-BTN-5 opens with an italic patch note: rewrite the rule so its body says it',
     ]);
-    expect([...check(spec, [], new Set(['R3-1205']), '', [], ['R-BTN-5'])]).toEqual([]);
-    expect([...check(SPEC, [], new Set(['R3-1205']), '', [], ['R-BTN-5'])]).toEqual([
+    expect([...check(spec, [], new Set(['R3-1205']), [], [], ['R-BTN-5'])]).toEqual([]);
+    expect([...check(SPEC, [], new Set(['R3-1205']), [], [], ['R-BTN-5'])]).toEqual([
       'R-BTN-5 no longer has a patch note: remove it from PATCH_NOTES_ALLOWED',
     ]);
   });
@@ -213,10 +218,21 @@ describe('check-spec: a history entry names the rules it changed (R-BTN-74; roun
       { date: '2026-11-06', title: 'review round two' },
       { date: '2026-11-06', title: 'an empty line' },
     ]);
-    expect(check(SPEC, [], new Set(['R3-1205']), HISTORY)).toEqual([
+    expect(check(SPEC, [], new Set(['R3-1205']), [canonical(HISTORY)])).toEqual([
       'spec/BATON_SPEC_HISTORY.md: the 2026-11-05 entry "a line further down" names no rule id in its title and has no `Rules changed: <ids>` line under it (R-BTN-74)',
       'spec/BATON_SPEC_HISTORY.md: the 2026-11-06 entry "review round two" names no rule id in its title and has no `Rules changed: <ids>` line under it (R-BTN-74)',
       'spec/BATON_SPEC_HISTORY.md: the 2026-11-06 entry "an empty line" names no rule id in its title and has no `Rules changed: <ids>` line under it (R-BTN-74)',
     ]);
+  });
+
+  it('S-BTN-451: the checker validates each fragment and names the offending page', () => {
+    const path = 'spec/history/amendment.md';
+    const text = '# 2026-11-04: A change\n\nIt cites R-BTN-74 only in the body.\n';
+    const pages = [canonical(''), { path, text }];
+    expect(check(SPEC, [], new Set(['R3-1205']), pages)).toEqual([
+      `${path}: the 2026-11-04 entry "A change" names no rule id in its title and has no \`Rules changed: <ids>\` line under it (R-BTN-74)`,
+    ]);
+    pages[1].text = text.replace('It cites', 'Rules changed: R-BTN-74.\n\nIt cites');
+    expect(check(SPEC, [], new Set(['R3-1205']), pages)).toEqual([]);
   });
 });

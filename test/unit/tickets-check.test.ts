@@ -7,7 +7,7 @@
 // only, with real fixture repositories: an ejected `.baton/tickets.mjs` is imported by path.
 import { describe, it, expect, afterEach } from 'vitest';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -705,6 +705,27 @@ describe('checkTickets: the stale-rule report (2026-11-03)', () => {
     const out: string[] = [];
     expect(await checkTicketsMain(['--repo', dir], { log: (l) => out.push(l) })).toBe(0);
     expect(out[0]).toBe('tickets/A-1.md: cites rules amended since it answered for them (filed 2026-10-29): R-BTN-50 (2026-11-04, 2 entries)');
+  });
+
+  it('S-BTN-451: the report reads the recorded B-57 amendment', async () => {
+    const dir = datedRepo('2026-12-01', {
+      'spec/history/B-57.md': readFileSync(new URL('../../spec/history/B-57.md', import.meta.url), 'utf8'),
+      'tickets/A-1.md': ticket('id: A-1', 'Cites R-BTN-163.\n'),
+    });
+    const out: string[] = [];
+    expect(await checkTicketsMain(['--repo', dir], { log: (l) => out.push(l) })).toBe(0);
+    expect(out[0]).toContain('R-BTN-163 (2026-12-13)');
+  });
+
+  it('S-BTN-451: a regular file at the fragment-folder path does not hide canonical amendments', async () => {
+    const dir = datedRepo('2026-10-29', {
+      'spec/BATON_SPEC_HISTORY.md': HISTORY,
+      'notes/history': 'This is not a directory.',
+      'tickets/A-1.md': ticket('id: A-1', 'Cites R-BTN-9.\n'),
+    }, { check: { rules: { fragments: 'notes/history' } } });
+    const out: string[] = [];
+    expect(await checkTicketsMain(['--repo', dir], { log: (l) => out.push(l) })).toBe(0);
+    expect(out[0]).toContain('R-BTN-9 (2026-11-03)');
   });
 
   it('a live ticket citing a rule amended after it was filed is reported, never a finding; a closed one, or one that cites nothing amended, is not', async () => {

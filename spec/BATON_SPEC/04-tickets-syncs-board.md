@@ -232,7 +232,7 @@ numbers.
     fragment folder are each optional; only direct `*.md` files in the folder are read.
     An entry amends the ids its bold dated title (`**YYYY-MM-DD — <ids>: …**`) or the
     `Rules changed: <ids>` line directly below it names. A dated heading (`# YYYY-MM-DD: …`)
-    with a `Rules changed:` line as its first nonblank line also records an amendment.
+    can likewise name ids in its title or in a `Rules changed:` line as its first nonblank line.
     Duplicate rows for the same rule, date and title are reported once.
     A ticket answered for a rule on its filing day, or
     on the day of a later `rules re-read` note in its `## Status` that names the rule. Days are
