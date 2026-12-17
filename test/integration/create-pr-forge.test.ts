@@ -382,10 +382,22 @@ it('S-BTN-450: the previous runner runs the current arena course and is not offe
   extractHistory(source, commit, old, ['src', 'cli', 'package.json']);
   symlinkSync(join(source, 'node_modules'), join(old, 'node_modules'), 'dir');
   await buildLegProcess(old, old);
-  // Rebuild the arena's needs beside the current bundles, not in the checked-in refresh tree.
-  const arena = JSON.parse(readFileSync(join(source, coursePath, 'course.json'), 'utf8'));
-  const graph = withProtocolNeeds('create-pr', arena);
-  pushFiles('main', { [`${coursePath}/course.json`]: JSON.stringify(graph) });
+  // Use the arena's declarations unchanged with the current bundles. Derive expected needs
+  // separately so a missing declaration cannot be repaired before the board sees it.
+  const path = `${coursePath}/course.json`;
+  const arena = readFileSync(join(source, path), 'utf8');
+  const graph = JSON.parse(arena) as { legs: Record<string, { from: string[]; requires?: { capabilities?: string[] } }> };
+  const bundledLegs = Object.entries(graph.legs).flatMap(([leg, def]) => {
+    const script = join(home, coursePath, 'legs', `${leg}.mjs`);
+    if (!existsSync(script)) return [];
+    const stamp = readProtocolStamp(readFileSync(script, 'utf8').split('\n', 1)[0]) ?? [];
+    const needs = def.requires?.capabilities ?? [];
+    const computed = graphProtocolNeeds(graph, leg, stamp);
+    expect(computed.unknown, `arena ${leg} uses unknown protocol entries`).toEqual([]);
+    expect(computed.capabilities.filter((cap) => !needs.includes(cap)), `arena ${leg} is missing protocol needs`).toEqual([]);
+    return [{ leg, from: def.from, needs }];
+  });
+  pushFiles('main', { [path]: arena });
   gitText(home, 'pull', '-q', '--ff-only');
   await sync();
   const version = JSON.parse(readFileSync(join(old, 'package.json'), 'utf8')).version;
@@ -393,7 +405,7 @@ it('S-BTN-450: the previous runner runs the current arena course and is not offe
   try {
     await seedPosition(ticket, placed('pr-open', [], [['run-tests', 'ready']]));
     const outcome = await runner.runOnce();
-    if ((graph.legs['run-tests'].requires?.capabilities ?? []).every((cap: string) => declared.has(cap))) {
+    if ((graph.legs['run-tests'].requires?.capabilities ?? []).every((cap) => declared.has(cap))) {
       expect(outcome, log.join('\n')).toMatchObject({ end_reason: expect.stringMatching(/^suspended:(pr-open|reviewed)$/) });
       expect(requested).toContainEqual(expect.objectContaining({ leg: 'run-tests', ok: true }));
       readPrHead();
@@ -401,13 +413,9 @@ it('S-BTN-450: the previous runner runs the current arena course and is not offe
     } else {
       expect(outcome, log.join('\n')).toBeNull();
     }
-    for (const [leg, def] of Object.entries(graph.legs) as [string, { from: string[]; requires?: { capabilities?: string[] } }][]) {
-      const script = join(home, coursePath, 'legs', `${leg}.mjs`);
-      if (!existsSync(script)) continue;
-      const stamp = readProtocolStamp(readFileSync(script, 'utf8').split('\n', 1)[0]) ?? [];
-      const needs = [...(def.requires?.capabilities ?? []), ...graphProtocolNeeds(graph, leg, stamp).capabilities];
+    for (const { leg, from, needs } of bundledLegs) {
       if (!needs.some((cap) => cap.startsWith('runner:') && !declared.has(cap))) continue;
-      await seedPosition(ticket, placed(def.from[0], [], [[leg, 'ready']]));
+      await seedPosition(ticket, placed(from[0], [], [[leg, 'ready']]));
       expect(await runner.runOnce(), `old runner was offered incompatible ${leg}`).toBeNull();
       expect(requested.filter((a) => a.leg === leg && a.ok), `old runner advanced into ${leg}`).toEqual([]);
     }

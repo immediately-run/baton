@@ -43,24 +43,26 @@ const has = (result: object, key: string, value: unknown) => Object.hasOwn(resul
   && JSON.stringify((result as Record<string, unknown>)[key]) === JSON.stringify(value);
 const moved = (field: string, value: unknown) => 'kind' in go(field, value);
 
-// Exhaustive independently of the manifest schema. Null means this boundary receives a
-// translation (for example `suspend` becomes an end reason), not the raw result field.
-const resultBoundaries: Record<string, { runner: ((value: unknown) => boolean) | null; baton: ((value: unknown) => boolean) | null }> = {
-  reached: { runner: (v) => moved('reached', v), baton: (v) => legal(() => advance({ reached: v })) && legal(() => checkEnd({ end_reason: 'done', reached: v })) },
-  next: { runner: (v) => moved('next', v), baton: (v) => legal(() => advance({ next: v })) && legal(() => end({ next: v })) },
-  bars: { runner: (v) => has(go('bars', v), 'bars', v), baton: (v) => legal(() => advance({ bars: v })) },
-  session: { runner: (v) => has(go('session', v), 'session', v), baton: null },
-  not_before: { runner: (v) => has(go('not_before', v), 'notBefore', v), baton: null },
-  outputs: { runner: (v) => legal(() => checkedOutputs(v, stdSchema, () => 'std:url@1')), baton: (v) => legal(() => advance({ outputs: v })) && legal(() => end({ outputs: v })) },
-  suspend: { runner: (v) => has(suspend('suspend', v), 'kind', 'suspend'), baton: null },
-  end: { runner: (v) => has(decide({ reached: 'pr-open', end: v }, graph, 'implement', 'filed'), 'kind', 'done'), baton: (v) => legal(() => checkEnd({ end_reason: v })) },
-  detail: { runner: (v) => has(suspend('detail', v), 'detail', v), baton: (v) => legal(() => end({ detail: v })) },
-  release: { runner: (v) => has(go('release', v), 'reason', v), baton: null },
+// Exhaustive independently of the manifest schema. Check each boundary separately so that
+// one rejection cannot mask another boundary accepting the same invalid fixture.
+const resultBoundaries: Record<string, Record<string, (value: unknown) => boolean>> = {
+  reached: { runner: (v) => moved('reached', v), checkAdvance: (v) => legal(() => advance({ reached: v })),
+    checkEnd: (v) => legal(() => checkEnd({ end_reason: 'done', reached: v })) },
+  next: { runner: (v) => moved('next', v), checkAdvance: (v) => legal(() => advance({ next: v })), checkEnd: (v) => legal(() => end({ next: v })) },
+  bars: { runner: (v) => has(go('bars', v), 'bars', v), checkAdvance: (v) => legal(() => advance({ bars: v })) },
+  session: { runner: (v) => has(go('session', v), 'session', v) },
+  not_before: { runner: (v) => has(go('not_before', v), 'notBefore', v) },
+  outputs: { runner: (v) => legal(() => checkedOutputs(v, stdSchema, () => 'std:url@1')),
+    checkAdvance: (v) => legal(() => advance({ outputs: v })), checkEnd: (v) => legal(() => end({ outputs: v })) },
+  suspend: { runner: (v) => has(suspend('suspend', v), 'kind', 'suspend') },
+  end: { runner: (v) => has(decide({ reached: 'pr-open', end: v }, graph, 'implement', 'filed'), 'kind', 'done'), checkEnd: (v) => legal(() => checkEnd({ end_reason: v })) },
+  detail: { runner: (v) => has(suspend('detail', v), 'detail', v), checkEnd: (v) => legal(() => end({ detail: v })) },
+  release: { runner: (v) => has(go('release', v), 'reason', v) },
   // The runner uses conclusion for logging, not validation. finished_self_loop is consumed by
   // ClaimRun's exact-true check on a completed self-loop, rather than by decide().
-  conclusion: { runner: null, baton: null },
-  finished_self_loop: { runner: null, baton: (v) => legal(() => end({ finished_self_loop: v, ended_at_sha: 'a'.repeat(40) })) },
-  needs: { runner: (v) => has(suspend('needs', v), 'needs', v), baton: (v) => legal(() => end({ next: 'implement', needs: v })) },
+  conclusion: {},
+  finished_self_loop: { checkEnd: (v) => legal(() => end({ finished_self_loop: v, ended_at_sha: 'a'.repeat(40) })) },
+  needs: { runner: (v) => has(suspend('needs', v), 'needs', v), checkEnd: (v) => legal(() => end({ next: 'implement', needs: v })) },
 };
 
 it('S-BTN-450: result fixtures reach the runner and Baton checks that consume them', () => {
@@ -69,7 +71,6 @@ it('S-BTN-450: result fixtures reach the runner and Baton checks that consume th
   for (const [field, boundaries] of Object.entries(resultBoundaries)) {
     const id = `result:${field}@1`;
     for (const [boundary, check] of Object.entries(boundaries)) {
-      if (!check) continue;
       for (const value of fixtures[id].valid) expect(check(value), `${boundary} accepts ${id}`).toBe(true);
       for (const value of fixtures[id].invalid) expect(check(value), `${boundary} refuses ${id}`).toBe(false);
     }
@@ -118,15 +119,11 @@ it('S-BTN-450: every manifest entry has independent positive and negative fixtur
         } else {
           expect(accepts(value, id), id).toBe(expected);
         }
-        const check = () => {
-          if (id === 'std:ticket-dependency@1') checkTicketDependency(value);
-          if (entry.kind === 'std' && !unboundedAt(id, stdSchema)) {
-            return checkedOutputs([{ name: 'fixture', schema: id, value }], stdSchema, () => id);
-          }
-        };
+        if (id === 'std:ticket-dependency@1') {
+          expect(legal(() => checkTicketDependency(value)), `checkTicketDependency: ${id}`).toBe(expected);
+        }
         if (entry.kind === 'std' && id !== 'std:api-capacity@1' && !unboundedAt(id, stdSchema)) {
-          if (expected) expect(check, id).not.toThrow();
-          else expect(check, id).toThrow();
+          expect(legal(() => checkedOutputs([{ name: 'fixture', schema: id, value }], stdSchema, () => id)), `checkedOutputs: ${id}`).toBe(expected);
         }
       }
     }
