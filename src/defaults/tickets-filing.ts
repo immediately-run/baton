@@ -22,7 +22,10 @@ const EXIT = 'Exit criteria';
 const AFTER_LANDING = 'After it lands';
 const SECTION_TITLE = /^(What to build|Exit criteria|Plan)(?:\s+\(.+\)|,\s+.+)?$/;
 const NUMBERED = /\d+[.)]/;
-const COURSE_CHANGE_CUE = /(?<![\w./-])(?:\.{1,2}\/)*\.baton\/|\bcourse\s+pins?\b|\bcourses\[\]\.source\b/i;
+const COURSE_CHANGE_CUE = /(?<![\w./-])(?:\.{1,2}\/)*\.baton\/|\b(?:course|source)\s+pins?\b|\bcourses\[\]\.source\b/i;
+// R-BTN-134's pinned source form, matched as a prose cue without reading a course.
+const PINNED_SOURCE_CUE = /(?<![\w./-])github\/[\w.-]+\/[\w.-]+\/[0-9a-f]{40}\/[a-z][a-z0-9-]{0,39}(?![\w/-])/;
+const paragraphs = (lines: string[]): string[] => lines.join('\n').split(/\n(?:[ \t]*\n)+/);
 // Prefer the more specific, existing filing cues over the configurable phrases.
 const OUTSIDE_CUES = [
   /\b(?:only the owner|the owner must|owner[- ]only|owner (?:approval|sign[- ]off))\b/i,
@@ -41,30 +44,38 @@ export function filingWarnings(text: string, hasNeeds: boolean, opts: {
   const citations: string[] = [];
   const criteria: string[] = [];
   const plan: string[] = [];
+  const rolloutProse: string[] = [];
   let buildItems = 0;
   let exitItems = 0;
   let hasAfterLanding = false;
+  let afterLandingLevel: number | undefined;
   let section: { name: string; level: number } | undefined;
   let itemIndent: number | undefined;
   for (const line of ticketProse(text)) {
     const answer = /^\*\*Not needed:\*\*\s+(.+?)\s+—\s+(\S.*)$/.exec(line);
-    if (answer) { answers.add(answer[1]); continue; }
+    if (answer) { answers.add(answer[1]); rolloutProse.push(''); continue; }
     if (filing) citations.push(line);
     const heading = /^ {0,3}(#{1,6})\s+(.+?)(?:\s+#+)?\s*$/.exec(line);
     if (heading) {
       plan.push('');
       criteria.push('');
+      rolloutProse.push('');
       const [, marks, title] = heading;
-      if (title === AFTER_LANDING) hasAfterLanding = true;
+      const level = marks.length;
+      if (afterLandingLevel !== undefined && level <= afterLandingLevel) afterLandingLevel = undefined;
+      if (title === AFTER_LANDING) afterLandingLevel = level;
+      if (section && level > section.level) rolloutProse.push(title, '');
       const name = SECTION_TITLE.exec(title)?.[1];
       if (name) {
-        section = { name, level: marks.length };
+        section = { name, level };
         itemIndent = undefined;
-      } else if (section && marks.length <= section.level) section = undefined;
+      } else if (section && level <= section.level) section = undefined;
       continue;
     }
+    if (afterLandingLevel !== undefined && line.trim()) hasAfterLanding = true;
     if (!section) continue;
     const item = /^([ \t]*)(\d+[.)]|[-+*])\s+(.*)$/.exec(line);
+    rolloutProse.push(item ? `\n\n${item[3]}` : line);
     // Nested plan markers split advice subjects, but do not change filing counts.
     const topItem = item && /^ {0,3}$/.test(item[1]) && (itemIndent === undefined || item[1].length <= itemIndent);
     if (topItem) {
@@ -94,9 +105,9 @@ export function filingWarnings(text: string, hasNeeds: boolean, opts: {
     if (exitItems > FILING_ITEM_LIMIT) warn(EXIT, `${exitItems} criteria exceed the limit of ${FILING_ITEM_LIMIT}; consider splitting the ticket`);
   }
   if (!hasNeeds) {
-    if (COURSE_CHANGE_CUE.test(plan.join('\n')) || COURSE_CHANGE_CUE.test(criteria.join('\n'))) {
+    if (paragraphs(rolloutProse).some((prose) => COURSE_CHANGE_CUE.test(prose) || PINNED_SOURCE_CUE.test(prose))) {
       const needs = 'declare in needs: what must be true of the runner hosts before landing';
-      const rollout = `add an ${AFTER_LANDING} section describing what changes for the running factory`;
+      const rollout = `describe what changes for the running factory in an ${AFTER_LANDING} section`;
       warn('runner host needs and rollout', hasAfterLanding ? needs : `${needs}, and ${rollout}`);
     }
     const configured = Array.isArray(ownerOnlyPhrases) ? ownerOnlyPhrases : OWNER_ONLY_PHRASES;
@@ -113,7 +124,7 @@ export function filingWarnings(text: string, hasNeeds: boolean, opts: {
     const advice = (cue: string) => `“${cue}” suggests a person or live credential is needed, but no needs entry is declared; if required, declare needs: ["person:plain text"]`;
     // Key answers by item or paragraph text, ignoring line wrapping and checkbox state.
     const warnProse = (label: string, lines: string[]): void => {
-      const subjects = new Set(lines.join('\n').split(/\n(?:[ \t]*\n)+/)
+      const subjects = new Set(paragraphs(lines)
         .map((paragraph) => paragraph.trim().replace(/^\[[ xX]\]\s+/, '').replace(/\s+/g, ' ')));
       for (const subject of subjects) {
         const cue = cueIn(subject);

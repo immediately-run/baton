@@ -1,0 +1,18 @@
+---
+title: B-613 review round 1
+description: Recognize course rollout cues without crossing prose boundaries.
+---
+
+Reviewed [Baton #946](https://github.com/immediately-run/baton/pull/946) at
+`75a243d3e7f66222114633365e3857b0e19636f3`
+([review](https://github.com/immediately-run/baton/pull/946#pullrequestreview-6385191194),
+[changes verdict](https://github.com/immediately-run/baton/pull/946#issuecomment-7795272035)).
+
+| Finding | Disposition |
+|---|---|
+| [Pinned source references were missed](https://github.com/immediately-run/baton/pull/946#discussion_r4957314376) | Match explicit GitHub commit pins and the phrase `source pin`, without reading or resolving the course. |
+| [Nested plan headings were skipped](https://github.com/immediately-run/baton/pull/946#discussion_r4957314379) | Scan their titles for rollout cues, without scanning headings outside plan and exit sections. |
+| [An empty `After it lands` section counted as an answer](https://github.com/immediately-run/baton/pull/946#discussion_r4957314381) | Require prose before the next heading at the same or shallower level. |
+| [A cue could join separate items](https://github.com/immediately-run/baton/pull/946#discussion_r4957314387) | Match each item or paragraph separately, preserving wrapped phrases. |
+
+S-BTN-172 exercises all four dispositions through the CLI.
