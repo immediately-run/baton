@@ -1,0 +1,8 @@
+---
+title: B-619 review round 1
+description: Finding and fix for offline baseline resolution in shallow clones.
+---
+
+[Forge review](https://github.com/immediately-run/baton/pull/938#pullrequestreview-6364196292) of `129b379748f362a095265589daefe28ccbdc3423`. Verdict: changes requested.
+
+- [Unconditional fetch in shallow clones](https://github.com/immediately-run/baton/pull/938#discussion_r4940224966): fixed by using the locally available merge base before fetching. The regression test covers an offline depth-two clone with a known fork and keeps depth-one coverage for clones that need more history.

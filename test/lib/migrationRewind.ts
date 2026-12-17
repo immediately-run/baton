@@ -173,7 +173,9 @@ export function seedLegacyListingConditions(store: Store): void {
 export function seedLegacyArenaRetry(store: Store, repository: string, policy: { backoff_ms: number[]; max_failed: number }): void {
   store.transaction(() => {
     store.exec('DROP VIEW course_changed_waits');
-    store.exec('DELETE FROM _baton_migrations WHERE id IN (195, 198)');
+    store.exec('DROP INDEX tickets_leg_needs');
+    store.exec('ALTER TABLE tickets DROP COLUMN leg_needs_from');
+    store.exec('DELETE FROM _baton_migrations WHERE id IN (195, 196, 198)');
     store.exec('UPDATE repositories SET retry = ? WHERE id = ?', JSON.stringify(policy), repository);
   });
 }

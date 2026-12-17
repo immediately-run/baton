@@ -12,6 +12,8 @@ const object = (properties, required = [], additionalProperties = false) => ({ t
 const textMap = { type: 'object', additionalProperties: string };
 const literal = (value) => ({ const: value });
 const output = object({ name: string, schema: string, value: {}, uri: string, digest: string }, ['name', 'schema']);
+// checkLegNeeds also enforces plain text and the syntax of exact release specs.
+const needs = { ...array(object({ kind: { enum: ['person', 'release'] }, text: { ...string, minLength: 1, maxLength: 128 } }, ['kind', 'text'])), minItems: 1, maxItems: 32 };
 const result = {
   reached: string, next: nullable(string), bars: array(string), session: string, not_before: number,
   outputs: array(output), suspend: literal(true), end: literal('done'), detail: string, release: string,
@@ -19,13 +21,14 @@ const result = {
     object({ cause: literal('agent_concluded_idle'), idle_ms: number, quiet_signals: array(string) }, ['cause', 'idle_ms', 'quiet_signals']),
     object({ cause: literal('agent_concluded_absolute'), ceiling_ms: number }, ['cause', 'ceiling_ms']),
   ] },
-  finished_self_loop: boolean,
+  finished_self_loop: boolean, needs,
 };
 const request = (op, properties = {}, required = []) => object({ op: literal(op), ...properties }, ['op', ...required]);
 const channelResult = { reached: result.reached, next: result.next, outputs: result.outputs, detail: result.detail };
 const doneResults = [null, 'end', 'suspend', 'release'].map((ending) => object(
   { ...channelResult, ...(ending ? { [ending]: result[ending] } : {}) }, ['reached', ...(ending ? [ending] : [])],
 ));
+const doneWithNeeds = request('done', { result: object({ ...channelResult, suspend: result.suspend, needs }, ['reached', 'suspend', 'needs']) }, ['result']);
 // R-BTN-82: only a content-addressed Git pointer may omit its digest.
 const pointerDigest = { type: 'string', pattern: POINTER_DIGEST.source };
 const pointerUri = (regex, maxLength, allowAstral = false) => {
@@ -96,16 +99,17 @@ const ctx = {
 // Freeze the baseline at b3b9123^, not at the date this manifest ships. New library schemas
 // must be classified explicitly, never picked up as baseline by enumerating the registry.
 const baselineStd = ['git.commit', 'git.file', 'forge.change', 'forge.comment', 'forge.check', 'object', 'url', 'effect', 'decision', 'api-capacity'];
-const entry = (kind, name, schema, since = 'baseline', paths, conditional = false) => ({
-  id: `${kind}:${name}@1`, kind, name, version: 1, schema, since, ...(paths ? { paths, conditional } : {}),
+const entry = (kind, name, schema, since = 'baseline', paths, conditional = false, version = 1) => ({
+  id: `${kind}:${name}@${version}`, kind, name, version, schema, since, ...(paths ? { paths, conditional } : {}),
 });
 export const PROTOCOL = Object.freeze(Object.fromEntries([
   ...baselineStd.map((name) => entry('std', name, STD[`std:${name}@1`])),
   ...['review-question', 'ticket-dependency', 'host-flaky', 'owner-question', 'head-question',
     'wrote', 'review', 'approval', 'arrival', 'evidence', 'checks', 'gate-test', 'branch-deletion', 'work-head',
     'git.evidence', 'git.implied', 'git.readiness', 'git.output'].map((name) => entry('std', name, STD[`std:${name}@1`], 1)),
-  ...Object.entries(result).map(([name, schema]) => entry('result', name, schema, name === 'finished_self_loop' ? 1 : 'baseline')),
+  ...Object.entries(result).map(([name, schema]) => entry('result', name, schema, name === 'needs' ? 2 : name === 'finished_self_loop' ? 1 : 'baseline')),
   ...Object.entries(channel).map(([name, schema]) => entry('channel', name, schema)),
+  entry('channel', 'done', { oneOf: [...channel.done.oneOf, doneWithNeeds] }, 2, undefined, false, 2),
   ...Object.entries(ctx).map(([name, [schema, paths, conditional]]) => entry('ctx', name, schema,
     ['claim.offered_leg', 'deadline_at', 'runner_host', 'has_decide', 'source_course_settings', 'course_sha', 'course', 'graph'].includes(name) ? 1 : 'baseline', paths, conditional)),
 ].map((e) => [e.id, e])));
