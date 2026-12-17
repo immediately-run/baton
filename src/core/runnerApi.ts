@@ -6,6 +6,7 @@
 // carry `model_provider_id`, `billing`, `usage` and `rate_limits`, all accepted and ignored,
 // and an unavailable provider is a reading (§6.3, R-BTN-76), never a table core keeps.
 import { UNSUPPORTED } from './conditions';
+import { CLAIM_LEASE_END_SQL } from './claims';
 import type { BeatAnswer } from '../shared/runner-wire';
 import { isRefusalReason, refusalEnvelope } from '../shared/refusals';
 import { isLive, liveRunnerSql, type Lease } from './runnerLiveness';
@@ -376,11 +377,22 @@ export class RunnerApi {
     }
     const declaredRepos = new Set(hb.courses.map((c) => c.repository));
     const arenaPolicyApplies = cred.id.startsWith('bak_') || cred.cutoverFrozen;
+    const now = this.c.now();
+    let w = this.rows<{ id: number; secret_hash: string; credential_id: string; reaped_at: number | null; incarnation: number; settings_hash: string; secret_seen: number; first_seen_at: number }>(
+      'SELECT id, secret_hash, credential_id, reaped_at, incarnation, settings_hash, secret_seen, first_seen_at FROM runners WHERE hostname = ? AND session_name = ?', hb.hostname, hb.session_name)[0];
     if (arenaPolicyApplies) {
       const denied = [...declaredRepos].filter((repo) => !runnerKeyAllowed(this.c.store, cred.id, repo)).sort();
       if (denied.length) {
-        if (cred.id.startsWith('bak_') || denied.length === declaredRepos.size) requireRunnerKeyPolicy(this.c.store, cred.id, denied[0]);
-        // A frozen legacy runner can keep its allowed arenas without reconfiguring its session.
+        if (cred.id.startsWith('bak_')) requireRunnerKeyPolicy(this.c.store, cred.id, denied[0]);
+        if (denied.length === declaredRepos.size) {
+          // A frozen legacy session may still need to drain an allowed claim in an arena
+          // it no longer declares. Only the authenticated holder of a live claim qualifies.
+          const canDrain = w && w.credential_id === cred.id && w.reaped_at == null && !hb.rekey && presented === w.secret_hash
+            && this.rows<{ ticket_id: string }>(`SELECT c.ticket_id FROM claims c JOIN runners w ON w.id = c.runner_id
+              WHERE w.id = ? AND w.kind != 'legacy' AND c.status = 'active' AND ${CLAIM_LEASE_END_SQL} > ?`, w.id, now)
+              .some((claim) => runnerKeyAllowed(this.c.store, cred.id, repositoryOf(claim.ticket_id)));
+          if (!canDrain) requireRunnerKeyPolicy(this.c.store, cred.id, denied[0]);
+        }
         // Include the policy projection in the settings key so policy-only changes rewrite courses.
         for (const repo of denied) declaredRepos.delete(repo);
         hb.courses = hb.courses.filter((course) => declaredRepos.has(course.repository));
@@ -390,9 +402,6 @@ export class RunnerApi {
     // R-BTN-32: only the test credential may run a test-harness sidecar.
     if (hb.test_harness && cred.id !== 'test') throw new BatonError('forbidden', 'test_harness is refused from any credential but the test one');
 
-    const now = this.c.now();
-    let w = this.rows<{ id: number; secret_hash: string; credential_id: string; reaped_at: number | null; incarnation: number; settings_hash: string; secret_seen: number; first_seen_at: number }>(
-      'SELECT id, secret_hash, credential_id, reaped_at, incarnation, settings_hash, secret_seen, first_seen_at FROM runners WHERE hostname = ? AND session_name = ?', hb.hostname, hb.session_name)[0];
     // R-BTN-72: advice from a different clock must not stop a valid beat renewing the lease.
     const activityAt = checkHeartbeatActivity(hb.last_activity_at, w?.first_seen_at ?? now, now + SIGNATURE_WINDOW_MS);
 

@@ -11,7 +11,10 @@ Their accepted times are the freeze time. Owner revocation also refuses predeces
 arena; provisioning retries do not revive the grant or provision another key.
 A legacy holder continues through overlap and releases its claim before its successor takes
 work under a separate authenticated session. A mixed heartbeat renews the allowed claim
-without retaining the disabled arena's courses. Finish refuses before the minimum overlap, before
+without retaining the disabled arena's courses. When the live allowed claim's arena is no longer
+declared, a heartbeat declaring only the disabled arena still renews that claim if the holder
+presents its session secret. It stores no denied course and is refused after the claim ends.
+Finish refuses before the minimum overlap, before
 a successor heartbeat, while an owner review remains, and until a known out-of-window arena is
 explicitly retired without receiving a grant. An owner-state move restores the open grant review
 notice but not a completed review. After finish the same legacy bearer

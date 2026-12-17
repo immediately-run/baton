@@ -87,6 +87,8 @@ it('drains old work, requires a heartbeat and owner review, and rejects both ret
   const claimed = await claimItem('vm-a', old.secret);
   expect(claimed.status).toBe(200);
   const id = claimed.json.claim_id;
+  const deniedOnly = { courses: courses('disabled') };
+  expect((await beat('vm-a', old.secret, deniedOnly)).status).toBe(200);
   const seedInitial = hbBody('vm-a', { hostname: seed, session_name: 'seed', capabilities: [], secret_hash: await sha256('seed-secret') });
   expect((await signedCall(seed, '/v1/runner/heartbeat', { body: seedInitial })).res.status).toBe(200);
   await setClock(FREEZE);
@@ -97,11 +99,18 @@ it('drains old work, requires a heartbeat and owner review, and rejects both ret
   expect(overlap).toMatchObject({ status: 200, json: { claim: { id }, home_paths: { docs: expect.any(String) } } });
   expect(overlap.json.home_paths).not.toHaveProperty('disabled');
   expect(await rows('SELECT repository_id FROM runner_courses WHERE runner_id = ?', old.id)).toEqual([{ repository_id: 'docs' }]);
-  await setClock(FREEZE + 900_000);
+  await setClock(FREEZE + 20_000);
+  expect((await beat('vm-a', 'wrong-secret', deniedOnly)).status).toBe(403);
+  const draining = await beat('vm-a', old.secret, deniedOnly);
+  expect(draining).toMatchObject({ status: 200, json: { claim: { id } } });
+  expect(draining.json.home_paths).toEqual({});
+  expect(await rows('SELECT repository_id FROM runner_courses WHERE runner_id = ?', old.id)).toEqual([]);
+  await setClock(FREEZE + 910_000);
   await tick();
   expect(await claimRow(id)).toMatchObject({ status: 'active' });
   expect((await endClaim('vm-a', old.secret, id, { status: 'released', end_reason: 'released:requested' })).status).toBe(200);
   expect(await claimRow(id)).toMatchObject({ status: 'released', fence_pending: 0 });
+  expect((await beat('vm-a', old.secret, deniedOnly)).status).toBe(403);
   expect((await action('finish')).status).toBe(409);
   expect((await action('retire', { legacy_id: seedId, repository: 'docs' })).status).toBe(200);
   expect((await action('retire', { legacy_id: 'vm-a', repository: 'disabled' })).status).toBe(200);
