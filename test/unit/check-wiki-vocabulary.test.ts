@@ -45,6 +45,7 @@ describe('check-wiki: the Dibber boundary (S-BTN-189)', () => {
         properties: { status: { enum: ['available', 'done'] } },
       }));
       for (const [path, fm] of Object.entries(files)) {
+        mkdirSync(join(dir, path, '..'), { recursive: true });
         writeFileSync(join(dir, path), `---\n${Object.entries({ title: 'T', description: 'A ticket.', status: 'available', depends_on: [], ...fm }).map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join('\n')}\n---\n\nBody.\n`);
       }
       try {
@@ -63,10 +64,16 @@ describe('check-wiki: the Dibber boundary (S-BTN-189)', () => {
     expect(tickets({ 'B-1.mdx': { id: 'B-2', depends_on: [':B-9'], unknown: true } }).code).toBe(0);
   });
 
-  it('still checks Baton’s archive layout', () => {
+  it('accepts a ticket marked done in place', () => {
     const r = tickets({ 'B-1.mdx': { id: 'B-1', status: 'done' } });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain('1 ticket(s)');
+  });
+
+  it('still requires a legacy archive ticket to be done', () => {
+    const r = tickets({ 'archive/B-1.mdx': { id: 'B-1', status: 'available' } });
     expect(r.code).toBe(1);
-    expect(r.out).toContain('a done ticket belongs in archive/');
+    expect(r.out).toContain('an archived ticket is done, not available');
   });
 });
 

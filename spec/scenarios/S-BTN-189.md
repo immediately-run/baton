@@ -20,6 +20,7 @@ warning each time.
 reports readiness but is not a prerequisite for a lease. An explicit `--url` selects the served-store
 diagnostic even with `--offline`. `baton repo init` generates guidance
 that uses the lease or a runner for served stores, and writes `.dibber/config.json` or adds the
-coordinator to one, keeping its values.
+coordinator to one, keeping its values. The repository's `check:wiki` accepts a ticket marked
+`done` in place and still rejects a ticket in the legacy archive that is not `done`.
 
 **Rules:** R-BTN-74, R-BTN-199, R-BTN-193

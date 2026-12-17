@@ -22,6 +22,7 @@ import { resolveLeg, type Step } from './graph';
 import { countedRuns } from './runRestarts';
 import { SYNC_EVIDENCE, SYNC_UNRANKED } from '../shared/syncProtocol';
 import { observeRepoReleases, releaseTarget } from './repoReleaseNeeds';
+import { keepRoster, type RosterWriter } from './roster';
 
 const HELD_AUTO_ACCEPT_MS = 24 * 3_600_000; // R-BTN-11: measured from the first post of the held history.
 
@@ -52,27 +53,33 @@ export function head(core: Pick<BatonCore, 'sql'>, repo: string) {
  * a rewind to a once-accepted history included — is a fresh hold with a fresh row. The 0001
  * schema's "written once" and "the first force post" describe that one hold.
  */
-export async function board(core: BoardPostCore, repo: Repository, p: BoardPayload, hashRows: typeof rowsFor, issuer: string | null = null, workAuthority = true) {
+export async function board(core: BoardPostCore, repo: Repository, p: BoardPayload, hashRows: typeof rowsFor, issuer: string | null = null, workAuthority = true, rosterWriter?: RosterWriter) {
   // Course graphs are read per post: a registry applied, or a post refused after applying one,
   // must not leave another request reading a graph that is not in force.
   core.stations.reset();
   try {
-    return await boardPost(core, repo, p, hashRows, issuer, workAuthority);
+    return await boardPost(core, repo, p, hashRows, issuer, workAuthority, rosterWriter);
   } finally {
     core.stations.reset();
   }
 }
 
-async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload, hashRows: typeof rowsFor, issuer: string | null, workAuthority: boolean) {
+async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload, hashRows: typeof rowsFor, issuer: string | null, workAuthority: boolean, rosterWriter?: RosterWriter) {
   const r = repo.id;
   // R-BTN-62: the post's number is used first, whatever becomes of the post; an older reading
   // than the last accepted one, or a void or used number, is refused whole here.
   const n = p.observation;
   const { expectsEvidence } = core.observations.use(r, n, issuer);
-  const acceptObservation = (failure: 'snapshot-rejected' | null = null) => core.observations.accept(r, n, {
-    version: p.source?.cli || null,
-    missingEvidence: expectsEvidence && !p.sync_features?.includes(SYNC_EVIDENCE),
-  }, failure);
+  const acceptObservation = (failure: 'snapshot-rejected' | null = null) => {
+    if (p.roster_attestation) {
+      if (!rosterWriter) throw new BatonError('forbidden', 'no authenticated roster writer (R-BTN-181)');
+      keepRoster(core, repo, p.roster_attestation, rosterWriter, !failure);
+    }
+    core.observations.accept(r, n, {
+      version: p.source?.cli || null,
+      missingEvidence: expectsEvidence && !p.sync_features?.includes(SYNC_EVIDENCE),
+    }, failure);
+  };
   // B-183 (§4.4, R-BTN-184): the `tickets-approved` guarantee is defined over a ticket file's
   // approval — a source that reads only as it is now has no file to approve, so its post to a
   // repository whose policy's floors include the guarantee is refused, naming it. What approval
@@ -136,7 +143,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
   // B-287: hash the validated reading, not its observation number. A tracker can change at
   // the same Git head. The scheduling version also invalidates this shortcut after any
   // server-side matching/position change. No incoming digest is trusted.
-  const { observation: _observation, sync_features: _features, ...snapshotInputs } = { ...p, met_leg_releases: metLegReleases.length ? metLegReleases : undefined };
+  const { observation: _observation, sync_features: _features, roster_attestation: _roster, ...snapshotInputs } = { ...p, met_leg_releases: metLegReleases.length ? metLegReleases : undefined };
   const fingerprint = sha256HexSync(JSON.stringify(p.source?.kind === 'custom' && _features?.includes(SYNC_UNRANKED)
     ? { ...snapshotInputs, reportUnranked: true } : snapshotInputs));
   const remember = () => core.store.exec(`INSERT INTO sync_fingerprints (repository_id, digest, scheduling_v)

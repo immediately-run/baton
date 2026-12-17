@@ -1,5 +1,7 @@
 import { DROP_PROTECTION_MIGRATION } from '../core/deprecated';
 import retireRunnerDistrustSql from './0208_retire_runner_distrust.sql';
+import roster from './0212_roster.sql';
+import { ROSTER_MIGRATION } from '../core/roster';
 import runnerCredentialCutover from './0209_runner_credential_cutover.sql';
 import { RUNNER_CUTOVER_MIGRATION } from '../core/runnerKeyPolicy';
 import { retireRunnerDistrust } from '../core/policy';
@@ -420,4 +422,5 @@ export const MIGRATIONS: Migration[] = [
   { id: RUNNER_CUTOVER_MIGRATION, sql: runnerCredentialCutover, backfill: (store, _random, now) => {
     store.exec('INSERT INTO runner_cutover (singleton, collect_at) VALUES (1, ?)', now());
   } },
+  { id: ROSTER_MIGRATION, sql: roster },
 ];
