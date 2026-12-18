@@ -124,7 +124,15 @@ Enterprise hosts.
       the dependent, given by `POST /v1/owner/{repository}/dependency-consents {repository:
       <dependent>, confirm: true}` (`withdraw: true` takes it back), judged by id at every use
       and never written by the dependent's own settings. Without it the post is refused
-      `invalid-params` and the sync's dependencies read `forbidden`, both naming the consent.
+      `invalid-params` and the sync's dependencies read `forbidden`, both naming the consent
+      route and the condition id if a notice already stands. Refusals do not raise a notice.
+      A grant, revocation or owner-key change reports the arena pairs it newly leaves in this
+      state (§14), without refusing the act. The CLI names the consent route for each pair.
+      `baton.dependency-unconsented` is a `notify` on the dependent arena, one per target,
+      with `detail: {target, count}` counting distinct live dependent tickets. Baton evaluates
+      it in the transaction changing visibility, recording or withdrawing consent, or accepting
+      the dependent's board. It closes when the target is visible or consented, or no live
+      ticket on the dependent's board names it (R-BTN-163).
   - **Repositories a ticket changes** (`repos:`) are filter fields its course reports. They
     need no registration; what they reach is R-BTN-140's.
 
@@ -279,6 +287,9 @@ Enterprise hosts.
     runs the sync on its schedule.
   - **Diagnostics.** Needs you shows `baton.sync-late` after 30 minutes,
     and `baton.forge-secret-missing` for a configured dispatch or webhook missing its secret.
+    The sync and Needs-you reads compute these diagnostics on read, never storing them as
+    conditions. A resync with a missing dispatch secret still records a want but reports that
+    it did not dispatch (§14).
   - **Workflow dispatch** is built and goes once runners poll (B-559): Baton also starts the
     arena's sync workflow through its dispatch target (`dispatch`, §13, per forge as the adapter
     table says, with a host-secret credential, R-BTN-55, §12.7). Queued sync dispatches,

@@ -73,6 +73,9 @@ function ConditionRow({ condition, repository }: { condition: Condition; reposit
           {kind.name !== null ? <Text mono value={condition.type} /> : null}
           <Severity value={condition.severity} />
           {condition.detail?.reason ? <Text mono value={condition.detail.reason} /> : null}
+          {condition.type === 'baton.dependency-unconsented' && condition.detail?.target ? <span>
+            Sync is blocked for <Text value={condition.detail.count} /> dependent ticket(s). Owners of <Text mono value={condition.detail.target} /> can grant consent.
+          </span> : null}
           {condition.detail?.course ? <span>Course <Text mono value={condition.detail.course} />
             {condition.detail.leg ? <> · leg <Text mono value={condition.detail.leg} /></> : null}
             {condition.detail.version != null ? <> · refused version <Text value={condition.detail.version} /></> : null}
@@ -197,13 +200,23 @@ export function ConditionsScreen({ params }: ScreenProps) {
           const conditions = (Array.isArray(data.conditions) ? data.conditions : []).filter((c) => typeFits(c.type) && ticketFits(c.ticket_id));
           // A person leg is no condition type: a type filter leaves the questions out.
           const questions = (Array.isArray(data.questions) ? data.questions : []).filter((q) => type === '' && ticketFits(q.ticket_id));
+          const sync = pathOrNull('repository/sync', { repository });
+          const diagnostics = ticket ? [] : [
+            ...(data.diagnostics?.sync_late ?? []).map((issue) => ({ kind: issue.kind, key: issue.kind,
+              detail: <>A sync has been wanted since <RelTime at={issue.wanted_at} />.</> })),
+            ...(data.diagnostics?.forge_secret_missing ?? []).map((issue) => ({ kind: issue.kind, key: `${issue.kind}:${issue.use}`,
+              detail: <>The <Text value={issue.use} /> secret is missing. An instance administrator can configure it.</> })),
+          ].filter((issue) => typeFits(issue.kind));
           // The read's order within each kind — severity, then age — with the questions among
           // the conditions of their own severity.
           const needs = [
             ...questions.map((q) => ({ rank: rank(q.severity), key: `q ${textOf(q.ticket_id)} ${textOf(q.leg)}`, node: <QuestionRow question={q} repository={repository} /> })),
             ...conditions.map((c) => ({ rank: rank(c.severity), key: `c ${textOf(c.condition_id)}`, node: <ConditionRow condition={c} repository={repository} /> })),
+            ...diagnostics.map((issue) => ({ rank: rank('normal'), key: issue.key, node: <li className="needs-row">
+              <div className="needs-main"><Text mono value={issue.kind} /><p>{issue.detail}</p></div>
+              {sync ? <Link to={sync}>Open Sync</Link> : null}
+            </li> })),
           ].map((x, i) => ({ ...x, i })).sort((a, b) => a.rank - b.rank || a.i - b.i);
-          const sync = pathOrNull('repository/sync', { repository });
           return (
             <>
               {typeof data.held_posts === 'number' && data.held_posts > 0 && sync ? (

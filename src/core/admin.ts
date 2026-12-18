@@ -1,3 +1,4 @@
+import { refreshDependencyNotices, unconsentedPairs } from './dependencyNotices';
 import { verifySshAttestation } from './fido';
 import { hasPrs } from './forges';
 // admin.ts — Baton's administration, the one set of validated functions behind `/v1/admin/*`,
@@ -143,6 +144,15 @@ export class Admin {
   private dispatchSetting(repository: string): import('./ports').ForgeDispatch | null {
     const row = this.rows<{ dispatch: string | null }>('SELECT dispatch FROM repositories WHERE id = ?', repository)[0];
     return row?.dispatch ? JSON.parse(row.dispatch) : null;
+  }
+
+  private visibilityBefore() {
+    return unconsentedPairs((query, ...args) => this.rows(query, ...args));
+  }
+
+  private visibilityChanged(before?: ReturnType<typeof unconsentedPairs>) {
+    this.c.dependencyVisibilityChanged();
+    return refreshDependencyNotices(this.c.store, this.c.now(), { before });
   }
 
   private rows<T = Record<string, unknown>>(q: string, ...p: unknown[]): T[] {
@@ -413,14 +423,15 @@ export class Admin {
       // New registrations start cut over. Keep the explicit legacy opt-out until the server's
       // adoption paths retire, as the deployment seed does.
       await this.c.registry.registerWithKeys({ cut_over: true, ...registration }, actor, this.c.adminKeys());
-      this.c.store.transaction(() => {
+      return this.c.store.transaction(() => {
+        const before = this.visibilityBefore();
         for (const o of owners) {
           this.mayOwn(o.fingerprint, admins);
           this.insertOwner(id, o, actor, marks.has(o.fingerprint) ? 1 : 0);
         }
         this.event(actor, { act: 'repository-registered', repository: id, owners: owners.map((o) => o.fingerprint) }, id);
+        return { ok: true, unconsented: this.visibilityChanged(before) };
       });
-      return { ok: true };
     }
     // A legacy change may have contained only the retired field.
     if (oldTiers && Object.keys(b).length === 1) return { ok: true };
@@ -478,7 +489,8 @@ export class Admin {
       if (newOwners.some((o) => o.fingerprint === key.fingerprint)) throw new BatonError('conflict', 'a key is named both as an owner key and as a sync key (R-BTN-57)');
     }
     for (const k of add) await this.c.registry.addSyncKey(id, k.public_key, k.role, actor, this.c.adminKeys());
-    this.c.store.transaction(() => {
+    return this.c.store.transaction(() => {
+      const before = newOwners.length ? this.visibilityBefore() : undefined;
       for (const o of newOwners) {
         if (this.owns(o.fingerprint, id)) continue;
         this.mayOwn(o.fingerprint, admins);
@@ -497,14 +509,14 @@ export class Admin {
           linked.remote, linked.web_base, linked.ci_identity ? JSON.stringify(linked.ci_identity) : null, linked.sync_workflow,
           linked.dispatch ? JSON.stringify(linked.dispatch) : null, Number(dispatchChanged), id);
       }
-      if (newOwners.length || linked || forgeRepoId !== undefined) this.c.dependencyVisibilityChanged?.();
+      const unconsented = newOwners.length || linked || forgeRepoId !== undefined ? this.visibilityChanged(before) : [];
       this.event(actor, { act: 'repository-changed', repository: id, ...(weight !== undefined ? { weight } : {}),
         ...(forgeRepoId !== undefined ? { forge_repo_id: forgeRepoId } : {}),
         ...(add.length ? { sync_keys_added: add.length } : {}), ...(remove.length ? { sync_keys_removed: remove } : {}),
         ...(newOwners.length ? { owners_added: newOwners.map((o) => o.fingerprint) } : {}),
         ...(linked ? Object.fromEntries(LINK_FIELDS.filter((k) => b[k] !== undefined).map((k) => [k, (linked as unknown as Record<string, unknown>)[k]])) : {}) }, id);
+      return { ok: true, unconsented };
     });
-    return { ok: true };
   }
 
   /** R-BTN-47's *Retirement* (B-173), in one transaction over today's stores — final, never
@@ -547,7 +559,7 @@ export class Admin {
           JSON.stringify((JSON.parse(i.repositories) as string[]).filter((r) => r !== id)), i.name);
       }
       this.event(actor, { act: 'repository-retired', repository: id, github: known.github }, id);
-      this.c.dependencyVisibilityChanged?.();
+      this.visibilityChanged();
       // The fleet's counts read the grants and the instance lists (R-BTN-75, R-BTN-76).
       this.c.fleetChanged();
     });
@@ -651,6 +663,7 @@ export class Admin {
       this.refuseUnsatisfiableLists(repository_id, { owners: new Map([...facts.owners].filter(([fp2]) => fp2 !== fingerprint)), humans: facts.humans, breakGlass: facts.breakGlass, humanOwners: new Set([...facts.humanOwners].filter((fp2) => fp2 !== fingerprint)) });
     }
     return this.c.store.transaction(() => {
+      const before = this.visibilityBefore();
       const now = this.c.now();
       const affected = this.rows<{ repository_id: string }>(`
         SELECT repository_id FROM runner_grants WHERE credential_id = ? AND revoked_at IS NULL
@@ -678,9 +691,9 @@ export class Admin {
       }
       this.c.attestationsChanged?.();
       this.event(actor, { act: 'key-revoked', key: fingerprint, affected_repositories: affected }, null);
-      this.c.dependencyVisibilityChanged();
+      const unconsented = this.visibilityChanged(before);
       this.c.fleetChanged();
-      return { ok: true };
+      return { ok: true, unconsented };
     });
   }
 
@@ -829,6 +842,7 @@ export class Admin {
         capabilities: JSON.parse(prior.capabilities) as string[], max_claims: prior.max_claims,
         deliver_interactions: prior.deliver_interactions === 1,
       } : null;
+      const visibilityBefore = old || !before ? this.visibilityBefore() : undefined;
       if (old) {
         if (!before) throw new BatonError('not-found', 'no live grant to replace on this repository');
         if (role || cred) throw new BatonError('conflict', 'replacement must use a fresh runner key');
@@ -888,11 +902,11 @@ export class Admin {
                    accepted_at = CASE WHEN runner_grants.revoked_at IS NULL THEN runner_grants.accepted_at ELSE excluded.accepted_at END, revoked_at = NULL`,
         key.fingerprint, repository, JSON.stringify(caps), maxClaims, actor, this.c.now(), Number(deliverInteractions), this.c.now());
       this.event(actor, { act: 'grant', key: key.fingerprint, repository, capabilities: caps, max_claims: maxClaims, deliver_interactions: deliverInteractions }, repository);
-      if (old || !prior || prior.revoked_at != null) this.c.dependencyVisibilityChanged();
+      const unconsented = visibilityBefore ? this.visibilityChanged(visibilityBefore) : [];
       this.c.fleetChanged();
       const after = { hostname: hostname ?? cred?.hostname ?? before?.hostname ?? null, label: label ?? cred?.label ?? before?.label ?? null,
         capabilities: caps, max_claims: maxClaims, deliver_interactions: deliverInteractions };
-      return { ok: true, fingerprint: key.fingerprint, before, after };
+      return { ok: true, fingerprint: key.fingerprint, before, after, unconsented };
     });
   }
 
@@ -904,6 +918,7 @@ export class Admin {
     checkConfirm(body);
     if (isObj(body)) only(body, ['confirm'], 'body');
     return this.c.store.transaction(() => {
+      const before = this.visibilityBefore();
       this.exec('UPDATE runner_grants SET revoked_at = ? WHERE credential_id = ? AND repository_id = ? AND revoked_at IS NULL', this.c.now(), fingerprint, repository);
       if (!this.changed()) throw new BatonError('not-found', `no grant of ${fingerprint} on ${repository}`);
       const successor = this.rows<{ legacy_id: string }>('SELECT legacy_id FROM runner_cutover_keys WHERE successor_id = ?', fingerprint)[0];
@@ -912,9 +927,9 @@ export class Admin {
         this.c.reviewMigratedGrant(actor, repository, fingerprint);
       }
       this.event(actor, { act: 'grant-revoked', key: fingerprint, repository }, repository);
-      this.c.dependencyVisibilityChanged();
+      const unconsented = this.visibilityChanged(before);
       this.c.fleetChanged();
-      return { ok: true };
+      return { ok: true, unconsented };
     });
   }
 
@@ -929,9 +944,9 @@ export class Admin {
     // B-145 item 12: adding and removing owners is an `approvers.members` action.
     this.requireMembersApprover(repository, actor.slice(actor.indexOf(':') + 1), 'owner', await this.breakGlassSet());
     if (b.seed !== undefined && b.seed !== true) bad('seed', 'must be true');
-    const result = () => b.seed === true ? { ok: true, owner_keys: this.rows<{ public_key: string }>(
+    const result = (unconsented: ReturnType<Admin['visibilityChanged']> = []) => b.seed === true ? { ok: true, unconsented, owner_keys: this.rows<{ public_key: string }>(
       'SELECT public_key FROM repository_owners WHERE repository_id = ? AND removed_at IS NULL ORDER BY fingerprint', repository,
-    ).map(({ public_key }) => public_key) } : { ok: true };
+    ).map(({ public_key }) => public_key) } : { ok: true, unconsented };
     if (b.remove === true) {
       only(b, ['fingerprint', 'remove', 'confirm', 'seed'], 'body');
       const fp = fingerprintOf(b.fingerprint, 'fingerprint');
@@ -946,11 +961,11 @@ export class Admin {
         if (left.length === 1) throw new BatonError('conflict', 'a repository keeps at least one owner (R-BTN-58)');
         // R-BTN-188: no list, and no floor's remove_by, left without a live credential.
         this.refuseUnsatisfiableLists(repository, { owners: new Map([...facts.owners].filter(([fp2]) => fp2 !== fp)), humans: facts.humans, breakGlass: facts.breakGlass, hardware: facts.hardware, humanOwners: new Set([...facts.humanOwners].filter((fp2) => fp2 !== fp)) });
+        const before = this.visibilityBefore();
         this.exec('UPDATE repository_owners SET removed_at = ? WHERE repository_id = ? AND fingerprint = ? AND removed_at IS NULL', this.c.now(), repository, fp);
         this.c.attestationsChanged?.(repository);
         this.event(actor, { act: 'owner-removed', key: fp, repository }, repository);
-        this.c.dependencyVisibilityChanged?.();
-        return result();
+        return result(this.visibilityChanged(before));
       });
     }
     only(b, ['public_key', 'seed'], 'body');
@@ -963,10 +978,10 @@ export class Admin {
       if (this.owns(key.fingerprint, repository)) return result();
       this.mayOwn(key.fingerprint, admins);
       if (this.rows('SELECT 1 FROM repository_owners WHERE repository_id = ? AND removed_at IS NULL', repository).length >= OWNERS_MAX) bad('public_key', `a repository has at most ${OWNERS_MAX} owners`);
+      const before = this.visibilityBefore();
       this.insertOwner(repository, key, actor, human);
       this.event(actor, { act: 'owner-added', key: key.fingerprint, repository, human_only: human === 1 }, repository);
-      this.c.dependencyVisibilityChanged?.();
-      return result();
+      return result(this.visibilityChanged(before));
     });
   }
 
