@@ -1,3 +1,5 @@
+import dependencyUnconsented from './0214_dependency_unconsented.sql';
+import { DEPENDENCY_NOTICE_BACKFILL, refreshDependencyNotices } from '../core/dependencyNotices';
 import { DROP_PROTECTION_MIGRATION } from '../core/deprecated';
 import retireRunnerDistrustSql from './0208_retire_runner_distrust.sql';
 import roster from './0212_roster.sql';
@@ -423,4 +425,7 @@ export const MIGRATIONS: Migration[] = [
     store.exec('INSERT INTO runner_cutover (singleton, collect_at) VALUES (1, ?)', now());
   } },
   { id: ROSTER_MIGRATION, sql: roster },
+  { id: DEPENDENCY_NOTICE_BACKFILL, sql: dependencyUnconsented, backfill: (store, _random, now) => {
+    refreshDependencyNotices(store, now());
+  } },
 ];

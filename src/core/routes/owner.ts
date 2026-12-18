@@ -1,3 +1,4 @@
+import { refreshDependencyNotices } from '../dependencyNotices';
 import { WorkAttestations, mayWriteWork } from '../attestations';
 import { validate } from '../../shared/schema.mjs';
 import { hasGrant } from '../grants';
@@ -142,7 +143,10 @@ export async function ownerRoute(core: OwnerCore, req: Request, url: URL, princi
   // B-113 (R-BTN-140's precedent): the repository's owners' consent to another repository's
   // tickets depending on theirs — the consent a dependency on a less visible repository needs
   // (§3.1). Given here, never by the dependent's own settings; `{withdraw: true}` takes it back.
-  if (m === 'POST' && rest === 'dependency-consents') return json(consentRoute(core.store, () => core.now(), repo, actor, await body(), () => core.blocks.refreshPrerequisiteVisibility()));
+  if (m === 'POST' && rest === 'dependency-consents') return json(consentRoute(core.store, () => core.now(), repo, actor, await body(), (dependent) => {
+    core.blocks.refreshPrerequisiteVisibility();
+    refreshDependencyNotices(core.store, core.now(), { dependent });
+  }));
   if (m === 'POST' && rest === 'bars') return json(core.admin.setBar(actor, repo, await body()));
   const lift = /^bars\/(\d+)\/lift$/.exec(rest);
   if (m === 'POST' && lift) return json(core.admin.liftBar(actor, repo, Number(lift[1])));

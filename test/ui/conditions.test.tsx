@@ -67,6 +67,17 @@ describe('the Conditions list (B-219 item 1)', () => {
     expect(asked.getByRole('link', { name: 'docs:E' }).getAttribute('href')).toBe('/repositories/docs/tickets/E');
   });
 
+  it('S-BTN-451: lists sync diagnostics and links to Sync', async () => {
+    renderList(needs({ diagnostics: {
+      sync_late: [{ kind: 'baton.sync-late', wanted_at: NOW - 31 * 60_000 }],
+      forge_secret_missing: [{ kind: 'baton.forge-secret-missing', use: 'dispatch' }],
+    } }));
+    await screen.findByText('baton.sync-late');
+    expect(screen.getByText('baton.forge-secret-missing')).toBeDefined();
+    expect(screen.getAllByRole('link', { name: 'Open Sync' }).map((link) => link.getAttribute('href')))
+      .toEqual(['/repositories/docs/sync', '/repositories/docs/sync']);
+  });
+
   it('draws the read’s order, the questions among the conditions of their severity, each kind under its name', async () => {
     renderList(needs({
       conditions: [condition(3, { severity: 'critical', type: 'baton.retries', restarts: null }), condition(1, { type: 'ask.owner' }), condition(2, { type: 'interact', disposition: 'notify', restarts: null, url: 'https://claude.ai/s/r_1' })],

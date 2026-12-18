@@ -1,3 +1,4 @@
+import { refreshDependencyNotices } from './dependencyNotices';
 import { WorkAttestations, writerAllowed } from './attestations';
 import { validate } from '../shared/schema.mjs';
 // sync.ts — accepting a repository's board post and reading its sync record.
@@ -346,6 +347,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
     changed.confirmed = judged.confirmed;
     changed.stale_released = judged.stale_released;
     core.claims.settleClosedHolds(r, p, terminalArrivals);
+    refreshDependencyNotices(core.store, at, { dependent: r });
     remember();
   };
   try {

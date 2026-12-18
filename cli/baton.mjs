@@ -183,6 +183,7 @@
 // https://baton.immediately.run.
 import { git } from '../src/defaults/git.mjs';
 import { forgeConnection, tokenOf } from '../src/defaults/forges/connection.mjs';
+import { consentAsk } from '../src/shared/dependencyConsent.mjs';
 import { provenanceLabel, PROVENANCE_LIMIT } from '../src/shared/provenanceLabel.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -1884,6 +1885,11 @@ Example: baton report soak docs --max-idle-share 10 --json
   }
   if (role === 'owner' && args[0] === 'grants' && status >= 200 && status < 300) {
     await showPushers(json?.settings, process.stderr);
+  }
+  if (status >= 200 && status < 300 && Array.isArray(json?.unconsented)) {
+    for (const { target, dependent, tickets } of json.unconsented) {
+      process.stderr.write(`baton: ${tickets.count} dependent ticket(s): ${consentAsk(target, dependent)}\n`);
+    }
   }
   if (role === 'admin' && args[0] === 'open' && json?.url) process.stdout.write(`${json.url}\n`);
   else if (role === 'ticket' && args[0] === 'show' && json && status >= 200 && status < 300) {
