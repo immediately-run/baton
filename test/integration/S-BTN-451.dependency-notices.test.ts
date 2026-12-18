@@ -1,5 +1,6 @@
 import { beforeEach, expect, it } from 'vitest';
 import { Git, keyCall, rows, setAdminKeys, setClock, syncCall, syncToken, withCore } from '../helpers';
+import { rewindDependencyNoticeMigration } from '../lib/migrationRewind';
 import { readAs, T0 } from '../lib/needsYouFixture';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 
@@ -61,11 +62,9 @@ it('closes the notice on revoking the extra grant or removing the last posted ed
 
 it('backfills a standing cause and does not change it on replay', async () => {
   await grant();
-  await withCore((core) => {
-    core.store.exec('DELETE FROM conditions WHERE type = ?', type);
-    core.store.exec('DELETE FROM _baton_migrations WHERE id = 214');
-    core.migrate();
-  });
+  await withCore((core) => rewindDependencyNoticeMigration(core.store));
+  expect(await notices()).toEqual([]);
+  await withCore((core) => core.migrate());
   const open = await notices();
   expect(open).toEqual([expect.objectContaining({ detail: { target: 'ops', count: 1 } })]);
   await withCore((core) => core.migrate());
