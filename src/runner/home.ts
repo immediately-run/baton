@@ -412,8 +412,8 @@ export function inferenceNeeds(home: string, sha: string, course: string): strin
   try {
     const settings = discoverySettings(home, sha);
     const file = courseFileAt(home, sha, course, settings);
-    // Older accepted snapshots still enforce the course-local executor gate. An explicit
-    // arena map (even an empty one) takes precedence; this fallback is discovery only.
+    // An explicit arena map (even an empty one) takes precedence; otherwise, discover the
+    // executor's needs from this course's own declaration.
     const legacy = file as Pick<BatonJson, 'capability_types'> | null;
     const types = settings && Object.hasOwn(settings, 'capability_types') ? settings.capability_types : legacy?.capability_types;
     return types?.inference?.from === 'executor' ? needsOf(file).filter(isInferenceNeed) : [];

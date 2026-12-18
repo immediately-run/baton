@@ -7,12 +7,13 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
-import { ORIGIN, course as courseEntry, cutover, Git, keyCall, placed, register, rows, setAdminKeys, setClock, syncCall, ticket, TOKENS } from '../helpers';
+import { ORIGIN, course as courseEntry, cutover, Git, keyCall, placed, setAdminKeys, setClock, syncCall, ticket, withCore } from '../helpers';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 import { Runner } from '../../src/runner/runner';
 import { BatonApi } from '../../src/runner/api';
 import { builtinExecutor, type Brief, type Executor, type Handle } from '../../src/runner/executor';
 import { inferenceNeeds } from '../../src/runner/home';
+import { executorTypes } from '../../src/core/executorCaps';
 import { signedRequest } from '../lib/sshKeys';
 import { call as hostCall } from '#host';
 
@@ -134,6 +135,23 @@ describe('S-BTN-64 (the runner half): the executor\'s needs (R-BTN-107)', () => 
     const { home, sha } = writeHome(course, arena);
     try {
       expect(inferenceNeeds(home, sha, 'roadmap-pr')).toEqual(expected);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it.each([undefined, 'executor'] as const)('agrees with the server after a clear (course inference from: %s)', async (from) => {
+    expect(await git.post()).toMatchObject({ status: 200 });
+    const gate = () => withCore((core) => [...executorTypes(core.store, 'docs')]);
+    expect(await gate()).toEqual(['inference']);
+    const { description, values } = TYPES.inference;
+    const course = { ...COURSE, capability_types: { inference: { description, values, ...(from ? { from } : {}) } } };
+    const { home, sha } = writeHome(course, {});
+    try {
+      git.registry = [courseEntry(4, 3, { course })];
+      expect(await git.post({ capability_types: null })).toMatchObject({ status: 200 });
+      expect(await gate()).toEqual(from ? ['inference'] : []);
+      expect(inferenceNeeds(home, sha, 'roadmap-pr')).toEqual(from ? ['inference:codegen-implement', 'inference:review'] : []);
     } finally {
       rmSync(home, { recursive: true, force: true });
     }

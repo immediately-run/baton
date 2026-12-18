@@ -48,8 +48,8 @@ numbers.
 
 - **R-BTN-48 (a ticket names its course; Baton does not know what the course does).** `status: built` Each
   arena's sync posts a **registry** from `.baton/baton.json`: per course, the fields of
-  R-BTN-51 and its course file (§4.4), and beside it the arena's `capability_types` when the file
-  declares them (R-BTN-121). Each ticket names its course. Course logic runs outside
+  R-BTN-51 and its course file (§4.4), and beside it `capability_types`: the arena's declaration,
+  or `null` when the settings file declares none (R-BTN-121). Each ticket names its course. Course logic runs outside
   Baton, in the sync's station function (R-BTN-39, R-BTN-74); Baton validates every station and
   leg name it receives against the course file (R-BTN-69) and never reads a marker, review or
   skill. Which runner may take a ticket of a course is §6's, a course's `version` R-BTN-22's,
