@@ -1,6 +1,6 @@
 // http.ts — responses, errors and the R-BTN-16 headers (BATON_SPEC §10.5, §11), and the client
 // versions Baton states on every /v1 response (R-BTN-197, B-254).
-import { clientVersionsValue, maxVersion, parseVersion } from '../shared/versions.mjs';
+import { clientVersionsValue, DIBBER_MIN, DIBBER_VERSION, DIBBER_VERSIONS_HEADER, isDibberVersion, maxVersion, parseVersion } from '../shared/versions.mjs';
 import { withArena } from './arenaRoutes';
 
 /** Every response carries these (R-BTN-16): no framing, nothing loaded from elsewhere. */
@@ -48,12 +48,20 @@ export function servedClientVersions(config: { BATON_TEST_BINDINGS?: string; TES
   return { min, recommended: maxVersion(recommended, min) };
 }
 
+export function servedDibberVersions(config: { BATON_TEST_BINDINGS?: string; TEST_MIN_DIBBER?: string }, recommended = DIBBER_VERSION) {
+  const raised = config.BATON_TEST_BINDINGS === 'true' ? config.TEST_MIN_DIBBER : undefined;
+  const min = isDibberVersion(raised) ? raised : DIBBER_MIN;
+  return { min, recommended: maxVersion(recommended, min) };
+}
+
+export const isV1 = (path: string) => path === '/v1' || path.startsWith('/v1/');
+
 export type ErrorCode =
   | 'unauthenticated' | 'forbidden' | 'invalid-params' | 'not-found' | 'too-large'
   | 'head-moved' | 'snapshot-rejected' | 'stale-observation' | 'sync-busy' | 'rate-limited' | 'unavailable' | 'internal'
   | 'session-taken' | 'runner-reaped' | 'claim-ended' | 'not-holder'
   | 'not-eligible' | 'no-eligible-ticket' | 'provider-suspended' | 'stale-skills' | 'backing-off' | 'runner-backing-off' | 'not-cut-over' | 'conflict' | 'barred-tag' | 'blocked' | 'closed' | 'invalid-prerequisite'
-  | 'client-too-old' // §11 (R-BTN-197): a Baton-Client below the served min
+  | 'client-too-old' | 'dibber-too-old' // §11 (R-BTN-197, R-BTN-376)
   | 'floor-violated' | 'unsatisfiable-approvers' | 'confirm-required' // §12.8 (B-145): the policy's refusals
   | 'capacity-full'
   | 'frozen' | 'sealed' // §4.8 (R-BTN-88): a claim or owner write on a frozen Baton; any request but an administrator's read on a sealed one
@@ -67,6 +75,7 @@ const STATUS: Record<ErrorCode, number> = {
   'not-eligible': 409, 'no-eligible-ticket': 404, 'provider-suspended': 409, 'stale-skills': 409, 'backing-off': 409, 'runner-backing-off': 409, 'barred-tag': 409,
   'not-cut-over': 409, conflict: 409, 'invalid-prerequisite': 409, // §11: a key in another role (R-BTN-57, R-BTN-93); R-BTN-126's invalid end
   'client-too-old': 426, // §11 (R-BTN-197): an old client's one refusal, before its signature is checked
+  'dibber-too-old': 426,
   'capacity-full': 409, // §6.6 rule 11 (R-BTN-178): every seat of a capability is held
   blocked: 409, // an open dependency or decision (R-BTN-75, R-BTN-78)
   closed: 409, // a notice whose decision was answered (R-BTN-80)
@@ -96,11 +105,12 @@ export function clientTooOld(client: string, min: string, recommended: string): 
 /** `res` with the served versions set on it unless a value is already there — the core sets the
  *  header with the instance's raised `recommended`; the front fills what it builds itself with
  *  what it serves (R-BTN-197). Built like `noStore`: a copy, never a mutation. */
-export function withClientVersions(res: Response, versions: { min: string; recommended: string }): Response {
-  if (res.headers.get(VERSIONS_HEADER) != null) return res;
-  const headers = new Headers();
-  res.headers.forEach((v, k) => headers.set(k, v));
-  headers.set(VERSIONS_HEADER, clientVersionsValue(versions));
+type Versions = { min: string; recommended: string };
+export function withClientVersions(res: Response, baton: Versions, dibber: Versions): Response {
+  if (res.headers.has(VERSIONS_HEADER) && res.headers.has(DIBBER_VERSIONS_HEADER)) return res;
+  const headers = new Headers(res.headers);
+  if (!headers.has(VERSIONS_HEADER)) headers.set(VERSIONS_HEADER, clientVersionsValue(baton));
+  if (!headers.has(DIBBER_VERSIONS_HEADER)) headers.set(DIBBER_VERSIONS_HEADER, clientVersionsValue(dibber));
   const { status } = res;
   const body = status === 101 || status === 204 || status === 205 || status === 304 ? null : res.body;
   return new Response(body, { status, statusText: res.statusText, headers });

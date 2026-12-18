@@ -1,3 +1,4 @@
+import { dibberPinBelow, dibberSource } from './dibber';
 import { legAttestationBlocks, reservedWorkRun, workHead, type AttestationBlock } from './attestationRequirements';
 import { WorkAttestations } from './attestations';
 import { backoffMs, backoffSample, fixedBackoff } from './backoff';
@@ -113,6 +114,7 @@ export interface Ctx {
   /** B-4 (R-BTN-113): the instance's session-host allowlist, `instance_settings` first, else the
    *  deploy's BATON_SESSION_HOSTS. */
   sessionHosts: () => string[];
+  dibberMin: string;
   /** The retired-fields window's one writer (B-168): a claim's `bills`. */
   deprecated: Pick<Deprecated, 'note'>;
 }
@@ -258,6 +260,7 @@ function ordinaryOrder(a: Candidate, b: Candidate): number {
 /** B-237: what one recommendation or claim decision reads many times and no write changes
  *  between — the per-request reads, held only while `cached` runs. */
 interface RequestCache {
+  dibberPins: Map<string, string | null>;
   bars: Map<string, ReturnType<Admin['bars']>>;
   capacity: { capability: string; capacity: number }[] | null;
   occupiedSeats: Map<string, number>;
@@ -397,7 +400,7 @@ export class Claims {
 
   private cached<T>(fn: () => T): T {
     if (this.cache || this.reference) return fn();
-    this.cache = { bars: new Map(), capacity: null, occupiedSeats: new Map(), head: new Map(), minVersion: new Map(), executorTypes: new Map(), standardOutputs: new Map(), unsigned: null, intake: new Map(), item: new Map(), override: new Map(), candidatePages: new Map() };
+    this.cache = { dibberPins: new Map(), bars: new Map(), capacity: null, occupiedSeats: new Map(), head: new Map(), minVersion: new Map(), executorTypes: new Map(), standardOutputs: new Map(), unsigned: null, intake: new Map(), item: new Map(), override: new Map(), candidatePages: new Map() };
     try {
       return fn();
     } finally {
@@ -466,6 +469,20 @@ export class Claims {
     if (broken) {
       throw new BatonError('not-eligible', `${ticketId}: the floor ${broken.floor} is broken on ${broken.repository} (${broken.guarantee}) (R-BTN-189)`, { rule: 'floor', rule_code: 'floor-broken', repository: broken.repository });
     }
+  }
+
+  /** R-BTN-376: only the ticket's own arena's pin, and only for a new claim. */
+  private stoppedDibber(repository: string): string | null {
+    return this.memo(this.cache?.dibberPins, repository, () => {
+      const pin = dibberSource(this.c.store, repository)?.pin;
+      return dibberPinBelow(pin, this.c.dibberMin) ? pin : null;
+    });
+  }
+
+  private refuseDibber(repository: string): void {
+    const pin = this.stoppedDibber(repository);
+    if (pin !== null) throw new BatonError('not-eligible', `${repository}: Dibber pin ${pin} is below Baton's minimum ${this.c.dibberMin} (R-BTN-376)`,
+      { rule: 'dibber', rule_code: 'dibber-pin' });
   }
 
   /** Release every active claim that reaches a repository with a broken floor. */
@@ -1199,7 +1216,7 @@ export class Claims {
       for (const c of read) {
         const key = `${c.repository_id}\u0000${c.course_id}`;
         if (wanted && !wanted.includes(key)) continue;
-        if (unsignedBlocked.has(c.repository_id)) continue;
+        if (unsignedBlocked.has(c.repository_id) || this.stoppedDibber(c.repository_id) !== null) continue;
         // R-BTN-4 (B-188): a repository where the runner already holds its bound offers nothing more.
         if (this.claimRoom(w, c.repository_id) <= 0) continue;
         counts.set(key, (counts.get(key) ?? 0) + 1);
@@ -1350,6 +1367,7 @@ export class Claims {
     // §12.8 (B-145, R-BTN-189): a ticket that reaches a repository whose floored guarantee is
     // broken is not claimable — rule `floor`, `floor-broken`.
     this.refuseStopped(wanted);
+    this.refuseDibber(repositoryOf(wanted));
     // B-127 (fail closed, unpenalised): the pre-ceremony window — the repository requires
     // signed control and a group has no owner-signed version — hands out no claim; the notice
     // under Needs you names what an owner signs once.
@@ -1372,11 +1390,13 @@ export class Claims {
   }
 
   private canOffer(ticket: string): boolean {
+    if (this.stoppedDibber(repositoryOf(ticket)) !== null) return false;
     try { this.refuseStopped(ticket); return true; }
     catch (error) { if (!(error instanceof BatonError)) throw error; return false; }
   }
 
   private offerExclusion(w: RunnerFacts, item: ItemFacts, leg: string): { code: string; missingProtocol?: string[] } | null {
+    if (this.stoppedDibber(item.repository) !== null) return { code: 'dibber-pin' };
     if (this.unsignedControlBlocked().has(item.repository)) return { code: 'unsigned-control' };
     if (this.claimRoom(w, item.repository) <= 0) return { code: 'max-claims' };
     const v = this.gate(w, item, leg, 'claim');
@@ -1464,7 +1484,7 @@ export class Claims {
       for (const q of this.queueFacts(w)) {
         const { repository_id, ticket_id, leg, queued_since } = q;
         if (queued_since == null || ticket_id === taken || (only && !only.includes(leg))) continue;
-        const code = unsigned.has(repository_id) ? 'unsigned-control'
+        const code = this.stoppedDibber(repository_id) !== null ? 'dibber-pin' : unsigned.has(repository_id) ? 'unsigned-control'
           : this.claimRoom(w, repository_id) <= 0 ? 'max-claims'
             : this.queueOfferExclusion(w, q, now) ?? (floorBroken(q) ? 'floor-broken' : null);
         diagnoses.push({ repository_id, ticket_id, leg, queued_since, code });
@@ -1563,6 +1583,7 @@ export class Claims {
     const first = recs.find(canOffer) ?? recs[0];
     if (first) {
       this.refuseStopped(first.ticket_id);
+      this.refuseDibber(repositoryOf(first.ticket_id));
       return { item: this.item(first.ticket_id)!, advice: { recommendation: first } };
     }
     // Rule 9 is per course: say `stale-skills` when it alone stood between this runner and a
@@ -1571,6 +1592,10 @@ export class Claims {
     // B-237: the recommendation's own first reading, not a second query — only its rule-9
     // groups can refuse by rule 9 (the gate's rule 9 reads what the query's does).
     const page0 = this.reference ? this.candidates(w, 0, false, null, undefined, 50, only, undefined, undefined, read.full) : (read.page0 ?? []).filter((c) => !c.r9);
+    // If only the arena gate kept a ready candidate out of an untargeted claim, say so.
+    const stopped = (read.page0 ?? page0).find((c) => c.r9 && this.stoppedDibber(c.repository_id) !== null
+      && this.claimRoom(w, c.repository_id) > 0);
+    if (stopped) this.refuseDibber(stopped.repository_id);
     if (page0.some((c) => {
       const item = this.item(c.id);
       return !!item?.station?.next_leg && (!w.courses.length || w.courses.some((k) => k.repository === item.repository && k.course === item.course))
@@ -1638,6 +1663,7 @@ export class Claims {
 
   private idleGate(w: RunnerFacts, item: ItemFacts, leg: string, gatesOnly = false): RefusalEnvelope & Pick<IdleGate, 'gate' | 'capabilities' | 'missing_protocol'> | null {
     const repo = item.repository;
+    if (this.stoppedDibber(repo) !== null) return { gate: 'dibber-pin', ...refusalEnvelope('dibber-pin') };
     if (this.unsignedControlBlocked().has(repo)) return { gate: 'unsigned-control', ...refusalEnvelope('unsigned-control') };
     if (this.claimRoom(w, repo) <= 0) return { gate: 'max-claims', ...refusalEnvelope('max-claims') };
     let unconfirmed = false;
@@ -1689,7 +1715,8 @@ export class Claims {
         if (unused) for (const { id } of byRepo.get(repository) ?? []) {
           const item = this.item(id);
           if (!item?.station?.next_leg) continue;
-          const code = frozen ? 'frozen' : !this.canOffer(id) ? 'floor-broken' : this.idleGate(w, item, item.station.next_leg, true)?.gate;
+          const code = frozen ? 'frozen' : this.stoppedDibber(repository) !== null ? 'dibber-pin'
+            : !this.canOffer(id) ? 'floor-broken' : this.idleGate(w, item, item.station.next_leg, true)?.gate;
           if (code) refusals.set(code, (refusals.get(code) ?? 0) + 1);
           else claimable = true;
         }
@@ -1706,7 +1733,7 @@ export class Claims {
   fits(runnerId: number, ticketId: string): boolean {
     const item = this.item(ticketId);
     if (!item?.station?.next_leg) return false;
-    return this.gate(this.runner(runnerId), item, item.station.next_leg, 'claim').ok;
+    return this.stoppedDibber(item.repository) === null && this.gate(this.runner(runnerId), item, item.station.next_leg, 'claim').ok;
   }
 
   /** B-194 (§6.6, §11.4): for each ticket, which of `runnerIds` would pass the claim gates for
@@ -1715,7 +1742,7 @@ export class Claims {
    *  runner that came closest (the gates' own order; `no-runner` with no runner to ask).
    *  Also report individual protocol refusals even if other runners fit. */
   eligibility(ticketIds: readonly string[], runnerIds: readonly number[]) {
-    const order: readonly string[] = ['frozen', 'not-cut-over', 'unsigned-control', 'max-claims', ...GATE_ORDER, 'intake', 'floor-broken'];
+    const order: readonly string[] = ['frozen', 'not-cut-over', 'dibber-pin', 'unsigned-control', 'max-claims', ...GATE_ORDER, 'intake', 'floor-broken'];
     return this.cached(() => {
       const frozen = this.frozenAt() != null;
       const runners = runnerIds.map((id) => this.runner(id));
@@ -1725,7 +1752,8 @@ export class Claims {
         const leg = item?.station?.next_leg ?? null;
         const eligible: number[] = [];
         const protocolRefusals: { runnerId: number; missing: string[] }[] = [];
-        let failed: string | null = runners.length && item && leg ? null : item && leg ? 'no-runner' : 'not-ready';
+        let failed: string | null = runners.length && item && leg ? null
+          : item && leg ? (this.stoppedDibber(item.repository) !== null ? 'dibber-pin' : 'no-runner') : 'not-ready';
         let reach = -1;
         if (item && leg) for (const w of runners) {
           const exclusion = frozen ? { code: 'frozen' } : !this.cutOver(id) ? { code: 'not-cut-over' } : this.offerExclusion(w, item, leg);
@@ -3586,6 +3614,7 @@ export class Claims {
     // §12.8 (R-BTN-189): rule `floor` binds a person's claim as a runner's.
     this.refuseStopped(b.ticket_id);
     const repo = repositoryOf(b.ticket_id);
+    this.refuseDibber(repo);
     if (this.unsignedControlBlocked().has(repo)) {
       throw new BatonError('not-eligible', `${b.ticket_id}: ${repo} requires owner-signed control and a control input has no owner-signed version yet (B-127)`, { rule: 'unsigned-control' });
     }

@@ -17,6 +17,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { splitWords } from './agent-words';
 import { git } from './git.mjs';
+import { DIBBER_VERSION } from '../shared/versions.mjs';
+export { DIBBER_VERSION } from '../shared/versions.mjs';
 
 const CONFIG = '.dibber/config.json';
 
@@ -57,12 +59,6 @@ export function storeSettings(config: Record<string, unknown> | null, legacy: { 
   }
   return { items: store, ticket_prefix: prefix };
 }
-
-/** The Dibber release this Baton release pins (DIB-33: coordinator ids, `--body-file`,
- *  `--field`; DIB-41: a coordinator's whole id taken as it is; DIB-43: a store schema's required
- *  keys filled from their defaults, B-516; DIB-42: a claim without `assignee` where the store
- *  schema allows none), when `.baton/baton.json` names none. */
-export const DIBBER_VERSION = '0.7.1';
 
 /** The first Dibber that takes the whole id the coordinator prints (DIB-41, B-512); an older one
  *  refuses it, so `dibber new` fails under Baton's coordinator. */

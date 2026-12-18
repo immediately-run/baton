@@ -457,7 +457,8 @@ export class OwnerState {
       const link = storedJson(row.link_hosts, 'instance_settings.link_hosts');
       const session = row.session_hosts === null ? null : storedJson(row.session_hosts, 'instance_settings.session_hosts');
       if (session === null && row.session_hosts !== null) bad('instance_settings.session_hosts', 'a reset must be SQL NULL');
-      const checked = checkInstanceSettings({ link_hosts: link, session_hosts: session, recommended_client: row.recommended_client });
+      const checked = checkInstanceSettings({ link_hosts: link, session_hosts: session, recommended_client: row.recommended_client,
+        ...(row.recommended_dibber != null ? { recommended_dibber: row.recommended_dibber } : {}) });
       if (canonicalJson(link) !== canonicalJson(checked.link) || canonicalJson(session) !== canonicalJson(checked.session)) bad('instance_settings row', 'hosts must be normalized');
     }
   }

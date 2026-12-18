@@ -5,7 +5,7 @@ import { attestationPins } from './fido';
 // signed requests finish verification in the core before their route acts.
 import { MIGRATIONS } from '../migrations';
 import { versionedStore, type VersionedStore } from './stateVersion';
-import { BatonError, servedClientVersions, withClientVersions } from './http';
+import { BatonError, isV1, servedClientVersions, servedDibberVersions, withClientVersions } from './http';
 import { routedPath, usesRepositoryPrefix } from './arenaRoutes';
 import { REPOSITORY_ID } from './validate';
 import type { BoardPayload } from './board';
@@ -261,7 +261,8 @@ export class BatonCore {
       dispatchSync: (ticketId) => want({ repository: repositoryOf(ticketId), kind: 'sync' }),
       policies: this.policies, forgeOf: (repo) => this.registry.get(repo)?.forge ?? DEFAULT_FORGE, scope: this.scope, deprecated: this.deprecated,
       conditions: this.conditions, runnerFaults: new RunnerFaults(store, () => this.now(), this.conditions),
-      sessionHosts: () => this.instance.sessionHosts(), outsideWork: this.outsideWork, noProgress: this.noProgress });
+      sessionHosts: () => this.instance.sessionHosts(), dibberMin: servedDibberVersions(ports.config).min,
+      outsideWork: this.outsideWork, noProgress: this.noProgress });
     this.cutover = new Cutover({ store, now: () => this.now(), held: (ticket) => this.blocks.held(ticket, true) });
     this.stats = new Stats(store, this.queues);
     this.soak = new Soak(store, this.stations);
@@ -678,9 +679,9 @@ export class BatonCore {
       // code's `min` (never a setting's) and the recommended as this instance serves it, an
       // administrator's raise (instance_settings) included, clamped at or above `min`. The front
       // learns this value from these answers, for the responses it builds itself.
-      return url.pathname.startsWith('/v1/')
-        ? withClientVersions(res, servedClientVersions(this.ports.config, this.instance.recommendedClient()))
-        : res;
+      if (!isV1(url.pathname)) return res;
+      const { client, dibber } = this.instance.recommendations();
+      return withClientVersions(res, servedClientVersions(this.config, client), servedDibberVersions(this.config, dibber));
     } catch (e) {
       this.pendingDispatch.clear(); // the transaction rolled back: nothing changed to dispatch
       this.recordUsage(polling);

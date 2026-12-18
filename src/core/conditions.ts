@@ -9,6 +9,7 @@
 // (R-BTN-161) — no `handler` is filed for any type, and a binding of `interact` is ignored
 // —, the in-claim suspend wait and its restart (retired, B-564), and an owner's resolve
 // (R-BTN-163). A `suspend` raise is recorded and listed; nothing waits on it yet.
+import { DIBBER_NOTICE } from './dibber';
 import { BatonError } from './http';
 import { logEvent } from './db';
 import { checkConditionReport, localOf, repositoryOf, type ConditionReport } from './validate';
@@ -97,13 +98,13 @@ export interface ConditionEntry {
   session_link?: boolean;
   restarts: Record<string, string> | null;
   default: string | null;
-  detail?: { unsupported?: string; client_version?: string | null; reraised?: number; count?: number; ids?: string[]; codes?: { code: string; count: number }[]; reason?: string; station?: string; leg?: string; claims?: number[]; target?: string; course?: string; version?: number; capability?: string; depth?: number; max_queue?: number; claim?: number; index?: number; text?: string };
+  detail?: { unsupported?: string; client_version?: string | null; reraised?: number; count?: number; ids?: string[]; codes?: { code: string; count: number }[]; reason?: string; station?: string; leg?: string; claims?: number[]; target?: string; course?: string; version?: number; capability?: string; depth?: number; max_queue?: number; claim?: number; index?: number; text?: string; pin?: string; spec?: string; reads?: string; min?: string; recommended?: string; gate?: boolean };
   unblocks?: string[];
   runner_id?: number;
 }
 
 export function conditionDiagnosis(r: Pick<ConditionRow, 'type' | 'ref' | 'detail_json' | 'reraised' | 'unranked_json'>) {
-  const diagnosticNotice = ['baton.course-refused', 'baton.course-changed', 'baton.capability-missing', 'baton.queue-over', UNCONFIRMED].includes(r.type);
+  const diagnosticNotice = ['baton.course-refused', 'baton.course-changed', 'baton.capability-missing', 'baton.queue-over', UNCONFIRMED, DIBBER_NOTICE].includes(r.type);
   const served = diagnosticNotice || r.type === NO_PROGRESS || r.type === DEPENDENCY || r.type === PERSON_NEED || r.type === UNSUPPORTED || (CORE_SUSPENDS as readonly string[]).includes(r.type) || r.type === 'baton.runner-faulting' || r.type === 'baton.fleet-faulting';
   const detail: NonNullable<ConditionEntry['detail']> = { ...(r.type === DEPENDENCY && r.ref ? { target: r.ref } : {}), ...(served && r.detail_json ? JSON.parse(r.detail_json) as ConditionEntry['detail'] : {}),
     ...(r.unranked_json != null ? JSON.parse(r.unranked_json) as { count: number; ids: string[] } : {}),
