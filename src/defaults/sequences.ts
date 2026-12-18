@@ -20,6 +20,8 @@ import { remoteSlug } from './cli';
 import { checkKey, Undetermined } from './tickets-baton';
 import { readSettingsJson, readTicketSettings } from './tickets-config';
 import { rulesConfig } from './tickets-rules';
+import { coordinatorHeaders } from './coordinator';
+import { isDibberVersion } from '../shared/versions.mjs';
 
 /** One open branch head `git ls-remote --heads` answers. */
 interface Head { sha: string; ref: string }
@@ -150,6 +152,7 @@ export async function takeNumber(o: {
   kind: string;
   floor?: number | null;
   forTicket?: string | null;
+  headers?: Record<string, string>;
   fetchImpl?: typeof fetch;
 }): Promise<{ kind: string; number: number; home?: ForgeRegistration }> {
   checkKey(o.keyFile);
@@ -159,6 +162,7 @@ export async function takeNumber(o: {
       method: 'POST',
       path: `/v1/repositories/${encodeURIComponent(o.repository)}/sequences/${encodeURIComponent(o.kind)}/next`,
       body: { ...(o.floor != null ? { floor: o.floor } : {}), ...(o.forTicket != null ? { for: o.forTicket } : {}) },
+      headers: o.headers,
     }, o.keyFile, o.fetchImpl) as typeof answer;
   } catch (e) {
     throw new Undetermined(`the ${o.kind} sequence of ${o.repository}`, `Baton at ${o.url} is unreachable (${e instanceof Error ? e.message : String(e)})`);
@@ -168,6 +172,13 @@ export async function takeNumber(o: {
     return { kind: o.kind, number: answer.json!.number as number, ...(home ? { home } : {}) };
   }
   const code = typeof answer.json?.code === 'string' ? answer.json.code : null;
+  if (code === 'dibber-too-old') {
+    const { dibber, min, recommended } = answer.json!;
+    if (isDibberVersion(dibber) && isDibberVersion(min) && isDibberVersion(recommended)) {
+      throw new Undetermined(`the ${o.kind} sequence of ${o.repository}`, `dibber-too-old: Dibber ${dibber}; Baton refuses below ${min} and recommends ${recommended}`);
+    }
+    throw new Undetermined(`the ${o.kind} sequence of ${o.repository}`, 'dibber-too-old: Baton did not report valid Dibber versions');
+  }
   throw new Undetermined(`the ${o.kind} sequence of ${o.repository}`, code ? `${code} — ${String(answer.json?.message ?? '')}`.trim() : `HTTP ${answer.status}`);
 }
 
@@ -243,6 +254,7 @@ export async function nextMain(argv: string[], io: { root?: string; log?: (line:
     else if (kind === '') kind = a;
     else throw new Error(`baton tickets next takes one kind, not ${kind} and ${a}`);
   }
+  const headers = coordinator ? coordinatorHeaders() : undefined;
   if (kind === '') throw new Error('baton tickets next <kind> — rule, scenario, gate, migration, ticket[-<prefix>]');
   if (forTicket != null && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(forTicket)) throw new Error(`--for ${forTicket}: not a ticket id of this repository`);
   const parsed = parseKind(kind, root);
@@ -256,7 +268,7 @@ export async function nextMain(argv: string[], io: { root?: string; log?: (line:
     const target = batonTarget(root, io);
     if (target.keyFile != null && target.repository != null) {
       try {
-        const took = await takeNumber({ url: target.url, keyFile: target.keyFile, repository: target.repository, kind: parsed.kind, floor, ...(forTicket != null ? { forTicket } : {}), ...(io.fetchImpl ? { fetchImpl: io.fetchImpl } : {}) });
+        const took = await takeNumber({ url: target.url, keyFile: target.keyFile, repository: target.repository, kind: parsed.kind, floor, headers, ...(forTicket != null ? { forTicket } : {}), ...(io.fetchImpl ? { fetchImpl: io.fetchImpl } : {}) });
         // B-512: a ticket kind prints its whole id, spelled as the kind word gives the prefix
         // (`ticket-B` → `B-512`), so Dibber takes the id Baton gives as it is (Dibber 0.6.0, DIB-41).
         if (coordinator) log(parsed.family === 'ticket' ? printOf(parsed, took.number) : String(took.number));

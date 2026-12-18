@@ -778,16 +778,30 @@ async function fakeBaton(state: {
   boardStatus?: number;
   serverTime?: number;
   tickets?: Record<string, unknown>[];
-}): Promise<{ url: string; asked: string[]; close: () => void }> {
+  ticketPages?: { tickets: Record<string, unknown>[]; versions?: string }[];
+  sequence?: { status: number; body: Record<string, unknown> };
+}) {
   const asked: string[] = [];
+  const clients: { baton: string | undefined; dibber: string | undefined }[] = [];
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://baton.test');
     asked.push(`${req.method} ${url.pathname}${url.search}`);
+    clients.push({ baton: req.headers['baton-client'] as string | undefined, dibber: req.headers['dibber-client'] as string | undefined });
     const reply = (status: number, body: unknown): void => {
       res.writeHead(status, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(body));
     };
+    if (req.method === 'POST' && url.pathname === '/v1/repositories/baton/sequences/ticket-b/next' && state.sequence) {
+      req.resume();
+      return reply(state.sequence.status, state.sequence.body);
+    }
     if (req.method !== 'GET') return reply(405, { ok: false, code: 'not-found', message: 'the reads are GETs' });
+    if (url.pathname === '/v1/repositories/baton/tickets' && state.ticketPages) {
+      const i = Number(url.searchParams.get('cursor') ?? 0);
+      const page = state.ticketPages[i];
+      if (page.versions) res.setHeader('Dibber-Client-Versions', page.versions);
+      return reply(200, { tickets: page.tickets, ...(i + 1 < state.ticketPages.length ? { next_cursor: String(i + 1) } : {}) });
+    }
     if (url.pathname === '/v1/repositories/baton/tickets' && state.tickets) return reply(200, { tickets: state.tickets });
     if (url.pathname === '/v1/repositories/baton/board') {
       if (state.boardStatus != null) return reply(state.boardStatus, { ok: false, code: state.boardStatus === 403 ? 'forbidden' : 'unauthenticated', message: 'not this key' });
@@ -801,7 +815,7 @@ async function fakeBaton(state: {
   });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   const address = server.address() as { address: string; port: number };
-  return { url: `http://${address.address}:${address.port}`, asked, close: () => server.close() };
+  return { url: `http://${address.address}:${address.port}`, asked, clients, close: () => server.close() };
 }
 
 /** A repository whose checkout names its Baton id: the `repos` map carries the origin's own URL,
@@ -852,7 +866,7 @@ describe('baton tickets check --claimable asks Baton first (B-129, B-326, S-BTN-
     try {
       const r = await runAsync(f.dir, 'status', '--coordinator', 'B-91', 'B-92', 'B-93', 'B-94', '-i', keyFile, '--url', baton.url);
       expect(r.code, r.err).toBe(0);
-      expect(JSON.parse(r.out)).toEqual({ tickets: {
+      expect(JSON.parse(r.out)).toEqual({ protocol: 1, tickets: {
         'B-91': { state: 'closed', closed: true, reason: 'merged' },
         'B-92': { state: 'closed', closed: true, reason: 'withdrawn' },
         'B-93': { state: 'closed', closed: false, reason: '' },
@@ -1085,4 +1099,90 @@ describe('baton tickets check --claimable asks Baton first (B-129, B-326, S-BTN-
       baton.close();
     }
   }, 60_000);
+});
+
+describe('S-BTN-443: the coordinator protocol and Dibber versions', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  async function fixture(state: Parameters<typeof fakeBaton>[0] = {}) {
+    const f = namedRepo();
+    const keyFile = join(tmp('baton-coordinator-key-'), 'key');
+    writeFileSync(keyFile, `bak_${'0'.repeat(16)}_${'a'.repeat(64)}\n`);
+    const baton = await fakeBaton({ sequence: { status: 200, body: { number: 42 } }, ...state });
+    const run = (...argv: string[]) => runAsync(f.dir, ...argv, '-i', keyFile, '--url', baton.url);
+    return { ...baton, run };
+  }
+
+  it('refuses unsupported protocols before either command makes a request, even with no status ids', async () => {
+    const baton = await fixture();
+    try {
+      for (const protocol of ['2', '0', '1.0', 'bogus', '']) {
+        vi.stubEnv('DIBBER_COORDINATOR_PROTOCOL', protocol);
+        for (const argv of [['next', 'ticket-B'], ['status', 'B-1'], ['status']]) {
+          const r = await baton.run(...argv, '--coordinator');
+          expect(r).toEqual({ code: 2, out: '', err: 'baton: unsupported DIBBER_COORDINATOR_PROTOCOL; Baton speaks protocol 1\n' });
+        }
+      }
+      expect(baton.asked).toEqual([]);
+    } finally { baton.close(); }
+  });
+
+  it('sends a bounded Dibber version only for coordinator requests, preserving next output', async () => {
+    const baton = await fixture();
+    try {
+      vi.stubEnv('DIBBER_COORDINATOR_PROTOCOL', undefined);
+      const versions = [
+        ['dibber/0.8.0', 'dibber/0.8.0'],
+        ['dibber/0.8.0-rc.1+build', 'dibber/0.8.0-rc.1'],
+        [undefined, 'dibber/0.0.0'],
+        ['baton/0.8.0', 'dibber/0.0.0'],
+        ['dibber/01.0.0', 'dibber/0.0.0'],
+        ['dibber/1234567890.0.0', 'dibber/0.0.0'],
+        [`dibber/0.8.0-${'a'.repeat(33)}`, 'dibber/0.0.0'],
+        ['dibber/0.8.0-rc.01', 'dibber/0.0.0'],
+      ];
+      for (const [value] of versions) {
+        vi.stubEnv('DIBBER_CLIENT', value);
+        expect(await baton.run('next', 'ticket-B', '--coordinator')).toEqual({ code: 0, out: 'B-42\n', err: '' });
+      }
+      vi.stubEnv('DIBBER_CLIENT', 'dibber/0.8.0');
+      vi.stubEnv('DIBBER_COORDINATOR_PROTOCOL', '2');
+      expect((await baton.run('next', 'ticket-B')).code).toBe(0);
+      expect(baton.clients.map(({ dibber }) => dibber)).toEqual([...versions.map(([, expected]) => expected), undefined]);
+      for (const { baton: client } of baton.clients) expect(client).toMatch(/^baton\//);
+    } finally { baton.close(); }
+  });
+
+  it.each(['min=0.8.0, recommended=0.9.0', undefined])('uses only the last status response for Dibber versions (%s)', async (versions) => {
+    vi.stubEnv('DIBBER_COORDINATOR_PROTOCOL', '1');
+    vi.stubEnv('DIBBER_CLIENT', 'dibber/0.8.0');
+    const baton = await fixture({ ticketPages: [
+      { tickets: [], versions: 'min=0.7.0, recommended=0.7.1' },
+      { tickets: [{ ticket_id: 'baton:B-1', state: 'ready', closed: false }], versions },
+    ] });
+    try {
+      const empty = await baton.run('status', '--coordinator');
+      expect(empty.code, empty.err).toBe(0);
+      expect(JSON.parse(empty.out)).toEqual({ protocol: 1, tickets: {} });
+      expect(baton.asked).toEqual([]);
+      const status = await baton.run('status', '--coordinator', 'B-1');
+      expect(status.code, status.err).toBe(0);
+      expect(JSON.parse(status.out)).toEqual({ protocol: 1, tickets: { 'B-1': { state: 'ready', closed: false, reason: '' } },
+        ...(versions ? { dibber: { min: '0.8.0', recommended: '0.9.0' } } : {}) });
+      expect(baton.asked).toEqual(['GET /v1/repositories/baton/tickets', 'GET /v1/repositories/baton/tickets?cursor=1']);
+      expect(baton.clients.map(({ dibber }) => dibber)).toEqual(['dibber/0.8.0', 'dibber/0.8.0']);
+    } finally { baton.close(); }
+  });
+
+  it('prints all three versions on one refusal line and leaves stdout empty', async () => {
+    vi.stubEnv('DIBBER_COORDINATOR_PROTOCOL', '1');
+    vi.stubEnv('DIBBER_CLIENT', 'dibber/0.7.1');
+    const baton = await fixture({ sequence: { status: 426, body: { code: 'dibber-too-old', dibber: '0.7.1', min: '0.8.0', recommended: '0.9.0' } } });
+    try {
+      const r = await baton.run('next', 'ticket-B', '--coordinator');
+      expect(r).toMatchObject({ code: 2, out: '' });
+      expect(r.err).toMatch(/^baton: [^\n]*dibber-too-old: Dibber 0\.7\.1; Baton refuses below 0\.8\.0 and recommends 0\.9\.0[^\n]*\n$/);
+      expect(baton.asked).toEqual(['POST /v1/repositories/baton/sequences/ticket-b/next']);
+    } finally { baton.close(); }
+  });
 });
