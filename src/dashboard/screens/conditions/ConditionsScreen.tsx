@@ -73,6 +73,7 @@ function ConditionRow({ condition, repository }: { condition: Condition; reposit
           {kind.name !== null ? <Text mono value={condition.type} /> : null}
           <Severity value={condition.severity} />
           {condition.detail?.reason ? <Text mono value={condition.detail.reason} /> : null}
+          {condition.detail?.ref ? <span>Merge <Text mono value={condition.detail.ref} /></span> : null}
           {condition.detail?.course ? <span>Course <Text mono value={condition.detail.course} />
             {condition.detail.leg ? <> · leg <Text mono value={condition.detail.leg} /></> : null}
             {condition.detail.version != null ? <> · refused version <Text value={condition.detail.version} /></> : null}

@@ -1066,9 +1066,11 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
       placed = at(station, path, [{ leg: 'run-tests', state: ready ? 'ready' : 'waiting', waiting_on: ready ? null : DEFAULT_CI }]);
     }
     const queued = position && recorded?.next_leg;
+    const queuedDef = queued ? graph.legs?.[queued] : undefined;
     // A changed gate can retire a queued leg without moving the recorded station.
     if (!questionPlacement && queued && placed.station === position.station && placed.next_leg && placed.next_leg !== queued
-      && (position.station === 'fixed' || isReplacementAtReviewed(position.station, reviews)
+      && (position.station === 'fixed' ? queuedDef && !queuedDef.reconciles && !queuedDef.arrives && queuedDef.kind !== 'person'
+        : isReplacementAtReviewed(position.station, reviews)
         || (position.station === 'pr-open' && (hasDraft || home.length > 1) && (gate === 'open' || gate === 'red'))
         || (queued === 'merge' && (placed.next_leg === 'run-tests' || placed.next_leg === bounds.back))
         || (queued === 'run-tests' && placed.next_leg === 'merge')

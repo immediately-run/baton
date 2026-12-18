@@ -13,13 +13,15 @@ import { BUILT_INS } from '../../src/defaults/courses';
 import { standardSourceFiles, writeStandardSources, writeStub } from '../../src/defaults/stubs';
 import { commitsOf, type RecordedLeg } from '../../src/defaults/pr-markers';
 import { DECISION_TYPE_NAME, questionHeadSet } from '../../src/core/decisionTypes';
+import { COOPERATIVE } from '../../src/core/policy';
 import type { SourceTicket } from '../../src/defaults/tickets-markdown';
 import { syncMain } from '../../src/defaults/sync';
 import { dropCourse, loadCourse, sourceContext } from '../../src/runner/home';
 import { courseReader } from '../../src/runner/main';
 import { waitState } from '../../src/runner/protocol';
-import { keyCall, ORIGIN, putRunnerGrant, register, rows, seedClaim, seedRetryPolicy, seedSyncJournal, setAdminKeys, setClock, withCore } from '../helpers';
+import { keyCall, ORIGIN, placed, putRunnerGrant, register, rows, seedClaim, seedPosition, seedRetryPolicy, seedSyncJournal, setAdminKeys, setClock, withCore } from '../helpers';
 import { CODE_REPO, createPrForge, PR_URL } from '../lib/createPrForge';
+import { seedLegacyExhaustedReconcile } from '../lib/outsideWorkFixture';
 import { testRunner } from '../lib/runnerRig';
 import { makeKey } from '../lib/sshKeys';
 import config from '../../.baton/baton.json';
@@ -34,9 +36,10 @@ const siblingRepo = 'acme/sibling';
 const refused = 'released:cannot-finish:blocked';
 let dir: string, home: string, mirror: string, remote: string, syncKey: string, time: number;
 let admin: Awaited<ReturnType<typeof makeKey>>;
+let owner: typeof admin;
 let forge: Awaited<ReturnType<typeof createPrForge>> | undefined;
 let sibling: typeof forge;
-let board: { attestations?: unknown[]; closed?: unknown[] };
+let board: { attestations?: unknown[]; closed?: unknown[]; stations?: Record<string, { station: string; next: unknown[] }> };
 
 function identity(root: string) {
   gitText(root, 'config', 'user.name', 'Baton Fixture');
@@ -101,7 +104,7 @@ async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false, t
   execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', syncKey]);
   const publicKey = execFileSync('ssh-keygen', ['-y', '-f', syncKey], { encoding: 'utf8' }).trim();
   admin = await makeKey('ssh-ed25519', 'admin');
-  const owner = await makeKey('ssh-ed25519', 'owner');
+  owner = await makeKey('ssh-ed25519', 'owner');
   await setAdminKeys(admin);
   const repo = await keyCall(admin, '/v1/admin/repositories', {
     id: 'home', github: forgeAtHome ? CODE_REPO : 'acme/home',
@@ -323,6 +326,102 @@ async function review(verdict: 'approve' | 'changes', prepare = openForReview, c
 
 describe('S-BTN-309 outside work on the checked-in create-pr course', () => {
   beforeEach(() => setup(true, undefined, false, undefined, true));
+
+  const arena = '/v1/repositories/home';
+  const read = (suffix: string) => keyCall(owner, `${arena}${suffix}`, undefined, 'GET');
+  const putPolicy = async (version: number, arrival: boolean) => {
+    const policy = structuredClone(COOPERATIVE);
+    if (!arrival) delete policy.attestations['std:arrival@1'];
+    const result = await keyCall(owner, '/v1/owner/home/policy', { base_version: version, policy }, 'PUT');
+    expect(result.status, JSON.stringify(result.json)).toBe(200);
+  };
+  const handMerge = () => {
+    const f = forge!;
+    const sha = f.pr.head.sha;
+    gitText(home, 'push', '-q', 'origin', `refs/remotes/origin/${branch}:main`);
+    Object.assign(f.pr, { state: 'closed', merged_at: new Date(time).toISOString(), merge_commit_sha: sha });
+    if (!f.prs.length) f.prs.push(f.pr);
+    return sha;
+  };
+  const notices = async () => {
+    const result = await read('/needs-you');
+    expect(result.status).toBe(200);
+    return (result.json.conditions as { condition_id: number; type: string }[]).filter((c) => c.type === 'baton.reconcile-blocked');
+  };
+
+  it('records a policy-refused hand merge once without moving the ticket', async () => {
+    await putPolicy(1, false);
+    forge!.prs.length = 0;
+    await sync();
+    const ref = handMerge();
+    await sync();
+    await sync();
+    expect(board.attestations).toContainEqual({ type: 'std:arrival@1', ticket: 'T-1', ref,
+      value: { leg: 'merged-by-hand', reached: 'merged', ref } });
+    const shown = await read(`/tickets/${ticket}`);
+    expect(shown.json).toMatchObject({ station: { station: 'filed' }, evidence: [{ ref, kind: 'merged-early' }] });
+    const history = await read(`/tickets/${ticket}/history`);
+    expect(history.json.rows.filter((r: { kind: string; detail?: { ref?: string } }) => r.kind === 'arrival-unapplied' && r.detail?.ref === ref)).toEqual([
+      expect.objectContaining({ leg: 'merged-by-hand', detail: { station: 'filed', ref, why: 'the policy admits no sync writer for std:arrival@1' } }),
+    ]);
+    expect(await notices()).toEqual([]);
+  });
+
+  it('keeps a Baton-queued reconcile ready at fixed and clears a stale exhausted wait after the merge', async () => {
+    await putPolicy(1, false);
+    await sync();
+    await seedPosition(ticket, placed('fixed', [['implement', 'pr-open'], ['review', 'reviewed'], ['fix', 'fixed']], [['review', 'ready']]));
+    const ref = 'a'.repeat(40);
+    await withCore((core) => core.outsideWork.posted('home', [{ type: 'std:evidence@1', ticket: 'T-1', ref, value: { ref, kind: 'mention' } }]));
+    expect(await station()).toEqual({ station: 'fixed', next_leg: 'reconcile' });
+    await sync();
+    expect(board.stations?.['T-1']).toMatchObject({ station: 'fixed' });
+    expect(board.stations?.['T-1'].next).not.toContainEqual({ leg: 'reconcile', state: 'waiting', waiting_on: 'exhausted' });
+    const reconcileReadiness = () => rows('SELECT state, waiting_on FROM ticket_next_legs WHERE ticket_id = ? AND leg = ?', ticket, 'reconcile');
+    expect(await reconcileReadiness()).toEqual([{ state: 'ready', waiting_on: null }]);
+    await seedLegacyExhaustedReconcile(ticket);
+    expect(await reconcileReadiness()).toEqual([{ state: 'waiting', waiting_on: 'exhausted' }]);
+    handMerge();
+    await sync();
+    expect(board.stations?.['T-1']).toMatchObject({ station: 'merged' });
+    expect(await reconcileReadiness()).toEqual([{ state: 'ready', waiting_on: null }]);
+  });
+
+  it.each([
+    ['held', 'the ticket is held'],
+    ['suspended', 'the ticket is suspended at this station'],
+    ['person', 'a person leg is queued'],
+  ])('lists one blocked merge on a %s ticket and closes the notice when settled', async (blocker, reason) => {
+    await putPolicy(1, false);
+    forge!.prs.length = 0;
+    await sync();
+    if (blocker === 'held') await withCore((core) => core.claims.setOverride('fixture', ticket, { hold: true }));
+    else if (blocker === 'suspended') {
+      const runner = await register('vm-b');
+      await seedClaim({ ticket_id: ticket, runner_id: runner.id, request_id: 'suspended-fixture', nonce: 'fixture',
+        snapshot_sha: gitText(remote, 'rev-parse', 'main'), claimed_at: time, status: 'completed', ended_at: time,
+        ended_at_sha: '', end_reason: 'suspended:filed' });
+    } else await seedPosition(ticket, placed('pr-open', [['implement', 'pr-open']], [['decide', 'ready']]));
+    const ref = handMerge();
+    await sync();
+    await sync();
+    const open = await notices();
+    expect(open).toEqual([expect.objectContaining({ ticket_id: ticket, disposition: 'notify', detail: expect.objectContaining({ ref, reason }) })]);
+    if (blocker === 'held') {
+      await withCore((core) => core.claims.setOverride('fixture', ticket, { hold: false }));
+      vi.stubEnv('TEST_RECONCILE_UNCHANGED', '1');
+      const { outcome, log } = await run('reconcile');
+      expect(outcome, log.join('\n')).toMatchObject({ end_reason: 'done' });
+      expect(await rows('SELECT weighed_at FROM ticket_evidence WHERE ticket_id = ? AND ref = ?', ticket, ref)).toEqual([{ weighed_at: time }]);
+      expect(await station()).toEqual({ station: 'filed', next_leg: 'implement' });
+    } else {
+      await putPolicy(2, true);
+      await sync();
+      expect(await station()).toEqual({ station: 'merged', next_leg: null });
+    }
+    expect(await notices()).toEqual([]);
+    expect((await read(`/conditions/${open[0].condition_id}`)).json).toMatchObject({ outcome: 'closed', closed_how: 'cause-ended' });
+  });
 
   it.each(['filed', 'reviewed'])('records a hand merge from %s without a claim', async (from) => {
     const f = forge!;
