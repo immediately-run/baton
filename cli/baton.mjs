@@ -134,17 +134,11 @@
 //   baton repo init --check [--course C]   — compare generated leg stubs to their pinned source
 //   baton repo migrate-markers [--root DIR]   — the one-time fold of the retired .baton/markers.jsonl into the tickets (B-100)
 //                — a repository's own sync and scaffold (§2f R-BTN-74, R-BTN-131)
-//   baton tickets new | claim | set | done
-//                — retired (B-326): ticket files are Dibber's to write; each names its dibber command
+//   baton tickets new — retired (B-326): use dibber new
+//   baton ticket claim | set | done — session lease; legacy git lock only without Baton (B-178)
 //   baton tickets check <id> --claimable [-i KEY] [--url URL] [--offline]
-//                — what a claim must know first, writing nothing (B-129, B-326): Baton's board,
-//                history and branch-holder query, read with the key -i names (else
-//                BATON_KEY_FILE); past its course's start a false `available` is a takeover (the
-//                station, ready leg, PRs and branches printed), while the git lock and a parked or
-//                closed status are not claimable; another live claim, an undone dependency or a
-//                rule amended since the ticket answered for it (until a rules re-read note) is
-//                not claimable either. Exit 0 and `dibber claim <id>`, 1 and why not; an
-//                unanswered read exits 2 unless --offline
+//                — a read-only readiness diagnostic, not a prerequisite for a session claim;
+//                --offline can judge readiness only for a standalone store (B-178)
 //   baton tickets check [<id>] [--repo DIR] [--quiet]
 //                — check this repository's ticket source without posting it: ids, the board
 //                post's validation, depends_on targets and cycles, (with check.depends_line in
@@ -1501,7 +1495,7 @@ async function homesContext(flag, explicitUrl = null) {
 const HELP_TOPICS = {
   admin: 'repos | repo | grant | probe | resource | instance | capacity | settings | revoke | open | state | freeze | unfreeze | seal | export | import',
   owner: 'grants | grant | revoke | owners | bar | settings | courier | resolve | policy | sign | verify-config',
-  ticket: 'history TICKET | show TICKET',
+  ticket: 'history TICKET | show TICKET | claim | set | done',
   tickets: 'new | claim | set | done | check | next',
   leg: 'raise | replay | log',
   decision: 'list | answer',
@@ -1609,10 +1603,12 @@ Example: baton report soak docs --max-idle-share 10 --json
     repo: ['resync', 'resolve'], scope: ['resolve'],
   };
   const verb = argv.slice(1).find((arg, i) => !['-i', '--url', '--home'].includes(argv[i]) && !arg.startsWith('-'));
+  const ticketAction = ['ticket', 'tickets'].includes(argv[0]) && ['claim', 'set', 'done'].includes(argv[1]);
+  const signedTicketClaim = ticketAction && argv[1] === 'claim' && (process.env.BATON_KEY_FILE?.trim() || argv.includes('-i') || argv.includes('--identity'));
   // R-BTN-372 (B-328): a session claim signs with the person's own key — an owner's — so it is
   // a pinned release's too, and the hook and holder it starts run as it was run.
   let devOverride = false;
-  if (argv[0] === 'admin' || argv[0] === 'owner' || argv[0] === 'human-key' || argv[0] === 'session' || (argv[0] === 'help' && argv.some((a) => a === '-i' || a === '--identity')) || (Object.hasOwn(writeVerbs, argv[0]) && writeVerbs[argv[0]].includes(verb))) {
+  if (argv[0] === 'admin' || argv[0] === 'owner' || argv[0] === 'human-key' || argv[0] === 'session' || signedTicketClaim || (argv[0] === 'help' && argv.some((a) => a === '-i' || a === '--identity')) || (Object.hasOwn(writeVerbs, argv[0]) && writeVerbs[argv[0]].includes(verb))) {
     const dev = devFlagPositions(argv);
     const end = argv.indexOf('--') === -1 ? argv.length : argv.indexOf('--');
     if (dev.length > 0 && dev.length === argv.slice(0, end).reduce((n, a) => n + (a === '--dev' ? 1 : 0), 0)) {
@@ -1780,11 +1776,9 @@ Example: baton report soak docs --max-idle-share 10 --json
     if (argv[1] === 'migrate-markers') return migrateMarkersMain(argv.slice(2));
     return initMain(argv.slice(2));
   }
-  if (argv[0] === 'tickets' && argv[1] !== 'order' && argv[1] !== 'list') {
-    // B-111's check, and B-112's ticket commands: repository commands in the defaults beside
-    // `repo sync` (src/defaults/tickets.ts), each writing one commit pushed to the default branch.
+  if (ticketAction || (argv[0] === 'tickets' && argv[1] !== 'order' && argv[1] !== 'list')) {
     const { ticketsMain } = (await import('../scripts/baton-cli.mjs')).default;
-    return ticketsMain(argv.slice(1));
+    return ticketsMain(argv.slice(1), {}, { cli: fileURLToPath(import.meta.url), dev: devOverride });
   }
   if (argv[0] === 'request') {
     // B-98: a course started from one sentence. A repository command — it commits the request

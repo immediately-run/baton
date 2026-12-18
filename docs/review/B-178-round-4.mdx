@@ -1,0 +1,12 @@
+---
+title: B-178 review round 4
+description: Use the first configured fetch URL to identify the arena for ticket commands.
+---
+
+[PR #947, round 4](https://github.com/immediately-run/baton/pull/947#pullrequestreview-6393417118)
+reviewed head `12228eafae973741285c47320a57eff274cb5830`. Verdict: changes.
+
+- [Multiple fetch URLs](https://github.com/immediately-run/baton/pull/947#discussion_r4963826414):
+  fixed. The claim guard and bare moves use the first configured URL, which Git uses for fetch,
+  before transport rewrites. S-BTN-189 verifies that neither `set` nor `done` contacts the sibling
+  holder when its repository is the second URL.

@@ -135,6 +135,15 @@ export function dibberConfigNamesBaton(text: string): boolean {
   return Array.isArray(status) && status.some((word, i) => word === 'tickets' && status[i + 1] === 'status' && status[i + 2] === '--coordinator');
 }
 
+/** Older init releases configured id allocation, but not status. This still opts out of
+ *  the git lock; it does not opt into Baton-owned closure (which requires status). */
+export function batonAllocatesTicketIds(root: string): boolean {
+  const file = join(root, DIBBER_CONFIG_PATH);
+  const next: unknown = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8'))?.coordinator?.next : undefined;
+  return Array.isArray(next) && next.some((word, i) => word === 'tickets' && next[i + 1] === 'next'
+    && next[i + 2] === 'ticket-<prefix>' && next[i + 3] === '--coordinator');
+}
+
 /** `.dibber/config.json` as `baton repo init` leaves it: `existing` (null when there is none)
  *  with what is missing added — `store`, `prefix`, `coordinator` — never a value it holds
  *  overwritten. `changed` names each key added; empty when the file already says it all. A

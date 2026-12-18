@@ -23,9 +23,9 @@ See [How tickets work](tickets/HOW-TICKETS-WORK.md) for what the check looks for
 1. Read `baton board baton` or `baton ticket history baton:<ID>` before claiming. Continue the
    recorded station and existing PR or branch; a stale `status:` field does not restart a ticket.
    Do not work a ticket another runner holds.
-2. Ask Baton first: `node cli/baton.mjs tickets check <ID> --claimable`, then take the ready
-   leg through a Baton runner. Do not edit a ticket's status by hand or use `--offline` to
-   bypass a live Baton.
+2. Take the ready leg through a Baton runner, or use `baton ticket claim <ID>` with your own
+   key for a leg that admits session claims. Do not edit a ticket's status by hand or use
+   `--offline` to bypass a live Baton.
 3. Read the ticket and cited spec sections. Fetch, continue `claude/<ID>-*` if it exists, or
    create that branch from the default branch's tip. Implement and test the ticket, push, and
    open the PR with the id at the start of its title. Add its URL to `prs:`. Follow the local
