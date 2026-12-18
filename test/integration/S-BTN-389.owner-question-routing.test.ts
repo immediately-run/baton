@@ -112,7 +112,7 @@ it('takes the first matching output, refuses a run verdict while queued, and del
   expect(await heldPosition()).toEqual(held);
   expect(await answer('fix-2')).toMatchObject({ status: 200 });
   expect(await position()).toMatchObject({ station: 'reviewed', next_leg: null });
-  expect(await heldPosition()).toEqual({ route_station: null, route_leg: null, override_kind: null });
+  expect(await heldPosition()).toBeUndefined();
   await postStandardPlacement();
   expect(await position()).toMatchObject({ station: 'reviewed', next_leg: 'fix' });
   const fix = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:P' });

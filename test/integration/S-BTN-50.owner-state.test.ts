@@ -8,7 +8,7 @@
 // tampered import and a second one refused. The unit half (the digest, the section list, the
 // pending rows) is test/unit/ownerState.test.ts.
 import { describe, it, expect, beforeEach } from 'vitest';
-import { adminSession, clearRepositoryDispatch, claimItem, course, cutover, endClaim, Git, keyCall, makeApiKey, placed, register, rows, seedInstanceSettings, seedRepositoryPolicyIn, setAdminKeys, setClock, setHumanKeys, sessionCall, tick, withCore } from '../helpers';
+import { adminSession, clearRepositoryDispatch, claimItem, course, cutover, endClaim, Git, keyCall, makeApiKey, placed, register, rows, seedInstanceSettings, seedPosition, seedRepositoryPolicyIn, setAdminKeys, setClock, setHumanKeys, sessionCall, tick, withCore } from '../helpers';
 import { seedExpediteOverride, seedLegacyHeldPlacement } from '../lib/ownerStateFixture';
 import { makeKey, sshsig, type TestKey } from '../lib/sshKeys';
 import { rewindToLegacyArenaRetry } from '../lib/migrationRewind';
@@ -481,8 +481,9 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     expect(state.json.instance.session_hosts).toEqual(['claude.ai']);
   });
 
-  it('R-BTN-83: refuses a malformed held position before any write and applies a sound one', async () => {
+  it('R-BTN-83: refuses malformed held positions and applies a matching one after a delayed placement', async () => {
     await seedExpediteOverride('docs:A', T0);
+    await seedPosition('docs:A', placed('filed', [], [['implement', 'ready']]));
     expect((await adminPost('/v1/admin/seal')).status).toBe(200);
     const { digest: _digest, ...backup } = (await keyCall(admin, '/v1/admin/export')).json;
     const exportedRow = backup.sections.ticket_overrides.find((r: { ticket_id: string }) => r.ticket_id === 'docs:A');
@@ -504,9 +505,36 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     }
     expect((await adminPost('/v1/admin/import', withHeld({ override_kind: 'owner', route_station: 'filed', route_leg: 'implement' }))).status).toBe(200);
     git = new Git().add('A', {}, placed('filed', [], [['implement', 'ready']]));
-    expect((await git.post()).status).toBe(200);
+    expect((await git.post({ stations: {} })).status).toBe(200);
+    expect(await rows('SELECT expedite, override_kind FROM ticket_overrides WHERE ticket_id = ?', 'docs:A'))
+      .toEqual([{ expedite: 1, override_kind: null }]);
+    expect((await keyCall(owner, '/v1/owner/docs/overrides/A', { hold: true })).status).toBe(200);
+    expect((await git.refresh()).status).toBe(200);
     expect(await rows('SELECT expedite, route_station, route_leg, override_kind FROM ticket_overrides WHERE ticket_id = ?', 'docs:A'))
       .toEqual([{ expedite: 1, route_station: 'filed', route_leg: 'implement', override_kind: 'owner' }]);
+    expect(await rows('SELECT hold FROM ticket_overrides WHERE ticket_id = ?', 'docs:A')).toEqual([{ hold: 1 }]);
+  });
+
+  it('clears an imported pair that does not match the restored position, including in the next export', async () => {
+    await seedExpediteOverride('docs:A', T0);
+    await seedPosition('docs:A', placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
+    expect((await adminPost('/v1/admin/seal')).status).toBe(200);
+    const { digest: _digest, ...backup } = (await keyCall(admin, '/v1/admin/export')).json;
+    Object.assign(backup.sections.ticket_overrides[0], { route_station: 'filed', route_leg: 'implement', override_kind: 'baton' });
+    await wipe();
+    await setClock(T0 + 60_000);
+    expect((await adminPost('/v1/admin/import', withDigest(backup))).status).toBe(200);
+    git = new Git().add('A', {}, placed('filed', [], [['implement', 'ready']]));
+    expect((await git.post()).status).toBe(200);
+    expect(await rows('SELECT station, next_leg FROM ticket_stations WHERE ticket_id = ?', 'docs:A'))
+      .toEqual([{ station: 'pr-open', next_leg: 'review' }]);
+    const cleared = { expedite: 1, route_station: null, route_leg: null, override_kind: null };
+    expect(await rows('SELECT expedite, route_station, route_leg, override_kind FROM ticket_overrides WHERE ticket_id = ?', 'docs:A'))
+      .toEqual([cleared]);
+    expect((await adminPost('/v1/admin/seal')).status).toBe(200);
+    const exported = await keyCall(admin, '/v1/admin/export');
+    expect(exported.status).toBe(200);
+    expect(exported.json.sections.ticket_overrides).toEqual([expect.objectContaining({ ticket_id: 'docs:A', ...cleared })]);
   });
 
   it('a fence-pending claim holds the seal; the clear is accepted while frozen, and the seal then proceeds', async () => {

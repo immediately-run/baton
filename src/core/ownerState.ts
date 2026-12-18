@@ -18,12 +18,14 @@ import { checkInstanceSettings } from './instanceSettings';
 import { eventHead, logEvent } from './db';
 import { checkCapacity, checkOutsideNeed, checkOwnerStateStation, COURSE_ID, OUTSIDE_NEEDS_MAX, REPOSITORY_ID, TICKET_ID, checkUnblockedTrigger } from './validate';
 import { checkRegisteredDispatch } from './registry';
-import { heldPositionFault } from './heldPosition';
+import { heldPositionFault, holdPosition, type HeldPositionKind } from './heldPosition';
 import type { Forge } from './links';
 import type { Store } from './ports';
 import { ROSTER_MIGRATION } from './roster';
 
 export const OWNER_STATE_FORMAT = 'baton.owner-state/v1';
+
+const HELD_KEY = 'held';
 
 /** One exported section: its table, deterministic order, and whether its rows wait in
  *  `pending_owner_state` until the ticket is posted (and, for positions, placed). */
@@ -301,8 +303,13 @@ export class OwnerState {
       for (const { ticket_id, key, row_json } of this.rows<{ ticket_id: string; key: string; row_json: string }>(
         `SELECT ticket_id, key, row_json FROM pending_owner_state WHERE kind = ?
          AND repository_id IN (SELECT id FROM repositories WHERE retired_at IS NULL)`, s.ticketScoped.kind)) {
-        const id = `${ticket_id}/${key}`;
-        if (!byTicket.has(id)) byTicket.set(id, JSON.parse(row_json));
+        if (s.ticketScoped.kind === 'override' && key === HELD_KEY) {
+          const { route_station, route_leg, override_kind, ...fallback } = JSON.parse(row_json);
+          byTicket.set(`${ticket_id}/`, { ...(byTicket.get(`${ticket_id}/`) ?? fallback), route_station, route_leg, override_kind });
+        } else {
+          const id = `${ticket_id}/${key}`;
+          if (!byTicket.has(id)) byTicket.set(id, JSON.parse(row_json));
+        }
       }
       sections[s.table] = [...byTicket.values()].sort((a, b) => {
         const left = String(a.ticket_id), right = String(b.ticket_id);
@@ -477,7 +484,7 @@ export class OwnerState {
     // applied before it, which need not be 0207 — has its retired grants and floors ignored.
     const before = this.rows<{ n: number | null }>('SELECT MAX(id) AS n FROM _baton_migrations WHERE id < ?', DROP_PROTECTION_MIGRATION)[0].n;
     const legacy = mine >= DROP_PROTECTION_MIGRATION && before != null && b.schema_version === before;
-    const beforeCutover = (mine === RUNNER_CUTOVER_MIGRATION || mine === ROSTER_MIGRATION)
+    const beforeCutover = mine >= RUNNER_CUTOVER_MIGRATION
       && b.schema_version === DROP_PROTECTION_MIGRATION;
     if (b.schema_version !== mine && !legacy && !beforeCutover) {
       throw new BatonError('invalid-params', `the export's schema_version ${b.schema_version} is not this Baton's ${mine}`);
@@ -586,25 +593,50 @@ export class OwnerState {
   /** §4.8: apply imported overrides to live tickets, but keep positions pending until a post
    *  places them (S-BTN-50). Only a post that materializes the ticket set can drop absent rows. */
   applyPending(repository: string, live: ReadonlySet<string>, canRestore: (local: string) => boolean, at: number, dropAbsent: boolean): void {
+    // Restore station rows before their overrides, but rebuild the queues only after both.
     const pending = this.rows<{ ticket_id: string; kind: string; key: string; row_json: string }>(
-      'SELECT ticket_id, kind, key, row_json FROM pending_owner_state WHERE repository_id = ?', repository);
+      'SELECT ticket_id, kind, key, row_json FROM pending_owner_state WHERE repository_id = ? ORDER BY kind DESC', repository);
+    const positions = new Map<string, { value: Record<string, unknown>; restored: boolean }>();
     for (const row of pending) {
       const local = row.ticket_id.slice(repository.length + 1);
       if (live.has(local)) {
-        if (row.kind === 'station' && !canRestore(local)) continue;
-        // The override's columns, as the export held them; the table's own keys decide the row.
         const value = JSON.parse(row.row_json) as Record<string, unknown>;
         if (row.kind === 'override') {
-          const cols = this.columns('ticket_overrides').filter((c) => c !== 'ticket_id' && Object.hasOwn(value, c));
-          this.c.store.exec(`INSERT INTO ticket_overrides (ticket_id, ${cols.map((c) => `"${c}"`).join(', ')}) VALUES (?, ${cols.map(() => '?').join(', ')})
-                             ON CONFLICT (ticket_id) DO UPDATE SET ${cols.map((c) => `"${c}" = excluded."${c}"`).join(', ')}`,
-            row.ticket_id, ...cols.map((c) => value[c]));
+          const position = positions.get(row.ticket_id);
+          const matches = value.override_kind != null && position != null
+            && value.route_station === position.value.station && value.route_leg === position.value.next_leg;
+          if (matches && !position.restored) {
+            if (row.key === HELD_KEY) continue;
+            // Restore independent fields on the first post, but keep the pair pending until
+            // the position is placed. A later owner edit must not be overwritten at placement.
+            const { ticket_id, route_station, route_leg, override_kind, set_by, set_at } = value;
+            this.c.store.exec("INSERT INTO pending_owner_state (repository_id, ticket_id, kind, key, row_json) VALUES (?, ?, 'override', ?, ?)",
+              repository, row.ticket_id, HELD_KEY, canonical({ ticket_id, route_station, route_leg, override_kind, set_by, set_at }));
+          }
+          if (row.key === HELD_KEY && !matches) {
+            this.c.store.exec('DELETE FROM pending_owner_state WHERE repository_id = ? AND ticket_id = ? AND kind = ? AND key = ?', repository, row.ticket_id, row.kind, row.key);
+            continue;
+          }
+          if (row.key === HELD_KEY) {
+            holdPosition(this.c.store, row.ticket_id, { station: value.route_station as string,
+              leg: value.route_leg as string, kind: value.override_kind as HeldPositionKind }, value.set_at as number, value.set_by as string);
+          } else {
+            const cols = this.columns('ticket_overrides').filter((c) => c !== 'ticket_id' && Object.hasOwn(value, c));
+            this.c.store.exec(`INSERT INTO ticket_overrides (ticket_id, ${cols.map((c) => `"${c}"`).join(', ')}) VALUES (?, ${cols.map(() => '?').join(', ')})
+                               ON CONFLICT (ticket_id) DO UPDATE SET ${cols.map((c) => `"${c}" = excluded."${c}"`).join(', ')}`,
+              row.ticket_id, ...cols.map((c) => value[c]));
+          }
+          if (value.override_kind != null && (!matches || !position.restored)) {
+            this.c.store.exec('UPDATE ticket_overrides SET route_station = NULL, route_leg = NULL, override_kind = NULL WHERE ticket_id = ?', row.ticket_id);
+          }
         } else if (row.kind === 'station') {
+          const restored = canRestore(local);
+          positions.set(row.ticket_id, { value, restored });
+          if (!restored) continue;
           // The source observation does not participate in the target's new observation order.
           this.c.store.exec(`INSERT INTO ticket_stations (ticket_id, station, path, path_len, to_end, next_leg, next_source, handoff_url, snapshot_sha, observation, person_expires_at)
                              VALUES (?, ?, ?, ?, ?, ?, 'baton', ?, ?, 0, ?)`, row.ticket_id, value.station, value.path, value.path_len,
             value.to_end, value.next_leg, value.handoff_url, value.snapshot_sha, value.person_expires_at);
-          this.c.restoreNext(repository, row.ticket_id, String(value.station), value.next_leg as string | null, at);
         } else if (row.kind === 'need') {
           this.c.store.exec(`INSERT INTO person_needs_met (ticket_id, idx, text)
             SELECT t.id, CAST(n.key AS INTEGER) + 1, json_extract(n.value, '$.text') FROM tickets t, json_each(t.outside_needs) n
@@ -617,6 +649,10 @@ export class OwnerState {
         this.c.store.exec('DELETE FROM pending_owner_state WHERE repository_id = ? AND ticket_id = ? AND kind = ? AND key = ?', repository, row.ticket_id, row.kind, row.key);
         logEvent(this.c.store, at, 'imported', 'server', { act: 'pending-dropped', ticket: row.ticket_id, kind: row.kind }, row.ticket_id, null, repository);
       }
+    }
+    // Queue restoration can rename a leg; carry its paired override through that rename.
+    for (const [ticket, { value, restored }] of positions) {
+      if (restored) this.c.restoreNext(repository, ticket, String(value.station), value.next_leg as string | null, at);
     }
   }
 }
