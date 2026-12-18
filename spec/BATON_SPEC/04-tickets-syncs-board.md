@@ -57,7 +57,7 @@ numbers.
 
 ### 4.2 What a sync runs
 
-- **R-BTN-74 (the ticket source and the station function, with defaults).** `status: partly B-112 B-356 B-630 B-631` `baton repo sync`
+- **R-BTN-74 (the ticket source and the station function, with defaults).** `status: partly B-112 B-356 B-631` `baton repo sync`
   builds the board post from two pieces of arena code. `course.json` is always the
   commit's own (or its source's): the sync posts and `baton runner start` loads the same file.
   - **The ticket source**, `.baton/tickets.mjs`, reads one ticket store — a git folder, an
@@ -454,7 +454,7 @@ The fingerprint stores no ticket content and is an optimization, never authority
   event (actor `sync`). The founded-head check, the lagging-fetch and dropped-ticket conditions
   are proposed in [tickets and sources](../proposals/tickets-and-sources.md).
 
-- **R-BTN-199 (Baton hands out every identifier that concurrent branches write to git).** `status: partly B-176 B-629 B-630` A
+- **R-BTN-199 (Baton hands out every identifier that concurrent branches write to git).** `status: partly B-176 B-629` A
   number that must be unique across concurrent branches is one Baton hands out (R-BTN-193),
   from a per-arena, per-kind sequence.
   - **The route.** `POST /v1/repositories/{repository}/sequences/{kind}/next` → `{kind,
