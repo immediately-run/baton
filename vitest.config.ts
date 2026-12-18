@@ -139,6 +139,7 @@ const bindings = {
   // served. The code's MIN_CLIENT is a constant no deploy or setting raises; a test binding
   // (§13a, like BATON_TEST_BINDINGS itself) is the only word for it, and no deploy sets it.
   TEST_MIN_CLIENT: '0.1.4',
+  TEST_MIN_DIBBER: '0.1.0',
   TEST_OIDC_JWKS: keys.jwks,
   TEST_ACCESS_JWKS: keys.jwks,
   TEST_SIGNING_JWK: keys.priv,

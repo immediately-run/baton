@@ -8,14 +8,15 @@
 import { BatonError, RECOMMENDED_CLIENT } from './http';
 import { logEvent } from './db';
 import { SESSION_HOSTS } from './links';
-import { checkRecommendedClient } from './validate';
-import { maxVersion } from '../shared/versions.mjs';
+import { checkRecommendedClient, checkRecommendedDibber } from './validate';
+import { DIBBER_VERSION, maxVersion } from '../shared/versions.mjs';
 import type { Config, Store } from './ports';
 
 /** Spec-silent bounds, recorded as the owner settings' are (admin.ts): hosts per list, and a
  *  host's own length (a DNS name's 253). */
 export const HOSTS_MAX = 32;
 const HOST_MAX = 253;
+export const DIBBER_VERSIONS_MIGRATION = 213;
 /** A hostname as a URL's `hostname` lowercases it: labels of letters, digits and hyphens, none
  *  starting or ending in a hyphen, dot-separated. A single label is a host (`localhost`). */
 const HOST = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/;
@@ -42,20 +43,23 @@ function checkHosts(v: unknown, field: string): string[] | null {
 
 export function checkInstanceSettings(input: unknown) {
   if (!isObj(input)) return bad('body', 'must be a JSON object');
-  for (const k of Object.keys(input)) if (!['link_hosts', 'session_hosts', 'recommended_client'].includes(k)) bad(`body.${k}`, 'unknown field');
+  for (const k of Object.keys(input)) if (!['link_hosts', 'session_hosts', 'recommended_client', 'recommended_dibber'].includes(k)) bad(`body.${k}`, 'unknown field');
   if (!Object.keys(input).length) bad('body', 'names at least one setting');
   const link = input.link_hosts === undefined ? undefined : checkHosts(input.link_hosts, 'link_hosts');
   const session = input.session_hosts === undefined ? undefined : checkHosts(input.session_hosts, 'session_hosts');
   const recommended = input.recommended_client === undefined ? undefined : checkRecommendedClient(input.recommended_client);
-  return { link, session, recommended };
+  const dibber = input.recommended_dibber === undefined ? undefined : checkRecommendedDibber(input.recommended_dibber);
+  return { link, session, recommended, dibber };
 }
+
+type SettingsRow = { link_hosts: string; session_hosts: string | null; recommended_client: string | null; recommended_dibber?: string | null };
 
 export class InstanceSettings {
   constructor(private readonly c: { store: Store; now: () => number; config: Config }) {}
 
-  private row(): { link_hosts: string; session_hosts: string | null; recommended_client: string | null } | null {
-    return this.c.store.exec<{ link_hosts: string; session_hosts: string | null; recommended_client: string | null }>(
-      'SELECT link_hosts, session_hosts, recommended_client FROM instance_settings WHERE id = 1').toArray()[0] ?? null;
+  private row(): SettingsRow | null {
+    return this.c.store.exec<SettingsRow>(
+      'SELECT * FROM instance_settings WHERE id = 1').toArray()[0] ?? null;
   }
 
   /** A host column's list: the row's when set, else the deploy's config (claude.ai alone by
@@ -80,22 +84,37 @@ export class InstanceSettings {
    *  `RECOMMENDED_CLIENT`, or an administrator's raise of it (`instance_settings`). Never below
    *  the code's: the write is validated at or above it (validate.ts), and the read takes the
    *  greater, so a downgrade of the code takes time to reach the field, never the wire. */
-  recommendedClient(): string {
-    return maxVersion(this.row()?.recommended_client ?? RECOMMENDED_CLIENT, RECOMMENDED_CLIENT);
+  recommendedClient(row = this.row()): string {
+    return maxVersion(row?.recommended_client ?? RECOMMENDED_CLIENT, RECOMMENDED_CLIENT);
+  }
+
+  recommendedDibber(row = this.row()): string {
+    return maxVersion(row?.recommended_dibber ?? DIBBER_VERSION, DIBBER_VERSION);
+  }
+
+  recommendations() {
+    const row = this.row();
+    return { client: this.recommendedClient(row), dibber: this.recommendedDibber(row) };
   }
 
   /** `PUT /v1/admin/settings` (§14, R-BTN-57): each given setting replaces its own whole; `null`
    *  clears it back to what stands without it. Each act is an `admin` event, as every
    *  administrator's is. */
-  set(actor: string, body: unknown): { ok: true } {
-    const { link, session, recommended } = checkInstanceSettings(body);
+  set(actor: string, body: unknown, dibberChanged: (version: string) => void): { ok: true } {
+    const { link, session, recommended, dibber } = checkInstanceSettings(body);
     return this.c.store.transaction(() => {
       if (link !== undefined) this.c.store.exec('UPDATE instance_settings SET link_hosts = ? WHERE id = 1', JSON.stringify(link ?? []));
       if (session !== undefined) this.c.store.exec('UPDATE instance_settings SET session_hosts = ? WHERE id = 1', session === null ? null : JSON.stringify(session));
       if (recommended !== undefined) this.c.store.exec('UPDATE instance_settings SET recommended_client = ? WHERE id = 1', recommended);
+      if (dibber !== undefined) {
+        const previous = this.recommendedDibber();
+        this.c.store.exec('UPDATE instance_settings SET recommended_dibber = ? WHERE id = 1', dibber);
+        if (dibber !== previous) dibberChanged(dibber);
+      }
       logEvent(this.c.store, this.c.now(), 'admin', actor, { act: 'instance-settings',
         ...(link !== undefined ? { link_hosts: link } : {}), ...(session !== undefined ? { session_hosts: session } : {}),
-        ...(recommended !== undefined ? { recommended_client: recommended } : {}) }, null, null, null);
+        ...(recommended !== undefined ? { recommended_client: recommended } : {}),
+        ...(dibber !== undefined ? { recommended_dibber: dibber } : {}) }, null, null, null);
       return { ok: true };
     });
   }
@@ -103,12 +122,13 @@ export class InstanceSettings {
   /** The state read's instance section (§11.4's tenant settings): the row's settings, the session
    *  hosts as they stand — the list the client's link gate checks against (§12.3) — and the
    *  recommended client as served (R-BTN-197). */
-  view(): { link_hosts: string[]; session_hosts: string[]; recommended_client: string } {
+  view() {
     const r = this.row();
     return {
       link_hosts: this.linkHosts(r?.link_hosts ?? '[]'),
       session_hosts: this.hostsOf(r?.session_hosts ?? null),
-      recommended_client: this.recommendedClient(),
+      recommended_client: this.recommendedClient(r),
+      recommended_dibber: this.recommendedDibber(r),
     };
   }
 }

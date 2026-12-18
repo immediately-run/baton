@@ -13,7 +13,7 @@ import { COURSE_ID, RESOURCE_NAME } from './course';
 import { CONDITION_TYPE, CONDITION_TYPE_MAX, RESTART_ID, SEVERITIES, isCoreOnly, restartFault } from './conditionTypes';
 import type { WorkAttestation } from './attestations';
 import { parseSchemaId, VALUE_MAX_BYTES } from '../shared/schema.mjs';
-import { CLIENT_VERSION_MAX, compareVersions, parseVersion } from '../shared/versions.mjs';
+import { CLIENT_VERSION_MAX, DIBBER_VERSION, compareVersions, isDibberVersion, parseDibberFormatVersion, parseVersion } from '../shared/versions.mjs';
 import { MAX_CLAIMS_CAP, ROLES } from '../shared/vocabulary.mjs';
 import type { RunnerProtocol } from '../shared/runnerProtocol';
 import type { ForgeDispatch } from './ports';
@@ -1227,6 +1227,22 @@ export const TICKET_VERSION = /^[A-Za-z0-9._:+/=-]{1,128}$/;
 /** B-176 (§4.3 R-BTN-199): a sequence kind — opaque to core (value 3); the CLI names kinds
  *  (`ticket-b`, `rule`, `scenario`, `gate`, `migration`). */
 export const SEQUENCE_KIND = /^[a-z][a-z0-9-]{0,31}$/;
+
+export interface DibberSource { pin?: string; spec?: string; reads: string }
+
+export function checkDibberSource(v: unknown): asserts v is DibberSource {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) bad('source.dibber', 'must be an object');
+  const d = v as Record<string, unknown>;
+  for (const k of Object.keys(d)) if (!['pin', 'spec', 'reads'].includes(k)) bad('source.dibber', 'unknown field');
+  if (d.pin !== undefined && !isDibberVersion(d.pin)) bad('source.dibber.pin', 'must be a Dibber version');
+  if (d.spec !== undefined && !parseDibberFormatVersion(d.spec)) bad('source.dibber.spec', 'must be a format version');
+  if (!parseDibberFormatVersion(d.reads)) bad('source.dibber.reads', 'must be a format version');
+}
+
+export function checkRecommendedDibber(v: unknown): string {
+  if (isDibberVersion(v) && compareVersions(v, DIBBER_VERSION) >= 0) return v;
+  return bad('recommended_dibber', `must be a Dibber version at or above ${DIBBER_VERSION}`);
+}
 
 /** B-176 (§4.3 R-BTN-199): what `POST …/sequences/{kind}/next` carries — a `floor`, the highest
  *  number the caller sees in git, and `for`, a ticket the number is for. `for` is recorded,

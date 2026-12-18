@@ -34,7 +34,7 @@
 //   baton admin -i KEY freeze | unfreeze | seal                          (R-BTN-88, §4.8: the move)
 //   baton admin -i KEY export [--with-history]                           the owner state, written mode 0600
 //   baton admin -i KEY import FILE                                       into an empty Baton, from an export
-//                [--recommended-client VER|none]
+//                [--recommended-client VER|none] [--recommended-dibber VER]
 //                — the instance settings (B-4, R-BTN-113, §13.1): each flag replaces its own
 //                whole; none clears one to what stands without it (session_hosts: the deploy's
 //                BATON_SESSION_HOSTS, default claude.ai; recommended_client: the code's own,
@@ -655,16 +655,17 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
     // above the code's own; `none` clears it back to the code's.
     if (cmd === 'settings' && rest[0] === 'set') {
       // Keep --check-app-id for older servers until the CLI surface changes in a new version.
-      const { flags } = parseArgs(rest.slice(1), [], ['link-hosts', 'session-hosts', 'check-app-id', 'recommended-client'], 0);
+      const { flags } = parseArgs(rest.slice(1), [], ['link-hosts', 'session-hosts', 'check-app-id', 'recommended-client', 'recommended-dibber'], 0);
       const hosts = (v) => (v === 'none' ? null : list(v));
       const body = {
         ...(flags['link-hosts'] !== undefined ? { link_hosts: hosts(flags['link-hosts']) } : {}),
         ...(flags['session-hosts'] !== undefined ? { session_hosts: hosts(flags['session-hosts']) } : {}),
         ...(flags['check-app-id'] !== undefined ? { check_app_id: flags['check-app-id'] === 'none' ? null : flags['check-app-id'] } : {}),
         ...(flags['recommended-client'] !== undefined ? { recommended_client: flags['recommended-client'] === 'none' ? null : flags['recommended-client'] } : {}),
+        ...(flags['recommended-dibber'] !== undefined ? { recommended_dibber: flags['recommended-dibber'] } : {}),
       };
       if (!Object.keys(body).length) {
-        throw new Error('baton admin settings set names at least one setting (--link-hosts, --session-hosts, --recommended-client; none clears one)');
+        throw new Error('baton admin settings set names at least one setting (--link-hosts, --session-hosts, --recommended-client, --recommended-dibber)');
       }
       return { method: 'PUT', path: '/v1/admin/settings', body };
     }

@@ -4,13 +4,13 @@
 // forwards the API to the core — through the Durable Object on Cloudflare, through the request
 // queue locally (R-BTN-55). Every response leaves with the security headers.
 import { API_KEY, readCapped, verifyAccess, verifyOwner, verifyRequest, verifySyncCredential, verifyRunner, checkStateChanging, withBody } from './auth';
-import { BatonError, CLIENT_HEADER, NO_STORE, SESSION_COOKIE, VERSIONS_HEADER, clientTooOld, json, noStore, servedClientVersions, withClientVersions, withSecurityHeaders } from './http';
+import { BatonError, CLIENT_HEADER, NO_STORE, SESSION_COOKIE, VERSIONS_HEADER, clientTooOld, isV1, json, noStore, servedClientVersions, servedDibberVersions, withClientVersions, withSecurityHeaders } from './http';
 import { runnerErrorResponse } from './runnerRefusal';
 import { publicJoinKeys } from './legJoin';
 import { pickDelivery, verifyDelivery } from './webhook';
 import { FORGE_NOTIFY_ROUTE, pickForgeNotification, verifyForgeNotification } from './forgeNotify';
 import { forgeSecrets } from './forgeSecrets';
-import { clientVersionOf, compareVersions, maxVersion, parseClientVersions } from '../shared/versions.mjs';
+import { DIBBER_VERSIONS_HEADER, clientVersionOf, compareVersions, maxVersion, parseClientVersions } from '../shared/versions.mjs';
 import { batonNow } from '../shared/baton.mjs';
 import type { Config } from './ports';
 import { ID_SEGMENT, isScreenPath, legacyScreenTarget } from './screens';
@@ -399,6 +399,7 @@ function forward(req: Request, to: Forward, principal: Record<string, string>): 
  *  reaches every isolate with the first request it forwards. `min` it never learns: the floor
  *  is the code's constant (the env's own word under the test bindings), never the store's. */
 const learnedRecommended = new WeakMap<Config, string>();
+const learnedDibber = new WeakMap<Config, string>();
 
 function frontVersions(env: Config) {
   const floor = servedClientVersions(env);
@@ -407,7 +408,7 @@ function frontVersions(env: Config) {
 
 /** Finish an answer without consulting the core, including a refusal before routing. */
 export function frontResponse(pathname: string, env: Config, res: Response): Response {
-  if (pathname.startsWith('/v1/')) res = withClientVersions(res, frontVersions(env));
+  if (isV1(pathname)) res = withClientVersions(res, frontVersions(env), servedDibberVersions(env, learnedDibber.get(env)));
   return withSecurityHeaders(res);
 }
 
@@ -446,9 +447,11 @@ export async function front(req: Request, env: Config, to: Forward, hasAdmin: ()
   // A forwarded answer carries the core's own — which read the instance's raised `recommended`
   // — and teaches this front its value; what the front built itself is filled, set-if-absent,
   // from what it serves.
-  if (api) {
+  if (isV1(pathname)) {
     const stated = parseClientVersions(res.headers.get(VERSIONS_HEADER));
     if (stated) learnedRecommended.set(env, stated.recommended);
+    const dibber = parseClientVersions(res.headers.get(DIBBER_VERSIONS_HEADER));
+    if (dibber) learnedDibber.set(env, dibber.recommended);
   }
   return frontResponse(pathname, env, cache === 'private' ? noStore(res) : res);
 }
