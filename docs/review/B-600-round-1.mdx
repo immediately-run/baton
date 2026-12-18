@@ -1,0 +1,10 @@
+---
+title: B-600 review round 1
+description: Findings and fixes for fragment validation, historical amendments, and a non-directory fragment path.
+---
+
+[Forge review](https://github.com/immediately-run/baton/pull/960#pullrequestreview-6389243295) of `bb73ce69a08a65c0ce07f156969dd28b9d8c2e2f`. Verdict: changes requested.
+
+- [The checker skips amendment validation in fragments](https://github.com/immediately-run/baton/pull/960#discussion_r4960583104): fixed. The checker validates all history pages with the shared parser and prints the offending path. Historical fragments, including B-499, now declare rule metadata in the shared grammar.
+- [B-57 is invisible to the report](https://github.com/immediately-run/baton/pull/960#discussion_r4960583116): fixed. The fragment retains its original date and rule IDs in the standard entry format. The CLI regression uses the checked-in fragment.
+- [A non-directory fragment path hides canonical amendments](https://github.com/immediately-run/baton/pull/960#discussion_r4960583128): fixed. Discovery treats `ENOTDIR` like a missing directory, and the CLI regression confirms that the canonical history still contributes.

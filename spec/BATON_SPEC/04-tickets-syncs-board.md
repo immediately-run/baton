@@ -226,10 +226,15 @@ numbers.
     could date is listed as undetermined, on one line, never a finding.
 
     It also reports, never as a finding, each live ticket citing a rule id that a dated entry
-    of the spec's history amended after the day the ticket answered for that rule
-    (`check.rules: {history, prefix}`, default `spec/BATON_SPEC_HISTORY.md` and `R-BTN`; no
-    file, no report). An entry amends the ids its bold title (`**YYYY-MM-DD — <ids>: …**`) or
-    its `Rules changed: <ids>` line names. A ticket answered for a rule on its filing day, or
+    of the spec's history or one of its Markdown fragments amended after the day the ticket
+    answered for that rule. `check.rules: {history, fragments, prefix}` defaults to
+    `spec/BATON_SPEC_HISTORY.md`, `spec/history/`, and `R-BTN`. The history file and the
+    fragment folder are each optional; only direct `*.md` files in the folder are read.
+    An entry amends the ids its bold dated title (`**YYYY-MM-DD — <ids>: …**`) or the
+    `Rules changed: <ids>` line directly below it names. A dated heading (`# YYYY-MM-DD: …`)
+    can likewise name ids in its title or in a `Rules changed:` line as its first nonblank line.
+    Duplicate rows for the same rule, date and title are reported once.
+    A ticket answered for a rule on its filing day, or
     on the day of a later `rules re-read` note in its `## Status` that names the rule. Days are
     compared: an entry of the same day is not after. A shallow clone skips the report, saying
     so.

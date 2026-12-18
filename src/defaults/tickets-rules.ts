@@ -8,95 +8,43 @@
 //
 // Deterministic and git-only: a ticket answers for its rules by the day it was filed — its
 // `_filed` Status line, else its file's first commit — and by its `rules re-read` notes, never by
-// an incidental edit; the amendments are the history file's dated entries. Pure over the texts it
+// an incidental edit; the amendments are the dated entries in the history and its fragments. Pure over the texts it
 // is given, apart from the git readers at the bottom, so the decisions are tested without a
 // repository. Course code in the CLI, never core (§2b).
 import { git } from './git.mjs';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { CLOSE_TIMEOUT_MS } from './ticket-state';
+import { entryIds, historyEntries, readHistoryPages, ruleIds, RULES_DEFAULTS, type HistoryEntry } from '../../scripts/lib/specHistory.mjs';
+
+export { entryIds, esc, historyEntries, ruleIds, RULES_DEFAULTS } from '../../scripts/lib/specHistory.mjs';
 
 /** Where the amendments are, and the rule ids they name: the shape spec-tools.mjs's CONFIG has
  *  (fieldhouse's copy names `R-FH` and its own history), overridden by `.baton/baton.json`'s
- *  `check.rules: {history, prefix}`. */
+ *  `check.rules: {history, fragments, prefix}`. */
 export interface RulesConfig {
   /** The rule id prefix, without the number's dash: `R-BTN`. */
   prefix: string;
   /** The spec's history file, relative to the repository root. */
   history: string;
+  /** The folder of Markdown history fragments, relative to the repository root. */
+  fragments: string;
 }
-
-export const RULES_DEFAULTS: RulesConfig = { prefix: 'R-BTN', history: 'spec/BATON_SPEC_HISTORY.md' };
 
 /** `check.rules` read over the defaults; a value that is not a non-empty string keeps the default. */
 export function rulesConfig(check: { rules?: unknown } | undefined): RulesConfig {
   const r = (check?.rules ?? {}) as Record<string, unknown>;
   const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined);
-  return { prefix: str(r.prefix) ?? RULES_DEFAULTS.prefix, history: str(r.history) ?? RULES_DEFAULTS.history };
-}
-
-export const esc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-/** One dated entry of the history's changelog: `- **YYYY-MM-DD — title.** …` (a range,
- *  `YYYY-MM-DD to YYYY-MM-DD — …`, is dated by its last day), to the next entry or heading. The
- *  rule ids it amended are those its bold title names and those of its `Rules changed: <ids>`
- *  line, the line directly under the one the title closes on (`entryIds`). */
-export interface HistoryEntry {
-  date: string;
-  title: string;
-  text: string;
-  /** The `Rules changed:` line's text after the colon, or null when the entry has none. */
-  changed: string | null;
-}
-
-/** The line that names the rule ids an entry amended when its title names none (R-BTN-74; the
- *  same grammar scripts/check-spec.mjs reads, which fails a new entry without
- *  either): `Rules changed: R-BTN-74, R-BTN-51.`, or `Rules changed: none.` */
-const RULES_CHANGED = /^\s*Rules changed:\s*(.*?)\s*$/;
-
-const ENTRY = /^- \*\*(\d{4}-\d{2}-\d{2})(?: to (\d{4}-\d{2}-\d{2}))? — /;
-
-/** The history file's dated entries, in file order. A title may wrap onto the next line: it runs
- *  to the bold's close. */
-export function historyEntries(history: string): HistoryEntry[] {
-  const out: HistoryEntry[] = [];
-  let cur: string[] | null = null;
-  const close = (): void => {
-    if (!cur) return;
-    const text = cur.join('\n');
-    const m = ENTRY.exec(text)!;
-    const rest = text.slice(m[0].length).replace(/\s+/g, ' ');
-    const title = (/^(.*?)\*\*/.exec(rest)?.[1] ?? rest).trim().replace(/\.$/, '');
-    // The line under the one the title's bold closes on.
-    const close = text.indexOf('**', m[0].length);
-    const at = close < 0 ? -1 : text.slice(0, close).split('\n').length;
-    const changed = at < 0 ? null : (RULES_CHANGED.exec(cur[at] ?? '')?.[1] ?? null);
-    out.push({ date: m[2] ?? m[1], title, text, changed });
-    cur = null;
+  return {
+    prefix: str(r.prefix) ?? RULES_DEFAULTS.prefix,
+    history: str(r.history) ?? RULES_DEFAULTS.history,
+    fragments: str(r.fragments) ?? RULES_DEFAULTS.fragments,
   };
-  for (const line of history.split(/\r?\n/)) {
-    if (ENTRY.test(line)) {
-      close();
-      cur = [line];
-    } else if (/^#{1,6} /.test(line) || /^- \*\*/.test(line)) close();
-    else if (cur) cur.push(line);
-  }
-  close();
-  return out;
 }
 
-/** The rule ids (`R-BTN-n`) a text names, each once, in first-seen order — never a longer id's
- *  head (`R-BTN-1` is not in `R-BTN-10`). */
-export function ruleIds(text: string, prefix = RULES_DEFAULTS.prefix): string[] {
-  const re = new RegExp(`(?<![A-Za-z0-9_-])${esc(prefix)}-(\\d+)(?!\\d)`, 'g');
-  return [...new Set([...text.matchAll(re)].map((m) => `${prefix}-${m[1]}`))];
+export function readRuleHistory(root: string, rules: RulesConfig): HistoryEntry[] {
+  return readHistoryPages(root, rules).flatMap(({ text }) => historyEntries(text));
 }
-
-/** The rule ids a history entry amended: those its bold title names, then those of its `Rules
- *  changed:` line (R-BTN-74). An id only its body mentions — evidence, a review round, a rejected
- *  alternative — is not one it amended. */
-export const entryIds = (e: HistoryEntry, prefix = RULES_DEFAULTS.prefix): string[] =>
-  [...new Set([...ruleIds(e.title, prefix), ...ruleIds(e.changed ?? '', prefix)])];
 
 /** A ticket's body: its text with the frontmatter cut. */
 const bodyOf = (text: string): string => text.replace(/^---\r?\n[\s\S]*?\r?\n---(?=\r?\n|$)/, '');
@@ -158,7 +106,7 @@ export function rereads(text: string, prefix = RULES_DEFAULTS.prefix): Map<strin
 }
 
 /** The rules a ticket's body cites that a history entry dated after the day the ticket answered
- *  for them names in its title or its `Rules changed:` line: one row per id and entry, by id then date. A rule is answered for on the day
+ *  for them names in its title or its `Rules changed:` line: one row per id, date and title, by id then date. A rule is answered for on the day
  *  the ticket was `filed` (`YYYY-MM-DD`), or on the day of a later `rules re-read` note naming it.
  *  The comparison is by day: an entry of the same day as that answer is not after it. */
 export function staleRules(ticketText: string, filed: string, entries: readonly HistoryEntry[], prefix = RULES_DEFAULTS.prefix): StaleRule[] {
@@ -170,9 +118,16 @@ export function staleRules(ticketText: string, filed: string, entries: readonly 
   // those of its `Rules changed:` line; an id its body mentions is not one it amended.
   const named = entries.map((e) => ({ e, ids: new Set(entryIds(e, prefix)) }));
   const out: StaleRule[] = [];
+  const seen = new Set<string>();
   for (const id of cited) {
     const since = [filed, reread.get(id) ?? ''].sort().at(-1)!;
-    for (const { e, ids } of named) if (e.date > since && ids.has(id)) out.push({ id, date: e.date, title: e.title });
+    for (const { e, ids } of named) {
+      if (e.date <= since || !ids.has(id)) continue;
+      const key = JSON.stringify([id, e.date, e.title]);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ id, date: e.date, title: e.title });
+    }
   }
   const n = (id: string): number => Number(/(\d+)$/.exec(id)![1]);
   return out.sort((a, b) => n(a.id) - n(b.id) || a.date.localeCompare(b.date));

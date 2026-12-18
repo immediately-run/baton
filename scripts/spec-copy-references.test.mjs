@@ -52,7 +52,7 @@ it('finds explicit rule references in code and tests', () => {
 it('reports a retired citation in tooling even with a matching new exception', () => {
   const id = ['R-BTN', '99999'].join('-');
   const code = [['scripts/new.mjs', `// ${id}`]];
-  const history = `## Retired requirements\n| ${id} | obsolete |`;
+  const history = [{ path: 'spec/BATON_SPEC_HISTORY.md', text: `## Retired requirements\n| ${id} | obsolete |` }];
   const key = `scripts/new.mjs ${id}`;
   expect(check('', code, new Set(), history)).toEqual([`retired rule citation: ${key}`]);
   expect(check('', code, new Set(), history, [], [], { [key]: null }))
