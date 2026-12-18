@@ -17,6 +17,7 @@ import { courseReader, refreshHome, runMain, servedCourses } from '../../src/run
 import { Runner } from '../../src/runner/runner';
 import { claimItem, course, cutover, ORIGIN, placed, register, rows, setClock, setRepositoryDefaultBranch, syncCall, syncToken, ticket, TOKENS } from '../helpers';
 import relay from '../fixtures/courses/relay/course.json';
+import { expectProtocolContext } from '../lib/protocolContext';
 
 const settings = '.baton/baton.json';
 const root = resolve(import.meta.dirname, '../..');
@@ -86,12 +87,14 @@ const built = `export async function run() { return { suspend: true, reached: 'b
 
 it.each(['cli pin', 'explicit pin', 'branch'] as const)('S-BTN-430 selects the course at startup (%s)', async (mode) => {
   const ran = join(dir, 'ran');
+  const context = join(dir, 'claim-context.json');
   const instructions = path(source, 'build').replace(/\.mjs$/, '.md');
   writeFileSync(instructions, 'pinned instructions');
   writeFileSync(join(source, settings), JSON.stringify({ courses: [{ id: 'relay' }] }));
   writeFileSync(join(source, '.baton/courses/relay/course.json'), JSON.stringify({ ...graph, version: 1 }));
   writeFileSync(path(source, 'build'), `import { readFileSync, writeFileSync } from 'node:fs';
     ${built.replace('run() {', `run(ctx) {
+      writeFileSync(${JSON.stringify(context)}, JSON.stringify({ ...ctx, signal: ctx.signal instanceof AbortSignal, raise: typeof ctx.raise === 'function' }));
       writeFileSync(${JSON.stringify(ran)}, readFileSync(ctx.instructions, 'utf8') + '\\n' + ctx.snapshot.sha);`)}
   `);
   const a = commit(source);
@@ -126,6 +129,9 @@ it.each(['cli pin', 'explicit pin', 'branch'] as const)('S-BTN-430 selects the c
       expect(existsSync(ran)).toBe(false);
     } else {
       expect(readFileSync(ran, 'utf8')).toBe(`pinned instructions\n${b}`);
+      const ctx = JSON.parse(readFileSync(context, 'utf8'));
+      expect(ctx).toMatchObject({ course_sha: a, course: 'relay' });
+      expectProtocolContext(ctx, 'claim');
       expect(await rows('SELECT version FROM runner_courses')).toEqual([{ version: 1 }]);
       expect(lines).toContain(`baton: course pin: relay ${a}; CLI ${mode === 'explicit pin' ? start : a}`);
     }
