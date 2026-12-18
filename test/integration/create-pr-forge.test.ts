@@ -1350,19 +1350,24 @@ describe('merge preflight against a fake home forge', () => {
   });
 });
 
-describe('S-BTN-385: a red shared by the default branch waits for its CI', () => {
+describe.each(['home-graph patch', 'source-built graph'] as const)('S-BTN-385 (%s): a red shared by the default branch waits for its CI', (graph) => {
   let refresh: string;
 
-  beforeAll(async () => {
-    refresh = mkdtempSync(join(tmpdir(), 'baton-B-514-refresh-'));
-    await writeStandardSources(refresh);
-  });
+  if (graph === 'home-graph patch') {
+    beforeAll(async () => {
+      refresh = mkdtempSync(join(tmpdir(), 'baton-B-514-refresh-'));
+      await writeStandardSources(refresh);
+    });
 
-  afterAll(() => rmSync(refresh, { recursive: true, force: true }));
+    afterAll(() => rmSync(refresh, { recursive: true, force: true }));
+  }
 
-  function setupDefaultCi(mixed = false) {
-    // Exercise the generated launchers alongside the owner's separate home-graph patch.
-    return setup(true, 3, mixed, undefined, false, refresh);
+  async function setupDefaultCi(mixed = false) {
+    await setup(true, 3, mixed, undefined, false, refresh);
+    if (graph === 'source-built graph') {
+      const { legs } = JSON.parse(readFileSync(join(home, coursePath, 'course.json'), 'utf8'));
+      expect(legs['run-tests'].from).toEqual(['pr-open', 'reviewed', 'adjudicated']);
+    }
   }
 
   function addUnrelatedTicket() {
@@ -1558,10 +1563,21 @@ it.each([
   expect(await station()).toEqual({ station: 'pr-open', next_leg: 'review' });
 });
 
+it('S-BTN-439: an unverifiable plain-git home cannot bypass the pre-merge gate', async () => {
+  await setup();
+  const main = gitText(remote, 'rev-parse', 'main');
+  expect(gitText(home, 'remote', 'get-url', 'origin')).toBe(remote);
+  await expect(stub('merge', 'reviewed')).rejects.toMatchObject({
+    stderr: expect.stringContaining('refusing to merge: cannot verify a home PR without a recognised forge'),
+  });
+  expect(forge!.merge.attempts).toBe(0);
+  expect(gitText(remote, 'rev-parse', 'main')).toBe(main);
+});
+
 describe('merge retries and verification against a fake forge', () => {
   beforeEach(() => setup(true));
 
-  async function approveAndGate() {
+  async function approveAndGate(markerChecks = forge!.checks) {
     await review('approve', async () => {
       await sync();
       expect((await run('implement')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
@@ -1572,9 +1588,26 @@ describe('merge retries and verification against a fake forge', () => {
     });
     await run('run-tests');
     readPrHead();
+    forge!.routes[`/repos/${CODE_REPO}/commits/${forge!.pr.head.sha}/check-runs`] = { check_runs: markerChecks };
     await confirmEvidence(forge!.pr.head.sha);
-    expect(await station()).toEqual({ station: 'reviewed', next_leg: 'merge' });
   }
+
+  it('S-BTN-439: waits for home CI on the green gate marker before offering merge', async () => {
+    const markerChecks: { conclusion: string | null }[] = [];
+    await approveAndGate(markerChecks);
+    const head = forge!.pr.head.sha;
+    expect(gitText(remote, 'show', '-s', '--format=%B', head)).toContain('Baton-Tests: green');
+    const next = () => (board as { stations: Record<string, { next: unknown }> }).stations['T-1'].next;
+    const waiting = [{ leg: 'merge', state: 'waiting', waiting_on: 'ci' }];
+    expect(next()).toEqual(waiting);
+    markerChecks.push({ conclusion: null });
+    await sync();
+    expect(next()).toEqual(waiting);
+    markerChecks[0].conclusion = 'success';
+    await sync();
+    expect(next()).toEqual([{ leg: 'merge', state: 'ready', waiting_on: null }]);
+    expect((await run('merge')).outcome).toMatchObject({ end_reason: 'done' });
+  });
   it('S-BTN-439: an exact-head waiver admits first review but cannot authorize a home merge', async () => {
     const f = forge!;
     f.prs.push({ ...f.pr, number: 8, html_url: PR_URL.replace(/7$/, '8'), head: { ...f.pr.head, ref: 'claude/T-1-second' } });
