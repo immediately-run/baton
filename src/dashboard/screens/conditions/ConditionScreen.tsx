@@ -36,6 +36,7 @@ function Body({ c, repository }: { c: ConditionShown; repository: string }) {
     ['outcome', <Text mono value={c.outcome} />],
   ];
   if (c.detail?.reason) facts.push(['reason', <Text mono value={c.detail.reason} />]);
+  if (c.detail?.ref) facts.push(['merge', <Text mono value={c.detail.ref} />]);
   if (!interact && c.url) facts.push(['asked at', <ExtLink href={c.url} showHost />]);
   return (
     <>
