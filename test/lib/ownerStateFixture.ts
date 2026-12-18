@@ -1,4 +1,5 @@
 import { withCore } from '../helpers';
+import { holdPosition } from '../../src/core/heldPosition';
 
 /** S-BTN-50: recreate the stale station and queue written by the old held-post path. */
 export function seedLegacyHeldPlacement(
@@ -22,4 +23,16 @@ export function seedExpediteOverride(ticket: string, at: number): Promise<void> 
   return withCore((core) => {
     core.store.exec(`INSERT INTO ticket_overrides (ticket_id, expedite, set_by, set_at) VALUES (?, 1, 'owner', ?)`, ticket, at);
   });
+}
+
+/** S-BTN-50: exercise station deletion independently of a subsequent insert. */
+export function replaceHeldStation(ticket: string, sha: string): Promise<{ afterDelete: unknown[] }> {
+  return withCore((core) => core.store.transaction(() => {
+    holdPosition(core.store, ticket, { station: 'reviewed', leg: 'fix', kind: 'baton' }, core.now());
+    core.store.exec('DELETE FROM ticket_stations WHERE ticket_id = ?', ticket);
+    const afterDelete = core.sql('SELECT ticket_id FROM ticket_overrides WHERE ticket_id = ?', ticket);
+    core.store.exec(`INSERT INTO ticket_stations (ticket_id, station, path, path_len, to_end, next_leg, next_source, snapshot_sha, observation)
+      VALUES (?, 'filed', '[]', 0, 1, 'implement', 'baton', ?, 0)`, ticket, sha);
+    return { afterDelete };
+  }));
 }

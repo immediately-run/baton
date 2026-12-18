@@ -7,6 +7,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { Git, course, placed, rows, setClock, withCore } from '../helpers';
 import { holdPosition } from '../../src/core/heldPosition';
+import { replaceHeldStation } from '../lib/ownerStateFixture';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
 
 const T0 = Date.parse('2026-10-16T12:00:00Z');
@@ -23,6 +24,12 @@ beforeEach(async () => {
 });
 
 describe('R-BTN-83: the queued leg across course changes', () => {
+  it('clears a held pair when a station row is deleted and replaced (S-BTN-50)', async () => {
+    expect(await replaceHeldStation('docs:F', git.head!)).toEqual({ afterDelete: [] });
+    expect(await queued('F')).toEqual([{ next_leg: 'implement' }]);
+    expect(await rows('SELECT ticket_id FROM ticket_overrides WHERE ticket_id = ?', 'docs:F')).toEqual([]);
+  });
+
   it('carries the kind and pair of a held position through a station and leg rename', async () => {
     await withCore((core) => core.store.transaction(() =>
       holdPosition(core.store, 'docs:F', { station: 'reviewed', leg: 'fix', kind: 'baton' }, T0)));
