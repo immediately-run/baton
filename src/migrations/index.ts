@@ -3,6 +3,7 @@ import retireRunnerDistrustSql from './0208_retire_runner_distrust.sql';
 import roster from './0212_roster.sql';
 import dibberVersions from './0213_dibber_versions.sql';
 import { ROSTER_MIGRATION } from '../core/roster';
+import { DIBBER_VERSIONS_MIGRATION } from '../core/instanceSettings';
 import runnerCredentialCutover from './0209_runner_credential_cutover.sql';
 import { RUNNER_CUTOVER_MIGRATION } from '../core/runnerKeyPolicy';
 import { retireRunnerDistrust } from '../core/policy';
@@ -424,5 +425,5 @@ export const MIGRATIONS: Migration[] = [
     store.exec('INSERT INTO runner_cutover (singleton, collect_at) VALUES (1, ?)', now());
   } },
   { id: ROSTER_MIGRATION, sql: roster },
-  { id: 213, sql: dibberVersions },
+  { id: DIBBER_VERSIONS_MIGRATION, sql: dibberVersions },
 ];

@@ -14,7 +14,7 @@ import { BatonError } from './http';
 import { canonicalJson, checkFloorGuarantees, checkFloorName, isRetiredFloorGuarantee, retireRunnerDistrust, PRESETS, projectPolicyKnobs, sha256HexSync, validatePolicyDocument, type Policies } from './policy';
 import { DROP_PROTECTION_MIGRATION } from './deprecated';
 import { parseSshKey } from './auth';
-import { checkInstanceSettings } from './instanceSettings';
+import { checkInstanceSettings, DIBBER_VERSIONS_MIGRATION } from './instanceSettings';
 import { eventHead, logEvent } from './db';
 import { checkCapacity, checkOutsideNeed, checkOwnerStateStation, COURSE_ID, OUTSIDE_NEEDS_MAX, REPOSITORY_ID, TICKET_ID, checkUnblockedTrigger } from './validate';
 import { checkRegisteredDispatch } from './registry';
@@ -478,7 +478,9 @@ export class OwnerState {
     // applied before it, which need not be 0207 — has its retired grants and floors ignored.
     const before = this.rows<{ n: number | null }>('SELECT MAX(id) AS n FROM _baton_migrations WHERE id < ?', DROP_PROTECTION_MIGRATION)[0].n;
     const legacy = mine >= DROP_PROTECTION_MIGRATION && before != null && b.schema_version === before;
-    const beforeCutover = (mine === RUNNER_CUTOVER_MIGRATION || mine === ROSTER_MIGRATION)
+    // Dibber versions add only a nullable setting to exported state. Preserve the existing
+    // pre-cutover import path; unrelated schema mismatches must still be refused.
+    const beforeCutover = (mine === RUNNER_CUTOVER_MIGRATION || mine === ROSTER_MIGRATION || mine === DIBBER_VERSIONS_MIGRATION)
       && b.schema_version === DROP_PROTECTION_MIGRATION;
     if (b.schema_version !== mine && !legacy && !beforeCutover) {
       throw new BatonError('invalid-params', `the export's schema_version ${b.schema_version} is not this Baton's ${mine}`);

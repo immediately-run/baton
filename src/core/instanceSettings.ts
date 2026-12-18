@@ -16,6 +16,7 @@ import type { Config, Store } from './ports';
  *  host's own length (a DNS name's 253). */
 export const HOSTS_MAX = 32;
 const HOST_MAX = 253;
+export const DIBBER_VERSIONS_MIGRATION = 213;
 /** A hostname as a URL's `hostname` lowercases it: labels of letters, digits and hyphens, none
  *  starting or ending in a hyphen, dot-separated. A single label is a host (`localhost`). */
 const HOST = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/;
@@ -51,14 +52,14 @@ export function checkInstanceSettings(input: unknown) {
   return { link, session, recommended, dibber };
 }
 
-type SettingsRow = { link_hosts: string; session_hosts: string | null; recommended_client: string | null; recommended_dibber: string | null };
+type SettingsRow = { link_hosts: string; session_hosts: string | null; recommended_client: string | null; recommended_dibber?: string | null };
 
 export class InstanceSettings {
   constructor(private readonly c: { store: Store; now: () => number; config: Config }) {}
 
   private row(): SettingsRow | null {
     return this.c.store.exec<SettingsRow>(
-      'SELECT link_hosts, session_hosts, recommended_client, recommended_dibber FROM instance_settings WHERE id = 1').toArray()[0] ?? null;
+      'SELECT * FROM instance_settings WHERE id = 1').toArray()[0] ?? null;
   }
 
   /** A host column's list: the row's when set, else the deploy's config (claude.ai alone by
