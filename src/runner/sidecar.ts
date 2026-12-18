@@ -868,7 +868,7 @@ export class Sidecar {
     if (this.declared == null) return;
     // B-104: `human-operator` is the one built-in literal — compared as itself by rule 4 like
     // any capability (rule 6 retired, R-BTN-121 as amended), never an expansion of the four.
-    const held = new Set([...capabilitiesOf(this.declared), ...(this.o.provides?.(this.courses()) ?? [])]);
+    const held = new Set([...capabilitiesOf(this.declaringList()), ...this.availability().provides]);
     const declared = this.declared.join(', ') || 'nothing';
     let needs: string[];
     try {

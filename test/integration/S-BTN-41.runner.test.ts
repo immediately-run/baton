@@ -14,7 +14,7 @@
 // child processes and runs git.
 import { runnerApi, testRunner, until } from '../lib/runnerRig';
 import { GitRepo } from '../lib/gitRepo';
-import { PROTOCOL, unsupportedProtocol } from '../../src/shared/protocol.mjs';
+import { PROTOCOL, runnerProtocolCapabilities, unsupportedProtocol } from '../../src/shared/protocol.mjs';
 import { validate } from '../../src/shared/schema.mjs';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { build } from 'esbuild';
@@ -1575,6 +1575,28 @@ describe('S-BTN-41 the runner', () => {
     expect(restarted.join('\n')).not.toContain('baton: declaring');
     expect(restarted.filter((l) => l.includes('which lacks create-pr'))).toHaveLength(1);
   }, 30_000);
+
+  it.each([
+    { extraNeeds: [], missing: 'nothing' },
+    { extraNeeds: ['create-pr'], missing: 'create-pr' },
+  ])('B-634: startup eligibility counts the heartbeat protocol capabilities (missing $missing)', async ({ extraNeeds }) => {
+    const protocol = runnerProtocolCapabilities();
+    expect(protocol).toContain('runner:ctx:source-course-settings.1');
+    const required = [...protocol, ...extraNeeds];
+    const graph = { ...relay, legs: { ...relay.legs, build: { ...relay.legs.build, requires: { capabilities: required } } } };
+    home.write('.baton/courses/relay/course.json', `${JSON.stringify(graph, null, 2)}\n`);
+    home.commit();
+    const needs = legNeeds(home.dir, readHead(home.dir), 'relay');
+    expect(needs).toEqual(required);
+
+    const lines: string[] = [];
+    const runner = asGranted(makeRunner({ capabilities: ['llm-call'], log: (l: string) => lines.push(l), legNeeds: () => needs }));
+    await runner.tick();
+    await runner.tick();
+    expect(lines.join('\n')).toContain('baton: declaring llm-call');
+    expect(lines.filter((l) => l.includes('which lacks')).map((l) => l.split('which lacks ')[1]!.split(' — ')[0]))
+      .toEqual(extraNeeds);
+  });
 
   it('the never-eligible line holds the literal human-operator when the declaration names it (review round 7, finding 1)', async () => {
     // Review round 6, finding 0: `human-operator` is never expanded — `capabilitiesOf` drops it,
