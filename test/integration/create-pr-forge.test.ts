@@ -398,7 +398,8 @@ describe('S-BTN-309 outside work on the checked-in create-pr course', () => {
     else if (blocker === 'suspended') {
       const runner = await register('vm-b');
       await seedClaim({ ticket_id: ticket, runner_id: runner.id, request_id: 'suspended-fixture', nonce: 'fixture',
-        snapshot_sha: gitText(remote, 'rev-parse', 'main'), claimed_at: time, status: 'completed', ended_at: time, end_reason: 'suspended:filed' });
+        snapshot_sha: gitText(remote, 'rev-parse', 'main'), claimed_at: time, status: 'completed', ended_at: time,
+        ended_at_sha: '', end_reason: 'suspended:filed' });
     } else await rows("UPDATE ticket_stations SET station = 'pr-open', next_leg = 'decide', path = ?, path_len = 1 WHERE ticket_id = ?",
       JSON.stringify([{ leg: 'implement', reached: 'pr-open' }]), ticket);
     const ref = handMerge();
