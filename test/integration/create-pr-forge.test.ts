@@ -1351,7 +1351,7 @@ describe('merge preflight against a fake home forge', () => {
 });
 
 describe.each(['home-graph patch', 'source-built graph'] as const)('S-BTN-385 (%s): a red shared by the default branch waits for its CI', (graph) => {
-  let refresh: string;
+  let refresh: string | undefined;
 
   if (graph === 'home-graph patch') {
     beforeAll(async () => {
@@ -1359,7 +1359,7 @@ describe.each(['home-graph patch', 'source-built graph'] as const)('S-BTN-385 (%
       await writeStandardSources(refresh);
     });
 
-    afterAll(() => rmSync(refresh, { recursive: true, force: true }));
+    afterAll(() => { if (refresh) rmSync(refresh, { recursive: true, force: true }); });
   }
 
   async function setupDefaultCi(mixed = false) {
@@ -1601,6 +1601,9 @@ describe('merge retries and verification against a fake forge', () => {
     const waiting = [{ leg: 'merge', state: 'waiting', waiting_on: 'ci' }];
     expect(next()).toEqual(waiting);
     markerChecks.push({ conclusion: null });
+    await sync();
+    expect(next()).toEqual(waiting);
+    markerChecks[0].conclusion = 'failure';
     await sync();
     expect(next()).toEqual(waiting);
     markerChecks[0].conclusion = 'success';
