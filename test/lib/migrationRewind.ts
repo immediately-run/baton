@@ -1,4 +1,5 @@
 import { MIGRATIONS } from '../../src/migrations';
+import { DIBBER_VERSIONS_MIGRATION } from '../../src/core/instanceSettings';
 
 // Rewinding a migrated database must remove views and cross-table triggers before their
 // source tables. SQLite otherwise keeps an invalid view while older ALTER TABLEs run.
@@ -187,6 +188,15 @@ export function rewindHeldPositionsMigration(store: Store): void {
   store.exec('ALTER TABLE ticket_overrides DROP COLUMN route_station');
   store.exec('ALTER TABLE ticket_overrides DROP COLUMN route_leg');
   store.exec('DELETE FROM _baton_migrations WHERE id = 206');
+}
+
+/** Restore the row shape and migration stamp from before Dibber compatibility. */
+export function rewindDibberVersionsMigration(store: Store): void {
+  store.transaction(() => {
+    store.exec('ALTER TABLE instance_settings DROP COLUMN recommended_dibber');
+    store.exec('ALTER TABLE board_head DROP COLUMN source_dibber');
+    store.exec('DELETE FROM _baton_migrations WHERE id = ?', DIBBER_VERSIONS_MIGRATION);
+  });
 }
 
 /** Restore the actual pre-B-568 schema for the owner-state version check. */
