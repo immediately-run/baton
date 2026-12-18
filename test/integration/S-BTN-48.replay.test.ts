@@ -19,6 +19,8 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { call as hostCall } from '#host';
 import { initMain, parseSyncArgs, syncMain } from '../../src/defaults/cli';
+import { builtIn } from '../../src/defaults/courses';
+import { stubBytes } from '../../src/defaults/stubs';
 import { Runner } from '../../src/runner/runner';
 import { replayMain } from '../../src/runner/replay';
 import { expectProtocolContext } from '../lib/protocolContext';
@@ -194,6 +196,51 @@ async function replay(args: string[], env: Record<string, string> = {}, leg = 'i
 }
 
 describe('S-BTN-48 replay: a recorded run re-run without a claim', () => {
+  it('replays the standard create-pr fix without a claim offer or its owner-answer note', async () => {
+    repo = new ReplayCheckout(false);
+    repos.push(repo);
+    await repo.setup();
+    const configPath = join(repo.dir, '.baton', 'baton.json');
+    const config = JSON.parse(readFileSync(configPath, 'utf8'));
+    delete config.courses[0].source;
+    config.courses[0].min_runner_version = 1;
+    config.agent_command = 'node fix-agent.mjs';
+    writeFileSync(configPath, JSON.stringify(config));
+    const dir = join(repo.dir, '.baton', 'courses', 'create-pr');
+    writeFileSync(join(dir, 'course.json'), JSON.stringify({
+      start: 'filed', start_leg: 'implement', end: ['fixed'], stations: { filed: {}, reviewed: {}, fixed: {} },
+      legs: { implement: { from: ['filed'], to: 'reviewed' }, fix: { from: ['reviewed'], to: 'fixed' } },
+    }));
+    writeFileSync(join(dir, 'legs', 'fix.mjs'), await stubBytes(builtIn('create-pr')!, 'fix'));
+    writeFileSync(join(dir, 'legs', 'fix.md'), 'Fix the findings.\n');
+    // At reviewed (or fixed), an offered fix claim may append its recorded owner answer.
+    // Replay has the recorded station but no ctx.claim.offered_leg, so it leaves that note out.
+    repo.write('fix-agent.mjs', `import { readFileSync, writeFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+assert.equal(readFileSync(process.env.BATON_INSTRUCTIONS, 'utf8'), 'Fix the findings.\\n');
+writeFileSync('fix-ran.txt', 'yes');
+`);
+    const snapshot = repo.commit('standard fix replay fixture');
+    await repo.sync();
+    const { secret } = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'create-pr', version: 3 }] });
+    const offer = await claimItem('vm-a', secret, { ticket_id: 'docs:T-1' });
+    expect(offer.status, JSON.stringify(offer.json)).toBe(200);
+    const claim = offer.json.claim_id;
+    expect((await advance('vm-a', secret, claim, { leg: 'implement' })).status).toBe(200);
+    const fix = await advance('vm-a', secret, claim, { leg: 'fix', reached: 'reviewed', head_sha: snapshot,
+      run_inputs: { ticket: { version: repo.blob('tickets/one.mdx'), read_digest: sha256(readFileSync(join(repo.dir, 'tickets', 'one.mdx'), 'utf8')) }, inputs: [] },
+    });
+    expect(fix.status, JSON.stringify(fix.json)).toBe(200);
+
+    const out = await replay(['--run-id', fix.json.run_id, '--env', 'VITEST'], { VITEST: 'true' }, 'fix');
+    expect(out.code, JSON.stringify(out.report)).toBe(0);
+    expect(out.report).toMatchObject({
+      wrote_to_baton: false, close: expect.stringMatching(/not called/),
+      ran: { ok: true, result: { reached: 'fixed', next: 'review' } },
+      would_have_written: [expect.stringMatching(/fix-ran\.txt$/)],
+    });
+  });
+
   it('replays the pinned script using either name after a rename between offer and start', async () => {
     repo = new ReplayCheckout(false);
     repos.push(repo);
