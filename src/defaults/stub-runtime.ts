@@ -546,7 +546,12 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     if (selected instanceof MultipleHomePrs) {
       return ownerGateQuestion(`${course}/${leg}`, ctx.station, 'merge-question',
         'Several mapped home PRs are open. The pre-merge gate cannot be waived. Reduce them to one and retest, or fix; otherwise the owner must land them by hand.');
-    } else if (selected) {
+    }
+    if (selected === undefined) {
+      throw new LegError('error.blocked', 'refusing to merge: cannot verify a home PR without a recognised forge');
+    }
+    // null means the recognised forge confirmed that there is no open home PR.
+    if (selected) {
       const baseBranch = ticketsBranch(ctx.workdir, defaultBranch(ctx));
       if (selected.base !== baseBranch || await selected.defaultBranch() !== baseBranch || selected.branch === baseBranch) {
         throw new LegError('error.blocked', 'refusing to merge: the home PR does not target the default branch');
