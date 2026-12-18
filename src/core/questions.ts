@@ -330,9 +330,9 @@ export class Questions {
     const leg = g ? resolveLeg(g, value.leg) : null;
     const def = leg != null ? g!.legs.get(leg) : undefined;
     const station = g ? (resolveStation(g, where.station.station) ?? where.station.station) : where.station.station;
-    const bad = (why: string): { reached: '' } => {
+    const bad = (why: string, detail?: { rule_code: string }): { reached: '' } => {
       if (who.refuse) throw new BatonError('invalid-params', why);
-      this.invalid(id, { why });
+      this.invalid(id, { why, ...detail });
       return { reached: '' };
     };
     // What Baton cannot apply is an `arrival-unapplied` record for the sync (R-BTN-39: kept as
@@ -371,15 +371,17 @@ export class Questions {
     const options = this.optionsOf(g, leg, stored);
     const option = options.find((o) => o.id === value.option);
     if (!option) return bad(`the answer names ${value.option}, which is not one of ${leg}'s options (${options.map((o) => o.id).join(', ')})`);
-    if (scopedOption(def, option.id) && (stored?.leg !== leg || stored.source !== 'output' || where.station.next_leg !== leg
-      || this.outputQuestion(id, def, stored.run_id)?.scope?.option !== option.id)) return bad('the scoped option requires its live question');
+    const built = stored?.leg === leg && stored.source === 'output' ? this.outputQuestion(id, def, stored.run_id) : undefined;
+    if (scopedOption(def, option.id) && (where.station.next_leg !== leg || built?.scope?.option !== option.id)) {
+      return bad('the scoped option requires its live question');
+    }
     if (value.reached !== '' && value.reached !== option.reached) return bad(`the answer reaches ${value.reached}; ${value.option} chooses ${option.reached}`);
     // §6.4: the answer's id is the question's when one is posted — a person's own answer, which
     // names the option alone, takes it from the stored question rather than repeating it. A
     // question posted for another leg names nothing here.
-    const given = value.id || (stored?.leg === leg ? stored.question_id : null) || '';
-    if (stored?.question_id != null && stored.leg === leg && given !== stored.question_id) {
-      return bad(`the answer's id ${value.id || '(none)'} is not the posted question's ${stored.question_id}`);
+    const questionId = stored?.leg === leg ? stored.question_id : null;
+    if (questionId != null && value.id && value.id !== questionId) {
+      return bad(`the answer's id ${value.id} is not the posted question's ${questionId}`);
     }
     if (who.by === 'sync' && !this.c.admitsGitAnswer(repo)) {
       this.unapplied(id, leg, { why: 'the policy admits no sync writer for std:decision@1: an answer in git does not count (R-BTN-191)' });
@@ -389,9 +391,16 @@ export class Questions {
     const resolve = (schema: string) => this.c.schema?.(repo, schema) ?? stdSchema(schema);
     const entry = g.entry.get(option.reached) ?? [];
     const schema = entry.find((r) => r.output === 'answer')?.schema ?? DECISION_TYPE;
+    // A runner can queue a visit without building a question. Other paths (e.g. answering
+    // beside a runner leg) may have no recorded visit, so start at 1 in that case.
+    const answerId = value.id || questionId || `${leg}-${this.rows<{ visits: number }>(
+      'SELECT visits FROM person_queue_visits WHERE ticket_id = ? AND leg = ?', id, leg)[0]?.visits ?? 1}`;
     const valueRef = who.by === 'sync' && schema !== DECISION_TYPE ? value.ref : undefined;
-    const answer: DecisionValue = { id: given, leg, option: option.id, reached: option.reached, answered_by: who.by,
-      ...(valueRef ? { ref: valueRef, commit: who.ref } : {}) };
+    // Link a direct answer to the recorded question and run, not to the caller's replay ref.
+    const scope = built?.scope?.option === option.id ? `:${built.scope.digest}` : '';
+    const questionRef = def.answerSource === 'person' && built ? `question:${built.output}:${built.run}${scope}` : undefined;
+    const answer: DecisionValue = { id: answerId, leg, option: option.id, reached: option.reached, answered_by: who.by,
+      ...(valueRef ? { ref: valueRef, commit: who.ref } : {}), ...(questionRef ? { ref: questionRef } : {}) };
     const outputInvalid = (why: string) => {
       if (who.refuse) throw new BatonError('not-eligible', why, { rule: 'entry', rule_code: 'output-invalid' });
       this.invalid(id, { why, rule_code: 'output-invalid' });
@@ -400,12 +409,10 @@ export class Questions {
     if (entry.some((r) => r.output !== 'answer') || !baseChain(schema, resolve).includes(DECISION_TYPE)) {
       return outputInvalid(`${option.reached}'s entry must take answer (${DECISION_TYPE} or a refinement) alone`);
     }
-    if (schema !== DECISION_TYPE) {
-      const unbounded = unboundedAt(schema, resolve);
-      if (unbounded) return outputInvalid(`answer ${schema}: ${unbounded}`);
-      const [fault] = validate(answer, schema, resolve, { steps: PATTERN_STEPS_MAX });
-      if (fault) return outputInvalid(`answer fails ${schema}: ${fault.path || '/'} ${fault.message}`);
-    }
+    const unbounded = unboundedAt(schema, resolve);
+    if (unbounded) return outputInvalid(`answer ${schema}: ${unbounded}`);
+    const [fault] = validate(answer, schema, resolve, { steps: PATTERN_STEPS_MAX });
+    if (fault) return bad(`answer fails ${schema}: ${fault.path || '/'} ${fault.message}`, { rule_code: 'output-invalid' });
     // R-BTN-39: deferred, not refused, while held — an answer that has passed every other check
     // and fails only because a claim holds the ticket waits, kept with its ref, and is applied
     // when the hold ends if it still meets every other condition then (`applyPending`, the
@@ -527,15 +534,8 @@ export class Questions {
       const version = this.rows<{ version: number }>(`SELECT c.version FROM courses c JOIN tickets t
         ON t.repository_id = c.repository_id AND t.course_id = c.id WHERE t.id = ?`, id)[0]?.version ?? 0;
       const run = this.rows<{ run: number }>('SELECT COALESCE(MAX(run), 0) + 1 AS run FROM leg_outputs WHERE ticket_id = ? AND leg = ?', id, leg)[0].run;
-      const stored = this.rows<Pick<QuestionRow, 'leg' | 'source' | 'run_id'>>('SELECT leg, source, run_id FROM ticket_questions WHERE ticket_id = ?', id)[0];
-      const built = stored?.leg === leg && stored.source === 'output' ? this.outputQuestion(id, g.legs.get(leg)!, stored.run_id) : undefined;
-      // For a direct-answer-only leg this ref links the answer to its recorded question, not
-      // to any ref the caller supplied. A later leg cannot mistake another run for the ask.
-      const scope = built?.scope?.option === option.id ? `:${built.scope.digest}` : '';
-      const ref = g.legs.get(leg)?.answerSource === 'person' && built ? `question:${built.output}:${built.run}${scope}` : undefined;
-      const answer = { ...meta.output.answer, ...(ref ? { ref } : {}) };
       this.exec(`INSERT INTO leg_outputs (ticket_id, leg, run, name, schema, value_json, course_version, leg_version, source, confirmed, recorded_at)
-        VALUES (?, ?, ?, 'answer', ?, ?, ?, ?, 'sync', 1, ?)`, id, leg, run, meta.output.schema, JSON.stringify(answer), version, g.legs.get(leg)!.version, now);
+        VALUES (?, ?, ?, 'answer', ?, ?, ?, ?, 'sync', 1, ?)`, id, leg, run, meta.output.schema, JSON.stringify(meta.output.answer), version, g.legs.get(leg)!.version, now);
       this.c.history?.record(id, { kind: 'outputs', leg, run, course_version: version, leg_version: g.legs.get(leg)!.version, detail: { names: ['answer'] } });
     }
     // The legs leaving the outcome it reached, in the file's order: the ticket waits at the
