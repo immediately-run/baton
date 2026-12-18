@@ -19,8 +19,9 @@ import { syncMain } from '../../src/defaults/sync';
 import { dropCourse, loadCourse, sourceContext } from '../../src/runner/home';
 import { courseReader } from '../../src/runner/main';
 import { waitState } from '../../src/runner/protocol';
-import { keyCall, ORIGIN, putRunnerGrant, register, rows, seedClaim, seedRetryPolicy, seedSyncJournal, setAdminKeys, setClock, withCore } from '../helpers';
+import { keyCall, ORIGIN, placed, putRunnerGrant, register, rows, seedClaim, seedPosition, seedRetryPolicy, seedSyncJournal, setAdminKeys, setClock, withCore } from '../helpers';
 import { CODE_REPO, createPrForge, PR_URL } from '../lib/createPrForge';
+import { seedLegacyExhaustedReconcile } from '../lib/outsideWorkFixture';
 import { testRunner } from '../lib/runnerRig';
 import { makeKey } from '../lib/sshKeys';
 import config from '../../.baton/baton.json';
@@ -369,8 +370,7 @@ describe('S-BTN-309 outside work on the checked-in create-pr course', () => {
   it('keeps a Baton-queued reconcile ready at fixed and clears a stale exhausted wait after the merge', async () => {
     await putPolicy(1, false);
     await sync();
-    const path = JSON.stringify([{ leg: 'implement', reached: 'pr-open' }, { leg: 'review', reached: 'reviewed' }, { leg: 'fix', reached: 'fixed' }]);
-    await rows("UPDATE ticket_stations SET station = 'fixed', path = ?, path_len = 3, next_leg = 'review' WHERE ticket_id = ?", path, ticket);
+    await seedPosition(ticket, placed('fixed', [['implement', 'pr-open'], ['review', 'reviewed'], ['fix', 'fixed']], [['review', 'ready']]));
     const ref = 'a'.repeat(40);
     await withCore((core) => core.outsideWork.posted('home', [{ type: 'std:evidence@1', ticket: 'T-1', ref, value: { ref, kind: 'mention' } }]));
     expect(await station()).toEqual({ station: 'fixed', next_leg: 'reconcile' });
@@ -379,7 +379,8 @@ describe('S-BTN-309 outside work on the checked-in create-pr course', () => {
     expect(board.stations?.['T-1'].next).not.toContainEqual({ leg: 'reconcile', state: 'waiting', waiting_on: 'exhausted' });
     const reconcileReadiness = () => rows('SELECT state, waiting_on FROM ticket_next_legs WHERE ticket_id = ? AND leg = ?', ticket, 'reconcile');
     expect(await reconcileReadiness()).toEqual([{ state: 'ready', waiting_on: null }]);
-    await rows("UPDATE ticket_next_legs SET state = 'waiting', waiting_on = 'exhausted' WHERE ticket_id = ? AND leg = 'reconcile'", ticket);
+    await seedLegacyExhaustedReconcile(ticket);
+    expect(await reconcileReadiness()).toEqual([{ state: 'waiting', waiting_on: 'exhausted' }]);
     handMerge();
     await sync();
     expect(board.stations?.['T-1']).toMatchObject({ station: 'merged' });
@@ -400,8 +401,7 @@ describe('S-BTN-309 outside work on the checked-in create-pr course', () => {
       await seedClaim({ ticket_id: ticket, runner_id: runner.id, request_id: 'suspended-fixture', nonce: 'fixture',
         snapshot_sha: gitText(remote, 'rev-parse', 'main'), claimed_at: time, status: 'completed', ended_at: time,
         ended_at_sha: '', end_reason: 'suspended:filed' });
-    } else await rows("UPDATE ticket_stations SET station = 'pr-open', next_leg = 'decide', path = ?, path_len = 1 WHERE ticket_id = ?",
-      JSON.stringify([{ leg: 'implement', reached: 'pr-open' }]), ticket);
+    } else await seedPosition(ticket, placed('pr-open', [['implement', 'pr-open']], [['decide', 'ready']]));
     const ref = handMerge();
     await sync();
     await sync();
