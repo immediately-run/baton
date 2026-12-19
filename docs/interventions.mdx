@@ -6956,3 +6956,10 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** two-pass reviews (Opus, then gpt-6.2-sol) died on opencode's startup database lock. Fieldhouse #131 starts the passes 5 s apart, and it merged 19:17:09Z.
 - **Resolution:** new clone `~/factory/fieldhouse-3cafe86` (executor `npm ci --omit=dev`), bundle digest sha256:57de3c4d195bc3c2af77447b416f3ab86ea6d592685e1dcf23b8d25cab76440d (the same method reproduces 56315ac's pinned 90a61b26…). Script `start-runner-c19e3bcb-fh3cafe86-c4-minter-nomap.sh`, in which only the pin line changed. Drained 19:53:13Z and restarted (PID 2031300, session `run-20261219-205316-r1`). First reviews: B-632 and B-633 reached `reviewed` (next merge), and B-634 too (next fix).
 - **Autonomous handling:** the owner's "Yes" in this session, 2026-12-19.
+
+## 2026-12-19 20:50 — B-178 retried after baton #975 (S-BTN-231 test isolation)
+
+- **Host:** bering
+- **Why it was needed:** B-178's merge leg refused on S-BTN-26's S-BTN-231 cases. The masker takes every secret-named variable's value as a secret, and one starting with "0" or "30" masked the test log's final `harness-line-30` as a partial match (entry of 20:10).
+- **Resolution:** the factory supervisor merged baton #975 at 20:43:02Z (6ef1ec179) on the owner's yes in its session: S-BTN-231 now hides secret-named host variables. My own landing job for #975 was stopped before its suite started. `ticket resolve baton:B-178 retry --condition 2091` gave ok.
+- **Autonomous handling:** the owner's "Yes" and "Do 1 and 2" in this session, 2026-12-19.
