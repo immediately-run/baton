@@ -3,6 +3,7 @@ import retireRunnerDistrustSql from './0208_retire_runner_distrust.sql';
 import roster from './0212_roster.sql';
 import { ROSTER_MIGRATION } from '../core/roster';
 import runnerCredentialCutover from './0209_runner_credential_cutover.sql';
+import runnerTarget from './0213_runner_target.sql';
 import { RUNNER_CUTOVER_MIGRATION } from '../core/runnerKeyPolicy';
 import { retireRunnerDistrust } from '../core/policy';
 import questionSources from './0176_question_sources.sql';
@@ -423,4 +424,5 @@ export const MIGRATIONS: Migration[] = [
     store.exec('INSERT INTO runner_cutover (singleton, collect_at) VALUES (1, ?)', now());
   } },
   { id: ROSTER_MIGRATION, sql: roster },
+  { id: 213, sql: runnerTarget },
 ];

@@ -17,6 +17,8 @@ import { rewindRunnerDistrust } from '../lib/runnerDistrustFixture';
 import { seedRetiredMirrorBacklog, seedRetiredMirrorKey, seedRetiredMirrorPolicy } from '../lib/retiredMirrorFixture';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
 import { SECTIONS } from '../../src/core/ownerState';
+import { RUNNER_CUTOVER_MIGRATION } from '../../src/core/runnerKeyPolicy';
+import { ROSTER_MIGRATION } from '../../src/core/roster';
 import { DROP_PROTECTION_MIGRATION } from '../../src/core/deprecated';
 import { canonicalJson, COOPERATIVE, sha256HexSync } from '../../src/core/policy';
 import { DAY_MS } from '../../src/core/validate';
@@ -63,6 +65,29 @@ async function wipe() {
 }
 
 describe('S-BTN-50 owner state exported (R3-1258)', () => {
+  it.each([DROP_PROTECTION_MIGRATION, RUNNER_CUTOVER_MIGRATION, ROSTER_MIGRATION])('imports schema %i without a runner target', async (version) => {
+    expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
+    expect((await adminPost('/v1/admin/seal')).status).toBe(200);
+    const exported = await keyCall(admin, '/v1/admin/export');
+    expect(exported.status).toBe(200);
+    const { digest: _digest, ...older } = exported.json;
+    older.schema_version = version;
+    for (const repo of older.sections.repositories) delete repo.runner_target;
+    if (version < ROSTER_MIGRATION) {
+      delete older.sections.roster_attestations;
+      for (const repo of older.sections.repositories) delete repo.roster_source;
+    }
+    if (version < RUNNER_CUTOVER_MIGRATION) {
+      for (const table of Object.keys(older.sections)) {
+        if (table.startsWith('runner_cutover')) delete older.sections[table];
+      }
+    }
+    await wipe();
+    await setClock(T0 + 60_000);
+    expect((await adminPost('/v1/admin/import', withDigest(older))).status).toBe(200);
+    expect(await rows('SELECT runner_target FROM repositories WHERE id = ?', 'docs')).toEqual([{ runner_target: null }]);
+  });
+
   it('restores open migrated-grant notices but not completed reviews (S-BTN-450)', async () => {
     const path = '/v1/admin/runner-credential-cutover';
     const action = (action: string, fields = {}) => adminPost(path, { action, confirm: true, ...fields });
@@ -124,7 +149,10 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     for (const section of Object.keys(older.sections)) {
       if (section.startsWith('runner_cutover') || section === 'roster_attestations') delete older.sections[section];
     }
-    for (const repo of older.sections.repositories) delete repo.roster_source;
+    for (const repo of older.sections.repositories) {
+      delete repo.roster_source;
+      delete repo.runner_target;
+    }
 
     await wipe();
     await setClock(T0 + 60_000);

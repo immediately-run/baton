@@ -3,6 +3,7 @@
 // attempt and current activity — or "idle since", or a dead runner's reap sentence — its newest
 // status report, and the controls the registry places on the runner's screen. Every value is
 // the read's text (§12.3); a capability is a name, matched by name (R-BTN-174).
+import { PIN_FIELDS, type RunnerRollout } from '../../../shared/runnerPins';
 import type { ReactNode } from 'react';
 import { Controls } from '../../app/controls/Controls';
 import { Link, pathOrNull } from '../../app/router';
@@ -104,6 +105,18 @@ function Chips({ row }: { row: RunnerRow }) {
   );
 }
 
+function PinRollout({ rollout }: { rollout: RunnerRollout }) {
+  const values = { cli: rollout.pins.cli, executor: rollout.pins.executor, course: rollout.pins.courses.join(', ') || null };
+  return <section aria-label="Runner pin rollout" className="runner-note">
+    <p>Pin rollout: <strong><Text value={rollout.status} /></strong></p>
+    <dl className="kv">{PIN_FIELDS.map((field) => <div key={field} className="kv-row">
+      <dt>{field}</dt><dd><Text mono value={values[field] ?? 'not pinned or reported'} />
+        {rollout.target ? <> · target <Text mono value={rollout.target[field]} /></> : null}
+      </dd>
+    </div>)}</dl>
+  </section>;
+}
+
 export function RunnerCard({ repository, row, now, heading, notBuilt }: { repository: string; row: RunnerRow; now: number; heading?: ReactNode; notBuilt?: Record<string, string> }) {
   const state = stateOf(row, now);
   const mark = MARK[state];
@@ -124,6 +137,7 @@ export function RunnerCard({ repository, row, now, heading, notBuilt }: { reposi
         {' '}· last seen <RelTime at={row.last_seen_at} />
         {row.last_report ? <> · last report <RelTime at={row.last_report.sent_at} /></> : null}
       </p>
+      {row.rollout ? <PinRollout rollout={row.rollout} /> : null}
       <Chips row={row} />
       {row.granted == null ? <p className="mut runner-note">A seed or bearer key: no grant binds it (<Text mono value={row.credential.kind} />).</p> : null}
       {row.claim ? <ClaimBlock repository={repository} claim={row.claim} now={now} /> : null}

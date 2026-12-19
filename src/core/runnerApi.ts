@@ -1,3 +1,4 @@
+import { RUNNER_PIN_STUCK } from './conditionTypes';
 // runnerApi.ts — the server side of runners (BATON_SPEC §5, §6.8, §6.9, §9, §10.1–10.2, §11;
 // R3-1211): registration and heartbeats with credential binding and per-runner secrets,
 // activities, transcript pointers, messages, the alarm's share of them, and shadow reports. No
@@ -5,7 +6,8 @@
 // whose rows the unique indexes guard. The model tables are gone (B-142): a heartbeat may still
 // carry `model_provider_id`, `billing`, `usage` and `rate_limits`, all accepted and ignored,
 // and an unavailable provider is a reading (§6.3, R-BTN-76), never a table core keeps.
-import { UNSUPPORTED } from './conditions';
+import { behindTarget, reportedPins, type PinReply, type RunnerTarget } from '../shared/runnerPins';
+import { UNSUPPORTED, type Conditions } from './conditions';
 import type { BeatAnswer } from '../shared/runner-wire';
 import { isRefusalReason, refusalEnvelope } from '../shared/refusals';
 import { isClaimLeaseLive, isLive, liveRunnerSql, type Lease } from './runnerLiveness';
@@ -76,6 +78,7 @@ export interface Ctx {
   /** B-4 (R-BTN-113): the instance's session-host allowlist, `instance_settings` first, else the
    *  deploy's BATON_SESSION_HOSTS. */
   sessionHosts: () => string[];
+  conditions: Pick<Conditions, 'notifyCore' | 'closeCore'>;
 }
 
 export class RunnerApi {
@@ -568,11 +571,25 @@ export class RunnerApi {
     for (const f of finished) if (mine.has(f.claim_id)) this.c.legFinished(w.id, f.claim_id, f.seq);
     // B-86: the capabilities a runner with no `--capabilities` declares (see `grantCapabilities`).
     const grantCapabilities = this.grantCapabilities(cred, w.id);
-    const repositories = this.rows<{ id: string; cutover_at: number | null; forge: Forge; github: string }>(
-      'SELECT id, cutover_at, forge, github FROM repositories WHERE retired_at IS NULL ORDER BY id',
+    const repositories = this.rows<{ id: string; cutover_at: number | null; forge: Forge; github: string; runner_target: string | null }>(
+      'SELECT id, cutover_at, forge, github, runner_target FROM repositories WHERE retired_at IS NULL ORDER BY id',
     );
+    const rollouts = repositories.flatMap(({ id, runner_target }): [string, PinReply][] => {
+      if (!runner_target || !declaredRepos.has(id)) return [];
+      const pins = reportedPins(hb.profile, id);
+      if (!pins.supported) return [];
+      const target = JSON.parse(runner_target) as RunnerTarget;
+      const behind = behindTarget(pins, target);
+      const restarted = pins.restarted === target.rollout;
+      if (behind.length && restarted) this.c.conditions.notifyCore(id, RUNNER_PIN_STUCK, String(w.id), {
+        reason: `${hb.hostname} / ${hb.session_name} still differs from the target after restart: ${behind.join(', ')}`,
+      });
+      else this.c.conditions.closeCore(id, RUNNER_PIN_STUCK, String(w.id));
+      return [[id, { rollout: target.rollout, behind, restarted }]];
+    });
     return {
       runner_id: w.id,
+      ...(rollouts.length ? { pin_rollout: Object.fromEntries(rollouts) } : {}),
       ...(refusedReports.length ? { reports_refused: refusedReports.map(({ index }) => index), report_refusals: refusedReports } : {}),
       incarnation: fresh.incarnation,
       lease_timeout_s: fresh.lease_timeout_ms / 1000,
@@ -974,6 +991,9 @@ export class RunnerApi {
     const now = this.c.now();
     this.exec(`DELETE FROM runner_reports WHERE insertion_order IN (
       SELECT rr.insertion_order FROM ${REPORTS_FROM} WHERE (${REPORT_AGE_FROM}) <= ?)`, now - REPORT_HORIZON_MS);
+    this.exec(`UPDATE conditions SET outcome = 'closed', closed_at = ?, closed_how = 'cause-ended'
+      WHERE type = ? AND outcome = 'open'
+      AND EXISTS (SELECT 1 FROM runners WHERE id = CAST(conditions.ref AS INTEGER) AND reaped_at IS NOT NULL)`, now, RUNNER_PIN_STUCK);
     // B-236: driven from the open messages (`messages_by_status`), each runner read by its key —
     // never from the reaped runners, whose rows are kept forever (R-BTN-3).
     this.exec(`UPDATE messages SET status = 'expired' WHERE status IN ('pending','delivered')

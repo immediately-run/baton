@@ -1,5 +1,6 @@
 // Successful replies on the runner wire (§11). Opaque or extensible data still needs
 // validation where it is consumed; these types do not validate JSON.
+import type { PinReply } from './runnerPins';
 import type { RefusalEnvelope } from './refusals';
 import type { Forge } from '../core/forges';
 import type { CodeRepo } from '../core/codeRepos';
@@ -92,6 +93,7 @@ export interface BeatAnswer {
   grant?: { capabilities: string[] };
   /** R-BTN-107: registered forge paths of the declared arenas, null for plain git. */
   home_paths?: Record<string, string | null>;
+  pin_rollout?: Record<string, PinReply>;
   claims?: BeatClaim[]; // Older servers return only `claim`.
   claim?: BeatClaim | null;
   messages: BeatMessage[];

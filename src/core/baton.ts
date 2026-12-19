@@ -270,6 +270,7 @@ export class BatonCore {
       deprecated: this.deprecated, fleetChanged: () => this.blocks.recount(),
       // B-4 (R-BTN-113): the session-host allowlist the heartbeat's link rule reads.
       sessionHosts: () => this.instance.sessionHosts(),
+      conditions: this.conditions,
       // R-BTN-103: what it delivers as a runner courier.
       couriers: (w, granted, entries) => this.notices.declare(w, granted, entries),
       // R-BTN-75 as amended by R3-1254 (B-26): a shadow claim's start is silent, its end an event.

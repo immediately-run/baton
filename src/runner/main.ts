@@ -8,7 +8,9 @@
 // test/unit/runner-main.test.ts; the wiring is exercised end-to-end by S-BTN-41 against the
 // local host.
 import { git, gitBuffer, gitText } from '../defaults/git.mjs';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync, writeSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync, writeSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { rolloutId } from '../shared/runnerPins';
 import { hostname } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { DEFAULT_URL } from '../client/config.mjs';
@@ -42,6 +44,7 @@ export interface RunArgs {
   home: string;
   url: string;
   session: string;
+  rolloutSlot?: string;
   repository: string;
   hostname: string;
   /** B-86: `--capabilities`, which narrows. Null when the flag is absent — the runner then
@@ -87,6 +90,7 @@ export function parseRunArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
   let harness = 'opencode';
   const out: Omit<RunArgs, 'harness'> = {
     home: env.BATON_HOME ?? process.cwd(), url: env.BATON_URL ?? DEFAULT_URL,
+    rolloutSlot: env.BATON_SESSION,
     session: env.BATON_SESSION ?? `run-${Math.random().toString(16).slice(2, 10)}`,
     repository: env.BATON_REPOSITORY ?? 'docs', hostname: env.BATON_HOSTNAME ?? hostname(),
     capabilities: null, beatEvery: 2 * 60_000, testHarness: false, verbose: false, locks: {},
@@ -107,7 +111,7 @@ export function parseRunArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
     else if (a === '--home') out.home = value();
     else if (a === '--config') out.config = value();
     else if (a === '--url') out.url = value();
-    else if (a === '--session') out.session = value();
+    else if (a === '--session') out.session = out.rolloutSlot = value();
     else if (a === '--repository') out.repository = value();
     else if (a === '--hostname') out.hostname = value();
     else if (a === '--course') out.course = value();
@@ -298,15 +302,15 @@ async function pinnedCourses(home: string, a: RunArgs, cli: ReturnType<typeof re
   if (!sha || !ensureSha(home, sha, fetch)) throw new Error(`course commit ${sha || '(unknown)'} is not in the home repository; set --course-commit`);
   const config = await withCourseDefaults(home, settingsAt(home, sha, COURSE_SETTINGS), a.course, false, log, true);
   const courses = selectCourses(declareCourses(home, config, true, sha), a.course, false);
-  const pins = courses.map(({ course }) => {
+  const commits = courses.map(({ course }) => {
     const source = courseSourceAt(home, sha, course);
     if (!source) {
       if (!commit) throw new Error(`course ${course} is local to this home; set --course-commit to a commit in the home repository (or --follow-course-branch for development)`);
-      return `${course} ${sha}`;
+      return sha;
     }
-    return `${course} ${parseSource(source).ref}`;
+    return parseSource(source).ref;
   });
-  return { sha, courses, pins };
+  return { sha, courses, commits, pins: courses.map(({ course }, i) => `${course} ${commits[i]}`) };
 }
 
 /** The courses a runner serves (B-103): every course the home checkout declares, or — when
@@ -923,6 +927,11 @@ async function workRunner(a: RunArgs, io: RunMainIO, startup: NonNullable<Awaite
   // whose digest does not match, or a source not built, refuses to start.
   const executor = await loadExecutor(executorSource, { log: say, wrapper: LEG_WRAPPER, node: process.execPath });
   if (executorSource !== 'builtin') say(`baton: executor ${executor.source}${executor.digest ? ` sha256:${executor.digest}` : ''}${executor.provides.length ? `, provides ${executor.provides.join(', ')}` : ''}`);
+  // Auto-named sessions change on every launch; the receipt belongs to the host's rollout slot.
+  const slot = createHash('sha256').update(JSON.stringify([new URL(a.url).origin, home,
+    a.repository, a.hostname, a.course ?? null, a.rolloutSlot ?? null])).digest('hex');
+  const receipt = join(cacheDir(), `pin-rollout-${slot}`);
+  const restarted = existsSync(receipt) ? readFileSync(receipt, 'utf8') : null;
   runner = new Runner({
     executor,
     api: new BatonApi({ url: a.url, transport, auth }, say),
@@ -951,7 +960,20 @@ async function workRunner(a: RunArgs, io: RunMainIO, startup: NonNullable<Awaite
     ...(a.restartWhenBehind ? { restartReason: () => cliBehind(cliFile, cli) } : {}),
     // B-253 (R-BTN-72): the runner's own statement about its CLI — the start line's subject,
     // carried on every heartbeat as `profile.cli`.
-    profile: cliProfile(cli),
+    profile: {
+      ...cliProfile(cli),
+      runner_pins: {
+        repository: a.repository,
+        executor: executor.digest ? `sha256:${executor.digest}` : executor.source === 'builtin' ? 'builtin' : null,
+        courses: [...new Set(pin?.commits ?? [])],
+        ...(rolloutId(restarted) ? { restarted } : {}),
+      },
+    },
+    rememberPinRestart: (rollout) => {
+      const tmp = `${receipt}-${randomUUID()}.tmp`;
+      writeFileSync(tmp, rollout, { mode: 0o600, flag: 'wx' });
+      renameSync(tmp, receipt);
+    },
     // B-106 (R-BTN-178): one machine's singleton — the lock files this runner was configured
     // with, empty when none.
     ...(Object.keys(a.locks).length ? { locks: a.locks } : {}),

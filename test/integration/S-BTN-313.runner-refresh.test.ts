@@ -15,7 +15,8 @@ import { dropCourse, loadCourse, prepareClone, sourceContext } from '../../src/r
 import { checkDeclaredCourses } from '../../src/core/validate';
 import { courseReader, refreshHome, runMain, servedCourses } from '../../src/runner/main';
 import { Runner } from '../../src/runner/runner';
-import { claimItem, course, cutover, ORIGIN, placed, register, rows, setClock, setRepositoryDefaultBranch, syncCall, syncToken, ticket, TOKENS } from '../helpers';
+import { claimItem, course, cutover, keyCall, ORIGIN, placed, register, rows, setAdminKeys, setClock, setRepositoryDefaultBranch, syncCall, syncToken, ticket, TOKENS } from '../helpers';
+import { makeKey } from '../lib/sshKeys';
 import relay from '../fixtures/courses/relay/course.json';
 
 const settings = '.baton/baton.json';
@@ -616,4 +617,85 @@ describe('S-BTN-313 refresh course versions and request a restart', () => {
       await work;
     }
   }, 40_000);
+});
+
+describe('S-BTN-451 arena runner target', () => {
+  const settingsPath = '/v1/owner/docs/settings';
+  let owner: Awaited<ReturnType<typeof makeKey>>;
+  let cli: string;
+  let requests: string[];
+  let target: { cli: string; course: string; executor: string };
+  beforeEach(async () => {
+    writeFileSync(path(source, 'build'), built);
+    const tip = commit(source);
+    git(home, ['pull', '--ff-only', '-q']);
+    await post(tip, null, 1, ['T-1']);
+    const admin = await makeKey('ssh-ed25519', 'admin');
+    owner = await makeKey('ssh-ed25519', 'docs-owner');
+    await setAdminKeys(admin);
+    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+    cli = join(home, 'baton.mjs');
+    target = { cli: tip, course: tip, executor: 'builtin' };
+    for (const name of ['BATON_PARENT', 'BATON_KEY', 'BATON_KEY_FILE', 'BATON_COURSE_COMMIT', 'BATON_SESSION']) vi.stubEnv(name, undefined);
+    vi.stubEnv('HOME', dir);
+    requests = [];
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  function launch(course = target.course) {
+    vi.stubEnv('BATON_TOKEN', TOKENS['vm-a']);
+    return runMain(['--home', home, '--hostname', 'vm-a', '--repository', 'docs', '--url', ORIGIN,
+      '--course-commit', course, '--beat-every-ms', '100'], {
+      cliFile: cli, log, transport: (request) => {
+        if (request.method === 'POST') requests.push(new URL(request.url).pathname);
+        return hostCall(request);
+      },
+    });
+  }
+  async function whileRunning(check: () => Promise<void>, course?: string) {
+    const handlers = new Set(process.listeners('SIGTERM'));
+    const work = launch(course);
+    try {
+      await Promise.race([work.then((code) => { throw new Error(`unexpected exit ${code}: ${lines.join('\n')}`); }),
+        vi.waitFor(check, { timeout: 10_000 })]);
+    } finally {
+      const drain = process.listeners('SIGTERM').find((handler) => !handlers.has(handler)) as ((s: NodeJS.Signals) => void) | undefined;
+      drain?.('SIGTERM');
+      await work;
+    }
+  }
+
+  it('drains and exits 75 on a course mismatch, then reports only the stuck pin on restart', async () => {
+    expect((await keyCall(owner, settingsPath, { runner_target: target }, 'PUT')).status).toBe(200);
+    expect(await launch(start)).toBe(75);
+    expect(requests).not.toContain('/v1/runner/claim');
+    expect(await rows('SELECT id FROM claims')).toEqual([]);
+    expect((await keyCall(owner, '/v1/repositories/docs/runners')).json.runners[0].rollout).toMatchObject({
+      status: 'draining', target, pins: { cli: target.cli, executor: 'builtin', courses: [start] },
+    });
+    await whileRunning(async () => {
+      const condition = await rows<{ detail_json: string }>("SELECT detail_json FROM conditions WHERE type = 'baton.runner-pin-stuck' AND outcome = 'open'");
+      expect(condition).toHaveLength(1);
+      expect(JSON.parse(condition[0].detail_json).reason).toMatch(/after restart: course$/);
+      expect(requests.filter((r) => r === '/v1/runner/heartbeat').length).toBeGreaterThan(2);
+      expect(requests).not.toContain('/v1/runner/claim');
+      expect(await rows('SELECT id FROM claims')).toEqual([]);
+    }, start);
+  }, 20_000);
+
+  it.each([true, false])('keeps claiming with a matching target or no target (%s)', async (setTarget) => {
+    if (setTarget) expect((await keyCall(owner, settingsPath, { runner_target: target }, 'PUT')).status).toBe(200);
+    await whileRunning(async () => {
+      expect(await rows('SELECT end_reason FROM claims')).toEqual([{ end_reason: 'suspended:built' }]);
+      expect((await keyCall(owner, '/v1/repositories/docs/runners')).json.runners[0].rollout.status).toBe(setTarget ? 'current' : 'no target');
+    });
+  }, 20_000);
+
+  it('refuses a malformed owner setting and a runner credential setting it', async () => {
+    expect((await keyCall(owner, settingsPath, { runner_target: { ...target, executor: 'bad' } }, 'PUT')).status).toBe(400);
+    const response = await hostCall(new Request(ORIGIN + settingsPath, { method: 'PUT',
+      headers: { Authorization: `Bearer ${TOKENS['vm-a']}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ runner_target: target }) }));
+    expect(response.status).toBeGreaterThanOrEqual(400);
+    expect(await rows('SELECT runner_target FROM repositories WHERE id = ?', 'docs')).toEqual([{ runner_target: null }]);
+  });
 });

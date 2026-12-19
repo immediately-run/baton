@@ -317,6 +317,14 @@ describe('plan: one request per command', () => {
     expect(() => plan('owner', ['need', 'met', 'docs', 'B-1', '2', '--'])).toThrow('exact need text');
     expect(() => plan('owner', ['need', 'met', 'docs', 'B-1', '2', '--', '--approve', 'release'])).toThrow('one exact need text');
   });
+  it('S-BTN-451 reads runners and sets or clears the arena target', () => {
+    const cli = 'a'.repeat(40), course = 'b'.repeat(40), executor = `sha256:${'c'.repeat(64)}`;
+    expect(plan('runners', ['docs'])).toEqual({ method: 'GET', path: '/v1/repositories/docs/runners' });
+    expect(plan('owner', ['settings', 'docs', '--runner-target', [cli, executor, course].join(',')])).toEqual({
+      method: 'PUT', path: '/v1/owner/docs/settings', body: { runner_target: { cli, executor, course } },
+    });
+    expect(plan('owner', ['settings', 'docs', '--runner-target', 'none']).body).toEqual({ runner_target: null });
+  });
   it('S-BTN-323: every operator CLI write selects its key route and body', () => {
     const commands = [
       ...['reap', 'fence-clear', 'confirm', 'release'].map((verb, i) => [

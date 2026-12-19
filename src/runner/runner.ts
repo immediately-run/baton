@@ -87,6 +87,7 @@ export interface RunnerOptions {
   refreshHome?: () => boolean;
   /** Return the reason to restart, or null. Called only with no claim or leg in flight. */
   restartReason?: () => string | null;
+  rememberPinRestart?: (rollout: string) => void;
   stateFile: string;
   beatEvery?: number;
   now?: () => number;
@@ -189,6 +190,7 @@ export class Runner {
    *  by no claim, so no beat reports it; the stop paths reach it here. */
   private offlineSlot: ClaimRun | null = null;
   private restartRequested = false;
+  private loggedPinMismatch: string | undefined;
   /** R-BTN-202: why each order waits, once said — idle retries say it again only when it changes. */
   private saidOffline = new Map<string, string>();
 
@@ -402,7 +404,7 @@ export class Runner {
         this.log(`baton: the loop failed (${msg(e)}) — retrying after a beat`);
         // R-BTN-202 (B-248): Baton is unreachable — an order queued on this host runs its leg
         // without a claim, and Baton is asked again after it.
-        if (batonUnreachable(e) && !this.draining && !this.stopped && await this.runOffline(msg(e))) continue;
+        if (batonUnreachable(e) && !this.draining && !this.stopped && !this.pauseForPinRollout() && await this.runOffline(msg(e))) continue;
         await this.idleWait();
       }
     }
@@ -535,7 +537,7 @@ export class Runner {
     // B-229: and what this host's earlier sessions still hold — each start is a new session with
     // a new state file, so the orphan above never sees them.
     await this.sidecar.endEarlierSessions();
-    if (this.stopped || this.draining) return null;
+    if (this.stopped || this.draining || this.pauseForPinRollout()) return null;
     if (this.slots.size === 0 && this.claimsOut === 0 && !this.offlineSlot) {
       if (this.o.refreshHome?.()) await this.refreshCourses();
       // The home fetch may also move the CLI's upstream when they share a checkout.
@@ -587,6 +589,7 @@ export class Runner {
     }
     // Recheck at the dispatch boundary: the host can lower the value during any await above,
     // but an increase is usable only once Baton answers a beat carrying it.
+    if (this.pauseForPinRollout()) return null;
     const limit = this.sidecar.claimLimit;
     if (this.sidecar.takeConcurrencyRaise()) this.fillingRaise = true;
     if (this.slots.size + this.claimsOut >= limit || this.offlineSlot) {
@@ -601,6 +604,24 @@ export class Runner {
     } finally {
       if (filling && (!result || this.slots.size >= limit)) this.fillingRaise = false;
     }
+  }
+
+  private pauseForPinRollout(): boolean {
+    const pin = this.sidecar.pinRollout;
+    if (!pin?.behind.length) {
+      this.loggedPinMismatch = undefined;
+      return false;
+    }
+    const reason = `runner pins differ from the arena target: ${pin.behind.join(', ')}`;
+    if (pin.restarted) {
+      if (this.loggedPinMismatch !== pin.rollout) this.log(`baton: ${reason} after restart; waiting for the host to move the pins or the owner to change the target`);
+      this.loggedPinMismatch = pin.rollout;
+    } else if (!this.slots.size && !this.claimsOut && !this.offlineSlot && !this.sidecar.hasPendingEnds) {
+      this.o.rememberPinRestart?.(pin.rollout);
+      this.restartRequested = true;
+      this.drain(reason);
+    }
+    return true;
   }
 
   private pastRunDeadline(): boolean {
