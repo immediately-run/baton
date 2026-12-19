@@ -6949,3 +6949,10 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-178 (#947) passed its first Opus review (~18:40Z), then its merge leg refused: `npm run test exited 1`, `test/integration/S-BTN-26.runner.test.ts:305` (`expected … to contain 'harness-line-30'`); released `cannot-finish:blocked` at `reviewed`. Locally (node 24.22.2, under load ~8) the three S-BTN-231 masking cases in that file fail 3 of 3 runs on #947 merged with main 15e8a935e, on main 15e8a935e alone, and on c19e3bcb7 (before #953). So the red is not B-178's change. Not known yet: whether it is the host (load, Node version) or main.
 - **Resolution:** no retry: the merge would refuse the same way. For the owner: a ticket for S-BTN-26/S-BTN-231 (or a CI run of main to tell host from code), then `retry` B-178. fieldhouse #131 merged 19:17:09Z (3cafe86c4) and is not pinned on bering yet.
 - **Autonomous handling:** diagnosis only (read-only worktrees, since removed).
+
+## 2026-12-19 20:00 — bering's executor repinned to fieldhouse 3cafe86c4 (#131): two-pass reviews pass
+
+- **Host:** bering
+- **Why it was needed:** two-pass reviews (Opus, then gpt-6.2-sol) died on opencode's startup database lock. Fieldhouse #131 starts the passes 5 s apart, and it merged 19:17:09Z.
+- **Resolution:** new clone `~/factory/fieldhouse-3cafe86` (executor `npm ci --omit=dev`), bundle digest sha256:57de3c4d195bc3c2af77447b416f3ab86ea6d592685e1dcf23b8d25cab76440d (the same method reproduces 56315ac's pinned 90a61b26…). Script `start-runner-c19e3bcb-fh3cafe86-c4-minter-nomap.sh`, in which only the pin line changed. Drained 19:53:13Z and restarted (PID 2031300, session `run-20261219-205316-r1`). First reviews: B-632 and B-633 reached `reviewed` (next merge), and B-634 too (next fix).
+- **Autonomous handling:** the owner's "Yes" in this session, 2026-12-19.
