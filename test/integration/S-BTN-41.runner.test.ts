@@ -1598,6 +1598,28 @@ describe('S-BTN-41 the runner', () => {
       .toEqual(extraNeeds);
   });
 
+  it('B-634: startup eligibility does not call a temporarily unavailable capability missing', async () => {
+    home.commit();
+    const needs = legNeeds(home.dir, readHead(home.dir), 'relay');
+    expect(needs).toEqual(['create-pr']);
+    const lines: string[] = [];
+    let checkPasses = false;
+    const runner = asGranted(makeRunner({
+      capabilities: ['create-pr'], log: (l: string) => lines.push(l), legNeeds: () => needs,
+      capabilityChecks: { passes: () => checkPasses, refresh: async () => {} },
+    }));
+    const seen = recording(runner);
+    await runner.tick();
+    expect(seen.beats.at(-1)).toEqual([]);
+    expect(lines.join('\n')).toContain('baton: declaring create-pr');
+    expect(lines.filter((l) => l.includes('which lacks'))).toEqual([]);
+
+    checkPasses = true;
+    await runner.tick();
+    expect(seen.beats.at(-1)).toEqual(['create-pr']);
+    expect(lines.filter((l) => l.includes('which lacks'))).toEqual([]);
+  });
+
   it('the never-eligible line holds the literal human-operator when the declaration names it (review round 7, finding 1)', async () => {
     // Review round 6, finding 0: `human-operator` is never expanded — `capabilitiesOf` drops it,
     // and no role carries it. So a declaration that names it holds it by that name, exactly as
