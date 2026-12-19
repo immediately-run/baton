@@ -6942,3 +6942,10 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** `E2B_LEG_MODEL_MAP` (from `~/factory/runner.env`) outranked the model the key service resolves, so Opus passes ran gpt-6.2-sol and got `Model unavailable` (entry of 18:00). In two-pass runs, the passes' standalone opencode servers share one database, and one dies with `SQLiteError: database is locked`.
 - **Resolution:** drained 18:21:30Z, restarted 18:22Z with `start-runner-c19e3bcb-fh56315ac-c4-minter-nomap.sh` (the same script plus `unset E2B_LEG_MODEL_MAP`; PID 1811267, session `run-20261219-192206-r1`). `runner.env` is unchanged, so leg-lab keeps its swap. Opened fieldhouse PR #131 (each pass after the first gets its own `XDG_DATA_HOME`, and the archive collects it; full `npm test` green), for the owner to merge and pin.
 - **Autonomous handling:** the owner's "Yes" in this session, 2026-12-19, to both.
+
+## 2026-12-19 20:10 — B-178's merge leg refused: S-BTN-26 fails on main too
+
+- **Host:** bering
+- **Why it was needed:** B-178 (#947) passed its first Opus review (~18:40Z), then its merge leg refused: `npm run test exited 1`, `test/integration/S-BTN-26.runner.test.ts:305` (`expected … to contain 'harness-line-30'`); released `cannot-finish:blocked` at `reviewed`. Locally (node 24.22.2, under load ~8) the three S-BTN-231 masking cases in that file fail 3 of 3 runs on #947 merged with main 15e8a935e, on main 15e8a935e alone, and on c19e3bcb7 (before #953). So the red is not B-178's change. Not known yet: whether it is the host (load, Node version) or main.
+- **Resolution:** no retry: the merge would refuse the same way. For the owner: a ticket for S-BTN-26/S-BTN-231 (or a CI run of main to tell host from code), then `retry` B-178. fieldhouse #131 merged 19:17:09Z (3cafe86c4) and is not pinned on bering yet.
+- **Autonomous handling:** diagnosis only (read-only worktrees, since removed).
