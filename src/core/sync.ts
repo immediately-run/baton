@@ -580,7 +580,7 @@ function refuseCurrentUnderApprovalFloor(core: Pick<BatonCore, 'policies'>, repo
 /** Refreshes can apply placements but cannot change the registry that interprets them. */
 function requireBranchRegistryInForce(core: BoardPostCore, r: string, p: BoardPayload): void {
   if (Object.keys(p.course_sources ?? {}).length && p.capability_types !== undefined &&
-      canonicalJson(arenaCapabilityTypes(core.store, r) ?? {}) !== canonicalJson(p.capability_types)) {
+      canonicalJson(arenaCapabilityTypes(core.store, r)) !== canonicalJson(p.capability_types)) {
     throw new BatonError('conflict', 'arena capability_types differ from those in force — advance the home commit before syncing');
   }
   for (const id of Object.keys(p.course_sources ?? {})) {

@@ -257,8 +257,8 @@ export class Courses {
    *  passes is written whole and its refusal cleared; each whose file fails keeps the row it had
    *  and is recorded under Needs you. A failing course with no row in force refuses the post:
    *  its tickets would have no course. Returns the refused course ids. */
-  apply(repo: string, registry: RegistryEntry[], sha: string, now: number, onRefusals: (refusals: CourseRefusal[]) => void, types?: CapabilityTypes): string[] {
-    const arena = types === undefined ? undefined : parseCapabilityTypes(types);
+  apply(repo: string, registry: RegistryEntry[], sha: string, now: number, onRefusals: (refusals: CourseRefusal[]) => void, types?: CapabilityTypes | null): string[] {
+    const arena = types == null ? undefined : parseCapabilityTypes(types);
     const listed = JSON.stringify(registry.map((e) => e.id));
     this.c.store.exec('DELETE FROM courses WHERE repository_id = ? AND id NOT IN (SELECT value FROM json_each(?))', repo, listed);
     for (const { course_id } of this.rows<{ course_id: string }>('DELETE FROM course_refusals WHERE repository_id = ? AND course_id NOT IN (SELECT value FROM json_each(?)) RETURNING course_id', repo, listed)) {
@@ -362,7 +362,7 @@ export class Courses {
           repo, x.id, e.id, x.digest, JSON.stringify(x.schema), now, sha);
       }
     }
-    if (typesChanged) this.c.store.exec('UPDATE board_head SET capability_types = ? WHERE repository_id = ?', JSON.stringify(types), repo);
+    if (typesChanged) this.c.store.exec('UPDATE board_head SET capability_types = ? WHERE repository_id = ?', types === null ? null : JSON.stringify(types), repo);
     this.recordRefusals(repo, sha, now, refused);
     return refused.map((e) => e.id);
   }

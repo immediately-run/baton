@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { BatonJson } from '../defaults/repo-source';
+import { executorTypesOf } from '../core/executorCaps';
 import { PR_FORGES } from '../core/forges';
 import { graphOf, legCapabilities, type Graph } from '../core/graph';
 import { isForgePath } from '../core/links';
@@ -412,11 +413,13 @@ export function inferenceNeeds(home: string, sha: string, course: string): strin
   try {
     const settings = discoverySettings(home, sha);
     const file = courseFileAt(home, sha, course, settings);
-    // Older accepted snapshots still enforce the course-local executor gate. An explicit
-    // arena map (even an empty one) takes precedence; this fallback is discovery only.
-    const legacy = file as Pick<BatonJson, 'capability_types'> | null;
-    const types = settings && Object.hasOwn(settings, 'capability_types') ? settings.capability_types : legacy?.capability_types;
-    return types?.inference?.from === 'executor' ? needsOf(file).filter(isInferenceNeed) : [];
+    // An explicit arena map (even an empty one) takes precedence. Without one, any course
+    // in the registry can gate inference arena-wide, even when this runner does not serve it.
+    const fromExecutor = (declarations: unknown) => executorTypesOf(declarations).includes('inference');
+    const gated = settings?.capability_types != null ? fromExecutor(settings)
+      : (settings?.courses ?? [{ id: course }]).some(({ id }) =>
+        fromExecutor(id === course ? file : courseFileAt(home, sha, id, settings)));
+    return gated ? needsOf(file).filter(isInferenceNeed) : [];
   } catch { return []; }
 }
 
