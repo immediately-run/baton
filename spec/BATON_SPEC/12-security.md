@@ -302,6 +302,8 @@ which Baton cannot observe and checks nothing of (R-BTN-107):
   `credential:` values its course requires and its grant admits excepted, which the owner chose
   to hand that leg (R-BTN-144) — or the human's, or one that outlives the leg; and no job the forge runs from a ref a leg pushes holds
   the merge credential or any credential that reaches past the claim.
+  No leg can reach a trusted runner's push URL (R-BTN-182); the deployment denies that reach
+  independently of what it removes from the leg's environment.
 - **Every leg starts afresh.** A leg's environment holds nothing of another run's but what the
   runner hands it: its checkout at the claim's commit and its inputs, which may carry an earlier
   run's text (a hand-off, a resume record) as data.
@@ -720,8 +722,9 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
   forge gate that serves only that runner. Both are inside the same trust boundary. No leg's
   environment holds the credential. What a trusted runner claims, runs and re-checks before it acts
   is [proposed](../proposals/security.md) (B-140).
-  - **Gate-backed Git writes.** The runner's host environment or startup flags may provide a push
-    URL per config repository, including local endpoints. The CLI consults the setting only
+  - **Gate-backed Git writes.** `BATON_TRUSTED_PUSH_URL` or the startup flag `--trusted-push-url`
+    provides the runner's host-side push URL per config repository, including local endpoints.
+    The CLI consults the setting only
     when performing a trusted leg routed to the runner by rule `trusted`. Ordinary legs and
     other runner operations do not use it. The CLI never takes this URL from repository content,
     a ticket or a leg. With a URL configured, the trusted runner holds no forge credential of its
