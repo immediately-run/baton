@@ -23,10 +23,19 @@ import { join, relative, resolve, sep } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { CapabilityWithdrawal } from '../core/validate';
+import { isForgeRouteVariable } from '../defaults/forges/connection.mjs';
 import { batonNow } from '../shared/baton.mjs';
 
 export const EXECUTOR_API = 2;
 export const LEG_PROCESS = fileURLToPath(new URL('./legProcess.mjs', import.meta.url));
+
+/** Host-only setting reserved for trusted Git writes (R-BTN-182). */
+export const TRUSTED_PUSH_URL = 'BATON_TRUSTED_PUSH_URL';
+export const isHostForgeVariable = (name: string): boolean => name === TRUSTED_PUSH_URL || isForgeRouteVariable(name);
+
+// For runner-side masking only; these values are not part of the executor wire contract.
+const builtinRoutes = new WeakMap<Handle, Readonly<Record<string, string>>>();
+export const builtinSessionRoutes = (handle: Handle): Readonly<Record<string, string>> | undefined => builtinRoutes.get(handle);
 
 export type PlacementHealth = { ready: false } | { ready: true; freeSlots?: number };
 export type ExecutorActivity = { at: number; name: string };
@@ -231,7 +240,7 @@ function pinnedBuild(dir: string, digest: string): string | undefined {
  *  user — exactly today's `process` mode. A leg can read the runner's state file and use its
  *  ssh-agent: `builtin` binds only cooperating legs (R-BTN-107). `argv[0] === 'node'` runs the
  *  runner's own node. */
-export function builtinExecutor(now: () => number = batonNow): Executor {
+export function builtinExecutor(now: () => number = batonNow, hostEnv: NodeJS.ProcessEnv = process.env): Executor {
   const sessions = new Map<string, { brief: Brief; running: Set<Running>; outputAt: number | null }>();
   return {
     api: 1,
@@ -239,8 +248,13 @@ export function builtinExecutor(now: () => number = batonNow): Executor {
     digest: '',
     provides: [],
     async start({ brief }) {
-      sessions.set(brief.session_id, { brief, running: new Set(), outputAt: null });
-      return { session_id: brief.session_id };
+      // Builtin shares the host's trust boundary; its session uses the host's ordinary route.
+      const routes = Object.fromEntries(Object.entries(hostEnv).filter((entry): entry is [string, string] =>
+        typeof entry[1] === 'string' && isForgeRouteVariable(entry[0])));
+      sessions.set(brief.session_id, { brief: { ...brief, env: { ...brief.env, ...routes } }, running: new Set(), outputAt: null });
+      const handle = { session_id: brief.session_id };
+      builtinRoutes.set(handle, routes);
+      return handle;
     },
     activity(h) {
       const at = sessions.get(h.session_id)?.outputAt;
@@ -250,9 +264,11 @@ export function builtinExecutor(now: () => number = batonNow): Executor {
       const s = sessions.get(h.session_id);
       if (!s) throw new Error(`no session ${h.session_id}`);
       const [cmd, ...args] = argv;
+      const env = { ...s.brief.env, ...o.env };
+      delete env[TRUSTED_PUSH_URL];
       const child = spawn(cmd === 'node' ? process.execPath : cmd, args, {
         cwd: o.cwd, detached: true, stdio: ['pipe', 'pipe', 'pipe'],
-        env: { ...s.brief.env, ...(o.env ?? {}) },
+        env,
       });
       const kill = () => {
         try {
@@ -410,9 +426,9 @@ export function parseSource(source: string): { kind: 'builtin' } | { kind: 'home
 }
 
 /** Load the executor the host chose, or refuse to start (R-BTN-107). */
-export async function loadExecutor(source: string, host: ExecutorHost): Promise<Executor> {
+export async function loadExecutor(source: string, host: ExecutorHost, builtinEnv = process.env): Promise<Executor> {
   const s = parseSource(source);
-  if (s.kind === 'builtin') return builtinExecutor();
+  if (s.kind === 'builtin') return builtinExecutor(undefined, builtinEnv);
   if (s.kind === 'home-signed') throw new Error('--executor home-signed needs owner-signed control inputs (B-127), which are not built: this runner will not start with it');
   if (s.kind === 'home') throw new Error('--executor home is not built yet (B-184): use builtin or a pinned bundle');
   const dir = realpathSync(resolve(s.path));
