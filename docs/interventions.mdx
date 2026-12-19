@@ -6963,3 +6963,10 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-178's merge leg refused on S-BTN-26's S-BTN-231 cases. The masker takes every secret-named variable's value as a secret, and one starting with "0" or "30" masked the test log's final `harness-line-30` as a partial match (entry of 20:10).
 - **Resolution:** the factory supervisor merged baton #975 at 20:43:02Z (6ef1ec179) on the owner's yes in its session: S-BTN-231 now hides secret-named host variables. My own landing job for #975 was stopped before its suite started. `ticket resolve baton:B-178 retry --condition 2091` gave ok.
 - **Autonomous handling:** the owner's "Yes" and "Do 1 and 2" in this session, 2026-12-19.
+
+## 2026-12-19 21:00 — first merge legs after the repin: B-632 retried, B-633 for the owner
+
+- **Host:** bering
+- **Why it was needed:** B-632's merge leg refused on `test/integration/S-BTN-41.runner.test.ts:289`, the log-race assertion that failed under load on 12-17 (S-BTN-449; load here ~12). B-633's (#964) merge agent left the PR open: "Dibber could not allocate an ID for the required follow-up" (a should-fix on the replay test's missing owner-answer fixture). That is the same case as B-587 on 12-15.
+- **Resolution:** B-632 retried (condition 2094) under the standing approval for retries; main has moved since (#975). B-633 (condition 2096) not retried: the owner files the follow-up ticket, then retry, or merges #964 by hand (CI green).
+- **Autonomous handling:** standing approval (retries).
