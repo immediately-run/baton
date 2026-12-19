@@ -1042,11 +1042,13 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
       && (r.reached === 'reviewed' || r.reached === 'adjudicated')).map((r) => r.evidence));
     const pr = home[0];
     const head = pr?.commits?.at(-1)?.sha;
-    const testedMergeGate = combine(!pr ? 'green' : !head || ((pr.headSha ?? pr.headOid) && (pr.headSha ?? pr.headOid) !== head) ? 'open'
+    const testedMergeGate = !pr ? 'green' : !head || ((pr.headSha ?? pr.headOid) && (pr.headSha ?? pr.headOid) !== head) ? 'open'
       : gateOfBranch(pr.commits!, counted.get(pr)!, ctx.defaultHead, preparations.get(pr)!,
-        (m) => mergeRuns.has(m.sha) && (m.tests === 'red' || m.sha === head)));
-    // The green marker is a new PR head. Wait for its live checks, just as the merge stub does.
-    const mergeGate = testedMergeGate === 'green' && pr && siblingCiOf([pr]) !== 'green' ? 'ci' : testedMergeGate;
+        (m) => mergeRuns.has(m.sha) && (m.tests === 'red' || m.sha === head));
+    // The green marker is a new PR head. Its checks can fail or still be registering.
+    const homeCi = testedMergeGate === 'green' && pr ? siblingCiOf([pr]) : 'green';
+    const checkedMergeGate = combine(homeCi === 'red' ? 'red' : testedMergeGate);
+    const mergeGate = checkedMergeGate === 'green' && homeCi === 'running' ? 'ci' : checkedMergeGate;
     const outsideVerdict = position?.station === 'reviewed'
       && ['reviewed-by-hand', 'reconcile'].includes(position.path.findLast((s) => s.leg !== 'run-tests')?.leg ?? '')
       ? verdictsOf(fact).at(-1) : undefined;

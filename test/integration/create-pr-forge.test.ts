@@ -1563,14 +1563,46 @@ it.each([
   expect(await station()).toEqual({ station: 'pr-open', next_leg: 'review' });
 });
 
-it('S-BTN-439: an unverifiable plain-git home cannot bypass the pre-merge gate', async () => {
+it('S-BTN-439: a matching plain-git home branch cannot bypass the pre-merge gate', async () => {
   await setup();
   const main = gitText(remote, 'rev-parse', 'main');
   expect(gitText(home, 'remote', 'get-url', 'origin')).toBe(remote);
   await expect(stub('merge', 'reviewed')).rejects.toMatchObject({
-    stderr: expect.stringContaining('refusing to merge: cannot verify a home PR without a recognised forge'),
+    stderr: expect.stringContaining('refusing to merge: no recorded green pre-merge gate'),
   });
   expect(forge!.merge.attempts).toBe(0);
+  expect(gitText(remote, 'rev-parse', 'main')).toBe(main);
+});
+
+it.each(['sibling-only', 'recorded green home branch'] as const)('S-BTN-214 / S-BTN-439: merges the code PR from a plain-git home (%s)', async (mode) => {
+  await setup();
+  const main = gitText(remote, 'rev-parse', 'main');
+  const codeRemote = join(dir, 'code.git');
+  gitText(dir, 'clone', '-q', '--bare', remote, codeRemote);
+  gitText(home, 'config', '--unset', `url.${remote}.insteadOf`);
+  gitText(home, 'config', `url.${codeRemote}.insteadOf`, `https://github.com/${CODE_REPO}.git`);
+  forge!.merge.land = () => {
+    gitText(codeRemote, 'update-ref', 'refs/heads/main', forge!.pr.head.sha);
+    return forge!.pr.head.sha;
+  };
+  vi.stubEnv('TEST_MERGE_CODE_ONLY', '1');
+  let context = {};
+  const merge = () => stub('merge', 'reviewed', false, undefined, 'main', context);
+  if (mode === 'sibling-only') {
+    gitText(home, 'push', 'origin', '--delete', branch);
+    forge!.checks[0].conclusion = 'failure';
+    await expect(merge()).rejects.toMatchObject({ stderr: expect.stringContaining('their live checks green') });
+    expect(forge!.merge.attempts).toBe(0);
+    forge!.checks[0].conclusion = 'success';
+  } else {
+    const green = await stub('run-tests', 'reviewed');
+    expect(green).toMatchObject({ tests: 'green', marker: gitText(remote, 'rev-parse', branch) });
+    await expect(merge()).rejects.toMatchObject({ stderr: expect.stringContaining('no recorded green pre-merge gate') });
+    context = { previous_attempts: [{ legs: [{ leg: 'run-tests', from: 'reviewed', reached: 'reviewed', evidence: green.marker, outcome: 'finished' }] }] };
+  }
+  expect(await merge()).toMatchObject({ reached: 'merged' });
+  expect(forge!.merge.attempts).toBe(1);
+  expect(forge!.pr.state).toBe('closed');
   expect(gitText(remote, 'rev-parse', 'main')).toBe(main);
 });
 
@@ -1603,13 +1635,17 @@ describe('merge retries and verification against a fake forge', () => {
     markerChecks.push({ conclusion: null });
     await sync();
     expect(next()).toEqual(waiting);
-    markerChecks[0].conclusion = 'failure';
-    await sync();
-    expect(next()).toEqual(waiting);
     markerChecks[0].conclusion = 'success';
     await sync();
     expect(next()).toEqual([{ leg: 'merge', state: 'ready', waiting_on: null }]);
     expect((await run('merge')).outcome).toMatchObject({ end_reason: 'done' });
+  });
+
+  it('S-BTN-439: routes red home CI on the green gate marker to fix', async () => {
+    await approveAndGate([{ conclusion: 'failure' }]);
+    expect(await station()).toEqual({ station: 'reviewed', next_leg: 'fix' });
+    expect((await run('fix')).outcome).toMatchObject({ end_reason: 'suspended:fixed' });
+    expect(forge!.merge.attempts).toBe(0);
   });
   it('S-BTN-439: an exact-head waiver admits first review but cannot authorize a home merge', async () => {
     const f = forge!;
