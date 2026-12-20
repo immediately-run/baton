@@ -660,7 +660,7 @@ describe('S-BTN-383: standard protocol', () => {
     } finally { stderr.mockRestore(); vi.unstubAllEnvs(); }
   });
 
-  it('S-BTN-451: the standard runtime checks fixtures for every standard output it produces', () => {
+  it('S-BTN-452: the standard runtime checks fixtures for every standard output it produces', () => {
     const outputs = {
       'std:review-question@1': 'create-pr/review', 'std:ticket-dependency@1': 'create-pr/implement',
       'std:git.commit@1': 'create-pr/fix', 'std:host-flaky@1': 'create-pr/run-tests',

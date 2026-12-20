@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { expect, it } from 'vitest';
 
-it('S-BTN-451: check:skew warns for an added arena-only need', () => {
+it('S-BTN-452: check:skew warns for an added arena-only need', () => {
   const root = resolve(import.meta.dirname, '..');
   const home = mkdtempSync(join(tmpdir(), 'baton-skew-report-'));
   const git = (...args) => execFileSync('git', ['-C', home, ...args], { encoding: 'utf8' }).trim();

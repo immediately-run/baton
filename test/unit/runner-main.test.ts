@@ -1305,7 +1305,8 @@ describe('a leg\'s output leaves the runner masked (B-170, R-BTN-144 class 7)', 
 
   /** A Runner over a temp home with the state sidecar stubbed out, as the fixtures above hand
    *  it over, running legs through the real builtin executor and wrapper. */
-  const maskRunner = (lines: string[], state: Record<string, unknown>, beatEvery = 60_000): { r: ClaimRun; home: string } => {
+  const maskRunner = (lines: string[], state: Record<string, unknown>, beatEvery = 60_000,
+    maskEnv = ['BATON170_TEST_VENDOR']): { r: ClaimRun; home: string } => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-170-sink-'));
     mkdirSync(join(dir, 'scratch'), { recursive: true });
     const api = {
@@ -1315,7 +1316,7 @@ describe('a leg\'s output leaves the runner masked (B-170, R-BTN-144 class 7)', 
       claim: async () => { throw new BatonRefusal('no-eligible-ticket', undefined, 'none', 400); },
     } as unknown as BatonApi;
     const r = new Runner({ api, home: dir, repository: 'docs', hostname: 'vm-a', harness: 'opencode', session: 'b170-sink',
-      courses: [], stateFile: join(dir, 's.json'), beatEvery, log: (l) => lines.push(l), verbose: true, maskEnv: ['BATON170_TEST_VENDOR'] });
+      courses: [], stateFile: join(dir, 's.json'), beatEvery, log: (l) => lines.push(l), verbose: true, maskEnv });
     (r as unknown as { state: unknown }).state = { get: () => state, set: () => {}, spool: join(dir, 'spool.jsonl') };
     const claim = (r as unknown as { makeRun(path: string): ClaimRun }).makeRun(dir);
     (claim as unknown as { inflight: unknown }).inflight = { claimId: 1, ticket: 'baton:B-x', child: null };
@@ -1323,19 +1324,26 @@ describe('a leg\'s output leaves the runner masked (B-170, R-BTN-144 class 7)', 
   };
   const legOf = (r: ClaimRun) => (r as unknown as { runLeg(course: { scripts: Map<string, string>; scratch?: string }, leg: string, ctx: Record<string, unknown>, scratch: string): Promise<{ kind: string; result?: unknown; error?: string }> });
 
-  it('S-BTN-386: the executor environment omits host routes and the leg log masks rotated file contents', async () => {
+  it('S-BTN-386: builtin omits the trusted push URL, and masks named routes and rotating tokens', async () => {
     const lines: string[] = [];
-    const { r, home } = maskRunner(lines, { runner_id: 1, claim: null });
+    const { r, home } = maskRunner(lines, { runner_id: 1, claim: null }, undefined, ['BATON_GITHUB_API_URL']);
     const file = join(home, 'forge-token');
     const script = join(home, 'rotate.mjs');
     writeFileSync(file, 'reader-initial\n');
     vi.stubEnv('BATON_GITHUB_API_URL', 'https://gate.example/api/v3');
     vi.stubEnv('BATON_GITHUB_TOKEN_FILE', file);
+    vi.stubEnv('BATON_GITHUB_GIT_URL', 'https://git-gate.example');
+    vi.stubEnv('BATON_TRUSTED_PUSH_URL', 'https://trusted-push.example');
     try {
       writeFileSync(script, `import { readFileSync, writeFileSync, renameSync } from 'node:fs';
 export function run() {
-  if ('BATON_GITHUB_API_URL' in process.env || 'BATON_GITHUB_TOKEN_FILE' in process.env) throw new Error('inherited host forge route');
+  if ('BATON_TRUSTED_PUSH_URL' in process.env) throw new Error('inherited trusted push URL');
   const file = ${JSON.stringify(file)};
+  if (process.env.BATON_GITHUB_API_URL !== 'https://gate.example/api/v3' ||
+      process.env.BATON_GITHUB_TOKEN_FILE !== file || process.env.BATON_GITHUB_GIT_URL !== 'https://git-gate.example') {
+    throw new Error('missing builtin forge route');
+  }
+  process.stderr.write('route: ' + process.env.BATON_GITHUB_API_URL + '\\n');
   process.stderr.write('first: ' + readFileSync(file, 'utf8'));
   writeFileSync(file + '.new', 'reader-rotated\\n');
   renameSync(file + '.new', file);
@@ -1345,6 +1353,8 @@ export function run() {
       const out = await legOf(r).runLeg({ scripts: new Map([['implement', script]]) }, 'implement', { leg: 'implement' }, join(home, 'scratch'));
       expect(out).toEqual({ kind: 'ok', result: { done: true } });
       const log = lines.join('\n');
+      expect(log).toContain('route: ***');
+      expect(log).not.toContain('https://gate.example/api/v3');
       expect(log).toContain('first: ***');
       expect(log).toContain('second: ***');
       expect(log).not.toMatch(/reader-(initial|rotated)/);
@@ -2421,7 +2431,7 @@ describe('S-BTN-378 unsupported protocol entries', () => {
       now, log: vi.fn(), executor: { source: 'test' } }, state, null, () => ({ live: [], persisted: state.get().claims ?? [], epoch: 0, pendingRequests: 0 }), () => {});
   }
 
-  it('S-BTN-451: the runner channel and claim reply boundary agree with the wire examples', async () => {
+  it('S-BTN-452: the runner channel and claim reply boundary agree with the wire examples', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-wire-'));
     try {
       const { run } = withRun({ conditions: async () => ({ condition_id: 1 }) } as unknown as BatonApi, dir);
@@ -2448,7 +2458,7 @@ describe('S-BTN-378 unsupported protocol entries', () => {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
-  it('S-BTN-451: the runner checks standard values at the artifact read boundary', async () => {
+  it('S-BTN-452: the runner checks standard values at the artifact read boundary', async () => {
     for (const [id, fixture] of Object.entries(protocolExamples)) {
       if (!id.startsWith('std:') || id === 'std:api-capacity@1' || !unboundedAt(id, stdSchema)) continue;
       const read = (value: unknown) => readArtifact('.', { name: 'fixture', schema: id, value }, stdSchema, { git: [], web: [], buckets: [] });
