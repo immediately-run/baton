@@ -6975,5 +6975,5 @@ session's commands since 00:00 with this log and with GitHub.
 
 - **Host:** bering
 - **Why it was needed:** B-629's merge agent left #968 open because GitHub CI's `test` job (step `npm run test:no-quint`) failed on the approved head e03afc759 (run 50566991977). The log was not served. Its fix round had seen a full local run killed (exit 137) and an S-BTN-449 failure that passed in isolation. The same night, bering's merge gate failed under load on S-BTN-41 (B-634, B-178) and S-BTN-214 (B-645).
-- **Resolution:** `gh run rerun 50566991977 --failed` started attempt 2. The B-629 retry waits for its outcome.
+- **Resolution:** `gh run rerun 50566991977 --failed` started attempt 2. It failed on the same test as attempt 1: `S-BTN-50.owner-state.test.ts` > "refuses an export with the pre-B-568 arena retry format". main (6ef1ec179) is green, so this is B-629's own failure, not load. B-629 was not retried: it needs a fix round, the owner's call.
 - **Autonomous handling:** the owner's "yes" in this session, 2026-12-20.
