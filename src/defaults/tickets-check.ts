@@ -27,7 +27,7 @@ import { ownRepositoryId } from './remote-slug';
 import { joinParts, SPEC_DIR, specParts } from '../../scripts/lib/specParts.mjs';
 import { ruleStatuses } from '../../scripts/spec-ledger.mjs';
 import { filingWarnings, ticketProse } from './tickets-filing';
-import { atOrAbove, filedDate, filingDate, firstCommits, historyEntries, isShallow, missingSections, proposalRuleLinks, proposalRuleNotes, rulesConfig, sectionGaps, sectionHint, sectionsDate, sectionsExempt, sectionsFromId, sectionsSince, staleRules, staleSummary, type RulesConfig, type StaleRule } from './tickets-rules';
+import { atOrAbove, filedDate, filingDate, firstCommits, readRuleHistory, isShallow, missingSections, proposalRuleLinks, proposalRuleNotes, rulesConfig, sectionGaps, sectionHint, sectionsDate, sectionsExempt, sectionsFromId, sectionsSince, staleRules, staleSummary, type RulesConfig, type StaleRule } from './tickets-rules';
 import { parseFrontmatter, ticketsMarkdown, type MarkdownFile, type MarkdownSettings, type TicketsResult } from './tickets-markdown';
 import { checkGitAnswer } from './git-answer';
 
@@ -126,7 +126,7 @@ export interface CheckSettings {
    *  "B-176"}`). Absent, none must. Needs `sections_since`. */
   sections_from_id?: string;
   /** Where the amendments are and the rule ids they name, for the stale-rule report:
-   *  `{history: "spec/BATON_SPEC_HISTORY.md", prefix: "R-BTN"}` unless set. No file, no report. */
+   *  `{history: "spec/BATON_SPEC_HISTORY.md", fragments: "spec/history", prefix: "R-BTN"}` unless set. */
   rules?: Partial<RulesConfig>;
   /** Replace the default owner-only phrases used in outside-need advice (B-589). */
   owner_only_phrases?: string[];
@@ -374,15 +374,21 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
   const since = sectionsSince(check);
   const fromId = sectionsFromId(check);
   const rules = rulesConfig(check);
-  const historyPath = join(root, rules.history);
-  const entries = existsSync(historyPath) ? historyEntries(readFileSync(historyPath, 'utf8')) : [];
+  const notes: string[] = [];
+  const entries = (() => {
+    try {
+      return readRuleHistory(root, rules);
+    } catch (e) {
+      notes.push(`baton tickets check: stale-rule report unavailable (${(e as Error).message}; not a finding)`);
+      return [];
+    }
+  })();
   const shallow = isShallow(root);
   const reportStale = entries.length > 0 && !shallow;
   const firsts = since || reportStale ? firstCommits(root, used.items ?? 'tickets') : new Map();
   const today = opts.today ?? new Date().toISOString().slice(0, 10);
   const stale: NonNullable<TicketsCheckResult['stale']> = [];
   const undetermined: string[] = [];
-  const notes: string[] = [];
   const proposalLinks = proposalRuleLinks(root);
   let filing: { ticket: typeof live[number]; path: string; text: string } | undefined;
   for (const t of live) {
