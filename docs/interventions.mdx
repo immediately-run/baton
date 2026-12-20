@@ -6970,3 +6970,10 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-632's merge leg refused on `test/integration/S-BTN-41.runner.test.ts:289`, the log-race assertion that failed under load on 12-17 (S-BTN-449; load here ~12). B-633's (#964) merge agent left the PR open: "Dibber could not allocate an ID for the required follow-up" (a should-fix on the replay test's missing owner-answer fixture). That is the same case as B-587 on 12-15.
 - **Resolution:** B-632 retried (condition 2094) under the standing approval for retries; main has moved since (#975). B-633 (condition 2096) not retried: the owner files the follow-up ticket, then retry, or merges #964 by hand (CI green).
 - **Autonomous handling:** standing approval (retries).
+
+## 2026-12-20 08:00 — B-629's CI re-run (#968)
+
+- **Host:** bering
+- **Why it was needed:** B-629's merge agent left #968 open because GitHub CI's `test` job (step `npm run test:no-quint`) failed on the approved head e03afc759 (run 50566991977). The log was not served. Its fix round had seen a full local run killed (exit 137) and an S-BTN-449 failure that passed in isolation. The same night, bering's merge gate failed under load on S-BTN-41 (B-634, B-178) and S-BTN-214 (B-645).
+- **Resolution:** `gh run rerun 50566991977 --failed` started attempt 2. The B-629 retry waits for its outcome.
+- **Autonomous handling:** the owner's "yes" in this session, 2026-12-20.
