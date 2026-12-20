@@ -5,22 +5,22 @@ topics: [baton]
 owns: {}
 prs: []
 tags: [roadmap-item]
-title: B-646 — A leg that cannot get a ticket id for its follow-up still merges, and later takes the id through its runner
+title: "B-646 — A leg never files a follow-up ticket: it merges, writes the proposed follow-up on the PR, and a person decides"
 depends_on: []
 project: baton
 repos: [baton]
-description: No Baton credential reaches a leg's sandbox, so a leg's `$BATON_DIBBER new` cannot take an id from the coordinator and every merge with an open should-fix ends blocked (29 leg archives on bering, B-587 and B-633 among them). First a failed filing no longer stops the merge; then the runner takes the id for its own leg.
+description: "A leg has no Baton credential, so its `$BATON_DIBBER new` always fails and a merge with an open should-fix ends blocked (29 leg archives on bering, B-587, B-633 and B-640 among them). A ticket found necessary mid-work is an exception that warrants a person, so legs stop filing: the leg merges, writes the proposed follow-up on its PR, and Baton raises it for a person."
 ---
 
-**Brief:** the owner asked for this ticket on 2026-12-19, after B-633's merge stopped on "Dibber could not allocate an ID for the required follow-up" ("File the ticket").
+**Brief:** the owner asked for this ticket on 2026-12-19, after B-633's merge stopped on "Dibber could not allocate an ID for the required follow-up" ("File the ticket"). Their view, given the same evening in the bering supervisor's session: a ticket's description should fully prescribe what is built, so a new ticket found necessary mid-work is an exception that warrants a person; legs should not file such tickets alone, and giving legs a Baton credential to file them is not the direction. Splitting a ticket that proves too ambitious is the special case, and is not in scope here.
 
 **Spec:** [BATON_SPEC §4.3](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-3) ([R-BTN-199](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-3), the route's principals), [§4.2](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) (the `dibber` a leg runs, `BATON_DIBBER`).
 
 **Depends on:** none.
 
-**Not needed:** B-629 — it versions Dibber at the server's `next`; this ticket changes who calls `next` for a leg, not what `next` checks, and a runner's take passes on the leg's `Dibber-Client` like any other caller's.
+**Not needed:** B-629 — it versions Dibber at the server's `next`; after this ticket no leg calls `next` at all.
 
-**Not needed:** B-630 — it numbers the CLI's coordinator exchange; item 2's channel answers in whatever coordinator protocol the CLI speaks when it lands, and item 1 calls no coordinator at all.
+**Not needed:** B-630 — it numbers the CLI's coordinator exchange; after this ticket no leg uses that exchange.
 
 **Related:** B-587 (the same stop, 2026-12-15), B-289 (removes `--offline`, so a leg cannot fall back to the scan), fieldhouse's E2B executor (`sandbox/e2b/executor/executor.mjs`, `ENV_ALLOW`).
 
@@ -30,35 +30,35 @@ The merge leg's instructions (`.baton/courses/create-pr/legs/merge.md`, *Close t
 
 No Baton key reaches a leg. On bering, the E2B executor passes a sandbox only its `ENV_ALLOW` list (the `BATON_*` leg variables, `TERM`, `CI`, `NO_COLOR`) and a `GH_TOKEN` it sets itself. In B-633's merge leg (run `r_01MA7Y3EGYEMPPNPAXSM6TY9H0`, 2026-12-19) `dibber new` ended with "the coordinator failed to allocate a ticket id; pass --offline to use local allocation" (exit 2). In the same leg the registry answered (`npm view @immediately-run/baton@0.1.8 version`), and none of `BATON_URL`, `BATON_HOME`, `BATON_KEY`, `BATON_KEY_FILE` or `BATON_TOKEN` was set. The agent then left #964 open, and the ticket was held for the owner.
 
-The same message is in 29 leg archives on bering since 2026-12-10, mostly merge legs (B-313, B-318, B-365, B-380 … B-584, B-587, B-633) and a few fix and implement legs (B-267, B-295, B-574). No ticket on baton main since 2026-12-10 was filed by a leg. A merge the owner's review let through with only should-fix findings open waits on a filing that cannot happen. The only way on is a person's merge.
+The same message is in 29 leg archives on bering since 2026-12-10, mostly merge legs (B-313, B-318, B-365, B-380 … B-584, B-587, B-633) and a few fix and implement legs (B-267, B-295, B-574). B-640's merge (#973) stopped the same way later that evening. No ticket on baton main since 2026-12-10 was filed by a leg. A merge the owner's review let through with only should-fix findings open waits on a filing that cannot happen. The only way on is a person's merge.
 
-A leg should not hold a Baton key: a leg runs agent-written code in a sandbox (`docs/security-model.mdx`, reach 3). The runner that claimed the leg does hold one, granted on the arena, which R-BTN-199's route already accepts.
+A leg should not hold a Baton key: a leg runs agent-written code in a sandbox (`docs/security-model.mdx`, reach 3). And it should not file the ticket even with one: whether a follow-up is warranted, and what it prescribes, is a person's call.
 
 ### What to build
 
-1. **A failed filing no longer stops the merge.** In `merge.md`, *Close the ticket*: if `$BATON_DIBBER new` fails, the leg still merges when every other merge condition holds. It writes the follow-up it could not file, as one comment on the ticket's PR (the body the ticket would have had: this ticket, each finding's link, its one-line mechanism), and prints `follow-up not filed: <comment URL>` before its answer line. `fix.md`'s *Filing follow-ups* gets the same rule, with the comment on the fix's PR. The leg never uses `--offline` (B-289).
-2. **The runner takes the id for its own leg.** A leg's `dibber new` gets its id from the runner that claimed the leg, not from Baton directly. The runner takes it under its own credential with R-BTN-199's route, `for` naming the leg's ticket, and hands back the id alone. The channel is the runner's to its own leg run only (as a key socket is), answers for the claim's arena and the `ticket-<prefix>` kind only, and allows at most 4 takes per leg run. No Baton credential enters the sandbox. An executor without the channel behaves as item 1 says.
-3. **Spec.** In §4.3's R-BTN-199, name the runner's take on behalf of its own leg among the route's uses, with its bounds. In §4.2, say what a leg's `$BATON_DIBBER` reaches for an id.
-4. **Instructions bundles.** The leg instructions change in item 1 reaches runners through the bundle refresh the owner lands (`fix.md`, *Do not*). Do not regenerate `.baton/courses/**` in this ticket's PR.
+1. **Legs never file tickets.** In `merge.md`, *Close the ticket*, and in `fix.md` and `implement.md`, *Filing follow-ups*, replace "file them as one new ticket with `$BATON_DIBBER new`" with: write the proposed follow-up as **one** comment on the ticket's PR, as the ticket would read (this ticket, each open should-fix finding's link and its one-line mechanism, `depends_on` empty), and print `follow-up proposed: <comment URL>` before the answer line. Nits are not proposed. With no open should-fix finding, propose nothing. The merge conditions are unchanged: a should-fix finding never blocked a merge, and a proposal never does. A leg never runs `dibber new` and never uses `--offline` (B-289).
+2. **Baton raises the proposal for a person.** The stub reads the `follow-up proposed:` line from the leg's output, as it reads the answer line, and the end it reports carries the comment URL. Baton raises `baton.follow-up-proposed`, a `notify` condition on the ticket, so Needs you lists it. Its `detail` holds the comment URL alone (§12.3). A person files the ticket from it, or declines it, and either closes the condition through the existing resolve route.
+3. **Spec.** In §4.2, where a leg's `BATON_DIBBER` is described, say that no leg files a ticket: a leg proposes a follow-up on its PR, and a person files it. Name `baton.follow-up-proposed` in §7.3's way.
+4. **Instructions bundles.** The leg instructions change reaches runners through the bundle refresh the owner lands (`fix.md`, *Do not*). Do not regenerate `.baton/courses/**` in this ticket's PR.
 
-Not in scope: a delegated key in the sandbox (R-BTN-199 already accepts one, but it puts a credential where agent code runs), and Dibber's error message, which hides the coordinator's reason.
+Not in scope: splitting a ticket that proves too ambitious (the owner's special case, still a person's judgement today), any Baton credential or id-taking channel for legs, and Dibber's error message.
 
 ### Trust
 
-Item 1 changes only what a leg does after a filing fails. The merge conditions are unchanged, and a should-fix finding never blocked a merge. The comment carries the same text the ticket would have, on a PR the leg already writes to. Item 2 gives a leg the use of one capability, taking an id from a sequence, and never the key behind it. A compromised leg can burn at most 4 numbers of its arena's ticket sequence per run, and each take is a `sequence` event naming the runner and the ticket.
+The change takes a write away from legs: no leg files a ticket, so a compromised leg cannot add work to the board. The proposal is a comment on a PR the leg already writes to, and the condition carries only its URL. Nothing gains authority: filing stays with people, who hold Baton keys.
 
 ### Invariants
 
-- No Baton credential, key file or bearer is ever passed into a leg's sandbox.
-- A leg never allocates an id by scanning git (`--offline`).
-- A merge's conditions do not depend on whether its follow-up was filed.
+- No leg runs `dibber new` or takes an id from Baton, and no Baton credential is ever passed into a leg's sandbox.
+- A merge's conditions do not depend on whether a follow-up was proposed or filed.
+- A proposed follow-up is never lost silently: it stands as a condition until a person files or declines it.
 
 ### Exit criteria
 
-- [ ] A scenario, its number from `baton tickets next scenario`: a merge leg with one open should-fix finding whose `$BATON_DIBBER new` fails. The PR merges, the PR has the follow-up comment, and the leg's last output before the answer names it.
-- [ ] A scenario: the same leg on a runner that serves the id channel. The follow-up ticket is filed under an id Baton issued, and its `sequence` event names the runner and this ticket.
-- [ ] A scenario: a fifth take in one leg run is refused, and a take for another arena or kind is refused.
-- [ ] A test that the sandbox's environment holds no variable whose value is the runner's Baton key.
+- [ ] A scenario, its number from `baton tickets next scenario`: a merge leg with one open should-fix finding. The PR merges, the PR carries the proposal comment, the leg's last output before the answer names it, and `baton.follow-up-proposed` stands on the ticket with the comment URL.
+- [ ] The same scenario: a person resolving the condition closes it, and nothing is filed by Baton or the leg.
+- [ ] A merge leg with no open should-fix finding proposes nothing and raises nothing.
+- [ ] No shipped leg instructions name `$BATON_DIBBER new` (a check over `.baton/courses/**/*.md`).
 - [ ] `npm test` is green, and `npm run check:wiki` compiles the ticket and the amended spec.
 
 ## Status
