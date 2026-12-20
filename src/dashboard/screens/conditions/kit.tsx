@@ -47,6 +47,7 @@ const CORE_KINDS: [type: string, kind: Kind][] = [
   ['baton.course-refused', { name: 'Course file refused', glyph: '■', tone: 'bad' }],
   ['baton.course-changed', { name: 'Course changed under a queued leg', glyph: '▲', tone: 'warn' }],
   ['baton.capability-missing', { name: 'Capability missing', glyph: '▲', tone: 'warn' }],
+  ['baton.dibber', { name: 'Dibber compatibility notice', glyph: '▲', tone: 'warn' }],
   ['baton.queue-over', { name: 'Queue over its limit', glyph: '▲', tone: 'warn' }],
   ['baton.unconfirmed', { name: 'Completion not confirmed', glyph: '▲', tone: 'warn' }],
   ['baton.queue-health', { name: 'Queued legs waiting 15 minutes or more', glyph: '▲', tone: 'warn' }],
