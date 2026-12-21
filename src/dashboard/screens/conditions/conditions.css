@@ -42,8 +42,12 @@
   text-align: center;
 }
 
-.needs-main {
+.needs-row > .needs-main {
   flex: 1 1 280px;
+}
+
+.needs-main,
+.retry-summary {
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -225,7 +229,7 @@
   .needs-kind {
     flex: 1 1 100%;
   }
-  .needs-main {
+  .needs-row > .needs-main {
     flex: 1 1 100%;
   }
   /* The controls sit under the row. */

@@ -169,6 +169,14 @@
 
 /* ── the board ── */
 
+.bd-ready .status.tone-warn {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.bd-ready .status.tone-warn .status-glyph {
+  flex-shrink: 0;
+}
 
 .bd-wait {
   display: inline-block;

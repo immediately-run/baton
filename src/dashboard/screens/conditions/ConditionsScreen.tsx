@@ -113,7 +113,7 @@ function RetryDecisions({ repository, decisions }: { repository: string; decisio
   const [result, setResult] = useState<{ dry_run?: boolean; tickets?: typeof decisions } | null>(null);
   if (!decisions.length && !result) return null;
   return (
-    <div className="needs-main">
+    <div className="retry-summary">
       {decisions.length > 0 ? <>
         <p><strong>{decisions.length} open retry decisions</strong> — Retry lets the leg run again. Park leaves the ticket on hold.</p>
         <Controls view="repository/conditions" target={{ repository, decision: 'baton.retries' }} allowed={['owner.resolve-all']}
