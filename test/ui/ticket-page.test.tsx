@@ -73,6 +73,19 @@ function serve(ticket: TicketShow, role: 'administrator' | 'owner' = 'administra
 const section = (name: string) => screen.getByRole('region', { name }) as HTMLElement;
 const controlNames = () => [...document.querySelectorAll('.tp-controls button, .tp-controls summary')].map((b) => b.textContent);
 
+it.each([
+  ['intake', 'Automatic offers paused'],
+  ['max-claims', 'Waiting for a free slot'],
+  ['missing-capability', 'Claim gate: Runners lack a required capability'],
+  [HOSTILE, 'No eligible offer; reason unavailable'],
+])('S-BTN-454: ticket detail explains %s and links to the queued leg', async (failed_rule, label) => {
+  serve(show({ state: 'ready', claim: null, eligible_runners: [], failed_rule }));
+  renderApp('/repositories/docs/tickets/T-1');
+  const link = await screen.findByRole('link', { name: label });
+  expect(link.getAttribute('href')).toBe('/repositories/docs/queue-health?ticket=docs%3AT-1&leg=leg-b');
+  expect(link.title).toBe(failed_rule);
+});
+
 describe('the ticket page’s sections (B-210)', () => {
   it('S-BTN-43: links the ticket that must finish before any leg can start', async () => {
     serve(show({ waits_for: ['docs:T-4'] }));
