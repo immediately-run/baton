@@ -1,7 +1,7 @@
 ---
 title: "S-BTN-454 Ranked course map layout"
 description: "Lay out stations, forward legs, checks and rework without treating a leg as a station."
-section: "§6.2"
+section: "§6"
 order: 557
 ---
 The course map ranks stations from the entry and marks terminal stations. A forward leg has
