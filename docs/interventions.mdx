@@ -4304,3 +4304,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why:** Following B-660's prerequisites back from B-579 showed B-574 blocked by its child B-590 despite [#830](https://github.com/immediately-run/baton/pull/830) merging at `5ba05246f`. B-590 requires B-574 to finish before it starts.
 - **Resolution:** Reproduced the two directions with `ticketsMarkdown`. With clearance for [#981](https://github.com/immediately-run/baton/pull/981) (`81d096288`), waited for B-610 and B-654 to finish draft tests and checked for merge legs. Landed at 13:00:10 UTC (`d635c483a`). [Sync](https://github.com/immediately-run/baton/actions/runs/50806084902) succeeded. B-574 was ready for `reconcile`; B-590 still waited for it. B-660 still needs the intervening course work. No course position or status was edited.
 - **Autonomous handling:** B-41 covers the migration away from implicit child blocks. No ticket yet for detecting mixed circular waits across every source of gates. [Review #985](https://github.com/immediately-run/baton/pull/985) reproduces the failure and describes the checks.
+
+## 2026-12-21 20:40 UTC — Runner storage merged during a factory retest
+
+- **Host:** bering and vltava2.
+- **Tickets:** B-650.
+- **Why:** The owner requested a hand merge after repeated testing. A factory run reported a 401 in S-BTN-334. On the exact tested tree, two processes sharing one CPU reproduced a timeout followed by a reset of the next test's administrator registration. The factory log retained only the tail, so the original timeout remains inferred.
+- **Resolution:** Reran GitHub CI after its 40-minute limit; the rerun passed. [Checked the four review fixes](https://github.com/immediately-run/baton/pull/986#issuecomment-7925071515) and ran all 16 S-BTN-453 tests, typecheck and static checks against the combined tree. Merged [#986](https://github.com/immediately-run/baton/pull/986) as `eef1915ea` between draft tests and merge legs. Vltava2 still held claim 2759 for the non-draft retest at sync.
+- **Autonomous handling:** Isolate the randomized property from the other cases so a timeout cannot reset their fixture. Retain the first failure alongside the output tail. No ticket yet.
