@@ -33,6 +33,12 @@ _(2026-12-15, from [B-38](B-38.mdx)'s split on the owner's ruling:)_ `--next` al
 
 ### Exit criteria
 
+- [ ] Cover a stale position like [B-23](B-23.mdx) after [#380](https://github.com/immediately-run/baton/pull/380)
+  rewrote the ticket. The recorded pair is `fixed` → `implement`, waiting on `course-changed`;
+  the snapshot implies `filed`. Verify that a stall retry leaves the pair unchanged.
+  An authorized `adopt --at filed --next implement` records both positions, clears the
+  obsolete wait and leaves the normal prerequisite checks in force. Exercise this with
+  a fixture; the production repair is a separate decision.
 - [ ] A scenario: a leg finished outside the runner is brought into Baton by one owner command; during an active claim the command releases and fences it first; a granted runner's key is refused.
 - [ ] The proposal's text is in the owning section, with `npm run spec:index`; `npm test` and `npm run typecheck` green.
 
