@@ -13,16 +13,17 @@ import { hostname } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { DEFAULT_URL } from '../client/config.mjs';
 import { checkDeclaredCourses, GIT_SHA } from '../core/validate';
-import { BatonApi, envAuth } from './api';
+import { BatonApi, envAuth, withoutRunnerCredentials } from './api';
+import { RUNNER_CREDENTIAL_NAMES, takeRunnerCredentials } from './credentials.mjs';
 import { HARNESS_ADAPTERS, harnessActivityPaths, selectHarness, type HarnessAdapter } from './harness';
-import { advanceHome, courseOf, courseSourceAt, ensureSha, holdHome, inferenceNeeds, legNeeds, readAt, readHead } from './home';
+import { advanceHome, courseOf, courseSourceAt, ensureSha, FETCH_TIMEOUT_MS, holdHome, inferenceNeeds, legNeeds, readAt, readHead } from './home';
 import { parseSource } from '../defaults/course-source';
 import { remoteSlug } from '../defaults/remote-slug';
 import { cliBehind, cliPinLines, cliProfile, readCliPin } from './cliPin';
 import { Runner, stampLine, withTimestamps, type RunnerOptions } from './runner';
 import { LEG_PROCESS as LEG_WRAPPER, loadExecutor } from './executor';
 import { HARD_STOP_MS } from './lifecycle';
-import { readMaskEnv, runnerConfigPath, underBatonDirectory } from './mask';
+import { readMaskEnv, runnerConfigPath, secretValues, underBatonDirectory } from './mask';
 import { coursePath } from '../defaults/course-tree';
 import { resolveSource } from '../defaults/sync';
 import { cliSelf, rejectRetiredCourseFields } from '../defaults/repo-source';
@@ -639,13 +640,7 @@ export function queueCommand(argv: string[]): number {
   return queueMain(argv, cacheDir(), runnerHome);
 }
 
-/** R-BTN-34's bounded fetch: one `git fetch origin main` in the home checkout, its failure
- * logged and swallowed — `ensureSha` re-checks and releases `stale-board` when the commit is
- * still missing, which is exactly the bound. */
-/** The fetch's bound: well under the lease's own (§6.3's 4-minute margin), so a stalled fetch
- * can never cost the lease it was fetching for. */
-export const FETCH_TIMEOUT_MS = 20_000;
-
+/** Fetch the branch for reading the home's own declaration or other objects, not for verifying a claim. */
 export function fetchMain(home: string, log: (l: string) => void = () => {}, branch = 'main'): boolean {
   try {
     git(home, ['fetch', 'origin', `refs/heads/${branch}`], { stdio: 'ignore', timeoutMs: FETCH_TIMEOUT_MS });
@@ -724,7 +719,18 @@ export const syncLogStamped = (verbose: boolean, l: string): void => syncLog(ver
  * permanent listener. One slot: the previous hook comes off before the next goes on. */
 let exitHookFn: ((code: number | undefined) => void) | null = null;
 
-export async function runMain(argv: string[], io: { log?: (l: string) => void; fetch?: (home: string) => void; transport?: (req: Request) => Promise<Response>; env?: NodeJS.ProcessEnv; harnesses?: readonly HarnessAdapter[]; cliFile?: string } = {}): Promise<number> {
+type RunMainIO = {
+  log?: (l: string) => void;
+  fetch?: (home: string) => void;
+  transport?: (req: Request) => Promise<Response>;
+  env?: NodeJS.ProcessEnv;
+  harnesses?: readonly HarnessAdapter[];
+  cliFile?: string;
+  /** The CLI already removed these before loading the runner bundle. */
+  credentials?: NodeJS.ProcessEnv;
+};
+
+export async function runMain(argv: string[], io: RunMainIO = {}): Promise<number> {
   // §6.13: a leg session never claims — the runner that started it does. A nested `baton run`
   // is exactly that session trying, so it is refused before anything else. BATON_PARENT is the
   // runner's name for it.
@@ -740,12 +746,31 @@ export async function runMain(argv: string[], io: { log?: (l: string) => void; f
     return 0;
   }
   const a = parseRunArgs(argv, process.env, io.harnesses);
+  // Direct callers have no CLI bootstrap; capture before their first child too.
+  const credentials = io.credentials ?? takeRunnerCredentials();
+  let startup: Awaited<ReturnType<typeof prepareRunner>> | undefined;
+  try {
+    startup = await prepareRunner(argv, a, io, credentials);
+  } finally {
+    // Preserve direct callers' ability to retry a refused startup. The CLI owns its capture.
+    if (!startup && io.credentials === undefined) {
+      for (const name of RUNNER_CREDENTIAL_NAMES) {
+        const value = credentials[name];
+        if (value !== undefined) process.env[name] = value;
+      }
+    }
+  }
+  if (!startup) return 1;
+  return workRunner(a, io, startup);
+}
+
+async function prepareRunner(argv: string[], a: RunArgs, io: RunMainIO, credentials: NodeJS.ProcessEnv) {
   // B-121: `--home`/`BATON_HOME` may name a home of ~/.config/baton/homes.json rather than a
   // checkout path — a name resolves to its checkout, refused naming the home when the home has
   // none. A path (a value with `/` or naming an existing directory) keeps R-BTN-131's meaning.
   const home = runnerHome(a.home);
   const configPath = a.config ?? runnerConfigPath();
-  const hostConfig = hostRunnerConfig(configPath, home, io.env ?? process.env, !!a.config);
+  const hostConfig = hostRunnerConfig(configPath, home, withoutRunnerCredentials(io.env ?? process.env), !!a.config);
   const { checks } = hostConfig;
   const executorSource = runnerExecutorSource(a, hostConfig);
   if (checks) {
@@ -761,7 +786,7 @@ export async function runMain(argv: string[], io: { log?: (l: string) => void; f
   const named = namedAgentCommand(home);
   if (named === 'echo' && !a.testHarness) {
     process.stderr.write(`baton: .baton/baton.json names agent_command "echo" — a no-op agent: every leg takes its exit 0 and returns its position, so the claim "succeeds" while nothing happens. Run \`baton repo init --agent opencode\` (or --agent claude-code, or --agent-command <cmd>), or pass --test-harness for the test stub\n`);
-    return 1;
+    return null;
   }
   // B-83: `--harness` drives — the home's settings name no agent_command, so the legs run the
   // harness the flag names (the snapshot's settings stay authoritative when they name one: the
@@ -781,13 +806,21 @@ export async function runMain(argv: string[], io: { log?: (l: string) => void; f
   const cliFile = io.cliFile ?? fileURLToPath(import.meta.url);
   const cli = readCliPin(cliFile);
   for (const line of cliPinLines(cli)) say(line);
-  const auth = envAuth(process.env, (material) => {
+  const auth = envAuth(credentials, (material) => {
     const file = join(cacheDir(), 'key');
     const text = `${material.replace(/\r\n/g, '\n').trim()}\n`;
     if (!existsSync(file) || readFileSync(file, 'utf8') !== text) writeFileSync(file, text, { mode: 0o600 });
     chmodSync(file, 0o600);
     return file;
   });
+  const keyFileValues = () => {
+    if (!credentials.BATON_KEY_FILE) return [];
+    try {
+      const text = readFileSync(credentials.BATON_KEY_FILE, 'utf8');
+      return secretValues({ FILE_KEY: text, TRIMMED_KEY: text.trim() });
+    } catch { return []; } // A failed read must not discard the literals already known.
+  };
+  const startupSecrets = [...secretValues({ ...credentials, BATON_KEY_FILE: undefined, TRIMMED_KEY: credentials.BATON_KEY?.trim() }), ...keyFileValues()];
   // Every course the home declares, or the one `--course` narrows to (B-103): refused at startup,
   // loudly, when the flag names one the home does not declare — not per claim.
   const pin = a.followCourseBranch ? null : await pinnedCourses(home, a, cli, () => (io.fetch ?? ((home) => fetchMain(home, say)))(home), say);
@@ -824,6 +857,13 @@ export async function runMain(argv: string[], io: { log?: (l: string) => void; f
   // One runner per home checkout: its legs run in the working tree (R-BTN-131). Node's default
   // SIGINT/SIGTERM exit skips \`finally\`, so the lock is released on those signals too.
   const release = holdHome(home);
+  return { home, checks, executorSource, log, say, agentCommand, adapter, runtimeAdapter, paths,
+    cliFile, cli, auth, keyFileValues, startupSecrets, pin, readCourses, courses, maskEnv, release };
+}
+
+async function workRunner(a: RunArgs, io: RunMainIO, startup: NonNullable<Awaited<ReturnType<typeof prepareRunner>>>): Promise<number> {
+  const { home, checks, executorSource, log, say, agentCommand, adapter, runtimeAdapter, paths,
+    cliFile, cli, auth, keyFileValues, startupSecrets, pin, readCourses, courses, maskEnv, release } = startup;
   let runner: Runner | null = null;
   let draining = false;
   let exitCode = 0;
@@ -928,6 +968,7 @@ export async function runMain(argv: string[], io: { log?: (l: string) => void; f
     ...(agentCommand ? { agentCommand } : {}),
     ...(a.testHarness ? { testHarness: true } : {}),
     ...(maskEnv ? { maskEnv } : {}),
+    credentialSecrets: () => [...startupSecrets, ...keyFileValues()],
     ...(a.concurrency !== 1 ? { concurrency: a.concurrency } : {}),
     ...(a.bounds ? { bounds: a.bounds } : {}),
   });

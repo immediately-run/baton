@@ -39,7 +39,7 @@ async function inferenceRunner(name: string) {
   return runner;
 }
 
-it('S-BTN-439 retains the old course when no live, granted executor provides the new need', async () => {
+it('S-BTN-452 retains the old course when no live, granted executor provides the new need', async () => {
   const expired = await inferenceRunner('expired');
   expect((await expired.beat({ executor: { provides: [need] } })).status).toBe(200);
   await setClock(T0 + 86_400_000);
@@ -56,7 +56,7 @@ it('S-BTN-439 retains the old course when no live, granted executor provides the
   expect(await recommended(declares.id)).toContain('docs:T-1');
 });
 
-it('S-BTN-439 applies the change when a live executor provides the granted capability', async () => {
+it('S-BTN-452 applies the change when a live executor provides the granted capability', async () => {
   await grantedRunner(owner, 'docs', 'old', ['agent-venue']);
   const ready = await inferenceRunner('ready');
   expect((await ready.beat({ executor: { provides: [need] } })).status).toBe(200);
@@ -66,13 +66,13 @@ it('S-BTN-439 applies the change when a live executor provides the granted capab
   expect(await notices()).toEqual([]);
 });
 
-it('S-BTN-439 applies the change with no live runner', async () => {
+it('S-BTN-452 applies the change with no live runner', async () => {
   expect(await post()).toMatchObject({ status: 200 });
   expect(await held()).toMatchObject({ version: 4, refused: null });
   expect(await notices()).toEqual([]);
 });
 
-it('S-BTN-439 applies only the exact refused revision with a signed owner command', async () => {
+it('S-BTN-452 applies only the exact refused revision with a signed owner command', async () => {
   const runner = await grantedRunner(owner, 'docs', 'old', ['agent-venue']);
   expect(await post()).toMatchObject({ status: 200, courses_refused: ['roadmap-pr'] });
   const { path, body } = plan('owner', ['course', 'apply', 'docs', 'roadmap-pr', '4', git.head!]);

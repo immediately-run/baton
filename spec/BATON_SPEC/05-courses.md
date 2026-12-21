@@ -555,7 +555,7 @@ Designs for this section that are not built are on the proposal page
     R-BTN-116) — is checked the same way when its attestation is accepted.
   - A leg whose work is only a side effect arrives at a station with no `entry`, or with one
     `std:effect@1` requirement.
-- **R-BTN-110 (standard output formats are a shared library, not core).** `status: partly B-356 B-484 B-487 B-521` Baton ships beside its
+- **R-BTN-110 (standard output formats are a shared library, not core).** `status: partly B-356 B-487 B-521` Baton ships beside its
   CLI a library of `std:` schemas, each with a view (R-BTN-112); to core a `std:` id is a string
   with a digest.
 
@@ -569,7 +569,7 @@ Designs for this section that are not built are on the proposal page
   | `std:object@1` | `{uri, digest, media_type, size}` |
   | `std:url@1` | `{url}`, under R-BTN-92's link rule |
   | `std:effect@1` | `{kind, ref?, at}` |
-  | `std:roster@1` | `{host, source, members: [<forge user id>]}`, the repository's roster (R-BTN-66; not built, B-484) |
+  | `std:roster@1` | `{host, source, members: [<forge user id>]}`, the arena's roster (R-BTN-66); IDs are decimal strings, never logins |
   | `std:notified@1` | `{entry, told: [<person>], unreachable: [<person>]}`, delivery results with no channel or address (R-BTN-209; not built, B-487) |
   | `std:decision@1` | `{id, leg, option, reached, ref?, answered_by?, commit?}`, a person's answer (R-BTN-116) |
   | `std:head-question@1` | `{question, heads}`: a person's question with a bounded list of named commit heads for a scoped option (R-BTN-116) |
@@ -652,9 +652,17 @@ Designs for this section that are not built are on the proposal page
     `renamed_from` naming a name the file still uses; a leg's `renamed_from` naming a station or
     a station's naming a leg; and a file that has no leg an owner's required bar names, under
     that name or as a `renamed_from`, until an owner changes or drops the bar.
-- **R-BTN-121 (capability types are declared in the course file).** `status: partly B-354` A capability is
+- **R-BTN-121 (capability types are declared by the arena or the course file).** `status: partly B-354 B-642` A capability is
   `<type>:<value>`, compared as a string, or the built-in bare `human-operator`.
-  - **The course declares its types and roles:**
+  - **The arena may declare its types** once, as `capability_types` in `.baton/baton.json`
+    (R-BTN-51), a control input (R-BTN-184), in the shape below. A course file may still declare
+    a type, but only as the arena declares it: where the arena declares types, a course declaring
+    a type the arena lacks or defines differently is refused, naming the type. A declaration a
+    sync posts, once accepted, stays in force until a later sync posts another: a sync whose
+    `.baton/baton.json` no longer declares `capability_types` posts none, its courses are checked
+    against their own declarations, and the declaration in force still decides which types come
+    from the executor (clearing it: not built, B-642).
+  - **The course declares its roles, and its types where the arena declares none:**
 
     ```json
     "capability_types": {
@@ -669,10 +677,10 @@ Designs for this section that are not built are on the proposal page
     8192 (not built, B-354). A type declared `"from": "executor"` stands for what a runner's executor does: a capability of
     it counts for a runner only when its heartbeat's `executor.provides` names it (R-BTN-107),
     never from what the runner or its grant declares, though the grant still has to admit it
-    (R-BTN-58). The rule holds for the type throughout an arena any of whose courses declares
-    it so. A role expands to its list once; roles do
+    (R-BTN-58). The rule holds for the type throughout an arena that declares it so, or, while
+    the arena declares no types, any of whose courses does. A role expands to its list once; roles do
     not nest. Baton accepts the file only if every capability a leg lists, after expansion, is
-    of a declared type with a matching value, or is built-in. A role naming `human-operator` or
+    of a declared type with a matching value — the arena's, where it declares types — or is built-in. A role naming `human-operator` or
     another role holds the file (R-BTN-157); so does a role named a vocabulary name — a
     capability, `human-operator` or `none`. A course may not declare a type named `runner` or
     `human-operator`.
@@ -690,7 +698,8 @@ Designs for this section that are not built are on the proposal page
     nothing of it is posted or stored with the ticket. For the proposed `credential:<NAME>` environment scoping,
     see R-BTN-144.
   - A course's types and roles are served with its course file and shown on the **Courses**
-    view, which lists every type two courses define differently.
+    view, which lists every type two courses define differently; the arena's types are served
+    beside the courses (§14).
   - **Capability regression at sync.** For a continuing runner leg (including one renamed),
     Baton compares its capability requirements before and after the change against the arena's
     live course-declaring runners and their effective grants and holdings. If the old leg had a
@@ -700,7 +709,7 @@ Designs for this section that are not built are on the proposal page
     occupied seats. A version floor alone is not a capability regression. The arena owner can
     sign `baton owner course apply REPO COURSE VERSION SHA` for the current refused revision:
     Baton applies it if it still passes validation and closes the refusal. The claim gates do not
-    change (S-BTN-439).
+    change (S-BTN-452).
   - **The runner declares what it has** when it starts. A capability it declares with a lock
     file is one that a single runner on the machine may use at a time: the runner declares it
     only while it holds the file's exclusive lock, and takes the lock before it claims, or
@@ -854,8 +863,17 @@ Designs for this section that are not built are on the proposal page
       alone posts, and its answer is the run's one answer. A pass that fails, or leaves no
       list, fails the run and no merge runs. The idle watch and the ceiling cover every pass.
       Which model a pass uses is the executor's, by its ordinal (R-BTN-107).
+  - **`create-pr`'s test gate** (B-427). Run `run-tests` before the first review and before
+    merge, after approval or the owner's `merge` answer. Red queues `fix` without spending a
+    review round. After `fix`, queue the next review with its usual CI wait. The merge stub
+    refuses a home PR without a recorded green pre-merge gate on its live head and default
+    branch; a push seen after its empty evidence marker invalidates the gate. The stub
+    fast-forwards the exact tested default tip to a merge commit with the recorded tree and
+    the recorded PR tip as its second parent. A moved default tip refuses the write. The
+    write does not lease the PR branch. A test waiver applies only before the first review.
+    Other repositories use their own CI. A merge outside Baton is not gated by Baton.
   - **The test gate's bound is the leg's, or the host's when larger** (B-464). A standard leg's
-    `npm run <test_script>`, its merge preflight and its `npm ci` are bounded at 1,800 s, the
+    `npm run <test_script>` and its `npm ci` are bounded at 1,800 s, the
     leg's own bound. The runner host's operator may raise it, never lower it, with
     `BATON_RUN_TESTS_TIMEOUT_S` (whole seconds) in the environment the leg inherits, as with
     `BATON_AGENT_WRAPPER`; an arena cannot set it. A value below the leg's bound, past

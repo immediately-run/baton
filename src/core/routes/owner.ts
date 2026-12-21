@@ -3,6 +3,7 @@ import { validate } from '../../shared/schema.mjs';
 import { hasGrant } from '../grants';
 import type { BatonCore } from '../baton';
 import { BatonError, json, readJson } from '../http';
+import { PERSON_NEED } from '../conditions';
 import { SESSION_COOKIE } from '../admin';
 import { matchAction } from '../actions';
 import { authorize } from '../reads/kit';
@@ -16,8 +17,10 @@ import { admitsSession } from '../actions';
 import { mintLegJoin } from '../legJoin';
 import { authenticated, verifySigned, type PersonPrincipal } from './principal';
 import { forgeSecrets } from '../forgeSecrets';
+import { RunnerCredentialCutover } from '../runnerCredentialCutover';
+import { checkConfirm, API_KEY_FINGERPRINT } from '../validate';
 
-type OwnerCore = Pick<BatonCore, 'registry' | 'admin' | 'adminKeys' | 'store' | 'now' | 'policies' | 'claims' | 'humanBreakGlass' | 'questions' | 'blocks' | 'requestSync' | 'ownerState' | 'config' | 'sql' | 'courses' | 'stations' | 'queues'>;
+type OwnerCore = Pick<BatonCore, 'registry' | 'admin' | 'adminKeys' | 'store' | 'now' | 'policies' | 'claims' | 'humanBreakGlass' | 'questions' | 'blocks' | 'conditions' | 'requestSync' | 'ownerState' | 'config' | 'sql' | 'courses' | 'stations' | 'queues'>;
 
 export function admitsBreakGlass(method: string, pathname: string): boolean {
   return (method === 'PUT' && /^\/v1\/owner\/[^/]+\/policy$/.test(pathname))
@@ -63,6 +66,9 @@ export async function ownerRoute(core: OwnerCore, req: Request, url: URL, princi
       logEvent(core.store, at, 'admin', actor, { act: 'course-refusal-applied', course, version, sha }, null, null, repo);
       return { ok: true, course, version, sha };
     }));
+  }
+  if (m === 'GET' && rest === 'runner-credential-cutover') {
+    return json(new RunnerCredentialCutover(core.store, () => core.now(), core.conditions).inventory(repo));
   }
   if (m === 'GET' && rest === 'doctor') {
     const posted = core.sql<{ last_posted_at: number | null }>('SELECT last_posted_at FROM board_head WHERE repository_id = ?', repo)[0]?.last_posted_at;
@@ -113,6 +119,20 @@ export async function ownerRoute(core: OwnerCore, req: Request, url: URL, princi
   if (m === 'POST' && rest === 'grants') return json(await core.admin.grant(actor, repo, await body(), 'owner'));
   const rg = /^grants\/([^/]+)\/revoke$/.exec(rest);
   if (m === 'POST' && rg) return json(await core.admin.revokeGrant(actor, repo, seg(rg[1]), await optionalBody()));
+  const review = /^grants\/([^/]+)\/confirm-migration$/.exec(rest);
+  if (m === 'POST' && review) {
+    const successor = seg(review[1]);
+    if (!API_KEY_FINGERPRINT.test(successor)) throw new BatonError('invalid-params', 'an API-key fingerprint is required');
+    checkConfirm(await body());
+    const authorize = await core.admin.memberAuthorizer(repo, fp);
+    return json(core.store.transaction(() => {
+      authorize();
+      if (!hasGrant(core.store, successor, repo) || !new RunnerCredentialCutover(core.store, () => core.now(), core.conditions).review(actor, repo, successor)) {
+        throw new BatonError('not-found', 'no migrated grant on this arena');
+      }
+      return { ok: true };
+    }));
+  }
   if (m === 'POST' && rest === 'owners') return json(await core.admin.owners(actor, repo, await body()));
   const syncKey = /^sync-keys\/([^/]+)\/revoke$/.exec(rest);
   if (m === 'POST' && (rest === 'sync-keys' || syncKey)) {
@@ -180,7 +200,9 @@ export async function ownerRoute(core: OwnerCore, req: Request, url: URL, princi
     return json(core.store.transaction(() => {
       const { writer, why } = core.admin.decisionAuthority(repo, fp, principal);
       if (why !== null) throw new BatonError('forbidden', why);
-      return core.blocks.markNeedMet(ticket, index, text, `${writer}:${fp}`);
+      const result = core.blocks.markNeedMet(ticket, index, text, `${writer}:${fp}`);
+      core.conditions.closeCore(repo, PERSON_NEED, String(index), ticket);
+      return result;
     }));
   }
   if (m === 'POST' && resolve) {

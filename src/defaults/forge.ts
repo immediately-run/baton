@@ -6,9 +6,9 @@ import type { OpenPr } from './forges/types';
 export { forgeApi, protectedRefusal, tokenOf } from './forges';
 export { hostOf, NAMED_FORGES, type PrForge };
 
-export function requestForge(named: string | undefined, originUrl: string | null): PrForge | null {
+export function requestForge(named: string | undefined, originUrl: string | null, env?: NodeJS.ProcessEnv): PrForge | null {
   if (named != null) return isForge(named) && hasPrs(named) ? named : null;
-  return originUrl && inferForge(hostOf(originUrl)) === DEFAULT_FORGE ? DEFAULT_FORGE : null;
+  return originUrl && inferForge(hostOf(originUrl, env)) === DEFAULT_FORGE ? DEFAULT_FORGE : null;
 }
 
 export async function openRequestPr(pr: OpenPr & { forge: PrForge; host: string; repo: string }, env: NodeJS.ProcessEnv, fetchImpl: typeof fetch = fetch): Promise<string> {

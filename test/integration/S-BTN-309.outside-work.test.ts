@@ -131,16 +131,13 @@ it('B-437: keeps the owner wait through PR closure and journal turnover, then ca
   expect(await rows('SELECT 1 FROM ticket_decisions WHERE ticket_id = ?', 'docs:B-166')).toEqual([]);
 
   const fixId = fix.json.claim_id;
-  // The new fix and gate are newer than the churn; the original question stays evicted.
+  // The fix is newer than the churn. An answered owner question can return to review without a push.
   await setClock(later + 1000);
   expect(await advance('vm-a', runner.secret, fixId, { leg: 'fix' })).toMatchObject({ status: 200 });
-  // The chosen option leaves the branch unchanged; the completed fix still requires a new test gate.
-  expect(await advance('vm-a', runner.secret, fixId, { reached: 'fixed', leg: 'run-tests', evidence: sha(1) })).toMatchObject({ status: 200 });
   expect(await endClaim('vm-a', runner.secret, fixId, { reached: 'fixed', end_reason: 'suspended:fixed', next: 'review',
-    ended_at_sha: sha(2), finished_self_loop: true })).toMatchObject({ status: 200 });
-  commits.push({ sha: sha(2), at: 40, parent: sha(1), empty: true, message: `tests\n\nBaton-Tests: green\nBaton-Tested: ${sha(1)}\nBaton-Claim: ${fix.json.nonce}` });
+    ended_at_sha: sha(1) })).toMatchObject({ status: 200 });
   expect(await withCore((core) => core.claims.syncRecord('docs').station_questions)).toBeUndefined();
-  expect(await sync(evidenceFound(fixId, sha(2), 'B-166'))).toMatchObject({ station: 'fixed', next: [{ leg: 'review', state: 'ready' }] });
+  expect(await sync(evidenceFound(fixId, sha(1), 'B-166'))).toMatchObject({ station: 'fixed', next: [{ leg: 'review', state: 'ready' }] });
 });
 
 const startDependencyCheck = async (graph = CREATE_PR_COURSE as object, outputName = 'implement-dependency') => {
@@ -321,17 +318,7 @@ it.each(['fix', 'review', 'park', 'clean merge', 'push', 'red', 'sibling', 'red 
     expect(placed.station).toBe('fixed');
     if (['red', 'push', 'sibling', 'red sibling', 'owner question'].includes(mode)) {
       expect(placed.decisions).toBeUndefined();
-      expect(placed.next_leg).toBe(mode === 'red' || mode === 'red sibling' ? 'fix' : 'run-tests');
-      if (mode !== 'owner question') return;
-      const retest = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:B-166' });
-      expect(retest.json.legs).toEqual(['run-tests']);
-      expect(await advance('vm-a', runner.secret, retest.json.claim_id, { leg: 'run-tests' })).toMatchObject({ status: 200 });
-      expect(await endClaim('vm-a', runner.secret, retest.json.claim_id, { reached: 'fixed', end_reason: 'suspended:fixed', next: 'review',
-        ended_at_sha: sha(4), finished_self_loop: true })).toMatchObject({ status: 200 });
-      commits.push({ sha: sha(4), at: 50, parent: head, empty: true, message: `tests\n\nBaton-Tests: green\nBaton-Tested: ${head}\nBaton-Claim: ${retest.json.nonce}` });
-      const after = await sync(evidenceFound(retest.json.claim_id, sha(4), 'B-166'));
-      expect(after.next_leg).toBe('review');
-      expect(after.decisions).toBeUndefined();
+      expect(placed.next_leg).toBe(mode === 'red sibling' ? 'fix' : 'review');
       return;
     }
     expect(placed.next).toEqual([]);
@@ -358,24 +345,19 @@ it.each(['fix', 'review', 'park', 'clean merge', 'push', 'red', 'sibling', 'red 
     expect(await withCore((core) => core.claims.syncRecord('docs').answers.slice(0, 2000).map((a) => a.ticket))).toEqual(Array(2000).fill('B-167'));
     const answered = await sync();
     expect(answered.decisions).toBeUndefined();
-    expect(answered.next_leg).toBe(mode === 'review' ? 'run-tests' : mode === 'fix' ? 'fix' : null);
+    expect(answered.next_leg).toBe(mode === 'review' ? 'review' : mode === 'fix' ? 'fix' : null);
     if (mode === 'park') {
       expect(await rows('SELECT hold_reason FROM ticket_overrides WHERE ticket_id = ?', 'docs:B-166')).toEqual([{ hold_reason: 'parked' }]);
       expect(await notices()).toEqual([]);
       return;
     }
     const next = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:B-166' });
-    expect(next.json.legs, JSON.stringify(next.json)).toEqual([mode === 'review' ? 'run-tests' : 'fix']);
+    expect(next.json.legs, JSON.stringify(next.json)).toEqual([mode === 'review' ? 'review' : 'fix']);
     if (mode === 'fix') {
       expect(noPushFixAnswer(next.json.decision_answers, next.json.previous_attempts)).toEqual({ decision: decision.id, option: 'fix', answered_by: 'owner' });
       expect(await advance('vm-a', runner.secret, next.json.claim_id, { leg: 'fix' })).toMatchObject({ status: 200 });
       expect(await endClaim('vm-a', runner.secret, next.json.claim_id, { reached: 'fixed', end_reason: 'suspended:fixed', next: null, ended_at_sha: head, finished_self_loop: true, outputs })).toMatchObject({ status: 200 });
       expect((await sync(evidenceFound(next.json.claim_id, head, 'B-166'))).decisions?.[0]?.id).toBe('fix-question-2');
-    } else {
-      expect(await advance('vm-a', runner.secret, next.json.claim_id, { leg: 'run-tests' })).toMatchObject({ status: 200 });
-      expect(await endClaim('vm-a', runner.secret, next.json.claim_id, { reached: 'fixed', end_reason: 'suspended:fixed', next: 'review', ended_at_sha: sha(4), finished_self_loop: true })).toMatchObject({ status: 200 });
-      commits.push({ sha: sha(4), at: 50, parent: head, empty: true, message: `tests\n\nBaton-Tests: green\nBaton-Tested: ${head}\nBaton-Claim: ${next.json.nonce}` });
-      expect((await sync(evidenceFound(next.json.claim_id, sha(4), 'B-166'))).next_leg).toBe('review');
     }
   });
 
@@ -434,7 +416,7 @@ it.each(['pr-open', 'reviewed'])('records a hand merge from %s without a test ga
   const opened = classify([pr(1, { head: 'work/B-166', state: 'open', author: 'person' })]);
   expect(await git.post({ attestations: opened })).toMatchObject({ status: 200 });
   if (station === 'reviewed') {
-    const verdict = { type: 'std:arrival@1', ticket: 'B-166', ref: 'https://github.com/org/repo/pull/1#pullrequestreview-2', value: { leg: 'reviewed-by-hand', reached: 'reviewed', next: 'merge' } };
+    const verdict = { type: 'std:arrival@1', ticket: 'B-166', ref: 'https://github.com/org/repo/pull/1#pullrequestreview-2', value: { leg: 'reviewed-by-hand', reached: 'reviewed', next: 'run-tests' } };
     expect(await git.post({ attestations: [verdict] })).toMatchObject({ status: 200 });
   }
   expect(await placement()).toMatchObject([{ station }]);
@@ -479,7 +461,7 @@ it('does not take a hand verdict superseded by a runner on the same head', () =>
   const review = { author: 'reviewer', state: 'APPROVED' as const, headSha: head, submittedAt: 200, url: `${pr(1).url}#pullrequestreview-2` };
   const fact = pr(1, { head: 'work/B-166', headSha: head, state: 'open', author: 'author', pushedAt: 120,
     headPush: { at: 120, actor: 'author', changesWork: true }, reviews: [review] });
-  expect(classify([fact], { station: 'pr-open' }).map((a) => a.value)).toMatchObject([{ leg: 'reviewed-by-hand', next: 'merge' }]);
+  expect(classify([fact], { station: 'pr-open' }).map((a) => a.value)).toMatchObject([{ leg: 'reviewed-by-hand', next: 'run-tests' }]);
   fact.reviews.push({ ...review, author: 'runner', state: 'CHANGES_REQUESTED', submittedAt: 210, url: `${pr(1).url}#pullrequestreview-3` });
   expect(classify([fact], { station: 'pr-open' })).toEqual([]);
 });
@@ -499,7 +481,7 @@ it('keeps a partial merge as evidence without suppressing the current-head verdi
 
 it.each(['verdict', 'continuation'])('applies a hand push even when the newer verdict has an exhausted %s', async (exhausted) => {
   const graph = structuredClone(CREATE_PR_COURSE);
-  if (exhausted === 'continuation') graph.legs.merge.max_runs = 1;
+  if (exhausted === 'continuation') graph.legs['run-tests'].max_runs = 1;
   const git = await setup(graph);
   const open = pr(1, { head: 'work/B-166', state: 'open', author: 'author' });
   expect(await git.post({ attestations: classify([open]) })).toMatchObject({ status: 200 });
@@ -507,14 +489,15 @@ it.each(['verdict', 'continuation'])('applies a hand push even when the newer ve
   for (let i = 1; i <= count; i++) {
     const ref = `${open.url}#pullrequestreview-${i}`;
     expect(await git.refresh({ attestations: [{ type: 'std:arrival@1', ticket: 'B-166', ref,
-      value: { leg: 'reviewed-by-hand', reached: 'reviewed', next: 'merge' } }] })).toMatchObject({ status: 200 });
+      value: { leg: 'reviewed-by-hand', reached: 'reviewed', next: 'run-tests' } }] })).toMatchObject({ status: 200 });
   }
   if (exhausted === 'continuation') {
     const runner = await register('vm-a', { ...INFERS, protocol: currentProtocol, courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
     const claim = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:B-166' });
     expect(claim, JSON.stringify(claim.json)).toMatchObject({ status: 200 });
     const id = claim.json.claim_id;
-    expect(await advance('vm-a', runner.secret, id, { leg: 'merge' })).toMatchObject({ status: 200 });
+    // B-427: approval's continuation is the pre-merge gate; a red one spends its only run.
+    expect(await advance('vm-a', runner.secret, id, { leg: 'run-tests' })).toMatchObject({ status: 200 });
     expect(await endClaim('vm-a', runner.secret, id, { reached: 'reviewed', end_reason: 'suspended:reviewed', next: 'fix',
       ended_at_sha: sha(2), finished_self_loop: true })).toMatchObject({ status: 200 });
     expect(await git.refresh(evidenceFound(id, sha(2), 'B-166'))).toMatchObject({ status: 200 });
@@ -531,10 +514,10 @@ it.each(['verdict', 'continuation'])('applies a hand push even when the newer ve
   expect(await git.refresh({ attestations })).toMatchObject({ status: 200 });
   if (exhausted === 'verdict') {
     expect(await placement()).toEqual([{ station: 'fixed', next_leg: 'reconcile' }]);
-    expect(await withCore((core) => core.outsideWork.displaced('docs:B-166'))).toEqual({ station: 'fixed', leg: 'run-tests' });
+    expect(await withCore((core) => core.outsideWork.displaced('docs:B-166'))).toEqual({ station: 'fixed', leg: 'review' });
     expect(await withCore((core) => core.outsideWork.evidence('docs:B-166'))).toContainEqual({ ref: approval, kind: 'fact' });
   } else {
-    expect(await placement()).toEqual([{ station: 'fixed', next_leg: 'run-tests' }]);
+    expect(await placement()).toEqual([{ station: 'fixed', next_leg: 'review' }]);
     expect(await rows("SELECT 1 FROM ticket_history WHERE ticket_id = ? AND kind = 'arrival-unapplied' AND json_extract(detail_json, '$.ref') = ?", 'docs:B-166', approval)).toHaveLength(1);
   }
 });
@@ -601,23 +584,21 @@ it.each(['closed', 'closed after approval', 'rounds spent'] as const)('queues co
   expect(await placement()).toEqual([{ station: 'requested', next_leg: 'conclude' }]);
 });
 
-it.each([false, true])('waits at recorded fixed when the gate passed but the review budget is spent (B-419, cross-repository replacement: %s)', async (replacement) => {
+it.each([false, true])('waits at recorded fixed when the review budget is spent (B-419, cross-repository replacement: %s)', async (replacement) => {
   const graph = { ...CREATE_PR_COURSE, legs: { ...CREATE_PR_COURSE.legs, review: { ...CREATE_PR_COURSE.legs.review, max_runs: 1 } } };
   const git = await setup(graph);
   const runner = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
-  const { json: { claim_id: id, nonce } } = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:B-166' });
+  const { json: { claim_id: id } } = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:B-166' });
   const url = `https://github.com/org/${replacement ? 'old' : 'repo'}/pull/1#issuecomment-1`;
   expect((await advance('vm-a', runner.secret, id, { leg: 'implement' })).status).toBe(200);
   expect((await advance('vm-a', runner.secret, id, { reached: 'pr-open', leg: 'review' })).status).toBe(200);
   expect((await advance('vm-a', runner.secret, id, { reached: 'reviewed', leg: 'fix', evidence: url })).status).toBe(200);
-  expect((await advance('vm-a', runner.secret, id, { reached: 'fixed', leg: 'run-tests', evidence: sha(2) })).status).toBe(200);
   expect((await endClaim('vm-a', runner.secret, id, { reached: 'fixed', end_reason: 'suspended:fixed', next: 'review',
-    ended_at_sha: sha(3), finished_self_loop: true })).status).toBe(200);
+    ended_at_sha: sha(2) })).status).toBe(200);
   const facts = [pr(1, { state: 'open', head: 'work/B-166', checks: ['success'],
     reviews: replacement ? [] : [{ author: 'runner', state: 'CHANGES_REQUESTED', submittedAt: 20, url }], commits: [
       { sha: sha(1), at: 10, parent: null, empty: false, message: 'implementation' },
       { sha: sha(2), at: 30, parent: sha(1), empty: false, message: 'fix' },
-      { sha: sha(3), at: 40, parent: sha(2), empty: true, message: `tests\n\nBaton-Tests: green\nBaton-Tested: ${sha(2)}\nBaton-Claim: ${nonce}` },
     ] })];
   if (replacement) {
     facts[0].number = 2;
@@ -855,7 +836,7 @@ it('stores a new fact ref as evidence when the fact leg has no runs left', async
   const git = await setup(graph);
   expect(await git.post({ attestations: classify([pr(1, { head: 'work/B-166', state: 'open', author: 'person' })]) })).toMatchObject({ status: 200 });
   const review = (n: number) => ({ type: 'std:arrival@1', ticket: 'B-166', ref: `https://github.com/org/repo/pull/1#pullrequestreview-${n}`,
-    value: { leg: 'reviewed-by-hand', reached: 'reviewed', next: 'merge' } });
+    value: { leg: 'reviewed-by-hand', reached: 'reviewed', next: 'run-tests' } });
   expect(await git.post({ attestations: [review(2), review(3)] })).toMatchObject({ status: 200 });
   expect(await placement()).toEqual([{ station: 'reviewed', next_leg: 'reconcile' }]);
   expect(await withCore((core) => core.outsideWork.evidence('docs:B-166'))).toEqual([{ ref: review(3).ref, kind: 'fact' }]);
@@ -866,6 +847,7 @@ function reconciliationCliFixture() {
   vi.stubEnv('GITHUB_TOKEN', undefined);
   vi.stubEnv('BATON_GITHUB_API_URL', undefined);
   vi.stubEnv('BATON_GITHUB_TOKEN_FILE', undefined);
+  vi.stubEnv('BATON_GITHUB_GIT_URL', undefined);
   return () => { vi.unstubAllEnvs(); };
 }
 

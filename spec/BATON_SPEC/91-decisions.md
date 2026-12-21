@@ -45,6 +45,7 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 
 **Baton and courses**
 
+- Chose to run the test gate before first review and before merge, not after every fix (R-BTN-131; [B-427's revision of B-110](../BATON_SPEC_HISTORY.md)).
 - Chose a minimal core that acts only on its own vocabulary, with course logic in each arena's config repository, over core interpreting courses (R-BTN-50).
 - Chose Baton as an advisor that gates only correctness and the owner's explicit say, over a gatekeeper of capacity (R-BTN-45, R-BTN-178).
 - Chose that Baton runs no repository code and runners rank, over hooks sandboxed in Baton or hosted (R-BTN-98).
@@ -62,7 +63,7 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose entry requirements on stations over requirements on legs (R-BTN-109).
 - Chose a shared `std:` schema library over formats defined in core (R-BTN-110).
 - Chose declarative views Baton renders over course-shipped rendering code (R-BTN-112).
-- Chose capability types declared in each course file, checked by the runner, over a vocabulary in core (R-BTN-121).
+- Chose capability types declared once by the arena in `.baton/baton.json`, a course file declaring one only as the arena does or, while the arena declares none, alone, checked by the runner, over a vocabulary in core (R-BTN-121).
 - Chose replaceable per-arena ticket sources, with default sources in the CLI, over a ticket format in core (R-BTN-74).
 - Chose a course pinned to a source commit reachable from its default branch, `sync.mjs` trusted as a pinned action is; the CLI ships no course (R-BTN-134).
 - Chose a read-only worktree per commit, installed from the course directory or `.baton/` and cached by lockfile digest, over bundling, the config repository's working tree or loaders (R-BTN-133).

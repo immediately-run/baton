@@ -7,6 +7,13 @@ export async function observeMarkdownNeeds(result: TicketsResult): Promise<Ticke
   return result;
 }
 
+/** Use the same registry reader, without turning a runtime need into a source declaration. */
+export async function observeLegReleases(pending: readonly string[], read = fetch): Promise<string[]> {
+  const needs = pending.map((text) => ({ kind: 'release' as const, text, met: false }));
+  await observeReleaseNeeds(needs, read);
+  return needs.filter((n) => n.met).map((n) => n.text);
+}
+
 /** Registry reads use fixed anonymous hosts. Baton itself observes registered releases. */
 async function available(text: string, read: typeof fetch): Promise<boolean> {
   const spec = releaseSpec(text);

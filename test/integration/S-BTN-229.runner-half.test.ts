@@ -70,6 +70,7 @@ let releaseBeat: (() => void) | undefined;
 function writeHome(): string {
   homeDir = join(dir, 'home');
   const home = new GitRepo('baton-229-home-', { dir: homeDir });
+  home.git('remote', 'add', 'origin', home.dir);
   home.write('.baton/courses/relay/course.json', `${JSON.stringify(relay, null, 2)}\n`);
   home.write('.baton/baton.json', `${JSON.stringify({ course: 'relay', skills_version: 3 }, null, 2)}\n`);
   home.write('.baton/courses/relay/legs/check.mjs', checkLeg(log, gates));

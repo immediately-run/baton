@@ -5,6 +5,7 @@
 // CLI reads them) — extended with the ticket's list row and what its page draws. The rows are
 // src/core/tickets.ts's; this module is the query, the page and the caller's `allowed`.
 import { BatonError } from '../http';
+import { MISSING_NEXT, NO_LEG_QUEUED } from '../conditions';
 import { qualify, repositoryOf, TICKET_ID } from '../validate';
 import type { PostedDependency } from '../ticketRequirement';
 import { sessionCaller, ACTIONS } from '../actions';
@@ -13,6 +14,19 @@ import { cursorOf, pageOf, queryOf, PAGE_DEFAULT, type ReadCall, type ReadCtx, t
 
 /** `?q=` is matched, never interpreted: a bounded substring of an id or a title. */
 const Q_MAX = 200;
+
+/** Enrich only the returned rows, not every stranded ticket on the board. */
+function withRestarts(cx: ReadCtx, rows: TicketRow[]): TicketRow[] {
+  const missing = rows.filter((r) => r.state === 'suspended' && r.detail.reason === NO_LEG_QUEUED);
+  if (!missing.length) return rows;
+  const open = new Set(cx.sql<{ ticket_id: string }>(`SELECT ticket_id FROM conditions
+    WHERE type = ? AND outcome = 'open' AND ticket_id IN (SELECT value FROM json_each(?))`,
+  MISSING_NEXT, JSON.stringify(missing.map((r) => r.ticket_id))).map((r) => r.ticket_id));
+  for (const row of missing) if (open.has(row.ticket_id)) {
+    row.detail.restarts = cx.core.conditions.missingNextChoices(row.ticket_id)?.restarts ?? null;
+  }
+  return rows;
+}
 
 /** `GET …/tickets`' answer. */
 export type TicketsAnswer = {
@@ -63,7 +77,7 @@ function ticketsAnswer(cx: ReadCtx, call: ReadCall): TicketsAnswer {
   const window = matched.slice(from, from + PAGE_DEFAULT + 1).map((r, i) => ({ r, n: from + i + 1 }));
   const p = pageOf(cx, call, window, (last) => ({ id: last.r.ticket_id, n: last.n }));
   return {
-    tickets: withEligible(cx, p.items.map((x) => x.r)),
+    tickets: withRestarts(cx, withEligible(cx, p.items.map((x) => x.r))),
     ...(p.next_cursor ? { next_cursor: p.next_cursor } : {}),
     counts: countStates(all),
     matched: matched.length,
@@ -103,8 +117,10 @@ function ticketAnswer(cx: ReadCtx, call: ReadCall) {
   const deps = cx.sql<{ depends_at: string }>('SELECT depends_at FROM tickets WHERE id = ?', id)[0];
   const waits = (JSON.parse(deps?.depends_at ?? '[]') as PostedDependency[])
     .filter((d) => !d.leg && 'done' in d && d.done).map((d) => d.ticket);
+  const needs = cx.core.blocks.outsideNeeds(id);
   return {
     ...shown,
+    ...(needs.length ? { outside_needs: needs } : {}),
     ...(waits.length ? { waits_for: waits } : {}),
     implied_station: station?.implied_station ?? null,
     ...(row ? {

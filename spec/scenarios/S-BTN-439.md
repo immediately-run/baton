@@ -1,9 +1,10 @@
 ---
-title: "S-BTN-439 a course update would strand a runner leg"
-description: "Sync keeps the old course when a previously claimable leg loses its last eligible runner because of a capability change. An arena owner can apply the refused revision anyway."
+title: "S-BTN-439 first-review and pre-merge gates"
+description: "implement queues run-tests before review."
 section: "§5"
-order: 100
+order: 405
 ---
-A sync adds an executor-provided need to an existing runner leg. An alive runner could take the old leg, but no alive runner both provides the new need and is granted it. The course stays in force at its old version; the refusal names the leg and missing capability and raises an urgent condition. With a matching live runner, or with no live runner at all, sync applies the course. A signed owner command naming the refused revision applies it, closes the refusal and the condition, and does not waive the leg's claim requirements.
+`implement` queues `run-tests` before review. A fix goes to review after CI without another test gate. Review approval or an owner's merge answer queues the pre-merge gate. A green run permits the stub to fast-forward the tested default tip to a merge commit with the tested tree and the recorded PR tip as its second parent; a red run queues fix without spending a review round. A missing record, a newer PR push seen before the write or a changed base refuses merge. If the base moves after the gate base read, the push is rejected even if the new tip is already an ancestor of the candidate. The stub retries a known forge server error with the same candidate and tested-base lease; a branch protection refusal blocks without retrying. A matching exact-head waiver can admit first review but cannot admit merge.
+After a green gate pushes its marker, merge waits on `ci` while the marker head's checks are pending. A red check queues fix. Without a PR-capable home forge, the stub requires a recorded green gate for any matching home branch; a sibling-only ticket with no matching home branch can merge on green sibling CI.
 
-**Rules:** R-BTN-69, R-BTN-107, R-BTN-121, R-BTN-125
+**Rules:** R-BTN-131

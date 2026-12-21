@@ -158,11 +158,14 @@ export class Blocks {
       AND substr(json_extract(n.value, '$.text'), 1, 5) = 'repo:')`).map((t) => t.id), ['need']);
   }
 
+  /** Every ticket whose capability blocks a course or type change can move: a leg's needs, a leg
+   *  block, and any whole-ticket requires clause — B-551: an arena type's `from: executor` changes
+   *  what counts for it; B-329: its course's operator legs may have moved. */
   courseCapabilitiesChanged(repo: string) {
     const ids = this.rows<{ id: string }>(`SELECT t.id FROM tickets t WHERE t.repository_id = ? AND (
       EXISTS (SELECT 1 FROM course_leg_capabilities c WHERE c.repository_id = t.repository_id AND c.course_id = t.course_id)
       OR EXISTS (SELECT 1 FROM ticket_blocks b WHERE b.ticket_id = t.id AND b.kind = 'capability' AND b.leg <> '')
-      OR EXISTS (SELECT 1 FROM ticket_requires r WHERE r.ticket_id = t.id AND r.name = 'human-operator'))`, repo);  // B-329: its course's operator legs may have moved
+      OR EXISTS (SELECT 1 FROM ticket_requires r WHERE r.ticket_id = t.id))`, repo);
     if (!ids.length) return;
     this.recount();
     this.write(ids.map((t) => t.id), ['capability']);
@@ -342,8 +345,9 @@ export class Blocks {
       .map((d) => ({ kind, ref: d.decision_id, leg: d.leg, until: null }));
   }
 
-  private outsideNeeds(id: string) {
-    return this.rows<{ idx: number; need: string; acknowledged: number }>(`SELECT CAST(n.key AS INTEGER) + 1 AS idx, n.value AS need,
+  outsideNeeds(id: string) {
+    return this.rows<{ idx: number; need: string; posted_by: string | null; acknowledged: number }>(`SELECT CAST(n.key AS INTEGER) + 1 AS idx, n.value AS need,
+      t.leg_needs_from -> ('$."' || (CAST(n.key AS INTEGER) + 1) || '"') AS posted_by,
       m.idx IS NOT NULL AS acknowledged FROM tickets t, json_each(t.outside_needs) n
       LEFT JOIN person_needs_met m ON m.ticket_id = t.id AND m.idx = CAST(n.key AS INTEGER) + 1
         AND m.text = json_extract(n.value, '$.text') WHERE t.id = ? ORDER BY idx`, id).map((row) => {
@@ -351,7 +355,8 @@ export class Blocks {
       const spec = need.kind === 'release' && need.met ? releaseSpec(need.text) : null;
       const met = need.kind === 'person' ? !!row.acknowledged : need.met && (spec?.source !== 'repo'
         || releaseTarget((q, ...args) => this.rows(q, ...args), repositoryOf(id), spec.name) !== null);
-      return { ...need, index: row.idx, ref: `${row.idx}: ${need.kind}:${need.text}`, met };
+      return { ...need, index: row.idx, ref: `${row.idx}: ${need.kind}:${need.text}`, met,
+        ...(row.posted_by ? { posted_by: JSON.parse(row.posted_by) as { leg: string; run_id: string | null } } : {}) };
     });
   }
 

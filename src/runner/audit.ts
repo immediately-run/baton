@@ -19,6 +19,7 @@
 // too). PRs opened or commented on and the VM's egress log are sources this half does not have
 // — the report's shape carries them (`pr`, `egress`) for the reader that does.
 import type { ScopeAction } from '../core/scope';
+import { routedGitRemote } from '../defaults/forges/remote';
 
 /** One read of the home checkout's remote state: every remote-tracking ref with the sha it
  *  points at, every configured remote with its push URL, and each tracking ref's reflog, newest
@@ -37,6 +38,8 @@ export interface RefState {
  *  scope's forge path keeps; naming the last two segments alone would never match a subgroup
  *  entry and report its in-scope pushes as outside. */
 export function repoOfUrl(url: string): string | null {
+  const routed = routedGitRemote(url);
+  if (routed) return routed.path.toLowerCase();
   const clean = url.split(/[?#]/)[0].replace(/\/+$/, '').replace(/\.git$/i, '');
   // A URL with an authority (`scheme://host/path`) or an scp-style spelling
   // (`user@host:path`) names a host; a bare path names none.
