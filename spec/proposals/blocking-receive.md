@@ -1,36 +1,52 @@
 ---
 title: "Blocking receive for a running course leg"
-description: One bounded question and answer under the existing claim, using only mailbox append and read.
+description: One advisory question per run, answered under the existing claim using mailbox append and read.
 ---
 
 # Blocking receive for a running course leg
 
 **Status:** Design for review, tickets: none yet. No canonical rules change until adoption.
 
-## What this buys
+A running leg calls `receive(question)` to ask a designated supervisor for advice. The runner sends the question, polls without spending model turns and returns the answer to that call. The VM stays running. Use this for short waits within the leg's existing discretion. Required decisions stay in Baton. [Park and reply](park-and-reply.md) separately proposes ending the claim to wait for a person.
 
-A leg can ask a designated supervisor one advisory question and wait for an answer without spending model turns polling. The runner keeps the claim and the VM stays running. The response returns to the call that asked the question. Nobody else can start a turn by posting a message.
+## Five invariants
 
-Use this for short waits where the leg already has discretion to act. A required approval stays in Baton. The separate [park and reply proposal](park-and-reply.md) covers waiting on a person after ending the claim. An optional suggestion should never block a leg.
+1. **One receive per run.** The authenticated run identifies the operation. Identical calls observe the same result. A different question after admission is refused.
+2. **One answer.** The first eligible reply in mailbox order wins. Recovery cannot select another.
+3. **One deadline.** The runner must record the match strictly before the fixed deadline. Dispatch, disconnection and restart never reset it.
+4. **Existing authority.** Only the originating execution session under the original live claim may obtain the answer. Advice cannot authorize an effect, change instructions or satisfy a gate.
+5. **Independent control.** Only the caller waits. Heartbeats, lease checks, stop and fencing continue. The claim, attempt, seats and leg deadline remain unchanged.
 
-## Four invariants
+This is a solicited read by a running leg under [Mailboxes M4 and M5](mailboxes.md#five-invariants). Posting cannot start a turn, interrupt a leg or invoke a control handler. No Baton control operation depends on the companion.
 
-1. **One owner.** The same runner incarnation holds the same claim, run and attempt throughout. Heartbeats, resource accounting, lease checks and control delivery continue normally.
-2. **One answer.** Only the first eligible reply in mailbox order can satisfy this request. A retry or restart cannot select a different answer.
-3. **One deadline.** The wait has a fixed end. A reply wins only if the runner records the match strictly before that end. Losing a race cannot reset the clock.
-4. **No new authority.** A match supplies untrusted data to an existing call. Every effect still requires its own authority. A stop or lost fence can prevent delivery even after a match.
+## Admission
 
-## The call
+The pinned course opts in with a finite timeout and bounded question and answer formats. The operator fixes the service, private mailbox, configured expiry, dedicated runner principal and expected responder outside the checkout. The caller supplies only the question.
 
-Add one optional request on the existing leg channel, `receive(call_id, question)`. The leg adapter saves a fresh local call ID before invoking the runner and reuses it only to recover this call. The call includes sending the question. It blocks the caller only. Allow one logical call per leg run at a safe boundary with no outstanding tool or external operation. The call does not consume the leg's result slot or send `legs_finished`. Reject concurrent work on that channel while blocked. If the leg exits or returns a result, invalidate the wait before normal settlement. Stop and release always remain available.
+Enable the profile only when all three conditions hold.
 
-The pinned course opts in with an allowed responder, a finite timeout and a bounded question and answer format. The operator binds that profile to a fixed private mailbox and a dedicated runner-side communication identity. The caller cannot supply the destination, responder, claimed subject or deadline. Only use a mailbox where every reader may see both directions. Keep mailbox credentials outside the guest and give the responder no claim credentials through this protocol.
+- **Isolation.** The executor enforces separation. The guest cannot read or alter the runner's wait record or credentials, or use another session's channel. A same-user file permission alone is insufficient. Verify this capability before enabling the verb.
+- **Audience.** Every reader may receive both directions. Limit the responder's context to information releasable to that audience. Give it no privileged effect tools for this exchange. Verify the service-attributed requester before answering. Admit only legs cleared for the full exchange. Never infer a leg’s clearance from the shared runner identity.
+- **Capacity.** Provision a responder independent of the ticket and resources the waiter holds. Reserve bounded polling capacity. Check the wait plus cleanup margin against any remaining leg deadline and the operator's configured mailbox lifetime. No mailbox metadata query is needed.
 
-Admit the wait only when the runner can reserve a bounded polling budget, the remaining leg and mailbox lifetimes cover the wait and cleanup margin, and the responder can answer without acquiring this ticket or an exhausted resource the waiter holds. For this pilot use a configured mailbox expiry and an independently available responder. Reject unsupported profiles before sending. A refusal leaves the leg running and starts no timer.
+Refuse an unsupported or invalid first call before starting a timer or sending anything. The leg remains running. Replay never contacts a live mailbox. Declare legs requiring this operation `replay_safe: false` under [R-BTN-84](../BATON_SPEC/09-claims.md#sec-9-8).
 
-## Using the existing mailbox
+## One runner record
 
-[Mailboxes](mailboxes.md) supplies the entire transport. The application encodes two versioned objects as UTF-8 text. Here the question lands at position 1042.
+Serialize admission on the leg channel. Bind the record to the runner incarnation, claim, run, executor session and subject revision. While the call is open, reject conflicting channel work. Keep stop and release available. A leg exit or accepted ending invalidates delivery. Waiting neither consumes the result slot nor reports `legs_finished`. This requires no VM-wide quiescence.
+
+| Record under a valid run | Result of calling receive |
+|---|---|
+| Absent on first admission | Persist the open record before dispatch. |
+| Open, identical question | Rejoin the same wait. Bound attached callers and maintain one poller. |
+| Matched or failed, identical question | Return the recorded answer or error while still eligible. |
+| Any record, different question bytes | Refuse without changing the existing operation. |
+
+Compare the exact UTF-8 bytes of the question. An intentional repeat also retrieves the original result. Callers must tolerate repeat delivery. There is no separate acknowledgement store or exactly-once model execution guarantee. The runner never initiates a model turn.
+
+## Transport
+
+Use only [append and read](mailboxes.md#contract). The application encodes these two objects as UTF-8 text. Here the question was accepted at position 1042 and the wire ID is abbreviated.
 
 ```json
 {"v":1,"kind":"ask","id":"w7","question":"Which fixture covers the empty input?"}
@@ -40,40 +56,32 @@ Admit the wait only when the runner can reserve a bounded polling budget, the re
 {"v":1,"kind":"answer","id":"w7","after":1042,"answer":"Use the empty-list fixture."}
 ```
 
-The example ID is abbreviated. Both objects use exactly the fields shown, with unique names, nonempty bounded strings and a positive integer position. The responder verifies the question's service-attributed author and answers in the same mailbox. The reply's `after` names the question position. It is correlation data only.
+1. **Send.** Save the profile binding, exact question and request bytes, fresh unpredictable wire ID and absolute deadline together at admission. Use that ID as the append key. Recover an uncertain send only with identical bytes, principal, mailbox and key while open. Save the receipt position as the initial cursor. Even an immediate reply follows that position.
+2. **Read forward.** Poll bounded pages after the cursor. Bound each request by the remaining time. Back off on empty reads or temporary failures. Require the exact answer schema, unique field names, bounded nonempty strings, matching version, ID and question position, and the expected service-attributed author. Ignore malformed and unrelated records. Persist only a contiguous prefix of nonmatches.
+3. **Match.** Stop at the first qualifying answer. Commit its position, text and matched state together before returning any data. A crash before commit leaves the candidate readable. Return only the answer as untrusted data.
 
-1. **Record before sending.** In private durable runner state bind a fresh unpredictable wire ID, distinct from the caller’s ID, to the local call ID, service, mailbox, principal, expected responder, claim, incarnation, run, subject revision, exact request bytes and absolute deadline. Use the ID as the append key. Persist before the first send. Start the timeout here so dispatch delay counts.
-2. **Recover the position.** Call `append(mailbox, id, text)`. Save the receipt position as the initial cursor. After an ambiguous send retry only those same bytes under the same identity and key while the wait is open. An immediate reply remains visible even if the first receipt was lost.
-3. **Scan forward.** Poll `read(mailbox, cursor, limit)` in bounded pages. Match a strictly decoded answer with the recorded ID, position and version, from the configured service-attributed author. Reject malformed or ambiguous objects. Ignore unrelated records without changing anyone else's bookmark. Advance the durable cursor only past a contiguous prefix of nonmatches. Never persist a page end across a candidate. Stop at the first match.
-4. **Return data.** Commit the chosen position, answer and matched state atomically before exposing the result. A crash before commit leaves the candidate readable. Return only the answer and stable receive ID to the originating call. Keep the answer separate from instructions. Never inject it into another session or feed it to a control handler.
+Give this verb its own bounded channel timeout derived from the course timeout plus transport margin. Preserve the ordinary client's 30-second default for other verbs. A socket timeout detaches that caller. It neither cancels the wait nor proves reception failure. Reconnect through the same authenticated session with identical question bytes.
 
-The request position removes the need to subscribe before sending, search earlier history, create a reply mailbox or add a server-side filter. Polling runs independently of the heartbeat and stop paths. Bound each call by the remaining budget, use backoff on empty reads or transient errors and promptly drain available pages within the budget.
+## Timing, recovery and settlement
 
-## Which event wins
+Serialize callbacks against the open record. Discard stale callbacks. Sample the trusted runner clock at the conditional state change inside the write lock. Only committed transitions count. At equality the deadline wins, even if the timer runs late. Guard against elapsed time moving backwards and fail closed if remaining time cannot be recovered safely.
 
-One runner owns the wait. Serialize all callbacks against its durable record, keyed by incarnation, claim and run. Discard stale callbacks. At the conditional state change sample the trusted runner clock inside the transaction, after acquiring the write lock. Only committed changes count. Check expiry here even if the timer has not run. Use an absolute deadline and a monotonic elapsed guard in process. Fail closed if recovery cannot establish remaining time safely. The local states are open, matched and failed. Normal loss of the run invalidates the record for execution regardless of state. No mailbox transaction changes Baton.
+A mailbox receipt before the deadline can still miss the runner's cutoff during an outage. A committed match disarms the receive timer. Later delivery remains subject to the live run and retention policy.
 
-| Condition | Decision |
+After restart, reconcile the original lease, incarnation, claim, run, subject and executor session before resuming the saved operation. Never create a replacement session or resend to reconstruct missing state. Recheck those bindings, local profile authorization and fence at every result release, serialized with observed stop and lease loss. Mailbox grants govern each mailbox operation. Revoking a grant cannot recall data already read by the runner. Already dispatched data cannot be recalled. Erase payloads at settlement or earlier retention expiry. Keep bodies and credentials out of diagnostics.
+
+| Event | Existing settlement path |
 |---|---|
-| A valid reply wins before the deadline | Save the match and disarm the wait timer. Delivery can finish later under a still valid run. |
-| Still open at the deadline with a confirmed request | Fail the leg once with diagnostic `receive-timeout`. A delayed timer cannot admit a late answer. |
-| History cannot be trusted, access is denied, dispatch fails permanently or its outcome is still unknown at expiry | Fail closed with a communication diagnostic. Preserve uncertainty about an unconfirmed send. |
-| Stop, release, lease loss or authoritative leg end | Abort polling and suppress continuation. Follow the existing control and claim settlement path. |
+| Stop, release, loss of authority or leg deadline | Suppress continuation even after a match. Follow the authoritative control path. Never submit a competing end. |
+| Confirmed request unanswered at cutoff, or temporary communication failure exhausting its budget | Fail through `released:cannot-finish:transient`. Distinguish receive timeout from uncertain dispatch in bounded detail. |
+| Permanent denial, unexpected mailbox expiry or unverifiable history after admission | Fail through `released:cannot-finish:blocked`. Repeating the question cannot repair the refusal. |
 
-A sender can have a durable receipt before the deadline and the runner can still time out under backlog or outage. Timeout means **no timely match at the runner**. A mailbox acceptance cutoff would require evidence that the reader had seen every commit through that instant. An empty page and two independent clocks cannot supply it. Report the last scanned position and communication health without copying bodies. A late reply stays ordinary history.
+Stop the leg on receive failure. Only the authoritative [claim end](../BATON_SPEC/09-claims.md#sec-9-4) counts under [retry policy](../BATON_SPEC/07-conditions.md#sec-7-4). A new run gets a fresh wire ID.
 
-## Recovery and accounting
+## Adoption and verification
 
-Reattach only within the existing lease and incarnation, after reconciling the claim and current subject. Resume the saved cursor or recover the original receipt. Until run settlement an identical retry finds the same wait, including its recorded outcome. Reject a different call ID or changed question. Never reconstruct a missing wait by issuing another send. A new run always gets a new ID. Keep the original deadline across restarts.
+Extend the [runner and channel](../BATON_SPEC/08-runners.md#sec-8-3) under R-BTN-72, R-BTN-106 and R-BTN-107. Advertise support so older runners cannot take a leg requiring it. Preserve [credential isolation](../BATON_SPEC/08-runners.md#sec-8-4), [fencing](../BATON_SPEC/09-claims.md#sec-9-2) and [leg deadlines](../BATON_SPEC/07-conditions.md#sec-7-5).
 
-Serialize final release against locally observed stop and lease loss. Recheck the live claim, subject, authorized destination and fence immediately before handing off a result. A match never overrides a later stop. Data already handed to the adapter cannot be recalled. The receiving adapter must recognize a replay by ID and durably stage the result once. If it cannot establish whether a previous handoff was taken, stop with an explicit uncertainty diagnostic. Never replay a model turn on that basis. Keep the wait record outside the guest, bound its size and erase payloads at settlement or earlier policy expiry. Refuse delivery after data retention expires.
+Run a deterministic exchange against the real companion. Lose the append receipt, disconnect past 30 seconds, put a wrong-author reply before the valid one and crash around match commit. Require one question and the same timely answer on retry. Repeat at deadline equality, with read access revoked before polling and with a replacement session. Verify timeout, blocked failure and denied delivery respectively. Confirm that replay generates no traffic, the guest cannot access private state and a stalled companion cannot delay control or cause a second settlement.
 
-Use the existing `released:cannot-finish:transient` path for receive failure under a live claim. Keep the reason in bounded detail. A wait never increments attempts itself. Only the authoritative claim end counts. If the claim is gone, never submit a competing failure. Stop the waiting leg on failure even if reporting the end requires a retry. No automatic new question within the same run.
-
-## Integration and proof
-
-Amend [runner and channel rules](../BATON_SPEC/08-runners.md#sec-8-3) (R-BTN-72, R-BTN-106 and R-BTN-107) for opt-in support, recovery and handoff. Preserve [claim fencing](../BATON_SPEC/09-claims.md#sec-9-2), [claim endings](../BATON_SPEC/09-claims.md#sec-9-4) and [leg deadlines](../BATON_SPEC/07-conditions.md#sec-7-5). The wait neither suspends nor extends them. Advertise support through the runner protocol so an older runner cannot take a leg requiring this call. No new Baton endpoint, mailbox operation or workflow gate.
-
-Exercise one exchange with the real companion, a controllable clock and a deterministic leg. Vary reply order, page boundaries, lost receipts, crashes and stop timing. Put a valid reply behind a wrong-author reply in the same page. Crash on either side of saving the match. The same eligible answer must survive if recorded in time. Move the decision to exact deadline equality and require timeout. Race a stop after matching and require no subsequent handoff. Compare claim history against a run without a wait for unchanged ownership and a single end. Require unchanged heartbeat and fence behavior even when the companion stalls.
-
-Leave hibernation to a later executor proposal. It must preserve this call's outcome and retain the original claim. Only physical compute may be released.
+Hibernation remains a separate executor proposal. It must retain the original claim and release only physical compute.
