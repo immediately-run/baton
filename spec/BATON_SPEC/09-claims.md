@@ -166,6 +166,24 @@ is `active` until it ends `completed`, `released` or `reaped`.
   session works a ticket (its git branch matches a course's current or previous
   `branch_pattern`, R-BTN-51), it asks Baton's holder query instead and refuses when Baton
   cannot be reached. The sidecar also checks on its own timer.
+- **Independent guard for recoverable executor calls** (unnumbered, S-BTN-384, R-BTN-107).
+  The host selects and authenticates a guard outside the replaceable controller, with custody of
+  any non-transferable locks. Arm the environment before dispatch with its own expiry at or before
+  the earliest of the local fence, leg and stop deadlines. The guard keeps a wall-clock timer of
+  its own. Losing either controller or guard does not extend authorization; the environment still
+  fences without either process. This does not grant, renew or settle a Baton claim.
+  - The authenticated supervisor transfers with a compare-and-swap on the current session and
+    generation. Revocation of the previous generation is immediate. The candidate may observe or
+    request a safety stop; other mutations wait until the authenticated executor confirms it has
+    fenced the prior generation. Check ownership at the effect, not merely when queuing a request.
+    Delayed calls, inputs, acknowledgements, timer changes and stops from stale peers are refused.
+  - The guard can shorten, but not extend, the armed bound. Cancellation or expiry is terminal;
+    neither a pending transfer nor a later executor acknowledgement reverses it. Stop and
+    acknowledgement obey R-BTN-145. A lost stop reply or vanished process id is not proof of death.
+    The guard retains lock custody until the bound executor confirms the session is stopped; the
+    deployment must enforce expiry and retain or reconcile custody independently after guard loss.
+    Loss of stop delivery or guard contact must fail closed within R-BTN-145's bound even when
+    the armed lease or leg deadline is later.
 - **Three fence layers** (unnumbered), each applying R-BTN-26:
   1. On a lost lease the sidecar terminates every process group the harness started for a tool
      call still running; a CLI runner stops the leg (R-BTN-145).

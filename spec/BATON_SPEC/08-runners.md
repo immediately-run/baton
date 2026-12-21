@@ -445,6 +445,32 @@ and [replacing a CLI runner during a leg](../proposals/runner-upgrades.md).
     - `reattach(saved, onEvent?) → handle | null`, optional, reconnects to a session a runner started
       before it restarted (R-BTN-72). API 2 receives `onEvent` to resume
       reporting `lost` on that allocation; readiness is not reported again.
+    - **Recoverable calls (S-BTN-384).** An API 2 executor may separately offer the private
+      `recovery` interface with capability `live-replacement` and a list of supported formats.
+      The host requires a common format, a complete interface and the independent guard in
+      §9.2 before offering replacement. Format 1 binds an opaque, versioned handle to the
+      session id; requests and replies bind the session and the guard's generation. Neither
+      `reattach` nor a name in `provides` establishes this support; `builtin` is ineligible.
+      Refusal leaves the original call supervised without a replacement.
+      - `allocate` and `dispatch` record the original request by session id and by call id within
+        that session, respectively. Exact replay returns the same allocation or call; conflicting
+        replay is refused. `lookup` and `call` recover lost replies by those ids. Null establishes
+        absence, not ambiguity. Keep active, kept and cleanup-only handles distinct; a parked or
+        cleanup-only handle does not dispatch a new call through the recovery interface.
+      - `call` returns running, a retained completion, or an acknowledged tombstone. Retain the
+        exact completion independently of the controller until `acknowledge`, sent only after the
+        runner commits the result and next phase. Replaying acknowledgement is harmless; a
+        tombstone does not permit a second launch. `input` accepts a contiguous sequence per call
+        starting at one. Exact duplicates are harmless; gaps and changed duplicates are refused.
+      - Preserve the leg channel address or buffer for authenticated reconnection. `next` resumes
+        stdout, stderr, channel messages and API 2 loss from a contiguous session cursor, starting
+        at zero before the first event. Reattach never emits a second readiness event. Loss is the
+        last event and may be observed on a kept session without an active call. Check authenticated
+        peer, generation, handle format, session and call identity, event order and bounded lengths
+        before accepting input or replies. Format 1 bounds the opaque handle to 4 KiB, input and
+        event text to 64 KiB, and each inline result stream to 1 MiB (UTF-8 bytes). Recovery handles,
+        control endpoints and credentials are host-private. The contract and disposable test
+        executor are built; the deployment adapter and runner activation path are not.
     - `placementHealth() → {ready, freeSlots?}`, optional, reports whether the host can place
       another session before the runner claims. A reported zero free slots also means no
       placement capacity. An API 1 `start` failure for host placement may carry `code: 'HOST_PLACEMENT'`.

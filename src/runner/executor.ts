@@ -25,6 +25,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { CapabilityWithdrawal } from '../core/validate';
 import { isForgeRouteVariable } from '../defaults/forges/connection.mjs';
 import { batonNow } from '../shared/baton.mjs';
+import type { RecoverableExecutor } from './recoverableExecutor';
 
 export const EXECUTOR_API = 2;
 export const LEG_PROCESS = fileURLToPath(new URL('./legProcess.mjs', import.meta.url));
@@ -175,6 +176,8 @@ export interface Executor {
    *  `released:cannot-finish:transient`. `builtin` does not offer it (its sessions are the dead
    *  runner's children). */
   reattach?(saved: Record<string, unknown>, onEvent?: StartOptions['onEvent']): Promise<Handle | null>;
+  /** Private, independently versioned contract. Neither reattach nor provides implies it. */
+  recovery?: RecoverableExecutor;
 }
 
 /** Context a pinned bundle's factory receives from the runner. */
@@ -463,5 +466,6 @@ export async function loadExecutor(source: string, host: ExecutorHost, builtinEn
     ...(typeof ex.authenticationHealth === 'function' ? { authenticationHealth: ex.authenticationHealth.bind(ex) } : {}),
     ...(typeof ex.activity === 'function' ? { activity: ex.activity.bind(ex) } : {}),
     ...(typeof ex.checkProvides === 'function' ? { checkProvides: ex.checkProvides.bind(ex) } : {}),
-    ...(typeof ex.reattach === 'function' ? { reattach: ex.reattach.bind(ex) } : {}) };
+    ...(typeof ex.reattach === 'function' ? { reattach: ex.reattach.bind(ex) } : {}),
+    ...(ex.recovery ? { recovery: ex.recovery } : {}) };
 }
