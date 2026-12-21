@@ -258,7 +258,40 @@ describe('spec ledger (R-BTN-30)', () => {
     }
   });
 
-  it('compares a shallow Actions push to main with the previous tip, not the new commit', () => {
+  it('accepts inherited pending entries after main retires them, but rejects additions without a ticket', () => {
+    const root = mkdtempSync(join(tmpdir(), 'baton-pending-base-'));
+    const git = (...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: root, encoding: 'utf8', stdio: 'pipe' }).trim();
+    try {
+      git('init', '-qb', 'main');
+      mkdirSync(join(root, PENDING), { recursive: true });
+      const retired = `${PENDING}/S-BTN-907.json`;
+      const retained = `${PENDING}/S-BTN-908.json`;
+      for (const file of [retired, retained]) writeFileSync(join(root, file), 'null');
+      git('add', PENDING);
+      git('commit', '-qm', 'Scenarios pending');
+      git('branch', 'topic');
+      git('rm', retired);
+      git('commit', '-qm', 'Retire old entry');
+      git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+      git('switch', '-q', 'topic');
+      git('commit', '-qm', 'Unrelated branch change', '--allow-empty');
+
+      const problems = (spec) => ledgerProblems(ruleLedger(spec, [['src/one.ts', 'R-BTN-1']]), new Set(),
+        readPending(root), basePending(root, pendingBaseRef(root, {}), 'unused'));
+      expect(problems(SPEC)).toEqual([]);
+      const added = `${PENDING}/S-BTN-909.json`;
+      writeFileSync(join(root, added), 'null');
+      git('add', added);
+      git('commit', '-qm', 'Add a pending entry');
+      expect(problems(SPEC.replace('### Gates', '| S-BTN-909 added scenario | steps | R-BTN-1 |\n### Gates'))).toEqual([
+        'S-BTN-909 adds to the pending list without a ticket; its file must name the open ticket that builds it',
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('uses the previous tip or exact PR event base in shallow Actions checkouts', () => {
     const root = mkdtempSync(join(tmpdir(), 'baton-push-'));
     try {
       const origin = join(root, 'origin');
@@ -279,12 +312,17 @@ describe('spec ledger (R-BTN-30)', () => {
       git(root, 'clone', '-q', '--depth=1', `file://${origin}`, clone);
       expect(() => git(clone, 'cat-file', '-e', before)).toThrow();
       const event = join(root, 'event.json');
-      writeFileSync(event, JSON.stringify({ before }));
+      writeFileSync(event, JSON.stringify({ before, pull_request: { base: { sha: before } } }));
       const env = { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/main', GITHUB_EVENT_PATH: event };
+      const prBase = pendingBaseRef(clone, { ...env, GITHUB_EVENT_NAME: 'pull_request' });
+      expect(prBase).toBe(before);
+      expect(basePending(clone, prBase, 'unused')).toEqual(new Set(['S-BTN-907']));
+      // Make sure the main-push path also fetches the commit when it is absent.
+      rmSync(clone, { recursive: true, force: true });
+      git(root, 'clone', '-q', '--depth=1', `file://${origin}`, clone);
       const base = pendingBaseRef(clone, env);
       expect(base).toBe(before);
       expect(basePending(clone, base, 'unused')).toEqual(new Set(['S-BTN-907']));
-      expect(basePending(clone, pendingBaseRef(clone, { ...env, GITHUB_EVENT_NAME: 'pull_request' }), 'unused')).toEqual(new Set(['S-BTN-907', 'S-BTN-908']));
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

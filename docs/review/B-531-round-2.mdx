@@ -1,0 +1,8 @@
+---
+title: B-531 review round 2
+description: Finding and fix for replay redaction after token-file rotation.
+---
+
+[Forge review](https://github.com/immediately-run/baton/pull/953#pullrequestreview-6381276913) of `e92979dea18fe4e63dfabee7a31bb56d0bb8cb55`. Verdict: changes requested.
+
+- [Replay token-file rotation](https://github.com/immediately-run/baton/pull/953#discussion_r4953966824): replay refreshes masks from its effective environment at output time and retains previously observed values through report generation. The opt-in regression checks both stderr and the report, including a rotation no longer visible on disk when the report is written.

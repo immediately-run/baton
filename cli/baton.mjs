@@ -201,6 +201,7 @@ import { DEFAULT_URL, homesPath } from '../src/client/config.mjs';
 export { send, DEFAULT_URL, homesPath };
 import { clientVersion, packageVersion, workingTreeOf } from '../src/client/version.mjs';
 import { compareVersions, parseVersion } from '../src/shared/versions.mjs';
+import { takeRunnerCredentials } from '../src/runner/credentials.mjs';
 
 /** The package the pinned release command names (B-138): `npx --yes @immediately-run/baton@<version>`. */
 export const PINNED_PACKAGE = '@immediately-run/baton';
@@ -489,12 +490,12 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
     }
     throw new Error('baton ticket history TICKET [--before ID] [--limit N] | baton ticket show TICKET');
   }
-  if (role === 'tickets' && cmd === 'order') {
+  if (role === 'tickets' && (cmd === 'order' || cmd === 'list')) {
     const { flags, positional } = parseArgs(rest, ['ready'], ['runner-state'], 1);
     if (flags.ready && positional.length) throw new Error('--ready lists the runner’s offers across all its repositories');
     return { method: 'GET', path: flags.ready ? '/v1/runner/recommendations?all=1'
       : `/v1/repositories/${encodeURIComponent(repoOrHome(positional[0], home))}/tickets`,
-      runnerState: flags['runner-state'], ticketOrder: flags.ready ? 'ready' : 'repository' };
+      runnerState: flags['runner-state'], ticketOrder: flags.ready ? 'ready' : cmd === 'list' ? 'list' : 'repository' };
   }
   if (role === 'board') {
     // B-90: the board of one repository, as the dashboard reads it — a GET any key granted on the
@@ -1744,8 +1745,10 @@ Example: baton report soak docs --max-idle-share 10 --json
   if (argv[0] === 'run' || (argv[0] === 'runner' && argv[1] === 'start')) {
     // §6.13: the runner is TypeScript under src/runner; bundle it (a checkout runs the CLI with
     // its devDependencies), then run it in this process's stead.
+    // R-BTN-144: even the esbuild child started by this import must not inherit runner auth.
+    const credentials = takeRunnerCredentials();
     const { runMain } = (await import('../scripts/baton-run.mjs')).default;
-    return runMain(argv.slice(argv[0] === 'run' ? 1 : 2));
+    return runMain(argv.slice(argv[0] === 'run' ? 1 : 2), { credentials });
   }
   if (argv[0] === 'queue') {
     // R-BTN-202 (B-248): this host's local work queue for the runners on one home — local
@@ -1778,7 +1781,7 @@ Example: baton report soak docs --max-idle-share 10 --json
     if (argv[1] === 'migrate-markers') return migrateMarkersMain(argv.slice(2));
     return initMain(argv.slice(2));
   }
-  if (argv[0] === 'tickets' && argv[1] !== 'order') {
+  if (argv[0] === 'tickets' && argv[1] !== 'order' && argv[1] !== 'list') {
     // B-111's check, and B-112's ticket commands: repository commands in the defaults beside
     // `repo sync` (src/defaults/tickets.ts), each writing one commit pushed to the default branch.
     const { ticketsMain } = (await import('../scripts/baton-cli.mjs')).default;
@@ -1893,6 +1896,9 @@ Example: baton report soak docs --max-idle-share 10 --json
       + `${label ? ` — ${label}. ${PROVENANCE_LIMIT}` : ''}`
       + `${brief ? ` — advisory brief mark: ${brief.signed ? `signed${brief.signer ? ` by ${brief.signer}` : ''}` : 'unsigned'} (not independently verified)` : ''}\n`);
     if (Array.isArray(json.waits_for) && json.waits_for.length) process.stdout.write(`waits for ${json.waits_for.join(', ')} to be done before any leg can start\n`);
+    for (const need of json.outside_needs ?? []) {
+      process.stdout.write(`need ${need.index}: ${need.kind}:${need.text} (${need.met ? 'met' : 'unmet'}${need.posted_by ? `; posted by ${need.posted_by.leg}` : ''})\n`);
+    }
     process.stdout.write(`${JSON.stringify(json)}\n`);
   }
   else process.stdout.write(`${JSON.stringify(json)}\n`);
@@ -1920,7 +1926,9 @@ export function printSoak(report, json, write = (line) => process.stdout.write(`
 
 /** Print Baton's order as rows, not a second ranking algorithm. */
 export async function printTicketOrder(p, request, write = (line) => process.stdout.write(`${line}\n`), warn = (line) => process.stderr.write(`${line}\n`)) {
-  const show = (id, o, course, state) => write([id, o.position, o.expedite, o.to_end, o.rank, o.ready_since, course, o.weight, o.group_position, state]
+  const listing = p.ticketOrder === 'list';
+  const show = (id, o, course, state, detail = null) => write([id, o.position, o.expedite, o.to_end, o.rank, o.ready_since, course, o.weight, o.group_position, state,
+    ...(listing ? [state === 'suspended' ? detail?.reason : undefined, detail?.restarts ? Object.keys(detail.restarts).join(', ') : undefined] : [])]
     .map((v) => v ?? '-').join('\t'));
   let cursor;
   let header = false;
@@ -1932,7 +1940,7 @@ export async function printTicketOrder(p, request, write = (line) => process.std
     }
     const body = result.json;
     if (!header) {
-      write('ticket\tposition\texpedite\tto_end\trank\tready_since\tcourse\tweight\tgroup_position\tstate');
+      write(`ticket\tposition\texpedite\tto_end\trank\tready_since\tcourse\tweight\tgroup_position\tstate${listing ? '\treason\trestarts' : ''}`);
       header = true;
     }
     if (p.ticketOrder === 'ready') {
@@ -1948,7 +1956,7 @@ export async function printTicketOrder(p, request, write = (line) => process.std
       warn('Baton did not return a ticket list');
       return 1;
     }
-    for (const r of body.tickets) show(r.ticket_id, r.offer_order ?? { ...r, position: r.ready_position }, r.course, r.state);
+    for (const r of body.tickets) show(r.ticket_id, r.offer_order ?? { ...r, position: r.ready_position }, r.course, r.state, r.detail);
     cursor = body.next_cursor;
   } while (cursor);
   return 0;

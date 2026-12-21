@@ -19,6 +19,7 @@ import type { RunnerProtocol } from '../shared/runnerProtocol';
 import type { ForgeDispatch } from './ports';
 import { isDependencyAnswerId } from './decisionTypes';
 import { checkJoinTarget, type JoinTarget } from './legJoin';
+import { isAccountId, isRosterSource, ROSTER_MAX_MEMBERS, ROSTER_TYPE, type RosterAttestation } from '../shared/roster';
 
 export const MAX_FAULT_WINDOW_S = 86_400;
 
@@ -189,6 +190,20 @@ export function freeText(v: unknown, field: string, max = FREE_TEXT_MAX): string
 
 export const OUTSIDE_NEEDS_MAX = 32;
 export type OutsideNeed = { kind: 'person'; text: string } | { kind: 'release'; text: string; met: boolean };
+export type LegNeed = { kind: OutsideNeed['kind']; text: string };
+
+export function checkLegNeeds(v: unknown): LegNeed[] {
+  if (!Array.isArray(v) || !v.length || v.length > OUTSIDE_NEEDS_MAX) {
+    return bad('needs', `must contain 1 to ${OUTSIDE_NEEDS_MAX} outside needs`);
+  }
+  return Array.from(v as unknown[], (n, i) => {
+    if (!isObj(n) || Object.keys(n).some((key) => key !== 'kind' && key !== 'text')
+      || !checkOutsideNeed(n.kind === 'release' ? { ...n, met: false } : n)) {
+      return bad(`needs[${i}]`, 'must be a person or exact release need with bounded plain text and no met field');
+    }
+    return n as LegNeed;
+  });
+}
 
 const NPM_NAME = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
 const RELEASE_VERSION = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?(?:\+[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?$/;
@@ -761,7 +776,7 @@ export function checkOwnerStateStation(row: Record<string, unknown>, path: unkno
   }
 }
 /** §6.5: the `released:` reasons, exactly. */
-export const RELEASE_END_REASONS = ['blocked', 'stale-board', 'cannot-finish:transient', 'cannot-finish:capability', 'cannot-finish:spec', 'cannot-finish:blocked', 'cannot-finish:contract-output', 'cannot-finish:contract-input',
+export const RELEASE_END_REASONS = ['blocked', 'stale-board', 'off-branch', 'cannot-finish:transient', 'cannot-finish:capability', 'cannot-finish:spec', 'cannot-finish:blocked', 'cannot-finish:contract-output', 'cannot-finish:contract-input',
   'lease-lost', 'requested', 'owner-stop', 'provider-suspended', 'provider-exhausted', 'course-changed', 'leg-timeout', 'host-placement', 'host-setup', 'host-check', 'unsupported'] as const;
 
 /** A claim's request (§6.2). `bills` is retired (B-168: a `prefer` entry bills no account once
@@ -918,6 +933,7 @@ export const isProtocolEntry = (v: unknown): v is string =>
 
 export interface End {
   end_reason: string;
+  needs: LegNeed[] | null;
   status: 'completed' | 'released';
   /** `suspended:<station>`'s station. */
   suspended_at: string | null;
@@ -1116,6 +1132,10 @@ export function checkEnd(body: unknown, minClient = MIN_CLIENT): End {
     if (reason === 'done') bad('spawned', 'a done end spawns nothing — its open children are superseded by the close (R-BTN-86, R-BTN-168)');
   }
   const outputs = checkOutputs(b.outputs);
+  const needs = b.needs === undefined ? null : checkLegNeeds(b.needs);
+  if (needs && (!suspended_at || !next || sha || verdict != null || outputs.length)) {
+    bad('needs', 'a needs end suspends the running leg in place without arrival evidence or outputs');
+  }
   if (unsupported && outputs.length) bad('outputs', 'an unsupported end carries no outputs');
   if (unsupported && verdict != null) bad('verdict_ref', 'an unsupported end carries no verdict evidence');
   // B-522 uses only the attention variant. B-352 owns verdict binding and run/wait;
@@ -1123,7 +1143,7 @@ export function checkEnd(body: unknown, minClient = MIN_CLIENT): End {
   const selection = b.verdict;
   const selection_attention = isObj(selection) && isFreeText(selection.attention, 128)
     && !Object.hasOwn(selection, 'run') && !Object.hasOwn(selection, 'wait');
-  return { end_reason: reason, status: status!, suspended_at, reached: reached ?? suspended_at, next, detail, unsupported, error, ended_at_sha: sha, verdict_ref: typeof verdict === 'string' ? verdict : null, selection_attention, finished_self_loop: b.finished_self_loop === true, owner_bar: ownerBar, prerequisite, outputs, scope_exceeded: checkScopeReport(b.scope_exceeded), session_url: carriedSessionUrl(b.session_url), spawned, local_order: checkLocalOrder(b.local_order) };
+  return { end_reason: reason, status: status!, suspended_at, reached: reached ?? suspended_at, next, detail, unsupported, error, ended_at_sha: sha, verdict_ref: typeof verdict === 'string' ? verdict : null, selection_attention, finished_self_loop: b.finished_self_loop === true, owner_bar: ownerBar, prerequisite, outputs, scope_exceeded: checkScopeReport(b.scope_exceeded), session_url: carriedSessionUrl(b.session_url), spawned, local_order: checkLocalOrder(b.local_order), needs };
 }
 
 /** B-248 (R-BTN-202): a local order's provenance, as the advance or end that reports the leg
@@ -1625,6 +1645,29 @@ export const registrationTokenId = (token: string) => TOKEN_KEY.exec(token)?.[1]
 export const checkRegistrationTokenId = (id: string) => /^[0-9a-f]{16}$/.test(id) ? id : bad('id', 'must be a registration token id');
 export const DAY_MS = 86_400_000;
 
+export function checkRunnerCutover(body: unknown) {
+  if (!isObj(body)) return bad('body', 'must be an object');
+  checkConfirm(body);
+  const only = (...fields: string[]) => {
+    for (const field of Object.keys(body)) if (!fields.includes(field)) bad(field, 'unknown field');
+  };
+  const { action, legacy_id, repository, public_key, hostname } = body;
+  if (action === 'freeze' || action === 'finish') {
+    only('action', 'confirm');
+    return { action } as const;
+  }
+  if (typeof legacy_id !== 'string' || !(KEY_FINGERPRINT.test(legacy_id) || /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(legacy_id))) return bad('legacy_id', 'must be a credential ID');
+  if (action === 'retire') {
+    only('action', 'confirm', 'legacy_id', 'repository');
+    return { action, legacy_id, repository: repository === undefined ? null : checkRepositoryId(repository) } as const;
+  }
+  if (action !== 'provision') return bad('action', 'must be freeze, provision, retire or finish');
+  only('action', 'confirm', 'legacy_id', 'hostname', 'public_key');
+  if (typeof hostname !== 'string' || !HOSTNAME.test(hostname)) return bad('hostname', 'must be a hostname');
+  if (typeof public_key !== 'string') return bad('public_key', 'must be an API key public line');
+  return { action, legacy_id, hostname, public_key } as const;
+}
+
 export function registrationBody(value: unknown) {
   const b = registrationObject(value, ['name', 'public_key', 'api_key']);
   const name = typeof b.name === 'string' && HOSTNAME.test(b.name) ? b.name : bad('name', 'must be a hostname');
@@ -1845,4 +1888,16 @@ export function checkBackoff(value: unknown, field: string): Backoff {
   // Legacy lists need not ascend; their second/first ratio may be less than one.
   if (typeof factor !== 'number' || !Number.isFinite(factor) || factor <= 0) return bad(`${field}.factor`, 'must be a finite positive number');
   return { first_s, factor, cap_s };
+}
+export function checkRosterAttestation(body: unknown): RosterAttestation {
+  if (!isObj(body) || body.type !== ROSTER_TYPE || Object.keys(body).length !== 2 || !isObj(body.value)) {
+    return bad('roster_attestation', `must contain type ${ROSTER_TYPE} and value`);
+  }
+  const { host, source, members } = body.value;
+  if (Object.keys(body.value).length !== 3 || typeof host !== 'string' || host.length > 256 ||
+      !/^(?:[a-z0-9.-]+|\[[a-f0-9:]+\])(?::[0-9]{1,5})?$/.test(host) || !isRosterSource(source) ||
+      !Array.isArray(members) || members.length > ROSTER_MAX_MEMBERS || !members.every(isAccountId)) {
+    return bad('roster_attestation.value', 'must contain a host, roster source, and immutable account IDs');
+  }
+  return { type: ROSTER_TYPE, value: { host, source, members: [...new Set(members)].sort() } };
 }

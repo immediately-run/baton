@@ -92,7 +92,7 @@ function Position({ t }: { t: TicketShow }) {
           ['Station', <Text mono value={pos.station} />],
           ['Path', path.length ? <ol className="tp-path">{path.map((s, i) => <li key={i}><Text mono value={s.leg} /> <span className="mut">→</span> <Text mono value={s.reached} /></li>)}</ol> : <span className="mut">no leg run yet</span>],
           ...(t.implied_station && t.implied_station !== pos.station ? [['Station suggested by sync', <Text mono value={t.implied_station} />] as const] : []),
-          ['Queued leg', pos.next_leg ? <><Text mono value={pos.next_leg} />{pos.next_source ? <span className="mut"> · named by <Text value={pos.next_source} /></span> : null}</> : <span className="mut">none — an end station</span>],
+          ['Queued leg', pos.next_leg ? <><Text mono value={pos.next_leg} />{pos.next_source ? <span className="mut"> · named by <Text value={pos.next_source} /></span> : null}</> : <span className="mut">{t.state === 'closed' ? 'none — an end station' : 'No leg is queued'}</span>],
           ...(t.station?.handoff_url ? [['Hand-off', <ExtLink href={t.station.handoff_url} showHost />] as const] : []),
         ]} />
       ) : <Empty>The head snapshot places this ticket at no station.</Empty>}

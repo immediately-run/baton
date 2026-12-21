@@ -1300,7 +1300,8 @@ describe('a leg\'s output leaves the runner masked (B-170, R-BTN-144 class 7)', 
 
   /** A Runner over a temp home with the state sidecar stubbed out, as the fixtures above hand
    *  it over, running legs through the real builtin executor and wrapper. */
-  const maskRunner = (lines: string[], state: Record<string, unknown>, beatEvery = 60_000): { r: ClaimRun; home: string } => {
+  const maskRunner = (lines: string[], state: Record<string, unknown>, beatEvery = 60_000,
+    maskEnv = ['BATON170_TEST_VENDOR']): { r: ClaimRun; home: string } => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-170-sink-'));
     mkdirSync(join(dir, 'scratch'), { recursive: true });
     const api = {
@@ -1310,7 +1311,7 @@ describe('a leg\'s output leaves the runner masked (B-170, R-BTN-144 class 7)', 
       claim: async () => { throw new BatonRefusal('no-eligible-ticket', undefined, 'none', 400); },
     } as unknown as BatonApi;
     const r = new Runner({ api, home: dir, repository: 'docs', hostname: 'vm-a', harness: 'opencode', session: 'b170-sink',
-      courses: [], stateFile: join(dir, 's.json'), beatEvery, log: (l) => lines.push(l), verbose: true, maskEnv: ['BATON170_TEST_VENDOR'] });
+      courses: [], stateFile: join(dir, 's.json'), beatEvery, log: (l) => lines.push(l), verbose: true, maskEnv });
     (r as unknown as { state: unknown }).state = { get: () => state, set: () => {}, spool: join(dir, 'spool.jsonl') };
     const claim = (r as unknown as { makeRun(path: string): ClaimRun }).makeRun(dir);
     (claim as unknown as { inflight: unknown }).inflight = { claimId: 1, ticket: 'baton:B-x', child: null };
@@ -1318,19 +1319,26 @@ describe('a leg\'s output leaves the runner masked (B-170, R-BTN-144 class 7)', 
   };
   const legOf = (r: ClaimRun) => (r as unknown as { runLeg(course: { scripts: Map<string, string>; scratch?: string }, leg: string, ctx: Record<string, unknown>, scratch: string): Promise<{ kind: string; result?: unknown; error?: string }> });
 
-  it('S-BTN-386: the executor environment omits host routes and the leg log masks rotated file contents', async () => {
+  it('S-BTN-386: builtin omits the trusted push URL, and masks named routes and rotating tokens', async () => {
     const lines: string[] = [];
-    const { r, home } = maskRunner(lines, { runner_id: 1, claim: null });
+    const { r, home } = maskRunner(lines, { runner_id: 1, claim: null }, undefined, ['BATON_GITHUB_API_URL']);
     const file = join(home, 'forge-token');
     const script = join(home, 'rotate.mjs');
     writeFileSync(file, 'reader-initial\n');
     vi.stubEnv('BATON_GITHUB_API_URL', 'https://gate.example/api/v3');
     vi.stubEnv('BATON_GITHUB_TOKEN_FILE', file);
+    vi.stubEnv('BATON_GITHUB_GIT_URL', 'https://git-gate.example');
+    vi.stubEnv('BATON_TRUSTED_PUSH_URL', 'https://trusted-push.example');
     try {
       writeFileSync(script, `import { readFileSync, writeFileSync, renameSync } from 'node:fs';
 export function run() {
-  if ('BATON_GITHUB_API_URL' in process.env || 'BATON_GITHUB_TOKEN_FILE' in process.env) throw new Error('inherited host forge route');
+  if ('BATON_TRUSTED_PUSH_URL' in process.env) throw new Error('inherited trusted push URL');
   const file = ${JSON.stringify(file)};
+  if (process.env.BATON_GITHUB_API_URL !== 'https://gate.example/api/v3' ||
+      process.env.BATON_GITHUB_TOKEN_FILE !== file || process.env.BATON_GITHUB_GIT_URL !== 'https://git-gate.example') {
+    throw new Error('missing builtin forge route');
+  }
+  process.stderr.write('route: ' + process.env.BATON_GITHUB_API_URL + '\\n');
   process.stderr.write('first: ' + readFileSync(file, 'utf8'));
   writeFileSync(file + '.new', 'reader-rotated\\n');
   renameSync(file + '.new', file);
@@ -1340,6 +1348,8 @@ export function run() {
       const out = await legOf(r).runLeg({ scripts: new Map([['implement', script]]) }, 'implement', { leg: 'implement' }, join(home, 'scratch'));
       expect(out).toEqual({ kind: 'ok', result: { done: true } });
       const log = lines.join('\n');
+      expect(log).toContain('route: ***');
+      expect(log).not.toContain('https://gate.example/api/v3');
       expect(log).toContain('first: ***');
       expect(log).toContain('second: ***');
       expect(log).not.toMatch(/reader-(initial|rotated)/);
@@ -1520,10 +1530,10 @@ export async function handoff() { return 'https://example.test/handoff'; }
       expect(said).not.toContain(lf);
       expect(said).not.toContain(crlf);
       expect(said.match(/the leg's close failed/g)?.length).toBe(3);
-      expect(lines.some((l) => l.endsWith('baton: handoff: normal diagnostic'))).toBe(true);
-      expect(lines.some((l) => l.endsWith('baton: handoff: handoff drain: ***'))).toBe(true);
-      expect(lines.some((l) => l.endsWith('baton: handoff: LF drain: ***'))).toBe(true);
-      expect(lines.some((l) => l.endsWith('baton: handoff: CRLF drain: ***'))).toBe(true);
+      // The stream holds an ambiguous CRLF tail until the next frame or the call's end.
+      expect(lines.flatMap((line) => /baton: handoff: (.*)$/.exec(line)?.[1] ?? [])).toEqual([
+        'normal diagnostic', 'handoff drain: ', '***', 'LF drain: ***', 'CRLF drain: ', '***',
+      ]);
     } finally {
       for (const [n, v] of saved) {
         if (v === undefined) delete process.env[n];
@@ -2034,7 +2044,7 @@ it.each([
     courses: [], stateFile: join(dir, 'runner.json'), log });
   try {
     // The fixture's snapshot is not in this checkout; release before running any leg.
-    expect(await runner.runOnce()).toMatchObject({ end_reason: 'released:stale-board' });
+    expect(await runner.runOnce()).toMatchObject({ end_reason: 'released:off-branch' });
     expect(log).toHaveBeenCalledWith(`baton: claimed docs:T-1 at filed, queued leg implement — ticket last written by example at abcdef01${suffix}`);
   } finally {
     runner.stop();

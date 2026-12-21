@@ -83,6 +83,11 @@ checked in the transaction that adds or first accepts a key (§12.1).
 | `repository_members` | `(repository_id, fingerprint)` | `public_key`, `answers` JSON (the `asks` labels it answers), `added_by`, `added_at`, `changed_by`, `changed_at`, `removed_at` | Member keys (R-BTN-204); not built (B-338) |
 | `runner_grants` | `(credential_id, repository_id)` | `capabilities` JSON (expanded), `max_claims` (retiring with B-580, whose migration sets each key's `credentials.max_claims` to the largest of its unrevoked grants' (pending ones included), or 1 when it has none, sets each registration token's `max_claims` to 1, and drops this column; an import of an export made before it maps the column the same way, R-BTN-88), `granted_by`, `granted_at`, `accepted_at` (NULL while pending), `revoked_at` | What a machine key may do where (R-BTN-4, R-BTN-58, R-BTN-146) |
 | `grant_capabilities` | `(credential_id, repository_id, capability_pattern)` | — | A grant's capabilities as rows, derived from `runner_grants.capabilities` in the statement that writes it (§6.6 rule 4) |
+| `runner_cutover` | `singleton` | `collect_at`, `frozen_at`, `retired_at` | Legacy credential migration clock and retirement latch (R-BTN-159) |
+| `runner_cutover_activity` | `(credential_id, repository_id)` | `last_seen` | Last accepted work on an arena, independent of capabilities (R-BTN-159) |
+| `runner_cutover_capabilities` | `(credential_id, repository_id, capability)` | `last_seen` | Per-capability legacy evidence (R-BTN-159) |
+| `runner_cutover_keys` | `legacy_id` | `successor_id`, `retired_at` | Legacy-to-successor binding and no-evidence retirement (R-BTN-159) |
+| `runner_cutover_grants` | `(legacy_id, repository_id)` | `capabilities`, `successor_seen_at`, `reviewed_at`, `retired_at` | Frozen scope and per-arena progress (R-BTN-159) |
 | `sync_keys` | `fingerprint` | `repository_id`, `role`, `public_key` (unique), `added_by`, `added_at`, `revoked_at` | Sync keys, one arena each (R-BTN-93) |
 | `repository_policies` | `(repository_id, version)` | `policy_json` (its `floors` list a field), `hash`, `previous_hash`, `changed_by`, `approver`, `preset`, `at` | Each policy version, append-only (R-BTN-188, R-BTN-189) |
 | `policy_projections` | `repository_id` | `version`, `policy_json`, `effective_hash`, `refusal` | Derived current legacy policy projection or refusal, rebuilt on import (R-BTN-188, R-BTN-189) |
@@ -212,6 +217,7 @@ or one of the event kinds §13.8 marks as history rows.
 |---|---|---|---|
 | `ticket_blocks` | `(ticket_id, kind, ref, leg)`; `leg` `''` for the whole ticket | `repository_id`, `kind`, `ref`, `since`, `until`, `provisional` (the commit a runner-written row waits for), `found` (`before-start`\|`during-run`), `binds` (`gate`\|`advice`), `why` | Each unmet prerequisite, maintained, never recomputed on read (R-BTN-75, R-BTN-120, R-BTN-126) |
 | `attestations` | `id` | `repository_id`, `ticket_id`, `type`, `subject_json`, `value_json`, `writer_class`, `writer_key`, `attested_key`, `nonce`, `lapses_at`, `lapse_refreshed`, `at`, `revoked_at`, `superseded_by` | Work records (R-BTN-181); `lapse_refreshed` tracks whether the alarm updated the block projection, not whether the record was used |
+| `roster_attestations` | `repository_id` | `value_json`, `registration`, `writer_kind`, `writer_key`, `at` | Latest arena-subject `std:roster@1` (R-BTN-181) |
 | `ticket_work_heads` | `ticket_id` | `head`, `observation`, `is_base` | Single work head or start-only base read by sync (R-BTN-191) |
 | `pending_work_writes` | `(ticket_id, head, run_id)` | `start`, `runner_key` | Completed writing runs awaiting an authenticated observation of their reported end (R-BTN-181) |
 | `work_run_reservations` | `(ticket_id, leg)` | `run_id` | Baton-held id of the next run of a run-bound leg (R-BTN-181) |

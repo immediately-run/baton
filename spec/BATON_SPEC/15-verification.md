@@ -24,7 +24,8 @@ description: "BATON_SPEC — 15. Verification: the harness, scenarios and gates.
 - **R-BTN-30 (scenarios are tested or pending by name).** `status: built B-276` Each `S-BTN-<n>` scenario has a test
   under `test/` that names its id in the filename or a literal test or suite title, or has its own
   `spec/scenarios-pending/S-BTN-<n>.json` file. `npm run check:spec` checks both and
-  refuses a pending entry the default branch (its previous tip on a push to that branch) lacks,
+  refuses a pending entry absent from the topic's merge base with the default branch (the PR
+  event's base in PR CI, or the previous tip on a push to the default branch),
   unless the file contains the id of the open ticket that builds it, as a JSON string (`"B-<n>"`):
   a ticket file in `tickets/`, not `tickets/archive/`, whose status is not `done`, `superseded`
   or `withdrawn`. Only inherited entries may contain `null` instead. So a spec change may add
@@ -95,7 +96,7 @@ Each gate is an invariant, the rule that owns it, and the scenarios or tests tha
 | **§4** | | |
 | G-BTN-7 | A post whose `parent_sha` is not the head is refused `head-moved`; a `force` post is held, never adopted unaccepted (R-BTN-11) | tests, S-BTN-13 |
 | G-BTN-18 | An older push's sync never moves the head back (R-BTN-11) | S-BTN-13 |
-| G-BTN-39 | `tickets` holds no body or note (R-BTN-33); only changed rows are rewritten; a runner missing the snapshot commit fetches once, else releases `stale-board` (R-BTN-5) | tests |
+| G-BTN-39 | `tickets` holds no body or note (R-BTN-33); only changed rows are rewritten | tests |
 | G-BTN-42 | The station function gives each fixture ticket the facts its repositories and PRs imply, and the course's selector the leg those facts and Baton's record select; Baton overrides it only by R-BTN-83's held positions | S-BTN-17, -18 |
 | G-BTN-62 | A post is accepted whole only above the last observation number, and only a greater number judges an end or staleness (R-BTN-62) | S-BTN-36, -40 |
 | G-BTN-69 | With no ticket source or station function in the config repository, the CLI's defaults post the board; the default source is the CLI's, never core's (R-BTN-74) | S-BTN-43 |
@@ -168,9 +169,9 @@ Each gate is an invariant, the rule that owns it, and the scenarios or tests tha
 | G-BTN-172 | The landing account comes from the forge's pusher record alone, its label decided once against the protected mapping; neither it nor the posted brief mark establishes the brief's authority, its authorship or who drove a session (R-BTN-194) | S-BTN-220 |
 | G-BTN-118 | Leg logs go only to the directory Baton named, create-only and masked, never delaying the end; Baton holds no bucket credential (R-BTN-128) | S-BTN-98 |
 | G-BTN-119 | `leg log` serves a run only to its arena's owners and administrators (R-BTN-128) | S-BTN-99 |
-| G-BTN-128 | Not built: verified read-only leg trees (R-BTN-133) and default-branch ancestry verification for live claims (R-BTN-143) | S-BTN-109 |
-| G-BTN-138 | Not built for `baton runner start` (B-299): a runner reads nothing at a claim snapshot off the registered default branch (R-BTN-143) | S-BTN-118 |
-| G-BTN-139 | Leg output is masked for the built classes in R-BTN-144; its credential inheritance constraints are not built | S-BTN-119 |
+| G-BTN-128 | Not built: verified read-only leg trees (R-BTN-133). For live snapshot ancestry, see G-BTN-138 | S-BTN-109 |
+| G-BTN-138 | A runner reads nothing at a claim snapshot off the registered default branch (R-BTN-143) | S-BTN-118 |
+| G-BTN-139 | Leg output is masked for the built classes in R-BTN-144; children do not inherit the runner's Baton credentials. Per-leg credential scoping is not built | S-BTN-119, -449 |
 | **§9** | | |
 | G-BTN-1 | Of two concurrent claims for one ticket exactly one succeeds; a claim past R-BTN-4's bound is refused | tests |
 | G-BTN-2 | A repeated `request_id` returns the original claim only to the runner that sent it (R-BTN-4) | S-BTN-1 |
