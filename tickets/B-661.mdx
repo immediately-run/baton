@@ -1,0 +1,43 @@
+---
+id: B-661
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: "B-661 — Runners: show live work first and collapse inactive sessions and capabilities"
+depends_on: []
+project: baton-ui-v2
+repos: [baton]
+description: Make live work easy to scan across hosts while retaining access to historical runners, grants and details.
+---
+
+Four live runners were mixed with 97 inactive entries by host. A working runner appeared over 12,000 pixels down. The sidebar and the page also showed different totals without explaining their scopes.
+
+**Depends on:** none.
+
+**Spec:** [BATON_SPEC §11.4](../spec/BATON_SPEC/11-people.md#sec-11-4), [dashboard UX](../docs/context/ux.mdx).
+
+### What to build
+
+1. Lead Runners with the count and compact list of online runners across hosts. Show active work before idle sessions, with host, runner identity, activity, last seen, ticket, leg, elapsed time, warnings and current session access when reported. Distinguish work elsewhere without exposing unrelated ticket data.
+2. Collapse inactive sessions by default with a count. Keep inactive runners navigable and retain existing host grouping within sections. Put verbose capability and grant lists under disclosures. Preserve diagnostic warnings, statuses, rollout notices and authorized controls.
+3. Check how the sidebar and list count runners. Present a comparable online count in the sidebar and explicitly scope any totals on the page. Preserve stable keys, focus and expansions through polling and liveness transitions.
+
+### Trust
+
+Use the existing session-scoped runner reads. Names and capabilities remain escaped text. Preserve the existing session host validation, grants and confirmation flow.
+
+### Invariants
+
+Keep S-BTN-76 and R-BTN-113 link handling. Name the runner scenario per R-BTN-31. Do not alter liveness or authorization logic.
+
+### Exit criteria
+
+- [ ] A multi-host fixture with 97 inactive and four online sessions shows every online runner before the inactive section. Unknown, empty and stale states remain clear.
+- [ ] Tests cover work elsewhere, capability details, working-to-idle refresh, inaccessible session links, controls, keyboard disclosure and narrow layout.
+- [ ] Typecheck and the test suite pass.
+
+## Status
+
+_filed 2026-12-21._
