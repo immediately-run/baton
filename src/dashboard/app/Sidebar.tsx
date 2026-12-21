@@ -4,11 +4,11 @@
 // count comes from the repository's `repo.list` row and from nothing else (B-208): no screen
 // supplies one. Tenant entries are shown by `repo.list.session.role`; nothing else is hidden by
 // a role — the server's answer draws or refuses.
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { span, utcClock } from '../lib/format';
 import { useFreshness, useNow } from '../lib/reads';
 import type { RepoList, RepoRow, SessionRole } from '../lib/types';
-import { NAV_LABEL, REPOSITORY_NAV, TENANT_NAV, navIdOf, type NavGroup } from './nav';
+import { NAV_LABEL, REPOSITORY_NAV, REPOSITORY_SETTINGS, TENANT_NAV, navIdOf, type NavGroup } from './nav';
 import { Link, navigate, pathOrNull, type Route } from './router';
 import { ThemeToggle } from './theme';
 
@@ -88,7 +88,7 @@ function Group({ group, params, current, count }: { group: NavGroup; params: Rec
 /** The freshness line (B-221 item 2): measured from the last `200` or `304` by the browser's
  *  clock — "Live · updated 7 s ago", "Stale since 12:04 — forbidden: …". Any refusal that is not
  *  a screen of its own is drawn here as its code and message, as text. */
-export function FreshnessLine() {
+export function FreshnessLine({ sync }: { sync?: string | null }) {
   const fresh = useFreshness();
   const now = useNow(1000);
   let head: ReactNode;
@@ -117,14 +117,24 @@ export function FreshnessLine() {
         <span role={fresh.error ? 'alert' : undefined}>{head}</span>
       </span>
       <span className="fresh-every">Polls every {span(fresh.interval)}</span>
+      {sync ? <Link to={sync}>Sync</Link> : null}
     </div>
   );
 }
 
 export function Sidebar({ id, open, route, repos, row, role, onLogout }: { id: string; open: boolean; route: Route | null; repos: RepoList | null; row: RepoRow | null; role: SessionRole | null; onLogout: () => void }) {
   const current = route ? navIdOf(route.screen.id) : null;
+  const picker = useRef<HTMLSelectElement>(null);
+  useEffect(() => { if (open) picker.current?.focus(); }, [open]);
   const picked = route?.params.repository ?? '';
   const list = repos?.repositories ?? [];
+  const params: Record<string, string> = row ? { repository: row.id } : {};
+  const admin = role === 'administrator';
+  const settingsActive = current !== null && ((row && REPOSITORY_SETTINGS.ids.includes(current)) || (admin && TENANT_NAV.ids.includes(current)));
+  const count = (id: string) => {
+    const c = row && navCount(id, row);
+    return c ? <span className={`nav-count${c.warn ? ' tone-warn' : ''}`} title={c.label} aria-label={c.label}>{c.text}</span> : null;
+  };
   const pick = (repository: string) => {
     if (repository === '') {
       navigate('/');
@@ -141,7 +151,7 @@ export function Sidebar({ id, open, route, repos, row, role, onLogout }: { id: s
         <nav aria-label="Screens" className="nav">
           <label className="picker">
             <span className="picker-label">Repository</span>
-            <select className="input" value={list.some((r) => r.id === picked) ? picked : ''} onChange={(e) => pick(e.target.value)}>
+            <select ref={picker} className="input" value={list.some((r) => r.id === picked) ? picked : ''} onChange={(e) => pick(e.target.value)}>
               <option value="">{list.length ? 'All repositories' : 'No repository'}</option>
               {list.map((r) => <option key={r.id} value={r.id}>{r.id}</option>)}
             </select>
@@ -149,21 +159,16 @@ export function Sidebar({ id, open, route, repos, row, role, onLogout }: { id: s
           <ul className="nav-list">
             <li><Link to="/" className="nav-item" current={current === 'root'}><span className="nav-label">{NAV_LABEL.root}</span><span className="nav-count">{list.length}</span></Link></li>
           </ul>
-          {row ? REPOSITORY_NAV.map((g, i) => (
-            <Group
-              key={i}
-              group={g}
-              params={{ repository: row.id }}
-              current={current}
-              count={(navId) => {
-                const c = navCount(navId, row);
-                return c ? <span className={`nav-count${c.warn ? ' tone-warn' : ''}`} title={c.label} aria-label={c.label}>{c.text}</span> : null;
-              }}
-            />
-          )) : null}
-          {role === 'administrator' ? <Group group={TENANT_NAV} params={{}} current={current} /> : null}
+          {row ? <Group group={REPOSITORY_NAV} params={params} current={current} count={count} /> : null}
+          {row || admin ? (
+            <details className="nav-settings" key={settingsActive ? current : 'settings'} open={Boolean(settingsActive)}>
+              <summary>Settings</summary>
+              {row ? <Group group={REPOSITORY_SETTINGS} params={params} current={current} count={count} /> : null}
+              {admin ? <Group group={TENANT_NAV} params={{}} current={current} /> : null}
+            </details>
+          ) : null}
         </nav>
-        <FreshnessLine />
+        <FreshnessLine sync={row && pathOrNull('repository/sync', params)} />
         <div className="side-foot">
           <ThemeToggle />
           <button type="button" className="btn btn-quiet" onClick={onLogout}>Log out</button>

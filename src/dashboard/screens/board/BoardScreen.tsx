@@ -7,7 +7,8 @@
 // The capabilities the read names as granted. No control
 // (a ticket's are on its page), no order and no state computed here. Rows are cards at 375 px.
 import { Controls } from '../../app/controls/Controls';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { RUNNING_SECTION, titleOf } from '../../app/nav';
 import { ReadGate } from '../../app/Refusal';
 import { Link, pathOrNull } from '../../app/router';
 import { span } from '../../lib/format';
@@ -106,11 +107,34 @@ export function BoardScreen({ params }: ScreenProps) {
   const running = useTicketPages(`${base}/tickets?state=running`, true);
   const granted = board.data?.granted_capabilities;
   const adoptions = board.data?.running_diagnostics?.adoptions ?? null;
+  const queueHealth = pathOrNull('repository/queue-health', { repository: repo });
+  useEffect(() => {
+    let frame = 0;
+    const followRunning = () => {
+      window.cancelAnimationFrame(frame);
+      if (window.location.hash !== `#${RUNNING_SECTION}`) return;
+      // The shell or the board may not have been mounted when the browser first saw the hash.
+      frame = window.requestAnimationFrame(() => {
+        const heading = document.getElementById(RUNNING_SECTION);
+        heading?.focus({ preventScroll: true });
+        heading?.scrollIntoView?.();
+      });
+    };
+    followRunning();
+    window.addEventListener('popstate', followRunning);
+    window.addEventListener('hashchange', followRunning);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener('popstate', followRunning);
+      window.removeEventListener('hashchange', followRunning);
+    };
+  }, []);
   return (
     <>
-      <PageHeader title="Board" sub="The repository as it stands: what is running, and what is ready, in Baton’s order." />
+      <PageHeader title={titleOf('repository/board')} sub="The repository as it stands: what is running, and what is ready, in Baton’s order." />
       <SoakPanel key={repo} base={base} />
       <Section title="Ready" count={ready.first.data ? ready.rows.length : undefined} hint={offerViewLabel(ready.first.data?.offer_view) ?? 'Repository queue; actual offers depend on the runner'}>
+        {queueHealth ? <p><Link to={queueHealth}>{titleOf('repository/queue-health')}</Link></p> : null}
         <OfferRunnerPicker base={base} value={runner} onChange={(runner) => select({ repo, runner })} />
         {board.error && !board.data ? <ErrorNote error={board.error} what="The board read" /> : null}
         <Gate pages={ready}>
@@ -125,7 +149,7 @@ export function BoardScreen({ params }: ScreenProps) {
         </Gate>
         {ready.loading ? <Loading what="more ready tickets" /> : null}
       </Section>
-      <Section title="Running" count={running.first.data ? running.rows.length : undefined} hint="Live claims and their holders">
+      <Section title="Running" anchor={RUNNING_SECTION} count={running.first.data ? running.rows.length : undefined} hint="Live claims and their holders">
         <Gate pages={running}>
           {() => (running.rows.length === 0 ? <Empty>No ticket is claimed.</Empty> : (
             <div className="table-wrap tk-wrap">

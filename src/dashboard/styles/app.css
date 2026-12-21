@@ -322,15 +322,12 @@ pre {
 }
 
 .topbar {
-  display: none;
+  display: flex;
   align-items: center;
   gap: 10px;
   padding: 8px 16px;
   border-bottom: 1px solid var(--line);
   background: var(--sunk);
-  position: sticky;
-  top: 0;
-  z-index: 5;
 }
 
 .topbar-where {
@@ -339,6 +336,33 @@ pre {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.nav-settings > summary {
+  cursor: pointer;
+  padding: 8px;
+  font-weight: 600;
+}
+
+.jump {
+  margin-left: auto;
+  width: min(100%, 24rem);
+  min-width: 0;
+}
+
+.jump-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+.jump-problem {
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+}
+
+.jump-problem .refusal h2 {
+  font-size: inherit;
 }
 
 .main {
@@ -928,7 +952,18 @@ select.input {
 
 @media (max-width: 760px) {
   .topbar {
-    display: flex;
+    align-items: flex-start;
+    position: sticky;
+    top: 0;
+    z-index: 5;
+  }
+
+  .topbar-where {
+    display: none;
+  }
+
+  #running {
+    scroll-margin-top: 60px;
   }
 
   .side-in {

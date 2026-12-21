@@ -162,12 +162,12 @@ describe('the frame (B-206 item 1)', () => {
     routes['/v1/owner/docs/grants'] = {};
     renderApp('/repositories/docs/access');
     const nav = await screen.findByRole('navigation', { name: 'Screens' });
-    await within(nav).findByRole('link', { name: /^Board/ });
+    await within(nav).findByRole('link', { name: /^Overview/ });
     expect(screen.getByText(window.location.host)).toBeDefined();
     const text = (name: RegExp) => within(nav).getByRole('link', { name }).textContent;
     expect(text(/^Tickets/)).toBe('Tickets5 · 1');
     expect(text(/^Runners/)).toBe('Runners3/4');
-    expect(text(/^Conditions/)).toBe('Conditions2');
+    expect(text(/^Inbox/)).toBe('Inbox2');
     expect(text(/^Sync ?6/)).toBe('Sync6');
     for (const label of ['Courses', 'Access', 'Policy', 'Rules', 'Attestations']) {
       expect(within(nav).getByRole('link', { name: label })).toBeDefined();
