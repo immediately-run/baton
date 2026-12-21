@@ -1061,3 +1061,9 @@ Evidence: the entry above this day's (`depend` refused on eight dependency quest
 **When Baton refuses an answer the record seems to support, read what the sync posts, not what the ticket file says: the stored row is the sync's payload, and a later change can stop filling a field an earlier check still reads.** The committed test stayed green because it posts a shape the sync no longer produces, so a test of an owner's answer should build its post with the sync's own code.
 
 What changed: nothing in the code; no ticket yet. Neither guess in the earlier entry was right.
+
+## 2026-12-21 — A follow-up can block the very ticket it needs
+
+[B-574](../tickets/B-574.mdx) had merged in [#830](https://github.com/immediately-run/baton/pull/830), but its queued reconciliation waited for B-590. B-590 named B-574 in both `parent` and `depends_on`. The Markdown reader adds every open child to its parent's `blocked_by`. B-574's ticket read showed the child in `detail` even though `waits_on.count` was zero.
+
+**When a follow-up must wait for its predecessor, check the Markdown reader's child blocks as well as the declared dependencies.** With both declarations the two tickets waited on each other. [#981](https://github.com/immediately-run/baton/pull/981) proposes keeping only the prerequisite. Running `ticketsMarkdown` on both versions confirmed that this removes just the reverse wait.
