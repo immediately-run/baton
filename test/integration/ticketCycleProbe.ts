@@ -15,10 +15,10 @@ import {
   advance,
   claimItem,
   endClaim,
-} from '../../test/helpers';
+} from '../helpers';
 import { CREATE_PR_COURSE } from '../../src/defaults/course-pr';
 import { ticketsMarkdown } from '../../src/defaults/tickets-markdown';
-import { makeKey } from '../../test/lib/sshKeys';
+import { makeKey } from '../lib/sshKeys';
 
 beforeEach(async () => {
   await setClock(Date.parse('2026-10-16T12:00:00Z'));

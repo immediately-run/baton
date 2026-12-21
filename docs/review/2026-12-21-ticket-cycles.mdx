@@ -70,13 +70,13 @@ The ten probes below assert observations at the reviewed revision. A passing rep
 
 ### Replay
 
-Use a disposable checkout of the reviewed code with dependencies installed. Copy the adjacent `ticketCycleProbe.ts` into it as `test/integration/ticketCycleProbe.test.ts` and run:
+Use a disposable checkout of the reviewed code with dependencies installed. Copy `test/integration/ticketCycleProbe.ts` from this review into it as `test/integration/ticketCycleProbe.test.ts` and run:
 
 ```sh
 node_modules/.bin/vitest run --project local --project cloudflare test/integration/ticketCycleProbe.test.ts
 ```
 
-The cases use test credentials and the integration harness. The fixture stays outside CI because its assertions describe the old behavior. All 129 test cases passed: 20 probe runs across two hosts and 109 existing cases from the prerequisite, cross-repository, coordinated-closure and ticket-check suites.
+The cases use test credentials and the integration harness. CI type-checks the fixture and skips running it because its assertions describe the old behavior. All 129 test cases passed: 20 probe runs across two hosts and 109 existing cases from the prerequisite, cross-repository, coordinated-closure and ticket-check suites.
 
 ## Deriving the regression cases
 
