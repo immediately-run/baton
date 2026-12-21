@@ -315,18 +315,22 @@ describe('S-BTN-408 a dependency target takes its waiting tickets’ urgency', (
     const file = structuredClone(roadmapPr) as Json;
     file.legs.implement = { ...file.legs.implement, max_queue: 1 };
     const git = new Git().add('E1', { expedite: true }).add('E2', { expedite: true })
-      .add('Q', { rank: 1 }).add('B', { rank: 2 }).add('D', { rank: 5, expedite: true })
+      .add('Q', { rank: 1 }).add('B', { rank: 2 })
+      .add('C', { rank: 7, expedite: true }).add('D', { rank: 5, expedite: true })
       .add('A', { rank: 9, expedite: true, ...waitsOn('B', 'D') });
     git.registry = [course(3, 3, { course: file })];
     const w = await start(git);
     await claim(await grantedRunner(owner, 'docs', 'one', []), 'E1');
-    // D has both sources, so its own expedite still puts it ahead of B.
-    expect((await order(w)).filter((id) => id === 'D' || id === 'B')).toEqual(['D', 'B']);
+    // D keeps A's provenance even though its own expedite puts it alongside C, ahead of B.
+    expect((await read('D')).inherited).toMatchObject({ expedite: 'docs:A' });
+    expect((await order(w)).filter((id) => id !== 'E2')).toEqual(['D', 'C', 'B']);
     await claim(await grantedRunner(owner, 'docs', 'two', []), 'E2');
-    // Ordinary rank now wins. Q has the best rank but closed intake still excludes it.
+    // Rank puts D before C despite ticket ID order. Closed intake still excludes Q.
+    expect((await read('D')).inherited).toMatchObject({ expedite: 'docs:A' });
     expect(await recommended(w)).toMatchObject([
       { ticket_id: 'docs:B', flags: ['expedite-bound'] },
       { ticket_id: 'docs:D', flags: ['expedite-bound'] },
+      { ticket_id: 'docs:C', flags: ['expedite-bound'] },
     ]);
   });
 
