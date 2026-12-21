@@ -8,6 +8,8 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { SCENARIOS_DIR, readScenarioFiles, withScenarioTable } from './lib/scenarioFiles.mjs';
 
+export { checkBaseline as pendingBaseRef } from './lib/checkBaseline.mjs';
+
 export const PENDING = 'spec/scenarios-pending';
 const LEGACY_PENDING = `${PENDING}.json`;
 const RULE = /^- \*\*(R-BTN-\d+(?: \/ R-BTN-\d+)*)\b(.*)$/;
@@ -312,28 +314,8 @@ export function basePending(root, base, verificationPath) {
   return scenarios;
 }
 
-export function isMainPush(env = process.env) {
-  return env.GITHUB_ACTIONS === 'true' && env.GITHUB_EVENT_NAME === 'push' && env.GITHUB_REF === 'refs/heads/main';
-}
-
-/** On Actions pushes to main, origin/main already points at the new tree. Fetch only the
- * previous tip if the depth-one checkout lacks it. PRs use the workflow's fetched base. */
-export function pendingBaseRef(root, env = process.env) {
-  if (!isMainPush(env)) return 'origin/main';
-  const { before } = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, 'utf8'));
-  if (typeof before !== 'string' || !/^[a-f0-9]{40}$/.test(before) || /^0+$/.test(before)) {
-    throw new Error('main push event has no valid previous commit');
-  }
-  try {
-    gitAt(root, ['cat-file', '-e', `${before}^{commit}`]);
-  } catch {
-    gitAt(root, ['fetch', '--no-tags', '--depth=1', 'origin', before]);
-  }
-  return before;
-}
-
-/** `pending` is readPending's map (a Set of bare ids also works); `baseline` the default
- * branch's ids. An entry not in the baseline must name a ticket in `open` (openTickets). */
+/** `pending` is readPending's map (a Set of bare ids also works); `baseline` the comparison
+ * tree's ids. An entry not in the baseline must name a ticket in `open` (openTickets). */
 export function ledgerProblems(ledger, archived, pending, baseline, open = new Set()) {
   const { rules, scenarios, covered, problems } = ledger;
   const out = [...problems];

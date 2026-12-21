@@ -382,10 +382,16 @@ Enterprise hosts.
     with variables checked against that module's bounds. It uses REST for reads the documents
     do not cover. A GraphQL HTTP 4xx or 501 (Not Implemented) is a refusal unless it signals a
     rate limit (429, or an answer with exhausted-quota or retry headers). On refusal, the adapter
-    reads the refused detail and the host's remaining PRs over REST. Outages, transport failures
-    and GraphQL errors still fail the sync, subject to the check-suite rule below. Both readers
-    produce the same facts.
-  - All GitHub requests, including refused GraphQL requests and their REST fallback, share the
+    reads the refused detail and the host's remaining PRs over REST. Both readers produce the
+    same facts.
+  - A GitHub fact read that answers 500, 502, 503 or 504, times out or has an unreadable JSON
+    body is retried at most twice in the same sync, with a short jittered delay. The sync logs
+    each retry with its request and failure reason. A GraphQL detail batch that exhausts those
+    retries is read over REST without disabling GraphQL for later batches; an exhausted GraphQL
+    comment page restarts its PR over REST. If a required REST read still fails, no snapshot is
+    posted. Rate-limit answers do not retry or fall back. Other transport failures and GraphQL
+    errors still fail the sync, subject to the check-suite rule below.
+  - All GitHub requests, including retries, refused GraphQL requests and their REST fallback, share the
     per-sync budget: at most 500 per host that reports a primary quota of at least 5,000 requests
     an hour, and at most 200 per host that reports less or none. A board that needs more fails the
     sync before it exceeds the limit.
@@ -395,7 +401,7 @@ Enterprise hosts.
   - The `branch` course, which reads the config repository's git alone, is not built:
     [the proposal](../proposals/branch-course.md).
 
-- **R-BTN-369 (a runner's host may route the CLI's forge requests).** `status: built B-504`
+- **R-BTN-369 (a runner's host may route the CLI's forge requests).** `status: built B-504 B-505`
   The CLI's environment may name, per forge, a REST base URL `BATON_<FORGE>_API_URL` and a
   token file `BATON_<FORGE>_TOKEN_FILE`, and with them a git base URL `BATON_<FORGE>_GIT_URL`, `<FORGE>` being the forge's name in capitals
   (`BATON_GITHUB_API_URL`). They apply to the repositories on that forge's public host, and
@@ -420,7 +426,7 @@ Enterprise hosts.
     host, what the host set; in a session, what the runner's executor set there (R-BTN-107), so
     a leg's stub reaches the forge as its host decided. It takes neither from repository content,
     a ticket or a leg's output. What the runner hands a leg, and what is masked, is R-BTN-144's.
-  - **Git (not built, B-505).** `BATON_<FORGE>_GIT_URL` is an `https` URL with no user, path, query or fragment (a
+  - **Git.** `BATON_<FORGE>_GIT_URL` is an `https` URL with no user, path, query or fragment (a
     gate's origin), set only with the other two; with it set alone, or with a malformed value,
     every credentialed request fails as above. With it set, a git remote URL
     `<git base>/<owner>/<name>`, with or without `.git`, names that repository on the forge's

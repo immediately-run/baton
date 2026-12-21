@@ -271,8 +271,7 @@ answered by the policy read, and floors, with `floor-violated` and the stop of a
 whose floor is broken (R-BTN-189); human-only keys (`POST /v1/human-keys`, R-BTN-185); and a
 work attestations (R-BTN-181), including a person's answer. The built document's knob
 names, presets and guarantee names are those of `src/core/policy.ts`, which the tables below
-do not match everywhere: the built code still has knobs, a guarantee and a protection report
-store that this section no longer has, which B-189 removes; and it keeps as two lists
+do not match everywhere: the built code keeps as two lists
 (`approvers.members`, `approvers.policy`), as the knob `human_identity` and as the owner settings
 `pushers`, `runner_pushers`, `code_repos` and `scope_policy` what this section's `approvers`,
 `forge_identities`, `code_repos` and `scope_policy` knobs hold (not built, B-560).
@@ -303,6 +302,8 @@ which Baton cannot observe and checks nothing of (R-BTN-107):
   `credential:` values its course requires and its grant admits excepted, which the owner chose
   to hand that leg (R-BTN-144) — or the human's, or one that outlives the leg; and no job the forge runs from a ref a leg pushes holds
   the merge credential or any credential that reaches past the claim.
+  No leg can reach a trusted runner's push URL (R-BTN-182); the deployment denies that reach
+  independently of what it removes from the leg's environment.
 - **Every leg starts afresh.** A leg's environment holds nothing of another run's but what the
   runner hands it: its checkout at the claim's commit and its inputs, which may carry an earlier
   run's text (a hand-off, a resume record) as data.
@@ -385,10 +386,9 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     Baton's migration act.
   - **Previewing a policy change.** `dry_run: true` (`--dry-run` on `policy apply` or `policy set`)
     uses the same current version, approver and change validation as apply, but changes no
-    policy or trust settings and adds no policy audit event. `changed` lists the changed knobs;
-    `guarantees` gives their projected result using Baton's current protection report.
-    `trust_cleared` lists the trust settings apply would clear (`grant:<fingerprint>` or
-    `courier:<fingerprint>`), not grants it would revoke. On a change from `inputs.answers: git`
+    policy and adds no policy audit event. `changed` lists the changed knobs; `guarantees`
+    gives their projected result against the current arena facts. `trust_cleared` is kept as
+    an empty compatibility field. On a change from `inputs.answers: git`
     to `attestation` with no human-only key admitted by the decision route (R-BTN-116),
     `stops.legs` lists the person legs that could take an answer from each live ticket's current
     station, including when another leg is queued, as `{ticket_id, leg}`. `stops.tickets` lists
@@ -507,8 +507,6 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     A cell may name a fact beside the policy's values (`human-gates-hardware`'s owner key).
     Wherever Baton computes a guarantee (the policy read, a floor, a migration), it evaluates the
     whole cell at that moment, so a version's guarantees can change with no new version.
-    **Not built** (B-189): `human-gates` computed from `approvers`; the code reports it
-    broken.
 
     Every guarantee holds against hostile legs, pushers and content where the deployment keeps
     §12.8's duty, within what its knobs' enforcers enforce and nothing §12.8's lists exclude;
@@ -567,8 +565,9 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     labels no grant with a domain and compares no two runs by where they ran: review is
     independent because each review is its own `reads_only` run of the exact head (R-BTN-183).
   - **Nothing requires a leg to write the default branch or a tag.** Claims, status and course
-    history are Baton's, and the standard courses commit only on the ticket's branch under every
-    policy (R-BTN-131). Under `merge.trusted`, no course commits to the default branch and
+    history are Baton's, and the standard courses commit work on the ticket's branch. The
+    cooperative `create-pr` merge stub may fast-forward the tested default tip to the tested
+    candidate, using the merge leg's existing access (R-BTN-131). Under `merge.trusted`, no course commits to the default branch and
     `merge` legs are trusted legs (R-BTN-182). Under `tickets.created: proposed`, nothing writes
     a ticket file on the default branch directly: a ticket a runner's action would create
     (R-BTN-165) and a withdrawal (R-BTN-171) are proposed on a branch and land by a
@@ -577,7 +576,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
   - **Baton's refs.** `refs/baton/*` is open to every writer, and Baton reads nothing from it
     that a trusted leg acts on; `baton-legs/*` is open to every runner and the human
     (R-BTN-190).
-- **R-BTN-181 (attestations: typed statements about work or about a resource).** `status: partly B-338 B-484 B-485 B-487` A typed
+- **R-BTN-181 (attestations: typed statements about work or about a resource).** `status: partly B-338 B-485 B-487` A typed
   statement Baton stores, which a leg may require: a review, a check run, a human's approval, a
   provider's remaining quota. Attestations differ only in their subject and their writer; an
   attestation about a resource instance is a **reading** (R-BTN-76).
@@ -602,6 +601,12 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     posts `std:roster@1`, never a machine key that can post a board. On plain git a `service:`
     key the policy admits may post the roster instead (R-BTN-66). Other policy writer entries
     cannot widen either standard writer restriction.
+
+    `std:roster@1` has the arena as its subject. On a forge it rides the accepted board
+    observation in `roster_attestation: {type, value}`, not the ticket attestation list.
+    On plain git, the host signs `POST /v1/sync/roster?repository=…` with a registered probe key
+    admitted as `service:<fingerprint>` for this type; it need not be allowed to post a board.
+    The latest record is exported for audit, not restored on import (R-BTN-88).
 
     Any of them is also `service:<fingerprint>` for its own key, so a policy entry can name one
     key (a trusted runner or a probe key). A keyless token is not a `service:` key.
@@ -717,8 +722,9 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
   forge gate that serves only that runner. Both are inside the same trust boundary. No leg's
   environment holds the credential. What a trusted runner claims, runs and re-checks before it acts
   is [proposed](../proposals/security.md) (B-140).
-  - **Gate-backed Git writes.** The runner's host environment or startup flags may provide a push
-    URL per config repository, including local endpoints. The CLI consults the setting only
+  - **Gate-backed Git writes.** `BATON_TRUSTED_PUSH_URL` or the startup flag `--trusted-push-url`
+    provides the runner's host-side push URL per config repository, including local endpoints.
+    The CLI consults the setting only
     when performing a trusted leg routed to the runner by rule `trusted`. Ordinary legs and
     other runner operations do not use it. The CLI never takes this URL from repository content,
     a ticket or a leg. With a URL configured, the trusted runner holds no forge credential of its

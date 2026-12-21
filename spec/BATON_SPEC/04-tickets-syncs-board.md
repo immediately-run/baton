@@ -20,6 +20,7 @@ numbers.
     baton.json          # baton_url; courses: [{id, source?, ...explicit overrides}] (R-BTN-134);
                         #   and the CLI's settings (R-BTN-74): default_course, repos,
                         #   agent_command, agent_wrapper, check, legacy_ids,
+                        #   the arena's capability_types (R-BTN-121),
                         #   prefixes, project, tags, projects
     tickets.mjs         # optional ticket source; absent, the CLI's markdown source (R-BTN-74)
     courses/<course>/   # an own course; a sourced course's course.json is its source's (R-BTN-134)
@@ -47,7 +48,8 @@ numbers.
 
 - **R-BTN-48 (a ticket names its course; Baton does not know what the course does).** `status: built` Each
   arena's sync posts a **registry** from `.baton/baton.json`: per course, the fields of
-  R-BTN-51 and its course file (§4.4). Each ticket names its course. Course logic runs outside
+  R-BTN-51 and its course file (§4.4), and beside it the arena's `capability_types` when the file
+  declares them (R-BTN-121). Each ticket names its course. Course logic runs outside
   Baton, in the sync's station function (R-BTN-39, R-BTN-74); Baton validates every station and
   leg name it receives against the course file (R-BTN-69) and never reads a marker, review or
   skill. Which runner may take a ticket of a course is §6's, a course's `version` R-BTN-22's,
@@ -638,9 +640,7 @@ The fingerprint stores no ticket content and is an optimization, never authority
     `version` as the board holds it, and how its source reads (`ticket_source`: `{kind,
     versions}`; absent when the board declared no source, and `version` is `''` when the board
     holds none).
-    R-BTN-143 governs verification of the snapshot's ancestry. If `git cat-file -e <snapshot_sha>` fails or
-    the file is absent, it fetches the default branch once, then releases `stale-board` if it is
-    still missing.
+    R-BTN-143 governs verification and fetching of the snapshot before any file is read.
   - The runner reads the ticket from `origin/<default branch>:<path>`, never the working tree,
     and takes body, exit criteria and PRs from that file. A leg of a course that keeps its
     record on the ticket's branch (R-BTN-131) reads the body and its inputs at that branch's
@@ -749,6 +749,8 @@ The fingerprint stores no ticket content and is an optimization, never authority
     canonical JSON of the rest. **Default sections** (each table's stored columns):
     `repositories`, `repository_owners`, `registration_tokens`, `token_registrations`,
     `credentials`, `sync_keys`, `runner_grants`,
+    `runner_cutover`, `runner_cutover_activity`, `runner_cutover_capabilities`,
+    `runner_cutover_keys`, `runner_cutover_grants`,
     `runners`, `owner_bars`, `ticket_overrides`, `closed_tickets`, `external_resources`,
     `resource_instances`, `instance_serves`, `couriers` (until B-563), `instance_readings`,
     `repository_policies`, `policy_floors`, `human_keys`, `capability_capacity`,

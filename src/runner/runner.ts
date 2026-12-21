@@ -122,6 +122,8 @@ export interface RunnerOptions {
    *  besides the names that say a secret by their ending. `baton run` reads them before the
    *  loop; absent (a caller that is not the CLI), none are named. */
   maskEnv?: string[];
+  /** R-BTN-144 class 2, captured by the launcher and never put into a session brief. */
+  credentialSecrets?: () => readonly string[];
   /** B-234 (R-BTN-195, R-BTN-145): how long a released leg gets to take its safe point and exit
    *  by itself before its still-running session is treated as joinable-and-stuck — killed,
    *  stopped, the claim ended with the signal's reason. The default is the stop ladder's own
@@ -934,8 +936,12 @@ export class Runner {
         if (this.executor.source === 'builtin') return true;
         throw new Error('the executor offers no reattach');
       }
-      const handle = attached ?? await reattach?.call(this.executor, saved);
-      if (handle) await awaitKeptStop(async () => this.executor.stop(handle, 'restart-cleanup'));
+      await awaitKeptStop(async (signal) => {
+        const handle = attached ?? await reattach?.call(this.executor, saved);
+        // A late lookup must not start a stop after we have moved on.
+        signal.throwIfAborted();
+        if (handle) await this.executor.stop(handle, 'restart-cleanup');
+      });
       return true;
     } catch (e) {
       this.log(`baton: cleanup of kept session ${String(saved.session_id ?? '?')} failed (${msg(e)}) — saved for the next restart`);

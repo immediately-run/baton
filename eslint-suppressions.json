@@ -119,14 +119,9 @@
       "count": 4
     }
   },
-  "test/integration/S-BTN-189.repository-policy.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 5
-    }
-  },
   "test/integration/S-BTN-190.guarantees-floors.test.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 4
+      "count": 3
     }
   },
   "test/integration/S-BTN-192.approver-lists.test.ts": {

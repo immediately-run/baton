@@ -1,0 +1,70 @@
+---
+id: B-641
+status: orchestrator
+topics: [baton, courses]
+owns: {}
+prs: []
+needs: ["person:the owners of baton, acp-spotter, fieldhouse and hq land each arena's capability_types in its .baton/baton.json", person:a bundle refresh regenerates the .baton/courses/standard-* bundles without capability_types once CREATE_PR_COURSE drops it]
+tags: [roadmap-item]
+title: B-641 — Course files stop declaring capability types (B-551 stage 2)
+depends_on: [B-551]
+project: baton
+repos: [baton]
+description: Stage 2 of B-551. Once every arena declares its capability types in .baton/baton.json and a bundle refresh drops them from the shipped bundles, the sync refuses any course-local capability_types and the type prompts go.
+---
+
+**Brief:** the owner, 2026-12-15, as relayed by the supervising session: "land stage 1 now, stage 2 after the bundle refresh." B-551's stage 1 landed by #820 and #797; this ticket is its stage 2, moved here from B-551's plan.
+
+**Spec:** [BATON_SPEC §5.6](../spec/BATON_SPEC/05-courses.md#sec-5-6) ([R-BTN-121](../spec/BATON_SPEC/05-courses.md#sec-5-6), where capability types are declared), [§4.1](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-1) ([R-BTN-51](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-1), `.baton/baton.json`; [R-BTN-48](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-1), the registry post), [§12.6](../spec/BATON_SPEC/12-security.md#sec-12-6) ([R-BTN-157](../spec/BATON_SPEC/12-security.md#sec-12-6), the `<type>:*` grant prompt), [§14](../spec/BATON_SPEC/14-api.md) (`GET …/courses`).
+
+**Depends on:** B-551 (stage 1: the arena's declaration in `.baton/baton.json`, a matching course declaration accepted beside it).
+
+**Not needed:** B-354 — its at-least types are declared the same way wherever the declaration lives; this ticket only moves where it lives.
+
+**Not needed:** B-353 — runner leg selection reads no capability type declaration.
+
+**Not needed:** B-140 — the merge runner does not read capability types, and `.baton/baton.json` is already a control input.
+
+**Not needed:** B-189 — grant roles and domains are unchanged; a grant still names capabilities, never a type declaration.
+
+### Why
+
+B-551 moves capability types from course files to the arena. Stage 1 lets `.baton/baton.json` declare them and accepts a course declaration that matches. Stage 2 refuses any course-local `capability_types`. It cannot land with stage 1:
+
+- `main`'s committed `.baton/courses/standard-create-pr/course.json` still declares `inference`. With the refusal, S-BTN-105 and the B-139 tests fail, and an arena syncing that bundle would be refused live.
+- B-598 forbids a ticket PR from changing the `.baton/courses/standard-*` or `create-pr/legs/*.mjs` bundles: only a bundle refresh regenerates them from the source.
+- The live arenas (baton, acp-spotter, fieldhouse, hq) still declare their types in course files, not in `.baton/baton.json`. A course file without its types, in an arena that declares none, loses its `from: executor` gate (R-BTN-107): a runner without `executor.provides` could take an inference leg.
+
+### What to build
+
+The order matters; each step is safe only after the one before it.
+
+1. **Every arena declares its types in `.baton/baton.json`.** Each live arena's owners add `capability_types` there, the same definitions its course files hold. Stage 1 accepts the matching course declarations beside them. This is outside this repository for acp-spotter, fieldhouse and hq (see `needs:`).
+2. **The shipped courses stop declaring types.** `CREATE_PR_COURSE` (`src/defaults/course-pr.ts`) drops `capability_types`; `CREATE_PR_CAPABILITY_TYPES` stays, the declaration `baton repo init` seeds into the arena. A bundle refresh (B-598) then regenerates `.baton/courses/standard-*` without the key. This step may land as its own PR before step 3.
+3. **The validator refuses a course-local declaration.** `capability_types` leaves `validateCourse`'s top-level keys (`src/core/course.ts`), so a course file holding it is refused `unknown key`, even one matching the arena. The arena's declaration is the only one: the sync always posts it (`{}` when `.baton/baton.json` has none), `Courses.apply` validates against it, and executor types come from it alone (`src/core/executorCaps.ts`, the `courses.executor_types` column then unused). The runner's discovery (`inferenceNeeds`, `src/runner/home.ts`) and the course kit (`src/local/testCourse.ts`) drop their course-file fallback. `GET …/courses` drops each course's `capability_types`, keeping the arena's.
+4. **The prompts go.** R-BTN-121's grant clause and R-BTN-157 drop the `<type>:*` grant prompt (printing every course defining the type), and the **Courses** view no longer lists types two courses define differently: one arena declaration leaves nothing to compare. The capacity preflight already went with B-551.
+5. **Spec.** R-BTN-121 says the arena alone declares types and a course file may not contain `capability_types`; R-BTN-51's and R-BTN-48's text and §14's `GET …/courses` row follow.
+
+#797's commit `db96082b9` built steps 2 to 5 at once; reuse it, apart from the bundle changes B-598 forbids.
+
+### Trust
+
+The arena's declaration is in `.baton/baton.json`, a control input on the default branch, written by a reviewed PR and admitted by the policy's paths as course files are (R-BTN-184). A leg never writes it. The refusal narrows what a course file may say; it adds no input.
+
+### Invariants
+
+- R-BTN-174: capabilities are matched by name; what a runner has is its own statement.
+- R-BTN-107 and R-BTN-121: a `from: executor` type counts only from `executor.provides`. No step may leave a live arena whose inference legs lose that gate: step 2 follows step 1 in every arena that syncs the bundle.
+- B-598: the bundles change only by a bundle refresh.
+
+### Exit criteria
+
+- [ ] Each live arena's `.baton/baton.json` declares the types its courses use, and its next sync is accepted.
+- [ ] The committed `.baton/courses/standard-*` bundles carry no `capability_types` (a bundle refresh after step 2).
+- [ ] S-BTN-73: a course file declaring `capability_types`, even the arena's own, is refused at sync, naming the key; a course using an arena-declared type is accepted; an undeclared type is refused, naming it.
+- [ ] S-BTN-105 and the B-139 tests pass against the refreshed bundles.
+- [ ] `npm test` and `npm run typecheck` green.
+
+## Status
+
+_filed 2026-12-15 by the supervising session, splitting B-551's stage 2 out of #797._

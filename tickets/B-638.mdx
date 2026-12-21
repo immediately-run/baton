@@ -1,0 +1,82 @@
+---
+id: B-638
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-638 — Under host routing, a green gate waits for a person to mark a draft ready without rerunning, through a declared output
+depends_on: [B-505]
+project: baton
+description: When a green gate under host routing leaves a GitHub draft for a person to mark ready, sync queues run-tests again on the same head every sync. A wait that recorded the hand-off as manual-draft-N outputs was dropped from B-505 because run-tests does not declare them, so the runner rejected the result. Build the wait through a declared contract, if a routed draft still needs a person.
+repos: [baton]
+---
+
+**Brief:** the owner, 2026-12-15, in a Claude Code session, to the supervising session after taking B-505's PR over (`review-rounds-10` answered `owner` on 2026-12-14): "take over #715 and drop the manual-draft hand-off". The hand-off left B-505 and is this ticket.
+
+**Spec:** [BATON_SPEC §3.4](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4) ([R-BTN-369](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4): a host may route the CLI's forge requests), [BATON_SPEC §5.5](../spec/BATON_SPEC/05-courses.md#sec-5-5) ([R-BTN-82](../spec/BATON_SPEC/05-courses.md#sec-5-5): a leg's declared outputs, checked by the runner), scenario [S-BTN-377](../spec/scenarios/S-BTN-377.md) (the routed-draft hand-off).
+
+**Depends on:** B-505.
+
+**Not needed:** B-504 — It merged in #716 before this ticket was filed, and its routed promotion is described below.
+
+**Related:** B-602 (routed draft promotion), B-504 (#716).
+
+**Check before you claim it.** B-504 (#716, merged 2026-12-15) already promotes a routed GitHub draft: `ready()` (`src/defaults/forges/index.ts`) sends one fixed `markPullRequestReadyForReview` mutation to `/graphql` beside the routed REST base, and fails the gate naming the route when it answers 404, 405 or 501. When `main` was merged into #715, B-505's manual-ready outcome below gave way to that promotion. So a green gate no longer leaves a routed draft for a person, unless the host's route cannot carry the mutation; then the gate fails. Ask the owner whether this ticket, and B-602, still stand.
+
+### What it was for
+
+Under host routing (R-BTN-369), GitHub REST cannot take a native draft out of draft. B-505's branch therefore ended a green `run-tests` gate on a still-current routed draft with a manual outcome: `ready()` returned `{ kind: 'manual', url }`, and the leg's end detail named the PR for a person to mark ready. The owner chose that exception on 2026-12-13 (`review-question-7`), before B-504's promotion reached `main`.
+
+While the person had not acted, sync still saw an open draft with a green marker. `stationsPr` (`src/defaults/course-pr.ts`) turns a green gate with an open draft into `open` ("Queue the write-capable gate to clear drafts on green CI"), so every sync queued `run-tests` again on the same verified head and base. Each rerun ran the suite, could push another marker and spent one of the leg's `max_runs`. B-505's round 9 review raised this ([discussion](https://github.com/immediately-run/baton/pull/715#discussion_r4907048296)).
+
+A fix leg answered it on B-505's branch. Its hand-off:
+
+- `src/defaults/manual-drafts.ts`: `MANUAL_DRAFT_SCHEMA` (`std:forge.change@1`) and `recordedManualDrafts`, which read the gate's outputs back.
+- `src/defaults/stub-runtime.ts`: `run-tests` returned one `manual-draft-N` output per handed-off draft (repository, number, URL, `head_sha`, `state: 'draft'`). A sibling-only gate also returned `pr` and `finished_self_loop`.
+- `src/defaults/course-pr.ts`: sync found the gate's journal entry for the current marker and placed `run-tests` `waiting` on `owner` while every open draft matched a recorded URL and head, and the marker's base was the default head. It resumed at `review` when the draft was marked ready, and reopened the gate when the home head, the base or a sibling draft's head moved. `pr-markers.ts` gained `currentGateMarker` for this.
+- `src/defaults/pr-close.ts`: `testsClose` accepted a sibling-only gate's PR URL as evidence when a recorded manual draft named it.
+- `PrReady`'s `manual` case carried `head`, and `github-facts.ts` set a draft's `headOid`.
+- S-BTN-377's text, `docs/standard-courses.mdx` and two cases in `test/integration/S-BTN-387.host-git.test.ts`.
+
+### The finding it did not survive
+
+B-505's round 10 review ([discussion](https://github.com/immediately-run/baton/pull/715#discussion_r4913576177)) found that `run-tests` declares only `gate-question`, `gate-unavailable` and `host-flaky`, both in `CREATE_PR_COURSE` and in the shipped `create-pr` course. The runner calls `checkLegOutputs` (`src/runner/contracts.ts`) before `close` in `src/runner/claimRun.ts`, and `src/core/contracts.ts` rejects a name the course does not declare ("the leg returned an undeclared output"). A real leg therefore released with `error.contract-output` before it wrote the green marker or recorded the hand-off, so sync never saw the entry it waited on. **A leg's outputs must be declared in the course in force, or the runner rejects the result.** The tests called `standard` and `close` directly and injected the journal entry, so they did not catch it.
+
+### Where the removed code is
+
+On B-505's branch `claude/B-505-host-git-base` ([#715](https://github.com/immediately-run/baton/pull/715)):
+
+- `ea078ee52cbe35690dc9591ae2565fbc5ca8d9ee`: the hand-off. It also regenerated `.baton/courses/` bundles; do not take those (B-598).
+- `826be244585b3d48fec6dccd8f7b647d9163011c`: a draft's `headOid` in `github-facts.ts`.
+- `89287b6e0ad2f250028d9003e6eb02b8bf18c0b1`: S-BTN-377's wording.
+- `6aad149215dd5578c1f4595d82fa50d2de9f7ec8`: the commit that removed all three.
+- `5f1184af56ac0e62783f8b376c6cf4aaa59a6ec1`: the round-8 manual-ready outcome the hand-off built on (`PrReady`, the end detail naming the PR). The merge of `main` into the branch after `e24e5b2ce` replaced it with B-504's promotion.
+
+Recover the source with `git show ea078ee52 -- . ':!.baton'`.
+
+### What to build
+
+1. **Wait without rerunning the gate.** While a routed draft handed to a person stays at its tested head, and the home marker's inputs are current, sync does not queue `run-tests` again. A moved head or base reopens the gate. Marking the draft ready resumes the course at `review`, or `merge` after review, without another test run.
+2. **Record the hand-off through a declared contract.** Use a representation the course in force accepts: declare the output in `create-pr`'s `run-tests` (source graph and `CREATE_PR_COURSE`), or carry the hand-off in a field the runner already records. Do not regenerate the standard bundles in the ticket's PR (B-598); they are refreshed separately.
+3. **Test through the runner.** Extend S-BTN-377 so that the gate's result passes runner output validation and is recorded, then sync waits, then resumes. Do not inject the journal entry.
+
+### Trust
+
+No new input from people. The hand-off records a draft's URL and head that the gate read through the routed forge after its head check. Sync trusts only a run-tests journal entry that Baton recorded for the current gate marker, never a PR's text or the sync host's routing settings.
+
+### Invariants
+
+- The gate is never bypassed with `gh` (S-BTN-377).
+- A draft whose head or base moved after the test is retested, never waited on.
+- [R-BTN-82](../spec/BATON_SPEC/05-courses.md#sec-5-5): a leg returns only the outputs its course declares.
+
+### Exit criteria
+
+- [ ] S-BTN-377 covers the hand-off through runner validation and recording: wait, resume on ready, retest on a moved head or base.
+- [ ] `npm test` and `npm run typecheck` pass.
+- [ ] `npm run check:spec` and `npm run check:wiki` pass.
+
+## Status
+
+_filed 2026-12-15, at the owner's instruction above, when the hand-off left B-505._

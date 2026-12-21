@@ -18,6 +18,21 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-15 — R-BTN-121, R-BTN-178: capability types declared by the arena, stage 1 (B-551).**
+  Rules changed: R-BTN-121 (`.baton/baton.json` may declare the arena's types; a course may still
+  declare one only as the arena does; the arena's declaration is served beside the courses),
+  R-BTN-178 (`baton admin capacity set` asks for no confirmation); wording only: R-BTN-51's layout
+  and R-BTN-48's registry post name the arena's `capability_types`; §14's `GET …/courses` (the
+  arena's `capability_types`) and `GET /v1/admin/capacities` (no `?capability=`, no `requiring`).
+  Scenario S-BTN-73's text follows, and S-BTN-297's (no `requiring`). R-BTN-121 also states what
+  #820 built for a declaration dropped from `.baton/baton.json` — the one last accepted stays in
+  force — and B-642 files clearing it. The Decisions entry on capability types (§91) now names the
+  arena's declaration. The owner, 2026-12-08, acting on the complexity review (C4),
+  chose "Spec + tickets", filed as B-551 in two stages; on 2026-12-10 split them ("split into two
+  stages", #820 building stage 1's core); and on 2026-12-15, as the supervising session relayed:
+  "land stage 1 now, stage 2 after the bundle refresh." Stage 2 — refusing any course-local
+  `capability_types` and dropping the `<type>:*` grant prompt (R-BTN-157) — is B-641: the shipped
+  bundles still declare `inference`, and B-598 lets only a bundle refresh change them.
 - **2026-12-15 — R-BTN-74, R-BTN-199, R-BTN-376: Dibber versions across arenas.**
   Rules changed: R-BTN-74, R-BTN-199; added: R-BTN-376 and §6.6's claim gate `dibber`; wording only: R-BTN-197 (its
   "no other answer" sentence names the `Baton-Client` version); §4.4's `source.dibber`, §13's
@@ -769,6 +784,11 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   prose. Neither value changes a guarantee or the cooperative merge leg. The CLI half and its
   executable scenario stay B-267's, after B-140. The owner, 2026-12-01, of landing the spec part on
   its own branch and leaving B-267 behind B-140: "yes to all".
+
+- **2026-11-30 — R-BTN-131: test before the first review and before merge (B-427).**
+  The owner revised B-110: "Unit test execution must happen prior to merge, but … it doesn't
+  have to happen for every single iteration of the fix review loop." A fix goes straight to the
+  CI-waited review; Baton requires a recorded green gate on the exact head it merges.
 
 - **2026-11-30 — R-BTN-182: a deployment gate may hold the trusted runner's forge credential (B-266).**
   Rules changed: R-BTN-182; §12.8's list of what is left to the deployment; R-BTN-180's note on which
@@ -6888,6 +6908,13 @@ changes):
   Chose each course file over the repository's `baton.json` (owner); two courses may define one
   type differently, and the dashboard shows it. Rejected: keeping `ROLES` in docs' vendored
   library — core would keep one deployment's vocabulary.
+- **Capability types declared by the arena** (2026-12-15, owner; R-BTN-121): the 2026-10-17
+  choice of each course file over `baton.json` is reversed. A name is granted per arena and
+  counted per tenant, yet defined per course, so two courses defining it differently needed two
+  confirmation prompts to adjudicate (complexity review C4, B-551). The arena declares a type once
+  in `.baton/baton.json`; a course may still declare one only as the arena does, until B-641
+  refuses course declarations once the shipped bundles and every arena have moved. Still not a
+  core vocabulary: the arena, not core, defines the types.
 - **One registry of actions; Baton serves MCP** (2026-10-17, owner; R-BTN-129, R-BTN-130):
   the REST API, the CLI, the dashboard and MCP are surfaces of one list, checked by one
   function. The owner chose today's roles and scopes over named permissions, a remote MCP
