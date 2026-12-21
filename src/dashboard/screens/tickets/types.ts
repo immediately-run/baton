@@ -94,6 +94,8 @@ export interface TicketShow extends TicketRow {
 }
 
 export interface Block {
+  binds?: 'gate' | 'advice';
+  why?: string;
   kind: string;
   leg?: string;
   ref: string;
@@ -112,7 +114,8 @@ export interface HistoryRow {
   id: number;
   at: number;
   kind: string;
-  claim_id?: number;
+  actor?: string;
+  claim_id?: number | null;
   runner_id?: number;
   leg?: string;
   reached?: string;

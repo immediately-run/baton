@@ -118,6 +118,17 @@ export class History {
     return { rows: page, ...(rows.length > limit ? { next_before: page[page.length - 1].id } : {}) };
   }
 
+  /** Operator and automatic overrides live in the event log, not in course history. Keep
+   *  their sequence and cursor separate from the history's row ids. */
+  overrides(ticket: string, before: number | null, limit: number) {
+    const rows = this.rows<{ id: number; at: number; kind: string; actor: string; claim_id: number | null; detail_json: string | null }>(
+      `SELECT seq AS id, at, kind, actor, claim_id, detail_json FROM events
+       WHERE ticket_id = ? AND kind = 'override' AND seq < ? ORDER BY seq DESC LIMIT ?`,
+      ticket, before ?? Number.MAX_SAFE_INTEGER, limit + 1);
+    const page = rows.slice(0, limit).map(({ detail_json, ...row }) => ({ ...row, detail: detail_json ? JSON.parse(detail_json) : null }));
+    return { rows: page, ...(rows.length > limit ? { next_before: page[page.length - 1].id } : {}) };
+  }
+
   /** The alarm (R-BTN-81): the history of tickets closed more than 90 days ago, a batch at a
    *  time through `closed_unpurged`; each such closure is marked purged so it is never scanned again.
    *  A ticket that came back is not closed (its `closed_tickets` row is deleted when it returns). */

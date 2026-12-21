@@ -86,6 +86,14 @@ it.each(['board', 'tickets'])('S-BTN-260: %s distinguishes a full runner queue f
   expect(messageOf('GATE').classList.contains(isBoard ? 'tone-warn' : 'tk-band-warn')).toBe(true);
 });
 
+it.each(['board', 'tickets'])('S-BTN-454: %s shows one id and preserves a distinct id in its accessible label', async (page) => {
+  const ready = `${LIST}${page === 'board' ? '?state=ready' : ''}`;
+  serve({ [ready]: { tickets: [{ ...ROWS[0], title: 'READY — Follow R-20' }], counts: COUNTS, matched: 1 } });
+  renderApp(`/repositories/docs/${page}`);
+  const link = await screen.findByRole('link', { name: 'docs:READY Follow R-20' });
+  expect(link.getAttribute('href')).toBe('/repositories/docs/tickets/READY');
+});
+
 it.each(['board', 'tickets'])('S-BTN-22: %s shows a selected runner’s offers and falls back after it expires', async (page) => {
   const query = page === 'board' ? '?state=ready' : '';
   const answer = (ready_position: number) => ({ tickets: [{ ...ROWS[0], rank: 20, ready_position }], counts: COUNTS, matched: 1 });

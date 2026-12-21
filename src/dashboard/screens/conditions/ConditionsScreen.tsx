@@ -35,8 +35,7 @@ function QuestionRow({ question, repository }: { question: Question; repository:
       <KindMark kind={QUESTION_KIND} />
       <div className="needs-main">
         <div className="needs-title">
-          <TicketLink id={question.ticket_id} repository={repository} />
-          {question.title ? <Text value={question.title} /> : null}
+          <TicketLink id={question.ticket_id} title={question.title} repository={repository} />
         </div>
         <div className="needs-detail">
           <span>leg <Text mono value={question.leg} /></span>

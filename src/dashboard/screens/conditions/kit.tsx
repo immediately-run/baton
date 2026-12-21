@@ -3,27 +3,13 @@
 // CLI line that answers it, and a condition's restarts. Presentation only — no read and no
 // call is made here, and every value drawn is a read's text (§12.3).
 import type { ReactNode } from 'react';
-import { Link, pathOrNull } from '../../app/router';
+import { TicketLink } from '../../lib/TicketLabel';
+export { TicketLink } from '../../lib/TicketLabel';
 import { ExtLink } from '../../lib/links';
 import { Text, textOf } from '../../lib/Text';
 import { Badge, CliLine, type Tone } from '../../lib/ui';
 import type { Condition, Question } from './types';
 import './conditions.css';
-
-/** A qualified ticket id's two halves; a bare id is its own local id. */
-export function splitTicket(id: string, repository: string): { repository: string; local: string } {
-  const at = id.indexOf(':');
-  return at > 0 ? { repository: id.slice(0, at), local: id.slice(at + 1) } : { repository, local: id };
-}
-
-/** A ticket id from a read: a link to its page when it is id-shaped, else its text. */
-export function TicketLink({ id, repository, children }: { id: unknown; repository: string; children?: ReactNode }) {
-  if (typeof id !== 'string' || id === '') return <span className="mut">—</span>;
-  const t = splitTicket(id, repository);
-  const to = pathOrNull('repository/tickets/{ticket}', { repository: t.repository, ticket: t.local });
-  const label = children ?? <Text mono value={id} />;
-  return to ? <Link to={to}>{label}</Link> : <>{label}</>;
-}
 
 export interface Kind {
   /** Baton's plain name for the kind. Null for a course's own type: its name is the data. */

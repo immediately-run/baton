@@ -24,12 +24,7 @@ import '../tickets/tickets.css';
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
 function TicketCell({ row, repository }: { row: TicketRow; repository: string }) {
-  return (
-    <TicketLink id={row.ticket_id} repository={repository}>
-      <Text mono value={row.ticket_id} />
-      {row.title != null ? <span className="tk-title"> <Text value={row.title} /></span> : null}
-    </TicketLink>
-  );
+  return <TicketLink id={row.ticket_id} title={row.title} repository={repository} />;
 }
 
 function ReadyRow({ row, repository, runner }: { row: TicketRow; repository: string; runner: string }) {

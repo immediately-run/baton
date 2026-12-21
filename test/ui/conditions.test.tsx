@@ -75,6 +75,7 @@ describe('the Conditions list (B-219 item 1)', () => {
     await screen.findByRole('heading', { name: 'Needs you' });
     const kinds = rowsOf().map((r) => r.querySelector('.needs-kind')!.textContent);
     expect(kinds).toEqual(['■Retries exhausted', '?Question', '▲ask.owner', '◆Interaction request']);
+    expect(within(rowsOf()[1]).getByRole('link', { name: 'docs:P a fixture' }).getAttribute('href')).toBe('/repositories/docs/tickets/P');
     // A name is tied to the type that renders it; a course's own type is its own name.
     expect(kindOf({ type: 'hitl.review', disposition: 'suspend' }).name).toBe('Waiting on a person');
     expect(kindOf({ type: 'ask.owner', disposition: 'suspend' }).name).toBeNull();
