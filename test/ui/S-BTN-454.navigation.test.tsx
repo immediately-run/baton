@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SCREENS } from '../../src/core/screens';
 import { titleOf } from '../../src/dashboard/app/nav';
 import { REPOSITORY_REFUSED } from '../../src/dashboard/app/Refusal';
@@ -106,9 +106,11 @@ describe('S-BTN-454 dashboard navigation', () => {
 
   it('follows a direct Running URL when the shell and Running data load asynchronously', async () => {
     const repositories = deferredAnswer();
+    const ready = deferredAnswer();
     const tickets = deferredAnswer();
     mockFetch({
       '/v1/repositories': () => repositories.promise,
+      [`/v1${docs}/tickets?state=ready`]: () => ready.promise,
       [`/v1${docs}/tickets?state=running`]: () => tickets.promise,
     });
     renderApp(`${docs}/board#running`);
@@ -116,6 +118,11 @@ describe('S-BTN-454 dashboard navigation', () => {
     repositories.resolve({ body: list });
     const heading = await screen.findByRole('heading', { name: 'Running' });
     await waitFor(() => expect(document.activeElement).toBe(heading));
+    const scroll = vi.fn();
+    heading.scrollIntoView = scroll;
+    ready.resolve({ body: { tickets: [{ ticket_id: 'docs:B-1' }] } });
+    await screen.findByRole('table', { name: 'Ready tickets' });
+    expect(scroll).toHaveBeenCalledOnce();
     tickets.resolve({ body: { tickets: [] } });
     await screen.findByText('No ticket is claimed.');
     expect(document.activeElement).toBe(heading);

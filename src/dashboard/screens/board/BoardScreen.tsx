@@ -7,7 +7,7 @@
 // The capabilities the read names as granted. No control
 // (a ticket's are on its page), no order and no state computed here. Rows are cards at 375 px.
 import { Controls } from '../../app/controls/Controls';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { RUNNING_SECTION, titleOf } from '../../app/nav';
 import { ReadGate } from '../../app/Refusal';
 import { Link, pathOrNull } from '../../app/router';
@@ -108,6 +108,16 @@ export function BoardScreen({ params }: ScreenProps) {
   const granted = board.data?.granted_capabilities;
   const adoptions = board.data?.running_diagnostics?.adoptions ?? null;
   const queueHealth = pathOrNull('repository/queue-health', { repository: repo });
+  const readyPending = (ready.first.data === undefined && !ready.first.error) || ready.loading;
+  const wasReadyPending = useRef(readyPending);
+  useLayoutEffect(() => {
+    // Ready is above the anchor. Its first response or next page can push Running out of view.
+    if (wasReadyPending.current && !readyPending && window.location.hash === `#${RUNNING_SECTION}`) {
+      const heading = document.getElementById(RUNNING_SECTION);
+      if (heading && document.activeElement === heading) heading.scrollIntoView?.();
+    }
+    wasReadyPending.current = readyPending;
+  }, [readyPending]);
   useEffect(() => {
     let frame = 0;
     const followRunning = () => {
