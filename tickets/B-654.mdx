@@ -1,0 +1,43 @@
+---
+id: B-654
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: "B-654 — Dashboard: fit retry summaries and Board warnings on a phone"
+depends_on: []
+project: baton-ui-v2
+repos: [baton]
+description: Size the retry summary to its contents and wrap offer warnings so the first decision and its explanation fit on a phone.
+---
+
+At 375 × 812 the first of 94 inbox entries started 17,825 CSS pixels down. The retry summary inherited the flex sizing intended for a column inside a row. The Board's Ready warnings also overflowed a 343 px card by 85 px.
+
+**Depends on:** none.
+
+**Spec:** [BATON_SPEC §11.4](../spec/BATON_SPEC/11-people.md#sec-11-4), [phone widths](../docs/context/design-brief.mdx#constraints-a-design-must-keep).
+
+### What to build
+
+1. Give the retry summary in `ConditionsScreen.tsx` its own content-sized style. Scope flexible sizing to the contents of rows, preserving the shared Attestations and Sync layouts.
+2. Allow long offer explanations in Board cards to wrap without losing the glyph, link or reason. Leave short status marks intact.
+3. Exercise both in a rendering browser with local fixtures, including an expanded retry list, at 375 and 1193 px. Keep a regression check in the UI suite.
+
+### Trust
+
+Only existing read data. Keep hostile ticket and rule strings as React text.
+
+### Invariants
+
+Limit changes to the layout of the existing summary and warnings. Preserve keyboard access, retry confirmations and table headings. Keep S-BTN-76 green; name the layout scenario per R-BTN-31.
+
+### Exit criteria
+
+- [ ] With 46 retry decisions and 94 entries, the first collapsed-list row begins within the first 812 px and the expanded summary grows with its contents.
+- [ ] Two long intake warnings fit without horizontal scrolling at 375 px. Desktop retains its table and no excess summary space.
+- [ ] Typecheck and the test suite pass.
+
+## Status
+
+_filed 2026-12-21._
