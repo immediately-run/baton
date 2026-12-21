@@ -13,6 +13,7 @@ import { Stations } from './stations';
 import { Questions } from './questions';
 import { OutsideWork, ARRIVAL_TYPE, EVIDENCE_TYPE } from './outsideWork';
 import { Conditions } from './conditions';
+import { RunnerCredentialCutover } from './runnerCredentialCutover';
 import { Waits } from './waits';
 import { RunnerFaults } from './runnerFaults';
 import { QueueHealth } from './queueHealth';
@@ -147,7 +148,8 @@ export class BatonCore {
     this.capacity = new Capacity({ store, now: () => this.now(), config: ports.config });
     this.syncWants = new SyncWants({ store, now: () => this.now() });
     this.ownerState = new OwnerState({ store, now: () => this.now(), origin: ports.config.BATON_ORIGIN,
-      policies: this.policies, restoreNext: (...args) => this.stations.restoreNext(...args) });
+      policies: this.policies, restoreNext: (...args) => this.stations.restoreNext(...args),
+      restoreCutoverReviewNotices: () => new RunnerCredentialCutover(store, () => this.now(), this.conditions).restoreReviewNotices() });
     const notifications = {
       notifyCore: (...args: Parameters<Conditions['notifyCore']>) => this.conditions.notifyCore(...args),
       closeCore: (...args: Parameters<Conditions['closeCore']>) => this.conditions.closeCore(...args),
@@ -220,7 +222,8 @@ export class BatonCore {
       dependencyVisibilityChanged: () => this.blocks.refreshPrerequisiteVisibility(), barsChanged: (repo) => this.noProgress.settleRepository(repo),
       attestationsChanged: (repo) => this.blocks.refreshAttestations(repo),
       policies: this.policies, humanBreakGlass: () => this.humanBreakGlass(), reapForRetire: (repository, actor) => this.claims.retireReaps(repository, actor),
-      conditionsForRetire: (repository) => this.conditions.retired(repository) });
+      conditionsForRetire: (repository) => this.conditions.retired(repository),
+      reviewMigratedGrant: (actor, repo, fingerprint) => { new RunnerCredentialCutover(store, () => this.now(), this.conditions).review(actor, repo, fingerprint); } });
     this.stations = new Stations({ store, now: () => this.now(), requiredBars: (repo) => this.admin.requiredBars(repo) });
     // R-BTN-116: a person leg's question and answer. Its arrival moves the ticket as a claim's
     // does — the queues' membership follows (R-BTN-79), the blocks are re-evaluated (R-BTN-75),
@@ -729,8 +732,8 @@ export class BatonCore {
 
   private rowsFor = rowsFor;
 
-  async board(repo: Repository, p: BoardPayload, issuer: string | null = null, workAuthority = true) {
-    return board(this, repo, p, this.rowsFor, issuer, workAuthority);
+  async board(repo: Repository, p: BoardPayload, issuer: string | null = null, workAuthority = true, rosterWriter?: import('./roster').RosterWriter) {
+    return board(this, repo, p, this.rowsFor, issuer, workAuthority, rosterWriter);
   }
 
   unsignedControlView(now: number) { return unsignedControlView(this, now); }

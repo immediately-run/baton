@@ -1,6 +1,7 @@
 // R-BTN-181: authenticated work records are keyed by subject, never consumed.
 import type { Store } from './ports';
 import { BatonError } from './http';
+import { ROSTER_TYPE } from '../shared/roster';
 
 export const ARRIVAL_TYPE = 'std:arrival@1';
 
@@ -16,11 +17,11 @@ export function writerAllowed(writers: readonly string[], writer: AttestationWri
   return writer.kind === 'service' ? writers.includes(`service:${writer.key}`) : writers.includes(writer.kind);
 }
 
-const internalTypes = new Set(['std:decision@1', 'std:wrote@1', 'std:review@1', 'std:evidence@1', 'std:work-head@1']);
+const internalTypes = new Set(['std:decision@1', 'std:wrote@1', 'std:review@1', ARRIVAL_TYPE, 'std:evidence@1', 'std:work-head@1', ROSTER_TYPE]);
 
 /** Work-write admission; person answers and observer records have their own routes. */
 export function mayWriteWork(type: string, policy: Record<string, readonly string[]> | undefined, writer: AttestationWriter): boolean {
-  if (type === ARRIVAL_TYPE && writer.kind !== 'service') return false;
+  if (type === ARRIVAL_TYPE) return writer.kind === 'service' && writerAllowed(policy?.[type] ?? [], writer);
   return !internalTypes.has(type) && writerAllowed(policy?.[type] ?? (type === 'std:approval@1' ? ['human'] : []), writer);
 }
 

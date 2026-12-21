@@ -1,5 +1,6 @@
 import { verifySshAttestation } from './fido';
 import { isForge } from './forges';
+import { RUNNER_CUTOVER_MIGRATION } from './runnerKeyPolicy';
 // ownerState.ts — owner state exported and imported (BATON_SPEC §4.8 R-BTN-88; R3-1258): the
 // state git does not hold, moved between Batons. The next sync restores tickets and readiness;
 // owner state lives only in SQLite, and the tenant's administrator moves it — freeze, seal,
@@ -20,6 +21,7 @@ import { checkRegisteredDispatch } from './registry';
 import { heldPositionFault } from './heldPosition';
 import type { Forge } from './links';
 import type { Store } from './ports';
+import { ROSTER_MIGRATION } from './roster';
 
 export const OWNER_STATE_FORMAT = 'baton.owner-state/v1';
 
@@ -42,6 +44,11 @@ export const SECTIONS: readonly Section[] = [
   { table: 'credentials', order: 'id' },
   { table: 'sync_keys', order: 'fingerprint' },
   { table: 'runner_grants', order: 'credential_id, repository_id' },
+  { table: 'runner_cutover', order: 'singleton' },
+  { table: 'runner_cutover_activity', order: 'credential_id, repository_id' },
+  { table: 'runner_cutover_capabilities', order: 'credential_id, repository_id, capability' },
+  { table: 'runner_cutover_keys', order: 'legacy_id' },
+  { table: 'runner_cutover_grants', order: 'legacy_id, repository_id' },
   { table: 'runners', order: 'id' },
   { table: 'owner_bars', order: 'id' },
   { table: 'ticket_overrides', order: 'ticket_id', ticketScoped: { kind: 'override' } },
@@ -178,6 +185,7 @@ export class OwnerState {
     now: () => number;
     origin: string;
     policies: Policies;
+    restoreCutoverReviewNotices: () => void;
     restoreNext: (repository: string, ticket: string, station: string, leg: string | null, at: number) => void;
   }) {}
 
@@ -302,9 +310,11 @@ export class OwnerState {
       });
     }
     sections.attestations = this.sectionRows('attestations', 'id'); // Evidence is exported for audit, never restored.
+    const schema = this.rows<{ n: number }>('SELECT COALESCE(MAX(id), 0) AS n FROM _baton_migrations')[0].n;
+    if (schema >= ROSTER_MIGRATION) sections.roster_attestations = this.sectionRows('roster_attestations', 'repository_id');
     const out: OwnerStateExport = {
       format: OWNER_STATE_FORMAT,
-      schema_version: this.rows<{ n: number }>('SELECT COALESCE(MAX(id), 0) AS n FROM _baton_migrations')[0].n,
+      schema_version: schema,
       exported_at: sealedAt,
       origin: this.c.origin,
       events_seq: eventHead(this.c.store),
@@ -466,10 +476,12 @@ export class OwnerState {
     // 0208 removed no exported table; an export from its predecessor — the highest migration
     // applied before it, which need not be 0207 — has its retired grants and floors ignored.
     const before = this.rows<{ n: number | null }>('SELECT MAX(id) AS n FROM _baton_migrations WHERE id < ?', DROP_PROTECTION_MIGRATION)[0].n;
-    // 0209 changes only the transient arrival queue, which is not exported.
-    const compatible = mine === SERVICE_ARRIVAL_MIGRATION && b.schema_version === DROP_PROTECTION_MIGRATION;
-    const legacy = (mine === DROP_PROTECTION_MIGRATION || mine === SERVICE_ARRIVAL_MIGRATION) && before != null && b.schema_version === before;
-    if (b.schema_version !== mine && !legacy && !compatible) {
+    const legacy = mine >= DROP_PROTECTION_MIGRATION && before != null && b.schema_version === before;
+    const beforeCutover = (mine === RUNNER_CUTOVER_MIGRATION || mine === ROSTER_MIGRATION || mine === SERVICE_ARRIVAL_MIGRATION)
+      && b.schema_version === DROP_PROTECTION_MIGRATION;
+    // The service arrival migration changes only the transient queue, not the export.
+    const beforeServiceArrivals = mine === SERVICE_ARRIVAL_MIGRATION && b.schema_version === ROSTER_MIGRATION;
+    if (b.schema_version !== mine && !legacy && !beforeCutover && !beforeServiceArrivals) {
       throw new BatonError('invalid-params', `the export's schema_version ${b.schema_version} is not this Baton's ${mine}`);
     }
     const { digest: _d, ...rest } = b;
@@ -481,7 +493,10 @@ export class OwnerState {
       return bad('sections', 'must be an object of row lists');
     }
     if (!this.isEmpty()) throw new BatonError('conflict', 'the import is into an empty Baton alone (R-BTN-88)');
-    for (const { table } of SECTIONS) if (!Object.hasOwn(sections, table)) bad('sections', `missing ${table}; export again from an updated source`);
+    for (const { table } of SECTIONS) {
+      if ((legacy || beforeCutover) && table.startsWith('runner_cutover')) continue;
+      if (!Object.hasOwn(sections, table)) bad('sections', `missing ${table}; export again from an updated source`);
+    }
     this.validate(sections);
     await validatePolicySections(sections, admins, this.c.policies.attestationPins, legacy);
     // Recheck under the transaction after asynchronous SSH key validation.
@@ -519,6 +534,11 @@ export class OwnerState {
         : s.table === 'repositories' ? { ...r, sync_wanted_at: null, sync_wanted_after: null } : r));
       // The migration seeds the singleton even on a fresh target.
       if (s.table === 'instance_settings' && rows.length) this.c.store.exec('DELETE FROM instance_settings WHERE id = 1');
+      if (s.table === 'runner_cutover') {
+        if (rows.length) this.c.store.exec('DELETE FROM runner_cutover WHERE singleton = 1');
+        else this.c.store.exec(`INSERT INTO runner_cutover (singleton, collect_at) VALUES (1, ?)
+          ON CONFLICT (singleton) DO UPDATE SET collect_at = excluded.collect_at`, this.c.now());
+      }
       // A target may already have the legacy credential seeded, as allowed by isEmpty().
       if (s.table === 'credentials' && rows.some((row) => row.id === 'legacy' && row.kind === 'legacy')) {
         this.c.store.exec("DELETE FROM credentials WHERE id = 'legacy' AND kind = 'legacy'");
@@ -539,6 +559,7 @@ export class OwnerState {
       }
     }
     for (const s of HISTORY_SECTIONS) importOne(s.table, b.sections?.[s.table] ?? []);
+    this.c.restoreCutoverReviewNotices();
     // §4.8's step 6 — the repository's first post after the move: each imported repository
     // needs its head row (the next sync writes the board again — the export holds no head), the
     // shape the registry's own seed writes, with no number ever handed out.

@@ -12,6 +12,7 @@ import { adminSession, clearRepositoryDispatch, claimItem, course, cutover, endC
 import { seedExpediteOverride, seedLegacyHeldPlacement } from '../lib/ownerStateFixture';
 import { makeKey, sshsig, type TestKey } from '../lib/sshKeys';
 import { rewindToLegacyArenaRetry } from '../lib/migrationRewind';
+import { rewindRosterMigration } from '../lib/rosterFixture';
 import { rewindRunnerDistrust } from '../lib/runnerDistrustFixture';
 import { rewindServiceArrivalMigration } from '../lib/serviceArrivalFixture';
 import { seedRetiredMirrorBacklog, seedRetiredMirrorKey, seedRetiredMirrorPolicy } from '../lib/retiredMirrorFixture';
@@ -19,6 +20,8 @@ import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
 import { SECTIONS } from '../../src/core/ownerState';
 import { DROP_PROTECTION_MIGRATION } from '../../src/core/deprecated';
 import { canonicalJson, COOPERATIVE, sha256HexSync } from '../../src/core/policy';
+import { DAY_MS } from '../../src/core/validate';
+import { seedCutoverCollectionStart } from '../lib/runnerCredentialCutoverFixture';
 
 const T0 = Date.parse('2026-11-18T12:00:00Z');
 
@@ -61,6 +64,37 @@ async function wipe() {
 }
 
 describe('S-BTN-50 owner state exported (R3-1258)', () => {
+  it('restores open migrated-grant notices but not completed reviews (S-BTN-450)', async () => {
+    const path = '/v1/admin/runner-credential-cutover';
+    const action = (action: string, fields = {}) => adminPost(path, { action, confirm: true, ...fields });
+    expect((await adminPost('/v1/admin/repositories', { id: 'other', github: 'immediately-run/other', default_branch: 'main',
+      sync_workflow: '.github/workflows/baton-sync.yml', owner_keys: [owner.publicKey] })).status).toBe(200);
+    await withCore((core) => seedCutoverCollectionStart(core.store, T0 - 30 * DAY_MS));
+    await register('vm-a', { courses: ['docs', 'other'].map((repository) => ({ repository, course: 'roadmap-pr', version: 3 })) });
+    expect((await action('freeze')).status).toBe(200);
+    const key = await makeApiKey();
+    const provision = { legacy_id: 'vm-a', hostname: 'successor', public_key: key.line };
+    expect((await action('provision', provision)).status).toBe(200);
+    const confirm = (repo: string) => keyCall(owner, `/v1/owner/${repo}/grants/${key.fingerprint}/confirm-migration`, { confirm: true });
+    expect((await confirm('other')).status).toBe(200);
+    const notices = () => rows(`SELECT repository_id, outcome FROM conditions
+      WHERE type = 'baton.migrated-runner-grant' AND ref = ? ORDER BY repository_id`, key.fingerprint);
+    expect(await notices()).toEqual([{ repository_id: 'docs', outcome: 'open' }, { repository_id: 'other', outcome: 'closed' }]);
+
+    expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
+    expect((await adminPost('/v1/admin/seal')).status).toBe(200);
+    const backup = await keyCall(admin, '/v1/admin/export');
+    expect(backup.status).toBe(200);
+    await wipe();
+    await setClock(T0 + 60_000);
+    expect((await adminPost('/v1/admin/import', backup.json)).status).toBe(200);
+    expect(await notices()).toEqual([{ repository_id: 'docs', outcome: 'open' }]);
+    expect((await action('provision', provision)).status).toBe(200);
+    expect(await notices()).toEqual([{ repository_id: 'docs', outcome: 'open' }]);
+    expect((await confirm('docs')).status).toBe(200);
+    expect(await notices()).toEqual([{ repository_id: 'docs', outcome: 'closed' }]);
+  });
+
   it('imports a legacy grant without restoring its trust metadata', async () => {
     const runner = await makeKey('ssh-ed25519', 'legacy-grant');
     expect((await keyCall(owner, '/v1/owner/docs/grants', { public_key: runner.publicKey, hostname: 'legacy', capabilities: ['agent-venue'] })).status).toBe(200);
@@ -79,6 +113,37 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     expect((await adminPost('/v1/admin/import', withDigest(older))).status).toBe(200);
     expect(await rows('SELECT role, trust_domain, trust_set_by, model_family FROM runner_grants WHERE credential_id = ?', runner.fingerprint))
       .toEqual([{ role: null, trust_domain: null, trust_set_by: null, model_family: null }]);
+  });
+
+  it('still imports a pre-cutover export after the roster migration', async () => {
+    expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
+    expect((await adminPost('/v1/admin/seal')).status).toBe(200);
+    const exported = await keyCall(admin, '/v1/admin/export');
+    expect(exported.status).toBe(200);
+    const { digest: _digest, ...older } = exported.json;
+    older.schema_version = DROP_PROTECTION_MIGRATION;
+    for (const section of Object.keys(older.sections)) {
+      if (section.startsWith('runner_cutover') || section === 'roster_attestations') delete older.sections[section];
+    }
+    for (const repo of older.sections.repositories) delete repo.roster_source;
+
+    await wipe();
+    await setClock(T0 + 60_000);
+    expect((await adminPost('/v1/admin/import', withDigest(older))).status).toBe(200);
+    expect(await rows('SELECT collect_at FROM runner_cutover')).toEqual([{ collect_at: T0 + 60_000 }]);
+    expect(await rows("SELECT roster_source FROM repositories WHERE id = 'docs'")).toEqual([{ roster_source: 'repo-writers' }]);
+  });
+
+  it('imports an export from before the service arrival queue migration', async () => {
+    expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
+    expect((await adminPost('/v1/admin/seal')).status).toBe(200);
+    await withCore((c) => rewindServiceArrivalMigration(c.store));
+    const backup = await keyCall(admin, '/v1/admin/export');
+    expect(backup.status).toBe(200);
+    await withCore((c) => c.migrate());
+    await wipe();
+    await setClock(T0 + 60_000);
+    expect((await adminPost('/v1/admin/import', backup.json)).status).toBe(200);
   });
 
   it('moves a historical policy intact without restoring mirror authority', async () => {
@@ -120,14 +185,15 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
     expect((await adminPost('/v1/admin/seal')).status).toBe(200);
     await withCore((c) => rewindToLegacyArenaRetry(c.store, 'docs', legacy));
-    await withCore((c) => {
-      rewindServiceArrivalMigration(c.store);
-      rewindRunnerDistrust(c.store);
-    });
+    await withCore((c) => rewindServiceArrivalMigration(c.store));
+    await withCore((c) => rewindRunnerDistrust(c.store));
+    await withCore((c) => rewindRosterMigration(c.store));
 
     const older = await keyCall(admin, '/v1/admin/export');
     expect(older.status).toBe(200);
-    expect(older.json.schema_version).toBe(194);
+    // The rewind helpers restore the retry/trust schema, not unrelated later tables.
+    const { digest: _digest, ...historical } = older.json;
+    historical.schema_version = 194;
     expect(older.json.sections.repositories).toContainEqual(expect.objectContaining({ id: 'docs', retry: JSON.stringify(legacy) }));
 
     await withCore((c) => c.migrate());
@@ -136,7 +202,7 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     await wipe();
     await setClock(T0 + 60_000);
 
-    const refused = await adminPost('/v1/admin/import', older.json);
+    const refused = await adminPost('/v1/admin/import', withDigest(historical));
     expect(refused.json).toMatchObject({ code: 'invalid-params', message: expect.stringContaining('schema_version 194') });
     expect(await rows('SELECT id FROM repositories')).toEqual([]);
     expect((await adminPost('/v1/admin/import', current.json)).status).toBe(200);
@@ -506,7 +572,7 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     expect(second).not.toEqual(first); // --with-history adds the history sections
     const again = (await keyCall(admin, '/v1/admin/export')).json;
     expect(again).toEqual(first);
-    expect(Object.keys(first.sections).sort()).toEqual([...SECTIONS.map((s) => s.table), 'attestations'].sort());
+    expect(Object.keys(first.sections).sort()).toEqual([...SECTIONS.map((s) => s.table), 'attestations', 'roster_attestations'].sort());
     expect(first.sections.attestations).toMatchObject([{ id: work.json.id, type: 'std:approval@1' }]);
     // The sealed source: everything but an administrator's read is refused `sealed` — the sync's
     // board post and a runner's first heartbeat alike.
@@ -536,6 +602,7 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     }
     expect((await adminPost('/v1/admin/import', first)).status).toBe(200);
     expect(await rows('SELECT id FROM attestations')).toEqual([]);
+    expect(await rows('SELECT repository_id FROM roster_attestations')).toEqual([]);
     expect(await rows(`SELECT sync_wanted_at, sync_wanted_after FROM repositories WHERE id = 'docs'`)).toEqual([{ sync_wanted_at: null, sync_wanted_after: null }]);
     expect((await adminPost('/v1/admin/import', first)).json.code).toBe('conflict');
     // The state stands: the grant with its expanded capabilities, the bar, the reading, the repository.
