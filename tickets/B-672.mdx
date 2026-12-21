@@ -1,0 +1,50 @@
+---
+id: B-672
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-672 — Continuously test ticket wait invariants with exhaustive graphs and generated histories
+depends_on: [B-671]
+order: 1083
+project: scheduler-correctness
+repos: [baton]
+description: Compare the real scheduler with independent oracles, shrink failing traces and prove the suite catches deliberate regressions.
+---
+
+**Depends on:** B-671.
+
+**Spec:** [§15 verification](../spec/BATON_SPEC/15-verification.md#sec-15), [§6.6 gates](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6), [§4.4 board post](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-4). [Project boundaries](projects/scheduler-correctness.mdx) and [incident and reproductions](../docs/review/2026-12-21-ticket-cycles.mdx).
+
+### Why
+
+The historical replay documents defects. Permanent tests need an independent expectation for correct outcomes, including the gates that must survive a repair.
+
+### What to build
+
+1. Check all 262,144 labelled three-vertex graphs in the bounded mandatory-wait model against the production detector using independent positive-length reachability. Verify complete membership and edges, topological orders for acyclic cases and directed witnesses. Exercise all 39 rings through the integration harness. Use the review counts only to reproduce the old projection.
+2. Add deterministic shrinkable histories using the existing S-BTN-334 harness. Include mixed-source create, refresh, claim, advance, close, withdraw, reappear, answer, course and consent changes plus interleaved posts. Compare persisted gates and observable decisions with fresh evaluation from primitive inputs. Replay small traces on both hosts.
+3. Exercise controlled test doubles or mutations for a missing source, reversed edge, stale closure, wrong scope, ignored alternative, truncated walk, dropped refresh and an erroneously waived prerequisite. Record a minimal reproducer and seed on failure. Keep tests within the existing CI budget and test registration; leave workflows unchanged.
+
+### Trust
+
+Use isolated boards, fake clocks and synthetic identities. No network service, real runner, production credentials or source rewrite is needed. Oracles must not import production graph construction or component logic.
+
+### Invariants
+
+R-BTN-31 and R-BTN-68: run tests against real code. The archived proof is design evidence only. Preserve authorization and independent gates in every successful trace.
+
+### Tests
+
+S-BTN-334, S-BTN-171, S-BTN-172, S-BTN-82, S-BTN-241, S-BTN-394 and S-BTN-426. Map all ten historical probes to permanent positive and negative cases.
+
+### Exit criteria
+
+- [ ] The exhaustive comparison and deterministic trace suite run under npm test. The tests report bounds, seed, reproduction command and a measured runtime.
+- [ ] Each deliberate mutation fails a named assertion. Valid alternatives, already confirmed work, duplicate causes and downstream-only tickets are negative controls.
+- [ ] Both hosts agree on common traces. A rejected update preserves the prior state, and removing one wait cannot waive another.
+
+## Status
+
+_filed 2026-12-21._
