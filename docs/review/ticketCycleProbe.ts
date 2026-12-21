@@ -1,5 +1,5 @@
 // Reproduce the observations in docs/review/2026-12-21-ticket-cycles.mdx on 4ecb1bfba.
-// Historical assertions, including defects. Kept outside the product test suite.
+// Historical assertions, including defects. See the review's Replay section for how to run them.
 import { beforeEach, expect, it } from 'vitest';
 import {
   Git,
