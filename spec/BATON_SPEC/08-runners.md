@@ -9,7 +9,8 @@ A **runner** is any process that can execute a leg; it registers by heartbeat an
 through its sidecar; and a **CLI runner**, `baton runner start`, which runs a ticket's legs as
 scripts. Where a rule has a runner call a leg script's `run`, `close` or `handoff`, check a move or
 open a leg's channel, it is the CLI runner, through its executor (R-BTN-107). The designs of this
-section that are not built are in [the proposal page](../proposals/checks-and-executors.md).
+section that are not built are in [checks and executors](../proposals/checks-and-executors.md)
+and [replacing a CLI runner during a leg](../proposals/runner-upgrades.md).
 
 ### 8.1 Runners, heartbeats and the doorbell
 
