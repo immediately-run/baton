@@ -1,0 +1,39 @@
+---
+title: Private CLI runner state
+description: First drain, backup and rollback for a named local runner installation.
+---
+
+Use `baton runner start --instance NAME` on local storage with `flock` available. Give each
+installation its own name, home checkout and initial runner session name, even when two
+installations use the same key. Keep the same instance name and host configuration when the
+launcher restarts; a fresh launcher timestamp does not select a new runner. An unexpected
+binding, missing secret or unreadable database is a stop, not an instruction to re-key.
+
+## First drain and import
+
+1. Disable the old launcher and drain its runner. Wait for non-transferable legs and calls to
+   finish and confirm the writer exited. Do not have a launcher start the old runner again.
+2. Verify that the explicitly selected session belongs to this origin, credential, hostname
+   and checkout. Legacy JSON does not contain this binding. With the writer stopped, back up
+   that session's private JSON, spool (including any `.taken` files) and retained artifacts.
+3. Start with `--instance NAME --import-session --session OLD_ID` and the original binding.
+   If interrupted, rerun with the same selection; do not choose a different snapshot. The old
+   JSON path becomes a retirement marker and the spool keeps its old paths until consumed.
+4. On subsequent launches pass `--instance NAME`. For privileged commands such as
+   `baton tickets order --ready`, point `--runner-state` at the private `state.sqlite` and use
+   the original origin and credential. `BATON_STATE` points at a filtered JSON view for hooks;
+   hooks still check the lease against their wall clock (R-BTN-26).
+
+## Backup and rollback
+
+Drain and stop before copying. Keep the whole installation directory (including the database,
+any WAL and SHM, and the secret-reference files) and retained external artifacts and spools.
+Make backups private: directories 0700, files 0600. A database by itself is not a backup, and
+neither a copied database nor its hook view grants a claim.
+
+A compatible previous build can reopen **current** state. Do not copy a pre-start snapshot
+over state that may have recorded newer acknowledgements. Returning to a JSON-only binary
+requires another drain and reconciliation of claims, pending ends, cleanup and spooled work;
+there is no automatic reverse migration. If import never committed, the stopped legacy
+snapshot is still at its original path. If recovery is ambiguous, keep the launcher stopped
+and account for the original lease and cleanup before starting anything new.

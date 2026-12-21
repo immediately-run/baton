@@ -25,7 +25,134 @@ import { advanceHome, courseOf, dropCourse, freshSecret, holdHome, legNeeds, loa
 import { ClaimRun } from '../../src/runner/claimRun';
 import { Sidecar } from '../../src/runner/sidecar';
 import type { Executor } from '../../src/runner/executor';
-import { StateFile } from '../../src/runner/state';
+import { emptyState, leaseLostFrom, StateFile } from '../../src/runner/state';
+import { credentialIdentity, openInstallation, readRunnerSecret } from '../../src/runner/installation';
+import { DatabaseSync } from 'node:sqlite';
+
+describe('S-BTN-453 private CLI runner state', () => {
+  function fixture() {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-453-'));
+    const root = join(dir, 'runners');
+    const home = join(dir, 'home');
+    mkdirSync(home);
+    const token = `bak_${'a'.repeat(16)}_${'b'.repeat(64)}`;
+    const key = join(dir, 'key');
+    writeFileSync(key, token, { mode: 0o600 });
+    const binding = { home, origin: 'https://baton.example', hostname: 'vm-a', credential: credentialIdentity(key) };
+    const select = { session: 'legacy', cache: dir, legacyPath: null as string | null };
+    return { dir, root, key, binding, select };
+  }
+
+  it('resumes an interrupted import twice without moving the spool or leaking private fields', () => {
+    const { dir, root, key, binding, select } = fixture();
+    const legacy = select.legacyPath = join(dir, 'legacy.json');
+    const secret = freshSecret();
+    const claim = { id: 8, nonce: 'public-nonce', ticket_id: 'docs:X' };
+    const handle = { session_id: 'private-executor-handle' };
+    const snapshot = { ...emptyState(), secret, incarnation: 2, runner_id: 7, last_ok: 100_000, lease_timeout_s: 900, claim,
+      claims: [{ ...claim, handle, verified_ticket_text: 'private source', kept: { leg: 'review', since: 500 } }],
+      kept_sessions_to_stop: [{ claim_id: 8, handle }], kept_claim_ends: { 8: { end_reason: 'done' } },
+      kept_end_withdrawals: { 8: { capability: 'account', reason: 'limited', probe_at: 20 } } };
+    const source = JSON.stringify(snapshot);
+    writeFileSync(legacy, source, { mode: 0o600 });
+    writeFileSync(`${legacy}.spool.jsonl.taken`, 'cursor\n', { mode: 0o600 });
+    const exec = DatabaseSync.prototype.exec;
+    const commit = vi.spyOn(DatabaseSync.prototype, 'exec').mockImplementation(function (this: DatabaseSync, sql) {
+      if (sql === 'COMMIT') throw new Error('injected interruption before migration commit');
+      return exec.call(this, sql);
+    });
+    try {
+      expect(() => openInstallation(root, 'worker', binding, select)).toThrow('cannot open or migrate private state');
+      expect(readFileSync(legacy, 'utf8')).toBe(source);
+      commit.mockRestore();
+      const first = openInstallation(root, 'worker', binding, select);
+      try {
+        expect(() => openInstallation(root, 'worker', binding, select)).toThrow('already has a writer');
+        expect(readRunnerSecret(first.file.path, binding.origin, key)).toBe(secret);
+        expect(first.file.get()).toEqual(snapshot);
+        const view = readFileSync(first.file.view, 'utf8');
+        expect(view).not.toMatch(/private|secret|kept_claim_ends/);
+        expect(leaseLostFrom(JSON.parse(view), 760_000)).toBe(true);
+      } finally { first.close(); }
+      // Simulate power loss after the DB commit but before the legacy replacement.
+      writeFileSync(legacy, source, { mode: 0o600 });
+      for (let i = 0; i < 2; i++) {
+        const reopened = openInstallation(root, 'worker', binding, { ...select, session: `launch-${i}`, legacyPath: null });
+        try {
+          expect(reopened.session).toBe('legacy');
+          expect(reopened.file.get()).toEqual(snapshot);
+          expect(reopened.file.spoolSources).toContain(`${legacy}.spool.jsonl`);
+          expect(readFileSync(`${legacy}.spool.jsonl.taken`, 'utf8')).toBe('cursor\n');
+          expect(() => new StateFile(legacy)).toThrow();
+        } finally { reopened.close(); }
+      }
+    } finally { commit.mockRestore(); rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it('fences a full disk and preserves both the pending end and independent cleanup', () => {
+    const { dir, root, key, binding, select } = fixture();
+    const opened = openInstallation(root, 'worker', binding, select);
+    const handle = { session_id: 'private-handle' };
+    const body = { end_reason: 'done', detail: 'private-request' };
+    try {
+      opened.file.rememberKeptStop(1, handle, body);
+      const exec = DatabaseSync.prototype.exec;
+      const commit = vi.spyOn(DatabaseSync.prototype, 'exec').mockImplementation(function (this: DatabaseSync, sql) {
+        if (sql === 'COMMIT') throw Object.assign(new Error('SQLITE_FULL private-request'), { code: 'SQLITE_FULL' });
+        return exec.call(this, sql);
+      });
+      try {
+        expect(() => opened.file.forgetKeptEnd(1)).toThrow(/^runner state: could not commit private state$/);
+        expect(opened.file.failed).toBe(true);
+        expect(JSON.parse(readFileSync(opened.file.view, 'utf8'))).toEqual({ lease_lost: true });
+      } finally { commit.mockRestore(); opened.close(); }
+      const reopened = openInstallation(root, 'worker', binding, select);
+      try {
+        expect(reopened.file.keptEnd(1)).toEqual(body);
+        expect(reopened.file.get().kept_sessions_to_stop).toEqual([{ claim_id: 1, handle }]);
+      } finally { reopened.close(); }
+      const sibling = openInstallation(root, 'sibling', binding, { ...select, session: 'sibling' });
+      try { expect(sibling.file.get().kept_sessions_to_stop).toBeUndefined(); }
+      finally { sibling.close(); }
+      expect(() => openInstallation(root, 'worker', { ...binding, origin: 'https://other.example' }, select)).toThrow('binding does not match');
+      expect(() => readRunnerSecret(opened.file.path, 'https://other.example', key)).toThrow('could not read compatible');
+      const db = new DatabaseSync(opened.file.path);
+      try { db.exec('PRAGMA user_version = 999'); } finally { db.close(); }
+      expect(() => readRunnerSecret(opened.file.path, binding.origin, key)).toThrow('could not read compatible');
+      expect(() => openInstallation(root, 'worker', binding, select)).toThrow('incompatible database schema');
+      writeFileSync(`${opened.file.path}-wal`, 'damaged', { mode: 0o600 });
+      expect(() => openInstallation(root, 'worker', binding, select)).toThrow('damaged WAL');
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it('refuses a concurrent writer and changed origin before sending any runner request', async () => {
+    const { dir, key, binding } = fixture();
+    const root = join(dir, 'baton', 'runners');
+    const git = (...args: string[]) => execFileSync('git', ['-C', binding.home, ...args], { stdio: 'ignore' });
+    git('init', '-q', '-b', 'main');
+    mkdirSync(join(binding.home, '.baton', 'courses', 'create-pr'), { recursive: true });
+    writeFileSync(join(binding.home, '.baton', 'baton.json'), JSON.stringify({ courses: [{ id: 'create-pr', version: 1 }] }));
+    writeFileSync(join(binding.home, '.baton', 'courses', 'create-pr', 'course.json'), JSON.stringify({ id: 'create-pr', version: 1 }));
+    git('add', '.baton');
+    git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '--no-gpg-sign', '-qm', 'home');
+    const opened = openInstallation(root, 'worker', binding, { session: 'first', cache: dir, legacyPath: null });
+    const transport = vi.fn(async (_req: Request) => new Response());
+    const parent = process.env.BATON_PARENT;
+    delete process.env.BATON_PARENT;
+    const run = (origin: string) => runMain(['--home', binding.home, '--instance', 'worker', '--follow-course-branch',
+      '--hostname', binding.hostname, '--url', origin], { credentials: { BATON_KEY_FILE: key }, env: { XDG_STATE_HOME: dir },
+      log: () => {}, transport });
+    try {
+      try { await expect(run(binding.origin)).rejects.toThrow('already has a writer'); }
+      finally { opened.close(); }
+      await expect(run('https://other.example')).rejects.toThrow('binding does not match');
+      expect(transport).not.toHaveBeenCalled();
+    } finally {
+      if (parent !== undefined) process.env.BATON_PARENT = parent;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
 
 describe('S-BTN-427 session activity (§15)', () => {
   it.each(['pinned', 'without activity', 'throwing activity', 'builtin'])('logs and reports activity with %s', async (kind) => {
