@@ -227,7 +227,8 @@ export class OutsideWork {
     }
     const wait = this.rows<{ waiting_on: string }>("SELECT waiting_on FROM ticket_next_legs WHERE ticket_id = ? AND leg = ? AND waiting_on IN ('course-changed', 'exhausted', 'expired', 'routed')", id, pos.next_leg)[0]?.waiting_on;
     if (alreadyQueued) {
-      if (wait) report(`the queued reconcile leg is waiting: ${wait}`);
+      if (wait) return report(`the queued reconcile leg is waiting: ${wait}`);
+      if (evidence?.kind === 'merged-early') this.c.reconcileNotice(id, null);
       return;
     }
     const displacedDef = pos.next_leg == null ? undefined : g.legs.get(pos.next_leg);
@@ -240,6 +241,7 @@ export class OutsideWork {
     this.projectRetry(pos, leg);
     this.setNext(id, leg);
     this.c.record(id, { kind: 'reconcile-queued', leg, next_leg: leg, detail: { displaced: pos.next_leg, station: pos.station } });
+    if (evidence?.kind === 'merged-early') this.c.reconcileNotice(id, null);
   }
 
   /** A subsequent refund can change the deadline of an already requeued reconcile leg. */

@@ -401,14 +401,27 @@ describe('S-BTN-309 outside work on the checked-in create-pr course', () => {
       await seedClaim({ ticket_id: ticket, runner_id: runner.id, request_id: 'suspended-fixture', nonce: 'fixture',
         snapshot_sha: gitText(remote, 'rev-parse', 'main'), claimed_at: time, status: 'completed', ended_at: time,
         ended_at_sha: '', end_reason: 'suspended:filed' });
-    } else await seedPosition(ticket, placed('pr-open', [['implement', 'pr-open']], [['decide', 'ready']]));
+    } else {
+      await seedPosition(ticket, placed('pr-open', [['implement', 'pr-open']], [['decide', 'ready']]));
+      await withCore((core) => core.claims.setOverride('fixture', ticket, { hold: true }));
+    }
     const ref = handMerge();
     await sync();
     await sync();
     const open = await notices();
-    expect(open).toEqual([expect.objectContaining({ ticket_id: ticket, disposition: 'notify', detail: expect.objectContaining({ ref, reason }) })]);
+    expect(open).toEqual([expect.objectContaining({ ticket_id: ticket, disposition: 'notify',
+      detail: expect.objectContaining({ ref, reason: blocker === 'person' ? 'the ticket is held' : reason }) })]);
+    if (blocker === 'person') {
+      await withCore((core) => core.claims.setOverride('fixture', ticket, { hold: false }));
+      expect(await station()).toEqual({ station: 'pr-open', next_leg: 'decide' });
+      expect(await notices()).toEqual([expect.objectContaining({ condition_id: open[0].condition_id,
+        detail: expect.objectContaining({ ref, reason }) })]);
+    }
     if (blocker === 'held') {
       await withCore((core) => core.claims.setOverride('fixture', ticket, { hold: false }));
+      expect(await station()).toEqual({ station: 'filed', next_leg: 'reconcile' });
+      expect(await notices()).toEqual([]);
+      expect(await rows('SELECT weighed_at FROM ticket_evidence WHERE ticket_id = ? AND ref = ?', ticket, ref)).toEqual([{ weighed_at: null }]);
       vi.stubEnv('TEST_RECONCILE_UNCHANGED', '1');
       const { outcome, log } = await run('reconcile');
       expect(outcome, log.join('\n')).toMatchObject({ end_reason: 'done' });

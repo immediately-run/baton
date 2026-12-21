@@ -255,22 +255,27 @@ export class Conditions {
                WHERE ticket_id = ? AND type IN (?, ?) AND outcome = 'open'`, at, ticket, MISSING_NEXT, SELECTION_ATTENTION);
   }
 
-  /** S-BTN-309: one diagnostic notice per ticket, not a gate or a second answer path. */
-  reconcileNotice(ticket: string, issue?: { ref: string; station: string; course: string; reason: string }): void {
+  /** S-BTN-309: omit the issue to prune stale evidence; pass null when reconcile can take it. */
+  reconcileNotice(ticket: string, issue?: { ref: string; station: string; course: string; reason: string } | null): void {
     const at = this.c.now();
     this.exec(`UPDATE conditions SET outcome = 'closed', closed_at = ?, closed_how = 'cause-ended'
-      WHERE ticket_id = ? AND type = ? AND outcome = 'open' AND NOT EXISTS (
+      WHERE ticket_id = ? AND type = ? AND outcome = 'open' AND (? OR NOT EXISTS (
         SELECT 1 FROM tickets t JOIN ticket_stations s ON s.ticket_id = t.id
         JOIN ticket_evidence e ON e.ticket_id = t.id
         WHERE t.id = conditions.ticket_id AND t.course_id = json_extract(conditions.detail_json, '$.course')
           AND s.station = json_extract(conditions.detail_json, '$.station')
           AND e.ref = json_extract(conditions.detail_json, '$.ref') AND e.weighed_at IS NULL
-          AND NOT EXISTS (SELECT 1 FROM closed_tickets c WHERE c.ticket_id = t.id))`, at, ticket, RECONCILE_BLOCKED);
+          AND NOT EXISTS (SELECT 1 FROM closed_tickets c WHERE c.ticket_id = t.id)))`, at, ticket, RECONCILE_BLOCKED, +(issue === null));
     if (!issue) return;
     const repo = repositoryOf(ticket);
+    const data = JSON.stringify(issue);
     const row = this.rows<{ id: number }>(`INSERT INTO conditions (repository_id, ticket_id, type, disposition, raised_at, detail_json)
-      VALUES (?, ?, ?, 'notify', ?, ?) ON CONFLICT DO NOTHING RETURNING id`, repo, ticket, RECONCILE_BLOCKED, at, JSON.stringify(issue))[0];
-    if (!row) return;
+      VALUES (?, ?, ?, 'notify', ?, ?) ON CONFLICT DO NOTHING RETURNING id`, repo, ticket, RECONCILE_BLOCKED, at, data)[0];
+    if (!row) {
+      this.exec(`UPDATE conditions SET detail_json = ? WHERE repository_id = ? AND ticket_id = ? AND type = ?
+        AND outcome = 'open' AND detail_json IS NOT ?`, data, repo, ticket, RECONCILE_BLOCKED, data);
+      return;
+    }
     const detail = { condition_id: row.id, type: RECONCILE_BLOCKED, disposition: 'notify' };
     logEvent(this.c.store, at, 'condition', 'baton', detail, ticket, null, repo);
     this.c.history.record(ticket, { kind: 'condition', detail }, at);

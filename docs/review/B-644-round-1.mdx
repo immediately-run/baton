@@ -1,0 +1,11 @@
+---
+title: B-644 review round 1
+description: Findings and disposition for the hand-merge reconciliation PR.
+---
+
+Reviewed `f4b471737bc84350b9f1e53ec660e5722267e623` in [PR #970, round 1](https://github.com/immediately-run/baton/pull/970#pullrequestreview-6448575256). Verdict: changes requested.
+
+| Severity | Finding | Disposition |
+| --- | --- | --- |
+| Blocking | [The Needs-you notice keeps its original reason after the blocker changes or clears.](https://github.com/immediately-run/baton/pull/970#discussion_r5007910232) | Update the open entry in place when the blocker changes, and close it when reconciliation can take the evidence. Test both outcomes on hold release at the same station. |
+| Blocking | [No test covers the exhausted reconcile notice.](https://github.com/immediately-run/baton/pull/970#discussion_r5007910246) | Extend the run and retry ceiling cases with merge evidence and assert one open entry naming the ref and the exhausted leg after the displaced leg is restored. |

@@ -217,7 +217,8 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
     - **`baton.reconcile-blocked`** is one `notify` per ticket when unweighed `merged-early`
       evidence cannot go to its reconcile leg (R-BTN-39). It names a merge ref, the station and
       the reason, such as a hold, an in-place suspension, a queued person leg, or an exhausted
-      reconcile leg. It adds no block or restart and closes when the named evidence is weighed,
+      reconcile leg. Its detail follows the blocker as it changes. It adds no block or restart
+      and closes when the reconcile leg can take the evidence, the named evidence is weighed,
       the ticket leaves the station, or the ticket closes.
     - **`baton.retries`, `baton.contract` and `baton.stalled`** have disposition `suspend` on the
       whole ticket and no default, so they never resolve themselves. An owner resolves one with
