@@ -10,7 +10,7 @@ export function TicketLabel({ id, title }: { id: string; title?: unknown }) {
   const separator = /^\s*(?:—|–|[:-](?=\s|$))\s*/;
   const prefix = [id, localOf(id)].find((key) => key && raw.startsWith(key) && separator.test(raw.slice(key.length)));
   const label = prefix ? raw.slice(prefix.length).replace(separator, '') : raw;
-  return <><Text mono value={id} />{label ? <span className="tk-title"> <Text value={label} /></span> : null}</>;
+  return <><Text mono value={id} />{label ? <>{' '}<Text className="tk-title" value={label} /></> : null}</>;
 }
 
 export function TicketLink({ id, repository, title, children }: { id: unknown; repository: string; title?: unknown; children?: ReactNode }) {

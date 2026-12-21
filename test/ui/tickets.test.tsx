@@ -171,7 +171,7 @@ describe('the Tickets table (B-209 item 2)', () => {
     renderApp('/repositories/docs/tickets');
     await screen.findByRole('table', { name: 'Tickets' });
     expect(document.querySelector('img')).toBeNull();
-    expect(rowOf('HELD').querySelector('.tk-title')!.textContent).toBe(` ${HOSTILE}`);
+    expect(rowOf('HELD').querySelector('.tk-title')!.textContent).toBe(HOSTILE);
     expect(bandOf('HELD').textContent).toBe(`Held by owner:abc: ${HOSTILE} · 2 h ago`);
   });
 
