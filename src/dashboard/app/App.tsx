@@ -120,7 +120,7 @@ function SignedIn({ path, onLogout }: { path: string; onLogout: () => void }) {
                   {route ? titleOf(route.screen.id) : 'Baton'}
                 </span>
               </div>
-              {row ? <Strip row={row} /> : null}
+              {row ? <Strip row={row} showCounts={route?.screen.id !== 'repository/board'} /> : null}
               <main ref={main} tabIndex={-1} className="main">{body}</main>
             </div>
           </div>

@@ -210,6 +210,8 @@ export interface Pages {
   loadMore: () => void;
   /** A later page has not answered yet. */
   loading: boolean;
+  /** The first visible continuation with a failed refresh or a failed initial read. */
+  laterError?: Read<TicketsAnswer>;
 }
 
 const withCursor = (base: string, cursor: string) => `${base}${base.includes('?') ? '&' : '?'}cursor=${encodeURIComponent(cursor)}`;
@@ -219,7 +221,7 @@ const nextCursor = (data?: TicketsAnswer) => typeof data?.next_cursor === 'strin
 const AUTO_PAGES = 50;
 
 /** `base` (a `repo.tickets` path with its filters) page by page: each page's `next_cursor`
- *  names the next. With `auto` every page is followed to the end (the Board's two sections);
+ *  names the next. With `auto` every page is followed to the end (the Board's live claims);
  *  without it `loadMore` takes one more. A changed path or view starts from page one;
  *  a changed cursor drops only the pages beyond that boundary. */
 export function useTicketPages(base: string, auto = false): Pages {
@@ -259,11 +261,12 @@ export function useTicketPages(base: string, auto = false): Pages {
   const seen = new Set<string>();
   const rows: TicketRow[] = [];
   for (const r of reads) {
+    if (r.error?.code === 'forbidden' || r.error?.code === 'not-found') break;
     for (const t of Array.isArray(r.data?.tickets) ? r.data.tickets : []) {
       if (!t || typeof t.ticket_id !== 'string' || seen.has(t.ticket_id)) continue;
       seen.add(t.ticket_id);
       rows.push(t);
     }
   }
-  return { first, rows, more: next !== null, loadMore, loading: later.some((r) => r.data === undefined && !r.error) };
+  return { first, rows, more: next !== null, loadMore, loading: later.some((r) => r.data === undefined && !r.error), laterError: reads.slice(1).find((r) => r.error) };
 }

@@ -18,7 +18,7 @@ import { Text, textOf } from '../../lib/Text';
 import { Band, Empty, PageHeader, Pager, RelTime, Section, usePager } from '../../lib/ui';
 import { RestartControls } from './RestartControls';
 import type { ScreenProps } from '../contract';
-import { CardTable, KindMark, kindOf, Options, QUESTION_KIND, QuestionLink, queryOf, Restarts, Severity, TicketLink, withQuery, UnrankedDetail } from './kit';
+import { CardTable, conditionKind, KindMark, kindOf, Options, QUESTION_KIND, QuestionLink, queryOf, Restarts, Severity, TicketLink, withQuery, UnrankedDetail } from './kit';
 import type { Condition, ConditionsPage, NeedsYou, Question, Waiting } from './types';
 
 function WaitingTickets({ waiting, repository }: { waiting: Waiting; repository: string }) {
@@ -177,6 +177,7 @@ export function ConditionsScreen({ params }: ScreenProps) {
   const query = queryOf(search);
   const type = query.get('type') ?? '';
   const ticket = query.get('ticket') ?? '';
+  const group = query.get('kind');
   const closed = query.get('open') === '0';
   const read = useRead<NeedsYou>(`/v1/repositories/${encodeURIComponent(repository)}/needs-you`);
   const set = (changes: Record<string, string | null>) => navigate(withQuery(search, changes), { replace: true });
@@ -194,9 +195,11 @@ export function ConditionsScreen({ params }: ScreenProps) {
       </form>
       <ReadGate read={read} entity="repository" id={repository}>
         {(data) => {
-          const conditions = (Array.isArray(data.conditions) ? data.conditions : []).filter((c) => typeFits(c.type) && ticketFits(c.ticket_id));
+          const conditions = (Array.isArray(data.conditions) ? data.conditions : []).filter((c) =>
+            (group === null || group === `condition:${conditionKind(c.type)}`) && typeFits(c.type) && ticketFits(c.ticket_id));
           // A person leg is no condition type: a type filter leaves the questions out.
-          const questions = (Array.isArray(data.questions) ? data.questions : []).filter((q) => type === '' && ticketFits(q.ticket_id));
+          const questions = (Array.isArray(data.questions) ? data.questions : []).filter((q) =>
+            (group === null || group === 'questions') && type === '' && ticketFits(q.ticket_id));
           // The read's order within each kind — severity, then age — with the questions among
           // the conditions of their own severity.
           const needs = [
@@ -206,11 +209,12 @@ export function ConditionsScreen({ params }: ScreenProps) {
           const sync = pathOrNull('repository/sync', { repository });
           return (
             <>
-              {typeof data.held_posts === 'number' && data.held_posts > 0 && sync ? (
+              {group === null && typeof data.held_posts === 'number' && data.held_posts > 0 && sync ? (
                 <Band tone="warn"><p>A rewritten history is held: <Link to={sync}><Text value={data.held_posts} /> held on Sync</Link>, where it is accepted.</p></Band>
               ) : null}
               <Section title="Needs you" count={needs.length} tone={needs.length ? 'warn' : 'mut'}>
-                {!type && !ticket ? <RetryDecisions key={repository} repository={repository} decisions={data.retry_decisions ?? []} /> : null}
+                {group !== null ? <p><Link to={withQuery(search, { kind: null })}>Clear attention group</Link></p> : null}
+                {!type && !ticket && (group === null || group === 'condition:baton.retries') ? <RetryDecisions key={repository} repository={repository} decisions={data.retry_decisions ?? []} /> : null}
                 {needs.length === 0
                   ? <Empty>Nothing needs you right now.</Empty>
                   : <ul className="needs-list">{needs.map((x) => <FragmentRow key={x.key}>{x.node}</FragmentRow>)}</ul>}

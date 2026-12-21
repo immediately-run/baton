@@ -45,14 +45,15 @@ export function tabCount(counts: Record<string, unknown> | undefined, states: re
 }
 
 /** The screen's query, read from and written to the URL. */
-function useQuery(): { state: string; q: string; set: (part: Partial<{ state: string; q: string }>) => void } {
+function useQuery() {
   const search = useSearch();
   const p = new URLSearchParams(search);
-  const cur = { state: p.get('state') ?? '', q: p.get('q') ?? '' };
+  const offer = p.get('offer_runner') ?? '';
+  const cur = { state: p.get('state') ?? '', q: p.get('q') ?? '', offer_runner: /^[1-9]\d*$/.test(offer) && Number.isSafeInteger(Number(offer)) ? offer : '' };
   const set = (part: Partial<typeof cur>) => {
     const next = { ...cur, ...part };
     const out = new URLSearchParams();
-    for (const k of ['state', 'q'] as const) if (next[k] !== '') out.set(k, next[k]);
+    for (const k of ['state', 'q', 'offer_runner'] as const) if (next[k] !== '') out.set(k, next[k]);
     const qs = out.toString();
     navigate(`${window.location.pathname}${qs ? `?${qs}` : ''}`, { replace: 'q' in part });
   };
@@ -115,9 +116,8 @@ function Row({ row, repository, runner }: { row: TicketRow; repository: string; 
 
 export function TicketsScreen({ params }: ScreenProps) {
   const repo = params.repository;
-  const [selection, select] = useState({ repo, runner: '' });
-  const runner = selection.repo === repo ? selection.runner : '';
   const query = useQuery();
+  const runner = query.offer_runner;
   // The text box holds what is typed; the URL (and so the read) follows it.
   const [typed, setTyped] = useState(query.q);
   useEffect(() => setTyped(query.q), [query.q]);
@@ -140,7 +140,7 @@ export function TicketsScreen({ params }: ScreenProps) {
       <div className="tk-bar">
         <Tabs label="Ticket states" tabs={tabs} value={TICKET_TABS.some((t) => t.id === query.state) ? query.state : ''} onChange={(id) => query.set({ state: id })} />
         <div className="tk-filters">
-          <OfferRunnerPicker base={repositoryBase} value={runner} onChange={(runner) => select({ repo, runner })} />
+          <OfferRunnerPicker base={repositoryBase} value={runner} onChange={(runner) => query.set({ offer_runner: runner })} />
           <FilterInput label="Filter by id or title" placeholder="Filter by id or title" value={typed} onChange={(v) => { setTyped(v); query.set({ q: v }); }} />
         </div>
       </div>

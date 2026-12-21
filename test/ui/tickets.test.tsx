@@ -270,7 +270,7 @@ describe('the Board (B-209 item 1)', () => {
     expect(stuck.querySelector('[data-label="Who can take it"]')!.textContent).toContain('Nobody can take it');
     // No control on the Board.
     expect(document.querySelector('.controls')).toBeNull();
-    expect(screen.getByText(/names a grant’s capabilities to the granted runner’s own key/)).toBeDefined();
+    expect(screen.queryByText(/names a grant’s capabilities to the granted runner’s own key/)).toBeNull();
   });
 
   it('S-BTN-382 shows recovered runs, their hosts and durations, and per-file counts', async () => {
@@ -319,7 +319,7 @@ describe('the Board (B-209 item 1)', () => {
     expect(within(withoutLink).queryByRole('link', { name: /Open leg page/ })).toBeNull();
   });
 
-  it('follows each list to its end by cursor, draws granted capabilities as chips, and says when nothing runs', async () => {
+  it('leaves ready pagination to Tickets, draws granted capabilities as chips, and says when nothing runs', async () => {
     const { calls } = serveBoard({
       '/v1/repositories/docs/board': board({ granted_capabilities: ['cap-a', HOSTILE] }),
       [`${LIST}?state=ready`]: { tickets: [ready[0]], counts: COUNTS, matched: 2, next_cursor: 'r.1' },
@@ -327,10 +327,12 @@ describe('the Board (B-209 item 1)', () => {
       [`${LIST}?state=running`]: { tickets: [], counts: COUNTS, matched: 0 },
     });
     renderApp('/repositories/docs/board');
-    await waitFor(() => expect(screen.getByRole('table', { name: 'Ready tickets' }).querySelectorAll('tbody tr').length).toBe(2));
-    expect(calls.some((c) => c.path === `${LIST}?state=ready&cursor=r.1`)).toBe(true);
+    const table = await screen.findByRole('table', { name: 'Ready tickets' });
+    expect(table.querySelectorAll('tbody tr')).toHaveLength(1);
+    expect(calls.some((c) => c.path === `${LIST}?state=ready&cursor=r.1`)).toBe(false);
+    expect(screen.getByRole('link', { name: 'Open full ready queue' }).getAttribute('href')).toBe('/repositories/docs/tickets?state=ready');
     expect(screen.getByText('No ticket is claimed.')).toBeDefined();
-    const chips = [...document.querySelectorAll('.section:last-of-type .chip')].map((c) => c.textContent);
+    const chips = [...screen.getByRole('region', { name: 'Granted capabilities', hidden: true }).querySelectorAll('.chip')].map((c) => c.textContent);
     expect(chips).toEqual(['cap-a', HOSTILE]);
     expect(document.querySelector('img')).toBeNull();
   });
@@ -364,7 +366,7 @@ it.each(['board', 'tickets'])('S-BTN-22: %s restarts pagination when the selecte
   fireEvent.change(screen.getByRole('combobox', { name: 'Order for' }), { target: { value: '4' } });
   await screen.findByText(/full offer order/);
   if (!board) fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
-  if (board) await waitFor(() => expect(rowOf('T-1')).toBeDefined());
+  if (board) expect(screen.getByRole('link', { name: 'Open full ready queue' }).getAttribute('href')).toBe('/repositories/docs/tickets?state=ready&offer_runner=4');
   else await screen.findByText('Showing 101 of 101');
 
   expired = true;
@@ -375,16 +377,15 @@ it.each(['board', 'tickets'])('S-BTN-22: %s restarts pagination when the selecte
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
     await screen.findByText('Showing 101 of 101');
   }
-  await waitFor(() => expect(rowOf('T-101')).toBeDefined());
-  expect(calls.some((c) => c.path === `${selected}&cursor=queue`)).toBe(true);
+  if (board) expect(rowOf('T-1')).toBeDefined();
+  else await waitFor(() => expect(rowOf('T-101')).toBeDefined());
+  expect(calls.some((c) => c.path === `${selected}&cursor=queue`)).toBe(!board);
 });
 
 it.each([
-  ['board', 100], ['tickets', 100], ['board', 200], ['tickets', 200],
-] as const)('S-BTN-22: %s follows a live runner reorder at boundary %i', async (page, boundary) => {
-  const board = page === 'board';
-  const base = `${LIST}${board ? '?state=ready' : ''}`;
-  const selected = `${base}${board ? '&' : '?'}offer_runner=4`;
+  100, 200,
+] as const)('S-BTN-22: Tickets follows a live runner reorder at boundary %i', async (boundary) => {
+  const selected = `${LIST}?offer_runner=4`;
   const total = boundary + 1;
   const queue = Array.from({ length: total }, (_, i) => row(`T-${i + 1}`, 'ready'));
   const reordered = [...queue.slice(0, boundary - 1), queue[boundary], queue[boundary - 1]];
@@ -406,25 +407,21 @@ it.each([
       `${selected}&cursor=docs%3AT-${n}`, () => answer(`docs:T-${n}`),
     ])),
   });
-  const { store } = renderApp(`/repositories/docs/${page}`);
+  const { store } = renderApp('/repositories/docs/tickets');
   await screen.findByRole('option', { name: 'host-four · sess-four' });
   fireEvent.change(screen.getByRole('combobox', { name: 'Order for' }), { target: { value: '4' } });
   await screen.findByText(/full offer order/);
-  if (!board) {
-    for (let shown = 100; shown <= boundary; shown += 100) {
-      await screen.findByText(`Showing ${shown} of ${total}`);
-      fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
-    }
+  for (let shown = 100; shown <= boundary; shown += 100) {
+    await screen.findByText(`Showing ${shown} of ${total}`);
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
   }
   await waitFor(() => expect(rowOf(`T-${total}`).textContent).toContain(`offer #${total}`));
 
   swapped = true;
   await act(() => store.refresh());
-  if (!board) {
-    await screen.findByText(`Showing ${boundary} of ${total}`);
-    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
-    await screen.findByText(`Showing ${total} of ${total}`);
-  }
+  await screen.findByText(`Showing ${boundary} of ${total}`);
+  fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+  await screen.findByText(`Showing ${total} of ${total}`);
   await waitFor(() => expect(rowOf(`T-${boundary}`).textContent).toContain(`offer #${total}`));
   expect(rowOf(`T-${total}`).textContent).toContain(`offer #${boundary}`);
   expect(document.querySelectorAll('tr.tk-row')).toHaveLength(total);
