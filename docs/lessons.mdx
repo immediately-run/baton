@@ -1067,3 +1067,14 @@ What changed: nothing in the code; no ticket yet. Neither guess in the earlier e
 [B-574](../tickets/B-574.mdx) had merged in [#830](https://github.com/immediately-run/baton/pull/830), but its queued reconciliation waited for B-590. B-590 named B-574 in both `parent` and `depends_on`. The Markdown reader adds every open child to its parent's `blocked_by`. B-574's ticket read showed the child in `detail` even though `waits_on.count` was zero.
 
 **When a follow-up must wait for its predecessor, check the Markdown reader's child blocks as well as the declared dependencies.** With both declarations the two tickets waited on each other. [#981](https://github.com/immediately-run/baton/pull/981) kept only the prerequisite. Both the local reader and the [accepted sync](https://github.com/immediately-run/baton/actions/runs/50806084902) confirmed the result: B-574 could reconcile and B-590 still waited. [Review #985](https://github.com/immediately-run/baton/pull/985) also covers cases where a closed ticket's file still appears in the source.
+
+## 2026-12-21 — A queue can stay over its limit after every ready ticket runs
+
+The `run-tests` queue showed 30 unclaimed tickets against a limit of 15. Individual ticket
+reads showed 25 held and five ready. The six [vltava2 timeouts](interventions.mdx#2026-12-21-21222127-utc--raise-the-test-timeout-on-vltava2)
+were among those holds. Releasing a hold makes the ticket eligible for a claim; it still
+counts toward the limit until claimed or moved.
+
+**Compare held and ready counts before adding capacity.** Check the current state of each
+ticket as well as the refusal history. In this case even running all five ready tests would
+have left intake closed under [the queue rule](../spec/BATON_SPEC/05-courses.md#sec-5-4).
