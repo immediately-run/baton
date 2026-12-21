@@ -1061,3 +1061,15 @@ owner's word, the pin went back to `d8f10fc0` the same hour, until the reader fi
 - **Evidence:** the owner's reboot drain waited on B-400, B-371 and B-521 to B-523; only B-521 to B-524 were expedited (#728), so B-400 and B-371 waited from about 11:00 behind newer tickets until #741, and B-521 sat unconfirmed from 12:20 to 14:50 because the checks did not read its state.
 - **Lesson:** **when the owner makes tickets the condition for an operation, expedite every one of them at once and read their states at each check.** An unconfirmed ticket after a push needs a sync; nothing else will move it.
 - **What changed:** #741 expedited B-400 and B-371; the half-hourly checks read the drain tickets' states.
+
+## 2026-12-21 — A full queue can have zero runnable legs
+
+- **Evidence:** At 09:45 UTC on bering, all 28 tickets queued for `run-tests` were on hold. The limit of 15 kept B-601 and B-643 out of automatic selection. See [the investigation](interventions.mdx) and [the same pattern on December 15](https://github.com/immediately-run/baton/blob/c9f0a4ac9ffff110351502164f53825f94ebcada/docs/interventions.mdx#L4237).
+- **Lesson:** **Check who can drain an over-limit queue.** [R-BTN-79](../spec/BATON_SPEC/05-courses.md#sec-5-4) counts a queued ticket while it has no claim, even when a hold prevents a runner from taking it.
+- **What changed:** We matched the board's queue to `tickets order` and checked each hold. This identified 24 retry decisions, three owner holds and one contract issue. We left them in place.
+
+## 2026-12-21 — S-BTN-449 and the last character of a diagnostic
+
+- **Evidence:** In [#954's failed job](https://github.com/immediately-run/baton/actions/runs/50711560653/job/156483078597), both `close` and `handoff` printed `diagnosti` followed by a separate `***`. A synthetic runner secret starting with `c` reproduced both lines. The other fifteen hex initials passed.
+- **Lesson:** **End test diagnostics with a character that cannot start the fixture's secrets.** The streaming masker protects a possible secret prefix even at EOF. Waiting longer cannot restore those bytes.
+- **What changed:** [#982](https://github.com/immediately-run/baton/pull/982) adds `!` to both test messages and checks them with a fresh secret and a deterministic `c` prefix. The assertions still require full diagnostics and masked credentials.
