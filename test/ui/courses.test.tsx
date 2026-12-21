@@ -15,6 +15,7 @@ import { CourseGraph, legMark, type Picked } from '../../src/dashboard/screens/c
 import { CoursePage } from '../../src/dashboard/screens/courses/CoursePage';
 import { CoursesScreen } from '../../src/dashboard/screens/courses/CoursesScreen';
 import { fileLeg, type CourseAnswer, type CourseLeg, type CourseTicket } from '../../src/dashboard/screens/courses/types';
+import { rankedCourse } from '../fixtures/ranked-course';
 import { goTo, mockFetch, refuse, renderWithShell, repoList, repoRow, resetShell } from './helpers';
 
 const NOW = Date.parse('2026-11-20T12:00:00Z');
@@ -276,12 +277,13 @@ describe('the course page (B-223)', () => {
 describe('course-agnostic (B-212 item 4, B-223 item 3)', () => {
   it('no station, leg or course name of a course is a word of the screens’ source', () => {
     const root = resolve(import.meta.dirname, '../../src/dashboard');
-    const files = [join(root, 'lib/courseLayout.ts'), join(root, 'lib/timeline.ts'),
-      ...['courses', 'runners'].flatMap((d) => readdirSync(join(root, 'screens', d)).map((f) => join(root, 'screens', d, f)))];
+    const files = ['courseLayout', 'courseMapLayout', 'courseParts', 'timeline'].map((f) => join(root, 'lib', `${f}.ts`)).concat(
+      ['courses', 'runners'].flatMap((d) => readdirSync(join(root, 'screens', d)).map((f) => join(root, 'screens', d, f))));
     expect(files.length).toBeGreaterThan(8);
     // The fixture's own names, and the names of the courses this repository ships and tests with.
     const shipped = JSON.parse(readFileSync(resolve(import.meta.dirname, '../fixtures/courses/roadmap-pr/course.json'), 'utf8')) as { stations: Record<string, unknown>; legs: Record<string, unknown> };
-    const words = [...STATIONS, ...LEGS, 'course-a', 'roadmap-pr', ...Object.keys(shipped.stations), ...Object.keys(shipped.legs)]
+    const words = [...STATIONS, ...LEGS, 'course-a', 'roadmap-pr', ...Object.keys(shipped.stations), ...Object.keys(shipped.legs),
+      ...Object.keys(rankedCourse.stations), ...Object.keys(rankedCourse.legs)]
       // Baton's own words for a leg's state and a claim's end are not a course's.
       .filter((w) => !['fix'].includes(w));
     for (const file of files) {
