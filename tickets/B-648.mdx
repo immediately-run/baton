@@ -1,0 +1,45 @@
+---
+id: B-648
+status: orchestrator
+topics: [baton, mailboxes]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-648 — Serve authenticated mailbox reads and appends under bounded load
+depends_on: [B-647]
+project: mailboxes
+repos: [baton]
+---
+
+**Spec:** [Mailboxes — first iteration](../spec/proposals/mailboxes.md), Five invariants and Contract.
+
+**Depends on:** B-647.
+
+### Why
+
+The shared log needs a narrow authenticated boundary usable by unrelated clients, including while another sender is flooding it.
+
+### What to build
+
+1. Expose append and read in a separate process under `mailboxes/service/`. Put the shared wire codec and error definitions under `mailboxes/protocol/`. Use the store's transaction boundary and document the transport and one synthetic local setup.
+2. Load direct identities and independent read and append grants from protected operator configuration. Support rotation and revocation without giving clients any configuration rights.
+3. Bound traffic and storage, reserve read and revocation capacity, and add service tests against the real store. Document resource limits and the failure boundary.
+
+### Trust
+
+Accept only direct credentials over protected transport. Validate all request fields and sizes. Derive author and receipt metadata on the service. Refuse unknown objects without revealing their existence. Do not log bodies or credentials.
+
+### Invariants
+
+M1 through M5. No Baton credentials, workflow commands, model hooks or shared database. Revocation orders both commit and disclosure.
+
+### Exit criteria
+
+- [ ] Independent synthetic grants enforce read-only, append-only and denied operations. Rotation preserves replay identity.
+- [ ] Race revocation against commit, page delivery and receipt replay. No unauthorized handoff succeeds after revocation.
+- [ ] Oversize and sustained writes remain bounded. Reads and authorized retries still work at storage capacity.
+- [ ] A clean checkout can start the companion and run its integration tests independently of Baton.
+
+## Status
+
+_filed 2026-12-21._
