@@ -4297,10 +4297,10 @@ session's commands since 00:00 with this log and with GitHub.
 - **Resolution:** With supervisor coordination confirmed, waited for both draft tests to finish and checked that no merge was in flight. Landed [#980](https://github.com/immediately-run/baton/pull/980) (`d8f0aeca3`, merge `3dbc13873`) at 11:39:41. After [sync](https://github.com/immediately-run/baton/actions/runs/50792498820) posted it, set and read back the eight expedite overrides. Seven reported `max-claims`; B-660 waited for B-579. No running claim was interrupted.
 - **Autonomous handling:** No ticket yet for an owner-requested batch priority change at filing with a safe landing window and per-ticket confirmation. The earlier [priority intervention](https://github.com/immediately-run/baton/pull/894) also needed individual overrides.
 
-## 2026-12-21 11:45 UTC — Course cards wait on a parent and child that block each other
+## 2026-12-21 11:45–13:00 UTC — Course cards wait on a parent and child that block each other
 
 - **Host:** metallic.
 - **Tickets:** B-660, B-579, B-577, B-576, B-574, B-590.
 - **Why:** Following B-660's prerequisites back from B-579 showed B-574 blocked by its child B-590 despite [#830](https://github.com/immediately-run/baton/pull/830) merging at `5ba05246f`. B-590 requires B-574 to finish before it starts.
-- **Resolution:** Reproduced the two directions with `ticketsMarkdown` and proposed [#981](https://github.com/immediately-run/baton/pull/981) (`81d096288`). Removing the parent field clears the reverse block in the reader while preserving the rollout dependency. No course position or status was edited.
-- **Autonomous handling:** No ticket yet. Check for cycles including the reader's open-child blocks at filing and name the two conflicting declarations.
+- **Resolution:** Reproduced the two directions with `ticketsMarkdown`. With clearance for [#981](https://github.com/immediately-run/baton/pull/981) (`81d096288`), waited for B-610 and B-654 to finish draft tests and checked for merge legs. Landed at 13:00:10 UTC (`d635c483a`). [Sync](https://github.com/immediately-run/baton/actions/runs/50806084902) succeeded. B-574 was ready for `reconcile`; B-590 still waited for it. B-660 still needs the intervening course work. No course position or status was edited.
+- **Autonomous handling:** B-41 covers the migration away from implicit child blocks. No ticket yet for detecting mixed circular waits across every source of gates. [Review #985](https://github.com/immediately-run/baton/pull/985) reproduces the failure and describes the checks.
