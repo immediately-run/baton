@@ -1,0 +1,21 @@
+---
+title: B-650 review round 1
+description: Findings and disposition for the private CLI runner state PR.
+---
+
+Reviewed `1c40c0676918813b3d4165e62bbb539e4bd15428` in [PR #986, round 1](https://github.com/immediately-run/baton/pull/986#pullrequestreview-6443790824). Verdict: changes requested.
+
+| Severity | Finding | Disposition |
+| --- | --- | --- |
+| Blocking | Binding comparison depends on property order. | Compare fields by value. Exercise both wrong-origin refusal and successful same-origin restart through `runMain`. |
+| Blocking | No runner or sidecar test on the installed store. | Run a live slot through an end acknowledgement that fails to commit. Verify executor stop, no heartbeat, and durable end and cleanup recovery. |
+| Blocking | Only two import interruptions covered (both passes). | Inject failures at database creation, secret staging, schema commit, legacy view, tombstone, initialization marker and first view. Check two reopens per phase. |
+| Blocking | A held claim with a half-set lease cannot expire. | Reject half-set leases, held claims without leases, and inconsistent claim mirrors before projection. |
+| Should-fix | Every write briefly denies hooks. | Keep the prior conservative view on a normal renewal or private-only write; invalidate first for changes that would leave a more permissive or mismatched view. |
+| Should-fix | A torn WAL restart can look like damage. | Retain conservative refusal: after a restart, a complete checksum-invalid frame can also be a damaged committed frame. Do not silently drop it without evidence of the committed boundary. |
+| Should-fix | Key replacement cannot rebind the installation. | Document draining and reconciling first, then starting a separate installation while retaining the old store and its backup. No implicit rebind. |
+| Should-fix | Long installation paths overflow Unix socket addresses. | Fall back to a stable, short address under a private per-user directory. Exercise binding and sibling isolation with a long name. |
+| Should-fix | Orphan release overwrites a saved end. | Keep the original in SQLite while settling lease loss; don't replay the old result once the lease is lost. Clear only when Baton answers or already omits the claim. |
+| Should-fix | Initial ordinary end send is not journaled. | B-651 owns pre-send wire intent; this PR preserves ends once parked. |
+| Should-fix | A boot heartbeat can answer after the saved fence expires. | Existing behavior; B-651 owns enforcing the original bound during recovery. |
+| Nit | Old secret references remain after re-key. | Leave private references intact; pruning is outside this fix. |

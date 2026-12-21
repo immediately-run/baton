@@ -1,0 +1,46 @@
+---
+id: B-664
+status: orchestrator
+topics: [baton, mailboxes]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-664 — Ship the mailbox CLI and verify the offline supervisor exchange
+depends_on: [B-663]
+project: mailboxes
+description: Let an operator and a supervisor exchange messages across restarts and prove that chat overload leaves runner control available.
+repos: [baton]
+---
+
+**Spec:** [Mailboxes — first iteration](../spec/proposals/mailboxes.md), Send, Read and Release test.
+
+**Depends on:** B-663.
+
+### Why
+
+An operator and a supervisor should exchange messages across restarts without sharing credentials, sessions or a read position.
+
+### What to build
+
+1. Add a scriptable companion CLI under `mailboxes/cli/` using the shared protocol. Implement durable pending sends, bounded retries and explicit same-key recovery. Expose a next bookmark without advancing the caller's saved state.
+2. Provide inert terminal output and machine-readable pages. Document configuration, private state, expiry, recovery and an example exchange in `mailboxes/README.md`.
+3. Automate the proposal's release test under `mailboxes/test/` with the real CLI and service, an isolated local Baton runner fixture and synthetic credentials. Record the test limits and results.
+
+### Trust
+
+Treat text, bookmarks and local pending records as untrusted input. Validate the service, principal and destination before replay. Never interpret messages as commands, markup or authority. Keep secrets out of arguments and logs.
+
+### Invariants
+
+M1 through M5. Caller-owned bookmarks and explicit uncertainty preserve independent replay. The companion cannot change Baton workflow state.
+
+### Exit criteria
+
+- [ ] A question survives an offline supervisor and a change of harness. Two readers resume independently and a reply appears once in history.
+- [ ] A lost acknowledgement and CLI restart recover one receipt. An unresolved send remains visible after permission loss. Mismatched bookmarks and unsafe terminal controls are handled safely.
+- [ ] The documented local release test passes with revocation, saturation and companion outage while heartbeat, stop and fencing meet their existing deadlines.
+- [ ] The entire exchange runs locally with synthetic credentials and deterministic clients, without network services outside the fixture.
+
+## Status
+
+_filed 2026-12-21._

@@ -137,6 +137,7 @@
       },
       "autonomous": true,
       "label": "Review round",
+      "max_queue": 8,
       "outputs": {
         "review-question": {
           "schema": "std:review-question@1",
@@ -162,6 +163,7 @@
       "max_runs": 30,
       "autonomous": true,
       "label": "Review the merge conflict resolution",
+      "max_queue": 6,
       "requires": {
         "capabilities": [
           "inference:review",
@@ -184,6 +186,7 @@
       "max_runs": 30,
       "max_duration": 10800,
       "label": "Fix or answer the findings",
+      "max_queue": 8,
       "needs_person": "decide",
       "inputs": {
         "answer": {
@@ -362,7 +365,8 @@
       "asks": "owner",
       "answer_source": "person",
       "max_runs": 3,
-      "label": "A person confirms it was already delivered"
+      "label": "A person confirms it was already delivered",
+      "max_queue": 6
     },
     "opened-by-hand": {
       "from": [
