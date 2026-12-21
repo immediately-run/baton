@@ -2,7 +2,7 @@
 import { unsupportedScript } from './protocolStamp.mjs';
 import { git } from '../defaults/git.mjs';
 import { forgeFileSecrets } from '../defaults/forges/connection.mjs';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -23,7 +23,8 @@ import { END_DETAIL_MAX, isFreeText } from '../core/text';
 import { checkEnd, isProtocolEntry, type CapabilityWithdrawal, type Output, type ScopeReport } from '../core/validate';
 import { checkedOutputs, checkMoveOutputs, decide, refusalKind, runNumber, settleRefusedEnd, shortWaitSpent, waitState } from './protocol';
 import { leaves, passesOf } from '../core/graph';
-import { leaseLostFrom, type PersistedClaim, type StateFile } from './state';
+import { leaseLostFrom, type PersistedClaim, type RecoveryOperation, type StateFile } from './state';
+import { boundedResult } from './operationRecovery';
 import { DEFAULT_BRANCH_PATTERN } from '../defaults/course-pr';
 import { bareTicketId } from '../defaults/ticket-state';
 import { digestOfRead, MARKDOWN_SOURCE } from '../defaults/ticket-versions';
@@ -58,6 +59,7 @@ export interface Resume {
   reviewTicketDir?: string;
   kept?: PersistedClaim['kept'];
   lifecycle?: SessionLifecycle;
+  completion?: { result: unknown };
 }
 
 /** The leg call in flight: its executor call, through which an abort line or a kill reaches it. */
@@ -165,7 +167,7 @@ interface LegExecution {
 }
 
 type ClaimOptions = Pick<RunnerOptions, 'api' | 'home' | 'repository' | 'courses' | 'fetch' | 'courseCommit' | 'followCourseBranch' |
-  'stateFile' | 'bounds' | 'queue' | 'agentCommand' | 'agentActivity' | 'maskEnv' | 'credentialSecrets' | 'signalGraceMs' | 'auditRefs'> & Partial<Pick<RunnerOptions, 'hostname'>> & {
+  'stateFile' | 'bounds' | 'queue' | 'agentCommand' | 'agentActivity' | 'maskEnv' | 'credentialSecrets' | 'signalGraceMs' | 'auditRefs' | 'readExecutorReceipt'> & Partial<Pick<RunnerOptions, 'hostname'>> & {
   beatEvery: number;
   homeScope: readonly string[];
   verbose: boolean;
@@ -353,7 +355,8 @@ export class ClaimRun {
   /** The release messages routed to this claim, acknowledged when it ends. */
   private readonly toAck: number[] = [];
   /** R-BTN-72 (B-188): the running leg's place, persisted for a restart's reattach. */
-  place: Pick<PersistedClaim, 'run_id' | 'seq' | 'leg' | 'leg_started_at' | 'at' | 'handle' | 'ctx' | 'review_ticket_dir' | 'kept'> = {};
+  place: Pick<PersistedClaim, 'run_id' | 'seq' | 'leg' | 'leg_started_at' | 'at' | 'handle' | 'ctx' | 'review_ticket_dir' | 'kept' | 'operation' | 'channel_result'> = {};
+  claimAnswer?: ClaimAnswer;
   /** Kept separately from the running leg's context, which may omit the ticket file. */
   verifiedTicketText?: string;
   private reviewTicketDir?: string;
@@ -383,7 +386,22 @@ export class ClaimRun {
   private claimLost(): boolean {
     // R-BTN-202 (B-248): an offline leg holds no lease to lose.
     if (this.offline) return false;
-    return this.sidecar.leaseLost || this.lost;
+    return this.sidecar.leaseLost || this.lost || Boolean(this.state.installed && leaseLostFrom(this.state.get(), this.o.now()));
+  }
+
+  private beginOperation(kind: RecoveryOperation['kind'], request: Record<string, unknown>,
+    run_id = this.place.run_id ?? null, session_id?: string): RecoveryOperation | undefined {
+    if (!this.state.installed || !this.o.readExecutorReceipt || this.claimId == null || this.offline) return;
+    const operation: RecoveryOperation = { id: randomUUID(), kind, run_id, session_id, request, phase: 'pending' };
+    this.place = { ...this.place, operation };
+    this.host.savePlace(this);
+    return operation;
+  }
+
+  private answerOperation(operation: RecoveryOperation | undefined, reply?: unknown): void {
+    if (!operation || this.place.operation?.id !== operation.id) return;
+    this.place = { ...this.place, operation: { ...operation, phase: 'answered', reply } };
+    this.host.savePlace(this);
   }
 
   /** B-234 (R-BTN-113, R-BTN-195): Baton holds the running leg's session link — a heartbeat
@@ -524,8 +542,12 @@ export class ClaimRun {
     const claim = this.claimBrief;
     const leg = claim && o.leg != null ? this.inflight?.course.graph.legs.get(o.leg) : undefined;
     const scope = claim ? claim.scope : this.o.homeScope;
+    const operation = kind === 'leg' ? this.beginOperation('start', {
+      leg: o.leg, snapshot_sha: o.snapshot_sha, paths: o.paths, channel, course: claim?.course,
+    }, o.run_id ?? null, o.session_id) : undefined;
     try {
       const starting = startObserved(this.executor, {
+        ...(operation ? { operation_id: operation.id } : {}),
         brief: {
           kind, ...session, checkout: this.checkout, wrapper: LEG_PROCESS,
           ...(scope === undefined ? {} : { scope: [...scope] }),
@@ -589,7 +611,7 @@ export class ClaimRun {
   private stoppingSession: Promise<void> | null = null;
 
   private rememberKeptStop(end?: Record<string, unknown>, withdrawal?: CapabilityWithdrawal): void {
-    if (this.claimId != null && this.place.kept) {
+    if (this.claimId != null && (this.place.kept || this.state.installed)) {
       this.state.rememberKeptStop(this.claimId, this.place.handle ?? null, end, withdrawal);
     }
   }
@@ -599,7 +621,7 @@ export class ClaimRun {
     const s = this.session;
     if (!s) return;
     const saved = this.place.handle?.session_id === s.handle.session_id ? this.place.handle : null;
-    const kept = this.place.kept != null;
+    const kept = this.place.kept != null || Boolean(this.state.installed && saved);
     if (!this.state.failed) {
       try { this.rememberKeptStop(); } catch (e) { if (!this.state.failed) throw e; }
     }
@@ -666,7 +688,10 @@ export class ClaimRun {
       : undefined;
     const stderr = sink?.() ?? drain;
     try {
+      const operation = call === 'run' || call === 'close' || call === 'handoff'
+        ? this.beginOperation(call === 'run' ? 'exec' : call, { wrapper: LEG_PROCESS, script, cwd, timeout_s }, this.place.run_id ?? null, h.session_id) : undefined;
       const running = this.executor.exec(h, ['node', LEG_PROCESS, call, script], {
+        ...(operation ? { operation_id: operation.id } : {}),
         cwd, stdin: `${JSON.stringify(args)}\n`, ...(timeout_s ? { timeout_s } : {}),
         // B-108: count raw lines as activity even if the masker holds them back.
         onStderr: stderr ? (line, frame) => { this.legLineAt = this.o.now(); stderr.onStderr(line, frame); } : undefined,
@@ -1138,6 +1163,7 @@ export class ClaimRun {
     const locked = await this.host.ensureLegLocks(this, legName, course);
     if (!locked && !kept) {
       if (!reattached) return await this.finish(claimId, { end_reason: `suspended:${claim.station}`, reached: claim.station, next: legName }, null);
+      if (reattached.completion) return await this.finish(claimId, { end_reason: 'released:cannot-finish:transient' }, null);
       this.o.log(`baton: ${ticket}'s reattached ${legName} runs on without its lock (R-BTN-178)`);
     }
     let runId: string | null = reattached?.runId ?? null;
@@ -1297,6 +1323,7 @@ export class ClaimRun {
     const inflight = this.inflight;
     if (inflight && resuming) inflight.reattached = true;
     const outcome = usePre ? { kind: 'ok' as const, result: pre.result }
+      : resuming?.completion ? { kind: 'ok' as const, result: resuming.completion.result }
       : resuming ? await this.reattachedLeg(course, legName, resuming.handle, ctx).finally(() => { if (inflight) inflight.reattached = false; })
         : await this.runLeg(course, legName, ctx, scratch);
     state.resuming = undefined;
@@ -1559,7 +1586,7 @@ export class ClaimRun {
       const kept = { script, leg: state.legName, at: state.at, next: state.nextLegs,
         runId: state.runId, seq: this.legSeq, run: state.run, inputs: state.resolvedInputs, since: this.o.now() };
       if (this.place.handle) {
-        this.place = { ...this.place, kept };
+        this.place = { ...this.place, kept, operation: undefined, channel_result: undefined };
         this.host.savePlace(this);
       } else {
         this.persistPlace(this.session.handle, legName, ctx, kept);
@@ -1613,11 +1640,14 @@ export class ClaimRun {
     if (this.pastRunDeadline()) return expired();
     try {
       this.advanceSentAt = this.o.now();
-      const answer = await this.o.api.advance(claimId, { ...body, ...(until != null ? { start_before: until } : {}) });
+      const request = { ...body, ...(until != null ? { start_before: until } : {}) };
+      const operation = this.beginOperation('advance', request);
+      const answer = await this.o.api.advance(claimId, request);
+      this.answerOperation(operation, answer);
       if (body.local_order) this.localOrder = null;
       return answer;
     } catch (e) {
-      if (!(e instanceof BatonRefusal)) throw e;
+      if (!(e instanceof BatonRefusal) || (this.place.operation?.kind === 'advance' && batonUnreachable(e))) throw e;
       if (e.ruleCode === 'run-deadline') {
         this.advanceRefusal = e;
         return expired();
@@ -1849,6 +1879,8 @@ export class ClaimRun {
       return { kind: 'host-check', check: this.sessionCheck('leg', e, probeBrief, authStatus(e) == null ? 'wrapper' : 'authentication') };
     }
     const outcome = await this.awaitLeg(leg, handle, channel, running, sink, probeBrief, lifecycle);
+    const operation = this.place.operation;
+    if (operation?.kind === 'exec') this.answerOperation(operation, outcome.kind === 'ok' ? boundedResult(outcome.result) : undefined);
     if (lifecycle.loss && !this.claimLost() && !this.abortSignal()) return lifecycleFailure();
     return outcome;
   }
@@ -1986,6 +2018,8 @@ export class ClaimRun {
       at: String((ctx.claim as { station?: unknown } | undefined)?.station ?? ''), handle: data, ctx,
       ...(this.reviewTicketDir ? { review_ticket_dir: this.reviewTicketDir } : {}),
       ...(kept ? { kept } : {}),
+      ...(this.place.operation?.kind === 'start' && this.place.operation.session_id === handle.session_id
+        ? { operation: { ...this.place.operation, phase: 'answered' as const } } : {}),
     };
     this.host.savePlace(this);
   }
@@ -2116,7 +2150,15 @@ export class ClaimRun {
       } else if (result.detail !== undefined) {
         return { ok: false, error: 'detail is only available on an end' };
       }
-      return { ok: true, result: { ...result, ...(move.kind !== 'release' && outputs.length ? { outputs } : {}) } };
+      const accepted = { ...result, ...(move.kind !== 'release' && outputs.length ? { outputs } : {}) };
+      if (this.state.installed && this.o.readExecutorReceipt && typeof ctx.run_id === 'string') {
+        if (this.place.channel_result?.run_id === ctx.run_id) return { ok: false, error: 'the leg has already ended' };
+        const saved = boundedResult(accepted);
+        if (!saved) return { ok: false, error: 'channel result too large' };
+        this.place = { ...this.place, channel_result: { run_id: ctx.run_id, result: saved.result } };
+        this.host.savePlace(this);
+      }
+      return { ok: true, result: accepted };
     };
   }
 
@@ -2204,6 +2246,7 @@ export class ClaimRun {
         }
         const out = wrapperOutcome(exit.stdout);
         if (out == null) throw new Error('the close wrote no outcome');
+        if (this.place.operation?.kind === 'close') this.answerOperation(this.place.operation, out.ok ? boundedResult(out.result) : undefined);
         if (!out.ok) {
           const error = out.error ?? 'the close failed';
           if (await reportError?.(out.errorType, error)) return undefined;
@@ -2236,6 +2279,7 @@ export class ClaimRun {
       if (lifecycle?.loss) return null;
       const out = wrapperOutcome(result.stdout);
       if (out == null) throw new Error('the hand-off wrote no outcome');
+      if (this.place.operation?.kind === 'handoff') this.answerOperation(this.place.operation, out.ok ? boundedResult(out.result) : undefined);
       if (!out.ok) throw new Error(out.error ?? 'the hand-off failed');
       return typeof out.result === 'string' ? out.result : null;
     } catch (e) {

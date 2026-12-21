@@ -6,7 +6,7 @@
 // spool of transcript pointers and activity rows sits beside it (never in it, R-BTN-20).
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { AdvanceAnswer, NextLegs } from '../shared/runner-wire';
+import type { AdvanceAnswer, ClaimAnswer, NextLegs } from '../shared/runner-wire';
 import type { CapabilityWithdrawal } from '../core/validate';
 
 export interface RunnerState {
@@ -26,6 +26,8 @@ export interface RunnerState {
   kept_claim_ends?: Record<number, Record<string, unknown>>;
   /** S-BTN-20: withdrawals that must stay declared through delivery of a saved end. */
   kept_end_withdrawals?: Record<number, CapabilityWithdrawal>;
+  /** One claim request at a time; a response and its slot replace this intent atomically. */
+  claiming?: { request: { request_id: string; ticket_id?: string; legs?: string[] }; checkout: string; start_before?: number } | null;
   /** Epoch ms of the last heartbeat Baton answered (R-BTN-6). */
   last_ok: number | null;
   /** The lease the server granted, in seconds. */
@@ -54,6 +56,11 @@ export interface PersistedClaim {
   request_id?: string;
   /** The working tree the claim's legs run in (its own clone, or the home at one claim). */
   checkout?: string;
+  claim_answer?: ClaimAnswer;
+  /** Last operation boundary for an executor using receipt recovery. */
+  operation?: RecoveryOperation;
+  /** Accepted channel ending, committed before the socket acknowledges it. */
+  channel_result?: { run_id: string; result: unknown };
   /** R-BTN-183: verified source text for a course with reads_only legs, private to the runner. */
   verified_ticket_text?: string;
   /** Runner-owned input directory of an in-flight read-only leg, retained for reattach. */
@@ -78,6 +85,16 @@ export interface PersistedClaim {
     inputs: AdvanceAnswer['inputs'];
     since: number;
   };
+}
+
+export interface RecoveryOperation {
+  id: string;
+  kind: 'advance' | 'start' | 'exec' | 'close' | 'handoff';
+  run_id: string | null;
+  session_id?: string;
+  request: Record<string, unknown>;
+  phase: 'pending' | 'answered';
+  reply?: unknown;
 }
 
 export const emptyState = (): RunnerState => ({ runner_id: null, incarnation: null, secret: '', claim: null, last_ok: null, lease_timeout_s: null, lease_lost: false, lease_lost_because: null, declared: null });

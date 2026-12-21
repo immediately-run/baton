@@ -28,7 +28,8 @@ and [replacing a CLI runner during a leg](../proposals/runner-upgrades.md).
   clamped to [900, 86400], default 900. The sidecar fences (R-BTN-6, R-BTN-26) on the lowest of
   the value in force at `last_ok` and every value it has declared since, so a heartbeat that
   lowers the timeout and loses its response never leaves Baton reaping on a shorter lease than
-  the fence's.
+  the fence's. A named installation commits that minimum before sending a reduction;
+  on reply it checks the previous fence before committing a renewal (S-BTN-454).
 - **The heartbeat** (unnumbered). The sidecar (or CLI runner), never the agent, sends
   `POST /v1/runner/heartbeat` every **2 minutes**, each request with a **30-second** timeout.
   A CLI runner (R-BTN-72) can override that cadence with `--beat-every-ms`, a whole number
@@ -316,6 +317,18 @@ and [replacing a CLI runner during a leg](../proposals/runner-upgrades.md).
     reconnects to each claim's still-running session through the executor's `reattach`; a
     session it cannot reach ends its claim `released:cannot-finish:transient`. Past the lease
     its claims are reaped (§9.5).
+  - **Interrupted operations in a named installation (S-BTN-454).** Commit the claim
+    request before asking Baton; install the slot and clear its intent together. If the reply
+    was lost, observe the original request in the authenticated claim list and settle it without
+    dispatching a leg. On startup, process a held claim's release before attaching and never
+    attach to a claim omitted from the reply. A saved end and a cleanup handle are separate
+    obligations: delivery of one is not acknowledgement of the other.
+  - **Receipt recovery fixture (S-BTN-454).** A host that injects a receipt reader records
+    allocation, call and advance intent before dispatch. To use a completed call's result,
+    the runner matches both Baton's current claim and run and the executor's exact operation
+    and session. A channel ending is saved before acknowledging it; a verified completion is
+    consumed without invoking the leg again. An unresolved boundary is parked, not replayed.
+    This seam does not provide live replacement or change legacy executors' reattach contract.
   - **Loading.** The runner uses the claim answer's `course_id`, but reads its graph, scripts
     and instructions from a fixed commit, with home instructions and run overrides from the
     fixed home commit. Pinned mode refuses historical generated local launchers that would read

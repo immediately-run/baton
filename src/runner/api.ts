@@ -133,7 +133,7 @@ export class BatonApi {
     let res: Response;
     try {
       res = await this.o.transport(new Request(url, { method, headers, body: text === '' && method === 'GET' ? undefined : text,
-        redirect: bearer ? 'error' : 'follow', signal: AbortSignal.timeout(CALL_TIMEOUT_MS) }));
+        redirect: bearer || path.startsWith('/v1/runner/') ? 'error' : 'follow', signal: AbortSignal.timeout(CALL_TIMEOUT_MS) }));
     } catch (e) {
       this.log(`baton: ${method} ${path} did not reach Baton (${e instanceof Error ? e.message : String(e)})`);
       throw new BatonUnreachable(e instanceof Error ? e.message : String(e), { cause: e });
