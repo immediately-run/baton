@@ -472,9 +472,9 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
   R-BTN-61. They are read by index from the `ready_tickets` projection (§13.4), each next page
   continuing by keyset in the same order, and matched against the runner's holdings on each
   arena, computed once per request. The projection only filters candidates: every gate
-  above still runs on each. Recommendations also leave out a leg rule 11
-  would refuse, and a closed course's new tickets (R-BTN-79). A claim checks its one candidate
-  again in the committing transaction.
+  above still runs on each. Recommendations omit legs that rule 11 would refuse and apply
+  R-BTN-79's intake rules independently of expedite-lane availability. A full lane removes
+  ordering priority only. A claim checks its one candidate again in the committing transaction.
 
 - **The default order** within a group: (1) expedite — `EXPEDITE` tag or override (R-BTN-12),
   within the lane's bound, and the expedite a dependency target inherits in the place R-BTN-370
