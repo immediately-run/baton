@@ -1,0 +1,40 @@
+---
+title: Scheduler correctness
+id: scheduler-correctness
+page: project
+kind: project
+status: active
+tags: [project]
+nav: Project
+order: 10
+description: Detect circular waits across ticket gates, preserve valid ways to progress and keep every scheduling decision explainable.
+---
+
+The [cycle review](../../docs/review/2026-12-21-ticket-cycles.mdx) reproduced a wait that stopped a merged ticket from reconciling and the opposite error, where a completed ticket still appeared in a cycle. The goal is to account for every ticket-dependent refusal, identify which circular waits prevent progress and check the result after every change.
+
+## Boundaries
+
+- [B-10](../B-10.mdx) owns prerequisite selectors, storage and the basic explanation read. Extend those facilities.
+- [B-41](../B-41.mdx) owns the migration away from implicit child blocks. Account for legacy inputs while accepted and preserve explicit course requirements through the transition.
+- [B-62](../B-62.mdx) owns call legs and their settlement. Use its ordered completion rules for analysis without introducing a second way to settle a call.
+
+The [board post](../../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-4) refuses prohibited dependency cycles. [Accepted prerequisite cycles](../../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1) remain gated and reported. Keep both policies distinct from a diagnosis that no automatic progress is possible. Any policy change needs an explicit specification decision.
+
+## Work and prerequisites
+
+| Ticket | Deliverable | Starts after |
+|---|---|---|
+| [B-665](../B-665.mdx) | Common representation for every ticket-dependent gate | Ready to start |
+| [B-666](../B-666.mdx) | Correct handling of retained closures and invalid parent links | B-665 |
+| [B-667](../B-667.mdx) | Proof for mandatory waits and bounded exploration of alternatives | Ready to start |
+| [B-668](../B-668.mdx) | Analysis of alternatives, independent producers and owner escapes | B-665, B-667 |
+| [B-669](../B-669.mdx) | Mixed-source cycle detection and directed witnesses | B-666, B-668 |
+| [B-670](../B-670.mdx) | Atomic admission and consistent updates across arenas | B-669 |
+| [B-671](../B-671.mdx) | Authorized explanations and safe recovery | B-670 |
+| [B-672](../B-672.mdx) | Exhaustive, generated and mutation regression tests | B-671 |
+
+`project` groups the work. Only `depends_on` orders it. There is no parent ticket that has to wait for this project to finish.
+
+## Verification
+
+The [historical probes](../../docs/review/2026-12-21-ticket-cycles.mdx#replay) describe the old behavior. Permanent tests must check the intended results, including the gates that must survive a repair. Use isolated fixtures on both hosts. Each behavior change carries its scenario tests and passes `npm test` under [§15](../../spec/BATON_SPEC/15-verification.md#sec-15).

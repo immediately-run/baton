@@ -1,0 +1,54 @@
+---
+id: B-670
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-670 — Validate scheduling changes atomically against the effective board
+depends_on: [B-669]
+order: 1083
+project: scheduler-correctness
+repos: [baton]
+description: Close admission gaps across translated dependencies, concurrent arena updates and refreshes, and keep stored waits consistent after every transition.
+---
+
+**Depends on:** B-669.
+
+**Spec:** [§3.1 arenas](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1), [§4.2 ticket sources](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2), [§4.4 board post](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-4), [§6.2 blocks](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2). [Project boundaries](projects/scheduler-correctness.mdx) and [incident and reproductions](../docs/review/2026-12-21-ticket-cycles.mdx).
+
+### Why
+
+The board checks `depends_on` while a normal Markdown post can carry the same declared prerequisite only in `depends_at`. Two independently checked candidates can also close a loop when committed together.
+
+### What to build
+
+1. Carry enough validated declaration provenance across sync for equivalent inputs to receive the same required policy. Account for old clients and custom sources without letting an untrusted label waive validation. Preserve the distinction between prohibited orders and accepted prerequisite cycles. Document the policy matrix and update owning rules and scenarios for any approved contract change.
+2. Check the proposed replacement plus stored boards under the accepting transaction, including same-head and held posts. Recheck observation, visibility and consent there. At a required traversal bound refuse an inconclusive admission. Roll back prohibited updates including ancillary state.
+3. Invalidate and recompute affected rows, membership and events in the same transaction for course or selection changes, terminal facts, condition changes, renumbering, retirement and visibility changes. Audit incremental refresh against full recomputation. Preserve completed work and permit repairs to old data under the governing rules without creating new cycles.
+
+### Trust
+
+Revalidate at commit even after preflight. Use the existing transaction, compare-and-set, authorization and storage budgets. Reject malformed or unverifiable declarations before writes. Do not expose hidden paths in refusals.
+
+### Invariants
+
+R-BTN-11 and R-BTN-62: preserve head and observation ordering. A refusal cannot mutate the accepted board. R-BTN-75: claims and advances see consistent block rows. The new validation must not strand unrelated arenas.
+
+**Not needed:** B-352 — The current transactions can validate changes to waits independently of the leg selection protocol.
+
+**Not needed:** B-582 — Claim ceiling diagnostics do not affect dependency admission or block invalidation.
+
+### Tests
+
+S-BTN-171, S-BTN-241, S-BTN-82, S-BTN-334 and S-BTN-426. Race two arena updates, replay older observations and change a course without editing its tickets. Test the real sync payload alongside direct posts.
+
+### Exit criteria
+
+- [ ] No interleaving commits a prohibited cycle. Refusals leave prior heads, rows, course versions and claims intact. A permitted prerequisite cycle stays gated and reported.
+- [ ] After creation, removal, recreation and recovery, incremental state matches full evaluation. Unchanged refreshes emit no duplicate transitions.
+- [ ] Both hosts pass npm test including rollback, scale and visibility cases.
+
+## Status
+
+_filed 2026-12-21._
