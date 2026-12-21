@@ -120,7 +120,15 @@ function object(v: unknown): v is Record<string, unknown> {
   return !!v && typeof v === 'object' && !Array.isArray(v);
 }
 
+function matchesBinding(stored: string, expected: Partial<InstallationBinding>): boolean {
+  const parsed: unknown = JSON.parse(stored);
+  return object(parsed) && Object.entries(expected).every(([key, value]) => parsed[key] === value);
+}
+
 function id(v: unknown): boolean { return Number.isSafeInteger(v) && Number(v) > 0; }
+function claimIdentity(v: Record<string, unknown>): string {
+  return JSON.stringify([v.id, v.ticket_id, v.nonce]);
+}
 function claim(v: unknown): boolean {
   return object(v) && id(v.id) && typeof v.ticket_id === 'string' && typeof v.nonce === 'string'
     && (v.handle == null || object(v.handle)) && (v.ctx == null || object(v.ctx)) && (v.kept == null || object(v.kept));
@@ -133,12 +141,20 @@ function parseState(text: string, secret?: string): RunnerState {
   if (typeof s.secret !== 'string' || !SECRET.test(s.secret)
     || !(parsed.runner_id === null || id(parsed.runner_id)) || !(parsed.incarnation == null || id(parsed.incarnation))
     || !(parsed.last_ok === null || id(parsed.last_ok)) || !(parsed.lease_timeout_s === null || id(parsed.lease_timeout_s))
+    || ((parsed.last_ok === null) !== (parsed.lease_timeout_s === null))
     || typeof parsed.lease_lost !== 'boolean' || !(parsed.claim === null || claim(parsed.claim))
     || (parsed.claims !== undefined && (!Array.isArray(parsed.claims) || !parsed.claims.every(claim)))
     || (parsed.kept_sessions_to_stop !== undefined && (!Array.isArray(parsed.kept_sessions_to_stop)
       || !parsed.kept_sessions_to_stop.every((x) => object(x) && id(x.claim_id) && object(x.handle))))
     || [parsed.kept_claim_ends, parsed.kept_end_withdrawals].some((x) => x !== undefined
       && (!object(x) || !Object.entries(x).every(([k, v]) => id(Number(k)) && object(v))))) return fail('invalid snapshot');
+  const claims = parsed.claims as Record<string, unknown>[] | undefined;
+  const oldest = parsed.claim as Record<string, unknown> | null;
+  if ((oldest || claims?.length) && parsed.last_ok === null) return fail('held claim missing its lease');
+  if (claims && (new Set(claims.map((c) => c.id)).size !== claims.length
+    || (claims[0] ? !oldest || claimIdentity(oldest) !== claimIdentity(claims[0]) : oldest !== null))) {
+    return fail('inconsistent saved claims');
+  }
   return s as unknown as RunnerState;
 }
 
@@ -280,7 +296,7 @@ export function openInstallation(root: string, name: string, binding: Installati
       });
     }
     const { state, ...row } = loadSnapshot(store, dir);
-    if (row.binding !== bound) return fail('installation binding does not match');
+    if (!matchesBinding(row.binding, binding)) return fail('installation binding does not match');
     const legacy = row.legacy;
     if (select.legacyPath && (legacy !== select.legacyPath || select.session !== row.session)) return fail('legacy import already selected another session');
     if (legacy !== null) {
@@ -297,20 +313,34 @@ export function openInstallation(root: string, name: string, binding: Installati
     }
     if (!initialized) replacePrivate(marker, 'baton-runner\n');
     const publish = (next: RunnerState) => replacePrivate(`${path}.view`, JSON.stringify(hookView(next)), false);
+    const deny = () => replacePrivate(`${path}.view`, JSON.stringify({ lease_lost: true }));
     publish(state);
+    let projected = state;
     let failed = false;
     const file = new StateFile(path, { legacyPath: legacy, read: () => state, failed: () => failed, write(next) {
       if (failed) return fail('writer is fenced after a storage failure');
       try {
-        // A crash between commit and projection leaves a denial, never a more permissive lease.
-        replacePrivate(`${path}.view`, JSON.stringify({ lease_lost: true }));
+        const snapshot = serialize(next);
+        parseState(snapshot, next.secret);
+        // Keep a conservative old projection through a renewal or private-only write. Revoke
+        // it before committing a loss, shorter fence, or change of claim/run identity.
+        const { last_ok: oldBeat, lease_timeout_s: oldTimeout, ...oldView } = hookView(projected);
+        const { last_ok: beat, lease_timeout_s: timeout, ...nextView } = hookView(next);
+        if (JSON.stringify(oldView) !== JSON.stringify(nextView)
+          || (oldBeat != null && oldTimeout != null && (beat == null || timeout == null
+            || beat + timeout * 1000 < oldBeat + oldTimeout * 1000))) deny();
         const ref = secretRef(dir, next.secret);
-        transaction(store, () => { store.prepare('UPDATE local_state SET secret_ref = ?, snapshot = ? WHERE id = 1').run(ref, serialize(next)); });
+        transaction(store, () => { store.prepare('UPDATE local_state SET secret_ref = ?, snapshot = ? WHERE id = 1').run(ref, snapshot); });
+        publish(next);
+        projected = next;
       } catch {
         failed = true;
+        try { deny(); } catch {
+          // On a full disk a denial may not fit. Remove the view so hooks query Baton instead.
+          try { unlinkSync(`${path}.view`); syncDirectory(dir); } catch { /* wall-clock fence still applies */ }
+        }
         return fail('could not commit private state');
       }
-      try { publish(next); } catch { /* the durable denial is already in place */ }
     } });
     return { file, session: row.session, close: () => { try { store.close(); } finally { unlock(); } } };
   } catch (e) {
@@ -342,8 +372,7 @@ export function readRunnerSecret(file: string, url: string, keyFile: string): st
     const db = new DatabaseSync(path, { readOnly: true });
     try {
       const { binding: storedBinding, state } = loadSnapshot(db, dir);
-      const binding: unknown = JSON.parse(storedBinding);
-      if (!object(binding) || binding.origin !== new URL(url).origin || binding.credential !== credentialIdentity(keyFile)) return fail('installation binding does not match');
+      if (!matchesBinding(storedBinding, { origin: new URL(url).origin, credential: credentialIdentity(keyFile) })) return fail('installation binding does not match');
       return state.secret;
     } finally { db.close(); }
   } catch { return fail('could not read compatible private runner state for this origin and credential'); }

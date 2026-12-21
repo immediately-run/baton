@@ -464,7 +464,7 @@ export class Runner {
 
   /** B-188: the runner holds its bound — wait until a claim ends (or the runner stops). */
   private async roomWait(): Promise<void> {
-    while (!this.stopped && !this.draining && !this.pastRunDeadline() && !this.placement.paused && this.slots.size >= this.concurrency) await sleep(Math.min(50, this.o.beatEvery));
+    while (!this.stopped && !this.draining && !this.state.failed && !this.pastRunDeadline() && !this.placement.paused && this.slots.size >= this.concurrency) await sleep(Math.min(50, this.o.beatEvery));
   }
 
   /** B-94: a runner's death always leaves a line. An unhandled rejection the loop did not catch
@@ -492,7 +492,7 @@ export class Runner {
   /** The idle wait: a beat long, unless an `unblocked` message ends it early. */
   private async idleWait(): Promise<void> {
     const until = this.now() + this.o.beatEvery;
-    while (!this.stopped && !this.draining && !this.pastRunDeadline() && !this.sidecar.takeUnblocked() && !this.roomMade && this.now() < Math.min(until, this.placement.nextProbe)) {
+    while (!this.stopped && !this.draining && !this.state.failed && !this.pastRunDeadline() && !this.sidecar.takeUnblocked() && !this.roomMade && this.now() < Math.min(until, this.placement.nextProbe)) {
       if (this.sidecar.hasConcurrencyRaise && !this.placement.paused && this.slots.size < this.sidecar.claimLimit
         && (this.executor.source === 'builtin' || [...this.slots].every((slot) => slot.ended || slot.placedLeg))) break;
       await sleep(Math.min(50, this.o.beatEvery));
@@ -883,7 +883,9 @@ export class Runner {
       if (this.legacy.has(p.id) || !this.startedInLease) {
         this.log(`baton: ending the orphaned claim ${p.id} on ${p.ticket_id} before claiming`);
         drop();
-        await this.sidecar.endQuietly(p.id, { end_reason: 'released:lease-lost', next: null });
+        if (!this.state.installed || !saved.kept_claim_ends?.[p.id]) {
+          await this.sidecar.endQuietly(p.id, { end_reason: 'released:lease-lost', next: null });
+        }
         continue;
       }
       if (listed === false) {
@@ -930,7 +932,12 @@ export class Runner {
     // An end can outlive both the local claim record and the sandbox if the wire was down.
     for (const [id, body] of Object.entries(saved.kept_claim_ends ?? {})) {
       const claimId = Number(id);
-      if (!this.startedInLease || this.legacy.has(claimId) || this.sidecar.claimListed(claimId) === false) {
+      const listed = this.sidecar.claimListed(claimId);
+      if (this.state.installed && listed !== false && (!this.startedInLease || this.legacy.has(claimId))) {
+        // Settle an orphan as lost, not by replaying its old result. Until Baton answers,
+        // keep the exact saved body; a failed release is not permission to erase it.
+        await this.sidecar.endQuietly(claimId, { end_reason: 'released:lease-lost', next: null });
+      } else if (!this.startedInLease || this.legacy.has(claimId) || listed === false) {
         this.state.forgetKeptEnd(claimId);
         this.sidecar.releaseWithdrawal(claimId);
       } else {

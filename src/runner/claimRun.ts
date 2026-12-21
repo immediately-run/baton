@@ -371,7 +371,8 @@ export class ClaimRun {
   constructor(
     readonly checkout: string,
     private readonly o: ClaimOptions,
-    private readonly state: Pick<StateFile, 'get' | 'view' | 'rememberKeptStop' | 'forgetKeptStop' | 'forgetKeptEnd'>,
+    private readonly state: Pick<StateFile, 'get' | 'view' | 'rememberKeptStop' | 'forgetKeptStop' | 'forgetKeptEnd'>
+      & Partial<Pick<StateFile, 'failed' | 'installed'>>,
     private readonly executor: Pick<Executor, 'source' | 'start' | 'stop' | 'exec' | 'end' | 'authenticationHealth' | 'placementHealth'> & Partial<Pick<Executor, 'api'>>,
     private readonly sidecar: Pick<Sidecar, 'tick' | 'leaseLost' | 'parkEnd' | 'ackEnd' | 'landWithdrawal' | 'holdWithdrawal' | 'releaseWithdrawal'>,
     private readonly host: ClaimHost,
@@ -599,7 +600,9 @@ export class ClaimRun {
     if (!s) return;
     const saved = this.place.handle?.session_id === s.handle.session_id ? this.place.handle : null;
     const kept = this.place.kept != null;
-    this.rememberKeptStop();
+    if (!this.state.failed) {
+      try { this.rememberKeptStop(); } catch (e) { if (!this.state.failed) throw e; }
+    }
     this.session = null;
     this.stoppingSession = (async () => {
       // Do not offer the retiring session to another hook, but keep its handle here for one retry.
@@ -622,6 +625,7 @@ export class ClaimRun {
         this.o.log(`baton: the executor's stop failed (${msg(e)})${kept && saved ? ' — saved for the next restart' : ''}`);
         return;
       }
+      if (this.state.failed) return; // still stop, leaving the last durable handle for recovery
       if (saved && this.place.handle === saved) {
         this.place = { ...this.place, handle: null };
         this.host.savePlace(this);
@@ -1694,7 +1698,7 @@ export class ClaimRun {
     this.sessionLinkLanded = false;
     let channel: LegChannel | null = null;
     try {
-      channel = await LegChannel.serve(channelPath(this.o.stateFile, sessionId));
+      channel = await LegChannel.serve(channelPath(this.o.stateFile, sessionId, this.state.installed));
     } catch (e) {
       this.o.log(`baton: the leg's channel could not serve (${msg(e)}) — the leg runs with no way to raise (R-BTN-106)`);
     }
@@ -1994,7 +1998,7 @@ export class ClaimRun {
   private async reattachedLeg(course: CourseLoad, leg: string, handle: Handle, ctx: Record<string, unknown>): Promise<{ kind: 'ok'; result: unknown } | { kind: 'crashed'; error: string; errorType?: unknown } | { kind: 'lease-lost' }> {
     let channel: LegChannel | null = null;
     try {
-      channel = await LegChannel.serve(channelPath(this.o.stateFile, handle.session_id));
+      channel = await LegChannel.serve(channelPath(this.o.stateFile, handle.session_id, this.state.installed));
       channel.listen(this.channelHandler(course, leg, ctx));
       this.legChannel = channel;
     } catch (e) {

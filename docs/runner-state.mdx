@@ -24,6 +24,20 @@ binding, missing secret or unreadable database is a stop, not an instruction to 
    the original origin and credential. `BATON_STATE` points at a filtered JSON view for hooks;
    hooks still check the lease against their wall clock (R-BTN-26).
 
+Routine renewals keep the previous hook view until the new lease commits. Changes that could
+invalidate that view (such as a lost lease or different claim) can briefly publish a denial
+while the replacement commits. A storage failure stops the writer rather than renewing.
+
+## Changing credentials
+
+An in-place key-file symlink change does not rebind an installation. For a planned R-BTN-58
+rotation, drain with the old credential and confirm that all saved ends, cleanup and spooled
+work have settled before rotating. Retain the stopped installation and its backup, then start
+the replacement credential with a new instance and session name, without importing the old
+store. This creates a separate installation; it does not transfer pending work. If the old
+credential is already unavailable and work remains, keep the old store and reconcile it
+before starting the replacement. Do not edit the binding or delete the store to force startup.
+
 ## Backup and rollback
 
 Drain and stop before copying. Keep the whole installation directory (including the database,

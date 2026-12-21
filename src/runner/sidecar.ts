@@ -318,7 +318,7 @@ export class Sidecar {
   }
 
   parkEnd(id: number, body: Record<string, unknown>, settle?: EndSettlement, handoff?: PendingEnd['handoff'], withdrawal?: string): Promise<Record<string, unknown>> | undefined {
-    if (this.state.installed) this.state.rememberKeptStop(id, null, body, this.withdrawalsForEnds.get(id));
+    if (this.state.installed && !this.state.keptEnd(id)) this.state.rememberKeptStop(id, null, body, this.withdrawalsForEnds.get(id));
     const pending: PendingEnd = { body, settle, withdrawal };
     this.pendingEnds.set(id, pending);
     if (handoff && !this.stopped) {
@@ -535,6 +535,7 @@ export class Sidecar {
     try {
       if (spool.activities.length) leftover = [...leftover, ...await this.postActivities(spool.activities)];
       await this.retryEnds();
+      if (this.state.failed) throw new Error('runner state: writer is fenced after a storage failure');
     } catch (e) {
       appendFileSync(this.state.spool, `${[...spool.transcripts, ...leftover].map((t) => JSON.stringify(t)).join('\n')}\n`, { mode: 0o600 });
       for (const path of spool.taken) rmSync(path, { force: true }); // back in the spool
@@ -807,7 +808,7 @@ export class Sidecar {
     // An end already parked for this claim keeps its own body — a re-end here must never
     // overwrite a done or suspended end the wire ate.
     if (this.pendingEnds.has(claimId)) return;
-    if (this.state.installed) this.state.rememberKeptStop(claimId, null, body, this.withdrawalsForEnds.get(claimId));
+    if (this.state.installed && !this.state.keptEnd(claimId)) this.state.rememberKeptStop(claimId, null, body, this.withdrawalsForEnds.get(claimId));
     const pending: PendingEnd = { body, withdrawal };
     const park = () => this.parkEnd(claimId, pending.body, undefined, undefined, withdrawal);
     try {
