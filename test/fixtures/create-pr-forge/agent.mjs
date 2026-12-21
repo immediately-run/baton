@@ -82,6 +82,8 @@ if (leg === 'implement') {
   // An agent that reports a refusal exits normally. It is the shipped leg that must fail.
   if (attempt.status !== 0) {
     console.log(attempt.stderr.trim());
+  } else if (process.env.TEST_MERGE_CODE_ONLY) {
+    console.log('Merged the code repository PR');
   } else if (base === 'main') {
     git('merge', '--no-edit', ref);
     writeFileSync(ticket, readFileSync(ticket, 'utf8').replace('status: available', 'status: done'));

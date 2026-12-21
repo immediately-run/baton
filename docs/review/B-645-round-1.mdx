@@ -1,0 +1,9 @@
+---
+title: B-645 review round 1
+description: Findings and fixes for plain-git merges and failed home CI.
+---
+
+[Forge review](https://github.com/immediately-run/baton/pull/974#pullrequestreview-6426912424) of `ffffea986f551669d39bc3cfb7451116fc65dd66`. Verdict: changes requested.
+
+- [Plain-git merge refusal](https://github.com/immediately-run/baton/pull/974#discussion_r4990360963): fixed by checking the live matching home branch for a recorded green gate when there is no PR-capable home forge. Sibling-only merges still use live sibling CI. The merge-leg tests cover both successful paths and reject an unrecorded home gate.
+- [Red home CI waits indefinitely](https://github.com/immediately-run/baton/pull/974#discussion_r4990360967): fixed by routing a concluded red check to fix and identifying the failing head in the fix instructions. No checks yet still waits on CI: the forge does not distinguish an absent workflow from one whose checks have not registered, and the stub requires green checks.

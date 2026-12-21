@@ -1,0 +1,48 @@
+---
+id: B-657
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: "B-657 — Board overview: lead with shared delays, decisions, running claims and what comes next"
+depends_on: []
+project: baton-ui-v2
+repos: [baton]
+description: Show queue pressure once, group attention by kind and keep diagnostics available on demand.
+---
+
+An operator opening Board should see what needs attention, what is running and what comes next. In the observed snapshot both ready tickets were omitted from recommendations because one course queue was over its limit. The limit appeared at entry 83 of 94 in Conditions.
+
+**Depends on:** none.
+
+**Not needed:** B-352 — the overview reads the existing ticket, board and condition responses without selecting a leg.
+
+**Not needed:** B-543 — the server already supplies the queue order and the UI preserves it without deriving urgency.
+
+**Spec:** [BATON_SPEC §11.4](../spec/BATON_SPEC/11-people.md#sec-11-4), [queue depth and intake](../spec/BATON_SPEC/05-courses.md), [dashboard UX](../docs/context/ux.mdx).
+
+### What to build
+
+1. Make `BoardScreen` an overview. Lead with shared offer issues, followed by Running, Ready, Blocked and Closed today counts linking to their exact destinations, a grouped attention summary, active claims and the ordered next tickets. Keep role-aware adoptions visible when present. Do not duplicate counts already shown nearby.
+2. Use existing paged ticket counts, board data and the existing needs-you read. Provide counts by kind and links to matching inbox views, including questions and unknown kinds. Keep server scope and freshness; handle partial failures and loading per section. Avoid fetching histories, full queues or one read per row for summaries.
+3. For closed intake show the affected course, leg, depth and limit from matching current queue-over data, once per cause. Fall back to the reported offer reason when details are missing. Explain the effect on new offers and link directly to the matching condition. Preserve expedited exceptions and unrelated gates. Keep custom courses distinct.
+4. Keep running session links, age, lease and stall indicators visible. Preserve the runner order picker and full queue access. Use a short idle message; hide empty optional sections and inaccessible grant explanations. Keep release soak, rerun details and grants when available under accessible diagnostics with active warnings visible.
+
+### Trust
+
+Reuse authorized reads, escaped text, internal route builders and validated session links. Treat condition details, IDs, course names and labels as untrusted. Never infer new permissions from queue state.
+
+### Invariants
+
+Keep server ordering, ticket state precedence and R-BTN-79 offer semantics. Preserve S-BTN-76, name the new scenario per R-BTN-31 and keep existing routes.
+
+### Exit criteria
+
+- [ ] Fixture tests cover idle, running and stalled claims, two tickets sharing an intake pause, simultaneous course limits, missing cause details and stale or failed reads.
+- [ ] Summary counts and links agree with their destination filters; no add-up across overlapping scopes. Empty sections recede and diagnostics remain keyboard reachable at 375 px and desktop.
+- [ ] Typecheck and the test suite pass.
+
+## Status
+
+_filed 2026-12-21._
