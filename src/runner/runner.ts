@@ -919,7 +919,9 @@ export class Runner {
         if (once) this.resumed.push(task);
         continue;
       }
-      this.log(`baton: claim ${p.id} on ${p.ticket_id} was held before this restart and its leg session cannot be reattached — ending it released:cannot-finish:transient (R-BTN-72)`);
+      const session = this.state.installed ? '' : ` ${String(p.handle?.session_id ?? '?')}`;
+      const reason = this.state.installed ? '' : ` (${reattached.why})`;
+      this.log(`baton: claim ${p.id} on ${p.ticket_id} was held before this restart and its leg session${session} cannot be reattached${reason} — ending it released:cannot-finish:transient (R-BTN-72)`);
       drop();
       if ('cleaned' in reattached) stopped.add(reattached.cleaned);
       await this.sidecar.endQuietly(p.id, { end_reason: 'released:cannot-finish:transient', ...(p.kept ? { reached: p.kept.at, next: p.kept.leg } : { next: null }) });
