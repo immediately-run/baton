@@ -4312,3 +4312,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why:** The owner requested a hand merge after repeated testing. A factory run reported a 401 in S-BTN-334. On the exact tested tree, two processes sharing one CPU reproduced a timeout followed by a reset of the next test's administrator registration. The factory log retained only the tail, so the original timeout remains inferred.
 - **Resolution:** Reran GitHub CI after its 40-minute limit; the rerun passed. [Checked the four review fixes](https://github.com/immediately-run/baton/pull/986#issuecomment-7925071515) and ran all 16 S-BTN-453 tests, typecheck and static checks against the combined tree. Merged [#986](https://github.com/immediately-run/baton/pull/986) as `eef1915ea` between draft tests and merge legs. Vltava2 still held claim 2759 for the non-draft retest at sync.
 - **Autonomous handling:** Isolate the randomized property from the other cases so a timeout cannot reset their fixture. Retain the first failure alongside the output tail. No ticket yet.
+
+## 2026-12-21 21:02 UTC — Retest timeout held the merged runner storage ticket
+
+- **Host:** vltava2, supervised from bering.
+- **Tickets:** B-650, blocking B-651 and B-652.
+- **Why:** Claim 2759 reached the 3,600-second limit without a verdict. The resulting spec hold survived a sync that found [#986](https://github.com/immediately-run/baton/pull/986) at `eef1915ea` as early merge evidence.
+- **Resolution:** Requested sync, answered condition 2183 with `retry` after verifying the evidence, and queued B-650 on bering. Baton selected reconciliation.
+- **Autonomous handling:** Surface the pending merge evidence alongside the hold so an owner can request reconciliation directly. See B-644 for blocked reconciliation.
