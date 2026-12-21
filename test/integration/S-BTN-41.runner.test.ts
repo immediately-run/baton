@@ -25,6 +25,7 @@ import { dirname, join, resolve } from 'node:path';
 import { BatonApi, BatonRefusal } from '../../src/runner/api';
 import { Runner, legActivity, newestWrite } from '../../src/runner/runner';
 import { runMain } from '../../src/runner/main';
+import { StateFile } from '../../src/runner/state';
 import { bundleDigest } from '../../src/runner/executor';
 import { HARNESS_ADAPTERS, type HarnessAdapter } from '../../src/runner/harness';
 import { stubSource } from '../../src/defaults/stubs';
@@ -225,7 +226,7 @@ describe('S-BTN-41 the runner', () => {
     expect(result.stdout).toContain('heartbeat authenticated=true');
   }, 30_000);
 
-  it('S-BTN-449: keeps Baton auth out of children and masks the key file and runner secret', async () => {
+  it.each(['fresh', 'c-prefixed'])('S-BTN-449: keeps Baton auth out of children and masks the key file and runner secret (%s)', async (mode) => {
     const bearer = `bak_${'a'.repeat(16)}_${'b'.repeat(64)}`;
     const material = `  ${bearer}  `; // The prefix masker alone would leave the spaces.
     const inline = 'synthetic-inline-first\nsynthetic-inline-second';
@@ -246,10 +247,10 @@ describe('S-BTN-41 the runner', () => {
       return { suspend: true, reached: 'built' };
     `).replace('export async function close(ctx, result) {', `export async function close(ctx, result) {
       console.error(${JSON.stringify(keyBlock)});
-      console.error('close diagnostic');`
+      console.error('close diagnostic!');`
     ).replace('export async function handoff(ctx) {', `export async function handoff(ctx) {
       console.error('inline=[' + ${JSON.stringify(inline)} + ']');
-      console.error('handoff diagnostic');`));
+      console.error('handoff diagnostic!');`));
     home.commit();
     await home.post({ 'T-1': placed('filed', [], [['build', 'ready']]) });
     vi.stubEnv('BATON_PARENT', undefined);
@@ -257,6 +258,9 @@ describe('S-BTN-41 the runner', () => {
     vi.stubEnv('BATON_KEY_FILE', keyFile);
     vi.stubEnv('BATON_TOKEN', 'unused-test-token');
     vi.stubEnv('HOME', home.dir);
+    // At EOF the masker hides a possible secret prefix. The "!" keeps the final "c" unambiguous.
+    const seeded = 'c' + '9'.repeat(63);
+    if (mode === 'c-prefixed') new StateFile(state).set({ secret: seeded });
     const requests: { path: string; secret: string | null }[] = [];
     const logs: string[] = [];
     const handlers = new Set(process.listeners('SIGTERM'));
@@ -276,6 +280,7 @@ describe('S-BTN-41 the runner', () => {
       await until(() => rows('SELECT end_reason FROM claims WHERE end_reason IS NOT NULL'), (values) => values.length > 0);
       expect(await rows('SELECT end_reason FROM claims')).toEqual([{ end_reason: 'suspended:built' }]);
       const secret = JSON.parse(readFileSync(state, 'utf8')).secret;
+      if (mode === 'c-prefixed') expect(secret).toBe(seeded);
       expect(requests).toContainEqual({ path: '/v1/runner/heartbeat', secret });
       expect(requests).toContainEqual(expect.objectContaining({ path: expect.stringMatching(/\/end$/), secret }));
       expect(readFileSync(hostProbe, 'utf8')).toBe('[]');
@@ -286,10 +291,10 @@ describe('S-BTN-41 the runner', () => {
       expect(output).not.toContain(bearer);
       expect(output).not.toContain(secret);
       expect(output).toContain('baton: close: ***');
-      expect(output).toContain('baton: close: close diagnostic');
+      expect(output).toContain('baton: close: close diagnostic!');
       expect(output).toContain('baton: handoff: inline=[');
       expect(output).toContain('baton: handoff: ***]');
-      expect(output).toContain('baton: handoff: handoff diagnostic');
+      expect(output).toContain('baton: handoff: handoff diagnostic!');
       expect(output).not.toContain('synthetic-key-body');
       for (const fragment of inline.split('\n')) expect(output).not.toContain(fragment);
     } finally {
