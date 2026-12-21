@@ -7,7 +7,7 @@ import { Text } from '../../lib/Text';
 import { Empty, PageHeader, Section } from '../../lib/ui';
 import type { NeedsYou } from '../conditions/types';
 import type { ScreenProps } from '../contract';
-import { READY_RULE_TEXT, readyRefusal, RunnerLink, TicketLink } from '../tickets/parts';
+import { READY_RULE_TEXT, reasonOf, RunnerLink, TicketLink } from '../tickets/parts';
 import type { TicketShow } from '../tickets/types';
 import { focusedTicketRead, queueFocus, type QueueFocus } from './filters';
 
@@ -36,13 +36,17 @@ function CurrentOffer({ repository, focus }: { repository: string; focus: QueueF
   return <Section title="Current offer explanation">
     {read.error ? <Empty>The current ticket explanation is unavailable.</Empty> :
       <ReadGate read={read} entity="ticket">{(ticket) => {
-        if (ticket.ticket_id !== focus.ticket || (focus.leg && ticket.position?.next_leg !== focus.leg) || ticket.state !== 'ready') {
+        if (ticket.ticket_id !== focus.ticket || (focus.leg && ticket.position?.next_leg !== focus.leg)) {
           return <Empty>The selected ticket or leg is no longer ready.</Empty>;
         }
+        if (ticket.state === 'blocked' && ticket.detail?.kind === 'capability') {
+          return <p>{reasonOf(ticket, repository, false)}</p>;
+        }
+        if (ticket.state !== 'ready') return <Empty>The selected ticket or leg is no longer ready.</Empty>;
         if (!Array.isArray(ticket.eligible_runners)) return <Empty>No current offer explanation was reported.</Empty>;
         if (ticket.eligible_runners.length) return <p>Eligible runners are available now.</p>;
         return <>
-          <p>{readyRefusal(ticket, repository, false).label}</p>
+          <p>{reasonOf(ticket, repository, false)}</p>
           {ticket.failed_rule === 'intake' ? <IntakeEvidence repository={repository} course={ticket.course ?? ticket.course_id ?? null} /> : null}
           {ticket.failed_rule ? <details><summary>Technical reason</summary><Text mono value={ticket.failed_rule} /></details> : null}
         </>;
@@ -53,14 +57,16 @@ function CurrentOffer({ repository, focus }: { repository: string; focus: QueueF
 export function QueueHealthScreen({ params }: ScreenProps) {
   const repository = params.repository;
   const search = useSearch();
-  const focus = queueFocus(repository, search);
+  const query = new URLSearchParams(search);
+  const focus = queueFocus(repository, query);
+  const hasFilter = query.has('ticket') || query.has('leg');
   const read = useRead<QueueReport>(`/v1/repositories/${encodeURIComponent(repository)}/queue-health`);
   const report = pathOf('repository/queue-health', { repository });
   const matches = (entry: { ticket_id: string; leg: string }) => !focus ||
     (entry.ticket_id === focus.ticket && (!focus.leg || entry.leg === focus.leg));
   return <>
     <PageHeader title="Queue health" />
-    {search ? <p>{focus ? <>Showing <TicketLink id={focus.ticket} repository={repository} />{focus.leg ? <> · <Text mono value={focus.leg} /></> : null}. </>
+    {hasFilter ? <p>{focus ? <>Showing <TicketLink id={focus.ticket} repository={repository} />{focus.leg ? <> · <Text mono value={focus.leg} /></> : null}. </>
       : 'Invalid ticket or leg filter. Showing the arena report. '}<Link to={report}>Clear filters and view full report</Link></p> : null}
     {focus ? <CurrentOffer repository={repository} focus={focus} /> : null}
     <Section title="Past refusal and offer exclusion observations" hint="Ready legs waiting at least 15 minutes. Counts are for the current queue episode, not the current offer diagnosis. This report does not stop or reorder claims.">

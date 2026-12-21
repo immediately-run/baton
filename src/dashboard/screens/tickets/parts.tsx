@@ -153,7 +153,7 @@ export function LeaseBar({ from, to, label = 'lease' }: { from: unknown; to: unk
 
 /** Why a ticket stands where it does, in one line under its row, from the state's `detail`
  *  alone. Null where the state says it all (a plain ready, a plain running). */
-export function reasonOf(row: ReadyDiagnosis & Pick<TicketRow, 'state' | 'detail' | 'eligible_runners'>, repository: string): ReactNode | null {
+export function reasonOf(row: ReadyDiagnosis & Pick<TicketRow, 'state' | 'detail' | 'eligible_runners'>, repository: string, linkToQueueHealth = true): ReactNode | null {
   const d = row.detail ?? {};
   switch (row.state) {
     case 'held':
@@ -161,7 +161,7 @@ export function reasonOf(row: ReadyDiagnosis & Pick<TicketRow, 'state' | 'detail
     case 'blocked': {
       const ref = str(d.ref);
       if (d.kind === 'capability') {
-        const report = queueHealthPath(repository, row.ticket_id, row.position?.next_leg);
+        const report = linkToQueueHealth && queueHealthPath(repository, row.ticket_id, row.position?.next_leg);
         return <>{report ? <Link to={report}>No capable runner</Link> : 'No capable runner'} — needs <Text mono value={ref ?? '—'} /></>;
       }
       if (d.kind === 'ticket') return <>Waiting on <TicketLink id={ref} repository={repository} /></>;
@@ -195,7 +195,7 @@ export function reasonOf(row: ReadyDiagnosis & Pick<TicketRow, 'state' | 'detail
       );
     }
     case 'ready':
-      if (Array.isArray(row.eligible_runners) && row.eligible_runners.length === 0) return readyRefusal(row, repository).label;
+      if (Array.isArray(row.eligible_runners) && row.eligible_runners.length === 0) return readyRefusal(row, repository, linkToQueueHealth).label;
       return null;
     default:
       return null;

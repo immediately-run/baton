@@ -4,8 +4,7 @@ import { pathOrNull } from '../../app/router';
 
 export type QueueFocus = { ticket: string; leg?: string };
 
-export function queueFocus(repository: string, search: string): QueueFocus | null {
-  const query = new URLSearchParams(search);
+export function queueFocus(repository: string, query: URLSearchParams): QueueFocus | null {
   const tickets = query.getAll('ticket');
   const legs = query.getAll('leg');
   const [ticket] = tickets;

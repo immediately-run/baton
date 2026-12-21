@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
+import type { TicketRow } from '../../src/dashboard/screens/tickets/types';
 import type { QueueReport } from '../../src/shared/queueHealth';
 import { mockFetch, renderApp, repoList, repoRow, resetShell } from './helpers';
 
@@ -7,8 +8,8 @@ const BASE = '/v1/repositories/docs';
 const REPORT = '/repositories/docs/queue-health';
 const FOCUS = `${REPORT}?ticket=docs%3AB-601&leg=review`;
 const HOSTILE = '<img src=x onerror=alert(1)>';
-const ticket = { ticket_id: 'docs:B-601', position: { next_leg: 'review' }, state: 'ready', course: 'course-a',
-  failed_rule: 'intake', eligible_runners: [], detail: {}, requires: [] };
+const ticket: TicketRow = { ticket_id: 'docs:B-601', title: null, position: { station: 'implemented', next_leg: 'review' },
+  state: 'ready', course: 'course-a', failed_rule: 'intake', eligible_runners: [], detail: {}, requires: [], reasons: [] };
 const report: QueueReport = {
   repository: 'docs', live_runners: [],
   legs: [
@@ -29,7 +30,7 @@ function serve(queued = report, current = ticket) {
   return mockFetch({
     '/v1/repositories': repoList([repoRow('docs'), repoRow('other')]),
     '/v1/actions': { actions: [] },
-    [`${BASE}/tickets`]: { tickets: [ticket], counts: { ready: 1 }, matched: 1 },
+    [`${BASE}/tickets`]: { tickets: [current], counts: { [current.state]: 1 }, matched: 1 },
     [`${BASE}/tickets/B-601`]: current,
     [`${BASE}/queue-health`]: queued,
     [`${BASE}/needs-you`]: { conditions: [
@@ -85,7 +86,7 @@ it('S-BTN-454: follows a deep entry from Tickets, restores it on Back, and clear
 });
 
 it('S-BTN-454: direct entry keeps a changed leg separate from the selected episode', async () => {
-  serve(report, { ...ticket, position: { next_leg: 'implement' } });
+  serve(report, { ...ticket, position: { station: 'filed', next_leg: 'implement' } });
   renderApp(`${REPORT}?ticket=docs%3AB-601&leg=test`);
   expect(await screen.findByText(/No matching queue entry/)).toBeDefined();
   expect(await screen.findByText(/selected ticket or leg is no longer ready/)).toBeDefined();
@@ -105,6 +106,33 @@ it('S-BTN-454: shows the current diagnosis even before the queue episode enters 
   renderApp(FOCUS);
   expect(await screen.findByText(/No matching queue entry/)).toBeDefined();
   expect(await screen.findByText('Automatic offers paused')).toBeDefined();
+});
+
+it('S-BTN-454: follows a capability block from Tickets before there are any observations', async () => {
+  serve({ ...report, legs: [], by_runner: [] }, {
+    ...ticket, state: 'blocked', detail: { kind: 'capability', ref: 'inference:review' }, failed_rule: undefined, eligible_runners: undefined,
+  });
+  renderApp('/repositories/docs/tickets?state=blocked');
+  const warning = await screen.findByRole('link', { name: 'No capable runner' });
+  expect(warning.getAttribute('href')).toBe(FOCUS);
+  fireEvent.click(warning);
+
+  const current = within(await screen.findByRole('region', { name: 'Current offer explanation' }));
+  const capability = await current.findByText('inference:review');
+  expect(capability.parentElement?.textContent).toContain('No capable runner — needs inference:review');
+  expect(current.queryByText(/no longer ready/)).toBeNull();
+  const observations = within(screen.getByRole('region', { name: 'Past refusal and offer exclusion observations' }));
+  expect(await observations.findByText(/No matching queue entry/)).toBeDefined();
+  expect(observations.queryByText('inference:review')).toBeNull();
+});
+
+it('S-BTN-454: ignores unrelated query parameters', async () => {
+  const { calls } = serve();
+  renderApp(`${REPORT}?utm=x`);
+  expect(await screen.findByText('docs:OTHER-0')).toBeDefined();
+  expect(screen.queryByText(/Invalid ticket or leg filter/)).toBeNull();
+  expect(screen.queryByRole('link', { name: 'Clear filters and view full report' })).toBeNull();
+  expect(calls.some(({ path }) => path === `${BASE}/tickets/B-601`)).toBe(false);
 });
 
 it.each(['ticket=other%3AB-601&leg=review', `ticket=docs%3AB-601&leg=${encodeURIComponent(HOSTILE)}`,

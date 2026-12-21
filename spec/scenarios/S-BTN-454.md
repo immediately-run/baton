@@ -10,6 +10,9 @@ that selection, and clearing it restores the arena report. A foreign id never se
 with the same local id. The current offer explanation distinguishes closed intake, capacity waits,
 claim gates and unknown reasons. For intake the report points to queue-over conditions, separate
 from past observations, whose totals and per-runner counts remain available. No matching queue
-episode and an episode with no observations are distinct states. Nothing in this view gates a claim.
+episode and an episode with no observations are distinct states. A warning for a stored capability
+block opens the same focused view and names the current missing capability even when the report has
+no matching entry yet. Unrelated URL parameters do not count as a ticket or leg filter. Nothing
+in this view gates a claim.
 
 **Rules:** R-BTN-79, R-BTN-112
