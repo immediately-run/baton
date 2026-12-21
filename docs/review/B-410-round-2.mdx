@@ -1,0 +1,11 @@
+---
+title: B-410 review round 2
+description: Finding and disposition for the second review of legacy runner credential cutover.
+---
+
+[Round 2 review](https://github.com/immediately-run/baton/pull/957#pullrequestreview-6387048603) on
+`4f67c4542ba2b2307c15017c59550731f3acf91f`: changes requested.
+
+| Finding | Disposition |
+| --- | --- |
+| [An all-denied heartbeat strands a live allowed claim](https://github.com/immediately-run/baton/pull/957#discussion_r4958822755) | Fixed: the authenticated legacy holder can renew a live, still-allowed claim without declaring its arena. Denied courses are dropped; the heartbeat still returns 403 without the session secret or once the claim ends. S-BTN-450 covers this on both hosts. |

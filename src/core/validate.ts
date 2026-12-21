@@ -19,6 +19,7 @@ import type { RunnerProtocol } from '../shared/runnerProtocol';
 import type { ForgeDispatch } from './ports';
 import { isDependencyAnswerId } from './decisionTypes';
 import { checkJoinTarget, type JoinTarget } from './legJoin';
+import { isAccountId, isRosterSource, ROSTER_MAX_MEMBERS, ROSTER_TYPE, type RosterAttestation } from '../shared/roster';
 
 export const MAX_FAULT_WINDOW_S = 86_400;
 
@@ -1644,6 +1645,29 @@ export const registrationTokenId = (token: string) => TOKEN_KEY.exec(token)?.[1]
 export const checkRegistrationTokenId = (id: string) => /^[0-9a-f]{16}$/.test(id) ? id : bad('id', 'must be a registration token id');
 export const DAY_MS = 86_400_000;
 
+export function checkRunnerCutover(body: unknown) {
+  if (!isObj(body)) return bad('body', 'must be an object');
+  checkConfirm(body);
+  const only = (...fields: string[]) => {
+    for (const field of Object.keys(body)) if (!fields.includes(field)) bad(field, 'unknown field');
+  };
+  const { action, legacy_id, repository, public_key, hostname } = body;
+  if (action === 'freeze' || action === 'finish') {
+    only('action', 'confirm');
+    return { action } as const;
+  }
+  if (typeof legacy_id !== 'string' || !(KEY_FINGERPRINT.test(legacy_id) || /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(legacy_id))) return bad('legacy_id', 'must be a credential ID');
+  if (action === 'retire') {
+    only('action', 'confirm', 'legacy_id', 'repository');
+    return { action, legacy_id, repository: repository === undefined ? null : checkRepositoryId(repository) } as const;
+  }
+  if (action !== 'provision') return bad('action', 'must be freeze, provision, retire or finish');
+  only('action', 'confirm', 'legacy_id', 'hostname', 'public_key');
+  if (typeof hostname !== 'string' || !HOSTNAME.test(hostname)) return bad('hostname', 'must be a hostname');
+  if (typeof public_key !== 'string') return bad('public_key', 'must be an API key public line');
+  return { action, legacy_id, hostname, public_key } as const;
+}
+
 export function registrationBody(value: unknown) {
   const b = registrationObject(value, ['name', 'public_key', 'api_key']);
   const name = typeof b.name === 'string' && HOSTNAME.test(b.name) ? b.name : bad('name', 'must be a hostname');
@@ -1864,4 +1888,16 @@ export function checkBackoff(value: unknown, field: string): Backoff {
   // Legacy lists need not ascend; their second/first ratio may be less than one.
   if (typeof factor !== 'number' || !Number.isFinite(factor) || factor <= 0) return bad(`${field}.factor`, 'must be a finite positive number');
   return { first_s, factor, cap_s };
+}
+export function checkRosterAttestation(body: unknown): RosterAttestation {
+  if (!isObj(body) || body.type !== ROSTER_TYPE || Object.keys(body).length !== 2 || !isObj(body.value)) {
+    return bad('roster_attestation', `must contain type ${ROSTER_TYPE} and value`);
+  }
+  const { host, source, members } = body.value;
+  if (Object.keys(body.value).length !== 3 || typeof host !== 'string' || host.length > 256 ||
+      !/^(?:[a-z0-9.-]+|\[[a-f0-9:]+\])(?::[0-9]{1,5})?$/.test(host) || !isRosterSource(source) ||
+      !Array.isArray(members) || members.length > ROSTER_MAX_MEMBERS || !members.every(isAccountId)) {
+    return bad('roster_attestation.value', 'must contain a host, roster source, and immutable account IDs');
+  }
+  return { type: ROSTER_TYPE, value: { host, source, members: [...new Set(members)].sort() } };
 }

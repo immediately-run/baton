@@ -1,9 +1,24 @@
 ---
-title: "S-BTN-450 protocol skew names the runner builds to upgrade"
-description: "A ready leg that needs an undeclared protocol message shows the same upgrade guidance in its block, Queue health and the aged capability notice."
-section: "§6"
-order: 450
+title: "S-BTN-450 Legacy runner credential cutover"
+description: "Replace active legacy bearer and seeded SSH credentials with activity-bounded API-key grants without transferring leases."
+section: "§11"
+order: 556
 ---
-A ready leg that needs an undeclared protocol message shows the same upgrade guidance in its block, Queue health and the aged capability notice. The explanation names only visible live runners in the arena, with their reported builds, and gives a remedy even when none is live. Runner cards and state show declared messages and flag the missing one. A supporting declaration clears the block and the aged capability notice. Before another alarm runs, a runner's lease expiry changes the guidance in the block and on every read of the open notice, without re-raising it. Conditions shows the guidance once. A newer version of an unambiguously known message uses its canonical name, and a capability Baton cannot identify is labelled unknown with its exact ref.
+A full 30 days of collection precedes the freeze. An observation at the window boundary counts;
+an earlier one does not. A multi-arena bearer and a signed seed with an empty declaration acquire
+only the grants supported by observations, excluding disabled arenas and revoked credentials.
+Their accepted times are the freeze time. Owner revocation also refuses predecessor work on that
+arena; provisioning retries do not revive the grant or provision another key.
+A legacy holder continues through overlap and releases its claim before its successor takes
+work under a separate authenticated session. A mixed heartbeat renews the allowed claim
+without retaining the disabled arena's courses. When the live allowed claim's arena is no longer
+declared, a heartbeat declaring only the disabled arena still renews that claim if the holder
+presents its session secret. It stores no denied course and is refused after the claim ends.
+Finish refuses before the minimum overlap, before
+a successor heartbeat, while an owner review remains, and until a known out-of-window arena is
+explicitly retired without receiving a grant. An owner-state move restores the open grant review
+notice but not a completed review. After finish the same legacy bearer
+and seed signature both refuse, including when the seed config is still present. The successor
+continues heartbeating. Both hosts exercise the same paths.
 
-**Rules:** R-BTN-75, R-BTN-79, R-BTN-133, R-BTN-197, §11.4
+**Rules:** R-BTN-13, R-BTN-19, R-BTN-146, R-BTN-159
