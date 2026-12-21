@@ -385,6 +385,12 @@ export class Sidecar {
       await sleep(5);
     }
   }
+
+  private runnerCapabilities(): string[] {
+    const evidence = this.courses().some((c) => c.course === 'create-pr' && c.version >= 4) ? ['runner:claim-evidence'] : [];
+    return [...evidence, ...runnerProtocolCapabilities()];
+  }
+
   /** The declaration as it goes out on a beat or is compared before a claim (B-86, B-106): the
    *  settled list less every lock capability whose file this process does not hold — of the
    *  runners on one machine only the one holding the lock declares it (R-BTN-178). */
@@ -393,8 +399,7 @@ export class Sidecar {
     const base = (this.declared ?? this.o.capabilities ?? []).filter((name) => !withdrawn.has(name) && (this.o.capabilityChecks?.passes(name) ?? true));
     const locks = this.locks;
     const held = locks ? base.filter((c) => !locks.manages(c) || locks.holds(c)) : base;
-    const evidence = this.courses().some((c) => c.course === 'create-pr' && c.version >= 4) ? ['runner:claim-evidence'] : [];
-    return [...new Set([...held, ...evidence, ...runnerProtocolCapabilities()])];
+    return [...new Set([...held, ...this.runnerCapabilities()])];
   }
 
   private async beatOnce(): Promise<void> {
@@ -866,13 +871,15 @@ export class Sidecar {
     if (!this.o.legNeeds) return;
     this.saidEligible = true;
     if (this.declared == null) return;
-    // B-104: `human-operator` is the one built-in literal — compared as itself by rule 4 like
-    // any capability (rule 6 retired, R-BTN-121 as amended), never an expansion of the four.
-    const held = new Set([...capabilitiesOf(this.declared), ...(this.o.provides?.(this.courses()) ?? [])]);
+    // This advice is about the settled declaration, not locks, checks or withdrawals on this beat.
+    const courses = this.courses();
+    const held = new Set([
+      ...capabilitiesOf(this.declared), ...this.runnerCapabilities(), ...(this.o.provides?.(courses) ?? []),
+    ]);
     const declared = this.declared.join(', ') || 'nothing';
     let needs: string[];
     try {
-      needs = await this.o.legNeeds(this.courses());
+      needs = await this.o.legNeeds(courses);
     } catch (e) {
       this.o.log(`baton: the course's leg needs could not be read (${msg(e)})`);
       return;

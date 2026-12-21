@@ -9,7 +9,8 @@ A **runner** is any process that can execute a leg; it registers by heartbeat an
 through its sidecar; and a **CLI runner**, `baton runner start`, which runs a ticket's legs as
 scripts. Where a rule has a runner call a leg script's `run`, `close` or `handoff`, check a move or
 open a leg's channel, it is the CLI runner, through its executor (R-BTN-107). The designs of this
-section that are not built are in [the proposal page](../proposals/checks-and-executors.md).
+section that are not built are in [checks and executors](../proposals/checks-and-executors.md)
+and [replacing a CLI runner during a leg](../proposals/runner-upgrades.md).
 
 ### 8.1 Runners, heartbeats and the doorbell
 
@@ -353,6 +354,11 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   knows of: the heartbeat, claim, lease and fence, its key, the check of every move (R-BTN-106)
   and the masking of what the executor streams (R-BTN-144). The parts of the executor design not
   built are in [the proposal page](../proposals/checks-and-executors.md).
+  - **Forge routing.** Every executor supplies its session's forge route using only the three
+    R-BTN-369 variables for routing, not a trusted runner's push setting. An executor that keeps
+    §12.8's duty supplies session-scoped values for each forge routed by the deployment, so the
+    stub need not fall back to an inherited forge token. `builtin` copies any configured ordinary
+    route variables from its own process environment; it shares the host's trust boundary.
   - **The interface**, `executor_api: 2` (API 1 is also accepted):
     - `start({brief, executor, inputs, channel, onEvent}) → handle` starts a session. `brief` holds the
       session's kind, the ticket, the leg, the checkout and the paths the session reads, the
@@ -734,15 +740,15 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     and their installed dependencies load from, gated by `runner:leg-trees` — with scripts in
     TypeScript and the leg module `@immediately-run/baton/leg`, are not built
     ([proposal](../proposals/checks-and-executors.md)).
-- **R-BTN-144 (a leg's environment, and the one list of what is masked).** `status: partly B-46 B-504`
+- **R-BTN-144 (a leg's environment, and the one list of what is masked).** `status: partly B-46 B-504 B-531`
   - **The runner's own credentials.** The reference runner captures `BATON_KEY`,
     `BATON_KEY_FILE` and `BATON_TOKEN` for its own requests and removes them from its environment
     before starting children. Neither leg sessions nor host checks inherit them. Removing a key
     file's path from the environment does not prevent a leg from reading it if its executor
     permits it. The runner removes its
-    `BATON_<FORGE>_API_URL`, `BATON_<FORGE>_TOKEN_FILE` and `BATON_<FORGE>_GIT_URL` (R-BTN-369)
-    from what it hands its executor; an executor may set a session's own
-    ([B-504](../../tickets/B-504.mdx), [B-505](../../tickets/B-505.mdx)).
+    `BATON_<FORGE>_API_URL`, `BATON_<FORGE>_TOKEN_FILE` and `BATON_<FORGE>_GIT_URL` (R-BTN-369),
+    and `BATON_TRUSTED_PUSH_URL` (R-BTN-182), from what it hands every executor. The executor
+    supplies the session's forge routes under R-BTN-107.
   - **What a leg's environment holds.** The runner inherits host variables, including git,
     forge and model-provider credentials and `SSH_AUTH_SOCK`, and sets these leg values:
 
@@ -762,7 +768,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     limit file access.
 
     This is the environment the runner hands its executor (R-BTN-107). Under `builtin` it reaches
-    the leg as listed. An executor that keeps §12.8's duty passes the leg none of the runner's
+    the leg with the routing described in R-BTN-107. An executor that keeps §12.8's duty passes the leg none of the runner's
     credentials but the `credential:` values listed, which the owner chose to hand that leg: in
     place of the kept ones it gives the leg credentials confined to the claim's
     `scope` and `branches` that end with the leg. A trusted leg requires no `credential:`
@@ -802,6 +808,8 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   - **Replay** (R-BTN-84) builds its environment from an allowlist: `PATH`, `LANG`, `TZ`,
     `TERM`, an isolated `HOME`, the read-only clone credential `runner.json`
     `replay_clone_credential` if configured, and names in `runner.json` `replay_env` or `--env`.
+    `builtin` uses only explicitly allowlisted R-BTN-369 routes as its session route source
+    during replay. `BATON_TRUSTED_PUSH_URL` is never allowlisted.
 - **R-BTN-145 (every process a leg starts is stopped with it).** `status: partly B-184 B-9` Every process the leg started
   must be gone within 30 s of the runner receiving a stop or release or detecting a lost lease,
   or of the runner exiting or the leg call ending (its `result` resolving). This is an end-to-end bound, including
