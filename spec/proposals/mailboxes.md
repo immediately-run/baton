@@ -3,7 +3,7 @@ title: "Mailboxes — first iteration"
 description: A private shared log for an operator and a supervisor, with durable sends and independent readers across harness changes.
 ---
 
-**Status:** Proposed companion service, tickets: B-647, B-648, B-649. No change to Baton's canonical rules.
+**Status:** Proposed companion service, tickets: B-662, B-663, B-664. No change to Baton's canonical rules.
 
 ## Goal
 
