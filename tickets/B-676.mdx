@@ -1,12 +1,12 @@
 ---
-id: B-674
+id: B-676
 status: orchestrator
 topics: [baton, mailboxes]
 owns: {}
 prs: []
 tags: [roadmap-item]
-title: B-674 — Publish threaded Slack replies and verify the offline supervisor exchange
-depends_on: [B-664, B-673]
+title: B-676 — Publish threaded Slack replies and verify the offline supervisor exchange
+depends_on: [B-664, B-675]
 project: mailboxes
 repos: [baton]
 description: Return an authorized mailbox reply to its Slack thread and prepare the immediately.run pilot.
@@ -14,7 +14,7 @@ description: Return an authorized mailbox reply to its Slack thread and prepare 
 
 **Spec:** [Slack bridge](../spec/proposals/slack-bridge.md), sections 1–3 and 5–8. [Mailboxes](../spec/proposals/mailboxes.md#five-invariants), M1–M5.
 
-**Depends on:** B-664, B-673.
+**Depends on:** B-664, B-675.
 
 ### Why
 
@@ -22,7 +22,7 @@ An offline supervisor can return under another harness, read a question through 
 
 ### What to build
 
-1. Extend the B-673 process and journal under `mailboxes/slack/`. Read bounded pages and publish only explicit `post` records from approved native writers. Resolve references within the mapping and render text inertly.
+1. Extend the B-675 process and journal under `mailboxes/slack/`. Read bounded pages and publish only explicit `post` records from approved native writers. Resolve references within the mapping and render text inertly.
 2. Persist intent before dispatch. Recheck the audience and mailbox read authority at release. Distinguish definite refusals from uncertain posts and provide an operator reconciliation command. Advance only through a contiguous handled prefix.
 3. Ship a minimal app manifest, example configuration and runbook for the immediately.run pilot. Cover channel notice, installation, protected secrets, mapping approval, retention, staged enablement, monitoring, recovery and rollback. Workspace installation and deployment are separate operator actions.
 4. Automate the section 7 release checks with the real local service and CLI, a fake Slack endpoint, signed fixtures and synthetic credentials. Record the evidence and a reproducible command. Include the exact CLI exchange for a reply to an imported position.

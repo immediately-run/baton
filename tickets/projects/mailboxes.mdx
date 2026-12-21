@@ -22,8 +22,8 @@ Deliver the [private mailbox pilot](../../spec/proposals/mailboxes.md). A shared
 
 Connect one private immediately.run channel to a dedicated conversation mailbox using the [Slack bridge](../../spec/proposals/slack-bridge.md). The bridge uses only `append` and `read`. A Slack reply carries no Baton authority.
 
-1. [B-673](../B-673.mdx) can start alongside B-664 once B-663 is complete. It imports attributed Slack messages, preserves thread history and recovers pending deliveries across restarts.
-2. [B-674](../B-674.mdx) follows B-664 and B-673. It publishes threaded replies, tests the full exchange locally and supplies the app manifest and pilot runbook.
+1. [B-675](../B-675.mdx) can start alongside B-664 once B-663 is complete. It imports attributed Slack messages, preserves thread history and recovers pending deliveries across restarts.
+2. [B-676](../B-676.mdx) follows B-664 and B-675. It publishes threaded replies, tests the full exchange locally and supplies the app manifest and pilot runbook.
 
 The pilot is ready to rehearse when a question survives an offline supervisor, the supervisor replies from another harness in the original thread, and restarting the bridge produces no duplicate post or new permission prompt. Both tickets use synthetic credentials and a simulated Slack endpoint. Neither depends on [blocking receive](https://github.com/immediately-run/baton/pull/991).
 
