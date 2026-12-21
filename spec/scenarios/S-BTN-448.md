@@ -1,9 +1,9 @@
 ---
-title: "S-BTN-448 owner merge adjudication closes"
-description: "The create-pr adjudicate leg closes an owner's merge answer with a PR marker, reaches adjudicated, and queues run-tests."
-section: "§5"
-order: 448
+title: "S-BTN-448 no leg queued at a non-end station"
+description: "A ticket left at reviewed by a stale-board release reads suspended, and an owner can queue a leg or park it from Needs you."
+section: "§11"
+order: 555
 ---
-When the owner answers `merge` on the `review-rounds-N` decision, the `create-pr` `adjudicate` leg posts `<!-- baton:adjudicated merge -->` to the PR as its closing evidence, reaches `adjudicated`, and queues `run-tests`.
+A ticket left at `reviewed` after `released:stale-board` reads `suspended` with the reason that no leg is queued; a ticket at an end still reads `closed`. Needs you shows the open `baton.missing-next` notice with its waiting dependants and offers only runnable continuations and `park`, with no default. The ticket detail shows the empty queue without calling it an end station and lists the same restart choices as Needs you. An owner answers `queue:fix`: the ticket stays at `reviewed`, `fix` is queued and the notice closes. A person continuation opens a question; parking holds the ticket without re-raising the notice on sync.
 
-**Rules:** R-BTN-131
+**Rules:** R-BTN-12, R-BTN-63, R-BTN-83, R-BTN-163

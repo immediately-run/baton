@@ -1,0 +1,8 @@
+---
+title: B-623 review round 1
+description: Finding and fix for the stranded ticket detail's queue label and restart choices.
+---
+
+[Forge review](https://github.com/immediately-run/baton/pull/936#pullrequestreview-6363084768) of `d92bb73834ada02bbf5b4adc4084f0c803a129bc`. Verdict: changes requested.
+
+- [Ticket detail mislabels the station and hides restarts](https://github.com/immediately-run/baton/pull/936#discussion_r4939274574): fixed. The page no longer labels an unqueued live ticket as being at an end station, and the detail read uses the same restart computation as Needs you. S-BTN-448 checks the returned choices and the rendered page.
