@@ -14,7 +14,7 @@
 // child processes and runs git.
 import { runnerApi, testRunner, until } from '../lib/runnerRig';
 import { GitRepo } from '../lib/gitRepo';
-import { PROTOCOL, unsupportedProtocol } from '../../src/shared/protocol.mjs';
+import { PROTOCOL, runnerProtocolCapabilities, unsupportedProtocol } from '../../src/shared/protocol.mjs';
 import { validate } from '../../src/shared/schema.mjs';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { build } from 'esbuild';
@@ -493,6 +493,33 @@ describe('S-BTN-41 the runner', () => {
     await home.post({ 'T-1': placed('filed', [], [['build', 'ready']]) }, undefined, { course: ENTRY });
     expect(await makeRunner().runOnce()).toMatchObject({ ticket: 'docs:T-1', end_reason: 'released:cannot-finish:contract-output' });
     expect(await rows('SELECT status, end_reason FROM claims')).toEqual([{ status: 'released', end_reason: 'released:cannot-finish:contract-output' }]);
+  }, 30_000);
+
+  it('S-BTN-72: the second leg posts an outside need without outputs, a close, or an intervening sync', async () => {
+    const config = { ...ENTRY, legs: { ...ENTRY.legs, check: { ...ENTRY.legs.check,
+      outputs: { decision: { schema: 'std:decision@1' } },
+    } } };
+    const start = { 'T-1': placed('filed', [], [['build', 'ready']]) };
+    home.write('.baton/courses/relay/course.json', `${JSON.stringify(config, null, 2)}\n`);
+    home.leg('build', `return { reached: 'built', next: 'check', outputs: ${ARTIFACT} };`);
+    const needs = [{ kind: 'person', text: 'Confirm the build on the owner host' }];
+    home.leg('check', `return { reached: 'built', next: 'check', suspend: true, needs: ${JSON.stringify(needs)} };`);
+    home.commit();
+    await home.post(start, undefined, { course: config });
+    const ends: unknown[] = [];
+    const transport = async (req: Request) => {
+      if (new URL(req.url).pathname.endsWith('/end')) ends.push(await req.clone().json());
+      return hostCall(req);
+    };
+    expect(await makeRunner({}, transport).runOnce()).toMatchObject({ end_reason: 'suspended:built', reached: 'built' });
+    expect(ends).toMatchObject([{ end_reason: 'suspended:built', next: 'check', needs }]);
+    expect(ends[0]).not.toHaveProperty('ended_at_sha');
+    expect(home.evidence()).toEqual(['close build', 'handoff check']);
+    // Even a later sync still reporting the old path cannot rewind this requeue.
+    await home.post(start, undefined, { course: config });
+    expect(await rows("SELECT station, path, next_leg FROM ticket_stations WHERE ticket_id = 'docs:T-1'")).toEqual([
+      { station: 'built', path: JSON.stringify([{ leg: 'build', reached: 'built' }]), next_leg: 'check' },
+    ]);
   }, 30_000);
 
   it('an advance refused for another reason suspends with the outputs, meeting the entry (3-r3-2)', async () => {
@@ -1548,6 +1575,50 @@ describe('S-BTN-41 the runner', () => {
     expect(restarted.join('\n')).not.toContain('baton: declaring');
     expect(restarted.filter((l) => l.includes('which lacks create-pr'))).toHaveLength(1);
   }, 30_000);
+
+  it.each([
+    { extraNeeds: [], missing: 'nothing' },
+    { extraNeeds: ['create-pr'], missing: 'create-pr' },
+  ])('B-634: startup eligibility counts the heartbeat protocol capabilities (missing $missing)', async ({ extraNeeds }) => {
+    const protocol = runnerProtocolCapabilities();
+    expect(protocol).toContain('runner:ctx:source-course-settings.1');
+    const required = [...protocol, ...extraNeeds];
+    const graph = { ...relay, legs: { ...relay.legs, build: { ...relay.legs.build, requires: { capabilities: required } } } };
+    home.write('.baton/courses/relay/course.json', `${JSON.stringify(graph, null, 2)}\n`);
+    home.commit();
+    const needs = legNeeds(home.dir, readHead(home.dir), 'relay');
+    expect(needs).toEqual(required);
+
+    const lines: string[] = [];
+    const runner = asGranted(makeRunner({ capabilities: ['llm-call'], log: (l: string) => lines.push(l), legNeeds: () => needs }));
+    await runner.tick();
+    await runner.tick();
+    expect(lines.join('\n')).toContain('baton: declaring llm-call');
+    expect(lines.filter((l) => l.includes('which lacks')).map((l) => l.split('which lacks ')[1]!.split(' — ')[0]))
+      .toEqual(extraNeeds);
+  });
+
+  it('B-634: startup eligibility does not call a temporarily unavailable capability missing', async () => {
+    home.commit();
+    const needs = legNeeds(home.dir, readHead(home.dir), 'relay');
+    expect(needs).toEqual(['create-pr']);
+    const lines: string[] = [];
+    let checkPasses = false;
+    const runner = asGranted(makeRunner({
+      capabilities: ['create-pr'], log: (l: string) => lines.push(l), legNeeds: () => needs,
+      capabilityChecks: { passes: () => checkPasses, refresh: async () => {} },
+    }));
+    const seen = recording(runner);
+    await runner.tick();
+    expect(seen.beats.at(-1)).toEqual([]);
+    expect(lines.join('\n')).toContain('baton: declaring create-pr');
+    expect(lines.filter((l) => l.includes('which lacks'))).toEqual([]);
+
+    checkPasses = true;
+    await runner.tick();
+    expect(seen.beats.at(-1)).toEqual(['create-pr']);
+    expect(lines.filter((l) => l.includes('which lacks'))).toEqual([]);
+  });
 
   it('the never-eligible line holds the literal human-operator when the declaration names it (review round 7, finding 1)', async () => {
     // Review round 6, finding 0: `human-operator` is never expanded — `capabilitiesOf` drops it,

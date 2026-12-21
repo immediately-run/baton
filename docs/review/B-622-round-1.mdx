@@ -1,0 +1,10 @@
+---
+title: B-622 review round 1
+description: Findings and fixes for transient GitHub fact reads.
+---
+
+[Forge review](https://github.com/immediately-run/baton/pull/959#pullrequestreview-6387495534) of `48cea39d64164fd8c77ae04ae913e806527df53e`. Verdict: changes requested.
+
+- [Routed token captured before retry](https://github.com/immediately-run/baton/pull/959#discussion_r4959183417): fixed by reading the token for each REST and GraphQL attempt. The regression rotates the token file between attempts and checks that GraphQL masks the token actually sent.
+- [Node connection timeout not recognized](https://github.com/immediately-run/baton/pull/959#discussion_r4959183424): fixed by recognizing the Undici connection timeout cause. The sync regression covers the wrapped error and a separate test confirms that a connection refusal is not retried.
+- [503 with only Retry-After treated as a rate limit](https://github.com/immediately-run/baton/pull/959#discussion_r4959183435): fixed by retrying that 503 and falling back on exhaustion, while preserving the no-retry behavior for 429 and quota signals.
