@@ -6,7 +6,7 @@ updated: 2026-12-21
 
 # Slack bridge for Baton mailboxes
 
-**Status:** Design for review, tickets: none yet.
+**Status:** Design for review, tickets: B-673, B-674.
 
 An operator asks a question in a private immediately.run Slack channel. The supervisor is offline. When it returns under a different harness it can read the question through the mailbox CLI, answer in the same thread and leave another reader’s progress untouched. Anyone admitted to this conversation can participate without a Baton key. An action in Baton still requires its own authorization.
 
