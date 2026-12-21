@@ -11,8 +11,8 @@ export interface Waiting {
 /** One condition, as `repo.needs-you`, `condition.list` and `condition.show` answer it. */
 export interface Condition {
   condition_id: number;
-  ticket_id: string;
-  leg: string;
+  ticket_id: string | null;
+  leg: string | null;
   run_id?: string;
   type: string;
   disposition: string;
@@ -50,6 +50,7 @@ export interface Question {
   question_id: string | null;
   url: string | null;
   severity: string | null;
+  waiting_since?: number;
   text?: { question: string; finding?: string };
   options: { id: string; reached: string; action?: string; label?: string; recommended?: boolean }[];
   expires_at?: number;

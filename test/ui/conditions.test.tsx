@@ -1,6 +1,6 @@
 // conditions.test.tsx — B-219: the Conditions list and the Resolve page, on B-195's reads.
-// The list draws `repo.needs-you`: open conditions in the read's order with the questions
-// among them, each kind under its plain name (a course's own type under its own); restarts are
+// The inbox draws `repo.needs-you`: open conditions and queued questions under their plain
+// names (a course's own type under its own); restarts are
 // controls only where the read's `allowed` names one, else text; a person leg's options are
 // buttons never — the CLI line and the read's reason are text; an interaction request's link
 // is a link only on an allowed session host; the listings that are not conditions yet are
@@ -67,7 +67,7 @@ describe('the Conditions list (B-219 item 1)', () => {
     expect(asked.getByRole('link', { name: 'docs:E' }).getAttribute('href')).toBe('/repositories/docs/tickets/E');
   });
 
-  it('draws the read’s order, the questions among the conditions of their severity, each kind under its name', async () => {
+  it('shows critical entries first and keeps unfamiliar condition kinds', async () => {
     renderList(needs({
       conditions: [condition(3, { severity: 'critical', type: 'baton.retries', restarts: null }), condition(1, { type: 'ask.owner' }), condition(2, { type: 'interact', disposition: 'notify', restarts: null, url: 'https://claude.ai/s/r_1' })],
       questions: [question()],
@@ -106,7 +106,9 @@ describe('the Conditions list (B-219 item 1)', () => {
   it('restarts are text where the read allows none, and a control only where it names one', async () => {
     const { calls } = renderList(needs({ conditions: [condition(1), condition(2, { allowed: ['ticket.resolve'], unblocks: ['docs:B'] })] }), { 'POST /v1/ui/conditions/2/resolve': { ok: true } });
     await screen.findByRole('heading', { name: 'Needs you' });
-    const [denied, allowed] = rowsOf();
+    const [allowed, denied] = rowsOf();
+    fireEvent.click(within(allowed).getByText('Details and restarts'));
+    fireEvent.click(within(denied).getByText('Details and restarts'));
     expect(denied.querySelector('.needs-restarts')!.textContent).toBe('retry (default) — run it againpark — hold it');
     expect(within(denied).queryByRole('button')).toBeNull();
     expect(within(allowed).getByRole('link', { name: 'docs:B' }).getAttribute('href')).toBe('/repositories/docs/tickets/B');
@@ -149,7 +151,8 @@ describe('the Conditions list (B-219 item 1)', () => {
 
   it('draws condition details as text and leaves legacy sections out', async () => {
     renderList(needs({ conditions: [condition(1, { type: 'baton.queue-over', detail: { course: HOSTILE, leg: 'fix', depth: 3, max_queue: 2 } })], held_posts: 2 }));
-    await screen.findByText('Queue over its limit');
+    await screen.findByRole('heading', { name: 'Needs you' });
+    expect(screen.getAllByText('Queue over its limit')).toHaveLength(2);
     expect(document.querySelector('img')).toBeNull();
     expect(document.body.textContent).toContain(HOSTILE);
     expect(document.body.textContent).toContain('3 queued, limit 2');
@@ -197,10 +200,102 @@ describe('the Conditions list (B-219 item 1)', () => {
     expect(within(section).getByText('1 open retry decisions')).toBeDefined();
 
     fireEvent.change(screen.getByLabelText('Ticket'), { target: { value: 'B' } });
-    await within(section).findByText('Nothing needs you right now.');
+    await within(section).findByText('No entries match these filters.');
     expect(badge.textContent).toBe('0');
     expect(badge.classList.contains('tone-mut')).toBe(true);
     expect(within(section).queryByText('1 open retry decisions')).toBeNull();
+  });
+
+  it('S-BTN-453: ranks urgency then impact and age, without adding overlapping waits or merging issues on one ticket', async () => {
+    const shared = { count: 61, ids: ['docs:W'] };
+    renderList(needs({ conditions: [
+      condition(8, { type: 'baton.retries', waiting: shared, allowed: ['ticket.resolve'] }),
+      condition(7, { type: 'baton.retries', waiting: shared, allowed: ['ticket.resolve'], raised_at: NOW - 120_000 }),
+      condition(6, { type: 'baton.retries', waiting: shared, allowed: ['ticket.resolve'] }),
+      condition(5, { type: 'baton.contract', severity: 'critical' }),
+      condition(4, { type: 'future.kind', allowed: undefined, raised_at: NOW - 120_000 }),
+      condition(3, { type: 'baton.queue-health', disposition: 'notify', ticket_id: null, restarts: null }),
+    ], questions: [question({ ticket_id: 'docs:A', severity: 'normal', answerable: true, waiting_since: NOW - 60_000, waiting: shared })] }));
+    const section = await screen.findByRole('region', { name: 'Needs you' });
+    const summaries = [...section.querySelectorAll('.inbox-group > summary')];
+    expect(summaries.map((s) => s.firstElementChild?.textContent)).toEqual([
+      'Contract refused', 'Retries exhausted', 'Question', 'future.kind', 'Queued legs waiting 15 minutes or more',
+    ]);
+    expect(summaries[1].textContent).toContain('3 entriesAvailable in this sessionnormal');
+    expect(summaries[1].textContent).toContain('Largest wait: 61 on docs:A');
+    expect(summaries[2].textContent).toContain('Needs action elsewhere');
+    expect(summaries[3].textContent).toContain('Authority unknown');
+    expect(summaries[4].textContent).toContain('Informational');
+    expect(section.querySelector('.count')?.textContent).toBe('7');
+    expect(within(summaries[1].parentElement!).getAllByRole('link', { name: 'Resolve page' }).map((a) => a.getAttribute('href'))).toEqual([
+      '/repositories/docs/conditions/7', '/repositories/docs/conditions/6', '/repositories/docs/conditions/8',
+    ]);
+    fireEvent.change(screen.getByLabelText('Who can act'), { target: { value: 'elsewhere' } });
+    fireEvent.click(screen.getByLabelText('Questions only'));
+    expect(window.location.search).toBe('?authority=elsewhere&questions=1');
+    expect(section.querySelector('.count')?.textContent).toBe('1');
+    expect(rowsOf()[0].textContent).toContain('P — a fixture');
+  });
+
+  it('S-BTN-453: retains disclosures, focus and a pending batch form on refresh, but never submits it from a filtered view', async () => {
+    const decisions = [{ ticket_id: 'docs:A', station: 'filed', opened_at: NOW }];
+    const first = condition(1, { type: 'baton.retries', allowed: ['ticket.resolve'] });
+    const second = condition(2, { type: 'baton.retries', allowed: ['ticket.resolve'] });
+    const notice = condition(3, { type: 'warning.other', disposition: 'notify', restarts: null });
+    const { routes, store, calls } = renderList(needs({ conditions: [first, second, notice], retry_decisions: decisions }));
+    const batch = await screen.findByRole('button', { name: /Answer retry decisions/ });
+    fireEvent.click(batch);
+    const station = screen.getByLabelText('station');
+    fireEvent.change(station, { target: { value: 'filed' } });
+    const details = within(rowsOf()[0]).getByText('Details and restarts');
+    fireEvent.click(details);
+    details.focus();
+    const group = details.closest('.inbox-group') as HTMLDetailsElement;
+    routes['/v1/repositories/docs/needs-you'] = needs({ retry_decisions: decisions, conditions: [
+      { ...notice, waiting: { count: 99, ids: [] } }, second, first,
+    ] });
+    await act(() => store.refresh());
+    expect(document.querySelector('.inbox-group')).not.toBe(group);
+    expect(group.open).toBe(true);
+    expect((details.parentElement as HTMLDetailsElement).open).toBe(true);
+    expect(document.activeElement).toBe(details);
+    expect((station as HTMLInputElement).value).toBe('filed');
+
+    routes['POST /v1/repositories/docs/resolve'] = (call) => ({ body: { dry_run: (call.body as { dry_run: boolean }).dry_run, tickets: decisions } });
+    fireEvent.click(screen.getByLabelText('dry run'));
+    fireEvent.click(batch);
+    expect(await screen.findByText(/^Would answer 1 decisions/)).toBeDefined();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(calls.filter((c) => c.method === 'POST').map((c) => c.body)).toEqual([{ decision: 'baton.retries', answer: 'retry', station: 'filed', dry_run: true }]);
+
+    fireEvent.click(batch);
+    expect((screen.getByLabelText('station') as HTMLInputElement).value).toBe('filed');
+    fireEvent.click(screen.getByLabelText('dry run'));
+    batch.focus();
+    fireEvent.click(batch);
+    const dialog = screen.getByRole('dialog');
+    expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Cancel' }));
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(batch);
+    fireEvent.click(batch);
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Answer retry decisions' }));
+    expect(await screen.findByText(/^Answered 1 decisions/)).toBeDefined();
+    expect(calls.filter((c) => c.method === 'POST').at(-1)?.body).toEqual({ decision: 'baton.retries', answer: 'retry', station: 'filed', dry_run: false, confirm: true });
+
+    fireEvent.click(screen.getByLabelText('Questions only'));
+    expect(screen.getByText(/Inbox filters do not limit that batch/)).toBeDefined();
+    expect(screen.queryByRole('button', { name: /Answer retry decisions/ })).toBeNull();
+    expect(calls.filter((c) => c.method === 'POST')).toHaveLength(2);
+  });
+
+  it('S-BTN-453: does not offer a restart or batch when the session registry lacks the actions', async () => {
+    renderList(needs({ conditions: [condition(1, { allowed: ['ticket.resolve'] })],
+      retry_decisions: [{ ticket_id: 'docs:A', station: null, opened_at: NOW }] }), {}, []);
+    await screen.findByRole('heading', { name: 'Needs you' });
+    expect(document.querySelector('.inbox-group > summary')?.textContent).toContain('Needs action elsewhere');
+    fireEvent.click(screen.getByText('Details and restarts'));
+    expect(screen.queryByRole('button', { name: /Apply|Answer retry decisions/ })).toBeNull();
   });
 });
 

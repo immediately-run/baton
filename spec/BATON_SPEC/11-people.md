@@ -718,6 +718,17 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   - The tenant screens, an administrator's session only: `/repositories`, `/instances`,
     `/resources`, `/capacities`, `/settings`, `/state`, `/sessions`.
 
+  Conditions presents the R-BTN-163 list as an inbox (S-BTN-453). It groups open entries by
+  severity, kind and whether the current session can act, another route or role is needed,
+  there is no action to take, or the authority is unknown. Classification uses the reads,
+  registry controls and validated session links, not a client role check. Within a severity,
+  groups rank by their highest-impact entry and entries by their own waiting count, then by
+  age and a stable id. Group summaries show entry count, oldest age and the largest single
+  wait, never a sum of overlapping dependents. Technical details and choices expand in place.
+  The URL carries the type, ticket, authority and questions-only filters and the separate
+  history toggle. The repository retry batch is unavailable in filtered views: the filters
+  are not batch scope. Its own preview, scope inputs, confirmation and results stay unchanged.
+
   Access and Rules each draw `GET /v1/owner/{repository}/grants` (§14): Access shows who or
   what may act (owner keys, runner grants and sync keys); Rules shows what the arena enforces
   (settings, bars and consents). Neither adds write controls: the signed commands and requests
