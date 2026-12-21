@@ -4304,3 +4304,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why:** Following B-660's prerequisites back from B-579 showed B-574 blocked by its child B-590 despite [#830](https://github.com/immediately-run/baton/pull/830) merging at `5ba05246f`. B-590 requires B-574 to finish before it starts.
 - **Resolution:** Reproduced the two directions with `ticketsMarkdown`. With clearance for [#981](https://github.com/immediately-run/baton/pull/981) (`81d096288`), waited for B-610 and B-654 to finish draft tests and checked for merge legs. Landed at 13:00:10 UTC (`d635c483a`). [Sync](https://github.com/immediately-run/baton/actions/runs/50806084902) succeeded. B-574 was ready for `reconcile`; B-590 still waited for it. B-660 still needs the intervening course work. No course position or status was edited.
 - **Autonomous handling:** B-41 covers the migration away from implicit child blocks. No ticket yet for detecting mixed circular waits across every source of gates. [Review #985](https://github.com/immediately-run/baton/pull/985) reproduces the failure and describes the checks.
+
+## 2026-12-21 22:06 UTC — Course graph ticket merged during B-639's merge checks
+
+- **Host:** bering.
+- **Tickets:** B-577, B-639.
+- **Why:** The owner requested an immediate merge of the station saturation requirements after the ticket change was queued for the next batch.
+- **Resolution:** CI passed. The landing guard identified B-639's `merge` run `r_01MAD9HGX9K2MGQG6X8KZ12HNR` for [#972](https://github.com/immediately-run/baton/pull/972). After flagging the risk, merged [#1004](https://github.com/immediately-run/baton/pull/1004) (`e2cd2506a`, merge `99029517a`) at 22:06:28 UTC. Moving `main` may require that run to repeat its checks. No runner was stopped or retried by hand.
+- **Autonomous handling:** No ticket yet for coordinating immediate ticket edits with an active merge. A shared landing queue could show the affected run and offer the first safe slot.
