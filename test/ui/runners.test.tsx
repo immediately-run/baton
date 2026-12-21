@@ -59,7 +59,7 @@ describe('the Runners list (B-211 item 1)', () => {
     expect(groups[0].rows.map((r) => r.session_name)).toEqual(['working-one', 'silent-one', 'idle-one', 'dead-one']);
   });
 
-  it('S-BTN-451 shows reported pins against the target and the rollout states', async () => {
+  it('S-BTN-453 shows reported pins against the target and the rollout states', async () => {
     const target = { cli: 'a'.repeat(40), executor: 'sha256:' + 'b'.repeat(64), course: 'c'.repeat(40) };
     const previous = 'd'.repeat(40);
     const runners = (['draining', 'gone', 'current', 'stuck'] as const).map((status, i) => runner(i + 1, {
