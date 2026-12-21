@@ -18,6 +18,11 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-21 — R-BTN-127: proxy-supplied owner API keys (S-BTN-126).**
+  `--proxy-bearer` lets a CLI behind an HTTPS proxy present a placeholder without
+  reading the owner's API key. The server still authenticates the substituted bearer
+  under R-BTN-159.
+
 - **2026-12-15 — R-BTN-121, R-BTN-178: capability types declared by the arena, stage 1 (B-551).**
   Rules changed: R-BTN-121 (`.baton/baton.json` may declare the arena's types; a course may still
   declare one only as the arena does; the arena's declaration is served beside the courses),
