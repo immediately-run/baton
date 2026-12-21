@@ -100,7 +100,8 @@ export function BoardScreen({ params }: ScreenProps) {
   const ready = useRead<TicketsAnswer>(`${base}/tickets?state=ready${runner ? `&offer_runner=${encodeURIComponent(runner)}` : ''}`);
   const running = useTicketPages(`${base}/tickets?state=running`, true);
   const closed = useRead<TicketsAnswer>(`${base}/tickets?state=closed-today`);
-  const counts = !running.first.error && running.first.data ? running.first : !ready.error && ready.data ? ready : running.first;
+  // Each response has arena-wide counts, regardless of its row filter.
+  const counts = [running.first, ready, closed].find((read) => !read.error && read.data) ?? running.first;
   const readyData = visibleData(ready);
   const readyRows = Array.isArray(readyData?.tickets) ? readyData.tickets : [];
   const currentConditions = !needs.error && Array.isArray(needs.data?.conditions) ? needs.data.conditions : [];

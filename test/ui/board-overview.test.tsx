@@ -50,6 +50,25 @@ it('S-BTN-454: idle overview links exact ticket filters and defers optional diag
   expect(calls.some(({ path }) => /cursor|report\/soak|history/.test(path))).toBe(false);
 });
 
+it('S-BTN-454: shows current ticket totals when only the closed-today read succeeds', async () => {
+  const unavailable = () => refuse('unavailable', 'temporary failure', 503);
+  serve({
+    [`${TICKETS}?state=running`]: unavailable,
+    [`${TICKETS}?state=ready`]: unavailable,
+    [`${TICKETS}?state=closed-today`]: { tickets: [], counts: { ...COUNTS, running: 2, ready: 5 }, matched: 3 },
+  });
+  renderApp('/repositories/docs/board');
+  const totals = within(await screen.findByRole('region', { name: 'Ticket status' }));
+  await totals.findByRole('link', { name: 'Closed today: 3' });
+  for (const label of ['Running: 2', 'Ready: 5', 'Blocked: 4']) {
+    expect(totals.getByRole('link', { name: label })).toBeDefined();
+  }
+  expect(totals.queryByRole('alert')).toBeNull();
+  for (const name of ['Active claims', 'Up next']) {
+    expect(await within(screen.getByRole('region', { name })).findByRole('alert')).toBeDefined();
+  }
+});
+
 it('S-BTN-454: groups shared pauses by course and leg, keeping expedite and unrelated gates', async () => {
   const rows = [ready('T-2', 'custom'), ready('T-1', 'custom'), ready('T-3', HOSTILE), ready('FAST', 'custom', null, true), ready('GATE', 'custom', 'missing-capability')];
   const over = [condition(10, 'baton.queue-over', { course: 'custom', leg: 'review', depth: 12, max_queue: 10 }),

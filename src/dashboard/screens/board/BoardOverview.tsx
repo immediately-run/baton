@@ -91,8 +91,9 @@ export function AttentionSummary({ repository, read }: { repository: string; rea
   const questions = Array.isArray(data?.questions) ? data.questions.length : 0;
   const conditionsPath = pathOrNull('repository/conditions', { repository });
   const syncPath = pathOrNull('repository/sync', { repository });
-  const held = integer(data?.held_posts) && data.held_posts > 0 ? data.held_posts : 0;
-  if (data && !read.error && !groups.size && !questions && !held) return null;
+  // Sync lists accepted posts too, so this pending count only determines whether to show the notice.
+  const hasHeld = integer(data?.held_posts) && data.held_posts > 0;
+  if (data && !read.error && !groups.size && !questions && !hasHeld) return null;
   const link = (group: string, label: string, count: number) => {
     const query = new URLSearchParams({ kind: group });
     return conditionsPath ? <Link to={`${conditionsPath}?${query}`}><Text value={label} />: {count}</Link> : <><Text value={label} />: {count}</>;
@@ -104,7 +105,7 @@ export function AttentionSummary({ repository, read }: { repository: string; rea
         <ul className="bd-links">
           {questions > 0 ? <li>{link('questions', 'Questions', questions)}</li> : null}
           {[...groups].map(([kind, { label, count }]) => <li key={kind}>{link(`condition:${kind}`, label, count)}</li>)}
-          {held > 0 ? <li>{syncPath ? <Link to={syncPath}>Held sync posts: {held}</Link> : <>Held sync posts: {held}</>}</li> : null}
+          {hasHeld ? <li>{syncPath ? <Link to={syncPath}>Review held sync posts</Link> : 'Held sync posts need review'}</li> : null}
         </ul>
       </>}
     </ReadGate>

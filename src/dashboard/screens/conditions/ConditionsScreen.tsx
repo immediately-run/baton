@@ -213,7 +213,9 @@ export function ConditionsScreen({ params }: ScreenProps) {
                 <Band tone="warn"><p>A rewritten history is held: <Link to={sync}><Text value={data.held_posts} /> held on Sync</Link>, where it is accepted.</p></Band>
               ) : null}
               <Section title="Needs you" count={needs.length} tone={needs.length ? 'warn' : 'mut'}>
-                {group !== null ? <p><Link to={withQuery(search, { kind: null })}>Clear attention group</Link></p> : null}
+                {group !== null ? <p><Link to={withQuery(search, { kind: null })}>Clear attention group</Link>
+                  {closed ? ' (This group filters only the Needs you list.)' : null}
+                </p> : null}
                 {!type && !ticket && (group === null || group === 'condition:baton.retries') ? <RetryDecisions key={repository} repository={repository} decisions={data.retry_decisions ?? []} /> : null}
                 {needs.length === 0
                   ? <Empty>Nothing needs you right now.</Empty>
