@@ -166,7 +166,8 @@ describe('the frame (B-206 item 1)', () => {
     expect(screen.getByText(window.location.host)).toBeDefined();
     const text = (name: RegExp) => within(nav).getByRole('link', { name }).textContent;
     expect(text(/^Tickets/)).toBe('Tickets5 · 1');
-    expect(text(/^Runners/)).toBe('Runners3/4');
+    expect(text(/^Runners/)).toBe('Runners3 online');
+    expect(within(nav).getByLabelText('3 online with a grant on this repository')).toBeDefined();
     expect(text(/^Conditions/)).toBe('Conditions2');
     expect(text(/^Sync ?6/)).toBe('Sync6');
     for (const label of ['Courses', 'Access', 'Policy', 'Rules', 'Attestations']) {

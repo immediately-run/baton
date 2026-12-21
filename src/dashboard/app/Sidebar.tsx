@@ -15,19 +15,18 @@ import { ThemeToggle } from './theme';
 const num = (n: unknown): number | null => (typeof n === 'number' && Number.isFinite(n) ? n : null);
 
 /** A sidebar entry's count, from the `repo.list` row alone: Tickets — ready and running;
- *  Runners — alive of total; Conditions — what needs a person; Sync — a week's discrepancies. */
+ *  Runners — online sessions with a grant; Conditions — what needs a person; Sync — a week's discrepancies. */
 export function navCount(id: string, row: RepoRow): { text: string; label: string; warn?: boolean } | null {
   const ready = num(row.ready);
   const running = num(row.running);
   const alive = num(row.runners_alive);
-  const total = num(row.runners_total);
   const needs = num(row.needs_you);
   const disc = num(row.discrepancies_7d);
   switch (id) {
     case 'repository/tickets':
       return ready === null && running === null ? null : { text: `${ready ?? '—'} · ${running ?? '—'}`, label: `${ready ?? 'unknown'} ready, ${running ?? 'unknown'} running` };
     case 'repository/runners':
-      return alive === null && total === null ? null : { text: `${alive ?? '—'}/${total ?? '—'}`, label: `${alive ?? 'unknown'} alive of ${total ?? 'unknown'}` };
+      return alive === null ? null : { text: `${alive} online`, label: `${alive} online with a grant on this repository` };
     case 'repository/conditions':
       return needs === null ? null : { text: String(needs), label: `${needs} open`, warn: needs > 0 };
     case 'repository/sync':
