@@ -67,7 +67,7 @@ describe('the Conditions list (B-219 item 1)', () => {
     expect(asked.getByRole('link', { name: 'docs:E' }).getAttribute('href')).toBe('/repositories/docs/tickets/E');
   });
 
-  it('S-BTN-451: lists sync diagnostics and links to Sync', async () => {
+  it('S-BTN-454: lists sync diagnostics and links to Sync', async () => {
     renderList(needs({ diagnostics: {
       sync_late: [{ kind: 'baton.sync-late', wanted_at: NOW - 31 * 60_000 }],
       forge_secret_missing: [{ kind: 'baton.forge-secret-missing', use: 'dispatch' }],

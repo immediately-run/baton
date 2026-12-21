@@ -1,10 +1,9 @@
 ---
-title: S-BTN-451 a visibility change reports unconsented dependencies
-description: Grant and consent changes keep the dependent arena's notice in step with its board.
-section: '§3'
-order: 451
+title: "S-BTN-451 Transient GitHub reads retry within one sync"
+description: "A GitHub fact request fails transiently while the sync reads PR detail."
+section: "§3"
+order: 120
 ---
+A GraphQL detail request returns 502 once, times out (including a Node fetch connection timeout) or returns truncated JSON. The sync logs the retry, sends the same checked request and posts after it succeeds. When a batch returns 504 three times, REST supplies its detail and the next batch still uses GraphQL. A 500, 502, 503 or 504 carrying only `Retry-After` also retries and falls back on exhaustion; a rate-limit answer is not retried. A truncated REST page is also retried. REST and GraphQL retries use the replacement token if the routed token file changes, and a GraphQL error redacts the token from the attempt that returned it. If a failed request spent the last of the host's budget, the retry is refused before another request is sent.
 
-Two arenas have the same owner keys and runner grants, and A's live ticket depends on B's. Granting a runner on A alone names the newly unconsented pair and the dependent ticket. Needs you on A lists one `baton.dependency-unconsented` notice; A's dependency read and board post name that condition id and refuse without changing the board. Re-granting changes nothing for the pair and reports nothing new. B's consent closes the notice and A can sync. In a separate case, revoking the extra grant closes it instead. An upgrade with the cause already standing backfills the notice. Separately, a sync want older than 30 minutes and a configured dispatch target with no secret appear in Needs you and on Conditions without stored conditions. A resync with no dispatch secret records a want and answers `dispatched: false`; a successful board post clears the late-want diagnostic.
-
-**Rules:** R-BTN-47, R-BTN-58, R-BTN-94, R-BTN-163
+**Rules:** R-BTN-96, R-BTN-11, R-BTN-369

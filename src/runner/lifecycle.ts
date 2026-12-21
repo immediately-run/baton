@@ -1,6 +1,5 @@
 // S-BTN-384, R-BTN-107: lifecycle events from the host executor.
-import { isForgeRouteVariable } from '../defaults/forges/connection.mjs';
-import type { Executor, ExecutorEvent, Handle, StartOptions } from './executor';
+import { isHostForgeVariable, type Executor, type ExecutorEvent, type Handle, type StartOptions } from './executor';
 
 const setupPhases = ['placing', 'placed', 'workspace', 'ready'];
 
@@ -66,7 +65,7 @@ export class SessionLifecycle {
 
 export async function startObserved(executor: Pick<Executor, 'start' | 'stop'> & Partial<Pick<Executor, 'api'>>, options: StartOptions,
   lifecycle = new SessionLifecycle(), onInvalid?: (handle: Handle) => Promise<void>): Promise<Handle> {
-  const env = Object.fromEntries(Object.entries(options.brief.env).filter(([name]) => !isForgeRouteVariable(name)));
+  const env = Object.fromEntries(Object.entries(options.brief.env).filter(([name]) => !isHostForgeVariable(name)));
   options = { ...options, brief: { ...options.brief, env } };
   if (executor.api !== 2) return executor.start(options);
   const handle = await executor.start({ ...options, onEvent: lifecycle.observe });

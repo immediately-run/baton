@@ -1,0 +1,23 @@
+---
+title: Mailboxes
+id: mailboxes
+page: project
+kind: project
+status: active
+tags: [project]
+nav: Project
+order: 9
+description: Let an operator and a supervisor exchange messages across restarts without making Baton depend on chat.
+---
+
+## First iteration
+
+Deliver the [private mailbox pilot](../../spec/proposals/mailboxes.md). A shared append log, a bounded service and a CLI support a question and answer across a harness change. Independent readers retain their own positions.
+
+Build the store first, expose the service, then exercise the CLI and the release test. All work is local to this repository. Deployment, Slack, model invocation and VM lifecycle changes are outside the project.
+
+## Implementation order
+
+1. [B-662](../B-662.mdx) builds the durable store.
+2. [B-663](../B-663.mdx) adds authenticated, bounded access to that store.
+3. [B-664](../B-664.mdx) supplies the CLI and runs the release test.
