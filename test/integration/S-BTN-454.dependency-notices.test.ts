@@ -1,5 +1,6 @@
 import { beforeEach, expect, it } from 'vitest';
-import { Git, keyCall, rows, setAdminKeys, setClock, syncCall, syncToken, withCore } from '../helpers';
+import { call as hostCall } from '#host';
+import { Git, keyCall, ORIGIN, rows, setAdminKeys, setClock, syncCall, syncToken, withCore } from '../helpers';
 import { rewindDependencyNoticeMigration } from '../lib/migrationRewind';
 import { readAs, T0 } from '../lib/needsYouFixture';
 import { makeKey, type TestKey } from '../lib/sshKeys';
@@ -60,6 +61,39 @@ it('closes the notice on revoking the extra grant or removing the last posted ed
   expect(await notices()).toEqual([]);
 });
 
+it('keeps the notice in step with grants issued and revoked through a registration token', async () => {
+  const minted = await keyCall(owner, '/v1/owner/docs/tokens', { role: 'runner', uses: 1 });
+  expect(minted.status).toBe(200);
+  expect(await notices()).toEqual([]);
+  const registered = await hostCall(new Request(`${ORIGIN}/v1/register`, {
+    method: 'POST',
+    headers: { Authorization: `Baton-Token ${minted.json.token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'token-runner', public_key: runner.publicKey }),
+  }));
+  expect(registered.status).toBe(200);
+  const open = await notices();
+  expect(open).toEqual([expect.objectContaining({ detail: { target: 'ops', count: 1 } })]);
+  const refused = await syncCall('/v1/sync/dependencies', { ids: ['ops:B'] });
+  expect(refused.status).toBe(403);
+  expect(await refused.json()).toMatchObject({ message: expect.stringContaining(`${type} condition ${open[0].condition_id}`) });
+  expect((await keyCall(owner, `/v1/owner/docs/tokens/${minted.json.id}/revoke`, { confirm: true })).status).toBe(200);
+  expect(await notices()).toEqual([]);
+  expect((await syncCall('/v1/sync/dependencies', { ids: ['ops:B'] })).status).toBe(200);
+});
+
+it('closes the notice after a current-source refresh removes the last edge without moving the head', async () => {
+  const current = { source: { kind: 'custom', versions: 'current', cli: '0.0.0-test' } };
+  git.add('A', { version: 'rev-1', depends_on: ['ops:B'] });
+  expect((await git.post(current)).status).toBe(200);
+  const head = git.head;
+  expect((await grant()).json.unconsented).toEqual([pair]);
+  expect(await notices()).toHaveLength(1);
+  git.add('A', { version: 'rev-2', depends_on: [] });
+  expect(await git.refresh(current)).toMatchObject({ status: 200, unchanged: true, tickets_upserted: 1 });
+  expect(git.head).toBe(head);
+  expect(await notices()).toEqual([]);
+});
+
 it('backfills a standing cause and does not change it on replay', async () => {
   await grant();
   await withCore((core) => rewindDependencyNoticeMigration(core.store));
@@ -85,6 +119,8 @@ it('reports owner changes and caps the ids without capping the count', async () 
   const remove = await keyCall(owner, '/v1/owner/ops/owners', { fingerprint: extra.fingerprint, remove: true, confirm: true });
   expect(remove.status).toBe(200);
   expect(remove.json.unconsented).toEqual(add.json.unconsented);
+  const reweight = await keyCall(admin, '/v1/admin/repositories', { id: 'docs', weight: 2 });
+  expect([reweight.status, reweight.json]).toEqual([200, { ok: true, unconsented: [] }]);
 });
 
 it('lists current sync diagnostics without storing them and reports a resync that cannot dispatch', async () => {

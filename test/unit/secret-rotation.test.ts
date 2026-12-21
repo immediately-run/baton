@@ -2,6 +2,7 @@ import { execFile, execFileSync, spawn } from 'node:child_process';
 import { createHash, generateKeyPairSync } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -21,6 +22,39 @@ const exec = promisify(execFile);
 const appId = 123;
 const pem = () => generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ format: 'pem', type: 'pkcs1' }).toString();
 const adminRead = { method: 'GET', path: '/v1/admin/repositories' };
+
+it('S-BTN-454 prints the consent route but not the owner seed for a seeded owner change', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'baton-owner-warning-'));
+  const key = join(dir, 'owner');
+  const seed = join(dir, 'seed.json');
+  const sinkDir = join(dir, 'secrets');
+  const unconsented = [{ dependent: 'demo', target: 'other', tickets: { count: 1, ids: ['demo:A'] } }];
+  const server = createHttpServer();
+  try {
+    execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', key]);
+    const publicKey = (await readFile(`${key}.pub`, 'utf8')).trim();
+    await writeFile(seed, '{}', { mode: 0o600 });
+    server.on('request', (req, res) => {
+      res.writeHead(req.method === 'POST' && req.url === '/v1/owner/demo/owners' ? 200 : 404, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, owner_keys: [publicKey], unconsented }));
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('test port not allocated');
+    const { stdout, stderr } = await exec(process.execPath, ['cli/baton.mjs', 'owner', '--dev', '-i', key, '--url',
+      `http://127.0.0.1:${address.port}`, 'owners', 'demo', '--add', `${key}.pub`, '--seed-file', seed], {
+      env: { ...process.env, BATON_SECRET_DIR: sinkDir, BATON_HOME: '', HOME: dir }, timeout: 15_000,
+    });
+    expect(stderr).toContain('1 dependent ticket(s)');
+    expect(stderr).toContain('POST /v1/owner/other/dependency-consents {repository: "demo", confirm: true}');
+    expect(JSON.parse(stdout)).toEqual({ ok: true, unconsented });
+    expect(JSON.parse(await readFile(seed, 'utf8'))).toEqual({ demo: [publicKey] });
+  } finally {
+    if (server.listening) await new Promise<void>((done) => server.close(() => done()));
+    await rm(dir, { recursive: true, force: true });
+  }
+});
 
 it('S-BTN-339 rotates local administrator, runner, webhook and seeded owner keys without logging values', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'baton-rotation-'));

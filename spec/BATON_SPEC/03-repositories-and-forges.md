@@ -126,11 +126,13 @@ Enterprise hosts.
       and never written by the dependent's own settings. Without it the post is refused
       `invalid-params` and the sync's dependencies read `forbidden`, both naming the consent
       route and the condition id if a notice already stands. Refusals do not raise a notice.
-      A grant, revocation or owner-key change reports the arena pairs it newly leaves in this
-      state (§14), without refusing the act. The CLI names the consent route for each pair.
+      The grant, key revocation and owner-key replies listed in §14 report the arena pairs
+      the act newly leaves in this state, without refusing it. The CLI names the consent route
+      for each pair.
       `baton.dependency-unconsented` is a `notify` on the dependent arena, one per target,
       with `detail: {target, count}` counting distinct live dependent tickets. Baton evaluates
-      it in the transaction changing visibility, recording or withdrawing consent, or accepting
+      it in the transaction changing visibility (including runner registration, re-keying and
+      token revocation under R-BTN-117), recording or withdrawing consent, or accepting
       the dependent's board. It closes when the target is visible or consented, or no live
       ticket on the dependent's board names it (R-BTN-163).
   - **Repositories a ticket changes** (`repos:`) are filter fields its course reports. They
