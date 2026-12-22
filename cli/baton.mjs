@@ -47,11 +47,11 @@
 //   baton admin -i KEY revoke FINGERPRINT [--yes]                  baton admin -i KEY open
 //   baton admin -i KEY state      — what the dashboard draws, as JSON, read with the key (B-118)
 //   baton owner -i KEY grant REPO --key PUB [--hostname H] [--label L] [--max-claims N]
+//     [--capabilities a,b | [--add-capabilities a,b] [--remove-capabilities a,b]]
+//     [--deliver-interactions | --no-deliver-interactions]
 //   baton owner -i KEY sync-key add REPO PUB --role sync
 //   baton owner -i KEY sync-key revoke REPO FINGERPRINT [--yes]
 //   baton owner -i KEY course apply REPO COURSE VERSION SHA
-//     [--capabilities a,b | [--add-capabilities a,b] [--remove-capabilities a,b]]
-//     [--deliver-interactions | --no-deliver-interactions]
 //   baton owner -i KEY revoke REPO FINGERPRINT [--yes]
 //   baton owner -i KEY owners REPO (--add PUB | --remove FINGERPRINT [--yes])
 //   baton owner -i KEY sign [--message TEXT] [--repo DIR] -- <paths>…   (B-127: a commit signed

@@ -114,7 +114,7 @@ import operatorLegs from './0201_operator_legs.sql';
 import { graphOf } from '../core/graph';
 import inheritedUrgency from './0204_inherited_urgency.sql';
 import heldPositions from './0206_held_positions.sql';
-import courseRefusalCandidate from './0207_course_refusal_candidate.sql';
+import courseRefusalCandidate from './0216_course_refusal_candidate.sql';
 import forgeNotifications from './0181_forge_notifications.sql';
 import eventLookups from './0049_event_lookups.sql';
 import alarmIndexes from './0052_alarm_indexes.sql';
@@ -419,10 +419,10 @@ export const MIGRATIONS: Migration[] = [
   { id: 204, sql: inheritedUrgency },
   { id: 205, sql: dropLegacyRunnerNames },
   { id: 206, sql: heldPositions },
-  { id: 207, sql: courseRefusalCandidate },
   { id: DROP_PROTECTION_MIGRATION, sql: retireRunnerDistrustSql, backfill: (store, _random, now) => retireRunnerDistrust(store, now()) },
   { id: RUNNER_CUTOVER_MIGRATION, sql: runnerCredentialCutover, backfill: (store, _random, now) => {
     store.exec('INSERT INTO runner_cutover (singleton, collect_at) VALUES (1, ?)', now());
   } },
   { id: ROSTER_MIGRATION, sql: roster },
+  { id: 216, sql: courseRefusalCandidate },
 ];

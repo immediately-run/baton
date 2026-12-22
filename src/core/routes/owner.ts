@@ -44,19 +44,29 @@ export async function ownerRoute(core: OwnerCore, req: Request, url: URL, princi
   if (!principal.breakGlass && !core.admin.owns(fp, repo)) throw new BatonError('forbidden', `this key does not own ${repo}`);
   const actor = `owner:${fp}`;
   const rest = o[2];
+  const policy = core.policies.current(repo)?.policy;
+  if (m !== 'GET' && m !== 'HEAD' && policy) {
+    const facts = core.policies.facts(repo);
+    if ((principal.breakGlass || facts.humans.has(fp)) && !core.policies.humanKeyAllowed(fp, policy.human_key)) {
+      throw new BatonError('forbidden', 'this human-only key is suspended under the hardware minimum (R-BTN-185)');
+    }
+  }
   const courseApply = /^courses\/([^/]+)\/apply$/.exec(rest);
   if (m === 'POST' && courseApply) {
     if (!req.headers.has('X-Baton-Signed') || req.headers.has('X-Baton-Api-Key')) {
       throw new BatonError('forbidden', 'applying a refused course requires a signed owner key');
     }
     const { course, version, sha } = checkCourseApply(seg(courseApply[1]), await body());
-    return json(core.store.transaction(() => {
+    const result = core.store.transaction(() => {
       requireOwnerWrite(core.ownerState);
       liveRepoParam(core.registry, repo, (id) => ['not-found', `${id} is not registered`]);
       if (!core.admin.owns(fp, repo)) throw new BatonError('forbidden', `this key does not own ${repo}`);
       const previous = core.stations.graph(repo, course);
       const at = core.now();
-      core.courses.applyRefused(repo, course, version, sha, at);
+      if (core.courses.applyRefused(repo, course, version, sha, at) === 'pending-sync') {
+        logEvent(core.store, at, 'admin', actor, { act: 'course-refusal-approved-for-sync', course, version, sha }, null, null, repo);
+        return { ok: true, course, version, sha, pending_sync: true };
+      }
       core.stations.reset();
       core.claims.renameActive(repo, course);
       core.stations.recheckCourse(repo, course, previous);
@@ -65,7 +75,9 @@ export async function ownerRoute(core: OwnerCore, req: Request, url: URL, princi
       core.blocks.refreshAttestations(repo);
       logEvent(core.store, at, 'admin', actor, { act: 'course-refusal-applied', course, version, sha }, null, null, repo);
       return { ok: true, course, version, sha };
-    }));
+    });
+    if (result.pending_sync) core.requestSync(repo);
+    return json(result);
   }
   if (m === 'GET' && rest === 'runner-credential-cutover') {
     return json(new RunnerCredentialCutover(core.store, () => core.now(), core.conditions).inventory(repo));
@@ -79,13 +91,6 @@ export async function ownerRoute(core: OwnerCore, req: Request, url: URL, princi
       webhook: github ? 'github-app' : secret && Object.hasOwn(secret, 'webhook') ? 'forge' : null,
       broken_floors: core.policies.brokenUnderFloors(repo),
     });
-  }
-  const policy = core.policies.current(repo)?.policy;
-  if (m !== 'GET' && m !== 'HEAD' && policy) {
-    const facts = core.policies.facts(repo);
-    if ((principal.breakGlass || facts.humans.has(fp)) && !core.policies.humanKeyAllowed(fp, policy.human_key)) {
-      throw new BatonError('forbidden', 'this human-only key is suspended under the hardware minimum (R-BTN-185)');
-    }
   }
   if (m === 'POST' && rest === 'tokens') {
     const b = await body();

@@ -706,10 +706,13 @@ Designs for this section that are not built are on the proposal page
     match and no one can meet the new requirements together, Baton keeps the old course in force
     and reports the stranded legs and missing capabilities under `baton.course-refused`. An empty
     live fleet loses no match. This compares standing requirements, not ticket-specific gates or
-    occupied seats. A version floor alone is not a capability regression. The arena owner can
-    sign `baton owner course apply REPO COURSE VERSION SHA` for the current refused revision:
-    Baton applies it if it still passes validation and closes the refusal. The claim gates do not
-    change (S-BTN-452).
+    occupied seats. A version floor or isolation change alone is not a capability regression.
+    If a course introduces a shared executor gate that strands another course, Baton holds the
+    change introducing the gate. The arena owner can sign `baton owner course apply REPO COURSE VERSION SHA`
+    for the current refused revision. Baton applies it if it still passes validation and closes
+    the refusal. If the registry and board must apply together, the command requests a fresh sync
+    and authorizes only the fleet refusal for the named course, exact registry and source
+    resolutions against the head it was refused on. The claim gates do not change (S-BTN-452).
   - **The runner declares what it has** when it starts. A capability it declares with a lock
     file is one that a single runner on the machine may use at a time: the runner declares it
     only while it holds the file's exclusive lock, and takes the lock before it claims, or

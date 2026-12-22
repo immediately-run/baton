@@ -1,0 +1,14 @@
+---
+title: B-610 review round 1
+description: Disposition of the first review of course capability refusals.
+---
+
+[Forge review](https://github.com/immediately-run/baton/pull/922#pullrequestreview-6451017593). Reviewed head: `892c7312f34873c84960771703d5f742a0e56378`. Verdict: changes requested.
+
+1. **Blocking, fixed:** A rolled-back fleet refusal records an exact registry identity. The signed owner command authorizes that course and requests a fresh sync without replaying stale board data or bypassing exact-source and other validation.
+2. **Blocking, fixed:** Shared executor gates are checked over the registry that would remain in force. Courses introducing a stranding gate are held, not just the course that would be harmed.
+3. **Blocking, fixed:** A capability change with no eligible runner is reported with the missing needs and the isolation or floor that eliminated the fleet.
+4. **Blocking, fixed:** Migration 0216 appends the schema change. The schema-206 import fixture is pinned to the shipped version, and pre-cutover exports remain supported.
+5. **Should-fix, fixed:** Course fleet reads reuse `claimFleetSql`.
+6. **Nit, fixed:** The CLI usage lines keep grant flags with the grant command.
+7. **Nit, fixed:** The PR description names S-BTN-452.

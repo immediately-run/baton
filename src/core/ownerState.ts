@@ -473,12 +473,10 @@ export class OwnerState {
     if (!b || typeof b !== 'object') throw new BatonError('invalid-params', 'the body is not an owner-state export');
     if (b.format !== OWNER_STATE_FORMAT) throw new BatonError('invalid-params', `the export's format is not ${OWNER_STATE_FORMAT}`);
     const mine = this.rows<{ n: number }>('SELECT COALESCE(MAX(id), 0) AS n FROM _baton_migrations')[0].n;
-    // 0208 removed no exported table; an export from its predecessor — the highest migration
-    // applied before it, which need not be 0207 — has its retired grants and floors ignored.
-    const before = this.rows<{ n: number | null }>('SELECT MAX(id) AS n FROM _baton_migrations WHERE id < ?', DROP_PROTECTION_MIGRATION)[0].n;
-    const legacy = mine >= DROP_PROTECTION_MIGRATION && before != null && b.schema_version === before;
-    const beforeCutover = (mine === RUNNER_CUTOVER_MIGRATION || mine === ROSTER_MIGRATION)
-      && b.schema_version === DROP_PROTECTION_MIGRATION;
+    // The shipped predecessor of 0208 has its retired grants and floors ignored. 0216
+    // changes only sync-derived data, and does not end support for pre-cutover exports.
+    const legacy = mine >= DROP_PROTECTION_MIGRATION && b.schema_version === 206;
+    const beforeCutover = mine >= RUNNER_CUTOVER_MIGRATION && b.schema_version === DROP_PROTECTION_MIGRATION;
     if (b.schema_version !== mine && !legacy && !beforeCutover) {
       throw new BatonError('invalid-params', `the export's schema_version ${b.schema_version} is not this Baton's ${mine}`);
     }
