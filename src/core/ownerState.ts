@@ -481,11 +481,14 @@ export class OwnerState {
     // applied before it, which need not be 0207 — has its retired grants and floors ignored.
     const before = this.rows<{ n: number | null }>('SELECT MAX(id) AS n FROM _baton_migrations WHERE id < ?', DROP_PROTECTION_MIGRATION)[0].n;
     const legacy = mine >= DROP_PROTECTION_MIGRATION && before != null && b.schema_version === before;
-    const beforeCutover = (mine === RUNNER_CUTOVER_MIGRATION || mine === ROSTER_MIGRATION || mine === 217)
+    // 0213's receipts never enter owner state. 0217 adds only an optional
+    // admission bit to exported positions; old paths still prove admission.
+    const receipts = mine === 213 || mine === 217;
+    const beforeCutover = (mine === RUNNER_CUTOVER_MIGRATION || mine === ROSTER_MIGRATION || receipts)
       && b.schema_version === DROP_PROTECTION_MIGRATION;
-    // 0217 adds an optional admission bit to positions; old paths still prove admission.
-    const beforeFlow = mine === 217 && b.schema_version === ROSTER_MIGRATION;
-    if (b.schema_version !== mine && !legacy && !beforeCutover && !beforeFlow) {
+    const beforeReceipts = receipts && b.schema_version === ROSTER_MIGRATION;
+    const beforeFlow = mine === 217 && b.schema_version === 213;
+    if (b.schema_version !== mine && !legacy && !beforeCutover && !beforeReceipts && !beforeFlow) {
       throw new BatonError('invalid-params', `the export's schema_version ${b.schema_version} is not this Baton's ${mine}`);
     }
     const { digest: _d, ...rest } = b;
