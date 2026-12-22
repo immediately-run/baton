@@ -45,15 +45,17 @@ describe('S-BTN-453 private CLI runner state', () => {
     const old = join(dir, 'old.mjs');
     const target = join(dir, 'target.mjs');
     const broken = join(dir, 'broken.mjs');
+    const incompatible = join(dir, 'new-schema.mjs');
     const source = `process.on('message', ({kind, generation, recovery}) => {
       if (kind === 'recover') process.send({kind:'ready',generation,slots: recovery,authenticated:true,declared:true});
     });`;
     writeFileSync(old, source, { mode: 0o600 });
     writeFileSync(target, `${source}\n// next`, { mode: 0o600 });
     writeFileSync(broken, 'process.exit(1);', { mode: 0o600 });
-    const approvals = new Map([old, target, broken].map((path) => [path, {
+    writeFileSync(incompatible, source, { mode: 0o600 });
+    const approvals = new Map([old, target, broken, incompatible].map((path) => [path, {
       sha256: createHash('sha256').update(readFileSync(path)).digest('hex'),
-      protocol: 1, schema: 2, format: 1, retained: ['original'],
+      protocol: 1, schema: path === incompatible ? 3 : 2, format: 1, retained: ['original'],
     }]));
     const slots = ['running', 'running', 'kept', 'ending'].map((phase, id) =>
       ({ id, phase, pin: 'original', locked: true, recoverable: true }));
@@ -79,6 +81,8 @@ describe('S-BTN-453 private CLI runner state', () => {
       await server.listen();
       const { stdout } = await promisify(execFile)(process.execPath, ['cli/baton.mjs', 'runner', 'upgrade', ...args(target)], { env });
       expect(stdout).toContain('activated 4');
+      await expect(upgradeCommand(args(incompatible), env)).rejects.toThrow('refused');
+      expect(installation.file.get().controller).toEqual({ generation: 1, target });
       expect(await upgradeCommand(args(broken), env)).toBe('rolled-back 4');
       expect(installation.file.get()).toMatchObject({ controller: { generation: 3, target }, last_ok: 100000 });
       slots[0].pin = 'unretained';

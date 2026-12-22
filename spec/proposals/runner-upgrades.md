@@ -113,6 +113,11 @@ path. Its `builds` array contains one entry per approved CLI:
   Supply credentials through the normal host environment. `retained` lists the
   full approved course commit ids, including those still in use.
 
+For Fieldhouse, place the SDK and executor settings in the same private
+`E2B_LEG_SECRETS` file for both processes. Use an absolute host path outside
+the checkout. Avoid service-only overrides: the controller loads that file
+for probes and source sessions and receives no other provider environment.
+
 Run `baton runner supervise --instance NAME` under the service manager. It reads
 approvals at startup. From the same account, run `baton runner upgrade --instance
 NAME --target /absolute/path/to/baton.mjs`. `activated N` means the replacement

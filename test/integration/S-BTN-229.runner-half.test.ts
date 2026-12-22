@@ -141,19 +141,26 @@ const owner = (path: string, body: unknown) =>
   ownerCall(path, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: ORIGIN }, body: JSON.stringify(body) });
 const gate = (id: string) => writeFileSync(join(gates, id), '');
 
-it.runIf(process.env.BATON_E2B_CUSTODY)('B-653: start and drain the packaged CLI supervisor from host approvals', async () => {
+it.runIf(process.env.BATON_E2B_CUSTODY).each(['granted', 'revoked'])('B-653: packaged CLI supervisor with %s grant', async (grantState) => {
   await post([]);
   let beats = 0;
-  let idle = false;
+  let claims = 0;
   const server = createServer(async (req, res) => {
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     const headers = new Headers(req.headers as Record<string, string>);
     headers.delete('host');
-    const response = await hostCall(new Request(ORIGIN + req.url, { method: req.method, headers,
+    let response = await hostCall(new Request(ORIGIN + req.url, { method: req.method, headers,
       ...(chunks.length ? { body: Buffer.concat(chunks) } : {}) }));
-    if (response.ok && req.url?.endsWith('/heartbeat')) beats++;
-    if (req.url?.endsWith('/claim')) idle = true;
+    if (response.ok && req.url?.endsWith('/heartbeat')) {
+      beats++;
+      if (grantState === 'revoked') {
+        const answer = await response.json();
+        delete answer.grant;
+        response = Response.json(answer);
+      }
+    }
+    if (req.url?.endsWith('/claim')) claims++;
     res.writeHead(response.status, { 'content-type': 'application/json' });
     res.end(Buffer.from(await response.arrayBuffer()));
   });
@@ -171,8 +178,11 @@ it.runIf(process.env.BATON_E2B_CUSTODY)('B-653: start and drain the packaged CLI
   } finally { installed.close(); }
   const bundle = join(dir, 'adapter');
   mkdirSync(bundle);
+  const providerConfig = join(dir, 'fake-provider.env');
+  writeFileSync(providerConfig, '', { mode: 0o600 });
   writeFileSync(join(bundle, 'executor.mjs'), `export function createCustodian() { return { connect() { return {}; } }; }
     export function createExecutor() {
+      if (process.env.E2B_LEG_SECRETS !== ${JSON.stringify(providerConfig)} || process.env.HOST_ONLY) throw Error('wrong controller environment');
       const refuse = () => { throw Error('unexpected command'); };
       return { api: 1, provides: [], start: refuse, exec: refuse, stop: refuse, end: refuse };
     }`);
@@ -183,11 +193,18 @@ it.runIf(process.env.BATON_E2B_CUSTODY)('B-653: start and drain the packaged CLI
     argv: ['--home', homeDir, '--repository', 'docs', '--hostname', 'vm-a', '--session', session,
       '--url', origin, '--course-commit', head!, '--beat-every-ms', '500'] };
   writeFileSync(join(root, 'idle/approvals.json'), JSON.stringify({ initial: target, builds: [build] }), { mode: 0o600 });
-  const env = { HOME: dir, PATH: process.env.PATH, XDG_STATE_HOME: dir, BATON_TOKEN: TOKENS['vm-a'] };
+  const env = { HOME: dir, PATH: process.env.PATH, XDG_STATE_HOME: dir, BATON_TOKEN: TOKENS['vm-a'],
+    E2B_LEG_SECRETS: providerConfig, HOST_ONLY: 'private' };
   const child = spawn(process.execPath, [target, 'runner', 'supervise', '--instance', 'idle'], { env, stdio: 'inherit' });
   const exited = once(child, 'exit');
   try {
-    await until(() => beats, (n) => child.exitCode !== null || (n >= 3 && idle), 'supervised heartbeat');
+    if (grantState === 'revoked') {
+      expect((await exited)[0]).toBe(2); // CLI refusal
+      expect(beats).toBeGreaterThan(0);
+      expect(claims).toBe(0);
+      return;
+    }
+    await until(() => beats, (n) => child.exitCode !== null || (n >= 3 && claims > 0), 'supervised heartbeat');
     expect(child.exitCode).toBeNull();
     expect(await upgradeCommand(['--instance', 'idle', '--target', target], env)).toBe('activated 0');
     child.kill('SIGTERM');

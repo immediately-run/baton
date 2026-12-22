@@ -26,7 +26,11 @@ export async function launchInstallation({ installation, instance, binding, cred
   const owner = (session_id) => ({ session_id, generation: store.get().controller.generation });
   const runtime = {
     diagnostics, diagnostic: diagnostics ? console.error : undefined,
-    childEnv: { PATH: env.PATH, HOME: env.HOME, XDG_STATE_HOME: env.XDG_STATE_HOME },
+    // Both processes load the pinned adapter. The controller needs the same
+    // provider configuration for probes and source sessions. Pass the file
+    // location, never copy the supervisor's entire environment.
+    childEnv: { PATH: env.PATH, HOME: env.HOME, XDG_STATE_HOME: env.XDG_STATE_HOME,
+      E2B_LEG_SECRETS: env.E2B_LEG_SECRETS },
     handshake: true, startBudgetMs: 10000, exited,
     stopping: () => stopping || store.failed,
     pause() {
