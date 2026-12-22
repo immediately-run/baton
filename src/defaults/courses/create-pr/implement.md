@@ -97,6 +97,13 @@ when present). Work only in the home and the code repositories the ticket names.
 
 ### Declare an outside prerequisite instead of failing
 
+- If work cannot proceed without an outside act, exit 0 with `need person:plain text` or
+  `need release:package@version` on the last line. Give only the missing prerequisite, not
+  credentials, commands or the ticket body. Baton suspends this leg and blocks the ticket
+  immediately; no PR or commit on the default branch is needed. A ticket dependency still
+  belongs in `depends_on:`. Use the older procedure below only on a runner that does not
+  support posting needs.
+
 - If work cannot proceed until a release or a person's outside act, ask the owner to declare
   `needs: [release:package@version]` or `needs: [person:plain text]` on the ticket. Use the
   harness question tool where this leg permits `interact`, or the course's person leg if it

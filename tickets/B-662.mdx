@@ -1,0 +1,46 @@
+---
+id: B-662
+status: orchestrator
+topics: [baton, mailboxes]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-662 — Persist the private mailbox log and recover send receipts
+depends_on: []
+project: mailboxes
+description: Persist ordered messages and retry receipts atomically so concurrent senders and independent readers can recover after a restart.
+repos: [baton]
+---
+
+**Spec:** [Mailboxes — first iteration](../spec/proposals/mailboxes.md), Send, Read and Lifetime.
+
+**Depends on:** none.
+
+### Why
+
+An offline recipient needs a durable ordered history. The sender must recover the same receipt when a successful commit is followed by a lost response.
+
+### What to build
+
+1. Add an isolated companion store under `mailboxes/store/` with explicit initialization, immutable mailbox identity and one transaction for append, position and retry state. Keep Baton core and its migrations untouched.
+2. Implement snapshot reads, exact retry comparison, record and byte limits, expiry and restart behavior from the proposal. Expose a transaction boundary that lets the service serialize authorization with commit.
+3. Include automated store tests and document initialization, expiry and recovery alongside the store.
+
+### Trust
+
+The service supplies the verified principal and clock. Validate keys, text and cursor bounds. A missing or inconsistent store cannot silently initialize itself.
+
+### Invariants
+
+M2, M3 and M5. Charge only new writes and preserve every accepted retry identity for the active lifetime.
+
+### Exit criteria
+
+- [ ] Concurrent identical submissions produce one record and receipt across restart. Different text conflicts and separate principals may use the same key.
+- [ ] Crash injection around commit leaves no holes or partial retry records. A full store still recovers existing receipts.
+- [ ] Independent paged reads reconstruct the committed log. Invalid positions, discontinuity, missing storage and expiry never return false success.
+- [ ] The focused tests run from a clean checkout with a documented command.
+
+## Status
+
+_filed 2026-12-21._

@@ -1,0 +1,56 @@
+---
+id: B-651
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-651 — Recover interrupted runner operations without repeating a leg
+depends_on: [B-650]
+project: baton
+repos: [baton]
+description: A process may die between an external effect and saving its reply. A session handle alone cannot distinguish an unfinished call from an unobserved completion.
+---
+
+**Brief:** Proposed work from the 2026-12-21 discussion of upgrading a runner while its legs keep running.
+
+**Spec:** [Runner upgrade proposal](../spec/proposals/runner-upgrades.md), [BATON_SPEC §8.3](../spec/BATON_SPEC/08-runners.md#sec-8-3) and [§9.2](../spec/BATON_SPEC/09-claims.md#sec-9-2).
+
+**Depends on:** B-650.
+
+**Not needed:** B-352 — restore lease parameters for existing calls without changing core selection.
+
+**Not needed:** B-47 — exercise the existing channel with a fake executor; no cloud session provider is required.
+
+**Not needed:** B-353 — persist the leg already selected; no selector runs during recovery.
+
+### Why
+
+A process may die between an external effect and saving its reply. A session handle alone cannot distinguish an unfinished call from an unobserved completion.
+
+### What to build
+
+1. Journal intent and stable identities before claim, start, exec, channel result, close, advance, end and cleanup. Commit outcome and phase together. Retain the original context, course, checkout, request and run identity.
+2. Reconcile ambiguous operations with Baton and executor receipts. Use only supported idempotent retries. Keep indeterminate work fenced and visible. Separate delivery of a saved end from cleanup.
+3. Restore the conservative lease bound, pending cancellations, withdrawals, waits and original deadlines before any dispatch. Preserve the existing restart path for legacy executors.
+
+### Trust
+
+Authenticate Baton replies and check operation, claim and run identity before applying them. Treat executor receipts as bounded untrusted inputs. Use an injected receipt reader until the executor adapter is available.
+
+### Invariants
+
+R-BTN-6 and R-BTN-9 require the shortest outstanding timeout even across a lost response. R-BTN-106 permits one accepted result per channel.
+
+Baton alone grants claims. Preserve the original lease, cancellation, scope and deadlines. Keep secrets and private handles out of leg-visible data and logs.
+
+### Exit criteria
+
+- [ ] Inject a crash before and after each request and commit. Observe one accepted terminal transition and no repeated leg, question, close or hand-off.
+- [ ] Mixed claims recover independently, including a kept wait, lost heartbeat after timeout reduction, omitted claim, saved end and timed-out cleanup.
+
+- [ ] Cover the change in automated tests using disposable fixtures. Update the owning spec and scenarios with the behaviour built here. No production deployment is part of this ticket.
+
+## Status
+
+_filed 2026-12-21._

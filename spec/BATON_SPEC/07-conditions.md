@@ -185,8 +185,8 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
     A ticket is **stuck for a reason of its own** while it has a hold (R-BTN-12, any
     `hold_reason`) or an entry other than `baton.dependents-on-hold`; such a ticket is a **stuck
     end**, and a ticket is **stuck** while it is one or waits, through a chain R-BTN-370's walk
-    follows, on one. Nothing else makes a ticket stuck: an unmet outside need and another arena's
-    ticket are reported by R-BTN-120's prerequisites read, not here.
+    follows, on one. Nothing else makes a ticket stuck: an unmet outside need without an open
+    condition and another arena's ticket are reported by R-BTN-120's prerequisites read, not here.
     - **The waiting tickets go on the nearest stuck end.** Each entry on a stuck end carries
       `waiting`: the tickets whose chain reaches it passing no other stuck end, with their count,
       up to 50 ids, and `truncated` where R-BTN-370's walk stopped short (the count then a lower
@@ -203,9 +203,13 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
       does, and `park`, which sets `hold_reason: parked`. Baton evaluates it once per transaction,
       after the last row change, in each transaction that changes the ticket's hold or entries or
       a wait on a chain ending at it, and closes it when it no longer applies.
-  - **Core's own conditions** (`baton.*`) are raised by Baton, with no leg, in the transaction
+  - **Core's own conditions** (`baton.*`) are raised by Baton in the transaction
     that finds the cause. They sit on the ticket, arena or runner concerned, or on the tenant
     when none applies.
+    - **`baton.person-need`** is a `notify` on the ticket, raised when a leg posts a person need
+      (R-BTN-120). It carries the posting leg and run, need index and text, and is listed by the
+      person filter for delivery. It closes when the need is acknowledged, the source replaces
+      the leg's declarations, or the ticket leaves the board. The need itself owns the block.
     - **`baton.unsupported`** is a `notify` on the ticket, raised at the unsupported end
       (§9.4). It names the runner, its client build and the unsupported entry, and links the
       refused outputs' archive when reported (R-BTN-20). It does not impose a hold or backoff;

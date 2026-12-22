@@ -1,0 +1,66 @@
+---
+id: B-653
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-653 — Replace a running CLI with a verified build and recover every slot
+depends_on: [B-651, B-652]
+project: baton
+repos: [baton]
+description: Operators need a bounded upgrade path that preserves active work and rolls back safely without changing automatic drain policy.
+---
+
+**Brief:** Proposed work from the 2026-12-21 discussion of upgrading a runner while its legs keep running.
+
+**Spec:** [Runner upgrade proposal](../spec/proposals/runner-upgrades.md), [BATON_SPEC §8.3](../spec/BATON_SPEC/08-runners.md#sec-8-3) and [§9.2](../spec/BATON_SPEC/09-claims.md#sec-9-2).
+
+**Depends on:** B-651, B-652.
+
+**Not needed:** B-47 — the process drill uses a local test executor.
+
+**Not needed:** B-352 — the server keeps its existing selection rules.
+
+**Not needed:** B-353 — recovery continues the recorded selection.
+
+**Not needed:** B-552 — no change to bars or runner labels.
+
+**Not needed:** B-559 — upgrades leave sync dispatch unchanged.
+
+**Not needed:** B-582 — use the existing refusal and concurrency limits without changing the dashboard.
+
+**Not needed:** B-580 — charge resumed slots against the limits currently in force.
+
+**Not needed:** B-43 — retain the exact approved CLI bundle for built-in sources and the verified commit for external sources; no source migration is required.
+
+### Why
+
+Operators need a bounded upgrade path that preserves active work and rolls back safely without changing automatic drain policy.
+
+### What to build
+
+1. Add the operator-only local upgrade command and a launcher contract for an already verified target. Check pins, locks, protocol, schema read compatibility and lease margin for all slots. Preserve ordinary signal and wind-down semantics.
+2. Transfer control under the guard, reconcile claims and attach to original calls. Load retained verified bundles for existing claims and new pins only for new work. Reject incompatible upgrades before replacing the process.
+3. Gate readiness on all slots. Report masked phases and counts. Recover failed starts with the old compatible binary against current records. Document the first drain and unsupported executors.
+
+### Trust
+
+Authenticate the local operator. Check the target against immutable host approvals and revalidate the executable at activation. Reject build paths supplied by a leg. Only a verified target can take control.
+
+### Invariants
+
+R-BTN-72 preserves drain semantics. R-BTN-4 counts all recovered slots. R-BTN-134 preserves the original claim's verified source even when the target has a new pin.
+
+Baton alone grants claims. Preserve the original lease, cancellation, scope and deadlines. Keep secrets and private handles out of leg-visible data and logs.
+
+### Exit criteria
+
+- [ ] Replace real CLI processes over a test executor with two active calls, a kept wait and a saved end. Verify unchanged claim identities and deadlines, accurate concurrency and new pins on subsequent work.
+- [ ] Exercise incompatible pins, concurrent requests, drain during transfer, failed migration, revoked grant and rollback after an accepted end. No duplicate command or stale controller succeeds.
+
+- [ ] Cover the change in automated tests using disposable fixtures. Update the owning spec and scenarios with the behaviour built here. No production deployment is part of this ticket.
+
+## Status
+
+_filed 2026-12-21._

@@ -35,10 +35,11 @@ export const OLD_FORM = 'baton.old-form';
 const HOUR = 3_600_000;
 export const NO_PROGRESS = 'baton.no-progress';
 export const DEPENDENCY = 'baton.dependency';
+export const PERSON_NEED = 'baton.person-need';
 type BlockingSuspend = typeof NO_PROGRESS | typeof DEPENDENCY;
 export const CORE_SUSPENDS = ['baton.retries', 'baton.contract', 'baton.stalled'] as const;
 export type CoreSuspend = typeof CORE_SUSPENDS[number];
-const PERSON_FLOOR = `(type = 'hitl' OR type LIKE 'hitl.%' OR type IN ('baton.retries','baton.contract','baton.stalled','${NO_PROGRESS}','${DEPENDENCY}'))`;
+const PERSON_FLOOR = `(type = 'hitl' OR type LIKE 'hitl.%' OR type IN ('baton.retries','baton.contract','baton.stalled','${NO_PROGRESS}','${DEPENDENCY}','${PERSON_NEED}'))`;
 
 /** R-BTN-163: of `ids`, the tickets with an open condition Needs you lists (`handler` unset or
  *  under the person floor), `except` aside — a stuck end's own entries, here beside the floor. */
@@ -97,14 +98,14 @@ export interface ConditionEntry {
   session_link?: boolean;
   restarts: Record<string, string> | null;
   default: string | null;
-  detail?: { unsupported?: string; client_version?: string | null; reraised?: number; count?: number; ids?: string[]; codes?: { code: string; count: number }[]; reason?: string; station?: string; leg?: string; claims?: number[]; target?: string; course?: string; version?: number; capability?: string; depth?: number; max_queue?: number; claim?: number };
+  detail?: { unsupported?: string; client_version?: string | null; reraised?: number; count?: number; ids?: string[]; codes?: { code: string; count: number }[]; reason?: string; station?: string; leg?: string; claims?: number[]; target?: string; course?: string; version?: number; capability?: string; depth?: number; max_queue?: number; claim?: number; index?: number; text?: string };
   unblocks?: string[];
   runner_id?: number;
 }
 
 export function conditionDiagnosis(r: Pick<ConditionRow, 'type' | 'ref' | 'detail_json' | 'reraised' | 'unranked_json'>) {
   const diagnosticNotice = ['baton.course-refused', 'baton.course-changed', 'baton.capability-missing', 'baton.queue-over', UNCONFIRMED].includes(r.type);
-  const served = diagnosticNotice || r.type === NO_PROGRESS || r.type === DEPENDENCY || r.type === UNSUPPORTED || r.type === OLD_FORM || (CORE_SUSPENDS as readonly string[]).includes(r.type) || r.type === 'baton.runner-faulting' || r.type === 'baton.fleet-faulting';
+  const served = diagnosticNotice || r.type === NO_PROGRESS || r.type === DEPENDENCY || r.type === PERSON_NEED || r.type === UNSUPPORTED || r.type === OLD_FORM || (CORE_SUSPENDS as readonly string[]).includes(r.type) || r.type === 'baton.runner-faulting' || r.type === 'baton.fleet-faulting';
   const detail: NonNullable<ConditionEntry['detail']> = { ...(r.type === DEPENDENCY && r.ref ? { target: r.ref } : {}), ...(served && r.detail_json ? JSON.parse(r.detail_json) as ConditionEntry['detail'] : {}),
     ...(r.unranked_json != null ? JSON.parse(r.unranked_json) as { count: number; ids: string[] } : {}),
     ...(r.reraised ? { reraised: r.reraised } : {}) };
@@ -437,6 +438,21 @@ export class Conditions {
   closeCore(repo: string, type: string, ref: string | null, ticket: string | null = null) {
     this.exec(`UPDATE conditions SET outcome = 'closed', closed_at = ?, closed_how = 'cause-ended'
       WHERE repository_id = ? AND type = ? AND COALESCE(ticket_id, '') = ? AND COALESCE(ref, '') = ? AND outcome = 'open'`, this.c.now(), repo, type, ticket ?? '', ref ?? '');
+  }
+
+  personNeed(ticket: string, claim: number, run: { leg: string; run_id: string | null }, index: number, text: string) {
+    const repo = repositoryOf(ticket);
+    const at = this.c.now();
+    const row = this.rows<{ id: number }>(`INSERT INTO conditions (repository_id, ticket_id, claim_id, run_id, leg, type, ref, disposition, raised_at, detail_json)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'notify', ?, ?) RETURNING id`, repo, ticket, claim, run.run_id, run.leg, PERSON_NEED, String(index), at, JSON.stringify({ index, text }))[0];
+    const detail = { condition_id: row.id, type: PERSON_NEED, disposition: 'notify', index };
+    logEvent(this.c.store, at, 'condition', 'baton', detail, ticket, claim, repo);
+    this.c.history.record(ticket, { kind: 'condition', claim_id: claim, detail }, at);
+  }
+
+  closePersonNeeds(ticket: string) {
+    this.exec(`UPDATE conditions SET outcome = 'closed', closed_at = ?, closed_how = 'cause-ended'
+      WHERE repository_id = ? AND ticket_id = ? AND type = ? AND outcome = 'open'`, this.c.now(), repositoryOf(ticket), ticket, PERSON_NEED);
   }
 
   /** R-BTN-83: reconcile the aggregate after a snapshot has written its waiting legs. */

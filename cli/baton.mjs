@@ -1856,11 +1856,8 @@ Example: baton report soak docs --max-idle-share 10 --json
   }
   if (p.runnerState || p.ticketOrder === 'ready') {
     if (!p.runnerState) throw new Error('tickets order --ready requires --runner-state FILE (the runner’s private state file)');
-    let state;
-    try { state = JSON.parse(readFileSync(p.runnerState, 'utf8')); }
-    catch { throw new Error('could not read the runner state file'); }
-    if (typeof state?.secret !== 'string' || !state.secret) throw new Error('the runner state has no secret; use the private file of a running runner');
-    p.runnerSecret = state.secret;
+    const { readRunnerSecret } = (await import('../scripts/baton-run.mjs')).default;
+    p.runnerSecret = readRunnerSecret(p.runnerState, url, keyFile);
   }
   if (p.ticketOrder) return printTicketOrder(p, (request) => send(url, request, keyFile));
   const request = () => send(url, p, keyFile);
@@ -1895,6 +1892,9 @@ Example: baton report soak docs --max-idle-share 10 --json
       + `${label ? ` — ${label}. ${PROVENANCE_LIMIT}` : ''}`
       + `${brief ? ` — advisory brief mark: ${brief.signed ? `signed${brief.signer ? ` by ${brief.signer}` : ''}` : 'unsigned'} (not independently verified)` : ''}\n`);
     if (Array.isArray(json.waits_for) && json.waits_for.length) process.stdout.write(`waits for ${json.waits_for.join(', ')} to be done before any leg can start\n`);
+    for (const need of json.outside_needs ?? []) {
+      process.stdout.write(`need ${need.index}: ${need.kind}:${need.text} (${need.met ? 'met' : 'unmet'}${need.posted_by ? `; posted by ${need.posted_by.leg}` : ''})\n`);
+    }
     process.stdout.write(`${JSON.stringify(json)}\n`);
   }
   else process.stdout.write(`${JSON.stringify(json)}\n`);

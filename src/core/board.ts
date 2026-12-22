@@ -1,4 +1,5 @@
-import { boundedJson, GIT_SHA, isSourceBranch } from './validate';
+import { boundedJson, checkRosterAttestation, GIT_SHA, isSourceBranch } from './validate';
+import { ROSTER_TYPE, type RosterAttestation } from '../shared/roster';
 
 /** The owner's ruling (2026-11-26, R-BTN-134): a branch source has no trust model, and wherever
  *  Baton shows one it says so. `repository` is named where the reader knows it. */
@@ -17,7 +18,7 @@ import { checkRegistry, COURSE_ID, type RegistryEntry } from './courses';
 import { requirementKeys, requirementOf, type PostedDependency } from './ticketRequirement';
 import { ASKS, COURSE_ID as LEG_ID, DECISION_GRANT_MAX, DECISION_ID, DECISION_OPTION, DECISION_OPTION_LABEL, DECISION_OPTIONS_MAX, DECISION_QUESTION, DECISIONS_MAX, DEPENDENCY_ID, isHttpsPointer, LOCAL_ID, SESSION_NAME, TAG, HOLDING_TYPE, HOLDING_VALUE, repositoryOf } from './validate';
 import type { Step } from './graph';
-import { checkOutsideNeed, OUTSIDE_NEEDS_MAX, type OutsideNeed } from './validate';
+import { checkOutsideNeed, OUTSIDE_NEEDS_MAX, releaseSpec, type OutsideNeed } from './validate';
 
 /** R-BTN-83: a placed ticket at a known non-end station needs a queued leg, not just readiness. */
 export function missingQueuedLeg(st: Pick<PostedStation, 'station' | 'next_leg'>, ends: ReadonlySet<string>): boolean {
@@ -169,6 +170,8 @@ export interface BoardPayload {
   ready?: string[];
   /** §7.1's normative post: the tickets, those closed since the parent, and where each is. */
   tickets?: PostedTicket[];
+  /** Exact releases found by the sync for outstanding leg-posted needs. Not source declarations. */
+  met_leg_releases?: string[];
   closed?: { id: string; as: 'done' | 'withdrawn' }[];
   stations?: Record<string, PostedStation>;
   confirmations?: unknown[];
@@ -184,6 +187,7 @@ export interface BoardPayload {
    *  a person leg's answer read from the ticket's `answer:` — is acted on (R-BTN-116); an
    *  arrival Baton does not apply is recorded `arrival-unapplied` (R-BTN-39). */
   attestations?: PostedAttestation[];
+  roster_attestation?: RosterAttestation;
   /** B-127 (R-BTN-66 as amended): what the sync found about owner-signed control inputs at this
    *  commit — the groups a runner loads `agent_command`, overrides and `rank.mjs` from, and the
    *  control inputs whose last change no owner key signed (the `unsigned-control` notice's list,
@@ -346,6 +350,7 @@ export function checkAttestations(value: unknown): PostedAttestation[] {
       throw new BatonError('invalid-params', `${at}.type must be a schema id <id>@<version>`);
     }
     if (typeof a.ticket !== 'string' || !LOCAL_ID.test(a.ticket)) throw new BatonError('invalid-params', `${at}.ticket must be a local ticket id`);
+    if (a.type === ROSTER_TYPE) throw new BatonError('invalid-params', `${ROSTER_TYPE} has an arena subject, not a ticket`);
     const ref = a.ref;
     if (ref !== undefined && ref !== null && (typeof ref !== 'string' || ref.length > 200)) {
       throw new BatonError('invalid-params', `${at}.ref must be a short string or null`);
@@ -405,6 +410,13 @@ export function checkPayload(body: unknown, repo?: string): BoardPayload {
   if (p.parent_sha !== null && (typeof p.parent_sha !== 'string' || !SHA.test(p.parent_sha))) throw new BatonError('invalid-params', 'parent_sha must be a 40-hex commit or null');
   if (p.read_sha !== undefined && p.read_sha !== null && (typeof p.read_sha !== 'string' || !SHA.test(p.read_sha))) throw new BatonError('invalid-params', 'read_sha must be a 40-hex commit or null (the commit the tickets were read at, B-183)');
   if (!Number.isSafeInteger(p.observation) || p.observation < 1) throw new BatonError('invalid-params', 'observation must be the number POST /v1/sync/observation handed out (R-BTN-62)');
+  if (p.met_leg_releases !== undefined && (!Array.isArray(p.met_leg_releases) || p.met_leg_releases.length > TICKETS_MAX * OUTSIDE_NEEDS_MAX
+    || !p.met_leg_releases.every((text) => {
+      const spec = releaseSpec(text);
+      return spec?.source === 'npm' || spec?.source === 'go';
+    }))) {
+    throw new BatonError('invalid-params', 'met_leg_releases must be a bounded list of exact npm or Go releases');
+  }
   // B-183 (§4.4): the ticket source's declaration. Its shape here; the `tickets-approved` floor
   // reads it where the repository's policy is known, when the post is judged.
   if (p.source !== undefined && p.source !== null) {
@@ -455,6 +467,7 @@ export function checkPayload(body: unknown, repo?: string): BoardPayload {
   // type's own validation — and whether Baton applies the fact — is where the type is read
   // (R-BTN-116 reads `std:decision@1`; the other types arrive with B-146 and B-120).
   if (p.attestations !== undefined) checkAttestations(p.attestations);
+  if (p.roster_attestation !== undefined) p.roster_attestation = checkRosterAttestation(p.roster_attestation);
   checkWorkHeads(p);
   // B-127 (R-BTN-66 as amended): the post's signed-control record. The shape and bounds here;
   //  whose keys may sign is Baton's own fact (the repository's human-only owner keys), which the
@@ -930,7 +943,7 @@ export function rowForTicket(t: PostedTicket): TicketRow {
     depends_on: JSON.stringify(t.depends_on),
     blocked_by: JSON.stringify(t.blocked_by),
     ...(t.depends_at?.length ? { depends_at: JSON.stringify(t.depends_at) } : {}),
-    ...(t.outside_needs?.length ? { outside_needs: JSON.stringify(t.outside_needs) } : {}),
+    ...(t.outside_needs !== undefined ? { outside_needs: JSON.stringify(t.outside_needs) } : {}),
     repos: JSON.stringify(t.repos),
     ord: null,
     rank: t.rank ?? null,
