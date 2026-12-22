@@ -32,7 +32,7 @@ export class FakeRecoverableExecutor {
 
   constructor(private readonly binding: GuardBinding, now: () => number) {
     this.guard = new LeaseGuard({
-      armExpiry: (at) => { this.expiresAt = Math.min(this.expiresAt, at); this.tickEnvironment(now()); },
+      armExpiry: (at) => { this.expiresAt = at; this.tickEnvironment(now()); },
       requestStop: () => { this.stopRequests++; this.fence(now()); },
       releaseLocks: () => { this.lockHeld = false; },
     }, binding, now);

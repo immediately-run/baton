@@ -30,6 +30,8 @@ export class LeaseGuard {
   private pending = false;
   private state: 'holding' | 'stopping' | 'stopped' = 'holding';
   private deadline: number;
+  private readonly retired = new Set<string>();
+  private readonly hardLimit: number;
   private timer?: ReturnType<typeof setTimeout>;
 
   constructor(private readonly custody: GuardCustody, binding: GuardBinding,
@@ -44,7 +46,8 @@ export class LeaseGuard {
     this.controller = controller;
     this.supervisor = supervisor;
     this.executor = executor;
-    this.deadline = Math.min(deadlines.fenceAt, deadlines.legAt, deadlines.stopAt);
+    this.hardLimit = Math.min(deadlines.legAt, deadlines.stopAt);
+    this.deadline = Math.min(deadlines.fenceAt, this.hardLimit);
     this.arm();
   }
 
@@ -82,10 +85,12 @@ export class LeaseGuard {
 
   /** Compare-and-swap before telling the executor about the new generation. */
   transfer(peer: string, previous: Ownership, controller: string): Ownership | null {
-    if (!this.live() || peer !== this.supervisor || !matchesOwnership(previous, this.owner) ||
+    if (!this.live() || this.pending || peer !== this.supervisor || !matchesOwnership(previous, this.owner) ||
+      controller === this.controller || this.retired.has(controller) ||
       !recoveryId(controller) || controller === this.supervisor || controller === this.executor ||
       this.owner.generation === Number.MAX_SAFE_INTEGER) return null;
     this.pending = true;
+    this.retired.add(this.controller);
     this.controller = controller;
     this.owner = { session_id: this.owner.session_id, generation: this.owner.generation + 1 };
     return { ...this.owner };
@@ -93,9 +98,19 @@ export class LeaseGuard {
 
   /** Only the executor can attest that it has fenced prior generations at the effect boundary. */
   confirmTransfer(peer: string, owner: Ownership): boolean {
-    if (!this.live() || peer !== this.executor || !matchesOwnership(owner, this.owner)) return false;
+    if (!this.live() || !this.pending || peer !== this.executor || !matchesOwnership(owner, this.owner)) return false;
     this.pending = false;
     return true;
+  }
+
+  /** Only the custodian of a committed authenticated heartbeat can renew. A
+   * controller transfer itself has no renewal authority, including during rollback. */
+  renew(peer: string, owner: Ownership, expectedDeadline: number, fenceAt: number): boolean {
+    if (peer !== this.supervisor || this.pending || !this.live() || !matchesOwnership(owner, this.owner)
+      || expectedDeadline !== this.deadline || !recoveryCount(fenceAt) || fenceAt <= this.deadline) return false;
+    this.deadline = Math.min(fenceAt, this.hardLimit);
+    this.arm();
+    return this.live();
   }
 
   shorten(peer: string, owner: Ownership, at: number): boolean {

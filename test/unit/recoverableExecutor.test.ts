@@ -25,6 +25,24 @@ function fixture() {
 afterEach(() => vi.useRealTimers());
 
 describe('S-BTN-384 recoverable executor', () => {
+  it('serializes acknowledgement and permits only the supervisor to renew within the original leg limit', () => {
+    const { guard } = fixture().fake;
+    expect(guard.confirmTransfer('executor', owner)).toBe(false);
+    expect(guard.transfer('supervisor', owner, 'first')).toBeNull();
+    const next = guard.transfer('supervisor', owner, 'second')!;
+    expect(guard.transfer('supervisor', next, 'third')).toBeNull();
+    expect(guard.renew('supervisor', next, 1500, 1700)).toBe(false);
+    expect(guard.confirmTransfer('executor', next)).toBe(true);
+    expect(guard.transfer('supervisor', next, 'first')).toBeNull();
+    expect(guard.renew('second', next, 1500, 1700)).toBe(false);
+    expect(guard.renew('supervisor', next, 1500, 1700)).toBe(true);
+    expect(guard.renew('supervisor', next, 1500, 1800)).toBe(false);
+    vi.advanceTimersByTime(550);
+    expect(guard.allows('second', next, 'mutate')).toBe(true);
+    vi.advanceTimersByTime(50);
+    expect(guard.renew('supervisor', next, 1600, 1900)).toBe(false);
+    expect(guard.allows('second', next, 'mutate')).toBe(false);
+  });
   it('declines replacement for reattach-only sessions without disturbing the outstanding call', async () => {
     const handle = { session_id: owner.session_id };
     let finish!: (value: typeof result) => void;
