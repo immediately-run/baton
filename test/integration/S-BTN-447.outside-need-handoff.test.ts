@@ -1,22 +1,22 @@
 import { expect, it } from 'vitest';
-import homeCourse from '../../.baton/courses/create-pr/course.json';
-import { splitCourseFile } from '../../src/defaults/repo-source';
+import { CREATE_PR_COURSE as graph } from '../../src/defaults/course-pr';
+import { builtIn } from '../../src/defaults/courses';
 import { ticketsMarkdown } from '../../src/defaults/tickets-markdown';
 import { validateCourse } from '../../src/core/course';
 import { advance, claimItem, course, cutover, endClaim, Git, INFERS, placed, recommended, register, rows, withCore } from '../helpers';
 
 it.each(['declared', 'refuse'])('S-BTN-447: an unattended implement hands off a proposed need: %s', async (option) => {
-  const { graph } = splitCourseFile(homeCourse);
+  const { version } = builtIn('create-pr')!;
   expect(validateCourse(graph)).toEqual([]);
   const ticket = 'docs:P';
   const entry = 'person:Sign the form';
   const message = `needs: ${entry} | A signed form is required`;
   const prior = placed('filed', [], [['implement', 'ready']]);
   const git = new Git().add('P', { course_id: 'create-pr' }, prior);
-  git.registry = [course(homeCourse.version, 1, { id: 'create-pr', course: graph })];
+  git.registry = [course(version, 1, { id: 'create-pr', course: graph })];
   expect(await git.post()).toMatchObject({ status: 200 });
   await cutover();
-  const runner = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'create-pr', version: homeCourse.version }] });
+  const runner = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'create-pr', version }] });
   const claim = () => claimItem('vm-a', runner.secret, { ticket_id: ticket });
   const start = await claim();
   expect(start, JSON.stringify(start.json)).toMatchObject({ status: 200 });

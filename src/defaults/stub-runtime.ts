@@ -31,7 +31,7 @@ import { fetchDefault, fetchPrHead, landTestedCandidate, mergeDefault, prepareFi
 import { commitsOf, markerOf, unchangedPreparations, trailersOf } from './pr-markers';
 import { WAIVE_TESTS } from './course-pr';
 import { parseFrontmatter } from './tickets-markdown';
-import { checkOutsideNeed } from '../core/validate';
+import { checkLegNeeds, checkOutsideNeed } from '../core/validate';
 import { END_DETAIL_MAX, isFreeText } from '../core/text';
 import { blockingCount, FIX_START, noPushFixAnswer, reviewFixAnswer, reviewQuestionOutput } from './review-question';
 import { preserveImplementWork } from './implement-preserve';
@@ -120,7 +120,7 @@ function recordedRed(ctx: LegCtx, head: string): { marker: string; tree: string;
 
 /** B-427: only an empty marker at the live PR tip, recorded by the current pre-merge gate,
  *  can vouch for the head. It tests its parent and changes no tree. */
-function requireGreenGate(ctx: LegCtx, branch: string, oid?: string) {
+function requireGreenGate(ctx: LegCtx, branch: string, oid: string) {
   const head = fetchPrHead(ctx.workdir, branch, oid);
   const run = recordedGate(ctx);
   const station = ctx.station;
@@ -569,6 +569,11 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         siblingPushed = await redSiblingPushCheck(gateAsk(ctx, entry, otherRepos, ticketText), legRun);
         text = `${text ?? ''}\n\nThe home gate's red marker records a failure shared by the default branch. For a red sibling PR, follow the sibling CI instructions; do not fix the shared failure in the home PR.\n`;
       }
+      if (selected.oid === head && 'ci' in selected && red['Baton-Tests'] === 'green'
+        && (ctx.station === 'reviewed' || ctx.station === 'adjudicated')
+        && recordedGate(ctx)?.evidence === head && await selected.ci() === 'red') {
+        text = `${text ?? ''}\n\nThe home pre-merge gate passed, but the forge's CI on ${head} failed. Read the failed check and its log; apply the red CI instructions to this home PR. This route has no new review finding.\n`;
+      }
       const lastRed = !recorded?.defaultRed ? recorded : undefined;
       const now = lastRed ? gitAt(ctx.workdir, ['rev-parse', `${merged}^{tree}`]).trim() : undefined;
       const unchangedSinceRed = !!lastRed && now === lastRed.tree;
@@ -602,17 +607,30 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     if (selected instanceof MultipleHomePrs) {
       return ownerGateQuestion(`${course}/${leg}`, ctx.station, 'merge-question',
         'Several mapped home PRs are open. The pre-merge gate cannot be waived. Reduce them to one and retest, or fix; otherwise the owner must land them by hand.');
-    } else if (selected) {
+    }
+    if (selected === undefined) {
+      // A plain-git home can have only sibling PRs. If it also has a matching work
+      // branch, verify its gate against the tip just read from origin.
+      if (!gitAt(ctx.workdir, ['remote']).split('\n').includes('origin')) {
+        throw new LegError('error.blocked', 'refusing to merge: cannot check for home work without origin');
+      }
+      const heads = matchingHeads(ctx, entry);
+      if (heads.length > 1) throw new LegError('error.blocked', 'cannot choose between several PR branches in the home repository');
+      if (heads.length) requireGreenGate(ctx, branchOf(heads[0]), heads[0].split('\t')[0]);
+    }
+    // null means the recognised forge confirmed that there is no open home PR.
+    if (selected) {
       const baseBranch = ticketsBranch(ctx.workdir, defaultBranch(ctx));
       if (selected.base !== baseBranch || await selected.defaultBranch() !== baseBranch || selected.branch === baseBranch) {
         throw new LegError('error.blocked', 'refusing to merge: the home PR does not target the default branch');
       }
       const gate = requireGreenGate(ctx, selected.branch, selected.oid);
-      if (selected.ready || await selected.ci() !== 'green' || await liveSiblingCi(gateAsk(ctx, entry, repositories, ticketText), legRun) !== 'green') {
-        throw new LegError('error.transient', 'refusing to merge: the PRs must be ready and their live checks green');
-      }
       homeLanding = { branch: selected.branch, baseBranch, gate };
       text = `${text ?? ''}\n\nThe stub owns the home write for ${selected.branch} at ${gate.head}. Do not merge or push in the home repository. Check the home PR against the repository's merge rules, handle follow-ups and merge eligible sibling PRs. If the home PR is eligible to land, print ready-to-land as your last line. Otherwise, describe the reason and do not print ready-to-land.\n`;
+    }
+    if (selected?.ready || (selected && await selected.ci() !== 'green')
+      || await liveSiblingCi(gateAsk(ctx, entry, repositories, ticketText), legRun) !== 'green') {
+      throw new LegError('error.transient', 'refusing to merge: the PRs must be ready and their live checks green');
     }
   }
   // B-311: the reconcile agent reads the claim's context after its instructions, as references.
@@ -991,6 +1009,16 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
           }
         }
         const need = /^need-declared (.+)$/.exec(lastLine(out));
+        const posted = /^need (person|release):(.+)$/.exec(lastLine(out));
+        const postingStation = course === 'create-pr' && leg === 'implement' && !conclusion && posted ? ctx.station : undefined;
+        if (posted && postingStation) {
+          try {
+            const needs = checkLegNeeds([{ kind: posted[1], text: posted[2].trim() }]);
+            return { suspend: true, reached: postingStation, next: leg, needs };
+          } catch (e) {
+            throw new LegError('error.contract-output', (e as Error).message);
+          }
+        }
         if (canInteract && leg === 'implement' && !conclusion && need) {
           verifyNeedDeclaration(ctx, ticketText, need[1], legRun);
           return { suspend: true, reached: 'filed', next: 'implement', detail: 'Outside need declared on the default branch.' };

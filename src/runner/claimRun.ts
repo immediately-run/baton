@@ -1,7 +1,7 @@
 // One claim's checkout, executor session, verification and course progression.
 import { unsupportedScript } from './protocolStamp.mjs';
 import { git } from '../defaults/git.mjs';
-import { forgeFileSecrets, isForgeRouteVariable } from '../defaults/forges/connection.mjs';
+import { forgeFileSecrets } from '../defaults/forges/connection.mjs';
 import { randomBytes } from 'node:crypto';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
@@ -14,7 +14,7 @@ import { BatonRefusal, batonUnreachable, withoutRunnerCredentials } from './api'
 import { outsideScope, pushesBetween, readRefState, type RefState } from './audit';
 import { CourseSourceUnavailable } from '../defaults/cli';
 import { sourceContext, advanceHome, claimScratch, courseOf, courseSourceAt, dropCourse, ensureSha, extractTicketSource, isInferenceNeed, loadCourse, prepareClone, readHead, snapshotOnDefault, type CourseLoad } from './home';
-import { LEG_PROCESS, authStatus, type Brief, type ExecOptions, type Executor, type Handle, type Running, type SessionKind } from './executor';
+import { LEG_PROCESS, authStatus, builtinSessionRoutes, isHostForgeVariable, type Brief, type ExecOptions, type Executor, type Handle, type Running, type SessionKind } from './executor';
 import { awaitKeptStop, SessionLifecycle, startObserved } from './lifecycle';
 import { HOST_CHECK_END, HOST_PLACEMENT_END, isPlacementFailure, type HostCheck } from './placement';
 import { LegChannel, channelPath, type ChannelAnswer, type ChannelRequest } from './channel';
@@ -371,7 +371,8 @@ export class ClaimRun {
   constructor(
     readonly checkout: string,
     private readonly o: ClaimOptions,
-    private readonly state: Pick<StateFile, 'get' | 'view' | 'rememberKeptStop' | 'forgetKeptStop' | 'forgetKeptEnd'>,
+    private readonly state: Pick<StateFile, 'get' | 'view' | 'rememberKeptStop' | 'forgetKeptStop' | 'forgetKeptEnd'>
+      & Partial<Pick<StateFile, 'failed' | 'installed'>>,
     private readonly executor: Pick<Executor, 'source' | 'start' | 'stop' | 'exec' | 'end' | 'authenticationHealth' | 'placementHealth'> & Partial<Pick<Executor, 'api'>>,
     private readonly sidecar: Pick<Sidecar, 'tick' | 'leaseLost' | 'parkEnd' | 'ackEnd' | 'landWithdrawal' | 'holdWithdrawal' | 'releaseWithdrawal'>,
     private readonly host: ClaimHost,
@@ -575,7 +576,7 @@ export class ClaimRun {
   private baseEnv(): Record<string, string> {
     const { BATON_SOCKET: _socket, ...host } = withoutRunnerCredentials(process.env);
     const env: Record<string, string | undefined> = { ...host, BATON_PARENT: String(this.state.get().runner_id ?? ''), BATON_STATE: this.state.view };
-    return Object.fromEntries(Object.entries(env).filter((e): e is [string, string] => typeof e[1] === 'string' && !isForgeRouteVariable(e[0])));
+    return Object.fromEntries(Object.entries(env).filter((e): e is [string, string] => typeof e[1] === 'string' && !isHostForgeVariable(e[0])));
   }
 
   private maskValues(env: NodeJS.ProcessEnv): string[] {
@@ -599,7 +600,9 @@ export class ClaimRun {
     if (!s) return;
     const saved = this.place.handle?.session_id === s.handle.session_id ? this.place.handle : null;
     const kept = this.place.kept != null;
-    this.rememberKeptStop();
+    if (!this.state.failed) {
+      try { this.rememberKeptStop(); } catch (e) { if (!this.state.failed) throw e; }
+    }
     this.session = null;
     this.stoppingSession = (async () => {
       // Do not offer the retiring session to another hook, but keep its handle here for one retry.
@@ -622,6 +625,7 @@ export class ClaimRun {
         this.o.log(`baton: the executor's stop failed (${msg(e)})${kept && saved ? ' — saved for the next restart' : ''}`);
         return;
       }
+      if (this.state.failed) return; // still stop, leaving the last durable handle for recovery
       if (saved && this.place.handle === saved) {
         this.place = { ...this.place, handle: null };
         this.host.savePlace(this);
@@ -657,7 +661,9 @@ export class ClaimRun {
    *  at the call's end. The verbose drain owns a separate sink for each other call. */
   private wrapperCall(h: Handle, call: string, script: string, args: unknown[], timeout_s?: number, sink?: () => ReturnType<ClaimRun['legSink']>, cwd = this.checkout): Running {
     // Bind this call's literals now, not when the next leg may already own the slot.
-    const drain = !sink && this.o.verbose ? this.legSink(this.legSecrets, call) : undefined;
+    const drain = !sink && this.o.verbose
+      ? this.legSink([...this.legSecrets, ...secretValues(builtinSessionRoutes(h) ?? {}, this.o.maskEnv)], call)
+      : undefined;
     const stderr = sink?.() ?? drain;
     try {
       const running = this.executor.exec(h, ['node', LEG_PROCESS, call, script], {
@@ -1347,7 +1353,7 @@ export class ClaimRun {
       let closed: string | null | undefined = null;
       if (abort.signal === 'release' && abort.error == null && outcome.kind === 'ok') {
         const verdict = decide(outcome.result, course.graph, legName, at);
-        if (!('bug' in verdict)) {
+        if (!('bug' in verdict) && !(verdict.kind === 'suspend' && verdict.needs)) {
           try {
             await checkLegOutputs(this.checkout, course, legName, verdict.reached, (outcome.result as { outputs?: unknown }).outputs, state.reach, verdict.reached !== at || verdict.kind !== 'release');
             const close = await this.callClose(script, ctx, outcome.result);
@@ -1412,12 +1418,16 @@ export class ClaimRun {
     // R-BTN-83: `close` writes the closing marker from the validated result before anything
     // is reported; a suspension or release follows with `handoff`, so it can cite the position.
     try {
-      await checkLegOutputs(this.checkout, course, legName, verdict.reached, (result as { outputs?: unknown }).outputs, state.reach, verdict.reached !== at || verdict.kind !== 'release');
+      if (verdict.kind === 'suspend' && verdict.needs?.some(({ text }) => maskLegOutput(text, this.legSecrets) !== text)) {
+        throw new Error('an outside need must not carry a credential');
+      }
+      const completed = !(verdict.kind === 'suspend' && verdict.needs) && (verdict.reached !== at || verdict.kind !== 'release');
+      await checkLegOutputs(this.checkout, course, legName, verdict.reached, (result as { outputs?: unknown }).outputs, state.reach, completed);
     } catch (e) {
       const detail = failureDetail(msg(e), this.legSecrets);
       return await this.finish(claimId, { end_reason: 'released:cannot-finish:contract-output', reached: at, next: legName, ...(detail ? { detail } : {}) }, await this.callHandoff(script, ctx));
     }
-    const closed = pre ? pre.closed : await this.callClose(script, ctx, result, (type, error) =>
+    const closed = verdict.kind === 'suspend' && verdict.needs ? null : pre ? pre.closed : await this.callClose(script, ctx, result, (type, error) =>
       this.reportLegError(type, failureDetail(error, this.legSecrets), course, legName, ctx));
     if (closed !== null && typeof closed !== 'string') {
       if (closed && !this.claimLost() && !this.abortSignal()) {
@@ -1460,6 +1470,7 @@ export class ClaimRun {
       // §6.5: only a completed end points at its evidence — a released end carries none.
       return await this.finish(claimId, {
         end_reason: reason, reached: verdict.reached, next: verdict.next,
+        ...(verdict.kind === 'suspend' && verdict.needs ? { needs: verdict.needs } : {}),
         ...(verdict.kind === 'suspend' && verdict.outputs ? { outputs: verdict.outputs } : {}),
         ...(verdict.kind === 'suspend' && verdict.detail ? { detail: verdict.detail } : {}),
         ...(verdict.kind === 'suspend' && closed ? { ended_at_sha: closed } : {}),
@@ -1687,7 +1698,7 @@ export class ClaimRun {
     this.sessionLinkLanded = false;
     let channel: LegChannel | null = null;
     try {
-      channel = await LegChannel.serve(channelPath(this.o.stateFile, sessionId));
+      channel = await LegChannel.serve(channelPath(this.o.stateFile, sessionId, this.state.installed));
     } catch (e) {
       this.o.log(`baton: the leg's channel could not serve (${msg(e)}) — the leg runs with no way to raise (R-BTN-106)`);
     }
@@ -1741,12 +1752,6 @@ export class ClaimRun {
     // ending (a provider's key in `ANTHROPIC_API_KEY`, say) stays masked when a repository's
     // environment spells it too.
     this.legSecrets = this.maskValues(env);
-    const legSecrets = this.legSecrets;
-    if (this.o.verbose) {
-      const short = Object.keys(env).filter((n) => (maskEnv.includes(n) || namesASecret(n)) && Buffer.byteLength(env[n], 'utf8') < MIN_SECRET_BYTES);
-      if (short.length) this.o.log(`baton: ${leg}'s ${short.join(', ')} ${short.length === 1 ? 'is' : 'are'} under ${MIN_SECRET_BYTES} bytes, so not masked (R-BTN-144)`);
-    }
-    const sink = this.legSink(legSecrets);
     if (this.claimLost()) return { kind: 'lease-lost' };
     const needs = (course.graph?.legs.get(leg)?.requires ?? []).filter(isInferenceNeed);
     const probeBrief: ProbeBrief = {
@@ -1793,6 +1798,13 @@ export class ClaimRun {
       if (isPlacementFailure(e)) return { kind: 'host-placement' };
       return { kind: 'host-check', check: this.sessionCheck('leg', e, probeBrief) };
     }
+    const effectiveEnv = { ...env, ...builtinSessionRoutes(handle) };
+    this.legSecrets = this.maskValues(effectiveEnv);
+    if (this.o.verbose) {
+      const short = Object.keys(effectiveEnv).filter((n) => (maskEnv.includes(n) || namesASecret(n)) && Buffer.byteLength(effectiveEnv[n], 'utf8') < MIN_SECRET_BYTES);
+      if (short.length) this.o.log(`baton: ${leg}'s ${short.join(', ')} ${short.length === 1 ? 'is' : 'are'} under ${MIN_SECRET_BYTES} bytes, so not masked (R-BTN-144)`);
+    }
+    const sink = this.legSink(this.legSecrets);
     const runCtx = agentActivity ? { ...ctx, agent_activity: agentActivity } : ctx;
     // R-BTN-113: an executor whose handle names its session's link — the runner reports it on
     // every beat and the raise check reads it as the run's link.
@@ -1986,7 +1998,7 @@ export class ClaimRun {
   private async reattachedLeg(course: CourseLoad, leg: string, handle: Handle, ctx: Record<string, unknown>): Promise<{ kind: 'ok'; result: unknown } | { kind: 'crashed'; error: string; errorType?: unknown } | { kind: 'lease-lost' }> {
     let channel: LegChannel | null = null;
     try {
-      channel = await LegChannel.serve(channelPath(this.o.stateFile, handle.session_id));
+      channel = await LegChannel.serve(channelPath(this.o.stateFile, handle.session_id, this.state.installed));
       channel.listen(this.channelHandler(course, leg, ctx));
       this.legChannel = channel;
     } catch (e) {
@@ -2085,7 +2097,7 @@ export class ClaimRun {
         : Object.hasOwn(req, 'result') ? req.result : { reached: req.reached, next: req.next };
       if (typeof raw !== 'object' || raw == null || Array.isArray(raw)) return { ok: false, error: 'expected a leg result' };
       const result = { ...raw } as Record<string, unknown>;
-      const fields = new Set(['reached', 'next', 'end', 'suspend', 'release', 'outputs', 'detail']);
+      const fields = new Set(['reached', 'next', 'end', 'suspend', 'release', 'outputs', 'detail', 'needs']);
       if (Object.keys(result).some((key) => !fields.has(key))) return { ok: false, error: 'unexpected field in channel result' };
       if (typeof result.reached !== 'string' || (result.next != null && typeof result.next !== 'string')
         || (result.end !== undefined && result.end !== 'done') || (result.suspend !== undefined && result.suspend !== true)
@@ -2099,7 +2111,8 @@ export class ClaimRun {
       checkMoveOutputs(outputs, course.graph, move, from, course.schema);
       if (move.kind !== 'advance') {
         checkEnd({ end_reason: move.kind === 'suspend' ? `suspended:${move.reached}` : move.kind === 'release' ? `released:${move.reason}` : 'done',
-          reached: move.reached, next: move.kind === 'done' ? null : move.next, detail: result.detail });
+          reached: move.reached, next: move.kind === 'done' ? null : move.next, detail: result.detail,
+          outputs, ...(move.kind === 'suspend' && move.needs ? { needs: move.needs } : {}) });
       } else if (result.detail !== undefined) {
         return { ok: false, error: 'detail is only available on an end' };
       }

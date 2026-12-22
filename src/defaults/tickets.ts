@@ -511,6 +511,7 @@ export function ticketsHelp(): string[] {
     '                   refuses, never scanning: the command .dibber/config.json\'s coordinator',
     '                   names (B-326)',
     'baton tickets order [REPO] [-i KEY] [--runner-state FILE]    show rank and ready position',
+    'baton tickets list [REPO] [-i KEY]                         list tickets, including missing-leg reasons and restarts',
     'baton tickets status --coordinator [<id>…] [-i KEY] [--url URL]    read status for Dibber',
     'baton tickets order --ready -i KEY --runner-state FILE      show this runner’s offers and sort keys',
     'baton tickets filing-order [PARENT]    print an order for dibber new in this checkout',

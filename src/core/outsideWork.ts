@@ -137,15 +137,16 @@ export class OutsideWork {
   /** Queue a continuation without recording the same arrival twice (R-BTN-83). */
   queueAtArrival(id: string, g: Graph, station: string, next: string, choice: {
     source: 'baton' | 'holder'; reason: 'arrival-without-next' | 'selection-attention' | 'end-next'; claimId: number; runId: string | null;
-  }): boolean {
+  } | { source: 'baton'; reason: 'missing-next'; actor: string }): boolean {
     const now = this.c.now();
     const expires = g.legs.get(next)?.expires;
     const queued = this.rows(`UPDATE ticket_stations SET next_leg = ?, next_source = ?, changed_at = ?, person_expires_at = ?
       WHERE ticket_id = ? AND station = ? AND next_leg IS NULL RETURNING ticket_id`,
     next, choice.source, now, expires ? now + expires.afterS * 1000 : null, id, station);
     if (!queued.length) return false;
-    this.c.record(id, { kind: 're-routed', claim_id: choice.claimId, run_id: choice.runId, reached: station, next_leg: next,
-      detail: { next_source: choice.source, reason: choice.reason } });
+    this.c.record(id, { kind: 're-routed', reached: station, next_leg: next,
+      ...('claimId' in choice ? { claim_id: choice.claimId, run_id: choice.runId } : {}),
+      detail: { next_source: choice.source, reason: choice.reason, ...('actor' in choice ? { actor: choice.actor } : {}) } });
     this.setNext(id, next);
     return true;
   }
@@ -164,10 +165,20 @@ export class OutsideWork {
       this.c.store.exec('UPDATE ticket_overrides SET retry_after = ? WHERE ticket_id = ?', retryAfter, id);
       this.c.store.exec('DELETE FROM reconcile_displaced WHERE ticket_id = ?', id);
     }
+    this.place(id, g, step.reached, path, next, person ? this.c.now() + person.afterS * 1000 : null);
+  }
+
+  private place(id: string, g: Graph, station: string, path: Step[], next: string | null, expires: number | null) {
     this.c.store.exec(`UPDATE ticket_stations SET station = ?, path = ?, path_len = ?, to_end = ?, next_leg = ?, next_source = 'baton',
-      handoff_url = NULL, person_expires_at = ?, changed_at = ? WHERE ticket_id = ?`, step.reached, JSON.stringify(path), path.length, g.toEnd.get(step.reached) ?? 0, next,
-      person ? this.c.now() + person.afterS * 1000 : null, this.c.now(), id);
+      handoff_url = NULL, person_expires_at = ?, changed_at = ? WHERE ticket_id = ?`, station, JSON.stringify(path), path.length, g.toEnd.get(station) ?? 0, next,
+      expires, this.c.now(), id);
     this.setNext(id, next);
+  }
+
+  requeue(id: string, g: Graph, station: string, leg: string, path: Step[]) {
+    const pos = this.position(id);
+    if (!pos || (pos.station === station && pos.next_leg === leg && pos.path === JSON.stringify(path))) return;
+    this.place(id, g, station, path, leg, null);
   }
 
   queue(id: string) {

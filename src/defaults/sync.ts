@@ -22,7 +22,7 @@ import { closeTicket, closesByTicket, closesOfCommits, exec, machineOf, setMachi
 import { DEFAULT_COURSE, builtIn, type BuiltIn } from './courses';
 import { readItems } from './read-items';
 import { parseFrontmatter, ticketsMarkdown, type MarkdownSettings, type TicketsResult } from './tickets-markdown';
-import { observeMarkdownNeeds } from './release-needs';
+import { observeLegReleases, observeMarkdownNeeds } from './release-needs';
 import { clampUnsignedList, marksOf, signedControlOf, unsignedAgentConfig } from './signed-control';
 import { nodeKeygen } from '../shared/commitSign.mjs';
 import type { PostedControl, PostedAttestation } from '../core/board';
@@ -45,6 +45,8 @@ import { OVERRIDE_SUFFIX } from './stub-config';
 /** The retired markers file's path (B-100): the sync no longer reads it — `baton repo
  *  migrate-markers` does, once, and deletes it. */
 import { hostOf } from './forges/remote';
+import { readForgeRoster } from './forges/roster';
+import { isRosterSource, type RosterAttestation, type RosterSource } from '../shared/roster';
 import { git, gitText } from './git.mjs';
 import { gitAnswer, gitAnswerPaths, GIT_ANSWER_PREFIX } from './git-answer';
 import { attestEvidence, type EvidenceAttestation, type EvidencePorts, type UnconfirmedEnd } from './evidence';
@@ -867,9 +869,12 @@ async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promis
   const api = new BatonApi({ url: origin.audience, transport: args.transport ?? ((req) => fetch(req)), auth, kind: 'sync' }, log);
   let board: Board | null = null;
   let record: BatonRecord | undefined;
+  let rosterSource: RosterSource | undefined;
+  let roster: RosterAttestation | undefined;
   // R-BTN-10 (§4.3): the unconfirmed ends that named evidence, as the observation listed them, and
   // this run's answers for them — read after the number, posted with the board.
   let unconfirmed: UnconfirmedEnd[] = [];
+  let legReleases: string[] = [];
   let observation = 1;
   let evidence: EvidenceAttestation[] = [];
   // B-89: `busy` is another run's reading, not this run's post, and R-BTN-62 lets no number this
@@ -906,7 +911,9 @@ async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promis
     observe: async () => {
       const o = await asResult(async () => {
         const got = await api.observation(true);
+        rosterSource = isRosterSource(got.roster_source) ? got.roster_source : undefined;
         unconfirmed = Array.isArray(got.unconfirmed) ? (got.unconfirmed as UnconfirmedEnd[]) : [];
+        legReleases = Array.isArray(got.leg_releases) ? got.leg_releases.filter((r): r is string => typeof r === 'string') : [];
         record = {
           ...(got.outside_work === true ? { outside: got as unknown as OutsideRecord } : {}),
           answers: Array.isArray(got.answers) ? got.answers : [],
@@ -935,6 +942,17 @@ async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promis
         gitText(root, 'fetch', '-q', 'origin', args.latest);
         gitText(root, 'checkout', '-q', '--detach', 'FETCH_HEAD');
       }
+      roster = undefined;
+      if (rosterSource && record?.home) {
+        try {
+          const repo = prRepo(record.home);
+          if (repo) roster = await readForgeRoster(repo, rosterSource);
+        } catch {
+          // A partial/failed forge read must never renew the old membership. The ticket board
+          // can still sync: roster staleness fences only roster-scoped actions.
+          log('baton: could not read the arena roster; posting the board without a roster refresh (R-BTN-66)');
+        }
+      }
       // baton.json too is read at the commit posted.
       // B-113: the qualified dependencies of other repositories resolve against their boards —
       // one read after the number, its doneness joining the `done` the station functions gate on.
@@ -960,9 +978,12 @@ async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promis
       }
     },
     buildPayload: async () => {
+      const metLegReleases = legReleases.length ? await observeLegReleases(legReleases) : [];
       const outputs = board!.outputEvidence.toSorted((a, b) => a.ticket.localeCompare(b.ticket) || a.ref!.localeCompare(b.ref!));
       const attestations = syncAttestations(board!.payload.attestations ?? [], evidence, outputs, observation);
-      return { ...board!.payload, sync_features: [SYNC_EVIDENCE, ...(board!.reportUnranked ? [SYNC_UNRANKED] : [])], ...(attestations.length ? { attestations } : {}) };
+      return { ...board!.payload, sync_features: [SYNC_EVIDENCE, ...(board!.reportUnranked ? [SYNC_UNRANKED] : [])], ...(attestations.length ? { attestations } : {}),
+        ...(roster ? { roster_attestation: roster } : {}),
+        ...(metLegReleases.length ? { met_leg_releases: metLegReleases } : {}) };
     },
     statusOf: (id: string) => board!.statusOf(id),
     sleep,

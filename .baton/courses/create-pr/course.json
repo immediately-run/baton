@@ -1,5 +1,5 @@
 {
-  "version": 8,
+  "version": 7,
   "min_runner_version": 3,
   "branch_pattern": "claude/{ticket}-*",
   "protocol_files": [],
@@ -56,37 +56,19 @@
       ],
       "max_duration": 10800,
       "label": "Implement it and open the PR, or find it delivered",
-      "needs_person": "declare-need",
-      "inputs": {
-        "answer": {
-          "from": "declare-need.answer",
-          "required": false
-        }
-      },
       "suspend_output": {
         "name": "implement-dependency",
         "schema": "std:ticket-dependency@1"
       },
       "requires": {
         "capabilities": [
+          "inference:codegen-implement",
           "runner:ctx:source-course-settings.1",
           "runner:ctx:course-sha.1",
-          "runner:ctx:graph.1",
-          "runner:std:ticket-dependency.1"
+          "runner:std:ticket-dependency.1",
+          "runner:result:needs.1"
         ]
       }
-    },
-    "declare-need": {
-      "from": ["filed"],
-      "to": ["filed"],
-      "kind": "person",
-      "asks": "owner",
-      "answer_source": "person",
-      "options": [
-        { "id": "declared", "reached": "filed" },
-        { "id": "refuse", "reached": "filed" }
-      ],
-      "label": "Declare the outside need and sync, or refuse it"
     },
     "run-tests": {
       "version": 1,
@@ -149,8 +131,13 @@
       ],
       "to": "reviewed",
       "max_runs": 8,
+      "passes": {
+        "count": 2,
+        "on": "first-run"
+      },
       "autonomous": true,
       "label": "Review round",
+      "max_queue": 8,
       "outputs": {
         "review-question": {
           "schema": "std:review-question@1",
@@ -159,6 +146,7 @@
       },
       "requires": {
         "capabilities": [
+          "inference:review",
           "runner:ctx:source-course-settings.1",
           "runner:ctx:course-sha.1",
           "runner:ctx:has-decide.1",
@@ -175,8 +163,10 @@
       "max_runs": 30,
       "autonomous": true,
       "label": "Review the merge conflict resolution",
+      "max_queue": 6,
       "requires": {
         "capabilities": [
+          "inference:review",
           "runner:ctx:source-course-settings.1",
           "runner:ctx:course-sha.1"
         ]
@@ -196,6 +186,7 @@
       "max_runs": 30,
       "max_duration": 10800,
       "label": "Fix or answer the findings",
+      "max_queue": 8,
       "needs_person": "decide",
       "inputs": {
         "answer": {
@@ -209,6 +200,7 @@
       },
       "requires": {
         "capabilities": [
+          "inference:codegen-implement",
           "runner:ctx:source-course-settings.1",
           "runner:ctx:course-sha.1",
           "runner:ctx:claim-offered-leg.1",
@@ -262,6 +254,7 @@
       },
       "requires": {
         "capabilities": [
+          "inference:codegen-implement",
           "runner:ctx:source-course-settings.1",
           "runner:ctx:course-sha.1",
           "runner:result:finished-self-loop.1",
@@ -372,7 +365,8 @@
       "asks": "owner",
       "answer_source": "person",
       "max_runs": 3,
-      "label": "A person confirms it was already delivered"
+      "label": "A person confirms it was already delivered",
+      "max_queue": 6
     },
     "opened-by-hand": {
       "from": [
@@ -425,6 +419,13 @@
       "arrives": {
         "fact": "pr-merged"
       }
+    }
+  },
+  "capability_types": {
+    "inference": {
+      "description": "a class of model a leg's agent needs; the runner's executor resolves it to a model",
+      "values": "^[a-z][a-z0-9-]{0,31}$",
+      "from": "executor"
     }
   }
 }

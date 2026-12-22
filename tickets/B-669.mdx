@@ -1,0 +1,50 @@
+---
+id: B-669
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-669 — Detect mixed circular waits across ticket sources and arenas
+depends_on: [B-666, B-668]
+order: 1083
+project: scheduler-correctness
+repos: [baton]
+description: Find every cyclic component and its actual edges, including legacy, course and condition waits, with an independent check of each witness.
+---
+
+**Depends on:** B-666, B-668.
+
+**Spec:** [§3.1 arenas](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1), [§4.4 board post](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-4), [§6.1 prerequisites](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1), [§6.2 blocks](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2). [Project boundaries](projects/scheduler-correctness.mdx) and [incident and reproductions](../docs/review/2026-12-21-ticket-cycles.mdx).
+
+### Why
+
+On the reviewed revision all 102 synthetic tickets were blocked, yet 25 of the 39 labelled rings produced no cycle event. Each missed ring contained a literal block.
+
+### What to build
+
+1. Use the normalized requirements and progress analysis to compute separately the prohibited declaration graph, selected prerequisite cycles and current automatic stalls. Cover legacy blocks, course selectors, scoped entries, dependency suspensions and their mixtures across boards. Include self-loops. Keep independent owner exits visible.
+2. Use an iterative strongly connected component algorithm with deterministic directed witnesses. Mark every internal cyclic edge, separate incoming dependents, and retain actual leg, predicate and origin per step. Avoid enumerating simple cycles. Reuse or consolidate existing implementations where their policies match.
+3. Apply the result to accepted prerequisite handling and to the local ticket check for definite declaration errors. Keep Dibber deduplication. Explain uncertainty when the checkout lacks confirmation or foreign state. Preserve the accepted-cycle rule and distinguish actionable stalls from structural findings.
+
+### Trust
+
+Resolve identities and authority in core. A client cannot supply membership or an exemption. Keep cross-arena evidence internal unless the reader can see it. Report incomplete analysis at bounds.
+
+### Invariants
+
+Keep S-BTN-171 refusal separate from S-BTN-82 reporting. Never use the truncated urgency walk for correctness. Do not clear mandatory blocks to make a component acyclic.
+
+### Tests
+
+S-BTN-82, S-BTN-171, S-BTN-172 and S-BTN-241. Replay all 39 labelled rings and the two-arena example. Exercise a 10,000-ticket chain, overlapping components, a diamond, a tail and a cycle beyond the display bound.
+
+### Exit criteria
+
+- [ ] Every mandatory ring has a valid witness or a policy refusal, including the B-574/B-590 shape and mixed cross-arena cases. The acyclic controls and confirmed endings do not become deadlocks.
+- [ ] Each witness follows real edges back to its start. Membership is invariant under input order and duplicate causes. Cutting one edge per isolated ring removes its cycle finding and preserves the other 63 gates until their facts change.
+- [ ] Both hosts and the filing checker pass the applicable scenarios and npm test.
+
+## Status
+
+_filed 2026-12-21._
