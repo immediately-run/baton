@@ -4311,3 +4311,31 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why:** The owner requested live replacement on both hosts. [#1013](https://github.com/immediately-run/baton/pull/1013) had merged at `baf54e9fd`. The old processes had no independent executor to keep their calls alive. The scoped keys in [Fieldhouse #158](https://github.com/immediately-run/fieldhouse/pull/158) also expire at the initial fence.
 - **Resolution:** Sent one graceful drain to each legacy Baton process. Prepared [#1020](https://github.com/immediately-run/baton/pull/1020) (`9aebbe90b`) to accept later host approvals and request the owner's 11,400-second lease. The packaged drill covered replacement, rollback, a revoked grant and four occupied slots.
 - **Autonomous handling:** No ticket yet for checking the lease against scoped key expiry and the longest course leg before installation. Future compatible controller changes use B-653; a new supervisor still needs a drain.
+
+## 2026-12-22 14:30–15:14 UTC — Verified the service accounts and started both supervisors
+
+- **Hosts:** bering and vltava2. **Tickets:** B-653, B-630.
+- **Why:** vltava2's existing user service manager lacked the runner account's key-service group. Its executor probe reported only withheld-credential checks. A login-shell probe on the same host also reported both inference capabilities.
+- **Resolution:** Ran the vltava2 system unit as the existing unprivileged user with its key-service group. Both service probes then reported implementation, review and withheld-credential checks. Both old writers exited cleanly with empty claim sets. B-630 had returned blocked in its merge leg. Backed up the drained sessions separately. Started [#1020](https://github.com/immediately-run/baton/pull/1020) at `9aebbe90b` with [Fieldhouse #158](https://github.com/immediately-run/fieldhouse/pull/158) at `2397afe` and course `baf54e9fd`. Baton confirmed the new 11,400-second leases on runners 131 and 132. Their capacities are four and one respectively.
+- **Autonomous handling:** No ticket yet for comparing the capabilities available to the actual service process with those expected at installation.
+
+## 2026-12-22 15:27 UTC — Clear a landing window for the scheduler
+
+- **Hosts:** bering and vltava2. **Tickets:** B-624, B-471, B-576, B-425.
+- **Why:** [#1014](https://github.com/immediately-run/baton/pull/1014) passed [CI](https://github.com/immediately-run/baton/actions/runs/51073840518) after integrating [#1013](https://github.com/immediately-run/baton/pull/1013). By the time B-624 left its merge leg, B-471 and B-576 were both merging. Moving the default branch could invalidate their checks.
+- **Resolution:** Temporarily set local concurrency to zero on just the two Baton controllers. Both declared zero. Existing calls kept running. [B-471](https://github.com/immediately-run/baton/pull/952) landed at `2bbfe5a82`. B-576 left the merge leg with its PR still open. Restored and verified concurrency four and one at 16:50 UTC when another CI run became necessary.
+- **Autonomous handling:** No ticket yet for coordinating a hand landing with active merge legs across the fleet.
+
+## 2026-12-22 16:07–16:52 UTC — Integrate service arrivals and preserve the alarm budget
+
+- **Host:** bering. **Tickets:** B-471, B-236, B-576; scheduler [#1014](https://github.com/immediately-run/baton/pull/1014).
+- **Why:** [#952](https://github.com/immediately-run/baton/pull/952) also used S-BTN-456 and added migration 0215. The coordinator returned 458, already on [#992](https://github.com/immediately-run/baton/pull/992), then 459. [CI](https://github.com/immediately-run/baton/actions/runs/51104824420) on the combined tree measured 106 idle alarm reads against the 105-read limit.
+- **Resolution:** Integrated both migrations and owner import paths, moved the scheduler scenario to 459 (`d524e36d5`), and avoided the arrival ordering query on an empty queue (`011f74380`). The alarm ceiling stayed at 105. The alarm, service and position tests passed locally.
+- **Autonomous handling:** No ticket yet for detecting conflicting scenario allocations across open branches and testing the combined alarm budget before landing.
+
+## 2026-12-22 17:26 UTC — Replaced both controllers during four live calls
+
+- **Hosts:** vltava2 and bering. **Tickets:** B-653, B-478, B-425, B-635, B-576.
+- **Why:** The installed controllers needed the claim-only execution path in [#1014](https://github.com/immediately-run/baton/pull/1014). Its [CI](https://github.com/immediately-run/baton/actions/runs/51115018632) and the three packaged replacement drills on the combined build passed.
+- **Resolution:** Verified and approved [#1020](https://github.com/immediately-run/baton/pull/1020) at `1154dda7b` on each host. Replaced vltava2 first (`activated 1`), then bering (`activated 3`). Runner 132 retained claim 2949 and its fix deadline. Runner 131 retained claims 2935, 2937 and 2948. All four run IDs matched their confirmed receipts across the handoff. Both controllers reached generation 2 and resumed heartbeats with the same supervisors, course pin, test bounds, capacities and 11,400-second leases. Neither had a pending end. Bering's executor deferred new placement while its hugepage pool lacked room for another sandbox.
+- **Autonomous handling:** B-653 ([#1013](https://github.com/immediately-run/baton/pull/1013)) handles the live transfer. No ticket yet for automating the per-host verification and rollout of approved builds.

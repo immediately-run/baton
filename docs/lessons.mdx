@@ -1071,3 +1071,7 @@ What changed: nothing in the code; no ticket yet. Neither guess in the earlier e
 ## 2026-12-22 — A renewed runner lease can outlast the leg's key
 
 **Check the executor's initial key lifetime against the longest keyed leg.** [Fieldhouse #158](https://github.com/immediately-run/fieldhouse/pull/158) bounds the key by the original authorization. With [#1013](https://github.com/immediately-run/baton/pull/1013) the 900-second default leaves at most 660 seconds after the safety margin. An implementation leg can take 10,800 seconds. [#1020](https://github.com/immediately-run/baton/pull/1020) exposes the lease setting and accepts newly approved builds without restarting the supervisor. The owner selected 11,400 seconds, accepting a longer wait to recover a lost host.
+
+## 2026-12-22 — Verify the actual service's group membership
+
+**Run the capability probe in the same service context as the supervisor.** On vltava2, the login shell had access to the key socket and the existing user service manager did not. The latter advertised only withheld-credential checks. A system service with the runner's existing user and key-service group restored both inference capabilities. See the [installation record](interventions.mdx) for [#1020](https://github.com/immediately-run/baton/pull/1020).
