@@ -32,6 +32,7 @@ import { RUN_TESTS_TIMEOUT_ENV, RUN_TESTS_TIMEOUT_MS, runTestsBound } from '../d
 import { LocalQueue, queueMain, queuePath } from './queue';
 import { fileURLToPath } from 'node:url';
 import { credentialIdentity, installationRoot, openInstallation } from './installation';
+import { callBridge, type CallConnection } from './callBridge';
 import { capabilityChecks } from './capabilityChecks';
 import { runnerCachePath, serveConcurrency, validConcurrency } from './concurrencySocket.mjs';
 
@@ -726,6 +727,8 @@ export const syncLogStamped = (verbose: boolean, l: string): void => syncLog(ver
 let exitHookFn: ((code: number | undefined) => void) | null = null;
 
 type RunMainIO = {
+  /** Supplied by the host launcher on its private IPC channel only. */
+  custody?: { connection: CallConnection; generation: number; retainedCourses: readonly string[] };
   log?: (l: string) => void;
   fetch?: (home: string) => void;
   transport?: (req: Request) => Promise<Response>;
@@ -947,9 +950,14 @@ async function workRunner(a: RunArgs, io: RunMainIO, startup: NonNullable<Awaite
   // R-BTN-107 (B-184): the executor the host chose, loaded before any claim — a pinned bundle
   // whose digest does not match, or a source not built, refuses to start.
   const executor = await loadExecutor(executorSource, { log: say, wrapper: LEG_WRAPPER, node: process.execPath });
+  if (io.custody && (!installation || executor.source !== 'pinned' || !Number.isSafeInteger(io.custody.generation)
+    || io.custody.generation < 1)) throw new Error('live replacement requires a named installation and pinned executor');
+  const bridge = io.custody ? callBridge(executor, io.custody.connection, io.custody.generation) : undefined;
   if (executorSource !== 'builtin') say(`baton: executor ${executor.source}${executor.digest ? ` sha256:${executor.digest}` : ''}${executor.provides.length ? `, provides ${executor.provides.join(', ')}` : ''}`);
   runner = new Runner({
     executor,
+    ...bridge,
+    retainedCourses: io.custody?.retainedCourses,
     api: new BatonApi({ url: a.url, transport, auth }, say),
     // B-229: the earlier sessions' claims are ended through an API of their own runner's.
     apiFor: (secret: string) => { const other = new BatonApi({ url: a.url, transport, auth }, say); other.setSecret(secret); return other; },

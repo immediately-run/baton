@@ -2074,7 +2074,7 @@ export class ClaimRun {
       this.o.log(`baton: the reattached leg's channel could not serve (${msg(e)}) — the leg runs on with no way to raise (R-BTN-106)`);
     }
     handle.posted = channel ? channel.posted : null;
-    this.persistPlace(handle, leg, ctx);
+    if (this.place.operation?.kind !== 'exec') this.persistPlace(handle, leg, ctx);
     if (typeof handle.link === 'string' && handle.link !== '') {
       this.legSessionUrl = handle.link;
       this.sessionLinkSeq++;
@@ -2106,6 +2106,12 @@ export class ClaimRun {
     if (first === 'session-lost') return { kind: 'crashed', error: 'the reattached leg lost its session' };
     if ('e' in first) return { kind: 'crashed', error: `the reattached leg's session could not be awaited (${msg(first.e)})` };
     const result = first.r.result;
+    const operation = this.place.operation;
+    if (operation?.kind === 'exec' && operation.run_id) {
+      const wrapped = result && typeof result === 'object' && 'ok' in result ? result as WrapperOutcome : undefined;
+      const saved = wrapped ? wrapped.ok ? boundedResult(wrapped.result) : undefined : boundedResult(result);
+      if (saved) this.answerOperation(operation, saved, { exec_result: { run_id: operation.run_id, ...saved } });
+    }
     if (result == null) return { kind: 'crashed', error: 'the reattached leg ended with no result' };
     // The session's result is the wrapper's outcome or the leg's own result (R-BTN-107).
     const out = typeof result === 'object' && typeof (result as { ok?: unknown }).ok === 'boolean' ? result as WrapperOutcome : null;

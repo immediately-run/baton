@@ -104,6 +104,9 @@ export interface RunnerOptions {
   executor?: Executor;
   /** Host-only seam until the recoverable executor adapter is available. */
   readExecutorReceipt?: ExecutorReceiptReader;
+  reconnect?: (p: PersistedClaim) => Promise<boolean>;
+  /** Approved historical course commits retained by the launcher for live slots. */
+  retainedCourses?: readonly string[];
   /** Verbose (the owner, 2026-10-23): timestamp every line, name the claim's id and nonce,
    * log the leg's local command, and drain the leg child's stderr into the log — where the
    * stub reports the agent_command it resolved. A slice of B-23's leg observability. */
@@ -990,7 +993,9 @@ export class Runner {
       }
       const settlement = p.operation && this.sidecar.matchesRecoveryRun(p) ? await recoverSettlement(p, this.o.readExecutorReceipt) : undefined;
       const completion = settlement?.completion;
-      if (p.operation && !completion) {
+      const connected = !completion && !cleanupOnly && p.operation?.kind === 'exec' && this.sidecar.matchesRecoveryRun(p)
+        && await this.o.reconnect?.(p);
+      if (p.operation && !completion && !connected) {
         if (!cleanupOnly) scheduleStop(p);
         this.parked.add(p.id);
         this.log(`baton: claim ${p.id} is parked at ${p.operation.kind}; no recoverable completion`);
@@ -1011,7 +1016,9 @@ export class Runner {
           continue;
         }
         const bounds = p.dispatch_bounds === undefined ? this.o.bounds : p.dispatch_bounds ?? undefined;
-        const slot = this.makeRun(p.checkout ?? this.o.home, { bounds });
+        const pin = p.ctx?.course_sha;
+        const retained = typeof pin === 'string' && /^[a-f0-9]{40}$/.test(pin) && this.o.retainedCourses?.includes(pin);
+        const slot = this.makeRun(p.checkout ?? this.o.home, { bounds, ...(retained ? { courseCommit: pin } : {}) });
         slot.claimId = p.id;
         slot.ticket = p.ticket_id;
         slot.nonce = p.nonce;
@@ -1185,7 +1192,7 @@ export class Runner {
     return true;
   }
 
-  private makeRun(checkout: string, recovered?: { bounds?: DispatchBounds }): ClaimRun {
+  private makeRun(checkout: string, recovered?: { bounds?: DispatchBounds; courseCommit?: string }): ClaimRun {
     return new ClaimRun(checkout, { ...this.o, ...recovered, homeScope: this.homeScope(), now: this.now, verbose: this.verbose, log: this.log },
       this.state, this.executor, this.sidecar, {
         homeAdvanced: () => this.refreshCourses(),
