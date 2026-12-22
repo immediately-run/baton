@@ -963,7 +963,7 @@ async function workRunner(a: RunArgs, io: RunMainIO, startup: NonNullable<Awaite
   const executor = await loadExecutor(executorSource, { log: say, wrapper: LEG_WRAPPER, node: process.execPath });
   if (io.custody && (!installation || executor.source !== 'pinned' || !Number.isSafeInteger(io.custody.generation)
     || io.custody.generation < 1)) throw new Error('live replacement requires a named installation and pinned executor');
-  const bridge = io.custody ? callBridge(executor, io.custody.connection, io.custody.generation) : undefined;
+  const bridge = io.custody ? callBridge(executor, io.custody.connection, io.custody.generation, installation!.file) : undefined;
   if (executorSource !== 'builtin') say(`baton: executor ${executor.source}${executor.digest ? ` sha256:${executor.digest}` : ''}${executor.provides.length ? `, provides ${executor.provides.join(', ')}` : ''}`);
   runner = new Runner({
     executor,

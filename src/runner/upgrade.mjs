@@ -173,6 +173,9 @@ export function processLauncher(store, runtime) {
       await retire();
       signal.throwIfAborted();
       requireSafe(expected === generation && !runtime.stopping());
+      const recovery = await runtime.transfer(expected, build, signal);
+      signal.throwIfAborted();
+      requireSafe(expected === generation && !runtime.stopping());
       const peer = spawn(process.execPath, build.cli
         ? ['--input-type=module', '-', build.target] : ['--input-type=module', '-'], {
         stdio: ['pipe', runtime.diagnostics ? 'inherit' : 'ignore', runtime.diagnostics ? 'inherit' : 'ignore', 'ipc', 'pipe'],
@@ -221,7 +224,10 @@ export function processLauncher(store, runtime) {
             try {
               const result = await runtime.request(expected, admitted, msg.body);
               if (child === peer && generation === expected && peer.connected) peer.send({ id: msg.id, result });
-            } catch { abort(); }
+            } catch {
+              if (!runtime.handshake) return abort();
+              if (child === peer && generation === expected && peer.connected) peer.send({ id: msg.id, refused: true });
+            }
           });
         });
         if (build.cli) {
@@ -238,7 +244,6 @@ export function processLauncher(store, runtime) {
             }});
             await import(entry);`);
         } else peer.stdin.end(build.bytes);
-        const recovery = await runtime.transfer(expected, build, signal);
         requireSafe(current() && peer.connected);
         peer.send({ kind: 'recover', generation: expected, recovery });
         return await ready;

@@ -2080,7 +2080,8 @@ export class ClaimRun {
       this.sessionLinkSeq++;
     }
     this.legSessionJoin = sessionJoinOf(handle);
-    const ended = this.executor.end(handle).then((r) => ({ r }), (e: unknown) => ({ e }));
+    const sink = this.legSink(this.legSecrets);
+    const ended = this.executor.end(handle, sink.onStderr).then((r) => ({ r }), (e: unknown) => ({ e })).finally(sink.release);
     let timer: ReturnType<typeof setInterval> | null = null;
     let signalledAt: number | null = null;
     const stop = new Promise<'lost' | 'signal'>((resolve) => {

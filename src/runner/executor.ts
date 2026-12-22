@@ -171,7 +171,7 @@ export interface Executor {
   start(o: StartOptions): Promise<Handle>;
   exec(h: Handle, argv: string[], o: ExecOptions): Running;
   stop(h: Handle, reason: string): Promise<void>;
-  end(h: Handle): Promise<{ status: string; result: unknown }>;
+  end(h: Handle, onStderr?: ExecOptions['onStderr']): Promise<{ status: string; result: unknown }>;
   salvage(h: Handle): Promise<{ sha: string; ref: string } | null>;
   /** R-BTN-72 (B-188), optional: reconnect to a session a runner started before it restarted,
    *  from the handle data its state file kept — the live handle, or null when the session cannot

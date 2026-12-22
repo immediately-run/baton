@@ -110,7 +110,6 @@ export async function launchInstallation({ installation, instance, binding, cred
       }
     },
     async transfer(generation, build) {
-      check(await verifyResources(build));
       const state = store.get();
       peer = {};
       connection = custodian.connect(peer);
@@ -118,6 +117,7 @@ export async function launchInstallation({ installation, instance, binding, cred
         check(session.until > Date.now());
         custodian.bind(peer, { session_id, generation }, session.until);
       }
+      check(await verifyResources(build));
       const ids = [...new Set([...(state.claims ?? []).map((p) => p.id), ...Object.keys(state.kept_claim_ends ?? {}).map(Number)])];
       return { state, path: store.path, session: installation.session, binding, credentials, ids,
         argv: [...build.argv, '--instance', instance, '--executor', build.executor], retainedCourses: build.retained };

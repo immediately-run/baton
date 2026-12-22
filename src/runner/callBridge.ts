@@ -1,7 +1,7 @@
 import type { ExecutorReceiptReader } from './operationRecovery';
-import type { PersistedClaim } from './state';
-import type { Executor, Handle, Running } from './executor';
-import { validCallReceipt, validSessionReceipt, type RecoverableExecutor, type Ownership, type RecoveryHandle } from './recoverableExecutor';
+import type { PersistedClaim, StateFile } from './state';
+import type { Executor, Handle, Running, ExecOptions, ExecResult } from './executor';
+import { validCallReceipt, validSessionReceipt, validRecoveryEvent, type RecoverableExecutor, type RecoveryHandle, type Ownership } from './recoverableExecutor';
 
 /** Private connection to the independent executor. Controller identity comes
  * from the connection, never the serialized handle or the leg environment. */
@@ -16,7 +16,7 @@ function outcome(stdout: string) {
   } catch { /* a partial final line is not a result */ }
 }
 
-export function callBridge(base: Executor, connection: CallConnection, generation: number) {
+export function callBridge(base: Executor, connection: CallConnection, generation: number, store?: StateFile) {
   const owner = (session_id: string) => ({ generation, session_id });
   const sessions = new Map<string, RecoveryHandle>();
   const calls = new Map<string, string>();
@@ -31,13 +31,31 @@ export function callBridge(base: Executor, connection: CallConnection, generatio
     if (!validCallReceipt(answer, o, operation)) throw new Error('unknown executor call');
     return answer;
   };
-  const wait = async (id: string, operation: string) => {
+  const waiting = new Map<string, Promise<ExecResult>>();
+  const observe = async (id: string, operation: string, stderr?: ExecOptions['onStderr']) => {
+    let cursor = store?.get().event_cursors?.[id] ?? 0;
     for (;;) {
       const answer = await call(id, operation);
+      const ownerId = owner(id);
+      const start = cursor;
+      for (;;) {
+        const event = await connection.next(ownerId, handleOf(id), cursor);
+        if (event === null) break;
+        if (!validRecoveryEvent(event, ownerId, cursor, (op) => op === operation) ||
+          event.kind === 'lost' || event.kind === 'channel') throw new Error('executor event stream unavailable');
+        if (event.kind === 'stderr') stderr?.(event.text, '\n');
+        cursor = event.cursor;
+      }
+      if (store && start !== cursor) store.set({ event_cursors: { ...store.get().event_cursors, [id]: cursor } });
       if (answer.state === 'completed') return answer.result;
       if (answer.state !== 'running') throw new Error('executor result retired');
       await new Promise((ok) => setTimeout(ok, 200));
     }
+  };
+  const wait = (id: string, op: string, stderr?: ExecOptions['onStderr']) => {
+    const key = `${id}/${op}`;
+    if (!waiting.has(key)) waiting.set(key, observe(id, op, stderr).finally(() => waiting.delete(key)));
+    return waiting.get(key)!;
   };
   async function lookup(id: string) {
     const o = owner(id);
@@ -75,7 +93,7 @@ export function callBridge(base: Executor, connection: CallConnection, generatio
       let sequence = 0;
       let input = dispatch;
       return {
-        result: dispatch.then(() => wait(id, op)),
+        result: dispatch.then(() => wait(id, op, onStderr)),
         write(text) {
           const n = ++sequence;
           input = input.then(() => connection.input(o, handle, op, n, text));
@@ -89,16 +107,21 @@ export function callBridge(base: Executor, connection: CallConnection, generatio
       const handle = await lookup(saved.session_id);
       return handle && saved.opaque === handle.opaque && saved.version === handle.version ? { ...handle } : null;
     },
-    async end(h: Handle) {
+    async end(h: Handle, onStderr) {
       if (!sessions.has(h.session_id)) return base.end(h);
       const op = calls.get(h.session_id);
       if (!op) throw new Error('missing running call');
-      const result = wait(h.session_id, op).then((r) => ({ status: 'ended', result: outcome(r.stdout) }));
+      const result = wait(h.session_id, op, onStderr).then((r) => ({ status: 'ended', result: outcome(r.stdout) }));
       return h.posted ? Promise.race([result, h.posted.then(({ result }) => ({ status: 'posted', result }))]) : result;
     },
     async stop(h, reason) {
       if (!sessions.has(h.session_id)) return base.stop(h, reason);
       await connection.stop(owner(h.session_id), handleOf(h.session_id), reason);
+      if (store?.get().event_cursors?.[h.session_id] != null) {
+        const cursors = { ...store.get().event_cursors };
+        delete cursors[h.session_id];
+        store.set({ event_cursors: cursors });
+      }
     },
   };
   const readExecutorReceipt: ExecutorReceiptReader = async (id, signal, kind = 'exec') => {

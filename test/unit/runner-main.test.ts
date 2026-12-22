@@ -59,11 +59,12 @@ describe('S-BTN-453 private CLI runner state', () => {
       ({ id, phase, pin: 'original', locked: true, recoverable: true }));
     const generations: number[] = [];
     let stopping = false;
+    let preflight = async () => {};
     const host = processLauncher(installation.file, {
       startBudgetMs: 3000, stopping: () => stopping,
       pause: () => ({ target: installation.file.get().controller?.target ?? old, schema: 2,
         protocol: 1, fenceAt: Date.now() + 60000, slots }),
-      preflight() {}, resume() {},
+      preflight: () => preflight(), resume() {},
       transfer(generation: number) {
         generations.push(generation);
         if (generation === 2) installation.file.set({ last_ok: 100000, lease_timeout_s: 900 });
@@ -80,6 +81,21 @@ describe('S-BTN-453 private CLI runner state', () => {
       expect(stdout).toContain('activated 4');
       expect(await upgradeCommand(args(broken), env)).toBe('rolled-back 4');
       expect(installation.file.get()).toMatchObject({ controller: { generation: 3, target }, last_ok: 100000 });
+      slots[0].pin = 'unretained';
+      await expect(upgradeCommand(args(target), env)).rejects.toThrow('refused');
+      slots[0].pin = 'original';
+      let entered!: () => void;
+      const paused = new Promise<void>((ok) => { entered = ok; });
+      let release!: () => void;
+      preflight = () => new Promise<void>((ok) => { release = ok; entered(); });
+      const first = upgradeCommand(args(target), env);
+      await paused;
+      await expect(upgradeCommand(args(target), env)).rejects.toThrow('refused');
+      stopping = true;
+      release();
+      await expect(first).rejects.toThrow('refused');
+      stopping = false;
+      preflight = async () => {};
       writeFileSync(old, 'throw Error()');
       await expect(upgradeCommand(args(old), env)).rejects.toThrow('refused');
       stopping = true;

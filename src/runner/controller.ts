@@ -6,12 +6,12 @@ import type { Runner } from './runner';
 type Delegated = NonNullable<NonNullable<Parameters<typeof runMain>[1]>['custody']>;
 type Recovery = Omit<Delegated, 'connection' | 'generation' | 'ready'> &
   { argv: string[]; credentials: NodeJS.ProcessEnv; ids: number[] };
-type Message = { kind: string; generation: number; recovery: Recovery; id: number; result: unknown };
+type Message = { kind: string; generation: number; recovery: Recovery; id: number; result: unknown; refused?: boolean };
 
 export async function controllerMain() {
   if (!process.send || !process.connected) throw new Error('missing supervisor');
   const send = process.send.bind(process);
-  const requests = new Map<number, (answer: unknown) => void>();
+  const requests = new Map<number, (message: Message) => void>();
   let admit!: () => void;
   const admitted = new Promise<void>((ok) => { admit = ok; });
   let boot!: (message: Message) => void;
@@ -26,13 +26,13 @@ export async function controllerMain() {
     if (message.kind === 'pause') send({ kind: 'paused', accepted: runner?.pauseForUpgrade() === true });
     if (message.kind === 'resume') runner?.admitAfterUpgrade();
     if (requests.has(message.id)) {
-      requests.get(message.id)!(message.result);
+      requests.get(message.id)!(message);
       requests.delete(message.id);
     }
   });
-  const request = (method: string) => (...args: unknown[]) => new Promise((ok) => {
+  const request = (method: string) => (...args: unknown[]) => new Promise((ok, fail) => {
     const id = ++sequence;
-    requests.set(id, ok);
+    requests.set(id, (reply) => reply.refused ? fail(new Error('executor request refused')) : ok(reply.result));
     send({ kind: 'request', id, body: { method, args } });
   });
   const connection = Object.fromEntries(['allocate', 'lookup', 'dispatch', 'call', 'input', 'next', 'acknowledge', 'stop']
