@@ -49,7 +49,8 @@ export interface LegWireCtx extends CloseCtx {
   instructions?: string;
   displaced?: string;
   evidence?: unknown;
-  graph?: { legs?: Map<string, { maxRuns?: number }> | Record<string, { max_runs?: number }> };
+  graph?: { legs?: Map<string, { maxRuns?: number; reconciles?: Record<string, string | null> }> |
+    Record<string, { max_runs?: number; reconciles?: { to: Record<string, string | null> } }> };
 }
 
 function used(leg: string, id: string): void {
