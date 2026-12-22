@@ -130,16 +130,27 @@ function id(v: unknown): boolean { return Number.isSafeInteger(v) && Number(v) >
 function claimIdentity(v: Record<string, unknown>): string {
   return JSON.stringify([v.id, v.ticket_id, v.nonce]);
 }
+function runResult(v: unknown): boolean {
+  return object(v) && typeof v.run_id === 'string' && Object.hasOwn(v, 'result');
+}
+function hookResult(v: unknown): boolean {
+  return object(v) && (v.result === null || typeof v.result === 'string');
+}
 function claim(v: unknown): boolean {
   return object(v) && id(v.id) && typeof v.ticket_id === 'string' && typeof v.nonce === 'string'
-    && (v.handle == null || object(v.handle)) && (v.ctx == null || object(v.ctx)) && (v.kept == null || object(v.kept))
+    && (v.handle == null || object(v.handle)) && (v.ctx == null || object(v.ctx)) && (v.kept == null || (object(v.kept)
+      && (v.kept.advance_at === undefined || Number.isFinite(v.kept.advance_at))
+      && (v.kept.evidence === undefined || typeof v.kept.evidence === 'string')))
     && (v.operation === undefined || validOperation(v.operation))
     && (v.dispatch_bounds == null || (object(v.dispatch_bounds)
       && (v.dispatch_bounds.legs === undefined || (Array.isArray(v.dispatch_bounds.legs) && v.dispatch_bounds.legs.every((leg) => typeof leg === 'string')))
       && (v.dispatch_bounds.maxLegs === undefined || (Number.isSafeInteger(v.dispatch_bounds.maxLegs) && Number(v.dispatch_bounds.maxLegs) > 0))
       && (v.dispatch_bounds.until === undefined || Number.isFinite(v.dispatch_bounds.until))))
-    && (v.channel_result === undefined || (object(v.channel_result) && typeof v.channel_result.run_id === 'string'
-      && Object.hasOwn(v.channel_result, 'result')));
+    && (v.channel_result === undefined || runResult(v.channel_result))
+    && (v.exec_result === undefined || runResult(v.exec_result))
+    && (v.hook_results === undefined || (object(v.hook_results) && typeof v.hook_results.run_id === 'string'
+      && (v.hook_results.close === undefined || hookResult(v.hook_results.close))
+      && (v.hook_results.handoff === undefined || hookResult(v.hook_results.handoff))));
 }
 
 function parseState(text: string, secret?: string): RunnerState {

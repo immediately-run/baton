@@ -23,12 +23,11 @@ export function validOperation(v: unknown): v is RecoveryOperation {
     && record(v.request) && (v.phase === 'pending' || v.phase === 'answered');
 }
 
-export async function recoveredResult(p: PersistedClaim, read?: ExecutorReceiptReader): Promise<{ result: unknown } | undefined> {
+async function operationResult(p: PersistedClaim, read?: ExecutorReceiptReader): Promise<{ result: unknown } | undefined> {
   const op = p.operation;
-  if (op?.kind !== 'exec' || !p.run_id || op.run_id !== p.run_id) return;
-  if (p.channel_result?.run_id === p.run_id) return boundedResult(p.channel_result.result);
+  if (!op || !p.run_id || op.run_id !== p.run_id) return;
   if (op.phase === 'answered') return record(op.reply) && Object.hasOwn(op.reply, 'result') ? boundedResult(op.reply.result) : undefined;
-  if (!read || !op.session_id || op.session_id !== p.handle?.session_id) return;
+  if (!read || !op.session_id || (p.handle && op.session_id !== p.handle.session_id)) return;
   const id = { operation_id: op.id, claim_id: p.id, run_id: p.run_id, session_id: op.session_id };
   const signal = AbortSignal.timeout(CALL_TIMEOUT_MS);
   try {
@@ -37,8 +36,34 @@ export async function recoveredResult(p: PersistedClaim, read?: ExecutorReceiptR
     })]);
     if (typeof raw !== 'string' || Buffer.byteLength(raw) > MAX_RECEIPT_BYTES) return;
     const receipt: unknown = JSON.parse(raw);
-    if (!record(receipt) || receipt.kind !== 'exec' || receipt.status !== 'completed'
+    if (!record(receipt) || receipt.kind !== op.kind || receipt.status !== 'completed'
       || !Object.entries(id).every(([k, v]) => receipt[k] === v) || !Object.hasOwn(receipt, 'result')) return;
     return boundedResult(receipt.result);
   } catch { /* no verified result */ }
+}
+
+export async function recoverSettlement(p: PersistedClaim, read?: ExecutorReceiptReader) {
+  const op = p.operation;
+  if (!op || !p.run_id || op.run_id !== p.run_id || p.kept) return;
+  const channel = p.channel_result?.run_id === p.run_id ? boundedResult(p.channel_result.result) : undefined;
+  if (op.kind === 'exec') {
+    const completion = channel ?? await operationResult(p, read);
+    if (completion) return { completion, operation: { ...op, phase: 'answered' as const, reply: completion } };
+    return;
+  }
+  if (op.kind !== 'close' && op.kind !== 'handoff') return;
+  const completion = channel ?? (p.exec_result?.run_id === p.run_id ? boundedResult(p.exec_result.result) : undefined);
+  if (!completion) return;
+  const previous: NonNullable<PersistedClaim['hook_results']> = p.hook_results?.run_id === p.run_id ? p.hook_results : { run_id: p.run_id };
+  // Without a successful close checkpoint, re-entering settlement after handoff could
+  // repeat a failed or indeterminate close. Do not infer the path that led here.
+  if (op.kind === 'handoff' && !previous.close) return;
+  const hook = previous[op.kind] ?? await operationResult(p, read);
+  if (!hook || (hook.result !== null && typeof hook.result !== 'string')) return;
+  const hooks = { ...previous, [op.kind]: { result: hook.result } };
+  return { completion, operation: { ...op, phase: 'answered' as const, reply: hook }, hooks };
+}
+
+export async function recoveredResult(p: PersistedClaim, read?: ExecutorReceiptReader): Promise<{ result: unknown } | undefined> {
+  return (await recoverSettlement(p, read))?.completion;
 }

@@ -333,8 +333,13 @@ and [replacing a CLI runner during a leg](../proposals/runner-upgrades.md).
     the runner matches both Baton's current claim and run and the executor's exact operation
     and session. A channel ending is saved before acknowledging it and remains usable for the
     verified run after its session stops. A verified completion is consumed without invoking
-    the leg again. An unresolved boundary is parked, not replayed; later omission, release or
-    lease loss still settles a parked claim without dispatch.
+    the leg again. On the still-current run, settlement can reuse a saved or verified successful
+    close, or a successful hand-off following a saved successful close, without invoking those
+    hooks again. An answered chaining advance into a kept session saves the successor phase
+    in the same commit, including the original advance send time. Recovery verifies the
+    successor with Baton before resuming the kept phase; it does not send the advance again.
+    An unresolved boundary is parked, not replayed; later omission, release or lease loss
+    still settles a parked claim without dispatch.
     This seam does not provide live replacement or change legacy executors' reattach contract.
   - **Loading.** The runner uses the claim answer's `course_id`, but reads its graph, scripts
     and instructions from a fixed commit, with home instructions and run overrides from the

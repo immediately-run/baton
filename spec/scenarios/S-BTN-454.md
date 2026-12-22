@@ -17,5 +17,14 @@ A completion with the wrong operation, claim, run or
 session, or a reply exceeding the receipt limit, cannot supply a leg result. When a restart
 finds an omitted claim, a pending release and a saved end together, it drops
 the omitted claim, delivers the release and the saved end without waiting for the stop, and
-retains a cleanup marker if the stop times out. Later omission, release and lease loss each
-settle a parked claim without invoking the leg.
+retains a cleanup marker if the stop times out. In the same restart, a kept wait resumes
+within a previously shortened lease and ends at its original dispatch cutoff without waiting
+for the unrelated stop. Later omission, release and lease loss each settle a parked claim
+without invoking the leg. Interrupt the live SQLite writer just before and just after the exec intent, channel ending,
+close result, hand-off result and kept successor commits. Before an exec intent reaches the
+executor, nothing dispatches a replacement call. The channel cannot acknowledge an ending
+after a failed write; if the ending committed, recovery uses it, otherwise it requires the
+executor receipt. For a still-current run, successful close and hand-off are consumed once,
+using the local checkpoint or the matching executor receipt. A committed kept successor
+continues within the original bounds without another advance; an advance without a verified
+outcome parks rather than replaying.

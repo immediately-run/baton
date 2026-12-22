@@ -13,7 +13,7 @@ import { courseOf, dropCourse, freshSecret, homeScope, loadCourse, readHead, typ
 import { builtinExecutor, type Executor, type Handle } from './executor';
 import { isCapabilityWithdrawal, type CapabilityWithdrawal } from '../core/validate';
 import { StateFile, leaseLostFrom, type DispatchBounds, type PersistedClaim, type RunnerState } from './state';
-import { recoveredResult, type ExecutorReceiptReader } from './operationRecovery';
+import { recoverSettlement, type ExecutorReceiptReader } from './operationRecovery';
 import { awaitKeptStop, SessionLifecycle } from './lifecycle';
 import { ClaimRun, type ClaimOutcome, type Resume } from './claimRun';
 import { Sidecar, BEAT_MS } from './sidecar';
@@ -965,7 +965,15 @@ export class Runner {
         continue;
       }
       if (this.parked.has(p.id)) continue;
-      const completion = p.operation && this.sidecar.matchesRecoveryRun(p) ? await recoveredResult(p, this.o.readExecutorReceipt) : undefined;
+      const verifiedKept = p.kept?.advance_at != null;
+      if (verifiedKept && !this.sidecar.matchesRecoveryRun(p)) {
+        if (!cleanupOnly) scheduleStop(p);
+        this.parked.add(p.id);
+        this.log(`baton: claim ${p.id} is parked after its kept successor could not be verified`);
+        continue;
+      }
+      const settlement = p.operation && this.sidecar.matchesRecoveryRun(p) ? await recoverSettlement(p, this.o.readExecutorReceipt) : undefined;
+      const completion = settlement?.completion;
       if (p.operation && !completion) {
         if (!cleanupOnly) scheduleStop(p);
         this.parked.add(p.id);
@@ -978,7 +986,7 @@ export class Runner {
         : cleanupOnly ? { why: 'the session was already being retired' } : await this.reattach(p);
       if ('handle' in reattached) {
         if (this.state.installed && (!withinLease() || this.sidecar.claimListed(p.id) !== true || this.sidecar.recoveryRelease(p)
-          || (p.operation && !this.sidecar.matchesRecoveryRun(p)))) {
+          || ((p.operation || verifiedKept) && !this.sidecar.matchesRecoveryRun(p)))) {
           if (p.handle) {
             scheduleStop(p, reattached.handle ?? undefined);
           }
@@ -996,7 +1004,8 @@ export class Runner {
         slot.verifiedTicketText = p.verified_ticket_text;
         slot.place = { run_id: p.run_id, seq: p.seq, leg: p.leg, at: p.at, handle: reattached.handle ? p.handle : null,
           ctx: p.ctx, review_ticket_dir: p.review_ticket_dir, kept: p.kept, leg_started_at: p.leg_started_at,
-          operation: p.operation && completion ? { ...p.operation, phase: 'answered', reply: completion } : p.operation,
+          operation: settlement?.operation ?? p.operation, hook_results: settlement?.hooks ?? p.hook_results,
+          exec_result: completion && p.run_id ? { run_id: p.run_id, ...completion } : p.exec_result,
           channel_result: p.channel_result, dispatch_bounds: p.dispatch_bounds };
         this.epoch++;
         this.slots.add(slot);
@@ -1006,7 +1015,7 @@ export class Runner {
         const task = this.track(this.runInSlot(reattached.claim, slot, {
           leg: p.leg!, at: p.at!, runId: p.run_id ?? null, seq: p.seq ?? null, ctx: p.ctx!, handle: reattached.handle, startedAt: p.leg_started_at,
           reviewTicketDir: p.review_ticket_dir,
-          kept: p.kept, lifecycle: reattached.lifecycle, completion,
+          kept: p.kept, lifecycle: reattached.lifecycle, completion, hooks: settlement?.hooks,
         }));
         if (once) this.resumed.push(task);
         continue;

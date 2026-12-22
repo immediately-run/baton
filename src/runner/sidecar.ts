@@ -331,10 +331,12 @@ export class Sidecar {
   }
   matchesRecoveryRun(p: PersistedClaim): boolean {
     const c = this.answerClaims?.get(p.id);
+    const kept = p.kept;
+    const run = kept ? { id: kept.runId, seq: kept.seq, leg: kept.leg } : { id: p.run_id, seq: p.seq, leg: p.leg };
     return !!c && c.nonce === p.nonce && c.ticket_id === p.ticket_id && c.request_id === p.request_id
-      && c.run_id === p.run_id && c.seq === p.seq && c.leg === p.leg
+      && c.run_id === run.id && c.seq === run.seq && c.leg === run.leg
       && (c.deadline_at == null || this.o.now() < c.deadline_at)
-      && (typeof p.ctx?.deadline_at !== 'number' || this.o.now() < p.ctx.deadline_at);
+      && (kept != null || typeof p.ctx?.deadline_at !== 'number' || this.o.now() < p.ctx.deadline_at);
   }
   recoveryRelease(claim: { id: number; ticket_id?: string }): string | undefined {
     const message = this.recoveryReleases.get(claim.id);

@@ -60,6 +60,7 @@ export interface Resume {
   kept?: PersistedClaim['kept'];
   lifecycle?: SessionLifecycle;
   completion?: { result: unknown };
+  hooks?: PersistedClaim['hook_results'];
 }
 
 /** The leg call in flight: its executor call, through which an abort line or a kill reaches it. */
@@ -355,7 +356,8 @@ export class ClaimRun {
   /** The release messages routed to this claim, acknowledged when it ends. */
   private readonly toAck: number[] = [];
   /** R-BTN-72 (B-188): the running leg's place, persisted for a restart's reattach. */
-  place: Pick<PersistedClaim, 'run_id' | 'seq' | 'leg' | 'leg_started_at' | 'at' | 'handle' | 'ctx' | 'review_ticket_dir' | 'kept' | 'operation' | 'channel_result' | 'dispatch_bounds'> = {};
+  place: Pick<PersistedClaim, 'run_id' | 'seq' | 'leg' | 'leg_started_at' | 'at' | 'handle' | 'ctx' | 'review_ticket_dir' | 'kept' | 'operation' | 'channel_result' | 'exec_result' | 'hook_results' | 'dispatch_bounds'> = {};
+  private recoveredHooks?: PersistedClaim['hook_results'];
   claimAnswer?: ClaimAnswer;
   /** Kept separately from the running leg's context, which may omit the ticket file. */
   verifiedTicketText?: string;
@@ -398,9 +400,9 @@ export class ClaimRun {
     return operation;
   }
 
-  private answerOperation(operation: RecoveryOperation | undefined, reply?: unknown): void {
+  private answerOperation(operation: RecoveryOperation | undefined, reply?: unknown, next?: Partial<ClaimRun['place']>): void {
     if (!operation || this.place.operation?.id !== operation.id) return;
-    this.place = { ...this.place, operation: { ...operation, phase: 'answered', reply } };
+    this.place = { ...this.place, ...next, operation: { ...operation, phase: 'answered', reply } };
     this.host.savePlace(this);
   }
 
@@ -587,6 +589,12 @@ export class ClaimRun {
     }
     const handle = await this.startSession('leg', { session_id: `leg-${randomBytes(6).toString('hex')}`, ...(run ? { run_id: run } : {}), ...(typeof ctx.leg === 'string' ? { leg: ctx.leg } : {}), paths, env: this.baseEnv() }, observed?.lifecycle);
     this.session = { handle, checkout: this.checkout, observed };
+    // A hook can allocate a new session after the run's channel ending retired the old one.
+    // Keep the run's saved result and bind the next hook receipt to this replacement handle.
+    const operation = this.place.operation;
+    if (operation?.kind === 'start' && operation.session_id === handle.session_id) {
+      this.answerOperation(operation, undefined, { handle: this.handleData(handle) });
+    }
     if (this.claimLost()) {
       await this.stopSession('lease-lost');
       return null;
@@ -962,10 +970,11 @@ export class ClaimRun {
 
   async runClaim(claim: ClaimAnswer, reattached?: Resume): Promise<ClaimOutcome> {
     // Take ownership before preparation so even a failed course load stops a reattached handle.
+    this.reviewTicketDir = reattached?.reviewTicketDir;
+    this.recoveredHooks = reattached?.hooks;
     if (reattached?.handle) {
       this.session = { handle: reattached.handle, checkout: this.checkout,
         ...(reattached.lifecycle ? { observed: { lifecycle: reattached.lifecycle, brief: {} } } : {}) };
-      this.reviewTicketDir = reattached.reviewTicketDir;
     }
     let prepared: PreparedClaim | ClaimOutcome | undefined;
     try {
@@ -1174,11 +1183,13 @@ export class ClaimRun {
       const g = reattached.ctx.snapshot as { path?: { leg: string; reached: string }[]; next?: NextLegs } | undefined;
       if (Array.isArray(g?.path)) gitPath = g.path;
       if (kept) {
-        gitPath = [...gitPath, { leg: reattached.leg, reached: kept.at }];
+        gitPath = [...gitPath, { leg: reattached.leg, reached: kept.at, ...(kept.evidence ? { evidence: kept.evidence } : {}) }];
         nextLegs = kept.next;
         runId = kept.runId;
         run = kept.run;
         resolvedInputs = kept.inputs ?? [];
+        this.advanceSentAt = kept.advance_at;
+        advice = kept.advice ?? advice;
       } else if (Array.isArray(g?.next)) nextLegs = g.next;
     } else {
       const firstAnswer = await this.advance(claimId, { leg: legName, ...this.runInputsReport(prepared.read) }, at);
@@ -1218,7 +1229,9 @@ export class ClaimRun {
     const kept = this.place.kept;
     const lifecycle = session?.observed?.lifecycle;
     const fenced = () => this.claimLost() || this.host.isStopping() || leaseLostFrom(this.state.get(), this.o.now());
-    const interrupted = () => fenced() || lifecycle?.loss != null || this.host.isDraining() || this.abortSignal() != null;
+    const duration = course.graph.legs.get(legName)?.maxDuration;
+    const timedOut = () => kept?.advance_at != null && duration != null && this.o.now() >= kept.advance_at + duration * 1000;
+    const interrupted = () => fenced() || timedOut() || lifecycle?.loss != null || this.host.isDraining() || this.abortSignal() != null;
     // §6.13: a leg the latest snapshot shows waiting suspends — unless its wait is one of the
     // course's short_waits, when the claim is kept and the station is re-read each beat for
     // up to 30 minutes (R-BTN-40). A signal that landed in the wait ends the claim as the
@@ -1237,6 +1250,7 @@ export class ClaimRun {
     };
     if (fenced()) return await end('released:lease-lost', null);
     if (lifecycle?.loss) return await lostSession();
+    if (timedOut()) return await end('released:leg-timeout', null);
     const reason = this.abortSignal()?.reason ?? (this.host.isDraining() ? 'released:requested'
       : !cleared || this.abortSignal() ? `suspended:${at}` : null);
     if (reason) {
@@ -1545,7 +1559,8 @@ export class ClaimRun {
     this.auditLeg();
     // R-BTN-113 (B-4): the advance that finishes the leg carries its session link beside the
     // beats — the last word for the finished run, as the end's is for a claim's last one.
-    const answer = await this.advance(claimId, { reached: verdict.reached, leg: verdict.leg, bars: verdict.bars, ...(verdict.outputs ? { outputs: verdict.outputs } : {}), ...(closed ? { evidence: closed } : {}), ...(this.legSessionUrl != null ? { session_url: this.legSessionUrl } : {}), ...(this.pendingScope ? { scope_exceeded: { actions: this.pendingScope, dropped: this.scopeOverflow } } : {}), ...this.runInputsReport(prepared.read) }, verdict.reached);
+    const keepSession = Boolean(this.session && script);
+    const answer = await this.advance(claimId, { reached: verdict.reached, leg: verdict.leg, bars: verdict.bars, ...(verdict.outputs ? { outputs: verdict.outputs } : {}), ...(closed ? { evidence: closed } : {}), ...(this.legSessionUrl != null ? { session_url: this.legSessionUrl } : {}), ...(this.pendingScope ? { scope_exceeded: { actions: this.pendingScope, dropped: this.scopeOverflow } } : {}), ...this.runInputsReport(prepared.read) }, verdict.reached, keepSession);
     // The parked report is cleared only when the advance DELIVERED it: a refused advance
     // (§6.13, settled below) never reached the core's report handling, and the end that
     // settles the claim carries it instead — the report rides "the advance or end that
@@ -1585,9 +1600,10 @@ export class ClaimRun {
     state.resume = null;
     if (this.session && script) {
       const kept = { script, leg: state.legName, at: state.at, next: state.nextLegs,
-        runId: state.runId, seq: this.legSeq, run: state.run, inputs: state.resolvedInputs, since: this.o.now() };
+        runId: state.runId, seq: this.legSeq, run: state.run, inputs: state.resolvedInputs, since: this.o.now(),
+        ...(this.state.installed && this.o.readExecutorReceipt ? { advance_at: this.advanceSentAt, advice: state.advice, evidence: closed ?? undefined } : {}) };
       if (this.place.handle) {
-        this.place = { ...this.place, kept, operation: undefined, channel_result: undefined };
+        this.place = { ...this.place, kept, operation: undefined, channel_result: undefined, exec_result: undefined, hook_results: undefined };
         this.host.savePlace(this);
       } else {
         this.persistPlace(this.session.handle, legName, ctx, kept);
@@ -1630,7 +1646,7 @@ export class ClaimRun {
    * `entry` refusal (R-BTN-109) ends `released:cannot-finish:contract-output`; a delivered
    * deadline ends `released:leg-timeout` (R-BTN-90); a bounded claim's passed run deadline
    * suspends at the station the claim reached; other refusals suspend. */
-  private async advance(claimId: number, body: { leg?: string; next?: string; reached?: string; bars?: string[]; evidence?: string; outputs?: unknown[]; run_inputs?: { ticket?: { version: string; read_digest: string }; inputs: unknown[] }; head_sha?: string | null; session_url?: string; local_order?: { by: string; ran_at: string } }, fallbackStation: string): Promise<AdvanceAnswer | { settle: Record<string, unknown>; deadline?: true }> {
+  private async advance(claimId: number, body: { leg?: string; next?: string; reached?: string; bars?: string[]; evidence?: string; outputs?: unknown[]; run_inputs?: { ticket?: { version: string; read_digest: string }; inputs: unknown[] }; head_sha?: string | null; session_url?: string; local_order?: { by: string; ran_at: string } }, fallbackStation: string, checkpointKept = false): Promise<AdvanceAnswer | { settle: Record<string, unknown>; deadline?: true }> {
     // R-BTN-202 (B-248): the advance that finishes a leg run under a local order says who gave
     // it — once; a refused advance's settling end carries it instead (`finish`).
     if (this.localOrder && body.reached) {
@@ -1644,7 +1660,9 @@ export class ClaimRun {
       const request = { ...body, ...(until != null ? { start_before: until } : {}) };
       const operation = this.beginOperation('advance', request);
       const answer = await this.o.api.advance(claimId, request);
-      this.answerOperation(operation, answer);
+      // When chaining in a kept session, commit the answer as the successor checkpoint.
+      // A standalone answered advance is not a resumable phase.
+      if (!checkpointKept) this.answerOperation(operation, answer);
       if (body.local_order) this.localOrder = null;
       return answer;
     } catch (e) {
@@ -1881,7 +1899,10 @@ export class ClaimRun {
     }
     const outcome = await this.awaitLeg(leg, handle, channel, running, sink, probeBrief, lifecycle);
     const operation = this.place.operation;
-    if (operation?.kind === 'exec') this.answerOperation(operation, outcome.kind === 'ok' ? boundedResult(outcome.result) : undefined);
+    if (operation?.kind === 'exec') {
+      const saved = outcome.kind === 'ok' ? boundedResult(outcome.result) : undefined;
+      this.answerOperation(operation, saved, saved && operation.run_id ? { exec_result: { run_id: operation.run_id, ...saved } } : undefined);
+    }
     if (lifecycle.loss && !this.claimLost() && !this.abortSignal()) return lifecycleFailure();
     return outcome;
   }
@@ -2005,19 +2026,21 @@ export class ClaimRun {
     return out.ok ? { kind: 'ok', result: out.result } : { kind: 'crashed', error: maskLegOutput(out.error ?? 'the leg script failed', this.legSecrets), errorType: out.errorType };
   }
 
+  private handleData(handle: Handle): Record<string, unknown> | null {
+    try {
+      return JSON.parse(JSON.stringify({ ...handle, posted: undefined })) as Record<string, unknown>;
+    } catch {
+      return null; // a handle that is not data: nothing a restart could reattach with
+    }
+  }
+
   /** R-BTN-72 (B-188): the running leg's place in the state file, for a reattach. */
   private persistPlace(handle: Handle, leg: string, ctx: Record<string, unknown>, kept?: PersistedClaim['kept']): void {
-    let data: Record<string, unknown> | null = null;
-    try {
-      data = JSON.parse(JSON.stringify({ ...handle, posted: undefined })) as Record<string, unknown>;
-    } catch {
-      data = null; // a handle that is not data: nothing a restart could reattach with
-    }
     this.place = {
       dispatch_bounds: this.place.dispatch_bounds,
       run_id: typeof ctx.run_id === 'string' ? ctx.run_id : null, seq: this.legSeq, leg,
       leg_started_at: this.inflight?.legAt,
-      at: String((ctx.claim as { station?: unknown } | undefined)?.station ?? ''), handle: data, ctx,
+      at: String((ctx.claim as { station?: unknown } | undefined)?.station ?? ''), handle: this.handleData(handle), ctx,
       ...(this.reviewTicketDir ? { review_ticket_dir: this.reviewTicketDir } : {}),
       ...(kept ? { kept } : {}),
       ...(this.place.operation?.kind === 'start' && this.place.operation.session_id === handle.session_id
@@ -2230,6 +2253,7 @@ export class ClaimRun {
    * §6.13's default-export shape and the named-export shape both serve. */
   private async callClose(script: string | null, ctx: Record<string, unknown>, result: unknown, reportError?: (type: unknown, error: string) => Promise<boolean>): Promise<CloseResult> {
     if (script == null) return null;
+    if (this.recoveredHooks?.close && this.recoveredHooks.run_id === ctx.run_id) return this.recoveredHooks.close.result;
     for (let attempt = 0; attempt < 3; attempt++) {
       const observed = this.session ? this.session.observed : this.executor.api === 2
         ? { lifecycle: this.observeSession(this.inflight?.ticket ?? this.ticket), brief: {} }
@@ -2248,7 +2272,7 @@ export class ClaimRun {
         }
         const out = wrapperOutcome(exit.stdout);
         if (out == null) throw new Error('the close wrote no outcome');
-        if (this.place.operation?.kind === 'close') this.answerOperation(this.place.operation, out.ok ? boundedResult(out.result) : undefined);
+        this.saveHookResult('close', out);
         if (!out.ok) {
           const error = out.error ?? 'the close failed';
           if (await reportError?.(out.errorType, error)) return undefined;
@@ -2256,6 +2280,7 @@ export class ClaimRun {
         }
         return typeof out.result === 'string' ? out.result : null;
       } catch (e) {
+        if (this.state.failed || (this.place.operation?.kind === 'close' && this.place.operation.phase === 'pending')) throw e;
         if (observed?.lifecycle.failure()) return observed;
         this.o.log(`baton: the leg's close failed (${maskLegOutput(msg(e), this.legSecrets)}), attempt ${attempt + 1} of 3`);
       }
@@ -2267,6 +2292,7 @@ export class ClaimRun {
    * resume record covers the rest. */
   private async callHandoff(script: string | null, ctx: Record<string, unknown>, why?: string, liveRun?: string | null, kept = false): Promise<string | null> {
     if (script == null) return null;
+    if (!kept && this.recoveredHooks?.handoff && this.recoveredHooks.run_id === ctx.run_id) return this.recoveredHooks.handoff.result;
     try {
       // R-BTN-107/R-BTN-133 (B-184): through the executor, in the leg's session, bounded at 2 minutes.
       const session = kept ? this.session : null;
@@ -2281,13 +2307,26 @@ export class ClaimRun {
       if (lifecycle?.loss) return null;
       const out = wrapperOutcome(result.stdout);
       if (out == null) throw new Error('the hand-off wrote no outcome');
-      if (this.place.operation?.kind === 'handoff') this.answerOperation(this.place.operation, out.ok ? boundedResult(out.result) : undefined);
+      this.saveHookResult('handoff', out);
       if (!out.ok) throw new Error(out.error ?? 'the hand-off failed');
       return typeof out.result === 'string' ? out.result : null;
     } catch (e) {
+      if (this.state.failed || (this.place.operation?.kind === 'handoff' && this.place.operation.phase === 'pending')) throw e;
       this.o.log(`baton: the leg's handoff failed (${maskLegOutput(msg(e), this.legSecrets)}) — the resume record covers it (R-BTN-24)`);
       return null;
     }
+  }
+
+  private saveHookResult(kind: 'close' | 'handoff', out: WrapperOutcome): void {
+    const op = this.place.operation;
+    if (op?.kind !== kind) return;
+    if (!out.ok) return this.answerOperation(op);
+    if (!op.run_id) return;
+    const result = typeof out.result === 'string' ? out.result : null;
+    if (!boundedResult(result)) return;
+    const saved = { result };
+    const previous = this.place.hook_results?.run_id === op.run_id ? this.place.hook_results : { run_id: op.run_id };
+    this.answerOperation(op, saved, { hook_results: { ...previous, [kind]: saved } });
   }
 
   /** End the claim, clear the local claim state, and ack what the sidecar delivered. The local

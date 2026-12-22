@@ -65,6 +65,9 @@ export interface PersistedClaim {
   operation?: RecoveryOperation;
   /** Accepted channel ending, committed before the socket acknowledges it. */
   channel_result?: { run_id: string; result: unknown };
+  /** Completed run and settlement hooks, retained while another operation is outstanding. */
+  exec_result?: { run_id: string; result: unknown };
+  hook_results?: { run_id: string; close?: { result: string | null }; handoff?: { result: string | null } };
   /** R-BTN-183: verified source text for a course with reads_only legs, private to the runner. */
   verified_ticket_text?: string;
   /** Runner-owned input directory of an in-flight read-only leg, retained for reattach. */
@@ -88,6 +91,9 @@ export interface PersistedClaim {
     run: number | null;
     inputs: AdvanceAnswer['inputs'];
     since: number;
+    advance_at?: number;
+    advice?: unknown;
+    evidence?: string;
   };
 }
 
