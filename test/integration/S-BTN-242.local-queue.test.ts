@@ -202,7 +202,7 @@ describe('S-BTN-242 a runner\'s local queue', () => {
     expect(await rows(`SELECT COUNT(*) AS n FROM events WHERE detail_json LIKE '%local_order%'`)).toEqual([{ n: 0 }]);
   }, 60_000);
 
-  it('S-BTN-456: a named order waits through an outage even with a legacy allow flag, then runs under a claim', async () => {
+  it('S-BTN-459: a named order waits through an outage even with a legacy allow flag, then runs under a claim', async () => {
     legs();
     await home.post({ 'T-1': placed('filed', [], [['build', 'ready']]) });
     down = true;

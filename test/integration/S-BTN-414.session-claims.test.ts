@@ -57,7 +57,7 @@ beforeEach(async () => {
 });
 
 describe('S-BTN-414 a session claim at the gates', () => {
-  it('S-BTN-456: a session and runner compete for the same assignment', async () => {
+  it('S-BTN-459: a session and runner compete for the same assignment', async () => {
     git.registry = [course(4, 3, { course: { ...roadmapPr, legs: { ...roadmapPr.legs,
       implement: { ...roadmapPr.legs.implement, sessions: 'allow', max_concurrency: 1 } } } })];
     expect((await git.post()).status).toBe(200);

@@ -1,5 +1,7 @@
 import { DROP_PROTECTION_MIGRATION } from '../core/deprecated';
+import { SERVICE_ARRIVAL_MIGRATION } from '../core/attestations';
 import retireRunnerDistrustSql from './0208_retire_runner_distrust.sql';
+import serviceFactArrivals from './0215_service_fact_arrivals.sql';
 import roster from './0212_roster.sql';
 import runnerReceipts from './0213_runner_receipts.sql';
 import courseFlow from './0217_course_flow.sql';
@@ -426,5 +428,6 @@ export const MIGRATIONS: Migration[] = [
   } },
   { id: ROSTER_MIGRATION, sql: roster },
   { id: 213, sql: runnerReceipts },
+  { id: SERVICE_ARRIVAL_MIGRATION, sql: serviceFactArrivals },
   { id: 217, sql: courseFlow },
 ];
