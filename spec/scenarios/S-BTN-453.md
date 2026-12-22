@@ -1,9 +1,19 @@
 ---
-title: "S-BTN-453 drain to the arena's target runner pin"
-description: "An owner-set runner pin drains mismatched runners and identifies pins that did not move after restart."
+title: S-BTN-453 private CLI runner state
+description: A named installation resumes its own private session across launcher restarts and refuses unsafe state before renewing its lease.
 section: "§8"
-order: 60
+order: 453
 ---
-A runner whose course commit differs from the arena target asks for no claim and exits 75 at a boundary with no held claims. The same host slot starting again with the same mismatch raises a condition naming the course pin and still takes no work. A runner that matches the target, or has no target set, can claim. The arena's runners read and dashboard compare the reported pins with the target.
+A stopped CLI runner has a legacy snapshot with a kept wait, private verified text, a saved
+end and withdrawal, a separate cleanup handle and an in-flight spool file. Interrupt import
+at database creation, secret staging, the schema transaction, retiring the legacy view and
+snapshot, and publishing the initialization marker and first view. Reopen twice, including
+with a new launcher timestamp: the runner id, secret, original lease and spool cursor are unchanged.
+The hook view contains none of the private records and still expires on the reader's clock.
+A matching origin restarts the same session; a competing writer, mismatched origin,
+incompatible reader, inconsistent saved lease or claims, and damaged journal refuse the store.
+A normal renewal keeps the old fence visible until commit. If saving an end acknowledgement
+fails, the live slot stops, no heartbeat is sent, and the prior pending end and cleanup remain
+recoverable. Another installation sharing the credential keeps separate state.
 
-**Rules:** R-BTN-66, R-BTN-72, R-BTN-107, R-BTN-119
+**Rules:** R-BTN-14, R-BTN-26, R-BTN-72, R-BTN-144

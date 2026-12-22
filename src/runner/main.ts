@@ -33,6 +33,7 @@ import { runnerHome } from '../defaults/homes';
 import { RUN_TESTS_TIMEOUT_ENV, RUN_TESTS_TIMEOUT_MS, runTestsBound } from '../defaults/ticket-state';
 import { LocalQueue, queueMain, queuePath } from './queue';
 import { fileURLToPath } from 'node:url';
+import { credentialIdentity, installationRoot, openInstallation } from './installation';
 import { capabilityChecks } from './capabilityChecks';
 import { runnerCachePath, serveConcurrency, validConcurrency } from './concurrencySocket.mjs';
 
@@ -45,6 +46,8 @@ export interface RunArgs {
   url: string;
   session: string;
   rolloutSlot?: string;
+  instance?: string;
+  importSession?: boolean;
   repository: string;
   hostname: string;
   /** B-86: `--capabilities`, which narrows. Null when the flag is absent — the runner then
@@ -112,6 +115,8 @@ export function parseRunArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
     else if (a === '--config') out.config = value();
     else if (a === '--url') out.url = value();
     else if (a === '--session') out.session = out.rolloutSlot = value();
+    else if (a === '--instance') out.instance = value();
+    else if (a === '--import-session') out.importSession = true;
     else if (a === '--repository') out.repository = value();
     else if (a === '--hostname') out.hostname = value();
     else if (a === '--course') out.course = value();
@@ -169,6 +174,7 @@ export function parseRunArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
  * Printed before any credential or network work, and the exit is 0. */
 export const RUN_USAGE = [
   'usage: baton runner start (or baton run) [--harness opencode|claude-code] [--home <checkout|home name>] [--url <url>] [--session <id>]',
+  '                      [--instance <name>] [--import-session --session <legacy-id>]',
   '                 [--repository <id>] [--hostname <name>] [--capabilities a,b]',
   '                 [--beat-every-ms <ms>] [--course <id>] [--executor <source>] [--concurrency <k>]',
   '                 [--config FILE] [--test-harness] [--verbose] [--restart-when-behind]',
@@ -750,6 +756,7 @@ export async function runMain(argv: string[], io: RunMainIO = {}): Promise<numbe
     return 0;
   }
   const a = parseRunArgs(argv, process.env, io.harnesses);
+  if (a.importSession && (!a.instance || !argv.includes('--session'))) throw new Error('--import-session requires --instance and an explicit --session');
   // Direct callers have no CLI bootstrap; capture before their first child too.
   const credentials = io.credentials ?? takeRunnerCredentials();
   let startup: Awaited<ReturnType<typeof prepareRunner>> | undefined;
@@ -765,14 +772,17 @@ export async function runMain(argv: string[], io: RunMainIO = {}): Promise<numbe
     }
   }
   if (!startup) return 1;
-  return workRunner(a, io, startup);
+  try { return await workRunner(a, io, startup); }
+  finally {
+    try { startup.installation?.close(); } finally { startup.release(); }
+  }
 }
 
 async function prepareRunner(argv: string[], a: RunArgs, io: RunMainIO, credentials: NodeJS.ProcessEnv) {
   // B-121: `--home`/`BATON_HOME` may name a home of ~/.config/baton/homes.json rather than a
   // checkout path — a name resolves to its checkout, refused naming the home when the home has
   // none. A path (a value with `/` or naming an existing directory) keeps R-BTN-131's meaning.
-  const home = runnerHome(a.home);
+  const home = a.instance ? realpathSync(runnerHome(a.home)) : runnerHome(a.home);
   const configPath = a.config ?? runnerConfigPath();
   const hostConfig = hostRunnerConfig(configPath, home, withoutRunnerCredentials(io.env ?? process.env), !!a.config);
   const { checks } = hostConfig;
@@ -810,12 +820,13 @@ async function prepareRunner(argv: string[], a: RunArgs, io: RunMainIO, credenti
   const cliFile = io.cliFile ?? fileURLToPath(import.meta.url);
   const cli = readCliPin(cliFile);
   for (const line of cliPinLines(cli)) say(line);
+  let credentialFile = credentials.BATON_KEY_FILE;
   const auth = envAuth(credentials, (material) => {
     const file = join(cacheDir(), 'key');
     const text = `${material.replace(/\r\n/g, '\n').trim()}\n`;
     if (!existsSync(file) || readFileSync(file, 'utf8') !== text) writeFileSync(file, text, { mode: 0o600 });
     chmodSync(file, 0o600);
-    return file;
+    return credentialFile = file;
   });
   const keyFileValues = () => {
     if (!credentials.BATON_KEY_FILE) return [];
@@ -861,13 +872,30 @@ async function prepareRunner(argv: string[], a: RunArgs, io: RunMainIO, credenti
   // One runner per home checkout: its legs run in the working tree (R-BTN-131). Node's default
   // SIGINT/SIGTERM exit skips \`finally\`, so the lock is released on those signals too.
   const release = holdHome(home);
+  let installation: ReturnType<typeof openInstallation> | undefined;
+  try {
+    if (a.instance) {
+      const cache = cacheDir();
+      const session = a.session;
+      const credential = credentialIdentity(credentialFile, credentials.BATON_KEY, credentials.BATON_TOKEN);
+      installation = openInstallation(installationRoot(io.env ?? process.env), a.instance,
+        { origin: new URL(a.url).origin, credential, hostname: a.hostname, home },
+        { session, cache, legacyPath: a.importSession ? join(cache, `${session}.json`) : null });
+      a.session = installation.session;
+      say(`baton: installation ${a.instance} uses session ${a.session}`);
+    }
+  } catch (e) {
+    installation?.close();
+    release();
+    throw e;
+  }
   return { home, checks, executorSource, log, say, agentCommand, adapter, runtimeAdapter, paths,
-    cliFile, cli, auth, keyFileValues, startupSecrets, pin, readCourses, courses, maskEnv, release };
+    cliFile, cli, auth, keyFileValues, startupSecrets, pin, readCourses, courses, maskEnv, release, installation };
 }
 
 async function workRunner(a: RunArgs, io: RunMainIO, startup: NonNullable<Awaited<ReturnType<typeof prepareRunner>>>): Promise<number> {
   const { home, checks, executorSource, log, say, agentCommand, adapter, runtimeAdapter, paths,
-    cliFile, cli, auth, keyFileValues, startupSecrets, pin, readCourses, courses, maskEnv, release } = startup;
+    cliFile, cli, auth, keyFileValues, startupSecrets, pin, readCourses, courses, maskEnv, installation } = startup;
   let runner: Runner | null = null;
   let draining = false;
   let exitCode = 0;
@@ -903,7 +931,7 @@ async function workRunner(a: RunArgs, io: RunMainIO, startup: NonNullable<Awaite
       // waited on for at most another HARD_STOP_MS.
       hardStop = setTimeout(() => {
         syncLogStamped(a.verbose, `baton: ${signal} — the leg did not stop; its call is killed, its session stopped, and this process exits`);
-        const leave = () => { release(); process.exit(exitCode); };
+        const leave = () => { startup.release(); process.exit(exitCode); };
         setTimeout(leave, HARD_STOP_MS);
         void runner!.hardStop().finally(leave);
       }, HARD_STOP_MS);
@@ -913,12 +941,9 @@ async function workRunner(a: RunArgs, io: RunMainIO, startup: NonNullable<Awaite
     // A second immediate signal: leave now, the leg's group with us.
     syncLogStamped(a.verbose, `baton: ${stopLine(runner, signal)}`);
     runner?.killInflight();
-    release();
+    startup.release();
     process.exit(codeOf(signal));
   };
-  process.on('SIGINT', onSignal);
-  process.on('SIGTERM', onSignal);
-  process.on('SIGHUP', onSignal);
   // B-103: the transport the runner's API calls go through. Production builds each call's
   // `fetch` (the Worker, or the local host); a test hands one in and sees the bodies the
   // heartbeat path composed without a Baton behind it.
@@ -927,9 +952,9 @@ async function workRunner(a: RunArgs, io: RunMainIO, startup: NonNullable<Awaite
   // whose digest does not match, or a source not built, refuses to start.
   const executor = await loadExecutor(executorSource, { log: say, wrapper: LEG_WRAPPER, node: process.execPath });
   if (executorSource !== 'builtin') say(`baton: executor ${executor.source}${executor.digest ? ` sha256:${executor.digest}` : ''}${executor.provides.length ? `, provides ${executor.provides.join(', ')}` : ''}`);
-  // Auto-named sessions change on every launch; the receipt belongs to the host's rollout slot.
+  // Named installations keep their own receipts; unnamed runners retain their legacy slot.
   const slot = createHash('sha256').update(JSON.stringify([new URL(a.url).origin, home,
-    a.repository, a.hostname, a.course ?? null, a.rolloutSlot ?? null])).digest('hex');
+    a.repository, a.hostname, a.course ?? null, a.instance ? ['instance', a.instance] : a.rolloutSlot ?? null])).digest('hex');
   const receipt = join(cacheDir(), `pin-rollout-${slot}`);
   const restarted = existsSync(receipt) ? readFileSync(receipt, 'utf8') : null;
   runner = new Runner({
@@ -982,7 +1007,8 @@ async function workRunner(a: RunArgs, io: RunMainIO, startup: NonNullable<Awaite
     // of them must declare by its own version (rule 9 per course).
     inferenceNeeds: (served) => [...new Set(served.flatMap((c) => inferenceNeeds(home, pin?.sha ?? readHead(home), c.course)))],
     legNeeds: (served) => served.flatMap((c) => legNeeds(home, pin?.sha ?? readHead(home), c.course)),
-    stateFile: join(cacheDir(), `${a.session}.json`),
+    stateFile: installation?.file.path ?? join(cacheDir(), `${a.session}.json`),
+    installationState: installation?.file,
     // R-BTN-202 (B-248): the home's local work queue, shared with `baton queue` and its other runners.
     queue: new LocalQueue(queuePath(cacheDir(), home)),
     beatEvery: a.beatEvery, log, verbose: a.verbose, // the Runner stamps its own lines under verbose
@@ -994,8 +1020,12 @@ async function workRunner(a: RunArgs, io: RunMainIO, startup: NonNullable<Awaite
     ...(a.concurrency !== 1 ? { concurrency: a.concurrency } : {}),
     ...(a.bounds ? { bounds: a.bounds } : {}),
   });
-  const control = await serveConcurrency(runnerCachePath(), a.session, (n) => runner!.localConcurrency(n), say);
+  process.on('SIGINT', onSignal);
+  process.on('SIGTERM', onSignal);
+  process.on('SIGHUP', onSignal);
+  let control: Awaited<ReturnType<typeof serveConcurrency>> = null;
   try {
+    control = await serveConcurrency(runnerCachePath(), a.session, (n) => runner!.localConcurrency(n), say);
     const result = await runner.work();
     if (!exitCode) exitCode = result;
   } finally {
@@ -1019,7 +1049,6 @@ async function workRunner(a: RunArgs, io: RunMainIO, startup: NonNullable<Awaite
     if (exitHookFn != null) process.removeListener('exit', exitHookFn);
     exitHookFn = exitHook(runner, (l) => syncLogStamped(a.verbose, l));
     process.on('exit', exitHookFn);
-    release();
   }
   // B-109: an immediate stop ends the loop through the safe point; the signal's code returns.
   return exitCode;
