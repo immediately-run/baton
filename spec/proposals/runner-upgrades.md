@@ -3,7 +3,7 @@ title: "Proposal: replace a CLI runner while its legs keep running"
 description: "A private SQLite store, a fenced transfer of supervision and recovery of the original executor calls."
 ---
 
-**Status:** proposed — [B-651](../../tickets/B-651.mdx), [B-652](../../tickets/B-652.mdx), [B-653](../../tickets/B-653.mdx)
+**Status:** proposed — [B-651](../../tickets/B-651.mdx), [B-653](../../tickets/B-653.mdx)
 
 The Fieldhouse E2B adapter and its integration drill belong to FLDH-144.
 
@@ -46,29 +46,9 @@ after the bytes are durable.
 
 ## Executor contract (§8.3, R-BTN-107)
 
-Live replacement requires an explicit executor capability with a supported handle format.
-The existing optional `reattach` alone makes no promise about an outstanding `exec`.
-The executor must be able to:
-
-1. Locate a session and its exact call by stable ids after a lost allocation or dispatch
-   reply. Preserve the command, input acceptance, output cursors, exit status, result,
-   questions and replies independently of a runner process.
-2. Transfer control to one generation. Reject stale commands, acknowledgements, renewals
-   and stops. A repeated attachment observes the same running call or retained completion.
-   Resume API 2 loss observation without emitting a second ready event.
-3. Keep the leg channel address usable through replacement, or buffer messages for
-   authenticated reconnection. Deduplicate deliveries by session, call and sequence.
-   Retain completion until the runner durably accepts it. Preserve kept sessions and
-   cleanup-only handles as distinct states.
-4. Enforce §9.2 and R-BTN-145 while the process is absent. A host service independent
-   of the replaceable process holds the stop timer and any non-transferable locks.
-   Arm it before dispatch. The execution environment must expire its own authorization
-   if the guard disappears or becomes unreachable. Bound this by the earliest applicable
-   fence, leg and stop deadline. A replacement cannot extend those deadlines.
-   Reaping uses session ownership and expiry. A vanished process id alone proves neither.
-
-The executor supplies the mechanism. Baton needs no sandbox provider credentials. An
-executor unable to satisfy any of these conditions declines live replacement.
+The contract and disposable tests are in [§8.3](../BATON_SPEC/08-runners.md#sec-8-3)
+and [§9.2](../BATON_SPEC/09-claims.md#sec-9-2). This proposal covers wiring those pieces
+into the runner; the deployment supplies the executor adapter.
 
 ## Replacement (§8.3, R-BTN-72)
 
@@ -106,6 +86,45 @@ grant change or automatic rollout is implied. SIGTERM, `wind-down` and
    Never bypass the changed-course check by substituting the target's graph.
    Report old and new versions,
    outcome and counts without exposing handles or secrets.
+
+### Operator procedure for the opt-in launcher
+
+Drain the old installation first. Complete any legacy session import using the
+ordinary runner and stop it cleanly. The supervisor needs a named installation
+and a host account isolated from leg code. Do not use shared-user local legs,
+machine locks or an API 1-only executor. Keep the supervisor alive during
+upgrades. A supervisor restart still requires a drain.
+
+Stage immutable CLI directories, with their runtime dependencies, and a pinned
+executor exporting `createCustodian`. Keep them outside the home checkout. Do
+not let a leg write any part of the module search path. In the installation's
+private directory (`$XDG_STATE_HOME/baton/runners/NAME`, defaulting to
+`~/.local/state/baton/runners/NAME`), the operator installs `approvals.json`
+as an owner-only regular file (0600). Its `initial` field is an absolute CLI
+path. Its `builds` array contains one entry per approved CLI:
+
+- `target` is the canonical absolute path to the packaged `baton.mjs`; `sha256`
+  is the file digest. `tree` is the digest of its containing directory using
+  the pinned executor listing algorithm (`bundleDigest`). No symlinks.
+- Set `cli: true`, `protocol: 1`, `schema: 2`, `format: 1`. Use the same
+  `executor` value (`pinned:/absolute/directory@sha256:DIGEST`) for each entry.
+- `argv` is an array of runner arguments including explicit `--home`, `--session`,
+  `--url`, `--hostname`, `--repository` and `--course-commit` with their values.
+  Supply credentials through the normal host environment. `retained` lists the
+  full approved course commit ids, including those still in use.
+
+For Fieldhouse, place the SDK and executor settings in the same private
+`E2B_LEG_SECRETS` file for both processes. Use an absolute host path outside
+the checkout. Avoid service-only overrides: the controller loads that file
+for probes and source sessions and receives no other provider environment.
+
+Run `baton runner supervise --instance NAME` under the service manager. It reads
+approvals at startup. From the same account, run `baton runner upgrade --instance
+NAME --target /absolute/path/to/baton.mjs`. `activated N` means the replacement
+passed recovery and admission for N slots. `rolled-back N` exits nonzero and
+means the previous build recovered the current records. On refusal, inspect
+the runner and its lease before retrying. Never delete the database, sockets
+or locks to force activation. SIGTERM requests the normal drain.
 
 ## Failure and migration (§9.2, R-BTN-6, R-BTN-26)
 
