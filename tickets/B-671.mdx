@@ -1,0 +1,64 @@
+---
+id: B-671
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-671 — Explain circular waits and validate recovery against the actual gates
+depends_on: [B-670]
+order: 1083
+project: scheduler-correctness
+repos: [baton]
+description: Show authorized operators the cause and safe repair of a wait, and recognize a correctly synchronized dependency when answering depend.
+---
+
+**Depends on:** B-670.
+
+**Spec:** [§6.2 blocks](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2), [§7.3 conditions](../spec/BATON_SPEC/07-conditions.md#sec-7-3), [§14 API](../spec/BATON_SPEC/14-api.md#sec-14). [Project boundaries](projects/scheduler-correctness.mdx) and [incident and reproductions](../docs/review/2026-12-21-ticket-cycles.mdx).
+
+### Why
+
+The original parent displayed zero waits while blocked. In a separate reproduction the owner’s `depend` answer refused an already enforced declaration because the restart read the superseded field.
+
+### What to build
+
+1. Extend existing prerequisite and condition explanations with cycle kind, a permitted directed path, required facts, scope and the field or course causing each step. Distinguish members from affected dependents, permanent unmet facts and owner-resolvable stalls. Preserve the bounded priority counts and mark omissions.
+2. Use the existing CLI and ticket-detail explanation surfaces to show that evidence and the available repair. Reuse existing permissions and confirmations. Keep B-544’s general inbox contract and the dashboard redesign outside scope. Include a safe diagnostic for an offline checker with partial knowledge.
+3. Validate the `depend` restart against the effective declaration for the right target, scope and predicate, including translated start-leg dependencies. Check proposed repairs for a new circular wait. Preserve `go-on`, `park`, closure and audit semantics. Never automatically resolve a choice or suggest an unauthorized bypass.
+
+### Trust
+
+Apply access controls per hop and at action time. Redact invisible targets and avoid leaking their identity or count via errors or event payloads. Treat all labels as text. Only an authorized answer can change an owner decision.
+
+### Invariants
+
+R-BTN-163 and R-BTN-370: keep condition identity, history and urgency semantics. A declaration on the wrong leg or for the wrong predicate cannot stand in for the required wait.
+
+**Not needed:** B-57 — Use the existing dependency condition and prerequisite read; other listings can migrate separately.
+
+**Not needed:** B-195 — The existing authorized restart and ticket reads suffice. No new session answer route is required.
+
+**Not needed:** B-352 — A cycle explanation neither selects a leg nor changes the selection conditions.
+
+**Not needed:** B-524 — Dependency suspensions already have their own restart path, independent of posted owner decisions.
+
+**Not needed:** B-543 — Preserve the existing urgency calculation. The witness comes from B-669 even when the bounded wait list is empty.
+
+**Not needed:** B-564 — Validate the recorded dependency condition independently of the protocol that opened it.
+
+**Not needed:** B-487 — Explanations use the existing read surfaces and need no outbound notifications.
+
+### Tests
+
+S-BTN-394, S-BTN-82 and S-BTN-241. Drive `depend` with the actual sync serialization. Cover revoked consent, a hidden hop, repeated events, the capable reader, a restricted reader and a stale action.
+
+### Exit criteria
+
+- [ ] An operator can identify the exact two conflicting declarations in the original incident and distinguish the downstream tickets. Unauthorized readers see no protected facts.
+- [ ] The correct translated dependency satisfies the restart check. Missing, stale, wrong-scope and cycle-creating repairs fail without releasing other gates. An authorized escape remains usable.
+- [ ] CLI, API and ticket-detail fixtures agree, the explanation clears after repair, and npm test passes.
+
+## Status
+
+_filed 2026-12-21._

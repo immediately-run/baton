@@ -12,6 +12,7 @@ export const CLI_ENTRIES = {
     { entry: 'src/runner/main.ts', exports: ['runMain', 'queueCommand'] },
     { entry: 'src/runner/doctor.ts', exports: ['doctorMain'] },
     { entry: 'src/runner/replay.ts', exports: ['replayMain'] },
+    { entry: 'src/runner/installation.ts', exports: ['readRunnerSecret'] },
   ],
 };
 
