@@ -157,6 +157,8 @@ function parseState(text: string, secret?: string): RunnerState {
   const parsed: unknown = JSON.parse(text);
   if (!object(parsed)) return fail('invalid snapshot');
   const s = { ...parsed, secret: secret ?? parsed.secret };
+  if (parsed.controller !== undefined && (!object(parsed.controller) || !id(parsed.controller.generation)
+    || typeof parsed.controller.target !== 'string' || !isAbsolute(parsed.controller.target))) return fail('invalid controller generation');
   if (typeof s.secret !== 'string' || !SECRET.test(s.secret)
     || !(parsed.runner_id === null || id(parsed.runner_id)) || !(parsed.incarnation == null || id(parsed.incarnation))
     || !(parsed.last_ok === null || id(parsed.last_ok)) || !(parsed.lease_timeout_s === null || id(parsed.lease_timeout_s))

@@ -1,4 +1,6 @@
 import { runnerProtocolCapabilities } from '../../src/shared/protocol.mjs';
+import { createHash } from 'node:crypto';
+import { processLauncher, supervisor, upgradeCommand } from '../../src/runner/upgrade.mjs';
 // runner-main.test.ts — `baton run`'s pure half (BATON_SPEC §6.13; R3-1245): the flag parser,
 // the course declarations a heartbeat needs (rule 9), the credential the environment names and
 // the runner secret's shape. Node only: it writes temp checkouts and runs ssh-keygen.
@@ -36,6 +38,60 @@ import type { PersistedClaim } from '../../src/runner/state';
 import { HARD_STOP_MS } from '../../src/runner/lifecycle';
 
 describe('S-BTN-453 private CLI runner state', () => {
+  it('B-653: launches verified processes through the CLI and rolls back against current SQLite state', async () => {
+    const { dir, binding, select } = fixture();
+    const root = join(dir, 'baton', 'runners');
+    const installation = openInstallation(root, 'test', binding, select);
+    const old = join(dir, 'old.mjs');
+    const target = join(dir, 'target.mjs');
+    const broken = join(dir, 'broken.mjs');
+    const source = `process.on('message', ({kind, generation, recovery}) => {
+      if (kind === 'recover') process.send({kind:'ready',generation,slots: recovery,authenticated:true,declared:true});
+    });`;
+    writeFileSync(old, source, { mode: 0o600 });
+    writeFileSync(target, `${source}\n// next`, { mode: 0o600 });
+    writeFileSync(broken, 'process.exit(1);', { mode: 0o600 });
+    const approvals = new Map([old, target, broken].map((path) => [path, {
+      sha256: createHash('sha256').update(readFileSync(path)).digest('hex'),
+      protocol: 1, schema: 2, format: 1, retained: ['original'],
+    }]));
+    const slots = ['running', 'running', 'kept', 'ending'].map((phase, id) =>
+      ({ id, phase, pin: 'original', locked: true, recoverable: true }));
+    const generations: number[] = [];
+    let stopping = false;
+    const host = processLauncher(installation.file, {
+      startBudgetMs: 3000, stopping: () => stopping,
+      pause: () => ({ target: installation.file.get().controller?.target ?? old, schema: 2,
+        protocol: 1, fenceAt: Date.now() + 60000, slots }),
+      preflight() {}, resume() {},
+      transfer(generation: number) {
+        generations.push(generation);
+        if (generation === 2) installation.file.set({ last_ok: 100000, lease_timeout_s: 900 });
+        return slots.map((s) => s.id);
+      },
+      admit() {},
+    });
+    const server = supervisor(join(root, 'test'), approvals, host);
+    const env = { ...process.env, XDG_STATE_HOME: dir };
+    const args = (path: string) => ['--instance', 'test', '--target', path];
+    try {
+      await server.listen();
+      const { stdout } = await promisify(execFile)(process.execPath, ['cli/baton.mjs', 'runner', 'upgrade', ...args(target)], { env });
+      expect(stdout).toContain('activated 4');
+      expect(await upgradeCommand(args(broken), env)).toBe('rolled-back 4');
+      expect(installation.file.get()).toMatchObject({ controller: { generation: 3, target }, last_ok: 100000 });
+      writeFileSync(old, 'throw Error()');
+      await expect(upgradeCommand(args(old), env)).rejects.toThrow('refused');
+      stopping = true;
+      await expect(upgradeCommand(args(target), env)).rejects.toThrow('refused');
+      expect(generations).toEqual([1, 2, 3]);
+    } finally {
+      await host.retire();
+      await server.close();
+      installation.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
   function fixture() {
     const dir = mkdtempSync(join(tmpdir(), 'baton-453-'));
     const root = join(dir, 'runners');

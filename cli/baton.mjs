@@ -1741,6 +1741,12 @@ Example: baton report soak docs --max-idle-share 10 --json
     const { homeMain } = (await import('../scripts/baton-cli.mjs')).default;
     return homeMain(argv.slice(1));
   }
+  if (argv[0] === 'runner' && argv[1] === 'upgrade') {
+    const { upgradeCommand } = await import('../src/runner/upgrade.mjs');
+    const outcome = await upgradeCommand(argv.slice(2));
+    console.log(`baton: ${outcome}`);
+    return outcome.startsWith('activated ') ? 0 : 1;
+  }
   if (argv[0] === 'run' || (argv[0] === 'runner' && argv[1] === 'start')) {
     // §6.13: the runner is TypeScript under src/runner; bundle it (a checkout runs the CLI with
     // its devDependencies), then run it in this process's stead.
