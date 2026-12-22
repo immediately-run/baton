@@ -206,7 +206,7 @@ describe('the Conditions list (B-219 item 1)', () => {
     expect(within(section).queryByText('1 open retry decisions')).toBeNull();
   });
 
-  it('S-BTN-453: ranks urgency then impact and age, without adding overlapping waits or merging issues on one ticket', async () => {
+  it('S-BTN-455: ranks urgency then impact and age, without adding overlapping waits or merging issues on one ticket', async () => {
     const shared = { count: 61, ids: ['docs:W'] };
     renderList(needs({ conditions: [
       condition(8, { type: 'baton.retries', waiting: shared, allowed: ['ticket.resolve'] }),
@@ -237,7 +237,7 @@ describe('the Conditions list (B-219 item 1)', () => {
     expect(rowsOf()[0].textContent).toContain('P — a fixture');
   });
 
-  it('S-BTN-453: retains disclosures, focus and a pending batch form on refresh, but never submits it from a filtered view', async () => {
+  it('S-BTN-455: retains disclosures, focus and a pending batch form on refresh, but never submits it from a filtered view', async () => {
     const decisions = [{ ticket_id: 'docs:A', station: 'filed', opened_at: NOW }];
     const first = condition(1, { type: 'baton.retries', allowed: ['ticket.resolve'] });
     const second = condition(2, { type: 'baton.retries', allowed: ['ticket.resolve'] });
@@ -289,7 +289,7 @@ describe('the Conditions list (B-219 item 1)', () => {
     expect(calls.filter((c) => c.method === 'POST')).toHaveLength(2);
   });
 
-  it('S-BTN-453: does not offer a restart or batch when the session registry lacks the actions', async () => {
+  it('S-BTN-455: does not offer a restart or batch when the session registry lacks the actions', async () => {
     renderList(needs({ conditions: [condition(1, { allowed: ['ticket.resolve'] })],
       retry_decisions: [{ ticket_id: 'docs:A', station: null, opened_at: NOW }] }), {}, []);
     await screen.findByRole('heading', { name: 'Needs you' });

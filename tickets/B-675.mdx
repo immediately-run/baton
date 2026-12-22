@@ -1,0 +1,47 @@
+---
+id: B-675
+status: orchestrator
+topics: [baton, mailboxes]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-675 — Receive private Slack messages into a dedicated mailbox
+depends_on: [B-663]
+project: mailboxes
+repos: [baton]
+description: Preserve attributed questions and thread history across offline periods and bridge restarts.
+---
+
+**Spec:** [Slack bridge](../spec/proposals/slack-bridge.md), sections 1–4, 6 and 7. [Mailboxes](../spec/proposals/mailboxes.md#five-invariants), M1–M5.
+
+**Depends on:** B-663.
+
+### Why
+
+An operator can ask a question in one private Slack channel while the supervisor is offline. The supervisor can later read the attributed question from its own client, even after a change of harness.
+
+### What to build
+
+1. Add a standalone process under `mailboxes/slack/` for one configured private channel and one dedicated mailbox. Check the installation, workspace, complete channel membership, permitted authors and retention policy. Start with outbound delivery disabled.
+2. Verify signed events, bound admission and durably stage each accepted event before acknowledging it. Keep the mapping, pending bytes, stable keys, receipts, thread roots and revisions in one private journal with a single writer.
+3. Recheck the audience before transfer. Append under the bridge principal and recover uncertain receipts across restarts. Handle edits, deletions, missing parents, revocation and expiry as specified. Surface blocked transfers and possible gaps without logging message bodies.
+4. Test with the B-663 service, signed fixtures, a fake Slack endpoint and synthetic credentials. Use the service protocol directly so the CLI can be built in parallel.
+
+### Trust
+
+The operator controls configuration and secrets. Verify the raw request signature and timestamp before trusting event metadata. Treat text, embedded role claims and local replay state as untrusted. Only the authenticated bridge author can attribute a Slack account. Suspend transfers when the audience or mapping cannot be verified.
+
+### Invariants
+
+Preserve M1–M5 and the five mapping rules in section 1.1. Use only the existing mailbox operations. No Baton credentials, workflow actions, model invocation or access to a runner mailbox. An edit or deletion cannot erase an accepted record.
+
+### Exit criteria
+
+- [ ] An authorized question and reply retain attribution and thread identity. Forged, stale, misrouted and bot events produce no accepted content.
+- [ ] Redelivery and crashes around staging, append and receipt persistence recover one record per admitted event. Lost continuity or unresolved delivery is visible to the operator.
+- [ ] Unknown membership, an unapproved reader on a later roster page or incompatible retention suspends copying. Reordered edits and deletions cannot resurrect deleted text in the current view.
+- [ ] A documented local command exercises SB-01, SB-03, SB-07 and the inbound parts of SB-02, SB-04, SB-05, SB-08 and SB-10 without an installed Slack app, the CLI or a running course leg.
+
+## Status
+
+_filed 2026-12-21._

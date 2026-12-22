@@ -1,19 +1,19 @@
 ---
-title: "S-BTN-453 Conditions inbox keeps decisions in view"
-description: "Triage open entries by severity, waiting impact and session action availability without changing resolution scope."
-section: "§11"
-order: 4530
+title: S-BTN-453 private CLI runner state
+description: A named installation resumes its own private session across launcher restarts and refuses unsafe state before renewing its lease.
+section: "§8"
+order: 453
 ---
-A session opens Conditions with an urgent alert, repeated conditions, a person-leg question,
-and a kind it has not seen before. The urgent alert leads; at equal severity the largest
-waiting count leads, then the oldest entry, with a stable id breaking ties. Two conditions
-on one ticket count as two entries even when they list the same waiting tickets. A group's
-largest wait is not the sum of those waits. Unavailable controls, informational notices and
-unknown authority are distinguished without hiding any open entry. The operator expands a
-group and its details, reads a choice's effect, and can apply it only
-where the registry and target read both offer it. A refresh that changes the group's position
-keeps its disclosures, focus and a pending retry form. Inbox filters are shareable and update
-the entry count. In a filtered inbox the repository-wide batch cannot submit; without filters
-it still previews, confirms and reports results with its own scope controls.
+A stopped CLI runner has a legacy snapshot with a kept wait, private verified text, a saved
+end and withdrawal, a separate cleanup handle and an in-flight spool file. Interrupt import
+at database creation, secret staging, the schema transaction, retiring the legacy view and
+snapshot, and publishing the initialization marker and first view. Reopen twice, including
+with a new launcher timestamp: the runner id, secret, original lease and spool cursor are unchanged.
+The hook view contains none of the private records and still expires on the reader's clock.
+A matching origin restarts the same session; a competing writer, mismatched origin,
+incompatible reader, inconsistent saved lease or claims, and damaged journal refuse the store.
+A normal renewal keeps the old fence visible until commit. If saving an end acknowledgement
+fails, the live slot stops, no heartbeat is sent, and the prior pending end and cleanup remain
+recoverable. Another installation sharing the credential keeps separate state.
 
-**Rules:** R-BTN-163, R-BTN-155
+**Rules:** R-BTN-14, R-BTN-26, R-BTN-72, R-BTN-144

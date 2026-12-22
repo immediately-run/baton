@@ -1,0 +1,54 @@
+---
+id: B-668
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-668 — Distinguish mandatory waits from alternative ways to make progress
+depends_on: [B-665, B-667]
+order: 1083
+project: scheduler-correctness
+repos: [baton]
+description: Classify automatic stalls, owner escapes, outside uncertainty and satisfiable alternatives without weakening existing gates.
+---
+
+**Depends on:** B-665, B-667.
+
+**Spec:** [§6.1 prerequisites](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1), [§6.6 gates](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6), [§7.6 calls](../spec/BATON_SPEC/07-conditions.md#sec-7-6). [Project boundaries](projects/scheduler-correctness.mdx) and [incident and reproductions](../docs/review/2026-12-21-ticket-cycles.mdx).
+
+### Why
+
+A needs B or C, B needs A, and C can finish. Treating both choices as mandatory invents a deadlock. With an all-of requirement the same edges can genuinely stall.
+
+### What to build
+
+1. Implement a pure analysis of the normalized waiting actions and possible producers. Compute the least fixed point for monotone all, any and threshold alternatives, including established facts and independent producers. Preserve conjunction across distinct required entries and disjunction within station lists.
+2. Distinguish a future or displaced leg, a running claim, independent confirmation, a person restart, missing facts, impossible predicates and opaque outside arrivals. Return explicit uncertainty for non-monotone or mutually exclusive futures that cannot be proved. Do not equate possible progress with guaranteed completion.
+3. Use the proof’s counterexamples and synthetic ordered completion tables to check the adapter contract. Where B-62 is present use its actual settlement rules; otherwise keep the adapter test-only for that source. No new call syntax or call execution. Keep structural-cycle policy separate from the progress classification.
+
+### Trust
+
+Only core facts establish completion or authorization. A reported alternative cannot grant a capability, settle a call, change a lease or bypass a gate. Bound work over untrusted inputs.
+
+### Invariants
+
+Preserve R-BTN-120 and S-BTN-82. An owner escape is distinct from autonomous progress. Keep a required gate when progress is uncertain.
+
+**Not needed:** B-10 — B-665 supplies the normalized view of the existing prerequisite rows. This analysis adds no prerequisite syntax or capability type.
+
+**Not needed:** B-352 — The analysis takes possible actions as input. It never selects a leg.
+
+### Tests
+
+S-BTN-72, S-BTN-82 and S-BTN-394. Check the analysis against bounded explicit exploration for monotone examples and counterexamples involving `at`, re-entry and skipped targets.
+
+### Exit criteria
+
+- [ ] The same triangle gives different answers for any-of and all-of. Thresholds count distinct producers correctly; impossible thresholds and empty selections are explained.
+- [ ] The future-leg probe distinguishes a policy cycle from an active stall. The dependency-question probe identifies the owner escape without answering it.
+- [ ] Evaluation terminates deterministically at the documented bounds. Existing eligibility is unchanged and npm test passes.
+
+## Status
+
+_filed 2026-12-21._

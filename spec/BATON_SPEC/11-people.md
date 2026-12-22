@@ -718,7 +718,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   - The tenant screens, an administrator's session only: `/repositories`, `/instances`,
     `/resources`, `/capacities`, `/settings`, `/state`, `/sessions`.
 
-  Conditions presents the R-BTN-163 list as an inbox (S-BTN-453). It groups open entries by
+  Conditions presents the R-BTN-163 list as an inbox (S-BTN-455). It groups open entries by
   severity, kind and whether the current session can act, another route or role is needed,
   there is no action to take, or the authority is unknown. Classification uses the reads,
   registry controls and validated session links, not a client role check. Within a severity,

@@ -111,9 +111,10 @@ and [replacing a CLI runner during a leg](../proposals/runner-upgrades.md).
 - **The sidecar** (unnumbered). An interactive session's harness starts a sidecar at session
   start and stops it at session end; it heartbeats, holds the session's state and runs the fence
   (§9.2), and exits when the harness process is gone. A CLI runner hosts the sidecar itself.
-  - **State file** `~/.cache/immediately-run/baton/<session>.json`, mode 0600: runner id,
+  - **Legacy state file** `~/.cache/immediately-run/baton/<session>.json`, mode 0600: runner id,
     secret, active claims with their nonces, run ids and executor handles, `last_ok`, lease-lost
-    flag. Only the sidecar writes it. A lost state file means a re-key.
+    flag. Only the sidecar writes it. This remains the interactive sidecar contract and the
+    unnamed CLI runner's format. For a named CLI installation, see §8.3.
   - **Spool.** Every reporter (the activity CLI, harness hooks, archivers) appends one JSON line
     under 4 KB to the session's spool file and returns at once. The sidecar posts the spool
     within 5 s and on every heartbeat, and drains it before exit; a spool left by an ended
@@ -160,6 +161,28 @@ and [replacing a CLI runner during a leg](../proposals/runner-upgrades.md).
     day records `baton.token-burst`.
 
 ### 8.3 The runner
+
+- **Local CLI installations** (unnumbered, B-650). `baton runner start --instance NAME`
+  uses `$XDG_STATE_HOME/baton/runners/NAME/state.sqlite` (default state home
+  `~/.local/state`). The name is a local, path-safe identifier. The store binds the Baton
+  origin, credential identity, hostname and canonical home checkout. The first launch's session
+  name persists across subsequent launches. A mismatch, incompatible schema, unreadable state,
+  missing secret or competing writer refuses startup before a heartbeat. Installations sharing
+  a credential recover their own session, not each other's.
+  - One sidecar holds an exclusive OS lock and writes a versioned SQLite database in WAL mode
+    with full synchronization and foreign keys enabled. State changes and schema migrations
+    commit transactionally. The database holds private claim, run, pending-end, cleanup and
+    lease records; large artifacts and the spool remain files. The session secret is kept in a
+    separate private file, referenced by the database. Machine credentials stay outside the store.
+    The private directory is mode 0700 and private files are mode 0600, without links.
+  - `--import-session --session ID` selects one legacy snapshot under the checkout and
+    installation locks. The operator confirms its original binding, which legacy JSON does
+    not record. The sidecar validates the selected state and commits it with an import marker
+    before replacing the old path with a retirement marker. A restart completes that cutover
+    without importing again or moving the spool. The old path cannot start that legacy session
+    or be swept as another live snapshot. Privileged `--runner-state` readers accept the SQLite
+    path, not its hook view. See the [operator guide](../../docs/runner-state.mdx) for first drain,
+    backup and rollback. This does not transfer a live call to a new process.
 
 - **R-BTN-72 (the runner).** `status: partly B-47 B-274 B-352 B-353 B-521 B-552 B-559 B-582` `baton runner start` is a generic runner loop. It hosts the
   sidecar, heartbeats, claims up to R-BTN-4's bound, and runs each
@@ -755,7 +778,7 @@ and [replacing a CLI runner during a leg](../proposals/runner-upgrades.md).
     | Variable | Value |
     |---|---|
     | `BATON_PARENT` | the CLI runner's runner id |
-    | `BATON_STATE` | path of the runner's local state file, which contains the runner secret |
+    | `BATON_STATE` | path of the runner's filtered JSON hook view |
     | `BATON_SOCKET` | the address of the leg's channel (R-BTN-106) |
     | `BATON_RUN_ID` | the run's `run_id` (R-BTN-63) |
     | `BATON_SESSION_ID` | the run's session id (R-BTN-123) |
@@ -763,9 +786,10 @@ and [replacing a CLI runner during a leg](../proposals/runner-upgrades.md).
     | `BATON_VERBOSE` | `1` when the runner is verbose |
     | `BATON_DEFAULT_BRANCH` | the claim's default branch, when supplied |
 
-    A leg is expected to treat the state file as read-only, but mode `0600` does not isolate
-    it from a leg running as the same user with access to that path. Output masking does not
-    limit file access.
+    A leg treats the hook view as read-only. For a named CLI installation the view is an
+    atomically published allowlist of runner and claim identifiers and lease fields, not private
+    state. Readers still apply R-BTN-26. Mode `0600` does not isolate the private store from a
+    same-user leg with filesystem access; output masking does not limit file access.
 
     This is the environment the runner hands its executor (R-BTN-107). Under `builtin` it reaches
     the leg with the routing described in R-BTN-107. An executor that keeps §12.8's duty passes the leg none of the runner's
