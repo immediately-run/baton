@@ -140,7 +140,10 @@ describe('S-BTN-456 hard leg concurrency', () => {
       fix: { ...fix, max_concurrency: 1 } } } })];
     expect((await git.post()).status).toBe(200);
     expect((await advance('vm-a', a.secret, id, { leg: 'fix' })).json.rule_code).toBe('not-queued');
-    expect((await advance('vm-a', a.secret, id, { leg: 'amend' })).status).toBe(200);
+    // Neither the reused spelling nor a script absent from the pinned file can run.
+    expect((await advance('vm-a', a.secret, id, { leg: 'amend' })).json.rule_code).toBe('off-graph');
+    expect(await rows('SELECT slot_leg FROM claims WHERE id = ?', id)).toEqual([{ slot_leg: 'amend' }]);
+    expect((await endClaim('vm-a', a.secret, id, { end_reason: 'released:course-changed' })).status).toBe(200);
   });
 
   it('counts an existing assignment through a rename and a newly imposed limit', async () => {
