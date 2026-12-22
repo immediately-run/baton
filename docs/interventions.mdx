@@ -4304,3 +4304,10 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why:** Following B-660's prerequisites back from B-579 showed B-574 blocked by its child B-590 despite [#830](https://github.com/immediately-run/baton/pull/830) merging at `5ba05246f`. B-590 requires B-574 to finish before it starts.
 - **Resolution:** Reproduced the two directions with `ticketsMarkdown`. With clearance for [#981](https://github.com/immediately-run/baton/pull/981) (`81d096288`), waited for B-610 and B-654 to finish draft tests and checked for merge legs. Landed at 13:00:10 UTC (`d635c483a`). [Sync](https://github.com/immediately-run/baton/actions/runs/50806084902) succeeded. B-574 was ready for `reconcile`; B-590 still waited for it. B-660 still needs the intervening course work. No course position or status was edited.
 - **Autonomous handling:** B-41 covers the migration away from implicit child blocks. No ticket yet for detecting mixed circular waits across every source of gates. [Review #985](https://github.com/immediately-run/baton/pull/985) reproduces the failure and describes the checks.
+
+## 2026-12-22 14:12 UTC — First switch to supervised Baton runners
+
+- **Hosts:** bering and vltava2. **Tickets:** B-653; B-471, B-624, B-576 and B-630 held the existing slots.
+- **Why:** The owner requested live replacement on both hosts. [#1013](https://github.com/immediately-run/baton/pull/1013) had merged at `baf54e9fd`. The old processes had no independent executor to keep their calls alive. The scoped keys in [Fieldhouse #158](https://github.com/immediately-run/fieldhouse/pull/158) also expire at the initial fence.
+- **Resolution:** Sent one graceful drain to each legacy Baton process. Prepared [#1020](https://github.com/immediately-run/baton/pull/1020) (`9aebbe90b`) to accept later host approvals and request the owner's 11,400-second lease. The packaged drill covered replacement, rollback, a revoked grant and four occupied slots.
+- **Autonomous handling:** No ticket yet for checking the lease against scoped key expiry and the longest course leg before installation. Future compatible controller changes use B-653; a new supervisor still needs a drain.
