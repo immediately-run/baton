@@ -1570,6 +1570,23 @@ export function checkWorkAttestation(body: unknown, repository: string): WorkAtt
   return { type, subject: { ticket, head, ref, run }, value, nonce, lapses_at };
 }
 
+export function isFactRef(v: unknown): v is string {
+  return typeof v === 'string' && v.length <= 200 && (GIT_SHA.test(v.toLowerCase()) || /^https?:\/\/[^\s<>"{}]+$/.test(v));
+}
+
+/** The standard schema is checked first. Bind its ref to the stored subject and leave next to the course. */
+export function checkServiceArrival(a: WorkAttestation): { ref: string; leg: string; reached: string } {
+  const { ref, leg, reached, next } = a.value as Record<string, unknown>;
+  if (!isFactRef(ref)) return bad('value.ref', 'must be a URL or full commit SHA');
+  if (a.subject.head !== undefined || a.subject.run !== undefined || (a.subject.ref !== undefined && a.subject.ref !== ref)) {
+    return bad('subject', 'must name the ticket and match the arrival ref');
+  }
+  if (typeof leg !== 'string' || !COURSE_ID.test(leg)) return bad('value.leg', 'must be a leg id');
+  if (typeof reached !== 'string' || !COURSE_ID.test(reached)) return bad('value.reached', 'must be a station id');
+  if (next !== undefined) return bad('value.next', 'the course chooses the next leg');
+  return { ref, leg, reached };
+}
+
 /** What `POST /v1/repositories/{repository}/attestations` reads of R-BTN-181's envelope (§14):
  *  `{type, subject: {ticket}, value}`. B-7's slice takes `std:decision@1` alone — a person leg's
  *  answer (R-BTN-116), the type `baton decision answer` writes (R-BTN-127); the attestation store

@@ -14,6 +14,7 @@ import { makeKey, sshsig, type TestKey } from '../lib/sshKeys';
 import { rewindToLegacyArenaRetry } from '../lib/migrationRewind';
 import { rewindRosterMigration } from '../lib/rosterFixture';
 import { rewindRunnerDistrust } from '../lib/runnerDistrustFixture';
+import { rewindServiceArrivalMigration } from '../lib/serviceArrivalFixture';
 import { seedRetiredMirrorBacklog, seedRetiredMirrorKey, seedRetiredMirrorPolicy } from '../lib/retiredMirrorFixture';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
 import { SECTIONS } from '../../src/core/ownerState';
@@ -145,6 +146,18 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     expect(await rows("SELECT roster_source FROM repositories WHERE id = 'docs'")).toEqual([{ roster_source: 'repo-writers' }]);
   });
 
+  it('imports an export from before the service arrival queue migration', async () => {
+    expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
+    expect((await adminPost('/v1/admin/seal')).status).toBe(200);
+    await withCore((c) => rewindServiceArrivalMigration(c.store));
+    const backup = await keyCall(admin, '/v1/admin/export');
+    expect(backup.status).toBe(200);
+    await withCore((c) => c.migrate());
+    await wipe();
+    await setClock(T0 + 60_000);
+    expect((await adminPost('/v1/admin/import', backup.json)).status).toBe(200);
+  });
+
   it('moves a historical policy intact without restoring mirror authority', async () => {
     const retired = await makeKey('ssh-ed25519', 'retired-mirror');
     const write = await keyCall(admin, '/v1/admin/repositories', {
@@ -184,6 +197,7 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
     expect((await adminPost('/v1/admin/seal')).status).toBe(200);
     await withCore((c) => rewindToLegacyArenaRetry(c.store, 'docs', legacy));
+    await withCore((c) => rewindServiceArrivalMigration(c.store));
     await withCore((c) => rewindRunnerDistrust(c.store));
     await withCore((c) => rewindRosterMigration(c.store));
 
