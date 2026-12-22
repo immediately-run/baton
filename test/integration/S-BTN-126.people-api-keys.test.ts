@@ -38,6 +38,60 @@ beforeEach(async () => {
 });
 
 describe('S-BTN-126 API keys beside SSH keys', () => {
+  // OpenAI's Web Bot Auth header shape (https://chairnerd.seatgeek.com/chasing-signature/).
+  // The proxy signature has no authority here. Only the API key can authenticate this call.
+  const bot = {
+    'Signature-Agent': '"https://chatgpt.com"',
+    'Signature-Input': 'sig1=("@authority" "@method" "@path" "signature-agent");created=1754904031;keyid="proxy";expires=1754907631;nonce="example";tag="web-bot-auth";alg="ed25519"',
+    Signature: 'sig1=:AAAA:',
+  };
+  const grants = '/v1/owner/ops/grants';
+  const proxied = (key: string, path = grants, headers: HeadersInit = bot, body?: unknown) => {
+    const h = new Headers(headers);
+    if (key) h.set('Authorization', `Bearer ${key}`);
+    if (body !== undefined) h.set('Content-Type', 'application/json');
+    return hostCall(new Request(ORIGIN + path, { headers: h, method: body === undefined ? 'GET' : 'POST', body: JSON.stringify(body) }));
+  };
+
+  it('authenticates the owner API key behind a signing proxy, including writes and arena reads', async () => {
+    expect((await proxied(owner.key, grants, bot, { public_key: k.publicKey, hostname: 'k-host', capabilities: [] })).status).toBe(200);
+    const read = await proxied(owner.key);
+    expect(read.status).toBe(200);
+    expect(await read.json()).toMatchObject({ grants: [expect.objectContaining({ hostname: 'k-host' })] });
+    expect((await proxied(owner.key, '/v1/repositories/ops/board')).status).toBe(200);
+    expect((await proxied(owner.key, '/v1/owner/docs/grants')).status).toBe(403);
+    expect((await proxied(admin.key)).status).toBe(403);
+    expect((await proxied(owner.key, '/v1/probe/readings', bot, {})).status).toBe(401);
+    expect((await apiKeyCall(admin.key, `/v1/admin/keys/${owner.fingerprint}/revoke`, { confirm: true })).status).toBe(200);
+    expect((await proxied(owner.key)).status).toBe(401);
+  });
+
+  it('never accepts proxy metadata as a credential or falls back from an ambiguous signature', async () => {
+    for (const key of ['', 'bak_short', `${owner.key.slice(0, 21)}${'0'.repeat(64)}`]) {
+      expect((await proxied(key)).status).toBe(401);
+    }
+    const signed = await signedRequest(k, ORIGIN + grants, { created: T0 / 1000 });
+    const broken = new Headers(signed.headers);
+    broken.set('Signature', bot.Signature);
+    broken.set('Signature-Agent', bot['Signature-Agent']);
+    expect((await proxied(owner.key, grants, broken)).status).toBe(401);
+    const input = bot['Signature-Input'];
+    const changes: Record<string, string>[] = [
+      { Signature: '' }, { 'Signature-Input': '' }, { 'Signature-Agent': '' },
+      { 'Content-Digest': signed.headers.get('Content-Digest')! },
+      { 'Signature-Input': input.replace('"@path"', '"content-digest"') },
+      { 'Signature-Input': input.replace('"signature-agent"', '"@query"') },
+      { 'Signature-Input': input.replace('"@authority"', '"@query"') },
+      { Signature: 'other=:AAAA:' }, { Signature: `${bot.Signature}, other=:AAAA:` },
+      { 'Signature-Input': `${input}, other=("@method");tag="baton-request"` },
+      { 'Signature-Input': `${input};tag="baton-request"` },
+      { 'Signature-Input': input.replace('web-bot-auth', 'baton-request') },
+    ];
+    for (const change of changes) {
+      expect((await proxied(owner.key, grants, { ...bot, ...change })).status).toBe(401);
+    }
+  });
+
   it('an administrator’s and an owner’s API keys work as bearers on their own routes', async () => {
     const grant = await apiKeyCall(owner.key, '/v1/owner/ops/grants', { public_key: k.publicKey, hostname: 'k-host', capabilities: ['agent-venue'] });
     expect(grant.status).toBe(200);

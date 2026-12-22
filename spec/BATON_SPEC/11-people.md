@@ -70,6 +70,12 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     transport rule. Baton hashes the key and compares every byte
     with the hash on the public line its fingerprint names. An unknown fingerprint, a wrong
     secret or a malformed bearer is `unauthenticated`.
+  - **Signing proxies.** On a route accepting an API key, Baton authenticates that bearer
+    even when a proxy adds a single `web-bot-auth` signature covering `@authority` and
+    `signature-agent`. The proxy supplies no authority. The signature must have one matching
+    label in both headers, a single tag, a `Signature-Agent` header and no `Content-Digest`
+    header or component. Other signature headers take precedence under R-BTN-13; a failed
+    signature never triggers a retry with a bearer.
   - **Records and revocation.** Acts are recorded as `admin:bak_<id>`, `owner:bak_<id>` or
     `member:bak_<id>`. A runner's, owner's or member's key of either kind stops at its next call
     after `baton admin key revoke` (R-BTN-57); an administrator's stops when its line leaves
