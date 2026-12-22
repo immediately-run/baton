@@ -1,0 +1,19 @@
+---
+title: B-651 review round 1
+description: Disposition of the runner operation recovery findings on PR 1008.
+---
+
+Reviewed head: `ec73d0b19ad2f6804c2c17420b11d216da70f649`.
+[Forge review](https://github.com/immediately-run/baton/pull/1008#pullrequestreview-6451006454).
+Verdict: changes, seven blockers and one should-fix.
+
+| Finding | Disposition |
+| --- | --- |
+| [Non-exec recovery and crash matrix](https://github.com/immediately-run/baton/pull/1008#discussion_r5009960121) | Open. This fix does not establish exact continuation at allocation, advance, close, hand-off or question delivery, or the full crash matrix. |
+| [Runner-level receipt coverage](https://github.com/immediately-run/baton/pull/1008#discussion_r5009960134) | Partly fixed. A disposable runner and Baton consume a matching executor receipt and a saved result without invoking the leg again. Live journaling and channel acknowledgement fault injection are still open. |
+| [Heartbeat recovery identities](https://github.com/immediately-run/baton/pull/1008#discussion_r5009960137) | Fixed. The heartbeat contract and a core API test cover the fields and secret gating. |
+| [Result after its handle stops](https://github.com/immediately-run/baton/pull/1008#discussion_r5009960145) | Fixed. A verified run can consume its durable result without the retired handle. |
+| [Parked claim ignored by later beats](https://github.com/immediately-run/baton/pull/1008#discussion_r5009960150) | Fixed for local settlement. Later omission, release and lease loss settle the claim without dispatch. This is not an independent executor fence. |
+| [Original dispatch bounds](https://github.com/immediately-run/baton/pull/1008#discussion_r5009960157) | Fixed for newly recorded claims. Recovered slots use the original invocation's dispatch bounds. |
+| [Independent cleanup and mixed fixture](https://github.com/immediately-run/baton/pull/1008#discussion_r5009960167) | Partly fixed. Recovery settles other claims and saved ends independently of a timed-out stop. The fixture still does not combine these with a kept wait and a lost timeout-reduction heartbeat. |
+| [Mismatched recovered claim wedges intake](https://github.com/immediately-run/baton/pull/1008#discussion_r5009960175) | Fixed. The observed claim is released without dispatch, and its intent is cleared. |

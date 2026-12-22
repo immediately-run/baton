@@ -7,9 +7,10 @@ import { homedir, tmpdir } from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
 import { API_KEY, requestCredential } from '../client/sign.mjs';
 import { emptyState, hookView, StateFile, type RunnerState } from './state';
+import { validOperation } from './operationRecovery';
 import { freshSecret } from './home';
 
-const VERSION = 1;
+const VERSION = 2;
 const APPLICATION = 0x42544e52; // BTNR
 const SESSION = /^[A-Za-z0-9_.:-]{1,128}$/;
 const INSTANCE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
@@ -129,9 +130,33 @@ function id(v: unknown): boolean { return Number.isSafeInteger(v) && Number(v) >
 function claimIdentity(v: Record<string, unknown>): string {
   return JSON.stringify([v.id, v.ticket_id, v.nonce]);
 }
+function runResult(v: unknown): boolean {
+  return object(v) && typeof v.run_id === 'string' && Object.hasOwn(v, 'result');
+}
+function hookResult(v: unknown): boolean {
+  return object(v) && (v.result === null || typeof v.result === 'string');
+}
 function claim(v: unknown): boolean {
   return object(v) && id(v.id) && typeof v.ticket_id === 'string' && typeof v.nonce === 'string'
-    && (v.handle == null || object(v.handle)) && (v.ctx == null || object(v.ctx)) && (v.kept == null || object(v.kept));
+    && (v.handle == null || object(v.handle)) && (v.ctx == null || object(v.ctx)) && (v.kept == null || (object(v.kept)
+      && (v.kept.advance_at === undefined || Number.isFinite(v.kept.advance_at))
+      && (v.kept.evidence === undefined || typeof v.kept.evidence === 'string')))
+    && (v.operation === undefined || validOperation(v.operation))
+    && (v.arrival === undefined || (object(v.arrival) && typeof v.arrival.station === 'string'
+      && typeof v.arrival.run_id === 'string' && v.arrival.run_id === v.run_id))
+    && (v.raises === undefined || (object(v.raises) && Object.keys(v.raises).length <= 256
+      && Object.entries(v.raises).every(([key, r]) => /^[a-f0-9-]{36}$/.test(key) && object(r)
+        && typeof r.run_id === 'string' && object(r.request) && (r.condition_id === undefined || id(r.condition_id))
+        && (r.question_id === undefined || (typeof r.question_id === 'string' && /^[a-f0-9-]{36}$/.test(r.question_id))))))
+    && (v.dispatch_bounds == null || (object(v.dispatch_bounds)
+      && (v.dispatch_bounds.legs === undefined || (Array.isArray(v.dispatch_bounds.legs) && v.dispatch_bounds.legs.every((leg) => typeof leg === 'string')))
+      && (v.dispatch_bounds.maxLegs === undefined || (Number.isSafeInteger(v.dispatch_bounds.maxLegs) && Number(v.dispatch_bounds.maxLegs) > 0))
+      && (v.dispatch_bounds.until === undefined || Number.isFinite(v.dispatch_bounds.until))))
+    && (v.channel_result === undefined || runResult(v.channel_result))
+    && (v.exec_result === undefined || runResult(v.exec_result))
+    && (v.hook_results === undefined || (object(v.hook_results) && typeof v.hook_results.run_id === 'string'
+      && (v.hook_results.close === undefined || hookResult(v.hook_results.close))
+      && (v.hook_results.handoff === undefined || hookResult(v.hook_results.handoff))));
 }
 
 function parseState(text: string, secret?: string): RunnerState {
@@ -143,6 +168,8 @@ function parseState(text: string, secret?: string): RunnerState {
     || !(parsed.last_ok === null || id(parsed.last_ok)) || !(parsed.lease_timeout_s === null || id(parsed.lease_timeout_s))
     || ((parsed.last_ok === null) !== (parsed.lease_timeout_s === null))
     || typeof parsed.lease_lost !== 'boolean' || !(parsed.claim === null || claim(parsed.claim))
+    || (parsed.claiming != null && (!object(parsed.claiming) || typeof parsed.claiming.checkout !== 'string'
+      || !object(parsed.claiming.request) || typeof parsed.claiming.request.request_id !== 'string'))
     || (parsed.claims !== undefined && (!Array.isArray(parsed.claims) || !parsed.claims.every(claim)))
     || (parsed.kept_sessions_to_stop !== undefined && (!Array.isArray(parsed.kept_sessions_to_stop)
       || !parsed.kept_sessions_to_stop.every((x) => object(x) && id(x.claim_id) && object(x.handle))))
@@ -222,7 +249,7 @@ function version(db: DatabaseSync): number {
 }
 
 function requireSchema(db: DatabaseSync): void {
-  if (version(db) !== VERSION || db.prepare('PRAGMA application_id').get()?.application_id !== APPLICATION) fail('incompatible database schema');
+  if (![1, VERSION].includes(version(db)) || db.prepare('PRAGMA application_id').get()?.application_id !== APPLICATION) fail('incompatible database schema');
 }
 
 function transaction(db: DatabaseSync, run: () => void): void {
@@ -311,6 +338,8 @@ export function openInstallation(root: string, name: string, binding: Installati
         replacePrivate(legacy, tombstone);
       }
     }
+    // Older writers do not understand unresolved operations and must not reopen this store.
+    if (v === 1) transaction(store, () => store.exec(`PRAGMA user_version = ${VERSION}`));
     if (!initialized) replacePrivate(marker, 'baton-runner\n');
     const publish = (next: RunnerState) => replacePrivate(`${path}.view`, JSON.stringify(hookView(next)), false);
     const deny = () => replacePrivate(`${path}.view`, JSON.stringify({ lease_lost: true }));

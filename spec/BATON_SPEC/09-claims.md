@@ -156,6 +156,8 @@ is `active` until it ends `completed`, `released` or `reaped`.
   runner on the host and is left alone; a refusal clears the file, and Baton out of reach
   leaves it for the next start. A named CLI installation (§8.3) recovers its own store;
   neither its store nor a retired import source is scanned as another legacy session.
+  The named installation applies R-BTN-9's persisted bound before using a recovery heartbeat;
+  a successful reply does not authorize an old claim whose local fence already elapsed.
   - A heartbeat refused `session-taken`, `runner-reaped` or `forbidden` marks the lease lost at
     once. `rate-limited` and `quota` do not: the sidecar backs off and retries, but an unaccepted
     heartbeat never renews `last_ok`.

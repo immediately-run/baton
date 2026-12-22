@@ -487,12 +487,13 @@ export class OwnerState {
     // applied before it, which need not be 0207 — has its retired grants and floors ignored.
     const before = this.rows<{ n: number | null }>('SELECT MAX(id) AS n FROM _baton_migrations WHERE id < ?', DROP_PROTECTION_MIGRATION)[0].n;
     const legacy = mine >= DROP_PROTECTION_MIGRATION && before != null && b.schema_version === before;
-    // 0213 adds only a nullable runner target and an index. The roster source has a default,
-    // and roster attestations, like other attestations, are never restored.
-    const beforeTarget = mine === 213 && (b.schema_version === RUNNER_CUTOVER_MIGRATION || b.schema_version === ROSTER_MIGRATION);
-    const beforeCutover = (mine === RUNNER_CUTOVER_MIGRATION || mine === ROSTER_MIGRATION || mine === 213)
+    // Neither active-claim receipts (0213) nor roster attestations are restored;
+    // older repositories default the roster source and leave the target (0218) unset.
+    const beforeTarget = mine === 218 && (b.schema_version === 213 || b.schema_version === RUNNER_CUTOVER_MIGRATION);
+    const beforeReceipts = (mine === 213 || mine === 218) && b.schema_version === ROSTER_MIGRATION;
+    const beforeCutover = (mine === RUNNER_CUTOVER_MIGRATION || mine === ROSTER_MIGRATION || mine === 213 || mine === 218)
       && b.schema_version === DROP_PROTECTION_MIGRATION;
-    if (b.schema_version !== mine && !legacy && !beforeCutover && !beforeTarget) {
+    if (b.schema_version !== mine && !legacy && !beforeCutover && !beforeReceipts && !beforeTarget) {
       throw new BatonError('invalid-params', `the export's schema_version ${b.schema_version} is not this Baton's ${mine}`);
     }
     const { digest: _d, ...rest } = b;

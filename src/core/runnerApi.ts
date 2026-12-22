@@ -61,7 +61,7 @@ export interface Ctx {
    *  the claims — the re-arm and the withdrawal, before this beat delivers its messages. */
   legFinished: (runnerId: number, claimId: number, seq: number) => void;
   /** §11: where the claim is and what git shows of its ticket (R3-1232), from the claims. */
-  claimView: (claimId: number) => Record<string, unknown>;
+  claimView: (claimId: number, includeRun?: boolean) => Record<string, unknown>;
   /** R-BTN-67: the owner bars in force on the credential's repositories, for the heartbeat's `bars`. */
   bars: (now: number, credentialId: string) => unknown[];
   /** R-BTN-103: store the repositories and `asks` a heartbeat delivers notices for (`granted`: the
@@ -295,8 +295,8 @@ export class RunnerApi {
 
   /** R-BTN-4 (B-188): the runner's active claims, oldest first — several, up to its bound. */
   private activeClaims(runnerId: number) {
-    return this.rows<{ id: number; ticket_id: string; nonce: string; claimed_at: number; api_lease_cap_at: number | null }>(
-      `SELECT id, ticket_id, nonce, claimed_at, api_lease_cap_at FROM claims WHERE runner_id = ? AND status = 'active' ORDER BY claimed_at, id`, runnerId);
+    return this.rows<{ id: number; request_id: string; ticket_id: string; nonce: string; claimed_at: number; api_lease_cap_at: number | null }>(
+      `SELECT id, request_id, ticket_id, nonce, claimed_at, api_lease_cap_at FROM claims WHERE runner_id = ? AND status = 'active' ORDER BY claimed_at, id`, runnerId);
   }
 
   /** The runner's oldest active claim — what a caller that knows one claim per runner reads
@@ -597,8 +597,9 @@ export class RunnerApi {
       home_paths: Object.fromEntries(repositories.filter((r) => declaredRepos.has(r.id)).map((r) => [r.id, homeForgePath(r)])),
       // R-BTN-4 (B-188): every active claim; `claim`, the oldest, stays for runners before B-188.
       ...(() => {
-        const views = claims.map(({ id, ticket_id, nonce, claimed_at }) => ({
-          id, ticket_id, nonce, claimed_at, ...this.c.claimView(id), activity: this.currentActivity(w.id, id),
+        const views = claims.map(({ id, request_id, ticket_id, nonce, claimed_at }) => ({
+          id, ...(secretSeen ? { request_id } : {}), ticket_id, nonce, claimed_at,
+          ...this.c.claimView(id, Boolean(secretSeen)), activity: this.currentActivity(w.id, id),
         }));
         return { claims: views, claim: views[0] ?? null };
       })(),
