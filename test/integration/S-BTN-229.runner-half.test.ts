@@ -182,7 +182,8 @@ it.runIf(process.env.BATON_E2B_CUSTODY).each(['granted', 'revoked'])('B-653: pac
   writeFileSync(providerConfig, '', { mode: 0o600 });
   writeFileSync(join(bundle, 'executor.mjs'), `export function createCustodian() { return { connect() { return {}; } }; }
     export function createExecutor() {
-      if (process.env.E2B_LEG_SECRETS !== ${JSON.stringify(providerConfig)} || process.env.HOST_ONLY) throw Error('wrong controller environment');
+      if (process.env.E2B_LEG_SECRETS !== ${JSON.stringify(providerConfig)} ||
+          process.env.BATON_RUN_TESTS_TIMEOUT_S !== '5400' || process.env.HOST_ONLY) throw Error('wrong controller environment');
       const refuse = () => { throw Error('unexpected command'); };
       return { api: 1, provides: [], start: refuse, exec: refuse, stop: refuse, end: refuse };
     }`);
@@ -191,10 +192,10 @@ it.runIf(process.env.BATON_E2B_CUSTODY).each(['granted', 'revoked'])('B-653: pac
     tree: bundleDigest(dirname(target)), executor: `pinned:${bundle}@sha256:${bundleDigest(bundle)}`,
     cli: true, protocol: 1, schema: 2, format: 1, retained: [head],
     argv: ['--home', homeDir, '--repository', 'docs', '--hostname', 'vm-a', '--session', session,
-      '--url', origin, '--course-commit', head!, '--beat-every-ms', '500'] };
+      '--url', origin, '--course-commit', head!, '--beat-every-ms', '500', '--lease-timeout-s', '11400'] };
   writeFileSync(join(root, 'idle/approvals.json'), JSON.stringify({ initial: target, builds: [build] }), { mode: 0o600 });
   const env = { HOME: dir, PATH: process.env.PATH, XDG_STATE_HOME: dir, BATON_TOKEN: TOKENS['vm-a'],
-    E2B_LEG_SECRETS: providerConfig, HOST_ONLY: 'private' };
+    E2B_LEG_SECRETS: providerConfig, BATON_RUN_TESTS_TIMEOUT_S: '5400', HOST_ONLY: 'private' };
   const child = spawn(process.execPath, [target, 'runner', 'supervise', '--instance', 'idle'], { env, stdio: 'inherit' });
   const exited = once(child, 'exit');
   try {

@@ -74,11 +74,15 @@ describe('S-BTN-453 private CLI runner state', () => {
       },
       admit() {},
     });
-    const server = supervisor(join(root, 'test'), approvals, host);
+    const available = new Map(approvals);
+    available.delete(target);
+    const server = supervisor(join(root, 'test'), () => available, host);
     const env = { ...process.env, XDG_STATE_HOME: dir };
     const args = (path: string) => ['--instance', 'test', '--target', path];
     try {
       await server.listen();
+      await expect(upgradeCommand(args(target), env)).rejects.toThrow('refused');
+      available.set(target, approvals.get(target)!);
       const { stdout } = await promisify(execFile)(process.execPath, ['cli/baton.mjs', 'runner', 'upgrade', ...args(target)], { env });
       expect(stdout).toContain('activated 4');
       await expect(upgradeCommand(args(incompatible), env)).rejects.toThrow('refused');
@@ -801,6 +805,13 @@ describe('parseRunArgs', () => {
       expect(() => parseRunArgs(['--beat-every-ms', invalid], {})).toThrow('--beat-every-ms: an integer of at least 50 ms');
     }
   });
+  it('S-BTN-454: refuses lease settings outside the server bounds', () => {
+    expect(parseRunArgs([], {}).leaseTimeoutSeconds).toBeUndefined();
+    for (const n of ['900', '86400']) expect(parseRunArgs(['--lease-timeout-s', n], {}).leaseTimeoutSeconds).toBe(Number(n));
+    for (const n of ['899', '86401', '900.1', 'Infinity', '1e3']) {
+      expect(() => parseRunArgs(['--lease-timeout-s', n], {})).toThrow('--lease-timeout-s');
+    }
+  });
 });
 
 // B-83: the agent_command a runner runs. runMain reads process.env directly, and the process
@@ -1232,6 +1243,11 @@ describe('the courses a runner serves (R-BTN-131, B-103)', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   };
+  it('S-BTN-454: requests the configured lease in the first heartbeat', async () => {
+    const dir = declaring({ skills_version: 3, courses: [{ id: 'create-pr', version: 1 }], agent_command: 'true' });
+    const { seen } = await probe(dir, ['--lease-timeout-s', '11400']);
+    expect(seen.heartbeats[0].lease_timeout_s).toBe(11400);
+  });
   it('runMain without --course declares every declared course in the heartbeat, and the banner names them (B-103)', async () => {
     const dir = declaring({ skills_version: 3, courses: [{ id: 'create-pr', version: 1 }, { id: 'create-spec', version: 2 }], agent_command: 'true' });
     const { lines, seen } = await probe(dir);

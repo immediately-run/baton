@@ -5,6 +5,10 @@ section: "§8"
 order: 454
 ---
 
+Check that the CLI sends the requested lease on its first heartbeat and refuses
+out-of-range values. A running supervisor refuses an unapproved target, then accepts
+it after the operator adds it to the private manifest.
+
 In the opt-in packaged CLI drill, keep two commands running, a third claim waiting on CI,
 and withhold the reply to a fourth claim's accepted end. Activate a verified build with a
 different course commit. The freed slot takes a fifth claim on the new course. Activate a
