@@ -99,6 +99,8 @@ export type ExecutorEvent = EventBase & (
 
 export interface StartOptions {
   brief: Brief;
+  /** Private operation identity, present only for a host testing receipt recovery. */
+  operation_id?: string;
   /** API 2: host observations only. Never forward events sent from inside a session. */
   onEvent?: (event: ExecutorEvent) => void;
   /** The leg's executor data (R-BTN-107): opaque to Baton, the executor's to validate. */
@@ -110,6 +112,7 @@ export interface StartOptions {
 
 export interface ExecOptions {
   cwd: string;
+  operation_id?: string;
   timeout_s?: number;
   /** stdin's first content; the call's stdin stays open for `write` until it ends. */
   stdin?: string;

@@ -24,6 +24,9 @@ The remaining journal and independent guard work builds on that store. Owner-onl
 not isolate it from a same-user leg; live replacement requires isolation of the store, guard
 and control socket.
 
+See [§8.3](../BATON_SPEC/08-runners.md#sec-8-3) for the claim-intent and completion-receipt
+recovery slice. Replay and continuation across other operation boundaries remain proposed.
+
 | Durable record | Fields needed after a crash |
 |---|---|
 | Installation and session | Binding, schema and reader versions, supervision generation, pins, drain and withdrawal state, last accepted beat and original lease parameters |

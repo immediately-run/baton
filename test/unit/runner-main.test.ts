@@ -31,6 +31,9 @@ import { emptyState, leaseLostFrom, StateFile } from '../../src/runner/state';
 import { credentialIdentity, openInstallation, readRunnerSecret } from '../../src/runner/installation';
 import { DatabaseSync } from 'node:sqlite';
 import { channelPath, LegChannel } from '../../src/runner/channel';
+import { recoveredResult } from '../../src/runner/operationRecovery';
+import type { PersistedClaim } from '../../src/runner/state';
+import { HARD_STOP_MS } from '../../src/runner/lifecycle';
 
 describe('S-BTN-453 private CLI runner state', () => {
   function fixture() {
@@ -178,6 +181,141 @@ describe('S-BTN-453 private CLI runner state', () => {
     } finally { commit.mockRestore(); opened.close(); rmSync(dir, { recursive: true, force: true }); }
   });
 
+  it('S-BTN-454: preserves a timeout reduction after a lost reply and cannot revive its expired fence', async () => {
+    const { dir, root, binding, select } = fixture();
+    const installed = openInstallation(root, 'worker', binding, select);
+    installed.file.set({ runner_id: 7, incarnation: 1, last_ok: 100_000, lease_timeout_s: 1800 });
+    let now = 600_000;
+    const heartbeat = vi.fn(async () => {
+      expect(installed.file.get().lease_timeout_s).toBe(900);
+      throw new Error('dropped');
+    });
+    const make = (file: StateFile, api: unknown, leaseTimeoutSeconds: number) => new Runner({
+      api: api as BatonApi, home: binding.home, repository: 'docs', hostname: 'vm-a', harness: 'opencode', session: select.session,
+      courses: [], stateFile: file.path, installationState: file, now: () => now, leaseTimeoutSeconds,
+    });
+    try { await expect(make(installed.file, { heartbeat, setSecret() {} }, 900).tick()).rejects.toThrow('dropped'); }
+    finally { installed.close(); }
+    const reopened = openInstallation(root, 'worker', binding, select);
+    try {
+      expect(reopened.file.get()).toMatchObject({ last_ok: 100_000, lease_timeout_s: 900 });
+      const runner = make(reopened.file, { setSecret() {}, heartbeat: async () => {
+        now = 760_000; // crosses the pre-request fence while the new beat is out
+        return { runner_id: 7, incarnation: 1, lease_timeout_s: 1800, claims: [], messages: [] };
+      } }, 1800);
+      await runner.tick();
+      expect(reopened.file.get()).toMatchObject({ last_ok: 600_000, lease_lost: true });
+    } finally { reopened.close(); rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it('S-BTN-454: journals a claim request and settles its lost reply without dispatching', async () => {
+    const { dir, root, binding, select } = fixture();
+    const installed = openInstallation(root, 'worker', binding, select);
+    let request_id: string | undefined;
+    const claim = vi.fn(async (request: { request_id: string }) => {
+      request_id = request.request_id;
+      expect(installed.file.get().claiming).toMatchObject({ request, checkout: binding.home });
+      throw new Error('reply lost');
+    });
+    const end = vi.fn(async () => ({ ok: true }));
+    const heartbeat = vi.fn(async () => ({ runner_id: 7, incarnation: 1, lease_timeout_s: 900,
+      claims: request_id ? [{ id: 8, nonce: 'n', ticket_id: 'docs:X', request_id, claimed_at: 105_000 }] : [], messages: [] }));
+    const make = (file: StateFile) => new Runner({ api: { setSecret() {}, claim, heartbeat, end } as unknown as BatonApi,
+      home: binding.home, repository: 'docs', hostname: 'vm-a', harness: 'opencode', session: select.session,
+      courses: [], capabilities: [], stateFile: file.path, installationState: file, now: () => 110_000 });
+    try {
+      installed.file.set({ runner_id: 7, incarnation: 1, last_ok: 100_000, lease_timeout_s: 900 });
+      await expect(make(installed.file)['requestClaim'](false, false)).rejects.toThrow('reply lost');
+      expect(JSON.parse(readFileSync(installed.file.view, 'utf8'))).not.toHaveProperty('claiming');
+    } finally { installed.close(); }
+    const reopened = openInstallation(root, 'worker', binding, select);
+    try {
+      const runner = make(reopened.file);
+      runner.drain('test');
+      heartbeat.mockResolvedValueOnce({ runner_id: 7, incarnation: 1, lease_timeout_s: 900, claims: [], messages: [] });
+      await runner.tick();
+      heartbeat.mockRejectedValueOnce(new BatonRefusal('forbidden', undefined, 'heartbeat refused', 403));
+      expect(await runner['claimNext']()).toBeNull();
+      expect(reopened.file.get().claiming?.request.request_id).toBe(request_id);
+      expect(end).not.toHaveBeenCalled();
+      expect(await runner['claimNext']()).toBeNull();
+      expect(claim).toHaveBeenCalledTimes(1);
+      expect(end).toHaveBeenCalledExactlyOnceWith(8, { end_reason: 'released:lease-lost', next: null });
+      expect(reopened.file.get().claiming).toBeNull();
+    } finally { reopened.close(); rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it('S-BTN-454: settles an omitted claim, a pending release and a saved end separately from cleanup', async () => {
+    const { dir, root, binding, select } = fixture();
+    const installed = openInstallation(root, 'worker', binding, select);
+    const claims = ['omitted', 'cancelled', 'saved'].map((name, i) => ({ id: i + 1, nonce: 'nonce', ticket_id: `docs:${name}` }));
+    const stale = { session_id: 'private-cleanup' };
+    const end = vi.fn(async () => ({ ok: true }));
+    const reattach = vi.fn(async () => ({ session_id: stale.session_id }));
+    let finishStop!: () => void;
+    const stop = vi.fn(() => new Promise<void>((resolve) => { finishStop = resolve; }));
+    const make = () => new Runner({ api: { setSecret() {}, end, heartbeat: async () => ({ runner_id: 7, incarnation: 1,
+      lease_timeout_s: 900, claims: claims.slice(1).map((c) => ({ ...c, claimed_at: 103_000 })),
+      messages: [{ id: 8, kind: 'release', payload: { reason: 'owner-stop', claim_id: 2, ticket_id: 'docs:cancelled' } }],
+    }) } as unknown as BatonApi,
+    executor: { ...builtinExecutor(), reattach, stop }, home: binding.home, repository: 'docs', hostname: 'vm-a', harness: 'opencode',
+    session: select.session, courses: [], stateFile: installed.file.path, installationState: installed.file, now: () => 110_000 });
+    vi.useFakeTimers();
+    try {
+      installed.file.set({ runner_id: 7, incarnation: 1, last_ok: 100_000, lease_timeout_s: 900, claim: claims[0], claims });
+      installed.file.rememberKeptStop(3, stale, { end_reason: 'done' });
+      // The replacement reads the persisted slots at construction, before its first beat.
+      const restarted = make();
+      await restarted.tick();
+      const settling = restarted['settlePersisted'](false);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(end.mock.calls).toEqual([[2, { end_reason: 'released:owner-stop', next: null }], [3, { end_reason: 'done' }]]);
+      expect(reattach).toHaveBeenCalledExactlyOnceWith(stale);
+      expect(stop).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(HARD_STOP_MS);
+      await settling;
+      expect(installed.file.get().kept_sessions_to_stop).toEqual([{ claim_id: 3, handle: stale }]);
+      expect(installed.file.get().claims).toEqual([]);
+    } finally { finishStop?.(); vi.useRealTimers(); installed.close(); rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it.each(['release', 'omission', 'lease loss'] as const)('S-BTN-454: a later %s settles a parked claim without dispatch', async (event) => {
+    const { dir, root, binding, select } = fixture();
+    const installed = openInstallation(root, 'worker', binding, select);
+    const claim = { id: 8, nonce: 'n', ticket_id: 'docs:X' };
+    const run_id = 'r_saved';
+    let later = false;
+    let now = 110_000;
+    const end = vi.fn(async () => ({ ok: true }));
+    const log = vi.fn();
+    const start = vi.fn();
+    try {
+      installed.file.set({ runner_id: 7, incarnation: 1, last_ok: 100_000, lease_timeout_s: 900, claim, claims: [{
+        ...claim, run_id, request_id: 'saved', seq: 1, leg: 'review',
+        operation: { id: 'a0ea1077-1565-4126-81e2-d7c91bc5564a', kind: 'close', phase: 'pending', run_id, request: {} },
+      }] });
+      const heartbeat = async () => ({ runner_id: 7, incarnation: 1, lease_timeout_s: 900,
+        claims: later && event === 'omission' ? [] : [{ ...claim, run_id, request_id: 'saved', seq: 1, leg: 'review' }],
+        messages: later && event === 'release' ? [{ id: 8, kind: 'release', payload: { reason: 'owner-stop', claim_id: 8, ticket_id: 'docs:X' } }] : [],
+      });
+      const runner = new Runner({ api: { setSecret() {}, heartbeat, end } as unknown as BatonApi,
+        executor: { ...builtinExecutor(), start }, home: binding.home, repository: 'docs', hostname: 'vm-a', harness: 'opencode',
+        session: select.session, courses: [], stateFile: installed.file.path, installationState: installed.file, now: () => now, log });
+      runner.drain('test holds intake');
+      await runner.tick();
+      await runner.runOnce();
+      expect(installed.file.get().claims).toHaveLength(1);
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('is parked at close'));
+      later = true;
+      if (event === 'lease loss') now += 900_000;
+      await runner.tick();
+      await runner.runOnce();
+      expect(installed.file.get().claims).toEqual([]);
+      expect(start).not.toHaveBeenCalled();
+      expect(end.mock.calls).toEqual(event === 'omission' ? [] : [[8, { end_reason: `released:${event === 'release' ? 'owner-stop' : 'lease-lost'}`, next: null }]]);
+    } finally { installed.close(); rmSync(dir, { recursive: true, force: true }); }
+  });
+
   it('stops a live slot and does not send the heartbeat when its end retry cannot commit', async () => {
     const { dir, root, binding, select } = fixture();
     const opened = openInstallation(root, 'worker', binding, select);
@@ -296,6 +434,26 @@ describe('S-BTN-453 private CLI runner state', () => {
       if (parent !== undefined) process.env.BATON_PARENT = parent;
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('S-BTN-454 executor operation receipts', () => {
+  it('reads only a bounded completion for the original operation, claim, run and session', async () => {
+    const id = 'a0ea1077-1565-4126-81e2-d7c91bc5564a';
+    const saved: PersistedClaim = { id: 1, ticket_id: 'docs:X', nonce: 'n', run_id: 'run',
+      handle: { session_id: 'session' }, operation: { id, kind: 'exec', phase: 'pending', run_id: 'run', session_id: 'session', request: {} } };
+    const identity = { operation_id: id, claim_id: 1, run_id: 'run', session_id: 'session' };
+    const answer = { ...identity, kind: 'exec', status: 'completed', result: { reached: 'done' } };
+    const reader = vi.fn(async () => JSON.stringify(answer));
+    await expect(recoveredResult(saved, reader)).resolves.toEqual({ result: answer.result });
+    expect(reader).toHaveBeenCalledExactlyOnceWith(identity, expect.any(AbortSignal));
+    for (const key of Object.keys(identity)) {
+      await expect(recoveredResult(saved, async () => JSON.stringify({ ...answer, [key]: 'other' }))).resolves.toBeUndefined();
+    }
+    await expect(recoveredResult(saved, async () => 'x'.repeat(200_000))).resolves.toBeUndefined();
+    await expect(recoveredResult({ ...saved, channel_result: { run_id: 'run', result: answer.result } }, async () => {
+      throw new Error('the acknowledged channel result should win');
+    })).resolves.toEqual({ result: answer.result });
   });
 });
 
