@@ -11,7 +11,7 @@ import { recordTicketClosure, terminalPosition } from './ticketClosure';
 import { holdPosition } from './heldPosition';
 import type { Forge } from './forges';
 import type { AdvanceAnswer, ClaimAnswer, CourseResolution, NextLegs } from '../shared/runner-wire';
-import { claimFleetSql, expiredLeaseSql, FENCE_DIAGNOSTICS_SQL, isClaimFenceLive, isClaimLeaseLive, LAPSED_FENCES_SQL, liveDeclaringRunnerSql, liveRunnerSql, type Lease, type LiveClaimRunner } from './runnerLiveness';
+import { expiredLeaseSql, FENCE_DIAGNOSTICS_SQL, isClaimFenceLive, isClaimLeaseLive, LAPSED_FENCES_SQL, liveClaimRunners, liveDeclaringRunnerSql, liveRunnerSql, type Lease, type LiveClaimRunner } from './runnerLiveness';
 import type { CapacitySample } from './soak';
 import { BatonError, type ErrorCode } from './http';
 import { runnerRefusal } from './runnerRefusal';
@@ -492,11 +492,10 @@ export class Claims {
 
   /** The live course-declaring fleet, with the same grant and holdings as the claim gates. */
   courseFleet(repository: string, course: string, now: number) {
-    return this.named<{ id: number; version: number }>(`SELECT w.id, f.version FROM runner_courses f
-      JOIN runners w ON w.id = f.runner_id JOIN credentials c ON c.id = w.credential_id
-      WHERE f.repository_id = :repo AND f.course_id = :course
-        AND ${claimFleetSql(':now')}`,
-    { repo: repository, course, now }).flatMap(({ id, version }) => {
+    const live = new Set(liveClaimRunners(this.c.store, now).map(({ id }) => id));
+    return this.rows<{ id: number; version: number }>(`SELECT runner_id AS id, version FROM runner_courses
+      WHERE repository_id = ? AND course_id = ?`, repository, course).flatMap(({ id, version }) => {
+      if (!live.has(id)) return [];
       const runner = this.runner(id);
       const grant = runner.grants?.[repository];
       return grant ? [{ version, holdings: runner.holdings, provided: runner.provided,
