@@ -115,6 +115,18 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
       .toEqual([{ role: null, trust_domain: null, trust_set_by: null, model_family: null }]);
   });
 
+  it('imports an owner export from before active-claim receipts without importing any receipt', async () => {
+    expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
+    expect((await adminPost('/v1/admin/seal')).status).toBe(200);
+    const { digest: _digest, ...older } = (await keyCall(admin, '/v1/admin/export')).json;
+    expect(older.sections).not.toHaveProperty('runner_receipts');
+    older.schema_version = 212;
+    await wipe();
+    await setClock(T0 + 60_000);
+    expect((await adminPost('/v1/admin/import', withDigest(older))).status).toBe(200);
+    expect(await rows('SELECT claim_id FROM runner_receipts')).toEqual([]);
+  });
+
   it('still imports a pre-cutover export after the roster migration', async () => {
     expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
     expect((await adminPost('/v1/admin/seal')).status).toBe(200);
