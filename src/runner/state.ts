@@ -10,6 +10,10 @@ import type { AdvanceAnswer, ClaimAnswer, NextLegs } from '../shared/runner-wire
 import type { CapabilityWithdrawal } from '../core/validate';
 
 export interface RunnerState {
+  /** Private supervisor record. Never included in hookView. */
+  controller?: { target: string; generation: number };
+  confirmed_runs?: { at: number; runs: Record<number, string> };
+  event_cursors?: Record<string, number>;
   runner_id: number | null;
   incarnation: number | null;
   secret: string;

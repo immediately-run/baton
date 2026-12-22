@@ -78,6 +78,13 @@ function checkFile(path: string): boolean {
   return true;
 }
 
+export function readApprovals(name: string): string {
+  if (!INSTANCE.test(name)) return fail('invalid instance');
+  const dir = join(installationRoot(process.env), name);
+  privateDir(dir);
+  return readPrivate(join(dir, 'approvals.json'));
+}
+
 function readPrivate(path: string): string {
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
@@ -163,6 +170,8 @@ function parseState(text: string, secret?: string): RunnerState {
   const parsed: unknown = JSON.parse(text);
   if (!object(parsed)) return fail('invalid snapshot');
   const s = { ...parsed, secret: secret ?? parsed.secret };
+  if (parsed.controller !== undefined && (!object(parsed.controller) || !id(parsed.controller.generation)
+    || typeof parsed.controller.target !== 'string' || !isAbsolute(parsed.controller.target))) return fail('invalid controller generation');
   if (typeof s.secret !== 'string' || !SECRET.test(s.secret)
     || !(parsed.runner_id === null || id(parsed.runner_id)) || !(parsed.incarnation == null || id(parsed.incarnation))
     || !(parsed.last_ok === null || id(parsed.last_ok)) || !(parsed.lease_timeout_s === null || id(parsed.lease_timeout_s))

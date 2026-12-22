@@ -336,6 +336,14 @@ and [replacing a CLI runner during a leg](../proposals/runner-upgrades.md).
     reconnects to each claim's still-running session through the executor's `reattach`; a
     session it cannot reach ends its claim `released:cannot-finish:transient`. Past the lease
     its claims are reaped (§9.5).
+  - **Supervised installations (S-BTN-454).** A host that owns the home lock, private
+    SQLite writer and executor sessions can expose `baton runner upgrade --instance NAME
+    --target PATH`. Only host-approved bundles are eligible. The supervisor pauses admission,
+    checks the retained commits and original calls, commits a new controller generation and
+    fences the previous controller. Its successor authenticates to Baton and reconciles the
+    saved slots before admission. A failed start gets one attempt with the previous approved
+    build against the current records. The original lease and dispatch bounds still apply.
+    Ordinary runners, API 1 and installations requiring machine locks must drain.
   - **Interrupted operations in a named installation (S-BTN-454).** Commit the claim
     request before asking Baton; install the slot and clear its intent together. If the reply
     was lost, observe the original request in the authenticated claim list and settle it without
@@ -492,6 +500,33 @@ and [replacing a CLI runner during a leg](../proposals/runner-upgrades.md).
     - `reattach(saved, onEvent?) → handle | null`, optional, reconnects to a session a runner started
       before it restarted (R-BTN-72). API 2 receives `onEvent` to resume
       reporting `lost` on that allocation; readiness is not reported again.
+    - **Recoverable calls (S-BTN-384).** An API 2 executor may separately offer the private
+      `recovery` interface with capability `live-replacement` and a list of supported formats.
+      The host requires a common format, a complete interface and the independent guard in
+      §9.2 before offering replacement. Format 1 binds an opaque, versioned handle to the
+      session id; requests and replies bind the session and the guard's generation. Neither
+      `reattach` nor a name in `provides` establishes this support; `builtin` is ineligible.
+      Refusal leaves the original call supervised without a replacement.
+      - `allocate` and `dispatch` record the original request by session id and by call id within
+        that session, respectively. Exact replay returns the same allocation or call; conflicting
+        replay is refused. `lookup` and `call` recover lost replies by those ids. Null establishes
+        absence, not ambiguity. Keep active, kept and cleanup-only handles distinct; a parked or
+        cleanup-only handle does not dispatch a new call through the recovery interface.
+      - `call` returns running, a retained completion, or an acknowledged tombstone. Retain the
+        exact completion independently of the controller until `acknowledge`, sent only after the
+        runner commits the result and next phase. Replaying acknowledgement is harmless; a
+        tombstone does not permit a second launch. `input` accepts a contiguous sequence per call
+        starting at one. Exact duplicates are harmless; gaps and changed duplicates are refused.
+      - Preserve the leg channel address or buffer for authenticated reconnection. `next` resumes
+        stdout, stderr, channel messages and API 2 loss from a contiguous session cursor, starting
+        at zero before the first event. Reattach never emits a second readiness event. Loss is the
+        last event and may be observed on a kept session without an active call. Check authenticated
+        peer, generation, handle format, session and call identity, event order and bounded lengths
+        before accepting input or replies. Format 1 bounds the opaque handle to 4 KiB, input and
+        event text to 64 KiB, and each inline result stream to 1 MiB (UTF-8 bytes). Recovery handles,
+        control endpoints and credentials are host-private. The contract and disposable test
+        executor and supervised CLI activation are covered by disposable fixtures.
+        Production hosts must provide isolation, approvals and independent execution custody.
     - `placementHealth() → {ready, freeSlots?}`, optional, reports whether the host can place
       another session before the runner claims. A reported zero free slots also means no
       placement capacity. An API 1 `start` failure for host placement may carry `code: 'HOST_PLACEMENT'`.

@@ -34,6 +34,9 @@ import { RUN_TESTS_TIMEOUT_ENV, RUN_TESTS_TIMEOUT_MS, runTestsBound } from '../d
 import { LocalQueue, queueMain, queuePath } from './queue';
 import { fileURLToPath } from 'node:url';
 import { credentialIdentity, installationRoot, openInstallation } from './installation';
+import { callBridge, type CallConnection } from './callBridge';
+import { StateFile, type RunnerState } from './state';
+import { delegatedBacking } from './upgrade.mjs';
 import { capabilityChecks } from './capabilityChecks';
 import { runnerCachePath, serveConcurrency, validConcurrency } from './concurrencySocket.mjs';
 
@@ -730,6 +733,10 @@ export const syncLogStamped = (verbose: boolean, l: string): void => syncLog(ver
 let exitHookFn: ((code: number | undefined) => void) | null = null;
 
 type RunMainIO = {
+  /** Supplied by the host launcher on its private IPC channel only. */
+  custody?: { connection: CallConnection; generation: number; retainedCourses: readonly string[];
+    state: RunnerState; path: string; session: string; binding: Record<string, string>;
+    ready: (runner: Runner) => Promise<void> };
   log?: (l: string) => void;
   fetch?: (home: string) => void;
   transport?: (req: Request) => Promise<Response>;
@@ -871,16 +878,23 @@ async function prepareRunner(argv: string[], a: RunArgs, io: RunMainIO, credenti
   }
   // One runner per home checkout: its legs run in the working tree (R-BTN-131). Node's default
   // SIGINT/SIGTERM exit skips \`finally\`, so the lock is released on those signals too.
-  const release = holdHome(home);
+  const release = io.custody ? () => {} : holdHome(home);
   let installation: ReturnType<typeof openInstallation> | undefined;
   try {
     if (a.instance) {
       const cache = cacheDir();
       const session = a.session;
       const credential = credentialIdentity(credentialFile, credentials.BATON_KEY, credentials.BATON_TOKEN);
-      installation = openInstallation(installationRoot(io.env ?? process.env), a.instance,
-        { origin: new URL(a.url).origin, credential, hostname: a.hostname, home },
-        { session, cache, legacyPath: a.importSession ? join(cache, `${session}.json`) : null });
+      const binding = { origin: new URL(a.url).origin, credential, hostname: a.hostname, home };
+      if (io.custody) {
+        const delegated = io.custody;
+        if (a.importSession || Object.keys(a.locks).length || delegated.state.controller?.generation !== delegated.generation ||
+          Object.entries(binding).some(([k, v]) => delegated.binding[k] !== v)) throw new Error('incompatible delegated installation');
+        installation = { file: new StateFile(delegated.path, delegatedBacking(delegated.state)), session: delegated.session, close() {} };
+      } else {
+        installation = openInstallation(installationRoot(io.env ?? process.env), a.instance, binding,
+          { session, cache, legacyPath: a.importSession ? join(cache, `${session}.json`) : null });
+      }
       a.session = installation.session;
       say(`baton: installation ${a.instance} uses session ${a.session}`);
     }
@@ -951,6 +965,9 @@ async function workRunner(a: RunArgs, io: RunMainIO, startup: NonNullable<Awaite
   // R-BTN-107 (B-184): the executor the host chose, loaded before any claim — a pinned bundle
   // whose digest does not match, or a source not built, refuses to start.
   const executor = await loadExecutor(executorSource, { log: say, wrapper: LEG_WRAPPER, node: process.execPath });
+  if (io.custody && (!installation || executor.source !== 'pinned' || !Number.isSafeInteger(io.custody.generation)
+    || io.custody.generation < 1)) throw new Error('live replacement requires a named installation and pinned executor');
+  const bridge = io.custody ? callBridge(executor, io.custody.connection, io.custody.generation, installation!.file) : undefined;
   if (executorSource !== 'builtin') say(`baton: executor ${executor.source}${executor.digest ? ` sha256:${executor.digest}` : ''}${executor.provides.length ? `, provides ${executor.provides.join(', ')}` : ''}`);
   // Named installations keep their own receipts; unnamed runners retain their legacy slot.
   const slot = createHash('sha256').update(JSON.stringify([new URL(a.url).origin, home,
@@ -959,6 +976,8 @@ async function workRunner(a: RunArgs, io: RunMainIO, startup: NonNullable<Awaite
   const restarted = existsSync(receipt) ? readFileSync(receipt, 'utf8') : null;
   runner = new Runner({
     executor,
+    ...bridge,
+    retainedCourses: io.custody?.retainedCourses,
     api: new BatonApi({ url: a.url, transport, auth }, say),
     // B-229: the earlier sessions' claims are ended through an API of their own runner's.
     apiFor: (secret: string) => { const other = new BatonApi({ url: a.url, transport, auth }, say); other.setSecret(secret); return other; },
@@ -1026,6 +1045,11 @@ async function workRunner(a: RunArgs, io: RunMainIO, startup: NonNullable<Awaite
   let control: Awaited<ReturnType<typeof serveConcurrency>> = null;
   try {
     control = await serveConcurrency(runnerCachePath(), a.session, (n) => runner!.localConcurrency(n), say);
+    if (io.custody) {
+      await runner.recoverForUpgrade();
+      await io.custody.ready(runner);
+      runner.admitAfterUpgrade();
+    }
     const result = await runner.work();
     if (!exitCode) exitCode = result;
   } finally {
