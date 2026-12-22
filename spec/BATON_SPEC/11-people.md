@@ -287,7 +287,11 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     the change requires a new version. While that version is unpublished, CI compares against
     the PR's base or, on a push to main, the revision before the entire push. If that revision
     names the same version, any surface change still requires a bump. This check does not publish.
-  - **Keys.** The key is the one `-i <file>` names, else the one `keys.json` (R-BTN-137) maps
+  - **Keys.** For owner API calls and arena reads, `--proxy-bearer` selects a proxy-supplied
+    API key (R-BTN-159). It excludes `-i` and sends the `BATON_OWNER_KEY` placeholder only to
+    the HTTPS origin configured by `BATON_URL` (or the default), port 443, without following
+    redirects. The proxy substitutes the key; a missing placeholder or a literal API key fails
+    before the request. Otherwise the key is the one `-i <file>` names, else the one `keys.json` (R-BTN-137) maps
     to the role for the origin called. A human-only key is mapped only where its custody allows
     (R-BTN-185), else given as `-i`. A command whose caller is an approver list tries the roles
     the list in force names (R-BTN-188). No key for the role exits 2, naming the role.
