@@ -11,7 +11,7 @@
 import { runnerApi, runnerClock, testRunner, until } from '../lib/runnerRig';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { GitRepo } from '../lib/gitRepo';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
@@ -141,6 +141,64 @@ const owner = (path: string, body: unknown) =>
   ownerCall(path, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: ORIGIN }, body: JSON.stringify(body) });
 const gate = (id: string) => writeFileSync(join(gates, id), '');
 
+it.runIf(process.env.BATON_E2B_CUSTODY)('B-653: start and drain the packaged CLI supervisor from host approvals', async () => {
+  await post([]);
+  let beats = 0;
+  let idle = false;
+  const server = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const headers = new Headers(req.headers as Record<string, string>);
+    headers.delete('host');
+    const response = await hostCall(new Request(ORIGIN + req.url, { method: req.method, headers,
+      ...(chunks.length ? { body: Buffer.concat(chunks) } : {}) }));
+    if (response.ok && req.url?.endsWith('/heartbeat')) beats++;
+    if (req.url?.endsWith('/claim')) idle = true;
+    res.writeHead(response.status, { 'content-type': 'application/json' });
+    res.end(Buffer.from(await response.arrayBuffer()));
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const session = 'idle-test';
+  const root = join(dir, 'baton/runners');
+  const installed = openInstallation(root, 'idle', { home: homeDir, origin, hostname: 'vm-a',
+    credential: credentialIdentity(undefined, undefined, TOKENS['vm-a']) }, { session, legacyPath: null, cache: dir });
+  try {
+    const r = makeRunner({ session, stateFile: installed.file.path, installationState: installed.file, now: Date.now });
+    await grant(r, 1);
+    r.stop();
+  } finally { installed.close(); }
+  const bundle = join(dir, 'adapter');
+  mkdirSync(bundle);
+  writeFileSync(join(bundle, 'executor.mjs'), `export function createCustodian() { return { connect() { return {}; } }; }
+    export function createExecutor() {
+      const refuse = () => { throw Error('unexpected command'); };
+      return { api: 1, provides: [], start: refuse, exec: refuse, stop: refuse, end: refuse };
+    }`);
+  const target = resolve('dist/baton.mjs');
+  const build = { target, sha256: createHash('sha256').update(readFileSync(target)).digest('hex'),
+    tree: bundleDigest(dirname(target)), executor: `pinned:${bundle}@sha256:${bundleDigest(bundle)}`,
+    cli: true, protocol: 1, schema: 2, format: 1, retained: [head],
+    argv: ['--home', homeDir, '--repository', 'docs', '--hostname', 'vm-a', '--session', session,
+      '--url', origin, '--course-commit', head!, '--beat-every-ms', '500'] };
+  writeFileSync(join(root, 'idle/approvals.json'), JSON.stringify({ initial: target, builds: [build] }), { mode: 0o600 });
+  const env = { HOME: dir, PATH: process.env.PATH, XDG_STATE_HOME: dir, BATON_TOKEN: TOKENS['vm-a'] };
+  const child = spawn(process.execPath, [target, 'runner', 'supervise', '--instance', 'idle'], { env, stdio: 'inherit' });
+  const exited = once(child, 'exit');
+  try {
+    await until(() => beats, (n) => child.exitCode !== null || (n >= 3 && idle), 'supervised heartbeat');
+    expect(child.exitCode).toBeNull();
+    expect(await upgradeCommand(['--instance', 'idle', '--target', target], env)).toBe('activated 0');
+    child.kill('SIGTERM');
+    expect((await exited)[0]).toBe(0);
+  } finally {
+    if (child.exitCode === null) child.kill('SIGKILL');
+    server.closeAllConnections();
+    server.close();
+  }
+}, 60000);
+
 // Explicit cross-repo drill: build the CLI and set BATON_E2B_CUSTODY to
 // Fieldhouse's custody.mjs. Only the test host and disposable checkouts are used.
 it.runIf(process.env.BATON_E2B_CUSTODY)('B-653: replace the packaged CLI with two executing calls', async () => {
@@ -221,7 +279,7 @@ it.runIf(process.env.BATON_E2B_CUSTODY)('B-653: replace the packaged CLI with tw
     await grant(first, 4);
     first.stop();
     supervisor = await launchInstallation({ installation, instance: 'test', binding, credentials: { BATON_TOKEN: TOKENS['vm-a'] },
-      approvals, initial, custodian, holdHome, verifyResources: () => true, env, diagnostics: true });
+      approvals, initial, custodian, holdHome, exited() {}, verifyResources: () => true, env, diagnostics: true });
     const starts = () => said().filter((e) => e.ev === 'start');
     await until(starts, (xs) => xs.length === 4, 'four original CLI calls');
     gate('docs:T-3');

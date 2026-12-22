@@ -78,8 +78,15 @@ export function supervisor(dir, approved, host) {
         return `activated ${ids.size}`;
       } catch (error) {
         host.diagnostic?.(error);
-        if (!transferred || host.stopping()) throw new Error('transfer refused');
-        await activate(previous);
+        if (!transferred) throw new Error('transfer refused');
+        try {
+          requireSafe(!host.stopping());
+          await activate(previous);
+        } catch {
+          await host.retire?.();
+          host.exited?.(1);
+          throw new Error('recovery failed');
+        }
         return `rolled-back ${ids.size}`;
       }
     } finally {
@@ -212,7 +219,10 @@ export function processLauncher(store, runtime) {
         const ready = new Promise((ok, fail) => {
           peer.once('error', fail);
           peer.stdin.on('error', fail);
-          peer.once('exit', () => fail(new Error('controller exited')));
+          peer.once('exit', (code) => {
+            if (child === peer && generation === expected && admitted) runtime.exited?.(code);
+            fail(new Error('controller exited'));
+          });
           peer.on('message', async (msg) => {
             if (child !== peer || generation !== expected || !peer.connected) return;
             if (msg?.kind === 'paused') return paused?.(msg.accepted === true);
@@ -317,7 +327,7 @@ export function delegatedBacking(initial, legacyPath = null, fd = 4) {
 
 export async function upgradeCommand(args, env = process.env) {
   const [instanceFlag, instance, targetFlag, target] = args;
-  requireSafe(args.length === 4 && instanceFlag === '--instance' && targetFlag === '--target' &&
+  requireSafe(!env.BATON_PARENT && args.length === 4 && instanceFlag === '--instance' && targetFlag === '--target' &&
     /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(instance) && target && !/[\r\n\0]/.test(target));
   const root = env.XDG_STATE_HOME || join(homedir(), '.local', 'state');
   requireSafe(isAbsolute(root));

@@ -1755,6 +1755,11 @@ Example: baton report soak docs --max-idle-share 10 --json
     const { homeMain } = (await import('../scripts/baton-cli.mjs')).default;
     return homeMain(argv.slice(1));
   }
+  if (argv[0] === 'runner' && argv[1] === 'supervise') {
+    const credentials = takeRunnerCredentials();
+    const { superviseMain } = (await import('../scripts/baton-run.mjs')).default;
+    return superviseMain(argv.slice(2), credentials);
+  }
   if (argv[0] === 'runner' && argv[1] === 'upgrade') {
     const { upgradeCommand } = await import('../src/runner/upgrade.mjs');
     const outcome = await upgradeCommand(argv.slice(2));

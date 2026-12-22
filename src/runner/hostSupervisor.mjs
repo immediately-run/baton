@@ -10,7 +10,7 @@ const fence = (s) => s.lease_lost ? 0 : s.last_ok + s.lease_timeout_s * 1000 - 2
  * lifetime. Installation, host approvals and E2B custody never come from Git.
  * The host verifies resources beside the bundle (including dependencies). */
 export async function launchInstallation({ installation, instance, binding, credentials, approvals,
-  initial, custodian, verifyResources, holdHome, env = process.env, diagnostics = false }) {
+  initial, custodian, verifyResources, holdHome, exited, env = process.env, diagnostics = false }) {
   approvals = structuredClone(approvals);
   const store = installation.file;
   const dir = dirname(store.path);
@@ -27,7 +27,7 @@ export async function launchInstallation({ installation, instance, binding, cred
   const runtime = {
     diagnostics, diagnostic: diagnostics ? console.error : undefined,
     childEnv: { PATH: env.PATH, HOME: env.HOME, XDG_STATE_HOME: env.XDG_STATE_HOME },
-    handshake: true, startBudgetMs: 10000,
+    handshake: true, startBudgetMs: 10000, exited,
     stopping: () => stopping || store.failed,
     pause() {
       const s = store.get();
@@ -143,7 +143,8 @@ export async function launchInstallation({ installation, instance, binding, cred
       check(live.has(id));
       if (method === 'dispatch') {
         const p = store.get().claims?.find((p) => p.id === live.get(id).claim);
-        check(p?.operation?.id === args[2] && p.operation.session_id === id && !stopping);
+        check(p?.operation?.id === args[2] && p.operation.session_id === id &&
+          (!stopping || ['close', 'handoff'].includes(p.operation.kind)));
       }
       const result = await connection[method](...args);
       if (method === 'allocate' && live.has(id)) live.get(id).handle = result.handle;

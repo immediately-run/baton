@@ -87,6 +87,40 @@ grant change or automatic rollout is implied. SIGTERM, `wind-down` and
    Report old and new versions,
    outcome and counts without exposing handles or secrets.
 
+### Operator procedure for the opt-in launcher
+
+Drain the old installation first. Complete any legacy session import using the
+ordinary runner and stop it cleanly. The supervisor needs a named installation
+and a host account isolated from leg code. Do not use shared-user local legs,
+machine locks or an API 1-only executor. Keep the supervisor alive during
+upgrades. A supervisor restart still requires a drain.
+
+Stage immutable CLI directories, with their runtime dependencies, and a pinned
+executor exporting `createCustodian`. Keep them outside the home checkout. Do
+not let a leg write any part of the module search path. In the installation's
+private directory (`$XDG_STATE_HOME/baton/runners/NAME`, defaulting to
+`~/.local/state/baton/runners/NAME`), the operator installs `approvals.json`
+as an owner-only regular file (0600). Its `initial` field is an absolute CLI
+path. Its `builds` array contains one entry per approved CLI:
+
+- `target` is the canonical absolute path to the packaged `baton.mjs`; `sha256`
+  is the file digest. `tree` is the digest of its containing directory using
+  the pinned executor listing algorithm (`bundleDigest`). No symlinks.
+- Set `cli: true`, `protocol: 1`, `schema: 2`, `format: 1`. Use the same
+  `executor` value (`pinned:/absolute/directory@sha256:DIGEST`) for each entry.
+- `argv` is an array of runner arguments including explicit `--home`, `--session`,
+  `--url`, `--hostname`, `--repository` and `--course-commit` with their values.
+  Supply credentials through the normal host environment. `retained` lists the
+  full approved course commit ids, including those still in use.
+
+Run `baton runner supervise --instance NAME` under the service manager. It reads
+approvals at startup. From the same account, run `baton runner upgrade --instance
+NAME --target /absolute/path/to/baton.mjs`. `activated N` means the replacement
+passed recovery and admission for N slots. `rolled-back N` exits nonzero and
+means the previous build recovered the current records. On refusal, inspect
+the runner and its lease before retrying. Never delete the database, sockets
+or locks to force activation. SIGTERM requests the normal drain.
+
 ## Failure and migration (§9.2, R-BTN-6, R-BTN-26)
 
 An upgrade buys no time. Use the pre-transfer `last_ok` and the existing wall-clock fence

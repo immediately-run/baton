@@ -168,6 +168,9 @@ export class Runner {
     await this.tick();
     if (!this.sidecar.hasClaimView || this.sidecar.leaseLost || this.draining || this.stopped ||
       this.state.failed || this.state.get().claiming) throw new Error('recovery heartbeat refused');
+    await this.sidecar.settleDeclaration();
+    if (!this.sidecar.declarationSettled || this.sidecar.leaseLost || this.draining || this.stopped)
+      throw new Error('recovery declaration refused');
     await this.settlePersisted(false);
     if (this.persisted.length || this.parked.size || this.sidecar.leaseLost || this.draining || this.stopped ||
       this.sidecar.declaredConcurrency === null || !this.sidecar.coursesSettled) throw new Error('recovery incomplete');

@@ -403,7 +403,7 @@ export function bundleDigest(dir: string): string {
 const fenced = new Set<string>();
 let hooked = false;
 
-function fenceImports(dir: string) {
+export function fenceImports(dir: string) {
   fenced.add(dir.endsWith(sep) ? dir : dir + sep);
   if (hooked) return;
   hooked = true;

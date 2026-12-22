@@ -78,6 +78,13 @@ function checkFile(path: string): boolean {
   return true;
 }
 
+export function readApprovals(name: string): string {
+  if (!INSTANCE.test(name)) return fail('invalid instance');
+  const dir = join(installationRoot(process.env), name);
+  privateDir(dir);
+  return readPrivate(join(dir, 'approvals.json'));
+}
+
 function readPrivate(path: string): string {
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {

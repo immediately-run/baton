@@ -1075,13 +1075,15 @@ export class Sidecar {
     this.releaseWithdrawal(claimId);
     this.resumeEnd(pending);
   }
+  get declarationSettled(): boolean {
+    return this.coursesSettled && !this.grantAsked && this.sent != null &&
+      JSON.stringify(this.sent) === JSON.stringify(this.declaringList()) &&
+      this.sentAvailability === JSON.stringify(this.availability());
+  }
   async settleDeclaration(): Promise<boolean> {
     let beat = false;
     for (let n = 0; n < MAX_STALE_BEATS; n++) {
-      const claimOn = this.declaringList();
-      const stale = !this.coursesSettled || this.grantAsked || this.sent == null || JSON.stringify(this.sent) !== JSON.stringify(claimOn)
-        || this.sentAvailability !== JSON.stringify(this.availability());
-      if (!stale) break;
+      if (this.declarationSettled) break;
       await this.tick();
       beat = true;
       if (this.grantAsked && this.coursesSettled) break;
