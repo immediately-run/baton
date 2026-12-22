@@ -35,6 +35,8 @@ export interface LegRun {
 }
 
 export interface CourseLeg {
+  slots_held?: number;
+  max_concurrency?: number | null;
   leg: string;
   from: string[];
   to: string[];
@@ -45,6 +47,10 @@ export interface CourseLeg {
 }
 
 export interface CourseStation {
+  occupancy?: number;
+  high_watermark?: number | null;
+  low_watermark?: number | null;
+  paused?: boolean;
   station: string;
   start: boolean;
   end: boolean;
@@ -72,6 +78,9 @@ export interface CourseTicket {
 export interface Durations { count: number; median_s: number | null; max_s: number | null }
 
 export interface CourseAnswer {
+  entries?: { leg: string; pending: number; paused: string[] }[];
+  deadlocks?: { tickets: string[]; stations: string[]; recovery: string | null }[];
+  detection_incomplete?: boolean;
   course: { id: string; version: number | null; file: unknown; min_runner_version: number | null };
   refused: { version: number; reason: string; refused_at?: number } | null;
   runners: { declaring: number; alive: number };
