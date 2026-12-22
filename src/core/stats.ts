@@ -29,7 +29,7 @@ export interface CourseStats {
     legs: Record<string, { started: number; finished: number; abandoned: number; waited: Durations; ran: Durations; ready_now: { tickets: number; oldest_s: number | null };
       /** R-BTN-79: the leg's queue now — its unheld tickets queued for it — and its bound. */
       queue: { depth: number; max_queue: number | null } }>;
-    /** R-BTN-79: `closed` while any leg is over its `max_queue`. */
+    /** R-BTN-79: the course's local entry decision or legacy queue advice. */
     intake: 'open' | 'closed';
     /** Per station: how long a ticket rested there between one claim's end and the next claim. */
     stations: Record<string, { waited: Durations }>;
