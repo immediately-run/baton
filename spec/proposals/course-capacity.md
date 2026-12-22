@@ -143,14 +143,36 @@ through normal scheduling. Keep runner and key ceilings, `max_runs`, and tenant-
 [capability seats](../BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-11) independent.
 Session claims count toward leg concurrency even where they take no capability seat.
 
-**Offline orders.** [R-BTN-202](../BATON_SPEC/08-runners.md#sec-8-3) currently permits
-some local orders to start without a claim. Before enabling either limit, require every
-runner serving the course to keep local orders queued until Baton grants a claim. This
-restriction must survive restart and loss of connectivity. An old checkout cannot prove
-the absence of limits. Drain existing offline runs and retire or upgrade incompatible
-runners before activation; a server-side version check alone cannot stop a disconnected
-runner. On reconnect, check both gates normally. A saved result reserves no slot.
-The guarantee covers cooperating runners and sessions; Baton cannot prevent outside work.
+## Local orders always require a claim
+
+Replace the offline execution exception in [R-BTN-202](../BATON_SPEC/08-runners.md#sec-8-3)
+for **every course**, including courses with no configured limits. Keep `baton queue add`,
+`list` and `remove`, the order of local preferences, and the normal named claim path.
+
+- If Baton is unreachable or returns 5xx, retain the order across retries and restarts.
+  Even an explicit `@leg` with one departure station must wait. Do not launch an executor,
+  produce an offline result or spend an attempt because of the outage.
+- On reconnect, use the normal claim gates against Baton's current state. Preserve the
+  existing distinction between a ticket refusal and runner backoff. If a claim reply
+  was lost, retry the same `request_id` under [§9.1](../BATON_SPEC/09-claims.md#sec-9-1).
+  Start work only after confirming a valid claim and the accepted starting `advance`
+  for that run. An ambiguous response never authorizes speculative execution.
+- A run already authorized follows the existing lease, stop and fence rules. Losing
+  contact grants no extension and authorizes no subsequent leg.
+
+**Why this matters.** Two disconnected runners can each see the same last free slot.
+A later claim cannot undo overlapping execution. Even a checkout showing no limits
+can be stale. With one start path, every cooperating runner's execution corresponds to
+a run Baton authorized while the claim held its slot. Outside actions remain subject to
+the normal evidence rules.
+
+**Rollout.** Drain existing offline runs and reconcile saved results under the old rules
+before upgrading. Preserve any unexpected legacy result for operator review; never
+automatically execute it again or attach it to a new run. Retire the `local_order`
+reporting path in [§9](../BATON_SPEC/09-claims.md#sec-9-1) and
+[§14](../BATON_SPEC/14-api.md#sec-14) after migration, preserving historical records.
+Upgrade or retire every runner before relying on the guarantee. A server version check
+alone cannot stop a disconnected old binary.
 
 ## Consistency, compatibility and display
 
@@ -210,9 +232,15 @@ eligibility function and stored counts with an independent count from the underl
 7. With intake closed, apply a legitimate external arrival, reject admission based on
    evidence alone, and defer a new person question. Reopen with one waiting place at
    `start`: only one first question opens before the next gate check sees closure.
-8. Extend [S-BTN-242](../scenarios/S-BTN-242.md): disconnect two runners with local
-   orders for a single-slot leg. Neither starts offline, even after restart with an old
-   checkout. On reconnect only one acquires the slot.
+8. Replace the offline-start case in [S-BTN-242](../scenarios/S-BTN-242.md). Disconnect
+   two runners with explicit local orders for a single-slot leg. Across a timeout, 5xx
+   and restart with an old checkout, both orders survive and neither executor starts.
+   On reconnect only one acquires the slot. Repeat without limits: both still wait for
+   Baton. Preserve [S-BTN-336](../scenarios/S-BTN-336.md)'s backoff case.
+9. Lose a claim reply after commit, recover the same claim and verify one reservation
+   and one execution. Disconnect during an authorized run: check lease loss and prevent
+   the next leg from starting. Upgrade with a saved legacy result and verify it remains
+   inspectable without automatic replay.
 
 On adoption, amend the owning rules above, [§1](../BATON_SPEC/01-what-baton-is.md#sec-1)
 (R-BTN-45 and R-BTN-50), the data model, refusal table, decisions, vocabulary and
