@@ -256,6 +256,12 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
       - It closes when its cause ends, including the queue-health advisory (R-BTN-79). One raised within an hour of an earlier one of the same
         `(type, ticket, ref)` closing is the same entry, its `detail` counting the raises
         (`reraised`).
+      - **`baton.old-form`** (B-563, courier retirement) is one arena-level warning evaluated
+        on the alarm. Its detail counts distinct registered personal courier keys
+        (`personal-courier`) and distinct runner sessions whose latest accepted heartbeat in
+        the last day supplied `couriers`, even an empty list (`runner-heartbeat`). A session
+        counts in the arenas its key is still granted on. Revoked keys do not count. It closes
+        when neither form remains and is removed with the courier.
       - `baton.runner-faulting` is one notice per runner key in each arena with an
         attributed end (R-BTN-122); a leg outcome on the key closes its notices. On attribution
         or recovery, Baton evaluates `baton.fleet-faulting` in those arenas: one notice

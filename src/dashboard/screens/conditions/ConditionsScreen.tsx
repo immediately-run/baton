@@ -55,7 +55,8 @@ function QuestionRow({ question, repository }: { question: Question; repository:
 function ConditionRow({ condition, repository }: { condition: Condition; repository: string }) {
   const kind = kindOf(condition);
   const queueHealth = condition.type === 'baton.queue-health';
-  const page = queueHealth ? pathOrNull('repository/queue-health', { repository })
+  const oldForm = condition.type === 'baton.old-form';
+  const page = oldForm ? null : queueHealth ? pathOrNull('repository/queue-health', { repository })
     : pathOrNull('repository/conditions/{condition}', { repository, condition: textOf(condition.condition_id) });
   const interact = textOf(condition.type) === 'interact' || textOf(condition.type).startsWith('interact.');
   return (
@@ -94,8 +95,9 @@ function ConditionRow({ condition, repository }: { condition: Condition; reposit
           : condition.unblocks?.length ? <p>Waiting on its ticket: {condition.unblocks.map((id, i) => (
           <span key={id}>{i ? ', ' : ''}<TicketLink id={id} repository={repository} /></span>
         ))}</p> : null}
+        {oldForm ? <p>Arena owners: move notification delivery off couriers. Remove personal courier registrations and have runner operators omit the couriers field from heartbeats, even when the list is empty. This warning clears automatically.</p> : null}
         {condition.detail?.codes?.length ? <ul>{condition.detail.codes.map(({ code, count }) =>
-          <li key={code}><Text value={code} />: <Text value={count} /></li>)}</ul> : null}
+          <li key={code}><Text value={oldForm && code === 'personal-courier' ? 'Personal courier keys' : oldForm && code === 'runner-heartbeat' ? 'Runner sessions sending the couriers field' : code} />: <Text value={count} /></li>)}</ul> : null}
       </div>
       <div className="needs-act">
         {/* R-BTN-195: the session link Baton holds for the run, a link only on an allowed host. */}
