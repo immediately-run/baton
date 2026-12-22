@@ -397,10 +397,7 @@ and [replacing a CLI runner during a leg](../proposals/runner-upgrades.md).
       of forge paths from the claim answer, unchanged. For a claimed leg, `trusted` and
       `reads_only` are booleans from the loaded course's leg declaration (R-BTN-182, R-BTN-183).
       A session without a claim carries only the config repository's forge path
-      in `scope` (an empty list if the config repository has no forge path). For offline orders, the
-      runner keeps the last heartbeat's registered arena identity, including an explicit plain-git
-      arena, across sessions on the same checkout and uses it only for the same Baton instance and
-      arena. No field is derived from the
+      in `scope` (an empty list if the config repository has no forge path). No field is derived from the
       checkout's ticket file. These additions are optional in API 1: older runners may omit them.
       `builtin` and `home` ignore them; a `pinned` executor may read them but supplies none of
       them back to the runner. The claim id, runner secret and Baton credentials are not brief fields;
@@ -654,15 +651,10 @@ and [replacing a CLI runner during a leg](../proposals/runner-upgrades.md).
      by name before an unnamed claim (R-BTN-72), through every gate. A refusal of the ticket
      drops the order. `runner-backing-off` (R-BTN-122) is about the key, so the order or saved
      offline result stays queued for another try.
-  - **While Baton is unreachable, an order's leg starts without a claim.** The leg is the
-    order's `@leg` and the station the leg's only `from`; an order naming no leg, or a leg leaving
-    several stations, waits for Baton. Such a leg runs only at one claim (R-BTN-4's
-    bound 1), on a runner serving one course, at the config repository checkout's head. Its
-    `ctx.claim` names only the station it leaves. The runner logs that nothing guarantees another
-    runner is not running the same leg, and keeps asking Baton. No git write stands in for the lease
-    (R-BTN-193). A leg that finishes is closed — its evidence in git (R-BTN-83) — and its result
-    kept in the queue; a leg that fails drops the order and reports nothing.
-  - **The result is reported through a claim, and gated as usual.** When Baton answers again the
+  - **While Baton is unreachable every order waits**, even one naming a leg. Only a
+    successful claim allocates a slot (R-BTN-79). Upgrade all runners before relying on
+    limits; earlier clients could start offline.
+  - **Results saved by earlier runners** are reported through a claim. When Baton answers again the
     runner claims the ticket. When the claim's queued leg is the one run offline, from the same
     station, the first `advance` starts it and the runner finishes it from the kept result
     without running it again; the call that finishes it carries `local_order: {by, ran_at}`,

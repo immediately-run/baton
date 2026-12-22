@@ -601,9 +601,9 @@ export class OwnerState {
             row.ticket_id, ...cols.map((c) => value[c]));
         } else if (row.kind === 'station') {
           // The source observation does not participate in the target's new observation order.
-          this.c.store.exec(`INSERT INTO ticket_stations (ticket_id, station, path, path_len, to_end, next_leg, next_source, handoff_url, snapshot_sha, observation, person_expires_at)
-                             VALUES (?, ?, ?, ?, ?, ?, 'baton', ?, ?, 0, ?)`, row.ticket_id, value.station, value.path, value.path_len,
-            value.to_end, value.next_leg, value.handoff_url, value.snapshot_sha, value.person_expires_at);
+          this.c.store.exec(`INSERT INTO ticket_stations (ticket_id, station, path, path_len, to_end, next_leg, next_source, handoff_url, snapshot_sha, observation, person_expires_at, admitted)
+                             VALUES (?, ?, ?, ?, ?, ?, 'baton', ?, ?, 0, ?, ?)`, row.ticket_id, value.station, value.path, value.path_len,
+            value.to_end, value.next_leg, value.handoff_url, value.snapshot_sha, value.person_expires_at, Number(value.admitted === 1));
           this.c.restoreNext(repository, row.ticket_id, String(value.station), value.next_leg as string | null, at);
         } else if (row.kind === 'need') {
           this.c.store.exec(`INSERT INTO person_needs_met (ticket_id, idx, text)

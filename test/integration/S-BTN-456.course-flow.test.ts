@@ -1,0 +1,174 @@
+// S-BTN-456 — actual queue selections, lease transactions and reads on both hosts.
+import { beforeEach, describe, expect, it } from 'vitest';
+import file from '../fixtures/courses/roadmap-pr/course.json';
+import { advance, beat, claimItem, course, cutover, endClaim, Git, ORIGIN, ownerCall, placed, recommended, register, rows, seedPosition, setClock, tick, withCore } from '../helpers';
+
+const open = placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]);
+const reviewed = placed('reviewed', [['implement', 'pr-open'], ['review', 'reviewed']], [['fix', 'ready']]);
+const fixed = placed('fixed', [['implement', 'pr-open'], ['review', 'reviewed'], ['fix', 'fixed']], [['review', 'ready']]);
+const exit = placed('reviewed', [['implement', 'pr-open'], ['review', 'reviewed']], [['merge', 'ready']]);
+const high = { high_watermark: 1 };
+const pressure = () => rows('SELECT station, occupancy, paused FROM station_pressure ORDER BY station');
+const diagnosis = () => withCore((c) => c.flow.diagnose('docs'));
+const intake = () => withCore((c) => c.queues.intake('docs', 'roadmap-pr'));
+const board = (stations: Record<string, unknown>, legs: Record<string, unknown> = {}) => {
+  const git = new Git();
+  git.registry = [course(3, 3, { course: { ...file, stations: { ...file.stations, ...stations }, legs: { ...file.legs, ...legs } } })];
+  return git;
+};
+
+beforeEach(async () => {
+  await setClock(Date.parse('2026-12-22T10:00:00Z'));
+  await cutover();
+});
+
+describe('S-BTN-456 local admission and feedback', () => {
+  it('propagates only as the next station fills; a departure remains possible', async () => {
+    const git = board({ 'pr-open': high, reviewed: high }, { implement: { ...file.legs.implement, max_queue: 1 } });
+    git.add('D', {}, exit).add('A').add('N', { expedite: true });
+    expect((await git.postWithHistory(['D'])).status).toBe(200);
+    const w = await register('vm-a');
+    expect(await intake()).toBe('open');
+    expect(await recommended(w.id)).toContain('docs:N');
+    await seedPosition('docs:A', open);
+    expect(await intake()).toBe('closed');
+    expect(await recommended(w.id)).toEqual(['docs:D']);
+    expect((await claimItem('vm-a', w.secret, { ticket_id: 'docs:N' })).json).toMatchObject({
+      code: 'not-eligible', rule_code: 'station-pressure', class: 'capacity', flow: { stations: ['pr-open'] },
+    });
+    expect((await claimItem('vm-a', w.secret)).json.ticket_id).toBe('docs:D');
+    expect((await diagnosis()).groups).toEqual([]);
+  });
+
+  it('keeps pending filings outside occupancy and a released first claim inside', async () => {
+    const git = board({ filed: high });
+    expect((await git.add('A').add('B').post()).status).toBe(200);
+    const w = await register('vm-a');
+    expect(await pressure()).toEqual([{ station: 'filed', occupancy: 0, paused: 0 }]);
+    const c = (await claimItem('vm-a', w.secret, { ticket_id: 'docs:A' })).json;
+    expect(await intake()).toBe('closed');
+    expect((await endClaim('vm-a', w.secret, c.claim_id, { end_reason: 'released:requested' })).status).toBe(200);
+    expect((await git.refresh()).status).toBe(200);
+    expect(await recommended(w.id)).toEqual(['docs:A']);
+    expect(await pressure()).toEqual([{ station: 'filed', occupancy: 1, paused: 1 }]);
+  });
+
+  it('accepts overshoot by authorized claims and retains a pause between watermarks', async () => {
+    const git = board({ 'pr-open': { high_watermark: 2, low_watermark: 0 } });
+    git.add('A').add('B').add('C', {}, open).add('N');
+    expect((await git.postWithHistory(['C'])).status).toBe(200);
+    const a = await register('vm-a');
+    const b = await register('vm-b');
+    const x = (await claimItem('vm-a', a.secret, { ticket_id: 'docs:A' })).json.claim_id;
+    const y = (await claimItem('vm-b', b.secret, { ticket_id: 'docs:B' })).json.claim_id;
+    for (const [key, w, id] of [['vm-a', a, x], ['vm-b', b, y]] as const) {
+      expect((await advance(key, w.secret, id, { leg: 'implement' })).status).toBe(200);
+      expect((await advance(key, w.secret, id, { reached: 'pr-open', leg: 'review' })).status).toBe(200);
+    }
+    expect(await pressure()).toEqual([{ station: 'pr-open', occupancy: 3, paused: 1 }]);
+    for (const [key, w, id] of [['vm-a', a, x], ['vm-b', b, y]] as const) {
+      expect((await advance(key, w.secret, id, { reached: 'reviewed', leg: 'merge' })).status).toBe(200);
+    }
+    expect(await pressure()).toEqual([{ station: 'pr-open', occupancy: 1, paused: 1 }]);
+    await seedPosition('docs:C', exit);
+    expect(await intake()).toBe('open');
+  });
+
+  it('checks every potential outcome but keeps an unrelated selected entry open', async () => {
+    const git = board({ reviewed: high }, {
+      implement: { from: ['filed'], to: ['reviewed', 'pr-open'] },
+      other: { from: ['filed'], to: 'pr-open' },
+    });
+    git.add('D', {}, exit).add('A').add('B', {}, placed('filed', [], [['other', 'ready']]));
+    expect((await git.postWithHistory(['D', 'B'])).status).toBe(200);
+    const w = await register('vm-a');
+    expect(await intake()).toBe('open');
+    expect(await recommended(w.id)).toContain('docs:B');
+    expect(await recommended(w.id)).not.toContain('docs:A');
+  });
+});
+
+describe('S-BTN-456 hard leg concurrency', () => {
+  it('retains the assignment until the reaped runner is fenced', async () => {
+    const git = board({}, { implement: { ...file.legs.implement, max_concurrency: 1 } });
+    expect((await git.add('A').add('B').post()).status).toBe(200);
+    const a = await register('vm-a');
+    const b = await register('vm-b');
+    const { claim_id } = (await claimItem('vm-a', a.secret, { ticket_id: 'docs:A' })).json;
+    const reap = await ownerCall(`/v1/ui/claims/${claim_id}/reap`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Origin: ORIGIN }, body: JSON.stringify({ confirm: true }),
+    });
+    expect(await reap.json()).toMatchObject({ fence_pending: true });
+    expect((await claimItem('vm-b', b.secret, { ticket_id: 'docs:B' })).json.rule_code).toBe('leg-full');
+    await beat('vm-a', a.secret, { fenced: [{ claim_id, terminated: true }] });
+    expect((await claimItem('vm-b', b.secret, { ticket_id: 'docs:B' })).status).toBe(200);
+  });
+  it('assigns the slot atomically at claim, keeps it at first advance, and transfers it on a chain', async () => {
+    const git = board({}, { implement: { ...file.legs.implement, max_concurrency: 1 } });
+    expect((await git.add('A').add('B').post()).status).toBe(200);
+    const a = await register('vm-a');
+    const b = await register('vm-b');
+    const contenders = [['vm-a', a, 'docs:A'], ['vm-b', b, 'docs:B']] as const;
+    const results = await Promise.all(contenders.map(([key, w, ticket_id]) => claimItem(key, w.secret, { ticket_id })));
+    expect(results.map((r) => r.status === 200).filter(Boolean)).toHaveLength(1);
+    const index = results.findIndex((r) => r.status === 200);
+    const [key, w] = contenders[index];
+    const [, other, ticket] = contenders[1 - index];
+    expect(results[1 - index].json).toMatchObject({ rule_code: 'leg-full', class: 'capacity', flow: { slots_held: 1, max_concurrency: 1 } });
+    const id = results[index].json.claim_id;
+    expect((await advance(key, w.secret, id, { leg: 'implement' })).status).toBe(200);
+    expect(await recommended(other.id)).toEqual([]);
+    expect((await advance(key, w.secret, id, { leg: 'review', reached: 'pr-open' })).status).toBe(200);
+    expect(await recommended(other.id)).toEqual([ticket]);
+  });
+
+  it('shares a slot across sources and permits a finish after refusing a chain', async () => {
+    const git = board({}, { review: { ...file.legs.review, max_concurrency: 1 } });
+    git.add('A').add('B', {}, fixed);
+    expect((await git.postWithHistory(['B'])).status).toBe(200);
+    const a = await register('vm-a');
+    const b = await register('vm-b');
+    const id = (await claimItem('vm-a', a.secret, { ticket_id: 'docs:A' })).json.claim_id;
+    expect((await advance('vm-a', a.secret, id, { leg: 'implement' })).status).toBe(200);
+    expect((await claimItem('vm-b', b.secret, { ticket_id: 'docs:B' })).status).toBe(200);
+    expect((await advance('vm-a', a.secret, id, { leg: 'review', reached: 'pr-open' })).json.rule_code).toBe('leg-full');
+    expect((await endClaim('vm-a', a.secret, id, { end_reason: 'suspended:pr-open', reached: 'pr-open', next: 'review' })).status).toBe(200);
+    expect(await rows("SELECT station FROM ticket_stations WHERE ticket_id = 'docs:A'")).toEqual([{ station: 'pr-open' }]);
+  });
+});
+
+describe('S-BTN-456 actual closed waits', () => {
+  it('distinguishes a selected drain and in-flight work from a closed reentrant pair', async () => {
+    const git = board({ reviewed: high, fixed: high });
+    git.add('X', {}, exit).add('Y', {}, fixed).add('Z', {}, open);
+    expect((await git.postWithHistory(['X', 'Y', 'Z'])).status).toBe(200);
+    expect((await diagnosis()).groups).toEqual([]);
+    await seedPosition('docs:X', reviewed);
+    expect((await diagnosis()).groups).toEqual([{ tickets: ['docs:X', 'docs:Y'], stations: ['roadmap-pr:fixed', 'roadmap-pr:reviewed'], recovery: 'docs:X' }]);
+    const w = await register('vm-a');
+    expect(await recommended(w.id)).toEqual(['docs:X']);
+    expect((await claimItem('vm-a', w.secret)).status).toBe(200);
+    expect((await diagnosis()).groups).toEqual([]);
+  });
+
+  it('credits another occupant that can drain down to low', async () => {
+    const git = board({ reviewed: { high_watermark: 2 }, fixed: high });
+    git.add('X', {}, reviewed).add('Y', {}, fixed).add('E', {}, exit);
+    expect((await git.postWithHistory(['X', 'Y', 'E'])).status).toBe(200);
+    expect((await diagnosis()).groups).toEqual([]);
+  });
+
+  it('reports the pending prerequisite caught behind its own dependent without admitting it', async () => {
+    const git = board({ 'pr-open': high });
+    git.add('X', { depends_at: [{ ticket: 'docs:N', reached: ['merged'] }] }, open).add('N');
+    expect((await git.postWithHistory(['X'])).status).toBe(200);
+    expect((await diagnosis()).groups).toEqual([{ tickets: ['docs:N', 'docs:X'], stations: ['roadmap-pr:pr-open'], recovery: null }]);
+    const w = await register('vm-a');
+    expect(await recommended(w.id)).toEqual([]);
+    await tick();
+    expect(await rows("SELECT outcome FROM conditions WHERE type = 'baton.deadlock'")).toEqual([{ outcome: 'open' }]);
+    await seedPosition('docs:X', exit);
+    await tick();
+    expect(await rows("SELECT outcome FROM conditions WHERE type = 'baton.deadlock'")).toEqual([{ outcome: 'closed' }]);
+  });
+});

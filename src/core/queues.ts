@@ -7,14 +7,14 @@
 // A leg's `max_queue` is a warning threshold, never a gate: no ticket is held, refused or
 // reordered here. A depth rising above it logs `queue-over` and queues one notice per `owner`
 // courier (R-BTN-80), updated in place while the leg stays over and closed once it is back within
-// its bound; and a course with any leg over has its intake `closed`, which recommendations read
-// (Claims.recommend) as advice.
+// its bound. Only legacy courses also use these warnings as intake advice.
+import type { CourseFlow } from './courseFlow';
 import type { Conditions } from './conditions';
 import { logEvent } from './db';
 import type { Graph } from './graph';
 import type { Store } from './ports';
 
-/** A course's intake (R-BTN-79): `closed` while any of its legs is over its `max_queue`. */
+/** A course's intake summary (R-BTN-79). */
 export type Intake = 'open' | 'closed';
 
 /** The `queue-over` notice's payload (R-BTN-80, §4 `notices.payload_json`). */
@@ -48,6 +48,7 @@ const over = (r: QueueRow | undefined) => r != null && r.max_queue != null && r.
 export class Queues {
   constructor(private readonly c: {
     store: Store;
+    flow: CourseFlow;
     now: () => number;
     /** Whether a claim holds the ticket (R-BTN-75; Blocks.isHeld, the one definition). */
     held: (ticket: string) => boolean;
@@ -101,6 +102,7 @@ export class Queues {
       `SELECT m.ticket_id FROM leg_queue_members m LEFT JOIN ticket_stations s ON s.ticket_id = m.ticket_id
        WHERE m.repository_id = ? AND m.course_id = ? AND s.next_leg IS NOT m.leg ORDER BY m.ticket_id`, repo, course)) this.touch(m.ticket_id);
     const g = this.c.graph(repo, course);
+    this.c.flow.configure(repo, course, g);
     for (const r of this.rows<{ leg: string; depth: number; max_queue: number | null }>(
       'SELECT leg, depth, max_queue FROM leg_queues WHERE repository_id = ? AND course_id = ? ORDER BY leg', repo, course)) {
       const bound = g?.legs.get(r.leg)?.maxQueue ?? null;
@@ -121,6 +123,7 @@ export class Queues {
       this.c.notifications.closeCore(repo, 'baton.queue-over', ref);
     }
     this.exec('DELETE FROM leg_queues WHERE repository_id = ? AND course_id NOT IN (SELECT value FROM json_each(?))', repo, keep);
+    this.exec('DELETE FROM station_pressure WHERE repository_id = ? AND course_id NOT IN (SELECT value FROM json_each(?))', repo, keep);
     this.exec('DELETE FROM leg_queue_members WHERE repository_id = ? AND course_id NOT IN (SELECT value FROM json_each(?))', repo, keep);
   }
 
@@ -170,8 +173,10 @@ export class Queues {
 
   // ── reads ───────────────────────────────────────────────────────────────────────────────
 
-  /** A course's intake: `closed` while any of its legs is over its bound (R-BTN-79). */
+  /** R-BTN-79: a summary only; the gate checks the individual selected leg. */
   intake(repo: string, course: string): Intake {
+    const g = this.c.graph(repo, course);
+    if (g?.thresholds.size) return this.c.flow.entries(repo, course, g).every((e) => e.paused.length) ? 'closed' : 'open';
     return this.rows(`SELECT 1 FROM leg_queues WHERE repository_id = ? AND course_id = ? AND ${OVER_SQL} LIMIT 1`,
       repo, course).length ? 'closed' : 'open';
   }

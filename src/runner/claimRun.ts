@@ -27,7 +27,7 @@ import { leaseLostFrom, type PersistedClaim, type StateFile } from './state';
 import { DEFAULT_BRANCH_PATTERN } from '../defaults/course-pr';
 import { bareTicketId } from '../defaults/ticket-state';
 import { digestOfRead, MARKDOWN_SOURCE } from '../defaults/ticket-versions';
-import type { LocalOrder, LocalQueue, WorkedLeg } from './queue';
+import type { WorkedLeg } from './queue';
 import type { RunnerOptions } from './runner';
 import { timeoutEnd, type Sidecar } from './sidecar';
 import { msg } from './log';
@@ -226,7 +226,7 @@ export class ClaimRun {
     const cause = `the ${kind} session failed at ${detail}`;
     const check = failure.reason === HOST_PLACEMENT_END && this.executor.placementHealth
       ? undefined : { ...this.sessionCheck(kind, null, brief, 'lifecycle'), cause };
-    const charged = !this.offline && !this.claimLost() && !this.abortSignal() &&
+    const charged = !this.claimLost() && !this.abortSignal() &&
       this.host.lifecycleFailed?.(this.lifecycleKey(ticket, leg), ticket, cause, check);
     return { end_reason: charged ? 'released:cannot-finish:transient' : failure.reason, ...(detail ? { detail } : {}) };
   }
@@ -357,9 +357,6 @@ export class ClaimRun {
   /** Kept separately from the running leg's context, which may omit the ticket file. */
   verifiedTicketText?: string;
   private reviewTicketDir?: string;
-  /** R-BTN-202 (B-248): a leg run under a local order while Baton is unreachable — no claim (R-BTN-18), no
-   *  lease: nothing fences it, and no beat reports it. */
-  offline = false;
   /** R-BTN-202 (B-248): the leg this claim's ticket already ran under a local order, offline —
    *  its result reported in place of running it again when Baton offers that same leg. */
   preworked: WorkedLeg | null = null;
@@ -381,8 +378,6 @@ export class ClaimRun {
   /** R-BTN-6, R-BTN-26: the current claim is fenced — the runner's lease is lost, or Baton no
    *  longer lists this claim alone. */
   private claimLost(): boolean {
-    // R-BTN-202 (B-248): an offline leg holds no lease to lose.
-    if (this.offline) return false;
     return this.sidecar.leaseLost || this.lost;
   }
 
@@ -507,7 +502,7 @@ export class ClaimRun {
     const seq = report ? this.legSeq : null;
     return new SessionLifecycle((at) => {
       this.host.sessionReady?.(ticket);
-      if (!this.offline && seq != null && this.legSeq === seq) this.legReady = { seq, ready_at: at };
+      if (seq != null && this.legSeq === seq) this.legReady = { seq, ready_at: at };
     });
   }
 
@@ -1896,7 +1891,7 @@ export class ClaimRun {
       const timer = leaseTimer = setInterval(() => {
         // R-BTN-26: the fence computes the lease itself from the state file — the wall clock
         // against `last_ok` — never trusting only the sidecar's flag.
-        if ((!this.offline && leaseLostFrom(this.state.get(), this.o.now())) || this.claimLost() || this.host.isStopping()) {
+        if (leaseLostFrom(this.state.get(), this.o.now()) || this.claimLost() || this.host.isStopping()) {
           clearInterval(timer);
           resolve('lease-lost');
         }
@@ -2383,76 +2378,4 @@ export class ClaimRun {
     return { ticket, end_reason: body.end_reason as string, reached: (body.reached as string) ?? null, handoff };
   }
 
-  /** R-BTN-202: one order's leg, run offline in the home checkout — see `runOffline`. */
-  async runOfflineLeg(q: LocalQueue, order: LocalOrder, leg: string, at: string, sha: string, course: CourseLoad, why: string): Promise<void> {
-    const ticket = order.ticket_id;
-    const ranAt = new Date(this.o.now()).toISOString();
-    this.o.log(`baton: Baton is unreachable (${why}) — running ${ticket}'s ${leg} from ${at} WITHOUT A CLAIM, under ${order.by}'s local order, at the home's ${sha.slice(0, 10)} (R-BTN-202)`);
-    this.o.log(`baton: WARNING: nothing guarantees that another runner is not executing ${ticket}'s ${leg} at this moment — with Baton down, no one holds the ticket's lease. The result is reported to Baton through an ordinary claim when it answers again, and its gates decide it then`);
-    const scratch = claimScratch();
-    try {
-      if (!(await this.host.ensureLegLocks(this, leg, course))) {
-        this.o.log(`baton: ${ticket}'s ${leg} needs a machine lock another process holds — the order waits (R-BTN-178)`);
-        return;
-      }
-      this.inflight = { claimId: 0, ticket, course, leg, legAt: this.o.now(), child: null, waiters: [] };
-      const bare = bareTicketId({ id: ticket, home: this.o.repository });
-      let path: string | null = null;
-      try {
-        path = git(this.o.home, ['ls-files', '--', `*/${bare}.md`, `*/${bare}.mdx`]).split('\n').find((l) => l.trim() !== '') ?? null;
-      } catch { path = null; }
-      const ctx: Record<string, unknown> = {
-        ticket: { id: ticket, path, home: this.o.repository },
-        // No claim: the leg runs under a local order (R-BTN-202) — no id, no nonce, only the
-        // station it leaves, which leg scripts read (`ctx.claim?.station`).
-        claim: { id: null, nonce: null, station: at },
-        local_order: { by: order.by, ran_at: ranAt },
-        leg, run: runNumber(course.graph, [], leg, []),
-        snapshot: { sha, path: [], next: [] },
-        ...sourceContext(course),
-        handoff: null, resume: null, advice: null,
-        checkout: this.o.home, session: null,
-        state: this.state.view, runner: this.state.get().runner_id,
-      };
-      const outcome = await this.runLeg(course, leg, ctx, scratch);
-      if (outcome.kind === 'past-deadline') return; // Keep the unstarted order.
-      if (outcome.kind !== 'ok') {
-        const what = outcome.kind === 'crashed' ? `failed (${maskLegOutput(outcome.error, this.legSecrets)})` : outcome.kind === 'missing' ? `has no legs/${leg}.mjs at ${sha.slice(0, 10)}` : 'was stopped';
-        q.dropOrder(ticket);
-        this.o.log(`baton: ${ticket}'s offline ${leg} ${what} — the order is dropped, nothing is reported, and Baton offers the ticket as it stands (R-BTN-202)`);
-        return;
-      }
-      const verdict = decide(outcome.result, course.graph, leg, at);
-      if ('bug' in verdict) {
-        q.dropOrder(ticket);
-        this.o.log(`baton: ${ticket}'s offline ${leg} script bug: ${maskLegOutput(verdict.why, this.legSecrets)} — the order is dropped (R-BTN-202)`);
-        return;
-      }
-      const outputs = (outcome.result as { outputs?: unknown }).outputs;
-      if (outputs != null && (!Array.isArray(outputs) || outputs.length !== 0)) {
-        q.dropOrder(ticket);
-        this.o.log(`baton: ${ticket}'s offline ${leg} returned outputs; no closing evidence was written (R-BTN-82)`);
-        return;
-      }
-      const closed = await this.callClose(course.scripts.get(leg) ?? null, ctx, outcome.result);
-      if (closed !== null && typeof closed !== 'string') {
-        q.dropOrder(ticket);
-        this.o.log(`baton: ${ticket}'s offline ${leg} would not close — the order is dropped (R-BTN-202)`);
-        return;
-      }
-      q.recordWorked({ ticket_id: ticket, leg, at, result: outcome.result, closed: closed ?? null, by: order.by, ran_at: ranAt });
-      this.o.log(`baton: ${ticket}'s offline ${leg} finished: reached ${verdict.reached} — kept for Baton, and reported through a claim when it answers (R-BTN-202)`);
-    } finally {
-      await this.stopSession('offline-ended');
-      this.dropReviewTicket();
-      this.legChannel?.close();
-      this.legChannel = null;
-      this.legSessionUrl = null;
-      this.legSessionJoin = null;
-      this.inflight = null;
-      this.pendingAbort = null;
-      dropCourse(course.scratch);
-      rmSync(scratch, { recursive: true, force: true });
-    }
-  }
 }

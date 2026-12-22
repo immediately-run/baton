@@ -17,7 +17,7 @@ import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
 import { PROTECTED } from '../../src/core/policy';
 import type { Ports } from '../../src/core/ports';
 import {
-  ORIGIN, Git, SYNC_REPO_PATH, adminSession, course, cutover, keyCall, placed, register, rows, seedRepositoryOwner, seedRepositoryPolicyIn, sessionCall,
+  ORIGIN, Git, SYNC_REPO_PATH, adminSession, claimItem, course, cutover, keyCall, placed, register, rows, seedRepositoryOwner, seedRepositoryPolicyIn, sessionCall,
   setAdminKeys, setClock, tick, withCore,
 } from '../helpers';
 
@@ -57,6 +57,17 @@ beforeEach(async () => {
 });
 
 describe('S-BTN-414 a session claim at the gates', () => {
+  it('S-BTN-456: a session and runner compete for the same assignment', async () => {
+    git.registry = [course(4, 3, { course: { ...roadmapPr, legs: { ...roadmapPr.legs,
+      implement: { ...roadmapPr.legs.implement, sessions: 'allow', max_concurrency: 1 } } } })];
+    expect((await git.post()).status).toBe(200);
+    const w = await register('vm-a');
+    const c = await claim(owner, 'docs:T-1');
+    expect(c.status).toBe(200);
+    expect((await claimItem('vm-a', w.secret, { ticket_id: 'docs:T-2' })).json.rule_code).toBe('leg-full');
+    expect((await on(owner, c.json.claim_id, 'advance', { leg: 'implement' })).status).toBe(200);
+    expect((await claim(owner, 'docs:T-3')).json.rule_code).toBe('leg-full');
+  });
   it('S-BTN-181: a stale roster does not block owner-key claims or their renewal', async () => {
     const roster = await keyCall(owner, '/v1/owner/docs/grants');
     expect(roster.json.roster.state).toBe('baton.roster-stale');

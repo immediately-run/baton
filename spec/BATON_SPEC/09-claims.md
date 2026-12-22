@@ -57,6 +57,9 @@ is `active` until it ends `completed`, `released` or `reaped`.
     (R-BTN-24), and on a reconcile leg `evidence: [{ref, kind}]` and `displaced` (R-BTN-39).
   - The runner then reads the ticket from git and re-verifies it (R-BTN-34, R-BTN-5).
 - **One claim runs a run of legs** (unnumbered). A claim runs as many legs as it can.
+  - The claim authorizes its offered leg under R-BTN-79. A later start checks station
+    pressure and slots in the advance transaction. A refused chain leaves the prior run
+    intact: its holder can still finish or suspend with the arrival and evidence.
   - **Built advance request.** `POST /v1/runner/claims/{id}/advance` takes `leg` to start a
     run. If a leg is already running, include `reached` to finish it in the same call. To
     finish and queue a person's leg (R-BTN-116), send `reached` and `next` instead of `leg`;
