@@ -313,6 +313,7 @@ interface HeldClaim {
   course_id: string | null;
   start_path: string;
   offered_leg: string | null;
+  slot_leg: string | null;
   claim_observation: number;
 }
 
@@ -2246,7 +2247,7 @@ export class Claims {
    *  `advance` and `end`. */
   private held(holder: Holder, claimId: number) {
     const c = this.rows<HeldClaim & { person: string | null }>(
-      `SELECT id, runner_id, person, ticket_id, status, end_reason, station, leg, course_id, start_path, offered_leg, claim_observation
+      `SELECT id, runner_id, person, ticket_id, status, end_reason, station, leg, course_id, start_path, offered_leg, slot_leg, claim_observation
        FROM claims WHERE id = ?`, claimId)[0];
     if (!c && !this.anyCutOver()) throw new BatonError('not-cut-over', 'claims go through git until cutover (R-BTN-28)');
     if (c && !this.cutOver(c.ticket_id)) throw new BatonError('not-cut-over', `${repositoryOf(c.ticket_id)}'s claims go through git until its cutover (R-BTN-28)`);
@@ -2321,8 +2322,10 @@ export class Claims {
       if (b.reached && resolveStation(g, b.reached) !== station) throw offGraph(`the claim is at ${station}, running nothing`);
       // R-BTN-83: the first leg is the one the claim was offered.
       const started = this.rows('SELECT 1 FROM claim_legs WHERE claim_id = ?', claimId).length > 0;
-      authorized = !started && !!c.offered_leg;
-      if (!started && c.offered_leg && (resolveLeg(g, c.offered_leg) ?? c.offered_leg) !== leg) {
+      // The assignment follows successive renames. The historical offer's
+      // spelling may now identify a different leg with a different pool.
+      authorized = !started && c.slot_leg != null && resolveLeg(g, c.slot_leg) === leg;
+      if (!started && c.offered_leg && !authorized) {
         throw new BatonError('not-eligible', `not-queued: the claim was offered ${c.offered_leg}`, { rule: 1, rule_code: 'not-queued' });
       }
     }
