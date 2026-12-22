@@ -1,4 +1,4 @@
-// R-BTN-79, S-BTN-456. Only admission and the hysteresis latch need history.
+// R-BTN-79, S-BTN-459. Only admission and the hysteresis latch need history.
 // The lease itself owns the leg assignment; the board owns ticket positions.
 import { resolveLeg, resolveStation, type Graph } from './graph';
 import type { Store } from './ports';

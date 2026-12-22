@@ -1,4 +1,4 @@
-// S-BTN-456 — actual queue selections, lease transactions and reads on both hosts.
+// S-BTN-459 — actual queue selections, lease transactions and reads on both hosts.
 import { beforeEach, describe, expect, it } from 'vitest';
 import file from '../fixtures/courses/roadmap-pr/course.json';
 import { adminSession, advance, beat, claimItem, course, cutover, endClaim, Git, ORIGIN, ownerCall, placed, recommended, register, rows, seedPosition, sessionCall, setAdminKeys, setClock, tick, withCore } from '../helpers';
@@ -23,7 +23,7 @@ beforeEach(async () => {
   await cutover();
 });
 
-describe('S-BTN-456 local admission and feedback', () => {
+describe('S-BTN-459 local admission and feedback', () => {
   it('finds the drain past 200 expedited paused filings', async () => {
     const git = board({ 'pr-open': high });
     git.add('D', {}, open);
@@ -126,7 +126,7 @@ describe('S-BTN-456 local admission and feedback', () => {
   });
 });
 
-describe('S-BTN-456 hard leg concurrency', () => {
+describe('S-BTN-459 hard leg concurrency', () => {
   it('does not lend an unstarted assignment to a new leg reusing the original name', async () => {
     const git = board({});
     git.add('X', {}, reviewed);
@@ -214,7 +214,7 @@ describe('S-BTN-456 hard leg concurrency', () => {
   });
 });
 
-describe('S-BTN-456 actual closed waits', () => {
+describe('S-BTN-459 actual closed waits', () => {
   it('distinguishes a selected drain and in-flight work from a closed reentrant pair', async () => {
     const git = board({ reviewed: high, fixed: high });
     git.add('X', {}, exit).add('Y', {}, fixed).add('Z', {}, open);

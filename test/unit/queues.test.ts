@@ -108,7 +108,7 @@ describe('R-BTN-79: membership follows the queued leg and the hold', () => {
 });
 
 describe('R-BTN-79: the bound, as a warning', () => {
-  it('S-BTN-456: refreshes notices when the entry decision changes without moving the over-limit queue', async () => {
+  it('S-BTN-459: refreshes notices when the entry decision changes without moving the over-limit queue', async () => {
     const graph = bounded(null, 1);
     git.registry = [course(4, 3, { course: { ...graph, stations: { ...graph.stations, filed: { high_watermark: 1 } } } })];
     expect((await git.post()).status).toBe(200);

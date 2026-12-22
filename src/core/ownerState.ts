@@ -13,6 +13,7 @@ import { RUNNER_CUTOVER_MIGRATION } from './runnerKeyPolicy';
 import { BatonError } from './http';
 import { canonicalJson, checkFloorGuarantees, checkFloorName, isRetiredFloorGuarantee, retireRunnerDistrust, PRESETS, projectPolicyKnobs, sha256HexSync, validatePolicyDocument, type Policies } from './policy';
 import { DROP_PROTECTION_MIGRATION } from './deprecated';
+import { SERVICE_ARRIVAL_MIGRATION } from './attestations';
 import { parseSshKey } from './auth';
 import { checkInstanceSettings } from './instanceSettings';
 import { eventHead, logEvent } from './db';
@@ -481,14 +482,14 @@ export class OwnerState {
     // applied before it, which need not be 0207 — has its retired grants and floors ignored.
     const before = this.rows<{ n: number | null }>('SELECT MAX(id) AS n FROM _baton_migrations WHERE id < ?', DROP_PROTECTION_MIGRATION)[0].n;
     const legacy = mine >= DROP_PROTECTION_MIGRATION && before != null && b.schema_version === before;
-    // 0213's receipts never enter owner state. 0217 adds only an optional
-    // admission bit to exported positions; old paths still prove admission.
-    const receipts = mine === 213 || mine === 217;
-    const beforeCutover = (mine === RUNNER_CUTOVER_MIGRATION || mine === ROSTER_MIGRATION || receipts)
+    // Neither active-claim receipts nor the transient arrival queue is exported.
+    // 0217's admission bit is optional; old paths still prove admission.
+    const compatible = mine === 213 || mine === SERVICE_ARRIVAL_MIGRATION || mine === 217;
+    const beforeCutover = (mine === RUNNER_CUTOVER_MIGRATION || mine === ROSTER_MIGRATION || compatible)
       && b.schema_version === DROP_PROTECTION_MIGRATION;
-    const beforeReceipts = receipts && b.schema_version === ROSTER_MIGRATION;
-    const beforeFlow = mine === 217 && b.schema_version === 213;
-    if (b.schema_version !== mine && !legacy && !beforeCutover && !beforeReceipts && !beforeFlow) {
+    const olderCompatible = compatible && b.schema_version < mine &&
+      [ROSTER_MIGRATION, 213, SERVICE_ARRIVAL_MIGRATION].includes(b.schema_version);
+    if (b.schema_version !== mine && !legacy && !beforeCutover && !olderCompatible) {
       throw new BatonError('invalid-params', `the export's schema_version ${b.schema_version} is not this Baton's ${mine}`);
     }
     const { digest: _d, ...rest } = b;
