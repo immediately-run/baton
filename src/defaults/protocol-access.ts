@@ -49,10 +49,11 @@ export interface LegWireCtx extends CloseCtx {
   instructions?: string;
   displaced?: string;
   evidence?: unknown;
-  graph?: { legs?: Map<string, { maxRuns?: number }> | Record<string, {
+  graph?: { legs?: Map<string, { maxRuns?: number; reconciles?: Record<string, string | null> }> | Record<string, {
     max_runs?: number; needs_person?: string; inputs?: { answer?: { from?: string; required?: boolean } };
     kind?: string; asks?: string; answer_source?: string; from?: string[]; to?: string[];
     options?: { id: string; reached: string }[];
+    reconciles?: { to: Record<string, string | null> };
   }> };
 }
 
