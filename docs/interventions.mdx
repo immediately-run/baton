@@ -4304,3 +4304,91 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why:** Following B-660's prerequisites back from B-579 showed B-574 blocked by its child B-590 despite [#830](https://github.com/immediately-run/baton/pull/830) merging at `5ba05246f`. B-590 requires B-574 to finish before it starts.
 - **Resolution:** Reproduced the two directions with `ticketsMarkdown`. With clearance for [#981](https://github.com/immediately-run/baton/pull/981) (`81d096288`), waited for B-610 and B-654 to finish draft tests and checked for merge legs. Landed at 13:00:10 UTC (`d635c483a`). [Sync](https://github.com/immediately-run/baton/actions/runs/50806084902) succeeded. B-574 was ready for `reconcile`; B-590 still waited for it. B-660 still needs the intervening course work. No course position or status was edited.
 - **Autonomous handling:** B-41 covers the migration away from implicit child blocks. No ticket yet for detecting mixed circular waits across every source of gates. [Review #985](https://github.com/immediately-run/baton/pull/985) reproduces the failure and describes the checks.
+
+## 2026-12-21 20:40 UTC — Runner storage merged during a factory retest
+
+- **Host:** bering and vltava2.
+- **Tickets:** B-650.
+- **Why:** The owner requested a hand merge after repeated testing. A factory run reported a 401 in S-BTN-334. On the exact tested tree, two processes sharing one CPU reproduced a timeout followed by a reset of the next test's administrator registration. The factory log retained only the tail, so the original timeout remains inferred.
+- **Resolution:** Reran GitHub CI after its 40-minute limit; the rerun passed. [Checked the four review fixes](https://github.com/immediately-run/baton/pull/986#issuecomment-7925071515) and ran all 16 S-BTN-453 tests, typecheck and static checks against the combined tree. Merged [#986](https://github.com/immediately-run/baton/pull/986) as `eef1915ea` between draft tests and merge legs. Vltava2 still held claim 2759 for the non-draft retest at sync.
+- **Autonomous handling:** Isolate the randomized property from the other cases so a timeout cannot reset their fixture. Retain the first failure alongside the output tail. No ticket yet.
+
+## 2026-12-21 21:02 UTC — Retest timeout held the merged runner storage ticket
+
+- **Host:** vltava2, supervised from bering.
+- **Tickets:** B-650, blocking B-651 and B-652.
+- **Why:** Claim 2759 reached the 3,600-second limit without a verdict. The resulting spec hold survived a sync that found [#986](https://github.com/immediately-run/baton/pull/986) at `eef1915ea` as early merge evidence.
+- **Resolution:** Requested sync, answered condition 2183 with `retry` after verifying the evidence, and queued B-650 on bering. Baton selected reconciliation.
+- **Autonomous handling:** Surface the pending merge evidence alongside the hold so an owner can request reconciliation directly. See B-644 for blocked reconciliation.
+
+## 2026-12-21 21:22–21:27 UTC — Raise the test timeout on vltava2
+
+- **Host:** vltava2, supervised from bering.
+- **Tickets:** B-620, B-596, B-471, B-478, B-576, B-613.
+- **Why:** The runner log recorded six more tests hitting the [3,600-second limit](#2026-12-02-1832--vltava2-restarted-with-a-3600-s-test-gate-b-464). Successful full suites took 58–60 minutes. B-650's separate retry is recorded above.
+- **Resolution:** Set `RUN_TESTS_TIMEOUT_S` in the host configuration and `BATON_RUN_TESTS_TIMEOUT_S` in the launcher to 5,400. Requested a graceful drain after B-479's fix and arranged one restart on the same CLI and executor after the old process exits. Answered conditions 2136, 2144, 2150, 2159, 2163 and 2178 with `retry`. The retries return work to the shared queue.
+- **Autonomous handling:** B-464 supplies the host override. Warn when successful suites approach the bound and distinguish a host timeout from an invalid test script. No ticket yet for that warning.
+
+## 2026-12-21 21:24 UTC — Recheck intermittent failures
+
+- **Host:** bering.
+- **Tickets:** B-611, B-624, B-626, B-610, B-655.
+- **Why:** B-611's pre-merge suite timed out in the S-BTN-260 setup hook. The other four fixes could not reproduce their reported failures and pushed nothing. See the handoffs on [#958](https://github.com/immediately-run/baton/pull/958#issuecomment-7914303680), [#949](https://github.com/immediately-run/baton/pull/949#issuecomment-7875297836), [#922](https://github.com/immediately-run/baton/pull/922#issuecomment-7915728319) and [#987](https://github.com/immediately-run/baton/pull/987#issuecomment-7918698373).
+- **Resolution:** Retried conditions 2146, 2140, 2122, 2148 and 2157 for a fresh test verdict. No verdict was waived.
+- **Autonomous handling:** Let a fix request a bounded retest of an unchanged head with evidence of a transient failure. No ticket yet for this exact path.
+
+## 2026-12-21 21:24 UTC — Recover an exhausted attempt
+
+- **Host:** bering.
+- **Tickets:** B-627.
+- **Why:** A draft test lost its base, and a later fix ran out of time after the red test marker at `fa932984a`. The queue now offered `run-tests`.
+- **Resolution:** Retried condition 1965 once.
+- **Autonomous handling:** Show the failed leg alongside the next offered leg when presenting a retry. No ticket yet.
+
+## 2026-12-21 21:24–21:28 UTC — Restore a route for an old hand merge
+
+- **Host:** bering, production board.
+- **Tickets:** B-10.
+- **Why:** [#323](https://github.com/immediately-run/baton/pull/323) merged at `ce32e409e`, but B-10 sat at `reviewed` with no next leg. The board showed 61 waiting tickets.
+- **Resolution:** Answered condition 1803 with `queue:run-tests`. Baton then queued `reconcile` against the merge evidence. Expedited B-10 for verification; closure remains Baton's decision.
+- **Autonomous handling:** B-644 covers missing reconciliation after hand merges.
+
+## 2026-12-21 21:25 UTC — Diagnose an impossible next leg
+
+- **Host:** bering, production board.
+- **Tickets:** B-23, B-447.
+- **Why:** [#380](https://github.com/immediately-run/baton/pull/380) rewrote B-23 after the old [#326](https://github.com/immediately-run/baton/pull/326) closed. The board still pairs `fixed` with `implement`, which leaves only `filed`. Both prerequisites are satisfied.
+- **Resolution:** Left stall condition 808 visible. Its retry would reset the clock and leave `course-changed` in force. [#1002](https://github.com/immediately-run/baton/pull/1002) records the reproduction as a fixture for B-447.
+- **Autonomous handling:** Show the invalid pair and the implied station with a link to the approver action when B-447 ships.
+
+## 2026-12-21 21:28 UTC — Avoid a dependency cycle
+
+- **Host:** bering, production board.
+- **Tickets:** B-422, B-46, B-45, B-423.
+- **Why:** Condition 1978 proposed waiting for B-46's missing handlers. B-46 already waits on B-45, B-45 on B-423 and B-423 on B-422.
+- **Resolution:** Answered `go-on` and verified B-422 ready for `implement`. [#1002](https://github.com/immediately-run/baton/pull/1002) clarifies that B-422 covers implemented routes and B-46 registers its new handlers as it adds them. No dependency was removed.
+- **Autonomous handling:** Show the return path before offering a dependency that would close a cycle. No ticket yet for this check.
+
+## 2026-12-21 21:28 UTC — Send conflicted changes back through the test gate
+
+- **Host:** bering.
+- **Tickets:** B-425, B-563.
+- **Why:** The merge leg declined a course change on [#927](https://github.com/immediately-run/baton/pull/927) and saw cancelled CI on [#883](https://github.com/immediately-run/baton/pull/883). Both now conflict with `main`.
+- **Resolution:** Retried conditions 1962 and 1974. The test gate can route conflicts to `fix` and then review. The hand-merge requirement on the course still applies.
+- **Autonomous handling:** Offer a conflict retest when the base moves under a held merge. No ticket yet.
+
+## 2026-12-21 21:28 UTC — Triage the remaining test holds
+
+- **Host:** bering.
+- **Tickets:** B-552, B-462, B-496, B-189, B-493, B-588, B-629, B-178, B-632, B-633, B-640.
+- **Why:** The test queue included three explicit owner holds, an invalid stored answer (B-189), a citation prerequisite ([#945](https://github.com/immediately-run/baton/pull/945)), a course change ([#950](https://github.com/immediately-run/baton/pull/950)), [failing CI](https://github.com/immediately-run/baton/actions/runs/50566991977/job/156146366055), two heads newer than their approvals (#947 and #963), and two reviews with open follow-ups.
+- **Resolution:** Kept all eleven holds. Proposed the outstanding work on [#964](https://github.com/immediately-run/baton/pull/964#issuecomment-7927183492) and [#973](https://github.com/immediately-run/baton/pull/973#issuecomment-7927183532). B-189 needs a separate answer repair after B-640.
+- **Autonomous handling:** [#976](https://github.com/immediately-run/baton/pull/976) proposes B-646 for follow-up decisions. B-640 prevents another empty answer id.
+
+## 2026-12-21 21:27–21:30 UTC — Protect draft tests during manual landings
+
+- **Host:** bering, checking both hosts.
+- **Tickets:** B-642, B-613, B-634, B-479, B-656, B-659.
+- **Why:** Four merge attempts and two draft tests lost about 4.4 runner-hours to base changes in 24 hours. See the [earlier B-611 incident](#2026-12-15-1408--b-611s-attempts-exhausted-hold-lifted-by-hand-and-a-quiet-main-asked-for).
+- **Resolution:** Requested batch coordination on [#1001](https://github.com/immediately-run/baton/pull/1001#issuecomment-7927155663). Added a read-only check on bering for active merges, draft tests, uncertain PR matches and changing claims, and added it to the supervisor handoff. No hand landing in this intervention.
+- **Autonomous handling:** Expose safe landing windows from the board and forge. No ticket yet.
