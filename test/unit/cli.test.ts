@@ -760,6 +760,7 @@ describe('S-BTN-126: owner API key supplied by a proxy', () => {
     const args = ['owner', '--dev', 'grants', 'docs'];
     await expect(main(args)).rejects.toThrow(/-i KEY/);
     await expect(main([...args, '--proxy-bearer', '-i', 'unused'])).rejects.toThrow(/choose either/);
+    await expect(main(['board', 'docs', '--dev', '--proxy-bearer', '--runner-state', 'unused.sqlite'])).rejects.toThrow(/--runner-state requires the runner’s key file/);
     await expect(main(['owner', '--dev', '--proxy-bearer', 'sign', '--', 'file'])).rejects.toThrow(/SSH key/);
     await expect(main([...args, '--url', 'https://other.example', '--proxy-bearer'])).rejects.toThrow(/HTTPS origin/);
     for (const url of ['http://localhost', 'https://baton.example:444']) {

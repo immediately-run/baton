@@ -1866,11 +1866,9 @@ Example: baton report soak docs --max-idle-share 10 --json
   }
   if (p.runnerState || p.ticketOrder === 'ready') {
     if (!p.runnerState) throw new Error('tickets order --ready requires --runner-state FILE (the runner’s private state file)');
-    let state;
-    try { state = JSON.parse(readFileSync(p.runnerState, 'utf8')); }
-    catch { throw new Error('could not read the runner state file'); }
-    if (typeof state?.secret !== 'string' || !state.secret) throw new Error('the runner state has no secret; use the private file of a running runner');
-    p.runnerSecret = state.secret;
+    if (keyFile === PROXY_BEARER) throw new Error('--runner-state requires the runner’s key file (-i KEY); it cannot be used with --proxy-bearer');
+    const { readRunnerSecret } = (await import('../scripts/baton-run.mjs')).default;
+    p.runnerSecret = readRunnerSecret(p.runnerState, url, keyFile);
   }
   if (p.ticketOrder) return printTicketOrder(p, (request) => send(url, request, keyFile));
   const request = () => send(url, p, keyFile);
