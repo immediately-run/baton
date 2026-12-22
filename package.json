@@ -38,6 +38,7 @@
     "test:load": "npm run build:ui && BATON_LOAD_TEST=1 vitest run test/load/ --project local",
     "test:no-quint": "node scripts/check-operator-release.mjs --ci && npm run lint && vitest run",
     "check:operator-release": "node scripts/check-operator-release.mjs",
+    "check:skew": "node scripts/check-skew.mjs",
     "pretest:no-quint": "npm run build:ui",
     "typecheck": "node scripts/typecheck.mjs",
     "pretypecheck": "npm run build:ui",
