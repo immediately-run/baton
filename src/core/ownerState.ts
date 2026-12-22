@@ -18,7 +18,7 @@ import { checkInstanceSettings } from './instanceSettings';
 import { eventHead, logEvent } from './db';
 import { checkCapacity, checkOutsideNeed, checkOwnerStateStation, COURSE_ID, OUTSIDE_NEEDS_MAX, REPOSITORY_ID, TICKET_ID, checkUnblockedTrigger } from './validate';
 import { checkRegisteredDispatch } from './registry';
-import { heldPositionFault, holdPosition, type HeldPositionKind } from './heldPosition';
+import { CLEAR_HELD_POSITIONS_MIGRATION, heldPositionFault, holdPosition, type HeldPositionKind } from './heldPosition';
 import type { Forge } from './links';
 import type { Store } from './ports';
 import { ROSTER_MIGRATION } from './roster';
@@ -26,6 +26,11 @@ import { ROSTER_MIGRATION } from './roster';
 export const OWNER_STATE_FORMAT = 'baton.owner-state/v1';
 
 const HELD_KEY = 'held';
+
+function matchesHeldPosition(override: Record<string, unknown>, position?: Record<string, unknown>): boolean {
+  return override.override_kind != null && position != null
+    && override.route_station === position.station && override.route_leg === position.next_leg;
+}
 
 /** One exported section: its table, deterministic order, and whether its rows wait in
  *  `pending_owner_state` until the ticket is posted (and, for positions, placed). */
@@ -316,6 +321,15 @@ export class OwnerState {
         return left === right ? Number(a.idx ?? 0) - Number(b.idx ?? 0) : left < right ? -1 : 1;
       });
     }
+    // S-BTN-50: check the effective rows after merging pending and live state. A pending
+    // import can move again before applyPending has had a chance to clear a mismatch.
+    const positions = new Map(sections.ticket_stations.map((row) => [row.ticket_id, row]));
+    sections.ticket_overrides = sections.ticket_overrides.filter((row) => {
+      if (row.override_kind == null || matchesHeldPosition(row, positions.get(row.ticket_id))) return true;
+      row.route_station = row.route_leg = row.override_kind = null;
+      return row.expedite === 1 || row.hold === 1 || row.hold_reason != null || row.hold_since != null
+        || row.retry_after != null || row.runs_json != null || row.exhausted_retry_position != null;
+    });
     sections.attestations = this.sectionRows('attestations', 'id'); // Evidence is exported for audit, never restored.
     const schema = this.rows<{ n: number }>('SELECT COALESCE(MAX(id), 0) AS n FROM _baton_migrations')[0].n;
     if (schema >= ROSTER_MIGRATION) sections.roster_attestations = this.sectionRows('roster_attestations', 'repository_id');
@@ -484,9 +498,15 @@ export class OwnerState {
     // applied before it, which need not be 0207 — has its retired grants and floors ignored.
     const before = this.rows<{ n: number | null }>('SELECT MAX(id) AS n FROM _baton_migrations WHERE id < ?', DROP_PROTECTION_MIGRATION)[0].n;
     const legacy = mine >= DROP_PROTECTION_MIGRATION && before != null && b.schema_version === before;
-    const beforeCutover = mine >= RUNNER_CUTOVER_MIGRATION
+    // Active-claim receipts do not travel, and the held-position repair changes no
+    // exported columns. Keep both versions' import contracts explicit.
+    const receipts = 213;
+    const heldRepair = mine === CLEAR_HELD_POSITIONS_MIGRATION;
+    const beforeCutover = (mine === RUNNER_CUTOVER_MIGRATION || mine === ROSTER_MIGRATION || mine === receipts || heldRepair)
       && b.schema_version === DROP_PROTECTION_MIGRATION;
-    if (b.schema_version !== mine && !legacy && !beforeCutover) {
+    const sameExportShape = ((mine === receipts || heldRepair) && b.schema_version === ROSTER_MIGRATION)
+      || (heldRepair && b.schema_version === receipts);
+    if (b.schema_version !== mine && !legacy && !beforeCutover && !sameExportShape) {
       throw new BatonError('invalid-params', `the export's schema_version ${b.schema_version} is not this Baton's ${mine}`);
     }
     const { digest: _d, ...rest } = b;
@@ -603,8 +623,7 @@ export class OwnerState {
         const value = JSON.parse(row.row_json) as Record<string, unknown>;
         if (row.kind === 'override') {
           const position = positions.get(row.ticket_id);
-          const matches = value.override_kind != null && position != null
-            && value.route_station === position.value.station && value.route_leg === position.value.next_leg;
+          const matches = position != null && matchesHeldPosition(value, position.value);
           if (matches && !position.restored) {
             if (row.key === HELD_KEY) continue;
             // Restore independent fields on the first post, but keep the pair pending until

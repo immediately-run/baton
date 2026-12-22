@@ -1,5 +1,7 @@
 import type { Store } from './ports';
 
+export const CLEAR_HELD_POSITIONS_MIGRATION = 219;
+
 /** R-BTN-83's held-position kinds. The schema keeps no CHECK on them, so a new kind is a code
  * change here, not a table rebuild; every writer and the owner-state import check this list. */
 export const HELD_POSITION_KINDS = ['baton', 'owner'] as const;

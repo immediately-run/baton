@@ -1,0 +1,15 @@
+---
+title: B-635 review round 1
+description: Disposition of the held-position repair findings on PR 966.
+---
+
+Reviewed head: `bf503fa5d42f2fa15e2b60ed123a3cfa9891a31f`.
+[Forge verdict](https://github.com/immediately-run/baton/pull/966#issuecomment-7956964939): changes, two blockers and three should-fix findings.
+
+| Finding | Disposition |
+| --- | --- |
+| [Migration id collision](https://github.com/immediately-run/baton/pull/966#discussion_r5019633981) | Kept main's receipt migration at 0213 and moved the held-position repair and its rewind helper to 0219. |
+| [Upgrade repair untested](https://github.com/immediately-run/baton/pull/966#discussion_r5019633998) | S-BTN-50 replays the migration over existing pairs, checking preservation through pending placement, preservation of expedite and hold, and removal of a pair-only row. |
+| [Unbounded import compatibility](https://github.com/immediately-run/baton/pull/966#discussion_r5019634009) | Compatibility is explicit. 0219 retains 0213's older import support and accepts 0213 itself: neither migration changes the exported sections. |
+| [Insert trigger untested](https://github.com/immediately-run/baton/pull/966#discussion_r5019634015) | Position tests write the pair before inserting the station and check matching and mismatched inserts independently of deletion. |
+| [Stale pair in pending export](https://github.com/immediately-run/baton/pull/966#discussion_r5019634023) | Export checks the pair against the exported position, without rewriting the sealed store. S-BTN-50 covers export before the first post. |

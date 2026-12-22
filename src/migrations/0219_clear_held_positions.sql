@@ -20,7 +20,7 @@ CREATE TRIGGER clear_inserted_held_position AFTER INSERT ON ticket_stations BEGI
     AND (route_station IS NOT NEW.station OR route_leg IS NOT NEW.next_leg);
 END;
 
--- Older imports could apply the override before placing its pending position.
+-- S-BTN-50: older imports could apply the override before placing its pending position.
 -- Put matching pairs back beside that pending position before clearing live rows.
 INSERT INTO pending_owner_state (repository_id, ticket_id, kind, key, row_json)
 SELECT p.repository_id, p.ticket_id, 'override', 'held', json_object(

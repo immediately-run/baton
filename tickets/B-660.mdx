@@ -1,0 +1,46 @@
+---
+id: B-660
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: "B-660 — Courses: explain paused intake on the compact progress cards"
+depends_on: [B-579]
+project: baton-ui-v2
+repos: [baton]
+description: Identify over-limit queues alongside course progress and keep full detail on the course page.
+---
+
+B-579 supplies compact course cards with station progress and throughput. Keep queue pressure visible on those cards after the per-leg table moves to the detail page. The production course had 28 queued against a limit of 15, with the cause hidden among overlapping graph labels.
+
+**Depends on:** B-579.
+
+**Not needed:** B-352 — the queue depths and limits are present in the existing course summary, independent of selection verdicts.
+
+**Not needed:** B-543 — displaying queue pressure does not require inherited ticket urgency.
+
+**Spec:** [Queue depth and intake](../spec/BATON_SPEC/05-courses.md), [BATON_SPEC §11.4](../spec/BATON_SPEC/11-people.md#sec-11-4).
+
+### What to build
+
+1. Use the existing course summary's intake and queue data. Where intake is closed, identify the over-limit leg, its depth and threshold, and the number of additional over-limit legs in a compact line. Use a stable order and handle missing data without inventing a reason.
+2. Keep the whole card a single keyboard-accessible link to its course. Show all over-limit legs with their numbers on the detail page and retain the map, leg inspection and statistics. Keep normal cards quiet and preserve refused-file notices.
+
+### Trust
+
+Course names, thresholds and legs are server data. Render as text with existing internal paths. Do not load course code or additional per-ticket data.
+
+### Invariants
+
+R-BTN-79 remains advisory. Keep S-BTN-76, name the summary scenario per R-BTN-31 and keep presentation independent of course names.
+
+### Exit criteria
+
+- [ ] Fixtures cover open intake, single and multiple queues over their limits, missing detail, hostile leg names and refused files.
+- [ ] Cards retain B-579's station and throughput line, readable pressure at 375 px and a single accessible route to full detail.
+- [ ] Typecheck and the test suite pass.
+
+## Status
+
+_filed 2026-12-21._

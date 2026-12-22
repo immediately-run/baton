@@ -1,4 +1,5 @@
 import { MIGRATIONS } from '../../src/migrations';
+import { CLEAR_HELD_POSITIONS_MIGRATION } from '../../src/core/heldPosition';
 
 // Rewinding a migrated database must remove views and cross-table triggers before their
 // source tables. SQLite otherwise keeps an invalid view while older ALTER TABLEs run.
@@ -180,12 +181,17 @@ export function seedLegacyArenaRetry(store: Store, repository: string, policy: {
   });
 }
 
-/** Rewind B-38's held positions (0206): the trigger first, then its three columns. */
-export function rewindHeldPositionsMigration(store: Store): void {
+/** Rewind B-635 without removing the stored held positions. */
+export function rewindClearHeldPositionsMigration(store: Store): void {
   store.exec('DROP TRIGGER IF EXISTS prune_cleared_held_position');
   store.exec('DROP TRIGGER IF EXISTS clear_deleted_held_position');
   store.exec('DROP TRIGGER IF EXISTS clear_inserted_held_position');
-  store.exec('DELETE FROM _baton_migrations WHERE id = 213');
+  store.exec('DELETE FROM _baton_migrations WHERE id = ?', CLEAR_HELD_POSITIONS_MIGRATION);
+}
+
+/** Rewind B-38's held positions (0206): the trigger first, then its three columns. */
+export function rewindHeldPositionsMigration(store: Store): void {
+  rewindClearHeldPositionsMigration(store);
   store.exec('DROP TRIGGER clear_held_position');
   store.exec('ALTER TABLE ticket_overrides DROP COLUMN override_kind');
   store.exec('ALTER TABLE ticket_overrides DROP COLUMN route_station');
