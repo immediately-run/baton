@@ -160,6 +160,25 @@ export class Runner {
    * the claim loop ends the claim at the next leg boundary with its hand-off, the idle wait
    * returns, and work() ends without claiming again. */
   private draining = false;
+  private upgrading = false;
+  /** A supervised controller boots behind an admission gate. Historic claims
+   * must be accounted for before the supervisor may admit a fresh claim. */
+  async recoverForUpgrade() {
+    this.upgrading = true;
+    await this.tick();
+    if (!this.sidecar.hasClaimView || this.sidecar.leaseLost || this.draining || this.stopped ||
+      this.state.failed || this.state.get().claiming) throw new Error('recovery heartbeat refused');
+    await this.settlePersisted(false);
+    if (this.persisted.length || this.parked.size || this.sidecar.leaseLost || this.draining || this.stopped ||
+      this.sidecar.declaredConcurrency === null || !this.sidecar.coursesSettled) throw new Error('recovery incomplete');
+  }
+  admitAfterUpgrade(): void { this.upgrading = false; }
+  pauseForUpgrade(): boolean {
+    if (this.upgrading || this.draining || this.stopped || this.claimsOut || this.offlineSlot ||
+      this.parked.size || this.persisted.length || this.state.failed || this.sidecar.leaseLost) return false;
+    this.upgrading = true;
+    return true;
+  }
   /** Bumps with every claim: an answer a beat started before the claim cannot fence it. */
   private epoch = 0;
   /** B-244: one line on entry and on a changed refusal, not one per beat. */
@@ -526,6 +545,7 @@ export class Runner {
   /** One claim attempt (R-BTN-72): the claim Baton granted, in a fresh slot already held, or
    *  null when nothing was claimable — or when the runner holds its bound (B-188). */
   private async claimNext(once = false): Promise<{ claim: ClaimAnswer; slot: ClaimRun } | null> {
+    if (this.upgrading) return null;
     this.roomMade = false;
     // The runner must exist before it can claim (§5): one heartbeat registers it. Whether this
     // attempt is the registration (B-93) is read before this attempt's own beat: an attempt that
@@ -621,6 +641,7 @@ export class Runner {
     }
     // Recheck at the dispatch boundary: the host can lower the value during any await above,
     // but an increase is usable only once Baton answers a beat carrying it.
+    if (this.upgrading) return null;
     const limit = this.sidecar.claimLimit;
     if (this.sidecar.takeConcurrencyRaise()) this.fillingRaise = true;
     if (this.slots.size + this.persisted.length + this.claimsOut >= limit || this.offlineSlot) {

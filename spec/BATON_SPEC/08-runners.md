@@ -320,6 +320,14 @@ and [replacing a CLI runner during a leg](../proposals/runner-upgrades.md).
     reconnects to each claim's still-running session through the executor's `reattach`; a
     session it cannot reach ends its claim `released:cannot-finish:transient`. Past the lease
     its claims are reaped (§9.5).
+  - **Supervised installations (S-BTN-454).** A host that owns the home lock, private
+    SQLite writer and executor sessions can expose `baton runner upgrade --instance NAME
+    --target PATH`. Only host-approved bundles are eligible. The supervisor pauses admission,
+    checks the retained commits and original calls, commits a new controller generation and
+    fences the previous controller. Its successor authenticates to Baton and reconciles the
+    saved slots before admission. A failed start gets one attempt with the previous approved
+    build against the current records. The original lease and dispatch bounds still apply.
+    Ordinary runners, API 1 and installations requiring machine locks must drain.
   - **Interrupted operations in a named installation (S-BTN-454).** Commit the claim
     request before asking Baton; install the slot and clear its intent together. If the reply
     was lost, observe the original request in the authenticated claim list and settle it without
@@ -501,7 +509,8 @@ and [replacing a CLI runner during a leg](../proposals/runner-upgrades.md).
         before accepting input or replies. Format 1 bounds the opaque handle to 4 KiB, input and
         event text to 64 KiB, and each inline result stream to 1 MiB (UTF-8 bytes). Recovery handles,
         control endpoints and credentials are host-private. The contract and disposable test
-        executor are built; the deployment adapter and runner activation path are not.
+        executor and supervised CLI activation are covered by disposable fixtures.
+        Production hosts must provide isolation, approvals and independent execution custody.
     - `placementHealth() → {ready, freeSlots?}`, optional, reports whether the host can place
       another session before the runner claims. A reported zero free slots also means no
       placement capacity. An API 1 `start` failure for host placement may carry `code: 'HOST_PLACEMENT'`.

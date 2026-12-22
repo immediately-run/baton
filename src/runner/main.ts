@@ -33,6 +33,8 @@ import { LocalQueue, queueMain, queuePath } from './queue';
 import { fileURLToPath } from 'node:url';
 import { credentialIdentity, installationRoot, openInstallation } from './installation';
 import { callBridge, type CallConnection } from './callBridge';
+import { StateFile, type RunnerState } from './state';
+import { delegatedBacking } from './upgrade.mjs';
 import { capabilityChecks } from './capabilityChecks';
 import { runnerCachePath, serveConcurrency, validConcurrency } from './concurrencySocket.mjs';
 
@@ -728,7 +730,9 @@ let exitHookFn: ((code: number | undefined) => void) | null = null;
 
 type RunMainIO = {
   /** Supplied by the host launcher on its private IPC channel only. */
-  custody?: { connection: CallConnection; generation: number; retainedCourses: readonly string[] };
+  custody?: { connection: CallConnection; generation: number; retainedCourses: readonly string[];
+    state: RunnerState; path: string; session: string; binding: Record<string, string>;
+    ready: (runner: Runner) => Promise<void> };
   log?: (l: string) => void;
   fetch?: (home: string) => void;
   transport?: (req: Request) => Promise<Response>;
@@ -870,16 +874,23 @@ async function prepareRunner(argv: string[], a: RunArgs, io: RunMainIO, credenti
   }
   // One runner per home checkout: its legs run in the working tree (R-BTN-131). Node's default
   // SIGINT/SIGTERM exit skips \`finally\`, so the lock is released on those signals too.
-  const release = holdHome(home);
+  const release = io.custody ? () => {} : holdHome(home);
   let installation: ReturnType<typeof openInstallation> | undefined;
   try {
     if (a.instance) {
       const cache = cacheDir();
       const session = a.session;
       const credential = credentialIdentity(credentialFile, credentials.BATON_KEY, credentials.BATON_TOKEN);
-      installation = openInstallation(installationRoot(io.env ?? process.env), a.instance,
-        { origin: new URL(a.url).origin, credential, hostname: a.hostname, home },
-        { session, cache, legacyPath: a.importSession ? join(cache, `${session}.json`) : null });
+      const binding = { origin: new URL(a.url).origin, credential, hostname: a.hostname, home };
+      if (io.custody) {
+        const delegated = io.custody;
+        if (a.importSession || Object.keys(a.locks).length || delegated.state.controller?.generation !== delegated.generation ||
+          Object.entries(binding).some(([k, v]) => delegated.binding[k] !== v)) throw new Error('incompatible delegated installation');
+        installation = { file: new StateFile(delegated.path, delegatedBacking(delegated.state)), session: delegated.session, close() {} };
+      } else {
+        installation = openInstallation(installationRoot(io.env ?? process.env), a.instance, binding,
+          { session, cache, legacyPath: a.importSession ? join(cache, `${session}.json`) : null });
+      }
       a.session = installation.session;
       say(`baton: installation ${a.instance} uses session ${a.session}`);
     }
@@ -1012,6 +1023,11 @@ async function workRunner(a: RunArgs, io: RunMainIO, startup: NonNullable<Awaite
   let control: Awaited<ReturnType<typeof serveConcurrency>> = null;
   try {
     control = await serveConcurrency(runnerCachePath(), a.session, (n) => runner!.localConcurrency(n), say);
+    if (io.custody) {
+      await runner.recoverForUpgrade();
+      await io.custody.ready(runner);
+      runner.admitAfterUpgrade();
+    }
     const result = await runner.work();
     if (!exitCode) exitCode = result;
   } finally {

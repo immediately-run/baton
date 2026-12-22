@@ -12,6 +12,14 @@ import { runnerApi, runnerClock, testRunner, until } from '../lib/runnerRig';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { GitRepo } from '../lib/gitRepo';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { launchInstallation } from '../../src/runner/hostSupervisor.mjs';
+import { holdHome } from '../../src/runner/home';
+import { upgradeCommand } from '../../src/runner/upgrade.mjs';
+import { credentialIdentity } from '../../src/runner/installation';
+import { bundleDigest } from '../../src/runner/executor';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -132,6 +140,87 @@ const said = (): { ev: string; ticket: string; checkout?: string; aborted?: bool
 const owner = (path: string, body: unknown) =>
   ownerCall(path, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: ORIGIN }, body: JSON.stringify(body) });
 const gate = (id: string) => writeFileSync(join(gates, id), '');
+
+// Explicit cross-repo drill: build the CLI and set BATON_E2B_CUSTODY to
+// Fieldhouse's custody.mjs. Only the test host and disposable checkouts are used.
+it.runIf(process.env.BATON_E2B_CUSTODY)('B-653: replace the packaged CLI with two executing calls', async () => {
+  await post(['T-1', 'T-2', 'T-3']);
+  const originalPin = head!;
+  const script = '.baton/courses/relay/legs/check.mjs';
+  writeFileSync(join(homeDir, script), checkLeg(log, gates).replace("ev: 'start'", "ev: 'new-start'"));
+  execFileSync('git', ['-C', homeDir, 'commit', '--no-gpg-sign', '-qm', 'next pin', '--', script]);
+  const nextPin = execFileSync('git', ['-C', homeDir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  const { custody } = await import(/* @vite-ignore */ process.env.BATON_E2B_CUSTODY!);
+  const server = createServer(async (req, res) => {
+    try {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const headers = new Headers(req.headers as Record<string, string>);
+      headers.delete('host');
+      const response = await hostCall(new Request(ORIGIN + req.url, { method: req.method, headers,
+        ...(chunks.length ? { body: Buffer.concat(chunks) } : {}) }));
+      response.headers.forEach((value, key) => res.setHeader(key, value));
+      res.writeHead(response.status);
+      res.end(Buffer.from(await response.arrayBuffer()));
+    } catch { res.writeHead(500).end(); }
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const binding = { home: homeDir, origin, hostname: 'vm-a', credential: credentialIdentity(undefined, undefined, TOKENS['vm-a']) };
+  const session = 'live-replace-test';
+  const installation = openInstallation(join(dir, 'baton/runners'), 'test', binding, { session, legacyPath: null, cache: dir });
+  const first = makeRunner({ session, stateFile: installation.file.path, installationState: installation.file, concurrency: 2, now: Date.now });
+  const base = builtinExecutor();
+  const custodian = custody({ ...base, start: async (o: Parameters<Executor['start']>[0]) =>
+    ({ ...await base.start(o), sandbox: o.brief.session_id }) });
+  const env = { HOME: dir, PATH: process.env.PATH, XDG_STATE_HOME: dir };
+  const bundleDir = join(dir, 'executor');
+  mkdirSync(bundleDir);
+  writeFileSync(join(bundleDir, 'executor.mjs'), `export function createExecutor() {
+    const refuse = () => { throw Error('unmanaged execution'); };
+    return { api: 1, provides: [], start: refuse, exec: refuse, stop: refuse, end: refuse };
+  }`);
+  const initial = resolve('dist/baton.mjs');
+  const target = resolve(`dist/drill-${process.pid}.mjs`);
+  const broken = join(dir, 'broken.mjs');
+  writeFileSync(target, `${readFileSync(initial, 'utf8')}\n// drill receiver\n`, { mode: 0o600 });
+  writeFileSync(broken, 'process.exit(1);', { mode: 0o600 });
+  const build = { sha256: createHash('sha256').update(readFileSync(initial)).digest('hex'),
+    executor: `pinned:${bundleDir}@sha256:${bundleDigest(bundleDir)}`, cli: true, protocol: 1, schema: 2, format: 1,
+    retained: [originalPin, nextPin], argv: ['--home', homeDir, '--repository', 'docs', '--hostname', 'vm-a', '--url', origin,
+      '--course-commit', originalPin, '--concurrency', '2', '--beat-every-ms', '500'] };
+  const approvals = new Map([initial, target, broken].map((path) => [path, { ...build,
+    sha256: createHash('sha256').update(readFileSync(path)).digest('hex'),
+    argv: build.argv.map((v) => path === target && v === originalPin ? nextPin : v) }]));
+  let supervisor;
+  try {
+    await grant(first, 2);
+    first.stop();
+    supervisor = await launchInstallation({ installation, instance: 'test', binding, credentials: { BATON_TOKEN: TOKENS['vm-a'] },
+      approvals, initial, custodian, holdHome, verifyResources: () => true, env, diagnostics: true });
+    const starts = () => said().filter((e) => e.ev === 'start');
+    await until(starts, (xs) => xs.length === 2, 'two original CLI calls');
+    const before = installation.file.get().claims!.map((p) => [p.id, p.run_id, p.ctx?.deadline_at]);
+    expect(await upgradeCommand(['--instance', 'test', '--target', target], env)).toBe('activated 2');
+    expect(await upgradeCommand(['--instance', 'test', '--target', broken], env)).toBe('rolled-back 2');
+    expect(installation.file.get().controller).toEqual({ target, generation: 4 });
+    expect(installation.file.get().claims!.map((p) => [p.id, p.run_id, p.ctx?.deadline_at])).toEqual(before);
+    gate('docs:T-1');
+    gate('docs:T-2');
+    await until(() => said().filter((e) => e.ev === 'new-start'), (xs) => xs.length === 1, 'subsequent dispatch uses new pin');
+    gate('docs:T-3');
+    await until(claimRows, (xs) => xs.filter((x) => x.end_reason === 'suspended:checked').length === 3, 'all claims settled');
+    expect(said().filter((e) => e.ev === 'handoff')).toHaveLength(3);
+    expect(starts()).toHaveLength(2);
+  } finally {
+    await supervisor?.close();
+    installation.close();
+    server.closeAllConnections();
+    server.close();
+    rmSync(target, { force: true });
+  }
+}, 90000);
 
 it.each(['receipt', 'stopped channel', 'bounded receipt'] as const)('S-BTN-454: completes a recovered %s without another leg call', async (source) => {
   await post(['T-1']);

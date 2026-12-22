@@ -1,7 +1,7 @@
 // Host-side control endpoint. Its parent is the named installation's private
 // directory. No approval or executable bytes come from the request.
 import { createHash } from 'node:crypto';
-import { lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { lstatSync, readFileSync, realpathSync, readSync, writeSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer, createConnection } from 'node:net';
@@ -24,7 +24,7 @@ function staged(target, approvals) {
   const bytes = readFileSync(target);
   requireSafe(digest(bytes) === approved.sha256);
   // The host starts the exact bytes checked here as a self-contained bundle.
-  return { ...approved, bytes };
+  return { ...approved, bytes, target };
 }
 
 export function supervisor(dir, approved, host) {
@@ -120,6 +120,7 @@ export function processLauncher(store, runtime) {
   let child;
   let generation = store.get().controller?.generation ?? 0;
   let admitted = false;
+  let paused;
   const retire = async () => {
     const old = child;
     child = undefined;
@@ -130,8 +131,36 @@ export function processLauncher(store, runtime) {
   };
   return {
     ...runtime,
+    async pause() {
+      if (child?.connected && runtime.handshake) {
+        const peer = child;
+        await new Promise((ok, fail) => {
+          const timer = setTimeout(() => {
+            paused = undefined;
+            if (peer.connected) peer.send({ kind: 'resume' });
+            fail(new Error('pause timed out'));
+          }, 3000);
+          paused = (accepted) => {
+            clearTimeout(timer);
+            paused = undefined;
+            if (accepted) ok(); else fail(new Error('busy'));
+          };
+          peer.send({ kind: 'pause' });
+        });
+      }
+      try { return await runtime.pause(); }
+      catch (error) {
+        if (child?.connected && runtime.handshake) child.send({ kind: 'resume' });
+        throw error;
+      }
+    },
+    resume() {
+      if (child?.connected && runtime.handshake) child.send({ kind: 'resume' });
+      return runtime.resume();
+    },
     checkpoint(target) {
       const state = store.get();
+      runtime.validateCheckpoint?.(state, admitted);
       requireSafe(!store.failed && (state.controller?.generation ?? 0) === generation &&
         Number.isSafeInteger(generation + 1) && !runtime.stopping());
       const controller = { target, generation: generation + 1 };
@@ -144,12 +173,37 @@ export function processLauncher(store, runtime) {
       await retire();
       signal.throwIfAborted();
       requireSafe(expected === generation && !runtime.stopping());
-      const peer = spawn(process.execPath, ['--input-type=module', '-'], {
-        stdio: ['pipe', 'ignore', 'ignore', 'ipc'], env: {}, serialization: 'advanced',
+      const peer = spawn(process.execPath, build.cli
+        ? ['--input-type=module', '-', build.target] : ['--input-type=module', '-'], {
+        stdio: ['pipe', runtime.diagnostics ? 'inherit' : 'ignore', runtime.diagnostics ? 'inherit' : 'ignore', 'ipc', 'pipe'],
+        env: runtime.childEnv ?? {}, serialization: 'advanced',
       });
       child = peer;
       const current = () => child === peer && generation === expected && !signal.aborted;
       const abort = () => { if (child === peer) peer.kill('SIGKILL'); };
+      // Only the parent has the writer lock. The old pipe is fenced as soon
+      // as checkpoint commits a new generation, before the next peer starts.
+      const state = peer.stdio[4];
+      let pending = '';
+      state.setEncoding('utf8');
+      state.on('error', abort);
+      state.on('data', (part) => {
+        try {
+          requireSafe(child === peer && generation === expected && !store.failed);
+          pending += part;
+          requireSafe(pending.length <= 16 * 1024 * 1024);
+          if (!pending.includes('\n')) return;
+          requireSafe(pending.indexOf('\n') === pending.length - 1);
+          const next = JSON.parse(pending);
+          pending = '';
+          const controller = store.get().controller;
+          requireSafe(controller?.generation === expected && next.controller?.generation === expected);
+          runtime.beforeCommit?.(next);
+          store.set({ ...next, controller });
+          runtime.afterCommit?.(store.get());
+          state.write('1');
+        } catch { abort(); }
+      });
       signal.addEventListener('abort', abort, { once: true });
       try {
         const ready = new Promise((ok, fail) => {
@@ -158,6 +212,7 @@ export function processLauncher(store, runtime) {
           peer.once('exit', () => fail(new Error('controller exited')));
           peer.on('message', async (msg) => {
             if (child !== peer || generation !== expected || !peer.connected) return;
+            if (msg?.kind === 'paused') return paused?.(msg.accepted === true);
             if (msg?.kind === 'ready') {
               if (current()) ok(msg);
               return;
@@ -169,7 +224,20 @@ export function processLauncher(store, runtime) {
             } catch { abort(); }
           });
         });
-        peer.stdin.end(build.bytes);
+        if (build.cli) {
+          // Keep the approved bundle URL for adjacent resources, but never
+          // reopen the entry point after its digest check.
+          peer.stdin.end(`import { registerHooks } from 'node:module';
+            import { pathToFileURL } from 'node:url';
+            const target = process.argv[2];
+            const entry = pathToFileURL(target).href;
+            process.argv = [process.execPath, target, 'runner', 'controller'];
+            registerHooks({load(url, context, next) {
+              return url === entry ? {format:'module', shortCircuit:true,
+                source: Buffer.from('${build.bytes.toString('base64')}', 'base64')} : next(url, context);
+            }});
+            await import(entry);`);
+        } else peer.stdin.end(build.bytes);
         const recovery = await runtime.transfer(expected, build, signal);
         requireSafe(current() && peer.connected);
         peer.send({ kind: 'recover', generation: expected, recovery });
@@ -181,9 +249,64 @@ export function processLauncher(store, runtime) {
       await runtime.admit(expected);
       requireSafe(expected === generation && child?.connected && !runtime.stopping());
       admitted = true;
-      child.send({ kind: 'admit', generation });
+      if (!runtime.handshake) return child.send({ kind: 'admit', generation });
+      const peer = child;
+      await new Promise((ok, fail) => {
+        const finish = (error) => {
+          clearTimeout(timer);
+          peer.off('message', received);
+          peer.off('exit', exited);
+          if (error) fail(error); else ok();
+        };
+        const exited = () => finish(new Error('admission interrupted'));
+        const received = (m) => {
+          if (m?.kind === 'admitted' && m.generation === expected) finish();
+        };
+        const timer = setTimeout(exited, 1000);
+        peer.on('message', received);
+        peer.once('exit', exited);
+        peer.send({ kind: 'admit', generation });
+      });
     },
+    signal(name) { if (child?.connected) child.kill(name); },
     retire,
+  };
+}
+
+/** Child half of the single-writer channel. StateFile commits synchronously;
+ * a missing acknowledgement fences the child instead of authorizing an effect. */
+export function delegatedBacking(initial, legacyPath = null, fd = 4) {
+  let failed = false;
+  const wait = new Int32Array(new SharedArrayBuffer(4));
+  return {
+    legacyPath, read: () => initial, failed: () => failed,
+    write(state) {
+      requireSafe(!failed);
+      const deadline = performance.now() + 5000;
+      const transfer = (fn) => {
+        for (;;) {
+          try { return fn(); }
+          catch (e) {
+            if (e.code !== 'EAGAIN' || performance.now() >= deadline) throw e;
+            Atomics.wait(wait, 0, 0, 1);
+          }
+        }
+      };
+      try {
+        const bytes = Buffer.from(`${JSON.stringify(state)}\n`);
+        requireSafe(bytes.length <= 16 * 1024 * 1024);
+        for (let offset = 0; offset < bytes.length;) {
+          const n = transfer(() => writeSync(fd, bytes, offset, bytes.length - offset));
+          requireSafe(n > 0);
+          offset += n;
+        }
+        const ack = Buffer.alloc(1);
+        requireSafe(transfer(() => readSync(fd, ack)) === 1 && ack[0] === 49);
+      } catch {
+        failed = true;
+        throw new Error('runner supervisor did not acknowledge state');
+      }
+    },
   };
 }
 

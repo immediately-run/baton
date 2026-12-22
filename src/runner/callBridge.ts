@@ -44,7 +44,7 @@ export function callBridge(base: Executor, connection: CallConnection, generatio
     const session = await connection.lookup(o);
     if (!validSessionReceipt(session, o) || session.state === 'cleanup') return null;
     sessions.set(id, session.handle);
-    return session.handle;
+    return { ...session.handle, link: session.link, join: session.join };
   }
   const executor: Executor = {
     ...base, api: 2, recovery: connection,
@@ -59,7 +59,7 @@ export function callBridge(base: Executor, connection: CallConnection, generatio
       if (!validSessionReceipt(session, o) || session.state !== 'active') throw new Error('executor allocation refused');
       sessions.set(o.session_id, session.handle);
       onEvent?.({ kind: 'ready', at: Date.now() });
-      return { ...session.handle };
+      return { ...session.handle, link: session.link, join: session.join };
     },
     exec(h, argv, { onStderr, ...options }): Running {
       const id = h.session_id;
