@@ -6,7 +6,7 @@
 // clear and the completion's confirm and release too; unhold only where the read's `allowed`
 // names it; Stop confirms with `to_runner_id`; a destructive entry opens the confirm dialog.
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { ACTIONS, actionsFor } from '../../src/core/actions';
 import { legsOf } from '../../src/dashboard/screens/tickets/TicketPage';
 import { ticketRowIds } from '../../src/dashboard/screens/tickets/TicketControls';
@@ -107,6 +107,18 @@ describe('S-BTN-454 ticket status and timeline', () => {
     expect(within(status).getByRole('link', { name: 'Nobody can take it' }).getAttribute('href')).toBe('/repositories/docs/queue-health');
   });
 
+  it('keeps the Queue health link for a stored capability block after the blocks read loads', async () => {
+    serve(show({ state: 'blocked', claim: null, detail: { kind: 'capability', ref: 'cap-x' } }), 'administrator', {
+      [`${BASE}/blocks`]: { blocked: true, blocks: [{ kind: 'capability', ref: 'cap-x', leg: 'leg-b', since: NOW }], other: [] },
+    });
+    renderApp('/repositories/docs/tickets/T-1');
+    const status = await screen.findByRole('region', { name: 'Current status' });
+    await waitFor(() => expect(status.textContent).toContain('for leg-b · since'));
+    const link = within(status).getByRole('link', { name: 'No capable runner' });
+    expect(link.getAttribute('href')).toBe('/repositories/docs/queue-health');
+    expect(link.closest('li')?.textContent).toContain('needs cap-x');
+  });
+
   it('S-BTN-448: distinguishes a missing next leg from a finished ticket', async () => {
     serve(show({ state: 'suspended', detail: { station: 'reviewed', reason: 'No leg is queued' }, claim: null,
       position: { station: 'reviewed', next_leg: null }, conditions: [{ condition_id: 31, type: 'baton.missing-next', restarts: ['queue:fix', 'park'] }] }));
@@ -114,27 +126,29 @@ describe('S-BTN-454 ticket status and timeline', () => {
     const status = await screen.findByRole('region', { name: 'Current status' });
     expect(within(status).getAllByText('No leg is queued')).toHaveLength(1);
     expect(status.textContent).toContain('queue:fix, park');
-    expect(within(status).getByRole('link', { name: 'baton.missing-next' }).getAttribute('href')).toBe('/repositories/docs/conditions/31');
+    expect(within(status).getByRole('link', { name: 'baton.missing-next (#31)' }).getAttribute('href')).toBe('/repositories/docs/conditions/31');
     page.unmount();
     resetShell();
-    serve(show({ state: 'closed', detail: { end: 'merged' }, claim: null, conditions: [], scope: [], position: { station: 'merged', next_leg: null } }));
+    serve(show({ state: 'closed', detail: { end: 'merged' }, claim: null, conditions: [], scope: [], overrides: { expedite: false, hold: null }, position: { station: 'merged', next_leg: null } }));
     renderApp('/repositories/docs/tickets/T-1');
     const finished = await screen.findByRole('region', { name: 'Current status' });
     expect(within(finished).getByText('None — ticket finished')).toBeDefined();
+    expect(within(finished).queryByText('Expedited')).toBeNull();
     expect(finished.textContent).not.toMatch(/No leg is queued|Recorded blocks|Offer delay|No runner holds/);
   });
 
   it('keeps the active claim and links each condition, a decision, and stored dependencies', async () => {
-    serve(show({ waits_for: ['docs:T-4'], reasons: ['waiting-person', 'blocked'], conditions: [...show().conditions, { condition_id: 32, type: 'interact' }] }));
+    serve(show({ waits_for: ['docs:T-4'], reasons: ['waiting-person', 'blocked'], conditions: [...show().conditions, { ...show().conditions[0], condition_id: 32 }] }));
     renderApp('/repositories/docs/tickets/T-1');
     const status = await screen.findByRole('region', { name: 'Current status' });
     expect(status.querySelector('.status-label')!.textContent).toBe('running');
+    expect(within(status).getByText('Expedited')).toBeDefined();
     expect(status.textContent).toMatch(/leg-b · (1 h|60 min) elapsed/);
     const links = (name: string | RegExp) => within(status).getByRole('link', { name }).getAttribute('href');
     expect(links(/host-one/)).toBe('/repositories/docs/runners/1');
     expect(links(/Open leg page/)).toBe('https://claude.ai/code/session_1');
-    expect(links('x.wait')).toBe('/repositories/docs/conditions/31');
-    expect(links('interact')).toBe('/repositories/docs/conditions/32');
+    expect(links('x.wait (#31)')).toBe('/repositories/docs/conditions/31');
+    expect(links('x.wait (#32)')).toBe('/repositories/docs/conditions/32');
     expect(links(/outstanding decision/)).toBe('/repositories/docs/conditions?ticket=docs%3AT-1');
     expect(await within(status).findByRole('link', { name: 'docs:T-9' })).toBeDefined();
     expect(links('docs:T-4')).toBe('/repositories/docs/tickets/T-4');
@@ -183,6 +197,8 @@ describe('S-BTN-454 ticket status and timeline', () => {
     const list = await screen.findByRole('list', { name: 'Ticket events' });
     const entries = () => [...list.children].map((li) => li.querySelector('strong')?.textContent);
     expect(entries()).toEqual(['Leg started', 'Hold lifted', 'Leg finished', 'Claim attempt 2', 'Claim attempt 1']);
+    expect(within(list.children[1] as HTMLElement).getByText('Earlier override events are not shown yet.')).toBeDefined();
+    expect(within(list.children[2] as HTMLElement).getByText('Earlier course events are not shown yet.')).toBeDefined();
     expect(list.querySelector('time')?.dateTime).toBe(new Date(NOW - HOUR).toISOString());
     expect(list.textContent).toContain('second attempt failed');
     expect(list.textContent).toContain('the build host was down');
@@ -202,6 +218,36 @@ describe('S-BTN-454 ticket status and timeline', () => {
     expect(list.textContent).toContain('released:host-setup');
     expect(list.textContent).toContain('Investigate the failure');
     expect(document.querySelector('img')).toBeNull();
+    expect(within(list).queryByText(/events are not shown yet/)).toBeNull();
+  });
+
+  it.each(['course', 'override'])('keeps paged %s history contiguous when the first page rolls forward', async (stream) => {
+    const path = `${BASE}/history${stream === 'override' ? '?stream=overrides' : ''}`;
+    const older = (before: number) => `${path}${path.includes('?') ? '&' : '?'}before=${before}`;
+    const row = (id: number) => ({ id, at: NOW - (10 - id) * HOUR, kind: stream === 'override' ? 'override' : 'leg-abandoned', detail: { reason: `Event ${id}` } });
+    const { routes } = serve(show({ attempts: [] }), 'administrator', {
+      [`${BASE}/history`]: { rows: [] },
+      [path]: { rows: [row(4), row(3)], next_before: 3 },
+      [older(3)]: { rows: [row(2), row(1)] },
+    });
+    const { store } = renderApp('/repositories/docs/tickets/T-1');
+    const earlier = () => screen.findByRole('button', { name: `Earlier ${stream} events` });
+    fireEvent.click(await earlier());
+    await screen.findByText('Reason: Event 1');
+    const reasons = () => screen.getAllByText(/^Reason: Event /).map((el) => el.textContent);
+
+    routes[path] = { rows: [row(5), row(4)], next_before: 4 };
+    await act(() => store.refresh());
+    expect(reasons()).toEqual([5, 4, 3, 2, 1].map((id) => `Reason: Event ${id}`));
+
+    // A burst larger than a page must not leave the UI silently straddling a gap.
+    routes[path] = { rows: [row(8), row(7)], next_before: 7 };
+    routes[older(7)] = { rows: [row(6), row(5)], next_before: 5 };
+    await act(() => store.refresh());
+    expect(reasons()).toEqual(['Reason: Event 8', 'Reason: Event 7']);
+    fireEvent.click(await earlier());
+    await screen.findByText('Reason: Event 6');
+    expect(reasons()).toEqual([8, 7, 6, 5].map((id) => `Reason: Event ${id}`));
   });
 
   it('draws a hostile title as text, and "No such ticket" for an id the repository does not hold', async () => {

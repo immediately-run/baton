@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { toMs } from '../../lib/format';
 import { ExtLink } from '../../lib/links';
-import { useReads, type Read } from '../../lib/reads';
+import { useRead, useReads, type Read } from '../../lib/reads';
 import { Text } from '../../lib/Text';
 import { JsonText } from '../../lib/View';
 import { Empty, ErrorNote, Loading, Section, UtcTime } from '../../lib/ui';
@@ -72,17 +72,32 @@ function HistoryEvent({ row, repository }: { row: HistoryRow; repository: string
 }
 
 function useHistory(path: string) {
-  const [befores, setBefores] = useState<number[]>([]);
-  const reads = useReads([path, ...befores.map((b) => `${path}${path.includes('?') ? '&' : '?'}before=${b}`)]) as Read<HistoryAnswer>[];
-  // Retain already requested pages during polling and deduplicate by this stream's own ids.
-  const rows = new Map<number, HistoryRow>();
-  for (const read of reads) for (const row of read.data?.rows ?? []) if (!rows.has(row.id)) rows.set(row.id, row);
+  const first = useRead<HistoryAnswer>(path);
+  const [paging, setPaging] = useState<{ befores: number[]; head: HistoryAnswer; retained: HistoryRow[] } | null>(null);
+  const befores = paging?.befores ?? [];
+  const older = useReads(befores.map((b) => `${path}${path.includes('?') ? '&' : '?'}before=${b}`)) as Read<HistoryAnswer>[];
+  const reads = [first, ...older];
+  const rows = new Map(paging?.retained.map((row) => [row.id, row]));
+  const head = first.data;
+  // The head moves but older cursors do not. Keep displaced head rows; if the head jumped
+  // past the whole previous page, restart at the new head rather than silently skip a range.
+  if (paging && head && head !== paging.head) {
+    if (head.rows.some((row) => rows.has(row.id))) {
+      for (const row of head.rows) rows.set(row.id, row);
+      setPaging({ ...paging, head, retained: [...rows.values()] });
+    } else setPaging(null);
+  }
+  for (const read of reads) for (const row of read.data?.rows ?? []) rows.set(row.id, row);
   const last = reads[reads.length - 1];
   const next = last.data?.next_before;
+  const lastOlder = older.findLast((r) => r.data)?.data;
   return {
     rows: [...rows.values()], error: reads.find((r) => r.error)?.error,
     loading: reads.some((r) => r.loading),
-    more: typeof next === 'number' && !befores.includes(next) ? () => setBefores((b) => [...b, next]) : null,
+    cutoff: lastOlder ? lastOlder.next_before : (befores[0] ?? head?.next_before),
+    more: typeof next === 'number' && !befores.includes(next) && head ? () => {
+      setPaging(paging ? { ...paging, befores: [...befores, next] } : { befores: [next], head, retained: head.rows });
+    } : null,
   };
 }
 
@@ -92,6 +107,7 @@ export function TicketTimeline({ base, attempts, repository }: { base: string; a
   const events = [
     ...[history, overrides].flatMap((stream, i) => stream.rows.map((row) => ({
       key: `${i}:${row.id}`, at: toMs(row.at), body: <HistoryEvent row={row} repository={repository} />,
+      cutoff: row.id === stream.cutoff ? `Earlier ${i === 0 ? 'course' : 'override'} events are not shown yet.` : null,
     }))),
     ...(attempts ?? []).map((a) => ({
       key: `claim:${a.claim_id}`, at: toMs(a.ended_at ?? a.started_at), body: <>
@@ -100,16 +116,16 @@ export function TicketTimeline({ base, attempts, repository }: { base: string; a
         <div>{a.end_reason ? <>Outcome: <Text value={a.end_reason} /></> : 'No outcome recorded'}</div>
         {a.detail ? <div><Text value={a.detail} /></div> : null}
         <details><summary>Claim details</summary>Claim ID: <Text mono value={a.claim_id} /></details>
-      </>,
+      </>, cutoff: null,
     })),
   ].sort((a, b) => (b.at ?? -Infinity) - (a.at ?? -Infinity));
   const loading = history.loading || overrides.loading;
   return <Section title="Timeline" hint="Newest first · recorded events only">
     {history.error ? <ErrorNote error={history.error} what="The course history" /> : null}
     {overrides.error ? <ErrorNote error={overrides.error} what="The override history" /> : null}
-    {events.length ? <ol className="tp-timeline" aria-label="Ticket events">{events.map(({ key, at, body }) => <li key={key}>
+    {events.length ? <ol className="tp-timeline" aria-label="Ticket events">{events.map(({ key, at, body, cutoff }) => <li key={key}>
       <div className="tp-event-time">{at == null ? 'Time not recorded' : <UtcTime at={at} />}</div>
-      <div>{body}</div>
+      <div>{body}{cutoff ? <div className="mut">{cutoff}</div> : null}</div>
     </li>)}</ol> : !loading && !history.error && !overrides.error ? <Empty>No events recorded in the available history.</Empty> : null}
     {loading ? <Loading /> : null}
     {history.more || overrides.more ? <p className="tp-more">

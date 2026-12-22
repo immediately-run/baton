@@ -34,6 +34,7 @@ export function TicketStatus({ ticket: t, repository, blocks }: { ticket: Ticket
         ['State', <StateMark state={t.state} />],
         ...(t.position ? [['Station', <Text mono value={t.position.station} />] as const] : []),
         ['Next leg', finished ? 'None — ticket finished' : next ? <Text mono value={next} /> : 'No leg is queued'],
+        ...(t.overrides?.expedite ? [['Priority override', 'Expedited'] as const] : []),
         ...(claim && !finished ? [
           ['Runner', <RunnerLink runner={claim} repository={repository} />],
           ['Running leg', <><Text mono value={claim.leg ?? 'Not recorded'} />{typeof start === 'number' && Number.isFinite(start) ? <> · {span(Math.max(0, now - start))} elapsed</> : null}{claim.alive === false ? ' · runner silent' : null}</>],
@@ -50,7 +51,9 @@ export function TicketStatus({ ticket: t, repository, blocks }: { ticket: Ticket
         {(stored.length > 0 || states.includes('blocked')) ? <>
           <h3>Recorded blocks</h3>
           {stored.length ? <ul>{stored.map((b, i) => <li key={i}>
-            {b.binds === 'advice' ? 'Advisory: ' : null}<Text value={b.kind} />: {b.kind === 'ticket' ? <TicketLink id={b.ref} repository={repository} /> : <Text mono value={b.ref} />}
+            {b.binds === 'advice' ? 'Advisory: ' : null}
+            {b.kind === 'capability' ? reasonOf({ state: 'blocked', detail: { kind: b.kind, ref: b.ref } }, repository)
+              : <><Text value={b.kind} />: {b.kind === 'ticket' ? <TicketLink id={b.ref} repository={repository} /> : <Text mono value={b.ref} />}</>}
             {b.leg ? <> · for <Text mono value={b.leg} /></> : ' · every leg'} · since <UtcTime at={b.since} />{b.until != null ? <> · until <UtcTime at={b.until} /></> : null}{b.why ? <> · <Text value={b.why} /></> : null}
           </li>)}</ul> : <p>{reasonOf({ state: 'blocked', detail: t.state === 'blocked' ? t.detail : {} }, repository)}</p>}
         </> : null}
@@ -75,7 +78,7 @@ function OpenItems({ t, repository }: { t: TicketShow; repository: string }) {
     {conditions.length ? <div><h3>Open conditions</h3><ul aria-label="Open conditions">{conditions.map((c) => {
       const to = pathOrNull('repository/conditions/{condition}', { repository, condition: String(c.condition_id) });
       return <li key={c.condition_id}>
-        {to ? <Link to={to}><Text value={c.type} /></Link> : <Text value={c.type} />}
+        {to ? <Link to={to}><Text value={c.type} /> (#{c.condition_id})</Link> : <Text value={c.type} />}
         {c.severity ? <> · <Text value={c.severity} /></> : null}{c.leg ? <> · <Text mono value={c.leg} /></> : null}
         {c.restarts?.length ? <> · choices: <Text value={c.restarts.join(', ')} /></> : null}
       </li>;

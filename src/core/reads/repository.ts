@@ -63,6 +63,7 @@ export const REPOSITORY_READS: ReadRoute[] = [
     run(cx, call) {
       const q = queryOf(call);
       if (q.cursor !== undefined && q.before !== undefined) throw new BatonError('invalid-params', 'send cursor or before, not both');
+      if (q.stream !== undefined && q.stream !== 'overrides') throw new BatonError('invalid-params', 'stream: must be overrides or omitted');
       const id = ticketOf(call.repository!, encodeURIComponent(call.params.ticket));
       const before = q.before === undefined ? cursorOf<number>(cx, call) : Number(q.before);
       const n = q.limit === undefined ? 50 : Number(q.limit);
