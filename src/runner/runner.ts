@@ -178,6 +178,7 @@ export class Runner {
   admitAfterUpgrade(): void { this.upgrading = false; }
   pauseForUpgrade(): boolean {
     if (this.upgrading || this.draining || this.stopped || this.claimsOut || this.offlineSlot ||
+      [...this.slots].some((s) => s.lost || s.pendingAbort) ||
       this.parked.size || this.persisted.length || this.state.failed || this.sidecar.leaseLost) return false;
     this.upgrading = true;
     return true;

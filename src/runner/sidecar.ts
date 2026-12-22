@@ -60,6 +60,7 @@ type SidecarOptions = Pick<RunnerOptions, 'api' | 'apiFor' | 'stateFile' | 'host
 };
 
 interface HeartbeatClaim {
+  readonly pendingAbort?: unknown;
   blockOn?(entry: CapabilityWithdrawal): void;
   readonly claimId: number | null;
   readonly ticket: string;
@@ -562,6 +563,7 @@ export class Sidecar {
     if (this.state.installed && this.state.get().controller && !this.leaseLost) {
       const runs: Record<number, string> = {};
       for (const p of this.state.get().claims ?? []) {
+        if (live.some((x) => x.claimId === p.id && (x.pendingAbort || x.lost || x.ended))) continue;
         const view = this.receiptView(p);
         if (view?.run_id && this.matchesRecoveryRun(p) && !this.recoveryRelease(p)) runs[p.id] = view.run_id;
       }
