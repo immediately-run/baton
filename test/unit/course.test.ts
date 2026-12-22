@@ -17,6 +17,21 @@ const only = (c: unknown, rule: CourseRule) => {
 };
 
 describe('validateCourse (R-BTN-69)', () => {
+  it('S-BTN-456: validates watermarks and hard assignment limits independently', () => {
+    const c = copy();
+    c.stations.filed.high_watermark = 3;
+    c.legs.review.max_concurrency = 2;
+    expect(validateCourse(c)).toEqual([]);
+    expect(graphOf(c).thresholds.get('filed')).toEqual({ high: 3, low: 2 });
+    c.stations.filed.low_watermark = 3;
+    c.stations.fixed.low_watermark = 0;
+    c.stations.merged.high_watermark = 1;
+    c.legs.implement.max_concurrency = 0;
+    c.legs.review.max_concurrency = 1.5;
+    expect(rules(c)).toEqual(expect.arrayContaining(['bound stations.filed.low_watermark',
+      'bound stations.fixed.high_watermark', 'bound stations.merged.high_watermark',
+      'bound legs.implement.max_concurrency', 'bound legs.review.max_concurrency']));
+  });
   it('passes the real roadmap-pr course file', () => {
     expect(validateCourse(roadmapPr)).toEqual([]);
   });

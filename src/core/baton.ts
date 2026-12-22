@@ -37,6 +37,7 @@ import { Blocks } from './blocks';
 import { Resources } from './resources';
 import { Notices } from './notices';
 import { Queues } from './queues';
+import { CourseFlow } from './courseFlow';
 import { History } from './history';
 import { InstanceSettings } from './instanceSettings';
 import { Provenance } from './provenance';
@@ -85,6 +86,7 @@ export class BatonCore {
   readonly resources: Resources;
   readonly notices: Notices;
   readonly queues: Queues;
+  readonly flow: CourseFlow;
   readonly history: History;
   /** R-BTN-149 (B-238): the alarm's prunes. */
   readonly retention: Retention;
@@ -175,7 +177,7 @@ export class BatonCore {
     };
     // R-BTN-75: the blocks are written with their causes; `fits` is the claim gates' (R-BTN-77).
     // R-BTN-80, R-BTN-81: a decision's notices are queued and closed with it, and its history row written.
-    this.notices = new Notices({ store, now: () => this.now() });
+    this.notices = new Notices({ store, now: () => this.now(), intake: (repo, course) => this.queues.intake(repo, course) });
     this.history = new History({ store, now: () => this.now() });
     this.retention = new Retention({ store, now: () => this.now(), sealed: () => this.ownerState.sealedAt() != null, outside: this.outside });
     // B-4: initialize the instance settings before the runner calls and claims that read the
@@ -213,7 +215,8 @@ export class BatonCore {
       },
       queued: (ticket) => this.queues.touch(ticket), syncWanted: (repository) => this.syncWants.request(repository) });
     // R-BTN-79: each leg's queue, counted where membership changes; a leg over its bound warns.
-    this.queues = new Queues({ store, notifications, now: () => this.now(), held: (ticket) => this.blocks.isHeld(ticket),
+    this.flow = new CourseFlow(store, (repo, course) => this.stations.graph(repo, course), () => this.now());
+    this.queues = new Queues({ store, flow: this.flow, notifications, now: () => this.now(), held: (ticket) => this.blocks.isHeld(ticket),
       graph: (repo, course) => this.stations.graph(repo, course), notices: this.notices });
     this.resources = new Resources({ store, now: () => this.now(), deprecated: this.deprecated });
     this.admin = new Admin({ store, deprecated: this.deprecated, now: () => this.now(), registry: this.registry, adminKeys: () => ports.adminKeys.list(),
@@ -256,7 +259,7 @@ export class BatonCore {
     this.noProgress = new NoProgress(store, this.conditions, (repo, course) => this.stations.graph(repo, course), () => this.now());
     this.queueHealth = new QueueHealth(store);
     this.waits = new Waits({ store, now: () => this.now() });
-    this.claims = new Claims({ store, questions: this.questions, now: () => this.now(), random: (n) => this.random(n), stations: this.stations, admin: this.admin, blocks: this.blocks, history: this.history,
+    this.claims = new Claims({ store, flow: this.flow, questions: this.questions, now: () => this.now(), random: (n) => this.random(n), stations: this.stations, admin: this.admin, blocks: this.blocks, history: this.history,
       schema: (repo, id) => this.courses.schema(repo, id), intake: (repo, course) => this.queues.intake(repo, course), queueHealth: this.queueHealth,
       dispatchSync: (ticketId) => want({ repository: repositoryOf(ticketId), kind: 'sync' }),
       policies: this.policies, forgeOf: (repo) => this.registry.get(repo)?.forge ?? DEFAULT_FORGE, scope: this.scope, deprecated: this.deprecated,
@@ -540,6 +543,7 @@ export class BatonCore {
           if (this.blocks.liveChanged(live.map((r) => r.id))) this.blocks.recount();
           if (this.ownerState.frozenAt() == null) this.claims.retryExhausted(this.now());
           this.conditions.raiseStalled(this.now());
+          this.flow.alarm(this.conditions);
           return next == null ? attestation : attestation == null ? next : Math.min(next, attestation);
         });
         stage = 'blocks.expireMessages';
@@ -633,7 +637,10 @@ export class BatonCore {
     }
     // B-543: once per transaction, after its last row change (R-BTN-370, R-BTN-163) — from here
     // on, when its tables exist.
-    this.store.beforeCommit(Waits.SOURCES, () => this.waits.settle());
+    this.store.beforeCommit([...Waits.SOURCES, 'station_pressure', 'course_intake'], () => {
+      this.waits.settle();
+      this.queues.settle();
+    });
     // B-237 (R-BTN-196): every write from here on moves the state version — its table exists now.
     this.store.track();
   }

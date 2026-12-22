@@ -1,5 +1,4 @@
 // The runner allocates checkouts and machine locks, claims tickets and supervises their runs.
-import { unsupportedScript } from './protocolStamp.mjs';
 import type { ClaimAnswer } from '../shared/runner-wire';
 import { createHash, randomBytes } from 'node:crypto';
 import { realpathSync, writeSync } from 'node:fs';
@@ -9,7 +8,7 @@ import { provenanceLabel, PROVENANCE_LIMIT } from '../shared/provenanceLabel.mjs
 import type { LocalQueue } from './queue';
 import type { RefState } from './audit';
 import { BatonApi, BatonRefusal, batonUnreachable } from './api';
-import { courseOf, dropCourse, freshSecret, homeScope, loadCourse, readHead, type CourseLoad } from './home';
+import { freshSecret, homeScope, type CourseLoad } from './home';
 import { builtinExecutor, type Executor, type Handle } from './executor';
 import { isCapabilityWithdrawal, type CapabilityWithdrawal } from '../core/validate';
 import { StateFile, leaseLostFrom, type DispatchBounds, type PersistedClaim, type RunnerState } from './state';
@@ -42,8 +41,7 @@ function checkoutIdentity(path: string): string {
 
 export interface RunnerOptions {
   bounds?: DispatchBounds;
-  /** R-BTN-202 (B-248): this home checkout's local work queue — the host user's orders and the
-   *  legs run offline awaiting their report. Absent, the runner never runs offline. */
+  /** R-BTN-202: the host user's orders and any legacy results awaiting a claim. */
   queue?: LocalQueue;
   api: BatonApi;
   /** B-229: a separate API for another session's runner, by its secret — how a runner that
@@ -177,7 +175,7 @@ export class Runner {
   }
   admitAfterUpgrade(): void { this.upgrading = false; }
   pauseForUpgrade(): boolean {
-    if (this.upgrading || this.draining || this.stopped || this.claimsOut || this.offlineSlot ||
+    if (this.upgrading || this.draining || this.stopped || this.claimsOut ||
       [...this.slots].some((s) => s.lost || s.pendingAbort) ||
       this.parked.size || this.persisted.length || this.state.failed || this.sidecar.leaseLost) return false;
     this.upgrading = true;
@@ -217,12 +215,7 @@ export class Runner {
   private readonly resumed: Promise<ClaimOutcome | null>[] = [];
   /** Set when a claim's run ends, so an idle wait at k > 1 asks again at once. */
   private roomMade = false;
-  /** R-BTN-202 (B-248): the leg running under a local order while Baton is unreachable — held
-   *  by no claim, so no beat reports it; the stop paths reach it here. */
-  private offlineSlot: ClaimRun | null = null;
   private restartRequested = false;
-  /** R-BTN-202: why each order waits, once said — idle retries say it again only when it changes. */
-  private saidOffline = new Map<string, string>();
 
   constructor(options: RunnerOptions) {
     this.o = { beatEvery: BEAT_MS, ...options };
@@ -377,7 +370,6 @@ export class Runner {
     // The call is killed; its session stays for the hand-off the release still writes, and
     // goes when the claim ends. B-188: every claim's leg.
     for (const x of this.slots) x.killLeg();
-    this.offlineSlot?.killLeg();
   }
 
   /** B-227: the immediate stop's last resort, when the leg would not take its release in time:
@@ -385,7 +377,7 @@ export class Runner {
    *  never outliving it — before the caller exits. The claim is left to the reaper (R-BTN-24). */
   async hardStop(): Promise<void> {
     this.killInflight();
-    const live = this.offlineSlot ? [...this.slots, this.offlineSlot] : [...this.slots];
+    const live = [...this.slots];
     await Promise.all(live.map((x) => x.stopSession('hard-stop')));
   }
 
@@ -403,7 +395,6 @@ export class Runner {
     }
     // B-188: every leg in flight, each claim ended at its own safe point.
     for (const x of this.slots) x.signalLeg('release', 'released:requested');
-    this.offlineSlot?.signalLeg('release', 'released:requested');
   }
 
   async work(): Promise<number> {
@@ -433,9 +424,7 @@ export class Runner {
           process.exit(1);
         }
         this.log(`baton: the loop failed (${msg(e)}) — retrying after a beat`);
-        // R-BTN-202 (B-248): Baton is unreachable — an order queued on this host runs its leg
-        // without a claim, and Baton is asked again after it.
-        if (batonUnreachable(e) && !this.draining && !this.stopped && await this.runOffline(msg(e))) continue;
+        // R-BTN-18, S-BTN-456: a local order also needs a server-allocated slot.
         await this.idleWait();
       }
     }
@@ -594,7 +583,7 @@ export class Runner {
     // a new state file, so the orphan above never sees them.
     await this.sidecar.endEarlierSessions();
     if (this.stopped || this.draining) return null;
-    if (this.slots.size === 0 && this.persisted.length === 0 && this.claimsOut === 0 && !this.offlineSlot) {
+    if (this.slots.size === 0 && this.persisted.length === 0 && this.claimsOut === 0) {
       if (this.o.refreshHome?.()) await this.refreshCourses();
       // The home fetch may also move the CLI's upstream when they share a checkout.
       const reason = !this.sidecar.hasPendingEnds && this.o.restartReason?.();
@@ -648,7 +637,7 @@ export class Runner {
     if (this.upgrading) return null;
     const limit = this.sidecar.claimLimit;
     if (this.sidecar.takeConcurrencyRaise()) this.fillingRaise = true;
-    if (this.slots.size + this.persisted.length + this.claimsOut >= limit || this.offlineSlot) {
+    if (this.slots.size + this.persisted.length + this.claimsOut >= limit) {
       this.fillingRaise = false;
       return null;
     }
@@ -760,9 +749,6 @@ export class Runner {
     this.slots.add(slot);
     this.writeClaims(this.state.installed ? { claiming: null } : undefined);
     if (q) {
-      // R-BTN-202 (B-248): whether this repository requires owner-signed control, as the last
-      // claim answer said — what decides whether an order may run offline.
-      q.setControlRequired(claim.control?.required === true);
       if (legs || filling) slot.preworked = q.read().worked.find((worked) => worked.ticket_id === ticket) ?? null;
       else if (preworked && ticket === preworked.ticket_id) slot.preworked = preworked;
       if (order && ticket === order.ticket_id) {
@@ -782,85 +768,6 @@ export class Runner {
     return { claim, slot };
   }
 
-  /** R-BTN-202 (B-248): Baton is unreachable — run the first order queued on this host that can
-   *  run offline, its leg started without a claim. Returns whether a leg ran. An order runs
-   *  offline only at concurrency 1, in the home checkout, on a one-course runner,
-   *  where the last claim answer said the repository requires no owner-signed control (B-127:
-   *  only Baton's record names the signed commits), and when its leg is known — the order's
-   *  `@leg` — and leaves exactly one station.
-   *  Nothing tells this runner whether another runner works the same leg meanwhile; it says so
-   *  and runs. A finished leg is closed (its evidence in git) and its result kept in the queue,
-   *  reported through an ordinary claim when Baton answers again; nothing else is decided here. */
-  private async runOffline(why: string): Promise<boolean> {
-    const q = this.o.queue;
-    // A failed startup beat can leave the prior process's checkout in use by a session
-    // we haven't reattached to or retired yet. Don't use the home until recovery settles it.
-    if (!q || this.placement.paused || this.persisted.length || this.slots.size || this.claimsOut || this.offlineSlot) return false;
-    const d = q.read();
-    const wait = (ticket: string, reason: string) => {
-      if (this.saidOffline.get(ticket) === reason) return;
-      this.saidOffline.set(ticket, reason);
-      this.log(`baton: the order for ${ticket} waits for Baton — ${reason} (R-BTN-202)`);
-    };
-    for (const order of d.orders) {
-      if (this.concurrency !== 1) { wait(order.ticket_id, 'an order runs offline only at concurrency 1'); continue; }
-      if (d.control_required !== false) {
-        wait(order.ticket_id, d.control_required ? 'the repository requires owner-signed control (B-127), whose signed commits only Baton\'s record names' : 'no claim answer has yet said whether the repository requires owner-signed control (B-127)');
-        continue;
-      }
-      if (this.o.courses.length !== 1) { wait(order.ticket_id, `this runner serves ${this.o.courses.length} courses, and without Baton it cannot tell which one the ticket is on`); continue; }
-      const leg = order.leg;
-      if (this.pastRunDeadline()) return false;
-      if (leg && this.o.bounds?.legs && !this.o.bounds.legs.includes(leg)) continue;
-      if (leg == null) { wait(order.ticket_id, `it names no leg — queue it as ${order.ticket_id}@<leg> to run it without Baton`); continue; }
-      let sha: string;
-      let course: CourseLoad;
-      try {
-        sha = readHead(this.o.home);
-        const selected = courseOf(this.o.home, this.o.courseCommit ?? sha, this.o.courses[0].course);
-        course = await loadCourse(this.o.home, sha, selected, sha, undefined, this.o.courseCommit);
-        if (course.warning) this.log(course.warning);
-      } catch (e) {
-        wait(order.ticket_id, `the home's course would not load (${msg(e)})`);
-        continue;
-      }
-      const def = course.graph.legs.get(leg);
-      const at = def?.from.length === 1 ? def.from[0] : null;
-      if (def == null || at == null) {
-        dropCourse(course.scratch);
-        wait(order.ticket_id, def == null ? `${leg} is not a leg of course ${course.course}` : `${leg} leaves ${def.from.join(' or ')}, and without Baton the runner cannot tell where the ticket rests`);
-        continue;
-      }
-      if (Object.keys(def.inputs ?? {}).length || def.outputs || def.to.some((station) => course.graph.entry.has(station))) {
-        dropCourse(course.scratch);
-        wait(order.ticket_id, `${leg} needs Baton for its contract or station entry (R-BTN-82)`);
-        continue;
-      }
-      const unsupported = unsupportedScript(course.scripts.get(leg), 'offline');
-      if (unsupported != null) {
-        dropCourse(course.scratch);
-        wait(order.ticket_id, `${leg} requires unsupported protocol entry ${JSON.stringify(unsupported)}`);
-        continue;
-      }
-      if (this.concurrency !== 1 || this.stopped || this.draining || this.placement.paused) {
-        dropCourse(course.scratch);
-        return false;
-      }
-      this.saidOffline.delete(order.ticket_id);
-      const slot = this.makeRun(this.o.home);
-      slot.offline = true;
-      slot.ticket = order.ticket_id;
-      this.offlineSlot = slot;
-      try {
-        await slot.runOfflineLeg(q, order, leg, at, sha, course, why);
-      } finally {
-        this.releaseLegLocks(slot);
-        this.offlineSlot = null;
-      }
-      return true;
-    }
-    return false;
-  }
   /** B-188: a fresh slot — in the home checkout at one claim, else in a free clone of its own. */
   private freeCheckout(): string {
     // Running and resumed checkouts are reservations regardless of the current setting or
