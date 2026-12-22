@@ -1,5 +1,6 @@
 import { FORGE_SHAPES, hasPrs, PR_FORGES, type Forge, type PrForge } from '../../core/forges';
 import { isForgePath, isWebBase } from '../../core/links';
+import { sameRepo } from '../course-pr';
 import { githubReviewConversation } from './github-review-conversation';
 import { githubFactReader, graphqlEndpoint } from './github-facts';
 import { forgeConnection, ForgeRouteError, publicHost, tokenOf } from './connection.mjs';
@@ -131,6 +132,9 @@ export function prRepo(r: ForgeRegistration): ForgeRepo | null {
   if (!r.webBase || !isWebBase(r.forge, r.webBase, r.path)) throw new Error(`invalid registered web base for ${r.path}`);
   return { ...r, forge: r.forge, webBase: r.webBase };
 }
+
+/** Another repository on the home's forge, for an arena that registers no code repositories. */
+export const siblingOf = (home: ForgeRepo, path: string): ForgeRepo => ({ ...home, path, webBase: `${new URL(home.webBase).origin}/${path}` });
 
 export function registration(value: unknown): ForgeRegistration | undefined {
   const r = value as ForgeRegistration | null;
@@ -427,8 +431,10 @@ const SHA = /^[0-9a-f]{40}$/;
  *  of the forge the evidence is on — a commit at the registered home's forge, a URL at the forge
  *  whose host it names (an adapter's public host, or a registered repository's). Null for
  *  evidence no adapter may be asked about (no credential, an unknown host, a form it does not
- *  read), so a credential is never sent anywhere but a known host's API. */
-export function evidenceReader(home: ForgeRepo | null, known: readonly ForgeRepo[], opts: ForgeOptions = {}): (evidence: string) => (() => Promise<number | null>) | null {
+ *  read), so a credential is never sent anywhere but a known host's API. With `repo`, a commit is
+ *  read at that registered repository instead of the home; on an arena that registers none, at
+ *  that path on the home's forge, as its PRs are (`readForgeFacts`). */
+export function evidenceReader(home: ForgeRepo | null, known: readonly ForgeRepo[], opts: ForgeOptions = {}): (evidence: string, repo?: string) => (() => Promise<number | null>) | null {
   const hosts = new Map<string, PrForge>();
   for (const f of PR_FORGES) if (ADAPTERS[f].attest) hosts.set(publicHost(f), f);
   for (const r of [...(home ? [home] : []), ...known]) if (ADAPTERS[r.forge].attest) hosts.set(new URL(r.webBase).host, r.forge);
@@ -438,8 +444,12 @@ export function evidenceReader(home: ForgeRepo | null, known: readonly ForgeRepo
     if (!clients.has(key)) clients.set(key, forgeClient(r, opts));
     return clients.get(key)!;
   };
-  return (evidence) => {
-    if (SHA.test(evidence)) return home ? client(home).evidence(evidence) : null;
+  const named = (path: string) => known.find((r) => sameRepo(r.path, path)) ?? (home && !known.length ? siblingOf(home, path) : null);
+  return (evidence, repo) => {
+    if (SHA.test(evidence)) {
+      const at = repo === undefined ? home : named(repo);
+      return at ? client(at).evidence(evidence) : null;
+    }
     let url: URL;
     try { url = new URL(evidence); } catch { return null; }
     const forge = url.protocol === 'https:' ? hosts.get(url.host) : undefined;
