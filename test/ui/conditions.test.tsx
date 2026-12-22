@@ -188,16 +188,64 @@ describe('the Conditions list (B-219 item 1)', () => {
     expect(screen.queryByRole('heading', { name: 'Also waiting' })).toBeNull();
   });
 
+  it('points to Sync when held posts are the only work, without counting them as inbox entries', async () => {
+    renderList(needs({ held_posts: 2 }));
+    const section = await screen.findByRole('region', { name: 'Needs you' });
+    expect(section.querySelector('.count')?.textContent).toBe('0');
+    expect(within(section).getByText('No open inbox entries. Review held posts on Sync.')).toBeDefined();
+    expect(screen.getByRole('link', { name: '2 held on Sync' }).getAttribute('href')).toBe('/repositories/docs/sync');
+  });
+
+  it('S-BTN-455: visibly rejects an unknown authority filter without making the batch available', async () => {
+    goTo('/repositories/docs/conditions?authority=mine');
+    renderList(needs({ conditions: [condition(1, { type: 'baton.retries' })],
+      retry_decisions: [{ ticket_id: 'docs:A', station: 'filed', opened_at: NOW }] }));
+    await screen.findByText('No entries match these filters.');
+    const select = screen.getByLabelText<HTMLSelectElement>('Who can act');
+    expect(select.selectedOptions[0].textContent).toBe('Unknown authority filter');
+    expect(screen.queryByRole('button', { name: /Answer retry decisions/ })).toBeNull();
+    fireEvent.change(select, { target: { value: '' } });
+    expect(screen.getByRole('button', { name: /Answer retry decisions/ })).toBeDefined();
+    expect(rowsOf()).toHaveLength(1);
+  });
+
+  it('S-BTN-455: a person need has no restart but requires acknowledgment outside the session', async () => {
+    goTo('/repositories/docs/conditions?authority=elsewhere');
+    renderList(needs({ conditions: [
+      condition(1, { type: 'baton.person-need', disposition: 'notify', restarts: null, default: null,
+        detail: { index: 1, text: HOSTILE } }),
+      condition(2, { type: 'baton.queue-health', disposition: 'notify', ticket_id: null, restarts: null, default: null }),
+    ] }));
+    const section = await screen.findByRole('region', { name: 'Needs you' });
+    expect(section.querySelector('.count')?.textContent).toBe('1');
+    const [row] = rowsOf();
+    expect(within(row).getByText('Person need')).toBeDefined();
+    expect(within(row).getByText(/waits for a person to acknowledge/)).toBeDefined();
+    fireEvent.click(within(row).getByText('Details', { selector: 'summary' }));
+    expect(within(row).getByText('baton owner need met')).toBeDefined();
+    expect(row.textContent).toContain(HOSTILE);
+    expect(row.querySelector('img')).toBeNull();
+    expect(within(row).queryByRole('button')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Who can act'), { target: { value: 'notice' } });
+    expect(section.querySelector('.count')?.textContent).toBe('1');
+    expect(within(section).queryByText('Person need')).toBeNull();
+  });
+
   it('counts a retry condition once and leaves the batch controls outside the filtered list', async () => {
     renderList(needs({
       conditions: [condition(1, { type: 'baton.retries' })],
       retry_decisions: [{ ticket_id: 'docs:A', station: 'filed', opened_at: NOW }],
-    }));
+    }), { '/v1/repositories/docs/conditions': { conditions: [], cursor: null } });
     const section = await screen.findByRole('region', { name: 'Needs you' });
     const badge = section.querySelector('.count')!;
     expect(badge.textContent).toBe('1');
     expect(badge.classList.contains('tone-warn')).toBe(true);
     expect(within(section).getByText('1 open retry decisions')).toBeDefined();
+
+    fireEvent.click(screen.getByLabelText('Show closed conditions'));
+    await screen.findByRole('heading', { name: 'Every condition' });
+    expect(badge.textContent).toBe('1');
+    expect(within(section).getByRole('button', { name: /Answer retry decisions/ })).toBeDefined();
 
     fireEvent.change(screen.getByLabelText('Ticket'), { target: { value: 'B' } });
     await within(section).findByText('No entries match these filters.');

@@ -84,7 +84,8 @@ function Inbox({ data, filter, filtered }: { data: NeedsYou; filter: InboxFilter
       ) : null}
       <Section title="Needs you" count={count} tone={count ? 'warn' : 'mut'} hint="Urgency first, then the number of tickets waiting on a single entry.">
         <RetryDecisions repository={repository} decisions={data.retry_decisions ?? []} filtered={filtered} />
-        {count === 0 ? <Empty>{filtered ? 'No entries match these filters.' : 'Nothing needs you right now.'}</Empty>
+        {count === 0 ? <Empty>{filtered ? 'No entries match these filters.'
+          : data.held_posts > 0 ? 'No open inbox entries. Review held posts on Sync.' : 'Nothing needs you right now.'}</Empty>
           : <div className="inbox-groups">{groups.map((group, i) => <DecisionGroup key={group.key} group={group} repository={repository} first={i === 0} />)}</div>}
       </Section>
     </>
@@ -142,6 +143,7 @@ export function ConditionsScreen({ params }: ScreenProps) {
   const closed = query.get('open') === '0';
   const questions = query.get('questions') === '1';
   const authority = query.get('authority') ?? '';
+  const invalidAuthority = authority !== '' && !Object.hasOwn(AUTHORITY, authority);
   const filter = { type, ticket, questions, authority };
   const read = useRead<NeedsYou>(`/v1/repositories/${encodeURIComponent(repository)}/needs-you`);
   const set = (changes: Record<string, string | null>) => navigate(withQuery(search, changes), { replace: true });
@@ -154,13 +156,14 @@ export function ConditionsScreen({ params }: ScreenProps) {
         <label>Ticket <input className="input" type="search" aria-label="Ticket" placeholder="a ticket id" value={ticket} onChange={(e) => set({ ticket: e.target.value.trim() })} /></label>
         <label>Who can act <select className="input" value={authority} onChange={(e) => set({ authority: e.target.value })}>
           <option value="">All entries</option>
+          {invalidAuthority ? <option value={authority}>Unknown authority filter</option> : null}
           {Object.entries(AUTHORITY).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
         </select></label>
         <label><input type="checkbox" checked={questions} onChange={(e) => set({ questions: e.target.checked ? '1' : null, ...(e.target.checked ? { type: null } : {}) })} /> Questions only</label>
         <label><input type="checkbox" checked={closed} onChange={(e) => set({ open: e.target.checked ? '0' : null })} /> Show closed conditions</label>
       </form>
       <ReadGate read={read} entity="repository" id={repository}>
-        {(data) => <Inbox key={repository} data={data} filter={filter} filtered={Boolean(type || ticket || questions || authority || closed)} />}
+        {(data) => <Inbox key={repository} data={data} filter={filter} filtered={Boolean(type || ticket || questions || authority)} />}
       </ReadGate>
       {closed ? <AllConditions key={JSON.stringify([repository, type, ticket])} repository={repository} type={type} ticket={ticket} /> : null}
     </>

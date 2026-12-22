@@ -53,6 +53,7 @@ function ConditionRow({ condition, repository, entry }: { condition: Condition; 
   const page = queueHealth ? pathOrNull('repository/queue-health', { repository })
     : pathOrNull('repository/conditions/{condition}', { repository, condition: textOf(condition.condition_id) });
   const interact = isInteraction(textOf(condition.type));
+  const personNeed = condition.type === 'baton.person-need';
   const unblocks = [...new Set(condition.unblocks)];
   const hasChoices = Object.keys(condition.restarts ?? {}).length > 0;
   return (
@@ -70,13 +71,15 @@ function ConditionRow({ condition, repository, entry }: { condition: Condition; 
           <Severity value={condition.severity} />
           <span>raised <RelTime at={condition.raised_at} /></span>
           <WaitingCount entry={entry} />
-          {entry.authority === 'elsewhere' ? <span>This session offers no restart control; an authorized role must resolve it.</span> : null}
+          {personNeed ? <span>This ticket waits for a person to acknowledge the need with an authorized key.</span>
+            : entry.authority === 'elsewhere' ? <span>This session offers no restart control; an authorized role must resolve it.</span> : null}
           {interact && !condition.url ? <span>No session link was provided to this session.</span> : null}
         </div>
         <details className="inbox-detail">
           <summary>{hasChoices ? 'Details and restarts' : 'Details'}</summary>
           <div className="needs-detail">
             <Text mono value={condition.type} />
+            {personNeed ? <span>Need <Text value={condition.detail?.index} />: <Text value={condition.detail?.text} />. Acknowledge it with <code>baton owner need met</code>.</span> : null}
             {condition.detail?.reason ? <Text mono value={condition.detail.reason} /> : null}
             {condition.detail?.course ? <span>Course <Text mono value={condition.detail.course} />
               {condition.detail.leg ? <> · leg <Text mono value={condition.detail.leg} /></> : null}

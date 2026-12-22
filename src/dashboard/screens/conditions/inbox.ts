@@ -23,6 +23,8 @@ function conditionAuthority(c: Condition, repository: string, actions: readonly 
   if (restartTargets(c, repository).some((target) =>
     controlsOf(actions, RESOLVE_VIEW, target, [RESOLVE_ACTION]).some((control) => control.form.drawable))) return 'here';
   if (isInteraction(c.type)) return safeHref(c.url, links, 'session') ? 'here' : 'unknown';
+  // Acknowledgment uses the signed need-met action, not a condition restart.
+  if (c.type === 'baton.person-need') return 'elsewhere';
   if (Object.keys(c.restarts ?? {}).length) return Array.isArray(c.allowed) ? 'elsewhere' : 'unknown';
   return c.disposition === 'notify' || c.disposition === 'interrupt' ? 'notice' : 'unknown';
 }

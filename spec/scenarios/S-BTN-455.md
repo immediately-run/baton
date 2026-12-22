@@ -11,9 +11,13 @@ on one ticket count as two entries even when they list the same waiting tickets.
 largest wait is not the sum of those waits. Unavailable controls, informational notices and
 unknown authority are distinguished without hiding any open entry. The operator expands a
 group and its details, reads a choice's effect, and can apply it only
-where the registry and target read both offer it. A refresh that changes the group's position
+where the registry and target read both offer it. An unmet person need is shown as requiring
+acknowledgment elsewhere, not as informational, even though it has no restart. A refresh that changes the group's position
 keeps its disclosures, focus and a pending retry form. Inbox filters are shareable and update
 the entry count. In a filtered inbox the repository-wide batch cannot submit; without filters
-it still previews, confirms and reports results with its own scope controls.
+it still previews, confirms and reports results with its own scope controls. Showing closed
+history does not filter the inbox or change batch availability. An unrecognized authority
+filter is shown explicitly and cannot enable the batch. Held sync posts stay linked without
+being counted as inbox entries, even when they are the only work left.
 
 **Rules:** R-BTN-163, R-BTN-155
