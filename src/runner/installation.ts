@@ -142,6 +142,12 @@ function claim(v: unknown): boolean {
       && (v.kept.advance_at === undefined || Number.isFinite(v.kept.advance_at))
       && (v.kept.evidence === undefined || typeof v.kept.evidence === 'string')))
     && (v.operation === undefined || validOperation(v.operation))
+    && (v.arrival === undefined || (object(v.arrival) && typeof v.arrival.station === 'string'
+      && typeof v.arrival.run_id === 'string' && v.arrival.run_id === v.run_id))
+    && (v.raises === undefined || (object(v.raises) && Object.keys(v.raises).length <= 256
+      && Object.entries(v.raises).every(([key, r]) => /^[a-f0-9-]{36}$/.test(key) && object(r)
+        && typeof r.run_id === 'string' && object(r.request) && (r.condition_id === undefined || id(r.condition_id))
+        && (r.question_id === undefined || (typeof r.question_id === 'string' && /^[a-f0-9-]{36}$/.test(r.question_id))))))
     && (v.dispatch_bounds == null || (object(v.dispatch_bounds)
       && (v.dispatch_bounds.legs === undefined || (Array.isArray(v.dispatch_bounds.legs) && v.dispatch_bounds.legs.every((leg) => typeof leg === 'string')))
       && (v.dispatch_bounds.maxLegs === undefined || (Number.isSafeInteger(v.dispatch_bounds.maxLegs) && Number(v.dispatch_bounds.maxLegs) > 0))

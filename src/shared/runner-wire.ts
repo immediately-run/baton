@@ -62,6 +62,7 @@ export interface ClaimAnswer {
 }
 
 export interface BeatClaim {
+  operation_receipts?: boolean;
   id: number;
   request_id?: string;
   run_id?: string;

@@ -338,6 +338,12 @@ and [replacing a CLI runner during a leg](../proposals/runner-upgrades.md).
     hooks again. An answered chaining advance into a kept session saves the successor phase
     in the same commit, including the original advance send time. Recovery verifies the
     successor with Baton before resuming the kept phase; it does not send the advance again.
+    An authenticated heartbeat advertises `operation_receipts` per claim. Advances and
+    condition reports may include an `operation_id` UUID. The holder can look up that
+    exact request until the claim ends. Conflicting reuse is refused. A recovered arrival
+    verifies the station and reuses the saved close before completing the hand-off.
+    A channel `interact` may supply a stable `question_id` UUID across retries. The runner
+    maps it to a private report UUID per run and saves the answer before acknowledging it.
     An unresolved boundary is parked, not replayed; later omission, release or lease loss
     still settles a parked claim without dispatch.
     This seam does not provide live replacement or change legacy executors' reattach contract.

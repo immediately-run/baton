@@ -31,7 +31,7 @@ import { emptyState, leaseLostFrom, StateFile } from '../../src/runner/state';
 import { credentialIdentity, openInstallation, readRunnerSecret } from '../../src/runner/installation';
 import { DatabaseSync } from 'node:sqlite';
 import { channelPath, LegChannel } from '../../src/runner/channel';
-import { recoveredResult } from '../../src/runner/operationRecovery';
+import { allocatedHandle, recoveredResult } from '../../src/runner/operationRecovery';
 import type { PersistedClaim } from '../../src/runner/state';
 import { HARD_STOP_MS } from '../../src/runner/lifecycle';
 
@@ -438,6 +438,16 @@ describe('S-BTN-453 private CLI runner state', () => {
 });
 
 describe('S-BTN-454 executor operation receipts', () => {
+  it('finds an allocation after a lost reply only for the original session', async () => {
+    const id = 'a0ea1077-1565-4126-81e2-d7c91bc5564a';
+    const saved: PersistedClaim = { id: 1, ticket_id: 'docs:X', nonce: 'n', run_id: 'run',
+      operation: { id, kind: 'start', phase: 'pending', run_id: 'run', session_id: 'session', request: {} } };
+    const receipt = (session_id: string) => async (identity: object) =>
+      JSON.stringify({ ...identity, kind: 'start', status: 'completed', result: { session_id } });
+    expect(await allocatedHandle(saved, receipt('other'))).toBeUndefined();
+    expect(await allocatedHandle(saved, receipt('session'))).toEqual({ session_id: 'session' });
+    expect(await allocatedHandle(saved, async () => null)).toBeUndefined();
+  });
   it('reads only a bounded completion for the original operation, claim, run and session', async () => {
     const id = 'a0ea1077-1565-4126-81e2-d7c91bc5564a';
     const saved: PersistedClaim = { id: 1, ticket_id: 'docs:X', nonce: 'n', run_id: 'run',

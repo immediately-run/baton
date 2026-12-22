@@ -329,8 +329,14 @@ export class Sidecar {
   claimForRequest(requestId: string): BeatClaim | undefined {
     return this.answerClaims ? [...this.answerClaims.values()].find((c) => c.request_id === requestId) : undefined;
   }
+  receiptView(p: Pick<PersistedClaim, 'id' | 'ticket_id' | 'request_id' | 'nonce'>): BeatClaim | undefined {
+    const c = this.answerClaims?.get(p.id);
+    return c?.operation_receipts === true && c.nonce === p.nonce && c.ticket_id === p.ticket_id &&
+      c.request_id && c.request_id === p.request_id && (c.deadline_at == null || this.o.now() < c.deadline_at) ? c : undefined;
+  }
   matchesRecoveryRun(p: PersistedClaim): boolean {
     const c = this.answerClaims?.get(p.id);
+    if (p.arrival && !c?.run_id) return this.receiptView(p)?.station === p.arrival.station;
     const kept = p.kept;
     const run = kept ? { id: kept.runId, seq: kept.seq, leg: kept.leg } : { id: p.run_id, seq: p.seq, leg: p.leg };
     return !!c && c.nonce === p.nonce && c.ticket_id === p.ticket_id && c.request_id === p.request_id

@@ -13,7 +13,7 @@ import { courseOf, dropCourse, freshSecret, homeScope, loadCourse, readHead, typ
 import { builtinExecutor, type Executor, type Handle } from './executor';
 import { isCapabilityWithdrawal, type CapabilityWithdrawal } from '../core/validate';
 import { StateFile, leaseLostFrom, type DispatchBounds, type PersistedClaim, type RunnerState } from './state';
-import { recoverSettlement, type ExecutorReceiptReader } from './operationRecovery';
+import { allocatedHandle, recoverReports, recoverSettlement, type ExecutorReceiptReader } from './operationRecovery';
 import { awaitKeptStop, SessionLifecycle } from './lifecycle';
 import { ClaimRun, type ClaimOutcome, type Resume } from './claimRun';
 import { Sidecar, BEAT_MS } from './sidecar';
@@ -930,6 +930,13 @@ export class Runner {
         this.persisted = this.persisted.filter((x) => x.id !== p.id);
         this.writeClaims();
       };
+      if (p.operation?.kind === 'start' && !p.handle) {
+        const handle = await allocatedHandle(p, this.o.readExecutorReceipt);
+        if (handle) {
+          p.handle = handle;
+          this.writeClaims();
+        }
+      }
       const cleanupOnly = (saved.kept_sessions_to_stop ?? []).some((s) => s.claim_id === p.id && s.handle.session_id === p.handle?.session_id);
       const listed = this.sidecar.claimListed(p.id);
       const withinLease = () => this.startedInLease && !this.sidecar.leaseLost && !leaseLostFrom(this.state.get(), this.now());
@@ -965,6 +972,15 @@ export class Runner {
         continue;
       }
       if (this.parked.has(p.id)) continue;
+      const view = this.sidecar.receiptView(p);
+      if (view && (p.operation?.kind === 'advance' || p.raises)) {
+        try { await recoverReports(p, view, this.o.api); }
+        catch {
+          this.log(`baton: claim ${p.id} awaits confirmation of its original report`);
+          continue;
+        }
+        this.writeClaims();
+      }
       const verifiedKept = p.kept?.advance_at != null;
       if (verifiedKept && !this.sidecar.matchesRecoveryRun(p)) {
         if (!cleanupOnly) scheduleStop(p);
@@ -1006,7 +1022,7 @@ export class Runner {
           ctx: p.ctx, review_ticket_dir: p.review_ticket_dir, kept: p.kept, leg_started_at: p.leg_started_at,
           operation: settlement?.operation ?? p.operation, hook_results: settlement?.hooks ?? p.hook_results,
           exec_result: completion && p.run_id ? { run_id: p.run_id, ...completion } : p.exec_result,
-          channel_result: p.channel_result, dispatch_bounds: p.dispatch_bounds };
+          channel_result: p.channel_result, dispatch_bounds: p.dispatch_bounds, arrival: p.arrival, raises: p.raises };
         this.epoch++;
         this.slots.add(slot);
         this.persisted = this.persisted.filter((x) => x.id !== p.id);

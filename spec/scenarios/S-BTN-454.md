@@ -28,3 +28,7 @@ executor receipt. For a still-current run, successful close and hand-off are con
 using the local checkpoint or the matching executor receipt. A committed kept successor
 continues within the original bounds without another advance; an advance without a verified
 outcome parks rather than replaying.
+Lose a question reply and read the original condition without superseding it. Refuse a
+conflicting request and remove the receipt when the claim ends. Cut before and after the
+arrival and subsequent hand-off commits: consume the confirmed arrival exactly once.
+Recover an allocation handle for cleanup only when its session and operation match.

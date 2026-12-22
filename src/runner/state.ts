@@ -63,6 +63,10 @@ export interface PersistedClaim {
   dispatch_bounds?: DispatchBounds | null;
   /** Last operation boundary for an executor using receipt recovery. */
   operation?: RecoveryOperation;
+  /** Receipt for an arrival which finished the run before the handoff. */
+  arrival?: { station: string; run_id: string };
+  /** Concurrent raises never overwrite the pending executor call. */
+  raises?: Record<string, { run_id: string; question_id?: string; request: Record<string, unknown>; condition_id?: number }>;
   /** Accepted channel ending, committed before the socket acknowledges it. */
   channel_result?: { run_id: string; result: unknown };
   /** Completed run and settlement hooks, retained while another operation is outstanding. */
@@ -98,6 +102,8 @@ export interface PersistedClaim {
 }
 
 export interface RecoveryOperation {
+  sent_at?: number;
+  successor_script?: string;
   id: string;
   kind: 'advance' | 'start' | 'exec' | 'close' | 'handoff';
   run_id: string | null;

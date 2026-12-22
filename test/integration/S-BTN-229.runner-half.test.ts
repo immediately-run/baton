@@ -193,8 +193,12 @@ it.each([
   ['channel result', 'before'], ['channel result', 'after'],
   ['close', 'before'], ['close', 'after'], ['handoff', 'before'], ['handoff', 'after'],
   ['kept advance', 'before'], ['kept advance', 'after'],
+  ['arrival', 'before'], ['arrival', 'after'],
+  ['arrival handoff', 'before'], ['arrival handoff', 'after'],
 ] as const)('S-BTN-454: interrupts the live %s %s its SQLite commit', async (boundary, when) => {
   const keptAdvance = boundary === 'kept advance';
+  const arrival = boundary === 'arrival' || boundary === 'arrival handoff';
+  const hook = boundary === 'arrival handoff' ? 'handoff' : boundary;
   if (boundary === 'handoff' || keptAdvance) {
     // Keep the run live until end: without an explicit interim the runner reports an
     // unqueued arrival before handing off, so the original run is no longer current.
@@ -232,15 +236,15 @@ it.each([
     return JSON.stringify({ ...id, kind: 'exec', status: 'completed', result });
   });
   const exec = vi.fn<Executor['exec']>((handle, argv, options) => {
-    if (argv[2] === boundary && (boundary === 'close' || boundary === 'handoff') && options.operation_id) {
+    if (argv[2] === hook && (hook === 'close' || hook === 'handoff') && options.operation_id) {
       const call = base.exec(handle, argv, options);
       return { ...call, result: call.result.then((answer) => {
-        completed.set(options.operation_id!, { session_id: handle.session_id, kind: boundary,
+        completed.set(options.operation_id!, { session_id: handle.session_id, kind: hook,
           result: boundary === 'close' ? null : 'https://example.test/handoff/check' });
         return answer;
       }) };
     }
-    if (boundary === 'close' || boundary === 'handoff' || keptAdvance) return base.exec(handle, argv, options);
+    if (boundary === 'close' || boundary === 'handoff' || keptAdvance || arrival) return base.exec(handle, argv, options);
     if (argv[2] !== 'run') return base.exec(handle, argv, options);
     dispatched = { operation_id: options.operation_id, session_id: handle.session_id };
     const waiting = new Promise<Awaited<ReturnType<Executor['exec']>['result']>>((resolve) => {
@@ -267,7 +271,8 @@ it.each([
     const atBoundary = boundary === 'exec journal' ? slot?.operation?.kind === 'exec'
       : boundary === 'channel result' ? slot?.channel_result != null
         : keptAdvance ? slot?.kept != null
-        : slot?.operation?.kind === boundary && slot.operation.phase === 'answered';
+        : boundary === 'arrival' ? slot?.arrival != null
+        : slot?.operation?.kind === hook && slot.operation.phase === 'answered';
     if (!atBoundary || cut) return save(patch);
     // Fail the real writer either side of COMMIT. Unwinding cannot write a new checkpoint.
     const commit = vi.spyOn(DatabaseSync.prototype, 'exec').mockImplementation(function (this: DatabaseSync, sql) {
@@ -280,7 +285,7 @@ it.each([
   });
   try {
     await grant(first, 1);
-    if (boundary === 'close' || boundary === 'handoff' || keptAdvance) gate('docs:T-1');
+    if (boundary === 'close' || boundary === 'handoff' || keptAdvance || arrival) gate('docs:T-1');
     firstWork = first.runOnce().catch((error: unknown) => error);
     if (boundary === 'channel result') {
       await until(() => dispatched, Boolean, 'original exec dispatch');
@@ -296,7 +301,7 @@ it.each([
     installed = openInstallation(root, 'test', binding, selection);
     const slot = installed.file.get().claims?.[0];
     expect(slot?.operation?.kind).toBe(keptAdvance ? when === 'before' ? 'advance' : undefined
-      : boundary === 'close' || boundary === 'handoff' ? boundary
+      : boundary === 'arrival' ? 'advance' : hook === 'close' || hook === 'handoff' ? hook
       : boundary === 'exec journal' && when === 'before' ? 'start' : 'exec');
     if (keptAdvance) {
       if (when === 'after') {
@@ -305,7 +310,12 @@ it.each([
         retainedScript = slot!.kept!.script;
         mkdirSync(dirname(retainedScript), { recursive: true });
         writeFileSync(retainedScript, readFileSync(join(homeDir, '.baton/courses/relay/legs/check.mjs')));
-      } else expect(slot?.kept).toBeUndefined();
+      } else {
+        expect(slot?.kept).toBeUndefined();
+        retainedScript = slot!.operation!.successor_script!;
+        mkdirSync(dirname(retainedScript), { recursive: true });
+        writeFileSync(retainedScript, readFileSync(join(homeDir, '.baton/courses/relay/legs/check.mjs')));
+      }
       await clock.set(T0 + 60_001);
     }
     expect(Boolean(slot?.channel_result)).toBe(boundary === 'channel result' && when === 'after');
@@ -313,13 +323,13 @@ it.each([
       readExecutorReceipt: receipt, executor });
     await restarted.tick();
     const outcome = await restarted.runOnce();
-    if (boundary === 'exec journal' || (keptAdvance && when === 'before')) expect(outcome).toBeNull();
+    if (boundary === 'exec journal') expect(outcome).toBeNull();
     else expect(outcome).toMatchObject({ end_reason: 'suspended:checked' });
     expect(exec.mock.calls.filter(([, argv]) => argv[2] === 'run')).toHaveLength(boundary === 'exec journal' ? 0 : 1);
     expect(said().map(({ ev }) => ev)).toEqual(boundary === 'exec journal' ? []
       : boundary === 'channel result' ? ['close', 'handoff']
-        : keptAdvance && when === 'before' ? ['start', 'end', 'close'] : ['start', 'end', 'close', 'handoff']);
-    expect(receipt).toHaveBeenCalledTimes(!keptAdvance && (boundary === 'exec journal' ? when === 'after' : when === 'before') ? 1 : 0);
+        : ['start', 'end', 'close', 'handoff']);
+    expect(receipt).toHaveBeenCalledTimes(!keptAdvance && boundary !== 'arrival' && (boundary === 'exec journal' ? when === 'after' : when === 'before') ? 1 : 0);
     expect(await rows('SELECT seq FROM claim_legs WHERE claim_id = ? ORDER BY seq', slot!.id)).toEqual(keptAdvance ? [{ seq: 1 }, { seq: 2 }] : [{ seq: 1 }]);
   } finally {
     killCall?.();
