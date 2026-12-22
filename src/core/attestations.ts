@@ -4,6 +4,7 @@ import { BatonError } from './http';
 import { ROSTER_TYPE } from '../shared/roster';
 
 export const ARRIVAL_TYPE = 'std:arrival@1';
+export const SERVICE_ARRIVAL_MIGRATION = 215;
 
 export interface WorkSubject { ticket: string; head?: string; ref?: string; run?: string }
 export interface WorkAttestation { type: string; subject: WorkSubject; value: unknown; nonce: string; lapses_at?: number }
@@ -28,9 +29,12 @@ export function mayWriteWork(type: string, policy: Record<string, readonly strin
 export class WorkAttestations {
   constructor(private readonly store: Store, private readonly now: () => number) {}
 
-  arrival(repo: string, subject: WorkSubject, key: string): { id: number } | undefined {
-    return this.store.exec<{ id: number }>(`SELECT id FROM attestations WHERE repository_id = ? AND writer_class = 'service'
-      AND writer_key = ? AND type = ? AND subject_json = ? ORDER BY id DESC LIMIT 1`, repo, key, ARRIVAL_TYPE, subjectJson(subject)).toArray()[0];
+  arrival(repo: string, subject: WorkSubject, key: string, nonce: string): { id: number } | undefined {
+    // Same-nonce retries always return their record; a fresh nonce only reuses a live one.
+    return this.store.exec<{ id: number }>(`SELECT id FROM work_attestation_status WHERE repository_id = ? AND writer_class = 'service'
+      AND writer_key = ? AND type = ? AND subject_json = ?
+      AND (nonce = ? OR (NOT revoked AND superseded_by IS NULL AND (lapses_at IS NULL OR lapses_at > ?)))
+      ORDER BY (nonce = ?) DESC, id DESC LIMIT 1`, repo, key, ARRIVAL_TYPE, subjectJson(subject), nonce, this.now(), nonce).toArray()[0];
   }
 
   /** The caller authenticates and validates the envelope before opening its write transaction. */

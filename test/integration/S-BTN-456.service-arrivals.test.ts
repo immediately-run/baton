@@ -11,11 +11,18 @@ const REF = 'https://github.com/org/repo/pull/42';
 const arrival = { type: ARRIVAL_TYPE, subject: { ticket: 'W', ref: REF }, nonce: 'one',
   value: { leg: 'merged-by-hand', reached: 'merged', ref: REF } };
 const service = SSH_KEYS['vm-ed'];
+const secondService = SSH_KEYS['vm-p256'];
 let owner: TestKey;
 
 const records = () => rows('SELECT id, subject_json, writer_class, writer_key FROM attestations WHERE type = ?', ARRIVAL_TYPE);
 const history = () => rows("SELECT reached FROM ticket_history WHERE ticket_id = 'docs:W' AND kind = 'fact-arrival'");
 const position = () => rows("SELECT station FROM ticket_stations WHERE ticket_id = 'docs:W'");
+const hold = (hold: boolean) => keyCall(owner, '/v1/owner/docs/overrides/W', { hold });
+const revoke = (key: TestKey, id: number) => keyCall(key, `${PATH}/${id}`, { confirm: true }, 'DELETE');
+const release = async () => {
+  expect(await hold(false)).toMatchObject({ status: 200 });
+  await withCore((core) => core.store.transaction(() => core.outsideWork.pending('docs')));
+};
 
 beforeEach(async () => {
   await setClock(NOW);
@@ -71,14 +78,60 @@ it('refuses a malformed value, a mismatched subject and a ticket Baton does not 
 });
 
 it.each([false, true])('rechecks a held fact on release (revoked: %s)', async (revoked) => {
-  const hold = (hold: boolean) => keyCall(owner, '/v1/owner/docs/overrides/W', { hold });
   expect(await hold(true)).toMatchObject({ status: 200 });
   const posted = await keyCall(service, PATH, arrival);
   expect(posted).toMatchObject({ status: 200 });
   expect(await history()).toEqual([]);
-  if (revoked) expect(await keyCall(service, `${PATH}/${posted.json.id}`, { confirm: true }, 'DELETE')).toMatchObject({ status: 200 });
-  expect(await hold(false)).toMatchObject({ status: 200 });
-  await withCore((core) => core.store.transaction(() => core.outsideWork.pending('docs')));
+  if (revoked) expect(await revoke(service, posted.json.id)).toMatchObject({ status: 200 });
+  await release();
   expect(await position()).toEqual([{ station: revoked ? 'filed' : 'merged' }]);
   expect(await history()).toEqual(revoked ? [] : [{ reached: 'merged' }]);
+});
+
+it.each(['revocation', 'policy rotation'])('places a second queued writer after %s of the first', async (retirement) => {
+  const policy = (base_version: number, keys: TestKey[]) => keyCall(owner, '/v1/owner/docs/policy', { base_version,
+    policy: { ...COOPERATIVE, attestations: { ...COOPERATIVE.attestations,
+      [ARRIVAL_TYPE]: keys.map((key) => `service:${key.fingerprint}`) } },
+  }, 'PUT');
+  expect(await policy(2, [service, secondService])).toMatchObject({ status: 200 });
+  expect(await hold(true)).toMatchObject({ status: 200 });
+  const first = await keyCall(service, PATH, arrival);
+  const second = await keyCall(secondService, PATH, arrival);
+  expect(first).toMatchObject({ status: 200 });
+  expect(second).toMatchObject({ status: 200 });
+  expect(second.json.id).not.toBe(first.json.id);
+  expect(await history()).toEqual([]);
+  expect(retirement === 'revocation' ? await revoke(service, first.json.id) : await policy(3, [secondService]))
+    .toMatchObject({ status: 200 });
+  await release();
+  expect(await position()).toEqual([{ station: 'merged' }]);
+  expect(await rows(`SELECT json_extract(detail_json, '$.attestation_id') AS id
+    FROM ticket_history WHERE ticket_id = 'docs:W' AND kind = 'fact-arrival'`)).toEqual([{ id: second.json.id }]);
+});
+
+it.each(['revoked', 'lapsed'])('allows a fresh nonce after a %s record without replaying it', async (retirement) => {
+  expect(await hold(true)).toMatchObject({ status: 200 });
+  const original = retirement === 'lapsed' ? { ...arrival, lapses_at: NOW + 1000 } : arrival;
+  const first = await keyCall(service, PATH, original);
+  expect(first).toMatchObject({ status: 200 });
+  if (retirement === 'revoked') expect(await revoke(service, first.json.id)).toMatchObject({ status: 200 });
+  else await setClock(NOW + 1001);
+  const second = await keyCall(service, PATH, { ...arrival, nonce: 'two' });
+  expect(second).toMatchObject({ status: 200 });
+  expect(second.json.id).not.toBe(first.json.id);
+  expect(await keyCall(service, PATH, original)).toEqual(first);
+  expect(await keyCall(service, PATH, { ...arrival, nonce: 'three' })).toEqual(second);
+  await release();
+  expect(await history()).toEqual([{ reached: 'merged' }]);
+});
+
+it('refuses a verdict-mapped leg without a fixed verdict before storing the record', async () => {
+  expect(await keyCall(service, PATH, { ...arrival, value: { ...arrival.value, leg: 'opened-by-hand', reached: 'pr-open' } }))
+    .toMatchObject({ status: 200 });
+  const ref = `${REF}#issuecomment-1`;
+  expect(await keyCall(service, PATH, { ...arrival, subject: { ticket: 'W', ref },
+    value: { leg: 'reviewed-by-hand', reached: 'reviewed', ref } }))
+    .toMatchObject({ status: 400, json: { code: 'invalid-params', message: expect.stringContaining('fixed verdict') } });
+  expect(await records()).toHaveLength(1);
+  expect(await position()).toEqual([{ station: 'pr-open' }]);
 });

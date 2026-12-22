@@ -12,7 +12,8 @@ import { RUNNER_CUTOVER_MIGRATION } from './runnerKeyPolicy';
 // B-64, check runners B-5, MCP keys B-25, registration tokens and instance settings B-8/B-46).
 import { BatonError } from './http';
 import { canonicalJson, checkFloorGuarantees, checkFloorName, isRetiredFloorGuarantee, retireRunnerDistrust, PRESETS, projectPolicyKnobs, sha256HexSync, validatePolicyDocument, type Policies } from './policy';
-import { DROP_PROTECTION_MIGRATION, SERVICE_ARRIVAL_MIGRATION } from './deprecated';
+import { DROP_PROTECTION_MIGRATION } from './deprecated';
+import { SERVICE_ARRIVAL_MIGRATION } from './attestations';
 import { parseSshKey } from './auth';
 import { checkInstanceSettings } from './instanceSettings';
 import { eventHead, logEvent } from './db';

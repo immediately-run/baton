@@ -1,4 +1,5 @@
-import { DROP_PROTECTION_MIGRATION, SERVICE_ARRIVAL_MIGRATION } from '../core/deprecated';
+import { DROP_PROTECTION_MIGRATION } from '../core/deprecated';
+import { SERVICE_ARRIVAL_MIGRATION } from '../core/attestations';
 import retireRunnerDistrustSql from './0208_retire_runner_distrust.sql';
 import serviceFactArrivals from './0215_service_fact_arrivals.sql';
 import roster from './0212_roster.sql';

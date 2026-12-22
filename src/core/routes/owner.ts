@@ -309,7 +309,7 @@ async function writeAttestation(core: AttestationCore, req: Request, repository:
     const arrival = a.type === ARRIVAL_TYPE ? checkServiceArrival(a) : null;
     if (arrival) {
       a.subject.ref = arrival.ref;
-      const previous = records.arrival(repo, a.subject, fp);
+      const previous = records.arrival(repo, a.subject, fp, a.nonce);
       if (previous) return previous;
       if (core.store.exec('SELECT 1 FROM closed_tickets WHERE ticket_id = ?', a.subject.ticket).toArray().length) {
         throw new BatonError('not-found', 'no live ticket for the subject');
@@ -318,10 +318,9 @@ async function writeAttestation(core: AttestationCore, req: Request, repository:
     if (!core.store.exec('SELECT 1 FROM tickets WHERE repository_id = ? AND id = ?', repo, a.subject.ticket).toArray().length) {
       throw new BatonError('not-found', 'no live ticket for the subject');
     }
+    if (arrival) core.outsideWork.checkServiceContinuation(a.subject.ticket, arrival.leg);
     const recorded = records.add(repo, a, writer);
-    if (arrival && (a.lapses_at === undefined || a.lapses_at > core.now())) {
-      core.outsideWork.serviceArrival(a.subject.ticket, arrival, recorded.id);
-    }
+    if (arrival) core.outsideWork.serviceArrival(a.subject.ticket, arrival, recorded.id);
     lapse = a.lapses_at ?? null;
     core.blocks.write([a.subject.ticket], ['attestation']);
     return recorded;

@@ -717,9 +717,12 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
   to the work-record route (R-BTN-181) with an SSH signature from a `service:` key named in
   that arena's `attestations` entry for the type. No other writer class can post an arrival
   on this route. The subject binds the arena's ticket and the value's `ref` (the PR URL for
-  a service `pr-merged` fact). The same key repeating that subject gets the original record
-  id even with a new nonce. Baton judges placement by R-BTN-39; a deferred service arrival
-  is applied only if its record and writer still count. The forge reader itself is not built.
+  a service `pr-merged` fact). With a fresh nonce the same key repeating that subject gets
+  the id of its record still in force, or records a new arrival if none is in force. A service
+  arrival cannot supply a next leg, so Baton refuses one on a verdict-mapped leg that has no
+  fixed verdict. Baton judges placement by R-BTN-39; deferred candidates are checked separately,
+  and only a still-in-force record from a writer that still counts may move the ticket. The forge
+  reader itself is not built.
 - **R-BTN-182 (trusted runners).** `status: specified B-140 B-189 B-266` A trusted runner's grant
   names the capability a leg marked `trusted: true` requires exactly (rule `trusted`). The only
   non-human credential able to perform that leg's action is held by the runner's host or by a

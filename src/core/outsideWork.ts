@@ -9,6 +9,7 @@ import type { History } from './history';
 import { ATTEMPTS_HOLD_AT, LINEAGE, lineageOf, replayRetry } from './attempts';
 import { recordTicketClosure } from './ticketClosure';
 import { ARRIVAL_TYPE } from './attestations';
+import { BatonError } from './http';
 
 export { ARRIVAL_TYPE };
 export const EVIDENCE_TYPE = 'std:evidence@1';
@@ -73,11 +74,25 @@ export class OutsideWork {
     for (const id of seen) this.queue(id);
   }
 
+  checkServiceContinuation(ticket: string, leg: string) {
+    const pos = this.position(ticket);
+    const arrives = pos && this.c.graph(pos.repository_id, pos.course_id)?.legs.get(leg)?.arrives;
+    if (typeof arrives?.next === 'object' && !arrives.verdict) {
+      throw new BatonError('invalid-params', 'a service arrival cannot choose a verdict-mapped continuation without a fixed verdict');
+    }
+  }
+
   serviceArrival(ticket: string, arrival: Omit<Arrival, 'next_leg'>, recordId: number) {
     const pos = this.position(ticket);
-    if (!pos) return;
+    if (!pos || !this.liveServiceArrival(pos.repository_id, recordId)) return;
     if (this.arrive(pos, { ...arrival, next_leg: null }, recordId)) this.c.settleDeferredTerminal(ticket);
     this.queue(ticket);
+  }
+
+  private liveServiceArrival(repo: string, id: number): boolean {
+    const row = this.rows<{ writer_key: string }>(`SELECT writer_key FROM work_attestation_status WHERE repository_id = ? AND id = ?
+      AND NOT revoked AND superseded_by IS NULL AND (lapses_at IS NULL OR lapses_at > ?)`, repo, id, this.c.now())[0];
+    return !!row && this.c.admitsServiceArrival(repo, row.writer_key);
   }
 
   private arrive(pos: Position, a: Arrival, recordId: number | null = null) {
@@ -128,9 +143,7 @@ export class OutsideWork {
     }
     if (active || this.held(id)) {
       sql.exec(`INSERT INTO pending_fact_arrivals (ticket_id, ref, leg, reached, next_leg, found_at, attestation_id)
-        VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (ticket_id, ref) DO UPDATE SET
-          leg = excluded.leg, reached = excluded.reached, next_leg = excluded.next_leg, attestation_id = excluded.attestation_id
-        WHERE excluded.attestation_id IS NOT NULL AND pending_fact_arrivals.attestation_id IS NULL`,
+        VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
       id, a.ref, a.leg, a.reached, nextLeg, this.c.now(), recordId);
       return;
     }
@@ -313,16 +326,16 @@ export class OutsideWork {
   pending(repo?: string, ticket?: string) {
     const only = ticket ? ' AND t.id = ?' : repo ? ' AND t.repository_id = ?' : '';
     const args = ticket ? [ticket] : repo ? [repo] : [];
-    for (const a of this.rows<Arrival & { ticket_id: string; attestation_id: number | null }>(`SELECT p.* FROM pending_fact_arrivals p CROSS JOIN tickets t ON t.id = p.ticket_id WHERE 1${only} ORDER BY found_at, ref`, ...args)) {
+    // Keep a ref's original queue position and prefer service candidates over a sync for that ref.
+    for (const a of this.rows<Arrival & { ticket_id: string; attestation_id: number | null }>(`SELECT p.* FROM pending_fact_arrivals p CROSS JOIN tickets t ON t.id = p.ticket_id WHERE 1${only}
+      ORDER BY MIN(p.found_at) OVER (PARTITION BY p.ticket_id, p.ref), p.ref, p.ticket_id, p.attestation_id IS NULL, p.found_at, p.attestation_id`, ...args)) {
       if (this.held(a.ticket_id)) continue;
-      this.c.store.exec('DELETE FROM pending_fact_arrivals WHERE ticket_id = ? AND ref = ?', a.ticket_id, a.ref);
+      if (a.attestation_id !== null && this.rows("SELECT 1 FROM claims WHERE ticket_id = ? AND status = 'active'", a.ticket_id).length) continue;
+      this.c.store.exec('DELETE FROM pending_fact_arrivals WHERE ticket_id = ? AND ref = ? AND COALESCE(attestation_id, 0) = ?',
+        a.ticket_id, a.ref, a.attestation_id ?? 0);
       const pos = this.position(a.ticket_id);
       if (!pos) continue;
-      if (a.attestation_id !== null) {
-        const row = this.rows<{ writer_key: string }>(`SELECT writer_key FROM work_attestation_status WHERE id = ?
-          AND NOT revoked AND superseded_by IS NULL AND (lapses_at IS NULL OR lapses_at > ?)`, a.attestation_id, this.c.now())[0];
-        if (!row || !this.c.admitsServiceArrival(pos.repository_id, row.writer_key)) continue;
-      }
+      if (a.attestation_id !== null && !this.liveServiceArrival(pos.repository_id, a.attestation_id)) continue;
       if (this.arrive(pos, a, a.attestation_id)) this.c.settleDeferredTerminal(a.ticket_id);
     }
     for (const { ticket_id } of this.rows<{ ticket_id: string }>(`SELECT DISTINCT e.ticket_id FROM ticket_evidence e CROSS JOIN tickets t ON t.id = e.ticket_id WHERE weighed_at IS NULL${only}`, ...args)) this.queue(ticket_id);
