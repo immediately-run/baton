@@ -319,7 +319,7 @@ async function pinnedCourses(home: string, a: RunArgs, cli: ReturnType<typeof re
     }
     return parseSource(source).ref;
   });
-  return { sha, courses, commits, pins: courses.map(({ course }, i) => `${course} ${commits[i]}`) };
+  return { sha, courses, pins: courses.map(({ course }, i) => `${course} ${commits[i]}`) };
 }
 
 /** The courses a runner serves (B-103): every course the home checkout declares, or — when
@@ -1009,7 +1009,8 @@ async function workRunner(a: RunArgs, io: RunMainIO, startup: NonNullable<Awaite
       runner_pins: {
         repository: a.repository,
         executor: executor.digest ? `sha256:${executor.digest}` : executor.source === 'builtin' ? 'builtin' : null,
-        courses: [...new Set(pin?.commits ?? [])],
+        // The home pin fixes local instructions and overrides as well as each source declaration.
+        courses: pin?.courses.length ? [pin.sha] : [],
         ...(rolloutId(restarted) ? { restarted } : {}),
       },
     },

@@ -310,11 +310,12 @@ and [replacing a CLI runner during a leg](../proposals/runner-upgrades.md).
     well.
   - **The CLI says what it is.** Every heartbeat's `profile` carries `cli: {commit, ref,
     pinned}`, the runner's own statement of its CLI checkout. `profile.runner_pins` names
-    the arena, the verified executor digest (or `builtin`), and the distinct loaded course
-    commits, using each source commit when a course comes from a pinned source. A runner
-    following course branches reports no pinned course commits. All served courses must match
-    the target course commit. The profile only drives the runner's own restart advice; it
-    never authorizes a claim. A runner started from a branch tip logs a warning.
+    the arena, the verified executor digest (or `builtin`), and, in `courses`, the pinned home
+    commit shared by its served courses. That commit fixes the instructions, run overrides, and
+    pinned source declarations. A runner following course branches reports no pinned course
+    commit. The target course commit is compared with the reported home commit. The profile
+    only drives the runner's own restart advice; it never authorizes a claim. A runner started
+    from a branch tip logs a warning.
   - **Bounded git, and signals.** Every git call the runner makes is bounded and
     non-interactive, so a stalled remote fails the leg within the bound and never holds a claim.
     SIGTERM, like the `wind-down` message, drains: the legs in flight complete, their claims end

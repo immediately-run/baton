@@ -691,6 +691,39 @@ describe('S-BTN-456 arena runner target', () => {
     });
   }, 20_000);
 
+  it('drains on a home-only change to a sourced course, then claims at the target home pin', async () => {
+    const sourceSha = target.course;
+    vi.stubEnv('GIT_CONFIG_COUNT', '1');
+    vi.stubEnv('GIT_CONFIG_KEY_0', `url.${source}.insteadOf`);
+    vi.stubEnv('GIT_CONFIG_VALUE_0', 'https://github.com/fixture/course.git');
+    writeFileSync(join(source, settings), JSON.stringify({ courses: [{ id: 'relay', version: 1, source: `github/fixture/course/${sourceSha}/relay` }] }));
+    const instructions = path(source, 'build').replace(/\.mjs$/, '.md');
+    writeFileSync(instructions, 'old instructions');
+    const oldHome = commit(source);
+    writeFileSync(instructions, 'new instructions');
+    target.course = commit(source);
+    git(home, ['pull', '--ff-only', '-q']);
+    // Keep the advertised CLI pin fixed as well, so only the course component differs.
+    const cliCheckout = join(dir, 'cli');
+    git(dir, ['clone', '-q', source, cliCheckout]);
+    git(cliCheckout, ['switch', '-q', '--detach', sourceSha]);
+    cli = join(cliCheckout, 'baton.mjs');
+
+    expect((await keyCall(owner, settingsPath, { runner_target: target }, 'PUT')).status).toBe(200);
+    expect(await launch(oldHome)).toBe(75);
+    expect(lines).toContain(`baton: course pin: relay ${sourceSha}; CLI ${sourceSha}`);
+    expect(requests).not.toContain('/v1/runner/claim');
+    expect((await keyCall(owner, '/v1/repositories/docs/runners')).json.runners[0].rollout).toMatchObject({
+      status: 'draining', pins: { courses: [oldHome] }, target,
+    });
+    await whileRunning(async () => {
+      expect(await rows('SELECT end_reason FROM claims'), lines.join('\n')).toEqual([{ end_reason: 'suspended:built' }]);
+      expect((await keyCall(owner, '/v1/repositories/docs/runners')).json.runners).toContainEqual(expect.objectContaining({
+        rollout: { status: 'current', pins: { cli: target.cli, executor: target.executor, courses: [target.course] }, target },
+      }));
+    });
+  }, 20_000);
+
   it('refuses a malformed owner setting and a runner credential setting it', async () => {
     expect((await keyCall(owner, settingsPath, { runner_target: { ...target, executor: 'bad' } }, 'PUT')).status).toBe(400);
     const response = await hostCall(new Request(ORIGIN + settingsPath, { method: 'PUT',

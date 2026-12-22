@@ -1,0 +1,11 @@
+---
+title: "B-624 review round 1"
+description: "The runner rollout compares the home commit for sourced courses."
+---
+
+Reviewed head: `dd83c86a57c61df56dee312b91dedd7b054496bc`.
+[Forge review](https://github.com/immediately-run/baton/pull/958#pullrequestreview-6460093304).
+Verdict: [changes](https://github.com/immediately-run/baton/pull/958#issuecomment-7951362750).
+
+- [Blocking: sourced courses omit the home commit from the rollout comparison](https://github.com/immediately-run/baton/pull/958#discussion_r5017297907).
+  Fixed: the heartbeat reports the home commit, which pins instructions, run overrides and the source declaration. The startup log still names the source commit. S-BTN-456 covers draining and resuming when only the home instructions change.
