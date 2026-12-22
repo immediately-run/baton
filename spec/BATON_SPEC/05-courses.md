@@ -467,6 +467,9 @@ Designs for this section that are not built are on the proposal page
     arrival stand even above high. Person and fact arrivals can likewise exceed high.
     No place is reserved. The course summary closes only if all pending entry legs are
     paused (use `start_leg` if none are pending). A busy leg is independent of intake.
+    A course with watermarks or leg limits can scan past the usual candidate horizon
+    to find work behind a paused queue. Intake transitions refresh outstanding queue
+    notices and log `course-closed` or `course-opened` once per committed change.
   - **Leg slots.** A leg run under a claim may set `max_concurrency` (integer 1–10,000).
     One pool per arena, course and leg covers every departure, runner and session. A claim
     takes its offered slot transactionally, keeps it at first advance, and exchanges it
@@ -485,7 +488,7 @@ Designs for this section that are not built are on the proposal page
     `course.show` exposes `entries`, `deadlocks`, `detection_incomplete`, station `occupancy`,
     watermarks and `paused`, and leg `slots_held` and `max_concurrency`. The alarm opens
     `baton.deadlock` while a group persists or the check is incomplete (over 5,000 live
-    positions or 20,000 prerequisite edges). An incomplete check grants no exception.
+    positions or 20,000 wait edges). An incomplete check grants no exception.
     This snapshot cannot guarantee eventual progress.
   - Every leg's depth, bound and the intake state are in the fleet view (R-BTN-99), the
     dashboard's **Courses** view (§11) and the arena's stats (§5.7).

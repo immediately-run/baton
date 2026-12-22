@@ -30,7 +30,7 @@ import { pointerAllowed } from './contractPointers';
 import { GIT_EVIDENCE_TYPE, type BoardPayload, type PostedAttestation } from './board';
 import { forgeCoordinates, homeForgePath, repositoryOf, transcriptReposOf } from './registry';
 import { GATE_CODES, GATE_ORDER, gatesFor, type GateContext, type GateLeg, type GateRunner, type GateSession, type GateTicket, type GateVerdict, type Phase } from './gates';
-import type { CourseFlow, Diagnosis as FlowDiagnosis } from './courseFlow';
+import { type CourseFlow, FlowSnapshot } from './courseFlow';
 import { END_DETAIL_MAX } from './text';
 import { extendsPath, graphOf, humanOperatorCounts, leaves, resolveLeg, resolveStation, type Graph, type Leg, type Step } from './graph';
 import type { OutsideWork } from './outsideWork';
@@ -269,7 +269,7 @@ interface RequestCache {
   standardOutputs: Map<string, string[]>;
   unsigned: Set<string> | null;
   intake: Map<string, 'open' | 'closed'>;
-  flow: Map<string, FlowDiagnosis>;
+  flow: FlowSnapshot;
   item: Map<string, ItemFacts | null>;
   candidatePages: Map<string, CandidatePage>;
   override: Map<string, { expedite: number; hold: number; hold_reason: string | null; retry_after: number | null } | null>;
@@ -400,7 +400,7 @@ export class Claims {
 
   private cached<T>(fn: () => T): T {
     if (this.cache || this.reference) return fn();
-    this.cache = { bars: new Map(), capacity: null, occupiedSeats: new Map(), head: new Map(), minVersion: new Map(), executorTypes: new Map(), standardOutputs: new Map(), unsigned: null, intake: new Map(), flow: new Map(), item: new Map(), override: new Map(), candidatePages: new Map() };
+    this.cache = { bars: new Map(), capacity: null, occupiedSeats: new Map(), head: new Map(), minVersion: new Map(), executorTypes: new Map(), standardOutputs: new Map(), unsigned: null, intake: new Map(), flow: new FlowSnapshot(), item: new Map(), override: new Map(), candidatePages: new Map() };
     try {
       return fn();
     } finally {
@@ -1160,14 +1160,16 @@ export class Claims {
     const packedPass = new Map<string, boolean>();
     const passes = (q: QueueFact) => this.memo(packedPass, q.ticket_id, () => this.queueOfferExclusion(w, q, this.c.now()) === null);
     // B-239: for a small prefix, don't read 50 candidates before checking the first ten.
-    // Keep the same 200-candidate horizon and full-lane pagination.
+    // Keep the legacy 200-candidate horizon. On a controlled course a
+    // paused prefix must never hide the very departure that could reopen it.
     const batch = lazy && !all && !full && limit <= 10 ? 10 : 50;
     const sortedPages = full && lazy && !all && limit <= 10;
     const probe = full && limit === 1 ? out : undefined;
-    for (let page = 0; all || page < 200 / batch; page++) {
-      const wanted = page === 0 ? null : [...groups].filter(([, g]) => !g.done && (all
+    const controlled = new Set<string>();
+    for (let page = 0; ; page++) {
+      const wanted = page === 0 ? null : [...groups].filter(([k, g]) => !g.done && (all
         ? !lazy || g.passed[0] < limit
-        : !g.cut && g.rows.length < limit)).map(([k]) => k);
+        : !g.cut && g.rows.length < limit && (page * batch < 200 || controlled.has(k)))).map(([k]) => k);
       if (wanted && !wanted.length) break;
       let read: Candidate[];
       if (page === 0 && lazy) {
@@ -1208,6 +1210,10 @@ export class Claims {
         if (this.claimRoom(w, c.repository_id) <= 0) continue;
         counts.set(key, (counts.get(key) ?? 0) + 1);
         const g = groups.get(key) ?? { rows: [], done: false, passed: [0, 0], cut: false };
+        if (!groups.has(key) && !all) {
+          const graph = this.stations.graph(c.repository_id, c.course_id);
+          if (graph && (graph.thresholds.size || [...graph.legs.values()].some((l) => l.maxConcurrency != null))) controlled.add(key);
+        }
         groups.set(key, g);
         if (sortedPages && (pagePassed.get(key) ?? 0) >= limit) continue;
         const run = full && !c.ordinary && c.expedite ? 1 : 0;

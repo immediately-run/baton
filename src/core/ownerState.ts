@@ -311,7 +311,11 @@ export class OwnerState {
     }
     sections.attestations = this.sectionRows('attestations', 'id'); // Evidence is exported for audit, never restored.
     const schema = this.rows<{ n: number }>('SELECT COALESCE(MAX(id), 0) AS n FROM _baton_migrations')[0].n;
-    if (schema >= ROSTER_MIGRATION) sections.roster_attestations = this.sectionRows('roster_attestations', 'repository_id');
+    // Migration ids are allocated ahead of landing; a larger id does not
+    // imply that every smaller migration has been applied.
+    if (this.rows('SELECT 1 FROM _baton_migrations WHERE id = ?', ROSTER_MIGRATION).length) {
+      sections.roster_attestations = this.sectionRows('roster_attestations', 'repository_id');
+    }
     const out: OwnerStateExport = {
       format: OWNER_STATE_FORMAT,
       schema_version: schema,
@@ -477,9 +481,11 @@ export class OwnerState {
     // applied before it, which need not be 0207 — has its retired grants and floors ignored.
     const before = this.rows<{ n: number | null }>('SELECT MAX(id) AS n FROM _baton_migrations WHERE id < ?', DROP_PROTECTION_MIGRATION)[0].n;
     const legacy = mine >= DROP_PROTECTION_MIGRATION && before != null && b.schema_version === before;
-    const beforeCutover = (mine === RUNNER_CUTOVER_MIGRATION || mine === ROSTER_MIGRATION)
+    const beforeCutover = (mine === RUNNER_CUTOVER_MIGRATION || mine === ROSTER_MIGRATION || mine === 217)
       && b.schema_version === DROP_PROTECTION_MIGRATION;
-    if (b.schema_version !== mine && !legacy && !beforeCutover) {
+    // 0217 adds an optional admission bit to positions; old paths still prove admission.
+    const beforeFlow = mine === 217 && b.schema_version === ROSTER_MIGRATION;
+    if (b.schema_version !== mine && !legacy && !beforeCutover && !beforeFlow) {
       throw new BatonError('invalid-params', `the export's schema_version ${b.schema_version} is not this Baton's ${mine}`);
     }
     const { digest: _d, ...rest } = b;

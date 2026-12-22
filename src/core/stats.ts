@@ -147,10 +147,9 @@ export class Stats {
       leg(r.course_id, r.leg).ready_now = { tickets: r.tickets, oldest_s: r.oldest == null ? null : Math.round(Math.max(0, now - r.oldest) / 1000) };
     }
 
-    // Each leg's queue as Baton counts it (R-BTN-79), and the intake it closes — Queues' own reads.
+    // R-BTN-79: even with no queued legs, active work may have paused entry.
     for (const q of this.queues.all(repository)) {
       leg(q.course, q.leg).queue = { depth: q.depth, max_queue: q.max_queue };
-      course(q.course).intake = this.queues!.intake(repository, q.course);
     }
 
     // R-BTN-111 (B-52): each registered course's signature, its input and its output — carried
@@ -160,6 +159,7 @@ export class Stats {
       let signature: CourseStats['courses'][string]['signature'];
       try { signature = signatureOf(JSON.parse(r.course_json)); } catch { continue; }
       course(r.id).signature = signature;
+      course(r.id).intake = this.queues.intake(repository, r.id);
     }
 
     // Ends in the window, by reason and the course's detail; suspensions by station.

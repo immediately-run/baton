@@ -637,9 +637,9 @@ export class BatonCore {
     }
     // B-543: once per transaction, after its last row change (R-BTN-370, R-BTN-163) — from here
     // on, when its tables exist.
-    this.store.beforeCommit([...Waits.SOURCES, 'station_pressure'], () => {
+    this.store.beforeCommit([...Waits.SOURCES, 'station_pressure', 'course_intake'], () => {
       this.waits.settle();
-      this.flow.settle();
+      this.queues.settle();
     });
     // B-237 (R-BTN-196): every write from here on moves the state version — its table exists now.
     this.store.track();

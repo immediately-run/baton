@@ -126,7 +126,6 @@ afterEach(async () => {
 describe('S-BTN-242 a runner\'s local queue', () => {
   it('S-BTN-423: a failed restart beat leaves a saved home checkout reserved from offline work', async () => {
     legs();
-    queue.setControlRequired(false);
     queue.add('docs:T-2', 'build', 'tester@host', T0);
     const stateFile = join(scratch, 'restart.json');
     const session = 'restart-242';
@@ -208,9 +207,9 @@ describe('S-BTN-242 a runner\'s local queue', () => {
     await home.post({ 'T-1': placed('filed', [], [['build', 'ready']]) });
     down = true;
     queue.add('docs:T-1', 'build', 'tester@host', T0);
+    queue.update((q) => { q.control_required = false; });
     const runner = makeRunner();
     const working = runner.work();
-    queue.setControlRequired(false);
     await until(() => lines.filter((l) => l.includes('the loop failed')).length >= 3);
     runner.stop();
     await working;
@@ -226,7 +225,6 @@ describe('S-BTN-242 a runner\'s local queue', () => {
   it('offline, an order naming no leg waits too', async () => {
     legs();
     await home.post({ 'T-1': placed('filed', [], [['build', 'ready']]) });
-    queue.setControlRequired(false);
     down = true;
     queue.add('docs:T-1', null, 'tester@host', T0);
     const runner = makeRunner();

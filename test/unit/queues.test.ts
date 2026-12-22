@@ -108,6 +108,18 @@ describe('R-BTN-79: membership follows the queued leg and the hold', () => {
 });
 
 describe('R-BTN-79: the bound, as a warning', () => {
+  it('S-BTN-456: refreshes notices when the entry decision changes without moving the over-limit queue', async () => {
+    const graph = bounded(null, 1);
+    git.registry = [course(4, 3, { course: { ...graph, stations: { ...graph.stations, filed: { high_watermark: 1 } } } })];
+    expect((await git.post()).status).toBe(200);
+    const queuedIntake = async () => (await overNotices()).map((n) => JSON.parse(n.payload_json).intake);
+    expect(await queuedIntake()).toEqual(['open']);
+    const w = await register('vm-a');
+    expect((await claimItem('vm-a', w.secret, { ticket_id: 'docs:T-3' })).status).toBe(200);
+    expect(await queuedIntake()).toEqual(['closed']);
+    expect((await kinds()).at(-1)).toBe('course-closed');
+  });
+
   it('rising above it warns once and closes the intake; the notice is updated in place; falling to it closes both', async () => {
     const w = await register('vm-a');
     git.place('T-1', REVIEWED);

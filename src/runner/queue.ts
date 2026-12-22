@@ -15,7 +15,7 @@ import { hostname, userInfo } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { batonNow } from '../shared/baton.mjs';
 
-/** An order the host's user gave: a ticket, and the leg to run when Baton cannot be asked. */
+/** Legacy @leg annotations are display-only. The claim determines the leg. */
 export interface LocalOrder {
   ticket_id: string;
   leg: string | null;
@@ -119,11 +119,6 @@ export class LocalQueue {
     this.update((q) => { q.orders = q.orders.filter((o) => o.ticket_id !== ticketId); });
   }
 
-  setControlRequired(required: boolean): void {
-    if (this.read().control_required === required) return;
-    this.update((q) => { q.control_required = required; });
-  }
-
   // One file per registration: heartbeats must not replace the CLI's work queue
   // or another Baton origin and repository's cached identity.
   private registeredHomeFile(origin: string, repository: string): string {
@@ -147,14 +142,6 @@ export class LocalQueue {
     else replaceJson(file, path);
   }
 
-  /** An order run offline: the order goes, its result waits for Baton. */
-  recordWorked(w: WorkedLeg): void {
-    this.update((q) => {
-      q.orders = q.orders.filter((o) => o.ticket_id !== w.ticket_id);
-      q.worked = [...q.worked.filter((x) => x.ticket_id !== w.ticket_id), w];
-    });
-  }
-
   takeWorked(ticketId: string): WorkedLeg | null {
     return this.update((q) => {
       const w = q.worked.find((x) => x.ticket_id === ticketId) ?? null;
@@ -169,7 +156,7 @@ baton queue list [--home DIR]
 baton queue remove <repository>:<id> [--home DIR]
   — this host's local work queue for the runners on one home checkout (R-BTN-202, B-248). An
   order goes first while Baton answers, through the ordinary claim and every gate; while Baton is
-  unreachable the order waits for a claim. --home defaults to
+  unreachable the order waits for a claim. @leg is a note; Baton selects the leg. --home defaults to
   BATON_HOME, else the current directory.`;
 
 /** \`baton queue …\` — the host user's command; it never reaches Baton. */

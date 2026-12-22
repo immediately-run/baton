@@ -652,7 +652,8 @@ and [replacing a CLI runner during a leg](../proposals/runner-upgrades.md).
      drops the order. `runner-backing-off` (R-BTN-122) is about the key, so the order or saved
      offline result stays queued for another try.
   - **While Baton is unreachable every order waits**, even one naming a leg. Only a
-    successful claim allocates a slot (R-BTN-79). Upgrade all runners before relying on
+    successful claim allocates a slot (R-BTN-79). The optional `@leg` is displayed in
+    the local list; the claim selects the leg. Upgrade all runners before relying on
     limits; earlier clients could start offline.
   - **Results saved by earlier runners** are reported through a claim. When Baton answers again the
     runner claims the ticket. When the claim's queued leg is the one run offline, from the same
