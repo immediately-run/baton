@@ -7,17 +7,26 @@ status: active
 tags: [project]
 nav: Project
 order: 9
-description: Let an operator and a supervisor exchange messages across restarts without making Baton depend on chat.
+description: Let an operator and a supervisor exchange messages across restarts through the CLI or a private Slack channel.
 ---
 
 ## First iteration
 
 Deliver the [private mailbox pilot](../../spec/proposals/mailboxes.md). A shared append log, a bounded service and a CLI support a question and answer across a harness change. Independent readers retain their own positions.
 
-Build the store first, expose the service, then exercise the CLI and the release test. All work is local to this repository. Deployment, Slack, model invocation and VM lifecycle changes are outside the project.
-
-## Implementation order
-
 1. [B-662](../B-662.mdx) builds the durable store.
 2. [B-663](../B-663.mdx) adds authenticated, bounded access to that store.
 3. [B-664](../B-664.mdx) supplies the CLI and runs the release test.
+
+## Second iteration — private Slack bridge
+
+Connect one private immediately.run channel to a dedicated conversation mailbox using the [Slack bridge](../../spec/proposals/slack-bridge.md). The bridge uses only `append` and `read`. A Slack reply carries no Baton authority.
+
+1. [B-675](../B-675.mdx) can start alongside B-664 once B-663 is complete. It imports attributed Slack messages, preserves thread history and recovers pending deliveries across restarts.
+2. [B-676](../B-676.mdx) follows B-664 and B-675. It publishes threaded replies, tests the full exchange locally and supplies the app manifest and pilot runbook.
+
+The pilot is ready to rehearse when a question survives an offline supervisor, the supervisor replies from another harness in the original thread, and restarting the bridge produces no duplicate post or new permission prompt. Both tickets use synthetic credentials and a simulated Slack endpoint. Neither depends on [blocking receive](https://github.com/immediately-run/baton/pull/991).
+
+## Workspace rollout
+
+Before enabling the bridge, the operator approves the audience and retention policy, installs the app and provisions the mapping. Follow the [rollout and rollback procedure](../../spec/proposals/slack-bridge.md#8-rollout-and-exit), starting with outbound delivery disabled. Deployment, model invocation and VM lifecycle changes remain outside the implementation tickets.
