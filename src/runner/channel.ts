@@ -15,7 +15,7 @@ import { dirname, join } from 'node:path';
 
 /** One request as the CLI writes it: `op` plus the verb's own fields. */
 export type ChannelRequest =
-  | { op: 'raise'; type: string; subject: string; body?: string; severity?: string | null; restarts?: unknown; default?: string }
+  | { op: 'raise'; type: string; subject: string; question_id?: string; body?: string; severity?: string | null; restarts?: unknown; default?: string }
   | { op: 'status' }
   | { op: 'output'; name: string; value: unknown; uri?: never; digest?: never }
   | { op: 'output'; name: string; uri: `git:${string}/${string}@${string}:${string}` | `git:${string}/${string}#blob=${string}`; digest?: `sha256:${string}`; value?: never }

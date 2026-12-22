@@ -129,7 +129,9 @@ are in `report_refusals: [{index, …}]`, `session_url_refusal` and `session_joi
 | `POST /v1/runner/claims/{id}/reselect` | holder | `{}` | a new handout `{ctx, answers, ctx_digest}` for the claim's last arrival, voiding the earlier one | R-BTN-63, R-BTN-205 |
 | `POST /v1/runner/selections` | machine | `{request_id}` | a selection want offered to the caller: `{want_id, ticket_id, course_id, course_version, snapshot_sha, ctx, ctx_digest, lease_until}`, or `204` with none | R-BTN-205 |
 | `POST /v1/runner/selections/{want}` | machine (the want's lessee) | `{ctx_digest, verdict}` | `{ok, queued?}`, or refused `stale-selection`, `not-open`, `duplicate` or `lease-lost` | R-BTN-205 |
-| `POST /v1/runner/claims/{id}/conditions` | holder | `{type, disposition, restarts?, default?, severity?, url?}` | `{condition_id}`; `invalid-params` for `baton` or `baton.*` | R-BTN-160 |
+| `POST /v1/runner/claims/{id}/conditions` | holder | `{type, disposition, restarts?, default?, severity?, url?, operation_id?}` | `{condition_id}`; `invalid-params` for `baton` or `baton.*` | R-BTN-160 |
+| `POST /v1/runner/claims/{id}/receipts/advance` | holder | Original advance including its optional UUID `operation_id` (required for lookup) | Original committed answer only | R-BTN-72 |
+| `POST /v1/runner/claims/{id}/receipts/conditions` | holder | Original condition including `operation_id` | Original committed answer only | R-BTN-160 |
 | `POST /v1/runner/messages/{id}/ack` | machine | `{reply?: {text}}` | `{ok: true}` | §6 |
 | `POST /v1/runner/activities` | machine | `{activities: [{id, claim_id, parent_id?, kind, seq?, label?, source, started_at, ended_at?, outcome?, detail?}]}` | `{ok, refused: [{id, code}]}` | §9 |
 | `POST /v1/runner/readings` | machine | `{readings: [{instance, kind: "state" \| "measure", available?, until?, valid_for_s?, detail?}]}` | `{ok, refused: [{instance, code}]}` | R-BTN-76, R-BTN-101, R-BTN-151 |

@@ -1,0 +1,47 @@
+---
+id: B-677
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: [https://github.com/immediately-run/baton/pull/1011]
+tags: [roadmap-item]
+title: B-677 — Isolate the randomized core interleavings test after a timeout
+depends_on: []
+project: baton
+repos: [baton]
+description: Prevent a timed-out S-BTN-334 property from resetting the next test’s administrator fixture and turning a timeout into a 401.
+---
+
+**Brief:** Investigating the 401 on B-650 exposed a fixture race. [B-652 reproduced both failures on main](https://github.com/immediately-run/baton/pull/1007#issuecomment-7932514810) at `99029517a`. This blocks the executor upgrade.
+
+**Spec:** [S-BTN-334](../spec/scenarios/S-BTN-334.md), [§15](../spec/BATON_SPEC/15-verification.md).
+
+**Depends on:** none.
+
+### Why
+
+Two Vitest processes sharing one CPU on the B-650 candidate reproduced the 60-second timeout at `test/model/core-interleavings.test.ts:216`. The randomized property continued into the rare-branches case and reset the host after admin registration. Line 38 received 401, “the key is not registered or is revoked”. With separate files the same load produced only the original timeout. The extra assertion failure prevents the factory's timeout-only rerun.
+
+### What to build
+
+1. Isolate the randomized property from the deterministic cases in separate local Vitest files. Share the model helpers, and ensure the local project actually collects every case.
+2. Measure the randomized case on a constrained worker and give the normal 32 runs a bounded timeout with adequate margin. Preserve the soak override and seed/path replay.
+3. Demonstrate isolation by forcing a short timeout locally. Restore the normal budget and run all cases. Record timings and test counts in the PR.
+
+### Trust
+
+No new input. Use disposable fixtures and synthetic test identities.
+
+### Invariants
+
+R-BTN-31: keep all S-BTN-334 assertions, random action count, shrinking and deterministic coverage. Keep the 401 assertion strict. No changes to production authentication, gate policy or generated courses.
+
+### Exit criteria
+
+- [ ] With an induced timeout, the random case fails and the deterministic cases still pass, including the admin request.
+- [ ] The normal local suite collects and passes all three cases under constrained CPU. The same seed reproduces the shrunk action list.
+- [ ] Static checks pass and all scenario references resolve.
+
+## Status
+
+_filed 2026-12-22._

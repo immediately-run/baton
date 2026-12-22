@@ -277,7 +277,7 @@ export class BatonCore {
       couriers: (w, granted, entries) => this.notices.declare(w, granted, entries),
       // R-BTN-75 as amended by R3-1254 (B-26): a shadow claim's start is silent, its end an event.
       held: (ticket, silent) => this.blocks.held(ticket, silent),
-      claimView: (id) => this.claims.holderView(id),
+      claimView: (id, includeRun) => this.claims.holderView(id, includeRun),
       // A granted key's repositories are its grants' (R-BTN-58); an ungranted one's, every one it may reach.
       bars: (now, cred) => this.admin.bars(this.runners.credential(cred).granted
         ? this.sql<{ repository_id: string }>('SELECT repository_id FROM runner_grants WHERE credential_id = ? AND revoked_at IS NULL', cred).map((r) => r.repository_id)
