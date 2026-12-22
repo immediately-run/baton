@@ -115,6 +115,22 @@ describe('S-BTN-456 local admission and feedback', () => {
 });
 
 describe('S-BTN-456 hard leg concurrency', () => {
+  it('does not lend an unstarted assignment to a new leg reusing the original name', async () => {
+    const git = board({});
+    git.add('X', {}, reviewed);
+    expect((await git.postWithHistory(['X'])).status).toBe(200);
+    const a = await register('vm-a');
+    const id = (await claimItem('vm-a', a.secret, { ticket_id: 'docs:X' })).json.claim_id;
+    const { fix, ...others } = file.legs;
+    git.registry = [course(4, 3, { course: { ...file, legs: { ...others, repair: { ...fix, renamed_from: 'fix' } } } })];
+    expect((await git.post()).status).toBe(200);
+    git.registry = [course(5, 3, { course: { ...file, legs: { ...others, amend: { ...fix, renamed_from: 'repair' },
+      fix: { ...fix, max_concurrency: 1 } } } })];
+    expect((await git.post()).status).toBe(200);
+    expect((await advance('vm-a', a.secret, id, { leg: 'fix' })).json.rule_code).toBe('not-queued');
+    expect((await advance('vm-a', a.secret, id, { leg: 'amend' })).status).toBe(200);
+  });
+
   it('counts an existing assignment through a rename and a newly imposed limit', async () => {
     const git = board({});
     git.add('X', {}, reviewed).add('Y', {}, reviewed);
