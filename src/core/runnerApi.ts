@@ -65,7 +65,7 @@ export interface Ctx {
   bars: (now: number, credentialId: string) => unknown[];
   /** R-BTN-103: store the repositories and `asks` a heartbeat delivers notices for (`granted`: the
    *  repositories a machine key works on, null for any other key), returning what was refused. */
-  couriers: (runnerId: number, granted: string[] | null, entries: { repository: string; asks: string[] }[]) => { repository: string; code: string }[];
+  couriers: (runnerId: number, granted: string[] | null, declaration: Heartbeat['couriers']) => { repository: string; code: string }[];
   /** R-BTN-75: a runner became live or changed what it declares. */
   fleetChanged: () => void;
   /** R-BTN-75: a shadow report's claim holds its ticket, or no longer does — the claim's start
@@ -491,7 +491,7 @@ export class RunnerApi {
     // R-BTN-103: the notices it delivers as a runner courier — a machine key's, on repositories it
     // is granted on; a refused entry never refuses the heartbeat either.
     const refusedReports = this.recordReports(w.id, granted, hb.reports, now);
-    const refusedCouriers = [...hb.couriers.refused, ...this.c.couriers(w.id, cred.kind === 'runner' ? granted : null, hb.couriers.entries)];
+    const refusedCouriers = this.c.couriers(w.id, cred.kind === 'runner' ? granted : null, hb.couriers);
     if (!was?.live || rewrote) this.c.fleetChanged();
     const refused = hb.transcript_refusals;
     const unlinked = this.recordTranscripts(w.id, hb, now, cred.id);
