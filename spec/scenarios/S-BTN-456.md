@@ -1,9 +1,9 @@
 ---
-title: "S-BTN-456 protocol skew names the runner builds to upgrade"
-description: "A ready leg that needs an undeclared protocol message shows the same upgrade guidance in its block, Queue health and the aged capability notice."
-section: "§6"
-order: 456
+title: "S-BTN-456 A policy-named service posts a fact arrival"
+description: "A named service key records and applies a merge fact once; a key without arrival authority records nothing."
+section: "§12"
+order: 556
 ---
-A ready leg that needs an undeclared protocol message shows the same upgrade guidance in its block, Queue health and the aged capability notice. The explanation names only visible live runners in the arena, with their reported builds, and gives a remedy even when none is live. Runner cards and state show declared messages and flag the missing one. A supporting declaration clears the block and the aged capability notice. Before another alarm runs, a runner's lease expiry changes the guidance in the block and on every read of the open notice, without re-raising it. Conditions shows the guidance once. A newer version of an unambiguously known message uses its canonical name, and a capability Baton cannot identify is labelled unknown with its exact ref.
+A service key named in the arena's arrival policy attests a merged PR on a live ticket. Baton records the authenticated writer and applies the fact leg once. A repeat with a fresh nonce returns the original record while it is in force. An unnamed service key, a runner, and an owner cannot write the arrival. Malformed facts, mismatched ticket or ref subjects, and verdict-mapped legs without a fixed verdict are refused. Revoking a held fact prevents that record from moving the ticket, but does not suppress another eligible candidate for the same PR. A fresh nonce can replace a revoked or lapsed record without replaying the old one.
 
-**Rules:** R-BTN-75, R-BTN-79, R-BTN-133, R-BTN-197, §11.4
+**Rules:** R-BTN-39, R-BTN-181, R-BTN-192, R-BTN-203
