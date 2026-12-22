@@ -17,7 +17,7 @@ const only = (c: unknown, rule: CourseRule) => {
 };
 
 describe('validateCourse (R-BTN-69)', () => {
-  it('S-BTN-456: validates watermarks and hard assignment limits independently', () => {
+  it('S-BTN-459: validates watermarks and hard assignment limits independently', () => {
     const c = copy();
     c.stations.filed.high_watermark = 3;
     c.legs.review.max_concurrency = 2;

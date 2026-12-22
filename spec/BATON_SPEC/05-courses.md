@@ -453,7 +453,7 @@ Designs for this section that are not built are on the proposal page
     (R-BTN-45): a claim of a new ticket by id is accepted and recorded `advice-overridden`, and
     an expedited ticket (R-BTN-12), or a target that inherits expedite (R-BTN-370), is still
     recommended.
-  - **Station feedback (S-BTN-456).** A non-end station can set `high_watermark` (integer
+  - **Station feedback (S-BTN-459).** A non-end station can set `high_watermark` (integer
     1–10,000) and, with it, `low_watermark` (integer from zero to one below high, default
     high minus one). Count each admitted live ticket once at its recorded source until
     arrival, including blocked, held and running work. A filing enters on its first successful

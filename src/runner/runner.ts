@@ -424,7 +424,7 @@ export class Runner {
           process.exit(1);
         }
         this.log(`baton: the loop failed (${msg(e)}) — retrying after a beat`);
-        // R-BTN-18, S-BTN-456: a local order also needs a server-allocated slot.
+        // R-BTN-18, S-BTN-459: a local order also needs a server-allocated slot.
         await this.idleWait();
       }
     }
