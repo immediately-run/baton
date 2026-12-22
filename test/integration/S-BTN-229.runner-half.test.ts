@@ -9,7 +9,7 @@
 // the default 1 is the rest of the runner suites, unchanged. The server half is
 // S-BTN-229.several-claims.test.ts.
 import { runnerApi, runnerClock, testRunner, until } from '../lib/runnerRig';
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { GitRepo } from '../lib/gitRepo';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -20,6 +20,7 @@ import { Runner } from '../../src/runner/runner';
 import { builtinExecutor, type Executor, type Handle } from '../../src/runner/executor';
 import { LocalQueue } from '../../src/runner/queue';
 import type { RunnerState } from '../../src/runner/state';
+import { openInstallation } from '../../src/runner/installation';
 import { call as hostCall } from '#host';
 import {
   course, cutover, ORIGIN, ownerCall, placed, rows, setClock, syncCall, ticket, TOKENS, claimRows,
@@ -128,6 +129,57 @@ const said = (): { ev: string; ticket: string; checkout?: string; aborted?: bool
 const owner = (path: string, body: unknown) =>
   ownerCall(path, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: ORIGIN }, body: JSON.stringify(body) });
 const gate = (id: string) => writeFileSync(join(gates, id), '');
+
+it.each(['receipt', 'stopped channel', 'bounded receipt'] as const)('S-BTN-454: completes a recovered %s without another leg call', async (source) => {
+  await post(['T-1']);
+  const session = 'receipt-test';
+  const binding = { home: homeDir, origin: ORIGIN, hostname: 'vm-a', credential: 'fixture' };
+  const selection = { session, legacyPath: null, cache: dir };
+  const root = join(dir, 'installations');
+  let installed = openInstallation(root, 'test', binding, selection);
+  try {
+    const first = makeRunner({ session, stateFile: installed.file.path, installationState: installed.file });
+    await grant(first, 1);
+    first.stop();
+    const runner_id = await runnerId();
+    const ticket_id = 'docs:T-1';
+    const nonce = 'saved-nonce';
+    const request_id = 'saved-request';
+    const run_id = 'r_01ARZ3NDEKTSV4RRFFQ69G5FAV';
+    const claim_id = await seedClaim({ ticket_id, runner_id, request_id, nonce, snapshot_sha: head,
+      claimed_at: clock.now(), status: 'active', station: 'built', course_id: 'relay', leg: 'check' });
+    await seedClaimLeg({ claim_id, seq: 1, run_id, leg: 'check', from_station: 'built', started_at: clock.now(), started_observation: 0 });
+    const session_id = 'saved-session';
+    const operation_id = 'a0ea1077-1565-4126-81e2-d7c91bc5564a';
+    const result = source === 'bounded receipt' ? { reached: 'checked', next: 'gate' } : { suspend: true, reached: 'checked' };
+    const default_branch = execFileSync('git', ['-C', homeDir, 'branch', '--show-current'], { encoding: 'utf8' }).trim();
+    const claimAnswer = { claim_id, nonce, ticket_id, snapshot_sha: head!, station: 'built', legs: ['check'], course_id: 'relay', default_branch };
+    const claim = { id: claim_id, ticket_id, nonce };
+    installed.file.set({ claim, claims: [{ ...claim, request_id, run_id, seq: 1, leg: 'check', at: 'built',
+      checkout: homeDir, claim_answer: claimAnswer, handle: source === 'stopped channel' ? null : { session_id },
+      ...(source === 'bounded receipt' ? { dispatch_bounds: { legs: ['check'], maxLegs: 1, until: clock.now() - 1 } } : {}),
+      operation: { id: operation_id, kind: 'exec', phase: 'pending', run_id, session_id, request: {} },
+      ...(source === 'stopped channel' ? { channel_result: { run_id, result } } : {}),
+      ctx: { ticket: { id: ticket_id }, claim: { id: claim_id, nonce, station: 'built' }, run_id, run: 1,
+        leg: 'check', checkout: homeDir, snapshot: { sha: head, path: [{ leg: 'build', reached: 'built' }], next: [] } },
+    }] });
+    installed.close();
+    installed = openInstallation(root, 'test', binding, selection);
+    const readExecutorReceipt = vi.fn(async () => JSON.stringify({ operation_id, claim_id, run_id, session_id,
+      kind: 'exec', status: 'completed', result }));
+    const base = builtinExecutor();
+    const executor: Executor = { ...base, reattach: async () => base.start({ brief: {
+      kind: 'leg', session_id, checkout: homeDir, paths: [], wrapper: '', env: {},
+    } }) };
+    const restarted = makeRunner({ session, stateFile: installed.file.path, installationState: installed.file, readExecutorReceipt, executor });
+    await restarted.tick();
+    expect(await restarted.runOnce()).toMatchObject({ end_reason: 'suspended:checked' });
+    expect(said().map(({ ev }) => ev)).toEqual(['close', 'handoff']);
+    expect(readExecutorReceipt).toHaveBeenCalledTimes(source === 'stopped channel' ? 0 : 1);
+    expect(await rows('SELECT seq FROM claim_legs WHERE claim_id = ?', claim_id)).toEqual([{ seq: 1 }]);
+    expect(installed.file.get().claims).toEqual([]);
+  } finally { installed.close(); }
+});
 
 beforeEach(async () => {
   await clock.set(T0);

@@ -134,6 +134,10 @@ function claim(v: unknown): boolean {
   return object(v) && id(v.id) && typeof v.ticket_id === 'string' && typeof v.nonce === 'string'
     && (v.handle == null || object(v.handle)) && (v.ctx == null || object(v.ctx)) && (v.kept == null || object(v.kept))
     && (v.operation === undefined || validOperation(v.operation))
+    && (v.dispatch_bounds == null || (object(v.dispatch_bounds)
+      && (v.dispatch_bounds.legs === undefined || (Array.isArray(v.dispatch_bounds.legs) && v.dispatch_bounds.legs.every((leg) => typeof leg === 'string')))
+      && (v.dispatch_bounds.maxLegs === undefined || (Number.isSafeInteger(v.dispatch_bounds.maxLegs) && Number(v.dispatch_bounds.maxLegs) > 0))
+      && (v.dispatch_bounds.until === undefined || Number.isFinite(v.dispatch_bounds.until))))
     && (v.channel_result === undefined || (object(v.channel_result) && typeof v.channel_result.run_id === 'string'
       && Object.hasOwn(v.channel_result, 'result')));
 }

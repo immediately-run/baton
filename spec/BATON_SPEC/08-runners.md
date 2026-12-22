@@ -87,7 +87,10 @@ and [replacing a CLI runner during a leg](../proposals/runner-upgrades.md).
       `next_leg`), the ticket as the latest accepted snapshot holds it (`version`,
       `snapshot_sha`, `last_written_by`, R-BTN-194), the ticket's latest selection verdict
       (R-BTN-205), that snapshot's `git` view (`closed: done | withdrawn`, or `unknown`) and its
-      current `activity` (§9.9). A listed claim the runner's state does not hold is ended by the
+      current `activity` (§9.9). When the heartbeat presents the verified runner secret, each
+      entry also includes its `request_id`, and the running leg's `run_id` and `seq` when a run
+      exists. These recovery identities are omitted from replies to registration retries that
+      do not present the secret. A listed claim the runner's state does not hold is ended by the
       runner `released:lease-lost`, never left to idle (R-BTN-6).
     - `messages` are the pending messages (§6), marked `delivered` in the same transaction, and
       the delivered ones not yet acknowledged, re-sent until they are (§6.9).
@@ -322,12 +325,16 @@ and [replacing a CLI runner during a leg](../proposals/runner-upgrades.md).
     was lost, observe the original request in the authenticated claim list and settle it without
     dispatching a leg. On startup, process a held claim's release before attaching and never
     attach to a claim omitted from the reply. A saved end and a cleanup handle are separate
-    obligations: delivery of one is not acknowledgement of the other.
+    obligations: delivery of one is not acknowledgement of the other. Recovery settles claims
+    and delivers saved ends without waiting for cleanup stops. A recovered slot retains the
+    original invocation's leg filter, maximum leg count and dispatch cutoff.
   - **Receipt recovery fixture (S-BTN-454).** A host that injects a receipt reader records
     allocation, call and advance intent before dispatch. To use a completed call's result,
     the runner matches both Baton's current claim and run and the executor's exact operation
-    and session. A channel ending is saved before acknowledging it; a verified completion is
-    consumed without invoking the leg again. An unresolved boundary is parked, not replayed.
+    and session. A channel ending is saved before acknowledging it and remains usable for the
+    verified run after its session stops. A verified completion is consumed without invoking
+    the leg again. An unresolved boundary is parked, not replayed; later omission, release or
+    lease loss still settles a parked claim without dispatch.
     This seam does not provide live replacement or change legacy executors' reattach contract.
   - **Loading.** The runner uses the claim answer's `course_id`, but reads its graph, scripts
     and instructions from a fixed commit, with home instructions and run overrides from the

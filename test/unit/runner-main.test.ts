@@ -33,6 +33,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { channelPath, LegChannel } from '../../src/runner/channel';
 import { recoveredResult } from '../../src/runner/operationRecovery';
 import type { PersistedClaim } from '../../src/runner/state';
+import { HARD_STOP_MS } from '../../src/runner/lifecycle';
 
 describe('S-BTN-453 private CLI runner state', () => {
   function fixture() {
@@ -250,24 +251,68 @@ describe('S-BTN-453 private CLI runner state', () => {
     const claims = ['omitted', 'cancelled', 'saved'].map((name, i) => ({ id: i + 1, nonce: 'nonce', ticket_id: `docs:${name}` }));
     const stale = { session_id: 'private-cleanup' };
     const end = vi.fn(async () => ({ ok: true }));
-    const reattach = vi.fn(async () => { throw new Error('test: cleanup lookup unavailable'); });
+    const reattach = vi.fn(async () => ({ session_id: stale.session_id }));
+    let finishStop!: () => void;
+    const stop = vi.fn(() => new Promise<void>((resolve) => { finishStop = resolve; }));
     const make = () => new Runner({ api: { setSecret() {}, end, heartbeat: async () => ({ runner_id: 7, incarnation: 1,
       lease_timeout_s: 900, claims: claims.slice(1).map((c) => ({ ...c, claimed_at: 103_000 })),
       messages: [{ id: 8, kind: 'release', payload: { reason: 'owner-stop', claim_id: 2, ticket_id: 'docs:cancelled' } }],
     }) } as unknown as BatonApi,
-    executor: { ...builtinExecutor(), reattach }, home: binding.home, repository: 'docs', hostname: 'vm-a', harness: 'opencode',
+    executor: { ...builtinExecutor(), reattach, stop }, home: binding.home, repository: 'docs', hostname: 'vm-a', harness: 'opencode',
     session: select.session, courses: [], stateFile: installed.file.path, installationState: installed.file, now: () => 110_000 });
+    vi.useFakeTimers();
     try {
       installed.file.set({ runner_id: 7, incarnation: 1, last_ok: 100_000, lease_timeout_s: 900, claim: claims[0], claims });
       installed.file.rememberKeptStop(3, stale, { end_reason: 'done' });
       // The replacement reads the persisted slots at construction, before its first beat.
       const restarted = make();
       await restarted.tick();
-      await restarted['settlePersisted'](false);
+      const settling = restarted['settlePersisted'](false);
+      await vi.advanceTimersByTimeAsync(0);
       expect(end.mock.calls).toEqual([[2, { end_reason: 'released:owner-stop', next: null }], [3, { end_reason: 'done' }]]);
       expect(reattach).toHaveBeenCalledExactlyOnceWith(stale);
+      expect(stop).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(HARD_STOP_MS);
+      await settling;
       expect(installed.file.get().kept_sessions_to_stop).toEqual([{ claim_id: 3, handle: stale }]);
       expect(installed.file.get().claims).toEqual([]);
+    } finally { finishStop?.(); vi.useRealTimers(); installed.close(); rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it.each(['release', 'omission', 'lease loss'] as const)('S-BTN-454: a later %s settles a parked claim without dispatch', async (event) => {
+    const { dir, root, binding, select } = fixture();
+    const installed = openInstallation(root, 'worker', binding, select);
+    const claim = { id: 8, nonce: 'n', ticket_id: 'docs:X' };
+    const run_id = 'r_saved';
+    let later = false;
+    let now = 110_000;
+    const end = vi.fn(async () => ({ ok: true }));
+    const log = vi.fn();
+    const start = vi.fn();
+    try {
+      installed.file.set({ runner_id: 7, incarnation: 1, last_ok: 100_000, lease_timeout_s: 900, claim, claims: [{
+        ...claim, run_id, request_id: 'saved', seq: 1, leg: 'review',
+        operation: { id: 'a0ea1077-1565-4126-81e2-d7c91bc5564a', kind: 'close', phase: 'pending', run_id, request: {} },
+      }] });
+      const heartbeat = async () => ({ runner_id: 7, incarnation: 1, lease_timeout_s: 900,
+        claims: later && event === 'omission' ? [] : [{ ...claim, run_id, request_id: 'saved', seq: 1, leg: 'review' }],
+        messages: later && event === 'release' ? [{ id: 8, kind: 'release', payload: { reason: 'owner-stop', claim_id: 8, ticket_id: 'docs:X' } }] : [],
+      });
+      const runner = new Runner({ api: { setSecret() {}, heartbeat, end } as unknown as BatonApi,
+        executor: { ...builtinExecutor(), start }, home: binding.home, repository: 'docs', hostname: 'vm-a', harness: 'opencode',
+        session: select.session, courses: [], stateFile: installed.file.path, installationState: installed.file, now: () => now, log });
+      runner.drain('test holds intake');
+      await runner.tick();
+      await runner.runOnce();
+      expect(installed.file.get().claims).toHaveLength(1);
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('is parked at close'));
+      later = true;
+      if (event === 'lease loss') now += 900_000;
+      await runner.tick();
+      await runner.runOnce();
+      expect(installed.file.get().claims).toEqual([]);
+      expect(start).not.toHaveBeenCalled();
+      expect(end.mock.calls).toEqual(event === 'omission' ? [] : [[8, { end_reason: `released:${event === 'release' ? 'owner-stop' : 'lease-lost'}`, next: null }]]);
     } finally { installed.close(); rmSync(dir, { recursive: true, force: true }); }
   });
 

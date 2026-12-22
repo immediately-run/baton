@@ -45,6 +45,8 @@ export interface KeptSessionCleanup {
   handle: Record<string, unknown>;
 }
 
+export type DispatchBounds = { legs?: string[]; maxLegs?: number; until?: number };
+
 /** R-BTN-72 (B-188): one held claim as the state file keeps it — the claim, and, while a leg
  *  runs, its run and the executor's handle (its JSON data), the leg's place and its ctx: what a
  *  restart within the lease reattaches with. */
@@ -57,6 +59,8 @@ export interface PersistedClaim {
   /** The working tree the claim's legs run in (its own clone, or the home at one claim). */
   checkout?: string;
   claim_answer?: ClaimAnswer;
+  /** Null records an originally unbounded invocation; absence is legacy state. */
+  dispatch_bounds?: DispatchBounds | null;
   /** Last operation boundary for an executor using receipt recovery. */
   operation?: RecoveryOperation;
   /** Accepted channel ending, committed before the socket acknowledges it. */

@@ -12,7 +12,7 @@ import { BatonApi, BatonRefusal, batonUnreachable } from './api';
 import { courseOf, dropCourse, freshSecret, homeScope, loadCourse, readHead, type CourseLoad } from './home';
 import { builtinExecutor, type Executor, type Handle } from './executor';
 import { isCapabilityWithdrawal, type CapabilityWithdrawal } from '../core/validate';
-import { StateFile, leaseLostFrom, type PersistedClaim, type RunnerState } from './state';
+import { StateFile, leaseLostFrom, type DispatchBounds, type PersistedClaim, type RunnerState } from './state';
 import { recoveredResult, type ExecutorReceiptReader } from './operationRecovery';
 import { awaitKeptStop, SessionLifecycle } from './lifecycle';
 import { ClaimRun, type ClaimOutcome, type Resume } from './claimRun';
@@ -41,7 +41,7 @@ function checkoutIdentity(path: string): string {
 }
 
 export interface RunnerOptions {
-  bounds?: { legs?: string[]; maxLegs?: number; until?: number };
+  bounds?: DispatchBounds;
   /** R-BTN-202 (B-248): this home checkout's local work queue — the host user's orders and the
    *  legs run offline awaiting their report. Absent, the runner never runs offline. */
   queue?: LocalQueue;
@@ -470,7 +470,10 @@ export class Runner {
 
   /** B-188: the runner holds its bound — wait until a claim ends (or the runner stops). */
   private async roomWait(): Promise<void> {
-    while (!this.stopped && !this.draining && !this.state.failed && !this.pastRunDeadline() && !this.placement.paused && this.slots.size >= this.concurrency) await sleep(Math.min(50, this.o.beatEvery));
+    while (!this.stopped && !this.draining && !this.state.failed && !this.pastRunDeadline() && !this.placement.paused && this.slots.size >= this.concurrency) {
+      if (this.persisted.length) await this.settlePersisted(false);
+      await sleep(Math.min(50, this.o.beatEvery));
+    }
   }
 
   /** B-94: a runner's death always leaves a line. An unhandled rejection the loop did not catch
@@ -549,7 +552,7 @@ export class Runner {
       if (!await this.sidecar.refreshClaimView()) return null;
       const observed = this.sidecar.claimForRequest(pending.request.request_id);
       if (observed) {
-        if (pending.request.ticket_id && observed.ticket_id !== pending.request.ticket_id) throw new Error('baton: recovered claim identity mismatch');
+        if (pending.request.ticket_id && observed.ticket_id !== pending.request.ticket_id) this.log('baton: recovered claim ticket did not match the request; releasing without dispatch');
         await this.sidecar.endQuietly(observed.id, { end_reason: 'released:lease-lost', next: null });
       }
       this.state.set({ claiming: null });
@@ -722,7 +725,10 @@ export class Runner {
     slot.ticket = ticket;
     slot.nonce = String(claim.nonce ?? '');
     slot.requestId = requestId;
-    if (this.state.installed) slot.claimAnswer = claim;
+    if (this.state.installed) {
+      slot.claimAnswer = claim;
+      slot.place.dispatch_bounds = this.o.bounds ? { ...this.o.bounds, legs: this.o.bounds.legs?.slice() } : null;
+    }
     this.slots.add(slot);
     this.writeClaims(this.state.installed ? { claiming: null } : undefined);
     if (q) {
@@ -860,6 +866,7 @@ export class Runner {
       if (slot.place.operation && !this.state.failed && !this.state.keptEnd(claim.claim_id)) {
         // A transport failure can leave an advance in flight even without a process crash.
         this.settledPersisted = false;
+        this.recoveryViewDirty = true;
         this.persisted.push({ ...slot.place, id: claim.claim_id, nonce: claim.nonce, ticket_id: claim.ticket_id,
           request_id: slot.requestId, checkout: slot.checkout, claim_answer: slot.claimAnswer });
         this.log(`baton: claim ${claim.claim_id} is parked after an interrupted ${slot.place.operation.kind}`);
@@ -884,34 +891,51 @@ export class Runner {
     return owner != null && owner !== except;
   }
 
-  /** R-BTN-72 (B-188): the claims this process found in its state file, settled once before its
-   *  first claim. A claim written before B-188 (`claim` alone), or any when the lease had already
+  /** R-BTN-72 (B-188): recover startup claims before the first new claim, then continue
+   *  checking parked claims for omission, release and lease loss. A claim written before
+   *  B-188 (`claim` alone), or any when the lease had already
    *  lapsed, is an orphan, ended `released:lease-lost` as before. Within the lease, a claim Baton
    *  still lists is reattached when the executor can reach its leg's session — the persisted
    *  secret was resumed, never re-keyed — and its leg carries on; one it cannot reach is ended
    *  `released:cannot-finish:transient`. A kept session whose claim ended is only cleaned up. */
   private settledPersisted = false;
+  private recoveryViewDirty = false;
+  private readonly parked = new Set<number>();
   private async settlePersisted(once: boolean): Promise<void> {
-    if (this.settledPersisted) return;
+    if (this.recoveryViewDirty) {
+      this.recoveryViewDirty = false;
+      let refreshed = false;
+      try { refreshed = await this.sidecar.refreshClaimView(); }
+      finally { this.recoveryViewDirty ||= !refreshed; }
+      if (this.recoveryViewDirty) return;
+    }
+    const first = !this.settledPersisted;
+    if (!first && !this.persisted.length) return;
     if (this.state.installed && this.startedInLease && !this.sidecar.hasClaimView) return;
     this.settledPersisted = true;
     const saved = this.state.get();
-    const stops = saved.kept_sessions_to_stop ?? [];
+    const stops = new Map<unknown, { handle: Record<string, unknown>; attached?: Handle }>(
+      (first ? saved.kept_sessions_to_stop ?? [] : []).map(({ handle }) => [handle.session_id, { handle }]));
+    const scheduleStop = (p: PersistedClaim, attached?: Handle) => {
+      if (!p.handle) return;
+      this.state.rememberKeptStop(p.id, p.handle);
+      stops.set(p.handle.session_id, { handle: p.handle, attached });
+    };
     // Drop a matching claim record before forgetting the cleanup marker, so a crash
     // cannot turn the marker back into a resumable session.
     const stopped = new Set<unknown>();
     for (const p of [...this.persisted]) {
       const drop = () => {
+        this.parked.delete(p.id);
         this.persisted = this.persisted.filter((x) => x.id !== p.id);
         this.writeClaims();
       };
-      const cleanupOnly = stops.some((s) => s.claim_id === p.id && (!p.handle || s.handle.session_id === p.handle.session_id));
+      const cleanupOnly = (saved.kept_sessions_to_stop ?? []).some((s) => s.claim_id === p.id && s.handle.session_id === p.handle?.session_id);
       const listed = this.sidecar.claimListed(p.id);
       const withinLease = () => this.startedInLease && !this.sidecar.leaseLost && !leaseLostFrom(this.state.get(), this.now());
       const release = this.sidecar.recoveryRelease(p);
       if (p.handle && !cleanupOnly && (p.kept || this.state.installed) && (!withinLease() || listed === false || release)) {
-        this.state.rememberKeptStop(p.id, p.handle);
-        if (await this.stopPersistedSession(p.handle)) stopped.add(p.handle.session_id);
+        scheduleStop(p);
       }
       if (listed === false && this.state.installed) {
         drop();
@@ -940,42 +964,40 @@ export class Runner {
         drop();
         continue;
       }
+      if (this.parked.has(p.id)) continue;
       const completion = p.operation && this.sidecar.matchesRecoveryRun(p) ? await recoveredResult(p, this.o.readExecutorReceipt) : undefined;
       if (p.operation && !completion) {
-        if (p.handle && !cleanupOnly) {
-          this.state.rememberKeptStop(p.id, p.handle);
-          if (await this.stopPersistedSession(p.handle)) {
-            stopped.add(p.handle.session_id);
-            p.handle = null;
-            this.writeClaims();
-          }
-        }
+        if (!cleanupOnly) scheduleStop(p);
+        this.parked.add(p.id);
         this.log(`baton: claim ${p.id} is parked at ${p.operation.kind}; no recoverable completion`);
         continue;
       }
-      const reattached = cleanupOnly ? { why: 'the session was already being retired' } : await this.reattach(p);
+      const reattached = completion && (!p.handle || cleanupOnly) && p.leg && p.at && p.ctx && p.claim_answer
+        && p.claim_answer.claim_id === p.id && p.claim_answer.nonce === p.nonce && p.claim_answer.ticket_id === p.ticket_id
+        ? { handle: null, claim: p.claim_answer, lifecycle: undefined }
+        : cleanupOnly ? { why: 'the session was already being retired' } : await this.reattach(p);
       if ('handle' in reattached) {
         if (this.state.installed && (!withinLease() || this.sidecar.claimListed(p.id) !== true || this.sidecar.recoveryRelease(p)
           || (p.operation && !this.sidecar.matchesRecoveryRun(p)))) {
           if (p.handle) {
-            this.state.rememberKeptStop(p.id, p.handle);
-            if (await this.stopPersistedSession(p.handle, reattached.handle)) stopped.add(p.handle.session_id);
+            scheduleStop(p, reattached.handle ?? undefined);
           }
           await this.sidecar.endQuietly(p.id, { end_reason: `released:${this.sidecar.recoveryRelease(p) ?? 'lease-lost'}`, next: null });
           drop();
           continue;
         }
-        const slot = this.makeRun(p.checkout ?? this.o.home);
+        const bounds = p.dispatch_bounds === undefined ? this.o.bounds : p.dispatch_bounds ?? undefined;
+        const slot = this.makeRun(p.checkout ?? this.o.home, { bounds });
         slot.claimId = p.id;
         slot.ticket = p.ticket_id;
         slot.nonce = p.nonce;
         slot.requestId = p.request_id;
         slot.claimAnswer = p.claim_answer;
         slot.verifiedTicketText = p.verified_ticket_text;
-        slot.place = { run_id: p.run_id, seq: p.seq, leg: p.leg, at: p.at, handle: p.handle,
+        slot.place = { run_id: p.run_id, seq: p.seq, leg: p.leg, at: p.at, handle: reattached.handle ? p.handle : null,
           ctx: p.ctx, review_ticket_dir: p.review_ticket_dir, kept: p.kept, leg_started_at: p.leg_started_at,
           operation: p.operation && completion ? { ...p.operation, phase: 'answered', reply: completion } : p.operation,
-          channel_result: p.channel_result };
+          channel_result: p.channel_result, dispatch_bounds: p.dispatch_bounds };
         this.epoch++;
         this.slots.add(slot);
         this.persisted = this.persisted.filter((x) => x.id !== p.id);
@@ -990,6 +1012,8 @@ export class Runner {
         continue;
       }
       if (p.operation) {
+        if (!cleanupOnly) scheduleStop(p);
+        this.parked.add(p.id);
         this.log(`baton: claim ${p.id} is parked after executor reattachment could not be verified`);
         continue;
       }
@@ -1005,7 +1029,7 @@ export class Runner {
       const claimId = Number(id);
       const listed = this.sidecar.claimListed(claimId);
       const lost = !this.startedInLease || this.sidecar.leaseLost || leaseLostFrom(this.state.get(), this.now());
-      const release = this.sidecar.recoveryRelease({ id: claimId, ticket_id: this.persisted.find((p) => p.id === claimId)?.ticket_id });
+      const release = this.sidecar.recoveryRelease({ id: claimId, ticket_id: saved.claims?.find((p) => p.id === claimId)?.ticket_id });
       if (this.state.installed && listed !== false && (lost || this.legacy.has(claimId))) {
         // Settle an orphan as lost, not by replaying its old result. Until Baton answers,
         // keep the exact saved body; a failed release is not permission to erase it.
@@ -1019,10 +1043,14 @@ export class Runner {
           release ? undefined : saved.kept_end_withdrawals?.[claimId]?.capability);
       }
     }
-    await Promise.all(stops.map(async ({ handle }) => {
-      if (await this.stopPersistedSession(handle)) stopped.add(handle.session_id);
+    await Promise.all([...stops.values()].map(async ({ handle, attached }) => {
+      if (await this.stopPersistedSession(handle, attached)) stopped.add(handle.session_id);
     }));
-    for (const session of stopped) this.state.forgetKeptStop(session);
+    for (const session of stopped) {
+      for (const p of this.persisted) if (p.handle?.session_id === session) p.handle = null;
+      this.writeClaims();
+      this.state.forgetKeptStop(session);
+    }
     if (this.state.installed && this.sidecar.hasClaimView && !this.slots.size && !this.persisted.length
       && !this.sidecar.hasPendingEnds && this.sidecar.leaseLost) this.sidecar.clearLeaseLoss();
   }
@@ -1132,8 +1160,8 @@ export class Runner {
     return true;
   }
 
-  private makeRun(checkout: string): ClaimRun {
-    return new ClaimRun(checkout, { ...this.o, homeScope: this.homeScope(), now: this.now, verbose: this.verbose, log: this.log },
+  private makeRun(checkout: string, recovered?: { bounds?: DispatchBounds }): ClaimRun {
+    return new ClaimRun(checkout, { ...this.o, ...recovered, homeScope: this.homeScope(), now: this.now, verbose: this.verbose, log: this.log },
       this.state, this.executor, this.sidecar, {
         homeAdvanced: () => this.refreshCourses(),
         placementFailed: (kind) => {
@@ -1153,7 +1181,7 @@ export class Runner {
         retire: (run) => {
           this.writeClaims();
           this.releaseLegLocks(run);
-          if (![...this.slots].some((x) => !x.ended)) this.sidecar.clearLeaseLoss();
+          if (!this.persisted.length && ![...this.slots].some((x) => !x.ended)) this.sidecar.clearLeaseLoss();
         },
         isStopping: () => this.stopped,
         isDraining: () => this.draining,

@@ -54,7 +54,7 @@ export interface Resume {
   runId: string | null;
   seq: number | null;
   ctx: Record<string, unknown>;
-  handle: Handle;
+  handle: Handle | null;
   startedAt?: number;
   reviewTicketDir?: string;
   kept?: PersistedClaim['kept'];
@@ -355,7 +355,7 @@ export class ClaimRun {
   /** The release messages routed to this claim, acknowledged when it ends. */
   private readonly toAck: number[] = [];
   /** R-BTN-72 (B-188): the running leg's place, persisted for a restart's reattach. */
-  place: Pick<PersistedClaim, 'run_id' | 'seq' | 'leg' | 'leg_started_at' | 'at' | 'handle' | 'ctx' | 'review_ticket_dir' | 'kept' | 'operation' | 'channel_result'> = {};
+  place: Pick<PersistedClaim, 'run_id' | 'seq' | 'leg' | 'leg_started_at' | 'at' | 'handle' | 'ctx' | 'review_ticket_dir' | 'kept' | 'operation' | 'channel_result' | 'dispatch_bounds'> = {};
   claimAnswer?: ClaimAnswer;
   /** Kept separately from the running leg's context, which may omit the ticket file. */
   verifiedTicketText?: string;
@@ -962,7 +962,7 @@ export class ClaimRun {
 
   async runClaim(claim: ClaimAnswer, reattached?: Resume): Promise<ClaimOutcome> {
     // Take ownership before preparation so even a failed course load stops a reattached handle.
-    if (reattached) {
+    if (reattached?.handle) {
       this.session = { handle: reattached.handle, checkout: this.checkout,
         ...(reattached.lifecycle ? { observed: { lifecycle: reattached.lifecycle, brief: {} } } : {}) };
       this.reviewTicketDir = reattached.reviewTicketDir;
@@ -1324,7 +1324,8 @@ export class ClaimRun {
     if (inflight && resuming) inflight.reattached = true;
     const outcome = usePre ? { kind: 'ok' as const, result: pre.result }
       : resuming?.completion ? { kind: 'ok' as const, result: resuming.completion.result }
-      : resuming ? await this.reattachedLeg(course, legName, resuming.handle, ctx).finally(() => { if (inflight) inflight.reattached = false; })
+      : resuming?.handle ? await this.reattachedLeg(course, legName, resuming.handle, ctx).finally(() => { if (inflight) inflight.reattached = false; })
+        : resuming ? { kind: 'crashed' as const, error: 'the original leg session is unavailable' }
         : await this.runLeg(course, legName, ctx, scratch);
     state.resuming = undefined;
     const script = course.scripts.get(legName) ?? null;
@@ -2013,6 +2014,7 @@ export class ClaimRun {
       data = null; // a handle that is not data: nothing a restart could reattach with
     }
     this.place = {
+      dispatch_bounds: this.place.dispatch_bounds,
       run_id: typeof ctx.run_id === 'string' ? ctx.run_id : null, seq: this.legSeq, leg,
       leg_started_at: this.inflight?.legAt,
       at: String((ctx.claim as { station?: unknown } | undefined)?.station ?? ''), handle: data, ctx,

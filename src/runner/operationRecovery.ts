@@ -25,10 +25,10 @@ export function validOperation(v: unknown): v is RecoveryOperation {
 
 export async function recoveredResult(p: PersistedClaim, read?: ExecutorReceiptReader): Promise<{ result: unknown } | undefined> {
   const op = p.operation;
-  if (op?.kind !== 'exec' || !p.run_id || op.run_id !== p.run_id || !op.session_id || op.session_id !== p.handle?.session_id) return;
+  if (op?.kind !== 'exec' || !p.run_id || op.run_id !== p.run_id) return;
   if (p.channel_result?.run_id === p.run_id) return boundedResult(p.channel_result.result);
   if (op.phase === 'answered') return record(op.reply) && Object.hasOwn(op.reply, 'result') ? boundedResult(op.reply.result) : undefined;
-  if (!read) return;
+  if (!read || !op.session_id || op.session_id !== p.handle?.session_id) return;
   const id = { operation_id: op.id, claim_id: p.id, run_id: p.run_id, session_id: op.session_id };
   const signal = AbortSignal.timeout(CALL_TIMEOUT_MS);
   try {
