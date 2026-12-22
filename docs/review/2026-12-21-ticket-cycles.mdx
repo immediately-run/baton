@@ -1,0 +1,131 @@
+---
+title: "Review — When can tickets wait forever on one another?"
+description: "The scheduling invariants behind the course-card incident, counterexamples on both Baton hosts, and a way to test every source of ticket waits."
+tags: [review]
+---
+
+<Lede>The bug is a disagreement about what can stop a ticket. A check can see every declared dependency and still miss a circular wait. A check that draws every possible dependency can also stop work that could finish. Baton needs to account for every gate, including what opens it and when it applies.</Lede>
+
+**Scope.** Reviewed `4ecb1bfba` on 2026-12-21. These are findings and recommendations. The current rules are in [§3](../../spec/BATON_SPEC/03-repositories-and-forges.md), [§4](../../spec/BATON_SPEC/04-tickets-syncs-board.md) and [§6](../../spec/BATON_SPEC/06-prerequisites-blocks-advice.md). The replay below uses isolated test boards. No production scheduler changes.
+
+## What went wrong
+
+[The validator PR](https://github.com/immediately-run/baton/pull/830) added a follow-up, [B-590](../../tickets/B-590.mdx), that needed [B-574](../../tickets/B-574.mdx) to finish. Its `parent` field also named B-574. The Markdown reader turned that link into a whole-ticket block in the opposite direction. Even after the validator merged, B-574 still needed to run `reconcile` for Baton to confirm completion. The block covered that leg too.
+
+```text
+B-660 → B-579 → B-577 → B-576 → B-574 ⇄ B-590
+                                reconcile   implement
+```
+
+An arrow means “waits on”. Only the last two tickets participate in the cycle. Prioritizing any of the six cannot break it. [#981](https://github.com/immediately-run/baton/pull/981) removes the redundant parent link and preserves the rollout prerequisite. The underlying defect can also occur without a `parent` field.
+
+## Start with the invariants
+
+1. **Every gate has a cause.** For every refusal to claim or advance that depends on another ticket, identify the waiting action, target, required fact, scope, origin and all ways to clear it. A relationship alone does not impose an order. Keep explicit course requirements such as `select: parent`.
+2. **The same fact means the same thing through every route.** Qualify identities once. Keep the difference between start leg, named leg and every leg; between `at`, `reached`, `done`, `withdrawn` and `closed`; and between a required fact and an optional selection. Use the same interpretation for filing, sync, claim, advance, restart and explanation. The offline checker can know less; it must say which part it checked.
+3. **Baton owns completion.** A merged PR or unconfirmed end alone cannot satisfy `done`. Once Baton records completion, a retained file cannot make the ticket a producer of further work. Resolve references to it against its ending facts. An unmet predicate on immutable history is a separate error.
+4. **No silent circular wait.** If the only way each member of a set can make its next required progress involves another member making progress first, flag the set. Reject prohibited declarations atomically. For cycles that the rules allow Baton to accept, retain the gates and give an actionable explanation. An authorized escape must remain available.
+5. **The result survives every transition.** After a committed change, stored blocks, cycle membership and their explanations must agree with a fresh evaluation of that same state. Refused changes leave the last accepted state intact. Breaking a cycle clears its diagnosis and preserves independent waits.
+
+### What those invariants prove
+
+Consider a finite snapshot of **mandatory, currently unmet** waits. Draw `A → B` only if A cannot take its next necessary step until B progresses. Assume B has no independent way to produce that fact, such as a run already in flight, a pending confirmation or an outside arrival. If the graph has a cycle, take the supposed first member to progress. Its successor had to progress earlier. Contradiction. Conversely a finite acyclic graph has a sink, so at least one member has no such internal prerequisite. Other gates may still stop it.
+
+This gives an exact check for that class: find strongly connected components, including singleton self-loops. An edge belongs to a cycle exactly when its endpoints share a cyclic component. Report one actual directed path with reasons per component, include all affected members, and distinguish incoming dependents. Sorting component members does not produce a path. There is no need to enumerate every simple cycle.
+
+**Alternatives change the proof.** Write down each way an action could progress, with the prerequisites that must all hold for that alternative. Start with established facts and independent producers. Repeatedly mark an action possible when one alternative has all its inputs possible. For the remaining actions, ask whether **every** alternative needs at least one still-unavailable internal producer. Separate missing producers and outside waits first. For example, `A needs B or C; B needs A` can progress through C. `A needs B and C; B needs A` cannot, even when C is ready. Model a quorum with its threshold. An owner answer can break an automatic stall without making it safe for the scheduler to ignore the gate.
+
+This fixed-point argument is exact for monotone facts with the stated producers. For facts that can disappear (`at`), mutually exclusive paths, competing seats, or re-entry, check reachable states and interleavings. A possible producer does not prove that all required facts can hold together. Keep an explicit “unknown” result for opaque outside actors. Acyclic ticket dependencies alone cannot guarantee successful execution, available runners, fairness, owner responses or releases.
+
+## Where Baton loses information
+
+| Consumer | What it sees at the reviewed revision | Consequence |
+|---|---|---|
+| Markdown reader and filing | `src/defaults/tickets-markdown.ts:238–266` adds each open child to the parent's `blocked_by`. `tickets-check.ts:269–297` checks `depends_on` and Markdown `waits_for`, with some checks delegated to Dibber. | A missing reverse edge can close a loop of any length. The existing parent-loop test covers the relation alone. |
+| Sync and board admission | `src/defaults/sync.ts:466–473,567` translates start dependencies to scoped `depends_at` and clears `depends_on` for those courses. `src/core/board.ts:710–720`, `sync.ts:95–97` and `dependencies.ts:127–188` check `depends_on` or the interim `dependsOn`. | The local and cross-board refusal checks can receive an empty list. A client-side lookup of foreign ids cannot establish acyclicity at commit. |
+| Stored gates | `src/core/blocks.ts:324–338` combines literal `blocked_by` with indexed prerequisites. `src/core/ticketPrerequisites.ts:90–184` computes components from selected indexed entries, including course selectors. | An edge can block all legs yet be missing from the cycle check. Conversely a met or future requirement can participate in a structural cycle. |
+| Other paths | `src/defaults/course-pr.ts:960–963`, `courses.ts:162–164` and `ticket-state.ts:590` also consult legacy waits. `src/core/claims.ts:2720–2735` can open a `baton.dependency` condition. `conditions.ts:511–517,566–570` settles it or checks `depends_on` for the `depend` restart. | A station verdict, a condition and a ticket block can all withhold work. A condition has different clearing actions from a prerequisite. |
+| Operator view | `src/core/waits.ts:25–36` deliberately limits urgency inheritance to certain active, local, indexed waits. R-BTN-370 also limits traversal to 16 edges and 1,000 tickets. | A zero count cannot establish readiness. A bounded display or priority walk is unsuitable for correctness decisions. |
+
+Two policies coexist. [S-BTN-241](../../spec/scenarios/S-BTN-241.md) requires refusal of cross-board dependency cycles. [S-BTN-82](../../spec/scenarios/S-BTN-82.md) and R-BTN-120 keep accepted cyclic prerequisites blocked and report them. `S-BTN-72.prerequisites.test.ts` explicitly tests blocking even a met predicate within a cycle. Calling all structural cycles deadlocks would obscure this policy. Conversely, silently allowing a met edge to pass would change it. Decide which declarations must be refused and which are accepted before changing these tests. Preserve the source and scope of a translated declaration if the distinction depends on them.
+
+## Reproduced on local and Cloudflare test hosts
+
+The ten probes below assert observations at the reviewed revision. A passing replay reproduces the problems.
+
+| Probe | Result |
+|---|---|
+| Self-parent in Markdown | Core dropped the invalid parent. Its derived self-block survived. No prerequisite-cycle event. |
+| Confirmed child in a coordinated store | The child was `done`. A subsequent post retaining `blocked_by` still gated the parent. Substituting a whole-ticket `done` prerequisite cleared it. This stale wait needs no cycle. |
+| Retained file after confirmed closure | After B closed, posting reciprocal start-leg prerequisites made live A's wait for B read `prerequisite-cycle`, despite confirmed `done`. |
+| All labelled rings of length 1–3 | Three edge choices per position: literal `blocked_by`, start-leg `done`, whole-ticket `done`. All 39 rings were accepted; all 102 tickets were blocked. The 14 rings without a literal block generated 14 cycle events. All 25 containing one were missed. Removing one edge per ring cleared every cycle flag and left 63 ordinary gates. These are generated board inputs, including self-loops and rotations, not incident rates. |
+| Course selects parent | A child required its parent to finish. A reverse `blocked_by` gated the parent. Two blocked tickets, zero cycle events. |
+| Translated completion order | Reciprocal `depends_on` received HTTP 400. The corresponding scoped `depends_at` pair, including a self-qualified target, received 200, two blocks and one cycle event. |
+| Met current predicate and future leg | A needed B at `filed`, already true. B's future review needed A done. Baton flagged a structural cycle and blocked A; B was not currently blocked. |
+| Two equally visible arenas | `docs:P → docs:C → baton:B → docs:P` with one literal block produced three gates and no cycle event. Replacing just that edge with indexed `done` produced a cycle event. |
+| Runner asks for a dependency | B needed A. A suspended on B. Both claims failed after refresh; there was no prerequisite-cycle event. An owner `go-on` allowed A to be claimed. This is an escapable stall. |
+| Owner answers `depend` | A synced start-leg `done` block on B was present, yet the answer demanded a synced `depends_on` entry. The restart checked the old representation. |
+
+**Real-data negative control.** The checkout reader returned 323 tickets and 13 child blocks. Combining those blocks with the declared edges also implicated B-371 and B-483 through B-488. A live read showed B-371 already closed. Using the file graph alone to reject a sync would mistake retained history for pending work.
+
+### Replay
+
+Use a disposable checkout of the reviewed code with dependencies installed. Copy `test/integration/ticketCycleProbe.ts` from this review into it as `test/integration/ticketCycleProbe.test.ts` and run:
+
+```sh
+node_modules/.bin/vitest run --project local --project cloudflare test/integration/ticketCycleProbe.test.ts
+```
+
+The cases use test credentials and the integration harness. CI type-checks the fixture and skips running it because its assertions describe the old behavior. All 129 test cases passed: 20 probe runs across two hosts and 109 existing cases from the prerequisite, cross-repository, coordinated-closure and ticket-check suites.
+
+## Deriving the regression cases
+
+For any missed mandatory cycle, pick one witness path. Either a vertex or edge differs between scheduling and analysis, they used different states, or the algorithm or reporting lost it. For a spurious cycle, reverse the comparison and check whether an alternative producer was omitted. This yields the following test dimensions; combinations matter.
+
+| Possible disagreement | Cases to generate |
+|---|---|
+| Identity or membership | Local and self-qualified spellings, identical local ids in different arenas, alias or renumber, orphan resolved later, parent rejected for self/depth/cycle, deletion, retained closure, withdrawal, reappearance and retirement. |
+| Source or direction | Legacy and interim fields, Markdown waits, custom sources, explicit selectors, derived child edges, station waits and dependency questions. Test each alone, then close a path using a different source. Apply the same obligation to provisional rows and call completions as those ship. |
+| Predicate or time | Whole-ticket, start, current, future, displaced and re-entered legs; `at` versus `reached`; done versus withdrawn or closed; course filter, skipped targets, empty selection, held or running leg, unconfirmed end, pending outside evidence. |
+| Composition | Self-loop, reciprocal, long mixed ring, overlapping rings, disjoint components, duplicate causes, downstream tail, diamond and independently satisfiable alternatives. Include cycles crossing board and visibility boundaries. |
+| State transition | New head, same-head refresh, held snapshot accepted later, race between two boards, course replacement, closure, condition answer, consent gain/loss, retry, rollback and restart. Test creation, removal and recreation. |
+| Algorithm or presentation | Traversal bounds, chain longer than the display limit, maximum supported graph, reordered input, partial reads, filtered visibility, stale cached flags, missing or duplicate events, and diagnostics with a path that does not exist. |
+
+## Repair order and acceptance bar
+
+1. **Close the source of the incident.** R-BTN-120 already makes `parent` a link. [B-41](../../tickets/B-41.mdx) owns the migration away from implicit child waits. Preserve the `build-app` verification requirement via an explicit scoped wait or [B-62](../../tickets/B-62.mdx) call before retiring that behavior. During migration, route old blocks through the same analysis, keep legitimate gates, and report stale or ambiguous ones. Deleting all child blocks today would remove a real check.
+2. **Make every wait accountable.** Resolve one typed set of requirements against the proposed post plus authoritative stored facts. Record source, qualified endpoints, predicate, leg, alternatives and actual clearing action. Require every ticket-dependent refusal to map back to one of these requirements. Require any new gate kind to declare its producers or explicitly declare an outside cause. Keep eligibility, advice and the operator's bounded list as separate consumers. Gate `depend` and proposed edits on the same effective requirements.
+3. **Check the transition atomically.** Use the filing check for definite local errors and name unresolved live facts. Inside the accepting transaction, check prohibited cycles across the candidate and stored boards; refuse an inconclusive authoritative check at its documented bound. Re-evaluate accepted prerequisites and active stalls whenever a relevant fact changes. Preserve confirmed work and existing claims. An old bad component needs a repair route that permits changes reducing it without admitting new loops or freezing unrelated syncs.
+4. **Make the failure repairable.** Return a stable path with each leg, predicate and source field, distinguish policy blocks, impossible targets and owner escapes, and show downstream impact separately. Restrict each explanation to facts visible to its reader. Repeated evaluation must converge; resolving a cycle must not clear other causes or silently waive a requirement.
+5. **Prove the narrow property and continuously test the implementation.** For mandatory waits, require a topological ordering of every state advertised as acyclic. Verify each edge independently against that ordering. For a rejected cycle, verify each adjacent pair and the return edge against the candidate requirements. Compare cyclic membership against positive-length transitive closure on small graphs, independently of the production component algorithm. Compare alternative-enabled cases against explicit bounded state exploration.
+
+A small exhaustive model uses three vertices and four choices per ordered pair (absent, start, whole, literal). That is `4^9 = 262,144` labelled graphs, including self-edges. A separate reachability calculation found 289 acyclic graphs, 142,550 with all cyclic vertices preserved after omitting literal edges, 12,511 with all cyclic vertices missed and 106,794 with some missed. These counts compare two mathematical projections. The integration probes posted a much smaller set of examples to Baton.
+
+Here is an independent oracle for this bounded case. Each bit in a row represents a target. Starting with an empty diagonal except for actual self-loops ensures that only paths of positive length count. To test a production detector, compare its reported membership with `expected` for each input, including acyclic ones.
+
+```js
+function cyclicMembers(rows) {
+  for (let k = 0; k < 3; k++) {
+    for (let i = 0; i < 3; i++) {
+      if (rows[i] & (1 << k)) rows[i] |= rows[k];
+    }
+  }
+  return rows.reduce((mask, row, i) => mask | (row & (1 << i)), 0);
+}
+const counts = { acyclic: 0, preserved: 0, missed: 0, partial: 0 };
+for (let input = 0; input < 4 ** 9; input++) {
+  const all = [0, 0, 0], indexed = [0, 0, 0];
+  for (let i = 0; i < 3; i++) {
+    for (let j = 0; j < 3; j++) {
+      const label = (input >> (2 * (3 * i + j))) & 3;
+      if (label) all[i] |= 1 << j;
+      if (label === 1 || label === 2) indexed[i] |= 1 << j;
+    }
+  }
+  const expected = cyclicMembers(all), observed = cyclicMembers(indexed);
+  counts[!expected ? 'acyclic' : expected === observed ? 'preserved' : !observed ? 'missed' : 'partial']++;
+}
+console.log(counts);
+```
+
+For CI, generate traces against both hosts using `test/model/core-interleavings.test.ts` as a starting point. After each step compare stored rows, refusals, claim and advance decisions, resolution and explanations with a fresh independent calculation. Exercise ordered pairs of edge sources, random larger graphs, and the negative controls above. Deliberately omit one source, reverse a direction, forget a closure or skip a refresh; the suite must fail for each mutation. A missing gate must fail even if it makes the graph acyclic. This last check prevents a “fix” that lets blocked work run.

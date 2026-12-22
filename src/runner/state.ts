@@ -93,17 +93,37 @@ export function leaseLostFrom(s: RunnerState, now: number): boolean {
   return now - s.last_ok >= s.lease_timeout_s * 1000 - LEASE_MARGIN_MS;
 }
 
+export interface StateBacking {
+  read(): RunnerState;
+  write(state: RunnerState): void;
+  failed(): boolean;
+  legacyPath: string | null;
+}
+
+/** An allowlist, including nested claims: no private data can hitch a ride on a new field. */
+export function hookView(s: RunnerState) {
+  const claim = ({ id, ticket_id, nonce, run_id, leg, at }: PersistedClaim) => ({ id, ticket_id, nonce, run_id, leg, at });
+  return { runner_id: s.runner_id, claim: s.claim && claim(s.claim), claims: s.claims?.map(claim),
+    last_ok: s.last_ok, lease_timeout_s: s.lease_timeout_s, lease_lost: s.lease_lost };
+}
+
 /** A state file at `path`, created on first write with mode 0600 (§6.4). */
 export class StateFile {
   private s: RunnerState;
-  constructor(readonly path: string) {
-    this.s = existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as RunnerState) : emptyState();
+  constructor(readonly path: string, private readonly backing?: StateBacking) {
+    this.s = backing ? backing.read() : existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as RunnerState) : emptyState();
   }
   get(): RunnerState {
-    return { ...this.s, claim: this.s.claim ? { ...this.s.claim } : null, ...(Array.isArray(this.s.claims) ? { claims: this.s.claims.map((c) => ({ ...c })) } : {}) };
+    return { ...this.s, lease_lost: this.s.lease_lost || this.failed, claim: this.s.claim ? { ...this.s.claim } : null, ...(Array.isArray(this.s.claims) ? { claims: this.s.claims.map((c) => ({ ...c })) } : {}) };
   }
   /** Update and persist atomically enough for one machine's own readers. */
   set(patch: Partial<RunnerState>): void {
+    if (this.backing) {
+      const next = { ...this.s, ...patch };
+      this.backing.write(next);
+      this.s = next;
+      return;
+    }
     this.s = { ...this.s, ...patch };
     mkdirSync(dirname(this.path), { recursive: true, mode: 0o700 });
     writeFileSync(`${this.path}.tmp`, JSON.stringify(this.s), { mode: 0o600 });
@@ -148,6 +168,12 @@ export class StateFile {
     }
   }
   get view(): string { return `${this.path}.view`; }
+  get failed(): boolean { return this.backing?.failed() ?? false; }
+  get installed(): boolean { return this.backing !== undefined; }
+  get spoolSources(): string[] {
+    const legacy = this.backing?.legacyPath;
+    return [this.spool, `${this.view}.spool.jsonl`, ...(legacy ? [`${legacy}.spool.jsonl`, `${legacy}.view.spool.jsonl`] : [])];
+  }
   /** The spool beside the state file (§6.8): JSON lines a leg session appends, the runner drains. */
   get spool(): string {
     return join(`${this.path}.spool.jsonl`);

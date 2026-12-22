@@ -1,0 +1,52 @@
+---
+id: B-650
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: [https://github.com/immediately-run/baton/pull/986]
+tags: [roadmap-item]
+title: B-650 — Persist CLI runner sessions in a private SQLite store
+depends_on: []
+project: baton
+repos: [baton]
+description: Persist CLI runner sessions independently of the launcher’s timestamp, with transactional migrations and exclusive writer ownership.
+---
+
+**Brief:** Proposed work from the 2026-12-21 discussion of upgrading a runner while its legs keep running.
+
+**Spec:** [Runner upgrade proposal](../spec/proposals/runner-upgrades.md), [BATON_SPEC §8.3](../spec/BATON_SPEC/08-runners.md#sec-8-3) and [§9.2](../spec/BATON_SPEC/09-claims.md#sec-9-2).
+
+**Depends on:** none.
+
+**Not needed:** B-338 — existing local hook readers can compute their fence independently of member credentials.
+
+### Why
+
+The existing atomic JSON replacement protects one snapshot. A launcher using a fresh timestamp starts with a different file. Bind successive processes to one installation and migrate its state transactionally.
+
+### What to build
+
+1. Introduce the installation binding, exclusive lock and versioned SQLite store behind the runner state interface. Track claim, run, pending operation, cleanup and guard state. Keep the spool and large artifacts outside it.
+2. Migrate one selected legacy session, including kept waits, read-only inputs, withdrawals and secret references. Convert privileged readers and stale-session scans; preserve a filtered hook view. Keep interactive sidecars compatible.
+3. Enforce secure modes and schema compatibility. Fail closed on ambiguous ownership, missing credentials or unreadable state. Document backup, rollback and the first drain.
+
+### Trust
+
+Only the local sidecar writes the database. Validate the selected private file, ownership, schema and session binding before import. Reject symlinks and untrusted paths.
+
+### Invariants
+
+R-BTN-14 keeps the same session secret across replacement. R-BTN-26 requires readers to check their clock even when the view says the lease holds.
+
+Baton alone grants claims. Preserve the original lease, cancellation, scope and deadlines. Keep secrets and private handles out of leg-visible data and logs.
+
+### Exit criteria
+
+- [ ] Interrupt every import and migration phase. Reopen twice with the same session and cursor. A concurrent opener, mismatched origin and incompatible reader fail without a heartbeat.
+- [ ] Exercise disk full, damaged WAL, stale views, same-key sibling installations and masked diagnostic output. No cleanup handle or pending end vanishes.
+
+- [ ] Cover the change in automated tests using disposable fixtures. Update the owning spec and scenarios with the behaviour built here. No production deployment is part of this ticket.
+
+## Status
+
+_filed 2026-12-21._
