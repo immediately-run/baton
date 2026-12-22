@@ -1,0 +1,56 @@
+---
+id: B-665
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-665 — Represent every ticket-dependent gate with its cause and scope
+depends_on: []
+order: 1083
+project: scheduler-correctness
+repos: [baton]
+description: Normalize ticket waits once so filing, sync and the scheduler agree on identities, predicates, scope and origin.
+---
+
+**Depends on:** none.
+
+**Spec:** [§4.2 ticket sources](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2), [§6.1 prerequisites](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1), [§6.2 blocks](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2), [§6.6 gates](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6). [Project boundaries](projects/scheduler-correctness.mdx) and [incident and reproductions](../docs/review/2026-12-21-ticket-cycles.mdx).
+
+### Why
+
+The Markdown reader, board validator and stored block index each see a different subset of the requirements. Make the differences explicit before changing any verdict.
+
+### What to build
+
+1. Define a pure typed representation shared by core and defaults. Carry the qualified waiting action, target fact, source and direction, predicate, leg scope, selection flags, grouping and clearing actions. Preserve multiple causes of the same block and distinguish unknown targets from empty selections.
+2. Map the supported interim and current board forms, Markdown `depends_on` and `waits_for`, legacy `blocked_by`, `depends_at`, course selectors, station waits and `baton.dependency` into it. Preserve the origin of translated declarations where known; never guess it from `done` alone. Account explicitly for opaque waits and independent resolution paths.
+3. Use the shared conversion in the source/checker and prerequisite paths. Add an exhaustive mapping or failing coverage test for every ticket-dependent refusal in claim and advance. Reuse B-10’s index. B-41 owns field retirement and B-62 owns call settlement. Define an adapter boundary for future producers without adding their protocols.
+
+### Trust
+
+Validate source and course fields before evaluation. Resolve local ids in the declaring arena; keep foreign consent checks. Derive causes in core and treat source annotations as untrusted. No extra stored ticket prose.
+
+### Invariants
+
+Preserve R-BTN-33, existing eligibility and current refusal semantics. A parent link alone has no order; an actual legacy block or an explicit selector does. Preserve the narrower urgency calculation.
+
+**Not needed:** B-352 — Normalize the gates used by the existing selection path. No new leg selection protocol is required.
+
+**Not needed:** B-483 — The representation uses qualified ticket identities and existing visibility checks without introducing person identities.
+
+**Not needed:** B-486 — The cause records contain no secrets or notification channels.
+
+### Tests
+
+S-BTN-72, S-BTN-82, S-BTN-172 and S-BTN-241. Exercise the real Markdown-to-post conversion and a custom source, with equivalent spellings and non-equivalent scopes.
+
+### Exit criteria
+
+- [ ] Fixtures account for every existing ticket-dependent gate or name why the cause is outside the graph. A new unmapped gate fails the coverage check.
+- [ ] Local and self-qualified targets agree. Different arenas, leg scopes, predicates and duplicate origins remain distinguishable.
+- [ ] Typecheck and npm test pass with unchanged claim and advance outcomes.
+
+## Status
+
+_filed 2026-12-21._
