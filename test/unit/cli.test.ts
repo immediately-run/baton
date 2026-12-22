@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { answerPlan, confirmAsk, createApiKey, duration, main, parseArgs, plan, policyDiff, pushersSpec, resolvePushers, send, workingTreeOf } from '../../cli/baton.mjs';
 import { formatDecision, listOnce, plain, watch, WATCH_EVERY_MS } from '../../cli/decisions.mjs';
-import { Git, ORIGIN, course, cutover, hbBody, keyCall, setAdminKeys, setClock, setHumanKeys, sha256 } from '../helpers';
+import { Git, ORIGIN, apiKeyCall, course, cutover, hbBody, keyCall, makeApiKey, setAdminKeys, setClock, setHumanKeys, sha256 } from '../helpers';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 import { ACTIONS, listsSession, matchAction } from '../../src/core/actions';
 import { checkHeartbeat } from '../../src/core/validate';
@@ -721,6 +721,74 @@ describe('plan: one request per command', () => {
   });
 });
 
+describe('S-BTN-126: owner API key supplied by a proxy', () => {
+  const placeholder = 'proxy-placeholder_123';
+  beforeEach(() => {
+    vi.stubEnv('BATON_OWNER_KEY', placeholder);
+    vi.stubEnv('BATON_URL', ORIGIN);
+    vi.stubEnv('BATON_HOME', undefined);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it('uses the placeholder for reads and writes; the substituted key determines permission', async () => {
+    const admin = await makeApiKey();
+    const owner = await makeApiKey();
+    await setAdminKeys(admin.line);
+    expect(await apiKeyCall(admin.key, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.line] })).toMatchObject({ status: 200 });
+    const out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    const proxy = vi.spyOn(globalThis, 'fetch').mockImplementation((url, init) => {
+      const request = new Request(url, init);
+      expect(request.redirect).toBe('error');
+      expect(request.headers.get('authorization')).toBe(`Bearer ${placeholder}`);
+      expect(request.headers.has('signature')).toBe(false);
+      request.headers.set('authorization', `Bearer ${owner.key}`);
+      return hostCall(request);
+    });
+    expect(await main(['owner', '--proxy-bearer', '--dev', 'grants', 'docs'])).toBe(0);
+    expect(await main(['owner', '--dev', 'settings', 'docs', '--remind-after-s', '24h', '--proxy-bearer'])).toBe(0);
+    expect(await main(['board', 'docs', '--dev', '--proxy-bearer'])).toBe(0);
+    expect(await main(['owner', '--dev', '--proxy-bearer', 'grants', 'baton'])).toBe(1);
+    expect(proxy).toHaveBeenCalledTimes(4);
+    expect(out.mock.calls.flat().join('')).not.toContain(placeholder);
+  });
+
+  it('keeps policy dispatch, custom origins and redirect refusal on the shared transport', async () => {
+    vi.stubEnv('BATON_URL', 'https://baton.example');
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.redirect('https://elsewhere.example'));
+    await expect(main(['owner', '--dev', '--proxy-bearer', 'policy', 'show', 'docs'])).rejects.toThrow(/redirect/);
+    expect(fetch).toHaveBeenCalledExactlyOnceWith('https://baton.example/v1/repositories/docs/policy',
+      expect.objectContaining({ headers: expect.objectContaining({ Authorization: `Bearer ${placeholder}` }), redirect: 'error' }));
+  });
+
+  it('requires explicit selection, a single identity and a valid proxy destination', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('unexpected network call'));
+    const args = ['owner', '--dev', 'grants', 'docs'];
+    await expect(main(args)).rejects.toThrow(/-i KEY/);
+    await expect(main([...args, '--proxy-bearer', '-i', 'unused'])).rejects.toThrow(/choose either/);
+    await expect(main(['board', 'docs', '--dev', '--proxy-bearer', '--runner-state', 'unused.sqlite'])).rejects.toThrow(/--runner-state requires the runner’s key file/);
+    await expect(main(['owner', '--dev', '--proxy-bearer', 'sign', '--', 'file'])).rejects.toThrow(/SSH key/);
+    await expect(main([...args, '--url', 'https://other.example', '--proxy-bearer'])).rejects.toThrow(/HTTPS origin/);
+    for (const url of ['http://localhost', 'https://baton.example:444']) {
+      vi.stubEnv('BATON_URL', url);
+      await expect(main([...args, '--url', url, '--proxy-bearer'])).rejects.toThrow(/HTTPS origin/);
+    }
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('refuses missing, unsafe and literal credentials without printing them or falling back', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('unexpected network call'));
+    for (const value of [undefined, '', 'secret\r\nInjected:value', 'secret token', (await makeApiKey()).key]) {
+      vi.stubEnv('BATON_OWNER_KEY', value);
+      await expect(main(['owner', '--dev', '--proxy-bearer', 'grants', 'docs'])).rejects.toThrow(
+        /^--proxy-bearer requires a BATON_OWNER_KEY HTTP secret placeholder; keep the actual API key in the proxy$/);
+    }
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
 describe('send: signed with a key file, verified by Baton', () => {
   let dir: string;
   beforeEach(() => {
@@ -1178,6 +1246,7 @@ describe('an owner or administrator key never runs a working-tree CLI (B-138)', 
     const registry = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ versions: { '999.0.0': {} } }));
     try {
       await expect(main(['owner', 'grants', 'baton', '-i', file, '--url', ORIGIN])).rejects.toThrow(/working tree/);
+      await expect(main(['board', 'baton', '--proxy-bearer'])).rejects.toThrow(/working tree/);
       await expect(main(['admin', 'open', '-i', file, '--url', ORIGIN])).rejects.toThrow("npx --yes '@immediately-run/baton@<version>'");
       // A value-position --dev is not the override in-process either.
       await expect(main(['owner', 'grant', 'baton', '--capabilities', '--dev', '-i', file, '--url', ORIGIN])).rejects.toThrow(/working tree/);
@@ -1210,7 +1279,7 @@ describe('an owner or administrator key never runs a working-tree CLI (B-138)', 
       await expect(main(['owner', ...args, '--dev'])).rejects.toThrow(/working tree/);
       expect(sent).toHaveBeenCalledExactlyOnceWith('https://registry.npmjs.org/%40immediately-run%2Fbaton', expect.anything());
       sent.mockClear();
-      for (const text of ['--json', '--approve release  ', '--url', '--home', '-i', '--dev', '--']) {
+      for (const text of ['--json', '--approve release  ', '--url', '--home', '-i', '--dev', '--proxy-bearer', '--']) {
         await expect(main(['owner', '--dev', ...args, text])).resolves.toBe(0);
         expect(sent).toHaveBeenLastCalledWith(`${ORIGIN}/v1/owner/docs/tickets/B-1/needs/met`, expect.objectContaining({
           method: 'POST', body: JSON.stringify({ index: 2, text }),
