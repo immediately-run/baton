@@ -356,7 +356,7 @@ export class ClaimRun {
   /** The release messages routed to this claim, acknowledged when it ends. */
   private readonly toAck: number[] = [];
   /** R-BTN-72 (B-188): the running leg's place, persisted for a restart's reattach. */
-  place: Pick<PersistedClaim, 'run_id' | 'seq' | 'leg' | 'leg_started_at' | 'at' | 'handle' | 'ctx' | 'review_ticket_dir' | 'kept' | 'operation' | 'channel_result' | 'exec_result' | 'hook_results' | 'dispatch_bounds'> = {};
+  place: Pick<PersistedClaim, 'run_id' | 'seq' | 'leg' | 'leg_started_at' | 'at' | 'handle' | 'ctx' | 'review_ticket_dir' | 'kept' | 'operation' | 'channel_result' | 'exec_result' | 'hook_results' | 'dispatch_bounds' | 'arrival' | 'raises'> = {};
   private recoveredHooks?: PersistedClaim['hook_results'];
   claimAnswer?: ClaimAnswer;
   /** Kept separately from the running leg's context, which may omit the ticket file. */
@@ -392,9 +392,10 @@ export class ClaimRun {
   }
 
   private beginOperation(kind: RecoveryOperation['kind'], request: Record<string, unknown>,
-    run_id = this.place.run_id ?? null, session_id?: string): RecoveryOperation | undefined {
+    run_id = this.place.run_id ?? null, session_id?: string, successor_script?: string): RecoveryOperation | undefined {
     if (!this.state.installed || !this.o.readExecutorReceipt || this.claimId == null || this.offline) return;
-    const operation: RecoveryOperation = { id: randomUUID(), kind, run_id, session_id, request, phase: 'pending' };
+    const operation: RecoveryOperation = { id: randomUUID(), kind, run_id, session_id, request, phase: 'pending',
+      sent_at: this.o.now(), successor_script };
     this.place = { ...this.place, operation };
     this.host.savePlace(this);
     return operation;
@@ -1658,11 +1659,15 @@ export class ClaimRun {
     try {
       this.advanceSentAt = this.o.now();
       const request = { ...body, ...(until != null ? { start_before: until } : {}) };
-      const operation = this.beginOperation('advance', request);
-      const answer = await this.o.api.advance(claimId, request);
+      if (this.place.arrival && this.place.arrival.run_id === this.place.run_id &&
+        !body.leg && body.reached === this.place.arrival.station) return { ok: true, station: body.reached };
+      const operation = this.beginOperation('advance', request, this.place.run_id ?? null, undefined,
+        checkpointKept ? this.inflight?.course.scripts.get(this.place.leg ?? '') ?? undefined : undefined);
+      const answer = await this.o.api.advance(claimId, { ...request, ...(operation ? { operation_id: operation.id } : {}) });
       // When chaining in a kept session, commit the answer as the successor checkpoint.
       // A standalone answered advance is not a resumable phase.
-      if (!checkpointKept) this.answerOperation(operation, answer);
+      if (!checkpointKept) this.answerOperation(operation, answer, !body.leg && body.reached && operation?.run_id
+        ? { arrival: { station: body.reached, run_id: operation.run_id } } : undefined);
       if (body.local_order) this.localOrder = null;
       return answer;
     } catch (e) {
@@ -1828,6 +1833,11 @@ export class ClaimRun {
         // An upgraded pathless claim can still refer to its original ordinary scratch directory.
         const ticketFile = (ctx.ticket as { file?: string })?.file;
         if (ticketFile && dirname(ticketFile) !== scratch) paths.push(dirname(ticketFile));
+      }
+      if (this.state.installed && this.o.readExecutorReceipt) {
+        this.place = { dispatch_bounds: this.place.dispatch_bounds, run_id: typeof ctx.run_id === 'string' ? ctx.run_id : null,
+          seq: this.legSeq, leg, leg_started_at: this.inflight?.legAt, at: String((ctx.claim as { station?: unknown })?.station ?? ''),
+          ctx, review_ticket_dir: this.reviewTicketDir };
       }
       handle = await this.startSession('leg', {
         session_id: sessionId, ...(typeof ctx.run_id === 'string' ? { run_id: ctx.run_id } : {}), ticket, leg,
@@ -2216,14 +2226,34 @@ export class ClaimRun {
     this.o.log(maskLegOutput(`baton: ${ticket}'s ${leg} raised ${type} — ${subject.slice(0, 200)}${body != null ? ` (body ${Buffer.byteLength(body, 'utf8')} bytes, kept in this log only)` : ''}`, this.legSecrets));
     let answer: Record<string, any>;
     try {
-      answer = await this.o.api.conditions(claimId, {
+      const request = {
         type,
         disposition,
         // Older servers accept omission, but reject an explicitly empty map.
         ...(Object.keys(options.restarts).length ? { restarts: options.restarts } : {}),
         ...(options.defaultRestart != null ? { default: options.defaultRestart } : {}),
         ...(severity !== 'normal' ? { severity } : {}),
-      });
+      };
+      const run_id = this.place.run_id;
+      const question_id = type === 'interact' ? req.question_id : undefined;
+      if (question_id !== undefined && (typeof question_id !== 'string' || !/^[0-9a-f-]{36}$/.test(question_id))) {
+        return { ok: false, error: 'invalid question identity' };
+      }
+      const prior = question_id && Object.entries(this.place.raises ?? {}).find(([, v]) =>
+        v.run_id === run_id && v.question_id === question_id);
+      if (prior && JSON.stringify(prior[1].request) !== JSON.stringify(request)) return { ok: false, error: 'conflicting question' };
+      const id = this.state.installed && this.o.readExecutorReceipt && run_id ? (prior ? prior[0] : randomUUID()) : null;
+      if (id && run_id && !prior) {
+        if (Object.keys(this.place.raises ?? {}).length >= 256) return { ok: false, error: 'too many pending reports' };
+        this.place.raises = { ...this.place.raises, [id]: { run_id, question_id, request } };
+        this.host.savePlace(this);
+      }
+      answer = prior && prior[1].condition_id ? { condition_id: prior[1].condition_id }
+        : await this.o.api.conditions(claimId, { ...request, ...(id ? { operation_id: id } : {}) });
+      if (id && this.place.raises?.[id]) {
+        this.place.raises[id].condition_id = answer.condition_id;
+        this.host.savePlace(this);
+      }
     } catch (e) {
       const why = e instanceof BatonRefusal ? `${e.code}: ${e.message}` : msg(e);
       this.o.log(`baton: ${ticket}'s ${leg} raise of ${type} was refused by Baton (${maskLegOutput(why, this.legSecrets)})`);

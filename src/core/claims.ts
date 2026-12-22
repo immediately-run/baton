@@ -3850,6 +3850,7 @@ export class Claims {
     }
     const run = includeRun && c.leg ? this.runningLeg(claimId) : null;
     return { station: c.station, ...(c.leg ? { leg: c.leg } : {}), ...(c.deadline_at != null ? { deadline_at: c.deadline_at } : {}), git,
+      ...(includeRun ? { operation_receipts: true } : {}),
       ...(run && run.run_id ? { run_id: run.run_id, seq: run.seq } : {}) };
   }
 
