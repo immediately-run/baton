@@ -31,9 +31,9 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-    # No Quint here: the owner retired the Quint model on 2026-11-26 (B-271), and its removal
-    # from the repository follows. Full runs took 15 to 24 minutes on 2026-11-30 (B-438).
-    timeout-minutes: 40
+    # Run 51023366871 spent 37m55s in Vitest and hit 40m during check:package.
+    # Leave room for setup, validation and packaging around a slow full suite.
+    timeout-minutes: 60
     outputs:
       publish: ${{ steps.version.outputs.publish }}
     steps:

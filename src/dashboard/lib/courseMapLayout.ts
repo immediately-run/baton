@@ -1,4 +1,4 @@
-// S-BTN-454: pure pixel layout for the ranked course map. Positions of nodes are centres;
+// S-BTN-458: pure pixel layout for the ranked course map. Positions of nodes are centres;
 // tag positions are top-left corners. Names are only keys and text, never path data.
 import { courseParts, type CourseLeg } from './courseParts';
 

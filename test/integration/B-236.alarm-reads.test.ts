@@ -10,6 +10,7 @@
 // scenarios'; the two edges of the lease are checked here too. Runs on both hosts.
 import { describe, it, expect, afterEach, beforeEach } from 'vitest';
 import { Git, HOST, cutover, register, rows, setClock, tick, withCore } from '../helpers';
+import { seedReapedRunnerSessions } from '../lib/alarmReadFixtures';
 import type { Ports } from '../../src/core/ports';
 
 const T0 = Date.parse('2026-11-15T12:00:00Z');
@@ -45,6 +46,7 @@ async function capture(fn: () => Promise<unknown>): Promise<Captured[]> {
 
 const plan = async (sql: string, params: unknown[]) =>
   (await rows<{ detail: string }>(`EXPLAIN QUERY PLAN ${sql}`, ...params)).map((r) => r.detail);
+const oldForm = (l: Captured) => l.params.includes('courier-heartbeat:*') || l.params.includes('baton.old-form');
 
 /** The tables that grow with time; a full scan of one is what this ticket removes. */
 const GROWING = ['claims', 'runners', 'events', 'ticket_next_legs', 'ticket_stations', 'messages', 'board_snapshots', 'closed_tickets',
@@ -63,10 +65,7 @@ async function productionSized(runnerId: number) {
   await rows(`${seq(3)} INSERT INTO claims (ticket_id, runner_id, request_id, nonce, snapshot_sha, claimed_at, status, ended_at, end_reason, fence_pending)
               SELECT 'docs:T-' || i, ?, 'seed-f-' || i, 'abc123', '', ? + i, 'reaped', ? + i + 1000, 'reaped:silent', 0 FROM k`, runnerId, T0 - 10 * DAY, T0 - 10 * DAY);
   // 300 earlier sessions of the runner, reaped (R-BTN-3 keeps their rows).
-  const cols = (await rows<{ name: string; pk: number }>(`PRAGMA table_info(runners)`)).filter((c) => !c.pk).map((c) => c.name);
-  const sel = cols.map((c) => (c === 'session_name' ? `session_name || '-' || i` : c === 'secret_hash' ? `secret_hash || i` : c === 'reaped_at' ? `${T0 - 2 * DAY}`
-    : c === 'last_seen_at' ? `${T0 - 3 * DAY} + i` : c)).join(', ');
-  await rows(`${seq(300)} INSERT INTO runners (${cols.join(', ')}) SELECT ${sel} FROM runners, k WHERE runners.id = ?`, runnerId);
+  await seedReapedRunnerSessions(runnerId, { count: 300, reapedAt: T0 - 2 * DAY, lastSeenAt: T0 - 3 * DAY });
   // 3,000 events of the last weeks; 600 snapshots; 300 tickets closed and purged long ago.
   await rows(`${seq(3000)} INSERT INTO events (at, kind, actor, detail_json, ticket_id, repository_id) SELECT ? + i * 1000, 'claimed', 'test', '{}', 'docs:T-1', 'docs' FROM k`, T0 - 20 * DAY);
   await rows(`${seq(600)} INSERT INTO board_snapshots (repository_id, sha, parent_sha, received_at, ticket_count) SELECT 'docs', printf('%040x', 100000 + i), NULL, ? + i, ${TICKETS} FROM k`, T0 - 20 * DAY);
@@ -154,7 +153,7 @@ describe('B-236 the alarm reads through indexes', () => {
     const log = await capture(() => tick());
     const queue = (sql: string) => /queue_claim_observations|queue_refusals|queue_health_episodes|baton\.queue-health/.test(sql);
     const lapse = (sql: string) => /FROM attestations WHERE lapses_at/.test(sql);
-    const read = log.filter((l) => !queue(l.sql) && !lapse(l.sql)).reduce((n, l) => n + (l.cursor.rowsRead ?? 0), 0);
+    const read = log.filter((l) => !queue(l.sql) && !lapse(l.sql) && !oldForm(l)).reduce((n, l) => n + (l.cursor.rowsRead ?? 0), 0);
     const lapseReads = log.filter((l) => lapse(l.sql)).reduce((n, l) => n + (l.cursor.rowsRead ?? 0), 0);
     const queueReads = log.filter((l) => queue(l.sql)).reduce((n, l) => n + (l.cursor.rowsRead ?? 0), 0);
     const top = log.filter((l) => (l.cursor.rowsRead ?? 0) > 0).map((l) => `${l.cursor.rowsRead} ${l.sql.replace(/\s+/g, ' ').slice(0, 220)}`);
@@ -166,6 +165,19 @@ describe('B-236 the alarm reads through indexes', () => {
     expect(lapseReads, top.join('\n')).toBeLessThanOrEqual(2);
     // Queue-health reconciliation has a separate steady-state budget: no evidence and a live fleet.
     expect(queueReads, top.join('\n')).toBeLessThanOrEqual(15);
+    // The temporary advisory reads only legacy-form evidence.
+    expect(log.filter(oldForm).reduce((n, l) => n + (l.cursor.rowsRead ?? 0), 0), top.join('\n')).toBeLessThanOrEqual(6);
+  });
+
+  it('the courier warning does not probe recent runners that omit the legacy field', async () => {
+    await seedReapedRunnerSessions(runner.id, { count: 1000, reapedAt: T0, lastSeenAt: T0 - H });
+    await setClock(T0 + 180_000);
+    const log = (await capture(() => tick())).filter(oldForm);
+    const projection = log.find((l) => l.sql.includes("'runner-heartbeat' AS code"))!;
+    const detail = await plan(projection.sql, projection.params);
+    expect(detail).toContainEqual(expect.stringMatching(/^SEARCH b USING .*\(key>\? AND key<\?\)/));
+    expect(detail).toContainEqual(expect.stringMatching(/^SEARCH w USING INTEGER PRIMARY KEY \(rowid=\?\)/));
+    if (HOST === 'cloudflare') expect(log.reduce((n, l) => n + (l.cursor.rowsRead ?? 0), 0)).toBeLessThanOrEqual(6);
   });
 
   it('the live set is the lease to the millisecond (R-BTN-9): live while last_seen_at + lease > now', async () => {

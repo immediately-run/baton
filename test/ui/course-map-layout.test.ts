@@ -1,11 +1,11 @@
-// S-BTN-454: pure ranked map model, independent of the renderer.
+// S-BTN-458: pure ranked map model, independent of the renderer.
 import { describe, expect, it } from 'vitest';
 import { CHIP_BOX, STATION_BOX, courseMapLayout } from '../../src/dashboard/lib/courseMapLayout';
 import { rankedCourse } from '../fixtures/ranked-course';
 
 const ranksOf = (map: ReturnType<typeof courseMapLayout>) => map.stations.map(({ id, rank }) => [id, rank]);
 
-describe('S-BTN-454: ranked course map', () => {
+describe('S-BTN-458: ranked course map', () => {
   it('draws a one-column course with the design coordinates and terminal flags', () => {
     const map = courseMapLayout({ start: 'sprig', end: ['pome'], stations: { pome: {}, sprig: {}, bud: {} }, legs: {
       germinate: { from: 'sprig', to: 'bud' }, ripen: { from: ['bud'], to: ['pome'] },
