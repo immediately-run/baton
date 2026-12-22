@@ -28,7 +28,8 @@ and [replacing a CLI runner during a leg](../proposals/runner-upgrades.md).
   clamped to [900, 86400], default 900. The sidecar fences (R-BTN-6, R-BTN-26) on the lowest of
   the value in force at `last_ok` and every value it has declared since, so a heartbeat that
   lowers the timeout and loses its response never leaves Baton reaping on a shorter lease than
-  the fence's.
+  the fence's. A named installation commits that minimum before sending a reduction;
+  on reply it checks the previous fence before committing a renewal (S-BTN-454).
 - **The heartbeat** (unnumbered). The sidecar (or CLI runner), never the agent, sends
   `POST /v1/runner/heartbeat` every **2 minutes**, each request with a **30-second** timeout.
   A CLI runner (R-BTN-72) can override that cadence with `--beat-every-ms`, a whole number
@@ -86,7 +87,10 @@ and [replacing a CLI runner during a leg](../proposals/runner-upgrades.md).
       `next_leg`), the ticket as the latest accepted snapshot holds it (`version`,
       `snapshot_sha`, `last_written_by`, R-BTN-194), the ticket's latest selection verdict
       (R-BTN-205), that snapshot's `git` view (`closed: done | withdrawn`, or `unknown`) and its
-      current `activity` (§9.9). A listed claim the runner's state does not hold is ended by the
+      current `activity` (§9.9). When the heartbeat presents the verified runner secret, each
+      entry also includes its `request_id`, and the running leg's `run_id` and `seq` when a run
+      exists. These recovery identities are omitted from replies to registration retries that
+      do not present the secret. A listed claim the runner's state does not hold is ended by the
       runner `released:lease-lost`, never left to idle (R-BTN-6).
     - `messages` are the pending messages (§6), marked `delivered` in the same transaction, and
       the delivered ones not yet acknowledged, re-sent until they are (§6.9).
@@ -111,9 +115,10 @@ and [replacing a CLI runner during a leg](../proposals/runner-upgrades.md).
 - **The sidecar** (unnumbered). An interactive session's harness starts a sidecar at session
   start and stops it at session end; it heartbeats, holds the session's state and runs the fence
   (§9.2), and exits when the harness process is gone. A CLI runner hosts the sidecar itself.
-  - **State file** `~/.cache/immediately-run/baton/<session>.json`, mode 0600: runner id,
+  - **Legacy state file** `~/.cache/immediately-run/baton/<session>.json`, mode 0600: runner id,
     secret, active claims with their nonces, run ids and executor handles, `last_ok`, lease-lost
-    flag. Only the sidecar writes it. A lost state file means a re-key.
+    flag. Only the sidecar writes it. This remains the interactive sidecar contract and the
+    unnamed CLI runner's format. For a named CLI installation, see §8.3.
   - **Spool.** Every reporter (the activity CLI, harness hooks, archivers) appends one JSON line
     under 4 KB to the session's spool file and returns at once. The sidecar posts the spool
     within 5 s and on every heartbeat, and drains it before exit; a spool left by an ended
@@ -160,6 +165,28 @@ and [replacing a CLI runner during a leg](../proposals/runner-upgrades.md).
     day records `baton.token-burst`.
 
 ### 8.3 The runner
+
+- **Local CLI installations** (unnumbered, B-650). `baton runner start --instance NAME`
+  uses `$XDG_STATE_HOME/baton/runners/NAME/state.sqlite` (default state home
+  `~/.local/state`). The name is a local, path-safe identifier. The store binds the Baton
+  origin, credential identity, hostname and canonical home checkout. The first launch's session
+  name persists across subsequent launches. A mismatch, incompatible schema, unreadable state,
+  missing secret or competing writer refuses startup before a heartbeat. Installations sharing
+  a credential recover their own session, not each other's.
+  - One sidecar holds an exclusive OS lock and writes a versioned SQLite database in WAL mode
+    with full synchronization and foreign keys enabled. State changes and schema migrations
+    commit transactionally. The database holds private claim, run, pending-end, cleanup and
+    lease records; large artifacts and the spool remain files. The session secret is kept in a
+    separate private file, referenced by the database. Machine credentials stay outside the store.
+    The private directory is mode 0700 and private files are mode 0600, without links.
+  - `--import-session --session ID` selects one legacy snapshot under the checkout and
+    installation locks. The operator confirms its original binding, which legacy JSON does
+    not record. The sidecar validates the selected state and commits it with an import marker
+    before replacing the old path with a retirement marker. A restart completes that cutover
+    without importing again or moving the spool. The old path cannot start that legacy session
+    or be swept as another live snapshot. Privileged `--runner-state` readers accept the SQLite
+    path, not its hook view. See the [operator guide](../../docs/runner-state.mdx) for first drain,
+    backup and rollback. This does not transfer a live call to a new process.
 
 - **R-BTN-72 (the runner).** `status: partly B-47 B-274 B-352 B-353 B-521 B-552 B-559 B-582` `baton runner start` is a generic runner loop. It hosts the
   sidecar, heartbeats, claims up to R-BTN-4's bound, and runs each
@@ -293,6 +320,33 @@ and [replacing a CLI runner during a leg](../proposals/runner-upgrades.md).
     reconnects to each claim's still-running session through the executor's `reattach`; a
     session it cannot reach ends its claim `released:cannot-finish:transient`. Past the lease
     its claims are reaped (§9.5).
+  - **Interrupted operations in a named installation (S-BTN-454).** Commit the claim
+    request before asking Baton; install the slot and clear its intent together. If the reply
+    was lost, observe the original request in the authenticated claim list and settle it without
+    dispatching a leg. On startup, process a held claim's release before attaching and never
+    attach to a claim omitted from the reply. A saved end and a cleanup handle are separate
+    obligations: delivery of one is not acknowledgement of the other. Recovery settles claims
+    and delivers saved ends without waiting for cleanup stops. A recovered slot retains the
+    original invocation's leg filter, maximum leg count and dispatch cutoff.
+  - **Receipt recovery fixture (S-BTN-454).** A host that injects a receipt reader records
+    allocation, call and advance intent before dispatch. To use a completed call's result,
+    the runner matches both Baton's current claim and run and the executor's exact operation
+    and session. A channel ending is saved before acknowledging it and remains usable for the
+    verified run after its session stops. A verified completion is consumed without invoking
+    the leg again. On the still-current run, settlement can reuse a saved or verified successful
+    close, or a successful hand-off following a saved successful close, without invoking those
+    hooks again. An answered chaining advance into a kept session saves the successor phase
+    in the same commit, including the original advance send time. Recovery verifies the
+    successor with Baton before resuming the kept phase; it does not send the advance again.
+    An authenticated heartbeat advertises `operation_receipts` per claim. Advances and
+    condition reports may include an `operation_id` UUID. The holder can look up that
+    exact request until the claim ends. Conflicting reuse is refused. A recovered arrival
+    verifies the station and reuses the saved close before completing the hand-off.
+    A channel `interact` may supply a stable `question_id` UUID across retries. The runner
+    maps it to a private report UUID per run and saves the answer before acknowledging it.
+    An unresolved boundary is parked, not replayed; later omission, release or lease loss
+    still settles a parked claim without dispatch.
+    This seam does not provide live replacement or change legacy executors' reattach contract.
   - **Loading.** The runner uses the claim answer's `course_id`, but reads its graph, scripts
     and instructions from a fixed commit, with home instructions and run overrides from the
     fixed home commit. Pinned mode refuses historical generated local launchers that would read
@@ -755,7 +809,7 @@ and [replacing a CLI runner during a leg](../proposals/runner-upgrades.md).
     | Variable | Value |
     |---|---|
     | `BATON_PARENT` | the CLI runner's runner id |
-    | `BATON_STATE` | path of the runner's local state file, which contains the runner secret |
+    | `BATON_STATE` | path of the runner's filtered JSON hook view |
     | `BATON_SOCKET` | the address of the leg's channel (R-BTN-106) |
     | `BATON_RUN_ID` | the run's `run_id` (R-BTN-63) |
     | `BATON_SESSION_ID` | the run's session id (R-BTN-123) |
@@ -763,9 +817,10 @@ and [replacing a CLI runner during a leg](../proposals/runner-upgrades.md).
     | `BATON_VERBOSE` | `1` when the runner is verbose |
     | `BATON_DEFAULT_BRANCH` | the claim's default branch, when supplied |
 
-    A leg is expected to treat the state file as read-only, but mode `0600` does not isolate
-    it from a leg running as the same user with access to that path. Output masking does not
-    limit file access.
+    A leg treats the hook view as read-only. For a named CLI installation the view is an
+    atomically published allowlist of runner and claim identifiers and lease fields, not private
+    state. Readers still apply R-BTN-26. Mode `0600` does not isolate the private store from a
+    same-user leg with filesystem access; output masking does not limit file access.
 
     This is the environment the runner hands its executor (R-BTN-107). Under `builtin` it reaches
     the leg with the routing described in R-BTN-107. An executor that keeps §12.8's duty passes the leg none of the runner's

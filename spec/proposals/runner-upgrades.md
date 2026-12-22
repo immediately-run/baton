@@ -3,7 +3,7 @@ title: "Proposal: replace a CLI runner while its legs keep running"
 description: "A private SQLite store, a fenced transfer of supervision and recovery of the original executor calls."
 ---
 
-**Status:** proposed — [B-650](../../tickets/B-650.mdx), [B-651](../../tickets/B-651.mdx), [B-652](../../tickets/B-652.mdx), [B-653](../../tickets/B-653.mdx)
+**Status:** proposed — [B-651](../../tickets/B-651.mdx), [B-652](../../tickets/B-652.mdx), [B-653](../../tickets/B-653.mdx)
 
 The Fieldhouse E2B adapter and its integration drill belong to FLDH-144.
 
@@ -19,23 +19,13 @@ claims. A database row grants no authority.
 
 ## Local state (§8.1, R-BTN-3, R-BTN-14)
 
-The host gives each runner installation a stable, path-safe local name. Its private directory
-is `$XDG_STATE_HOME/baton/runners/<name>/` (default `~/.local/state/baton/runners/<name>/`).
-Two installations sharing a key have separate stores. Bind the store to the Baton origin,
-credential identity, hostname and home checkout. Refuse mismatches and concurrent writers
-before contacting Baton. Keep the current session name, runner id, secret reference and
-incarnation across replacement. A deliberate new session requires settlement of the old one.
+Named CLI installations and legacy import are built in [§8.3](../BATON_SPEC/08-runners.md#sec-8-3).
+The remaining journal and independent guard work builds on that store. Owner-only modes do
+not isolate it from a same-user leg; live replacement requires isolation of the store, guard
+and control socket.
 
-One sidecar writes `state.sqlite` under an exclusive OS lock. Use SQLite WAL on local storage,
-`synchronous=FULL`, foreign keys and versioned, transactional migrations. Require owner-only
-directories (0700) and files (0600), including the WAL, shared memory and backups. Reject
-links and unsafe ownership. Hold machine credentials outside SQLite. Keep session secrets
-in a protected host store; a missing reference blocks recovery. For migrated CLI runners
-amend R-BTN-144: `BATON_STATE` names an atomically replaced, filtered JSON view. Exclude
-credentials, private handles, request bodies and verified ticket text. A stale projection
-cannot override the guard. Owner-only modes provide no isolation from a same-user leg;
-require isolation of the store, guard and control socket for live replacement. Mask
-diagnostics under R-BTN-144.
+See [§8.3](../BATON_SPEC/08-runners.md#sec-8-3) for the claim-intent and completion-receipt
+recovery slice. Replay and continuation across other operation boundaries remain proposed.
 
 | Durable record | Fields needed after a crash |
 |---|---|
@@ -134,22 +124,10 @@ state under a new generation. Restoring a pre-transfer database over newer ackno
 could repeat an external action. If neither binary can recover, keep dispatch disabled,
 fence at the original bounds and report the installation and recovery phase.
 
-For the first upgrade, import one explicitly selected private JSON session under exclusive
-ownership of the legacy checkout and new store. Verify identity, schema, permissions and
-referenced artifacts. Stage secrets under stable private references. Commit an import
-marker with the records; a restart completes the cutover once. Preserve existing spool,
-fence, `--runner-state` and cleanup readers through a documented migration. Retire the
-legacy writer before activation. The old path must no longer appear as another live
-session during stale-session scans. Move privileged readers to the private store or a
-local authenticated query; publish the filtered view only for unprivileged readers.
-Refuse to start a legacy writer on a migrated installation. A legacy executor with live, non-transferable calls needs
-one initial drain. Subsequent compatible replacements require none.
-
 ## Acceptance scenarios for the implementing PRs
 
 | Case | Observable result |
 |---|---|
-| Migrate twice; interrupt each migration step | One session, no lost end or reset spool cursor; another installation using the same key is untouched. |
 | Replace during two active calls, a kept wait and a saved end | Same claims and run ids, one launch each, unchanged deadlines, one accepted end each; only subsequent claims see the new pins. |
 | Finish during the gap; lose a reply after accepting a result | Recover the exact output once; no repeated tool call, push, question, pass or advance. |
 | Lose contact across the fence; revoke a grant; omit a claim | No further authorized work on the affected claim; stop and settle it under the applicable rule. |

@@ -1,4 +1,5 @@
-import { requestCredential, prepareSignature } from './sign.mjs';
+import { API_KEY, requestCredential, prepareSignature } from './sign.mjs';
+import { DEFAULT_URL } from './config.mjs';
 import { confirmSigning } from './confirmSigning.mjs';
 import { checkBearerTransport } from './transport.mjs';
 import { clientVersion } from './version.mjs';
@@ -10,7 +11,28 @@ const redirectAnswered = (target, status, to) => new Error(
   `a redirect answered ${target}${status ? ` (HTTP ${status}${to ? ` to ${to}` : ''})` : ''} — not followed; the request never reached Baton (an Access login in front of it?)`,
 );
 
-/** Send a planned request, signed with `keyFile` — or, when it holds an API key (R-BTN-159),
+// Only an explicit CLI option selects the proxy. No key filename or file contents can select it.
+export const PROXY_BEARER = Symbol('proxy-bearer');
+/** @typedef {string | typeof PROXY_BEARER} RequestIdentity */
+
+/** S-BTN-126: the proxy substitutes the API key on the way to the configured HTTPS origin.
+ *  Check the final URL, including any override from --url, a home or the planned path.
+ *  @param {URL} destination
+ *  @returns {{bearer: string, key?: never}} */
+function proxyCredential(destination) {
+  const origin = new URL(process.env.BATON_URL ?? DEFAULT_URL);
+  if (destination.protocol !== 'https:' || destination.port || destination.username || destination.password ||
+      destination.origin !== origin.origin) {
+    throw new Error('--proxy-bearer requires the configured Baton HTTPS origin on port 443 (BATON_URL or the default)');
+  }
+  const value = process.env.BATON_OWNER_KEY;
+  if (!value || !/^[!-~]+$/.test(value) || API_KEY.test(value)) {
+    throw new Error('--proxy-bearer requires a BATON_OWNER_KEY HTTP secret placeholder; keep the actual API key in the proxy');
+  }
+  return { bearer: value };
+}
+
+/** Send a planned request, signed with a key file — or, when it holds an API key (R-BTN-159),
  *  with that key as a bearer. Returns `{status, json, text, headers}`: `json` is null when the body is
  *  not JSON, `text` the body as it arrived, for the caller to show. A redirect is refused,
  *  never followed (B-80): a 3xx is an error naming what answered — a login page in front of
@@ -23,17 +45,18 @@ let saidClientVersions = false;
 /** @typedef {(url: string, init: RequestInit) => Promise<Response>} BatonFetch */
 /** @param {string} url
  * @param {{path: string, method: string, body?: unknown, headers?: Record<string, string>, runnerSecret?: string}} p
- * @param {string} keyFile
+ * @param {RequestIdentity} identity
  * @param {BatonFetch} [fetchImpl]
  * @returns {Promise<{status: number, json: unknown, text: string, headers: Headers}>}
  */
-export async function send(url, p, keyFile, fetchImpl = fetch, client = clientVersion()) {
+export async function send(url, p, identity, fetchImpl = fetch, client = clientVersion()) {
   const token = new Headers(p.headers).has('Authorization');
   const destination = new URL(p.path, url);
   const target = destination.href;
   // A GET carries no body; its digest is of the empty one.
   const body = p.method === 'GET' ? undefined : JSON.stringify(p.body ?? {});
-  const cred = token ? null : requestCredential(keyFile);
+  if (identity === PROXY_BEARER && token) throw new Error('--proxy-bearer conflicts with an explicit Authorization header');
+  const cred = token ? null : identity === PROXY_BEARER ? proxyCredential(destination) : requestCredential(identity);
   let auth = cred?.bearer !== undefined ? { Authorization: `Bearer ${cred.bearer}` } : {};
   if (cred?.key) {
     const request = prepareSignature({ method: p.method, url: target, body, key: cred.key });
