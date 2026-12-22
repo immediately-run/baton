@@ -129,6 +129,9 @@ describe('S-BTN-456 hard leg concurrency', () => {
       rule_code: 'leg-full', flow: { leg: 'repair', slots_held: 1 },
     });
     expect((await advance('vm-a', a.secret, id, { leg: 'fix' })).status).toBe(200);
+    git.registry = [course(5, 3, { course: { ...file, legs: { ...others, amend: { ...fix, renamed_from: 'repair', max_concurrency: 1 } } } })];
+    expect((await git.post()).status).toBe(200);
+    expect(await rows('SELECT slot_leg FROM claims WHERE id = ?', id)).toEqual([{ slot_leg: 'amend' }]);
     expect(await recommended(b.id)).toEqual([]);
   });
 
@@ -199,6 +202,25 @@ describe('S-BTN-456 actual closed waits', () => {
     git.add('X', {}, reviewed).add('Y', {}, fixed).add('E', {}, exit);
     expect((await git.postWithHistory(['X', 'Y', 'E'])).status).toBe(200);
     expect((await diagnosis()).groups).toEqual([]);
+  });
+
+  it('only waives pauses inside the closed group, and leaves hard slots in force', async () => {
+    const git = board({ reviewed: high, fixed: high, adjudicated: high }, {
+      fix: { ...file.legs.fix, to: ['fixed', 'adjudicated'] },
+      review: { ...file.legs.review, max_concurrency: 1 },
+    });
+    const drain = placed('adjudicated', [['implement', 'pr-open'], ['review', 'reviewed'], ['adjudicate', 'adjudicated']], [['merge', 'ready']]);
+    git.add('Z', {}, open).add('D', {}, drain);
+    expect((await git.postWithHistory(['Z', 'D'])).status).toBe(200);
+    const a = await register('vm-a');
+    const b = await register('vm-b');
+    expect((await claimItem('vm-a', a.secret, { ticket_id: 'docs:Z' })).status).toBe(200);
+    git.add('X', {}, reviewed).add('Y', {}, fixed);
+    expect((await git.postWithHistory(['X', 'Y'])).status).toBe(200);
+    expect((await diagnosis()).groups).toMatchObject([{ tickets: ['docs:X', 'docs:Y'], recovery: 'docs:Y' }]);
+    expect((await claimItem('vm-b', b.secret, { ticket_id: 'docs:Y' })).json.rule_code).toBe('leg-full');
+    expect((await claimItem('vm-b', b.secret, { ticket_id: 'docs:X' })).json.rule_code).toBe('station-pressure');
+    expect(await recommended(b.id)).toEqual(['docs:D']);
   });
 
   it('reports the pending prerequisite caught behind its own dependent without admitting it', async () => {

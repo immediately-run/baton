@@ -484,12 +484,19 @@ Designs for this section that are not built are on the proposal page
     watermark left. Report closed cyclic components of the remainder separately from their
     upstream waiters. Within each, the oldest admitted member waiting only on pressure
     (station change time, then id) may claim across that pause. Reassess after each move.
-    All other gates still apply. Without such a member the owner must resolve the wait.
+    All other gates still apply. Without such a member, check for a separate pause
+    still draining. If none can drain, resolve a prerequisite or raise the relevant
+    thresholds to release the wait. Raising only high leaves a previous pause in place
+    between watermarks: set low at or above the current occupancy to resume immediately.
     `course.show` exposes `entries`, `deadlocks`, `detection_incomplete`, station `occupancy`,
     watermarks and `paused`, and leg `slots_held` and `max_concurrency`. The alarm opens
     `baton.deadlock` while a group persists or the check is incomplete (over 5,000 live
     positions or 20,000 wait edges). An incomplete check grants no exception.
     This snapshot cannot guarantee eventual progress.
+  - **Example configuration.** A station with `{"high_watermark": 8, "low_watermark": 5}`
+    stops new producers at eight admitted tickets and resumes at five. Giving a leg
+    leaving that station `{"max_concurrency": 2}` lets two claims drain it at once.
+    Both claims still count there until their arrivals commit.
   - Every leg's depth, bound and the intake state are in the fleet view (R-BTN-99), the
     dashboard's **Courses** view (§11) and the arena's stats (§5.7).
   - **Queue health.** A ready, unclaimed leg with a recorded queue age of at least 15 minutes

@@ -2299,6 +2299,9 @@ export class Claims {
       return this.finishAdvance(c, g, station, next, b);
     }
     if (b.leg == null) return this.finishAdvance(c, g, station, null, b);
+    // The slot belongs to the claim's original course. A repost into another
+    // course cannot authorize a start against a different pool.
+    if (item.course !== c.course_id) throw offGraph('the ticket changed course during its claim');
     const leg = resolveLeg(g, b.leg);
     if (!leg) throw offGraph(`${b.leg} is not a leg of the course file`);
     const run = this.runningLeg(claimId);
@@ -4177,6 +4180,13 @@ export class Claims {
   renameActive(repo: string, course: string) {
     const g = this.stations.graph(repo, course);
     if (!g || (!g.legRenames.size && !g.stationRenames.size)) return;
+    // Keep the current slot name even if a later file drops this alias.
+    // The lease can still be awaiting first advance or a fence acknowledgement.
+    for (const [old, leg] of g.legRenames) {
+      this.exec(`UPDATE claims SET slot_leg = ? WHERE course_id = ? AND slot_leg = ?
+        AND (status = 'active' OR fence_pending = 1) AND substr(ticket_id, 1, instr(ticket_id, ':') - 1) = ?`,
+      leg, course, old, repo);
+    }
     for (const c of this.rows<{ id: number; station: string; leg: string | null }>(
       `SELECT id, station, leg FROM claims WHERE status = 'active' AND course_id = ? AND substr(ticket_id, 1, length(?) + 1) = ? || ':'`, course, repo, repo)) {
       const station = g.stationRenames.get(c.station) ?? c.station;
