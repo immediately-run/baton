@@ -1,31 +1,35 @@
 ---
 title: "Draft amendment: station capacity, course admission and leg concurrency"
-description: "Producers reserve downstream space before starting. A full station stops incoming work and course admission while allowing departures. Leg concurrency is enforced separately."
+description: "Hard station limits propagate back pressure upstream. Intake closes only when that pressure reaches ingress. Leg concurrency is enforced separately."
 ---
 
 **Status:** Draft for review, unbuilt; tickets: none yet.
 
-## What happens at capacity
+## When should intake close?
 
-Closing course intake alone leaves every admitted producer free to add to the same
-queue. Instead, enforce capacity at **every leg that can feed the station**, before
-work begins. When a producer must wait, its ticket continues to occupy its current
-station. That station can fill in turn, propagating back pressure upstream.
+**Close intake when back pressure reaches ingress.** Each station enforces its own
+limit. A producer that cannot reserve its next station leaves its ticket in place.
+As more tickets arrive, that upstream station can fill and stop its own producers.
+The path constraining admission emerges from these waits. Baton need not predict a
+critical path, search for a clear route to an end, or stop every course with a full
+station.
 
-Suppose station B has eight places. Two already admitted tickets at A compete to move
-to B. All other stations have room.
+Consider `start → A → B → C → end`. The first leg enters A. Each intermediate
+station has two places. The start station has room throughout. Counts include
+incoming reservations.
 
-| Event | Tickets at B | Incoming reservations | Used at B | Course intake |
+| Event | A | B | C | Intake |
 |---|---:|---:|---:|---|
-| Initially | 7 | 0 | 7/8 | Open |
-| The first producer reserves the last place | 7 | 1 | 8/8 | Closed |
-| The second producer waits at A without a claim | 7 | 1 | 8/8 | Closed |
-| The first ticket arrives at B | 8 | 0 | 8/8 | Closed |
-| A ticket leaves B successfully | 7 | 0 | 7/8 | Open |
+| C fills. B can no longer feed C. | 0/2 | 1/2 | 2/2 | Open |
+| A ticket passes through A and fills B. A can no longer feed B. | 0/2 | 2/2 | 2/2 | Open |
+| The next ticket enters A and waits. | 1/2 | 2/2 | 2/2 | Open |
+| The next first leg reserves A's last place. | 2/2 | 2/2 | 2/2 | Closed |
+| A ticket leaves C. B can now feed C. | 2/2 | 2/2 | 1/2 | Closed |
+| A ticket moves from B to C. A can now feed B. | 2/2 | 1/2 | 2/2 | Closed |
+| A ticket moves from A to B. The first leg can enter A again. | 1/2 | 2/2 | 2/2 | Open |
 
-Arrival consumes the reservation. There is no race for space after the producer has
-done its work. A leg leaving B can still run when B is full, subject to space at its
-own destinations and its independent concurrency limit.
+The first and last rows both permit admission while C is full. Freeing C alone
+does not reopen intake. Room must propagate back to the entrance.
 
 ## Proposed course file amendment
 
@@ -110,26 +114,43 @@ Reserving every possible destination is conservative: a full alternative can del
 leg even if the run would ultimately have gone elsewhere. A runner's predicted outcome
 cannot justify granting the last place to two producers.
 
-**Course gate.** With any station capacity configured, intake is `closed` exactly while
-one or more such stations have `used >= capacity`. It reopens as soon as every
-limited station is below its limit. Test intake before allocating the first claim's
-places. Taking the last place closes intake for the next admission. Closure itself
-never interrupts a claim or refuses a reserved arrival. Internal moves remain
-subject to the station and leg gates.
+### Ingress is the first application of the station gate
 
-While closed, omit pending tickets from recommendations, automatic claims and launch
-candidates. Refuse an explicit first claim with `not-eligible`, rule `course-full`,
-class `capacity`, and the limiting stations with their counts. Apply this to named,
-join and session claims, and to own and inherited expedite. Urgency orders eligible
-work. It cannot confer admission. No override or `advice-overridden` path applies.
-An otherwise eligible admitted ticket later in the ordering must remain discoverable,
-even at a result limit of one.
+For a fresh ticket, apply the same allocation test to its selected first leg.
+The required places are one at `start` and one at each distinct immediate
+destination of that leg, subject to the reuse and unlimited rules above. The
+ticket can enter if every required place is available. **No other station is
+consulted.** A downstream station several legs away can affect admission only by
+causing work to accumulate at these stations. An unlimited buffer in between can
+absorb work indefinitely; configure finite limits along any path intended to
+propagate pressure all the way to ingress.
+
+For the [default selector](../BATON_SPEC/05-courses.md#sec-5-3), evaluate `start_leg`.
+When different tickets have different selected first legs, evaluate each separately.
+Space on one leg cannot authorize another leg or change a ticket's selection.
+Two separately selected entry legs can have different admission results; a single
+leg with multiple possible outcomes still needs room for each outcome.
+
+**Course summary.** Report `intake: closed` only when every entry leg selected for
+pending first admissions lacks station space. With no such selections, report the
+capacity of `start_leg`. Otherwise any open entry keeps intake `open`. Show each
+entry's result and the exact places it lacks. The summary describes the current
+workload; it never vetoes a new selection. Evaluate each actual request against its
+own entry leg in the committing transaction. A busy leg, unavailable runner or
+unmet prerequisite can delay execution independently of station pressure.
+
+Omit a ticket lacking entry space from recommendations, automatic claims and launch
+candidates. A direct claim receives the same `station-full` refusal as any producer.
+Apply the test to named, join and session claims and to own and inherited expedite.
+No priority or `advice-overridden` path bypasses it. Keep scanning for another
+eligible ticket, including one using a different entry or draining a full station,
+even at a result limit of one. Recheck on release of space; no manual reset is needed.
 
 **Work outside a claim.** Two other events can establish admission:
 
 - Before opening any [person leg](../BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4),
-  reserve space for its possible outcomes, including expiry. On first admission check
-  intake and acquire the source place too. If space is unavailable, retain the pending
+  reserve space for its possible outcomes, including expiry. On first admission
+  acquire the source place too. If space is unavailable, retain the pending
   selection without issuing a question or starting its clock. Recheck when space opens.
   An answer or expiry consumes its reservation; cancellation releases reservations.
   If a finishing leg requests this question, commit its arrival independently.
@@ -141,11 +162,11 @@ even at a result limit of one.
   until space returns. The bound covers Baton-authorized work. Merely posting evidence
   or requesting reconciliation never grants admission.
 
-**Progress risk.** Suppose a station at `1/1` holds A and A needs a new ticket B in
-the same course. B cannot start and A cannot leave. Show this in **Needs you** with
+**Progress risk.** Suppose a station at `1/1` holds A and A needs a new ticket B
+whose first leg requires a place there. B cannot start and A cannot leave. Show this in **Needs you** with
 the station, A, B and the dependency path, using the existing bounded
 [wait traversal](../BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6) and its
-truncation indicator. Clear the notice when the wait or closure ends. The notice itself
+truncation indicator. Clear the notice when this wait ends. The notice itself
 never holds a ticket or affects occupancy. An owner can correct the dependency, drain
 other work where possible, or raise the limit in the course file. Even inherited expedite
 cannot bypass closure.
@@ -169,7 +190,7 @@ the ready list and in `baton leg why`.
 
 | Transition | Required result |
 |---|---|
-| Claim | Check intake, station places, the leg slot and all existing gates in one transaction. Commit the claim, admission and reservations together or none of them. A replay of a successful request returns its original claim. |
+| Claim | Check the required station places, leg slot and all existing gates in one transaction. Commit the claim, admission and reservations together or none of them. A replay of a successful request returns its original claim. |
 | Start the reserved leg | Use the claim's existing slot once. Recheck all applicable gates, excluding the claim's own reservation from competing usage. |
 | Finish only | Record the arrival and free the slot together. A claim waiting between legs holds no leg slot. |
 | Start a subsequent leg | Acquire its slot before issuing the run id. A refusal leaves the accepted arrival intact. Suspend and hand off at that station under [§9.3](../BATON_SPEC/09-claims.md#sec-9-3). |
@@ -217,8 +238,8 @@ alone cannot stop a disconnected old binary.
 ## Consistency, compatibility and display
 
 - **One decision per transaction.** Use Baton's authoritative positions and slot holders.
-  Update counts on every change to membership, admission, position, claim, fence or
-  configuration. Test gates inside the write transaction, including all earlier changes
+  Update counts and entry summaries on every change to membership, selection, admission,
+  position, claim, fence or configuration. Test gates inside the write transaction, including all earlier changes
   within it. Offers reserve nothing. Log `course-closed` and `course-opened` once per actual transition
   from the transaction's initial to final state. A restart must recover the same decisions.
 - **Changing limits.** Apply [§5.7 renames](../BATON_SPEC/05-courses.md#sec-5-7) to counts and
@@ -236,8 +257,9 @@ alone cannot stop a disconnected old binary.
   diff. Never infer station capacities or concurrency from `max_queue`. The new leg gate
   applies independently in either case.
 - **Reads.** Extend [§14](../BATON_SPEC/14-api.md#sec-14) course detail and summary, fleet,
-  stats and eligibility explanations with the intake mode (`station` or `legacy`), all
-  limiting stations, station `occupancy`, `reserved`, `used` and `capacity`, and leg `slots_held` and
+  stats and eligibility explanations with the intake mode (`station` or `legacy`),
+  entry legs and their direct capacity blockers, station `occupancy`, `reserved`, `used`
+  and `capacity`, and leg `slots_held` and
   `max_concurrency`. Return `null` for omitted limits. Keep `resting`, `claimed`, queue
   depths and `state.at` intact. Expose pending starts separately. Queue notices must use
   the actual intake state. Respect existing visibility limits on holder and ticket details.
@@ -245,18 +267,20 @@ alone cannot stop a disconnected old binary.
   outgoing queue estimate with the station's `used / capacity`. Show `8/8`, an accessible label
   and the legend: quiet below 80%, amber from 80% to below 100%, red at or above 100%.
   Explain the split, e.g. “7 at station, 1 incoming”. Show external overflow such as `9/8`;
-  leave unlimited stations neutral. Show leg usage on
-  the leg, distinct from its blocked state. Name every full station on the course detail
-  and the reason for paused starts on [B-660](../../tickets/B-660.mdx)'s card.
+  leave unlimited stations neutral. Show leg usage on the leg, distinct from its
+  blocked state. Highlight all saturated stations on the map. Show which producers
+  are waiting for each so a person can trace pressure upstream. On
+  [B-660](../../tickets/B-660.mdx)'s card, explain a closure using only the stations
+  blocking ingress. A red station and open course intake can coexist.
 
 ## Verification before adoption
 
 Exercise the following cases on both hosts. Compare indexed matching with the shared
 eligibility function and stored counts with an independent count from the underlying records.
 
-1. Replay the opening example, including a second full station. Draining only one keeps
-   intake closed. A stale first offer made before closure fails at commit. A successful claim
-   replayed after closure returns the original claim.
+1. Replay every row of the opening example. Confirm both closure and reopening at
+   ingress while downstream stations stay saturated. A stale first offer made before
+   closure fails at commit. A successful claim replayed after closure returns the original claim.
 2. Fill the start backlog, then release the first admitted ticket before its first run.
    At a start capacity of one, the same ticket may retry; a fresh expedited ticket may not.
    Repeat with a loop, a held ticket, a person wait, a repost and a restart.
@@ -270,7 +294,7 @@ eligibility function and stored counts with an independent count from the underl
    invalid changes without partial updates, and compare reads across pagination and restart.
 6. Preserve the legacy cases in [S-BTN-45](../scenarios/S-BTN-45.md) and
    [S-BTN-408](../scenarios/S-BTN-408.md). In station mode, a queue warning can coexist
-   with open intake, and a full station can close intake with no queue warning.
+   with open intake, and ingress can close with no queue warning.
 7. With intake closed, apply a legitimate external arrival, reject admission based on
    evidence alone, and defer a new person question. Reopen with one waiting place at
    `start`: only one first question opens before the next gate check sees closure.
@@ -291,10 +315,15 @@ eligibility function and stored counts with an independent count from the underl
     assert after every Baton-controlled transition that station usage and leg assignments
     stay within bounds. Include a closed wait cycle, an available exit, and a cycle
     mixing a dependency with a capacity wait. Test external overflow separately.
+12. Select different entry legs for two pending tickets. Fill one entry's destination:
+    the other ticket can still enter. Fill both and observe closure. Select a third
+    entry with room and admit it despite the previous summary. With no pending selections,
+    test the default entry. Verify that a full unrelated branch, a full leg slot and
+    a downstream bottleneck beyond an unlimited buffer cannot by themselves close intake.
 
 On adoption, amend the owning rules above, [§1](../BATON_SPEC/01-what-baton-is.md#sec-1)
 (R-BTN-45 and R-BTN-50), the data model, refusal table, decisions, vocabulary and
-verification gates together. Record the new course-wide gate in the product and
-architecture guidance: it restricts a first claim even when the ticket lock is free.
+verification gates together. Record how local capacity gates determine admission in
+the product and architecture guidance.
 Allocate scenario ids at implementation.
 No running course changes as a result of this draft.
