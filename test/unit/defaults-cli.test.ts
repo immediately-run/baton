@@ -1928,7 +1928,7 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       writeFileSync(join(checkout, '.baton', 'baton.json'), JSON.stringify({ agent_command: `node ${JSON.stringify(agent)}` }));
       const courseDir = join(checkout, '.baton', 'courses', 'create-pr');
       mkdirSync(courseDir, { recursive: true });
-      const homeGraph = JSON.stringify(CREATE_PR_COURSE);
+      const homeGraph = readFileSync(join(ROOT, '.baton/courses/create-pr/course.json'), 'utf8');
       const legacyGraph = JSON.parse(homeGraph);
       delete legacyGraph.legs.implement.needs_person;
       delete legacyGraph.legs.implement.inputs;

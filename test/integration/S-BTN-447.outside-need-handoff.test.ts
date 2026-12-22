@@ -1,12 +1,13 @@
 import { expect, it } from 'vitest';
-import { CREATE_PR_COURSE as graph } from '../../src/defaults/course-pr';
-import { builtIn } from '../../src/defaults/courses';
+import homeCourse from '../../.baton/courses/create-pr/course.json';
+import { splitCourseFile } from '../../src/defaults/repo-source';
 import { ticketsMarkdown } from '../../src/defaults/tickets-markdown';
 import { validateCourse } from '../../src/core/course';
 import { advance, claimItem, course, cutover, endClaim, Git, INFERS, placed, recommended, register, rows, withCore } from '../helpers';
 
 it.each(['declared', 'refuse'])('S-BTN-447: an unattended implement hands off a proposed need: %s', async (option) => {
-  const { version } = builtIn('create-pr')!;
+  const { graph } = splitCourseFile(homeCourse);
+  const { version } = homeCourse;
   expect(validateCourse(graph)).toEqual([]);
   const ticket = 'docs:P';
   const entry = 'person:Sign the form';

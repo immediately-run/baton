@@ -1,0 +1,9 @@
+---
+title: B-425 review round 4
+description: Restoring coverage of the local outside-need route and correcting the rollout docs.
+---
+
+[Forge review](https://github.com/immediately-run/baton/pull/927#pullrequestreview-6463492047) of `521f2213df53f66ed4142c1f87ff9ce973e5e9ee`. Verdict: changes requested. Both findings carried over from round 3.
+
+- [Home graph coverage](https://github.com/immediately-run/baton/pull/927#discussion_r5019966748): S-BTN-447 now uses the committed home graph for both owner outcomes and for the stub's compatible and mixed-pin cases. The stub test still covers the standard graph separately.
+- [Rollout docs](https://github.com/immediately-run/baton/pull/927#discussion_r5019966767): the local graph installs the route and return input; the owner-landed refresh enables the stub.
