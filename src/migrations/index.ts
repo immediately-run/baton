@@ -1,5 +1,7 @@
 import { DROP_PROTECTION_MIGRATION } from '../core/deprecated';
+import { SERVICE_ARRIVAL_MIGRATION } from '../core/attestations';
 import retireRunnerDistrustSql from './0208_retire_runner_distrust.sql';
+import serviceFactArrivals from './0215_service_fact_arrivals.sql';
 import roster from './0212_roster.sql';
 import { CLEAR_HELD_POSITIONS_MIGRATION } from '../core/heldPosition';
 import clearHeldPositions from './0219_clear_held_positions.sql';
@@ -427,5 +429,6 @@ export const MIGRATIONS: Migration[] = [
   } },
   { id: ROSTER_MIGRATION, sql: roster },
   { id: 213, sql: runnerReceipts },
+  { id: SERVICE_ARRIVAL_MIGRATION, sql: serviceFactArrivals },
   { id: CLEAR_HELD_POSITIONS_MIGRATION, sql: clearHeldPositions },
 ];

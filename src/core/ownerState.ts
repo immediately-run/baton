@@ -13,6 +13,7 @@ import { RUNNER_CUTOVER_MIGRATION } from './runnerKeyPolicy';
 import { BatonError } from './http';
 import { canonicalJson, checkFloorGuarantees, checkFloorName, isRetiredFloorGuarantee, retireRunnerDistrust, PRESETS, projectPolicyKnobs, sha256HexSync, validatePolicyDocument, type Policies } from './policy';
 import { DROP_PROTECTION_MIGRATION } from './deprecated';
+import { SERVICE_ARRIVAL_MIGRATION } from './attestations';
 import { parseSshKey } from './auth';
 import { checkInstanceSettings } from './instanceSettings';
 import { eventHead, logEvent } from './db';
@@ -498,14 +499,16 @@ export class OwnerState {
     // applied before it, which need not be 0207 — has its retired grants and floors ignored.
     const before = this.rows<{ n: number | null }>('SELECT MAX(id) AS n FROM _baton_migrations WHERE id < ?', DROP_PROTECTION_MIGRATION)[0].n;
     const legacy = mine >= DROP_PROTECTION_MIGRATION && before != null && b.schema_version === before;
-    // Active-claim receipts do not travel, and the held-position repair changes no
-    // exported columns. Keep both versions' import contracts explicit.
-    const receipts = 213;
+    // Receipts and the transient arrival queue do not travel. The held-position
+    // repair changes no exported columns. Do not opt future schemas in implicitly.
     const heldRepair = mine === CLEAR_HELD_POSITIONS_MIGRATION;
-    const beforeCutover = (mine === RUNNER_CUTOVER_MIGRATION || mine === ROSTER_MIGRATION || mine === receipts || heldRepair)
+    const arrivalQueue = mine === SERVICE_ARRIVAL_MIGRATION;
+    const rosterCompatible = mine === 213 || arrivalQueue || heldRepair;
+    const beforeCutover = (mine === RUNNER_CUTOVER_MIGRATION || mine === ROSTER_MIGRATION || rosterCompatible)
       && b.schema_version === DROP_PROTECTION_MIGRATION;
-    const sameExportShape = ((mine === receipts || heldRepair) && b.schema_version === ROSTER_MIGRATION)
-      || (heldRepair && b.schema_version === receipts);
+    const sameExportShape = (rosterCompatible && b.schema_version === ROSTER_MIGRATION)
+      || ((arrivalQueue || heldRepair) && b.schema_version === 213)
+      || (heldRepair && b.schema_version === SERVICE_ARRIVAL_MIGRATION);
     if (b.schema_version !== mine && !legacy && !beforeCutover && !sameExportShape) {
       throw new BatonError('invalid-params', `the export's schema_version ${b.schema_version} is not this Baton's ${mine}`);
     }
