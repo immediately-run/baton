@@ -223,6 +223,8 @@ export default defineConfig({
         test: {
           name: 'cloudflare',
           testTimeout,
+          // Worker startup and storage teardown share the same bounded budget as a test.
+          hookTimeout: testTimeout,
           globalSetup: ['./test/global-setup.ts'],
           setupFiles: ['./test/setup.ts'],
           include: includeGateFiles(['test/**/*.test.ts']),
