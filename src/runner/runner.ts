@@ -12,7 +12,8 @@ import { BatonApi, BatonRefusal, batonUnreachable } from './api';
 import { courseOf, dropCourse, freshSecret, homeScope, loadCourse, readHead, type CourseLoad } from './home';
 import { builtinExecutor, type Executor, type Handle } from './executor';
 import { isCapabilityWithdrawal, type CapabilityWithdrawal } from '../core/validate';
-import { StateFile, leaseLostFrom, type PersistedClaim } from './state';
+import { StateFile, leaseLostFrom, type DispatchBounds, type PersistedClaim, type RunnerState } from './state';
+import { allocatedHandle, recoverReports, recoverSettlement, type ExecutorReceiptReader } from './operationRecovery';
 import { awaitKeptStop, SessionLifecycle } from './lifecycle';
 import { ClaimRun, type ClaimOutcome, type Resume } from './claimRun';
 import { Sidecar, BEAT_MS } from './sidecar';
@@ -40,7 +41,7 @@ function checkoutIdentity(path: string): string {
 }
 
 export interface RunnerOptions {
-  bounds?: { legs?: string[]; maxLegs?: number; until?: number };
+  bounds?: DispatchBounds;
   /** R-BTN-202 (B-248): this home checkout's local work queue — the host user's orders and the
    *  legs run offline awaiting their report. Absent, the runner never runs offline. */
   queue?: LocalQueue;
@@ -88,7 +89,10 @@ export interface RunnerOptions {
   /** Return the reason to restart, or null. Called only with no claim or leg in flight. */
   restartReason?: () => string | null;
   stateFile: string;
+  installationState?: StateFile;
   beatEvery?: number;
+  /** Requested lease for this runner; never raises the local fence until Baton answers. */
+  leaseTimeoutSeconds?: number;
   now?: () => number;
   log?: (line: string) => void;
   /** One bounded `git fetch` when the snapshot sha is missing (R-BTN-34). */
@@ -98,6 +102,11 @@ export interface RunnerOptions {
   agentCommand?: string;
   /** R-BTN-107 (B-184): the executor the runner's host chose — `builtin` when absent. */
   executor?: Executor;
+  /** Host-only seam until the recoverable executor adapter is available. */
+  readExecutorReceipt?: ExecutorReceiptReader;
+  reconnect?: (p: PersistedClaim) => Promise<boolean>;
+  /** Approved historical course commits retained by the launcher for live slots. */
+  retainedCourses?: readonly string[];
   /** Verbose (the owner, 2026-10-23): timestamp every line, name the claim's id and nonce,
    * log the leg's local command, and drain the leg child's stderr into the log — where the
    * stub reports the agent_command it resolved. A slice of B-23's leg observability. */
@@ -151,6 +160,29 @@ export class Runner {
    * the claim loop ends the claim at the next leg boundary with its hand-off, the idle wait
    * returns, and work() ends without claiming again. */
   private draining = false;
+  private upgrading = false;
+  /** A supervised controller boots behind an admission gate. Historic claims
+   * must be accounted for before the supervisor may admit a fresh claim. */
+  async recoverForUpgrade() {
+    this.upgrading = true;
+    await this.tick();
+    if (!this.sidecar.hasClaimView || this.sidecar.leaseLost || this.draining || this.stopped ||
+      this.state.failed || this.state.get().claiming) throw new Error('recovery heartbeat refused');
+    await this.sidecar.settleDeclaration();
+    if (!this.sidecar.declarationSettled || this.sidecar.leaseLost || this.draining || this.stopped)
+      throw new Error('recovery declaration refused');
+    await this.settlePersisted(false);
+    if (this.persisted.length || this.parked.size || this.sidecar.leaseLost || this.draining || this.stopped ||
+      this.sidecar.declaredConcurrency === null || !this.sidecar.coursesSettled) throw new Error('recovery incomplete');
+  }
+  admitAfterUpgrade(): void { this.upgrading = false; }
+  pauseForUpgrade(): boolean {
+    if (this.upgrading || this.draining || this.stopped || this.claimsOut || this.offlineSlot ||
+      [...this.slots].some((s) => s.lost || s.pendingAbort) ||
+      this.parked.size || this.persisted.length || this.state.failed || this.sidecar.leaseLost) return false;
+    this.upgrading = true;
+    return true;
+  }
   /** Bumps with every claim: an answer a beat started before the claim cannot fence it. */
   private epoch = 0;
   /** B-244: one line on entry and on a changed refusal, not one per beat. */
@@ -199,7 +231,7 @@ export class Runner {
     this.now = options.now ?? batonNow;
     this.executor = options.executor ?? builtinExecutor(this.now);
     this.placement = new Placement(this.executor, this.now, this.log);
-    this.state = new StateFile(options.stateFile);
+    this.state = options.installationState ?? new StateFile(options.stateFile);
     if (!this.state.get().secret) this.state.set({ secret: freshSecret() });
     this.o.api.setSecret(this.state.get().secret);
     this.locks = options.locks && Object.keys(options.locks).length ? new MachineLocks(options.locks, this.log) : null;
@@ -305,16 +337,17 @@ export class Runner {
   /** R-BTN-72 (B-188): the state file's claims — every held slot's, oldest first, with the leg's
    *  place for a reattach, and the earlier process's still undecided — and `claim`, the oldest,
    *  for the hooks and `BATON_STATE` readers that read one. */
-  private writeClaims(): void {
+  private writeClaims(patch?: Pick<RunnerState, 'claiming'>): void {
     const held: PersistedClaim[] = [
       ...this.persisted,
       ...[...this.slots].filter((x) => x.claimId != null && !x.ended).map((x) => ({
         id: x.claimId!, ticket_id: x.ticket, nonce: x.nonce,
         ...(x.requestId ? { request_id: x.requestId } : {}), checkout: x.checkout, ...x.place,
+        ...(x.claimAnswer ? { claim_answer: x.claimAnswer } : {}),
         ...(x.verifiedTicketText === undefined ? {} : { verified_ticket_text: x.verifiedTicketText }),
       })),
     ];
-    this.state.set({ claims: held, claim: held[0] ? { id: held[0].id, ticket_id: held[0].ticket_id, nonce: held[0].nonce } : null });
+    this.state.set({ ...patch, claims: held, claim: held[0] ? { id: held[0].id, ticket_id: held[0].ticket_id, nonce: held[0].nonce } : null });
   }
   /** Stop taking work, gracefully: the current leg completes, the claim ends at the next leg
    * boundary with its hand-off, and the runner exits cleanly (the owner, 2026-10-24: 'let the
@@ -377,7 +410,7 @@ export class Runner {
     this.ensureFatalHooks();
     this.logConcurrency();
     this.start();
-    while (!this.stopped && !this.draining && !this.pastRunDeadline()) {
+    while (!this.stopped && !this.draining && !this.pastRunDeadline() && !this.state.failed) {
       try {
         // R-BTN-72 (B-188): claims side by side, each on its own task — asked for while the
         // runner holds fewer than its bound.
@@ -405,6 +438,14 @@ export class Runner {
         if (batonUnreachable(e) && !this.draining && !this.stopped && await this.runOffline(msg(e))) continue;
         await this.idleWait();
       }
+    }
+    if (this.state.failed) {
+      this.stop();
+      await this.hardStop();
+      await Promise.allSettled([...this.tasks]);
+      await this.sidecar.waitForBeat();
+      await this.sidecar.waitForEndRetries();
+      throw new Error('runner state: stopped after a private storage failure');
     }
     // Draining (or stopped): every claim still running ends at its own boundary first.
     await Promise.allSettled([...this.tasks]);
@@ -455,7 +496,10 @@ export class Runner {
 
   /** B-188: the runner holds its bound — wait until a claim ends (or the runner stops). */
   private async roomWait(): Promise<void> {
-    while (!this.stopped && !this.draining && !this.pastRunDeadline() && !this.placement.paused && this.slots.size >= this.concurrency) await sleep(Math.min(50, this.o.beatEvery));
+    while (!this.stopped && !this.draining && !this.state.failed && !this.pastRunDeadline() && !this.placement.paused && this.slots.size >= this.concurrency) {
+      if (this.persisted.length) await this.settlePersisted(false);
+      await sleep(Math.min(50, this.o.beatEvery));
+    }
   }
 
   /** B-94: a runner's death always leaves a line. An unhandled rejection the loop did not catch
@@ -483,7 +527,7 @@ export class Runner {
   /** The idle wait: a beat long, unless an `unblocked` message ends it early. */
   private async idleWait(): Promise<void> {
     const until = this.now() + this.o.beatEvery;
-    while (!this.stopped && !this.draining && !this.pastRunDeadline() && !this.sidecar.takeUnblocked() && !this.roomMade && this.now() < Math.min(until, this.placement.nextProbe)) {
+    while (!this.stopped && !this.draining && !this.state.failed && !this.pastRunDeadline() && !this.sidecar.takeUnblocked() && !this.roomMade && this.now() < Math.min(until, this.placement.nextProbe)) {
       if (this.sidecar.hasConcurrencyRaise && !this.placement.paused && this.slots.size < this.sidecar.claimLimit
         && (this.executor.source === 'builtin' || [...this.slots].every((slot) => slot.ended || slot.placedLeg))) break;
       await sleep(Math.min(50, this.o.beatEvery));
@@ -505,6 +549,7 @@ export class Runner {
   /** One claim attempt (R-BTN-72): the claim Baton granted, in a fresh slot already held, or
    *  null when nothing was claimable — or when the runner holds its bound (B-188). */
   private async claimNext(once = false): Promise<{ claim: ClaimAnswer; slot: ClaimRun } | null> {
+    if (this.upgrading) return null;
     this.roomMade = false;
     // The runner must exist before it can claim (§5): one heartbeat registers it. Whether this
     // attempt is the registration (B-93) is read before this attempt's own beat: an attempt that
@@ -518,6 +563,7 @@ export class Runner {
     // logged: the first-beat noise again. `tick()` refuses to run beside a beat (it returns at
     // once while the timer's is out), so a beat in flight is waited for, never skipped.
     await this.sidecar.waitForBeat();
+    if (this.state.failed) throw new Error('runner state: writer is fenced after a storage failure');
     // The wait may have been the boot beat that registered this runner (review round 2, finding
     // 3): its answer names the runner in the state, so the id is read again here — never before
     // the wait, or every `start()` → `work()` start beat a second time for nothing — and by
@@ -527,16 +573,28 @@ export class Runner {
     // first ask of one Baton may hold no secret for, so it is a registration attempt too.
     let beating = false;
     if (runner == null || this.sidecar.declaredConcurrency === null) { await this.tick(); beating = !registered; }
+    const pending = this.state.get().claiming;
+    if (pending) {
+      // Observe a beat sent after the failed request, not the pre-claim view.
+      if (!await this.sidecar.refreshClaimView()) return null;
+      const observed = this.sidecar.claimForRequest(pending.request.request_id);
+      if (observed) {
+        if (pending.request.ticket_id && observed.ticket_id !== pending.request.ticket_id) this.log('baton: recovered claim ticket did not match the request; releasing without dispatch');
+        await this.sidecar.endQuietly(observed.id, { end_reason: 'released:lease-lost', next: null });
+      }
+      this.state.set({ claiming: null });
+    }
     // R-BTN-72 (B-188): the claims the state file named when this process started — reattached
     // within the lease when the executor can, else ended — before any claim of this process.
     await this.settlePersisted(once);
+    if (this.state.installed && this.persisted.length && !this.sidecar.hasClaimView) return null;
     // One claim at a time: a reattached claim is this attempt's run (`runOnce` awaits it).
     if (once && this.resumed.length) return null;
     // B-229: and what this host's earlier sessions still hold — each start is a new session with
     // a new state file, so the orphan above never sees them.
     await this.sidecar.endEarlierSessions();
     if (this.stopped || this.draining) return null;
-    if (this.slots.size === 0 && this.claimsOut === 0 && !this.offlineSlot) {
+    if (this.slots.size === 0 && this.persisted.length === 0 && this.claimsOut === 0 && !this.offlineSlot) {
       if (this.o.refreshHome?.()) await this.refreshCourses();
       // The home fetch may also move the CLI's upstream when they share a checkout.
       const reason = !this.sidecar.hasPendingEnds && this.o.restartReason?.();
@@ -587,9 +645,10 @@ export class Runner {
     }
     // Recheck at the dispatch boundary: the host can lower the value during any await above,
     // but an increase is usable only once Baton answers a beat carrying it.
+    if (this.upgrading) return null;
     const limit = this.sidecar.claimLimit;
     if (this.sidecar.takeConcurrencyRaise()) this.fillingRaise = true;
-    if (this.slots.size + this.claimsOut >= limit || this.offlineSlot) {
+    if (this.slots.size + this.persisted.length + this.claimsOut >= limit || this.offlineSlot) {
       this.fillingRaise = false;
       return null;
     }
@@ -621,10 +680,14 @@ export class Runner {
     const requestId = `run-${randomBytes(8).toString('hex')}`;
     if (this.pastRunDeadline()) return null;
     const checkout = this.freeCheckout();
+    const request = { request_id: requestId, ...(wanted ? { ticket_id: wanted } : legs ? { legs } : {}) };
+    if (this.state.installed) this.state.set({ claiming: { request, checkout, start_before: this.o.bounds?.until } });
     this.claimsOut++;
     try {
-      claim = await this.o.api.claim({ request_id: requestId, ...(wanted ? { ticket_id: wanted } : legs ? { legs } : {}) });
+      claim = await this.o.api.claim(request);
+      if (this.state.installed && wanted && claim.ticket_id !== wanted) throw new Error('baton: claim answered for another ticket');
     } catch (e) {
+      if (this.state.installed && e instanceof BatonRefusal && !batonUnreachable(e)) this.state.set({ claiming: null });
       // B-106 (R-BTN-178): a refused claim releases the locks it would have used — the machine's
       // singleton is not held by an idle runner (B-188: nor taken from a claim's running leg).
       if (this.locks && e instanceof BatonRefusal) this.locks.releaseAll((c) => this.lockReservedByOther(c, null));
@@ -690,8 +753,12 @@ export class Runner {
     slot.ticket = ticket;
     slot.nonce = String(claim.nonce ?? '');
     slot.requestId = requestId;
+    if (this.state.installed) {
+      slot.claimAnswer = claim;
+      slot.place.dispatch_bounds = this.o.bounds ? { ...this.o.bounds, legs: this.o.bounds.legs?.slice() } : null;
+    }
     this.slots.add(slot);
-    this.writeClaims();
+    this.writeClaims(this.state.installed ? { claiming: null } : undefined);
     if (q) {
       // R-BTN-202 (B-248): whether this repository requires owner-signed control, as the last
       // claim answer said — what decides whether an order may run offline.
@@ -799,6 +866,7 @@ export class Runner {
     // Running and resumed checkouts are reservations regardless of the current setting or
     // where the old process kept its clones. Keep a reservation through claim cleanup.
     const busy = new Set([...this.slots].map((slot) => checkoutIdentity(slot.checkout)));
+    for (const p of this.persisted) if (p.checkout) busy.add(checkoutIdentity(p.checkout));
     const home = checkoutIdentity(this.o.home);
     if (this.concurrency === 1 && !busy.has(home)) return this.o.home;
     busy.add(home);
@@ -822,6 +890,16 @@ export class Runner {
       const outcome = await slot.runClaim(claim, resume);
       this.placement.claimEnded(slot.hostCheck);
       return outcome;
+    } catch (e) {
+      if (slot.place.operation && !this.state.failed && !this.state.keptEnd(claim.claim_id)) {
+        // A transport failure can leave an advance in flight even without a process crash.
+        this.settledPersisted = false;
+        this.recoveryViewDirty = true;
+        this.persisted.push({ ...slot.place, id: claim.claim_id, nonce: claim.nonce, ticket_id: claim.ticket_id,
+          request_id: slot.requestId, checkout: slot.checkout, claim_answer: slot.claimAnswer });
+        this.log(`baton: claim ${claim.claim_id} is parked after an interrupted ${slot.place.operation.kind}`);
+      }
+      throw e;
     } finally {
       slot.ended = true;
       this.slots.delete(slot);
@@ -841,39 +919,74 @@ export class Runner {
     return owner != null && owner !== except;
   }
 
-  /** R-BTN-72 (B-188): the claims this process found in its state file, settled once before its
-   *  first claim. A claim written before B-188 (`claim` alone), or any when the lease had already
+  /** R-BTN-72 (B-188): recover startup claims before the first new claim, then continue
+   *  checking parked claims for omission, release and lease loss. A claim written before
+   *  B-188 (`claim` alone), or any when the lease had already
    *  lapsed, is an orphan, ended `released:lease-lost` as before. Within the lease, a claim Baton
    *  still lists is reattached when the executor can reach its leg's session — the persisted
    *  secret was resumed, never re-keyed — and its leg carries on; one it cannot reach is ended
    *  `released:cannot-finish:transient`. A kept session whose claim ended is only cleaned up. */
   private settledPersisted = false;
+  private recoveryViewDirty = false;
+  private readonly parked = new Set<number>();
   private async settlePersisted(once: boolean): Promise<void> {
-    if (this.settledPersisted) return;
+    if (this.recoveryViewDirty) {
+      this.recoveryViewDirty = false;
+      let refreshed = false;
+      try { refreshed = await this.sidecar.refreshClaimView(); }
+      finally { this.recoveryViewDirty ||= !refreshed; }
+      if (this.recoveryViewDirty) return;
+    }
+    const first = !this.settledPersisted;
+    if (!first && !this.persisted.length) return;
+    if (this.state.installed && this.startedInLease && !this.sidecar.hasClaimView) return;
     this.settledPersisted = true;
     const saved = this.state.get();
-    const stops = saved.kept_sessions_to_stop ?? [];
+    const stops = new Map<unknown, { handle: Record<string, unknown>; attached?: Handle }>(
+      (first ? saved.kept_sessions_to_stop ?? [] : []).map(({ handle }) => [handle.session_id, { handle }]));
+    const scheduleStop = (p: PersistedClaim, attached?: Handle) => {
+      if (!p.handle) return;
+      this.state.rememberKeptStop(p.id, p.handle);
+      stops.set(p.handle.session_id, { handle: p.handle, attached });
+    };
     // Drop a matching claim record before forgetting the cleanup marker, so a crash
     // cannot turn the marker back into a resumable session.
     const stopped = new Set<unknown>();
-    for (const { handle } of stops) {
-      if (await this.stopPersistedSession(handle)) stopped.add(handle.session_id);
-    }
     for (const p of [...this.persisted]) {
       const drop = () => {
+        this.parked.delete(p.id);
         this.persisted = this.persisted.filter((x) => x.id !== p.id);
         this.writeClaims();
       };
-      const cleanupOnly = stops.some((s) => s.claim_id === p.id && (!p.handle || s.handle.session_id === p.handle.session_id));
-      const listed = this.sidecar.claimListed(p.id);
-      if (p.kept && p.handle && !cleanupOnly && (!this.startedInLease || listed === false)) {
-        this.state.rememberKeptStop(p.id, p.handle);
-        if (await this.stopPersistedSession(p.handle)) stopped.add(p.handle.session_id);
+      if (p.operation?.kind === 'start' && !p.handle) {
+        const handle = await allocatedHandle(p, this.o.readExecutorReceipt);
+        if (handle) {
+          p.handle = handle;
+          this.writeClaims();
+        }
       }
-      if (this.legacy.has(p.id) || !this.startedInLease) {
-        this.log(`baton: ending the orphaned claim ${p.id} on ${p.ticket_id} before claiming`);
+      const cleanupOnly = (saved.kept_sessions_to_stop ?? []).some((s) => s.claim_id === p.id && s.handle.session_id === p.handle?.session_id);
+      const listed = this.sidecar.claimListed(p.id);
+      const withinLease = () => this.startedInLease && !this.sidecar.leaseLost && !leaseLostFrom(this.state.get(), this.now());
+      const release = this.sidecar.recoveryRelease(p);
+      if (p.handle && !cleanupOnly && (p.kept || this.state.installed) && (!withinLease() || listed === false || release)) {
+        scheduleStop(p);
+      }
+      if (listed === false && this.state.installed) {
         drop();
-        await this.sidecar.endQuietly(p.id, { end_reason: 'released:lease-lost', next: null });
+        continue;
+      }
+      if (this.legacy.has(p.id) || !withinLease()) {
+        this.log(`baton: ending the orphaned claim ${p.id} on ${p.ticket_id} before claiming`);
+        if (!this.state.installed || !saved.kept_claim_ends?.[p.id]) {
+          await this.sidecar.endQuietly(p.id, { end_reason: 'released:lease-lost', next: null });
+        }
+        drop();
+        continue;
+      }
+      if (release && !saved.kept_claim_ends?.[p.id]) {
+        await this.sidecar.endQuietly(p.id, { end_reason: `released:${release}`, next: null });
+        drop();
         continue;
       }
       if (listed === false) {
@@ -886,46 +999,117 @@ export class Runner {
         drop();
         continue;
       }
-      const reattached = cleanupOnly ? { why: 'the session was already being retired' } : await this.reattach(p);
+      if (this.parked.has(p.id)) continue;
+      const view = this.sidecar.receiptView(p);
+      if (view && (p.operation?.kind === 'advance' || p.raises)) {
+        try { await recoverReports(p, view, this.o.api); }
+        catch {
+          this.log(`baton: claim ${p.id} awaits confirmation of its original report`);
+          continue;
+        }
+        this.writeClaims();
+      }
+      const verifiedKept = p.kept?.advance_at != null;
+      if (verifiedKept && !this.sidecar.matchesRecoveryRun(p)) {
+        if (!cleanupOnly) scheduleStop(p);
+        this.parked.add(p.id);
+        this.log(`baton: claim ${p.id} is parked after its kept successor could not be verified`);
+        continue;
+      }
+      const settlement = p.operation && this.sidecar.matchesRecoveryRun(p) ? await recoverSettlement(p, this.o.readExecutorReceipt) : undefined;
+      const completion = settlement?.completion;
+      const connected = !completion && !cleanupOnly && p.operation?.kind === 'exec' && this.sidecar.matchesRecoveryRun(p)
+        && await this.o.reconnect?.(p);
+      if (p.operation && !completion && !connected) {
+        if (!cleanupOnly) scheduleStop(p);
+        this.parked.add(p.id);
+        this.log(`baton: claim ${p.id} is parked at ${p.operation.kind}; no recoverable completion`);
+        continue;
+      }
+      const reattached = completion && (!p.handle || cleanupOnly) && p.leg && p.at && p.ctx && p.claim_answer
+        && p.claim_answer.claim_id === p.id && p.claim_answer.nonce === p.nonce && p.claim_answer.ticket_id === p.ticket_id
+        ? { handle: null, claim: p.claim_answer, lifecycle: undefined }
+        : cleanupOnly ? { why: 'the session was already being retired' } : await this.reattach(p);
       if ('handle' in reattached) {
-        const slot = this.makeRun(p.checkout ?? this.o.home);
+        if (this.state.installed && (!withinLease() || this.sidecar.claimListed(p.id) !== true || this.sidecar.recoveryRelease(p)
+          || ((p.operation || verifiedKept) && !this.sidecar.matchesRecoveryRun(p)))) {
+          if (p.handle) {
+            scheduleStop(p, reattached.handle ?? undefined);
+          }
+          await this.sidecar.endQuietly(p.id, { end_reason: `released:${this.sidecar.recoveryRelease(p) ?? 'lease-lost'}`, next: null });
+          drop();
+          continue;
+        }
+        const bounds = p.dispatch_bounds === undefined ? this.o.bounds : p.dispatch_bounds ?? undefined;
+        const pin = p.ctx?.course_sha;
+        const retained = typeof pin === 'string' && /^[a-f0-9]{40}$/.test(pin) && this.o.retainedCourses?.includes(pin);
+        const slot = this.makeRun(p.checkout ?? this.o.home, { bounds, ...(retained ? { courseCommit: pin } : {}) });
         slot.claimId = p.id;
         slot.ticket = p.ticket_id;
         slot.nonce = p.nonce;
         slot.requestId = p.request_id;
+        slot.claimAnswer = p.claim_answer;
         slot.verifiedTicketText = p.verified_ticket_text;
-        slot.place = { run_id: p.run_id, seq: p.seq, leg: p.leg, at: p.at, handle: p.handle,
-          ctx: p.ctx, review_ticket_dir: p.review_ticket_dir, kept: p.kept };
+        slot.place = { run_id: p.run_id, seq: p.seq, leg: p.leg, at: p.at, handle: reattached.handle ? p.handle : null,
+          ctx: p.ctx, review_ticket_dir: p.review_ticket_dir, kept: p.kept, leg_started_at: p.leg_started_at,
+          operation: settlement?.operation ?? p.operation, hook_results: settlement?.hooks ?? p.hook_results,
+          exec_result: completion && p.run_id ? { run_id: p.run_id, ...completion } : p.exec_result,
+          channel_result: p.channel_result, dispatch_bounds: p.dispatch_bounds, arrival: p.arrival, raises: p.raises };
         this.epoch++;
         this.slots.add(slot);
         this.persisted = this.persisted.filter((x) => x.id !== p.id);
         this.writeClaims();
-        this.log(`baton: reattached to claim ${p.id} on ${p.ticket_id}'s ${p.leg} (session ${String(p.handle?.session_id ?? '?')}) after the restart — it carries on (R-BTN-72)`);
+        this.log(`baton: reattached to claim ${p.id} on ${p.ticket_id}'s ${p.leg} after the restart — it carries on (R-BTN-72)`);
         const task = this.track(this.runInSlot(reattached.claim, slot, {
           leg: p.leg!, at: p.at!, runId: p.run_id ?? null, seq: p.seq ?? null, ctx: p.ctx!, handle: reattached.handle, startedAt: p.leg_started_at,
           reviewTicketDir: p.review_ticket_dir,
-          kept: p.kept, lifecycle: reattached.lifecycle,
+          kept: p.kept, lifecycle: reattached.lifecycle, completion, hooks: settlement?.hooks,
         }));
         if (once) this.resumed.push(task);
         continue;
       }
-      this.log(`baton: claim ${p.id} on ${p.ticket_id} was held before this restart and its leg session ${String(p.handle?.session_id ?? '?')} cannot be reattached (${reattached.why}) — ending it released:cannot-finish:transient (R-BTN-72)`);
-      drop();
+      if (p.operation) {
+        if (!cleanupOnly) scheduleStop(p);
+        this.parked.add(p.id);
+        this.log(`baton: claim ${p.id} is parked after executor reattachment could not be verified`);
+        continue;
+      }
+      const session = this.state.installed ? '' : ` ${String(p.handle?.session_id ?? '?')}`;
+      const reason = this.state.installed ? '' : ` (${reattached.why})`;
+      this.log(`baton: claim ${p.id} on ${p.ticket_id} was held before this restart and its leg session${session} cannot be reattached${reason} — ending it released:cannot-finish:transient (R-BTN-72)`);
       if ('cleaned' in reattached) stopped.add(reattached.cleaned);
       await this.sidecar.endQuietly(p.id, { end_reason: 'released:cannot-finish:transient', ...(p.kept ? { reached: p.kept.at, next: p.kept.leg } : { next: null }) });
+      drop();
     }
-    for (const session of stopped) this.state.forgetKeptStop(session);
     // An end can outlive both the local claim record and the sandbox if the wire was down.
     for (const [id, body] of Object.entries(saved.kept_claim_ends ?? {})) {
       const claimId = Number(id);
-      if (!this.startedInLease || this.legacy.has(claimId) || this.sidecar.claimListed(claimId) === false) {
+      const listed = this.sidecar.claimListed(claimId);
+      const lost = !this.startedInLease || this.sidecar.leaseLost || leaseLostFrom(this.state.get(), this.now());
+      const release = this.sidecar.recoveryRelease({ id: claimId, ticket_id: saved.claims?.find((p) => p.id === claimId)?.ticket_id });
+      if (this.state.installed && listed !== false && (lost || this.legacy.has(claimId))) {
+        // Settle an orphan as lost, not by replaying its old result. Until Baton answers,
+        // keep the exact saved body; a failed release is not permission to erase it.
+        await this.sidecar.endQuietly(claimId, { end_reason: 'released:lease-lost', next: null });
+      } else if (lost || this.legacy.has(claimId) || listed === false) {
         this.state.forgetKeptEnd(claimId);
         this.sidecar.releaseWithdrawal(claimId);
       } else {
         this.log(`baton: resending the saved end of claim ${claimId} (${String(body.end_reason)}) after restart (S-BTN-210)`);
-        await this.sidecar.endQuietly(claimId, body, saved.kept_end_withdrawals?.[claimId]?.capability);
+        await this.sidecar.endQuietly(claimId, release ? { end_reason: `released:${release}`, next: null } : body,
+          release ? undefined : saved.kept_end_withdrawals?.[claimId]?.capability);
       }
     }
+    await Promise.all([...stops.values()].map(async ({ handle, attached }) => {
+      if (await this.stopPersistedSession(handle, attached)) stopped.add(handle.session_id);
+    }));
+    for (const session of stopped) {
+      for (const p of this.persisted) if (p.handle?.session_id === session) p.handle = null;
+      this.writeClaims();
+      this.state.forgetKeptStop(session);
+    }
+    if (this.state.installed && this.sidecar.hasClaimView && !this.slots.size && !this.persisted.length
+      && !this.sidecar.hasPendingEnds && this.sidecar.leaseLost) this.sidecar.clearLeaseLoss();
   }
 
   private async stopPersistedSession(saved: Record<string, unknown>, attached?: Handle): Promise<boolean> {
@@ -937,14 +1121,17 @@ export class Runner {
         throw new Error('the executor offers no reattach');
       }
       await awaitKeptStop(async (signal) => {
-        const handle = attached ?? await reattach?.call(this.executor, saved);
-        // A late lookup must not start a stop after we have moved on.
-        signal.throwIfAborted();
-        if (handle) await this.executor.stop(handle, 'restart-cleanup');
+      const handle = attached ?? await reattach?.call(this.executor, saved);
+      // A late lookup must not start a stop after we have moved on.
+      signal.throwIfAborted();
+      if (handle && handle.session_id !== saved.session_id) throw new Error('the executor answered for another session');
+      if (handle) await this.executor.stop(handle, 'restart-cleanup');
       });
       return true;
     } catch (e) {
-      this.log(`baton: cleanup of kept session ${String(saved.session_id ?? '?')} failed (${msg(e)}) — saved for the next restart`);
+      this.log(this.state.installed
+        ? 'baton: cleanup of a kept session failed — saved for the next restart'
+        : `baton: cleanup of kept session ${String(saved.session_id ?? '?')} failed (${msg(e)}) — saved for the next restart`);
       return false;
     }
   }
@@ -967,9 +1154,12 @@ export class Runner {
       return { why: `the executor's reattach failed (${msg(e)})` };
     }
     if (handle == null) return { why: 'the executor cannot reach its session' };
+    if (p.operation && handle.session_id !== p.handle.session_id) return { why: 'the executor answered for another session' };
     try {
-      const claim = await this.o.api.claim({ request_id: p.request_id });
-      if (claim?.claim_id !== p.id) throw new Error(`the request answered claim ${String(claim?.claim_id)}`);
+      const claim = p.claim_answer ?? await this.o.api.claim({ request_id: p.request_id });
+      if (claim?.claim_id !== p.id || (this.state.installed && (claim.ticket_id !== p.ticket_id || claim.nonce !== p.nonce))) {
+        throw new Error('the request answered for another claim');
+      }
       return { handle, claim, lifecycle };
     } catch (e) {
       const why = `the claim's answer could not be read again (${msg(e)})`;
@@ -1027,8 +1217,8 @@ export class Runner {
     return true;
   }
 
-  private makeRun(checkout: string): ClaimRun {
-    return new ClaimRun(checkout, { ...this.o, homeScope: this.homeScope(), now: this.now, verbose: this.verbose, log: this.log },
+  private makeRun(checkout: string, recovered?: { bounds?: DispatchBounds; courseCommit?: string }): ClaimRun {
+    return new ClaimRun(checkout, { ...this.o, ...recovered, homeScope: this.homeScope(), now: this.now, verbose: this.verbose, log: this.log },
       this.state, this.executor, this.sidecar, {
         homeAdvanced: () => this.refreshCourses(),
         placementFailed: (kind) => {
@@ -1048,7 +1238,7 @@ export class Runner {
         retire: (run) => {
           this.writeClaims();
           this.releaseLegLocks(run);
-          if (![...this.slots].some((x) => !x.ended)) this.sidecar.clearLeaseLoss();
+          if (!this.persisted.length && ![...this.slots].some((x) => !x.ended)) this.sidecar.clearLeaseLoss();
         },
         isStopping: () => this.stopped,
         isDraining: () => this.draining,

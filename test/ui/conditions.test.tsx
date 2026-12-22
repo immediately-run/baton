@@ -53,6 +53,16 @@ afterEach(() => {
 });
 
 describe('the Conditions list (B-219 item 1)', () => {
+  it('S-BTN-131: explains the courier warning and shows its counts without a resolve action', async () => {
+    renderList(needs({ conditions: [condition(9, { type: 'baton.old-form', disposition: 'notify', ticket_id: undefined, leg: undefined,
+      restarts: null, detail: { codes: [{ code: 'personal-courier', count: 2 }, { code: 'runner-heartbeat', count: 3 }] } })] }));
+    await screen.findByText('Legacy courier forms still in use');
+    expect(screen.getByText('Personal courier keys: 2')).toBeDefined();
+    expect(screen.getByText('Runner sessions sending the couriers field: 3')).toBeDefined();
+    expect(screen.getByText(/This warning clears automatically/)).toBeDefined();
+    expect(screen.queryByRole('link', { name: 'Resolve page' })).toBeNull();
+  });
+
   it('S-BTN-409: shows transitive waiters on both kinds of entry and marks a partial count', async () => {
     renderList(needs({
       conditions: [condition(1, { ticket_id: 'docs:B', type: 'baton.dependents-on-hold', unblocks: ['docs:A'],
@@ -67,7 +77,7 @@ describe('the Conditions list (B-219 item 1)', () => {
     expect(asked.getByRole('link', { name: 'docs:E' }).getAttribute('href')).toBe('/repositories/docs/tickets/E');
   });
 
-  it('S-BTN-454: lists sync diagnostics and links to Sync', async () => {
+  it('S-BTN-460: lists sync diagnostics and links to Sync', async () => {
     renderList(needs({ diagnostics: {
       sync_late: [{ kind: 'baton.sync-late', wanted_at: NOW - 31 * 60_000 }],
       forge_secret_missing: [{ kind: 'baton.forge-secret-missing', use: 'dispatch' }],

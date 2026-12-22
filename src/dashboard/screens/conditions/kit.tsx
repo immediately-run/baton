@@ -51,6 +51,7 @@ const CORE_KINDS: [type: string, kind: Kind][] = [
   ['baton.queue-over', { name: 'Queue over its limit', glyph: '▲', tone: 'warn' }],
   ['baton.unconfirmed', { name: 'Completion not confirmed', glyph: '▲', tone: 'warn' }],
   ['baton.queue-health', { name: 'Queued legs waiting 15 minutes or more', glyph: '▲', tone: 'warn' }],
+  ['baton.old-form', { name: 'Legacy courier forms still in use', glyph: '▲', tone: 'warn' }],
   ['error', { name: 'Error', glyph: '■', tone: 'bad' }],
   ['warning', { name: 'Warning', glyph: '▲', tone: 'warn' }],
 ];

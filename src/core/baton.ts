@@ -11,7 +11,7 @@ import { REPOSITORY_ID } from './validate';
 import type { BoardPayload } from './board';
 import { Stations } from './stations';
 import { Questions } from './questions';
-import { OutsideWork, EVIDENCE_TYPE } from './outsideWork';
+import { OutsideWork, ARRIVAL_TYPE, EVIDENCE_TYPE } from './outsideWork';
 import { Conditions } from './conditions';
 import { RunnerCredentialCutover } from './runnerCredentialCutover';
 import { Waits } from './waits';
@@ -246,6 +246,8 @@ export class BatonCore {
         this.blocks.positionChanged(id);
       },
       settleDeferredTerminal: (id) => this.claims.clearAutomaticRetry(id),
+      admitsServiceArrival: (repo, key) => Boolean(this.runners.publicKey(key) && !this.admin.humanKeyLine(key)
+        && !this.policies.serviceWriterConflict(key) && this.policies.current(repo)?.policy.attestations[ARRIVAL_TYPE]?.includes(`service:${key}`)),
       admits: (repo, type) => this.policies.current(repo)?.policy.attestations[type]?.includes('sync') ?? (type === EVIDENCE_TYPE) });
     // B-234 (R-BTN-160, R-BTN-195): the raised conditions — a course's own vocabulary decides a
     // disposition (never the runner's word), a `suspend` url keeps only under R-BTN-92's link
@@ -274,7 +276,7 @@ export class BatonCore {
       couriers: (w, granted, entries) => this.notices.declare(w, granted, entries),
       // R-BTN-75 as amended by R3-1254 (B-26): a shadow claim's start is silent, its end an event.
       held: (ticket, silent) => this.blocks.held(ticket, silent),
-      claimView: (id) => this.claims.holderView(id),
+      claimView: (id, includeRun) => this.claims.holderView(id, includeRun),
       // A granted key's repositories are its grants' (R-BTN-58); an ungranted one's, every one it may reach.
       bars: (now, cred) => this.admin.bars(this.runners.credential(cred).granted
         ? this.sql<{ repository_id: string }>('SELECT repository_id FROM runner_grants WHERE credential_id = ? AND revoked_at IS NULL', cred).map((r) => r.repository_id)
@@ -559,6 +561,7 @@ export class BatonCore {
         this.claims.flagUnconfirmed(this.now());
         this.blocks.flagCapabilityMissing(this.now());
         this.notices.alarm();
+        this.notices.warnOldForms(this.conditions);
         this.observations.alarm();
         stage = 'webhook rotation';
         webhookExpiry = this.checkWebhookRotation(now);

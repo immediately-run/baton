@@ -317,6 +317,23 @@ const legRun: PrExec = (cmd, args, cwd) => {
 const missingTool = (error: unknown) => ['ENOENT', 'EACCES'].includes((error as NodeJS.ErrnoException | null)?.code ?? '');
 
 /** Load only the override's snapshot bytes; the standard close always stays in force. */
+// Fetched stubs run from the verified tree. Built-in sources have no such tree;
+// the runner passes their graph directly. Neither depends on a home course file.
+function courseGraph(ctx: Pick<LegCtx, 'sourced' | 'workdir' | 'fetchedCourse' | 'sourceGraph'>,
+  sha: string, path: string): LegCtx['sourceGraph'] {
+  if (!ctx.sourced) return JSON.parse(show(ctx.workdir, sha, path));
+  const fetched = ctx.fetchedCourse;
+  return fetched && Object.hasOwn(fetched.blobs, 'course.json')
+    ? JSON.parse(readFileSync(new URL('../course.json', import.meta.url), 'utf8')) : ctx.sourceGraph;
+}
+
+export function reconcileDestinations(ctx: Parameters<typeof courseGraph>[0], sha: string, course: string) {
+  const legs = courseGraph(ctx, sha, `.baton/courses/${course}/course.json`)?.legs;
+  const to = legs instanceof Map ? legs.get('reconcile')?.reconciles : legs?.reconcile?.reconciles?.to;
+  if (!to || typeof to !== 'object' || Array.isArray(to)) throw new Error('the course in force omits reconcile destinations');
+  return to;
+}
+
 export function makeLeg({ course, leg, reads, spec, overridePath, shipped }: StubConfig) {
   const readsOnly = !spec.tests && !spec.verify && !spec.pushes;
   const standard = spec.tests
@@ -437,13 +454,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     // Comparison replay selects its own graph while retaining the recorded ticket inputs.
     const graphSha = ctx.replayAgainst ?? ctx.courseSha ?? sha;
     const path = `.baton/courses/${course}/course.json`;
-    // Older runners already extract and verify the fetched source tree before running its stub.
-    // Only the built-in source synthesized by the runner needs the graph in the context.
-    const fetched = ctx.fetchedCourse;
-    const graph: LegCtx['sourceGraph'] = !ctx.sourced ? JSON.parse(show(ctx.workdir, graphSha, path))
-      : fetched && Object.hasOwn(fetched.blobs, 'course.json')
-        ? JSON.parse(readFileSync(new URL('../course.json', import.meta.url), 'utf8')) : ctx.sourceGraph;
-    const limits = graph?.legs;
+    const limits = courseGraph(ctx, graphSha, path)?.legs;
     reviewLimit = (limits instanceof Map ? limits.get('review')?.maxRuns : limits?.review?.max_runs) ?? undefined;
     if (reviewLimit == null) throw new Error(`${path} omits legs.review.max_runs in the course in force`);
   }
@@ -881,9 +892,9 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     };
     if (reconcile) {
       try {
-        const graph = JSON.parse(show(ctx.workdir, courseSha, `.baton/courses/${course}/course.json`));
+        const to = reconcileDestinations(ctx, courseSha, course);
         return await reconcileAnswer(out, { checkout: ctx.workdir, ticket: ctx.item, ticketText, repositories: ticketRepositories(ticketText, settings.repos), branchPatterns: patterns,
-          branch: ticketsBranch(ctx.workdir, ctx.default_branch ?? null), from: ctx.station ?? '', displaced: ctx.displaced ?? '', to: graph.legs.reconcile.reconciles.to }, legRun);
+          branch: ticketsBranch(ctx.workdir, ctx.default_branch ?? null), from: ctx.station ?? '', displaced: ctx.displaced ?? '', to }, legRun);
       } catch (e) { throw failed(e); }
     }
     try {
@@ -1162,7 +1173,13 @@ function candidateMarker(ctx: LegCtx, branch: string, { base, tested, verdict, c
     ...(flaky ? [`Baton-Tests-Host-Flaky: ${flaky.files.map(({ file, seconds }) => `${/\s/.test(file) ? JSON.stringify(file) : file} ${seconds}`).join(' ')}`,
       `Baton-Tests-Host: ${flaky.host}`] : []),
     ...(ctx.nonce ? ['Baton-Claim: ' + ctx.nonce] : [])].join('\n');
-  const paragraphs = ['baton: tests ' + verdict.tests + ' for ' + bareTicketId(ctx.item), ...(verdict.tests === 'red' ? [verdict.tail] : []),
+  // The tail can start after the first failure. Keep the complete validated
+  // index, without copying arbitrary exception text or test names into Git.
+  // Each line is a separate argument so even 200 long paths fit execve.
+  const index = verdict.tests === 'red' && verdict.failures
+    ? verdict.failures.map(({ file, fingerprint }, i, all) =>
+      `Failure ${i + 1}/${all.length} ${file ?? '(no file)'} ${fingerprint}`) : [];
+  const paragraphs = ['baton: tests ' + verdict.tests + ' for ' + bareTicketId(ctx.item), ...index, ...(verdict.tests === 'red' ? [verdict.tail] : []),
     ...(shared ? [`Reproduced at default ${base}: ${shared.names}`, shared.tail] : []), trailers];
   const marker = gitAt(ctx.workdir, ['commit-tree', tested + '^{tree}', '-p', tested, ...paragraphs.flatMap((m) => ['-m', m])]).trim();
   return { tests: verdict.tests, script, branch, tested, marker, ...(verdict.tests === 'red' ? { tail: verdict.tail } : {}) };

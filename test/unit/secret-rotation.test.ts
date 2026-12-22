@@ -23,7 +23,7 @@ const appId = 123;
 const pem = () => generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ format: 'pem', type: 'pkcs1' }).toString();
 const adminRead = { method: 'GET', path: '/v1/admin/repositories' };
 
-it('S-BTN-454 prints the consent route but not the owner seed for a seeded owner change', async () => {
+it('S-BTN-460 prints the consent route but not the owner seed for a seeded owner change', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'baton-owner-warning-'));
   const key = join(dir, 'owner');
   const seed = join(dir, 'seed.json');

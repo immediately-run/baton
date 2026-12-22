@@ -14,6 +14,7 @@ import { RUNNER_CUTOVER_MIGRATION } from './runnerKeyPolicy';
 import { BatonError } from './http';
 import { canonicalJson, checkFloorGuarantees, checkFloorName, isRetiredFloorGuarantee, retireRunnerDistrust, PRESETS, projectPolicyKnobs, sha256HexSync, validatePolicyDocument, type Policies } from './policy';
 import { DROP_PROTECTION_MIGRATION } from './deprecated';
+import { SERVICE_ARRIVAL_MIGRATION } from './attestations';
 import { parseSshKey } from './auth';
 import { checkInstanceSettings } from './instanceSettings';
 import { eventHead, logEvent } from './db';
@@ -483,9 +484,13 @@ export class OwnerState {
     // applied before it, which need not be 0207 — has its retired grants and floors ignored.
     const before = this.rows<{ n: number | null }>('SELECT MAX(id) AS n FROM _baton_migrations WHERE id < ?', DROP_PROTECTION_MIGRATION)[0].n;
     const legacy = mine >= DROP_PROTECTION_MIGRATION && before != null && b.schema_version === before;
-    const beforeCutover = (mine === RUNNER_CUTOVER_MIGRATION || mine === ROSTER_MIGRATION)
+    // Neither active-claim receipts nor the transient arrival queue is exported.
+    const transientOnly = mine === 213 || mine === SERVICE_ARRIVAL_MIGRATION;
+    const beforeCutover = (mine === RUNNER_CUTOVER_MIGRATION || mine === ROSTER_MIGRATION || transientOnly)
       && b.schema_version === DROP_PROTECTION_MIGRATION;
-    if (b.schema_version !== mine && !legacy && !beforeCutover) {
+    const beforeTransient = (transientOnly && b.schema_version === ROSTER_MIGRATION)
+      || (mine === SERVICE_ARRIVAL_MIGRATION && b.schema_version === 213);
+    if (b.schema_version !== mine && !legacy && !beforeCutover && !beforeTransient) {
       throw new BatonError('invalid-params', `the export's schema_version ${b.schema_version} is not this Baton's ${mine}`);
     }
     const { digest: _d, ...rest } = b;

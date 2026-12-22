@@ -1,8 +1,11 @@
 import dependencyUnconsented from './0214_dependency_unconsented.sql';
 import { DEPENDENCY_NOTICE_BACKFILL, refreshDependencyNotices } from '../core/dependencyNotices';
 import { DROP_PROTECTION_MIGRATION } from '../core/deprecated';
+import { SERVICE_ARRIVAL_MIGRATION } from '../core/attestations';
 import retireRunnerDistrustSql from './0208_retire_runner_distrust.sql';
+import serviceFactArrivals from './0215_service_fact_arrivals.sql';
 import roster from './0212_roster.sql';
+import runnerReceipts from './0213_runner_receipts.sql';
 import { ROSTER_MIGRATION } from '../core/roster';
 import runnerCredentialCutover from './0209_runner_credential_cutover.sql';
 import { RUNNER_CUTOVER_MIGRATION } from '../core/runnerKeyPolicy';
@@ -425,7 +428,9 @@ export const MIGRATIONS: Migration[] = [
     store.exec('INSERT INTO runner_cutover (singleton, collect_at) VALUES (1, ?)', now());
   } },
   { id: ROSTER_MIGRATION, sql: roster },
+  { id: 213, sql: runnerReceipts },
   { id: DEPENDENCY_NOTICE_BACKFILL, sql: dependencyUnconsented, backfill: (store, _random, now) => {
     refreshDependencyNotices(store, now());
   } },
+  { id: SERVICE_ARRIVAL_MIGRATION, sql: serviceFactArrivals },
 ];

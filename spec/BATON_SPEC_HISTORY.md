@@ -18,6 +18,11 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-21 — R-BTN-127: proxy-supplied owner API keys (S-BTN-126).**
+  `--proxy-bearer` lets a CLI behind an HTTPS proxy present a placeholder without
+  reading the owner's API key. The server still authenticates the substituted bearer
+  under R-BTN-159.
+
 - **2026-12-21 — Expedite and closed intake (R-BTN-79, R-BTN-370).** Clarified §6.6's
   matching summary and extended S-BTN-408 to cover a full lane with intake closed.
   The ordering change leaves the intake filter in force. No rule changed.

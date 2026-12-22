@@ -321,8 +321,8 @@ export interface Heartbeat {
   transcripts: TranscriptReport[];
   transcript_refusals: { index: number; code: string; message: string }[];
   /** R-BTN-103: the repositories and `asks` this session delivers notices for, as a runner courier,
-   *  and the entries refused as malformed. */
-  couriers: { entries: { repository: string; asks: string[] }[]; refused: { repository: string; code: string }[] };
+   *  and the entries refused as malformed. Undefined only when the field was omitted. */
+  couriers?: { entries: { repository: string; asks: string[] }[]; refused: { repository: string; code: string }[] };
   legacy_protection: boolean;
   /** R-BTN-113 (B-234): the running leg's session link, as the runner holds it. Shape-checked
    *  here only as a bounded string; the heartbeat drops one that fails the link rule (https, no
@@ -511,7 +511,7 @@ export function checkHeartbeat(body: unknown, transcriptRepos: string[]): Heartb
     last_activity_at: isTime(b.last_activity_at) ? b.last_activity_at as number : undefined,
     test_harness: b.test_harness === true,
     fenced: checkFenced(b.fenced),
-    couriers: checkCouriers(b.couriers),
+    couriers: b.couriers === undefined ? undefined : checkCouriers(b.couriers),
     legacy_protection: Object.hasOwn(b, 'protection'),
     session_url,
     session_urls,
@@ -1568,6 +1568,23 @@ export function checkWorkAttestation(body: unknown, repository: string): WorkAtt
   if (lapses_at !== undefined && (typeof lapses_at !== 'number' || !Number.isSafeInteger(lapses_at) || lapses_at < 0)) return bad('lapses_at', 'must be a timestamp in milliseconds');
   if (value === undefined || new TextEncoder().encode(JSON.stringify(value)).length > VALUE_MAX_BYTES) bad('value', 'must fit in 4 KB');
   return { type, subject: { ticket, head, ref, run }, value, nonce, lapses_at };
+}
+
+export function isFactRef(v: unknown): v is string {
+  return typeof v === 'string' && v.length <= 200 && (GIT_SHA.test(v.toLowerCase()) || /^https?:\/\/[^\s<>"{}]+$/.test(v));
+}
+
+/** The standard schema is checked first. Bind its ref to the stored subject and leave next to the course. */
+export function checkServiceArrival(a: WorkAttestation): { ref: string; leg: string; reached: string } {
+  const { ref, leg, reached, next } = a.value as Record<string, unknown>;
+  if (!isFactRef(ref)) return bad('value.ref', 'must be a URL or full commit SHA');
+  if (a.subject.head !== undefined || a.subject.run !== undefined || (a.subject.ref !== undefined && a.subject.ref !== ref)) {
+    return bad('subject', 'must name the ticket and match the arrival ref');
+  }
+  if (typeof leg !== 'string' || !COURSE_ID.test(leg)) return bad('value.leg', 'must be a leg id');
+  if (typeof reached !== 'string' || !COURSE_ID.test(reached)) return bad('value.reached', 'must be a station id');
+  if (next !== undefined) return bad('value.next', 'the course chooses the next leg');
+  return { ref, leg, reached };
 }
 
 /** What `POST /v1/repositories/{repository}/attestations` reads of R-BTN-181's envelope (§14):
