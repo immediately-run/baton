@@ -3,7 +3,7 @@ title: "Proposal: replace a CLI runner while its legs keep running"
 description: "A private SQLite store, a fenced transfer of supervision and recovery of the original executor calls."
 ---
 
-**Status:** proposed — [B-651](../../tickets/B-651.mdx), [B-652](../../tickets/B-652.mdx), [B-653](../../tickets/B-653.mdx)
+**Status:** proposed — [B-651](../../tickets/B-651.mdx), [B-653](../../tickets/B-653.mdx)
 
 The Fieldhouse E2B adapter and its integration drill belong to FLDH-144.
 
@@ -46,29 +46,9 @@ after the bytes are durable.
 
 ## Executor contract (§8.3, R-BTN-107)
 
-Live replacement requires an explicit executor capability with a supported handle format.
-The existing optional `reattach` alone makes no promise about an outstanding `exec`.
-The executor must be able to:
-
-1. Locate a session and its exact call by stable ids after a lost allocation or dispatch
-   reply. Preserve the command, input acceptance, output cursors, exit status, result,
-   questions and replies independently of a runner process.
-2. Transfer control to one generation. Reject stale commands, acknowledgements, renewals
-   and stops. A repeated attachment observes the same running call or retained completion.
-   Resume API 2 loss observation without emitting a second ready event.
-3. Keep the leg channel address usable through replacement, or buffer messages for
-   authenticated reconnection. Deduplicate deliveries by session, call and sequence.
-   Retain completion until the runner durably accepts it. Preserve kept sessions and
-   cleanup-only handles as distinct states.
-4. Enforce §9.2 and R-BTN-145 while the process is absent. A host service independent
-   of the replaceable process holds the stop timer and any non-transferable locks.
-   Arm it before dispatch. The execution environment must expire its own authorization
-   if the guard disappears or becomes unreachable. Bound this by the earliest applicable
-   fence, leg and stop deadline. A replacement cannot extend those deadlines.
-   Reaping uses session ownership and expiry. A vanished process id alone proves neither.
-
-The executor supplies the mechanism. Baton needs no sandbox provider credentials. An
-executor unable to satisfy any of these conditions declines live replacement.
+The contract and disposable tests are in [§8.3](../BATON_SPEC/08-runners.md#sec-8-3)
+and [§9.2](../BATON_SPEC/09-claims.md#sec-9-2). This proposal covers wiring those pieces
+into the runner; the deployment supplies the executor adapter.
 
 ## Replacement (§8.3, R-BTN-72)
 
