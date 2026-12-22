@@ -3832,7 +3832,7 @@ export class Claims {
    *  where the head snapshot places the ticket; `{closed}` once a snapshot
    *  recorded it closed; `unknown` when the course file no longer has the claim's station or leg
    *  (R-BTN-64); null when no snapshot places it. */
-  holderView(claimId: number) {
+  holderView(claimId: number, includeRun = false) {
     const c = this.rows<{ ticket_id: string; station: string; leg: string | null; course_id: string | null; deadline_at: number | null }>(
       'SELECT ticket_id, station, leg, course_id, deadline_at FROM claims WHERE id = ?', claimId)[0];
     if (!c) return {};
@@ -3848,7 +3848,10 @@ export class Claims {
         next: this.rows<{ leg: string; state: string; waiting_on: string | null }>('SELECT leg, state, waiting_on FROM ticket_next_legs WHERE ticket_id = ? ORDER BY leg', c.ticket_id)
           .map((n) => (n.waiting_on ? { ...n, waiting_on: n.waiting_on } : { leg: n.leg, state: n.state })) };
     }
-    return { station: c.station, ...(c.leg ? { leg: c.leg } : {}), ...(c.deadline_at != null ? { deadline_at: c.deadline_at } : {}), git };
+    const run = includeRun && c.leg ? this.runningLeg(claimId) : null;
+    return { station: c.station, ...(c.leg ? { leg: c.leg } : {}), ...(c.deadline_at != null ? { deadline_at: c.deadline_at } : {}), git,
+      ...(includeRun ? { operation_receipts: true } : {}),
+      ...(run && run.run_id ? { run_id: run.run_id, seq: run.seq } : {}) };
   }
 
   /** The heartbeat's `fenced` report (R-BTN-19): clears the fence of a claim reaped while this

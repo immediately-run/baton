@@ -9,6 +9,8 @@ export const CLI_ENTRIES = {
   'baton-leg.mjs': [{ entry: 'src/runner/leg.ts', exports: ['legMain', 'raiseMain'] }],
   'baton-session.mjs': [{ entry: 'src/session/main.ts', exports: ['sessionMain'] }],
   'baton-run.mjs': [
+    { entry: 'src/runner/supervise.ts', exports: ['superviseMain'] },
+    { entry: 'src/runner/controller.ts', exports: ['controllerMain'] },
     { entry: 'src/runner/main.ts', exports: ['runMain', 'queueCommand'] },
     { entry: 'src/runner/doctor.ts', exports: ['doctorMain'] },
     { entry: 'src/runner/replay.ts', exports: ['replayMain'] },

@@ -1231,7 +1231,13 @@ function candidateMarker(ctx: LegCtx, branch: string, { base, tested, verdict, c
     ...(flaky ? [`Baton-Tests-Host-Flaky: ${flaky.files.map(({ file, seconds }) => `${/\s/.test(file) ? JSON.stringify(file) : file} ${seconds}`).join(' ')}`,
       `Baton-Tests-Host: ${flaky.host}`] : []),
     ...(ctx.nonce ? ['Baton-Claim: ' + ctx.nonce] : [])].join('\n');
-  const paragraphs = ['baton: tests ' + verdict.tests + ' for ' + bareTicketId(ctx.item), ...(verdict.tests === 'red' ? [verdict.tail] : []),
+  // The tail can start after the first failure. Keep the complete validated
+  // index, without copying arbitrary exception text or test names into Git.
+  // Each line is a separate argument so even 200 long paths fit execve.
+  const index = verdict.tests === 'red' && verdict.failures
+    ? verdict.failures.map(({ file, fingerprint }, i, all) =>
+      `Failure ${i + 1}/${all.length} ${file ?? '(no file)'} ${fingerprint}`) : [];
+  const paragraphs = ['baton: tests ' + verdict.tests + ' for ' + bareTicketId(ctx.item), ...index, ...(verdict.tests === 'red' ? [verdict.tail] : []),
     ...(shared ? [`Reproduced at default ${base}: ${shared.names}`, shared.tail] : []), trailers];
   const marker = gitAt(ctx.workdir, ['commit-tree', tested + '^{tree}', '-p', tested, ...paragraphs.flatMap((m) => ['-m', m])]).trim();
   return { tests: verdict.tests, script, branch, tested, marker, ...(verdict.tests === 'red' ? { tail: verdict.tail } : {}) };
