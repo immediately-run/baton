@@ -6,6 +6,8 @@ import {
   negotiateRecovery, validCallReceipt, validRecoveryEvent, validSessionReceipt,
 } from '../../src/runner/recoverableExecutor';
 import { FakeRecoverableExecutor } from '../lib/recoverableExecutor';
+import { callBridge } from '../../src/runner/callBridge';
+import { emptyState, StateFile } from '../../src/runner/state';
 
 const owner = { session_id: 'r_example.r1', generation: 1 };
 const binding = { owner, controller: 'first', supervisor: 'supervisor', executor: 'executor',
@@ -25,6 +27,30 @@ function fixture() {
 afterEach(() => vi.useRealTimers());
 
 describe('S-BTN-384 recoverable executor', () => {
+  it('B-653: a new runner observes the same running call and consumes its original wrapper result', async () => {
+    const { fake, original } = fixture();
+    const handle = (await original.allocate(owner, start)).handle;
+    await original.dispatch(owner, handle, callId, command);
+    const next = fake.guard.transfer('supervisor', owner, 'second')!;
+    expect(fake.guard.confirmTransfer('executor', next)).toBe(true);
+    fake.emit({ kind: 'stderr', call_id: callId, text: 'already delivered' });
+    fake.emit({ kind: 'stderr', call_id: callId, text: 'during transfer' });
+    const store = new StateFile('unused', { read: () => ({ ...emptyState(), event_cursors: { [owner.session_id]: 1 } }),
+      write() {}, failed: () => false, legacyPath: null });
+    const bridge = callBridge(builtinExecutor(), { ...fake.connect('second'), stop: async () => {} }, next.generation, store);
+    const p = { id: 1, ticket_id: 'docs:X', nonce: 'n', run_id: 'run', handle, operation: {
+      id: callId, run_id: 'run', session_id: owner.session_id, kind: 'exec' as const, phase: 'pending' as const, request: {} } };
+    expect(await bridge.reconnect(p)).toBe(true);
+    const live = await bridge.executor.reattach!(handle);
+    const stderr: string[] = [];
+    const end = bridge.executor.end(live!, (line) => stderr.push(line));
+    fake.finish(callId, { ...result, stdout: JSON.stringify({ ok: true, result: { reached: 'checked' } }) });
+    await vi.advanceTimersByTimeAsync(201);
+    expect(await end).toMatchObject({ result: { ok: true, result: { reached: 'checked' } } });
+    expect(stderr).toEqual(['during transfer']);
+    expect(store.get().event_cursors?.[owner.session_id]).toBe(2);
+    expect(fake.launches).toBe(1);
+  });
   it('serializes acknowledgement and permits only the supervisor to renew within the original leg limit', () => {
     const { guard } = fixture().fake;
     expect(guard.confirmTransfer('executor', owner)).toBe(false);

@@ -60,6 +60,7 @@ type SidecarOptions = Pick<RunnerOptions, 'api' | 'apiFor' | 'stateFile' | 'host
 };
 
 interface HeartbeatClaim {
+  readonly pendingAbort?: unknown;
   blockOn?(entry: CapabilityWithdrawal): void;
   readonly claimId: number | null;
   readonly ticket: string;
@@ -559,6 +560,15 @@ export class Sidecar {
     // R-BTN-19: the fences this beat carried cleared with it.
     this.fences = this.fences.filter((id) => !fences.includes(id));
     await this.applyClaimViews(answer, live, epoch, claimingAtStart);
+    if (this.state.installed && this.state.get().controller && !this.leaseLost) {
+      const runs: Record<number, string> = {};
+      for (const p of this.state.get().claims ?? []) {
+        if (live.some((x) => x.claimId === p.id && (x.pendingAbort || x.lost || x.ended))) continue;
+        const view = this.receiptView(p);
+        if (view?.run_id && this.matchesRecoveryRun(p) && !this.recoveryRelease(p)) runs[p.id] = view.run_id;
+      }
+      this.state.set({ confirmed_runs: { at: sentAt, runs } });
+    }
     // A decrease takes effect locally at once. An answer to a beat built before that
     // decrease cannot restore room, even if it happens to carry today's setting.
     const previous = this.admittedConcurrency;
@@ -1067,13 +1077,15 @@ export class Sidecar {
     this.releaseWithdrawal(claimId);
     this.resumeEnd(pending);
   }
+  get declarationSettled(): boolean {
+    return this.coursesSettled && !this.grantAsked && this.sent != null &&
+      JSON.stringify(this.sent) === JSON.stringify(this.declaringList()) &&
+      this.sentAvailability === JSON.stringify(this.availability());
+  }
   async settleDeclaration(): Promise<boolean> {
     let beat = false;
     for (let n = 0; n < MAX_STALE_BEATS; n++) {
-      const claimOn = this.declaringList();
-      const stale = !this.coursesSettled || this.grantAsked || this.sent == null || JSON.stringify(this.sent) !== JSON.stringify(claimOn)
-        || this.sentAvailability !== JSON.stringify(this.availability());
-      if (!stale) break;
+      if (this.declarationSettled) break;
       await this.tick();
       beat = true;
       if (this.grantAsked && this.coursesSettled) break;

@@ -5,6 +5,12 @@ section: "§8"
 order: 454
 ---
 
+In the opt-in packaged CLI drill, keep two commands running, a third claim waiting on CI,
+and withhold the reply to a fourth claim's accepted end. Activate a verified build with a
+different course commit. The freed slot takes a fifth claim on the new course. Activate a
+build that exits at startup. The supervisor restores the previous build with a new generation.
+The original running claim ids, run ids and deadlines survive. Release the commands and
+observe five starts, one handoff and one accepted end per claim, and no retry of the wait.
 A named runner commits a lower lease bound before sending a heartbeat. Drop the reply, reopen
 the installation, and deliver an increasing reply after the old bound: the old claim is still
 lost (R-BTN-9, R-BTN-6). Lose a claim reply after a grant: the runner recognizes the original

@@ -5,7 +5,8 @@ export const RECOVERY_FORMAT = 1;
 
 export type Ownership = { session_id: string; generation: number };
 export type RecoveryHandle = { version: typeof RECOVERY_FORMAT; session_id: string; opaque: string };
-export type SessionReceipt = Ownership & { handle: RecoveryHandle; state: 'active' | 'kept' | 'cleanup' };
+export type SessionReceipt = Ownership & Pick<import('./executor').Handle, 'link' | 'join'> &
+  { handle: RecoveryHandle; state: 'active' | 'kept' | 'cleanup' };
 
 export type CallReceipt = Ownership & { call_id: string } & (
   | { state: 'running' | 'acknowledged' }
