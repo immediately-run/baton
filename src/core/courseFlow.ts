@@ -24,7 +24,10 @@ export type FlowRefusal =
 // Each ticket has one selected action (R-BTN-83). Multiple outcomes of
 // that action are simultaneous checks, never independently selectable exits.
 function destinations(g: Graph, leg: string, from: string, pending: boolean): string[] {
-  const targets = new Set(g.legs.get(leg)?.to);
+  const action = g.legs.get(leg);
+  // An unchanged reconciliation stays at this source. Other sources in
+  // the graph's union of outcomes are unreachable unless explicitly named.
+  const targets = new Set(action?.reconciles ? Object.keys(action.reconciles) : action?.to);
   targets.delete(from);
   if (pending) targets.add(g.start);
   return [...targets].filter((s) => g.thresholds.has(s));

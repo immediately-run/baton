@@ -112,6 +112,18 @@ describe('S-BTN-456 local admission and feedback', () => {
     expect(await recommended(w.id)).toContain('docs:B');
     expect(await recommended(w.id)).not.toContain('docs:A');
   });
+
+  it('ignores another reconciliation source unless it is an outcome of this action', async () => {
+    const git = board({ reviewed: high, fixed: high }, {
+      reconcile: { from: ['pr-open', 'reviewed'], max_runs: 2, reconciles: { to: { fixed: 'review' } } },
+    });
+    git.add('D', {}, exit).add('A', {}, open);
+    expect((await git.postWithHistory(['D', 'A'])).status).toBe(200);
+    const check = () => withCore((c) => c.flow.check({ repository: 'docs', course: 'roadmap-pr', id: 'docs:A' }, 'reconcile') ?? null);
+    expect(await check()).toBeNull();
+    await seedPosition('docs:D', fixed);
+    expect(await check()).toMatchObject({ code: 'station-pressure', stations: ['fixed'] });
+  });
 });
 
 describe('S-BTN-456 hard leg concurrency', () => {
