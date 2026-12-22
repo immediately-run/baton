@@ -53,7 +53,7 @@ afterEach(() => {
 });
 
 describe('the Conditions list (B-219 item 1)', () => {
-  it('S-BTN-453: shows the capability upgrade guidance once, as text', async () => {
+  it('S-BTN-456: shows the capability upgrade guidance once, as text', async () => {
     const reason = `A runner operator can upgrade ${HOSTILE} to a supporting build.`;
     renderList(needs({ conditions: [condition(1, { type: 'baton.capability-missing', disposition: 'notify',
       restarts: null, detail: { capability: 'runner:std:review-question.1', reason } })] }));

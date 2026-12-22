@@ -21,7 +21,7 @@ async function reportBuild(w: FleetRunner, capabilities: string[]) {
   expect(beat.status, JSON.stringify(beat.json)).toBe(200);
 }
 
-it('S-BTN-453: explains the protocol block and aged work with only live arena runners, and marks lagging builds', async () => {
+it('S-BTN-456: explains the protocol block and aged work with only live arena runners, and marks lagging builds', async () => {
   await setClock(START);
   const admin = await makeKey('ssh-ed25519', 'admin');
   const owner = await makeKey('ssh-ed25519', 'owner');

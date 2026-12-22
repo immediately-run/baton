@@ -1,0 +1,52 @@
+---
+id: B-666
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-666 — Resolve closed tickets and rejected parent links before computing waits
+depends_on: [B-665]
+order: 1083
+project: scheduler-correctness
+repos: [baton]
+description: Prevent retained ticket files and discarded relationships from leaving false dependencies or suppressing legitimate gates.
+---
+
+**Depends on:** B-665.
+
+**Spec:** [§4.4 board post](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-4), [§4.6 children](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-6), [§6.1 prerequisites](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1), [§6.2 blocks](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2). [Project boundaries](projects/scheduler-correctness.mdx) and [incident and reproductions](../docs/review/2026-12-21-ticket-cycles.mdx).
+
+### Why
+
+A self-parent was discarded while its reverse block survived. A confirmed child still blocked its parent, and a retained closed ticket could make a satisfied prerequisite look cyclic.
+
+### What to build
+
+1. Resolve parent validity and effective membership before deriving any child wait. Track the distinction between derived waits and independently posted gates. Keep ambiguous legacy input fail-closed with a reason. Do not remove the build-app verification requirement or take over B-41’s migration.
+2. Use authoritative closure, final station and path consistently in prerequisite selection, legacy gate evaluation and cycle membership. A closed source cannot be a producer of further work. Resolve `done`, `closed`, `withdrawn`, `at` and `reached` individually, including skipped and empty selections.
+3. Refresh affected reverse edges on terminal confirmation, same-head refresh, source removal, withdrawal, reappearance and renumbering. Handle pre-existing rows and retained files. Recompute the affected components when membership changes; remove stale flags without clearing unrelated causes.
+
+### Trust
+
+Use only verified Baton facts for coordinated completion. A source status, an unconfirmed end or a forge merge alone cannot manufacture `done`. Preserve arena visibility and terminal evidence.
+
+### Invariants
+
+R-BTN-10 and R-BTN-86: preserve immutable Baton endings and legitimate child requirements. An impossible fact on a closed ticket is an unmet requirement, never a request to run that ticket again.
+
+**Not needed:** B-352 — Confirmation and closure already exist. Re-evaluate the facts they record without replacing how the next leg is chosen.
+
+### Tests
+
+S-BTN-426, S-BTN-82 and S-BTN-72 on both hosts. Convert the invalid-parent and two retained-closure probes to positive regression tests. Include a still-open child and an independent block as controls.
+
+### Exit criteria
+
+- [ ] Confirmed completion breaks the spurious cycle and satisfies only predicates supported by the final record. Pending confirmation still gates work.
+- [ ] A dropped relation leaves no derived gate. A valid independent gate on the same pair still holds.
+- [ ] Repeated refreshes and a fresh rebuild agree on membership, block rows and reasons. npm test passes.
+
+## Status
+
+_filed 2026-12-21._

@@ -1,9 +1,19 @@
 ---
-title: "S-BTN-453 protocol skew names the runner builds to upgrade"
-description: "A ready leg that needs an undeclared protocol message shows the same upgrade guidance in its block, Queue health and the aged capability notice."
-section: "§6"
+title: S-BTN-453 private CLI runner state
+description: A named installation resumes its own private session across launcher restarts and refuses unsafe state before renewing its lease.
+section: "§8"
 order: 453
 ---
-A ready leg that needs an undeclared protocol message shows the same upgrade guidance in its block, Queue health and the aged capability notice. The explanation names only visible live runners in the arena, with their reported builds, and gives a remedy even when none is live. Runner cards and state show declared messages and flag the missing one. A supporting declaration clears the block and the aged capability notice. Before another alarm runs, a runner's lease expiry changes the guidance in the block and on every read of the open notice, without re-raising it. Conditions shows the guidance once. A newer version of an unambiguously known message uses its canonical name, and a capability Baton cannot identify is labelled unknown with its exact ref.
+A stopped CLI runner has a legacy snapshot with a kept wait, private verified text, a saved
+end and withdrawal, a separate cleanup handle and an in-flight spool file. Interrupt import
+at database creation, secret staging, the schema transaction, retiring the legacy view and
+snapshot, and publishing the initialization marker and first view. Reopen twice, including
+with a new launcher timestamp: the runner id, secret, original lease and spool cursor are unchanged.
+The hook view contains none of the private records and still expires on the reader's clock.
+A matching origin restarts the same session; a competing writer, mismatched origin,
+incompatible reader, inconsistent saved lease or claims, and damaged journal refuse the store.
+A normal renewal keeps the old fence visible until commit. If saving an end acknowledgement
+fails, the live slot stops, no heartbeat is sent, and the prior pending end and cleanup remain
+recoverable. Another installation sharing the credential keeps separate state.
 
-**Rules:** R-BTN-75, R-BTN-79, R-BTN-133, R-BTN-197, §11.4
+**Rules:** R-BTN-14, R-BTN-26, R-BTN-72, R-BTN-144
