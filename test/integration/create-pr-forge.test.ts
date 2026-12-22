@@ -1426,6 +1426,7 @@ if (failures.length) {
     expect(await end()).toMatchObject({ end_detail: expect.stringContaining(`${base}: test.cjs: broken`) });
     const marker = gitText(remote, 'show', '-s', '--format=%B', branch);
     expect(marker).toContain(`Reproduced at default ${base}`);
+    expect(marker).toContain(`Failure 1/1 test.cjs ${'a'.repeat(64)}`);
     expect(marker).toContain('Baton-Default-Red: yes');
     expect(forge!.merge.attempts).toBe(0);
     readPrHead();
