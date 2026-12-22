@@ -34,12 +34,19 @@ describe('S-BTN-454: ranked course map', () => {
     ]);
   });
 
-  it('orders a rank by its parents even when the file orders it the other way', () => {
-    const map = courseMapLayout({ stations: { sprig: {}, petal: {}, bud: {}, pome: {}, cone: {} }, legs: {
+  it('propagates parent ordering through all ranks, not just the first two reordered rows', () => {
+    const map = courseMapLayout({ stations: {
+      sprig: {}, petal: {}, bud: {}, pome: {}, cone: {}, pip: {}, scale: {}, seedling: {}, pollen: {},
+    }, legs: {
       branch: { from: 'sprig', to: ['bud', 'petal'] },
       harden: { from: 'bud', to: 'pome' }, shed: { from: 'petal', to: 'cone' },
+      ripen: { from: 'pome', to: 'pip' }, open: { from: 'cone', to: 'scale' },
+      sow: { from: 'pip', to: 'seedling' }, scatter: { from: 'scale', to: 'pollen' },
     } });
-    expect(ranksOf(map)).toEqual([['sprig', 0], ['petal', 1], ['bud', 1], ['cone', 2], ['pome', 2]]);
+    expect(ranksOf(map)).toEqual([
+      ['sprig', 0], ['petal', 1], ['bud', 1], ['cone', 2], ['pome', 2],
+      ['scale', 3], ['pip', 3], ['pollen', 4], ['seedling', 4],
+    ]);
   });
 
   it('ignores hinted checks in ranking and makes inferred checks from stay pairs', () => {
@@ -90,6 +97,13 @@ describe('S-BTN-454: ranked course map', () => {
     expect(edge.path).toMatch(/ 370 432$/);
   });
 
+  it('reserves readable tags at the outermost station and expands only crowded rank gaps', () => {
+    const map = courseMapLayout(rankedCourse);
+    expect(map.tags.find(({ station }) => station === 'dahlia')?.width).toBe(190);
+    const rows = [...new Set(map.stations.map(({ y }) => y))];
+    expect(rows.slice(1).map((y, i) => y - rows[i])).toEqual([136, 136, 136, 196, 244]);
+  });
+
   it('keeps usable fields from malformed files and ignores unknown drawing hints', () => {
     const file = { start: 17, end: [null, 'toadstool'], stations: ['not a station map'], legs: {
       sprout: { from: [false, 'mycelium', 'mycelium'], to: 'toadstool', drawn_as: [] },
@@ -129,10 +143,22 @@ describe('S-BTN-454: ranked course map', () => {
     const stationAnchors = stationBoxes.flatMap(anchors);
     expect(map.edges.length).toBeGreaterThan(20);
     for (const { path, leg, intoStation } of map.edges) {
-      const chipAnchors = anchors(chipBoxes[map.chips.findIndex((chip) => chip.leg === leg)]);
+      const chipIndex = map.chips.findIndex((chip) => chip.leg === leg);
+      const chipAnchors = anchors(chipBoxes[chipIndex]);
       const coords = path.match(/-?\d+(?:\.\d+)?/g)!.map(Number);
       expect(intoStation ? chipAnchors : stationAnchors).toContainEqual(coords.slice(0, 2));
       expect(intoStation ? stationAnchors : chipAnchors).toContainEqual(coords.slice(-2));
+      const [x, y] = intoStation ? coords.slice(-2) : coords.slice(0, 2);
+      const station = map.stations[stationBoxes.findIndex((box) => anchors(box).some(([ax, ay]) => ax === x && ay === y))];
+      const { y: chipY } = map.chips[chipIndex];
+      if (!map.stations.some((other) => other.y > Math.min(chipY, station.y) && other.y < Math.max(chipY, station.y))) {
+        // Neighbours share a corridor: the path must not run out to the margin and back.
+        for (const axis of [coords.filter((_, i) => i % 2 === 0), coords.filter((_, i) => i % 2 === 1)]) {
+          const sorted = [...axis].sort((a, b) => a - b);
+          if (axis[0] > axis[axis.length - 1]) sorted.reverse();
+          expect(axis, `${leg}: ${path}`).toEqual(sorted);
+        }
+      }
     }
   });
 });

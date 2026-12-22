@@ -113,7 +113,7 @@ function orderRows(ranks: Map<string, number>, ids: string[], forward: ReturnTyp
   for (const { from, to } of forward) for (const target of to) for (const id of from) {
     if (ranks.get(id)! < ranks.get(target)!) parents.get(target)!.add(id);
   }
-  // Snapshot positions at each sweep so every row is scored against the same ordering.
+  // Parents are in earlier rows. Publish each row's new positions before scoring the next.
   for (let sweep = 0; sweep < 2; sweep++) {
     const positions = new Map(rows.flatMap((row) => row.map((id, i) => [id, i - (row.length - 1) / 2] as const)));
     for (const row of rows) {
@@ -122,7 +122,10 @@ function orderRows(ranks: Map<string, number>, ids: string[], forward: ReturnTyp
         return { id, score: xs.length ? mean(xs) : positions.get(id)! };
       });
       scored.sort((a, b) => a.score - b.score || fileOrder.get(a.id)! - fileOrder.get(b.id)!);
-      scored.forEach(({ id }, i) => { row[i] = id; });
+      scored.forEach(({ id }, i) => {
+        row[i] = id;
+        positions.set(id, i - (row.length - 1) / 2);
+      });
     }
   }
   return rows;
@@ -147,7 +150,8 @@ function edgeRoute(source: RoutingBox, target: RoutingBox, boxes: Box[], width: 
   const clear = (p: Point, q: Point) => !boxes.some((box) => box !== source && box !== target
     && Math.min(p.x, q.x) < box.x + box.width / 2 && Math.max(p.x, q.x) > box.x - box.width / 2
     && Math.min(p.y, q.y) < box.y + box.height / 2 && Math.max(p.y, q.y) > box.y - box.height / 2);
-  if (down > 0 && target.rank - source.rank <= 1) {
+  const adjacent = Math.abs(target.rank - source.rank) === 0.5;
+  if (adjacent) {
     if (clear(a, b)) return `M${xy(a)} ${vertical(a, b)}`;
     if (b.x > source.x + source.width / 2 || b.x < source.x - source.width / 2) {
       if (clear(sideA, b)) return `M${xy(sideA)} ${hv(sideA, b)}`;
@@ -159,14 +163,19 @@ function edgeRoute(source: RoutingBox, target: RoutingBox, boxes: Box[], width: 
       return `M${xy(sideA)} ${horizontal(sideA, sideB)}`;
     }
   }
-  // Exit and enter through the clear strips above/below each band, with the vertical run
-  // in the nearer margin. Using the full band depth keeps tall tag stacks out of the route.
-  const side = source.x + target.x <= width ? MARGIN / 2 : width - MARGIN / 2;
   const exit = { x: a.x, y: down > 0 ? source.bottom : a.y };
   const entry = { x: b.x, y: down > 0 ? b.y : target.bottom };
+  const start = `M${xy(a)}${a.y === exit.y ? '' : ` L${xy(exit)}`}`;
+  const end = b.y === entry.y ? '' : ` L${xy(b)}`;
+  // If a direct curve is blocked, use the whole clear strip between adjacent bands.
+  // The straight extensions stay in the station's column alongside any tag stack.
+  if (adjacent) return `${start} ${vertical(exit, entry)}${end}`;
+
+  // Longer edges use those same strips to reach the nearer margin.
+  const side = source.x + target.x <= width ? MARGIN / 2 : width - MARGIN / 2;
   const from = { x: side, y: exit.y + down * CLEARANCE };
   const to = { x: side, y: entry.y - down * CLEARANCE };
-  return `M${xy(a)}${a.y === exit.y ? '' : ` L${xy(exit)}`} ${vh(exit, from)} L${xy(to)} ${hv(to, entry)}${b.y === entry.y ? '' : ` L${xy(b)}`}`;
+  return `${start} ${vh(exit, from)} L${xy(to)} ${hv(to, entry)}${end}`;
 }
 
 export function courseMapLayout(file: unknown): CourseMapLayout {
@@ -181,7 +190,7 @@ export function courseMapLayout(file: unknown): CourseMapLayout {
     byRank.set(leg.rank, list);
   }
   const stationWidth = rows.reduce((w, row) => Math.max(w,
-    (row.length - 1) * COLUMN_PITCH + STATION_BOX.width + 2 * (MARGIN + TAG_GAP + 64)), 0);
+    (row.length - 1) * COLUMN_PITCH + STATION_BOX.width + 2 * (MARGIN + TAG_GAP + TAG_MAX_WIDTH)), 0);
   const chipWidth = [...byRank.values()].reduce((w, list) => Math.max(w, list.length * CHIP_PITCH + MARGIN * 2), 0);
   const width = Math.max(740, stationWidth, chipWidth);
   const stations: MapStation[] = [];
