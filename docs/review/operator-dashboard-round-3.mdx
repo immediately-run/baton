@@ -1,0 +1,13 @@
+---
+title: "Operator dashboard review, round 3"
+description: "Apply the stored gates for the queued leg to Tickets and course counts."
+---
+
+[Review on #1025](https://github.com/immediately-run/baton/pull/1025#issuecomment-7999072197)
+against `5b4e26f0749e05bbe1a4c80243341d723d4da13a` with the prepared #1015
+merge (tree `8fcfb8c3a`): **changes requested**.
+
+- Tickets now selects the oldest applicable gate and includes its leg when
+  scoped. S-BTN-260 checks two capabilities on different legs.
+- A later leg's block no longer hides a ready ticket. S-BTN-288 checks both
+  course reads and verifies the later leg still shows the missing capability.

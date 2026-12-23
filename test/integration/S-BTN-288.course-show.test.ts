@@ -17,7 +17,7 @@
 //   6. a session and an owner key read the same answer.
 // Runs on both hosts.
 import { describe, it, expect, beforeEach } from 'vitest';
-import { ORIGIN, sessionCall, withCore } from '../helpers';
+import { ORIGIN, seedTicketBlock, sessionCall, withCore } from '../helpers';
 import { signedRequest } from '../lib/sshKeys';
 import { courseFixture, FILE, H, MANY, type CourseFixture } from '../lib/courseFixture';
 import { call as hostCall } from '#host';
@@ -39,6 +39,18 @@ beforeEach(async () => {
 });
 
 describe('S-BTN-288 one course, joined (B-197)', () => {
+  it('counts ready work even when a later leg lacks a capability', async () => {
+    await seedTicketBlock({ repository_id: 'docs', ticket_id: 'docs:A1', kind: 'capability',
+      leg: 'review', ref: 'inference:review', since: T0 });
+    for (const query of ['', '?summary=1']) {
+      const { json } = await show(query);
+      expect(legOf(json, 'implement').state.at.filed.ready).toBe(MANY + 1);
+      expect(legOf(json, 'review').state.blocked).toContainEqual({
+        kind: 'capability', found: 'before', count: 1, ...(query ? {} : { tickets: ['docs:A1'] }),
+      });
+    }
+  });
+
   it('the file, the refusal, the legs’ queues and states, the stations, the paged tickets, the runs and the stats', async () => {
     const { status, json } = await show();
     expect(status).toBe(200);
