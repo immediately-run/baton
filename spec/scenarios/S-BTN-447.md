@@ -1,9 +1,14 @@
 ---
-title: "S-BTN-447 Finishing work ranks before new work"
-description: "Outside outcomes do not shorten the runner route to an end; a ready merge outranks a fresh implement."
-section: "§16"
-order: 30
+title: "S-BTN-447 a course change shows its resolved difference"
+description: "The CLI compares the resolved courses at two commits. CI requires the computed diff in the PR description, and the merge leg quotes it when handing the PR to a person."
+section: "§5"
+order: 440
 ---
-On create-pr v7 with outside merge reports declared, `reviewed` and `adjudicated` are nearer an end than `filed`. A runner offered both a merge and an implement sees the merge first even when the implement has the better rank. The ready order shows the updated distances as soon as the graph is accepted, even when the board omits the tickets' placements. Where only a fact leg reaches an end, each station keeps its full-graph distance. The course loader warns, without refusing the course, when all non-end stations have the same distance.
+Between two commits, report an added capability and a changed review bound, but print nothing
+for equivalent resolved courses. A PR changing `.baton/` fails the description check without the
+exact computed block, even if the block is empty. The merge leg leaves the control change open
+for a person to land and quotes the difference it computed from the tested candidate. The
+bounded claim detail preserves the complete comment URL if it fits or identifies the comment
+on the home PR without truncating the reference.
 
-**Rules:** R-BTN-69, R-BTN-12
+**Rules:** R-BTN-134

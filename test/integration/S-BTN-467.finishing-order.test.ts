@@ -9,7 +9,7 @@ import { course, cutover, Git, keyCall, placed, seedPosition, setAdminKeys, setC
 import { grantedRunner } from '../lib/fleet';
 import { makeKey } from '../lib/sshKeys';
 
-it('S-BTN-447: a ready v7 merge outranks implement after the course declares its outside reports', async () => {
+it('S-BTN-467: a ready v7 merge outranks implement after the course declares its outside reports', async () => {
   const { graph: old } = splitCourseFile(createPrV7);
   expect(createPrV7.version).toBe(7);
   // Keep the shipped v7 graph and use the new source's declarations, not a regenerated bundle.
