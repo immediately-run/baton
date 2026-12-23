@@ -55,11 +55,11 @@ export function pathOrNull(screenId: string, params: Record<string, string> = {}
   }
 }
 
-/** Go to `to` (a path on this origin, with an optional query): a history entry, or `replace`. */
+/** Go to `to` (a path on this origin, with an optional query and fragment). */
 export function navigate(to: string, opts: { replace?: boolean } = {}) {
   if (!to.startsWith('/') || to.startsWith('//')) return; // this origin only: no open redirect
   if (opts.replace) window.history.replaceState(null, '', to);
-  else if (to !== window.location.pathname + window.location.search) window.history.pushState(null, '', to);
+  else if (to !== window.location.pathname + window.location.search + window.location.hash) window.history.pushState(null, '', to);
   window.dispatchEvent(new PopStateEvent('popstate'));
 }
 

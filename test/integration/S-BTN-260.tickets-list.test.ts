@@ -63,6 +63,19 @@ beforeEach(async () => {
   cookie = await adminSession(admin);
 });
 
+it('S-BTN-462: links the capability gating the queued leg even when another leg was blocked first', async () => {
+  git.add('B', {}, placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
+  expect((await git.postWithHistory(['B'])).status).toBe(200);
+  const block = { repository_id: 'docs', ticket_id: 'docs:B', kind: 'capability' };
+  await seedTicketBlock({ ...block, leg: 'implement', ref: 'inference:codegen-implement', since: T0 - HOUR });
+  await seedTicketBlock({ ...block, leg: 'review', ref: 'inference:review', since: T0 });
+  await setTicketBlockedSince('docs:B', T0);
+  expect(byId(await tickets(), 'B')).toMatchObject({
+    state: 'blocked', position: { next_leg: 'review' },
+    detail: { kind: 'capability', leg: 'review', ref: 'inference:review', since: T0 },
+  });
+});
+
 /** The fixture repository of the scenario; returns the runners and claims it made. */
 async function fixture() {
   git.add('R', { rank: 1 });

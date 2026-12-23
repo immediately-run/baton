@@ -10,7 +10,7 @@ export interface LegState {
   backing_off: number;
   blocked: { kind: string; found: 'before' | 'during' | string; count: number; tickets?: string[] }[];
   // Older instances omit the breakdown; stations without counts have no entry.
-  at?: Partial<Record<string, { ready: number; waiting: number; backing_off: number; blocked: number; held?: number }>>;
+  at?: Partial<Record<string, { ready: number; waiting: number; backing_off: number; blocked: number; held?: number; running?: number }>>;
 }
 
 export interface LegRun {
@@ -44,7 +44,7 @@ export interface QueueRecovery {
     reason: string; count: number; oldest: number;
     examples?: { ticket_id: string; decision: number | null; last_leg: string | null; last_end: string | null; detail: string | null }[];
   }[];
-  investigation?: { hypothesis: string; check: string; uncertainty: string; sources: string[]; created: number } | null;
+  investigation?: { hypothesis: string; check: string; uncertainty: string; sources: string[]; created: number; expires?: number } | null;
 }
 
 export interface CourseLeg {
