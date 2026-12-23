@@ -43,6 +43,7 @@ function LegPanel({ repository, file, leg }: { repository: string; file: unknown
         ['timeout', f.timeoutS != null ? seconds(f.timeoutS) : <span className="mut">none</span>],
         ['outputs', f.outputs.length ? <Text mono value={f.outputs.join(', ')} /> : <span className="mut">none named</span>],
         ['queue', queueWords(leg) ?? <>{leg.queue.depth} queued, no bound</>],
+        ['slots held', leg.max_concurrency ? `${leg.slots_held} of ${leg.max_concurrency}` : 'no bound'],
       ]} />
       <h4>Blocked tickets</h4>
       <Table
@@ -89,6 +90,10 @@ function StationPanel({ repository, station, tickets, more }: { repository: stri
     <div className="course-panel" role="region" aria-label="The chosen station">
       <h3>Station <Text mono value={station.station} /></h3>
       <p className="course-line">{station.resting} resting · {station.claimed} under a claim{station.end ? <> · {station.arrived_today} arrived in 24 h</> : null}</p>
+      {station.high_watermark != null && <p className="course-line">
+        {station.occupancy} admitted · pause at {station.high_watermark} · resume at {station.low_watermark}
+        {station.paused && <strong> · producers paused</strong>}
+      </p>}
       {here.length ? (
         <ul className="course-resting">
           {here.map((t) => <li key={t.ticket_id}><TicketLink repository={repository} id={t.ticket_id} /> <Text value={t.title} /></li>)}
@@ -125,9 +130,10 @@ function Body({ repository, course, first, since }: { repository: string; course
         runners <strong>{first.runners.declaring}</strong> declaring, <strong>{first.runners.alive}</strong> alive
         {' '}· {first.counts.tickets} tickets · window {windowWords(first.window.until - first.window.since)}
       </p>
-      {file != null ? (
-        <CourseGraph file={file} stations={first.stations} legs={first.legs} size="large" picked={picked} onPick={setPicked} label={`Course ${course}: its stations and legs`} />
-      ) : <p className="empty">No file of this course was ever accepted.</p>}
+      {file != null ? (<>
+        {first.entries?.filter(e => !e.paused.length).map(e => <p key={e.leg}>Entry {e.leg}: {e.pending} pending · open</p>)}
+        <CourseGraph file={file} stations={first.stations} legs={first.legs} picked={picked} onPick={setPicked} label={`Course ${course}: its stations and legs`} />
+      </>) : <p className="empty">No file of this course was ever accepted.</p>}
       {leg ? <LegPanel repository={repository} file={file} leg={leg} /> : station ? <StationPanel repository={repository} station={station} tickets={tickets} more={!!next} /> : (
         <p className="mut course-hint">Choose a leg for its runs and blocked tickets, or a station for the tickets resting there.</p>
       )}

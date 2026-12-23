@@ -92,47 +92,111 @@ describe('CourseGraph (B-212 item 2)', () => {
     const c = course();
     expect(c.legs.map((l) => legMark(l))).toEqual(['ready', 'blocked', 'backing-off', 'running']);
     const picks: Picked[] = [];
-    renderWithShell(<CourseGraph file={FILE} stations={c.stations} legs={c.legs} size="large" onPick={(p) => picks.push(p)} label="the course" />);
-    // Four stations in four columns, and no fifth node for the blocked leg.
+    renderWithShell(<CourseGraph file={FILE} stations={c.stations} legs={c.legs} onPick={(p) => picks.push(p)} label="the course" />);
     const nodes = [...document.querySelectorAll('.cg-node')];
     expect(nodes.map((n) => n.getAttribute('data-station'))).toEqual(STATIONS);
-    const xs = nodes.map((n) => Number(n.querySelector('circle')!.getAttribute('cx')));
-    expect(new Set(xs).size).toBe(4);
-    expect([...xs].sort((a, b) => a - b)).toEqual(xs);
     expect(nodes.map((n) => n.querySelector('.cg-count')!.textContent)).toEqual(['235', '2', '0', '0']);
-    const edges = [...document.querySelectorAll('.cg-edge')];
-    expect(edges.map((e) => e.getAttribute('data-leg'))).toEqual(LEGS);
-    const blocked = edges[1];
-    expect(blocked.getAttribute('class')).toBe('cg-edge cg-blocked');
-    expect(blocked.querySelector('.cg-label')!.textContent).toBe(`▲ ${LEGS[1]}`);
-    // The counts ride the edge by shape; the legend under the drawing names each shape.
-    expect(blocked.querySelector('.cg-words')!.textContent).toBe('▲ 3  ● 1  ○ 1');
-    expect(screen.getByRole('list', { name: 'Legend' }).textContent).toContain('▲ blocked● running↻ backing off○ ready');
-    expect(document.querySelectorAll('circle').length).toBe(5); // four stations and the end's ring
-    // The leg over its bound: a marked edge even when intake is independent.
-    expect(edges[0].getAttribute('class')).toBe('cg-edge cg-ready cg-over');
-    expect(edges[0].querySelector('.cg-queue')!.textContent).toBe('queue 4 of 2 · over limit');
-    expect(edges[2].querySelector('.cg-label')!.textContent).toBe(`↻ ${LEGS[2]}`);
-    expect(edges[3].querySelector('.cg-label')!.textContent).toBe(`● ${LEGS[3]}`);
-    // The way back is an arc (a curve), the others straight lines.
-    expect(edges.map((e) => /[CQ]/.test(e.querySelector('.cg-line')!.getAttribute('d')!))).toEqual([false, false, true, false]);
-    // Every node and edge is a focusable group with an accessible name.
-    for (const g of [...nodes, ...edges]) {
-      expect([g.tagName.toLowerCase(), g.getAttribute('role'), g.getAttribute('tabindex')]).toEqual(['g', 'button', '0']);
-      expect(g.getAttribute('aria-label')!.length).toBeGreaterThan(12);
-    }
-    expect(blocked.getAttribute('aria-label')).toBe(`leg ${LEGS[1]}, from ${STATIONS[1]} to ${STATIONS[2]}: blocked — 3 blocked, 1 running, 1 ready`);
-    expect(nodes[3].getAttribute('aria-label')).toBe(`station ${STATIONS[3]}, an end: 0 resting, 18 arrived in 24 hours`);
+    expect(nodes[3].getAttribute('aria-label')).toContain('end of course');
+    expect(document.querySelector('.cg-node.cg-blocked')).toBeNull();
+    expect(document.querySelector('svg[aria-hidden="true"] .cg-edge.cg-blocked')?.getAttribute('stroke-dasharray')).toBe('6 5');
+    const blocked = screen.getByRole('button', { name: `Leg ${LEGS[1]}: 3 blocked, 1 running, 1 ready` });
+    expect(blocked.classList.contains('cg-blocked')).toBe(true);
+    expect(blocked.textContent).toContain('▲ 3  ● 1  ○ 1');
+    expect(document.querySelector('.cg-queue')?.textContent).toBe('intake closed');
+    expect(document.querySelectorAll('.cg-map button[aria-label][aria-pressed]')).toHaveLength(8);
+    const legend = screen.getByRole('list', { name: 'Legend' });
+    expect(legend.textContent).toContain('◷ backing off');
+    expect(legend.textContent).toContain('◌ waiting');
     fireEvent.click(blocked);
-    fireEvent.keyDown(nodes[0], { key: 'Enter' });
+    fireEvent.click(nodes[0]);
     expect(picks).toEqual([{ kind: 'leg', id: LEGS[1] }, { kind: 'station', id: STATIONS[0] }]);
   });
 
+  it('S-BTN-457: held work contributes to local pressure and an over-limit queue can have open intake', () => {
+    const c = course({ intake: 'open' });
+    const first = c.legs[0];
+    first.queue.intake = 'open';
+    first.state = { ...first.state, held: 4, ready: 0,
+      at: { [STATIONS[0]]: { held: 4, ready: 0, blocked: 0, backing_off: 0, waiting: 0 } } };
+    renderWithShell(<CourseGraph file={FILE} stations={c.stations} legs={c.legs} label="map" />);
+    expect(screen.getByRole('button', { name: `Leg ${LEGS[0]}: 4 held; queue 4 of 2 · over limit` }).textContent).toContain('‖ 4');
+    expect(document.querySelector('.cg-node')!.textContent).toContain('4/2');
+    expect(screen.getByRole('list', { name: 'Legend' }).textContent).toContain('‖ held');
+    expect(screen.queryByText('intake closed')).toBeNull();
+  });
+
+  it('S-BTN-457: distinguishes pressure, queue warnings and resting work as a legacy queue drains', () => {
+    const c = course();
+    const first = c.legs[0];
+    for (const [depth, tone] of [[7, 'below'], [8, 'near'], [10, 'full'], [11, 'full'], [7, 'below']] as const) {
+      first.queue = { depth, max_queue: 10, over: depth > 10, intake: depth > 10 ? 'closed' : 'open' };
+      first.state.at = { [STATIONS[0]]: { ready: depth, blocked: 0, backing_off: 0, waiting: 0 } };
+      const { unmount } = renderWithShell(<CourseGraph file={FILE} stations={c.stations} legs={c.legs} label="map" />);
+      const node = document.querySelector('.cg-node')!;
+      expect(node.getAttribute('data-pressure')).toBe(tone);
+      expect(node.textContent).toContain(`${depth}/10`);
+      expect(node.getAttribute('title')).toContain(`${LEGS[0]} queue: ${depth} of 10`);
+      expect(document.querySelector('.cg-queue') != null).toBe(depth > 10);
+      unmount();
+    }
+  });
+
+  it('S-BTN-457: prioritizes real occupancy, including a pause below high, over outgoing queues', () => {
+    const c = course();
+    const at = { ready: 1, waiting: 0, blocked: 0, backing_off: 0 };
+    c.legs[0].from.push(STATIONS[1]);
+    c.legs[0].state.at = { [STATIONS[0]]: at };
+    const other = leg(1, 0, 2, { queue: { depth: 8, max_queue: 10, over: false, intake: 'open' } });
+    other.state.at = { [STATIONS[0]]: at };
+    const graph = () => renderWithShell(<CourseGraph file={FILE} stations={c.stations} legs={[other, c.legs[0], c.legs[2]]} label="map" />);
+    const { unmount } = graph();
+    expect(document.querySelector('.cg-node')?.textContent).toContain('4/2');
+    expect(document.querySelectorAll('.cg-node[data-pressure]')).toHaveLength(1);
+    unmount();
+    Object.assign(c.stations[0], { occupancy: 5, high_watermark: 10, low_watermark: 3, paused: true });
+    graph();
+    const node = document.querySelector('.cg-node')!;
+    expect(node.getAttribute('aria-label')).toContain('Admitted: 5 of 10, below 80%, producers paused until 3');
+    expect(node.textContent).toContain('Ⅱ 5/10');
+  });
+
+  it('S-BTN-457: checks carry only local counts and rework names its target', () => {
+    const c = course();
+    const file = { ...FILE, legs: { ...FILE.legs, [LEGS[2]]: { from: [STATIONS[2]], to: [STATIONS[1], STATIONS[3]] },
+      [HOSTILE]: { from: STATIONS.slice(0, 2), to: STATIONS.slice(0, 2), drawn_as: 'check', label: HOSTILE } } };
+    const check = { ...c.legs[0], leg: HOSTILE, state: { ...c.legs[0].state, at: {
+      [STATIONS[0]]: { waiting: 5, ready: 0, backing_off: 0, blocked: 0 },
+      [STATIONS[1]]: { waiting: 0, ready: 0, backing_off: 2, blocked: 0 },
+    } } };
+    renderWithShell(<CourseGraph file={file} stations={c.stations} legs={[...c.legs, check]} label="map" />);
+    expect([...document.querySelectorAll('.cg-check .cg-words')].map((e) => e.textContent)).toEqual(['◌ 5', '◷ 2']);
+    expect(document.querySelector('.cg-check')?.getAttribute('title')).toContain(HOSTILE);
+    expect(document.querySelector('.cg-rework')?.getAttribute('aria-label')).toContain(`rework sends the ticket to ${STATIONS[1]}`);
+    expect(document.querySelector('img')).toBeNull();
+  });
+
+  it('S-BTN-457: uses course order to break saturation ties and ignores unbounded queues', () => {
+    const c = course();
+    const a = c.legs[0];
+    const b = leg(1, 0, 2, { queue: { depth: 8, max_queue: 4, over: true, intake: 'closed' } });
+    const unbounded = leg(2, 0, 3, { queue: { depth: 999, max_queue: null, over: false, intake: 'open' } });
+    for (const l of [a, b, unbounded]) l.state.at = { [STATIONS[0]]: { ready: 1, waiting: 0, blocked: 0, backing_off: 0 } };
+    renderWithShell(<CourseGraph file={FILE} stations={c.stations} legs={[a, b, unbounded]} label="map"
+      picked={{ kind: 'leg', id: LEGS[1] }} onPick={() => undefined} faded={(kind, id) => kind === 'station' && id === STATIONS[0]} />);
+    const node = document.querySelector('.cg-node')!;
+    expect(node.getAttribute('aria-label')).toContain(`${LEGS[0]} queue: 4 of 2`);
+    expect(node.getAttribute('data-faded')).toBe('true');
+    expect(document.querySelector('.cg-chip[aria-pressed="true"]')?.getAttribute('data-leg')).toBe(LEGS[1]);
+    expect(document.querySelector(`.cg-edge[data-leg="${LEGS[1]}"]`)?.getAttribute('stroke-width')).toBe('3');
+  });
+
   it('draws hostile names as text, and reads a file of any shape', () => {
-    const file = { start: HOSTILE, stations: { [HOSTILE]: {}, b: {} }, legs: { [`leg ${HOSTILE}`]: { from: HOSTILE, to: 'b' } } };
+    const file = { start: HOSTILE, stations: { [HOSTILE]: { label: HOSTILE }, b: {} }, legs: { [`leg ${HOSTILE}`]: { from: HOSTILE, to: 'b', label: HOSTILE } } };
     renderWithShell(<CourseGraph file={file} stations={[]} legs={[]} label={HOSTILE} />);
     expect(document.querySelector('img')).toBeNull();
     expect(document.querySelector('.cg-node')!.getAttribute('aria-label')).toContain(HOSTILE);
+    expect(document.querySelector('.cg-node')!.getAttribute('title')).toContain(`${HOSTILE} — Station`);
+    expect(document.querySelector('.cg-chip')!.getAttribute('title')).toContain(`${HOSTILE} — Leg`);
     expect(fileLeg({ legs: { a: { requires: 'x', outputs: 7, max_runs: 'many' } } }, 'a')).toEqual({ kind: null, requires: [], maxRuns: null, maxQueue: null, timeoutS: null, outputs: [] });
     expect(fileLeg(FILE, LEGS[0])).toEqual({ kind: null, requires: ['cap-make'], maxRuns: 3, maxQueue: 2, timeoutS: 5400, outputs: ['out-result'] });
     expect(fileLeg(null, 'a').requires).toEqual([]);
@@ -140,7 +204,7 @@ describe('CourseGraph (B-212 item 2)', () => {
 });
 
 describe('the Courses list (B-212 item 3)', () => {
-  it('draws a card per course from the summary: header line, small graph, the table’s figures, the refusal', async () => {
+  it('draws a card per course from the summary: header line, the table’s figures, the refusal', async () => {
     const { calls } = mockFetch({
       '/v1/repositories/docs/courses': { courses: [{ id: 'course-a', version: 7 }, { id: 'course-b', version: null }] },
       '/v1/repositories/docs/courses/course-a?summary=1&since=7d': course({ summary: true, refused: { version: 8, reason: `oneOf is ${HOSTILE}` } }),
@@ -157,13 +221,11 @@ describe('the Courses list (B-212 item 3)', () => {
     expect(cards[0].querySelector('.course-line')!.textContent).toBe(`runners 5 declaring, 3 alive · 239 tickets on it · window 7 d · ${STATIONS[3]} 18 in 24 h`);
     expect(a.getByRole('region', { name: 'Intake recovery' }).textContent).toContain('2 fewer needed');
     expect(a.getByText('Review recovery plan →').getAttribute('href')).toBe('/repositories/docs/courses/course-a');
-    fireEvent.click(a.getByText('Course map and leg statistics'));
+    fireEvent.click(a.getByText('Leg statistics', { selector: 'summary' }));
     // The refused notice names the version kept; its reason is text.
     expect(cards[0].querySelector('.band')!.textContent).toContain(`version 8, was refused: oneOf is ${HOSTILE}`);
     expect(document.querySelector('img')).toBeNull();
-    // The small graph: a drawing, not a control.
-    expect(cards[0].querySelectorAll('.cg-node').length).toBe(4);
-    expect(cards[0].querySelector('.cg-edge')!.getAttribute('role')).toBe('img');
+    expect(cards[0].querySelector('.cg-map')).toBeNull();
     // The table: the read's figures, nothing computed here.
     const rows = a.getAllByRole('row');
     expect([...rows[0].querySelectorAll('th')].map((h) => h.textContent)).toEqual(['Leg', 'From → to', 'State', 'Queue', 'Requires', 'Outputs', 'Timeout', 'Max runs', 'p50 wait', 'p50 run', 'Runs', 'Fail rate']);
@@ -259,6 +321,23 @@ describe('the course page (B-223)', () => {
   const PAGE2 = [ticket('T-8', 1, { handoff: HOSTILE, title: HOSTILE, path: [{ leg: LEGS[0], reached: STATIONS[1] }], waits_for: { leg: LEGS[1], on: 'ci', since: NOW }, parent: 'T-1', children: ['docs:T-9'], next_leg: LEGS[1], source: 'course' })];
   const base = '/v1/repositories/docs/courses/course-a';
 
+  it('S-BTN-457: names paused entries, links the deadlock and shows the release threshold and slots', async () => {
+    const c = course({ entries: [{ leg: LEGS[0], pending: 4, paused: [STATIONS[1]] }],
+      deadlocks: [{ tickets: ['docs:T-7'], stations: [STATIONS[1]], recovery: null }] });
+    Object.assign(c.stations[1], { occupancy: 4, high_watermark: 5, low_watermark: 2, paused: true });
+    Object.assign(c.legs[0], { slots_held: 1, max_concurrency: 2 });
+    mockFetch({ [base]: c });
+    goTo('/repositories/docs/courses/course-a');
+    renderWithShell(<CoursePage {...props('repository/courses/{course}', { repository: 'docs', course: 'course-a' })} />, { repos, now: NOW });
+    const members = await screen.findByText(/Deadlock members/);
+    fireEvent.click(members);
+    expect(within(members.closest('details')!).getByRole('link').getAttribute('href')).toBe('/repositories/docs/tickets/T-7');
+    expect(screen.getByText(/4 pending/).textContent).toContain(`waiting for ${STATIONS[1]}`);
+    expect(screen.getByText(/1\/2 slots held/)).toBeDefined();
+    fireEvent.click(document.querySelectorAll('.cg-node')[1]);
+    expect(within(screen.getByRole('region', { name: 'The chosen station' })).getByText(/4 admitted/).textContent).toContain('resume at 2');
+  });
+
   it('opens an edge’s panel of runs and a station’s panel of resting tickets, and loads the tickets by cursor', async () => {
     const { calls } = mockFetch({
       [base]: course({ tickets: PAGE1, next_cursor: 'cur-2' }),
@@ -267,11 +346,11 @@ describe('the course page (B-223)', () => {
     goTo('/repositories/docs/courses/course-a');
     renderWithShell(<CoursePage {...props('repository/courses/{course}', { repository: 'docs', course: 'course-a' })} />, { repos, now: NOW });
     await screen.findByRole('heading', { level: 1, name: 'Course course-a' });
-    expect(document.querySelector('.cg-large')).not.toBeNull();
+    expect(document.querySelector('.cg-map')).not.toBeNull();
 
     // The blocked edge: its panel.
-    const edge = document.querySelector(`.cg-edge[data-leg="${LEGS[1]}"]`)!;
-    fireEvent.keyDown(edge, { key: 'Enter' });
+    const edge = document.querySelector(`.cg-chip[data-leg="${LEGS[1]}"]`)!;
+    fireEvent.click(edge);
     const panel = screen.getByRole('region', { name: 'The chosen leg' });
     expect(edge.getAttribute('aria-pressed')).toBe('true');
     expect(panel.textContent).toContain('kindperson');
