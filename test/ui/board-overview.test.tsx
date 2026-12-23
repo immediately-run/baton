@@ -37,7 +37,8 @@ it('S-BTN-463: idle overview links exact ticket filters and defers optional diag
   await screen.findByText('No ticket is ready.');
   const totals = within(screen.getByRole('region', { name: 'Ticket status' }));
   for (const [label, state] of [['Running: 0', 'running'], ['Ready: 0', 'ready'], ['Blocked: 4', 'blocked'], ['Closed today: 3', 'closed-today']]) {
-    expect(totals.getByRole('link', { name: label }).getAttribute('href')).toBe(`/repositories/docs/tickets?state=${state}`);
+    expect(totals.getByRole('link', { name: label }).getAttribute('href')).toBe(state === 'running'
+      ? '/repositories/docs/board#running' : `/repositories/docs/tickets?state=${state}`);
   }
   for (const title of ['Needs attention', 'New offers paused', 'Adoptions', 'Granted capabilities']) {
     expect(screen.queryByRole('heading', { name: title })).toBeNull();
@@ -126,7 +127,7 @@ it.each([
   fireEvent.click(await screen.findByRole('link', { name: label }));
   const inbox = await screen.findByRole('region', { name: 'Needs you' });
   expect(within(inbox).getAllByRole('listitem')).toHaveLength(count);
-  expect(within(inbox).getAllByText(kind)).toHaveLength(count);
+  for (const row of within(inbox).getAllByRole('listitem')) expect(within(row).getAllByText(kind).length).toBeGreaterThan(0);
   expect(within(inbox).getByRole('link', { name: 'Clear attention group' })).toBeDefined();
   expect(document.querySelector('img')).toBeNull();
 });

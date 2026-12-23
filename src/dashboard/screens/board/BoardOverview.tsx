@@ -1,4 +1,5 @@
 import { ReadGate } from '../../app/Refusal';
+import { overviewLinks } from '../../app/Strip';
 import { Link, pathOrNull } from '../../app/router';
 import { useRead, type Read } from '../../lib/reads';
 import { Text } from '../../lib/Text';
@@ -80,7 +81,7 @@ export function TicketSummary({ repository, countRead, closed }: { repository: s
         const read = state === 'closed-today' ? closed : countRead;
         const count = state === 'closed-today' ? integer(today) ? today : null : tabCount(counts, tab.states);
         const label = <>{tab.label}: {count ?? (read.loading ? 'loading' : 'unavailable')}</>;
-        return <li key={state}>{path ? <Link to={`${path}?state=${state}`}>{label}</Link> : label}</li>;
+        return <li key={state}>{path ? <Link to={state === 'running' ? overviewLinks(repository).running : `${path}?state=${state}`}>{label}</Link> : label}</li>;
       })}
     </ul>
     <BoardReadError read={countRead} label="Ticket totals" />

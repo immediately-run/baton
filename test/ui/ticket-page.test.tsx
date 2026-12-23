@@ -128,7 +128,7 @@ describe('S-BTN-465 ticket status and timeline', () => {
     const status = await screen.findByRole('region', { name: 'Current status' });
     await waitFor(() => expect(status.textContent).toContain('for leg-b · since'));
     const link = within(status).getByRole('link', { name: 'No capable runner' });
-    expect(link.getAttribute('href')).toBe('/repositories/docs/queue-health');
+    expect(link.getAttribute('href')).toBe('/repositories/docs/queue-health?ticket=docs%3AT-1&leg=leg-b');
     expect(link.closest('li')?.textContent).toContain('needs cap-x');
   });
 

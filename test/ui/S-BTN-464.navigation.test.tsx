@@ -90,8 +90,8 @@ describe('S-BTN-464 dashboard navigation', () => {
     fireEvent.click(cardLink);
     const running = await screen.findByRole('heading', { name: 'Active claims' });
     await waitFor(() => expect(document.activeElement).toBe(running));
-    const strip = within(screen.getByRole('navigation', { name: 'Repository overview' }));
-    const runningLink = strip.getByRole('link', { name: /^running now/ });
+    const totals = within(screen.getByRole('region', { name: 'Ticket status' }));
+    const runningLink = totals.getByRole('link', { name: /^Running:/ });
     act(() => runningLink.focus());
     const entries = window.history.length;
     fireEvent.click(runningLink);

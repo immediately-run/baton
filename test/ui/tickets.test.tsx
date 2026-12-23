@@ -89,7 +89,7 @@ it.each(['board', 'tickets'])('S-BTN-260 / S-BTN-462: %s distinguishes capacity 
   expect(gate.getAttribute('href')).toBe('/repositories/docs/queue-health?ticket=docs%3AGATE&leg=leg-a');
   expect(gate.title).toBe('missing-capability');
   expect(messageOf('GATE').classList.contains(isBoard ? 'tone-warn' : 'tk-band-warn')).toBe(true);
-  expect(labelOf('INTAKE').textContent).toBe('Automatic offers paused · Review recovery plan');
+  expect(labelOf('INTAKE').textContent).toBe(isBoard ? 'See shared offer pause' : 'Automatic offers paused · Review recovery plan');
   expect(labelOf('UNKNOWN').textContent).toBe('No eligible offer; reason unavailable');
   expect(labelOf('UNKNOWN').querySelector('a')?.title).toBe(HOSTILE);
 });
@@ -285,14 +285,14 @@ describe('the Board (B-209 item 1)', () => {
     document.head.append(style);
     try {
       expect(within(table).getAllByRole('columnheader').map((th) => th.textContent)).toEqual(['Ticket', 'Rank', 'Requires', 'Who can take it']);
-      for (const [id, reason] of [['PAUSED', 'Automatic offers paused'], ['UNKNOWN', HOSTILE]]) {
+      for (const [id, reason] of [['PAUSED', 'See shared offer pause'], ['UNKNOWN', 'No eligible offer; reason unavailable']]) {
         const mark = rowOf(id).querySelector('.status')!;
         const glyph = mark.querySelector('.status-glyph')!;
         expect(getComputedStyle(mark).whiteSpace).toBe('normal');
         expect(getComputedStyle(mark).overflowWrap).toBe('anywhere');
         expect(getComputedStyle(glyph).flexShrink).toBe('0');
         expect(glyph.textContent).toBe('▲');
-        expect(within(mark as HTMLElement).getByRole('link').getAttribute('href')).toContain('/repositories/docs/');
+        expect(within(mark as HTMLElement).getByRole('link').getAttribute('href')).toContain(id === 'PAUSED' ? '#offer-issues' : '/repositories/docs/queue-health');
         expect(mark.textContent).toContain(reason);
         expect(mark.querySelector('img')).toBeNull();
       }

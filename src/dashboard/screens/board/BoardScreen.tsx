@@ -34,7 +34,7 @@ function ReadyRow({ row, repository, runner, sharedIntake }: { row: TicketRow; r
       <td data-label="Rank"><Text value={row.rank ?? 'Unranked'} />{row.ready_position != null ? <> · {runner ? 'offer' : 'queue'} #{row.ready_position}</> : runner ? ' · no offer position' : null}</td>
       <td data-label="Requires"><Chips names={row.requires ?? []} unmet={row.requires_unmet} empty="none" /></td>
       <td data-label="Who can take it">
-        {intake ? <a href="#offer-issues">See shared offer pause</a>
+        {intake ? <StatusMark tone="warn" label={<a href="#offer-issues">See shared offer pause</a>} />
           : runners === null ? <span className="mut">—</span>
           : refusal ? <StatusMark {...refusal} />
             : runners.map((w, i) => <span key={w.runner_id}>{i ? ', ' : ''}<RunnerLink runner={w} repository={repository} /></span>)}
