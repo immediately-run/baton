@@ -14,7 +14,7 @@ import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, rea
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { send } from '../client/send.mjs';
-import { DEFAULT_URL, requireIdentityFile } from '../client/config.mjs';
+import { DEFAULT_URL, identityFile } from '../client/config.mjs';
 import { resolveHomes } from '../defaults/homes';
 import { checkRaise, dispositionOf, errorClassOf, raiseRestarts, SEVERITIES } from '../core/conditionTypes';
 import { checkEnd, isHttpsPointer } from '../core/validate';
@@ -95,7 +95,8 @@ export function sessionClaimOptions(argv: string[], env: NodeJS.ProcessEnv, defa
   const f = parseFlags(argv, ['-i', '--identity', '--leg', '--lease', '--url', '--home'], ['--no-hold']);
   const ticket = f.positional[0];
   if (f.positional.length !== 1 || !ticket) throw new Error(USAGE);
-  const key = requireIdentityFile(f.values['-i'] ?? f.values['--identity'] ?? defaults?.keyFile ?? undefined, "your own key, an owner key of the ticket's arena (R-BTN-372)", env);
+  const key = identityFile(f.values['-i'] ?? f.values['--identity'] ?? defaults?.keyFile ?? undefined, env)
+    ?? fail('-i KEY: your own key, an owner key of the ticket\'s arena (R-BTN-372); BATON_KEY_FILE also works');
   const url = baseUrl(env, f.values['--url'] ?? (f.values['--home'] === undefined ? defaults?.url : undefined), f.values['--home']);
   return { ticket, key, url, f };
 }
