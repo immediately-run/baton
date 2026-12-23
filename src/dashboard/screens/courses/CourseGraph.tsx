@@ -11,10 +11,10 @@ import { textOf } from '../../lib/Text';
 import type { CourseLeg, CourseStation } from './types';
 
 export type Picked = { kind: 'leg'; id: string } | { kind: 'station'; id: string };
-export type LegMark = 'blocked' | 'running' | 'backing-off' | 'ready' | 'quiet';
+export type LegMark = 'held' | 'blocked' | 'running' | 'backing-off' | 'ready' | 'quiet';
 
-export const LEG_GLYPH: Record<LegMark, string> = { blocked: '▲', running: '●', 'backing-off': '↻', ready: '○', quiet: '·' };
-export const LEG_WORD: Record<LegMark, string> = { blocked: 'blocked', running: 'running', 'backing-off': 'backing off', ready: 'ready', quiet: 'nothing queued' };
+export const LEG_GLYPH: Record<LegMark, string> = { held: '‖', blocked: '▲', running: '●', 'backing-off': '↻', ready: '○', quiet: '·' };
+export const LEG_WORD: Record<LegMark, string> = { held: 'held', blocked: 'blocked', running: 'running', 'backing-off': 'backing off', ready: 'ready', quiet: 'nothing queued' };
 
 const blockedCount = (leg: CourseLeg): number => (leg.state?.blocked ?? []).reduce((n, b) => n + (typeof b.count === 'number' ? b.count : 0), 0);
 
@@ -22,6 +22,7 @@ const blockedCount = (leg: CourseLeg): number => (leg.state?.blocked ?? []).redu
 export function legMark(leg: CourseLeg | undefined): LegMark {
   if (!leg?.state) return 'quiet';
   if (blockedCount(leg) > 0) return 'blocked';
+  if (leg.state.held) return 'held';
   if (leg.state.running > 0) return 'running';
   if (leg.state.backing_off > 0) return 'backing-off';
   if (leg.state.ready > 0) return 'ready';
@@ -33,6 +34,7 @@ export function legWords(leg: CourseLeg | undefined): string[] {
   if (!leg?.state) return [];
   const out: string[] = [];
   const blocked = blockedCount(leg);
+  if (leg.state.held) out.push(`${leg.state.held} held`);
   if (blocked) out.push(`${blocked} blocked`);
   if (leg.state.running) out.push(`${leg.state.running} running`);
   if (leg.state.backing_off) out.push(`${leg.state.backing_off} backing off`);
@@ -47,6 +49,7 @@ export function legMarks(leg: CourseLeg | undefined): string {
   if (!leg?.state) return '';
   const out: string[] = [];
   const blocked = blockedCount(leg);
+  if (leg.state.held) out.push(`‖ ${leg.state.held}`);
   if (blocked) out.push(`${LEG_GLYPH.blocked} ${blocked}`);
   if (leg.state.running) out.push(`${LEG_GLYPH.running} ${leg.state.running}`);
   if (leg.state.backing_off) out.push(`${LEG_GLYPH['backing-off']} ${leg.state.backing_off}`);
@@ -57,7 +60,7 @@ export function legMarks(leg: CourseLeg | undefined): string {
 export function queueWords(leg: CourseLeg | undefined): string | null {
   const q = leg?.queue;
   if (!q || q.max_queue == null) return null;
-  return `queue ${q.depth} of ${q.max_queue}${q.over ? ' · intake closed' : ''}`;
+  return `queue ${q.depth} of ${q.max_queue}${q.over ? ' · over limit' : ''}`;
 }
 
 const SIZES = {
@@ -131,7 +134,7 @@ export function CourseGraph({ file, stations, legs, size = 'small', picked, onPi
     const marks = legMarks(leg);
     const lines: { cls: string; glyph?: string; text: string }[] = [{ cls: 'cg-label', glyph: LEG_GLYPH[mark], text: clip(textOf(e.leg), size === 'small' ? 16 : 24) }];
     if (marks && (z.words || mark !== 'ready')) lines.push({ cls: 'cg-words', text: marks });
-    if (queue && (z.words || over)) lines.push({ cls: 'cg-queue', text: z.words ? queue : 'intake closed' });
+    if (queue && (z.words || over)) lines.push({ cls: 'cg-queue', text: z.words ? queue : 'over limit' });
     // Three lines beside a station would run into it: they start above its circle instead.
     const lift = e.kind === 'straight' && lines.length > 2 ? z.r + 4 : 6;
     const name = `leg ${textOf(e.leg)}, from ${textOf(e.from)} to ${textOf(e.to)}: ${LEG_WORD[mark]}${words.length ? ` — ${words.join(', ')}` : ''}${queue ? `; ${queue}` : ''}`;
@@ -173,6 +176,7 @@ export function CourseGraph({ file, stations, legs, size = 'small', picked, onPi
         })}
       </svg>
       <ul className="cg-legend" aria-label="Legend">
+        {legs.some(l => l.state?.held) && <li>‖ held</li>}
         {(['blocked', 'running', 'backing-off', 'ready'] as const).map((m) => <li key={m} className={`cg-key cg-key-${m}`}><span aria-hidden="true">{LEG_GLYPH[m]}</span> {LEG_WORD[m]}</li>)}
         <li className="cg-key">a station’s number: tickets resting there</li>
       </ul>

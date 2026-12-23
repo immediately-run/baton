@@ -1073,3 +1073,12 @@ What changed: nothing in the code; no ticket yet. Neither guess in the earlier e
 **Check the same session's course declaration and grant in the target arena.** HQ's `runners` read included bering sessions serving `baton` and `leg-lab`. Both declared `create-pr` as a capability. Each had `granted: []` and `courses: []` in HQ. The `queue-health` read showed `missing-capability` for ten imported tickets and `stale-skills` for the other seven. The first refusal masks the second.
 
 After the grant change, [HQ #19](https://github.com/immediately-run/hq/pull/19) and the [sync](https://github.com/immediately-run/hq/actions/runs/51042925541), a separate session registered the HQ course. The executor initially reported zero free slots. Check placement as well as registration before counting a runner as available.
+
+## 2026-12-22 — A proxy can sign an API-key request
+
+An anonymous `GET /v1/owner/baton/grants` from Codex Cloud got the same `Signature-Input`
+refusal as the owner CLI. Outside the cloud the anonymous read asked for a credential.
+**Compare anonymous reads on both paths before replacing a key.** The server chose the
+SSH verifier before examining the bearer. [OpenAI documents its signature headers](https://developers.openai.com/commerce/agent-access);
+[S-BTN-126](../spec/scenarios/S-BTN-126.md) now covers the Web Bot Auth case on both
+hosts. A live owner read after deployment still needs to confirm the cloud path.

@@ -35,7 +35,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { DEFAULT_URL } from '../client/config.mjs';
+import { DEFAULT_URL, requireIdentityFile } from '../client/config.mjs';
 import { requestCredential, signHeaders } from '../client/sign.mjs';
 import { checkBearerTransport } from '../client/transport.mjs';
 import { bareTicketId } from '../defaults/ticket-state';
@@ -63,8 +63,8 @@ const LEG_ID = /^[a-z][a-z0-9-]{0,39}$/;
 export const REPLAY_USAGE = `baton leg replay <repository>:<ticket> <leg> [--run <n> | --run-id <id>] [--against <sha>]
                 [--accept-moved] [--home <dir>] [--url <url>] [-i KEY] [--env NAME]…
                 [--report <file>] [--executor <source>] [--timeout-s <seconds>]
-  re-run one recorded leg run without a claim; nothing is written to Baton (R-BTN-84). -i KEY is
-  an owner's or an administrator's key, with which the run is read; --home is the home checkout
+  re-run one recorded leg run without a claim; nothing is written to Baton (R-BTN-84). The run
+  is read with an owner's or administrator's key (-i KEY, else BATON_KEY_FILE). --home is the checkout
   whose git holds the course's scripts and the ticket's code (default: $BATON_HOME, else .);
   --env names one more variable the replay environment keeps (a model provider's key), beside
   PATH, LANG, TZ, TERM and an isolated HOME — nothing else of the runner's own reaches the leg.`;
@@ -82,7 +82,7 @@ export interface ReplayArgs {
   acceptMoved: boolean;
   home: string;
   url: string;
-  /** `-i KEY`: the owner's or administrator's key the run is read with. */
+  /** `-i KEY`, else BATON_KEY_FILE: the owner's or administrator's key the run is read with. */
   key: string;
   /** `--env NAME`: one more name the replay environment keeps. */
   envNames: string[];
@@ -140,8 +140,8 @@ export function parseReplayArgs(argv: string[], env: NodeJS.ProcessEnv = process
   if (!q) throw new Error('the ticket is <repository>:<id>');
   if (positional.length !== 2) throw new Error('baton leg replay takes <repository>:<ticket> <leg>');
   if (!LEG_ID.test(positional[1])) throw new Error('the leg is a leg id of the ticket\'s course');
-  if (out.key == null) throw new Error('-i KEY (an owner\'s or an administrator\'s key the run is read with)');
-  return { repository: q[1], ticket: q[2], leg: positional[1], key: out.key, ...out, envNames: [...new Set(out.envNames)] };
+  const key = requireIdentityFile(out.key, 'an owner or administrator key file', env);
+  return { repository: q[1], ticket: q[2], leg: positional[1], ...out, key, envNames: [...new Set(out.envNames)] };
 }
 
 /** One run as the runs read carries it (§14's, with what replay needs beside it). */

@@ -246,7 +246,26 @@ export const MAX_SIGNED_BODY = 1 << 20;
 
 const LABEL_AND_PARAMS = /^([a-z][a-z0-9_-]{0,31})=(\("@method" "@authority" "@path" "@query" "content-digest"\)((?:;[a-z]+=(?:"[\x20\x21\x23-\x5b\x5d-\x7e]*"|[0-9]{1,15})){4}))$/;
 const PARAM = /;([a-z]+)=(?:"([\x20\x21\x23-\x5b\x5d-\x7e]*)"|([0-9]{1,15}))/g;
+const SIGNATURE = /^([a-z][a-z0-9_-]{0,31})=:([A-Za-z0-9+/]+={0,2}):$/;
 const NONCE = /^[A-Za-z0-9+/_=-]{22,64}$/;
+
+/** R-BTN-159: identify a single proxy signature for dispatch only. The agent is
+ *  untrusted; this neither verifies it nor uses it to authorize anything. Keep
+ *  partial, mixed and Baton signatures on the strict R-BTN-13 path. */
+export function isWebBotSignature(headers: Headers): boolean {
+  if (!headers.get('Signature-Agent') || headers.has('Content-Digest')) return false;
+  const label = SIGNATURE.exec(headers.get('Signature') ?? '')?.[1];
+  if (!label) return false;
+  const input = headers.get('Signature-Input') ?? '';
+  const [components, ...params] = input.split(';');
+  if (!components.startsWith(`${label}=(`) || !components.endsWith(')') || input.includes(',')) return false;
+  const fields = components.slice(label.length + 2, -1).split(' ');
+  if (!fields.includes('"@authority"') || !fields.includes('"signature-agent"') ||
+      !fields.every(field => /^"[@a-z0-9-]+"$/.test(field)) || fields.includes('"content-digest"')) return false;
+  const tags = params.filter(p => p.startsWith('tag='));
+  return tags.length === 1 && tags[0] === 'tag="web-bot-auth"' &&
+    params.every(p => /^[a-z]+=(?:"[^"\\]*"|[0-9]+)$/.test(p));
+}
 
 /** An API key (R-BTN-159): `bak_<id>_<secret>`, 64 random bits of id and 256 of secret, hex —
  *  an administrator's, an owner's or a runner's, beside SSH keys at the holder's choice. Its
@@ -480,7 +499,7 @@ export async function verifyRequest(
   if (p.tag !== REQUEST_NAMESPACE) throw unauthenticated(`the signature's tag must be "${REQUEST_NAMESPACE}"`);
   if (!NONCE.test(p.nonce)) throw unauthenticated('the nonce must be 128 random bits, encoded');
   if (!KEY_FINGERPRINT.test(p.keyid)) throw unauthenticated('keyid must be the key fingerprint, SHA256:…');
-  const sm = /^([a-z][a-z0-9_-]{0,31})=:([A-Za-z0-9+/]+={0,2}):$/.exec(sigHeader.trim());
+  const sm = SIGNATURE.exec(sigHeader.trim());
   if (!sm || sm[1] !== label || sm[2].length > 4096) throw unauthenticated(`Signature must carry the ${label} signature as a byte sequence`);
 
   const url = new URL(req.url);
