@@ -2,6 +2,26 @@
    panels. Tokens only; a leg's state is a shape and a word before it is a colour. */
 .course-cards { display: flex; flex-direction: column; gap: 16px; }
 .course-card { gap: 10px; }
+.course-diagnostics { min-width: 0; }
+.course-diagnostics summary, .recovery summary { cursor: pointer; color: var(--link); padding: 8px 0; }
+.recovery {
+  border: 1px solid var(--line2); border-left: 3px solid var(--warn); border-radius: var(--radius);
+  background: var(--panel); padding: 16px; margin-bottom: 14px; display: grid; gap: 12px;
+  grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; font-size: 14px; line-height: 1.5;
+}
+.course-card .recovery { background: var(--sunk); margin: 0; }
+.recovery h3 { margin: 0; font-size: 16px; }
+.recovery p, .recovery ul { margin: 4px 0; }
+.recovery ul { padding-left: 20px; }
+.recovery li { padding: 3px 0; }
+.recovery input { margin-right: 8px; }
+.recovery-batch { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.recovery details, .recovery-queue { border-top: 1px solid var(--line); }
+.recovery-queue { padding-top: 12px; }
+.recovery-counts { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
+.recovery-meter { margin: 8px 0; border-radius: 4px; background: var(--warn); height: 7px; overflow: hidden; }
+.recovery-meter span { display: block; height: 100%; background: var(--barline); border-right: 2px solid var(--fg); }
+.recovery-advice { margin-top: 10px; padding: 12px; background: var(--sunk); border-radius: var(--radius-s); }
 .course-line { margin: 0 0 4px; font-size: 13px; color: var(--mut); overflow-wrap: anywhere; }
 .course-line strong { color: var(--fg); }
 .course-foot { font-size: 12.5px; margin-top: 12px; }
@@ -15,7 +35,7 @@
 .path-step { white-space: nowrap; }
 .path-step + .path-step::before { content: "· "; color: var(--dim); }
 .leg-state { white-space: nowrap; }
-.leg-blocked { color: var(--warn); font-weight: 600; }
+.leg-blocked, .leg-held { color: var(--warn); font-weight: 600; }
 .leg-running { color: var(--ok); }
 .leg-quiet { color: var(--mut); }
 .course-card .chips, .course-panel .chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
@@ -41,7 +61,7 @@
 .cg-running .cg-glyph, .cg-running .cg-words { fill: var(--ok); }
 .cg-ready .cg-line { stroke: var(--barline); }
 .cg-backing-off .cg-line { stroke-dasharray: 2 4; }
-.cg-blocked .cg-line { stroke: var(--warn); stroke-width: 2.2; stroke-dasharray: 7 4; }
+.cg-held .cg-line, .cg-blocked .cg-line { stroke: var(--warn); stroke-width: 2.2; stroke-dasharray: 7 4; }
 .cg-blocked .cg-glyph, .cg-blocked .cg-words { fill: var(--warn); font-weight: 700; }
 .cg-over .cg-line { stroke-width: 3.2; }
 .cg-over .cg-queue { fill: var(--warn); font-weight: 600; }

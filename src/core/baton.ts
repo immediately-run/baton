@@ -17,6 +17,7 @@ import { RunnerCredentialCutover } from './runnerCredentialCutover';
 import { Waits } from './waits';
 import { RunnerFaults } from './runnerFaults';
 import { QueueHealth } from './queueHealth';
+import { Recovery } from './recovery';
 import { Admin } from './admin';
 import { batonNow } from '../shared/baton.mjs';
 import { RunnerApi } from './runnerApi';
@@ -105,6 +106,7 @@ export class BatonCore {
    *  stuck ends a wait reaches Needs you through. */
   readonly waits: Waits;
   readonly queueHealth: QueueHealth;
+  readonly recovery: Recovery;
   /** §12.8 (B-145): the repository policies, their floors, their guarantees. */
   readonly policies: Policies;
   /** §2.3 (R-BTN-87; R3-1258): the envelope's figures, its crossings and the day's usage
@@ -134,6 +136,7 @@ export class BatonCore {
   readonly outside: <T>(work: () => Promise<T>) => Promise<T>;
 
   constructor(private readonly ports: Ports) {
+    this.recovery = new Recovery(ports.recoveryObserver);
     this.now = ports.clock ?? batonNow;
     this.random = ports.random ?? systemRandom;
     this.store = versionedStore(ports.store);
@@ -603,6 +606,9 @@ export class BatonCore {
     const trailing = this.syncTrailingQueued ? this.webhooks.nextTrailing() : null;
     if (trailing !== null) await this.armBy(trailing);
     await this.armBy(this.blocks.nextDue());
+    if (this.ports.recoveryObserver) {
+      this.ports.dispatch.defer(this.recovery.observe(this.store, this.now()).catch(() => undefined));
+    }
     // R-BTN-116: the earliest person expiry still pending, so the alarm wakes at the instant.
     await this.armBy(this.questions.nextDue());
     // R-BTN-90 (B-234): the earliest armed claim deadline, so a run's clock wakes the alarm.

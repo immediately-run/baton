@@ -1,0 +1,39 @@
+// The deployment selects one approved repository and a private observer. No
+// address, credential, tool or command comes from the course or its tickets.
+import type { Observer } from '../core/ports';
+
+const short = (s: unknown): s is string => typeof s === 'string' && s.trim().length > 0 && s.length <= 500;
+
+export function recoveryObserver(repository: unknown, send: (body: string, signal: AbortSignal) => Promise<Response>): Observer | undefined {
+  if (typeof repository !== 'string' || !/^[a-z][a-z0-9-]{0,39}$/.test(repository)) return;
+  return {
+    repository,
+    async snapshot(packets, truncated) {
+      const res = await send(JSON.stringify({ repository, packets, truncated }), AbortSignal.timeout(3000));
+      await res.body?.cancel();
+      if (!res.ok) throw new Error('observer unavailable');
+    },
+    async diagnose(incident) {
+      const body = JSON.stringify({ repository, incident });
+      if (body.length > 8192) return null;
+      const res = await send(body, AbortSignal.timeout(20_000));
+      if (!res.ok || !res.body) return null;
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let raw = '';
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        raw += decoder.decode(value, { stream: true });
+        if (raw.length > 8192) { await reader.cancel(); return null; }
+      }
+      const answer = JSON.parse(raw + decoder.decode());
+      if (!answer || answer.repository !== repository || JSON.stringify(answer.incident) !== JSON.stringify(incident)) return null;
+      const { hypothesis, check, uncertainty, sources, created, expires } = answer;
+      if (!Number.isSafeInteger(created) || (expires !== undefined && !Number.isSafeInteger(expires))) return null;
+      if (![hypothesis, check, uncertainty].every(short) || !Array.isArray(sources) || !sources.length ||
+          sources.length > 8 || !sources.every(short)) return null;
+      return { hypothesis, check, uncertainty, sources, created, expires };
+    },
+  };
+}

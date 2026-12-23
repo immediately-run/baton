@@ -51,6 +51,12 @@ export function formOf(entry: Pick<Action, 'input' | 'http'>, context: Record<st
       const path = prefix + name;
       const need = required.includes(name);
       if (top && name === 'confirm') continue; // the dialog's, never a field
+      if (top && prop.contextOnly) {
+        if (context[name] != null) preset[path] = context[name];
+        else if (need) undrawable ??= path;
+        continue;
+      }
+      if (top && !need && context[name] === null && prop.const === undefined && !isScalar(match[name])) continue;
       if (prop.const !== undefined) {
         preset[path] = prop.const;
         continue;
