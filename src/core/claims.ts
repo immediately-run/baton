@@ -3497,7 +3497,24 @@ export class Claims {
   resolveRetryDecisions(actor: string, repo: string, body: unknown, session: boolean) {
     const a = checkRetryDecisions(body);
     if (session && !a.dry_run && !a.confirm) throw new BatonError('confirm-required', 'confirm the batch before answering');
-    const tickets = this.retryDecisions(repo, a.station, a.since);
+    let tickets = this.retryDecisions(repo, a.station, a.since);
+    if (a.selection) {
+      // S-BTN-289. Recheck every target inside the same transaction as the restarts.
+      const { course, leg, notice, reason, tickets: selected } = a.selection;
+      const members = new Set(this.rows<{ ticket_id: string }>(
+        `SELECT m.ticket_id FROM leg_queue_members m
+         JOIN ticket_overrides o ON o.ticket_id = m.ticket_id AND o.hold = 1 AND o.hold_reason = ?
+         JOIN conditions n ON n.repository_id = m.repository_id AND n.id = ? AND n.type = 'baton.queue-over'
+           AND n.ref = ? AND n.reraised = ? AND n.outcome = 'open'
+         WHERE m.repository_id = ? AND m.course_id = ? AND m.leg = ?`,
+        reason, notice, `${course}:${leg}`, a.selection.reraised, repo, course, leg).map(t => t.ticket_id));
+      const wanted = new Map(selected.map(t => [t.ticket_id, t.condition_id]));
+      tickets = tickets.filter(t => members.has(t.ticket_id) && wanted.get(t.ticket_id) === t.condition_id);
+      if (tickets.length !== selected.length) {
+        const missing = selected.filter(s => !tickets.some(t => t.ticket_id === s.ticket_id));
+        throw new BatonError('conflict', `Nothing changed. Queue, hold or decision changed for ${missing.map(t => t.ticket_id).join(', ')}. Review the current selection.`);
+      }
+    }
     if (!a.dry_run) {
       for (const { ticket_id, condition_id } of tickets) this.resolveCondition(actor, ticket_id, { restart: a.answer, condition_id });
       this.event('admin', actor, { act: 'resolve-all', restart: a.answer, station: a.station, since: a.since, count: tickets.length }, null, null, repo);
