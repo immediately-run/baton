@@ -5,7 +5,7 @@ import { ticketsMarkdown } from '../../src/defaults/tickets-markdown';
 import { validateCourse } from '../../src/core/course';
 import { advance, claimItem, course, cutover, endClaim, Git, INFERS, placed, recommended, register, rows, withCore } from '../helpers';
 
-it.each(['declared', 'refuse'])('S-BTN-447: an unattended implement hands off a proposed need: %s', async (option) => {
+it.each(['declared', 'refuse'])('S-BTN-468: an unattended implement hands off a proposed need: %s', async (option) => {
   const { graph } = splitCourseFile(homeCourse);
   const { version } = homeCourse;
   expect(validateCourse(graph)).toEqual([]);

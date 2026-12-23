@@ -66,10 +66,16 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     `public_key`.
   - **How it is sent.** `Authorization: Bearer <key>` in place of a signature, on `/v1/admin/*`,
     `/v1/owner/*`, `/v1/runner/*` and the arena reads; a runner adds its secret
-    (R-BTN-14). `baton … -i FILE`, `BATON_KEY_FILE` and `BATON_KEY` send it under R-BTN-158's
-    transport rule. Baton hashes the key and compares every byte
-    with the hash on the public line its fingerprint names. An unknown fingerprint, a wrong
-    secret or a malformed bearer is `unauthenticated`.
+    (R-BTN-14). The CLI selects the key file by R-BTN-127; a runner can also take the key
+    directly from `BATON_KEY`. R-BTN-158 governs transport. Baton hashes the key and compares
+    every byte with the hash on the public line its fingerprint names. An unknown fingerprint,
+    a wrong secret or a malformed bearer is `unauthenticated`.
+  - **Signing proxies.** On a route accepting an API key, Baton authenticates that bearer
+    even when a proxy adds a single `web-bot-auth` signature covering `@authority` and
+    `signature-agent`. The proxy supplies no authority. The signature must have one matching
+    label in both headers, a single tag, a `Signature-Agent` header and no `Content-Digest`
+    header or component. Other signature headers take precedence under R-BTN-13; a failed
+    signature never triggers a retry with a bearer.
   - **Records and revocation.** Acts are recorded as `admin:bak_<id>`, `owner:bak_<id>` or
     `member:bak_<id>`. A runner's, owner's or member's key of either kind stops at its next call
     after `baton admin key revoke` (R-BTN-57); an administrator's stops when its line leaves
@@ -291,10 +297,17 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     API key (R-BTN-159). It excludes `-i` and sends the `BATON_OWNER_KEY` placeholder only to
     the HTTPS origin configured by `BATON_URL` (or the default), port 443, without following
     redirects. The proxy substitutes the key; a missing placeholder or a literal API key fails
-    before the request. Otherwise the key is the one `-i <file>` names, else the one `keys.json` (R-BTN-137) maps
-    to the role for the origin called. A human-only key is mapped only where its custody allows
-    (R-BTN-185), else given as `-i`. A command whose caller is an approver list tries the roles
-    the list in force names (R-BTN-188). No key for the role exits 2, naming the role.
+    before the request. Proxy mode ignores `BATON_KEY_FILE`.
+    - When a command needs a key file, it uses `-i <file>` if given, else `BATON_KEY_FILE`.
+      The final fallback is the key `keys.json` maps to the role for the origin called
+      (R-BTN-137; this lookup is not built yet). A blank `BATON_KEY_FILE` counts as unset.
+      A blank `-i` argument is an error. If the file cannot be used or Baton refuses its key,
+      the CLI never tries another key. Setting the variable alone does not turn local help
+      into a keyed request or token registration into a runner key replacement.
+    - A human-only key may be configured only where its custody allows (R-BTN-185), else
+      given as `-i`. A command whose caller is an approver list looks up the roles the list
+      in force names (R-BTN-188). No key for a required role exits 2, naming the role, `-i`
+      and `BATON_KEY_FILE`.
   - **The arenas the CLI knows.** `~/.config/baton/homes.json` holds the CLI's saved entries:
     `{default?: <name>, homes: {<name>: {origin, repository, checkout?}}}`, each an arena on an
     origin and, optionally, a checkout of it, the name matching an arena id's pattern
@@ -349,7 +362,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `leg status`, `output`, `done`, `suspend`, `release`, `yield`, `raise` | the local channel, inside a leg; `leg events` and `leg ticket` are proposed ([conditions](../proposals/conditions.md)) | R-BTN-106, R-BTN-160 |
   | `blocked [<ticket>] [--repository <id> --on <kind>:<ref> [--transitive]]` | a ticket's or the arena's blocks (`repo.blocked`) | R-BTN-75 |
   | `ticket show <ticket>` | reads one ticket | R-BTN-194 |
-  | `ticket history <ticket>` | a ticket's history | R-BTN-81 |
+  | `ticket history <ticket> [--stream overrides]` | a ticket's history or its override events, following renumberings | R-BTN-81 |
   | `ticket why <ticket> [--replay]` | the latest selection verdict and why | R-BTN-205 |
   | `ticket hold <ticket> [--stop-holder [--yes]]`, `ticket unhold <ticket>`, `ticket expedite <ticket> [--clear]` | the overrides | R-BTN-12, R-BTN-186 |
   | `ticket route <ticket> <leg> \| --clear` | queues or clears a leg (proposed: [data model and API](../proposals/data-model-and-api.md#other-reads-and-owner-routes)) | R-BTN-83 |
@@ -721,6 +734,17 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     `/runners/{runner}`, `/queue-health`, `/access`, `/policy`, `/rules`, `/attestations`, `/sync`.
   - The tenant screens, an administrator's session only: `/repositories`, `/instances`,
     `/resources`, `/capacities`, `/settings`, `/state`, `/sessions`.
+
+  Conditions presents the R-BTN-163 list as an inbox (S-BTN-455). It groups open entries by
+  severity, kind and whether the current session can act, another route or role is needed,
+  there is no action to take, or the authority is unknown. Classification uses the reads,
+  registry controls and validated session links, not a client role check. Within a severity,
+  groups rank by their highest-impact entry and entries by their own waiting count, then by
+  age and a stable id. Group summaries show entry count, oldest age and the largest single
+  wait, never a sum of overlapping dependents. Technical details and choices expand in place.
+  The URL carries the type, ticket, authority and questions-only filters and the separate
+  history toggle. The repository retry batch is unavailable in filtered views: the filters
+  are not batch scope. Its own preview, scope inputs, confirmation and results stay unchanged.
 
   Access and Rules each draw `GET /v1/owner/{repository}/grants` (§14): Access shows who or
   what may act (owner keys, runner grants and sync keys); Rules shows what the arena enforces

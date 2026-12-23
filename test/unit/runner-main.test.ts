@@ -32,7 +32,11 @@ import { builtinExecutor, type Executor } from '../../src/runner/executor';
 import { emptyState, leaseLostFrom, StateFile } from '../../src/runner/state';
 import { credentialIdentity, openInstallation, readRunnerSecret } from '../../src/runner/installation';
 import { DatabaseSync } from 'node:sqlite';
-import { channelPath, LegChannel } from '../../src/runner/channel';
+import { callChannel, channelPath, LegChannel } from '../../src/runner/channel';
+import { isClaimAnswer } from '../../src/runner/replies';
+import protocolExamples from '../fixtures/protocol/messages.json';
+import { readArtifact } from '../../src/runner/contracts';
+import { unboundedAt } from '../../src/shared/schema.mjs';
 import { allocatedHandle, recoveredResult } from '../../src/runner/operationRecovery';
 import type { PersistedClaim } from '../../src/runner/state';
 import { HARD_STOP_MS } from '../../src/runner/lifecycle';
@@ -74,11 +78,15 @@ describe('S-BTN-453 private CLI runner state', () => {
       },
       admit() {},
     });
-    const server = supervisor(join(root, 'test'), approvals, host);
+    const available = new Map(approvals);
+    available.delete(target);
+    const server = supervisor(join(root, 'test'), () => available, host);
     const env = { ...process.env, XDG_STATE_HOME: dir };
     const args = (path: string) => ['--instance', 'test', '--target', path];
     try {
       await server.listen();
+      await expect(upgradeCommand(args(target), env)).rejects.toThrow('refused');
+      available.set(target, approvals.get(target)!);
       const { stdout } = await promisify(execFile)(process.execPath, ['cli/baton.mjs', 'runner', 'upgrade', ...args(target)], { env });
       expect(stdout).toContain('activated 4');
       await expect(upgradeCommand(args(incompatible), env)).rejects.toThrow('refused');
@@ -801,6 +809,13 @@ describe('parseRunArgs', () => {
       expect(() => parseRunArgs(['--beat-every-ms', invalid], {})).toThrow('--beat-every-ms: an integer of at least 50 ms');
     }
   });
+  it('S-BTN-454: refuses lease settings outside the server bounds', () => {
+    expect(parseRunArgs([], {}).leaseTimeoutSeconds).toBeUndefined();
+    for (const n of ['900', '86400']) expect(parseRunArgs(['--lease-timeout-s', n], {}).leaseTimeoutSeconds).toBe(Number(n));
+    for (const n of ['899', '86401', '900.1', 'Infinity', '1e3']) {
+      expect(() => parseRunArgs(['--lease-timeout-s', n], {})).toThrow('--lease-timeout-s');
+    }
+  });
 });
 
 // B-83: the agent_command a runner runs. runMain reads process.env directly, and the process
@@ -1232,6 +1247,11 @@ describe('the courses a runner serves (R-BTN-131, B-103)', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   };
+  it('S-BTN-454: requests the configured lease in the first heartbeat', async () => {
+    const dir = declaring({ skills_version: 3, courses: [{ id: 'create-pr', version: 1 }], agent_command: 'true' });
+    const { seen } = await probe(dir, ['--lease-timeout-s', '11400']);
+    expect(seen.heartbeats[0].lease_timeout_s).toBe(11400);
+  });
   it('runMain without --course declares every declared course in the heartbeat, and the banner names them (B-103)', async () => {
     const dir = declaring({ skills_version: 3, courses: [{ id: 'create-pr', version: 1 }, { id: 'create-spec', version: 2 }], agent_command: 'true' });
     const { lines, seen } = await probe(dir);
@@ -2941,6 +2961,42 @@ describe('S-BTN-378 unsupported protocol entries', () => {
       repository: 'docs', courses: [{ course: 'roadmap-pr', version: 3 }], readConcurrency: () => 1, beatEvery: 100,
       now, log: vi.fn(), executor: { source: 'test' } }, state, null, () => ({ live: [], persisted: state.get().claims ?? [], epoch: 0, pendingRequests: 0 }), () => {});
   }
+
+  it('S-BTN-452: the runner channel and claim reply boundary agree with the wire examples', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-wire-'));
+    try {
+      const { run } = withRun({ conditions: async () => ({ condition_id: 1 }) } as unknown as BatonApi, dir);
+      const course = { course: 'test', scripts: new Map(), scratch: dir, graph: graphOf(definition), schema: stdSchema,
+        outputSchema: (_leg: string, name: string) => name === 'url' ? 'std:url@1' : undefined };
+      for (const [id, fixture] of Object.entries(protocolExamples)) {
+        if (!id.startsWith('channel:')) continue;
+        for (const [values, ok] of [[fixture.valid, true], [fixture.invalid, false]] as const) {
+          for (const req of values) {
+            const socket = join(dir, 'leg.sock');
+            const channel = await LegChannel.serve(socket);
+            try {
+              channel.listen(run['channelHandler'](course, 'plan', { claim: { station: 'filed' } }));
+              const answer = await callChannel(socket, req as { op: string }, 1000);
+              expect(answer.ok, `${id}: ${JSON.stringify(answer)}`).toBe(ok);
+            } finally { channel.close(); }
+          }
+        }
+      }
+      const claim = { claim_id: 1, ticket_id: 'docs:T-1', nonce: 'nonce', snapshot_sha: 'a'.repeat(40), station: 'filed', legs: ['plan'] };
+      const answers = protocolExamples['claim:decision_answers'];
+      for (const decision_answers of answers.valid) expect(isClaimAnswer({ ...claim, decision_answers })).toBe(true);
+      for (const decision_answers of answers.invalid) expect(isClaimAnswer({ ...claim, decision_answers })).toBe(false);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it('S-BTN-452: the runner checks standard values at the artifact read boundary', async () => {
+    for (const [id, fixture] of Object.entries(protocolExamples)) {
+      if (!id.startsWith('std:') || id === 'std:api-capacity@1' || !unboundedAt(id, stdSchema)) continue;
+      const read = (value: unknown) => readArtifact('.', { name: 'fixture', schema: id, value }, stdSchema, { git: [], web: [], buckets: [] });
+      for (const value of fixture.valid) await expect(read(value), id).resolves.toEqual(value);
+      for (const value of fixture.invalid) await expect(read(value), id).rejects.toThrow(`value fails ${id}`);
+    }
+  });
 
   it('S-BTN-383: releases a stamped claim before advancing or running', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-unsupported-'));

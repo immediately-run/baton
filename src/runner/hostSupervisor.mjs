@@ -11,7 +11,6 @@ const fence = (s) => s.lease_lost ? 0 : s.last_ok + s.lease_timeout_s * 1000 - 2
  * The host verifies resources beside the bundle (including dependencies). */
 export async function launchInstallation({ installation, instance, binding, credentials, approvals,
   initial, custodian, verifyResources, holdHome, exited, env = process.env, diagnostics = false }) {
-  approvals = structuredClone(approvals);
   const store = installation.file;
   const dir = dirname(store.path);
   let stopping = false;
@@ -30,7 +29,7 @@ export async function launchInstallation({ installation, instance, binding, cred
     // provider configuration for probes and source sessions. Pass the file
     // location, never copy the supervisor's entire environment.
     childEnv: { PATH: env.PATH, HOME: env.HOME, XDG_STATE_HOME: env.XDG_STATE_HOME,
-      E2B_LEG_SECRETS: env.E2B_LEG_SECRETS },
+      E2B_LEG_SECRETS: env.E2B_LEG_SECRETS, BATON_RUN_TESTS_TIMEOUT_S: env.BATON_RUN_TESTS_TIMEOUT_S },
     handshake: true, startBudgetMs: 10000, exited,
     stopping: () => stopping || store.failed,
     pause() {
@@ -55,10 +54,10 @@ export async function launchInstallation({ installation, instance, binding, cred
       return { slots, target: s.controller?.target ?? initial, protocol: 1, schema: 2,
         fenceAt: Math.min(s.last_ok ? fence(s) : Date.now() + 60000, ...[...live.values()].map((v) => v.until)) };
     },
-    async preflight(build, plan) {
-      check(build.cli && await verifyResources(build) && await verifyResources(approvals.get(plan.target)));
-      check(approvals.get(plan.target).executor === build.executor);
-      for (const candidate of [build, approvals.get(plan.target)]) {
+    async preflight(build, plan, previous) {
+      check(build.cli && previous.cli && await verifyResources(build) && await verifyResources(previous));
+      check(previous.executor === build.executor);
+      for (const candidate of [build, previous]) {
         check(candidate.executor.startsWith('pinned:') && !candidate.argv.some((v) =>
           ['--lock', '--import-session', '--instance', '--executor', '--follow-course-branch'].includes(v)));
         const index = candidate.argv.indexOf('--course-commit');

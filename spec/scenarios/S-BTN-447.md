@@ -1,9 +1,14 @@
 ---
-title: "S-BTN-447 unattended implement proposes an outside need"
-description: "Unattended implement hands the owner a proposed outside need at filed without opening a PR or spending an attempt; a synced need blocks implement, while refusal returns the answer to its next run."
+title: "S-BTN-447 a course change shows its resolved difference"
+description: "The CLI compares the resolved courses at two commits. CI requires the computed diff in the PR description, and the merge leg quotes it when handing the PR to a person."
 section: "§5"
-order: 10
+order: 440
 ---
-An unattended `create-pr` implement that cannot proceed proposes the exact outside need and a reason, without opening a PR. `declare-need` waits under Needs you at `filed`; no failed attempt counts. The owner lands the entry in `needs:`, waits for the sync, then answers `declared`: `implement` is blocked by the synced need. If the owner answers `refuse` instead, `implement` can run again and receives the refusal with the original proposal. Neither answer reaches `delivered` or `merged`. The refreshed stub neither offers nor accepts proposals on a home pin or synced graph without the route. Without a valid proposal or other checked result, a run with no PR still fails.
+Between two commits, report an added capability and a changed review bound, but print nothing
+for equivalent resolved courses. A PR changing `.baton/` fails the description check without the
+exact computed block, even if the block is empty. The merge leg leaves the control change open
+for a person to land and quotes the difference it computed from the tested candidate. The
+bounded claim detail preserves the complete comment URL if it fits or identifies the comment
+on the home PR without truncating the reference.
 
-**Rules:** R-BTN-131, R-BTN-195, R-BTN-116, R-BTN-120
+**Rules:** R-BTN-134

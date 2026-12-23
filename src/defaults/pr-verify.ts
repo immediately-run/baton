@@ -18,7 +18,7 @@ import { githubHeadInBase } from './forges/github-facts';
 import { fromRemote, targetOf, type RegisteredTargets } from './forges/targets';
 import { branchMatches, latestHeadVerdict, matchPatterns, prRefs, siblingCiOf, ticketOwns, verdictOf, type PrFact } from './course-pr';
 import { mappedMerges } from './outside-work';
-import type { ForgeClient, OpenPrRef } from './forges/types';
+import type { OpenPrRef } from './forges/types';
 import { parseFrontmatter, resolveTicketRepo, strList } from './tickets-markdown';
 import { hostOf } from './forges/remote';
 import { forgeConnection, gitRepoUrl, publicHost } from './forges/connection.mjs';
@@ -367,7 +367,7 @@ interface MergedRead {
 }
 
 export class MultipleHomePrs extends LegError {
-  constructor(readonly repository: string, readonly prs: readonly { number: number; headRefOid: string; sameRepository?: boolean }[]) {
+  constructor(readonly repository: string, readonly prs: readonly { number: number; headRefName: string; headRefOid: string; sameRepository?: boolean }[]) {
     super('error.blocked', 'cannot choose between several mapped open PRs in the home repository');
   }
 }
@@ -390,6 +390,7 @@ export async function mappedHomePr(ask: PrOpenAsk, run: PrExec) {
   const [pr] = prs;
   return { branch: pr.headRefName, oid: pr.headRefOid, base: pr.baseRefName, defaultBranch: forge.defaultBranch,
     headChecks: forge.headChecks,
+    comment: (body: string) => forge.comment(pr.number, body),
     ci: async () => siblingCiOf([{ checks: await forge.headChecks(pr.headRefOid) }]),
     ...(pr.draft ? { ready: () => forge.ready(pr) } : {}) };
 }
