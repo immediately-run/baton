@@ -15,7 +15,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { ACTIONS, listsSession } from '../../src/core/actions';
 import { fixture, postSession, readAs, readSession, type Fixture } from '../lib/needsYouFixture';
-import { keyCall, ORIGIN } from '../helpers';
+import { keyCall, ORIGIN, register, runnerCall } from '../helpers';
 import { call as hostCall } from '#host';
 
 let f: Fixture;
@@ -25,6 +25,19 @@ beforeEach(async () => {
 });
 
 describe('S-BTN-306 the cutover’s retired routes (B-203)', () => {
+  it('no longer accepts server cutover, shadow reports or adoption', async () => {
+    const { secret, first } = await register('vm-a');
+    expect(first).not.toHaveProperty('mode');
+    expect((await runnerCall('/v1/runner/mode?repository=docs', { secret })).status).toBe(404);
+    for (const path of ['/v1/runner/shadow-report', '/v1/runner/adopt']) {
+      expect((await runnerCall(path, { secret, body: {} })).status).toBe(404);
+    }
+    for (const path of ['/v1/ui/cutover', '/v1/ui/adoptions/docs:A/confirm']) {
+      const gone = await postSession(f.cookie, path, { repository: 'docs', confirm: true });
+      expect([gone.status, gone.json.message]).toEqual([404, `no route POST ${path}`]);
+    }
+  });
+
   it('V1’s state read and its one completion route are no route; the completion’s own routes answer', async () => {
     const state = await readSession(f.cookie, '/v1/ui/state');
     expect([state.status, state.json.code, state.json.message]).toEqual([404, 'not-found', 'no route GET /v1/ui/state']);
@@ -42,7 +55,7 @@ describe('S-BTN-306 the cutover’s retired routes (B-203)', () => {
 
   it('the session’s write surface stands, each a registry entry a session may call', async () => {
     const kept = ['/v1/ui/board/accept', '/v1/ui/claims/{claim}/reap',
-      '/v1/ui/claims/{claim}/fence-clear', '/v1/ui/claims/{claim}/confirm', '/v1/ui/claims/{claim}/release', '/v1/ui/cutover', '/v1/ui/adoptions/{ticket}/confirm', '/v1/ui/logout', '/v1/ui/conditions/{condition}/resolve', '/v1/ui/claims/{claim}/join'];
+      '/v1/ui/claims/{claim}/fence-clear', '/v1/ui/claims/{claim}/confirm', '/v1/ui/claims/{claim}/release', '/v1/ui/logout', '/v1/ui/conditions/{condition}/resolve', '/v1/ui/claims/{claim}/join'];
     const posts = ACTIONS.filter((a) => a.http.method === 'POST' && (a.ui?.route ?? a.http).path.startsWith('/v1/ui/'));
     expect([...new Set(posts.map((a) => (a.ui?.route ?? a.http).path))].sort()).toEqual([...kept].sort());
     for (const a of posts) expect([a.id, listsSession(a)]).toEqual([a.id, true]);

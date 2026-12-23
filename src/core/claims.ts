@@ -363,7 +363,7 @@ const GATE_REFUSAL_CODES: Readonly<Partial<Record<number | string, ErrorCode>>> 
 };
 const gateRefusalCode = (rule: number | string): ErrorCode => GATE_REFUSAL_CODES[rule] ?? 'not-eligible';
 const SCHEDULING_REFUSALS = new Set<ErrorCode>([
-  'no-eligible-ticket', 'not-eligible', 'blocked', 'frozen', 'not-cut-over',
+  'no-eligible-ticket', 'not-eligible', 'blocked', 'frozen',
   ...Object.values(GATE_REFUSAL_CODES).filter((code): code is ErrorCode => code !== undefined),
 ]);
 const queueRefusalCode = (error: BatonError) =>
@@ -438,14 +438,6 @@ export class Claims {
   private event(kind: string, actor: string, detail: unknown, ticketId: string | null = null, claimId: number | null = null, repo?: string) {
     logEvent(this.c.store, this.c.now(), kind, actor, detail, ticketId, claimId, repo ?? (ticketId ? repositoryOf(ticketId) : null));
   }
-  /** Whether the ticket's repository has cut over (R-BTN-28, per repository). */
-  private cutOver(ticketId: string) {
-    return this.rows('SELECT 1 FROM repositories WHERE id = ? AND cutover_at IS NOT NULL', repositoryOf(ticketId)).length > 0;
-  }
-  private anyCutOver() {
-    return this.rows('SELECT 1 FROM repositories WHERE cutover_at IS NOT NULL AND retired_at IS NULL').length > 0;
-  }
-
   // ── the repository policy's stops (§12.8, B-145) ────────────────────────────────────────
 
   /** R-BTN-189: every repository a ticket reaches — its home and each `repos:` entry that
@@ -859,7 +851,7 @@ export class Claims {
    * the tickets whose queued leg is ready with none of its posted barred tags on the runner, a
    * sync since their last end, rules 3, 4, 9 and
    * 10, in the default order — expedite, `to_end`, rank, `ready_since`, id — numbered within the
-   * group, and the `page`th 50 of each group. Only cut-over repositories are claimed through Baton.
+   * group, and the `page`th 50 of each group.
    * Rule 9 is per group, so it is read after the query (`r9`): `rule9` drops the groups it
    * refuses, and one reading serves the recommendation and a refusal's `stale-skills` check
    * alike (B-237).
@@ -916,7 +908,7 @@ export class Claims {
          JOIN ticket_next_legs a ON a.ticket_id = w.id AND a.leg = s.next_leg AND a.state = 'ready'          -- rule 1
          LEFT JOIN ticket_overrides xo ON xo.ticket_id = w.id                                                 -- the owner's expedite beside the ticket's
          LEFT JOIN inherited_urgency xu ON xu.ticket_id = w.id                                                -- R-BTN-370: a target's inherited keys
-         WHERE p.cutover_at IS NOT NULL AND p.retired_at IS NULL
+         WHERE p.retired_at IS NULL
            AND (:repository IS NULL OR w.repository_id = :repository)
            AND NOT EXISTS (SELECT 1 FROM ticket_bars b JOIN runner_tags t ON t.tag = b.tag
                            WHERE b.ticket_id = w.id AND b.leg = a.leg AND t.runner_id = :runner)                -- rule 8's posted bars
@@ -1010,7 +1002,7 @@ export class Claims {
               CASE WHEN ? THEN EXISTS (SELECT 1 FROM ready_tickets m WHERE m.repository_id = k.repository_id
                 AND m.course_id = k.id AND m.rank = ${UNRANKED_ORDINARY_SQL}) ELSE 0 END AS rank_tie
        FROM courses k JOIN repositories p ON p.id = k.repository_id JOIN board_head h ON h.repository_id = p.id
-       WHERE p.cutover_at IS NOT NULL AND p.retired_at IS NULL${repository ? " AND k.repository_id = ?" : ""}
+       WHERE p.retired_at IS NULL${repository ? " AND k.repository_id = ?" : ""}
        ORDER BY k.repository_id, k.id`, Number(full), ...(repository ? [repository] : []));
     if (scan) scan.groups = groups;
     const pages = scan?.pages ?? this.cache?.candidatePages;
@@ -1346,7 +1338,7 @@ export class Claims {
 
   /** R-BTN-47 (B-173): a ticket of a repository not registered — retired, or never there — is
    *  `not-found`, outside every rule that reads registered repositories, before any other
-   *  refusal a claim could meet (a ticket of it never reaches the cutover gate). */
+   *  refusal a claim could meet. */
   private refuseUnregisteredTicket(ticketId: string): void {
     if (!this.rows('SELECT 1 FROM repositories WHERE id = ? AND retired_at IS NULL', repositoryOf(ticketId)).length) {
       throw new BatonError('not-found', `${repositoryOf(ticketId)} is not registered`);
@@ -1358,7 +1350,6 @@ export class Claims {
       throw new BatonError('not-eligible', `${wanted}: no grant`, { rule: 7, rule_code: GATE_CODES[7] });
     }
     this.refuseUnregisteredTicket(wanted);
-    if (!this.cutOver(wanted)) throw new BatonError('not-cut-over', `${repositoryOf(wanted)}'s claims go through git until its cutover (R-BTN-28)`);
     this.refuseFull(w, repositoryOf(wanted));
     // §12.8 (B-145, R-BTN-189): a ticket that reaches a repository whose floored guarantee is
     // broken is not claimable — rule `floor`, `floor-broken`.
@@ -1420,7 +1411,7 @@ export class Claims {
   private queueFacts(w: RunnerFacts): QueueFact[] {
     const pages = this.rows<{ payload: string }>(`SELECT q.payload FROM repositories p
       CROSS JOIN queue_observation_pages q ON q.repository_id = p.id
-      WHERE p.cutover_at IS NOT NULL AND p.retired_at IS NULL
+      WHERE p.retired_at IS NULL
         AND (? IS NULL OR p.id IN (SELECT value FROM json_each(?)))`,
       w.grants ? 1 : null, w.grants ? JSON.stringify(Object.keys(w.grants)) : '[]');
     const facts = pages.flatMap(({ payload }) => Object.values(JSON.parse(payload) as Record<string, QueueFact>));
@@ -1608,7 +1599,7 @@ export class Claims {
     for (const q of this.rows<Queued & { active: number }>(`SELECT t.id AS ticket_id, t.repository_id, n.leg,
       COALESCE((SELECT MAX(c.ended_at) FROM claims c WHERE c.ticket_id = t.id AND c.ended_at > n.ready_since), n.ready_since) AS queued_since,
       EXISTS (SELECT 1 FROM claims c WHERE c.ticket_id = t.id AND c.status = 'active') AS active
-      FROM tickets t JOIN repositories p ON p.id = t.repository_id AND p.retired_at IS NULL AND p.cutover_at IS NOT NULL
+      FROM tickets t JOIN repositories p ON p.id = t.repository_id AND p.retired_at IS NULL
       JOIN ticket_stations s ON s.ticket_id = t.id
       JOIN ticket_next_legs n ON n.ticket_id = t.id AND n.leg = s.next_leg AND n.state = 'ready'
       WHERE (? IS NULL OR t.repository_id IN (SELECT value FROM json_each(?))) ORDER BY t.id`,
@@ -1692,7 +1683,7 @@ export class Claims {
       CROSS JOIN tickets t ON t.id = n.ticket_id WHERE n.state = 'ready'
       ORDER BY t.repository_id, t.id`);
     const byRepo = groupBy(ready, 'repository_id');
-    const arenas = this.rows<{ id: string }>('SELECT id FROM repositories WHERE retired_at IS NULL AND cutover_at IS NOT NULL ORDER BY id');
+    const arenas = this.rows<{ id: string }>('SELECT id FROM repositories WHERE retired_at IS NULL ORDER BY id');
     const frozen = this.frozenAt() != null;
     const samples = this.cached(() => live.flatMap(({ id, fingerprint, lease_end }) => {
       const w = this.runner(id);
@@ -1729,7 +1720,7 @@ export class Claims {
    *  runner that came closest (the gates' own order; `no-runner` with no runner to ask).
    *  Also report individual protocol refusals even if other runners fit. */
   eligibility(ticketIds: readonly string[], runnerIds: readonly number[]) {
-    const order: readonly string[] = ['frozen', 'not-cut-over', 'unsigned-control', 'max-claims', ...GATE_ORDER, 'intake', 'floor-broken'];
+    const order: readonly string[] = ['frozen', 'unsigned-control', 'max-claims', ...GATE_ORDER, 'intake', 'floor-broken'];
     return this.cached(() => {
       const frozen = this.frozenAt() != null;
       const runners = runnerIds.map((id) => this.runner(id));
@@ -1742,7 +1733,7 @@ export class Claims {
         let failed: string | null = runners.length && item && leg ? null : item && leg ? 'no-runner' : 'not-ready';
         let reach = -1;
         if (item && leg) for (const w of runners) {
-          const exclusion = frozen ? { code: 'frozen' } : !this.cutOver(id) ? { code: 'not-cut-over' } : this.offerExclusion(w, item, leg);
+          const exclusion = frozen ? { code: 'frozen' } : this.offerExclusion(w, item, leg);
           if (exclusion?.missingProtocol) protocolRefusals.push({ runnerId: w.id, missing: exclusion.missingProtocol });
           const code = exclusion?.code ?? null;
           if (code === null) eligible.push(w.id);
@@ -1814,7 +1805,7 @@ export class Claims {
         SELECT q.ticket_id, q.repository_id, q.leg FROM ready_tickets q JOIN repositories r ON r.id = q.repository_id
         JOIN board_head h ON h.repository_id = q.repository_id
         LEFT JOIN inherited_urgency u ON u.ticket_id = q.ticket_id
-        WHERE q.repository_id IN (SELECT value FROM json_each(?)) AND r.cutover_at IS NOT NULL AND r.retired_at IS NULL
+        WHERE q.repository_id IN (SELECT value FROM json_each(?)) AND r.retired_at IS NULL
           AND q.last_end_observation < h.observation AND (q.retry_after IS NULL OR q.retry_after <= ?)
         ORDER BY q.repository_id, CASE WHEN ? THEN 0 WHEN q.expedite > 0 THEN 2 WHEN u.expedite_from IS NOT NULL THEN 1 ELSE 0 END DESC,
           q.to_end, COALESCE(u.rank, q.rank) IS NULL, COALESCE(u.rank, q.rank), q.ready_since, q.ticket_id`,
@@ -1923,13 +1914,12 @@ export class Claims {
   claim(runnerId: number, body: unknown, beforeClaim?: (ticket: string, evidence: readonly Diagnosis[]) => void) {
     const b = checkClaim(body);
     // R-BTN-47 (B-173): a wanted ticket of a repository not registered — retired, or never
-    // there — is not-found before the cutover gate, which reads the live repositories alone.
+    // there — is not-found.
     if (b.ticket_id) this.refuseUnregisteredTicket(b.ticket_id);
     for (const field of b.retired) this.c.deprecated.note(this.c.now(), `runner:${runnerId}`, `claim.${field}`, 'claim');
     // R-BTN-88 (§4.8): a frozen Baton refuses new claims — lease upkeep (heartbeats, advances,
     // ends) runs on, so held work drains before the seal.
     if (this.frozenAt() != null) throw new BatonError('frozen', 'this Baton is frozen for a move: new claims are refused until it is unfrozen or sealed (R-BTN-88)');
-    if (!this.anyCutOver()) throw new BatonError('not-cut-over', 'claims go through git until cutover (R-BTN-28)');
     const prior = this.rows<{ id: number; runner_id: number }>('SELECT id, runner_id FROM claims WHERE request_id = ?', b.request_id)[0];
     if (prior) {
       // A lost response retried: the same claim, never a second ticket (G-BTN-2).
@@ -2249,8 +2239,6 @@ export class Claims {
     const c = this.rows<HeldClaim & { person: string | null }>(
       `SELECT id, runner_id, person, ticket_id, status, end_reason, station, leg, course_id, start_path, offered_leg, slot_leg, claim_observation
        FROM claims WHERE id = ?`, claimId)[0];
-    if (!c && !this.anyCutOver()) throw new BatonError('not-cut-over', 'claims go through git until cutover (R-BTN-28)');
-    if (c && !this.cutOver(c.ticket_id)) throw new BatonError('not-cut-over', `${repositoryOf(c.ticket_id)}'s claims go through git until its cutover (R-BTN-28)`);
     if (!c || (typeof holder === 'number' ? c.runner_id !== holder : c.person !== holder.person)) throw new BatonError('not-holder', 'this runner does not hold that claim');
     return c;
   }
@@ -3010,7 +2998,7 @@ export class Claims {
     // R-BTN-73: every end dispatches a sync, which confirms a
     // completion (R-BTN-10) without waiting for an unrelated push and makes the ticket claimable.
     this.c.dispatchSync(ticketId);
-    // §13 step 3: a legacy claim that ends takes its adoption request with it.
+    // Keep cleaning up historical adoption rows when a legacy claim ends (B-494 owns the table).
     this.exec('DELETE FROM adoptions WHERE claim_id = ?', claimId);
     this.writeResume(claimId, reason, now, opts.next ?? null);
     if (opts.ask) this.c.questions?.fromEnd(ticketId, opts.ask.leg, opts.ask.def, opts.ask.runId);
@@ -3611,7 +3599,6 @@ export class Claims {
     this.refuseUnregisteredTicket(b.ticket_id);
     // R-BTN-88 (§4.8): a frozen Baton refuses new claims, a person's as a runner's.
     if (this.frozenAt() != null) throw new BatonError('frozen', 'this Baton is frozen for a move: new claims are refused until it is unfrozen or sealed (R-BTN-88)');
-    if (!this.cutOver(b.ticket_id)) throw new BatonError('not-cut-over', `${repositoryOf(b.ticket_id)}'s claims go through git until its cutover (R-BTN-28)`);
     const prior = this.rows<{ id: number; person: string | null }>('SELECT id, person FROM claims WHERE request_id = ?', b.request_id)[0];
     if (prior) {
       // A lost response retried: the same claim, never a second (G-BTN-2).
@@ -4218,13 +4205,11 @@ export class Claims {
     }
   }
 
-  /** R-BTN-35's staleness, on each accepted snapshot after cutover: an active claim whose ticket
+  /** R-BTN-35's staleness, on each accepted snapshot: an active claim whose ticket
    *  the ticket source took away — withdrawn, gone with no `done` closure,
    *  or at an interim status that ends the item — ends `released:stale-board`, and the holder is
-   *  told. A station that lags the holder's advances is never staleness (§2e). Before cutover git
-   *  decides alone and the shadow reports end claims. */
+   *  told. A station that lags the holder's advances is never staleness (§2e). */
   private staleBoard(repo: string, observation: number) {
-    if (!this.rows('SELECT 1 FROM repositories WHERE id = ? AND cutover_at IS NOT NULL', repo).length) return 0;
     const active = this.rows<{ id: number; ticket_id: string; runner_id: number; kind: string }>(
       `SELECT c.id, c.ticket_id, c.runner_id, w.kind FROM claims c JOIN runners w ON w.id = c.runner_id
        WHERE c.status = 'active' AND substr(c.ticket_id, 1, length(?) + 1) = ? || ':'

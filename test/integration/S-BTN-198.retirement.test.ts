@@ -60,7 +60,6 @@ const beat = (over: Record<string, unknown> = {}) => signed(runner, '/v1/runner/
 /** Register ops, post its board as its sync key, and let a granted runner hold its one ticket. */
 async function aLiveRepository(): Promise<void> {
   expect((await keyCall(admin, '/v1/admin/repositories', { ...OPS, sync_keys: [{ public_key: opsSync.publicKey, role: 'sync' }], owner_keys: [opsOwner.publicKey, owner.publicKey] })).status).toBe(200);
-  await rows('UPDATE repositories SET cutover_at = 1 WHERE id = ?', 'ops');
   // The board as its sync key posts it (R-BTN-93): one ticket, queued for its first leg.
   const obs = await signed(opsSync, '/v1/sync/observation', {});
   expect(obs.status, JSON.stringify(await obs.clone().json())).toBe(200);
@@ -163,9 +162,8 @@ describe('S-BTN-198 retirement', () => {
     // never a refusal — so it can still report the fence.
     const hb = await beat();
     expect(hb.status, JSON.stringify(await hb.clone().json())).toBe(200);
-    const json = (await hb.json()) as { courses_retired?: string[]; mode: Record<string, unknown> };
+    const json = (await hb.json()) as { courses_retired?: string[] };
     expect(json.courses_retired).toEqual(['ops']);
-    expect(json.mode).not.toHaveProperty('ops');
     expect(await rows(`SELECT 1 FROM runner_courses c JOIN runners w ON w.id = c.runner_id WHERE w.hostname = 'ops-vm' AND c.repository_id = 'ops'`)).toEqual([]);
     // The sync key's next post is refused (R-BTN-93: a revoked key is unauthenticated, as
     // S-BTN-55 finds).
@@ -346,7 +344,7 @@ describe('S-BTN-198 retirement', () => {
     await withCore((c) => {
       (c as unknown as { ports: { config: Record<string, string | undefined> } }).ports.config.BATON_REPOSITORIES = JSON.stringify([
         ...(JSON.parse(seeded) as Record<string, unknown>[]).filter((e) => e.id !== 'baton'),
-        { id: 'baton', github: 'immediately-run/baton', default_branch: 'main', sync_workflow: '.github/workflows/baton-sync.yml', cut_over: true,
+        { id: 'baton', github: 'immediately-run/baton', default_branch: 'main', sync_workflow: '.github/workflows/baton-sync.yml',
           sync_keys: [{ public_key: key.publicKey, role: 'sync' }] },
       ]);
     });
@@ -364,7 +362,7 @@ describe('S-BTN-198 retirement', () => {
     await withCore((c) => {
       (c as unknown as { ports: { config: Record<string, string | undefined> } }).ports.config.BATON_REPOSITORIES = JSON.stringify([
         ...(JSON.parse(seeded) as Record<string, unknown>[]).filter((e) => e.id !== 'baton'),
-        { id: 'baton', github: 'immediately-run/baton', default_branch: 'main', sync_workflow: '.github/workflows/baton-sync.yml', cut_over: true,
+        { id: 'baton', github: 'immediately-run/baton', default_branch: 'main', sync_workflow: '.github/workflows/baton-sync.yml',
           owner_keys: [opsSync.publicKey] },
       ]);
     });
@@ -373,7 +371,7 @@ describe('S-BTN-198 retirement', () => {
     expect(await rows(`SELECT count(*) AS n FROM events WHERE kind = 'admin' AND json_extract(detail_json, '$.act') = 'seed-skipped-retired'`)).toEqual([{ n: 1 }]);
   });
 
-  it('a retired repository\'s bars reach no one, and its id names no mode (R-BTN-67, R-BTN-47)', async () => {
+  it('a retired repository\'s bars reach no one (R-BTN-67, R-BTN-47)', async () => {
     await aLiveRepository();
     expect((await keyCall(opsOwner, '/v1/owner/ops/bars', { course: 'roadmap-pr', tag: 'block:ops-retire', applies: 'claim', reason: 'ops-retire-pin' })).status).toBe(200);
     // Before: the granted runner's heartbeat carries the bar in force on its repository.
@@ -385,11 +383,6 @@ describe('S-BTN-198 retirement', () => {
     const after = (await (await beat()).json()) as { bars: unknown[]; courses_retired: string[] };
     expect(after.bars).toEqual([]);
     expect(after.courses_retired).toEqual(['ops']);
-    // `?repository=` of /v1/runner/mode reads the live predicate: a retired id is as one never
-    // registered.
-    for (const repository of ['ops', 'unregistered']) {
-      expect(await code(await signed(runner, `/v1/runner/mode?repository=${repository}`, undefined, { 'X-Runner-Secret': secret }))).toBe('invalid-params');
-    }
   });
 
   it('a retired repository\'s policy blocks no revocation (R-BTN-57, R-BTN-47)', async () => {
@@ -428,18 +421,15 @@ describe('S-BTN-198 retirement', () => {
     expect(await rows(`SELECT revoked_at FROM human_keys WHERE fingerprint = ?`, h.fingerprint)).toEqual([{ revoked_at: T0 }]);
   });
 
-  it('a claim naming a retired repository\'s ticket is not-found, before the cutover gate (R-BTN-47)', async () => {
+  it('a claim naming a retired repository\'s ticket is not-found (R-BTN-47)', async () => {
     await aLiveRepository();
     await retire();
-    // Every live repository un-cut-over: docs never did, and baton (the seeded cut-over) and ops
-    // are retired — so the claim's cutover gate would refuse first if it ran first.
     expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', retire: true, confirm: true })).status).toBe(200);
     expect((await keyCall(admin, '/v1/admin/repositories', { id: 'baton', retire: true, confirm: true })).status).toBe(200);
     const w = await register('vm-a');
     const retired = await claimItem('vm-a', w.secret, { ticket_id: 'ops:T-1' });
     expect(retired.json.code).toBe('not-found');
-    // A wanted claim naming a repository never registered answers the same — as one never
-    // registered (a disclosure of this change: the cutover gate used to answer for it).
+
     const ghost = await claimItem('vm-a', w.secret, { ticket_id: 'ghost:T-9' });
     expect(ghost.json.code).toBe('not-found');
   });

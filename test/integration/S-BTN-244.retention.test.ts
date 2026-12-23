@@ -5,7 +5,7 @@
 // the claims of a ticket whose history R-BTN-81 purged go with their legs and activities once
 // their events have gone — an open ticket's claims stay (R-BTN-24, R-BTN-106). Runs on both hosts.
 import { describe, it, expect, afterEach, beforeEach } from 'vitest';
-import { Git, HOST, addEventRow, addEventRowIn, advance, claimItem, cutover, endClaim, register, rows, setClock, tick, withCore, runnerCall } from '../helpers';
+import { Git, HOST, addEventRow, addEventRowIn, advance, claimItem, endClaim, register, rows, setClock, tick, withCore, runnerCall } from '../helpers';
 import type { EventArchive, Ports } from '../../src/core/ports';
 import { seedRetiredMirrorBacklog } from '../lib/retiredMirrorFixture';
 
@@ -46,7 +46,6 @@ beforeEach(async () => {
   git = new Git();
   for (const id of ['T-1', 'T-2', 'T-3']) git.add(id);
   expect((await git.post()).status).toBe(200);
-  await cutover();
 });
 
 describe('S-BTN-244 R-BTN-149 retention', () => {
@@ -161,8 +160,7 @@ describe('S-BTN-244 R-BTN-149 retention', () => {
         const page = JSON.parse(docs.ndjson);
         expect(page.repository).toBe('docs');
         expect(page.events.find((e: { seq: number }) => e.seq === visible.seq)).toEqual({ ...visible, at: T0, kind: 'admin', ticket_id: null, claim_id: null, actor: 'owner', detail: { reason: 'test' }, claim: null });
-        // The repository fixture was registered with its cutover already set to 1.
-        expect(page).toMatchObject({ cutover_at: 1, next: internal.seq });
+        expect(page).toMatchObject({ next: internal.seq });
         expect(docs.ndjson).not.toContain('private');
         archived.push(...parts.flatMap((p) => JSON.parse(p.ndjson).events.map((e: { seq: number }) => e.seq)));
         addEventRowIn(c.store, { at: T0, kind: 'admin', actor: 'test', repository_id: 'docs' });

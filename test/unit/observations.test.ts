@@ -41,7 +41,6 @@ describe('POST /v1/sync/observation (R-BTN-62)', () => {
     expect((await observe(ops)).json.observation).toBe(1); // docs' outstanding number does not busy ops
   });
 });
-
 describe('a board post carries its number (R-BTN-62)', () => {
   it('a post with no number, or one not handed out, is refused and writes nothing', async () => {
     const none = await syncCall('/v1/sync/board', { ...payload(sha.A, null, board.states.A), observation: null });
@@ -94,19 +93,5 @@ describe('two posts judged at once (round 1, 1-B-2)', () => {
     expect(out.find((r) => 'code' in r)).toMatchObject({ code: expect.stringMatching(/^(head-moved|stale-observation)$/) });
     const h = await rows<{ sha: string; observation: number }>(`SELECT sha, observation FROM board_head WHERE repository_id = 'docs'`);
     expect([sha.B, sha.C]).toContain(h[0].sha);
-  });
-});
-
-describe('every claim records the counter (round 1, 1-A-3)', () => {
-  it('a shadow report’s claim, like a Baton claim, is judged only by readings numbered after it', async () => {
-    await syncCall('/v1/sync/board', payload(sha.A, null, board.states.A));
-    const n = (await observe()).json.observation;
-    const { secret } = await register('vm-a');
-    const res = await runnerCall('/v1/runner/shadow-report', { secret, body: { transition: 'claim', ticket_id: 'docs:R3-9001', status: 'in-progress', nonce: 'abc123', at: T0 } });
-    expect(res.status).toBe(200);
-    expect(await rows(`SELECT claim_observation FROM claims WHERE ticket_id = 'docs:R3-9001'`)).toEqual([{ claim_observation: n }]);
-    // …and its shadow release records the counter when it ended (round 2, 2-A-1).
-    expect((await runnerCall('/v1/runner/shadow-report', { secret, body: { transition: 'set', ticket_id: 'docs:R3-9001', status: 'available', at: T0 + 1 } })).status).toBe(200);
-    expect(await rows(`SELECT status, end_observation FROM claims WHERE ticket_id = 'docs:R3-9001'`)).toEqual([{ status: 'released', end_observation: n }]);
   });
 });

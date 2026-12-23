@@ -70,10 +70,11 @@ describe('S-BTN-170 the state in one request equals the entity reads (B-216)', (
     for (const row of state.repositories as Json[]) {
       const mine = list.find((r) => r.id === row.id)!;
       // repo.list serves the shell's row: the registry fields, the head without its parent and
-      // count, the mode as its word, the courses by id and version — and counts of the sections.
+      // count, the courses by id and version — and counts of the sections.
       const shared = ['id', 'github', 'forge', 'web_base', 'default_branch', 'weight'];
       expect(pick(mine, shared)).toEqual(pick(row, shared));
-      expect(mine.mode).toBe(row.mode.mode);
+      expect(mine).not.toHaveProperty('mode');
+      expect(row).not.toHaveProperty('mode');
       expect(mine.head == null ? null : pick(mine.head, ['sha', 'received_at'])).toEqual(row.head == null ? null : pick(row.head, ['sha', 'received_at']));
       expect(mine.courses).toEqual((row.courses as Json[]).map((c) => pick(c, ['id', 'version'])));
       // repo.list counts the Tickets list's `ready` rows — the state's ready rows less those a

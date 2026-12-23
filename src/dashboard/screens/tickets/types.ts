@@ -164,7 +164,6 @@ export interface RunsAnswer {
 
 export interface BoardAnswer {
   running_diagnostics?: {
-    adoptions?: Record<string, unknown>[];
     fence_pending: { id: number; ticket_id: string; hostname: string; fence_deadline: number | null }[];
     unacknowledged_releases: { id: number; ticket_id: string; to_runner_id: number; sent_at: number; reap_deadline?: number | null }[];
   };

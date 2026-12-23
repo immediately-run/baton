@@ -61,11 +61,10 @@ export function screenRoutes(text: string, url: string, actions: unknown[] = [],
     },
     '/v1/repositories/docs/board': {
       running_diagnostics: {
-        adoptions: [{ ticket_id: 'docs:T-1', claim_id: 7, runner_id: 3, session_name: text, hostname: 'host-a', legacy_session: 'legacy', requested_at: now - MIN }],
         fence_pending: [], unacknowledged_releases: [],
       },
     },
-    '/v1/repositories/docs/tickets?state=ready': { tickets: [] },
+    '/v1/repositories/docs/tickets?state=ready': { tickets: [{ ticket_id: 'docs:READY', title: text }] },
     '/v1/repositories/docs/tickets?state=running': { tickets: [] },
 
     // The Tickets table: held, running, and a dropped ticket with an unconfirmed claim.
@@ -148,9 +147,8 @@ export function screenRoutes(text: string, url: string, actions: unknown[] = [],
       observation: { last: 7, last_handed_out: 7, outstanding: null }, last_post: { at: now - 2 * MIN, sha: 'cabec94c0123456789abcdef0123456789abcdef', accepted: true },
       dispatch: { sync_workflow: '.github/workflows/sync.yml', last_sync_dispatch_at: null, window: null, last_resync_request_at: null, last_refusal: { at: now - MIN, workflow: text, reason: text } },
       held: [{ sha: 'feedbeef0123456789abcdef0123456789abcdef', parent_sha: null, head_sha: null, ticket_count: 2, received_at: now - MIN, auto_accept_at: now + 23 * HOUR, accepted_at: null }],
-      mode: { mode: 'shadow', cutover_at: null },
       discrepancies: { since: now - 7 * 24 * HOUR, by_kind: { [text]: 1 }, rows: [{ id: 1, ticket_id: 'docs:T-1', claim_id: 7, at: now - MIN, sub: text, baton: { station: text }, git: { station: 'station-a' }, observation: 7 }], truncated: false },
-      allowed: ['repo.resync', 'repo.accept-post', 'repo.cutover'], not_built: { wants: 'R-BTN-94', force_resync: 'R-BTN-11' }, server_time: now,
+      allowed: ['repo.resync', 'repo.accept-post'], not_built: { wants: 'R-BTN-94', force_resync: 'R-BTN-11' }, server_time: now,
     },
     '/v1/admin/instances': { instances: [
       { name: text, repositories: ['docs'], serves: [text], state: 'unavailable', until: now + 30 * MIN, readings: [

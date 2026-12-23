@@ -430,20 +430,6 @@ export const ACTIONS: Action[] = [
     ui: { view: ['repository/tickets/{ticket}', 'repository/sync'] },
   },
   {
-    id: 'repo.cutover', summary: 'Cut a repository over: Baton allocates its work from now on.',
-    effect: 'destructive', http: { method: 'POST', path: '/v1/admin/cutover' },
-    callers: [ADMIN, SESSION_ADMIN],
-    input: { type: 'object', required: ['repository', 'confirm'], properties: { repository: { type: 'string', description: 'The repository’s id.' }, confirm: CONFIRM } },
-    ui: { route: { method: 'POST', path: '/v1/ui/cutover' }, view: ['repository/sync'] },
-  },
-  {
-    id: 'adoption.confirm', summary: 'Confirm an adoption: a legacy claim passes to the session that asked for it.',
-    effect: 'destructive', http: { method: 'POST', path: '/v1/admin/adoptions/{ticket}/confirm' },
-    callers: [ADMIN, SESSION_ADMIN],
-    input: { type: 'object', required: ['confirm'], properties: { confirm: CONFIRM } },
-    ui: { route: { method: 'POST', path: '/v1/ui/adoptions/{ticket}/confirm' }, view: ['repository/board'] },
-  },
-  {
     // B-201 (Decision 5a): the held post's Accept is the Sync screen's, one click (R-BTN-11).
     id: 'repo.accept-post', summary: 'Accept a held board post.',
     effect: 'write', http: { method: 'POST', path: '/v1/admin/board/accept' },
@@ -513,7 +499,7 @@ export const ACTIONS: Action[] = [
   },
   // sync: the discrepancies, repo.resync
   {
-    id: 'repo.sync', summary: 'The sync view of the repository: its head and source, the observation counter, the last post, dispatches, held posts, mode, pending adoptions and the discrepancies of a window.',
+    id: 'repo.sync', summary: 'The sync view of the repository: its head and source, the observation counter, the last post, dispatches, held posts and the discrepancies of a window.',
     effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/sync' },
     callers: REPOSITORY_READERS,
     input: { type: 'object', properties: { since: { type: 'string', description: 'An ISO time at most 30 days back: the discrepancies after it. The last 7 days otherwise.' }, until: { type: 'string', description: 'RFC 3339 window end; defaults to server time.' } } },

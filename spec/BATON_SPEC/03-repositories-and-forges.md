@@ -20,8 +20,7 @@ Not built, each a design its rule below still states:
   consents (B-46).
 - R-BTN-73: the per-arena notification route's pusher ids and the policy-backed runner identity
   check (B-560).
-- R-BTN-94: a runner that answers sync wants and the retirement of workflow dispatch (B-559);
-  B-288 owns the cut-over filter while dispatch remains.
+- R-BTN-94: a runner that answers sync wants and the retirement of workflow dispatch (B-559).
 
 **The forge adapters.** The rules of this section are written once, for every forge. Where a rule
 says "the forge's" id, verifier, target or lookup, this table says what that is. A `git`
@@ -96,7 +95,7 @@ Enterprise hosts.
 
   - **The seed.** `BATON_REPOSITORIES` seeds the registry at start, insert-only, through
     registration's validation: each entry is a registration's body, with or without its
-    `owner_keys`, with the same cut-over default (R-BTN-28). It writes an entry's owner keys (`added_by: admin:seed`) only where that
+    `owner_keys`. It writes an entry's owner keys (`added_by: admin:seed`) only where that
     arena has no owner. A malformed entry, or an owner key that holds another role
     (R-BTN-57), stops the start before any entry registers. A key an administrator revoked and an
     entry naming a retired id are skipped and logged; an arena a skipped key leaves with no
@@ -301,12 +300,9 @@ Enterprise hosts.
     `webhook_syncs`, it measures from the dispatch stamp. Without enrollment it measures from
     the later of the last board post and dispatch (using the want's time if no board has been
     posted), and checks only for a standing want, a ticket waiting on CI, or a ticket waiting
-    for a post-end snapshot. Baton records
-    wants on either side of cut-over, but transaction-triggered workflow dispatches wait for
-    cut-over unless Baton requests them independently of mode (for example, from the GitHub
-    App webhook, its alarm, or an explicit sync request). Pending dispatches are deduplicated
-    by arena and workflow kind and sent after commit. The owners' `unblocked_trigger` workflow
-    runs regardless of mode, with its `tickets` input and its own coalescing (R-BTN-77); setting
+    for a post-end snapshot. Transaction-triggered sync dispatch applies to every live
+    arena with a dispatch target. Pending dispatches are deduplicated by arena and workflow kind
+    and sent after commit. The owners' `unblocked_trigger` workflow has its `tickets` input and its own coalescing (R-BTN-77); setting
     it is a loosening (R-BTN-186). A dispatch the forge refuses is retried at most once, then logged with its
     reason. While it lasts, Baton dispatches only what is named, though the App's Actions: write
     could start any workflow: the arena's own target (§12.7), and an `unblocked_trigger` naming a

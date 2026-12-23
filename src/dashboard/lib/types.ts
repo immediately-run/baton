@@ -17,7 +17,6 @@ export interface RepoRow {
   weight?: number;
   courses?: { id: string; version?: unknown }[];
   head?: { sha: string; received_at?: number | string | null; observation?: unknown } | null;
-  mode?: string;
   running?: number;
   ready?: number;
   needs_you?: number;

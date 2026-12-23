@@ -10,6 +10,8 @@ import courseFlow from './0217_course_flow.sql';
 import { ROSTER_MIGRATION } from '../core/roster';
 import runnerCredentialCutover from './0209_runner_credential_cutover.sql';
 import { RUNNER_CUTOVER_MIGRATION } from '../core/runnerKeyPolicy';
+import queueHealthAllArenas from './0211_queue_health_all_arenas.sql';
+import { ALL_ARENAS_QUEUE_MIGRATION } from '../core/queueHealth';
 import { retireRunnerDistrust } from '../core/policy';
 import questionSources from './0176_question_sources.sql';
 import ownerConditions from './0178_owner_conditions.sql';
@@ -428,6 +430,7 @@ export const MIGRATIONS: Migration[] = [
   { id: RUNNER_CUTOVER_MIGRATION, sql: runnerCredentialCutover, backfill: (store, _random, now) => {
     store.exec('INSERT INTO runner_cutover (singleton, collect_at) VALUES (1, ?)', now());
   } },
+  { id: ALL_ARENAS_QUEUE_MIGRATION, sql: queueHealthAllArenas },
   { id: ROSTER_MIGRATION, sql: roster },
   { id: 213, sql: runnerReceipts },
   { id: DEPENDENCY_NOTICE_BACKFILL, sql: dependencyUnconsented, backfill: (store, _random, now) => {

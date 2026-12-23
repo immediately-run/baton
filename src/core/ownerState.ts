@@ -24,6 +24,7 @@ import { heldPositionFault } from './heldPosition';
 import type { Forge } from './links';
 import type { Store } from './ports';
 import { ROSTER_MIGRATION } from './roster';
+import { ALL_ARENAS_QUEUE_MIGRATION } from './queueHealth';
 
 export const OWNER_STATE_FORMAT = 'baton.owner-state/v1';
 
@@ -488,13 +489,13 @@ export class OwnerState {
     // applied before it, which need not be 0207 — has its retired grants and floors ignored.
     const before = this.rows<{ n: number | null }>('SELECT MAX(id) AS n FROM _baton_migrations WHERE id < ?', DROP_PROTECTION_MIGRATION)[0].n;
     const legacy = mine >= DROP_PROTECTION_MIGRATION && before != null && b.schema_version === before;
-    // Neither active-claim receipts nor the transient arrival queue is exported.
-    // 0217's admission bit is optional; old paths still prove admission.
-    const compatible = mine === 213 || mine === SERVICE_ARRIVAL_MIGRATION || mine === 217;
-    const beforeCutover = (mine === RUNNER_CUTOVER_MIGRATION || mine === ROSTER_MIGRATION || compatible)
+    // Queue views, active-claim receipts and the transient arrival queue are not exported.
+    // The roster and course admission fields added by later migrations are optional.
+    const compatible = [ALL_ARENAS_QUEUE_MIGRATION, ROSTER_MIGRATION, 213, SERVICE_ARRIVAL_MIGRATION, 217];
+    const beforeCutover = (mine === RUNNER_CUTOVER_MIGRATION || compatible.includes(mine))
       && b.schema_version === DROP_PROTECTION_MIGRATION;
-    const olderCompatible = compatible && b.schema_version < mine &&
-      [ROSTER_MIGRATION, 213, SERVICE_ARRIVAL_MIGRATION].includes(b.schema_version);
+    const olderCompatible = compatible.includes(mine) && b.schema_version < mine
+      && (b.schema_version === RUNNER_CUTOVER_MIGRATION || compatible.includes(b.schema_version));
     if (b.schema_version !== mine && !legacy && !beforeCutover && !olderCompatible) {
       throw new BatonError('invalid-params', `the export's schema_version ${b.schema_version} is not this Baton's ${mine}`);
     }

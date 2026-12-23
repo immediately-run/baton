@@ -8,7 +8,7 @@
 // tampered import and a second one refused. The unit half (the digest, the section list, the
 // pending rows) is test/unit/ownerState.test.ts.
 import { describe, it, expect, beforeEach } from 'vitest';
-import { adminSession, clearRepositoryDispatch, claimItem, course, cutover, endClaim, Git, keyCall, makeApiKey, placed, register, rows, seedInstanceSettings, seedRepositoryPolicyIn, setAdminKeys, setClock, setHumanKeys, sessionCall, tick, withCore } from '../helpers';
+import { adminSession, clearRepositoryDispatch, claimItem, course, endClaim, Git, keyCall, makeApiKey, placed, register, rows, seedInstanceSettings, seedRepositoryPolicyIn, setAdminKeys, setClock, setHumanKeys, sessionCall, tick, withCore } from '../helpers';
 import { seedExpediteOverride, seedLegacyHeldPlacement } from '../lib/ownerStateFixture';
 import { makeKey, sshsig, type TestKey } from '../lib/sshKeys';
 import { rewindToLegacyArenaRetry } from '../lib/migrationRewind';
@@ -19,6 +19,9 @@ import { seedRetiredMirrorBacklog, seedRetiredMirrorKey, seedRetiredMirrorPolicy
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
 import { SECTIONS } from '../../src/core/ownerState';
 import { DROP_PROTECTION_MIGRATION } from '../../src/core/deprecated';
+import { RUNNER_CUTOVER_MIGRATION } from '../../src/core/runnerKeyPolicy';
+import { ALL_ARENAS_QUEUE_MIGRATION } from '../../src/core/queueHealth';
+import { ROSTER_MIGRATION } from '../../src/core/roster';
 import { canonicalJson, COOPERATIVE, sha256HexSync } from '../../src/core/policy';
 import { DAY_MS } from '../../src/core/validate';
 import { seedCutoverCollectionStart } from '../lib/runnerCredentialCutoverFixture';
@@ -37,7 +40,6 @@ beforeEach(async () => {
   await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] });
   git = new Git().add('A', {}, placed('filed', [], [['implement', 'ready']])).add('B', {}, placed('filed', [], [['implement', 'ready']]));
   expect((await git.post()).status).toBe(200);
-  await cutover(T0);
 });
 
 const adminPost = (path: string, body: unknown = {}) => keyCall(admin, path, body);
@@ -64,7 +66,7 @@ async function wipe() {
 }
 
 describe('S-BTN-50 owner state exported (R3-1258)', () => {
-  it('restores open migrated-grant notices but not completed reviews (S-BTN-450)', async () => {
+  it.each([RUNNER_CUTOVER_MIGRATION, ALL_ARENAS_QUEUE_MIGRATION, ROSTER_MIGRATION])('restores open migrated-grant notices from schema %i but not completed reviews (S-BTN-450)', async (schema) => {
     const path = '/v1/admin/runner-credential-cutover';
     const action = (action: string, fields = {}) => adminPost(path, { action, confirm: true, ...fields });
     expect((await adminPost('/v1/admin/repositories', { id: 'other', github: 'immediately-run/other', default_branch: 'main',
@@ -85,9 +87,16 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     expect((await adminPost('/v1/admin/seal')).status).toBe(200);
     const backup = await keyCall(admin, '/v1/admin/export');
     expect(backup.status).toBe(200);
+    const { digest: _digest, ...payload } = backup.json;
+    // Model each historical export shape without rewinding unrelated later migrations.
+    if (schema < ROSTER_MIGRATION) {
+      delete payload.sections.roster_attestations;
+      for (const repository of payload.sections.repositories) delete repository.roster_source;
+    }
+    const source = withDigest({ ...payload, schema_version: schema });
     await wipe();
     await setClock(T0 + 60_000);
-    expect((await adminPost('/v1/admin/import', backup.json)).status).toBe(200);
+    expect((await adminPost('/v1/admin/import', source)).status).toBe(200);
     expect(await notices()).toEqual([{ repository_id: 'docs', outcome: 'open' }]);
     expect((await action('provision', provision)).status).toBe(200);
     expect(await notices()).toEqual([{ repository_id: 'docs', outcome: 'open' }]);

@@ -113,8 +113,6 @@ export interface RegistryRow {
   default_branch?: string | null;
   weight?: number;
   head?: { sha?: string; received_at?: number | null } | null;
-  /** `{mode: 'shadow' | 'cut-over'}` as the registry's rows carry it. */
-  mode?: { mode?: string } | string;
   courses?: { id: string; version?: unknown }[];
   sync_keys?: { fingerprint: string; role?: string }[];
   ci_identity?: unknown;

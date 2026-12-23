@@ -1,7 +1,7 @@
 // S-BTN-338 (B-361): queue notices and a post-end snapshot wait, on both hosts.
 import { expect, it } from 'vitest';
 import roadmap from '../fixtures/courses/roadmap-pr/course.json';
-import { adminSession, beat, claimItem, course, cutover, endClaim, Git, grantRunnerConcurrency, keyCall, observe, placed, register,
+import { adminSession, beat, claimItem, course, endClaim, Git, grantRunnerConcurrency, keyCall, observe, placed, register,
   rows, seedPosition, seedTicketOverride, sessionCall, setAdminKeys, setClock, syncCall, syncToken, tick, withCore } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
 
@@ -13,7 +13,6 @@ const notices = () => withCore((c) => c.conditions.list('docs', { open: true, ty
 async function setup(git: Git) {
   await setClock(start);
   expect((await git.post()).status).toBe(200);
-  await cutover(start);
 }
 
 const report = () => withCore((c) => c.queueHealth.report('docs', c.now(), []));
@@ -64,8 +63,9 @@ it('reports a capability block and the dead asker’s counts, once per arena and
   expect(await notices()).toEqual([]);
 });
 
-it('reports a leg no runner has asked for and keeps it open after registration', async () => {
+it('reports an unasked-for leg in an arena with no cutover timestamp and keeps it open after runner registration', async () => {
   await setup(new Git().add('T-1'));
+  expect(await rows("SELECT cutover_at FROM repositories WHERE id = 'docs'")).toEqual([{ cutover_at: null }]);
   await setClock(start + 15 * minute);
   await tick();
   expect(await report()).toMatchObject({ legs: [{ ticket_id: 'docs:T-1', codes: [] }], live_runners: [], by_runner: [] });
@@ -207,7 +207,6 @@ it('diagnoses unnamed grant-ceiling refusals per arena', async () => {
   await setup(new Git().add('HELD').add('WAITING'));
   const token = await syncToken({ repository: 'immediately-run/baton', job_workflow_ref: 'immediately-run/baton/.github/workflows/baton-sync.yml@refs/heads/main' });
   expect((await new Git(token).add('WAITING').post()).status).toBe(200);
-  await cutover(start, 'baton');
   await setClock(start + 15 * minute);
   const a = await register('vm-a', { concurrency: 2 }); // declares only the docs course
   await grantRunnerConcurrency(a.id, 1, 'docs');

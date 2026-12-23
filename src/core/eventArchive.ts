@@ -21,8 +21,7 @@ export function eventPage(store: Store, repo: string, rows: EventRow[]) {
     const kept = Object.fromEntries(Object.entries(detail).filter(([k]) => DETAIL_KEYS.has(k)));
     return { seq: e.seq, at: e.at, kind: e.kind, ticket_id: e.ticket_id, claim_id: e.claim_id, actor: actorKind(e.actor), detail: kept, claim: e.claim_id ? eventClaim(store, e.claim_id) : null };
   });
-  const at = store.exec<{ cutover_at: number | null }>('SELECT cutover_at FROM repositories WHERE id = ?', repo).toArray()[0]?.cutover_at ?? null;
-  return { events, next: events.at(-1)?.seq ?? 0, cutover_at: at };
+  return { events, next: events.at(-1)?.seq ?? 0 };
 }
 
 function eventClaim(store: Store, id: number) {

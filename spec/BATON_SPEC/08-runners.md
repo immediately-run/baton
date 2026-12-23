@@ -82,8 +82,6 @@ and [replacing a CLI runner during a leg](../proposals/runner-upgrades.md).
     R-BTN-67), `stale_courses` (R-BTN-22), `selection_wants` (how many open selection wants it may take, R-BTN-205),
     `key: {max_claims, held}` (its key's ceiling and the active claims all the key's runners hold in
     every arena, R-BTN-4; not built, B-582) and `server_time`.
-    - The server still emits the legacy `mode` map (per arena `shadow` or `cut-over`);
-      the runner ignores it (R-BTN-28), and it goes with cutover (B-493).
     - `claims` lists the runner's active claims, empty when it holds none — each with its id,
       ticket, station, leg, nonce, `deadline_at`, Baton's position (`station`, `path`,
       `next_leg`), the ticket as the latest accepted snapshot holds it (`version`,

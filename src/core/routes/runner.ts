@@ -12,7 +12,7 @@ import { noteIdle, type IdleDetail } from '../idleReasons';
 import { requireRunnerKeyPolicy, runnerKeyAllowed } from '../runnerKeyPolicy';
 
 type RunnerAuthCore = Parameters<typeof authenticated>[0] & Pick<BatonCore, 'admin'>;
-type RunnerCore = Pick<BatonCore, 'store' | 'registry' | 'runners' | 'claims' | 'sql' | 'admin' | 'now' | 'queues' | 'resources' | 'cutover' | 'conditions' | 'blocks' | 'config' | 'queueHealth'>;
+type RunnerCore = Pick<BatonCore, 'store' | 'registry' | 'runners' | 'claims' | 'sql' | 'admin' | 'now' | 'queues' | 'resources' | 'conditions' | 'blocks' | 'config' | 'queueHealth'>;
 
 export async function runnerPrincipal(core: RunnerAuthCore, req: Request) {
   let cred = req.headers.get('X-Baton-Credential');
@@ -90,14 +90,6 @@ export async function runnerRoute(core: RunnerCore, req: Request, url: URL, prin
       return runnerViewResponse(core.store, core.now(), req, scope, view, repository, () =>
         repository ? core.claims.fleetView(repository, scope, core.queues.all(repository))
           : view === 'instances' ? core.claims.instanceView(scope, core.resources) : core.claims.launchCandidates(scope));
-    }
-    if (m === 'GET' && p === '/v1/runner/mode') {
-      await core.runners.authRunner(cred, secret, client);
-      // §11: `?repository=` — each repository cuts over on its own (R-BTN-28). R-BTN-47
-      // (B-173): a retired one is as one never registered.
-      const { id: repo } = liveRepoParam(core.registry, url.searchParams.get('repository'), () => ['invalid-params', 'repository: must be a registered repository id']);
-      requireRegistrationScope(core, cred, [repo]);
-      return json(core.runners.mode(repo));
     }
     if (m === 'GET' && p === '/v1/runner/branch-holder') {
       if (req.headers.has('X-Baton-Credential') && !secret) core.runners.credential(cred);
@@ -184,10 +176,6 @@ export async function runnerRoute(core: RunnerCore, req: Request, url: URL, prin
           (request) => core.claims.advance(runnerId, Number(advance[1]), request));
       }));
     }
-    if (m === 'POST' && p === '/v1/runner/adopt') {
-      const body = await readJson(req);
-      return json(tx(() => core.cutover.adopt(runnerId, body, (repo) => requireRegistrationScope(core, cred, [repo]))));
-    }
     const end = /^\/v1\/runner\/claims\/(\d+)\/end$/.exec(p);
     if (m === 'POST' && end) {
       const body = await readJson(req);
@@ -241,10 +229,6 @@ export async function runnerRoute(core: RunnerCore, req: Request, url: URL, prin
       // An absent body is an acknowledgement with no reply; a malformed one is refused.
       const body = req.headers.get('Content-Length') === '0' || !req.body ? null : await readJson(req);
       return json(tx(() => core.runners.ack(runnerId, Number(ack[1]), body)));
-    }
-    if (m === 'POST' && p === '/v1/runner/shadow-report') {
-      const body = await readJson(req);
-      return json(tx(() => core.runners.shadowReport(runnerId, body)));
     }
   }
   return null;

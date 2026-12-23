@@ -1,5 +1,4 @@
 // BoardScreen.tsx — S-BTN-463: shared offer advice, attention and the arena's live work.
-import { Controls } from '../../app/controls/Controls';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { RUNNING_SECTION, titleOf } from '../../app/nav';
 import { ReadGate } from '../../app/Refusal';
@@ -105,7 +104,6 @@ export function BoardScreen({ params }: ScreenProps) {
   const currentConditions = !needs.error && Array.isArray(needs.data?.conditions) ? needs.data.conditions : [];
   const boardData = visibleData(board);
   const granted = boardData?.granted_capabilities;
-  const adoptions = boardData?.running_diagnostics?.adoptions;
   const ticketsPath = pathOrNull('repository/tickets', { repository: repo });
   const queueQuery = new URLSearchParams({ state: 'ready', ...(runner ? { offer_runner: runner } : {}) });
   const queueHealth = pathOrNull('repository/queue-health', { repository: repo });
@@ -173,28 +171,6 @@ export function BoardScreen({ params }: ScreenProps) {
           </li>)}
         </ul> : null}
       </Section>
-      {adoptions?.length ? (
-        <Section title="Adoptions" count={adoptions.length} tone="warn" hint="A session asks to take over a claim made in git.">
-            <ul className="needs-list">
-              {adoptions.map((a, i) => (
-                <li className="needs-row" key={`${textOf(a.ticket_id)} ${i}`}>
-                  <span className="needs-kind tone-warn"><span className="needs-glyph" aria-hidden="true">▲</span><span>Adoption asked for</span></span>
-                  <div className="needs-main">
-                    <div className="needs-title"><TicketLink id={a.ticket_id} repository={repo} /></div>
-                    <div className="needs-detail">
-                      <span>by <Text mono value={a.session_name} /> on <Text mono value={a.hostname} /> (runner <Text mono value={a.runner_id} />)</span>
-                      <span>holding it now: <Text mono value={a.legacy_session} /></span>
-                      <span>asked <RelTime at={a.requested_at} /></span>
-                    </div>
-                  </div>
-                  <div className="needs-act">
-                    <Controls view="repository/board" allowed={['adoption.confirm']} target={{ ticket: textOf(a.ticket_id), runner: textOf(a.session_name), claim: textOf(a.claim_id) }} label="Adoption" />
-                  </div>
-                </li>
-              ))}
-            </ul>
-        </Section>
-      ) : null}
       <Section title="Up next" hint={offerViewLabel(readyData?.offer_view) ?? 'Repository queue; actual offers depend on the runner'}>
         {queueHealth ? <p><Link to={queueHealth}>{titleOf('repository/queue-health')}</Link></p> : null}
         <OfferRunnerPicker base={base} value={runner} onChange={(runner) => select({ repo, runner })} />

@@ -60,12 +60,11 @@ earlier local commit as S-BTN-452 and warns about new runner needs without conta
 | `src/core/baton.ts` | The core: migrations, board sync (§7.1), routing, the alarm, and `stateView()` — the whole state in one request, `GET /v1/admin/state`, an administrator's key's alone (R-BTN-57) |
 | `src/core/actions.ts` | The action registry (§11.3 R-BTN-129): one table of every read a session shares with the keys and every route a session may call — id, method and path, callers, input, and `ui.view`, the screens that draw it as a control. The front admits a cookie from it, the reads authorize by it, `GET /v1/actions` answers from it |
 | `src/core/reads/` | Every read a session may call, one module per domain (`tickets`, `runners`, `courses`, `conditions`, `sync`, `credentials`, `attestations`, `tenant`, …) behind one dispatcher (`src/core/reads/index.ts`, which says how to add one): one principal, one authorization, the one refusal, the `ETag`; `src/core/reads/kit.ts` holds the paging and query helpers, `src/core/cursor.ts` the opaque cursor |
-| `src/core/runnerApi.ts` | The runner API (§8): heartbeat and registration, activities, messages, mode and shadow reports, the Runners view |
+| `src/core/runnerApi.ts` | The runner API (§8): heartbeat and registration, activities, messages, the Runners view |
 | `src/core/claims.ts` | The lease (§6, R3-1212): claim and end, matching (§7.2 rules 1–9 via `isEligible`), the alarm's reaps, the fence before re-issue, confirmations, a stale claim ended by the ticket source's withdrawal (R-BTN-35), the Running / Timeline / Needs you data |
 | `src/core/attempts.ts` | Pure: the retry policy (§6.10 R-BTN-23) — which ends count, backoff, holds, the review-capacity run, the resume record (R-BTN-24) |
 | `src/core/admin.ts` | Administrators and owners (R-BTN-57/-58, R-BTN-66/-67): repositories, probes, grants, owners, owner bars, required bars, `retry`, `transcript_repos`, login links and dashboard sessions — the one set of validated functions the signed `/v1/admin/*` and `/v1/owner/*` routes and the `baton` CLI share |
 | `src/core/registry.ts` | The registered repositories (R-BTN-47): a checked, insert-only registration, the `BATON_REPOSITORIES` seed, the one repository a sync token binds to (R-BTN-15), qualified ticket ids (`docs:R3-1205`) |
-| `src/core/cutover.ts` | The one-way cutover (R-BTN-28): `POST /v1/ui/cutover`, the legacy import, adoption on the owner's confirmation |
 | `src/core/blocks.ts` | Why a ticket cannot move (§2g R-BTN-75, -77, -78): the one writer of `ticket_blocks` and `blocked_since`, the fleet counts, the `unblocked` messages and dispatch, and the `blocks` and `blocked` queries |
 | `src/core/notices.ts` | Requests for people, in the retired sense of R-BTN-80 and R-BTN-103 (notice couriers, `/v1/courier/*`); the spec's replacement is R-BTN-163 — a `baton.*` condition on its resolve page and a delivery runner that reads `GET …/conditions` — and the code tickets remove this module with it |
 | `src/core/history.ts` | Each ticket's history and Baton's disagreements with git (R-BTN-81, R-BTN-85): the one writer of `ticket_history`, `GET …/tickets/{ticket}/history`, the 90-day purge, and the `discrepancy` event and row logged before a snapshot's value is adopted |
@@ -384,8 +383,6 @@ recorded when a claim goes against them (`advice-overridden`), never refused.
 name the delivery's repository — at most once per repository per 30 seconds, plus one trailing
 dispatch when a window that suppressed a delivery closes. A repeated delivery id, a
 `workflow_run` of a registered repository's own sync workflow dispatch nothing.
-The dispatch goes out whatever the repository's mode (§7.1 R-BTN-73): the sync
-posts the board snapshot before the cutover too.
 
 ## Running locally
 
@@ -441,7 +438,7 @@ On the local host, pass `--event-archive <file>` to append and sync to a separat
 file in an existing directory on durable storage. Existing files must not grant group or
 other access. Do not share the file between instances or point it at SQLite files.
 
-Each line is an archive page with `events`, `next`, `cutover_at` and `repository`.
+Each line is an archive page with `events`, `next` and `repository`.
 For replay, collect the pages for the repository, order events by `seq`, and deduplicate by
 `seq`: storage can acknowledge a batch even if the alarm did not get to delete it. A local
 append interrupted by a crash can leave an incomplete final line; the next append removes

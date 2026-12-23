@@ -1,18 +1,18 @@
 // RootScreen.tsx — the root screen, `/` (B-208 item 1): the caller's repositories as cards, from
 // `GET /v1/repositories` alone — the read the shell already holds, handed down as `repos`. Each
 // card: the forge path (linking the forge through `web_base`, R-BTN-92, the host shown), the
-// head's short sha and age, the mode as a text mark, the three counts, the runners alive, the
+// head's short sha and age, the three counts, the runners alive, the
 // course ids; it opens the repository's board. Ordered by `needs_you` descending, then id — the
 // repository that needs a person first, and by nothing the read does not carry. No control and
 // no second read. Forge paths, shas and titles are a read's text (§12.3).
 import { useEffect } from 'react';
-import { CountText, NEEDS_LABEL, isShadow, overviewLinks } from '../../app/Strip';
+import { CountText, NEEDS_LABEL, overviewLinks } from '../../app/Strip';
 import { Link, navigate, pathOrNull } from '../../app/router';
 import { shortSha } from '../../lib/format';
 import { ExtLink, forgeHref } from '../../lib/links';
 import { Text } from '../../lib/Text';
 import type { RepoRow } from '../../lib/types';
-import { Badge, Band, Card, Cards, CliLine, Empty, PageHeader, RelTime } from '../../lib/ui';
+import { Band, Card, Cards, CliLine, Empty, PageHeader, RelTime } from '../../lib/ui';
 import type { ScreenProps } from '../contract';
 
 const needs = (r: RepoRow) => (typeof r.needs_you === 'number' ? r.needs_you : 0);
@@ -32,7 +32,6 @@ function RepositoryCard({ row }: { row: RepoRow }) {
     <Card
       className="repo-card"
       title={board ? <Link to={board}><Text value={row.id} /></Link> : <Text value={row.id} />}
-      aside={isShadow(row) ? <Badge title="Git holds this repository’s claims; Baton records them.">SHADOW</Badge> : <Badge tone="ok"><Text value={row.mode ?? '—'} /></Badge>}
     >
       <p className="repo-forge">
         {forge ? <ExtLink href={forge} showHost><Text mono value={path} /></ExtLink> : <Text mono value={path} />}
