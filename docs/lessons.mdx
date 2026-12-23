@@ -1083,3 +1083,14 @@ hosts. A live owner read after deployment still needs to confirm the cloud path.
 passed both checks that had failed on `7aec50323`, then ran out of time during UI tests.
 **Check the job deadline as well as the last test in the log.** The PR workflow already
 allowed an hour for this suite. `386f572ac` aligned the production test budget with it.
+
+## 2026-12-23 — A plausible diagnosis can outrun its evidence
+
+The first local replay of [the course warning](https://baton.immediately.run/repositories/baton/courses/create-pr)
+contained hold counts but no previous attempts. The model asserted that the last
+leg differed from the queued leg. The full course read later established that for
+all 25 blocked results, but the replay could not establish it.
+**Require the evidence for each check before the model can select it.**
+[`ada946efc`](https://github.com/immediately-run/baton/commit/ada946efc)
+excludes that check without a measured difference. The second replay suggested
+comparing the affected tickets' last attempts with their current PR checks.

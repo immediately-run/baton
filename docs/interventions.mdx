@@ -4310,5 +4310,13 @@ session's commands since 00:00 with this log and with GitHub.
 - **Host:** metallic, GitHub Actions.
 - **Tickets:** none; dashboard deployment on `main`.
 - **Why:** [Run 51295953587](https://github.com/immediately-run/baton/actions/runs/51295953587) rejected the observer test's duplicate TypeScript ownership and an unresolved SQL fragment in `7aec50323`. Both checks passed after `af1e95f00`, but [the next run](https://github.com/immediately-run/baton/actions/runs/51334435746) reached the 40-minute timeout during UI tests.
-- **Resolution:** With no claims on the board, pushed `386f572ac` to give the production test job the PR job's 60 minutes. [Run 51351398868](https://github.com/immediately-run/baton/actions/runs/51351398868) retains the full test gate and the existing deploy job.
+- **Resolution:** With no claims on the board, pushed `386f572ac` to give the production test job the PR job's 60 minutes. [Run 51351398868](https://github.com/immediately-run/baton/actions/runs/51351398868) deployed at 14:35 UTC. The live course showed 31 held in `run-tests`, 16 above the limit.
 - **Autonomous handling:** No ticket yet. Compare the time budgets of jobs running the same suite, flag a shrinking margin and distinguish timeout from an assertion failure.
+
+## 2026-12-23 14:42 UTC — Reconcile the operator dashboard branches
+
+- **Host:** metallic, GitHub Actions.
+- **Tickets:** B-576 through B-579 and B-654 through B-661.
+- **Why:** Eight tickets were held and four had unmet dependencies. The branches overlapped in routing, course detail, queue health and scenario numbers. None had a live claim. The deployed course read showed 25 blocked results across 15 distinct detail samples. All 25 had last attempted a different leg from the queue they occupied.
+- **Resolution:** Integrated `386f572ac` into each branch and pushed the reconciled heads together: #984 `5728e4fa5`, #987 `1471672f6`, #988 `49fd1fa47`, #989 `e4e85efa1`, #992 `5c4a1b189`, #993 `b4ad42682`, #996 `9bb9a05e8`, #1000 `3f28b0ea2`, #1015 `1c3c36656`. GitHub reported all nine mergeable. [Integration #1025](https://github.com/immediately-run/baton/pull/1025) includes the dependent views in `a3f89269a` and limits the optional observer to supported checks in `ada946efc`. No holds or dependencies changed.
+- **Autonomous handling:** No ticket yet. Compare last attempts with current checks and branch conflicts, identify overlapping UI changes and test the combined result before seeking a retry decision.
