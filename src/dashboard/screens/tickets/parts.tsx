@@ -112,7 +112,7 @@ export const READY_RULE_TEXT: Record<string, string> = {
   chain: 'The same runner key cannot take both legs',
   isolation: 'Runners do not meet the leg’s isolation requirement',
   person: 'This leg needs an answer from a person',
-  'stale-skills': 'Runners do not have a recent enough course version',
+  'stale-skills': 'A runner lacks the course declaration or required version. Check all sessions for other constraints.',
   'backing-off': 'The retry delay has not elapsed',
   'capacity-full': 'All seats for a required capability are occupied',
   'max-claims': 'Waiting for a free slot',

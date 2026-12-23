@@ -518,6 +518,18 @@ Designs for this section that are not built are on the proposal page
     and the course's stalled runs. Distinguish the queued leg from the last attempt.
     Lifting a hold alone leaves depth unchanged. A person can review individual decisions
     or confirm an exact selection of open retry decisions (R-BTN-122).
+  - **Operational measurements (S-BTN-289).** Count entries into and exits from each
+    queue with membership changes. Count an entry after a recorded run of that leg on
+    that ticket and course as a return. A claim can remove a ticket without starting
+    or finishing a run. Show finished runs and their most frequent recorded next legs separately. Reconstruct hourly depth from
+    the current count and recorded deltas only within observed history. Estimate the
+    time to the limit only for a single over-limit legacy queue after three complete
+    hours of net drainage with finishes in each and no subsequent growth.
+    Explain sampled offers per visible live runner using the claim gates, checking
+    compatibility independently of runner and key ceilings. Preserve the representative
+    refusal on the ticket read. Show recent retry and park decisions with later
+    claims, runs, station changes, renewed holds, reconciliation and closure. Compare
+    finishes on those tickets over equal periods without attributing causation.
   - A deployment may enroll one arena for read-only investigation. On alarms at most once
     per minute, send the private observer the eight largest excesses, with aggregate hold,
     last-attempt and stall evidence. Exclude ticket ids, free text and runner identities.

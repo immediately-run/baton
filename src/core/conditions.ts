@@ -559,7 +559,7 @@ export class Conditions {
   }
 
   /** Resolve exactly one open condition that takes a restart, checking its choices before any write. */
-  resolve(ticket: string | null, id: number | undefined, restart: string, actor: string) {
+  resolve(ticket: string | null, id: number | undefined, restart: string, actor: string, batch?: number) {
     const rows = this.rows<{ id: number; ticket_id: string; type: string; repository_id: string; restarts_json: string; ref: string | null; detail_json: string | null }>(
       `SELECT id, ticket_id, type, repository_id, restarts_json, ref, detail_json FROM conditions
        WHERE (disposition = 'suspend' OR type IN ('baton.dependents-on-hold', '${MISSING_NEXT}')) AND outcome = 'open' AND ticket_id IS NOT NULL
@@ -582,7 +582,7 @@ export class Conditions {
     const boundary = row.type === NO_PROGRESS && restart === 'grant' ? this.rows<{ path_len: number; last_claim: number }>(`SELECT
       COALESCE((SELECT path_len FROM ticket_stations WHERE ticket_id = ?), 0) AS path_len,
       COALESCE((SELECT MAX(id) FROM claims WHERE ticket_id = ?), 0) AS last_claim`, row.ticket_id, row.ticket_id)[0] : {};
-    this.c.history.record(row.ticket_id, { kind: 'condition', detail: { condition_id: row.id, type: row.type, restart, reason: 'resolved', answered_by: actor, ...boundary } });
+    this.c.history.record(row.ticket_id, { kind: 'condition', detail: { condition_id: row.id, type: row.type, restart, reason: 'resolved', answered_by: actor, batch, ...boundary } });
     return { ...row, missingNext };
   }
 

@@ -18,6 +18,10 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-23 — R-BTN-79, S-BTN-289.** The course read separates runner
+  compatibility from ceilings and records queue changes by UTC hour. Retry and
+  park decisions keep a batch reference for measuring later outcomes.
+
 - **2026-12-23 — R-BTN-79: intake recovery (S-BTN-289).**
   Course reads distinguish holds from readiness and show how far each queue is over
   its limit. A person can confirm a selection of current retry decisions. An optional

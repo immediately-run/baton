@@ -6,6 +6,7 @@ import retireRunnerDistrustSql from './0208_retire_runner_distrust.sql';
 import serviceFactArrivals from './0215_service_fact_arrivals.sql';
 import roster from './0212_roster.sql';
 import runnerReceipts from './0213_runner_receipts.sql';
+import courseMetrics from './0218_course_metrics.sql';
 import courseFlow from './0217_course_flow.sql';
 import { ROSTER_MIGRATION } from '../core/roster';
 import runnerCredentialCutover from './0209_runner_credential_cutover.sql';
@@ -435,4 +436,5 @@ export const MIGRATIONS: Migration[] = [
   } },
   { id: SERVICE_ARRIVAL_MIGRATION, sql: serviceFactArrivals },
   { id: 217, sql: courseFlow },
+  { id: 218, sql: courseMetrics },
 ];

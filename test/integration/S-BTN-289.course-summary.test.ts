@@ -9,11 +9,12 @@
 //   5. an unchanged poll is `304` by its ETag (B-205).
 // Runs on both hosts.
 import { describe, it, expect, beforeEach } from 'vitest';
-import { ORIGIN, runnerCall, seedTicketOverride, sessionCall, withCore } from '../helpers';
+import { ORIGIN, advance, claimItem, register, rows, setClock, runnerCall, seedTicketOverride, sessionCall, withCore } from '../helpers';
 import { makeKey, signedRequest } from '../lib/sshKeys';
 import { courseFixture, type CourseFixture } from '../lib/courseFixture';
 import { call as hostCall } from '#host';
 import { postSession } from '../lib/needsYouFixture';
+import { drainEstimate } from '../../src/core/courseMetrics';
 import { Recovery } from '../../src/core/recovery';
 import type { Incident, Observer, Ports } from '../../src/core/ports';
 
@@ -32,6 +33,53 @@ beforeEach(async () => {
 });
 
 describe('S-BTN-289 the course summary and the course read’s refusals (B-197)', () => {
+  it('explains a mixed fleet without taking a claim or calling a full runner compatible on declaration alone', async () => {
+    const old = await register('vm-b', { session_name: 'old', courses: [{ repository: 'docs', course: 'roadmap-pr', version: 2 }] });
+    const protocol = await register('mac', { protocol: { leg_kinds: [], output_schemas: [] } });
+    const before = await rows('SELECT id FROM claims ORDER BY id');
+    const page = (await get('roadmap-pr')).json;
+    const capacity = page.metrics.capacity;
+    const group = capacity.groups.find((g: Json) => g.tickets.includes('docs:B1'));
+    expect(group.sessions).toEqual(expect.arrayContaining([
+      expect.objectContaining({ runner_id: f.running.runner, code: 'max-claims', full: true }),
+      expect.objectContaining({ runner_id: old.id, code: 'stale-skills', version: 2 }),
+      expect.objectContaining({ runner_id: protocol.id, code: 'runner-protocol', missing: ['leg kind runner'] }),
+    ]));
+    expect(JSON.stringify(capacity)).not.toContain('credential');
+    const ticket = await sessionCall(f.cookie, '/v1/repositories/docs/tickets/B1');
+    expect(await ticket.json()).toMatchObject({ eligible_runners: [], capacity: { groups: [{ sessions: group.sessions }] } });
+    const newcomer = await register('vm-b', { session_name: 'available' });
+    const changed = (await get('roadmap-pr')).json.metrics.capacity.groups.find((g: Json) => g.tickets.includes('docs:B1'));
+    expect(changed.sessions).toContainEqual(expect.objectContaining({ runner_id: newcomer.id, code: 'available' }));
+    expect((await get('roadmap-pr?summary=1')).json.metrics).toBeUndefined();
+    expect((await get('roadmap-pr?until=2026-11-20T11:00:00Z')).json.metrics).toBeUndefined();
+    expect((await get('roadmap-pr?cursor=' + encodeURIComponent(page.next_cursor))).json.metrics).toBeUndefined();
+    expect(await rows('SELECT id FROM claims ORDER BY id')).toEqual(before);
+  });
+
+  it('separates queue changes from finished legs and omits unknown hours and speculative estimates', async () => {
+    const { metrics } = (await get('roadmap-pr')).json;
+    const flow = metrics.flows[0];
+    expect(flow.leg).toBe('implement');
+    expect(flow.points).toHaveLength(24);
+    expect(flow.routes).toContainEqual({ leg: 'review', runs: 1 });
+    expect(flow.points.at(-1)).toMatchObject({ arrivals: 109, departures: 3, finished: 0 });
+    expect(flow.points.at(-4)).toMatchObject({ arrivals: null, finished: 1, moved: 1 });
+    expect(flow.points.at(-5).depth).toBeNull();
+    expect(flow.estimate_ms).toBeNull();
+  });
+
+  it('estimates only from sustained net departures with finishes and no rebound', () => {
+    const hour = 3_600_000;
+    const points = [18, 16, 14, 14].map((depth, i) =>
+      ({ hour: T0 + i * hour, depth, arrivals: 2, departures: 4, returns: 1, finished: 1, moved: 1 }));
+    expect(drainEstimate(points, 3)).toBe(1.5 * hour);
+    expect(drainEstimate(points.slice(1), 3)).toBeNull();
+    expect(drainEstimate([{ ...points[0], finished: 0, moved: 0 }, ...points.slice(1)], 3)).toBeNull();
+    expect(drainEstimate([{ ...points[0], arrivals: null }, ...points.slice(1)], 3)).toBeNull();
+    expect(drainEstimate([...points.slice(0, 3), { ...points[3], depth: 15 }], 3)).toBeNull();
+  });
+
   it('confirms exact decisions atomically, rejects stale selections and keeps lifted tickets in the queue', async () => {
     const reason = 'non-retryable:blocked';
     for (const ticket of ['docs:A1', 'docs:T-001', 'docs:T-002', 'docs:B1']) {
@@ -66,6 +114,23 @@ describe('S-BTN-289 the course summary and the course read’s refusals (B-197)'
     expect(parked.depth).toBe(before.depth);
     expect(parked.recovery.held).toBe(1);
     expect(parked.recovery.groups[0].examples[0].decision).toBeNull();
+    await setClock(T0 + 65_000);
+    const { interventions } = (await get('roadmap-pr')).json.metrics;
+    expect(interventions.map((b: Json) => [b.answer, b.tickets.length])).toEqual([['park', 1], ['retry', 2]]);
+    expect(interventions[1].tickets[0]).toMatchObject({ state: 'ready', claimed: false, moved: false });
+    expect(interventions[1].comparison).toEqual({ duration: 65_000, before: 0, after: 0 });
+    const runner = await register('vm-b', { session_name: 'follow-up' });
+    const claim = await claimItem('vm-b', runner.secret, { ticket_id: 'docs:A1' });
+    expect(claim.status).toBe(200);
+    const retried = async () => (await get('roadmap-pr')).json.metrics.interventions[1];
+    expect((await retried()).tickets.find((t: Json) => t.ticket_id === 'docs:A1'))
+      .toMatchObject({ claimed: true, started: false, moved: false });
+    expect((await advance('vm-b', runner.secret, claim.json.claim_id, { leg: 'implement' })).status).toBe(200);
+    expect((await advance('vm-b', runner.secret, claim.json.claim_id, { reached: 'pr-open', leg: 'review' })).status).toBe(200);
+    const later = await retried();
+    expect(later.tickets.find((t: Json) => t.ticket_id === 'docs:A1'))
+      .toMatchObject({ claimed: true, started: true, moved: true, leg: 'review', state: 'running' });
+    expect(later.comparison.after).toBe(1);
     expect(await withCore(c => c.claims.retryDecisions('docs').map(t => t.ticket_id))).toEqual(['docs:B1']);
   });
 

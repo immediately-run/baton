@@ -11,6 +11,7 @@ import { recordTicketClosure, terminalPosition } from './ticketClosure';
 import { holdPosition } from './heldPosition';
 import type { Forge } from './forges';
 import type { AdvanceAnswer, ClaimAnswer, CourseResolution, NextLegs } from '../shared/runner-wire';
+import type { CapacityGroup, OfferCheck } from '../shared/courseMetrics';
 import { expiredLeaseSql, FENCE_DIAGNOSTICS_SQL, isClaimFenceLive, isClaimLeaseLive, LAPSED_FENCES_SQL, liveDeclaringRunnerSql, liveRunnerSql, type Lease, type LiveClaimRunner } from './runnerLiveness';
 import type { CapacitySample } from './soak';
 import { BatonError, type ErrorCode } from './http';
@@ -1392,10 +1393,14 @@ export class Claims {
   private offerExclusion(w: RunnerFacts, item: ItemFacts, leg: string): { code: string; missingProtocol?: string[] } | null {
     if (this.unsignedControlBlocked().has(item.repository)) return { code: 'unsigned-control' };
     if (this.claimRoom(w, item.repository) <= 0) return { code: 'max-claims' };
-    const v = this.gate(w, item, leg, 'claim');
+    return this.offerGates(w, item, leg);
+  }
+
+  private offerGates(w: RunnerFacts, item: ItemFacts, leg: string, missingCapabilities?: (names: string[]) => void) {
+    const v = this.gate(w, item, leg, 'claim', { missingCapabilities });
     if (!v.ok) return v;
-    if (this.intakeClosed(item)) return { code: 'intake' };
-    if (!this.canOffer(item.id)) return { code: 'floor-broken' };
+    if (this.intakeClosed(item)) return { code: 'intake' } as const;
+    if (!this.canOffer(item.id)) return { code: 'floor-broken' } as const;
     return null;
   }
 
@@ -1721,6 +1726,50 @@ export class Claims {
     const item = this.item(ticketId);
     if (!item?.station?.next_leg) return false;
     return this.gate(this.runner(runnerId), item, item.station.next_leg, 'claim').ok;
+  }
+
+  /** S-BTN-289. Read only. Ask the same gates even for a full runner so a
+   *  ceiling alone never counts as proof of compatibility. A missing course
+   *  declaration is conclusive regardless of a runner's other capabilities.
+   *  Never return a foreign claim, grant, key, or the sizes of other queues. */
+  capacity(repo: string, course: string, tickets: string[], fleet: { id: number; elsewhere: number }[]): CapacityGroup[] {
+    return this.cached(() => {
+      const runners = fleet.map(({ id, elsewhere }) => {
+        const w = this.runner(id);
+        const version = w.courses.find(c => c.repository === repo && c.course === course)?.version ?? null;
+        const facts = { runner_id: id, version, busy_elsewhere: !!elsewhere,
+          full: w.held >= w.concurrency, key_full: w.keyHeld >= (w.grants?.[repo]?.max_claims ?? 1) };
+        return { w, facts };
+      });
+      const frozen = this.frozenAt() != null;
+      const groups = new Map<string, CapacityGroup>();
+      for (const id of tickets) {
+        const item = this.item(id);
+        const leg = item?.station?.next_leg;
+        if (!item || !leg || item.repository !== repo || item.course !== course) continue;
+        const stop = frozen ? 'frozen' : !this.cutOver(id) ? 'not-cut-over'
+          : this.unsignedControlBlocked().has(repo) ? 'unsigned-control' : null;
+        const sessions = runners.map(({ w, facts }): OfferCheck => {
+          if (stop) return { ...facts, code: stop };
+          if (facts.version == null) return { ...facts, code: 'undeclared' };
+          let missing: string[] = [];
+          const refusal = this.offerGates(w, item, leg, names => { missing = names; });
+          if (!refusal) return { ...facts, code: this.claimRoom(w, repo) > 0 ? 'available' : 'max-claims' };
+          if (refusal.code === 'missing-capability') {
+            const code = refusal.reason === 'capability-not-granted' ? refusal.reason
+              : missing.every(n => n.startsWith('runner:')) ? 'missing-protocol' : refusal.code;
+            return { ...facts, code, missing: missing.slice(0, 16) };
+          }
+          if (refusal.code === 'runner-protocol') return { ...facts, code: refusal.code, missing: refusal.missingProtocol?.slice(0, 16) };
+          return { ...facts, code: refusal.code };
+        });
+        const key = JSON.stringify([leg, sessions]);
+        const group = groups.get(key) ?? { leg, sessions, tickets: [] };
+        group.tickets.push(id);
+        groups.set(key, group);
+      }
+      return [...groups.values()];
+    });
   }
 
   /** B-194 (§6.6, §11.4): for each ticket, which of `runnerIds` would pass the claim gates for
@@ -3516,17 +3565,20 @@ export class Claims {
       }
     }
     if (!a.dry_run) {
-      for (const { ticket_id, condition_id } of tickets) this.resolveCondition(actor, ticket_id, { restart: a.answer, condition_id });
+      // Correlate resolved history rows even if the condition reopens or
+      // tickets move immediately. A wall clock alone does not identify a batch.
+      const batch = this.rows<{ id: number }>('SELECT COALESCE(MAX(id), 0) + 1 AS id FROM ticket_history')[0].id;
+      for (const { ticket_id, condition_id } of tickets) this.resolveCondition(actor, ticket_id, { restart: a.answer, condition_id }, batch);
       this.event('admin', actor, { act: 'resolve-all', restart: a.answer, station: a.station, since: a.since, count: tickets.length }, null, null, repo);
     }
     return { ok: true, dry_run: a.dry_run, answer: a.answer, tickets: tickets.map(({ ticket_id, station, opened_at }) => ({ ticket_id, station, opened_at })) };
   }
 
   /** S-BTN-131: execute the effects of the restart in the condition's close transaction. */
-  resolveCondition(actor: string, ticket: string | null, input: { restart: string; condition_id?: number }) {
+  resolveCondition(actor: string, ticket: string | null, input: { restart: string; condition_id?: number }, batch?: number) {
     return this.c.blocks.batch(() => {
       const { restart, condition_id } = input;
-      const row = this.c.conditions.resolve(ticket, condition_id, restart, actor);
+      const row = this.c.conditions.resolve(ticket, condition_id, restart, actor, batch);
       const id = row.ticket_id;
       if (row.missingNext) {
         if (restart === 'park') this.hold(id, 'parked', actor);

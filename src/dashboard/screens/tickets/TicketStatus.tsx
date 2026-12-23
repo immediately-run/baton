@@ -8,6 +8,7 @@ import { JsonText } from '../../lib/View';
 import { CliLine, ErrorNote, KeyValues, Loading, RelTime, Section, Table, UtcTime, useClock } from '../../lib/ui';
 import { provenanceLabel, PROVENANCE_LIMIT } from '../../../shared/provenanceLabel.mjs';
 import { Chips, LeaseBar, RunnerLink, StateMark, reasonOf } from './parts';
+import { Capacity } from '../courses/Capacity';
 import { AcknowledgeFinding } from './TicketControls';
 import type { BlocksAnswer, TicketShow } from './types';
 
@@ -45,7 +46,8 @@ export function TicketStatus({ ticket: t, repository, blocks }: { ticket: Ticket
       ]} />
       {!finished ? <div className="tp-reasons">
         {person ? <p><Link to={decision}>Answer the outstanding decision</Link>{next ? <> for <Text mono value={next} /></> : null}</p> : null}
-        {why && !['waiting-person', 'blocked'].includes(t.state) && !(t.state === 'suspended' && !next && t.detail?.reason === 'No leg is queued') ? <p>{t.state === 'ready' ? 'Offer delay: ' : null}{why}</p> : null}
+        {why && !t.capacity && !['waiting-person', 'blocked'].includes(t.state) && !(t.state === 'suspended' && !next && t.detail?.reason === 'No leg is queued') ? <p>{t.state === 'ready' ? 'Offer delay: ' : null}{why}</p> : null}
+        {t.capacity && <Capacity capacity={t.capacity} repository={repository} />}
         {hold && t.state !== 'held' ? <p>{reasonOf({ ticket_id: t.ticket_id, position: t.position, state: 'held', detail: hold }, repository)}</p> : null}
         {states.includes('awaiting-sync') && t.state !== 'awaiting-sync' ? <p>Waiting for a sync after the last claim ended.</p> : null}
         {t.fence ? <p>A reaped claim’s fence is pending on <Text value={t.fence.hostname} />{t.fence.since != null ? <> · <RelTime at={t.fence.since} /></> : null}. Nothing can claim the ticket until the runner reports the fence or an administrator clears it.</p> : null}

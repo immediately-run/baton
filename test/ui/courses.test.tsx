@@ -323,6 +323,7 @@ describe('the course page (B-223)', () => {
     const path = '/v1/repositories/docs/resolve';
     const { calls } = mockFetch({ ...routes, [`POST ${path}`]: { ok: true } });
     renderApp(PAGES['repository/courses/{course}']);
+    fireEvent.click(await screen.findByText('Recovery controls and supporting evidence'));
     const plan = within(await screen.findByRole('region', { name: 'Intake recovery' }));
     expect(plan.getByText('All 2 held')).toBeDefined();
     expect(plan.getByText(/on vm-a/)).toBeDefined();
@@ -350,6 +351,40 @@ describe('the course page (B-223)', () => {
   const PAGE2 = [ticket('T-8', 1, { handoff: HOSTILE, title: HOSTILE, path: [{ leg: LEGS[0], reached: STATIONS[1] }], waits_for: { leg: LEGS[1], on: 'ci', since: NOW }, parent: 'T-1', children: ['docs:T-9'], next_leg: LEGS[1], source: 'course' })];
   const base = '/v1/repositories/docs/courses/course-a';
 
+  it('S-BTN-289: leads with the bottleneck, separates compatibility from capacity and keeps outcomes inspectable', async () => {
+    const session = { version: 7, busy_elsewhere: false, full: false, key_full: false };
+    const c = course({ metrics: {
+      capacity: { live: 2, sampled: 2, groups: [{ leg: LEGS[0], tickets: ['docs:T-1', 'docs:T-2'], sessions: [
+        { ...session, runner_id: 1, code: 'max-claims', full: true },
+        { ...session, runner_id: 2, code: 'missing-protocol', missing: ['runner:check'] },
+      ] }] },
+      flows: [{ leg: LEGS[0], points: [{ hour: NOW, depth: 4, arrivals: null, returns: null, departures: null, finished: 1, moved: 0 }], routes: [{ leg: LEGS[2], runs: 1 }], estimate_ms: null }],
+      decisions: [], decision_count: 0, question_count: 1, questions: [{ ticket_id: 'docs:T-9', leg: LEGS[1], severity: 'high' }],
+      stalled: 0, truncated: false, interventions: [{ at: NOW - H, answer: 'retry', comparison: { before: 0, after: 0, duration: H },
+        tickets: [{ ticket_id: 'docs:T-1', leg: LEGS[0], state: 'ready', claimed: true, started: false, moved: false, held_again: false, reconciled: false }] }],
+    } });
+    mockFetch({ [base]: c });
+    goTo('/repositories/docs/courses/course-a');
+    renderWithShell(<CoursePage {...props('repository/courses/{course}', { repository: 'docs', course: 'course-a' })} />, { repos, now: NOW });
+    const summary = await screen.findByRole('region', { name: 'Factory health' });
+    expect(summary.textContent).toContain('2 fewer needed');
+    expect(summary.textContent).toContain('No reliable reopening estimate');
+    expect(summary.textContent).toContain('1 compatible at capacity · 1 missing protocol');
+    expect(summary.textContent).toContain('Check when compatible sessions will free up');
+    expect(screen.getByText('Course map and configuration').parentElement?.hasAttribute('open')).toBe(false);
+    fireEvent.click(screen.getByText('Inspect capacity and affected tickets'));
+    fireEvent.click(within(summary).getByText(/2 tickets · 1 compatible/));
+    expect(within(summary).getByText('runner:check')).toBeDefined();
+    expect(screen.getByRole('region', { name: 'Queue throughput' }).textContent).toContain('0 changed station');
+    expect(screen.getByText(/Top next legs/).textContent).toContain('1 to ' + LEGS[2]);
+    const attention = screen.getByRole('region', { name: 'Operator attention' });
+    expect(attention.textContent).toContain('Waiting for a person · 1');
+    expect(attention.textContent).toContain('1 claimed · 0 started');
+    fireEvent.click(within(attention).getByText('Ticket outcomes'));
+    expect(within(attention).getByText('docs:T-1').closest('a')?.getAttribute('href')).toBe('/repositories/docs/tickets/T-1');
+    expect(screen.getByRole('table', { name: 'Active leg executions' }).textContent).toContain('(n=4)');
+  });
+
   it('S-BTN-457: names paused entries, links the deadlock and shows the release threshold and slots', async () => {
     const c = course({ entries: [{ leg: LEGS[0], pending: 4, paused: [STATIONS[1]] }],
       deadlocks: [{ tickets: ['docs:T-7'], stations: [STATIONS[1]], recovery: null }] });
@@ -358,6 +393,11 @@ describe('the course page (B-223)', () => {
     mockFetch({ [base]: c });
     goTo('/repositories/docs/courses/course-a');
     renderWithShell(<CoursePage {...props('repository/courses/{course}', { repository: 'docs', course: 'course-a' })} />, { repos, now: NOW });
+    const summary = await screen.findByRole('region', { name: 'Factory health' });
+    expect(summary.textContent).toContain('Station limits govern new admissions');
+    expect(summary.textContent).not.toContain('reopening estimate');
+    fireEvent.click(await screen.findByText('Recovery controls and supporting evidence'));
+    fireEvent.click(screen.getByText('Course map and configuration'));
     const warning = await screen.findByText(/owner action needed/);
     expect(within(warning).getByRole('link').getAttribute('href')).toBe('/repositories/docs/tickets/T-7');
     expect(screen.getByText(/4 pending · paused by/).textContent).toContain(`paused by ${STATIONS[1]}`);
@@ -392,6 +432,9 @@ describe('the course page (B-223)', () => {
     goTo('/repositories/docs/courses/course-a');
     renderWithShell(<CoursePage {...props('repository/courses/{course}', { repository: 'docs', course: 'course-a' })} />, { repos, now: NOW });
     await screen.findByRole('heading', { level: 1, name: 'Course course-a' });
+    fireEvent.click(screen.getByText('Course map and configuration'));
+    fireEvent.click(screen.getByText(/Ticket history and paths/));
+    fireEvent.click(screen.getByText(/Statistics, overrides/));
     expect(document.querySelector('.cg-map')).not.toBeNull();
     const rows = within(screen.getByRole('table', { name: 'The course’s legs' })).getAllByRole('row');
     expect([...rows[0].querySelectorAll('th')].map((h) => h.textContent)).toEqual(['Leg', 'From → to', 'State', 'Queue', 'Requires', 'Outputs', 'Timeout', 'Max runs', 'p50 wait', 'p50 run', 'Runs', 'Fail rate']);
