@@ -6,10 +6,10 @@ import { textOf } from '../../lib/Text';
 import type { CourseLeg, CourseStation } from './types';
 
 export type Picked = { kind: 'leg'; id: string } | { kind: 'station'; id: string };
-const marks = ['blocked', 'running', 'backing-off', 'ready', 'waiting'] as const;
+const marks = ['blocked', 'held', 'running', 'backing-off', 'ready', 'waiting'] as const;
 export type LegMark = typeof marks[number] | 'quiet';
-export const LEG_GLYPH = { blocked: '▲', running: '●', 'backing-off': '◷', ready: '○', waiting: '◌', quiet: '·' };
-export const LEG_WORD = { blocked: 'blocked', running: 'running', 'backing-off': 'backing off', ready: 'ready', waiting: 'waiting', quiet: 'idle' };
+export const LEG_GLYPH = { blocked: '▲', held: '‖', running: '●', 'backing-off': '◷', ready: '○', waiting: '◌', quiet: '·' };
+export const LEG_WORD = { blocked: 'blocked', held: 'held', running: 'running', 'backing-off': 'backing off', ready: 'ready', waiting: 'waiting', quiet: 'idle' };
 
 function counts(leg?: CourseLeg, station?: string) {
   const state = leg?.state;
@@ -17,6 +17,7 @@ function counts(leg?: CourseLeg, station?: string) {
   const queued = station === undefined ? state : local;
   return {
     blocked: station === undefined ? state?.blocked?.reduce((n, b) => n + b.count, 0) ?? 0 : local?.blocked ?? 0,
+    held: queued?.held ?? 0,
     running: station === undefined ? state?.running ?? 0 : 0,
     ready: queued?.ready ?? 0, 'backing-off': queued?.backing_off ?? 0, waiting: queued?.waiting ?? 0,
   };
@@ -40,7 +41,7 @@ export function legMarks(leg?: CourseLeg, station?: string) {
 export function queueWords(leg?: CourseLeg) {
   const q = leg?.queue;
   if (!q || q.max_queue == null) return null;
-  return `queue ${q.depth} of ${q.max_queue}${q.over ? q.intake === 'closed' ? ' · intake closed' : ' · over threshold' : ''}`;
+  return `queue ${q.depth} of ${q.max_queue}${q.over ? q.intake === 'closed' ? ' · intake closed' : ' · over limit' : ''}`;
 }
 
 function saturation(st: CourseStation | undefined, legs: readonly CourseLeg[]) {
@@ -98,7 +99,7 @@ export function CourseGraph({ file, stations, legs, picked, onPick, faded, label
             const mark = legMark(legOf.get(e.leg));
             return <path key={i} className={`cg-edge cg-${mark}`} data-leg={e.leg} d={e.path} fill="none" stroke="var(--tone)"
               data-faded={faded?.('leg', e.leg)} strokeWidth={selected('leg', e.leg) ? 3 : 2}
-              strokeDasharray={mark === 'blocked' ? '6 5' : undefined} markerEnd={e.intoStation ? `url(#${arrow}-${mark})` : undefined} />;
+              strokeDasharray={mark === 'blocked' || mark === 'held' ? '6 5' : undefined} markerEnd={e.intoStation ? `url(#${arrow}-${mark})` : undefined} />;
           })}
         </svg>
         {map.stations.map((s) => {
@@ -120,7 +121,7 @@ export function CourseGraph({ file, stations, legs, picked, onPick, faded, label
             style={{ ...CHIP_BOX, left: x, top: y }}>
             <span className="cg-label">{textOf(leg)}</span>
             <span className="cg-words">{legMarks(l)}</span>
-            {l?.queue?.over && <span className="cg-queue">{l.queue.intake === 'closed' ? 'intake closed' : 'over threshold'}</span>}
+            {l?.queue?.over && <span className="cg-queue">{l.queue.intake === 'closed' ? 'intake closed' : 'over limit'}</span>}
           </button>;
         })}
         {map.tags.map((t, i) => {
@@ -139,6 +140,7 @@ export function CourseGraph({ file, stations, legs, picked, onPick, faded, label
     {map.unplaced.length > 0 && <p className="course-line">Other legs in the table: {map.unplaced.join(', ')}</p>}
     <ul className="cg-legend" aria-label="Legend">
       <li>Arrows: forward legs, top to bottom</li><li>↻ check: runs, ticket stays</li><li>↩ rework: sends the ticket back</li>
+      {legs.some(l => l.state?.held) && <li className="cg-held">{LEG_GLYPH.held} held</li>}
       {(['blocked', 'running', 'ready', 'waiting', 'backing-off'] as const).map((m) =>
         <li key={m} className={`cg-${m}`}>{LEG_GLYPH[m]} {LEG_WORD[m]}</li>)}
       <li>Station number: tickets resting there</li>

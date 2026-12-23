@@ -254,6 +254,21 @@ describe('the Board (B-209 item 1)', () => {
     ...routes,
   });
 
+  it('S-BTN-289: the Board and intake refusal lead to the affected course', async () => {
+    serveBoard({
+      '/v1/repositories/docs/courses': { courses: [{ id: 'course-a', intake: 'closed',
+        queues: [{ leg: 'test', depth: 28, max_queue: 15 }] }] },
+      [`${LIST}?state=ready`]: { tickets: [{ ...ready[1], course: 'course-a', failed_rule: 'intake' }], counts: COUNTS, matched: 1 },
+    });
+    renderApp('/repositories/docs/board');
+    const table = await screen.findByRole('table', { name: 'Ready tickets' });
+    expect(table.textContent).toContain('Automatic offers paused');
+    expect(table.textContent).not.toContain('Nobody can take it');
+    expect(await screen.findByText(/13 over/)).toBeDefined();
+    expect(screen.getAllByRole('link', { name: /Review recovery plan/ }).map(a => a.getAttribute('href')))
+      .toEqual(Array(2).fill('/repositories/docs/courses/course-a'));
+  });
+
   it('Ready keeps the read’s order, names the eligible runners, and draws the failed rule', async () => {
     serveBoard({ [`${LIST}?state=ready`]: { tickets: [{ ...ready[0], protocol_refusals: [
       { runner_id: 8, hostname: 'host-old', session_name: 'host-old', missing_protocol: ['std:owner-question@1'] },

@@ -43,6 +43,13 @@ interface QueueRow {
  *  every reader shares (`intake`, Notices.registered, Stats). */
 export const OVER_SQL = 'max_queue IS NOT NULL AND depth > max_queue';
 
+/** S-BTN-289: one extra row tells the observer whether its snapshot is truncated. */
+export function largestExcesses(store: Store, repo: string, limit: number) {
+  return store.exec<{ course_id: string; leg: string; depth: number; max_queue: number }>(
+    `SELECT course_id, leg, depth, max_queue FROM leg_queues WHERE repository_id = ? AND ${OVER_SQL}
+     ORDER BY depth - max_queue DESC, course_id, leg LIMIT ?`, repo, limit + 1).toArray();
+}
+
 const over = (r: QueueRow | undefined) => r != null && r.max_queue != null && r.depth > r.max_queue;
 
 export class Queues {

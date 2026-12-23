@@ -53,6 +53,14 @@ afterEach(() => {
 });
 
 describe('the Conditions list (B-219 item 1)', () => {
+  it('S-BTN-289: surfaces the over-limit queue above the repository-wide batch', async () => {
+    renderList(needs({ conditions: [condition(4, { type: 'baton.queue-over', disposition: 'notify', restarts: null,
+      detail: { course: 'course-a', leg: 'test', depth: 28, max_queue: 15 } })] }));
+    const link = await screen.findByRole('link', { name: 'Review affected tickets' });
+    expect(link.getAttribute('href')).toBe('/repositories/docs/courses/course-a');
+    expect(link.parentElement?.textContent).toContain('13 over');
+  });
+
   it('S-BTN-131: explains the courier warning and shows its counts without a resolve action', async () => {
     renderList(needs({ conditions: [condition(9, { type: 'baton.old-form', disposition: 'notify', ticket_id: undefined, leg: undefined,
       restarts: null, detail: { codes: [{ code: 'personal-courier', count: 2 }, { code: 'runner-heartbeat', count: 3 }] } })] }));
@@ -235,6 +243,15 @@ describe('the Resolve page (B-219 item 2)', () => {
     const view = renderWithShell(<ConditionScreen {...props(ONE, { repository: 'docs', condition: '4' })} />, { actions, repos, now: NOW });
     return { ...fetched, ...view };
   };
+
+  it('S-BTN-289: a queue notice explains automatic reopening and leads to the course without dead-end restart text', async () => {
+    renderOne(() => shown({ type: 'baton.queue-over', disposition: 'notify', ticket: null, ticket_id: null,
+      restarts: null, detail: { course: 'course-a', leg: 'test', depth: 28, max_queue: 15 } }));
+    const link = await screen.findByRole('link', { name: 'Review recovery plan' });
+    expect(link.getAttribute('href')).toBe('/repositories/docs/courses/course-a');
+    expect(screen.getByText(/clears automatically/)).toBeDefined();
+    expect(screen.queryByText(/offers no restart/)).toBeNull();
+  });
 
   it('draws the condition, the ticket’s position, the restarts and what waits on it — and says when it closed after a poll', async () => {
     let closed = false;

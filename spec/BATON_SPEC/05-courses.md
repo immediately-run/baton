@@ -499,6 +499,19 @@ Designs for this section that are not built are on the proposal page
     Both claims still count there until their arrivals commit.
   - Every leg's depth, bound and the intake state are in the fleet view (R-BTN-99), the
     dashboard's **Courses** view (§11) and the arena's stats (§5.7).
+  - **Recovery (S-BTN-289).** Holds remain in the queue. The Courses view counts them
+    separately from ready, waiting and backing off; an independent block still appears.
+    For each over-limit queue show its excess, the current warning's age, holds by reason,
+    and the course's stalled runs. Distinguish the queued leg from the last attempt.
+    Lifting a hold alone leaves depth unchanged. A person can review individual decisions
+    or confirm an exact selection of open retry decisions (R-BTN-122).
+  - A deployment may enroll one arena for read-only investigation. On alarms at most once
+    per minute, send the private observer the eight largest excesses, with aggregate hold,
+    last-attempt and stall evidence. Exclude ticket ids, free text and runner identities.
+    Repeated unexplained failures or a stalled run may prompt a bounded model suggestion.
+    Only an administrator session sees that suggestion, labelled unverified with sources,
+    uncertainty and a check, for matching current evidence. Observation and suggestion
+    grant no action and have no part in allocation, authorization or retry policy.
   - **Queue health.** A ready, unclaimed leg with a recorded queue age of at least 15 minutes
     appears in its arena's queue-health report. The report shows its age and the refusal codes
     with counts for this queue episode, also grouped by runner. Baton counts exclusions at the

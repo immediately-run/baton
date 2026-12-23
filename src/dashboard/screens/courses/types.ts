@@ -3,13 +3,14 @@
 // blob whose names are drawn as text and whose shape `fileLeg` reads defensively.
 
 export interface LegState {
+  held?: number;
   ready: number;
   running: number;
   waiting: number;
   backing_off: number;
   blocked: { kind: string; found: 'before' | 'during' | string; count: number; tickets?: string[] }[];
   // Older instances omit the breakdown; stations without counts have no entry.
-  at?: Partial<Record<string, { ready: number; waiting: number; backing_off: number; blocked: number }>>;
+  at?: Partial<Record<string, { ready: number; waiting: number; backing_off: number; blocked: number; held?: number }>>;
 }
 
 export interface LegRun {
@@ -34,24 +35,36 @@ export interface LegRun {
   transcripts: { repo: string; path: string; role: string }[];
 }
 
+export interface QueueRecovery {
+  held: number;
+  notice: { id: number; raised_at: number; reraised: number } | null;
+  stalled: number;
+  stalled_runs?: { ticket_id: string; hostname: string; claim_id: number; leg: string | null }[];
+  groups: {
+    reason: string; count: number; oldest: number;
+    examples?: { ticket_id: string; decision: number | null; last_leg: string | null; last_end: string | null; detail: string | null }[];
+  }[];
+  investigation?: { hypothesis: string; check: string; uncertainty: string; sources: string[]; created: number } | null;
+}
+
 export interface CourseLeg {
+  leg: string;
   slots_held?: number;
   max_concurrency?: number | null;
-  leg: string;
   from: string[];
   to: string[];
-  queue: { depth: number; max_queue: number | null; over: boolean; intake: string | null };
+  queue: { depth: number; max_queue: number | null; over: boolean; intake: string | null; recovery?: QueueRecovery };
   state: LegState;
   window: { started: number; finished: number; abandoned: number; wait_p50_s: number | null; run_p50_s: number | null; fail_rate: number | null } | null;
   runs?: LegRun[];
 }
 
 export interface CourseStation {
-  occupancy?: number;
-  high_watermark?: number | null;
-  low_watermark?: number | null;
-  paused?: boolean;
   station: string;
+  occupancy?: number;
+  low_watermark?: number | null;
+  high_watermark?: number | null;
+  paused?: boolean;
   start: boolean;
   end: boolean;
   resting: number;
@@ -78,13 +91,13 @@ export interface CourseTicket {
 export interface Durations { count: number; median_s: number | null; max_s: number | null }
 
 export interface CourseAnswer {
-  entries?: { leg: string; pending: number; paused: string[] }[];
-  deadlocks?: { tickets: string[]; stations: string[]; recovery: string | null }[];
-  detection_incomplete?: boolean;
   course: { id: string; version: number | null; file: unknown; min_runner_version: number | null };
   refused: { version: number; reason: string; refused_at?: number } | null;
   runners: { declaring: number; alive: number };
   intake: string | null;
+  entries?: { leg: string; pending: number; paused: string[] }[];
+  deadlocks?: { tickets: string[]; stations: string[]; recovery: string | null }[];
+  detection_incomplete?: boolean;
   legs: CourseLeg[];
   stations: CourseStation[];
   counts: { tickets: number };

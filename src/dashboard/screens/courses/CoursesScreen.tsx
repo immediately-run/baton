@@ -11,6 +11,7 @@ import { Band, Card, CliLine, Empty, ErrorNote, Loading, PageHeader } from '../.
 import type { ScreenProps } from '../contract';
 import { windowWords } from '../runners/types';
 import { LegTable } from './LegTable';
+import { RecoveryPlan } from './Recovery';
 import type { CourseAnswer, CoursesAnswer } from './types';
 import './courses.css';
 
@@ -39,19 +40,19 @@ function CourseCard({ repository, id, read }: { repository: string; id: string; 
   const ends = (c.stations ?? []).filter((s) => s.end);
   return (
     <Card className="course-card" title={title} aside={c.course.version != null ? <span className="mono">v<Text value={c.course.version} /></span> : <span className="mut">no version in force</span>}>
+      <RecoveryPlan course={c} repository={repository} compact stale={!!read.error} />
+      <RefusedNotice course={c} />
       <p className="course-line">
         runners <strong>{c.runners.declaring}</strong> declaring, <strong>{c.runners.alive}</strong> alive
         {' '}· {c.counts.tickets} tickets on it
         {' '}· window {windowWords(c.window.until - c.window.since)}
-        {c.intake === 'closed' ? <span className="tone-warn"> · ▲ intake closed</span> : null}
         {ends.map((s) => <span key={s.station}> · <Text mono value={s.station} /> {s.arrived_today} in 24 h</span>)}
       </p>
-      <RefusedNotice course={c} />
       {c.course.file != null ? (
-        <>
-          {c.deadlocks?.length ? <span className="tone-warn">{c.deadlocks.length} closed wait group(s)</span> : null}
+        <details className="course-diagnostics">
+          <summary>Leg statistics</summary>
           <LegTable file={c.course.file} legs={c.legs} />
-        </>
+        </details>
       ) : <p className="empty">No file of this course was ever accepted.</p>}
     </Card>
   );
@@ -65,11 +66,13 @@ export function CoursesScreen({ params }: ScreenProps) {
   const summaries = useReads(ids.map((id) => `${base}/${encodeURIComponent(id)}?summary=1&since=${LIST_WINDOW}`)) as Read<CourseAnswer>[];
   return (
     <>
-      <PageHeader title="Courses" sub="Each course as its stations and legs: where tickets rest, what each leg’s queue holds, and how the legs ran." />
+      <PageHeader title="Courses" sub="Check which queues are slowing new work and what will reopen them." />
       <ReadGate read={list} entity="repository" id={repository}>
         {() => (ids.length === 0
           ? <Empty>This repository has no course. Its sync posts them from <CliLine>.baton/</CliLine>.</Empty>
-          : <div className="course-cards">{ids.map((id, i) => <CourseCard key={id} repository={repository} id={id} read={summaries[i]} />)}</div>)}
+          : <div className="course-cards">{ids.map((id, i) => ({ id, read: summaries[i] }))
+            .sort((a, b) => Number(b.read.data?.intake === 'closed') - Number(a.read.data?.intake === 'closed'))
+            .map(({ id, read }) => <CourseCard key={id} repository={repository} id={id} read={read} />)}</div>)}
       </ReadGate>
       <p className="mut course-foot">Read-only: a course changes by a commit to its file.</p>
     </>

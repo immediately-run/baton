@@ -38,7 +38,8 @@ jobs:
     runs-on: ubuntu-latest
     # The suite as in ci.yml, without quint (R-BTN-68 as amended 2026-10-20): the model's checks
     # ran on the author's machine for every PR that could change their outcome.
-    timeout-minutes: 40
+    # Match the PR test budget. Run 51334435746 reached the UI tests at 40 minutes.
+    timeout-minutes: 60
     outputs:
       code: ${{ steps.scope.outputs.code }}
     steps:
