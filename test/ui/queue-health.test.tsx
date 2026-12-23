@@ -32,6 +32,7 @@ function serve(queued = report, current = ticket) {
     '/v1/actions': { actions: [] },
     [`${BASE}/tickets`]: { tickets: [current], counts: { [current.state]: 1 }, matched: 1 },
     [`${BASE}/tickets/B-601`]: current,
+    [`${BASE}/tickets/B-601/blocks`]: { blocked: false, blocks: [], other: [] },
     [`${BASE}/queue-health`]: queued,
     [`${BASE}/needs-you`]: { conditions: [
       { condition_id: 1, type: 'baton.queue-over', detail: { course: 'course-a', leg: 'publish', depth: 12, max_queue: 10 } },

@@ -9,7 +9,7 @@ import type { NeedsYou } from '../conditions/types';
 import type { ScreenProps } from '../contract';
 import { IntakeOverview } from '../courses/Recovery';
 import { READY_RULE_TEXT, reasonOf, RunnerLink, TicketLink } from '../tickets/parts';
-import type { TicketShow } from '../tickets/types';
+import type { BlocksAnswer, TicketShow } from '../tickets/types';
 import { focusedTicketRead, queueFocus, type QueueFocus } from './filters';
 
 function Observation({ code, count }: { code: string; count: number }) {
@@ -33,11 +33,24 @@ function IntakeEvidence({ repository, course }: { repository: string; course: st
 }
 
 function CurrentOffer({ repository, focus }: { repository: string; focus: QueueFocus }) {
-  const read = useRead<TicketShow>(focusedTicketRead(repository, focus));
+  const path = focusedTicketRead(repository, focus);
+  const read = useRead<TicketShow>(path);
+  const stored = useRead<BlocksAnswer>(`${path}/blocks`);
   return <Section title="Current offer explanation">
     {read.error ? <Empty>The current ticket explanation is unavailable.</Empty> :
       <ReadGate read={read} entity="ticket">{(ticket) => {
-        if (ticket.ticket_id !== focus.ticket || (focus.leg && ticket.position?.next_leg !== focus.leg)) {
+        if (ticket.ticket_id !== focus.ticket) return <Empty>The selected ticket or leg is no longer ready.</Empty>;
+        const leg = focus.leg ?? ticket.position?.next_leg;
+        const capabilities = stored.error ? [] : stored.data?.blocks?.filter(b =>
+          b.kind === 'capability' && (!b.leg || !leg || b.leg === leg)) ?? [];
+        if (capabilities.length) return <ul>{capabilities.map((b, i) => <li key={i}>
+          {b.binds === 'advice' ? 'Advisory: ' : null}
+          {reasonOf({ ...ticket, state: 'blocked', detail: { kind: b.kind, ref: b.ref } }, repository, false)}
+          {b.leg && <> · for <Text mono value={b.leg} /></>}
+        </li>)}</ul>;
+        if (focus.leg && ticket.position?.next_leg !== focus.leg) {
+          if (stored.error) return <Empty>Stored capability requirements are unavailable.</Empty>;
+          if (!stored.data) return <p>Checking stored requirements…</p>;
           return <Empty>The selected ticket or leg is no longer ready.</Empty>;
         }
         if (ticket.state === 'blocked' && ticket.detail?.kind === 'capability') {

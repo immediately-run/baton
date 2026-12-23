@@ -18,7 +18,7 @@ function counts(leg?: CourseLeg, station?: string) {
   return {
     held: queued?.held ?? 0,
     blocked: station === undefined ? state?.blocked?.reduce((n, b) => n + b.count, 0) ?? 0 : local?.blocked ?? 0,
-    running: station === undefined ? state?.running ?? 0 : 0,
+    running: station === undefined ? state?.running ?? 0 : local?.running ?? (leg?.from.length === 1 && leg.from[0] === station ? state?.running ?? 0 : 0),
     ready: queued?.ready ?? 0, 'backing-off': queued?.backing_off ?? 0, waiting: queued?.waiting ?? 0,
   };
 }
@@ -167,7 +167,6 @@ export function CourseGraph({ file, stations, legs, picked, onPick, faded, label
     {map.unplaced.length > 0 && <p className="course-line">Other legs in the table: {map.unplaced.join(', ')}</p>}
     <ul className="cg-legend" aria-label="Legend">
       <li>Arrows: forward legs, top to bottom</li><li>↻ check: ticket can stay</li><li>↩ rework: sends the ticket back</li>
-      {legs.some(l => l.state?.held) && <li className="cg-held">{LEG_GLYPH.held} held</li>}
       {marks.map((m) =>
         <li key={m} className={`cg-${m}`}>{LEG_GLYPH[m]} {LEG_WORD[m]}</li>)}
       <li>Station number: tickets resting there</li>

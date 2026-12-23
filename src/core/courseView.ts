@@ -107,7 +107,7 @@ export function courseView(c: ViewCtx, repo: string, course: string, opts: { sin
   // Count a running claim under its running leg, otherwise classify the unclaimed queue:
   // Holds suppress readiness. Blocks remain independently visible even on held tickets.
   type QueuedCounts = { ready: number; waiting: number; backing_off: number; held?: number };
-  type StationCounts = QueuedCounts & { blocked: number };
+  type StationCounts = QueuedCounts & { blocked: number; running?: number };
   type LegState = QueuedCounts & { running: number; blocked: Map<string, Set<string>>; at: Map<string, StationCounts> };
   const states = new Map<string, LegState>();
   const stateOf = (leg: string): LegState => {
@@ -121,8 +121,12 @@ export function courseView(c: ViewCtx, repo: string, course: string, opts: { sin
     return counts;
   };
   for (const f of facts) {
-    if (f.running_leg != null) stateOf(f.running_leg).running++;
-    else if (f.next_leg != null && f.queued) {
+    if (f.running_leg != null) {
+      const s = stateOf(f.running_leg);
+      s.running++;
+      const at = atStation(s, f.station);
+      at.running = (at.running ?? 0) + 1;
+    } else if (f.next_leg != null && f.queued) {
       if (f.held) {
         const s = stateOf(f.next_leg);
         const at = atStation(s, f.station);

@@ -10,7 +10,7 @@ export interface LegState {
   backing_off: number;
   blocked: { kind: string; found: 'before' | 'during' | string; count: number; tickets?: string[] }[];
   // Older instances omit the breakdown; stations without counts have no entry.
-  at?: Partial<Record<string, { ready: number; waiting: number; backing_off: number; blocked: number; held?: number }>>;
+  at?: Partial<Record<string, { ready: number; waiting: number; backing_off: number; blocked: number; held?: number; running?: number }>>;
 }
 
 export interface LegRun {

@@ -66,7 +66,7 @@ describe('S-BTN-288 one course, joined (B-197)', () => {
         { kind: 'resource', found: 'during', count: 1, tickets: ['docs:D1'] },
         { kind: 'ticket', found: 'before', count: 1, tickets: ['docs:A2'] },
       ],
-      at: { filed: { ready: MANY + 1, waiting: 0, backing_off: 0, blocked: 2 } },
+      at: { filed: { ready: MANY + 1, running: 1, waiting: 0, backing_off: 0, blocked: 2 } },
     });
     expect(legOf(json, 'review')).toMatchObject({ from: ['pr-open', 'fixed'], to: ['reviewed'], queue: { over: false, intake: 'closed' } });
     expect(legOf(json, 'review').state).toEqual({ ready: 2, running: 0, waiting: 0, backing_off: 0, blocked: [],

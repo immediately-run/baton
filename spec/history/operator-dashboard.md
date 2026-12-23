@@ -18,3 +18,8 @@ The [first review](https://github.com/immediately-run/baton/pull/1025#issuecomme
 [the integration](https://github.com/immediately-run/baton/pull/1025) requested
 changes. The fixes follow renumbered overrides, keep the map faithful to the
 course file, preserve focused links and require evidence for each comparison.
+
+The [second review](https://github.com/immediately-run/baton/pull/1025#issuecomment-7998362684)
+found missing evidence at the Queue health destination and on active check tags.
+The fixes read the selected leg's stored capabilities and include running counts
+per station in the course read (§14).

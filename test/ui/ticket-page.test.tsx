@@ -131,14 +131,20 @@ describe('S-BTN-465 ticket status and timeline', () => {
 
   it('keeps the Queue health link for a stored capability block after the blocks read loads', async () => {
     serve(show({ state: 'blocked', position: { station: 'draft', next_leg: 'leg-a' }, claim: null, detail: { kind: 'capability', ref: 'cap-x' } }), 'administrator', {
-      [`${BASE}/blocks`]: { blocked: true, blocks: [{ kind: 'capability', ref: 'cap-x', leg: 'leg-b', since: NOW }], other: [] },
+      [`${BASE}/blocks`]: { blocked: true, blocks: ['cap-x', 'cap-y'].map(ref => ({ kind: 'capability', ref, leg: 'leg-b', since: NOW })), other: [] },
+      '/v1/repositories/docs/queue-health': { legs: [], live_runners: [], by_runner: [] },
     });
     renderApp('/repositories/docs/tickets/T-1');
     const status = await screen.findByRole('region', { name: 'Current status' });
     await waitFor(() => expect(status.textContent).toContain('for leg-b · since'));
-    const link = within(status).getByRole('link', { name: 'No capable runner' });
+    const link = within(status).getAllByRole('link', { name: 'No capable runner' })[0];
     expect(link.getAttribute('href')).toBe('/repositories/docs/queue-health?ticket=docs%3AT-1&leg=leg-b');
     expect(link.closest('li')?.textContent).toContain('needs cap-x');
+    fireEvent.click(link);
+    const current = within(await screen.findByRole('region', { name: 'Current offer explanation' }));
+    expect(await current.findByText('cap-y')).toBeDefined();
+    expect(current.getByText('cap-x')).toBeDefined();
+    expect(current.queryByText(/no longer ready/)).toBeNull();
   });
 
   it('S-BTN-448: distinguishes a missing next leg from a finished ticket', async () => {

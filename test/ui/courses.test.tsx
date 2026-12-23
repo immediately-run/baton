@@ -156,8 +156,21 @@ describe('CourseGraph (B-212 item 2)', () => {
     renderWithShell(<CourseGraph file={FILE} stations={c.stations} legs={c.legs} label="map" />);
     expect(screen.getByRole('button', { name: `Leg ${LEGS[0]}: 4 held; queue 4 of 2 · over limit` }).textContent).toContain('‖ 4');
     expect(document.querySelector('.cg-node')!.textContent).toContain('4/2');
-    expect(screen.getByRole('list', { name: 'Legend' }).textContent).toContain('‖ held');
+    expect(within(screen.getByRole('list', { name: 'Legend' })).getAllByText('‖ held')).toHaveLength(1);
     expect(screen.queryByText('intake closed')).toBeNull();
+  });
+
+  it('S-BTN-457: running checks and rework are visible only at the station with the running claim', () => {
+    const c = course();
+    const file = { ...FILE, legs: { ...FILE.legs,
+      audit: { from: STATIONS.slice(0, 2), to: STATIONS.slice(0, 2), drawn_as: 'check' } } };
+    const active = { waiting: 0, ready: 0, backing_off: 0, blocked: 0, running: 1 };
+    const check = { ...leg(0, 0, 1), leg: 'audit', from: STATIONS.slice(0, 2), to: STATIONS.slice(0, 2) };
+    Object.assign(check.state, { running: 1, at: { [STATIONS[1]]: active } });
+    Object.assign(c.legs[2].state, { running: 1, backing_off: 0, at: { [STATIONS[2]]: active } });
+    renderWithShell(<CourseGraph file={file} stations={c.stations} legs={[...c.legs, check]} label="map" />);
+    expect([...document.querySelectorAll('.cg-check .cg-words')].map(e => e.textContent)).toEqual(['idle', '● 1']);
+    expect(document.querySelector('.cg-rework')?.getAttribute('aria-label')).toContain('1 running');
   });
 
   it('S-BTN-457: checks carry only local counts and rework names its target', () => {
