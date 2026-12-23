@@ -21,7 +21,7 @@ afterEach(() => {
   resetShell();
 });
 
-describe('S-BTN-454 dashboard navigation', () => {
+describe('S-BTN-464 dashboard navigation', () => {
   it('keeps every list destination reachable, and opens settings on direct and legacy entry', async () => {
     shell();
     renderApp(`${docs}/board`);

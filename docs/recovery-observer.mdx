@@ -1,0 +1,87 @@
+---
+title: Investigating a paused course
+description: Diagnose a queue over its limit, confirm a scoped retry, and optionally enroll a private observer for an arena.
+---
+
+## Reopening intake
+
+Open **Courses → Review recovery plan**. Where station watermarks govern intake,
+check the paused destinations for each entry leg. A station resumes when its admitted
+count reaches the low watermark. Direct claims and expedite cannot bypass this pause.
+Queue warnings on these courses are independent of intake. On other courses, bringing
+all queues within their limits reopens intake. Each queue shows how many tickets must leave
+for it to be within its limit. Check stalled runs first. An external wait can explain
+silence even on a healthy runner. Look at the last attempt on each held ticket: it may
+have failed on a different leg from the one now queued.
+
+After checking a fix, select one affected retry decision. Check the names in the
+confirmation. Retry lifts the hold; verify a claim or departure and watch the depth.
+Park leaves the ticket queued. If any selected decision, hold reason, queue membership
+or warning changed, refresh and review the selection again. Owner holds and input
+contract decisions have their own ticket and condition pages. Each group shows up to
+50 examples with open decisions first, oldest first within each set. The batch on
+**Conditions** can include other courses.
+
+## Optional observer
+
+The dashboard works without an observer. For advance investigation, enroll one arena
+in a private deployment. Keep the observer, journal, configuration and model isolated
+from runner sandboxes. The loopback protocol assumes a dedicated network namespace;
+it has no client authentication. Use a separate journal per deployment and arena.
+Give the process no Baton, forge, shell execution or runner credentials.
+
+Example `settings.json` for the standalone Node process, with a fictional reviewed
+lesson. Replace the model name with a pinned local revision. Omit `model` to record
+queue snapshots and detect gaps without inference.
+
+```json
+{
+  "repository": "docs",
+  "model": "local-analyst-revision-1",
+  "dailyLimit": 8,
+  "lessons": [{
+    "id": "test-waits",
+    "course": "change",
+    "leg": "test",
+    "text": "In the reviewed case the test job was waiting on an external check. Compare its start time with the runner's last activity.",
+    "source": "Operations review 5, revision 2",
+    "expires": 1798761600000
+  }]
+}
+```
+
+Only include reviewed, administrator-visible excerpts with an exact course, leg,
+source revision and expiry in Unix milliseconds. Restart the observer after changes.
+Expired lessons are excluded; more than five matches causes abstention. Suggestions
+are unverified text. A citation identifies an input and does not prove a diagnosis.
+
+```sh
+node scripts/recovery-observer.mjs settings.json journal.sqlite
+```
+
+For the local Baton host, set `BATON_RECOVERY_REPOSITORY` in its `--config` JSON to
+the same arena id. The observer listens on `127.0.0.1:8799`; inference uses a local
+OpenAI-compatible `POST /v1/chat/completions` on `127.0.0.1:11434`, with a 15-second
+timeout and 400 output tokens. Cloudflare needs the arena variable and a private
+`BATON_RECOVERY_OBSERVER` service binding implementing the same `POST /diagnose`
+protocol. The standalone process is a reference implementation for a private host.
+No binding or model is configured by default.
+
+The observer writes the latest aggregate snapshot, including an empty one, to SQLite.
+It logs a stale feed after three minutes without observations and logs resumption.
+To inspect the last observation during an outage:
+
+```sh
+node scripts/recovery-observer.mjs settings.json journal.sqlite --status
+```
+
+`stale` means current conditions are unknown. `truncated` means more queues were over
+their limits than the observer received. The observer receives counts of decisions,
+different previous legs and distinct truncated error messages in each sample.
+It gets no ticket text, error messages, ticket ids or hostnames. The journal reserves
+one attempt per evidence, lesson and model revision before inference, including failed
+attempts. The daily limit resets at midnight UTC. Back up the journal with the
+configuration; deleting it discards that budget history.
+
+Remove the enrollment from the host to stop delivery. The observer has no write route
+into Baton. See [R-BTN-79](../spec/BATON_SPEC/05-courses.md#sec-5-4).

@@ -1,3 +1,4 @@
+import type { Ports } from '../src/core/ports';
 import type { RetryPolicy } from '../src/core/attempts';
 // helpers.ts — tokens signed by the per-run test key (vitest.config.ts), requests to Baton, and
 // the fake clock (R-BTN-32). Host-neutral (S-BTN-31): `#host` is the Cloudflare host (workerd)
@@ -273,9 +274,14 @@ export function clearSyncWant(repository: string) {
 
 /** Record the core's workflow dispatches instead of sending them, as `<repository>:<kind>`;
  *  returns the live list. */
-export async function captureDispatches() {
+export async function captureDispatches({ configured = false } = {}) {
   const sent: string[] = [];
   await withCore((c) => {
+    if (configured) {
+      // Resync preflights the App configuration before reaching the fake transport.
+      const { ports } = c as unknown as { ports: Ports };
+      ports.config = { ...ports.config, BATON_GITHUB_APP_ID: '123', BATON_GITHUB_APP_KEY: 'test mock' };
+    }
     c.dispatcher = async (wf) => {
       sent.push(`${wf.repository}:${wf.kind}`);
       return true;
