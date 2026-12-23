@@ -1076,3 +1076,10 @@ refusal as the owner CLI. Outside the cloud the anonymous read asked for a crede
 SSH verifier before examining the bearer. [OpenAI documents its signature headers](https://developers.openai.com/commerce/agent-access);
 [S-BTN-126](../spec/scenarios/S-BTN-126.md) now covers the Web Bot Auth case on both
 hosts. A live owner read after deployment still needs to confirm the cloud path.
+
+## 2026-12-23 — The production suite had less time than the PR suite
+
+[The deployment of `af1e95f00`](https://github.com/immediately-run/baton/actions/runs/51334435746)
+passed both checks that had failed on `7aec50323`, then ran out of time during UI tests.
+**Check the job deadline as well as the last test in the log.** The PR workflow already
+allowed an hour for this suite. `386f572ac` aligned the production test budget with it.

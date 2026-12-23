@@ -4304,3 +4304,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why:** Following B-660's prerequisites back from B-579 showed B-574 blocked by its child B-590 despite [#830](https://github.com/immediately-run/baton/pull/830) merging at `5ba05246f`. B-590 requires B-574 to finish before it starts.
 - **Resolution:** Reproduced the two directions with `ticketsMarkdown`. With clearance for [#981](https://github.com/immediately-run/baton/pull/981) (`81d096288`), waited for B-610 and B-654 to finish draft tests and checked for merge legs. Landed at 13:00:10 UTC (`d635c483a`). [Sync](https://github.com/immediately-run/baton/actions/runs/50806084902) succeeded. B-574 was ready for `reconcile`; B-590 still waited for it. B-660 still needs the intervening course work. No course position or status was edited.
 - **Autonomous handling:** B-41 covers the migration away from implicit child blocks. No ticket yet for detecting mixed circular waits across every source of gates. [Review #985](https://github.com/immediately-run/baton/pull/985) reproduces the failure and describes the checks.
+
+## 2026-12-23 14:05 UTC — Production tests ran out of time
+
+- **Host:** metallic, GitHub Actions.
+- **Tickets:** none; dashboard deployment on `main`.
+- **Why:** [Run 51295953587](https://github.com/immediately-run/baton/actions/runs/51295953587) rejected the observer test's duplicate TypeScript ownership and an unresolved SQL fragment in `7aec50323`. Both checks passed after `af1e95f00`, but [the next run](https://github.com/immediately-run/baton/actions/runs/51334435746) reached the 40-minute timeout during UI tests.
+- **Resolution:** With no claims on the board, pushed `386f572ac` to give the production test job the PR job's 60 minutes. [Run 51351398868](https://github.com/immediately-run/baton/actions/runs/51351398868) retains the full test gate and the existing deploy job.
+- **Autonomous handling:** No ticket yet. Compare the time budgets of jobs running the same suite, flag a shrinking margin and distinguish timeout from an assertion failure.
