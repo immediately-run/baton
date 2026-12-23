@@ -485,11 +485,16 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     const out = stationsResult(await fn(fnCtx), label);
     Object.assign(stations, out.stations);
     markers.push(...out.markers);
-    if (!validateCourse(course, arena).length && [...graphOf(course).legs.values()].some((leg) => !leg.readsOnly || leg.approves || leg.attestations?.some((r) => r.head))) {
+    const graph = validateCourse(course, arena).length ? null : graphOf(course);
+    if (graph) {
+      const distances = new Set([...graph.toEnd].filter(([station]) => !graph.ends.has(station)).map(([, distance]) => distance));
+      if (distances.size === 1) log(`baton: warning: course ${c.id}: all non-end stations have to_end=${[...distances][0]}; to_end does not distinguish them in the default order`);
+    }
+    if (graph && [...graph.legs.values()].some((leg) => !leg.readsOnly || leg.approves || leg.attestations?.some((r) => r.head))) {
       attestations.push(...workHeadAttestations(fnCtx.tickets, facts, closedIds, branchPatterns, at, repository, workCloses));
     }
-    if (outside && !validateCourse(course, arena).length) attestations.push(...outsideAttestations({
-      tickets: fnCtx.tickets.filter((t) => !closedIds.has(t.id)), facts, graph: graphOf(course), patterns: matchPatterns(branchPatterns), repository,
+    if (outside && graph) attestations.push(...outsideAttestations({
+      tickets: fnCtx.tickets.filter((t) => !closedIds.has(t.id)), facts, graph, patterns: matchPatterns(branchPatterns), repository,
       record: outside, commits, mentionSince, ticketDir: settings.items ?? 'tickets', ownPr: owns,
       filingCommit: (path) => gitText(root, 'log', '--diff-filter=A', '--format=%H', '--', path).split('\n').filter(Boolean).at(-1) ?? null,
     }));
