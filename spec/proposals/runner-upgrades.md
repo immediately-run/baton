@@ -3,7 +3,7 @@ title: "Proposal: replace a CLI runner while its legs keep running"
 description: "A private SQLite store, a fenced transfer of supervision and recovery of the original executor calls."
 ---
 
-**Status:** proposed — [B-650](../../tickets/B-650.mdx), [B-651](../../tickets/B-651.mdx), [B-652](../../tickets/B-652.mdx), [B-653](../../tickets/B-653.mdx)
+**Status:** proposed — [B-651](../../tickets/B-651.mdx), [B-653](../../tickets/B-653.mdx)
 
 The Fieldhouse E2B adapter and its integration drill belong to FLDH-144.
 
@@ -19,23 +19,13 @@ claims. A database row grants no authority.
 
 ## Local state (§8.1, R-BTN-3, R-BTN-14)
 
-The host gives each runner installation a stable, path-safe local name. Its private directory
-is `$XDG_STATE_HOME/baton/runners/<name>/` (default `~/.local/state/baton/runners/<name>/`).
-Two installations sharing a key have separate stores. Bind the store to the Baton origin,
-credential identity, hostname and home checkout. Refuse mismatches and concurrent writers
-before contacting Baton. Keep the current session name, runner id, secret reference and
-incarnation across replacement. A deliberate new session requires settlement of the old one.
+Named CLI installations and legacy import are built in [§8.3](../BATON_SPEC/08-runners.md#sec-8-3).
+The remaining journal and independent guard work builds on that store. Owner-only modes do
+not isolate it from a same-user leg; live replacement requires isolation of the store, guard
+and control socket.
 
-One sidecar writes `state.sqlite` under an exclusive OS lock. Use SQLite WAL on local storage,
-`synchronous=FULL`, foreign keys and versioned, transactional migrations. Require owner-only
-directories (0700) and files (0600), including the WAL, shared memory and backups. Reject
-links and unsafe ownership. Hold machine credentials outside SQLite. Keep session secrets
-in a protected host store; a missing reference blocks recovery. For migrated CLI runners
-amend R-BTN-144: `BATON_STATE` names an atomically replaced, filtered JSON view. Exclude
-credentials, private handles, request bodies and verified ticket text. A stale projection
-cannot override the guard. Owner-only modes provide no isolation from a same-user leg;
-require isolation of the store, guard and control socket for live replacement. Mask
-diagnostics under R-BTN-144.
+See [§8.3](../BATON_SPEC/08-runners.md#sec-8-3) for the claim-intent and completion-receipt
+recovery slice. Replay and continuation across other operation boundaries remain proposed.
 
 | Durable record | Fields needed after a crash |
 |---|---|
@@ -56,29 +46,9 @@ after the bytes are durable.
 
 ## Executor contract (§8.3, R-BTN-107)
 
-Live replacement requires an explicit executor capability with a supported handle format.
-The existing optional `reattach` alone makes no promise about an outstanding `exec`.
-The executor must be able to:
-
-1. Locate a session and its exact call by stable ids after a lost allocation or dispatch
-   reply. Preserve the command, input acceptance, output cursors, exit status, result,
-   questions and replies independently of a runner process.
-2. Transfer control to one generation. Reject stale commands, acknowledgements, renewals
-   and stops. A repeated attachment observes the same running call or retained completion.
-   Resume API 2 loss observation without emitting a second ready event.
-3. Keep the leg channel address usable through replacement, or buffer messages for
-   authenticated reconnection. Deduplicate deliveries by session, call and sequence.
-   Retain completion until the runner durably accepts it. Preserve kept sessions and
-   cleanup-only handles as distinct states.
-4. Enforce §9.2 and R-BTN-145 while the process is absent. A host service independent
-   of the replaceable process holds the stop timer and any non-transferable locks.
-   Arm it before dispatch. The execution environment must expire its own authorization
-   if the guard disappears or becomes unreachable. Bound this by the earliest applicable
-   fence, leg and stop deadline. A replacement cannot extend those deadlines.
-   Reaping uses session ownership and expiry. A vanished process id alone proves neither.
-
-The executor supplies the mechanism. Baton needs no sandbox provider credentials. An
-executor unable to satisfy any of these conditions declines live replacement.
+The contract and disposable tests are in [§8.3](../BATON_SPEC/08-runners.md#sec-8-3)
+and [§9.2](../BATON_SPEC/09-claims.md#sec-9-2). This proposal covers wiring those pieces
+into the runner; the deployment supplies the executor adapter.
 
 ## Replacement (§8.3, R-BTN-72)
 
@@ -117,6 +87,58 @@ grant change or automatic rollout is implied. SIGTERM, `wind-down` and
    Report old and new versions,
    outcome and counts without exposing handles or secrets.
 
+### Operator procedure for the opt-in launcher
+
+Drain the old installation first. Complete any legacy session import using the
+ordinary runner and stop it cleanly. The supervisor needs a named installation
+and a host account isolated from leg code. Do not use shared-user local legs,
+machine locks or an API 1-only executor. Keep the supervisor alive during
+upgrades. A supervisor restart still requires a drain.
+
+Keep the allocating release available through the last hook of each live session.
+Use a controller that preserves the session's wrapper path for both forward replacement
+and rollback. An earlier controller may have recorded the path only in a running call's
+intent. Let any older kept waits without a recorded path settle before switching directories.
+Do not roll back to an older controller that assumes its own wrapper path while sessions
+from another release are still active. Verify a close or handoff and the resulting claim
+end after the controller reports activation.
+
+Stage immutable CLI directories, with their runtime dependencies, and a pinned
+executor exporting `createCustodian`. Keep them outside the home checkout. Do
+not let a leg write any part of the module search path. In the installation's
+private directory (`$XDG_STATE_HOME/baton/runners/NAME`, defaulting to
+`~/.local/state/baton/runners/NAME`), the operator installs `approvals.json`
+as an owner-only regular file (0600). Its `initial` field is an absolute CLI
+path. Its `builds` array contains one entry per approved CLI:
+
+- `target` is the canonical absolute path to the packaged `baton.mjs`; `sha256`
+  is the file digest. `tree` is the digest of its containing directory using
+  the pinned executor listing algorithm (`bundleDigest`). No symlinks.
+- Set `cli: true`, `protocol: 1`, `schema: 2`, `format: 1`. Use the same
+  `executor` value (`pinned:/absolute/directory@sha256:DIGEST`) for each entry.
+- `argv` is an array of runner arguments including explicit `--home`, `--session`,
+  `--url`, `--hostname`, `--repository` and `--course-commit` with their values.
+  Supply credentials through the normal host environment. `retained` lists the
+  full approved course commit ids, including those still in use.
+
+For Fieldhouse, place the SDK and executor settings in the same private
+`E2B_LEG_SECRETS` file for both processes. Use an absolute host path outside
+the checkout. Avoid service-only overrides: the controller loads that file
+for probes and source sessions and receives no other provider environment.
+The controller also receives the host's `BATON_RUN_TESTS_TIMEOUT_S` test bound.
+
+Run `baton runner supervise --instance NAME` under the service manager. To approve
+a later build, atomically replace the private manifest, keeping the previous build
+and its pins available for rollback. The supervisor reads one snapshot per request
+and keeps its original executor pin. Set `--lease-timeout-s` in each build's `argv`
+if the initial lease must cover a non-renewable scoped key. Allow four minutes for
+the safety fence and time since the last heartbeat. From the same account, run `baton runner upgrade --instance
+NAME --target /absolute/path/to/baton.mjs`. `activated N` means the replacement
+passed recovery and admission for N slots. `rolled-back N` exits nonzero and
+means the previous build recovered the current records. On refusal, inspect
+the runner and its lease before retrying. Never delete the database, sockets
+or locks to force activation. SIGTERM requests the normal drain.
+
 ## Failure and migration (§9.2, R-BTN-6, R-BTN-26)
 
 An upgrade buys no time. Use the pre-transfer `last_ok` and the existing wall-clock fence
@@ -134,22 +156,10 @@ state under a new generation. Restoring a pre-transfer database over newer ackno
 could repeat an external action. If neither binary can recover, keep dispatch disabled,
 fence at the original bounds and report the installation and recovery phase.
 
-For the first upgrade, import one explicitly selected private JSON session under exclusive
-ownership of the legacy checkout and new store. Verify identity, schema, permissions and
-referenced artifacts. Stage secrets under stable private references. Commit an import
-marker with the records; a restart completes the cutover once. Preserve existing spool,
-fence, `--runner-state` and cleanup readers through a documented migration. Retire the
-legacy writer before activation. The old path must no longer appear as another live
-session during stale-session scans. Move privileged readers to the private store or a
-local authenticated query; publish the filtered view only for unprivileged readers.
-Refuse to start a legacy writer on a migrated installation. A legacy executor with live, non-transferable calls needs
-one initial drain. Subsequent compatible replacements require none.
-
 ## Acceptance scenarios for the implementing PRs
 
 | Case | Observable result |
 |---|---|
-| Migrate twice; interrupt each migration step | One session, no lost end or reset spool cursor; another installation using the same key is untouched. |
 | Replace during two active calls, a kept wait and a saved end | Same claims and run ids, one launch each, unchanged deadlines, one accepted end each; only subsequent claims see the new pins. |
 | Finish during the gap; lose a reply after accepting a result | Recover the exact output once; no repeated tool call, push, question, pass or advance. |
 | Lose contact across the fence; revoke a grant; omit a claim | No further authorized work on the affected claim; stop and settle it under the applicable rule. |

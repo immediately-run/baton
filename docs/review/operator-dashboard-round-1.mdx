@@ -1,0 +1,20 @@
+---
+title: "Operator dashboard review, round 1"
+description: "Corrections to timeline identity, navigation, map transitions and evidence-backed suggestions."
+---
+
+[Review on #1025](https://github.com/immediately-run/baton/pull/1025#issuecomment-7996921277)
+against `ada946efcb53f539aa1426643ca1d69e9be6eb3b`: **changes requested**.
+
+- Follow override history through renumbering with each id's event bounds. Sort
+  ties by descending id within each stream. Expose the stream on the CLI.
+- Keep consent and end confirmation in the Inbox's action-elsewhere filter.
+  Require two open decisions for a proposed comparison. Suppress expired advice
+  on the display clock and document how long withdrawal takes to propagate.
+- Restore focused Queue health links for shared pauses, use the stored block's
+  own leg, and show secondary states, missing placement and inherited priority.
+  The Closed today tab uses the windowed total when available.
+- Show backward destinations on the map, distinguish possible stays and clear
+  focus on a repeated pick. Cover restored focus and long course cards.
+- Link the scenarios from the integrated tickets and update the impact notes.
+  The ticket changes record test coverage and pull requests only.

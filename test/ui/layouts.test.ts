@@ -2,7 +2,8 @@
 // (B-211: time to x, nesting, ticks) and a course file's columns (B-212: longest path from the
 // entry station, back-edges, parallel legs). No DOM.
 import { describe, expect, it } from 'vitest';
-import { courseLayout, courseParts } from '../../src/dashboard/lib/courseLayout';
+import { courseMapLayout as courseLayout } from '../../src/dashboard/lib/courseMapLayout';
+import { courseParts } from '../../src/dashboard/lib/courseParts';
 import { depthsOf, ticksOf, timelineLayout, timeToX } from '../../src/dashboard/lib/timeline';
 
 const H = 3_600_000;
@@ -69,16 +70,10 @@ const LINE = {
 };
 
 describe('the course layout (B-212 item 1)', () => {
-  it('places a four-station course in four columns and marks the way back as a back-edge', () => {
+  it('places a four-station course in four ranks and keeps the local tag', () => {
     const l = courseLayout(LINE);
-    expect(l.cols).toBe(4);
-    expect(l.rows).toBe(1);
-    expect(l.stations.map((s) => [s.id, s.col])).toEqual([['s-one', 0], ['s-two', 1], ['s-three', 2], ['s-four', 3]]);
-    expect(l.stations.map((s) => s.x)).toEqual([0.125, 0.375, 0.625, 0.875]);
-    expect(l.edges.map((e) => [e.leg, e.kind])).toEqual([['l-a', 'straight'], ['l-b', 'straight'], ['l-back', 'back'], ['l-c', 'straight']]);
-    expect(l.hasBack).toBe(true);
-    // A straight edge's label sits at its midpoint.
-    expect([l.edges[0].lx, l.edges[0].ly]).toEqual([0.25, 0.5]);
+    expect(l.stations.map((s) => [s.id, s.rank])).toEqual([['s-one', 0], ['s-two', 1], ['s-three', 2], ['s-four', 3]]);
+    expect(l.tags[0]).toMatchObject({ leg: 'l-back', station: 's-three' });
   });
 
   it('keeps a column in the file’s order, centres a short one, and tells a skip from a step', () => {
@@ -86,27 +81,22 @@ describe('the course layout (B-212 item 1)', () => {
       start: 'a', stations: { a: {}, b2: {}, b1: {}, c: {} },
       legs: { x: { from: 'a', to: ['b2', 'b1'] }, y: { from: ['b2', 'b1'], to: 'c' }, far: { from: 'a', to: 'c' }, twin: { from: 'a', to: 'b2' } },
     });
-    expect([l.cols, l.rows]).toEqual([3, 2]);
     const at = (id: string) => l.stations.find((s) => s.id === id)!;
-    expect([at('b2').row, at('b1').row]).toEqual([0, 1]);
-    expect([at('a').y, at('b2').y, at('b1').y, at('c').y]).toEqual([0.5, 0.25, 0.75, 0.5]);
-    expect(l.edges.find((e) => e.leg === 'far')!.kind).toBe('skip');
-    expect(l.hasSkip).toBe(true);
-    // One leg from two stations is two edges; two legs between one pair are told apart.
-    expect(l.edges.filter((e) => e.leg === 'y').map((e) => e.from)).toEqual(['b2', 'b1']);
-    const pair = l.edges.filter((e) => e.from === 'a' && e.to === 'b2');
-    expect(pair.map((e) => [e.leg, e.nth, e.of])).toEqual([['x', 0, 2], ['twin', 1, 2]]);
-    expect(pair[0].ly).not.toBe(pair[1].ly);
+    expect(at('b2').x).toBeLessThan(at('b1').x);
+    expect(at('b2').y).toBe(at('b1').y);
+    expect(at('c').rank).toBe(2);
+    expect(l.edges.filter(e => e.leg === 'y' && !e.intoStation)).toHaveLength(2);
+    expect(new Set(l.chips.map(c => c.leg))).toEqual(new Set(['x', 'y', 'far', 'twin']));
   });
 
   it('reads anything as a course file without throwing', () => {
     for (const junk of [null, 7, 'x', [], {}, { stations: 3, legs: 'no' }, { legs: { a: null, b: { from: 4, to: [{}, 'z'] } } }]) {
       const l = courseLayout(junk);
-      expect(l.cols).toBeGreaterThanOrEqual(1);
+      expect(l.width).toBeGreaterThan(0);
       expect(l.stations.every((s) => Number.isFinite(s.x) && Number.isFinite(s.y))).toBe(true);
     }
-    // A station only a leg names is still drawn; a self-loop is a back-edge.
+    // A station only a leg names is still drawn; a self-loop stays at the station.
     expect(courseParts({ legs: { a: { from: 'p', to: 'q' } } }).stations).toEqual(['p', 'q']);
-    expect(courseLayout({ stations: { p: {} }, legs: { again: { from: 'p', to: 'p' } } }).edges[0].kind).toBe('back');
+    expect(courseLayout({ stations: { p: {} }, legs: { again: { from: 'p', to: 'p' } } }).tags[0].kind).toBe('check');
   });
 });

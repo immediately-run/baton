@@ -1,0 +1,48 @@
+---
+id: B-676
+status: orchestrator
+topics: [baton, mailboxes]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-676 — Publish threaded Slack replies and verify the offline supervisor exchange
+depends_on: [B-664, B-675]
+project: mailboxes
+repos: [baton]
+description: Return an authorized mailbox reply to its Slack thread and prepare the immediately.run pilot.
+---
+
+**Spec:** [Slack bridge](../spec/proposals/slack-bridge.md), sections 1–3 and 5–8. [Mailboxes](../spec/proposals/mailboxes.md#five-invariants), M1–M5.
+
+**Depends on:** B-664, B-675.
+
+### Why
+
+An offline supervisor can return under another harness, read a question through the CLI and answer in the original Slack thread. An operator can verify the exchange and recover a lost posting receipt without risking a duplicate reply.
+
+### What to build
+
+1. Extend the B-675 process and journal under `mailboxes/slack/`. Read bounded pages and publish only explicit `post` records from approved native writers. Resolve references within the mapping and render text inertly.
+2. Persist intent before dispatch. Recheck the audience and mailbox read authority at release. Distinguish definite refusals from uncertain posts and provide an operator reconciliation command. Advance only through a contiguous handled prefix.
+3. Ship a minimal app manifest, example configuration and runbook for the immediately.run pilot. Cover channel notice, installation, protected secrets, mapping approval, retention, staged enablement, monitoring, recovery and rollback. Workspace installation and deployment are separate operator actions.
+4. Automate the section 7 release checks with the real local service and CLI, a fake Slack endpoint, signed fixtures and synthetic credentials. Record the evidence and a reproducible command. Include the exact CLI exchange for a reply to an imported position.
+
+### Trust
+
+The authenticated mailbox author and configured mapping determine who can publish. Reject forged authorship, ambiguous payloads and references across mappings. Treat Slack responses, pasted answers and message text as data. Give the bridge no Baton authority or runner mailbox grants.
+
+### Invariants
+
+Preserve M1–M5 and the five mapping rules in section 1.1. Use only `append` and `read` with the existing schema, protocol and grants. Keep runner control independent. A Slack statement cannot authorize an action or answer a running leg.
+
+### Exit criteria
+
+- [ ] The offline exchange produces one threaded reply across CLI and bridge restarts. A second reader resumes independently. Routine messages require no further prompts after provisioning.
+- [ ] Echoes, malformed posts and missing roots cannot trigger an unintended post. Uncertain delivery blocks subsequent dispatch across restart until reconciled. Acknowledged posts are never resent.
+- [ ] The local suite covers SB-01 through SB-11, including audience changes, saturation, outages and rollback. It captures only the two allowed mailbox operations and invokes no model or external service.
+- [ ] SB-09 uses wire fixtures to prove isolation and prevent forwarding in both directions. Report the actual runner match and stop check as pending until blocking receive exists. Neither this ticket nor the Slack pilot depends on PR #991.
+- [ ] The manifest and runbook let an operator rehearse activation with outbound delivery initially disabled, inspect an uncertain post and disable the bridge while direct clients and runner controls continue to work.
+
+## Status
+
+_filed 2026-12-21._

@@ -57,6 +57,9 @@ is `active` until it ends `completed`, `released` or `reaped`.
     (R-BTN-24), and on a reconcile leg `evidence: [{ref, kind}]` and `displaced` (R-BTN-39).
   - The runner then reads the ticket from git and re-verifies it (R-BTN-34, R-BTN-5).
 - **One claim runs a run of legs** (unnumbered). A claim runs as many legs as it can.
+  - The claim authorizes its offered leg under R-BTN-79. A later start checks station
+    pressure and slots in the advance transaction. A refused chain leaves the prior run
+    intact: its holder can still finish or suspend with the arrival and evidence.
   - **Built advance request.** `POST /v1/runner/claims/{id}/advance` takes `leg` to start a
     run. If a leg is already running, include `reached` to finish it in the same call. To
     finish and queue a person's leg (R-BTN-116), send `reached` and `next` instead of `leg`;
@@ -150,11 +153,14 @@ is `active` until it ends `completed`, `released` or `reaped`.
   marks it lost in its state file. A lost lease, or a heartbeat response that no longer lists the
   claim, means the session no longer has the claim. On reconnecting, a sidecar whose lease
   was lost ends the claim `released:lease-lost` itself. A runner that starts does the same for
-  its host's earlier sessions: every other state file that still names claims whose lease is
+  its host's earlier legacy sessions: every other legacy state file that still names claims whose lease is
   lost by that file's own reading has each claim ended `released:lease-lost` with that
   session's secret, and the file's claims cleared. A file whose lease still holds is a live
   runner on the host and is left alone; a refusal clears the file, and Baton out of reach
-  leaves it for the next start.
+  leaves it for the next start. A named CLI installation (§8.3) recovers its own store;
+  neither its store nor a retired import source is scanned as another legacy session.
+  The named installation applies R-BTN-9's persisted bound before using a recovery heartbeat;
+  a successful reply does not authorize an old claim whose local fence already elapsed.
   - A heartbeat refused `session-taken`, `runner-reaped` or `forbidden` marks the lease lost at
     once. `rate-limited` and `quota` do not: the sidecar backs off and retries, but an unaccepted
     heartbeat never renews `last_ok`.
@@ -165,6 +171,24 @@ is `active` until it ends `completed`, `released` or `reaped`.
   session works a ticket (its git branch matches a course's current or previous
   `branch_pattern`, R-BTN-51), it asks Baton's holder query instead and refuses when Baton
   cannot be reached. The sidecar also checks on its own timer.
+- **Independent guard for recoverable executor calls** (unnumbered, S-BTN-384, R-BTN-107).
+  The host selects and authenticates a guard outside the replaceable controller, with custody of
+  any non-transferable locks. Arm the environment before dispatch with its own expiry at or before
+  the earliest of the local fence, leg and stop deadlines. The guard keeps a wall-clock timer of
+  its own. Losing either controller or guard does not extend authorization; the environment still
+  fences without either process. This does not grant, renew or settle a Baton claim.
+  - The authenticated supervisor transfers with a compare-and-swap on the current session and
+    generation. Revocation of the previous generation is immediate. The candidate may observe or
+    request a safety stop; other mutations wait until the authenticated executor confirms it has
+    fenced the prior generation. Check ownership at the effect, not merely when queuing a request.
+    Delayed calls, inputs, acknowledgements, timer changes and stops from stale peers are refused.
+  - The guard can shorten, but not extend, the armed bound. Cancellation or expiry is terminal;
+    neither a pending transfer nor a later executor acknowledgement reverses it. Stop and
+    acknowledgement obey R-BTN-145. A lost stop reply or vanished process id is not proof of death.
+    The guard retains lock custody until the bound executor confirms the session is stopped; the
+    deployment must enforce expiry and retain or reconcile custody independently after guard loss.
+    Loss of stop delivery or guard contact must fail closed within R-BTN-145's bound even when
+    the armed lease or leg deadline is later.
 - **Three fence layers** (unnumbered), each applying R-BTN-26:
   1. On a lost lease the sidecar terminates every process group the harness started for a tool
      call still running; a CLI runner stops the leg (R-BTN-145).
@@ -408,9 +432,11 @@ history row. R-BTN-122 governs a repeated host-side end.
   - for an end that named `ended_at_sha` (R-BTN-8), a commit or a URL, carries the sync's
     `std:git.evidence@1` for that claim and that evidence with `found: true` — the
     observation's `unconfirmed` list (§4.3) tells the sync which ends wait and what each named.
-    The sync says `found: false` only where git or the forge answers that the object does not
-    exist, and nothing for evidence it did not look at; where git places the ticket is never
-    evidence;
+    It looks for a commit in the home, then in each repository the ticket names in `repos:`,
+    and in no other; while the home lists no code repository, only in those under its own
+    owner. The sync says `found: false` only where git or the forge answers that the
+    object does not exist, for a commit in every one of them, and nothing for evidence it did
+    not look at; where git places the ticket is never evidence;
   - for an end that named none, is accepted at all;
   - for `done`, shows the ticket closed as done (`closed_tickets`) or absent, whatever it named.
 

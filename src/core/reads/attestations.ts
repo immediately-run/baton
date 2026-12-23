@@ -69,6 +69,7 @@ export const ATTESTATION_READS: ReadRoute[] = [
             json_object('ref', json_extract(h.detail_json, '$.ref'), 'leg', h.leg, 'reached', h.reached, 'next', h.next_leg), ?, NULL, NULL, NULL, NULL, NULL, 0
             FROM tickets t JOIN ticket_history h ON h.ticket_id = t.id
             WHERE t.repository_id = ? AND h.kind = 'fact-arrival' AND json_extract(h.detail_json, '$.outside') = 1
+              AND json_extract(h.detail_json, '$.attestation_id') IS NULL
           UNION ALL
           SELECT e.insertion_order * 4 + 2, e.found_at, e.ticket_id, 'sync', json_object('ref', e.ref, 'kind', e.kind, 'leg', e.leg), ?, NULL, NULL, NULL, NULL, NULL, 0
             FROM tickets t JOIN ticket_evidence e ON e.ticket_id = t.id WHERE t.repository_id = ?

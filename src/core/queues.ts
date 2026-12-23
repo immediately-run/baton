@@ -7,14 +7,14 @@
 // A leg's `max_queue` is a warning threshold, never a gate: no ticket is held, refused or
 // reordered here. A depth rising above it logs `queue-over` and queues one notice per `owner`
 // courier (R-BTN-80), updated in place while the leg stays over and closed once it is back within
-// its bound; and a course with any leg over has its intake `closed`, which recommendations read
-// (Claims.recommend) as advice.
+// its bound. Only legacy courses also use these warnings as intake advice.
+import type { CourseFlow } from './courseFlow';
 import type { Conditions } from './conditions';
 import { logEvent } from './db';
 import type { Graph } from './graph';
 import type { Store } from './ports';
 
-/** A course's intake (R-BTN-79): `closed` while any of its legs is over its `max_queue`. */
+/** A course's intake summary (R-BTN-79). */
 export type Intake = 'open' | 'closed';
 
 /** The `queue-over` notice's payload (R-BTN-80, §4 `notices.payload_json`). */
@@ -43,11 +43,19 @@ interface QueueRow {
  *  every reader shares (`intake`, Notices.registered, Stats). */
 export const OVER_SQL = 'max_queue IS NOT NULL AND depth > max_queue';
 
+/** S-BTN-289: one extra row tells the observer whether its snapshot is truncated. */
+export function largestExcesses(store: Store, repo: string, limit: number) {
+  return store.exec<{ course_id: string; leg: string; depth: number; max_queue: number }>(
+    `SELECT course_id, leg, depth, max_queue FROM leg_queues WHERE repository_id = ? AND ${OVER_SQL}
+     ORDER BY depth - max_queue DESC, course_id, leg LIMIT ?`, repo, limit + 1).toArray();
+}
+
 const over = (r: QueueRow | undefined) => r != null && r.max_queue != null && r.depth > r.max_queue;
 
 export class Queues {
   constructor(private readonly c: {
     store: Store;
+    flow: CourseFlow;
     now: () => number;
     /** Whether a claim holds the ticket (R-BTN-75; Blocks.isHeld, the one definition). */
     held: (ticket: string) => boolean;
@@ -101,6 +109,9 @@ export class Queues {
       `SELECT m.ticket_id FROM leg_queue_members m LEFT JOIN ticket_stations s ON s.ticket_id = m.ticket_id
        WHERE m.repository_id = ? AND m.course_id = ? AND s.next_leg IS NOT m.leg ORDER BY m.ticket_id`, repo, course)) this.touch(m.ticket_id);
     const g = this.c.graph(repo, course);
+    if (g?.thresholds.size || this.c.flow.pressure(repo, course).length) {
+      this.c.flow.configure(repo, course, g, this.intake(repo, course) === 'closed');
+    }
     for (const r of this.rows<{ leg: string; depth: number; max_queue: number | null }>(
       'SELECT leg, depth, max_queue FROM leg_queues WHERE repository_id = ? AND course_id = ? ORDER BY leg', repo, course)) {
       const bound = g?.legs.get(r.leg)?.maxQueue ?? null;
@@ -121,6 +132,8 @@ export class Queues {
       this.c.notifications.closeCore(repo, 'baton.queue-over', ref);
     }
     this.exec('DELETE FROM leg_queues WHERE repository_id = ? AND course_id NOT IN (SELECT value FROM json_each(?))', repo, keep);
+    this.exec('DELETE FROM station_pressure WHERE repository_id = ? AND course_id NOT IN (SELECT value FROM json_each(?))', repo, keep);
+    this.exec('DELETE FROM course_intake WHERE repository_id = ? AND course_id NOT IN (SELECT value FROM json_each(?))', repo, keep);
     this.exec('DELETE FROM leg_queue_members WHERE repository_id = ? AND course_id NOT IN (SELECT value FROM json_each(?))', repo, keep);
   }
 
@@ -155,12 +168,18 @@ export class Queues {
       this.c.notices.within(repo, ref);
       this.c.notifications.closeCore(repo, 'baton.queue-over', ref);
     }
-    if (closedBefore !== (intake === 'closed')) {
-      logEvent(this.c.store, now, intake === 'closed' ? 'course-closed' : 'course-opened', 'baton', { course }, null, null, repo);
-      // The intake is in every over leg's notice: the other legs' notices say so too.
-      for (const o of this.legs(repo, course)) {
-        if (o.leg !== leg && over(o)) this.c.notices.over(repo, `${course}:${o.leg}`, { course, leg: o.leg, depth: o.depth, max_queue: o.max_queue!, intake });
-      }
+    if (closedBefore !== (intake === 'closed')) this.intakeChanged(repo, course, intake, leg);
+  }
+
+  settle() {
+    this.c.flow.settle((repo, course) => this.intake(repo, course) === 'closed',
+      (repo, course, closed) => this.intakeChanged(repo, course, closed ? 'closed' : 'open'));
+  }
+
+  private intakeChanged(repo: string, course: string, intake: Intake, updated?: string) {
+    logEvent(this.c.store, this.c.now(), intake === 'closed' ? 'course-closed' : 'course-opened', 'baton', { course }, null, null, repo);
+    for (const o of this.legs(repo, course)) {
+      if (o.leg !== updated && over(o)) this.c.notices.over(repo, `${course}:${o.leg}`, { course, leg: o.leg, depth: o.depth, max_queue: o.max_queue!, intake });
     }
   }
 
@@ -170,8 +189,10 @@ export class Queues {
 
   // ── reads ───────────────────────────────────────────────────────────────────────────────
 
-  /** A course's intake: `closed` while any of its legs is over its bound (R-BTN-79). */
+  /** R-BTN-79: a summary only; the gate checks the individual selected leg. */
   intake(repo: string, course: string): Intake {
+    const saved = this.rows<{ closed: number }>('SELECT closed FROM course_intake WHERE repository_id = ? AND course_id = ?', repo, course)[0];
+    if (saved) return saved.closed ? 'closed' : 'open';
     return this.rows(`SELECT 1 FROM leg_queues WHERE repository_id = ? AND course_id = ? AND ${OVER_SQL} LIMIT 1`,
       repo, course).length ? 'closed' : 'open';
   }
