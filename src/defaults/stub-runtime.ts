@@ -1003,37 +1003,48 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
  *  when npm could not give one (finding 14: not every failure is the script's red). */
 type TestsVerdict = { tests: 'green'; hostFlaky?: HostFlaky } | { tests: 'red'; tail: string; reported?: true; failures?: ReturnType<typeof readGateFailures> };
 
-function verdictOf(cwd: string, script: string, bound: TestsBound, env: Record<string, string>): TestsVerdict {
+function testCommand(value: unknown, script: string) {
+  const argv = value === undefined ? ['npm', 'run', script] : value;
+  if (!Array.isArray(argv) || !argv.length || !argv.every(arg => typeof arg === 'string' && arg.trim() && !/[\0\r\n]/.test(arg))) {
+    throw new LegError('error.spec', 'test_command must be a nonempty array of nonblank strings');
+  }
+  const [executable, ...args] = argv as string[];
+  const npm = executable === 'npm';
+  const npmScript = npm && args.length === 2 && args[0] === 'run' ? args[1] : undefined;
+  return { executable, args, npm, npmScript, label: argv.join(' ') };
+}
+
+function verdictOf(cwd: string, command: ReturnType<typeof testCommand>, bound: TestsBound, env: Record<string, string>): TestsVerdict {
   // B-464: the leg's bound, or the larger one the host's operator set; a value that did not
   // apply is said on stderr, which the runner's log carries.
   if (bound.ignored) process.stderr.write('baton: ' + bound.ignored + '\n');
   try {
-    // One run, bounded, stdin never an open pipe (B-84's rule holds for any child), npm
+    // One run, bounded, stdin never an open pipe (B-84's rule holds for any child), the child
     // inheriting git's non-interactive environment (B-94): a credential prompt or a host-key
     // question fails the run rather than waiting on a terminal the runner does not have.
-    execRaw('npm', ['run', script], cwd, { timeoutMs: bound.ms, maxBuffer: OUTPUT_MAX, env });
+    execRaw(command.executable, command.args, cwd, { timeoutMs: bound.ms, maxBuffer: OUTPUT_MAX, env });
     return { tests: 'green' as const };
   } catch (error) {
     const e = error as (NodeJS.ErrnoException & { status?: number; signal?: string; stderr?: string; stdout?: string }) | null;
     // The last lines of both streams, one paragraph (blank lines dropped), so the marker's
     // trailer block stays the message's last.
     const tail = [String(e?.stdout ?? ''), String(e?.stderr ?? '')].join('\n').split('\n').map((l) => l.trimEnd()).filter((l) => l.trim() !== '').slice(-20).join('\n');
-    const named = (why: string, failures?: ReturnType<typeof readGateFailures>) => ({ tests: 'red' as const, tail: 'npm run ' + script + ' ' + why + (tail ? '; its last lines:\n' + tail : '; it printed nothing'), failures });
+    const named = (why: string, failures?: ReturnType<typeof readGateFailures>) => ({ tests: 'red' as const, tail: command.label + ' ' + why + (tail ? '; its last lines:\n' + tail : '; it printed nothing'), failures });
     // B-230: a run that never reached the tests is no verdict — red would send a fix leg after
     // code that was never tested (B-167: five red markers, every one `vitest: not found`). The
     // shell's own 126/127 (a command not executable, or not found: the test runner, a missing
     // dependency's bin) and npm's missing script fail the leg naming that, as npm that cannot
     // start does; so does the bound: per-test timeouts catch a hung test as a failure the script
     // reports, so a whole run that outlives the bound says the environment or the bound is short.
-    const setup = (why: string) => new LegError('error.spec', 'npm run ' + script + ' ' + why + ' — the tests never ran: no verdict, no marker' + (tail ? '; its last lines:\n' + tail : ''));
+    const setup = (why: string) => new LegError('error.spec', command.label + ' ' + why + ' — the tests never ran: no verdict, no marker' + (tail ? '; its last lines:\n' + tail : ''));
     if (missingTool(e)) throw setup(e?.message ?? 'could not start');
     if (e?.code === 'ETIMEDOUT') throw setup('outlived the gate’s bound of ' + boundWords(bound) + ' (a slower host raises it with ' + RUN_TESTS_TIMEOUT_ENV + '; a suite that needs longer everywhere raises it in its own copy of this leg)');
     if (e?.code === 'ENOBUFS') return named('printed more than ' + OUTPUT_MAX + ' bytes');
     if (e?.status === 126 || e?.status === 127) throw setup('exited ' + e.status + ', a command its script names could not be run (not found, or not executable)');
-    if (/\bMissing script:/.test(String(e?.stderr ?? ''))) throw setup('has no such script in package.json');
+    if (command.npm && /\bMissing script:/.test(String(e?.stderr ?? ''))) throw setup('has no such script in package.json');
     if (typeof e?.status === 'number') return { ...named('exited ' + e.status), reported: true, failures: readGateFailures(env[GATE_REPORT]) };
-    if (e?.signal) throw new Error('npm run ' + script + ' was killed by ' + e.signal + ', which the gate did not send — no verdict, no marker');
-    throw new Error('npm run ' + script + ' could not run (' + (e?.code ?? e?.message ?? String(e)) + ') — no verdict, no marker');
+    if (e?.signal) throw new Error(command.label + ' was killed by ' + e.signal + ', which the gate did not send — no verdict, no marker');
+    throw new Error(command.label + ' could not run (' + (e?.code ?? e?.message ?? String(e)) + ') — no verdict, no marker');
   }
 }
 /** The course's own run of this leg: what `run` does with no override, and what an override may call. */
@@ -1059,7 +1070,7 @@ function lockfileChanged(home: string, tree: string, snapshot: string): boolean 
 
 function gateScript(ctx: LegCtx, course: string, shipped: StubConfig['shipped'], sha: string): string {
   // The course file at the snapshot names the script; absent or malformed, the default. The
-  // settings never name it: the course owns the gate, not the repository's agent settings.
+  // repository may replace the entire invocation with test_command.
   let script = 'test';
   try {
     // B-139: a sourced course's home holds no course file; the shipped course's script stands.
@@ -1078,11 +1089,16 @@ async function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubC
   }
   const sha = ctx.pinnedSnapshot?.sha;
   if (typeof sha !== 'string' || sha === '') throw new LegError('error.spec', 'the leg has no snapshot to read the course file at');
-  const script = gateScript(ctx, course, shipped, sha);
+
   const heading = `baton: ${course}/${leg} ticket ${ctx.item.id}: `;
   // The mapped open PR in the home repository, or the branch pattern for a plain-git home.
   let settings: BatonJson = {};
   try { settings = JSON.parse(show(ctx.workdir, sha, '.baton/baton.json', 1024 * 1024)); } catch { /* none: the default pattern */ }
+  // The executable follows the same signed settings as agent_command (B-127).
+  const signed = ctx.signedControl?.agent_command;
+  const control: BatonJson = signed ? JSON.parse(show(ctx.workdir, signed, '.baton/baton.json', 1024 * 1024)) : settings;
+  const command = testCommand(control.test_command, gateScript(ctx, course, shipped, sha));
+  const script = command.npmScript ?? command.label;
   const id = bareTicketId(ctx.item);
   const entry = courseSettings(ctx, settings, course, sha);
   const ticketText = ticketTextOf(ctx);
@@ -1128,8 +1144,9 @@ async function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubC
     throw new LegError('error.blocked', `no mapped PR branch in the home repository for ${id} — the gate tests the PR branch it can reach`);
   }
   const { branch } = selected;
-  const timeout = entry.test_rerun?.timeout;
-  const candidate = await checkCandidate(ctx, selected, sha, script, !reviewed && typeof timeout === 'string' && timeout ? { timeout, ceiling } : undefined);
+  const timeout = command.npmScript && !reviewed ? entry.test_rerun?.timeout : undefined;
+  const candidate = await checkCandidate(ctx, selected, sha, command,
+    typeof timeout === 'string' && timeout ? { timeout, ceiling } : undefined);
   const { base, tested, verdict, candidateTree } = candidate;
   if (candidate.shared) return defaultRedEnd(ctx, station, branch, candidate, script);
   const verifyHome = () => {
@@ -1185,9 +1202,10 @@ function candidateMarker(ctx: LegCtx, branch: string, { base, tested, verdict, c
   return { tests: verdict.tests, script, branch, tested, marker, ...(verdict.tests === 'red' ? { tail: verdict.tail } : {}) };
 }
 
-async function checkCandidate(ctx: LegCtx, selected: NonNullable<Awaited<ReturnType<typeof gateBranch>>>, sha: string, script: string,
+async function checkCandidate(ctx: LegCtx, selected: NonNullable<Awaited<ReturnType<typeof gateBranch>>>, sha: string, command: ReturnType<typeof testCommand>,
   rerun?: { timeout: string; ceiling: number }) {
   const { branch } = selected;
+  const script = command.npmScript ?? command.label;
   const base = fetchDefault(ctx.workdir, defaultBranch(ctx));
   const tested = fetchPrHead(ctx.workdir, branch, selected.oid);
   const git = (...args: string[]) => gitAt(ctx.workdir, args);
@@ -1206,10 +1224,10 @@ async function checkCandidate(ctx: LegCtx, selected: NonNullable<Awaited<ReturnT
       const candidate = gitAt(tree, ['rev-parse', 'HEAD']).trim();
       candidateTree = gitAt(tree, ['rev-parse', `${candidate}^{tree}`]).trim();
       const bound = runTestsBound();
-      prepareCandidateTests(ctx.workdir, tree, sha, script, branch);
+      if (command.npm) prepareCandidateTests(ctx.workdir, tree, sha, script, branch);
       const report = rerun && join(dir, 'tests.xml');
       if (report) rmSync(report, { force: true });
-      verdict = verdictOf(tree, script, bound, {
+      verdict = verdictOf(tree, command, bound, {
         [GATE_REPORT]: join(dir, 'candidate.json'), [GATE_FILES]: '', BATON_TEST_REPORT: report || '',
       });
       if (rerun && report && verdict.tests === 'red' && verdict.reported) {
@@ -1225,7 +1243,7 @@ async function checkCandidate(ctx: LegCtx, selected: NonNullable<Awaited<ReturnT
             files ??= timeoutFiles(report, isolated, rerun.timeout, tree);
             const file = files[i];
             if (!file || !fits(bound.ms * (lockfileChanged(ctx.workdir, isolated, sha) ? 2 : 1))) break;
-            prepareCandidateTests(ctx.workdir, isolated, sha, script, branch);
+            if (command.npm) prepareCandidateTests(ctx.workdir, isolated, sha, script, branch);
             if (!fits(bound.ms)) break;
             const result = await rerunFile(isolated, script, file, bound, ctx.abortSignal);
             if (!result) break;
@@ -1248,8 +1266,8 @@ async function checkCandidate(ctx: LegCtx, selected: NonNullable<Awaited<ReturnT
           // A repository without a default gate must never acquire a wait it cannot lift.
           if ((await selected.headChecks(base)).length) {
             git('worktree', 'add', '-q', '--detach', baseline, base);
-            prepareCandidateTests(ctx.workdir, baseline, sha, script, 'default branch');
-            const compared = verdictOf(baseline, script, bound, {
+            if (command.npm) prepareCandidateTests(ctx.workdir, baseline, sha, script, 'default branch');
+            const compared = verdictOf(baseline, command, bound, {
               BATON_TEST_REPORT: '',
               [GATE_REPORT]: join(dir, 'base.json'), [GATE_FILES]: JSON.stringify(failingFiles(failures)),
             });
