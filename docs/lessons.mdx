@@ -1128,6 +1128,16 @@ uses `manual` and rejects unsuccessful responses. With a simulated provider,
 the first incident returned a supported comparison and the second received
 a redirect. Neither replay made another provider request.
 
+## 2026-12-23 — A combined merge can leave the individual tickets held
+
+GitHub marked seven PRs merged when [#1025](https://github.com/immediately-run/baton/pull/1025)
+landed. The [sync](https://github.com/immediately-run/baton/actions/runs/51386068203)
+succeeded. After deployment, five tickets were still held at run-tests and two
+at review. **Verify the final station of each ticket after an indirect merge.**
+The [course](https://baton.immediately.run/repositories/baton/courses/create-pr)
+still counted the held work. The operator recorded the discrepancy and left the
+holds in place.
+
 ## 2026-12-23 — Observe the last hook after replacing a controller
 
 **Test two different release directories and follow the transferred calls through settlement.**
