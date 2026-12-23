@@ -133,7 +133,8 @@ export function RecoveryPlan({ repository, course, compact = false, stale }: {
     {course.detection_incomplete && <p>Deadlock check incomplete. Review ticket prerequisites and station occupancy.</p>}
     {course.deadlocks?.map(g => <div key={g.tickets.join(',')}><p>Deadlock · {g.tickets.length} tickets. {g.recovery
       ? <>Check <TicketLink repository={repository} id={g.recovery} /> first. Baton allows this ticket past the station pause; other checks still apply.</>
-      : <>Check for a station still draining, then inspect ticket prerequisites.</>}</p>
+      : <>Check for a station still draining, then inspect ticket prerequisites.
+        {compact && g.tickets.slice(0, 5).map(id => <span key={id}> <TicketLink repository={repository} id={id} /></span>)}</>}</p>
       {!compact && <details>
         <summary>Deadlock members{g.stations.length ? ` · waiting on ${g.stations.join(', ')}` : ''}</summary>
         <ul>{g.tickets.map(id => <li key={id}><TicketLink repository={repository} id={id} /></li>)}</ul>
