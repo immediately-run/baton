@@ -1,0 +1,17 @@
+---
+title: B-659 review round 1
+description: Findings and disposition for the ticket status and timeline PR.
+---
+
+Reviewed `832fa6b1f46fa1423b92a8c72bb6c058c8a3bc7c` in [PR #996, round 1](https://github.com/immediately-run/baton/pull/996#pullrequestreview-6454239746). Verdict: changes requested.
+
+| Severity | Finding | Disposition |
+| --- | --- | --- |
+| Blocking | The Queue health link disappears after a capability block loads. | Reuse the capability explanation and link on the stored block row; test the loaded state. |
+| Blocking | The ticket does not name its scenario. | Link S-BTN-454 under Tests without changing the ticket's status. |
+| Should-fix | Polling can drop rows between the newest page and previously loaded pages. | Retain rows displaced by overlapping head pages. If the head jumps past the last page seen, restart paging at its new cursor rather than jump over unseen rows. Test both streams. |
+| Should-fix | The current expedite override is missing. | Show the active priority override in Current status. |
+| Should-fix | An unknown history stream silently selects course history. | Return `invalid-params`; test misspelled and empty values. |
+| Should-fix | The override history stream is missing from the API spec. | Document the query and response in the existing history row in §14. |
+| Should-fix | Conditions of the same type share a link name. | Include the condition number in its link text; test distinct targets with the same type and leg. |
+| Nit | The merged timeline does not mark the loaded boundary. | Mark the boundary of each stream with earlier events still to load. |

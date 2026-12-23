@@ -94,6 +94,14 @@ it.each(['board', 'tickets'])('S-BTN-260 / S-BTN-462: %s distinguishes capacity 
   expect(labelOf('UNKNOWN').querySelector('a')?.title).toBe(HOSTILE);
 });
 
+it.each(['board', 'tickets'])('S-BTN-465: %s shows one id and preserves a distinct id in its accessible label', async (page) => {
+  const ready = `${LIST}${page === 'board' ? '?state=ready' : ''}`;
+  serve({ [ready]: { tickets: [{ ...ROWS[0], title: 'READY — Follow R-20' }], counts: COUNTS, matched: 1 } });
+  renderApp(`/repositories/docs/${page}`);
+  const link = await screen.findByRole('link', { name: 'docs:READY Follow R-20' });
+  expect(link.getAttribute('href')).toBe('/repositories/docs/tickets/READY');
+});
+
 it.each(['board', 'tickets'])('S-BTN-22: %s shows a selected runner’s offers and falls back after it expires', async (page) => {
   const query = page === 'board' ? '?state=ready' : '';
   const answer = (ready_position: number) => ({ tickets: [{ ...ROWS[0], rank: 20, ready_position }], counts: COUNTS, matched: 1 });
@@ -171,7 +179,7 @@ describe('the Tickets table (B-209 item 2)', () => {
     renderApp('/repositories/docs/tickets');
     await screen.findByRole('table', { name: 'Tickets' });
     expect(document.querySelector('img')).toBeNull();
-    expect(rowOf('HELD').querySelector('.tk-title')!.textContent).toBe(` ${HOSTILE}`);
+    expect(rowOf('HELD').querySelector('.tk-title')!.textContent).toBe(HOSTILE);
     expect(bandOf('HELD').textContent).toBe(`Held by owner:abc: ${HOSTILE} · 2 h ago`);
   });
 

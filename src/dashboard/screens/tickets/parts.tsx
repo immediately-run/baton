@@ -8,6 +8,8 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Link, pathOrNull } from '../../app/router';
 import { span } from '../../lib/format';
 import { useRead, useReads, type Read } from '../../lib/reads';
+import { TicketLink } from '../../lib/TicketLabel';
+export { TicketLink } from '../../lib/TicketLabel';
 import { Text } from '../../lib/Text';
 import { RelTime, StatusMark, useClock, type Tone } from '../../lib/ui';
 import { queueHealthPath } from '../queueHealth/filters';
@@ -48,19 +50,6 @@ export function StateMark({ state }: { state: unknown }) {
   const word = typeof state === 'string' ? state : '';
   const mark = STATE_MARKS[word] ?? { glyph: '○', tone: 'mut' as Tone };
   return <StatusMark tone={mark.tone} glyph={mark.glyph} label={<Text value={word || '—'} />} />;
-}
-
-/** A qualified id's local part — what a ticket's URL names it by. */
-export const localOf = (id: string): string => (id.includes(':') ? id.slice(id.indexOf(':') + 1) : id);
-const repositoryOf = (id: string): string | null => (id.includes(':') ? id.slice(0, id.indexOf(':')) : null);
-
-/** A ticket's id as a link to its page — in this repository, or another the id names — or as
- *  text where the id is not id-shaped. */
-export function TicketLink({ id, repository, children }: { id: unknown; repository: string; children?: ReactNode }) {
-  if (typeof id !== 'string' || id === '') return <span className="mut">—</span>;
-  const to = pathOrNull('repository/tickets/{ticket}', { repository: repositoryOf(id) ?? repository, ticket: localOf(id) });
-  const label = children ?? <Text mono value={id} />;
-  return to ? <Link to={to}>{label}</Link> : <>{label}</>;
 }
 
 /** A runner by its names, linking its page (the runners slice's screen). */

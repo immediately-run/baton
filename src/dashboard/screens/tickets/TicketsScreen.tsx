@@ -88,10 +88,7 @@ function Row({ row, repository, runner }: { row: TicketRow; repository: string; 
     <>
       <tr className={reason || missing ? 'tk-row tk-has-band' : 'tk-row'}>
         <th scope="row" className="tk-id">
-          {missing ? <Text mono value={row.ticket_id} /> : <TicketLink id={row.ticket_id} repository={repository}>
-            <Text mono value={row.ticket_id} />
-            {row.title != null ? <span className="tk-title"> <Text value={row.title} /></span> : null}
-          </TicketLink>}
+          {missing ? <Text mono value={row.ticket_id} /> : <TicketLink id={row.ticket_id} title={row.title} repository={repository} />}
           {row.expedite ? <span className="chip tk-flag">expedite</span> : null}
         </th>
         <td className="tk-state" data-label="State">
