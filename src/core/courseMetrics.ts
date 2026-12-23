@@ -112,19 +112,28 @@ function outcomes(c: ViewCtx, repo: string, course: string, now: number, ready: 
          SELECT ticket_id, id, at, detail_json ->> 'last_claim' AS last_claim, detail_json ->> 'last_hold' AS last_hold
          FROM ticket_history WHERE id IN (SELECT value FROM json_each(?))
        ), runs AS (
-         SELECT a.*, k.claimed_at, l.started_at, l.finished_at, l.to_station <> l.from_station AS moved,
-           COALESCE(k.id > a.last_claim, 0) AS new_claim
+         SELECT a.*, k.claimed_at, l.finished_at, l.to_station <> l.from_station AS moved,
+           COALESCE(k.id > a.last_claim, 0) AS new_claim,
+           -- An automatic retry can claim before the decision and run legs after it.
+           CASE WHEN l.started_at = a.at THEN EXISTS (
+             SELECT 1 FROM ticket_history h WHERE h.ticket_id = a.ticket_id AND h.id > a.id
+               AND h.run_id = l.run_id AND h.kind = 'leg-started'
+           ) ELSE l.started_at > a.at END AS started_after,
+           CASE WHEN l.finished_at = a.at THEN EXISTS (
+             SELECT 1 FROM ticket_history h WHERE h.ticket_id = a.ticket_id AND h.id > a.id
+               AND h.run_id = l.run_id AND h.kind = 'leg-finished'
+           ) ELSE l.finished_at > a.at END AS finished_after
          FROM cohort a LEFT JOIN claims k ON k.ticket_id = a.ticket_id AND k.course_id = ?
          LEFT JOIN claim_legs l ON l.claim_id = k.id
        )
        SELECT a.ticket_id AS id, MAX(claimed_at > at OR new_claim) AS claimed,
-         MAX(started_at > at OR (started_at = at AND new_claim)) AS started,
-         MAX(moved AND (finished_at > at OR (finished_at = at AND new_claim))) AS moved,
+         MAX(started_after) AS started,
+         MAX(moved AND finished_after) AS moved,
          EXISTS (SELECT 1 FROM ticket_history h WHERE h.ticket_id = a.ticket_id AND h.kind = 'reconcile-queued' AND h.id > a.id) AS reconciled,
          EXISTS (SELECT 1 FROM events e WHERE e.ticket_id = a.ticket_id AND e.kind = 'held'
            AND (e.at > a.at OR (e.at = a.at AND e.seq > a.last_hold))) AS held_again,
-         SUM(finished_at > at - ? AND (finished_at < at OR (finished_at = at AND NOT new_claim))) AS prior,
-         SUM((finished_at > at OR (finished_at = at AND new_claim)) AND finished_at <= at + ?) AS later
+         SUM(finished_at > at - ? AND NOT finished_after) AS prior,
+         SUM(finished_after AND finished_at <= at + ?) AS later
        FROM runs a GROUP BY a.ticket_id`,
       ids, course, duration, duration);
     const byId = new Map(data.map(r => [r.id, r]));

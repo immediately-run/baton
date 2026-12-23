@@ -9,7 +9,7 @@
 //   5. an unchanged poll is `304` by its ETag (B-205).
 // Runs on both hosts.
 import { describe, it, expect, beforeEach } from 'vitest';
-import { ORIGIN, advance, claimItem, register, rows, setClock, setRunnerLastSeen, runnerCall, seedTicketOverride, sessionCall, withCore } from '../helpers';
+import { ORIGIN, advance, claimItem, endClaim, keyCall, tick, register, rows, setClock, setRunnerLastSeen, runnerCall, seedTicketOverride, sessionCall, withCore } from '../helpers';
 import { makeKey, signedRequest } from '../lib/sshKeys';
 import { courseFixture, type CourseFixture } from '../lib/courseFixture';
 import { call as hostCall } from '#host';
@@ -135,6 +135,35 @@ describe('S-BTN-289 the course summary and the course read’s refusals (B-197)'
     await setClock(T0 + 65_000);
     const result = await latest();
     expect(result.tickets[0]).toMatchObject({ claimed: true, started: true, moved: true, held_again: true });
+    expect(result.comparison).toEqual({ duration: 65_000, before: 0, after: 1 });
+  });
+
+  it.each([true, false])('orders same-tick activity on an automatic retry claim (start after decision: %s)', async (after) => {
+    const ticket_id = 'docs:A1';
+    const runner = await register('vm-b', { session_name: 'automatic' });
+    expect((await keyCall(f.owner, '/v1/owner/docs/settings', {
+      retry: { backoff: { first_s: 60, factor: 1, cap_s: 60 }, max_failed: 1 }, exhausted_retry_s: 120,
+    }, 'PUT')).status).toBe(200);
+    const first = await claimItem('vm-b', runner.secret, { ticket_id });
+    expect(first.status).toBe(200);
+    expect((await advance('vm-b', runner.secret, first.json.claim_id, { leg: 'implement' })).status).toBe(200);
+    expect((await endClaim('vm-b', runner.secret, first.json.claim_id, { end_reason: 'released:cannot-finish:transient' })).status).toBe(200);
+    expect((await f.git.refresh()).status).toBe(200);
+    await setClock(T0 + 120_000);
+    await tick();
+    const automatic = await claimItem('vm-b', runner.secret, { ticket_id });
+    expect(automatic.status).toBe(200);
+    await setClock(T0 + 121_000);
+    const resolve = () => withCore(c => c.claims.resolveCondition('owner', ticket_id, { restart: 'retry' }));
+    if (after) await resolve();
+    expect((await advance('vm-b', runner.secret, automatic.json.claim_id, { leg: 'implement' })).status).toBe(200);
+    if (!after) await resolve();
+    const current = (await get('roadmap-pr')).json.metrics.interventions[0];
+    expect(current.tickets[0]).toMatchObject({ claimed: false, started: after, moved: false });
+    expect((await advance('vm-b', runner.secret, automatic.json.claim_id, { reached: 'pr-open', leg: 'review' })).status).toBe(200);
+    await setClock(T0 + 186_000);
+    const result = (await get('roadmap-pr')).json.metrics.interventions[0];
+    expect(result.tickets[0]).toMatchObject({ claimed: false, started: true, moved: true });
     expect(result.comparison).toEqual({ duration: 65_000, before: 0, after: 1 });
   });
 
