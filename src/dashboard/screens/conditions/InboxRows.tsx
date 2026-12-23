@@ -50,7 +50,10 @@ function QuestionRow({ question, repository, entry }: { question: Question; repo
 function ConditionRow({ condition, repository, entry }: { condition: Condition; repository: string; entry: InboxEntry }) {
   const kind = kindOf(condition);
   const queueHealth = condition.type === 'baton.queue-health';
-  const page = queueHealth ? pathOrNull('repository/queue-health', { repository })
+  const oldForm = condition.type === 'baton.old-form';
+  const recovery = condition.type === 'baton.queue-over' && condition.detail?.course
+    ? pathOrNull('repository/courses/{course}', { repository, course: condition.detail.course }) : null;
+  const page = oldForm ? null : queueHealth ? pathOrNull('repository/queue-health', { repository })
     : pathOrNull('repository/conditions/{condition}', { repository, condition: textOf(condition.condition_id) });
   const interact = isInteraction(textOf(condition.type));
   const personNeed = condition.type === 'baton.person-need';
@@ -71,6 +74,9 @@ function ConditionRow({ condition, repository, entry }: { condition: Condition; 
           <Severity value={condition.severity} />
           <span>raised <RelTime at={condition.raised_at} /></span>
           <WaitingCount entry={entry} />
+          {condition.type === 'baton.dependency-unconsented' && condition.detail?.target ? <span>
+            Sync is blocked for <Text value={condition.detail.count} /> dependent ticket(s). Owners of <Text mono value={condition.detail.target} /> can grant consent.
+          </span> : null}
           {personNeed ? <span>This ticket waits for a person to acknowledge the need with an authorized key.</span>
             : entry.authority === 'elsewhere' ? <span>This session offers no restart control; an authorized role must resolve it.</span> : null}
           {interact && !condition.url ? <span>No session link was provided to this session.</span> : null}
@@ -99,15 +105,16 @@ function ConditionRow({ condition, repository, entry }: { condition: Condition; 
           <Restarts condition={condition} />
           {condition.waiting ? <WaitingTickets waiting={condition.waiting} repository={repository} />
             : unblocks.length ? <WaitingTickets waiting={{ ids: unblocks, count: unblocks.length }} repository={repository} /> : null}
+          {oldForm ? <p>Arena owners: move notification delivery off couriers. Remove personal courier registrations and have runner operators omit the couriers field from heartbeats, even when the list is empty. This warning clears automatically.</p> : null}
           {condition.detail?.codes?.length ? <ul>{condition.detail.codes.map(({ code, count }) =>
-            <li key={code}><Text value={code} />: <Text value={count} /></li>)}</ul> : null}
+            <li key={code}><Text value={oldForm && code === 'personal-courier' ? 'Personal courier keys' : oldForm && code === 'runner-heartbeat' ? 'Runner sessions sending the couriers field' : code} />: <Text value={count} /></li>)}</ul> : null}
           <RestartControls condition={condition} repository={repository} />
         </details>
       </div>
       <div className="needs-act">
         {/* R-BTN-195: the session link Baton holds for the run, a link only on an allowed host. */}
         {interact && condition.url ? <ExtLink href={condition.url} kind="session" showHost /> : null}
-        {page ? <Link to={page}>{queueHealth ? 'Open queue health report' : 'Resolve page'}</Link> : null}
+        {recovery ? <Link to={recovery}>Review recovery plan</Link> : page ? <Link to={page}>{queueHealth ? 'Open queue health report' : 'Resolve page'}</Link> : null}
       </div>
     </li>
   );

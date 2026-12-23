@@ -113,7 +113,7 @@ Each gate is an invariant, the rule that owns it, and the scenarios or tests tha
 | G-BTN-63 | An `advance` needs an edge from the station, room under `max_runs`, every holder gate and the holder's word (R-BTN-63); an invalid course file is refused and the previous kept (R-BTN-69) | S-BTN-17, -34, -37, -40 |
 | G-BTN-64 | A rename carries a claim and every per-leg record over; a removal ends `course-changed`, never failed (R-BTN-64) | S-BTN-37, -38 |
 | G-BTN-66 | Bars and the retry policy come only from Baton's settings (R-BTN-66, R-BTN-67) | S-BTN-39 |
-| G-BTN-71 | A queue over its bound warns and closes the course to new work as advice; nothing is held or refused (R-BTN-79) | S-BTN-45 |
+| G-BTN-71 | A queue over its bound warns and closes the course to new work as advice; nothing is held or refused by the warning. Recovery distinguishes existing holds and confines a confirmed selection to its current decisions (R-BTN-79) | S-BTN-45, S-BTN-289 |
 | G-BTN-74 | Baton stores contract pointers and digests only; replay writes nothing (R-BTN-82, R-BTN-84) | S-BTN-48 |
 | G-BTN-91 | One validator module serves every part (R-BTN-108) | S-BTN-65 |
 | G-BTN-92 | An invalid posted pointer is never resolved (R-BTN-109) | S-BTN-66 |

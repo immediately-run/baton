@@ -77,11 +77,24 @@ function Inbox({ data, filter, filtered }: { data: NeedsYou; filter: InboxFilter
   const count = groups.reduce((n, group) => n + group.entries.length, 0);
   const repository = data.repository;
   const sync = pathOrNull('repository/sync', { repository });
+          const diagnostics = filter.ticket || filter.questions || filter.authority ? [] : [
+            ...(data.diagnostics?.sync_late ?? []).map((issue) => ({ kind: issue.kind, key: issue.kind,
+              detail: <>A sync has been wanted since <RelTime at={issue.wanted_at} />.</> })),
+            ...(data.diagnostics?.forge_secret_missing ?? []).map((issue) => ({ kind: issue.kind, key: `${issue.kind}:${issue.use}`,
+              detail: <>The <Text value={issue.use} /> secret is missing. An instance administrator can configure it.</> })),
+          ].filter((issue) => !filter.type || issue.kind === filter.type);
   return (
     <>
+      {diagnostics.map(issue => <Band key={issue.key} tone="warn"><p><Text mono value={issue.kind} /> · {issue.detail} {sync && <Link to={sync}>Open Sync</Link>}</p></Band>)}
       {data.held_posts > 0 && sync ? (
         <Band tone="warn"><p>A rewritten history is held: <Link to={sync}><Text value={data.held_posts} /> held on Sync</Link>, where it is accepted.</p></Band>
       ) : null}
+      {groups.flatMap(group => group.entries).map(({ condition: c }) => {
+        const d = c?.type === 'baton.queue-over' ? c.detail : undefined;
+        const to = d?.course && pathOrNull('repository/courses/{course}', { repository, course: d.course });
+        return to && d?.depth != null && d.max_queue != null && d.depth > d.max_queue ?
+          <Band key={c?.condition_id} tone="warn"><p><Text mono value={d.course} /> · <Text mono value={d.leg} /> is {d.depth - d.max_queue} over its limit. <Link to={to}>Review affected tickets</Link></p></Band> : null;
+      })}
       <Section title="Needs you" count={count} tone={count ? 'warn' : 'mut'} hint="Urgency first, then the number of tickets waiting on a single entry.">
         <RetryDecisions repository={repository} decisions={data.retry_decisions ?? []} filtered={filtered} />
         {count === 0 ? <Empty>{filtered ? 'No entries match these filters.'
