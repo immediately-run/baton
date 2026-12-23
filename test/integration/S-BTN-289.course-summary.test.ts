@@ -9,9 +9,9 @@
 //   5. an unchanged poll is `304` by its ETag (B-205).
 // Runs on both hosts.
 import { describe, it, expect, beforeEach } from 'vitest';
-import { ORIGIN, advance, claimItem, endClaim, keyCall, tick, register, rows, setClock, setRunnerLastSeen, runnerCall, seedTicketOverride, sessionCall, withCore } from '../helpers';
+import { ORIGIN, advance, claimItem, course, endClaim, keyCall, tick, register, rows, setClock, setRunnerLastSeen, runnerCall, seedTicketOverride, sessionCall, withCore } from '../helpers';
 import { makeKey, signedRequest } from '../lib/sshKeys';
-import { courseFixture, type CourseFixture } from '../lib/courseFixture';
+import { courseFixture, FILE, type CourseFixture } from '../lib/courseFixture';
 import { call as hostCall } from '#host';
 import { postSession } from '../lib/needsYouFixture';
 import { drainEstimate } from '../../src/core/courseMetrics';
@@ -53,6 +53,11 @@ describe('S-BTN-289 the course summary and the course read’s refusals (B-197)'
     const newcomer = await register('vm-b', { session_name: 'available' });
     const changed = (await get('roadmap-pr')).json.metrics.capacity.groups.find((g: Json) => g.tickets.includes('docs:B1'));
     expect(changed.sessions).toContainEqual(expect.objectContaining({ runner_id: newcomer.id, code: 'available' }));
+    const [lease] = await rows<{ lease_timeout_ms: number }>('SELECT lease_timeout_ms FROM runners WHERE id = ?', newcomer.id);
+    await setRunnerLastSeen(newcomer.id, T0 - lease.lease_timeout_ms);
+    const expired = (await get('roadmap-pr')).json.metrics.capacity;
+    expect(expired.live).toBe(capacity.live);
+    expect(expired.groups.flatMap((g: Json) => g.sessions)).not.toContainEqual(expect.objectContaining({ runner_id: newcomer.id }));
     expect((await get('roadmap-pr?summary=1')).json.metrics).toBeUndefined();
     expect((await get('roadmap-pr?until=2026-11-20T11:00:00Z')).json.metrics).toBeUndefined();
     expect((await get('roadmap-pr?cursor=' + encodeURIComponent(page.next_cursor))).json.metrics).toBeUndefined();
@@ -79,9 +84,11 @@ describe('S-BTN-289 the course summary and the course read’s refusals (B-197)'
     const now = T0 + 3 * 3_600_000;
     await setClock(now);
     await setRunnerLastSeen(f.running.runner, now);
-    await rows('UPDATE leg_queues SET max_queue = 500');
+    const implement = { ...FILE.legs.implement, max_queue: 500 };
+    f.git.registry = [course(5, 3, { course: { ...FILE, legs: { ...FILE.legs, implement } } })];
+    expect((await f.git.post()).status).toBe(200);
     const page = (await get('roadmap-pr')).json;
-    expect(page.legs[0].queue.over).toBe(false);
+    expect(page.legs[0].queue).toMatchObject({ max_queue: 500, over: false });
     expect(page.metrics.stalled).toBe(1);
     const cursor = (await get('roadmap-pr?cursor=' + encodeURIComponent(page.next_cursor))).json;
     const window = (await get('roadmap-pr?until=2026-11-20T14:00:00Z')).json;

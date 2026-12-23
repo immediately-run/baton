@@ -2,8 +2,7 @@
 // no conclusions from the paged ticket list or the truncated run list.
 import type { CourseMetrics, FlowPoint, Intervention } from '../shared/courseMetrics';
 import type { ViewCtx } from './courseView';
-import { VISIBLE_RUNNERS } from './reads/runners';
-import { liveRunnerSql } from './runnerLiveness';
+import { COURSE_FLEET_SQL } from './reads/runners';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -11,12 +10,7 @@ type Leg = { leg: string; queue: { depth: number; over: boolean; max_queue: numb
 
 export function offerCapacity(c: ViewCtx, repo: string, course: string, ready: string[], now: number) {
   const fleet = c.sql<{ id: number; elsewhere: number; live: number }>(
-    `SELECT w.id, COUNT(*) OVER () AS live, EXISTS (
-       SELECT 1 FROM claims k WHERE k.runner_id = w.id AND k.status = 'active'
-       AND substr(k.ticket_id, 1, length(?)) <> ?
-     ) AS elsewhere ${VISIBLE_RUNNERS} AND ${liveRunnerSql('w.')} AND w.kind <> 'legacy'
-     ORDER BY EXISTS (SELECT 1 FROM runner_courses f WHERE f.runner_id = w.id AND f.repository_id = ? AND f.course_id = ?) DESC,
-       w.id LIMIT 64`, repo + ':', repo + ':', repo, repo, now, repo, course);
+    COURSE_FLEET_SQL, repo + ':', repo + ':', repo, repo, now, repo, course);
   const limit = Math.min(50, Math.floor(256 / Math.max(1, fleet.length)));
   return { live: fleet[0]?.live ?? 0, sampled: fleet.length,
     groups: ready.length ? c.core.claims.capacity(repo, course, ready.slice(0, limit), fleet) : [] };
