@@ -6,7 +6,7 @@ import type { BatonCore } from './baton';
 import type { Dispatch, DispatchTarget, ForgeDispatch, Workflow } from './ports';
 import { DEFAULT_COURSE, matchesPreTierDropHash, resolveParents, rowFor, rowForTicket, rowHash, stationOf, type BoardPayload, type PostedStation, type TicketRow } from './board';
 import { BatonError } from './http';
-import type { CourseRefusal } from './courses';
+import type { CourseRefusal, RegistryRetry } from './courses';
 import { nonScheduling, schedulingVersion } from './stateVersion';
 import { checkConfirmations, type OutsideNeed } from './validate';
 import { checkCrossBoardCycle, checkCrossRepository } from './dependencies';
@@ -262,6 +262,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
   const rows = await hashRows(p);
   const changed: { upserted: number; deleted: number; renumbered?: { from: string; to: string; key: string }[]; confirmed?: number; stale_released?: number; courses_refused?: string[]; dropped?: string[] } = { upserted: 0, deleted: 0 };
   let refusals: CourseRefusal[] = [];
+  let registryRetry: RegistryRetry | undefined;
   const apply = () => {
     // The row hashes were awaited after the number was used, so another run may have posted
     // meanwhile: this reading must still be the newest, over the head it was judged against.
@@ -274,10 +275,10 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
     checkQualifiedDependencies(core, r, liveDeps);
     // The course registry first (R-BTN-48, R-BTN-69): every ticket must name a course in
     // force, and a refused file with none to keep refuses the whole post.
-    const refused = applyRegistry(core, r, p, rows.map(({ row }) => row.course_id), at, (found) => { refusals = found; });
-    if (refused.some((id) => Object.hasOwn(p.course_sources ?? {}, id))) {
-      throw new BatonError('conflict', 'a branch course registry was refused; the snapshot must use one exact source');
-    }
+    const refused = applyRegistry(core, r, p, rows.map(({ row }) => row.course_id), at, head, (found, retry) => {
+      refusals = found;
+      registryRetry = retry;
+    });
     checkPrerequisiteLegs(core, r, p);
     rememberClosureMode(core, r, p);
     if (refused.length) changed.courses_refused = refused;
@@ -322,6 +323,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
       WHERE board_snapshots.course_sources_json IS NOT excluded.course_sources_json OR board_snapshots.posted_by IS NOT excluded.posted_by`,
       r, p.sha, p.parent_sha, at, ticketCount, p.course_sources ? JSON.stringify(p.course_sources) : null, issuer);
     core.store.exec('INSERT INTO board_head (repository_id, sha) VALUES (?, ?) ON CONFLICT (repository_id) DO UPDATE SET sha = excluded.sha', r, p.sha);
+    core.courses.clearRegistryRetries(r);
     // B-127: the post's signed-control record stands for the repository (the latest post's
     // word on what counts), and a post that moved the head onto unsigned control inputs —
     // while the repository requires them signed — raises one `unsigned-control` event under
@@ -355,9 +357,9 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
     core.store.transaction(apply);
   } catch (error) {
     // The rejected board (including any provisionally accepted courses) was rolled back.
-    // Only the validated refusal diagnostics survive; no async work separates the writes.
+    // Only the refusal diagnostics and any exact-registry retry identity survive.
     if (error instanceof BatonError && refusals.length) {
-      core.store.transaction(() => core.courses.recordRefusals(r, p.sha, at, refusals));
+      core.store.transaction(() => core.courses.recordRefusals(r, p.sha, at, refusals, [], registryRetry));
     }
     throw error;
   }
@@ -903,9 +905,9 @@ function checkQualifiedDependencies(core: Pick<BatonCore, 'sql'>, r: string, liv
 /** The registry of a post (R-BTN-48, R-BTN-69), inside its transaction: applied whole, then
  *  every course the post's tickets name must be in force — a refused file with none to keep,
  *  or a course the registry dropped while a ticket still names it, refuses the post. */
-function applyRegistry(core: Pick<BatonCore, 'courses' | 'stations' | 'claims' | 'queues'>, r: string, p: BoardPayload, ticketCourses: string[], at: number, onRefusals: (refusals: CourseRefusal[]) => void): string[] {
+function applyRegistry(core: Pick<BatonCore, 'courses' | 'stations' | 'claims' | 'queues'>, r: string, p: BoardPayload, ticketCourses: string[], at: number, head: string | null, onRefusals: (refusals: CourseRefusal[], retry?: RegistryRetry) => void): string[] {
   const previous = new Map((p.registry ?? []).map((e) => [e.id, core.stations.graph(r, e.id)]));
-  const refused = p.registry ? core.courses.apply(r, p.registry, p.sha, at, onRefusals, p.capability_types) : [];
+  const refused = p.registry ? core.courses.apply(r, p.registry, p.sha, at, onRefusals, p.capability_types, p.course_sources, head) : [];
   core.stations.reset();
   requireCoursesInForce(core, r, ticketCourses);
   // R-BTN-64: a course file accepted with renames carries its active claims over.

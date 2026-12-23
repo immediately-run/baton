@@ -1447,6 +1447,16 @@ export function checkAccept(body: unknown): { repository: string; sha: string } 
   return { repository: checkRepositoryId(b.repository), sha: matches(GIT_SHA, 'sha')(b.sha) };
 }
 
+export function checkCourseApply(id: string, body: unknown) {
+  const course = matches(COURSE_ID, 'course')(id);
+  if (!isObj(body)) bad('body', 'must be {version, sha}');
+  const b = body as Record<string, unknown>;
+  for (const k of Object.keys(b)) if (k !== 'version' && k !== 'sha') bad(`body.${k}`, 'unknown field');
+  const version = b.version as number;
+  if (!isInt(version) || version < 0 || version > COURSE_VERSION_MAX) bad('version', 'must be a non-negative course version');
+  return { course, version, sha: matches(GIT_SHA, 'sha')(b.sha) };
+}
+
 /** `POST /v1/ui/resync` (B-201): the repository whose sync is asked to run, and nothing else.
  *  `force` and `sha` name a forced resync onto a rewritten head, which is not built (R-BTN-11):
  *  they are refused by name, never ignored. */

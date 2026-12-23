@@ -120,6 +120,7 @@ import operatorLegs from './0201_operator_legs.sql';
 import { graphOf } from '../core/graph';
 import inheritedUrgency from './0204_inherited_urgency.sql';
 import heldPositions from './0206_held_positions.sql';
+import courseRefusalCandidate from './0216_course_refusal_candidate.sql';
 import forgeNotifications from './0181_forge_notifications.sql';
 import eventLookups from './0049_event_lookups.sql';
 import alarmIndexes from './0052_alarm_indexes.sql';
@@ -434,5 +435,6 @@ export const MIGRATIONS: Migration[] = [
     refreshDependencyNotices(store, now());
   } },
   { id: SERVICE_ARRIVAL_MIGRATION, sql: serviceFactArrivals },
+  { id: 216, sql: courseRefusalCandidate },
   { id: 217, sql: courseFlow },
 ];

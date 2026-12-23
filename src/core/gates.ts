@@ -160,6 +160,11 @@ export function meetsCourseFloor(version?: number | null, floor?: number | null)
   return version != null && floor != null && version >= floor;
 }
 
+/** Rule 4: a grant may admit a capability by name or by type. */
+export function grantAdmits(granted: ReadonlySet<string> | null, capability: string): boolean {
+  return capability.startsWith('runner:') || !granted || granted.has(capability) || granted.has(`${capability.split(':')[0]}:*`);
+}
+
 /**
  * Whether `runner` may take `leg` of `ticket` now, at a claim or at an advance, naming the first
  * rule that refuses. At a claim: the leg is ready and a sync has run since the ticket's last end
@@ -234,9 +239,8 @@ export function gatesFor(asker: GateRunner | GateSession | null, ticket: GateTic
       ? new Set([...declaredHeld, HUMAN_OPERATOR]) : declaredHeld;
     const granted = grant ? new Set(grant.capabilities) : null;
     // R-BTN-58: a grant entry `<type>:*` admits every holding of that type.
-    const admits = (capability: string) => granted ? granted.has(capability) || granted.has(`${capability.split(':')[0]}:*`) : true;
     // R-BTN-178: rule 11 reads the same set — every capability with a capacity in it holds a seat.
-    const missing = [...needs].filter((need) => !held.has(need) || !(need.startsWith('runner:') || admits(need)));
+    const missing = [...needs].filter((need) => !held.has(need) || !grantAdmits(granted, need));
     if (missing.length) {
       facts.missingCapabilities?.(missing);
       return refuse(4, GATE_CODES[4], held.has(missing[0]) ? 'capability-not-granted' : 'missing-capability');

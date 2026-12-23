@@ -116,7 +116,8 @@ B-564); the ends `released:provider-exhausted` and `released:provider-suspended`
   - **Who sets it.**
     - A leg sets it on the raise.
     - A person leg's question may carry `severity` (R-BTN-116), which its Needs-you entry takes.
-    - Core conditions are `normal`, except `baton.contract`, which is `high`.
+    - Core conditions are `normal`. `baton.contract` and `baton.course-refused` for a capability
+      regression (R-BTN-121) are `high`.
   - **What it does.** Severity is data for the order of the Needs-you list (R-BTN-163). It routes
     nothing and gates nothing.
 - **R-BTN-195 (an interaction request asks a person into the leg's session).** `status: partly B-234 B-523 B-459 B-332` A leg that wants

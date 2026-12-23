@@ -5,8 +5,10 @@ import { unsafeWriters } from './attestationRequirements';
 // course): its version, the version a runner must declare (rule 9), and its course
 // file. A posted file that fails `validateCourse` keeps the previous one in force and is listed
 // under Needs you; with no previous one there is nothing to keep, so the post is refused.
-import { arenaCapabilityTypes, executorTypesOf } from './executorCaps';
-import { canonicalJson } from './policy';
+import { arenaCapabilityTypes, executorTypes, executorTypesOf } from './executorCaps';
+import type { Claims } from './claims';
+import { strandedLegs, type StrandedLeg } from './courseFleet';
+import { canonicalJson, sha256HexSync } from './policy';
 import { parseCapabilityTypes, type CapabilityTypes } from './capabilityTypes';
 import { validateCourse, type CourseViolation } from './course';
 import { graphOf, legNeedsOf, operatorLegsOf, personLegsOf, resolveLeg } from './graph';
@@ -242,10 +244,20 @@ export interface CourseRow {
   min_runner_version: number;
 }
 
-export type CourseRefusal = { id: string; version: number; violations: CourseViolation[] };
+export type CourseRefusal = { id: string; version: number; violations: CourseViolation[]; stranded?: StrandedLeg[] };
+export type RegistryRetry = { head: string | null; digest: string; approved?: boolean };
+
+function fleetViolations(lost: StrandedLeg[]): CourseViolation[] {
+  return lost.map(({ leg, missing, isolation, min_runner_version, course }) => ({
+    rule: 'fleet-capability', path: course ? `courses.${course}.legs.${leg}.requires.capabilities` : `legs.${leg}.requires.capabilities`,
+    message: `no alive runner can supply all requirements; missing: ${missing.join(', ')}` +
+      (isolation ? `; no eligible runner has ${isolation} isolation` : '') +
+      (min_runner_version !== undefined ? `; no runner declares version ${min_runner_version} or later` : ''),
+  }));
+}
 
 export class Courses {
-  constructor(private readonly c: { store: Store; requiredBars: (repo: string) => { course: string; leg: string }[]; /** §12.8 (B-145, R-BTN-181): the repository policies — the `service:` writer check runs again at every snapshot, against the roles as they stand now. */ policies: Pick<Policies, 'serviceWriterDrift' | 'current'>; notifications: Pick<Conditions, 'notifyCore' | 'closeCore'> }) {}
+  constructor(private readonly c: { store: Store; requiredBars: (repo: string) => { course: string; leg: string }[]; /** §12.8 (B-145, R-BTN-181): the repository policies — the `service:` writer check runs again at every snapshot, against the roles as they stand now. */ policies: Pick<Policies, 'serviceWriterDrift' | 'current'>; notifications: Pick<Conditions, 'notifyCore' | 'closeCore'>; fleet: Claims['courseFleet'] }) {}
 
   private rows<T>(q: string, ...p: unknown[]): T[] {
     return this.c.store.exec<T>(q, ...p).toArray();
@@ -257,125 +269,257 @@ export class Courses {
    *  passes is written whole and its refusal cleared; each whose file fails keeps the row it had
    *  and is recorded under Needs you. A failing course with no row in force refuses the post:
    *  its tickets would have no course. Returns the refused course ids. */
-  apply(repo: string, registry: RegistryEntry[], sha: string, now: number, onRefusals: (refusals: CourseRefusal[]) => void, types?: CapabilityTypes): string[] {
+  apply(repo: string, registry: RegistryEntry[], sha: string, now: number,
+    onRefusals: (refusals: CourseRefusal[], retry?: RegistryRetry) => void,
+    types: CapabilityTypes | undefined, sources: Record<string, unknown> | undefined, head: string | null): string[] {
     const arena = types === undefined ? undefined : parseCapabilityTypes(types);
+    const oldTypes = arenaCapabilityTypes(this.c.store, repo);
+    const oldExecutorTypes = executorTypes(this.c.store, repo);
+    const previous = new Map(this.rows<{ id: string; course_json: string; min_runner_version: number }>(
+      'SELECT id, course_json, min_runner_version FROM courses WHERE repository_id = ?', repo).map((r) => [r.id, r]));
     const listed = JSON.stringify(registry.map((e) => e.id));
     this.c.store.exec('DELETE FROM courses WHERE repository_id = ? AND id NOT IN (SELECT value FROM json_each(?))', repo, listed);
     for (const { course_id } of this.rows<{ course_id: string }>('DELETE FROM course_refusals WHERE repository_id = ? AND course_id NOT IN (SELECT value FROM json_each(?)) RETURNING course_id', repo, listed)) {
       this.c.notifications.closeCore(repo, 'baton.course-refused', course_id);
     }
-    // Each course's own faults first: its file, the owners' required bars, its schemas' prefix,
-    // size and immutability.
+    const retry: RegistryRetry = { head, digest: sha256HexSync(JSON.stringify([registry, types, sources])) };
+    const approved = new Set(this.rows<{ course_id: string }>(`SELECT course_id FROM course_refusals
+      WHERE repository_id = ? AND snapshot_sha = ? AND retry_json = ?`, repo, sha, JSON.stringify({ ...retry, approved: true }))
+      .map((r) => r.course_id));
     const faults = new Map<string, CourseViolation[]>();
-    // One compile budget for the whole post's patterns (2-r2-1).
+    const stranded = new Map<string, StrandedLeg[]>();
     const meter = { steps: POST_STATES_MAX };
-    for (const e of registry) {
-      const violations: CourseViolation[] = e.oversized
-        ? [{ rule: 'bound', path: '', message: `the course file is over ${COURSE_FILE_MAX_BYTES} bytes` }]
-        : validateCourse(e.course, arena);
-      if (!violations.length) violations.push(...this.ownSchemaViolations(repo, e, meter));
-      // R-BTN-67, R-BTN-142: a file missing a leg an owner's required bar names — by its name or a
-      // `renamed_from` — is held until an owner updates or drops the bar.
-      if (!violations.length) {
-        const g = graphOf(e.course);
-        for (const type of unsafeWriters(g.legs.values(), this.c.policies.current(repo)?.policy.attestations ?? {})) {
-          violations.push({ rule: 'policy', path: 'legs', message: `${type} admits a writer a trusted leg may not rely on (R-BTN-181)` });
-        }
-        for (const bar of this.c.requiredBars(repo)) {
-          if (bar.course === e.id && bar.leg !== '*' && !resolveLeg(g, bar.leg)) {
-            violations.push({ rule: 'required-bar', path: `legs.${bar.leg}`, message: `an owner's required bar names the leg ${bar.leg}, which this file no longer has` });
-          }
-        }
-      }
-      // R-BTN-181 (B-145 item 2: "checked again at every course snapshot"): a `service:` writer
-      // the current policy names that has since gained an owner, runner or courier role — the
-      // roles move with membership actions, the policy document does not. A drifted policy
-      // holds every course at its previous version until an approver fixes the policy.
-      if (!violations.length) {
-        for (const message of this.c.policies.serviceWriterDrift(repo)) {
-          violations.push({ rule: 'policy', path: '', message });
-        }
-      }
-      faults.set(e.id, violations);
-    }
-    // Then references (R-BTN-108): a `$ref` or base resolves among the repository's schemas —
-    // those held and those this very post carries for a course it is accepting — so one
-    // course's schemas may name another's posted beside them, in any registry order (1-A-3). A
-    // course refused for any reason takes its schemas out of the pool, which may refuse a course
-    // naming them, until nothing changes: nothing accepted names a schema that is not stored.
-    for (let changed = true; changed; ) {
-      changed = false;
-      const pool = new Map<string, unknown>();
-      for (const e of registry) if (!faults.get(e.id)!.length) for (const x of e.schemas) pool.set(x.id, x.schema);
-      const resolve = (id: string) => (pool.has(id) ? (pool.get(id) as Schema) : this.schema(repo, id));
-      for (const e of registry) {
-        if (faults.get(e.id)!.length) continue;
-        const v = this.refViolations(e, resolve);
-        if (v.length) { faults.set(e.id, v); changed = true; }
-      }
-    }
-    const refused = registry.flatMap(({ id, version }) => {
+    for (const e of registry) faults.set(e.id, this.ownViolations(repo, e, arena, meter));
+    const accepted = (e: RegistryEntry) => !faults.get(e.id)!.length;
+    const refused = () => registry.flatMap(({ id, version }) => {
       const violations = faults.get(id)!;
-      return violations.length ? [{ id, version, violations }] : [];
+      return violations.length ? [{ id, version, violations, stranded: stranded.get(id) }] : [];
     });
-    onRefusals(refused);
-    const typesChanged = types !== undefined && canonicalJson(arenaCapabilityTypes(this.c.store, repo)) !== canonicalJson(types);
-    for (const e of registry) {
-      const violations = faults.get(e.id)!;
-      if (violations.length) {
-        if (!this.get(repo, e.id)) {
-          throw new BatonError('invalid-params', `registry: ${e.id}'s course file fails R-BTN-69 and no earlier one is in force — ${storedViolations(violations).slice(0, 3).map((v) => `${v.path || '(file)'}: ${v.message}`).join('; ')}`);
+    // R-BTN-108: pull refused candidates' schemas out of the reference pool to a fixpoint.
+    const checkRefs = () => {
+      for (let changed = true; changed; ) {
+        changed = false;
+        const pool = new Map(registry.filter(accepted).flatMap((e) => e.schemas.map((x) => [x.id, x.schema] as const)));
+        for (const e of registry) {
+          if (!accepted(e)) continue;
+          const v = this.refViolations(e, (id) => pool.has(id) ? pool.get(id) as Schema : this.schema(repo, id));
+          if (v.length) { faults.set(e.id, v); changed = true; }
+        }
+      }
+    };
+    const typesChanged = types !== undefined && canonicalJson(oldTypes) !== canonicalJson(types);
+    const checkNonFleet = () => {
+      for (const { id, violations } of refused()) {
+        if (stranded.has(id)) continue;
+        onRefusals(refused());
+        if (!previous.has(id)) {
+          throw new BatonError('invalid-params', `registry: ${id}'s course file fails R-BTN-69 and no earlier one is in force — ${storedViolations(violations).slice(0, 3).map((v) => `${v.path || '(file)'}: ${v.message}`).join('; ')}`);
         }
         if (typesChanged) {
-          throw new BatonError('invalid-params', `capability_types: cannot change while ${e.id}'s course file is refused — ${violations[0].path}: ${violations[0].message}`);
+          throw new BatonError('invalid-params', `capability_types: cannot change while ${id}'s course file is refused — ${violations[0].path}: ${violations[0].message}`);
         }
-        continue;
+        if (Object.hasOwn(sources ?? {}, id)) {
+          throw new BatonError('conflict', 'a branch course registry was refused; the snapshot must use one exact source');
+        }
       }
-      this.c.store.exec(
-        `INSERT INTO courses (repository_id, id, version, course_json, leg_capabilities_json, person_legs_json, operator_legs_json, executor_types, min_runner_version, branch_pattern, previous_branch_pattern, facts)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT (repository_id, id) DO UPDATE SET version = excluded.version, course_json = excluded.course_json,
-           leg_capabilities_json = excluded.leg_capabilities_json,
-           person_legs_json = excluded.person_legs_json,
-           operator_legs_json = excluded.operator_legs_json,
-           executor_types = excluded.executor_types,
-           min_runner_version = excluded.min_runner_version,
-           branch_pattern = excluded.branch_pattern, previous_branch_pattern = excluded.previous_branch_pattern,
-           facts = excluded.facts`,
-        // §12.1's `courses` row holds the validated file as the repository posted it — its
-        // `capability_roles` and its own lists (§12: "each course as the repository's last accepted
-        // snapshot posted it"; `GET …/courses` returns the roles, and the CLI expands a grant's
-        // role from that read, R-BTN-157). Review round 6, finding 2: the expanded form is never
-        // the stored file. What rule 4 needs instead is derived beside it, from the one expansion
-        // `graphOf` reads (`legNeedsOf`), for the candidate query's SQL — a view, kept in step with
-        // the file by being written in the same statement. So is R-BTN-116's view (`personLegsOf`):
-        // the person legs the candidate query's SQL leaves out, as rule `person` refuses them. And
-        // R-BTN-121's (`operatorLegsOf`, B-329): the legs where a ticket's `human-operator` counts.
-        repo, e.id, e.version, JSON.stringify(e.course), JSON.stringify(legNeedsOf(e.course)), JSON.stringify(personLegsOf(e.course)), JSON.stringify(operatorLegsOf(e.course)), JSON.stringify(executorTypesOf(e.course)), e.min_runner_version,
-        e.branch_pattern, e.previous_branch_pattern, JSON.stringify(e.facts));
-      if (this.rows('DELETE FROM course_refusals WHERE repository_id = ? AND course_id = ? RETURNING course_id', repo, e.id).length) {
-        this.c.notifications.closeCore(repo, 'baton.course-refused', e.id);
+    };
+    checkRefs();
+    checkNonFleet();
+
+    const oldFile = (id: string) => JSON.parse(previous.get(id)?.course_json ?? 'null');
+    const liveFleet = new Map<string, ReturnType<Claims['courseFleet']>>();
+    const compare = (e: RegistryEntry, after: Set<string>, keep = false) => {
+      const old = previous.get(e.id);
+      if (!old || ((keep || (old.course_json === JSON.stringify(e.course) && old.min_runner_version === e.min_runner_version)) &&
+        oldExecutorTypes.size === after.size && [...oldExecutorTypes].every((t) => after.has(t)))) return [];
+      if (!liveFleet.has(e.id)) liveFleet.set(e.id, this.c.fleet(repo, e.id, now));
+      const fleet = liveFleet.get(e.id)!;
+      if (!fleet.length) return [];
+      const graph = graphOf(oldFile(e.id));
+      return strandedLegs(fleet, { graph, floor: old.min_runner_version, executorTypes: oldExecutorTypes },
+        { graph: keep ? graph : graphOf(e.course), floor: keep ? old.min_runner_version : e.min_runner_version, executorTypes: after });
+    };
+    const hold = (id: string, lost: StrandedLeg[]) => {
+      stranded.set(id, lost);
+      faults.set(id, fleetViolations(lost));
+    };
+    const arenaTypes = types ?? oldTypes;
+    const arenaExecutorTypes = new Set(executorTypesOf({ capability_types: arenaTypes }));
+    for (;;) {
+      const proposed = new Map(registry.map((e) => [e.id, executorTypesOf(accepted(e) ? e.course : oldFile(e.id))]));
+      const inForce = arenaTypes != null ? arenaExecutorTypes : new Set([...proposed.values()].flat());
+      let checkedTypes = inForce;
+      if (arenaTypes == null) {
+        // A newly shared gate can hurt even a course we have already held. Hold the courses
+        // that introduce it. An explicit approval covers that gate's arena-wide effect.
+        const approvedTypes = registry.filter((e) => approved.has(e.id) && accepted(e)).flatMap((e) => proposed.get(e.id)!);
+        checkedTypes = new Set([...inForce].filter((t) => oldExecutorTypes.has(t) || !approvedTypes.includes(t)));
+        const baseline = new Set([...checkedTypes].filter((t) => oldExecutorTypes.has(t)));
+        const contributors = new Map<string, StrandedLeg[]>();
+        for (const e of registry) {
+          if (approved.has(e.id) && accepted(e)) continue;
+          const ownLoss = new Set(compare(e, baseline, !accepted(e)).map((l) => l.leg));
+          for (const loss of compare(e, checkedTypes, !accepted(e))) {
+            if (ownLoss.has(loss.leg)) continue;
+            const introduced = new Set(loss.missing.map((c) => c.split(':')[0]).filter((t) => !baseline.has(t)));
+            for (const source of registry) {
+              if (!accepted(source) || !proposed.get(source.id)!.some((t) => introduced.has(t))) continue;
+              const found = contributors.get(source.id) ?? [];
+              found.push(source.id === e.id ? loss : { ...loss, course: e.id });
+              contributors.set(source.id, found);
+            }
+          }
+        }
+        if (contributors.size) {
+          for (const [id, lost] of contributors) hold(id, lost);
+          checkRefs();
+          continue;
+        }
       }
-      // Immutable: a schema already held has the same digest (schemaViolations), so it is kept.
-      for (const x of e.schemas) {
-        this.c.store.exec(`INSERT OR IGNORE INTO course_schemas (repository_id, id, course_id, digest, schema_json, posted_at, snapshot_sha) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-          repo, x.id, e.id, x.digest, JSON.stringify(x.schema), now, sha);
-      }
+      const losses = registry.filter((e) => accepted(e) && !approved.has(e.id)).map((e) => [e.id, compare(e, checkedTypes)] as const);
+      if (!losses.some(([, lost]) => lost.length)) break;
+      for (const [id, lost] of losses) if (lost.length) hold(id, lost);
+      checkRefs();
     }
+
+    // A held candidate is not overridable if its references need another held candidate's
+    // schemas. A coordinated retry instead revalidates the whole exact registry on a fresh post.
+    const mustApplyTogether = refused().some(({ id }) => !previous.has(id) || Object.hasOwn(sources ?? {}, id));
+    const cannotKeepOldTypes = typesChanged && (
+      [...oldExecutorTypes].some((t) => !arenaExecutorTypes.has(t)) ||
+      Object.entries(oldTypes ?? {}).some(([name, def]) => canonicalJson(def) !== canonicalJson(types[name] ?? null)) ||
+      refused().some(({ id }) => !stranded.has(id)) ||
+      registry.some((e) => stranded.has(e.id) && (validateCourse(oldFile(e.id), arena).length || compare(e, arenaExecutorTypes, true).length)));
+    const coordinated = stranded.size > 0 && (mustApplyTogether || cannotKeepOldTypes);
+    if (coordinated) {
+      onRefusals(refused(), retry);
+      throw new BatonError('conflict', 'the registry has a capability refusal requiring an exact owner-approved sync');
+    }
+    const pool = new Map(registry.filter(accepted).flatMap((e) => e.schemas.map((x) => [x.id, x.schema] as const)));
+    for (const e of registry) {
+      if (!stranded.has(e.id)) continue;
+      const violations = this.refViolations(e, (id) =>
+        (e.schemas.find((x) => x.id === id)?.schema as Schema | undefined) ??
+        (pool.has(id) ? pool.get(id) as Schema : this.schema(repo, id)));
+      if (violations.length) { stranded.delete(e.id); faults.set(e.id, violations); }
+    }
+    checkNonFleet();
+    onRefusals(refused());
+    for (const e of registry) if (accepted(e)) this.write(repo, e, sha, now);
     if (typesChanged) this.c.store.exec('UPDATE board_head SET capability_types = ? WHERE repository_id = ?', JSON.stringify(types), repo);
-    this.recordRefusals(repo, sha, now, refused);
-    return refused.map((e) => e.id);
+    this.recordRefusals(repo, sha, now, refused(), registry);
+    return refused().map((e) => e.id);
   }
 
-  /** Persist only the diagnostics when a post cannot apply its registry. */
-  recordRefusals(repo: string, sha: string, now: number, refusals: readonly CourseRefusal[]): void {
-    for (const { id, version, violations } of refusals) {
+  /** An authorization against a previous head cannot follow a later head, even on a rewind. */
+  clearRegistryRetries(repo: string): void {
+    for (const { course_id } of this.rows<{ course_id: string }>(`DELETE FROM course_refusals
+      WHERE repository_id = ? AND retry_json IS NOT NULL RETURNING course_id`, repo)) {
+      this.c.notifications.closeCore(repo, 'baton.course-refused', course_id);
+    }
+  }
+
+  private ownViolations(repo: string, e: RegistryEntry, arena: ReturnType<typeof parseCapabilityTypes> | undefined, meter: { steps: number }) {
+    const violations: CourseViolation[] = e.oversized
+      ? [{ rule: 'bound', path: '', message: `the course file is over ${COURSE_FILE_MAX_BYTES} bytes` }]
+      : validateCourse(e.course, arena);
+    if (!violations.length) violations.push(...this.ownSchemaViolations(repo, e, meter));
+    // R-BTN-67, R-BTN-142: a file missing a leg an owner's required bar names — by its name or a
+    // `renamed_from` — is held until an owner updates or drops the bar.
+    if (!violations.length) {
+      const g = graphOf(e.course);
+      for (const type of unsafeWriters(g.legs.values(), this.c.policies.current(repo)?.policy.attestations ?? {})) {
+        violations.push({ rule: 'policy', path: 'legs', message: `${type} admits a writer a trusted leg may not rely on (R-BTN-181)` });
+      }
+      for (const bar of this.c.requiredBars(repo)) {
+        if (bar.course === e.id && bar.leg !== '*' && !resolveLeg(g, bar.leg)) {
+          violations.push({ rule: 'required-bar', path: `legs.${bar.leg}`, message: `an owner's required bar names the leg ${bar.leg}, which this file no longer has` });
+        }
+      }
+    }
+    // R-BTN-181 (B-145 item 2: "checked again at every course snapshot"): a `service:` writer
+    // the current policy names that has since gained an owner, runner or courier role — the
+    // roles move with membership actions, the policy document does not. A drifted policy
+    // holds every course at its previous version until an approver fixes the policy.
+    if (!violations.length) {
+      for (const message of this.c.policies.serviceWriterDrift(repo)) {
+        violations.push({ rule: 'policy', path: '', message });
+      }
+    }
+    return violations;
+  }
+
+  private write(repo: string, e: RegistryEntry, sha: string, now: number) {
+    this.c.store.exec(
+      `INSERT INTO courses (repository_id, id, version, course_json, leg_capabilities_json, person_legs_json, operator_legs_json, executor_types, min_runner_version, branch_pattern, previous_branch_pattern, facts)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (repository_id, id) DO UPDATE SET version = excluded.version, course_json = excluded.course_json,
+         leg_capabilities_json = excluded.leg_capabilities_json,
+         person_legs_json = excluded.person_legs_json,
+         operator_legs_json = excluded.operator_legs_json,
+         executor_types = excluded.executor_types,
+         min_runner_version = excluded.min_runner_version,
+         branch_pattern = excluded.branch_pattern, previous_branch_pattern = excluded.previous_branch_pattern,
+         facts = excluded.facts`,
+      // §12.1's `courses` row holds the validated file as the repository posted it — its
+      // `capability_roles` and its own lists (§12: "each course as the repository's last accepted
+      // snapshot posted it"; `GET …/courses` returns the roles, and the CLI expands a grant's
+      // role from that read, R-BTN-157). Review round 6, finding 2: the expanded form is never
+      // the stored file. What rule 4 needs instead is derived beside it, from the one expansion
+      // `graphOf` reads (`legNeedsOf`), for the candidate query's SQL — a view, kept in step with
+      // the file by being written in the same statement. So is R-BTN-116's view (`personLegsOf`):
+      // the person legs the candidate query's SQL leaves out, as rule `person` refuses them. And
+      // R-BTN-121's (`operatorLegsOf`, B-329): the legs where a ticket's `human-operator` counts.
+      repo, e.id, e.version, JSON.stringify(e.course), JSON.stringify(legNeedsOf(e.course)), JSON.stringify(personLegsOf(e.course)), JSON.stringify(operatorLegsOf(e.course)), JSON.stringify(executorTypesOf(e.course)), e.min_runner_version,
+      e.branch_pattern, e.previous_branch_pattern, JSON.stringify(e.facts));
+    if (this.rows('DELETE FROM course_refusals WHERE repository_id = ? AND course_id = ? RETURNING course_id', repo, e.id).length) {
+      this.c.notifications.closeCore(repo, 'baton.course-refused', e.id);
+    }
+    // Immutable: a schema already held has the same digest (schemaViolations), so it is kept.
+    for (const x of e.schemas) {
+      this.c.store.exec(`INSERT OR IGNORE INTO course_schemas (repository_id, id, course_id, digest, schema_json, posted_at, snapshot_sha) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        repo, x.id, e.id, x.digest, JSON.stringify(x.schema), now, sha);
+    }
+  }
+
+  /** Apply an in-place candidate, or authorize its exact registry on a fresh sync. */
+  applyRefused(repo: string, id: string, version: number, sha: string, now: number) {
+    const pending = this.rows<{ retry_json: string; head: string | null }>(`SELECT f.retry_json, h.sha AS head
+      FROM course_refusals f JOIN board_head h ON h.repository_id = f.repository_id
+      WHERE f.repository_id = ? AND f.course_id = ? AND f.version = ? AND f.snapshot_sha = ? AND f.retry_json IS NOT NULL`, repo, id, version, sha)[0];
+    if (pending) {
+      const retry = JSON.parse(pending.retry_json) as RegistryRetry;
+      if (retry.head !== pending.head) throw new BatonError('conflict', 'the board advanced since the capability refusal');
+      this.c.store.exec('UPDATE course_refusals SET retry_json = ? WHERE repository_id = ? AND course_id = ?',
+        JSON.stringify({ ...retry, approved: true }), repo, id);
+      return 'pending-sync';
+    }
+    const row = this.rows<{ candidate_json: string }>(`SELECT f.candidate_json FROM course_refusals f
+      JOIN board_head h ON h.repository_id = f.repository_id AND h.sha = f.snapshot_sha
+      WHERE f.repository_id = ? AND f.course_id = ? AND f.version = ? AND f.snapshot_sha = ? AND f.candidate_json IS NOT NULL`, repo, id, version, sha)[0];
+    if (!row) throw new BatonError('conflict', 'no current capability refusal matches that course, version and snapshot');
+    const e = JSON.parse(row.candidate_json) as RegistryEntry;
+    const types = arenaCapabilityTypes(this.c.store, repo);
+    const violations = this.ownViolations(repo, e, types == null ? undefined : parseCapabilityTypes(types), { steps: POST_STATES_MAX });
+    if (!violations.length) violations.push(...this.refViolations(e, (name) =>
+      (e.schemas.find((x) => x.id === name)?.schema as Schema | undefined) ?? this.schema(repo, name)));
+    if (violations.length) throw new BatonError('conflict', `course no longer passes validation: ${storedViolations(violations)[0].message}`);
+    this.write(repo, e, sha, now);
+    return 'applied';
+  }
+
+  /** Failed board posts keep diagnostics and, for coordinated fleet refusals, a registry digest. */
+  recordRefusals(repo: string, sha: string, now: number, refusals: readonly CourseRefusal[], registry: RegistryEntry[] = [], retry?: RegistryRetry): void {
+    for (const { id, version, violations, stranded } of refusals) {
       this.c.store.exec(
-        `INSERT INTO course_refusals (repository_id, course_id, version, snapshot_sha, refused_at, violations) VALUES (?, ?, ?, ?, ?, ?)
+        `INSERT INTO course_refusals (repository_id, course_id, version, snapshot_sha, refused_at, violations, candidate_json, retry_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (repository_id, course_id) DO UPDATE SET version = excluded.version, snapshot_sha = excluded.snapshot_sha,
-           refused_at = excluded.refused_at, violations = excluded.violations`,
-        repo, id, version, sha, now, JSON.stringify(storedViolations(violations)));
-      this.c.notifications.notifyCore(repo, 'baton.course-refused', id, { course: id, version });
+           refused_at = excluded.refused_at, violations = excluded.violations, candidate_json = excluded.candidate_json, retry_json = excluded.retry_json`,
+        repo, id, version, sha, now, JSON.stringify(storedViolations(violations)),
+        stranded && registry.length ? JSON.stringify(registry.find((e) => e.id === id)) : null,
+        stranded && retry ? JSON.stringify(retry) : null);
+      this.c.notifications.notifyCore(repo, 'baton.course-refused', id, { course: id, version, ...(stranded ? { stranded: stranded.slice(0, REFUSAL_VIOLATIONS_MAX) } : {}) },
+        { severity: stranded ? 'high' : 'normal' });
     }
   }
 

@@ -54,7 +54,7 @@ export function openEntryTickets(store: Store, ids: string[], except: string): S
 /** R-BTN-163: refresh an open repository/runner notice or reopen its recent entry. */
 export function notifyCore(store: Store, now: number, entry: {
   repo: string; type: string; ref: string | null; detail: Record<string, unknown>;
-}, { log = true } = {}) {
+}, { log = true, severity = 'normal' } = {}) {
   const { repo, type, ref, detail } = entry;
   const prior = store.exec<{ id: number; outcome: string }>(`SELECT id, outcome FROM conditions
     WHERE repository_id = ? AND type = ? AND ticket_id IS NULL AND COALESCE(ref, '') = ?
@@ -62,13 +62,13 @@ export function notifyCore(store: Store, now: number, entry: {
   repo, type, ref ?? '', now - HOUR).toArray()[0];
   const json = JSON.stringify(detail);
   if (prior?.outcome === 'open') {
-    store.exec('UPDATE conditions SET detail_json = ? WHERE id = ? AND detail_json IS NOT ?', json, prior.id, json);
+    store.exec('UPDATE conditions SET detail_json = ?, severity = ? WHERE id = ? AND (detail_json IS NOT ? OR severity <> ?)', json, severity, prior.id, json, severity);
     return;
   }
   if (prior) store.exec(`UPDATE conditions SET outcome = 'open', raised_at = ?, closed_at = NULL, closed_how = NULL,
-    detail_json = ?, reraised = reraised + 1 WHERE id = ?`, now, json, prior.id);
-  else store.exec(`INSERT INTO conditions (repository_id, type, ref, disposition, raised_at, detail_json)
-    VALUES (?, ?, ?, 'notify', ?, ?)`, repo, type, ref, now, json);
+    detail_json = ?, severity = ?, reraised = reraised + 1 WHERE id = ?`, now, json, severity, prior.id);
+  else store.exec(`INSERT INTO conditions (repository_id, type, ref, disposition, raised_at, detail_json, severity)
+    VALUES (?, ?, ?, 'notify', ?, ?, ?)`, repo, type, ref, now, json, severity);
   if (log) logEvent(store, now, 'condition', 'baton', { type, ref, disposition: 'notify' }, null, null, repo);
 }
 
@@ -438,7 +438,7 @@ export class Conditions {
     this.c.history.record(ticket, { kind: 'condition', claim_id: claim, detail: shown });
   }
 
-  notifyCore(repo: string, type: string, ref: string | null, detail: Record<string, unknown>, options?: { log?: boolean }) {
+  notifyCore(repo: string, type: string, ref: string | null, detail: Record<string, unknown>, options?: Parameters<typeof notifyCore>[3]) {
     notifyCore(this.c.store, this.c.now(), { repo, type, ref, detail }, options);
   }
 

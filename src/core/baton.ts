@@ -160,7 +160,8 @@ export class BatonCore {
       closeCore: (...args: Parameters<Conditions['closeCore']>) => this.conditions.closeCore(...args),
       closeCourseChanged: (...args: Parameters<Conditions['closeCourseChanged']>) => this.conditions.closeCourseChanged(...args),
     };
-    this.courses = new Courses({ store, notifications, requiredBars: (repo) => this.admin.requiredBars(repo), policies: this.policies });
+    this.courses = new Courses({ store, notifications, requiredBars: (repo) => this.admin.requiredBars(repo), policies: this.policies,
+      fleet: (repo, course, now) => this.claims.courseFleet(repo, course, now) });
     this.observations = new Observations({ store, now: () => this.now() });
     // B-176 (R-BTN-199): the identifier sequences, beside the observation counter they follow.
     this.sequences = new Sequences({ store, now: () => this.now() });
