@@ -1,0 +1,68 @@
+---
+title: Let local pressure govern Baton’s intake
+description: Research on soft station thresholds, maximum pressure, hard limits and deadlock control in reentrant workflows.
+---
+
+**Use soft station targets for backlog control and hard limits for resources that must never be oversubscribed.** The established model for the first problem is a multiclass stochastic processing network: queue pressure guides which legs to run, and a separate admission controller decides when to release new work. For Baton, start with local high and low thresholds, keep leg concurrency hard, and use pressure to favor work that drains congestion. A full station several hops away can then coexist with open intake until work actually accumulates at the entrance. Where station space is genuinely scarce, preserve draft #1006’s reservations and add deadlock detection with explicit recovery. **Guaranteed prevention changes the admission contract:** even with room at every immediate destination, accepting a ticket can make a future deadlock inevitable.
+
+## Queue pressure ranks work; a separate rule admits it
+
+Model each station as a queue, each leg as an activity and workers and leg slots as resources. Distinguish ticket classes at a station when the next required step differs, including on a second visit. This lets a ticket return for rework without giving the scheduler permission to skip a required step. Multiclass processing networks explicitly support alternate routes, probabilistic outcomes and feedback ([Dai and Lin, §§2–3 and 9.1](https://people.orie.cornell.edu/jdai/publications/daiLin05.pdf)).
+
+For soft targets, give queue `i` pressure `pᵢ = Qᵢ / Tᵢ`, where `Qᵢ` counts admitted, unfinished tickets at their recorded source and `Tᵢ` is a positive target. A shared station target can use the aggregate count; separate class targets make sense where Baton can distinguish and schedule those classes independently. For a leg producing one successor, adapt maximum-pressure scheduling by scoring it as **`(source pressure − expected destination pressure) / mean leg duration`**. Exit pressure is zero. If review has an 80% chance of finishing and a 20% chance of returning to a queue at pressure 3, subtract 0.6. Baton cannot choose the successful outcome. Two independently selectable legs, by contrast, get separate scores ([Dai and Lin, equations 5–7 and 30](https://people.orie.cornell.edu/jdai/publications/daiLin05.pdf)).
+
+At each dispatch, keep running legs fixed. Among eligible starts, prefer the combination with the highest total score that fits available workers, tickets and hard leg slots. For Baton, use this as a ranking with fair service for older work. Making positive pressure mandatory can strand a loop whose queues all have equal pressure. Start with thresholds alone if duration or outcome estimates are poor; measure whether scoring improves completions before relying on it.
+
+**Admission needs its own signal.** Neely separates external demand from the admitted source queue. In the single-stream, linear-utility case, the optimal release for each control step is a threshold decision on that internal queue. The outside backlog can keep growing under overload ([Neely, §§5.2–5.3](https://viterbi-web.usc.edu/~mjneely/pdf_papers/neely_thesis.pdf)). Baton admits claimed work on the first successful claim, so there may be no admitted queue waiting before the first leg. Counting unclaimed filings as congestion would risk closing intake precisely when demand rises. Instead, check admitted occupancy at `start` and the selected first leg’s immediate destinations. Keep retries and returns to `start` admitted. This adapts the source-queue principle to #1006’s transaction boundary.
+
+## A full downstream station can leave intake open
+
+Use two thresholds per controlled queue. At `Q ≥ H`, pause new starts feeding that queue. At `Q ≤ L`, resume them; between the two, remember the previous state. This is **hysteresis**: a small fluctuation near the high mark need not switch intake repeatedly. NiFi documents how successive queues propagate pressure upstream, and Envoy uses separate high and low watermarks to reduce oscillation ([Apache NiFi](https://nifi.apache.org/docs/nifi-docs/html/getting-started.html); [Envoy flow control](https://github.com/envoyproxy/envoy/blob/main/source/docs/flow_control.md)).
+
+Consider `start → A → B → C → end`, with room at `start`, `H = 2` and `L = 1` at each intermediate station. Suppose C temporarily cannot drain. Each row shows the state after the indicated completions, with no other work in flight.
+
+| Event | A | B | C | First claim into A |
+|---|---:|---:|---:|---|
+| C reaches its high mark; B stops feeding C | 0 | 1 | 2 | Open |
+| A new ticket passes through A and fills B | 0 | 2 | 2 | Open |
+| Another ticket arrives at A and waits | 1 | 2 | 2 | Open |
+| The next arrival fills A | 2 | 2 | 2 | Closed |
+| C completes one ticket | 2 | 2 | 1 | Closed |
+| B sends one ticket to C | 2 | 1 | 2 | Closed |
+| A sends one ticket to B | 1 | 2 | 2 | Open |
+
+**Intake reopens with both B and C full.** Only A’s recovery changes this entry’s decision. A separate entry into D can stay open throughout. Keep scanning past blocked candidates, and report course intake closed only when all relevant entries are closed. Report a busy worker or leg separately. An unlimited intermediate queue with no feedback can absorb the backlog indefinitely, so configure each hop where propagation matters.
+
+For a selected first leg with uncertain outcomes, a simple conservative rule pauses it if any immediate destination is paused. Apply the same rule to internal producers, excluding returns that reuse the same place. Accept every authorized completion; concurrent starts can push occupancy above the target. Recheck pauses and acquire hard slots atomically, retaining #1006’s claim requirement. Scope pauses to the routes Baton can distinguish before dispatch. A shared prefix whose outcome is still unknown necessarily shares some congestion risk ([NiFi’s scheduling rules](https://nifi.apache.org/nifi-docs/developer-guide.html)).
+
+Calling a threshold soft does little if every participant in a loop must obey its pause forever. **Allow an admitted ticket to cross a soft threshold when soft pauses alone close a set of waits.** Use the wait analysis below, prefer an available exit, otherwise allow one fair internal move and reassess. Keep fresh admissions gated and all prerequisites and hard limits intact. This proposed exception trades extra backlog for movement. Network flow-control research likewise restricts which dependencies may carry blocking pauses; its proof assumes draining endpoints and no cyclic buffer dependency ([Goyal et al., §5 and Appendix B](https://www.usenix.org/system/files/nsdi22-paper-goyal.pdf)). A holder waiting for a *new* ticket whose admission it blocks still requires explicit recovery.
+
+## One free place can still lead to inevitable deadlock
+
+For a hard station, model free places as tokens in a Petri net. A start takes all required tokens together: the source on first admission, each distinct possible limited destination except a reused source, and the leg slot. Retain the source through execution. Success converts the chosen reservation to occupancy and releases unused places; failure retains the source and frees reservations once a late arrival is impossible. A completion must be able to commit independently of the next start. This is the resource-allocation interpretation of #1006 ([Park and Reveliotis, §§II–III](https://www2.isye.gatech.edu/~spyros/publications/mod-grun.pdf)).
+
+Starting within limits, these transitions preserve **`free + occupied + reserved = capacity`** for Baton-controlled allocations. Imported external work can exceed that bound and needs separate accounting. The invariant says nothing about who can move next.
+
+Give A, B and C one place each. X is at A and must follow `A → B → C → end`. Y is outside and must follow `start → C → B → A → end`. Assume fixed routes, successful finite legs, no swaps, withdrawals or other arrivals. X could finish alone. Yet Y’s first claim needs only `start` and C, both available. Let Y arrive at C before X moves.
+
+Now B is free and either ticket can move. If X takes B, X needs C while Y needs B. If Y takes B, Y needs A while X needs B. **The state before either move is unsafe; the state after either move is deadlocked.** A spare place somewhere in the loop and extra workers solve neither problem. Manufacturing research formalizes this distinction between a present deadlock and a state from which no completion sequence exists ([Reveliotis and Nazeem, §6.2, Figure 6.2](https://www2.isye.gatech.edu/~spyros/publications/Carla-Spyros-chapter.pdf)).
+
+Suppose instead Y’s leg at C can finish or return to B. Starting Y first could now drain the course, but the B outcome still traps both tickets. Starting X first blocks Y’s entire leg because #1006 requires a B reservation even for a possible finish. A guaranteed, separately selectable exit would change the decision. **A possible escape and a scheduler-controlled escape provide different guarantees.**
+
+## Detection preserves local admission; prevention can veto it
+
+For general courses, build a diagnostic from a consistent snapshot of actual waits. A route cycle only identifies where to look. Represent each genuinely selectable action as an alternative, and each action’s prerequisites, required places and slots as simultaneous requirements. Include holders, reservations, pending prerequisites, outstanding questions, fences and independent releases. If B has two holders and one can finish, a cycle through the other holder alone proves nothing ([Kshemkalyani and Singhal, AND-OR model](https://www.cs.uic.edu/~ajayk/Chapter10.pdf); [UIC, §§7.2 and 7.6](https://www.cs.uic.edu/~jbell/CourseNotes/OperatingSystems/7_Deadlocks.html)).
+
+As a conservative test, repeatedly set aside tickets that could advance, optimistically crediting their resources and prerequisite releases. Confirm a closed group only if every alternative still has a blocker inside it even after all possible outside releases. Include tickets holding no resources: a ticket occupying the last place can require a pending ticket whose first claim needs that place. Show the group separately from work queued behind it. Label incomplete searches or unresolved external waits uncertain. An empty result cannot certify future safety.
+
+**Recovery needs an action that frees the contested resource.** Recheck before intervening. In the example, after X takes B, an authorized increase of C to two places lets X move and finish. Where the limit is physical, provide an approved withdrawal or transfer to independent storage after outstanding execution clears. A notification alone leaves progress dependent on an operator ([UIC, §7.7](https://www.cs.uic.edu/~jbell/CourseNotes/OperatingSystems/7_Deadlocks.html)).
+
+Offer prevention only where the course can support a stronger contract. For small finite courses, model all relevant ticket phases, dependencies, in-flight completions and retry limits. With unrelated arrivals suspended, work backward from drained states: at scheduler decisions one winning move suffices; at outcome decisions every possible successor must already win. Follow moves that reduce the remaining distance to guaranteed completion. Check admissions **and internal starts**. This supervisor would defer Y despite local room; expose that decision separately from `station-full` ([Muskalla, definitions 4.5–4.6](https://www.tu-braunschweig.de/fileadmin/Redaktionsgruppen/Institute_Fakultaet_1/TCS/Lecture_Notes/games.pdf)).
+
+Exact safety testing is NP-complete even in a restricted manufacturing model. For independent tickets with known maximum claims, a conservative Banker’s algorithm can instead certify an order in which each ticket can finish alone. Failure to find that order is inconclusive; interleaving might work ([Reveliotis and Nazeem, Theorem 1](https://www2.isye.gatech.edu/~spyros/publications/Carla-Spyros-chapter.pdf); [UIC, §7.5](https://www.cs.uic.edu/~jbell/CourseNotes/OperatingSystems/7_Deadlocks.html)).
+
+## Conclusion
+
+Give Baton three separate acceptance tests. **Boundedness** checks every hard allocation against capacity. **Stability** asks whether admitted queues grow under sustained load; Dai and Lin’s pathwise criterion is `Q(t)/t → 0`, which permits sublinear growth. Their nonpreemptive theorem requires one processor per activity, feasible load and additional service and allocation assumptions. Their two-processor example fails at a feasible load of **11/12**. Joint worker and leg-slot requirements put Baton outside that general guarantee ([Dai and Lin, Definition 2, Figure 3 and Theorem 9](https://people.orie.cornell.edu/jdai/publications/daiLin05.pdf)).
+
+**Progress** requires testing whether individual tickets finish. Replay finite batches with fair service, eventual resolution of external waits and an enforceable exit from repeated rework. Track completed tickets, oldest waits, repeat visits, target overshoot and the pending pool separately. A steady internal count can hide both a growing outside queue and the same tickets circulating forever. Those measurements determine whether pressure ranking earns its complexity and which courses justify the cost of prevention.

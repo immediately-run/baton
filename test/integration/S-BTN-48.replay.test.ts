@@ -181,14 +181,14 @@ afterEach(() => {
 
 /** One replay over `repo`, its report read back. The environment carries a secret under a name
  *  `--env` keeps, so the report's masking is exercised on every run. */
-async function replay(args: string[], env: Record<string, string> = {}, leg = 'implement'): Promise<{ code: number; report: Record<string, any>; lines: string[] }> {
+async function replay(args: string[], env: Record<string, string> = {}, leg = 'implement', onLog?: (line: string) => void): Promise<{ code: number; report: Record<string, any>; lines: string[] }> {
   const report = join(mkdtempSync(join(tmpdir(), 'baton-s48-report-')), 'report.json');
   work.push(report);
   const lines: string[] = [];
   const code = await replayMain(['docs:T-1', leg, '-i', keyFile, '--home', repo.dir, '--report', report, ...args], {
     transport: (req) => hostCall(req),
     env: { ...process.env, MY_PROVIDER_TOKEN: 'tok-secret-value-0123456789', SSH_AUTH_SOCK: '/agent.sock', ...env },
-    log: (l) => lines.push(l),
+    log: (l) => { lines.push(l); onLog?.(l); },
   });
   return { code, report: JSON.parse(readFileSync(report, 'utf8')) as Record<string, any>, lines };
 }
@@ -461,6 +461,66 @@ export async function close() { return 'https://example.test/close'; }
     expect(out.code).toBe(1);
     expect(out.report.refused).toMatch(/replay_safe.*false/);
     expect(out.report.ran).toBeUndefined();
+  });
+
+  it('S-BTN-386: builtin replay gets ordinary forge routes only by explicit opt-in', async () => {
+    repo = new ReplayCheckout(false);
+    repos.push(repo);
+    await repo.setup();
+    const config = join(repo.root, 'runner.json');
+    const host = {
+      BATON_CONFIG: config,
+      BATON_GITHUB_API_URL: 'https://replay-gate.example/api/v3',
+      BATON_GITHUB_TOKEN_FILE: '/fixture/replay-token',
+      BATON_TRUSTED_PUSH_URL: 'https://trusted-push.example',
+    };
+    await repo.sync();
+    await repo.runner(`s48-forge-routes-${process.pid}`).runOnce();
+    const keys = ['BATON_GITHUB_API_URL', 'BATON_GITHUB_TOKEN_FILE', 'BATON_TRUSTED_PUSH_URL'];
+    const defaults = await replay([], host);
+    expect(defaults.code).toBe(0);
+    expect(defaults.report.ran.result.env_keys.filter((name: string) => keys.includes(name))).toEqual([]);
+
+    writeFileSync(config, JSON.stringify({ replay_env: ['BATON_GITHUB_TOKEN_FILE'] }));
+    const selected = await replay(['--env', 'BATON_GITHUB_API_URL', '--env', 'BATON_TRUSTED_PUSH_URL'], host);
+    expect(selected.code).toBe(0);
+    expect(selected.report.ran.result.env_keys.filter((name: string) => keys.includes(name))).toEqual(keys.slice(0, 2));
+  });
+
+  it('S-BTN-386: builtin replay masks rotated token-file values in stderr and retains them for the report', async () => {
+    repo = new ReplayCheckout(false);
+    repos.push(repo);
+    await repo.setup();
+    const tokenFile = join(repo.root, 'replay-token');
+    const initial = 'fixture-original-replay-token';
+    const rotated = 'fixture-rotated-replay-token';
+    writeFileSync(tokenFile, `${initial}\n`);
+    writeFileSync(join(repo.dir, '.baton', 'courses', 'create-pr', 'legs', 'implement.mjs'), `
+import { readFileSync, writeFileSync } from 'node:fs';
+export function run(ctx) {
+  if (!ctx.replay) return { end: 'done', reached: 'filed' };
+  const file = process.env.BATON_GITHUB_TOKEN_FILE;
+  const before = readFileSync(file, 'utf8').trim();
+  writeFileSync(file, ${JSON.stringify(`${rotated}\n`)});
+  const after = readFileSync(file, 'utf8').trim();
+  console.error('rotation diagnostic:', after);
+  return { before, after };
+}
+export function close() { return 'https://example.test/close'; }
+`);
+    repo.commit();
+    await repo.sync();
+    await repo.runner(`s48-forge-rotation-${process.pid}`).runOnce();
+    const out = await replay(['--env', 'BATON_GITHUB_TOKEN_FILE'], {
+      BATON_CONFIG: join(repo.root, 'runner.json'),
+      BATON_GITHUB_TOKEN_FILE: tokenFile,
+    }, 'implement', (line) => {
+      // By report time the rotation is no longer visible on disk.
+      if (line.startsWith('baton: rotation diagnostic:')) writeFileSync(tokenFile, `${initial}\n`);
+    });
+    expect(out.code).toBe(0);
+    expect(out.lines.filter((line) => line.startsWith('baton: rotation diagnostic:'))).toEqual(['baton: rotation diagnostic: ***']);
+    expect(out.report.ran.result).toEqual({ before: '***', after: '***' });
   });
 
   it('--against <sha> compares the scripts at that sha on the same inputs: the same sha agrees, a changed script differs', async () => {

@@ -14,7 +14,7 @@
 // The registry is the real one (src/core/actions.ts): an entry added to a screen is covered
 // here without an edit.
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, waitFor } from '@testing-library/react';
 import { ACTIONS, actionsFor, type ListedAction } from '../../src/core/actions';
 import { SCREENS } from '../../src/core/screens';
 import { mockFetch, renderApp, resetShell } from './helpers';
@@ -23,6 +23,7 @@ import { PAGES, screenRoutes, type PageId } from './screenFixtures';
 /** The screen a page's controls are placed on: the runners list draws each runner's own. */
 const VIEW: Record<PageId, string> = {
   'repository/board': 'repository/board',
+  'repository/courses/{course}': 'repository/courses/{course}',
   'repository/tickets': 'repository/tickets',
   'repository/tickets/{ticket}': 'repository/tickets/{ticket}',
   'repository/runners': 'repository/runners/{runner}',
@@ -33,7 +34,7 @@ const VIEW: Record<PageId, string> = {
   'repository/sync': 'repository/sync',
   'tenant/instances': 'tenant/instances',
 };
-const WITH_CONTROLS: PageId[] = ['repository/tickets', 'repository/tickets/{ticket}', 'repository/runners', 'repository/runners/{runner}', 'repository/sync', 'repository/conditions', 'repository/conditions/{condition}'];
+const WITH_CONTROLS: PageId[] = ['repository/courses/{course}', 'repository/tickets', 'repository/tickets/{ticket}', 'repository/runners', 'repository/runners/{runner}', 'repository/sync', 'repository/conditions', 'repository/conditions/{condition}'];
 const WITHOUT: PageId[] = ['repository/board', 'repository/attestations', 'tenant/instances'];
 
 const CALLERS: [string, 'administrator' | 'owner', ListedAction[]][] = [
@@ -62,6 +63,10 @@ async function drawn(page: PageId, role: 'administrator' | 'owner', actions: Lis
   // nothing of it.
   const shown = page.startsWith('tenant/') && role !== 'administrator' ? 'No such page' : 'a value';
   await waitFor(() => expect(document.querySelector('main')?.textContent ?? '').toContain(shown));
+  if (page === 'repository/courses/{course}') {
+    const select = document.querySelector('.recovery input[type=checkbox]');
+    if (select) fireEvent.click(select);
+  }
   const summaries = [...document.querySelectorAll('.controls .control button[type="submit"], .controls .control-cli')].map((b) => b.getAttribute('title') ?? '');
   // Every control stands inside a `Controls` group: none is drawn by a screen's own hand.
   expect(document.querySelectorAll('.control').length).toBe(document.querySelectorAll('.controls .control').length);
@@ -90,6 +95,8 @@ describe('S-BTN-307 a screen draws only its caller’s actions (B-191, B-216)', 
         expect(ids).toEqual(role === 'administrator' ? ['ticket.resolve'] : []);
       } else if (page === 'repository/conditions') {
         expect(ids).toEqual(role === 'administrator' ? ['owner.resolve-all'] : []);
+      } else if (page === 'repository/courses/{course}') {
+        expect(ids).toEqual(role === 'administrator' ? ['owner.resolve-all', 'owner.resolve-all'] : []);
       } else {
         expect([page, ids.length > 0]).toEqual([page, role === 'administrator' || ids.length > 0]);
       }

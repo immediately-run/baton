@@ -7,7 +7,7 @@ import { RunnerApi } from '../../src/core/runnerApi';
 import {
   beat, call, hbBody, keyCall, ORIGIN, ownerCall, payload, register, rows, seedClaim, setAdminKeys, setClock,
   sha256, syncCall, runnerCall, tick, withCore, stateView, releaseAllSeededClaims, releaseSeededClaim,
-  setCredentialHostname, setRunnerReaped, setTranscriptRepositoriesForAll, seedTicketRow,
+  setCredentialHostname, setRunnerReaped, setTranscriptRepositoriesForAll, seedTicketRow, seedClaimLeg,
 } from '../helpers';
 import { makeKey, signedRequest } from '../lib/sshKeys';
 import { call as hostCall } from '#host';
@@ -135,6 +135,25 @@ async function call401(token: string) {
 }
 
 describe('G-BTN-17: a retried first heartbeat, and re-keys', () => {
+  it('S-BTN-454: discloses recovery identities only with the runner secret', async () => {
+    const { id, secret } = await register('vm-a');
+    const request_id = 'heartbeat-recovery-test';
+    const claim = await seedClaim({ ticket_id: 'docs:R3-9001', runner_id: id, request_id, nonce: 'nonce',
+      snapshot_sha: board.shas.A, claimed_at: T0, status: 'active', station: 'filed', leg: 'implement' });
+    const run_id = 'r_01ARZ3NDEKTSV4RRFFQ69G5FAV';
+    await seedClaimLeg({ claim_id: claim, seq: 1, run_id, leg: 'implement', from_station: 'filed', started_at: T0, started_observation: 0 });
+    const retry = await runnerCall('/v1/runner/heartbeat', { body: hbBody('vm-a', { secret_hash: await sha256(secret) }) });
+    expect(retry.status).toBe(200);
+    const publicBeat = await retry.json() as { claim: Record<string, unknown>; claims: Record<string, unknown>[] };
+    expect(publicBeat.claims).toEqual([publicBeat.claim]);
+    expect(publicBeat.claim.id).toBe(claim);
+    for (const field of ['request_id', 'run_id', 'seq']) expect(publicBeat.claim).not.toHaveProperty(field);
+    const privateBeat = await beat('vm-a', secret);
+    expect(privateBeat.status).toBe(200);
+    expect(privateBeat.json.claims).toEqual([privateBeat.json.claim]);
+    expect(privateBeat.json.claim).toMatchObject({ id: claim, request_id, run_id, seq: 1 });
+  });
+
   it('a retried first heartbeat with the same hash is the same runner', async () => {
     const hash = await sha256('retry-secret');
     const a = await (await runnerCall('/v1/runner/heartbeat', { body: hbBody('vm-a', { secret_hash: hash }) })).json() as { runner_id: number };

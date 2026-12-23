@@ -31,6 +31,30 @@ export async function runnerPrincipal(core: RunnerAuthCore, req: Request) {
 
 type RunnerPrincipal = Omit<Awaited<ReturnType<typeof runnerPrincipal>>, 'req'>;
 
+/** Inside the same transaction as the effect. Never return another holder's answer.
+ * The lookup form cannot execute an effect, even when the receipt is absent. */
+function recorded(core: RunnerCore, runner: number, claim: number, kind: string, value: unknown,
+  perform: (body: unknown) => unknown): unknown {
+  if (!value || typeof value !== 'object' || !('operation_id' in value)) return perform(value);
+  const { operation_id: id, receipt_only: lookup, ...body } = value as Record<string, unknown>;
+  if (typeof id !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id)
+    || (lookup !== undefined && lookup !== true)) throw new BatonError('invalid-params', 'invalid operation identity');
+  if (!core.sql(`SELECT 1 FROM claims WHERE id = ? AND runner_id = ? AND status = 'active'`, claim, runner).length) {
+    throw new BatonError('invalid-params', 'operation requires an active held claim');
+  }
+  const prior = core.sql<{ kind: string; request_json: string; answer_json: string }>(
+    'SELECT kind, request_json, answer_json FROM runner_receipts WHERE claim_id = ? AND operation_id = ?', claim, id)[0];
+  const request = JSON.stringify(body);
+  if (prior) {
+    if (prior.kind !== kind || prior.request_json !== request) throw new BatonError('invalid-params', 'conflicting operation');
+    return JSON.parse(prior.answer_json);
+  }
+  if (lookup) throw new BatonError('invalid-params', 'no committed operation');
+  const answer = perform(body);
+  core.store.exec('INSERT INTO runner_receipts VALUES (?, ?, ?, ?, ?)', claim, id, kind, request, JSON.stringify(answer));
+  return answer;
+}
+
 export async function runnerRoute(core: RunnerCore, req: Request, url: URL, principal: RunnerPrincipal): Promise<Response | null> {
   const p = url.pathname;
   const m = req.method;
@@ -131,13 +155,25 @@ export async function runnerRoute(core: RunnerCore, req: Request, url: URL, prin
       if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new BatonError('invalid-params', 'limit: must be an integer from 1 to 50');
       return json(core.claims.recommendations(runnerId, limit, url.searchParams.get('all') === '1'));
     }
+    const receipt = /^\/v1\/runner\/claims\/(\d+)\/receipts\/(advance|conditions)$/.exec(p);
+    if (m === 'POST' && receipt) {
+      const body = await readJson(req);
+      if (!body || typeof body !== 'object' || Array.isArray(body)) throw new BatonError('invalid-params', 'invalid receipt');
+      return json(tx(() => {
+        const claim = Number(receipt[1]);
+        requireClaimKeyPolicy(core, cred, runnerId, claim);
+        return recorded(core, runnerId, claim, receipt[2], { ...body, receipt_only: true },
+          () => { throw new BatonError('invalid-params', 'missing receipt identity'); });
+      }));
+    }
     const advance = /^\/v1\/runner\/claims\/(\d+)\/advance$/.exec(p);
     if (m === 'POST' && advance) {
       const body = await readJson(req);
       tx(() => core.blocks.lapseAttestations(false));
       return json(tx(() => {
         requireClaimKeyPolicy(core, cred, runnerId, Number(advance[1]));
-        return core.claims.advance(runnerId, Number(advance[1]), body);
+        return recorded(core, runnerId, Number(advance[1]), 'advance', body,
+          (request) => core.claims.advance(runnerId, Number(advance[1]), request));
       }));
     }
     const end = /^\/v1\/runner\/claims\/(\d+)\/end$/.exec(p);
@@ -174,7 +210,8 @@ export async function runnerRoute(core: RunnerCore, req: Request, url: URL, prin
       const body = await readJson(req);
       return json(tx(() => {
         requireClaimKeyPolicy(core, cred, runnerId, Number(conditions[1]));
-        return core.conditions.report(runnerId, Number(conditions[1]), body);
+        return recorded(core, runnerId, Number(conditions[1]), 'conditions', body,
+          (request) => core.conditions.report(runnerId, Number(conditions[1]), request));
       }));
     }
     if (m === 'POST' && p === '/v1/runner/readings') {

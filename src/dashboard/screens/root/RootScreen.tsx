@@ -6,7 +6,7 @@
 // repository that needs a person first, and by nothing the read does not carry. No control and
 // no second read. Forge paths, shas and titles are a read's text (§12.3).
 import { useEffect } from 'react';
-import { CountText, NEEDS_LABEL } from '../../app/Strip';
+import { CountText, NEEDS_LABEL, overviewLinks } from '../../app/Strip';
 import { Link, navigate, pathOrNull } from '../../app/router';
 import { shortSha } from '../../lib/format';
 import { ExtLink, forgeHref } from '../../lib/links';
@@ -24,7 +24,7 @@ export function orderRepositories(rows: readonly RepoRow[]): RepoRow[] {
 
 function RepositoryCard({ row }: { row: RepoRow }) {
   const board = pathOrNull('repository/board', { repository: row.id });
-  const to = (id: string) => pathOrNull(id, { repository: row.id }) ?? '/';
+  const to = overviewLinks(row.id);
   const forge = forgeHref(row.web_base);
   const path = row.github ?? row.id;
   const courses = (row.courses ?? []).map((c) => c.id).filter((id) => typeof id === 'string');
@@ -37,11 +37,11 @@ function RepositoryCard({ row }: { row: RepoRow }) {
         {forge ? <ExtLink href={forge} showHost><Text mono value={path} /></ExtLink> : <Text mono value={path} />}
       </p>
       <p className="repo-counts">
-        <Link to={to('repository/board')}>running now <CountText n={row.running} /></Link>
+        <Link to={to.running}>running now <CountText n={row.running} /></Link>
         <span aria-hidden="true"> · </span>
-        <Link to={to('repository/tickets')}>ready <CountText n={row.ready} /></Link>
+        <Link to={to.ready}>ready <CountText n={row.ready} /></Link>
         <span aria-hidden="true"> · </span>
-        <Link to={to('repository/conditions')} className={needs(row) > 0 ? 'strip-needs' : undefined}>{NEEDS_LABEL} <CountText n={row.needs_you} /></Link>
+        <Link to={to.inbox} className={needs(row) > 0 ? 'strip-needs' : undefined}>{NEEDS_LABEL} <CountText n={row.needs_you} /></Link>
       </p>
       <dl className="kv repo-kv">
         <div className="kv-row"><dt>head</dt><dd>{row.head ? <><Text mono value={shortSha(row.head.sha)} />{row.head.received_at != null ? <> · <RelTime at={row.head.received_at} /></> : null}</> : <span className="mut">no board received yet</span>}</dd></div>

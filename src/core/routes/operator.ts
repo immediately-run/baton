@@ -9,7 +9,7 @@ import { liveRepoParam, pathSegment, qualifiedTicket, ticketOf } from './kit';
 const RESYNC_WINDOW_MS = 30_000;
 
 /** S-BTN-323: both surfaces use the same validators and write transactions. */
-export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'runners' | 'claims' | 'registry' | 'scope' | 'sql' | 'now' | 'queueSync'>, req: Request, url: URL, owner: string, role: 'administrator' | 'owner' | 'session', shared = false): Promise<Response | null> {
+export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'runners' | 'claims' | 'registry' | 'scope' | 'sql' | 'now' | 'queueSync' | 'syncDiagnostics' | 'syncWants'>, req: Request, url: URL, owner: string, role: 'administrator' | 'owner' | 'session', shared = false): Promise<Response | null> {
   if (req.method !== 'POST') return null;
   const candidates = matchActions(req.method, url.pathname).filter(({ action }) => action.ui);
   if (!candidates.length) return null;
@@ -119,6 +119,7 @@ export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'r
   // its post. A forced resync is not built and is refused by name (`checkResync`).
   if (action.id === 'repo.resync') {
     const { repository } = checkResync(body);
+    let missingSecret = false;
     tx((repo) => {
       if (repo !== undefined && repo !== repository) throw new BatonError('forbidden', 'resync must target the repository in the route');
       const target = liveRepoParam(core.registry, repository, () => ['forbidden', 'this repository is not yours or does not exist']);
@@ -130,10 +131,12 @@ export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'r
         `SELECT at FROM events WHERE kind = 'admin' AND at > ? AND repository_id = ? AND json_extract(detail_json, '$.act') = 'resync' ORDER BY at DESC, seq DESC LIMIT 1`,
         now - RESYNC_WINDOW_MS, repository)[0];
       if (last) throw new BatonError('conflict', `a resync of ${repository} was asked for under ${RESYNC_WINDOW_MS / 1000} seconds ago`);
-      core.queueSync({ repository, kind: 'sync' });
+      missingSecret = core.syncDiagnostics(now, repository).forge_secret_missing.some((issue) => issue.use === 'dispatch');
+      if (missingSecret) core.syncWants.request(repository);
+      else core.queueSync({ repository, kind: 'sync' });
       logEvent(core.store, now, 'admin', `owner:${owner}`, { act: 'resync' }, null, null, repository);
     });
-    return json({ ok: true });
+    return json(missingSecret ? { ok: true, dispatched: false, reason: 'forge-secret-missing' } : { ok: true });
   }
 
   return null;

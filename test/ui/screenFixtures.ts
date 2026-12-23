@@ -10,6 +10,7 @@ const MIN = 60_000;
 /** The pages the fixtures stand behind, by screen id. */
 export const PAGES = {
   'repository/board': '/repositories/docs/board',
+  'repository/courses/{course}': '/repositories/docs/courses/course-a',
   'repository/tickets': '/repositories/docs/tickets',
   'repository/tickets/{ticket}': '/repositories/docs/tickets/T-1',
   'repository/runners': '/repositories/docs/runners',
@@ -41,6 +42,23 @@ export function screenRoutes(text: string, url: string, actions: unknown[] = [],
   return {
     '/v1/repositories': repoList([repoRow('docs')], role),
     '/v1/actions': { actions },
+    '/v1/repositories/docs/courses': { courses: [] },
+    '/v1/repositories/docs/courses/course-a': {
+      course: { id: 'course-a', version: 3, file: null }, runners: { declaring: 2, alive: 1 }, intake: 'closed',
+      legs: [{
+        leg: 'leg-b', from: [], to: [], state: { held: 2, ready: 0, running: 1, blocked: [] }, window: null,
+        queue: { depth: 2, max_queue: 1, over: true, intake: 'closed', recovery: {
+          notice: { id: 8, raised_at: now - HOUR, reraised: 0 }, held: 2, stalled: 0,
+          groups: [{ reason: 'non-retryable:blocked', count: 2, oldest: now - HOUR, examples: [
+            { ticket_id: 'docs:HELD', decision: 4, last_leg: 'leg-a', detail: text },
+            { ticket_id: 'docs:T-2', decision: 5, last_leg: 'leg-b', detail: text },
+          ] }],
+        } },
+      }],
+      stations: [], counts: { tickets: 3 }, window: { since: now - HOUR, until: now },
+      stats: { course: null, ends: [], suspensions: [], advice_overridden: { count: 0, tickets: [] } },
+      off_graph: { count: 0, tickets: [] }, server_time: now,
+    },
     '/v1/repositories/docs/board': {
       running_diagnostics: {
         fence_pending: [], unacknowledged_releases: [],

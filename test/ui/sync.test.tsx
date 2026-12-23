@@ -1,7 +1,6 @@
 // sync.test.tsx — B-220: the Sync screen on `repo.sync`, with the real registry's entries.
-// Resync and Accept send with one click and no dialog; Cut over and Confirm adoption are
-// destructive — the confirm dialog, which sends `confirm: true` — and each is drawn only where
-// the read's `allowed` names it, so a read that allows none draws none; no control forces a
+// Resync and Accept send with one click and no dialog and are drawn only where
+// the read's `allowed` names them, so a read that allows none draws none; no control forces a
 // resync, and the page says it is not built. The head's sha links the forge commit through
 // `web_base`; an outstanding observation is marked past ten minutes; the Discrepancies table
 // links each ticket's history, strikes what Baton had, and draws a hostile `git` value as
@@ -13,7 +12,7 @@ import { SCREENS } from '../../src/core/screens';
 import { commitHref, sinceOf, SyncScreen, type SyncView } from '../../src/dashboard/screens/sync/SyncScreen';
 import type { Action } from '../../src/dashboard/lib/types';
 import type { ScreenProps } from '../../src/dashboard/screens/contract';
-import { goTo, mockFetch, refuse, renderWithShell, repoList, repoRow, resetShell, type Route } from './helpers';
+import { goTo, mockFetch, refuse, renderApp, renderWithShell, repoList, repoRow, resetShell, type Route } from './helpers';
 
 const HOSTILE = '<img src=x onerror=alert(1)>';
 const NOW = Date.parse('2026-11-20T12:30:00Z');
@@ -25,6 +24,10 @@ const repos = repoList([row]);
 const props: ScreenProps = { screen: SCREEN, params: { repository: 'docs' }, repository: row, repos, role: 'administrator' };
 const PATH = '/v1/repositories/docs/sync';
 const actions = actionsFor('administrator') as Action[];
+const held = [
+  { sha: HELD, parent_sha: SHA, head_sha: SHA, ticket_count: 240, received_at: NOW - 3_600_000, auto_accept_at: NOW + 82_800_000, accepted_at: null },
+  { sha: 'a'.repeat(40), parent_sha: SHA, head_sha: SHA, ticket_count: 239, received_at: NOW - 7_200_000, auto_accept_at: NOW + 79_200_000, accepted_at: NOW - 60_000 },
+];
 
 const view = (over: Partial<SyncView> = {}): SyncView => ({
   repository: 'docs',
@@ -117,10 +120,6 @@ describe('the Sync screen (B-220)', () => {
   });
 
   it('a held post is accepted with one click; one already accepted has no control', async () => {
-    const held = [
-      { sha: HELD, parent_sha: SHA, head_sha: SHA, ticket_count: 240, received_at: NOW - 3_600_000, auto_accept_at: NOW + 82_800_000, accepted_at: null },
-      { sha: 'a'.repeat(40), parent_sha: SHA, head_sha: SHA, ticket_count: 239, received_at: NOW - 7_200_000, auto_accept_at: NOW + 79_200_000, accepted_at: NOW - 60_000 },
-    ];
     const { calls } = draw(view({ held, allowed: ['repo.resync', 'repo.accept-post'], last_post: { at: NOW - 3_600_000, sha: HELD, accepted: false, code: 'snapshot-rejected' } }), { 'POST /v1/ui/board/accept': { ok: true } });
     const section = (await screen.findByRole('heading', { name: 'Held posts' })).closest('section') as HTMLElement;
     const rows = [...section.querySelectorAll('.needs-row')] as HTMLElement[];
@@ -130,6 +129,22 @@ describe('the Sync screen (B-220)', () => {
     await waitFor(() => expect(posts(calls)).toEqual([['/v1/ui/board/accept', { repository: 'docs', sha: HELD }]]));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByText('refused and held')).toBeDefined();
+  });
+
+  it('S-BTN-463: the Board links to held posts without counting the pending subset', async () => {
+    mockFetch({
+      '/v1/repositories': repos, '/v1/actions': { actions },
+      '/v1/repositories/docs/needs-you': { conditions: [], questions: [], held_posts: 1 },
+      [PATH]: view({ held }),
+    });
+    renderApp('/repositories/docs/board');
+    const notice = await screen.findByRole('link', { name: 'Review held sync posts' });
+    expect(notice.closest('li')?.textContent).toBe('Review held sync posts');
+    fireEvent.click(notice);
+    const posts = within(await screen.findByRole('region', { name: 'Held posts' }));
+    expect(posts.getAllByRole('listitem')).toHaveLength(2);
+    expect(posts.getByText('Held')).toBeDefined();
+    expect(posts.getByText('Accepted')).toBeDefined();
   });
 
   it('offers no force resync and explains why', async () => {

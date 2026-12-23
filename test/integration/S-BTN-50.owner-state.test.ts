@@ -14,6 +14,7 @@ import { makeKey, sshsig, type TestKey } from '../lib/sshKeys';
 import { rewindToLegacyArenaRetry } from '../lib/migrationRewind';
 import { rewindRosterMigration } from '../lib/rosterFixture';
 import { rewindRunnerDistrust } from '../lib/runnerDistrustFixture';
+import { rewindServiceArrivalMigration } from '../lib/serviceArrivalFixture';
 import { seedRetiredMirrorBacklog, seedRetiredMirrorKey, seedRetiredMirrorPolicy } from '../lib/retiredMirrorFixture';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
 import { SECTIONS } from '../../src/core/ownerState';
@@ -84,20 +85,17 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
 
     expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
     expect((await adminPost('/v1/admin/seal')).status).toBe(200);
-    const beforeRoster = schema !== ROSTER_MIGRATION;
-    if (beforeRoster) await withCore((core) => rewindRosterMigration(core.store));
     const backup = await keyCall(admin, '/v1/admin/export');
     expect(backup.status).toBe(200);
-    if (beforeRoster) {
-      expect(backup.json.schema_version).toBe(ALL_ARENAS_QUEUE_MIGRATION);
-      expect(backup.json.sections).not.toHaveProperty('roster_attestations');
-      await withCore((core) => core.migrate());
+    const { digest: _digest, ...payload } = backup.json;
+    // Model each historical export shape without rewinding unrelated later migrations.
+    if (schema < ROSTER_MIGRATION) {
+      delete payload.sections.roster_attestations;
+      for (const repository of payload.sections.repositories) delete repository.roster_source;
     }
+    const source = withDigest({ ...payload, schema_version: schema });
     await wipe();
     await setClock(T0 + 60_000);
-    // The queue-view migration does not change the credential cutover export format.
-    const { digest: _digest, ...payload } = backup.json;
-    const source = schema === RUNNER_CUTOVER_MIGRATION ? withDigest({ ...payload, schema_version: schema }) : backup.json;
     expect((await adminPost('/v1/admin/import', source)).status).toBe(200);
     expect(await notices()).toEqual([{ repository_id: 'docs', outcome: 'open' }]);
     expect((await action('provision', provision)).status).toBe(200);
@@ -126,6 +124,19 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
       .toEqual([{ role: null, trust_domain: null, trust_set_by: null, model_family: null }]);
   });
 
+  it.each([212, 213, 215])('imports an owner export at schema %i without importing any receipt', async (version) => {
+    expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
+    expect((await adminPost('/v1/admin/seal')).status).toBe(200);
+    const { digest: _digest, ...older } = (await keyCall(admin, '/v1/admin/export')).json;
+    expect(older.sections).not.toHaveProperty('runner_receipts');
+    older.schema_version = version;
+    for (const station of older.sections.ticket_stations) delete station.admitted;
+    await wipe();
+    await setClock(T0 + 60_000);
+    expect((await adminPost('/v1/admin/import', withDigest(older))).status).toBe(200);
+    expect(await rows('SELECT claim_id FROM runner_receipts')).toEqual([]);
+  });
+
   it('still imports a pre-cutover export after the roster migration', async () => {
     expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
     expect((await adminPost('/v1/admin/seal')).status).toBe(200);
@@ -143,6 +154,18 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     expect((await adminPost('/v1/admin/import', withDigest(older))).status).toBe(200);
     expect(await rows('SELECT collect_at FROM runner_cutover')).toEqual([{ collect_at: T0 + 60_000 }]);
     expect(await rows("SELECT roster_source FROM repositories WHERE id = 'docs'")).toEqual([{ roster_source: 'repo-writers' }]);
+  });
+
+  it('imports an export from before the service arrival queue migration', async () => {
+    expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
+    expect((await adminPost('/v1/admin/seal')).status).toBe(200);
+    await withCore((c) => rewindServiceArrivalMigration(c.store));
+    const backup = await keyCall(admin, '/v1/admin/export');
+    expect(backup.status).toBe(200);
+    await withCore((c) => c.migrate());
+    await wipe();
+    await setClock(T0 + 60_000);
+    expect((await adminPost('/v1/admin/import', backup.json)).status).toBe(200);
   });
 
   it('moves a historical policy intact without restoring mirror authority', async () => {
@@ -184,6 +207,7 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
     expect((await adminPost('/v1/admin/seal')).status).toBe(200);
     await withCore((c) => rewindToLegacyArenaRetry(c.store, 'docs', legacy));
+    await withCore((c) => rewindServiceArrivalMigration(c.store));
     await withCore((c) => rewindRunnerDistrust(c.store));
     await withCore((c) => rewindRosterMigration(c.store));
 

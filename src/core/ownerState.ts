@@ -1,3 +1,4 @@
+import { DEPENDENCY_NOTICE_BACKFILL } from './dependencyNotices';
 import { verifySshAttestation } from './fido';
 import { isForge } from './forges';
 import { RUNNER_CUTOVER_MIGRATION } from './runnerKeyPolicy';
@@ -13,6 +14,7 @@ import { RUNNER_CUTOVER_MIGRATION } from './runnerKeyPolicy';
 import { BatonError } from './http';
 import { canonicalJson, checkFloorGuarantees, checkFloorName, isRetiredFloorGuarantee, retireRunnerDistrust, PRESETS, projectPolicyKnobs, sha256HexSync, validatePolicyDocument, type Policies } from './policy';
 import { DROP_PROTECTION_MIGRATION } from './deprecated';
+import { SERVICE_ARRIVAL_MIGRATION } from './attestations';
 import { parseSshKey } from './auth';
 import { checkInstanceSettings } from './instanceSettings';
 import { eventHead, logEvent } from './db';
@@ -311,8 +313,12 @@ export class OwnerState {
       });
     }
     sections.attestations = this.sectionRows('attestations', 'id'); // Evidence is exported for audit, never restored.
-    const schema = this.rows<{ n: number }>('SELECT COALESCE(MAX(id), 0) AS n FROM _baton_migrations')[0].n;
-    if (schema >= ROSTER_MIGRATION) sections.roster_attestations = this.sectionRows('roster_attestations', 'repository_id');
+    const schema = this.schemaVersion();
+    // Migration ids are allocated ahead of landing; a larger id does not
+    // imply that every smaller migration has been applied.
+    if (this.rows('SELECT 1 FROM _baton_migrations WHERE id = ?', ROSTER_MIGRATION).length) {
+      sections.roster_attestations = this.sectionRows('roster_attestations', 'repository_id');
+    }
     const out: OwnerStateExport = {
       format: OWNER_STATE_FORMAT,
       schema_version: schema,
@@ -463,6 +469,11 @@ export class OwnerState {
     }
   }
 
+  private schemaVersion(): number {
+    // Arena notices and the live boards from which they are derived aren't exported.
+    return this.rows<{ n: number }>('SELECT COALESCE(MAX(id), 0) AS n FROM _baton_migrations WHERE id <> ?', DEPENDENCY_NOTICE_BACKFILL)[0].n;
+  }
+
   /** Step 4 (§4.8): the import — one transaction, into an empty Baton of the same schema, every
    *  row through the write path's validation; ticket-scoped rows wait in `pending_owner_state`
    *  until their ticket is posted or placed; the event sequence continues from
@@ -473,18 +484,19 @@ export class OwnerState {
     const b = body as OwnerStateExport;
     if (!b || typeof b !== 'object') throw new BatonError('invalid-params', 'the body is not an owner-state export');
     if (b.format !== OWNER_STATE_FORMAT) throw new BatonError('invalid-params', `the export's format is not ${OWNER_STATE_FORMAT}`);
-    const mine = this.rows<{ n: number }>('SELECT COALESCE(MAX(id), 0) AS n FROM _baton_migrations')[0].n;
+    const mine = this.schemaVersion();
     // 0208 removed no exported table; an export from its predecessor — the highest migration
     // applied before it, which need not be 0207 — has its retired grants and floors ignored.
     const before = this.rows<{ n: number | null }>('SELECT MAX(id) AS n FROM _baton_migrations WHERE id < ?', DROP_PROTECTION_MIGRATION)[0].n;
     const legacy = mine >= DROP_PROTECTION_MIGRATION && before != null && b.schema_version === before;
-    // 0211 changes only queue views; 0212 adds a defaulted roster source and audit-only evidence.
-    const queueViewsOrRoster = mine === ALL_ARENAS_QUEUE_MIGRATION || mine === ROSTER_MIGRATION;
-    const beforeCutover = (mine === RUNNER_CUTOVER_MIGRATION || queueViewsOrRoster)
+    // Queue views, active-claim receipts and the transient arrival queue are not exported.
+    // The roster and course admission fields added by later migrations are optional.
+    const compatible = [ALL_ARENAS_QUEUE_MIGRATION, ROSTER_MIGRATION, 213, SERVICE_ARRIVAL_MIGRATION, 217];
+    const beforeCutover = (mine === RUNNER_CUTOVER_MIGRATION || compatible.includes(mine))
       && b.schema_version === DROP_PROTECTION_MIGRATION;
-    const compatible = (queueViewsOrRoster && b.schema_version === RUNNER_CUTOVER_MIGRATION)
-      || (mine === ROSTER_MIGRATION && b.schema_version === ALL_ARENAS_QUEUE_MIGRATION);
-    if (b.schema_version !== mine && !legacy && !beforeCutover && !compatible) {
+    const olderCompatible = compatible.includes(mine) && b.schema_version < mine
+      && (b.schema_version === RUNNER_CUTOVER_MIGRATION || compatible.includes(b.schema_version));
+    if (b.schema_version !== mine && !legacy && !beforeCutover && !olderCompatible) {
       throw new BatonError('invalid-params', `the export's schema_version ${b.schema_version} is not this Baton's ${mine}`);
     }
     const { digest: _d, ...rest } = b;
@@ -606,9 +618,9 @@ export class OwnerState {
             row.ticket_id, ...cols.map((c) => value[c]));
         } else if (row.kind === 'station') {
           // The source observation does not participate in the target's new observation order.
-          this.c.store.exec(`INSERT INTO ticket_stations (ticket_id, station, path, path_len, to_end, next_leg, next_source, handoff_url, snapshot_sha, observation, person_expires_at)
-                             VALUES (?, ?, ?, ?, ?, ?, 'baton', ?, ?, 0, ?)`, row.ticket_id, value.station, value.path, value.path_len,
-            value.to_end, value.next_leg, value.handoff_url, value.snapshot_sha, value.person_expires_at);
+          this.c.store.exec(`INSERT INTO ticket_stations (ticket_id, station, path, path_len, to_end, next_leg, next_source, handoff_url, snapshot_sha, observation, person_expires_at, admitted)
+                             VALUES (?, ?, ?, ?, ?, ?, 'baton', ?, ?, 0, ?, ?)`, row.ticket_id, value.station, value.path, value.path_len,
+            value.to_end, value.next_leg, value.handoff_url, value.snapshot_sha, value.person_expires_at, Number(value.admitted === 1));
           this.c.restoreNext(repository, row.ticket_id, String(value.station), value.next_leg as string | null, at);
         } else if (row.kind === 'need') {
           this.c.store.exec(`INSERT INTO person_needs_met (ticket_id, idx, text)

@@ -24,6 +24,7 @@ export interface TicketRow {
   ready_position?: number | null;
   parent?: string | null;
   expedite?: boolean;
+  inherited?: { expedite?: string; rank?: { rank: number; from: string } };
   implied_station?: string | null;
   position: { station: string; path_len?: number; next_leg: string | null; next_source?: string | null } | null;
   state: string;
@@ -94,6 +95,8 @@ export interface TicketShow extends TicketRow {
 }
 
 export interface Block {
+  binds?: 'gate' | 'advice';
+  why?: string;
   kind: string;
   leg?: string;
   ref: string;
@@ -112,7 +115,8 @@ export interface HistoryRow {
   id: number;
   at: number;
   kind: string;
-  claim_id?: number;
+  actor?: string;
+  claim_id?: number | null;
   runner_id?: number;
   leg?: string;
   reached?: string;

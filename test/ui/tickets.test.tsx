@@ -4,6 +4,7 @@
 // hostile title and hold reason stay text; load-more follows the cursor. The Board's Ready
 // order is the read's, the failed rule is drawn for a ticket nobody can take, Running draws the
 // lease bar, `stalled` and the condition a leg waits on.
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { actionsFor } from '../../src/core/actions';
@@ -61,10 +62,13 @@ function serve(routes: Record<string, Route> = {}) {
 const rowOf = (local: string) => [...document.querySelectorAll('tr.tk-row')].find((tr) => tr.querySelector('th .mono')?.textContent === `docs:${local}`) as HTMLElement;
 const bandOf = (local: string) => rowOf(local).nextElementSibling as HTMLElement;
 
-it.each(['board', 'tickets'])('S-BTN-260: %s distinguishes a full runner queue from a failed gate', async (page) => {
+it.each(['board', 'tickets'])('S-BTN-260 / S-BTN-462: %s distinguishes capacity waits, claim gates, paused intake and unknown reasons', async (page) => {
   const ready = [
     row('FULL', 'ready', { eligible_runners: [], failed_rule: 'max-claims' }),
+    row('SEATS', 'ready', { eligible_runners: [], failed_rule: 'capacity-full' }),
     row('GATE', 'ready', { eligible_runners: [], failed_rule: 'missing-capability' }),
+    row('INTAKE', 'ready', { eligible_runners: [], failed_rule: 'intake' }),
+    row('UNKNOWN', 'ready', { eligible_runners: [], failed_rule: HOSTILE }),
   ];
   const isBoard = page === 'board';
   serve({
@@ -79,11 +83,23 @@ it.each(['board', 'tickets'])('S-BTN-260: %s distinguishes a full runner queue f
 
   expect(labelOf('FULL').textContent).toBe('Waiting for a free slot');
   expect(messageOf('FULL').classList.contains(isBoard ? 'tone-mut' : 'tk-band-mut')).toBe(true);
-  expect(labelOf('GATE').textContent).toBe('Nobody can take it — Runners lack a required capability (missing-capability)');
-  expect(within(labelOf('GATE') as HTMLElement).getByRole('link', { name: 'Nobody can take it' }).getAttribute('href'))
-    .toBe('/repositories/docs/queue-health');
-  expect(labelOf('GATE').querySelector('.mono')?.textContent).toBe('missing-capability');
+  expect(labelOf('SEATS').textContent).toBe('All seats for a required capability are occupied');
+  expect(messageOf('SEATS').classList.contains(isBoard ? 'tone-mut' : 'tk-band-mut')).toBe(true);
+  const gate = within(labelOf('GATE') as HTMLElement).getByRole('link', { name: 'Claim gate: Runners lack a required capability' });
+  expect(gate.getAttribute('href')).toBe('/repositories/docs/queue-health?ticket=docs%3AGATE&leg=leg-a');
+  expect(gate.title).toBe('missing-capability');
   expect(messageOf('GATE').classList.contains(isBoard ? 'tone-warn' : 'tk-band-warn')).toBe(true);
+  expect(labelOf('INTAKE').textContent).toBe(isBoard ? 'See shared offer pause · Queue health' : 'Automatic offers paused · Review recovery plan');
+  expect(labelOf('UNKNOWN').textContent).toBe('No eligible offer; reason unavailable');
+  expect(labelOf('UNKNOWN').querySelector('a')?.title).toBe(HOSTILE);
+});
+
+it.each(['board', 'tickets'])('S-BTN-465: %s shows one id and preserves a distinct id in its accessible label', async (page) => {
+  const ready = `${LIST}${page === 'board' ? '?state=ready' : ''}`;
+  serve({ [ready]: { tickets: [{ ...ROWS[0], title: 'READY — Follow R-20' }], counts: COUNTS, matched: 1 } });
+  renderApp(`/repositories/docs/${page}`);
+  const link = await screen.findByRole('link', { name: 'docs:READY Follow R-20' });
+  expect(link.getAttribute('href')).toBe('/repositories/docs/tickets/READY');
 });
 
 it.each(['board', 'tickets'])('S-BTN-22: %s shows a selected runner’s offers and falls back after it expires', async (page) => {
@@ -113,6 +129,11 @@ it.each(['board', 'tickets'])('S-BTN-22: %s shows a selected runner’s offers a
 });
 
 describe('the Tickets table (B-209 item 2)', () => {
+  it('S-BTN-463: the Closed today tab uses the windowed total when following the Board link', async () => {
+    serve({ [`${LIST}?state=closed-today`]: { tickets: [], counts: { ...COUNTS, closed: 49 }, matched: 3 } });
+    renderApp('/repositories/docs/tickets?state=closed-today');
+    await waitFor(() => expect(screen.getByRole('tab', { name: /^Closed today/ }).textContent).toBe('Closed today3'));
+  });
   it('sums a tab’s count from the read’s counts, and draws none where the read has none', () => {
     const blocked = TICKET_TABS.find((t) => t.id === 'blocked')!;
     expect(tabCount(COUNTS, blocked.states)).toBe(10);
@@ -134,7 +155,7 @@ describe('the Tickets table (B-209 item 2)', () => {
     }
     expect(rowOf('READY').querySelector('a')!.getAttribute('href')).toBe('/repositories/docs/tickets/READY');
     expect(rowOf('READY').classList.contains('tk-has-band')).toBe(false);
-    expect(bandOf('STUCK').textContent).toContain('Nobody can take it');
+    expect(bandOf('STUCK').textContent).toContain('Claim gate: Runners lack a required capability');
     expect(bandOf('UNCONF').textContent).toMatch(/^host-two reported it done 1 h ago; no snapshot has confirmed it yet$/);
     expect(bandOf('RUN').textContent).toMatch(/^Stalled — no activity since 3 h ago · Waits on condition 31$/);
     expect(within(bandOf('RUN')).getByRole('link', { name: 'condition 31' }).getAttribute('href')).toBe('/repositories/docs/conditions/31');
@@ -163,7 +184,7 @@ describe('the Tickets table (B-209 item 2)', () => {
     renderApp('/repositories/docs/tickets');
     await screen.findByRole('table', { name: 'Tickets' });
     expect(document.querySelector('img')).toBeNull();
-    expect(rowOf('HELD').querySelector('.tk-title')!.textContent).toBe(` ${HOSTILE}`);
+    expect(rowOf('HELD').querySelector('.tk-title')!.textContent).toBe(HOSTILE);
     expect(bandOf('HELD').textContent).toBe(`Held by owner:abc: ${HOSTILE} · 2 h ago`);
   });
 
@@ -197,7 +218,7 @@ describe('the Tickets table (B-209 item 2)', () => {
     renderApp('/repositories/docs/tickets');
     const tabs = within(await screen.findByRole('tablist', { name: 'Ticket states' }));
     await screen.findByRole('table', { name: 'Tickets' });
-    expect(tabs.getAllByRole('tab').map((t) => t.textContent)).toEqual(['All19', 'Ready5', 'Running2', 'Blocked10', 'Unconfirmed1', 'Closed today1']);
+    expect(tabs.getAllByRole('tab').map((t) => t.textContent)).toEqual(['All19', 'Ready5', 'Running2', 'Blocked10', 'Unconfirmed1', 'Closed today']);
     expect(tabs.getByRole('tab', { name: /^All/ }).getAttribute('aria-selected')).toBe('true');
 
     fireEvent.click(tabs.getByRole('tab', { name: /^Blocked/ }));
@@ -254,6 +275,54 @@ describe('the Board (B-209 item 1)', () => {
     ...routes,
   });
 
+  it('S-BTN-461: opts only Ready warnings into wrapping without shrinking the glyph', async () => {
+    const tickets = [
+      row('PAUSED', 'ready', { eligible_runners: [], failed_rule: 'intake' }),
+      row('UNKNOWN', 'ready', { eligible_runners: [], failed_rule: HOSTILE }),
+      row('FULL', 'ready', { eligible_runners: [], failed_rule: 'max-claims' }),
+    ];
+    serveBoard({ [`${LIST}?state=ready`]: { tickets, counts: COUNTS, matched: tickets.length } });
+    renderApp('/repositories/docs/board');
+    const table = await screen.findByRole('table', { name: 'Ready tickets' });
+    // jsdom can check the styling contract, but not the rendered card geometry.
+    const style = document.createElement('style');
+    style.textContent = readFileSync('src/dashboard/dist/app.css', 'utf8');
+    document.head.append(style);
+    try {
+      expect(within(table).getAllByRole('columnheader').map((th) => th.textContent)).toEqual(['Ticket', 'Rank', 'Requires', 'Who can take it']);
+      for (const [id, reason] of [['PAUSED', 'See shared offer pause'], ['UNKNOWN', 'No eligible offer; reason unavailable']]) {
+        const mark = rowOf(id).querySelector('.status')!;
+        const glyph = mark.querySelector('.status-glyph')!;
+        expect(getComputedStyle(mark).whiteSpace).toBe('normal');
+        expect(getComputedStyle(mark).overflowWrap).toBe('anywhere');
+        expect(getComputedStyle(glyph).flexShrink).toBe('0');
+        expect(glyph.textContent).toBe('▲');
+        expect(within(mark as HTMLElement).getByRole('link', { name: reason }).getAttribute('href')).toContain(id === 'PAUSED' ? '#offer-issues' : '/repositories/docs/queue-health');
+        if (id === 'PAUSED') expect(within(mark as HTMLElement).getByRole('link', { name: 'Queue health' }).getAttribute('href')).toContain('ticket=docs%3APAUSED&leg=leg-a');
+        expect(mark.textContent).toContain(reason);
+        expect(mark.querySelector('img')).toBeNull();
+      }
+      expect(getComputedStyle(rowOf('FULL').querySelector('.status')!).whiteSpace).toBe('nowrap');
+    } finally {
+      style.remove();
+    }
+  });
+
+  it('S-BTN-289: the Board and intake refusal lead to the affected course', async () => {
+    serveBoard({
+      '/v1/repositories/docs/courses': { courses: [{ id: 'course-a', intake: 'closed',
+        queues: [{ leg: 'test', depth: 28, max_queue: 15 }] }] },
+      [`${LIST}?state=ready`]: { tickets: [{ ...ready[1], course: 'course-a', failed_rule: 'intake' }], counts: COUNTS, matched: 1 },
+    });
+    renderApp('/repositories/docs/board');
+    const table = await screen.findByRole('table', { name: 'Ready tickets' });
+    expect(table.textContent).toContain('See shared offer pause');
+    expect(table.textContent).not.toContain('Nobody can take it');
+    expect(await screen.findByText(/13 over/)).toBeDefined();
+    expect(screen.getAllByRole('link', { name: /Review recovery plan/ }).map(a => a.getAttribute('href')))
+      .toEqual(['/repositories/docs/courses/course-a']);
+  });
+
   it('Ready keeps the read’s order, names the eligible runners, and draws the failed rule', async () => {
     serveBoard({ [`${LIST}?state=ready`]: { tickets: [{ ...ready[0], protocol_refusals: [
       { runner_id: 8, hostname: 'host-old', session_name: 'host-old', missing_protocol: ['std:owner-question@1'] },
@@ -267,10 +336,10 @@ describe('the Board (B-209 item 1)', () => {
     expect(first.querySelector('[data-label="Who can take it"]')!.textContent).toContain('CLI does not declare support for std:owner-question@1');
     expect(first.querySelector('[data-label="Requires"]')!.textContent).toBe('cap-a');
     const stuck = table.querySelectorAll('tbody tr')[1] as HTMLElement;
-    expect(stuck.querySelector('[data-label="Who can take it"]')!.textContent).toContain('Nobody can take it');
+    expect(stuck.querySelector('[data-label="Who can take it"]')!.textContent).toContain('Claim gate: Runners lack a required capability');
     // No control on the Board.
     expect(document.querySelector('.controls')).toBeNull();
-    expect(screen.getByText(/names a grant’s capabilities to the granted runner’s own key/)).toBeDefined();
+    expect(screen.queryByText(/names a grant’s capabilities to the granted runner’s own key/)).toBeNull();
   });
 
   it('S-BTN-382 shows recovered runs, their hosts and durations, and per-file counts', async () => {
@@ -319,7 +388,7 @@ describe('the Board (B-209 item 1)', () => {
     expect(within(withoutLink).queryByRole('link', { name: /Open leg page/ })).toBeNull();
   });
 
-  it('follows each list to its end by cursor, draws granted capabilities as chips, and says when nothing runs', async () => {
+  it('leaves ready pagination to Tickets, draws granted capabilities as chips, and says when nothing runs', async () => {
     const { calls } = serveBoard({
       '/v1/repositories/docs/board': board({ granted_capabilities: ['cap-a', HOSTILE] }),
       [`${LIST}?state=ready`]: { tickets: [ready[0]], counts: COUNTS, matched: 2, next_cursor: 'r.1' },
@@ -327,10 +396,12 @@ describe('the Board (B-209 item 1)', () => {
       [`${LIST}?state=running`]: { tickets: [], counts: COUNTS, matched: 0 },
     });
     renderApp('/repositories/docs/board');
-    await waitFor(() => expect(screen.getByRole('table', { name: 'Ready tickets' }).querySelectorAll('tbody tr').length).toBe(2));
-    expect(calls.some((c) => c.path === `${LIST}?state=ready&cursor=r.1`)).toBe(true);
+    const table = await screen.findByRole('table', { name: 'Ready tickets' });
+    expect(table.querySelectorAll('tbody tr')).toHaveLength(1);
+    expect(calls.some((c) => c.path === `${LIST}?state=ready&cursor=r.1`)).toBe(false);
+    expect(screen.getByRole('link', { name: 'Open full ready queue' }).getAttribute('href')).toBe('/repositories/docs/tickets?state=ready');
     expect(screen.getByText('No ticket is claimed.')).toBeDefined();
-    const chips = [...document.querySelectorAll('.section:last-of-type .chip')].map((c) => c.textContent);
+    const chips = [...screen.getByRole('region', { name: 'Granted capabilities', hidden: true }).querySelectorAll('.chip')].map((c) => c.textContent);
     expect(chips).toEqual(['cap-a', HOSTILE]);
     expect(document.querySelector('img')).toBeNull();
   });
@@ -364,7 +435,7 @@ it.each(['board', 'tickets'])('S-BTN-22: %s restarts pagination when the selecte
   fireEvent.change(screen.getByRole('combobox', { name: 'Order for' }), { target: { value: '4' } });
   await screen.findByText(/full offer order/);
   if (!board) fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
-  if (board) await waitFor(() => expect(rowOf('T-1')).toBeDefined());
+  if (board) expect(screen.getByRole('link', { name: 'Open full ready queue' }).getAttribute('href')).toBe('/repositories/docs/tickets?state=ready&offer_runner=4');
   else await screen.findByText('Showing 101 of 101');
 
   expired = true;
@@ -375,16 +446,15 @@ it.each(['board', 'tickets'])('S-BTN-22: %s restarts pagination when the selecte
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
     await screen.findByText('Showing 101 of 101');
   }
-  await waitFor(() => expect(rowOf('T-101')).toBeDefined());
-  expect(calls.some((c) => c.path === `${selected}&cursor=queue`)).toBe(true);
+  if (board) expect(rowOf('T-1')).toBeDefined();
+  else await waitFor(() => expect(rowOf('T-101')).toBeDefined());
+  expect(calls.some((c) => c.path === `${selected}&cursor=queue`)).toBe(!board);
 });
 
 it.each([
-  ['board', 100], ['tickets', 100], ['board', 200], ['tickets', 200],
-] as const)('S-BTN-22: %s follows a live runner reorder at boundary %i', async (page, boundary) => {
-  const board = page === 'board';
-  const base = `${LIST}${board ? '?state=ready' : ''}`;
-  const selected = `${base}${board ? '&' : '?'}offer_runner=4`;
+  100, 200,
+] as const)('S-BTN-22: Tickets follows a live runner reorder at boundary %i', async (boundary) => {
+  const selected = `${LIST}?offer_runner=4`;
   const total = boundary + 1;
   const queue = Array.from({ length: total }, (_, i) => row(`T-${i + 1}`, 'ready'));
   const reordered = [...queue.slice(0, boundary - 1), queue[boundary], queue[boundary - 1]];
@@ -406,25 +476,21 @@ it.each([
       `${selected}&cursor=docs%3AT-${n}`, () => answer(`docs:T-${n}`),
     ])),
   });
-  const { store } = renderApp(`/repositories/docs/${page}`);
+  const { store } = renderApp('/repositories/docs/tickets');
   await screen.findByRole('option', { name: 'host-four · sess-four' });
   fireEvent.change(screen.getByRole('combobox', { name: 'Order for' }), { target: { value: '4' } });
   await screen.findByText(/full offer order/);
-  if (!board) {
-    for (let shown = 100; shown <= boundary; shown += 100) {
-      await screen.findByText(`Showing ${shown} of ${total}`);
-      fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
-    }
+  for (let shown = 100; shown <= boundary; shown += 100) {
+    await screen.findByText(`Showing ${shown} of ${total}`);
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
   }
   await waitFor(() => expect(rowOf(`T-${total}`).textContent).toContain(`offer #${total}`));
 
   swapped = true;
   await act(() => store.refresh());
-  if (!board) {
-    await screen.findByText(`Showing ${boundary} of ${total}`);
-    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
-    await screen.findByText(`Showing ${total} of ${total}`);
-  }
+  await screen.findByText(`Showing ${boundary} of ${total}`);
+  fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+  await screen.findByText(`Showing ${total} of ${total}`);
   await waitFor(() => expect(rowOf(`T-${boundary}`).textContent).toContain(`offer #${total}`));
   expect(rowOf(`T-${total}`).textContent).toContain(`offer #${boundary}`);
   expect(document.querySelectorAll('tr.tk-row')).toHaveLength(total);

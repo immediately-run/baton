@@ -4288,3 +4288,136 @@ session's commands since 00:00 with this log and with GitHub.
   - `depend` accepts a `depends_at` entry naming the target, and the B-442 test posts what the sync posts.
   - When a sync brings a declaration naming an open dependency condition's target, Baton closes the condition as answered by that declaration, with the commit that brought it. The owner then merges the ticket change once and is not asked a second time.
   - Needs you separates an entry that needs a choice from one that will close by itself: a dependency question whose ticket already declares the target reads "waiting on B-n", with no options. B-544 (one entry, one answer verb) is the nearest ticket and is itself one of the eight.
+
+## 2026-12-21 11:39–11:42 UTC — Dashboard filing and priority for the existing fleet
+
+- **Host:** metallic.
+- **Tickets:** B-654, B-655, B-656, B-657, B-658, B-659, B-660, B-661.
+- **Why:** The owner asked the existing fleet to prioritize the dashboard changes. The filing needed to reach the board, and moving `main` during the draft test runs for B-610 and B-471 would have invalidated their work.
+- **Resolution:** With supervisor coordination confirmed, waited for both draft tests to finish and checked that no merge was in flight. Landed [#980](https://github.com/immediately-run/baton/pull/980) (`d8f0aeca3`, merge `3dbc13873`) at 11:39:41. After [sync](https://github.com/immediately-run/baton/actions/runs/50792498820) posted it, set and read back the eight expedite overrides. Seven reported `max-claims`; B-660 waited for B-579. No running claim was interrupted.
+- **Autonomous handling:** No ticket yet for an owner-requested batch priority change at filing with a safe landing window and per-ticket confirmation. The earlier [priority intervention](https://github.com/immediately-run/baton/pull/894) also needed individual overrides.
+
+## 2026-12-21 11:45–13:00 UTC — Course cards wait on a parent and child that block each other
+
+- **Host:** metallic.
+- **Tickets:** B-660, B-579, B-577, B-576, B-574, B-590.
+- **Why:** Following B-660's prerequisites back from B-579 showed B-574 blocked by its child B-590 despite [#830](https://github.com/immediately-run/baton/pull/830) merging at `5ba05246f`. B-590 requires B-574 to finish before it starts.
+- **Resolution:** Reproduced the two directions with `ticketsMarkdown`. With clearance for [#981](https://github.com/immediately-run/baton/pull/981) (`81d096288`), waited for B-610 and B-654 to finish draft tests and checked for merge legs. Landed at 13:00:10 UTC (`d635c483a`). [Sync](https://github.com/immediately-run/baton/actions/runs/50806084902) succeeded. B-574 was ready for `reconcile`; B-590 still waited for it. B-660 still needs the intervening course work. No course position or status was edited.
+- **Autonomous handling:** B-41 covers the migration away from implicit child blocks. No ticket yet for detecting mixed circular waits across every source of gates. [Review #985](https://github.com/immediately-run/baton/pull/985) reproduces the failure and describes the checks.
+
+## 2026-12-21 22:06 UTC — Course graph ticket merged during B-639's merge checks
+
+- **Host:** bering.
+- **Tickets:** B-577, B-639.
+- **Why:** The owner requested an immediate merge of the station saturation requirements after the ticket change was queued for the next batch.
+- **Resolution:** CI passed. The landing guard identified B-639's `merge` run `r_01MAD9HGX9K2MGQG6X8KZ12HNR` for [#972](https://github.com/immediately-run/baton/pull/972). After flagging the risk, merged [#1004](https://github.com/immediately-run/baton/pull/1004) (`e2cd2506a`, merge `99029517a`) at 22:06:28 UTC. Moving `main` may require that run to repeat its checks. No runner was stopped or retried by hand.
+- **Autonomous handling:** No ticket yet for coordinating immediate ticket edits with an active merge. A shared landing queue could show the affected run and offer the first safe slot.
+
+## 2026-12-22 11:08–11:16 UTC — HQ had connected runners but none serving its course
+
+- **Host:** bering.
+- **Tickets:** hq R3-565, R3-580, R3-1117, R3-1153, R3-1166, R3-1317, R3-1399, R3-1410, R3-1412 and R3-1415; also the seven other released migration holds.
+- **Why:** The HQ grant for bering admitted zero capabilities. No live session declared HQ's `create-pr`, and all 56 ready tickets had `stale-skills` refusals. The runner at `c19e3bcb` rejects the old `skill` and `step_kinds` fields at startup.
+- **Resolution:** At the owner's request, added `create-pr` and `llm-call` to bering's HQ grant. [HQ #19](https://github.com/immediately-run/hq/pull/19) removed the retired fields and six fulfilled npm requirements. The [sync](https://github.com/immediately-run/hq/actions/runs/51042925541) accepted `5bdb72140`. Runner 125 registered HQ `create-pr` v1 at 11:15 UTC in a separate checkout with one slot. All four sandboxes were occupied, so lowered runner 121's live limit from four to three for that session. Existing claims continued. Fourteen of the seventeen tickets were ready. R3-565, R3-1117 and R3-1153 still need a browser environment with access to the product. The E2B template and network policy do not provide one.
+- **Verification:** At 11:16:29 UTC runner 125 took claim 2831, `hq:R3-1294` at `implement`, and its E2B sandbox started. `~/factory/bin/start-runner-hq.sh` uses the existing CLI and executor pins. The `baton-hq` user service is transient; runner 121's lower limit also ends with its session.
+- **Autonomous handling:** [B-614](../tickets/B-614.mdx) tracks the newer standard course for HQ. No ticket yet for a preflight that checks one live session against the arena's course, effective capabilities and sandbox capacity together before a ticket import.
+
+## 2026-12-22 14:12 UTC — First switch to supervised Baton runners
+
+- **Hosts:** bering and vltava2. **Tickets:** B-653; B-471, B-624, B-576 and B-630 held the existing slots.
+- **Why:** The owner requested live replacement on both hosts. [#1013](https://github.com/immediately-run/baton/pull/1013) had merged at `baf54e9fd`. The old processes had no independent executor to keep their calls alive. The scoped keys in [Fieldhouse #158](https://github.com/immediately-run/fieldhouse/pull/158) also expire at the initial fence.
+- **Resolution:** Sent one graceful drain to each legacy Baton process. Prepared [#1020](https://github.com/immediately-run/baton/pull/1020) (`9aebbe90b`) to accept later host approvals and request the owner's 11,400-second lease. The packaged drill covered replacement, rollback, a revoked grant and four occupied slots.
+- **Autonomous handling:** No ticket yet for checking the lease against scoped key expiry and the longest course leg before installation. Future compatible controller changes use B-653; a new supervisor still needs a drain.
+
+## 2026-12-22 14:30–15:14 UTC — Verified the service accounts and started both supervisors
+
+- **Hosts:** bering and vltava2. **Tickets:** B-653, B-630.
+- **Why:** vltava2's existing user service manager lacked the runner account's key-service group. Its executor probe reported only withheld-credential checks. A login-shell probe on the same host also reported both inference capabilities.
+- **Resolution:** Ran the vltava2 system unit as the existing unprivileged user with its key-service group. Both service probes then reported implementation, review and withheld-credential checks. Both old writers exited cleanly with empty claim sets. B-630 had returned blocked in its merge leg. Backed up the drained sessions separately. Started [#1020](https://github.com/immediately-run/baton/pull/1020) at `9aebbe90b` with [Fieldhouse #158](https://github.com/immediately-run/fieldhouse/pull/158) at `2397afe` and course `baf54e9fd`. Baton confirmed the new 11,400-second leases on runners 131 and 132. Their capacities are four and one respectively.
+- **Autonomous handling:** No ticket yet for comparing the capabilities available to the actual service process with those expected at installation.
+
+## 2026-12-22 15:27 UTC — Clear a landing window for the scheduler
+
+- **Hosts:** bering and vltava2. **Tickets:** B-624, B-471, B-576, B-425.
+- **Why:** [#1014](https://github.com/immediately-run/baton/pull/1014) passed [CI](https://github.com/immediately-run/baton/actions/runs/51073840518) after integrating [#1013](https://github.com/immediately-run/baton/pull/1013). By the time B-624 left its merge leg, B-471 and B-576 were both merging. Moving the default branch could invalidate their checks.
+- **Resolution:** Temporarily set local concurrency to zero on just the two Baton controllers. Both declared zero. Existing calls kept running. [B-471](https://github.com/immediately-run/baton/pull/952) landed at `2bbfe5a82`. B-576 left the merge leg with its PR still open. Restored and verified concurrency four and one at 16:50 UTC when another CI run became necessary.
+- **Autonomous handling:** No ticket yet for coordinating a hand landing with active merge legs across the fleet.
+
+## 2026-12-22 16:07–16:52 UTC — Integrate service arrivals and preserve the alarm budget
+
+- **Host:** bering. **Tickets:** B-471, B-236, B-576; scheduler [#1014](https://github.com/immediately-run/baton/pull/1014).
+- **Why:** [#952](https://github.com/immediately-run/baton/pull/952) also used S-BTN-456 and added migration 0215. The coordinator returned 458, already on [#992](https://github.com/immediately-run/baton/pull/992), then 459. [CI](https://github.com/immediately-run/baton/actions/runs/51104824420) on the combined tree measured 106 idle alarm reads against the 105-read limit.
+- **Resolution:** Integrated both migrations and owner import paths, moved the scheduler scenario to 459 (`d524e36d5`), and avoided the arrival ordering query on an empty queue (`011f74380`). The alarm ceiling stayed at 105. The alarm, service and position tests passed locally.
+- **Autonomous handling:** No ticket yet for detecting conflicting scenario allocations across open branches and testing the combined alarm budget before landing.
+
+## 2026-12-22 17:26 UTC — Replaced both controllers during four live calls
+
+- **Follow-up, 2026-12-23:** All four calls reattached. Each failed at its next `close` or `handoff`. The activation checks below ended too early to catch this. See the 08:05 recovery and 08:14 rollout entries below.
+- **Hosts:** vltava2 and bering. **Tickets:** B-653, B-478, B-425, B-635, B-576.
+- **Why:** The installed controllers needed the claim-only execution path in [#1014](https://github.com/immediately-run/baton/pull/1014). Its [CI](https://github.com/immediately-run/baton/actions/runs/51115018632) and the three packaged replacement drills on the combined build passed.
+- **Resolution:** Verified and approved [#1020](https://github.com/immediately-run/baton/pull/1020) at `1154dda7b` on each host. Replaced vltava2 first (`activated 1`), then bering (`activated 3`). Runner 132 retained claim 2949 and its fix deadline. Runner 131 retained claims 2935, 2937 and 2948. All four run IDs matched their confirmed receipts across the handoff. Both controllers reached generation 2 and resumed heartbeats with the same supervisors, course pin, test bounds, capacities and 11,400-second leases. Neither had a pending end. Bering's executor deferred new placement while its hugepage pool lacked room for another sandbox.
+- **Autonomous handling:** B-653 ([#1013](https://github.com/immediately-run/baton/pull/1013)) handles the live transfer. No ticket yet for automating the per-host verification and rollout of approved builds.
+
+## 2026-12-23 08:05–08:11 UTC — Recover the calls parked after controller replacement
+
+- **Hosts:** bering and vltava2. **Tickets:** B-653, B-425, B-635, B-576, B-478.
+- **Why:** The [#1020](https://github.com/immediately-run/baton/pull/1020) replacement above reattached four calls. Each sandbox contained `9aebbe90b`'s `legProcess.mjs`. The new controller tried `1154dda7b`'s path. Node reported `MODULE_NOT_FOUND` before the hooks ran. The landing watcher checked only the leg name, so it mistook two parked claims for running merges. Runner 132 later stopped holding claim 2949 and took more work. Runner 131 renewed the other three overnight.
+- **Resolution:** At 08:08 UTC paused new claims on bering. Verified each run ID, the missing executor handles, empty cleanup list, absent pending ends, hook errors and still-open PRs. At 08:09 used the holder's authenticated end API. No hook was replayed and no local state was rewritten by hand. The next local heartbeat at 08:10 and Baton's board both showed no remaining claims.
+
+| Claim | First failed hook on Dec 22 (UTC) | Outcome |
+| --- | --- | --- |
+| 2948, [B-576](https://github.com/immediately-run/baton/pull/992) | 17:34, `close` after tests | Released as a transient environment failure; awaiting sync for another test run. |
+| 2937, [B-635](https://github.com/immediately-run/baton/pull/966) | 17:48, `handoff` after merge | Preserved `error.blocked` condition 2255. Baton held the ticket at `reviewed`. |
+| 2949, [B-478](https://github.com/immediately-run/baton/pull/955) | 17:54, `close` after fix | Vltava2 had already moved on to subsequent attempts. No manual end sent. |
+| 2935, [B-425](https://github.com/immediately-run/baton/pull/927) | 17:56, `handoff` after merge | Preserved `error.blocked` condition 2256. Baton held the ticket at `reviewed`. |
+
+- **Autonomous handling:** No ticket yet for alerting when a healthy heartbeat repeatedly renews a parked claim without a recoverable result.
+
+## 2026-12-23 08:06 UTC — Preserve dependency notices in the scheduler integration
+
+- **Host:** bering. **Tickets:** B-639; scheduler [#1014](https://github.com/immediately-run/baton/pull/1014).
+- **Why:** [#972](https://github.com/immediately-run/baton/pull/972) changed condition diagnostics and the schema version of owner exports while the landing watcher was waiting.
+- **Resolution:** Integrated `e07e62b89` at `0312e1aed`, retaining dependency and deadlock diagnostics, the notice backfill exclusion and the explicit roster migration check. Typecheck and 115 integration checks passed, with one skipped.
+- **Autonomous handling:** No ticket yet for checking whether the base has changed while a manual landing is waiting.
+
+## 2026-12-23 08:13–08:16 UTC — Confirm cleanup of an expired sandbox before restarting vltava2
+
+- **Host:** vltava2. **Tickets:** B-478, B-651, B-652, B-653.
+- **Why:** A later B-478 fix (claim 3083) reached its three-hour limit at 02:45 UTC. The executor refused the handoff and stop. Baton had no active claim for runner 132, but the supervisor still had an expired session and the journal retained its cleanup record. The upgrade correctly refused to transfer that session. This was separate from the missing wrapper on 2949.
+- **Resolution:** Paused admission and verified zero claims, in-flight requests and pending ends. Matched the one saved session to the sandbox recorded at launch. The provider listed no matching sandbox and returned `SandboxNotFoundError` on direct lookup. At 08:16 the idle runner drained; its supervisor exited with `sandbox stop unconfirmed`. Backed up the stopped installation privately, repeated both provider checks, then used Baton's installation writer under its exclusive lock to remove only 3083's event cursor and confirmed cleanup record. Restarted the service with the same database and runner identity. Verified an empty cleanup list. B-478 remained held for exhausted attempts.
+- **Autonomous handling:** No ticket yet for reconciling expired cleanup records with authoritative provider absence. Preserve the obligation when the provider is unreachable or the identity is uncertain.
+
+## 2026-12-23 08:14–08:16 UTC — Install the sandbox wrapper fix on both runners
+
+- **Hosts:** bering and vltava2. **Tickets:** B-653, B-651. **PR:** [#1020](https://github.com/immediately-run/baton/pull/1020).
+- **Why:** The 08:05 investigation found that the original replacement drill put both CLIs beside the same wrapper. It could not detect the failure across separate production release directories.
+- **Resolution:** [Commit `00b6e40e6`](https://github.com/immediately-run/baton/commit/00b6e40e6c915171ecdd8bfdecf907190130726f) preserves the allocating session's wrapper through replacement and rollback. The revised drill uses distinct directories and rejects any wrapper missing from the simulated sandbox. All three packaged drills passed, including settlement of all five claims in the replacement test. Verified the release and pinned executor on each host. Bering activated generation 3 at 08:14 without restarting its supervisor. After the cleanup above, vltava2 activated generation 4 at 08:16. Both returned `activated 0`: the corrected production upgrades were idle. Verified heartbeats, runner IDs 131 and 132, declared concurrency four and one, and 11,400-second leases. The host helpers now refuse rollback to either older build with active claims. A corrected live production handoff remains unverified.
+- **Autonomous handling:** [#1020](https://github.com/immediately-run/baton/pull/1020) covers wrapper retention. No ticket yet for following a production handoff through its last hook and confirmed claim end.
+
+## 2026-12-23 08:36 UTC — Land the scheduler after clearing the parked claims
+
+- **Host:** bering. **Tickets:** B-576, B-577; scheduler [#1014](https://github.com/immediately-run/baton/pull/1014).
+- **Why:** The owner requested a manual merge once ready. [CI](https://github.com/immediately-run/baton/actions/runs/51282811806) passed on `0312e1aed` after the B-639 integration. The board and both controllers showed just one active call, vltava2 testing non-draft [#992](https://github.com/immediately-run/baton/pull/992).
+- **Resolution:** Merged the checked head at [`74619883f`](https://github.com/immediately-run/baton/commit/74619883f65beeee35375007ecf1937107e5847a) and verified the merged tree matches the tested tree. Retargeted the [B-577 graph draft](https://github.com/immediately-run/baton/pull/1015) to `main`. B-576 remains its prerequisite.
+- **Autonomous handling:** No ticket yet for checking live operations and PR draft status before a manual merge.
+
+## 2026-12-23 14:42 UTC — Combine the two intervention log updates
+
+- **Host:** bering. **Tickets:** B-577, B-639, B-653.
+- **Why:** The owner asked to merge this session's ready work. [#1005](https://github.com/immediately-run/baton/pull/1005) and [#1020](https://github.com/immediately-run/baton/pull/1020) both appended to the same end of this file. Landing either alone would conflict with the other.
+- **Resolution:** Merged the log branch `44aa784d0` into the runner branch `f915bdbe6`, retaining both histories and ordering the entries by date. This lets one merge to `main` carry both PRs. The [scheduler deployment](https://github.com/immediately-run/baton/actions/runs/51288336926) completed at 09:18 UTC.
+- **Autonomous handling:** No ticket yet for combining concurrent additions to this log before a landing.
+
+## 2026-12-23 14:41–14:48 UTC — Reconcile course map changes with intake recovery
+
+- **Host:** bering. **Tickets:** B-576, B-577.
+- **Why:** The owner requested both [#992](https://github.com/immediately-run/baton/pull/992) and [#1015](https://github.com/immediately-run/baton/pull/1015) once ready. B-576 was held after two checks failed on `7aec50323`. The new recovery panel also conflicted with the ranked map in five files.
+- **Resolution:** Confirmed the concurrent update `5c4a1b189` included `af1e95f00`, which fixed both failures. The two suites and three layout and UI suites passed locally (57 tests). Combined the concurrent graph update `1c3c36656` with `a6198d138` at `5d6b3d89d`. Preserved the recovery controls, held counts, blocked-leg priority and deadlock links. Integrated the layout and [#1020](https://github.com/immediately-run/baton/pull/1020) heads for testing, keeping both additions to the lessons page. No runner claim or ticket hold was changed.
+- **Autonomous handling:** No ticket yet for recognizing a fix on the default branch after an unrelated test failure leaves a ticket held.
+
+## 2026-12-23 15:14 UTC — Land the ranked course layout
+
+- **Host:** bering. **Tickets:** B-576, B-577.
+- **Why:** The owner authorized landing [#992](https://github.com/immediately-run/baton/pull/992) before the graph. The prior default-branch failures were fixed and [CI](https://github.com/immediately-run/baton/actions/runs/51359061577) passed on `5c4a1b189`.
+- **Resolution:** Checked the board and both runners; no calls were active. The only intervening change was [#1019](https://github.com/immediately-run/baton/pull/1019), which added two HQ records. Merged the checked head at `6c7f319ee` and verified its tree. Retained both HQ records while resolving the log overlap with [#1020](https://github.com/immediately-run/baton/pull/1020). Left ticket state to Baton.
+- **Autonomous handling:** No ticket yet for requesting a fresh test on a held PR after the underlying failure has been fixed on `main`.

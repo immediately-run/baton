@@ -97,8 +97,8 @@ describe('the overview strip (B-208 item 2)', () => {
     const { container } = renderWithShell(<Strip row={repoRow('docs', { running: 2, ready: 5, needs_you: 3 })} />);
     const strip = within(container.querySelector('nav.strip') as HTMLElement);
     expect(container.querySelector('.strip-counts')?.textContent).toBe('running now 2·ready 5·needs you 3');
-    expect(strip.getByRole('link', { name: 'running now 2' }).getAttribute('href')).toBe('/repositories/docs/board');
-    expect(strip.getByRole('link', { name: 'ready 5' }).getAttribute('href')).toBe('/repositories/docs/tickets');
+    expect(strip.getByRole('link', { name: 'running now 2' }).getAttribute('href')).toBe('/repositories/docs/board#running');
+    expect(strip.getByRole('link', { name: 'ready 5' }).getAttribute('href')).toBe('/repositories/docs/tickets?state=ready');
     expect(strip.getByRole('link', { name: 'needs you 3' }).getAttribute('href')).toBe('/repositories/docs/conditions');
     expect(container.textContent).toContain('head cabec94c');
     expect(container.textContent).toMatch(/received 1 min ago/);

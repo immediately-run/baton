@@ -1,0 +1,9 @@
+---
+title: B-531 review round 1
+description: Findings and fixes for builtin route masking and replay opt-in.
+---
+
+[Forge review](https://github.com/immediately-run/baton/pull/953#pullrequestreview-6380153493) of `f6a016768410cd73a53f71d73ce5a2b9d1098f93`. Verdict: changes requested.
+
+- [Builtin route masking](https://github.com/immediately-run/baton/pull/953#discussion_r4953030847): fixed by deriving the mask set from the route values builtin actually installed, without putting those values in the executor brief. The regression test checks an explicitly masked API URL and rotating token-file contents.
+- [Replay route allowlist](https://github.com/immediately-run/baton/pull/953#discussion_r4953030868): fixed by supplying only explicitly selected ordinary routes to builtin's session route source. The regression test checks default omission and opt-in through both `--env` and `replay_env`; the trusted push URL remains excluded.

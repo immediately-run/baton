@@ -7,6 +7,7 @@ import { Text } from '../lib/Text';
 import type { RepoRow } from '../lib/types';
 import { RelTime } from '../lib/ui';
 import { Link, pathOrNull } from './router';
+import { RUNNING_SECTION } from './nav';
 
 /** Open conditions and queued person questions (B-57). */
 export const NEEDS_LABEL = 'needs you';
@@ -20,18 +21,28 @@ export function CountText({ n }: { n: unknown }) {
 }
 
 
-export function Strip({ row }: { row: RepoRow }) {
-  const to = (id: string) => pathOrNull(id, { repository: row.id }) ?? '/';
+export function overviewLinks(repository: string) {
+  const board = pathOrNull('repository/board', { repository });
+  const tickets = pathOrNull('repository/tickets', { repository });
+  return {
+    running: board ? `${board}#${RUNNING_SECTION}` : '/',
+    ready: tickets ? `${tickets}?state=ready` : '/',
+    inbox: pathOrNull('repository/conditions', { repository }) ?? '/',
+  };
+}
+
+export function Strip({ row, showCounts = true }: { row: RepoRow; showCounts?: boolean }) {
+  const to = overviewLinks(row.id);
   const needs = num(row.needs_you);
   return (
     <nav className="strip" aria-label="Repository overview">
-      <span className="strip-counts">
-        <Link to={to('repository/board')} className="strip-item">running now <CountText n={row.running} /></Link>
+      {showCounts ? <span className="strip-counts">
+        <Link to={to.running} className="strip-item">running now <CountText n={row.running} /></Link>
         <span aria-hidden="true" className="strip-dot">·</span>
-        <Link to={to('repository/tickets')} className="strip-item">ready <CountText n={row.ready} /></Link>
+        <Link to={to.ready} className="strip-item">ready <CountText n={row.ready} /></Link>
         <span aria-hidden="true" className="strip-dot">·</span>
-        <Link to={to('repository/conditions')} className={`strip-item${needs ? ' strip-needs' : ''}`}>{NEEDS_LABEL} <CountText n={row.needs_you} /></Link>
-      </span>
+        <Link to={to.inbox} className={`strip-item${needs ? ' strip-needs' : ''}`}>{NEEDS_LABEL} <CountText n={row.needs_you} /></Link>
+      </span> : null}
       <span className="strip-meta">
         <span className="strip-head">head <Text mono value={row.head ? shortSha(row.head.sha) : '—'} />{row.head?.received_at != null ? <> · received <RelTime at={row.head.received_at} /></> : null}</span>
       </span>

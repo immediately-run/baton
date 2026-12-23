@@ -1,0 +1,47 @@
+---
+id: B-659
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: [https://github.com/immediately-run/baton/pull/996]
+tags: [roadmap-item]
+title: "B-659 — Ticket detail: show the next step, explain delays and summarize the timeline"
+depends_on: []
+project: baton-ui-v2
+repos: [baton]
+description: Show each ticket ID once and make current state and event history readable while preserving evidence and controls.
+---
+
+A ticket should explain where it stands, what happens next and why it is waiting before an operator encounters overrides or raw event data. B-601 repeated its ID, scattered the explanation across four sections and drew a long JSON table before Leg runs.
+
+**Depends on:** none.
+
+**Spec:** [BATON_SPEC §11.4](../spec/BATON_SPEC/11-people.md#sec-11-4), [dashboard UX](../docs/context/ux.mdx).
+
+### What to build
+
+1. Share a ticket label across Board, Tickets, Conditions and ticket detail. Show the qualified ID once; trim only a matching leading ID and separator in the display title. Preserve distinct IDs mentioned in prose, accessibility and search.
+2. Lead the ticket page with server state, station, next leg, runner, elapsed time, session link, active reasons and outstanding decisions with direct links when available. Distinguish an offer delay from a stored block. Omit contradictory empty statements and group secondary metadata, CLI guidance and overrides without losing actions.
+3. Use a concise chronological timeline with direction indicated, including attempts, outcomes, times, actors, holds, changes and recorded failure causes. Keep leg evidence, source links, children and all existing paged history reachable. Put IDs and raw details behind native disclosures. Retain an explicit fallback for unfamiliar events and omitted data.
+
+### Trust
+
+Every event, ID and title is untrusted text. Retain the validated session and forge link components, policy-based affordances and confirmations. Do not fetch outside logs or infer missing events.
+
+### Invariants
+
+Maintain server state precedence, complete history, S-BTN-76 and accessible keyboard operation. Name the detail scenario per R-BTN-31.
+
+### Exit criteria
+
+- [ ] Tests cover duplicated and distinct IDs, empty titles, ready with paused offers, an active claim, multiple conditions and a finished ticket.
+- [ ] Timeline tests exercise repeated attempts, failures, timestamps, unknown and truncated events, paging, hostile values and details. Controls and links retain their scope on phone and desktop.
+- [ ] Typecheck and the test suite pass.
+
+## Tests
+
+- [S-BTN-465: Ticket status and timeline](../spec/scenarios/S-BTN-465.md)
+
+## Status
+
+_filed 2026-12-21._

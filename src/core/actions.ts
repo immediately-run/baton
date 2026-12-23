@@ -50,6 +50,8 @@ export type ActionHttp = {
 /** A property of an action's input: a small JSON-schema-like subset, enough to draw a form. */
 export type InputProperty = {
   type: 'string' | 'integer' | 'number' | 'boolean' | 'object' | 'array';
+  /** Supplied by a screen's selection, never a free-form input. */
+  contextOnly?: boolean;
   description?: string;
   enum?: MatchValue[];
   /** The one value the field takes (a `confirm: true`, a `kind`). */
@@ -228,6 +230,7 @@ export const ACTIONS: Action[] = [
     input: { type: 'object', properties: {
       before: { type: 'string', description: 'The next_before a page gave.' },
       limit: { type: 'string', description: 'Rows a page, 50 unless given.' },
+      stream: { type: 'string', const: 'overrides', description: 'Read recorded override events instead of course history.' },
     } },
   },
   {
@@ -373,9 +376,16 @@ export const ACTIONS: Action[] = [
       decision: { type: 'string', const: 'baton.retries' }, answer: { type: 'string', enum: ['retry', 'park'] },
       station: { type: 'string', description: 'Only tickets at this station.' },
       since: { type: 'string', description: 'Only decisions opened at or after this ISO 8601 UTC time.' },
+      selection: { type: 'object', contextOnly: true, required: ['course', 'leg', 'notice', 'reraised', 'reason', 'tickets'], properties: {
+        reraised: { type: 'integer' },
+        course: { type: 'string' }, leg: { type: 'string' }, notice: { type: 'integer' }, reason: { type: 'string' },
+        tickets: { type: 'array', items: { type: 'object', required: ['ticket_id', 'condition_id'], properties: {
+          ticket_id: { type: 'string' }, condition_id: { type: 'integer' },
+        } } },
+      } },
       dry_run: { type: 'boolean', description: 'List matching tickets without answering.' }, confirm: CONFIRM,
     } },
-    ui: { view: ['repository/conditions'] },
+    ui: { view: ['repository/conditions', 'repository/courses/{course}'] },
   },
   {
     id: 'claim.force-reap', summary: 'Force-reap a live claim: its lease ends now.',

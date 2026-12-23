@@ -1,0 +1,14 @@
+---
+title: B-639 review round 1
+description: Two blocking and two should-fix findings, all addressed.
+---
+
+[Review of Baton #972](https://github.com/immediately-run/baton/pull/972#pullrequestreview-6447203938)
+at `160a13604309ee9c224b710d45d9327525684c73`. The [verdict](https://github.com/immediately-run/baton/pull/972#issuecomment-7924112956) was changes.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: seeded owner changes drop the consent warning](https://github.com/immediately-run/baton/pull/972#discussion_r5006774628) | Fixed: preserve `unconsented` while omitting `owner_keys` from CLI output; tested both the warning and seed handling. |
+| [Blocking: token grant mutations skip notice evaluation](https://github.com/immediately-run/baton/pull/972#discussion_r5006774649) | Fixed: evaluate notices in registration, re-keying and revocation transactions; S-BTN-460 exercises registration, refusal and revocation. |
+| [Should-fix: same-head board refresh leaves a stale notice](https://github.com/immediately-run/baton/pull/972#discussion_r5006774660) | Fixed: refresh notices after an accepted refresh materializes tickets; S-BTN-460 removes the last edge without moving the head. |
+| [Should-fix: repository change reply disagrees with section 14](https://github.com/immediately-run/baton/pull/972#discussion_r5006774671) | Fixed: document that ordinary changes carry the field too; S-BTN-460 checks an empty list for a weight-only change. |

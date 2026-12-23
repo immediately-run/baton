@@ -1,0 +1,48 @@
+---
+id: B-655
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: [https://github.com/immediately-run/baton/pull/987]
+tags: [roadmap-item]
+title: "B-655 — Conditions inbox: group decisions by who can act and surface the most consequential waits"
+depends_on: []
+project: baton-ui-v2
+repos: [baton]
+description: Group repeated choices and rank by severity and impact while preserving individual and bulk resolution.
+---
+
+Conditions showed 94 entries and 268 buttons. A decision affecting 61 waiting tickets appeared at row 27. Make this screen an inbox where the operator can triage by action and impact.
+
+**Depends on:** none.
+
+**Spec:** [BATON_SPEC §7.3](../spec/BATON_SPEC/07-conditions.md#sec-7-3), [§11.4](../spec/BATON_SPEC/11-people.md#sec-11-4), [dashboard UX](../docs/context/ux.mdx). B-544 owns the unified server contract. This change uses today's reads and action registry.
+
+### What to build
+
+1. Group questions, conditions and other listings by what this session can resolve, what needs another role and informational notices. Use the same server-provided permissions and action availability as the controls. Show unknown authority explicitly. Preserve scope notices and links to other screens.
+2. Group repeated decisions by kind, with totals, severity, age, waiting counts and concise labels. Retain severity priority; within a tier order by impact then age with stable tie-breaking. Keep distinct entries for multiple issues on one ticket. Count entries once; never sum overlapping dependents.
+3. Keep the high-impact items and urgent alerts visible. Expand details inline for long choices, commands, technical codes and lists of dependents. Explain each choice's effect before confirmation. Preserve the Resolve page, registry forms, per-ticket actions and existing batch preview, confirmation and results. A filter must never silently broaden the batch.
+4. Make filters linkable, including the existing type and ticket queries and a way to isolate questions. Preserve closed history, keyboard focus, expanded groups and pending forms across polls. Cover 375 px and desktop.
+
+### Trust
+
+All ticket, question and runner content stays text. Respect server authorization, validated session links and confirmation boundaries. No new write route or client-side policy evaluation.
+
+### Invariants
+
+Preserve all open items, including unknown kinds, and existing action scopes. Keep S-BTN-76 and identify the inbox scenario per R-BTN-31.
+
+### Exit criteria
+
+- [ ] Mixed fixtures exercise restricted and allowed roles, unknowns, no actions, overlapping waits, multiple entries per ticket, severity, impact and stable refresh.
+- [ ] Counts match filtered entries. Individual resolution, bulk scope and keyboard operation work without exposing an unauthorized choice.
+- [ ] Typecheck and the test suite pass.
+
+## Tests
+
+[S-BTN-455: Inbox decisions and filters](../spec/scenarios/S-BTN-455.md)
+
+## Status
+
+_filed 2026-12-21._

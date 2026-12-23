@@ -1,6 +1,6 @@
 {
   "integration/B-235.event-lookups.test.ts": {"insert into events":1},
-  "integration/B-236.alarm-reads.test.ts": {"insert into board_snapshots":1,"insert into claims":3,"insert into closed_tickets":1,"insert into events":1,"insert into runners":1,"update ticket_next_legs":2},
+  "integration/B-236.alarm-reads.test.ts": {"insert into board_snapshots":1,"insert into claims":3,"insert into closed_tickets":1,"insert into events":1,"update ticket_next_legs":2},
   "integration/B-237.idle-reads.test.ts": {"insert into claims":1,"insert into events":1,"insert into owner_bars":1,"update tickets":1},
   "integration/B-240.dashboard-queries.test.ts": {"insert into activities":1,"insert into claims":1,"insert into transcripts":1},
   "integration/B-242.poll-etag.test.ts": {"insert into claims":1,"insert into events":1},
