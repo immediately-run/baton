@@ -40,13 +40,14 @@ const claim = shape({
 });
 
 const beatClaim = shape({
-  id, ticket_id: nonempty, nonce: nonempty, claimed_at: number, station: optional(text), leg: optional(text), deadline_at: optional(number),
+  id, request_id: optional(nonempty), run_id: optional(nonempty), seq: optional(id),
+  ticket_id: nonempty, nonce: nonempty, claimed_at: number, station: optional(text), leg: optional(text), deadline_at: optional(number),
   activity: optional(nullable(shape({ id: text, kind: text, label: nullable(text), started_at: number, claim_id: nullable(id) }))),
 });
 const message = shape({
   id, kind: nonempty, sent_at: number,
   payload: optional(nullable(shape({
-    reason: optional(text), ticket_id: optional(text),
+    reason: optional(text), ticket_id: optional(text), claim_id: optional(id),
     tickets: optional(array(shape({ ticket_id: nonempty, cleared: array(shape({ kind: text, ref: text, leg: optional(text) })) }))),
   }))),
 });

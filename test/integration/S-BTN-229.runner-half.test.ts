@@ -9,17 +9,29 @@
 // the default 1 is the rest of the runner suites, unchanged. The server half is
 // S-BTN-229.several-claims.test.ts.
 import { runnerApi, runnerClock, testRunner, until } from '../lib/runnerRig';
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { GitRepo } from '../lib/gitRepo';
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { launchInstallation } from '../../src/runner/hostSupervisor.mjs';
+import { holdHome } from '../../src/runner/home';
+import { upgradeCommand } from '../../src/runner/upgrade.mjs';
+import { credentialIdentity } from '../../src/runner/installation';
+import { bundleDigest } from '../../src/runner/executor';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { callChannel, channelPath } from '../../src/runner/channel';
 import { Runner } from '../../src/runner/runner';
 import { builtinExecutor, type Executor, type Handle } from '../../src/runner/executor';
 import { LocalQueue } from '../../src/runner/queue';
 import type { RunnerState } from '../../src/runner/state';
+import { openInstallation } from '../../src/runner/installation';
+import { HARD_STOP_MS } from '../../src/runner/lifecycle';
+import type { BatonApi } from '../../src/runner/api';
 import { call as hostCall } from '#host';
 import {
   course, cutover, ORIGIN, ownerCall, placed, rows, setClock, syncCall, ticket, TOKENS, claimRows,
@@ -32,7 +44,7 @@ const T0 = Date.parse('2026-11-17T12:00:00Z');
 /** The `check` leg: it says where it runs, then waits for its gate file (or a release), and
  *  suspends at `checked`. Its lines go to one log outside every checkout, since each claim works
  *  in a clone of its own. */
-function checkLeg(log: string, gates: string): string {
+function checkLeg(log: string, gates: string, move = { suspend: true, reached: 'checked' } as Record<string, unknown>): string {
   return `import { appendFileSync, existsSync } from 'node:fs';
 const note = (o) => appendFileSync(${JSON.stringify(log)}, JSON.stringify(o) + '\\n');
 export async function run(ctx) {
@@ -43,7 +55,7 @@ export async function run(ctx) {
     }, 10);
   });
   note({ ev: 'end', ticket: ctx.ticket.id, aborted: ctx.signal.aborted });
-  return { suspend: true, reached: 'checked' };
+  return ${JSON.stringify(move)};
 }
 export async function close(ctx) { note({ ev: 'close', ticket: ctx.ticket.id }); return null; }
 export async function handoff(ctx) { note({ ev: 'handoff', ticket: ctx.ticket.id }); return 'https://example.test/handoff/' + ctx.leg; }
@@ -128,6 +140,497 @@ const said = (): { ev: string; ticket: string; checkout?: string; aborted?: bool
 const owner = (path: string, body: unknown) =>
   ownerCall(path, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: ORIGIN }, body: JSON.stringify(body) });
 const gate = (id: string) => writeFileSync(join(gates, id), '');
+
+it.runIf(process.env.BATON_E2B_CUSTODY).each(['granted', 'revoked'])('B-653: packaged CLI supervisor with %s grant', async (grantState) => {
+  await post([]);
+  let beats = 0;
+  let claims = 0;
+  const server = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const headers = new Headers(req.headers as Record<string, string>);
+    headers.delete('host');
+    let response = await hostCall(new Request(ORIGIN + req.url, { method: req.method, headers,
+      ...(chunks.length ? { body: Buffer.concat(chunks) } : {}) }));
+    if (response.ok && req.url?.endsWith('/heartbeat')) {
+      beats++;
+      if (grantState === 'revoked') {
+        const answer = await response.json();
+        delete answer.grant;
+        response = Response.json(answer);
+      }
+    }
+    if (req.url?.endsWith('/claim')) claims++;
+    res.writeHead(response.status, { 'content-type': 'application/json' });
+    res.end(Buffer.from(await response.arrayBuffer()));
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const session = 'idle-test';
+  const root = join(dir, 'baton/runners');
+  const installed = openInstallation(root, 'idle', { home: homeDir, origin, hostname: 'vm-a',
+    credential: credentialIdentity(undefined, undefined, TOKENS['vm-a']) }, { session, legacyPath: null, cache: dir });
+  try {
+    const r = makeRunner({ session, stateFile: installed.file.path, installationState: installed.file, now: Date.now });
+    await grant(r, 1);
+    r.stop();
+  } finally { installed.close(); }
+  const bundle = join(dir, 'adapter');
+  mkdirSync(bundle);
+  const providerConfig = join(dir, 'fake-provider.env');
+  writeFileSync(providerConfig, '', { mode: 0o600 });
+  writeFileSync(join(bundle, 'executor.mjs'), `export function createCustodian() { return { connect() { return {}; } }; }
+    export function createExecutor() {
+      if (process.env.E2B_LEG_SECRETS !== ${JSON.stringify(providerConfig)} ||
+          process.env.BATON_RUN_TESTS_TIMEOUT_S !== '5400' || process.env.HOST_ONLY) throw Error('wrong controller environment');
+      const refuse = () => { throw Error('unexpected command'); };
+      return { api: 1, provides: [], start: refuse, exec: refuse, stop: refuse, end: refuse };
+    }`);
+  const target = resolve('dist/baton.mjs');
+  const build = { target, sha256: createHash('sha256').update(readFileSync(target)).digest('hex'),
+    tree: bundleDigest(dirname(target)), executor: `pinned:${bundle}@sha256:${bundleDigest(bundle)}`,
+    cli: true, protocol: 1, schema: 2, format: 1, retained: [head],
+    argv: ['--home', homeDir, '--repository', 'docs', '--hostname', 'vm-a', '--session', session,
+      '--url', origin, '--course-commit', head!, '--beat-every-ms', '500', '--lease-timeout-s', '11400'] };
+  writeFileSync(join(root, 'idle/approvals.json'), JSON.stringify({ initial: target, builds: [build] }), { mode: 0o600 });
+  const env = { HOME: dir, PATH: process.env.PATH, XDG_STATE_HOME: dir, BATON_TOKEN: TOKENS['vm-a'],
+    E2B_LEG_SECRETS: providerConfig, BATON_RUN_TESTS_TIMEOUT_S: '5400', HOST_ONLY: 'private' };
+  const child = spawn(process.execPath, [target, 'runner', 'supervise', '--instance', 'idle'], { env, stdio: 'inherit' });
+  const exited = once(child, 'exit');
+  try {
+    if (grantState === 'revoked') {
+      expect((await exited)[0]).toBe(2); // CLI refusal
+      expect(beats).toBeGreaterThan(0);
+      expect(claims).toBe(0);
+      return;
+    }
+    await until(() => beats, (n) => child.exitCode !== null || (n >= 3 && claims > 0), 'supervised heartbeat');
+    expect(child.exitCode).toBeNull();
+    expect(await upgradeCommand(['--instance', 'idle', '--target', target], env)).toBe('activated 0');
+    child.kill('SIGTERM');
+    expect((await exited)[0]).toBe(0);
+  } finally {
+    if (child.exitCode === null) child.kill('SIGKILL');
+    server.closeAllConnections();
+    server.close();
+  }
+}, 60000);
+
+// Explicit cross-repo drill: build the CLI and set BATON_E2B_CUSTODY to
+// Fieldhouse's custody.mjs. Only the test host and disposable checkouts are used.
+it.runIf(process.env.BATON_E2B_CUSTODY)('B-653: replace the packaged CLI with two executing calls', async () => {
+  const script = '.baton/courses/relay/legs/check.mjs';
+  writeFileSync(join(homeDir, script), checkLeg(log, gates).replace('return {"suspend"',
+    `if (ctx.ticket.id === 'docs:T-3') return { reached: 'checked', next: 'gate' }; return {"suspend"`));
+  writeFileSync(join(homeDir, '.baton/courses/relay/legs/gate.mjs'), checkLeg(log, gates).replace("ev: 'start'", "ev: 'gate-start'"));
+  execFileSync('git', ['-C', homeDir, 'add', '.baton']);
+  execFileSync('git', ['-C', homeDir, 'commit', '--no-gpg-sign', '-qm', 'kept successor']);
+  await post(['T-1', 'T-2', 'T-3', 'T-4', 'T-5']);
+  const originalPin = head!;
+  writeFileSync(join(homeDir, script), checkLeg(log, gates).replace("ev: 'start'", "ev: 'new-start'"));
+  execFileSync('git', ['-C', homeDir, 'commit', '--no-gpg-sign', '-qm', 'next pin', '--', script]);
+  const nextPin = execFileSync('git', ['-C', homeDir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  const { custody } = await import(/* @vite-ignore */ process.env.BATON_E2B_CUSTODY!);
+  let waiting = true;
+  let lostEnd = false;
+  const pending = [{ leg: 'gate', state: 'waiting', waiting_on: 'ci' }];
+  const server = createServer(async (req, res) => {
+    try {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const headers = new Headers(req.headers as Record<string, string>);
+      headers.delete('host');
+      let response = await hostCall(new Request(ORIGIN + req.url, { method: req.method, headers,
+        ...(chunks.length ? { body: Buffer.concat(chunks) } : {}) }));
+      if (response.ok && req.url?.endsWith('/advance')) {
+        const answer = await response.clone().json();
+        if (answer.station === 'checked' && answer.run_id) response = Response.json({ ...answer, next: pending });
+      }
+      if (response.ok && req.url?.endsWith('/heartbeat')) {
+        const answer = await response.json();
+        for (const claim of answer.claims ?? []) {
+          if (claim.ticket_id === 'docs:T-3') claim.git = { next: waiting ? pending : [{ ...pending[0], waiting_on: 'findings' }] };
+        }
+        response = Response.json(answer);
+      }
+      if (!lostEnd && response.ok && req.url?.endsWith('/end')) {
+        lostEnd = true; // accepted by Baton; the old controller never sees the reply
+        return;
+      }
+      response.headers.forEach((value, key) => res.setHeader(key, value));
+      res.writeHead(response.status);
+      res.end(Buffer.from(await response.arrayBuffer()));
+    } catch { res.writeHead(500).end(); }
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const binding = { home: homeDir, origin, hostname: 'vm-a', credential: credentialIdentity(undefined, undefined, TOKENS['vm-a']) };
+  const session = 'live-replace-test';
+  const installation = openInstallation(join(dir, 'baton/runners'), 'test', binding, { session, legacyPath: null, cache: dir });
+  const first = makeRunner({ session, stateFile: installation.file.path, installationState: installation.file, concurrency: 4, now: Date.now });
+  const base = builtinExecutor();
+  // Fieldhouse copies only the allocation brief's wrapper into each sandbox.
+  const wrappers = new Map<string, string>();
+  const custodian = custody({ ...base, start: async (o: Parameters<Executor['start']>[0]) => {
+    wrappers.set(o.brief.session_id, o.brief.wrapper);
+    return { ...await base.start(o), sandbox: o.brief.session_id };
+  }, exec(h: Handle, argv: string[], options: Parameters<Executor['exec']>[2]) {
+    if (argv[1] !== wrappers.get(h.session_id)) throw new Error('wrapper absent from sandbox');
+    return base.exec(h, argv, options);
+  } });
+  const env = { HOME: dir, PATH: process.env.PATH, XDG_STATE_HOME: dir };
+  const bundleDir = join(dir, 'executor');
+  mkdirSync(bundleDir);
+  writeFileSync(join(bundleDir, 'executor.mjs'), `export function createExecutor() {
+    const refuse = () => { throw Error('unmanaged execution'); };
+    return { api: 1, provides: [], start: refuse, exec: refuse, stop: refuse, end: refuse };
+  }`);
+  const initial = resolve('dist/baton.mjs');
+  const release = mkdtempSync(resolve('.drill-'));
+  cpSync(resolve('dist'), join(release, 'dist'), { recursive: true });
+  cpSync(resolve('package.json'), join(release, 'package.json'));
+  const target = join(release, 'dist/baton.mjs');
+  const broken = join(dir, 'broken.mjs');
+  writeFileSync(target, `${readFileSync(initial, 'utf8')}\n// drill receiver\n`, { mode: 0o600 });
+  writeFileSync(broken, 'process.exit(1);', { mode: 0o600 });
+  const build = { sha256: createHash('sha256').update(readFileSync(initial)).digest('hex'),
+    executor: `pinned:${bundleDir}@sha256:${bundleDigest(bundleDir)}`, cli: true, protocol: 1, schema: 2, format: 1,
+    retained: [originalPin, nextPin], argv: ['--home', homeDir, '--repository', 'docs', '--hostname', 'vm-a', '--url', origin,
+      '--course-commit', originalPin, '--concurrency', '4', '--beat-every-ms', '500'] };
+  const approvals = new Map([initial, target, broken].map((path) => [path, { ...build,
+    sha256: createHash('sha256').update(readFileSync(path)).digest('hex'),
+    argv: build.argv.map((v) => path === target && v === originalPin ? nextPin : v) }]));
+  let supervisor;
+  try {
+    await grant(first, 4);
+    first.stop();
+    supervisor = await launchInstallation({ installation, instance: 'test', binding, credentials: { BATON_TOKEN: TOKENS['vm-a'] },
+      approvals, initial, custodian, holdHome, exited() {}, verifyResources: () => true, env, diagnostics: true });
+    const starts = () => said().filter((e) => e.ev === 'start');
+    await until(starts, (xs) => xs.length === 4, 'four original CLI calls');
+    gate('docs:T-3');
+    await until(() => installation.file.get().claims?.some((p) => p.kept), Boolean, 'kept successor');
+    gate('docs:T-4');
+    await until(() => lostEnd, Boolean, 'accepted end');
+    expect(Object.keys(installation.file.get().kept_claim_ends ?? {})).toHaveLength(1);
+    const active = () => installation.file.get().claims!.filter((p) => ['docs:T-1', 'docs:T-2', 'docs:T-3'].includes(p.ticket_id))
+      .map((p) => [p.id, p.run_id, p.ctx?.deadline_at]);
+    const before = active();
+    expect(await upgradeCommand(['--instance', 'test', '--target', target], env)).toBe('activated 4');
+    await until(() => said().filter((e) => e.ev === 'new-start'), (xs) => xs.length === 1, 'subsequent dispatch uses new pin');
+    expect(await upgradeCommand(['--instance', 'test', '--target', broken], env)).toBe('rolled-back 4');
+    expect(installation.file.get().controller).toEqual({ target, generation: 4 });
+    expect(active()).toEqual(before);
+    waiting = false;
+    gate('docs:T-1');
+    gate('docs:T-2');
+    gate('docs:T-5');
+    await until(claimRows, (xs) => xs.filter((x) => x.end_reason === 'suspended:checked').length === 5, 'all claims settled');
+    expect([...wrappers.values()].filter((path) => path === join(release, 'dist/legProcess.mjs'))).toHaveLength(1);
+    expect(said().filter((e) => e.ev === 'handoff')).toHaveLength(5);
+    expect(starts()).toHaveLength(4);
+    expect(said().filter((e) => e.ev === 'gate-start')).toHaveLength(0);
+  } finally {
+    await supervisor?.close();
+    installation.close();
+    server.closeAllConnections();
+    server.close();
+    rmSync(release, { recursive: true, force: true });
+  }
+}, 90000);
+
+it.each(['receipt', 'stopped channel', 'bounded receipt'] as const)('S-BTN-454: completes a recovered %s without another leg call', async (source) => {
+  await post(['T-1']);
+  const session = 'receipt-test';
+  const binding = { home: homeDir, origin: ORIGIN, hostname: 'vm-a', credential: 'fixture' };
+  const selection = { session, legacyPath: null, cache: dir };
+  const root = join(dir, 'installations');
+  let installed = openInstallation(root, 'test', binding, selection);
+  try {
+    const first = makeRunner({ session, stateFile: installed.file.path, installationState: installed.file });
+    await grant(first, 1);
+    first.stop();
+    const runner_id = await runnerId();
+    const ticket_id = 'docs:T-1';
+    const nonce = 'saved-nonce';
+    const request_id = 'saved-request';
+    const run_id = 'r_01ARZ3NDEKTSV4RRFFQ69G5FAV';
+    const claim_id = await seedClaim({ ticket_id, runner_id, request_id, nonce, snapshot_sha: head,
+      claimed_at: clock.now(), status: 'active', station: 'built', course_id: 'relay', leg: 'check' });
+    await seedClaimLeg({ claim_id, seq: 1, run_id, leg: 'check', from_station: 'built', started_at: clock.now(), started_observation: 0 });
+    const session_id = 'saved-session';
+    const operation_id = 'a0ea1077-1565-4126-81e2-d7c91bc5564a';
+    const result = source === 'bounded receipt' ? { reached: 'checked', next: 'gate' } : { suspend: true, reached: 'checked' };
+    const default_branch = execFileSync('git', ['-C', homeDir, 'branch', '--show-current'], { encoding: 'utf8' }).trim();
+    const reviewTicketDir = source === 'stopped channel' ? mkdtempSync(join(dir, 'review-copy-')) : undefined;
+    if (reviewTicketDir) writeFileSync(join(reviewTicketDir, 'ticket.md'), 'temporary review input');
+    const claimAnswer = { claim_id, nonce, ticket_id, snapshot_sha: head!, station: 'built', legs: ['check'], course_id: 'relay', default_branch };
+    const claim = { id: claim_id, ticket_id, nonce };
+    installed.file.set({ claim, claims: [{ ...claim, request_id, run_id, seq: 1, leg: 'check', at: 'built',
+      checkout: homeDir, claim_answer: claimAnswer, handle: source === 'stopped channel' ? null : { session_id },
+      review_ticket_dir: reviewTicketDir,
+      ...(source === 'bounded receipt' ? { dispatch_bounds: { legs: ['check'], maxLegs: 1, until: clock.now() - 1 } } : {}),
+      operation: { id: operation_id, kind: 'exec', phase: 'pending', run_id, session_id, request: {} },
+      ...(source === 'stopped channel' ? { channel_result: { run_id, result } } : {}),
+      ctx: { ticket: { id: ticket_id }, claim: { id: claim_id, nonce, station: 'built' }, run_id, run: 1,
+        leg: 'check', checkout: homeDir, snapshot: { sha: head, path: [{ leg: 'build', reached: 'built' }], next: [] } },
+    }] });
+    installed.close();
+    installed = openInstallation(root, 'test', binding, selection);
+    const readExecutorReceipt = vi.fn(async () => JSON.stringify({ operation_id, claim_id, run_id, session_id,
+      kind: 'exec', status: 'completed', result }));
+    const base = builtinExecutor();
+    const executor: Executor = { ...base, reattach: async () => base.start({ brief: {
+      kind: 'leg', session_id, checkout: homeDir, paths: [], wrapper: '', env: {},
+    } }) };
+    const restarted = makeRunner({ session, stateFile: installed.file.path, installationState: installed.file, readExecutorReceipt, executor });
+    await restarted.tick();
+    expect(await restarted.runOnce()).toMatchObject({ end_reason: 'suspended:checked' });
+    expect(said().map(({ ev }) => ev)).toEqual(['close', 'handoff']);
+    expect(readExecutorReceipt).toHaveBeenCalledTimes(source === 'stopped channel' ? 0 : 1);
+    expect(await rows('SELECT seq FROM claim_legs WHERE claim_id = ?', claim_id)).toEqual([{ seq: 1 }]);
+    expect(installed.file.get().claims).toEqual([]);
+    if (reviewTicketDir) expect(existsSync(reviewTicketDir)).toBe(false);
+  } finally { installed.close(); }
+});
+
+it.each([
+  ['exec journal', 'before'], ['exec journal', 'after'],
+  ['channel result', 'before'], ['channel result', 'after'],
+  ['close', 'before'], ['close', 'after'], ['handoff', 'before'], ['handoff', 'after'],
+  ['kept advance', 'before'], ['kept advance', 'after'],
+  ['arrival', 'before'], ['arrival', 'after'],
+  ['arrival handoff', 'before'], ['arrival handoff', 'after'],
+] as const)('S-BTN-454: interrupts the live %s %s its SQLite commit', async (boundary, when) => {
+  const keptAdvance = boundary === 'kept advance';
+  const arrival = boundary === 'arrival' || boundary === 'arrival handoff';
+  const hook = boundary === 'arrival handoff' ? 'handoff' : boundary;
+  if (boundary === 'handoff' || keptAdvance) {
+    // Keep the run live until end: without an explicit interim the runner reports an
+    // unqueued arrival before handing off, so the original run is no longer current.
+    const file = '.baton/courses/relay/legs/check.mjs';
+    writeFileSync(join(homeDir, file), checkLeg(log, gates, { ...(keptAdvance ? {} : { suspend: true }), reached: 'checked', next: 'gate' }));
+    if (keptAdvance) {
+      const successor = '.baton/courses/relay/legs/gate.mjs';
+      writeFileSync(join(homeDir, successor), checkLeg(log, gates));
+      execFileSync('git', ['-C', homeDir, 'add', '--', successor]);
+      execFileSync('git', ['-C', homeDir, 'add', '--', file]);
+      execFileSync('git', ['-C', homeDir, 'commit', '--no-gpg-sign', '-qm', 'successor fixture']);
+    } else {
+      execFileSync('git', ['-C', homeDir, 'commit', '--no-gpg-sign', '-qm', 'explicit suspension interim', '--', file]);
+    }
+  }
+  await post(['T-1']);
+  const session = 'live-receipt-test';
+  const binding = { home: homeDir, origin: ORIGIN, hostname: 'vm-a', credential: 'fixture' };
+  const selection = { session, legacyPath: null, cache: dir };
+  const root = join(dir, 'installations');
+  let installed = openInstallation(root, 'test', binding, selection);
+  const base = builtinExecutor();
+  const result = { suspend: true, reached: 'checked' };
+  let socket: string | null | undefined;
+  let dispatched: { operation_id?: string; session_id: string } | undefined;
+  const completed = new Map<string, { kind: string; session_id: string; result: unknown }>();
+  let killCall: (() => void) | undefined;
+  let cut = false;
+  let firstWork: Promise<unknown> | undefined;
+  let retainedScript: string | undefined;
+  const receipt = vi.fn(async (id: { operation_id: string; claim_id: number; run_id: string; session_id: string }) => {
+    const hook = completed.get(id.operation_id);
+    if (hook?.session_id === id.session_id) return JSON.stringify({ ...id, ...hook, status: 'completed' });
+    if (!dispatched || id.operation_id !== dispatched.operation_id || id.session_id !== dispatched.session_id) return null;
+    return JSON.stringify({ ...id, kind: 'exec', status: 'completed', result });
+  });
+  const exec = vi.fn<Executor['exec']>((handle, argv, options) => {
+    if (argv[2] === hook && (hook === 'close' || hook === 'handoff') && options.operation_id) {
+      const call = base.exec(handle, argv, options);
+      return { ...call, result: call.result.then((answer) => {
+        completed.set(options.operation_id!, { session_id: handle.session_id, kind: hook,
+          result: boundary === 'close' ? null : 'https://example.test/handoff/check' });
+        return answer;
+      }) };
+    }
+    if (boundary === 'close' || boundary === 'handoff' || keptAdvance || arrival) return base.exec(handle, argv, options);
+    if (argv[2] !== 'run') return base.exec(handle, argv, options);
+    dispatched = { operation_id: options.operation_id, session_id: handle.session_id };
+    const waiting = new Promise<Awaited<ReturnType<Executor['exec']>['result']>>((resolve) => {
+      killCall = () => resolve({ status: 1, stdout: '', stderr: '' });
+    });
+    return { result: waiting, write: () => {}, kill: () => killCall?.() };
+  });
+  const executor: Executor = { ...base, exec, start: async (start) => {
+    if (start.brief.kind === 'leg' && start.channel) socket = start.channel;
+    return await base.start(start);
+  }, reattach: async ({ session_id }) => base.start({ brief: {
+    session_id: String(session_id), kind: 'leg', checkout: homeDir, paths: [], wrapper: '', env: {},
+  } }) };
+  const sqlExec = DatabaseSync.prototype.exec;
+  const save = installed.file.set.bind(installed.file);
+  const api = runnerApi({ transport: (request) => {
+    if (cut) throw new Error('original runner disconnected');
+    return hostCall(request);
+  } });
+  const first = makeRunner({ api, session, stateFile: installed.file.path, installationState: installed.file,
+    readExecutorReceipt: receipt, executor, beatEvery: 50, ...(keptAdvance ? { bounds: { until: T0 + 60_000 } } : {}) });
+  const inject = vi.spyOn(installed.file, 'set').mockImplementation((patch) => {
+    const slot = patch.claims?.[0];
+    const atBoundary = boundary === 'exec journal' ? slot?.operation?.kind === 'exec'
+      : boundary === 'channel result' ? slot?.channel_result != null
+        : keptAdvance ? slot?.kept != null
+        : boundary === 'arrival' ? slot?.arrival != null
+        : slot?.operation?.kind === hook && slot.operation.phase === 'answered';
+    if (!atBoundary || cut) return save(patch);
+    // Fail the real writer either side of COMMIT. Unwinding cannot write a new checkpoint.
+    const commit = vi.spyOn(DatabaseSync.prototype, 'exec').mockImplementation(function (this: DatabaseSync, sql) {
+      if (sql !== 'COMMIT') return sqlExec.call(this, sql);
+      if (when === 'after') sqlExec.call(this, sql);
+      cut = true;
+      throw new Error('simulated process loss');
+    });
+    try { save(patch); } finally { commit.mockRestore(); }
+  });
+  try {
+    await grant(first, 1);
+    if (boundary === 'close' || boundary === 'handoff' || keptAdvance || arrival) gate('docs:T-1');
+    firstWork = first.runOnce().catch((error: unknown) => error);
+    if (boundary === 'channel result') {
+      await until(() => dispatched, Boolean, 'original exec dispatch');
+      expect(installed.file.get().claims?.[0]?.operation).toMatchObject({ kind: 'exec', phase: 'pending', id: dispatched!.operation_id });
+      expect(await callChannel(socket!, { op: 'suspend', reached: 'checked' })).toMatchObject({ ok: false });
+      killCall?.();
+    }
+    expect(await firstWork).toEqual(expect.any(Error));
+    expect(cut).toBe(true);
+    first.stop();
+    inject.mockRestore();
+    installed.close();
+    installed = openInstallation(root, 'test', binding, selection);
+    const slot = installed.file.get().claims?.[0];
+    expect(slot?.operation?.kind).toBe(keptAdvance ? when === 'before' ? 'advance' : undefined
+      : boundary === 'arrival' ? 'advance' : hook === 'close' || hook === 'handoff' ? hook
+      : boundary === 'exec journal' && when === 'before' ? 'start' : 'exec');
+    if (keptAdvance) {
+      if (when === 'after') {
+        expect(slot?.kept).toMatchObject({ leg: 'gate', advance_at: T0, seq: 2 });
+        // The simulated cut unwinds JavaScript; a crashed process leaves its mounted course.
+        retainedScript = slot!.kept!.script;
+        mkdirSync(dirname(retainedScript), { recursive: true });
+        writeFileSync(retainedScript, readFileSync(join(homeDir, '.baton/courses/relay/legs/check.mjs')));
+      } else {
+        expect(slot?.kept).toBeUndefined();
+        retainedScript = slot!.operation!.successor_script!;
+        mkdirSync(dirname(retainedScript), { recursive: true });
+        writeFileSync(retainedScript, readFileSync(join(homeDir, '.baton/courses/relay/legs/check.mjs')));
+      }
+      await clock.set(T0 + 60_001);
+    }
+    expect(Boolean(slot?.channel_result)).toBe(boundary === 'channel result' && when === 'after');
+    const restarted = makeRunner({ session, stateFile: installed.file.path, installationState: installed.file,
+      readExecutorReceipt: receipt, executor });
+    await restarted.tick();
+    const outcome = await restarted.runOnce();
+    if (boundary === 'exec journal') expect(outcome).toBeNull();
+    else expect(outcome).toMatchObject({ end_reason: 'suspended:checked' });
+    expect(exec.mock.calls.filter(([, argv]) => argv[2] === 'run')).toHaveLength(boundary === 'exec journal' ? 0 : 1);
+    expect(said().map(({ ev }) => ev)).toEqual(boundary === 'exec journal' ? []
+      : boundary === 'channel result' ? ['close', 'handoff']
+        : ['start', 'end', 'close', 'handoff']);
+    expect(receipt).toHaveBeenCalledTimes(!keptAdvance && boundary !== 'arrival' && (boundary === 'exec journal' ? when === 'after' : when === 'before') ? 1 : 0);
+    expect(await rows('SELECT seq FROM claim_legs WHERE claim_id = ? ORDER BY seq', slot!.id)).toEqual(keptAdvance ? [{ seq: 1 }, { seq: 2 }] : [{ seq: 1 }]);
+  } finally {
+    killCall?.();
+    first.stop();
+    await firstWork;
+    inject.mockRestore();
+    installed.close();
+    if (retainedScript) rmSync(retainedScript, { force: true });
+  }
+});
+
+it('S-BTN-454: recovers a kept wait and saved end during a cleanup timeout after a lost lease reduction', async () => {
+  const session = 'mixed-recovery';
+  const binding = { home: homeDir, origin: ORIGIN, hostname: 'vm-a', credential: 'fixture' };
+  const selection = { session, legacyPath: null, cache: dir };
+  const root = join(dir, 'installations');
+  let installed = openInstallation(root, 'test', binding, selection);
+  let settling: Promise<void> | undefined;
+  let stopDone: (() => void) | undefined;
+  let now = T0 + 300_000;
+  const default_branch = execFileSync('git', ['-C', homeDir, 'branch', '--show-current'], { encoding: 'utf8' }).trim();
+  const snapshot_sha = execFileSync('git', ['-C', homeDir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  const [omitted, cancelled, saved, waiting] = ['omitted', 'cancelled', 'saved', 'waiting'].map((name, i) =>
+    ({ id: i + 1, nonce: 'nonce', ticket_id: `docs:${name}` }));
+  const cleanup = { session_id: 'cleanup' };
+  const kept = { session_id: 'kept' };
+  const request_id = 'kept-request';
+  const run_id = 'r_01ARZ3NDEKTSV4RRFFQ69G5FAV';
+  const next = [{ leg: 'gate', state: 'waiting', waiting_on: 'ci' }];
+  const end = vi.fn(async (_id: number, _body: unknown) => ({ ok: true }));
+  const advance = vi.fn();
+  const base = builtinExecutor();
+  const exec = vi.spyOn(base, 'exec');
+  const executor: Executor = { ...base, reattach: async ({ session_id }) => base.start({ brief: {
+    session_id: String(session_id), kind: 'leg', checkout: homeDir, paths: [], wrapper: '', env: {},
+  } }), stop: async (handle, reason) => {
+    if (handle.session_id === cleanup.session_id) await new Promise<void>((resolve) => { stopDone = resolve; });
+    await base.stop(handle, reason);
+  } };
+  try {
+    installed.file.set({ runner_id: 7, incarnation: 1, last_ok: T0, lease_timeout_s: 1800, claim: omitted, claims: [omitted,
+      cancelled, saved, { ...waiting, request_id, checkout: homeDir, run_id, seq: 1, leg: 'check', at: 'built', handle: kept,
+        claim_answer: { claim_id: waiting.id, nonce: waiting.nonce, ticket_id: waiting.ticket_id, snapshot_sha, default_branch,
+          station: 'built', legs: ['check'], course_id: 'relay' },
+        ctx: { ticket: { id: waiting.ticket_id }, claim: { id: waiting.id, station: 'built' }, run_id, leg: 'check', checkout: homeDir },
+        kept: { script: join(homeDir, '.baton/courses/relay/legs/check.mjs'), leg: 'gate', at: 'checked', next,
+          runId: 'r_01ARZ3NDEKTSV4RRFFQ69G5FAW', run: 1, seq: 2, inputs: [], since: T0 - 20 * 60_000 },
+        dispatch_bounds: { until: T0 + 520_000 },
+      }],
+    });
+    installed.file.rememberKeptStop(saved.id, cleanup, { end_reason: 'done' });
+    const dropped = vi.fn(async () => {
+      expect(installed.file.get().lease_timeout_s).toBe(900);
+      throw new Error('dropped reduction reply');
+    });
+    const make = (api: object, timeout: number) => makeRunner({ api: { setSecret() {}, ...api } as unknown as BatonApi,
+      session, stateFile: installed.file.path, installationState: installed.file, leaseTimeoutSeconds: timeout,
+      beatEvery: 50, executor, now: () => now });
+    const first = make({ heartbeat: dropped }, 900);
+    await expect(first.tick()).rejects.toThrow('dropped reduction reply');
+    first.stop();
+    installed.close();
+    installed = openInstallation(root, 'test', binding, selection);
+    expect(installed.file.get()).toMatchObject({ last_ok: T0, lease_timeout_s: 900 });
+    now = T0 + 500_000; // still inside the shortened fence, not the original 1800-second lease
+    const restarted = make({ advance, end, heartbeat: async () => ({ runner_id: 7, incarnation: 1,
+      lease_timeout_s: 1800, claims: [cancelled, saved, { ...waiting, request_id }].map((c) => ({ ...c, claimed_at: T0 })),
+      messages: [{ id: 8, kind: 'release', payload: { reason: 'owner-stop', claim_id: cancelled.id, ticket_id: cancelled.ticket_id } }],
+    }) }, 1800);
+    await restarted.tick();
+    settling = restarted['settlePersisted'](false);
+    await until(() => stopDone, Boolean, 'blocked cleanup');
+    await until(() => [...restarted['slots']].some((slot) => slot.inflight?.waiters.length), Boolean, 'reattached kept wait');
+    expect(end.mock.calls).toEqual([[cancelled.id, { end_reason: 'released:owner-stop', next: null }], [saved.id, { end_reason: 'done' }]]);
+    expect(exec).not.toHaveBeenCalled();
+    now = T0 + 530_000; // expire the original cutoff but not the renewed lease or the wait budget
+    await until(() => end.mock.calls.length, (count) => count === 3, 'kept wait end before cleanup timeout');
+    expect(end.mock.calls.at(-1)).toEqual([waiting.id, { end_reason: 'suspended:checked', reached: 'checked', next: 'gate' }]);
+    expect(advance).not.toHaveBeenCalled();
+    expect(said().map(({ ev, ticket }) => [ev, ticket])).toEqual([['handoff', waiting.ticket_id]]);
+    await settling;
+    expect(installed.file.get().kept_sessions_to_stop).toEqual([{ claim_id: saved.id, handle: cleanup }]);
+    expect(installed.file.get().claims).toEqual([]);
+  } finally {
+    stopDone?.();
+    await settling;
+    for (const runner of runners) {
+      runner.drain('test end');
+      await Promise.allSettled([...runner['tasks']]);
+    }
+    installed.close();
+  }
+}, HARD_STOP_MS + 20_000);
 
 beforeEach(async () => {
   await clock.set(T0);

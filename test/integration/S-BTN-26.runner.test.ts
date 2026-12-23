@@ -20,6 +20,7 @@ import { declareCourses, servedCourses } from '../../src/runner/main';
 import { builtIn } from '../../src/defaults/courses';
 import { stubBytes } from '../../src/defaults/stubs';
 import { capabilitiesOf } from '../../src/shared/vocabulary.mjs';
+import { namesASecret } from '../../src/runner/mask';
 import { course, cutover, placed, rows, setClock, syncCall, ticket } from '../helpers';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
 import chore from '../fixtures/courses/chore/course.json';
@@ -267,6 +268,23 @@ describe('S-BTN-26 the runner half (B-103): one runner, one checkout, two course
   }, 60_000);
 
   describe('S-BTN-231: masks a configured literal in the log and end detail', () => {
+    // The runner masks every secret-named variable of its own environment (R-BTN-144 class 7),
+    // and these cases assert the log byte for byte: a host's own token whose value begins like
+    // the log's last bytes (`30`, of `harness-line-30`) is masked there too, as a stream's held
+    // tail is (S-BTN-119). The cases run without the host's secret-named variables.
+    const hidden = new Map<string, string>();
+    beforeEach(() => {
+      for (const [name, value] of Object.entries(process.env)) {
+        if (value !== undefined && namesASecret(name)) {
+          hidden.set(name, value);
+          delete process.env[name];
+        }
+      }
+    });
+    afterEach(() => {
+      for (const [name, value] of hidden) process.env[name] = value;
+      hidden.clear();
+    });
     it.each(['intact', 'wrapped', 'final prefix'])('%s', async (mode) => {
       const first = 'fixture-vendor-credential';
       const second = '-crossing-the-line-limit';

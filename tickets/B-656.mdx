@@ -1,0 +1,51 @@
+---
+id: B-656
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: [https://github.com/immediately-run/baton/pull/988]
+tags: [roadmap-item]
+title: "B-656 — Queue health: explain paused offers and link directly to the affected ticket"
+depends_on: []
+project: baton-ui-v2
+repos: [baton]
+description: Separate current offer filters from claim gates and historical refusals and open the relevant report entry.
+---
+
+Follow a ticket warning directly to the evidence explaining it. B-601's warning opened entry 1 of a 219-row report while its own entry was 204. Closed intake also appeared as “Nobody can take it”, although it filters offers.
+
+**Depends on:** none.
+
+**Not needed:** B-352 — this view uses the existing offer explanation and report; it never selects a leg.
+
+**Not needed:** B-543 — the view preserves the server's offer result without computing inherited urgency.
+
+**Spec:** [Queue health and intake](../spec/BATON_SPEC/05-courses.md), [offer and claim rules](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md), [§11.4](../spec/BATON_SPEC/11-people.md#sec-11-4).
+
+### What to build
+
+1. Update `readyRefusal` and all consumers in Board, Tickets and ticket detail. Explain intake as paused automatic offers, retain ordinary capacity waits and distinguish actual claim refusals. Use concise text with technical reasons available on demand.
+2. Carry the qualified ticket and leg when available to `QueueHealthScreen` via encoded shareable filters. Focus the relevant entry, retain a clear route to the full report and preserve the selection on reload. For intake, expose the matching queue-over information or a link to the filtered conditions. No guessed course, leg or threshold.
+3. Separate the current explanation from counts of past refusals. Group repeated codes and runner breakdowns under disclosures. Show an honest empty state when an item is too recent, has moved on or has no observations.
+
+### Trust
+
+Validate search parameters against the current repository. Use internal paths and text nodes for all ticket IDs, runner names, rule codes and course data.
+
+### Invariants
+
+R-BTN-79 stays advisory. Preserve S-BTN-338 and S-BTN-76; name the navigation scenario per R-BTN-31. No changes to offers, gates or claim behavior.
+
+### Exit criteria
+
+- [ ] Tests cover a ticket deep in the report, same ID in another repository, no matching entry, back navigation, direct entry and clearing filters.
+- [ ] Intake, full runners, missing capability and unknown rules remain distinguishable on all three surfaces. Full counts and runner detail remain reachable.
+- [ ] Typecheck and the test suite pass.
+
+## Tests
+
+[S-BTN-462: focused Queue health](../spec/scenarios/S-BTN-462.md)
+
+## Status
+
+_filed 2026-12-21._

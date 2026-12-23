@@ -11,8 +11,8 @@ export interface Waiting {
 /** One condition, as `repo.needs-you`, `condition.list` and `condition.show` answer it. */
 export interface Condition {
   condition_id: number;
-  ticket_id: string;
-  leg: string;
+  ticket_id: string | null;
+  leg: string | null;
   run_id?: string;
   type: string;
   disposition: string;
@@ -29,7 +29,7 @@ export interface Condition {
   unblocks?: string[];
   waiting?: Waiting;
   runner_id?: number;
-  detail?: { course?: string; leg?: string; version?: number; capability?: string; depth?: number; max_queue?: number; claim?: number; unsupported?: string; client_version?: string | null; reason?: string; count?: number; ids?: string[]; codes?: { code: string; count: number }[]; runner?: string; runners?: number; reasons?: { end_reason: string; error_type: string | null; count: number }[] };
+  detail?: { target?: string; course?: string; leg?: string; version?: number; capability?: string; depth?: number; max_queue?: number; claim?: number; unsupported?: string; client_version?: string | null; reason?: string; count?: number; ids?: string[]; codes?: { code: string; count: number }[]; runner?: string; runners?: number; reasons?: { end_reason: string; error_type: string | null; count: number }[]; index?: number; text?: string };
 }
 
 /** `condition.show`: the condition with its ticket's position and what waits on its ticket. */
@@ -50,6 +50,7 @@ export interface Question {
   question_id: string | null;
   url: string | null;
   severity: string | null;
+  waiting_since?: number;
   text?: { question: string; finding?: string };
   options: { id: string; reached: string; action?: string; label?: string; recommended?: boolean }[];
   expires_at?: number;
@@ -64,6 +65,10 @@ export interface NeedsYou {
   repository: string;
   conditions: Condition[];
   questions: Question[];
+  diagnostics?: {
+    sync_late: { kind: string; wanted_at: number }[];
+    forge_secret_missing: { kind: string; use: string }[];
+  };
   retry_decisions?: { ticket_id: string; station: string | null; opened_at: number | null }[];
   held_posts: number;
   not_built?: Record<string, string>;

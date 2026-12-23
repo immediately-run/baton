@@ -124,7 +124,17 @@ Enterprise hosts.
       the dependent, given by `POST /v1/owner/{repository}/dependency-consents {repository:
       <dependent>, confirm: true}` (`withdraw: true` takes it back), judged by id at every use
       and never written by the dependent's own settings. Without it the post is refused
-      `invalid-params` and the sync's dependencies read `forbidden`, both naming the consent.
+      `invalid-params` and the sync's dependencies read `forbidden`, both naming the consent
+      route and the condition id if a notice already stands. Refusals do not raise a notice.
+      The grant, key revocation and owner-key replies listed in §14 report the arena pairs
+      the act newly leaves in this state, without refusing it. The CLI names the consent route
+      for each pair.
+      `baton.dependency-unconsented` is a `notify` on the dependent arena, one per target,
+      with `detail: {target, count}` counting distinct live dependent tickets. Baton evaluates
+      it in the transaction changing visibility (including runner registration, re-keying and
+      token revocation under R-BTN-117), recording or withdrawing consent, or accepting
+      the dependent's board. It closes when the target is visible or consented, or no live
+      ticket on the dependent's board names it (R-BTN-163).
   - **Repositories a ticket changes** (`repos:`) are filter fields its course reports. They
     need no registration; what they reach is R-BTN-140's.
 
@@ -279,6 +289,9 @@ Enterprise hosts.
     runs the sync on its schedule.
   - **Diagnostics.** Needs you shows `baton.sync-late` after 30 minutes,
     and `baton.forge-secret-missing` for a configured dispatch or webhook missing its secret.
+    The sync and Needs-you reads compute these diagnostics on read, never storing them as
+    conditions. A resync with a missing dispatch secret still records a want but reports that
+    it did not dispatch (§14).
   - **Workflow dispatch** is built and goes once runners poll (B-559): Baton also starts the
     arena's sync workflow through its dispatch target (`dispatch`, §13, per forge as the adapter
     table says, with a host-secret credential, R-BTN-55, §12.7). Queued sync dispatches,
@@ -382,10 +395,16 @@ Enterprise hosts.
     with variables checked against that module's bounds. It uses REST for reads the documents
     do not cover. A GraphQL HTTP 4xx or 501 (Not Implemented) is a refusal unless it signals a
     rate limit (429, or an answer with exhausted-quota or retry headers). On refusal, the adapter
-    reads the refused detail and the host's remaining PRs over REST. Outages, transport failures
-    and GraphQL errors still fail the sync, subject to the check-suite rule below. Both readers
-    produce the same facts.
-  - All GitHub requests, including refused GraphQL requests and their REST fallback, share the
+    reads the refused detail and the host's remaining PRs over REST. Both readers produce the
+    same facts.
+  - A GitHub fact read that answers 500, 502, 503 or 504, times out or has an unreadable JSON
+    body is retried at most twice in the same sync, with a short jittered delay. The sync logs
+    each retry with its request and failure reason. A GraphQL detail batch that exhausts those
+    retries is read over REST without disabling GraphQL for later batches; an exhausted GraphQL
+    comment page restarts its PR over REST. If a required REST read still fails, no snapshot is
+    posted. Rate-limit answers do not retry or fall back. Other transport failures and GraphQL
+    errors still fail the sync, subject to the check-suite rule below.
+  - All GitHub requests, including retries, refused GraphQL requests and their REST fallback, share the
     per-sync budget: at most 500 per host that reports a primary quota of at least 5,000 requests
     an hour, and at most 200 per host that reports less or none. A board that needs more fails the
     sync before it exceeds the limit.
