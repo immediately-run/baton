@@ -1084,3 +1084,12 @@ refusal as the owner CLI. Outside the cloud the anonymous read asked for a crede
 SSH verifier before examining the bearer. [OpenAI documents its signature headers](https://developers.openai.com/commerce/agent-access);
 [S-BTN-126](../spec/scenarios/S-BTN-126.md) now covers the Web Bot Auth case on both
 hosts. A live owner read after deployment still needs to confirm the cloud path.
+
+## 2026-12-23 — Observe the last hook after replacing a controller
+
+**Test two different release directories and follow the transferred calls through settlement.**
+The first [#1020](https://github.com/immediately-run/baton/pull/1020) drill used two filenames
+beside the same wrapper. In production, the executor copied a single wrapper into each
+sandbox. Four runs reattached successfully but failed at close or handoff because the
+successor used its own path. A heartbeat can keep renewing a parked claim indefinitely.
+Check the pending operation and its age when waiting for a merge leg.

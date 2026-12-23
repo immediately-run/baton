@@ -356,7 +356,7 @@ export class ClaimRun {
   /** The release messages routed to this claim, acknowledged when it ends. */
   private readonly toAck: number[] = [];
   /** R-BTN-72 (B-188): the running leg's place, persisted for a restart's reattach. */
-  place: Pick<PersistedClaim, 'run_id' | 'seq' | 'leg' | 'leg_started_at' | 'at' | 'handle' | 'ctx' | 'review_ticket_dir' | 'kept' | 'operation' | 'channel_result' | 'exec_result' | 'hook_results' | 'dispatch_bounds' | 'arrival' | 'raises'> = {};
+  place: Pick<PersistedClaim, 'run_id' | 'seq' | 'leg' | 'leg_started_at' | 'at' | 'handle' | 'session_wrapper' | 'ctx' | 'review_ticket_dir' | 'kept' | 'operation' | 'channel_result' | 'exec_result' | 'hook_results' | 'dispatch_bounds' | 'arrival' | 'raises'> = {};
   private recoveredHooks?: PersistedClaim['hook_results'];
   claimAnswer?: ClaimAnswer;
   /** Kept separately from the running leg's context, which may omit the ticket file. */
@@ -589,7 +589,7 @@ export class ClaimRun {
     // Keep the run's saved result and bind the next hook receipt to this replacement handle.
     const operation = this.place.operation;
     if (operation?.kind === 'start' && operation.session_id === handle.session_id) {
-      this.answerOperation(operation, undefined, { handle: this.handleData(handle) });
+      this.answerOperation(operation, undefined, { handle: this.handleData(handle), session_wrapper: LEG_PROCESS });
     }
     if (this.claimLost()) {
       await this.stopSession('lease-lost');
@@ -653,7 +653,7 @@ export class ClaimRun {
       }
       if (this.state.failed) return; // still stop, leaving the last durable handle for recovery
       if (saved && this.place.handle === saved) {
-        this.place = { ...this.place, handle: null };
+        this.place = { ...this.place, handle: null, session_wrapper: undefined };
         this.host.savePlace(this);
       }
       if (kept && saved) this.state.forgetKeptStop(saved.session_id);
@@ -681,6 +681,12 @@ export class ClaimRun {
     };
   }
 
+  // S-BTN-454: an existing sandbox contains the allocating CLI's wrapper. Source
+  // probes and fresh sessions always take the current CLI's copy.
+  private sessionWrapper(handle: Handle): string {
+    return this.place.handle?.session_id === handle.session_id ? this.place.session_wrapper ?? LEG_PROCESS : LEG_PROCESS;
+  }
+
   /** One wrapper call (R-BTN-133) through the executor's `exec`: `node <wrapper> <call> <script>`,
    *  its arguments on stdin's first line, its outcome on stdout's last. `sink` is the leg's
    *  running stream sink (R-BTN-144, B-170), which the leg's `run` passes and the runner releases
@@ -692,9 +698,10 @@ export class ClaimRun {
       : undefined;
     const stderr = sink?.() ?? drain;
     try {
+      const wrapper = this.sessionWrapper(h);
       const operation = call === 'run' || call === 'close' || call === 'handoff'
-        ? this.beginOperation(call === 'run' ? 'exec' : call, { wrapper: LEG_PROCESS, script, cwd, timeout_s }, this.place.run_id ?? null, h.session_id) : undefined;
-      const running = this.executor.exec(h, ['node', LEG_PROCESS, call, script], {
+        ? this.beginOperation(call === 'run' ? 'exec' : call, { wrapper, script, cwd, timeout_s }, this.place.run_id ?? null, h.session_id) : undefined;
+      const running = this.executor.exec(h, ['node', wrapper, call, script], {
         ...(operation ? { operation_id: operation.id } : {}),
         cwd, stdin: `${JSON.stringify(args)}\n`, ...(timeout_s ? { timeout_s } : {}),
         // B-108: count raw lines as activity even if the masker holds them back.
@@ -2042,6 +2049,7 @@ export class ClaimRun {
   /** R-BTN-72 (B-188): the running leg's place in the state file, for a reattach. */
   private persistPlace(handle: Handle, leg: string, ctx: Record<string, unknown>, kept?: PersistedClaim['kept']): void {
     this.place = {
+      ...(this.state.installed && this.o.readExecutorReceipt ? { session_wrapper: this.sessionWrapper(handle) } : {}),
       dispatch_bounds: this.place.dispatch_bounds,
       run_id: typeof ctx.run_id === 'string' ? ctx.run_id : null, seq: this.legSeq, leg,
       leg_started_at: this.inflight?.legAt,

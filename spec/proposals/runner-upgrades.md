@@ -95,6 +95,14 @@ and a host account isolated from leg code. Do not use shared-user local legs,
 machine locks or an API 1-only executor. Keep the supervisor alive during
 upgrades. A supervisor restart still requires a drain.
 
+Keep the allocating release available through the last hook of each live session.
+Use a controller that preserves the session's wrapper path for both forward replacement
+and rollback. An earlier controller may have recorded the path only in a running call's
+intent. Let any older kept waits without a recorded path settle before switching directories.
+Do not roll back to an older controller that assumes its own wrapper path while sessions
+from another release are still active. Verify a close or handoff and the resulting claim
+end after the controller reports activation.
+
 Stage immutable CLI directories, with their runtime dependencies, and a pinned
 executor exporting `createCustodian`. Keep them outside the home checkout. Do
 not let a leg write any part of the module search path. In the installation's

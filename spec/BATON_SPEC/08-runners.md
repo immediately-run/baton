@@ -329,6 +329,8 @@ and [replacing a CLI runner during a leg](../proposals/runner-upgrades.md).
     fences the previous controller. Its successor authenticates to Baton and reconciles the
     saved slots before admission. A failed start gets one attempt with the previous approved
     build against the current records. The original lease and dispatch bounds still apply.
+    A recovered session runs its remaining hooks with the wrapper supplied at allocation,
+    even when the successor CLI is in another directory. A new session uses the current CLI's wrapper.
     Ordinary runners, API 1 and installations requiring machine locks must drain.
   - **Interrupted operations in a named installation (S-BTN-454).** Commit the claim
     request before asking Baton; install the slot and clear its intent together. If the reply

@@ -4339,3 +4339,17 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why:** The installed controllers needed the claim-only execution path in [#1014](https://github.com/immediately-run/baton/pull/1014). Its [CI](https://github.com/immediately-run/baton/actions/runs/51115018632) and the three packaged replacement drills on the combined build passed.
 - **Resolution:** Verified and approved [#1020](https://github.com/immediately-run/baton/pull/1020) at `1154dda7b` on each host. Replaced vltava2 first (`activated 1`), then bering (`activated 3`). Runner 132 retained claim 2949 and its fix deadline. Runner 131 retained claims 2935, 2937 and 2948. All four run IDs matched their confirmed receipts across the handoff. Both controllers reached generation 2 and resumed heartbeats with the same supervisors, course pin, test bounds, capacities and 11,400-second leases. Neither had a pending end. Bering's executor deferred new placement while its hugepage pool lacked room for another sandbox.
 - **Autonomous handling:** B-653 ([#1013](https://github.com/immediately-run/baton/pull/1013)) handles the live transfer. No ticket yet for automating the per-host verification and rollout of approved builds.
+
+## 2026-12-23 08:05–08:11 UTC — Recover the calls parked after controller replacement
+
+- **Hosts:** bering and vltava2. **Tickets:** B-653, B-425, B-635, B-576, B-478.
+- **Why:** The [#1020](https://github.com/immediately-run/baton/pull/1020) replacement above reattached four calls but failed their later hooks. Each sandbox contained `9aebbe90b`'s wrapper. The new controller tried `1154dda7b`'s path. Node reported `MODULE_NOT_FOUND` before the hooks ran. The watcher treated parked claims as executing merge legs. Runner 132 later stopped holding claim 2949 and took more work. Runner 131 kept renewing the other three.
+- **Resolution:** Paused new claims on bering. Verified the three original run IDs, missing handles, empty cleanup list, absent pending ends, hook errors and still-open PRs. Used the holder's authenticated end API. For 2935 and 2937, preserved the merge legs' `error.blocked` reports (2256 and 2255); Baton held B-425 and B-635. Released 2948 as a transient environment failure. Baton and the following local heartbeat both showed no remaining claims. No hook was replayed and no local state was rewritten by hand. Changed the controller to retain the allocating wrapper path and exercised separate release directories in the packaged drill.
+- **Autonomous handling:** No ticket yet for alerting when a healthy heartbeat repeatedly renews a parked claim without a recoverable result.
+
+## 2026-12-23 08:06 UTC — Preserve dependency notices in the scheduler integration
+
+- **Host:** bering. **Tickets:** B-639; scheduler [#1014](https://github.com/immediately-run/baton/pull/1014).
+- **Why:** [#972](https://github.com/immediately-run/baton/pull/972) changed condition diagnostics and the schema version of owner exports while the landing watcher was waiting.
+- **Resolution:** Integrated `e07e62b89` at `0312e1aed`, retaining dependency and deadlock diagnostics, the notice backfill exclusion and the explicit roster migration check. Typecheck and 115 integration checks passed, with one skipped.
+- **Autonomous handling:** No ticket yet for checking whether the base has changed while a manual landing is waiting.

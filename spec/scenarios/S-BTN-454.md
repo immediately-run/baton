@@ -12,7 +12,9 @@ In the opt-in packaged CLI drill, keep two commands running, a third claim waiti
 and withhold the reply to a fourth claim's accepted end. Activate a verified build with a
 different course commit. The freed slot takes a fifth claim on the new course. Activate a
 build that exits at startup. The supervisor restores the previous build with a new generation.
-The original running claim ids, run ids and deadlines survive. Release the commands and
+The original running claim ids, run ids and deadlines survive. Install the two CLIs in
+different directories. Each sandbox can run only the wrapper supplied when it was allocated,
+including on close and handoff after replacement or rollback. Release the commands and
 observe five starts, one handoff and one accepted end per claim, and no retry of the wait.
 A named runner commits a lower lease bound before sending a heartbeat. Drop the reply, reopen
 the installation, and deliver an increasing reply after the old bound: the old claim is still
