@@ -1,0 +1,8 @@
+---
+title: B-622 review round 2
+description: Retry-After classification across retryable GitHub server errors.
+---
+
+[Forge review](https://github.com/immediately-run/baton/pull/959#pullrequestreview-6388882641) of `c43232ecc40d9c7bde08432fdcff102456c039c4`. Verdict: changes requested.
+
+- [Only 503 retried with a bare Retry-After](https://github.com/immediately-run/baton/pull/959#discussion_r4960290611): fixed by using the same classification for 500, 502, 503 and 504. The sync regression covers retries and REST fallback for all four; 429 and exhausted quota still stop the read without a retry or fallback.

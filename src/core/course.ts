@@ -67,9 +67,9 @@ const TOP_KEYS = new Set(['start', 'start_leg', 'end', 'short_waits', 'stations'
  *  `starts_from: request`, which `baton request` reads before it files the ticket that starts the
  *  course. A closed set: anything else is a file Baton would record and never act on. */
 const STARTS_FROM = new Set(['request']);
-const STATION_KEYS = new Set(['label', 'renamed_from', 'entry']);
+const STATION_KEYS = new Set(['label', 'renamed_from', 'entry', 'high_watermark', 'low_watermark']);
 const ENTRY_KEYS = new Set(['output', 'schema']);
-const LEG_KEYS = new Set(['from', 'to', 'label', 'max_runs', 'max_duration', 'max_queue', 'version', 'inputs', 'outputs', 'replay_safe', 'renamed_from',
+const LEG_KEYS = new Set(['from', 'to', 'label', 'max_runs', 'max_duration', 'max_queue', 'max_concurrency', 'version', 'inputs', 'outputs', 'replay_safe', 'renamed_from',
   'no_chain_from', 'isolation', 'requires', 'kind', 'asks', 'answer_source', 'expires', 'conditions', 'autonomous', 'spawns', 'reads_only', 'approves', 'trusted', 'arrives', 'reconciles', 'passes', 'suspend_output', 'options', 'question_from', 'needs_person', 'drawn_as', 'sessions']);
 export const FACT_KINDS = ['pr-opened', 'pr-verdict', 'pr-pushed', 'pr-merged'] as const;
 export type Verdict = 'approve' | 'changes';
@@ -238,6 +238,14 @@ export function validateCourse(json: unknown, arena?: ParsedCapabilityTypes): Co
       continue;
     }
     for (const k of Object.keys(s)) if (!STATION_KEYS.has(k)) add('unknown-key', `${at}.${k}`, `unknown key "${k}"`);
+    if ('high_watermark' in s || 'low_watermark' in s) {
+      const high = s.high_watermark;
+      if (!isInt(high) || high < 1 || high > 10_000 || (Array.isArray(json.end) && json.end.includes(id))) {
+        add('bound', `${at}.high_watermark`, 'expected 1 to 10000 on a non-end station');
+      } else if ('low_watermark' in s && (!isInt(s.low_watermark) || s.low_watermark < 0 || s.low_watermark >= high)) {
+        add('bound', `${at}.low_watermark`, 'expected an integer from zero to high_watermark minus one');
+      }
+    }
     // R-BTN-109: what any leg arriving here must have produced, by output name and schema id.
     if ('entry' in s) {
       if (!Array.isArray(s.entry) || s.entry.length > COURSE_LIST_MAX) add('entry', `${at}.entry`, `entry is a list of at most ${COURSE_LIST_MAX} requirements`);
@@ -335,6 +343,9 @@ export function validateCourse(json: unknown, arena?: ParsedCapabilityTypes): Co
     if ('max_runs' in l && !(isInt(l.max_runs) && l.max_runs >= 1)) add('bound', `${at}.max_runs`, 'max_runs is an integer of at least 1');
     if ('max_duration' in l && !(isInt(l.max_duration) && l.max_duration >= 60 && l.max_duration <= 604_800)) add('bound', `${at}.max_duration`, 'max_duration is an integer from 60 to 604800 seconds');
     if ('max_queue' in l && !(isInt(l.max_queue) && l.max_queue >= 1 && l.max_queue <= 10_000)) add('bound', `${at}.max_queue`, 'max_queue is an integer from 1 to 10000');
+    if ('max_concurrency' in l && (!isInt(l.max_concurrency) || l.max_concurrency < 1 || l.max_concurrency > 10_000 || l.kind === 'person' || 'arrives' in l)) {
+      add('bound', `${at}.max_concurrency`, 'expected 1 to 10000 on a leg run under a claim');
+    }
     if ('version' in l && !(isInt(l.version) && l.version >= 0)) add('bound', `${at}.version`, 'a contract version is an integer of at least 0');
     if ('replay_safe' in l && typeof l.replay_safe !== 'boolean') add('bound', `${at}.replay_safe`, 'replay_safe is true or false');
     // R-BTN-106: the legs a key that ran any of them on the ticket may not take this one.

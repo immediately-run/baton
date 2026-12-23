@@ -6,6 +6,8 @@ import { expect, it, vi } from 'vitest';
 import { forgeClient, forgeReader } from '../../src/defaults/forges';
 import { BUILT_INS } from '../../src/defaults/courses';
 import { writeStub } from '../../src/defaults/stubs';
+import { builtinExecutor } from '../../src/runner/executor';
+import { startObserved } from '../../src/runner/lifecycle';
 import routes from '../../src/defaults/forges/github-rest-routes.json';
 import { GITHUB_SYNC_QUERIES } from '../../src/shared/githubSyncQueries.mjs';
 import type { ForgeExec, ForgeRepo } from '../../src/defaults/forges/types';
@@ -146,17 +148,27 @@ assert.equal((await reconcileMerge({ ...ctx, leg: 'reconcile' })).reached, 'merg
     }
     expect(mergeLists).toEqual([['api', '--hostname', 'github.com', '--paginate', '--slurp', 'repos/unit/project/pulls?state=all&per_page=100']]);
 
-    // S-BTN-386: a session with only a token file can reconcile, including a mapped
+    // S-BTN-386: a builtin session with only a token file can reconcile, including a mapped
     // merge on a later page. The fake gh's journal must not receive another command.
     const before = readFileSync(journal, 'utf8');
     const tokenFile = join(checkout, 'token');
     writeFileSync(tokenFile, 'fixture-session-token\n');
     const reconcileStub = join(checkout, 'reconcile.mjs');
     await writeStub(BUILT_INS.find(({ id }) => id === 'create-pr')!, 'reconcile', reconcileStub);
-    execFileSync(process.execPath, ['--input-type=module', '-e', `
+    vi.stubEnv('BATON_GITHUB_API_URL', 'https://gate.example/api/v3');
+    vi.stubEnv('BATON_GITHUB_TOKEN_FILE', tokenFile);
+    const executor = builtinExecutor();
+    const handle = await startObserved(executor, { brief: {
+      kind: 'leg', session_id: 'routed-reconcile', checkout, paths: [], wrapper: reconcileStub,
+      env: { PATH: `${checkout}:${process.env.PATH}`, BATON_AGENT_WRAPPER: '', ROUTE_FIXTURE_MERGED: '1' },
+    } });
+    try {
+      const result = await executor.exec(handle, ['node', '--input-type=module', '-e', `
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { run } from ${JSON.stringify(reconcileStub)};
+assert.equal(process.env.GH_TOKEN, undefined);
+assert.equal(process.env.GITHUB_TOKEN, undefined);
 const calls = [];
 globalThis.fetch = async (input, init) => {
   const url = new URL(input);
@@ -178,8 +190,12 @@ globalThis.fetch = async (input, init) => {
 assert.equal((await run(${JSON.stringify({ checkout, ticket: { id: 'A-1' }, leg: 'reconcile', snapshot: { sha: git('rev-parse', 'HEAD') },
       claim: { station: 'pr-open' }, default_branch: 'main' })})).reached, 'merged');
 assert.deepEqual(calls, ${JSON.stringify([`/api/v3${base}/pulls/7`, `/api/v3${base}`, `/api/v3${base}`, `/api/v3${base}/pulls1`, `/api/v3${base}/pulls2`])});
-`], { cwd: checkout, env: { ...process.env, PATH: `${checkout}:${process.env.PATH}`, BATON_AGENT_WRAPPER: '', ROUTE_FIXTURE_MERGED: '1',
-      GH_TOKEN: '', GITHUB_TOKEN: '', BATON_GITHUB_API_URL: 'https://gate.example/api/v3', BATON_GITHUB_TOKEN_FILE: tokenFile } });
+`], { cwd: checkout }).result;
+      expect(result.status, result.stderr).toBe(0);
+    } finally {
+      await executor.stop(handle, 'test-ended');
+      vi.unstubAllEnvs();
+    }
     expect(readFileSync(journal, 'utf8')).toBe(before);
   } finally {
     rmSync(checkout, { recursive: true, force: true });

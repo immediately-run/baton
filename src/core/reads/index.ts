@@ -132,7 +132,7 @@ export async function dispatchRead(cx: ReadCtx, req: Request, url: URL): Promise
                AND revoked_at IS NULL AND deliver_interactions = 1`, principal.cred, repository).length > 0;
   const call: ReadCall = { action: hit.action, principal, caller, repository, params, url, req: who.req, sessionLink, runnerId: runner?.id, showInteractionLinks: principal.kind === 'session' || deliverInteractions };
   if (route.offers) selectOfferRunner(cx, call);
-  const conditional = route.etag === undefined ? true : route.etag === false ? false : route.etag(call);
+  const conditional = route.etag === undefined ? true : route.etag === false ? false : route.etag(call, cx);
   const etag = conditional ? etagOf(cx, call, route, runner) : null;
   if (etag && ifNoneMatch(req, etag)) return noStore(new Response(null, { status: 304, headers: { ETag: etag } }));
   const out = await route.run(cx, call);

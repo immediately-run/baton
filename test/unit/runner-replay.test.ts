@@ -46,6 +46,12 @@ describe('parseReplayArgs: the flags, unknown ones refused', () => {
   it('takes the ticket, the leg and the key; --home and --url default to the environment', () => {
     expect(parseReplayArgs(base, ENV)).toMatchObject({ repository: 'docs', ticket: 'T-1', leg: 'implement', home: '/home/leg/docs', url: 'https://baton.test', acceptMoved: false, executor: 'builtin' });
   });
+  it('uses BATON_KEY_FILE only when -i is absent (R-BTN-127)', () => {
+    const env = { ...ENV, BATON_KEY_FILE: '/home/leg/admin.key' };
+    expect(parseReplayArgs(['docs:T-1', 'implement'], env).key).toBe(env.BATON_KEY_FILE);
+    expect(parseReplayArgs(base, env).key).toBe(key[0]);
+    expect(() => parseReplayArgs(['docs:T-1', 'implement', '-i', ''], env)).toThrow(/-i/);
+  });
   it('names the run by number or id, one of the two', () => {
     expect(parseReplayArgs([...base, '--run', '3'], ENV).run).toBe(3);
     expect(parseReplayArgs([...base, '--run-id', 'r_01J'], ENV).runId).toBe('r_01J');
@@ -114,6 +120,12 @@ describe('pickRun: which run the flags name', () => {
 });
 
 describe('replayEnvironment: R-BTN-144\'s allowlist', () => {
+  it('S-BTN-386: allows explicit ordinary routes but never the trusted push URL', () => {
+    const host = { BATON_TRUSTED_PUSH_URL: 'https://trusted-push.example', BATON_GITHUB_TOKEN_FILE: '/fixture-token' };
+    expect(replayEnvironment(host, { home: '/tmp/h', envNames: Object.keys(host) })).toEqual({
+      HOME: '/tmp/h', BATON_REPLAY: '1', BATON_GITHUB_TOKEN_FILE: '/fixture-token',
+    });
+  });
   it('keeps PATH, LANG, TZ, TERM and an isolated HOME; nothing else of the runner\'s own', () => {
     const env = replayEnvironment({ ...ENV, BATON_TOKEN: 'tok', SSH_AUTH_SOCK: '/sock', GIT_ASKPASS: '/ask', HOME: '/home/leg', CREDENTIALS: 'x' }, { home: '/tmp/replay-home' });
     expect(env).toEqual({ HOME: '/tmp/replay-home', PATH: '/usr/bin', LANG: 'C', TERM: 'xterm', BATON_REPLAY: '1' });

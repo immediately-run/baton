@@ -74,6 +74,26 @@ beforeEach(async () => {
 });
 
 describe('S-BTN-222: an interaction request (R-BTN-195)', () => {
+  it('S-BTN-454: reads a lost question reply without superseding it and retires receipts at end', async () => {
+    const { secret } = await register('vm-a');
+    const { json: c } = await claimItem('vm-a', secret, { ticket_id: 'docs:A' });
+    const id = c.claim_id;
+    expect((await advance('vm-a', secret, id, { leg: 'implement' })).status).toBe(200);
+    await beat('vm-a', secret, { session_url: LINK });
+    const body = { type: 'interact', disposition: 'notify', operation_id: 'a0ea1077-1565-4126-81e2-d7c91bc5564a' };
+    const lookup = () => runnerCall(`/v1/runner/claims/${id}/receipts/conditions`, { cred: 'vm-a', secret, body });
+    expect((await lookup()).ok).toBe(false);
+    expect(await conditionRows()).toHaveLength(0);
+    const original = await raise1('vm-a', secret, id, body);
+    expect(original.status).toBe(200);
+    expect(await (await lookup()).json()).toEqual(original.json);
+    expect(await raise1('vm-a', secret, id, body)).toEqual(original);
+    expect((await raise1('vm-a', secret, id, { ...body, severity: 'high' })).status).not.toBe(200);
+    expect(await conditionRows()).toHaveLength(1);
+    await endClaim('vm-a', secret, id, { end_reason: 'released:cannot-finish:transient' });
+    expect(await rows('SELECT operation_id FROM runner_receipts WHERE claim_id = ?', id)).toEqual([]);
+    expect((await lookup()).ok).toBe(false);
+  });
   it('a linked run raises interact: Baton\'s url is the stored session link, the runner\'s ignored; no handler is filed; it is listed; a second raise supersedes; the run\'s end closes it', async () => {
     const w = await register('vm-a');
     const { json: c } = await claimItem('vm-a', w.secret, { ticket_id: 'docs:A' });

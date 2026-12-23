@@ -397,6 +397,46 @@ describe('syncMain’s sync key (B-88, R-BTN-93)', () => {
     expect(await waiting()).toEqual([]);
   });
 
+  it('IR-167: sync looks for an unconfirmed end\'s commit in the repositories its ticket names, but asks the home once', async () => {
+    dir = await scaffold();
+    keyDir = mkdtempSync(join(tmpdir(), 'baton-evidence-facts-'));
+    const factsFile = join(keyDir, 'facts.json');
+    writeFileSync(factsFile, '[]');
+    writeFileSync(join(dir, 'tickets', 'one.mdx'), '---\nid: T-1\ntitle: One\nrepos: [O/Home, o/code]\n---\n');
+    commitAll(dir);
+    execFileSync('git', ['-C', dir, 'remote', 'set-url', 'origin', join(keyDir, 'absent')]); // no fetch leaves the machine
+    const commit = 'c'.repeat(40);
+    const nowhere = 'd'.repeat(40);
+    const asked: string[] = [];
+    vi.stubEnv('GITHUB_TOKEN', 'tok');
+    vi.stubGlobal('fetch', async (input: string | URL | Request) => {
+      const { pathname } = new URL(input instanceof Request ? input.url : input);
+      asked.push(pathname);
+      return new Response(null, { status: pathname === `/repos/o/code/commits/${commit}` ? 200 : 404 });
+    });
+    const { transport, seen } = recording();
+    const observing: Transport = async (req) => {
+      const answer = await transport(req);
+      if (new URL(req.url).pathname !== '/v1/sync/observation') return answer;
+      return Response.json({
+        sha: null, observation: 1, home: { forge: 'github', path: 'o/home', webBase: 'https://github.com/o/home' },
+        code_repos: [{ forge: 'github', path: 'o/code', web_base: 'https://github.com/o/code' }],
+        unconfirmed: [{ ticket: 'T-1', claim: 7, evidence: commit }, { ticket: 'T-1', claim: 8, evidence: nowhere }],
+      });
+    };
+    try {
+      expect(await syncMain({ root: dir, url: 'https://baton.test', factsFile, token: 'test', transport: observing, log: () => {} })).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+    // The run starts at either end; each asks the home, then the code repository.
+    expect(asked.toSorted()).toEqual([commit, nowhere].flatMap((sha) => [`/repos/o/code/commits/${sha}`, `/repos/o/home/commits/${sha}`]).toSorted());
+    const board = await seen.at(-1)!.json() as { attestations: unknown[] };
+    expect(board.attestations).toContainEqual({ type: 'std:git.evidence@1', ticket: 'T-1', ref: '7', value: { claim: 7, evidence: commit, found: true } });
+    expect(board.attestations).toContainEqual({ type: 'std:git.evidence@1', ticket: 'T-1', ref: '8', value: { claim: 8, evidence: nowhere, found: false } });
+  });
+
   it('S-BTN-189: sync refuses a duplicate in the Dibber store without posting', async () => {
     dir = await scaffold();
     keyDir = mkdtempSync(join(tmpdir(), 'baton-dibber-facts-'));
@@ -3862,9 +3902,9 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
       .rejects.toThrow("GitHub https://api.github.com/repos/o/private/pulls?state=all&per_page=100: 404 — o/private is named in repos: by A-1, B-2; the sync's token cannot read it, or it does not exist");
     // Only the list's 403 or 404 says so: a failure reading a listed PR's detail is passed through as it is.
     const lists = githubFake({ '/repos/o/r/pulls?state=all': [], '/repos/o/site/pulls?state=all': [pr(7, 'claude/A-1-x', 'open')] });
-    vi.stubGlobal('fetch', async (url: string, init?: { body?: string }) => (url.endsWith('/graphql') ? new Response('{}', { status: 502 }) : lists(url, init)));
+    vi.stubGlobal('fetch', async (url: string, init?: { body?: string }) => (url.endsWith('/graphql') ? new Response('{}', { status: 400, headers: { 'retry-after': '1' } }) : lists(url, init)));
     const detail = githubFacts(dir, () => {}, () => true, [{ repository: 'o/site', tickets: ['A-1'] }]);
-    await expect(detail).rejects.toThrow('GitHub https://api.github.com/graphql BatonPrDetail (o/site): 502');
+    await expect(detail).rejects.toThrow('GitHub https://api.github.com/graphql BatonPrDetail (o/site): 400');
     await expect(detail).rejects.not.toThrow('named in repos:');
     // A rate-limit 403 on the list is the token's budget, not the repository: passed through too.
     vi.stubGlobal('fetch', async (url: string) => url.includes('/repos/o/r/')
@@ -3991,9 +4031,10 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
 
   it.each([
     [403, { 'x-ratelimit-remaining': '0' }],
+    [403, { 'retry-after': '1' }],
     [429, {}],
-    [502, {}],
-  ] as const)('does not fall back on a GraphQL rate limit or outage (%i, S-BTN-396)', async (status, headers) => {
+    [503, { 'retry-after': '1', 'x-ratelimit-remaining': '0' }],
+  ] as const)('does not retry or fall back on a GraphQL rate limit (%i, S-BTN-396, S-BTN-451)', async (status, headers) => {
     vi.stubGlobal('fetch', async (url: string) => {
       calls.push(url);
       if (url.endsWith('/graphql')) return new Response(null, { status, headers });
@@ -4001,6 +4042,124 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
     });
     await expect(githubFacts(dir, () => {}, () => true)).rejects.toThrow(`BatonPrDetail (o/r): ${status}`);
     expect(calls).toHaveLength(2);
+  });
+
+  it.each(['GET', 'POST'] as const)('re-reads the routed token on a %s retry (S-BTN-451, R-BTN-369)', async (method) => {
+    const tokenFile = join(dir, 'fixture-token');
+    const first = 'fixture-original-token';
+    const rotated = 'fixture-rotated-token';
+    writeFileSync(tokenFile, first);
+    vi.stubEnv('BATON_GITHUB_API_URL', 'https://gate.example/api/v3');
+    vi.stubEnv('BATON_GITHUB_TOKEN_FILE', tokenFile);
+    const auth: (string | null)[] = [];
+    vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) => {
+      if (init?.method !== method) return Response.json([pr(1, 'claude/A-1-x', 'open')]);
+      auth.push(new Headers(init.headers).get('authorization'));
+      if (auth.length === 1) {
+        writeFileSync(tokenFile, rotated);
+        return new Response(null, { status: 502 });
+      }
+      if (auth.at(-1) !== `Bearer ${rotated}`) return new Response(null, { status: 401 });
+      if (method === 'GET') return Response.json([pr(1, 'claude/A-1-x', 'open')]);
+      return Response.json({ errors: [{ message: `rejected token ${rotated}` }] });
+    });
+    const facts = githubFacts(dir, () => {}, () => method === 'POST');
+    if (method === 'GET') await expect(facts).resolves.toHaveLength(1);
+    else {
+      await expect(facts).rejects.toThrow('rejected token');
+      await expect(facts).rejects.not.toThrow(rotated);
+    }
+    expect(auth).toEqual([`Bearer ${first}`, `Bearer ${rotated}`]);
+  });
+
+  it('does not retry or fall back on a non-timeout fetch error (S-BTN-451)', async () => {
+    const failure = new TypeError('fetch failed', { cause: Object.assign(new Error('connection refused'), { code: 'ECONNREFUSED' }) });
+    const fetchImpl = vi.fn(async (url: string) => {
+      if (url.endsWith('/graphql')) throw failure;
+      return Response.json([pr(1, 'claude/A-1-x', 'open')]);
+    });
+    vi.stubGlobal('fetch', fetchImpl);
+    await expect(githubFacts(dir, () => {}, () => true)).rejects.toBe(failure);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    [502, false],
+    [500, true], [502, true], [503, true], [504, true],
+    ['truncated', false], ['timeout', false], ['connect timeout', false],
+  ] as const)('posts one sync after GraphQL %s (exhausts with Retry-After: %s, S-BTN-451)', async (fault, exhausts) => {
+    const root = mkdtempSync(join(tmpdir(), 'baton-retry-sync-'));
+    try {
+      gitInit(root);
+      execFileSync('git', ['-C', root, 'remote', 'add', 'origin', 'https://github.com/o/r.git']);
+      mkdirSync(join(root, 'tickets'));
+      writeFileSync(join(root, 'tickets', 'one.mdx'), '---\nid: A-1\ntitle: One\n---\n');
+      expect(await initMain([], { root, log: () => {} })).toBe(0);
+      commitAll(root);
+      const fake = githubFake({ '/repos/o/r/pulls?state=all': [pr(1, 'claude/A-1-x', 'open')] }, calls);
+      const bodies: string[] = [];
+      vi.stubGlobal('fetch', async (url: string, init?: { body?: string }) => {
+        if (url.endsWith('/graphql')) {
+          bodies.push(init?.body ?? '');
+          if (exhausts || bodies.length === 1) {
+            if (fault === 'timeout') throw new DOMException('timed out', 'TimeoutError');
+            if (fault === 'connect timeout') throw new TypeError('fetch failed', {
+              cause: Object.assign(new Error('Connect Timeout Error'), { code: 'UND_ERR_CONNECT_TIMEOUT' }),
+            });
+            if (fault === 'truncated') return new Response('{"data":');
+            return new Response(null, { status: fault, headers: exhausts ? { 'retry-after': '1' } : {} });
+          }
+        }
+        return fake(url, init);
+      });
+      const routes: string[] = [];
+      const log: string[] = [];
+      const code = await syncMain({ root, url: 'https://baton.test', token: 't', log: (line) => log.push(line), transport: async (req) => {
+        const path = new URL(req.url).pathname;
+        routes.push(path);
+        return Response.json(path === '/v1/sync/observation' ? { sha: null, observation: 1 } : { sha: null });
+      } });
+      expect(code, log.join('\n')).toBe(0);
+      expect(routes).toEqual(['/v1/sync/observation', '/v1/sync/head', '/v1/sync/board']);
+      expect(bodies).toHaveLength(exhausts ? 3 : 2);
+      expect(new Set(bodies).size).toBe(1);
+      const reason = fault === 'truncated' ? '200 unreadable JSON' : fault === 'connect timeout' ? 'timeout' : String(fault);
+      const retries = log.filter((line) => line.includes('— retry '));
+      expect(retries).toHaveLength(bodies.length - 1);
+      retries.forEach((line, i) => expect(line).toContain(`BatonPrDetail (o/r): ${reason} — retry ${i + 1}/2`));
+      expect(calls.includes('/repos/o/r/pulls/1/commits')).toBe(exhausts);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('uses REST for only the failed batch and retries an unreadable REST page (S-BTN-451)', async () => {
+    const prs = Array.from({ length: 26 }, (_, i) => pr(i + 1, `claude/A-${i + 1}-x`, 'open'));
+    const fake = githubFake({ '/repos/o/r/pulls?state=all': prs }, calls);
+    let graphql = 0;
+    let rest = 0;
+    vi.stubGlobal('fetch', async (url: string, init?: { body?: string }) => {
+      if (url.endsWith('/graphql') && ++graphql <= 3) return new Response(null, { status: 504 });
+      if (url.includes('/pulls/1/commits') && ++rest === 1) return new Response('[');
+      return fake(url, init);
+    });
+    expect(await githubFacts(dir, () => {}, () => true)).toHaveLength(26);
+    expect(graphql).toBe(4);
+    expect(rest).toBe(2);
+    expect(calls).toContain('graphql o/r 26');
+    expect(calls).not.toContain('/repos/o/r/pulls/26/commits');
+  });
+
+  it('charges failed reads and retries to the same budget (S-BTN-451)', async () => {
+    const fake = githubFake(paged({}, 'o/r', 40), calls);
+    let wireRequests = 0;
+    vi.stubGlobal('fetch', async (url: string, init?: { body?: string }) => {
+      if (++wireRequests === 200) return new Response(null, { status: 500 });
+      return fake(url, init);
+    });
+    // Forty list pages and exactly 160 detail batches normally fit in the budget.
+    await expect(githubFacts(dir, () => {}, () => true)).rejects.toThrow('more than 200 requests');
+    expect(wireRequests).toBe(200);
   });
 
   it('reads over REST in full each connection that overflows: commits, reviews and the head\'s check runs (B-35)', async () => {
