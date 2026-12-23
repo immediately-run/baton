@@ -1,7 +1,7 @@
 // courses.test.tsx — B-212 and B-223: the Courses screens on B-197's `course.show`.
 // `CourseGraph` marks a blocked leg as an edge and draws no station for it (R-BTN-126), marks a
-// leg over `max_queue` with its intake as text, and gives every group a name; the list's card
-// draws the header line, the table's p50 figures from the read and the refused notice; the
+// leg over `max_queue` with its intake as text, and gives every group a name; the list's cards
+// draw ranked stations, ticket and arrival counts, and the refused notice; the
 // course page's edge panel lists the leg's runs with the log directory as text and an unlisted
 // session link as text, its station panel the resting tickets, its tickets table a second page
 // by cursor; `?since=` round-trips; hostile strings stay text; and the fixture's station and leg
@@ -203,40 +203,50 @@ describe('CourseGraph (B-212 item 2)', () => {
   });
 });
 
-describe('the Courses list (B-212 item 3)', () => {
-  it('draws a card per course from the summary: header line, the table’s figures, the refusal', async () => {
+describe('the Courses list (S-BTN-289)', () => {
+  it('links one card per course with ranked stations, counts and refused files rendered as text', async () => {
+    const short = course({
+      refused: { version: 8, reason: `oneOf is ${HOSTILE}` },
+      course: { id: 'course-a', version: 7, min_runner_version: 7, file: {
+        ...FILE, stations: Object.fromEntries([...STATIONS].reverse().map(s => [s, {}])),
+      } },
+    });
+    const names = ['entry', 'step-one', 'step-two', 'step-three', HOSTILE, 'other-end'];
+    const long = course({
+      intake: 'open', counts: { tickets: 1 },
+      course: { id: 'course-b', version: 2, min_runner_version: null, file: {
+        start: names[0], end: names.slice(-2), stations: Object.fromEntries([...names.slice(-2), ...names.slice(0, 4).reverse()].map(s => [s, {}])),
+        legs: Object.fromEntries(names.slice(1).map((s, i) => [`leg-${i}`, { from: names[Math.min(i, 3)], to: s }])),
+      } },
+      stations: names.map((station, i) => ({ station, start: i === 0, end: i >= 4, resting: 0, claimed: 0, arrived_today: i })),
+    });
+    const refused = course({ course: { id: 'course-c', version: null, file: null, min_runner_version: null },
+      intake: null, legs: [], stations: [], counts: { tickets: 0 }, refused: { version: 1, reason: 'no start' } });
+    const base = '/v1/repositories/docs/courses';
     const { calls } = mockFetch({
-      '/v1/repositories/docs/courses': { courses: [{ id: 'course-a', version: 7 }, { id: 'course-b', version: null }] },
-      '/v1/repositories/docs/courses/course-a?summary=1&since=7d': course({ summary: true, refused: { version: 8, reason: `oneOf is ${HOSTILE}` } }),
-      '/v1/repositories/docs/courses/course-b?summary=1&since=7d': course({ summary: true, course: { id: 'course-b', version: null, file: null, min_runner_version: null }, legs: [], stations: [], refused: { version: 1, reason: 'no start' } }),
+      [base]: { courses: [short.course, long.course, refused.course] },
+      [`${base}/course-a?summary=1`]: short,
+      [`${base}/course-b?summary=1`]: long,
+      [`${base}/course-c?summary=1`]: refused,
     });
     renderWithShell(<CoursesScreen {...props('repository/courses', { repository: 'docs' })} />, { repos, now: NOW });
-    await screen.findByRole('heading', { name: 'Courses' });
-    await screen.findByText(/stays in force/);
-    const cards = [...document.querySelectorAll('.course-card')] as HTMLElement[];
-    expect(cards.length).toBe(2);
-    const a = within(cards[0]);
-    expect(a.getByRole('link', { name: 'course-a' }).getAttribute('href')).toBe('/repositories/docs/courses/course-a');
-    expect(cards[0].querySelector('.card-aside')!.textContent).toBe('v7');
-    expect(cards[0].querySelector('.course-line')!.textContent).toBe(`runners 5 declaring, 3 alive · 239 tickets on it · window 7 d · ${STATIONS[3]} 18 in 24 h`);
-    expect(a.getByRole('region', { name: 'Intake recovery' }).textContent).toContain('2 fewer needed');
-    expect(a.getByText('Review recovery plan →').getAttribute('href')).toBe('/repositories/docs/courses/course-a');
-    fireEvent.click(a.getByText('Leg statistics', { selector: 'summary' }));
-    // The refused notice names the version kept; its reason is text.
-    expect(cards[0].querySelector('.band')!.textContent).toContain(`version 8, was refused: oneOf is ${HOSTILE}`);
+    const list = within(await screen.findByRole('list', { name: 'Courses' }));
+    const a = await list.findByRole('link', { name: /course-a v7 .*239 tickets on it/ });
+    const b = await list.findByRole('link', { name: /course-b v2 .*1 ticket on it/ });
+    const c = await list.findByRole('link', { name: /course-c .*No version is in force/ });
+    expect(list.getAllByRole('listitem')).toHaveLength(3);
+    expect(list.getAllByRole('link')).toEqual([a, b, c]);
+    expect([a, b, c].map(link => link.getAttribute('href'))).toEqual(['course-a', 'course-b', 'course-c'].map(id => `/repositories/docs/courses/${id}`));
+    expect(within(a).getByText(STATIONS.join(' → '))).toBeDefined();
+    expect(a.textContent).toContain(`239 tickets on it · 18 ${STATIONS[3]} / 24 h`);
+    expect(a.textContent).toContain(`version 8, was refused: oneOf is ${HOSTILE}. Version 7 stays in force.`);
+    expect(within(b).getByText(`entry → … → ${HOSTILE} · 6 stations · 5 legs`)).toBeDefined();
+    expect(b.textContent).toContain(`1 ticket on it · 4 ${HOSTILE} / 24 h · 5 other-end / 24 h`);
+    expect(c.textContent).toContain('No file of this course was ever accepted.');
+    expect(c.textContent).toContain('version 1, was refused: no start. No version is in force.');
     expect(document.querySelector('img')).toBeNull();
-    expect(cards[0].querySelector('.cg-map')).toBeNull();
-    // The table: the read's figures, nothing computed here.
-    const rows = a.getAllByRole('row');
-    expect([...rows[0].querySelectorAll('th')].map((h) => h.textContent)).toEqual(['Leg', 'From → to', 'State', 'Queue', 'Requires', 'Outputs', 'Timeout', 'Max runs', 'p50 wait', 'p50 run', 'Runs', 'Fail rate']);
-    expect([...rows[1].children].map((c) => c.textContent)).toEqual([LEGS[0], `${STATIONS[0]} → ${STATIONS[1]}`, '○ 3 ready', '4 of 2 ▲ over limit', 'cap-make', 'out-result', '1.5 h', '3', '1.5 h', '12 min', '10', '20 %']);
-    expect([...rows[2].children].map((c) => c.textContent).slice(2, 4)).toEqual(['▲ 3 blocked · 1 running · 1 ready', '0']);
-    expect(rows[2].children[9].textContent).toBe('1 d');
-    // A course whose only file was refused.
-    expect(cards[1].textContent).toContain('No file of this course was ever accepted.');
-    expect(cards[1].textContent).toContain('No version is in force.');
-    // The summary read only: no full course read, no ticket page.
-    expect(calls.map((c) => c.path).sort()).toEqual(['/v1/repositories/docs/courses', '/v1/repositories/docs/courses/course-a?summary=1&since=7d', '/v1/repositories/docs/courses/course-b?summary=1&since=7d']);
+    expect(document.querySelector('.cg-map, table, details')).toBeNull();
+    expect(calls.map((call) => call.path).sort()).toEqual([base, ...[short, long, refused].map(c => `${base}/${c.course.id}?summary=1`)]);
   });
 
   it('says so when the repository has no course', async () => {
@@ -347,6 +357,12 @@ describe('the course page (B-223)', () => {
     renderWithShell(<CoursePage {...props('repository/courses/{course}', { repository: 'docs', course: 'course-a' })} />, { repos, now: NOW });
     await screen.findByRole('heading', { level: 1, name: 'Course course-a' });
     expect(document.querySelector('.cg-map')).not.toBeNull();
+    const legs = screen.getByRole('table', { name: 'The course’s legs' });
+    const rows = within(legs).getAllByRole('row');
+    expect([...rows[0].querySelectorAll('th')].map((h) => h.textContent)).toEqual(['Leg', 'From → to', 'State', 'Queue', 'Requires', 'Outputs', 'Timeout', 'Max runs', 'p50 wait', 'p50 run', 'Runs', 'Fail rate']);
+    expect([...rows[1].children].map((cell) => cell.textContent)).toEqual([LEGS[0], `${STATIONS[0]} → ${STATIONS[1]}`, '○ 3 ready', '4 of 2 ▲ over limit', 'cap-make', 'out-result', '1.5 h', '3', '1.5 h', '12 min', '10', '20 %']);
+    expect([...rows[2].children].map((cell) => cell.textContent).slice(2, 4)).toEqual(['▲ 3 blocked · 1 running · 1 ready', '0']);
+    expect(rows[2].children[9].textContent).toBe('1 d');
 
     // The blocked edge: its panel.
     const edge = document.querySelector(`.cg-chip[data-leg="${LEGS[1]}"]`)!;

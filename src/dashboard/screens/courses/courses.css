@@ -1,15 +1,26 @@
 /* courses.css — the Courses screens' own pieces (B-212, B-223): the card, the graph and the
    panels. Tokens only; a leg's state is a shape and a word before it is a colour. */
-.course-cards { display: flex; flex-direction: column; gap: 16px; }
-.course-card { gap: 10px; }
-.course-diagnostics { min-width: 0; }
-.course-diagnostics summary, .recovery summary { cursor: pointer; color: var(--link); padding: 8px 0; }
+.course-cards {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 12px; list-style: none; margin: 0; padding: 0;
+}
+.course-cards > li { display: flex; min-width: 0; }
+.course-card {
+  flex: 1; display: flex; flex-direction: column; gap: 10px; padding: 16px 18px;
+  border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel);
+  color: var(--fg); font-size: 13px; overflow-wrap: anywhere;
+}
+.course-card > p { margin: 0; }
+.course-card-title { font-size: 14px; font-weight: 600; }
+a.course-card:hover { border-color: var(--fg); text-decoration: none; }
+.course-card:focus-visible { outline: 2px solid var(--link); outline-offset: 3px; }
+.course-card .band { margin: 0; }
+.recovery summary { cursor: pointer; color: var(--link); padding: 8px 0; }
 .recovery {
   border: 1px solid var(--line2); border-left: 3px solid var(--warn); border-radius: var(--radius);
   background: var(--panel); padding: 16px; margin-bottom: 14px; display: grid; gap: 12px;
   grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; font-size: 14px; line-height: 1.5;
 }
-.course-card .recovery { background: var(--sunk); margin: 0; }
 .recovery h3 { margin: 0; font-size: 16px; }
 .recovery p, .recovery ul { margin: 4px 0; }
 .recovery ul { padding-left: 20px; }
@@ -38,8 +49,8 @@
 .leg-blocked, .leg-held { color: var(--warn); font-weight: 600; }
 .leg-running { color: var(--ok); }
 .leg-quiet { color: var(--mut); }
-.course-card .chips, .course-panel .chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
-.course-card .chip, .course-panel .chip, .table .chip { font: 11.5px/1.5 var(--mono); padding: 0 6px; border: 1px solid var(--line2); border-radius: 999px; }
+.course-panel .chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
+.course-panel .chip, .table .chip { font: 11.5px/1.5 var(--mono); padding: 0 6px; border: 1px solid var(--line2); border-radius: 999px; }
 .table .chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
 
 .cg-box { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); min-width: 0; max-width: 100%; }
