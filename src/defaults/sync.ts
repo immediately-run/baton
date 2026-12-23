@@ -2,7 +2,7 @@ import { batonCoordinates, dibberConfigNamesBaton, DIBBER_CONFIG_PATH } from './
 // `baton repo sync` (R-BTN-74, R-BTN-93): read, then post one repository observation.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createHash } from 'node:crypto';
+import { createHash, randomInt } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -1108,6 +1108,7 @@ function evidencePorts(root: string, record: BatonRecord | undefined, tickets: T
     },
     forgeRead: evidenceReader(home, known),
     reposOf: (ticket) => (tickets.find((t) => t.id === ticket)?.repos ?? []).filter((r) => home === null || !sameRepoName(r, home.path)),
+    startAt: (length) => (length ? randomInt(length) : 0),
     log,
   };
 }

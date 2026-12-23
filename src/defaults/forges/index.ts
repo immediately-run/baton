@@ -433,7 +433,7 @@ const SHA = /^[0-9a-f]{40}$/;
  *  evidence no adapter may be asked about (no credential, an unknown host, a form it does not
  *  read), so a credential is never sent anywhere but a known host's API. With `repo`, a commit is
  *  read at that registered repository instead of the home; on an arena that registers none, at
- *  that path on the home's forge, as its PRs are (`readForgeFacts`). */
+ *  that path on the home's forge, only under the home's owner (R-BTN-140). */
 export function evidenceReader(home: ForgeRepo | null, known: readonly ForgeRepo[], opts: ForgeOptions = {}): (evidence: string, repo?: string) => (() => Promise<number | null>) | null {
   const hosts = new Map<string, PrForge>();
   for (const f of PR_FORGES) if (ADAPTERS[f].attest) hosts.set(publicHost(f), f);
@@ -444,7 +444,9 @@ export function evidenceReader(home: ForgeRepo | null, known: readonly ForgeRepo
     if (!clients.has(key)) clients.set(key, forgeClient(r, opts));
     return clients.get(key)!;
   };
-  const named = (path: string) => known.find((r) => sameRepo(r.path, path)) ?? (home && !known.length ? siblingOf(home, path) : null);
+  const ownerOf = (path: string) => path.slice(0, path.lastIndexOf('/')).toLowerCase();
+  const named = (path: string) => known.find((r) => sameRepo(r.path, path))
+    ?? (home && !known.length && ownerOf(path) === ownerOf(home.path) ? siblingOf(home, path) : null);
   return (evidence, repo) => {
     if (SHA.test(evidence)) {
       const at = repo === undefined ? home : named(repo);

@@ -20,8 +20,9 @@
 
 export const GIT_EVIDENCE_TYPE = 'std:git.evidence@1';
 /** The most forge requests one run spends on evidence: each unconfirmed end is asked again every
- *  sync until it is confirmed or resolved, so a backlog is worked through over runs, oldest
- *  first, inside the token's hourly budget beside the fact adapter's own MAX_REQUESTS. */
+ *  sync until it is confirmed or resolved, so a backlog is worked through over runs, inside the
+ *  token's hourly budget beside the fact adapter's own MAX_REQUESTS. Each run starts at another
+ *  place in the list, so ends that are never found cannot keep the rest from being asked. */
 export const EVIDENCE_REQUESTS_MAX = 60;
 
 export interface UnconfirmedEnd {
@@ -47,6 +48,8 @@ export interface EvidencePorts {
   forgeRead: (evidence: string, repo?: string) => (() => Promise<number | null>) | null;
   /** The repositories the ticket names in `repos:` (`owner/name`), but for the home. */
   reposOf: (ticket: string) => readonly string[];
+  /** Where in a list of `length` ends this run starts, wrapping round. */
+  startAt: (length: number) => number;
   log: (line: string) => void;
 }
 
@@ -68,7 +71,8 @@ export async function attestEvidence(list: readonly UnconfirmedEnd[], ports: Evi
     if (status === 404 || status === 410 || status === 422) return false;
     return null;
   };
-  for (const u of list) {
+  const start = ports.startAt(list.length);
+  for (const u of [...list.slice(start), ...list.slice(0, start)]) {
     if (!Number.isSafeInteger(u.claim) || typeof u.evidence !== 'string' || typeof u.ticket !== 'string') continue;
     let found: boolean | null = null;
     const read = ports.forgeRead(u.evidence);
