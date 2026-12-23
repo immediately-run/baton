@@ -799,7 +799,7 @@ export async function migrateMarkersMain(argv: string[], io: { root?: string; lo
  *  wherever they sit and a check kept in the repository is rewritten by the push it guards. The
  *  owner installs it outside the repository (a user-level SessionStart hook, or the environment's
  *  setup script; the runbook shows both), so it reads the repository's owner signing keys from
- *  Baton with the key `-i` names and refuses — exit 1, naming every path and commit — when the
+ *  Baton with the selected owner key and refuses — exit 1, naming every path and commit — when the
  *  checkout's agent configuration was last changed in a commit no owner key signed. A privileged
  *  session that refuses to open is this command's exit code in the owner's settings; Baton's own
  *  part is the notice, which names the same paths for every reader of the board. */
@@ -819,7 +819,7 @@ export async function verifyConfigMain(argv: string[], io: { keys: { public_key:
   // B-121: the repository may be the home in force's, passed by the CLI when the REPOSITORY
   // position was omitted — a named one (the positional) always wins over it.
   const repository = positional[0] ?? io.repository;
-  if (repository == null) throw new Error('baton owner -i KEY verify-config REPOSITORY [--checkout DIR]');
+  if (repository == null) throw new Error('baton owner [-i KEY] verify-config REPOSITORY [--checkout DIR]');
   if (!io.keys.length) {
     log(`baton: ${repository} has no owner signing keys registered as human-only (BATON_HUMAN_KEYS or /v1/human-keys, then \`baton owner owners\`) — nothing can be owner-signed, and the check cannot pass (B-127)`);
     return 1;

@@ -14,7 +14,7 @@ import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, rea
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { send } from '../client/send.mjs';
-import { DEFAULT_URL } from '../client/config.mjs';
+import { DEFAULT_URL, requireIdentityFile } from '../client/config.mjs';
 import { resolveHomes } from '../defaults/homes';
 import { checkRaise, dispositionOf, errorClassOf, raiseRestarts, SEVERITIES } from '../core/conditionTypes';
 import { checkEnd } from '../core/validate';
@@ -64,7 +64,7 @@ interface ClaimState {
 }
 
 const USAGE = [
-  'usage: baton session claim <repository>:<ticket> -i KEY [--leg LEG] [--lease SECONDS] [--url URL] [--home NAME]',
+  'usage: baton session claim <repository>:<ticket> [-i KEY] [--leg LEG] [--lease SECONDS] [--url URL] [--home NAME]',
   '       baton session status',
   '       baton session release [<claim id> | <repository>:<ticket>]',
   '',
@@ -96,7 +96,7 @@ async function claim(io: SessionIo, argv: string[]): Promise<number> {
   const ticket = f.positional[0];
   if (f.positional.length !== 1 || !ticket) throw new Error(USAGE);
   if (!ticket.includes(':')) throw new Error(`${ticket}: name the ticket with its repository, <repository>:<id> (R-BTN-372)`);
-  const key = f.values['-i'] ?? f.values['--identity'] ?? fail('-i KEY: your own key, an owner key of the ticket\'s arena (R-BTN-372)');
+  const key = requireIdentityFile(f.values['-i'] ?? f.values['--identity'], "your own key, an owner key of the ticket's arena (R-BTN-372)", io.env);
   const url = baseUrl(io, f.values['--url'], f.values['--home']);
   const lease = f.values['--lease'] != null ? Number(f.values['--lease']) : undefined;
   if (lease !== undefined && !Number.isFinite(lease)) throw new Error('--lease: a number of seconds (900 to 86400)');

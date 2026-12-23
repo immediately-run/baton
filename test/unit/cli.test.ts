@@ -717,6 +717,7 @@ describe('S-BTN-126: owner API key supplied by a proxy', () => {
   const placeholder = 'proxy-placeholder_123';
   beforeEach(() => {
     vi.stubEnv('BATON_OWNER_KEY', placeholder);
+    vi.stubEnv('BATON_KEY_FILE', undefined);
     vi.stubEnv('BATON_URL', ORIGIN);
     vi.stubEnv('BATON_HOME', undefined);
   });
@@ -726,6 +727,7 @@ describe('S-BTN-126: owner API key supplied by a proxy', () => {
   });
 
   it('uses the placeholder for reads and writes; the substituted key determines permission', async () => {
+    vi.stubEnv('BATON_KEY_FILE', 'unused-when-proxy-selected');
     const admin = await makeApiKey();
     const owner = await makeApiKey();
     await setAdminKeys(admin.line);

@@ -66,10 +66,10 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     `public_key`.
   - **How it is sent.** `Authorization: Bearer <key>` in place of a signature, on `/v1/admin/*`,
     `/v1/owner/*`, `/v1/runner/*` and the arena reads; a runner adds its secret
-    (R-BTN-14). `baton … -i FILE`, `BATON_KEY_FILE` and `BATON_KEY` send it under R-BTN-158's
-    transport rule. Baton hashes the key and compares every byte
-    with the hash on the public line its fingerprint names. An unknown fingerprint, a wrong
-    secret or a malformed bearer is `unauthenticated`.
+    (R-BTN-14). The CLI selects the key file by R-BTN-127; a runner can also take the key
+    directly from `BATON_KEY`. R-BTN-158 governs transport. Baton hashes the key and compares
+    every byte with the hash on the public line its fingerprint names. An unknown fingerprint,
+    a wrong secret or a malformed bearer is `unauthenticated`.
   - **Signing proxies.** On a route accepting an API key, Baton authenticates that bearer
     even when a proxy adds a single `web-bot-auth` signature covering `@authority` and
     `signature-agent`. The proxy supplies no authority. The signature must have one matching
@@ -297,10 +297,17 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     API key (R-BTN-159). It excludes `-i` and sends the `BATON_OWNER_KEY` placeholder only to
     the HTTPS origin configured by `BATON_URL` (or the default), port 443, without following
     redirects. The proxy substitutes the key; a missing placeholder or a literal API key fails
-    before the request. Otherwise the key is the one `-i <file>` names, else the one `keys.json` (R-BTN-137) maps
-    to the role for the origin called. A human-only key is mapped only where its custody allows
-    (R-BTN-185), else given as `-i`. A command whose caller is an approver list tries the roles
-    the list in force names (R-BTN-188). No key for the role exits 2, naming the role.
+    before the request. Proxy mode ignores `BATON_KEY_FILE`.
+    - When a command needs a key file, it uses `-i <file>` if given, else `BATON_KEY_FILE`.
+      The final fallback is the key `keys.json` maps to the role for the origin called
+      (R-BTN-137; this lookup is not built yet). A blank `BATON_KEY_FILE` counts as unset.
+      A blank `-i` argument is an error. If the file cannot be used or Baton refuses its key,
+      the CLI never tries another key. Setting the variable alone does not turn local help
+      into a keyed request or token registration into a runner key replacement.
+    - A human-only key may be configured only where its custody allows (R-BTN-185), else
+      given as `-i`. A command whose caller is an approver list looks up the roles the list
+      in force names (R-BTN-188). No key for a required role exits 2, naming the role, `-i`
+      and `BATON_KEY_FILE`.
   - **The arenas the CLI knows.** `~/.config/baton/homes.json` holds the CLI's saved entries:
     `{default?: <name>, homes: {<name>: {origin, repository, checkout?}}}`, each an arena on an
     origin and, optionally, a checkout of it, the name matching an arena id's pattern
