@@ -125,8 +125,7 @@
 //
 //   baton queue add <repository>:<id>[@leg] | list | remove <repository>:<id> [--home DIR]
 //                — this host's local work queue for the runners on one home checkout (R-BTN-202):
-//                an order goes first through the ordinary claim while Baton answers, and runs
-//                its leg without a claim only while Baton is unreachable, reported on its return
+//                an order goes first through the ordinary claim and waits through outages
 //
 //   baton repo sync [--root DIR] [--url URL] [--latest BRANCH] [--facts FILE] [--sync-key FILE] [--busy-retry S]
 //   baton repo init [--course C] [--source-branch BRANCH] [--agent opencode|claude-code] [--agent-command CMD] [--override LEG]…

@@ -49,6 +49,7 @@ const CORE_KINDS: [type: string, kind: Kind][] = [
   ['baton.course-changed', { name: 'Course changed under a queued leg', glyph: '▲', tone: 'warn' }],
   ['baton.capability-missing', { name: 'Capability missing', glyph: '▲', tone: 'warn' }],
   ['baton.queue-over', { name: 'Queue over its limit', glyph: '▲', tone: 'warn' }],
+  ['baton.deadlock', { name: 'Course deadlock check', glyph: '▲', tone: 'warn' }],
   ['baton.unconfirmed', { name: 'Completion not confirmed', glyph: '▲', tone: 'warn' }],
   ['baton.queue-health', { name: 'Queued legs waiting 15 minutes or more', glyph: '▲', tone: 'warn' }],
   ['baton.old-form', { name: 'Legacy courier forms still in use', glyph: '▲', tone: 'warn' }],

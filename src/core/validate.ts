@@ -767,6 +767,7 @@ export function checkOwnerStateStation(row: Record<string, unknown>, path: unkno
   const id = (v: unknown): boolean => typeof v === 'string' && COURSE_ID.test(v);
   const n = (v: unknown): boolean => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
   if (typeof row.ticket_id !== 'string' || !TICKET_ID.test(row.ticket_id) || row.next_source !== 'baton'
+    || (row.admitted !== undefined && row.admitted !== 0 && row.admitted !== 1)
     || !id(row.station) || (row.next_leg !== null && !id(row.next_leg))
     || !Array.isArray(path) || row.path_len !== path.length || path.some((step) => !isObj(step) || !id(step.leg) || !id(step.reached)
       || Object.keys(step).some((key) => !['leg', 'reached', 'adopted'].includes(key)) || (step.adopted !== undefined && typeof step.adopted !== 'boolean'))

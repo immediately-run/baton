@@ -54,6 +54,7 @@ export function isCoursePosition(v: unknown): v is CoursePosition {
 }
 
 type Facts = {
+  admitted: number;
   id: string; station: string; next_leg: string | null; next_state: string | null; retry_after: number | null; rank: number | null;
   claimed: number; running_leg: string | null; running_since: number | null;
 };
@@ -84,7 +85,7 @@ export function courseView(c: ViewCtx, repo: string, course: string, opts: { sin
 
   // Every ticket of the course: where it rests, its queued leg and what holds it.
   const facts = c.sql<Facts>(
-    `SELECT t.id, s.station, s.next_leg, n.state AS next_state, o.retry_after, t.rank,
+    `SELECT t.id, s.station, (s.admitted OR s.path_len > 0) AS admitted, s.next_leg, n.state AS next_state, o.retry_after, t.rank,
             EXISTS (SELECT 1 FROM claims k WHERE k.ticket_id = t.id AND k.status = 'active') AS claimed,
             (SELECT l.leg FROM claims k JOIN claim_legs l ON l.claim_id = k.id
               WHERE k.ticket_id = t.id AND k.status = 'active' AND l.finished_at IS NULL AND l.abandoned_at IS NULL ORDER BY l.seq DESC LIMIT 1) AS running_leg,
@@ -143,6 +144,12 @@ export function courseView(c: ViewCtx, repo: string, course: string, opts: { sin
 
   const queues = new Map(c.core.queues.legs(repo, course).map((q) => [q.leg, q]));
   const intake = row ? c.core.queues.intake(repo, course) : null;
+  const graph = row ? c.core.stations.graph(repo, course) : null;
+  const pressure = new Map(c.core.flow.pressure(repo, course).map((p) => [p.station, p]));
+  const slots = graph && c.core.flow.assignments(repo, course, graph);
+  const entries = graph && pressure.size ? c.core.flow.entries(repo, course, graph) : undefined;
+  const diagnosis = c.core.flow.diagnose(repo);
+  const deadlocks = diagnosis.groups.filter((group) => group.tickets.some((id) => byId.has(id)));
   const stats = c.core.stats.of(repo, opts.since, now, opts.until);
   const courseStats = stats.courses[course] ?? null;
 
@@ -201,6 +208,7 @@ export function courseView(c: ViewCtx, repo: string, course: string, opts: { sin
     const st = courseStats?.legs[leg] ?? null;
     return {
       leg, from: names(def.from), to: names(def.to),
+      slots_held: slots?.get(leg)?.length ?? 0, max_concurrency: graph?.legs.get(leg)?.maxConcurrency ?? null,
       // R-BTN-79: the depth is advice; `over` is this leg past its bound, `intake` the course's.
       queue: { depth, max_queue: maxQueue, over: maxQueue != null && depth > maxQueue, intake },
       state: {
@@ -232,8 +240,13 @@ export function courseView(c: ViewCtx, repo: string, course: string, opts: { sin
   const stationIndex = new Map(stationNames.map((s, i) => [s, i]));
   const stations = stationNames.map((station) => {
     const here = facts.filter((f) => f.station === station);
+    const p = pressure.get(station);
     return {
       station, start: file?.start === station, end: ends.has(station),
+      ...(pressure.size ? {
+        occupancy: ends.has(station) ? 0 : here.filter((f) => f.admitted).length,
+        high_watermark: p?.high ?? null, low_watermark: p?.low ?? null, paused: !!p?.paused,
+      } : {}),
       resting: here.filter((f) => !f.claimed).length, claimed: here.filter((f) => f.claimed).length,
       arrived_today: arrived.get(station) ?? 0,
     };
@@ -244,6 +257,8 @@ export function courseView(c: ViewCtx, repo: string, course: string, opts: { sin
     refused,
     runners: { declaring: fleet?.declaring ?? 0, alive: fleet?.alive ?? 0 },
     intake,
+    ...(entries ? { entries } : {}),
+    ...(entries || deadlocks.length || diagnosis.incomplete ? { deadlocks, detection_incomplete: diagnosis.incomplete } : {}),
     legs,
     stations,
     counts: { tickets: facts.length },
