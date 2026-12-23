@@ -1085,6 +1085,12 @@ review and the live ticket stayed at its recorded station.
 
 **Run the capability probe in the same service context as the supervisor.** On vltava2, the login shell had access to the key socket and the existing user service manager did not. The latter advertised only withheld-credential checks. A system service with the runner's existing user and key-service group restored both inference capabilities. See the [installation record](interventions.mdx) for [#1020](https://github.com/immediately-run/baton/pull/1020).
 
+## 2026-12-22 — A ready queue can have no runner serving its course
+
+**Check the same session's course declaration and grant in the target arena.** HQ's `runners` read included bering sessions serving `baton` and `leg-lab`. Both declared `create-pr` as a capability. Each had `granted: []` and `courses: []` in HQ. The `queue-health` read showed `missing-capability` for ten imported tickets and `stale-skills` for the other seven. The first refusal masks the second.
+
+After the grant change, [HQ #19](https://github.com/immediately-run/hq/pull/19) and the [sync](https://github.com/immediately-run/hq/actions/runs/51042925541), a separate session registered the HQ course. The executor initially reported zero free slots. Check placement as well as registration before counting a runner as available.
+
 ## 2026-12-22 — A proxy can sign an API-key request
 
 An anonymous `GET /v1/owner/baton/grants` from Codex Cloud got the same `Signature-Input`

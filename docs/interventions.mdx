@@ -4313,6 +4313,15 @@ session's commands since 00:00 with this log and with GitHub.
 - **Resolution:** CI passed. The landing guard identified B-639's `merge` run `r_01MAD9HGX9K2MGQG6X8KZ12HNR` for [#972](https://github.com/immediately-run/baton/pull/972). After flagging the risk, merged [#1004](https://github.com/immediately-run/baton/pull/1004) (`e2cd2506a`, merge `99029517a`) at 22:06:28 UTC. Moving `main` may require that run to repeat its checks. No runner was stopped or retried by hand.
 - **Autonomous handling:** No ticket yet for coordinating immediate ticket edits with an active merge. A shared landing queue could show the affected run and offer the first safe slot.
 
+## 2026-12-22 11:08–11:16 UTC — HQ had connected runners but none serving its course
+
+- **Host:** bering.
+- **Tickets:** hq R3-565, R3-580, R3-1117, R3-1153, R3-1166, R3-1317, R3-1399, R3-1410, R3-1412 and R3-1415; also the seven other released migration holds.
+- **Why:** The HQ grant for bering admitted zero capabilities. No live session declared HQ's `create-pr`, and all 56 ready tickets had `stale-skills` refusals. The runner at `c19e3bcb` rejects the old `skill` and `step_kinds` fields at startup.
+- **Resolution:** At the owner's request, added `create-pr` and `llm-call` to bering's HQ grant. [HQ #19](https://github.com/immediately-run/hq/pull/19) removed the retired fields and six fulfilled npm requirements. The [sync](https://github.com/immediately-run/hq/actions/runs/51042925541) accepted `5bdb72140`. Runner 125 registered HQ `create-pr` v1 at 11:15 UTC in a separate checkout with one slot. All four sandboxes were occupied, so lowered runner 121's live limit from four to three for that session. Existing claims continued. Fourteen of the seventeen tickets were ready. R3-565, R3-1117 and R3-1153 still need a browser environment with access to the product. The E2B template and network policy do not provide one.
+- **Verification:** At 11:16:29 UTC runner 125 took claim 2831, `hq:R3-1294` at `implement`, and its E2B sandbox started. `~/factory/bin/start-runner-hq.sh` uses the existing CLI and executor pins. The `baton-hq` user service is transient; runner 121's lower limit also ends with its session.
+- **Autonomous handling:** [B-614](../tickets/B-614.mdx) tracks the newer standard course for HQ. No ticket yet for a preflight that checks one live session against the arena's course, effective capabilities and sandbox capacity together before a ticket import.
+
 ## 2026-12-22 14:12 UTC — First switch to supervised Baton runners
 
 - **Hosts:** bering and vltava2. **Tickets:** B-653; B-471, B-624, B-576 and B-630 held the existing slots.
@@ -4405,3 +4414,10 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why:** The owner requested both [#992](https://github.com/immediately-run/baton/pull/992) and [#1015](https://github.com/immediately-run/baton/pull/1015) once ready. B-576 was held after two checks failed on `7aec50323`. The new recovery panel also conflicted with the ranked map in five files.
 - **Resolution:** Confirmed the concurrent update `5c4a1b189` included `af1e95f00`, which fixed both failures. The two suites and three layout and UI suites passed locally (57 tests). Combined the concurrent graph update `1c3c36656` with `a6198d138` at `5d6b3d89d`. Preserved the recovery controls, held counts, blocked-leg priority and deadlock links. Integrated the layout and [#1020](https://github.com/immediately-run/baton/pull/1020) heads for testing, keeping both additions to the lessons page. No runner claim or ticket hold was changed.
 - **Autonomous handling:** No ticket yet for recognizing a fix on the default branch after an unrelated test failure leaves a ticket held.
+
+## 2026-12-23 15:14 UTC — Land the ranked course layout
+
+- **Host:** bering. **Tickets:** B-576, B-577.
+- **Why:** The owner authorized landing [#992](https://github.com/immediately-run/baton/pull/992) before the graph. The prior default-branch failures were fixed and [CI](https://github.com/immediately-run/baton/actions/runs/51359061577) passed on `5c4a1b189`.
+- **Resolution:** Checked the board and both runners; no calls were active. The only intervening change was [#1019](https://github.com/immediately-run/baton/pull/1019), which added two HQ records. Merged the checked head at `6c7f319ee` and verified its tree. Retained both HQ records while resolving the log overlap with [#1020](https://github.com/immediately-run/baton/pull/1020). Left ticket state to Baton.
+- **Autonomous handling:** No ticket yet for requesting a fresh test on a held PR after the underlying failure has been fixed on `main`.
