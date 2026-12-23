@@ -957,7 +957,11 @@ export class Runner {
         slot.requestId = p.request_id;
         slot.claimAnswer = p.claim_answer;
         slot.verifiedTicketText = p.verified_ticket_text;
+        // Earlier controllers saved the wrapper only in the original exec intent.
+        const wrapper = p.operation?.kind === 'exec' && p.operation.session_id === p.handle?.session_id
+          ? p.operation.request.wrapper : undefined;
         slot.place = { run_id: p.run_id, seq: p.seq, leg: p.leg, at: p.at, handle: reattached.handle ? p.handle : null,
+          session_wrapper: reattached.handle ? p.session_wrapper ?? (typeof wrapper === 'string' ? wrapper : undefined) : undefined,
           ctx: p.ctx, review_ticket_dir: p.review_ticket_dir, kept: p.kept, leg_started_at: p.leg_started_at,
           operation: settlement?.operation ?? p.operation, hook_results: settlement?.hooks ?? p.hook_results,
           exec_result: completion && p.run_id ? { run_id: p.run_id, ...completion } : p.exec_result,
