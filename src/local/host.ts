@@ -6,6 +6,7 @@ import { front, frontResponse } from '../core/front';
 import { sendForgeDispatch } from '../core/dispatch';
 import type { AccessIdentities, AdminKeys, Config, EventArchive, Scheduler, Store } from '../core/ports';
 import { standardBoardProjection } from '../defaults/board-projection';
+import { recoveryObserver } from '../shell/recoveryObserver';
 import { RequestQueue } from './queue';
 import { acceptTenant, admitTenantAlarm, foreignHost, forTenant, prepareTenantStore, servesHost, TENANT_ID } from '../shell/tenant';
 
@@ -13,6 +14,7 @@ export interface LocalOptions {
   store: Store;
   config: Config;
   archiveEvents?: EventArchive;
+  recoveryRepository?: string;
   adminKeys?: AdminKeys;
   accessIdentities?: AccessIdentities;
   webhookSecret?: () => string | undefined;
@@ -64,6 +66,8 @@ export class LocalHost {
       config: opts.config,
       webhookSecret: opts.webhookSecret,
       archiveEvents: opts.archiveEvents,
+      recoveryObserver: recoveryObserver(opts.recoveryRepository, (body, signal) =>
+        fetch('http://127.0.0.1:8799/diagnose', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal, redirect: 'error' })),
       dispatch: {
         send: (target) => sendForgeDispatch(opts.config, target, this.core.now()),
         defer: (work) => {

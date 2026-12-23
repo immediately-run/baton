@@ -6,16 +6,17 @@ import { textOf } from '../../lib/Text';
 import type { CourseLeg, CourseStation } from './types';
 
 export type Picked = { kind: 'leg'; id: string } | { kind: 'station'; id: string };
-const marks = ['blocked', 'running', 'backing-off', 'ready', 'waiting'] as const;
+const marks = ['held', 'blocked', 'running', 'backing-off', 'ready', 'waiting'] as const;
 export type LegMark = typeof marks[number] | 'quiet';
-export const LEG_GLYPH = { blocked: '▲', running: '●', 'backing-off': '◷', ready: '○', waiting: '◌', quiet: '·' };
-export const LEG_WORD = { blocked: 'blocked', running: 'running', 'backing-off': 'backing off', ready: 'ready', waiting: 'waiting', quiet: 'idle' };
+export const LEG_GLYPH = { held: '‖', blocked: '▲', running: '●', 'backing-off': '◷', ready: '○', waiting: '◌', quiet: '·' };
+export const LEG_WORD = { held: 'held', blocked: 'blocked', running: 'running', 'backing-off': 'backing off', ready: 'ready', waiting: 'waiting', quiet: 'idle' };
 
 function counts(leg?: CourseLeg, station?: string) {
   const state = leg?.state;
   const local = station === undefined ? undefined : state?.at?.[station];
   const queued = station === undefined ? state : local;
   return {
+    held: queued?.held ?? 0,
     blocked: station === undefined ? state?.blocked?.reduce((n, b) => n + b.count, 0) ?? 0 : local?.blocked ?? 0,
     running: station === undefined ? state?.running ?? 0 : 0,
     ready: queued?.ready ?? 0, 'backing-off': queued?.backing_off ?? 0, waiting: queued?.waiting ?? 0,

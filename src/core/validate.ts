@@ -1492,11 +1492,33 @@ export function checkDecisionAnswer(body: unknown) {
   return bad('decision', 'must name a legacy decision');
 }
 
+/** S-BTN-289: a selection must never degrade to the unfiltered action. */
+function recoverySelection(value: unknown) {
+  if (!isObj(value) || Object.keys(value).some(k => !['course', 'leg', 'notice', 'reraised', 'reason', 'tickets'].includes(k)))
+    return bad('selection', 'expected a queue and selected retry decisions');
+  const { course, leg, notice, reraised, reason, tickets } = value;
+  if (typeof course !== 'string' || !COURSE_ID.test(course) || typeof leg !== 'string' || !COURSE_ID.test(leg) ||
+      typeof notice !== 'number' || !Number.isSafeInteger(notice) || notice < 1 ||
+      typeof reraised !== 'number' || !Number.isSafeInteger(reraised) || reraised < 0 ||
+      typeof reason !== 'string' || !/^(attempts-exhausted|non-retryable:(blocked|spec|capability|contract-output))$/.test(reason))
+    return bad('selection', 'invalid queue, notice or retry reason');
+  if (!Array.isArray(tickets) || !tickets.length || tickets.length > 50) return bad('selection.tickets', 'select 1 to 50 tickets');
+  const seen = new Set<string>();
+  const selected = tickets.map(t => {
+    if (!isObj(t) || Object.keys(t).length !== 2 || typeof t.ticket_id !== 'string' || !TICKET_ID.test(t.ticket_id) ||
+        seen.has(t.ticket_id) || typeof t.condition_id !== 'number' || !Number.isSafeInteger(t.condition_id) || t.condition_id < 1)
+      return bad('selection.tickets', 'expected distinct tickets with condition ids');
+    seen.add(t.ticket_id);
+    return { ticket_id: t.ticket_id, condition_id: t.condition_id };
+  });
+  return { course, leg, notice, reraised, reason, tickets: selected };
+}
+
 /** B-360: repository-scoped filters on open retry decisions. */
 export function checkRetryDecisions(body: unknown) {
   if (!isObj(body)) bad('body', 'must be a JSON object');
   const b = body as Record<string, unknown>;
-  for (const k of Object.keys(b)) if (!['decision', 'answer', 'station', 'since', 'dry_run', 'confirm'].includes(k)) bad(`body.${k}`, 'unknown field');
+  for (const k of Object.keys(b)) if (!['decision', 'answer', 'station', 'since', 'dry_run', 'confirm', 'selection'].includes(k)) bad(`body.${k}`, 'unknown field');
   const { decision, answer, station, since, dry_run, confirm } = b;
   if (decision !== 'baton.retries') bad('decision', 'bulk resolve only answers baton.retries');
   if (answer !== 'retry' && answer !== 'park') bad('answer', 'must be retry or park');
@@ -1509,7 +1531,9 @@ export function checkRetryDecisions(body: unknown) {
   }
   if (dry_run !== undefined && typeof dry_run !== 'boolean') bad('dry_run', 'must be a boolean');
   if (confirm !== undefined && confirm !== true) bad('confirm', 'must be true');
-  return { answer: answer as 'retry' | 'park', station: (station as string | undefined) ?? null,
+  const selection = b.selection === undefined ? null : recoverySelection(b.selection);
+  if (selection && (station !== undefined || since !== undefined)) bad('selection', 'cannot combine a selection with station or since');
+  return { answer: answer as 'retry' | 'park', station: (station as string | undefined) ?? null, selection,
     since: cutoff, dry_run: dry_run === true, confirm: confirm === true };
 }
 

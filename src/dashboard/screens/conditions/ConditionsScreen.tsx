@@ -56,6 +56,8 @@ function ConditionRow({ condition, repository }: { condition: Condition; reposit
   const kind = kindOf(condition);
   const queueHealth = condition.type === 'baton.queue-health';
   const oldForm = condition.type === 'baton.old-form';
+  const recovery = condition.type === 'baton.queue-over' && condition.detail?.course
+    ? pathOrNull('repository/courses/{course}', { repository, course: condition.detail.course }) : null;
   const page = oldForm ? null : queueHealth ? pathOrNull('repository/queue-health', { repository })
     : pathOrNull('repository/conditions/{condition}', { repository, condition: textOf(condition.condition_id) });
   const interact = textOf(condition.type) === 'interact' || textOf(condition.type).startsWith('interact.');
@@ -64,7 +66,7 @@ function ConditionRow({ condition, repository }: { condition: Condition; reposit
       <KindMark kind={kind} type={condition.type} />
       <div className="needs-main">
         <div className="needs-title">
-          {condition.detail?.runner ? <span>Runner <Text mono value={condition.detail.runner} /></span>
+          {recovery ? <strong>Review queue depth and intake</strong> : condition.detail?.runner ? <span>Runner <Text mono value={condition.detail.runner} /></span>
             : condition.detail?.runners ? <span><Text value={condition.detail.runners} /> runners</span>
               : <TicketLink id={condition.ticket_id} repository={repository} />}
           {condition.leg ? <span>leg <Text mono value={condition.leg} /></span> : null}
@@ -106,7 +108,8 @@ function ConditionRow({ condition, repository }: { condition: Condition; reposit
         {/* R-BTN-195: the session link Baton holds for the run, a link only on an allowed host. */}
         {interact && condition.url ? <ExtLink href={condition.url} kind="session" showHost /> : null}
         <RestartControls condition={condition} repository={repository} />
-        {page ? <Link to={page}>{queueHealth ? 'Open queue health report' : 'Resolve page'}</Link> : null}
+        {recovery ? <Link to={recovery}>Review recovery plan</Link>
+          : page ? <Link to={page}>{queueHealth ? 'Open queue health report' : 'Resolve page'}</Link> : null}
       </div>
     </li>
   );
@@ -120,7 +123,7 @@ function RetryDecisions({ repository, decisions }: { repository: string; decisio
   return (
     <div className="needs-main">
       {decisions.length > 0 ? <>
-        <p><strong>{decisions.length} open retry decisions</strong> — Retry lets the leg run again. Park leaves the ticket on hold.</p>
+        <p><strong>{decisions.length} open retry decisions</strong> across this repository. An unfiltered batch answers all of them. Park leaves tickets on hold.</p>
         <Controls view="repository/conditions" target={{ repository, decision: 'baton.retries' }} allowed={['owner.resolve-all']}
           onDone={(data) => setResult(data as typeof result)} />
         <details><summary>Tickets with open retry decisions</summary>
@@ -225,6 +228,13 @@ export function ConditionsScreen({ params }: ScreenProps) {
                 <Band tone="warn"><p>A rewritten history is held: <Link to={sync}><Text value={data.held_posts} /> held on Sync</Link>, where it is accepted.</p></Band>
               ) : null}
               <Section title="Needs you" count={needs.length} tone={needs.length ? 'warn' : 'mut'}>
+                {conditions.filter(c => c.type === 'baton.queue-over').map(c => {
+                  const d = c.detail;
+                  const to = d?.course && pathOrNull('repository/courses/{course}', { repository, course: d.course });
+                  return to && d?.depth != null && d.max_queue != null && d.depth > d.max_queue ?
+                    <Band key={c.condition_id} tone="warn"><p><Text mono value={d.course} /> · <Text mono value={d.leg} /> is {d.depth - d.max_queue} over its limit.{' '}
+                      <Link to={to}>Review affected tickets</Link></p></Band> : null;
+                })}
                 {!type && !ticket ? <RetryDecisions key={repository} repository={repository} decisions={data.retry_decisions ?? []} /> : null}
                 {needs.length === 0
                   ? <Empty>Nothing needs you right now.</Empty>
