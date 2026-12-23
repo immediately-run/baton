@@ -4329,3 +4329,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why:** Eight tickets were held and four had unmet dependencies. The branches overlapped in routing, course detail, queue health and scenario numbers. None had a live claim. The deployed course read showed 25 blocked results across 15 distinct detail samples. All 25 had last attempted a different leg from the queue they occupied.
 - **Resolution:** Integrated `386f572ac` into each branch and pushed the reconciled heads together: #984 `5728e4fa5`, #987 `1471672f6`, #988 `49fd1fa47`, #989 `e4e85efa1`, #992 `5c4a1b189`, #993 `b4ad42682`, #996 `9bb9a05e8`, #1000 `3f28b0ea2`, #1015 `1c3c36656`. GitHub reported all nine mergeable. [Integration #1025](https://github.com/immediately-run/baton/pull/1025) includes the dependent views in `a3f89269a` and limits the optional observer to supported checks in `ada946efc`. No holds or dependencies changed.
 - **Autonomous handling:** No ticket yet. Compare last attempts with current checks and branch conflicts, identify overlapping UI changes and test the combined result before seeking a retry decision.
+
+## 2026-12-23 15:40 UTC — Coordinate the overlapping dashboard merges
+
+- **Host:** metallic and bering, GitHub Actions.
+- **Tickets:** B-576, B-577, B-654 through B-659 and B-661.
+- **Why:** The owner requested the nine redesign merges. After [#992](https://github.com/immediately-run/baton/pull/992) landed, each of seven dashboard heads was green and individually mergeable. A trial merge found four conflicts between the branches. Bering was already preparing [#1015](https://github.com/immediately-run/baton/pull/1015) with the runner updates.
+- **Resolution:** [Coordinated the order](https://github.com/immediately-run/baton/pull/1015#issuecomment-7998653067) and marked the green navigation PR #993 ready. [#1025](https://github.com/immediately-run/baton/pull/1025) includes all seven branch heads and the review fixes `6d7b13cc0` and `5b4e26f07`. No ticket holds changed.
+- **Autonomous handling:** No ticket yet. Test the cumulative merge before declaring a batch ready and associate each PR with the combined commit that carries its head.

@@ -1100,3 +1100,13 @@ all 25 blocked results, but the replay could not establish it.
 [`ada946efc`](https://github.com/immediately-run/baton/commit/ada946efc)
 excludes that check without a measured difference. The second replay suggested
 comparing the affected tickets' last attempts with their current PR checks.
+
+## 2026-12-23 — Exercise private bindings in the deployment runtime
+
+The local observer tests passed with `redirect: 'error'`. In a Worker
+replay, workerd rejected that setting before sending a request. **Test both
+sides of a service binding with redirects disabled in the target runtime.**
+The [private observer change](https://github.com/immediately-run/baton/commit/007f9959e5b1f1bc3d4a73d6fdbfabf5b2ed67f5)
+uses `manual` and rejects unsuccessful responses. With a simulated provider,
+the first incident returned a supported comparison and the second received
+a redirect. Neither replay made another provider request.
