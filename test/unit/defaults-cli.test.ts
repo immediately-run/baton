@@ -2019,7 +2019,7 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
     }
   });
 
-  it('runs the gate on the candidate and quotes the course diff when leaving it to a person (B-110, S-BTN-467)', async () => {
+  it('runs the gate on the candidate and quotes the course diff when leaving it to a person (B-110, S-BTN-447)', async () => {
     const g = (...a: string[]) => execFileSync('git', ['-C', root, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
     const origin = mkdtempSync(join(tmpdir(), 'baton-gate-origin-'));
     const bin = mkdtempSync(join(tmpdir(), 'baton-gate-bin-'));
@@ -2069,7 +2069,7 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       g('push', '-q', 'origin', 'HEAD:refs/heads/claude/A-1-gate');
       g('checkout', '-q', 'main');
       expect(await stub.run(ctx('reviewed'))).toMatchObject({ reached: 'reviewed', next: 'merge', tests: 'green', tested: fixed });
-      // S-BTN-467: the merge leg quotes the tested candidate, not its checkout or the PR body.
+      // S-BTN-447: the merge leg quotes the tested candidate, not its checkout or the PR body.
       g('checkout', '-q', 'claude/A-1-gate');
       const courseWithChange = JSON.parse(courseBefore);
       const cap = courseWithChange.legs.review.max_runs;
