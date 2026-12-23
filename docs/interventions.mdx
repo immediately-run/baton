@@ -4322,6 +4322,30 @@ session's commands since 00:00 with this log and with GitHub.
 - **Verification:** At 11:16:29 UTC runner 125 took claim 2831, `hq:R3-1294` at `implement`, and its E2B sandbox started. `~/factory/bin/start-runner-hq.sh` uses the existing CLI and executor pins. The `baton-hq` user service is transient; runner 121's lower limit also ends with its session.
 - **Autonomous handling:** [B-614](../tickets/B-614.mdx) tracks the newer standard course for HQ. No ticket yet for a preflight that checks one live session against the arena's course, effective capabilities and sandbox capacity together before a ticket import.
 
+## 2026-12-23 14:05 UTC — Production tests ran out of time
+
+- **Host:** metallic, GitHub Actions.
+- **Tickets:** none; dashboard deployment on `main`.
+- **Why:** [Run 51295953587](https://github.com/immediately-run/baton/actions/runs/51295953587) rejected the observer test's duplicate TypeScript ownership and an unresolved SQL fragment in `7aec50323`. Both checks passed after `af1e95f00`, but [the next run](https://github.com/immediately-run/baton/actions/runs/51334435746) reached the 40-minute timeout during UI tests.
+- **Resolution:** With no claims on the board, pushed `386f572ac` to give the production test job the PR job's 60 minutes. [Run 51351398868](https://github.com/immediately-run/baton/actions/runs/51351398868) deployed at 14:35 UTC. The live course showed 31 held in `run-tests`, 16 above the limit.
+- **Autonomous handling:** No ticket yet. Compare the time budgets of jobs running the same suite, flag a shrinking margin and distinguish timeout from an assertion failure.
+
+## 2026-12-23 14:42 UTC — Reconcile the operator dashboard branches
+
+- **Host:** metallic, GitHub Actions.
+- **Tickets:** B-576 through B-579 and B-654 through B-661.
+- **Why:** Eight tickets were held and four had unmet dependencies. The branches overlapped in routing, course detail, queue health and scenario numbers. None had a live claim. The deployed course read showed 25 blocked results across 15 distinct detail samples. All 25 had last attempted a different leg from the queue they occupied.
+- **Resolution:** Integrated `386f572ac` into each branch and pushed the reconciled heads together: #984 `5728e4fa5`, #987 `1471672f6`, #988 `49fd1fa47`, #989 `e4e85efa1`, #992 `5c4a1b189`, #993 `b4ad42682`, #996 `9bb9a05e8`, #1000 `3f28b0ea2`, #1015 `1c3c36656`. GitHub reported all nine mergeable. [Integration #1025](https://github.com/immediately-run/baton/pull/1025) includes the dependent views in `a3f89269a` and limits the optional observer to supported checks in `ada946efc`. No holds or dependencies changed.
+- **Autonomous handling:** No ticket yet. Compare last attempts with current checks and branch conflicts, identify overlapping UI changes and test the combined result before seeking a retry decision.
+
+## 2026-12-23 15:40 UTC — Coordinate the overlapping dashboard merges
+
+- **Host:** metallic and bering, GitHub Actions.
+- **Tickets:** B-576, B-577, B-654 through B-659 and B-661.
+- **Why:** The owner requested the nine redesign merges. After [#992](https://github.com/immediately-run/baton/pull/992) landed, each of seven dashboard heads was green and individually mergeable. A trial merge found four conflicts between the branches. Bering was already preparing [#1015](https://github.com/immediately-run/baton/pull/1015) with the runner updates.
+- **Resolution:** [Coordinated the order](https://github.com/immediately-run/baton/pull/1015#issuecomment-7998653067) and marked the green navigation PR #993 ready. [#1025](https://github.com/immediately-run/baton/pull/1025) includes all seven branch heads and the review fixes `6d7b13cc0` and `5b4e26f07`. No ticket holds changed.
+- **Autonomous handling:** No ticket yet. Test the cumulative merge before declaring a batch ready and associate each PR with the combined commit that carries its head.
+
 ## 2026-12-22 14:12 UTC — First switch to supervised Baton runners
 
 - **Hosts:** bering and vltava2. **Tickets:** B-653; B-471, B-624, B-576 and B-630 held the existing slots.
@@ -4421,3 +4445,13 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why:** The owner authorized landing [#992](https://github.com/immediately-run/baton/pull/992) before the graph. The prior default-branch failures were fixed and [CI](https://github.com/immediately-run/baton/actions/runs/51359061577) passed on `5c4a1b189`.
 - **Resolution:** Checked the board and both runners; no calls were active. The only intervening change was [#1019](https://github.com/immediately-run/baton/pull/1019), which added two HQ records. Merged the checked head at `6c7f319ee` and verified its tree. Retained both HQ records while resolving the log overlap with [#1020](https://github.com/immediately-run/baton/pull/1020). Left ticket state to Baton.
 - **Autonomous handling:** No ticket yet for requesting a fresh test on a held PR after the underlying failure has been fixed on `main`.
+
+## 2026-12-23 16:47 UTC — Land the seven remaining dashboard heads together
+
+- **Host:** metallic, GitHub Actions.
+- **Tickets:** B-654 through B-659 and B-661; the integration also covers B-578, B-579 and B-660.
+- **Why:** The [15:40 coordination](https://github.com/immediately-run/baton/pull/1015#issuecomment-7998653067) left seven overlapping heads for a single merge after B-576 and B-577 landed. The third review found two reads attributing a block to the wrong leg. `50a3b5b4b` corrected both and added regression tests.
+- **Resolution:** With B-596, B-611 and B-627 testing non-draft PRs, B-579 implementing and no merge running, merged [#1025](https://github.com/immediately-run/baton/pull/1025) at its [green head](https://github.com/immediately-run/baton/actions/runs/51376564898) `6100eb6fb`. The resulting `68b5fa214` has the same tree. GitHub recorded #984, #987, #988, #989, #993, #996 and #1000 as merged. [Flagged the B-579 overlap](https://github.com/immediately-run/baton/pull/1025#issuecomment-8000881067) without touching the live claim.
+- **Verification:** [Sync](https://github.com/immediately-run/baton/actions/runs/51386068203) accepted `68b5fa214`. The next ticket reads showed B-576 and B-577 closed at `merged`. All seven indirectly merged PRs still had held tickets: B-654 and B-661 at review, B-655 through B-659 at run-tests. B-578 and B-660 were ready for reconcile. The board showed 27 queued at run-tests against 15. No manual status updates or retries.
+- **Production:** [Tests and deployment](https://github.com/immediately-run/baton/actions/runs/51386068145) passed at 17:28 UTC. Verified Overview, Inbox, course cards, focused run-tests detail, Queue health, ticket status and timeline, and runner groups. At the course read, 25 of 27 queued tickets were held; 12 departures were needed, including at least ten held tickets. B-660 had closed. The seven holds remained. [Flagged the overlap on #1030](https://github.com/immediately-run/baton/pull/1030#issuecomment-8002238197) for the runner fixing B-579.
+- **Autonomous handling:** No ticket yet. Detect other pending tickets covered by an integration before allocating duplicate work and reconcile the individual merged heads with their ticket histories.
