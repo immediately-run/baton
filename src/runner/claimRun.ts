@@ -540,7 +540,7 @@ export class ClaimRun {
   }
 
   /** Start a session of `kind` on the executor the host chose. */
-  private async startSession(kind: SessionKind, o: Pick<Brief, 'session_id' | 'run_id' | 'ticket' | 'leg' | 'snapshot_sha' | 'paths' | 'env' | 'autonomous' | 'needs' | 'passes' | 'reads_only'> & { channel?: string | null }, lifecycle = this.observeSession(o.ticket ?? this.ticket)): Promise<Handle> {
+  private async startSession(kind: SessionKind, o: Pick<Brief, 'session_id' | 'run_id' | 'ticket' | 'leg' | 'snapshot_sha' | 'paths' | 'env' | 'autonomous' | 'needs' | 'passes' | 'reads_only' | 'deadline_at'> & { channel?: string | null }, lifecycle = this.observeSession(o.ticket ?? this.ticket)): Promise<Handle> {
     const { channel, ...session } = o;
     const claim = this.claimBrief;
     const leg = claim && o.leg != null ? this.inflight?.course.graph.legs.get(o.leg) : undefined;
@@ -1843,6 +1843,7 @@ export class ClaimRun {
         session_id: sessionId, ...(typeof ctx.run_id === 'string' ? { run_id: ctx.run_id } : {}), ticket, leg,
         ...probeBrief, paths, env,
         channel: channel ? channel.path : null,
+        ...(typeof ctx.deadline_at === 'number' ? { deadline_at: ctx.deadline_at } : {}),
         // R-BTN-107: the brief carries the leg's autonomy as a hint — the raise check below is
         // what enforces it, whatever the executor does with the hint.
         autonomous: course.graph?.legs.get(leg)?.autonomous === true,
