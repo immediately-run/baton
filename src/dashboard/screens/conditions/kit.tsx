@@ -39,6 +39,7 @@ const CORE_KINDS: [type: string, kind: Kind][] = [
   ['interact', { name: 'Interaction request', glyph: '◆', tone: 'run' }],
   ['hitl', { name: 'Waiting on a person', glyph: '▲', tone: 'warn' }],
   ['baton.retries', { name: 'Retries exhausted', glyph: '■', tone: 'bad' }],
+  ['baton.person-need', { name: 'Person need', glyph: '▲', tone: 'warn' }],
   ['baton.dependents-on-hold', { name: 'Other tickets are waiting on this hold', glyph: '▲', tone: 'warn' }],
   ['baton.missing-next', { name: 'No leg is queued', glyph: '▲', tone: 'warn' }],
   ['baton.dependency-unconsented', { name: 'Dependency needs consent', glyph: '▲', tone: 'warn' }],
@@ -124,16 +125,16 @@ export function Options({ question }: { question: Question }) {
       <ul className="needs-options" aria-label="Options">
         {options.map((o) => (
           <li key={textOf(o.id)}>
-            <span className="needs-option"><Text mono value={o.id} />{o.label ? <> — <Text value={o.label} /></> : null}{o.recommended ? ' (recommended)' : null}{o.action ? <> — <Text value={o.action} /></> : null}</span>
+            <span className="needs-option"><Text mono value={o.id} />{o.label ? <> — <Text value={o.label} /></> : null}{o.recommended ? ' (recommended)' : null}{o.action ? <> — <Text value={o.action} /></> : o.reached ? <> — moves to <Text value={o.reached} /></> : null}</span>
             <CliLine>baton decision answer -i KEY <Text value={question.ticket_id} /> <Text value={o.id} /></CliLine>
           </li>
         ))}
       </ul>
       <p className="mut needs-why">
-        {question.answerable
+        {typeof question.answerable !== 'boolean' ? 'Baton did not report who can answer this question.' : question.answerable
           ? 'Your key may answer: run the line where the key is.'
           : <>This page cannot answer it{question.why ? <> — <Text value={question.why} /></> : null}. </>}
-        {question.answerable ? null : question.human_only
+        {question.answerable !== false ? null : question.human_only
           ? 'KEY is a human-only key: this repository’s policy counts a person’s answer from one alone.'
           : 'KEY is an owner key of this repository, or a human-only key.'}
       </p>
