@@ -29,7 +29,7 @@ export interface Condition {
   unblocks?: string[];
   waiting?: Waiting;
   runner_id?: number;
-  detail?: { course?: string; leg?: string; version?: number; capability?: string; depth?: number; max_queue?: number; claim?: number; unsupported?: string; client_version?: string | null; reason?: string; count?: number; ids?: string[]; codes?: { code: string; count: number }[]; runner?: string; runners?: number; reasons?: { end_reason: string; error_type: string | null; count: number }[] };
+  detail?: { target?: string; course?: string; leg?: string; version?: number; capability?: string; depth?: number; max_queue?: number; claim?: number; unsupported?: string; client_version?: string | null; reason?: string; count?: number; ids?: string[]; codes?: { code: string; count: number }[]; runner?: string; runners?: number; reasons?: { end_reason: string; error_type: string | null; count: number }[] };
 }
 
 /** `condition.show`: the condition with its ticket's position and what waits on its ticket. */
@@ -64,6 +64,10 @@ export interface NeedsYou {
   repository: string;
   conditions: Condition[];
   questions: Question[];
+  diagnostics?: {
+    sync_late: { kind: string; wanted_at: number }[];
+    forge_secret_missing: { kind: string; use: string }[];
+  };
   retry_decisions?: { ticket_id: string; station: string | null; opened_at: number | null }[];
   held_posts: number;
   not_built?: Record<string, string>;

@@ -8,6 +8,11 @@ updated: 2026-12-17
 
 **Status:** Unscheduled, tickets: none yet.
 
+For the narrower queue investigation and reviewed lesson lookup, see
+[R-BTN-79](../BATON_SPEC/05-courses.md#sec-5-4) and the
+[recovery observer](../../docs/recovery-observer.mdx). The host supervisor,
+broader knowledge system and delegation described here remain proposed.
+
 No canonical rule, scenario number, gate or permission is added here. All designs, thresholds, records and test names below are proposed unless identified as existing. Example projects and measurements are fictional.
 
 ## 1. Decision requested

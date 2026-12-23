@@ -57,6 +57,9 @@ is `active` until it ends `completed`, `released` or `reaped`.
     (R-BTN-24), and on a reconcile leg `evidence: [{ref, kind}]` and `displaced` (R-BTN-39).
   - The runner then reads the ticket from git and re-verifies it (R-BTN-34, R-BTN-5).
 - **One claim runs a run of legs** (unnumbered). A claim runs as many legs as it can.
+  - The claim authorizes its offered leg under R-BTN-79. A later start checks station
+    pressure and slots in the advance transaction. A refused chain leaves the prior run
+    intact: its holder can still finish or suspend with the arrival and evidence.
   - **Built advance request.** `POST /v1/runner/claims/{id}/advance` takes `leg` to start a
     run. If a leg is already running, include `reached` to finish it in the same call. To
     finish and queue a person's leg (R-BTN-116), send `reached` and `next` instead of `leg`;
@@ -428,9 +431,11 @@ history row. R-BTN-122 governs a repeated host-side end.
   - for an end that named `ended_at_sha` (R-BTN-8), a commit or a URL, carries the sync's
     `std:git.evidence@1` for that claim and that evidence with `found: true` — the
     observation's `unconfirmed` list (§4.3) tells the sync which ends wait and what each named.
-    The sync says `found: false` only where git or the forge answers that the object does not
-    exist, and nothing for evidence it did not look at; where git places the ticket is never
-    evidence;
+    It looks for a commit in the home, then in each repository the ticket names in `repos:`,
+    and in no other; while the home lists no code repository, only in those under its own
+    owner. The sync says `found: false` only where git or the forge answers that the
+    object does not exist, for a commit in every one of them, and nothing for evidence it did
+    not look at; where git places the ticket is never evidence;
   - for an end that named none, is accepted at all;
   - for `done`, shows the ticket closed as done (`closed_tickets`) or absent, whatever it named.
 

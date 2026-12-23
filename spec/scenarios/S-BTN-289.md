@@ -4,6 +4,6 @@ description: "?summary=1 carries no tickets and no runs and the full read's coun
 section: "§11"
 order: 360
 ---
-`?summary=1` carries no tickets and no runs and the full read's counts; an unknown course is `not-found`; a bad window, a foreign cursor and an unknown parameter are `invalid-params`.
+`?summary=1` carries no tickets and no runs and the full read's counts; an unknown course is `not-found`; a bad window, a foreign cursor and an unknown parameter are `invalid-params`. Over-limit queues count held tickets across pages, including independently blocked tickets, outside readiness. Only the full read includes examples, current decisions and stalled runs. A confirmed retry selection answers exactly the named decisions or refuses the whole stale selection. Lifting a hold leaves the ticket queued. An enrolled observer receives aggregates before a dashboard read and distinguishes silence from empty queues. Repeated evidence reuses results, failed attempts consume budget, expired lessons drop out and unavailable or mismatched advice leaves recorded evidence usable.
 
-**Rules:** R-BTN-69, R-BTN-130
+**Rules:** R-BTN-69, R-BTN-79, R-BTN-122, R-BTN-130
