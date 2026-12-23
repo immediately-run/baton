@@ -1,3 +1,4 @@
+import { DEPENDENCY_NOTICE_BACKFILL } from './dependencyNotices';
 import { verifySshAttestation } from './fido';
 import { isForge } from './forges';
 import { RUNNER_CUTOVER_MIGRATION } from './runnerKeyPolicy';
@@ -311,7 +312,7 @@ export class OwnerState {
       });
     }
     sections.attestations = this.sectionRows('attestations', 'id'); // Evidence is exported for audit, never restored.
-    const schema = this.rows<{ n: number }>('SELECT COALESCE(MAX(id), 0) AS n FROM _baton_migrations')[0].n;
+    const schema = this.schemaVersion();
     if (schema >= ROSTER_MIGRATION) sections.roster_attestations = this.sectionRows('roster_attestations', 'repository_id');
     const out: OwnerStateExport = {
       format: OWNER_STATE_FORMAT,
@@ -463,6 +464,11 @@ export class OwnerState {
     }
   }
 
+  private schemaVersion(): number {
+    // Arena notices and the live boards from which they are derived aren't exported.
+    return this.rows<{ n: number }>('SELECT COALESCE(MAX(id), 0) AS n FROM _baton_migrations WHERE id <> ?', DEPENDENCY_NOTICE_BACKFILL)[0].n;
+  }
+
   /** Step 4 (§4.8): the import — one transaction, into an empty Baton of the same schema, every
    *  row through the write path's validation; ticket-scoped rows wait in `pending_owner_state`
    *  until their ticket is posted or placed; the event sequence continues from
@@ -473,7 +479,7 @@ export class OwnerState {
     const b = body as OwnerStateExport;
     if (!b || typeof b !== 'object') throw new BatonError('invalid-params', 'the body is not an owner-state export');
     if (b.format !== OWNER_STATE_FORMAT) throw new BatonError('invalid-params', `the export's format is not ${OWNER_STATE_FORMAT}`);
-    const mine = this.rows<{ n: number }>('SELECT COALESCE(MAX(id), 0) AS n FROM _baton_migrations')[0].n;
+    const mine = this.schemaVersion();
     // 0208 removed no exported table; an export from its predecessor — the highest migration
     // applied before it, which need not be 0207 — has its retired grants and floors ignored.
     const before = this.rows<{ n: number | null }>('SELECT MAX(id) AS n FROM _baton_migrations WHERE id < ?', DROP_PROTECTION_MIGRATION)[0].n;
