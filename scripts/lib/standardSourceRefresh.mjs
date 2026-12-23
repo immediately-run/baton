@@ -58,6 +58,10 @@ export async function refreshBundles(root, builds) {
   const lastRefresh = gitText(root, 'log', '--first-parent', '-1', '--format=%H', tip, '--', ...files.keys());
   const commits = gitText(root, 'log', '--first-parent', '--reverse', '--format=%H',
     lastRefresh ? `${lastRefresh}..${tip}` : tip, '--', ...bundleInputs);
+  const commit = gitText(root, 'commit-tree', tree, '-p', tip, '-m', title);
+  const { default: cli } = await import('../baton-cli.mjs');
+  let diff = '';
+  await cli.initMain(['--check', '--diff', tip, commit], { root, log: (text) => { diff = text; } });
   const forge = github(root);
   const links = commits ? commits.split('\n').map((sha) =>
     `- [${sha.slice(0, 12)}](${forge.commitLink(sha, base)})`) : ['- None.'];
@@ -65,11 +69,13 @@ export async function refreshBundles(root, builds) {
     `Regenerated from \`${tip}\`, the fetched tip of \`${base}\`. Only generated course files change.`,
     'These bundles are control paths. The owner reviews and lands this PR. Runner behavior changes when this refresh lands, not when the source PRs land.',
     `### Stub-input commits since the last bundle refresh\n\n${links.join('\n')}`,
+    cli.courseDiffBlock(diff),
   ].join('\n\n');
 
   const open = forge.open(base);
   const previous = gitText(root, 'ls-remote', '--refs', 'origin', ref).split('\t')[0];
-  const commit = gitText(root, 'commit-tree', tree, '-p', tip, '-m', title);
+  // The push's PR event captures the body as it was when the push arrived.
+  const url = open && forge.save(base, body, open);
   git(root, ['push', `--force-with-lease=${ref}:${previous}`, 'origin', `${commit}:${ref}`], { timeoutMs: 120_000 });
-  console.log(forge.save(base, body, open));
+  console.log(url || forge.save(base, body));
 }
