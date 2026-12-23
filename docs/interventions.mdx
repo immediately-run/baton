@@ -4305,6 +4305,14 @@ session's commands since 00:00 with this log and with GitHub.
 - **Resolution:** Reproduced the two directions with `ticketsMarkdown`. With clearance for [#981](https://github.com/immediately-run/baton/pull/981) (`81d096288`), waited for B-610 and B-654 to finish draft tests and checked for merge legs. Landed at 13:00:10 UTC (`d635c483a`). [Sync](https://github.com/immediately-run/baton/actions/runs/50806084902) succeeded. B-574 was ready for `reconcile`; B-590 still waited for it. B-660 still needs the intervening course work. No course position or status was edited.
 - **Autonomous handling:** B-41 covers the migration away from implicit child blocks. No ticket yet for detecting mixed circular waits across every source of gates. [Review #985](https://github.com/immediately-run/baton/pull/985) reproduces the failure and describes the checks.
 
+## 2026-12-21 22:06 UTC — Course graph ticket merged during B-639's merge checks
+
+- **Host:** bering.
+- **Tickets:** B-577, B-639.
+- **Why:** The owner requested an immediate merge of the station saturation requirements after the ticket change was queued for the next batch.
+- **Resolution:** CI passed. The landing guard identified B-639's `merge` run `r_01MAD9HGX9K2MGQG6X8KZ12HNR` for [#972](https://github.com/immediately-run/baton/pull/972). After flagging the risk, merged [#1004](https://github.com/immediately-run/baton/pull/1004) (`e2cd2506a`, merge `99029517a`) at 22:06:28 UTC. Moving `main` may require that run to repeat its checks. No runner was stopped or retried by hand.
+- **Autonomous handling:** No ticket yet for coordinating immediate ticket edits with an active merge. A shared landing queue could show the affected run and offer the first safe slot.
+
 ## 2026-12-22 14:12 UTC — First switch to supervised Baton runners
 
 - **Hosts:** bering and vltava2. **Tickets:** B-653; B-471, B-624, B-576 and B-630 held the existing slots.
@@ -4383,3 +4391,10 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why:** The owner requested a manual merge once ready. [CI](https://github.com/immediately-run/baton/actions/runs/51282811806) passed on `0312e1aed` after the B-639 integration. The board and both controllers showed just one active call, vltava2 testing non-draft [#992](https://github.com/immediately-run/baton/pull/992).
 - **Resolution:** Merged the checked head at [`74619883f`](https://github.com/immediately-run/baton/commit/74619883f65beeee35375007ecf1937107e5847a) and verified the merged tree matches the tested tree. Retargeted the [B-577 graph draft](https://github.com/immediately-run/baton/pull/1015) to `main`. B-576 remains its prerequisite.
 - **Autonomous handling:** No ticket yet for checking live operations and PR draft status before a manual merge.
+
+## 2026-12-23 14:42 UTC — Combine the two intervention log updates
+
+- **Host:** bering. **Tickets:** B-577, B-639, B-653.
+- **Why:** The owner asked to merge this session's ready work. [#1005](https://github.com/immediately-run/baton/pull/1005) and [#1020](https://github.com/immediately-run/baton/pull/1020) both appended to the same end of this file. Landing either alone would conflict with the other.
+- **Resolution:** Merged the log branch `44aa784d0` into the runner branch `f915bdbe6`, retaining both histories and ordering the entries by date. This lets one merge to `main` carry both PRs. The [scheduler deployment](https://github.com/immediately-run/baton/actions/runs/51288336926) completed at 09:18 UTC.
+- **Autonomous handling:** No ticket yet for combining concurrent additions to this log before a landing.
