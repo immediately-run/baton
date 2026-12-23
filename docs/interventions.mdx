@@ -4421,3 +4421,35 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why:** The owner authorized landing [#992](https://github.com/immediately-run/baton/pull/992) before the graph. The prior default-branch failures were fixed and [CI](https://github.com/immediately-run/baton/actions/runs/51359061577) passed on `5c4a1b189`.
 - **Resolution:** Checked the board and both runners; no calls were active. The only intervening change was [#1019](https://github.com/immediately-run/baton/pull/1019), which added two HQ records. Merged the checked head at `6c7f319ee` and verified its tree. Retained both HQ records while resolving the log overlap with [#1020](https://github.com/immediately-run/baton/pull/1020). Left ticket state to Baton.
 - **Autonomous handling:** No ticket yet for requesting a fresh test on a held PR after the underlying failure has been fixed on `main`.
+
+## 2026-12-23 15:48 and 15:52 UTC — Merged PRs behind automatic holds
+
+- **Host:** bering.
+- **Tickets:** B-576 (2363), B-514 (1920).
+- **Why:** The first hold followed a fix that pushed nothing and the second followed an invalid adjudication result. Both PRs subsequently landed. The board still queued tests and adjudication respectively. The earlier [December 15 intervention](#2026-12-15-1150--factory-unstalled-b-42-re-filed-b-38-split-and-landed-both-hosts-on-680s-cli-and-680-landed) also found held work after a merge.
+- **Resolution:** Checked [#992](https://github.com/immediately-run/baton/pull/992) (`6c7f319ee`) and [#703](https://github.com/immediately-run/baton/pull/703) (`644dd7c85`) against `main` at `6e241b7a9` and the matching `merged-early` evidence, then answered `retry` once each. Bering took B-576 for `reconcile` (3332). Retrying B-514 was a mistake: claim 3333 ran `adjudicate` again. Its result omitted `adjudication` (B-627), and the leg failed at 15:53:23 UTC. Left the new hold 2378 in place. B-189 retained its separate invalid decision hold (B-640).
+- **Autonomous handling:** [B-644](../tickets/B-644.mdx) covers stalled reconciliation. No ticket yet for automatically reconsidering these holds on verified merge evidence.
+
+## 2026-12-23 15:49–15:50 UTC — Retry tests after local failures and fixes on main
+
+- **Host:** bering, inspecting both hosts' recorded attempts.
+- **Tickets:** B-611 (2205), B-644 (2193), B-478 (2322), B-596 (2216), B-636 (2061).
+- **Why:** Intake had closed with 31 tickets in `run-tests` against a limit of 15. Twelve tickets were ready but could not start. B-611 hit a ten-second setup timeout, B-644 lost a local socket, and B-478 had two fix timeouts and a transient merge failure. B-596's S-BTN-334 failure preceded [#1011](https://github.com/immediately-run/baton/pull/1011) (`e8308719d`); B-636's masking failure preceded [#982](https://github.com/immediately-run/baton/pull/982) (`74cbc24ec`). A second B-636 failure was unidentified.
+- **Resolution:** Retried each condition once through Baton. [#923](https://github.com/immediately-run/baton/pull/923), [#926](https://github.com/immediately-run/baton/pull/926) and [#967](https://github.com/immediately-run/baton/pull/967) merged cleanly in scratch trees against `6e241b7a9`. [#970](https://github.com/immediately-run/baton/pull/970) and [#955](https://github.com/immediately-run/baton/pull/955) need conflict resolution. Recorded the [S-BTN-460 collision and review gap](https://github.com/immediately-run/baton/pull/955#issuecomment-7999026807). Left the usual test, review and merge checks in place.
+- **Autonomous handling:** B-360 covers a delayed retry for exhausted attempts. No ticket yet for matching a failure on the base to a landed fix and offering one fresh test.
+
+## 2026-12-23 15:49 UTC — A missing verdict obscured a review finding
+
+- **Host:** bering.
+- **Ticket:** B-627 (2201).
+- **Why:** The review ended with empty output. A separate pass on `650fa0356` reported that a 503 from the previous verdict's repository could cause adjudication to select the wrong PR.
+- **Resolution:** Retried once for `run-tests`. Recovered the finding from the archived pass and [posted it on #937](https://github.com/immediately-run/baton/pull/937#issuecomment-7999018627) with the S-BTN-454 conflict against `6e241b7a9`. Bering took claim 3336. The finding still needs verification in review.
+- **Autonomous handling:** No ticket yet for keeping individual findings visible when the combined verdict fails.
+
+## 2026-12-23 15:51 UTC — B-403's service prerequisite landed
+
+- **Host:** bering.
+- **Ticket:** B-403 (849).
+- **Why:** The [December 11 diagnosis](#2026-12-11-2150--b-403-waits-on-b-471-and-b-452-b-452-waits-on-a-human-landing) traced the failed implementation to the missing service arrival route. The hold survived its delivery.
+- **Resolution:** Verified B-401 ([#554](https://github.com/immediately-run/baton/pull/554), `ac3c43e0f`) and B-471 ([#952](https://github.com/immediately-run/baton/pull/952), `2bbfe5a82`) had landed, B-471 was closed, and B-403 had no waiting dependency, work branch or claim. Retried 849. Baton returned `ready` for implementation, still subject to the intake limit.
+- **Autonomous handling:** No ticket yet for checking whether a prerequisite added after a failed attempt has since cleared that failure.
