@@ -4,6 +4,9 @@
 // Coordinates are in a unit box the drawing scales. The file is a read's opaque blob: nothing
 // here trusts its shape, and no name in it means anything to this code.
 
+import { courseParts } from './courseParts';
+export { courseParts } from './courseParts';
+
 export interface LayoutStation { id: string; col: number; row: number; x: number; y: number }
 /** `straight`: to the next column. `skip`: forward past a column, drawn as an arc over the
  *  row. `back`: against the columns (or within one), drawn as an arc under the row. */
@@ -18,20 +21,6 @@ export interface LayoutEdge {
   nth: number; of: number;
 }
 export interface CourseLayout { stations: LayoutStation[]; edges: LayoutEdge[]; cols: number; rows: number; hasBack: boolean; hasSkip: boolean }
-
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const names = (v: unknown): string[] => (typeof v === 'string' ? [v] : Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
-
-/** The stations and legs a course file names, tolerant of anything missing. */
-export function courseParts(file: unknown): { start: string | null; stations: string[]; legs: { leg: string; from: string[]; to: string[] }[] } {
-  const f = isObj(file) ? file : {};
-  const stations = isObj(f.stations) ? Object.keys(f.stations) : [];
-  const legs = isObj(f.legs) ? Object.entries(f.legs).map(([leg, def]) => ({ leg, from: names(isObj(def) ? def.from : null), to: names(isObj(def) ? def.to : null) })) : [];
-  // A station only a leg names is still a station of the drawing.
-  for (const l of legs) for (const s of [...l.from, ...l.to]) if (!stations.includes(s)) stations.push(s);
-  const start = typeof f.start === 'string' && stations.includes(f.start) ? f.start : stations[0] ?? null;
-  return { start, stations, legs };
-}
 
 export function courseLayout(file: unknown): CourseLayout {
   const { start, stations, legs } = courseParts(file);
