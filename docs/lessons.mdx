@@ -1117,3 +1117,13 @@ still owed a stop for B-478 claim 3083. Matching the saved session to its launch
 listing the provider's sandboxes and looking up that sandbox directly established that
 it was gone. A timeout or an authentication failure would have left that question open.
 See the 08:13 UTC [intervention](interventions.mdx) for the recovery sequence.
+
+## 2026-12-23 — Merge evidence can leave the failed leg in place
+
+**Before retrying a held ticket, check whether the queued leg itself can safely run again.**
+Both B-576 ([#992](https://github.com/immediately-run/baton/pull/992)) and B-514
+([#703](https://github.com/immediately-run/baton/pull/703)) had `merged-early` evidence
+matching the merge commit on `main`. After `retry`, bering took B-576 for `reconcile`
+and B-514 for `adjudicate`. The latter returned the same incomplete result described in
+[B-627](../tickets/B-627.mdx). Leave condition 2378 in place until the failed path is fixed
+or Baton can reconcile the merge directly. The evidence alone cannot predict the next leg.
