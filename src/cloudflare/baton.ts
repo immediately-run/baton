@@ -8,6 +8,7 @@ import { sendForgeDispatch } from '../core/dispatch';
 import { parseAdminKeys } from '../core/auth';
 import type { Cursor, EventArchive, Row, SqlValue, Store } from '../core/ports';
 import { standardBoardProjection } from '../defaults/board-projection';
+import { recoveryObserver } from '../shell/recoveryObserver';
 import { admitTenantAlarm, prepareTenantStore, tenantAdmission, TENANT_ID } from '../shell/tenant';
 
 /** `ctx.storage` as the core's Store: the same synchronous SQLite, unchanged. */
@@ -73,10 +74,13 @@ export class Baton extends DurableObject<Env> {
     super(ctx, env);
     const store = durableStore(ctx.storage);
     const archive = env.BATON_EVENT_ARCHIVE;
+    const observer = env.BATON_RECOVERY_OBSERVER;
     this.core = new BatonCore({
       store,
       scheduler: { get: () => ctx.storage.getAlarm(), set: (at) => ctx.storage.setAlarm(at) },
       archiveEvents: archive && r2EventArchive(archive),
+      recoveryObserver: observer && recoveryObserver(env.BATON_RECOVERY_REPOSITORY, (body, signal) =>
+        observer.fetch('https://observer.internal/diagnose', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal, redirect: 'error' })),
       config: env,
       dispatch: { send: (target) => sendForgeDispatch(env, target, this.core.now()), defer: (work) => ctx.waitUntil(work) },
       adminKeys: { list: () => parseAdminKeys(env.BATON_ADMIN_KEYS ?? '') },

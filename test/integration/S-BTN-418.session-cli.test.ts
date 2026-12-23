@@ -101,7 +101,8 @@ describe('S-BTN-418 a session claim\'s lease from the CLI', () => {
   });
 
   it('status reads the claim and release gives it back', async () => {
-    expect(await sessionMain(['claim', 'docs:T-1', '-i', keyFile, '--url', ORIGIN, '--no-hold'], io)).toBe(0);
+    expect(await sessionMain(['claim', 'docs:T-1', '--url', ORIGIN, '--no-hold'],
+      { ...io, env: { ...io.env, BATON_KEY_FILE: keyFile } })).toBe(0);
     out.length = 0;
     expect(await sessionMain(['status'], io)).toBe(0);
     expect(out.join('\n')).toMatch(/docs:T-1 claim \d+: active · implement at filed/);

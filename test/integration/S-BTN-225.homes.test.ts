@@ -16,7 +16,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { main } from '../../cli/baton.mjs';
+import { createApiKey, main } from '../../cli/baton.mjs';
 import { parseRunArgs } from '../../src/runner/main';
 import { runnerHome } from '../../src/defaults/homes';
 import { keyCall, ORIGIN, payload, setAdminKeys, setClock, syncCall, syncToken } from '../helpers';
@@ -130,6 +130,38 @@ function homesJson(default_?: string): string {
 }
 
 describe('S-BTN-225 the home in force (B-121)', () => {
+  // The first home lookup builds the CLI bundles from source, which can exceed 5s under load.
+  it('uses BATON_KEY_FILE for owner reads and gives -i precedence without retrying another key', { timeout: 30_000 }, async () => {
+    homesJson('fieldhouse');
+    const env = { BATON_KEY_FILE: keyFile };
+    const grants = ['owner', 'grants', '--dev'];
+    const read = await cli(grants, env);
+    expect(read.code).toBe(0);
+    expect(read.urls).toEqual([`${ORIGIN}/v1/owner/fieldhouse/grants`]);
+    expect((await cli(['board'], env)).code).toBe(0);
+    expect((await cli(['owner', 'policy', 'show', '--dev'], env)).code).toBe(0);
+
+    const other = join(dir, 'unregistered key');
+    createApiKey(other);
+    const denied = await cli([...grants, '-i', other], env);
+    expect(denied.code).toBe(1);
+    expect(denied.urls).toEqual(read.urls);
+    expect((await cli([...grants, '-i', keyFile], { BATON_KEY_FILE: other })).code).toBe(0);
+    await expect(cli([...grants, '-i', ''], env)).rejects.toThrow(/-i/);
+    await expect(cli([...grants, '-i', join(dir, 'missing')], env)).rejects.toThrow(/missing/);
+    await expect(cli(grants, { BATON_KEY_FILE: '  ' })).rejects.toThrow(/-i KEY.*BATON_KEY_FILE/);
+    await expect(cli(grants, { ...env, BATON_URL: 'https://another.example' })).rejects.toThrow('never guess across origins');
+    await expect(cli(['owner', 'grants'], env)).rejects.toThrow('working tree');
+  });
+
+  it('accepts an administrator API key from BATON_KEY_FILE (S-BTN-126)', async () => {
+    const file = join(dir, 'admin key');
+    await setAdminKeys(createApiKey(file));
+    const read = await cli(['admin', 'repos', '--dev'], { BATON_KEY_FILE: file, BATON_URL: ORIGIN });
+    expect(read.code).toBe(0);
+    expect(read.urls).toEqual([`${ORIGIN}/v1/admin/repositories`]);
+  });
+
   it('`baton home use fieldhouse`, then `baton board` reads Fieldhouse\'s board with no other argument', async () => {
     homesJson();
     expect((await cli(['home', 'use', 'fieldhouse'])).code).toBe(0);
