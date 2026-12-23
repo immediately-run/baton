@@ -20,7 +20,7 @@ import { holdHome } from '../../src/runner/home';
 import { upgradeCommand } from '../../src/runner/upgrade.mjs';
 import { credentialIdentity } from '../../src/runner/installation';
 import { bundleDigest } from '../../src/runner/executor';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -182,7 +182,8 @@ it.runIf(process.env.BATON_E2B_CUSTODY).each(['granted', 'revoked'])('B-653: pac
   writeFileSync(providerConfig, '', { mode: 0o600 });
   writeFileSync(join(bundle, 'executor.mjs'), `export function createCustodian() { return { connect() { return {}; } }; }
     export function createExecutor() {
-      if (process.env.E2B_LEG_SECRETS !== ${JSON.stringify(providerConfig)} || process.env.HOST_ONLY) throw Error('wrong controller environment');
+      if (process.env.E2B_LEG_SECRETS !== ${JSON.stringify(providerConfig)} ||
+          process.env.BATON_RUN_TESTS_TIMEOUT_S !== '5400' || process.env.HOST_ONLY) throw Error('wrong controller environment');
       const refuse = () => { throw Error('unexpected command'); };
       return { api: 1, provides: [], start: refuse, exec: refuse, stop: refuse, end: refuse };
     }`);
@@ -191,10 +192,10 @@ it.runIf(process.env.BATON_E2B_CUSTODY).each(['granted', 'revoked'])('B-653: pac
     tree: bundleDigest(dirname(target)), executor: `pinned:${bundle}@sha256:${bundleDigest(bundle)}`,
     cli: true, protocol: 1, schema: 2, format: 1, retained: [head],
     argv: ['--home', homeDir, '--repository', 'docs', '--hostname', 'vm-a', '--session', session,
-      '--url', origin, '--course-commit', head!, '--beat-every-ms', '500'] };
+      '--url', origin, '--course-commit', head!, '--beat-every-ms', '500', '--lease-timeout-s', '11400'] };
   writeFileSync(join(root, 'idle/approvals.json'), JSON.stringify({ initial: target, builds: [build] }), { mode: 0o600 });
   const env = { HOME: dir, PATH: process.env.PATH, XDG_STATE_HOME: dir, BATON_TOKEN: TOKENS['vm-a'],
-    E2B_LEG_SECRETS: providerConfig, HOST_ONLY: 'private' };
+    E2B_LEG_SECRETS: providerConfig, BATON_RUN_TESTS_TIMEOUT_S: '5400', HOST_ONLY: 'private' };
   const child = spawn(process.execPath, [target, 'runner', 'supervise', '--instance', 'idle'], { env, stdio: 'inherit' });
   const exited = once(child, 'exit');
   try {
@@ -270,8 +271,15 @@ it.runIf(process.env.BATON_E2B_CUSTODY)('B-653: replace the packaged CLI with tw
   const installation = openInstallation(join(dir, 'baton/runners'), 'test', binding, { session, legacyPath: null, cache: dir });
   const first = makeRunner({ session, stateFile: installation.file.path, installationState: installation.file, concurrency: 4, now: Date.now });
   const base = builtinExecutor();
-  const custodian = custody({ ...base, start: async (o: Parameters<Executor['start']>[0]) =>
-    ({ ...await base.start(o), sandbox: o.brief.session_id }) });
+  // Fieldhouse copies only the allocation brief's wrapper into each sandbox.
+  const wrappers = new Map<string, string>();
+  const custodian = custody({ ...base, start: async (o: Parameters<Executor['start']>[0]) => {
+    wrappers.set(o.brief.session_id, o.brief.wrapper);
+    return { ...await base.start(o), sandbox: o.brief.session_id };
+  }, exec(h: Handle, argv: string[], options: Parameters<Executor['exec']>[2]) {
+    if (argv[1] !== wrappers.get(h.session_id)) throw new Error('wrapper absent from sandbox');
+    return base.exec(h, argv, options);
+  } });
   const env = { HOME: dir, PATH: process.env.PATH, XDG_STATE_HOME: dir };
   const bundleDir = join(dir, 'executor');
   mkdirSync(bundleDir);
@@ -280,7 +288,10 @@ it.runIf(process.env.BATON_E2B_CUSTODY)('B-653: replace the packaged CLI with tw
     return { api: 1, provides: [], start: refuse, exec: refuse, stop: refuse, end: refuse };
   }`);
   const initial = resolve('dist/baton.mjs');
-  const target = resolve(`dist/drill-${process.pid}.mjs`);
+  const release = mkdtempSync(resolve('.drill-'));
+  cpSync(resolve('dist'), join(release, 'dist'), { recursive: true });
+  cpSync(resolve('package.json'), join(release, 'package.json'));
+  const target = join(release, 'dist/baton.mjs');
   const broken = join(dir, 'broken.mjs');
   writeFileSync(target, `${readFileSync(initial, 'utf8')}\n// drill receiver\n`, { mode: 0o600 });
   writeFileSync(broken, 'process.exit(1);', { mode: 0o600 });
@@ -317,6 +328,7 @@ it.runIf(process.env.BATON_E2B_CUSTODY)('B-653: replace the packaged CLI with tw
     gate('docs:T-2');
     gate('docs:T-5');
     await until(claimRows, (xs) => xs.filter((x) => x.end_reason === 'suspended:checked').length === 5, 'all claims settled');
+    expect([...wrappers.values()].filter((path) => path === join(release, 'dist/legProcess.mjs'))).toHaveLength(1);
     expect(said().filter((e) => e.ev === 'handoff')).toHaveLength(5);
     expect(starts()).toHaveLength(4);
     expect(said().filter((e) => e.ev === 'gate-start')).toHaveLength(0);
@@ -325,7 +337,7 @@ it.runIf(process.env.BATON_E2B_CUSTODY)('B-653: replace the packaged CLI with tw
     installation.close();
     server.closeAllConnections();
     server.close();
-    rmSync(target, { force: true });
+    rmSync(release, { recursive: true, force: true });
   }
 }, 90000);
 

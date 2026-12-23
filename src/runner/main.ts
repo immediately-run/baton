@@ -12,7 +12,7 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSy
 import { hostname } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { DEFAULT_URL } from '../client/config.mjs';
-import { checkDeclaredCourses, GIT_SHA } from '../core/validate';
+import { checkDeclaredCourses, clampLease, GIT_SHA } from '../core/validate';
 import { BatonApi, envAuth, withoutRunnerCredentials } from './api';
 import { RUNNER_CREDENTIAL_NAMES, takeRunnerCredentials } from './credentials.mjs';
 import { HARNESS_ADAPTERS, harnessActivityPaths, selectHarness, type HarnessAdapter } from './harness';
@@ -54,6 +54,7 @@ export interface RunArgs {
    *  declares what the grant allows (`grant.capabilities` on its first answer). */
   capabilities: string[] | null;
   beatEvery: number;
+  leaseTimeoutSeconds?: number;
   /** B-103: narrows the courses this runner serves to this one, of those its home checkout
    *  declares (R-BTN-131); absent, it serves and declares every one of them. */
   course?: string;
@@ -152,6 +153,13 @@ export function parseRunArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
       const type = capability.slice(0, capability.indexOf(':'));
       if (!capability.includes(':') || !type || capability.endsWith(':') || !path) throw new Error(`--lock ${v}: <capability>=<path>, the capability an expanded <type>:<value> name`);
       out.locks[capability] = path;
+    } else if (a === '--lease-timeout-s') {
+      const raw = value();
+      const seconds = Number(raw);
+      if (!/^\d+$/.test(raw) || clampLease(seconds) !== seconds) {
+        throw new Error('--lease-timeout-s: an integer from 900 to 86400');
+      }
+      out.leaseTimeoutSeconds = seconds;
     } else if (a === '--beat-every-ms') {
       const n = Number(value());
       if (!Number.isInteger(n) || n < 50) throw new Error('--beat-every-ms: an integer of at least 50 ms');
@@ -195,6 +203,7 @@ export const RUN_USAGE = [
   '  --max-legs <n>     suspends before running more than n legs in one claim (default 8).',
   '  --until <instant>  stops starting legs at this timestamp (ISO with time zone).',
   '  --beat-every-ms <ms>  heartbeat cadence in milliseconds (minimum 50; default 120000).',
+  '  --lease-timeout-s <s>  requested lease in seconds, 900 to 86400. Longer leases delay recovery after host loss.',
   '  --executor <source> how legs run (R-BTN-107): builtin (the default — child processes) or',
   '                      pinned:<dir>@sha256:<digest>, a host bundle loaded only when its digest',
   '                      matches. Also BATON_EXECUTOR; never read from the repository.',
@@ -1009,6 +1018,7 @@ async function workRunner(a: RunArgs, io: RunMainIO, startup: NonNullable<Awaite
     // R-BTN-202 (B-248): the home's local work queue, shared with `baton queue` and its other runners.
     queue: new LocalQueue(queuePath(cacheDir(), home)),
     beatEvery: a.beatEvery, log, verbose: a.verbose, // the Runner stamps its own lines under verbose
+    leaseTimeoutSeconds: a.leaseTimeoutSeconds,
     fetch: io.fetch ?? ((home) => fetchMain(home, say)),
     ...(agentCommand ? { agentCommand } : {}),
     ...(a.testHarness ? { testHarness: true } : {}),

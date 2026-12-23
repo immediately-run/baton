@@ -28,7 +28,7 @@ function staged(target, approvals) {
 }
 
 export function supervisor(dir, approved, host) {
-  const approvals = structuredClone(approved);
+  const fixed = typeof approved === 'function' ? null : structuredClone(approved);
   const socket = join(privateDirectory(dir), 'upgrade.sock');
   let busy = false;
   const upgrade = async (target) => {
@@ -38,6 +38,9 @@ export function supervisor(dir, approved, host) {
     let transferred = false;
     let previous;
     try {
+      // One private, host-owned snapshot per request. A later manifest edit
+      // cannot change the approved bytes or rollback path mid-transfer.
+      const approvals = fixed ?? structuredClone(approved());
       const build = staged(target, approvals);
       const snapshot = await host.pause();
       paused = true;
@@ -54,7 +57,7 @@ export function supervisor(dir, approved, host) {
       }
       const safe = () => !host.stopping() && snapshot.fenceAt - Date.now() > 2 * host.startBudgetMs;
       requireSafe(Number.isSafeInteger(host.startBudgetMs) && host.startBudgetMs > 0 && host.startBudgetMs <= 10000 && safe());
-      await host.preflight(build, snapshot);
+      await host.preflight(build, snapshot, old);
       requireSafe(safe());
       const activate = async (path) => {
         const bundle = staged(path, approvals);

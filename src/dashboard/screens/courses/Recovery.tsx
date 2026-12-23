@@ -131,9 +131,15 @@ export function RecoveryPlan({ repository, course, compact = false, stale }: {
       {board && <Link to={board}>Inspect running work</Link>}
     </>}
     {course.detection_incomplete && <p>Deadlock check incomplete. Review ticket prerequisites and station occupancy.</p>}
-    {course.deadlocks?.map(g => <p key={g.tickets.join(',')}>Deadlock · {g.tickets.length} tickets. {g.recovery
+    {course.deadlocks?.map(g => <div key={g.tickets.join(',')}><p>Deadlock · {g.tickets.length} tickets. {g.recovery
       ? <>Check <TicketLink repository={repository} id={g.recovery} /> first. Baton allows this ticket past the station pause; other checks still apply.</>
-      : <>Check for a station still draining, then inspect prerequisites on {g.tickets.slice(0, 5).map(id => <span key={id}><TicketLink repository={repository} id={id} /> </span>)}.</>}</p>)}
+      : <>Check for a station still draining, then inspect ticket prerequisites.
+        {compact && g.tickets.slice(0, 5).map(id => <span key={id}> <TicketLink repository={repository} id={id} /></span>)}</>}</p>
+      {!compact && <details>
+        <summary>Deadlock members{g.stations.length ? ` · waiting on ${g.stations.join(', ')}` : ''}</summary>
+        <ul>{g.tickets.map(id => <li key={id}><TicketLink repository={repository} id={id} /></li>)}</ul>
+      </details>}
+    </div>)}
     {full.map(l => <p key={l.leg}><Text mono value={l.leg} /> · {l.slots_held} of {l.max_concurrency} slots in use. Check current assignments before starting more work.</p>)}
     {result && <p role="status">{result}</p>}
     {closed && !feedback && !over.length && <p>Queue details unavailable. {health && <Link to={health}>Check queue health</Link>}</p>}
