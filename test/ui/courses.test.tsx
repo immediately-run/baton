@@ -147,6 +147,19 @@ describe('CourseGraph (B-212 item 2)', () => {
     expect(node.textContent).toContain('Ⅱ 5/10');
   });
 
+  it('S-BTN-457: identifies held work even with open intake and an over-limit queue', () => {
+    const c = course({ intake: 'open' });
+    const first = c.legs[0];
+    first.queue.intake = 'open';
+    first.state = { ...first.state, held: 4, ready: 0,
+      at: { [STATIONS[0]]: { held: 4, ready: 0, blocked: 0, backing_off: 0, waiting: 0 } } };
+    renderWithShell(<CourseGraph file={FILE} stations={c.stations} legs={c.legs} label="map" />);
+    expect(screen.getByRole('button', { name: `Leg ${LEGS[0]}: 4 held; queue 4 of 2 · over limit` }).textContent).toContain('‖ 4');
+    expect(document.querySelector('.cg-node')!.textContent).toContain('4/2');
+    expect(screen.getByRole('list', { name: 'Legend' }).textContent).toContain('‖ held');
+    expect(screen.queryByText('intake closed')).toBeNull();
+  });
+
   it('S-BTN-457: checks carry only local counts and rework names its target', () => {
     const c = course();
     const file = { ...FILE, legs: { ...FILE.legs, [LEGS[2]]: { from: [STATIONS[2]], to: [STATIONS[1], STATIONS[3]] },

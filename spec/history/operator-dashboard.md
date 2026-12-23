@@ -13,3 +13,8 @@ authorization and claim rules.
 R-BTN-79 limits model advice to checks supported by the incident and scopes
 reviewed diagnoses, interventions and outcomes to their arena, course and leg.
 S-BTN-289 covers missing evidence, unsupported choices and withdrawn cases.
+
+The [first review](https://github.com/immediately-run/baton/pull/1025#issuecomment-7996921277) of
+[the integration](https://github.com/immediately-run/baton/pull/1025) requested
+changes. The fixes follow renumbered overrides, keep the map faithful to the
+course file, preserve focused links and require evidence for each comparison.
