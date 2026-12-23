@@ -176,7 +176,19 @@ Use a pinned Baton CLI with `--proxy-bearer` and Node 24.5 or later. In your pri
 The CLI sends the placeholder as a bearer to the configured HTTPS origin on port 443.
 The proxy substitutes the key. Keep the key out of direct variables, scripts and files.
 Any code in the task can exercise its permissions, including owner writes allowed by policy.
-Use `-i FILE` separately for local keys. Signing commits still requires an SSH key.
+`--proxy-bearer` ignores `BATON_KEY_FILE` and cannot be combined with `-i`.
+
+### Local key files
+
+When a command needs a key file, you can set `BATON_KEY_FILE` instead of passing `-i FILE`:
+
+```sh
+BATON_KEY_FILE="$HOME/.config/baton/ops_owner" baton owner grants baton
+```
+
+An explicit `-i` always wins, even if the file is unreadable or Baton rejects the key.
+For bearer API keys, set `BATON_URL` to your trusted HTTPS origin so a checkout cannot
+choose where the CLI sends the key. Signing commits still requires an SSH key.
 
 ## How Baton compares
 

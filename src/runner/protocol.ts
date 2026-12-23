@@ -119,6 +119,7 @@ export function decide(result: unknown, g: Graph, legName: string, from: string)
     catch (e) { return bug((e as Error).message); }
   }
   if ('suspend' in result) {
+    if (result.suspend !== true) return bug('suspend must be true');
     const reached = resolved(result.reached);
     if (!rests.has(reached)) return bug(`suspends at ${result.reached}, which is not ${from} or an outcome of ${leg}`);
     const next = nextLeaving(result.next, reached);
@@ -128,6 +129,7 @@ export function decide(result: unknown, g: Graph, legName: string, from: string)
     return { kind: 'suspend', reached, next, ...(typeof result.detail === 'string' && result.detail !== '' ? { detail: result.detail } : {}), ...outputsOf(result) };
   }
   if ('end' in result) {
+    if (result.end !== 'done') return bug('end must be done');
     const reached = resolved(result.reached);
     if (!rests.has(reached)) return bug(`ends at ${result.reached}, which is not ${from} or an outcome of ${leg}`);
     const next = def.reconciles ? nextLeaving(result.next, reached) : null;

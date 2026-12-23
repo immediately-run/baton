@@ -1,3 +1,4 @@
+import { refreshDependencyNotices } from './dependencyNotices';
 import { WorkAttestations, writerAllowed } from './attestations';
 import { validate } from '../shared/schema.mjs';
 // sync.ts — accepting a repository's board post and reading its sync record.
@@ -245,6 +246,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
       if (normative) keepWorkFacts(core, r, workAuthority ? p.attestations : undefined, n, issuer);
       const judged = core.claims.judge(r, n, seen, core.claims.evidenceOf(r, p.attestations), { readTickets: readAtHead });
       if (readAtHead) core.claims.settleClosedHolds(r, p, terminalArrivals);
+      if (wrote) refreshDependencyNotices(core.store, at, { dependent: r });
       remember();
       recordRefresh();
       return {
@@ -346,6 +348,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
     changed.confirmed = judged.confirmed;
     changed.stale_released = judged.stale_released;
     core.claims.settleClosedHolds(r, p, terminalArrivals);
+    refreshDependencyNotices(core.store, at, { dependent: r });
     remember();
   };
   try {

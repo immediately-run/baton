@@ -1,6 +1,7 @@
 // R-BTN-117 / S-BTN-69: repository-scoped runner enrolment. No secret enters SQL.
 import { equalBytes, parseApiKeyLine, parseSshKey } from './auth';
 import { logEvent, randomHex } from './db';
+import { refreshDependencyNotices } from './dependencyNotices';
 import { BatonError } from './http';
 import type { Store } from './ports';
 import { sha256Hex } from './runnerApi';
@@ -57,6 +58,7 @@ export class RegistrationTokens {
       this.store.exec(`UPDATE runner_grants SET revoked_at = ? WHERE revoked_at IS NULL AND credential_id IN
         (SELECT id FROM credentials WHERE registration_token_id = ?)`, now, id);
       this.store.exec('UPDATE credentials SET revoked_at = ? WHERE registration_token_id = ? AND revoked_at IS NULL', now, id);
+      refreshDependencyNotices(this.store, now);
       logEvent(this.store, now, 'admin', actor, { act: 'token-revoked', token_id: id }, null, null, repository);
       return { ok: true };
     });
@@ -114,6 +116,7 @@ export class RegistrationTokens {
           VALUES (?, ?, ?, ?, ?, ?) RETURNING capabilities, accepted_at`, id, t.repository_id, t.capabilities, `token:${tokenId}`, now, now).one();
         this.store.exec('UPDATE registration_tokens SET uses_left = uses_left - 1 WHERE id = ?', tokenId);
       }
+      refreshDependencyNotices(this.store, now);
       this.store.exec('DELETE FROM token_registrations WHERE token_id = ? AND at <= ?', tokenId, now - DAY_MS);
       this.store.exec('INSERT INTO token_registrations (token_id, at) VALUES (?, ?)', tokenId, now);
       const count = this.store.exec('SELECT COUNT(*) AS n FROM token_registrations WHERE token_id = ?', tokenId).toArray()[0].n;
