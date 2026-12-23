@@ -16,6 +16,7 @@ import { useLinkContext } from '../../lib/links';
 import { useRead } from '../../lib/reads';
 import { Text, textOf } from '../../lib/Text';
 import { Band, Empty, PageHeader, Pager, RelTime, Section, usePager } from '../../lib/ui';
+import { titleOf } from '../../app/nav';
 import type { ScreenProps } from '../contract';
 import { CardTable, conditionKind, queryOf, TicketLink, withQuery } from './kit';
 import { AUTHORITY, entryKind, inboxOf, type InboxGroup, type InboxFilter } from './inbox';
@@ -171,7 +172,7 @@ export function ConditionsScreen({ params }: ScreenProps) {
 
   return (
     <>
-      <PageHeader title="Conditions" sub="What waits on a person in this repository." />
+      <PageHeader title={titleOf('repository/conditions')} sub="What waits on a person in this repository." />
       <form className="filters" onSubmit={(e) => e.preventDefault()}>
         <label>Type <input className="input" type="search" aria-label="Condition type" placeholder="a type, or its prefix" value={type} disabled={questions} onChange={(e) => set({ type: e.target.value.trim() })} /></label>
         <label>Ticket <input className="input" type="search" aria-label="Ticket" placeholder="a ticket id" value={ticket} onChange={(e) => set({ ticket: e.target.value.trim() })} /></label>

@@ -7,10 +7,10 @@
  *  runner) is reached from its list and has no entry. */
 export const NAV_LABEL: Record<string, string> = {
   root: 'Repositories',
-  'repository/board': 'Board',
+  'repository/board': 'Overview',
   'repository/tickets': 'Tickets',
   'repository/courses': 'Courses',
-  'repository/conditions': 'Conditions',
+  'repository/conditions': 'Inbox',
   'repository/queue-health': 'Queue health',
   'repository/runners': 'Runners',
   'repository/access': 'Access',
@@ -33,12 +33,16 @@ export interface NavGroup {
   ids: string[];
 }
 
-/** One repository's screens, in the tree's order. */
-export const REPOSITORY_NAV: NavGroup[] = [
-  { ids: ['repository/board', 'repository/tickets', 'repository/courses', 'repository/conditions', 'repository/queue-health', 'repository/runners'] },
-  { label: 'Governance', ids: ['repository/access', 'repository/policy', 'repository/rules', 'repository/attestations'] },
-  { ids: ['repository/sync'] },
-];
+export const REPOSITORY_NAV: NavGroup = {
+  ids: ['repository/board', 'repository/conditions', 'repository/tickets', 'repository/courses', 'repository/runners'],
+};
+
+export const REPOSITORY_SETTINGS: NavGroup = {
+  label: 'Repository',
+  ids: ['repository/access', 'repository/policy', 'repository/rules', 'repository/attestations', 'repository/queue-health', 'repository/sync'],
+};
+
+export const RUNNING_SECTION = 'running';
 
 /** The tenant screens — an administrator's session only (§11.4). */
 export const TENANT_NAV: NavGroup = {

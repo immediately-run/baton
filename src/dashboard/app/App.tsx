@@ -23,7 +23,8 @@ import { ShellContext, type ShellState } from './shell';
 import { Sidebar } from './Sidebar';
 import { SignIn, tokenOf } from './SignIn';
 import { Strip } from './Strip';
-import { titleOf } from './nav';
+import { TicketJump } from './TicketJump';
+import { RUNNING_SECTION, titleOf } from './nav';
 import { matchScreen, navigate, usePath, type Route } from './router';
 
 /** The built screens by id — `screens/index.ts`'s exports. */
@@ -77,6 +78,7 @@ function SignedIn({ path, onLogout }: { path: string; onLogout: () => void }) {
   const now = useNow(5000);
   const [drawer, setDrawer] = useState(false);
   const main = useRef<HTMLElement>(null);
+  const menu = useRef<HTMLButtonElement>(null);
   const first = useRef(true);
   const route = path === '/login' ? null : matchScreen(path);
   const legacyTarget = legacyScreenTarget(path);
@@ -95,7 +97,7 @@ function SignedIn({ path, onLogout }: { path: string; onLogout: () => void }) {
     setDrawer(false);
     document.title = route ? `${titleOf(route.screen.id)} — Baton` : 'Baton';
     if (first.current) first.current = false;
-    else main.current?.focus();
+    else if (!(route?.screen.id === 'repository/board' && window.location.hash === `#${RUNNING_SECTION}`)) main.current?.focus();
   }, [path]); // the route is `path`'s
 
   const row = route?.params.repository && repos ? repos.repositories.find((r) => r.id === route.params.repository) ?? null : null;
@@ -109,16 +111,19 @@ function SignedIn({ path, onLogout }: { path: string; onLogout: () => void }) {
     <ShellContext.Provider value={state ?? { actions: [], repos: asRepoList(null), role: null }}>
       <LinkProvider value={links}>
         <ClockProvider now={now}>
-          <div className="shell" onKeyDown={(e) => e.key === 'Escape' && setDrawer(false)}>
+          <div className="shell" onKeyDown={(e) => {
+            if (e.key === 'Escape' && drawer) { setDrawer(false); menu.current?.focus(); }
+          }}>
             <Sidebar id="side" open={drawer} route={route} repos={repos} row={row} role={state?.role ?? null} onLogout={onLogout} />
             {drawer ? <div className="side-backdrop" onClick={() => setDrawer(false)} /> : null}
             <div className="col">
               <div className="topbar">
-                <button type="button" className="btn drawer-btn" aria-expanded={drawer} aria-controls="side" onClick={() => setDrawer((d) => !d)}>Menu</button>
+                <button ref={menu} type="button" className="btn drawer-btn" aria-expanded={drawer} aria-controls="side" onClick={() => setDrawer((d) => !d)}>Menu</button>
                 <span className="topbar-where">
                   {row ? <><span className="mono">{row.id}</span> · </> : null}
                   {route ? titleOf(route.screen.id) : 'Baton'}
                 </span>
+                {repos ? <TicketJump key={path} repository={route?.params.repository} repositories={repos.repositories} /> : null}
               </div>
               {row ? <Strip row={row} showCounts={route?.screen.id !== 'repository/board'} /> : null}
               <main ref={main} tabIndex={-1} className="main">{body}</main>

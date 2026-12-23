@@ -1,6 +1,7 @@
 // BoardScreen.tsx — S-BTN-463: shared offer advice, attention and the arena's live work.
 import { Controls } from '../../app/controls/Controls';
-import { useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { RUNNING_SECTION, titleOf } from '../../app/nav';
 import { ReadGate } from '../../app/Refusal';
 import { Link, pathOrNull } from '../../app/router';
 import { span } from '../../lib/format';
@@ -110,13 +111,45 @@ export function BoardScreen({ params }: ScreenProps) {
   const adoptions = boardData?.running_diagnostics?.adoptions;
   const ticketsPath = pathOrNull('repository/tickets', { repository: repo });
   const queueQuery = new URLSearchParams({ state: 'ready', ...(runner ? { offer_runner: runner } : {}) });
+  const queueHealth = pathOrNull('repository/queue-health', { repository: repo });
+  const readyPending = (ready.data === undefined && !ready.error) || needs.loading;
+  const wasReadyPending = useRef(readyPending);
+  useLayoutEffect(() => {
+    // Shared issues are above the anchor. Their first response can push Running out of view.
+    if (wasReadyPending.current && !readyPending && window.location.hash === `#${RUNNING_SECTION}`) {
+      const heading = document.getElementById(RUNNING_SECTION);
+      if (heading && document.activeElement === heading) heading.scrollIntoView?.();
+    }
+    wasReadyPending.current = readyPending;
+  }, [readyPending]);
+  useEffect(() => {
+    let frame = 0;
+    const followRunning = () => {
+      window.cancelAnimationFrame(frame);
+      if (window.location.hash !== `#${RUNNING_SECTION}`) return;
+      // The shell or the board may not have been mounted when the browser first saw the hash.
+      frame = window.requestAnimationFrame(() => {
+        const heading = document.getElementById(RUNNING_SECTION);
+        heading?.focus({ preventScroll: true });
+        heading?.scrollIntoView?.();
+      });
+    };
+    followRunning();
+    window.addEventListener('popstate', followRunning);
+    window.addEventListener('hashchange', followRunning);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener('popstate', followRunning);
+      window.removeEventListener('hashchange', followRunning);
+    };
+  }, []);
   return (
     <>
-      <PageHeader title="Board" sub="The repository as it stands: what is running, and what is ready, in Baton’s order." />
+      <PageHeader title={titleOf('repository/board')} sub="The repository as it stands: what is running, and what is ready, in Baton’s order." />
       <OfferIssues repository={repo} conditions={currentConditions} ready={ready.error ? [] : readyRows} />
       <TicketSummary repository={repo} countRead={counts} closed={closed} />
       <AttentionSummary repository={repo} read={needs} />
-      <Section title="Active claims">
+      <Section title="Active claims" anchor={RUNNING_SECTION}>
         {visibleData(running.first) ? <BoardReadError read={running.first} label="Running claims" /> : null}
         <ReadGate read={running.first} entity="running claims">
           {() => (running.rows.length === 0 ? <Empty>No ticket is claimed.</Empty> : (
@@ -166,6 +199,7 @@ export function BoardScreen({ params }: ScreenProps) {
         </Section>
       ) : null}
       <Section title="Up next" hint={offerViewLabel(readyData?.offer_view) ?? 'Repository queue; actual offers depend on the runner'}>
+        {queueHealth ? <p><Link to={queueHealth}>{titleOf('repository/queue-health')}</Link></p> : null}
         <OfferRunnerPicker base={base} value={runner} onChange={(runner) => select({ repo, runner })} />
         {readyData ? <BoardReadError read={ready} label="Ready queue" /> : null}
         <ReadGate read={ready} entity="ready queue">
