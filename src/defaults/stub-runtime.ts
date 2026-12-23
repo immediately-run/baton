@@ -28,10 +28,12 @@ import type { HostFlaky } from './host-flaky';
 import { effectiveCourseSettings, splitCourseFile, type BatonJson, type CourseSettings } from './repo-source';
 import { remoteSlug } from './remote-slug';
 import { fetchDefault, fetchPrHead, landTestedCandidate, mergeDefault, prepareFix } from './pr-merge-candidate';
+import { changesBaton, courseDiffBlock, resolvedCourseDiff } from './course-diff';
 import { commitsOf, markerOf, unchangedPreparations, trailersOf } from './pr-markers';
 import { WAIVE_TESTS } from './course-pr';
 import { parseFrontmatter } from './tickets-markdown';
 import { checkLegNeeds, checkOutsideNeed } from '../core/validate';
+import { END_DETAIL_MAX, isFreeText } from '../core/text';
 import { blockingCount, FIX_START, noPushFixAnswer, reviewFixAnswer, reviewQuestionOutput } from './review-question';
 import { preserveImplementWork } from './implement-preserve';
 import { implementDependencyAnswers, implementDependencyOutput } from './dependency-verdict';
@@ -298,6 +300,38 @@ function ownerGateQuestion(leg: string, reached: string, name: 'merge-question' 
   return { reached, next: 'decide', suspend: true as const, outputs: [ownerQuestionOutput(leg, name, question)] };
 }
 
+/** S-BTN-447: quote the independently resolved candidate in the human landing hand-off. */
+async function handOffControlChange(root: string, { base, head, candidate, branch }: { base: string; head: string; candidate: string; branch: string },
+  comment?: (body: string) => Promise<string>) {
+  if (!changesBaton(root, base, candidate)) return;
+  const reason = `Leave ${branch} open: .baton/ changes require a person to land them after required checks pass.`;
+  let block: string;
+  try { block = courseDiffBlock(await resolvedCourseDiff(root, base, candidate)); }
+  catch (error) { throw new LegError('error.blocked', `${reason} Could not resolve its course diff: ${verificationCause(error)}`); }
+  // The runner reports only the last line, bounded by END_DETAIL_MAX.
+  if (comment) {
+    let url: string;
+    try {
+      url = await comment(`Baton left this PR open: a person must land this .baton/ change after required checks pass.\n\nBase: \`${base}\`; PR head: \`${head}\`\n\n${block}`);
+    } catch (error) {
+      throw new LegError('error.blocked', `${block}\n\n${reason} Could not post the course diff to the PR: ${verificationCause(error)}`);
+    }
+    const summary = 'Person must land .baton/ changes. Course diff:';
+    const direct = `${summary} ${url}`;
+    if (isFreeText(direct, END_DETAIL_MAX)) throw new LegError('error.blocked', direct);
+    // Keep an intact URL if it fits alone. Otherwise the home PR and fragment
+    // identify the same comment without repeating the repository URL.
+    if (isFreeText(url, END_DETAIL_MAX)) throw new LegError('error.blocked', `${summary}\n${url}`);
+    const { pathname, hash } = new URL(url);
+    const pr = pathname.split('/').at(-1);
+    const reference = `${summary} open home PR #${pr} and append ${hash}`;
+    const detail = isFreeText(reference, END_DETAIL_MAX) ? reference
+      : `${summary} see the Resolved course diff comment for head ${head} on home PR #${pr}`;
+    throw new LegError('error.blocked', `${direct}\n${detail}`);
+  }
+  throw new LegError('error.blocked', `${block}\n\n${reason}`);
+}
+
 function gateAsk(ctx: LegCtx, entry: CourseSettings, repositories: string[], ticketText: string | null) {
   return { checkout: ctx.workdir, ticket: ctx.item, forge_home: ctx.forge_home, forge_repositories: ctx.forge_repositories, repositories, prRefs: ticketPrRefs(ticketText),
     branchPatterns: [entry.branch_pattern ?? DEFAULT_BRANCH_PATTERN, entry.previous_branch_pattern].filter((p): p is string => !!p) };
@@ -309,7 +343,7 @@ async function gateBranch(ctx: LegCtx, entry: CourseSettings, repositories: stri
   if (!gitAt(ctx.workdir, ['remote']).split('\n').includes('origin')) return null;
   const heads = matchingHeads(ctx, entry);
   if (heads.length > 1) throw new LegError('error.blocked', 'cannot choose between several PR branches in the home repository');
-  return heads.length ? { branch: branchOf(heads[0]), ready: undefined, oid: undefined, headChecks: undefined } : null;
+  return heads.length ? { branch: branchOf(heads[0]), oid: undefined, ready: undefined, headChecks: undefined, comment: undefined } : null;
 }
 
 const legRun: PrExec = (cmd, args, cwd) => {
@@ -603,6 +637,10 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     if (selected?.ready || (selected && await selected.ci() !== 'green')
       || await liveSiblingCi(gateAsk(ctx, entry, repositories, ticketText), legRun) !== 'green') {
       throw new LegError('error.transient', 'refusing to merge: the PRs must be ready and their live checks green');
+    }
+    if (selected && homeLanding) {
+      const { gate, branch } = homeLanding;
+      await handOffControlChange(ctx.workdir, { base: gate.base, head: gate.head, candidate: gate.tree, branch }, selected.comment);
     }
   }
   // B-311: the reconcile agent reads the claim's context after its instructions, as references.

@@ -2,6 +2,7 @@
 export const CLI_ENTRIES = {
   'baton-cli.mjs': [
     { entry: 'src/defaults/cli.ts', exports: ['initMain', 'showCourseMain', 'parseSyncArgs', 'syncMain', 'migrateMarkersMain', 'prebuildDefaults', 'writeStandardSources', 'remoteSlug', 'verifyConfigMain'] },
+    { entry: 'src/defaults/course-diff.ts', exports: ['changesBaton', 'courseDiffBlock', 'courseDiffCommit'] },
     { entry: 'src/defaults/tickets.ts', exports: ['ticketsMain'] },
     { entry: 'src/defaults/request.ts', exports: ['requestMain'] },
     { entry: 'src/defaults/homes.ts', exports: ['homeMain', 'resolveHomes'] },

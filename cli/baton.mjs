@@ -131,6 +131,7 @@
 //   baton repo init [--course C] [--source-branch BRANCH] [--agent opencode|claude-code] [--agent-command CMD] [--override LEG]…
 //                   [--eject tickets|stations] [--pin owner/name@commit] [--force]
 //   baton repo init --check [--course C]   — compare generated leg stubs to their pinned source
+//   baton repo init --check --diff BASE HEAD [--course C] — show resolved course changes between commits
 //   baton repo migrate-markers [--root DIR]   — the one-time fold of the retired .baton/markers.jsonl into the tickets (B-100)
 //                — a repository's own sync and scaffold (§2f R-BTN-74, R-BTN-131)
 //   baton tickets new | claim | set | done
