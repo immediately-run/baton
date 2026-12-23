@@ -87,6 +87,8 @@ export interface PersistedClaim {
   /** The station the running leg leaves. */
   at?: string | null;
   handle?: Record<string, unknown> | null;
+  /** Host path copied into this leg's sandbox when the executor allocated it. */
+  session_wrapper?: string;
   ctx?: Record<string, unknown> | null;
   /** S-BTN-210: the saved handle/ctx still name the finished leg, not this successor. */
   kept?: {
