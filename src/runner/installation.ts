@@ -2,7 +2,7 @@
 import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, constants, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, renameSync, unlinkSync, writeFileSync, type Stats } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
 import { API_KEY, requestCredential } from '../client/sign.mjs';
@@ -145,6 +145,8 @@ function hookResult(v: unknown): boolean {
 }
 function claim(v: unknown): boolean {
   return object(v) && id(v.id) && typeof v.ticket_id === 'string' && typeof v.nonce === 'string'
+    && (v.session_wrapper === undefined || (typeof v.session_wrapper === 'string' && isAbsolute(v.session_wrapper)
+      && basename(v.session_wrapper) === 'legProcess.mjs' && resolve(v.session_wrapper) === v.session_wrapper))
     && (v.handle == null || object(v.handle)) && (v.ctx == null || object(v.ctx)) && (v.kept == null || (object(v.kept)
       && (v.kept.advance_at === undefined || Number.isFinite(v.kept.advance_at))
       && (v.kept.evidence === undefined || typeof v.kept.evidence === 'string')))
