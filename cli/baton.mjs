@@ -112,7 +112,7 @@
 //                 — re-run one recorded leg run without a claim, writing nothing to Baton
 //                (R-BTN-84): the course's scripts at the recorded snapshot, the ticket's code at
 //                its recorded head, the inputs checked by digest, a masked local report
-//   baton ticket -i KEY history TICKET [--before ID] [--limit N]                    (R-BTN-81)
+//   baton ticket -i KEY history TICKET [--stream overrides] [--before ID] [--limit N] (R-BTN-81)
 //   baton ticket -i KEY show TICKET                        — the ticket as Baton holds it (B-126): who
 //                last pushed it and its brief's mark (B-127) printed first, then the ticket as JSON
 //   baton decision list -i KEY [REPOSITORY] [--watch | --all]
@@ -484,9 +484,13 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
     // the ticket itself, the same three ways. B-121: a bare local id reads in the home in force.
     const ticket = (t) => ticketArg(t, home);
     if (cmd === 'history') {
-      const { flags, positional } = parseArgs(rest, [], ['before', 'limit'], 1);
+      const { flags, positional } = parseArgs(rest, [], ['before', 'limit', 'stream'], 1);
       const t = ticket(need(positional[0], 'the ticket, <repository>:<id>'));
       const q = new URLSearchParams({ ...(flags.before ? { before: flags.before } : {}), ...(flags.limit ? { limit: flags.limit } : {}) });
+      if (flags.stream !== undefined) {
+        if (flags.stream !== 'overrides') throw new Error('--stream must be overrides');
+        q.set('stream', flags.stream);
+      }
       return { method: 'GET', path: `/v1/repositories/${encodeURIComponent(t.repository)}/tickets/${encodeURIComponent(t.local)}/history${q.size ? `?${q}` : ''}` };
     }
     if (cmd === 'show') {
@@ -494,7 +498,7 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       const t = ticket(need(positional[0], 'the ticket, <repository>:<id>'));
       return { method: 'GET', path: `/v1/repositories/${encodeURIComponent(t.repository)}/tickets/${encodeURIComponent(t.local)}` };
     }
-    throw new Error('baton ticket history TICKET [--before ID] [--limit N] | baton ticket show TICKET');
+    throw new Error('baton ticket history TICKET [--stream overrides] [--before ID] [--limit N] | baton ticket show TICKET');
   }
   if (role === 'tickets' && (cmd === 'order' || cmd === 'list')) {
     const { flags, positional } = parseArgs(rest, ['ready'], ['runner-state'], 1);

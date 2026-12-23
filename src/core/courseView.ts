@@ -99,15 +99,16 @@ export function courseView(c: ViewCtx, repo: string, course: string, opts: { sin
      WHERE t.repository_id = ? AND t.course_id = ?`, repo, course);
   const byId = new Map(facts.map((f) => [f.id, f]));
   // R-BTN-75: the blocks in force on the course's tickets, as stored.
-  const blocks = c.sql<{ ticket_id: string; leg: string; kind: string; ref: string; since: number; until: number | null }>(
-    `SELECT b.ticket_id, b.leg, b.kind, b.ref, b.since, b.until FROM ticket_blocks b JOIN tickets t ON t.id = b.ticket_id
+  const blocks = c.sql<{ ticket_id: string; leg: string; kind: string; ref: string; since: number; until: number | null; binds: string }>(
+    `SELECT b.ticket_id, b.leg, b.kind, b.ref, b.since, b.until, b.binds FROM ticket_blocks b JOIN tickets t ON t.id = b.ticket_id
      WHERE b.repository_id = ? AND t.course_id = ? AND (b.until IS NULL OR b.until > ?) ORDER BY b.ticket_id, b.kind, b.ref, b.leg`, repo, course, now);
-  const blockedTickets = new Set(blocks.map((b) => b.ticket_id));
+  const gates = blocks.filter(b => b.binds === 'gate');
+  const blockedTickets = new Set(gates.filter(b => !b.leg || b.leg === byId.get(b.ticket_id)?.next_leg).map(b => b.ticket_id));
 
   // Count a running claim under its running leg, otherwise classify the unclaimed queue:
   // Holds suppress readiness. Blocks remain independently visible even on held tickets.
   type QueuedCounts = { ready: number; waiting: number; backing_off: number; held?: number };
-  type StationCounts = QueuedCounts & { blocked: number };
+  type StationCounts = QueuedCounts & { blocked: number; running?: number };
   type LegState = QueuedCounts & { running: number; blocked: Map<string, Set<string>>; at: Map<string, StationCounts> };
   const states = new Map<string, LegState>();
   const stateOf = (leg: string): LegState => {
@@ -121,8 +122,12 @@ export function courseView(c: ViewCtx, repo: string, course: string, opts: { sin
     return counts;
   };
   for (const f of facts) {
-    if (f.running_leg != null) stateOf(f.running_leg).running++;
-    else if (f.next_leg != null && f.queued) {
+    if (f.running_leg != null) {
+      const s = stateOf(f.running_leg);
+      s.running++;
+      const at = atStation(s, f.station);
+      at.running = (at.running ?? 0) + 1;
+    } else if (f.next_leg != null && f.queued) {
       if (f.held) {
         const s = stateOf(f.next_leg);
         const at = atStation(s, f.station);
@@ -137,7 +142,7 @@ export function courseView(c: ViewCtx, repo: string, course: string, opts: { sin
       atStation(s, f.station)[state]++;
     }
   }
-  for (const b of blocks) {
+  for (const b of gates) {
     const f = byId.get(b.ticket_id);
     if (!f) continue;
     const leg = b.leg !== '' ? b.leg : f.running_leg ?? f.next_leg;
