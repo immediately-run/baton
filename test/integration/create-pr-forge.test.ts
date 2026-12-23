@@ -493,10 +493,8 @@ async function review(verdict: 'approve' | 'changes', prepare = openForReview, c
   expect(await station()).toEqual({ station: 'reviewed', next_leg: verdict === 'approve' ? (homeHasForge ? 'run-tests' : 'merge') : changesNext });
 }
 
-it.each([200, 503])('S-BTN-467 adjudicates an owner merge when listing the verdict repository returns %i', async (status) => {
-  // When the verdict's repository is unavailable, the sibling PR is still eligible.
-  const unavailable = status === 503;
-  const owner = await setup(true, 1, unavailable);
+it.each(['home verdict', 'sibling verdict', 'sibling listing fails'] as const)('S-BTN-467 adjudicates an owner merge: %s', async (mode) => {
+  const owner = await setup(true, 1, mode !== 'home verdict');
 
   await sync();
   expect((await run('implement')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
@@ -504,28 +502,34 @@ it.each([200, 503])('S-BTN-467 adjudicates an owner merge when listing the verdi
   expect((await run('run-tests')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
   readPrHead();
   await sync();
+  const verdictForge = sibling ?? forge!;
+  vi.stubEnv('TEST_PR_URL', verdictForge.pr.html_url);
   vi.stubEnv('TEST_VERDICT', 'changes');
   expect((await run('review')).outcome).toMatchObject({ end_reason: 'suspended:reviewed' });
-  await confirmEvidence(forge!.comments[0].html_url);
+  const [verdict] = verdictForge.comments;
+  expect(verdict.body).toContain('<!-- baton:verdict changes -->');
+  await confirmEvidence(verdict.html_url);
   expect(await station()).toEqual({ station: 'reviewed', next_leg: 'adjudicate' });
 
   expect((await keyCall(owner, '/v1/owner/home/tickets/T-1/resolve', {
     decision: 'review-rounds-1', answer: 'merge',
   })).status).toBe(200);
   await sync();
-  if (unavailable) forge!.faults.listOpen = status;
+  if (mode === 'sibling listing fails') sibling!.faults.listOpen = 503;
   const { outcome, log } = await run('adjudicate');
   const detail = (await end()).end_detail;
-  if (unavailable) {
+  if (mode === 'sibling listing fails') {
     expect(outcome, [...log, detail].join('\n')).toMatchObject({ end_reason: 'released:cannot-finish:transient' });
-    expect(detail).toContain(`cannot read review PRs in ${CODE_REPO}`);
-    expect(forge!.comments).toHaveLength(1);
-    expect(sibling!.comments).toEqual([]);
+    expect(detail).toContain(`cannot read review PRs in ${siblingRepo}`);
+    expect(forge!.comments).toEqual([]);
+    expect(sibling!.comments).toEqual([verdict]);
     expect((await station()).station).toBe('reviewed');
     return;
   }
   expect(outcome, [...log, detail].join('\n')).toMatchObject({ end_reason: 'suspended:adjudicated' });
-  const marker = forge!.comments.at(-1)!;
+  expect(verdictForge.comments).toHaveLength(2);
+  if (sibling) expect(forge!.comments).toEqual([]);
+  const [, marker] = verdictForge.comments;
   expect(marker.body.split('\n')[0]).toBe('<!-- baton:adjudicated merge -->');
   await confirmEvidence(marker.html_url);
   expect(await station()).toEqual({ station: 'adjudicated', next_leg: 'run-tests' });
