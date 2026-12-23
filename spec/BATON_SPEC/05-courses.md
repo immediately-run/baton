@@ -921,8 +921,15 @@ Designs for this section that are not built are on the proposal page
     the recorded PR tip as its second parent. A moved default tip refuses the write. The
     write does not lease the PR branch. A test waiver applies only before the first review.
     Other repositories use their own CI. A merge outside Baton is not gated by Baton.
+  - **Repository test command.** The standard create-pr gate reads `test_command` from
+    the pinned repository’s `.baton/baton.json`, using the verified `agent_command` revision
+    when signed control applies. Its first string names the executable and
+    each remaining string is one literal argument. The leg rejects an empty array, blank
+    entries, non-string entries, NUL and line breaks. It invokes the command without a shell.
+    When absent, the leg runs `npm run <test_script>` (default `test`). Only npm invocations
+    use npm dependency setup. Isolated file reruns require `npm run <script>`.
   - **The test gate's bound is the leg's, or the host's when larger** (B-464). A standard leg's
-    `npm run <test_script>` and its `npm ci` are bounded at 1,800 s, the
+    test command and any `npm ci` are bounded at 1,800 s, the
     leg's own bound. The runner host's operator may raise it, never lower it, with
     `BATON_RUN_TESTS_TIMEOUT_S` (whole seconds) in the environment the leg inherits, as with
     `BATON_AGENT_WRAPPER`; an arena cannot set it. A value below the leg's bound, past

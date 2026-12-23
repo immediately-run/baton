@@ -1160,6 +1160,50 @@ describe('S-BTN-380: a fix retests a candidate that moved since its red, against
   });
 });
 
+describe('repository test_command', () => {
+  beforeEach(() => setup());
+
+  function configure(test_command: unknown) {
+    const path = join(home, '.baton/baton.json');
+    writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), test_command }));
+    gitText(home, 'commit', '-qam', 'Configure test command');
+  }
+
+  it('uses the pinned argv literally and skips npm setup for other tools', async () => {
+    configure(['node', 'check.cjs', 'two words; $HOME']);
+    pushFiles(branch, {
+      'check.cjs': 'require("node:assert").strictEqual(process.argv[2], "two words; $HOME")',
+      'package.json': '{"dependencies":{"unused":"1"},"scripts":{"test":"exit 1"}}',
+      '.baton/baton.json': '{"test_command":["false"]}',
+    });
+    expect(await gate()).toMatchObject({ tests: 'green', next: 'review' });
+  });
+
+  it('respects signed repository settings when required', async () => {
+    configure(['node', '-e', 'process.exit(0)']);
+    const signed = gitText(home, 'rev-parse', 'HEAD');
+    configure(['node', '-e', 'process.exit(1)']);
+    const result = await stub('run-tests', 'pr-open', false, undefined, 'main', { signed_control: { agent_command: signed } });
+    expect(result.tests).toBe('green');
+  });
+
+  it('reports the configured command on failure', async () => {
+    configure(['node', 'check.cjs']);
+    pushFiles(branch, { 'check.cjs': 'process.exit(3)' });
+    expect(await gate()).toMatchObject({ tests: 'red', next: 'fix', tail: expect.stringContaining('node check.cjs exited 3') });
+  });
+
+  it('rejects invalid argv before producing a marker', async () => {
+    configure('cargo test');
+    await expect(gate()).rejects.toMatchObject({ stderr: expect.stringContaining('test_command') });
+  });
+
+  it('keeps the existing npm default', async () => {
+    pushFiles(branch, { 'package.json': '{"scripts":{"test":"exit 0"}}' });
+    expect(await gate()).toMatchObject({ tests: 'green', script: 'test' });
+  });
+});
+
 describe('S-BTN-382: the host-flaky test gate', () => {
   // Run under Baton's own run-tests gate, this suite inherits the gate's BATON_TEST_REPORT; the stub
   // sets a child's report path only when it has one, so clear the outer one and let each test set its own.
