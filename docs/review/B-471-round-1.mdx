@@ -1,0 +1,17 @@
+---
+title: B-471 review round 1
+description: Disposition of the service arrival findings on PR 952.
+---
+
+Reviewed head: `8f225aa7a76f97d032ad64c84867aa671ef936fa`.
+[Forge review](https://github.com/immediately-run/baton/pull/952#pullrequestreview-6459827645).
+Verdict: changes, one blocker, three should-fixes and two nits.
+
+| Finding | Disposition |
+| --- | --- |
+| [A stale pending arrival masks a second writer](https://github.com/immediately-run/baton/pull/952#discussion_r5017078459) | Fixed. Queued records are checked independently at release and the ref can still move a ticket only once. S-BTN-456 covers both revocation and policy rotation after the second post. |
+| [Verdict-mapped leg returns success without placing](https://github.com/immediately-run/baton/pull/952#discussion_r5017078470) | Fixed. Refuse a service post on a verdict-mapped leg without a fixed verdict before writing an attestation; S-BTN-456 covers the standard `reviewed-by-hand` leg. |
+| [Fresh nonce returns a revoked or lapsed record](https://github.com/immediately-run/baton/pull/952#discussion_r5017078483) | Fixed. A fresh nonce reuses only an in-force record. Exact nonce replay still returns its original ID, without moving the ticket. Both retirement paths are tested. |
+| [Proposal treats the built route as unbuilt](https://github.com/immediately-run/baton/pull/952#pullrequestreview-6459827645) | Fixed. The proposal describes only the unbuilt forge reader and duty; it cites the built service-key route. |
+| [Migration constant in the deprecated module](https://github.com/immediately-run/baton/pull/952#discussion_r5017078493) | Fixed. Moved next to the work-attestation code. |
+| [Stale scenario and verification notes in the PR body](https://github.com/immediately-run/baton/pull/952#discussion_r5017078502) | Corrected the scenario ID and verification notes in the PR body. |

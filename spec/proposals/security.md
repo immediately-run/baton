@@ -168,9 +168,10 @@ Under `tickets.created: proposed`:
   a granted machine key's post therefore replaces the
   CI sync's facts as fully as the CI sync's replaces its.
 
-## 6. The fact reader (R-BTN-192, proposed)
+## 6. The forge reader and its duty (proposed)
 
-R-BTN-192 (proposed) — the fact reader: forge facts a trusted runner attests, with no course code.
+R-BTN-192's signed service arrival route is built. The forge reader and its duty are not:
+a trusted runner reads and attests forge facts without running course code.
 Where the policy admits no `sync` writer for `std:arrival@1` (R-BTN-191), a fact leg's arrival
 comes from the **fact reader**: a duty on the grant of the arena's merge runner (R-BTN-182), which
 reads the forge through the CLI's own fact adapters (R-BTN-96) and runs no repository code.
@@ -178,7 +179,7 @@ reads the forge through the CLI's own fact adapters (R-BTN-96) and runs no repos
   the delivery runner's `deliver_interactions` is one. The policy admits a duty class as a writer,
   `duty:fact-reader` in its `attestations` entry for `std:arrival@1` (R-BTN-188), never a key's
   fingerprint: a merge runner given a new key is granted the duty again and the policy does not
-  change. The duty class replaces the built `service:<fingerprint>` writer (R-BTN-181).
+  change. A duty-based writer would require extending R-BTN-192's current admission rule.
 - **The kinds** are R-BTN-203's, read the same way, except `pr-verdict`: under a policy that
   admits no `sync` writer for `std:arrival@1`, only the human-only identity's verdict counts, the
   forge user the policy's `forge_identities` entry of class `human` names (R-BTN-188, R-BTN-185), since runners push their

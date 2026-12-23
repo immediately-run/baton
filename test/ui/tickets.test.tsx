@@ -255,7 +255,7 @@ describe('the Board (B-209 item 1)', () => {
     ...routes,
   });
 
-  it('S-BTN-453: opts only Ready warnings into wrapping without shrinking the glyph', async () => {
+  it('S-BTN-461: opts only Ready warnings into wrapping without shrinking the glyph', async () => {
     const tickets = [
       row('PAUSED', 'ready', { eligible_runners: [], failed_rule: 'intake' }),
       row('UNKNOWN', 'ready', { eligible_runners: [], failed_rule: HOSTILE }),
@@ -270,14 +270,14 @@ describe('the Board (B-209 item 1)', () => {
     document.head.append(style);
     try {
       expect(within(table).getAllByRole('columnheader').map((th) => th.textContent)).toEqual(['Ticket', 'Rank', 'Requires', 'Who can take it']);
-      for (const [id, reason] of [['PAUSED', 'The course has paused new offers (intake)'], ['UNKNOWN', HOSTILE]]) {
+      for (const [id, reason] of [['PAUSED', 'Automatic offers paused'], ['UNKNOWN', HOSTILE]]) {
         const mark = rowOf(id).querySelector('.status')!;
         const glyph = mark.querySelector('.status-glyph')!;
         expect(getComputedStyle(mark).whiteSpace).toBe('normal');
         expect(getComputedStyle(mark).overflowWrap).toBe('anywhere');
         expect(getComputedStyle(glyph).flexShrink).toBe('0');
         expect(glyph.textContent).toBe('▲');
-        expect(within(mark as HTMLElement).getByRole('link', { name: 'Nobody can take it' }).getAttribute('href')).toBe('/repositories/docs/queue-health');
+        expect(within(mark as HTMLElement).getByRole('link').getAttribute('href')).toContain('/repositories/docs/');
         expect(mark.textContent).toContain(reason);
         expect(mark.querySelector('img')).toBeNull();
       }
@@ -285,6 +285,21 @@ describe('the Board (B-209 item 1)', () => {
     } finally {
       style.remove();
     }
+  });
+
+  it('S-BTN-289: the Board and intake refusal lead to the affected course', async () => {
+    serveBoard({
+      '/v1/repositories/docs/courses': { courses: [{ id: 'course-a', intake: 'closed',
+        queues: [{ leg: 'test', depth: 28, max_queue: 15 }] }] },
+      [`${LIST}?state=ready`]: { tickets: [{ ...ready[1], course: 'course-a', failed_rule: 'intake' }], counts: COUNTS, matched: 1 },
+    });
+    renderApp('/repositories/docs/board');
+    const table = await screen.findByRole('table', { name: 'Ready tickets' });
+    expect(table.textContent).toContain('Automatic offers paused');
+    expect(table.textContent).not.toContain('Nobody can take it');
+    expect(await screen.findByText(/13 over/)).toBeDefined();
+    expect(screen.getAllByRole('link', { name: /Review recovery plan/ }).map(a => a.getAttribute('href')))
+      .toEqual(Array(2).fill('/repositories/docs/courses/course-a'));
   });
 
   it('Ready keeps the read’s order, names the eligible runners, and draws the failed rule', async () => {

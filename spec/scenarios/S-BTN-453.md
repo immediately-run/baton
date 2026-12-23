@@ -1,9 +1,19 @@
 ---
-title: "S-BTN-453 Dashboard retry summary and Ready warnings fit"
-description: "The first inbox entry is visible on a phone, and long offer warnings fit inside Board cards."
-section: "§11"
-order: 1140
+title: S-BTN-453 private CLI runner state
+description: A named installation resumes its own private session across launcher restarts and refuses unsafe state before renewing its lease.
+section: "§8"
+order: 453
 ---
-With 46 retry decisions and 94 inbox entries, the collapsed retry summary leaves the first entry within the first 812 CSS pixels at 375 px wide. The summary grows to show all 46 decisions when expanded, and takes only the space its contents need at either 375 or 1193 px. At 375 px, two intake warnings fit inside their Ready cards without sideways scrolling or losing their glyph, queue-health link or reason. At 1193 px, Ready retains its table and headings. Short status marks stay on one line, and ticket and rule strings remain text.
+A stopped CLI runner has a legacy snapshot with a kept wait, private verified text, a saved
+end and withdrawal, a separate cleanup handle and an in-flight spool file. Interrupt import
+at database creation, secret staging, the schema transaction, retiring the legacy view and
+snapshot, and publishing the initialization marker and first view. Reopen twice, including
+with a new launcher timestamp: the runner id, secret, original lease and spool cursor are unchanged.
+The hook view contains none of the private records and still expires on the reader's clock.
+A matching origin restarts the same session; a competing writer, mismatched origin,
+incompatible reader, inconsistent saved lease or claims, and damaged journal refuse the store.
+A normal renewal keeps the old fence visible until commit. If saving an end acknowledgement
+fails, the live slot stops, no heartbeat is sent, and the prior pending end and cleanup remain
+recoverable. Another installation sharing the credential keeps separate state.
 
-**Rules:** R-BTN-112
+**Rules:** R-BTN-14, R-BTN-26, R-BTN-72, R-BTN-144
