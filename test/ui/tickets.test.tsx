@@ -4,6 +4,7 @@
 // hostile title and hold reason stay text; load-more follows the cursor. The Board's Ready
 // order is the read's, the failed rule is drawn for a ticket nobody can take, Running draws the
 // lease bar, `stalled` and the condition a leg waits on.
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { actionsFor } from '../../src/core/actions';
@@ -252,6 +253,38 @@ describe('the Board (B-209 item 1)', () => {
     [`${LIST}?state=ready`]: { tickets: ready, counts: COUNTS, matched: 2 },
     [`${LIST}?state=running`]: { tickets: running, counts: COUNTS, matched: 2 },
     ...routes,
+  });
+
+  it('S-BTN-461: opts only Ready warnings into wrapping without shrinking the glyph', async () => {
+    const tickets = [
+      row('PAUSED', 'ready', { eligible_runners: [], failed_rule: 'intake' }),
+      row('UNKNOWN', 'ready', { eligible_runners: [], failed_rule: HOSTILE }),
+      row('FULL', 'ready', { eligible_runners: [], failed_rule: 'max-claims' }),
+    ];
+    serveBoard({ [`${LIST}?state=ready`]: { tickets, counts: COUNTS, matched: tickets.length } });
+    renderApp('/repositories/docs/board');
+    const table = await screen.findByRole('table', { name: 'Ready tickets' });
+    // jsdom can check the styling contract, but not the rendered card geometry.
+    const style = document.createElement('style');
+    style.textContent = readFileSync('src/dashboard/dist/app.css', 'utf8');
+    document.head.append(style);
+    try {
+      expect(within(table).getAllByRole('columnheader').map((th) => th.textContent)).toEqual(['Ticket', 'Rank', 'Requires', 'Who can take it']);
+      for (const [id, reason] of [['PAUSED', 'Automatic offers paused'], ['UNKNOWN', HOSTILE]]) {
+        const mark = rowOf(id).querySelector('.status')!;
+        const glyph = mark.querySelector('.status-glyph')!;
+        expect(getComputedStyle(mark).whiteSpace).toBe('normal');
+        expect(getComputedStyle(mark).overflowWrap).toBe('anywhere');
+        expect(getComputedStyle(glyph).flexShrink).toBe('0');
+        expect(glyph.textContent).toBe('▲');
+        expect(within(mark as HTMLElement).getByRole('link').getAttribute('href')).toContain('/repositories/docs/');
+        expect(mark.textContent).toContain(reason);
+        expect(mark.querySelector('img')).toBeNull();
+      }
+      expect(getComputedStyle(rowOf('FULL').querySelector('.status')!).whiteSpace).toBe('nowrap');
+    } finally {
+      style.remove();
+    }
   });
 
   it('S-BTN-289: the Board and intake refusal lead to the affected course', async () => {

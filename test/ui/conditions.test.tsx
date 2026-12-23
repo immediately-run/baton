@@ -231,6 +231,28 @@ describe('the Conditions list (B-219 item 1)', () => {
     expect(badge.classList.contains('tone-mut')).toBe(true);
     expect(within(section).queryByText('1 open retry decisions')).toBeNull();
   });
+
+  it('S-BTN-461: keeps the collapsible retry summary outside the row layout', async () => {
+    renderList(needs({
+      conditions: Array.from({ length: 94 }, (_, i) => condition(i + 1)),
+      retry_decisions: Array.from({ length: 46 }, (_, i) => ({ ticket_id: `docs:R-${i + 1}`, station: HOSTILE, opened_at: NOW })),
+    }));
+    const section = await screen.findByRole('region', { name: 'Needs you' });
+    const toggle = within(section).getByText('Tickets with open retry decisions');
+    const details = toggle.closest('details')!;
+    const summary = details.parentElement!;
+    expect(summary.classList.contains('retry-summary')).toBe(true);
+    expect(summary.classList.contains('needs-main')).toBe(false);
+    expect(summary.nextElementSibling?.classList.contains('needs-list')).toBe(true);
+    expect(rowsOf()).toHaveLength(94);
+    expect(details.open).toBe(false);
+    fireEvent.click(toggle);
+    expect(details.open).toBe(true);
+    expect(within(details).getAllByRole('link')).toHaveLength(46);
+    expect(within(details).getByRole('link', { name: 'docs:R-46' }).getAttribute('href')).toBe('/repositories/docs/tickets/R-46');
+    expect(details.textContent).toContain(HOSTILE);
+    expect(details.querySelector('img')).toBeNull();
+  });
 });
 
 describe('the Resolve page (B-219 item 2)', () => {
