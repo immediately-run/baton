@@ -51,3 +51,7 @@ requires another drain and reconciliation of claims, pending ends, cleanup and s
 there is no automatic reverse migration. If import never committed, the stopped legacy
 snapshot is still at its original path. If recovery is ambiguous, keep the launcher stopped
 and account for the original lease and cleanup before starting anything new.
+
+Schema version 2 adds private operation records. Opening a version 1 store with a version 2
+writer migrates it under the same lock. Version 1 writers refuse version 2; drain and
+reconcile before changing to a build that cannot read the current schema.

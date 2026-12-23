@@ -1,0 +1,11 @@
+---
+title: "B-479 review round 2"
+description: "The two blocking findings and their disposition."
+---
+
+Reviewed head: `2315406997051c5efe09bc8e61fe31c2b491f223`.
+[Forge review](https://github.com/immediately-run/baton/pull/954#pullrequestreview-6383103861).
+Verdict: **changes**.
+
+- [Independent fixture checks](https://github.com/immediately-run/baton/pull/954#discussion_r4955569098): assert each fixture against `checkAdvance` and `checkEnd` separately wherever both apply, so neither rejection can mask the other's acceptance.
+- [Arena declarations](https://github.com/immediately-run/baton/pull/954#discussion_r4955569105): check the current bundles' computed needs against the arena declarations and post the unchanged graph for the history-built runner. Keep generation in the controlled gate regression.

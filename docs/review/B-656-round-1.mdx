@@ -1,0 +1,11 @@
+---
+title: B-656 review round 1
+description: Findings and disposition for focused queue health.
+---
+
+Reviewed `50f518c3f14dddf912b4f27151efe24ec8bf4cf9` in [PR #988, round 1](https://github.com/immediately-run/baton/pull/988#pullrequestreview-6448344726). Verdict: changes requested.
+
+| Severity | Finding | Disposition |
+| --- | --- | --- |
+| Blocking (both passes) | The focused report says a ticket with a current capability block is no longer ready. | Show the missing capability for the matching leg, separate from observations. S-BTN-462 follows the Tickets link when no queue entry or observations exist. |
+| Nit | Unrelated URL parameters trigger an invalid-filter banner. | Validate only when `ticket` or `leg` is present. S-BTN-462 checks that an unrelated parameter leaves the full report unfiltered. |

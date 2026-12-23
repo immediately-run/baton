@@ -34,6 +34,7 @@ export interface Leg {
   maxRuns: number | null;
   /** R-BTN-79: the queue depth above which the leg raises `queue-over`; null for unbounded. */
   maxQueue: number | null;
+  maxConcurrency: number | null;
   /** R-BTN-106: the legs a key that ran any of them on the ticket may not take this one. */
   noChainFrom: string[];
   /** R-BTN-107: the isolation a runner must declare to take it, or null for any. */
@@ -94,6 +95,7 @@ export interface Graph {
   ends: Set<string>;
   shortWaits: string[];
   stations: Set<string>;
+  thresholds: Map<string, { high: number; low: number }>;
   legs: Map<string, Leg>;
   /** An old leg or station name → the current one (`renamed_from`, R-BTN-64). */
   legRenames: Map<string, string>;
@@ -146,17 +148,17 @@ export function graphOf(json: unknown): Graph {
   const f = json as {
     start: string; start_leg: string; end: string[]; short_waits?: string[];
     capability_roles?: Record<string, string[]>;
-    stations: Record<string, { renamed_from?: string | string[]; entry?: { output: string; schema: string }[] }>;
+    stations: Record<string, { high_watermark?: number; low_watermark?: number; renamed_from?: string | string[]; entry?: { output: string; schema: string }[] }>;
     legs: Record<string, { from: string[]; to: string | string[]; max_runs?: number; max_queue?: number; renamed_from?: string | string[]; no_chain_from?: string[]; isolation?: 'session'; requires?: { capabilities?: string[]; attestations?: WorkRequirement[] };
       kind?: 'person'; options?: PersonOption[]; question_from?: QuestionFrom[]; asks?: string; answer_source?: 'person'; expires?: { after_s: number; reached: string }; replay_safe?: boolean; max_duration?: number; conditions?: string[]; autonomous?: boolean; reads_only?: boolean; approves?: true | string; passes?: { count: number; on: 'first-run' | 'every-run' };
-      trusted?: boolean; sessions?: string; arrives?: FactArrival; reconciles?: { to: Record<string, string | null> }; reported_outcomes?: string[]; suspend_output?: Leg['suspendOutput']; needs_person?: string } & ContractFields>;
+      max_concurrency?: number; trusted?: boolean; sessions?: string; arrives?: FactArrival; reconciles?: { to: Record<string, string | null> }; reported_outcomes?: string[]; suspend_output?: Leg['suspendOutput']; needs_person?: string } & ContractFields>;
   };
   const legs = new Map<string, Leg>();
   const legRenames = new Map<string, string>();
   const stationRenames = new Map<string, string>();
   for (const [id, l] of Object.entries(f.legs)) {
     legs.set(id, { from: [...new Set(l.from)], to: [...new Set(l.reconciles ? [...l.from, ...Object.keys(l.reconciles.to)] : names(l.to))], maxRuns: l.max_runs ?? null, maxQueue: l.max_queue ?? null,
-      version: l.version ?? 0, inputs: l.inputs, outputs: l.outputs,
+      version: l.version ?? 0, inputs: l.inputs, outputs: l.outputs, maxConcurrency: l.max_concurrency ?? null,
       ...(l.suspend_output ? { suspendOutput: l.suspend_output } : {}),
       ...(l.arrives ? { arrives: l.arrives } : {}), ...(l.reconciles ? { reconciles: l.reconciles.to } : {}),
       ...(l.reported_outcomes ? { reportedOutcomes: l.reported_outcomes } : {}),
@@ -174,7 +176,9 @@ export function graphOf(json: unknown): Graph {
     for (const old of names(l.renamed_from)) legRenames.set(old, id);
   }
   const entry = new Map<string, { output: string; schema: string }[]>();
+  const thresholds: Graph['thresholds'] = new Map();
   for (const [id, s] of Object.entries(f.stations)) {
+    if (s.high_watermark != null) thresholds.set(id, { high: s.high_watermark, low: s.low_watermark ?? s.high_watermark - 1 });
     for (const old of names(s.renamed_from)) stationRenames.set(old, id);
     if (s.entry?.length) entry.set(id, s.entry.map((r) => ({ output: r.output, schema: r.schema })));
   }
@@ -186,7 +190,7 @@ export function graphOf(json: unknown): Graph {
       if (!toEnd.has(station)) toEnd.set(station, distance);
     }
   }
-  return { start: f.start, startLeg: f.start_leg, ends, shortWaits: f.short_waits ?? [], stations, legs, legRenames, stationRenames, toEnd, entry, conditionTypes: declaredConditions(json), operatorLegs: new Set(operatorLegsOf(json)) };
+  return { start: f.start, startLeg: f.start_leg, ends, shortWaits: f.short_waits ?? [], stations, thresholds, legs, legRenames, stationRenames, toEnd, entry, conditionTypes: declaredConditions(json), operatorLegs: new Set(operatorLegsOf(json)) };
 }
 
 /** Breadth-first from the ends, backwards along the outcomes counted by this pass. */

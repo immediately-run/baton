@@ -2,7 +2,7 @@ import { DEFAULT_FORGE, FORGE_SHAPES } from '../../core/forges';
 import { gitText } from '../git.mjs';
 import { sameRepo, type CodeRepoEntry, type PrFact } from '../course-pr';
 import { remoteSlug } from '../remote-slug';
-import { forgeReader, inferForge, prRepo, publicHost } from './index';
+import { forgeReader, inferForge, prRepo, publicHost, siblingOf } from './index';
 import { hostOf } from './remote';
 import type { FactContext, FactRead, ForgeRegistration, ForgeRepo } from './types';
 
@@ -24,7 +24,7 @@ export async function readForgeFacts(root: string, log: FactContext['log'], owns
     if (home && sameRepo(s.repository, home.path)) continue;
     const entry = entries.find((e) => sameRepo(e.path, s.repository));
     if (entry) reads.push({ repo: prRepo({ forge: entry.forge, path: entry.path, webBase: entry.web_base })!, read: { ...s, entry } });
-    else if (!entries.length) reads.push({ repo: home ? { ...home, path: s.repository, webBase: `${new URL(home.webBase).origin}/${s.repository}` } : fallback(s.repository, new URL(FORGE_SHAPES[DEFAULT_FORGE].defaultOrigin!).host), read: s });
+    else if (!entries.length) reads.push({ repo: home ? siblingOf(home, s.repository) : fallback(s.repository, new URL(FORGE_SHAPES[DEFAULT_FORGE].defaultOrigin!).host), read: s });
     else log(`baton: ${s.repository} not in code_repos — its PRs are not read (R-BTN-140)`);
   }
   const out: PrFact[] = [];
