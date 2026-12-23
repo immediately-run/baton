@@ -19,6 +19,7 @@ import type { ScreenProps } from '../contract';
 import { Chips, LeaseBar, OfferRunnerPicker, RunnerLink, TicketLink, offerViewLabel, readyRefusal, useTicketPages, type Pages } from '../tickets/parts';
 import type { BoardAnswer, TicketRow, TicketsAnswer } from '../tickets/types';
 import { SoakPanel } from './SoakReport';
+import { IntakeOverview } from '../courses/Recovery';
 import '../tickets/tickets.css';
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -29,7 +30,7 @@ function TicketCell({ row, repository }: { row: TicketRow; repository: string })
 
 function ReadyRow({ row, repository, runner }: { row: TicketRow; repository: string; runner: string }) {
   const runners = Array.isArray(row.eligible_runners) ? row.eligible_runners : null;
-  const refusal = runners?.length === 0 ? readyRefusal(row.failed_rule, repository) : null;
+  const refusal = runners?.length === 0 ? readyRefusal(row.failed_rule, repository, row.course) : null;
   return (
     <tr className="tk-row">
       <th scope="row" className="tk-id"><TicketCell row={row} repository={repository} />{row.expedite ? <span className="chip tk-flag">expedite</span> : null}</th>
@@ -104,6 +105,7 @@ export function BoardScreen({ params }: ScreenProps) {
   return (
     <>
       <PageHeader title="Board" sub="The repository as it stands: what is running, and what is ready, in Baton’s order." />
+      <IntakeOverview repository={repo} />
       <SoakPanel key={repo} base={base} />
       <Section title="Ready" count={ready.first.data ? ready.rows.length : undefined} hint={offerViewLabel(ready.first.data?.offer_view) ?? 'Repository queue; actual offers depend on the runner'}>
         <OfferRunnerPicker base={base} value={runner} onChange={(runner) => select({ repo, runner })} />

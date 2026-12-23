@@ -25,7 +25,7 @@ export function LegTable({ file, legs, onPick }: { file: unknown; legs: readonly
         } },
         { head: 'Queue', cell: (l) => (
           <span className={l.queue?.over ? 'tone-warn' : undefined}>
-            {l.queue?.depth ?? 0}{l.queue?.max_queue != null ? <> of {l.queue.max_queue}</> : null}{l.queue?.over ? ' ▲ intake closed' : ''}
+            {l.queue?.depth ?? 0}{l.queue?.max_queue != null ? <> of {l.queue.max_queue}</> : null}{l.queue?.over ? ' ▲ over limit' : ''}
           </span>
         ) },
         { head: 'Requires', cell: (l) => {

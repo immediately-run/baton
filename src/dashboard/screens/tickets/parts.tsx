@@ -108,7 +108,12 @@ export const READY_RULE_TEXT: Record<string, string> = {
 };
 
 /** A ready row with no eligible runner: reaching the claim ceiling is a wait, not a warning (R-BTN-4). */
-export function readyRefusal(rule: TicketRow['failed_rule'], repository?: string): { label: ReactNode; tone: 'warn' | 'mut' } {
+export function readyRefusal(rule: TicketRow['failed_rule'], repository?: string, course?: string | null): { label: ReactNode; tone: 'warn' | 'mut' } {
+  if (rule === 'intake' || rule === 'station-pressure' || rule === 'leg-full') {
+    const to = repository && (course ? pathOrNull('repository/courses/{course}', { repository, course }) : pathOrNull('repository/courses', { repository }));
+    const why = rule === 'intake' ? 'Automatic offers paused' : rule === 'leg-full' ? 'All leg slots in use' : 'Station paused';
+    return { label: <>{why}{to && <> · <Link to={to}>Review recovery plan</Link></>}</>, tone: 'warn' };
+  }
   if (rule === 'max-claims') return { label: READY_RULE_TEXT[rule], tone: 'mut' };
   const explanation = rule && Object.hasOwn(READY_RULE_TEXT, rule) ? READY_RULE_TEXT[rule] : 'Baton did not explain why';
   const report = repository && pathOrNull('repository/queue-health', { repository });
@@ -134,7 +139,7 @@ export function LeaseBar({ from, to, label = 'lease' }: { from: unknown; to: unk
 
 /** Why a ticket stands where it does, in one line under its row, from the state's `detail`
  *  alone. Null where the state says it all (a plain ready, a plain running). */
-export function reasonOf(row: Pick<TicketRow, 'state' | 'detail' | 'eligible_runners' | 'failed_rule'>, repository: string): ReactNode | null {
+export function reasonOf(row: Pick<TicketRow, 'state' | 'detail' | 'eligible_runners' | 'failed_rule'> & { course?: string | null }, repository: string): ReactNode | null {
   const d = row.detail ?? {};
   switch (row.state) {
     case 'held':
@@ -176,7 +181,7 @@ export function reasonOf(row: Pick<TicketRow, 'state' | 'detail' | 'eligible_run
       );
     }
     case 'ready':
-      if (Array.isArray(row.eligible_runners) && row.eligible_runners.length === 0) return readyRefusal(row.failed_rule, repository).label;
+      if (Array.isArray(row.eligible_runners) && row.eligible_runners.length === 0) return readyRefusal(row.failed_rule, repository, row.course).label;
       return null;
     default:
       return null;

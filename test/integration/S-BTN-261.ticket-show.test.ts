@@ -54,7 +54,7 @@ beforeEach(async () => {
 });
 
 describe('S-BTN-261 the ticket’s read (B-218)', () => {
-  it('S-BTN-454: pages recorded holds and lifts without changing the course history stream', async () => {
+  it('S-BTN-465: pages recorded holds and lifts without changing the course history stream', async () => {
     await withCore((c) => {
       c.claims.setOverride(owner.fingerprint, 'docs:T-1', { hold: true });
       c.claims.setOverride(owner.fingerprint, 'docs:T-2', { hold: true });
@@ -74,7 +74,7 @@ describe('S-BTN-261 the ticket’s read (B-218)', () => {
     expect((await before.json() as Row).rows.every((r: Row) => r.kind !== 'override')).toBe(true);
   });
 
-  it('S-BTN-454: rejects an invalid history stream instead of returning course rows', async () => {
+  it('S-BTN-465: rejects an invalid history stream instead of returning course rows', async () => {
     const url = '/v1/repositories/docs/tickets/T-1/history';
     for (const stream of ['', 'override']) {
       const response = await sessionCall(cookie, `${url}?stream=${stream}`);

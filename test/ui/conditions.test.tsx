@@ -53,6 +53,24 @@ afterEach(() => {
 });
 
 describe('the Conditions list (B-219 item 1)', () => {
+  it('S-BTN-289: surfaces the over-limit queue above the repository-wide batch', async () => {
+    renderList(needs({ conditions: [condition(4, { type: 'baton.queue-over', disposition: 'notify', restarts: null,
+      detail: { course: 'course-a', leg: 'test', depth: 28, max_queue: 15 } })] }));
+    const link = await screen.findByRole('link', { name: 'Review affected tickets' });
+    expect(link.getAttribute('href')).toBe('/repositories/docs/courses/course-a');
+    expect(link.parentElement?.textContent).toContain('13 over');
+  });
+
+  it('S-BTN-131: explains the courier warning and shows its counts without a resolve action', async () => {
+    renderList(needs({ conditions: [condition(9, { type: 'baton.old-form', disposition: 'notify', ticket_id: undefined, leg: undefined,
+      restarts: null, detail: { codes: [{ code: 'personal-courier', count: 2 }, { code: 'runner-heartbeat', count: 3 }] } })] }));
+    await screen.findByText('Legacy courier forms still in use');
+    expect(screen.getByText('Personal courier keys: 2')).toBeDefined();
+    expect(screen.getByText('Runner sessions sending the couriers field: 3')).toBeDefined();
+    expect(screen.getByText(/This warning clears automatically/)).toBeDefined();
+    expect(screen.queryByRole('link', { name: 'Resolve page' })).toBeNull();
+  });
+
   it('S-BTN-409: shows transitive waiters on both kinds of entry and marks a partial count', async () => {
     renderList(needs({
       conditions: [condition(1, { ticket_id: 'docs:B', type: 'baton.dependents-on-hold', unblocks: ['docs:A'],
@@ -65,6 +83,17 @@ describe('the Conditions list (B-219 item 1)', () => {
     expect(held.getByRole('link', { name: 'docs:C' }).getAttribute('href')).toBe('/repositories/docs/tickets/C');
     expect(asked.getByText(/^At least 1000 tickets/).textContent).toContain('(showing 2)');
     expect(asked.getByRole('link', { name: 'docs:E' }).getAttribute('href')).toBe('/repositories/docs/tickets/E');
+  });
+
+  it('S-BTN-460: lists sync diagnostics and links to Sync', async () => {
+    renderList(needs({ diagnostics: {
+      sync_late: [{ kind: 'baton.sync-late', wanted_at: NOW - 31 * 60_000 }],
+      forge_secret_missing: [{ kind: 'baton.forge-secret-missing', use: 'dispatch' }],
+    } }));
+    await screen.findByText('baton.sync-late');
+    expect(screen.getByText('baton.forge-secret-missing')).toBeDefined();
+    expect(screen.getAllByRole('link', { name: 'Open Sync' }).map((link) => link.getAttribute('href')))
+      .toEqual(['/repositories/docs/sync', '/repositories/docs/sync']);
   });
 
   it('draws the read’s order, the questions among the conditions of their severity, each kind under its name', async () => {
@@ -215,6 +244,15 @@ describe('the Resolve page (B-219 item 2)', () => {
     const view = renderWithShell(<ConditionScreen {...props(ONE, { repository: 'docs', condition: '4' })} />, { actions, repos, now: NOW });
     return { ...fetched, ...view };
   };
+
+  it('S-BTN-289: a queue notice explains automatic reopening and leads to the course without dead-end restart text', async () => {
+    renderOne(() => shown({ type: 'baton.queue-over', disposition: 'notify', ticket: null, ticket_id: null,
+      restarts: null, detail: { course: 'course-a', leg: 'test', depth: 28, max_queue: 15 } }));
+    const link = await screen.findByRole('link', { name: 'Review recovery plan' });
+    expect(link.getAttribute('href')).toBe('/repositories/docs/courses/course-a');
+    expect(screen.getByText(/clears automatically/)).toBeDefined();
+    expect(screen.queryByText(/offers no restart/)).toBeNull();
+  });
 
   it('draws the condition, the ticket’s position, the restarts and what waits on it — and says when it closed after a poll', async () => {
     let closed = false;

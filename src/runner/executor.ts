@@ -25,6 +25,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { CapabilityWithdrawal } from '../core/validate';
 import { isForgeRouteVariable } from '../defaults/forges/connection.mjs';
 import { batonNow } from '../shared/baton.mjs';
+import type { RecoverableExecutor } from './recoverableExecutor';
 
 export const EXECUTOR_API = 2;
 export const LEG_PROCESS = fileURLToPath(new URL('./legProcess.mjs', import.meta.url));
@@ -98,6 +99,8 @@ export type ExecutorEvent = EventBase & (
 
 export interface StartOptions {
   brief: Brief;
+  /** Private operation identity, present only for a host testing receipt recovery. */
+  operation_id?: string;
   /** API 2: host observations only. Never forward events sent from inside a session. */
   onEvent?: (event: ExecutorEvent) => void;
   /** The leg's executor data (R-BTN-107): opaque to Baton, the executor's to validate. */
@@ -109,6 +112,7 @@ export interface StartOptions {
 
 export interface ExecOptions {
   cwd: string;
+  operation_id?: string;
   timeout_s?: number;
   /** stdin's first content; the call's stdin stays open for `write` until it ends. */
   stdin?: string;
@@ -167,7 +171,7 @@ export interface Executor {
   start(o: StartOptions): Promise<Handle>;
   exec(h: Handle, argv: string[], o: ExecOptions): Running;
   stop(h: Handle, reason: string): Promise<void>;
-  end(h: Handle): Promise<{ status: string; result: unknown }>;
+  end(h: Handle, onStderr?: ExecOptions['onStderr']): Promise<{ status: string; result: unknown }>;
   salvage(h: Handle): Promise<{ sha: string; ref: string } | null>;
   /** R-BTN-72 (B-188), optional: reconnect to a session a runner started before it restarted,
    *  from the handle data its state file kept — the live handle, or null when the session cannot
@@ -175,6 +179,8 @@ export interface Executor {
    *  `released:cannot-finish:transient`. `builtin` does not offer it (its sessions are the dead
    *  runner's children). */
   reattach?(saved: Record<string, unknown>, onEvent?: StartOptions['onEvent']): Promise<Handle | null>;
+  /** Private, independently versioned contract. Neither reattach nor provides implies it. */
+  recovery?: RecoverableExecutor;
 }
 
 /** Context a pinned bundle's factory receives from the runner. */
@@ -397,7 +403,7 @@ export function bundleDigest(dir: string): string {
 const fenced = new Set<string>();
 let hooked = false;
 
-function fenceImports(dir: string) {
+export function fenceImports(dir: string) {
   fenced.add(dir.endsWith(sep) ? dir : dir + sep);
   if (hooked) return;
   hooked = true;
@@ -463,5 +469,6 @@ export async function loadExecutor(source: string, host: ExecutorHost, builtinEn
     ...(typeof ex.authenticationHealth === 'function' ? { authenticationHealth: ex.authenticationHealth.bind(ex) } : {}),
     ...(typeof ex.activity === 'function' ? { activity: ex.activity.bind(ex) } : {}),
     ...(typeof ex.checkProvides === 'function' ? { checkProvides: ex.checkProvides.bind(ex) } : {}),
-    ...(typeof ex.reattach === 'function' ? { reattach: ex.reattach.bind(ex) } : {}) };
+    ...(typeof ex.reattach === 'function' ? { reattach: ex.reattach.bind(ex) } : {}),
+    ...(ex.recovery ? { recovery: ex.recovery } : {}) };
 }

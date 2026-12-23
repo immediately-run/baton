@@ -86,7 +86,7 @@ it.each(['board', 'tickets'])('S-BTN-260: %s distinguishes a full runner queue f
   expect(messageOf('GATE').classList.contains(isBoard ? 'tone-warn' : 'tk-band-warn')).toBe(true);
 });
 
-it.each(['board', 'tickets'])('S-BTN-454: %s shows one id and preserves a distinct id in its accessible label', async (page) => {
+it.each(['board', 'tickets'])('S-BTN-465: %s shows one id and preserves a distinct id in its accessible label', async (page) => {
   const ready = `${LIST}${page === 'board' ? '?state=ready' : ''}`;
   serve({ [ready]: { tickets: [{ ...ROWS[0], title: 'READY — Follow R-20' }], counts: COUNTS, matched: 1 } });
   renderApp(`/repositories/docs/${page}`);
@@ -260,6 +260,21 @@ describe('the Board (B-209 item 1)', () => {
     [`${LIST}?state=ready`]: { tickets: ready, counts: COUNTS, matched: 2 },
     [`${LIST}?state=running`]: { tickets: running, counts: COUNTS, matched: 2 },
     ...routes,
+  });
+
+  it('S-BTN-289: the Board and intake refusal lead to the affected course', async () => {
+    serveBoard({
+      '/v1/repositories/docs/courses': { courses: [{ id: 'course-a', intake: 'closed',
+        queues: [{ leg: 'test', depth: 28, max_queue: 15 }] }] },
+      [`${LIST}?state=ready`]: { tickets: [{ ...ready[1], course: 'course-a', failed_rule: 'intake' }], counts: COUNTS, matched: 1 },
+    });
+    renderApp('/repositories/docs/board');
+    const table = await screen.findByRole('table', { name: 'Ready tickets' });
+    expect(table.textContent).toContain('Automatic offers paused');
+    expect(table.textContent).not.toContain('Nobody can take it');
+    expect(await screen.findByText(/13 over/)).toBeDefined();
+    expect(screen.getAllByRole('link', { name: /Review recovery plan/ }).map(a => a.getAttribute('href')))
+      .toEqual(Array(2).fill('/repositories/docs/courses/course-a'));
   });
 
   it('Ready keeps the read’s order, names the eligible runners, and draws the failed rule', async () => {

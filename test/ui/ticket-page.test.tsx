@@ -74,7 +74,7 @@ function serve(ticket: TicketShow, role: 'administrator' | 'owner' = 'administra
 const section = (name: string) => screen.getByRole('region', { name }) as HTMLElement;
 const controlNames = () => [...document.querySelectorAll('.tp-controls button, .tp-controls summary')].map((b) => b.textContent);
 
-describe('S-BTN-454 ticket status and timeline', () => {
+describe('S-BTN-465 ticket status and timeline', () => {
   it.each([
     ['T-1 — The first ticket', 'docs:T-1 The first ticket'],
     ['docs:T-1: The first ticket', 'docs:T-1 The first ticket'],
@@ -102,9 +102,9 @@ describe('S-BTN-454 ticket status and timeline', () => {
     const status = await screen.findByRole('region', { name: 'Current status' });
     expect(status.querySelector('.status-label')?.textContent).toBe('ready');
     expect(status.textContent).toContain('Next legleg-b');
-    expect(status.textContent).toContain('Offer delay: Nobody can take it — The course has paused new offers');
+    expect(status.textContent).toContain('Offer delay: Automatic offers paused');
     expect(status.textContent).not.toMatch(/Recorded blocks|No runner holds|No condition/);
-    expect(within(status).getByRole('link', { name: 'Nobody can take it' }).getAttribute('href')).toBe('/repositories/docs/queue-health');
+    expect(within(status).getByRole('link', { name: 'Review recovery plan' }).getAttribute('href')).toBe('/repositories/docs/courses/course-a');
   });
 
   it('keeps the Queue health link for a stored capability block after the blocks read loads', async () => {

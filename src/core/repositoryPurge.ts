@@ -101,6 +101,8 @@ export function purgeRetiredRepository(store: Store, id: string, now: number): v
     exec('DELETE FROM held_snapshots WHERE repository_id = ?', id);
     exec('DELETE FROM leg_queue_members WHERE repository_id = ?', id);
     exec('DELETE FROM leg_queues WHERE repository_id = ?', id);
+    exec('DELETE FROM station_pressure WHERE repository_id = ?', id);
+    exec('DELETE FROM course_intake WHERE repository_id = ?', id);
     exec('DELETE FROM owner_bars WHERE repository_id = ?', id);
     exec('DELETE FROM policy_conditions WHERE repository_id = ?', id);
     exec('DELETE FROM policy_floors WHERE repository_id = ?', id);

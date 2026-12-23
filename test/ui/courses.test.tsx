@@ -11,11 +11,14 @@ import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { SCREENS } from '../../src/core/screens';
+import { actionsFor } from '../../src/core/actions';
+import { PAGES, screenRoutes } from './screenFixtures';
 import { CourseGraph, legMark, type Picked } from '../../src/dashboard/screens/courses/CourseGraph';
 import { CoursePage } from '../../src/dashboard/screens/courses/CoursePage';
 import { CoursesScreen } from '../../src/dashboard/screens/courses/CoursesScreen';
+import { RecoveryPlan } from '../../src/dashboard/screens/courses/Recovery';
 import { fileLeg, type CourseAnswer, type CourseLeg, type CourseTicket } from '../../src/dashboard/screens/courses/types';
-import { goTo, mockFetch, refuse, renderWithShell, repoList, repoRow, resetShell } from './helpers';
+import { goTo, mockFetch, refuse, renderApp, renderWithShell, repoList, repoRow, resetShell } from './helpers';
 
 const NOW = Date.parse('2026-11-20T12:00:00Z');
 const H = 3_600_000;
@@ -105,9 +108,9 @@ describe('CourseGraph (B-212 item 2)', () => {
     expect(blocked.querySelector('.cg-words')!.textContent).toBe('▲ 3  ● 1  ○ 1');
     expect(screen.getByRole('list', { name: 'Legend' }).textContent).toContain('▲ blocked● running↻ backing off○ ready');
     expect(document.querySelectorAll('circle').length).toBe(5); // four stations and the end's ring
-    // The leg over its bound: a marked edge with "intake closed" as text.
+    // The leg over its bound: a marked edge even when intake is independent.
     expect(edges[0].getAttribute('class')).toBe('cg-edge cg-ready cg-over');
-    expect(edges[0].querySelector('.cg-queue')!.textContent).toBe('queue 4 of 2 · intake closed');
+    expect(edges[0].querySelector('.cg-queue')!.textContent).toBe('queue 4 of 2 · over limit');
     expect(edges[2].querySelector('.cg-label')!.textContent).toBe(`↻ ${LEGS[2]}`);
     expect(edges[3].querySelector('.cg-label')!.textContent).toBe(`● ${LEGS[3]}`);
     // The way back is an arc (a curve), the others straight lines.
@@ -150,7 +153,10 @@ describe('the Courses list (B-212 item 3)', () => {
     const a = within(cards[0]);
     expect(a.getByRole('link', { name: 'course-a' }).getAttribute('href')).toBe('/repositories/docs/courses/course-a');
     expect(cards[0].querySelector('.card-aside')!.textContent).toBe('v7');
-    expect(cards[0].querySelector('.course-line')!.textContent).toBe(`runners 5 declaring, 3 alive · 239 tickets on it · window 7 d · ▲ intake closed · ${STATIONS[3]} 18 in 24 h`);
+    expect(cards[0].querySelector('.course-line')!.textContent).toBe(`runners 5 declaring, 3 alive · 239 tickets on it · window 7 d · ${STATIONS[3]} 18 in 24 h`);
+    expect(a.getByRole('region', { name: 'Intake recovery' }).textContent).toContain('2 fewer needed');
+    expect(a.getByText('Review recovery plan →').getAttribute('href')).toBe('/repositories/docs/courses/course-a');
+    fireEvent.click(a.getByText('Course map and leg statistics'));
     // The refused notice names the version kept; its reason is text.
     expect(cards[0].querySelector('.band')!.textContent).toContain(`version 8, was refused: oneOf is ${HOSTILE}`);
     expect(document.querySelector('img')).toBeNull();
@@ -160,7 +166,7 @@ describe('the Courses list (B-212 item 3)', () => {
     // The table: the read's figures, nothing computed here.
     const rows = a.getAllByRole('row');
     expect([...rows[0].querySelectorAll('th')].map((h) => h.textContent)).toEqual(['Leg', 'From → to', 'State', 'Queue', 'Requires', 'Outputs', 'Timeout', 'Max runs', 'p50 wait', 'p50 run', 'Runs', 'Fail rate']);
-    expect([...rows[1].children].map((c) => c.textContent)).toEqual([LEGS[0], `${STATIONS[0]} → ${STATIONS[1]}`, '○ 3 ready', '4 of 2 ▲ intake closed', 'cap-make', 'out-result', '1.5 h', '3', '1.5 h', '12 min', '10', '20 %']);
+    expect([...rows[1].children].map((c) => c.textContent)).toEqual([LEGS[0], `${STATIONS[0]} → ${STATIONS[1]}`, '○ 3 ready', '4 of 2 ▲ over limit', 'cap-make', 'out-result', '1.5 h', '3', '1.5 h', '12 min', '10', '20 %']);
     expect([...rows[2].children].map((c) => c.textContent).slice(2, 4)).toEqual(['▲ 3 blocked · 1 running · 1 ready', '0']);
     expect(rows[2].children[9].textContent).toBe('1 d');
     // A course whose only file was refused.
@@ -178,6 +184,75 @@ describe('the Courses list (B-212 item 3)', () => {
 });
 
 describe('the course page (B-223)', () => {
+  it('S-BTN-459: distinguishes a station pause without a queue warning from a warning with open intake', () => {
+    const c = course({ entries: [{ leg: LEGS[0], pending: 2, paused: [STATIONS[1]] }] });
+    const warning = c.legs[0].queue;
+    c.legs[0].queue = { ...warning, depth: 1, over: false };
+    Object.assign(c.stations[1], { occupancy: 7, high_watermark: 8, low_watermark: 4, paused: true });
+    const plan = () => <RecoveryPlan course={c} repository="docs" stale={false} />;
+    const view = renderWithShell(plan(), { repos, now: NOW });
+    expect(screen.getByText('3 fewer needed')).toBeDefined();
+    expect(screen.getByText(/New admissions paused/)).toBeDefined();
+    expect(screen.queryByText(/Queue details unavailable/)).toBeNull();
+    c.intake = 'open';
+    c.entries![0].paused = [];
+    c.stations[1].paused = false;
+    c.legs[0].queue = { ...warning, intake: 'open' };
+    view.rerender(plan());
+    expect(screen.getByText(/Intake open/)).toBeDefined();
+    expect(screen.getByText(/Queue warnings are separate/)).toBeDefined();
+    expect(screen.queryByText(/direct claim or expedite/)).toBeNull();
+  });
+
+  it('S-BTN-289: each queue has its own target; stale data removes the plan and an open course needs none', () => {
+    const c = course();
+    c.legs[1].queue = { depth: 28, max_queue: 15, over: true, intake: 'closed',
+      recovery: { notice: null, held: 28, groups: [{ reason: 'owner', count: 28, oldest: NOW }], stalled: 0 } };
+    const plan = (stale: boolean) => <RecoveryPlan course={c} repository="docs" stale={stale} />;
+    const view = renderWithShell(plan(false), { repos, now: NOW });
+    expect(screen.getByText('2 fewer needed')).toBeDefined();
+    expect(screen.getByText('13 fewer needed')).toBeDefined();
+    expect(screen.getByText('All 28 held')).toBeDefined();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    view.rerender(plan(true));
+    expect(screen.queryByRole('region')).toBeNull();
+    c.intake = 'open';
+    view.rerender(plan(false));
+    expect(screen.queryByText(/offers paused/)).toBeNull();
+  });
+
+  it('S-BTN-289: confirms only the selected open decision, separately from the previous leg and model suggestion', async () => {
+    const routes = screenRoutes('last attempt', '', actionsFor('administrator'));
+    const answer = routes['/v1/repositories/docs/courses/course-a'] as CourseAnswer;
+    const recovery = answer.legs[0].queue.recovery!;
+    recovery.investigation = { hypothesis: HOSTILE, check: 'Check the runner', uncertainty: 'Unknown', sources: ['queue'], created: NOW };
+    recovery.stalled = 1;
+    recovery.stalled_runs = [{ claim_id: 7, ticket_id: 'docs:T-7', hostname: 'vm-a', leg: 'leg-b' }];
+    const path = '/v1/repositories/docs/resolve';
+    const { calls } = mockFetch({ ...routes, [`POST ${path}`]: { ok: true } });
+    renderApp(PAGES['repository/courses/{course}']);
+    const plan = within(await screen.findByRole('region', { name: 'Intake recovery' }));
+    expect(plan.getByText('All 2 held')).toBeDefined();
+    expect(plan.getByText(/on vm-a/)).toBeDefined();
+    expect(plan.getByText(HOSTILE)).toBeDefined();
+    expect(document.querySelector('img')).toBeNull();
+    fireEvent.click(plan.getByText(/Reported blocked/, { selector: 'summary' }));
+    expect(plan.getByText('leg-a')).toBeDefined();
+    expect(plan.getAllByRole('link', { name: 'Review decision' })[0].getAttribute('href')).toBe('/repositories/docs/conditions/4');
+    fireEvent.click(plan.getByLabelText('Select docs:HELD'));
+    fireEvent.click(plan.getByRole('button', { name: 'Retry 1 selected…' }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText('docs:HELD')).toBeDefined();
+    expect(calls.filter(c => c.method === 'POST')).toHaveLength(0);
+    fireEvent.click(dialog.getByRole('button', { name: 'Retry 1 selected' }));
+    await screen.findByText(/Retry accepted for docs:HELD/);
+    expect(calls.filter(c => c.method === 'POST')).toMatchObject([{ path, body: {
+      decision: 'baton.retries', answer: 'retry', confirm: true,
+      selection: { course: 'course-a', leg: 'leg-b', notice: 8, reraised: 0, reason: 'non-retryable:blocked',
+        tickets: [{ ticket_id: 'docs:HELD', condition_id: 4 }] },
+    } }]);
+  });
+
   const PAGE1 = [ticket('T-1', 0), ticket('T-2', 0, { blocks: [{ leg: '', kind: 'ticket', ref: 'docs:T-1', since: NOW, until: null }] }),
     ticket('T-7', 1, { claim_legs: [{ claim_id: 31, leg: LEGS[1], run_id: 'r_0002', from: STATIONS[1], reached: null, started_at: NOW - H, outcome: 'running' }], path: [{ leg: LEGS[0], reached: STATIONS[1] }] })];
   const PAGE2 = [ticket('T-8', 1, { handoff: HOSTILE, title: HOSTILE, path: [{ leg: LEGS[0], reached: STATIONS[1] }], waits_for: { leg: LEGS[1], on: 'ci', since: NOW }, parent: 'T-1', children: ['docs:T-9'], next_leg: LEGS[1], source: 'course' })];

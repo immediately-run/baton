@@ -1,11 +1,40 @@
 ---
-title: "S-BTN-454 ticket status and timeline"
-description: "Ticket detail shows Baton's current state and next step before a readable, paged timeline."
-section: "§11"
-order: 557
+title: S-BTN-454 interrupted operations in a named runner installation
+description: A runner recovers operation identity and the conservative lease from private state.
+section: "§8"
+order: 454
 ---
-A Board, Tickets or Needs-you label and the ticket heading show the qualified id once when the title repeats it as a leading label. A different id or an id in the prose stays. The ticket detail keeps Baton's primary state: a ready ticket with paused intake shows an offer delay, not a stored block, and a live claim shows its runner, elapsed time and validated session link. Each open condition or decision has a route to its own action, and a finished ticket has no next leg.
-Stored capability blocks link to Queue health, an active expedite override is visible, and same-type conditions have distinct link names.
-The timeline reads newest first, with recorded attempts, outcomes, times, actors and override changes. Earlier course and override events remain pageable, with a marker at each loaded boundary. A polling refresh with overlapping head pages keeps displaced rows visible; after a non-overlapping refresh, earlier reads start from the new head's cursor. Unfamiliar events and omitted details say so. Native disclosures keep run ids and raw values available without making them the summary. Existing action scopes, confirmations and link rules still apply. The tests are `test/ui/ticket-page.test.tsx` and `test/integration/S-BTN-261.ticket-show.test.ts` (history streams).
 
-**Rules:** R-BTN-81, R-BTN-112, R-BTN-113, R-BTN-155
+In the opt-in packaged CLI drill, keep two commands running, a third claim waiting on CI,
+and withhold the reply to a fourth claim's accepted end. Activate a verified build with a
+different course commit. The freed slot takes a fifth claim on the new course. Activate a
+build that exits at startup. The supervisor restores the previous build with a new generation.
+The original running claim ids, run ids and deadlines survive. Release the commands and
+observe five starts, one handoff and one accepted end per claim, and no retry of the wait.
+A named runner commits a lower lease bound before sending a heartbeat. Drop the reply, reopen
+the installation, and deliver an increasing reply after the old bound: the old claim is still
+lost (R-BTN-9, R-BTN-6). Lose a claim reply after a grant: the runner recognizes the original
+request in a fresh Baton heartbeat, settles it, and does not dispatch a leg for it. A refused
+heartbeat does not settle the request using the previous claim view. Only a heartbeat with the
+verified secret returns the claim's recovery identities. A saved channel ending wins over an
+executor lookup even after the session stops. Both verified executor completions and saved
+channel results reach the normal close, hand-off and settlement without invoking the leg again.
+A completion with the wrong operation, claim, run or
+session, or a reply exceeding the receipt limit, cannot supply a leg result. When a restart
+finds an omitted claim, a pending release and a saved end together, it drops
+the omitted claim, delivers the release and the saved end without waiting for the stop, and
+retains a cleanup marker if the stop times out. In the same restart, a kept wait resumes
+within a previously shortened lease and ends at its original dispatch cutoff without waiting
+for the unrelated stop. Later omission, release and lease loss each settle a parked claim
+without invoking the leg. Interrupt the live SQLite writer just before and just after the exec intent, channel ending,
+close result, hand-off result and kept successor commits. Before an exec intent reaches the
+executor, nothing dispatches a replacement call. The channel cannot acknowledge an ending
+after a failed write; if the ending committed, recovery uses it, otherwise it requires the
+executor receipt. For a still-current run, successful close and hand-off are consumed once,
+using the local checkpoint or the matching executor receipt. A committed kept successor
+continues within the original bounds without another advance; an advance without a verified
+outcome parks rather than replaying.
+Lose a question reply and read the original condition without superseding it. Refuse a
+conflicting request and remove the receipt when the claim ends. Cut before and after the
+arrival and subsequent hand-off commits: consume the confirmed arrival exactly once.
+Recover an allocation handle for cleanup only when its session and operation match.

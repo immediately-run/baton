@@ -3,7 +3,7 @@
 // block was found (R-BTN-126), its window's runs with session links only as the server passed
 // them and log directories as text (R-BTN-128) — and choosing a station opens its resting
 // tickets. Below: the tickets on the course, loaded a page at a time by cursor; the off-graph
-// rows; the stats tables. `?since=` in the URL is the window. Read-only; every value is
+// rows; the stats tables. `?since=` in the URL is the window. Every value is
 // `course.show`'s text (§12.3) and every station, leg and course name is data.
 import { useEffect, useState } from 'react';
 import { ReadGate } from '../../app/Refusal';
@@ -18,6 +18,7 @@ import { sinceOf, windowWords } from '../runners/types';
 import { CourseGraph, queueWords, type Picked } from './CourseGraph';
 import { RefusedNotice } from './CoursesScreen';
 import { LegTable } from './LegTable';
+import { RecoveryPlan } from './Recovery';
 import { fileLeg, localOf, seconds, type CourseAnswer, type CourseLeg, type CourseStation, type CourseTicket, type Durations } from './types';
 import './courses.css';
 
@@ -123,7 +124,6 @@ function Body({ repository, course, first, since }: { repository: string; course
       <p className="course-line">
         runners <strong>{first.runners.declaring}</strong> declaring, <strong>{first.runners.alive}</strong> alive
         {' '}· {first.counts.tickets} tickets · window {windowWords(first.window.until - first.window.since)}
-        {first.intake === 'closed' ? <span className="tone-warn"> · ▲ intake closed</span> : null}
       </p>
       {file != null ? (
         <CourseGraph file={file} stations={first.stations} legs={first.legs} size="large" picked={picked} onPick={setPicked} label={`Course ${course}: its stations and legs`} />
@@ -256,6 +256,7 @@ export function CoursePage({ params }: ScreenProps) {
           >
             <WindowPicker path={here} since={since} />
           </PageHeader>
+          <RecoveryPlan key={`${repository}:${course}`} course={data} repository={repository} stale={!!read.error} />
           <Body repository={repository} course={course} first={data} since={since} />
         </>
       )}
