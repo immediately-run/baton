@@ -4335,6 +4335,7 @@ session's commands since 00:00 with this log and with GitHub.
 
 ## 2026-12-22 17:26 UTC — Replaced both controllers during four live calls
 
+- **Follow-up, 2026-12-23:** All four calls reattached. Each failed at its next `close` or `handoff`. The activation checks below ended too early to catch this. See the 08:05 recovery and 08:14 rollout entries below.
 - **Hosts:** vltava2 and bering. **Tickets:** B-653, B-478, B-425, B-635, B-576.
 - **Why:** The installed controllers needed the claim-only execution path in [#1014](https://github.com/immediately-run/baton/pull/1014). Its [CI](https://github.com/immediately-run/baton/actions/runs/51115018632) and the three packaged replacement drills on the combined build passed.
 - **Resolution:** Verified and approved [#1020](https://github.com/immediately-run/baton/pull/1020) at `1154dda7b` on each host. Replaced vltava2 first (`activated 1`), then bering (`activated 3`). Runner 132 retained claim 2949 and its fix deadline. Runner 131 retained claims 2935, 2937 and 2948. All four run IDs matched their confirmed receipts across the handoff. Both controllers reached generation 2 and resumed heartbeats with the same supervisors, course pin, test bounds, capacities and 11,400-second leases. Neither had a pending end. Bering's executor deferred new placement while its hugepage pool lacked room for another sandbox.
@@ -4343,8 +4344,16 @@ session's commands since 00:00 with this log and with GitHub.
 ## 2026-12-23 08:05–08:11 UTC — Recover the calls parked after controller replacement
 
 - **Hosts:** bering and vltava2. **Tickets:** B-653, B-425, B-635, B-576, B-478.
-- **Why:** The [#1020](https://github.com/immediately-run/baton/pull/1020) replacement above reattached four calls but failed their later hooks. Each sandbox contained `9aebbe90b`'s wrapper. The new controller tried `1154dda7b`'s path. Node reported `MODULE_NOT_FOUND` before the hooks ran. The watcher treated parked claims as executing merge legs. Runner 132 later stopped holding claim 2949 and took more work. Runner 131 kept renewing the other three.
-- **Resolution:** Paused new claims on bering. Verified the three original run IDs, missing handles, empty cleanup list, absent pending ends, hook errors and still-open PRs. Used the holder's authenticated end API. For 2935 and 2937, preserved the merge legs' `error.blocked` reports (2256 and 2255); Baton held B-425 and B-635. Released 2948 as a transient environment failure. Baton and the following local heartbeat both showed no remaining claims. No hook was replayed and no local state was rewritten by hand. Changed the controller to retain the allocating wrapper path and exercised separate release directories in the packaged drill.
+- **Why:** The [#1020](https://github.com/immediately-run/baton/pull/1020) replacement above reattached four calls. Each sandbox contained `9aebbe90b`'s `legProcess.mjs`. The new controller tried `1154dda7b`'s path. Node reported `MODULE_NOT_FOUND` before the hooks ran. The landing watcher checked only the leg name, so it mistook two parked claims for running merges. Runner 132 later stopped holding claim 2949 and took more work. Runner 131 renewed the other three overnight.
+- **Resolution:** At 08:08 UTC paused new claims on bering. Verified each run ID, the missing executor handles, empty cleanup list, absent pending ends, hook errors and still-open PRs. At 08:09 used the holder's authenticated end API. No hook was replayed and no local state was rewritten by hand. The next local heartbeat at 08:10 and Baton's board both showed no remaining claims.
+
+| Claim | First failed hook on Dec 22 (UTC) | Outcome |
+| --- | --- | --- |
+| 2948, [B-576](https://github.com/immediately-run/baton/pull/992) | 17:34, `close` after tests | Released as a transient environment failure; awaiting sync for another test run. |
+| 2937, [B-635](https://github.com/immediately-run/baton/pull/966) | 17:48, `handoff` after merge | Preserved `error.blocked` condition 2255. Baton held the ticket at `reviewed`. |
+| 2949, [B-478](https://github.com/immediately-run/baton/pull/955) | 17:54, `close` after fix | Vltava2 had already moved on to subsequent attempts. No manual end sent. |
+| 2935, [B-425](https://github.com/immediately-run/baton/pull/927) | 17:56, `handoff` after merge | Preserved `error.blocked` condition 2256. Baton held the ticket at `reviewed`. |
+
 - **Autonomous handling:** No ticket yet for alerting when a healthy heartbeat repeatedly renews a parked claim without a recoverable result.
 
 ## 2026-12-23 08:06 UTC — Preserve dependency notices in the scheduler integration
@@ -4353,3 +4362,17 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why:** [#972](https://github.com/immediately-run/baton/pull/972) changed condition diagnostics and the schema version of owner exports while the landing watcher was waiting.
 - **Resolution:** Integrated `e07e62b89` at `0312e1aed`, retaining dependency and deadlock diagnostics, the notice backfill exclusion and the explicit roster migration check. Typecheck and 115 integration checks passed, with one skipped.
 - **Autonomous handling:** No ticket yet for checking whether the base has changed while a manual landing is waiting.
+
+## 2026-12-23 08:13–08:16 UTC — Confirm cleanup of an expired sandbox before restarting vltava2
+
+- **Host:** vltava2. **Tickets:** B-478, B-651, B-652, B-653.
+- **Why:** A later B-478 fix (claim 3083) reached its three-hour limit at 02:45 UTC. The executor refused the handoff and stop. Baton had no active claim for runner 132, but the supervisor still had an expired session and the journal retained its cleanup record. The upgrade correctly refused to transfer that session. This was separate from the missing wrapper on 2949.
+- **Resolution:** Paused admission and verified zero claims, in-flight requests and pending ends. Matched the one saved session to the sandbox recorded at launch. The provider listed no matching sandbox and returned `SandboxNotFoundError` on direct lookup. At 08:16 the idle runner drained; its supervisor exited with `sandbox stop unconfirmed`. Backed up the stopped installation privately, repeated both provider checks, then used Baton's installation writer under its exclusive lock to remove only 3083's event cursor and confirmed cleanup record. Restarted the service with the same database and runner identity. Verified an empty cleanup list. B-478 remained held for exhausted attempts.
+- **Autonomous handling:** No ticket yet for reconciling expired cleanup records with authoritative provider absence. Preserve the obligation when the provider is unreachable or the identity is uncertain.
+
+## 2026-12-23 08:14–08:16 UTC — Install the sandbox wrapper fix on both runners
+
+- **Hosts:** bering and vltava2. **Tickets:** B-653, B-651. **PR:** [#1020](https://github.com/immediately-run/baton/pull/1020).
+- **Why:** The 08:05 investigation found that the original replacement drill put both CLIs beside the same wrapper. It could not detect the failure across separate production release directories.
+- **Resolution:** [Commit `00b6e40e6`](https://github.com/immediately-run/baton/commit/00b6e40e6c915171ecdd8bfdecf907190130726f) preserves the allocating session's wrapper through replacement and rollback. The revised drill uses distinct directories and rejects any wrapper missing from the simulated sandbox. All three packaged drills passed, including settlement of all five claims in the replacement test. Verified the release and pinned executor on each host. Bering activated generation 3 at 08:14 without restarting its supervisor. After the cleanup above, vltava2 activated generation 4 at 08:16. Both returned `activated 0`: the corrected production upgrades were idle. Verified heartbeats, runner IDs 131 and 132, declared concurrency four and one, and 11,400-second leases. The host helpers now refuse rollback to either older build with active claims. A corrected live production handoff remains unverified.
+- **Autonomous handling:** [#1020](https://github.com/immediately-run/baton/pull/1020) covers wrapper retention. No ticket yet for following a production handoff through its last hook and confirmed claim end.

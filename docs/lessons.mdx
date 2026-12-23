@@ -1093,3 +1093,12 @@ beside the same wrapper. In production, the executor copied a single wrapper int
 sandbox. Four runs reattached successfully but failed at close or handoff because the
 successor used its own path. A heartbeat can keep renewing a parked claim indefinitely.
 Check the pending operation and its age when waiting for a merge leg.
+
+## 2026-12-23 — Check executor cleanup even when the board is empty
+
+**Confirm provider absence before retiring an expired session's cleanup record.**
+Vltava2 had no active claim when the supervisor refused the next upgrade. Its journal
+still owed a stop for B-478 claim 3083. Matching the saved session to its launch record,
+listing the provider's sandboxes and looking up that sandbox directly established that
+it was gone. A timeout or an authentication failure would have left that question open.
+See the 08:13 UTC [intervention](interventions.mdx) for the recovery sequence.
